@@ -6720,11 +6720,15 @@ void addTrestleClimber(Batches &batches, const TrestleFrame &frame, float x0, fl
 void addTrestleLantern(Batches &batches, const TrestleFrame &f, float x, float y, float z,
                        float chainLength)
 {
-    const float u = kBlock / 16.0f;
+    // a third bigger than a lantern in a block: the trestles' lanterns are
+    // seen from the train and from across the sea, where one a block's size
+    // was a speck at night (the chain stays as thin)
+    const float c = kBlock / 16.0f;
+    const float u = c * 1.35f;
     const float chain[6][4] = {{0, 16, 3, 0}, {0, 16, 3, 0}, {0, 0, 3, 3},
                                {0, 0, 3, 3},  {0, 16, 3, 0}, {0, 16, 3, 0}};
-    const float chainLo[3] = {x - u, y - chainLength, z - u};
-    const float chainHi[3] = {x + u, y, z + u};
+    const float chainLo[3] = {x - c, y - chainLength, z - c};
+    const float chainHi[3] = {x + c, y, z + c};
     addTrestleBox(batches, LandTextures::CHAIN, f, chainLo, chainHi, 0.0f, chain);
     const float capTop = y - chainLength;
     const float cap[6][4] = {{1, 2, 5, 0},   {1, 2, 5, 0}, {1, 10, 5, 14},
@@ -6952,7 +6956,9 @@ void LandWorld::buildSupportMesh()
         else if (rl >= 8 && ri % 5 == 0)
             lit[(ri / 5) % 2] = true;
         for (int side = 0; side < 2; ++side)
-            lit[side] = lit[side] && t.post[side] && t.top - baseY[side] > 4.0f;
+            // (room under the cap for the lantern, 1.9 tall, on its shortest
+            // chain, and half a unit clear of the ground or the water)
+            lit[side] = lit[side] && t.post[side] && t.top - 0.5f - baseY[side] > 2.7f;
         // the cap under the sleepers, reaching out over a lantern
         f.shade = 0.88f + 0.1f * roll(43);
         {
@@ -6963,8 +6969,9 @@ void LandWorld::buildSupportMesh()
         f.shade = 0.95f;
         for (int side = 0; side < 2; ++side)
             if (lit[side])
-                addTrestleLantern(batches, f, side == 0 ? -2.3f : 2.3f, t.top - 0.5f, 0.0f,
-                                  0.3f + 0.9f * roll(44 + side));
+                addTrestleLantern(
+                    batches, f, side == 0 ? -2.3f : 2.3f, t.top - 0.5f, 0.0f,
+                    fminf(0.3f + 0.9f * roll(44 + side), t.top - 0.5f - baseY[side] - 2.4f));
         // cross beams down to above the higher ground or the water, and
         // between each two a single brace, turning each way in turn (a
         // zigzag up the trestle)
