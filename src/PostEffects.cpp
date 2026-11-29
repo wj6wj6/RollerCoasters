@@ -395,16 +395,18 @@ vec2 rippleSlope(vec2 p, float t)
     return s1 + s2 + s3;
 }
 
-// High-frequency sharp-crested capillary & short-gravity wave cascade for the
-// open ocean. Height falls off quickly with frequency, but wave slope stays
-// strong well into the capillary band (Phillips/JONSWAP), shattering specular
-// reflections into crisp multi-scale facets with distance LOD to prevent far shimmer.
+// The shorter waves on the open sea, sharp-crested and pushing each other
+// along, with distance LOD to prevent far shimmer. Their slope falls off
+// with frequency (amp 0.12, x0.8 per octave): with it staying strong into
+// the finest ripples the surface shattered the sun into white flecks and
+// the mirrored view into noise; calmer, the sea shows long soft ripples, a
+// mirror that bends, and one bright glint, as in the shader packs.
 vec2 oceanDetailSlope(vec2 p, float t, float dist)
 {
     vec2 q = p;
     vec2 g = vec2(0.0);
     float freq = 0.72;
-    float amp = 0.165;
+    float amp = 0.12;
     float angle = 0.35;
     for (int i = 0; i < 12; ++i) {
         float lod = 1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14);
@@ -419,7 +421,7 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist)
         q -= dir * (slope1d * (0.55 / freq));
         g += dir * (slope1d * amp * lod);
         freq *= 1.38;
-        amp *= 0.89;
+        amp *= 0.8;
         angle += 2.3999632;
     }
     return g;
@@ -501,8 +503,12 @@ void main()
     vec3 faceN = normalize(vFaceNormal);
     float fall = uIsland != 0 ? 1.0 - smoothstep(0.35, 0.85, faceN.y) : 0.0;
     if (uIsland != 0) {
-        // where falling water lands the ripples are stronger and quicker
-        vec2 g = rippleSlope(vBase, uTime * (1.0 + vStirred * 3.0)) * (2.5 + vStirred * 8.0);
+        // Still water: long, soft ripples that bend the mirrored trees and
+        // sky without breaking them up (finer and stronger, they crinkled
+        // the whole pond white); where falling water lands the ripples are
+        // stronger and quicker.
+        vec2 g = rippleSlope(vBase * 0.55, uTime * 0.6 * (1.0 + vStirred * 3.0)) *
+                 (0.9 + vStirred * 8.0);
         if (uRain > 0.0)
             g += rainSlope(vBase, uTime) * uRain;
         vec3 flatRipple = vec3(-g.x, 0.0, -g.y);
@@ -651,7 +657,8 @@ void main()
     // deep blue in which the bottom is lost after a few blocks, as in a real
     // sea. The water on land keeps the clearer water of a pond.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
-    vec3 scatterColour = uIsland != 0 ? vec3(0.004, 0.050, 0.11) : vec3(0.0018, 0.022, 0.046);
+    // (the water on land a clear blue-green, as a pond or a stream)
+    vec3 scatterColour = uIsland != 0 ? vec3(0.005, 0.052, 0.072) : vec3(0.0018, 0.022, 0.046);
     vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.6, 1.0, shadow) + uZenith * 2.0);
     // The water on land is only a few blocks deep: it takes its colour as
     // if it were deeper, so a shallow pond still looks like water.
@@ -659,9 +666,9 @@ void main()
     // pool about a block deep as well, and looks like the water it pours
     // from.
     float smoothPath = smoothVert / max(V.y, 0.28);
-    float looksDeep = uIsland != 0 ? thickness * 3.0 + mix(0.8, 3.0, fall)
+    float looksDeep = uIsland != 0 ? thickness * 2.0 + mix(0.6, 3.0, fall)
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
-    vec3 extinction = uIsland != 0 ? vec3(0.12, 0.030, 0.020) : vec3(0.22, 0.060, 0.045);
+    vec3 extinction = uIsland != 0 ? vec3(0.11, 0.030, 0.038) : vec3(0.22, 0.060, 0.045);
     vec3 absorb = exp(-looksDeep * extinction);
     // Seen through even a block or two of sea, the sea bed loses its red
     // first and then its green, as real water takes them, on top of the
@@ -689,9 +696,9 @@ const char *kWaterFragmentTail = R"GLSL(
     // where that finds nothing, the mirrored view drawn beforehand (it is
     // mirrored in the sea's surface, so the water on land, higher up, takes
     // the sky's colour instead).
-    // (the sea's waves break the mirrored view up more than they bend the
-    // view through it, so its reflection is not a sheet of glass)
-    vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.0 : 2.2)).rgb;
+    // (the sea's waves bend the mirrored view a little more than the view
+    // through it: a mirror that sways, not a sheet of glass nor noise)
+    vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.0 : 1.4)).rgb;
     if (uIsland != 0)
         refl = mix(uHorizon, uZenith, clamp(reflect(-V, N).y * 1.5, 0.0, 1.0));
     if (uSsrOn != 0) {
@@ -706,15 +713,16 @@ const char *kWaterFragmentTail = R"GLSL(
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
 
-    // Sun glints: one sharp path of light where the waves face the sun,
-    // not a sparkle scattered all over the sea.
+    // Sun glints: one bright, tight glint where the waves face the sun (the
+    // bloom gives it its halo) and a soft sheen round it, not a sparkle
+    // scattered all over the sea.
     vec3 H = normalize(normalize(uLightDir) + V);
     float nh = max(dot(N, H), 0.0);
-    float spec = pow(nh, 600.0) * 40.0 + pow(nh, 80.0) * 0.6;
+    float spec = pow(nh, 1400.0) * 70.0 + pow(nh, 140.0) * 0.45;
     // (hardly any on the bend over an edge and down a fall, where the
     // midday sun would make a white band across the water)
     float glints = uIsland != 0 ? mix(0.1, 1.0, smoothstep(0.93, 0.995, faceN.y)) : 1.0;
-    col += uLightColor * spec * shadow * (0.3 + fresnel) * glints;
+    col += uLightColor * spec * shadow * (0.15 + fresnel) * glints;
 
     // Porous lacy shore swash (surging in and draining back in lockstep with
     // each incoming coastal roller instead of vanishing at the boundary),
