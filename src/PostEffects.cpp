@@ -427,6 +427,55 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist)
     return g;
 }
 
+// The ripples on still water (a pond, a lake, a stream), as the shader
+// packs draw them: a few waves running mostly with the wind, each with a
+// sharp crest and a broad trough, the place they are read at warped by a
+// slow noise so they bend and never line up. Stretched along the wind they
+// pull the mirrored sky and trees into long curved bands near by and thin
+// bright lines on the crests far off, not a bubbly texture. The finer ones
+// fade out with distance so far water does not shimmer.
+vec2 pondWaveSlope(vec2 p, float t, float dist)
+{
+    vec2 q = p + (vec2(noise(p * 0.045 + vec2(t * 0.02, 0.0)),
+                       noise(p * 0.045 + vec2(3.7, -t * 0.02))) - 0.5) * 9.0;
+    vec2 g = vec2(0.0);
+    float len = 7.5;  // wavelength
+    float amp = 0.11; // slope
+    float angle = 0.62;
+    for (int i = 0; i < 6; ++i) {
+        float lod = 1.0 - smoothstep(len * 9.0, len * 22.0, dist);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = vec2(cos(angle), sin(angle));
+        float k = 6.2831853 / len;
+        float x = dot(dir, q) * k - t * sqrt(9.8 * k) * 0.35 + float(i) * 1.91;
+        float e = exp(sin(x) - 1.0);
+        g += dir * (e * cos(x) * amp * lod);
+        q -= dir * (e * cos(x) * 0.35 / k); // each pushes the finer ones along
+        len *= 0.62;
+        amp *= 0.78;
+        angle += i - (i / 2) * 2 == 0 ? 0.55 : -0.85; // about the wind, never far from it
+    }
+    return g;
+}
+
+// Light focused by the ripples into a moving net on the bed of still water.
+float pondCaustic(vec2 q, float t)
+{
+    // (a tile of 2 pi, far from the origin, where the net is well formed;
+    // near it the terms blow up)
+    vec2 p = mod(q, 6.2831853) - 250.0;
+    vec2 i = p;
+    float c = 1.0;
+    for (int n = 0; n < 4; ++n) {
+        float tt = t * (1.0 - 3.5 / float(n + 1));
+        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
+    }
+    c = 1.17 - pow(c / 4.0, 1.4);
+    return clamp(pow(abs(c), 7.0), 0.0, 1.0);
+}
+
 // Lacy cellular sea foam with porous open holes and stretched bubble strands
 // so coves and trailing surf wakes never turn into solid flat grey-white slabs.
 float foamLace(vec2 p, float t)
@@ -507,12 +556,13 @@ void main()
         // sky without breaking them up (finer and stronger, they crinkled
         // the whole pond white); where falling water lands the ripples are
         // stronger and quicker.
-        vec2 g = rippleSlope(vBase * 0.55, uTime * 0.6 * (1.0 + vStirred * 3.0)) *
-                 (0.9 + vStirred * 8.0);
+        vec2 g = pondWaveSlope(vBase, uTime, dist) +
+                 rippleSlope(vBase * 0.55, uTime * 0.6 * (1.0 + vStirred * 3.0)) *
+                     (0.25 + vStirred * 8.0);
         // and long, slow swells under them, so the surface plainly rises
         // and falls: the mirrored banks bend into waves and light and dark
         // bands roll across the pond
-        g += rippleSlope(vBase * 0.2 + vec2(17.3, -5.1), uTime * 0.35) * 2.1;
+        g += rippleSlope(vBase * 0.2 + vec2(17.3, -5.1), uTime * 0.35) * 1.6;
         if (uRain > 0.0)
             g += rainSlope(vBase, uTime) * uRain;
         vec3 flatRipple = vec3(-g.x, 0.0, -g.y);
@@ -602,14 +652,33 @@ void main()
 
     // Refraction: look through the surface at the sea bed. If the bent ray
     // lands on something in front of the water, fall back to the straight one.
+    // The bed of still water is bent and shifted by its ripples the more the
+    // deeper it lies, so the stones and the moss on it waver as through real
+    // water (a block down about twice as much as the sea's).
     vec2 ruv = suv + distort;
+    if (uIsland != 0) {
+        float straight = max(0.0, dot(waterView - viewPos(suv, texture2D(uDepth, suv).r), upView));
+        ruv = suv + distort * mix(1.2, 2.6, smoothstep(0.3, 3.0, straight)) * (1.0 - fall);
+    }
     float sceneDepth = texture2D(uDepth, ruv).r;
     if (sceneDepth < gl_FragCoord.z) {
         ruv = suv;
         sceneDepth = texture2D(uDepth, suv).r;
     }
-    float thickness = length(viewPos(ruv, sceneDepth) - waterView);
+    vec3 bedView = viewPos(ruv, sceneDepth);
+    float thickness = length(bedView - waterView);
     vec3 refr = texture2D(uRefraction, ruv).rgb;
+    if (uIsland != 0 && fall < 0.5) {
+        // the sun's light focused into a moving net on the bed of still
+        // water, brightest in the shallows and gone a few blocks down
+        mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
+        vec3 bed = (bedView - uView[3].xyz) * viewRot; // back into the world
+        float bedDepth = max(0.0, dot(waterView - bedView, uView[1].xyz));
+        float sunOn = clamp(uLightDir.y * 2.0, 0.0, 1.0) * smoothstep(0.02, 0.3, uLightColor.g);
+        refr *= 1.0 + pondCaustic(bed.xz * 0.45, uTime * 0.45) * 7.0 * sunOn *
+                          exp(-bedDepth * 0.12) * smoothstep(0.0, 0.6, bedDepth) *
+                          (1.0 - smoothstep(60.0, 120.0, dist));
+    }
 
     // Smooth true vertical depth (guarded against foreground geometry) across
     // a two-ring kernel (~3.5 world units) to soften 5-unit voxel staircase
