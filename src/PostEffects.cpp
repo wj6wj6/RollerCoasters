@@ -730,8 +730,8 @@ void main()
     // deep blue in which the bottom is lost after a few blocks, as in a real
     // sea. The water on land keeps the clearer water of a pond.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
-    // (the water on land a clear blue-green, as a pond or a stream)
-    vec3 scatterColour = uIsland != 0 ? vec3(0.004, 0.040, 0.050) : vec3(0.0018, 0.022, 0.046);
+    // (the water on land a clear, muted blue-green, as a pond or a stream)
+    vec3 scatterColour = uIsland != 0 ? vec3(0.008, 0.044, 0.036) : vec3(0.0018, 0.022, 0.046);
     vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.6, 1.0, shadow) + uZenith * 2.0);
     // The water on land is only a few blocks deep: it takes its colour as
     // if it were deeper, so a shallow pond still looks like water.
@@ -741,7 +741,9 @@ void main()
     float smoothPath = smoothVert / max(V.y, 0.28);
     float looksDeep = uIsland != 0 ? thickness * 1.6 + mix(0.6, 3.0, fall)
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
-    vec3 extinction = uIsland != 0 ? vec3(0.34, 0.09, 0.085) : vec3(0.22, 0.060, 0.045);
+    // (the water on land takes the red, then a little more of the blue than
+    // the green, as fresh water does: a muted teal, not a saturated blue)
+    vec3 extinction = uIsland != 0 ? vec3(0.28, 0.055, 0.10) : vec3(0.22, 0.060, 0.045);
     vec3 absorb = exp(-looksDeep * extinction);
     // Seen through even a block or two of sea, the sea bed loses its red
     // first and then its green, as real water takes them, on top of the
@@ -773,9 +775,10 @@ const char *kWaterFragmentTail = R"GLSL(
     // through it: a mirror that sways, not a sheet of glass nor noise)
     vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.6 : 1.4)).rgb;
     // (the water on land mirrors the sky above it: the horizon's pale band
-    // only just over the edge, the blue overhead soon above it)
+    // low down, a soft blue above it, not the deep blue straight overhead,
+    // which turned a pond a saturated blue)
     if (uIsland != 0)
-        refl = mix(uHorizon, uZenith, clamp(reflect(-V, N).y * 3.0, 0.0, 1.0));
+        refl = mix(uHorizon, uZenith, clamp(reflect(-V, N).y * 1.8, 0.0, 0.75));
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 nView = viewRot * N;
