@@ -23,7 +23,7 @@ P4（Water Surface）的 Water surface 評分有三項：Sine waves（20）、He
   - 擾動是 cosine 形的凸塊，一個 pass 最多加 8 個：`B` 或 Fly 右鍵丟石頭（視線與海面的交點）、列車每節車廂穿過海面時濺起一圈、貼著水面跑時拖出尾流（沿路一連串往下壓的凹陷，自然形成船首波與尾跡）、下雨時鏡頭 70 單位內每秒約 60 滴。
   - 頂點高度取格子範圍的平均（避免細漣漪讓粗格抖動），法線取相鄰格的高度差；同時保留較弱的細碎噪點漣漪。
 - 兩種新模式用另一個網格：256 × 256 格、從中心 0.85 單位漸寬到邊緣 4 單位（`x = R(a s + (1 − a) s³)`），沒有接縫，每個頂點帶自己的格寬給 vertex shader 選 mip。Gerstner 仍用原本的網格。
-- 海面 shader 的 3D 與 2D sampler 在程式建立時就指定到第 4、5 個 texture unit：兩種類型的 sampler 留在同一個 unit 會讓之後每次用這個 program 的 draw call 都失敗（例如只畫島上的水時）。
+- 海面 shader 的 3D 與 2D sampler 在程式建立時就指定到第 5、6 個 texture unit（0 到 4 是反射、折射、深度、shadow map 與海岸線 SDF）：兩種類型的 sampler 留在同一個 unit 會讓之後每次用這個 program 的 draw call 都失敗（例如只畫島上的水時）。
 
 ## 結果
 
@@ -34,3 +34,4 @@ P4（Water Surface）的 Water surface 評分有三項：Sine waves（20）、He
 
 - 沒有把波動方程網格放大到整片海：512 單位已涵蓋看得清楚的範圍，更遠處本來就被距離淡化成平面。
 - 雨與石頭共用同一個擾動形狀，雨滴半徑 0.9 單位比真實雨滴大很多，看得到的是網格解得出的漣漪；更細的雨點仍由原本的程序式雨圈補上。
+- 水下的 caustics、光柱與光照讀的是 `UnderwaterOptics.h` 的 Gerstner 波（PR #71），在 Height Map／Wave Equation 模式下不跟著新的海面變化；要對上得把高度圖或波動方程網格也交給那幾個 shader，留待之後。

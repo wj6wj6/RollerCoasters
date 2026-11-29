@@ -135,8 +135,9 @@ class LandWorld
     static void shadowBounds(float lo[3], float hi[3]);
 
     // Is there a block (not water) at (x, y, z) of the scenery's or the flat
-    // island's grid? False until that grid is complete. For keeping the
-    // Chase camera out of the rock.
+    // island's grid? False until that grid is complete, and outside the grid
+    // (below its lowest layer the sea floor is OceanWorld's). For keeping
+    // the Chase camera out of the rock.
     bool solidAt(bool flat, float x, float y, float z) const;
 
     // For tests: how many of the given points (x, y, z for each, a path the
@@ -160,8 +161,11 @@ class LandWorld
     };
     float postGround(float x, float z, float from) const;
     void planSupports(const std::vector<float> &path);
+    void buildSupportMesh();
     std::vector<Trestle> m_trestles;
     std::vector<float> m_supportPath;
+    struct Supports; // their mesh
+    std::unique_ptr<Supports> m_supports;
 
     struct Scene;
     static void buildScene(Scene &scene, bool flat);
