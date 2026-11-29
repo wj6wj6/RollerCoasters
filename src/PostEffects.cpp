@@ -92,7 +92,7 @@ void main()
     vec3 ray = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
     float y = ray.y;
 
-    vec3 col = mix(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5));
+    vec3 col = skyGradient(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5), uDusk);
     if (y < 0.0)
         col = uHorizon * mix(1.0, 0.5, clamp(-y * 3.0, 0.0, 1.0));
 
@@ -105,8 +105,8 @@ void main()
     float toward = dot(dirXZ, sunFlat) * 0.5 + 0.5;
     float band = exp(-max(y, 0.0) * 3.0) * (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
     col = mix(col, horizonWarm(ray, uSunDir), band * uDusk * 0.9);
-    // higher up the golden-hour sky turns violet
-    col = mix(col, vec3(0.09, 0.07, 0.28), (1.0 - band) * uDusk * 0.35);
+    // higher up the golden-hour sky turns a dusky blue-violet
+    col = mix(col, vec3(0.08, 0.08, 0.22), (1.0 - band) * uDusk * 0.3);
 
     // Sun: a square, as in a block game, with a glow round it that is wider
     // and warmer at dusk.
@@ -682,7 +682,7 @@ const char *kWaterFragmentTail = R"GLSL(
     // the sky's colour instead).
     vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.0 : 1.85)).rgb;
     if (uIsland != 0)
-        refl = mix(uHorizon, uZenith, clamp(reflect(-V, N).y * 1.5, 0.0, 1.0));
+        refl = skyGradient(uHorizon, uZenith, clamp(reflect(-V, N).y * 1.5, 0.0, 1.0), uDusk);
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 nView = viewRot * N;
