@@ -397,7 +397,7 @@ vec2 rippleSlope(vec2 p, float t)
 
 // The shorter waves on the open sea, sharp-crested and pushing each other
 // along, with distance LOD to prevent far shimmer. Their slope falls off
-// with frequency (amp 0.12, x0.8 per octave): with it staying strong into
+// with frequency (amp 0.15, x0.8 per octave): with it staying strong into
 // the finest ripples the surface shattered the sun into white flecks and
 // the mirrored view into noise; calmer, the sea shows long soft ripples, a
 // mirror that bends, and one bright glint, as in the shader packs.
@@ -406,7 +406,7 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist)
     vec2 q = p;
     vec2 g = vec2(0.0);
     float freq = 0.72;
-    float amp = 0.12;
+    float amp = 0.15;
     float angle = 0.35;
     for (int i = 0; i < 12; ++i) {
         float lod = 1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14);
@@ -509,6 +509,10 @@ void main()
         // stronger and quicker.
         vec2 g = rippleSlope(vBase * 0.55, uTime * 0.6 * (1.0 + vStirred * 3.0)) *
                  (0.9 + vStirred * 8.0);
+        // and long, slow swells under them, so the surface plainly rises
+        // and falls: the mirrored banks bend into waves and light and dark
+        // bands roll across the pond
+        g += rippleSlope(vBase * 0.2 + vec2(17.3, -5.1), uTime * 0.35) * 2.1;
         if (uRain > 0.0)
             g += rainSlope(vBase, uTime) * uRain;
         vec3 flatRipple = vec3(-g.x, 0.0, -g.y);
@@ -698,7 +702,7 @@ const char *kWaterFragmentTail = R"GLSL(
     // the sky's colour instead).
     // (the sea's waves bend the mirrored view a little more than the view
     // through it: a mirror that sways, not a sheet of glass nor noise)
-    vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.0 : 1.4)).rgb;
+    vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.6 : 1.4)).rgb;
     // (the water on land mirrors the sky above it: the horizon's pale band
     // only just over the edge, the blue overhead soon above it)
     if (uIsland != 0)
