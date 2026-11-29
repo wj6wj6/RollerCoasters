@@ -731,7 +731,7 @@ void main()
     // sea. The water on land keeps the clearer water of a pond.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
     // (the water on land a clear, muted blue-green, as a pond or a stream)
-    vec3 scatterColour = uIsland != 0 ? vec3(0.008, 0.044, 0.036) : vec3(0.0018, 0.022, 0.046);
+    vec3 scatterColour = uIsland != 0 ? vec3(0.005, 0.028, 0.024) : vec3(0.0018, 0.022, 0.046);
     vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.6, 1.0, shadow) + uZenith * 2.0);
     // The water on land is only a few blocks deep: it takes its colour as
     // if it were deeper, so a shallow pond still looks like water.
@@ -743,7 +743,7 @@ void main()
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
     // (the water on land takes the red, then a little more of the blue than
     // the green, as fresh water does: a muted teal, not a saturated blue)
-    vec3 extinction = uIsland != 0 ? vec3(0.28, 0.055, 0.10) : vec3(0.22, 0.060, 0.045);
+    vec3 extinction = uIsland != 0 ? vec3(0.42, 0.09, 0.14) : vec3(0.22, 0.060, 0.045);
     vec3 absorb = exp(-looksDeep * extinction);
     // Seen through even a block or two of sea, the sea bed loses its red
     // first and then its green, as real water takes them, on top of the
@@ -752,6 +752,8 @@ void main()
     // turquoise. (Fading it towards grey looked milky.)
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
+    else
+        refr *= 0.82; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
     if (uIsland == 0) {
         // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
@@ -775,10 +777,12 @@ const char *kWaterFragmentTail = R"GLSL(
     // through it: a mirror that sways, not a sheet of glass nor noise)
     vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.6 : 1.4)).rgb;
     // (the water on land mirrors the sky above it: the horizon's pale band
-    // low down, a soft blue above it, not the deep blue straight overhead,
-    // which turned a pond a saturated blue)
+    // low down (with some of the blue in it even there: mirroring the
+    // whitish band itself made a pond seen low across pale), a soft blue
+    // above it, not the deep blue straight overhead, which turned a pond a
+    // saturated blue)
     if (uIsland != 0)
-        refl = mix(uHorizon, uZenith, clamp(reflect(-V, N).y * 1.8, 0.0, 0.75));
+        refl = mix(uHorizon, uZenith, clamp(0.3 + reflect(-V, N).y * 1.8, 0.0, 0.75));
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 nView = viewRot * N;
