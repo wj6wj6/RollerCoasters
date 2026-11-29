@@ -64,7 +64,7 @@ Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures)
                 p.color[k] = colorByte(v.color[k]);
             }
             p.normal[3] = 0;
-            p.color[3] = 255;
+            p.color[3] = v.foliage > 0.5f ? 254 : 255;
             p.uv[0] = v.uv[0];
             p.uv[1] = v.uv[1];
             for (int k = 0; k < 4; ++k)

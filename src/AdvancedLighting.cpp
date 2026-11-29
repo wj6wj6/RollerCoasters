@@ -216,7 +216,9 @@ void main()
     vec4 texel = texture2D(uTexture, gl_TexCoord[0].st);
     if (texel.a < 0.5)
         discard; // cut-out plants
-    vec4 base = vColor * texel;
+    // leaves and plants: their colour's alpha is one step under full
+    bool foliage = vColor.a > 0.99 && vColor.a < 0.999;
+    vec4 base = vec4(vColor.rgb, foliage ? 1.0 : vColor.a) * texel;
     vec3 albedo = pow(base.rgb, vec3(2.2));
 
     // Wet surfaces are darker and glossy: whatever the rain reaches, and
@@ -258,9 +260,13 @@ void main()
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
         float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
+        // (by day only: the moon is too faint to draw bright caustics, and
+        // with them the shallows at night glowed turquoise as if lit)
         vec3 caustic = mix(vec3(1.0), causticsRgb(vWorldPos, l, uWaterLevel, uTime),
-                           upWeight * skyOpen * submerge);
+                           upWeight * skyOpen * submerge * uDaylight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
+        // the moon's light hardly reaches the sea bed: dark at night
+        sun *= mix(1.0, mix(0.4, 1.0, uDaylight), submerge);
         vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
@@ -276,6 +282,16 @@ void main()
         vec3 ambient = mix(groundAmbient, skyAmbient, n.y * 0.5 + 0.5);
         color = albedo * ambient;
         color += blinnPhong(albedo, n, lightVec, v, wet, mix(1.0, 0.25, submerge)) * sun;
+        if (foliage) {
+            // Leaves and blades let the light through: against the sun a
+            // crown's edge and the grass glow a warm yellow-green, and they
+            // are lit softly all round (a crown is no smooth wall). Deep in
+            // a crown, where little sky reaches, none comes through.
+            float wrap = clamp((dot(n, lightVec) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, lightVec), 0.0);
+            float through = pow(max(dot(-v, lightVec), 0.0), 4.0) * smoothstep(0.3, 0.9, vExtra.w);
+            vec3 sunThrough = uLightColor * mix(shadow, 1.0, 0.35) * (1.0 - submerge);
+            color += albedo * sunThrough * (wrap * 0.35 + through * 1.1) * vec3(1.05, 1.1, 0.6);
+        }
         // A wet surface mirrors a little of the sky, most seen at a glance:
         // the sheen of a post or a rock the waves have just washed, or a
         // wall in the rain, even with the sun behind it.
