@@ -431,6 +431,10 @@ void WaterSurface::simulate(float time, float x, float z)
     if (!m_clear && shiftX == 0 && shiftZ == 0 && steps == 0 && m_drops.empty())
         return;
 
+    // The draw buffer saved with the colour bits belongs to the frame buffer
+    // bound now, so that one is bound again before they are restored.
+    GLint previousFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
     glPushAttrib(GL_ENABLE_BIT | GL_VIEWPORT_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -491,7 +495,7 @@ void WaterSurface::simulate(float time, float x, float z)
     }
 
     glUseProgram(0);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFbo));
     glPopAttrib();
 }
 

@@ -47,7 +47,8 @@ class WaterSurface
     void addDrop(const WaterWaves::Drop &drop);
 
     // Runs the steps due by `time` (seconds) with the grid round (x, z).
-    // Leaves no program or frame buffer bound: the caller binds its own.
+    // Leaves no program in use and the frame buffer that was bound bound
+    // again.
     void simulate(float time, float x, float z);
 
     // Sets the surface's uniforms on `program` (in use) and binds its
