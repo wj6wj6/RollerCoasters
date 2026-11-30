@@ -765,7 +765,9 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
 
     const float nightZenith[3] = {0.004f, 0.006f, 0.022f};
     const float dayZenith[3] = {0.09f, 0.22f, 0.62f};
-    const float duskZenith[3] = {0.05f, 0.05f, 0.22f}; // deep blue turning violet
+    // (a deep blue overhead at dusk: with as much red as green in it, the
+    // whole upper sky turned mauve, where the references keep it blue)
+    const float duskZenith[3] = {0.035f, 0.07f, 0.24f};
     mix3(nightZenith, dayZenith, day, m_sky.zenith);
     mix3(m_sky.zenith, duskZenith, dusk * 0.8f, m_sky.zenith);
     for (int i = 0; i < 3; ++i)
