@@ -134,6 +134,15 @@ int main()
     check(parses({"--screenshot", "a.png"}, options, error) && options.waves < 0,
           "the waves are left alone unless told");
     check(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
+    check(parses({"--track", "t.txt"}, options, error) &&
+              options.renderer == AppControl::Renderer::OpenGL,
+          "OpenGL draws unless told");
+    check(parses({"--renderer", "vulkan"}, options, error) &&
+              options.renderer == AppControl::Renderer::Vulkan &&
+              parses({"--renderer", "opengl"}, options, error) &&
+              options.renderer == AppControl::Renderer::OpenGL,
+          "--renderer picks OpenGL or Vulkan");
+    check(refused({"--renderer", "directx"}), "an unknown renderer is refused");
     check(refused({"--frobnicate"}), "an unknown option is refused");
     check(refused({"stray"}), "a stray argument is refused");
     check(refused({"--screenshot"}), "an option without its value is refused");

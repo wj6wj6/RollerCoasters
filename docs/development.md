@@ -65,7 +65,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 
 `check.ps1` 預設只用一個建置程序，避免筆電卡住；`-Jobs N` 改為 N 個，`-Jobs 0` 用上所有處理器（CI 使用）。
 
-所有第一方 C++ 編譯使用 `/W3 /WX`，分析使用 `/analyze /analyze:external-`；第三方 GLAD、GLFW（`include/glfw-3.4/`，只編 Win32 後端）與 stb_image（`include/stb-2.30/`，只開 PNG）分開建置，不套第一方的警告設定。
+所有第一方 C++ 編譯使用 `/W3 /WX`，分析使用 `/analyze /analyze:external-`；第三方 GLAD、GLFW（`include/glfw-3.4/`，只編 Win32 後端）、stb_image（`include/stb-2.30/`，只開 PNG）與 volk（`include/volk-1.4.341/`，配 `include/vulkan-headers-1.4.341/` 的 C 標頭，見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)）分開建置，不套第一方的警告設定。
 第三方程式碼都隨 repository 附上原始碼，沒有預先編好的第三方 `.lib`；`lib/` 只剩課程附的 `OpenGL32.Lib`、`GlU32.Lib` 匯入庫，所以任何 Visual Studio 2022 以上的 MSVC 或 clang-cl 都能連結（見 [ADR 0012](adr/0012-remove-fltk.md)）。
 初次導入 clang-format 會建立全體 `src/`、`tests/` 的一致格式基準；第三方檔案不重排。
 
@@ -91,7 +91,7 @@ xvfb-run -a ctest --test-dir out/build/linux --output-on-failure
 tests/linux/win32-syntax.sh
 ```
 
-`tests/linux/` 只用系統的 OpenGL／GLU 與 `stubs/` 裡的 `<windows.h>` 替身，編譯 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼與全部檢查程式（GLFW 只用到標頭）；這五個檔案只做 MinGW 語法檢查。新增測試時，在 `CMakeLists.txt` 與 `tests/linux/CMakeLists.txt` 都加上同樣的來源檔。
+`tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，編譯 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼與全部檢查程式（GLFW 只用到標頭）；這五個檔案只做 MinGW 語法檢查。新增測試時，在 `CMakeLists.txt` 與 `tests/linux/CMakeLists.txt` 都加上同樣的來源檔。
 撤銷本機設定可執行 `git config --unset core.hooksPath`。
 
 ## 測試範圍
@@ -123,6 +123,7 @@ tests/linux/win32-syntax.sh
 - `TrackRoundTripCheck`：正式 `CTrack::writePoints/readPoints` 與真實暫存檔，驗證座標、方向、控制點數與載入後列車位置歸零；只有 x y z 的舊檔仍可載入；點數不合法、空檔、點的行數少於宣告或某行缺 x y z 時，原軌道與列車位置不變，並且傳回說明原因的錯誤文字；不存在的檔案與寫進不存在的資料夾也回報失敗；中文檔名（UTF-8 路徑，Windows 上以 `_wfopen_s` 開啟）可存可讀。
 - `AppControlCheck`：命令列解析與錯誤（含 `--adaptive`、`--samples`、`--menu`、`--waves`）、`checkTrackFile()` 與正式 `CTrack::readPoints()` 對同一份檔案的結果一致、PNG 寫入後以材質包用的同一個解碼器讀回逐像素相同、空白畫面不被當成已畫出、`--doctor` 的資料夾檢查（隔離的暫存資料夾）。
 - `FoldersCheck`：遊戲內軌道清單用的資料夾工具（`src/Folders.*`）以真實暫存資料夾驗證：只列出指定副檔名（不分大小寫）的檔案並依名稱排序、Windows 不能用的檔名（空白、`\ / : * ? " < > |`、結尾的點或空白、CON／NUL／COM1 等裝置名稱）被拒絕、補 `.txt` 時名稱裡的點不算副檔名、`exists()` 與 `make()`；拖進視窗時的 `copyInto()`：複製檔案與整個資料夾、從資料夾本身拖來或內容相同時不再複製、同名不同內容時取名 `loop (2).txt` 且原檔不變、不存在的檔案回報原因。
+- `VulkanProbeCheck`：Vulkan 搬遷步驟 0（`src/VulkanProbe.*`）的選卡：能畫圖且 Vulkan 1.3 以上的卡才算，獨顯優先於內顯、再優先於 CPU 繪製，同類比記憶體、再同取先列出的，只有舊卡時不選；有 Vulkan loader 時真的建立 instance、列出至少一張卡並選到能用的卡。Linux 以 `--require-loader` 執行（CI 裝 lavapipe），找不到 loader 就失敗；Windows 的 runner 沒有 loader 時只檢查選卡。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 
 測試有明確 timeout，找不到測試時視為失敗；Release 的檢查不用會被移除的 `assert`。

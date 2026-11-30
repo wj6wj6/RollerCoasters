@@ -9,6 +9,7 @@
 - F3 切換效能畫面（見 [performance.md](performance.md)），開著時取代左上角按鍵提示；F1 連它一起隱藏。
 - F11 切換全螢幕（視窗所在的螢幕、原生解析度），再按一次回到原本的視窗位置與大小（原本最大化的話仍最大化）；`Lighting` 有同一個 `Fullscreen` 開關。
 - Esc 選單：`Back to Ride`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Grand Tour`、`Quit to Title`；子畫面各有 `Done`，Esc 回上一層。
+- `--renderer vulkan`（Vulkan 搬遷步驟 0，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：不開視窗，印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen` 標出 renderer 會用的那張，然後結束；找到能用的卡結束碼 0，否則 1。沒有 `--renderer` 或 `--renderer opengl` 照常用 OpenGL。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
 ## 怎麼到達
@@ -20,6 +21,7 @@
 - 成功：`smoke -Only tour`（預設展示的 Train 畫面）。輸出的 `world` 行是場景出現所花的秒數，可以拿來比較第一次生成與讀檔。
 - 空狀態：`smoke -Only world-flat`（`--scenery off`，接近 `Reset` 後的畫面）。
 - 視窗大小：`screenshot -Name narrow -AppArgs '--size','800x600'`。
+- Vulkan 顯卡清單：直接執行 `RollerCoasters --renderer vulkan`（不經 `control-app.ps1`，沒有視窗也沒有截圖）。
 - 快捷欄與 `Run`、`Reset Track` 沒有 CLI，需要手動檢查；自動模式（`--doctor`、`--screenshot`）不畫快捷欄與按鍵提示，截圖只有場景。
 - 選單畫面的排版：`screenshot -Name menu-track -AppArgs '--menu','track'`（`pause`、`ride`、`camera`、`track`、`lighting`、`world`、`controls`），在場景上打開該畫面再截圖；自動模式不收輸入，按鈕只能看、不能點。
 
@@ -37,6 +39,7 @@
 - 載入完成後關閉 `Scenery` 會短暫顯示平坦島的載入畫面，再開啟時立刻回到原島（不重新生成）。
 - 正常啟動先出現標題畫面，`Play` → `Grand Tour Island` 後進入展示：`Train` 相機、`Run` 沒有開、列車停在原地，按 `Run` 才開始行駛；按 `Reset` 後看得到平坦島、軌道與控制點。
 - 左上角提示與快捷欄清楚可讀；縮放視窗、最大化或在高 DPI 螢幕上，介面以整數倍放大、文字不模糊不被裁切；F1 隱藏與顯示。
+- `RollerCoasters --renderer vulkan`：雙顯卡筆電列出兩張卡（獨顯 `discrete`、內顯 `integrated`），`<- chosen` 在獨顯；Vulkan 版本都在 1.3 以上；記錄是否顯示 validation layer 已安裝。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
 - `1`–`5` 與點格子切換五種相機，選中的格子有白框，上方短暫顯示名稱；`6` 切換 Edit（格子變綠）；`7` 進入新增點；`8` 刪除選取的點；`9` 與 `P` 相同。
 - Esc 打開選單時場景變暗、不再回應 WASD 或拖曳；每個子畫面的按鈕都做一次，確認效果與舊面板相同：`Ride`（Run、Arc Length、Speed、Step Back／Forward）、`Camera`（相機循環、FOV、Fly Speed）、`Track`（Spline 左鍵往後右鍵往前、Edit、Add／Delete、Undo／Redo 依歷史啟用、Load／Save、R±X／R±Z、X／Y／Z 微調、Reset Track）、`Lighting`（五個開關、Time 以 15 分鐘為單位）、`World`（Water、Rain、Scenery、Grand Tour、材質包清單、Open Pack Folder）。
