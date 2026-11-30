@@ -801,13 +801,35 @@ const char *kWaterFragmentTail = R"GLSL(
     // Sun glints: one bright, tight glint where the waves face the sun (the
     // bloom gives it its halo) and a soft sheen round it, not a sparkle
     // scattered all over the sea.
-    vec3 H = normalize(normalize(uLightDir) + V);
+    vec3 Ls = normalize(uLightDir);
+    vec3 H = normalize(Ls + V);
     float nh = max(dot(N, H), 0.0);
-    float spec = pow(nh, 1400.0) * 70.0 + pow(nh, 140.0) * 0.45;
+    // With the sun low over the sea its path is wider, golden and broken
+    // up by the waves, not a narrow white bar: the core is softer and
+    // dimmer (bright as it was, it clipped to white and drew a pillar of
+    // white paint under the sun), a wider gold band round it glitters
+    // where the small waves catch the sun, and the sea on the sun's side
+    // takes a broad warm glow, so the light fades out through orange into
+    // the sea instead of dropping from white to grey.
+    float low = uIsland == 0 ? 1.0 - smoothstep(0.08, 0.45, Ls.y) : 0.0;
+    float spec = pow(nh, mix(1400.0, 600.0, low)) * mix(70.0, 12.0, low) +
+                 pow(nh, mix(140.0, 70.0, low)) * 0.45;
+    vec3 warmPath = vec3(0.0);
+    if (low > 0.001) {
+        vec2 sp1 = mat2(0.84, 0.54, -0.54, 0.84) * (P.xz * 1.6) + vec2(uTime * 0.9, -uTime * 0.6);
+        vec2 sp2 = mat2(-0.46, 0.89, -0.89, -0.46) * (P.xz * 2.9) + vec2(-uTime * 1.1, uTime * 0.8);
+        vec2 micro = (noiseSlope(sp1) * 0.10 + noiseSlope(sp2) * 0.07) * (1.0 - smoothstep(150.0, 450.0, dist));
+        float nhSpark = max(dot(normalize(vec3(N.x - micro.x, N.y, N.z - micro.y)), H), 0.0);
+        float band = pow(nh, 9.0); // the width of the path
+        spec += pow(nhSpark, 220.0) * 7.0 * band * low;
+        float sunSide = pow(max(dot(reflect(-V, N), Ls), 0.0), 5.0);
+        warmPath = uLightColor * vec3(1.0, 0.6, 0.3) * (sunSide * 0.9 + band * 0.6) * low;
+    }
     // (hardly any on the bend over an edge and down a fall, where the
     // midday sun would make a white band across the water)
     float glints = uIsland != 0 ? mix(0.1, 1.0, smoothstep(0.93, 0.995, faceN.y)) : 1.0;
-    col += uLightColor * spec * shadow * (0.15 + fresnel) * glints;
+    vec3 glintColour = uLightColor * mix(vec3(1.0), vec3(1.0, 0.78, 0.5), low);
+    col += (glintColour * spec + warmPath) * shadow * (0.15 + fresnel) * glints;
 
     // Porous lacy shore swash (surging in and draining back in lockstep with
     // each incoming coastal roller instead of vanishing at the boundary),
