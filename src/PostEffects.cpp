@@ -702,8 +702,12 @@ void main()
         vec3 bed = (bedView - uView[3].xyz) * viewRot; // back into the world
         float bedDepth = max(0.0, dot(waterView - bedView, uView[1].xyz));
         float sunOn = clamp(uLightDir.y * 2.0, 0.0, 1.0) * smoothstep(0.02, 0.3, uLightColor.g);
-        refr *= 1.0 + pondCaustic(bed.xz * 0.45, uTime * 0.45) * 7.0 * sunOn *
-                          exp(-bedDepth * 0.12) * smoothstep(0.0, 0.6, bedDepth) *
+        // (a fine net and broad, slow bands of light under it, so the sunlit
+        // bed of the shallows shines through the water in bright patches as
+        // in the reference picture, not just a faint web)
+        float net = pondCaustic(bed.xz * 0.45, uTime * 0.45) * 5.5 +
+                    pondCaustic(bed.xz * 0.17 + vec2(3.1, -1.7), uTime * 0.3) * 4.5;
+        refr *= 1.0 + net * sunOn * exp(-bedDepth * 0.12) * smoothstep(0.0, 0.6, bedDepth) *
                           (1.0 - smoothstep(60.0, 120.0, dist));
     }
 
@@ -766,7 +770,9 @@ void main()
     // pool about a block deep as well, and looks like the water it pours
     // from.
     float smoothPath = smoothVert / max(V.y, 0.28);
-    float looksDeep = uIsland != 0 ? thickness * 1.6 + mix(0.6, 3.0, fall)
+    // (still water clear in the shallows, where its bed shows through, and
+    // darker only further down)
+    float looksDeep = uIsland != 0 ? thickness * mix(0.85, 1.7, smoothstep(1.5, 6.0, thickness)) + mix(0.4, 3.0, fall)
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
     // (the water on land takes the red, then a little more of the blue than
     // the green, as fresh water does: a muted teal, not a saturated blue)
@@ -783,7 +789,7 @@ void main()
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
     else
-        refr *= 0.82; // (a pond's bed is a little dimmer through it than in the open air)
+        refr *= 0.92; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
     if (uIsland == 0) {
         // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
@@ -819,13 +825,25 @@ const char *kWaterFragmentTail = R"GLSL(
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);
         vec4 hit = traceReflection(waterView, reflect(normalize(waterView), nView), viewRot * plane);
         if (uIsland != 0 && fall < 0.5) {
-            // On still water a second ray, its normal turned a little, so
-            // where a tree's reflection ends it fades into the mirrored sky
-            // instead of breaking off in a hard edge.
-            vec3 n2 = viewRot * normalize(N + vec3(0.035, 0.0, -0.025));
-            vec4 hit2 = traceReflection(waterView, reflect(normalize(waterView), n2), viewRot * plane);
-            vec3 rgb = (hit.rgb * hit.a + hit2.rgb * hit2.a) / max(hit.a + hit2.a, 1e-4);
-            hit = vec4(rgb, 0.5 * (hit.a + hit2.a));
+            // On still water three more rays, their normals turned a little
+            // each way, so where a tree's reflection ends it fades into the
+            // mirrored sky over a soft margin, and the sky where they miss
+            // is drawn towards the colour of what they did find (and a little
+            // darker), so no pale streak with a hard edge lies between the
+            // mirrored banks.
+            vec3 sum = hit.rgb * hit.a;
+            float cover = hit.a;
+            for (int k = 0; k < 3; ++k) {
+                vec3 o = k == 0 ? vec3(0.11, 0.0, -0.05) : (k == 1 ? vec3(-0.09, 0.0, 0.08) : vec3(0.02, 0.0, -0.12));
+                vec4 h = traceReflection(waterView, reflect(normalize(waterView), viewRot * normalize(N + o)),
+                                         viewRot * plane);
+                sum += h.rgb * h.a;
+                cover += h.a;
+            }
+            vec3 found = sum / max(cover, 1e-4);
+            cover *= 0.25;
+            refl = mix(refl * 0.72, found, step(0.01, cover) * 0.7);
+            hit = vec4(found, smoothstep(0.0, 0.9, cover));
         }
         refl = mix(refl, hit.rgb, hit.a);
     }
@@ -895,7 +913,8 @@ const char *kWaterFragmentTail = R"GLSL(
     // each incoming coastal roller instead of vanishing at the boundary),
     // breaking coastal rollers, and gusty wind whitecaps out at sea.
     float lace = foamLace(P.xz, uTime);
-    float edgeFoam = uIsland == 0 ? 1.0 : 0.4 * (1.0 - fall);
+    // (on the water on land only a faint line, or the bank wore a white rim)
+    float edgeFoam = uIsland == 0 ? 1.0 : 0.12 * (1.0 - fall);
     float hit = smoothstep(0.08, 0.85, cH) * shallowMask;
     float backwash = cWake * shallowMask;
     float swash = max(hit, backwash * 0.80);
