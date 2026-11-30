@@ -347,7 +347,15 @@ vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
             }
             behindScene(P, R, hi, uv, scene);
             vec2 e = smoothstep(vec2(0.0), vec2(0.1), uv) * (1.0 - smoothstep(vec2(0.9), vec2(1.0), uv));
-            return vec4(texture2D(uRefraction, uv).rgb, e.x * e.y);
+            // A little blurred, the more the further the ray went, as real
+            // water mirrors (a sharp copy made hard edges and tears).
+            vec2 r = vec2(0.0015 + 0.00025 * hi);
+            vec3 c = texture2D(uRefraction, uv).rgb * 0.4 +
+                     (texture2D(uRefraction, clamp(uv + r, 0.001, 0.999)).rgb +
+                      texture2D(uRefraction, clamp(uv - r, 0.001, 0.999)).rgb +
+                      texture2D(uRefraction, clamp(uv + vec2(r.x, -r.y), 0.001, 0.999)).rgb +
+                      texture2D(uRefraction, clamp(uv - vec2(r.x, -r.y), 0.001, 0.999)).rgb) * 0.15;
+            return vec4(c, e.x * e.y);
         }
         prev = t;
         t = t * 1.2 + 0.6;
@@ -455,7 +463,7 @@ vec2 pondWaveSlope(vec2 p, float t, float dist)
                        noise(p * 0.045 + vec2(3.7, -t * 0.02))) - 0.5) * 9.0;
     vec2 g = vec2(0.0);
     float len = 7.5;  // wavelength
-    float amp = 0.11; // slope
+    float amp = 0.085; // slope
     float angle = 0.62;
     for (int i = 0; i < 6; ++i) {
         float lod = 1.0 - smoothstep(len * 9.0, len * 22.0, dist);
@@ -608,6 +616,10 @@ void main()
     }
     // Calm the waves far away so they do not shimmer.
     N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(dist / 500.0, 0.0, 0.85)));
+    // (still water a few blocks off smooths out much sooner, so far away it
+    // mirrors the bank in one piece, not torn into pale strips of sky)
+    if (uIsland != 0)
+        N = normalize(mix(N, faceN, smoothstep(10.0, 45.0, dist) * 0.65));
 
     if (uUnder != 0) {
         // Seen from below, light from above comes through Snell's window,
@@ -746,7 +758,7 @@ void main()
     // sea. The water on land keeps the clearer water of a pond.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
     // (the water on land a clear, muted blue-green, as a pond or a stream)
-    vec3 scatterColour = uIsland != 0 ? vec3(0.005, 0.028, 0.024) : vec3(0.0018, 0.022, 0.046);
+    vec3 scatterColour = uIsland != 0 ? vec3(0.005, 0.033, 0.026) : vec3(0.0018, 0.022, 0.046);
     vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.6, 1.0, shadow) + uZenith * 2.0);
     // The water on land is only a few blocks deep: it takes its colour as
     // if it were deeper, so a shallow pond still looks like water.
@@ -758,7 +770,10 @@ void main()
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
     // (the water on land takes the red, then a little more of the blue than
     // the green, as fresh water does: a muted teal, not a saturated blue)
-    vec3 extinction = uIsland != 0 ? vec3(0.42, 0.09, 0.14) : vec3(0.22, 0.060, 0.045);
+    // (the water on land a clear teal-green, as in the reference picture:
+    // the green of its bed shows through it, the blue goes first after the
+    // red)
+    vec3 extinction = uIsland != 0 ? vec3(0.40, 0.065, 0.15) : vec3(0.22, 0.060, 0.045);
     vec3 absorb = exp(-looksDeep * extinction);
     // Seen through even a block or two of sea, the sea bed loses its red
     // first and then its green, as real water takes them, on top of the
@@ -790,7 +805,7 @@ const char *kWaterFragmentTail = R"GLSL(
     // the sky's colour instead).
     // (the sea's waves bend the mirrored view a little more than the view
     // through it: a mirror that sways, not a sheet of glass nor noise)
-    vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.6 : 1.4)).rgb;
+    vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.2 : 1.4)).rgb;
     // (the water on land mirrors the sky above it: the horizon's pale band
     // low down (with some of the blue in it even there: mirroring the
     // whitish band itself made a pond seen low across pale), a soft blue
@@ -803,6 +818,15 @@ const char *kWaterFragmentTail = R"GLSL(
         vec3 nView = viewRot * N;
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);
         vec4 hit = traceReflection(waterView, reflect(normalize(waterView), nView), viewRot * plane);
+        if (uIsland != 0 && fall < 0.5) {
+            // On still water a second ray, its normal turned a little, so
+            // where a tree's reflection ends it fades into the mirrored sky
+            // instead of breaking off in a hard edge.
+            vec3 n2 = viewRot * normalize(N + vec3(0.035, 0.0, -0.025));
+            vec4 hit2 = traceReflection(waterView, reflect(normalize(waterView), n2), viewRot * plane);
+            vec3 rgb = (hit.rgb * hit.a + hit2.rgb * hit2.a) / max(hit.a + hit2.a, 1e-4);
+            hit = vec4(rgb, 0.5 * (hit.a + hit2.a));
+        }
         refl = mix(refl, hit.rgb, hit.a);
     }
     // What water mirrors is a little darker and bluer than the thing itself,
@@ -810,7 +834,14 @@ const char *kWaterFragmentTail = R"GLSL(
     // are held down, so the mirrored sky stays a gentle part of the water
     // as in the reference pictures, not patches of hard white on it.
     float reflLum = dot(refl, vec3(0.2126, 0.7152, 0.0722));
-    refl = refl * vec3(0.84, 0.9, 0.96) / (1.0 + 0.5 * max(reflLum - 0.45, 0.0));
+    // (the water on land mirrors it a little greener, a cyan-teal, as a
+    // pond does, the sea a little bluer)
+    refl = refl * (uIsland != 0 ? vec3(0.82, 0.94, 0.9) : vec3(0.84, 0.9, 0.96)) /
+           (1.0 + 0.5 * max(reflLum - 0.45, 0.0));
+    // (and in a pond the mirrored sky is a muted grey-cyan, not the sky's
+    // own saturated blue, which made the whole pond blue)
+    if (uIsland != 0)
+        refl = mix(refl, vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 1.04, 1.0), 0.5);
     // Fresnel (Schlick): a mirror at grazing angles, clear looking straight down.
     // (the water on land a little more of a mirror at middle angles, so the
     // trees and the sky stand out in a still pond as they do)
@@ -927,6 +958,10 @@ const char *kWaterFragmentTail = R"GLSL(
     vec3 foamTint = mix(vec3(0.76, 0.92, 0.96), vec3(0.98, 0.99, 1.0), foam);
     col = mix(col, foamLight * foamTint * 0.94, foam * 0.88);
 
+    // (a pond a little muted overall, a soft teal-green as in the reference
+    // picture rather than a saturated blue)
+    if (uIsland != 0)
+        col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.94, 1.04, 1.0), 0.22);
     // Fade in over the first few centimetres so the shore line is soft.
     col = mix(refr, col, smoothstep(0.0, 0.25, thickness));
 
