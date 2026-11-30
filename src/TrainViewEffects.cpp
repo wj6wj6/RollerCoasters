@@ -411,18 +411,18 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         TrainModel::vehiclePositions(*m_pTrack, splineType, cars);
         if (!cars.empty())
         {
-            float lo[3] = {cars[0], cars[1], cars[2]}, hi[3] = {cars[0], cars[1], cars[2]};
+            float carLo[3] = {cars[0], cars[1], cars[2]}, carHi[3] = {cars[0], cars[1], cars[2]};
             for (size_t i = 0; i + 2 < cars.size(); i += 3)
                 for (int k = 0; k < 3; ++k)
                 {
-                    lo[k] = fminf(lo[k], cars[i + k]);
-                    hi[k] = fmaxf(hi[k], cars[i + k]);
+                    carLo[k] = fminf(carLo[k], cars[i + k]);
+                    carHi[k] = fmaxf(carHi[k], cars[i + k]);
                 }
             float half = 0.0f;
             for (int k = 0; k < 3; ++k)
             {
-                frame.trainCenter[k] = 0.5f * (lo[k] + hi[k]);
-                half += 0.25f * (hi[k] - lo[k]) * (hi[k] - lo[k]);
+                frame.trainCenter[k] = 0.5f * (carLo[k] + carHi[k]);
+                half += 0.25f * (carHi[k] - carLo[k]) * (carHi[k] - carLo[k]);
             }
             // (each cart reaches a few units round its wheels, riders above)
             frame.trainRadius = sqrtf(half) + TrainModel::riderTop() + 3.0f;
