@@ -345,10 +345,12 @@ void upload(Skins &skins, int skin, const Picture &picture)
 
 void draw(int kind, float stride, const Skins &skins, const float wool[3])
 {
+    static const std::vector<Box> kModels[KIND_COUNT] = {model(SHEEP), model(PIG), model(COW)};
+    const int idx = (kind >= 0 && kind < KIND_COUNT) ? kind : COW;
     // The legs swing about their tops in pairs, front left with back right.
     const float hip = kind == PIG ? 6.0f : 12.0f;
     const float swing = stride * 30.0f;
-    for (const Box &b : model(kind))
+    for (const Box &b : kModels[idx])
     {
         glBindTexture(GL_TEXTURE_2D, skins.texture[b.skin]);
         if (b.skin == SHEEP_WOOL)

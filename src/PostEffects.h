@@ -165,6 +165,75 @@ class PostEffects
     unsigned int m_waterList; // display list of the surface mesh
     unsigned int m_coastSdf;  // bilinear offshore distance field (WorldShape::inland)
 
+    struct SkyLocs
+    {
+        int invViewProj = -1, sunDir = -1, moonDir = -1, sunColor = -1, zenith = -1, horizon = -1;
+        int day = -1, dusk = -1, time = -1, overcast = -1;
+    } m_skyLoc;
+    struct SsaoLocs
+    {
+        int depth = -1, proj = -1, invProj = -1, texel = -1, radius = -1;
+    } m_ssaoLoc;
+    struct AoApplyLocs
+    {
+        int ao = -1, texel = -1, strength = -1;
+    } m_aoApplyLoc;
+    struct WetLocs
+    {
+        int refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1, texel = -1;
+        int wetness = -1, rain = -1, time = -1, waterLevel = -1, zenith = -1, horizon = -1;
+    } m_wetLoc;
+    struct WaterLocs
+    {
+        int reflection = -1, refraction = -1, depth = -1, shadowMap = -1, coastSdf = -1;
+        int lightMatrix = -1, shadowsOn = -1, shadowTexel = -1, proj = -1, invProj = -1, view = -1;
+        int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
+        int horizon = -1, sunDir = -1, sunColor = -1, dusk = -1, fogDensity = -1, under = -1;
+        int deepColor = -1, ssrOn = -1, rain = -1, island = -1, center = -1, waveReach = -1;
+    } m_waterLoc;
+    struct ParticleLocs
+    {
+        int camPos = -1, time = -1, box = -1, pointScale = -1, waterLevel = -1, mode = -1;
+        int color = -1;
+    } m_particleLoc;
+    struct ShaftMapLocs
+    {
+        int mapCenter = -1, mapSize = -1, time = -1, depths = -1;
+    } m_shaftMapLoc;
+    struct ShaftsLocs
+    {
+        int shaftNear = -1, shaftFar = -1, mapCenter = -1, mapSize = -1, depth = -1, shadowMap = -1;
+        int lightMatrix = -1, shadowsOn = -1, farShadowMap = -1, farMatrix = -1, farOn = -1;
+        int invViewProj = -1, camPos = -1, lightDir = -1, lightColor = -1, waterLevel = -1;
+        int time = -1, headOn = -1, headPos = -1, headDir = -1;
+    } m_shaftsLoc;
+    struct UnderwaterLocs
+    {
+        int scene = -1, depth = -1, shafts = -1, invViewProj = -1, camPos = -1, shallowColor = -1;
+        int deepColor = -1, lightDir = -1, lightColor = -1, waterLevel = -1;
+    } m_underwaterLoc;
+    struct BlurLocs
+    {
+        int src = -1, step = -1;
+    } m_blurLoc;
+    struct ShaftBlurLocs
+    {
+        int src = -1, depth = -1, invProj = -1, step = -1;
+    } m_shaftBlurLoc;
+    struct BrightLocs
+    {
+        int scene = -1, texel = -1;
+    } m_brightLoc;
+    struct RaysLocs
+    {
+        int depth = -1, scene = -1, sunUV = -1, aspect = -1;
+    } m_raysLoc;
+    struct CompositeLocs
+    {
+        int scene = -1, bloom = -1, rays = -1, bloomOn = -1, rayColor = -1, exposure = -1;
+        int vibrance = -1;
+    } m_compositeLoc;
+
     float m_camera[3];       // camera position, set by setUnderwaterCamera()
     float m_deepColor[3];    // colour of the water looking down ...
     float m_shallowColor[3]; // ... and looking up towards the surface

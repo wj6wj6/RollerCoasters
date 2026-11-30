@@ -308,6 +308,15 @@ if(ROLLERCOASTERS_BUILD_TESTS)
     add_test(NAME FrustumCheck COMMAND FrustumCheck)
     set_tests_properties(FrustumCheck PROPERTIES TIMEOUT 10 LABELS integration)
 
+    add_executable(RenderCacheCheck tests/RenderCacheCheck.cpp
+        src/AdvancedLighting.cpp src/TrainModel.cpp src/Track.cpp src/ControlPoint.cpp
+        src/TrackRenderer.cpp src/TrackSampling.cpp src/PixelArt.cpp src/TexturePack.cpp
+        src/ZipArchive.cpp src/LandTextures.cpp)
+    target_include_directories(RenderCacheCheck PRIVATE src)
+    target_link_libraries(RenderCacheCheck PRIVATE Utilities glad)
+    add_test(NAME RenderCacheCheck COMMAND RenderCacheCheck)
+    set_tests_properties(RenderCacheCheck PROPERTIES TIMEOUT 10 LABELS integration)
+
     add_test(NAME VersionCheck COMMAND RollerCoasters --version)
     set_tests_properties(VersionCheck PROPERTIES TIMEOUT 10
         PASS_REGULAR_EXPRESSION "RollerCoasters ${PROJECT_VERSION}" LABELS smoke)

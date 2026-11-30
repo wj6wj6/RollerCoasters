@@ -6032,7 +6032,7 @@ void LandWorld::draw(bool flat, bool shadowPass, float time)
                 m_visible.push_back(&c.plant);
         s.arena.draw(m_visible, BlockMesh::drawWindow());
         if (!flat)
-            drawMoving(s, time);
+            drawMoving(s, time, view);
     }
     glDisable(GL_ALPHA_TEST);
     setGlow(0.0f);
@@ -6099,7 +6099,7 @@ void LandWorld::drawWaterSurface(bool flat)
     s.arena.draw(m_visible, BlockMesh::drawWindow());
 }
 
-void LandWorld::drawMoving(const Scene &s, float time)
+void LandWorld::drawMoving(const Scene &s, float time, const Frustum &view)
 {
     const Grid &g = s.grid;
 
@@ -6142,12 +6142,16 @@ void LandWorld::drawMoving(const Scene &s, float time)
         const float t = time * 0.16f + a.phase;
         const float x = a.x + sinf(t) * 4.5f + sinf(t * 0.37f + a.phase) * 2.0f;
         const float z = a.z + cosf(t * 0.83f) * 4.5f;
-        const float vx = cosf(t) * 4.5f + cosf(t * 0.37f + a.phase) * 0.74f;
-        const float vz = -sinf(t * 0.83f) * 3.7f;
         const int bx = blockOf(x), bz = blockOf(z);
         if (!Grid::insideColumn(bx, bz))
             continue;
         const float ground = static_cast<float>(g.top(bx, bz) + 1) * kBlock;
+        const float lo[3] = {x - 1.2f * kBlock, ground - 0.2f, z - 1.2f * kBlock};
+        const float hi[3] = {x + 1.2f * kBlock, ground + 1.8f * kBlock, z + 1.2f * kBlock};
+        if (!view.sees(lo, hi))
+            continue;
+        const float vx = cosf(t) * 4.5f + cosf(t * 0.37f + a.phase) * 0.74f;
+        const float vz = -sinf(t * 0.83f) * 3.7f;
         glPushMatrix();
         glTranslatef(x, ground, z);
         glRotatef(atan2f(vx, vz) * 57.29578f, 0.0f, 1.0f, 0.0f);

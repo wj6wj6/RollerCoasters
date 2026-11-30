@@ -1280,38 +1280,17 @@ bool TrainView::editKey(const InputEvent &e)
     }
 }
 
-// Remembers the camera for the mouse maths, then draws the handles on the
-// selected point and a line of text saying what is going on.
+// Draws the handles on the selected point and updates the status line,
+// reusing the camera matrices that drawFrame() already set up.
 void TrainView::drawEditOverlay()
 {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glUseProgram(0);
     glViewport(0, 0, w(), h());
     glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    setProjection();
-    glGetDoublev(GL_MODELVIEW_MATRIX, m_editCamera.view);
-    glGetDoublev(GL_PROJECTION_MATRIX, m_editCamera.projection);
-    m_editCamera.viewport[0] = 0;
-    m_editCamera.viewport[1] = 0;
-    m_editCamera.viewport[2] = w();
-    m_editCamera.viewport[3] = h();
-    m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
-    m_editCameraValid = true;
-
-    // Remember the last frame a camera other than Fly drew, for switching to
-    // Fly. Which camera drew it follows setProjection(): World first, then
-    // Fly. While the Fly button is held down both it and the old camera's
-    // button are on, and a redraw then may already be a Fly frame (from the
-    // old Fly pose); those must not count.
-    const bool drawnByFly = tw->settings.camera == CameraView::Fly;
-    if (!drawnByFly)
-    {
-        for (int i = 0; i < 16; ++i)
-            m_flyHandover[i] = m_editCamera.view[i];
-        m_flyHandoverTop = tw->settings.camera == CameraView::Top;
-        m_flyHandoverValid = true;
-    }
+    glLoadMatrixd(m_editCamera.projection);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixd(m_editCamera.view);
 
     const bool selected = canEdit() && hasSelection();
     if (selected)
@@ -1573,6 +1552,32 @@ void TrainView::drawFrame()
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     setProjection(); // put the code to set up matrices here
+
+    // Remember this frame's camera for picking, Fly handover and the edit
+    // overlay so drawEditOverlay() reuses these matrices instead of calling
+    // setProjection() again (which would advance Chase twice per frame).
+    glGetDoublev(GL_MODELVIEW_MATRIX, m_editCamera.view);
+    glGetDoublev(GL_PROJECTION_MATRIX, m_editCamera.projection);
+    m_editCamera.viewport[0] = 0;
+    m_editCamera.viewport[1] = 0;
+    m_editCamera.viewport[2] = w();
+    m_editCamera.viewport[3] = h();
+    m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
+    m_editCameraValid = true;
+
+    // Remember the last frame a camera other than Fly drew, for switching to
+    // Fly. Which camera drew it follows setProjection(): World first, then
+    // Fly. While the Fly button is held down both it and the old camera's
+    // button are on, and a redraw then may already be a Fly frame (from the
+    // old Fly pose); those must not count.
+    const bool drawnByFly = tw->settings.camera == CameraView::Fly;
+    if (!drawnByFly)
+    {
+        for (int i = 0; i < 16; ++i)
+            m_flyHandover[i] = m_editCamera.view[i];
+        m_flyHandoverTop = tw->settings.camera == CameraView::Top;
+        m_flyHandoverValid = true;
+    }
 
     //######################################################################
     // TODO:
@@ -1990,14 +1995,15 @@ void TrainView::sampleTrack(const CTrack &track, TrackSplineType splineType, flo
             at = p;
         }
     };
-    std::vector<float> forward, backward;
-    walk(1.0f, ahead, forward);
-    walk(-1.0f, back, backward);
-    for (size_t i = forward.size(); i-- > 0;)
-        sample(forward[i], -step * static_cast<float>(i + 1));
+    m_chaseForward.clear();
+    m_chaseBackward.clear();
+    walk(1.0f, ahead, m_chaseForward);
+    walk(-1.0f, back, m_chaseBackward);
+    for (size_t i = m_chaseForward.size(); i-- > 0;)
+        sample(m_chaseForward[i], -step * static_cast<float>(i + 1));
     sample(u, 0.0f);
-    for (size_t i = 0; i < backward.size(); ++i)
-        sample(backward[i], step * static_cast<float>(i + 1));
+    for (size_t i = 0; i < m_chaseBackward.size(); ++i)
+        sample(m_chaseBackward[i], step * static_cast<float>(i + 1));
 }
 
 //************************************************************************
@@ -2051,8 +2057,11 @@ void TrainView::drawStuff(bool doingShadows)
         drawSupports(doingShadows);
     }
 
-    // draw the train: a locomotive and five carts with riders (TrainModel)
-    if (tw->settings.camera != CameraView::Train && m_pTrack->points.size() >= 4)
+    // draw the train: a locomotive and five carts with riders (TrainModel).
+    // Omitted from the cached coarse shadow pass so moving carts do not bake
+    // stale shadows into the far map (the fine cascade covers the train).
+    if (tw->settings.camera != CameraView::Train && m_pTrack->points.size() >= 4 &&
+        !(doingShadows && lighting.inCoarseShadowPass()))
     {
         const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
         PerfScope part(PerfStage::Train);

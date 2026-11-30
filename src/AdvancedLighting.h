@@ -34,6 +34,8 @@
 *************************************************************************/
 #pragma once
 
+#include <cstdint>
+
 // All the inputs that change from frame to frame.
 struct LightingFrame
 {
@@ -67,6 +69,10 @@ struct LightingFrame
     // so its texels stay small however large the world is.
     bool hasFocus = false;
     float focus[3] = {0.0f, 0.0f, 0.0f};
+
+    // Fingerprint of the static shadow casters (scenery, water toggle, track);
+    // when it changes, the cached coarse shadow map is redrawn.
+    uint64_t staticSceneKey = 0;
 };
 
 // How far from the focus the shadow map reaches (world units).
@@ -74,6 +80,12 @@ const float kShadowReach = 150.0f;
 // ... and the second, coarser one round it, which carries the shadows on
 // out to most of the island, so the far mountains and woods keep theirs.
 const float kFarShadowReach = 600.0f;
+// Coarse grid step and hysteresis radius for the far shadow map's centre:
+// re-centring only once the focus drifts past kFarShadowDrift keeps the
+// 4096^2 far shadow map cached across frames and avoids redrawing back and
+// forth on a cell boundary.
+const float kFarShadowGrid = 120.0f;
+const float kFarShadowDrift = 90.0f;
 
 // Sun, moon and sky colours for one time of day (linear colour space).
 struct SkyState
@@ -92,10 +104,27 @@ struct SkyState
 class AdvancedLighting
 {
   public:
+    // Cached state of the coarse shadow map (used by prepare(), also testable
+    // without an OpenGL context).
+    struct FarShadowState
+    {
+        bool valid = false;
+        float anchor[3] = {0.0f, 0.0f, 0.0f};
+        float lightDir[3] = {0.0f, 0.0f, 0.0f};
+        float reach = 0.0f;
+        uint64_t sceneKey = 0;
+
+        // Returns true when the coarse shadow map must be redrawn, snapping
+        // anchor to kFarShadowGrid and clearing valid until rendered.
+        bool update(const float focus[3], const float dir[3], float casterReach, uint64_t key);
+    };
+
     AdvancedLighting();
 
     // Call when the OpenGL context was recreated: the old object names are gone.
     void invalidate();
+    // Marks the cached coarse shadow map stale (e.g. when switching worlds).
+    void invalidateFarShadow();
 
     // Creates the shaders and the shadow framebuffer the first time it is called
     // with a current context. Returns false if this GPU cannot run them.
@@ -133,7 +162,7 @@ class AdvancedLighting
     }
     bool farShadowValid() const
     {
-        return m_farValid;
+        return m_farUsed && m_farState.valid;
     }
 
     // The train headlight as set up by the last begin(): is it on, where
@@ -153,12 +182,21 @@ class AdvancedLighting
 
     // Shadow pass, once for each cascade (0: the fine map round the camera,
     // 1: the coarse one out to kFarShadowReach; shadowCascades() says how
-    // many this frame needs). Between these two calls the caller draws every
-    // shadow caster with colours off. Both matrix stacks, the viewport and
-    // the framebuffer are restored by endShadowPass().
+    // many this frame uses, and cascadeNeedsUpdate() whether that cascade
+    // needs to be redrawn this frame). Between these two calls the caller
+    // draws every shadow caster with colours off. Both matrix stacks, the
+    // viewport and the framebuffer are restored by endShadowPass().
     int shadowCascades() const
     {
         return m_farUsed ? 2 : 1;
+    }
+    bool cascadeNeedsUpdate(int cascade) const
+    {
+        return cascade == 1 ? (m_farUsed && m_farNeedsUpdate) : true;
+    }
+    bool inCoarseShadowPass() const
+    {
+        return m_inShadowPass && m_cascade == 1;
     }
     void beginShadowPass(int cascade = 0);
     void endShadowPass();
@@ -186,9 +224,11 @@ class AdvancedLighting
     bool m_ok;
     bool m_active;
     bool m_shadowMapValid;
-    bool m_farUsed;  // this frame has the coarse cascade
-    bool m_farValid; // ... and it has been drawn
-    int m_cascade;   // the one being drawn
+    bool m_farUsed = false;        // this frame uses the coarse cascade
+    bool m_farNeedsUpdate = false; // ... and it needs to be redrawn this frame
+    bool m_inShadowPass = false;   // between beginShadowPass() and endShadowPass()
+    int m_cascade = 0;             // the one being drawn
+    FarShadowState m_farState;
 
     unsigned int m_program;
     unsigned int m_shadowFbo;

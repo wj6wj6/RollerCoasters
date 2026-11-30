@@ -311,6 +311,8 @@ class TrainView final : public Viewport
     // when it last moved
     ChaseRig::Follower m_chase;
     std::vector<ChaseRig::TrackSample> m_chaseTrack;
+    std::vector<float> m_chaseForward;
+    std::vector<float> m_chaseBackward;
     float m_chaseTime = 0.0f;
     // how fast the train went (units a second, smoothed) and where its front
     // was, for how far ahead the Chase camera looks
@@ -318,8 +320,8 @@ class TrainView final : public Viewport
     Pnt3f m_chaseFront;
     bool m_chaseFrontKnown = false;
     bool chaseBlocked(const Pnt3f &p) const; // a block of the island or the sea floor there?
-    static void sampleTrack(const CTrack &track, TrackSplineType splineType, float u, float ahead,
-                            float back, float step, std::vector<ChaseRig::TrackSample> &out);
+    void sampleTrack(const CTrack &track, TrackSplineType splineType, float u, float ahead,
+                     float back, float step, std::vector<ChaseRig::TrackSample> &out);
     bool mouseCaptured; // does the mouse steer the observer camera?
     int selectedCube;   // simple - just remember which cube is selected
 

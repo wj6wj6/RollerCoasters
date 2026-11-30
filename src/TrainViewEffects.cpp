@@ -284,6 +284,36 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         frame.casterMax[k] = hi[k];
     }
 
+    // Fingerprint of the static shadow casters (island mode, underwater toggle,
+    // track shape) so the cached coarse shadow map redraws whenever they change.
+    {
+        uint64_t hash = 14695981039346656037ull;
+        auto mixBytes = [&hash](const void *data, size_t size) {
+            const unsigned char *bytes = static_cast<const unsigned char *>(data);
+            for (size_t i = 0; i < size; ++i)
+            {
+                hash ^= bytes[i];
+                hash *= 1099511628211ull;
+            }
+        };
+        const unsigned char flags =
+            static_cast<unsigned char>((sceneryOn() ? 1 : 0) | (tw->settings.water ? 2 : 0) |
+                                       (tw->settings.adaptiveTrack ? 4 : 0));
+        mixBytes(&flags, sizeof(flags));
+        const int spline = tw->settings.spline;
+        mixBytes(&spline, sizeof(spline));
+        const size_t count = m_pTrack->points.size();
+        mixBytes(&count, sizeof(count));
+        for (const ControlPoint &p : m_pTrack->points)
+        {
+            const float pos[3] = {p.pos.x == 0.0f ? 0.0f : p.pos.x,
+                                  p.pos.y == 0.0f ? 0.0f : p.pos.y,
+                                  p.pos.z == 0.0f ? 0.0f : p.pos.z};
+            mixBytes(pos, sizeof(pos));
+        }
+        frame.staticSceneKey = hash;
+    }
+
     frame.hasTrain = m_pTrack->points.size() >= 4;
     if (frame.hasTrain)
     {
@@ -344,6 +374,7 @@ bool TrainView::worldReady()
         m_land.unload(false);
         m_land.unload(true);
         m_ocean.unload();
+        lighting.invalidateFarShadow();
         drawLoadingScreen(0.0f, nullptr);
         return false;
     }
