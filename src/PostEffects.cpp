@@ -250,14 +250,17 @@ varying vec2 vBase;
 varying float vWave;
 varying vec3 vFaceNormal;
 varying float vStirred;    // the water on land: how stirred up it is, 0 to 0.4
+varying float vSkyLight;   // how open to the sky it is (1 on the open sea)
 void main()
 {
     vStirred = 0.0;
+    vSkyLight = 1.0;
     if (uIsland != 0) {
         vec3 land = gl_Vertex.xyz;
         float stirred;
         land += landWaterMotion(gl_MultiTexCoord1.x, land, uTime, stirred);
         vStirred = stirred;
+        vSkyLight = gl_MultiTexCoord1.w;
         vBase = land.xz;
         vWave = 0.0;
         vWorld = land;
@@ -386,6 +389,7 @@ varying vec2 vBase;
 varying float vWave;
 varying vec3 vFaceNormal;
 varying float vStirred;
+varying float vSkyLight;
 uniform int uIsland;       // the water on land: no big waves, nothing under it to see from below
 uniform sampler2D uReflection;
 uniform sampler2DShadow uShadowMap;
@@ -511,6 +515,32 @@ float pondCaustic(vec2 q, float t)
     }
     c = 1.17 - pow(c / 4.0, 1.4);
     return clamp(pow(abs(c), 7.0), 0.0, 1.0);
+}
+
+// The shadow map at a point (four taps), 1 in the light.
+float waterShadowAt(vec3 pos)
+{
+    if (uShadowsOn == 0)
+        return 1.0;
+    vec4 sc = uLightMatrix * vec4(pos, 1.0);
+    vec3 c = sc.xyz / sc.w;
+    if (c.z >= 1.0)
+        return 1.0;
+    float s = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 o = vec2(float(i / 2) - 0.5, float(i - (i / 2) * 2) - 0.5) * (2.0 * uShadowTexel);
+        s += shadow2D(uShadowMap, vec3(c.xy + o, c.z - 0.0015)).r * 0.25;
+    }
+    return s;
+}
+
+// GGX (Trowbridge-Reitz): a cohesive, silky sun glint on smooth water,
+// with soft tails instead of a hard-edged hot spot (from #81).
+float waterGgx(float nh, float rough)
+{
+    float a2 = rough * rough * rough * rough;
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * d * d, 1e-5);
 }
 
 // Lacy cellular sea foam with porous open holes and stretched bubble strands
@@ -744,6 +774,9 @@ void main()
         // in the reference picture, not just a faint web)
         float net = pondCaustic(bed.xz * 0.45, uTime * 0.45) * 3.5 +
                     pondCaustic(bed.xz * 0.17 + vec2(3.1, -1.7), uTime * 0.3) * 2.5;
+        // (only where the sun reaches the bed: not in the shade of a tree or
+        // under a canopy, from #81)
+        sunOn *= waterShadowAt(bed + vec3(0.0, 0.15, 0.0)) * smoothstep(0.2, 0.85, vSkyLight);
         refr *= 1.0 + net * sunOn * exp(-bedDepth * 0.12) * smoothstep(0.0, 0.6, bedDepth) *
                           (1.0 - smoothstep(60.0, 120.0, dist));
     }
@@ -778,18 +811,7 @@ void main()
                        (noise(P.xz * 0.36 + vec2(-2.3, 4.9)) - 0.5) * 0.5;
     float smoothShore = max(0.0, smoothVert + coastNoise * 0.55);
 
-    float shadow = 1.0;
-    if (uShadowsOn != 0) {
-        vec4 sc = uLightMatrix * vec4(P, 1.0);
-        vec3 c = sc.xyz / sc.w;
-        if (c.z < 1.0) {
-            shadow = 0.0;
-            for (int i = 0; i < 4; ++i) {
-                vec2 o = vec2(float(i / 2) - 0.5, float(i - (i / 2) * 2) - 0.5) * (2.0 * uShadowTexel);
-                shadow += shadow2D(uShadowMap, vec3(c.xy + o, c.z - 0.0015)).r * 0.25;
-            }
-        }
-    }
+    float shadow = waterShadowAt(P);
 
     // Sea water both absorbs light, red first, and scatters it off what
     // floats in it: the further the view goes into it, the more of what is
@@ -855,13 +877,24 @@ const char *kWaterFragmentTail = R"GLSL(
     // whitish band itself made a pond seen low across pale), a soft blue
     // above it, not the deep blue straight overhead, which turned a pond a
     // saturated blue)
-    if (uIsland != 0)
-        refl = skyGradient(uHorizon, uZenith, clamp(0.3 + reflect(-V, N).y * 1.8, 0.0, 0.75), uDusk);
+    // A wave's trough can tip a grazing reflection just under the horizon,
+    // where it would dive into the bed and punch a hole of bright sky in the
+    // mirror: such a ray is bounced back up off the water (from #81).
+    vec3 Rworld = reflect(-V, N);
+    if ((uIsland == 0 || fall < 0.5) && Rworld.y < 0.02)
+        Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
+    if (uIsland != 0) {
+        refl = skyGradient(uHorizon, uZenith, clamp(0.3 + Rworld.y * 1.8, 0.0, 0.75), uDusk);
+        // (under a crown, where little sky reaches, what a pond mirrors
+        // where nothing is found is the dark of the leaves, not bright sky)
+        refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
+                       uZenith * 0.04,
+                   refl, smoothstep(0.45, 0.96, vSkyLight));
+    }
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
-        vec3 nView = viewRot * N;
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);
-        vec4 hit = traceReflection(waterView, reflect(normalize(waterView), nView), viewRot * plane);
+        vec4 hit = traceReflection(waterView, viewRot * Rworld, viewRot * plane);
         if (uIsland != 0 && fall < 0.5) {
             // On still water three more rays, their normals turned a little
             // each way, so where a tree's reflection ends it fades into the
@@ -924,8 +957,13 @@ const char *kWaterFragmentTail = R"GLSL(
     // soft warm core with a wide glow round it (the bloom does the rest),
     // not a cluster of hard white sparks where every facet that faces the
     // sun flashes (a core to the power 1400 at 70 times the light did).
-    float spec = pow(nh, mix(500.0, 400.0, low)) * mix(9.0, 6.0, low) +
-                 pow(nh, mix(60.0, 40.0, low)) * 0.35;
+    // (a GGX lobe, rougher with distance, so the glint is one silky,
+    // cohesive patch with soft tails, from #81)
+    float nl = max(dot(N, Ls), 0.0);
+    float isDay = smoothstep(0.02, 0.25, uSunColor.g);
+    float rough = mix(0.028, 0.068, smoothstep(14.0, 140.0, dist)) + low * 0.028;
+    float spec = (waterGgx(nh, rough) * mix(0.035, 0.11, isDay) +
+                  pow(nh, mix(68.0, 38.0, low)) * mix(0.10, 0.36, isDay)) * nl;
     vec3 warmPath = vec3(0.0);
     if (low > 0.001) {
         vec2 sp1 = mat2(0.84, 0.54, -0.54, 0.84) * (P.xz * 1.6) + vec2(uTime * 0.9, -uTime * 0.6);
@@ -935,7 +973,7 @@ const char *kWaterFragmentTail = R"GLSL(
         float band = pow(nh, 9.0); // the width of the path
         // (no glitter on sheltered water, which has no such chop)
         spec += pow(nhSpark, 220.0) * 7.0 * band * low * (1.0 - seaCalm);
-        float sunSide = pow(max(dot(reflect(-V, N), Ls), 0.0), 5.0);
+        float sunSide = pow(max(dot(Rworld, Ls), 0.0), 5.0);
         warmPath = uLightColor * vec3(1.0, 0.6, 0.3) * (sunSide * 0.9 + band * 0.6) * low;
     }
     // (hardly any on the bend over an edge and down a fall, where the
