@@ -22,6 +22,7 @@
 
 #include "GameMenu.h"
 #include "KeyBinds.h"
+#include "SavedOptions.h"
 #include "SceneSettings.h"
 #include "Track.H"
 #include "TrackHistory.h"
@@ -86,6 +87,10 @@ class TrainWindow
     // keys and they are kept in data/keybinds.txt for the next run.
     void keysChanged();
 
+    // Options > Lighting > Renderer: kept in data/options.txt, drawn with
+    // from the next start (main.cpp restarts the program when restartAsked).
+    void setRenderer(AppControl::Renderer renderer);
+
     // TrainView::draw() calls it after the scene: the hotbar, hints and menu.
     void drawInterface();
 
@@ -104,6 +109,11 @@ class TrainWindow
     SceneSettings settings;
     // Which key does what (Options > Controls); read from data/keybinds.txt.
     KeyBinds keys;
+    // The settings in data/options.txt (the renderer).
+    SavedOptions savedOptions;
+    // Restart Now after choosing another renderer: main.cpp starts the
+    // program again once the loop has ended.
+    bool restartAsked = false;
 
     TrainView *trainView;
     GameMenu menu;

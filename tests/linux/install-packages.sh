@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs what the Linux checks need on Ubuntu 24.04 (clang, GLU, xvfb, the
-# Vulkan loader with lavapipe (Vulkan drawn by the processor),
+# Vulkan loader with lavapipe (Vulkan drawn by the processor) and the
+# validation layer, the X11 headers GLFW is built with,
 # MinGW-w64, and clang-format at the version pinned in tools.json).
 #
 #   tests/linux/install-packages.sh [--only core|mingw] [deb-directory]
@@ -15,7 +16,8 @@
 # directory: a slow Ubuntu mirror once took 15 minutes over these downloads.
 set -eu
 cd "$(dirname "$0")/../.."
-CORE="clang ninja-build libglu1-mesa-dev xvfb xauth libvulkan1 mesa-vulkan-drivers"
+CORE="clang ninja-build libglu1-mesa-dev xvfb xauth libvulkan1 mesa-vulkan-drivers
+vulkan-validationlayers libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev"
 MINGW="g++-mingw-w64-x86-64-posix"
 ONLY=
 if [ "${1:-}" = "--only" ]; then

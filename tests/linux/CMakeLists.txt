@@ -39,6 +39,24 @@ target_include_directories(volk SYSTEM PUBLIC "${ROOT}/include/volk-1.4.341"
 target_compile_definitions(volk PUBLIC VK_NO_PROTOTYPES)
 target_link_libraries(volk PUBLIC ${CMAKE_DL_LIBS})
 
+# GLFW for X11, for the one check that opens a window (VulkanPreviewCheck);
+# the app's GLFW is built for Win32 only. GLFW opens libX11 and the rest at
+# run time and needs only their headers here (install-packages.sh).
+set(GLFW_DIR "${ROOT}/include/glfw-3.4")
+add_library(glfw_x11 STATIC
+    ${GLFW_DIR}/src/context.c ${GLFW_DIR}/src/init.c ${GLFW_DIR}/src/input.c
+    ${GLFW_DIR}/src/monitor.c ${GLFW_DIR}/src/platform.c ${GLFW_DIR}/src/vulkan.c
+    ${GLFW_DIR}/src/window.c ${GLFW_DIR}/src/egl_context.c ${GLFW_DIR}/src/osmesa_context.c
+    ${GLFW_DIR}/src/null_init.c ${GLFW_DIR}/src/null_monitor.c ${GLFW_DIR}/src/null_window.c
+    ${GLFW_DIR}/src/null_joystick.c
+    ${GLFW_DIR}/src/posix_module.c ${GLFW_DIR}/src/posix_time.c ${GLFW_DIR}/src/posix_thread.c
+    ${GLFW_DIR}/src/posix_poll.c ${GLFW_DIR}/src/linux_joystick.c
+    ${GLFW_DIR}/src/x11_init.c ${GLFW_DIR}/src/x11_monitor.c ${GLFW_DIR}/src/x11_window.c
+    ${GLFW_DIR}/src/xkb_unicode.c ${GLFW_DIR}/src/glx_context.c)
+target_include_directories(glfw_x11 SYSTEM PUBLIC "${GLFW_DIR}/include")
+target_compile_definitions(glfw_x11 PRIVATE _GLFW_X11 _DEFAULT_SOURCE)
+target_link_libraries(glfw_x11 PUBLIC ${CMAKE_DL_LIBS} m pthread)
+
 file(WRITE "${CMAKE_BINARY_DIR}/stb_image.c"
     "#define STB_IMAGE_IMPLEMENTATION\n#define STBI_ONLY_PNG\n#define STBI_NO_STDIO\n"
     "#include <stb_image.h>\n")
@@ -76,6 +94,7 @@ check(WaterWavesCheck TIMEOUT 60 SOURCES src/WaterWaves.cpp LIBS Utilities)
 set_tests_properties(WaterWavesCheck PROPERTIES WORKING_DIRECTORY "${ROOT}")
 check(EditKeysCheck SOURCES src/EditKeys.cpp src/KeyBinds.cpp LIBS Utilities)
 check(KeyBindsCheck SOURCES src/KeyBinds.cpp LIBS Utilities)
+check(SavedOptionsCheck SOURCES src/SavedOptions.cpp LIBS Utilities)
 check(HeadLookCheck LIBS Utilities)
 check(TwoFingerGestureCheck LIBS Utilities)
 check(TrackRoundTripCheck SOURCES src/Track.cpp src/ControlPoint.cpp LIBS Utilities)
@@ -101,6 +120,11 @@ check(FrustumCheck SOURCES src/Frustum.cpp LIBS glad)
 # lavapipe (mesa-vulkan-drivers, install-packages.sh) is the card here, so the
 # real probe must find one.
 check(VulkanProbeCheck SOURCES src/VulkanProbe.cpp LIBS volk ARGS --require-loader)
+# The preview window, drawn by lavapipe under Xvfb with the validation layer
+# (vulkan-validationlayers, install-packages.sh) watching every call.
+check(VulkanPreviewCheck
+    SOURCES src/VulkanPreview.cpp src/VulkanRenderer.cpp src/VulkanProbe.cpp
+    LIBS volk glfw_x11 ARGS --require-validation)
 check(ChaseRigCheck SOURCES src/ChaseRig.cpp)
 check(MobsCheck SOURCES src/Mobs.cpp src/PixelArt.cpp LIBS glad)
 check(TexturePackCheck
@@ -135,4 +159,4 @@ list(FILTER app_sources EXCLUDE REGEX "/(main|TrainView|TrainWindow|TouchpadGest
 add_library(AppObjects OBJECT ${app_sources})
 target_include_directories(AppObjects PRIVATE "${ROOT}/src")
 target_include_directories(AppObjects SYSTEM PRIVATE "${ROOT}/include/glm-0.9.8.5/glm")
-target_link_libraries(AppObjects PRIVATE project_options Utilities glad volk)
+target_link_libraries(AppObjects PRIVATE project_options Utilities glad volk glfw_x11)

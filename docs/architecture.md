@@ -6,7 +6,12 @@
 ```mermaid
 flowchart LR
     Main[main] --> Control[AppControl / 命令列、軌道檔檢查、畫面判讀、PNG]
-    Main -->|--renderer vulkan| Probe[VulkanProbe / 經 volk 找 Vulkan、列出並選顯卡]
+    Main -->|--renderer vulkan --doctor| Probe[VulkanProbe / 經 volk 找 Vulkan、列出並選顯卡]
+    Main -->|Renderer: Vulkan| Preview[VulkanPreview / 沒有 OpenGL 的預覽視窗，Esc 回 OpenGL]
+    Preview --> VkRenderer[VulkanRenderer / instance、裝置、swapchain，每幀清成天空色]
+    VkRenderer --> Probe
+    Main --> Saved[SavedOptions / data/options.txt：選用的 renderer]
+    Menu --> Saved
     Script[scripts/control-app.ps1] -->|--doctor / --screenshot| Main
     Main -->|applyOptions| Window
     Main --> Window[TrainWindow / GLFW 視窗與主迴圈]
@@ -124,7 +129,10 @@ flowchart LR
 |---|---|
 | `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入；不需要視窗，由 `AppControlCheck` 測試。 |
-| `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡；`--renderer vulkan` 印出後結束。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
+| `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
+| `src/VulkanRenderer.h/.cpp` | Vulkan 搬遷的步驟 2：instance（有 validation layer 就開並計數錯誤）、surface、裝置與 queue、swapchain（UNORM、FIFO）、command buffer、fence 與 semaphore；`drawFrame()` 用 dynamic rendering 把視窗清成一個顏色並呈現，視窗大小改變時重建 swapchain，最小化時不畫。一次一幀，步驟 3 再讓 CPU 先跑一幀。 |
+| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps 與顯卡；Esc 回 OpenGL，關窗結束程式。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Linux 的 Xvfb + lavapipe + validation layer 上真的跑。 |
+| `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），目前只有 `renderer:opengl|vulkan`；不認得的行原樣保留。`main.cpp` 啟動時讀，Options > Lighting 的 Renderer 改了就寫（`TrainWindow::setRenderer()`）。 |
 | `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer 讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
 | `src/PerfStats.h/.cpp` | 每幀時間分配：依序的階段（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的景物（Land、Ocean、Track、Supports、Train、Water & glass），CPU 用 steady clock，GPU 用 `PerfGpu` 傳回的 timestamp 依打點順序配對；最近 600 幀的歷史、摘要（fps、平均／最小／最大／95%）與 `--benchmark` 報告。只有 F3 開著或 `--benchmark` 時啟用，關閉時 `PerfScope` 什麼都不做。不需 OpenGL，由 `PerfStatsCheck` 測試。見 [ADR 0015](adr/0015-performance-screen.md)。 |
 | `src/PerfGpu.h/.cpp` | `PerfStats` 的 GPU 端：每個打點一個 `glQueryCounter(GL_TIMESTAMP)`，四組輪流使用，三幀後結果已好才讀，不讓 CPU 等 GPU；context 重建時 `forget()`。 |

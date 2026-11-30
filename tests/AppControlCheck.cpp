@@ -143,6 +143,13 @@ int main()
               options.renderer == AppControl::Renderer::OpenGL,
           "--renderer picks OpenGL or Vulkan");
     check(refused({"--renderer", "directx"}), "an unknown renderer is refused");
+    check(parses({"--renderer", "opengl"}, options, error) && options.rendererGiven &&
+              parses({"--doctor"}, options, error) && !options.rendererGiven,
+          "--renderer is noted as given, so it goes before the saved choice");
+    check(refused({"--renderer", "vulkan", "--screenshot", "a.png"}) &&
+              refused({"--renderer", "vulkan", "--benchmark", "b.txt"}) &&
+              parses({"--renderer", "vulkan", "--doctor"}, options, error),
+          "the Vulkan preview takes --doctor but not --screenshot or --benchmark yet");
     check(refused({"--frobnicate"}), "an unknown option is refused");
     check(refused({"stray"}), "a stray argument is refused");
     check(refused({"--screenshot"}), "an option without its value is refused");

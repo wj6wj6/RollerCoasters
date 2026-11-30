@@ -15,7 +15,7 @@
 | `OceanWorld.*` | [underwater.md](underwater.md) |
 | `TexturePack.*`、`ZipArchive.*` | [texture-packs.md](texture-packs.md) |
 | `PerfStats.*`、`PerfGpu.*`、`PerfOverlay.*`、`--benchmark` | [performance.md](performance.md) |
-| `VulkanProbe.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
+| `VulkanProbe.*`、`VulkanRenderer.*`、`VulkanPreview.*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
 | `AppControl.*`、`TrainViewControl.cpp`、`scripts/control-app.ps1` | 本頁「驗證工具本身」 |
 
 ## 全站回歸順序

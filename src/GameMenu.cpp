@@ -1056,15 +1056,31 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
         tw.setFullscreen(fullscreen);
     gui.text(right(gui, 3).x + 4, right(gui, 3).y + 6,
              tw.keys.keyText(KeyBinds::Action::Fullscreen) + " anywhere", ui::kGrey);
-    gui.text(gui.width() / 2, top(gui) + 4 * kRowStep + 6,
+    // Renderer, as a block game's graphics mode: saved at once and drawn
+    // with from the next start; Vulkan is a preview (only the sky) for now.
+    static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan (Preview)"};
+    const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
+    int renderer = vulkan ? 1 : 0;
+    if (gui.cycle(left(gui, 4), "Renderer", kRenderers, renderer))
+    {
+        tw.setRenderer(renderer == 1 ? AppControl::Renderer::Vulkan : AppControl::Renderer::OpenGL);
+        if (renderer == 1)
+            confirm(tw, "Restart now to draw with Vulkan?", [](TrainWindow &w) {
+                w.restartAsked = true;
+                w.close();
+            });
+    }
+    gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
+             vulkan ? "Next start: sky only" : "Draws everything", ui::kGrey);
+    gui.text(gui.width() / 2, top(gui) + 5 * kRowStep + 6,
              "Light+ is per-pixel lighting with shadow maps, sky and fog;", ui::kGrey,
              ui::Align::Center);
-    gui.text(gui.width() / 2, top(gui) + 4 * kRowStep + 17,
+    gui.text(gui.width() / 2, top(gui) + 5 * kRowStep + 17,
              "the other effects need it. Off: the original fixed-function lighting.", ui::kGrey,
              ui::Align::Center);
     if (changed)
         tw.damageMe();
-    done(tw, gui, 5);
+    done(tw, gui, 6);
 }
 
 void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
