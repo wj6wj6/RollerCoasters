@@ -467,11 +467,13 @@ struct Grid
     std::vector<unsigned char> block;
     std::vector<unsigned char> plant;
     std::vector<unsigned char> sky;  // 0..15
-    std::vector<unsigned char> glow; // 0..14
+    std::vector<unsigned char> glow; // 0..14: cool light of crystals and lamps
+    std::vector<unsigned char> warm; // 0..14: warm light of the sea pickles
 
     Grid()
         : block(static_cast<size_t>(kSizeXZ * kSizeY * kSizeXZ), AIR),
-          plant(block.size(), NO_PLANT), sky(block.size(), 0), glow(block.size(), 0)
+          plant(block.size(), NO_PLANT), sky(block.size(), 0), glow(block.size(), 0),
+          warm(block.size(), 0)
     {
     }
 
@@ -507,6 +509,10 @@ struct Grid
     int glowAt(int bx, int j, int bz) const
     {
         return inside(bx, j, bz) ? glow[index(bx, j, bz)] : 0;
+    }
+    int warmAt(int bx, int j, int bz) const
+    {
+        return inside(bx, j, bz) ? warm[index(bx, j, bz)] : 0;
     }
     // Highest solid layer of a column, or kMinY - 1.
     int top(int bx, int bz) const
@@ -1291,6 +1297,7 @@ void decorate(Grid &g, const Clearance &clear)
                             : r < 0.42f ? FAN_CORAL_VIOLET
                             : r < 0.54f ? TUBE_CORAL
                             : r < 0.66f ? ANEMONE
+                            : r < 0.71f ? GLOW_BUD // (their warm light shows the reef at night)
                                         : NO_PLANT;
                 else if (kelpForest && (rock || ground == SAND) && r < 0.36f)
                     plant = KELP;
@@ -1305,6 +1312,8 @@ void decorate(Grid &g, const Clearance &clear)
                         plant = (h >> 12) % 3u == 0   ? FAN_CORAL
                                 : (h >> 12) % 3u == 1 ? FAN_CORAL_GOLD
                                                       : ANEMONE;
+                    else if (plant == NO_PLANT && reef && r < grass + 0.19f)
+                        plant = GLOW_BUD;
                 }
                 else if (rock)
                 {
@@ -1390,10 +1399,14 @@ void spreadSky(Grid &g)
 }
 
 // Part 2: crystals, lamps and glowing plants light their surroundings the
-// same way.
+// same way: crystals and lamps with a cool light, the sea pickles with a
+// warm one. At night a sea pickle on a coral head lights the coral round
+// it in its own reds and oranges, which show through the dark sea in warm
+// patches (the user's reference picture).
 void spreadGlow(Grid &g)
 {
     CellQueue<Cell> queue;
+    CellQueue<Cell> warmQueue;
     for (int bx = -kHalf; bx < kHalf; ++bx)
         for (int bz = -kHalf; bz < kHalf; ++bz)
             for (int j = kMinY; j <= kMaxY; ++j)
@@ -1417,16 +1430,20 @@ void spreadGlow(Grid &g)
                 else if (block == AIR)
                 {
                     const int plant = g.plant[i];
-                    const unsigned char level =
-                        plant == CRYSTAL_SPIKE ? 11 : (plant == GLOW_BUD ? 9 : 0);
-                    if (level > g.glow[i])
+                    if (plant == CRYSTAL_SPIKE && g.glow[i] < 11)
                     {
-                        g.glow[i] = level;
+                        g.glow[i] = 11;
                         queue.push_back(Cell{bx, j, bz});
+                    }
+                    else if (plant == GLOW_BUD && g.warm[i] < 11)
+                    {
+                        g.warm[i] = 11;
+                        warmQueue.push_back(Cell{bx, j, bz});
                     }
                 }
             }
     flood(g, g.glow, queue);
+    flood(g, g.warm, warmQueue);
 }
 
 float skyFactor(float level)
@@ -1439,17 +1456,22 @@ float glowFactor(float level)
     return level <= 0.0f ? 0.0f : powf(0.62f, 13.0f - level);
 }
 
-// How strongly a block or plant shines by itself.
-// Coral glows softly, and only in the dark, warm: at night the reef shows
-// through the sea in warm patches (the user's reference), and by day it
-// does not glow. Its glow is kReefGlow plus how strong it is, which tells
-// the lighting shader it is this faint reef glow and not a lamp's.
-const float kReefGlow = 2.0f;
+// The block light of a vertex: the cool light, or the warm light where that
+// is the stronger, as a negative (AdvancedLighting reads the sign).
+float blockLight(float cool, float warm)
+{
+    const float c = glowFactor(cool), w = glowFactor(warm);
+    return w > c ? -w : c;
+}
 
+// How strongly a block or plant shines by itself.
+// Coral glows very softly, so the reef is just seen in its colours under
+// the night sky (by day the sun drowns it out); what shows it at night is
+// the warm light of the sea pickles among it.
 float blockGlow(int block)
 {
     if (isCoral(block))
-        return kReefGlow + 0.2f;
+        return 0.03f;
     return block == CRYSTAL ? 1.0f : (block == LANTERN ? 1.3f : (block == GOLD ? 0.18f : 0.0f));
 }
 
@@ -1462,13 +1484,13 @@ float plantGlow(int plant)
     case GLOW_BUD:
         return 0.9f;
     case ANEMONE:
-        return kReefGlow + 0.3f;
+        return 0.07f;
     case TUBE_CORAL:
-        return kReefGlow + 0.28f;
+        return 0.06f;
     case FAN_CORAL:
     case FAN_CORAL_GOLD:
     case FAN_CORAL_VIOLET:
-        return kReefGlow + 0.2f;
+        return 0.04f;
     default:
         return 0.0f;
     }
@@ -1563,6 +1585,7 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             // Smooth light: average the open cells around this corner.
             float sky = static_cast<float>(g.skyAt(ox, oy, oz));
             float glow = static_cast<float>(g.glowAt(ox, oy, oz));
+            float warm = static_cast<float>(g.warmAt(ox, oy, oz));
             float count = 1.0f;
             const int samples[3][3] = {
                 {ox + da[0], oy + da[1], oz + da[2]},
@@ -1575,6 +1598,8 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
                     sky += static_cast<float>(g.skyAt(samples[s][0], samples[s][1], samples[s][2]));
                     glow +=
                         static_cast<float>(g.glowAt(samples[s][0], samples[s][1], samples[s][2]));
+                    warm +=
+                        static_cast<float>(g.warmAt(samples[s][0], samples[s][1], samples[s][2]));
                     count += 1.0f;
                 }
 
@@ -1591,7 +1616,7 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             v.uv[1] = f.uv[c][1];
             v.extra[0] = blockGlow(b);
             v.extra[1] = 0.0f;
-            v.extra[2] = glowFactor(glow / count);
+            v.extra[2] = blockLight(glow / count, warm / count);
             v.extra[3] = skyFactor(sky / count) * ao[open];
             const int texture = (b == GRASS && f.normal[1] == 1) ? GRASS_TOP : b;
             batches[static_cast<size_t>(texture)].push_back(v);
@@ -1604,7 +1629,7 @@ void addPlant(const Grid &g, int bx, int j, int bz, Batches &batches)
     const size_t i = Grid::index(bx, j, bz);
     const int plant = g.plant[i];
     const float sky = skyFactor(static_cast<float>(g.sky[i]));
-    const float glow = glowFactor(static_cast<float>(g.glow[i]));
+    const float glow = blockLight(static_cast<float>(g.glow[i]), static_cast<float>(g.warm[i]));
     const unsigned int h = hash(bx, bz * 13 + j, 411u);
     const float tint = 0.85f + 0.15f * static_cast<float>(h % 100u) / 100.0f;
     std::vector<Vertex> &out = batches[static_cast<size_t>(plantTexture(plant))];
@@ -1688,7 +1713,7 @@ void addSeaPickle(const Grid &g, int bx, int j, int bz, Batches &batches)
     Vertex v;
     v.color[0] = v.color[1] = v.color[2] = 1.0f;
     v.extra[1] = 0.0f;
-    v.extra[2] = glowFactor(static_cast<float>(g.glow[i]));
+    v.extra[2] = blockLight(static_cast<float>(g.glow[i]), static_cast<float>(g.warm[i]));
     v.extra[3] = skyFactor(static_cast<float>(g.sky[i]));
     // One quad: corners in pixels from the cell's corner, the normal, the
     // texture rectangle (u0, v0, u1, v1 in pixels) and how much it glows.
@@ -1709,7 +1734,9 @@ void addSeaPickle(const Grid &g, int bx, int j, int bz, Batches &batches)
             out.push_back(v);
         }
     };
-    const float body = 0.45f, sprout = 1.0f;
+    // (dimmer than a lamp: what shows at night is the coral their light
+    // falls on, not a cluster of bright green points)
+    const float body = 0.22f, sprout = 0.55f;
     for (int k = 0; k < count; ++k)
     {
         const Pickle &p = kClumps[count - 1][k];
@@ -2471,7 +2498,7 @@ bool loadGrid(Grid &g)
 {
     WorldSave::Reader save;
     return save.open("ocean", saveKey()) && save.layer(g.block) && save.layer(g.plant) &&
-           save.layer(g.sky) && save.layer(g.glow) && save.done();
+           save.layer(g.sky) && save.layer(g.glow) && save.layer(g.warm) && save.done();
 }
 
 void saveGrid(const Grid &g)
@@ -2481,6 +2508,7 @@ void saveGrid(const Grid &g)
     save.layer(g.plant);
     save.layer(g.sky);
     save.layer(g.glow);
+    save.layer(g.warm);
     save.finish("ocean");
 }
 } // namespace

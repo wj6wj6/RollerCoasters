@@ -846,6 +846,7 @@ void main()
     // haze above: the coral in the shallows turns deeper, bluer pinks and
     // purples and dark reds instead of a bright rainbow carpet, and the sand
     // turquoise. (Fading it towards grey looked milky.)
+    vec3 refrSeen = refr; // (before the sea takes its colours: for what is lit at night)
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
     else
@@ -939,41 +940,17 @@ const char *kWaterFragmentTail = R"GLSL(
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     if (uIsland == 0) {
-        // At night what glows under the sea (coral, crystals, lanterns) shows
-        // through it in soft warm patches, as in the user's reference: it
-        // loses much less of its light on the way up than the dark around
-        // it, and a soft halo spreads round it in the water.
-        // (not in the shallowest water, where a glow shows plainly anyway
-        // and the lit legs of the trestle would take it up too)
+        // At night what is lit under the sea (coral lit by the warm light of
+        // the sea pickles on it, crystals, lanterns) shows through the dark
+        // water in its own colours, as in the user's reference, where the
+        // sea would take its red first and turn it cyan: at night only what
+        // is lit is bright under the sea (the moonlit floor is dimmer), so
+        // what is bright keeps its colours on the way up. (not in the
+        // shallowest water, where it shows plainly anyway)
         float night = (1.0 - smoothstep(0.02, 0.25, uSunColor.g)) * smoothstep(0.6, 2.0, looksDeep);
-        // What glows is a small bright point against the dark round it, so
-        // it is told from the wide moonlit sand of the shallows by how much
-        // brighter it is than the darkest of four taps round it; that, and
-        // what spreads round it, is the light that shows through.
-        vec2 gr = vec2(0.012, 0.02) * (1.0 - smoothstep(30.0, 200.0, dist)) + 0.003;
-        vec3 t0 = texture2D(uRefraction, clamp(ruv + gr, 0.002, 0.998)).rgb;
-        vec3 t1 = texture2D(uRefraction, clamp(ruv - gr, 0.002, 0.998)).rgb;
-        vec3 t2 = texture2D(uRefraction, clamp(ruv + vec2(gr.x, -gr.y), 0.002, 0.998)).rgb;
-        vec3 t3 = texture2D(uRefraction, clamp(ruv - vec2(gr.x, -gr.y), 0.002, 0.998)).rgb;
-        vec3 lo = min(min(t0, t1), min(t2, t3));
-        vec3 glowSrc = max(refr - lo, vec3(0.0));
-        vec3 halo = max((t0 + t1 + t2 + t3) * 0.25 - lo, vec3(0.0));
-        vec3 lw = vec3(0.2126, 0.7152, 0.0722);
-        float glowLum = dot(glowSrc, lw);
-        float glowMask = smoothstep(0.05, 0.11, glowLum) * night;
-        halo *= smoothstep(0.03, 0.07, dot(halo, lw));
-        // The light that comes up is warm, ember-orange as the reference:
-        // the deep sea takes the blue-green of the glow here, where it took
-        // the red before and turned every glow cyan.
-        vec3 ember = vec3(1.7, 0.5, 0.14);
-        vec3 glowCol = mix(glowSrc, vec3(glowLum) * ember, 0.85);
-        vec3 haloCol = mix(halo, vec3(dot(halo, lw)) * ember, 0.95);
-        // (one loss for all its colours, so the sea keeps it warm, and a
-        // small one: a glow shows from deep down as a dim warm patch)
-        float through = exp(-looksDeep * 0.035);
-        // (in place of its own cold colour through the sea, not on top)
-        col += (glowCol * glowMask * 3.0 + haloCol * night * 1.0) * through * (1.0 - fresnel) -
-               glowSrc * absorb * glowMask * 0.9 * (1.0 - fresnel);
+        float litMask = smoothstep(0.1, 0.22, dot(refrSeen, vec3(0.2126, 0.7152, 0.0722))) * night;
+        vec3 seen = refrSeen * exp(-looksDeep * 0.06);
+        col += max(seen - refr * absorb, vec3(0.0)) * litMask * (1.0 - fresnel);
     }
 
     // Sun glints: one bright, tight glint where the waves face the sun (the
