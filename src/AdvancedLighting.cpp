@@ -281,9 +281,9 @@ void main()
         // are lit softly all round (a crown is no smooth wall). Deep in
         // a crown, where little sky reaches, none comes through.
         float wrap = clamp((dot(n, lightVec) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, lightVec), 0.0);
-        float through = pow(max(dot(-v, lightVec), 0.0), 4.0) * smoothstep(0.3, 0.9, vExtra.w);
+        float through = pow(max(dot(-v, lightVec), 0.0), 2.5) * smoothstep(0.25, 0.85, vExtra.w);
         vec3 sunThrough = uLightColor * mix(shadow, 1.0, 0.35) * (1.0 - submerge);
-        color += albedo * sunThrough * (wrap * 0.35 + through * 1.1) * vec3(1.05, 1.1, 0.6);
+        color += albedo * sunThrough * (wrap * 0.45 + through * 2.0) * vec3(1.05, 1.1, 0.6);
     }
     // A wet surface mirrors a little of the sky, most seen at a glance:
     // the sheen of a post or a rock the waves have just washed, or a

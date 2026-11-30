@@ -1305,7 +1305,9 @@ void main()
 {
     const int steps = 48;
     vec2 delta = (uSunUV - vUv) / float(steps);
-    vec2 uv = vUv;
+    // (each pixel starts a little way along, so the shafts are soft, not
+    // banded)
+    vec2 uv = vUv + delta * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     float light = 0.0;
     float decay = 1.0;
     for (int i = 0; i < steps; ++i) {
@@ -1315,7 +1317,10 @@ void main()
             vec3 s = texture2D(uScene, uv).rgb;
             float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
             vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
-            light += sky * lum * exp(-dot(d, d) * 10.0) * decay;
+            // (sky well away from the sun counts too: every gap in a
+            // canopy then sends its own soft shaft, not only the one the
+            // sun shows through)
+            light += sky * lum * exp(-dot(d, d) * 3.0) * decay;
         }
         decay *= 0.975; // (long enough for shafts through the trees to reach the ground)
     }
@@ -2312,7 +2317,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
                 fullscreenQuad();
                 // (soft shafts through the trees by day too, not only at
                 // dusk, as in the user's reference pictures)
-                const float strength = 0.7f * visible * (0.65f + 0.5f * sky.dusk);
+                const float strength = 0.85f * visible * (0.65f + 0.5f * sky.dusk);
                 for (int i = 0; i < 3; ++i)
                     rayColor[i] = sky.lightColor[i] * strength;
             }
