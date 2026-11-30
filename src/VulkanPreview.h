@@ -48,6 +48,8 @@ struct Result
     End end = End::Failed;
     std::string error;
     VulkanRenderer::Info info; // what the renderer used and counted
+    int windowWidth = 0;       // the window's size in pixels at the end, which
+    int windowHeight = 0;      // the last swapchain should have
 };
 
 // Loads Vulkan (volk), opens the window and runs it.

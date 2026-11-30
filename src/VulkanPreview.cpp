@@ -148,6 +148,7 @@ Result run(const Settings &settings)
         }
     }
     result.info = window.renderer.info();
+    glfwGetFramebufferSize(glfwWindow, &result.windowWidth, &result.windowHeight);
     window.renderer.stop();
     glfwDestroyWindow(glfwWindow);
     glfwTerminate();

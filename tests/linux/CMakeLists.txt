@@ -120,11 +120,17 @@ check(FrustumCheck SOURCES src/Frustum.cpp LIBS glad)
 # lavapipe (mesa-vulkan-drivers, install-packages.sh) is the card here, so the
 # real probe must find one.
 check(VulkanProbeCheck SOURCES src/VulkanProbe.cpp LIBS volk ARGS --require-loader)
-# The preview window, drawn by lavapipe under Xvfb with the validation layer
-# (vulkan-validationlayers, install-packages.sh) watching every call.
+# The preview window, drawn by lavapipe under Xvfb (or the real card on a
+# desktop) with the validation layer watching every call when installed.
+# CI installs it (vulkan-validationlayers, install-packages.sh) and turns
+# this on, so a missing layer fails there instead of skipping the check.
+option(ROLLERCOASTERS_REQUIRE_VALIDATION "VulkanPreviewCheck fails without the validation layer" OFF)
+if(ROLLERCOASTERS_REQUIRE_VALIDATION)
+    set(preview_args --require-validation)
+endif()
 check(VulkanPreviewCheck
     SOURCES src/VulkanPreview.cpp src/VulkanRenderer.cpp src/VulkanProbe.cpp
-    LIBS volk glfw_x11 ARGS --require-validation)
+    LIBS volk glfw_x11 ARGS ${preview_args})
 check(ChaseRigCheck SOURCES src/ChaseRig.cpp)
 check(MobsCheck SOURCES src/Mobs.cpp src/PixelArt.cpp LIBS glad)
 check(TexturePackCheck
