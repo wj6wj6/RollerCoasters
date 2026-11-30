@@ -356,6 +356,36 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         frame.casterMax[k] = hi[k];
     }
 
+    // Fingerprint of the static shadow casters (island mode, underwater toggle,
+    // track shape) so the cached coarse shadow map redraws whenever they change.
+    {
+        uint64_t hash = 14695981039346656037ull;
+        auto mixBytes = [&hash](const void *data, size_t size) {
+            const unsigned char *bytes = static_cast<const unsigned char *>(data);
+            for (size_t i = 0; i < size; ++i)
+            {
+                hash ^= bytes[i];
+                hash *= 1099511628211ull;
+            }
+        };
+        const unsigned char flags =
+            static_cast<unsigned char>((sceneryOn() ? 1 : 0) | (tw->settings.water ? 2 : 0) |
+                                       (tw->settings.adaptiveTrack ? 4 : 0));
+        mixBytes(&flags, sizeof(flags));
+        const int spline = tw->settings.spline;
+        mixBytes(&spline, sizeof(spline));
+        const size_t count = m_pTrack->points.size();
+        mixBytes(&count, sizeof(count));
+        for (const ControlPoint &p : m_pTrack->points)
+        {
+            const float pos[3] = {p.pos.x == 0.0f ? 0.0f : p.pos.x,
+                                  p.pos.y == 0.0f ? 0.0f : p.pos.y,
+                                  p.pos.z == 0.0f ? 0.0f : p.pos.z};
+            mixBytes(pos, sizeof(pos));
+        }
+        frame.staticSceneKey = hash;
+    }
+
     frame.hasTrain = m_pTrack->points.size() >= 4;
     if (frame.hasTrain)
     {
@@ -374,6 +404,37 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         frame.trainUp[0] = up.x;
         frame.trainUp[1] = up.y;
         frame.trainUp[2] = up.z;
+
+        // a sphere round all its cars and riders, and where they are, for
+        // the coarse shadow map (it draws the train only when it is far)
+        std::vector<float> cars;
+        TrainModel::vehiclePositions(*m_pTrack, splineType, cars);
+        if (!cars.empty())
+        {
+            float carLo[3] = {cars[0], cars[1], cars[2]}, carHi[3] = {cars[0], cars[1], cars[2]};
+            for (size_t i = 0; i + 2 < cars.size(); i += 3)
+                for (int k = 0; k < 3; ++k)
+                {
+                    carLo[k] = fminf(carLo[k], cars[i + k]);
+                    carHi[k] = fmaxf(carHi[k], cars[i + k]);
+                }
+            float half = 0.0f;
+            for (int k = 0; k < 3; ++k)
+            {
+                frame.trainCenter[k] = 0.5f * (carLo[k] + carHi[k]);
+                half += 0.25f * (carHi[k] - carLo[k]) * (carHi[k] - carLo[k]);
+            }
+            // (each cart reaches a few units round its wheels, riders above)
+            frame.trainRadius = sqrtf(half) + TrainModel::riderTop() + 3.0f;
+            uint64_t hash = 14695981039346656037ull;
+            const unsigned char *bytes = reinterpret_cast<const unsigned char *>(cars.data());
+            for (size_t i = 0; i < cars.size() * sizeof(float); ++i)
+            {
+                hash ^= bytes[i];
+                hash *= 1099511628211ull;
+            }
+            frame.trainKey = hash;
+        }
     }
 }
 
@@ -399,6 +460,8 @@ void TrainView::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
     TrainModel::setTexturePack(pack);
     m_ocean.setTexturePack(pack);
     m_land.setTexturePack(std::move(pack));
+    // the leaves' cut-outs are in the shadows too
+    lighting.invalidateFarShadow();
 }
 
 //************************************************************************
@@ -416,6 +479,7 @@ bool TrainView::worldReady()
         m_land.unload(false);
         m_land.unload(true);
         m_ocean.unload();
+        lighting.invalidateFarShadow();
         drawLoadingScreen(0.0f, nullptr);
         return false;
     }

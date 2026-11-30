@@ -56,6 +56,8 @@ namespace TexturePack
 class Pack;
 }
 
+class Frustum;
+
 class LandWorld
 {
   public:
@@ -160,7 +162,7 @@ class LandWorld
     struct Scene;
     static void buildScene(Scene &scene, bool flat);
     Scene &scene(bool flat);
-    void drawMoving(const Scene &scene, float time);
+    void drawMoving(const Scene &scene, float time, const Frustum &view);
 
     std::unique_ptr<Scene> m_scenery;
     std::unique_ptr<Scene> m_flat;

@@ -14,9 +14,10 @@
                   react to the ride: hands forward over the rim on the
                   climbs, arms up on the drops (a third of them keep
                   holding on), leaning out on the curves, looking round
-                  and now and then waving on the level. Drawn in
-                  immediate mode, so it works with the fixed pipeline and
-                  with the lighting shader (the furnace uses its glow).
+                  and now and then waving on the level. Static geometry is
+                  cached in a vertex buffer and car transforms are cached
+                  across render passes, working with both the fixed pipeline
+                  and the lighting shader (the furnace uses its glow).
 *************************************************************************/
 #pragma once
 
@@ -32,6 +33,30 @@ class Pack;
 
 namespace TrainModel
 {
+// World frame and track curvature for one vehicle of the train.
+struct CarPlacement
+{
+    float frame[16] = {};
+    float climb = 0.0f;
+    float turn = 0.0f;
+};
+
+// Cached placements for all vehicles (furnace minecart + five passenger carts),
+// reused across passes until trainU, the spline type or control points change.
+struct PlacementCache
+{
+    static constexpr int kVehicleCount = 6;
+    bool valid = false;
+    float trainU = 0.0f;
+    TrackSplineType splineType = TRACK_SPLINE_BSPLINE;
+    std::vector<Pnt3f> points;
+    CarPlacement cars[kVehicleCount] = {};
+
+    // Recomputes vehicle frames only when trainU, splineType or control point
+    // positions changed. Returns true when recomputed, false on a cache hit.
+    bool update(const CTrack &track, TrackSplineType spline);
+};
+
 // Draws the train with its first car at track.trainU. In the shadow pass
 // only the shapes are drawn, without colours. `time` (seconds) animates
 // the riders.
@@ -41,7 +66,7 @@ void draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, floa
 // them (nullptr: all built in). Takes effect at the next draw().
 void setTexturePack(std::shared_ptr<const TexturePack::Pack> pack);
 
-// Forgets the texture names, after the GL context they lived in is gone.
+// Forgets the texture and buffer names, after the GL context they lived in is gone.
 void releaseTextures();
 
 // From the front of the lead car to the middle of the last car,

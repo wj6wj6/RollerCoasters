@@ -110,6 +110,11 @@ check(AppControlCheck
         src/ZipArchive.cpp src/LandTextures.cpp src/PixelArt.cpp
     LIBS Utilities glad)
 check(BlockMeshCheck SOURCES src/BlockMesh.cpp LIBS glad)
+check(RenderCacheCheck
+    SOURCES src/AdvancedLighting.cpp src/TrainModel.cpp src/Track.cpp src/ControlPoint.cpp
+        src/TrackRenderer.cpp src/TrackSampling.cpp src/PixelArt.cpp src/TexturePack.cpp
+        src/ZipArchive.cpp src/LandTextures.cpp
+    LIBS Utilities glad)
 check(OceanRideClearanceCheck TIMEOUT 120
     SOURCES src/OceanWorld.cpp src/BlockMesh.cpp src/Frustum.cpp src/LandTextures.cpp src/PixelArt.cpp
         src/WorldShape.cpp src/TexturePack.cpp src/ZipArchive.cpp src/Track.cpp

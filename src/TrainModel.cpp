@@ -13,6 +13,7 @@
 #include "TexturePack.h"
 #include "TrackRenderer.H"
 
+#include <cstddef>
 #include <glad/glad.h>
 #include <math.h>
 #include <string>
@@ -24,6 +25,8 @@ namespace
 // in each as they sit in a minecart.
 const int kCarts = 5;
 const int kVehicles = 1 + kCarts;
+static_assert(kVehicles == TrainModel::PlacementCache::kVehicleCount,
+              "PlacementCache vehicle count must match kVehicles");
 // One pixel of the train: a 2.5 unit block's, a quarter bigger, so the carts
 // (16 pixels wide, 4 units) stand a little wider than the rails' outer
 // edges (TrackRenderer) as a block game's minecarts do on its rails.
@@ -38,6 +41,7 @@ const float kRide = 2.7f;
 const float kHips = 4.2f;
 
 bool gShadowPass = false;
+bool gFixedPipeline = false;
 
 void colour(int r, int g, int b)
 {
@@ -286,15 +290,64 @@ void uploadTextures()
 }
 
 // ---------------------------------------------------------------------
-// Boxes
+// Static geometry in a single vertex buffer
 // ---------------------------------------------------------------------
-void quad(float nx, float ny, float nz, const float (&c)[4][5], float texW, float texH)
+struct TrainVertex
 {
-    glNormal3f(nx, ny, nz);
+    float position[3] = {};
+    float normal[3] = {};
+    float texCoord[2] = {};
+};
+
+struct MeshRange
+{
+    GLint first = 0;
+    GLsizei count = 0;
+};
+
+struct RiderRanges
+{
+    MeshRange legsInner;
+    MeshRange legsOuter;
+    MeshRange bodyInner;
+    MeshRange bodyOuter;
+    MeshRange headInner;
+    MeshRange headOuter;
+    MeshRange armInner[2];
+    MeshRange armOuter[2];
+};
+
+struct StaticMesh
+{
+    std::vector<TrainVertex> vertices;
+    unsigned int buffer = 0;
+    bool bufferStale = true;
+
+    MeshRange minecart;
+    MeshRange coupling;
+    MeshRange furnaceSides;
+    MeshRange furnaceTop;
+    MeshRange furnaceFront;
+    RiderRanges rider[2]; // 0: 64-row skin with outer layers, 1: 32-row skin
+} gMesh;
+
+TrainModel::PlacementCache gPlacement;
+
+void appendQuad(std::vector<TrainVertex> &out, float nx, float ny, float nz, const float (&c)[4][5],
+                float texW, float texH)
+{
     for (const float *k : c)
     {
-        glTexCoord2f(k[3] / texW, k[4] / texH);
-        glVertex3f(k[0] * kPx, k[1] * kPx, k[2] * kPx);
+        TrainVertex v;
+        v.position[0] = k[0] * kPx;
+        v.position[1] = k[1] * kPx;
+        v.position[2] = k[2] * kPx;
+        v.normal[0] = nx;
+        v.normal[1] = ny;
+        v.normal[2] = nz;
+        v.texCoord[0] = k[3] / texW;
+        v.texCoord[1] = k[4] / texH;
+        out.push_back(v);
     }
 }
 
@@ -303,62 +356,347 @@ void quad(float nx, float ny, float nz, const float (&c)[4][5], float texW, floa
 // the row from v, d tall, and its sides in the row under it, h tall
 // (right, front, left, back). texW, texH: the picture's size in pixels of
 // that layout (64 x 64 for a skin).
-void skinBox(float x0, float y0, float z0, float x1, float y1, float z1, float u, float v, float w,
-             float h, float d, float texW, float texH)
+void appendSkinBox(std::vector<TrainVertex> &out, float x0, float y0, float z0, float x1, float y1,
+                   float z1, float u, float v, float w, float h, float d, float texW, float texH)
 {
     const float a0 = u, a1 = u + d, a2 = u + d + w, a3 = u + 2 * d + w, a4 = u + 2 * d + 2 * w;
     const float r0 = v, r1 = v + d, r2 = v + d + h;
-    glBegin(GL_QUADS);
-    quad(0, 0, 1,
-         {{x0, y0, z1, a1, r2}, {x1, y0, z1, a2, r2}, {x1, y1, z1, a2, r1}, {x0, y1, z1, a1, r1}},
-         texW, texH);
-    quad(0, 0, -1,
-         {{x1, y0, z0, a3, r2}, {x0, y0, z0, a4, r2}, {x0, y1, z0, a4, r1}, {x1, y1, z0, a3, r1}},
-         texW, texH);
-    quad(-1, 0, 0,
-         {{x0, y0, z0, a0, r2}, {x0, y0, z1, a1, r2}, {x0, y1, z1, a1, r1}, {x0, y1, z0, a0, r1}},
-         texW, texH);
-    quad(1, 0, 0,
-         {{x1, y0, z1, a2, r2}, {x1, y0, z0, a3, r2}, {x1, y1, z0, a3, r1}, {x1, y1, z1, a2, r1}},
-         texW, texH);
-    quad(0, 1, 0,
-         {{x0, y1, z1, a1, r1}, {x1, y1, z1, a2, r1}, {x1, y1, z0, a2, r0}, {x0, y1, z0, a1, r0}},
-         texW, texH);
-    quad(0, -1, 0,
-         {{x0, y0, z0, a2, r1},
-          {x1, y0, z0, a2 + w, r1},
-          {x1, y0, z1, a2 + w, r0},
-          {x0, y0, z1, a2, r0}},
-         texW, texH);
-    glEnd();
+    appendQuad(
+        out, 0, 0, 1,
+        {{x0, y0, z1, a1, r2}, {x1, y0, z1, a2, r2}, {x1, y1, z1, a2, r1}, {x0, y1, z1, a1, r1}},
+        texW, texH);
+    appendQuad(
+        out, 0, 0, -1,
+        {{x1, y0, z0, a3, r2}, {x0, y0, z0, a4, r2}, {x0, y1, z0, a4, r1}, {x1, y1, z0, a3, r1}},
+        texW, texH);
+    appendQuad(
+        out, -1, 0, 0,
+        {{x0, y0, z0, a0, r2}, {x0, y0, z1, a1, r2}, {x0, y1, z1, a1, r1}, {x0, y1, z0, a0, r1}},
+        texW, texH);
+    appendQuad(
+        out, 1, 0, 0,
+        {{x1, y0, z1, a2, r2}, {x1, y0, z0, a3, r2}, {x1, y1, z0, a3, r1}, {x1, y1, z1, a2, r1}},
+        texW, texH);
+    appendQuad(
+        out, 0, 1, 0,
+        {{x0, y1, z1, a1, r1}, {x1, y1, z1, a2, r1}, {x1, y1, z0, a2, r0}, {x0, y1, z0, a1, r0}},
+        texW, texH);
+    appendQuad(out, 0, -1, 0,
+               {{x0, y0, z0, a2, r1},
+                {x1, y0, z0, a2 + w, r1},
+                {x1, y0, z1, a2 + w, r0},
+                {x0, y0, z1, a2, r0}},
+               texW, texH);
 }
 
 // A box whose six faces all show one rectangle (u0, v0)-(u1, v1) of the
 // picture, for the minecart's panels and the furnace's faces.
-void panelBox(float x0, float y0, float z0, float x1, float y1, float z1, const float (&r)[4],
-              float texW, float texH)
+void appendPanelBox(std::vector<TrainVertex> &out, float x0, float y0, float z0, float x1, float y1,
+                    float z1, const float (&r)[4], float texW, float texH)
 {
     const float u0 = r[0], v0 = r[1], u1 = r[2], v1 = r[3];
-    glBegin(GL_QUADS);
-    quad(0, 0, 1,
-         {{x0, y0, z1, u0, v1}, {x1, y0, z1, u1, v1}, {x1, y1, z1, u1, v0}, {x0, y1, z1, u0, v0}},
-         texW, texH);
-    quad(0, 0, -1,
-         {{x1, y0, z0, u0, v1}, {x0, y0, z0, u1, v1}, {x0, y1, z0, u1, v0}, {x1, y1, z0, u0, v0}},
-         texW, texH);
-    quad(-1, 0, 0,
-         {{x0, y0, z0, u0, v1}, {x0, y0, z1, u1, v1}, {x0, y1, z1, u1, v0}, {x0, y1, z0, u0, v0}},
-         texW, texH);
-    quad(1, 0, 0,
-         {{x1, y0, z1, u0, v1}, {x1, y0, z0, u1, v1}, {x1, y1, z0, u1, v0}, {x1, y1, z1, u0, v0}},
-         texW, texH);
-    quad(0, 1, 0,
-         {{x0, y1, z1, u0, v1}, {x1, y1, z1, u1, v1}, {x1, y1, z0, u1, v0}, {x0, y1, z0, u0, v0}},
-         texW, texH);
-    quad(0, -1, 0,
-         {{x0, y0, z0, u0, v1}, {x1, y0, z0, u1, v1}, {x1, y0, z1, u1, v0}, {x0, y0, z1, u0, v0}},
-         texW, texH);
-    glEnd();
+    appendQuad(
+        out, 0, 0, 1,
+        {{x0, y0, z1, u0, v1}, {x1, y0, z1, u1, v1}, {x1, y1, z1, u1, v0}, {x0, y1, z1, u0, v0}},
+        texW, texH);
+    appendQuad(
+        out, 0, 0, -1,
+        {{x1, y0, z0, u0, v1}, {x0, y0, z0, u1, v1}, {x0, y1, z0, u1, v0}, {x1, y1, z0, u0, v0}},
+        texW, texH);
+    appendQuad(
+        out, -1, 0, 0,
+        {{x0, y0, z0, u0, v1}, {x0, y0, z1, u1, v1}, {x0, y1, z1, u1, v0}, {x0, y1, z0, u0, v0}},
+        texW, texH);
+    appendQuad(
+        out, 1, 0, 0,
+        {{x1, y0, z1, u0, v1}, {x1, y0, z0, u1, v1}, {x1, y1, z0, u1, v0}, {x1, y1, z1, u0, v0}},
+        texW, texH);
+    appendQuad(
+        out, 0, 1, 0,
+        {{x0, y1, z1, u0, v1}, {x1, y1, z1, u1, v1}, {x1, y1, z0, u1, v0}, {x0, y1, z0, u0, v0}},
+        texW, texH);
+    appendQuad(
+        out, 0, -1, 0,
+        {{x0, y0, z0, u0, v1}, {x1, y0, z0, u1, v1}, {x1, y0, z1, u1, v0}, {x0, y0, z1, u0, v0}},
+        texW, texH);
+}
+
+void translateVertices(std::vector<TrainVertex> &verts, size_t start, float dx, float dy, float dz)
+{
+    for (size_t i = start; i < verts.size(); ++i)
+    {
+        verts[i].position[0] += dx;
+        verts[i].position[1] += dy;
+        verts[i].position[2] += dz;
+    }
+}
+
+void rotateY90Vertices(std::vector<TrainVertex> &verts, size_t start, int turns)
+{
+    const int k = ((turns % 4) + 4) % 4;
+    if (k == 0)
+        return;
+    auto rot = [k](float v[3]) {
+        const float x = v[0], z = v[2];
+        if (k == 1)
+        {
+            v[0] = z;
+            v[2] = -x;
+        }
+        else if (k == 2)
+        {
+            v[0] = -x;
+            v[2] = -z;
+        }
+        else
+        {
+            v[0] = -z;
+            v[2] = x;
+        }
+    };
+    for (size_t i = start; i < verts.size(); ++i)
+    {
+        rot(verts[i].position);
+        rot(verts[i].normal);
+    }
+}
+
+// Applies T(tx, 0, 0) * Ry(yawDeg) * Rx(pitchDeg) to a rider's fixed sitting leg.
+void transformLegVertices(std::vector<TrainVertex> &verts, size_t start, float tx, float yawDeg,
+                          float pitchDeg)
+{
+    const float degToRad = 3.14159265358979323846f / 180.0f;
+    const float cp = cosf(pitchDeg * degToRad), sp = sinf(pitchDeg * degToRad);
+    const float cy = cosf(yawDeg * degToRad), sy = sinf(yawDeg * degToRad);
+    auto rot = [cp, sp, cy, sy](float v[3]) {
+        const float x1 = v[0];
+        const float y1 = v[1] * cp - v[2] * sp;
+        const float z1 = v[1] * sp + v[2] * cp;
+        v[0] = x1 * cy + z1 * sy;
+        v[1] = y1;
+        v[2] = -x1 * sy + z1 * cy;
+    };
+    for (size_t i = start; i < verts.size(); ++i)
+    {
+        rot(verts[i].position);
+        verts[i].position[0] += tx;
+        rot(verts[i].normal);
+    }
+}
+
+MeshRange makeRange(size_t start, size_t end)
+{
+    return {static_cast<GLint>(start), static_cast<GLsizei>(end - start)};
+}
+
+void ensureMesh()
+{
+    if (!gMesh.vertices.empty())
+        return;
+    std::vector<TrainVertex> &v = gMesh.vertices;
+
+    // Minecart: 16 pixels wide and 20 long, kRide pixels above the rails.
+    {
+        const size_t start = v.size();
+        const float tw = 64.0f, th = 32.0f;
+        const float edge[4] = {2, 0, 18, 2};
+        appendQuad(
+            v, 0, 1, 0,
+            {{-8, 2, 10, 2, 28}, {8, 2, 10, 18, 28}, {8, 2, -10, 18, 12}, {-8, 2, -10, 2, 12}}, tw,
+            th);
+        appendQuad(
+            v, 0, -1, 0,
+            {{-8, 0, -10, 24, 12}, {8, 0, -10, 40, 12}, {8, 0, 10, 40, 28}, {-8, 0, 10, 24, 28}},
+            tw, th);
+        appendPanelBox(v, -8, 0, -10, 8, 2, -9.99f, edge, tw, th);
+        appendPanelBox(v, -8, 0, 9.99f, 8, 2, 10, edge, tw, th);
+        appendPanelBox(v, -8, 0, -10, -7.99f, 2, 10, edge, tw, th);
+        appendPanelBox(v, 7.99f, 0, -10, 8, 2, 10, edge, tw, th);
+        for (int k = 0; k < 4; ++k)
+        {
+            const size_t sideStart = v.size();
+            if (k % 2 == 0)
+                appendSkinBox(v, -8, 2, 8, 8, 10, 10, 0, 0, 16, 8, 2, tw, th);
+            else
+                appendSkinBox(v, -8, 2, 6, 8, 10, 8, 0, 0, 16, 8, 2, tw, th);
+            rotateY90Vertices(v, sideStart, k);
+        }
+        translateVertices(v, start, 0.0f, kRide * kPx, 0.0f);
+        gMesh.minecart = makeRange(start, v.size());
+    }
+
+    // Coupling bar between cars.
+    {
+        const size_t start = v.size();
+        const float none[4] = {0, 0, 1, 1};
+        appendPanelBox(v, -0.6f, -0.6f, -16.0f, 0.6f, 0.6f, -10.0f, none, 1.0f, 1.0f);
+        translateVertices(v, start, 0.0f, (kRide + 1.0f) * kPx, 0.0f);
+        gMesh.coupling = makeRange(start, v.size());
+    }
+
+    // Furnace inside the leading cart.
+    {
+        const float whole[4] = {0, 0, 16, 16};
+        const float s = 6.0f;
+        const float yOff = (kRide + 2.0f) * kPx;
+
+        size_t start = v.size();
+        appendPanelBox(v, -s, 0, -s, s, 2 * s, s, whole, 16.0f, 16.0f);
+        translateVertices(v, start, 0.0f, yOff, 0.0f);
+        gMesh.furnaceSides = makeRange(start, v.size());
+
+        start = v.size();
+        appendQuad(v, 0, 1, 0,
+                   {{-s, 2 * s + 0.02f, s, 0, 16},
+                    {s, 2 * s + 0.02f, s, 16, 16},
+                    {s, 2 * s + 0.02f, -s, 16, 0},
+                    {-s, 2 * s + 0.02f, -s, 0, 0}},
+                   16.0f, 16.0f);
+        translateVertices(v, start, 0.0f, yOff, 0.0f);
+        gMesh.furnaceTop = makeRange(start, v.size());
+
+        start = v.size();
+        appendQuad(v, 0, 0, 1,
+                   {{-s, 0, s + 0.02f, 0, 16},
+                    {s, 0, s + 0.02f, 16, 16},
+                    {s, 2 * s, s + 0.02f, 16, 0},
+                    {-s, 2 * s, s + 0.02f, 0, 0}},
+                   16.0f, 16.0f);
+        translateVertices(v, start, 0.0f, yOff, 0.0f);
+        gMesh.furnaceFront = makeRange(start, v.size());
+    }
+
+    // Riders: layout 0 for 64x64 skins (outer layers and separate left limbs),
+    // layout 1 for older 64x32 skins.
+    for (int layout = 0; layout < 2; ++layout)
+    {
+        const bool layers = layout == 0;
+        const float th = layers ? 64.0f : 32.0f;
+        RiderRanges &r = gMesh.rider[layout];
+
+        size_t start = v.size();
+        for (int k = 0; k < 2; ++k)
+        {
+            const float s = k == 0 ? -1.0f : 1.0f;
+            const float u = k == 0 || !layers ? 0.0f : 16.0f;
+            const float tv = k == 0 || !layers ? 16.0f : 48.0f;
+            const size_t legStart = v.size();
+            appendSkinBox(v, -2, -12, -2, 2, 0, 2, u, tv, 4, 12, 4, 64.0f, th);
+            transformLegVertices(v, legStart, 1.9f * s * kPx, -18.0f * s, -81.0f);
+        }
+        r.legsInner = makeRange(start, v.size());
+
+        if (layers)
+        {
+            start = v.size();
+            for (int k = 0; k < 2; ++k)
+            {
+                const float s = k == 0 ? -1.0f : 1.0f;
+                const size_t legStart = v.size();
+                appendSkinBox(v, -2.25f, -12.25f, -2.25f, 2.25f, 0.25f, 2.25f, 0,
+                              k == 0 ? 32.0f : 48.0f, 4, 12, 4, 64.0f, th);
+                transformLegVertices(v, legStart, 1.9f * s * kPx, -18.0f * s, -81.0f);
+            }
+            r.legsOuter = makeRange(start, v.size());
+        }
+
+        start = v.size();
+        appendSkinBox(v, -4, 0, -2, 4, 12, 2, 16, 16, 8, 12, 4, 64.0f, th);
+        r.bodyInner = makeRange(start, v.size());
+        if (layers)
+        {
+            start = v.size();
+            appendSkinBox(v, -4.25f, -0.25f, -2.25f, 4.25f, 12.25f, 2.25f, 16, 32, 8, 12, 4, 64.0f,
+                          th);
+            r.bodyOuter = makeRange(start, v.size());
+        }
+
+        start = v.size();
+        appendSkinBox(v, -4, 0, -4, 4, 8, 4, 0, 0, 8, 8, 8, 64.0f, th);
+        r.headInner = makeRange(start, v.size());
+        start = v.size();
+        appendSkinBox(v, -4.5f, -0.5f, -4.5f, 4.5f, 8.5f, 4.5f, 32, 0, 8, 8, 8, 64.0f, th);
+        r.headOuter = makeRange(start, v.size());
+
+        for (int k = 0; k < 2; ++k)
+        {
+            const float u = k == 0 || !layers ? 40.0f : 32.0f;
+            const float tv = k == 0 || !layers ? 16.0f : 48.0f;
+            const float x0 = k == 0 ? -3.0f : -1.0f;
+            start = v.size();
+            appendSkinBox(v, x0, -10, -2, x0 + 4, 2, 2, u, tv, 4, 12, 4, 64.0f, th);
+            r.armInner[k] = makeRange(start, v.size());
+            if (layers)
+            {
+                start = v.size();
+                appendSkinBox(v, x0 - 0.25f, -10.25f, -2.25f, x0 + 4.25f, 2.25f, 2.25f,
+                              k == 0 ? 40.0f : 48.0f, k == 0 ? 32.0f : 48.0f, 4, 12, 4, 64.0f, th);
+                r.armOuter[k] = makeRange(start, v.size());
+            }
+        }
+    }
+    gMesh.bufferStale = true;
+}
+
+bool bindMesh()
+{
+    ensureMesh();
+    if (gMesh.vertices.empty())
+        return false;
+
+    const char *base = reinterpret_cast<const char *>(gMesh.vertices.data());
+    if (GLAD_GL_VERSION_1_5)
+    {
+        if (gMesh.buffer == 0)
+        {
+            GLuint buffer = 0;
+            glGenBuffers(1, &buffer);
+            gMesh.buffer = buffer;
+            gMesh.bufferStale = true;
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, gMesh.buffer);
+        if (gMesh.bufferStale)
+        {
+            glBufferData(GL_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(gMesh.vertices.size() * sizeof(TrainVertex)),
+                         gMesh.vertices.data(), GL_STATIC_DRAW);
+            gMesh.bufferStale = false;
+        }
+        base = nullptr;
+    }
+
+    const GLsizei stride = static_cast<GLsizei>(sizeof(TrainVertex));
+    glClientActiveTexture(GL_TEXTURE0);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(3, GL_FLOAT, stride, base + offsetof(TrainVertex, position));
+    glNormalPointer(GL_FLOAT, stride, base + offsetof(TrainVertex, normal));
+    glTexCoordPointer(2, GL_FLOAT, stride, base + offsetof(TrainVertex, texCoord));
+    return true;
+}
+
+void drawRange(const MeshRange &r)
+{
+    if (r.count > 0)
+        glDrawArrays(GL_QUADS, r.first, r.count);
+}
+
+// The see-through layer of a skin (a hat, a jacket's collar): cut out where
+// it is see-through, which the lighting shader does by itself; the fixed
+// pipeline needs the alpha test for it.
+void drawOuterRange(const MeshRange &r)
+{
+    if (gShadowPass || r.count <= 0)
+        return;
+    if (gFixedPipeline)
+    {
+        glEnable(GL_ALPHA_TEST);
+        glAlphaFunc(GL_GREATER, 0.5f);
+    }
+    glDrawArrays(GL_QUADS, r.first, r.count);
+    if (gFixedPipeline)
+        glDisable(GL_ALPHA_TEST);
 }
 
 void bind(unsigned int texture)
@@ -366,30 +704,6 @@ void bind(unsigned int texture)
     if (!gShadowPass)
         glBindTexture(GL_TEXTURE_2D, texture);
 }
-
-// The see-through layer of a skin (a hat, a jacket's collar): cut out where
-// it is see-through, which the lighting shader does by itself; the fixed
-// pipeline needs the alpha test for it.
-struct CutOut
-{
-    bool test;
-    CutOut()
-    {
-        GLint program = 0;
-        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-        test = program == 0;
-        if (test)
-        {
-            glEnable(GL_ALPHA_TEST);
-            glAlphaFunc(GL_GREATER, 0.5f);
-        }
-    }
-    ~CutOut()
-    {
-        if (test)
-            glDisable(GL_ALPHA_TEST);
-    }
-};
 
 // ---------------------------------------------------------------------
 // The riders
@@ -416,49 +730,26 @@ struct Pose
 // the arms about the shoulders.
 void drawRider(int who, const Pose &pose)
 {
-    const float th = static_cast<float>(gTextures.skinRows[who]);
-    const bool layers = th > 32.5f; // only the newer skins have the outer layer and left limbs
+    const RiderRanges &r = gMesh.rider[gTextures.skinRows[who] > 32 ? 0 : 1];
     bind(gTextures.skins[who]);
     colour(255, 255, 255);
-    // legs: forward, splayed a little
-    for (int k = 0; k < 2; ++k)
-    {
-        const float s = k == 0 ? -1.0f : 1.0f; // right leg at -x
-        glPushMatrix();
-        glTranslatef(1.9f * s * kPx, 0.0f, 0.0f);
-        glRotatef(-18.0f * s, 0.0f, 1.0f, 0.0f);
-        glRotatef(-81.0f, 1.0f, 0.0f, 0.0f);
-        const float u = k == 0 || !layers ? 0.0f : 16.0f, v = k == 0 || !layers ? 16.0f : 48.0f;
-        skinBox(-2, -12, -2, 2, 0, 2, u, v, 4, 12, 4, 64.0f, th);
-        if (layers && !gShadowPass)
-        {
-            CutOut cut;
-            skinBox(-2.25f, -12.25f, -2.25f, 2.25f, 0.25f, 2.25f, 0, k == 0 ? 32.0f : 48.0f, 4, 12,
-                    4, 64.0f, th);
-        }
-        glPopMatrix();
-    }
+    // legs: forward, splayed a little (fixed transforms baked into the mesh)
+    drawRange(r.legsInner);
+    drawOuterRange(r.legsOuter);
+
     glPushMatrix();
     glRotatef(pose.lean, 0.0f, 0.0f, -1.0f);
     glRotatef(pose.pitch, 1.0f, 0.0f, 0.0f);
     // body
-    skinBox(-4, 0, -2, 4, 12, 2, 16, 16, 8, 12, 4, 64.0f, th);
-    if (layers && !gShadowPass)
-    {
-        CutOut cut;
-        skinBox(-4.25f, -0.25f, -2.25f, 4.25f, 12.25f, 2.25f, 16, 32, 8, 12, 4, 64.0f, th);
-    }
+    drawRange(r.bodyInner);
+    drawOuterRange(r.bodyOuter);
     // head
     glPushMatrix();
     glTranslatef(0.0f, 12.0f * kPx, 0.0f);
     glRotatef(pose.headYaw, 0.0f, 1.0f, 0.0f);
     glRotatef(pose.headPitch, 1.0f, 0.0f, 0.0f);
-    skinBox(-4, 0, -4, 4, 8, 4, 0, 0, 8, 8, 8, 64.0f, th);
-    if (!gShadowPass)
-    {
-        CutOut cut;
-        skinBox(-4.5f, -0.5f, -4.5f, 4.5f, 8.5f, 4.5f, 32, 0, 8, 8, 8, 64.0f, th);
-    }
+    drawRange(r.headInner);
+    drawOuterRange(r.headOuter);
     glPopMatrix();
     // arms, about the shoulders
     for (int k = 0; k < 2; ++k)
@@ -468,15 +759,8 @@ void drawRider(int who, const Pose &pose)
         glTranslatef(5.0f * s * kPx, 10.0f * kPx, 0.0f);
         glRotatef(pose.spread[k] * s, 0.0f, 0.0f, 1.0f);
         glRotatef(-pose.arm[k], 1.0f, 0.0f, 0.0f);
-        const float u = k == 0 || !layers ? 40.0f : 32.0f, v = k == 0 || !layers ? 16.0f : 48.0f;
-        const float x0 = k == 0 ? -3.0f : -1.0f;
-        skinBox(x0, -10, -2, x0 + 4, 2, 2, u, v, 4, 12, 4, 64.0f, th);
-        if (layers && !gShadowPass)
-        {
-            CutOut cut;
-            skinBox(x0 - 0.25f, -10.25f, -2.25f, x0 + 4.25f, 2.25f, 2.25f, k == 0 ? 40.0f : 48.0f,
-                    k == 0 ? 32.0f : 48.0f, 4, 12, 4, 64.0f, th);
-        }
+        drawRange(r.armInner[k]);
+        drawOuterRange(r.armOuter[k]);
         glPopMatrix();
     }
     glPopMatrix();
@@ -520,79 +804,26 @@ Pose poseFor(int who, float climb, float turn, float time)
 // ---------------------------------------------------------------------
 // The carts
 // ---------------------------------------------------------------------
-// A minecart as a block game models one, 16 pixels wide and 20 long: a
-// floor 2 pixels thick and four iron sides 8 high and 2 thick, the ends
-// across the full width; its picture's side panel on every side, its
-// floor's picture inside. kRide pixels above the rails.
 void drawMinecart()
 {
-    const float tw = 64.0f, th = 32.0f;
     bind(gTextures.cart);
     colour(255, 255, 255);
-    glPushMatrix();
-    glTranslatef(0.0f, kRide * kPx, 0.0f);
-    const float edge[4] = {2, 0, 18, 2};
-    // the floor: its inside up, its underside down
-    glBegin(GL_QUADS);
-    quad(0, 1, 0,
-         {{-8, 2, 10, 2, 28}, {8, 2, 10, 18, 28}, {8, 2, -10, 18, 12}, {-8, 2, -10, 2, 12}}, tw,
-         th);
-    quad(0, -1, 0,
-         {{-8, 0, -10, 24, 12}, {8, 0, -10, 40, 12}, {8, 0, 10, 40, 28}, {-8, 0, 10, 24, 28}}, tw,
-         th);
-    glEnd();
-    // the floor's edges
-    panelBox(-8, 0, -10, 8, 2, -9.99f, edge, tw, th);
-    panelBox(-8, 0, 9.99f, 8, 2, 10, edge, tw, th);
-    panelBox(-8, 0, -10, -7.99f, 2, 10, edge, tw, th);
-    panelBox(7.99f, 0, -10, 8, 2, 10, edge, tw, th);
-    // the sides, as the game turns one panel round the cart: its outer
-    // face out, its inner face in, the ends across the full width
-    for (int k = 0; k < 4; ++k)
-    {
-        glPushMatrix();
-        glRotatef(90.0f * static_cast<float>(k), 0.0f, 1.0f, 0.0f);
-        if (k % 2 == 0)
-            skinBox(-8, 2, 8, 8, 10, 10, 0, 0, 16, 8, 2, tw, th); // an end
-        else
-            skinBox(-8, 2, 6, 8, 10, 8, 0, 0, 16, 8, 2, tw, th); // a side
-        glPopMatrix();
-    }
-    glPopMatrix();
+    drawRange(gMesh.minecart);
 }
 
 // The furnace inside the leading cart, as in a furnace minecart: a block
 // three quarters the size, its lit front looking ahead and glowing.
 void drawFurnace()
 {
-    glPushMatrix();
-    glTranslatef(0.0f, (kRide + 2.0f) * kPx, 0.0f);
     colour(255, 255, 255);
-    const float whole[4] = {0, 0, 16, 16};
-    const float s = 6.0f; // half its 12 pixels
     bind(gTextures.furnace[1]);
-    panelBox(-s, 0, -s, s, 2 * s, s, whole, 16.0f, 16.0f);
+    drawRange(gMesh.furnaceSides);
     bind(gTextures.furnace[2]);
-    glBegin(GL_QUADS);
-    quad(0, 1, 0,
-         {{-s, 2 * s + 0.02f, s, 0, 16},
-          {s, 2 * s + 0.02f, s, 16, 16},
-          {s, 2 * s + 0.02f, -s, 16, 0},
-          {-s, 2 * s + 0.02f, -s, 0, 0}},
-         16.0f, 16.0f);
-    glEnd();
+    drawRange(gMesh.furnaceTop);
     bind(gTextures.furnace[0]);
     glow(0.9f);
-    glBegin(GL_QUADS);
-    quad(0, 0, 1,
-         {{-s, 0, s + 0.02f, 0, 16},
-          {s, 0, s + 0.02f, 16, 16},
-          {s, 2 * s, s + 0.02f, 16, 0},
-          {-s, 2 * s, s + 0.02f, 0, 0}},
-         16.0f, 16.0f);
-    glEnd();
+    drawRange(gMesh.furnaceFront);
     glow(0.0f);
-    glPopMatrix();
 }
 
 // The coupling to the cart behind: a short dark bar between them.
@@ -600,11 +831,7 @@ void drawCoupling()
 {
     bind(0);
     colour(50, 50, 56);
-    glPushMatrix();
-    glTranslatef(0.0f, (kRide + 1.0f) * kPx, 0.0f);
-    const float none[4] = {0, 0, 1, 1};
-    panelBox(-0.6f, -0.6f, -16.0f, 0.6f, 0.6f, -10.0f, none, 1.0f, 1.0f);
-    glPopMatrix();
+    drawRange(gMesh.coupling);
 }
 
 // The track parameter `distance` further back along the track from u.
@@ -637,6 +864,77 @@ float stepBack(const CTrack &track, float u, float distance, TrackSplineType spl
 }
 } // namespace
 
+bool TrainModel::PlacementCache::update(const CTrack &track, TrackSplineType spline)
+{
+    if (track.points.size() < 4)
+    {
+        valid = false;
+        return false;
+    }
+    bool same = valid && trainU == track.trainU && splineType == spline &&
+                points.size() == track.points.size();
+    for (size_t i = 0; same && i < points.size(); ++i)
+    {
+        const Pnt3f &a = track.points[i].pos, &b = points[i];
+        same = a.x == b.x && a.y == b.y && a.z == b.z;
+    }
+    if (same)
+        return false;
+
+    trainU = track.trainU;
+    splineType = spline;
+    points.resize(track.points.size());
+    for (size_t i = 0; i < track.points.size(); ++i)
+        points[i] = track.points[i].pos;
+
+    const float period = static_cast<float>(track.points.size());
+    float u = track.trainU;
+    for (int car = 0; car < kVehicles; ++car)
+    {
+        if (car > 0)
+            u = stepBack(track, u, car == 1 ? kEngineToCart : kCartToCart, spline);
+        const Pnt3f position = track.evaluatePosition(u, spline);
+        Pnt3f forward = track.evaluateTangent(u, spline);
+        Pnt3f side;
+        Pnt3f up;
+        makeTrackFrame(forward, side, up);
+        CarPlacement &dst = cars[car];
+        const float frame[16] = {side.x,     side.y,     side.z,     0.0f,      up.x,      up.y,
+                                 up.z,       0.0f,       forward.x,  forward.y, forward.z, 0.0f,
+                                 position.x, position.y, position.z, 1.0f};
+        for (int k = 0; k < 16; ++k)
+            dst.frame[k] = frame[k];
+
+        if (car == 0)
+        {
+            dst.climb = 0.0f;
+            dst.turn = 0.0f;
+        }
+        else
+        {
+            // how the track bends under the cart, for its rider: its
+            // slope, and how fast it turns to the side over the next stretch
+            float ahead = u + 0.05f;
+            if (ahead >= period)
+                ahead -= period;
+            Pnt3f next = track.evaluateTangent(ahead, spline);
+            next.normalize();
+            Pnt3f dir = forward;
+            dir.normalize();
+            const Pnt3f there = track.evaluatePosition(ahead, spline);
+            const float dx = there.x - position.x, dy = there.y - position.y,
+                        dz = there.z - position.z;
+            const float stretch = fmaxf(sqrtf(dx * dx + dy * dy + dz * dz), 0.01f);
+            dst.climb = dir.y;
+            dst.turn = ((next.x - dir.x) * side.x + (next.y - dir.y) * side.y +
+                        (next.z - dir.z) * side.z) /
+                       stretch;
+        }
+    }
+    valid = true;
+    return true;
+}
+
 float TrainModel::length()
 {
     return kEngineToCart + static_cast<float>(kCarts - 1) * kCartToCart;
@@ -653,17 +951,15 @@ void TrainModel::vehiclePositions(const CTrack &track, TrackSplineType splineTyp
                                   std::vector<float> &out)
 {
     out.clear();
-    if (track.points.size() < 4)
+    // the same placements draw() uses, worked out once a frame
+    gPlacement.update(track, splineType);
+    if (!gPlacement.valid)
         return;
-    float u = track.trainU;
-    for (int car = 0; car < kVehicles; ++car)
+    for (const CarPlacement &car : gPlacement.cars)
     {
-        if (car > 0)
-            u = stepBack(track, u, car == 1 ? kEngineToCart : kCartToCart, splineType);
-        const Pnt3f p = track.evaluatePosition(u, splineType);
-        out.push_back(p.x);
-        out.push_back(p.y);
-        out.push_back(p.z);
+        out.push_back(car.frame[12]);
+        out.push_back(car.frame[13]);
+        out.push_back(car.frame[14]);
     }
 }
 
@@ -685,70 +981,59 @@ void TrainModel::releaseTextures()
     const std::shared_ptr<const TexturePack::Pack> pack = gTextures.pack;
     gTextures = Textures();
     gTextures.pack = pack;
+    gMesh.buffer = 0;
+    gMesh.bufferStale = true;
 }
 
 void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time)
 {
     if (track.points.size() < 4)
         return;
+    gPlacement.update(track, splineType);
+    if (!gPlacement.valid)
+        return;
     gShadowPass = shadowPass;
     if (gTextures.stale)
         uploadTextures();
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    gFixedPipeline = program == 0;
+
     glPushAttrib(GL_CURRENT_BIT | GL_ENABLE_BIT | GL_TEXTURE_BIT);
+    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
     if (!shadowPass)
     {
         glEnable(GL_TEXTURE_2D);
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     }
     glow(0.0f);
-    float u = track.trainU;
-    for (int car = 0; car < kVehicles; ++car)
+    if (bindMesh())
     {
-        if (car > 0)
-            u = stepBack(track, u, car == 1 ? kEngineToCart : kCartToCart, splineType);
-        const Pnt3f position = track.evaluatePosition(u, splineType);
-        Pnt3f forward = track.evaluateTangent(u, splineType);
-        Pnt3f side;
-        Pnt3f up;
-        makeTrackFrame(forward, side, up);
-        const GLfloat frame[16] = {side.x,     side.y,     side.z,     0.0f,      up.x,      up.y,
-                                   up.z,       0.0f,       forward.x,  forward.y, forward.z, 0.0f,
-                                   position.x, position.y, position.z, 1.0f};
-        glPushMatrix();
-        glMultMatrixf(frame);
-        drawMinecart();
-        if (car < kVehicles - 1)
-            drawCoupling();
-        if (car == 0)
-            drawFurnace();
-        else
+        for (int car = 0; car < kVehicles; ++car)
         {
-            // how the track bends under the cart, for its rider: its
-            // slope, and how fast it turns to the side over the next stretch
-            const float period = static_cast<float>(track.points.size());
-            float ahead = u + 0.05f;
-            if (ahead >= period)
-                ahead -= period;
-            Pnt3f next = track.evaluateTangent(ahead, splineType);
-            next.normalize();
-            Pnt3f dir = forward;
-            dir.normalize();
-            const Pnt3f there = track.evaluatePosition(ahead, splineType);
-            const float dx = there.x - position.x, dy = there.y - position.y,
-                        dz = there.z - position.z;
-            const float stretch = fmaxf(sqrtf(dx * dx + dy * dy + dz * dz), 0.01f);
-            const float turn = ((next.x - dir.x) * side.x + (next.y - dir.y) * side.y +
-                                (next.z - dir.z) * side.z) /
-                               stretch;
+            const CarPlacement &place = gPlacement.cars[car];
             glPushMatrix();
-            // sitting on the floor, a little back so the legs fit
-            glTranslatef(0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
-            drawRider(car - 1, poseFor(car - 1, dir.y, turn, time));
+            glMultMatrixf(place.frame);
+            drawMinecart();
+            if (car < kVehicles - 1)
+                drawCoupling();
+            if (car == 0)
+                drawFurnace();
+            else
+            {
+                glPushMatrix();
+                // sitting on the floor, a little back so the legs fit
+                glTranslatef(0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
+                drawRider(car - 1, poseFor(car - 1, place.climb, place.turn, time));
+                glPopMatrix();
+            }
             glPopMatrix();
         }
-        glPopMatrix();
+        if (gMesh.buffer != 0)
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
     glow(0.0f);
     glBindTexture(GL_TEXTURE_2D, 0);
+    glPopClientAttrib();
     glPopAttrib();
 }

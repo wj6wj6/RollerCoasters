@@ -466,6 +466,57 @@ AdvancedLighting::AdvancedLighting()
     invalidate();
 }
 
+bool AdvancedLighting::FarShadowState::update(const float focus[3], const float dir[3],
+                                              float casterReach, uint64_t key)
+{
+    bool dirty = !valid || key != sceneKey || fabsf(casterReach - reach) > 1.0e-3f;
+    if (!dirty)
+    {
+        for (int i = 0; i < 3; ++i)
+            if (fabsf(dir[i] - lightDir[i]) > 1.0e-4f ||
+                fabsf(focus[i] - anchor[i]) > kFarShadowDrift)
+            {
+                dirty = true;
+                break;
+            }
+    }
+    if (!dirty)
+        return false;
+    for (int i = 0; i < 3; ++i)
+    {
+        anchor[i] = floorf(focus[i] / kFarShadowGrid + 0.5f) * kFarShadowGrid;
+        lightDir[i] = dir[i];
+    }
+    reach = casterReach;
+    sceneKey = key;
+    valid = false;
+    return true;
+}
+
+bool AdvancedLighting::reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
+                                             const float centre[3], float radius)
+{
+    // the light's view across, as prepare() sets it up
+    const float upY[3] = {0.0f, 1.0f, 0.0f};
+    const float upZ[3] = {0.0f, 0.0f, 1.0f};
+    const float *up = fabsf(lightDir[1]) > 0.99f ? upZ : upY;
+    float s[3], u[3];
+    const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
+    cross3(f, up, s);
+    normalize3(s);
+    cross3(s, f, u);
+    const float d[3] = {centre[0] - fineCenter[0], centre[1] - fineCenter[1],
+                        centre[2] - fineCenter[2]};
+    const float across = fmaxf(fabsf(dot3(s, d)), fabsf(dot3(u, d)));
+    return across + radius > kFineShadowCore * kShadowReach;
+}
+
+void AdvancedLighting::invalidateFarShadow()
+{
+    m_farState.valid = false;
+    m_farNeedsUpdate = false;
+}
+
 void AdvancedLighting::invalidate()
 {
     m_triedInit = false;
@@ -476,8 +527,12 @@ void AdvancedLighting::invalidate()
     m_shadowFbo = 0;
     m_shadowTexture = 0;
     m_shadowSize = kShadowMapSize;
-    m_farUsed = m_farValid = false;
+    m_farUsed = false;
+    m_farNeedsUpdate = false;
+    m_inShadowPass = false;
+    m_farTrain = false;
     m_cascade = 0;
+    m_farState = FarShadowState();
     m_farFbo = 0;
     m_farTexture = 0;
     m_farSize = kFarShadowMapSize;
@@ -686,8 +741,9 @@ void AdvancedLighting::skyColor(float timeOfDay, float rgb[3])
 void AdvancedLighting::prepare(const LightingFrame &frame)
 {
     m_shadowMapValid = false;
-    m_farValid = false;
     m_farUsed = false;
+    m_farNeedsUpdate = false;
+    m_farTrain = false;
     if (!m_ok)
         return;
 
@@ -832,6 +888,11 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
             center[i] += s[i] * ds + u[i] * du;
     }
 
+    // The train in the coarse map too, while its shadow reaches past the
+    // fine one (a far train, seen from afar); the fine map draws it always.
+    m_farTrain = focused && frame.hasTrain && frame.trainRadius > 0.0f &&
+                 reachesPastFineShadow(lightDir, center, frame.trainCenter, frame.trainRadius);
+
     const float eye[3] = {center[0] + lightDir[0] * reach, center[1] + lightDir[1] * reach,
                           center[2] + lightDir[2] * reach};
     lookAt(eye, center, up, m_lightView);
@@ -854,35 +915,44 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     m_normalOffset = texelWorld * 1.5f;
     m_depthBias = 0.15f / (farPlane - nearPlane);
 
-    // The coarse cascade: the same light, over kFarShadowReach round the
-    // focus, its centre moved in whole texels too. Only when the fine map
-    // covers just part of the casters.
+    // The coarse cascade: the same light, over kFarShadowReach round a coarse
+    // grid anchor near the focus. Rebuilt only when the anchor drifts far, the
+    // light direction moves, or the static shadow casters change.
     if (m_farTexture && focused)
     {
         m_farUsed = true;
-        const float farRadius = kFarShadowReach;
-        float farCenter[3] = {frame.focus[0], frame.focus[1], frame.focus[2]};
-        float s[3], u[3];
-        const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
-        cross3(f, up, s);
-        normalize3(s);
-        cross3(s, f, u);
-        const float texel = 2.0f * farRadius / static_cast<float>(m_farSize);
-        const float cs = dot3(s, farCenter), cu = dot3(u, farCenter);
-        const float ds = floorf(cs / texel + 0.5f) * texel - cs;
-        const float du = floorf(cu / texel + 0.5f) * texel - cu;
-        for (int i = 0; i < 3; ++i)
-            farCenter[i] += s[i] * ds + u[i] * du;
-        const float farEye[3] = {farCenter[0] + lightDir[0] * reach,
-                                 farCenter[1] + lightDir[1] * reach,
-                                 farCenter[2] + lightDir[2] * reach};
-        lookAt(farEye, farCenter, up, m_farView);
-        ortho(-farRadius, farRadius, -farRadius, farRadius, nearPlane, farPlane, m_farProj);
-        float farViewProj[16];
-        multiply(m_farProj, m_farView, farViewProj);
-        multiply(bias, farViewProj, m_farMatrix);
-        m_farNormalOffset = texel * 1.5f;
-        m_farDepthBias = 0.3f / (farPlane - nearPlane);
+        // (with the train in it, where the train's cars are is part of
+        // what the map shows: it is redrawn as the train moves)
+        uint64_t key = frame.staticSceneKey;
+        if (m_farTrain)
+            key ^= frame.trainKey + 0x9e3779b97f4a7c15ull + (key << 6) + (key >> 2);
+        if (m_farState.update(frame.focus, lightDir, reach, key))
+        {
+            m_farNeedsUpdate = true;
+            const float farRadius = kFarShadowReach;
+            float farCenter[3] = {m_farState.anchor[0], m_farState.anchor[1], m_farState.anchor[2]};
+            float s[3], u[3];
+            const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
+            cross3(f, up, s);
+            normalize3(s);
+            cross3(s, f, u);
+            const float texel = 2.0f * farRadius / static_cast<float>(m_farSize);
+            const float cs = dot3(s, farCenter), cu = dot3(u, farCenter);
+            const float ds = floorf(cs / texel + 0.5f) * texel - cs;
+            const float du = floorf(cu / texel + 0.5f) * texel - cu;
+            for (int i = 0; i < 3; ++i)
+                farCenter[i] += s[i] * ds + u[i] * du;
+            const float farEye[3] = {farCenter[0] + lightDir[0] * reach,
+                                     farCenter[1] + lightDir[1] * reach,
+                                     farCenter[2] + lightDir[2] * reach};
+            lookAt(farEye, farCenter, up, m_farView);
+            ortho(-farRadius, farRadius, -farRadius, farRadius, nearPlane, farPlane, m_farProj);
+            float farViewProj[16];
+            multiply(m_farProj, m_farView, farViewProj);
+            multiply(bias, farViewProj, m_farMatrix);
+            m_farNormalOffset = texel * 1.5f;
+            m_farDepthBias = 0.3f / (farPlane - nearPlane);
+        }
     }
 }
 
@@ -891,6 +961,7 @@ void AdvancedLighting::beginShadowPass(int cascade)
     if (!m_ok)
         return;
     m_cascade = cascade == 1 && m_farUsed ? 1 : 0;
+    m_inShadowPass = true;
     const bool coarse = m_cascade == 1;
 
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_previousFbo);
@@ -922,6 +993,7 @@ void AdvancedLighting::endShadowPass()
 {
     if (!m_ok)
         return;
+    m_inShadowPass = false;
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_previousFbo));
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();
@@ -929,7 +1001,10 @@ void AdvancedLighting::endShadowPass()
     glPopMatrix();
     glPopAttrib();
     if (m_cascade == 1)
-        m_farValid = true;
+    {
+        m_farState.valid = true;
+        m_farNeedsUpdate = false;
+    }
     else
         m_shadowMapValid = true;
 }
@@ -955,7 +1030,7 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform1f(m_locDepthBias, m_depthBias);
     glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, m_farMatrix);
     glUniform1i(m_locFarShadowMap, 2);
-    glUniform1i(m_locFarOn, (frame.shadows && m_farValid) ? 1 : 0);
+    glUniform1i(m_locFarOn, (frame.shadows && farShadowValid()) ? 1 : 0);
     glUniform1f(m_locFarTexel, 1.0f / static_cast<float>(m_farSize));
     glUniform1f(m_locFarNormalOffset, m_farNormalOffset);
     glUniform1f(m_locFarDepthBias, m_farDepthBias);
