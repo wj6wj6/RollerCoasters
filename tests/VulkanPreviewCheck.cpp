@@ -67,8 +67,13 @@ int main(int argc, char **argv)
     expect(info.width > 0 && static_cast<int>(info.width) == result.windowWidth &&
                static_cast<int>(info.height) == result.windowHeight,
            "the last swapchain has the window's size");
-    expect(!requireValidation || info.validation, "the validation layer was on");
-    expect(info.validationErrors == 0, "the validation layer found no errors");
+    if (requireValidation || info.validation)
+    {
+        expect(info.validation, "the validation layer was on");
+        expect(info.validationErrors == 0, "the validation layer found no errors");
+    }
+    else
+        std::printf("skipped: the validation layer is not installed\n");
     expect(VulkanPreview::clockText(14.5f) == "14:30" &&
                VulkanPreview::clockText(24.25f) == "00:15",
            "the title's clock");
