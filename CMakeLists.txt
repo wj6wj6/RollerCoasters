@@ -110,7 +110,10 @@ add_executable(RollerCoasters
     src/TrainViewEffects.cpp
     src/TransformGizmo.h src/TransformGizmo.cpp
     src/UnderwaterOptics.h
+    src/SavedOptions.h src/SavedOptions.cpp
+    src/VulkanPreview.h src/VulkanPreview.cpp
     src/VulkanProbe.h src/VulkanProbe.cpp
+    src/VulkanRenderer.h src/VulkanRenderer.cpp
     src/WaterFlow.h src/WaterFlow.cpp
     src/WaterSurface.h src/WaterSurface.cpp
     src/WaterWaves.h src/WaterWaves.cpp
@@ -345,6 +348,21 @@ if(ROLLERCOASTERS_BUILD_TESTS)
     target_link_libraries(VulkanProbeCheck PRIVATE project_options volk)
     add_test(NAME VulkanProbeCheck COMMAND VulkanProbeCheck)
     set_tests_properties(VulkanProbeCheck PROPERTIES TIMEOUT 30 LABELS integration)
+
+    # Opens the Vulkan preview window for a few frames; skipped on a computer
+    # with no Vulkan card. tests/linux runs it with the validation layer.
+    add_executable(VulkanPreviewCheck tests/VulkanPreviewCheck.cpp src/VulkanPreview.cpp
+        src/VulkanRenderer.cpp src/VulkanProbe.cpp)
+    target_include_directories(VulkanPreviewCheck PRIVATE src)
+    target_link_libraries(VulkanPreviewCheck PRIVATE project_options volk glfw)
+    add_test(NAME VulkanPreviewCheck COMMAND VulkanPreviewCheck)
+    set_tests_properties(VulkanPreviewCheck PROPERTIES TIMEOUT 60 LABELS integration)
+
+    add_executable(SavedOptionsCheck tests/SavedOptionsCheck.cpp src/SavedOptions.cpp)
+    target_include_directories(SavedOptionsCheck PRIVATE src src/Utilities)
+    target_link_libraries(SavedOptionsCheck PRIVATE Utilities)
+    add_test(NAME SavedOptionsCheck COMMAND SavedOptionsCheck)
+    set_tests_properties(SavedOptionsCheck PROPERTIES TIMEOUT 10 LABELS integration)
 
     add_executable(RenderCacheCheck tests/RenderCacheCheck.cpp
         src/AdvancedLighting.cpp src/TrainModel.cpp src/Track.cpp src/ControlPoint.cpp

@@ -6,8 +6,11 @@
      Modifier
                   Yu-Chi Lai, yu-chi@cs.wisc.edu
      
-     Comment:     The entry point: reads the command line, opens the
-                  window (TrainWindow) and runs it.
+     Comment:     The entry point: reads the command line, picks the
+                  renderer (--renderer, else Options > Lighting > Renderer
+                  as saved in data/options.txt), opens the window
+                  (TrainWindow for OpenGL, VulkanPreview for Vulkan) and
+                  runs it.
 
      Platform:    Visio Studio.Net 2003/2005
 
@@ -19,9 +22,12 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include "AdvancedLighting.h"
 #include "AppControl.h"
+#include "SavedOptions.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "VulkanPreview.h"
 #include "VulkanProbe.h"
 
 #ifndef NOMINMAX
@@ -89,6 +95,60 @@ static std::vector<std::string> utf8Arguments(int argc, char **argv)
     return args;
 }
 
+// Starts the program again (Renderer changed, Restart Now): a new copy of
+// the exe, which reads the new choice from data/options.txt, while this one
+// ends. As a block game asks to be restarted for a new graphics mode.
+static bool restartProgram()
+{
+    wchar_t path[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH)
+        return false;
+    std::wstring commandLine = L"\"" + std::wstring(path) + L"\"";
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process = {};
+    if (!CreateProcessW(path, commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                        &startup, &process))
+        return false;
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+}
+
+// --renderer vulkan --doctor: the cards Vulkan offers, then the preview
+// window for a few frames (one resize) with what it found as checks.
+static int vulkanDoctor(std::vector<AppControl::Check> checks)
+{
+    const VulkanProbe::Report probe = VulkanProbe::probe();
+    VulkanProbe::print(probe, stdout);
+    checks.push_back(
+        {"vulkan", probe.chosen >= 0,
+         probe.chosen >= 0 ? probe.gpus[static_cast<size_t>(probe.chosen)].name : probe.error});
+    if (probe.chosen >= 0)
+    {
+        VulkanPreview::Settings settings;
+        settings.skyColor = AdvancedLighting::skyColor;
+        settings.frames = 60;
+        const VulkanPreview::Result run = VulkanPreview::run(settings);
+        const VulkanRenderer::Info &info = run.info;
+        const bool drew = run.end == VulkanPreview::End::Closed && info.frames > 0;
+        checks.push_back({"vulkan window", drew,
+                          drew ? std::to_string(info.frames) + " frames on " + info.gpu + ", " +
+                                     info.format + ", " + std::to_string(info.images) + " images"
+                               : run.error});
+        checks.push_back({"vulkan resize", info.swapchainsMade >= 2,
+                          "swapchain made " + std::to_string(info.swapchainsMade) + " times, now " +
+                              std::to_string(info.width) + "x" + std::to_string(info.height)});
+        checks.push_back({"vulkan validation", info.validationErrors == 0,
+                          info.validation
+                              ? std::to_string(info.validationErrors) + " errors, " +
+                                    std::to_string(info.validationWarnings) + " warnings"
+                              : "the validation layer is not installed (Vulkan SDK); not checked"});
+    }
+    return AppControl::report(checks, stdout);
+}
+
 int main(int argc, char **argv)
 {
     AppControl::Options options;
@@ -113,16 +173,6 @@ int main(int argc, char **argv)
         printf("%s", AppControl::usage());
         return AppControl::kPass;
     }
-    if (options.renderer == AppControl::Renderer::Vulkan)
-    {
-        // Step 0 of the move to Vulkan (docs/adr/0022): find Vulkan and the
-        // card it would draw with. Drawing comes with step 2.
-        const VulkanProbe::Report report = VulkanProbe::probe();
-        VulkanProbe::print(report, stdout);
-        printf("The Vulkan renderer draws nothing yet; leave out --renderer to play with "
-               "OpenGL.\n");
-        return report.chosen >= 0 ? AppControl::kPass : AppControl::kFail;
-    }
     const bool automated = options.mode != AppControl::Mode::Gui;
     makeAbsolute(options.output);
     makeAbsolute(options.track);
@@ -130,6 +180,35 @@ int main(int argc, char **argv)
     if (!automated)
         printf("CS559 Train Assignment\n");
     useExeFolderForTrackFiles();
+
+    // The renderer: --renderer if given, else the one chosen in Options
+    // (data/options.txt); the automated runs draw with OpenGL unless told.
+    SavedOptions saved;
+    saved.loadFile();
+    AppControl::Renderer renderer = options.rendererGiven ? options.renderer
+                                    : automated           ? AppControl::Renderer::OpenGL
+                                                          : saved.renderer;
+    if (renderer == AppControl::Renderer::Vulkan && options.mode == AppControl::Mode::Doctor)
+        return vulkanDoctor(AppControl::environmentChecks());
+    std::string rendererNote; // shown once the OpenGL window is up
+    if (renderer == AppControl::Renderer::Vulkan)
+    {
+        VulkanPreview::Settings settings;
+        settings.skyColor = AdvancedLighting::skyColor;
+        const VulkanPreview::Result preview = VulkanPreview::run(settings);
+        if (preview.end == VulkanPreview::End::Closed)
+            return AppControl::kPass;
+        // Esc, or Vulkan would not start: OpenGL, now and from the next run
+        // on (a renderer that fails should not greet every start).
+        if (preview.end == VulkanPreview::End::Failed)
+            rendererNote =
+                "Vulkan could not start:\n" + preview.error + "\n\nRenderer is set back to OpenGL.";
+        if (!options.rendererGiven)
+        {
+            saved.renderer = AppControl::Renderer::OpenGL;
+            saved.saveFile();
+        }
+    }
 
     int result = AppControl::kPass;
     if (options.mode == AppControl::Mode::Doctor)
@@ -154,7 +233,11 @@ int main(int argc, char **argv)
     // A person starts on the title screen; a check goes straight to the ride,
     // with a game menu screen open over it when --menu asks for one.
     if (!automated)
+    {
         tw.menu.show(tw, GameMenu::Screen::Title);
+        if (!rendererNote.empty())
+            tw.menu.notify(tw, "Renderer", rendererNote);
+    }
     else if (options.menu != AppControl::Menu::None)
     {
         static const GameMenu::Screen kScreens[] = {
@@ -166,7 +249,12 @@ int main(int argc, char **argv)
     }
     tw.run();
     if (!automated)
+    {
+        if (tw.restartAsked && !restartProgram())
+            MessageBoxA(nullptr, "Could not start the program again; start it yourself.",
+                        "Train and Roller Coaster", MB_ICONWARNING);
         return AppControl::kPass;
+    }
     if (tw.trainView->automationResult < 0)
         return AppControl::kFail; // the window was closed before the check finished
     // a doctor's folder failure still fails the run

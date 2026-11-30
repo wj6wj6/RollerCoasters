@@ -67,7 +67,7 @@ jobs:
           CC: clang
           CXX: clang++
         run: |
-          cmake -S tests/linux -B out/build/linux -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake -S tests/linux -B out/build/linux -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DROLLERCOASTERS_REQUIRE_VALIDATION=ON
           cmake --build out/build/linux
       - name: CTest
         run: xvfb-run -a ctest --test-dir out/build/linux --output-on-failure --no-tests=error --output-junit results-linux.xml
