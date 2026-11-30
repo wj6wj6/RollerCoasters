@@ -4489,6 +4489,7 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             v.extra[1] = self > 0.0f ? 0.0f : -heat;
             v.extra[2] = glowFactor(cool / count);
             v.extra[3] = skyFactor(sky / count) * ao[open];
+            v.foliage = isLeafBlock(b) ? 1.0f : 0.0f;
             batches[static_cast<size_t>(texture)].push_back(v);
         }
     }
@@ -5233,6 +5234,8 @@ void addPlant(const Grid &g, int bx, int j, int bz, Batches &batches)
     v.extra[0] = 0.0f;
     v.extra[2] = glowFactor(static_cast<float>(g.cool[i]));
     v.extra[3] = skyFactor(static_cast<float>(g.sky[i]));
+    // (not a dead bush, nor the woody canes of bamboo and sugar cane)
+    v.foliage = plant == DEAD_BUSH || stacked ? 0.0f : 1.0f;
     // the warm light, where the plant does not sway (its foot, or all of a
     // plant that never sways)
     const float heat = glowFactor(static_cast<float>(g.warm[i]));
@@ -6361,6 +6364,7 @@ void addTrestleQuad(Batches &batches, int texture, const TrestleFrame &f, const 
         v.color[2] = f.shade * f.tint[2];
         v.extra[0] = glow;
         v.extra[1] = sway ? sway[k] : -f.warmAt(corner[k]);
+        v.foliage = sway ? 1.0f : 0.0f;
         v.extra[2] = 0.0f;
         v.extra[3] = 1.0f;
         out.push_back(v);
