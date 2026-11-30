@@ -3889,6 +3889,73 @@ void spreadSky(Grid &g)
     flood(g, g.sky, queue);
 }
 
+// Lanterns hung under the trees beside the ride through the woods. By day
+// a lantern on a chain under a crown is an ornament; at night the woods
+// along the track were one black mass, and a hung lantern lights the leaves
+// and the trunk round it (spreadGlow() casts its light) and marks the way.
+// Only a few: at most one in each patch of 9 x 9 blocks and none within 7
+// blocks of another, in groups with dark stretches between them (a smooth
+// noise along the ground), each where a crown overhangs open air a little
+// way from the track, no more than a few blocks above the train so it is
+// seen from it, and never in its way.
+void hangForestLanterns(Grid &g, const Clearance &clear)
+{
+    const int patch = 9;
+    std::vector<int> hungAt; // x, z of each, kept 7 blocks apart
+    for (int px = kMinBX; px < kMaxBX; px += patch)
+        for (int pz = kMinBZ; pz < kMaxBZ; pz += patch)
+        {
+            const float gx = centerOf(px + patch / 2), gz = centerOf(pz + patch / 2);
+            if (valueNoise(gx * 0.02f, gz * 0.02f, 761u) < 0.42f)
+                continue;
+            const unsigned int start = hash(px, pz, 765u);
+            bool hung = false;
+            for (int k = 0; k < patch * patch && !hung; ++k)
+            {
+                const int m = static_cast<int>((start + static_cast<unsigned int>(k) * 37u) %
+                                               static_cast<unsigned int>(patch * patch));
+                const int bx = px + m % patch, bz = pz + m / patch;
+                if (!Grid::insideColumn(bx, bz))
+                    continue;
+                const size_t c = Grid::column(bx, bz);
+                const int biome = g.biome[c];
+                if ((biome != MANGROVE && biome != BAMBOO_JUNGLE && biome != MEADOW &&
+                     biome != ALPINE) ||
+                    clear.nearHigh[c] < -1.0e8f)
+                    continue;
+                bool crowded = false;
+                for (size_t h = 0; h + 1 < hungAt.size(); h += 2)
+                {
+                    const int dx = hungAt[h] - bx, dz = hungAt[h + 1] - bz;
+                    crowded = crowded || dx * dx + dz * dz < 49;
+                }
+                if (crowded)
+                    continue;
+                // the underside of the lowest crown over this column
+                const int ground = g.top(bx, bz);
+                for (int j = ground + 4; j < kMaxY; ++j)
+                {
+                    if (!isLeafBlock(g.get(bx, j, bz)))
+                        continue;
+                    const int at = j - 1;
+                    const float y = static_cast<float>(at) * kBlock;
+                    if (freeCell(g, bx, at, bz) && freeCell(g, bx, at - 1, bz) &&
+                        g.plant[Grid::index(bx, at, bz)] == NO_PLANT &&
+                        g.plant[Grid::index(bx, at - 1, bz)] == NO_PLANT &&
+                        !clear.blocks(bx, at, bz) && !clear.blocks(bx, at - 1, bz) &&
+                        y > clear.nearLow[c] - 6.0f && y < clear.nearHigh[c] + 16.0f)
+                    {
+                        putLamp(g, bx, at, bz);
+                        hungAt.push_back(bx);
+                        hungAt.push_back(bz);
+                        hung = true;
+                    }
+                    break;
+                }
+            }
+        }
+}
+
 void spreadGlow(Grid &g)
 {
     CellQueue<Cell> warm, cool;
@@ -4261,6 +4328,7 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
     plantFlowers(g, clear, extras);
     dressEdges(g, clear);
     snowfall(g, clear, cover);
+    hangForestLanterns(g, clear);
     if (!step(50))
         return;
     spreadGlow(g);
@@ -5321,50 +5389,6 @@ void colour(int r, int g, int b)
     glColor3ub(static_cast<GLubyte>(r), static_cast<GLubyte>(g), static_cast<GLubyte>(b));
 }
 
-// A cloud's box: white, each face as bright as the block game makes that
-// face of its clouds (top 1, the sides 0.9 and 0.8, the underside 0.7).
-void cloudBox(float x0, float y0, float z0, float x1, float y1, float z1)
-{
-    const float kWhite[3] = {250.0f / 255.0f, 252.0f / 255.0f, 1.0f};
-    auto shade = [&](float k) { glColor3f(kWhite[0] * k, kWhite[1] * k, kWhite[2] * k); };
-    glBegin(GL_QUADS);
-    shade(0.8f);
-    glNormal3f(0, 0, 1);
-    glVertex3f(x0, y0, z1);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x1, y1, z1);
-    glVertex3f(x0, y1, z1);
-    glNormal3f(0, 0, -1);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x0, y1, z0);
-    glVertex3f(x1, y1, z0);
-    shade(1.0f);
-    glNormal3f(0, 1, 0);
-    glVertex3f(x0, y1, z1);
-    glVertex3f(x1, y1, z1);
-    glVertex3f(x1, y1, z0);
-    glVertex3f(x0, y1, z0);
-    shade(0.7f);
-    glNormal3f(0, -1, 0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x0, y0, z1);
-    shade(0.9f);
-    glNormal3f(1, 0, 0);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x1, y1, z0);
-    glVertex3f(x1, y1, z1);
-    glNormal3f(-1, 0, 0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x0, y0, z1);
-    glVertex3f(x0, y1, z1);
-    glVertex3f(x0, y1, z0);
-    glEnd();
-}
-
 // A sheep's wool, as often as the block game's sheep grow each colour:
 // mostly white, now and then light grey, grey, black or brown. Chosen by
 // the animal's phase, so a sheep keeps its colour.
@@ -6198,40 +6222,6 @@ float LandWorld::postGround(float x, float z, float from) const
     return OceanWorld::seaFloor(x, z);
 }
 
-// The blocky clouds drifting east, high above the peaks. No glow: they
-// are lit as the sky lights them (the caller sets that up, see the header),
-// so they are white by day, warm at sunrise and sunset and only grey-blue
-// in the moonlight. Each face is shaded as the block game shades its
-// clouds, the top brightest and the underside darkest, so the boxes keep
-// their shape though the light no longer depends on which way they face.
-void LandWorld::drawClouds(bool flat, float time)
-{
-    if (flat)
-        return;
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT);
-    glDisable(GL_TEXTURE_2D);
-    setGlow(0.0f);
-    for (int i = 0; i < 40; ++i)
-    {
-        const float span = 2600.0f;
-        float x = static_cast<float>(hash(i, 0, 441u) % 2600u) +
-                  time * (3.0f + static_cast<float>(i % 3));
-        x = x - floorf(x / span) * span - span * 0.5f;
-        const float z = static_cast<float>(hash(i, 1, 441u) % 2200u) - 1100.0f;
-        const float y = 235.0f + static_cast<float>(hash(i, 2, 441u) % 60u);
-        for (int part = 0; part < 4; ++part)
-        {
-            const float px = x + static_cast<float>(hash(i, part, 443u) % 40u) - 20.0f;
-            const float pz = z + static_cast<float>(hash(i, part, 445u) % 30u) - 15.0f;
-            const float w = 14.0f + static_cast<float>(hash(i, part, 447u) % 5u) * 6.0f;
-            const float d = 10.0f + static_cast<float>(hash(i, part, 449u) % 4u) * 6.0f;
-            cloudBox(px - w, y, pz - d, px + w, y + 6.0f + static_cast<float>(part % 2) * 4.0f,
-                     pz + d);
-        }
-    }
-    glPopAttrib();
-}
-
 // Works out the trestles for a track: one every 13 to 19 units along it,
 // wherever it is above the water and well above the ground. Each of the
 // two posts finds its own ground, so on a slope neither hangs in the air,
@@ -6316,6 +6306,23 @@ struct TrestleFrame
     float shade; // how light the part being added is: each post and pier its own
     // and its colour on top of that (wet wood with algae on it is greener)
     float tint[3] = {1.0f, 1.0f, 1.0f};
+    // the trestle's own lanterns, in its frame: their light falls on the
+    // wood round them at night as a lantern's does in the world
+    int lamps = 0;
+    float lamp[2][3] = {};
+    float warmAt(const float l[3]) const
+    {
+        float heat = 0.0f;
+        for (int k = 0; k < lamps; ++k)
+        {
+            const float dx = l[0] - lamp[k][0], dy = l[1] - lamp[k][1], dz = l[2] - lamp[k][2];
+            heat += glowFactor(14.0f - sqrtf(dx * dx + dy * dy + dz * dz) / kBlock);
+        }
+        // (softer than a block's light: a post's long faces have their
+        // corners far apart, and the light spread up and down them evenly
+        // made a whole post glow like a neon tube)
+        return 0.55f * fminf(heat, 1.0f) * fminf(heat, 1.0f);
+    }
     void place(const float l[3], float out[3]) const
     {
         out[0] = cx + l[0] * c + l[2] * s;
@@ -6331,7 +6338,9 @@ struct TrestleFrame
 };
 
 // One quad of a trestle, its corners in the trestle's frame and their
-// picture coordinates; lit as the open air (no block light, full sky light).
+// picture coordinates; lit as the open air (full sky light), and by the
+// trestle's own lanterns if it has any (not a plant, whose second extra is
+// its sway).
 void addTrestleQuad(Batches &batches, int texture, const TrestleFrame &f, const float corner[4][3],
                     const float uv[4][2], const float normal[3], float glow, const float sway[4])
 {
@@ -6351,7 +6360,7 @@ void addTrestleQuad(Batches &batches, int texture, const TrestleFrame &f, const 
         v.color[1] = f.shade * f.tint[1];
         v.color[2] = f.shade * f.tint[2];
         v.extra[0] = glow;
-        v.extra[1] = sway ? sway[k] : 0.0f;
+        v.extra[1] = sway ? sway[k] : -f.warmAt(corner[k]);
         v.extra[2] = 0.0f;
         v.extra[3] = 1.0f;
         out.push_back(v);
@@ -6829,6 +6838,8 @@ void LandWorld::buildSupportMesh()
         const float b = static_cast<float>(hash(i + 1, 0, 731u) % 1000u) / 1000.0f;
         return a + (b - a) * k * k * (3.0f - 2.0f * k) > 0.5f;
     };
+    int sinceLit = 1000; // trestles since the last lit one
+    bool turn = false;   // which side the next single lantern hangs on
     for (size_t n = 0; n < m_trestles.size(); ++n)
     {
         const Trestle &t = m_trestles[n];
@@ -6886,6 +6897,42 @@ void LandWorld::buildSupportMesh()
             footY[side] = t.ground[side] - 0.6f;
             baseY[side] = fmaxf(t.ground[side], water);
         }
+        // Lanterns where they have a reason to be: a pair where the track
+        // leaves the ground or comes back to it, one where the bridge meets
+        // the shore, and along a long span one every seventh trestle, on the
+        // two sides in turn, so the lights mark the way across at night with
+        // dark between them. Never two lit trestles within five of each
+        // other but at the ends of a run (a coast the track runs along goes
+        // in and out under it, and each crossing was a bridgehead: a lantern
+        // on every trestle there). None on a short run, nor where a post is
+        // too short for one to hang clear of the ground.
+        bool lit[2] = {false, false};
+        const int ri = runIndex[n], rl = runLength[n];
+        if (ri == 0)
+            sinceLit = 1000;
+        if (rl >= 3 && (ri == 0 || ri == rl - 1))
+            lit[0] = lit[1] = true;
+        else if ((bridgehead(n) && sinceLit >= 5) || (rl >= 8 && sinceLit >= 7))
+        {
+            lit[turn ? 1 : 0] = true;
+            turn = !turn;
+        }
+        float chainOf[2] = {0.0f, 0.0f};
+        for (int side = 0; side < 2; ++side)
+        {
+            // (room under the cap for the lantern, 1.9 tall, on its shortest
+            // chain, and half a unit clear of the ground or the water)
+            lit[side] = lit[side] && t.post[side] && t.top - 0.5f - baseY[side] > 2.7f;
+            if (!lit[side])
+                continue;
+            chainOf[side] = fminf(0.3f + 0.9f * roll(44 + side), t.top - 0.5f - baseY[side] - 2.4f);
+            const float at[3] = {side == 0 ? -2.3f : 2.3f, t.top - 0.5f - chainOf[side] - 1.0f,
+                                 0.0f};
+            for (int k = 0; k < 3; ++k)
+                f.lamp[f.lamps][k] = at[k];
+            ++f.lamps;
+        }
+        sinceLit = lit[0] || lit[1] ? 0 : sinceLit + 1;
         // the posts, leaning in from the ground to the cap
         for (int side = 0; side < 2; ++side)
         {
@@ -6943,22 +6990,6 @@ void LandWorld::buildSupportMesh()
             const float d[3] = {postX(side, from), from, 0.0f};
             addTrestleBeam(batches, wood, f, d, b, post, post);
         }
-        // Lanterns where they have a reason to be: a pair at each bridgehead
-        // (where the track leaves the ground or comes back to it, and where
-        // the bridge meets the shore), and along a long span one every fifth
-        // trestle, on the two sides in turn, so the lights mark the way across
-        // at night with dark between them. None on a short run, nor where a
-        // post is too short for one to hang clear of the ground.
-        bool lit[2] = {false, false};
-        const int ri = runIndex[n], rl = runLength[n];
-        if (bridgehead(n))
-            lit[0] = lit[1] = true;
-        else if (rl >= 8 && ri % 5 == 0)
-            lit[(ri / 5) % 2] = true;
-        for (int side = 0; side < 2; ++side)
-            // (room under the cap for the lantern, 1.9 tall, on its shortest
-            // chain, and half a unit clear of the ground or the water)
-            lit[side] = lit[side] && t.post[side] && t.top - 0.5f - baseY[side] > 2.7f;
         // the cap under the sleepers, reaching out over a lantern
         f.shade = 0.88f + 0.1f * roll(43);
         {
@@ -6967,11 +6998,15 @@ void LandWorld::buildSupportMesh()
             addTrestleBox(batches, planks, f, lo, hi, 0.0f);
         }
         f.shade = 0.95f;
-        for (int side = 0; side < 2; ++side)
-            if (lit[side])
-                addTrestleLantern(
-                    batches, f, side == 0 ? -2.3f : 2.3f, t.top - 0.5f, 0.0f,
-                    fminf(0.3f + 0.9f * roll(44 + side), t.top - 0.5f - baseY[side] - 2.4f));
+        {
+            // (the lantern lights what is round it, not itself)
+            TrestleFrame own = f;
+            own.lamps = 0;
+            for (int side = 0; side < 2; ++side)
+                if (lit[side])
+                    addTrestleLantern(batches, own, side == 0 ? -2.3f : 2.3f, t.top - 0.5f, 0.0f,
+                                      chainOf[side]);
+        }
         // cross beams down to above the higher ground or the water, and
         // between each two a single brace, turning each way in turn (a
         // zigzag up the trestle)
