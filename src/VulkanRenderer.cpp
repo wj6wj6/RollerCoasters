@@ -645,7 +645,7 @@ void VulkanRenderer::readTimestamps(int frame)
         m_info.gpuMs = static_cast<double>(ticks[1] - ticks[0]) * m_tickNanoseconds / 1.0e6;
 }
 
-bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, int extraClears)
+bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work)
 {
     if (m_device == VK_NULL_HANDLE)
     {
@@ -711,7 +711,17 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, int extr
     //    a reset fence nobody signals would make the next wait time out.)
     vkResetFences(m_device, 1, &frame.done);
     vkResetCommandBuffer(frame.commands, 0);
-    record(image, rgba, extraClears);
+    // Made-up work on this frame's resources: here, between the fence and
+    // the submit, it overlaps the card only if another frame is in flight.
+    // (A loop, not a sleep, which on Windows may oversleep by 15 ms.)
+    if (work.recordMs > 0.0)
+    {
+        const Clock::time_point busyStart = Clock::now();
+        while (millisecondsSince(busyStart) < work.recordMs)
+        {
+        }
+    }
+    record(image, rgba, work.extraClears);
     frame.timed = m_timestamps != VK_NULL_HANDLE;
 
     VkSemaphoreSubmitInfo wait{};

@@ -17,7 +17,6 @@
 *************************************************************************/
 
 #include "stdio.h"
-#include <algorithm>
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
@@ -123,20 +122,15 @@ static bool restartProgram()
 static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, int &errors,
                                              int &warnings)
 {
+    // 6 ms for the processor after the fence and about 6 ms for the card:
+    // one frame in flight takes them one after the other (~12 ms), two
+    // overlap them (~6 ms). Vsync off, so the screen does not hide it.
     const double kWorkMs = 6.0;
     settings.resize = false;
     settings.vsync = false;
-    // how long 20 clears take on this card, to give it about kWorkMs
-    settings.frames = 12;
-    settings.gpuWork = 20;
-    const VulkanPreview::Result trial = VulkanPreview::run(settings);
-    errors += trial.info.validationErrors;
-    warnings += trial.info.validationWarnings;
-    if (trial.end != VulkanPreview::End::Closed || trial.info.gpuMs <= 0.0)
-        return {"vulkan frames in flight", true, "not measured: the card cannot time its work"};
-    settings.gpuWork = static_cast<int>(std::clamp(20.0 * kWorkMs / trial.info.gpuMs, 1.0, 5000.0));
     settings.cpuWorkMs = kWorkMs;
-    settings.frames = 90;
+    settings.gpuWorkMs = kWorkMs;
+    settings.frames = 120; // measured over the second half, once the clears settle
     double fps[2] = {0.0, 0.0};
     double gpuMs = 0.0;
     for (int inFlight = 1; inFlight <= 2; ++inFlight)
@@ -145,9 +139,11 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
         const VulkanPreview::Result run = VulkanPreview::run(settings);
         errors += run.info.validationErrors;
         warnings += run.info.validationWarnings;
-        if (run.end != VulkanPreview::End::Closed || run.seconds <= 0.0)
+        if (run.end != VulkanPreview::End::Closed)
             return {"vulkan frames in flight", false, run.error};
-        fps[inFlight - 1] = static_cast<double>(run.info.frames) / run.seconds;
+        if (run.info.gpuMs <= 0.0)
+            return {"vulkan frames in flight", true, "not measured: the card cannot time its work"};
+        fps[inFlight - 1] = run.laterFps;
         gpuMs = run.info.gpuMs;
     }
     char detail[160];

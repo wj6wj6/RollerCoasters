@@ -98,10 +98,10 @@ int main(int argc, char **argv)
         busy.frames = 24;
         busy.framesInFlight = inFlight;
         busy.cpuWorkMs = 2.0;
-        busy.gpuWork = 20;
+        busy.gpuWorkMs = 2.0;
         busy.vsync = false;
         const VulkanPreview::Result run = VulkanPreview::run(busy);
-        std::printf("%d in flight, cpu work 2 ms, 20 extra clears, %s: gpu %.2f ms, waited for "
+        std::printf("%d in flight, cpu work 2 ms, gpu work 2 ms, %s: gpu %.2f ms, waited for "
                     "the fence %.2f ms\n",
                     inFlight, run.info.presentMode.c_str(), run.info.gpuMs, run.info.fenceWaitMs);
         char what[128];

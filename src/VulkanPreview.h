@@ -9,8 +9,8 @@
                   frame's time goes (step 3: frames in flight).
 
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
-                  processor (8 ms a frame); G made-up work for the card
-                  (more clears, four steps); V vsync on and off. Esc goes
+                  processor (8 ms a frame, after the frame's fence); G
+                  made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off. Esc goes
                   back to OpenGL (in the same run); closing the window ends
                   the program.
 
@@ -43,8 +43,10 @@ struct Settings
     float hoursPerSecond = 0.5f; // a day in 48 seconds
     // What the keys change, as the preview starts.
     int framesInFlight = 2; // 1 to VulkanRenderer::kMaxFramesInFlight
-    double cpuWorkMs = 0.0; // the processor kept busy this long each frame
-    int gpuWork = 0;        // extra clears of the whole picture each frame
+    double cpuWorkMs = 0.0; // the processor kept busy this long each frame,
+                            // after the fence (VulkanRenderer::Workload)
+    double gpuWorkMs = 0.0; // the card kept busy about this long each frame,
+                            // with extra clears tuned to it
     bool vsync = true;
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
@@ -59,8 +61,11 @@ struct Result
     std::string error;
     VulkanRenderer::Info info; // what the renderer used and counted
     double seconds = 0.0;      // from the first frame to the end
-    int windowWidth = 0;       // the window's size in pixels at the end, which
-    int windowHeight = 0;      // the last swapchain should have
+    // With `frames`: frames a second over the second half, once G's clears
+    // have settled (and after the resize, when there is one).
+    double laterFps = 0.0;
+    int windowWidth = 0;  // the window's size in pixels at the end, which
+    int windowHeight = 0; // the last swapchain should have
 };
 
 // Loads Vulkan (volk), opens the window and runs it.

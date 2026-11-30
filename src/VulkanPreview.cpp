@@ -9,6 +9,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -19,9 +20,12 @@ namespace
 const int kStartWidth = 1180;
 const int kStartHeight = 720;
 const double kTitleSeconds = 0.5; // the title's numbers change this often
-// G steps through these extra clears of the whole picture (made-up work for the card).
-const int kGpuWork[] = {0, 20, 80, 320};
+// G steps through these times of made-up work for the card, in ms.
+const double kGpuWorkMs[] = {0.0, 4.0, 8.0, 16.0};
 const double kCpuWorkMs = 8.0; // C: made-up work for the processor
+// The extra clears are tuned each frame towards the card's target time:
+// one clear takes microseconds on one card and much longer on another.
+const int kMostClears = 50000;
 
 struct Window
 {
@@ -30,7 +34,8 @@ struct Window
     // The keys' settings (see VulkanPreview.h)
     int framesInFlight = 2;
     double cpuWorkMs = 0.0;
-    int gpuWork = 0;
+    double gpuWorkMs = 0.0;
+    int clears = 0; // extra clears now, tuned towards gpuWorkMs
     bool vsync = true;
     bool changed = false; // a key changed one: the renderer takes it before the next frame
 };
@@ -59,12 +64,12 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
         window.cpuWorkMs = window.cpuWorkMs > 0.0 ? 0.0 : kCpuWorkMs;
         break;
     case GLFW_KEY_G: {
-        const int steps = static_cast<int>(sizeof(kGpuWork) / sizeof(kGpuWork[0]));
+        const int steps = static_cast<int>(sizeof(kGpuWorkMs) / sizeof(kGpuWorkMs[0]));
         int next = 0;
         for (int i = 0; i < steps; ++i)
-            if (kGpuWork[i] == window.gpuWork)
+            if (kGpuWorkMs[i] == window.gpuWorkMs)
                 next = (i + 1) % steps;
-        window.gpuWork = kGpuWork[next];
+        window.gpuWorkMs = kGpuWorkMs[next];
         break;
     }
     case GLFW_KEY_V:
@@ -76,14 +81,18 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
     window.changed = true;
 }
 
-// The processor busy for a while, as a game's update would keep it: a
-// loop, not a sleep, which on Windows may oversleep by 15 ms.
-void busyFor(double milliseconds)
+// Moves the number of extra clears towards the card's target time, from
+// the time the card took for the last frame measured.
+int tuneClears(int clears, double targetMs, double gpuMs)
 {
-    const double until = glfwGetTime() + milliseconds / 1000.0;
-    while (glfwGetTime() < until)
-    {
-    }
+    if (targetMs <= 0.0)
+        return 0;
+    if (clears <= 0 || gpuMs <= 0.0)
+        return clears > 0 ? clears : 20; // nothing measured yet: a start
+    const double wanted = clears * targetMs / gpuMs;
+    // half way there each frame, so one odd frame does not swing it
+    const double next = 0.5 * clears + 0.5 * wanted;
+    return static_cast<int>(std::clamp(next, 1.0, static_cast<double>(kMostClears)));
 }
 
 void onResize(GLFWwindow *window, int, int)
@@ -139,7 +148,7 @@ Result run(const Settings &settings)
     Window window;
     window.framesInFlight = settings.framesInFlight;
     window.cpuWorkMs = settings.cpuWorkMs;
-    window.gpuWork = settings.gpuWork;
+    window.gpuWorkMs = settings.gpuWorkMs;
     window.vsync = settings.vsync;
     window.renderer.setFramesInFlight(window.framesInFlight);
     window.renderer.setVsync(window.vsync);
@@ -159,6 +168,7 @@ Result run(const Settings &settings)
         double gpuSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
         int gpuCount = 0;
         int drawn = 0;
+        double halfAt = start; // when the second half of `frames` began
         while (!glfwWindowShouldClose(glfwWindow))
         {
             glfwPollEvents();
@@ -180,22 +190,26 @@ Result run(const Settings &settings)
                     window.renderer.setFramesInFlight(window.framesInFlight);
                 window.renderer.setVsync(window.vsync);
             }
-            // The game's work for the frame would go here (C makes some up).
-            if (window.cpuWorkMs > 0.0)
-                busyFor(window.cpuWorkMs);
             const double now = glfwGetTime();
             const float hour =
                 settings.startHour + static_cast<float>(now - start) * settings.hoursPerSecond;
             float rgba[4] = {0.5f, 0.5f, 0.5f, 1.0f};
             if (settings.skyColor)
                 settings.skyColor(hour, rgba);
-            if (!window.renderer.drawFrame(rgba, result.error, window.gpuWork))
+            // Made-up work (C and G): the processor's inside drawFrame, after
+            // the fence, where it can overlap the card only with 2 or more
+            // frames in flight.
+            VulkanRenderer::Workload work;
+            work.recordMs = window.cpuWorkMs;
+            work.extraClears = window.clears;
+            if (!window.renderer.drawFrame(rgba, result.error, work))
             {
                 result.end = End::Failed;
                 break;
             }
             ++drawn;
             const VulkanRenderer::Info &frame = window.renderer.info();
+            window.clears = tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs);
             fenceSum += frame.fenceWaitMs;
             acquireSum += frame.acquireWaitMs;
             if (frame.gpuMs >= 0.0)
@@ -205,19 +219,29 @@ Result run(const Settings &settings)
             }
             if (settings.frames > 0)
             {
-                if (settings.resize && drawn == settings.frames / 2)
-                    glfwSetWindowSize(glfwWindow, kStartWidth / 2, kStartHeight / 2);
+                if (drawn == settings.frames / 2)
+                {
+                    halfAt = glfwGetTime();
+                    if (settings.resize)
+                        glfwSetWindowSize(glfwWindow, kStartWidth / 2, kStartHeight / 2);
+                }
                 if (drawn >= settings.frames)
+                {
+                    const double later = glfwGetTime() - halfAt;
+                    if (later > 0.0)
+                        result.laterFps = (settings.frames - settings.frames / 2) / later;
                     break;
+                }
             }
             if (now - titleAt >= kTitleSeconds)
             {
                 const VulkanRenderer::Info &info = window.renderer.info();
                 const uint64_t frames = info.frames - titleFrames;
                 const double perFrame = frames > 0 ? 1.0 / static_cast<double>(frames) : 0.0;
-                char gpu[32] = "gpu ?";
+                char gpu[48] = "gpu ?";
                 if (gpuCount > 0)
-                    std::snprintf(gpu, sizeof(gpu), "gpu %.1f ms", gpuSum / gpuCount);
+                    std::snprintf(gpu, sizeof(gpu), "gpu %.1f ms (work %.0f ms)", gpuSum / gpuCount,
+                                  window.gpuWorkMs);
                 // Where a frame's time goes: the processor's made-up work, the
                 // card's time, and the processor waiting for the card (fence)
                 // and for the screen (acquire).

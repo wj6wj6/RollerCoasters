@@ -84,9 +84,24 @@ class VulkanRenderer
     // Fills the window with rgba (0..1, as glClearColor) and shows it.
     // Returns false, with a message, only when Vulkan fails for good (the
     // device is lost); a window being resized or minimised is handled here.
-    // extraClears: clears the whole picture that many more times first,
-    // as made-up work for the card (the preview's G key).
-    bool drawFrame(const float rgba[4], std::string &error, int extraClears = 0);
+    // Made-up work, to see what frames in flight change (the preview's
+    // C and G keys, --doctor).
+    struct Workload
+    {
+        // The processor kept busy after the frame's fence and before its
+        // commands are recorded: the work that needs this frame's own
+        // resources (filling its buffers, recording), which must wait for
+        // the card to be done with them. A game's update, which needs none,
+        // could run before the wait and overlap the card anyway.
+        double recordMs = 0.0;
+        // The whole picture cleared this many more times first.
+        int extraClears = 0;
+    };
+    bool drawFrame(const float rgba[4], std::string &error, const Workload &work);
+    bool drawFrame(const float rgba[4], std::string &error)
+    {
+        return drawFrame(rgba, error, Workload());
+    }
 
     // How many frames may be in flight, 1 to kMaxFramesInFlight. Waits for
     // the card to finish everything first.
