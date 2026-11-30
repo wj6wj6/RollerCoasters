@@ -233,14 +233,17 @@ varying vec2 vBase;
 varying float vWave;
 varying vec3 vFaceNormal;
 varying float vStirred;    // the water on land: how stirred up it is, 0 to 0.4
+varying float vSkyLight;   // baked canopy/sky openness (1 on open sea)
 void main()
 {
     vStirred = 0.0;
+    vSkyLight = 1.0;
     if (uIsland != 0) {
         vec3 land = gl_Vertex.xyz;
         float stirred;
         land += landWaterMotion(gl_MultiTexCoord1.x, land, uTime, stirred);
         vStirred = stirred;
+        vSkyLight = gl_MultiTexCoord1.w;
         vBase = land.xz;
         vWave = 0.0;
         vWorld = land;
@@ -317,17 +320,18 @@ float behindScene(vec3 P, vec3 R, float t, out vec2 uv, out vec3 scene)
 // rgb: the reflected colour, a: how much to trust it (0 when the ray left
 // the screen or hit nothing). planeN: only things in front of this plane
 // through P count, so water does not mirror the sea bed under it.
-vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
+vec4 traceReflection(vec3 P, vec3 R, vec3 planeN, float maxFadeDist)
 {
-    float prev = 0.3;
-    float t = 1.2;
-    for (int i = 0; i < 30; ++i) {
+    float prev = 0.04;
+    float t = 0.18;
+    for (int i = 0; i < 52; ++i) {
         vec2 uv;
         vec3 scene;
         float behind = behindScene(P, R, t, uv, scene);
         if (behind > 1e8)
             break;
-        if (behind > 0.0 && behind < (t - prev) + 3.0 && dot(scene - P, planeN) > 0.3) {
+        float thick = (t - prev) * 1.45 + 2.2;
+        if (behind > 0.0 && behind < thick && dot(scene - P, planeN) > 0.03) {
             // Close in on the surface between the last two steps.
             float lo = prev;
             float hi = t;
@@ -338,12 +342,22 @@ vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
                 else
                     lo = mid;
             }
-            behindScene(P, R, hi, uv, scene);
-            vec2 e = smoothstep(vec2(0.0), vec2(0.1), uv) * (1.0 - smoothstep(vec2(0.9), vec2(1.0), uv));
-            return vec4(texture2D(uRefraction, uv).rgb, e.x * e.y);
+            float finalBehind = behindScene(P, R, hi, uv, scene);
+            float ex = smoothstep(0.0, 0.10, uv.x) * (1.0 - smoothstep(0.90, 1.0, uv.x));
+            float ey = smoothstep(0.0, 0.08, uv.y) * (1.0 - smoothstep(0.84, 1.0, uv.y));
+            float edgeConf = 1.0 - smoothstep(thick * 0.55, thick, finalBehind);
+            float distConf = maxFadeDist > 0.0 ? (1.0 - smoothstep(maxFadeDist * 0.45, maxFadeDist, hi)) : 1.0;
+            // Crisp close to the bank, softly blurred with reflection distance.
+            vec2 r = vec2(0.0005 + 0.00020 * min(hi, 55.0));
+            vec3 c = texture2D(uRefraction, uv).rgb * 0.40 +
+                     (texture2D(uRefraction, clamp(uv + r, 0.001, 0.999)).rgb +
+                      texture2D(uRefraction, clamp(uv - r, 0.001, 0.999)).rgb +
+                      texture2D(uRefraction, clamp(uv + vec2(r.x, -r.y), 0.001, 0.999)).rgb +
+                      texture2D(uRefraction, clamp(uv - vec2(r.x, -r.y), 0.001, 0.999)).rgb) * 0.15;
+            return vec4(c, ex * ey * edgeConf * distConf);
         }
         prev = t;
-        t = t * 1.2 + 0.6;
+        t = t * 1.11 + 0.14;
     }
     return vec4(0.0);
 }
@@ -357,6 +371,7 @@ varying vec2 vBase;
 varying float vWave;
 varying vec3 vFaceNormal;
 varying float vStirred;
+varying float vSkyLight;
 uniform int uIsland;       // the water on land: no big waves, nothing under it to see from below
 uniform sampler2D uReflection;
 uniform sampler2DShadow uShadowMap;
@@ -380,108 +395,211 @@ uniform vec3 uDeepColor;   // colour of the water around the camera
 uniform int uSsrOn;        // screen space reflections (not in the top view)
 uniform float uRain;
 
-vec2 noiseSlope(vec2 p)
+// Analytic C2-continuous gradient of quintic value noise: smooth silky slopes
+// with zero lattice creases or finite-difference grid artefacts.
+vec2 smoothNoiseSlope(vec2 p)
 {
-    float e = 0.08;
-    float h = noise(p);
-    return vec2(noise(p + vec2(e, 0.0)) - h, noise(p + vec2(0.0, e)) - h) / e;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
+    float a = hash2(i);
+    float b = hash2(i + vec2(1.0, 0.0));
+    float c = hash2(i + vec2(0.0, 1.0));
+    float d = hash2(i + vec2(1.0, 1.0));
+    float k1 = b - a;
+    float k2 = c - a;
+    float k3 = a - b - c + d;
+    return vec2((k1 + k3 * u.y) * du.x, (k2 + k3 * u.x) * du.y);
 }
 
-// Fine ripples: three rotated, domain-warped layers of turbulent chop so the
-// surface shows no axis-aligned noise grid regularity.
+// Fine ripples for waterfall sides and splash zones: three rotated C2 layers.
 vec2 rippleSlope(vec2 p, float t)
 {
     vec2 q1 = mat2(0.93, 0.37, -0.37, 0.93) * (p * 0.52) + vec2(t * 0.33, t * 0.21);
-    vec2 g1 = noiseSlope(q1);
-    vec2 q2 = mat2(0.57, -0.82, 0.82, 0.57) * (p * 1.18) + vec2(-t * 0.42, t * 0.29) + g1 * 0.35;
-    vec2 g2 = noiseSlope(q2);
-    vec2 q3 = mat2(-0.41, 0.91, -0.91, -0.41) * (p * 2.55) + vec2(t * 0.27, -t * 0.51) - g2 * 0.28;
-    vec2 g3 = noiseSlope(q3);
-    vec2 s1 = mat2(0.93, -0.37, 0.37, 0.93) * g1 * 0.062;
-    vec2 s2 = mat2(0.57, 0.82, -0.82, 0.57) * g2 * 0.038;
-    vec2 s3 = mat2(-0.41, -0.91, 0.91, -0.41) * g3 * 0.020;
+    vec2 g1 = smoothNoiseSlope(q1);
+    vec2 q2 = mat2(0.57, -0.82, 0.82, 0.57) * (p * 1.18) + vec2(-t * 0.42, t * 0.29) + g1 * 0.25;
+    vec2 g2 = smoothNoiseSlope(q2);
+    vec2 q3 = mat2(-0.41, 0.91, -0.91, -0.41) * (p * 2.55) + vec2(t * 0.27, -t * 0.51) - g2 * 0.20;
+    vec2 g3 = smoothNoiseSlope(q3);
+    vec2 s1 = mat2(0.93, -0.37, 0.37, 0.93) * g1 * 0.048;
+    vec2 s2 = mat2(0.57, 0.82, -0.82, 0.57) * g2 * 0.030;
+    vec2 s3 = mat2(-0.41, -0.91, 0.91, -0.41) * g3 * 0.016;
     return s1 + s2 + s3;
 }
 
-// The shorter waves on the open sea, sharp-crested and pushing each other
-// along, with distance LOD to prevent far shimmer. Their slope falls off
-// with frequency (amp 0.15, x0.8 per octave): with it staying strong into
-// the finest ripples the surface shattered the sun into white flecks and
-// the mirrored view into noise; calmer, the sea shows long soft ripples, a
-// mirror that bends, and one bright glint, as in the shader packs.
+// The shorter waves on the open sea: smooth, glossy flowing swells with gentle
+// high-frequency roll-off so reflections sway like liquid and the sun stays a
+// cohesive liquid glint rather than shattering into white specks.
 vec2 oceanDetailSlope(vec2 p, float t, float dist)
 {
     vec2 q = p;
     vec2 g = vec2(0.0);
-    float freq = 0.72;
-    float amp = 0.15;
+    float freq = 0.65;
+    float amp = 0.115;
     float angle = 0.35;
-    for (int i = 0; i < 12; ++i) {
-        float lod = 1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14);
+    for (int i = 0; i < 11; ++i) {
+        float lod = 1.0 - smoothstep(32.0, 165.0, dist * freq * 0.14);
         if (lod <= 0.001)
             break;
         vec2 dir = vec2(cos(angle), sin(angle));
-        float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+        float speed = sqrt(9.8 * freq) * 0.56 + 0.26 * freq;
         float x = dot(dir, q) * freq - t * speed + float(i) * 1.73;
         float e = exp(sin(x) - 1.0);
-        float slope1d = e * cos(x);
-        // Domain drag: each wave pushes higher-frequency wavelets for realistic chop.
-        q -= dir * (slope1d * (0.55 / freq));
+        float slope1d = mix(cos(x) * 0.65, e * cos(x), 0.72);
+        q -= dir * (slope1d * (0.38 / freq));
         g += dir * (slope1d * amp * lod);
         freq *= 1.38;
-        amp *= 0.8;
+        amp *= 0.78;
         angle += 2.3999632;
     }
     return g;
 }
 
-// The ripples on still water (a pond, a lake, a stream), as the shader
-// packs draw them: a few waves running mostly with the wind, each with a
-// sharp crest and a broad trough, the place they are read at warped by a
-// slow noise so they bend and never line up. Stretched along the wind they
-// pull the mirrored sky and trees into long curved bands near by and thin
-// bright lines on the crests far off, not a bubbly texture. The finer ones
-// fade out with distance so far water does not shimmer.
+// Silky, glossy wind-aligned ripples on ponds, lakes and rivers: sleek flowing
+// directional swells clustered tightly along the wind axis with slow organic
+// curvature, creating long satin-like light and reflection ribbons without
+// breaking mirrored banks or trees into noise.
 vec2 pondWaveSlope(vec2 p, float t, float dist)
 {
-    vec2 q = p + (vec2(noise(p * 0.045 + vec2(t * 0.02, 0.0)),
-                       noise(p * 0.045 + vec2(3.7, -t * 0.02))) - 0.5) * 9.0;
+    vec2 warp = (vec2(noise(p * 0.038 + vec2(t * 0.022, -t * 0.014)),
+                      noise(p * 0.038 + vec2(4.3 - t * 0.016, t * 0.020))) - 0.5) * 7.5;
+    vec2 q = p + warp;
     vec2 g = vec2(0.0);
-    float len = 7.5;  // wavelength
-    float amp = 0.11; // slope
-    float angle = 0.62;
+    float len = 6.8;   // ~2.7 blocks: sleek flowing swells matching reference scale
+    float amp = 0.068;
+    float baseAngle = 0.48;
     for (int i = 0; i < 6; ++i) {
-        float lod = 1.0 - smoothstep(len * 9.0, len * 22.0, dist);
+        float lod = 1.0 - smoothstep(len * 6.5, len * 18.0, dist);
         if (lod <= 0.001)
             break;
+        // Tightly clustered within +-22 degrees of wind so waves form long flowing ribbons.
+        float spread = (i == 0 ? 0.0 : (i == 1 ? 0.24 : (i == 2 ? -0.20 : (i == 3 ? 0.34 : (i == 4 ? -0.32 : 0.14)))));
+        float angle = baseAngle + spread;
         vec2 dir = vec2(cos(angle), sin(angle));
         float k = 6.2831853 / len;
-        float x = dot(dir, q) * k - t * sqrt(9.8 * k) * 0.35 + float(i) * 1.91;
+        float x = dot(dir, q) * k - t * sqrt(9.8 * k) * 0.26 + float(i) * 1.87;
         float e = exp(sin(x) - 1.0);
-        g += dir * (e * cos(x) * amp * lod);
-        q -= dir * (e * cos(x) * 0.35 / k); // each pushes the finer ones along
-        len *= 0.62;
-        amp *= 0.78;
-        angle += i - (i / 2) * 2 == 0 ? 0.55 : -0.85; // about the wind, never far from it
+        float s1d = mix(cos(x) * 0.72, e * cos(x), 0.48);
+        g += dir * (s1d * amp * lod);
+        q -= dir * (s1d * 0.18 / k);
+        len *= 0.74;
+        amp *= 0.76;
+    }
+    // Delicate elongated capillary shimmer close up.
+    float microLod = 1.0 - smoothstep(16.0, 52.0, dist);
+    if (microLod > 0.001) {
+        vec2 m1 = mat2(0.89, 0.46, -0.46, 0.89) * (p * vec2(0.32, 0.62)) + vec2(-t * 0.22, t * 0.12);
+        vec2 s1 = mat2(0.89, -0.46, 0.46, 0.89) * smoothNoiseSlope(m1) * vec2(0.014, 0.022);
+        g += s1 * microLod;
     }
     return g;
 }
 
-// Light focused by the ripples into a moving net on the bed of still water.
-float pondCaustic(vec2 q, float t)
+// Refracted sunlight direction inside water (Snell's law, n_air / n_water = 0.75).
+vec3 waterRefractDir(vec3 L)
 {
-    // (a tile of 2 pi, far from the origin, where the net is well formed;
-    // near it the terms blow up)
-    vec2 p = mod(q, 6.2831853) - 250.0;
-    vec2 i = p;
-    float c = 1.0;
-    for (int n = 0; n < 4; ++n) {
-        float tt = t * (1.0 - 3.5 / float(n + 1));
-        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
-        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
+    vec2 hz = L.xz * 0.75;
+    float vy = sqrt(max(1.0 - dot(hz, hz), 0.16));
+    return vec3(hz.x, vy, hz.y);
+}
+
+// Smoothly flowing Voronoi cellular ridge web for crisp sunlit shallow caustics.
+float voronoiCausticLayer(vec2 p, float t)
+{
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 g = vec2(float(x), float(y));
+            vec2 id = cell + g;
+            float h1 = hash2(id);
+            float h2 = hash2(id + vec2(37.2, 17.9));
+            vec2 o = 0.5 + 0.42 * sin(vec2(t * 1.10, t * 0.92) + 6.2831853 * vec2(h1, h2));
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
     }
-    c = 1.17 - pow(c / 4.0, 1.4);
-    return clamp(pow(abs(c), 7.0), 0.0, 1.0);
+    float edge = sqrt(d2) - sqrt(d1);
+    float web = exp(-edge * 6.8);
+    float glow = pow(clamp(1.0 - edge * 1.10, 0.0, 1.0), 2.5) * 0.46;
+    return web + glow;
+}
+
+float pondCausticScalar(vec2 p, float t)
+{
+    vec2 w1 = vec2(noise(p * 0.28 + vec2(t * 0.20, -t * 0.14)),
+                   noise(p * 0.28 + vec2(-t * 0.16 + 5.7, t * 0.22 - 2.3))) - 0.5;
+    vec2 w2 = vec2(noise(p * 0.72 + vec2(-t * 0.30, t * 0.24) + w1 * 1.5),
+                   noise(p * 0.72 + vec2(t * 0.26 - 3.1, -t * 0.28 + 7.4) - w1 * 1.5)) - 0.5;
+    vec2 q = p + w1 * 1.45 + w2 * 0.48;
+    // Gently stretched along the wave flow so caustics read as fluid liquid bands.
+    vec2 p1 = mat2(0.89, 0.45, -0.45, 0.89) * (q * 0.46) * vec2(0.88, 1.24) + vec2(t * 0.14, -t * 0.08);
+    vec2 p2 = mat2(0.60, -0.80, 0.80, 0.60) * (q * 0.78) * vec2(1.18, 0.90) + vec2(-t * 0.12, t * 0.17);
+    float a = voronoiCausticLayer(p1, t * 0.80);
+    float b = voronoiCausticLayer(p2, t * 1.05);
+    return clamp(a * 0.65 + b * 0.45 + a * b * 0.65, 0.0, 2.35);
+}
+
+// Sunlit caustic web with subtle optical chromatic dispersion at bright ridges.
+vec3 pondCausticRgb(vec2 p, float t)
+{
+    vec2 disp = vec2(0.045, -0.025);
+    return vec3(pondCausticScalar(p - disp, t),
+                pondCausticScalar(p, t),
+                pondCausticScalar(p + disp, t));
+}
+
+// 4-tap PCF shadow lookup shared by the water surface and underwater bed.
+float waterShadowAt(vec3 pos)
+{
+    if (uShadowsOn == 0)
+        return 1.0;
+    vec4 sc = uLightMatrix * vec4(pos, 1.0);
+    vec3 c = sc.xyz / sc.w;
+    if (c.z >= 1.0 || c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0)
+        return 1.0;
+    float s = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 o = vec2(float(i / 2) - 0.5, float(i - (i / 2) * 2) - 0.5) * (2.0 * uShadowTexel);
+        s += shadow2D(uShadowMap, vec3(c.xy + o, c.z - 0.0015)).r * 0.25;
+    }
+    return s;
+}
+
+// Sky + sun glow + soft drifting clouds for reflection rays that leave the screen.
+vec3 waterSkyReflection(vec3 ray)
+{
+    float y = clamp(ray.y, 0.0, 1.0);
+    vec3 col = skyGradient(uHorizon, uZenith, pow(y, 0.52), uDusk);
+    float band = exp(-y * 3.0);
+    col = mix(col, horizonWarm(ray, uSunDir), band * uDusk * 0.85);
+    col += sunGlow(ray, uSunDir, uSunColor, uDusk);
+    if (y > 0.03) {
+        vec2 cp = ray.xz / max(y, 0.08) * 0.9 + vec2(uTime * 0.012, uTime * 0.004);
+        float n = fbm(cp * 1.3);
+        float cover = smoothstep(0.50, 0.80, n);
+        vec3 lit = uSunColor * 0.85 + uZenith * 0.75 + uHorizon * 0.30;
+        col = mix(col, lit, cover * smoothstep(0.03, 0.22, y) * 0.65);
+    }
+    return col;
+}
+
+// GGX normal distribution for a silky, cohesive sun reflection on smooth waves.
+float waterGgx(float nh, float rough)
+{
+    float a = rough * rough;
+    float a2 = a * a;
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * d * d, 1e-5);
 }
 
 // Lacy cellular sea foam with porous open holes and stretched bubble strands
@@ -547,38 +665,25 @@ void main()
         shallowMask = uUnder != 0 ? 1.0 : (1.0 - smoothstep(14.0, 24.0, cVert));
     }
 
-    // Normal: the big waves, coastal shoaling rollers, then high-frequency
-    // sharp-crested capillary chop (and rain rings) on top. The water on land
-    // keeps smoother ripples; on a fall or the side of a step they run down it.
+    // Normal: silky directional flowing swells on ponds/lakes, Gerstner + smooth
+    // detail wavelets on the sea, and flowing ripples down waterfall faces.
     vec3 disp = vec3(0.0);
     vec3 N = vec3(0.0, 1.0, 0.0);
-    // The water on land's normal is smooth over the bend where it pours
-    // over an edge (LandWorld gives the corners there a normal between up
-    // and out), so the flat water, the bend and the fall are one surface:
-    // `fall` goes from 0 on the flat to 1 on an upright face, and the
-    // ripples, the colour and the foam go over with it.
     vec3 faceN = normalize(vFaceNormal);
     float fall = uIsland != 0 ? 1.0 - smoothstep(0.35, 0.85, faceN.y) : 0.0;
     if (uIsland != 0) {
-        // Still water: long, soft ripples that bend the mirrored trees and
-        // sky without breaking them up (finer and stronger, they crinkled
-        // the whole pond white); where falling water lands the ripples are
-        // stronger and quicker.
-        vec2 g = pondWaveSlope(vBase, uTime, dist) +
-                 rippleSlope(vBase * 0.55, uTime * 0.6 * (1.0 + vStirred * 3.0)) *
-                     (0.25 + vStirred * 8.0);
-        // and long, slow swells under them, so the surface plainly rises
-        // and falls: the mirrored banks bend into waves and light and dark
-        // bands roll across the pond
-        g += rippleSlope(vBase * 0.2 + vec2(17.3, -5.1), uTime * 0.35) * 1.6;
+        vec2 g = pondWaveSlope(vBase, uTime, dist);
+        if (vStirred > 0.001)
+            g += rippleSlope(vBase * 0.65, uTime * (0.9 + vStirred * 3.5)) * (vStirred * 6.5);
         if (uRain > 0.0)
             g += rainSlope(vBase, uTime) * uRain;
         vec3 flatRipple = vec3(-g.x, 0.0, -g.y);
-        // on a fall the same ripples run down it
         vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
-        vec2 s = rippleSlope(vec2(dot(P, across), P.y + uTime * 3.0), uTime) * 2.5;
+        vec2 s = rippleSlope(vec2(dot(P, across), P.y + uTime * 3.0), uTime) * 2.2;
         vec3 fallRipple = across * s.x + vec3(0.0, s.y, 0.0);
         N = normalize(faceN + mix(flatRipple, fallRipple, fall));
+        // Calm distant pond normals gently so far banks reflect smoothly.
+        N = normalize(mix(N, faceN, smoothstep(16.0, 65.0, dist) * 0.55));
     } else {
         oceanWaves(vBase, uTime, 0.0, disp, N);
         vec2 g = oceanDetailSlope(vBase, uTime, dist);
@@ -590,8 +695,6 @@ void main()
                                texture2D(uCoastSdf, sdfUv - vec2(0.0, du)).r);
             float gl = length(cg);
             vec2 seaDir = gl > 1e-4 ? cg / gl : vec2(1.0, 0.0);
-            // Steep shoreward-facing front face and gentle seaward back give
-            // each rolling breaker 3D curvature, refraction bending and highlights.
             g += seaDir * (cDh * 0.78 * shallowMask);
             disp.y += cH * 0.56 * shallowMask;
         }
@@ -610,15 +713,12 @@ void main()
         vec3 L = normalize(uLightDir);
         float cosView = max(dot(V, nUnder), 0.0);
         float directSun = max(dot(-V, L), 0.0);
-        // Let the sun shine smoothly through the window even at lower angles.
         float window = max(smoothstep(0.24, 0.56, cosView), pow(directSun, 14.0) * 0.85);
         vec2 ruv = clamp(suv + N.xz * 0.026, vec2(0.002), vec2(0.998));
         if (texture2D(uDepth, ruv).r < gl_FragCoord.z)
             ruv = suv;
         vec3 above = texture2D(uRefraction, ruv).rgb;
         if (directSun > 0.88) {
-            // Soften the crisp square sky sun through the moving water surface
-            // into a luminous liquid glow rather than a jagged warped polygon.
             vec2 o1 = vec2(0.006, 0.003) + N.xz * 0.006;
             vec2 o2 = vec2(-0.004, 0.007) - N.xz * 0.005;
             vec2 u1 = clamp(ruv + o1, vec2(0.002), vec2(0.998));
@@ -632,14 +732,10 @@ void main()
                         (texture2D(uDepth, u4).r < gl_FragCoord.z ? above : texture2D(uRefraction, u4).rgb) * 0.18;
             above = mix(above, soft, smoothstep(0.88, 0.96, directSun));
         }
-        // Wave-facet sun glitter aligned with the visible sky sun (no second
-        // displaced sun or abrupt critical-angle cut across the sun).
         vec3 sunRay = normalize(-V + vec3(N.x, 0.0, N.z) * 0.42);
         float sunHit = max(dot(sunRay, L), 0.0);
         vec3 glitter =
             uLightColor * (pow(sunHit, 160.0) * 6.5 + pow(sunHit, 26.0) * 0.85 + pow(directSun, 10.0) * 0.25);
-        // Total internal reflection outside the window: undulating wave facets
-        // catch silvery turquoise light on crests and darken in troughs.
         vec3 R = reflect(-V, nUnder);
         vec3 reflWater = mix(uDeepColor * 0.75,
                              uDeepColor * 2.4 + vec3(0.015, 0.075, 0.115),
@@ -654,20 +750,16 @@ void main()
         gl_FragColor = vec4(col, 1.0);
         return;
     }
-    // (on the water on land only the ripples bend the view, not the slope
-    // of the face, or the bend over an edge would show what is far away)
-    vec2 distort = (uIsland != 0 ? N.xz - faceN.xz : N.xz) * 0.03;
 
-    // Refraction: look through the surface at the sea bed. If the bent ray
-    // lands on something in front of the water, fall back to the straight one.
-    // The bed of still water is bent and shifted by its ripples the more the
-    // deeper it lies, so the stones and the moss on it waver as through real
-    // water (a block down about twice as much as the sea's).
-    vec2 ruv = suv + distort;
-    if (uIsland != 0) {
-        float straight = max(0.0, dot(waterView - viewPos(suv, texture2D(uDepth, suv).r), upView));
-        ruv = suv + distort * mix(1.2, 2.6, smoothstep(0.3, 3.0, straight)) * (1.0 - fall);
-    }
+    vec2 distort = (uIsland != 0 ? N.xz - faceN.xz : N.xz) * 0.035;
+
+    // Refraction: depth-scaled liquid distortion so submerged stones & moss waver
+    // smoothly with the waves while shoreline contact stays clean and sharp.
+    float straightDepth = max(0.0, dot(waterView - viewPos(suv, texture2D(uDepth, suv).r), upView));
+    vec2 ruv = suv + distort * (uIsland != 0
+                                    ? mix(0.0, 2.2, smoothstep(0.08, 3.8, straightDepth)) * (1.0 - fall)
+                                    : mix(0.15, 1.15, smoothstep(0.05, 3.0, straightDepth)));
+    ruv = clamp(ruv, vec2(0.002), vec2(0.998));
     float sceneDepth = texture2D(uDepth, ruv).r;
     if (sceneDepth < gl_FragCoord.z) {
         ruv = suv;
@@ -677,21 +769,29 @@ void main()
     float thickness = length(bedView - waterView);
     vec3 refr = texture2D(uRefraction, ruv).rgb;
     if (uIsland != 0 && fall < 0.5) {
-        // the sun's light focused into a moving net on the bed of still
-        // water, brightest in the shallows and gone a few blocks down
+        // Sunlit, shadow-gated Voronoi caustics projected onto the shallow bed
+        // along the refracted sun ray: crisp bright filaments on sunlit stone
+        // and moss, completely absent in shadow or at night.
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
-        vec3 bed = (bedView - uView[3].xyz) * viewRot; // back into the world
-        float bedDepth = max(0.0, dot(waterView - bedView, uView[1].xyz));
-        float sunOn = clamp(uLightDir.y * 2.0, 0.0, 1.0) * smoothstep(0.02, 0.3, uLightColor.g);
-        refr *= 1.0 + pondCaustic(bed.xz * 0.45, uTime * 0.45) * 7.0 * sunOn *
-                          exp(-bedDepth * 0.12) * smoothstep(0.0, 0.6, bedDepth) *
-                          (1.0 - smoothstep(60.0, 120.0, dist));
+        vec3 bed = (bedView - uView[3].xyz) * viewRot;
+        float bedDepth = max(0.0, dot(waterView - bedView, upView));
+        float sunOn = smoothstep(0.04, 0.32, uLightDir.y) * smoothstep(0.02, 0.25, uLightColor.g);
+        if (sunOn > 0.001 && bedDepth > 0.04 && dist < 115.0) {
+            float bedShadow = waterShadowAt(bed + vec3(0.0, 0.15, 0.0));
+            float skyOpen = smoothstep(0.20, 0.85, vSkyLight);
+            vec3 lr = waterRefractDir(normalize(uLightDir));
+            vec2 cUv = bed.xz + lr.xz / lr.y * bedDepth;
+            vec3 caustic = pondCausticRgb(cUv, uTime);
+            float mask = bedShadow * skyOpen * sunOn * smoothstep(0.04, 0.65, bedDepth) *
+                         exp(-bedDepth * 0.12) * (1.0 - smoothstep(55.0, 115.0, dist));
+            refr *= mix(vec3(1.0), 0.78 + caustic * 2.15, mask);
+        }
     }
 
     // Smooth true vertical depth (guarded against foreground geometry) across
     // a two-ring kernel (~3.5 world units) to soften 5-unit voxel staircase
     // steps along shallow shelves without lateral offset bias.
-    float vertDepth = max(0.0, dot(waterView - viewPos(ruv, sceneDepth), upView));
+    float vertDepth = max(0.0, dot(waterView - bedView, upView));
     float smoothVert = vertDepth;
     if (uIsland == 0) {
         vec2 stepUv = clamp(vec2(3200.0 / max(dist, 24.0)), vec2(2.5), vec2(16.0)) / uScreen;
@@ -718,57 +818,27 @@ void main()
                        (noise(P.xz * 0.36 + vec2(-2.3, 4.9)) - 0.5) * 0.5;
     float smoothShore = max(0.0, smoothVert + coastNoise * 0.55);
 
-    float shadow = 1.0;
-    if (uShadowsOn != 0) {
-        vec4 sc = uLightMatrix * vec4(P, 1.0);
-        vec3 c = sc.xyz / sc.w;
-        if (c.z < 1.0) {
-            shadow = 0.0;
-            for (int i = 0; i < 4; ++i) {
-                vec2 o = vec2(float(i / 2) - 0.5, float(i - (i / 2) * 2) - 0.5) * (2.0 * uShadowTexel);
-                shadow += shadow2D(uShadowMap, vec3(c.xy + o, c.z - 0.0015)).r * 0.25;
-            }
-        }
-    }
+    float shadow = waterShadowAt(P);
 
-    // Sea water both absorbs light, red first, and scatters it off what
-    // floats in it: the further the view goes into it, the more of what is
-    // seen is that scattered light, a deep blue-green, and the less the sea
-    // bed. So the shallows over sand are clear turquoise and the open sea a
-    // deep blue in which the bottom is lost after a few blocks, as in a real
-    // sea. The water on land keeps the clearer water of a pond.
+    // Beer-Lambert depth absorption and volume scattering: crystal clear in
+    // shallow water so stones and moss keep natural colours, deepening smoothly
+    // into rich cool slate-teal in ponds and deep natural blue in open ocean.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
-    // (the water on land a clear, muted blue-green, as a pond or a stream)
-    vec3 scatterColour = uIsland != 0 ? vec3(0.005, 0.028, 0.024) : vec3(0.0018, 0.022, 0.046);
-    vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.6, 1.0, shadow) + uZenith * 2.0);
-    // The water on land is only a few blocks deep: it takes its colour as
-    // if it were deeper, so a shallow pond still looks like water.
-    // A fall has the rock right behind it, so it takes the colour of a
-    // pool about a block deep as well, and looks like the water it pours
-    // from.
+    vec3 scatterColour = uIsland != 0 ? vec3(0.003, 0.017, 0.024) : vec3(0.0018, 0.022, 0.046);
+    float skyVis = uIsland != 0 ? (0.30 + 0.70 * vSkyLight) : 1.0;
+    vec3 scatter = scatterColour *
+                   (uLightColor * sunUp * mix(0.35, 1.0, shadow) + uZenith * (uIsland != 0 ? 1.10 : 2.0) * skyVis);
     float smoothPath = smoothVert / max(V.y, 0.28);
-    float looksDeep = uIsland != 0 ? thickness * 1.6 + mix(0.6, 3.0, fall)
-                                   : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
-    // (the water on land takes the red, then a little more of the blue than
-    // the green, as fresh water does: a muted teal, not a saturated blue)
-    vec3 extinction = uIsland != 0 ? vec3(0.42, 0.09, 0.14) : vec3(0.22, 0.060, 0.045);
+    float looksDeep = uIsland != 0
+                          ? thickness * mix(0.62, 1.40, smoothstep(2.0, 9.0, thickness)) + fall * 2.2
+                          : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
+    vec3 extinction = uIsland != 0 ? vec3(0.28, 0.085, 0.092) : vec3(0.22, 0.060, 0.045);
     vec3 absorb = exp(-looksDeep * extinction);
-    // Seen through even a block or two of sea, the sea bed loses its red
-    // first and then its green, as real water takes them, on top of the
-    // haze above: the coral in the shallows turns deeper, bluer pinks and
-    // purples and dark reds instead of a bright rainbow carpet, and the sand
-    // turquoise. (Fading it towards grey looked milky.)
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
-    else
-        refr *= 0.82; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
     if (uIsland == 0) {
-        // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
-        // trough darkening ahead of each coastal breaker for crisp 3D relief.
         float back = pow(max(dot(-V, normalize(uLightDir)), 0.0), 3.0);
-        // (only on the coastal rollers: out at sea it lit every swell
-        // turquoise, and the open sea is a deep blue)
         float crestLift = max(cH, 0.0) * 1.15 * shallowMask;
         float sss = crestLift * (0.34 + 0.66 * back) * sunUp * mix(0.4, 1.0, shadow);
         body += vec3(0.016, 0.115, 0.135) * uLightColor * sss * (0.35 + 0.65 * (1.0 - absorb.g));
@@ -777,78 +847,105 @@ void main()
 )GLSL";
 
 const char *kWaterFragmentTail = R"GLSL(
-    // Reflection: what is on screen where the mirrored ray lands (SSR);
-    // where that finds nothing, the mirrored view drawn beforehand (it is
-    // mirrored in the sea's surface, so the water on land, higher up, takes
-    // the sky's colour instead).
-    // (the sea's waves bend the mirrored view a little more than the view
-    // through it: a mirror that sways, not a sheet of glass nor noise)
-    vec3 refl = texture2D(uReflection, suv + distort * (uIsland != 0 ? 1.6 : 1.4)).rgb;
-    // (the water on land mirrors the sky above it: the horizon's pale band
-    // low down (with some of the blue in it even there: mirroring the
-    // whitish band itself made a pond seen low across pale), a soft blue
-    // above it, not the deep blue straight overhead, which turned a pond a
-    // saturated blue)
-    if (uIsland != 0)
-        refl = skyGradient(uHorizon, uZenith, clamp(0.3 + reflect(-V, N).y * 1.8, 0.0, 0.75), uDusk);
+    // Horizon-safe reflection ray: if a wave trough deflects a grazing reflection
+    // slightly below horizontal, bounce it gently back up off the water plane so
+    // it catches the real bank/trees instead of plunging into the bed and punching
+    // a bright sky-coloured hole in the reflection.
+    vec3 Rworld = reflect(-V, N);
+    if (uIsland == 0 || fall < 0.5) {
+        if (Rworld.y < 0.02)
+            Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
+    }
+
+    // Fallback reflection: planar mirror for the sea, sky + clouds + canopy shade
+    // for ponds/lakes on the island.
+    vec3 refl = texture2D(uReflection, clamp(suv + distort * 1.15, vec2(0.002), vec2(0.998))).rgb;
+    if (uIsland != 0) {
+        vec3 skyRefl = waterSkyReflection(Rworld);
+        // Subtle natural slate-silvery desaturation matching the calm pond sky mirror
+        // in the reference image (neither neon blue nor chalky white).
+        float skyLum = dot(skyRefl, vec3(0.2126, 0.7152, 0.0722));
+        skyRefl = mix(vec3(skyLum) * vec3(0.92, 0.99, 1.03), skyRefl, 0.74);
+        vec3 shadeRefl = vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * sunUp) + uZenith * 0.04;
+        refl = mix(shadeRefl, skyRefl, smoothstep(0.45, 0.96, vSkyLight));
+    }
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
-        vec3 nView = viewRot * N;
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);
-        vec4 hit = traceReflection(waterView, reflect(normalize(waterView), nView), viewRot * plane);
-        refl = mix(refl, hit.rgb, hit.a);
+        vec3 planeView = viewRot * plane;
+        vec4 hit = traceReflection(waterView, viewRot * Rworld, planeView, uIsland == 0 ? 75.0 : 0.0);
+        if (uIsland != 0 && fall < 0.5) {
+            // A second softly spread ray smooths silhouette edges between mirrored
+            // banks/trees and the sky without noisy holes.
+            vec3 N2 = normalize(N + vec3(N.z * 0.16 + 0.022, 0.0, -N.x * 0.16 - 0.018));
+            vec3 R2 = reflect(-V, N2);
+            if (R2.y < 0.02)
+                R2 = normalize(vec3(R2.x, max(-R2.y * 0.35, 0.02), R2.z));
+            vec4 hit2 = traceReflection(waterView, viewRot * R2, planeView, 0.0);
+            float wSum = hit.a + hit2.a * 0.70;
+            if (wSum > 0.001) {
+                vec3 avgRgb = (hit.rgb * hit.a + hit2.rgb * hit2.a * 0.70) / wSum;
+                float cover = clamp(wSum / 1.70, 0.0, 1.0);
+                refl = mix(refl, avgRgb, smoothstep(0.0, 0.80, cover));
+            }
+        } else {
+            refl = mix(refl, hit.rgb, hit.a);
+        }
     }
-    // Fresnel (Schlick): a mirror at grazing angles, clear looking straight down.
-    // (the water on land a little more of a mirror at middle angles, so the
-    // trees and the sky stand out in a still pond as they do)
-    float fresnel = uIsland != 0 ? 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 3.0)
-                                 : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-    fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
+    // Slight natural reflection tone balance so bright sky/horizon reflections
+    // stay silky and luminous without flattening to opaque white slabs.
+    float reflLum = dot(refl, vec3(0.2126, 0.7152, 0.0722));
+    refl = refl * (uIsland != 0 ? vec3(0.92, 0.97, 0.99) : vec3(0.90, 0.94, 0.99)) /
+           (1.0 + 0.18 * max(reflLum - 0.95, 0.0));
+
+    // Physical Schlick Fresnel: crystal clear looking straight down into shallow
+    // water, rich glassy liquid mirror across midground and grazing angles.
+    float ndv = max(dot(N, V), 0.0);
+    float fresnel = uIsland != 0 ? 0.03 + 0.97 * pow(1.0 - ndv, 3.8)
+                                 : 0.02 + 0.98 * pow(1.0 - ndv, 4.8);
+    fresnel *= 1.0 - 2.4 * fall * (1.0 - fall);
     vec3 col = mix(body, refl, fresnel);
 
-    // Sun glints: one bright, tight glint where the waves face the sun (the
-    // bloom gives it its halo) and a soft sheen round it, not a sparkle
-    // scattered all over the sea.
+    // Silky GGX sun specular reflection: one bright, cohesive warm-white glare
+    // with a soft luminous bloom halo on smooth waves, subtle silvery moonlight
+    // at night, and a golden shimmer path across the ocean at sunset.
     vec3 Ls = normalize(uLightDir);
     vec3 H = normalize(Ls + V);
     float nh = max(dot(N, H), 0.0);
-    // With the sun low over the sea its path is wider, golden and broken
-    // up by the waves, not a narrow white bar: the core is softer and
-    // dimmer (bright as it was, it clipped to white and drew a pillar of
-    // white paint under the sun), a wider gold band round it glitters
-    // where the small waves catch the sun, and the sea on the sun's side
-    // takes a broad warm glow, so the light fades out through orange into
-    // the sea instead of dropping from white to grey.
+    float nl = max(dot(N, Ls), 0.0);
     float low = uIsland == 0 ? 1.0 - smoothstep(0.08, 0.45, Ls.y) : 0.0;
-    float spec = pow(nh, mix(1400.0, 600.0, low)) * mix(70.0, 12.0, low) +
-                 pow(nh, mix(140.0, 70.0, low)) * 0.45;
+    float isDay = smoothstep(0.02, 0.25, uSunColor.g);
+    float rough = mix(0.028, 0.068, smoothstep(14.0, 140.0, dist)) + low * 0.028;
+    float spec = waterGgx(nh, rough) * mix(0.035, 0.11, isDay) * nl +
+                 pow(nh, mix(68.0, 38.0, low)) * mix(0.10, 0.36, isDay) * nl;
     vec3 warmPath = vec3(0.0);
     if (low > 0.001) {
         vec2 sp1 = mat2(0.84, 0.54, -0.54, 0.84) * (P.xz * 1.6) + vec2(uTime * 0.9, -uTime * 0.6);
         vec2 sp2 = mat2(-0.46, 0.89, -0.89, -0.46) * (P.xz * 2.9) + vec2(-uTime * 1.1, uTime * 0.8);
-        vec2 micro = (noiseSlope(sp1) * 0.10 + noiseSlope(sp2) * 0.07) * (1.0 - smoothstep(150.0, 450.0, dist));
+        vec2 micro = (smoothNoiseSlope(sp1) * 0.085 + smoothNoiseSlope(sp2) * 0.055) *
+                     (1.0 - smoothstep(150.0, 450.0, dist));
         float nhSpark = max(dot(normalize(vec3(N.x - micro.x, N.y, N.z - micro.y)), H), 0.0);
-        float band = pow(nh, 9.0); // the width of the path
-        spec += pow(nhSpark, 220.0) * 7.0 * band * low;
-        float sunSide = pow(max(dot(reflect(-V, N), Ls), 0.0), 5.0);
-        warmPath = uLightColor * vec3(1.0, 0.6, 0.3) * (sunSide * 0.9 + band * 0.6) * low;
+        float band = pow(nh, 9.0);
+        spec += pow(nhSpark, 200.0) * 5.5 * band * low;
+        float sunSide = pow(max(dot(Rworld, Ls), 0.0), 5.0);
+        warmPath = uLightColor * vec3(1.0, 0.60, 0.30) * (sunSide * 0.85 + band * 0.55) * low;
     }
-    // (hardly any on the bend over an edge and down a fall, where the
-    // midday sun would make a white band across the water)
-    float glints = uIsland != 0 ? mix(0.1, 1.0, smoothstep(0.93, 0.995, faceN.y)) : 1.0;
-    vec3 glintColour = uLightColor * mix(vec3(1.0), vec3(1.0, 0.78, 0.5), low);
-    col += (glintColour * spec + warmPath) * shadow * (0.15 + fresnel) * glints;
+    float glints = uIsland != 0 ? mix(0.15, 1.0, smoothstep(0.93, 0.995, faceN.y)) : 1.0;
+    vec3 glintColour = uLightColor * mix(vec3(1.0, 0.96, 0.88), vec3(1.0, 0.78, 0.50), low);
+    vec3 glint = glintColour * spec * shadow * (0.22 + 0.78 * fresnel) * glints;
+    // Soft HDR roll-off keeps the sun reflection bright enough for a natural bloom halo.
+    glint = glint / (1.0 + 0.08 * glint);
+    col += glint + warmPath * shadow * (0.15 + fresnel) * glints;
 
-    // Porous lacy shore swash (surging in and draining back in lockstep with
-    // each incoming coastal roller instead of vanishing at the boundary),
-    // breaking coastal rollers, and gusty wind whitecaps out at sea.
+    // Coastal foam on the ocean; calm ponds stay clean & glassy at the shore
+    // (only subtle churned froth where a waterfall splashes in).
     float lace = foamLace(P.xz, uTime);
-    float edgeFoam = uIsland == 0 ? 1.0 : 0.4 * (1.0 - fall);
+    float edgeFoam = uIsland == 0 ? 1.0 : vStirred * 0.75 * (1.0 - fall);
     float hit = smoothstep(0.08, 0.85, cH) * shallowMask;
     float backwash = cWake * shallowMask;
     float swash = max(hit, backwash * 0.80);
-    float lipReach = uIsland == 0 ? mix(0.60, 1.85, swash) : 0.65;
-    float webReach = uIsland == 0 ? mix(1.90, 4.60, max(backwash, hit * 0.70)) : 2.20;
+    float lipReach = uIsland == 0 ? mix(0.60, 1.85, swash) : 0.55;
+    float webReach = uIsland == 0 ? mix(1.90, 4.60, max(backwash, hit * 0.70)) : 1.60;
     float shoreLip = (1.0 - smoothstep(0.0, lipReach, smoothShore)) *
                      smoothstep(mix(0.28, 0.08, hit), mix(0.62, 0.40, hit), lace) *
                      (0.66 + 0.34 * hit);
@@ -856,8 +953,6 @@ const char *kWaterFragmentTail = R"GLSL(
                      smoothstep(0.36, 0.78, lace) * (0.52 + 0.46 * swash);
     float edge = max(shoreLip, shoreWeb) * edgeFoam;
 
-    // Breaking coastal rollers: build smoothly from offshore swells into foamy
-    // breakers and carry all the way into the shore impact swash without fading out.
     float surf = 0.0;
     if (uIsland == 0 && cEnv > 0.001 && shallowMask > 0.001) {
         float breakAmp = (1.0 - smoothstep(10.0, 28.0, coastSdf)) * shallowMask;
@@ -872,15 +967,8 @@ const char *kWaterFragmentTail = R"GLSL(
     float breaking = smoothstep(0.38, 0.68, noise(P.xz * 0.13 + vec2(uTime * 0.06, -uTime * 0.04)));
     float crest = smoothstep(0.60, 0.96, disp.y) * vWave * 0.55 * gust * breaking *
                   smoothstep(0.32, 0.74, lace);
-    // A thin, broken ring of froth where the sea laps round something
-    // standing up out of it (a trestle's post): water within half a unit
-    // (across the surface) of something that stands out of it right there,
-    // found on screen a little above and to the sides. A shallow shelf that
-    // stays under water does not count. Faint and patchy, moving with the
-    // water, not a solid white collar.
     float contact = 0.0;
     if (uIsland == 0 && dist < 140.0) {
-        // half a unit in pixels at this distance
         float reach = clamp(0.5 * uProj[1][1] * 0.5 * uScreen.y / max(-waterView.z, 1.0), 2.0, 28.0);
         float nearest = 9.0;
         for (int k = 0; k < 10; ++k) {
@@ -889,7 +977,7 @@ const char *kWaterFragmentTail = R"GLSL(
             vec2 nuv = clamp(suv + vec2(cos(a), sin(a)) * r / uScreen, vec2(0.002), vec2(0.998));
             float nd = texture2D(uDepth, nuv).r;
             if (nd >= gl_FragCoord.z)
-                continue; // behind the water: not standing out of it
+                continue;
             vec3 q = viewPos(nuv, nd) - waterView;
             float above = dot(q, upView);
             vec3 across = q - upView * above;
@@ -902,15 +990,13 @@ const char *kWaterFragmentTail = R"GLSL(
     }
     float foam = clamp(max(max(max(edge, surf), crest), contact), 0.0, 0.94);
     vec3 foamLight = uLightColor * max(uLightDir.y, 0.0) * shadow + uZenith * 1.5 + uHorizon * 0.3;
-    // Thin lacy foam picks up a subtle turquoise tint; thick breaking lips stay crisp white.
     vec3 foamTint = mix(vec3(0.76, 0.92, 0.96), vec3(0.98, 0.99, 1.0), foam);
     col = mix(col, foamLight * foamTint * 0.94, foam * 0.88);
 
-    // Fade in over the first few centimetres so the shore line is soft.
-    col = mix(refr, col, smoothstep(0.0, 0.25, thickness));
+    // Clean soft contact right at the water edge.
+    col = mix(refr, col, smoothstep(0.0, uIsland != 0 ? 0.16 : 0.25, thickness));
 
     float f = dist * uFogDensity;
-    // into the sky at the horizon behind it, as the land does
     col = mix(horizonSky(-V, uHorizon, uSunDir, uSunColor, uDusk), col, exp(-f * f));
     gl_FragColor = vec4(col, 1.0);
 }
@@ -1003,7 +1089,7 @@ void main()
     N = normalize(bentN * invRot); // back into view space (invRot is a rotation)
 
     vec3 R = reflect(-toEye, N);
-    vec4 hit = traceReflection(P + N * 0.05, R, N);
+    vec4 hit = traceReflection(P + N * 0.05, R, N, 0.0);
     vec3 worldR = invRot * R;
     vec3 sky = mix(uHorizon, uZenith, pow(clamp(worldR.y, 0.0, 1.0), 0.5));
     // a wet wall's film is rough and catches the light at any angle a
