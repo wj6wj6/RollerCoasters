@@ -18,6 +18,7 @@
 #include "AdvancedLighting.h"
 #include "MatrixMath.h"
 #include "LandWaterMotion.h"
+#include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 
 namespace
@@ -102,6 +103,9 @@ uniform vec3 uLightColor;
 uniform vec3 uSkyAmbient;
 uniform vec3 uGroundAmbient;
 uniform vec3 uFogColor;        // linear
+uniform vec3 uSunDir;          // for the colour the fog takes (SkyHorizon.h)
+uniform vec3 uSunColor;        // zero while the sun is down
+uniform float uDusk;
 uniform float uFogDensity;
 
 uniform int uHeadlightOn;
@@ -109,7 +113,6 @@ uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
 uniform vec3 uHeadColor;
 
-uniform int uUnlit;
 uniform int uHdr;              // 1: linear HDR out for the post effects
 uniform float uClipY;          // reflections: nothing below the water
 uniform sampler2D uTexture;    // unit 0; plain white when nothing is bound
@@ -216,7 +219,9 @@ void main()
     vec4 texel = texture2D(uTexture, gl_TexCoord[0].st);
     if (texel.a < 0.5)
         discard; // cut-out plants
-    vec4 base = vColor * texel;
+    // leaves and plants: their colour's alpha is one step under full
+    bool foliage = vColor.a > 0.99 && vColor.a < 0.999;
+    vec4 base = vec4(vColor.rgb, foliage ? 1.0 : vColor.a) * texel;
     vec3 albedo = pow(base.rgb, vec3(2.2));
 
     // Wet surfaces are darker and glossy: whatever the rain reaches, and
@@ -258,32 +263,46 @@ void main()
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
         float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
+        // (by day only: the moon is too faint to draw bright caustics, and
+        // with them the shallows at night glowed turquoise as if lit)
         vec3 caustic = mix(vec3(1.0), causticsRgb(vWorldPos, l, uWaterLevel, uTime),
-                           upWeight * skyOpen * submerge);
+                           upWeight * skyOpen * submerge * uDaylight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
+        // the moon's light hardly reaches the sea bed: dark at night
+        sun *= mix(1.0, mix(0.4, 1.0, uDaylight), submerge);
         vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
     }
 
     vec3 v = normalize(cameraPos - vWorldPos);
-    vec3 color;
-    if (uUnlit != 0) {
-        // No usable normal: light it as if it faced the sky, so it still
-        // follows the time of day and picks up shadows.
-        color = albedo * (skyAmbient + sun * 0.7);
-    } else {
-        vec3 ambient = mix(groundAmbient, skyAmbient, n.y * 0.5 + 0.5);
-        color = albedo * ambient;
-        color += blinnPhong(albedo, n, lightVec, v, wet, mix(1.0, 0.25, submerge)) * sun;
-        // A wet surface mirrors a little of the sky, most seen at a glance:
-        // the sheen of a post or a rock the waves have just washed, or a
-        // wall in the rain, even with the sun behind it.
-        // (not on plants that sway, which have no film of water on them)
-        float glance = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-        float film = vExtra.y > 0.0 ? 0.0 : 1.0;
-        color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
+    vec3 ambient = mix(groundAmbient, skyAmbient, n.y * 0.5 + 0.5);
+    vec3 color = albedo * ambient;
+    color += blinnPhong(albedo, n, lightVec, v, wet, mix(1.0, 0.25, submerge)) * sun;
+    if (foliage) {
+        // Leaves and blades let the light through: against the sun a
+        // crown's edge and the grass glow a warm yellow-green, and they
+        // are lit softly all round (a crown is no smooth wall). Deep in
+        // a crown, where little sky reaches, none comes through.
+        // Only where the sun itself reaches the leaf (a leaf in the shade
+        // of another crown glowed as if lit from inside), and mostly on
+        // the side away from the sun, where the light comes out through it
+        // (a face turned to the sun is lit, not shone through). A plant's
+        // blades face every way, so they count as half turned away.
+        float wrap = clamp((dot(n, lightVec) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, lightVec), 0.0);
+        float away = n.y > 0.99 ? 0.5 : smoothstep(-0.2, 0.6, -dot(n, lightVec));
+        float through = pow(max(dot(-v, lightVec), 0.0), 3.0) * smoothstep(0.3, 0.9, vExtra.w) *
+                        mix(0.25, 1.0, away);
+        vec3 sunThrough = uLightColor * mix(shadow, 1.0, 0.08) * (1.0 - submerge);
+        color += albedo * sunThrough * (wrap * 0.35 + through * 1.3) * vec3(1.0, 1.06, 0.62);
     }
+    // A wet surface mirrors a little of the sky, most seen at a glance:
+    // the sheen of a post or a rock the waves have just washed, or a
+    // wall in the rain, even with the sun behind it.
+    // (not on plants that sway, which have no film of water on them)
+    float glance = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    float film = vExtra.y > 0.0 ? 0.0 : 1.0;
+    color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
     // Light sources look like ornaments by day and like lamps by night (and
     // in tunnels and under cover at any hour): how much the light they cast
     // shows depends on how dark it is where it falls, the sky light there
@@ -303,19 +322,20 @@ void main()
         vec3 l = toLamp / max(d, 0.0001);
         float cone = smoothstep(0.86, 0.965, dot(-l, uHeadDir));
         float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
-        vec3 lamp = uUnlit != 0
-                        ? albedo * 0.7
-                        : blinnPhong(albedo, n, l, v, wet, mix(1.0, 0.35, submerge));
+        vec3 lamp = blinnPhong(albedo, n, l, v, wet, mix(1.0, 0.35, submerge));
         color += lamp * uHeadColor * (cone * falloff);
     }
 
     float dist = length(cameraPos - vWorldPos) * uFogDensity;
+    // into the sky at the horizon behind it: golden towards the setting
+    // sun, rose to violet away from it
+    vec3 fogColor = horizonSky(vWorldPos - cameraPos, uFogColor, uSunDir, uSunColor, uDusk);
     if (uHdr != 0) {
         // Tone mapping happens in the final post pass. The alpha of solid
         // surfaces carries how open they are to the rain, for the wet ground
         // pass; see-through ones keep their own, which blends them. Plants
         // that sway (grass, flowers) get no film: their blades are no wall.
-        color = mix(uFogColor, color, exp(-dist * dist));
+        color = mix(fogColor, color, exp(-dist * dist));
         float rainMask = vExtra.y > 0.0 ? 0.002 : max(exposure, 0.002);
         gl_FragColor = vec4(color, uTranslucent != 0 ? base.a : rainMask);
         return;
@@ -323,7 +343,7 @@ void main()
 
     // Soft shoulder so bright highlights do not clip to flat white.
     color = color / (1.0 + color * 0.25) * 1.25;
-    color = mix(uFogColor, color, exp(-dist * dist));
+    color = mix(fogColor, color, exp(-dist * dist));
 
     gl_FragColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
 }
@@ -543,10 +563,10 @@ bool AdvancedLighting::init()
     }
 
     const char *vertexParts[3] = {"#version 120\n", kLandWaterMotionGlsl, kVertexShader};
-    const char *fragmentParts[4] = {"#version 120\n", kOceanWavesGlsl, kUnderwaterOpticsGlsl,
-                                    kFragmentShader};
+    const char *fragmentParts[5] = {"#version 120\n", kOceanWavesGlsl, kUnderwaterOpticsGlsl,
+                                    kSkyHorizonGlsl, kFragmentShader};
     GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 4);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 5);
     if (!vs || !fs)
     {
         if (vs)
@@ -592,12 +612,14 @@ bool AdvancedLighting::init()
     m_locSkyAmbient = glGetUniformLocation(m_program, "uSkyAmbient");
     m_locGroundAmbient = glGetUniformLocation(m_program, "uGroundAmbient");
     m_locFogColor = glGetUniformLocation(m_program, "uFogColor");
+    m_locSunDir = glGetUniformLocation(m_program, "uSunDir");
+    m_locSunColor = glGetUniformLocation(m_program, "uSunColor");
+    m_locDusk = glGetUniformLocation(m_program, "uDusk");
     m_locFogDensity = glGetUniformLocation(m_program, "uFogDensity");
     m_locHeadlightOn = glGetUniformLocation(m_program, "uHeadlightOn");
     m_locHeadPos = glGetUniformLocation(m_program, "uHeadPos");
     m_locHeadDir = glGetUniformLocation(m_program, "uHeadDir");
     m_locHeadColor = glGetUniformLocation(m_program, "uHeadColor");
-    m_locUnlit = glGetUniformLocation(m_program, "uUnlit");
     m_locHdr = glGetUniformLocation(m_program, "uHdr");
     m_locClipY = glGetUniformLocation(m_program, "uClipY");
     m_locTime = glGetUniformLocation(m_program, "uTime");
@@ -945,6 +967,15 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform3fv(m_locSkyAmbient, 1, m_skyAmbient);
     glUniform3fv(m_locGroundAmbient, 1, m_groundAmbient);
     glUniform3fv(m_locFogColor, 1, m_fogColor);
+    {
+        float sunColor[3] = {0.0f, 0.0f, 0.0f};
+        if (m_sky.sunDir[1] > 0.0f)
+            for (int i = 0; i < 3; ++i)
+                sunColor[i] = m_sky.lightColor[i];
+        glUniform3fv(m_locSunDir, 1, m_sky.sunDir);
+        glUniform3fv(m_locSunColor, 1, sunColor);
+        glUniform1f(m_locDusk, m_sky.dusk);
+    }
     // Under water the fog is drawn by the post pass instead.
     glUniform1f(m_locFogDensity, (frame.orthographic || frame.cameraUnderwater)
                                      ? 0.0f
@@ -955,7 +986,6 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(m_locBlockLightColor, 1, crystalLight);
-    glUniform1i(m_locUnlit, 0);
 
     const bool headlight = frame.headlight && frame.hasTrain;
     m_headOn = headlight;
@@ -1003,12 +1033,6 @@ void AdvancedLighting::end()
     glActiveTexture(GL_TEXTURE0);
     glUseProgram(0);
     m_active = false;
-}
-
-void AdvancedLighting::setUnlit(bool unlit)
-{
-    if (m_active)
-        glUniform1i(m_locUnlit, unlit ? 1 : 0);
 }
 
 void AdvancedLighting::setTranslucent(bool translucent)

@@ -18,6 +18,7 @@
 #include "MatrixMath.h"
 #include "PerfStats.h"
 #include "LandWaterMotion.h"
+#include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 #include "WorldShape.h"
 
@@ -91,31 +92,35 @@ void main()
     vec3 ray = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
     float y = ray.y;
 
-    vec3 col = mix(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5));
+    vec3 col = skyGradient(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5), uDusk);
     if (y < 0.0)
         col = uHorizon * mix(1.0, 0.5, clamp(-y * 3.0, 0.0, 1.0));
 
     // The golden hour: the band of sky along the horizon glows orange on
-    // the sun's side and rose to violet on the other.
+    // the sun's side and rose to violet on the other (SkyHorizon.h: the fog
+    // over the sea and the land takes the same colour at the horizon), and
+    // fades upwards over a wide band.
     vec2 dirXZ = ray.xz / max(length(ray.xz), 1e-4);
     vec2 sunFlat = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
     float toward = dot(dirXZ, sunFlat) * 0.5 + 0.5;
-    float band = exp(-max(y, 0.0) * 4.0) * (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
-    vec3 warm = mix(vec3(0.34, 0.10, 0.28), vec3(1.25, 0.36, 0.06), toward * toward);
-    col = mix(col, warm, band * uDusk * 0.9);
-    // higher up the golden-hour sky turns violet
-    col = mix(col, vec3(0.09, 0.07, 0.28), (1.0 - band) * uDusk * 0.35);
+    float band = exp(-max(y, 0.0) * 3.0) * (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
+    col = mix(col, horizonWarm(ray, uSunDir), band * uDusk * 0.9);
+    // higher up the golden-hour sky turns a dusky blue-violet
+    col = mix(col, vec3(0.08, 0.08, 0.22), (1.0 - band) * uDusk * 0.3);
 
     // Sun: a square, as in a block game, with a glow round it that is wider
     // and warmer at dusk.
     vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir));
     vec3 north = cross(uSunDir, east);
     float cs = max(dot(ray, uSunDir), 0.0);
-    col += uSunColor * (pow(cs, 400.0) * 2.0 + pow(cs, 24.0) * (0.25 + 0.5 * uDusk) +
-                        pow(cs, 4.0) * 0.3 * uDusk);
+    col += uSunColor * pow(cs, 400.0) * 2.0 + sunGlow(ray, uSunDir, uSunColor, uDusk);
     if (cs > 0.99) {
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
-        col += uSunColor * vec3(1.0, 0.85 + 0.15 * uDay, 0.5 + 0.5 * uDay) * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * (6.0 + 12.0 * (1.0 - uDusk));
+        // (low in the sky a warm gold, not a white square: the light it
+        // sends has lost its blue on the long way through the air; and
+        // dimmer, or every channel clipped to white whatever its colour)
+        vec3 disc = vec3(1.0, 0.85 + 0.15 * uDay, 0.5 + 0.5 * uDay) * mix(vec3(1.0), vec3(1.0, 0.62, 0.3), uDusk);
+        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk);
     }
 
     // Moon: a pale square with darker patches (its seas), a soft halo, and
@@ -366,6 +371,9 @@ uniform vec3 uLightDir;
 uniform vec3 uLightColor;
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
+uniform vec3 uSunDir;      // for the colour the fog takes (SkyHorizon.h)
+uniform vec3 uSunColor;    // zero while the sun is down
+uniform float uDusk;
 uniform float uFogDensity;
 uniform int uUnder;        // the camera is below the surface
 uniform vec3 uDeepColor;   // colour of the water around the camera
@@ -782,7 +790,7 @@ const char *kWaterFragmentTail = R"GLSL(
     // above it, not the deep blue straight overhead, which turned a pond a
     // saturated blue)
     if (uIsland != 0)
-        refl = mix(uHorizon, uZenith, clamp(0.3 + reflect(-V, N).y * 1.8, 0.0, 0.75));
+        refl = skyGradient(uHorizon, uZenith, clamp(0.3 + reflect(-V, N).y * 1.8, 0.0, 0.75), uDusk);
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 nView = viewRot * N;
@@ -902,7 +910,8 @@ const char *kWaterFragmentTail = R"GLSL(
     col = mix(refr, col, smoothstep(0.0, 0.25, thickness));
 
     float f = dist * uFogDensity;
-    col = mix(uHorizon, col, exp(-f * f));
+    // into the sky at the horizon behind it, as the land does
+    col = mix(horizonSky(-V, uHorizon, uSunDir, uSunColor, uDusk), col, exp(-f * f));
     gl_FragColor = vec4(col, 1.0);
 }
 )GLSL";
@@ -1424,7 +1433,9 @@ void main()
 {
     const int steps = 48;
     vec2 delta = (uSunUV - vUv) / float(steps);
-    vec2 uv = vUv;
+    // (each pixel starts a little way along, so the shafts are soft, not
+    // banded)
+    vec2 uv = vUv + delta * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     float light = 0.0;
     float decay = 1.0;
     for (int i = 0; i < steps; ++i) {
@@ -1434,9 +1445,12 @@ void main()
             vec3 s = texture2D(uScene, uv).rgb;
             float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
             vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
-            light += sky * lum * exp(-dot(d, d) * 10.0) * decay;
+            // (sky well away from the sun counts too: every gap in a
+            // canopy then sends its own soft shaft, not only the one the
+            // sun shows through)
+            light += sky * lum * exp(-dot(d, d) * 3.0) * decay;
         }
-        decay *= 0.965;
+        decay *= 0.975; // (long enough for shafts through the trees to reach the ground)
     }
     gl_FragColor = vec4(vec3(light / float(steps)), 1.0);
 }
@@ -1468,6 +1482,16 @@ void main()
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);
+    // A gentle grade, as the shader packs that look natural do: a green
+    // that reads as neon (grass and leaves in the sun) is taken a little
+    // towards olive and grey, and the turquoise of the shallows a little
+    // greyer, so no colour shouts over the rest.
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float neon = clamp((c.g - max(c.r, c.b)) * 2.5, 0.0, 1.0);
+    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.62 + vec3(0.03, 0.0, -0.025), neon * 0.8);
+    float teal = clamp((min(c.g, c.b) - c.r) * 2.0, 0.0, 1.0);
+    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45);
+    c = clamp(c, 0.0, 1.0);
     vec2 q = vUv - 0.5;
     c *= 1.0 - dot(q, q) * 0.35;
     gl_FragColor = vec4(c, 1.0);
@@ -1627,14 +1651,14 @@ bool PostEffects::init()
         return false;
     }
 
-    m_skyProgram = makeProgram(kSkyFragment, "sky", kNoise);
+    m_skyProgram = makeProgram(kSkyFragment, "sky", kNoise, kSkyHorizonGlsl);
     {
         const char *vertex[5] = {kNoise, kOceanWavesGlsl, kLandWaterMotionGlsl, kCoastWaveGlsl,
                                  kWaterVertex};
-        const char *fragment[7] = {
-            kNoise,        kOceanWavesGlsl, kSsrGlsl,          kCoastWaveGlsl,
-            kWaterHelpers, kWaterFragment,  kWaterFragmentTail};
-        m_waterProgram = makeProgramParts(vertex, 5, fragment, 7, "water");
+        const char *fragment[8] = {kNoise,         kOceanWavesGlsl,   kSsrGlsl,
+                                   kCoastWaveGlsl, kSkyHorizonGlsl,   kWaterHelpers,
+                                   kWaterFragment, kWaterFragmentTail};
+        m_waterProgram = makeProgramParts(vertex, 5, fragment, 8, "water");
     }
     m_wetProgram = makeProgram(kWetFragment, "wet ground", kNoise, kSsrGlsl);
     m_ssaoProgram = makeProgram(kSsaoFragment, "ssao", kNoise);
@@ -2028,6 +2052,15 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     glUniform3fv(loc(p, "uLightColor"), 1, sky.lightColor);
     glUniform3fv(loc(p, "uZenith"), 1, sky.zenith);
     glUniform3fv(loc(p, "uHorizon"), 1, sky.horizon);
+    {
+        float sunColor[3] = {0.0f, 0.0f, 0.0f};
+        if (sky.sunDir[1] > 0.0f)
+            for (int i = 0; i < 3; ++i)
+                sunColor[i] = sky.lightColor[i];
+        glUniform3fv(loc(p, "uSunDir"), 1, sky.sunDir);
+        glUniform3fv(loc(p, "uSunColor"), 1, sunColor);
+        glUniform1f(loc(p, "uDusk"), sky.dusk);
+    }
     glUniform1f(loc(p, "uFogDensity"), orthographic ? 0.0f : 0.0009f + 0.0016f * rain);
     glUniform1i(loc(p, "uUnder"), underwater ? 1 : 0);
     glUniform3fv(loc(p, "uDeepColor"), 1, m_deepColor);
@@ -2419,7 +2452,9 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
                 glUniform1f(loc(m_raysProgram, "uAspect"),
                             static_cast<float>(m_width) / static_cast<float>(m_height));
                 fullscreenQuad();
-                const float strength = 0.7f * visible * (0.4f + 0.6f * sky.dusk);
+                // (soft shafts through the trees by day too, not only at
+                // dusk, as in the user's reference pictures)
+                const float strength = 0.85f * visible * (0.65f + 0.5f * sky.dusk);
                 for (int i = 0; i < 3; ++i)
                     rayColor[i] = sky.lightColor[i] * strength;
             }
@@ -2440,7 +2475,9 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform3fv(loc(p, "uRayColor"), 1, rayColor);
     // a little brighter at night, as eyes adjust to the moonlight
     glUniform1f(loc(p, "uExposure"),
-                (underwater ? 1.25f : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)));
+                // (under water brighter by day only: at night the boost on
+                // top made the sea bed glow as if lit)
+                (underwater ? 1.0f + 0.25f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)));
     glUniform1f(loc(p, "uVibrance"), underwater ? 1.18f : 1.0f);
     fullscreenQuad();
     unbindTextures(3);

@@ -40,6 +40,9 @@ struct Vertex
     float uv[2];
     float color[3];
     float extra[4]; // glow, sway, crystal light, sky light
+    // leaves and plants: the light shader lets light through them (stored
+    // as the colour's alpha, one step under full)
+    float foliage = 0.0f;
 };
 
 typedef std::vector<std::vector<Vertex>> Batches; // one batch per texture
