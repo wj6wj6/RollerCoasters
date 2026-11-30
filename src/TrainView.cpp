@@ -2066,10 +2066,10 @@ void TrainView::drawStuff(bool doingShadows)
     }
 
     // draw the train: a locomotive and five carts with riders (TrainModel).
-    // Omitted from the cached coarse shadow pass so moving carts do not bake
-    // stale shadows into the far map (the fine cascade covers the train).
+    // Left out of the cached coarse shadow map while the fine one holds the
+    // train's whole shadow, so the coarse map need not be redrawn as it moves.
     if (tw->settings.camera != CameraView::Train && m_pTrack->points.size() >= 4 &&
-        !(doingShadows && lighting.inCoarseShadowPass()))
+        !(doingShadows && lighting.inCoarseShadowPass() && !lighting.farShadowHasTrain()))
     {
         const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
         PerfScope part(PerfStage::Train);

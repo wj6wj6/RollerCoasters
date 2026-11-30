@@ -2,7 +2,8 @@
 //   * AdvancedLighting::FarShadowState (coarse shadow map grid snap, hysteresis
 //     and invalidation on drift, light direction, reach or static scene change)
 //   * TrainModel::PlacementCache (car frames cached across render passes until
-//     trainU, spline type or control points change)
+//     trainU, spline type or control points change), vehiclePositions() and
+//     when the train goes into the coarse shadow map
 // Runs without an OpenGL context.
 
 #include "AdvancedLighting.h"
@@ -10,6 +11,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <vector>
 
 namespace
 {
@@ -25,7 +27,7 @@ void expect(bool condition, const char *message)
     }
 }
 
-bool near(float a, float b, float eps = 1.0e-4f)
+bool approx(float a, float b, float eps = 1.0e-4f)
 {
     return fabsf(a - b) <= eps;
 }
@@ -43,8 +45,8 @@ void checkFarShadowCache()
     const float f0[3] = {20.0f, 10.0f, -15.0f};
     expect(state.update(f0, sunA, reach, keyA), "first far-shadow update should be dirty");
     expect(!state.valid, "valid must stay false until the shadow pass completes");
-    expect(near(state.anchor[0], 0.0f) && near(state.anchor[1], 0.0f) &&
-               near(state.anchor[2], 0.0f),
+    expect(approx(state.anchor[0], 0.0f) && approx(state.anchor[1], 0.0f) &&
+               approx(state.anchor[2], 0.0f),
            "initial anchor should snap to nearest kFarShadowGrid multiple");
 
     // Simulate endShadowPass(1) marking the cached texture valid.
@@ -65,7 +67,7 @@ void checkFarShadowCache()
     const float fFar[3] = {kFarShadowDrift + 2.0f, 0.0f, 0.0f};
     expect(state.update(fFar, sunA, reach, keyA), "drift past kFarShadowDrift should redraw");
     expect(!state.valid, "redrawing after drift clears valid until rendered");
-    expect(near(state.anchor[0], kFarShadowGrid), "new anchor should snap to next grid cell");
+    expect(approx(state.anchor[0], kFarShadowGrid), "new anchor should snap to next grid cell");
     state.valid = true;
 
     // Turning back toward the old boundary stays well inside the new cell's hysteresis.
@@ -112,13 +114,13 @@ void checkTrainPlacementCache()
         {
             const float x = m[axis * 4 + 0], y = m[axis * 4 + 1], z = m[axis * 4 + 2];
             const float len = sqrtf(x * x + y * y + z * z);
-            expect(near(len, 1.0f, 1.0e-3f), "car frame basis vectors should be unit length");
+            expect(approx(len, 1.0f, 1.0e-3f), "car frame basis vectors should be unit length");
         }
         const float dotSU = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
         const float dotSF = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
         const float dotUF = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
-        expect(near(dotSU, 0.0f, 1.0e-3f) && near(dotSF, 0.0f, 1.0e-3f) &&
-                   near(dotUF, 0.0f, 1.0e-3f),
+        expect(approx(dotSU, 0.0f, 1.0e-3f) && approx(dotSF, 0.0f, 1.0e-3f) &&
+                   approx(dotUF, 0.0f, 1.0e-3f),
                "car frame basis vectors should be mutually orthogonal");
     }
 
@@ -169,10 +171,70 @@ void checkTrainPlacementCache()
 
 } // namespace
 
+// The train goes into the coarse map only while its shadow reaches past the
+// part of the fine map the shader takes as its own.
+void checkFarTrain()
+{
+    // light from straight above: the light's view across is x and z
+    const float overhead[3] = {0.0f, 1.0f, 0.0f};
+    const float centre[3] = {0.0f, 0.0f, 0.0f};
+    const float core = kFineShadowCore * kShadowReach;
+    const float atCentre[3] = {0.0f, 0.0f, 0.0f};
+    expect(!AdvancedLighting::reachesPastFineShadow(overhead, centre, atCentre, 10.0f),
+           "a train at the fine map's centre stays out of the coarse map");
+    const float inside[3] = {core - 20.0f, 0.0f, 0.0f};
+    expect(!AdvancedLighting::reachesPastFineShadow(overhead, centre, inside, 10.0f),
+           "a train well inside the fine map stays out of the coarse map");
+    expect(AdvancedLighting::reachesPastFineShadow(overhead, centre, inside, 30.0f),
+           "a train whose sphere crosses the fine map's core goes into the coarse map");
+    const float beyond[3] = {0.0f, 0.0f, kShadowReach * 2.0f};
+    expect(AdvancedLighting::reachesPastFineShadow(overhead, centre, beyond, 10.0f),
+           "a train beyond the fine map goes into the coarse map");
+    // along the light the shadow does not move across the map
+    const float above[3] = {0.0f, kShadowReach * 3.0f, 0.0f};
+    expect(!AdvancedLighting::reachesPastFineShadow(overhead, centre, above, 10.0f),
+           "height along the light does not move the train's shadow across the map");
+
+    // a low evening sun from the west: across is z (and height), x is along it
+    const float evening[3] = {-0.96f, 0.28f, 0.0f};
+    const float west[3] = {-kShadowReach * 3.0f, kShadowReach * 3.0f * 0.28f / 0.96f, 0.0f};
+    expect(!AdvancedLighting::reachesPastFineShadow(evening, centre, west, 10.0f),
+           "a train up the light's ray from the centre casts its shadow inside the fine map");
+    const float south[3] = {0.0f, 0.0f, kShadowReach};
+    expect(AdvancedLighting::reachesPastFineShadow(evening, centre, south, 10.0f),
+           "a train across the light's view from the centre goes into the coarse map");
+}
+
+// vehiclePositions() gives the cars where draw() puts them.
+void checkVehiclePositions()
+{
+    CTrack track;
+    track.trainU = 1.3f;
+    std::vector<float> cars;
+    TrainModel::vehiclePositions(track, TRACK_SPLINE_BSPLINE, cars);
+    TrainModel::PlacementCache cache;
+    cache.update(track, TRACK_SPLINE_BSPLINE);
+    expect(cars.size() == 3 * TrainModel::PlacementCache::kVehicleCount,
+           "vehiclePositions gives every vehicle");
+    for (int i = 0; i < TrainModel::PlacementCache::kVehicleCount && 3 * i + 2 < (int)cars.size();
+         ++i)
+        for (int k = 0; k < 3; ++k)
+            expect(cars[3 * i + k] == cache.cars[i].frame[12 + k],
+                   "vehiclePositions matches the cached car frames");
+    track.trainU = 2.1f;
+    TrainModel::vehiclePositions(track, TRACK_SPLINE_BSPLINE, cars);
+    cache.update(track, TRACK_SPLINE_BSPLINE);
+    expect(cars.size() >= 3 && cars[0] == cache.cars[0].frame[12] &&
+               cars[2] == cache.cars[0].frame[14],
+           "vehiclePositions follows the train");
+}
+
 int main()
 {
     checkFarShadowCache();
     checkTrainPlacementCache();
+    checkFarTrain();
+    checkVehiclePositions();
     if (gFailures > 0)
     {
         fprintf(stderr, "RenderCacheCheck: %d failure(s)\n", gFailures);

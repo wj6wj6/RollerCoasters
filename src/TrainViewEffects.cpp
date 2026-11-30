@@ -404,6 +404,37 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         frame.trainUp[0] = up.x;
         frame.trainUp[1] = up.y;
         frame.trainUp[2] = up.z;
+
+        // a sphere round all its cars and riders, and where they are, for
+        // the coarse shadow map (it draws the train only when it is far)
+        std::vector<float> cars;
+        TrainModel::vehiclePositions(*m_pTrack, splineType, cars);
+        if (!cars.empty())
+        {
+            float lo[3] = {cars[0], cars[1], cars[2]}, hi[3] = {cars[0], cars[1], cars[2]};
+            for (size_t i = 0; i + 2 < cars.size(); i += 3)
+                for (int k = 0; k < 3; ++k)
+                {
+                    lo[k] = fminf(lo[k], cars[i + k]);
+                    hi[k] = fmaxf(hi[k], cars[i + k]);
+                }
+            float half = 0.0f;
+            for (int k = 0; k < 3; ++k)
+            {
+                frame.trainCenter[k] = 0.5f * (lo[k] + hi[k]);
+                half += 0.25f * (hi[k] - lo[k]) * (hi[k] - lo[k]);
+            }
+            // (each cart reaches a few units round its wheels, riders above)
+            frame.trainRadius = sqrtf(half) + TrainModel::riderTop() + 3.0f;
+            uint64_t hash = 14695981039346656037ull;
+            const unsigned char *bytes = reinterpret_cast<const unsigned char *>(cars.data());
+            for (size_t i = 0; i < cars.size() * sizeof(float); ++i)
+            {
+                hash ^= bytes[i];
+                hash *= 1099511628211ull;
+            }
+            frame.trainKey = hash;
+        }
     }
 }
 
@@ -429,6 +460,8 @@ void TrainView::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
     TrainModel::setTexturePack(pack);
     m_ocean.setTexturePack(pack);
     m_land.setTexturePack(std::move(pack));
+    // the leaves' cut-outs are in the shadows too
+    lighting.invalidateFarShadow();
 }
 
 //************************************************************************

@@ -951,17 +951,15 @@ void TrainModel::vehiclePositions(const CTrack &track, TrackSplineType splineTyp
                                   std::vector<float> &out)
 {
     out.clear();
-    if (track.points.size() < 4)
+    // the same placements draw() uses, worked out once a frame
+    gPlacement.update(track, splineType);
+    if (!gPlacement.valid)
         return;
-    float u = track.trainU;
-    for (int car = 0; car < kVehicles; ++car)
+    for (const CarPlacement &car : gPlacement.cars)
     {
-        if (car > 0)
-            u = stepBack(track, u, car == 1 ? kEngineToCart : kCartToCart, splineType);
-        const Pnt3f p = track.evaluatePosition(u, splineType);
-        out.push_back(p.x);
-        out.push_back(p.y);
-        out.push_back(p.z);
+        out.push_back(car.frame[12]);
+        out.push_back(car.frame[13]);
+        out.push_back(car.frame[14]);
     }
 }
 

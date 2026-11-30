@@ -73,6 +73,13 @@ struct LightingFrame
     // Fingerprint of the static shadow casters (scenery, water toggle, track);
     // when it changes, the cached coarse shadow map is redrawn.
     uint64_t staticSceneKey = 0;
+
+    // A sphere round the whole train (riders included) and a fingerprint of
+    // where its cars are. Where the train's shadow reaches past the fine map,
+    // the coarse one draws the train too and is redrawn as it moves.
+    float trainCenter[3] = {0.0f, 0.0f, 0.0f};
+    float trainRadius = 0.0f;
+    uint64_t trainKey = 0;
 };
 
 // How far from the focus the shadow map reaches (world units).
@@ -86,6 +93,10 @@ const float kFarShadowReach = 600.0f;
 // forth on a cell boundary.
 const float kFarShadowGrid = 120.0f;
 const float kFarShadowDrift = 90.0f;
+// How far across the fine map (a fraction of kShadowReach) its shadows are
+// its own: the shader starts handing over to the coarse map at 0.84, so a
+// train reaching past this needs to be in the coarse map as well.
+const float kFineShadowCore = 0.8f;
 
 // Sun, moon and sky colours for one time of day (linear colour space).
 struct SkyState
@@ -125,6 +136,12 @@ class AdvancedLighting
     void invalidate();
     // Marks the cached coarse shadow map stale (e.g. when switching worlds).
     void invalidateFarShadow();
+
+    // Does a sphere (centre, radius) reach past kFineShadowCore of the fine
+    // map centred on fineCenter, as seen from the light? Then its shadow
+    // falls (partly) where the coarse map is used. No OpenGL needed.
+    static bool reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
+                                      const float centre[3], float radius);
 
     // Creates the shaders and the shadow framebuffer the first time it is called
     // with a current context. Returns false if this GPU cannot run them.
@@ -194,6 +211,13 @@ class AdvancedLighting
     {
         return cascade == 1 ? (m_farUsed && m_farNeedsUpdate) : true;
     }
+    // Does this frame's coarse map draw the train? Only while the train's
+    // shadow reaches past the fine map; otherwise the coarse map stays
+    // cached without it.
+    bool farShadowHasTrain() const
+    {
+        return m_farUsed && m_farTrain;
+    }
     bool inCoarseShadowPass() const
     {
         return m_inShadowPass && m_cascade == 1;
@@ -227,6 +251,7 @@ class AdvancedLighting
     bool m_farUsed = false;        // this frame uses the coarse cascade
     bool m_farNeedsUpdate = false; // ... and it needs to be redrawn this frame
     bool m_inShadowPass = false;   // between beginShadowPass() and endShadowPass()
+    bool m_farTrain = false;       // the coarse cascade draws the train this frame
     int m_cascade = 0;             // the one being drawn
     FarShadowState m_farState;
 

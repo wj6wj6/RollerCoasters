@@ -493,6 +493,24 @@ bool AdvancedLighting::FarShadowState::update(const float focus[3], const float 
     return true;
 }
 
+bool AdvancedLighting::reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
+                                             const float centre[3], float radius)
+{
+    // the light's view across, as prepare() sets it up
+    const float upY[3] = {0.0f, 1.0f, 0.0f};
+    const float upZ[3] = {0.0f, 0.0f, 1.0f};
+    const float *up = fabsf(lightDir[1]) > 0.99f ? upZ : upY;
+    float s[3], u[3];
+    const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
+    cross3(f, up, s);
+    normalize3(s);
+    cross3(s, f, u);
+    const float d[3] = {centre[0] - fineCenter[0], centre[1] - fineCenter[1],
+                        centre[2] - fineCenter[2]};
+    const float across = fmaxf(fabsf(dot3(s, d)), fabsf(dot3(u, d)));
+    return across + radius > kFineShadowCore * kShadowReach;
+}
+
 void AdvancedLighting::invalidateFarShadow()
 {
     m_farState.valid = false;
@@ -512,6 +530,7 @@ void AdvancedLighting::invalidate()
     m_farUsed = false;
     m_farNeedsUpdate = false;
     m_inShadowPass = false;
+    m_farTrain = false;
     m_cascade = 0;
     m_farState = FarShadowState();
     m_farFbo = 0;
@@ -724,6 +743,7 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     m_shadowMapValid = false;
     m_farUsed = false;
     m_farNeedsUpdate = false;
+    m_farTrain = false;
     if (!m_ok)
         return;
 
@@ -868,6 +888,11 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
             center[i] += s[i] * ds + u[i] * du;
     }
 
+    // The train in the coarse map too, while its shadow reaches past the
+    // fine one (a far train, seen from afar); the fine map draws it always.
+    m_farTrain = focused && frame.hasTrain && frame.trainRadius > 0.0f &&
+                 reachesPastFineShadow(lightDir, center, frame.trainCenter, frame.trainRadius);
+
     const float eye[3] = {center[0] + lightDir[0] * reach, center[1] + lightDir[1] * reach,
                           center[2] + lightDir[2] * reach};
     lookAt(eye, center, up, m_lightView);
@@ -896,7 +921,12 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     if (m_farTexture && focused)
     {
         m_farUsed = true;
-        if (m_farState.update(frame.focus, lightDir, reach, frame.staticSceneKey))
+        // (with the train in it, where the train's cars are is part of
+        // what the map shows: it is redrawn as the train moves)
+        uint64_t key = frame.staticSceneKey;
+        if (m_farTrain)
+            key ^= frame.trainKey + 0x9e3779b97f4a7c15ull + (key << 6) + (key >> 2);
+        if (m_farState.update(frame.focus, lightDir, reach, key))
         {
             m_farNeedsUpdate = true;
             const float farRadius = kFarShadowReach;
