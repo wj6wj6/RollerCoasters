@@ -153,7 +153,7 @@ class TrainView final : public Viewport
     void setProjection();
     // The selected camera's matrices, worked out without OpenGL (the Chase
     // camera also moves its smoothed rig a step, as setProjection() does).
-    void cameraMatrices(CameraMatrices &out);
+    void cameraMatrices(CameraMatrices &result);
 
     // Reset the Arc ball control
     // Swaps the island's and the sea floor's textures for a texture pack's

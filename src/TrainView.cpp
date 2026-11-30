@@ -1788,7 +1788,7 @@ void TrainView::setProjection()
 //
 // * The selected camera's projection and view matrices
 //========================================================================
-void TrainView::cameraMatrices(CameraMatrices &out)
+void TrainView::cameraMatrices(CameraMatrices &result)
 //========================================================================
 {
     // Compute the aspect ratio (we'll need it)
@@ -1796,10 +1796,10 @@ void TrainView::cameraMatrices(CameraMatrices &out)
 
     // Check whether we use the world camp
     if (tw->settings.camera == CameraView::World)
-        arcball.matrices(out);
+        arcball.matrices(result);
     // The free-moving observer camera
     else if (tw->settings.camera == CameraView::Fly)
-        flyCam.matrices(out);
+        flyCam.matrices(result);
     // Or we use the top cam
     else if (tw->settings.camera == CameraView::Top)
     {
@@ -1822,7 +1822,7 @@ void TrainView::cameraMatrices(CameraMatrices &out)
         // The view looks down from y = 230, just under the block clouds
         // (LandWorld draws them from y = 235), which would hide the map;
         // the snow peak and the balloons are lower.
-        ortho(-wi, wi, -he, he, 230, -400, out.projection);
+        ortho(-wi, wi, -he, he, 230, -400, result.projection);
         // Look straight down: turn the world -90 degrees round x, so -y
         // (down) becomes the -z the camera looks along, after moving the
         // centre under the camera. Centred on the scenery, which reaches
@@ -1832,7 +1832,7 @@ void TrainView::cameraMatrices(CameraMatrices &out)
         float turn[16], move[16];
         rotationX(-90.0f, turn);
         translation(-centreX, 0.0f, -centreZ, move);
-        multiply(turn, move, out.view);
+        multiply(turn, move, result.view);
     }
     else
     {
@@ -1935,11 +1935,11 @@ void TrainView::cameraMatrices(CameraMatrices &out)
                             }
                     }
                 }
-                perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, out.projection);
+                perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, result.projection);
                 const float from[3] = {eye.x, eye.y, eye.z};
                 const float at[3] = {look.x, look.y, look.z};
                 const float skyUp[3] = {0.0f, 1.0f, 0.0f};
-                lookAt(from, at, skyUp, out.view);
+                lookAt(from, at, skyUp, result.view);
                 return;
             }
             m_chase.reset();
@@ -1952,14 +1952,14 @@ void TrainView::cameraMatrices(CameraMatrices &out)
             up = viewUp;
         }
 
-        perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, out.projection);
+        perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, result.projection);
         // tipped down a little: on a climb the rider still sees the land
         // below and not only the sky
         const Pnt3f target = eye + forward * 15.0f + up * -3.6f;
         const float from[3] = {eye.x, eye.y, eye.z};
         const float at[3] = {target.x, target.y, target.z};
         const float riderUp[3] = {up.x, up.y, up.z};
-        lookAt(from, at, riderUp, out.view);
+        lookAt(from, at, riderUp, result.view);
     }
 }
 
