@@ -705,8 +705,8 @@ void main()
         // (a fine net and broad, slow bands of light under it, so the sunlit
         // bed of the shallows shines through the water in bright patches as
         // in the reference picture, not just a faint web)
-        float net = pondCaustic(bed.xz * 0.45, uTime * 0.45) * 5.5 +
-                    pondCaustic(bed.xz * 0.17 + vec2(3.1, -1.7), uTime * 0.3) * 4.5;
+        float net = pondCaustic(bed.xz * 0.45, uTime * 0.45) * 3.5 +
+                    pondCaustic(bed.xz * 0.17 + vec2(3.1, -1.7), uTime * 0.3) * 2.5;
         refr *= 1.0 + net * sunOn * exp(-bedDepth * 0.12) * smoothstep(0.0, 0.6, bedDepth) *
                           (1.0 - smoothstep(60.0, 120.0, dist));
     }
@@ -762,7 +762,7 @@ void main()
     // sea. The water on land keeps the clearer water of a pond.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
     // (the water on land a clear, muted blue-green, as a pond or a stream)
-    vec3 scatterColour = uIsland != 0 ? vec3(0.005, 0.033, 0.026) : vec3(0.0018, 0.022, 0.046);
+    vec3 scatterColour = uIsland != 0 ? vec3(0.003, 0.020, 0.017) : vec3(0.0018, 0.022, 0.046);
     vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.6, 1.0, shadow) + uZenith * 2.0);
     // The water on land is only a few blocks deep: it takes its colour as
     // if it were deeper, so a shallow pond still looks like water.
@@ -770,16 +770,17 @@ void main()
     // pool about a block deep as well, and looks like the water it pours
     // from.
     float smoothPath = smoothVert / max(V.y, 0.28);
-    // (still water clear in the shallows, where its bed shows through, and
-    // darker only further down)
-    float looksDeep = uIsland != 0 ? thickness * mix(0.85, 1.7, smoothstep(1.5, 6.0, thickness)) + mix(0.4, 3.0, fall)
+    // (still water dark and hard to see into, as the user asked: its bed
+    // shows only in the shallowest edge, and a block or two down it is a
+    // deep, dark teal)
+    float looksDeep = uIsland != 0 ? thickness * mix(1.6, 3.2, smoothstep(1.0, 4.0, thickness)) + mix(1.0, 3.0, fall)
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
     // (the water on land takes the red, then a little more of the blue than
     // the green, as fresh water does: a muted teal, not a saturated blue)
     // (the water on land a clear teal-green, as in the reference picture:
     // the green of its bed shows through it, the blue goes first after the
     // red)
-    vec3 extinction = uIsland != 0 ? vec3(0.40, 0.065, 0.15) : vec3(0.22, 0.060, 0.045);
+    vec3 extinction = uIsland != 0 ? vec3(0.55, 0.13, 0.20) : vec3(0.22, 0.060, 0.045);
     vec3 absorb = exp(-looksDeep * extinction);
     // Seen through even a block or two of sea, the sea bed loses its red
     // first and then its green, as real water takes them, on top of the
@@ -789,7 +790,7 @@ void main()
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
     else
-        refr *= 0.92; // (a pond's bed is a little dimmer through it than in the open air)
+        refr *= 0.8; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
     if (uIsland == 0) {
         // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
