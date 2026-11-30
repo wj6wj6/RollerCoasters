@@ -105,8 +105,9 @@ void main()
     float toward = dot(dirXZ, sunFlat) * 0.5 + 0.5;
     float band = exp(-max(y, 0.0) * 3.0) * (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
     col = mix(col, horizonWarm(ray, uSunDir), band * uDusk * 0.9);
-    // higher up the golden-hour sky turns a dusky blue-violet
-    col = mix(col, vec3(0.08, 0.08, 0.22), (1.0 - band) * uDusk * 0.3);
+    // higher up the golden-hour sky turns a dusky blue (not mauve: the
+    // warm band stays low, and the sky above it is blue in the references)
+    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * uDusk * 0.45);
 
     // Sun: a square, as in a block game, with a glow round it that is wider
     // and warmer at dusk.
@@ -154,9 +155,15 @@ void main()
         float cover = smoothstep(0.48 - 0.42 * uOvercast, 0.78 - 0.36 * uOvercast, n);
         float thick = fbm(p * 1.3 + uSunDir.xz * 0.12);
         vec3 lit = uSunColor * 0.9 + uZenith * 0.8 + uHorizon * 0.3;
-        // at dusk the clouds catch the low sun from below: gold towards it,
-        // pink overhead and away from it
-        lit = mix(lit, mix(vec3(0.85, 0.32, 0.38), vec3(1.6, 0.66, 0.26), toward), uDusk * 0.75);
+        // at dusk the clouds catch the low sun from below: amber towards
+        // it, a soft rose between, a dusky blue-grey overhead and away from
+        // it (pink all round, they turned the whole upper sky pink, where
+        // the references keep it blue)
+        vec3 away = vec3(0.40, 0.40, 0.56);
+        vec3 rose = vec3(0.95, 0.52, 0.48);
+        vec3 amber = vec3(1.6, 0.72, 0.28);
+        vec3 duskLit = mix(mix(away, rose, smoothstep(0.35, 0.7, toward)), amber, smoothstep(0.65, 0.95, toward));
+        lit = mix(lit, duskLit, uDusk * 0.75);
         // at night the moon gives them a silver edge
         lit += vec3(0.05, 0.06, 0.10) * night;
         vec3 cloudCol = mix(lit, lit * 0.55, smoothstep(0.4, 0.8, thick));
@@ -2153,7 +2160,8 @@ void PostEffects::setUnderwaterCamera(const float cameraPos[3], const SkyState &
     // blue below by day, a little darker the deeper the camera is, nearly
     // black at night.
     const float depth = fmaxf(waterLevel - cameraPos[1], 0.0f);
-    const float shallow[3] = {0.016f, 0.145f, 0.295f};
+    // (a deeper turquoise: the paler one made the water milky)
+    const float shallow[3] = {0.012f, 0.120f, 0.270f};
     const float deep[3] = {0.003f, 0.036f, 0.135f};
     const float absorb[3] = {0.020f, 0.0070f, 0.0045f};
     const float light = (0.06f + 0.94f * sky.day) * (1.0f - 0.35f * sky.overcast);
@@ -2477,7 +2485,9 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform1f(loc(p, "uExposure"),
                 // (under water brighter by day only: at night the boost on
                 // top made the sea bed glow as if lit)
-                (underwater ? 1.0f + 0.25f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)));
+                // (and only a little: a quarter brighter, the sand and the
+                // water round it washed out to a milky pale turquoise)
+                (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)));
     glUniform1f(loc(p, "uVibrance"), underwater ? 1.18f : 1.0f);
     fullscreenQuad();
     unbindTextures(3);
