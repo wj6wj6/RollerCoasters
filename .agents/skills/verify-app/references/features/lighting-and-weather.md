@@ -6,6 +6,7 @@
 - `Shadows`、`Headlight`、`Water`（海面波浪、反射與折射）、`Bloom`（含 god rays）、`SSAO` 可以個別開關。
 - `Time`（0–24 時）控制太陽、月亮與天空；光源白天像裝飾，夜晚與暗處才照亮四周。
 - `Rain`：天空轉陰、雨絲、水面漣漪，地面逐漸變濕並出現會反光的水窪。
+- `Waves`（`World` 畫面，或 `V`）：海面的 `Gerstner`（預設）、`Height Map`（課程高度圖序列三層疊加）、`Wave Equation`（GPU 解波動方程；`B`、Fly 關 `Edit` 時右鍵丟石頭，列車穿過海面、下雨都會激起漣漪）。
 
 ## 怎麼到達
 
@@ -16,6 +17,7 @@
 - shader 路徑是否可用：`doctor`。`shader lighting` 或 `post effects` 出現 `FAIL` 時，其他截圖都不能當成光影的證據。
 - 成功：`smoke -Only light`（`light-off`、`light-night`、`light-rain`，以及天空的 `light-sky-dusk`、`light-sky-night`、`light-sky-rain-night`）。
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
+- 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`），或 `--waves gerstner|heightmap|equation`。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
 - 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。
 
 ## 容易騙過檢查的假象
@@ -23,6 +25,7 @@
 - shader 或 frame buffer 建立失敗時，程式會靜默退回固定管線：畫面照樣有東西，只是比較平淡。所以 `--screenshot` 另外回報 `shader lighting` 那一行。
 - 雨會在幾秒內慢慢變濕；只畫 5 幀時還看不出效果，所以 `light-rain` 畫 20 幀。截圖仍無法代表完全濕透的樣子，要手動看。
 - 陰影閃爍、反射邊緣淡出這類問題要移動相機才看得到，靜態截圖拍不出來。
+- `Height Map` 讀不到 `assets/heightmaps/waves.png`（或 exe 旁的 `HeightMap\`）時改用程式產生的替代圖，畫面仍有波浪；stderr 會寫 `WaterSurface: no height maps`，有疑問時看這行，或看 `WaterSurface: 100 height maps of 256 x 256 from ...`。
 
 ## 手動檢查
 
@@ -36,6 +39,8 @@
 - 海水像真的海而不是游泳池：開闊海面是深藍色，從高處斜看只隱約看得到海底，看不到一整片清楚的方塊，浪頂不會整片泛青；岸邊淺沙與島西側的淺海珊瑚礁仍是清澈的青綠色、看得到珊瑚：珊瑚隔著水先失去紅色（粉紅、紫偏向藍紫，紅色變深，綠色仍是綠色），顏色飽和、不發灰，從高處看不像一塊塊鮮豔的彩虹地毯；貼近海面看時倒影被細碎的波紋打散成一條條，不像一片玻璃。
 - 正午經過惡地峽谷（Chase 與 Train `--u 35`）：峽谷裡窄窄的水道是平靜的藍綠色，只在岩壁邊有細細一條白沫，不是整條白浪；Train 視角的枕木上沒有一團團白色光暈。從高處看島（`World` 正午）：岸邊的白浪只在最靠岸的一兩道，沿岸一段強一段弱，淺海裡沒有一圈圈像等高線的白線；面向外海的海灘照樣有捲浪與泡沫。
 - 天上只有一種雲：柔和、會飄動的雲層，沒有方塊狀的白色積木雲。`Time` 依序調到 5、7、12、17、19、21、24 時（`World` 相機），雲正午是白色，日出、黃昏染成暖色，夜晚暗淡；`Rain` 開啟時雲和天空一起轉成灰色。
+- 海面波浪模式：`World` →`Waves` 或按 `V` 依序切到 `Height Map`、`Wave Equation` 再回到 `Gerstner`，每次切換畫面不閃黑、海面沒有破洞或接縫。`Height Map` 的波浪大小不一、方向交錯，從高處看不會排成格子，持續播放沒有跳格；`Wave Equation` 預設是平靜的海面。
+- 漣漪：`Wave Equation` 下用 World 相機在海面上按 `B`（或 Fly 關掉 `Edit` 後右鍵對著海面），落點出現一圈圈往外擴散的漣漪，幾顆一起丟時會互相干涉，十幾秒內慢慢平息；移動相機時漣漪留在原處。`Grand Tour` 列車衝進海面處有一圈水花、沿著水面跑時拖出尾流；開 `Rain` 時鏡頭附近海面布滿小漣漪。潛到水下抬頭看，水面的扭曲跟著漣漪動。記錄幀率（F3 的 `Water & glass`）。
 - `Rain` 開啟約 6 秒內天空轉陰，出現雨絲與水面漣漪，草地出現會反光的水窪，水窪裡有雨滴漣漪；牆面與方塊側面斜看時有柔和的濕潤光澤與往下流的水痕，不是只有頂面反光。
 - 濕的表面（下雨時被淋到的牆與地面、水面上方一兩格的岸邊岩石與棧橋柱子）斜看時映出一點天空的光，像有一層水膜；草、花、藤蔓這類會搖動的植物不會。
 - 屋簷下與樹下較乾，岩山隧道與屋內地面不濕也不反光；草與花不會蒙上灰藍的水膜；關閉 `Rain` 後約半分鐘變乾。

@@ -13,7 +13,9 @@
                     normals, planar reflection (the scene is rendered a
                     second time, mirrored), refraction of the sea bed,
                     depth-based colour absorption, Fresnel, sun glints,
-                    shadows and shore foam.
+                    shadows and shore foam. The waves are Gerstner waves,
+                    the course's height maps or the wave equation
+                    (WaterSurface.h, World > Waves).
                   * Under water (camera below the surface): blue distance
                     fog, light shafts traced through the shadow map and
                     the caustics, drifting specks and rising bubbles, and
@@ -35,6 +37,7 @@
 #include <vector>
 
 #include "AdvancedLighting.h"
+#include "WaterSurface.h"
 
 struct EffectToggles
 {
@@ -79,6 +82,12 @@ class PostEffects
 
     // Height of the sea.
     float waterLevel;
+    // How the sea's surface moves (World > Waves), and the wave equation's
+    // disturbances.
+    WaterSurface &surface()
+    {
+        return m_surface;
+    }
     // Points bubbles rise from (x, y, z for each), seen under water.
     std::vector<float> bubbleSources;
 
@@ -124,6 +133,7 @@ class PostEffects
     void blur(Target &src, Target &tmp, float radius);
     void bilateralBlur(Target &src, Target &tmp, unsigned int depthTex, float radius);
     void buildWaterMesh();
+    void buildFineWaterMesh();
     void buildCoastSdf();
     // copies the scene so far for the water to look through
     void copyScene();
@@ -162,8 +172,10 @@ class PostEffects
     unsigned int m_shaftMapProgram;
     unsigned int m_particleProgram;
     unsigned int m_wetProgram;
-    unsigned int m_waterList; // display list of the surface mesh
-    unsigned int m_coastSdf;  // bilinear offshore distance field (WorldShape::inland)
+    unsigned int m_waterList;     // display list of the surface mesh
+    unsigned int m_fineWaterList; // the finer one for the height maps and the wave equation
+    unsigned int m_coastSdf;      // bilinear offshore distance field (WorldShape::inland)
+    WaterSurface m_surface;
 
     float m_camera[3];       // camera position, set by setUnderwaterCamera()
     float m_deepColor[3];    // colour of the water looking down ...
