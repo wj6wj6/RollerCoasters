@@ -280,10 +280,17 @@ void main()
         // crown's edge and the grass glow a warm yellow-green, and they
         // are lit softly all round (a crown is no smooth wall). Deep in
         // a crown, where little sky reaches, none comes through.
+        // Only where the sun itself reaches the leaf (a leaf in the shade
+        // of another crown glowed as if lit from inside), and mostly on
+        // the side away from the sun, where the light comes out through it
+        // (a face turned to the sun is lit, not shone through). A plant's
+        // blades face every way, so they count as half turned away.
         float wrap = clamp((dot(n, lightVec) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, lightVec), 0.0);
-        float through = pow(max(dot(-v, lightVec), 0.0), 2.5) * smoothstep(0.25, 0.85, vExtra.w);
-        vec3 sunThrough = uLightColor * mix(shadow, 1.0, 0.35) * (1.0 - submerge);
-        color += albedo * sunThrough * (wrap * 0.45 + through * 2.0) * vec3(1.05, 1.1, 0.6);
+        float away = n.y > 0.99 ? 0.5 : smoothstep(-0.2, 0.6, -dot(n, lightVec));
+        float through = pow(max(dot(-v, lightVec), 0.0), 3.0) * smoothstep(0.3, 0.9, vExtra.w) *
+                        mix(0.25, 1.0, away);
+        vec3 sunThrough = uLightColor * mix(shadow, 1.0, 0.08) * (1.0 - submerge);
+        color += albedo * sunThrough * (wrap * 0.35 + through * 1.3) * vec3(1.0, 1.06, 0.62);
     }
     // A wet surface mirrors a little of the sky, most seen at a glance:
     // the sheen of a post or a rock the waves have just washed, or a
