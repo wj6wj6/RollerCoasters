@@ -14,6 +14,11 @@
                                          write where their time went
                                          (PerfStats::report)
 
+                    --renderer vulkan    list the graphics cards Vulkan
+                                         offers and the one it would use
+                                         (VulkanProbe.h); OpenGL draws
+                                         until the Vulkan renderer can
+
                   plus options that set up the scene first (--track,
                   --camera, --scenery, --time, ...; see usage()).
 
@@ -68,6 +73,14 @@ enum class Menu
     Controls
 };
 
+// Which graphics API draws (--renderer). OpenGL until Vulkan catches up
+// (docs/adr/0022); for now Vulkan only lists the cards.
+enum class Renderer
+{
+    OpenGL,
+    Vulkan
+};
+
 // An on/off switch in the menu: left as the program starts it, or set.
 enum class Switch
 {
@@ -79,6 +92,7 @@ enum class Switch
 struct Options
 {
     Mode mode = Mode::Gui;
+    Renderer renderer = Renderer::OpenGL;
     std::string output;      // --screenshot: the PNG to write; --benchmark: the report
     std::string track;       // --track: a track file to load instead of the Grand Tour
     std::string texturePack; // --pack: a texture pack (.zip or folder)
@@ -91,6 +105,7 @@ struct Options
     Switch adaptive = Switch::Keep; // Track > Adaptive
     Switch samples = Switch::Keep;  // Track > Samples
     Menu menu = Menu::None;         // --menu: a game menu screen left open
+    int waves = -1;                 // --waves: World > Waves (WaveModel), negative keeps it
     float time = -1.0f;             // --time: hour of the day, 0..24; negative keeps it
     float trainU = -1.0f;           // --u: where the train is; negative keeps it
     int frames = 5; // frames drawn before the screenshot is taken; --benchmark: measured (300)

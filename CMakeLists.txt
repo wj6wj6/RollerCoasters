@@ -59,6 +59,18 @@ file(WRITE "${CMAKE_BINARY_DIR}/stb_image.c"
 add_library(stb_image STATIC "${CMAKE_BINARY_DIR}/stb_image.c")
 target_include_directories(stb_image SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/include/stb-2.30")
 
+# Vulkan 1.4.341 (include/vulkan-headers-1.4.341: the C headers only, Apache-2.0
+# or MIT) and volk 1.4.341 (include/volk-1.4.341, MIT), which loads
+# vulkan-1.dll at run time like glad does for OpenGL, so nothing links against
+# the Vulkan loader and the program still starts without it. See
+# docs/adr/0022-vulkan-alongside-opengl.md. Outside the first-party warning
+# policy like glad.
+add_library(volk STATIC include/volk-1.4.341/volk.c)
+target_include_directories(volk SYSTEM PUBLIC
+    "${PROJECT_SOURCE_DIR}/include/volk-1.4.341"
+    "${PROJECT_SOURCE_DIR}/include/vulkan-headers-1.4.341/include")
+target_compile_definitions(volk PUBLIC VK_NO_PROTOTYPES)
+
 add_library(Utilities
     src/Utilities/3DUtils.h src/Utilities/3DUtils.cpp
     src/Utilities/ArcBallCam.H src/Utilities/ArcBallCam.cpp
@@ -98,7 +110,10 @@ add_executable(RollerCoasters
     src/TrainViewEffects.cpp
     src/TransformGizmo.h src/TransformGizmo.cpp
     src/UnderwaterOptics.h
+    src/VulkanProbe.h src/VulkanProbe.cpp
     src/WaterFlow.h src/WaterFlow.cpp
+    src/WaterSurface.h src/WaterSurface.cpp
+    src/WaterWaves.h src/WaterWaves.cpp
     src/WorldShape.h src/WorldShape.cpp
     src/ZipArchive.h src/ZipArchive.cpp
     src/CallBacks.H src/CallBacks.cpp
@@ -125,12 +140,14 @@ add_executable(RollerCoasters
 target_include_directories(RollerCoasters SYSTEM PRIVATE
     "${PROJECT_SOURCE_DIR}/include/glm-0.9.8.5/glm")
 # hid: HidP_* parse the raw precision touchpad reports.
-target_link_libraries(RollerCoasters PRIVATE Utilities glad glfw hid imm32)
+target_link_libraries(RollerCoasters PRIVATE Utilities glad glfw volk hid imm32)
 # Load/Save read and write TrackFiles\ beside the exe (main() moves there), so
 # the build makes the folder and Visual Studio debugs from the exe's folder.
 add_custom_command(TARGET RollerCoasters POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:RollerCoasters>/TrackFiles"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:RollerCoasters>/texturepacks"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/assets"
+        "$<TARGET_FILE_DIR:RollerCoasters>/assets"
     VERBATIM)
 set_target_properties(RollerCoasters PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:RollerCoasters>")
@@ -154,6 +171,13 @@ if(ROLLERCOASTERS_BUILD_TESTS)
     target_link_libraries(WaterFlowCheck PRIVATE project_options)
     add_test(NAME WaterFlowCheck COMMAND WaterFlowCheck)
     set_tests_properties(WaterFlowCheck PROPERTIES TIMEOUT 10 LABELS integration)
+
+    add_executable(WaterWavesCheck tests/WaterWavesCheck.cpp src/WaterWaves.cpp)
+    target_include_directories(WaterWavesCheck PRIVATE src)
+    target_link_libraries(WaterWavesCheck PRIVATE Utilities)
+    add_test(NAME WaterWavesCheck COMMAND WaterWavesCheck
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(WaterWavesCheck PROPERTIES TIMEOUT 60 LABELS integration)
 
     add_executable(EditKeysCheck tests/EditKeysCheck.cpp src/EditKeys.cpp src/KeyBinds.cpp)
     target_include_directories(EditKeysCheck PRIVATE src src/Utilities)
@@ -308,6 +332,14 @@ if(ROLLERCOASTERS_BUILD_TESTS)
     add_test(NAME FrustumCheck COMMAND FrustumCheck)
     set_tests_properties(FrustumCheck PROPERTIES TIMEOUT 10 LABELS integration)
 
+    # Without a Vulkan loader (a build machine with no graphics driver) only the
+    # card choice is checked; tests/linux requires the loader (lavapipe).
+    add_executable(VulkanProbeCheck tests/VulkanProbeCheck.cpp src/VulkanProbe.cpp)
+    target_include_directories(VulkanProbeCheck PRIVATE src)
+    target_link_libraries(VulkanProbeCheck PRIVATE project_options volk)
+    add_test(NAME VulkanProbeCheck COMMAND VulkanProbeCheck)
+    set_tests_properties(VulkanProbeCheck PROPERTIES TIMEOUT 30 LABELS integration)
+
     add_executable(RenderCacheCheck tests/RenderCacheCheck.cpp
         src/AdvancedLighting.cpp src/TrainModel.cpp src/Track.cpp src/ControlPoint.cpp
         src/TrackRenderer.cpp src/TrackSampling.cpp src/PixelArt.cpp src/TexturePack.cpp
@@ -328,3 +360,4 @@ install(DIRECTORY docs/ DESTINATION docs)
 install(DIRECTORY DESTINATION TrackFiles)
 # where the user puts texture packs (TexturePack.h); none is shipped
 install(DIRECTORY DESTINATION texturepacks)
+install(DIRECTORY assets/ DESTINATION assets)
