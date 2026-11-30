@@ -166,6 +166,12 @@ if(ROLLERCOASTERS_BUILD_TESTS)
     add_test(NAME FlyCamCheck COMMAND FlyCamCheck)
     set_tests_properties(FlyCamCheck PROPERTIES TIMEOUT 30 LABELS integration)
 
+    add_executable(CameraMatrixCheck tests/CameraMatrixCheck.cpp)
+    target_include_directories(CameraMatrixCheck PRIVATE src/Utilities)
+    target_link_libraries(CameraMatrixCheck PRIVATE Utilities)
+    add_test(NAME CameraMatrixCheck COMMAND CameraMatrixCheck)
+    set_tests_properties(CameraMatrixCheck PROPERTIES TIMEOUT 30 LABELS integration)
+
     add_executable(WaterFlowCheck tests/WaterFlowCheck.cpp src/WaterFlow.cpp)
     target_include_directories(WaterFlowCheck PRIVATE src)
     target_link_libraries(WaterFlowCheck PRIVATE project_options)

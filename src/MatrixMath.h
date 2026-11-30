@@ -2,7 +2,18 @@
      File:        MatrixMath.h
 
      Comment:     Tiny column-major 4x4 helpers (the layout used by
-                  glLoadMatrixf / glGetFloatv) for the lighting code.
+                  glLoadMatrixf / glGetFloatv and by GLSL's mat4).
+
+                  The cameras build their matrices here (step 1 of the
+                  move to Vulkan, docs/adr/0022) instead of asking OpenGL's
+                  matrix stack (gluPerspective, gluLookAt, glOrtho):
+                  Vulkan has no matrix stack, so a matrix must be plain
+                  data the program owns and hands to a shader. No OpenGL
+                  here; tests/CameraMatrixCheck.cpp checks what each
+                  matrix does to points.
+
+                  Column major: element (row r, column c) is m[c * 4 + r],
+                  so the translation is m[12], m[13], m[14].
 
 *************************************************************************/
 #pragma once
@@ -76,4 +87,118 @@ inline bool invert(const float m[16], float out[16])
     for (int i = 0; i < 16; ++i)
         out[i] = inv[i] * invDet;
     return true;
+}
+
+// ---------------------------------------------------------------------
+// Camera matrices. Each one takes a point from one space to the next:
+//   world --view--> eye (camera at the origin, looking down -z, +y up)
+//   eye --projection--> clip (OpenGL: x, y, z in -1..1 after dividing by w)
+// ---------------------------------------------------------------------
+
+// What a camera hands to whoever draws: both matrices of one view.
+struct CameraMatrices
+{
+    float projection[16];
+    float view[16];
+};
+
+// Moves every point by (x, y, z); glTranslatef's matrix.
+inline void translation(float x, float y, float z, float m[16])
+{
+    identity(m);
+    m[12] = x;
+    m[13] = y;
+    m[14] = z;
+}
+
+// Turns every point round the x axis by `degrees`, counter-clockwise looking
+// down the axis towards the origin; glRotatef(degrees, 1, 0, 0)'s matrix.
+inline void rotationX(float degrees, float m[16])
+{
+    const float a = degrees * 3.14159265358979f / 180.0f;
+    const float c = cosf(a), s = sinf(a);
+    identity(m);
+    m[5] = c;
+    m[6] = s;
+    m[9] = -s;
+    m[10] = c;
+}
+
+// A camera at `eye` looking at `center`, with `up` showing which way is up;
+// gluLookAt's matrix. Its rows are the camera's own axes (side, up, back), so
+// it turns the world round the camera, after moving the camera to the origin.
+inline void lookAt(const float eye[3], const float center[3], const float up[3], float m[16])
+{
+    float f[3] = {center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]};
+    float len = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (len > 1e-6f)
+        for (float &v : f)
+            v /= len;
+    // side = forward x up, then up again = side x forward, so the three are
+    // at right angles even when `up` was not quite
+    float s[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2],
+                  f[0] * up[1] - f[1] * up[0]};
+    len = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    if (len > 1e-6f)
+        for (float &v : s)
+            v /= len;
+    const float u[3] = {s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2],
+                        s[0] * f[1] - s[1] * f[0]};
+
+    identity(m);
+    m[0] = s[0];
+    m[4] = s[1];
+    m[8] = s[2];
+    m[1] = u[0];
+    m[5] = u[1];
+    m[9] = u[2];
+    m[2] = -f[0];
+    m[6] = -f[1];
+    m[10] = -f[2];
+    m[12] = -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]);
+    m[13] = -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]);
+    m[14] = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2];
+}
+
+// A box seen straight on: x l..r, y b..t and the distances n..f in front of
+// the camera go to -1..1; glOrtho's matrix. Nothing shrinks with distance.
+inline void ortho(float l, float r, float b, float t, float n, float f, float m[16])
+{
+    identity(m);
+    m[0] = 2.0f / (r - l);
+    m[5] = 2.0f / (t - b);
+    m[10] = -2.0f / (f - n);
+    m[12] = -(r + l) / (r - l);
+    m[13] = -(t + b) / (t - b);
+    m[14] = -(f + n) / (f - n);
+}
+
+// A camera that sees `fovYDegrees` from the bottom of the picture to the top,
+// `aspect` = width / height, from `zNear` to `zFar` in front of it;
+// gluPerspective's matrix. It copies the distance in front (-z) into w, so
+// dividing by w later makes far things smaller: that division is the
+// perspective.
+inline void perspective(float fovYDegrees, float aspect, float zNear, float zFar, float m[16])
+{
+    const float f = 1.0f / tanf(fovYDegrees * 3.14159265358979f / 360.0f);
+    for (int i = 0; i < 16; ++i)
+        m[i] = 0.0f;
+    m[0] = f / aspect;
+    m[5] = f;
+    m[10] = (zFar + zNear) / (zNear - zFar);
+    m[11] = -1.0f;
+    m[14] = 2.0f * zFar * zNear / (zNear - zFar);
+}
+
+// The same picture for Vulkan: its clip space has y pointing down the
+// screen and depth 0..1 where OpenGL has y up and -1..1. Multiplying an
+// OpenGL projection by this flips y and squeezes z into the upper half.
+inline void vulkanFromOpenGL(const float glProjection[16], float out[16])
+{
+    float fix[16];
+    identity(fix);
+    fix[5] = -1.0f; // y' = -y
+    fix[10] = 0.5f; // z' = z / 2 + w / 2
+    fix[14] = 0.5f;
+    multiply(fix, glProjection, out);
 }

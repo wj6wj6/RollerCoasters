@@ -375,42 +375,6 @@ float dot3(const float a[3], const float b[3])
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-void lookAt(const float eye[3], const float center[3], const float up[3], float m[16])
-{
-    float f[3] = {center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]};
-    normalize3(f);
-    float s[3];
-    cross3(f, up, s);
-    normalize3(s);
-    float u[3];
-    cross3(s, f, u);
-
-    identity(m);
-    m[0] = s[0];
-    m[4] = s[1];
-    m[8] = s[2];
-    m[1] = u[0];
-    m[5] = u[1];
-    m[9] = u[2];
-    m[2] = -f[0];
-    m[6] = -f[1];
-    m[10] = -f[2];
-    m[12] = -dot3(s, eye);
-    m[13] = -dot3(u, eye);
-    m[14] = dot3(f, eye);
-}
-
-void ortho(float l, float r, float b, float t, float n, float f, float m[16])
-{
-    identity(m);
-    m[0] = 2.0f / (r - l);
-    m[5] = 2.0f / (t - b);
-    m[10] = -2.0f / (f - n);
-    m[12] = -(r + l) / (r - l);
-    m[13] = -(t + b) / (t - b);
-    m[14] = -(f + n) / (f - n);
-}
-
 float clamp01(float x)
 {
     return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);

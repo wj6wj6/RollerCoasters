@@ -52,6 +52,7 @@
 
 #include "3DUtils.h"
 #include "Input.H"
+#include "../MatrixMath.h"
 #include <chrono>
 
 //***************************************************************************
@@ -176,6 +177,9 @@ class ArcBallCam
     // (for example, if there is a pick matrix), so we give the option
     // of not doing the load identity
     void setProjection(bool doClear = true);
+    // The same camera as plain matrices, for code that hands them to a
+    // shader itself (no OpenGL here).
+    void matrices(CameraMatrices &out) const;
 
     // Reset to a basic configuration
     void reset();
@@ -185,9 +189,6 @@ class ArcBallCam
     // Simplified user interface
     //
     //*********************************************************************
-    // multiply matrix ontop of stack
-    void multMatrix();
-
     // call this when the mouse goes down
     void down(const float x, const float y);
 

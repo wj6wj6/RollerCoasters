@@ -16,7 +16,7 @@
 - 錯誤：`smoke -Only usage-bad-camera`（未知的相機名稱回 2）。
 - 不同軌道位置：`smoke -Only cameras-chase` 另拍水晶隧道（`--u 18`）、礦坑隧道（`--u 38`）與海上棧橋（`--u 48`）；其他位置用 `screenshot -Name chase-x -AppArgs '--camera','chase','--u','<值>'`。
 - 取景數學：`ChaseRigCheck`。
-- 拖曳、觸控板、輸入法、切換相機時的接續沒有 CLI，只能手動檢查；相機數學另有 `GestureMotionCheck`、`FlyCamCheck`、`HeadLookCheck`、`TwoFingerGestureCheck`、`EditKeysCheck`。
+- 拖曳、觸控板、輸入法、切換相機時的接續沒有 CLI，只能手動檢查；相機數學另有 `CameraMatrixCheck`（各相機的投影與視角矩陣）、`GestureMotionCheck`、`FlyCamCheck`、`HeadLookCheck`、`TwoFingerGestureCheck`、`EditKeysCheck`。
 
 ## 容易騙過檢查的假象
 

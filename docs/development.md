@@ -98,6 +98,7 @@ tests/linux/win32-syntax.sh
 
 - `WaterWavesCheck`：海面波浪模式（`WaterWaves`）：模式輪替、atlas 切成影格與三軸重複的三線性取樣（與 GL 一致）、repo 內高度圖的影格數、無縫與循環、三層疊加後的波高與平均；波動方程網格的穩定條件、石頭只壓下落點、波前以約 c 的速度擴散且是圓的、漣漪會衰減且長時間不發散、網格跟著鏡頭整格移動時漣漪留在世界原處、跳太遠時清空；列車衝入／衝出海面、貼水面尾流、停著或在深水不擾動、瞬移不算；雨滴數量與範圍；視線與海面的交點。在 repo 根目錄執行（讀 `assets/heightmaps/waves.png`）。
 - `GestureMotionCheck`：正式 `platform::` event loop／timer（`PlatformLoop.cpp`）與 `ArcBallCam`，以 `InputEvent` 送入事件，涵蓋手勢平滑度、總旋轉量、重設、水平線、縮放、俯仰限制、觸控板細小位移立即套用、空白處拖曳旋轉、旋轉與縮放同時作用及拖曳中縮放。
+- `CameraMatrixCheck`：相機矩陣（`src/MatrixMath.h`，Vulkan 搬遷步驟 1）以「點落在哪裡」檢查而不是比對公式：perspective 的近、遠平面是深度 -1、1，視野上下緣是 y ±1、寬是高的 aspect 倍、w 是前方距離；lookAt 把眼睛放到原點、看的點放到正前方（-z）、上仍是上、斜的 up 會被扶正、三軸互相垂直且長度 1；ortho 的盒子角落是 -1..1、遠近不縮放、遠平面在相機後方時深度反過來（Top 視角）；rotationX、translation 與 glRotatef、glTranslatef 相同，`multiply(a, b)` 先做 b；Vulkan 形式 y 翻轉、深度 0..1。正式的 World（`ArcBallCam`）相機：環繞中心在正前方相機距離處、在畫面中央、view 只旋轉不縮放；Fly（`FlyCam`）相機：眼睛在原點、面向的方向在正前方、天空朝上、視野到畫面上緣。
 - `FlyCamCheck`：正式 `platform::` event loop／timer 與 `FlyCam`，以 `InputEvent` 送入事件，涵蓋由 World 視圖矩陣接續、視角差補償、WASD／空白鍵／Shift／QE 依實際時間移動與放開即停、Ctrl 加速、方向鍵轉向與俯仰限制、拖曳看、滑鼠看、滾輪調速、觸控板捲動／捏合／平移、速度按鍵與失去焦點時停止、地面（含 `setGround()` 降低與升高後不跳動）與場景範圍限制、視野設定與上下限，以及 `lookAt()` 走短邊平滑轉向且使用者轉頭時立即讓出。
 - `WaterFlowCheck`：水流規則（`src/WaterFlow.*`）：平地擴散 7 格、方向權重（999、落差在鄰格下方為 0、4 格內最短路徑）、只往最近落差流、超出 4 格時平均擴散、繞牆搜尋、落地後從水位 1 重新擴散、大海吸收。
 - `FrustumCheck`：分塊剔除用的視錐判斷（`src/Frustum.*`）：透視視角前方的盒子看得到，後方、遠平面外、側邊外的看不到，跨過邊界的仍算看得到；正交（陰影 pass）視角移動後跟著移動。

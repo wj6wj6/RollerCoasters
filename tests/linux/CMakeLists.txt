@@ -70,6 +70,7 @@ endfunction()
 
 check(GestureMotionCheck LIBS Utilities)
 check(FlyCamCheck LIBS Utilities)
+check(CameraMatrixCheck LIBS Utilities)
 check(WaterFlowCheck SOURCES src/WaterFlow.cpp)
 check(WaterWavesCheck TIMEOUT 60 SOURCES src/WaterWaves.cpp LIBS Utilities)
 set_tests_properties(WaterWavesCheck PROPERTIES WORKING_DIRECTORY "${ROOT}")

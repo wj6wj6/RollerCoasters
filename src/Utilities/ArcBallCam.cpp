@@ -55,7 +55,6 @@
 #include <windows.h>
 
 #include <GL/GL.h>
-#include <GL/GLU.h>
 
 #include "Platform.H"
 
@@ -281,26 +280,41 @@ void ArcBallCam::setup(Viewport *_wind, float _fieldOfView, float _eyeZ, float _
 void ArcBallCam::setProjection(bool doClear)
 //==========================================================================
 {
+    // The matrices are worked out here (matrices()); OpenGL only takes them.
+    CameraMatrices camera;
+    matrices(camera);
     glMatrixMode(GL_PROJECTION);
     if (doClear)
         glLoadIdentity();
+    glMultMatrixf(camera.projection);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(camera.view);
+}
 
+//**************************************************************************
+//
+// * The camera's projection and view, as plain numbers
+//==========================================================================
+void ArcBallCam::matrices(CameraMatrices &out) const
+//==========================================================================
+{
     // Compute the aspect ratio so we don't distort things
-    double aspect = ((double)wind->viewWidth()) / ((double)wind->viewHeight());
+    const float aspect =
+        static_cast<float>(wind->viewWidth()) / static_cast<float>(wind->viewHeight());
     // The far plane follows the camera out, so zoomed all the way out the far
     // side of the island and the sea round it are still drawn; the near
     // plane moves out with it to keep the depth buffer precise.
-    const double distance = eyeZ > 1.0f ? eyeZ : 1.0;
-    const double nearPlane = distance * 0.005 > 0.1 ? distance * 0.005 : 0.1;
-    gluPerspective(fieldOfView, aspect, nearPlane, distance + 2000.0);
+    const float distance = eyeZ > 1.0f ? eyeZ : 1.0f;
+    const float nearPlane = distance * 0.005f > 0.1f ? distance * 0.005f : 0.1f;
+    perspective(fieldOfView, aspect, nearPlane, distance + 2000.0f, out.projection);
 
-    // Put the camera where we want it to be
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
-
-    // Use the transformation in the ArcBall
-    glTranslatef(-eyeX, -eyeY, -eyeZ);
-    multMatrix();
+    // The view: first the ball's turn (round the point it orbits), then back
+    // off to the eye: view = move(-eye) * turn.
+    HMatrix turn;
+    getMatrix(turn);
+    float back[16];
+    translation(-eyeX, -eyeY, -eyeZ, back);
+    multiply(back, asGlMatrix(turn), out.view);
 }
 
 //**************************************************************************
@@ -419,18 +433,6 @@ void ArcBallCam::getMatrix(HMatrix m) const
     Quat qAll = now * start;
     qAll = qAll.conjugate(); // since Ken does everything transposed
     qAll.toMatrix(m);
-}
-
-//**************************************************************************
-//
-// * a simplified interface - so you never see the insides of arcball
-//==========================================================================
-void ArcBallCam::multMatrix()
-//==========================================================================
-{
-    HMatrix m;
-    getMatrix(m);
-    glMultMatrixf((float *)m);
 }
 
 //**************************************************************************

@@ -11,7 +11,6 @@
 #include <windows.h>
 
 #include <GL/GL.h>
-#include <GL/GLU.h>
 
 #include "Platform.H"
 
@@ -462,15 +461,26 @@ int FlyCam::handle(const InputEvent &event)
 
 void FlyCam::setProjection(bool doClear) const
 {
+    // The matrices are worked out in matrices(); OpenGL only takes them.
+    CameraMatrices camera;
+    matrices(camera);
     glMatrixMode(GL_PROJECTION);
     if (doClear)
         glLoadIdentity();
-    const double aspect = (double)wind->viewWidth() / (double)wind->viewHeight();
-    gluPerspective(fieldOfView, aspect, .1, 3000);
-
+    glMultMatrixf(camera.projection);
     glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
+    glLoadMatrixf(camera.view);
+}
+
+void FlyCam::matrices(CameraMatrices &out) const
+{
+    const float aspect =
+        static_cast<float>(wind->viewWidth()) / static_cast<float>(wind->viewHeight());
+    perspective(fieldOfView, aspect, 0.1f, 3000.0f, out.projection);
     float fx, fy, fz;
     forward(fx, fy, fz);
-    gluLookAt(eyeX, eyeY, eyeZ, eyeX + fx, eyeY + fy, eyeZ + fz, 0, 1, 0);
+    const float eye[3] = {eyeX, eyeY, eyeZ};
+    const float center[3] = {eyeX + fx, eyeY + fy, eyeZ + fz};
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    ::lookAt(eye, center, up, out.view); // MatrixMath.h, not FlyCam::lookAt (turn towards)
 }
