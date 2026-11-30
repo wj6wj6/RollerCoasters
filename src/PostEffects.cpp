@@ -805,6 +805,12 @@ const char *kWaterFragmentTail = R"GLSL(
         vec4 hit = traceReflection(waterView, reflect(normalize(waterView), nView), viewRot * plane);
         refl = mix(refl, hit.rgb, hit.a);
     }
+    // What water mirrors is a little darker and bluer than the thing itself,
+    // and its brightest parts (white clouds, the pale band of the horizon)
+    // are held down, so the mirrored sky stays a gentle part of the water
+    // as in the reference pictures, not patches of hard white on it.
+    float reflLum = dot(refl, vec3(0.2126, 0.7152, 0.0722));
+    refl = refl * vec3(0.84, 0.9, 0.96) / (1.0 + 0.5 * max(reflLum - 0.45, 0.0));
     // Fresnel (Schlick): a mirror at grazing angles, clear looking straight down.
     // (the water on land a little more of a mirror at middle angles, so the
     // trees and the sky stand out in a still pond as they do)
@@ -827,8 +833,12 @@ const char *kWaterFragmentTail = R"GLSL(
     // takes a broad warm glow, so the light fades out through orange into
     // the sea instead of dropping from white to grey.
     float low = uIsland == 0 ? 1.0 - smoothstep(0.08, 0.45, Ls.y) : 0.0;
-    float spec = pow(nh, mix(1400.0, 600.0, low)) * mix(70.0, 12.0, low) +
-                 pow(nh, mix(140.0, 70.0, low)) * 0.45;
+    // The glint is mild, as in the user's reference picture of a pond: a
+    // soft warm core with a wide glow round it (the bloom does the rest),
+    // not a cluster of hard white sparks where every facet that faces the
+    // sun flashes (a core to the power 1400 at 70 times the light did).
+    float spec = pow(nh, mix(500.0, 400.0, low)) * mix(9.0, 6.0, low) +
+                 pow(nh, mix(60.0, 40.0, low)) * 0.35;
     vec3 warmPath = vec3(0.0);
     if (low > 0.001) {
         vec2 sp1 = mat2(0.84, 0.54, -0.54, 0.84) * (P.xz * 1.6) + vec2(uTime * 0.9, -uTime * 0.6);
@@ -843,8 +853,12 @@ const char *kWaterFragmentTail = R"GLSL(
     // (hardly any on the bend over an edge and down a fall, where the
     // midday sun would make a white band across the water)
     float glints = uIsland != 0 ? mix(0.1, 1.0, smoothstep(0.93, 0.995, faceN.y)) : 1.0;
-    vec3 glintColour = uLightColor * mix(vec3(1.0), vec3(1.0, 0.78, 0.5), low);
-    col += (glintColour * spec + warmPath) * shadow * (0.15 + fresnel) * glints;
+    vec3 glintColour = uLightColor * mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.78, 0.5), low);
+    vec3 glint = glintColour * spec * shadow * (0.15 + fresnel) * glints;
+    // (a soft shoulder, so even the brightest of it stays a warm glow and
+    // does not clip to a hard white)
+    glint /= 1.0 + 0.45 * glint;
+    col += glint + warmPath * shadow * (0.15 + fresnel) * glints;
 
     // Porous lacy shore swash (surging in and draining back in lockstep with
     // each incoming coastal roller instead of vanishing at the boundary),
