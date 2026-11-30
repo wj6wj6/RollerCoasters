@@ -1,4 +1,4 @@
-# ADR 0021：Vulkan 與 OpenGL 並存，逐步搬遷
+# ADR 0022：Vulkan 與 OpenGL 並存，逐步搬遷
 
 日期：2026-11-30
 狀態：採用

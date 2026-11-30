@@ -1,7 +1,7 @@
 /************************************************************************
      File:        VulkanProbe.h
 
-     Comment:     Step 0 of the move to Vulkan (docs/adr/0021): find
+     Comment:     Step 0 of the move to Vulkan (docs/adr/0022): find
                   Vulkan on this computer and list the graphics cards it
                   offers, without opening a window.
 

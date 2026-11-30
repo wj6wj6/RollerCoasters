@@ -9,7 +9,7 @@
 - F3 切換效能畫面（見 [performance.md](performance.md)），開著時取代左上角按鍵提示；F1 連它一起隱藏。
 - F11 切換全螢幕（視窗所在的螢幕、原生解析度），再按一次回到原本的視窗位置與大小（原本最大化的話仍最大化）；`Lighting` 有同一個 `Fullscreen` 開關。
 - Esc 選單：`Back to Ride`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Grand Tour`、`Quit to Title`；子畫面各有 `Done`，Esc 回上一層。
-- `--renderer vulkan`（Vulkan 搬遷步驟 0，[ADR 0021](../../../../../docs/adr/0021-vulkan-alongside-opengl.md)）：不開視窗，印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen` 標出 renderer 會用的那張，然後結束；找到能用的卡結束碼 0，否則 1。沒有 `--renderer` 或 `--renderer opengl` 照常用 OpenGL。
+- `--renderer vulkan`（Vulkan 搬遷步驟 0，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：不開視窗，印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen` 標出 renderer 會用的那張，然後結束；找到能用的卡結束碼 0，否則 1。沒有 `--renderer` 或 `--renderer opengl` 照常用 OpenGL。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
 ## 怎麼到達

@@ -115,7 +115,7 @@ int main(int argc, char **argv)
     }
     if (options.renderer == AppControl::Renderer::Vulkan)
     {
-        // Step 0 of the move to Vulkan (docs/adr/0021): find Vulkan and the
+        // Step 0 of the move to Vulkan (docs/adr/0022): find Vulkan and the
         // card it would draw with. Drawing comes with step 2.
         const VulkanProbe::Report report = VulkanProbe::probe();
         VulkanProbe::print(report, stdout);
