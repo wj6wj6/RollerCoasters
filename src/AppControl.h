@@ -14,6 +14,11 @@
                                          write where their time went
                                          (PerfStats::report)
 
+                    --renderer vulkan    list the graphics cards Vulkan
+                                         offers and the one it would use
+                                         (VulkanProbe.h); OpenGL draws
+                                         until the Vulkan renderer can
+
                   plus options that set up the scene first (--track,
                   --camera, --scenery, --time, ...; see usage()).
 
@@ -68,6 +73,14 @@ enum class Menu
     Controls
 };
 
+// Which graphics API draws (--renderer). OpenGL until Vulkan catches up
+// (docs/adr/0021); for now Vulkan only lists the cards.
+enum class Renderer
+{
+    OpenGL,
+    Vulkan
+};
+
 // An on/off switch in the menu: left as the program starts it, or set.
 enum class Switch
 {
@@ -79,6 +92,7 @@ enum class Switch
 struct Options
 {
     Mode mode = Mode::Gui;
+    Renderer renderer = Renderer::OpenGL;
     std::string output;      // --screenshot: the PNG to write; --benchmark: the report
     std::string track;       // --track: a track file to load instead of the Grand Tour
     std::string texturePack; // --pack: a texture pack (.zip or folder)

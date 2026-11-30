@@ -128,6 +128,15 @@ int main()
               options.menu == AppControl::Menu::Track,
           "--menu opens a game menu screen for the screenshot");
     check(refused({"--menu", "inventory"}), "an unknown menu screen is refused");
+    check(parses({"--track", "t.txt"}, options, error) &&
+              options.renderer == AppControl::Renderer::OpenGL,
+          "OpenGL draws unless told");
+    check(parses({"--renderer", "vulkan"}, options, error) &&
+              options.renderer == AppControl::Renderer::Vulkan &&
+              parses({"--renderer", "opengl"}, options, error) &&
+              options.renderer == AppControl::Renderer::OpenGL,
+          "--renderer picks OpenGL or Vulkan");
+    check(refused({"--renderer", "directx"}), "an unknown renderer is refused");
     check(refused({"--frobnicate"}), "an unknown option is refused");
     check(refused({"stray"}), "a stray argument is refused");
     check(refused({"--screenshot"}), "an option without its value is refused");

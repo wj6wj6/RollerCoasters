@@ -32,6 +32,13 @@ add_library(glad STATIC "${ROOT}/include/glad4.6/src/glad.c")
 target_include_directories(glad SYSTEM PUBLIC "${ROOT}/include/glad4.6/include")
 target_link_libraries(glad PUBLIC ${CMAKE_DL_LIBS})
 
+# Vulkan through volk, as on Windows; volk opens libvulkan.so.1 at run time.
+add_library(volk STATIC "${ROOT}/include/volk-1.4.341/volk.c")
+target_include_directories(volk SYSTEM PUBLIC "${ROOT}/include/volk-1.4.341"
+    "${ROOT}/include/vulkan-headers-1.4.341/include")
+target_compile_definitions(volk PUBLIC VK_NO_PROTOTYPES)
+target_link_libraries(volk PUBLIC ${CMAKE_DL_LIBS})
+
 file(WRITE "${CMAKE_BINARY_DIR}/stb_image.c"
     "#define STB_IMAGE_IMPLEMENTATION\n#define STBI_ONLY_PNG\n#define STBI_NO_STDIO\n"
     "#include <stb_image.h>\n")
@@ -46,14 +53,15 @@ target_include_directories(Utilities SYSTEM PUBLIC "${ROOT}/include/glfw-3.4/inc
 target_link_libraries(Utilities PUBLIC project_options opengl stb_image)
 
 enable_testing()
-# check(<name> [TIMEOUT s] [GUI] SOURCES <files relative to the repo> LIBS <targets>)
+# check(<name> [TIMEOUT s] [GUI] SOURCES <files relative to the repo> LIBS <targets>
+#       [ARGS <command line>])
 function(check name)
-    cmake_parse_arguments(CHECK "GUI" "TIMEOUT" "SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(CHECK "GUI" "TIMEOUT" "SOURCES;LIBS;ARGS" ${ARGN})
     list(TRANSFORM CHECK_SOURCES PREPEND "${ROOT}/")
     add_executable(${name} "${ROOT}/tests/${name}.cpp" ${CHECK_SOURCES})
     target_include_directories(${name} PRIVATE "${ROOT}/src")
     target_link_libraries(${name} PRIVATE project_options ${CHECK_LIBS})
-    add_test(NAME ${name} COMMAND ${name})
+    add_test(NAME ${name} COMMAND ${name} ${CHECK_ARGS})
     if(NOT CHECK_TIMEOUT)
         set(CHECK_TIMEOUT 30)
     endif()
@@ -87,6 +95,9 @@ check(FoldersCheck SOURCES src/Folders.cpp)
 check(GlfwInputCheck LIBS Utilities)
 check(WindowsKeyCheck)
 check(FrustumCheck SOURCES src/Frustum.cpp LIBS glad)
+# lavapipe (mesa-vulkan-drivers, install-packages.sh) is the card here, so the
+# real probe must find one.
+check(VulkanProbeCheck SOURCES src/VulkanProbe.cpp LIBS volk ARGS --require-loader)
 check(ChaseRigCheck SOURCES src/ChaseRig.cpp)
 check(MobsCheck SOURCES src/Mobs.cpp src/PixelArt.cpp LIBS glad)
 check(TexturePackCheck
@@ -116,4 +127,4 @@ list(FILTER app_sources EXCLUDE REGEX "/(main|TrainView|TrainWindow|TouchpadGest
 add_library(AppObjects OBJECT ${app_sources})
 target_include_directories(AppObjects PRIVATE "${ROOT}/src")
 target_include_directories(AppObjects SYSTEM PRIVATE "${ROOT}/include/glm-0.9.8.5/glm")
-target_link_libraries(AppObjects PRIVATE project_options Utilities glad)
+target_link_libraries(AppObjects PRIVATE project_options Utilities glad volk)

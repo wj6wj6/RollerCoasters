@@ -17,5 +17,7 @@ find src tests -maxdepth 2 -name '*.cpp' -not -path 'tests/linux/*' | sort |
             -D__STDC_WANT_SECURE_LIB__=1 -include stdio.h \
             -Iinclude -Iinclude/glad4.6/include -isystem include/glm-0.9.8.5/glm \
             -isystem include/glfw-3.4/include -isystem include/stb-2.30 \
+            -isystem include/volk-1.4.341 -isystem include/vulkan-headers-1.4.341/include \
+            -DVK_NO_PROTOTYPES \
             -Isrc -Isrc/Utilities "{}" || { echo "FAIL: {}"; exit 255; }'
 echo "PASS: Win32 syntax of src/ and tests/ with MinGW-w64"

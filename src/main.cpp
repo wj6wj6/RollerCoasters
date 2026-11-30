@@ -22,6 +22,7 @@
 #include "AppControl.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "VulkanProbe.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -111,6 +112,16 @@ int main(int argc, char **argv)
     {
         printf("%s", AppControl::usage());
         return AppControl::kPass;
+    }
+    if (options.renderer == AppControl::Renderer::Vulkan)
+    {
+        // Step 0 of the move to Vulkan (docs/adr/0021): find Vulkan and the
+        // card it would draw with. Drawing comes with step 2.
+        const VulkanProbe::Report report = VulkanProbe::probe();
+        VulkanProbe::print(report, stdout);
+        printf("The Vulkan renderer draws nothing yet; leave out --renderer to play with "
+               "OpenGL.\n");
+        return report.chosen >= 0 ? AppControl::kPass : AppControl::kFail;
     }
     const bool automated = options.mode != AppControl::Mode::Gui;
     makeAbsolute(options.output);
