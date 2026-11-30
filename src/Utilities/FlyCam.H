@@ -44,6 +44,7 @@
 #include <chrono>
 
 #include "Input.H"
+#include "../MatrixMath.h"
 
 class FlyCam
 {
@@ -112,6 +113,8 @@ class FlyCam
     // Set up the projection and modelview matrices. Pass false to keep a pick
     // matrix already on the projection stack.
     void setProjection(bool doClear = true) const;
+    // The same camera as plain matrices (no OpenGL here).
+    void matrices(CameraMatrices &out) const;
 
     // Release held keys, end any drag, stop the movement timer and any turn.
     void stop();

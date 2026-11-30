@@ -304,11 +304,9 @@ void TrainView::placeFlyCamAtCurrentView()
 void TrainView::placeFlyCamAtWorldView()
 //========================================================================
 {
-    make_current();
-    arcball.setProjection();
-    GLfloat view[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, view);
-    flyCam.setFromViewMatrix(view); // the same field of view: no correction
+    CameraMatrices world;
+    arcball.matrices(world);
+    flyCam.setFromViewMatrix(world.view); // the same field of view: no correction
     damage(1);
 }
 
@@ -1774,15 +1772,34 @@ void TrainView::drawFlyOverlay()
 void TrainView::setProjection()
 //========================================================================
 {
+    // The camera's matrices are worked out as plain numbers (step 1 of the
+    // move to Vulkan, docs/adr/0022); OpenGL only takes them. The projection
+    // is multiplied onto what the caller left there: the identity, or the
+    // pick matrix when picking.
+    CameraMatrices camera;
+    cameraMatrices(camera);
+    glMatrixMode(GL_PROJECTION);
+    glMultMatrixf(camera.projection);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(camera.view);
+}
+
+//************************************************************************
+//
+// * The selected camera's projection and view matrices
+//========================================================================
+void TrainView::cameraMatrices(CameraMatrices &out)
+//========================================================================
+{
     // Compute the aspect ratio (we'll need it)
     float aspect = static_cast<float>(w()) / static_cast<float>(h());
 
     // Check whether we use the world camp
     if (tw->settings.camera == CameraView::World)
-        arcball.setProjection(false);
+        arcball.matrices(out);
     // The free-moving observer camera
     else if (tw->settings.camera == CameraView::Fly)
-        flyCam.setProjection(false);
+        flyCam.matrices(out);
     // Or we use the top cam
     else if (tw->settings.camera == CameraView::Top)
     {
@@ -1805,15 +1822,17 @@ void TrainView::setProjection()
         // The view looks down from y = 230, just under the block clouds
         // (LandWorld draws them from y = 235), which would hide the map;
         // the snow peak and the balloons are lower.
-        glMatrixMode(GL_PROJECTION);
-        glOrtho(-wi, wi, -he, he, 230, -400);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
-        glRotatef(-90, 1, 0, 0);
-        // centred on the scenery, which reaches further to the north-east
+        ortho(-wi, wi, -he, he, 230, -400, out.projection);
+        // Look straight down: turn the world -90 degrees round x, so -y
+        // (down) becomes the -z the camera looks along, after moving the
+        // centre under the camera. Centred on the scenery, which reaches
+        // further to the north-east.
         float centreX, centreZ;
         topViewCentre(centreX, centreZ);
-        glTranslatef(-centreX, 0.0f, -centreZ);
+        float turn[16], move[16];
+        rotationX(-90.0f, turn);
+        translation(-centreX, 0.0f, -centreZ, move);
+        multiply(turn, move, out.view);
     }
     else
     {
@@ -1916,12 +1935,11 @@ void TrainView::setProjection()
                             }
                     }
                 }
-                glMatrixMode(GL_PROJECTION);
-                glLoadIdentity();
-                gluPerspective(m_fieldOfView, aspect, 0.5, 3000.0);
-                glMatrixMode(GL_MODELVIEW);
-                glLoadIdentity();
-                gluLookAt(eye.x, eye.y, eye.z, look.x, look.y, look.z, 0.0, 1.0, 0.0);
+                perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, out.projection);
+                const float from[3] = {eye.x, eye.y, eye.z};
+                const float at[3] = {look.x, look.y, look.z};
+                const float skyUp[3] = {0.0f, 1.0f, 0.0f};
+                lookAt(from, at, skyUp, out.view);
                 return;
             }
             m_chase.reset();
@@ -1934,15 +1952,14 @@ void TrainView::setProjection()
             up = viewUp;
         }
 
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
+        perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, out.projection);
         // tipped down a little: on a climb the rider still sees the land
         // below and not only the sky
-        gluPerspective(m_fieldOfView, aspect, 0.5, 3000.0);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
         const Pnt3f target = eye + forward * 15.0f + up * -3.6f;
-        gluLookAt(eye.x, eye.y, eye.z, target.x, target.y, target.z, up.x, up.y, up.z);
+        const float from[3] = {eye.x, eye.y, eye.z};
+        const float at[3] = {target.x, target.y, target.z};
+        const float riderUp[3] = {up.x, up.y, up.z};
+        lookAt(from, at, riderUp, out.view);
     }
 }
 

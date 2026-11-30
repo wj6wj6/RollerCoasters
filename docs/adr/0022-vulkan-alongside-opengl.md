@@ -20,6 +20,7 @@
   - 與 glad、GLFW 一樣分開建置，不套第一方的警告設定；`VK_NO_PROTOTYPES` 讓 `vulkan.h` 只宣告型別，函式都來自 volk。
 - **選顯卡**：OpenGL 由驅動決定用哪張卡（`main.cpp` 匯出的 `NvOptimusEnablement` 只是請驅動用獨顯）；Vulkan 列出每張卡，由程式選。`VulkanProbe::chooseGpu()`：能畫圖、Vulkan 1.3 以上，獨顯優先於內顯、再優先於 CPU 繪製；同類比記憶體，再同就取先列出的。純函式，由 `VulkanProbeCheck` 測試。
 - **步驟 0**（本 ADR 一起加入）：`--renderer vulkan` 只建立 instance、列出顯卡與會選哪張、validation layer 是否安裝，然後結束，不開視窗。
+- **步驟 1：相機矩陣自己算**（仍是 OpenGL）：`MatrixMath.h` 的 `perspective`、`lookAt`、`ortho`、`translation`、`rotationX` 取代 `gluPerspective`、`gluLookAt`、`glOrtho`、`glRotatef`、`glTranslatef`；每種相機（`ArcBallCam::matrices()`、`FlyCam::matrices()`、`TrainView::cameraMatrices()` 的 Top、Train、Chase）產生一組 `CameraMatrices`，OpenGL 只用 `glMultMatrixf`／`glLoadMatrixf` 載入。Vulkan 沒有矩陣堆疊，矩陣必須是程式自己的資料；`vulkanFromOpenGL()` 先備好 Vulkan 的裁切空間（y 向下、深度 0..1）。讀回 GL 矩陣的地方（`Frustum::current()`、光影、編輯）先不動，數值和以前一樣；2D 介面的 `glOrtho` 留到搬介面的步驟 4。
 - **Shader 編譯器延後**：`glslc`（GLSL 轉 SPIR-V）等第一個 Vulkan shader 出現（步驟 4）才加進 `tools.json`，現在加進來沒有東西可以編。
 
 ## 驗證

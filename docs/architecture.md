@@ -137,7 +137,7 @@ flowchart LR
 | `src/Ui/Gui.h/.cpp` | 方塊遊戲風的即時模式介面：每幀呼叫 `button()`、`toggle()`、`cycle()`、`slider()`、`list()` 同時畫出元件並回報是否被使用；滑鼠以 `feed()` 在幀之間送入（按下即觸發），`feed()` 回報介面是否吃掉事件；GUI 縮放照方塊遊戲的 Auto（至少留 320 x 240 單位）。不需 OpenGL，由 `GuiCheck` 測試。見 [ADR 0009](adr/0009-own-block-game-style-ui.md)。 |
 | `src/Ui/PixelFont.h/.cpp`、`UiAtlas.h/.cpp` | 自己畫的 ASCII 像素字型（最寬 5、高 7 加一行下伸）與元件貼圖（按鈕三態、滑桿槽、面板、快捷欄格子、快捷欄圖示），合成一張 256 x 256 atlas，以九宮格伸縮。 |
 | `src/Ui/GuiGl.h/.cpp` | 上傳 atlas（nearest 取樣）並以像素座標畫出 `Gui` 的 quads；GL context 重建時 `forget()`。載入畫面、選單與快捷欄都由它畫。 |
-| `src/TrainView.H/.cpp` | OpenGL 畫面：相機投影、場景繪製、控制點選取與編輯、滑鼠鎖定、觸控板與滾輪訊息；狀態文字交給 `GameMenu` 畫在快捷欄上方。 |
+| `src/TrainView.H/.cpp` | OpenGL 畫面：相機投影（`cameraMatrices()` 依選的相機算出矩陣，`setProjection()` 交給 OpenGL）、場景繪製、控制點選取與編輯、滑鼠鎖定、觸控板與滾輪訊息；狀態文字交給 `GameMenu` 畫在快捷欄上方。 |
 | `src/TrainViewEffects.cpp` | 把 `SceneSettings` 的光影設定轉成 `LightingFrame`，並呼叫 `renderAdvancedFrame()`。 |
 | `src/AdvancedLighting.h/.cpp` | 跟著鏡頭的兩層 shadow map（鏡頭附近 150 單位的細圖、外圍 600 單位的粗圖，交界處混合）、GLSL 逐像素光照、日夜與頭燈。 |
 | `src/PostEffects.h/.cpp` | 浮點 frame buffer 與後製：天空、水面（含 `WorldShape::inland()` 海岸線 SDF 碎浪、泡沫網與高俯視角高光）與 SSR、雨與濕地反射、SSAO、Bloom、god rays、ACES。海岸地圖（`buildCoastSdf()`，256x256）紅色是離岸距離，綠色是海岸面向外海的程度（40 單位內最遠的離岸距離）：捲浪只在開闊的海岸、離岸 18 單位內，峽谷與內灣的水較平靜、反光依 Fresnel。水下光柱每幀先把 `waterShaftField()` 在八個深度畫成兩張圖（攝影機附近 400x400），光柱每一步只讀圖。 |
@@ -146,7 +146,7 @@ flowchart LR
 | `src/SkyHorizon.h` | 地平線的天空顏色（日出、日落時朝太陽橘金、背對太陽淡玫瑰色，加上太陽周圍的光暈；`skyGradient()` 讓地平線到天頂的中段在黃昏時褪色成淡金到灰藍，不會混成紫紅），由天空、水面與光照三個 shader 共用：遠處的海與島淡進同一方向的天空，不會在地平線切出一條線。 |
 | `src/UnderwaterOptics.h` | 海面 Gerstner 波、水下折射、Jacobian 焦散、光束場與水色常數，由海面、光照、光束與水下霧四個 shader 共用。 |
 | `src/LandWaterMotion.h` | 島上的水怎麼動（水面輕微起伏、落水處攪動、瀑布朝空氣的面輕微擺動），光照 shader 與水面 shader 共用，依 `LandWorld` 寫在頂點上的標記。 |
-| `src/MatrixMath.h` | 光影程式用的 column-major 4×4 矩陣輔助函式。 |
+| `src/MatrixMath.h` | column-major 4×4 矩陣：乘法、反矩陣，以及相機用的 `perspective`、`lookAt`、`ortho`、`translation`、`rotationX` 與 `vulkanFromOpenGL`（Vulkan 的 y 向下、深度 0..1）；`CameraMatrices` 是一個視角的 projection 與 view。不用 OpenGL，由 `CameraMatrixCheck` 測試。光影的陰影相機也用這裡的 `lookAt`／`ortho`。 |
 | `src/Track.H/.cpp` | 控制點容器、三種樣條的位置與切線、`trainU`、軌道文字檔讀寫。 |
 | `src/ControlPoint.H/.cpp` | 控制點位置、方向向量與標記繪製。 |
 | `src/TrackRenderer.H/.cpp` | 鐵軌與枕木繪製、累積弧長表、`makeTrackFrame()`。`TrackMesh` 把枕木、鐵墊板與道釘、鐵軌（軌頭、軌腰、軌底的斷面沿曲線掃出）算成世界座標的頂點，只在控制點位置或樣條改變時重算；`TrackRenderer` 放進一個 vertex buffer，每個 pass（shadow map、倒影、主場景）都畫同一份。見 [ADR 0016](adr/0016-track-vertex-buffer.md)。鐵軌的取樣點來自 `TrackSampling`，開關改變時也重算；`drawSamples()` 畫出取樣點（`Track` > `Samples`）。 |
@@ -177,8 +177,8 @@ flowchart LR
 | `src/Utilities/Input.H` | 自己的輸入事件 `InputEvent`、`Key::`／`Mod::`／`Mouse::` 常數，以及相機用的 `Viewport` 介面。 |
 | `src/Utilities/GlfwInput.H/.cpp` | 把 GLFW 的按鍵（依實體位置）、滑鼠鍵、游標、滾輪與焦點 callback 轉成 `InputEvent`，自己記錄按住的鍵與雙擊；由 `GlfwInputCheck` 測試。 |
 | `src/Utilities/Platform.H`、`PlatformLoop.cpp` | 計時器與事件迴圈（`platform::addTimeout()`、`processPending()`、`wait()` 等）：自己的 timer 清單，事件由 `setEventPump()` 設定的 GLFW pump 取得。見 [ADR 0008](adr/0008-own-input-and-timer-layer.md)。 |
-| `src/Utilities/ArcBallCam.*` | World 相機；以 `platform::` timer 分攤滾輪縮放。 |
-| `src/Utilities/FlyCam.*` | Fly 觀察者相機。 |
+| `src/Utilities/ArcBallCam.*` | World 相機；以 `platform::` timer 分攤滾輪縮放。`matrices()` 算出 projection 與 view（`setProjection()` 只把它們交給 OpenGL）。 |
+| `src/Utilities/FlyCam.*` | Fly 觀察者相機；`matrices()` 算出 projection 與 view。 |
 | `src/Utilities/HeadLook.*` | Train 相機相對於列車的轉頭。 |
 | `src/Utilities/Pnt3f.*`、`3DUtils.*` | 三維向量型別與 OpenGL 輔助函式（課程原始碼）。 |
 
