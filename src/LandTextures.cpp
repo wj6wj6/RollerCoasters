@@ -322,15 +322,26 @@ Image makeSand(int r, int g, int b, unsigned int seed)
     return p;
 }
 
+// Snow: a cool white with some life in it, so a mountain of it is not
+// a stack of white plastic blocks: soft drifts, faint ripples the wind
+// left across it (a little bluer in their hollows) and a few grains that
+// catch the light. (Nearly one flat colour, it read as plastic in the sun.)
 Image makeSnow()
 {
     Image p = PixelArt::blank(S);
     for (int y = 0; y < S; ++y)
         for (int x = 0; x < S; ++x)
         {
-            const int patch = stepped((fbm(x, y, 4, 202u) - 0.5f) * 16.0f, 4);
-            const int s = shadeOf(x, y, 203u, 2);
-            set(p, x, y, 238 + patch + s, 245 + patch + s, 252);
+            const int patch = stepped((fbm(x, y, 4, 202u) - 0.5f) * 22.0f, 3);
+            const float along = static_cast<float>(y) + (fbm(x, y, 3, 204u) - 0.5f) * 6.0f;
+            const int ripple = sinf(along * 1.15f) < -0.55f ? -9 : 0;
+            const int s = shadeOf(x, y, 203u, 4);
+            int r = 232 + patch + ripple + s, g = 240 + patch + ripple + s, b = 250 + patch / 2 + s;
+            if (ripple < 0)
+                r -= 4; // the hollows a little bluer
+            if (hash(x, y, 205u) % 53u == 0)
+                r = g = b = 255; // a grain catching the light
+            set(p, x, y, r, g, b);
         }
     return p;
 }

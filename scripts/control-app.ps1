@@ -49,15 +49,16 @@ $Scenarios = @(
     @{ Name = 'light-off'; Args = @('--light', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }
-    @{ Name = 'light-clouds-dusk'; Args = @('--time', '18.5', '--camera', 'world'); Expect = 0; Shot = $true }
-    @{ Name = 'light-clouds-night'; Args = @('--time', '21', '--camera', 'world'); Expect = 0; Shot = $true }
-    @{ Name = 'light-clouds-rain-night'; Args = @('--time', '21', '--rain', 'on', '--frames', '20', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-sky-dusk'; Args = @('--time', '18.5', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-sky-night'; Args = @('--time', '21', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-sky-rain-night'; Args = @('--time', '21', '--rain', 'on', '--frames', '20', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-heightmap'; Args = @('--waves', 'heightmap', '--u', '2', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-equation'; Args = @('--waves', 'equation', '--u', '2.2', '--camera', 'chase', '--frames', '30'); Expect = 0; Shot = $true }
     @{ Name = 'world-flat'; Args = @('--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater'; Args = @('--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-close'; Args = @('--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-trestles-night'; Args = @('--u', '22', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
+    @{ Name = 'world-forest-night'; Args = @('--u', '56', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'track-sample'; Args = @('--track', '{sample-track}', '--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'track-bad-count'; Args = @('--track', '{bad-track}'); Expect = 1; Shot = $true }
     @{ Name = 'track-missing'; Args = @('--track', '{missing-track}'); Expect = 1; Shot = $true }
