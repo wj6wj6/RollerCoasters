@@ -1440,12 +1440,16 @@ float glowFactor(float level)
 }
 
 // How strongly a block or plant shines by itself.
-// Coral glows softly, so the reef shines in its colours under the night
-// sky (by day the sun drowns it out).
+// Coral glows softly, and only in the dark, warm: at night the reef shows
+// through the sea in warm patches (the user's reference), and by day it
+// does not glow. Its glow is kReefGlow plus how strong it is, which tells
+// the lighting shader it is this faint reef glow and not a lamp's.
+const float kReefGlow = 2.0f;
+
 float blockGlow(int block)
 {
     if (isCoral(block))
-        return 0.06f;
+        return kReefGlow + 0.2f;
     return block == CRYSTAL ? 1.0f : (block == LANTERN ? 1.3f : (block == GOLD ? 0.18f : 0.0f));
 }
 
@@ -1458,13 +1462,13 @@ float plantGlow(int plant)
     case GLOW_BUD:
         return 0.9f;
     case ANEMONE:
-        return 0.14f;
+        return kReefGlow + 0.3f;
     case TUBE_CORAL:
-        return 0.12f;
+        return kReefGlow + 0.28f;
     case FAN_CORAL:
     case FAN_CORAL_GOLD:
     case FAN_CORAL_VIOLET:
-        return 0.07f;
+        return kReefGlow + 0.2f;
     default:
         return 0.0f;
     }

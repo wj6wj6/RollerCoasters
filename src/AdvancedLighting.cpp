@@ -314,7 +314,14 @@ void main()
     float warm = max(-vExtra.y, 0.0);
     color += albedo * vec3(1.0, 0.62, 0.32) * warm * 1.6 * spill; // lava, lanterns
     color += albedo * uBlockLightColor * vExtra.z * spill;       // crystals, sea lanterns
-    color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
+    // A reef's faint glow (2 and over: OceanWorld's kReefGlow plus its
+    // strength) shows only in the dark, and warm, an amber that turns the
+    // reef into warm patches of light; any other glow at any hour.
+    float glow = max(vExtra.x, 0.0);
+    if (glow >= 2.0)
+        color += albedo * (glow - 2.0) * 3.0 * vec3(1.35, 0.8, 0.45) * dark * dark;
+    else
+        color += albedo * glow * 3.0 * own;
 
     if (uHeadlightOn != 0) {
         vec3 toLamp = uHeadPos - vWorldPos;
