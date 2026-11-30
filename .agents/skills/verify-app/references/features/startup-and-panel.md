@@ -9,8 +9,8 @@
 - F3 切換效能畫面（見 [performance.md](performance.md)），開著時取代左上角按鍵提示；F1 連它一起隱藏。
 - F11 切換全螢幕（視窗所在的螢幕、原生解析度），再按一次回到原本的視窗位置與大小（原本最大化的話仍最大化）；`Lighting` 有同一個 `Fullscreen` 開關。
 - Esc 選單：`Back to Ride`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Grand Tour`、`Quit to Title`；子畫面各有 `Done`，Esc 回上一層。
-- Renderer（Vulkan 搬遷步驟 2，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：`Lighting` 的 `Renderer: OpenGL / Vulkan (Preview)` 像方塊遊戲的畫面設定，選了立刻存進 exe 旁的 `data\options.txt`（`renderer:vulkan`），選 Vulkan 時問 `Restart now to draw with Vulkan?`，Yes 關掉並重開程式，No 則下次啟動生效（旁邊顯示 `Next start: sky only`）。Vulkan 預覽是另一個視窗（沒有 OpenGL），只把畫面清成天空色、48 秒過一天，標題顯示時刻、fps、顯卡與 `Esc: back to OpenGL`；Esc 在同一次執行改開 OpenGL 並把設定改回 OpenGL，關掉視窗則結束程式、設定保留。Vulkan 開不起來時也改開 OpenGL，標題畫面先顯示 `Renderer` 通知與原因。命令列 `--renderer opengl|vulkan` 優先於存檔；自動模式沒給 `--renderer` 時一律 OpenGL。
-- `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan validation`（沒裝 layer 時註明未檢查）；全部通過結束碼 0。`--renderer vulkan` 配 `--screenshot`／`--benchmark` 被拒絕（結束碼 2）。
+- Renderer（Vulkan 搬遷步驟 2，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：`Lighting` 的 `Renderer: OpenGL / Vulkan (Preview)` 像方塊遊戲的畫面設定，選了立刻存進 exe 旁的 `data\options.txt`（`renderer:vulkan`），選 Vulkan 時問 `Restart now to draw with Vulkan?`，Yes 關掉並重開程式，No 則下次啟動生效（旁邊顯示 `Next start: sky only`）。Vulkan 預覽是另一個視窗（沒有 OpenGL），只把畫面清成天空色、48 秒過一天，標題顯示時刻、fps、幾幀在跑與 vsync、CPU 假負載、GPU 時間、CPU 等 fence／acquire 的毫秒數、顯卡與按鍵提示；`1`／`2`／`3` 切幾幀同時在跑，`C` 讓 CPU 每幀忙 8 ms，`G` 讓 GPU 多清 0／20／80／320 次，`V` 切 vsync（關掉時標題顯示 `MAILBOX` 或 `IMMEDIATE`）；Esc 在同一次執行改開 OpenGL 並把設定改回 OpenGL，關掉視窗則結束程式、設定保留。Vulkan 開不起來時也改開 OpenGL，標題畫面先顯示 `Renderer` 通知與原因。命令列 `--renderer opengl|vulkan` 優先於存檔；自動模式沒給 `--renderer` 時一律 OpenGL。
+- `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。`--renderer vulkan` 配 `--screenshot`／`--benchmark` 被拒絕（結束碼 2）。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
 ## 怎麼到達
@@ -42,6 +42,7 @@
 - 左上角提示與快捷欄清楚可讀；縮放視窗、最大化或在高 DPI 螢幕上，介面以整數倍放大、文字不模糊不被裁切；F1 隱藏與顯示。
 - `RollerCoasters --renderer vulkan --doctor`：雙顯卡筆電列出兩張卡（獨顯 `discrete`、內顯 `integrated`），`<- chosen` 在獨顯；Vulkan 版本都在 1.3 以上；四項 vulkan 檢查 PASS；記錄是否顯示 validation layer 已安裝。
 - Renderer 切換：`Lighting` 選 `Vulkan (Preview)` → Yes：程式重開成預覽視窗，天空色隨時間變（白天藍、傍晚橘、夜晚深藍），標題 fps 約等於螢幕更新率；拖動縮放、最大化、最小化再還原都不當掉、不出現黑邊；Esc 回到 OpenGL 標題畫面，`Lighting` 顯示 `Renderer: OpenGL`，再關掉重開仍是 OpenGL。選 Vulkan 後按 No：這次照常玩，關掉再開才是預覽。
+- 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 加到 GPU 時間與 CPU 差不多，`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
 - `1`–`5` 與點格子切換五種相機，選中的格子有白框，上方短暫顯示名稱；`6` 切換 Edit（格子變綠）；`7` 進入新增點；`8` 刪除選取的點；`9` 與 `P` 相同。
 - Esc 打開選單時場景變暗、不再回應 WASD 或拖曳；每個子畫面的按鈕都做一次，確認效果與舊面板相同：`Ride`（Run、Arc Length、Speed、Step Back／Forward）、`Camera`（相機循環、FOV、Fly Speed）、`Track`（Spline 左鍵往後右鍵往前、Edit、Add／Delete、Undo／Redo 依歷史啟用、Load／Save、R±X／R±Z、X／Y／Z 微調、Reset Track）、`Lighting`（五個開關、Time 以 15 分鐘為單位）、`World`（Water、Rain、Scenery、Grand Tour、材質包清單、Open Pack Folder）。

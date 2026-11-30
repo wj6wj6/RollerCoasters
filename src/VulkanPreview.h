@@ -5,10 +5,14 @@
                   can draw the world (docs/adr/0022): a window of its own,
                   with no OpenGL in it, cleared every frame to the sky's
                   colour while a day goes by in under a minute. The title
-                  shows the hour, the frame rate and the card.
+                  shows the hour, the frame rate, the card and where a
+                  frame's time goes (step 3: frames in flight).
 
-                  Esc goes back to OpenGL (in the same run); closing the
-                  window ends the program.
+                  Keys: 1, 2, 3 frames in flight; C made-up work for the
+                  processor (8 ms a frame); G made-up work for the card
+                  (more clears, four steps); V vsync on and off. Esc goes
+                  back to OpenGL (in the same run); closing the window ends
+                  the program.
 
                   It has no Windows code, so the Linux checks run it under
                   Xvfb with lavapipe and the validation layer
@@ -37,10 +41,16 @@ struct Settings
     void (*skyColor)(float hour, float rgb[3]) = nullptr;
     float startHour = 6.0f;
     float hoursPerSecond = 0.5f; // a day in 48 seconds
+    // What the keys change, as the preview starts.
+    int framesInFlight = 2; // 1 to VulkanRenderer::kMaxFramesInFlight
+    double cpuWorkMs = 0.0; // the processor kept busy this long each frame
+    int gpuWork = 0;        // extra clears of the whole picture each frame
+    bool vsync = true;
     // More than 0: draw this many frames, the second half after making the
-    // window smaller (so the swapchain is made again), then end: --doctor
-    // and the checks. 0: until the window is closed or Esc.
+    // window smaller (so the swapchain is made again) unless resize is off,
+    // then end: --doctor and the checks. 0: until the window is closed or Esc.
     int frames = 0;
+    bool resize = true;
 };
 
 struct Result
@@ -48,6 +58,7 @@ struct Result
     End end = End::Failed;
     std::string error;
     VulkanRenderer::Info info; // what the renderer used and counted
+    double seconds = 0.0;      // from the first frame to the end
     int windowWidth = 0;       // the window's size in pixels at the end, which
     int windowHeight = 0;      // the last swapchain should have
 };
