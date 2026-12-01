@@ -65,6 +65,7 @@ class VulkanRenderer
         // the card cannot time them), and the processor's time waiting, for
         // the fence (the card is behind) plus for a free picture (the screen).
         double gpuMs = -1.0;
+        int gpuClears = 0; // the extra clears in that frame (Workload)
         double fenceWaitMs = 0.0;
         double acquireWaitMs = 0.0;
     };
@@ -152,6 +153,7 @@ class VulkanRenderer
         VkSemaphore acquired = VK_NULL_HANDLE; // signalled when its picture is free
         VkFence done = VK_NULL_HANDLE;         // signalled when the card has finished it
         bool timed = false;                    // its timestamps were written
+        int extraClears = 0;                   // the made-up work it was given
     };
 
     GLFWwindow *m_window = nullptr;

@@ -23,9 +23,6 @@ const double kTitleSeconds = 0.5; // the title's numbers change this often
 // G steps through these times of made-up work for the card, in ms.
 const double kGpuWorkMs[] = {0.0, 4.0, 8.0, 16.0};
 const double kCpuWorkMs = 8.0; // C: made-up work for the processor
-// The extra clears are tuned each frame towards the card's target time:
-// one clear takes microseconds on one card and much longer on another.
-const int kMostClears = 50000;
 
 struct Window
 {
@@ -81,25 +78,27 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
     window.changed = true;
 }
 
-// Moves the number of extra clears towards the card's target time, from
-// the time the card took for the last frame measured.
-int tuneClears(int clears, double targetMs, double gpuMs)
-{
-    if (targetMs <= 0.0)
-        return 0;
-    if (clears <= 0 || gpuMs <= 0.0)
-        return clears > 0 ? clears : 20; // nothing measured yet: a start
-    const double wanted = clears * targetMs / gpuMs;
-    // half way there each frame, so one odd frame does not swing it
-    const double next = 0.5 * clears + 0.5 * wanted;
-    return static_cast<int>(std::clamp(next, 1.0, static_cast<double>(kMostClears)));
-}
-
 void onResize(GLFWwindow *window, int, int)
 {
     static_cast<Window *>(glfwGetWindowUserPointer(window))->renderer.resized();
 }
 } // namespace
+
+int tuneClears(int clears, double targetMs, double gpuMs, int measuredClears)
+{
+    if (targetMs <= 0.0)
+        return 0;
+    if (clears <= 0 || gpuMs <= 0.0)
+        return clears > 0 ? clears : kFirstClears; // nothing to go on yet
+    // The time is of a frame a few frames ago, which may have had other
+    // clears than now (G was just pressed): divide by its own count, plus
+    // the one clear every frame has.
+    const double perClear = gpuMs / (measuredClears + 1);
+    const double wanted = targetMs / perClear - 1.0;
+    // at most double or half each frame, so one odd frame cannot swing it
+    const double next = std::clamp(wanted, 0.5 * clears, 2.0 * clears);
+    return static_cast<int>(std::clamp(next, 1.0, static_cast<double>(kMostClears)));
+}
 
 std::string clockText(float hour)
 {
@@ -209,7 +208,8 @@ Result run(const Settings &settings)
             }
             ++drawn;
             const VulkanRenderer::Info &frame = window.renderer.info();
-            window.clears = tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs);
+            window.clears =
+                tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
             fenceSum += frame.fenceWaitMs;
             acquireSum += frame.acquireWaitMs;
             if (frame.gpuMs >= 0.0)

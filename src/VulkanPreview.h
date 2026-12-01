@@ -71,6 +71,16 @@ struct Result
 // Loads Vulkan (volk), opens the window and runs it.
 Result run(const Settings &settings);
 
+// G's made-up work for the card is extra clears of the whole picture; one
+// clear takes microseconds on one card and much longer on another, so the
+// count is tuned each frame towards the target time. tuneClears gives the
+// next count from the one now and the last measured frame: its card time
+// (VulkanRenderer::Info::gpuMs, -1 if none) and the extra clears it had
+// (gpuClears), which with frames in flight differ from the count now.
+const int kFirstClears = 20;
+const int kMostClears = 50000;
+int tuneClears(int clears, double targetMs, double gpuMs, int measuredClears);
+
 // "14:30" for an hour of the day.
 std::string clockText(float hour);
 } // namespace VulkanPreview

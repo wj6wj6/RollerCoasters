@@ -40,7 +40,7 @@
 - 載入完成後關閉 `Scenery` 會短暫顯示平坦島的載入畫面，再開啟時立刻回到原島（不重新生成）。
 - 正常啟動先出現標題畫面，`Play` → `Grand Tour Island` 後進入展示：`Train` 相機、`Run` 沒有開、列車停在原地，按 `Run` 才開始行駛；按 `Reset` 後看得到平坦島、軌道與控制點。
 - 左上角提示與快捷欄清楚可讀；縮放視窗、最大化或在高 DPI 螢幕上，介面以整數倍放大、文字不模糊不被裁切；F1 隱藏與顯示。
-- `RollerCoasters --renderer vulkan --doctor`：雙顯卡筆電列出兩張卡（獨顯 `discrete`、內顯 `integrated`），`<- chosen` 在獨顯；Vulkan 版本都在 1.3 以上；四項 vulkan 檢查 PASS；記錄是否顯示 validation layer 已安裝。
+- `RollerCoasters --renderer vulkan --doctor`：雙顯卡筆電列出兩張卡（獨顯 `discrete`、內顯 `integrated`），`<- chosen` 在獨顯；Vulkan 版本都在 1.3 以上；五項 vulkan 檢查 PASS（`vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`、`vulkan validation`）；記錄是否顯示 validation layer 已安裝。
 - Renderer 切換：`Lighting` 選 `Vulkan (Preview)` → Yes：程式重開成預覽視窗，天空色隨時間變（白天藍、傍晚橘、夜晚深藍），標題 fps 約等於螢幕更新率；拖動縮放、最大化、最小化再還原都不當掉、不出現黑邊；Esc 回到 OpenGL 標題畫面，`Lighting` 顯示 `Renderer: OpenGL`，再關掉重開仍是 OpenGL。選 Vulkan 後按 No：這次照常玩，關掉再開才是預覽。
 - 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 按到 8 ms（與 CPU 差不多），`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。

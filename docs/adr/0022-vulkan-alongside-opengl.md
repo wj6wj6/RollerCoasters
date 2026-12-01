@@ -29,7 +29,7 @@
   - **量時間**：每組兩個 timestamp query（都在 color attachment output 階段，第一個和清畫面一樣等影像可用，所以不含等螢幕的時間），等到那一組的 fence 之後才讀，不會卡住；另外記錄 CPU 等 fence（GPU 落後）與等 acquire（螢幕落後）的時間。預覽標題顯示這些數字。
   - **示範用的負載**：預覽裡 1／2／3 切幀數，C 讓 CPU 每幀忙 8 ms，G 讓 GPU 每幀約忙 0／4／8／16 ms，V 切 vsync（FIFO ↔ MAILBOX，沒有就 IMMEDIATE；換 present mode 要重做 swapchain）。負載經 `VulkanRenderer::Workload` 交給 `drawFrame()`：
     - CPU 的忙碌放在**等完 fence、acquire 之後，錄製之前**，代表要用到這一幀自己資源的工作（填它的 buffer、錄 command）。第一版把它放在 `drawFrame()` 之前，等於「遊戲更新」：那種工作不碰這一幀的資源，1 幀在跑時也能跟 GPU 重疊，結果 Windows 上 1 幀與 2 幀 fps 幾乎一樣（RTX 143／140、AMD 123／120），量不出差別。
-    - GPU 負載是多清整張畫面幾次（每次之間 write-after-write barrier），次數每幀依 timestamp 量到的時間往目標毫秒數調（一次走一半），因為一次清除在 RTX 上不到 0.01 ms、在 lavapipe 上要好幾倍，固定次數在不同卡上差太多。
+    - GPU 負載是多清整張畫面幾次（每次之間 write-after-write barrier），次數每幀依 timestamp 往目標毫秒數調（`VulkanPreview::tuneClears`）。量到的是幾幀前那一幀的時間，所以要除以**那一幀**的清除次數（`Info::gpuClears`）算出一次清除多久，而不是現在的次數，否則剛按 G 時會拿 0 次的時間配上 20 次，兩幀內衝到 5 萬次；每幀最多變成 2 倍或一半。因為一次清除在 RTX 上不到 0.01 ms、在 lavapipe 上要好幾倍，固定次數在不同卡上差太多。
   - `--renderer vulkan --doctor` 多一項 `vulkan frames in flight`：CPU 6 ms、GPU 約 6 ms、關 vsync，1 幀與 2 幀在跑各畫 120 幀，取後半（清除次數已穩定）的 fps 比較。理論上 1 幀約 12 ms 一幀、2 幀約 6 ms 一幀。
   - **同步檢查**：validation layer 有 `VK_EXT_validation_features` 時一併開啟 synchronization validation。它找到步驟 2 的一個錯：轉成 `PRESENT_SRC_KHR` 的 barrier 目的階段是 `NONE`，layout 轉換因此沒有排在「畫完」semaphore 之前（`SYNC-HAZARD-PRESENT-AFTER-WRITE`）；改成 color attachment output 階段。
 - **Shader 編譯器延後**：`glslc`（GLSL 轉 SPIR-V）等第一個 Vulkan shader 出現（步驟 4）才加進 `tools.json`，現在加進來沒有東西可以編。

@@ -113,6 +113,28 @@ int main(int argc, char **argv)
                    (!requireTimestamps || run.info.gpuMs > 0.0),
                what);
     }
+    // 3. G's clears, against a made-up card where one clear takes 6 µs and the
+    //    time read back is that of the frame two frames ago (2 in flight):
+    //    from 0 to a 4 ms target it must settle near 666 clears without
+    //    running far past it (the first version, which divided by the clears
+    //    now, jumped to 50 000 in two frames).
+    {
+        const double perClear = 0.006;
+        int sent[64] = {};
+        int clears = 0, most = 0;
+        for (int f = 0; f < 64; ++f)
+        {
+            sent[f] = clears;
+            const int measured = f >= 2 ? sent[f - 2] : 0;
+            const double gpuMs = f >= 2 ? (measured + 1) * perClear : -1.0;
+            clears = VulkanPreview::tuneClears(clears, 4.0, gpuMs, measured);
+            most = clears > most ? clears : most;
+        }
+        std::printf("G at 4 ms, 6 us a clear: %d clears at the end, %d at most\n", clears, most);
+        expect(clears > 600 && clears < 730 && most < 1000,
+               "G's clears settle at the target without running past it");
+        expect(VulkanPreview::tuneClears(500, 0.0, 3.0, 500) == 0, "G off: no extra clears");
+    }
     expect(VulkanPreview::clockText(14.5f) == "14:30" &&
                VulkanPreview::clockText(24.25f) == "00:15",
            "the title's clock");

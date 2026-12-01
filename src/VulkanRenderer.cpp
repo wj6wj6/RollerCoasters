@@ -466,7 +466,8 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
         uint32_t modeCount = 0;
         vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, m_surface, &modeCount, nullptr);
         std::vector<VkPresentModeKHR> modes(modeCount);
-        vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, m_surface, &modeCount, modes.data());
+        if (modeCount > 0)
+            vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, m_surface, &modeCount, modes.data());
         const auto offered = [&](VkPresentModeKHR m) {
             return std::find(modes.begin(), modes.end(), m) != modes.end();
         };
@@ -619,8 +620,9 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
                              m_timestamps, firstQuery + 1);
 
     // Then the layout the screen reads. Presenting waits on the "drawn"
-    // semaphore, which is signalled after the colour output stage, so the
-    // layout change must come before the end of that stage too. (Step 2
+    // semaphore, signalled once all commands are done (ALL_COMMANDS, which
+    // takes in the colour output stage), so the layout change must end in
+    // a stage that signal waits for: colour output. (Step 2
     // ended the barrier at NONE: the change was then not ordered before
     // the semaphore, and the screen might have read the picture while it
     // was being rearranged. Only synchronisation validation saw it.)
@@ -642,7 +644,11 @@ void VulkanRenderer::readTimestamps(int frame)
                               sizeof(ticks), ticks, sizeof(uint64_t),
                               VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
         ticks[1] >= ticks[0])
+    {
         m_info.gpuMs = static_cast<double>(ticks[1] - ticks[0]) * m_tickNanoseconds / 1.0e6;
+        // the time is that frame's, m_frameCount frames ago: say what it did
+        m_info.gpuClears = m_frames[frame].extraClears;
+    }
 }
 
 bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work)
@@ -723,6 +729,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     }
     record(image, rgba, work.extraClears);
     frame.timed = m_timestamps != VK_NULL_HANDLE;
+    frame.extraClears = work.extraClears;
 
     VkSemaphoreSubmitInfo wait{};
     wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -780,6 +787,10 @@ void VulkanRenderer::setFramesInFlight(int count)
         vkDeviceWaitIdle(m_device); // every fence signalled: any set can go next
     m_frameCount = count;
     m_frame = 0;
+    // A set unused for a while still holds the timestamps of its last
+    // frame, from before the change: not this frame's time, so not read.
+    for (Frame &frame : m_frames)
+        frame.timed = false;
     m_info.framesInFlight = count;
 }
 
