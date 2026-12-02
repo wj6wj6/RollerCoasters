@@ -173,7 +173,7 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
                                 sin(dot(p, dir) * 0.019 + waveHash(fi, 4.0) * 6.28 + t * 0.07);
         g += dir * (slope1d * amp * lod * (0.35 + group));
         freq *= 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
-        amp *= 0.86;
+        amp *= 0.89;
     }
     return g;
 }
@@ -221,8 +221,8 @@ float opticsValueNoise(vec2 p)
 // threads). The irregular waves give an irregular net of bright lines
 // round dimmer, rounded cells; deeper down only the longer waves still
 // focus (the shorter ones are left out), so the net grows coarser, and the
-// sun's own size softens it. soften > 0 blurs it further (the lines are finer than a pixel far
-// away).
+// sun's own size softens it. soften > 0 blurs it further (the lines are
+// finer than a pixel far away).
 vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
 {
     float down = max(waterLevel - p.y, 0.0);
@@ -233,11 +233,11 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     vec3 swellHess;
     oceanWavesGradHessian(s, t, 0.0, swellGrad, swellHess);
 
-    float shortest = 0.6 + down * 0.035;
+    float shortest = 0.6 + down * 0.05;
     // (stronger than the real lever, most of all in the shallows, where the
     // caustics are what the eye looks for; deep down it still lets the
     // longer waves draw a loose net instead of nothing)
-    float lever = down / lr.y * 0.25 * mix(2.2, 1.4, smoothstep(4.0, 35.0, down));
+    float lever = down / lr.y * 0.25 * mix(3.0, 1.7, smoothstep(4.0, 35.0, down));
     const float e = 0.04;
     vec2 g0 = oceanDetailSlope(s, t, 0.0, shortest);
     vec2 gx = oceanDetailSlope(s + vec2(e, 0.0), t, 0.0, shortest);
@@ -245,26 +245,22 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
              swellHess * 0.3; // (the swells' full curvature drew lone long streaks)
 
-    float soft = mix(0.03, 0.3, smoothstep(4.0, 40.0, down)) + soften;
+    float soft = mix(0.015, 0.12, smoothstep(4.0, 40.0, down)) + soften;
     vec3 rgb;
     for (int i = 0; i < 3; ++i) {
         // (a little dispersion: red bends least, blue most)
         float l = lever * (0.96 + 0.04 * float(i));
         float det = (1.0 + l * h.x) * (1.0 + l * h.y) - l * l * h.z * h.z;
-        // Past the focus (det < 0) the light of three bits of the surface
-        // lands on the same spot: the one traced here, 1 / |det|, plus about
-        // as much again from the other two (1 / |det| alone draws a dark
-        // core, and dark specks, inside every fold).
-        rgb[i] = (1.0 + soft) / (abs(det) + soft) + (det < 0.0 ? 1.0 : 0.0);
+        // (|det| held under 2.5: inside the folds past the focus it grows
+        // large and drew dark specks and dark-cored double lines)
+        rgb[i] = (1.0 + soft) / (min(abs(det), 2.5) + soft);
     }
-    // (folds overlap more and more of the bed deeper down: keep the mean
-    // near 1, so the cells go dim round the lines instead of the whole bed
-    // brightening)
-    rgb /= 1.0 + 0.3 * smoothstep(3.0, 14.0, down);
-    // the brightest lines roll off instead of clipping (clipped, with the
-    // bloom on top, they spread into broad white bands over pale sand)
-    rgb = rgb / (1.0 + rgb * 0.5) * 1.5;
-    float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.5, smoothstep(8.0, 45.0, down)) *
+    // (raised to a power: thin lines over wide, clear cells, instead of a
+    // soft glow over the whole bed)
+    rgb = pow(rgb, vec3(1.6)) * 0.68;
+    // the brightest lines roll off instead of clipping
+    rgb = rgb / (1.0 + rgb * 0.08) * 1.08;
+    float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
                      (1.0 - smoothstep(0.6, 1.4, soften));
     return mix(vec3(1.0), rgb, strength);
 }
