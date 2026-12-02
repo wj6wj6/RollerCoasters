@@ -73,6 +73,18 @@ bool readWaves(const char *text, int &value)
     return false;
 }
 
+bool readStyle(const char *text, int &value)
+{
+    static const char *const kStyles[] = {"natural", "toon", "sketch", "painterly"};
+    for (int i = 0; i < 4; ++i)
+        if (std::strcmp(text, kStyles[i]) == 0)
+        {
+            value = i;
+            return true;
+        }
+    return false;
+}
+
 bool readMenu(const char *text, Menu &value)
 {
     static const struct
@@ -278,16 +290,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         else if (arg == "--waves")
             ok = readWaves(value, options.waves);
         else if (arg == "--style")
-        {
-            static const char *const kStyles[] = {"natural", "toon", "sketch", "painterly"};
-            ok = false;
-            for (int i = 0; i < 4; ++i)
-                if (std::strcmp(value, kStyles[i]) == 0)
-                {
-                    options.style = i;
-                    ok = true;
-                }
-        }
+            ok = readStyle(value, options.style);
         else if (arg == "--renderer")
         {
             const std::string name = value;
