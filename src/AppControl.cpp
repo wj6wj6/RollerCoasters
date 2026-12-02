@@ -172,7 +172,7 @@ const char *usage()
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
            "                      [--rain on|off] [--shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
-           "                      [--waves gerstner|heightmap|equation]\n"
+           "                      [--waves gerstner|heightmap|equation] [--reflect scene|sky]\n"
            "                      [--menu pause|ride|camera|track|lighting|world|controls]\n"
            "                      [--time <0-24>] [--u <train position>]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
@@ -222,10 +222,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track", "--pack",    "--camera",
-            "--scenery",    "--light",     "--water", "--rain",    "--shadows",
-            "--adaptive",   "--samples",   "--time",  "--u",       "--frames",
-            "--size",       "--menu",      "--waves", "--renderer"};
+            "--screenshot", "--benchmark", "--track", "--pack",     "--camera",
+            "--scenery",    "--light",     "--water", "--rain",     "--shadows",
+            "--adaptive",   "--samples",   "--time",  "--u",        "--frames",
+            "--size",       "--menu",      "--waves", "--renderer", "--reflect"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -276,6 +276,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readMenu(value, options.menu);
         else if (arg == "--waves")
             ok = readWaves(value, options.waves);
+        else if (arg == "--reflect")
+        {
+            const std::string name = value;
+            ok = name == "scene" || name == "sky";
+            options.reflect = name == "sky" ? 1 : 0;
+        }
         else if (arg == "--renderer")
         {
             const std::string name = value;
