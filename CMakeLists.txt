@@ -96,6 +96,7 @@ add_executable(RollerCoasters
     src/LandTextures.h src/LandTextures.cpp
     src/LandWaterMotion.h
     src/LandWorld.h src/LandWorld.cpp
+    src/Materials.h src/Materials.cpp
     src/MatrixMath.h
     src/Mobs.h src/Mobs.cpp
     src/OceanWorld.h src/OceanWorld.cpp
@@ -364,10 +365,16 @@ if(ROLLERCOASTERS_BUILD_TESTS)
     add_test(NAME SavedOptionsCheck COMMAND SavedOptionsCheck)
     set_tests_properties(SavedOptionsCheck PROPERTIES TIMEOUT 10 LABELS integration)
 
+    add_executable(MaterialsCheck tests/MaterialsCheck.cpp src/Materials.cpp)
+    target_include_directories(MaterialsCheck PRIVATE src src/Utilities)
+    target_link_libraries(MaterialsCheck PRIVATE Utilities)
+    add_test(NAME MaterialsCheck COMMAND MaterialsCheck)
+    set_tests_properties(MaterialsCheck PROPERTIES TIMEOUT 10 LABELS integration)
+
     add_executable(RenderCacheCheck tests/RenderCacheCheck.cpp
         src/AdvancedLighting.cpp src/TrainModel.cpp src/Track.cpp src/ControlPoint.cpp
         src/TrackRenderer.cpp src/TrackSampling.cpp src/PixelArt.cpp src/TexturePack.cpp
-        src/ZipArchive.cpp src/LandTextures.cpp)
+        src/ZipArchive.cpp src/LandTextures.cpp src/Materials.cpp)
     target_include_directories(RenderCacheCheck PRIVATE src)
     target_link_libraries(RenderCacheCheck PRIVATE Utilities glad)
     add_test(NAME RenderCacheCheck COMMAND RenderCacheCheck)

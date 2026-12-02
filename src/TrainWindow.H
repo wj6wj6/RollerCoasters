@@ -22,6 +22,7 @@
 
 #include "GameMenu.h"
 #include "KeyBinds.h"
+#include "Materials.h"
 #include "SavedOptions.h"
 #include "SceneSettings.h"
 #include "Track.H"
@@ -91,6 +92,10 @@ class TrainWindow
     // from the next start (main.cpp restarts the program when restartAsked).
     void setRenderer(AppControl::Renderer renderer);
 
+    // After Materials changed a material's numbers: kept in
+    // data/materials.txt for the next run.
+    void materialsChanged();
+
     // TrainView::draw() calls it after the scene: the hotbar, hints and menu.
     void drawInterface();
 
@@ -111,6 +116,9 @@ class TrainWindow
     KeyBinds keys;
     // The settings in data/options.txt (the renderer).
     SavedOptions savedOptions;
+    // What the special materials are like (Options > Lighting > Materials);
+    // read from data/materials.txt.
+    Materials::Table materials;
     // Restart Now after choosing another renderer: main.cpp starts the
     // program again once the loop has ended.
     bool restartAsked = false;

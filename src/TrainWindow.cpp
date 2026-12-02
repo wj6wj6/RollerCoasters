@@ -93,6 +93,7 @@ TrainWindow::TrainWindow()
     trainView->m_pTrack = &m_Track;
     keys.loadFile(kKeyBindsFile); // the defaults until a key is changed
     savedOptions.loadFile();
+    materials.loadFile(); // the defaults until a material is changed
     keys.applyTo(trainView->flyCam);
     listTexturePacks();
     // The program opens on the demo: the Grand Tour seen from the train.
@@ -416,6 +417,14 @@ void TrainWindow::setRenderer(AppControl::Renderer renderer)
         std::fprintf(stderr, "Could not save the settings in %s\n", SavedOptions::kFile);
 }
 
+void TrainWindow::materialsChanged()
+{
+    materials.changed();
+    damageMe();
+    if (!automated && !materials.saveFile())
+        std::fprintf(stderr, "Could not save the materials in %s\n", Materials::Table::kFile);
+}
+
 void TrainWindow::keyCallback(GLFWwindow *w, int key, int, int action, int mods)
 {
     TrainWindow *tw = windowOf(w);
@@ -658,6 +667,13 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     set(settings.showSamples, options.samples);
     if (options.waves >= 0)
         settings.waves = options.waves;
+    if (options.materials == 0)
+        settings.materials = false;
+    else if (options.materials > 0)
+    {
+        settings.materials = true;
+        settings.materialReflections = options.materials;
+    }
     if (options.time >= 0)
         settings.timeOfDay = options.time;
     if (options.trainU >= 0)

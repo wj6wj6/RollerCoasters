@@ -9,6 +9,7 @@
 *************************************************************************/
 #include "TrainModel.h"
 
+#include "Materials.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
@@ -804,11 +805,20 @@ Pose poseFor(int who, float climb, float turn, float time)
 // ---------------------------------------------------------------------
 // The carts
 // ---------------------------------------------------------------------
+// What the next parts are made of, for the light shader (Materials.h).
+void material(Materials::Id id)
+{
+    if (!gShadowPass)
+        glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(id));
+}
+
 void drawMinecart()
 {
     bind(gTextures.cart);
     colour(255, 255, 255);
+    material(Materials::Iron);
     drawRange(gMesh.minecart);
+    material(Materials::Plain);
 }
 
 // The furnace inside the leading cart, as in a furnace minecart: a block
@@ -831,7 +841,9 @@ void drawCoupling()
 {
     bind(0);
     colour(50, 50, 56);
+    material(Materials::Iron);
     drawRange(gMesh.coupling);
+    material(Materials::Plain);
 }
 
 // The track parameter `distance` further back along the track from u.

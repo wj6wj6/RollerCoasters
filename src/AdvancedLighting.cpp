@@ -18,6 +18,8 @@
 #include "AdvancedLighting.h"
 #include "MatrixMath.h"
 #include "LandWaterMotion.h"
+#include "MaterialOptics.h"
+#include "Materials.h"
 #include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 
@@ -41,6 +43,8 @@ varying vec4 vColor;
 // elsewhere); sway (when positive) or the warm light of lava and lanterns on
 // a block that does not sway (as minus that); cool block light; sky light
 varying vec4 vExtra;
+// what the surface is made of (Materials::tag(), texture unit 2's s): 0 none
+varying float vMaterial;
 
 void main()
 {
@@ -53,6 +57,7 @@ void main()
     // Texture unit 1's coordinate carries extra per-vertex data. Code that
     // never sets it gets (0, 0, 0, 1): no glow, no sway, full sky light.
     vExtra = gl_MultiTexCoord1;
+    vMaterial = gl_MultiTexCoord2.x;
 
     // Only what asks for it sways (the y of texture unit 1, below). Swaying
     // every green vertex up high, as for the old cone trees, also bent the
@@ -123,10 +128,23 @@ uniform float uWetness;        // 0 dry, 1 soaked by rain
 uniform int uTranslucent;      // 1 while the see-through water and glass are drawn
 uniform float uDaylight;       // 1 in full day, 0 at night
 
+// Special materials (Materials.h). uMatA: roughness, metallic, F0, clear
+// coat; uMatB: sparkle, iridescence, emissive. uMatReflect: 0 no
+// reflections, 1 the sky mirrored here, 2 the post pass traces them (only
+// the light under water is mirrored here; the rest goes into the second
+// target, see MaterialOptics.h).
+uniform int uMaterialsOn;
+uniform int uMatReflect;
+uniform vec4 uMatA[MATERIAL_COUNT];
+uniform vec4 uMatB[MATERIAL_COUNT];
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec4 vColor;
 varying vec4 vExtra;
+varying float vMaterial;
 
 // Percentage closer filtering over a 12 tap spiral. Each tap is itself a
 // hardware 2x2 comparison, so the edge comes out soft. edge: how near the
@@ -203,6 +221,64 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
     return albedo * ndl + vec3(spec);
 }
 
+// Which texels of a tagged texture are the material (Materials::Mask):
+// all, the colourful flecks, the bright ones or the grey ones.
+float materialMask(int mode, vec3 texel)
+{
+    if (mode == 0)
+        return 1.0;
+    float hi = max(texel.r, max(texel.g, texel.b));
+    float sat = (hi - min(texel.r, min(texel.g, texel.b))) / max(hi, 0.001);
+    if (mode == 1)
+        return smoothstep(0.16, 0.3, sat);
+    if (mode == 2)
+        return smoothstep(0.6, 0.78, dot(texel, vec3(0.2126, 0.7152, 0.0722)));
+    return 1.0 - smoothstep(0.15, 0.3, sat);
+}
+
+// Microfacet (GGX) highlight of a light from l, as Lambert's albedo * n.l
+// is the diffuse light here (so times pi).
+vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
+{
+    float ndl = max(dot(n, l), 0.0);
+    float ndv = max(dot(n, v), 0.001);
+    if (ndl <= 0.0)
+        return vec3(0.0);
+    vec3 h = normalize(l + v);
+    float ndh = max(dot(n, h), 0.0);
+    float a = max(rough * rough, 0.0025);
+    float a2 = a * a;
+    float d = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * d * d);
+    float k = a * 0.5;
+    float G = ndv / (ndv * (1.0 - k) + k) * ndl / (ndl * (1.0 - k) + k);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    // capped: a near mirror would put out thousands of times the sun
+    return min(D * G * F / (4.0 * ndv) * 3.14159, vec3(40.0));
+}
+
+// A thin film's colours (iridescence): they shift with the angle.
+vec3 thinFilm(float ndv)
+{
+    return 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ndv * 1.6 + 0.2));
+}
+
+// Glints (sparkle): a few texels are tiny facets turned their own way;
+// one flashes when it mirrors the light to the eye. Returns how bright,
+// and in hue a colour of its own (a gem's fire).
+float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
+{
+    // one facet a texel (32 to a 2.5 unit block), from just inside the face
+    vec3 cell = floor((p - n * 0.02) * 12.8);
+    vec3 r = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
+                            dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+    hue = 0.5 + 0.5 * cos(6.2832 * (r.y + vec3(0.0, 0.33, 0.67)));
+    if (r.z > 0.15 + 0.35 * sparkle)
+        return 0.0;
+    vec3 facet = normalize(n + (r - 0.5) * 0.8);
+    return pow(max(dot(facet, normalize(l + v)), 0.0), 900.0) * max(dot(n, l), 0.0);
+}
+
 void main()
 {
     if (vWorldPos.y < uClipY)
@@ -223,6 +299,19 @@ void main()
     bool foliage = vColor.a > 0.99 && vColor.a < 0.999;
     vec4 base = vec4(vColor.rgb, foliage ? 1.0 : vColor.a) * texel;
     vec3 albedo = pow(base.rgb, vec3(2.2));
+
+    // What it is made of (Materials.h), and how much of this texel is: an
+    // ore's flecks, not the stone round them.
+    float matTag = uMaterialsOn != 0 ? vMaterial : 0.0;
+    int mat = int(floor(matTag + 0.05));
+    float matMask = 0.0;
+    vec4 mA = vec4(0.5, 0.0, 0.04, 0.0); // roughness, metallic, F0, clear coat
+    vec4 mB = vec4(0.0, 0.0, 1.0, 0.0);  // sparkle, iridescence, emissive
+    if (mat > 0 && mat < MATERIAL_COUNT) {
+        mA = uMatA[mat];
+        mB = uMatB[mat];
+        matMask = materialMask(int(floor((matTag - float(mat)) * 4.0 + 0.5)), base.rgb);
+    }
 
     // Wet surfaces are darker and glossy: whatever the rain reaches, and
     // always the band just above the water line. How open a surface is to
@@ -303,6 +392,68 @@ void main()
     float glance = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     float film = vExtra.y > 0.0 ? 0.0 : 1.0;
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
+
+    // Special materials: a microfacet highlight as sharp as the surface is
+    // smooth, metals without diffuse colour mirroring in their own colour,
+    // a clear coat over it, glints, a thin film's colours, and the sky
+    // mirrored with Fresnel (or, uMatReflect 2, traced in the post pass:
+    // what it needs goes into the second target).
+    float rough = mix(mA.x, mA.x * 0.35, wet); // water on it makes it smoother
+    float metal = mA.y;
+    float ndv = max(dot(n, v), 0.001);
+    // A metal mirrors in its own colour. The textures are painted as the
+    // colour one sees, so that (not the linear albedo, far darker) is taken
+    // as its reflectance: gold's yellow is about real gold's (1, 0.78, 0.34).
+    vec3 F0 = mix(vec3(mA.z), base.rgb, metal);
+    vec3 filmTint = mix(vec3(1.0), thinFilm(ndv) * 1.8, mB.y);
+    vec3 matTint = vec3(0.0);
+    float matRough = 0.0;
+    float skyOcc = smoothstep(0.05, 0.6, vExtra.w);
+    if (matMask > 0.0) {
+        float ndl = max(dot(n, lightVec), 0.0);
+        // (a metal keeps a fifth of its painted colour as diffuse light: the
+        // block textures paint its look under the sun, and gold that only
+        // mirrored the blue sky read as green)
+        vec3 diffuse = albedo * (1.0 - 0.8 * metal) * (ambient + ndl * sun);
+        vec3 spec = ggxSpecular(n, lightVec, v, rough, F0) * filmTint * sun;
+        float coat = mA.w;
+        spec += coat * ggxSpecular(n, lightVec, v, 0.05, vec3(0.04)) * sun;
+        vec3 hue;
+        float g = glint(vWorldPos, n, lightVec, v, mB.x, hue);
+        spec += g * mB.x * 30.0 * mix(vec3(1.0), hue * 1.6, mB.y) * sun;
+
+        vec3 R = reflect(-v, n);
+        vec3 Fenv = (F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - ndv, 5.0)) * filmTint;
+        float Fcoat = coat * (0.04 + 0.96 * pow(1.0 - ndv, 5.0));
+        vec3 env = vec3(0.0);
+        if (uMatReflect != 0) {
+            vec3 allRound = mix(uGroundAmbient, uSkyAmbient, R.y * 0.5 + 0.5);
+            vec3 ground = materialGround(uHorizon, uGroundAmbient, uSunColor);
+            vec3 skyBase = materialSky(R, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
+                                       allRound, ground) * skyOcc;
+            vec3 skyCoat = materialSky(R, 0.05, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
+                                       allRound, ground) * skyOcc;
+            // under water it mirrors the water round it, not the sky
+            skyBase = mix(skyBase, skyAmbient * 0.8, submerge);
+            skyCoat = mix(skyCoat, skyAmbient * 0.8, submerge);
+            // the share the post pass traces: the sharpest lobe, above water
+            float traced = (uMatReflect == 2 && uHdr != 0 && uTranslucent == 0) ? 1.0 - submerge : 0.0;
+            if (coat > 0.01) {
+                env = Fenv * skyBase * (1.0 - Fcoat) + Fcoat * skyCoat * (1.0 - traced);
+                matTint = vec3(Fcoat * traced);
+                matRough = 0.05;
+            } else {
+                env = Fenv * skyBase * (1.0 - traced);
+                matTint = Fenv * traced;
+                matRough = rough;
+            }
+        }
+        // See-through glass is blended by its alpha; what it mirrors is not
+        // seen through it, so it is not to be faded with it.
+        vec3 shine = (spec + env) / (uTranslucent != 0 ? max(base.a, 0.15) : 1.0);
+        color = mix(color, diffuse + shine, matMask);
+        matTint *= matMask;
+    }
     // Light sources look like ornaments by day and like lamps by night (and
     // in tunnels and under cover at any hour): how much the light they cast
     // shows depends on how dark it is where it falls, the sky light there
@@ -312,9 +463,10 @@ void main()
     float spill = mix(0.1, 1.0, dark);
     float own = mix(0.45, 1.0, dark);
     float warm = max(-vExtra.y, 0.0);
-    color += albedo * vec3(1.0, 0.62, 0.32) * warm * 1.6 * spill; // lava, lanterns
+    float emissive = mix(1.0, mB.z, matMask); // a material's glow, stronger or weaker
+    color += albedo * vec3(1.0, 0.62, 0.32) * warm * 1.6 * spill * emissive; // lava, lanterns
     color += albedo * uBlockLightColor * vExtra.z * spill;       // crystals, sea lanterns
-    color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
+    color += albedo * max(vExtra.x, 0.0) * 3.0 * own * emissive;
 
     if (uHeadlightOn != 0) {
         vec3 toLamp = uHeadPos - vWorldPos;
@@ -323,6 +475,9 @@ void main()
         float cone = smoothstep(0.86, 0.965, dot(-l, uHeadDir));
         float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
         vec3 lamp = blinnPhong(albedo, n, l, v, wet, mix(1.0, 0.35, submerge));
+        if (matMask > 0.0)
+            lamp = mix(lamp, albedo * (1.0 - 0.8 * metal) * max(dot(n, l), 0.0) +
+                                 ggxSpecular(n, l, v, rough, F0) * filmTint, matMask);
         color += lamp * uHeadColor * (cone * falloff);
     }
 
@@ -335,9 +490,19 @@ void main()
         // surfaces carries how open they are to the rain, for the wet ground
         // pass; see-through ones keep their own, which blends them. Plants
         // that sway (grass, flowers) get no film: their blades are no wall.
-        color = mix(fogColor, color, exp(-dist * dist));
+        float clear = exp(-dist * dist);
+        color = mix(fogColor, color, clear);
         float rainMask = vExtra.y > 0.0 ? 0.002 : max(exposure, 0.002);
-        gl_FragColor = vec4(color, uTranslucent != 0 ? base.a : rainMask);
+        gl_FragData[0] = vec4(color, uTranslucent != 0 ? base.a : rainMask);
+        // The second target (only bound while the post pass traces material
+        // reflections): see MaterialOptics.h. Glass, blended, leaves it as
+        // it was but for the colour, so nothing is traced behind it.
+        if (uTranslucent != 0)
+            gl_FragData[1] = vec4(0.0, 0.0, 0.0, 1.0);
+        else if (dot(matTint, vec3(1.0)) > 0.001)
+            gl_FragData[1] = vec4(matTint * clear, materialPack(skyOcc, matRough));
+        else
+            gl_FragData[1] = vec4(0.0);
         return;
     }
 
@@ -345,7 +510,8 @@ void main()
     color = color / (1.0 + color * 0.25) * 1.25;
     color = mix(fogColor, color, exp(-dist * dist));
 
-    gl_FragColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    gl_FragData[0] = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    gl_FragData[1] = vec4(0.0);
 }
 )GLSL";
 
@@ -582,10 +748,14 @@ bool AdvancedLighting::init()
     }
 
     const char *vertexParts[3] = {"#version 120\n", kLandWaterMotionGlsl, kVertexShader};
-    const char *fragmentParts[5] = {"#version 120\n", kOceanWavesGlsl, kUnderwaterOpticsGlsl,
-                                    kSkyHorizonGlsl, kFragmentShader};
+    char materialCount[48];
+    snprintf(materialCount, sizeof(materialCount), "#define MATERIAL_COUNT %d\n",
+             static_cast<int>(Materials::Count));
+    const char *fragmentParts[7] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
+                                    kUnderwaterOpticsGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
+                                    kFragmentShader};
     GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 5);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 7);
     if (!vs || !fs)
     {
         if (vs)
@@ -649,6 +819,12 @@ bool AdvancedLighting::init()
     m_locWetness = glGetUniformLocation(m_program, "uWetness");
     m_locTranslucent = glGetUniformLocation(m_program, "uTranslucent");
     m_locDaylight = glGetUniformLocation(m_program, "uDaylight");
+    m_locMaterialsOn = glGetUniformLocation(m_program, "uMaterialsOn");
+    m_locMatReflect = glGetUniformLocation(m_program, "uMatReflect");
+    m_locMatA = glGetUniformLocation(m_program, "uMatA");
+    m_locMatB = glGetUniformLocation(m_program, "uMatB");
+    m_locZenith = glGetUniformLocation(m_program, "uZenith");
+    m_locHorizon = glGetUniformLocation(m_program, "uHorizon");
 
     // Textured drawing code (glBindTexture on unit 0) keeps working through the
     // shader. Untextured code leaves the default texture object 0 bound, so
@@ -1027,6 +1203,25 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(m_locBlockLightColor, 1, crystalLight);
+
+    // Special materials: their numbers, and how their reflections are drawn
+    // (the post pass traces them only in the pass that says so).
+    const bool materials = frame.materials != nullptr;
+    glUniform1i(m_locMaterialsOn, materials ? 1 : 0);
+    if (materials)
+    {
+        float a[Materials::Count * 4];
+        float b[Materials::Count * 4];
+        frame.materials->uniforms(a, b);
+        glUniform4fv(m_locMatA, Materials::Count, a);
+        glUniform4fv(m_locMatB, Materials::Count, b);
+        int reflect = frame.materialReflections;
+        if (reflect == static_cast<int>(Materials::Reflections::Screen) && !frame.materialsInPost)
+            reflect = static_cast<int>(Materials::Reflections::Sky);
+        glUniform1i(m_locMatReflect, reflect);
+        glUniform3fv(m_locZenith, 1, m_sky.zenith);
+        glUniform3fv(m_locHorizon, 1, m_sky.horizon);
+    }
 
     const bool headlight = frame.headlight && frame.hasTrain;
     m_headOn = headlight;

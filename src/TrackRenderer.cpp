@@ -18,6 +18,7 @@
 #include <math.h>
 
 #include "TrackRenderer.H"
+#include "Materials.h"
 
 namespace
 {
@@ -687,7 +688,11 @@ void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool d
         glDrawArrays(GL_QUADS, 0, m_mesh.sleeperVertexCount());
 
         if (!doingShadows)
+        {
             glBindTexture(GL_TEXTURE_2D, m_ironTexture);
+            // polished steel, for the light shader (put back by glPopAttrib)
+            glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(Materials::Steel));
+        }
         glDrawArrays(GL_QUADS, m_mesh.sleeperVertexCount(), m_mesh.plateVertexCount());
         const int strip = m_mesh.railStripVertexCount();
         const int rails = m_mesh.sleeperVertexCount() + m_mesh.plateVertexCount();

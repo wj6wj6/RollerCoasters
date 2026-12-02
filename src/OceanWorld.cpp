@@ -27,6 +27,7 @@
 #include "Frustum.h"
 
 #include "LandTextures.h"
+#include "Materials.h"
 #include "WorldSave.h"
 #include "WorldShape.h"
 #include "PixelArt.h"
@@ -117,6 +118,23 @@ int plantTexture(int plant)
     return BLOCK_COUNT + plant;
 }
 const int kTextureCount = BLOCK_COUNT + PLANT_COUNT;
+
+// What each texture slot is made of, for the light shader (Materials.h).
+const std::vector<float> &oceanMaterials()
+{
+    static const std::vector<float> tags = [] {
+        using namespace Materials;
+        std::vector<float> t(kTextureCount, 0.0f);
+        t[GOLD] = tag(Gold);
+        t[CRYSTAL] = tag(Gem);
+        t[LANTERN] = tag(Glass);
+        t[PRISMARINE] = tag(Prismarine);
+        t[DARK_PRISMARINE] = tag(Prismarine);
+        t[static_cast<size_t>(plantTexture(CRYSTAL_SPIKE))] = tag(Gem);
+        return t;
+    }();
+    return tags;
+}
 
 bool isCoral(int block)
 {
@@ -2565,10 +2583,10 @@ bool OceanWorld::prepare()
     m_chunks = m_build->chunks;
     for (size_t i = 0; i < m_chunks.size(); ++i)
     {
-        m_chunks[i].solid = m_arena.compile(m_build->solids[i], m_textures);
-        m_chunks[i].plant = m_arena.compile(m_build->plants[i], m_textures);
+        m_chunks[i].solid = m_arena.compile(m_build->solids[i], m_textures, oceanMaterials());
+        m_chunks[i].plant = m_arena.compile(m_build->plants[i], m_textures, oceanMaterials());
     }
-    m_far = m_arena.compile(m_build->beyond, m_textures);
+    m_far = m_arena.compile(m_build->beyond, m_textures, oceanMaterials());
     m_arena.compact(); // one buffer: one bind a pass
     if (!m_build->solid.empty())
         m_solid = std::move(m_build->solid);

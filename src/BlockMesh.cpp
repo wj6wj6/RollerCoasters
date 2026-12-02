@@ -37,7 +37,8 @@ unsigned char colorByte(float v)
 
 } // namespace
 
-Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures)
+Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures,
+          const std::vector<float> &materials)
 {
     Mesh mesh;
     size_t total = 0;
@@ -53,6 +54,7 @@ Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures)
         range.texture = t < textures.size() ? textures[t] : 0u;
         range.first = static_cast<int>(mesh.memory.size());
         range.count = static_cast<int>(batch.size());
+        range.material = t < materials.size() ? materials[t] : 0.0f;
         mesh.ranges.push_back(range);
         for (const Vertex &v : batch)
         {
@@ -215,6 +217,7 @@ const Mesh *Arena::gather(const std::vector<const Mesh *> &meshes, int window) c
             item.group = page.group;
             item.page = mesh->page;
             item.texture = range.texture;
+            item.material = range.material;
             item.first = page.base + range.first;
             item.count = range.count;
             m_items.push_back(item);
@@ -224,7 +227,9 @@ const Mesh *Arena::gather(const std::vector<const Mesh *> &meshes, int window) c
     std::stable_sort(m_items.begin(), m_items.end(), [](const Item &a, const Item &b) {
         if (a.window != b.window)
             return a.window < b.window;
-        return a.group != b.group ? a.group < b.group : a.texture < b.texture;
+        if (a.group != b.group)
+            return a.group < b.group;
+        return a.texture != b.texture ? a.texture < b.texture : a.material < b.material;
     });
     return last;
 }
@@ -236,11 +241,12 @@ std::vector<Arena::Call> Arena::plan(const std::vector<const Mesh *> &meshes, in
     for (const Item &item : m_items)
     {
         if (calls.empty() || calls.back().buffer != item.group ||
-            calls.back().texture != item.texture)
+            calls.back().texture != item.texture || calls.back().material != item.material)
         {
             Call call;
             call.buffer = item.group;
             call.texture = item.texture;
+            call.material = item.material;
             calls.push_back(call);
         }
         calls.back().first.push_back(item.first);
@@ -266,6 +272,7 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 
     bool bound = false;
+    float material = 0.0f; // texture unit 2's current coordinate
     size_t i = 0;
     while (i < m_items.size())
     {
@@ -288,15 +295,22 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
         {
             // the ranges that come next with this texture, in one call
             const unsigned int texture = m_items[i].texture;
+            const float itemMaterial = m_items[i].material;
             m_first.clear();
             m_count.clear();
-            for (; i < m_items.size() && m_items[i].group == group && m_items[i].texture == texture;
+            for (; i < m_items.size() && m_items[i].group == group &&
+                   m_items[i].texture == texture && m_items[i].material == itemMaterial;
                  ++i)
             {
                 m_first.push_back(m_items[i].first);
                 m_count.push_back(m_items[i].count);
             }
             glBindTexture(GL_TEXTURE_2D, texture);
+            if (itemMaterial != material)
+            {
+                material = itemMaterial;
+                glMultiTexCoord1f(GL_TEXTURE2, material);
+            }
             if (m_first.size() == 1 || !GLAD_GL_VERSION_1_4)
                 for (size_t k = 0; k < m_first.size(); ++k)
                     glDrawArrays(GL_QUADS, m_first[k], m_count[k]);
@@ -309,6 +323,8 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
     if (bound)
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     glPopClientAttrib();
+    if (material != 0.0f)
+        glMultiTexCoord1f(GL_TEXTURE2, 0.0f); // what is drawn next is not made of it
 
     // Drawing from arrays leaves these undefined; a display list left the
     // last vertex's, and what is drawn next may rely on that.

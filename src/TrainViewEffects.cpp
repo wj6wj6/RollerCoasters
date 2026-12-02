@@ -310,6 +310,8 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
     frame.timeOfDay = tw->settings.timeOfDay;
     frame.shadows = tw->settings.shadows;
     frame.headlight = tw->settings.headlight;
+    frame.materials = tw->settings.materials ? &tw->materials : nullptr;
+    frame.materialReflections = tw->settings.materialReflections;
     frame.orthographic = tw->settings.camera == CameraView::Top;
     frame.time = secondsSinceStart();
 

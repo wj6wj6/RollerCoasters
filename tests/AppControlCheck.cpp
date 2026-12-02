@@ -128,6 +128,18 @@ int main()
               options.menu == AppControl::Menu::Track,
           "--menu opens a game menu screen for the screenshot");
     check(refused({"--menu", "inventory"}), "an unknown menu screen is refused");
+    check(parses({"--screenshot", "a.png", "--menu", "materials"}, options, error) &&
+              options.menu == AppControl::Menu::Materials,
+          "--menu materials opens Lighting > Materials");
+    check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
+              options.materials == 1,
+          "--materials sky: reflections of the sky only");
+    check(parses({"--screenshot", "a.png", "--materials", "off"}, options, error) &&
+              options.materials == 0,
+          "--materials off");
+    check(parses({"--screenshot", "a.png"}, options, error) && options.materials < 0,
+          "no --materials keeps the setting");
+    check(refused({"--materials", "shiny"}), "an unknown --materials is refused");
     check(parses({"--screenshot", "a.png", "--waves", "equation"}, options, error) &&
               options.waves == 2,
           "--waves picks World > Waves");

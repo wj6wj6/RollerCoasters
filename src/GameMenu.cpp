@@ -9,6 +9,7 @@
 *************************************************************************/
 
 #include "GameMenu.h"
+#include "Materials.h"
 
 #include <cctype>
 
@@ -156,6 +157,11 @@ void GameMenu::show(TrainWindow &tw, Screen screen)
         m_dropNote.clear();
     if (screen != m_screen)
         m_pickAction = -1; // leaving Controls drops a key being set
+    if (m_screen == Screen::Materials && screen != Screen::Materials && m_materialsDirty)
+    {
+        m_materialsDirty = false; // kept for the next run once left, not at every drag
+        tw.materialsChanged();
+    }
     m_enter = false;
     m_screen = screen;
     m_guiHasMouse = false;
@@ -184,6 +190,9 @@ void GameMenu::back(TrainWindow &tw)
     case Screen::Confirm:
         m_yes = nullptr;
         show(tw, m_return);
+        break;
+    case Screen::Materials:
+        show(tw, Screen::Lighting);
         break;
     default:
         show(tw, m_riding ? Screen::Pause : Screen::Options);
@@ -524,6 +533,9 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
             break;
         case Screen::Lighting:
             drawLighting(tw, gui);
+            break;
+        case Screen::Materials:
+            drawMaterials(tw, gui);
             break;
         case Screen::World:
             drawWorld(tw, gui);
@@ -1072,15 +1084,69 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     }
     gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
              vulkan ? "Next start: sky only" : "Draws everything", ui::kGrey);
-    gui.text(gui.width() / 2, top(gui) + 5 * kRowStep + 6,
+    // as a shader pack's settings: a screen of their own
+    if (gui.button(wide(gui, 5), "Materials..."))
+        show(tw, Screen::Materials);
+    gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 6,
              "Light+ is per-pixel lighting with shadow maps, sky and fog;", ui::kGrey,
              ui::Align::Center);
-    gui.text(gui.width() / 2, top(gui) + 5 * kRowStep + 17,
+    gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 17,
              "the other effects need it. Off: the original fixed-function lighting.", ui::kGrey,
              ui::Align::Center);
     if (changed)
         tw.damageMe();
-    done(tw, gui, 6);
+    done(tw, gui, 7);
+}
+
+// The special materials (Materials.h), as a shader pack's settings screen:
+// pick a material, move its sliders and see it change in the world behind.
+void GameMenu::drawMaterials(TrainWindow &tw, ui::Gui &gui)
+{
+    SceneSettings &s = tw.settings;
+    title(gui, "Materials");
+    bool changed = gui.toggle(left(gui, 0), "Materials", s.materials);
+    static const std::vector<std::string> kReflections = {
+        Materials::name(Materials::Reflections::Off), Materials::name(Materials::Reflections::Sky),
+        Materials::name(Materials::Reflections::Screen)};
+    changed |= gui.cycle(right(gui, 0), "Reflections", kReflections, s.materialReflections);
+
+    std::vector<std::string> names;
+    for (int i = 1; i < Materials::Count; ++i)
+        names.push_back(Materials::name(static_cast<Materials::Id>(i)));
+    if (m_material < 1 || m_material >= Materials::Count)
+        m_material = 1;
+    int picked = m_material - 1;
+    if (gui.cycle(wide(gui, 1), "Material", names, picked))
+        m_material = picked + 1;
+    const Materials::Id id = static_cast<Materials::Id>(m_material);
+    gui.text(gui.width() / 2, top(gui) + 2 * kRowStep + 4,
+             tw.settings.lighting ? std::string("On ") + Materials::usedOn(id)
+                                  : std::string("Light+ is off: turn it on to see them"),
+             ui::kGrey, ui::Align::Center);
+
+    Materials::Params &p = tw.materials[id];
+    bool moved = false;
+    for (int f = 0; f < static_cast<int>(Materials::Field::Count); ++f)
+    {
+        const Materials::Field field = static_cast<Materials::Field>(f);
+        const Rect r = f % 2 == 0 ? left(gui, 3 + f / 2) : right(gui, 3 + f / 2);
+        moved |= gui.slider(r, Materials::fieldName(field), Materials::field(p, field), 0.0f,
+                            Materials::fieldMax(field), 2);
+    }
+    if (gui.button(right(gui, 6), "Reset"))
+    {
+        tw.materials.reset(id);
+        moved = true;
+    }
+    if (moved)
+    {
+        tw.materials.changed();
+        m_materialsDirty = true;
+        changed = true;
+    }
+    if (changed)
+        tw.damageMe();
+    done(tw, gui, 7);
 }
 
 void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)

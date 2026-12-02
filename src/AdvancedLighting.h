@@ -17,6 +17,11 @@
                     train.
                   * Below the water level: sunlight absorbed with depth
                     (red first) and focused into moving caustics.
+                  * Special materials (Materials.h), tagged in texture
+                    unit 2's coordinate: steel, gold, gems, glass, ice
+                    and the like, each with its own roughness, metalness,
+                    clear coat, glints and thin-film colours, mirroring
+                    the sky (or, traced on screen, the scene: PostEffects).
                   * Optional per-vertex data in texture unit 1's
                     coordinate: glow, sway, crystal light and sky light
                     (OceanWorld bakes these; other code leaves the
@@ -36,6 +41,11 @@
 
 #include <cstdint>
 
+namespace Materials
+{
+class Table;
+}
+
 // All the inputs that change from frame to frame.
 struct LightingFrame
 {
@@ -50,6 +60,14 @@ struct LightingFrame
     // Below this height things are under water: caustics, blue light.
     float waterLevel = -1e9f;
     bool cameraUnderwater = false; // fog is then drawn by PostEffects
+
+    // Special materials (Materials.h): null lights every surface as before.
+    const Materials::Table *materials = nullptr;
+    int materialReflections = 2; // Materials::Reflections: off, sky, screen
+    // Set for the scene pass whose post effects trace the reflections
+    // (PostEffects::applyMaterialReflections()): the shader leaves the traced
+    // part out and writes what the trace needs into the second colour target.
+    bool materialsInPost = false;
 
     float rain = 0.0f;    // 0 dry sky, 1 pouring: clouds close in, the sun dims
     float wetness = 0.0f; // 0 dry, 1 soaked: surfaces darken and turn glossy
@@ -156,6 +174,15 @@ class AdvancedLighting
     const SkyState &sky() const
     {
         return m_sky;
+    }
+    // The ambient light from the sky and from the ground this frame (linear).
+    const float *skyAmbient() const
+    {
+        return m_skyAmbient;
+    }
+    const float *groundAmbient() const
+    {
+        return m_groundAmbient;
     }
     unsigned int shadowTexture() const
     {
@@ -300,6 +327,12 @@ class AdvancedLighting
     int m_locWetness;
     int m_locTranslucent;
     int m_locDaylight;
+    int m_locMaterialsOn = -1;
+    int m_locMatReflect = -1;
+    int m_locMatA = -1;
+    int m_locMatB = -1;
+    int m_locZenith = -1;
+    int m_locHorizon = -1;
     float m_daylight = 1.0f; // 1 in full day, 0 at night: how much the block lights wash out
 
     // Results of prepare(), kept between the shadow and the main passes.
