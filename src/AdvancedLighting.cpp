@@ -290,11 +290,11 @@ void main()
     // Warm sunlight vs cool luminous sky-blue shadows, plus a gentle warm
     // bounce from sunlit ground onto surrounding vertical surfaces.
     float shadeCool = (1.0 - shadow) * uDaylight * (1.0 - submerge) * (1.0 - 0.65 * uOvercast);
-    ambient *= mix(vec3(1.0), vec3(0.91, 0.98, 1.15), shadeCool * 0.65);
+    ambient *= mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72);
     float bounce = (0.35 + 0.65 * (1.0 - abs(n.y))) * smoothstep(0.25, 0.95, vExtra.w) *
                    uDaylight * (1.0 - submerge) * (1.0 - 0.7 * uOvercast);
     float oppSun = 0.5 + 0.5 * dot(n, -lightVec);
-    ambient += uLightColor * vec3(0.055, 0.045, 0.030) * bounce * (0.4 + 0.6 * oppSun);
+    ambient += uLightColor * vec3(0.042, 0.038, 0.026) * bounce * (0.4 + 0.6 * oppSun);
 
     vec3 color = albedo * ambient;
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
@@ -314,7 +314,7 @@ void main()
         float through = pow(max(dot(-v, lightVec), 0.0), 3.0) * smoothstep(0.3, 0.9, vExtra.w) *
                         mix(0.25, 1.0, away);
         vec3 sunThrough = uLightColor * mix(shadow, 1.0, 0.08) * (1.0 - submerge);
-        color += albedo * sunThrough * (wrap * 0.35 + through * 1.3) * vec3(1.0, 1.06, 0.62);
+        color += albedo * sunThrough * (wrap * 0.28 + through * 0.95) * vec3(0.98, 1.08, 0.60);
     }
     // A wet surface mirrors a little of the sky, most seen at a glance:
     // the sheen of a post or a rock the waves have just washed, or a
@@ -760,9 +760,9 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     // from whichever one is up.
     if (sun[1] > -0.02f)
     {
-        const float white[3] = {1.0f, 0.95f, 0.86f};
-        const float golden[3] = {1.0f, 0.66f, 0.36f};
-        const float ember[3] = {1.0f, 0.40f, 0.14f};
+        const float white[3] = {1.0f, 0.96f, 0.88f};
+        const float golden[3] = {1.0f, 0.68f, 0.36f};
+        const float ember[3] = {1.0f, 0.42f, 0.14f};
         const float high = smoothstep(0.12f, 0.5f, sun[1]);
         const float low = 1.0f - smoothstep(0.0f, 0.14f, sun[1]);
         float warm[3];
@@ -770,13 +770,13 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
         mix3(warm, white, high, lightColor);
         for (int i = 0; i < 3; ++i)
         {
-            lightColor[i] *= 1.35f * day;
+            lightColor[i] *= 2.05f * day;
             lightDir[i] = sun[i];
         }
     }
     else
     {
-        const float moon[3] = {0.13f, 0.17f, 0.30f};
+        const float moon[3] = {0.16f, 0.23f, 0.42f};
         const float up = smoothstep(-0.02f, -0.16f, sun[1]); // fades in as the sun goes down
         for (int i = 0; i < 3; ++i)
         {
@@ -791,16 +791,17 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
         normalize3(lightDir);
     }
 
-    // Light from the sky itself: blue by day, warm and rosy in the golden
-    // hour, and the moon's pale blue at night.
-    const float nightSky[3] = {0.040f, 0.050f, 0.090f};
-    const float daySky[3] = {0.26f, 0.31f, 0.40f};
-    const float duskSky[3] = {0.30f, 0.20f, 0.20f};
+    // Light from the sky itself: crisp cerulean shadow fill by day, cool
+    // twilight indigo-rose at golden hour so warm sunlight pops, and clear
+    // moonlit indigo at night.
+    const float nightSky[3] = {0.036f, 0.052f, 0.105f};
+    const float daySky[3] = {0.20f, 0.29f, 0.46f};
+    const float duskSky[3] = {0.22f, 0.19f, 0.30f};
     mix3(nightSky, daySky, day, m_skyAmbient);
-    mix3(m_skyAmbient, duskSky, dusk * 0.6f, m_skyAmbient);
-    const float nightGround[3] = {0.016f, 0.018f, 0.028f};
-    const float dayGround[3] = {0.13f, 0.11f, 0.08f};
-    const float duskGround[3] = {0.16f, 0.09f, 0.05f};
+    mix3(m_skyAmbient, duskSky, dusk * 0.65f, m_skyAmbient);
+    const float nightGround[3] = {0.014f, 0.018f, 0.032f};
+    const float dayGround[3] = {0.10f, 0.11f, 0.10f};
+    const float duskGround[3] = {0.14f, 0.09f, 0.06f};
     mix3(nightGround, dayGround, day, m_groundAmbient);
     mix3(m_groundAmbient, duskGround, dusk * 0.5f, m_groundAmbient);
 
@@ -809,11 +810,11 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     for (int i = 0; i < 3; ++i)
         m_fogColor[i] = powf(sky[i], 2.2f);
 
-    const float nightZenith[3] = {0.004f, 0.006f, 0.022f};
-    const float dayZenith[3] = {0.09f, 0.22f, 0.62f};
+    const float nightZenith[3] = {0.004f, 0.007f, 0.025f};
+    const float dayZenith[3] = {0.065f, 0.21f, 0.66f};
     // (a deep blue overhead at dusk: with as much red as green in it, the
     // whole upper sky turned mauve, where the references keep it blue)
-    const float duskZenith[3] = {0.035f, 0.07f, 0.24f};
+    const float duskZenith[3] = {0.028f, 0.068f, 0.25f};
     mix3(nightZenith, dayZenith, day, m_sky.zenith);
     mix3(m_sky.zenith, duskZenith, dusk * 0.8f, m_sky.zenith);
     for (int i = 0; i < 3; ++i)

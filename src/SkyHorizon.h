@@ -201,30 +201,30 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
 
     // Sunlit cloud colour and cool shaded underside (keeping upper dusk sky
     // blue-grey away from the sun, warm amber-gold toward it).
-    vec3 lit = sunColor * 0.98 + zenith * 0.72 + horizon * 0.30;
-    vec3 shade = zenith * 0.78 + horizon * 0.36 + sunColor * 0.18;
-    vec3 away = vec3(0.38, 0.40, 0.56);
-    vec3 rose = vec3(0.95, 0.52, 0.48);
-    vec3 amber = vec3(1.65, 0.74, 0.28);
+    vec3 lit = sunColor * 0.80 + zenith * 0.72 + horizon * 0.30;
+    vec3 shade = zenith * 0.76 + horizon * 0.34 + sunColor * 0.11;
+    vec3 away = vec3(0.36, 0.41, 0.58);
+    vec3 rose = vec3(0.95, 0.54, 0.48);
+    vec3 amber = vec3(1.85, 0.80, 0.30);
     vec3 duskLit = mix(mix(away, rose, smoothstep(0.35, 0.72, toward)), amber,
                        smoothstep(0.66, 0.95, toward));
-    vec3 duskShade = mix(vec3(0.13, 0.18, 0.35), vec3(0.48, 0.24, 0.23), toward * toward);
+    vec3 duskShade = mix(vec3(0.12, 0.18, 0.36), vec3(0.46, 0.24, 0.24), toward * toward);
     lit = mix(lit, duskLit, dusk * 0.78);
     shade = mix(shade, duskShade, dusk * 0.75);
 
     // Subtle moonlight silvering at night.
-    lit += vec3(0.055, 0.070, 0.115) * night;
-    shade += vec3(0.018, 0.024, 0.044) * night;
+    lit += vec3(0.060, 0.080, 0.135) * night;
+    shade += vec3(0.018, 0.026, 0.048) * night;
 
-    vec3 cloudCol = mix(shade, lit, clamp(lightReach * 1.15, 0.0, 1.0));
+    vec3 cloudCol = mix(shade, lit, clamp(lightReach * 1.18, 0.0, 1.0));
 
     // Mie forward-scattering silver lining around thin cloud rims near sun/moon.
     float rim = cover * (1.0 - cover * 0.72) * (1.0 - overcast * 0.65);
     float cs = max(dot(dir, sunDir), 0.0);
     float cm = max(dot(dir, moonDir), 0.0);
-    vec3 silverSun = sunColor * (pow(cs, 7.0) * 0.55 + pow(cs, 36.0) * 1.35) *
-                     mix(vec3(1.0), vec3(1.0, 0.72, 0.42), dusk);
-    vec3 silverMoon = vec3(0.18, 0.24, 0.40) * (pow(cm, 12.0) * 0.45 + pow(cm, 48.0) * 0.75) *
+    vec3 silverSun = sunColor * (pow(cs, 7.0) * 0.42 + pow(cs, 36.0) * 1.05) *
+                     mix(vec3(1.0), vec3(1.0, 0.74, 0.44), dusk);
+    vec3 silverMoon = vec3(0.20, 0.28, 0.46) * (pow(cm, 12.0) * 0.45 + pow(cm, 48.0) * 0.80) *
                       night;
     cloudCol += (silverSun + silverMoon) * rim;
     cloudCol *= 1.0 - 0.32 * overcast;
@@ -235,8 +235,38 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     return mix(col, cloudCol, alpha);
 }
 
+// Delicate, flowing Aurora Borealis curtains in clear night skies (emerald-teal
+// lower ribbons fading through aquamarine into soft violet tips). Drawn behind
+// clouds and shared by skyDomeColor() so water and puddles mirror it seamlessly.
+vec3 skyAurora(vec3 dir, float time, float clearNight)
+{
+    float y = dir.y;
+    if (y <= 0.05 || clearNight <= 0.005)
+        return vec3(0.0);
+    float altMask = smoothstep(0.05, 0.26, y) * (1.0 - smoothstep(0.72, 0.98, y) * 0.45);
+    vec3 accum = vec3(0.0);
+    for (int i = 0; i < 5; ++i) {
+        float h = float(i) * 0.25;
+        vec2 p = dir.xz / (y + 0.22) * (1.30 + h * 0.48);
+        float drift = time * 0.038;
+        vec2 warp = vec2(skyNoise(p * 0.65 + vec2(drift, -drift * 0.6)),
+                         skyNoise(p * 0.65 + vec2(-drift * 0.5 + 4.3, drift * 0.7 + 1.9))) -
+                    0.5;
+        vec2 q = p + warp * 1.45;
+        // Undulating ribbon wave + fine vertical curtain folds.
+        float ribbon = sin(q.x * 1.35 + q.y * 0.85 + sin(q.y * 1.6 - drift * 2.2) * 1.4);
+        float band = exp(-ribbon * ribbon * 9.0);
+        float fold = 0.55 + 0.45 * skyNoise(vec2(q.x * 3.8 + drift * 2.5, q.y * 1.1));
+        float vertical = exp(-h * 2.0) * (0.65 + 0.35 * sin(q.x * 6.5 - drift * 4.0 + h * 2.0));
+        vec3 col = mix(vec3(0.08, 0.92, 0.62), vec3(0.12, 0.58, 0.90), smoothstep(0.0, 0.55, h));
+        col = mix(col, vec3(0.48, 0.20, 0.82), smoothstep(0.45, 1.0, h));
+        accum += col * band * fold * vertical;
+    }
+    return accum * (0.11 * altMask * clearNight);
+}
+
 // Complete sky colour along reflection ray dir (gradient, golden-hour band,
-// sun/moon glow and drifting clouds), used by pond/sea/puddle reflections.
+// sun/moon glow, night aurora and drifting clouds), used by pond/sea/puddle reflections.
 vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir, vec3 sunColor,
                   float day, float dusk, float time, float overcast, int cloudQuality)
 {
@@ -253,7 +283,8 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
 
     float night = 1.0 - day;
     float cm = max(dot(dir, moonDir), 0.0);
-    col += vec3(0.28, 0.36, 0.58) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.10) * night;
+    col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * night;
+    col += skyAurora(dir, time, night * night * (1.0 - overcast * 0.95));
 
     col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
                     overcast, cloudQuality);
@@ -279,7 +310,7 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     // and at golden hour or rain; subtle at noon so ridges separate cleanly).
     float alt = max(0.5 * (camPos.y + worldPos.y) - waterLevel, 0.0);
     float heightWeight = exp(-alt * 0.032);
-    float mistStrength = (0.00055 + 0.00095 * dusk + 0.0014 * rain) * heightWeight;
+    float mistStrength = (0.00050 + 0.00105 * dusk + 0.0014 * rain) * heightWeight;
     float mist = 1.0 - exp(-d * mistStrength);
     mist *= 1.0 - smoothstep(0.0, 0.35, viewDir.y) * 0.45;
 
@@ -289,7 +320,7 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     // Forward Mie sun in-scattering through atmospheric haze (golden backlit
     // silhouettes when looking towards a low sun).
     float cs = max(dot(viewDir, sunDir), 0.0);
-    vec3 mie = sunColor * (pow(cs, 6.0) * (0.07 + 0.24 * dusk) + pow(cs, 20.0) * 0.14 * dusk) *
+    vec3 mie = sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
                (1.0 - 0.65 * rain);
     fogCol += mie;
 
