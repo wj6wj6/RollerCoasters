@@ -73,7 +73,8 @@ function Test-Consistency {
     $testDocs = Get-Content -LiteralPath docs/development.md -Raw
     $featureMap = Get-Content -LiteralPath .agents/skills/verify-app/references/features/README.md -Raw
 
-    foreach ($file in Get-ChildItem -Path src/*.cpp, src/Utilities/*.cpp -File) {
+    $srcFiles = Get-ChildItem -Path src -Recurse -File | Where-Object { $_.Extension -in @('.cpp', '.h') }
+    foreach ($file in $srcFiles | Where-Object { $_.Extension -ieq '.cpp' }) {
         $path = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\', '/')
         if (!$windowsList.Contains($path)) { $problems.Add("$path is not in the Windows target in CMakeLists.txt") }
     }
@@ -83,10 +84,29 @@ function Test-Consistency {
         if (!$linuxList.Contains($name)) { $problems.Add("$name is not in tests/linux/CMakeLists.txt") }
         if (!$testDocs.Contains("``$name``")) { $problems.Add("$name is not described under 測試範圍 in docs/development.md") }
     }
-    $modules = Get-ChildItem -Path src/* -File -Include *.cpp, *.h, *.H | ForEach-Object BaseName | Sort-Object -Unique
-    foreach ($module in $modules) {
-        if (!$featureMap.Contains($module)) {
-            $problems.Add("src/$module.* has no row in .agents/skills/verify-app/references/features/README.md")
+    $seenModules = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($file in $srcFiles) {
+        $rel = [IO.Path]::GetRelativePath((Join-Path $ProjectRoot 'src'), $file.FullName).Replace('\', '/')
+        $dir = (Split-Path -Parent $rel).Replace('\', '/')
+        $module = $file.BaseName
+        $key = if ($dir) { "$dir/$module" } else { $module }
+        if (!$seenModules.Add($key)) { continue }
+        $dirGlob = if ($dir) { "$dir/*" } else { $null }
+        if (!$featureMap.Contains($module) -and (!$dirGlob -or !$featureMap.Contains($dirGlob))) {
+            $problems.Add("src/$key.* has no row in .agents/skills/verify-app/references/features/README.md")
+        }
+    }
+    foreach ($file in $srcFiles) {
+        $rel = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\', '/')
+        $number = 0
+        foreach ($line in Get-Content -LiteralPath $file.FullName) {
+            $number++
+            if ($line -cmatch '\bEXAMPLE_SOLUTION\b') {
+                $problems.Add("${rel}:$number contains dead course-template macro EXAMPLE_SOLUTION; remove it")
+            }
+            if ($line -cmatch '//.*\bTODO\b') {
+                $problems.Add("${rel}:$number contains leftover TODO comment; resolve it or track it in docs/p3-p4-checklist.md")
+            }
         }
     }
     # One paragraph per line is fine; a whole changelog on one line is not.

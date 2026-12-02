@@ -22,12 +22,6 @@
 class TrainWindow;
 class CTrack;
 
-//#######################################################################
-// TODO
-// You might change the TrainView in order to add different objects to
-// be drawn, or adjust the lighting, or ...
-//#######################################################################
-
 // this uses the old ArcBall Code
 #include <string>
 #include <vector>

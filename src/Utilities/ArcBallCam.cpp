@@ -458,7 +458,6 @@ void ArcBallCam::reset()
 void ArcBallCam::spin(float x, float y, float z)
 //==========================================================================
 {
-    // printf("\nstart was %g %g %g %g\n",start.x,start.y,start.z,start.w);
     // first, get rid of anything cached
     start = now * start;
     now = Quat();
@@ -472,10 +471,8 @@ void ArcBallCam::spin(float x, float y, float z)
 
     newq.renorm();
     start = newq * start;
-    // printf(" (no norm) %g %g %g %g\n",start.x,start.y,start.z,start.w);
 
     start.renorm();
-    // printf("start is %g %g %g %g\n",start.x,start.y,start.z,start.w);
 }
 
 //**************************************************************************
