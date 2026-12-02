@@ -172,7 +172,9 @@ void main()
         col += tint2 * (star2 * tw2 * 0.52 * clearNight * horizonFade);
 
         // Delicate flowing Aurora Borealis curtains behind the clouds.
-        col += skyAurora(ray, uTime, clearNight);
+        // (not in the twilight glow after sunset: a green band across the
+        // pink sky looked wrong)
+        col += skyAurora(ray, uTime, clearNight * (1.0 - uDusk));
     }
 
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
@@ -897,8 +899,6 @@ const char *kWaterFragmentTail = R"GLSL(
         Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
 
     // Shared atmospheric sky + clouds + sunset/moon + aurora reflection fallback.
-    vec3 skyRefl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
-                                uDusk, uTime, uOvercast, 0);
 
     // Reflection: for the open sea, softly ripple-filtered planar reflection
     // blended smoothly into skyRefl near distorted screen borders (preventing
@@ -915,9 +915,17 @@ const char *kWaterFragmentTail = R"GLSL(
         vec3 planar = texture2D(uReflection, pClamp).rgb * 0.50 +
                       texture2D(uReflection, clamp(pClamp + vec2(0.0, vSpread), vec2(0.002), vec2(0.998))).rgb * 0.25 +
                       texture2D(uReflection, clamp(pClamp - vec2(0.0, vSpread), vec2(0.002), vec2(0.998))).rgb * 0.25;
-        refl = mix(skyRefl, planar, planarOk);
+        // (the sky, clouds and all, only where the mirrored view runs out:
+        // worked out for every pixel of the sea it cost a quarter of the
+        // frame and was thrown away)
+        refl = planar;
+        if (planarOk < 0.999)
+            refl = mix(skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                                    uDusk, uTime, uOvercast, 0),
+                       planar, planarOk);
     } else {
-        refl = skyRefl;
+        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
+                            uTime, uOvercast, 0);
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
         refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
@@ -1582,8 +1590,9 @@ void main()
              texture2D(uScene, vUv + vec2(-0.5, 0.5) * uTexel).rgb +
              texture2D(uScene, vUv + vec2(0.5, 0.5) * uTexel).rgb;
     c = min(c * 0.25, vec3(40.0));
-    // Soft quadratic knee starting at 0.90 so white sea foam (< 0.85) never
-    // blooms while the sun, water glints and lanterns bloom smoothly under AgX.
+    // Soft quadratic knee from 0.90 up to the threshold of 1.08, so white sea
+    // foam (< 0.85) never blooms while the sun, water glints and lanterns
+    // bloom smoothly.
     float l = max(c.r, max(c.g, c.b));
     float threshold = 1.08;
     float knee = 0.18;

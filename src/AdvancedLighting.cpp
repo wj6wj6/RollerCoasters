@@ -256,7 +256,9 @@ void main()
     float shadow = 1.0;
     if (uShadowsOn != 0)
         shadow = shadowAt(vWorldPos, n, l);
-    float cloudSh = skyCloudShadow(vWorldPos, uSunDir, uTime, uOvercast);
+    // (not worked out where the sun does not reach anyway: it costs five
+    // noise lookups a pixel)
+    float cloudSh = shadow > 0.001 ? skyCloudShadow(vWorldPos, uSunDir, uTime, uOvercast) : 1.0;
 
     vec3 lightVec = l;
     float submerge = 0.0;

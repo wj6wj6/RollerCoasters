@@ -241,6 +241,8 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
 vec3 skyAurora(vec3 dir, float time, float clearNight)
 {
     float y = dir.y;
+    // (only once the sky is really dark)
+    clearNight = smoothstep(0.55, 0.92, clearNight);
     if (y <= 0.05 || clearNight <= 0.005)
         return vec3(0.0);
     float altMask = smoothstep(0.05, 0.26, y) * (1.0 - smoothstep(0.72, 0.98, y) * 0.45);
@@ -284,7 +286,7 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     float night = 1.0 - day;
     float cm = max(dot(dir, moonDir), 0.0);
     col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * night;
-    col += skyAurora(dir, time, night * night * (1.0 - overcast * 0.95));
+    col += skyAurora(dir, time, night * night * (1.0 - overcast * 0.95) * (1.0 - dusk));
 
     col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
                     overcast, cloudQuality);
