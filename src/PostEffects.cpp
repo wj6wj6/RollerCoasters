@@ -1289,6 +1289,10 @@ void main()
     float upBias = 0.68 + 0.48 * smoothstep(-0.25, 0.55, V.y);
     float phase = (0.2 + 0.8 * hg) * upBias;
     shafts *= uLightColor * phase * 0.024;
+    // (with the camera inside one of the bright bundles every ray sums
+    // beams the whole way, and the view went milky white for seconds at a
+    // time: past about 0.4 the sum rolls off, so the beams stay beams)
+    shafts /= 1.0 + max(dot(shafts, vec3(0.333)) - 0.12, 0.0) * 6.0;
     shafts += lamp * vec3(0.55, 0.52, 0.42) * 0.011;
     gl_FragColor = vec4(shafts, 1.0);
 }
