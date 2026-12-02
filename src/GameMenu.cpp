@@ -1054,8 +1054,11 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     bool fullscreen = tw.fullscreen();
     if (gui.toggle(left(gui, 3), "Fullscreen", fullscreen))
         tw.setFullscreen(fullscreen);
-    gui.text(right(gui, 3).x + 4, right(gui, 3).y + 6,
-             tw.keys.keyText(KeyBinds::Action::Fullscreen) + " anywhere", ui::kGrey);
+    // the picture's style: as it is, or non-photorealistic (drawn in the
+    // post pass: a toon's cel bands and ink, pencil sketch, oil paint)
+    static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
+    if (gui.cycle(right(gui, 3), "Style", kStyles, s.style))
+        changed = true;
     // Renderer, as a block game's graphics mode: saved at once and drawn
     // with from the next start; Vulkan is a preview (only the sky) for now.
     static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan (Preview)"};
