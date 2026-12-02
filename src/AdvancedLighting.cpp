@@ -278,7 +278,10 @@ float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
     vec3 facet = normalize(n + (r - 0.5) * 0.8);
     return pow(max(dot(facet, normalize(l + v)), 0.0), 900.0) * max(dot(n, l), 0.0);
 }
-
+)GLSL"
+                              // MSVC takes at most about 16 KB in one string literal: the rest is a
+                              // second literal, joined to the first by the compiler.
+                              R"GLSL(
 void main()
 {
     if (vWorldPos.y < uClipY)
