@@ -1293,9 +1293,16 @@ void main()
         if (depth < 0.0)
             break;
         vec2 s = p.xz + lr.xz / lr.y * depth;
+        // Squared, so the bright beams stand out from the dim water between
+        // them (summed along a long view, an even field read as milky fog),
+        // but kept from running away where the field peaks just under the
+        // surface, which washed the sun's side of the shallows white.
         float beam = shaftFromMap(s, depth);
-        float surfaceFade = smoothstep(0.0, 1.0, depth);
-        float farFade = exp(-t * 0.011) * (1.0 - smoothstep(95.0, 145.0, t));
+        beam = beam * beam / (1.0 + 0.12 * beam * beam);
+        float surfaceFade = smoothstep(0.0, 3.0, depth);
+        // (the shafts far off fade out sooner than the water's own haze: summed
+        // over a long view along the shallows they turned into a milky band)
+        float farFade = exp(-t * 0.02) * (1.0 - smoothstep(75.0, 130.0, t));
         shafts += sunAt(p) * beam * surfaceFade * farFade * sunThroughWater(depth, L) *
                   exp(-kFogExtinction * t) * dt;
         if (uHeadOn != 0) {
@@ -1309,11 +1316,11 @@ void main()
     }
     // Forward-peaked Henyey-Greenstein scattering, strongest towards the sun and surface.
     float cosTheta = dot(V, lr);
-    float g = 0.58;
+    float g = 0.5;
     float hg = (1.0 - g * g) / (4.0 * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 0.05), 1.5));
     float upBias = 0.68 + 0.48 * smoothstep(-0.25, 0.55, V.y);
-    float phase = (0.16 + 0.84 * hg) * upBias;
-    shafts *= uLightColor * phase * 0.021;
+    float phase = (0.2 + 0.8 * hg) * upBias;
+    shafts *= uLightColor * phase * 0.024;
     shafts += lamp * vec3(0.55, 0.52, 0.42) * 0.011;
     gl_FragColor = vec4(shafts, 1.0);
 }
@@ -1347,7 +1354,11 @@ void main()
     if (V.y > 0.0001)
         wdist = min(dist, (uWaterLevel - uCamPos.y) / V.y);
     vec3 T = exp(-kFogExtinction * wdist);
-    vec3 water = openWater(V, normalize(uLightDir), uLightColor, uShallowColor, uDeepColor);
+    // the sunlight the water round the camera scatters has come down
+    // through the water above it
+    vec3 L = normalize(uLightDir);
+    vec3 sunHere = uLightColor * sunThroughWater(uWaterLevel - uCamPos.y, L);
+    vec3 water = openWater(V, L, sunHere, uShallowColor, uDeepColor);
     gl_FragColor = vec4(col * T + water * (1.0 - T) + texture2D(uShafts, vUv).rgb, 1.0);
 }
 )GLSL";
@@ -1627,6 +1638,7 @@ uniform int uBloomOn;
 uniform vec3 uRayColor;
 uniform float uExposure;
 uniform float uVibrance;   // > 1 deepens the colours (under water)
+uniform float uUnder;      // 1 under water: the sea's own grade
 
 // Narkowicz's fit of the ACES filmic curve.
 vec3 aces(vec3 x)
@@ -1652,11 +1664,28 @@ void main()
     float neon = clamp((c.g - max(c.r, c.b)) * 2.5, 0.0, 1.0);
     c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.62 + vec3(0.03, 0.0, -0.025), neon * 0.8);
     float teal = clamp((min(c.g, c.b) - c.r) * 2.0, 0.0, 1.0);
-    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45);
+    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45 * (1.0 - uUnder));
     c = clamp(c, 0.0, 1.0);
     vec2 q = vUv - 0.5;
-    c *= 1.0 - dot(q, q) * 0.35;
-    gl_FragColor = vec4(c, 1.0);
+    float vignette = 1.0 - dot(q, q) * 0.35;
+    if (uUnder > 0.0) {
+        // Under water, a grade like an underwater photograph's: the
+        // shadows sink into a deep ink blue, the light parts lean a little
+        // warm (sunlit sand, beams), the turquoise keeps its colour, and
+        // the edges of the picture fall away into the depths so the eye
+        // goes to the lit middle.
+        lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec3 shadowTone = vec3(0.00, 0.025, 0.07);
+        vec3 lightTone = vec3(0.02, 0.03, 0.0);
+        c = c + shadowTone * (1.0 - smoothstep(0.0, 0.35, lum)) * uUnder +
+            lightTone * smoothstep(0.45, 1.0, lum) * uUnder;
+        // a soft S-curve: deeper blacks, the same whites
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.35 * uUnder);
+        float edge = dot(q * vec2(1.1, 1.0), q * vec2(1.1, 1.0));
+        vignette = mix(vignette, 1.0 - smoothstep(0.06, 0.5, edge) * 0.38, uUnder);
+    }
+    c *= vignette;
+    gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 )GLSL";
 
@@ -2031,6 +2060,7 @@ bool PostEffects::init()
     m_compositeLoc.rayColor = loc(m_compositeProgram, "uRayColor");
     m_compositeLoc.exposure = loc(m_compositeProgram, "uExposure");
     m_compositeLoc.vibrance = loc(m_compositeProgram, "uVibrance");
+    m_compositeLoc.under = loc(m_compositeProgram, "uUnder");
     return true;
 }
 
@@ -2593,9 +2623,14 @@ void PostEffects::setUnderwaterCamera(const float cameraPos[3], const SkyState &
     const float deep[3] = {0.003f, 0.036f, 0.135f};
     const float absorb[3] = {0.020f, 0.0070f, 0.0045f};
     const float light = (0.06f + 0.94f * sky.day) * (1.0f - 0.35f * sky.overcast);
+    // Near sunrise and sunset the water takes on the colour of the light
+    // coming into it: a greener, golden turquoise instead of the noon blue.
+    const float *c = sky.lightColor;
+    const float lum = fmaxf(0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2], 1e-4f);
     for (int i = 0; i < 3; ++i)
     {
-        const float fade = light * expf(-absorb[i] * depth * 0.5f);
+        const float hue = 1.0f + (c[i] / lum - 1.0f) * 0.5f * sky.dusk;
+        const float fade = light * hue * expf(-absorb[i] * depth * 0.5f);
         m_camera[i] = cameraPos[i];
         m_shallowColor[i] = shallow[i] * fade;
         m_deepColor[i] = deep[i] * fade;
@@ -2911,6 +2946,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
                 // water round it washed out to a milky pale turquoise)
                 (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)));
     glUniform1f(m_compositeLoc.vibrance, underwater ? 1.18f : 1.0f);
+    glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);
     fullscreenQuad();
     unbindTextures(3);
     glUseProgram(0);

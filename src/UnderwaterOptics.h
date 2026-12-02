@@ -305,11 +305,31 @@ vec3 sunThroughWater(float depth, vec3 lightDir)
     return exp(-kWaterAbsorb * (max(depth, 0.0) / lr.y));
 }
 
-// Colour of the open water looking along v.
+// Henyey-Greenstein phase function: how much of the light travelling along
+// a direction is scattered towards a viewer mu = cos(angle) off it.
+float hgPhase(float mu, float g)
+{
+    float g2 = g * g;
+    return (1.0 - g2) / (12.566371 * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-3), 1.5));
+}
+
+// Colour of the open water looking along v: a deep, dark blue below, a
+// clearer turquoise up towards the surface, brighter on the side the sun
+// shines from, and a soft glow round the sun's refracted direction (the
+// light the water scatters forwards), as underwater photographs show.
 vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
 {
-    vec3 c = mix(deep, shallow, smoothstep(-0.35, 0.75, v.y));
-    float sun = max(dot(v, lightDir), 0.0);
-    return c + lightColor * vec3(0.03, 0.10, 0.13) * (pow(sun, 6.0) * 0.5 + pow(sun, 40.0));
+    vec3 lr = refractedLightDir(lightDir);
+    float up = smoothstep(-0.55, 0.85, v.y);
+    vec3 c = mix(deep * 0.62, shallow, up * up * (3.0 - 2.0 * up));
+    // the half of the water the sun shines from is lighter
+    vec2 hv = v.xz / max(length(v.xz), 1e-3);
+    vec2 hl = lr.xz / max(length(lr.xz), 1e-3);
+    float sunSide = (dot(hv, hl) * 0.5 + 0.5) * (1.0 - abs(v.y)) * step(0.05, length(lr.xz));
+    c *= mix(0.86, 1.18, sunSide);
+    float mu = dot(v, lr);
+    vec3 glow = vec3(0.10, 0.30, 0.34) * hgPhase(mu, 0.65) * 0.4 +
+                vec3(0.30, 0.42, 0.40) * pow(max(mu, 0.0), 64.0) * 0.6;
+    return c + lightColor * glow;
 }
 )GLSL";
