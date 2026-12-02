@@ -199,7 +199,10 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
 {
     float ndl = max(dot(n, l), 0.0);
     vec3 h = normalize(l + v);
-    float vdh = max(dot(v, h), 0.0);
+    // (clamped: v.h can round a hair above 1, and pow() of the negative
+    // 1 - vdh is NaN, which the bloom spread into a black band along the
+    // horizon)
+    float vdh = clamp(dot(v, h), 0.0, 1.0);
     float f0 = mix(0.03, 0.07, wet);
     float fresnel = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
     float spec = ndl > 0.0
@@ -770,13 +773,13 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
         mix3(warm, white, high, lightColor);
         for (int i = 0; i < 3; ++i)
         {
-            lightColor[i] *= 2.05f * day;
+            lightColor[i] *= 1.65f * day;
             lightDir[i] = sun[i];
         }
     }
     else
     {
-        const float moon[3] = {0.16f, 0.23f, 0.42f};
+        const float moon[3] = {0.13f, 0.17f, 0.30f};
         const float up = smoothstep(-0.02f, -0.16f, sun[1]); // fades in as the sun goes down
         for (int i = 0; i < 3; ++i)
         {
@@ -794,7 +797,7 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     // Light from the sky itself: crisp cerulean shadow fill by day, cool
     // twilight indigo-rose at golden hour so warm sunlight pops, and clear
     // moonlit indigo at night.
-    const float nightSky[3] = {0.036f, 0.052f, 0.105f};
+    const float nightSky[3] = {0.040f, 0.050f, 0.090f};
     const float daySky[3] = {0.20f, 0.29f, 0.46f};
     const float duskSky[3] = {0.22f, 0.19f, 0.30f};
     mix3(nightSky, daySky, day, m_skyAmbient);

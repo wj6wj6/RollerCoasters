@@ -853,19 +853,27 @@ void main()
     // deep blue in which the bottom is lost after a few blocks, as in a real
     // sea. The water on land keeps the clearer water of a pond.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
-    // Clear emerald-turquoise mountain spring water on land; rich sapphire-blue
-    // open sea with turquoise shallows.
-    vec3 scatterColour = uIsland != 0 ? vec3(0.004, 0.042, 0.048) : vec3(0.0020, 0.030, 0.068);
+    // A rich sapphire-blue open sea with turquoise shallows; the water on
+    // land a clear, muted blue-green, as a pond or a stream.
+    vec3 scatterColour = uIsland != 0 ? vec3(0.003, 0.020, 0.017) : vec3(0.0020, 0.030, 0.068);
     vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.55, 1.0, shadow) + uZenith * 2.2);
     float smoothPath = smoothVert / max(V.y, 0.28);
-    float looksDeep = uIsland != 0 ? thickness * mix(0.85, 1.45, smoothstep(1.0, 5.0, thickness)) + mix(0.35, 1.4, fall)
+    // The water on land is only a few blocks deep: it takes its colour as
+    // if it were deeper, so a shallow pond still looks like water, and a
+    // fall (rock right behind it) as a pool about a block deep.
+    // (still water dark and hard to see into, as the user asked: its bed
+    // shows only in the shallowest edge, and a block or two down it is a
+    // deep, dark teal)
+    float looksDeep = uIsland != 0 ? thickness * mix(1.6, 3.2, smoothstep(1.0, 4.0, thickness)) + mix(1.0, 3.0, fall)
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
-    vec3 extinction = uIsland != 0 ? vec3(0.34, 0.085, 0.115) : vec3(0.24, 0.062, 0.042);
+    // (the water on land a clear teal-green: the green of its bed shows
+    // through it, the blue goes first after the red)
+    vec3 extinction = uIsland != 0 ? vec3(0.55, 0.13, 0.20) : vec3(0.24, 0.062, 0.042);
     vec3 absorb = exp(-looksDeep * extinction);
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
     else
-        refr *= 0.94;
+        refr *= 0.8; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
     if (uIsland == 0) {
         // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
@@ -912,9 +920,9 @@ const char *kWaterFragmentTail = R"GLSL(
         refl = skyRefl;
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
-        refl = mix(vec3(0.012, 0.026, 0.028) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
-                       uZenith * 0.05,
-                   refl, smoothstep(0.42, 0.94, vSkyLight));
+        refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
+                       uZenith * 0.04,
+                   refl, smoothstep(0.45, 0.96, vSkyLight));
     }
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
@@ -935,19 +943,31 @@ const char *kWaterFragmentTail = R"GLSL(
             }
             vec3 found = sum / max(cover, 1e-4);
             cover *= 0.25;
-            refl = mix(refl * 0.85, found, step(0.01, cover) * 0.7);
-            hit = vec4(found, smoothstep(0.0, 0.88, cover));
+            // (and the sky where they miss is drawn towards the colour of
+            // what they did find, a little darker, so no pale streak with a
+            // hard edge lies between the mirrored banks)
+            refl = mix(refl * 0.72, found, step(0.01, cover) * 0.7);
+            hit = vec4(found, smoothstep(0.0, 0.9, cover));
         }
         refl = mix(refl, hit.rgb, hit.a);
     }
-    // Gentle highlight compression (AgX handles bright sky/cloud roll-off
-    // cleanly, keeping water mirrors crisp by day and luminous at night).
+    // What water mirrors is a little darker and bluer than the thing itself,
+    // and its brightest parts (white clouds, the pale band of the horizon)
+    // are held down, so the mirrored sky stays a gentle part of the water
+    // as in the reference pictures, not patches of hard white on it.
     float reflLum = dot(refl, vec3(0.2126, 0.7152, 0.0722));
-    float reflCompress = mix(0.12, 0.30, uDay);
-    refl = refl * (uIsland != 0 ? vec3(0.90, 0.97, 0.98) : vec3(0.90, 0.95, 1.00)) /
-           (1.0 + reflCompress * max(reflLum - 0.55, 0.0));
-    // Fresnel (Schlick): crystal clear looking down, crisp mirror at grazing angles.
-    float fresnel = uIsland != 0 ? 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 4.0)
+    // (the water on land mirrors it a little greener, a cyan-teal, as a
+    // pond does, the sea a little bluer)
+    refl = refl * (uIsland != 0 ? vec3(0.82, 0.94, 0.9) : vec3(0.84, 0.9, 0.96)) /
+           (1.0 + 0.5 * max(reflLum - 0.45, 0.0));
+    // (and in a pond the mirrored sky, clouds and all, is a muted grey-cyan,
+    // not the sky's own saturated blue, which made the whole pond blue)
+    if (uIsland != 0)
+        refl = mix(refl, vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 1.04, 1.0), 0.5);
+    // Fresnel (Schlick): a mirror at grazing angles, clear looking straight down.
+    // (the water on land a little more of a mirror at middle angles, so the
+    // trees and the sky stand out in a still pond as they do)
+    float fresnel = uIsland != 0 ? 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 3.0)
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
@@ -1084,6 +1104,10 @@ const char *kWaterFragmentTail = R"GLSL(
     vec3 foamTint = mix(vec3(0.76, 0.92, 0.96), vec3(0.98, 0.99, 1.0), foam);
     col = mix(col, foamLight * foamTint * 0.94, foam * 0.88);
 
+    // (a pond a little muted overall, a soft teal-green as in the reference
+    // picture rather than a saturated blue)
+    if (uIsland != 0)
+        col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.94, 1.04, 1.0), 0.22);
     // Fade in over the first few centimetres so the shore line is soft.
     col = mix(refr, col, smoothstep(0.0, 0.25, thickness));
 
@@ -1668,32 +1692,11 @@ uniform vec3 uRayColor;
 uniform float uExposure;
 uniform float uVibrance;   // > 1 deepens the colours (under water)
 
-// AgX filmic tone mapping (Troy Sobotka / Benjamin Wrensch approximation):
-// natural path-to-white for bright sunsets, lanterns and water glints while
-// preserving fresh greens and luminous sky blues without harsh clipping.
-vec3 agxSigmoid(vec3 x)
+// Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
+// greyed the sea and the shallows into a milky haze, so ACES stays.)
+vec3 aces(vec3 x)
 {
-    vec3 x2 = x * x;
-    vec3 x4 = x2 * x2;
-    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 +
-           0.1191 * x - 0.00232;
-}
-
-vec3 agxToneMap(vec3 val)
-{
-    // Column-major AgX inset and outset matrices.
-    mat3 agxIn = mat3(0.84247906, 0.04232824, 0.04237565,
-                      0.07843360, 0.87846864, 0.07843360,
-                      0.07922375, 0.07916613, 0.87914297);
-    mat3 agxOut = mat3(1.19687901, -0.05289685, -0.05297164,
-                       -0.09802088, 1.15190313, -0.09804345,
-                       -0.09902974, -0.09896117, 1.15107367);
-    val = agxIn * max(val, vec3(0.0));
-    val = clamp(log2(max(val, vec3(1e-6))), -12.47393, 4.026069);
-    val = (val + 12.47393) / (4.026069 + 12.47393);
-    val = agxSigmoid(val);
-    val = agxOut * val;
-    return clamp(val, 0.0, 1.0);
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
 void main()
@@ -1703,14 +1706,21 @@ void main()
         c += texture2D(uBloom, vUv).rgb * 0.25;
         c += texture2D(uRays, vUv).r * uRayColor;
     }
-    // AgX outputs display-referred sRGB-like [0, 1] directly.
-    c = agxToneMap(c * uExposure);
-    // Clean, natural AgX Punchy look: gentle shadow depth and crisp chroma.
-    c = pow(c, vec3(1.10));
+    c = aces(c * uExposure);
+    c = pow(c, vec3(1.0 / 2.2));
+    c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);
+    // A gentle grade, as the shader packs that look natural do: a green
+    // that reads as neon (grass and leaves in the sun) is taken a little
+    // towards olive and grey, and the turquoise of the shallows a little
+    // greyer, so no colour shouts over the rest.
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = clamp(mix(vec3(lum), c, 1.12 * uVibrance), 0.0, 1.0);
+    float neon = clamp((c.g - max(c.r, c.b)) * 2.5, 0.0, 1.0);
+    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.62 + vec3(0.03, 0.0, -0.025), neon * 0.8);
+    float teal = clamp((min(c.g, c.b) - c.r) * 2.0, 0.0, 1.0);
+    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45);
+    c = clamp(c, 0.0, 1.0);
     vec2 q = vUv - 0.5;
-    c *= 1.0 - dot(q, q) * 0.28;
+    c *= 1.0 - dot(q, q) * 0.35;
     // Subtle 8-bit IGN dithering to eliminate banding in smooth sky gradients.
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     c = clamp(c + (dither - 0.5) / 255.0, 0.0, 1.0);
@@ -3000,10 +3010,14 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform1i(m_compositeLoc.rays, 2);
     glUniform1i(m_compositeLoc.bloomOn, bloom ? 1 : 0);
     glUniform3fv(m_compositeLoc.rayColor, 1, rayColor);
-    // AgX base exposure: airy in daylight, gentle night adaptation under moonlight.
+    // a little brighter at night, as eyes adjust to the moonlight
     glUniform1f(m_compositeLoc.exposure,
-                (underwater ? 1.0f + 0.10f * sky.day : 1.0f) * (1.12f + 0.42f * (1.0f - sky.day)));
-    glUniform1f(m_compositeLoc.vibrance, underwater ? 1.15f : 1.0f);
+                // (under water brighter by day only: at night the boost on
+                // top made the sea bed glow as if lit)
+                // (and only a little: a quarter brighter, the sand and the
+                // water round it washed out to a milky pale turquoise)
+                (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)));
+    glUniform1f(m_compositeLoc.vibrance, underwater ? 1.18f : 1.0f);
     fullscreenQuad();
     unbindTextures(3);
     glUseProgram(0);
