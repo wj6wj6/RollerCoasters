@@ -300,6 +300,7 @@ class AdvancedLighting
     int m_locWetness;
     int m_locTranslucent;
     int m_locDaylight;
+    int m_locOvercast = -1;
     float m_daylight = 1.0f; // 1 in full day, 0 at night: how much the block lights wash out
 
     // Results of prepare(), kept between the shadow and the main passes.
