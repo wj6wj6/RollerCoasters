@@ -436,38 +436,6 @@ vec2 rippleSlope(vec2 p, float t)
     return s1 + s2 + s3;
 }
 
-// The shorter waves on the open sea, sharp-crested and pushing each other
-// along, with distance LOD to prevent far shimmer. Their slope falls off
-// with frequency (amp 0.15, x0.8 per octave): with it staying strong into
-// the finest ripples the surface shattered the sun into white flecks and
-// the mirrored view into noise; calmer, the sea shows long soft ripples, a
-// mirror that bends, and one bright glint, as in the shader packs.
-vec2 oceanDetailSlope(vec2 p, float t, float dist)
-{
-    vec2 q = p;
-    vec2 g = vec2(0.0);
-    float freq = 0.72;
-    float amp = 0.15;
-    float angle = 0.35;
-    for (int i = 0; i < 12; ++i) {
-        float lod = 1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14);
-        if (lod <= 0.001)
-            break;
-        vec2 dir = vec2(cos(angle), sin(angle));
-        float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
-        float x = dot(dir, q) * freq - t * speed + float(i) * 1.73;
-        float e = exp(sin(x) - 1.0);
-        float slope1d = e * cos(x);
-        // Domain drag: each wave pushes higher-frequency wavelets for realistic chop.
-        q -= dir * (slope1d * (0.55 / freq));
-        g += dir * (slope1d * amp * lod);
-        freq *= 1.38;
-        amp *= 0.8;
-        angle += 2.3999632;
-    }
-    return g;
-}
-
 // The ripples on still water (a pond, a lake, a stream), as the shader
 // packs draw them: a few waves running mostly with the wind, each with a
 // sharp crest and a broad trough, the place they are read at warped by a
@@ -654,7 +622,7 @@ void main()
             disp = vec3(0.0, h, 0.0);
             fine = uWaveModel == 1 ? 0.6 : 0.35;
         }
-        vec2 g = oceanDetailSlope(vBase, uTime, dist) * fine;
+        vec2 g = oceanDetailSlope(vBase, uTime, dist, 0.0) * fine;
         // Water sheltered from the open sea (a narrow channel through the
         // rock, a closed bay) is calmer: smaller ripples and gentler swells,
         // so the midday sun makes a small patch of glitter there instead of

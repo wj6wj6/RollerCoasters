@@ -269,8 +269,11 @@ void main()
         // at last let them go) instead of letting them flicker.
         float footprint = length(fwidth(vWorldPos.xz)) / (1.0 + depth * 0.035);
         float soften = max(footprint - 0.04, 0.0) * 2.2;
-        vec3 caustic = mix(vec3(1.0), causticsRgb(vWorldPos, l, uWaterLevel, uTime, soften),
-                           upWeight * skyOpen * submerge * uDaylight);
+        // (worked out only where it shows: it sums many waves several times)
+        float causticWeight = upWeight * skyOpen * submerge * uDaylight;
+        vec3 caustic = vec3(1.0);
+        if (causticWeight > 0.001)
+            caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, soften), causticWeight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         sun *= mix(1.0, mix(0.4, 1.0, uDaylight), submerge);
