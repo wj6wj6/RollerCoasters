@@ -1456,8 +1456,9 @@ float glowFactor(float level)
     return level <= 0.0f ? 0.0f : powf(0.62f, 13.0f - level);
 }
 
-// The block light of a vertex: the cool light, or the warm light where that
-// is the stronger, as a negative (AdvancedLighting reads the sign).
+// The block light of a plant (one value for all its corners): the cool
+// light, or the warm light where that is the stronger, as a negative
+// (AdvancedLighting reads the sign).
 float blockLight(float cool, float warm)
 {
     const float c = glowFactor(cool), w = glowFactor(warm);
@@ -1481,8 +1482,6 @@ float plantGlow(int plant)
     {
     case CRYSTAL_SPIKE:
         return 1.0f;
-    case GLOW_BUD:
-        return 0.9f;
     case ANEMONE:
         return 0.07f;
     case TUBE_CORAL:
@@ -1569,6 +1568,12 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             axisA = 0;
             axisB = 1;
         }
+        // The face's four corners, and their cool and warm block light: the
+        // whole face takes the one that is stronger over it, as a corner
+        // keeps only one (the sign of extra[2]), and corners of both signs
+        // would pass through no light at all across the middle of the face.
+        Vertex quad[4];
+        float cool[4], warmth[4], coolSum = 0.0f, warmSum = 0.0f;
         for (int c = 0; c < 4; ++c)
         {
             int da[3] = {0, 0, 0};
@@ -1616,10 +1621,18 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             v.uv[1] = f.uv[c][1];
             v.extra[0] = blockGlow(b);
             v.extra[1] = 0.0f;
-            v.extra[2] = blockLight(glow / count, warm / count);
             v.extra[3] = skyFactor(sky / count) * ao[open];
-            const int texture = (b == GRASS && f.normal[1] == 1) ? GRASS_TOP : b;
-            batches[static_cast<size_t>(texture)].push_back(v);
+            cool[c] = glowFactor(glow / count);
+            warmth[c] = glowFactor(warm / count);
+            coolSum += cool[c];
+            warmSum += warmth[c];
+            quad[c] = v;
+        }
+        const int texture = (b == GRASS && f.normal[1] == 1) ? GRASS_TOP : b;
+        for (int c = 0; c < 4; ++c)
+        {
+            quad[c].extra[2] = warmSum > coolSum ? -warmth[c] : cool[c];
+            batches[static_cast<size_t>(texture)].push_back(quad[c]);
         }
     }
 }
@@ -1713,7 +1726,9 @@ void addSeaPickle(const Grid &g, int bx, int j, int bz, Batches &batches)
     Vertex v;
     v.color[0] = v.color[1] = v.color[2] = 1.0f;
     v.extra[1] = 0.0f;
-    v.extra[2] = blockLight(static_cast<float>(g.glow[i]), static_cast<float>(g.warm[i]));
+    // (a sea pickle is not lit by its own warm light, which would have
+    // turned it bright orange: only by the cool light round it)
+    v.extra[2] = glowFactor(static_cast<float>(g.glow[i]));
     v.extra[3] = skyFactor(static_cast<float>(g.sky[i]));
     // One quad: corners in pixels from the cell's corner, the normal, the
     // texture rectangle (u0, v0, u1, v1 in pixels) and how much it glows.

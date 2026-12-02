@@ -939,6 +939,7 @@ const char *kWaterFragmentTail = R"GLSL(
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
+    float isDay = smoothstep(0.02, 0.25, uSunColor.g);
     if (uIsland == 0) {
         // At night what is lit under the sea (coral lit by the warm light of
         // the sea pickles on it, crystals, lanterns) shows through the dark
@@ -947,8 +948,10 @@ const char *kWaterFragmentTail = R"GLSL(
         // is lit is bright under the sea (the moonlit floor is dimmer), so
         // what is bright keeps its colours on the way up. (not in the
         // shallowest water, where it shows plainly anyway)
-        float night = (1.0 - smoothstep(0.02, 0.25, uSunColor.g)) * smoothstep(0.6, 2.0, looksDeep);
-        float litMask = smoothstep(0.1, 0.22, dot(refrSeen, vec3(0.2126, 0.7152, 0.0722))) * night;
+        float night = (1.0 - isDay) * smoothstep(0.6, 2.0, looksDeep);
+        // (by its brightest colour, not its luminance: a red coral counts
+        // as lit as readily as yellow sand under the same warm light)
+        float litMask = smoothstep(0.17, 0.32, max(refrSeen.r, max(refrSeen.g, refrSeen.b))) * night;
         vec3 seen = refrSeen * exp(-looksDeep * 0.06);
         col += max(seen - refr * absorb, vec3(0.0)) * litMask * (1.0 - fresnel);
     }
@@ -974,7 +977,6 @@ const char *kWaterFragmentTail = R"GLSL(
     // (a GGX lobe, rougher with distance, so the glint is one silky,
     // cohesive patch with soft tails, from #81)
     float nl = max(dot(N, Ls), 0.0);
-    float isDay = smoothstep(0.02, 0.25, uSunColor.g);
     float rough = mix(0.028, 0.068, smoothstep(14.0, 140.0, dist)) + low * 0.028;
     float spec = (waterGgx(nh, rough) * mix(0.035, 0.11, isDay) +
                   pow(nh, mix(68.0, 38.0, low)) * mix(0.10, 0.36, isDay)) * nl;
