@@ -1439,10 +1439,13 @@ void spreadGlow(Grid &g)
                     // fades out over the reef instead of stopping short)
                     else if (plant == GLOW_BUD && g.warm[i] < 6)
                     {
-                        // as bright as the block game's: one pickle 6, two
-                        // 9, three 12, four 15 (14 here, the brightest);
-                        // as many as addSeaPickle() draws
-                        static const unsigned char kPickleLight[4] = {6, 9, 12, 14};
+                        // more pickles, more light, but not in proportion:
+                        // one or two 12, three or four 13 (twice as bright,
+                        // about as the square root of how many, and reaching
+                        // only a block further; in the block game's steps,
+                        // 6 to 15, four pickles burnt the sand white near by
+                        // and lit it far off); as many as addSeaPickle() draws
+                        static const unsigned char kPickleLight[4] = {12, 12, 13, 13};
                         g.warm[i] = kPickleLight[hash(bx, bz * 13 + j, 433u) % 4u];
                         warmQueue.push_back(Cell{bx, j, bz});
                     }

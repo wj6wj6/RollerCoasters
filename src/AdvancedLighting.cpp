@@ -324,11 +324,14 @@ void main()
     // sea's blue-green further out as the water takes the warm part; only
     // once it is dark (at dusk warm pools looked like lamps lit too early).
     // (pickle is 0.62 to the power of how many levels under 13 the light
-    // is: four pickles, 14, give 1.6; one, 6, a few hundredths)
+    // is: 1 by three or four pickles, 0.62 by one or two)
     float pickleNear = pow(pickle, 1.5);
     float pickleWarm = min(pickle, 1.0);
+    // (rolled off near the pickle, so the sand by it is bright, not white)
+    float pickleLight = pickleNear * 2.4;
+    pickleLight /= 1.0 + 0.35 * pickleLight;
     color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(1.0, 0.8, 0.45), pickleWarm * pickleWarm) *
-             pickleNear * 3.0 * spill * smoothstep(0.65, 0.95, dark);
+             pickleLight * spill * smoothstep(0.65, 0.95, dark);
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
     if (uHeadlightOn != 0) {
