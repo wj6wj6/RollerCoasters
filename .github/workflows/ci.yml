@@ -14,6 +14,9 @@ name: Linux quality
 # main checks do not wait for it. The first, uncached download can still
 # crawl (a mirror once gave 100 kB/s, 77 MB for MinGW), so the install steps
 # get long enough to finish it once; after that the cache makes them seconds.
+# The key changes with install-packages.sh, but a run falls back to the
+# newest older cache (restore-keys), so editing the script does not mean
+# downloading everything again.
 
 #
 # Both jobs run on every push, so `linux` and `win32-syntax` always report
@@ -56,6 +59,9 @@ jobs:
         with:
           path: ~/apt-debs
           key: apt-debs-core-ubuntu-24.04-${{ hashFiles('tests/linux/install-packages.sh') }}
+          # An older download still helps when the script changed: apt reuses the
+          # .debs already there and fetches only what is new.
+          restore-keys: apt-debs-core-ubuntu-24.04-
       - name: Install packages
         if: steps.changes.outputs.code != 'false'
         timeout-minutes: 20
@@ -106,6 +112,9 @@ jobs:
         with:
           path: ~/apt-debs
           key: apt-debs-mingw-ubuntu-24.04-${{ hashFiles('tests/linux/install-packages.sh') }}
+          # An older download still helps when the script changed: apt reuses the
+          # .debs already there and fetches only what is new.
+          restore-keys: apt-debs-mingw-ubuntu-24.04-
       - name: Install MinGW-w64
         if: steps.changes.outputs.code != 'false'
         timeout-minutes: 25
