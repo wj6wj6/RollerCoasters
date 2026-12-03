@@ -1437,9 +1437,13 @@ void spreadGlow(Grid &g)
                     }
                     // (from 13: it reaches a few blocks further, so its light
                     // fades out over the reef instead of stopping short)
-                    else if (plant == GLOW_BUD && g.warm[i] < 13)
+                    else if (plant == GLOW_BUD && g.warm[i] < 6)
                     {
-                        g.warm[i] = 13;
+                        // as bright as the block game's: one pickle 6, two
+                        // 9, three 12, four 15 (14 here, the brightest);
+                        // as many as addSeaPickle() draws
+                        static const unsigned char kPickleLight[4] = {6, 9, 12, 14};
+                        g.warm[i] = kPickleLight[hash(bx, bz * 13 + j, 433u) % 4u];
                         warmQueue.push_back(Cell{bx, j, bz});
                     }
                 }
@@ -1755,7 +1759,7 @@ void addSeaPickle(const Grid &g, int bx, int j, int bz, Batches &batches)
     // falls on, not a cluster of bright green points)
     // (faint, as a real sea pickle: brighter, it and the plants by it
     // showed as white blobs, a lamp pasted on the sea bed)
-    const float body = 0.1f, sprout = 0.25f;
+    const float body = 0.45f, sprout = 1.3f; // (bright enough to bloom: the light comes from them)
     for (int k = 0; k < count; ++k)
     {
         const Pickle &p = kClumps[count - 1][k];
