@@ -112,6 +112,11 @@ struct SkyState
     float overcast; // 0 clear, 1 rain clouds
 };
 
+// How thick the haze over the land and the sea is (the fog density both
+// the lighting and the water shaders take): thicker in rain and a little at
+// night. day: 1 by day, 0 at night; rain 0 to 1.
+float nightHaze(float day, float rain);
+
 class AdvancedLighting
 {
   public:

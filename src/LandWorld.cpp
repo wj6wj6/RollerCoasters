@@ -6383,13 +6383,18 @@ struct TrestleFrame
     // wood round them at night as a lantern's does in the world
     int lamps = 0;
     float lamp[2][3] = {};
-    float warmAt(const float l[3]) const
+    // n: the face's normal, in the frame: a face turned away from a lantern
+    // takes none of its light (all faces took it alike, and the far side of
+    // a post, out over the sea, glowed with no lantern to be seen)
+    float warmAt(const float l[3], const float n[3]) const
     {
         float heat = 0.0f;
         for (int k = 0; k < lamps; ++k)
         {
-            const float dx = l[0] - lamp[k][0], dy = l[1] - lamp[k][1], dz = l[2] - lamp[k][2];
-            heat += glowFactor(14.0f - sqrtf(dx * dx + dy * dy + dz * dz) / kBlock);
+            const float dx = lamp[k][0] - l[0], dy = lamp[k][1] - l[1], dz = lamp[k][2] - l[2];
+            const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+            const float facing = d > 1e-3f ? (n[0] * dx + n[1] * dy + n[2] * dz) / d : 1.0f;
+            heat += glowFactor(14.0f - d / kBlock) * fminf(fmaxf(facing * 1.5f + 0.2f, 0.0f), 1.0f);
         }
         // (softer than a block's light: a post's long faces have their
         // corners far apart, and the light spread up and down them evenly
@@ -6433,7 +6438,7 @@ void addTrestleQuad(Batches &batches, int texture, const TrestleFrame &f, const 
         v.color[1] = f.shade * f.tint[1];
         v.color[2] = f.shade * f.tint[2];
         v.extra[0] = glow;
-        v.extra[1] = sway ? sway[k] : -f.warmAt(corner[k]);
+        v.extra[1] = sway ? sway[k] : -f.warmAt(corner[k], normal);
         v.foliage = sway ? 1.0f : 0.0f;
         v.extra[2] = 0.0f;
         v.extra[3] = 1.0f;

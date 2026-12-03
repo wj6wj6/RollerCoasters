@@ -50,11 +50,17 @@ void colour(int r, int g, int b)
 }
 
 // What the lighting shader reads from texture unit 1: how much the surface
-// glows by itself (the rest: no sway, no crystal light, full sky light).
-void glow(float amount)
+// glows by itself, and the warm light on it (the rest: no sway, no crystal
+// light, full sky light).
+void glow(float amount, float warm = 0.0f)
 {
-    glMultiTexCoord4f(GL_TEXTURE1, amount, 0.0f, 0.0f, 1.0f);
+    glMultiTexCoord4f(GL_TEXTURE1, amount, -warm, 0.0f, 1.0f);
 }
+
+// A faint warm light on the train and its riders, as from a lantern on
+// each car: it shows only in the dark (the shader's spill), so at night the
+// train is not a black shape against the sea, and by day it is not seen.
+const float kRideLight = 0.12f;
 
 // ---------------------------------------------------------------------
 // Pictures
@@ -823,7 +829,7 @@ void drawFurnace()
     bind(gTextures.furnace[0]);
     glow(0.9f);
     drawRange(gMesh.furnaceFront);
-    glow(0.0f);
+    glow(0.0f, kRideLight);
 }
 
 // The coupling to the cart behind: a short dark bar between them.
@@ -1006,7 +1012,7 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
         glEnable(GL_TEXTURE_2D);
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     }
-    glow(0.0f);
+    glow(0.0f, kRideLight);
     if (bindMesh())
     {
         for (int car = 0; car < kVehicles; ++car)

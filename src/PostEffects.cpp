@@ -975,7 +975,7 @@ const char *kWaterFragmentTail = R"GLSL(
         }
         col += streak * vec3(1.0, 0.85, 0.6) * 0.3 * nightR;
         // and the water by the shore a little lighter than the open sea
-        col *= 1.0 + 0.3 * nightR * (1.0 - smoothstep(3.0, 40.0, coastSdf));
+        col *= 1.0 + 0.15 * nightR * (1.0 - smoothstep(3.0, 40.0, coastSdf));
     }
 
     // Sun glints: one bright, tight glint where the waves face the sun (the
@@ -2519,7 +2519,7 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
         glUniform3fv(m_waterLoc.sunColor, 1, sunColor);
         glUniform1f(m_waterLoc.dusk, sky.dusk);
     }
-    glUniform1f(m_waterLoc.fogDensity, orthographic ? 0.0f : 0.0009f + 0.0016f * rain);
+    glUniform1f(m_waterLoc.fogDensity, orthographic ? 0.0f : nightHaze(sky.day, rain));
     glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
     glUniform3fv(m_waterLoc.deepColor, 1, m_deepColor);
     glUniform1i(m_waterLoc.ssrOn, orthographic ? 0 : 1);

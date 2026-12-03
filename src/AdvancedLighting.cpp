@@ -273,6 +273,9 @@ void main()
         // through the water: the moon reaches a sea bed faintly)
         sun *= mix(1.0, mix(0.22, 1.0, uDaylight), submerge);
         vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
+        // (at night the sky's faint light fades fast with depth: the sea bed
+        // in the shallows was as light as the lit sand on the shore)
+        tint *= mix(1.0, exp(-depth * 0.12) * 0.45, 1.0 - uDaylight);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
     }
@@ -718,6 +721,13 @@ void AdvancedLighting::skyColor(float timeOfDay, float rgb[3])
     mix3(base, sunset, dusk * 0.85f, rgb);
 }
 
+// (a little at night, so the far islands and woods fade into the night
+// instead of showing their daytime greens)
+float nightHaze(float day, float rain)
+{
+    return 0.0009f + 0.0007f * (1.0f - day) + 0.0016f * clamp01(rain);
+}
+
 void AdvancedLighting::prepare(const LightingFrame &frame)
 {
     m_shadowMapValid = false;
@@ -738,6 +748,17 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     m_sky.moonDir[0] = -sun[0];
     m_sky.moonDir[1] = -sun[1];
     m_sky.moonDir[2] = -sun[2];
+    // (a low moon, at most about 33 degrees up: high overhead it lit every
+    // top alike and the night had no lit and shaded sides)
+    if (m_sky.moonDir[1] > 0.55f)
+    {
+        const float flat =
+            sqrtf(m_sky.moonDir[0] * m_sky.moonDir[0] + m_sky.moonDir[2] * m_sky.moonDir[2]);
+        const float k = flat > 1e-4f ? 0.835f / flat : 0.0f;
+        m_sky.moonDir[0] = flat > 1e-4f ? m_sky.moonDir[0] * k : 0.835f;
+        m_sky.moonDir[2] *= k;
+        m_sky.moonDir[1] = 0.55f;
+    }
     const float day = smoothstep(-0.04f, 0.16f, sun[1]);
     const float dusk =
         (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
@@ -766,7 +787,9 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     }
     else
     {
-        const float moon[3] = {0.13f, 0.17f, 0.30f};
+        // (the night's main light, cool and clear, with the sky's own light
+        // kept low below it, so the night has lit and shaded sides)
+        const float moon[3] = {0.17f, 0.22f, 0.40f};
         const float up = smoothstep(-0.02f, -0.16f, sun[1]); // fades in as the sun goes down
         for (int i = 0; i < 3; ++i)
         {
@@ -783,12 +806,12 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
 
     // Light from the sky itself: blue by day, warm and rosy in the golden
     // hour, and the moon's pale blue at night.
-    const float nightSky[3] = {0.040f, 0.050f, 0.090f};
+    const float nightSky[3] = {0.026f, 0.034f, 0.064f};
     const float daySky[3] = {0.26f, 0.31f, 0.40f};
     const float duskSky[3] = {0.30f, 0.20f, 0.20f};
     mix3(nightSky, daySky, day, m_skyAmbient);
     mix3(m_skyAmbient, duskSky, dusk * 0.6f, m_skyAmbient);
-    const float nightGround[3] = {0.016f, 0.018f, 0.028f};
+    const float nightGround[3] = {0.009f, 0.011f, 0.018f};
     const float dayGround[3] = {0.13f, 0.11f, 0.08f};
     const float duskGround[3] = {0.16f, 0.09f, 0.05f};
     mix3(nightGround, dayGround, day, m_groundAmbient);
@@ -1036,7 +1059,7 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     // Under water the fog is drawn by the post pass instead.
     glUniform1f(m_locFogDensity, (frame.orthographic || frame.cameraUnderwater)
                                      ? 0.0f
-                                     : 0.0009f + 0.0016f * clamp01(frame.rain));
+                                     : nightHaze(m_sky.day, frame.rain));
     glUniform1f(m_locWetness, clamp01(frame.wetness));
     glUniform1i(m_locTranslucent, 0);
     glUniform1f(m_locDaylight, m_daylight);
