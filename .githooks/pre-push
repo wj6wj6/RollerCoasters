@@ -1,4 +1,19 @@
 #!/bin/sh
+# Before a push: the full Debug check on Windows; on Linux the Linux CI
+# checks (tests/linux/check.sh), with the MinGW pass when MinGW is
+# installed; elsewhere the quick checks. MSVC and /analyze run only on
+# Windows, so CI stays the full gate. Skip once with git push --no-verify.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-exec pwsh -NoProfile -File scripts/check.ps1 -Stage all -Config Debug
+case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN* | Windows_NT)
+        exec pwsh -NoProfile -File scripts/check.ps1 -Stage all -Config Debug
+        ;;
+    Linux)
+        if command -v "${MINGW_CXX:-x86_64-w64-mingw32-g++-posix}" >/dev/null 2>&1; then
+            exec tests/linux/check.sh
+        fi
+        exec tests/linux/check.sh quick build test
+        ;;
+    *) exec pwsh -NoProfile -File scripts/check.ps1 -Stage quick ;;
+esac

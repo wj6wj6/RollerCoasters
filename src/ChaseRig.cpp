@@ -286,16 +286,16 @@ Follow Follower::update(const std::vector<TrackSample> &track, const Solid &soli
     // roof between it and the front of the train and beyond, each the less
     // the further along it is, so the limit comes down gradually as a roof
     // draws near and never all at once. The samples just behind the camera
-    // count too, for the block right over it. `slope`, `settle` and `below`
+    // count too, for the block right over it. `slope`, `lead` and `below`
     // give the limit itself, or the gentler, earlier, lower height the
     // camera aims for.
     const float spacing = track.size() > 1 ? track[1].back - track[0].back : 0.0f;
-    auto ceiling = [&](float behind, float slope, float settle, float below) {
+    auto ceiling = [&](float behind, float slope, float lead, float below) {
         const float at = train.length + behind;
         float limit = open.height;
         for (size_t k = 0; k < track.size() && track[k].back <= at + spacing; ++k)
         {
-            const float ahead = std::max(0.0f, at - track[k].back - settle);
+            const float ahead = std::max(0.0f, at - track[k].back - lead);
             const float roof = rooms[k] < open.height ? rooms[k] - below : rooms[k];
             limit = std::min(limit, roof + slope * ahead);
         }
