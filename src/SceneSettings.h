@@ -42,11 +42,11 @@ struct SceneSettings
     bool bloom = true;       // bloom and god rays
     bool ssao = true;        // screen space ambient occlusion
     float timeOfDay = 15.0f; // hours, 0 to 24
+    int style = 0;           // Lighting > Style: 0 none, 1 toon, 2 sketch, 3 painterly
 
     // World
     bool water = true;   // reflective ocean
     int waves = 0;       // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation
-    int style = 0;       // Lighting > Style: 0 none, 1 toon, 2 sketch, 3 painterly
     bool rain = false;   // wet ground, streaks and ripples
     bool scenery = true; // the island's scenery, or level grass
 };

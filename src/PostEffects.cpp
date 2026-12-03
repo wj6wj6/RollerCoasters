@@ -1744,15 +1744,19 @@ void main()
         // and dark ink round everything.
         float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
         float f = l * 4.0;
-        float band = (floor(f) + smoothstep(0.42, 0.58, fract(f))) / 4.0 + 0.08;
-        c = clamp(mix(vec3(l), c, 1.25) * band / l, 0.0, 1.0);
+        // (the floor of the darkest band fades out in the dark, and the gain
+        // is held under 2: a constant floor divided by a tiny brightness
+        // multiplied the night sea and sky by up to 80, into bright blue)
+        float band = (floor(f) + smoothstep(0.42, 0.58, fract(f))) / 4.0 +
+                     0.08 * smoothstep(0.0, 0.08, l);
+        c = clamp(mix(vec3(l), c, 1.25) * min(band / l, 2.0), 0.0, 1.0);
         c *= 1.0 - inkEdge(vUv, 1.0) * 0.85;
     } else if (uStyle == 2) {
         // Sketch: pencil on warm paper. Darker parts get more layers of
         // hatching, each at its own angle; ink outlines; a hint of colour.
         // (its darks lifted first: in a dark tunnel every pixel was hatched
         // and the train could hardly be seen)
-        float l = pow(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.6);
+        float l = pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.6);
         vec2 px = gl_FragCoord.xy;
         float ink = hatch(px.x + px.y, 7.0) * (1.0 - smoothstep(0.5, 0.7, l));
         ink = max(ink, hatch(px.x - px.y, 7.0) * (1.0 - smoothstep(0.3, 0.45, l)));
@@ -3078,9 +3082,10 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         }
     }
 
-    // (a non-photorealistic style is drawn in the post pass too)
-    const bool post =
-        (toggles.water || toggles.bloom || toggles.ssao || toggles.style != 0) && effects.init();
+    // (a non-photorealistic style is drawn in the post pass too; not in the
+    // top view, which takes no style)
+    const bool styleOn = toggles.style != 0 && !frame.orthographic;
+    const bool post = (toggles.water || toggles.bloom || toggles.ssao || styleOn) && effects.init();
     if (!post)
     {
         PerfScope phase(PerfStage::Scene);
@@ -3099,7 +3104,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     effects.beginFrame(width, height);
     // (not in the top view, which is for placing control points: there the
     // ink outlined every ripple of the sea and every leaf into dark smears)
-    effects.setStyle(frame.orthographic ? 0 : toggles.style);
+    effects.setStyle(styleOn ? toggles.style : 0);
     const SkyState &sky = lighting.sky();
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
