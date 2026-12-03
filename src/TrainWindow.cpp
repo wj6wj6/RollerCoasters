@@ -264,6 +264,7 @@ void TrainWindow::run()
         if (trainView->needsDraw())
             drawNow();
     }
+    menu.flush(*this); // closed with the Materials screen open
     platform::setEventPump(nullptr);
 }
 

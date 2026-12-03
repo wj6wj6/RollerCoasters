@@ -19,7 +19,7 @@
 - 成功：`smoke -Only light`（`light-off`、`light-night`、`light-rain`，以及天空的 `light-sky-dusk`、`light-sky-night`、`light-sky-rain-night`）。
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
 - 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`），或 `--waves gerstner|heightmap|equation`。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
-- 特殊材質：`--materials off|sky|screen`，設定畫面 `--menu materials`。鋼軌與礦車三種反射對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`、`Off`，同一個位置）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
+- 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
 - 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。
 
 ## 容易騙過檢查的假象
@@ -31,7 +31,7 @@
 
 ## 手動檢查
 
-- 特殊材質：平坦島（`--scenery off`）用 Fly 飛到北邊的展示台，繞著看：金塊是金色（不是橄欖綠），映出旁邊的草與天空；鐵塊是銀白、映出天空；鑽石與水晶頂面在太陽方向閃出細小、會隨視角移動的彩色亮點；雪面有細碎閃光；低角度看冰地板時映出展示台與樹。`Materials` 關掉時這些方塊回到原本的樣子，其他畫面完全一樣。`Materials...` 選一種材質拖動滑桿，畫面立即改變；`Reset` 回到預設；離開畫面後重開程式，數值仍在（`data/materials.txt`）。Grand Tour 的鋼軌與礦車帶天空的金屬光澤，不是一片黑；`Reflections` 切 `Sky` 時只映天空、切 `Off` 時只剩太陽高光；F3 記錄 `Screen` 的幀率差。
+- 特殊材質：平坦島（`--scenery off`）用 Fly 飛到北邊的展示台，繞著看：金塊是金色（不是橄欖綠），映出旁邊的草與天空；鐵塊是銀白、映出天空；鑽石與水晶頂面在太陽方向閃出細小、會隨視角移動的彩色亮點；雪面有細碎閃光；低角度看冰地板時映出展示台與樹。`Materials` 關掉時這些方塊回到原本的樣子，其他畫面完全一樣。`Materials...` 選一種材質拖動滑桿，畫面立即改變；`Reset` 回到預設；離開畫面後重開程式，數值仍在（`data/materials.txt`）；在 `Materials...` 畫面直接關視窗也一樣會存。下雨時淋濕的金屬只映一次景物（不會比晴天亮一倍）；鋼軌經過水面下或島上池塘後方時，水面上沒有多出來的倒影。Grand Tour 的鋼軌與礦車帶天空的金屬光澤，不是一片黑；`Reflections` 切 `Sky` 時只映天空、切 `Off` 時只剩太陽高光；F3 記錄 `Screen` 的幀率差。
 
 - `Light+` 開關切換時畫面正常；`Time` 從 0 拖到 24，太陽、陰影、天空與夜晚星空連續變化。
 - 約 6–7 時與 17–18 時，陽光與地平線呈金橘色（背向太陽一側是淡淡的玫瑰色），太陽與月亮是方形；21 時到 3 時看得到方形月亮與光暈，場景被偏藍的月光照亮、不會全黑。

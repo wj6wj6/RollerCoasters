@@ -242,9 +242,12 @@ vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
 {
     float ndl = max(dot(n, l), 0.0);
     float ndv = max(dot(n, v), 0.001);
-    if (ndl <= 0.0)
+    // (l + v is nought looking straight into the light from behind a
+    // two-sided face: normalize() would give NaN, which bloom spreads)
+    vec3 lv = l + v;
+    if (ndl <= 0.0 || dot(lv, lv) < 1e-8)
         return vec3(0.0);
-    vec3 h = normalize(l + v);
+    vec3 h = lv / sqrt(dot(lv, lv));
     float ndh = max(dot(n, h), 0.0);
     float a = max(rough * rough, 0.0025);
     float a2 = a * a;
@@ -273,10 +276,12 @@ float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
     vec3 r = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
                             dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
     hue = 0.5 + 0.5 * cos(6.2832 * (r.y + vec3(0.0, 0.33, 0.67)));
-    if (r.z > 0.15 + 0.35 * sparkle)
+    vec3 lv = l + v;
+    float ndl = max(dot(n, l), 0.0);
+    if (sparkle <= 0.0 || ndl <= 0.0 || dot(lv, lv) < 1e-8 || r.z > 0.15 + 0.35 * sparkle)
         return 0.0;
     vec3 facet = normalize(n + (r - 0.5) * 0.8);
-    return pow(max(dot(facet, normalize(l + v)), 0.0), 900.0) * max(dot(n, l), 0.0);
+    return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
 }
 )GLSL"
                               // MSVC takes at most about 16 KB in one string literal: the rest is a
@@ -421,9 +426,11 @@ void main()
         vec3 spec = ggxSpecular(n, lightVec, v, rough, F0) * filmTint * sun;
         float coat = mA.w;
         spec += coat * ggxSpecular(n, lightVec, v, 0.05, vec3(0.04)) * sun;
-        vec3 hue;
-        float g = glint(vWorldPos, n, lightVec, v, mB.x, hue);
-        spec += g * mB.x * 30.0 * mix(vec3(1.0), hue * 1.6, mB.y) * sun;
+        if (mB.x > 0.0 && ndl > 0.0) {
+            vec3 hue;
+            float g = glint(vWorldPos, n, lightVec, v, mB.x, hue);
+            spec += g * mB.x * 30.0 * mix(vec3(1.0), hue * 1.6, mB.y) * sun;
+        }
 
         vec3 R = reflect(-v, n);
         vec3 Fenv = (F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - ndv, 5.0)) * filmTint;
@@ -441,15 +448,14 @@ void main()
             skyCoat = mix(skyCoat, skyAmbient * 0.8, submerge);
             // the share the post pass traces: the sharpest lobe, above water
             float traced = (uMatReflect == 2 && uHdr != 0 && uTranslucent == 0) ? 1.0 - submerge : 0.0;
-            if (coat > 0.01) {
-                env = Fenv * skyBase * (1.0 - Fcoat) + Fcoat * skyCoat * (1.0 - traced);
-                matTint = vec3(Fcoat * traced);
-                matRough = 0.05;
-            } else {
-                env = Fenv * skyBase * (1.0 - traced);
-                matTint = Fenv * traced;
-                matRough = rough;
-            }
+            // The base and the coat over it, both traced in one ray: as rough
+            // as the two are, weighted by how much each mirrors (so turning
+            // the coat up blends, rather than swapping a lobe at a point).
+            vec3 baseTint = Fenv * (1.0 - Fcoat);
+            env = (baseTint * skyBase + Fcoat * skyCoat) * (1.0 - traced);
+            matTint = (baseTint + Fcoat) * traced;
+            float wBase = dot(baseTint, vec3(1.0 / 3.0));
+            matRough = (wBase * rough + Fcoat * 0.05) / max(wBase + Fcoat, 0.0001);
         }
         // See-through glass is blended by its alpha; what it mirrors is not
         // seen through it, so it is not to be faded with it.
@@ -466,9 +472,11 @@ void main()
     float spill = mix(0.1, 1.0, dark);
     float own = mix(0.45, 1.0, dark);
     float warm = max(-vExtra.y, 0.0);
-    float emissive = mix(1.0, mB.z, matMask); // a material's glow, stronger or weaker
-    color += albedo * vec3(1.0, 0.62, 0.32) * warm * 1.6 * spill * emissive; // lava, lanterns
-    color += albedo * uBlockLightColor * vExtra.z * spill;       // crystals, sea lanterns
+    // a material's own glow, stronger or weaker (only its own: the light a
+    // lantern beside it casts on it is not its glow)
+    float emissive = mix(1.0, mB.z, matMask);
+    color += albedo * vec3(1.0, 0.62, 0.32) * warm * 1.6 * spill; // lava, lanterns
+    color += albedo * uBlockLightColor * vExtra.z * spill;        // crystals, sea lanterns
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own * emissive;
 
     if (uHeadlightOn != 0) {
@@ -496,6 +504,11 @@ void main()
         float clear = exp(-dist * dist);
         color = mix(fogColor, color, clear);
         float rainMask = vExtra.y > 0.0 ? 0.002 : max(exposure, 0.002);
+        // a material traced in the post pass mirrors what is round it once,
+        // there (rain already made it smoother): the wet ground pass leaves
+        // it alone, or its reflection would be added twice
+        if (dot(matTint, vec3(1.0)) > 0.001)
+            rainMask = mix(rainMask, 0.002, matMask);
         gl_FragData[0] = vec4(color, uTranslucent != 0 ? base.a : rainMask);
         // The second target (only bound while the post pass traces material
         // reflections): see MaterialOptics.h. Glass, blended, leaves it as

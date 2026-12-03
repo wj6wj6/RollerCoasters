@@ -14,7 +14,8 @@
                        there in sixteenths (0..15, how open it is), and
                        the roughness (0..0.98) in the fraction.
                   Anything else (0, or what other drawing leaves, which is
-                  never negative) is no material: nothing is added there.
+                  never negative: the water drawn over a material writes
+                  alpha 1 there) is no material: nothing is added there.
 
                   Paste kSkyHorizonGlsl (SkyHorizon.h) before it.
 

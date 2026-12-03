@@ -23,7 +23,10 @@ Light+ 之前所有東西都用同一套光照：漫射加上一個固定的 Bli
   - `Off`：只有高光。
   - `Sky`：在光照 shader 裡算反射方向，從 `materialSky()`（`MaterialOptics.h`，用 `SkyHorizon.h` 同一套天空漸層與太陽光暈，略去飽和度，地平線以下是地面色，粗糙時模糊成環境光）取色，乘上 Fresnel 與天光遮蔽。
   - `Screen`（預設）：光照 shader 把「反射進眼睛的比例」（rgb，已乘上 Fresnel、金屬色與霧）和天光、粗糙度（打包在負的 alpha 裡）寫進場景 FBO 的第二個 color target（RGBA16F，MRT），`PostEffects::applyMaterialReflections()` 在水面畫完之後跑一個全畫面 pass：用深度重建法線，沿反射方向做螢幕空間追蹤（同水面 SSR 的 `traceReflection`），粗糙的材質多追三條抖動的光線取平均，沒打中退回 `materialSky()`，以 `GL_ONE, GL_ONE` 加到畫面上。
-- `Screen` 只在有 HDR 後製時用；水下與俯視（正交）時退回 `Sky`。半透明的玻璃在第二個 target 寫 0（不追蹤它後面的東西），只映天空。
+- `Screen` 只在有 HDR 後製時用；水下與俯視（正交）時退回 `Sky`；第二個 target 建不起來（FBO 不完整）時也退回 `Sky`。半透明的玻璃在第二個 target 寫 0（不追蹤它後面的東西），只映天空。
+- 海面與島上的水在場景之後畫，畫的時候兩個 draw buffer 都開著：水的 shader 寫 `gl_FragColor`，會寫進每個 draw buffer，alpha 是 1（不是負的），所以被水蓋住的材質不會在水面上再加一次倒影。
+- 下雨時，有材質追蹤的像素在場景 alpha 裡寫「不淋雨」，濕地反射 pass 略過它們（材質本身已因淋濕變光滑、也已追蹤一次），不會疊兩次 SSR。
+- Clear coat 與底層一起追蹤一條光線，粗糙度按兩層各自的反射量加權，拉 `Clear Coat` 時連續變化。`Emissive` 只調材質自己的發光，旁邊燈籠照在它上面的暖光不變。
 - 選單：`Lighting` →`Materials...`：`Materials` 開關、`Reflections` 循環、選材質、七個滑桿、`Reset`；離開畫面時有改過才存檔。命令列 `--materials off|sky|screen`、`--menu materials`。
 - 平坦編輯島北邊放一排展示台（新增金塊、鐵塊、鑽石塊三種方塊），讓不開 Grand Tour 也看得到每種材質。
 

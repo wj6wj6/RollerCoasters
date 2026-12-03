@@ -134,9 +134,12 @@ int main()
     check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
               options.materials == 1,
           "--materials sky: reflections of the sky only");
+    check(parses({"--screenshot", "a.png", "--materials", "screen"}, options, error) &&
+              options.materials == 2,
+          "--materials screen: the sky and what is on screen traced");
     check(parses({"--screenshot", "a.png", "--materials", "off"}, options, error) &&
               options.materials == 0,
-          "--materials off");
+          "--materials off: no special materials at all");
     check(parses({"--screenshot", "a.png"}, options, error) && options.materials < 0,
           "no --materials keeps the setting");
     check(refused({"--materials", "shiny"}), "an unknown --materials is refused");

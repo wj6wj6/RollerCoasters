@@ -112,7 +112,9 @@ int main()
 
     Table reset;
     reset[Gold].roughness = 0.9f;
+    const unsigned int beforeReset = reset.version();
     reset.reset(Gold);
+    expect(reset.version() != beforeReset, "Reset counts as a change");
     expect(reset[Gold].roughness == Table::defaults(Gold).roughness,
            "Reset brings the default back");
 

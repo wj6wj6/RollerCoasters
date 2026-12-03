@@ -105,6 +105,14 @@ class PostEffects
     void applySSAO();
     // Between these two, the scene's second colour target takes what the
     // light shader writes for the special materials (MaterialOptics.h).
+    // The water drawn after them (drawWater(), drawSurfaceWater()) clears
+    // that target where it covers a material, until
+    // applyMaterialReflections(). False when the target could not be made:
+    // then the materials only mirror the sky.
+    bool materialsReady() const
+    {
+        return m_materialTarget != 0;
+    }
     void beginMaterials();
     void endMaterials();
     // Adds what the special materials mirror, traced on screen (after the
@@ -163,6 +171,8 @@ class PostEffects
     Target m_scene;                // HDR colour + depth of the main view
     unsigned int m_materialTarget; // ... and its second colour (MaterialOptics.h)
     bool m_materialsBound;         // drawing into both
+    bool m_materialsPending;       // written this frame, not yet traced
+    void coverMaterials(bool on);  // the water draws into both
     Target m_copy;                 // copy of m_scene before the water (refraction)
     Target m_reflection;           // mirrored view, half size
     Target m_halfA;                // AO, then bloom

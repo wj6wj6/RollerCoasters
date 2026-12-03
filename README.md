@@ -119,7 +119,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   - 每種材質都有 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 七個滑桿，拖動立即生效，`Reset` 回預設；數值存在 exe 旁的 `data/materials.txt`。
   - `Reflections`：`Off` 只有太陽高光，`Sky` 只映天空，`Screen`（預設）再加上螢幕空間追蹤（SSR）映出畫面上的景物，粗糙的材質多追幾條抖動的光線讓倒影變模糊，沒打中的光線退回天空。螢幕外與鏡頭後面的東西映不出來（同水面 SSR）。
   - 平坦編輯島（`Scenery` 關）北邊有一排展示台：金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿，站在冰地板上。
-  - `--materials off|sky|screen` 從命令列指定，`--menu materials` 直接打開設定畫面。
+  - `--materials sky|screen` 從命令列開啟材質並選反射方式，`--materials off` 整個關掉特殊材質（`Reflections: Off` 只能從選單選），`--menu materials` 直接打開設定畫面。
 - 列車：方塊遊戲的礦車列車：最前面是燃燒中的熔爐礦車（爐口發光），後面五節礦車，每節各自沿軌道轉向；每節坐一位方塊遊戲玩家，大小、比例與坐姿都和遊戲裡坐在礦車上一樣（雙腳往前），動作跟著軌道：爬坡時雙手向前扶著車緣、往上看，下坡時大多高舉雙手、身體後仰（約三分之一的人仍扶著車緣），彎道時身體往外側傾，平路時轉頭張望、偶爾揮手。套用材質包時，乘客換成材質包裡的玩家外觀（steve、alex 等，每人不同），礦車與熔爐也用材質包的圖。
 - 場景（`Scenery` 開啟）：約 500 單位寬的方塊島嶼，內建貼圖全在程式裡畫出，不附帶外部材質包。
   - 地形：尖峭雪山與雲杉林、惡地峽谷、火山與熔岩河、有礦石與燈籠隧道的岩山、草原與櫻花湖、西方外海小島、東北方隔著海峽的紅樹林沼澤與竹林丘陵。

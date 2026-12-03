@@ -98,6 +98,9 @@ class GameMenu
         return m_riding || m_screen == Screen::None;
     }
     void show(TrainWindow &tw, Screen screen);
+    // Saves what is not saved yet (the materials changed on their screen,
+    // which are saved when it is left): the window closes with it open.
+    void flush(TrainWindow &tw);
     // Esc: a settings screen goes back to the game menu (or to Options before
     // the ride), the game menu to the ride. The title stays.
     void back(TrainWindow &tw);

@@ -1880,6 +1880,7 @@ void PostEffects::invalidate()
     m_materialProgram = 0;
     m_materialTarget = 0;
     m_materialsBound = false;
+    m_materialsPending = false;
     m_waterList = 0;
     m_fineWaterList = 0;
     m_surface.invalidate();
@@ -2242,6 +2243,7 @@ void PostEffects::beginFrame(int width, int height)
         height = 2;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_outputFbo);
     glGetIntegerv(GL_VIEWPORT, m_outputViewport);
+    m_materialsPending = false;
 
     if (width != m_width || height != m_height)
     {
@@ -2262,6 +2264,15 @@ void PostEffects::beginFrame(int width, int height)
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D,
                                m_materialTarget, 0);
         glDrawBuffer(GL_COLOR_ATTACHMENT0); // the second only while beginMaterials() says so
+        const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE)
+        {
+            // without it the materials only mirror the sky (materialsReady())
+            fprintf(stderr, "PostEffects: no material target (0x%x)\n", status);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+            glDeleteTextures(1, &m_materialTarget);
+            m_materialTarget = 0;
+        }
         createTarget(m_copy, width, height, true, false);
         createTarget(m_reflection, width / 2, height / 2, true, true);
         createTarget(m_halfA, width / 2, height / 2, false, false);
@@ -2410,6 +2421,21 @@ void PostEffects::beginMaterials()
     const GLfloat none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     glClearBufferfv(GL_COLOR, 1, none);
     m_materialsBound = true;
+    m_materialsPending = true;
+}
+
+void PostEffects::coverMaterials(bool on)
+{
+    if (!m_materialsPending)
+        return;
+    // The water shader writes gl_FragColor, which goes to every draw buffer:
+    // its alpha, 1, is "no material" in the second (MaterialOptics.h), so a
+    // material the water covers is not traced on top of the water.
+    const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    if (on)
+        glDrawBuffers(2, both);
+    else
+        glDrawBuffer(GL_COLOR_ATTACHMENT0);
 }
 
 void PostEffects::endMaterials()
@@ -2422,6 +2448,7 @@ void PostEffects::endMaterials()
 
 void PostEffects::applyMaterialReflections(const AdvancedLighting &lighting)
 {
+    m_materialsPending = false;
     if (!m_materialTarget)
         return;
     // The rays read the scene, so they need a copy of it.
@@ -2724,6 +2751,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glDepthMask(GL_TRUE);
+    coverMaterials(true);
     if (fine)
     {
         if (!m_fineWaterList)
@@ -2736,6 +2764,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
             buildWaterMesh();
         glCallList(m_waterList);
     }
+    coverMaterials(false);
     glPopAttrib();
 
     m_surface.unbind(kHeightMapUnit, kWaveStateUnit);
@@ -2761,7 +2790,9 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
     // the water's display lists bind their textures: on a unit the
     // program does not read
     glActiveTexture(GL_TEXTURE7);
+    coverMaterials(true);
     scene.drawSurfaceWater();
+    coverMaterials(false);
     glBindTexture(GL_TEXTURE_2D, 0);
     glPopAttrib();
 
@@ -3190,7 +3221,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     const bool tracedMaterials =
         frame.materials != nullptr &&
         frame.materialReflections == static_cast<int>(Materials::Reflections::Screen) &&
-        !underwater && !frame.orthographic;
+        !underwater && !frame.orthographic && effects.materialsReady();
     {
         PerfScope phase(PerfStage::Scene);
         effects.beginScene();

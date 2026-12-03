@@ -133,6 +133,7 @@ class Table
     void reset(Id id)
     {
         m_params[id] = defaults(id);
+        changed();
     }
 
     // The shader's uniform arrays, Count vec4s each:

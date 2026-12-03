@@ -126,6 +126,14 @@ std::string hoursText(float hours)
 //
 // * Opening, closing and going back
 //========================================================================
+void GameMenu::flush(TrainWindow &tw)
+{
+    if (!m_materialsDirty)
+        return;
+    m_materialsDirty = false;
+    tw.materialsChanged();
+}
+
 void GameMenu::show(TrainWindow &tw, Screen screen)
 {
     if (screen != Screen::None && m_screen == Screen::None)
@@ -157,11 +165,8 @@ void GameMenu::show(TrainWindow &tw, Screen screen)
         m_dropNote.clear();
     if (screen != m_screen)
         m_pickAction = -1; // leaving Controls drops a key being set
-    if (m_screen == Screen::Materials && screen != Screen::Materials && m_materialsDirty)
-    {
-        m_materialsDirty = false; // kept for the next run once left, not at every drag
-        tw.materialsChanged();
-    }
+    if (m_screen == Screen::Materials && screen != Screen::Materials)
+        flush(tw); // kept for the next run once left, not at every drag
     m_enter = false;
     m_screen = screen;
     m_guiHasMouse = false;
