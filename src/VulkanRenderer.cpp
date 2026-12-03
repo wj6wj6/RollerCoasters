@@ -14,12 +14,48 @@
 #include <GLFW/glfw3.h> // after volk.h, so it declares glfwCreateWindowSurface
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 
 namespace
 {
 const char kValidationLayer[] = "VK_LAYER_KHRONOS_validation";
+
+using Clock = std::chrono::steady_clock;
+
+double millisecondsSince(Clock::time_point start)
+{
+    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
+// Does a layer (or the loader, for nullptr) offer this instance extension?
+bool hasInstanceExtension(const char *layer, const char *name)
+{
+    uint32_t count = 0;
+    vkEnumerateInstanceExtensionProperties(layer, &count, nullptr);
+    std::vector<VkExtensionProperties> extensions(count);
+    vkEnumerateInstanceExtensionProperties(layer, &count, extensions.data());
+    for (const VkExtensionProperties &extension : extensions)
+        if (std::strcmp(extension.extensionName, name) == 0)
+            return true;
+    return false;
+}
+
+const char *presentModeName(VkPresentModeKHR mode)
+{
+    switch (mode)
+    {
+    case VK_PRESENT_MODE_FIFO_KHR:
+        return "FIFO";
+    case VK_PRESENT_MODE_MAILBOX_KHR:
+        return "MAILBOX";
+    case VK_PRESENT_MODE_IMMEDIATE_KHR:
+        return "IMMEDIATE";
+    default:
+        return "another mode";
+    }
+}
 
 // How long the processor waits for the card before it gives up (a frame
 // takes milliseconds; a hung driver would otherwise hang the program).
@@ -148,6 +184,24 @@ bool VulkanRenderer::makeInstance(std::string &error)
         messenger.pfnUserCallback = onValidation;
         messenger.pUserData = this;
     }
+    // Synchronisation validation (step 3): the layer also follows every
+    // picture and buffer from one command to the next and reports one
+    // used before the work that writes it is done (a missing barrier or
+    // semaphore). It is off by default, being slower.
+    const VkValidationFeatureEnableEXT syncCheck =
+        VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+    VkValidationFeaturesEXT features{};
+    m_info.syncValidation =
+        m_info.validation &&
+        hasInstanceExtension(kValidationLayer, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
+    if (m_info.syncValidation)
+    {
+        extensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
+        features.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT;
+        features.pNext = &messenger;
+        features.enabledValidationFeatureCount = 1;
+        features.pEnabledValidationFeatures = &syncCheck;
+    }
 
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -158,7 +212,9 @@ bool VulkanRenderer::makeInstance(std::string &error)
     info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     // Chained here as well, the messenger also hears about vkCreateInstance
     // and vkDestroyInstance themselves.
-    info.pNext = m_info.validation ? &messenger : nullptr;
+    info.pNext = m_info.syncValidation ? static_cast<const void *>(&features)
+                 : m_info.validation   ? static_cast<const void *>(&messenger)
+                                       : nullptr;
     info.pApplicationInfo = &app;
     info.enabledLayerCount = static_cast<uint32_t>(layers.size());
     info.ppEnabledLayerNames = layers.data();
@@ -273,8 +329,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     volkLoadDevice(m_device);
     vkGetDeviceQueue(m_device, m_queueFamily, 0, &m_queue);
 
-    // Commands are recorded into a buffer from a pool; this pool lets the
-    // one buffer be recorded again every frame.
+    // Commands are recorded into buffers from a pool; this pool lets each
+    // buffer be recorded again, once its frame is done.
     VkCommandPoolCreateInfo pool{};
     pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -285,29 +341,50 @@ bool VulkanRenderer::makeDevice(std::string &error)
         error = failed("vkCreateCommandPool", result);
         return false;
     }
+    // One command buffer, fence and "acquired" semaphore for every frame
+    // that may be in flight: while the card works through one frame's,
+    // the processor fills the next one's. The fences start signalled, so
+    // the first wait on each returns at once.
     VkCommandBufferAllocateInfo allocate{};
     allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocate.commandPool = m_pool;
     allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocate.commandBufferCount = 1;
-    result = vkAllocateCommandBuffers(m_device, &allocate, &m_commands);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkAllocateCommandBuffers", result);
-        return false;
-    }
-
-    // The fence starts signalled, so the first frame's wait returns at once.
     VkFenceCreateInfo fence{};
     fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     VkSemaphoreCreateInfo semaphore{};
     semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-    if ((result = vkCreateFence(m_device, &fence, nullptr, &m_frameDone)) != VK_SUCCESS ||
-        (result = vkCreateSemaphore(m_device, &semaphore, nullptr, &m_acquired)) != VK_SUCCESS)
+    for (Frame &frame : m_frames)
+        if ((result = vkAllocateCommandBuffers(m_device, &allocate, &frame.commands)) !=
+                VK_SUCCESS ||
+            (result = vkCreateFence(m_device, &fence, nullptr, &frame.done)) != VK_SUCCESS ||
+            (result = vkCreateSemaphore(m_device, &semaphore, nullptr, &frame.acquired)) !=
+                VK_SUCCESS)
+        {
+            error = failed("vkAllocateCommandBuffers / vkCreateFence / vkCreateSemaphore", result);
+            return false;
+        }
+    m_frame = 0;
+    m_info.framesInFlight = m_frameCount;
+
+    // Timestamps: the card writes its clock into a query pool at a point
+    // in the commands; two of them give the card's time for the frame.
+    // Read only after the frame's fence, so reading never waits.
+    uint32_t familyCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(m_gpu, &familyCount, nullptr);
+    std::vector<VkQueueFamilyProperties> families(familyCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(m_gpu, &familyCount, families.data());
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(m_gpu, &properties);
+    if (families[m_queueFamily].timestampValidBits > 0 && properties.limits.timestampPeriod > 0)
     {
-        error = failed("vkCreateFence / vkCreateSemaphore", result);
-        return false;
+        VkQueryPoolCreateInfo queries{};
+        queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        queries.queryCount = 2 * kMaxFramesInFlight;
+        if (vkCreateQueryPool(m_device, &queries, nullptr, &m_timestamps) == VK_SUCCESS)
+            m_tickNanoseconds = properties.limits.timestampPeriod;
     }
     return true;
 }
@@ -380,8 +457,26 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     info.preTransform = caps.currentTransform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     // FIFO: each picture waits for the screen's refresh, as
-    // glfwSwapInterval(1) does. Every Vulkan driver must offer it.
-    info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    // glfwSwapInterval(1) does. Every Vulkan driver must offer it. Without
+    // vsync, MAILBOX (the newest finished picture at each refresh, no
+    // tearing) or else IMMEDIATE (shown at once, tearing), if offered.
+    VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
+    if (!m_vsync)
+    {
+        uint32_t modeCount = 0;
+        vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, m_surface, &modeCount, nullptr);
+        std::vector<VkPresentModeKHR> modes(modeCount);
+        if (modeCount > 0)
+            vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, m_surface, &modeCount, modes.data());
+        const auto offered = [&](VkPresentModeKHR m) {
+            return std::find(modes.begin(), modes.end(), m) != modes.end();
+        };
+        if (offered(VK_PRESENT_MODE_MAILBOX_KHR))
+            mode = VK_PRESENT_MODE_MAILBOX_KHR;
+        else if (offered(VK_PRESENT_MODE_IMMEDIATE_KHR))
+            mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    }
+    info.presentMode = mode;
     info.clipped = VK_TRUE;
     // The old swapchain, if this is a resize: the system may reuse its memory.
     const VkSwapchainKHR old = m_swapchain;
@@ -434,6 +529,7 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
         m_drawn.push_back(drawn);
     }
     m_info.format = formatName(m_format);
+    m_info.presentMode = presentModeName(mode);
     m_info.images = count;
     m_info.width = extent.width;
     m_info.height = extent.height;
@@ -459,18 +555,30 @@ void VulkanRenderer::dropSwapchain(VkSwapchainKHR keep)
 //
 // * A frame
 //========================================================================
-void VulkanRenderer::record(uint32_t image, const float rgba[4])
+void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears)
 {
+    VkCommandBuffer commands = m_frames[m_frame].commands;
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(m_commands, &begin);
+    vkBeginCommandBuffer(commands, &begin);
+
+    // This frame's two timestamps, cleared before they are written again.
+    // Both at the colour output stage: the first waits, as the clears do,
+    // for the picture to be free, so the time does not include the wait.
+    const uint32_t firstQuery = 2 * static_cast<uint32_t>(m_frame);
+    if (m_timestamps != VK_NULL_HANDLE)
+    {
+        vkCmdResetQueryPool(commands, m_timestamps, firstQuery, 2);
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             m_timestamps, firstQuery);
+    }
 
     // The picture's layout is how its pixels are arranged in memory; each
     // use wants its own. Last frame's contents do not matter (they are
     // cleared), so from UNDEFINED, which lets the card throw them away.
     barrier(
-        m_commands, m_images[image], VK_IMAGE_LAYOUT_UNDEFINED,
+        commands, m_images[image], VK_IMAGE_LAYOUT_UNDEFINED,
         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
         0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
@@ -490,35 +598,85 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4])
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &colour;
-    vkCmdBeginRendering(m_commands, &rendering);
-    vkCmdEndRendering(m_commands);
+    // Made-up work for the card: the whole picture cleared again and again.
+    // Each clear writes what the last one wrote, so a barrier between them
+    // makes the card finish one before the next (write after write).
+    for (int i = 0; i < extraClears; ++i)
+    {
+        vkCmdBeginRendering(commands, &rendering);
+        vkCmdEndRendering(commands);
+        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    }
+    vkCmdBeginRendering(commands, &rendering);
+    vkCmdEndRendering(commands);
 
-    // Then the layout the screen reads. Nothing on the card waits for it:
-    // presenting waits on the "drawn" semaphore instead.
-    barrier(m_commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    if (m_timestamps != VK_NULL_HANDLE)
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             m_timestamps, firstQuery + 1);
+
+    // Then the layout the screen reads. Presenting waits on the "drawn"
+    // semaphore, signalled once all commands are done (ALL_COMMANDS, which
+    // takes in the colour output stage), so the layout change must end in
+    // a stage that signal waits for: colour output. (Step 2
+    // ended the barrier at NONE: the change was then not ordered before
+    // the semaphore, and the screen might have read the picture while it
+    // was being rearranged. Only synchronisation validation saw it.)
+    barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
             VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, 0);
-    vkEndCommandBuffer(m_commands);
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            0);
+    vkEndCommandBuffer(commands);
 }
 
-bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error)
+void VulkanRenderer::readTimestamps(int frame)
+{
+    if (m_timestamps == VK_NULL_HANDLE || !m_frames[frame].timed)
+        return;
+    uint64_t ticks[2] = {};
+    // No VK_QUERY_RESULT_WAIT_BIT: the frame's fence is signalled, so the
+    // card wrote them already and this returns at once.
+    if (vkGetQueryPoolResults(m_device, m_timestamps, 2 * static_cast<uint32_t>(frame), 2,
+                              sizeof(ticks), ticks, sizeof(uint64_t),
+                              VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
+        ticks[1] >= ticks[0])
+    {
+        m_info.gpuMs = static_cast<double>(ticks[1] - ticks[0]) * m_tickNanoseconds / 1.0e6;
+        // the time is that frame's, m_frameCount frames ago: say what it did
+        m_info.gpuClears = m_frames[frame].extraClears;
+    }
+}
+
+bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work)
 {
     if (m_device == VK_NULL_HANDLE)
     {
         error = "Vulkan is not started";
         return false;
     }
-    // 1. Wait until the card has finished the last frame, so its command
-    //    buffer and semaphores can be used again.
-    VkResult result = vkWaitForFences(m_device, 1, &m_frameDone, VK_TRUE, kWaitNanoseconds);
+    Frame &frame = m_frames[m_frame];
+
+    // 1. Wait until the card has finished this frame's last use (the one
+    //    m_frameCount frames ago), so its command buffer, semaphore and
+    //    timestamps can be used again. With 2 in flight, the card may
+    //    still be drawing the frame before this one: that is the point.
+    Clock::time_point waitStart = Clock::now();
+    VkResult result = vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds);
+    m_info.fenceWaitMs = millisecondsSince(waitStart);
     if (result != VK_SUCCESS)
     {
         error = failed("vkWaitForFences", result);
         return false;
     }
+    readTimestamps(m_frame);
 
-    // A resize (or a minimised window coming back): a swapchain of the new
-    // size. Nothing may still use the old one, hence the wait for the card.
+    // A resize, a minimised window coming back or vsync switched: a new
+    // swapchain. Nothing may still use the old one, hence the wait for
+    // every frame in flight to finish.
     if (m_resized || m_swapchain == VK_NULL_HANDLE)
     {
         m_resized = false;
@@ -533,11 +691,15 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error)
         }
     }
 
-    // 2. Ask the swapchain for a free picture. It answers at once with its
-    //    number; m_acquired is signalled when the screen has really let go.
+    // 2. Ask the swapchain for a free picture. It answers with its number
+    //    (it may wait, when every picture is queued for the screen); the
+    //    frame's "acquired" semaphore is signalled when the screen has
+    //    really let go.
     uint32_t image = 0;
-    result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, m_acquired,
+    waitStart = Clock::now();
+    result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, frame.acquired,
                                    VK_NULL_HANDLE, &image);
+    m_info.acquireWaitMs = millisecondsSince(waitStart);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
         m_resized = true; // the window changed before we heard: no frame this time
@@ -551,13 +713,27 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error)
 
     // 3. Record what to do, and hand it to the queue: wait for the picture
     //    before writing colour into it, signal "drawn" and the fence after.
-    vkResetFences(m_device, 1, &m_frameDone);
-    vkResetCommandBuffer(m_commands, 0);
-    record(image, rgba);
+    //    (The fence is reset only now that a frame will surely be submitted:
+    //    a reset fence nobody signals would make the next wait time out.)
+    vkResetFences(m_device, 1, &frame.done);
+    vkResetCommandBuffer(frame.commands, 0);
+    // Made-up work on this frame's resources: here, between the fence and
+    // the submit, it overlaps the card only if another frame is in flight.
+    // (A loop, not a sleep, which on Windows may oversleep by 15 ms.)
+    if (work.recordMs > 0.0)
+    {
+        const Clock::time_point busyStart = Clock::now();
+        while (millisecondsSince(busyStart) < work.recordMs)
+        {
+        }
+    }
+    record(image, rgba, work.extraClears);
+    frame.timed = m_timestamps != VK_NULL_HANDLE;
+    frame.extraClears = work.extraClears;
 
     VkSemaphoreSubmitInfo wait{};
     wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    wait.semaphore = m_acquired;
+    wait.semaphore = frame.acquired;
     wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSemaphoreSubmitInfo signal{};
     signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -565,7 +741,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error)
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     VkCommandBufferSubmitInfo commands{};
     commands.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    commands.commandBuffer = m_commands;
+    commands.commandBuffer = frame.commands;
     VkSubmitInfo2 submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.waitSemaphoreInfoCount = 1;
@@ -574,7 +750,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error)
     submit.pCommandBufferInfos = &commands;
     submit.signalSemaphoreInfoCount = 1;
     submit.pSignalSemaphoreInfos = &signal;
-    result = vkQueueSubmit2(m_queue, 1, &submit, m_frameDone);
+    result = vkQueueSubmit2(m_queue, 1, &submit, frame.done);
     if (result != VK_SUCCESS)
     {
         error = failed("vkQueueSubmit2", result);
@@ -597,8 +773,33 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error)
         error = failed("vkQueuePresentKHR", result);
         return false;
     }
+
+    // 5. The next frame uses the next set, round and round.
+    m_frame = (m_frame + 1) % m_frameCount;
     ++m_info.frames;
     return true;
+}
+
+void VulkanRenderer::setFramesInFlight(int count)
+{
+    count = std::clamp(count, 1, kMaxFramesInFlight);
+    if (m_device != VK_NULL_HANDLE)
+        vkDeviceWaitIdle(m_device); // every fence signalled: any set can go next
+    m_frameCount = count;
+    m_frame = 0;
+    // A set unused for a while still holds the timestamps of its last
+    // frame, from before the change: not this frame's time, so not read.
+    for (Frame &frame : m_frames)
+        frame.timed = false;
+    m_info.framesInFlight = count;
+}
+
+void VulkanRenderer::setVsync(bool on)
+{
+    if (on == m_vsync)
+        return;
+    m_vsync = on;
+    m_resized = true; // the present mode is the swapchain's: a new one
 }
 
 //************************************************************************
@@ -611,18 +812,23 @@ void VulkanRenderer::stop()
     {
         vkDeviceWaitIdle(m_device); // nothing may be in use when it goes
         dropSwapchain();
-        if (m_acquired != VK_NULL_HANDLE)
-            vkDestroySemaphore(m_device, m_acquired, nullptr);
-        if (m_frameDone != VK_NULL_HANDLE)
-            vkDestroyFence(m_device, m_frameDone, nullptr);
+        if (m_timestamps != VK_NULL_HANDLE)
+            vkDestroyQueryPool(m_device, m_timestamps, nullptr);
+        for (Frame &frame : m_frames)
+        {
+            if (frame.acquired != VK_NULL_HANDLE)
+                vkDestroySemaphore(m_device, frame.acquired, nullptr);
+            if (frame.done != VK_NULL_HANDLE)
+                vkDestroyFence(m_device, frame.done, nullptr);
+        }
         if (m_pool != VK_NULL_HANDLE)
-            vkDestroyCommandPool(m_device, m_pool, nullptr); // and its buffer
+            vkDestroyCommandPool(m_device, m_pool, nullptr); // and its buffers
         vkDestroyDevice(m_device, nullptr);
     }
-    m_acquired = VK_NULL_HANDLE;
-    m_frameDone = VK_NULL_HANDLE;
+    for (Frame &frame : m_frames)
+        frame = Frame();
+    m_timestamps = VK_NULL_HANDLE;
     m_pool = VK_NULL_HANDLE;
-    m_commands = VK_NULL_HANDLE;
     m_device = VK_NULL_HANDLE;
     m_queue = VK_NULL_HANDLE;
     m_gpu = VK_NULL_HANDLE;

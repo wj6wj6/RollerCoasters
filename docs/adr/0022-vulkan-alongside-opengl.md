@@ -25,12 +25,19 @@
   - **切換像方塊遊戲的畫面設定**：Options > Lighting 的 `Renderer: OpenGL / Vulkan (Preview)`，選了立刻存進 `data/options.txt`（`renderer:vulkan`，`SavedOptions`；不認得的行原樣保留），下次啟動生效，選 Vulkan 時問要不要馬上重開（`main.cpp` 再啟動一份自己）。重開而不是當場換：OpenGL 的物件與 context 都在 `TrainWindow`／`TrainView` 裡，同一個行程裡關掉再開一份 OpenGL 視窗沒有測過（計時器等靜態狀態可能殘留），換新行程最單純。
   - **優先順序**：命令列 `--renderer` 先於存檔；`--doctor`、`--screenshot`、`--benchmark` 沒給 `--renderer` 時一律 OpenGL。`--renderer vulkan --doctor` 列出顯卡、開預覽畫 60 幀（中途縮小視窗一次）並回報 vulkan、vulkan window、vulkan resize、vulkan validation 四項；`--screenshot`／`--benchmark` 配 Vulkan 先拒絕。
   - **退回 OpenGL**：預覽按 Esc，或 Vulkan 啟動失敗（找不到 loader、沒有能用的卡、任何建立失敗），同一次執行就改開 OpenGL，存檔也改回 OpenGL；失敗時標題畫面先顯示原因。關掉預覽視窗則結束程式，設定保留。
+- **步驟 3：多幀同時在跑（frames in flight）**：每一幀用自己的一組 command buffer、fence 與「取得影像」semaphore（`VulkanRenderer::Frame`），輪流使用；開始錄某一組之前只等**那一組**的 fence，所以 CPU 錄第 N+1 幀時 GPU 還能在畫第 N 幀。預設 2 幀，可選 1–3（`setFramesInFlight()`，換之前先等裝置閒下來）。「畫完」semaphore 仍是每張 swapchain 影像一個。fence 在確定會送出之後才 reset（acquire 回報 `OUT_OF_DATE` 時沒有送出，reset 過的 fence 沒人 signal，下一次等待就會卡到逾時）。
+  - **量時間**：每組兩個 timestamp query（都在 color attachment output 階段，第一個和清畫面一樣等影像可用，所以不含等螢幕的時間），等到那一組的 fence 之後才讀，不會卡住；另外記錄 CPU 等 fence（GPU 落後）與等 acquire（螢幕落後）的時間。預覽標題顯示這些數字。
+  - **示範用的負載**：預覽裡 1／2／3 切幀數，C 讓 CPU 每幀忙 8 ms，G 讓 GPU 每幀約忙 0／4／8／16 ms，V 切 vsync（FIFO ↔ MAILBOX，沒有就 IMMEDIATE；換 present mode 要重做 swapchain）。負載經 `VulkanRenderer::Workload` 交給 `drawFrame()`：
+    - CPU 的忙碌放在**等完 fence、acquire 之後，錄製之前**，代表要用到這一幀自己資源的工作（填它的 buffer、錄 command）。第一版把它放在 `drawFrame()` 之前，等於「遊戲更新」：那種工作不碰這一幀的資源，1 幀在跑時也能跟 GPU 重疊，結果 Windows 上 1 幀與 2 幀 fps 幾乎一樣（RTX 143／140、AMD 123／120），量不出差別。
+    - GPU 負載是多清整張畫面幾次（每次之間 write-after-write barrier），次數每幀依 timestamp 往目標毫秒數調（`VulkanPreview::tuneClears`）。量到的是幾幀前那一幀的時間，所以要除以**那一幀**的清除次數（`Info::gpuClears`）算出一次清除多久，而不是現在的次數，否則剛按 G 時會拿 0 次的時間配上 20 次，兩幀內衝到 5 萬次；每幀最多變成 2 倍或一半。因為一次清除在 RTX 上不到 0.01 ms、在 lavapipe 上要好幾倍，固定次數在不同卡上差太多。
+  - `--renderer vulkan --doctor` 多一項 `vulkan frames in flight`：CPU 6 ms、GPU 約 6 ms、關 vsync，1 幀與 2 幀在跑各畫 120 幀，取後半（清除次數已穩定）的 fps 比較。理論上 1 幀約 12 ms 一幀、2 幀約 6 ms 一幀。
+  - **同步檢查**：validation layer 有 `VK_EXT_validation_features` 時一併開啟 synchronization validation。它找到步驟 2 的一個錯：轉成 `PRESENT_SRC_KHR` 的 barrier 目的階段是 `NONE`，layout 轉換因此沒有排在「畫完」semaphore 之前（`SYNC-HAZARD-PRESENT-AFTER-WRITE`）；改成 color attachment output 階段。
 - **Shader 編譯器延後**：`glslc`（GLSL 轉 SPIR-V）等第一個 Vulkan shader 出現（步驟 4）才加進 `tools.json`，現在加進來沒有東西可以編。
 
 ## 驗證
 
 - Linux CI 安裝 `libvulkan1` 與 `mesa-vulkan-drivers`（lavapipe，用 CPU 跑的 Vulkan 1.4），`VulkanProbeCheck --require-loader` 真的建立 instance 並選到卡。
-- 步驟 2：Linux CI 另裝 `vulkan-validationlayers` 與 X11 標頭，`tests/linux` 以 X11 建置 GLFW，`VulkanPreviewCheck --require-validation`（CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 打開）在 Xvfb 上用 lavapipe 真的開預覽視窗畫 40 幀、中途縮小一次，要求 swapchain 重建、與視窗實際大小相同、validation 0 個錯誤。Arch 筆電（GTX 1650、Radeon Renoir 的 RADV）在真的螢幕上也跑過。`SavedOptionsCheck` 測 `data/options.txt` 的讀寫。
+- 步驟 2：Linux CI 另裝 `vulkan-validationlayers` 與 X11 標頭，`tests/linux` 以 X11 建置 GLFW，`VulkanPreviewCheck --require-validation`（CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 打開）在 Xvfb 上用 lavapipe 真的開預覽視窗畫 40 幀、中途縮小一次，要求 swapchain 重建、與視窗實際大小相同、validation 0 個錯誤。Arch 筆電（GTX 1650、Radeon Renoir 的 RADV）在真的螢幕上也跑過。步驟 3 起這個檢查另外以 1 與 3 幀在跑、加上 CPU／GPU 負載、關 vsync 各跑一次，synchronization validation 也要 0 錯誤；`--require-timestamps`（`tests/linux` 一律帶）要求量到 GPU 時間。lavapipe 在送出或呈現時就同步畫完，看不出多幀重疊的效果，那要在實機的 `--doctor` 看。`SavedOptionsCheck` 測 `data/options.txt` 的讀寫。
 - Windows CI 的 runner 不一定有 Vulkan loader；沒有時 `VulkanProbeCheck` 只檢查選卡邏輯。實機（RTX + Radeon 860M 筆電）以 `RollerCoasters --renderer vulkan` 手動確認。
 
 ## 取捨

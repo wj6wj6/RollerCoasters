@@ -116,6 +116,43 @@ static bool restartProgram()
     return true;
 }
 
+// Step 3 of the move to Vulkan, measured: the processor and the card each
+// get about 6 ms of made-up work a frame, vsync off. With one frame in
+// flight a frame takes about their sum; with two, they overlap.
+static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, int &errors,
+                                             int &warnings)
+{
+    // 6 ms for the processor after the fence and about 6 ms for the card:
+    // one frame in flight takes them one after the other (~12 ms), two
+    // overlap them (~6 ms). Vsync off, so the screen does not hide it.
+    const double kWorkMs = 6.0;
+    settings.resize = false;
+    settings.vsync = false;
+    settings.cpuWorkMs = kWorkMs;
+    settings.gpuWorkMs = kWorkMs;
+    settings.frames = 120; // measured over the second half, once the clears settle
+    double fps[2] = {0.0, 0.0};
+    double gpuMs = 0.0;
+    for (int inFlight = 1; inFlight <= 2; ++inFlight)
+    {
+        settings.framesInFlight = inFlight;
+        const VulkanPreview::Result run = VulkanPreview::run(settings);
+        errors += run.info.validationErrors;
+        warnings += run.info.validationWarnings;
+        if (run.end != VulkanPreview::End::Closed)
+            return {"vulkan frames in flight", false, run.error};
+        if (run.info.gpuMs <= 0.0)
+            return {"vulkan frames in flight", true, "not measured: the card cannot time its work"};
+        fps[inFlight - 1] = run.laterFps;
+        gpuMs = run.info.gpuMs;
+    }
+    char detail[160];
+    std::snprintf(detail, sizeof(detail),
+                  "cpu %.0f ms + gpu %.1f ms a frame: 1 in flight %.0f fps, 2 in flight %.0f fps",
+                  kWorkMs, gpuMs, fps[0], fps[1]);
+    return {"vulkan frames in flight", true, detail};
+}
+
 // --renderer vulkan --doctor: the cards Vulkan offers, then the preview
 // window for a few frames (one resize) with what it found as checks.
 static int vulkanDoctor(std::vector<AppControl::Check> checks)
@@ -140,10 +177,15 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
         checks.push_back({"vulkan resize", info.swapchainsMade >= 2,
                           "swapchain made " + std::to_string(info.swapchainsMade) + " times, now " +
                               std::to_string(info.width) + "x" + std::to_string(info.height)});
-        checks.push_back({"vulkan validation", info.validationErrors == 0,
+        // the runs that measure frames in flight count towards validation too
+        int errors = info.validationErrors, warnings = info.validationWarnings;
+        if (drew)
+            checks.push_back(framesInFlightCheck(settings, errors, warnings));
+        checks.push_back({"vulkan validation", errors == 0,
                           info.validation
-                              ? std::to_string(info.validationErrors) + " errors, " +
-                                    std::to_string(info.validationWarnings) + " warnings"
+                              ? std::to_string(errors) + " errors, " + std::to_string(warnings) +
+                                    " warnings" +
+                                    (info.syncValidation ? " (synchronisation checked too)" : "")
                               : "the validation layer is not installed (Vulkan SDK); not checked"});
     }
     return AppControl::report(checks, stdout);
