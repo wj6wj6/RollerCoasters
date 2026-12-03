@@ -93,8 +93,10 @@ set(ROLLERCOASTERS_PROBE_ARGS --require-loader)
 # desktop) with the validation layer watching every call when installed.
 # CI installs it (vulkan-validationlayers, install-packages.sh) and turns
 # this on, so a missing layer fails there instead of skipping the check.
+# Every card the Linux checks meet (lavapipe, NVIDIA, RADV) writes timestamps.
+set(ROLLERCOASTERS_PREVIEW_ARGS --require-timestamps)
 option(ROLLERCOASTERS_REQUIRE_VALIDATION "VulkanPreviewCheck fails without the validation layer" OFF)
 if(ROLLERCOASTERS_REQUIRE_VALIDATION)
-    set(ROLLERCOASTERS_PREVIEW_ARGS --require-validation)
+    list(APPEND ROLLERCOASTERS_PREVIEW_ARGS --require-validation)
 endif()
 include("${ROOT}/tests/Checks.cmake")
