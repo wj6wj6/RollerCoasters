@@ -3,6 +3,7 @@
 # so the Windows workflow and scripts/check.ps1 stay the full gate; this only
 # catches compile errors, warnings and failing checks early.
 #
+#   tests/linux/check.sh build test   (or by hand:)
 #   cmake -S tests/linux -B out/build/linux -G Ninja
 #   cmake --build out/build/linux
 #   xvfb-run -a ctest --test-dir out/build/linux --output-on-failure
@@ -78,8 +79,10 @@ target_link_libraries(Utilities PUBLIC project_options opengl stb_image)
 # pass in win32-syntax.sh covers them), compiled once for every check. As
 # a glob, so code that no check uses is still compiled here.
 file(GLOB_RECURSE core_sources CONFIGURE_DEPENDS "${ROOT}/src/*.cpp")
-list(FILTER core_sources EXCLUDE REGEX "/src/Utilities/")
-list(FILTER core_sources EXCLUDE REGEX "/src/(main|TrainView|TrainWindow|TouchpadGestures|WindowsKey)\\.cpp$")
+string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" root_regex "${ROOT}")
+list(FILTER core_sources EXCLUDE REGEX "^${root_regex}/src/Utilities/")
+list(FILTER core_sources EXCLUDE REGEX
+    "^${root_regex}/src/(main|TrainView|TrainWindow|TouchpadGestures|WindowsKey)\\.cpp$")
 add_library(RollerCoastersCore STATIC ${core_sources})
 target_include_directories(RollerCoastersCore PUBLIC "${ROOT}/src")
 target_include_directories(RollerCoastersCore SYSTEM PUBLIC "${ROOT}/include/glm-0.9.8.5/glm")

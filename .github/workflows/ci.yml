@@ -51,31 +51,31 @@ jobs:
         name: Code or documentation only
         run: .github/code-changed.sh "$BASE_SHA" '*.md' 'docs/*' '.github/ISSUE_TEMPLATE/*' >> "$GITHUB_OUTPUT"
       - id: debs
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code != 'false'
         uses: actions/cache/restore@v4
         with:
           path: ~/apt-debs
           key: apt-debs-core-ubuntu-24.04-${{ hashFiles('tests/linux/install-packages.sh') }}
       - name: Install packages
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code != 'false'
         timeout-minutes: 20
         run: tests/linux/install-packages.sh --only core ~/apt-debs
       - name: Keep the downloaded packages for the next run
-        if: steps.changes.outputs.code == 'true' && steps.debs.outputs.cache-hit != 'true'
+        if: steps.changes.outputs.code != 'false' && steps.debs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/apt-debs
           key: ${{ steps.debs.outputs.cache-primary-key }}
       - name: Install clang-format (documentation only)
-        if: steps.changes.outputs.code != 'true'
+        if: steps.changes.outputs.code == 'false'
         run: tests/linux/install-packages.sh --only format
       - name: Format, repository policy and script syntax
         run: tests/linux/check.sh quick
       - name: Compile with clang -Wall -Wshadow -Werror
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code != 'false'
         run: tests/linux/check.sh build
       - name: CTest
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code != 'false'
         run: tests/linux/check.sh test
       - name: Upload test evidence
         if: failure()
@@ -101,21 +101,21 @@ jobs:
         name: Code or documentation only
         run: .github/code-changed.sh "$BASE_SHA" '*.md' 'docs/*' '.github/ISSUE_TEMPLATE/*' >> "$GITHUB_OUTPUT"
       - id: debs
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code != 'false'
         uses: actions/cache/restore@v4
         with:
           path: ~/apt-debs
           key: apt-debs-mingw-ubuntu-24.04-${{ hashFiles('tests/linux/install-packages.sh') }}
       - name: Install MinGW-w64
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code != 'false'
         timeout-minutes: 25
         run: tests/linux/install-packages.sh --only mingw ~/apt-debs
       - name: Keep the downloaded packages for the next run
-        if: steps.changes.outputs.code == 'true' && steps.debs.outputs.cache-hit != 'true'
+        if: steps.changes.outputs.code != 'false' && steps.debs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/apt-debs
           key: ${{ steps.debs.outputs.cache-primary-key }}
       - name: Win32 syntax against the Windows SDK headers (MinGW)
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code != 'false'
         run: tests/linux/check.sh win32

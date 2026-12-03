@@ -58,7 +58,7 @@ jobs:
   # Download and unpack the pinned toolchain once (cached), for the jobs below.
   tools:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code != 'false'
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -136,14 +136,20 @@ jobs:
     steps:
       - name: All Windows jobs passed
         shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          TOOLS: ${{ needs.tools.result }}
+          SHARED: ${{ needs.shared.result }}
+          BUILD: ${{ needs.build.result }}
         run: |
-          echo "changes: ${{ needs.changes.result }} (code: ${{ needs.changes.outputs.code }})"
-          echo "tools: ${{ needs.tools.result }}, shared: ${{ needs.shared.result }}, build: ${{ needs.build.result }}"
-          test "${{ needs.changes.result }}" = success
-          if [ "${{ needs.changes.outputs.code }}" != true ]; then
+          echo "changes: $CHANGES (code: $CODE), tools: $TOOLS, shared: $SHARED, build: $BUILD"
+          test "$CHANGES" = success
+          # Only an explicit false skips the build; anything else must have built.
+          if [ "$CODE" = false ]; then
             echo "Nothing the Windows build uses changed."
             exit 0
           fi
-          test "${{ needs.tools.result }}" = success
-          test "${{ needs.shared.result }}" = success
-          test "${{ needs.build.result }}" = success
+          test "$TOOLS" = success
+          test "$SHARED" = success
+          test "$BUILD" = success

@@ -69,12 +69,26 @@ fi
 
 [ "$ONLY" = mingw ] && exit 0 # clang-format and PowerShell are for the core checks
 
-# PowerShell 7.4 (scripts/check.ps1), from Microsoft's release with its
-# published SHA256, when there is none.
+# pipx (clang-format below) puts its commands in ~/.local/bin, which a fresh
+# account or container may not have on PATH yet; tests/linux/check.sh and
+# the hooks add it the same way.
+[ -d "$HOME/.local/bin" ] && PATH=$HOME/.local/bin:$PATH
+
+# PowerShell 7.4 or newer (scripts/check.ps1 #Requires -Version 7.4), from
+# Microsoft's x64 release with its published SHA256, when there is none.
 PWSH_VERSION=7.4.6
 PWSH_SHA256=6f6015203c47806c5cc444c19d8ed019695e610fbd948154264bf9ca8e157561
-if ! command -v pwsh >/dev/null; then
+pwsh_ok() {
+    command -v pwsh >/dev/null &&
+        pwsh -NoProfile -Command 'exit [int]($PSVersionTable.PSVersion -lt [version]"7.4")'
+}
+if ! pwsh_ok; then
+    if [ "$(uname -m)" != x86_64 ]; then
+        echo "Install PowerShell 7.4 or newer yourself: the pinned download is for x86_64 only." >&2
+        exit 1
+    fi
     tarball=$(mktemp)
+    trap 'rm -f "$tarball"' EXIT
     curl -fsSL --retry 3 -o "$tarball" \
         "https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/powershell-$PWSH_VERSION-linux-x64.tar.gz"
     echo "$PWSH_SHA256  $tarball" | sha256sum -c --quiet
@@ -82,7 +96,7 @@ if ! command -v pwsh >/dev/null; then
     $SUDO tar -xzf "$tarball" -C /opt/microsoft/powershell/7
     $SUDO chmod +x /opt/microsoft/powershell/7/pwsh
     $SUDO ln -sf /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh
-    rm -f "$tarball"
+    hash -r
 fi
 pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
 
@@ -95,6 +109,6 @@ if ! clang-format --version 2>/dev/null | grep -q "version $version\$"; then
         $APT install pipx
     fi
     pipx install --force "clang-format==$version"
-    PATH=$HOME/.local/bin:$PATH # where pipx puts it; add it to your shell's PATH too
+    PATH=$HOME/.local/bin:$PATH # where pipx puts it
 fi
 clang-format --version

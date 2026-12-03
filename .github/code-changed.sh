@@ -25,7 +25,11 @@ if ! git cat-file -e "$base^{commit}" 2>/dev/null &&
     echo code=true
     exit 0
 fi
-changed=$(git diff --name-only "$base" HEAD | while IFS= read -r path; do
+# Listed first, on its own, so that set -e stops on a failed diff (sh has
+# no pipefail); names with non-ASCII letters stay as they are.
+files=$(git -c core.quotepath=false diff --name-only "$base" HEAD)
+changed=$(printf '%s\n' "$files" | while IFS= read -r path; do
+    [ -n "$path" ] || continue
     ignored=false
     for pattern in "$@"; do
         # shellcheck disable=SC2254 # the pattern is meant to match

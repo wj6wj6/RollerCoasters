@@ -16,6 +16,8 @@
 # ROLLERCOASTERS_REQUIRE_VALIDATION=OFF where it is not installed.
 set -eu
 cd "$(dirname "$0")/../.."
+# install-packages.sh puts clang-format there (pipx).
+[ -d "$HOME/.local/bin" ] && PATH=$HOME/.local/bin:$PATH
 [ $# -gt 0 ] || set -- quick build test win32
 BUILD=out/build/linux
 for stage in "$@"; do

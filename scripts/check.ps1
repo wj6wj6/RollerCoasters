@@ -89,7 +89,7 @@ function Test-Consistency {
     }
     foreach ($file in Get-ChildItem -Path tests/*.cpp -File) {
         $name = $file.BaseName
-        if ($checkList -notmatch "(?m)^\s*check\(\s*$([regex]::Escape($name))(\s|\))") {
+        if ($checkList -cnotmatch "(?m)^\s*check\(\s*$([regex]::Escape($name))(\s|\))") {
             $problems.Add("$name has no check($name) line in tests/Checks.cmake")
         }
         if (!$testDocs.Contains("``$name``")) { $problems.Add("$name is not described under 測試範圍 in docs/development.md") }
@@ -128,8 +128,11 @@ function Test-Consistency {
     }
     # One paragraph per line is fine; a whole changelog on one line is not.
     # Every Markdown file in the repository, vendored ones aside.
-    $docs = @((& git ls-files --cached --others --exclude-standard -- '*.md' | Out-String).Split("`n") |
-            ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^(include|lib)/' })
+    # -z: names are not quoted (Chinese ones would be); a deleted file not yet
+    # committed is still listed, so only files that exist are read.
+    $docs = @((& git ls-files -z --cached --others --exclude-standard -- '*.md' | Out-String).Split([char] 0) |
+            ForEach-Object { $_.TrimEnd("`r", "`n") } |
+            Where-Object { $_ -and $_ -notmatch '^(include|lib)/' -and (Test-Path -LiteralPath $_ -PathType Leaf) })
     if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
     foreach ($doc in $docs) {
         $number = 0
