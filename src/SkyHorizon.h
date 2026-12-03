@@ -246,6 +246,14 @@ vec3 skyAurora(vec3 dir, float time, float clearNight)
     if (y <= 0.05 || clearNight <= 0.005)
         return vec3(0.0);
     float altMask = smoothstep(0.05, 0.26, y) * (1.0 - smoothstep(0.72, 0.98, y) * 0.45);
+    // Rays: a real aurora is a curtain of thin upright rays, brighter at its
+    // lower edge, not a smooth glowing tube. They hang straight down the
+    // sky, so they come from the bearing alone (the same at every layer of
+    // the curtain), and shimmer slowly.
+    float bearing = atan(dir.z, dir.x);
+    float rays = skyNoise(vec2(bearing * 46.0 + time * 0.05, time * 0.08)) * 0.6 +
+                 skyNoise(vec2(bearing * 130.0 - time * 0.09, 3.7)) * 0.4;
+    rays = 0.25 + 0.75 * smoothstep(0.25, 0.85, rays);
     vec3 accum = vec3(0.0);
     for (int i = 0; i < 5; ++i) {
         float h = float(i) * 0.25;
@@ -257,14 +265,14 @@ vec3 skyAurora(vec3 dir, float time, float clearNight)
         vec2 q = p + warp * 1.45;
         // Undulating ribbon wave + fine vertical curtain folds.
         float ribbon = sin(q.x * 1.35 + q.y * 0.85 + sin(q.y * 1.6 - drift * 2.2) * 1.4);
-        float band = exp(-ribbon * ribbon * 9.0);
+        float band = exp(-ribbon * ribbon * 16.0); // (a thinner curtain)
         float fold = 0.55 + 0.45 * skyNoise(vec2(q.x * 3.8 + drift * 2.5, q.y * 1.1));
         float vertical = exp(-h * 2.0) * (0.65 + 0.35 * sin(q.x * 6.5 - drift * 4.0 + h * 2.0));
         vec3 col = mix(vec3(0.08, 0.92, 0.62), vec3(0.12, 0.58, 0.90), smoothstep(0.0, 0.55, h));
         col = mix(col, vec3(0.48, 0.20, 0.82), smoothstep(0.45, 1.0, h));
-        accum += col * band * fold * vertical;
+        accum += col * band * fold * vertical * rays;
     }
-    return accum * (0.11 * altMask * clearNight);
+    return accum * (0.10 * altMask * clearNight);
 }
 
 // Complete sky colour along reflection ray dir (gradient, golden-hour band,
