@@ -1746,7 +1746,9 @@ void main()
     } else if (uStyle == 2) {
         // Sketch: pencil on warm paper. Darker parts get more layers of
         // hatching, each at its own angle; ink outlines; a hint of colour.
-        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        // (its darks lifted first: in a dark tunnel every pixel was hatched
+        // and the train could hardly be seen)
+        float l = pow(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.6);
         vec2 px = gl_FragCoord.xy;
         float ink = hatch(px.x + px.y, 7.0) * (1.0 - smoothstep(0.5, 0.7, l));
         ink = max(ink, hatch(px.x - px.y, 7.0) * (1.0 - smoothstep(0.3, 0.45, l)));
@@ -3088,7 +3090,9 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
 
     frame.hdr = true;
     effects.beginFrame(width, height);
-    effects.setStyle(toggles.style);
+    // (not in the top view, which is for placing control points: there the
+    // ink outlined every ripple of the sea and every leaf into dark smears)
+    effects.setStyle(frame.orthographic ? 0 : toggles.style);
     const SkyState &sky = lighting.sky();
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
