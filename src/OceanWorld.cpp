@@ -1435,9 +1435,11 @@ void spreadGlow(Grid &g)
                         g.glow[i] = 11;
                         queue.push_back(Cell{bx, j, bz});
                     }
-                    else if (plant == GLOW_BUD && g.warm[i] < 11)
+                    // (from 13: it reaches a few blocks further, so its light
+                    // fades out over the reef instead of stopping short)
+                    else if (plant == GLOW_BUD && g.warm[i] < 13)
                     {
-                        g.warm[i] = 11;
+                        g.warm[i] = 13;
                         warmQueue.push_back(Cell{bx, j, bz});
                     }
                 }

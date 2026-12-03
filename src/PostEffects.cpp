@@ -949,22 +949,23 @@ const char *kWaterFragmentTail = R"GLSL(
         // what is bright keeps its colours on the way up. (not in the
         // shallowest water, where it shows plainly anyway)
         float night = (1.0 - isDay) * (1.0 - isDay) * smoothstep(0.6, 2.0, looksDeep);
-        // (by its brightest colour, not its luminance: a red coral counts
-        // as lit as readily as yellow sand under the same warm light; over a
-        // wide range, so a pool of light has no visible rim)
-        float litMask = smoothstep(0.15, 0.45, max(refrSeen.r, max(refrSeen.g, refrSeen.b))) * night;
+        // What the warm light falls on (warmer than the blue moonlight: red
+        // over blue), weighed by how warm it is, with no threshold: a cut-off
+        // drew a rim round every pool of light, where it should fade out.
+        float warmth = clamp((refrSeen.r - refrSeen.b) * 5.0, 0.0, 1.0) * night;
         // (half way: lit things keep much of their colours, but still look to
         // be under water, not above it)
         vec3 seen = refrSeen * exp(-looksDeep * 0.06);
-        col += max(seen - refr * absorb, vec3(0.0)) * litMask * 0.6 * (1.0 - fresnel);
-        // and their light spreads a little in the water round them
-        vec2 hr = vec2(0.006, 0.011) * (1.0 - smoothstep(20.0, 150.0, dist)) + 0.002;
-        vec3 glow = texture2D(uRefraction, clamp(ruv + hr, 0.002, 0.998)).rgb +
-                    texture2D(uRefraction, clamp(ruv - hr, 0.002, 0.998)).rgb +
-                    texture2D(uRefraction, clamp(ruv + vec2(hr.x, -hr.y), 0.002, 0.998)).rgb +
-                    texture2D(uRefraction, clamp(ruv - vec2(hr.x, -hr.y), 0.002, 0.998)).rgb;
-        glow = max(glow * 0.25 - vec3(0.12), vec3(0.0));
-        col += glow * vec3(1.0, 0.8, 0.55) * 0.35 * night * (1.0 - fresnel);
+        col += max(seen - refr * absorb, vec3(0.0)) * warmth * 0.6 * (1.0 - fresnel);
+        // and their light spreads out in the water round them, wide and soft
+        vec2 hr = vec2(0.012, 0.022) * (1.0 - smoothstep(20.0, 150.0, dist)) + 0.003;
+        vec3 glow = vec3(0.0);
+        for (int k = 0; k < 8; ++k) {
+            float a = float(k) * 0.785398;
+            vec3 g = texture2D(uRefraction, clamp(ruv + vec2(cos(a), sin(a)) * hr * (k < 4 ? 0.5 : 1.0), 0.002, 0.998)).rgb;
+            glow += g * clamp((g.r - g.b) * 5.0, 0.0, 1.0);
+        }
+        col += glow * 0.125 * vec3(1.0, 0.78, 0.5) * 0.4 * night * (1.0 - fresnel);
     }
 
     // Sun glints: one bright, tight glint where the waves face the sun (the
