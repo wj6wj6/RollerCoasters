@@ -327,6 +327,13 @@ void main()
     // little stronger, as the light the sea round it gives back)
     color += albedo * mix(vec3(1.0, 0.62, 0.32), vec3(0.35, 0.75, 0.8), submerge * 0.8) * warm *
              mix(1.6, 3.2, submerge) * spill;
+    // The train under the sea takes the sea's colour, as everything does
+    // there: its paint a little greyer and bluer (the riders' reds and
+    // yellows, as bright as above water, looked pasted on the sea bed).
+    // (warm light under the sea is the train's alone)
+    float trainUnder = submerge * smoothstep(0.02, 0.08, warm);
+    color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.7, 0.98, 1.12),
+                0.4 * trainUnder);
     color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill;     // crystals, sea lanterns
     // The sea pickles' warm light is bright beside them and gone a few
     // blocks away (squared), so at night each lights the coral round it in
@@ -334,9 +341,10 @@ void main()
     float pickle = max(-vExtra.z, 0.0);
     // A sea pickle's light is brightest at its foot and gone a few blocks
     // away (a light that fell off gently lit the whole shallows alike, far
-    // more than so small a light could), warm by it and turning to the
-    // sea's blue-green further out as the water takes the warm part; only
-    // once it is dark (at dusk warm pools looked like lamps lit too early).
+    // more than so small a light could), a cool white by it turning to the
+    // sea's blue-green further out (a warm core muddied the cyan sand into
+    // a dull yellow-brown); only once it is dark (at dusk pools of light
+    // looked like lamps lit too early).
     // (pickle is 0.62 to the power of how many levels under 13 the light
     // is: 1 by three or four pickles, 0.62 by one or two)
     float pickleNear = pow(pickle, 1.5);
@@ -344,7 +352,7 @@ void main()
     // (rolled off near the pickle, so the sand by it is bright, not white)
     float pickleLight = pickleNear * 2.4;
     pickleLight /= 1.0 + 0.35 * pickleLight;
-    color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(1.0, 0.8, 0.45), pickleWarm * pickleWarm) *
+    color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickleWarm * pickleWarm) *
              pickleLight * spill * smoothstep(0.65, 0.95, dark);
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
@@ -355,7 +363,10 @@ void main()
         float cone = smoothstep(0.86, 0.965, dot(-l, uHeadDir));
         float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
         vec3 lamp = blinnPhong(albedo, n, l, v, wet, mix(1.0, 0.35, submerge));
-        color += lamp * uHeadColor * (cone * falloff);
+        // (under the sea a cool white: its warm white muddied the cyan sea
+        // bed into a dull yellow)
+        color += lamp * uHeadColor * mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge) *
+                 (cone * falloff);
     }
 
     float dist = length(cameraPos - vWorldPos) * uFogDensity;
