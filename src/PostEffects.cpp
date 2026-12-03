@@ -1656,6 +1656,12 @@ float sceneLum(vec2 uv)
     return log(1.0 + dot(texture2D(uScene, uv).rgb, vec3(0.2126, 0.7152, 0.0722)) * 4.0);
 }
 
+// The scene's colour at uv, compressed as the eye sees it.
+vec3 sceneTone(vec2 uv)
+{
+    return log(1.0 + texture2D(uScene, uv).rgb * 4.0);
+}
+
 // Where an ink line goes: a jump in depth (an outline, also between two
 // things at different distances; a slope seen at a glance is smooth in
 // depth and gets none), or a sharp change of brightness (creases, the
@@ -1673,6 +1679,14 @@ float inkEdge(vec2 uv, float w)
     // (only strong ones: the leaves' and the waves' own texture inked
     // everything into noise)
     float lumEdge = smoothstep(0.45, 0.9, length(vec2(gx, gy)));
+    // Further off, an outline only as strong as the picture itself still
+    // shows the edge: what the fog, the haze or the sea has taken (the far
+    // bridge, the end of the tunnel under water) differs from what is
+    // behind it in depth alone and was drawn back in black.
+    vec3 c0 = sceneTone(uv);
+    float seen = max(max(length(sceneTone(uv - dx) - c0), length(sceneTone(uv + dx) - c0)),
+                     max(length(sceneTone(uv - dy) - c0), length(sceneTone(uv + dy) - c0)));
+    depthEdge *= max(smoothstep(0.04, 0.3, seen), 1.0 - smoothstep(15.0, 50.0, d));
     return max(depthEdge, lumEdge * 0.5) * (1.0 - smoothstep(250.0, 900.0, d) * 0.6);
 }
 
