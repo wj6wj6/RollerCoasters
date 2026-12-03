@@ -15,20 +15,21 @@ name: Linux quality
 # crawl (a mirror once gave 100 kB/s, 77 MB for MinGW), so the install steps
 # get long enough to finish it once; after that the cache makes them seconds.
 
+#
+# Both jobs run on every push, so `linux` and `win32-syntax` always report
+# and can be required checks. When a PR changes only documentation
+# (.github/code-changed.sh), `linux` runs just the quick checks (they cover
+# Markdown too) and `win32-syntax` has nothing to do.
+
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
+
+env:
+  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
 permissions:
   contents: read
@@ -43,34 +44,39 @@ jobs:
     concurrency:
       group: linux-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
+    # The same steps as tests/linux/check.sh, one at a time for readable logs.
     steps:
       - uses: actions/checkout@v4
+      - id: changes
+        name: Code or documentation only
+        run: .github/code-changed.sh "$BASE_SHA" '*.md' 'docs/*' '.github/ISSUE_TEMPLATE/*' >> "$GITHUB_OUTPUT"
       - id: debs
+        if: steps.changes.outputs.code == 'true'
         uses: actions/cache/restore@v4
         with:
           path: ~/apt-debs
           key: apt-debs-core-ubuntu-24.04-${{ hashFiles('tests/linux/install-packages.sh') }}
       - name: Install packages
+        if: steps.changes.outputs.code == 'true'
         timeout-minutes: 20
         run: tests/linux/install-packages.sh --only core ~/apt-debs
       - name: Keep the downloaded packages for the next run
-        if: steps.debs.outputs.cache-hit != 'true'
+        if: steps.changes.outputs.code == 'true' && steps.debs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/apt-debs
           key: ${{ steps.debs.outputs.cache-primary-key }}
+      - name: Install clang-format (documentation only)
+        if: steps.changes.outputs.code != 'true'
+        run: tests/linux/install-packages.sh --only format
       - name: Format, repository policy and script syntax
-        shell: pwsh
-        run: ./scripts/check.ps1 -Stage quick
+        run: tests/linux/check.sh quick
       - name: Compile with clang -Wall -Wshadow -Werror
-        env:
-          CC: clang
-          CXX: clang++
-        run: |
-          cmake -S tests/linux -B out/build/linux -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DROLLERCOASTERS_REQUIRE_VALIDATION=ON
-          cmake --build out/build/linux
+        if: steps.changes.outputs.code == 'true'
+        run: tests/linux/check.sh build
       - name: CTest
-        run: xvfb-run -a ctest --test-dir out/build/linux --output-on-failure --no-tests=error --output-junit results-linux.xml
+        if: steps.changes.outputs.code == 'true'
+        run: tests/linux/check.sh test
       - name: Upload test evidence
         if: failure()
         uses: actions/upload-artifact@v4
@@ -91,19 +97,25 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
+      - id: changes
+        name: Code or documentation only
+        run: .github/code-changed.sh "$BASE_SHA" '*.md' 'docs/*' '.github/ISSUE_TEMPLATE/*' >> "$GITHUB_OUTPUT"
       - id: debs
+        if: steps.changes.outputs.code == 'true'
         uses: actions/cache/restore@v4
         with:
           path: ~/apt-debs
           key: apt-debs-mingw-ubuntu-24.04-${{ hashFiles('tests/linux/install-packages.sh') }}
       - name: Install MinGW-w64
+        if: steps.changes.outputs.code == 'true'
         timeout-minutes: 25
         run: tests/linux/install-packages.sh --only mingw ~/apt-debs
       - name: Keep the downloaded packages for the next run
-        if: steps.debs.outputs.cache-hit != 'true'
+        if: steps.changes.outputs.code == 'true' && steps.debs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/apt-debs
           key: ${{ steps.debs.outputs.cache-primary-key }}
       - name: Win32 syntax against the Windows SDK headers (MinGW)
-        run: tests/linux/win32-syntax.sh
+        if: steps.changes.outputs.code == 'true'
+        run: tests/linux/check.sh win32

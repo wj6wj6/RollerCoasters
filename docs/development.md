@@ -75,7 +75,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 git config core.hooksPath .githooks
 ```
 
-pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 執行完整 Debug 檢查。
+pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 在 Windows 執行完整 Debug 檢查，在 Linux 執行 `tests/linux/check.sh`（有 MinGW 才含 `win32`），其他系統只跑 `quick`。
 hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查、不修改檔案。CI 的分工與觸發條件見 [operations.md](operations.md#ci)。
 
 ## Linux 上的檢查
@@ -83,13 +83,11 @@ hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查
 沒有 Windows 時（例如雲端環境），可以先跑 Linux CI 的同一組檢查：
 
 ```sh
-tests/linux/install-packages.sh           # Ubuntu 24.04：apt 套件與 tools.json 版本的 clang-format（--only core 不裝 MinGW）
-pwsh -File scripts/check.ps1 -Stage quick
-CC=clang CXX=clang++ cmake -S tests/linux -B out/build/linux -G Ninja   # CI 另加 -DROLLERCOASTERS_REQUIRE_VALIDATION=ON
-cmake --build out/build/linux
-xvfb-run -a ctest --test-dir out/build/linux --output-on-failure
-tests/linux/win32-syntax.sh
+tests/linux/install-packages.sh   # Ubuntu 24.04：apt 套件、pipx 裝的 clang-format（tools.json 的版本），沒有 pwsh 時也裝 PowerShell
+tests/linux/check.sh              # quick、build、test、win32 依序全跑；也可只給其中幾個，例如 check.sh build test
 ```
+
+`check.sh` 的每個步驟就是 CI 的一個步驟：`quick` 是 `check.ps1 -Stage quick`；`build` 以 clang 把 `tests/linux` 建到 `out/build/linux`（與 CI 相同開 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON`，沒裝 validation layer 時設環境變數 `ROLLERCOASTERS_REQUIRE_VALIDATION=OFF`）；`test` 在 xvfb 下跑 CTest；`win32` 是 MinGW 語法檢查（`install-packages.sh --only core` 不裝 MinGW）。
 
 `tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，把 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼編成 `RollerCoastersCore`，再編全部檢查程式（GLFW 另以 X11 建置一份，給開視窗的 `VulkanPreviewCheck`；需要 X11 標頭）；這五個檔案只做 MinGW 語法檢查。
 Windows 的 `CMakeLists.txt` 也一樣：同一組原始碼編成靜態的 `RollerCoastersCore`，程式與每個檢查都連結它，所以每個檔案只編譯（與 `/analyze`）一次，檢查程式也都帶專案的警告設定。檢查只在 `tests/Checks.cmake` 宣告一次，兩邊共用；新增測試時寫好 `tests/<名稱>.cpp`，在那裡加一行 `check(<名稱>)`，再寫進下方「測試範圍」。
