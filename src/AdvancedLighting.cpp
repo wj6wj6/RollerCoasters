@@ -267,7 +267,11 @@ void main()
         // with them the shallows at night glowed turquoise as if lit)
         // Far off a pixel covers several of the thin lines: blur them (and
         // at last let them go) instead of letting them flicker.
-        float footprint = length(fwidth(vWorldPos.xz)) / (1.0 + depth * 0.035);
+        // (from the distance, which runs on smoothly from one block's face to
+        // the next: fwidth() differs from face to face, and far off the
+        // shallows turned into a patchwork of flat tiles, each blurred its
+        // own amount)
+        float footprint = length(cameraPos - vWorldPos) * 0.0018 / (1.0 + depth * 0.035);
         float soften = max(footprint - 0.04, 0.0) * 2.2;
         // (worked out only where it shows: it sums many waves several times)
         float causticWeight = upWeight * skyOpen * submerge * uDaylight;
