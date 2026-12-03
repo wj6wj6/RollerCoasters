@@ -453,6 +453,10 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     info.imageExtent = extent;
     info.imageArrayLayers = 1;
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    // ... and copied from, for captureNext(), when the window allows it
+    m_canCapture = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    if (m_canCapture)
+        info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; // one queue uses them
     info.preTransform = caps.currentTransform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -555,7 +559,8 @@ void VulkanRenderer::dropSwapchain(VkSwapchainKHR keep)
 //
 // * A frame
 //========================================================================
-void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears)
+void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears, Overlay *overlay,
+                            bool capture)
 {
     VkCommandBuffer commands = m_frames[m_frame].commands;
     VkCommandBufferBeginInfo begin{};
@@ -613,6 +618,9 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     }
     vkCmdBeginRendering(commands, &rendering);
+    // Step 4: the interface, drawn over the sky in the same rendering.
+    if (overlay)
+        overlay->record(commands, m_frame, m_extent);
     vkCmdEndRendering(commands);
 
     if (m_timestamps != VK_NULL_HANDLE)
@@ -626,10 +634,45 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     // ended the barrier at NONE: the change was then not ordered before
     // the semaphore, and the screen might have read the picture while it
     // was being rearranged. Only synchronisation validation saw it.)
-    barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            0);
+    if (!capture)
+        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);
+    else
+    {
+        // Read back: the picture into a buffer the processor can map, then
+        // on to the screen. Each move has its own layout and barrier.
+        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_READ_BIT);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {m_extent.width, m_extent.height, 1};
+        vkCmdCopyImageToBuffer(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               m_captureBuffer, 1, &region);
+        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
+        // the copy's writes made visible to the processor's reads
+        VkBufferMemoryBarrier2 host{};
+        host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+        host.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        host.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        host.buffer = m_captureBuffer;
+        host.size = VK_WHOLE_SIZE;
+        VkDependencyInfo dependency{};
+        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dependency.bufferMemoryBarrierCount = 1;
+        dependency.pBufferMemoryBarriers = &host;
+        vkCmdPipelineBarrier2(commands, &dependency);
+    }
     vkEndCommandBuffer(commands);
 }
 
@@ -651,7 +694,8 @@ void VulkanRenderer::readTimestamps(int frame)
     }
 }
 
-bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work)
+bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work,
+                               Overlay *overlay)
 {
     if (m_device == VK_NULL_HANDLE)
     {
@@ -727,7 +771,26 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
         {
         }
     }
-    record(image, rgba, work.extraClears);
+    // A capture needs a buffer the size of this swapchain's pictures.
+    bool capture = false;
+    if (m_captureAsked && m_canCapture)
+    {
+        if (m_captureBuffer != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(m_device, m_captureBuffer, nullptr);
+            vkFreeMemory(m_device, m_captureMemory, nullptr);
+            m_captureBuffer = VK_NULL_HANDLE;
+            m_captureMemory = VK_NULL_HANDLE;
+        }
+        capture = makeBuffer(
+            VkDeviceSize(m_extent.width) * m_extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            m_captureBuffer, m_captureMemory, error);
+        if (!capture)
+            return false;
+        m_captureAsked = false;
+    }
+    record(image, rgba, work.extraClears, overlay, capture);
     frame.timed = m_timestamps != VK_NULL_HANDLE;
     frame.extraClears = work.extraClears;
 
@@ -774,9 +837,156 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
         return false;
     }
 
+    // A capture is read once the card is done with this frame.
+    if (capture)
+    {
+        if (vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds) != VK_SUCCESS)
+        {
+            error = "the card did not finish the captured frame";
+            return false;
+        }
+        readCapture();
+    }
+
     // 5. The next frame uses the next set, round and round.
     m_frame = (m_frame + 1) % m_frameCount;
     ++m_info.frames;
+    return true;
+}
+
+bool VulkanRenderer::captureNext()
+{
+    m_captureAsked = m_canCapture;
+    return m_canCapture;
+}
+
+void VulkanRenderer::readCapture()
+{
+    void *mapped = nullptr;
+    const VkDeviceSize size = VkDeviceSize(m_extent.width) * m_extent.height * 4;
+    if (vkMapMemory(m_device, m_captureMemory, 0, size, 0, &mapped) != VK_SUCCESS)
+        return;
+    const unsigned char *bytes = static_cast<const unsigned char *>(mapped);
+    m_captured.assign(bytes, bytes + size);
+    vkUnmapMemory(m_device, m_captureMemory);
+    // B8G8R8A8: blue first in memory; swap so the caller always gets RGBA
+    if (m_format == VK_FORMAT_B8G8R8A8_UNORM || m_format == VK_FORMAT_B8G8R8A8_SRGB)
+        for (size_t i = 0; i + 3 < m_captured.size(); i += 4)
+            std::swap(m_captured[i], m_captured[i + 2]);
+    m_capturedWidth = m_extent.width;
+    m_capturedHeight = m_extent.height;
+}
+
+bool VulkanRenderer::captured(std::vector<unsigned char> &rgba, uint32_t &width, uint32_t &height)
+{
+    if (m_captured.empty())
+        return false;
+    rgba.swap(m_captured);
+    m_captured.clear();
+    width = m_capturedWidth;
+    height = m_capturedHeight;
+    return true;
+}
+
+void VulkanRenderer::waitIdle() const
+{
+    if (m_device != VK_NULL_HANDLE)
+        vkDeviceWaitIdle(m_device);
+}
+
+uint32_t VulkanRenderer::memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const
+{
+    // The card lists its kinds of memory (on the card, shared with the
+    // processor, cached or not); a resource says which kinds it can live in.
+    VkPhysicalDeviceMemoryProperties memory{};
+    vkGetPhysicalDeviceMemoryProperties(m_gpu, &memory);
+    for (uint32_t i = 0; i < memory.memoryTypeCount; ++i)
+        if ((typeBits & (1u << i)) &&
+            (memory.memoryTypes[i].propertyFlags & properties) == properties)
+            return i;
+    return UINT32_MAX;
+}
+
+bool VulkanRenderer::makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                VkMemoryPropertyFlags properties, VkBuffer &buffer,
+                                VkDeviceMemory &memory, std::string &error) const
+{
+    buffer = VK_NULL_HANDLE;
+    memory = VK_NULL_HANDLE;
+    // A buffer is only a name and a size until memory is bound to it.
+    VkBufferCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    info.size = size;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkResult result = vkCreateBuffer(m_device, &info, nullptr, &buffer);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreateBuffer", result);
+        return false;
+    }
+    VkMemoryRequirements needs{};
+    vkGetBufferMemoryRequirements(m_device, buffer, &needs);
+    VkMemoryAllocateInfo allocate{};
+    allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocate.allocationSize = needs.size;
+    allocate.memoryTypeIndex = memoryType(needs.memoryTypeBits, properties);
+    if (allocate.memoryTypeIndex == UINT32_MAX)
+        result = VK_ERROR_FEATURE_NOT_PRESENT;
+    else
+        result = vkAllocateMemory(m_device, &allocate, nullptr, &memory);
+    if (result == VK_SUCCESS)
+        result = vkBindBufferMemory(m_device, buffer, memory, 0);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkAllocateMemory / vkBindBufferMemory", result);
+        vkDestroyBuffer(m_device, buffer, nullptr);
+        if (memory != VK_NULL_HANDLE)
+            vkFreeMemory(m_device, memory, nullptr);
+        buffer = VK_NULL_HANDLE;
+        memory = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
+}
+
+bool VulkanRenderer::runNow(const std::function<void(VkCommandBuffer)> &fill, std::string &error)
+{
+    VkCommandBufferAllocateInfo allocate{};
+    allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocate.commandPool = m_pool;
+    allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocate.commandBufferCount = 1;
+    VkCommandBuffer commands = VK_NULL_HANDLE;
+    VkResult result = vkAllocateCommandBuffers(m_device, &allocate, &commands);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkAllocateCommandBuffers", result);
+        return false;
+    }
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(commands, &begin);
+    fill(commands);
+    vkEndCommandBuffer(commands);
+    VkCommandBufferSubmitInfo buffer{};
+    buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    buffer.commandBuffer = commands;
+    VkSubmitInfo2 submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &buffer;
+    result = vkQueueSubmit2(m_queue, 1, &submit, VK_NULL_HANDLE);
+    // Waiting for the whole queue is slow, but this runs once, at start.
+    if (result == VK_SUCCESS)
+        result = vkQueueWaitIdle(m_queue);
+    vkFreeCommandBuffers(m_device, m_pool, 1, &commands);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkQueueSubmit2 / vkQueueWaitIdle", result);
+        return false;
+    }
     return true;
 }
 
@@ -812,6 +1022,11 @@ void VulkanRenderer::stop()
     {
         vkDeviceWaitIdle(m_device); // nothing may be in use when it goes
         dropSwapchain();
+        if (m_captureBuffer != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(m_device, m_captureBuffer, nullptr);
+            vkFreeMemory(m_device, m_captureMemory, nullptr);
+        }
         if (m_timestamps != VK_NULL_HANDLE)
             vkDestroyQueryPool(m_device, m_timestamps, nullptr);
         for (Frame &frame : m_frames)
@@ -828,6 +1043,8 @@ void VulkanRenderer::stop()
     for (Frame &frame : m_frames)
         frame = Frame();
     m_timestamps = VK_NULL_HANDLE;
+    m_captureBuffer = VK_NULL_HANDLE;
+    m_captureMemory = VK_NULL_HANDLE;
     m_pool = VK_NULL_HANDLE;
     m_device = VK_NULL_HANDLE;
     m_queue = VK_NULL_HANDLE;

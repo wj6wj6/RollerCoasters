@@ -111,6 +111,7 @@ add_executable(RollerCoasters
     src/TransformGizmo.h src/TransformGizmo.cpp
     src/UnderwaterOptics.h
     src/SavedOptions.h src/SavedOptions.cpp
+    src/VulkanGui.h src/VulkanGui.cpp
     src/VulkanPreview.h src/VulkanPreview.cpp
     src/VulkanProbe.h src/VulkanProbe.cpp
     src/VulkanRenderer.h src/VulkanRenderer.cpp
@@ -351,12 +352,23 @@ if(ROLLERCOASTERS_BUILD_TESTS)
 
     # Opens the Vulkan preview window for a few frames; skipped on a computer
     # with no Vulkan card. tests/linux runs it with the validation layer.
+    set(VULKAN_GUI_SOURCES src/VulkanGui.cpp src/VulkanRenderer.cpp src/VulkanProbe.cpp
+        src/Ui/Gui.cpp src/Ui/PixelFont.cpp src/Ui/UiAtlas.cpp)
     add_executable(VulkanPreviewCheck tests/VulkanPreviewCheck.cpp src/VulkanPreview.cpp
-        src/VulkanRenderer.cpp src/VulkanProbe.cpp)
+        ${VULKAN_GUI_SOURCES})
     target_include_directories(VulkanPreviewCheck PRIVATE src)
-    target_link_libraries(VulkanPreviewCheck PRIVATE project_options volk glfw)
+    target_link_libraries(VulkanPreviewCheck PRIVATE project_options Utilities volk glfw)
     add_test(NAME VulkanPreviewCheck COMMAND VulkanPreviewCheck)
     set_tests_properties(VulkanPreviewCheck PROPERTIES TIMEOUT 60 LABELS integration)
+
+    # Step 4: the interface drawn with OpenGL and with Vulkan must match;
+    # skipped without a Vulkan card. tests/linux requires it (--require).
+    add_executable(GuiParityCheck tests/GuiParityCheck.cpp src/Ui/GuiGl.cpp
+        ${VULKAN_GUI_SOURCES})
+    target_include_directories(GuiParityCheck PRIVATE src)
+    target_link_libraries(GuiParityCheck PRIVATE project_options opengl glad volk glfw)
+    add_test(NAME GuiParityCheck COMMAND GuiParityCheck)
+    set_tests_properties(GuiParityCheck PROPERTIES TIMEOUT 60 LABELS integration)
 
     add_executable(SavedOptionsCheck tests/SavedOptionsCheck.cpp src/SavedOptions.cpp)
     target_include_directories(SavedOptionsCheck PRIVATE src src/Utilities)

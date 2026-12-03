@@ -32,12 +32,18 @@
     - GPU 負載是多清整張畫面幾次（每次之間 write-after-write barrier），次數每幀依 timestamp 往目標毫秒數調（`VulkanPreview::tuneClears`）。量到的是幾幀前那一幀的時間，所以要除以**那一幀**的清除次數（`Info::gpuClears`）算出一次清除多久，而不是現在的次數，否則剛按 G 時會拿 0 次的時間配上 20 次，兩幀內衝到 5 萬次；每幀最多變成 2 倍或一半。因為一次清除在 RTX 上不到 0.01 ms、在 lavapipe 上要好幾倍，固定次數在不同卡上差太多。
   - `--renderer vulkan --doctor` 多一項 `vulkan frames in flight`：CPU 6 ms、GPU 約 6 ms、關 vsync，1 幀與 2 幀在跑各畫 120 幀，取後半（清除次數已穩定）的 fps 比較。理論上 1 幀約 12 ms 一幀、2 幀約 6 ms 一幀。
   - **同步檢查**：validation layer 有 `VK_EXT_validation_features` 時一併開啟 synchronization validation。它找到步驟 2 的一個錯：轉成 `PRESENT_SRC_KHR` 的 barrier 目的階段是 `NONE`，layout 轉換因此沒有排在「畫完」semaphore 之前（`SYNC-HAZARD-PRESENT-AFTER-WRITE`）；改成 color attachment output 階段。
-- **Shader 編譯器延後**：`glslc`（GLSL 轉 SPIR-V）等第一個 Vulkan shader 出現（步驟 4）才加進 `tools.json`，現在加進來沒有東西可以編。
+- **步驟 4：介面（第一個用 shader 畫的東西）**，照「兩拍」搬：
+  - **OpenGL 先改**：`ui::triangles()` 把 `Gui` 的 quads 變成頂點（每個 quad 兩個三角形、6 個 `ui::Vertex`：像素位置、atlas 座標、4 個位元組的顏色，共 20 bytes），`Gui::projection()` 給出原本 `glOrtho` 的矩陣。`GuiGl` 不再用 `glBegin`／`glVertex`，改成把一幀的頂點放進 vertex buffer（`GL_STREAM_DRAW`）一次畫完，用一個 GLSL 1.20 的小 shader（atlas 乘上頂點顏色，等於 `GL_MODULATE`），矩陣是 uniform。頂點仍經 `glVertexPointer` 等固定屬性傳入，和 `BlockMesh` 一樣，不和其他程式留著的 client array 衝突。新舊兩版在 llvmpipe 上逐像素相同（差 0）。
+  - **Vulkan 再接**：`VulkanGui` 吃同一份頂點與矩陣（經 `vulkanFromOpenGL` 翻成 y 向下）。atlas 經 staging buffer 複製進顯卡記憶體的 image（`UNDEFINED → TRANSFER_DST → SHADER_READ_ONLY` 兩個 barrier），nearest sampler；descriptor set 指向它；矩陣用 64 bytes 的 push constant；pipeline 一次定好 shader、頂點格式（`R32G32_SFLOAT`×2、`R8G8B8A8_UNORM`）、alpha 混色、動態 viewport／scissor 與 dynamic rendering 的顏色格式。每個在跑的幀有自己的 vertex buffer（host visible、一直 map 著），等過那一幀的 fence 才寫：步驟 3 的規則用在資料上。`VulkanRenderer::Overlay` 讓它在清畫面的同一個 rendering 裡畫。
+  - **預覽多了設定畫面**：左上角是數字（像方塊遊戲的除錯畫面），下面是按鈕：`Frames in Flight`、`VSync`、`CPU Work 8 ms`、`GPU Work`、`Back to OpenGL`，和按鍵做一樣的事；F1 隱藏。滑鼠經 `GlfwInput` 進 `Gui`，座標換成 framebuffer 像素。
+  - **讀回畫面**：swapchain 允許時多要 `TRANSFER_SRC` 用途，`captureNext()` 讓下一幀多錄一段複製到 host 可讀的 buffer（再一個 buffer barrier 給 `HOST_READ`），送出後等那一幀的 fence 再讀。檢查用它比對，之後 Vulkan 的 `--screenshot` 也會用到。
+- **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）。
 
 ## 驗證
 
 - Linux CI 安裝 `libvulkan1` 與 `mesa-vulkan-drivers`（lavapipe，用 CPU 跑的 Vulkan 1.4），`VulkanProbeCheck --require-loader` 真的建立 instance 並選到卡。
 - 步驟 2：Linux CI 另裝 `vulkan-validationlayers` 與 X11 標頭，`tests/linux` 以 X11 建置 GLFW，`VulkanPreviewCheck --require-validation`（CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 打開）在 Xvfb 上用 lavapipe 真的開預覽視窗畫 40 幀、中途縮小一次，要求 swapchain 重建、與視窗實際大小相同、validation 0 個錯誤。Arch 筆電（GTX 1650、Radeon Renoir 的 RADV）在真的螢幕上也跑過。步驟 3 起這個檢查另外以 1 與 3 幀在跑、加上 CPU／GPU 負載、關 vsync 各跑一次，synchronization validation 也要 0 錯誤；`--require-timestamps`（`tests/linux` 一律帶）要求量到 GPU 時間。lavapipe 在送出或呈現時就同步畫完，看不出多幀重疊的效果，那要在實機的 `--doctor` 看。`SavedOptionsCheck` 測 `data/options.txt` 的讀寫。
+- 步驟 4：`GuiParityCheck` 把一個放了各種元件的畫面分別用 OpenGL（llvmpipe，`glReadPixels`）與 Vulkan（lavapipe，`captureNext()`）畫在同一個顏色上，逐像素比對（容許混色捨入差 2，實際是 0）；`VulkanPreviewCheck` 要求每幀都畫了設定畫面並讀回第 5 幀。兩者都在 validation layer 下 0 錯誤。
 - Windows CI 的 runner 不一定有 Vulkan loader；沒有時 `VulkanProbeCheck` 只檢查選卡邏輯。實機（RTX + Radeon 860M 筆電）以 `RollerCoasters --renderer vulkan` 手動確認。
 
 ## 取捨

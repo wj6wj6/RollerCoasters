@@ -39,7 +39,7 @@ target_include_directories(volk SYSTEM PUBLIC "${ROOT}/include/volk-1.4.341"
 target_compile_definitions(volk PUBLIC VK_NO_PROTOTYPES)
 target_link_libraries(volk PUBLIC ${CMAKE_DL_LIBS})
 
-# GLFW for X11, for the one check that opens a window (VulkanPreviewCheck);
+# GLFW for X11, for the checks that open a window (VulkanPreviewCheck, GuiParityCheck);
 # the app's GLFW is built for Win32 only. GLFW opens libX11 and the rest at
 # run time and needs only their headers here (install-packages.sh).
 set(GLFW_DIR "${ROOT}/include/glfw-3.4")
@@ -129,9 +129,15 @@ if(ROLLERCOASTERS_REQUIRE_VALIDATION)
     set(preview_args --require-validation)
 endif()
 # Every card the Linux checks meet (lavapipe, NVIDIA, RADV) writes timestamps.
+set(vulkan_gui_sources src/VulkanGui.cpp src/VulkanRenderer.cpp src/VulkanProbe.cpp
+    src/Ui/Gui.cpp src/Ui/PixelFont.cpp src/Ui/UiAtlas.cpp)
 check(VulkanPreviewCheck
-    SOURCES src/VulkanPreview.cpp src/VulkanRenderer.cpp src/VulkanProbe.cpp
-    LIBS volk glfw_x11 ARGS --require-timestamps ${preview_args})
+    SOURCES src/VulkanPreview.cpp ${vulkan_gui_sources}
+    LIBS Utilities volk glfw_x11 ARGS --require-timestamps ${preview_args})
+# Step 4: the interface drawn by OpenGL (llvmpipe) and Vulkan (lavapipe), compared.
+check(GuiParityCheck
+    SOURCES src/Ui/GuiGl.cpp ${vulkan_gui_sources}
+    LIBS glad volk glfw_x11 ARGS --require)
 check(ChaseRigCheck SOURCES src/ChaseRig.cpp)
 check(MobsCheck SOURCES src/Mobs.cpp src/PixelArt.cpp LIBS glad)
 check(TexturePackCheck
