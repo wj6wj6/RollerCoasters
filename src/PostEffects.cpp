@@ -846,7 +846,6 @@ void main()
     // haze above: the coral in the shallows turns deeper, bluer pinks and
     // purples and dark reds instead of a bright rainbow carpet, and the sand
     // turquoise. (Fading it towards grey looked milky.)
-    vec3 refrSeen = refr; // (before the sea takes its colours: for what is lit at night)
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
     else
@@ -949,15 +948,20 @@ const char *kWaterFragmentTail = R"GLSL(
         // what is bright keeps its colours on the way up. (not in the
         // shallowest water, where it shows plainly anyway)
         float night = (1.0 - isDay) * (1.0 - isDay) * smoothstep(0.6, 2.0, looksDeep);
-        // What the warm light falls on (warmer than the blue moonlight: red
-        // over blue), weighed by how warm it is, with no threshold: a cut-off
-        // drew a rim round every pool of light, where it should fade out.
-        float warmth = clamp((refrSeen.r - refrSeen.b) * 5.0, 0.0, 1.0) * night;
-        // (less than half way: lit things keep some of their colours, but
-        // look to be under water; no glow round them in the water, which
-        // read as a haze of fake light round white blobs)
-        vec3 seen = refrSeen * exp(-looksDeep * 0.06);
-        col += max(seen - refr * absorb, vec3(0.0)) * warmth * 0.55 * (1.0 - fresnel);
+        // Only what shines by itself under the sea (far brighter than
+        // anything lit there) shows through as a faint glow on the water
+        // right over it, its light scattered in the water on the way up:
+        // the warm colours of what was lit kept everywhere had made all the
+        // moonlit sand of the shallows as bright as the shore.
+        vec2 hr = vec2(0.008, 0.014) * (1.0 - smoothstep(20.0, 150.0, dist)) + 0.002;
+        vec3 shine = vec3(0.0);
+        for (int k = 0; k < 8; ++k) {
+            float a = float(k) * 0.785398;
+            vec3 g = texture2D(uRefraction, clamp(ruv + vec2(cos(a), sin(a)) * hr * (k < 4 ? 0.5 : 1.0), 0.002, 0.998)).rgb;
+            shine += max(g - vec3(1.0), vec3(0.0));
+        }
+        col += shine * 0.125 * vec3(0.55, 0.95, 0.85) * 0.5 * night * exp(-looksDeep * 0.05) *
+               (1.0 - fresnel);
         // The shore's lights drawn out into long, broken streaks on the dark
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
