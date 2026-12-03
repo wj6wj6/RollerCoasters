@@ -453,8 +453,13 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     info.imageExtent = extent;
     info.imageArrayLayers = 1;
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    // ... and copied from, for captureNext(), when the window allows it
-    m_canCapture = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    // ... and copied from, for captureNext(), when the window allows it and
+    // the pixels are the 4 bytes of 8-bit colour readCapture() reads (not,
+    // say, 10-bit A2B10G10R10 when no 8-bit format was offered)
+    const bool eightBit =
+        format.format == VK_FORMAT_B8G8R8A8_UNORM || format.format == VK_FORMAT_B8G8R8A8_SRGB ||
+        format.format == VK_FORMAT_R8G8B8A8_UNORM || format.format == VK_FORMAT_R8G8B8A8_SRGB;
+    m_canCapture = eightBit && (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
     if (m_canCapture)
         info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; // one queue uses them
@@ -735,6 +740,27 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
         }
     }
 
+    // A capture needs a buffer the size of this swapchain's pictures. Made
+    // before a picture is acquired and the fence reset, so a failure here
+    // leaves nothing half done.
+    bool capture = false;
+    if (m_captureAsked && m_canCapture)
+    {
+        if (m_captureBuffer != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(m_device, m_captureBuffer, nullptr);
+            vkFreeMemory(m_device, m_captureMemory, nullptr);
+            m_captureBuffer = VK_NULL_HANDLE;
+            m_captureMemory = VK_NULL_HANDLE;
+        }
+        capture = makeBuffer(
+            VkDeviceSize(m_extent.width) * m_extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            m_captureBuffer, m_captureMemory, error);
+        if (!capture)
+            return false;
+    }
+
     // 2. Ask the swapchain for a free picture. It answers with its number
     //    (it may wait, when every picture is queued for the screen); the
     //    frame's "acquired" semaphore is signalled when the screen has
@@ -761,6 +787,8 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    a reset fence nobody signals would make the next wait time out.)
     vkResetFences(m_device, 1, &frame.done);
     vkResetCommandBuffer(frame.commands, 0);
+    if (capture)
+        m_captureAsked = false; // this frame is the one read back
     // Made-up work on this frame's resources: here, between the fence and
     // the submit, it overlaps the card only if another frame is in flight.
     // (A loop, not a sleep, which on Windows may oversleep by 15 ms.)
@@ -770,25 +798,6 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
         while (millisecondsSince(busyStart) < work.recordMs)
         {
         }
-    }
-    // A capture needs a buffer the size of this swapchain's pictures.
-    bool capture = false;
-    if (m_captureAsked && m_canCapture)
-    {
-        if (m_captureBuffer != VK_NULL_HANDLE)
-        {
-            vkDestroyBuffer(m_device, m_captureBuffer, nullptr);
-            vkFreeMemory(m_device, m_captureMemory, nullptr);
-            m_captureBuffer = VK_NULL_HANDLE;
-            m_captureMemory = VK_NULL_HANDLE;
-        }
-        capture = makeBuffer(
-            VkDeviceSize(m_extent.width) * m_extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            m_captureBuffer, m_captureMemory, error);
-        if (!capture)
-            return false;
-        m_captureAsked = false;
     }
     record(image, rgba, work.extraClears, overlay, capture);
     frame.timed = m_timestamps != VK_NULL_HANDLE;

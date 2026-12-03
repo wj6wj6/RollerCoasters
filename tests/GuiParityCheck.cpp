@@ -8,7 +8,8 @@
 //
 // On Linux CI that is llvmpipe (OpenGL) and lavapipe (Vulkan) under Xvfb, with the validation
 // layer when it is installed. A computer without a Vulkan card, or without a screen, skips it
-// unless --require (tests/linux passes it). --save <prefix> writes both pictures as
+// unless --require (tests/linux passes it); --require-validation also fails it when the
+// validation layer is missing (CI). --save <prefix> writes both pictures as
 // <prefix>-opengl.ppm and <prefix>-vulkan.ppm, to look at.
 #include "Ui/Gui.h"
 #include "Ui/GuiGl.h"
@@ -195,12 +196,14 @@ bool drawVulkan(std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, st
 
 int main(int argc, char **argv)
 {
-    bool require = false;
+    bool require = false, requireValidation = false;
     std::string save;
     for (int i = 1; i < argc; ++i)
     {
         if (std::strcmp(argv[i], "--require") == 0)
             require = true;
+        else if (std::strcmp(argv[i], "--require-validation") == 0)
+            requireValidation = true;
         else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
             save = argv[++i];
     }
@@ -251,6 +254,8 @@ int main(int argc, char **argv)
     expect(vkDrew, "Vulkan drew the screen");
     std::printf("Vulkan on %s, %s, validation %s\n", info.gpu.c_str(), info.format.c_str(),
                 info.validation ? "on" : "not installed");
+    if (requireValidation)
+        expect(info.validation, "the validation layer was on");
     if (info.validation)
         expect(info.validationErrors == 0, "the validation layer found no errors");
 

@@ -13,6 +13,7 @@
 #include "shaders/SpirV.h"
 
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 namespace
@@ -69,7 +70,12 @@ bool VulkanGui::start(VulkanRenderer &renderer, std::string &error)
 {
     m_renderer = &renderer;
     m_device = renderer.device();
-    if (!makeAtlas(error) || !makePipeline(error))
+    // The pipeline names the swapchain's pixel format, which is not known
+    // yet when the window starts minimised (no swapchain): then record()
+    // makes it once there is one.
+    const VkFormat format = renderer.colorFormat();
+    if (!makeAtlas(error) || !makeLayout(error) ||
+        (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)))
     {
         stop();
         return false;
@@ -97,7 +103,14 @@ bool VulkanGui::makeAtlas(std::string &error)
                                 staging, stagingMemory, error))
         return false;
     void *mapped = nullptr;
-    vkMapMemory(m_device, stagingMemory, 0, bytes, 0, &mapped);
+    const VkResult mapResult = vkMapMemory(m_device, stagingMemory, 0, bytes, 0, &mapped);
+    if (mapResult != VK_SUCCESS)
+    {
+        error = failed("vkMapMemory", mapResult);
+        vkDestroyBuffer(m_device, staging, nullptr);
+        vkFreeMemory(m_device, stagingMemory, nullptr);
+        return false;
+    }
     std::memcpy(mapped, pixels.data(), pixels.size());
     vkUnmapMemory(m_device, stagingMemory);
 
@@ -193,9 +206,10 @@ bool VulkanGui::makeAtlas(std::string &error)
 
 //************************************************************************
 //
-// * The pipeline: everything about how to draw, made once
+// * What the shaders read besides vertices: the descriptor set and the
+//   pipeline layout, made once
 //========================================================================
-bool VulkanGui::makePipeline(std::string &error)
+bool VulkanGui::makeLayout(std::string &error)
 {
     // What the shader reads besides vertices: one image with its sampler
     // (gui.frag's set 0, binding 0). A descriptor set holds the actual
@@ -267,6 +281,17 @@ bool VulkanGui::makePipeline(std::string &error)
         error = failed("vkCreatePipelineLayout", result);
         return false;
     }
+    return true;
+}
+
+//************************************************************************
+//
+// * The pipeline: everything about how to draw, made again only if the
+//   swapchain's pixel format changes
+//========================================================================
+bool VulkanGui::makePipeline(VkFormat colorFormat, std::string &error)
+{
+    m_pipelineFormat = colorFormat;
 
     // The shaders, from SPIR-V compiled ahead of time.
     VkShaderModule vertexShader = makeModule(m_device, SpirV::guiVert, sizeof(SpirV::guiVert));
@@ -344,7 +369,6 @@ bool VulkanGui::makePipeline(std::string &error)
 
     // Dynamic rendering: the pipeline names the formats it draws into
     // instead of a render pass.
-    const VkFormat colorFormat = m_renderer->colorFormat();
     VkPipelineRenderingCreateInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering.colorAttachmentCount = 1;
@@ -363,10 +387,10 @@ bool VulkanGui::makePipeline(std::string &error)
     pipeline.pColorBlendState = &blending;
     pipeline.pDynamicState = &dynamic;
     pipeline.layout = m_layout;
-    result = vertexShader && fragmentShader
-                 ? vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipeline, nullptr,
-                                             &m_pipeline)
-                 : VK_ERROR_UNKNOWN;
+    const VkResult result = vertexShader && fragmentShader
+                                ? vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipeline,
+                                                            nullptr, &m_pipeline)
+                                : VK_ERROR_UNKNOWN;
     // The pipeline keeps its own copy of the compiled shaders.
     if (vertexShader)
         vkDestroyShaderModule(m_device, vertexShader, nullptr);
@@ -396,6 +420,23 @@ void VulkanGui::set(const ui::Gui &gui)
 void VulkanGui::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 {
     m_drawn = 0;
+    // A new swapchain with another pixel format (or the first one, when the
+    // window started minimised): a pipeline for it. The swapchain was made
+    // after every frame in flight finished, but wait anyway before the old
+    // pipeline goes; this happens about never.
+    const VkFormat format = m_renderer->colorFormat();
+    if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat)
+    {
+        if (m_pipeline != VK_NULL_HANDLE)
+        {
+            m_renderer->waitIdle();
+            vkDestroyPipeline(m_device, m_pipeline, nullptr);
+            m_pipeline = VK_NULL_HANDLE;
+        }
+        std::string error;
+        if (!makePipeline(format, error)) // no interface until the format changes again
+            std::fprintf(stderr, "VulkanGui: %s\n", error.c_str());
+    }
     if (m_pipeline == VK_NULL_HANDLE || m_vertices.empty())
         return;
     // This frame in flight's buffer: its fence was waited for, so the card
@@ -469,6 +510,7 @@ void VulkanGui::stop()
     if (m_atlasMemory != VK_NULL_HANDLE)
         vkFreeMemory(m_device, m_atlasMemory, nullptr);
     m_pipeline = VK_NULL_HANDLE;
+    m_pipelineFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;
     m_set = VK_NULL_HANDLE;

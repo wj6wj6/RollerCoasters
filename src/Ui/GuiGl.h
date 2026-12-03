@@ -43,7 +43,7 @@ class GuiRenderer
 
     unsigned int m_texture = 0;
     unsigned int m_buffer = 0;  // the vertices, written again each frame
-    unsigned int m_program = 0; // GuiShaders.h's OpenGL shader
+    unsigned int m_program = 0; // gui.vert/.frag in GLSL 1.20
     int m_projection = -1;      // where its matrix goes
     bool m_failed = false;      // the shader did not build: said once, not retried
     std::vector<Vertex> m_vertices;

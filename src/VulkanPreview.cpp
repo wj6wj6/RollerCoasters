@@ -128,7 +128,9 @@ void onCursor(GLFWwindow *glfwWindow, double x, double y)
 void onButton(GLFWwindow *glfwWindow, int button, int action, int mods)
 {
     Window &window = *static_cast<Window *>(glfwGetWindowUserPointer(glfwWindow));
-    if (window.showInterface)
+    // Presses only while the buttons show; a release always, or a button
+    // held when F1 hid them would stay down in the Gui.
+    if (window.showInterface || action == GLFW_RELEASE)
         window.screen.feed(window.input.button(button, action, mods, glfwGetTime()));
 }
 

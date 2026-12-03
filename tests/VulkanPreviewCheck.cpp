@@ -9,6 +9,7 @@
 // synchronisation checks on; --require-timestamps wants the card's time measured too.
 // Step 4 draws the settings screen (VulkanGui) in every frame, reads frame 5 back and checks
 // the screen is on it; --save <file.ppm> writes that frame, to look at.
+#include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
 
@@ -97,8 +98,12 @@ int main(int argc, char **argv)
         const uint32_t w = result.capturedWidth, h = result.capturedHeight;
         expect(result.captured.size() == size_t(w) * h * 4, "frame 5 was read back whole");
         // The "Back to OpenGL" button's face is slate grey, not sky: the
-        // pixel in the middle of the bottom row of buttons.
-        const size_t middle = (size_t(h) - size_t(h) / 16) * w + w / 2;
+        // pixel in its middle. VulkanPreview's layOut() puts it centred, 18
+        // GUI units above the bottom (20 high, 8 from the edge), at the
+        // GUI scale the window's size picks.
+        const int scale = ui::Gui::autoScale(static_cast<int>(w), static_cast<int>(h));
+        const size_t row = size_t(int(h) / scale - 18) * size_t(scale);
+        const size_t middle = row * w + w / 2;
         const unsigned char *p = &result.captured[middle * 4];
         std::printf("frame 5 is %ux%u; at the bottom button %d %d %d\n", w, h, p[0], p[1], p[2]);
         // grey (red, green and blue close), where the test's sky is clearly blue

@@ -37,7 +37,7 @@
   - **Vulkan 再接**：`VulkanGui` 吃同一份頂點與矩陣（經 `vulkanFromOpenGL` 翻成 y 向下）。atlas 經 staging buffer 複製進顯卡記憶體的 image（`UNDEFINED → TRANSFER_DST → SHADER_READ_ONLY` 兩個 barrier），nearest sampler；descriptor set 指向它；矩陣用 64 bytes 的 push constant；pipeline 一次定好 shader、頂點格式（`R32G32_SFLOAT`×2、`R8G8B8A8_UNORM`）、alpha 混色、動態 viewport／scissor 與 dynamic rendering 的顏色格式。每個在跑的幀有自己的 vertex buffer（host visible、一直 map 著），等過那一幀的 fence 才寫：步驟 3 的規則用在資料上。`VulkanRenderer::Overlay` 讓它在清畫面的同一個 rendering 裡畫。
   - **預覽多了設定畫面**：左上角是數字（像方塊遊戲的除錯畫面），下面是按鈕：`Frames in Flight`、`VSync`、`CPU Work 8 ms`、`GPU Work`、`Back to OpenGL`，和按鍵做一樣的事；F1 隱藏。滑鼠經 `GlfwInput` 進 `Gui`，座標換成 framebuffer 像素。
   - **讀回畫面**：swapchain 允許時多要 `TRANSFER_SRC` 用途，`captureNext()` 讓下一幀多錄一段複製到 host 可讀的 buffer（再一個 buffer barrier 給 `HOST_READ`），送出後等那一幀的 fence 再讀。檢查用它比對，之後 Vulkan 的 `--screenshot` 也會用到。
-- **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）。
+- **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。
 
 ## 驗證
 

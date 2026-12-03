@@ -1,5 +1,5 @@
 // The interface's vertex shader for Vulkan (VulkanGui.cpp), compiled to
-// SPIR-V into GuiShaders.h by `pwsh scripts/check.ps1 -Stage shaders`.
+// SPIR-V into SpirV.h by `pwsh scripts/check.ps1 -Stage shaders`.
 // GuiGl.cpp has the same shader in OpenGL's GLSL 1.20, to compare.
 #version 450
 

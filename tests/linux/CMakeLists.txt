@@ -124,7 +124,8 @@ check(VulkanProbeCheck SOURCES src/VulkanProbe.cpp LIBS volk ARGS --require-load
 # desktop) with the validation layer watching every call when installed.
 # CI installs it (vulkan-validationlayers, install-packages.sh) and turns
 # this on, so a missing layer fails there instead of skipping the check.
-option(ROLLERCOASTERS_REQUIRE_VALIDATION "VulkanPreviewCheck fails without the validation layer" OFF)
+option(ROLLERCOASTERS_REQUIRE_VALIDATION
+    "VulkanPreviewCheck and GuiParityCheck fail without the validation layer" OFF)
 if(ROLLERCOASTERS_REQUIRE_VALIDATION)
     set(preview_args --require-validation)
 endif()
@@ -137,7 +138,7 @@ check(VulkanPreviewCheck
 # Step 4: the interface drawn by OpenGL (llvmpipe) and Vulkan (lavapipe), compared.
 check(GuiParityCheck
     SOURCES src/Ui/GuiGl.cpp ${vulkan_gui_sources}
-    LIBS glad volk glfw_x11 ARGS --require)
+    LIBS glad volk glfw_x11 ARGS --require ${preview_args})
 check(ChaseRigCheck SOURCES src/ChaseRig.cpp)
 check(MobsCheck SOURCES src/Mobs.cpp src/PixelArt.cpp LIBS glad)
 check(TexturePackCheck

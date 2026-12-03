@@ -58,7 +58,8 @@ class VulkanGui : public VulkanRenderer::Overlay
 
   private:
     bool makeAtlas(std::string &error);
-    bool makePipeline(std::string &error);
+    bool makeLayout(std::string &error);
+    bool makePipeline(VkFormat colorFormat, std::string &error);
 
     // One frame in flight's vertices, in memory the processor writes
     // straight into (host visible, kept mapped).
@@ -83,6 +84,7 @@ class VulkanGui : public VulkanRenderer::Overlay
     VkDescriptorSet m_set = VK_NULL_HANDLE;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED; // the swapchain format it draws into
 
     FrameBuffer m_buffers[VulkanRenderer::kMaxFramesInFlight];
 

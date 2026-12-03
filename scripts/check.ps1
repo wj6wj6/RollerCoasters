@@ -82,7 +82,7 @@ function Update-Shaders {
         foreach ($source in Get-ShaderSources) {
             $output = Join-Path $temporary "$($source.Name).spv"
             if ($compiler.Name -like 'glslc*') {
-                Invoke-Native $compiler.Source @('--target-env=vulkan1.3', '-O', '-o', $output, $source.FullName)
+                Invoke-Native $compiler.Source @('--target-env=vulkan1.3', '-o', $output, $source.FullName)
             } else {
                 Invoke-Native $compiler.Source @('-V', '--target-env', 'vulkan1.3', '-o', $output, $source.FullName)
             }

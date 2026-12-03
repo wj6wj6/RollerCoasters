@@ -64,10 +64,20 @@ GLuint compile(GLenum type, const char *source)
 }
 } // namespace
 
+// Called inside draw()'s glPushAttrib / glPushClientAttrib, so the texture
+// binding, active unit and unpack alignment it changes are put back.
 bool ui::GuiRenderer::make()
 {
+    // Buffers, shaders and glActiveTexture are OpenGL 2.0: on an older
+    // context (Windows' bare 1.1 fallback) glad leaves them null.
+    if (!GLAD_GL_VERSION_2_0)
+    {
+        std::fprintf(stderr, "GuiGl: the interface needs OpenGL 2.0\n");
+        return false;
+    }
     const std::vector<unsigned char> atlas = UiAtlas::build();
     GLuint texture = 0;
+    glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -109,12 +119,18 @@ bool ui::GuiRenderer::make()
     if (fragment)
         glDeleteShader(fragment);
     if (!program)
+    {
+        glDeleteBuffers(1, &buffer);
+        glDeleteTextures(1, &texture);
+        m_texture = m_buffer = 0;
         return false;
+    }
     m_program = program;
     m_projection = glGetUniformLocation(program, "projection");
+    // The sampler reads texture unit 0. A program's uniforms belong to the
+    // program, so this needs setting only once (draw() binds it next).
     glUseProgram(program);
-    glUniform1i(glGetUniformLocation(program, "atlasTexture"), 0); // texture unit 0
-    glUseProgram(0);
+    glUniform1i(glGetUniformLocation(program, "atlasTexture"), 0);
     return true;
 }
 
@@ -122,20 +138,33 @@ void ui::GuiRenderer::draw(const Gui &gui)
 {
     if (m_failed)
         return;
-    if (m_program == 0 && !make())
-    {
-        m_failed = true; // the interface stays undrawn; the error is on stderr
-        return;
-    }
     triangles(gui.quads(), m_vertices);
     if (m_vertices.empty())
         return;
 
-    // The current colour is in GL_CURRENT_BIT: drawing with a colour array
-    // leaves it undefined.
+    // Everything changed below is put back after: the current colour is in
+    // GL_CURRENT_BIT (drawing with a colour array leaves it undefined), the
+    // texture unit and bindings in GL_TEXTURE_BIT, the unpack alignment
+    // make() sets in GL_CLIENT_PIXEL_STORE_BIT. The program and the array
+    // buffer are in no attribute group, so they are read and set back.
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT | GL_COLOR_BUFFER_BIT |
                  GL_VIEWPORT_BIT);
-    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT | GL_CLIENT_PIXEL_STORE_BIT);
+    GLint program = 0, arrayBuffer = 0;
+    if (GLAD_GL_VERSION_2_0)
+    {
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuffer);
+    }
+    if (m_program == 0 && !make())
+    {
+        m_failed = true; // the interface stays undrawn; the error is on stderr
+        if (GLAD_GL_VERSION_2_0)
+            glUseProgram(static_cast<GLuint>(program));
+        glPopClientAttrib();
+        glPopAttrib();
+        return;
+    }
     glViewport(0, 0, gui.pixelWidth(), gui.pixelHeight());
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -167,9 +196,8 @@ void ui::GuiRenderer::draw(const Gui &gui)
     glDisableClientState(GL_NORMAL_ARRAY);
     glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_vertices.size()));
 
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glUseProgram(0);
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(arrayBuffer));
+    glUseProgram(static_cast<GLuint>(program));
     glPopClientAttrib();
     glPopAttrib();
 }
