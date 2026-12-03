@@ -908,8 +908,11 @@ const char *kWaterFragmentTail = R"GLSL(
     vec3 refl;
     if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
-        float planarOk = smoothstep(0.0, 0.045, puv.x) * (1.0 - smoothstep(0.955, 1.0, puv.x)) *
-                         smoothstep(0.0, 0.045, puv.y) * (1.0 - smoothstep(0.955, 1.0, puv.y));
+        // (only where the waves push the lookup off the screen: blended by
+        // nearness to the edge, a frame of sky ran round the whole picture
+        // in the top view, where the mirror and the sky differ most)
+        vec2 off = max(-puv, puv - 1.0);
+        float planarOk = 1.0 - smoothstep(0.0, 0.03, max(off.x, off.y));
         vec2 pClamp = clamp(puv, vec2(0.002), vec2(0.998));
         float vSpread = clamp(length(N.xz) * 0.014 + 0.0018, 0.0015, 0.010);
         vec3 planar = texture2D(uReflection, pClamp).rgb * 0.50 +
