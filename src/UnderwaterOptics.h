@@ -236,8 +236,10 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     float shortest = 0.6 + down * 0.05;
     // (stronger than the real lever, most of all in the shallows, where the
     // caustics are what the eye looks for; deep down it still lets the
-    // longer waves draw a loose net instead of nothing)
-    float lever = down / lr.y * 0.25 * mix(3.0, 1.7, smoothstep(4.0, 35.0, down));
+    // longer waves draw a loose net instead of nothing. Twice the real one
+    // at most: at three times every wave folded into a thick bright line
+    // and the bed was covered in an even white net)
+    float lever = down / lr.y * 0.25 * mix(2.0, 1.5, smoothstep(4.0, 35.0, down));
     const float e = 0.04;
     vec2 g0 = oceanDetailSlope(s, t, 0.0, shortest);
     vec2 gx = oceanDetailSlope(s + vec2(e, 0.0), t, 0.0, shortest);
@@ -245,7 +247,9 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
              swellHess * 0.3; // (the swells' full curvature drew lone long streaks)
 
-    float soft = mix(0.015, 0.12, smoothstep(4.0, 40.0, down)) + soften;
+    // (the sun's size: enough that a line's peak is a few times the light,
+    // not sixty, which every line reached and showed as the same flat white)
+    float soft = mix(0.05, 0.16, smoothstep(4.0, 40.0, down)) + soften;
     vec3 rgb;
     for (int i = 0; i < 3; ++i) {
         // (a little dispersion: red bends least, blue most)
@@ -257,12 +261,16 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     }
     // (raised to a power: thin lines over wide, clear cells, instead of a
     // soft glow over the whole bed)
-    rgb = pow(rgb, vec3(1.6)) * 0.68;
+    rgb = pow(rgb, vec3(1.35)) * 0.68;
     // the brightest lines roll off instead of clipping
-    rgb = rgb / (1.0 + rgb * 0.08) * 1.08;
+    rgb = rgb / (1.0 + rgb * 0.15) * 1.15;
     float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
                      (1.0 - smoothstep(0.6, 1.4, soften));
-    return mix(vec3(1.0), rgb, strength);
+    // (patchy, as real caustics are: where the waves overhead happen to
+    // line up they focus sharply, elsewhere the net is faint; an even net
+    // over the whole bed read as a texture laid on it)
+    strength *= mix(0.45, 1.0, smoothstep(0.25, 0.75, opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02))));
+    return mix(vec3(1.0), rgb, strength * 0.8); // (a light on the bed, not paint on it)
 }
 
 // Irregular, domain-warped multi-scale volumetric sunbeams: sparse macro
