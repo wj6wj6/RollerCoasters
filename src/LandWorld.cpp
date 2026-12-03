@@ -6394,12 +6394,15 @@ struct TrestleFrame
             const float dx = lamp[k][0] - l[0], dy = lamp[k][1] - l[1], dz = lamp[k][2] - l[2];
             const float d = sqrtf(dx * dx + dy * dy + dz * dz);
             const float facing = d > 1e-3f ? (n[0] * dx + n[1] * dy + n[2] * dz) / d : 1.0f;
-            heat += glowFactor(14.0f - d / kBlock) * fminf(fmaxf(facing * 1.5f + 0.2f, 0.0f), 1.0f);
+            // (falling off fast: the light reached down a whole post and
+            // lit it far past where a lantern's light would reach)
+            heat += glowFactor(13.0f - 1.4f * d / kBlock) *
+                    fminf(fmaxf(facing * 1.5f + 0.2f, 0.0f), 1.0f);
         }
         // (softer than a block's light: a post's long faces have their
         // corners far apart, and the light spread up and down them evenly
         // made a whole post glow like a neon tube)
-        return 0.55f * fminf(heat, 1.0f) * fminf(heat, 1.0f);
+        return 0.45f * fminf(heat, 1.0f) * fminf(heat, 1.0f);
     }
     void place(const float l[3], float out[3]) const
     {
