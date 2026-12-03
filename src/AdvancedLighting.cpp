@@ -318,7 +318,10 @@ void main()
     // blocks away (squared), so at night each lights the coral round it in
     // its own reds and golds and leaves the sand between them dark.
     float pickle = max(-vExtra.z, 0.0);
-    color += albedo * vec3(1.0, 0.55, 0.26) * pickle * pickle * 16.0 * spill;
+    // (and only once it is dark: at dusk, the sun still up, warm pools in
+    // the shallows looked like lamps lit too early)
+    color += albedo * vec3(1.0, 0.55, 0.26) * pickle * pickle * 16.0 * spill *
+             smoothstep(0.65, 0.95, dark);
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
     if (uHeadlightOn != 0) {

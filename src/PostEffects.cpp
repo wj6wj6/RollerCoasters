@@ -948,10 +948,11 @@ const char *kWaterFragmentTail = R"GLSL(
         // is lit is bright under the sea (the moonlit floor is dimmer), so
         // what is bright keeps its colours on the way up. (not in the
         // shallowest water, where it shows plainly anyway)
-        float night = (1.0 - isDay) * smoothstep(0.6, 2.0, looksDeep);
+        float night = (1.0 - isDay) * (1.0 - isDay) * smoothstep(0.6, 2.0, looksDeep);
         // (by its brightest colour, not its luminance: a red coral counts
-        // as lit as readily as yellow sand under the same warm light)
-        float litMask = smoothstep(0.17, 0.32, max(refrSeen.r, max(refrSeen.g, refrSeen.b))) * night;
+        // as lit as readily as yellow sand under the same warm light; over a
+        // wide range, so a pool of light has no visible rim)
+        float litMask = smoothstep(0.15, 0.45, max(refrSeen.r, max(refrSeen.g, refrSeen.b))) * night;
         vec3 seen = refrSeen * exp(-looksDeep * 0.06);
         col += max(seen - refr * absorb, vec3(0.0)) * litMask * (1.0 - fresnel);
     }
