@@ -50,7 +50,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
-repository 規範另外檢查曾經漏掉過的同步：`src/` 的 `.cpp` 都在 Windows 目標的清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 都在兩個 CMakeLists 和下方「測試範圍」裡、每個原始檔在功能地圖的對照表裡都有一列、文件沒有超過 800 字的單行。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 Windows 目標的清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 都在兩個 CMakeLists 和下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、文件沒有超過 800 字的單行。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -127,7 +127,7 @@ tests/linux/win32-syntax.sh
 - `AppControlCheck`：命令列解析與錯誤（含 `--adaptive`、`--samples`、`--menu`、`--waves`）、`checkTrackFile()` 與正式 `CTrack::readPoints()` 對同一份檔案的結果一致、PNG 寫入後以材質包用的同一個解碼器讀回逐像素相同、空白畫面不被當成已畫出、`--doctor` 的資料夾檢查（隔離的暫存資料夾）。
 - `FoldersCheck`：遊戲內軌道清單用的資料夾工具（`src/Folders.*`）以真實暫存資料夾驗證：只列出指定副檔名（不分大小寫）的檔案並依名稱排序、Windows 不能用的檔名（空白、`\ / : * ? " < > |`、結尾的點或空白、CON／NUL／COM1 等裝置名稱）被拒絕、補 `.txt` 時名稱裡的點不算副檔名、`exists()` 與 `make()`；拖進視窗時的 `copyInto()`：複製檔案與整個資料夾、從資料夾本身拖來或內容相同時不再複製、同名不同內容時取名 `loop (2).txt` 且原檔不變、不存在的檔案回報原因。
 - `VulkanProbeCheck`：Vulkan 搬遷步驟 0（`src/VulkanProbe.*`）的選卡：能畫圖且 Vulkan 1.3 以上的卡才算，獨顯優先於內顯、再優先於 CPU 繪製，同類比記憶體、再同取先列出的，只有舊卡時不選；有 Vulkan loader 時真的建立 instance、列出至少一張卡並選到能用的卡。Linux 以 `--require-loader` 執行（CI 裝 lavapipe），找不到 loader 就失敗；Windows 的 runner 沒有 loader 時只檢查選卡。
-- `VulkanPreviewCheck`：Vulkan 搬遷步驟 2：真的開 Vulkan 預覽視窗（`src/VulkanPreview.*`、`src/VulkanRenderer.*`）畫 40 幀、中途把視窗縮小，要求每幀都呈現、swapchain 重建且尺寸跟上、validation layer 沒有錯誤，以及標題時鐘的格式。最後的 swapchain 與視窗的實際大小相同（視窗管理員可能不讓視窗縮小，例如 2 倍縮放的螢幕上視窗一開始就被塞滿螢幕）。Linux CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 設定 `tests/linux`，測試帶 `--require-validation`，沒裝 layer 就失敗（lavapipe，CI 裝 `vulkan-validationlayers`）；本機沒開這個選項時有 layer 就用、沒有就只看其他項目，沒有 Vulkan 顯卡的電腦（Windows 的 runner）跳過。
+- `VulkanPreviewCheck`：Vulkan 搬遷步驟 2、3：真的開 Vulkan 預覽視窗（`src/VulkanPreview.*`、`src/VulkanRenderer.*`）畫 40 幀、中途把視窗縮小，要求每幀都呈現、swapchain 重建且尺寸跟上、validation layer 沒有錯誤，預設 2 幀在跑；再以 1 與 3 幀在跑、CPU 每幀忙 2 ms、GPU 約 2 ms、關 vsync 各畫 24 幀，每幀都呈現；有 layer 時（含 synchronization validation）全部 0 錯誤；`--require-timestamps`（`tests/linux` 一律帶）要求量到 GPU 時間；以及 G 的清除次數：模擬一次清除 6 µs、讀回的是兩幀前的時間，從 0 調到 4 ms 要停在約 666 次、不能衝過頭；以及標題時鐘的格式。最後的 swapchain 與視窗的實際大小相同（視窗管理員可能不讓視窗縮小，例如 2 倍縮放的螢幕上視窗一開始就被塞滿螢幕）。Linux CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 設定 `tests/linux`，測試帶 `--require-validation`，沒裝 layer 就失敗（lavapipe，CI 裝 `vulkan-validationlayers`）；本機沒開這個選項時有 layer 就用、沒有就只看其他項目，沒有 Vulkan 顯卡的電腦（Windows 的 runner）跳過。
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 
