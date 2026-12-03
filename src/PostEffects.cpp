@@ -1682,13 +1682,17 @@ vec3 kuwahara(vec2 uv)
 {
     vec3 best = vec3(0.0);
     float bestVar = 1e9;
+    // (strokes a few pixels wide at 540 lines, and as wide on the picture at
+    // any size: at one and a half pixels they hardly showed, less still on a
+    // bigger screen)
+    vec2 stroke = uTexel * 2.4 * max(1.0, 0.00185 / uTexel.y);
     for (int q = 0; q < 4; ++q) {
         vec2 dir = vec2(q == 0 || q == 2 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0);
         vec3 sum = vec3(0.0);
         vec3 sum2 = vec3(0.0);
         for (int i = 0; i < 4; ++i)
             for (int j = 0; j < 4; ++j) {
-                vec2 o = dir * vec2(float(i), float(j)) * 1.5 * uTexel;
+                vec2 o = dir * vec2(float(i), float(j)) * stroke;
                 vec3 c = min(texture2D(uScene, uv + o).rgb, vec3(4.0));
                 sum += c;
                 sum2 += c * c;
@@ -1761,6 +1765,9 @@ void main()
         // Painterly: the strokes above, on canvas, with soft dark contours.
         float canvas = 0.95 + 0.05 * (grain(gl_FragCoord.xy * 0.33) * 0.6 +
                                       grain(gl_FragCoord.xy * vec2(1.0, 0.25)) * 0.4);
+        // (colours a little richer, as paint is)
+        float pl = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(pl), c, 1.15);
         c = clamp(c * canvas * (1.0 - inkEdge(vUv, 2.0) * 0.3), 0.0, 1.0);
     }
     vec2 q = vUv - 0.5;
