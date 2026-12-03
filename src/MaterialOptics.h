@@ -48,6 +48,18 @@ vec3 materialGround(vec3 horizon, vec3 groundAmbient, vec3 sunColor)
     return horizon * 0.25 + groundAmbient * 0.5 + sunColor * 0.12;
 }
 
+// What a coloured metal (gold) mirrors, seen in its own colour: the world
+// it mirrors is taken as grey as far as the metal (tint) is coloured. Gold
+// times the blue sky is grey-green, and gold read olive from afar; a grey
+// metal (steel, iron) still mirrors the sky's blue.
+vec3 materialMirrored(vec3 seen, vec3 tint)
+{
+    float hi = max(tint.r, max(tint.g, tint.b));
+    float lo = min(tint.r, min(tint.g, tint.b));
+    float coloured = clamp((hi - lo) / max(hi, 0.0001) * 2.0, 0.0, 0.85);
+    return mix(seen, vec3(dot(seen, vec3(0.2126, 0.7152, 0.0722))), coloured);
+}
+
 // The second target's alpha, and back.
 float materialPack(float skyLight, float rough)
 {

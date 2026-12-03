@@ -410,9 +410,13 @@ void main()
     float metal = mA.y;
     float ndv = max(dot(n, v), 0.001);
     // A metal mirrors in its own colour. The textures are painted as the
-    // colour one sees, so that (not the linear albedo, far darker) is taken
-    // as its reflectance: gold's yellow is about real gold's (1, 0.78, 0.34).
-    vec3 F0 = mix(vec3(mA.z), base.rgb, metal);
+    // colour one sees: the linear albedo has its hue (the painted colour
+    // as reflectance was too pale: gold mirroring a blue sky read olive),
+    // but is far darker, so it is brought up to the painted colour's
+    // brightness: gold's yellow is then about real gold's (1, 0.78, 0.34).
+    vec3 metalF0 = albedo * (max(base.r, max(base.g, base.b)) /
+                             max(max(albedo.r, max(albedo.g, albedo.b)), 0.0001));
+    vec3 F0 = mix(vec3(mA.z), metalF0, metal);
     vec3 filmTint = mix(vec3(1.0), thinFilm(ndv) * 1.8, mB.y);
     vec3 matTint = vec3(0.0);
     float matRough = 0.0;
@@ -452,7 +456,7 @@ void main()
             // as the two are, weighted by how much each mirrors (so turning
             // the coat up blends, rather than swapping a lobe at a point).
             vec3 baseTint = Fenv * (1.0 - Fcoat);
-            env = (baseTint * skyBase + Fcoat * skyCoat) * (1.0 - traced);
+            env = (baseTint * materialMirrored(skyBase, F0) + Fcoat * skyCoat) * (1.0 - traced);
             matTint = (baseTint + Fcoat) * traced;
             float wBase = dot(baseTint, vec3(1.0 / 3.0));
             matRough = (wBase * rough + Fcoat * 0.05) / max(wBase + Fcoat, 0.0001);

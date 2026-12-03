@@ -18,7 +18,7 @@ Light+ 之前所有東西都用同一套光照：漫射加上一個固定的 Bli
 
 - **參數**（`Materials::Params`）：roughness、metallic、reflectance（F0 = 0.16 r²，0.5 是 4%）、clear coat、sparkle、iridescence、emissive。九種材質（Steel、Iron、Gold、Gem、Glass、Ice、Snow、Prismarine、Lava），各有預設值，`Materials::Table` 轉成兩個 `vec4` uniform 陣列，存在 `data/materials.txt`（`gold.roughness:0.16` 一行）。
 - **標記**：畫的東西用 `glMultiTexCoord1f(GL_TEXTURE2, tag)` 把材質設成目前的屬性，shader 讀 `gl_MultiTexCoord2.x`。`tag = id + 0.25 × mask`，mask 選貼圖裡哪些像素是材質：全部、只有飽和的（礦點）、只有亮的（雪）、只有灰的（燈籠的鐵框）。方塊世界每段（貼圖）帶一個標記，`BlockMesh` 在換標記時設屬性，同一張貼圖、標記不同就分開畫；頂點仍是 44 bytes。鋼軌、墊板與礦車在 `TrackRenderer`、`TrainModel` 直接設。沒有標記（0）的東西照舊。
-- **光照**（`AdvancedLighting`）：材質像素的太陽與月亮高光改用 GGX（Smith 遮蔽、Schlick Fresnel），金屬的 F0 是貼圖顏色、只留 20% 漫射；clear coat 是第二層 roughness 0.05、F0 4% 的高光；sparkle 把表面切成每單位 12.8 格的小切面，各自雜湊一個法線，只在對準太陽時閃；iridescence 用薄膜干涉的近似色調乘上 Fresnel；emissive 乘上原本的發光項。
+- **光照**（`AdvancedLighting`）：材質像素的太陽與月亮高光改用 GGX（Smith 遮蔽、Schlick Fresnel），金屬的 F0 取線性 albedo 的色相、拉到貼圖顏色的亮度（直接用貼圖顏色太淡，金映出藍天時遠看偏橄欖綠），只留 20% 漫射；有色的金屬映出的景物照它有多「有色」去掉飽和度（`materialMirrored()`），金映出的是金色，鋼與鐵仍映出藍天；clear coat 是第二層 roughness 0.05、F0 4% 的高光；sparkle 把表面切成每單位 12.8 格的小切面，各自雜湊一個法線，只在對準太陽時閃；iridescence 用薄膜干涉的近似色調乘上 Fresnel；emissive 乘上原本的發光項。
 - **反射**，`Reflections` 三選一：
   - `Off`：只有高光。
   - `Sky`：在光照 shader 裡算反射方向，從 `materialSky()`（`MaterialOptics.h`，用 `SkyHorizon.h` 同一套天空漸層與太陽光暈，略去飽和度，地平線以下是地面色，粗糙時模糊成環境光）取色，乘上 Fresnel 與天光遮蔽。

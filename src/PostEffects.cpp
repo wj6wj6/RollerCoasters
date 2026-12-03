@@ -1244,7 +1244,7 @@ void main()
         }
         hit.a *= sharp;
     }
-    gl_FragColor = vec4(m.rgb * mix(sky, hit.rgb, hit.a), 0.0);
+    gl_FragColor = vec4(m.rgb * materialMirrored(mix(sky, hit.rgb, hit.a), m.rgb), 0.0);
 }
 )GLSL";
 
