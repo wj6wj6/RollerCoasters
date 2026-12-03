@@ -66,24 +66,40 @@ function Test-Policy {
 
 # Mistakes that once reached review or CI, kept out by a check instead of a rule
 # in AGENTS.md: the Linux build globs src/, so only the Windows list can miss a file.
+# Names are matched whole (a path in a target's list, a check() line, a
+# backquoted name), so a comment or a longer name that contains one does not count.
 function Test-Consistency {
     $problems = [Collections.Generic.List[string]]::new()
     $windowsList = Get-Content -LiteralPath CMakeLists.txt -Raw
-    $linuxList = Get-Content -LiteralPath tests/linux/CMakeLists.txt -Raw
+    $checkList = Get-Content -LiteralPath tests/Checks.cmake -Raw
     $testDocs = Get-Content -LiteralPath docs/development.md -Raw
     $featureMap = Get-Content -LiteralPath .agents/skills/verify-app/references/features/README.md -Raw
 
+    # The source lists of the Windows targets, without their comments.
+    $listed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $targets = [regex]::Matches(($windowsList -replace '(?m)#.*$', ''),
+        '(?s)\badd_(?:library|executable)\(\s*(?:Utilities|RollerCoastersCore|RollerCoasters)\s([^)]*)\)')
+    foreach ($target in $targets) {
+        foreach ($word in $target.Groups[1].Value -split '\s+') { $null = $listed.Add($word) }
+    }
     $srcFiles = Get-ChildItem -Path src -Recurse -File | Where-Object { $_.Extension -in @('.cpp', '.h') }
     foreach ($file in $srcFiles | Where-Object { $_.Extension -ieq '.cpp' }) {
         $path = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\', '/')
-        if (!$windowsList.Contains($path)) { $problems.Add("$path is not in the Windows target in CMakeLists.txt") }
+        if (!$listed.Contains($path)) { $problems.Add("$path is not in a Windows target in CMakeLists.txt") }
     }
     foreach ($file in Get-ChildItem -Path tests/*.cpp -File) {
         $name = $file.BaseName
-        if (!$windowsList.Contains("tests/$name.cpp")) { $problems.Add("tests/$name.cpp is not in CMakeLists.txt") }
-        if (!$linuxList.Contains($name)) { $problems.Add("$name is not in tests/linux/CMakeLists.txt") }
+        if ($checkList -notmatch "(?m)^\s*check\(\s*$([regex]::Escape($name))(\s|\))") {
+            $problems.Add("$name has no check($name) line in tests/Checks.cmake")
+        }
         if (!$testDocs.Contains("``$name``")) { $problems.Add("$name is not described under 測試範圍 in docs/development.md") }
     }
+    foreach ($match in [regex]::Matches($checkList, '(?m)^\s*check\(\s*([A-Za-z0-9_]+)')) {
+        $name = $match.Groups[1].Value
+        if (!(Test-Path -LiteralPath "tests/$name.cpp")) { $problems.Add("tests/Checks.cmake has check($name) but no tests/$name.cpp") }
+    }
+    # A row names a module in backquotes as `Name.*`, `Name.h`, `Dir/Name.cpp` or
+    # the whole folder as `Dir/*`.
     $seenModules = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($file in $srcFiles) {
         $rel = [IO.Path]::GetRelativePath((Join-Path $ProjectRoot 'src'), $file.FullName).Replace('\', '/')
@@ -91,8 +107,9 @@ function Test-Consistency {
         $module = $file.BaseName
         $key = if ($dir) { "$dir/$module" } else { $module }
         if (!$seenModules.Add($key)) { continue }
-        $dirGlob = if ($dir) { "$dir/*" } else { $null }
-        if (!$featureMap.Contains($module) -and (!$dirGlob -or !$featureMap.Contains($dirGlob))) {
+        $named = $featureMap -match "``(?:[A-Za-z0-9_]+/)*$([regex]::Escape($module))\.[^``\s]*``"
+        $folder = $dir -and $featureMap.Contains("``$dir/*``")
+        if (!$named -and !$folder) {
             $problems.Add("src/$key.* has no row in .agents/skills/verify-app/references/features/README.md")
         }
     }
@@ -110,8 +127,10 @@ function Test-Consistency {
         }
     }
     # One paragraph per line is fine; a whole changelog on one line is not.
-    $docs = @('README.md', 'AGENTS.md') + @(Get-ChildItem -Path docs, .agents -Recurse -File -Filter *.md |
-            ForEach-Object { [IO.Path]::GetRelativePath($ProjectRoot, $_.FullName) })
+    # Every Markdown file in the repository, vendored ones aside.
+    $docs = @((& git ls-files --cached --others --exclude-standard -- '*.md' | Out-String).Split("`n") |
+            ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^(include|lib)/' })
+    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
     foreach ($doc in $docs) {
         $number = 0
         foreach ($line in Get-Content -LiteralPath $doc) {

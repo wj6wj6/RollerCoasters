@@ -62,7 +62,7 @@ jobs:
       - name: Format, repository policy and script syntax
         shell: pwsh
         run: ./scripts/check.ps1 -Stage quick
-      - name: Compile with clang -Wall -Werror
+      - name: Compile with clang -Wall -Wshadow -Werror
         env:
           CC: clang
           CXX: clang++

@@ -50,7 +50,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
-repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 Windows 目標的清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 都在兩個 CMakeLists 和下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、文件沒有超過 800 字的單行。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -91,7 +91,9 @@ xvfb-run -a ctest --test-dir out/build/linux --output-on-failure
 tests/linux/win32-syntax.sh
 ```
 
-`tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，編譯 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼與全部檢查程式（GLFW 另以 X11 建置一份，只給開視窗的 `VulkanPreviewCheck`；需要 X11 標頭）；這五個檔案只做 MinGW 語法檢查。新增測試時，在 `CMakeLists.txt` 與 `tests/linux/CMakeLists.txt` 都加上同樣的來源檔。
+`tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，把 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼編成 `RollerCoastersCore`，再編全部檢查程式（GLFW 另以 X11 建置一份，給開視窗的 `VulkanPreviewCheck`；需要 X11 標頭）；這五個檔案只做 MinGW 語法檢查。
+Windows 的 `CMakeLists.txt` 也一樣：同一組原始碼編成靜態的 `RollerCoastersCore`，程式與每個檢查都連結它，所以每個檔案只編譯（與 `/analyze`）一次，檢查程式也都帶專案的警告設定。檢查只在 `tests/Checks.cmake` 宣告一次，兩邊共用；新增測試時寫好 `tests/<名稱>.cpp`，在那裡加一行 `check(<名稱>)`，再寫進下方「測試範圍」。
+Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查開 `-Wshadow=local`，對應 MSVC `/analyze` 最常擋下的 C6246（區域變數遮住外層的同名變數）與 C6262（函式堆疊超過 16 KB），在雲端就能先發現。比 MSVC 稍嚴：lambda 參數與外層同名、或區域變數與成員同名也算，改名即可。
 撤銷本機設定可執行 `git config --unset core.hooksPath`。
 
 ## 測試範圍
