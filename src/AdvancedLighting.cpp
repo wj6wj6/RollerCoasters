@@ -269,7 +269,9 @@ void main()
                            upWeight * skyOpen * submerge * uDaylight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
-        sun *= mix(1.0, mix(0.4, 1.0, uDaylight), submerge);
+        // (at night the shallows lit by the moon showed as one pale sheet
+        // through the water: the moon reaches a sea bed faintly)
+        sun *= mix(1.0, mix(0.22, 1.0, uDaylight), submerge);
         vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
@@ -301,6 +303,11 @@ void main()
     // wall in the rain, even with the sun behind it.
     // (not on plants that sway, which have no film of water on them)
     float glance = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    // At night the edges of what faces away catch a little of the sky's
+    // light, so the hills and the woods stand out from the night sky as
+    // dim outlines instead of melting into it.
+    color += uSkyAmbient * vExtra.w * (1.0 - uDaylight) * (1.0 - submerge) *
+             pow(1.0 - max(dot(n, v), 0.0), 4.0) * (foliage ? 0.35 : 0.7);
     float film = vExtra.y > 0.0 ? 0.0 : 1.0;
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
     // Light sources look like ornaments by day and like lamps by night (and

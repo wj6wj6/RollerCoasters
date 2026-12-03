@@ -1445,9 +1445,11 @@ void putFence(Grid &g, int bx, int j, int bz)
 
 // A lantern in a cell, if it is free: it stands on the block or fence below,
 // or hangs from the block above on a chain.
-void putLamp(Grid &g, int bx, int j, int bz)
+// A lantern; dim, one that marks the way rather than lights it (its level
+// 1: spreadGlow() gives it a weaker light).
+void putLamp(Grid &g, int bx, int j, int bz, bool dim = false)
 {
-    putFixture(g, bx, j, bz, LAMP, 0);
+    putFixture(g, bx, j, bz, LAMP, dim ? 1 : 0);
 }
 
 // A step of `block` rising towards kFacing[rises]; upside down if high; an
@@ -3956,6 +3958,67 @@ void hangForestLanterns(Grid &g, const Clearance &clear)
         }
 }
 
+// Dim lanterns on posts along the beaches, where the sand meets the sea:
+// at night they mark the shore between the lit houses and the bridges with
+// soft pools of warm light (and their reflections in the water), instead of
+// leaving it dark but for a few bright spots. Few: at most one in each
+// patch of 12 x 12 blocks and none within 11 blocks of another, in groups
+// with dark stretches between them, never in the train's way.
+void hangShoreLanterns(Grid &g, const Clearance &clear)
+{
+    const int patch = 12;
+    const float sea = OceanWorld::waterLevel();
+    std::vector<int> stood; // x, z of each, kept 11 blocks apart
+    for (int px = kMinBX; px < kMaxBX; px += patch)
+        for (int pz = kMinBZ; pz < kMaxBZ; pz += patch)
+        {
+            const float gx = centerOf(px + patch / 2), gz = centerOf(pz + patch / 2);
+            if (valueNoise(gx * 0.015f, gz * 0.015f, 1931u) < 0.45f)
+                continue;
+            const unsigned int start = hash(px, pz, 1933u);
+            bool placed = false;
+            for (int k = 0; k < patch * patch && !placed; ++k)
+            {
+                const int m = static_cast<int>((start + static_cast<unsigned int>(k) * 37u) %
+                                               static_cast<unsigned int>(patch * patch));
+                const int bx = px + m % patch, bz = pz + m / patch;
+                if (!Grid::insideColumn(bx, bz))
+                    continue;
+                const int ground = g.top(bx, bz);
+                const float groundTop = static_cast<float>(ground + 1) * kBlock;
+                // dry sand a little above the sea ...
+                if (g.get(bx, ground, bz) != SAND || groundTop < sea + 0.5f ||
+                    groundTop > sea + 3.0f * kBlock)
+                    continue;
+                // ... with the sea two or three blocks away
+                bool shore = false;
+                for (int dx = -3; dx <= 3 && !shore; ++dx)
+                    for (int dz = -3; dz <= 3 && !shore; ++dz)
+                        shore = Grid::insideColumn(bx + dx, bz + dz) &&
+                                static_cast<float>(g.top(bx + dx, bz + dz) + 1) * kBlock < sea;
+                if (!shore)
+                    continue;
+                bool crowded = false;
+                for (size_t h = 0; h + 1 < stood.size(); h += 2)
+                {
+                    const int dx = stood[h] - bx, dz = stood[h + 1] - bz;
+                    crowded = crowded || dx * dx + dz * dz < 121;
+                }
+                const int post = ground + 1, lamp = ground + 2;
+                if (crowded || !freeCell(g, bx, post, bz) || !freeCell(g, bx, lamp, bz) ||
+                    g.plant[Grid::index(bx, post, bz)] != NO_PLANT ||
+                    g.plant[Grid::index(bx, lamp, bz)] != NO_PLANT || clear.blocks(bx, post, bz) ||
+                    clear.blocks(bx, lamp, bz) || clear.blocks(bx, lamp + 1, bz))
+                    continue;
+                putFence(g, bx, post, bz);
+                putLamp(g, bx, lamp, bz, true);
+                stood.push_back(bx);
+                stood.push_back(bz);
+                placed = true;
+            }
+        }
+}
+
 void spreadGlow(Grid &g)
 {
     CellQueue<Cell> warm, cool;
@@ -3970,11 +4033,13 @@ void spreadGlow(Grid &g)
                 bool isCool = false;
                 if (g.plant[Grid::index(bx, j, bz)] == LAMP)
                 {
-                    // the lantern's own cell is lit too
+                    // the lantern's own cell is lit too (a dim one, on the
+                    // shore, less: a soft pool round it, not a lamp's glare)
+                    const unsigned char lampLevel = g.level[Grid::index(bx, j, bz)] == 1 ? 11 : 14;
                     unsigned char &own = g.warm[Grid::index(bx, j, bz)];
-                    if (own < 14)
+                    if (own < lampLevel)
                     {
-                        own = 14;
+                        own = lampLevel;
                         warm.push_back(Cell{bx, j, bz});
                     }
                     continue;
@@ -4329,6 +4394,7 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
     dressEdges(g, clear);
     snowfall(g, clear, cover);
     hangForestLanterns(g, clear);
+    hangShoreLanterns(g, clear);
     if (!step(50))
         return;
     spreadGlow(g);
