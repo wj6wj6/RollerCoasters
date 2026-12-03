@@ -13,7 +13,9 @@
 #include "VulkanProbe.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 
 namespace
@@ -99,15 +101,15 @@ int main(int argc, char **argv)
         const size_t middle = (size_t(h) - size_t(h) / 16) * w + w / 2;
         const unsigned char *p = &result.captured[middle * 4];
         std::printf("frame 5 is %ux%u; at the bottom button %d %d %d\n", w, h, p[0], p[1], p[2]);
+        // grey (red, green and blue close), where the test's sky is clearly blue
+        expect(std::abs(p[0] - p[1]) < 16 && std::abs(p[1] - p[2]) < 24,
+               "the bottom button is on frame 5");
         if (!save.empty())
         {
-            if (FILE *file = std::fopen(save.c_str(), "wb"))
-            {
-                std::fprintf(file, "P6\n%u %u\n255\n", w, h);
-                for (size_t i = 0; i < result.captured.size(); i += 4)
-                    std::fwrite(&result.captured[i], 1, 3, file);
-                std::fclose(file);
-            }
+            std::ofstream file(save, std::ios::binary);
+            file << "P6\n" << w << " " << h << "\n255\n";
+            for (size_t i = 0; i < result.captured.size(); i += 4)
+                file.write(reinterpret_cast<const char *>(&result.captured[i]), 3);
         }
     }
     else

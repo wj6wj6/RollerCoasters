@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -77,13 +78,10 @@ void layOut(ui::Gui &gui)
 
 void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
 {
-    FILE *file = std::fopen(path.c_str(), "wb");
-    if (!file)
-        return;
-    std::fprintf(file, "P6\n%d %d\n255\n", kWidth, kHeight);
+    std::ofstream file(path, std::ios::binary);
+    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
     for (size_t i = 0; i < rgba.size(); i += 4)
-        std::fwrite(&rgba[i], 1, 3, file);
-    std::fclose(file);
+        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
 }
 
 // OpenGL: a window with a GL context, cleared and drawn as TrainView draws the menu.
@@ -270,8 +268,8 @@ int main(int argc, char **argv)
         {
             int most = 0;
             for (size_t c = 0; c < 3; ++c) // alpha is not shown
-                most = std::max(most, std::abs(static_cast<int>(gl[i + c]) - vk[i + c]));
-            worst = std::max(worst, most);
+                most = (std::max)(most, std::abs(static_cast<int>(gl[i + c]) - vk[i + c]));
+            worst = (std::max)(worst, most);
             if (most > 2 && different++ == 0)
             {
                 firstX = static_cast<int>(i / 4 % kWidth);
