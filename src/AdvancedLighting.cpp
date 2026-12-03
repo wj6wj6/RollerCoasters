@@ -322,7 +322,7 @@ void main()
     // the shallows looked like lamps lit too early)
     // (a soft amber that falls off gently and far, as light in water does:
     // falling off fast, the pool was one bright patch with a clear edge)
-    color += albedo * vec3(1.0, 0.68, 0.34) * pickle * 0.5 * spill * smoothstep(0.65, 0.95, dark);
+    color += albedo * vec3(1.0, 0.68, 0.34) * pow(pickle, 1.3) * 2.6 * spill * smoothstep(0.65, 0.95, dark);
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
     if (uHeadlightOn != 0) {

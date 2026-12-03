@@ -953,19 +953,11 @@ const char *kWaterFragmentTail = R"GLSL(
         // over blue), weighed by how warm it is, with no threshold: a cut-off
         // drew a rim round every pool of light, where it should fade out.
         float warmth = clamp((refrSeen.r - refrSeen.b) * 5.0, 0.0, 1.0) * night;
-        // (half way: lit things keep much of their colours, but still look to
-        // be under water, not above it)
+        // (less than half way: lit things keep some of their colours, but
+        // look to be under water; no glow round them in the water, which
+        // read as a haze of fake light round white blobs)
         vec3 seen = refrSeen * exp(-looksDeep * 0.06);
-        col += max(seen - refr * absorb, vec3(0.0)) * warmth * 0.6 * (1.0 - fresnel);
-        // and their light spreads out in the water round them, wide and soft
-        vec2 hr = vec2(0.012, 0.022) * (1.0 - smoothstep(20.0, 150.0, dist)) + 0.003;
-        vec3 glow = vec3(0.0);
-        for (int k = 0; k < 8; ++k) {
-            float a = float(k) * 0.785398;
-            vec3 g = texture2D(uRefraction, clamp(ruv + vec2(cos(a), sin(a)) * hr * (k < 4 ? 0.5 : 1.0), 0.002, 0.998)).rgb;
-            glow += g * clamp((g.r - g.b) * 5.0, 0.0, 1.0);
-        }
-        col += glow * 0.125 * vec3(1.0, 0.78, 0.5) * 0.4 * night * (1.0 - fresnel);
+        col += max(seen - refr * absorb, vec3(0.0)) * warmth * 0.55 * (1.0 - fresnel);
     }
 
     // Sun glints: one bright, tight glint where the waves face the sun (the
