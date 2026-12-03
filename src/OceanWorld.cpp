@@ -1751,7 +1751,7 @@ void addSeaPickle(const Grid &g, int bx, int j, int bz, Batches &batches)
     };
     // (dimmer than a lamp: what shows at night is the coral their light
     // falls on, not a cluster of bright green points)
-    const float body = 0.22f, sprout = 0.55f;
+    const float body = 0.28f, sprout = 0.65f;
     for (int k = 0; k < count; ++k)
     {
         const Pickle &p = kClumps[count - 1][k];
