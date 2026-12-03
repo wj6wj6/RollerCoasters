@@ -958,6 +958,24 @@ const char *kWaterFragmentTail = R"GLSL(
         // read as a haze of fake light round white blobs)
         vec3 seen = refrSeen * exp(-looksDeep * 0.06);
         col += max(seen - refr * absorb, vec3(0.0)) * warmth * 0.55 * (1.0 - fresnel);
+        // The shore's lights drawn out into long, broken streaks on the dark
+        // water, as lamps are mirrored in a sea that moves: the warm part of
+        // the mirrored view a little way up the screen, swayed by the waves
+        // (only the warm part: the moonlit sky would turn the sea to glow)
+        float nightR = (1.0 - isDay) * (1.0 - isDay);
+        vec3 streak = vec3(0.0);
+        for (int k = 1; k <= 6; ++k) {
+            float fk = float(k);
+            vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
+            vec3 rc = texture2D(uReflection, clamp(su, 0.002, 0.998)).rgb;
+            // (lamplight is yellow to orange and bright: a red roof lit by it
+            // drew pink blots)
+            streak += rc * smoothstep(0.015, 0.12, min(rc.r, rc.g) - rc.b) *
+                      smoothstep(0.12, 0.35, rc.g) * (1.0 - fk / 7.0);
+        }
+        col += streak * vec3(1.0, 0.85, 0.6) * 0.3 * nightR;
+        // and the water by the shore a little lighter than the open sea
+        col *= 1.0 + 0.3 * nightR * (1.0 - smoothstep(3.0, 40.0, coastSdf));
     }
 
     // Sun glints: one bright, tight glint where the waves face the sun (the

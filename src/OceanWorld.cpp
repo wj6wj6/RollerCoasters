@@ -1621,10 +1621,10 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             }
             v.uv[0] = f.uv[c][0];
             v.uv[1] = f.uv[c][1];
-            // (only about one coral in three glows at night: all of them
+            // (only about one coral in five glows at night: all of them
             // together drew a dense field of bright blue specks that took
             // the eye from the lit shore)
-            v.extra[0] = blockGlow(b) * (hash(bx, bz, 1907u) % 3u == 0 ? 1.0f : 0.15f);
+            v.extra[0] = blockGlow(b) * (hash(bx, bz, 1907u) % 5u == 0 ? 1.0f : 0.05f);
             v.extra[1] = 0.0f;
             v.extra[3] = skyFactor(sky / count) * ao[open];
             cool[c] = glowFactor(glow / count);
@@ -1657,7 +1657,7 @@ void addPlant(const Grid &g, int bx, int j, int bz, Batches &batches)
     v.normal[1] = 1.0f;
     v.normal[2] = 0.0f;
     v.color[0] = v.color[1] = v.color[2] = tint;
-    v.extra[0] = plantGlow(plant) * (h % 3u == 0 ? 1.0f : 0.15f); // (as blockGlow's)
+    v.extra[0] = plantGlow(plant) * (h % 5u == 0 ? 1.0f : 0.05f); // (as blockGlow's)
     v.extra[2] = glow;
     v.extra[3] = sky;
 
