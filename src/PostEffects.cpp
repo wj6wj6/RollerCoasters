@@ -1740,17 +1740,32 @@ void main()
     c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45);
     c = clamp(c, 0.0, 1.0);
     if (uStyle == 1) {
-        // Toon: the light in four flat bands, the colours a little richer,
-        // and dark ink round everything.
-        float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
-        float f = l * 4.0;
-        // (the floor of the darkest band fades out in the dark, and the gain
-        // is held under 2: a constant floor divided by a tiny brightness
-        // multiplied the night sea and sky by up to 80, into bright blue)
-        float band = (floor(f) + smoothstep(0.42, 0.58, fract(f))) / 4.0 +
-                     0.08 * smoothstep(0.0, 0.08, l);
-        c = clamp(mix(vec3(l), c, 1.25) * min(band / l, 2.0), 0.0, 1.0);
-        c *= 1.0 - inkEdge(vUv, 1.0) * 0.85;
+        // Toon: the light and shade in flat bands with soft edges, the
+        // colours a little richer, and ink round the shapes. What is put
+        // into bands is the light, not the textures: the brightness taken
+        // over a few pixels round this one (banding each pixel cut the
+        // blocks' own patterns and their shading into noise and triangles),
+        // and the bands are even steps of its square root, as the eye sees
+        // it, so the night has bands too.
+        vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+        float l = max(dot(c, lw), 1e-4);
+        float lb = l * 0.2;
+        for (int k = 0; k < 8; ++k) {
+            float a = float(k) * 0.785398;
+            vec3 t = texture2D(uScene, vUv + vec2(cos(a), sin(a)) * uTexel * 4.0).rgb;
+            lb += dot(pow(clamp(aces(t * uExposure), 0.0, 1.0), vec3(1.0 / 2.2)), lw) * 0.1;
+        }
+        lb = max(lb, 1e-4);
+        float f = sqrt(lb) * 4.0;
+        float q = (floor(f) + smoothstep(0.3, 0.7, fract(f)) + 0.4) / 4.0;
+        // (the gain held between 0.65 and 1.5: the bands shift the light,
+        // they do not light up the dark)
+        float gain = clamp(q * q / lb, 0.65, 1.5);
+        float sat = 1.0 + 0.2 * smoothstep(0.05, 0.3, l); // (richer only where lit)
+        c = clamp(mix(vec3(l), c, sat) * gain, 0.0, 1.0);
+        // (ink fainter in the dark: black lines over the dark night drew it
+        // into mud)
+        c *= 1.0 - inkEdge(vUv, 1.0) * mix(0.3, 0.8, smoothstep(0.03, 0.3, l));
     } else if (uStyle == 2) {
         // Sketch: pencil on warm paper. Darker parts get more layers of
         // hatching, each at its own angle; ink outlines; a hint of colour.
