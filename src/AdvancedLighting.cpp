@@ -320,9 +320,10 @@ void main()
     float pickle = max(-vExtra.z, 0.0);
     // A sea pickle's light is brightest at its foot and gone a few blocks
     // away (a light that fell off gently lit the whole shallows alike, far
-    // more than so small a light could), warm by it and turning to the
-    // sea's blue-green further out as the water takes the warm part; only
-    // once it is dark (at dusk warm pools looked like lamps lit too early).
+    // more than so small a light could), a cool white by it turning to the
+    // sea's blue-green further out (a warm core muddied the cyan sand into
+    // a dull yellow-brown); only once it is dark (at dusk pools of light
+    // looked like lamps lit too early).
     // (pickle is 0.62 to the power of how many levels under 13 the light
     // is: 1 by three or four pickles, 0.62 by one or two)
     float pickleNear = pow(pickle, 1.5);
@@ -330,7 +331,7 @@ void main()
     // (rolled off near the pickle, so the sand by it is bright, not white)
     float pickleLight = pickleNear * 2.4;
     pickleLight /= 1.0 + 0.35 * pickleLight;
-    color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(1.0, 0.8, 0.45), pickleWarm * pickleWarm) *
+    color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickleWarm * pickleWarm) *
              pickleLight * spill * smoothstep(0.65, 0.95, dark);
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
