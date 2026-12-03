@@ -128,9 +128,10 @@ option(ROLLERCOASTERS_REQUIRE_VALIDATION "VulkanPreviewCheck fails without the v
 if(ROLLERCOASTERS_REQUIRE_VALIDATION)
     set(preview_args --require-validation)
 endif()
+# Every card the Linux checks meet (lavapipe, NVIDIA, RADV) writes timestamps.
 check(VulkanPreviewCheck
     SOURCES src/VulkanPreview.cpp src/VulkanRenderer.cpp src/VulkanProbe.cpp
-    LIBS volk glfw_x11 ARGS ${preview_args})
+    LIBS volk glfw_x11 ARGS --require-timestamps ${preview_args})
 check(ChaseRigCheck SOURCES src/ChaseRig.cpp)
 check(MobsCheck SOURCES src/Mobs.cpp src/PixelArt.cpp LIBS glad)
 check(TexturePackCheck
