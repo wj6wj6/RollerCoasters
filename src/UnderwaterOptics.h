@@ -168,7 +168,7 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
         float slope1d = exp(sin(x) - 1.0) * cos(x);
         // each wave pushes the shorter ones along: sharper chop
         q -= dir * (slope1d * (0.55 / freq));
-        vec2 across = vec2(cos(angle + 1.0), sin(angle + 1.0));
+        vec2 across = vec2(-dir.y, dir.x);
         float group = 0.5 + 0.5 * sin(dot(p, across) * 0.031 + waveHash(fi, 3.0) * 6.28 - t * 0.1) *
                                 sin(dot(p, dir) * 0.019 + waveHash(fi, 4.0) * 6.28 + t * 0.07);
         g += dir * (slope1d * amp * lod * (0.35 + group));

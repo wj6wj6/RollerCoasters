@@ -2597,11 +2597,17 @@ void PostEffects::setUnderwaterCamera(const float cameraPos[3], const SkyState &
     const float light = (0.06f + 0.94f * sky.day) * (1.0f - 0.35f * sky.overcast);
     // Near sunrise and sunset the water takes on the colour of the light
     // coming into it: a greener, golden turquoise instead of the noon blue.
+    // Only while the sun is the light, faded in with it: at the moment the
+    // light passes from the sun to the moon it is black for an instant, and
+    // the water went half as bright and then jumped to blue.
     const float *c = sky.lightColor;
-    const float lum = fmaxf(0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2], 1e-4f);
+    const float lum = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+    const float sunUp = sky.sunDir[1] > -0.02f && lum > 1e-3f ? 1.0f : 0.0f;
+    const float rise = fminf(fmaxf(sky.day / 0.15f, 0.0f), 1.0f);
+    const float tint = 0.5f * sky.dusk * sunUp * rise * rise * (3.0f - 2.0f * rise);
     for (int i = 0; i < 3; ++i)
     {
-        const float hue = 1.0f + (c[i] / lum - 1.0f) * 0.5f * sky.dusk;
+        const float hue = 1.0f + (sunUp > 0.0f ? c[i] / lum - 1.0f : 0.0f) * tint;
         const float fade = light * hue * expf(-absorb[i] * depth * 0.5f);
         m_camera[i] = cameraPos[i];
         m_shallowColor[i] = shallow[i] * fade;

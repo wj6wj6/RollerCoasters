@@ -273,10 +273,12 @@ void main()
         // own amount)
         float footprint = length(cameraPos - vWorldPos) * 0.0018 / (1.0 + depth * 0.035);
         float soften = max(footprint - 0.04, 0.0) * 2.2;
-        // (worked out only where it shows: it sums many waves several times)
+        // (worked out only where it shows: it sums many waves several times,
+        // and is 1 anyway far off, soften past 1.4, or where the sun is
+        // shadowed)
         float causticWeight = upWeight * skyOpen * submerge * uDaylight;
         vec3 caustic = vec3(1.0);
-        if (causticWeight > 0.001)
+        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001)
             caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, soften), causticWeight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
