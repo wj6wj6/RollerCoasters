@@ -940,7 +940,9 @@ const char *kWaterFragmentTail = R"GLSL(
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     float isDay = smoothstep(0.02, 0.25, uSunColor.g);
-    if (uIsland == 0 && isDay < 0.99) {
+    float nightR = (1.0 - isDay) * (1.0 - isDay);
+    // (all of it the night's: by day the sea skips the lookups)
+    if (uIsland == 0 && nightR > 0.0001) {
         // At night the light of what is lit under the sea (the coral round
         // the sea pickles, crystals, lanterns) spreads in the water on its
         // way up: a faint, soft glow over the water round each lit patch,
@@ -954,15 +956,11 @@ const char *kWaterFragmentTail = R"GLSL(
         vec3 spread = max(texture2D(uMurk, ruv).rgb - refr, vec3(0.0));
         // (taken by the water on the way up as the view through it is, red
         // first: unfaded it drew red and white blots over the reef)
-        col += spread * absorb * 0.6 * (1.0 - isDay) * (1.0 - isDay) *
-               smoothstep(0.5, 5.0, looksDeep) * (1.0 - fresnel);
-    }
-    if (uIsland == 0) {
+        col += spread * absorb * 0.6 * nightR * smoothstep(0.5, 5.0, looksDeep) * (1.0 - fresnel);
         // The shore's lights drawn out into long, broken streaks on the dark
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
         // (only the warm part: the moonlit sky would turn the sea to glow)
-        float nightR = (1.0 - isDay) * (1.0 - isDay);
         vec3 streak = vec3(0.0);
         for (int k = 1; k <= 6; ++k) {
             float fk = float(k);

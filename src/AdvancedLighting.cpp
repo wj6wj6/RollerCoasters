@@ -330,8 +330,11 @@ void main()
     // The train under the sea takes the sea's colour, as everything does
     // there: its paint a little greyer and bluer (the riders' reds and
     // yellows, as bright as above water, looked pasted on the sea bed).
-    // (warm light under the sea is the train's alone)
-    float trainUnder = submerge * smoothstep(0.02, 0.08, warm);
+    // Only at night, as the light on the train is (by day it looked as it
+    // does above water). Warm light under the sea is mostly the train's; the
+    // shore's lanterns also reach a stone or a post just under the water,
+    // which takes the sea's colour too, as everything lit there does.
+    float trainUnder = submerge * smoothstep(0.02, 0.08, warm) * (1.0 - uDaylight);
     color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.7, 0.98, 1.12),
                 0.4 * trainUnder);
     color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill;     // crystals, sea lanterns

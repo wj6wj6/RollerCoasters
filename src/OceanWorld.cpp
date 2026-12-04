@@ -1478,7 +1478,7 @@ float blockLight(float cool, float warm)
 // How strongly a block or plant shines by itself.
 // Coral glows very softly, so the reef is just seen in its colours under
 // the night sky (by day the sun drowns it out); what shows it at night is
-// the warm light of the sea pickles among it.
+// the light of the sea pickles among it.
 float blockGlow(int block)
 {
     if (isCoral(block))
@@ -1631,8 +1631,9 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             v.uv[1] = f.uv[c][1];
             // (only about one coral in five glows at night: all of them
             // together drew a dense field of bright blue specks that took
-            // the eye from the lit shore)
-            v.extra[0] = blockGlow(b) * (hash(bx, bz, 1907u) % 5u == 0 ? 1.0f : 0.05f);
+            // the eye from the lit shore; lamps, crystals and gold all shine)
+            const bool dimCoral = isCoral(b) && hash(bx, bz, 1907u) % 5u != 0;
+            v.extra[0] = blockGlow(b) * (dimCoral ? 0.05f : 1.0f);
             v.extra[1] = 0.0f;
             v.extra[3] = skyFactor(sky / count) * ao[open];
             cool[c] = glowFactor(glow / count);
@@ -1664,7 +1665,9 @@ void addPlant(const Grid &g, int bx, int j, int bz, Batches &batches)
     v.normal[1] = 1.0f;
     v.normal[2] = 0.0f;
     v.color[0] = v.color[1] = v.color[2] = tint;
-    v.extra[0] = plantGlow(plant) * (h % 5u == 0 ? 1.0f : 0.05f); // (as blockGlow's)
+    // (as the corals in addBlockFaces(): one in five; crystal spikes all shine)
+    const bool dimCoral = plant != CRYSTAL_SPIKE && h % 5u != 0;
+    v.extra[0] = plantGlow(plant) * (dimCoral ? 0.05f : 1.0f);
     v.extra[2] = glow;
     v.extra[3] = sky;
 
