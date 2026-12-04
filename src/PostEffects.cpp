@@ -939,29 +939,10 @@ const char *kWaterFragmentTail = R"GLSL(
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     float isDay = smoothstep(0.02, 0.25, uSunColor.g);
+    // (no glow of what shines under the sea spread over the water above it:
+    // the sea pickles showed through it as fuzzy blots of light; their own
+    // tips, the bloom and the light they cast on the coral show them)
     if (uIsland == 0) {
-        // At night what is lit under the sea (coral lit by the warm light of
-        // the sea pickles on it, crystals, lanterns) shows through the dark
-        // water in its own colours, as in the user's reference, where the
-        // sea would take its red first and turn it cyan: at night only what
-        // is lit is bright under the sea (the moonlit floor is dimmer), so
-        // what is bright keeps its colours on the way up. (not in the
-        // shallowest water, where it shows plainly anyway)
-        float night = (1.0 - isDay) * (1.0 - isDay) * smoothstep(0.6, 2.0, looksDeep);
-        // Only what shines by itself under the sea (far brighter than
-        // anything lit there) shows through as a faint glow on the water
-        // right over it, its light scattered in the water on the way up:
-        // the warm colours of what was lit kept everywhere had made all the
-        // moonlit sand of the shallows as bright as the shore.
-        vec2 hr = vec2(0.008, 0.014) * (1.0 - smoothstep(20.0, 150.0, dist)) + 0.002;
-        vec3 shine = vec3(0.0);
-        for (int k = 0; k < 8; ++k) {
-            float a = float(k) * 0.785398;
-            vec3 g = texture2D(uRefraction, clamp(ruv + vec2(cos(a), sin(a)) * hr * (k < 4 ? 0.5 : 1.0), 0.002, 0.998)).rgb;
-            shine += max(g - vec3(1.0), vec3(0.0));
-        }
-        col += shine * 0.125 * vec3(0.55, 0.95, 0.85) * 0.5 * night * exp(-looksDeep * 0.05) *
-               (1.0 - fresnel);
         // The shore's lights drawn out into long, broken streaks on the dark
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
