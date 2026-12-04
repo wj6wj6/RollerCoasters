@@ -1088,7 +1088,7 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
             });
     }
     gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
-             vulkan ? "Next start: sky only" : "Draws everything", ui::kGrey);
+             vulkan ? "Next start: preview" : "Draws everything", ui::kGrey);
     // as a shader pack's settings: a screen of their own
     if (gui.button(wide(gui, 5), "Materials..."))
         show(tw, Screen::Materials);

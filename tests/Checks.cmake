@@ -8,8 +8,9 @@
 # Each check links RollerCoastersCore, so it gets the project's warnings
 # (and /analyze) and only the parts of the program it uses. IN_ROOT runs it
 # from the repository root, for checks that read assets/. Before including
-# this file a build may set ROLLERCOASTERS_PROBE_ARGS and
-# ROLLERCOASTERS_PREVIEW_ARGS, the command lines of the two Vulkan checks.
+# this file a build may set ROLLERCOASTERS_PROBE_ARGS,
+# ROLLERCOASTERS_PREVIEW_ARGS and ROLLERCOASTERS_PARITY_ARGS, the command
+# lines of the three Vulkan checks.
 get_filename_component(_checks_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
 function(check name)
@@ -63,3 +64,6 @@ check(VulkanProbeCheck ARGS ${ROLLERCOASTERS_PROBE_ARGS})
 # Opens the Vulkan preview window for a few frames; skipped on a computer with
 # no Vulkan card. tests/linux can require the validation layer.
 check(VulkanPreviewCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PREVIEW_ARGS})
+# Step 4: the interface drawn by OpenGL and by Vulkan, compared pixel by pixel;
+# skipped without a Vulkan card or a screen unless --require (tests/linux).
+check(GuiParityCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PARITY_ARGS})

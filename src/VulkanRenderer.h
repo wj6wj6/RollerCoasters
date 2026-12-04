@@ -31,12 +31,19 @@
                   processor spent waiting is counted too, so the preview's
                   title shows where a frame's time goes.
 
+                  Step 4, the interface: an Overlay (VulkanGui) draws over
+                  the cleared picture, inside the same rendering. The
+                  helpers below (memory types, buffers, one-off commands)
+                  are what it needs to put the atlas and vertices on the
+                  card; captureNext() reads a frame back for the checks.
+
 *************************************************************************/
 #pragma once
 
 #include <volk.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -98,11 +105,51 @@ class VulkanRenderer
         // The whole picture cleared this many more times first.
         int extraClears = 0;
     };
-    bool drawFrame(const float rgba[4], std::string &error, const Workload &work);
+    // Something drawn over the cleared picture each frame, between the
+    // frame's vkCmdBeginRendering and vkCmdEndRendering (VulkanGui).
+    class Overlay
+    {
+      public:
+        // `frame` is the set in flight being recorded, 0 to
+        // kMaxFramesInFlight - 1: its fence has been waited for, so
+        // whatever this overlay gave that set last time is free again.
+        virtual void record(VkCommandBuffer commands, int frame, VkExtent2D extent) = 0;
+
+      protected:
+        ~Overlay() = default;
+    };
+    bool drawFrame(const float rgba[4], std::string &error, const Workload &work,
+                   Overlay *overlay = nullptr);
     bool drawFrame(const float rgba[4], std::string &error)
     {
         return drawFrame(rgba, error, Workload());
     }
+
+    // Reads the next frame back (the checks compare it with OpenGL's):
+    // after that drawFrame, captured() has it as RGBA, row 0 at the top.
+    // False when the swapchain's pictures cannot be copied from.
+    bool captureNext();
+    bool captured(std::vector<unsigned char> &rgba, uint32_t &width, uint32_t &height);
+
+    // What an Overlay needs to make its own objects (after start()).
+    VkDevice device() const
+    {
+        return m_device;
+    }
+    VkFormat colorFormat() const // the swapchain's, which the pipeline draws into
+    {
+        return m_format;
+    }
+    void waitIdle() const;
+    // Memory of a type in `typeBits` (from vkGet*MemoryRequirements) with
+    // these properties, bound to a new buffer.
+    bool makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties,
+                    VkBuffer &buffer, VkDeviceMemory &memory, std::string &error) const;
+    // The memory type for an image or buffer; UINT32_MAX if there is none.
+    uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
+    // Records commands with `fill`, submits them and waits until the card
+    // is done: for one-off work such as copying a texture in.
+    bool runNow(const std::function<void(VkCommandBuffer)> &fill, std::string &error);
 
     // How many frames may be in flight, 1 to kMaxFramesInFlight. Waits for
     // the card to finish everything first.
@@ -139,7 +186,9 @@ class VulkanRenderer
     // `skipped` is set when the window has no size (minimised).
     bool makeSwapchain(bool &skipped, std::string &error);
     void dropSwapchain(VkSwapchainKHR keep = VK_NULL_HANDLE);
-    void record(uint32_t image, const float rgba[4], int extraClears);
+    void record(uint32_t image, const float rgba[4], int extraClears, Overlay *overlay,
+                bool capture);
+    void readCapture();             // after the capturing frame's fence
     void readTimestamps(int frame); // the card's time for that frame, once done
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL onValidation(
@@ -185,4 +234,13 @@ class VulkanRenderer
     // nanoseconds one tick is. No pool when the queue cannot write them.
     VkQueryPool m_timestamps = VK_NULL_HANDLE;
     double m_tickNanoseconds = 0.0;
+
+    // Reading a frame back: the pictures may be copied from (the swapchain
+    // was asked for that), the next frame should be, and where it goes.
+    bool m_canCapture = false;
+    bool m_captureAsked = false;
+    VkBuffer m_captureBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_captureMemory = VK_NULL_HANDLE;
+    std::vector<unsigned char> m_captured;
+    uint32_t m_capturedWidth = 0, m_capturedHeight = 0;
 };
