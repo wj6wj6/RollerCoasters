@@ -314,10 +314,6 @@ void main()
     float warm = max(-vExtra.y, 0.0);
     color += albedo * vec3(1.0, 0.62, 0.32) * warm * 1.6 * spill;        // lava, lanterns
     color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill;     // crystals, sea lanterns
-    // The sea pickles' warm light is bright beside them and gone a few
-    // blocks away (squared), so at night each lights the coral round it in
-    // its own reds and golds and leaves the sand between them dark.
-    float pickle = max(-vExtra.z, 0.0);
     // A sea pickle's light is brightest at its foot and gone a few blocks
     // away (a light that fell off gently lit the whole shallows alike, far
     // more than so small a light could), a cool white by it turning to the
@@ -325,14 +321,16 @@ void main()
     // a dull yellow-brown); only once it is dark (at dusk pools of light
     // looked like lamps lit too early).
     // (pickle is 0.62 to the power of how many levels under 13 the light
-    // is: 1 by three or four pickles, 0.62 by one or two)
-    float pickleNear = pow(pickle, 1.5);
-    float pickleWarm = min(pickle, 1.0);
-    // (rolled off near the pickle, so the sand by it is bright, not white)
-    float pickleLight = pickleNear * 2.4;
-    pickleLight /= 1.0 + 0.35 * pickleLight;
-    color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickleWarm * pickleWarm) *
-             pickleLight * spill * smoothstep(0.65, 0.95, dark);
+    // is: 1 by three or four pickles, 0.62 by one or two; skipped where
+    // there is none, which is almost everywhere)
+    float pickle = max(-vExtra.z, 0.0);
+    if (pickle > 0.0) {
+        // (rolled off near the pickle, so the sand by it is bright, not white)
+        float pickleLight = pickle * sqrt(pickle) * 2.4;
+        pickleLight /= 1.0 + 0.35 * pickleLight;
+        color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
+                 pickleLight * spill * smoothstep(0.65, 0.95, dark);
+    }
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
     if (uHeadlightOn != 0) {

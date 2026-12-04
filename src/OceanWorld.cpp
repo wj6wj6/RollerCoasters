@@ -1399,10 +1399,9 @@ void spreadSky(Grid &g)
 }
 
 // Part 2: crystals, lamps and glowing plants light their surroundings the
-// same way: crystals and lamps with a cool light, the sea pickles with a
-// warm one. At night a sea pickle on a coral head lights the coral round
-// it in its own reds and oranges, which show through the dark sea in warm
-// patches (the user's reference picture).
+// same way: crystals and lamps in the cool layer (glow), the sea pickles in
+// a layer of their own (warm), which the lighting shader colours as their
+// cool white-to-teal light, so it shows as the pickles' own light at night.
 void spreadGlow(Grid &g)
 {
     CellQueue<Cell> queue;
@@ -1435,9 +1434,7 @@ void spreadGlow(Grid &g)
                         g.glow[i] = 11;
                         queue.push_back(Cell{bx, j, bz});
                     }
-                    // (from 13: it reaches a few blocks further, so its light
-                    // fades out over the reef instead of stopping short)
-                    else if (plant == GLOW_BUD && g.warm[i] < 6)
+                    else if (plant == GLOW_BUD)
                     {
                         // more pickles, more light, but not in proportion:
                         // one or two 12, three or four 13 (twice as bright,
@@ -1446,8 +1443,12 @@ void spreadGlow(Grid &g)
                         // 6 to 15, four pickles burnt the sand white near by
                         // and lit it far off); as many as addSeaPickle() draws
                         static const unsigned char kPickleLight[4] = {12, 12, 13, 13};
-                        g.warm[i] = kPickleLight[hash(bx, bz * 13 + j, 433u) % 4u];
-                        warmQueue.push_back(Cell{bx, j, bz});
+                        const unsigned char level = kPickleLight[hash(bx, bz * 13 + j, 433u) % 4u];
+                        if (g.warm[i] < level)
+                        {
+                            g.warm[i] = level;
+                            warmQueue.push_back(Cell{bx, j, bz});
+                        }
                     }
                 }
             }
@@ -1617,7 +1618,7 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
                     count += 1.0f;
                 }
 
-            Vertex v;
+            Vertex &v = quad[c]; // (written in place: extra[2] is set below)
             v.pos[0] = static_cast<float>(bx + f.corner[c][0]) * kBlock;
             v.pos[1] = static_cast<float>(j + f.corner[c][1]) * kBlock;
             v.pos[2] = static_cast<float>(bz + f.corner[c][2]) * kBlock;
@@ -1635,7 +1636,6 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             warmth[c] = glowFactor(warm / count);
             coolSum += cool[c];
             warmSum += warmth[c];
-            quad[c] = v;
         }
         const int texture = (b == GRASS && f.normal[1] == 1) ? GRASS_TOP : b;
         for (int c = 0; c < 4; ++c)
@@ -1758,11 +1758,10 @@ void addSeaPickle(const Grid &g, int bx, int j, int bz, Batches &batches)
             out.push_back(v);
         }
     };
-    // (dimmer than a lamp: what shows at night is the coral their light
-    // falls on, not a cluster of bright green points)
-    // (faint, as a real sea pickle: brighter, it and the plants by it
-    // showed as white blobs, a lamp pasted on the sea bed)
-    const float body = 0.45f, sprout = 1.3f; // (bright enough to bloom: the light comes from them)
+    // The body glows faintly and the sprouts brightly, enough to bloom, so
+    // the light is seen to come from them; the sprouts are small, so even
+    // bright they don't read as white blobs on the sea bed.
+    const float body = 0.45f, sprout = 1.3f;
     for (int k = 0; k < count; ++k)
     {
         const Pickle &p = kClumps[count - 1][k];
