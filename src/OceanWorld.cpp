@@ -1478,7 +1478,7 @@ float blockLight(float cool, float warm)
 // How strongly a block or plant shines by itself.
 // Coral glows very softly, so the reef is just seen in its colours under
 // the night sky (by day the sun drowns it out); what shows it at night is
-// the warm light of the sea pickles among it.
+// the light of the sea pickles among it.
 float blockGlow(int block)
 {
     if (isCoral(block))

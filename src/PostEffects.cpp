@@ -940,7 +940,6 @@ const char *kWaterFragmentTail = R"GLSL(
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
-    float isDay = smoothstep(0.02, 0.25, uSunColor.g);
     if (uIsland == 0 && uNight > 0.0) {
         // At night the light of what is lit under the sea (the coral round
         // the sea pickles, crystals, lanterns) spreads in the water on its
@@ -982,6 +981,7 @@ const char *kWaterFragmentTail = R"GLSL(
     // (a GGX lobe, rougher with distance, so the glint is one silky,
     // cohesive patch with soft tails, from #81)
     float nl = max(dot(N, Ls), 0.0);
+    float isDay = smoothstep(0.02, 0.25, uSunColor.g);
     float rough = mix(0.028, 0.068, smoothstep(14.0, 140.0, dist)) + low * 0.028;
     float spec = (waterGgx(nh, rough) * mix(0.035, 0.11, isDay) +
                   pow(nh, mix(68.0, 38.0, low)) * mix(0.10, 0.36, isDay)) * nl;
@@ -1568,7 +1568,9 @@ void main()
 // The view under the sea, a quarter of its size, for the glow that spreads
 // in the water at night (uMurk): only what lies under the surface, so the
 // lights over it (the trestles' lanterns, the train) do not spread onto the
-// water round them. Four taps a texel, each kept or dropped by its depth.
+// water round them. Each of the sixteen pixels a texel covers is read at its
+// centre and kept or dropped by its own depth (reading the colour between
+// pixels mixed in a lit pixel over the water that the depth test never saw).
 const char *kMurkFragment = R"GLSL(
 varying vec2 vUv;
 uniform sampler2D uSrc;
@@ -1579,14 +1581,16 @@ uniform float uWaterLevel;
 uniform vec2 uTexel; // one pixel of the full-size view
 void main()
 {
+    vec2 corner = floor(vUv / uTexel - 2.0);
     vec3 c = vec3(0.0);
-    for (int k = 0; k < 4; ++k) {
-        vec2 uv = vUv + vec2(k == 0 || k == 2 ? -1.0 : 1.0, k < 2 ? -1.0 : 1.0) * uTexel;
-        vec4 p = uInvProj * vec4(vec3(uv, texture2D(uDepth, uv).r) * 2.0 - 1.0, 1.0);
-        float y = dot(uWorldY, vec4(p.xyz / p.w, 1.0));
-        c += texture2D(uSrc, uv).rgb * step(y, uWaterLevel);
-    }
-    gl_FragColor = vec4(c * 0.25, 1.0);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) {
+            vec2 uv = (corner + vec2(float(i), float(j)) + 0.5) * uTexel;
+            vec4 p = uInvProj * vec4(vec3(uv, texture2D(uDepth, uv).r) * 2.0 - 1.0, 1.0);
+            float y = dot(uWorldY, vec4(p.xyz / p.w, 1.0));
+            c += texture2D(uSrc, uv).rgb * step(y, uWaterLevel);
+        }
+    gl_FragColor = vec4(c / 16.0, 1.0);
 }
 )GLSL";
 

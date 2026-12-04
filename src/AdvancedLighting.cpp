@@ -122,6 +122,7 @@ uniform vec3 uBlockLightColor; // glow cast by crystals
 uniform float uWetness;        // 0 dry, 1 soaked by rain
 uniform int uTranslucent;      // 1 while the see-through water and glass are drawn
 uniform float uDaylight;       // 1 in full day, 0 at night
+uniform float uNight;          // 1 once the dusk has faded, whatever the weather
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -319,7 +320,9 @@ void main()
     // more than so small a light could), a cool white by it turning to the
     // sea's blue-green further out (a warm core muddied the cyan sand into
     // a dull yellow-brown); only once it is dark (at dusk pools of light
-    // looked like lamps lit too early).
+    // looked like lamps lit too early): in the open once the dusk has faded
+    // (uNight, not the lamps' daylight, which falls before sunset and in the
+    // rain), in caves and under cover at any hour.
     // (pickle is 0.62 to the power of how many levels under 13 the light
     // is: 1 by three or four pickles, 0.62 by one or two; skipped where
     // there is none, which is almost everywhere)
@@ -329,7 +332,7 @@ void main()
         float pickleLight = pickle * sqrt(pickle) * 2.4;
         pickleLight /= 1.0 + 0.35 * pickleLight;
         color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
-                 pickleLight * spill * smoothstep(0.65, 0.95, dark);
+                 pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - uNight) * vExtra.w);
     }
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
@@ -666,6 +669,7 @@ bool AdvancedLighting::init()
     m_locWetness = glGetUniformLocation(m_program, "uWetness");
     m_locTranslucent = glGetUniformLocation(m_program, "uTranslucent");
     m_locDaylight = glGetUniformLocation(m_program, "uDaylight");
+    m_locNight = glGetUniformLocation(m_program, "uNight");
 
     // Textured drawing code (glBindTexture on unit 0) keeps working through the
     // shader. Untextured code leaves the default texture object 0 bound, so
@@ -1044,6 +1048,7 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform1f(m_locWetness, clamp01(frame.wetness));
     glUniform1i(m_locTranslucent, 0);
     glUniform1f(m_locDaylight, m_daylight);
+    glUniform1f(m_locNight, m_sky.night);
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(m_locBlockLightColor, 1, crystalLight);
