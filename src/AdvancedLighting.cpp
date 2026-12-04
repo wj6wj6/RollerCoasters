@@ -262,10 +262,7 @@ void main()
         submerge = smoothstep(0.0, 0.9, depth);
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
-        // (plants' blades face every way: they get most of it, so the coral
-        // and the sea grass take the light and shade of the bed they stand
-        // on instead of standing flat over it)
-        float upWeight = foliage ? 0.75 : mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
+        float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
         // (by day only: the moon is too faint to draw bright caustics, and
         // with them the shallows at night glowed turquoise as if lit)
         // Far off a pixel covers several of the thin lines: blur them (and
@@ -277,11 +274,12 @@ void main()
         float footprint = length(cameraPos - vWorldPos) * 0.0018 / (1.0 + depth * 0.035);
         float soften = max(footprint - 0.04, 0.0) * 2.2;
         // (worked out only where it shows: it sums many waves several times,
-        // and is 1 anyway far off, soften past 1.4, or where the sun is
-        // shadowed)
+        // and is 1 anyway far off, soften past 1.4, where the sun is
+        // shadowed, or on a face turned away from it, which the sun does
+        // not light)
         float causticWeight = upWeight * skyOpen * submerge * uDaylight;
         vec3 caustic = vec3(1.0);
-        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001)
+        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001 && dot(n, lightVec) > 0.0)
             caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, soften), causticWeight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night

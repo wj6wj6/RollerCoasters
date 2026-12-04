@@ -144,10 +144,32 @@ float waveHash(float i, float s)
 // shorter than `shortest` are left out (the caustics deep down, which the
 // finest ones cannot focus). The water's surface and the caustics on the
 // sea bed both use these, so the light below comes from the waves above.
+vec2 oceanDetailWarp(vec2 p, float t)
+{
+    return p + vec2(sin(p.y * 0.023 + t * 0.17) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.13) * 2.4,
+                    cos(p.x * 0.021 - t * 0.15) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.11) * 2.4);
+}
+
+// Heading of wave i. (golden-ratio steps with a little jitter: random
+// headings bunched up and drew the caustics into parallel streaks)
+vec2 oceanDetailDir(float fi)
+{
+    float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
+    float angle = 0.4 + (0.6 + 1.8 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
+    return vec2(cos(angle), sin(angle));
+}
+
+// How high wave i runs at p: 0.35 in its calm stretches, 1.35 in its groups.
+float oceanDetailGroup(vec2 p, vec2 dir, vec2 phase, float t)
+{
+    vec2 across = vec2(-dir.y, dir.x);
+    return 0.35 + 0.5 + 0.5 * sin(dot(p, across) * 0.031 + phase.x - t * 0.1) *
+                             sin(dot(p, dir) * 0.019 + phase.y + t * 0.07);
+}
+
 vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
 {
-    vec2 q = p + vec2(sin(p.y * 0.023 + t * 0.17) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.13) * 2.4,
-                      cos(p.x * 0.021 - t * 0.15) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.11) * 2.4);
+    vec2 q = oceanDetailWarp(p, t);
     vec2 g = vec2(0.0);
     float freq = 0.72;
     float amp = 0.13;
@@ -158,24 +180,63 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
                     clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
         if (lod <= 0.001)
             break;
-        // (golden-ratio steps with a little jitter: random headings bunched
-        // up and drew the caustics into parallel streaks)
-        float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
-        float angle = 0.4 + (0.6 + 1.8 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
-        vec2 dir = vec2(cos(angle), sin(angle));
+        vec2 dir = oceanDetailDir(fi);
         float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
         float x = dot(dir, q) * freq - t * speed + waveHash(fi, 2.0) * 6.2831853;
         float slope1d = exp(sin(x) - 1.0) * cos(x);
         // each wave pushes the shorter ones along: sharper chop
         q -= dir * (slope1d * (0.55 / freq));
-        vec2 across = vec2(-dir.y, dir.x);
-        float group = 0.5 + 0.5 * sin(dot(p, across) * 0.031 + waveHash(fi, 3.0) * 6.28 - t * 0.1) *
-                                sin(dot(p, dir) * 0.019 + waveHash(fi, 4.0) * 6.28 + t * 0.07);
-        g += dir * (slope1d * amp * lod * (0.35 + group));
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        g += dir * (slope1d * amp * lod * oceanDetailGroup(p, dir, phase, t));
         freq *= 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
         amp *= 0.89;
     }
     return g;
+}
+
+// The same waves (close by, dist 0) at p and a little way e along x and z,
+// for the caustics' curvature: one pass over the waves for all three
+// points, each wave's heading, speed and phase worked out once.
+void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, out vec2 gx,
+                       out vec2 gz)
+{
+    vec2 px = p + vec2(e, 0.0);
+    vec2 pz = p + vec2(0.0, e);
+    vec2 q0 = oceanDetailWarp(p, t);
+    vec2 qx = oceanDetailWarp(px, t);
+    vec2 qz = oceanDetailWarp(pz, t);
+    g0 = vec2(0.0);
+    gx = vec2(0.0);
+    gz = vec2(0.0);
+    float freq = 0.72;
+    float amp = 0.13;
+    for (int i = 0; i < 20; ++i) {
+        float fi = float(i);
+        float len = 6.2831853 / freq;
+        float lod = clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = oceanDetailDir(fi);
+        float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+        float ph = waveHash(fi, 2.0) * 6.2831853 - t * speed;
+        float x0 = dot(dir, q0) * freq + ph;
+        float xx = dot(dir, qx) * freq + ph;
+        float xz = dot(dir, qz) * freq + ph;
+        float s0 = exp(sin(x0) - 1.0) * cos(x0);
+        float sx = exp(sin(xx) - 1.0) * cos(xx);
+        float sz = exp(sin(xz) - 1.0) * cos(xz);
+        float push = 0.55 / freq;
+        q0 -= dir * (s0 * push);
+        qx -= dir * (sx * push);
+        qz -= dir * (sz * push);
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        float a = amp * lod;
+        g0 += dir * (s0 * a * oceanDetailGroup(p, dir, phase, t));
+        gx += dir * (sx * a * oceanDetailGroup(px, dir, phase, t));
+        gz += dir * (sz * a * oceanDetailGroup(pz, dir, phase, t));
+        freq *= 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
+        amp *= 0.89;
+    }
 }
 )GLSL";
 
@@ -253,9 +314,8 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     float lever = down / lr.y * 0.25 * mix(2.0, 1.5, smoothstep(4.0, 35.0, down)) *
                   mix(0.6, 1.25, focus);
     const float e = 0.04;
-    vec2 g0 = oceanDetailSlope(s, t, 0.0, shortest);
-    vec2 gx = oceanDetailSlope(s + vec2(e, 0.0), t, 0.0, shortest);
-    vec2 gz = oceanDetailSlope(s + vec2(0.0, e), t, 0.0, shortest);
+    vec2 g0, gx, gz;
+    oceanDetailSlope3(s, t, shortest, e, g0, gx, gz);
     vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
              swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
 
@@ -281,9 +341,9 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // (patchy, as real caustics are: where the waves overhead happen to
     // line up they focus sharply, elsewhere the net is faint; an even net
     // over the whole bed read as a texture laid on it)
-    float patch = opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02)) * 0.65 +
+    float patchiness = opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02)) * 0.65 +
                   opticsValueNoise(s * 0.13 + vec2(-t * 0.05, t * 0.04) + 5.3) * 0.35;
-    strength *= mix(0.4, 1.0, smoothstep(0.25, 0.7, patch));
+    strength *= mix(0.4, 1.0, smoothstep(0.25, 0.7, patchiness));
     return mix(vec3(1.0), rgb, strength * 0.8); // (a light on the bed, not paint on it)
 }
 
