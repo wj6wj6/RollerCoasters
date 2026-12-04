@@ -18,107 +18,7 @@
 #include <cstddef>
 #include <cstring>
 
-namespace
-{
-std::string failed(const char *call, VkResult result)
-{
-    return std::string(call) + " failed (VkResult " + std::to_string(result) + ")";
-}
-
-VkShaderModule makeModule(VkDevice device, const uint32_t *code, size_t bytes)
-{
-    VkShaderModuleCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    info.codeSize = bytes;
-    info.pCode = code;
-    VkShaderModule module = VK_NULL_HANDLE;
-    if (vkCreateShaderModule(device, &info, nullptr, &module) != VK_SUCCESS)
-        return VK_NULL_HANDLE;
-    return module;
-}
-
-void imageBarrier(VkCommandBuffer commands, VkImage image, uint32_t levels, VkImageLayout from,
-                  VkImageLayout to, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
-                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
-{
-    VkImageMemoryBarrier2 b{};
-    b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-    b.srcStageMask = srcStage;
-    b.srcAccessMask = srcAccess;
-    b.dstStageMask = dstStage;
-    b.dstAccessMask = dstAccess;
-    b.oldLayout = from;
-    b.newLayout = to;
-    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image = image;
-    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1};
-    VkDependencyInfo dependency{};
-    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &b;
-    vkCmdPipelineBarrier2(commands, &dependency);
-}
-
-// A buffer on the card (DEVICE_LOCAL, fastest for the card to read, maybe
-// not reachable from the processor at all) filled from `data` through a
-// staging buffer the processor can write. The copy is followed by a
-// barrier: the card's copy writes made visible to the stage that reads
-// the buffer later (`readStage`/`readAccess`), even though runNow waits
-// for the copy to finish; waiting on the processor's side alone does not
-// order the card's memory for later work.
-bool deviceBuffer(VulkanRenderer &renderer, const void *data, VkDeviceSize bytes,
-                  VkBufferUsageFlags usage, VkPipelineStageFlags2 readStage,
-                  VkAccessFlags2 readAccess, VkBuffer &buffer, VkDeviceMemory &memory,
-                  std::string &error)
-{
-    const VkDevice device = renderer.device();
-    VkBuffer staging = VK_NULL_HANDLE;
-    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
-    if (!renderer.makeBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                             staging, stagingMemory, error))
-        return false;
-    void *mapped = nullptr;
-    const VkResult mapResult = vkMapMemory(device, stagingMemory, 0, bytes, 0, &mapped);
-    bool ok = mapResult == VK_SUCCESS;
-    if (!ok)
-        error = failed("vkMapMemory", mapResult);
-    if (ok)
-    {
-        std::memcpy(mapped, data, static_cast<size_t>(bytes));
-        vkUnmapMemory(device, stagingMemory);
-        ok = renderer.makeBuffer(bytes, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, buffer, memory, error);
-    }
-    if (ok)
-        ok = renderer.runNow(
-            [&](VkCommandBuffer commands) {
-                VkBufferCopy region{0, 0, bytes};
-                vkCmdCopyBuffer(commands, staging, buffer, 1, &region);
-                VkBufferMemoryBarrier2 b{};
-                b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-                b.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-                b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                b.dstStageMask = readStage;
-                b.dstAccessMask = readAccess;
-                b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                b.buffer = buffer;
-                b.size = VK_WHOLE_SIZE;
-                VkDependencyInfo dependency{};
-                dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-                dependency.bufferMemoryBarrierCount = 1;
-                dependency.pBufferMemoryBarriers = &b;
-                vkCmdPipelineBarrier2(commands, &dependency);
-            },
-            error);
-    vkDestroyBuffer(device, staging, nullptr);
-    vkFreeMemory(device, stagingMemory, nullptr);
-    return ok;
-}
-} // namespace
+using namespace VulkanResources;
 
 VulkanTerrain::~VulkanTerrain()
 {
@@ -145,131 +45,19 @@ bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error)
 //========================================================================
 bool VulkanTerrain::makeTextures(std::string &error)
 {
-    // Every texture's every level, one after another in one staging buffer.
-    struct Level
-    {
-        int texture, level, size;
-        VkDeviceSize offset;
-    };
-    std::vector<Level> levels;
-    std::vector<unsigned char> bytes;
-    std::vector<int> levelCounts(LandTextures::TEXTURE_COUNT, 0);
-    std::vector<uint32_t> sides(LandTextures::TEXTURE_COUNT, 0);
+    std::vector<Picture> pictures(LandTextures::TEXTURE_COUNT);
     for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
     {
-        const std::vector<PixelArt::Image> mips = PixelArt::mipmaps(LandTextures::make(t));
-        int size = PixelArt::sizeOf(mips[0]);
-        sides[static_cast<size_t>(t)] = static_cast<uint32_t>(size);
-        for (size_t l = 0; l < mips.size(); ++l, size /= 2)
-        {
-            levels.push_back({t, static_cast<int>(l), size, bytes.size()});
-            bytes.insert(bytes.end(), mips[l].begin(), mips[l].end());
-        }
-        levelCounts[static_cast<size_t>(t)] = static_cast<int>(mips.size());
+        Picture &picture = pictures[static_cast<size_t>(t)];
+        picture.levels = PixelArt::mipmaps(LandTextures::make(t));
+        picture.width = picture.height = static_cast<uint32_t>(PixelArt::sizeOf(picture.levels[0]));
     }
-
-    VkBuffer staging = VK_NULL_HANDLE;
-    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
-    if (!m_renderer->makeBuffer(bytes.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                staging, stagingMemory, error))
-        return false;
-    void *mapped = nullptr;
-    VkResult result = vkMapMemory(m_device, stagingMemory, 0, bytes.size(), 0, &mapped);
-    if (result == VK_SUCCESS)
-    {
-        std::memcpy(mapped, bytes.data(), bytes.size());
-        vkUnmapMemory(m_device, stagingMemory);
-    }
-    else
-        error = failed("vkMapMemory", result);
-
-    // The images, each with as many levels as its mipmaps.
-    m_textures.resize(LandTextures::TEXTURE_COUNT);
-    for (int t = 0; t < LandTextures::TEXTURE_COUNT && result == VK_SUCCESS; ++t)
-    {
-        Texture &texture = m_textures[static_cast<size_t>(t)];
-        const uint32_t side = sides[static_cast<size_t>(t)];
-        const uint32_t mipLevels = static_cast<uint32_t>(levelCounts[static_cast<size_t>(t)]);
-        VkImageCreateInfo image{};
-        image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        image.imageType = VK_IMAGE_TYPE_2D;
-        image.format = VK_FORMAT_R8G8B8A8_UNORM; // GL_RGBA, the bytes as they are
-        image.extent = {side, side, 1};
-        image.mipLevels = mipLevels;
-        image.arrayLayers = 1;
-        image.samples = VK_SAMPLE_COUNT_1_BIT;
-        image.tiling = VK_IMAGE_TILING_OPTIMAL;
-        image.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        result = vkCreateImage(m_device, &image, nullptr, &texture.image);
-        if (result != VK_SUCCESS)
-            break;
-        VkMemoryRequirements needs{};
-        vkGetImageMemoryRequirements(m_device, texture.image, &needs);
-        VkMemoryAllocateInfo allocate{};
-        allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        allocate.allocationSize = needs.size;
-        allocate.memoryTypeIndex =
-            m_renderer->memoryType(needs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        result = allocate.memoryTypeIndex == UINT32_MAX
-                     ? VK_ERROR_FEATURE_NOT_PRESENT
-                     : vkAllocateMemory(m_device, &allocate, nullptr, &texture.memory);
-        if (result == VK_SUCCESS)
-            result = vkBindImageMemory(m_device, texture.image, texture.memory, 0);
-        if (result != VK_SUCCESS)
-            break;
-        VkImageViewCreateInfo view{};
-        view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        view.image = texture.image;
-        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        view.format = VK_FORMAT_R8G8B8A8_UNORM;
-        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, 1};
-        result = vkCreateImageView(m_device, &view, nullptr, &texture.view);
-    }
-    if (result != VK_SUCCESS && error.empty())
-        error = failed("texture (vkCreateImage / vkAllocateMemory / vkCreateImageView)", result);
-
-    // One submission copies every level of every texture: each image to
-    // TRANSFER_DST, the copies, then each to SHADER_READ_ONLY for the
-    // fragment shader (step 4's two barriers, for all the levels at once).
-    if (result == VK_SUCCESS &&
-        !m_renderer->runNow(
-            [&](VkCommandBuffer commands) {
-                for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
-                    imageBarrier(commands, m_textures[static_cast<size_t>(t)].image,
-                                 static_cast<uint32_t>(levelCounts[static_cast<size_t>(t)]),
-                                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                 VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COPY_BIT,
-                                 VK_ACCESS_2_TRANSFER_WRITE_BIT);
-                for (const Level &level : levels)
-                {
-                    VkBufferImageCopy region{};
-                    region.bufferOffset = level.offset;
-                    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,
-                                               static_cast<uint32_t>(level.level), 0, 1};
-                    region.imageExtent = {static_cast<uint32_t>(level.size),
-                                          static_cast<uint32_t>(level.size), 1};
-                    vkCmdCopyBufferToImage(commands, staging,
-                                           m_textures[static_cast<size_t>(level.texture)].image,
-                                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-                }
-                for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
-                    imageBarrier(commands, m_textures[static_cast<size_t>(t)].image,
-                                 static_cast<uint32_t>(levelCounts[static_cast<size_t>(t)]),
-                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-            },
-            error))
-        result = VK_ERROR_UNKNOWN;
-    vkDestroyBuffer(m_device, staging, nullptr);
-    vkFreeMemory(m_device, stagingMemory, nullptr);
-    if (result != VK_SUCCESS)
+    std::vector<Image> images;
+    const bool uploaded = uploadImages(*m_renderer, pictures, images, error);
+    m_textures.resize(images.size());
+    for (size_t t = 0; t < images.size(); ++t)
+        m_textures[t].image = images[t];
+    if (!uploaded)
         return false;
 
     // PixelArt::uploadInto's filtering: nearest up close (crisp pixels),
@@ -288,7 +76,7 @@ bool VulkanTerrain::makeTextures(std::string &error)
                                                  : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
         info.maxLod = VK_LOD_CLAMP_NONE; // as many levels as the image has
-        result = vkCreateSampler(m_device, &info, nullptr, sampler);
+        const VkResult result = vkCreateSampler(m_device, &info, nullptr, sampler);
         if (result != VK_SUCCESS)
         {
             error = failed("vkCreateSampler", result);
@@ -395,7 +183,7 @@ bool VulkanTerrain::makeLayouts(std::string &error)
         }
         VkDescriptorImageInfo image{};
         image.sampler = LandTextures::repeatsVertically(static_cast<int>(t)) ? m_repeat : m_clampT;
-        image.imageView = picture.view;
+        image.imageView = picture.image.view;
         image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkWriteDescriptorSet write{};
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -639,17 +427,7 @@ void VulkanTerrain::dropWorld()
 void VulkanTerrain::set(const float glViewProjection[16], const BlockMesh::Lights &lights)
 {
     std::memcpy(m_glViewProjection, glViewProjection, sizeof(m_glViewProjection));
-    vulkanFromOpenGL(glViewProjection, m_next.viewProjection);
-    for (int k = 0; k < 3; ++k)
-    {
-        m_next.ambient[k] = lights.ambient[k];
-        for (int i = 0; i < 3; ++i)
-        {
-            m_next.lightDirection[i][k] = lights.direction[i][k];
-            m_next.lightDiffuse[i][k] = lights.diffuse[i][k];
-        }
-    }
-    m_next.ambient[3] = lights.on ? 1.0f : 0.0f;
+    m_next = frameData(glViewProjection, lights);
 }
 
 void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
@@ -758,12 +536,7 @@ void VulkanTerrain::stop()
             vkDestroySampler(m_device, sampler, nullptr);
     for (Texture &texture : m_textures)
     {
-        if (texture.view != VK_NULL_HANDLE)
-            vkDestroyImageView(m_device, texture.view, nullptr);
-        if (texture.image != VK_NULL_HANDLE)
-            vkDestroyImage(m_device, texture.image, nullptr);
-        if (texture.memory != VK_NULL_HANDLE)
-            vkFreeMemory(m_device, texture.memory, nullptr);
+        destroyImage(m_device, texture.image);
     }
     m_textures.clear();
     m_pipeline = VK_NULL_HANDLE;

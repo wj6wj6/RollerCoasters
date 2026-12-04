@@ -9,9 +9,13 @@
 #include "BlockMesh.h"
 #include "LandWorld.h"
 #include "MatrixMath.h"
+#include "OceanWorld.h"
+#include "TrackRenderer.H"
+#include "TrainModel.h"
 #include "Ui/PixelFont.h"
 #include "Utilities/GlfwInput.H"
 #include "VulkanGui.h"
+#include "VulkanRide.h"
 #include "VulkanTerrain.h"
 #include "WorldShape.h"
 
@@ -38,6 +42,11 @@ const char *const kGpuWorkNames[] = {"0 ms", "4 ms", "8 ms", "16 ms"};
 const int kGpuWorkSteps = 4;
 
 const double kTurnSeconds = 120.0; // the camera goes once round the island in this long
+// The Grand Tour's speed in the program: 1.8 units a step, 30 steps a
+// second (TrainWindow::advanceTrain), along the track's length.
+const float kRideSpeed = 1.8f * 30.0f;
+const float kTrainFieldOfView = 70.0f; // TrainView's
+const TrackSplineType kRideSpline = TRACK_SPLINE_BSPLINE;
 
 struct Window
 {
@@ -47,9 +56,15 @@ struct Window
     std::vector<LandWorld::PackedChunk> packed;
     bool islandDone = false;  // on the card, or given up on (islandStatus says why)
     std::string islandStatus; // "Building the island 40%", or why there is none
-    VulkanGui gui;            // draws `screen` with Vulkan (step 4)
-    ui::Gui screen;           // the settings screen, laid out each frame
-    GlfwInput input;          // GLFW's mouse events as the Gui takes them
+    VulkanRide ride;          // the track and the train (step 6)
+    CTrack track;             // the Grand Tour's
+    TrackArcTable arcs;       // how far along it the train is -> its parameter
+    float travelled = 0.0f;   // ... this far
+    std::vector<TrainModel::Part> parts;
+    std::string rideStatus; // why there is no ride, if there is none
+    VulkanGui gui;          // draws `screen` with Vulkan (step 4)
+    ui::Gui screen;         // the settings screen, laid out each frame
+    GlfwInput input;        // GLFW's mouse events as the Gui takes them
     bool escape = false;
     // The keys' and buttons' settings (see VulkanPreview.h)
     int framesInFlight = 2;
@@ -58,7 +73,9 @@ struct Window
     int clears = 0; // extra clears now, tuned towards gpuWorkMs
     bool vsync = true;
     bool showInterface = true;
-    bool changed = false; // a setting changed: the renderer takes it before the next frame
+    bool trainCamera = false; // T: riding along, else circling the island
+    bool showRide = true;     // R: the track and the train
+    bool changed = false;     // a setting changed: the renderer takes it before the next frame
     // The numbers the title and the screen show, every kTitleSeconds.
     std::vector<std::string> stats;
 };
@@ -105,6 +122,12 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
     case GLFW_KEY_V:
         window.vsync = !window.vsync;
         break;
+    case GLFW_KEY_T: // the camera, the renderer needs nothing new
+        window.trainCamera = !window.trainCamera;
+        return;
+    case GLFW_KEY_R:
+        window.showRide = !window.showRide;
+        return;
     default:
         return;
     }
@@ -169,7 +192,7 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
 
     const int w = 150, h = 20, gap = 4;
     const int left = gui.width() / 2 - w - gap / 2, right = gui.width() / 2 + gap / 2;
-    const int top = gui.height() - 3 * (h + gap) - 4;
+    const int top = gui.height() - 4 * (h + gap) - 4;
     const std::vector<std::string> inFlight = {"1", "2", "3"};
     int inFlightIndex = window.framesInFlight - 1;
     if (gui.cycle({left, top, w, h}, "Frames in Flight", inFlight, inFlightIndex))
@@ -186,8 +209,68 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
     int step = gpuWorkStep(window.gpuWorkMs);
     if (gui.cycle({right, top + h + gap, w, h}, "GPU Work", gpuWork, step))
         window.gpuWorkMs = kGpuWorkMs[step];
-    if (gui.button({gui.width() / 2 - w / 2, top + 2 * (h + gap), w, h}, "Back to OpenGL"))
+    const std::vector<std::string> cameras = {"Orbit", "Train"};
+    int camera = window.trainCamera ? 1 : 0;
+    if (gui.cycle({left, top + 2 * (h + gap), w, h}, "Camera", cameras, camera))
+        window.trainCamera = camera == 1;
+    gui.toggle({right, top + 2 * (h + gap), w, h}, "Ride", window.showRide);
+    if (gui.button({gui.width() / 2 - w / 2, top + 3 * (h + gap), w, h}, "Back to OpenGL"))
         window.escape = true;
+}
+
+// How far along the track (its arc length from u = 0) parameter u is.
+float distanceAt(const TrackArcTable &arcs, float u)
+{
+    const std::vector<TrackArcSample> &samples = arcs.samples();
+    for (size_t i = 1; i < samples.size(); ++i)
+        if (samples[i].u >= u)
+        {
+            const TrackArcSample &a = samples[i - 1], &b = samples[i];
+            const float t = b.u > a.u ? (u - a.u) / (b.u - a.u) : 0.0f;
+            return a.distance + t * (b.distance - a.distance);
+        }
+    return 0.0f;
+}
+
+// The Grand Tour, as its button in the program sets it: its points, the
+// B-spline, the train where the ride comes ashore. The track's mesh onto
+// the card; false only when VulkanRide cannot start (a track that cannot
+// go onto the card leaves rideStatus saying why).
+bool startRide(Window &window, std::string &error)
+{
+    if (!window.ride.start(window.renderer, error))
+        return false;
+    const std::vector<float> xyz = OceanWorld::demoTrack();
+    window.track.points.clear();
+    for (size_t i = 0; i + 2 < xyz.size(); i += 3)
+        window.track.points.push_back(ControlPoint(Pnt3f(xyz[i], xyz[i + 1], xyz[i + 2])));
+    TrackMesh mesh;
+    mesh.update(window.track, kRideSpline);
+    std::string trackError;
+    if (!window.ride.setTrack(mesh, trackError))
+        window.rideStatus = "No track: " + trackError;
+    window.arcs.build(window.track, kRideSpline, 64);
+    window.travelled = distanceAt(window.arcs, static_cast<float>(OceanWorld::landStart()) - 1.3f);
+    return true;
+}
+
+// The camera riding the train, as TrainView's Train camera: above the
+// front of the first cart, looking along the track, tipped down a little.
+void trainCamera(const CTrack &track, float aspect, float viewProjection[16])
+{
+    const Pnt3f position = track.evaluatePosition(track.trainU, kRideSpline);
+    const Pnt3f forward = track.evaluateTangent(track.trainU, kRideSpline);
+    Pnt3f side, up;
+    makeTrackFrame(forward, side, up);
+    const Pnt3f eye = position + up * 3.0f + forward * 3.0f;
+    const Pnt3f target = eye + forward * 15.0f + up * -3.6f;
+    const float from[3] = {eye.x, eye.y, eye.z};
+    const float at[3] = {target.x, target.y, target.z};
+    const float riderUp[3] = {up.x, up.y, up.z};
+    float projection[16], view[16];
+    perspective(kTrainFieldOfView, aspect, 0.5f, 3000.0f, projection);
+    lookAt(from, at, riderUp, view);
+    multiply(projection, view, viewProjection);
 }
 } // namespace
 
@@ -257,6 +340,7 @@ Result run(const Settings &settings)
     window.gpuWorkMs = settings.gpuWorkMs;
     window.showInterface = settings.showInterface;
     window.vsync = settings.vsync;
+    window.trainCamera = settings.trainCamera;
     window.renderer.setFramesInFlight(window.framesInFlight);
     window.renderer.setVsync(window.vsync);
     glfwSetWindowUserPointer(glfwWindow, &window);
@@ -274,7 +358,8 @@ Result run(const Settings &settings)
     double runStart = glfwGetTime();
     if (window.renderer.start(glfwWindow, result.error) &&
         window.gui.start(window.renderer, result.error) &&
-        (!settings.island || window.terrain.start(window.renderer, result.error)))
+        (!settings.island || window.terrain.start(window.renderer, result.error)) &&
+        (!settings.ride || startRide(window, result.error)))
     {
         result.end = End::Closed;
         const double start = glfwGetTime();
@@ -286,6 +371,7 @@ Result run(const Settings &settings)
         int gpuCount = 0;
         int drawn = 0;
         double halfAt = start; // when the second half of `frames` began
+        double lastNow = start;
         while (!glfwWindowShouldClose(glfwWindow))
         {
             glfwPollEvents();
@@ -346,7 +432,26 @@ Result run(const Settings &settings)
                     window.islandStatus = text;
                 }
             }
-            if (window.terrain.uploaded())
+            // The train goes on by how long the last frame took (not more
+            // than a quarter of a second: a dragged window, a breakpoint).
+            const float aspect =
+                pixelHeight > 0 ? static_cast<float>(pixelWidth) / pixelHeight : 1.0f;
+            const float dt = static_cast<float>(std::clamp(now - lastNow, 0.0, 0.25));
+            lastNow = now;
+            const bool riding = settings.ride && window.track.points.size() >= 4;
+            if (riding)
+            {
+                const float length = window.arcs.totalLength();
+                window.travelled = std::fmod(window.travelled + kRideSpeed * dt, length);
+                window.track.trainU = window.arcs.parameterAtDistance(window.travelled);
+                TrainModel::parts(window.track, kRideSpline, static_cast<float>(now - start),
+                                  window.parts);
+                window.ride.setTrain(window.parts);
+            }
+            float viewProjection[16];
+            if (riding && window.trainCamera)
+                trainCamera(window.track, aspect, viewProjection);
+            else
             {
                 // Round the island like the block game's title screen: from
                 // above its shore, looking at its middle (the Top view's).
@@ -360,22 +465,24 @@ Result run(const Settings &settings)
                 const float eye[3] = {middle + 0.8f * span * std::cos(turn), 0.3f * span,
                                       -middle + 0.8f * span * std::sin(turn)};
                 const float up[3] = {0.0f, 1.0f, 0.0f};
-                float projection[16], view[16], viewProjection[16];
-                perspective(60.0f,
-                            pixelHeight > 0 ? static_cast<float>(pixelWidth) / pixelHeight : 1.0f,
-                            1.0f, 4.0f * span, projection);
+                float projection[16], view[16];
+                perspective(60.0f, aspect, 1.0f, 4.0f * span, projection);
                 lookAt(eye, centre, up, view);
                 multiply(projection, view, viewProjection);
-                window.terrain.set(viewProjection, BlockMesh::basicLights(false));
             }
+            if (window.terrain.uploaded())
+                window.terrain.set(viewProjection, BlockMesh::basicLights(false));
+            window.ride.set(viewProjection, BlockMesh::basicLights(false));
             layOut(window, pixelWidth, pixelHeight);
             window.gui.set(window.screen);
             if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame &&
                 (!settings.island || window.islandDone))
                 window.renderer.captureNext();
-            // the island first, then the interface over it
+            // the island first, the ride in it (the depth buffer sorts them
+            // out), then the interface over both
+            VulkanRenderer::Overlay *ride = riding && window.showRide ? &window.ride : nullptr;
             if (!window.renderer.drawFrame(rgba, result.error, work,
-                                           {&window.terrain, &window.gui}))
+                                           {&window.terrain, ride, &window.gui}))
             {
                 result.end = End::Failed;
                 break;
@@ -387,6 +494,9 @@ Result run(const Settings &settings)
             result.interfaceVertices = window.gui.lastVertexCount();
             result.chunksDrawn = window.terrain.chunksDrawn();
             result.terrainDraws = window.terrain.drawCalls();
+            result.rideDraws = ride ? window.ride.drawCalls() : 0;
+            result.trainParts = ride ? static_cast<int>(window.parts.size()) : 0;
+            result.rideError = window.rideStatus;
             result.islandError = window.islandDone ? window.islandStatus : std::string();
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
@@ -428,7 +538,7 @@ Result run(const Settings &settings)
                 // Where a frame's time goes: the processor's made-up work, the
                 // card's time, and the processor waiting for the card (fence)
                 // and for the screen (acquire).
-                char line[5][160];
+                char line[6][160];
                 // (the very first frame has nothing to average yet)
                 char fpsText[16] = "-- fps";
                 if (seconds >= kTitleSeconds / 2)
@@ -441,14 +551,25 @@ Result run(const Settings &settings)
                 std::snprintf(line[2], sizeof(line[2]),
                               "%s  waited: fence %.1f ms  acquire %.1f ms", gpu,
                               fenceSum * perFrame, acquireSum * perFrame);
-                std::snprintf(line[3], sizeof(line[3]), "%s  1-3 C G V, F1, Esc: OpenGL",
+                std::snprintf(line[3], sizeof(line[3]), "%s  1-3 C G V T R, F1, Esc: OpenGL",
                               info.gpu.c_str());
                 std::snprintf(line[4], sizeof(line[4]),
                               "island: %d of %d chunks, %d draws, %.0f MB of vertices",
                               window.terrain.chunksDrawn(), window.terrain.chunkCount(),
                               window.terrain.drawCalls(),
                               static_cast<double>(window.terrain.vertexBytes()) / (1 << 20));
-                window.stats.assign(line, line + (window.terrain.uploaded() ? 5 : 4));
+                std::vector<std::string> stats(line, line + 4);
+                if (window.terrain.uploaded())
+                    stats.push_back(line[4]);
+                if (riding)
+                {
+                    std::snprintf(line[5], sizeof(line[5]),
+                                  "ride: %s, %d draws (%zu train parts), %.0f of %.0f along",
+                                  window.showRide ? "shown" : "hidden", window.ride.drawCalls(),
+                                  window.parts.size(), window.travelled, window.arcs.totalLength());
+                    stats.push_back(window.rideStatus.empty() ? line[5] : window.rideStatus);
+                }
+                window.stats = stats;
                 char title[384];
                 std::snprintf(title, sizeof(title), "%s  |  %s  |  %s  |  %s", line[0], line[1],
                               line[2], line[3]);
@@ -464,7 +585,8 @@ Result run(const Settings &settings)
     result.info = window.renderer.info();
     window.renderer.captured(result.captured, result.capturedWidth, result.capturedHeight);
     glfwGetFramebufferSize(glfwWindow, &result.windowWidth, &result.windowHeight);
-    window.terrain.stop(); // before the renderer: their objects belong to the device
+    window.ride.stop(); // before the renderer: their objects belong to the device
+    window.terrain.stop();
     window.gui.stop();
     window.renderer.stop();
     glfwDestroyWindow(glfwWindow);

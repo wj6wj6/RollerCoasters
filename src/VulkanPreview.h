@@ -17,9 +17,16 @@
                   from a camera slowly circling it, like the block game's
                   title screen, lit as OpenGL lights it with Lighting off.
 
+                  Step 6: the Grand Tour's track with the train running
+                  round it (VulkanRide), as fast as the program runs it;
+                  T (or the Camera button) rides along from the front cart,
+                  as the Train camera does, and back to circling; R (Ride)
+                  hides and shows them.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
-                  made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off. Esc goes
+                  made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
+                  T the camera; R the ride. Esc goes
                   back to OpenGL (in the same run); closing the window ends
                   the program.
 
@@ -60,6 +67,8 @@ struct Settings
     bool vsync = true;
     bool showInterface = true; // the settings screen (F1 hides it)
     bool island = true;        // build and draw the block island (step 5)
+    bool ride = true;          // the Grand Tour's track and train (step 6)
+    bool trainCamera = false;  // start riding the train rather than circling
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.
@@ -84,6 +93,10 @@ struct Result
     int chunksDrawn = 0;          // of the island, by VulkanTerrain in the last frame
     int terrainDraws = 0;         // ... in this many draw calls
     std::string islandError;      // why the island could not go on the card
+    int rideDraws = 0;            // VulkanRide's draw calls in the last frame:
+                                  // 2 for the track, then one a train part
+    int trainParts = 0;           // the train's parts in the last frame
+    std::string rideError;        // why the ride could not go on the card
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;
