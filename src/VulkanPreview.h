@@ -8,6 +8,10 @@
                   shows the hour, the frame rate, the card and where a
                   frame's time goes (step 3: frames in flight).
 
+                  Step 4: the same settings as buttons on a block game
+                  style screen drawn with Vulkan (VulkanGui), with the
+                  numbers at the top left; F1 hides it.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off. Esc goes
@@ -22,6 +26,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "VulkanRenderer.h"
 
@@ -48,11 +53,14 @@ struct Settings
     double gpuWorkMs = 0.0; // the card kept busy about this long each frame,
                             // with extra clears tuned to it
     bool vsync = true;
+    bool showInterface = true; // the settings screen (F1 hides it)
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.
     int frames = 0;
     bool resize = true;
+    // More than 0: read that frame back into Result::captured (the checks).
+    int captureFrame = 0;
 };
 
 struct Result
@@ -64,6 +72,11 @@ struct Result
     // With `frames`: frames a second over the second half, once G's clears
     // have settled (and after the resize, when there is one).
     double laterFps = 0.0;
+    size_t interfaceVertices = 0; // drawn by VulkanGui in the last frame
+    // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
+    // the swapchain could not be copied from).
+    std::vector<unsigned char> captured;
+    uint32_t capturedWidth = 0, capturedHeight = 0;
     int windowWidth = 0;  // the window's size in pixels at the end, which
     int windowHeight = 0; // the last swapchain should have
 };

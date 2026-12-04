@@ -98,8 +98,12 @@ set(ROLLERCOASTERS_PROBE_ARGS --require-loader)
 # this on, so a missing layer fails there instead of skipping the check.
 # Every card the Linux checks meet (lavapipe, NVIDIA, RADV) writes timestamps.
 set(ROLLERCOASTERS_PREVIEW_ARGS --require-timestamps)
-option(ROLLERCOASTERS_REQUIRE_VALIDATION "VulkanPreviewCheck fails without the validation layer" OFF)
+# Step 4: the interface drawn by OpenGL (llvmpipe) and Vulkan (lavapipe), compared.
+set(ROLLERCOASTERS_PARITY_ARGS --require)
+option(ROLLERCOASTERS_REQUIRE_VALIDATION
+    "VulkanPreviewCheck and GuiParityCheck fail without the validation layer" OFF)
 if(ROLLERCOASTERS_REQUIRE_VALIDATION)
     list(APPEND ROLLERCOASTERS_PREVIEW_ARGS --require-validation)
+    list(APPEND ROLLERCOASTERS_PARITY_ARGS --require-validation)
 endif()
 include("${ROOT}/tests/Checks.cmake")
