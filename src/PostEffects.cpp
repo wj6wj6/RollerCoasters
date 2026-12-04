@@ -385,6 +385,7 @@ vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
 // well below MSVC's 16,380-byte literal limit (C2026).
 const char *kWaterHelpers = R"GLSL(
 uniform sampler2D uMurk; // the view under the water, blurred (copyScene)
+uniform float uNight;    // 1 once the sky is dark after sunset (SkyState::night)
 varying vec3 vWorld;
 varying vec2 vBase;
 varying float vWave;
@@ -940,9 +941,11 @@ const char *kWaterFragmentTail = R"GLSL(
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     float isDay = smoothstep(0.02, 0.25, uSunColor.g);
-    float nightR = (1.0 - isDay) * (1.0 - isDay);
-    // (all of it the night's: by day the sea skips the lookups)
-    if (uIsland == 0 && nightR > 0.0001) {
+    // (all of it the night's, once the dusk has faded: by day and at dusk
+    // the sea skips the lookups, and the sunset mirrored in it is not taken
+    // for lamplight)
+    float nightR = uNight * uNight;
+    if (uIsland == 0 && nightR > 0.0) {
         // At night the light of what is lit under the sea (the coral round
         // the sea pickles, crystals, lanterns) spreads in the water on its
         // way up: a faint, soft glow over the water round each lit patch,
@@ -2030,6 +2033,7 @@ bool PostEffects::init()
     m_waterLoc.sunDir = loc(m_waterProgram, "uSunDir");
     m_waterLoc.sunColor = loc(m_waterProgram, "uSunColor");
     m_waterLoc.dusk = loc(m_waterProgram, "uDusk");
+    m_waterLoc.night = loc(m_waterProgram, "uNight");
     m_waterLoc.fogDensity = loc(m_waterProgram, "uFogDensity");
     m_waterLoc.under = loc(m_waterProgram, "uUnder");
     m_waterLoc.deepColor = loc(m_waterProgram, "uDeepColor");
@@ -2586,6 +2590,7 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
         glUniform3fv(m_waterLoc.sunDir, 1, sky.sunDir);
         glUniform3fv(m_waterLoc.sunColor, 1, sunColor);
         glUniform1f(m_waterLoc.dusk, sky.dusk);
+        glUniform1f(m_waterLoc.night, sky.night);
     }
     glUniform1f(m_waterLoc.fogDensity, orthographic ? 0.0f : nightHaze(sky.day, rain));
     glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
@@ -2628,9 +2633,8 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     const bool fine = m_surface.model() != WaveModel::Gerstner;
     m_surface.simulate(time, cx, cz);
     // (the night glow's copy only when the shader will read it: above the
-    // sea once the sun's light is weak, as its isDay < 0.99)
-    const SkyState &sky = lighting.sky();
-    copyScene(!underwater && !(sky.sunDir[1] > 0.0f && sky.lightColor[1] >= 0.25f));
+    // sea once the dusk has faded)
+    copyScene(!underwater && lighting.sky().night > 0.0f);
     const float snap = fine ? kFineWaterSnap : kWaterGridCell;
     cx = floorf(cx / snap) * snap;
     cz = floorf(cz / snap) * snap;

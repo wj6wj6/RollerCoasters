@@ -122,6 +122,7 @@ uniform vec3 uBlockLightColor; // glow cast by crystals
 uniform float uWetness;        // 0 dry, 1 soaked by rain
 uniform int uTranslucent;      // 1 while the see-through water and glass are drawn
 uniform float uDaylight;       // 1 in full day, 0 at night
+uniform float uNight;          // 1 once the dusk has faded, whatever the weather
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -275,7 +276,7 @@ void main()
         vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
         // (at night the sky's faint light fades fast with depth: the sea bed
         // in the shallows was as light as the lit sand on the shore)
-        tint *= mix(1.0, exp(-depth * 0.12) * 0.45, 1.0 - uDaylight);
+        tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
     }
@@ -308,8 +309,10 @@ void main()
     float glance = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     // At night the edges of what faces away catch a little of the sky's
     // light, so the hills and the woods stand out from the night sky as
-    // dim outlines instead of melting into it.
-    color += uSkyAmbient * vExtra.w * (1.0 - uDaylight) * (1.0 - submerge) *
+    // dim outlines instead of melting into it. (Only once the dusk has
+    // faded: at sunset and in a rainy day the sky's light is many times the
+    // night's, and drew bright rims.)
+    color += uSkyAmbient * vExtra.w * uNight * (1.0 - submerge) *
              pow(1.0 - max(dot(n, v), 0.0), 4.0) * (foliage ? 0.35 : 0.7);
     float film = vExtra.y > 0.0 ? 0.0 : 1.0;
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
@@ -330,11 +333,11 @@ void main()
     // The train under the sea takes the sea's colour, as everything does
     // there: its paint a little greyer and bluer (the riders' reds and
     // yellows, as bright as above water, looked pasted on the sea bed).
-    // Only at night, as the light on the train is (by day it looked as it
-    // does above water). Warm light under the sea is mostly the train's; the
+    // Only at night, once the dusk has faded (by day, at sunset and in the
+    // rain it looked as it does above water). Warm light under the sea is mostly the train's; the
     // shore's lanterns also reach a stone or a post just under the water,
     // which takes the sea's colour too, as everything lit there does.
-    float trainUnder = submerge * smoothstep(0.02, 0.08, warm) * (1.0 - uDaylight);
+    float trainUnder = submerge * smoothstep(0.02, 0.08, warm) * uNight;
     color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.7, 0.98, 1.12),
                 0.4 * trainUnder);
     color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill;     // crystals, sea lanterns
@@ -693,6 +696,7 @@ bool AdvancedLighting::init()
     m_locWetness = glGetUniformLocation(m_program, "uWetness");
     m_locTranslucent = glGetUniformLocation(m_program, "uTranslucent");
     m_locDaylight = glGetUniformLocation(m_program, "uDaylight");
+    m_locNight = glGetUniformLocation(m_program, "uNight");
 
     // Textured drawing code (glBindTexture on unit 0) keeps working through the
     // shader. Untextured code leaves the default texture object 0 bound, so
@@ -858,6 +862,9 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
         m_sky.horizon[i] = m_fogColor[i];
     m_sky.day = day;
     m_sky.dusk = dusk;
+    // (the night's own effects wait for the dusk to fade: the lamps' weight,
+    // m_daylight, falls at sunset and in the rain, when the sky is still lit)
+    m_sky.night = 1.0f - smoothstep(-0.16f, -0.02f, sun[1]);
 
     // Rain: the clouds close in, so the sun dims and the sky, the fog and
     // the light from the sky all turn grey.
@@ -1088,6 +1095,7 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform1f(m_locWetness, clamp01(frame.wetness));
     glUniform1i(m_locTranslucent, 0);
     glUniform1f(m_locDaylight, m_daylight);
+    glUniform1f(m_locNight, m_sky.night);
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(m_locBlockLightColor, 1, crystalLight);
