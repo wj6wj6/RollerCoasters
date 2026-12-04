@@ -262,7 +262,10 @@ void main()
         submerge = smoothstep(0.0, 0.9, depth);
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
-        float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
+        // (plants' blades face every way: they get most of it, so the coral
+        // and the sea grass take the light and shade of the bed they stand
+        // on instead of standing flat over it)
+        float upWeight = foliage ? 0.75 : mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
         // (by day only: the moon is too faint to draw bright caustics, and
         // with them the shallows at night glowed turquoise as if lit)
         // Far off a pixel covers several of the thin lines: blur them (and

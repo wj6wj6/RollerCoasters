@@ -228,6 +228,10 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
     vec2 s = p.xz + lr.xz / lr.y * down;
+    // (bent a little by a slow, irregular drift: the net was an even lattice
+    // of near-equal cells, all leaning one way)
+    s += (vec2(opticsValueNoise(s * 0.11 + vec2(t * 0.05, 3.7)),
+               opticsValueNoise(s * 0.11 + vec2(-t * 0.04, 11.2))) - 0.5) * 1.8;
 
     vec2 swellGrad;
     vec3 swellHess;
@@ -245,7 +249,7 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     vec2 gx = oceanDetailSlope(s + vec2(e, 0.0), t, 0.0, shortest);
     vec2 gz = oceanDetailSlope(s + vec2(0.0, e), t, 0.0, shortest);
     vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
-             swellHess * 0.3; // (the swells' full curvature drew lone long streaks)
+             swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
 
     // (the sun's size: enough that a line's peak is a few times the light,
     // not sixty, which every line reached and showed as the same flat white)
@@ -263,13 +267,15 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // soft glow over the whole bed)
     rgb = pow(rgb, vec3(1.35)) * 0.68;
     // the brightest lines roll off instead of clipping
-    rgb = rgb / (1.0 + rgb * 0.15) * 1.15;
+    rgb = rgb / (1.0 + rgb * 0.22) * 1.22;
     float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
                      (1.0 - smoothstep(0.6, 1.4, soften));
     // (patchy, as real caustics are: where the waves overhead happen to
     // line up they focus sharply, elsewhere the net is faint; an even net
     // over the whole bed read as a texture laid on it)
-    strength *= mix(0.45, 1.0, smoothstep(0.25, 0.75, opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02))));
+    float patch = opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02)) * 0.65 +
+                  opticsValueNoise(s * 0.13 + vec2(-t * 0.05, t * 0.04) + 5.3) * 0.35;
+    strength *= mix(0.4, 1.0, smoothstep(0.25, 0.7, patch));
     return mix(vec3(1.0), rgb, strength * 0.8); // (a light on the bed, not paint on it)
 }
 
