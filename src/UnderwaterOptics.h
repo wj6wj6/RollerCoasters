@@ -138,7 +138,7 @@ float waveHash(float i, float s)
 // drifting groups, and a slow warp bends the crests, so the sea has
 // rougher and calmer patches and never repeats (twelve waves of one
 // steady ratio, spread evenly round the compass, tiled into a lattice).
-// Their slope falls off about x0.86 per wave: strong into the finest
+// Their slope falls off about x0.89 per wave: strong into the finest
 // ripples, the surface shattered the sun into white flecks.
 // dist fades the finest ones out far away (they would shimmer); waves
 // shorter than `shortest` are left out (the caustics deep down, which the
@@ -159,6 +159,24 @@ vec2 oceanDetailDir(float fi)
     return vec2(cos(angle), sin(angle));
 }
 
+// The wave set's numbers, shared by oceanDetailSlope() and
+// oceanDetailSlope3() so the surface and the caustics stay the same waves.
+const float kDetailFreq0 = 0.72; // the longest wave's frequency
+const float kDetailAmp0 = 0.13;  // and its slope
+const float kDetailAmpStep = 0.89;
+const float kDetailPush = 0.55; // how far each wave pushes the shorter ones
+
+float oceanDetailSpeed(float freq)
+{
+    return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+}
+
+// The next, shorter wave's frequency: about 1.2 times, with a little jitter.
+float oceanDetailNextFreq(float freq, float fi)
+{
+    return freq * 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
+}
+
 // How high wave i runs at p: 0.35 in its calm stretches, 1.35 in its groups.
 float oceanDetailGroup(vec2 p, vec2 dir, vec2 phase, float t)
 {
@@ -171,8 +189,8 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
 {
     vec2 q = oceanDetailWarp(p, t);
     vec2 g = vec2(0.0);
-    float freq = 0.72;
-    float amp = 0.13;
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
     for (int i = 0; i < 20; ++i) {
         float fi = float(i);
         float len = 6.2831853 / freq;
@@ -181,15 +199,15 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
         if (lod <= 0.001)
             break;
         vec2 dir = oceanDetailDir(fi);
-        float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+        float speed = oceanDetailSpeed(freq);
         float x = dot(dir, q) * freq - t * speed + waveHash(fi, 2.0) * 6.2831853;
         float slope1d = exp(sin(x) - 1.0) * cos(x);
         // each wave pushes the shorter ones along: sharper chop
-        q -= dir * (slope1d * (0.55 / freq));
+        q -= dir * (slope1d * (kDetailPush / freq));
         vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
         g += dir * (slope1d * amp * lod * oceanDetailGroup(p, dir, phase, t));
-        freq *= 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
-        amp *= 0.89;
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
     }
     return g;
 }
@@ -208,8 +226,8 @@ void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, ou
     g0 = vec2(0.0);
     gx = vec2(0.0);
     gz = vec2(0.0);
-    float freq = 0.72;
-    float amp = 0.13;
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
     for (int i = 0; i < 20; ++i) {
         float fi = float(i);
         float len = 6.2831853 / freq;
@@ -217,7 +235,7 @@ void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, ou
         if (lod <= 0.001)
             break;
         vec2 dir = oceanDetailDir(fi);
-        float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+        float speed = oceanDetailSpeed(freq);
         float ph = waveHash(fi, 2.0) * 6.2831853 - t * speed;
         float x0 = dot(dir, q0) * freq + ph;
         float xx = dot(dir, qx) * freq + ph;
@@ -225,17 +243,19 @@ void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, ou
         float s0 = exp(sin(x0) - 1.0) * cos(x0);
         float sx = exp(sin(xx) - 1.0) * cos(xx);
         float sz = exp(sin(xz) - 1.0) * cos(xz);
-        float push = 0.55 / freq;
+        float push = kDetailPush / freq;
         q0 -= dir * (s0 * push);
         qx -= dir * (sx * push);
         qz -= dir * (sz * push);
+        // (the groups are a few hundred units long: the same at all three
+        // points, e apart)
         vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
-        float a = amp * lod;
-        g0 += dir * (s0 * a * oceanDetailGroup(p, dir, phase, t));
-        gx += dir * (sx * a * oceanDetailGroup(px, dir, phase, t));
-        gz += dir * (sz * a * oceanDetailGroup(pz, dir, phase, t));
-        freq *= 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
-        amp *= 0.89;
+        vec2 a = dir * (amp * lod * oceanDetailGroup(p, dir, phase, t));
+        g0 += a * s0;
+        gx += a * sx;
+        gz += a * sz;
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
     }
 }
 )GLSL";
@@ -419,7 +439,10 @@ vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
     // the half of the water the sun shines from is lighter
     vec2 hv = v.xz / max(length(v.xz), 1e-3);
     vec2 hl = lr.xz / max(length(lr.xz), 1e-3);
-    float sunSide = (dot(hv, hl) * 0.5 + 0.5) * (1.0 - abs(v.y)) * step(0.05, length(lr.xz));
+    // (towards the even middle looking straight up or down, or with the
+    // sun overhead)
+    float sunSide = 0.5 + 0.5 * dot(hv, hl) * (1.0 - abs(v.y)) *
+                              smoothstep(0.02, 0.10, length(lr.xz));
     c *= mix(0.86, 1.18, sunSide);
     float mu = dot(v, lr);
     vec3 glow = vec3(0.10, 0.30, 0.34) * hgPhase(mu, 0.65) * 0.4 +

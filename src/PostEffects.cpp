@@ -1247,7 +1247,9 @@ void main()
     vec3 L = normalize(uLightDir);
     vec3 lr = refractedLightDir(L);
     const int steps = 40;
-    float maxDist = min(wdist, 145.0);
+    // (the sun's shafts are gone past 130, farFade below; only the
+    // headlight's cone reaches further)
+    float maxDist = min(wdist, uHeadOn != 0 ? 145.0 : 130.0);
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 shafts = vec3(0.0);
@@ -1291,7 +1293,8 @@ void main()
     shafts *= uLightColor * phase * 0.024;
     // (with the camera inside one of the bright bundles every ray sums
     // beams the whole way, and the view went milky white for seconds at a
-    // time: past about 0.4 the sum rolls off, so the beams stay beams)
+    // time: past 0.12 the sum rolls off, towards about 0.17 at most, so the
+    // beams stay beams)
     shafts /= 1.0 + max(dot(shafts, vec3(0.333)) - 0.12, 0.0) * 6.0;
     shafts += lamp * vec3(0.55, 0.52, 0.42) * 0.011;
     gl_FragColor = vec4(shafts, 1.0);
@@ -2603,7 +2606,8 @@ void PostEffects::setUnderwaterCamera(const float cameraPos[3], const SkyState &
     const float *c = sky.lightColor;
     const float lum = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
     const float sunUp = sky.sunDir[1] > -0.02f && lum > 1e-3f ? 1.0f : 0.0f;
-    const float rise = fminf(fmaxf(sky.day / 0.15f, 0.0f), 1.0f);
+    // (from where sunUp starts, so it starts from no tint at all)
+    const float rise = fminf(fmaxf((sky.sunDir[1] + 0.02f) / 0.05f, 0.0f), 1.0f);
     const float tint = 0.5f * sky.dusk * sunUp * rise * rise * (3.0f - 2.0f * rise);
     for (int i = 0; i < 3; ++i)
     {
