@@ -262,8 +262,14 @@ Result run(const Settings &settings)
     glfwSetWindowUserPointer(glfwWindow, &window);
     glfwSetKeyCallback(glfwWindow, onKey);
     glfwSetFramebufferSizeCallback(glfwWindow, onResize);
-    glfwSetCursorPosCallback(glfwWindow, onCursor);
-    glfwSetMouseButtonCallback(glfwWindow, onButton);
+    // A run of a set number of frames (--doctor, the checks) ignores the
+    // mouse: a pointer resting over a button on a real desktop would
+    // otherwise light it up in the frame a check reads back.
+    if (settings.frames == 0)
+    {
+        glfwSetCursorPosCallback(glfwWindow, onCursor);
+        glfwSetMouseButtonCallback(glfwWindow, onButton);
+    }
 
     double runStart = glfwGetTime();
     if (window.renderer.start(glfwWindow, result.error) &&

@@ -64,6 +64,7 @@ struct Settings
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.
     // With the island, counted from when it is on the card.
+    // The mouse is ignored then.
     int frames = 0;
     bool resize = true;
     // More than 0: read that frame back into Result::captured (the checks).
