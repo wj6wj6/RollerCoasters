@@ -412,6 +412,19 @@ uniform int uUnder;        // the camera is below the surface
 uniform vec3 uDeepColor;   // colour of the water around the camera
 uniform int uSsrOn;        // screen space reflections (not in the top view)
 uniform float uRain;
+uniform int uSkyOnly; // World > Reflect: Sky, the sky map alone (no scene passes)
+
+// The sky as an environment map (a sky box): the sky's gradient and the
+// sun's glow above the horizon, below it the box's dim floor (the sky's
+// deep blue darkened: the horizon's colour turned the sea brown at dusk). With
+// uSkyOnly the water mirrors and shows through itself only this, as the
+// course's sky-mapped water does, instead of the scene drawn in passes.
+vec3 skyEnv(vec3 d)
+{
+    if (d.y < 0.0)
+        return uZenith * mix(0.55, 0.2, clamp(-d.y * 2.0, 0.0, 1.0));
+    return skyGradient(uHorizon, uZenith, pow(d.y, 0.5), uDusk) + sunGlow(d, uSunDir, uSunColor, uDusk);
+}
 
 vec2 noiseSlope(vec2 p)
 {
@@ -865,6 +878,16 @@ void main()
 )GLSL";
 
 const char *kWaterFragmentTail = R"GLSL(
+    // Sky mapping: what is seen through the water is the sky box along the
+    // refracted ray, not the scene drawn behind it, at a set depth (no depth
+    // buffer either).
+    bool skyMapped = uSkyOnly != 0 && uUnder == 0;
+    if (skyMapped) {
+        refr = skyEnv(refract(-V, N, 0.75));
+        absorb = exp(-(uIsland != 0 ? 1.5 : 5.0) * extinction);
+        body = refr * absorb + scatter * (1.0 - absorb);
+        thickness = 1.0;
+    }
     // Reflection: what is on screen where the mirrored ray lands (SSR);
     // where that finds nothing, the mirrored view drawn beforehand (it is
     // mirrored in the sea's surface, so the water on land, higher up, takes
@@ -918,6 +941,8 @@ const char *kWaterFragmentTail = R"GLSL(
         }
         refl = mix(refl, hit.rgb, hit.a);
     }
+    if (skyMapped)
+        refl = skyEnv(Rworld); // the sky box along the mirrored ray
     // What water mirrors is a little darker and bluer than the thing itself,
     // and its brightest parts (white clouds, the pale band of the horizon)
     // are held down, so the mirrored sky stays a gentle part of the water
@@ -1958,6 +1983,7 @@ bool PostEffects::init()
     m_waterLoc.under = loc(m_waterProgram, "uUnder");
     m_waterLoc.deepColor = loc(m_waterProgram, "uDeepColor");
     m_waterLoc.ssrOn = loc(m_waterProgram, "uSsrOn");
+    m_waterLoc.skyOnly = loc(m_waterProgram, "uSkyOnly");
     m_waterLoc.rain = loc(m_waterProgram, "uRain");
     m_waterLoc.island = loc(m_waterProgram, "uIsland");
     m_waterLoc.center = loc(m_waterProgram, "uCenter");
@@ -2484,7 +2510,8 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     glUniform1f(m_waterLoc.fogDensity, orthographic ? 0.0f : 0.0009f + 0.0016f * rain);
     glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
     glUniform3fv(m_waterLoc.deepColor, 1, m_deepColor);
-    glUniform1i(m_waterLoc.ssrOn, orthographic ? 0 : 1);
+    glUniform1i(m_waterLoc.ssrOn, orthographic || m_skyMapped ? 0 : 1);
+    glUniform1i(m_waterLoc.skyOnly, m_skyMapped ? 1 : 0);
     glUniform1f(m_waterLoc.rain, rain);
     glUniform1i(m_waterLoc.island, island);
 }
@@ -2973,7 +3000,9 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
 
-    if (toggles.water && !underwater)
+    effects.setSkyMapped(toggles.skyMapped);
+    // (with the sky map alone there is no mirrored view to draw)
+    if (toggles.water && !underwater && !toggles.skyMapped)
     {
         PerfScope phase(PerfStage::Reflection);
         // Mirror the camera in the water plane: y -> 2h - y.

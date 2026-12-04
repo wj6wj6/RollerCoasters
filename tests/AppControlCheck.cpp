@@ -134,6 +134,15 @@ int main()
     check(parses({"--screenshot", "a.png"}, options, error) && options.waves < 0,
           "the waves are left alone unless told");
     check(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
+    check(parses({"--screenshot", "a.png", "--reflect", "sky"}, options, error) &&
+              options.reflect == 1,
+          "--reflect sky picks the sky map alone (World > Reflect)");
+    check(parses({"--screenshot", "a.png", "--reflect", "scene"}, options, error) &&
+              options.reflect == 0,
+          "--reflect scene picks the scene drawn in passes");
+    check(parses({"--screenshot", "a.png"}, options, error) && options.reflect < 0,
+          "the water's optics are left alone unless told");
+    check(refused({"--reflect", "mirror"}), "an unknown --reflect is refused");
     check(parses({"--track", "t.txt"}, options, error) &&
               options.renderer == AppControl::Renderer::OpenGL,
           "OpenGL draws unless told");
