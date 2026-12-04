@@ -773,9 +773,12 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
         float warm[3];
         mix3(golden, ember, low, warm);
         mix3(warm, white, high, lightColor);
+        // (1.35, as before this PR: at 1.65 the sunlit faces and the haze
+        // round them went milky white at sunrise and the snow lost its
+        // shading; the dusk forest keeps its warm light without it)
         for (int i = 0; i < 3; ++i)
         {
-            lightColor[i] *= 1.65f * day;
+            lightColor[i] *= 1.35f * day;
             lightDir[i] = sun[i];
         }
     }
