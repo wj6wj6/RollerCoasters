@@ -665,8 +665,10 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
 
     // This frame's four timestamps, cleared before they are written again.
     // Two round prepare() (step 7: the shadow maps), from the top of the
-    // pipe to the end of all commands: they do not wait for the picture,
-    // so they may run while it is still being shown. (Their first barrier
+    // pipe to the late fragment tests, where their depth is written: they
+    // do not wait for the picture, so they may run while it is still being
+    // shown. (Not ALL_COMMANDS for the second: that takes in the colour
+    // output stage, which waits for the picture.) (Their first barrier
     // waits for the last frame's fragment shaders, which read the same
     // maps: that wait is part of their time.) Then two round the scene,
     // both at the colour output stage: the first waits, as the clears do,
@@ -687,7 +689,7 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
 
     if (m_timestamps != VK_NULL_HANDLE)
     {
-        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, m_timestamps,
                              firstQuery + 1);
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                              m_timestamps, firstQuery + 2);

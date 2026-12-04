@@ -57,7 +57,7 @@
   - **descriptor set 2**：太陽這一幀的資料（std140 的 `SunData`，每個在跑的幀一份）與兩張圖，`VulkanTerrain`、`VulkanRide` 的 pipeline layout 加上它；Lighting 是 Sun 時改用 `blocksSun.vert`／`modelsSun.vert` 與共用的 `sun.frag`，否則照舊用步驟 5、6 的 pipeline。
   - **投影的物體**：`VulkanSun::Caster` 介面，`VulkanTerrain` 畫方塊（不畫植物，葉子的洞照 alpha 切掉，和 OpenGL 陰影 pass 開著 alpha test 一樣），用光源的 `Frustum` 剔掉看不到的分塊；`VulkanRide` 畫軌道與列車（沒有 fragment shader，跳過皮膚外層），每個部件的「光源 clip × model」在 CPU 先乘好放進 push constant。粗圖只在 `SunLight` 說要重畫時才畫，列車只在影子超出細圖時才畫進粗圖。
   - **預覽**：預設 Lighting: Sun，L 或 `Lighting` 按鈕切回 Basic（步驟 5、6 的固定燈光），P 或 `Time Passes` 讓時間停下來（太陽不動時粗圖就不再重畫，左上角的次數可以看出來；但列車在遠處跑、影子超出細圖時，粗圖照 OpenGL 的規則跟著列車重畫，R 藏起列車才停）。景物的 key 含「島已上傳」與「軌道顯示中」，島到了或按 R 時粗圖會重畫。`--doctor` 多一項 `vulkan sun`（顯存不夠、沒有粗圖時也算通過）。
-  - **量時間**：每幀改成四個 timestamp：`prepare()`（陰影圖）前後各一個（`TOP_OF_PIPE` 到 `ALL_COMMANDS`，陰影圖不等螢幕，可能在影像可用之前就畫），主畫面前後各一個（照舊在 color attachment output）。`gpuMs` 是兩段相加，`shadowMs` 是陰影圖那段，預覽左上角 sun 那行顯示它。
+  - **量時間**：每幀改成四個 timestamp：`prepare()`（陰影圖）前後各一個（`TOP_OF_PIPE` 到 `LATE_FRAGMENT_TESTS`，陰影圖不等螢幕，可能在影像可用之前就畫；終點不能用 `ALL_COMMANDS`，它包含 color attachment output，會等 acquire 的 semaphore），主畫面前後各一個（照舊在 color attachment output）。`gpuMs` 是兩段相加，`shadowMs` 是陰影圖那段，預覽左上角 sun 那行顯示它。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。
 
 ## 驗證

@@ -673,12 +673,15 @@ Result run(const Settings &settings)
                                   window.parts.size(), window.travelled, window.arcs.totalLength());
                     stats.push_back(window.rideStatus.empty() ? line[5] : window.rideStatus);
                 }
+                char shadowGpu[24] = "gpu ?";
+                if (gpuCount > 0)
+                    std::snprintf(shadowGpu, sizeof(shadowGpu), "gpu %.1f ms",
+                                  shadowSum / gpuCount);
                 if (window.sun.on())
                     std::snprintf(line[6], sizeof(line[6]),
-                                  "sun: %d shadow maps, %d draws in them, gpu %.1f ms, the far "
-                                  "one drawn %d times%s",
-                                  window.sun.shadowPasses(), window.sun.shadowDraws(),
-                                  gpuCount > 0 ? shadowSum / gpuCount : 0.0,
+                                  "sun: %d shadow maps, %d draws in them, %s, the far one drawn "
+                                  "%d times%s",
+                                  window.sun.shadowPasses(), window.sun.shadowDraws(), shadowGpu,
                                   window.sun.farMapsDrawn(),
                                   window.timePasses ? "" : " (time stopped)");
                 else
