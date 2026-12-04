@@ -811,6 +811,9 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
         m_sky.horizon[i] = m_fogColor[i];
     m_sky.day = day;
     m_sky.dusk = dusk;
+    // (the night's own effects wait for the dusk to fade: the lamps' weight,
+    // m_daylight, falls at sunset and in the rain, when the sky is still lit)
+    m_sky.night = 1.0f - smoothstep(-0.16f, -0.02f, sun[1]);
 
     // Rain: the clouds close in, so the sun dims and the sky, the fog and
     // the light from the sky all turn grey.

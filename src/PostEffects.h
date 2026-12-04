@@ -207,7 +207,8 @@ class PostEffects
         int reflection = -1, refraction = -1, depth = -1, shadowMap = -1, coastSdf = -1;
         int lightMatrix = -1, shadowsOn = -1, shadowTexel = -1, proj = -1, invProj = -1, view = -1;
         int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
-        int horizon = -1, sunDir = -1, sunColor = -1, dusk = -1, fogDensity = -1, under = -1;
+        int horizon = -1, sunDir = -1, sunColor = -1, dusk = -1, night = -1, fogDensity = -1,
+            under = -1;
         int deepColor = -1, ssrOn = -1, rain = -1, island = -1, center = -1, waveReach = -1;
         int murk = -1;
     } m_waterLoc;
