@@ -155,6 +155,8 @@ class PostEffects
     Target m_halfA;      // AO, then bloom
     Target m_halfB;      // blur temporary
     Target m_rays;       // god rays, or the light shafts under water
+    Target m_murk;       // m_copy blurred at a quarter size: light spread in the sea
+    Target m_murkTmp;    // its blur temporary
     Target m_shaftNear;  // the shaft map round the camera, 4 depths each ...
     Target m_shaftFar;   // ... see kShaftMapFragment
 
@@ -202,6 +204,7 @@ class PostEffects
         int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
         int horizon = -1, sunDir = -1, sunColor = -1, dusk = -1, fogDensity = -1, under = -1;
         int deepColor = -1, ssrOn = -1, rain = -1, island = -1, center = -1, waveReach = -1;
+        int murk = -1;
     } m_waterLoc;
     struct ParticleLocs
     {
