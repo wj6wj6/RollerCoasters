@@ -282,6 +282,14 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
             std::vector<TrainModel::Part> parts;
             for (int shot = 0; shot < kShots && ok; ++shot)
             {
+                // After the first shot's frames went to the card: the
+                // track replaced while frames may still be in flight
+                // (setTrack waits for the card first).
+                if (shot > 0 && !ride.setTrack(mesh, error))
+                {
+                    replaced = ok = false;
+                    break;
+                }
                 track.trainU = kTrainU[shot];
                 TrainModel::parts(track, kSpline, kTime[shot], parts);
                 ride.setTrain(parts);
@@ -410,7 +418,8 @@ int main(int argc, char **argv)
         std::printf("MatrixMath::rotate vs glRotatef: %g at most\n", rotationError);
         expect(rotationError < 1e-5f, "MatrixMath::rotate makes glRotatef's matrix");
     }
-    expect(replaced, "VulkanRide's track was replaced, taken off and put back");
+    expect(replaced, "VulkanRide's track was replaced, taken off and put back, and replaced again "
+                     "after drawing");
     expect(vkDrew, "Vulkan drew the ride");
     std::printf("Vulkan on %s, %s, validation %s; %d draws in the last shot\n", info.gpu.c_str(),
                 info.format.c_str(), info.validation ? "on" : "not installed", draws);

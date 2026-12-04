@@ -38,8 +38,16 @@ bool VulkanRide::start(VulkanRenderer &renderer, std::string &error)
         error = "VulkanRide::start: the renderer has not started";
         return false;
     }
-    return makeTextures(error) && makeLayouts(error) &&
-           makePipeline(renderer.colorFormat(), error) && makeTrain(error);
+    // A window that starts minimised has no swapchain yet, so no format:
+    // record() makes the pipeline once there is one (as VulkanTerrain).
+    const VkFormat format = renderer.colorFormat();
+    if (!makeTextures(error) || !makeLayouts(error) ||
+        (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)) || !makeTrain(error))
+    {
+        stop(); // nothing half made left behind
+        return false;
+    }
+    return true;
 }
 
 //************************************************************************
