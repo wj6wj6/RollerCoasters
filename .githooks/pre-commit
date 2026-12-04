@@ -1,4 +1,6 @@
 #!/bin/sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
+# tests/linux/install-packages.sh puts clang-format there (pipx).
+[ -d "$HOME/.local/bin" ] && PATH=$HOME/.local/bin:$PATH
 exec pwsh -NoProfile -File scripts/check.ps1 -Stage quick

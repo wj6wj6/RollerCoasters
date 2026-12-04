@@ -1074,7 +1074,7 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
             });
     }
     gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
-             vulkan ? "Next start: sky only" : "Draws everything", ui::kGrey);
+             vulkan ? "Next start: preview" : "Draws everything", ui::kGrey);
     gui.text(gui.width() / 2, top(gui) + 5 * kRowStep + 6,
              "Light+ is per-pixel lighting with shadow maps, sky and fog;", ui::kGrey,
              ui::Align::Center);

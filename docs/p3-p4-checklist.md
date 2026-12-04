@@ -75,4 +75,4 @@
   - 編譯警告視為錯誤，不隨意關閉警告或無註解抑制。
   - 修改程式碼後須通過 `clang-format`、MSVC 與 Clang 的 Debug／Release 建置與 CTest。
   - 涉及畫面或輸入的功能必須實際用 `scripts/control-app.ps1` 截圖與手動確認，不只憑「build 過了」就結案。
-- **不要改了程式碼卻忘了同步文件**：改架構同步 `docs/architecture.md`，改可見功能同步 `.agents/skills/verify-app/references/features/`，新增測試同步 `CMakeLists.txt`、`tests/linux/CMakeLists.txt` 與 `docs/development.md`。
+- **不要改了程式碼卻忘了同步文件**：改架構同步 `docs/architecture.md`，改可見功能同步 `.agents/skills/verify-app/references/features/`，新增測試同步 `tests/Checks.cmake` 與 `docs/development.md`。

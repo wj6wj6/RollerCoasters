@@ -4,7 +4,7 @@
 
 | 改到的程式 | 功能檔 |
 | --- | --- |
-| `main.cpp`、`TrainWindow.*`、`GameMenu.*`、`KeyBinds.*`（`Controls` 畫面）、`WindowsKey.*`（遊戲中的 Windows 鍵）、`SceneSettings.h`、`CallBacks.cpp`（Run、Reset、Grand Tour）、`Platform.H`／`PlatformLoop.cpp`、`GlfwInput.*` | [startup-and-panel.md](startup-and-panel.md) |
+| `main.cpp`、`TrainWindow.*`、`GameMenu.*`、`KeyBinds.*`（`Controls` 畫面）、`WindowsKey.*`（遊戲中的 Windows 鍵）、`SceneSettings.h`、`CallBacks.cpp`（Run、Reset、Grand Tour）、`Platform.H`／`PlatformLoop.cpp`、`GlfwInput.*`、`Input.H`（`InputEvent`） | [startup-and-panel.md](startup-and-panel.md) |
 | `ArcBallCam.*`、`FlyCam.*`、`HeadLook.*`、`ChaseRig.*`、`TouchpadGestures.*`、`TwoFingerGesture.*`、`3DUtils.*`、`Pnt3f.*`、`TrainView.cpp` 的輸入處理 | [cameras-and-input.md](cameras-and-input.md) |
 | `TransformGizmo.*`、`EditKeys.*`、`TrackInsert.*`、`TrackHistory.*`、`ControlPoint.*`、`TrainView.cpp` 的編輯 | [editing.md](editing.md) |
 | `Track.*`、`Folders.*`、`Utf8File.H`、`GameMenu.cpp` 的 Load Track／Save Track、`CallBacks.cpp` 的 `loadTrack`／`saveTrack` | [track-files.md](track-files.md) |
@@ -15,7 +15,7 @@
 | `OceanWorld.*` | [underwater.md](underwater.md) |
 | `TexturePack.*`、`ZipArchive.*` | [texture-packs.md](texture-packs.md) |
 | `PerfStats.*`、`PerfGpu.*`、`PerfOverlay.*`、`--benchmark` | [performance.md](performance.md) |
-| `VulkanProbe.*`、`VulkanRenderer.*`、`VulkanPreview.*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
+| `VulkanProbe.*`、`VulkanRenderer.*`、`VulkanPreview.*`、`VulkanGui.*`、`shaders/*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
 | `AppControl.*`、`TrainViewControl.cpp`、`scripts/control-app.ps1` | 本頁「驗證工具本身」 |
 
 ## 全站回歸順序
