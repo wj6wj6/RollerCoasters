@@ -16,6 +16,9 @@
 // the track and every part of the train drawn, the track on the frame read back, no validation
 // errors; --save-ride <file.ppm> writes that frame. RideParityCheck compares the ride with
 // OpenGL's.
+// Step 7: the island's run is lit by the sun (VulkanSun, the preview's default), with its
+// shadow maps drawn before each frame; the ride's run is Lighting: Basic, with none drawn.
+// SunParityCheck compares the sunlight with OpenGL's.
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -187,6 +190,15 @@ int main(int argc, char **argv)
         expect(run.chunksDrawn > 0 && run.terrainDraws >= run.chunksDrawn,
                "chunks of it were drawn (VulkanTerrain)");
         expect(run.rideDraws > 2, "the ride was drawn with it");
+        // Step 7: lit by the sun (the preview's default), its shadow maps
+        // drawn before each frame, the coarse one at least once.
+        std::printf("sun: %s, %d shadow maps in the last frame, %d draws in them, the coarse "
+                    "one drawn %d times%s%s\n",
+                    run.sunLit ? "on" : "off", run.shadowPasses, run.shadowDraws, run.farMapsDrawn,
+                    run.sunError.empty() ? "" : ", ", run.sunError.c_str());
+        expect(run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 && run.shadowDraws > 0 &&
+                   run.farMapsDrawn >= 1,
+               "lit by the sun, with its shadow maps drawn first (VulkanSun)");
         if (checkValidation)
             expect(run.info.validationErrors == 0, "island: no validation errors");
         if (!run.captured.empty())
@@ -227,6 +239,7 @@ int main(int argc, char **argv)
         ride.resize = false;
         ride.island = false;
         ride.trainCamera = true;
+        ride.sun = false; // Lighting: Basic, the fixed lights
         ride.showInterface = false;
         ride.captureFrame = 6;
         const VulkanPreview::Result run = VulkanPreview::run(ride);
@@ -236,6 +249,8 @@ int main(int argc, char **argv)
                "the Grand Tour's track went onto the card");
         expect(run.trainParts > 0 && run.rideDraws == 2 + run.trainParts,
                "the track (wood, iron) and every part of the train were drawn (VulkanRide)");
+        expect(!run.sunLit && run.shadowPasses == 0,
+               "Lighting: Basic draws no shadow maps (the fixed lights, as step 6)");
         if (checkValidation)
             expect(run.info.validationErrors == 0, "ride: no validation errors");
         if (!run.captured.empty())

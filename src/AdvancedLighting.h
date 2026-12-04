@@ -101,7 +101,7 @@ class AdvancedLighting
     }
     const float *farMatrix() const
     {
-        return m_plan.far.matrix;
+        return m_plan.coarse.matrix;
     }
     bool farShadowValid() const
     {

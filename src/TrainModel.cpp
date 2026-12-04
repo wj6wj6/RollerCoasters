@@ -992,6 +992,38 @@ void TrainModel::vehiclePositions(const CTrack &track, TrackSplineType splineTyp
     }
 }
 
+bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, float centre[3],
+                              float &radius, uint64_t &key)
+{
+    std::vector<float> cars;
+    vehiclePositions(track, splineType, cars);
+    if (cars.empty())
+        return false;
+    float lo[3] = {cars[0], cars[1], cars[2]}, hi[3] = {cars[0], cars[1], cars[2]};
+    for (size_t i = 0; i + 2 < cars.size(); i += 3)
+        for (int k = 0; k < 3; ++k)
+        {
+            lo[k] = fminf(lo[k], cars[i + k]);
+            hi[k] = fmaxf(hi[k], cars[i + k]);
+        }
+    float half = 0.0f;
+    for (int k = 0; k < 3; ++k)
+    {
+        centre[k] = 0.5f * (lo[k] + hi[k]);
+        half += 0.25f * (hi[k] - lo[k]) * (hi[k] - lo[k]);
+    }
+    // (each cart reaches a few units round its wheels, riders above)
+    radius = sqrtf(half) + riderTop() + 3.0f;
+    key = 14695981039346656037ull; // FNV-1a over the cars' positions
+    const unsigned char *bytes = reinterpret_cast<const unsigned char *>(cars.data());
+    for (size_t i = 0; i < cars.size() * sizeof(float); ++i)
+    {
+        key ^= bytes[i];
+        key *= 1099511628211ull;
+    }
+    return true;
+}
+
 float TrainModel::parameterBehind(const CTrack &track, float u, float distance,
                                   TrackSplineType splineType)
 {

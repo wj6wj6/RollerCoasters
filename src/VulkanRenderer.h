@@ -42,6 +42,10 @@
                   ones, and several overlays a frame: the terrain
                   (VulkanTerrain), then the interface over it.
 
+                  Step 7, the sun: an overlay may also prepare() work
+                  before the frame's rendering begins; VulkanSun draws the
+                  two shadow maps there.
+
 *************************************************************************/
 #pragma once
 
@@ -121,6 +125,15 @@ class VulkanRenderer
         // kMaxFramesInFlight - 1: its fence has been waited for, so
         // whatever this overlay gave that set last time is free again.
         virtual void record(VkCommandBuffer commands, int frame, VkExtent2D extent) = 0;
+        // Step 7: work of its own before the frame's rendering begins
+        // (VulkanSun draws the shadow maps here, renderings of their own
+        // that the scene then reads). Called for every overlay, in order,
+        // before any record().
+        virtual void prepare(VkCommandBuffer commands, int frame)
+        {
+            (void)commands;
+            (void)frame;
+        }
 
       protected:
         ~Overlay() = default;
@@ -157,6 +170,9 @@ class VulkanRenderer
     // these properties, bound to a new buffer.
     bool makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties,
                     VkBuffer &buffer, VkDeviceMemory &memory, std::string &error) const;
+    // What the card can do with images of this format (optimal tiling):
+    // VK_FORMAT_FEATURE_* bits.
+    VkFormatFeatureFlags formatFeatures(VkFormat format) const;
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
     // Records commands with `fill`, submits them and waits until the card

@@ -48,7 +48,8 @@ VkShaderModule makeModule(VkDevice device, const uint32_t *code, size_t bytes)
 
 void imageBarrier(VkCommandBuffer commands, VkImage image, uint32_t levels, VkImageLayout from,
                   VkImageLayout to, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
-                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess,
+                  VkImageAspectFlags aspect)
 {
     VkImageMemoryBarrier2 b{};
     b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -61,7 +62,7 @@ void imageBarrier(VkCommandBuffer commands, VkImage image, uint32_t levels, VkIm
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = image;
-    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1};
+    b.subresourceRange = {aspect, 0, levels, 0, 1};
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.imageMemoryBarrierCount = 1;
@@ -137,6 +138,178 @@ void destroyBuffer(VkDevice device, VkBuffer &buffer, VkDeviceMemory &memory)
     memory = VK_NULL_HANDLE;
 }
 
+bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32_t height,
+               uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, Image &image,
+               std::string &error)
+{
+    const VkDevice device = renderer.device();
+    VkImageCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = format;
+    info.extent = {width, height, 1};
+    info.mipLevels = levels;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkResult result = vkCreateImage(device, &info, nullptr, &image.image);
+    if (result == VK_SUCCESS)
+    {
+        VkMemoryRequirements needs{};
+        vkGetImageMemoryRequirements(device, image.image, &needs);
+        VkMemoryAllocateInfo allocate{};
+        allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocate.allocationSize = needs.size;
+        allocate.memoryTypeIndex =
+            renderer.memoryType(needs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        result = allocate.memoryTypeIndex == UINT32_MAX
+                     ? VK_ERROR_FEATURE_NOT_PRESENT
+                     : vkAllocateMemory(device, &allocate, nullptr, &image.memory);
+        if (result == VK_SUCCESS)
+            result = vkBindImageMemory(device, image.image, image.memory, 0);
+    }
+    if (result == VK_SUCCESS)
+    {
+        VkImageViewCreateInfo view{};
+        view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        view.image = image.image;
+        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.format = format;
+        view.subresourceRange = {aspect, 0, levels, 0, 1};
+        result = vkCreateImageView(device, &view, nullptr, &image.view);
+    }
+    if (result != VK_SUCCESS)
+    {
+        error = failed("image (vkCreateImage / vkAllocateMemory / vkCreateImageView)", result);
+        destroyImage(device, image); // nothing half made
+        return false;
+    }
+    return true;
+}
+
+bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,
+                  std::string &error)
+{
+    VkShaderModule vertexShader = makeModule(device, setup.vertexCode, setup.vertexBytes);
+    VkShaderModule fragmentShader =
+        setup.fragmentCode ? makeModule(device, setup.fragmentCode, setup.fragmentBytes)
+                           : VK_NULL_HANDLE;
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexShader;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentShader;
+    stages[1].pName = "main";
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &setup.binding;
+    vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(setup.attributes.size());
+    vertexInput.pVertexAttributeDescriptions = setup.attributes.data();
+
+    // Triangles: the quads (GL_QUADS, GL_QUAD_STRIP) through index buffers.
+    VkPipelineInputAssemblyStateCreateInfo assembly{};
+    assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    // The viewport and scissor are set while recording (the window's size
+    // changes; a shadow map has its own).
+    VkPipelineViewportStateCreateInfo viewport{};
+    viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewport.viewportCount = 1;
+    viewport.scissorCount = 1;
+    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+
+    VkPipelineRasterizationStateCreateInfo raster{};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE; // OpenGL draws them without culling too
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    // glPolygonOffset(slope, constant): each fragment's depth pushed back
+    // by slope x how steeply the triangle faces away + constant x the
+    // smallest step the depth format has
+    raster.depthBiasEnable = setup.depthBias ? VK_TRUE : VK_FALSE;
+    raster.depthBiasConstantFactor = setup.biasConstant;
+    raster.depthBiasSlopeFactor = setup.biasSlope;
+    VkPipelineMultisampleStateCreateInfo multisample{};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    // glEnable(GL_DEPTH_TEST), glDepthFunc(GL_LESS), glDepthMask(GL_TRUE):
+    // a fragment is kept if it is nearer than what is there, and then is
+    // what is there.
+    VkPipelineDepthStencilStateCreateInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depth.depthTestEnable = VK_TRUE;
+    depth.depthWriteEnable = VK_TRUE;
+    depth.depthCompareOp = VK_COMPARE_OP_LESS;
+
+    // Opaque: no blending (holes are thrown away in the shaders).
+    VkPipelineColorBlendAttachmentState blend{};
+    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blending{};
+    blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    const bool colour = setup.colorFormat != VK_FORMAT_UNDEFINED;
+    blending.attachmentCount = colour ? 1 : 0; // a shadow map has depth alone
+    blending.pAttachments = &blend;
+
+    VkPipelineRenderingCreateInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+    rendering.colorAttachmentCount = colour ? 1 : 0;
+    rendering.pColorAttachmentFormats = &setup.colorFormat;
+    rendering.depthAttachmentFormat = setup.depthFormat;
+
+    VkGraphicsPipelineCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    info.pNext = &rendering;
+    info.stageCount = setup.fragmentCode ? 2 : 1; // none: depth only
+    info.pStages = stages;
+    info.pVertexInputState = &vertexInput;
+    info.pInputAssemblyState = &assembly;
+    info.pViewportState = &viewport;
+    info.pRasterizationState = &raster;
+    info.pMultisampleState = &multisample;
+    info.pDepthStencilState = &depth;
+    info.pColorBlendState = &blending;
+    info.pDynamicState = &dynamic;
+    info.layout = setup.layout;
+    const bool modules = vertexShader && (fragmentShader || !setup.fragmentCode);
+    const VkResult result =
+        modules ? vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline)
+                : VK_ERROR_UNKNOWN;
+    if (vertexShader)
+        vkDestroyShaderModule(device, vertexShader, nullptr);
+    if (fragmentShader)
+        vkDestroyShaderModule(device, fragmentShader, nullptr);
+    if (result != VK_SUCCESS)
+    {
+        pipeline = VK_NULL_HANDLE;
+        error = failed("vkCreateShaderModule / vkCreateGraphicsPipelines", result);
+        return false;
+    }
+    return true;
+}
+
+void destroyPipeline(VkDevice device, VkPipeline &pipeline)
+{
+    if (pipeline != VK_NULL_HANDLE)
+        vkDestroyPipeline(device, pipeline, nullptr);
+    pipeline = VK_NULL_HANDLE;
+}
+
 bool uploadImages(VulkanRenderer &renderer, const std::vector<Picture> &pictures,
                   std::vector<Image> &images, std::string &error)
 {
@@ -184,49 +357,11 @@ bool uploadImages(VulkanRenderer &renderer, const std::vector<Picture> &pictures
 
     // The images, each with as many levels as its picture.
     for (size_t p = 0; p < pictures.size() && result == VK_SUCCESS; ++p)
-    {
-        Image &image = images[p];
-        const uint32_t mipLevels = static_cast<uint32_t>(pictures[p].levels.size());
-        VkImageCreateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        info.imageType = VK_IMAGE_TYPE_2D;
-        info.format = VK_FORMAT_R8G8B8A8_UNORM;
-        info.extent = {pictures[p].width, pictures[p].height, 1};
-        info.mipLevels = mipLevels;
-        info.arrayLayers = 1;
-        info.samples = VK_SAMPLE_COUNT_1_BIT;
-        info.tiling = VK_IMAGE_TILING_OPTIMAL;
-        info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        result = vkCreateImage(device, &info, nullptr, &image.image);
-        if (result != VK_SUCCESS)
-            break;
-        VkMemoryRequirements needs{};
-        vkGetImageMemoryRequirements(device, image.image, &needs);
-        VkMemoryAllocateInfo allocate{};
-        allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        allocate.allocationSize = needs.size;
-        allocate.memoryTypeIndex =
-            renderer.memoryType(needs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        result = allocate.memoryTypeIndex == UINT32_MAX
-                     ? VK_ERROR_FEATURE_NOT_PRESENT
-                     : vkAllocateMemory(device, &allocate, nullptr, &image.memory);
-        if (result == VK_SUCCESS)
-            result = vkBindImageMemory(device, image.image, image.memory, 0);
-        if (result != VK_SUCCESS)
-            break;
-        VkImageViewCreateInfo view{};
-        view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        view.image = image.image;
-        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        view.format = VK_FORMAT_R8G8B8A8_UNORM;
-        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, 1};
-        result = vkCreateImageView(device, &view, nullptr, &image.view);
-    }
-    if (result != VK_SUCCESS && error.empty())
-        error = failed("image (vkCreateImage / vkAllocateMemory / vkCreateImageView)", result);
-
+        if (!makeImage(renderer, VK_FORMAT_R8G8B8A8_UNORM, pictures[p].width, pictures[p].height,
+                       static_cast<uint32_t>(pictures[p].levels.size()),
+                       VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                       VK_IMAGE_ASPECT_COLOR_BIT, images[p], error))
+            result = VK_ERROR_UNKNOWN;
     // One submission copies every level of every picture: each image to
     // TRANSFER_DST, the copies, then each to SHADER_READ_ONLY for the
     // fragment shader (step 4's two barriers, for all the levels at once).

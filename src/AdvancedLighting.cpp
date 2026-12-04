@@ -594,10 +594,10 @@ void AdvancedLighting::beginShadowPass(int cascade)
                  GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
-    glLoadMatrixf(coarse ? m_plan.far.projection : m_plan.fine.projection);
+    glLoadMatrixf(coarse ? m_plan.coarse.projection : m_plan.fine.projection);
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
-    glLoadMatrixf(coarse ? m_plan.far.view : m_plan.fine.view);
+    glLoadMatrixf(coarse ? m_plan.coarse.view : m_plan.fine.view);
 
     glUseProgram(0);
     glBindFramebuffer(GL_FRAMEBUFFER, coarse ? m_farFbo : m_shadowFbo);
@@ -654,12 +654,12 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform1f(m_locShadowTexel, p.fine.texel);
     glUniform1f(m_locNormalOffset, p.fine.normalOffset);
     glUniform1f(m_locDepthBias, p.fine.depthBias);
-    glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, p.far.matrix);
+    glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, p.coarse.matrix);
     glUniform1i(m_locFarShadowMap, 2);
     glUniform1i(m_locFarOn, (frame.shadows && farShadowValid()) ? 1 : 0);
     glUniform1f(m_locFarTexel, 1.0f / static_cast<float>(m_farSize));
-    glUniform1f(m_locFarNormalOffset, p.far.normalOffset);
-    glUniform1f(m_locFarDepthBias, p.far.depthBias);
+    glUniform1f(m_locFarNormalOffset, p.coarse.normalOffset);
+    glUniform1f(m_locFarDepthBias, p.coarse.depthBias);
     glUniform3fv(m_locLightDir, 1, p.sky.lightDir);
     glUniform3fv(m_locLightColor, 1, p.sky.lightColor);
     glUniformMatrix4fv(m_locView, 1, GL_FALSE, view);

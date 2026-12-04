@@ -1,0 +1,537 @@
+// Step 7 of the move to Vulkan (docs/adr/0022): Lighting on, with shadows, must look the same
+// drawn by OpenGL and by Vulkan. The flat island, a looping track and the train on it are drawn
+// from a camera beside the train, lit by the sun at two hours of the day, by
+//   1. OpenGL, as TrainView draws them with Lighting on (AdvancedLighting: the two shadow maps
+//      drawn first, the blocks with the alpha test, then the scene through its shader), and
+//   2. Vulkan (VulkanSun's shadow maps, VulkanTerrain and VulkanRide lit by sun.frag, read back
+//      with VulkanRenderer::captureNext),
+// with what this step leaves for later (rain, wet surfaces, water, the headlight) off in both,
+// and the two are compared pixel by pixel. Vulkan draws the first hour once more without
+// shadows, which must darken a good part of the picture: the maps are really read.
+// Also checks, without a card, SunLight's plan (the fine map centred on the focus, the coarse
+// map drawn again only when the sun turns or the scenery changes) and that sun.frag carries
+// SkyHorizon.h's GLSL as it is (it runs from the repository root to read it).
+//
+// On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
+// installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
+// --require (tests/linux passes it); --require-validation also fails it without the layer.
+// --save <prefix> writes <prefix>-opengl-<n>.ppm, -vulkan-<n>.ppm and -noshadow.ppm.
+#include "AdvancedLighting.h"
+#include "BlockMesh.h"
+#include "LandTextures.h"
+#include "LandWorld.h"
+#include "MatrixMath.h"
+#include "PixelArt.h"
+#include "SkyHorizon.h"
+#include "SunLight.h"
+#include "Track.H"
+#include "TrackRenderer.H"
+#include "TrainModel.h"
+#include "VulkanProbe.h"
+#include "VulkanRenderer.h"
+#include "VulkanRide.h"
+#include "VulkanSun.h"
+#include "VulkanTerrain.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+#include <glad/glad.h>
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+const int kWidth = 640, kHeight = 480;
+const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
+// Two hours: the morning sun from the east, the low evening sun from the west.
+const int kShots = 2;
+const float kHours[kShots] = {9.0f, 17.0f};
+const float kSeconds = 3.0f; // the plants' sway and the riders' animation
+int failures = 0;
+
+void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    if (!ok)
+        ++failures;
+}
+
+// Eight points round a loop of radius 30 over the flat island's grass.
+CTrack loopTrack()
+{
+    CTrack track;
+    track.points.clear();
+    for (int i = 0; i < 8; ++i)
+    {
+        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
+        track.points.push_back(ControlPoint(Pnt3f(
+            30.0f * std::cos(a), 8.0f + 3.0f * std::sin(3.0f * a), -10.0f + 30.0f * std::sin(a))));
+    }
+    track.trainU = 1.3f;
+    return track;
+}
+
+struct Camera
+{
+    float eye[3], look[3];
+    float projection[16], view[16], viewProjection[16];
+};
+
+// From outside the loop and above the train: the train, the track and
+// their shadows on the grass, the trees beyond.
+Camera camera(const CTrack &track)
+{
+    std::vector<float> at;
+    TrainModel::vehiclePositions(track, kSpline, at);
+    const float centre[3] = {at[3], at[4] - 4.0f, at[5]};
+    Camera c;
+    c.eye[0] = centre[0] * 1.6f + 6.0f;
+    c.eye[1] = centre[1] + 22.0f;
+    c.eye[2] = (centre[2] + 10.0f) * 1.6f - 10.0f;
+    for (int k = 0; k < 3; ++k)
+        c.look[k] = centre[k] - c.eye[k];
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, c.projection);
+    lookAt(c.eye, centre, up, c.view);
+    multiply(c.projection, c.view, c.viewProjection);
+    return c;
+}
+
+// The sun's frame as TrainView fills it, with this step's leftovers off.
+LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour, bool shadows)
+{
+    LightingFrame frame;
+    frame.timeOfDay = hour;
+    frame.shadows = shadows;
+    frame.headlight = false;
+    frame.time = kSeconds;
+    LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
+    frame.staticSceneKey = 7;
+    frame.hasFocus = true;
+    float length = std::sqrt(cam.look[0] * cam.look[0] + cam.look[1] * cam.look[1] +
+                             cam.look[2] * cam.look[2]);
+    for (int k = 0; k < 3; ++k)
+        frame.focus[k] = cam.eye[k] + cam.look[k] / length * kShadowReach * 0.55f;
+    frame.hasTrain = TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
+                                              frame.trainKey);
+    return frame;
+}
+
+void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
+{
+    std::ofstream file(path, std::ios::binary);
+    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
+}
+
+// How many pixels differ by more than `tolerance` in a colour channel, and the most any differs.
+int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
+              int tolerance, int &most)
+{
+    int count = 0;
+    most = 0;
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
+    {
+        int worst = 0;
+        for (int c = 0; c < 3; ++c)
+            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
+        most = (std::max)(most, worst);
+        if (worst > tolerance)
+            ++count;
+    }
+    return count;
+}
+
+// Pixels of `lit` darker than in `unlit` by more than 12 (summed over the channels).
+int darker(const std::vector<unsigned char> &lit, const std::vector<unsigned char> &unlit)
+{
+    int count = 0;
+    for (size_t i = 0; i + 3 < lit.size() && i + 3 < unlit.size(); i += 4)
+        count +=
+            int(unlit[i]) + unlit[i + 1] + unlit[i + 2] - lit[i] - lit[i + 1] - lit[i + 2] > 12;
+    return count;
+}
+
+std::vector<unsigned char> readBack()
+{
+    glFinish();
+    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
+    rgba.resize(upsideDown.size());
+    const size_t row = static_cast<size_t>(kWidth) * 4;
+    for (int y = 0; y < kHeight; ++y)
+        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
+    return rgba;
+}
+
+// OpenGL: TrainView's Lighting on, at each hour.
+bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
+                std::vector<unsigned char> (&shots)[kShots], std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    GLFWwindow *window =
+        glfwCreateWindow(kWidth, kHeight, "SunParityCheck OpenGL", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no OpenGL window";
+        return false;
+    }
+    glfwMakeContextCurrent(window);
+    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) ||
+        !GLAD_GL_VERSION_2_0)
+    {
+        error = "OpenGL 2.0 functions not found";
+        glfwDestroyWindow(window);
+        return false;
+    }
+    bool ok = true;
+    GLenum glError = GL_NO_ERROR;
+    {
+        std::vector<unsigned int> names(LandTextures::TEXTURE_COUNT);
+        for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+            names[static_cast<size_t>(t)] =
+                PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
+        BlockMesh::Arena arena;
+        std::vector<BlockMesh::Mesh> solids, plants;
+        for (const LandWorld::PackedChunk &chunk : chunks)
+        {
+            BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
+            for (BlockMesh::Mesh *mesh : {&solid, &plant})
+                for (BlockMesh::Range &range : mesh->ranges)
+                    range.texture = names[range.texture];
+            solids.push_back(arena.add(std::move(solid)));
+            plants.push_back(arena.add(std::move(plant)));
+        }
+        arena.compact();
+        std::vector<const BlockMesh::Mesh *> allSolids, allPlants;
+        for (size_t i = 0; i < solids.size(); ++i)
+        {
+            allSolids.push_back(&solids[i]);
+            allPlants.push_back(&plants[i]);
+        }
+
+        TrackRenderer rails;
+        AdvancedLighting lighting;
+        if (!lighting.init())
+        {
+            error = "AdvancedLighting could not start (OpenGL 3.0)";
+            ok = false;
+        }
+        const Camera cam = camera(track);
+        for (int shot = 0; shot < kShots && ok; ++shot)
+        {
+            const LightingFrame frame = lightingFrame(track, cam, kHours[shot], true);
+            lighting.prepare(frame);
+            for (int cascade = 0; cascade < lighting.shadowCascades(); ++cascade)
+            {
+                if (!lighting.cascadeNeedsUpdate(cascade))
+                    continue;
+                lighting.beginShadowPass(cascade);
+                // LandWorld::draw's shadow pass: the blocks (no plants)
+                // with their textures and the alpha test, the leaves' holes
+                glEnable(GL_TEXTURE_2D);
+                glEnable(GL_ALPHA_TEST);
+                glAlphaFunc(GL_GREATER, 0.5f);
+                arena.draw(allSolids, 0);
+                glDisable(GL_ALPHA_TEST);
+                glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f);
+                rails.draw(track, kSpline, true);
+                if (cascade == 0 || lighting.farShadowHasTrain())
+                    TrainModel::draw(track, kSpline, true, kSeconds);
+                lighting.endShadowPass();
+            }
+            glViewport(0, 0, kWidth, kHeight);
+            float sky[3];
+            SunLight::skyColor(kHours[shot], sky);
+            glClearColor(sky[0], sky[1], sky[2], 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glMatrixMode(GL_PROJECTION);
+            glLoadMatrixf(cam.projection);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadMatrixf(cam.view);
+            glEnable(GL_DEPTH_TEST);
+            lighting.begin(frame);
+            glEnable(GL_TEXTURE_2D);
+            arena.draw(allSolids, 0);
+            arena.draw(allPlants, 0);
+            glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
+            rails.draw(track, kSpline, false);
+            TrainModel::draw(track, kSpline, false, kSeconds);
+            lighting.end();
+            shots[shot] = readBack();
+        }
+        glError = glGetError();
+        rails.releaseResources();
+        arena.release();
+    }
+    TrainModel::releaseTextures();
+    glfwMakeContextCurrent(nullptr);
+    glfwDestroyWindow(window);
+    if (ok && glError != GL_NO_ERROR)
+    {
+        error = "OpenGL error " + std::to_string(glError);
+        ok = false;
+    }
+    return ok;
+}
+
+struct VulkanRun
+{
+    VulkanRenderer::Info info;
+    int passes[kShots] = {}; // shadow maps drawn in each shot's last frame
+    int shadowDraws = 0;     // the casters' draws in the first shot's last frame
+    int farMaps = 0;         // the coarse map, over the whole run
+    bool filtered = false;
+};
+
+// One frame drawn and read back (a few tries: frames in flight).
+bool capture(VulkanRenderer &renderer, const float sky[4],
+             const std::vector<VulkanRenderer::Overlay *> &overlays,
+             std::vector<unsigned char> &rgba, std::string &error)
+{
+    if (!renderer.captureNext())
+    {
+        error = "the swapchain's pictures cannot be copied from";
+        return false;
+    }
+    uint32_t width = 0, height = 0;
+    for (int i = 0; i < 5; ++i)
+    {
+        if (!renderer.drawFrame(sky, error, VulkanRenderer::Workload(), overlays))
+            return false;
+        if (renderer.captured(rgba, width, height))
+        {
+            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
+                return true;
+            error = "the Vulkan picture is " + std::to_string(width) + "x" + std::to_string(height);
+            return false;
+        }
+    }
+    error = "no frame was read back";
+    return false;
+}
+
+// Vulkan: the sun's maps, the island and the ride lit by sun.frag, each shot
+// read back, and the first hour once more without shadows.
+bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
+                std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &noShadow,
+                VulkanRun &run, std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    GLFWwindow *window =
+        glfwCreateWindow(kWidth, kHeight, "SunParityCheck Vulkan", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no Vulkan window";
+        return false;
+    }
+    bool ok = false;
+    {
+        VulkanRenderer renderer;
+        VulkanSun sun;
+        VulkanTerrain terrain;
+        VulkanRide ride;
+        TrackMesh mesh;
+        mesh.update(track, kSpline);
+        if (renderer.start(window, error) && sun.start(renderer, error) &&
+            terrain.start(renderer, error, &sun) && ride.start(renderer, error, &sun) &&
+            terrain.upload(chunks, error) && ride.setTrack(mesh, error))
+        {
+            ok = true;
+            run.filtered = sun.filtered();
+            sun.setCasters({&terrain, &ride});
+            std::vector<TrainModel::Part> parts;
+            TrainModel::parts(track, kSpline, kSeconds, parts);
+            ride.setTrain(parts);
+            const Camera cam = camera(track);
+            terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+            ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+            for (int shot = 0; shot <= kShots && ok; ++shot)
+            {
+                const int hour = shot < kShots ? shot : 0; // then the first again, unshadowed
+                sun.set(lightingFrame(track, cam, kHours[hour], shot < kShots), cam.eye);
+                float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                SunLight::skyColor(kHours[hour], sky);
+                ok = capture(renderer, sky, {&sun, &terrain, &ride},
+                             shot < kShots ? shots[shot] : noShadow, error);
+                if (shot < kShots)
+                    run.passes[shot] = sun.shadowPasses();
+                if (shot == 0)
+                    run.shadowDraws = sun.shadowDraws();
+            }
+            run.farMaps = sun.farMapsDrawn();
+        }
+        ride.stop();
+        terrain.stop();
+        sun.stop();
+        renderer.stop();
+        run.info = renderer.info();
+    }
+    glfwDestroyWindow(window);
+    return ok;
+}
+
+// SunLight's plan, with no card: where the maps look and when the coarse
+// one is drawn again.
+void checkPlan(const CTrack &track)
+{
+    const Camera cam = camera(track);
+    LightingFrame frame = lightingFrame(track, cam, kHours[0], true);
+    FarShadowState farState;
+    SunLight::Plan plan;
+    SunLight::plan(frame, 2048, 4096, farState, plan);
+    // the focus lands in the middle of the fine map, between its near and far ends
+    const float *m = plan.fine.matrix;
+    const float *f = frame.focus;
+    float c[3];
+    for (int r = 0; r < 3; ++r)
+        c[r] = m[r] * f[0] + m[4 + r] * f[1] + m[8 + r] * f[2] + m[12 + r];
+    std::printf("plan at %.0f:00: the focus at (%.3f, %.3f, depth %.3f) of the fine map\n",
+                kHours[0], c[0], c[1], c[2]);
+    expect(std::fabs(c[0] - 0.5f) < 0.01f && std::fabs(c[1] - 0.5f) < 0.01f && c[2] > 0.0f &&
+               c[2] < 1.0f,
+           "the fine map is centred on the focus");
+    expect(plan.farUsed && plan.farNeedsUpdate, "the coarse map is used and drawn the first time");
+    farState.valid = true; // as if drawn
+    SunLight::plan(frame, 2048, 4096, farState, plan);
+    expect(plan.farUsed && !plan.farNeedsUpdate, "... and kept while nothing changes");
+    frame.timeOfDay += 0.25f;
+    SunLight::plan(frame, 2048, 4096, farState, plan);
+    expect(plan.farNeedsUpdate, "... and drawn again when the sun turns");
+    farState.valid = true;
+    frame.staticSceneKey += 1;
+    SunLight::plan(frame, 2048, 4096, farState, plan);
+    expect(plan.farNeedsUpdate, "... or the scenery changes");
+}
+
+// sun.frag (read from the repository root) carries SkyHorizon.h's GLSL as it is.
+void checkSkyHorizon()
+{
+    std::ifstream file("src/shaders/sun.frag", std::ios::binary);
+    std::stringstream text;
+    text << file.rdbuf();
+    std::string frag = text.str(), sky = kSkyHorizonGlsl;
+    frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
+    sky.erase(0, sky.find_first_not_of('\n'));
+    std::printf("sun.frag: %zu bytes; SkyHorizon.h's GLSL: %zu bytes\n", frag.size(), sky.size());
+    expect(!frag.empty() && frag.find(sky) != std::string::npos,
+           "sun.frag has SkyHorizon.h's GLSL as it is (copy it again if that changed)");
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    bool require = false, requireValidation = false;
+    std::string save;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--require") == 0)
+            require = true;
+        else if (std::strcmp(argv[i], "--require-validation") == 0)
+            requireValidation = true;
+        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            save = argv[++i];
+    }
+    auto skip = [&](const std::string &why) {
+        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
+        return require || failures > 0 ? 1 : 0; // what was checked before still counts
+    };
+
+    const CTrack track = loopTrack();
+    checkPlan(track);
+    checkSkyHorizon();
+
+    if (volkInitialize() != VK_SUCCESS)
+        return skip("no Vulkan loader");
+    const VulkanProbe::Report probe = VulkanProbe::probe();
+    if (probe.chosen < 0)
+        return skip(probe.error);
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+    if (!glfwInit())
+        return skip("no window system (GLFW)");
+
+    std::vector<LandWorld::PackedChunk> chunks;
+    {
+        LandWorld world;
+        while (!world.takePacked(true, 1.0f, chunks))
+        {
+        }
+    }
+
+    std::vector<unsigned char> opengl[kShots], vk[kShots], noShadow;
+    std::string error;
+    const bool glDrew = drawOpenGL(track, chunks, opengl, error);
+    if (!glDrew)
+        std::printf("OpenGL: %s\n", error.c_str());
+    VulkanRun run;
+    error.clear();
+    const bool vkDrew = drawVulkan(track, chunks, vk, noShadow, run, error);
+    if (!vkDrew)
+        std::printf("Vulkan: %s\n", error.c_str());
+    glfwTerminate();
+    expect(glDrew, "OpenGL drew the island and the ride with Lighting on");
+    expect(vkDrew, "Vulkan drew them lit by the sun");
+    std::printf("Vulkan on %s, %s, validation %s; shadow maps %s; %d and %d maps drawn in the "
+                "shots' last frames, %d draws into them, the coarse one drawn %d times\n",
+                run.info.gpu.c_str(), run.info.format.c_str(),
+                run.info.validation ? "on" : "not installed",
+                run.filtered ? "filtered" : "not filtered", run.passes[0], run.passes[1],
+                run.shadowDraws, run.farMaps);
+    if (requireValidation)
+        expect(run.info.validation, "the validation layer was on");
+    if (run.info.validation)
+        expect(run.info.validationErrors == 0, "the validation layer found no errors");
+    if (vkDrew)
+    {
+        expect(run.passes[0] >= 1 && run.shadowDraws > 0, "the fine map is drawn every frame");
+        expect(run.farMaps == kShots, "the coarse map is drawn once for each hour, then kept");
+    }
+
+    const int total = kWidth * kHeight;
+    for (int shot = 0; shot < kShots; ++shot)
+    {
+        const std::string n = std::to_string(shot);
+        if (!save.empty() && !opengl[shot].empty())
+            savePpm(save + "-opengl-" + n + ".ppm", opengl[shot]);
+        if (!save.empty() && !vk[shot].empty())
+            savePpm(save + "-vulkan-" + n + ".ppm", vk[shot]);
+        if (!glDrew || !vkDrew)
+            continue;
+        int most = 0;
+        const int different = differing(opengl[shot], vk[shot], 2, most);
+        std::printf("%.0f:00: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most "
+                    "%d)\n",
+                    kHours[shot], different, total, most);
+        char what[96];
+        std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same sunlight",
+                      kHours[shot]);
+        expect(different * 100 <= total, what);
+    }
+    if (!save.empty() && !noShadow.empty())
+        savePpm(save + "-noshadow.ppm", noShadow);
+    if (vkDrew)
+    {
+        const int shaded = darker(vk[0], noShadow);
+        std::printf("%.0f:00 with shadows: %d pixels darker than without\n", kHours[0], shaded);
+        expect(shaded * 50 >= total, "the shadows show (a fiftieth of the picture or more)");
+    }
+
+    std::printf("%s\n", failures == 0 ? "SunParityCheck passed" : "SunParityCheck FAILED");
+    return failures == 0 ? 0 : 1;
+}

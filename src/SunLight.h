@@ -138,7 +138,7 @@ struct Plan
     // The coarse map: used this frame (a fine map round a focus, and a
     // coarse map to be had), to be drawn again this frame, and with the
     // train in it. Its camera stays as it was while it is not redrawn.
-    Cascade far;
+    Cascade coarse;
     bool farUsed = false;
     bool farNeedsUpdate = false;
     bool farTrain = false;
@@ -150,10 +150,11 @@ struct Plan
 };
 
 // Works out this frame's plan. fineSize, farSize: the shadow maps' sizes
-// in texels; farSize 0 when there is no coarse map. `far` is the coarse
+// in texels; farSize 0 when there is no coarse map. `farState` is the coarse
 // map's state, kept between frames; `plan` too, as the coarse map's camera
 // is only worked out again when it moves.
-void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &far, Plan &plan);
+void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &farState,
+          Plan &plan);
 
 // Towards the sun at an hour of the day (6:00 rising in +x, 18:00 setting in -x).
 void sunDirection(float timeOfDay, float dir[3]);

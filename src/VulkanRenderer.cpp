@@ -673,6 +673,12 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
                              m_timestamps, firstQuery);
     }
 
+    // Step 7: what the overlays draw before the scene (the shadow maps),
+    // each in renderings of its own.
+    for (Overlay *overlay : overlays)
+        if (overlay)
+            overlay->prepare(commands, m_frame);
+
     // The picture's layout is how its pixels are arranged in memory; each
     // use wants its own. Last frame's contents do not matter (they are
     // cleared), so from UNDEFINED, which lets the card throw them away.
@@ -1013,6 +1019,15 @@ void VulkanRenderer::waitIdle() const
 {
     if (m_device != VK_NULL_HANDLE)
         vkDeviceWaitIdle(m_device);
+}
+
+VkFormatFeatureFlags VulkanRenderer::formatFeatures(VkFormat format) const
+{
+    if (m_gpu == VK_NULL_HANDLE)
+        return 0;
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(m_gpu, format, &properties);
+    return properties.optimalTilingFeatures;
 }
 
 uint32_t VulkanRenderer::memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const

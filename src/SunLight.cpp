@@ -174,7 +174,8 @@ bool reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
     return across + radius > kFineShadowCore * kShadowReach;
 }
 
-void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &far, Plan &out)
+void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &farState,
+          Plan &out)
 {
     out.farUsed = false;
     out.farNeedsUpdate = false;
@@ -329,11 +330,12 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         uint64_t key = frame.staticSceneKey;
         if (out.farTrain)
             key ^= frame.trainKey + 0x9e3779b97f4a7c15ull + (key << 6) + (key >> 2);
-        if (far.update(frame.focus, lightDir, reach, key))
+        if (farState.update(frame.focus, lightDir, reach, key))
         {
             out.farNeedsUpdate = true;
-            float farCenter[3] = {far.anchor[0], far.anchor[1], far.anchor[2]};
-            makeCascade(lightDir, farCenter, kFarShadowReach, reach, farSize, 0.3f, true, out.far);
+            float farCenter[3] = {farState.anchor[0], farState.anchor[1], farState.anchor[2]};
+            makeCascade(lightDir, farCenter, kFarShadowReach, reach, farSize, 0.3f, true,
+                        out.coarse);
         }
     }
 
