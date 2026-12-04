@@ -1,0 +1,429 @@
+// Step 5 of the move to Vulkan (docs/adr/0022): the block island must look the same drawn three
+// ways. The flat island (LandWorld::takePacked, no OpenGL) is drawn from one camera, lit with
+// TrainView's fixed lights (Lighting off), by
+//   1. OpenGL's fixed pipeline (BlockMesh::useShader(false)), as before this step,
+//   2. OpenGL with the blocks shader (BlockMesh::Lights, the default now), and
+//   3. Vulkan (VulkanTerrain, read back with VulkanRenderer::captureNext),
+// and 1 is compared with 2 (the shader does what the fixed lights did), 2 with 3 (Vulkan draws
+// what OpenGL draws). Also checks BlockMesh::basicLights against the lights OpenGL reports, the
+// depth buffer (blocks behind others hidden) and the alpha cut (leaves have holes).
+//
+// On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
+// installed. A computer without a Vulkan card, or without a screen, skips it unless --require
+// (tests/linux passes it); --require-validation also fails it without the layer. --save <prefix>
+// writes <prefix>-fixed.ppm, -shader.ppm and -vulkan.ppm, to look at. --scenery draws the big
+// island instead (slower to build), from a camera you may want to change here.
+#include "BlockMesh.h"
+#include "Frustum.h"
+#include "LandTextures.h"
+#include "LandWorld.h"
+#include "MatrixMath.h"
+#include "PixelArt.h"
+#include "VulkanProbe.h"
+#include "VulkanRenderer.h"
+#include "VulkanTerrain.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+#include <glad/glad.h>
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+const int kWidth = 640, kHeight = 480;
+const float kSky[4] = {0.0f, 0.0f, 0.3f, 0.0f}; // TrainView's clear colour, Lighting off
+int failures = 0;
+
+void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    if (!ok)
+        ++failures;
+}
+
+struct Camera
+{
+    float projection[16], view[16], viewProjection[16];
+};
+
+Camera camera(bool scenery)
+{
+    Camera c;
+    // looking down across the flat island's grass towards its trees, near
+    // enough for the leaves' holes and far enough for the mip levels
+    const float eye[3] = {scenery ? -160.0f : -70.0f, scenery ? 90.0f : 28.0f,
+                          scenery ? 160.0f : 70.0f};
+    const float centre[3] = {scenery ? 0.0f : 10.0f, scenery ? 10.0f : 2.0f,
+                             scenery ? 0.0f : -10.0f};
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, c.projection);
+    lookAt(eye, centre, up, c.view);
+    multiply(c.projection, c.view, c.viewProjection);
+    return c;
+}
+
+void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
+{
+    std::ofstream file(path, std::ios::binary);
+    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
+}
+
+// How many pixels differ by more than `tolerance` in a colour channel (alpha is not compared:
+// the window's alpha is not shown), and the most any differs.
+int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
+              int tolerance, int &most)
+{
+    int count = 0;
+    most = 0;
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
+    {
+        int worst = 0;
+        for (int c = 0; c < 3; ++c)
+            worst = std::max(worst, std::abs(int(a[i + c]) - int(b[i + c])));
+        most = std::max(most, worst);
+        if (worst > tolerance)
+            ++count;
+    }
+    return count;
+}
+
+// TrainView::drawFrame's lights when Lighting is off, set the way it sets them: after the
+// camera, so their directions are in world space.
+void fixedLights()
+{
+    glEnable(GL_COLOR_MATERIAL);
+    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_LIGHT1);
+    glEnable(GL_LIGHT2);
+    const GLfloat position1[] = {0, 1, 1, 0}, position2[] = {1, 0, 0, 0},
+                  position3[] = {0, -1, 0, 0};
+    const GLfloat yellow[] = {0.5f, 0.5f, .1f, 1.0}, white[] = {1.0f, 1.0f, 1.0f, 1.0};
+    const GLfloat blue[] = {.1f, .1f, .3f, 1.0}, gray[] = {.3f, .3f, .3f, 1.0};
+    glLightfv(GL_LIGHT0, GL_POSITION, position1);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, white);
+    glLightfv(GL_LIGHT0, GL_AMBIENT, gray);
+    glLightfv(GL_LIGHT1, GL_POSITION, position2);
+    glLightfv(GL_LIGHT1, GL_DIFFUSE, yellow);
+    glLightfv(GL_LIGHT2, GL_POSITION, position3);
+    glLightfv(GL_LIGHT2, GL_DIFFUSE, blue);
+}
+
+std::vector<unsigned char> readBack()
+{
+    glFinish();
+    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
+    rgba.resize(upsideDown.size());
+    const size_t row = static_cast<size_t>(kWidth) * 4;
+    for (int y = 0; y < kHeight; ++y)
+        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
+    return rgba;
+}
+
+// OpenGL: the island as LandWorld::draw() draws it, twice (fixed lights, then the shader).
+bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
+                std::vector<unsigned char> &fixed, std::vector<unsigned char> &shader,
+                bool &lightsMatch, std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    GLFWwindow *window =
+        glfwCreateWindow(kWidth, kHeight, "TerrainParityCheck OpenGL", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no OpenGL window";
+        return false;
+    }
+    glfwMakeContextCurrent(window);
+    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) ||
+        !GLAD_GL_VERSION_2_0)
+    {
+        error = "OpenGL 2.0 functions not found";
+        glfwDestroyWindow(window);
+        return false;
+    }
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    if (width != kWidth || height != kHeight)
+    {
+        error =
+            "the OpenGL window is not " + std::to_string(kWidth) + "x" + std::to_string(kHeight);
+        glfwDestroyWindow(window);
+        return false;
+    }
+
+    // the textures by name, the meshes in an arena (LandWorld::prepare's work)
+    std::vector<unsigned int> names(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        names[static_cast<size_t>(t)] =
+            PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
+    BlockMesh::Arena arena;
+    std::vector<BlockMesh::Mesh> solids, plants;
+    std::vector<const float *> boxes;
+    for (const LandWorld::PackedChunk &chunk : chunks)
+    {
+        BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
+        for (BlockMesh::Mesh *mesh : {&solid, &plant})
+            for (BlockMesh::Range &range : mesh->ranges)
+                range.texture = names[range.texture];
+        solids.push_back(arena.add(std::move(solid)));
+        plants.push_back(arena.add(std::move(plant)));
+    }
+    arena.compact();
+    const Frustum view(cam.viewProjection);
+    std::vector<const BlockMesh::Mesh *> visibleSolids, visiblePlants;
+    for (size_t i = 0; i < chunks.size(); ++i)
+        if (view.sees(chunks[i].lo, chunks[i].hi))
+        {
+            visibleSolids.push_back(&solids[i]);
+            visiblePlants.push_back(&plants[i]);
+        }
+
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        glViewport(0, 0, kWidth, kHeight);
+        glClearColor(kSky[0], kSky[1], kSky[2], kSky[3]);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glMatrixMode(GL_PROJECTION);
+        glLoadMatrixf(cam.projection);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadMatrixf(cam.view);
+        fixedLights();
+        if (pass == 0)
+        {
+            // what OpenGL reports, as the shader will be given it
+            BlockMesh::Lights reported;
+            const BlockMesh::Lights expected = BlockMesh::basicLights(false);
+            lightsMatch = BlockMesh::fixedLights(reported) && reported.on;
+            for (int i = 0; i < 3 && lightsMatch; ++i)
+                for (int k = 0; k < 3; ++k)
+                    lightsMatch =
+                        lightsMatch &&
+                        std::fabs(reported.ambient[k] - expected.ambient[k]) < 1e-4f &&
+                        std::fabs(reported.direction[i][k] - expected.direction[i][k]) < 1e-4f &&
+                        std::fabs(reported.diffuse[i][k] - expected.diffuse[i][k]) < 1e-4f;
+        }
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_TEXTURE_2D);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        glEnable(GL_ALPHA_TEST); // as LandWorld::draw does without a shader
+        glAlphaFunc(GL_GREATER, 0.5f);
+        BlockMesh::useShader(pass == 1);
+        arena.draw(visibleSolids, 0);
+        arena.draw(visiblePlants, 0);
+        glDisable(GL_ALPHA_TEST);
+        (pass == 0 ? fixed : shader) = readBack();
+    }
+    BlockMesh::useShader(true);
+    const GLenum glError = glGetError();
+    arena.release();
+    glDeleteTextures(static_cast<GLsizei>(names.size()), names.data());
+    BlockMesh::forgetShader();
+    glfwMakeContextCurrent(nullptr);
+    glfwDestroyWindow(window);
+    if (glError != GL_NO_ERROR)
+    {
+        error = "OpenGL error " + std::to_string(glError);
+        return false;
+    }
+    return true;
+}
+
+// Vulkan: a window with no OpenGL, the renderer and VulkanTerrain, the frame read back.
+bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
+                std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, int &chunksDrawn,
+                int &draws, std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    GLFWwindow *window =
+        glfwCreateWindow(kWidth, kHeight, "TerrainParityCheck Vulkan", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no Vulkan window";
+        return false;
+    }
+    bool ok = false;
+    {
+        VulkanRenderer renderer;
+        VulkanTerrain terrain;
+        if (renderer.start(window, error) && terrain.start(renderer, error) &&
+            terrain.upload(chunks, error))
+        {
+            terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+            if (!renderer.captureNext())
+                error = "the swapchain's pictures cannot be copied from";
+            else
+            {
+                uint32_t width = 0, height = 0;
+                for (int i = 0; i < 5 && !ok; ++i)
+                {
+                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), {&terrain}))
+                        break;
+                    ok = renderer.captured(rgba, width, height);
+                }
+                if (ok && (width != static_cast<uint32_t>(kWidth) ||
+                           height != static_cast<uint32_t>(kHeight)))
+                {
+                    error = "the Vulkan picture is " + std::to_string(width) + "x" +
+                            std::to_string(height);
+                    ok = false;
+                }
+                else if (!ok && error.empty())
+                    error = "no frame was read back";
+            }
+            chunksDrawn = terrain.chunksDrawn();
+            draws = terrain.drawCalls();
+        }
+        terrain.stop();
+        renderer.stop();
+        info = renderer.info();
+    }
+    glfwDestroyWindow(window);
+    return ok;
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    bool require = false, requireValidation = false, scenery = false;
+    std::string save;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--require") == 0)
+            require = true;
+        else if (std::strcmp(argv[i], "--require-validation") == 0)
+            requireValidation = true;
+        else if (std::strcmp(argv[i], "--scenery") == 0)
+            scenery = true;
+        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            save = argv[++i];
+    }
+    auto skip = [&](const std::string &why) {
+        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
+        return require ? 1 : 0;
+    };
+
+    // The island's chunks, as VulkanTerrain is given them, without OpenGL.
+    std::vector<LandWorld::PackedChunk> chunks;
+    {
+        const auto start = std::chrono::steady_clock::now();
+        LandWorld world;
+        while (!world.takePacked(!scenery, 1.0f, chunks))
+        {
+        }
+        const double seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        size_t quads = 0;
+        for (const LandWorld::PackedChunk &chunk : chunks)
+            quads += (chunk.solid.memory.size() + chunk.plant.memory.size()) / 4;
+        std::printf("%s island: %zu chunks, %zu quads, built in %.1f s\n",
+                    scenery ? "scenery" : "flat", chunks.size(), quads, seconds);
+        expect(!chunks.empty() && quads > 0, "the island was meshed without OpenGL");
+        bool numbered = true;
+        for (const LandWorld::PackedChunk &chunk : chunks)
+            for (const BlockMesh::Range &range : chunk.solid.ranges)
+                numbered =
+                    numbered && range.texture < LandTextures::TEXTURE_COUNT && range.count % 4 == 0;
+        expect(numbered, "every range names a LandTextures texture and holds whole quads");
+    }
+
+    // The mip levels both renderers are given: halving to 1 x 1.
+    {
+        const std::vector<PixelArt::Image> levels = PixelArt::mipmaps(LandTextures::make(0));
+        bool halves = !levels.empty();
+        for (size_t l = 1; l < levels.size(); ++l)
+            halves = halves && PixelArt::sizeOf(levels[l]) * 2 == PixelArt::sizeOf(levels[l - 1]);
+        expect(halves && PixelArt::sizeOf(levels.back()) == 1,
+               "the mip levels halve down to 1 x 1");
+    }
+
+    if (volkInitialize() != VK_SUCCESS)
+        return skip("no Vulkan loader");
+    const VulkanProbe::Report probe = VulkanProbe::probe();
+    if (probe.chosen < 0)
+        return skip(probe.error);
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+    if (!glfwInit())
+        return skip("no window system (GLFW)");
+
+    const Camera cam = camera(scenery);
+    std::vector<unsigned char> fixed, shaded, vk;
+    std::string error;
+    bool lightsMatch = false;
+    const bool glDrew = drawOpenGL(chunks, cam, fixed, shaded, lightsMatch, error);
+    if (!glDrew)
+        std::printf("OpenGL: %s\n", error.c_str());
+    VulkanRenderer::Info info;
+    int chunksDrawn = 0, draws = 0;
+    error.clear();
+    const bool vkDrew = drawVulkan(chunks, cam, vk, info, chunksDrawn, draws, error);
+    if (!vkDrew)
+        std::printf("Vulkan: %s\n", error.c_str());
+    glfwTerminate();
+    expect(glDrew, "OpenGL drew the island twice (fixed lights, shader)");
+    expect(lightsMatch, "BlockMesh::basicLights() is what OpenGL reports for TrainView's lights");
+    expect(vkDrew, "Vulkan drew the island");
+    std::printf("Vulkan on %s, %s, validation %s; %d of %zu chunks in view, %d draws\n",
+                info.gpu.c_str(), info.format.c_str(), info.validation ? "on" : "not installed",
+                chunksDrawn, chunks.size(), draws);
+    if (requireValidation)
+        expect(info.validation, "the validation layer was on");
+    if (info.validation)
+        expect(info.validationErrors == 0, "the validation layer found no errors");
+
+    if (!save.empty())
+    {
+        if (!fixed.empty())
+            savePpm(save + "-fixed.ppm", fixed);
+        if (!shaded.empty())
+            savePpm(save + "-shader.ppm", shaded);
+        if (!vk.empty())
+            savePpm(save + "-vulkan.ppm", vk);
+    }
+    if (glDrew && vkDrew)
+    {
+        const int total = kWidth * kHeight;
+        int most = 0;
+        const int fixedVsShader = differing(fixed, shaded, 2, most);
+        std::printf("fixed lights vs shader: %d of %d pixels differ by more than 2 (the most %d)\n",
+                    fixedVsShader, total, most);
+        expect(fixedVsShader * 1000 <= total,
+               "the shader lights the blocks as the fixed lights did");
+        const int openglVsVulkan = differing(shaded, vk, 2, most);
+        std::printf("OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most %d)\n",
+                    openglVsVulkan, total, most);
+        expect(openglVsVulkan * 200 <= total, "OpenGL and Vulkan drew the same island");
+        // the island covers the lower part of the picture: not the clear colour there
+        int ground = 0;
+        for (int y = kHeight * 3 / 4; y < kHeight; ++y)
+            for (int x = 0; x < kWidth; ++x)
+            {
+                const unsigned char *p = &vk[(static_cast<size_t>(y) * kWidth + x) * 4];
+                if (!(p[0] < 8 && p[1] < 8 && p[2] > 60 && p[2] < 90))
+                    ++ground;
+            }
+        expect(ground * 2 > kWidth * kHeight / 4, "the island fills the bottom of the picture");
+    }
+
+    std::printf("%s\n", failures == 0 ? "TerrainParityCheck passed" : "TerrainParityCheck FAILED");
+    return failures == 0 ? 0 : 1;
+}

@@ -5533,6 +5533,7 @@ LandWorld::~LandWorld()
 
 void LandWorld::releaseResources()
 {
+    BlockMesh::forgetShader(); // the blocks shader went with the context too
     // The vertex buffers are gone with the old context; the grids are kept,
     // so only the meshes are made again (a trimmed grid is read again first).
     for (Scene *s : {m_scenery.get(), m_flat.get()})
@@ -5851,6 +5852,59 @@ void LandWorld::buildScene(Scene &s, bool flat)
         }
     std::lock_guard<std::mutex> hold(s.lock);
     s.meshingDone = true;
+}
+
+bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
+{
+    std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
+    if (!slot)
+        slot.reset(new Scene);
+    Scene &s = *slot;
+    if (s.built)
+        return true;
+    if (!s.worker.joinable())
+        s.worker = std::thread(&LandWorld::buildScene, std::ref(s), flat);
+    // the textures by number: each range keeps its batch's LandTextures index
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    const auto until = std::chrono::steady_clock::now() +
+                       std::chrono::microseconds(static_cast<long long>(seconds * 1e6f));
+    for (;;)
+    {
+        std::vector<MeshedChunk> ready;
+        bool finished;
+        {
+            std::lock_guard<std::mutex> hold(s.lock);
+            ready.swap(s.meshed);
+            finished = s.meshingDone;
+        }
+        for (MeshedChunk &meshed : ready)
+        {
+            PackedChunk chunk;
+            for (int k = 0; k < 3; ++k)
+            {
+                chunk.lo[k] = meshed.lo[k];
+                chunk.hi[k] = meshed.hi[k];
+            }
+            chunk.solid = BlockMesh::pack(meshed.solids, numbers);
+            chunk.plant = BlockMesh::pack(meshed.plants, numbers);
+            chunk.water = BlockMesh::pack(meshed.water, numbers);
+            chunk.glass = BlockMesh::pack(meshed.glass, numbers);
+            chunks.push_back(std::move(chunk));
+        }
+        if (finished && ready.empty())
+        {
+            s.worker.join();
+            s.built = true; // nothing more to hand over (there are no vertex buffers)
+            return true;
+        }
+        if (finished)
+            continue; // the last chunks came with the flag
+        if (std::chrono::steady_clock::now() > until)
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 bool LandWorld::prepare(bool flat, float seconds)

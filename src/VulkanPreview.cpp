@@ -6,9 +6,14 @@
 *************************************************************************/
 #include "VulkanPreview.h"
 
+#include "BlockMesh.h"
+#include "LandWorld.h"
+#include "MatrixMath.h"
 #include "Ui/PixelFont.h"
 #include "Utilities/GlfwInput.H"
 #include "VulkanGui.h"
+#include "VulkanTerrain.h"
+#include "WorldShape.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -32,12 +37,19 @@ const double kCpuWorkMs = 8.0; // C: made-up work for the processor
 const char *const kGpuWorkNames[] = {"0 ms", "4 ms", "8 ms", "16 ms"};
 const int kGpuWorkSteps = 4;
 
+const double kTurnSeconds = 120.0; // the camera goes once round the island in this long
+
 struct Window
 {
     VulkanRenderer renderer;
-    VulkanGui gui;   // draws `screen` with Vulkan (step 4)
-    ui::Gui screen;  // the settings screen, laid out each frame
-    GlfwInput input; // GLFW's mouse events as the Gui takes them
+    VulkanTerrain terrain; // the island (step 5)
+    LandWorld world;       // builds it, without OpenGL (LandWorld::takePacked)
+    std::vector<LandWorld::PackedChunk> packed;
+    bool islandDone = false;  // on the card, or given up on (islandStatus says why)
+    std::string islandStatus; // "Building the island 40%", or why there is none
+    VulkanGui gui;            // draws `screen` with Vulkan (step 4)
+    ui::Gui screen;           // the settings screen, laid out each frame
+    GlfwInput input;          // GLFW's mouse events as the Gui takes them
     bool escape = false;
     // The keys' and buttons' settings (see VulkanPreview.h)
     int framesInFlight = 2;
@@ -143,6 +155,9 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
     gui.beginFrame(pixelWidth, pixelHeight);
     if (!window.showInterface)
         return;
+    if (!window.islandStatus.empty())
+        gui.text(gui.width() / 2, gui.height() / 3, window.islandStatus, ui::kWhite,
+                 ui::Align::Center);
     int y = 2;
     for (const std::string &line : window.stats)
     {
@@ -252,7 +267,8 @@ Result run(const Settings &settings)
 
     double runStart = glfwGetTime();
     if (window.renderer.start(glfwWindow, result.error) &&
-        window.gui.start(window.renderer, result.error))
+        window.gui.start(window.renderer, result.error) &&
+        (!settings.island || window.terrain.start(window.renderer, result.error)))
     {
         result.end = End::Closed;
         const double start = glfwGetTime();
@@ -301,17 +317,70 @@ Result run(const Settings &settings)
             // now; a click on it changes a setting for the next frame.
             int pixelWidth = 0, pixelHeight = 0;
             glfwGetFramebufferSize(glfwWindow, &pixelWidth, &pixelHeight);
+            // The island: handed over by the building thread a little each
+            // frame (so the window keeps drawing), then copied to the card
+            // in one go.
+            if (settings.island && !window.islandDone)
+            {
+                if (window.world.takePacked(false, 0.004f, window.packed))
+                {
+                    std::string error;
+                    window.islandStatus.clear();
+                    if (!window.terrain.upload(window.packed, error))
+                        window.islandStatus = "No island: " + error;
+                    std::vector<LandWorld::PackedChunk>().swap(window.packed);
+                    window.islandDone = true;
+                }
+                else
+                {
+                    char text[64];
+                    std::snprintf(text, sizeof(text), "Building the island %.0f%%",
+                                  100.0f * window.world.progress(false));
+                    window.islandStatus = text;
+                }
+            }
+            if (window.terrain.uploaded())
+            {
+                // Round the island like the block game's title screen: from
+                // above its shore, looking at its middle (the Top view's).
+                const float low = -WorldShape::kIslandReach;
+                const float high = WorldShape::kNorthEastX + WorldShape::kNorthEastRadius + 20.0f;
+                const float middle = (low + high) * 0.5f, span = high - low;
+                const float turn =
+                    static_cast<float>(std::fmod(now - start, kTurnSeconds) / kTurnSeconds) *
+                    6.2831853f;
+                const float centre[3] = {middle, 10.0f, -middle};
+                const float eye[3] = {middle + 0.8f * span * std::cos(turn), 0.3f * span,
+                                      -middle + 0.8f * span * std::sin(turn)};
+                const float up[3] = {0.0f, 1.0f, 0.0f};
+                float projection[16], view[16], viewProjection[16];
+                perspective(60.0f,
+                            pixelHeight > 0 ? static_cast<float>(pixelWidth) / pixelHeight : 1.0f,
+                            1.0f, 4.0f * span, projection);
+                lookAt(eye, centre, up, view);
+                multiply(projection, view, viewProjection);
+                window.terrain.set(viewProjection, BlockMesh::basicLights(false));
+            }
             layOut(window, pixelWidth, pixelHeight);
             window.gui.set(window.screen);
-            if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame)
+            if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame &&
+                (!settings.island || window.islandDone))
                 window.renderer.captureNext();
-            if (!window.renderer.drawFrame(rgba, result.error, work, &window.gui))
+            // the island first, then the interface over it
+            if (!window.renderer.drawFrame(rgba, result.error, work,
+                                           {&window.terrain, &window.gui}))
             {
                 result.end = End::Failed;
                 break;
             }
-            ++drawn;
+            // With `frames`, they are counted once the island is there, so
+            // the checks see it.
+            if (!settings.island || window.islandDone)
+                ++drawn;
             result.interfaceVertices = window.gui.lastVertexCount();
+            result.chunksDrawn = window.terrain.chunksDrawn();
+            result.terrainDraws = window.terrain.drawCalls();
+            result.islandError = window.islandDone ? window.islandStatus : std::string();
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
                 tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
@@ -352,7 +421,7 @@ Result run(const Settings &settings)
                 // Where a frame's time goes: the processor's made-up work, the
                 // card's time, and the processor waiting for the card (fence)
                 // and for the screen (acquire).
-                char line[4][160];
+                char line[5][160];
                 // (the very first frame has nothing to average yet)
                 char fpsText[16] = "-- fps";
                 if (seconds >= kTitleSeconds / 2)
@@ -367,7 +436,12 @@ Result run(const Settings &settings)
                               fenceSum * perFrame, acquireSum * perFrame);
                 std::snprintf(line[3], sizeof(line[3]), "%s  1-3 C G V, F1, Esc: OpenGL",
                               info.gpu.c_str());
-                window.stats.assign(line, line + 4);
+                std::snprintf(line[4], sizeof(line[4]),
+                              "island: %d of %d chunks, %d draws, %.0f MB of vertices",
+                              window.terrain.chunksDrawn(), window.terrain.chunkCount(),
+                              window.terrain.drawCalls(),
+                              static_cast<double>(window.terrain.vertexBytes()) / (1 << 20));
+                window.stats.assign(line, line + (window.terrain.uploaded() ? 5 : 4));
                 char title[384];
                 std::snprintf(title, sizeof(title), "%s  |  %s  |  %s  |  %s", line[0], line[1],
                               line[2], line[3]);
@@ -383,7 +457,8 @@ Result run(const Settings &settings)
     result.info = window.renderer.info();
     window.renderer.captured(result.captured, result.capturedWidth, result.capturedHeight);
     glfwGetFramebufferSize(glfwWindow, &result.windowWidth, &result.windowHeight);
-    window.gui.stop(); // before the renderer: its objects belong to the device
+    window.terrain.stop(); // before the renderer: their objects belong to the device
+    window.gui.stop();
     window.renderer.stop();
     glfwDestroyWindow(glfwWindow);
     glfwTerminate();

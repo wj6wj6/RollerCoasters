@@ -2090,6 +2090,7 @@ float OceanWorld::waterLevel()
 
 void OceanWorld::releaseResources()
 {
+    BlockMesh::forgetShader();
     m_build.reset(); // the meshes are made again with the lists
     m_built = false;
     m_chunks.clear();

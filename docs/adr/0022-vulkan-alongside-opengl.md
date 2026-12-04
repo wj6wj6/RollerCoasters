@@ -37,6 +37,12 @@
   - **Vulkan 再接**：`VulkanGui` 吃同一份頂點與矩陣（經 `vulkanFromOpenGL` 翻成 y 向下）。atlas 經 staging buffer 複製進顯卡記憶體的 image（`UNDEFINED → TRANSFER_DST → SHADER_READ_ONLY` 兩個 barrier），nearest sampler；descriptor set 指向它；矩陣用 64 bytes 的 push constant；pipeline 一次定好 shader、頂點格式（`R32G32_SFLOAT`×2、`R8G8B8A8_UNORM`）、alpha 混色、動態 viewport／scissor 與 dynamic rendering 的顏色格式。每個在跑的幀有自己的 vertex buffer（host visible、一直 map 著），等過那一幀的 fence 才寫：步驟 3 的規則用在資料上。`VulkanRenderer::Overlay` 讓它在清畫面的同一個 rendering 裡畫。
   - **預覽多了設定畫面**：左上角是數字（像方塊遊戲的除錯畫面），下面是按鈕：`Frames in Flight`、`VSync`、`CPU Work 8 ms`、`GPU Work`、`Back to OpenGL`，和按鍵做一樣的事；F1 隱藏。滑鼠經 `GlfwInput` 進 `Gui`，座標換成 framebuffer 像素。
   - **讀回畫面**：swapchain 允許時多要 `TRANSFER_SRC` 用途，`captureNext()` 讓下一幀多錄一段複製到 host 可讀的 buffer（再一個 buffer barrier 給 `HOST_READ`），送出後等那一幀的 fence 再讀。檢查用它比對，之後 Vulkan 的 `--screenshot` 也會用到。
+- **步驟 5：方塊地形**，一樣「兩拍」，範圍是島上的方塊與植物和基本燈光（Lighting 關掉時的三盞方向光）；水、玻璃、會動的東西、太陽、陰影與霧是之後的步驟：
+  - **OpenGL 先改**：`BlockMesh::Arena::draw()` 在固定管線的燈光是簡單的那種（`GL_LIGHTING` 開、`GL_COLOR_MATERIAL` 是 ambient + diffuse、最多三盞方向光、沒有 specular／emission、單面）時，改用自己的 GLSL 1.20 shader：`BlockMesh::fixedLights()` 從 OpenGL 的狀態讀出燈光，方向用 modelview 的反矩陣換回世界座標，每個頂點算 `顏色 × (ambient + Σ diffuse·max(0, n·L))`，和固定管線一樣逐頂點、夾在 0–1。位置用 `ftransform()`，深度與固定管線完全一樣，其他 pass 的 `GL_EQUAL`／`GL_LEQUAL` 才不會閃。有別的 shader（Lighting 開著的光照 shader）或燈光不是那種時照舊。新舊兩版在 llvmpipe 上逐像素相同。
+  - **不經 OpenGL 拿到網格**：`LandWorld::takePacked()` 用和平常一樣的建置執行緒，把每個分塊的頂點打包好交出來（貼圖用 `LandTextures` 的編號），不需要 GL context；`PixelArt::mipmaps()` 算出和 OpenGL 一樣的 mip 層。
+  - **深度緩衝**：`VulkanRenderer` 隨 swapchain 建一張深度 image（`D32_SFLOAT`，沒有就 `X8_D24`、`D16`），每幀一個 barrier 轉成 depth attachment、清成 1.0、畫完不保存（`DONT_CARE`）。同時在跑的幀共用它：同一個 queue 上前一幀的深度測試排在下一幀的清除之前，barrier 的來源與目的都是 early／late fragment tests。介面的 pipeline 也要寫明深度格式（但不測深度）。
+  - **`VulkanTerrain`**：整座島的頂點經 staging buffer 一次搬進只有顯卡能讀的記憶體（`DEVICE_LOCAL`），之後再一個 buffer barrier 給 vertex input。Vulkan 沒有 `GL_QUADS`，所以另有一個共用的 index buffer（`0 1 2 0 2 3, 4 5 6 4 6 7…`），每次畫用 `vertexOffset` 從那一段的第一個頂點開始。每幀的矩陣與燈光放在 uniform buffer（std140，每個在跑的幀一個，set 0），貼圖一張一個 descriptor set（set 1，nearest 放大縮小、linear mip，側面貼圖垂直方向 clamp）。畫之前用 `Frustum` 剔掉看不到的分塊，依貼圖排序，每段一個 `vkCmdDrawIndexed`。shader 是 `src/shaders/blocks.*`，和 OpenGL 那個算一樣的東西。
+  - **預覽多了島**：建島時顯示 `Building the island NN%`（每幀只花幾毫秒收建好的分塊，視窗不卡），建好後相機像方塊遊戲的標題畫面一樣慢慢繞著島轉（兩分鐘一圈），左上角多一行分塊數、draw call 數與頂點大小。`--doctor` 多一項 `vulkan island`。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。
 
 ## 驗證
@@ -44,6 +50,7 @@
 - Linux CI 安裝 `libvulkan1` 與 `mesa-vulkan-drivers`（lavapipe，用 CPU 跑的 Vulkan 1.4），`VulkanProbeCheck --require-loader` 真的建立 instance 並選到卡。
 - 步驟 2：Linux CI 另裝 `vulkan-validationlayers` 與 X11 標頭，`tests/linux` 以 X11 建置 GLFW，`VulkanPreviewCheck --require-validation`（CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 打開）在 Xvfb 上用 lavapipe 真的開預覽視窗畫 40 幀、中途縮小一次，要求 swapchain 重建、與視窗實際大小相同、validation 0 個錯誤。Arch 筆電（GTX 1650、Radeon Renoir 的 RADV）在真的螢幕上也跑過。步驟 3 起這個檢查另外以 1 與 3 幀在跑、加上 CPU／GPU 負載、關 vsync 各跑一次，synchronization validation 也要 0 錯誤；`--require-timestamps`（`tests/linux` 一律帶）要求量到 GPU 時間。lavapipe 在送出或呈現時就同步畫完，看不出多幀重疊的效果，那要在實機的 `--doctor` 看。`SavedOptionsCheck` 測 `data/options.txt` 的讀寫。
 - 步驟 4：`GuiParityCheck` 把一個放了各種元件的畫面分別用 OpenGL（llvmpipe，`glReadPixels`）與 Vulkan（lavapipe，`captureNext()`）畫在同一個顏色上，逐像素比對（容許混色捨入差 2，實際是 0）；`VulkanPreviewCheck` 要求每幀都畫了設定畫面並讀回第 5 幀。兩者都在 validation layer 下 0 錯誤。
+- 步驟 5：`TerrainParityCheck` 用平坦的小島，固定相機，比兩件事：OpenGL 固定管線 vs OpenGL shader（llvmpipe，差 0），以及 OpenGL vs Vulkan（lavapipe），容許 0.5% 的像素差超過 2（實際約 0.06%，都在遠處草的透明邊：兩個驅動在 mip 與 alpha 測試的邊界取樣略不同）。`VulkanPreviewCheck` 多一段：3 幀在跑、建好島後畫 12 幀，要有分塊畫出來、讀回的畫面下半部有島、validation 0 錯誤。
 - Windows CI 的 runner 不一定有 Vulkan loader；沒有時 `VulkanProbeCheck` 只檢查選卡邏輯。實機（RTX + Radeon 860M 筆電）以 `RollerCoasters --renderer vulkan` 手動確認。
 
 ## 取捨
