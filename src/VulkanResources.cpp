@@ -122,6 +122,8 @@ bool deviceBuffer(VulkanRenderer &renderer, const void *data, VkDeviceSize bytes
             error);
     vkDestroyBuffer(device, staging, nullptr);
     vkFreeMemory(device, stagingMemory, nullptr);
+    if (!ok) // nothing half made: the caller gets no buffer
+        destroyBuffer(device, buffer, memory);
     return ok;
 }
 

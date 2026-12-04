@@ -565,7 +565,8 @@ Result run(const Settings &settings)
                 {
                     std::snprintf(line[5], sizeof(line[5]),
                                   "ride: %s, %d draws (%zu train parts), %.0f of %.0f along",
-                                  window.showRide ? "shown" : "hidden", window.ride.drawCalls(),
+                                  window.showRide ? "shown" : "hidden",
+                                  window.showRide ? window.ride.drawCalls() : 0,
                                   window.parts.size(), window.travelled, window.arcs.totalLength());
                     stats.push_back(window.rideStatus.empty() ? line[5] : window.rideStatus);
                 }

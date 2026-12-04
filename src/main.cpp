@@ -187,10 +187,16 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                               : run.islandError.empty() ? "no chunk of it in view"
                                                         : run.islandError});
         if (drew)
-            checks.push_back({"vulkan ride", run.trainParts > 0 && run.rideError.empty(),
-                              run.rideError.empty() ? "track in 2 draw calls, train in " +
-                                                          std::to_string(run.trainParts) + " parts"
-                                                    : run.rideError});
+        {
+            // drawn, not only worked out: the track's 2 draws and one a part
+            const bool rode = run.trainParts > 0 && run.rideDraws == 2 + run.trainParts;
+            checks.push_back({"vulkan ride", rode && run.rideError.empty(),
+                              !run.rideError.empty()
+                                  ? run.rideError
+                                  : std::to_string(run.rideDraws) +
+                                        " draw calls: the track in 2, " +
+                                        std::to_string(run.trainParts) + " train parts"});
+        }
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew)

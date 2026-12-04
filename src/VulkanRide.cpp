@@ -492,7 +492,7 @@ void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
         int bound = -2;
         for (const TrainModel::Part &part : m_parts)
         {
-            if (part.count < 4 || part.first + part.count > m_longestPart)
+            if (part.first < 0 || part.count < 4 || part.first > m_longestPart - part.count)
                 continue;
             const int picture = part.picture < 0 ? kWhite : kTrainPictures + part.picture;
             if (picture >= static_cast<int>(m_textures.size()))

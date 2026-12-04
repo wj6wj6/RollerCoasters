@@ -54,7 +54,8 @@ void imageBarrier(VkCommandBuffer commands, VkImage image, uint32_t levels, VkIm
 // not reachable from the processor at all) filled from `data` through a
 // staging buffer the processor can write, then a barrier making the copy
 // visible to the stage that reads it (`readStage` / `readAccess`).
-// Waits for the copy.
+// Waits for the copy. On failure `buffer` and `memory` are let go of again
+// (VK_NULL_HANDLE).
 bool deviceBuffer(VulkanRenderer &renderer, const void *data, VkDeviceSize bytes,
                   VkBufferUsageFlags usage, VkPipelineStageFlags2 readStage,
                   VkAccessFlags2 readAccess, VkBuffer &buffer, VkDeviceMemory &memory,

@@ -7,7 +7,7 @@
 // and the two are compared pixel by pixel. Also checks, without a card, the data both are drawn
 // from: MatrixMath::rotation against glRotatef's matrix, the track's triangles (every quad of
 // the sleepers, plates and rail strips, the wood first) and the train's parts (whole quads,
-// pictures that exist, as many as draw() draws).
+// pictures that exist, as many as draw() draws), and replacing the track on the card.
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -254,7 +254,7 @@ bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float
 
 // Vulkan: a window with no OpenGL, the renderer and VulkanRide, each shot read back.
 bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
-                VulkanRenderer::Info &info, int &draws, std::string &error)
+                VulkanRenderer::Info &info, int &draws, bool &replaced, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -271,9 +271,13 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
         VulkanRide ride;
         TrackMesh mesh;
         mesh.update(track, kSpline);
+        // The track put on, taken off (an empty mesh) and put on again: the
+        // way it is replaced when a control point moves.
         if (renderer.start(window, error) && ride.start(renderer, error) &&
-            ride.setTrack(mesh, error))
+            ride.setTrack(mesh, error) && ride.hasTrack() && ride.setTrack(TrackMesh(), error) &&
+            !ride.hasTrack() && ride.setTrack(mesh, error) && ride.hasTrack())
         {
+            replaced = true;
             ok = true;
             std::vector<TrainModel::Part> parts;
             for (int shot = 0; shot < kShots && ok; ++shot)
@@ -394,8 +398,9 @@ int main(int argc, char **argv)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRenderer::Info info;
     int draws = 0;
+    bool replaced = false;
     error.clear();
-    const bool vkDrew = drawVulkan(track, vk, info, draws, error);
+    const bool vkDrew = drawVulkan(track, vk, info, draws, replaced, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -405,6 +410,7 @@ int main(int argc, char **argv)
         std::printf("MatrixMath::rotate vs glRotatef: %g at most\n", rotationError);
         expect(rotationError < 1e-5f, "MatrixMath::rotate makes glRotatef's matrix");
     }
+    expect(replaced, "VulkanRide's track was replaced, taken off and put back");
     expect(vkDrew, "Vulkan drew the ride");
     std::printf("Vulkan on %s, %s, validation %s; %d draws in the last shot\n", info.gpu.c_str(),
                 info.format.c_str(), info.validation ? "on" : "not installed", draws);
