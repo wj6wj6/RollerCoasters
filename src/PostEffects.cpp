@@ -1641,6 +1641,17 @@ vec3 aces(vec3 x)
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
+// The picture at uv as it is shown: the bloom and the sun's rays on it,
+// tone mapped. (The scene alone has none of a sunrise's haze in it, most of
+// which is the bloom and the rays.)
+vec3 shown(vec2 uv)
+{
+    vec3 c = texture2D(uScene, uv).rgb;
+    if (uBloomOn != 0)
+        c += texture2D(uBloom, uv).rgb * 0.25 + texture2D(uRays, uv).r * uRayColor;
+    return pow(clamp(aces(c * uExposure), 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
 // Distance from the camera to what is drawn at uv (the sky far off).
 float viewDepth(vec2 uv)
 {
@@ -1764,17 +1775,26 @@ void main()
         vec3 lw = vec3(0.2126, 0.7152, 0.0722);
         float l = max(dot(c, lw), 1e-4);
         float lb = l * 0.2;
+        float lo = l;
+        float hi = l;
         for (int k = 0; k < 8; ++k) {
             float a = float(k) * 0.785398;
-            vec3 t = texture2D(uScene, vUv + vec2(cos(a), sin(a)) * uTexel * 4.0).rgb;
-            lb += dot(pow(clamp(aces(t * uExposure), 0.0, 1.0), vec3(1.0 / 2.2)), lw) * 0.1;
+            float lt = dot(shown(vUv + vec2(cos(a), sin(a)) * uTexel * 4.0), lw);
+            lb += lt * 0.1;
+            lo = min(lo, lt);
+            hi = max(hi, lt);
         }
         lb = max(lb, 1e-4);
         float f = sqrt(lb) * 4.0;
         float q = (floor(f) + smoothstep(0.3, 0.7, fract(f)) + 0.4) / 4.0;
+        // A band moves the light no further than the shading round it goes:
+        // in a soft, bright gradient (snow against a low sun, haze) a step of
+        // a few percent on a band's edge was blown up into a hard dark
+        // triangle on every block, and the sky into white.
+        float band = clamp(q * q, lb - 0.02 - (hi - lo) * 1.5, lb + 0.02 + (hi - lo) * 1.5);
         // (the gain held between 0.65 and 1.5: the bands shift the light,
         // they do not light up the dark)
-        float gain = clamp(q * q / lb, 0.65, 1.5);
+        float gain = clamp(band / lb, 0.65, 1.5);
         float sat = 1.0 + 0.2 * smoothstep(0.05, 0.3, l); // (richer only where lit)
         c = clamp(mix(vec3(l), c, sat) * gain, 0.0, 1.0);
         // (ink fainter in the dark: black lines over the dark night drew it
@@ -1786,6 +1806,19 @@ void main()
         // (its darks lifted first: in a dark tunnel every pixel was hatched
         // and the train could hardly be seen)
         float l = pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.6);
+        // (and a picture with no dark in it, a sunrise into the haze, given
+        // a darker black point: with the hatching set by the brightness alone
+        // it had none at all and was a few lines on a blank page. Where the
+        // darkest of the picture is, a soft minimum over a grid of it.)
+        float darkest = 0.0;
+        for (int k = 0; k < 16; ++k) {
+            vec2 g = (vec2(mod(float(k), 4.0), floor(float(k) / 4.0)) + 0.5) / 4.0;
+            float lt = pow(max(dot(shown(g), vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.6);
+            darkest += exp(-lt * 16.0) / 16.0;
+        }
+        darkest = -log(darkest) / 16.0;
+        float black = (darkest - 0.25) * smoothstep(0.56, 0.68, darkest);
+        l = clamp((l - black) / (1.0 - black), 0.0, 1.0);
         vec2 px = gl_FragCoord.xy;
         float ink = hatch(px.x + px.y, 7.0) * (1.0 - smoothstep(0.5, 0.7, l));
         ink = max(ink, hatch(px.x - px.y, 7.0) * (1.0 - smoothstep(0.3, 0.45, l)));
