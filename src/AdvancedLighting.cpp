@@ -346,7 +346,9 @@ void main()
     // more than so small a light could), a cool white by it turning to the
     // sea's blue-green further out (a warm core muddied the cyan sand into
     // a dull yellow-brown); only once it is dark (at dusk pools of light
-    // looked like lamps lit too early).
+    // looked like lamps lit too early): in the open once the dusk has faded
+    // (uNight, not the lamps' daylight, which falls before sunset and in the
+    // rain), in caves and under cover at any hour.
     // (pickle is 0.62 to the power of how many levels under 13 the light
     // is: 1 by three or four pickles, 0.62 by one or two; skipped where
     // there is none, which is almost everywhere)
@@ -356,7 +358,7 @@ void main()
         float pickleLight = pickle * sqrt(pickle) * 2.4;
         pickleLight /= 1.0 + 0.35 * pickleLight;
         color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
-                 pickleLight * spill * smoothstep(0.65, 0.95, dark);
+                 pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - uNight) * vExtra.w);
     }
     color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
 
