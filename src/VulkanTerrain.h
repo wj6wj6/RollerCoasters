@@ -39,6 +39,7 @@
 #include "BlockMesh.h"
 #include "LandWorld.h"
 #include "VulkanRenderer.h"
+#include "VulkanResources.h"
 
 #include <string>
 #include <vector>
@@ -93,15 +94,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay
     bool makePipeline(VkFormat colorFormat, std::string &error);
     void dropWorld();
 
-    // blocks.vert's Frame block, std140: every vec4 on 16 bytes, the matrix
-    // as four of them.
-    struct FrameData
-    {
-        float viewProjection[16];
-        float ambient[4]; // w: 1 lit
-        float lightDirection[3][4];
-        float lightDiffuse[3][4];
-    };
+    using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
     struct FrameBuffer
     {
         VkBuffer buffer = VK_NULL_HANDLE;
@@ -111,9 +104,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay
     };
     struct Texture
     {
-        VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
+        VulkanResources::Image image;
         VkDescriptorSet set = VK_NULL_HANDLE; // set 1: this image and its sampler
     };
     // A texture's vertices in the big buffer.

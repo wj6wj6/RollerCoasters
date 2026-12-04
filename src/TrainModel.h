@@ -18,6 +18,13 @@
                   cached in a vertex buffer and car transforms are cached
                   across render passes, working with both the fixed pipeline
                   and the lighting shader (the furnace uses its glow).
+
+                  Step 6 of the move to Vulkan (docs/adr/0022): what draw()
+                  draws is first worked out as data, without OpenGL: the
+                  vertices (vertices()), the pictures (pictures()) and a
+                  list of parts (parts()), each a range of the vertices with
+                  its picture, colour and its own matrix. draw() hands them
+                  to OpenGL; VulkanRide hands the same to Vulkan.
 *************************************************************************/
 #pragma once
 
@@ -56,6 +63,58 @@ struct PlacementCache
     // positions changed. Returns true when recomputed, false on a cache hit.
     bool update(const CTrack &track, TrackSplineType spline);
 };
+
+// One corner of the train's shapes, in a part's own coordinates.
+struct Vertex
+{
+    float position[3] = {};
+    float normal[3] = {};
+    float texCoord[2] = {};
+};
+
+// A picture as drawn or read, RGBA, row 0 at the top.
+struct Picture
+{
+    int width = 0, height = 0;
+    std::vector<unsigned char> rgba;
+};
+
+// Where pictures() keeps each: the riders' skins, then the minecart's,
+// then the furnace's faces.
+const int kSkinPictures = PlacementCache::kVehicleCount - 1;
+const int kCartPicture = kSkinPictures;
+const int kFurnacePicture = kCartPicture + 1; // front (lit), side, top
+const int kPictureCount = kFurnacePicture + 3;
+
+// One piece of the train to draw: quads `first` to `first + count` of
+// vertices(), with `picture` (-1: none, the colour alone) times `colour`,
+// and `model` taking its coordinates to the world's (column major, as
+// glMultMatrixf takes it). `cutout`: the skin's see-through outer layer,
+// left out where the picture's alpha is under a half, and not in shadows.
+// `glow`: how much it shines by itself, which only the lighting shader
+// reads (Lighting on).
+struct Part
+{
+    int first = 0, count = 0;
+    int picture = -1;
+    unsigned char colour[3] = {255, 255, 255};
+    bool cutout = false;
+    float glow = 0.0f;
+    float model[16] = {};
+};
+
+// Every part's vertices, made once; no OpenGL.
+const std::vector<Vertex> &vertices();
+
+// The pictures, kPictureCount of them: the texture pack's where it has them
+// (setTexturePack), else the built-in ones. No OpenGL.
+const std::vector<Picture> &pictures();
+
+// The parts of the train at track.trainU, in the order draw() draws them:
+// for each vehicle the cart, the coupling to the next, then the furnace or
+// the rider (legs, body, head, arms; each inner layer before its outer
+// one). `time` (seconds) animates the riders. No OpenGL.
+void parts(const CTrack &track, TrackSplineType splineType, float time, std::vector<Part> &out);
 
 // Draws the train with its first car at track.trainU. In the shadow pass
 // only the shapes are drawn, without colours. `time` (seconds) animates

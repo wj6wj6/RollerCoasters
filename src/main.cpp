@@ -128,6 +128,7 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
     const double kWorkMs = 6.0;
     settings.resize = false;
     settings.island = false; // the made-up work alone
+    settings.ride = false;
     settings.vsync = false;
     settings.cpuWorkMs = kWorkMs;
     settings.gpuWorkMs = kWorkMs;
@@ -185,6 +186,17 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                         std::to_string(run.terrainDraws) + " draw calls"
                               : run.islandError.empty() ? "no chunk of it in view"
                                                         : run.islandError});
+        if (drew)
+        {
+            // drawn, not only worked out: the track's 2 draws and one a part
+            const bool rode = run.trainParts > 0 && run.rideDraws == 2 + run.trainParts;
+            checks.push_back({"vulkan ride", rode && run.rideError.empty(),
+                              !run.rideError.empty()
+                                  ? run.rideError
+                                  : std::to_string(run.rideDraws) +
+                                        " draw calls: the track in 2, " +
+                                        std::to_string(run.trainParts) + " train parts"});
+        }
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew)

@@ -12,6 +12,10 @@
 // Step 5 builds the block island (VulkanTerrain) and draws it with three frames in flight and
 // the interface hidden: chunks drawn, the island on the frame read back, no validation errors;
 // --save-island <file.ppm> writes that frame.
+// Step 6 rides the Grand Tour's train (VulkanRide) with the island off, from the Train camera:
+// the track and every part of the train drawn, the track on the frame read back, no validation
+// errors; --save-ride <file.ppm> writes that frame. RideParityCheck compares the ride with
+// OpenGL's.
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -45,7 +49,7 @@ void testSky(float hour, float rgb[3])
 int main(int argc, char **argv)
 {
     bool requireValidation = false, requireTimestamps = false;
-    std::string save, saveIsland;
+    std::string save, saveIsland, saveRide;
     for (int i = 1; i < argc; ++i)
     {
         requireValidation = requireValidation || std::strcmp(argv[i], "--require-validation") == 0;
@@ -54,6 +58,8 @@ int main(int argc, char **argv)
             save = argv[++i];
         if (std::strcmp(argv[i], "--save-island") == 0 && i + 1 < argc)
             saveIsland = argv[++i];
+        if (std::strcmp(argv[i], "--save-ride") == 0 && i + 1 < argc)
+            saveRide = argv[++i];
     }
 
     if (!requireValidation && !requireTimestamps)
@@ -72,6 +78,7 @@ int main(int argc, char **argv)
     settings.frames = 40;
     settings.captureFrame = 5;
     settings.island = false; // the interface alone: TerrainParityCheck checks the island
+    settings.ride = false;   // ... and RideParityCheck the ride
     const VulkanPreview::Result result = VulkanPreview::run(settings);
     const VulkanRenderer::Info &info = result.info;
     std::printf("GPU %s, %s, %u images, last %ux%u (window %dx%d), %d swapchains, %s, "
@@ -147,6 +154,7 @@ int main(int argc, char **argv)
         busy.gpuWorkMs = 2.0;
         busy.vsync = false;
         busy.island = false;
+        busy.ride = false;
         const VulkanPreview::Result run = VulkanPreview::run(busy);
         std::printf("%d in flight, cpu work 2 ms, gpu work 2 ms, %s: gpu %.2f ms, waited for "
                     "the fence %.2f ms\n",
@@ -178,6 +186,7 @@ int main(int argc, char **argv)
                "the island was built and went onto the card");
         expect(run.chunksDrawn > 0 && run.terrainDraws >= run.chunksDrawn,
                "chunks of it were drawn (VulkanTerrain)");
+        expect(run.rideDraws > 2, "the ride was drawn with it");
         if (checkValidation)
             expect(run.info.validationErrors == 0, "island: no validation errors");
         if (!run.captured.empty())
@@ -202,6 +211,54 @@ int main(int argc, char **argv)
             if (!saveIsland.empty())
             {
                 std::ofstream file(saveIsland, std::ios::binary);
+                file << "P6\n" << w << " " << h << "\n255\n";
+                for (size_t i = 0; i < run.captured.size(); i += 4)
+                    file.write(reinterpret_cast<const char *>(&run.captured[i]), 3);
+            }
+        }
+    }
+    // 5. Step 6: riding the train round the Grand Tour, the island off, two
+    //    frames in flight (each part's matrix and colour are push constants,
+    //    recorded into each frame's own command buffer).
+    {
+        VulkanPreview::Settings ride;
+        ride.skyColor = testSky;
+        ride.frames = 12;
+        ride.resize = false;
+        ride.island = false;
+        ride.trainCamera = true;
+        ride.showInterface = false;
+        ride.captureFrame = 6;
+        const VulkanPreview::Result run = VulkanPreview::run(ride);
+        std::printf("ride: %d draw calls, %d train parts%s%s\n", run.rideDraws, run.trainParts,
+                    run.error.empty() ? "" : ", error: ", run.error.c_str());
+        expect(run.end == VulkanPreview::End::Closed && run.rideError.empty(),
+               "the Grand Tour's track went onto the card");
+        expect(run.trainParts > 0 && run.rideDraws == 2 + run.trainParts,
+               "the track (wood, iron) and every part of the train were drawn (VulkanRide)");
+        if (checkValidation)
+            expect(run.info.validationErrors == 0, "ride: no validation errors");
+        if (!run.captured.empty())
+        {
+            // From the front cart the track runs ahead down the middle of
+            // the lower half; with no island the rest is sky.
+            const uint32_t w = run.capturedWidth, h = run.capturedHeight;
+            const unsigned char *sky = &run.captured[0];
+            size_t track = 0, total = 0;
+            for (uint32_t y = h / 2; y < h; ++y)
+                for (uint32_t x = w / 4; x < 3 * w / 4; ++x, ++total)
+                {
+                    const unsigned char *p = &run.captured[(size_t(y) * w + x) * 4];
+                    track += std::abs(p[0] - sky[0]) + std::abs(p[1] - sky[1]) +
+                                 std::abs(p[2] - sky[2]) >
+                             30;
+                }
+            std::printf("ride frame %ux%u: %.1f%% of the lower middle is not sky\n", w, h,
+                        100.0 * double(track) / double(total));
+            expect(track * 50 >= total, "the track ahead is on the frame read back");
+            if (!saveRide.empty())
+            {
+                std::ofstream file(saveRide, std::ios::binary);
                 file << "P6\n" << w << " " << h << "\n255\n";
                 for (size_t i = 0; i < run.captured.size(); i += 4)
                     file.write(reinterpret_cast<const char *>(&run.captured[i]), 3);
