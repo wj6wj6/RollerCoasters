@@ -11,6 +11,7 @@
 #endif
 #include <glad/glad.h>
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 
@@ -384,6 +385,7 @@ vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
 // Split into parts passed to glShaderSource() so every raw string literal stays
 // well below MSVC's 16,380-byte literal limit (C2026).
 const char *kWaterHelpers = R"GLSL(
+uniform sampler2D uMurk; // the view under the water, blurred (copyScene)
 varying vec3 vWorld;
 varying vec2 vBase;
 varying float vWave;
@@ -939,9 +941,23 @@ const char *kWaterFragmentTail = R"GLSL(
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     float isDay = smoothstep(0.02, 0.25, uSunColor.g);
-    // (no glow of what shines under the sea spread over the water above it:
-    // the sea pickles showed through it as fuzzy blots of light; their own
-    // tips, the bloom and the light they cast on the coral show them)
+    if (uIsland == 0 && isDay < 0.99) {
+        // At night the light of what is lit under the sea (the coral round
+        // the sea pickles, crystals, lanterns) spreads in the water on its
+        // way up: a faint, soft glow over the water round each lit patch,
+        // as the sea bed shows at night in the shader packs. The view under
+        // the water blurred at a quarter size (uMurk), only where it is
+        // brighter than the sharp view (the light spreading out into the
+        // dark round it, never a veil over it).
+        // (A glow from blurring the brightest parts only drew square, fuzzy
+        // blots, or ghost copies of the pickles' tips, or grain; making the
+        // tips brighter turned the far ones into white sparkles.)
+        vec3 spread = max(texture2D(uMurk, ruv).rgb - refr, vec3(0.0));
+        // (taken by the water on the way up as the view through it is, red
+        // first: unfaded it drew red and white blots over the reef)
+        col += spread * absorb * 0.6 * (1.0 - isDay) * (1.0 - isDay) *
+               smoothstep(0.5, 5.0, looksDeep) * (1.0 - fresnel);
+    }
 
     // Sun glints: one bright, tight glint where the waves face the sun (the
     // bloom gives it its halo) and a soft sheen round it, not a sparkle
@@ -1778,6 +1794,8 @@ const float kFineWaterSnap = 1.0f;
 // (0 to 4 are the reflection, refraction, depth, shadow map and coast.)
 const int kHeightMapUnit = 5;
 const int kWaveStateUnit = 6;
+// (7 is where the water's display lists bind their own textures)
+const int kMurkUnit = 8;
 
 } // namespace
 
@@ -1801,6 +1819,8 @@ void PostEffects::invalidate()
     m_halfA = Target();
     m_halfB = Target();
     m_rays = Target();
+    m_murk = Target();
+    m_murkTmp = Target();
     m_shaftNear = Target();
     m_shaftFar = Target();
     m_shaftMapProgram = 0;
@@ -1941,6 +1961,7 @@ bool PostEffects::init()
     m_waterLoc.depth = loc(m_waterProgram, "uDepth");
     m_waterLoc.shadowMap = loc(m_waterProgram, "uShadowMap");
     m_waterLoc.coastSdf = loc(m_waterProgram, "uCoastSdf");
+    m_waterLoc.murk = loc(m_waterProgram, "uMurk");
     m_waterLoc.lightMatrix = loc(m_waterProgram, "uLightMatrix");
     m_waterLoc.shadowsOn = loc(m_waterProgram, "uShadowsOn");
     m_waterLoc.shadowTexel = loc(m_waterProgram, "uShadowTexel");
@@ -2112,6 +2133,8 @@ void PostEffects::releaseTargets()
     releaseTarget(m_halfA);
     releaseTarget(m_halfB);
     releaseTarget(m_rays);
+    releaseTarget(m_murk);
+    releaseTarget(m_murkTmp);
     releaseTarget(m_shaftNear);
     releaseTarget(m_shaftFar);
 }
@@ -2157,6 +2180,8 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_halfA, width / 2, height / 2, false, false);
         createTarget(m_halfB, width / 2, height / 2, false, false);
         createTarget(m_rays, width / 2, height / 2, false, false);
+        createTarget(m_murk, std::max(width / 4, 1), std::max(height / 4, 1), false, false);
+        createTarget(m_murkTmp, std::max(width / 4, 1), std::max(height / 4, 1), false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
     }
 }
@@ -2441,6 +2466,14 @@ void PostEffects::copyScene()
     glBlitFramebuffer(0, 0, m_width, m_height, 0, 0, m_width, m_height,
                       GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
                       GL_NEAREST);
+    // and a soft copy of it, for the light that spreads in the sea at night
+    // round what is lit under it (uMurk)
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_copy.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_murk.fbo);
+    glBlitFramebuffer(0, 0, m_width, m_height, 0, 0, m_murk.width, m_murk.height,
+                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    blur(m_murk, m_murkTmp, 1.5f);
+    blur(m_murk, m_murkTmp, 3.0f);
     bindTarget(m_scene);
 }
 
@@ -2457,11 +2490,13 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     bindTexture(2, m_copy.depth);
     bindTexture(3, lighting.shadowTexture());
     bindTexture(4, m_coastSdf);
+    bindTexture(kMurkUnit, m_murk.color);
     glUniform1i(m_waterLoc.reflection, 0);
     glUniform1i(m_waterLoc.refraction, 1);
     glUniform1i(m_waterLoc.depth, 2);
     glUniform1i(m_waterLoc.shadowMap, 3);
     glUniform1i(m_waterLoc.coastSdf, 4);
+    glUniform1i(m_waterLoc.murk, kMurkUnit);
     glUniformMatrix4fv(m_waterLoc.lightMatrix, 1, GL_FALSE, lighting.lightMatrix());
     glUniform1i(m_waterLoc.shadowsOn, lighting.shadowMapValid() ? 1 : 0);
     glUniform1f(m_waterLoc.shadowTexel, 1.0f / 2048.0f);
@@ -2555,6 +2590,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     glPopAttrib();
 
     m_surface.unbind(kHeightMapUnit, kWaveStateUnit);
+    bindTexture(kMurkUnit, 0);
     unbindTextures(5);
     glUseProgram(0);
 }
@@ -2581,6 +2617,7 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
     glBindTexture(GL_TEXTURE_2D, 0);
     glPopAttrib();
 
+    bindTexture(kMurkUnit, 0);
     unbindTextures(5);
     glUseProgram(0);
 }
