@@ -1,0 +1,239 @@
+// Runs the Vulkan preview window (VulkanPreview.h) for real: on Linux CI that is lavapipe (Vulkan
+// drawn by the processor) under Xvfb, with the validation layer when it is installed. It draws
+// frames, makes the window smaller half way (so the swapchain is made again) and checks that
+// every frame was shown, the swapchain followed the window, and the validation layer found no
+// mistakes. --require-validation fails the run if the layer is not installed (Linux CI has it,
+// tests/linux -DROLLERCOASTERS_REQUIRE_VALIDATION=ON); without it, the layer is used when
+// installed and a computer with no Vulkan card (a Windows build machine) skips the check.
+// Step 3 runs it again with one and three frames in flight and made-up work, with the layer's
+// synchronisation checks on; --require-timestamps wants the card's time measured too.
+// Step 4 draws the settings screen (VulkanGui) in every frame, reads frame 5 back and checks
+// the screen is on it; --save <file.ppm> writes that frame, to look at.
+// Step 5 builds the block island (VulkanTerrain) and draws it with three frames in flight and
+// the interface hidden: chunks drawn, the island on the frame read back, no validation errors;
+// --save-island <file.ppm> writes that frame.
+#include "Ui/Gui.h"
+#include "VulkanPreview.h"
+#include "VulkanProbe.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+
+namespace
+{
+int failures = 0;
+
+void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    if (!ok)
+        ++failures;
+}
+
+// A colour that changes with the hour, so every frame clears to a new one.
+void testSky(float hour, float rgb[3])
+{
+    rgb[0] = hour / 24.0f;
+    rgb[1] = 0.5f;
+    rgb[2] = 1.0f - hour / 24.0f;
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    bool requireValidation = false, requireTimestamps = false;
+    std::string save, saveIsland;
+    for (int i = 1; i < argc; ++i)
+    {
+        requireValidation = requireValidation || std::strcmp(argv[i], "--require-validation") == 0;
+        requireTimestamps = requireTimestamps || std::strcmp(argv[i], "--require-timestamps") == 0;
+        if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            save = argv[++i];
+        if (std::strcmp(argv[i], "--save-island") == 0 && i + 1 < argc)
+            saveIsland = argv[++i];
+    }
+
+    if (!requireValidation && !requireTimestamps)
+    {
+        const VulkanProbe::Report probe = VulkanProbe::probe();
+        if (probe.chosen < 0)
+        {
+            std::printf("skipped: %s\n", probe.error.c_str());
+            return 0;
+        }
+    }
+
+    // 1. Two frames in flight (the default), with a resize half way.
+    VulkanPreview::Settings settings;
+    settings.skyColor = testSky;
+    settings.frames = 40;
+    settings.captureFrame = 5;
+    settings.island = false; // the interface alone: TerrainParityCheck checks the island
+    const VulkanPreview::Result result = VulkanPreview::run(settings);
+    const VulkanRenderer::Info &info = result.info;
+    std::printf("GPU %s, %s, %u images, last %ux%u (window %dx%d), %d swapchains, %s, "
+                "validation %s\n",
+                info.gpu.c_str(), info.format.c_str(), info.images, info.width, info.height,
+                result.windowWidth, result.windowHeight, info.swapchainsMade,
+                info.presentMode.c_str(),
+                info.syncValidation ? "on, with synchronisation"
+                : info.validation   ? "on"
+                                    : "not installed");
+    if (!result.error.empty())
+        std::printf("error: %s\n", result.error.c_str());
+
+    expect(result.end == VulkanPreview::End::Closed, "the preview ran its frames and ended");
+    expect(info.frames >= 38, "(nearly) every frame was shown"); // a resize may skip one or two
+    expect(info.framesInFlight == 2, "two frames in flight unless told");
+    expect(info.swapchainsMade >= 2, "the swapchain was made again for the smaller window");
+    // (the window manager may refuse the smaller size, as KWin does for a window
+    // that filled a 2x-scaled screen: the swapchain follows the window either way)
+    expect(info.width > 0 && static_cast<int>(info.width) == result.windowWidth &&
+               static_cast<int>(info.height) == result.windowHeight,
+           "the last swapchain has the window's size");
+    expect(!requireTimestamps || info.gpuMs >= 0.0, "the card's time was measured (timestamps)");
+    // Step 4: the settings screen. Six vertices a quad; the five buttons alone
+    // are 9 quads each before their labels.
+    std::printf("interface: %zu vertices in the last frame\n", result.interfaceVertices);
+    expect(result.interfaceVertices >= 5 * 9 * 6, "the settings screen was drawn (VulkanGui)");
+    if (!result.captured.empty())
+    {
+        const uint32_t w = result.capturedWidth, h = result.capturedHeight;
+        expect(result.captured.size() == size_t(w) * h * 4, "frame 5 was read back whole");
+        // The "Back to OpenGL" button's face is slate grey, not sky: the
+        // pixel in its middle. VulkanPreview's layOut() puts it centred, 18
+        // GUI units above the bottom (20 high, 8 from the edge), at the
+        // GUI scale the window's size picks.
+        const int scale = ui::Gui::autoScale(static_cast<int>(w), static_cast<int>(h));
+        const size_t row = size_t(int(h) / scale - 18) * size_t(scale);
+        const size_t middle = row * w + w / 2;
+        const unsigned char *p = &result.captured[middle * 4];
+        std::printf("frame 5 is %ux%u; at the bottom button %d %d %d\n", w, h, p[0], p[1], p[2]);
+        // grey (red, green and blue close), where the test's sky is clearly blue
+        expect(std::abs(p[0] - p[1]) < 16 && std::abs(p[1] - p[2]) < 24,
+               "the bottom button is on frame 5");
+        if (!save.empty())
+        {
+            std::ofstream file(save, std::ios::binary);
+            file << "P6\n" << w << " " << h << "\n255\n";
+            for (size_t i = 0; i < result.captured.size(); i += 4)
+                file.write(reinterpret_cast<const char *>(&result.captured[i]), 3);
+        }
+    }
+    else
+        std::printf("skipped: this swapchain cannot be read back\n");
+    const bool checkValidation = requireValidation || info.validation;
+    if (checkValidation)
+    {
+        expect(info.validation, "the validation layer was on");
+        expect(!requireValidation || info.syncValidation, "synchronisation validation was on too");
+        expect(info.validationErrors == 0, "the validation layer found no errors");
+    }
+    else
+        std::printf("skipped: the validation layer is not installed\n");
+
+    // 2. One and three frames in flight, with made-up work for the processor
+    //    and the card and vsync off: still no mistake in the synchronisation.
+    for (int inFlight : {1, 3})
+    {
+        VulkanPreview::Settings busy;
+        busy.skyColor = testSky;
+        busy.frames = 24;
+        busy.framesInFlight = inFlight;
+        busy.cpuWorkMs = 2.0;
+        busy.gpuWorkMs = 2.0;
+        busy.vsync = false;
+        busy.island = false;
+        const VulkanPreview::Result run = VulkanPreview::run(busy);
+        std::printf("%d in flight, cpu work 2 ms, gpu work 2 ms, %s: gpu %.2f ms, waited for "
+                    "the fence %.2f ms\n",
+                    inFlight, run.info.presentMode.c_str(), run.info.gpuMs, run.info.fenceWaitMs);
+        char what[128];
+        std::snprintf(what, sizeof(what), "%d in flight with work: every frame shown%s", inFlight,
+                      checkValidation ? ", no validation errors" : "");
+        expect(run.end == VulkanPreview::End::Closed && run.info.frames >= 22 &&
+                   run.info.framesInFlight == inFlight &&
+                   (!checkValidation || run.info.validationErrors == 0) &&
+                   (!requireTimestamps || run.info.gpuMs > 0.0),
+               what);
+    }
+    // 4. Step 5: the island, from the preview's circling camera, with three
+    //    frames in flight (the island's frame data is one buffer each).
+    {
+        VulkanPreview::Settings island;
+        island.skyColor = testSky;
+        island.frames = 12; // counted once the island is on the card
+        island.resize = false;
+        island.framesInFlight = 3;
+        island.showInterface = false;
+        island.captureFrame = 6;
+        const VulkanPreview::Result run = VulkanPreview::run(island);
+        std::printf("island: %d chunks in %d draw calls, after %.1f s%s%s\n", run.chunksDrawn,
+                    run.terrainDraws, run.seconds,
+                    run.error.empty() ? "" : ", error: ", run.error.c_str());
+        expect(run.end == VulkanPreview::End::Closed && run.islandError.empty(),
+               "the island was built and went onto the card");
+        expect(run.chunksDrawn > 0 && run.terrainDraws >= run.chunksDrawn,
+               "chunks of it were drawn (VulkanTerrain)");
+        if (checkValidation)
+            expect(run.info.validationErrors == 0, "island: no validation errors");
+        if (!run.captured.empty())
+        {
+            // The camera looks down at the island's middle: most of the
+            // lower half is blocks, not the sky (there is no water yet, so
+            // the sea is sky too). The top left corner is sky.
+            const uint32_t w = run.capturedWidth, h = run.capturedHeight;
+            const unsigned char *sky = &run.captured[0];
+            size_t land = 0, total = 0;
+            for (uint32_t y = h / 2; y < h; ++y)
+                for (uint32_t x = 0; x < w; ++x, ++total)
+                {
+                    const unsigned char *p = &run.captured[(size_t(y) * w + x) * 4];
+                    land += std::abs(p[0] - sky[0]) + std::abs(p[1] - sky[1]) +
+                                std::abs(p[2] - sky[2]) >
+                            30;
+                }
+            std::printf("island frame %ux%u: %.0f%% of the lower half is not sky\n", w, h,
+                        100.0 * double(land) / double(total));
+            expect(land * 8 >= total, "the island fills an eighth of the lower half or more");
+            if (!saveIsland.empty())
+            {
+                std::ofstream file(saveIsland, std::ios::binary);
+                file << "P6\n" << w << " " << h << "\n255\n";
+                for (size_t i = 0; i < run.captured.size(); i += 4)
+                    file.write(reinterpret_cast<const char *>(&run.captured[i]), 3);
+            }
+        }
+    }
+    // 3. G's clears, against a made-up card where one clear takes 6 µs and the
+    //    time read back is that of the frame two frames ago (2 in flight):
+    //    from 0 to a 4 ms target it must settle near 666 clears without
+    //    running far past it (the first version, which divided by the clears
+    //    now, jumped to 50 000 in two frames).
+    {
+        const double perClear = 0.006;
+        int sent[64] = {};
+        int clears = 0, most = 0;
+        for (int f = 0; f < 64; ++f)
+        {
+            sent[f] = clears;
+            const int measured = f >= 2 ? sent[f - 2] : 0;
+            const double gpuMs = f >= 2 ? (measured + 1) * perClear : -1.0;
+            clears = VulkanPreview::tuneClears(clears, 4.0, gpuMs, measured);
+            most = clears > most ? clears : most;
+        }
+        std::printf("G at 4 ms, 6 us a clear: %d clears at the end, %d at most\n", clears, most);
+        expect(clears > 600 && clears < 730 && most < 1000,
+               "G's clears settle at the target without running past it");
+        expect(VulkanPreview::tuneClears(500, 0.0, 3.0, 500) == 0, "G off: no extra clears");
+    }
+    expect(VulkanPreview::clockText(14.5f) == "14:30" &&
+               VulkanPreview::clockText(24.25f) == "00:15",
+           "the title's clock");
+
+    std::printf("%s\n", failures == 0 ? "VulkanPreviewCheck passed" : "VulkanPreviewCheck FAILED");
+    return failures == 0 ? 0 : 1;
+}

@@ -23,6 +23,8 @@
 #include <string>
 #include <vector>
 
+struct VkPhysicalDevice_T; // a VkPhysicalDevice, without the Vulkan headers here
+
 namespace VulkanProbe
 {
 // The Vulkan version the renderer will be written against: 1.3 adds dynamic
@@ -59,6 +61,14 @@ struct Report
     int chosen = -1; // index into gpus, -1 if none can run the renderer
     std::string error;
 };
+
+// Is VK_LAYER_KHRONOS_validation installed (it comes with the Vulkan SDK, or
+// the vulkan-validation-layers package on Linux)? volkInitialize() first.
+bool hasValidationLayer();
+
+// What Vulkan says about one card (VulkanRenderer asks too). `graphics` is
+// whether a queue family can draw; showing in a window is asked separately.
+Gpu describe(VkPhysicalDevice_T *device);
 
 // Can this card run the renderer: draws, and speaks Vulkan 1.3 or later?
 bool usable(const Gpu &gpu);

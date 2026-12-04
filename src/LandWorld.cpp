@@ -5549,7 +5549,17 @@ struct LandWorld::Scene
     // if the meshes have to be.
     bool trimmed = false;
     std::vector<LandChunk> chunks;
+    int packed = 0;         // chunks handed over by takePacked() instead
     BlockMesh::Arena arena; // the chunks' vertices, in a few large buffers
+
+    // Built: the layers only the meshes needed go (see `trimmed`).
+    void trim()
+    {
+        for (std::vector<unsigned char> *layer :
+             {&grid.plant, &grid.sky, &grid.warm, &grid.cool, &grid.carved, &grid.level})
+            std::vector<unsigned char>().swap(*layer);
+        trimmed = true;
+    }
 
     std::thread worker;
     std::atomic<bool> gridReady{false}; // the grid is complete; the worker no longer writes it
@@ -5599,6 +5609,7 @@ LandWorld::~LandWorld()
 
 void LandWorld::releaseResources()
 {
+    BlockMesh::forgetShader(); // the blocks shader went with the context too
     // The vertex buffers are gone with the old context; the grids are kept,
     // so only the meshes are made again (a trimmed grid is read again first).
     for (Scene *s : {m_scenery.get(), m_flat.get()})
@@ -5606,6 +5617,7 @@ void LandWorld::releaseResources()
         {
             s->stop();
             s->chunks.clear();
+            s->packed = 0;
             s->arena.forget();
             s->built = false;
             s->chunksMeshed = 0;
@@ -5919,6 +5931,72 @@ void LandWorld::buildScene(Scene &s, bool flat)
     s.meshingDone = true;
 }
 
+bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
+{
+    std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
+    if (!slot)
+        slot.reset(new Scene);
+    Scene &s = *slot;
+    if (s.built)
+        return true;
+    if (!s.worker.joinable())
+        s.worker = std::thread(&LandWorld::buildScene, std::ref(s), flat);
+    // the textures by number: each range keeps its batch's LandTextures index
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    const auto until = std::chrono::steady_clock::now() +
+                       std::chrono::microseconds(static_cast<long long>(seconds * 1e6f));
+    for (;;)
+    {
+        std::vector<MeshedChunk> ready;
+        bool finished;
+        {
+            std::lock_guard<std::mutex> hold(s.lock);
+            ready.swap(s.meshed);
+            finished = s.meshingDone;
+        }
+        for (size_t i = 0; i < ready.size(); ++i)
+        {
+            const MeshedChunk &meshed = ready[i];
+            PackedChunk chunk;
+            for (int k = 0; k < 3; ++k)
+            {
+                chunk.lo[k] = meshed.lo[k];
+                chunk.hi[k] = meshed.hi[k];
+            }
+            chunk.solid = BlockMesh::pack(meshed.solids, numbers);
+            chunk.plant = BlockMesh::pack(meshed.plants, numbers);
+            chunk.water = BlockMesh::pack(meshed.water, numbers);
+            chunk.glass = BlockMesh::pack(meshed.glass, numbers);
+            chunks.push_back(std::move(chunk));
+            ++s.packed;
+            if (std::chrono::steady_clock::now() > until && i + 1 < ready.size())
+            {
+                // out of time: give the rest back for the next call (as prepare() does)
+                std::lock_guard<std::mutex> hold(s.lock);
+                s.meshed.insert(
+                    s.meshed.begin(),
+                    std::make_move_iterator(ready.begin() + static_cast<std::ptrdiff_t>(i) + 1),
+                    std::make_move_iterator(ready.end()));
+                return false;
+            }
+        }
+        if (finished && ready.empty())
+        {
+            s.worker.join();
+            s.built = true; // nothing more to hand over (there are no vertex buffers)
+            s.trim();
+            return true;
+        }
+        if (finished)
+            continue; // the last chunks came with the flag
+        if (std::chrono::steady_clock::now() > until)
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 bool LandWorld::prepare(bool flat, float seconds)
 {
     std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
@@ -5982,10 +6060,7 @@ bool LandWorld::prepare(bool flat, float seconds)
             s.worker.join();
             s.arena.compact(); // one buffer: one bind a pass
             s.built = true;
-            for (std::vector<unsigned char> *layer : {&s.grid.plant, &s.grid.sky, &s.grid.warm,
-                                                      &s.grid.cool, &s.grid.carved, &s.grid.level})
-                std::vector<unsigned char>().swap(*layer);
-            s.trimmed = true;
+            s.trim();
             return true;
         }
         if (finished)
@@ -6007,7 +6082,8 @@ float LandWorld::progress(bool flat) const
     const float grid = static_cast<float>(s->gridPermille.load()) / 1000.0f;
     const float meshed =
         static_cast<float>(s->chunksMeshed.load()) / static_cast<float>(kChunkCount);
-    const float lists = static_cast<float>(s->chunks.size()) / static_cast<float>(kChunkCount);
+    const float lists = static_cast<float>(s->chunks.size() + static_cast<size_t>(s->packed)) /
+                        static_cast<float>(kChunkCount);
     return 0.7f * grid + 0.2f * meshed + 0.1f * fminf(1.0f, lists * 1.25f);
 }
 

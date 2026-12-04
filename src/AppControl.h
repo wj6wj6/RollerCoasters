@@ -14,10 +14,11 @@
                                          write where their time went
                                          (PerfStats::report)
 
-                    --renderer vulkan    list the graphics cards Vulkan
-                                         offers and the one it would use
-                                         (VulkanProbe.h); OpenGL draws
-                                         until the Vulkan renderer can
+                    --renderer vulkan    the Vulkan preview window
+                                         (VulkanPreview.h) instead of the
+                                         saved choice (data/options.txt);
+                                         with --doctor, the cards Vulkan
+                                         offers and a check of the preview
 
                   plus options that set up the scene first (--track,
                   --camera, --scenery, --time, ...; see usage()).
@@ -73,8 +74,8 @@ enum class Menu
     Controls
 };
 
-// Which graphics API draws (--renderer). OpenGL until Vulkan catches up
-// (docs/adr/0022); for now Vulkan only lists the cards.
+// Which graphics API draws (--renderer, or Options > Lighting > Renderer).
+// OpenGL until Vulkan catches up (docs/adr/0022); Vulkan shows the preview.
 enum class Renderer
 {
     OpenGL,
@@ -93,9 +94,10 @@ struct Options
 {
     Mode mode = Mode::Gui;
     Renderer renderer = Renderer::OpenGL;
-    std::string output;      // --screenshot: the PNG to write; --benchmark: the report
-    std::string track;       // --track: a track file to load instead of the Grand Tour
-    std::string texturePack; // --pack: a texture pack (.zip or folder)
+    bool rendererGiven = false; // --renderer was given: it goes before the saved choice
+    std::string output;         // --screenshot: the PNG to write; --benchmark: the report
+    std::string track;          // --track: a track file to load instead of the Grand Tour
+    std::string texturePack;    // --pack: a texture pack (.zip or folder)
     Camera camera = Camera::Keep;
     Switch scenery = Switch::Keep;
     Switch light = Switch::Keep; // Light+

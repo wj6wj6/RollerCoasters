@@ -3,7 +3,10 @@
 # with MinGW-w64, for the Linux CI job. It catches what the stub <windows.h>
 # cannot (Win32 calls, SDK macros such as far/near/DUPLICATE in every header)
 # without a Windows runner. It is not an MSVC build: warnings, /analyze and
-# linking stay with scripts/check.ps1 and the Windows workflow.
+# linking stay with scripts/check.ps1 and the Windows workflow. The one
+# warning kept here is a local hiding another (MSVC /analyze C6246), since
+# five files (TrainView.cpp and the rest of the Win32 front end) are checked
+# nowhere else on Linux.
 #
 #   sudo apt-get install g++-mingw-w64-x86-64-posix
 #   tests/linux/win32-syntax.sh
@@ -11,9 +14,9 @@ set -eu
 cd "$(dirname "$0")/../.."
 CXX=${MINGW_CXX:-x86_64-w64-mingw32-g++-posix}
 export CXX
-find src tests -maxdepth 2 -name '*.cpp' -not -path 'tests/linux/*' | sort |
+find src tests -name '*.cpp' -not -path 'tests/linux/*' | sort |
     xargs -P "$(nproc)" -I{} sh -c '
-        "$CXX" -std=c++17 -fsyntax-only -D_XKEYCHECK_H "-DROLLERCOASTERS_VERSION=\"0\"" \
+        "$CXX" -std=c++17 -fsyntax-only -Wshadow=local -Werror=shadow=local -D_XKEYCHECK_H "-DROLLERCOASTERS_VERSION=\"0\"" \
             -D__STDC_WANT_SECURE_LIB__=1 -include stdio.h \
             -Iinclude -Iinclude/glad4.6/include -isystem include/glm-0.9.8.5/glm \
             -isystem include/glfw-3.4/include -isystem include/stb-2.30 \

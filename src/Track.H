@@ -70,9 +70,6 @@ class CTrack
     // we're going to have to handle specially
     vector<ControlPoint> points;
 
-    //###################################################################
-    // TODO: you might want to do this differently
-    //###################################################################
     // the state of the train - basically, all I need to remember is where
     // it is in parameter space
     float trainU;

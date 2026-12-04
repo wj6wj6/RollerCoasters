@@ -2152,6 +2152,7 @@ float OceanWorld::waterLevel()
 
 void OceanWorld::releaseResources()
 {
+    BlockMesh::forgetShader();
     m_build.reset(); // the meshes are made again with the lists
     m_built = false;
     m_chunks.clear();
@@ -2568,8 +2569,8 @@ void OceanWorld::Build::run()
     for (int cx = -kHalf; cx < kHalf; cx += chunkSize)
         for (int cz = -kHalf; cz < kHalf; cz += chunkSize)
         {
-            Batches solid(kTextureCount);
-            Batches plant(kTextureCount);
+            Batches chunkSolid(kTextureCount);
+            Batches chunkPlant(kTextureCount);
             int low = kMaxY + 1, high = kMinY - 1;
             for (int bx = cx; bx < cx + chunkSize && bx < kHalf; ++bx)
                 for (int bz = cz; bz < cz + chunkSize && bz < kHalf; ++bz)
@@ -2583,11 +2584,11 @@ void OceanWorld::Build::run()
                         low = j < low ? j : low;
                         high = j > high ? j : high;
                         if (isPlant && g.plant[Grid::index(bx, j, bz)] == GLOW_BUD)
-                            addSeaPickle(g, bx, j, bz, plant);
+                            addSeaPickle(g, bx, j, bz, chunkPlant);
                         else if (isPlant)
-                            addPlant(g, bx, j, bz, plant);
+                            addPlant(g, bx, j, bz, chunkPlant);
                         else
-                            addBlockFaces(g, bx, j, bz, solid);
+                            addBlockFaces(g, bx, j, bz, chunkSolid);
                     }
             if (high < low)
                 continue;
@@ -2599,8 +2600,8 @@ void OceanWorld::Build::run()
             chunk.hi[1] = static_cast<float>(high + 1) * kBlock + 2.0f; // kelp sways
             chunk.hi[2] = static_cast<float>(cz + chunkSize) * kBlock;
             chunks.push_back(chunk);
-            solids.push_back(std::move(solid));
-            plants.push_back(std::move(plant));
+            solids.push_back(std::move(chunkSolid));
+            plants.push_back(std::move(chunkPlant));
         }
     addFarFloor(beyond);
     solid.resize(g.block.size());

@@ -19,8 +19,12 @@
                   took the event, so the 3D view does not also get it.
 
                   The widgets turn into textured quads (quads()), in
-                  pixels, that sample UiAtlas; GuiGl.h draws them. Without
-                  OpenGL this file can be tested on its own (GuiCheck).
+                  pixels, that sample UiAtlas. triangles() turns them into
+                  the vertices both renderers draw, and projection() the
+                  matrix that puts window pixels on the screen: GuiGl.h
+                  draws them with OpenGL, VulkanGui.h with Vulkan. Without
+                  a graphics API this file can be tested on its own
+                  (GuiCheck).
 
 *************************************************************************/
 #pragma once
@@ -63,6 +67,19 @@ struct Quad
     float u0, v0, u1, v1;
     Color color;
 };
+
+// One corner of a triangle, as both renderers read it from a vertex buffer:
+// position in window pixels, place in the atlas (0..1), and a colour that
+// multiplies the atlas texel (white keeps it as it is). 20 bytes.
+struct Vertex
+{
+    float x, y;
+    float u, v;
+    Color color;
+};
+
+// The quads as triangles, two for each quad (6 vertices), in order.
+void triangles(const std::vector<Quad> &quads, std::vector<Vertex> &out);
 
 enum class Align
 {
@@ -166,6 +183,10 @@ class Gui
     {
         return m_pixelHeight;
     }
+    // The matrix that puts window pixels (y down, from the top left) on the
+    // screen: OpenGL's glOrtho(0, width, height, 0, -1, 1), column major.
+    // Vulkan takes it through MatrixMath::vulkanFromOpenGL.
+    void projection(float m[16]) const;
 
     static constexpr int kRowHeight = 12; // list rows
 

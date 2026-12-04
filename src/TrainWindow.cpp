@@ -92,6 +92,7 @@ TrainWindow::TrainWindow()
     trainView->tw = this;
     trainView->m_pTrack = &m_Track;
     keys.loadFile(kKeyBindsFile); // the defaults until a key is changed
+    savedOptions.loadFile();
     keys.applyTo(trainView->flyCam);
     listTexturePacks();
     // The program opens on the demo: the Grand Tour seen from the train.
@@ -406,6 +407,13 @@ void TrainWindow::keysChanged()
     keys.applyTo(trainView->flyCam);
     if (!automated && !keys.saveFile(kKeyBindsFile))
         std::fprintf(stderr, "Could not save the keys in %s\n", kKeyBindsFile);
+}
+
+void TrainWindow::setRenderer(AppControl::Renderer renderer)
+{
+    savedOptions.renderer = renderer;
+    if (!automated && !savedOptions.saveFile())
+        std::fprintf(stderr, "Could not save the settings in %s\n", SavedOptions::kFile);
 }
 
 void TrainWindow::keyCallback(GLFWwindow *w, int key, int, int action, int mods)

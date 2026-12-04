@@ -47,6 +47,7 @@ Kind kindOf(VkPhysicalDeviceType type)
         return Kind::Other;
     }
 }
+} // namespace
 
 bool hasValidationLayer()
 {
@@ -105,8 +106,6 @@ Gpu describe(VkPhysicalDevice device)
             gpu.graphics = true;
     return gpu;
 }
-} // namespace
-
 bool usable(const Gpu &gpu)
 {
     const uint32_t major = VK_API_VERSION_MAJOR(gpu.apiVersion);

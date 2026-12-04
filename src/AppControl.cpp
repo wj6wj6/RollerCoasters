@@ -281,6 +281,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             const std::string name = value;
             ok = name == "opengl" || name == "vulkan";
             options.renderer = name == "vulkan" ? Renderer::Vulkan : Renderer::OpenGL;
+            options.rendererGiven = true;
         }
         else if (arg == "--time")
             ok = readNumber(value, 0.0f, 24.0f, options.time);
@@ -309,6 +310,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
     if (sceneOptions && (options.mode == Mode::Version || options.mode == Mode::Help))
     {
         error = "--version and --help take no other options";
+        return false;
+    }
+    if (options.renderer == Renderer::Vulkan &&
+        (options.mode == Mode::Screenshot || options.mode == Mode::Benchmark))
+    {
+        error = "the Vulkan preview has no --screenshot or --benchmark yet; try --doctor";
         return false;
     }
     return true;

@@ -1,0 +1,165 @@
+/************************************************************************
+     File:        VulkanTerrain.h
+
+     Comment:     Step 5 of the move to Vulkan (docs/adr/0022): the block
+                  island drawn with Vulkan, from the same packed vertices
+                  (BlockMesh::pack, via LandWorld::takePacked) and lit with
+                  the same sums (BlockMesh::Lights) as OpenGL draws them
+                  with Lighting off. What it adds to step 4's:
+
+                    depth buffer     near blocks hide far ones; the
+                                     renderer clears it each frame and the
+                                     pipeline tests and writes it
+                    staging upload   the island's vertices (tens of MB) go
+                                     once into the card's own memory, which
+                                     the processor cannot write, through a
+                                     buffer it can
+                    index buffer     Vulkan has no GL_QUADS: one shared list
+                                     of indices turns every 4 vertices into
+                                     2 triangles; each draw starts it at
+                                     its own first vertex (vertexOffset)
+                    uniform buffer   the frame's matrix and lights, read by
+                                     every draw; one for each frame in
+                                     flight, like the interface's vertices
+                    many draws       one vkCmdDrawIndexed per texture range
+                                     of each chunk in view, sorted by
+                                     texture so each texture is bound once
+                    mip levels       PixelArt::mipmaps, the same levels
+                                     OpenGL is given, copied level by level
+
+                  Use: start() after VulkanRenderer::start(), upload() once
+                  the island is built, set() each frame with the camera
+                  and lights, pass it to drawFrame() before the interface,
+                  stop() before VulkanRenderer::stop(). The water, glass,
+                  moving things, sun, shadows and fog are later steps.
+
+*************************************************************************/
+#pragma once
+
+#include "BlockMesh.h"
+#include "LandWorld.h"
+#include "VulkanRenderer.h"
+
+#include <string>
+#include <vector>
+
+class VulkanTerrain : public VulkanRenderer::Overlay
+{
+  public:
+    VulkanTerrain() = default;
+    ~VulkanTerrain();
+    VulkanTerrain(const VulkanTerrain &) = delete;
+    VulkanTerrain &operator=(const VulkanTerrain &) = delete;
+
+    // The textures (LandTextures, built in: no texture pack yet), the
+    // layouts and the pipeline.
+    bool start(VulkanRenderer &renderer, std::string &error);
+    // The island's blocks and plants onto the card, replacing any before.
+    // Waits for the copy (and for the card to finish with the old ones).
+    bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
+    bool uploaded() const
+    {
+        return m_vertexBuffer != VK_NULL_HANDLE;
+    }
+    // The next frame's camera, as OpenGL's matrices give it: projection x
+    // view (world to OpenGL clip space; record() makes it Vulkan's and
+    // culls the chunks with it), and the lights.
+    void set(const float glViewProjection[16], const BlockMesh::Lights &lights);
+    void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override;
+    // Lets everything go (waits for the card first). Safe to call twice.
+    void stop();
+
+    // For the checks and the preview's numbers: the last record()'s.
+    int chunksDrawn() const
+    {
+        return m_chunksDrawn;
+    }
+    int chunkCount() const
+    {
+        return static_cast<int>(m_chunks.size());
+    }
+    int drawCalls() const
+    {
+        return m_drawCalls;
+    }
+    size_t vertexBytes() const
+    {
+        return m_vertexBytes;
+    }
+
+  private:
+    bool makeTextures(std::string &error);
+    bool makeLayouts(std::string &error);
+    bool makePipeline(VkFormat colorFormat, std::string &error);
+    void dropWorld();
+
+    // blocks.vert's Frame block, std140: every vec4 on 16 bytes, the matrix
+    // as four of them.
+    struct FrameData
+    {
+        float viewProjection[16];
+        float ambient[4]; // w: 1 lit
+        float lightDirection[3][4];
+        float lightDiffuse[3][4];
+    };
+    struct FrameBuffer
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+        VkDescriptorSet set = VK_NULL_HANDLE; // set 0: this buffer
+    };
+    struct Texture
+    {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkDescriptorSet set = VK_NULL_HANDLE; // set 1: this image and its sampler
+    };
+    // A texture's vertices in the big buffer.
+    struct Range
+    {
+        unsigned int texture; // LandTextures number
+        int first;            // the first vertex, counted from the buffer's start
+        int count;            // a multiple of 4: quads
+    };
+    struct Chunk
+    {
+        float lo[3], hi[3];
+        std::vector<Range> solid, plant;
+    };
+    struct Draw
+    {
+        unsigned int texture;
+        int first, count;
+    };
+
+    VulkanRenderer *m_renderer = nullptr;
+    VkDevice m_device = VK_NULL_HANDLE;
+
+    std::vector<Texture> m_textures;
+    VkSampler m_repeat = VK_NULL_HANDLE; // wraps both ways
+    VkSampler m_clampT = VK_NULL_HANDLE; // side textures: top row stays on top
+
+    VkDescriptorSetLayout m_frameLayout = VK_NULL_HANDLE;   // set 0
+    VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
+    VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
+    VkPipelineLayout m_layout = VK_NULL_HANDLE;
+    VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
+    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+
+    VkBuffer m_vertexBuffer = VK_NULL_HANDLE; // every chunk's vertices, on the card
+    VkDeviceMemory m_vertexMemory = VK_NULL_HANDLE;
+    VkBuffer m_indexBuffer = VK_NULL_HANDLE; // 0 1 2 0 2 3, 4 5 6 4 6 7, ...
+    VkDeviceMemory m_indexMemory = VK_NULL_HANDLE;
+    size_t m_vertexBytes = 0;
+    std::vector<Chunk> m_chunks;
+
+    float m_glViewProjection[16] = {};
+    FrameData m_next = {};
+    std::vector<const Chunk *> m_visible; // kept between frames, so their memory is too
+    std::vector<Draw> m_draws;
+    int m_chunksDrawn = 0;
+    int m_drawCalls = 0;
+};
