@@ -37,6 +37,11 @@
                   are what it needs to put the atlas and vertices on the
                   card; captureNext() reads a frame back for the checks.
 
+                  Step 5, the block world: a depth buffer (made with the
+                  swapchain, cleared each frame) so near blocks hide far
+                  ones, and several overlays a frame: the terrain
+                  (VulkanTerrain), then the interface over it.
+
 *************************************************************************/
 #pragma once
 
@@ -106,7 +111,9 @@ class VulkanRenderer
         int extraClears = 0;
     };
     // Something drawn over the cleared picture each frame, between the
-    // frame's vkCmdBeginRendering and vkCmdEndRendering (VulkanGui).
+    // frame's vkCmdBeginRendering and vkCmdEndRendering (VulkanTerrain,
+    // VulkanGui). The rendering has the swapchain's colour and the depth
+    // buffer: a pipeline names both formats (colorFormat(), depthFormat()).
     class Overlay
     {
       public:
@@ -118,8 +125,9 @@ class VulkanRenderer
       protected:
         ~Overlay() = default;
     };
+    // The overlays are drawn in the order given (nullptr ones skipped).
     bool drawFrame(const float rgba[4], std::string &error, const Workload &work,
-                   Overlay *overlay = nullptr);
+                   const std::vector<Overlay *> &overlays = {});
     bool drawFrame(const float rgba[4], std::string &error)
     {
         return drawFrame(rgba, error, Workload());
@@ -139,6 +147,10 @@ class VulkanRenderer
     VkFormat colorFormat() const // the swapchain's, which the pipeline draws into
     {
         return m_format;
+    }
+    VkFormat depthFormat() const // the depth buffer's (chosen with the device)
+    {
+        return m_depthFormat;
     }
     void waitIdle() const;
     // Memory of a type in `typeBits` (from vkGet*MemoryRequirements) with
@@ -186,8 +198,9 @@ class VulkanRenderer
     // `skipped` is set when the window has no size (minimised).
     bool makeSwapchain(bool &skipped, std::string &error);
     void dropSwapchain(VkSwapchainKHR keep = VK_NULL_HANDLE);
-    void record(uint32_t image, const float rgba[4], int extraClears, Overlay *overlay,
-                bool capture);
+    bool makeDepth(std::string &error); // after the swapchain, its size
+    void record(uint32_t image, const float rgba[4], int extraClears,
+                const std::vector<Overlay *> &overlays, bool capture);
     void readCapture();             // after the capturing frame's fence
     void readTimestamps(int frame); // the card's time for that frame, once done
 
@@ -221,6 +234,10 @@ class VulkanRenderer
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkFormat m_format = VK_FORMAT_UNDEFINED;
     VkExtent2D m_extent{};
+    VkFormat m_depthFormat = VK_FORMAT_UNDEFINED;
+    VkImage m_depth = VK_NULL_HANDLE; // the depth buffer, made again with the swapchain
+    VkDeviceMemory m_depthMemory = VK_NULL_HANDLE;
+    VkImageView m_depthView = VK_NULL_HANDLE;
     std::vector<VkImage> m_images;    // owned by the swapchain
     std::vector<VkImageView> m_views; // one for each image: how to read it
     std::vector<VkSemaphore> m_drawn; // signalled when that image is drawn

@@ -11,6 +11,9 @@ flowchart LR
     Preview --> VkRenderer[VulkanRenderer / instance、裝置、swapchain，每幀清成天空色]
     Preview --> VkGui[VulkanGui / 用 Vulkan 畫 Gui 的設定畫面]
     VkGui -->|Overlay| VkRenderer
+    Preview --> VkTerrain[VulkanTerrain / 用 Vulkan 畫方塊島]
+    VkTerrain -->|Overlay| VkRenderer
+    VkTerrain -->|takePacked| Land
     VkRenderer --> Probe
     Main --> Saved[SavedOptions / data/options.txt：選用的 renderer]
     Menu --> Saved
@@ -135,8 +138,9 @@ flowchart LR
 | `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
 | `src/VulkanRenderer.h/.cpp` | Vulkan 搬遷的步驟 2：instance（有 validation layer 就開並計數錯誤）、surface、裝置與 queue、swapchain（UNORM、FIFO）、command buffer、fence 與 semaphore；`drawFrame()` 用 dynamic rendering 把視窗清成一個顏色並呈現，視窗大小改變時重建 swapchain，最小化時不畫。步驟 3：1–3 幀同時在跑（每幀一組 command buffer、fence、semaphore），timestamp query 量 GPU 時間，記錄 CPU 等 fence／acquire 的時間，可切 vsync（FIFO／MAILBOX／IMMEDIATE）；`Workload` 是示範用負載（CPU 在等完 fence 後忙幾毫秒、GPU 多清幾次）；有 validation layer 時連 synchronization validation 一起開。步驟 4：`Overlay` 讓別的物件在同一個 rendering 裡畫；`makeBuffer`、`memoryType`、`runNow`（一次性命令）給它建資源；`captureNext()` 把下一幀讀回。 |
 | `src/VulkanGui.h/.cpp` | Vulkan 搬遷的步驟 4：用 Vulkan 畫 `ui::Gui`，和 `Ui/GuiGl` 吃同一份頂點（`ui::triangles`）與矩陣（`Gui::projection` 經 `vulkanFromOpenGL`）：atlas 經 staging buffer 進顯卡的 image、nearest sampler、descriptor set、push constant、pipeline（`src/shaders/gui.*` 的 SPIR-V），每個在跑的幀一個 vertex buffer。`GuiParityCheck` 與 OpenGL 版逐像素比對。 |
-| `src/shaders/` | Vulkan 的 GLSL（`gui.vert`、`gui.frag`）與 `check.ps1 -Stage shaders` 產生的 `SpirV.h`（SPIR-V 陣列，記著每個原始碼的 SHA-256；原始碼改了沒重產，`-Stage quick` 失敗）。 |
-| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幾幀在跑、GPU 時間與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 負載、GPU 負載（目標毫秒數，清除次數依 timestamp 自動調）、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Linux 的 Xvfb + lavapipe + validation layer 上真的跑。 |
+| `src/VulkanTerrain.h/.cpp` | Vulkan 搬遷的步驟 5：用 Vulkan 畫方塊島（方塊與植物、基本燈光），和 OpenGL 吃同一份打包好的頂點（`LandWorld::takePacked`）與燈光（`BlockMesh::Lights`）：頂點經 staging buffer 進 `DEVICE_LOCAL` 記憶體，共用的 index buffer 把每 4 個頂點變兩個三角形，每個在跑的幀一個 uniform buffer（矩陣與燈光），一張貼圖一個 descriptor set（含 mip 層），深度測試，`Frustum` 剔除後依貼圖排序、每段一個 `vkCmdDrawIndexed`。`TerrainParityCheck` 與 OpenGL 版比對。 |
+| `src/shaders/` | Vulkan 的 GLSL（`gui.vert`、`gui.frag`；步驟 5 的 `blocks.vert`、`blocks.frag`）與 `check.ps1 -Stage shaders` 產生的 `SpirV.h`（SPIR-V 陣列，記著每個原始碼的 SHA-256；原始碼改了沒重產，`-Stage quick` 失敗）。 |
+| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幾幀在跑、GPU 時間與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 負載、GPU 負載（目標毫秒數，清除次數依 timestamp 自動調）、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起在介面下面畫 `VulkanTerrain` 的島（建好前顯示進度），相機繞著島轉。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Linux 的 Xvfb + lavapipe + validation layer 上真的跑。 |
 | `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），目前只有 `renderer:opengl|vulkan`；不認得的行原樣保留。`main.cpp` 啟動時讀，Options > Lighting 的 Renderer 改了就寫（`TrainWindow::setRenderer()`）。 |
 | `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer 讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
 | `src/PerfStats.h/.cpp` | 每幀時間分配：依序的階段（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的景物（Land、Ocean、Track、Supports、Train、Water & glass），CPU 用 steady clock，GPU 用 `PerfGpu` 傳回的 timestamp 依打點順序配對；最近 600 幀的歷史、摘要（fps、平均／最小／最大／95%）與 `--benchmark` 報告。只有 F3 開著或 `--benchmark` 時啟用，關閉時 `PerfScope` 什麼都不做。不需 OpenGL，由 `PerfStatsCheck` 測試。見 [ADR 0015](adr/0015-performance-screen.md)。 |
@@ -177,7 +181,7 @@ flowchart LR
 | `src/LandTextures.h/.cpp` | 島嶼方塊與植物的程序貼圖。 |
 | `src/Mobs.h/.cpp` | 島上的羊、豬、牛：照方塊遊戲模型以像素為單位的方塊與其貼圖配置（box UV）、內建皮膚、上傳與繪製；由 `MobsCheck` 測試模型每一面都落在皮膚上。 |
 | `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。 |
-| `src/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值（同 display list）。一個世界的所有 mesh 放在同一個 `Arena`（建好後合併成一個 vertex buffer），每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（NVIDIA 整個世界一起依材質分組，其他顯示卡一個分塊一組，見 `drawWindow()`）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
+| `src/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值（同 display list）。一個世界的所有 mesh 放在同一個 `Arena`（建好後合併成一個 vertex buffer），每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（NVIDIA 整個世界一起依材質分組，其他顯示卡一個分塊一組，見 `drawWindow()`）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。燈光是簡單的固定管線燈光時改用自己的 shader（`fixedLights()`，算法和 Vulkan 的 `blocks.vert` 一樣）。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
 | `src/Frustum.h/.cpp` | 從目前矩陣取出視錐平面，做分塊剔除。 |

@@ -12,6 +12,11 @@
                   style screen drawn with Vulkan (VulkanGui), with the
                   numbers at the top left; F1 hides it.
 
+                  Step 5: the block island (VulkanTerrain), built on a
+                  thread while "Building the island" shows, then seen
+                  from a camera slowly circling it, like the block game's
+                  title screen, lit as OpenGL lights it with Lighting off.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off. Esc goes
@@ -54,9 +59,12 @@ struct Settings
                             // with extra clears tuned to it
     bool vsync = true;
     bool showInterface = true; // the settings screen (F1 hides it)
+    bool island = true;        // build and draw the block island (step 5)
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.
+    // With the island, counted from when it is on the card.
+    // The mouse is ignored then.
     int frames = 0;
     bool resize = true;
     // More than 0: read that frame back into Result::captured (the checks).
@@ -73,6 +81,9 @@ struct Result
     // have settled (and after the resize, when there is one).
     double laterFps = 0.0;
     size_t interfaceVertices = 0; // drawn by VulkanGui in the last frame
+    int chunksDrawn = 0;          // of the island, by VulkanTerrain in the last frame
+    int terrainDraws = 0;         // ... in this many draw calls
+    std::string islandError;      // why the island could not go on the card
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

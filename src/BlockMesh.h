@@ -24,6 +24,13 @@
 
                   Texture unit 1's coordinate carries the extra lighting
                   data the shader reads (see AdvancedLighting).
+
+                  Without that shader (Lighting off), the blocks used to be
+                  lit by OpenGL's fixed lights. Step 5 of the move to
+                  Vulkan (docs/adr/0022): they are lit by a small shader
+                  instead, from Lights, the program's own copy of those
+                  lights; VulkanTerrain lights them with the same sums
+                  (src/shaders/blocks.vert).
 *************************************************************************/
 #pragma once
 
@@ -46,6 +53,40 @@ struct Vertex
 };
 
 typedef std::vector<std::vector<Vertex>> Batches; // one batch per texture
+
+// How the blocks are lit without AdvancedLighting: OpenGL's fixed lighting
+// with GL_COLOR_MATERIAL (the vertex colour is the material's ambient and
+// diffuse colour), directional lights only, worked out at each vertex:
+//
+//   colour = vertex colour x (ambient + sum of diffuse[i] x max(0, n . direction[i]))
+//
+// each channel at most 1; the alpha is the vertex's. n is the vertex's
+// normal in world space (the blocks are drawn without a model transform).
+struct Lights
+{
+    bool on = true;             // false: the vertex colour as it is (GL_LIGHTING off)
+    float ambient[3] = {};      // the light model's plus every light's ambient
+    float direction[3][3] = {}; // towards each light, world space
+    float diffuse[3][3] = {};   // 0 for a light that is off
+};
+
+// The lights TrainView::drawFrame() gives OpenGL when Lighting is off
+// (glLightfv): white from above and the south, a dim yellow from the east,
+// a dim blue from below; the Top view has only the first.
+Lights basicLights(bool topView);
+
+// The fixed lights OpenGL has now, as Lights: the directions taken back to
+// world space through the current modelview matrix. False when they are
+// something the shader does not do (a positional light, more than three,
+// no GL_COLOR_MATERIAL, a specular or emissive material, two-sided
+// lighting); the blocks are then drawn by the fixed pipeline, as before.
+bool fixedLights(Lights &lights);
+
+// The OpenGL context is gone: the shader's name is dropped, and the next
+// draw makes it again (LandWorld/OceanWorld::releaseResources).
+void forgetShader();
+// For tests: false draws with the fixed lights again, to compare.
+void useShader(bool on);
 
 // As stored: 44 bytes.
 struct PackedVertex
@@ -126,7 +167,9 @@ class Arena
     // changes, and ranges that follow each other with the same texture are
     // bound once and drawn with one glMultiDrawArrays. See drawWindow() for
     // how many to take. Leaves the last texture bound and the current values
-    // as the last non-empty mesh's last vertex.
+    // as the last non-empty mesh's last vertex. With no shader bound, the
+    // blocks shader (Lights, fixedLights()) lights them in place of the
+    // fixed pipeline, and is unbound after.
     void draw(const std::vector<const Mesh *> &meshes, int window = 0) const;
 
     // Deletes the vertex buffers (in the current context) and empties it.

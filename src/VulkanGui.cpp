@@ -373,6 +373,14 @@ bool VulkanGui::makePipeline(VkFormat colorFormat, std::string &error)
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachmentFormats = &colorFormat;
+    // The frame's rendering has a depth buffer too (step 5), so the
+    // pipeline names its format; the interface neither tests nor writes
+    // it (glDisable(GL_DEPTH_TEST)), it is simply drawn over the terrain.
+    rendering.depthAttachmentFormat = m_renderer->depthFormat();
+    VkPipelineDepthStencilStateCreateInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depth.depthTestEnable = VK_FALSE;
+    depth.depthWriteEnable = VK_FALSE;
 
     VkGraphicsPipelineCreateInfo pipeline{};
     pipeline.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -386,6 +394,7 @@ bool VulkanGui::makePipeline(VkFormat colorFormat, std::string &error)
     pipeline.pMultisampleState = &multisample;
     pipeline.pColorBlendState = &blending;
     pipeline.pDynamicState = &dynamic;
+    pipeline.pDepthStencilState = &depth;
     pipeline.layout = m_layout;
     const VkResult result = vertexShader && fragmentShader
                                 ? vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipeline,

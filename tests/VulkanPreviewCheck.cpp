@@ -9,6 +9,9 @@
 // synchronisation checks on; --require-timestamps wants the card's time measured too.
 // Step 4 draws the settings screen (VulkanGui) in every frame, reads frame 5 back and checks
 // the screen is on it; --save <file.ppm> writes that frame, to look at.
+// Step 5 builds the block island (VulkanTerrain) and draws it with three frames in flight and
+// the interface hidden: chunks drawn, the island on the frame read back, no validation errors;
+// --save-island <file.ppm> writes that frame.
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -42,13 +45,15 @@ void testSky(float hour, float rgb[3])
 int main(int argc, char **argv)
 {
     bool requireValidation = false, requireTimestamps = false;
-    std::string save;
+    std::string save, saveIsland;
     for (int i = 1; i < argc; ++i)
     {
         requireValidation = requireValidation || std::strcmp(argv[i], "--require-validation") == 0;
         requireTimestamps = requireTimestamps || std::strcmp(argv[i], "--require-timestamps") == 0;
         if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
             save = argv[++i];
+        if (std::strcmp(argv[i], "--save-island") == 0 && i + 1 < argc)
+            saveIsland = argv[++i];
     }
 
     if (!requireValidation && !requireTimestamps)
@@ -66,6 +71,7 @@ int main(int argc, char **argv)
     settings.skyColor = testSky;
     settings.frames = 40;
     settings.captureFrame = 5;
+    settings.island = false; // the interface alone: TerrainParityCheck checks the island
     const VulkanPreview::Result result = VulkanPreview::run(settings);
     const VulkanRenderer::Info &info = result.info;
     std::printf("GPU %s, %s, %u images, last %ux%u (window %dx%d), %d swapchains, %s, "
@@ -140,6 +146,7 @@ int main(int argc, char **argv)
         busy.cpuWorkMs = 2.0;
         busy.gpuWorkMs = 2.0;
         busy.vsync = false;
+        busy.island = false;
         const VulkanPreview::Result run = VulkanPreview::run(busy);
         std::printf("%d in flight, cpu work 2 ms, gpu work 2 ms, %s: gpu %.2f ms, waited for "
                     "the fence %.2f ms\n",
@@ -152,6 +159,54 @@ int main(int argc, char **argv)
                    (!checkValidation || run.info.validationErrors == 0) &&
                    (!requireTimestamps || run.info.gpuMs > 0.0),
                what);
+    }
+    // 4. Step 5: the island, from the preview's circling camera, with three
+    //    frames in flight (the island's frame data is one buffer each).
+    {
+        VulkanPreview::Settings island;
+        island.skyColor = testSky;
+        island.frames = 12; // counted once the island is on the card
+        island.resize = false;
+        island.framesInFlight = 3;
+        island.showInterface = false;
+        island.captureFrame = 6;
+        const VulkanPreview::Result run = VulkanPreview::run(island);
+        std::printf("island: %d chunks in %d draw calls, after %.1f s%s%s\n", run.chunksDrawn,
+                    run.terrainDraws, run.seconds,
+                    run.error.empty() ? "" : ", error: ", run.error.c_str());
+        expect(run.end == VulkanPreview::End::Closed && run.islandError.empty(),
+               "the island was built and went onto the card");
+        expect(run.chunksDrawn > 0 && run.terrainDraws >= run.chunksDrawn,
+               "chunks of it were drawn (VulkanTerrain)");
+        if (checkValidation)
+            expect(run.info.validationErrors == 0, "island: no validation errors");
+        if (!run.captured.empty())
+        {
+            // The camera looks down at the island's middle: most of the
+            // lower half is blocks, not the sky (there is no water yet, so
+            // the sea is sky too). The top left corner is sky.
+            const uint32_t w = run.capturedWidth, h = run.capturedHeight;
+            const unsigned char *sky = &run.captured[0];
+            size_t land = 0, total = 0;
+            for (uint32_t y = h / 2; y < h; ++y)
+                for (uint32_t x = 0; x < w; ++x, ++total)
+                {
+                    const unsigned char *p = &run.captured[(size_t(y) * w + x) * 4];
+                    land += std::abs(p[0] - sky[0]) + std::abs(p[1] - sky[1]) +
+                                std::abs(p[2] - sky[2]) >
+                            30;
+                }
+            std::printf("island frame %ux%u: %.0f%% of the lower half is not sky\n", w, h,
+                        100.0 * double(land) / double(total));
+            expect(land * 8 >= total, "the island fills an eighth of the lower half or more");
+            if (!saveIsland.empty())
+            {
+                std::ofstream file(saveIsland, std::ios::binary);
+                file << "P6\n" << w << " " << h << "\n255\n";
+                for (size_t i = 0; i < run.captured.size(); i += 4)
+                    file.write(reinterpret_cast<const char *>(&run.captured[i]), 3);
+            }
+        }
     }
     // 3. G's clears, against a made-up card where one clear takes 6 µs and the
     //    time read back is that of the frame two frames ago (2 in flight):
