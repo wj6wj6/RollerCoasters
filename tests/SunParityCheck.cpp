@@ -418,6 +418,16 @@ void checkPlan(const CTrack &track)
     frame.staticSceneKey += 1;
     SunLight::plan(frame, 2048, 4096, farState, plan);
     expect(plan.farNeedsUpdate, "... or the scenery changes");
+
+    // The fog: none under water (PostEffects draws it there), and asked
+    // again for the frame AdvancedLighting::begin() is given, which may be
+    // from above the water when prepare()'s was from below.
+    frame.cameraUnderwater = true;
+    SunLight::plan(frame, 2048, 4096, farState, plan);
+    const bool under = plan.fogDensity == 0.0f && SunLight::fogDensity(frame) == 0.0f;
+    frame.cameraUnderwater = false;
+    expect(under && SunLight::fogDensity(frame) > 0.0f,
+           "no fog under water, fog again for a frame from above it");
 }
 
 // sun.frag (read from the repository root) carries SkyHorizon.h's GLSL as it is.

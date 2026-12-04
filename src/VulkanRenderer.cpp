@@ -392,7 +392,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     m_info.framesInFlight = m_frameCount;
 
     // Timestamps: the card writes its clock into a query pool at a point
-    // in the commands; two of them give the card's time for the frame.
+    // in the commands; four of them give the card's time for the frame
+    // (the shadow maps, then the scene).
     // Read only after the frame's fence, so reading never waits.
     uint32_t familyCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(m_gpu, &familyCount, nullptr);
@@ -405,7 +406,7 @@ bool VulkanRenderer::makeDevice(std::string &error)
         VkQueryPoolCreateInfo queries{};
         queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        queries.queryCount = 2 * kMaxFramesInFlight;
+        queries.queryCount = kQueriesPerFrame * kMaxFramesInFlight;
         if (vkCreateQueryPool(m_device, &queries, nullptr, &m_timestamps) == VK_SUCCESS)
             m_tickNanoseconds = properties.limits.timestampPeriod;
     }
@@ -662,15 +663,20 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(commands, &begin);
 
-    // This frame's two timestamps, cleared before they are written again.
-    // Both at the colour output stage: the first waits, as the clears do,
-    // for the picture to be free, so the time does not include the wait.
-    const uint32_t firstQuery = 2 * static_cast<uint32_t>(m_frame);
+    // This frame's four timestamps, cleared before they are written again.
+    // Two round prepare() (step 7: the shadow maps), from the top of the
+    // pipe to the end of all commands: they do not wait for the picture,
+    // so they may run while it is still being shown. (Their first barrier
+    // waits for the last frame's fragment shaders, which read the same
+    // maps: that wait is part of their time.) Then two round the scene,
+    // both at the colour output stage: the first waits, as the clears do,
+    // for the picture to be free, so the time does not include that wait.
+    const uint32_t firstQuery = kQueriesPerFrame * static_cast<uint32_t>(m_frame);
     if (m_timestamps != VK_NULL_HANDLE)
     {
-        vkCmdResetQueryPool(commands, m_timestamps, firstQuery, 2);
-        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             m_timestamps, firstQuery);
+        vkCmdResetQueryPool(commands, m_timestamps, firstQuery, kQueriesPerFrame);
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, m_timestamps,
+                             firstQuery);
     }
 
     // Step 7: what the overlays draw before the scene (the shadow maps),
@@ -678,6 +684,14 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     for (Overlay *overlay : overlays)
         if (overlay)
             overlay->prepare(commands, m_frame);
+
+    if (m_timestamps != VK_NULL_HANDLE)
+    {
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                             firstQuery + 1);
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             m_timestamps, firstQuery + 2);
+    }
 
     // The picture's layout is how its pixels are arranged in memory; each
     // use wants its own. Last frame's contents do not matter (they are
@@ -748,7 +762,7 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
 
     if (m_timestamps != VK_NULL_HANDLE)
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             m_timestamps, firstQuery + 1);
+                             m_timestamps, firstQuery + 3);
 
     // Then the layout the screen reads. Presenting waits on the "drawn"
     // semaphore, signalled once all commands are done (ALL_COMMANDS, which
@@ -803,15 +817,18 @@ void VulkanRenderer::readTimestamps(int frame)
 {
     if (m_timestamps == VK_NULL_HANDLE || !m_frames[frame].timed)
         return;
-    uint64_t ticks[2] = {};
+    uint64_t ticks[kQueriesPerFrame] = {};
     // No VK_QUERY_RESULT_WAIT_BIT: the frame's fence is signalled, so the
     // card wrote them already and this returns at once.
-    if (vkGetQueryPoolResults(m_device, m_timestamps, 2 * static_cast<uint32_t>(frame), 2,
+    if (vkGetQueryPoolResults(m_device, m_timestamps,
+                              kQueriesPerFrame * static_cast<uint32_t>(frame), kQueriesPerFrame,
                               sizeof(ticks), ticks, sizeof(uint64_t),
                               VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
-        ticks[1] >= ticks[0])
+        ticks[1] >= ticks[0] && ticks[3] >= ticks[2])
     {
-        m_info.gpuMs = static_cast<double>(ticks[1] - ticks[0]) * m_tickNanoseconds / 1.0e6;
+        const double toMs = m_tickNanoseconds / 1.0e6;
+        m_info.shadowMs = static_cast<double>(ticks[1] - ticks[0]) * toMs;
+        m_info.gpuMs = m_info.shadowMs + static_cast<double>(ticks[3] - ticks[2]) * toMs;
         // the time is that frame's, m_frameCount frames ago: say what it did
         m_info.gpuClears = m_frames[frame].extraClears;
     }

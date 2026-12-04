@@ -81,12 +81,14 @@ class VulkanRenderer
         // the card cannot time them), and the processor's time waiting, for
         // the fence (the card is behind) plus for a free picture (the screen).
         double gpuMs = -1.0;
-        int gpuClears = 0; // the extra clears in that frame (Workload)
+        double shadowMs = 0.0; // the part of gpuMs before the scene (Overlay::prepare)
+        int gpuClears = 0;     // the extra clears in that frame (Workload)
         double fenceWaitMs = 0.0;
         double acquireWaitMs = 0.0;
     };
 
     static constexpr int kMaxFramesInFlight = 3;
+    static constexpr uint32_t kQueriesPerFrame = 4; // timestamps: round prepare(), round the scene
 
     VulkanRenderer() = default;
     ~VulkanRenderer();

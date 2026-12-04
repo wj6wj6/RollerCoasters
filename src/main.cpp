@@ -198,15 +198,17 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                         std::to_string(run.trainParts) + " train parts"});
         }
         if (drew)
-            checks.push_back({"vulkan sun",
-                              run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 &&
-                                  run.farMapsDrawn >= 1,
-                              !run.sunError.empty()
-                                  ? run.sunError
-                                  : std::to_string(run.shadowPasses) + " shadow maps a frame (" +
-                                        std::to_string(run.shadowDraws) +
-                                        " draws), the far one drawn " +
-                                        std::to_string(run.farMapsDrawn) + " times"});
+            checks.push_back(
+                {"vulkan sun",
+                 run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 &&
+                     (run.farMapsDrawn >= 1 || !run.coarseMap),
+                 !run.sunError.empty()
+                     ? run.sunError
+                     : std::to_string(run.shadowPasses) + " shadow maps a frame (" +
+                           std::to_string(run.shadowDraws) + " draws), " +
+                           (run.coarseMap
+                                ? "the far one drawn " + std::to_string(run.farMapsDrawn) + " times"
+                                : std::string("no far one (out of memory)"))});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew)

@@ -109,6 +109,7 @@ struct Result
     int shadowPasses = 0;         // ... with this many shadow maps drawn first
     int shadowDraws = 0;          // ... in this many draw calls
     int farMapsDrawn = 0;         // the coarse map, over the whole run
+    bool coarseMap = true;        // there is one (not when the card ran short of memory)
     std::string sunError;         // why there is no sun, if there is none
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).

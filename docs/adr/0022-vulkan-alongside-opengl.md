@@ -56,7 +56,8 @@
   - **比較用的 sampler**：`compareEnable` + `LESS_OR_EQUAL`、線性過濾、`CLAMP_TO_BORDER` + 白色邊框，就是 OpenGL 的 `GL_COMPARE_REF_TO_TEXTURE` + `GL_LEQUAL`：`texture(sampler2DShadow, vec3(uv, 深度))` 回傳 0–1，硬體已經混了四個 texel；shader 再取 12 點螺旋（粗圖 5 點），交界與粗圖邊緣淡入淡出，和 OpenGL 的同一段 GLSL。
   - **descriptor set 2**：太陽這一幀的資料（std140 的 `SunData`，每個在跑的幀一份）與兩張圖，`VulkanTerrain`、`VulkanRide` 的 pipeline layout 加上它；Lighting 是 Sun 時改用 `blocksSun.vert`／`modelsSun.vert` 與共用的 `sun.frag`，否則照舊用步驟 5、6 的 pipeline。
   - **投影的物體**：`VulkanSun::Caster` 介面，`VulkanTerrain` 畫方塊（不畫植物，葉子的洞照 alpha 切掉，和 OpenGL 陰影 pass 開著 alpha test 一樣），用光源的 `Frustum` 剔掉看不到的分塊；`VulkanRide` 畫軌道與列車（沒有 fragment shader，跳過皮膚外層），每個部件的「光源 clip × model」在 CPU 先乘好放進 push constant。粗圖只在 `SunLight` 說要重畫時才畫，列車只在影子超出細圖時才畫進粗圖。
-  - **預覽**：預設 Lighting: Sun，L 或 `Lighting` 按鈕切回 Basic（步驟 5、6 的固定燈光），P 或 `Time Passes` 讓時間停下來（太陽不動時粗圖就不再重畫，左上角的次數可以看出來）。`--doctor` 多一項 `vulkan sun`。
+  - **預覽**：預設 Lighting: Sun，L 或 `Lighting` 按鈕切回 Basic（步驟 5、6 的固定燈光），P 或 `Time Passes` 讓時間停下來（太陽不動時粗圖就不再重畫，左上角的次數可以看出來；但列車在遠處跑、影子超出細圖時，粗圖照 OpenGL 的規則跟著列車重畫，R 藏起列車才停）。景物的 key 含「島已上傳」與「軌道顯示中」，島到了或按 R 時粗圖會重畫。`--doctor` 多一項 `vulkan sun`（顯存不夠、沒有粗圖時也算通過）。
+  - **量時間**：每幀改成四個 timestamp：`prepare()`（陰影圖）前後各一個（`TOP_OF_PIPE` 到 `ALL_COMMANDS`，陰影圖不等螢幕，可能在影像可用之前就畫），主畫面前後各一個（照舊在 color attachment output）。`gpuMs` 是兩段相加，`shadowMs` 是陰影圖那段，預覽左上角 sun 那行顯示它。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。
 
 ## 驗證
@@ -66,7 +67,7 @@
 - 步驟 4：`GuiParityCheck` 把一個放了各種元件的畫面分別用 OpenGL（llvmpipe，`glReadPixels`）與 Vulkan（lavapipe，`captureNext()`）畫在同一個顏色上，逐像素比對（容許混色捨入差 2，實際是 0）；`VulkanPreviewCheck` 要求每幀都畫了設定畫面並讀回第 5 幀。兩者都在 validation layer 下 0 錯誤。
 - 步驟 5：`TerrainParityCheck` 用平坦的小島，固定相機，比兩件事：OpenGL 固定管線 vs OpenGL shader（llvmpipe，差 0），以及 OpenGL vs Vulkan（lavapipe），容許 0.5% 的像素差超過 2（實際約 0.06%，都在遠處草的透明邊：兩個驅動在 mip 與 alpha 測試的邊界取樣略不同）。`VulkanPreviewCheck` 多一段：3 幀在跑、建好島後畫 12 幀，要有分塊畫出來、讀回的畫面下半部有島、validation 0 錯誤。
 - 步驟 6：`RideParityCheck` 用一圈 8 個控制點、上下起伏的小軌道，從列車旁的相機在兩個時刻（列車位置與乘客動作不同）各畫一次 OpenGL（`TrackRenderer::draw`、`TrainModel::draw`）與 Vulkan（`VulkanRide`），容許 0.5% 的像素差超過 2（實際 8 與 3 個像素，約 0.003%）；同時檢查 `rotate()` 等於 `glRotatef` 的矩陣、軌道的三角形蓋到每個 quad、每個部件都是整數個 quad 且貼圖存在。`VulkanPreviewCheck` 多一段：關掉島、從跟車鏡頭畫 12 幀，軌道與每個部件都畫了（draw call = 2 + 部件數）、讀回的畫面中下方有軌道、validation 0 錯誤。
-- 步驟 7：`SunParityCheck` 用平坦小島、一圈小軌道與列車，從列車旁的相機在 9:00 與 17:00 各畫一次 OpenGL（`AdvancedLighting`，雨、水、頭燈關掉）與 Vulkan（`VulkanSun`），容許 1% 的像素差超過 2（實際 23 與 20 個像素，約 0.007%）；Vulkan 再畫一次 9:00 不開陰影，有陰影的要有 1/50 以上的像素比較暗（實際約 5%），證明真的讀了陰影圖；細圖每幀畫、粗圖兩個時刻各畫一次；不需顯卡的部分檢查 `SunLight::plan()`（細圖中心在 focus、粗圖在太陽轉動或景物改變時才重畫）與 `sun.frag` 裡的 `SkyHorizon.h` GLSL 和原檔一字不差。`VulkanPreviewCheck` 的島那段改成 Sun（陰影圖有畫、validation 0 錯誤），跟車那段用 Basic（不畫陰影圖）。
+- 步驟 7：`SunParityCheck` 用平坦小島、一圈小軌道與列車，從列車旁的相機在 9:00 與 17:00 各畫一次 OpenGL（`AdvancedLighting`，雨、水、頭燈關掉）與 Vulkan（`VulkanSun`），容許 1% 的像素差超過 2（實際 23 與 20 個像素，約 0.007%）；Vulkan 再畫一次 9:00 不開陰影，有陰影的要有 1/50 以上的像素比較暗（實際約 5%），證明真的讀了陰影圖；細圖每幀畫、粗圖兩個時刻各畫一次；不需顯卡的部分檢查 `SunLight::plan()`（細圖中心在 focus、粗圖在太陽轉動或景物改變時才重畫、水下沒有霧而 `begin()` 換成水面上的 frame 時霧回來）與 `sun.frag` 裡的 `SkyHorizon.h` GLSL 和原檔一字不差。`VulkanPreviewCheck` 的島那段改成 Sun（陰影圖有畫、validation 0 錯誤），跟車那段用 Basic（不畫陰影圖）。
 - Windows CI 的 runner 不一定有 Vulkan loader；沒有時 `VulkanProbeCheck` 只檢查選卡邏輯。實機（RTX + Radeon 860M 筆電）以 `RollerCoasters --renderer vulkan` 手動確認。
 
 ## 取捨

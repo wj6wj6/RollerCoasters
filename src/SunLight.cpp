@@ -131,6 +131,13 @@ bool FarShadowState::update(const float focus[3], const float dir[3], float cast
 
 namespace SunLight
 {
+float fogDensity(const LightingFrame &frame)
+{
+    // Under water the fog is drawn by the post effects instead.
+    return (frame.orthographic || frame.cameraUnderwater) ? 0.0f
+                                                          : 0.0009f + 0.0016f * clamp01(frame.rain);
+}
+
 void sunDirection(float timeOfDay, float dir[3])
 {
     float hour = fmodf(timeOfDay, 24.0f);
@@ -286,9 +293,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     // the sun's own colour, for the glow round it in the fog: none at night
     for (int i = 0; i < 3; ++i)
         out.sunColor[i] = sky.sunDir[1] > 0.0f ? lightColor[i] : 0.0f;
-    // Under water the fog is drawn by the post effects instead.
-    out.fogDensity =
-        (frame.orthographic || frame.cameraUnderwater) ? 0.0f : 0.0009f + 0.0016f * rain;
+    out.fogDensity = fogDensity(frame);
 
     // Orthographic light camera. With a focus it covers the ground round
     // the point the camera looks at; otherwise (the top view) every shadow

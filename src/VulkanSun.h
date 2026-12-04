@@ -147,6 +147,10 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return m_farDrawn;
     }
+    bool hasCoarseMap() const // false when the card had no memory left for it
+    {
+        return m_farSize > 0;
+    }
     bool filtered() const // the maps are blended between texels (not every card can)
     {
         return m_linear;

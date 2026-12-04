@@ -313,8 +313,7 @@ void VulkanSun::prepare(VkCommandBuffer commands, int frame)
     const float fine[4] = {p.fine.normalOffset, p.fine.depthBias, p.fine.texel,
                            shadows ? 1.0f : 0.0f};
     const bool farOn = shadows && p.farUsed && m_farState.valid && m_farSize > 0;
-    const float coarse[4] = {p.coarse.normalOffset, p.coarse.depthBias,
-                             m_farSize > 0 ? 1.0f / static_cast<float>(m_farSize) : 0.0f,
+    const float coarse[4] = {p.coarse.normalOffset, p.coarse.depthBias, p.coarse.texel,
                              farOn ? 1.0f : 0.0f};
     std::memcpy(data.fine, fine, sizeof(fine));
     std::memcpy(data.coarse, coarse, sizeof(coarse));

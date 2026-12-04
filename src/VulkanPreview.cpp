@@ -308,34 +308,40 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, float sec
     frame.shadows = true;
     frame.headlight = false;
     frame.time = seconds;
+    // What casts a shadow now: the island once it is on the card, the
+    // track and the train while they are shown (R).
+    const bool islandIn = island && window.terrain.uploaded();
+    const bool rideIn = riding && window.showRide;
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     if (island)
         LandWorld::shadowBounds(lo, hi);
-    for (const ControlPoint &point : window.track.points)
-    {
-        const float c[3] = {point.pos.x, point.pos.y, point.pos.z};
-        for (int k = 0; k < 3; ++k)
+    if (rideIn)
+        for (const ControlPoint &point : window.track.points)
         {
-            lo[k] = (std::min)(lo[k], c[k] - 6.0f);
-            hi[k] = (std::max)(hi[k], c[k] + 6.0f);
+            const float c[3] = {point.pos.x, point.pos.y, point.pos.z};
+            for (int k = 0; k < 3; ++k)
+            {
+                lo[k] = (std::min)(lo[k], c[k] - 6.0f);
+                hi[k] = (std::max)(hi[k], c[k] + 6.0f);
+            }
         }
-    }
     for (int k = 0; k < 3; ++k)
         if (lo[k] <= hi[k])
         {
             frame.casterMin[k] = lo[k];
             frame.casterMax[k] = hi[k];
         }
-    // (the island and the track never change here: one fingerprint)
-    frame.staticSceneKey = island ? 2 : 1;
+    // Their fingerprint: the coarse map is drawn again when the island
+    // arrives or the ride is shown or hidden, even with the time stopped.
+    frame.staticSceneKey = 4u | (islandIn ? 2u : 0u) | (rideIn ? 1u : 0u);
     float length = std::sqrt(look[0] * look[0] + look[1] * look[1] + look[2] * look[2]);
     length = length > 0.0f ? length : 1.0f;
     frame.hasFocus = true;
     for (int k = 0; k < 3; ++k)
         frame.focus[k] = eye[k] + look[k] / length * kShadowReach * 0.55f;
-    frame.hasTrain = riding && window.showRide &&
-                     TrainModel::shadowSphere(window.track, kRideSpline, frame.trainCenter,
-                                              frame.trainRadius, frame.trainKey);
+    frame.hasTrain =
+        rideIn && TrainModel::shadowSphere(window.track, kRideSpline, frame.trainCenter,
+                                           frame.trainRadius, frame.trainKey);
     return frame;
 }
 } // namespace
@@ -445,7 +451,7 @@ Result run(const Settings &settings)
         double titleAt = start;
         uint64_t titleFrames = 0;
         // sums over the title's half second, shown as averages
-        double gpuSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
+        double gpuSum = 0.0, shadowSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
         int gpuCount = 0;
         int drawn = 0;
         double halfAt = start; // when the second half of `frames` began
@@ -592,6 +598,7 @@ Result run(const Settings &settings)
             result.shadowPasses = window.sun.shadowPasses();
             result.shadowDraws = window.sun.shadowDraws();
             result.farMapsDrawn = window.sun.farMapsDrawn();
+            result.coarseMap = window.sun.hasCoarseMap();
             result.sunError = window.sunStatus;
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
@@ -601,6 +608,7 @@ Result run(const Settings &settings)
             if (frame.gpuMs >= 0.0)
             {
                 gpuSum += frame.gpuMs;
+                shadowSum += frame.shadowMs;
                 ++gpuCount;
             }
             if (settings.frames > 0)
@@ -667,9 +675,10 @@ Result run(const Settings &settings)
                 }
                 if (window.sun.on())
                     std::snprintf(line[6], sizeof(line[6]),
-                                  "sun: %d shadow maps, %d draws in them, the far one drawn %d "
-                                  "times%s",
+                                  "sun: %d shadow maps, %d draws in them, gpu %.1f ms, the far "
+                                  "one drawn %d times%s",
                                   window.sun.shadowPasses(), window.sun.shadowDraws(),
+                                  gpuCount > 0 ? shadowSum / gpuCount : 0.0,
                                   window.sun.farMapsDrawn(),
                                   window.timePasses ? "" : " (time stopped)");
                 else
@@ -682,7 +691,7 @@ Result run(const Settings &settings)
                 glfwSetWindowTitle(glfwWindow, title);
                 titleAt = now;
                 titleFrames = info.frames;
-                gpuSum = fenceSum = acquireSum = 0.0;
+                gpuSum = shadowSum = fenceSum = acquireSum = 0.0;
                 gpuCount = 0;
             }
         }

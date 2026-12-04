@@ -657,7 +657,7 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, p.coarse.matrix);
     glUniform1i(m_locFarShadowMap, 2);
     glUniform1i(m_locFarOn, (frame.shadows && farShadowValid()) ? 1 : 0);
-    glUniform1f(m_locFarTexel, 1.0f / static_cast<float>(m_farSize));
+    glUniform1f(m_locFarTexel, p.coarse.texel);
     glUniform1f(m_locFarNormalOffset, p.coarse.normalOffset);
     glUniform1f(m_locFarDepthBias, p.coarse.depthBias);
     glUniform3fv(m_locLightDir, 1, p.sky.lightDir);
@@ -673,7 +673,7 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform3fv(m_locSunDir, 1, p.sky.sunDir);
     glUniform3fv(m_locSunColor, 1, p.sunColor);
     glUniform1f(m_locDusk, p.sky.dusk);
-    glUniform1f(m_locFogDensity, p.fogDensity);
+    glUniform1f(m_locFogDensity, SunLight::fogDensity(frame));
     glUniform1f(m_locWetness,
                 frame.wetness < 0.0f ? 0.0f : (frame.wetness > 1.0f ? 1.0f : frame.wetness));
     glUniform1i(m_locTranslucent, 0);

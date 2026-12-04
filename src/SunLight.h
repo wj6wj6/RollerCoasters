@@ -156,6 +156,12 @@ struct Plan
 void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &farState,
           Plan &plan);
 
+// The fog's density for this frame (Plan::fogDensity): none in the top
+// view or under water. AdvancedLighting::begin() asks again, as the frame
+// it is given may differ from prepare()'s (PostEffects without its
+// effects draws the scene as from above the water).
+float fogDensity(const LightingFrame &frame);
+
 // Towards the sun at an hour of the day (6:00 rising in +x, 18:00 setting in -x).
 void sunDirection(float timeOfDay, float dir[3]);
 
