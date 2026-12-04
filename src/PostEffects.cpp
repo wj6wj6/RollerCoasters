@@ -11,7 +11,6 @@
 #endif
 #include <glad/glad.h>
 
-#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 
@@ -2200,8 +2199,8 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_halfA, width / 2, height / 2, false, false);
         createTarget(m_halfB, width / 2, height / 2, false, false);
         createTarget(m_rays, width / 2, height / 2, false, false);
-        createTarget(m_murk, std::max(width / 4, 1), std::max(height / 4, 1), false, false);
-        createTarget(m_murkTmp, std::max(width / 4, 1), std::max(height / 4, 1), false, false);
+        createTarget(m_murk, (width + 3) / 4, (height + 3) / 4, false, false);
+        createTarget(m_murkTmp, (width + 3) / 4, (height + 3) / 4, false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
     }
 }
