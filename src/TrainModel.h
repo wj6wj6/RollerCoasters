@@ -66,6 +66,11 @@ void draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, floa
 // them (nullptr: all built in). Takes effect at the next draw().
 void setTexturePack(std::shared_ptr<const TexturePack::Pack> pack);
 
+// How much of the sky each vehicle sees (0..1, the furnace cart first, as
+// vehiclePositions() lists them): the lighting shader's sky light for it,
+// as the blocks round it have theirs. 1 (open sky) until set.
+void setSkyLight(const float (&perVehicle)[PlacementCache::kVehicleCount]);
+
 // Forgets the texture and buffer names, after the GL context they lived in is gone.
 void releaseTextures();
 

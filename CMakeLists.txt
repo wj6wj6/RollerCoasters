@@ -106,6 +106,8 @@ add_library(RollerCoastersCore STATIC
     src/LandTextures.h src/LandTextures.cpp
     src/LandWaterMotion.h
     src/LandWorld.h src/LandWorld.cpp
+    src/MaterialOptics.h
+    src/Materials.h src/Materials.cpp
     src/MatrixMath.h
     src/Mobs.h src/Mobs.cpp
     src/OceanWorld.h src/OceanWorld.cpp

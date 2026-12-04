@@ -18,6 +18,8 @@
 #include "MatrixMath.h"
 #include "PerfStats.h"
 #include "LandWaterMotion.h"
+#include "MaterialOptics.h"
+#include "Materials.h"
 #include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 #include "WaterSurface.h"
@@ -1175,6 +1177,80 @@ void main()
 }
 )GLSL";
 
+// Reflections on special materials (Materials.h): gold, steel, ice, gems.
+// The light shader has left out what they mirror and written, for each
+// pixel made of one, how much reaches the eye and how rough it is (the
+// second colour target, MaterialOptics.h). Here the mirrored ray is traced
+// through what is on screen as for the sea; where it finds nothing, the sky
+// (blurred as rough as the surface is) takes its place. Added on top.
+const char *kMaterialFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uMaterial;
+uniform mat4 uInvView;
+uniform vec2 uTexel;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uDusk;
+uniform vec3 uSkyAmbient;
+uniform vec3 uGroundAmbient;
+
+void main()
+{
+    vec4 m = texture2D(uMaterial, vUv);
+    float skyLight, rough, coloured;
+    if (!materialUnpack(m.a, skyLight, rough, coloured) || dot(m.rgb, vec3(1.0)) < 0.002)
+        discard;
+    float d = texture2D(uDepth, vUv).r;
+    if (d >= 1.0)
+        discard;
+    vec3 P = viewPos(vUv, d);
+    // Normal from the depth buffer, using the nearer neighbour on each axis
+    // (so a block's edge does not bend it).
+    vec3 px = viewPos(vUv + vec2(uTexel.x, 0.0), texture2D(uDepth, vUv + vec2(uTexel.x, 0.0)).r) - P;
+    vec3 nx = P - viewPos(vUv - vec2(uTexel.x, 0.0), texture2D(uDepth, vUv - vec2(uTexel.x, 0.0)).r);
+    vec3 py = viewPos(vUv + vec2(0.0, uTexel.y), texture2D(uDepth, vUv + vec2(0.0, uTexel.y)).r) - P;
+    vec3 ny = P - viewPos(vUv - vec2(0.0, uTexel.y), texture2D(uDepth, vUv - vec2(0.0, uTexel.y)).r);
+    vec3 N = normalize(cross(abs(px.z) < abs(nx.z) ? px : nx, abs(py.z) < abs(ny.z) ? py : ny));
+    vec3 toEye = -normalize(P);
+    if (dot(N, toEye) < 0.0)
+        N = -N;
+    vec3 R = reflect(-toEye, N);
+
+    mat3 invRot = mat3(uInvView[0].xyz, uInvView[1].xyz, uInvView[2].xyz);
+    vec3 worldR = normalize(invRot * R);
+    vec3 allRound = mix(uGroundAmbient, uSkyAmbient, worldR.y * 0.5 + 0.5);
+    // (under a partial roof the low sky is the first hidden, as in the
+    // light shader)
+    vec3 sky = materialSky(worldR, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk, allRound,
+                           materialGround(uHorizon, uGroundAmbient, uSunColor)) *
+               (skyLight * mix(skyLight, 1.0, max(worldR.y, 0.0)));
+
+    // Traced only where the surface is smooth enough to mirror things; a
+    // rougher one takes the mean of rays spread as wide as it is rough.
+    float sharp = 1.0 - smoothstep(0.3, 0.55, rough);
+    vec4 hit = vec4(0.0);
+    if (sharp > 0.0) {
+        hit = traceReflection(P + N * 0.05, R, N);
+        if (rough > 0.06) {
+            vec3 side = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+            vec3 up = cross(N, side);
+            float spread = rough * 0.35;
+            vec4 a = traceReflection(P + N * 0.05, normalize(R + side * spread), N);
+            vec4 b = traceReflection(P + N * 0.05, normalize(R - side * spread + up * spread), N);
+            vec4 c = traceReflection(P + N * 0.05, normalize(R - up * spread), N);
+            // where a ray finds nothing it sees the sky
+            vec3 sum = hit.rgb * hit.a + a.rgb * a.a + b.rgb * b.a + c.rgb * c.a;
+            float w = hit.a + a.a + b.a + c.a;
+            hit = vec4(w > 0.0 ? sum / w : vec3(0.0), w * 0.25);
+        }
+        hit.a *= sharp;
+    }
+    gl_FragColor = vec4(m.rgb * materialMirrored(mix(sky, hit.rgb, hit.a), coloured), 0.0);
+}
+)GLSL";
+
 // Under water, part 1 (half size): volumetric light shafts. Each view ray is
 // marched with denser steps near the camera, checking both shadow cascades and
 // modulating sunlight by broad drifting wave swells so rays stream down as
@@ -1804,6 +1880,10 @@ void PostEffects::invalidate()
     m_skyProgram = m_waterProgram = m_ssaoProgram = m_aoApplyProgram = 0;
     m_brightProgram = m_blurProgram = m_shaftBlurProgram = m_raysProgram = m_compositeProgram = 0;
     m_underwaterProgram = m_shaftsProgram = m_particleProgram = m_wetProgram = 0;
+    m_materialProgram = 0;
+    m_materialTarget = 0;
+    m_materialsBound = false;
+    m_materialsPending = false;
     m_waterList = 0;
     m_fineWaterList = 0;
     m_surface.invalidate();
@@ -1812,6 +1892,7 @@ void PostEffects::invalidate()
     m_ssaoLoc = {};
     m_aoApplyLoc = {};
     m_wetLoc = {};
+    m_materialLoc = {};
     m_waterLoc = {};
     m_particleLoc = {};
     m_shaftMapLoc = {};
@@ -1868,6 +1949,12 @@ bool PostEffects::init()
         }
     }
     m_wetProgram = makeProgram(kWetFragment, "wet ground", kNoise, kSsrGlsl);
+    {
+        const char *vertex[1] = {kQuadVertex};
+        const char *fragment[4] = {kSsrGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
+                                   kMaterialFragment};
+        m_materialProgram = makeProgramParts(vertex, 1, fragment, 4, "material reflections");
+    }
     m_ssaoProgram = makeProgram(kSsaoFragment, "ssao", kNoise);
     m_aoApplyProgram = makeProgram(kAoApplyFragment, "ao apply");
     m_brightProgram = makeProgram(kBrightFragment, "bright");
@@ -1895,7 +1982,7 @@ bool PostEffects::init()
     m_ok = m_skyProgram && m_waterProgram && m_ssaoProgram && m_aoApplyProgram && m_brightProgram &&
            m_blurProgram && m_shaftBlurProgram && m_raysProgram && m_compositeProgram &&
            m_underwaterProgram && m_shaftsProgram && m_shaftMapProgram && m_particleProgram &&
-           m_wetProgram && m_coastSdf;
+           m_wetProgram && m_materialProgram && m_coastSdf;
     if (!m_ok)
         return false;
 
@@ -1932,6 +2019,20 @@ bool PostEffects::init()
     m_wetLoc.waterLevel = loc(m_wetProgram, "uWaterLevel");
     m_wetLoc.zenith = loc(m_wetProgram, "uZenith");
     m_wetLoc.horizon = loc(m_wetProgram, "uHorizon");
+    m_materialLoc.material = loc(m_materialProgram, "uMaterial");
+    m_materialLoc.refraction = loc(m_materialProgram, "uRefraction");
+    m_materialLoc.depth = loc(m_materialProgram, "uDepth");
+    m_materialLoc.proj = loc(m_materialProgram, "uProj");
+    m_materialLoc.invProj = loc(m_materialProgram, "uInvProj");
+    m_materialLoc.invView = loc(m_materialProgram, "uInvView");
+    m_materialLoc.texel = loc(m_materialProgram, "uTexel");
+    m_materialLoc.zenith = loc(m_materialProgram, "uZenith");
+    m_materialLoc.horizon = loc(m_materialProgram, "uHorizon");
+    m_materialLoc.sunDir = loc(m_materialProgram, "uSunDir");
+    m_materialLoc.sunColor = loc(m_materialProgram, "uSunColor");
+    m_materialLoc.dusk = loc(m_materialProgram, "uDusk");
+    m_materialLoc.skyAmbient = loc(m_materialProgram, "uSkyAmbient");
+    m_materialLoc.groundAmbient = loc(m_materialProgram, "uGroundAmbient");
 
     m_waterLoc.reflection = loc(m_waterProgram, "uReflection");
     m_waterLoc.refraction = loc(m_waterProgram, "uRefraction");
@@ -2103,6 +2204,9 @@ void PostEffects::releaseTarget(Target &t)
 
 void PostEffects::releaseTargets()
 {
+    if (m_materialTarget)
+        glDeleteTextures(1, &m_materialTarget);
+    m_materialTarget = 0;
     releaseTarget(m_scene);
     releaseTarget(m_copy);
     releaseTarget(m_reflection);
@@ -2142,6 +2246,7 @@ void PostEffects::beginFrame(int width, int height)
         height = 2;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_outputFbo);
     glGetIntegerv(GL_VIEWPORT, m_outputViewport);
+    m_materialsPending = false;
 
     if (width != m_width || height != m_height)
     {
@@ -2149,6 +2254,38 @@ void PostEffects::beginFrame(int width, int height)
         m_width = width;
         m_height = height;
         createTarget(m_scene, width, height, true, false);
+        // the scene's second colour target, for the material reflections
+        // (two draw buffers and glClearBufferfv: without them the materials
+        // only mirror the sky, materialsReady())
+        GLint drawBuffers = 1;
+        if (glDrawBuffers && glClearBufferfv)
+            glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawBuffers);
+        if (drawBuffers >= 2)
+            glGenTextures(1, &m_materialTarget);
+        if (m_materialTarget)
+        {
+            glBindTexture(GL_TEXTURE_2D, m_materialTarget);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT,
+                         nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_scene.fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D,
+                                   m_materialTarget, 0);
+            glDrawBuffer(GL_COLOR_ATTACHMENT0); // the second only while beginMaterials() says so
+            const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status != GL_FRAMEBUFFER_COMPLETE)
+            {
+                // without it the materials only mirror the sky (materialsReady())
+                fprintf(stderr, "PostEffects: no material target (0x%x)\n", status);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+                glDeleteTextures(1, &m_materialTarget);
+                m_materialTarget = 0;
+            }
+        }
         createTarget(m_copy, width, height, true, false);
         createTarget(m_reflection, width / 2, height / 2, true, true);
         createTarget(m_halfA, width / 2, height / 2, false, false);
@@ -2283,6 +2420,96 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
     fullscreenQuad();
     glPopAttrib();
     unbindTextures(2);
+    glUseProgram(0);
+}
+
+void PostEffects::beginMaterials()
+{
+    if (!m_materialTarget)
+        return;
+    // the light shader writes gl_FragData[1] into it; clear it to "no
+    // material" first (the sky drawn before left nothing there)
+    const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    glDrawBuffers(2, both);
+    const GLfloat none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    glClearBufferfv(GL_COLOR, 1, none);
+    m_materialsBound = true;
+    m_materialsPending = true;
+}
+
+void PostEffects::coverMaterials(bool on)
+{
+    if (!m_materialsPending)
+        return;
+    // The water shader writes gl_FragColor, which goes to every draw buffer:
+    // its alpha, 1, is "no material" in the second (MaterialOptics.h), so a
+    // material the water covers is not traced on top of the water.
+    const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    if (on)
+        glDrawBuffers(2, both);
+    else
+        glDrawBuffer(GL_COLOR_ATTACHMENT0);
+}
+
+void PostEffects::endMaterials()
+{
+    if (!m_materialsBound)
+        return;
+    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    m_materialsBound = false;
+}
+
+void PostEffects::applyMaterialReflections(const AdvancedLighting &lighting)
+{
+    m_materialsPending = false;
+    if (!m_materialTarget)
+        return;
+    // The rays read the scene, so they need a copy of it.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_scene.fbo);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_copy.fbo);
+    glBlitFramebuffer(0, 0, m_width, m_height, 0, 0, m_width, m_height,
+                      GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+                      GL_NEAREST);
+    bindTarget(m_scene);
+
+    float invView[16];
+    if (!invert(m_view, invView))
+        identity(invView);
+    const SkyState &sky = lighting.sky();
+    float sunColor[3] = {0.0f, 0.0f, 0.0f};
+    if (sky.sunDir[1] > 0.0f)
+        for (int i = 0; i < 3; ++i)
+            sunColor[i] = sky.lightColor[i];
+    // the ambient light the light shader lights with (AdvancedLighting::prepare)
+    const float *skyAmbient = lighting.skyAmbient();
+    const float *groundAmbient = lighting.groundAmbient();
+
+    glUseProgram(m_materialProgram);
+    bindTexture(0, m_copy.color);
+    bindTexture(1, m_copy.depth);
+    bindTexture(2, m_materialTarget);
+    glUniform1i(m_materialLoc.refraction, 0);
+    glUniform1i(m_materialLoc.depth, 1);
+    glUniform1i(m_materialLoc.material, 2);
+    glUniformMatrix4fv(m_materialLoc.proj, 1, GL_FALSE, m_proj);
+    glUniformMatrix4fv(m_materialLoc.invProj, 1, GL_FALSE, m_invProj);
+    glUniformMatrix4fv(m_materialLoc.invView, 1, GL_FALSE, invView);
+    glUniform2f(m_materialLoc.texel, 1.0f / static_cast<float>(m_width),
+                1.0f / static_cast<float>(m_height));
+    glUniform3fv(m_materialLoc.zenith, 1, sky.zenith);
+    glUniform3fv(m_materialLoc.horizon, 1, sky.horizon);
+    glUniform3fv(m_materialLoc.sunDir, 1, sky.sunDir);
+    glUniform3fv(m_materialLoc.sunColor, 1, sunColor);
+    glUniform1f(m_materialLoc.dusk, sky.dusk);
+    glUniform3fv(m_materialLoc.skyAmbient, 1, skyAmbient);
+    glUniform3fv(m_materialLoc.groundAmbient, 1, groundAmbient);
+    glPushAttrib(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    fullscreenQuad();
+    glPopAttrib();
+    unbindTextures(3);
     glUseProgram(0);
 }
 
@@ -2537,6 +2764,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glDepthMask(GL_TRUE);
+    coverMaterials(true);
     if (fine)
     {
         if (!m_fineWaterList)
@@ -2549,6 +2777,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
             buildWaterMesh();
         glCallList(m_waterList);
     }
+    coverMaterials(false);
     glPopAttrib();
 
     m_surface.unbind(kHeightMapUnit, kWaveStateUnit);
@@ -2574,7 +2803,9 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
     // the water's display lists bind their textures: on a unit the
     // program does not read
     glActiveTexture(GL_TEXTURE7);
+    coverMaterials(true);
     scene.drawSurfaceWater();
+    coverMaterials(false);
     glBindTexture(GL_TEXTURE_2D, 0);
     glPopAttrib();
 
@@ -2998,11 +3229,21 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         effects.endReflection();
     }
 
+    // Special materials' reflections traced on screen: not from under the
+    // water (its own pass draws what is seen there) nor in the top view.
+    const bool tracedMaterials =
+        frame.materials != nullptr &&
+        frame.materialReflections == static_cast<int>(Materials::Reflections::Screen) &&
+        !underwater && !frame.orthographic && effects.materialsReady();
     {
         PerfScope phase(PerfStage::Scene);
         effects.beginScene();
         effects.drawSky(sky, frame.time);
-        lighting.begin(frame);
+        if (tracedMaterials)
+            effects.beginMaterials();
+        LightingFrame scenePass = frame;
+        scenePass.materialsInPost = tracedMaterials;
+        lighting.begin(scenePass);
         scene.drawGround();
         if (toggles.water)
             scene.drawUnderwater(false);
@@ -3010,6 +3251,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         scene.drawObjects(false);
         scene.waterLater = false;
         lighting.end();
+        effects.endMaterials();
         glDisable(GL_STENCIL_TEST);
     }
 
@@ -3023,6 +3265,10 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     if (toggles.water)
         effects.drawWater(lighting, frame.time, frame.orthographic, underwater, frame.rain);
     effects.drawSurfaceWater(lighting, frame.time, frame.orthographic, frame.rain, scene);
+    // after the water, so the rails over the sea mirror the sea and not the
+    // sea bed under it (what is under the water traces nothing)
+    if (tracedMaterials)
+        effects.applyMaterialReflections(lighting);
     if (frame.rain > 0.01f && !underwater && !frame.orthographic)
         effects.drawRain(sky, frame.time, frame.rain);
     if (underwater)

@@ -6,11 +6,12 @@
 - `Shadows`、`Headlight`、`Water`（海面波浪、反射與折射）、`Bloom`（含 god rays）、`SSAO` 可以個別開關。
 - `Time`（0–24 時）控制太陽、月亮與天空；光源白天像裝飾，夜晚與暗處才照亮四周。
 - `Rain`：天空轉陰、雨絲、水面漣漪，地面逐漸變濕並出現會反光的水窪。
+- `Materials`（`Lighting` →`Materials...`）：特殊材質各有自己的反光：鋼軌與礦車是金屬、金塊與礦石裡的金點像黃金、水晶與鑽石有閃光與彩色火光、玻璃與冰有 Fresnel 反射（冰上還有一層水膜）、雪會閃爍、海晶石有隨角度變色的薄膜、熔岩的光可調。每種材質的 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 都有滑桿，存在 `data/materials.txt`；`Reflections` 可選 `Off`（只有太陽的高光）、`Sky`（只映天空）、`Screen`（預設，螢幕空間追蹤映出場景）。平坦編輯島北邊有一排展示台（金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿），站在冰地板上。
 - `Waves`（`World` 畫面，或 `V`）：海面的 `Gerstner`（預設）、`Height Map`（課程高度圖序列三層疊加）、`Wave Equation`（GPU 解波動方程；`B`、Fly 關 `Edit` 時右鍵丟石頭，列車穿過海面、下雨都會激起漣漪）。
 
 ## 怎麼到達
 
-選單（Esc）的 `Lighting` 與 `World`。
+選單（Esc）的 `Lighting`（其中的 `Materials...`）與 `World`。
 
 ## 怎麼用 CLI 驅動
 
@@ -18,6 +19,7 @@
 - 成功：`smoke -Only light`（`light-off`、`light-night`、`light-rain`，以及天空的 `light-sky-dusk`、`light-sky-night`、`light-sky-rain-night`）。
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
 - 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`），或 `--waves gerstner|heightmap|equation`。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
+- 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。自動執行（`--screenshot`、`--benchmark`、`smoke`）一律用預設的材質數值，不讀本機的 `data/materials.txt`，所以截圖與量測不受手動拖過的滑桿影響。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
 - 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。
 
 ## 容易騙過檢查的假象
@@ -28,6 +30,8 @@
 - `Height Map` 讀不到 `assets/heightmaps/waves.png`（或 exe 旁的 `HeightMap\`）時改用程式產生的替代圖，畫面仍有波浪；stderr 會寫 `WaterSurface: no height maps`，有疑問時看這行，或看 `WaterSurface: 100 height maps of 256 x 256 from ...`。
 
 ## 手動檢查
+
+- 特殊材質：平坦島（`--scenery off`）用 Fly 飛到北邊的展示台，繞著看：金塊是金色（不是橄欖綠），映出旁邊的草與天空；鐵塊是銀白、映出天空；鑽石與水晶頂面在太陽方向閃出細小、會隨視角移動的彩色亮點；雪面有細碎閃光；低角度看冰地板時映出展示台與樹。`Materials` 關掉時這些方塊回到原本的樣子，其他畫面完全一樣。`Materials...` 選一種材質拖動滑桿，畫面立即改變；`Reset` 回到預設；離開畫面後重開程式，數值仍在（`data/materials.txt`）；在 `Materials...` 畫面直接關視窗也一樣會存。下雨時淋濕的金屬只映一次景物（不會比晴天亮一倍）；鋼軌經過水面下或島上池塘後方時，水面上沒有多出來的倒影。Grand Tour 的鋼軌與礦車帶天空的金屬光澤，不是一片黑；正午 Grand Tour 經過岩山的岩棚與隧道（`smoke -Only light-materials-tunnel`：Chase `--u 60`；另看 `--u 59.3`）時，最後一節礦車像陰影裡的鐵，不會映出整片天空而淡成灰白色，乘客也跟著暗下來；出隧道時大約三分之一秒內漸漸亮回來，不是一格就跳亮；空曠處（`--u 22`）的列車和之前一樣；`Reflections` 切 `Sky` 時只映天空、切 `Off` 時只剩太陽高光；F3 記錄 `Screen` 的幀率差。
 
 - `Light+` 開關切換時畫面正常；`Time` 從 0 拖到 24，太陽、陰影、天空與夜晚星空連續變化。
 - 約 6–7 時與 17–18 時，陽光與地平線呈金橘色（背向太陽一側是淡淡的玫瑰色），太陽與月亮是方形；21 時到 3 時看得到方形月亮與光暈，場景被偏藍的月光照亮、不會全黑。

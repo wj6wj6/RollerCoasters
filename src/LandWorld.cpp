@@ -24,6 +24,7 @@
 #include "CellQueue.h"
 #include "Frustum.h"
 #include "LandTextures.h"
+#include "Materials.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
@@ -74,6 +75,33 @@ const float kCarveAbove = 8.5f;
 const float kTrainReach = 3.5f;
 const float kTrainBelow = 0.5f;
 const float kTrainAbove = 5.6f;
+
+// What each texture is made of, for the light shader (Materials.h): one
+// tag per texture slot, 0 for the ones lit as before.
+const std::vector<float> &landMaterials()
+{
+    static const std::vector<float> tags = [] {
+        using namespace Materials;
+        std::vector<float> t(LandTextures::TEXTURE_COUNT, 0.0f);
+        t[LandTextures::ORE_IRON] = tag(Iron, Mask::Colourful);
+        t[LandTextures::ORE_GOLD] = tag(Gold, Mask::Colourful);
+        t[LandTextures::ORE_DIAMOND] = tag(Gem, Mask::Colourful);
+        t[LandTextures::CRYSTAL] = tag(Gem);
+        t[LandTextures::WINDOW] = tag(Glass);
+        t[LandTextures::ICE] = tag(Ice);
+        t[LandTextures::SNOW] = tag(Snow);
+        t[LandTextures::SNOW_SIDE] = tag(Snow, Mask::Bright);
+        t[LandTextures::LAVA] = tag(Lava);
+        t[LandTextures::MAGMA] = tag(Lava);
+        t[LandTextures::LANTERN_SMALL] = tag(Iron, Mask::Dull); // the frame, not the glass
+        t[LandTextures::CHAIN] = tag(Iron);
+        t[LandTextures::GOLD_BLOCK] = tag(Gold);
+        t[LandTextures::IRON_BLOCK] = tag(Iron);
+        t[LandTextures::DIAMOND_BLOCK] = tag(Gem);
+        return t;
+    }();
+    return tags;
+}
 
 enum Block
 {
@@ -133,6 +161,9 @@ enum Block
     STONE_BRICKS,  // dressed stone: the castle, the church, the lighthouse's base
     MOSSY_BRICKS,  // the same, mossy, on the castle's old walls
     DARK_OAK_LOG,  // dark timber: window frames and beams
+    GOLD_BLOCK,    // polished blocks on the editor island's display of materials
+    IRON_BLOCK,
+    DIAMOND_BLOCK,
     BLOCK_COUNT
 };
 
@@ -296,6 +327,12 @@ int textureOf(int block, int face)
         return T::MOSSY_BRICKS;
     case DARK_OAK_LOG:
         return face == 2 ? T::DARK_OAK_SIDE : T::DARK_OAK_TOP;
+    case GOLD_BLOCK:
+        return T::GOLD_BLOCK;
+    case IRON_BLOCK:
+        return T::IRON_BLOCK;
+    case DIAMOND_BLOCK:
+        return T::DIAMOND_BLOCK;
     default:
         return T::STONE;
     }
@@ -4339,6 +4376,9 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
 
 // The editor's island: level grass with a few trees and flowers around
 // the edge, clear of the default track in the middle.
+// The row the editor island's display of materials stands in.
+const int kShowcaseZ = -30;
+
 void buildFlat(Grid &g)
 {
     const Clearance clear;
@@ -4363,6 +4403,20 @@ void buildFlat(Grid &g)
             cherryTree(blocks, tree[0], 0, tree[1], 7u);
         commit(g, clear, blocks);
     }
+    // A display of the special materials (Materials.h) at the north edge of
+    // the editing ground, facing it: each on a stone brick stand, as a block
+    // game's players show their blocks off.
+    const int shown[] = {GOLD_BLOCK, IRON_BLOCK, DIAMOND_BLOCK, CRYSTAL, WINDOW, ICE, SNOW, MAGMA};
+    for (int i = 0; i < 8; ++i)
+    {
+        const int bx = -11 + 3 * i;
+        g.put(bx, 0, kShowcaseZ, STONE_BRICKS);
+        g.put(bx, 1, kShowcaseZ, shown[i]);
+    }
+    // ... on a floor of polished ice, which mirrors them (and the sky)
+    for (int bx = -13; bx <= 12; ++bx)
+        for (int bz = kShowcaseZ - 1; bz <= kShowcaseZ + 3; ++bz)
+            g.put(bx, -1, bz, ICE);
     spreadSky(g);
     // grass and flowers outside the middle, where the track is edited
     for (int bx = kMinBX; bx < kMaxBX; ++bx)
@@ -4370,7 +4424,7 @@ void buildFlat(Grid &g)
         {
             const float cx = centerOf(bx), cz = centerOf(bz);
             if (!onFlatIsland(bx, bz) || cx * cx + cz * cz < 68.0f * 68.0f ||
-                g.get(bx, 0, bz) != AIR)
+                g.get(bx, 0, bz) != AIR || g.get(bx, -1, bz) != GRASS)
                 continue;
             const unsigned int h = hash(bx, bz, 89u);
             const int kinds[4] = {POPPY, DANDELION, CORNFLOWER, TULIP};
@@ -5973,10 +6027,10 @@ bool LandWorld::prepare(bool flat, float seconds)
                 chunk.lo[k] = ready[i].lo[k];
                 chunk.hi[k] = ready[i].hi[k];
             }
-            chunk.solid = s.arena.compile(ready[i].solids, m_textures);
-            chunk.plant = s.arena.compile(ready[i].plants, m_textures);
-            chunk.water = s.arena.compile(ready[i].water, m_textures);
-            chunk.glass = s.arena.compile(ready[i].glass, m_textures);
+            chunk.solid = s.arena.compile(ready[i].solids, m_textures, landMaterials());
+            chunk.plant = s.arena.compile(ready[i].plants, m_textures, landMaterials());
+            chunk.water = s.arena.compile(ready[i].water, m_textures, landMaterials());
+            chunk.glass = s.arena.compile(ready[i].glass, m_textures, landMaterials());
             s.chunks.push_back(std::move(chunk));
             if (std::chrono::steady_clock::now() > until && i + 1 < ready.size())
             {

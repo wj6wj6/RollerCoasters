@@ -305,11 +305,60 @@ void TrainView::dropStone(int mouseX, int mouseY)
 //
 // * Gather what the lighting needs for this frame
 //========================================================================
+//************************************************************************
+//
+// * How much of the sky each car sees, for the lighting shader's sky light
+//   on it (TrainModel::setSkyLight()): five rays from the riders' heads,
+//   straight up and leaning 45 degrees to each side, up to 15 units out;
+//   each that meets a block of the island or the sea floor is a roof over
+//   that much of the sky (the one straight up counts twice). Eased over a
+//   third of a second, so the train dims going into a tunnel, not at once.
+//========================================================================
+void TrainView::updateTrainSky(const std::vector<float> &cars, float elapsed)
+{
+    const int count = static_cast<int>(sizeof(m_trainSky) / sizeof(m_trainSky[0]));
+    static_assert(sizeof(m_trainSky) / sizeof(m_trainSky[0]) ==
+                      static_cast<size_t>(TrainModel::PlacementCache::kVehicleCount),
+                  "a sky light for each car TrainModel draws");
+    if (static_cast<int>(cars.size()) < count * 3)
+        return;
+    static const float kRays[5][4] = {{0.0f, 1.0f, 0.0f, 2.0f},
+                                      {0.707f, 0.707f, 0.0f, 1.0f},
+                                      {-0.707f, 0.707f, 0.0f, 1.0f},
+                                      {0.0f, 0.707f, 0.707f, 1.0f},
+                                      {0.0f, 0.707f, -0.707f, 1.0f}};
+    const float head = TrainModel::riderTop();
+    const float ease = 1.0f - expf(-elapsed / 0.33f);
+    float sky[TrainModel::PlacementCache::kVehicleCount];
+    for (int car = 0; car < count; ++car)
+    {
+        const Pnt3f from(cars[car * 3], cars[car * 3 + 1] + head, cars[car * 3 + 2]);
+        float open = 0.0f, total = 0.0f;
+        for (const float (&ray)[4] : kRays)
+        {
+            bool roof = false;
+            // (steps of half a block of the island, so none is stepped over)
+            for (float d = 1.25f; d <= 15.0f && !roof; d += 1.25f)
+                roof = chaseBlocked(from + Pnt3f(ray[0], ray[1], ray[2]) * d);
+            open += roof ? 0.0f : ray[3];
+            total += ray[3];
+        }
+        // (never quite none, as a block's own sky light is never quite 0)
+        const float target = fmaxf(open / total, 0.04f);
+        m_trainSky[car] =
+            m_trainSky[car] < 0.0f ? target : m_trainSky[car] + (target - m_trainSky[car]) * ease;
+        sky[car] = m_trainSky[car];
+    }
+    TrainModel::setSkyLight(sky);
+}
+
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
     frame.shadows = tw->settings.shadows;
     frame.headlight = tw->settings.headlight;
+    frame.materials = tw->settings.materials ? &tw->materials : nullptr;
+    frame.materialReflections = tw->settings.materialReflections;
     frame.orthographic = tw->settings.camera == CameraView::Top;
     frame.time = secondsSinceStart();
 
@@ -435,6 +484,7 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
             }
             frame.trainKey = hash;
         }
+        updateTrainSky(cars, elapsed);
     }
 }
 

@@ -23,7 +23,10 @@
                   texture for every chunk on its own.
 
                   Texture unit 1's coordinate carries the extra lighting
-                  data the shader reads (see AdvancedLighting).
+                  data the shader reads (see AdvancedLighting). What a
+                  texture is made of (Materials.h) goes with its range:
+                  draw() sets texture unit 2's current coordinate to it
+                  for that range's draw, and back to 0 afterwards.
 
                   Without that shader (Lighting off), the blocks used to be
                   lit by OpenGL's fixed lights. Step 5 of the move to
@@ -103,6 +106,7 @@ struct Range
     unsigned int texture;
     int first;
     int count;
+    float material = 0.0f; // Materials::tag(), 0 for none
 };
 
 struct Mesh
@@ -115,8 +119,10 @@ struct Mesh
 };
 
 // Pack the batches into the order the display list drew them; textures[t]
-// is the name batch t is drawn with. No OpenGL.
-Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures);
+// is the name batch t is drawn with, materials[t] (when there is one) what
+// it is made of (Materials::tag()). No OpenGL.
+Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures,
+          const std::vector<float> &materials = std::vector<float>());
 
 // Bytes the vertices take.
 size_t bytes(const Mesh &mesh);
@@ -150,9 +156,10 @@ class Arena
     // they fit, else into a new one. With OpenGL 1.5 a page is a vertex
     // buffer (needs the context); without, it is kept in memory.
     Mesh add(Mesh packed);
-    Mesh compile(const Batches &batches, const std::vector<unsigned int> &textures)
+    Mesh compile(const Batches &batches, const std::vector<unsigned int> &textures,
+                 const std::vector<float> &materials = std::vector<float>())
     {
-        return add(pack(batches, textures));
+        return add(pack(batches, textures, materials));
     }
 
     // Once nothing more is coming: copies the pages into one vertex buffer
@@ -164,8 +171,8 @@ class Arena
     // They are taken window meshes at a time (0: all at once), in the order
     // given; within a window their ranges are put in order of buffer, then
     // texture name, then mesh. The vertex arrays are set only when the buffer
-    // changes, and ranges that follow each other with the same texture are
-    // bound once and drawn with one glMultiDrawArrays. See drawWindow() for
+    // changes, and ranges that follow each other with the same texture (and
+    // material) are bound once and drawn with one glMultiDrawArrays. See drawWindow() for
     // how many to take. Leaves the last texture bound and the current values
     // as the last non-empty mesh's last vertex. With no shader bound, the
     // blocks shader (Lights, fixedLights()) lights them in place of the
@@ -190,6 +197,7 @@ class Arena
     {
         int buffer; // which of buffers()
         unsigned int texture;
+        float material;
         std::vector<int> first, count;
     };
     std::vector<Call> plan(const std::vector<const Mesh *> &meshes, int window = 0) const;
@@ -213,6 +221,7 @@ class Arena
         int group;
         int page; // one of the group's pages (they share the buffer)
         unsigned int texture;
+        float material;
         int first, count;
     };
     // filled by gather(): every range to draw, by group, then texture

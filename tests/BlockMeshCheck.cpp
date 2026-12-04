@@ -146,6 +146,27 @@ int main()
                "page 1, texture 13");
     }
     expect(arena.plan({&none}).empty(), "nothing to draw: no calls");
+    expect(calls.size() == 4 && calls[0].material == 0.0f && calls[3].material == 0.0f,
+           "no materials given: every range is made of none");
+
+    // what each texture is made of goes with its ranges (Materials::tag()),
+    // and ranges of one texture but different materials are drawn apart
+    const std::vector<float> materials = {0.0f, 3.25f, 0.0f, 6.0f};
+    const BlockMesh::Mesh tagged = BlockMesh::pack(batches, textures, materials);
+    expect(tagged.ranges.size() == 2 && tagged.ranges[0].material == 3.25f &&
+               tagged.ranges[1].material == 6.0f,
+           "materials[t] goes with batch t's range");
+    const BlockMesh::Mesh past = BlockMesh::pack(big, textures, {0.0f, 2.0f});
+    expect(past.ranges.size() == 2 && past.ranges[0].material == 0.0f &&
+               past.ranges[1].material == 0.0f,
+           "textures past the end of materials are made of none");
+    BlockMesh::Arena tags(64);
+    const BlockMesh::Mesh plain = tags.add(BlockMesh::pack(two, textures));
+    const BlockMesh::Mesh ice = tags.add(BlockMesh::pack(two, textures, {0.0f, 0.0f, 0.0f, 6.0f}));
+    const std::vector<BlockMesh::Arena::Call> split = tags.plan({&plain, &ice});
+    expect(split.size() == 2 && split[0].texture == 13 && split[1].texture == 13 &&
+               split[0].material == 0.0f && split[1].material == 6.0f,
+           "one texture, two materials: two calls");
 
     // windows of one mesh: each mesh's textures on their own, in mesh order
     const std::vector<BlockMesh::Arena::Call> one = arena.plan({&b, &a}, 1);
