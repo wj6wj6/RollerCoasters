@@ -443,10 +443,13 @@ void main()
         if (uMatReflect != 0) {
             vec3 allRound = mix(uGroundAmbient, uSkyAmbient, R.y * 0.5 + 0.5);
             vec3 ground = materialGround(uHorizon, uGroundAmbient, uSunColor);
+            // (under a partial roof the low sky is the first hidden: a cart
+            // under an overhang mirrored the bright horizon behind it)
+            float skySeen = skyOcc * mix(skyOcc, 1.0, max(R.y, 0.0));
             vec3 skyBase = materialSky(R, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
-                                       allRound, ground) * skyOcc;
+                                       allRound, ground) * skySeen;
             vec3 skyCoat = materialSky(R, 0.05, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
-                                       allRound, ground) * skyOcc;
+                                       allRound, ground) * skySeen;
             // under water it mirrors the water round it, not the sky
             skyBase = mix(skyBase, skyAmbient * 0.8, submerge);
             skyCoat = mix(skyCoat, skyAmbient * 0.8, submerge);

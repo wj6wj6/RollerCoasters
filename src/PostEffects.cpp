@@ -1221,8 +1221,11 @@ void main()
     mat3 invRot = mat3(uInvView[0].xyz, uInvView[1].xyz, uInvView[2].xyz);
     vec3 worldR = normalize(invRot * R);
     vec3 allRound = mix(uGroundAmbient, uSkyAmbient, worldR.y * 0.5 + 0.5);
+    // (under a partial roof the low sky is the first hidden, as in the
+    // light shader)
     vec3 sky = materialSky(worldR, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk, allRound,
-                           materialGround(uHorizon, uGroundAmbient, uSunColor)) * skyLight;
+                           materialGround(uHorizon, uGroundAmbient, uSunColor)) *
+               (skyLight * mix(skyLight, 1.0, max(worldR.y, 0.0)));
 
     // Traced only where the surface is smooth enough to mirror things; a
     // rougher one takes the mean of rays spread as wide as it is rough.

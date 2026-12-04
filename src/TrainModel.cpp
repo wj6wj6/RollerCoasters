@@ -50,11 +50,18 @@ void colour(int r, int g, int b)
         glColor3ub(static_cast<GLubyte>(r), static_cast<GLubyte>(g), static_cast<GLubyte>(b));
 }
 
+// How much of the sky each vehicle sees (setSkyLight()), and the one being
+// drawn.
+float gSkyLight[kVehicles] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+float gCarSky = 1.0f;
+
 // What the lighting shader reads from texture unit 1: how much the surface
-// glows by itself (the rest: no sway, no crystal light, full sky light).
+// glows by itself (the rest: no sway, no crystal light, and the sky light
+// where the car is: in a tunnel a cart lit as under the open sky mirrored
+// the whole sky and shone pale against the dark rock).
 void glow(float amount)
 {
-    glMultiTexCoord4f(GL_TEXTURE1, amount, 0.0f, 0.0f, 1.0f);
+    glMultiTexCoord4f(GL_TEXTURE1, amount, 0.0f, 0.0f, gCarSky);
 }
 
 // ---------------------------------------------------------------------
@@ -987,6 +994,12 @@ void TrainModel::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
     gTextures.stale = true;
 }
 
+void TrainModel::setSkyLight(const float (&perVehicle)[PlacementCache::kVehicleCount])
+{
+    for (int car = 0; car < kVehicles; ++car)
+        gSkyLight[car] = fmaxf(0.0f, fminf(1.0f, perVehicle[car]));
+}
+
 void TrainModel::releaseTextures()
 {
     // the names went with the old context; made again at the next draw
@@ -1024,6 +1037,8 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
         for (int car = 0; car < kVehicles; ++car)
         {
             const CarPlacement &place = gPlacement.cars[car];
+            gCarSky = gSkyLight[car];
+            glow(0.0f);
             glPushMatrix();
             glMultMatrixf(place.frame);
             drawMinecart();
@@ -1044,6 +1059,7 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
         if (gMesh.buffer != 0)
             glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
+    gCarSky = 1.0f;
     glow(0.0f);
     glBindTexture(GL_TEXTURE_2D, 0);
     glPopClientAttrib();
