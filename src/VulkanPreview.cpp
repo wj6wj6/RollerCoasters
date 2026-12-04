@@ -1,0 +1,474 @@
+/************************************************************************
+     File:        VulkanPreview.cpp
+
+     Comment:     See VulkanPreview.h.
+
+*************************************************************************/
+#include "VulkanPreview.h"
+
+#include "BlockMesh.h"
+#include "LandWorld.h"
+#include "MatrixMath.h"
+#include "Ui/PixelFont.h"
+#include "Utilities/GlfwInput.H"
+#include "VulkanGui.h"
+#include "VulkanTerrain.h"
+#include "WorldShape.h"
+
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace VulkanPreview
+{
+namespace
+{
+const int kStartWidth = 1180;
+const int kStartHeight = 720;
+const double kTitleSeconds = 0.5; // the title's numbers change this often
+// G steps through these times of made-up work for the card, in ms.
+const double kGpuWorkMs[] = {0.0, 4.0, 8.0, 16.0};
+const double kCpuWorkMs = 8.0; // C: made-up work for the processor
+
+const char *const kGpuWorkNames[] = {"0 ms", "4 ms", "8 ms", "16 ms"};
+const int kGpuWorkSteps = 4;
+
+const double kTurnSeconds = 120.0; // the camera goes once round the island in this long
+
+struct Window
+{
+    VulkanRenderer renderer;
+    VulkanTerrain terrain; // the island (step 5)
+    LandWorld world;       // builds it, without OpenGL (LandWorld::takePacked)
+    std::vector<LandWorld::PackedChunk> packed;
+    bool islandDone = false;  // on the card, or given up on (islandStatus says why)
+    std::string islandStatus; // "Building the island 40%", or why there is none
+    VulkanGui gui;            // draws `screen` with Vulkan (step 4)
+    ui::Gui screen;           // the settings screen, laid out each frame
+    GlfwInput input;          // GLFW's mouse events as the Gui takes them
+    bool escape = false;
+    // The keys' and buttons' settings (see VulkanPreview.h)
+    int framesInFlight = 2;
+    double cpuWorkMs = 0.0;
+    double gpuWorkMs = 0.0;
+    int clears = 0; // extra clears now, tuned towards gpuWorkMs
+    bool vsync = true;
+    bool showInterface = true;
+    bool changed = false; // a setting changed: the renderer takes it before the next frame
+    // The numbers the title and the screen show, every kTitleSeconds.
+    std::vector<std::string> stats;
+};
+
+// Which of G's steps the card's made-up work is at (the last not above it).
+int gpuWorkStep(double ms)
+{
+    int step = 0;
+    for (int i = 0; i < kGpuWorkSteps; ++i)
+        if (kGpuWorkMs[i] <= ms)
+            step = i;
+    return step;
+}
+
+void reportGlfwError(int code, const char *description)
+{
+    std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
+}
+
+void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
+{
+    if (action != GLFW_PRESS)
+        return;
+    Window &window = *static_cast<Window *>(glfwGetWindowUserPointer(glfwWindow));
+    switch (key)
+    {
+    case GLFW_KEY_ESCAPE:
+        window.escape = true;
+        return;
+    case GLFW_KEY_1:
+    case GLFW_KEY_2:
+    case GLFW_KEY_3:
+        window.framesInFlight = key - GLFW_KEY_0;
+        break;
+    case GLFW_KEY_C:
+        window.cpuWorkMs = window.cpuWorkMs > 0.0 ? 0.0 : kCpuWorkMs;
+        break;
+    case GLFW_KEY_G:
+        window.gpuWorkMs = kGpuWorkMs[(gpuWorkStep(window.gpuWorkMs) + 1) % kGpuWorkSteps];
+        break;
+    case GLFW_KEY_F1: // hide the interface, as in the block game
+        window.showInterface = !window.showInterface;
+        return;
+    case GLFW_KEY_V:
+        window.vsync = !window.vsync;
+        break;
+    default:
+        return;
+    }
+    window.changed = true;
+}
+
+void onResize(GLFWwindow *window, int, int)
+{
+    static_cast<Window *>(glfwGetWindowUserPointer(window))->renderer.resized();
+}
+
+// The mouse, in framebuffer pixels (which the Gui and the swapchain use;
+// GLFW gives window coordinates, which differ on a scaled screen).
+void toPixels(GLFWwindow *glfwWindow, double &x, double &y)
+{
+    int width = 0, height = 0, fbWidth = 0, fbHeight = 0;
+    glfwGetWindowSize(glfwWindow, &width, &height);
+    glfwGetFramebufferSize(glfwWindow, &fbWidth, &fbHeight);
+    if (width > 0 && height > 0)
+    {
+        x *= static_cast<double>(fbWidth) / width;
+        y *= static_cast<double>(fbHeight) / height;
+    }
+}
+
+void onCursor(GLFWwindow *glfwWindow, double x, double y)
+{
+    Window &window = *static_cast<Window *>(glfwGetWindowUserPointer(glfwWindow));
+    toPixels(glfwWindow, x, y);
+    window.screen.feed(window.input.cursor(x, y));
+}
+
+void onButton(GLFWwindow *glfwWindow, int button, int action, int mods)
+{
+    Window &window = *static_cast<Window *>(glfwGetWindowUserPointer(glfwWindow));
+    // Presses only while the buttons show; a release always, or a button
+    // held when F1 hid them would stay down in the Gui.
+    if (window.showInterface || action == GLFW_RELEASE)
+        window.screen.feed(window.input.button(button, action, mods, glfwGetTime()));
+}
+
+// The settings screen, like the block game's Video Settings: the numbers
+// at the top left (as its debug screen), buttons for the keys at the
+// bottom. Every frame from scratch (an immediate-mode Gui, see Gui.h).
+void layOut(Window &window, int pixelWidth, int pixelHeight)
+{
+    ui::Gui &gui = window.screen;
+    gui.beginFrame(pixelWidth, pixelHeight);
+    if (!window.showInterface)
+        return;
+    if (!window.islandStatus.empty())
+        gui.text(gui.width() / 2, gui.height() / 3, window.islandStatus, ui::kWhite,
+                 ui::Align::Center);
+    int y = 2;
+    for (const std::string &line : window.stats)
+    {
+        // a dark strip behind each line, so it reads over any sky
+        gui.fill({1, y - 1, ui::PixelFont::textWidth(line) + 2, 10}, ui::kDim);
+        gui.text(2, y, line);
+        y += 10;
+    }
+
+    const int w = 150, h = 20, gap = 4;
+    const int left = gui.width() / 2 - w - gap / 2, right = gui.width() / 2 + gap / 2;
+    const int top = gui.height() - 3 * (h + gap) - 4;
+    const std::vector<std::string> inFlight = {"1", "2", "3"};
+    int inFlightIndex = window.framesInFlight - 1;
+    if (gui.cycle({left, top, w, h}, "Frames in Flight", inFlight, inFlightIndex))
+    {
+        window.framesInFlight = inFlightIndex + 1;
+        window.changed = true;
+    }
+    if (gui.toggle({right, top, w, h}, "VSync", window.vsync))
+        window.changed = true;
+    bool cpuWork = window.cpuWorkMs > 0.0;
+    if (gui.toggle({left, top + h + gap, w, h}, "CPU Work 8 ms", cpuWork))
+        window.cpuWorkMs = cpuWork ? kCpuWorkMs : 0.0;
+    const std::vector<std::string> gpuWork(kGpuWorkNames, kGpuWorkNames + kGpuWorkSteps);
+    int step = gpuWorkStep(window.gpuWorkMs);
+    if (gui.cycle({right, top + h + gap, w, h}, "GPU Work", gpuWork, step))
+        window.gpuWorkMs = kGpuWorkMs[step];
+    if (gui.button({gui.width() / 2 - w / 2, top + 2 * (h + gap), w, h}, "Back to OpenGL"))
+        window.escape = true;
+}
+} // namespace
+
+int tuneClears(int clears, double targetMs, double gpuMs, int measuredClears)
+{
+    if (targetMs <= 0.0)
+        return 0;
+    if (clears <= 0 || gpuMs <= 0.0)
+        return clears > 0 ? clears : kFirstClears; // nothing to go on yet
+    // The time is of a frame a few frames ago, which may have had other
+    // clears than now (G was just pressed): divide by its own count, plus
+    // the one clear every frame has.
+    const double perClear = gpuMs / (measuredClears + 1);
+    const double wanted = targetMs / perClear - 1.0;
+    // at most double or half each frame, so one odd frame cannot swing it
+    const double next = std::clamp(wanted, 0.5 * clears, 2.0 * clears);
+    return static_cast<int>(std::clamp(next, 1.0, static_cast<double>(kMostClears)));
+}
+
+std::string clockText(float hour)
+{
+    int minutes = static_cast<int>(std::fmod(hour, 24.0f) * 60.0f + 0.5f) % (24 * 60);
+    if (minutes < 0)
+        minutes += 24 * 60;
+    char text[8];
+    std::snprintf(text, sizeof(text), "%02d:%02d", minutes / 60, minutes % 60);
+    return text;
+}
+
+Result run(const Settings &settings)
+{
+    Result result;
+    // volk finds the Vulkan loader; GLFW is told to use the same one,
+    // rather than opening it a second time on its own.
+    if (volkInitialize() != VK_SUCCESS)
+    {
+        result.error = "the Vulkan loader (vulkan-1.dll / libvulkan.so.1) was not found";
+        return result;
+    }
+    glfwSetErrorCallback(reportGlfwError);
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+    if (!glfwInit())
+    {
+        result.error = "the window system could not be started (GLFW)";
+        return result;
+    }
+    if (!glfwVulkanSupported())
+    {
+        result.error = "GLFW cannot show Vulkan in a window here";
+        glfwTerminate();
+        return result;
+    }
+    // No OpenGL context: Vulkan draws into the window through a surface.
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    GLFWwindow *glfwWindow = glfwCreateWindow(
+        kStartWidth, kStartHeight, "Train and Roller Coaster (Vulkan preview)", nullptr, nullptr);
+    if (!glfwWindow)
+    {
+        result.error = "no window could be made";
+        glfwTerminate();
+        return result;
+    }
+    Window window;
+    window.framesInFlight = settings.framesInFlight;
+    window.cpuWorkMs = settings.cpuWorkMs;
+    window.gpuWorkMs = settings.gpuWorkMs;
+    window.showInterface = settings.showInterface;
+    window.vsync = settings.vsync;
+    window.renderer.setFramesInFlight(window.framesInFlight);
+    window.renderer.setVsync(window.vsync);
+    glfwSetWindowUserPointer(glfwWindow, &window);
+    glfwSetKeyCallback(glfwWindow, onKey);
+    glfwSetFramebufferSizeCallback(glfwWindow, onResize);
+    // A run of a set number of frames (--doctor, the checks) ignores the
+    // mouse: a pointer resting over a button on a real desktop would
+    // otherwise light it up in the frame a check reads back.
+    if (settings.frames == 0)
+    {
+        glfwSetCursorPosCallback(glfwWindow, onCursor);
+        glfwSetMouseButtonCallback(glfwWindow, onButton);
+    }
+
+    double runStart = glfwGetTime();
+    if (window.renderer.start(glfwWindow, result.error) &&
+        window.gui.start(window.renderer, result.error) &&
+        (!settings.island || window.terrain.start(window.renderer, result.error)))
+    {
+        result.end = End::Closed;
+        const double start = glfwGetTime();
+        runStart = start;
+        double titleAt = start;
+        uint64_t titleFrames = 0;
+        // sums over the title's half second, shown as averages
+        double gpuSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
+        int gpuCount = 0;
+        int drawn = 0;
+        double halfAt = start; // when the second half of `frames` began
+        while (!glfwWindowShouldClose(glfwWindow))
+        {
+            glfwPollEvents();
+            if (window.escape)
+            {
+                result.end = End::OpenGL;
+                break;
+            }
+            // Minimised: nothing to show, so wait for the window to come back.
+            if (glfwGetWindowAttrib(glfwWindow, GLFW_ICONIFIED))
+            {
+                glfwWaitEvents();
+                continue;
+            }
+            if (window.changed)
+            {
+                window.changed = false;
+                if (window.framesInFlight != window.renderer.info().framesInFlight)
+                    window.renderer.setFramesInFlight(window.framesInFlight);
+                window.renderer.setVsync(window.vsync);
+            }
+            const double now = glfwGetTime();
+            const float hour =
+                settings.startHour + static_cast<float>(now - start) * settings.hoursPerSecond;
+            float rgba[4] = {0.5f, 0.5f, 0.5f, 1.0f};
+            if (settings.skyColor)
+                settings.skyColor(hour, rgba);
+            // Made-up work (C and G): the processor's inside drawFrame, after
+            // the fence, where it can overlap the card only with 2 or more
+            // frames in flight.
+            VulkanRenderer::Workload work;
+            work.recordMs = window.cpuWorkMs;
+            work.extraClears = window.clears;
+            // The interface for this frame, laid out for the window's size
+            // now; a click on it changes a setting for the next frame.
+            int pixelWidth = 0, pixelHeight = 0;
+            glfwGetFramebufferSize(glfwWindow, &pixelWidth, &pixelHeight);
+            // The island: handed over by the building thread a little each
+            // frame (so the window keeps drawing), then copied to the card
+            // in one go.
+            if (settings.island && !window.islandDone)
+            {
+                if (window.world.takePacked(false, 0.004f, window.packed))
+                {
+                    std::string error;
+                    window.islandStatus.clear();
+                    if (!window.terrain.upload(window.packed, error))
+                        window.islandStatus = "No island: " + error;
+                    std::vector<LandWorld::PackedChunk>().swap(window.packed);
+                    window.world.unload(false); // its blocks are on the card now
+                    window.islandDone = true;
+                }
+                else
+                {
+                    char text[64];
+                    std::snprintf(text, sizeof(text), "Building the island %.0f%%",
+                                  100.0f * window.world.progress(false));
+                    window.islandStatus = text;
+                }
+            }
+            if (window.terrain.uploaded())
+            {
+                // Round the island like the block game's title screen: from
+                // above its shore, looking at its middle (the Top view's).
+                const float low = -WorldShape::kIslandReach;
+                const float high = WorldShape::kNorthEastX + WorldShape::kNorthEastRadius + 20.0f;
+                const float middle = (low + high) * 0.5f, span = high - low;
+                const float turn =
+                    static_cast<float>(std::fmod(now - start, kTurnSeconds) / kTurnSeconds) *
+                    6.2831853f;
+                const float centre[3] = {middle, 10.0f, -middle};
+                const float eye[3] = {middle + 0.8f * span * std::cos(turn), 0.3f * span,
+                                      -middle + 0.8f * span * std::sin(turn)};
+                const float up[3] = {0.0f, 1.0f, 0.0f};
+                float projection[16], view[16], viewProjection[16];
+                perspective(60.0f,
+                            pixelHeight > 0 ? static_cast<float>(pixelWidth) / pixelHeight : 1.0f,
+                            1.0f, 4.0f * span, projection);
+                lookAt(eye, centre, up, view);
+                multiply(projection, view, viewProjection);
+                window.terrain.set(viewProjection, BlockMesh::basicLights(false));
+            }
+            layOut(window, pixelWidth, pixelHeight);
+            window.gui.set(window.screen);
+            if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame &&
+                (!settings.island || window.islandDone))
+                window.renderer.captureNext();
+            // the island first, then the interface over it
+            if (!window.renderer.drawFrame(rgba, result.error, work,
+                                           {&window.terrain, &window.gui}))
+            {
+                result.end = End::Failed;
+                break;
+            }
+            // With `frames`, they are counted once the island is there, so
+            // the checks see it.
+            if (!settings.island || window.islandDone)
+                ++drawn;
+            result.interfaceVertices = window.gui.lastVertexCount();
+            result.chunksDrawn = window.terrain.chunksDrawn();
+            result.terrainDraws = window.terrain.drawCalls();
+            result.islandError = window.islandDone ? window.islandStatus : std::string();
+            const VulkanRenderer::Info &frame = window.renderer.info();
+            window.clears =
+                tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
+            fenceSum += frame.fenceWaitMs;
+            acquireSum += frame.acquireWaitMs;
+            if (frame.gpuMs >= 0.0)
+            {
+                gpuSum += frame.gpuMs;
+                ++gpuCount;
+            }
+            if (settings.frames > 0)
+            {
+                if (drawn == settings.frames / 2)
+                {
+                    halfAt = glfwGetTime();
+                    if (settings.resize)
+                        glfwSetWindowSize(glfwWindow, kStartWidth / 2, kStartHeight / 2);
+                }
+                if (drawn >= settings.frames)
+                {
+                    const double later = glfwGetTime() - halfAt;
+                    if (later > 0.0)
+                        result.laterFps = (settings.frames - settings.frames / 2) / later;
+                    break;
+                }
+            }
+            if (now - titleAt >= kTitleSeconds || window.stats.empty())
+            {
+                const VulkanRenderer::Info &info = window.renderer.info();
+                const uint64_t frames = info.frames - titleFrames;
+                const double perFrame = frames > 0 ? 1.0 / static_cast<double>(frames) : 0.0;
+                const double seconds = now - titleAt;
+                const double fps = seconds > 0.0 ? static_cast<double>(frames) / seconds : 0.0;
+                char gpu[48] = "gpu ?";
+                if (gpuCount > 0)
+                    std::snprintf(gpu, sizeof(gpu), "gpu %.1f ms (work %.0f ms)", gpuSum / gpuCount,
+                                  window.gpuWorkMs);
+                // Where a frame's time goes: the processor's made-up work, the
+                // card's time, and the processor waiting for the card (fence)
+                // and for the screen (acquire).
+                char line[5][160];
+                // (the very first frame has nothing to average yet)
+                char fpsText[16] = "-- fps";
+                if (seconds >= kTitleSeconds / 2)
+                    std::snprintf(fpsText, sizeof(fpsText), "%.0f fps", fps);
+                std::snprintf(line[0], sizeof(line[0]), "Vulkan preview  %s  %s",
+                              clockText(hour).c_str(), fpsText);
+                std::snprintf(line[1], sizeof(line[1]), "%d in flight  %s  cpu work %.0f ms",
+                              info.framesInFlight,
+                              window.vsync ? "vsync" : info.presentMode.c_str(), window.cpuWorkMs);
+                std::snprintf(line[2], sizeof(line[2]),
+                              "%s  waited: fence %.1f ms  acquire %.1f ms", gpu,
+                              fenceSum * perFrame, acquireSum * perFrame);
+                std::snprintf(line[3], sizeof(line[3]), "%s  1-3 C G V, F1, Esc: OpenGL",
+                              info.gpu.c_str());
+                std::snprintf(line[4], sizeof(line[4]),
+                              "island: %d of %d chunks, %d draws, %.0f MB of vertices",
+                              window.terrain.chunksDrawn(), window.terrain.chunkCount(),
+                              window.terrain.drawCalls(),
+                              static_cast<double>(window.terrain.vertexBytes()) / (1 << 20));
+                window.stats.assign(line, line + (window.terrain.uploaded() ? 5 : 4));
+                char title[384];
+                std::snprintf(title, sizeof(title), "%s  |  %s  |  %s  |  %s", line[0], line[1],
+                              line[2], line[3]);
+                glfwSetWindowTitle(glfwWindow, title);
+                titleAt = now;
+                titleFrames = info.frames;
+                gpuSum = fenceSum = acquireSum = 0.0;
+                gpuCount = 0;
+            }
+        }
+    }
+    result.seconds = glfwGetTime() - runStart;
+    result.info = window.renderer.info();
+    window.renderer.captured(result.captured, result.capturedWidth, result.capturedHeight);
+    glfwGetFramebufferSize(glfwWindow, &result.windowWidth, &result.windowHeight);
+    window.terrain.stop(); // before the renderer: their objects belong to the device
+    window.gui.stop();
+    window.renderer.stop();
+    glfwDestroyWindow(glfwWindow);
+    glfwTerminate();
+    return result;
+}
+} // namespace VulkanPreview

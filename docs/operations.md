@@ -9,12 +9,12 @@
 
 ## CI
 
-repository 是公開的，GitHub 提供的標準 runner（含 Windows）不計費。CI 分成兩個 workflow，每個非 draft PR 的 push 都會兩個一起跑；只改文件（`*.md`、`docs/`）時略過：
+repository 是公開的，GitHub 提供的標準 runner（含 Windows）不計費。CI 分成兩個 workflow，每個非 draft PR 的 push 都會兩個一起跑，所以 `linux`、`win32-syntax`、`windows` 一定會回報，可以設成必要檢查（不用 `paths-ignore`：被略過的 workflow 不回報，必要檢查會一直等）。`.github/code-changed.sh` 比對 PR（或 push）改了哪些檔案：只改文件（`*.md`、`docs/`、issue 範本）時，`linux` 只跑 `quick`，`win32-syntax` 與 Windows 的建置略過，`windows` 直接通過；只改 Linux 專用的檔案（`tests/linux/`、`ci.yml`）時同樣不跑 Windows 建置：
 
 | Workflow | 何時執行 | 內容 |
 | --- | --- | --- |
-| `Linux quality`（`ci.yml`，ubuntu-24.04，兩個平行的 job） | PR push、main push、手動 | 快速回饋。`linux`：`check.ps1 -Stage quick`（clang-format 22.1.8、依賴指紋、repository 規範與腳本語法）；`tests/linux/` 以 clang `-Wall -Werror` 編譯平台無關的原始碼並跑 `VersionCheck` 以外的全部 CTest 檢查（xvfb）。`win32-syntax`：`tests/linux/win32-syntax.sh` 用 MinGW-w64 對真正的 Windows SDK 標頭檢查所有檔案的語法 |
-| `Windows build`（`windows.yml`，windows-2022，平行的 job） | PR push、main push、`v*` tag、手動 Run workflow | 完整把關，內容與 `scripts/check-all.ps1` 相同，拆成同時執行的 job：`tools` 先準備並快取工具鏈；`shared` 跑一次格式、repository 規範與 MSVC `/analyze`；`build` 的四個 matrix job（MSVC／Clang × Debug／Release）各自執行 `check-all.ps1 -NoShared`，即編譯、CTest、安裝與 `--version`；最後的 `windows` job 在全部通過時才通過（必要檢查設這個名稱即可） |
+| `Linux quality`（`ci.yml`，ubuntu-24.04，兩個平行的 job） | PR push、main push、手動 | 快速回饋。步驟與 `tests/linux/check.sh` 相同。`linux`：`check.ps1 -Stage quick`（clang-format 22.1.8、依賴指紋、repository 規範與腳本語法）；`tests/linux/` 以 clang `-Wall -Wshadow -Wframe-larger-than=16384 -Werror` 編譯平台無關的原始碼並跑 `VersionCheck` 以外的全部 CTest 檢查（xvfb）。`win32-syntax`：`tests/linux/win32-syntax.sh` 用 MinGW-w64 對真正的 Windows SDK 標頭檢查所有檔案的語法與區域變數遮蔽（`-Wshadow=local`） |
+| `Windows build`（`windows.yml`，windows-2022，平行的 job） | PR push、main push、`v*` tag、手動 Run workflow | 完整把關，內容與 `scripts/check-all.ps1` 相同，拆成同時執行的 job：`changes`（ubuntu）先判斷有沒有要建置的變更；`tools` 準備並快取工具鏈；`shared` 跑一次格式、repository 規範與 MSVC `/analyze`；`build` 的四個 matrix job（MSVC／Clang × Debug／Release）各自執行 `check-all.ps1 -NoShared`，即編譯、CTest、安裝與 `--version`；最後的 `windows` job 在全部通過時才通過（必要檢查設這個名稱即可） |
 
 - 同一個 PR 或分支的新 push 會取消舊的執行，draft PR 不執行。
 - Ubuntu 套件鏡像站有時慢到讓安裝逾時，所以兩個 Linux job 各自快取下載過的 `.deb`（`install-packages.sh --only core`／`--only mingw`，快取鍵含腳本的雜湊）。安裝一成功就存檔（不必等整個 job 成功），之後的執行不經網路直接安裝。PR 讀得到 main 存的快取，所以 main 跑過一次後 PR 都不必再下載。

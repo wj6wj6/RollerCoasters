@@ -1,0 +1,70 @@
+# Every CTest check, declared once for both builds: the root CMakeLists.txt
+# (Windows) and tests/linux/CMakeLists.txt include this file after they have
+# made the RollerCoastersCore library. A new check is one line here plus its
+# tests/<name>.cpp; scripts/check.ps1 makes sure each file has its line.
+#
+#   check(<name> [TIMEOUT seconds] [IN_ROOT] [ARGS <command line>])
+#
+# Each check links RollerCoastersCore, so it gets the project's warnings
+# (and /analyze) and only the parts of the program it uses. IN_ROOT runs it
+# from the repository root, for checks that read assets/. Before including
+# this file a build may set ROLLERCOASTERS_PROBE_ARGS,
+# ROLLERCOASTERS_PREVIEW_ARGS and ROLLERCOASTERS_PARITY_ARGS, the command
+# lines of the three Vulkan checks.
+get_filename_component(_checks_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+
+function(check name)
+    cmake_parse_arguments(CHECK "IN_ROOT" "TIMEOUT" "ARGS" ${ARGN})
+    add_executable(${name} "${_checks_root}/tests/${name}.cpp")
+    target_link_libraries(${name} PRIVATE RollerCoastersCore)
+    add_test(NAME ${name} COMMAND ${name} ${CHECK_ARGS})
+    if(NOT CHECK_TIMEOUT)
+        set(CHECK_TIMEOUT 30)
+    endif()
+    set_tests_properties(${name} PROPERTIES TIMEOUT ${CHECK_TIMEOUT} LABELS integration)
+    if(CHECK_IN_ROOT)
+        set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${_checks_root}")
+    endif()
+endfunction()
+
+check(AppControlCheck)
+check(BlockMeshCheck)
+check(CameraMatrixCheck)
+check(ChaseRigCheck)
+check(EditKeysCheck)
+check(FlyCamCheck)
+check(FoldersCheck)
+check(FrustumCheck)
+check(GestureMotionCheck)
+check(GizmoDragCheck)
+check(GlfwInputCheck)
+check(GuiCheck)
+check(HeadLookCheck)
+check(KeyBindsCheck)
+check(LandRideClearanceCheck TIMEOUT 120)
+check(MobsCheck)
+check(OceanRideClearanceCheck TIMEOUT 120)
+check(PerfStatsCheck)
+check(RenderCacheCheck)
+check(SavedOptionsCheck)
+check(TexturePackCheck)
+check(TrackHistoryCheck)
+check(TrackInsertCheck)
+check(TrackRoundTripCheck)
+check(TrackSpacingCheck)
+check(TrackSubdivisionCheck)
+check(TwoFingerGestureCheck)
+check(WaterFlowCheck)
+check(WaterWavesCheck TIMEOUT 60 IN_ROOT)
+check(WindowsKeyCheck)
+# Without a Vulkan loader (a computer with no graphics driver) only the card
+# choice is checked; tests/linux passes --require-loader (lavapipe).
+check(VulkanProbeCheck ARGS ${ROLLERCOASTERS_PROBE_ARGS})
+# Opens the Vulkan preview window for a few frames; skipped on a computer with
+# no Vulkan card. tests/linux can require the validation layer.
+check(VulkanPreviewCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PREVIEW_ARGS})
+# Step 4: the interface drawn by OpenGL and by Vulkan, compared pixel by pixel;
+# skipped without a Vulkan card or a screen unless --require (tests/linux).
+check(GuiParityCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+# Step 5: the island drawn by the fixed lights, the blocks shader and Vulkan, compared.
+check(TerrainParityCheck TIMEOUT 120 ARGS ${ROLLERCOASTERS_PARITY_ARGS})

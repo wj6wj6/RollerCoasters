@@ -37,7 +37,12 @@ int sizeOf(const Image &pixels);
 // does nothing.
 void set(Image &pixels, int x, int y, int r, int g, int b, int a = 255);
 
-// Uploads with box-filtered mip levels: nearest when close so the pixels stay
+// The picture and its box-filtered mip levels, each half the size of the
+// one before, down to 1 x 1: what upload() gives OpenGL, and what
+// VulkanTerrain copies into its images. No OpenGL.
+std::vector<Image> mipmaps(Image pixels);
+
+// Uploads with box-filtered mip levels (mipmaps()): nearest when close so the pixels stay
 // crisp, mip-mapped far away so the blocks do not shimmer. repeatT: tile
 // vertically as well (side textures clamp so their top row stays on top).
 unsigned int upload(Image pixels, bool repeatT);
