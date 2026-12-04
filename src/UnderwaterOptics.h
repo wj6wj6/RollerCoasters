@@ -439,10 +439,13 @@ vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
     // the half of the water the sun shines from is lighter
     vec2 hv = v.xz / max(length(v.xz), 1e-3);
     vec2 hl = lr.xz / max(length(lr.xz), 1e-3);
-    // (towards the even middle looking straight up or down, or with the
-    // sun overhead)
+    // (towards the even middle looking straight up or down, with the sun
+    // overhead, or as the light all but goes out at sunset, where it
+    // passes from the sun to the moon on the other side of the sky and
+    // the bright side would jump across)
     float sunSide = 0.5 + 0.5 * dot(hv, hl) * (1.0 - abs(v.y)) *
-                              smoothstep(0.02, 0.10, length(lr.xz));
+                              smoothstep(0.02, 0.10, length(lr.xz)) *
+                              smoothstep(0.04, 0.25, length(lightColor));
     c *= mix(0.86, 1.18, sunSide);
     float mu = dot(v, lr);
     vec3 glow = vec3(0.10, 0.30, 0.34) * hgPhase(mu, 0.65) * 0.4 +
