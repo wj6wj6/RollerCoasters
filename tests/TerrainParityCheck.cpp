@@ -93,8 +93,8 @@ int differing(const std::vector<unsigned char> &a, const std::vector<unsigned ch
     {
         int worst = 0;
         for (int c = 0; c < 3; ++c)
-            worst = std::max(worst, std::abs(int(a[i + c]) - int(b[i + c])));
-        most = std::max(most, worst);
+            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
+        most = (std::max)(most, worst);
         if (worst > tolerance)
             ++count;
     }

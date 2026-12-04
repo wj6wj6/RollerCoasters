@@ -578,7 +578,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             for (const BlockMesh::Range &range : mesh.ranges)
             {
                 ranges.push_back({range.texture, base + range.first, range.count});
-                longest = std::max(longest, range.count);
+                longest = (std::max)(longest, range.count);
             }
         }
         if (!chunk.solid.empty() || !chunk.plant.empty())
