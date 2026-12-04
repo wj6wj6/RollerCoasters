@@ -44,6 +44,7 @@ struct EffectToggles
     bool water = true;
     bool bloom = true; // bloom and god rays
     bool ssao = true;
+    int style = 0; // Lighting > Style: 0 none, 1 toon, 2 sketch, 3 painterly
 };
 
 // What renderAdvancedFrame() needs to draw the scene.
@@ -98,6 +99,11 @@ class PostEffects
     void beginScene();
     void drawSky(const SkyState &sky, float time);
     void setUnderwaterCamera(const float cameraPos[3], const SkyState &sky);
+    // Lighting > Style (EffectToggles::style), drawn by finish().
+    void setStyle(int style)
+    {
+        m_style = style;
+    }
     void applySSAO();
     void drawParticles(const SkyState &sky, float time);
     // Reflections on rain-soaked ground and walls (wetness 0..1), only where
@@ -144,6 +150,7 @@ class PostEffects
 
     bool m_triedInit;
     bool m_ok;
+    int m_style = 0;
     int m_width;
     int m_height;
     int m_outputFbo;
@@ -244,6 +251,7 @@ class PostEffects
     {
         int scene = -1, bloom = -1, rays = -1, bloomOn = -1, rayColor = -1, exposure = -1;
         int vibrance = -1;
+        int style = -1, depth = -1, invProj = -1, texel = -1;
     } m_compositeLoc;
 
     float m_camera[3];       // camera position, set by setUnderwaterCamera()

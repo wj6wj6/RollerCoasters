@@ -73,6 +73,18 @@ bool readWaves(const char *text, int &value)
     return false;
 }
 
+bool readStyle(const char *text, int &value)
+{
+    static const char *const kStyles[] = {"natural", "toon", "sketch", "painterly"};
+    for (int i = 0; i < 4; ++i)
+        if (std::strcmp(text, kStyles[i]) == 0)
+        {
+            value = i;
+            return true;
+        }
+    return false;
+}
+
 bool readMenu(const char *text, Menu &value)
 {
     static const struct
@@ -173,6 +185,7 @@ const char *usage()
            "                      [--rain on|off] [--shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation]\n"
+           "                      [--style natural|toon|sketch|painterly]\n"
            "                      [--menu pause|ride|camera|track|lighting|world|controls]\n"
            "                      [--time <0-24>] [--u <train position>]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
@@ -222,10 +235,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track", "--pack",    "--camera",
-            "--scenery",    "--light",     "--water", "--rain",    "--shadows",
-            "--adaptive",   "--samples",   "--time",  "--u",       "--frames",
-            "--size",       "--menu",      "--waves", "--renderer"};
+            "--screenshot", "--benchmark", "--track", "--pack",     "--camera",
+            "--scenery",    "--light",     "--water", "--rain",     "--shadows",
+            "--adaptive",   "--samples",   "--time",  "--u",        "--frames",
+            "--size",       "--menu",      "--waves", "--renderer", "--style"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -276,6 +289,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readMenu(value, options.menu);
         else if (arg == "--waves")
             ok = readWaves(value, options.waves);
+        else if (arg == "--style")
+            ok = readStyle(value, options.style);
         else if (arg == "--renderer")
         {
             const std::string name = value;

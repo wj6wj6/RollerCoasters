@@ -221,6 +221,7 @@ void TrainView::drawAdvanced()
     toggles.water = tw->settings.water;
     toggles.bloom = tw->settings.bloom;
     toggles.ssao = tw->settings.ssao;
+    toggles.style = tw->settings.style;
 
     if (effects.bubbleSources.empty())
         effects.bubbleSources = OceanWorld::bubbleSources();

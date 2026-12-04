@@ -1627,6 +1627,13 @@ uniform int uBloomOn;
 uniform vec3 uRayColor;
 uniform float uExposure;
 uniform float uVibrance;   // > 1 deepens the colours (under water)
+// Non-photorealistic styles (Lighting > Style): 0 none, 1 toon (cel bands
+// and ink outlines), 2 sketch (pencil hatching on paper), 3 painterly
+// (a Kuwahara filter: flat strokes of paint that keep the edges).
+uniform int uStyle;
+uniform sampler2D uDepth;
+uniform mat4 uInvProj;
+uniform vec2 uTexel;       // one pixel of the scene
 
 // Narkowicz's fit of the ACES filmic curve.
 vec3 aces(vec3 x)
@@ -1634,9 +1641,112 @@ vec3 aces(vec3 x)
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
+// The picture at uv as it is shown: the bloom and the sun's rays on it,
+// tone mapped. (The scene alone has none of a sunrise's haze in it, most of
+// which is the bloom and the rays.)
+vec3 shown(vec2 uv)
+{
+    vec3 c = texture2D(uScene, uv).rgb;
+    if (uBloomOn != 0)
+        c += texture2D(uBloom, uv).rgb * 0.25 + texture2D(uRays, uv).r * uRayColor;
+    return pow(clamp(aces(c * uExposure), 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
+// Distance from the camera to what is drawn at uv (the sky far off).
+float viewDepth(vec2 uv)
+{
+    float d = texture2D(uDepth, uv).r;
+    if (d >= 1.0)
+        return 3000.0;
+    vec4 p = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    return -p.z / p.w;
+}
+
+float sceneLum(vec2 uv)
+{
+    return log(1.0 + dot(texture2D(uScene, uv).rgb, vec3(0.2126, 0.7152, 0.0722)) * 4.0);
+}
+
+// The scene's colour at uv, compressed as the eye sees it.
+vec3 sceneTone(vec2 uv)
+{
+    return log(1.0 + texture2D(uScene, uv).rgb * 4.0);
+}
+
+// Where an ink line goes: a jump in depth (an outline, also between two
+// things at different distances; a slope seen at a glance is smooth in
+// depth and gets none), or a sharp change of brightness (creases, the
+// edges of a block's faces), both a little fainter far off.
+float inkEdge(vec2 uv, float w)
+{
+    vec2 dx = vec2(uTexel.x * w, 0.0);
+    vec2 dy = vec2(0.0, uTexel.y * w);
+    float d = viewDepth(uv);
+    float lap = abs(viewDepth(uv - dx) + viewDepth(uv + dx) - 2.0 * d) +
+                abs(viewDepth(uv - dy) + viewDepth(uv + dy) - 2.0 * d);
+    float depthEdge = smoothstep(0.015, 0.05, lap / max(d, 1.0));
+    float gx = sceneLum(uv + dx) - sceneLum(uv - dx);
+    float gy = sceneLum(uv + dy) - sceneLum(uv - dy);
+    // (only strong ones: the leaves' and the waves' own texture inked
+    // everything into noise)
+    float lumEdge = smoothstep(0.45, 0.9, length(vec2(gx, gy)));
+    // Further off, an outline only as strong as the picture itself still
+    // shows the edge: what the fog, the haze or the sea has taken (the far
+    // bridge, the end of the tunnel under water) differs from what is
+    // behind it in depth alone and was drawn back in black.
+    vec3 c0 = sceneTone(uv);
+    float seen = max(max(length(sceneTone(uv - dx) - c0), length(sceneTone(uv + dx) - c0)),
+                     max(length(sceneTone(uv - dy) - c0), length(sceneTone(uv + dy) - c0)));
+    depthEdge *= max(smoothstep(0.04, 0.3, seen), 1.0 - smoothstep(15.0, 50.0, d));
+    return max(depthEdge, lumEdge * 0.5) * (1.0 - smoothstep(250.0, 900.0, d) * 0.6);
+}
+
+// Kuwahara: of the four squares round the pixel, the colour of the one that
+// varies least, so flat areas become even strokes and edges stay sharp.
+vec3 kuwahara(vec2 uv)
+{
+    vec3 best = vec3(0.0);
+    float bestVar = 1e9;
+    // (strokes a few pixels wide at 540 lines, and as wide on the picture at
+    // any size: at one and a half pixels they hardly showed, less still on a
+    // bigger screen)
+    vec2 stroke = uTexel * 2.4 * max(1.0, 0.00185 / uTexel.y);
+    for (int q = 0; q < 4; ++q) {
+        vec2 dir = vec2(q == 0 || q == 2 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0);
+        vec3 sum = vec3(0.0);
+        vec3 sum2 = vec3(0.0);
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j) {
+                vec2 o = dir * vec2(float(i), float(j)) * stroke;
+                vec3 c = min(texture2D(uScene, uv + o).rgb, vec3(4.0));
+                sum += c;
+                sum2 += c * c;
+            }
+        vec3 mean = sum / 16.0;
+        vec3 var = sum2 / 16.0 - mean * mean;
+        float v = var.r + var.g + var.b;
+        if (v < bestVar) {
+            bestVar = v;
+            best = mean;
+        }
+    }
+    return best;
+}
+
+float grain(vec2 p)
+{
+    return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+// A pencil stroke every `gap` pixels along v, about a pixel and a half wide.
+float hatch(float v, float gap)
+{
+    return 1.0 - smoothstep(0.4, 1.4, abs(mod(v, gap) - gap * 0.5));
+}
+
 void main()
 {
-    vec3 c = texture2D(uScene, vUv).rgb;
+    vec3 c = uStyle == 3 ? kuwahara(vUv) : texture2D(uScene, vUv).rgb;
     if (uBloomOn != 0) {
         c += texture2D(uBloom, vUv).rgb * 0.25;
         c += texture2D(uRays, vUv).r * uRayColor;
@@ -1654,6 +1764,78 @@ void main()
     float teal = clamp((min(c.g, c.b) - c.r) * 2.0, 0.0, 1.0);
     c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45);
     c = clamp(c, 0.0, 1.0);
+    if (uStyle == 1) {
+        // Toon: the light and shade in flat bands with soft edges, the
+        // colours a little richer, and ink round the shapes. What is put
+        // into bands is the light, not the textures: the brightness taken
+        // over a few pixels round this one (banding each pixel cut the
+        // blocks' own patterns and their shading into noise and triangles),
+        // and the bands are even steps of its square root, as the eye sees
+        // it, so the night has bands too.
+        vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+        float l = max(dot(c, lw), 1e-4);
+        float lb = l * 0.2;
+        float lo = l;
+        float hi = l;
+        for (int k = 0; k < 8; ++k) {
+            float a = float(k) * 0.785398;
+            float lt = dot(shown(vUv + vec2(cos(a), sin(a)) * uTexel * 4.0), lw);
+            lb += lt * 0.1;
+            lo = min(lo, lt);
+            hi = max(hi, lt);
+        }
+        lb = max(lb, 1e-4);
+        float f = sqrt(lb) * 4.0;
+        float q = (floor(f) + smoothstep(0.3, 0.7, fract(f)) + 0.4) / 4.0;
+        // A band moves the light no further than the shading round it goes:
+        // in a soft, bright gradient (snow against a low sun, haze) a step of
+        // a few percent on a band's edge was blown up into a hard dark
+        // triangle on every block, and the sky into white.
+        float band = clamp(q * q, lb - 0.02 - (hi - lo) * 1.5, lb + 0.02 + (hi - lo) * 1.5);
+        // (the gain held between 0.65 and 1.5: the bands shift the light,
+        // they do not light up the dark)
+        float gain = clamp(band / lb, 0.65, 1.5);
+        float sat = 1.0 + 0.2 * smoothstep(0.05, 0.3, l); // (richer only where lit)
+        c = clamp(mix(vec3(l), c, sat) * gain, 0.0, 1.0);
+        // (ink fainter in the dark: black lines over the dark night drew it
+        // into mud)
+        c *= 1.0 - inkEdge(vUv, 1.0) * mix(0.3, 0.8, smoothstep(0.03, 0.3, l));
+    } else if (uStyle == 2) {
+        // Sketch: pencil on warm paper. Darker parts get more layers of
+        // hatching, each at its own angle; ink outlines; a hint of colour.
+        // (its darks lifted first: in a dark tunnel every pixel was hatched
+        // and the train could hardly be seen)
+        float l = pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.6);
+        // (and a picture with no dark in it, a sunrise into the haze, given
+        // a darker black point: with the hatching set by the brightness alone
+        // it had none at all and was a few lines on a blank page. Where the
+        // darkest of the picture is, a soft minimum over a grid of it.)
+        float darkest = 0.0;
+        for (int k = 0; k < 16; ++k) {
+            vec2 g = (vec2(mod(float(k), 4.0), floor(float(k) / 4.0)) + 0.5) / 4.0;
+            float lt = pow(max(dot(shown(g), vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.6);
+            darkest += exp(-lt * 16.0) / 16.0;
+        }
+        darkest = -log(darkest) / 16.0;
+        float black = (darkest - 0.25) * smoothstep(0.56, 0.68, darkest);
+        l = clamp((l - black) / (1.0 - black), 0.0, 1.0);
+        vec2 px = gl_FragCoord.xy;
+        float ink = hatch(px.x + px.y, 7.0) * (1.0 - smoothstep(0.5, 0.7, l));
+        ink = max(ink, hatch(px.x - px.y, 7.0) * (1.0 - smoothstep(0.3, 0.45, l)));
+        ink = max(ink, hatch(px.y * 1.0 + px.x * 0.3, 5.0) * (1.0 - smoothstep(0.12, 0.24, l)));
+        float paperGrain = 0.94 + 0.06 * grain(px * 0.5);
+        vec3 paper = vec3(0.97, 0.95, 0.89) * paperGrain;
+        vec3 tint = mix(paper, paper * (0.55 + 0.45 * c / max(l, 0.05)), 0.25);
+        c = mix(tint, vec3(0.16, 0.16, 0.2), max(ink * 0.75, inkEdge(vUv, 1.0) * 0.9));
+    } else if (uStyle == 3) {
+        // Painterly: the strokes above, on canvas, with soft dark contours.
+        float canvas = 0.95 + 0.05 * (grain(gl_FragCoord.xy * 0.33) * 0.6 +
+                                      grain(gl_FragCoord.xy * vec2(1.0, 0.25)) * 0.4);
+        // (colours a little richer, as paint is)
+        float pl = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(pl), c, 1.15);
+        c = clamp(c * canvas * (1.0 - inkEdge(vUv, 2.0) * 0.3), 0.0, 1.0);
+    }
     vec2 q = vUv - 0.5;
     c *= 1.0 - dot(q, q) * 0.35;
     gl_FragColor = vec4(c, 1.0);
@@ -2031,6 +2213,10 @@ bool PostEffects::init()
     m_compositeLoc.rayColor = loc(m_compositeProgram, "uRayColor");
     m_compositeLoc.exposure = loc(m_compositeProgram, "uExposure");
     m_compositeLoc.vibrance = loc(m_compositeProgram, "uVibrance");
+    m_compositeLoc.style = loc(m_compositeProgram, "uStyle");
+    m_compositeLoc.depth = loc(m_compositeProgram, "uDepth");
+    m_compositeLoc.invProj = loc(m_compositeProgram, "uInvProj");
+    m_compositeLoc.texel = loc(m_compositeProgram, "uTexel");
     return true;
 }
 
@@ -2911,8 +3097,14 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
                 // water round it washed out to a milky pale turquoise)
                 (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)));
     glUniform1f(m_compositeLoc.vibrance, underwater ? 1.18f : 1.0f);
+    bindTexture(3, m_scene.depth);
+    glUniform1i(m_compositeLoc.depth, 3);
+    glUniform1i(m_compositeLoc.style, m_style);
+    glUniformMatrix4fv(m_compositeLoc.invProj, 1, GL_FALSE, m_invProj);
+    glUniform2f(m_compositeLoc.texel, 1.0f / static_cast<float>(m_width),
+                1.0f / static_cast<float>(m_height));
     fullscreenQuad();
-    unbindTextures(3);
+    unbindTextures(4);
     glUseProgram(0);
 }
 
@@ -2952,7 +3144,10 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         }
     }
 
-    const bool post = (toggles.water || toggles.bloom || toggles.ssao) && effects.init();
+    // (a non-photorealistic style is drawn in the post pass too; not in the
+    // top view, which takes no style)
+    const bool styleOn = toggles.style != 0 && !frame.orthographic;
+    const bool post = (toggles.water || toggles.bloom || toggles.ssao || styleOn) && effects.init();
     if (!post)
     {
         PerfScope phase(PerfStage::Scene);
@@ -2969,6 +3164,9 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
 
     frame.hdr = true;
     effects.beginFrame(width, height);
+    // (not in the top view, which is for placing control points: there the
+    // ink outlined every ripple of the sea and every leaf into dark smears)
+    effects.setStyle(styleOn ? toggles.style : 0);
     const SkyState &sky = lighting.sky();
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
