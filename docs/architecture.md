@@ -140,7 +140,7 @@ flowchart LR
 | `src/TrainView.H/.cpp` | OpenGL 畫面：相機投影（`cameraMatrices()` 依選的相機算出矩陣，`setProjection()` 交給 OpenGL）、場景繪製、控制點選取與編輯、滑鼠鎖定、觸控板與滾輪訊息；狀態文字交給 `GameMenu` 畫在快捷欄上方。 |
 | `src/TrainViewEffects.cpp` | 把 `SceneSettings` 的光影設定轉成 `LightingFrame`，並呼叫 `renderAdvancedFrame()`。 |
 | `src/AdvancedLighting.h/.cpp` | 跟著鏡頭的兩層 shadow map（鏡頭附近 150 單位每幀重畫的細圖、外圍 600 單位對齊粗格點並快取的粗圖：只在中心超出遲滯半徑、太陽方向或靜態景物改變時重畫；列車只有影子超出細圖時才畫進粗圖；交界處混合）、GLSL 逐像素光照、日夜與頭燈。見 [ADR 0023](adr/0023-render-caches-across-passes.md)。 |
-| `src/PostEffects.h/.cpp` | 浮點 frame buffer 與後製（各 shader 的 uniform 位置於 `init()` 時一次查好快取）：天空、水面（含 `WorldShape::inland()` 海岸線 SDF 碎浪、泡沫網與高俯視角高光）與 SSR、夜晚海面把倒影中暖黃的燈光沿畫面往上取樣、拉成隨浪晃動的細長倒影，近岸水域稍亮、雨與濕地反射、SSAO、Bloom、god rays、ACES。水下光柱每幀先把 `waterShaftField()` 在八個深度畫成兩張圖（攝影機附近 400x400），光柱每一步只讀圖。畫水面前 `copyScene()` 複製場景給折射用，另存一張四分之一大小、模糊兩次的副本（`m_murk`），夜晚海面用它加上水下被照亮處在水裡散開的微光。 |
+| `src/PostEffects.h/.cpp` | 浮點 frame buffer 與後製（各 shader 的 uniform 位置於 `init()` 時一次查好快取）：天空、水面（含 `WorldShape::inland()` 海岸線 SDF 碎浪、泡沫網與高俯視角高光）與 SSR、夜晚海面把倒影中暖黃的燈光沿畫面往上取樣、拉成隨浪晃動的細長倒影，近岸水域稍亮、雨與濕地反射、SSAO、Bloom、god rays、ACES。水下光柱每幀先把 `waterShaftField()` 在八個深度畫成兩張圖（攝影機附近 400x400），光柱每一步只讀圖。畫水面前 `copyScene()` 複製場景給折射用，夜晚從水面上看海時，另以 `kMurkFragment` 依深度只留下水面以下的畫面，存成四分之一大小、模糊兩次的副本（`m_murk`），海面用它加上水下被照亮處在水裡散開的微光；白天、水下與池塘不建這張副本。 |
 | `src/WaterSurface.h/.cpp` | 海面 `Height Map` 與 `Wave Equation` 模式的 GPU 部分：高度圖序列的 3D 貼圖、波動方程的兩張 RG32F 貼圖與 FBO（每步一個全畫面 pass，擾動一次最多 8 個）、交給海面 shader 的 uniform 與 GLSL（`waveHeightVertex`、`waveNormal`）。見 [ADR 0021](adr/0021-height-map-and-wave-equation-water.md)。 |
 | `src/WaterWaves.h/.cpp` | 海面波浪模式的純計算部分：模式名稱、高度圖載入（課程序列資料夾或 atlas）與三層疊加 `heightAt()`、波動方程 `WaveGrid`（與 shader 同一套公式的 CPU 版）、跟隨鏡頭的整格移動、列車入水與尾流 `TrainSplash`、雨滴、視線與海面交點；由 `WaterWavesCheck` 測試。 |
 | `src/SkyHorizon.h` | 地平線的天空顏色（日出、日落時朝太陽橘金、背對太陽淡玫瑰色，加上太陽周圍的光暈；`skyGradient()` 讓地平線到天頂的中段在黃昏時褪色成淡金到灰藍，不會混成紫紅），由天空、水面與光照三個 shader 共用：遠處的海與島淡進同一方向的天空，不會在地平線切出一條線。 |
@@ -163,7 +163,7 @@ flowchart LR
 | `src/CellQueue.h` | 光照 flood fill 用的單一 vector 佇列（取代 MSVC Debug 下很慢的 `std::deque`）。 |
 | `src/LandTextures.h/.cpp` | 島嶼方塊與植物的程序貼圖。 |
 | `src/Mobs.h/.cpp` | 島上的羊、豬、牛：照方塊遊戲模型以像素為單位的方塊與其貼圖配置（box UV）、內建皮膚、上傳與繪製；由 `MobsCheck` 測試模型每一面都落在皮膚上。 |
-| `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的暖光（`warm`），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的暖光照亮），暖光存成負值，由光照 shader 依正負分別上色。 |
+| `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。 |
 | `src/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值（同 display list）。一個世界的所有 mesh 放在同一個 `Arena`（建好後合併成一個 vertex buffer），每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（NVIDIA 整個世界一起依材質分組，其他顯示卡一個分塊一組，見 `drawWindow()`）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |

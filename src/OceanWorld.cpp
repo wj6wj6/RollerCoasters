@@ -468,7 +468,7 @@ struct Grid
     std::vector<unsigned char> plant;
     std::vector<unsigned char> sky;  // 0..15
     std::vector<unsigned char> glow; // 0..14: cool light of crystals and lamps
-    std::vector<unsigned char> warm; // 0..14: warm light of the sea pickles
+    std::vector<unsigned char> warm; // 0..14: the sea pickles' light (its own layer; shaded cool)
 
     Grid()
         : block(static_cast<size_t>(kSizeXZ * kSizeY * kSizeXZ), AIR),
@@ -1297,7 +1297,7 @@ void decorate(Grid &g, const Clearance &clear)
                             : r < 0.42f ? FAN_CORAL_VIOLET
                             : r < 0.54f ? TUBE_CORAL
                             : r < 0.66f ? ANEMONE
-                            : r < 0.71f ? GLOW_BUD // (their warm light shows the reef at night)
+                            : r < 0.71f ? GLOW_BUD // (their light shows the reef at night)
                                         : NO_PLANT;
                 else if (kelpForest && (rock || ground == SAND) && r < 0.36f)
                     plant = KELP;
@@ -1741,8 +1741,8 @@ void addSeaPickle(const Grid &g, int bx, int j, int bz, Batches &batches)
     Vertex v;
     v.color[0] = v.color[1] = v.color[2] = 1.0f;
     v.extra[1] = 0.0f;
-    // (a sea pickle is not lit by its own warm light, which would have
-    // turned it bright orange: only by the cool light round it)
+    // (a sea pickle is not lit by its own light, which would have burnt
+    // it white: only by the crystals' and lamps' light round it)
     v.extra[2] = glowFactor(static_cast<float>(g.glow[i]));
     v.extra[3] = skyFactor(static_cast<float>(g.sky[i]));
     // One quad: corners in pixels from the cell's corner, the normal, the

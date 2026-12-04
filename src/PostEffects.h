@@ -136,7 +136,7 @@ class PostEffects
     void buildFineWaterMesh();
     void buildCoastSdf();
     // copies the scene so far for the water to look through
-    void copyScene();
+    void copyScene(bool murk);
     // binds the water's program and sets what the sea and the water on land
     // share; island: 1 for the water on land
     void useWaterProgram(const AdvancedLighting &lighting, float time, bool orthographic,
@@ -174,6 +174,7 @@ class PostEffects
     unsigned int m_shaftMapProgram;
     unsigned int m_particleProgram;
     unsigned int m_wetProgram;
+    unsigned int m_murkProgram;
     unsigned int m_waterList;     // display list of the surface mesh
     unsigned int m_fineWaterList; // the finer one for the height maps and the wave equation
     unsigned int m_coastSdf;      // bilinear offshore distance field (WorldShape::inland)
@@ -197,6 +198,10 @@ class PostEffects
         int refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1, texel = -1;
         int wetness = -1, rain = -1, time = -1, waterLevel = -1, zenith = -1, horizon = -1;
     } m_wetLoc;
+    struct MurkLocs
+    {
+        int src = -1, depth = -1, invProj = -1, worldY = -1, waterLevel = -1, texel = -1;
+    } m_murkLoc;
     struct WaterLocs
     {
         int reflection = -1, refraction = -1, depth = -1, shadowMap = -1, coastSdf = -1;
