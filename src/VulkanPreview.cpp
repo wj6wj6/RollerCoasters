@@ -335,6 +335,7 @@ Result run(const Settings &settings)
                     if (!window.terrain.upload(window.packed, error))
                         window.islandStatus = "No island: " + error;
                     std::vector<LandWorld::PackedChunk>().swap(window.packed);
+                    window.world.unload(false); // its blocks are on the card now
                     window.islandDone = true;
                 }
                 else

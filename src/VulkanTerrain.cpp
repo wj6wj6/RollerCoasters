@@ -577,6 +577,8 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             vertices.insert(vertices.end(), mesh.memory.begin(), mesh.memory.end());
             for (const BlockMesh::Range &range : mesh.ranges)
             {
+                if (range.count < 4)
+                    continue; // not one whole quad: nothing to draw
                 ranges.push_back({range.texture, base + range.first, range.count});
                 longest = (std::max)(longest, range.count);
             }
@@ -584,8 +586,11 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
         if (!chunk.solid.empty() || !chunk.plant.empty())
             m_chunks.push_back(std::move(chunk));
     }
-    if (vertices.empty())
-        return true; // nothing to draw
+    if (vertices.empty() || longest < 4)
+    {
+        m_chunks.clear();
+        return true; // nothing to draw (and a buffer cannot be 0 bytes)
+    }
 
     // Quads to triangles: vertices 0 1 2 3 of a quad become 0 1 2 and 0 2
     // 3, the way OpenGL splits GL_QUADS. The same numbers serve every draw,
@@ -685,22 +690,25 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
 
     // The chunks in view (LandWorld::draw's test), the blocks and then the
     // plants, as OpenGL draws them. Within each, the draws sorted by
-    // texture (stable: chunk order within a texture), as
-    // BlockMesh::Arena::draw sorts them, so each texture is bound once.
+    // texture, then by first vertex: chunk order within a texture (the
+    // chunks lie in the buffer in their order), as BlockMesh::Arena::draw
+    // sorts them, so each texture is bound once. std::sort with that tie
+    // break gives stable_sort's order without its scratch memory.
     const Frustum view(m_glViewProjection);
-    std::vector<const Chunk *> visible;
+    m_visible.clear();
     for (const Chunk &chunk : m_chunks)
         if (view.sees(chunk.lo, chunk.hi))
-            visible.push_back(&chunk);
-    m_chunksDrawn = static_cast<int>(visible.size());
+            m_visible.push_back(&chunk);
+    m_chunksDrawn = static_cast<int>(m_visible.size());
     for (int pass = 0; pass < 2; ++pass)
     {
         m_draws.clear();
-        for (const Chunk *chunk : visible)
+        for (const Chunk *chunk : m_visible)
             for (const Range &range : pass == 0 ? chunk->solid : chunk->plant)
                 m_draws.push_back({range.texture, range.first, range.count});
-        std::stable_sort(m_draws.begin(), m_draws.end(),
-                         [](const Draw &a, const Draw &b) { return a.texture < b.texture; });
+        std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
+            return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
+        });
         unsigned int bound = ~0u;
         for (const Draw &draw : m_draws)
         {

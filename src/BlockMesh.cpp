@@ -208,6 +208,9 @@ bool fixedLights(Lights &lights)
     glGetIntegerv(GL_COLOR_MATERIAL_PARAMETER, &value);
     if (value != GL_AMBIENT_AND_DIFFUSE)
         return false;
+    glGetIntegerv(GL_COLOR_MATERIAL_FACE, &value); // the front faces must follow the colour
+    if (value != GL_FRONT_AND_BACK && value != GL_FRONT)
+        return false;
     glGetIntegerv(GL_LIGHT_MODEL_TWO_SIDE, &value);
     if (value != 0)
         return false;

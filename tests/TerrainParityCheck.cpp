@@ -177,7 +177,6 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
             PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
     BlockMesh::Arena arena;
     std::vector<BlockMesh::Mesh> solids, plants;
-    std::vector<const float *> boxes;
     for (const LandWorld::PackedChunk &chunk : chunks)
     {
         BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
@@ -319,7 +318,8 @@ int main(int argc, char **argv)
     }
     auto skip = [&](const std::string &why) {
         std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        return require ? 1 : 0;
+        // what was checked before (the meshes, the mip levels) still counts
+        return require || failures > 0 ? 1 : 0;
     };
 
     // The island's chunks, as VulkanTerrain is given them, without OpenGL.
@@ -340,9 +340,10 @@ int main(int argc, char **argv)
         expect(!chunks.empty() && quads > 0, "the island was meshed without OpenGL");
         bool numbered = true;
         for (const LandWorld::PackedChunk &chunk : chunks)
-            for (const BlockMesh::Range &range : chunk.solid.ranges)
-                numbered =
-                    numbered && range.texture < LandTextures::TEXTURE_COUNT && range.count % 4 == 0;
+            for (const BlockMesh::Mesh *mesh : {&chunk.solid, &chunk.plant})
+                for (const BlockMesh::Range &range : mesh->ranges)
+                    numbered = numbered && range.texture < LandTextures::TEXTURE_COUNT &&
+                               range.count % 4 == 0;
         expect(numbered, "every range names a LandTextures texture and holds whole quads");
     }
 

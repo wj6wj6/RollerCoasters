@@ -158,7 +158,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};
-    std::vector<Draw> m_draws; // kept between frames, so its memory is too
+    std::vector<const Chunk *> m_visible; // kept between frames, so their memory is too
+    std::vector<Draw> m_draws;
     int m_chunksDrawn = 0;
     int m_drawCalls = 0;
 };
