@@ -1581,7 +1581,11 @@ uniform float uWaterLevel;
 uniform vec2 uTexel; // one pixel of the full-size view
 void main()
 {
-    vec2 corner = floor(vUv / uTexel - 2.0);
+    // (the texel's centre sits two pixels in from its block's corner, on a
+    // whole number the rounding of 1/width could push either way; half a
+    // pixel less floors to the block's corner, and never below 0 when the
+    // width is not a multiple of 4)
+    vec2 corner = floor(vUv / uTexel - 1.5);
     vec3 c = vec3(0.0);
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j) {
