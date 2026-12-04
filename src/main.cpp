@@ -127,6 +127,7 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
     // overlap them (~6 ms). Vsync off, so the screen does not hide it.
     const double kWorkMs = 6.0;
     settings.resize = false;
+    settings.island = false; // the made-up work alone
     settings.vsync = false;
     settings.cpuWorkMs = kWorkMs;
     settings.gpuWorkMs = kWorkMs;
@@ -177,6 +178,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
         checks.push_back({"vulkan resize", info.swapchainsMade >= 2,
                           "swapchain made " + std::to_string(info.swapchainsMade) + " times, now " +
                               std::to_string(info.width) + "x" + std::to_string(info.height)});
+        if (drew)
+            checks.push_back({"vulkan island", run.chunksDrawn > 0,
+                              run.chunksDrawn > 0
+                                  ? std::to_string(run.chunksDrawn) + " chunks in " +
+                                        std::to_string(run.terrainDraws) + " draw calls"
+                              : run.islandError.empty() ? "no chunk of it in view"
+                                                        : run.islandError});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew)

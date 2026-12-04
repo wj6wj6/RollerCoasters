@@ -137,6 +137,7 @@ add_library(RollerCoastersCore STATIC
     src/VulkanPreview.h src/VulkanPreview.cpp
     src/VulkanProbe.h src/VulkanProbe.cpp
     src/VulkanRenderer.h src/VulkanRenderer.cpp
+    src/VulkanTerrain.h src/VulkanTerrain.cpp
     src/WaterFlow.h src/WaterFlow.cpp
     src/WaterSurface.h src/WaterSurface.cpp
     src/WaterWaves.h src/WaterWaves.cpp

@@ -67,3 +67,5 @@ check(VulkanPreviewCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PREVIEW_ARGS})
 # Step 4: the interface drawn by OpenGL and by Vulkan, compared pixel by pixel;
 # skipped without a Vulkan card or a screen unless --require (tests/linux).
 check(GuiParityCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+# Step 5: the island drawn by the fixed lights, the blocks shader and Vulkan, compared.
+check(TerrainParityCheck TIMEOUT 120 ARGS ${ROLLERCOASTERS_PARITY_ARGS})

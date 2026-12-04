@@ -170,7 +170,7 @@ bool drawVulkan(std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, st
                 // a resize or an out-of-date swapchain may skip a frame: a few tries
                 for (int i = 0; i < 5 && !ok; ++i)
                 {
-                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), &gui))
+                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), {&gui}))
                         break;
                     ok = renderer.captured(rgba, width, height);
                 }

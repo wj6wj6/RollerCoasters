@@ -12,6 +12,8 @@
 
 #include "PixelArt.h"
 
+#include <utility>
+
 namespace PixelArt
 {
 
@@ -56,17 +58,13 @@ unsigned int upload(Image pixels, bool repeatT)
     return texture;
 }
 
-void uploadInto(unsigned int texture, Image pixels, bool repeatT)
+std::vector<Image> mipmaps(Image pixels)
 {
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-
+    std::vector<Image> levels;
     int size = sizeOf(pixels);
-    int level = 0;
     while (true)
     {
-        glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                     pixels.data());
+        levels.push_back(pixels);
         if (size == 1)
             break;
         const int half = size / 2;
@@ -85,8 +83,22 @@ void uploadInto(unsigned int texture, Image pixels, bool repeatT)
                 }
         pixels.swap(next);
         size = half;
-        ++level;
     }
+    return levels;
+}
+
+void uploadInto(unsigned int texture, Image pixels, bool repeatT)
+{
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+    const std::vector<Image> levels = mipmaps(std::move(pixels));
+    int size = sizeOf(levels[0]);
+    int level = 0;
+    for (; level < static_cast<int>(levels.size()); ++level, size /= 2)
+        glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     levels[static_cast<size_t>(level)].data());
+    --level; // the last one
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
