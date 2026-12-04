@@ -7,11 +7,17 @@
 // installed and a computer with no Vulkan card (a Windows build machine) skips the check.
 // Step 3 runs it again with one and three frames in flight and made-up work, with the layer's
 // synchronisation checks on; --require-timestamps wants the card's time measured too.
+// Step 4 draws the settings screen (VulkanGui) in every frame, reads frame 5 back and checks
+// the screen is on it; --save <file.ppm> writes that frame, to look at.
+#include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <string>
 
 namespace
 {
@@ -36,10 +42,13 @@ void testSky(float hour, float rgb[3])
 int main(int argc, char **argv)
 {
     bool requireValidation = false, requireTimestamps = false;
+    std::string save;
     for (int i = 1; i < argc; ++i)
     {
         requireValidation = requireValidation || std::strcmp(argv[i], "--require-validation") == 0;
         requireTimestamps = requireTimestamps || std::strcmp(argv[i], "--require-timestamps") == 0;
+        if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            save = argv[++i];
     }
 
     if (!requireValidation && !requireTimestamps)
@@ -56,6 +65,7 @@ int main(int argc, char **argv)
     VulkanPreview::Settings settings;
     settings.skyColor = testSky;
     settings.frames = 40;
+    settings.captureFrame = 5;
     const VulkanPreview::Result result = VulkanPreview::run(settings);
     const VulkanRenderer::Info &info = result.info;
     std::printf("GPU %s, %s, %u images, last %ux%u (window %dx%d), %d swapchains, %s, "
@@ -79,6 +89,36 @@ int main(int argc, char **argv)
                static_cast<int>(info.height) == result.windowHeight,
            "the last swapchain has the window's size");
     expect(!requireTimestamps || info.gpuMs >= 0.0, "the card's time was measured (timestamps)");
+    // Step 4: the settings screen. Six vertices a quad; the five buttons alone
+    // are 9 quads each before their labels.
+    std::printf("interface: %zu vertices in the last frame\n", result.interfaceVertices);
+    expect(result.interfaceVertices >= 5 * 9 * 6, "the settings screen was drawn (VulkanGui)");
+    if (!result.captured.empty())
+    {
+        const uint32_t w = result.capturedWidth, h = result.capturedHeight;
+        expect(result.captured.size() == size_t(w) * h * 4, "frame 5 was read back whole");
+        // The "Back to OpenGL" button's face is slate grey, not sky: the
+        // pixel in its middle. VulkanPreview's layOut() puts it centred, 18
+        // GUI units above the bottom (20 high, 8 from the edge), at the
+        // GUI scale the window's size picks.
+        const int scale = ui::Gui::autoScale(static_cast<int>(w), static_cast<int>(h));
+        const size_t row = size_t(int(h) / scale - 18) * size_t(scale);
+        const size_t middle = row * w + w / 2;
+        const unsigned char *p = &result.captured[middle * 4];
+        std::printf("frame 5 is %ux%u; at the bottom button %d %d %d\n", w, h, p[0], p[1], p[2]);
+        // grey (red, green and blue close), where the test's sky is clearly blue
+        expect(std::abs(p[0] - p[1]) < 16 && std::abs(p[1] - p[2]) < 24,
+               "the bottom button is on frame 5");
+        if (!save.empty())
+        {
+            std::ofstream file(save, std::ios::binary);
+            file << "P6\n" << w << " " << h << "\n255\n";
+            for (size_t i = 0; i < result.captured.size(); i += 4)
+                file.write(reinterpret_cast<const char *>(&result.captured[i]), 3);
+        }
+    }
+    else
+        std::printf("skipped: this swapchain cannot be read back\n");
     const bool checkValidation = requireValidation || info.validation;
     if (checkValidation)
     {
