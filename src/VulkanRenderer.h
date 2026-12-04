@@ -130,11 +130,13 @@ class VulkanRenderer
         // Step 7: work of its own before the frame's rendering begins
         // (VulkanSun draws the shadow maps here, renderings of their own
         // that the scene then reads). Called for every overlay, in order,
-        // before any record().
-        virtual void prepare(VkCommandBuffer commands, int frame)
+        // before any record(). True if it recorded any commands (then the
+        // card's time for them is measured: Info::shadowMs).
+        virtual bool prepare(VkCommandBuffer commands, int frame)
         {
             (void)commands;
             (void)frame;
+            return false;
         }
 
       protected:
@@ -233,6 +235,7 @@ class VulkanRenderer
         VkSemaphore acquired = VK_NULL_HANDLE; // signalled when its picture is free
         VkFence done = VK_NULL_HANDLE;         // signalled when the card has finished it
         bool timed = false;                    // its timestamps were written
+        bool prepared = false;                 // ... and some overlay's prepare() drew
         int extraClears = 0;                   // the made-up work it was given
     };
 

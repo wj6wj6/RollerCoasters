@@ -108,7 +108,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     // camera is. Works out SunLight::plan().
     void set(const LightingFrame &frame, const float camera[3]);
     // The shadow maps, before the scene; and this frame's uniform buffer.
-    void prepare(VkCommandBuffer commands, int frame) override;
+    bool prepare(VkCommandBuffer commands, int frame) override;
     void record(VkCommandBuffer, int, VkExtent2D) override
     {
     }

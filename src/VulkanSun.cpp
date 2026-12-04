@@ -275,12 +275,12 @@ void VulkanSun::set(const LightingFrame &frame, const float camera[3])
     SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan);
 }
 
-void VulkanSun::prepare(VkCommandBuffer commands, int frame)
+bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
 {
     m_passes = 0;
     m_shadowDraws = 0;
     if (!on())
-        return;
+        return false;
 
     // The fine map every frame; the coarse one when SunLight says it moved
     // (the camera drifted far, the sun turned, the scenery changed).
@@ -320,6 +320,7 @@ void VulkanSun::prepare(VkCommandBuffer commands, int frame)
     const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin
     copy3(crystal, data.blockLight, 0.0f);
     std::memcpy(m_frames[frame].mapped, &data, sizeof(data));
+    return m_passes > 0;
 }
 
 // One map: from what the fragment shader read last to a depth attachment,

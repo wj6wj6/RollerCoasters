@@ -683,14 +683,21 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
 
     // Step 7: what the overlays draw before the scene (the shadow maps),
     // each in renderings of its own.
+    bool prepared = false;
     for (Overlay *overlay : overlays)
-        if (overlay)
-            overlay->prepare(commands, m_frame);
+        if (overlay && overlay->prepare(commands, m_frame))
+            prepared = true;
+    m_frames[m_frame].prepared = prepared;
 
     if (m_timestamps != VK_NULL_HANDLE)
     {
-        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, m_timestamps,
-                             firstQuery + 1);
+        // (with nothing prepared, at the top of the pipe as well: at the
+        // late fragment tests it would wait for the frames before this one,
+        // and their time is not this frame's)
+        vkCmdWriteTimestamp2(commands,
+                             prepared ? VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
+                                      : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                             m_timestamps, firstQuery + 1);
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                              m_timestamps, firstQuery + 2);
     }
@@ -829,7 +836,8 @@ void VulkanRenderer::readTimestamps(int frame)
         ticks[1] >= ticks[0] && ticks[3] >= ticks[2])
     {
         const double toMs = m_tickNanoseconds / 1.0e6;
-        m_info.shadowMs = static_cast<double>(ticks[1] - ticks[0]) * toMs;
+        m_info.shadowMs =
+            m_frames[frame].prepared ? static_cast<double>(ticks[1] - ticks[0]) * toMs : 0.0;
         m_info.gpuMs = m_info.shadowMs + static_cast<double>(ticks[3] - ticks[2]) * toMs;
         // the time is that frame's, m_frameCount frames ago: say what it did
         m_info.gpuClears = m_frames[frame].extraClears;
