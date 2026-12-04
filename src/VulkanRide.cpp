@@ -31,13 +31,13 @@ VulkanRide::~VulkanRide()
 bool VulkanRide::start(VulkanRenderer &renderer, std::string &error)
 {
     stop();
-    m_renderer = &renderer;
-    m_device = renderer.device();
-    if (m_device == VK_NULL_HANDLE)
+    if (renderer.device() == VK_NULL_HANDLE)
     {
         error = "VulkanRide::start: the renderer has not started";
-        return false;
+        return false; // and nothing kept: setTrack() still refuses
     }
+    m_renderer = &renderer;
+    m_device = renderer.device();
     // A window that starts minimised has no swapchain yet, so no format:
     // record() makes the pipeline once there is one (as VulkanTerrain).
     const VkFormat format = renderer.colorFormat();
