@@ -237,13 +237,21 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     vec3 swellHess;
     oceanWavesGradHessian(s, t, 0.0, swellGrad, swellHess);
 
-    float shortest = 0.6 + down * 0.05;
+    // The sea overhead is not the same everywhere: in some stretches the
+    // chop is fine and the net is fine and sharp, in others only the longer
+    // waves focus, into a wider, looser net of softer bands. (one net, of
+    // one size and sharpness, over the whole bed read as a pattern laid on
+    // it)
+    float chop = smoothstep(0.2, 0.8, opticsValueNoise(s * 0.022 + vec2(t * 0.012, 7.1)));
+    float focus = smoothstep(0.15, 0.85, opticsValueNoise(s * 0.034 + vec2(-t * 0.016, 2.3)));
+    float shortest = (0.6 + down * 0.05) * mix(0.7, 2.4, chop);
     // (stronger than the real lever, most of all in the shallows, where the
     // caustics are what the eye looks for; deep down it still lets the
     // longer waves draw a loose net instead of nothing. Twice the real one
     // at most: at three times every wave folded into a thick bright line
     // and the bed was covered in an even white net)
-    float lever = down / lr.y * 0.25 * mix(2.0, 1.5, smoothstep(4.0, 35.0, down));
+    float lever = down / lr.y * 0.25 * mix(2.0, 1.5, smoothstep(4.0, 35.0, down)) *
+                  mix(0.6, 1.25, focus);
     const float e = 0.04;
     vec2 g0 = oceanDetailSlope(s, t, 0.0, shortest);
     vec2 gx = oceanDetailSlope(s + vec2(e, 0.0), t, 0.0, shortest);
@@ -253,7 +261,7 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
 
     // (the sun's size: enough that a line's peak is a few times the light,
     // not sixty, which every line reached and showed as the same flat white)
-    float soft = mix(0.05, 0.16, smoothstep(4.0, 40.0, down)) + soften;
+    float soft = mix(0.05, 0.16, smoothstep(4.0, 40.0, down)) * mix(2.0, 0.7, focus) + soften;
     vec3 rgb;
     for (int i = 0; i < 3; ++i) {
         // (a little dispersion: red bends least, blue most)
