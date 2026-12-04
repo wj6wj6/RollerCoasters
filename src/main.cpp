@@ -266,6 +266,8 @@ int main(int argc, char **argv)
 
     TrainWindow tw;
     tw.automated = automated;
+    if (automated)
+        tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
     if (!tw.open(error))
     {
         if (automated)

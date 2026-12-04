@@ -19,7 +19,7 @@
 - 成功：`smoke -Only light`（`light-off`、`light-night`、`light-rain`，以及天空的 `light-sky-dusk`、`light-sky-night`、`light-sky-rain-night`）。
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
 - 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`），或 `--waves gerstner|heightmap|equation`。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
-- 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
+- 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。自動執行（`--screenshot`、`--benchmark`、`smoke`）一律用預設的材質數值，不讀本機的 `data/materials.txt`，所以截圖與量測不受手動拖過的滑桿影響。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
 - 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。
 
 ## 容易騙過檢查的假象

@@ -241,7 +241,7 @@ float materialMask(int mode, vec3 texel)
 vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
 {
     float ndl = max(dot(n, l), 0.0);
-    float ndv = max(dot(n, v), 0.001);
+    float ndv = clamp(dot(n, v), 0.001, 1.0);
     // (l + v is nought looking straight into the light from behind a
     // two-sided face: normalize() would give NaN, which bloom spreads)
     vec3 lv = l + v;
@@ -255,7 +255,9 @@ vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
     float D = a2 / (3.14159 * d * d);
     float k = a * 0.5;
     float G = ndv / (ndv * (1.0 - k) + k) * ndl / (ndl * (1.0 - k) + k);
-    vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    // (clamped: a dot of unit vectors can come out a hair over 1, and pow()
+    // of a negative number is NaN)
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
     // capped: a near mirror would put out thousands of times the sun
     return min(D * G * F / (4.0 * ndv) * 3.14159, vec3(40.0));
 }
@@ -397,7 +399,7 @@ void main()
     // the sheen of a post or a rock the waves have just washed, or a
     // wall in the rain, even with the sun behind it.
     // (not on plants that sway, which have no film of water on them)
-    float glance = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    float glance = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
     float film = vExtra.y > 0.0 ? 0.0 : 1.0;
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
 
@@ -408,7 +410,7 @@ void main()
     // what it needs goes into the second target).
     float rough = mix(mA.x, mA.x * 0.35, wet); // water on it makes it smoother
     float metal = mA.y;
-    float ndv = max(dot(n, v), 0.001);
+    float ndv = clamp(dot(n, v), 0.001, 1.0);
     // A metal mirrors in its own colour. The textures are painted as the
     // colour one sees: the linear albedo has its hue (the painted colour
     // as reflectance was too pale: gold mirroring a blue sky read olive),
@@ -420,6 +422,7 @@ void main()
     vec3 filmTint = mix(vec3(1.0), thinFilm(ndv) * 1.8, mB.y);
     vec3 matTint = vec3(0.0);
     float matRough = 0.0;
+    float matColoured = 0.0;
     float skyOcc = smoothstep(0.05, 0.6, vExtra.w);
     if (matMask > 0.0) {
         float ndl = max(dot(n, lightVec), 0.0);
@@ -459,10 +462,14 @@ void main()
             // as the two are, weighted by how much each mirrors (so turning
             // the coat up blends, rather than swapping a lobe at a point).
             vec3 baseTint = Fenv * (1.0 - Fcoat);
-            env = (baseTint * materialMirrored(skyBase, F0) + Fcoat * skyCoat) * (1.0 - traced);
+            float coloured = materialColoured(F0);
+            env = (baseTint * materialMirrored(skyBase, coloured) + Fcoat * skyCoat) * (1.0 - traced);
             matTint = (baseTint + Fcoat) * traced;
             float wBase = dot(baseTint, vec3(1.0 / 3.0));
             matRough = (wBase * rough + Fcoat * 0.05) / max(wBase + Fcoat, 0.0001);
+            // the traced pass greys what it mirrors as the metal is coloured
+            // (not a film's colours), the coat over it as little as it shows
+            matColoured = coloured * wBase / max(wBase + Fcoat, 0.0001);
         }
         // See-through glass is blended by its alpha; what it mirrors is not
         // seen through it, so it is not to be faded with it.
@@ -523,7 +530,7 @@ void main()
         if (uTranslucent != 0)
             gl_FragData[1] = vec4(0.0, 0.0, 0.0, 1.0);
         else if (dot(matTint, vec3(1.0)) > 0.001)
-            gl_FragData[1] = vec4(matTint * clear, materialPack(skyOcc, matRough));
+            gl_FragData[1] = vec4(matTint * clear, materialPack(skyOcc, matRough, matColoured));
         else
             gl_FragData[1] = vec4(0.0);
         return;

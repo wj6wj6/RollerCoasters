@@ -317,6 +317,9 @@ void TrainView::dropStone(int mouseX, int mouseY)
 void TrainView::updateTrainSky(const std::vector<float> &cars, float elapsed)
 {
     const int count = static_cast<int>(sizeof(m_trainSky) / sizeof(m_trainSky[0]));
+    static_assert(sizeof(m_trainSky) / sizeof(m_trainSky[0]) ==
+                      static_cast<size_t>(TrainModel::PlacementCache::kVehicleCount),
+                  "a sky light for each car TrainModel draws");
     if (static_cast<int>(cars.size()) < count * 3)
         return;
     static const float kRays[5][4] = {{0.0f, 1.0f, 0.0f, 2.0f},

@@ -1199,8 +1199,8 @@ uniform vec3 uGroundAmbient;
 void main()
 {
     vec4 m = texture2D(uMaterial, vUv);
-    float skyLight, rough;
-    if (!materialUnpack(m.a, skyLight, rough) || dot(m.rgb, vec3(1.0)) < 0.002)
+    float skyLight, rough, coloured;
+    if (!materialUnpack(m.a, skyLight, rough, coloured) || dot(m.rgb, vec3(1.0)) < 0.002)
         discard;
     float d = texture2D(uDepth, vUv).r;
     if (d >= 1.0)
@@ -1247,7 +1247,7 @@ void main()
         }
         hit.a *= sharp;
     }
-    gl_FragColor = vec4(m.rgb * materialMirrored(mix(sky, hit.rgb, hit.a), m.rgb), 0.0);
+    gl_FragColor = vec4(m.rgb * materialMirrored(mix(sky, hit.rgb, hit.a), coloured), 0.0);
 }
 )GLSL";
 
@@ -2255,26 +2255,36 @@ void PostEffects::beginFrame(int width, int height)
         m_height = height;
         createTarget(m_scene, width, height, true, false);
         // the scene's second colour target, for the material reflections
-        glGenTextures(1, &m_materialTarget);
-        glBindTexture(GL_TEXTURE_2D, m_materialTarget);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_scene.fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D,
-                               m_materialTarget, 0);
-        glDrawBuffer(GL_COLOR_ATTACHMENT0); // the second only while beginMaterials() says so
-        const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        if (status != GL_FRAMEBUFFER_COMPLETE)
+        // (two draw buffers and glClearBufferfv: without them the materials
+        // only mirror the sky, materialsReady())
+        GLint drawBuffers = 1;
+        if (glDrawBuffers && glClearBufferfv)
+            glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawBuffers);
+        if (drawBuffers >= 2)
+            glGenTextures(1, &m_materialTarget);
+        if (m_materialTarget)
         {
-            // without it the materials only mirror the sky (materialsReady())
-            fprintf(stderr, "PostEffects: no material target (0x%x)\n", status);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
-            glDeleteTextures(1, &m_materialTarget);
-            m_materialTarget = 0;
+            glBindTexture(GL_TEXTURE_2D, m_materialTarget);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT,
+                         nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_scene.fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D,
+                                   m_materialTarget, 0);
+            glDrawBuffer(GL_COLOR_ATTACHMENT0); // the second only while beginMaterials() says so
+            const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status != GL_FRAMEBUFFER_COMPLETE)
+            {
+                // without it the materials only mirror the sky (materialsReady())
+                fprintf(stderr, "PostEffects: no material target (0x%x)\n", status);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+                glDeleteTextures(1, &m_materialTarget);
+                m_materialTarget = 0;
+            }
         }
         createTarget(m_copy, width, height, true, false);
         createTarget(m_reflection, width / 2, height / 2, true, true);
