@@ -131,11 +131,20 @@ bool FarShadowState::update(const float focus[3], const float dir[3], float cast
 
 namespace SunLight
 {
+float haze(float sunHeight, float rain)
+{
+    // (the sun 0.2 to 0.4 under: about 19:00 to 20:00, after the dusk glow)
+    return 0.0009f + 0.0007f * smoothstep(-0.2f, -0.4f, sunHeight) + 0.0016f * clamp01(rain);
+}
+
 float fogDensity(const LightingFrame &frame)
 {
     // Under water the fog is drawn by the post effects instead.
-    return (frame.orthographic || frame.cameraUnderwater) ? 0.0f
-                                                          : 0.0009f + 0.0016f * clamp01(frame.rain);
+    if (frame.orthographic || frame.cameraUnderwater)
+        return 0.0f;
+    float sun[3];
+    sunDirection(frame.timeOfDay, sun);
+    return haze(sun[1], frame.rain);
 }
 
 void sunDirection(float timeOfDay, float dir[3])
@@ -200,6 +209,16 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     sky.moonDir[0] = -sun[0];
     sky.moonDir[1] = -sun[1];
     sky.moonDir[2] = -sun[2];
+    // (a low moon, at most about 33 degrees up: high overhead it lit every
+    // top alike and the night had no lit and shaded sides)
+    if (sky.moonDir[1] > 0.55f)
+    {
+        const float flat = sqrtf(sky.moonDir[0] * sky.moonDir[0] + sky.moonDir[2] * sky.moonDir[2]);
+        const float k = flat > 1e-4f ? 0.835f / flat : 0.0f;
+        sky.moonDir[0] = flat > 1e-4f ? sky.moonDir[0] * k : 0.835f;
+        sky.moonDir[2] *= k;
+        sky.moonDir[1] = 0.55f;
+    }
     const float day = smoothstep(-0.04f, 0.16f, sun[1]);
     const float dusk =
         (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
@@ -231,7 +250,9 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     }
     else
     {
-        const float moon[3] = {0.13f, 0.17f, 0.30f};
+        // (the night's main light, cool and clear, with the sky's own light
+        // kept low below it, so the night has lit and shaded sides)
+        const float moon[3] = {0.17f, 0.22f, 0.40f};
         const float up = smoothstep(-0.02f, -0.16f, sun[1]); // fades in as the sun goes down
         for (int i = 0; i < 3; ++i)
         {
@@ -248,13 +269,13 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
 
     // Light from the sky itself: crisp cerulean shadow fill by day, cool
     // twilight indigo-rose at golden hour so warm sunlight pops, and clear
-    // moonlit indigo at night.
-    const float nightSky[3] = {0.040f, 0.050f, 0.090f};
+    // moonlit indigo at night, low under the moon's own light.
+    const float nightSky[3] = {0.026f, 0.034f, 0.064f};
     const float daySky[3] = {0.20f, 0.29f, 0.46f};
     const float duskSky[3] = {0.22f, 0.19f, 0.30f};
     mix3(nightSky, daySky, day, out.skyAmbient);
     mix3(out.skyAmbient, duskSky, dusk * 0.65f, out.skyAmbient);
-    const float nightGround[3] = {0.014f, 0.018f, 0.032f};
+    const float nightGround[3] = {0.009f, 0.012f, 0.021f};
     const float dayGround[3] = {0.10f, 0.11f, 0.10f};
     const float duskGround[3] = {0.14f, 0.09f, 0.06f};
     mix3(nightGround, dayGround, day, out.groundAmbient);

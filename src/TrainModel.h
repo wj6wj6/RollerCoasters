@@ -92,8 +92,9 @@ const int kPictureCount = kFurnacePicture + 3;
 // and `model` taking its coordinates to the world's (column major, as
 // glMultMatrixf takes it). `cutout`: the skin's see-through outer layer,
 // left out where the picture's alpha is under a half, and not in shadows.
-// `glow`: how much it shines by itself, which only the lighting shader
-// reads (Lighting on).
+// `glow`: how much it shines by itself, and `warm`: the faint warm light
+// on it, as from a lantern on each car (it shows only in the dark), which
+// only the lighting shader reads (Lighting on).
 struct Part
 {
     int first = 0, count = 0;
@@ -101,6 +102,7 @@ struct Part
     unsigned char colour[3] = {255, 255, 255};
     bool cutout = false;
     float glow = 0.0f;
+    float warm = 0.0f;
     float model[16] = {};
 };
 

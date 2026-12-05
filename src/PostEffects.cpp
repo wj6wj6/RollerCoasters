@@ -898,6 +898,7 @@ void main()
     }
 )GLSL";
 
+// (in two string literals: MSVC takes one of at most 16380 bytes)
 const char *kWaterFragmentTail = R"GLSL(
     // A wave's trough can tip a grazing reflection just under the horizon,
     // where it would dive into the bed and punch a hole of bright sky in the
@@ -988,7 +989,11 @@ const char *kWaterFragmentTail = R"GLSL(
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
-    if (uIsland == 0 && uNight > 0.0) {
+    // (all of it the night's, once the dusk has faded: by day and at dusk
+    // the sea skips the lookups, and the sunset mirrored in it is not taken
+    // for lamplight)
+    float nightR = uNight * uNight;
+    if (uIsland == 0 && nightR > 0.0) {
         // At night the light of what is lit under the sea (the coral round
         // the sea pickles, crystals, lanterns) spreads in the water on its
         // way up: a faint, soft glow over the water round each lit patch,
@@ -1004,8 +1009,26 @@ const char *kWaterFragmentTail = R"GLSL(
             max(texture2D(uMurk, ruv).rgb * exp(-looksDeep * vec3(0.12, 0.03, 0.0)) - refr, vec3(0.0));
         // (taken by the water on the way up as the view through it is, red
         // first: unfaded it drew red and white blots over the reef)
-        col += spread * absorb * 0.6 * uNight * uNight *
-               smoothstep(0.5, 5.0, looksDeep) * (1.0 - fresnel);
+        col += spread * absorb * 0.6 * nightR * smoothstep(0.5, 5.0, looksDeep) * (1.0 - fresnel);
+)GLSL"
+                                 R"GLSL(
+        // The shore's lights drawn out into long, broken streaks on the dark
+        // water, as lamps are mirrored in a sea that moves: the warm part of
+        // the mirrored view a little way up the screen, swayed by the waves
+        // (only the warm part: the moonlit sky would turn the sea to glow)
+        vec3 streak = vec3(0.0);
+        for (int k = 1; k <= 6; ++k) {
+            float fk = float(k);
+            vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
+            vec3 rc = texture2D(uReflection, clamp(su, 0.002, 0.998)).rgb;
+            // (lamplight is yellow to orange and bright: a red roof lit by it
+            // drew pink blots)
+            streak += rc * smoothstep(0.015, 0.12, min(rc.r, rc.g) - rc.b) *
+                      smoothstep(0.12, 0.35, rc.g) * (1.0 - fk / 7.0);
+        }
+        col += streak * vec3(1.0, 0.85, 0.6) * 0.3 * nightR;
+        // and the water by the shore a little lighter than the open sea
+        col *= 1.0 + 0.15 * nightR * (1.0 - smoothstep(3.0, 40.0, coastSdf));
     }
 
     // Sun & moon glints: one silky GGX glint where the waves face the light
@@ -2701,7 +2724,7 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
         glUniform1f(m_waterLoc.overcast, sky.overcast);
         glUniform1f(m_waterLoc.waterLevel, waterLevel);
     }
-    glUniform1f(m_waterLoc.fogDensity, orthographic ? 0.0f : 0.0009f + 0.0016f * rain);
+    glUniform1f(m_waterLoc.fogDensity, orthographic ? 0.0f : SunLight::haze(sky.sunDir[1], rain));
     glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
     glUniform3fv(m_waterLoc.deepColor, 1, m_deepColor);
     glUniform1i(m_waterLoc.ssrOn, orthographic ? 0 : 1);

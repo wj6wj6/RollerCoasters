@@ -83,6 +83,7 @@ void main()
 )GLSL";
 
 // Pasted after "#version 120" and the underwater optics (UnderwaterOptics.h).
+// (in two string literals: MSVC takes one of at most 16380 bytes)
 const char *kFragmentShader = R"GLSL(
 uniform mat4 uInvView;
 uniform mat4 uLightMatrix;     // world -> shadow map texture coordinates
@@ -226,6 +227,8 @@ void main()
         n = normalize(vec3(-slope.x * 0.12, 1.0, -slope.y * 0.12));
     }
     vec3 cameraPos = uInvView[3].xyz;
+)GLSL"
+                              R"GLSL(
     vec4 texel = texture2D(uTexture, gl_TexCoord[0].st);
     if (texel.a < 0.5)
         discard; // cut-out plants
@@ -285,8 +288,13 @@ void main()
                            upWeight * skyOpen * submerge * uDaylight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
-        sun *= mix(1.0, mix(0.4, 1.0, uDaylight), submerge);
+        // (at night the shallows lit by the moon showed as one pale sheet
+        // through the water: the moon reaches a sea bed faintly)
+        sun *= mix(1.0, mix(0.22, 1.0, uDaylight), submerge);
         vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
+        // (at night the sky's faint light fades fast with depth: the sea bed
+        // in the shallows was as light as the lit sand on the shore)
+        tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
     }
@@ -329,6 +337,18 @@ void main()
     // (not on plants that sway, which have no film of water on them)
     float ndv = max(dot(n, v), 0.0);
     float glance = pow(1.0 - ndv, 3.0);
+    // At night the edges of what faces away catch a little of the sky's
+    // light, so the hills and the woods stand out from the night sky as
+    // dim outlines instead of melting into it. (Only once the dusk has
+    // faded: at sunset and in a rainy day the sky's light is many times the
+    // night's, and drew bright rims.) In the surface's own colour, as light
+    // it gives back: plain sky light frosted vines, bamboo and cane a pale
+    // grey-blue, as their quads, which face up, are seen edge on from the
+    // side. Not on leaves and plants that sway, thin and mostly seen at a
+    // slant.
+    if (!foliage && vExtra.y <= 0.0)
+        color += albedo * uSkyAmbient * vExtra.w * uNight * (1.0 - submerge) *
+                 pow(1.0 - ndv, 4.0) * 2.0;
     float film = vExtra.y > 0.0 ? 0.0 : 1.0;
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
     if (!foliage && film > 0.5)
@@ -345,8 +365,22 @@ void main()
     float flicker = 0.96 + 0.04 * sin(uTime * 4.7 + vWorldPos.x * 0.7) *
                                   cos(uTime * 3.1 + vWorldPos.z * 0.9);
     vec3 warmTint = mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.76, 0.42), clamp(warm, 0.0, 1.0));
-    color += albedo * warmTint * warm * 1.75 * spill * flicker;      // lava, lanterns
-    color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill; // crystals, sea lanterns
+    // (lava, lanterns, and the faint light on the train; under the sea, where
+    // the water takes the warm part, it turns the sea's blue-green, a
+    // little stronger, as the light the sea round it gives back)
+    color += albedo * mix(warmTint, vec3(0.35, 0.75, 0.8), submerge * 0.8) * warm *
+             mix(1.75, 3.2, submerge) * spill * flicker;
+    // The train under the sea takes the sea's colour, as everything does
+    // there: its paint a little greyer and bluer (the riders' reds and
+    // yellows, as bright as above water, looked pasted on the sea bed).
+    // Only at night, once the dusk has faded (by day, at sunset and in the
+    // rain it looked as it does above water). Warm light under the sea is mostly the train's; the
+    // shore's lanterns also reach a stone or a post just under the water,
+    // which takes the sea's colour too, as everything lit there does.
+    float trainUnder = submerge * smoothstep(0.02, 0.08, warm) * uNight;
+    color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.7, 0.98, 1.12),
+                0.4 * trainUnder);
+    color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill;     // crystals, sea lanterns
     // A sea pickle's light is brightest at its foot and gone a few blocks
     // away (a light that fell off gently lit the whole shallows alike, far
     // more than so small a light could), a cool white by it turning to the
@@ -375,7 +409,10 @@ void main()
         float cone = smoothstep(0.86, 0.965, dot(-hl, uHeadDir));
         float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
         vec3 lamp = blinnPhong(albedo, n, hl, v, wet, mix(1.0, 0.35, submerge));
-        color += lamp * uHeadColor * (cone * falloff);
+        // (under the sea a cool white: its warm white muddied the cyan sea
+        // bed into a dull yellow)
+        color += lamp * uHeadColor * mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge) *
+                 (cone * falloff);
     }
 
     if (uHdr != 0) {
