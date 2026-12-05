@@ -56,6 +56,10 @@ class WaterSurface
     void bind(unsigned int program, int heightUnit, int wavesUnit);
     void unbind(int heightUnit, int wavesUnit);
 
+    // The wave equation's heights now (cell x + z * cells), read back from
+    // the card for the checks; false before the grid is made.
+    bool readGrid(std::vector<float> &heights) const;
+
     // Where the height map frames came from, for the menu and the logs.
     const std::string &heightSource() const
     {

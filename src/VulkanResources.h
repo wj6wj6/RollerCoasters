@@ -111,11 +111,11 @@ struct Image
 
 // An image on the card (DEVICE_LOCAL) with `levels` mip levels, and a view
 // of all of them (its colour, or its depth: `aspect`), still UNDEFINED.
-// On failure nothing is left made. (VK_IMAGE_TYPE_3D: one layer deep, for
-// a sampler3D that has nothing to read yet.)
+// On failure nothing is left made. (VK_IMAGE_TYPE_3D: `depth` deep, the
+// height maps' sequence, or one for a sampler3D with nothing to read.)
 bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32_t height,
                uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, Image &image,
-               std::string &error, VkImageType type = VK_IMAGE_TYPE_2D);
+               std::string &error, VkImageType type = VK_IMAGE_TYPE_2D, uint32_t depth = 1);
 
 // Every picture into an image of its own (R8G8B8A8_UNORM: OpenGL's GL_RGBA,
 // the bytes as they are), every level, through one staging buffer and one

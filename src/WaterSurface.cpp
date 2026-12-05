@@ -472,3 +472,16 @@ void WaterSurface::unbind(int heightUnit, int wavesUnit)
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
 }
+
+bool WaterSurface::readGrid(std::vector<float> &heights) const
+{
+    if (!m_simulationOk)
+        return false;
+    // the red channel, the height now (green is the step before)
+    heights.assign(static_cast<size_t>(kGridCells) * kGridCells, 0.0f);
+    glBindTexture(GL_TEXTURE_2D, m_state[m_current]);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, heights.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return true;
+}

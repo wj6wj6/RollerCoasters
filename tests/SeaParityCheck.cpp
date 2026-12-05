@@ -265,8 +265,8 @@ std::string maker(std::string name)
 }
 
 bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
-                std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
-                std::string &error)
+                std::vector<unsigned char> (&shots)[kShots], std::vector<float> &grid,
+                std::string &renderer, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -357,6 +357,8 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                                     toggles, kWidth, kHeight, scene);
             }
             shots[shot] = readBack();
+            if (run)
+                effects.surface().readGrid(grid);
         }
         glError = glGetError();
         rails.releaseResources();
@@ -378,6 +380,9 @@ struct VulkanRun
     int sceneDraws = 0; // the drawers' draws in the sea's two pictures, the last frame
     int seaQuads = 0;
     std::string uniformError; // VulkanSea::uniformError()
+    std::string wavesError;   // VulkanWaves::error()
+    int steps = 0;            // the wave equation's steps
+    std::vector<float> grid;  // its heights after the run
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -445,23 +450,46 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
             ride.set(cam.viewProjection, BlockMesh::basicLights(false));
             const float level = OceanWorld::waterLevel();
+            const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
             for (int shot = 0; shot < kShots && ok; ++shot)
             {
-                if (kShotList[shot].waves != WaveModel::Gerstner)
-                    continue; // (Vulkan's other waves: step 8b's second beat)
-                // as renderAdvancedFrame() fills the frame with Water on
-                LightingFrame frame = lightingFrame(track, kShotList[shot].hour);
-                frame.waterLevel = level;
-                frame.cameraUnderwater = false;
-                frame.hdr = true;
-                float invView[16];
-                invert(cam.view, invView);
-                frame.hasFocus = true;
-                for (int k = 0; k < 3; ++k)
-                    frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
-                sun.set(frame, cam.eye);
-                sea.set(cam.projection, cam.view, level, frame.time);
-                ok = capture(renderer, {&sun, &sea}, shots[shot], error);
+                const Shot &s = kShotList[shot];
+                sea.setWaves(s.waves);
+                // the same frames as OpenGL's: the wave equation's run, its
+                // stones in the first (a frame drawn again at the same time
+                // takes no steps, so capture()'s tries change nothing)
+                const bool equation = s.waves == WaveModel::Equation;
+                for (int f = equation ? 0 : kRunFrames - 1; f < kRunFrames && ok; ++f)
+                {
+                    if (equation && f == 0)
+                        for (const float *stone : kStones)
+                            sea.addDrop(WaterWaves::stone(stone[0], stone[1]));
+                    // as renderAdvancedFrame() fills the frame with Water on
+                    LightingFrame frame =
+                        lightingFrame(track, s.hour, equation ? runTime(f) : kSeconds);
+                    frame.waterLevel = level;
+                    frame.cameraUnderwater = false;
+                    frame.hdr = true;
+                    float invView[16];
+                    invert(cam.view, invView);
+                    frame.hasFocus = true;
+                    for (int k = 0; k < 3; ++k)
+                        frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                    sun.set(frame, cam.eye);
+                    sea.set(cam.projection, cam.view, level, frame.time);
+                    if (f + 1 < kRunFrames)
+                        ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(),
+                                                {&sun, &sea});
+                    else
+                        ok = capture(renderer, {&sun, &sea}, shots[shot], error);
+                }
+                if (ok && !sea.waves().error().empty())
+                    run.wavesError = sea.waves().error();
+                if (ok && equation)
+                {
+                    run.steps = sea.waves().stepsTaken();
+                    ok = sea.waves().readGrid(run.grid, error);
+                }
             }
             run.sceneDraws = sea.sceneDraws();
             run.seaQuads = sea.seaQuads();
@@ -617,9 +645,10 @@ int main(int argc, char **argv)
     }
 
     std::vector<unsigned char> opengl[kShots], vk[kShots];
+    std::vector<float> glGrid;
     std::string error;
     std::string glRenderer;
-    const bool glDrew = drawOpenGL(track, chunks, opengl, glRenderer, error);
+    const bool glDrew = drawOpenGL(track, chunks, opengl, glGrid, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
@@ -645,6 +674,29 @@ int main(int argc, char **argv)
             std::printf("uniform: %s\n", run.uniformError.c_str());
         expect(run.uniformError.empty(),
                "every uniform VulkanSea writes is in its block, with the right number of values");
+        if (!run.wavesError.empty())
+            std::printf("waves: %s\n", run.wavesError.c_str());
+        expect(run.wavesError.empty(), "the height maps and the wave equation's grid were made");
+        // The wave equation: the compute shaders ran the same steps on the
+        // same numbers as OpenGL's draws into frame buffers.
+        const size_t cells = static_cast<size_t>(WaterWaves::kGridCells) * WaterWaves::kGridCells;
+        const bool both = glGrid.size() == cells && run.grid.size() == cells;
+        expect(both, "both grids were read back");
+        if (both)
+        {
+            double most = 0.0, apart = 0.0;
+            for (size_t i = 0; i < cells; ++i)
+            {
+                most = std::max(most, std::fabs(static_cast<double>(glGrid[i])));
+                apart = std::max(apart, std::fabs(static_cast<double>(glGrid[i] - run.grid[i])));
+            }
+            std::printf("wave equation: %d steps; the highest wave %.4f, the grids at most %.2g "
+                        "apart\n",
+                        run.steps, most, apart);
+            expect(run.steps > 0 && most > 0.01, "the stones made waves");
+            expect(apart <= 1e-4 + most * 1e-4,
+                   "OpenGL's and Vulkan's wave equation grids hold the same heights");
+        }
     }
 
     const int total = kWidth * kHeight;

@@ -22,6 +22,9 @@
 // Step 8a: the island's run has the sea too (VulkanSea, World > Water, the preview's default
 // with the sun): drawn into its HDR pictures and tone mapped into the window, the sea on the
 // frame read back round the island. SeaParityCheck compares it with OpenGL's.
+// Step 8b: the sea's other waves (VulkanWaves), the island off: the height maps, then the wave
+// equation with a stone dropped, its compute passes run with no validation errors.
+// SeaParityCheck compares both with OpenGL's, the wave equation's grid number by number.
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -300,6 +303,35 @@ int main(int argc, char **argv)
                     file.write(reinterpret_cast<const char *>(&run.captured[i]), 3);
             }
         }
+    }
+    // 6. Step 8b: World > Waves, the island off (the ride lets the sun, and
+    //    so the sea, start): the height maps, then the wave equation with a
+    //    stone in the first frame; three frames in flight, so the grid's
+    //    barriers are tried with frames overlapping.
+    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
+    {
+        VulkanPreview::Settings waves;
+        waves.skyColor = testSky;
+        waves.frames = 12;
+        waves.resize = false;
+        waves.island = false;
+        waves.showInterface = false;
+        waves.framesInFlight = 3;
+        waves.waves = model;
+        waves.stone = model == WaveModel::Equation;
+        const VulkanPreview::Result run = VulkanPreview::run(waves);
+        std::printf("%s: sea %s, drew model %d, %d steps, from %s%s%s\n", WaterWaves::name(model),
+                    run.seaDrawn ? "on" : "off", run.waveModel, run.waveSteps,
+                    run.heightSource.empty() ? "-" : run.heightSource.c_str(),
+                    run.wavesError.empty() ? "" : ", error: ", run.wavesError.c_str());
+        const std::string name = WaterWaves::name(model);
+        expect(run.end == VulkanPreview::End::Closed && run.seaDrawn && run.wavesError.empty() &&
+                   run.waveModel == static_cast<int>(model),
+               (name + ": the sea drew it (VulkanWaves)").c_str());
+        if (model == WaveModel::Equation)
+            expect(run.waveSteps > 0, "the wave equation stepped (compute shaders)");
+        if (checkValidation)
+            expect(run.info.validationErrors == 0, (name + ": no validation errors").c_str());
     }
     // 3. G's clears, against a made-up card where one clear takes 6 µs and the
     //    time read back is that of the frame two frames ago (2 in flight):
