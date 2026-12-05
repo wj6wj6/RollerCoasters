@@ -1,0 +1,415 @@
+/************************************************************************
+     File:        VulkanSun.cpp
+
+     Comment:     See VulkanSun.h. start() makes the objects in the order
+                  each needs the ones before; stop() lets them go in the
+                  opposite order.
+
+*************************************************************************/
+#include "VulkanSun.h"
+
+#include "MatrixMath.h"
+
+#include <cstring>
+
+using namespace VulkanResources;
+
+namespace
+{
+const int kFineSize = 2048; // as AdvancedLighting's
+const int kFarSize = 4096;
+
+// The light's matrices are OpenGL's: depth from -1 to 1. Vulkan keeps
+// depth from 0 to 1, so z' = z / 2 + w / 2, as vulkanFromOpenGL does; but
+// y is left as it is. The shader reads the map with SunLight's matrix,
+// made for OpenGL's map, whose first row is at y = -1; drawn unflipped,
+// Vulkan's first row is at y = -1 too, and the same matrix finds it.
+void depthZeroToOne(const float glClip[16], float out[16])
+{
+    float fix[16];
+    identity(fix);
+    fix[10] = 0.5f;
+    fix[14] = 0.5f;
+    multiply(fix, glClip, out);
+}
+
+void copy3(const float from[3], float to[4], float w)
+{
+    to[0] = from[0];
+    to[1] = from[1];
+    to[2] = from[2];
+    to[3] = w;
+}
+} // namespace
+
+VulkanSun::~VulkanSun()
+{
+    stop();
+}
+
+bool VulkanSun::start(VulkanRenderer &renderer, std::string &error)
+{
+    stop();
+    if (renderer.device() == VK_NULL_HANDLE)
+    {
+        error = "VulkanSun::start: the renderer has not started";
+        return false;
+    }
+    m_renderer = &renderer;
+    m_device = renderer.device();
+    if (!chooseFormat(error) || !makeMaps(error) || !makeSets(error))
+    {
+        stop();
+        return false;
+    }
+    return true;
+}
+
+//************************************************************************
+//
+// * The maps' depth format
+//========================================================================
+// One the card can draw depth into and sample from, best with the four
+// texels blended (FILTER_LINEAR; without it each tap is a plain yes or
+// no). 24-bit first: OpenGL's maps are GL_DEPTH_COMPONENT24, and the
+// depth bias's constant counts steps of the format, so the same constant
+// moves the depth the same way.
+bool VulkanSun::chooseFormat(std::string &error)
+{
+    const VkFormat candidates[] = {VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D32_SFLOAT,
+                                   VK_FORMAT_D16_UNORM};
+    const VkFormatFeatureFlags needed =
+        VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    for (int linear = 1; linear >= 0 && m_format == VK_FORMAT_UNDEFINED; --linear)
+        for (VkFormat format : candidates)
+        {
+            const VkFormatFeatureFlags has = m_renderer->formatFeatures(format);
+            if ((has & needed) == needed &&
+                (!linear || (has & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)))
+            {
+                m_format = format;
+                m_linear = linear == 1;
+                break;
+            }
+        }
+    if (m_format == VK_FORMAT_UNDEFINED)
+    {
+        error = "no depth format the card can both draw and sample";
+        return false;
+    }
+    return true;
+}
+
+//************************************************************************
+//
+// * The two maps and the sampler that compares with them
+//========================================================================
+bool VulkanSun::makeMaps(std::string &error)
+{
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    m_fineSize = kFineSize;
+    m_farSize = kFarSize;
+    if (!makeImage(*m_renderer, m_format, kFineSize, kFineSize, 1, usage, VK_IMAGE_ASPECT_DEPTH_BIT,
+                   m_fine, error))
+        return false;
+    // Without the coarse one (a card short of memory) the shadows fade out
+    // past the fine one, as OpenGL's do.
+    std::string farError;
+    if (!makeImage(*m_renderer, m_format, kFarSize, kFarSize, 1, usage, VK_IMAGE_ASPECT_DEPTH_BIT,
+                   m_far, farError))
+        m_farSize = 0;
+
+    // Both cleared to the far end (nothing casts a shadow yet) and left as
+    // the fragment shader reads them: between their passes they stay so.
+    const bool cleared = m_renderer->runNow(
+        [&](VkCommandBuffer commands) {
+            for (Image *map : {&m_fine, &m_far})
+            {
+                if (map->image == VK_NULL_HANDLE)
+                    continue;
+                imageBarrier(commands, map->image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
+                             VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                             VK_IMAGE_ASPECT_DEPTH_BIT);
+                VkClearDepthStencilValue farEnd{1.0f, 0};
+                VkImageSubresourceRange range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+                vkCmdClearDepthStencilImage(
+                    commands, map->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farEnd, 1, &range);
+                imageBarrier(commands, map->image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                             VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                             VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+            }
+        },
+        error);
+    if (!cleared)
+        return false;
+
+    // OpenGL's GL_TEXTURE_COMPARE_MODE with GL_LEQUAL: a lookup gives 1
+    // where the depth asked about is at or before the map's (lit), else 0;
+    // past the map's edge the border, the far end, counts as lit.
+    VkSamplerCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    info.magFilter = m_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    info.minFilter = info.magFilter;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+    info.compareEnable = VK_TRUE;
+    info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    info.maxLod = 0.0f;
+    const VkResult result = vkCreateSampler(m_device, &info, nullptr, &m_sampler);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreateSampler", result);
+        return false;
+    }
+    return true;
+}
+
+//************************************************************************
+//
+// * Set 2: the frame's sun data and the two maps
+//========================================================================
+bool VulkanSun::makeSets(std::string &error)
+{
+    VkDescriptorSetLayoutBinding bindings[3]{};
+    bindings[0].binding = 0;
+    bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[0].descriptorCount = 1;
+    // (the vertex shaders read the time, to sway the plants)
+    bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    for (uint32_t b = 1; b < 3; ++b)
+    {
+        bindings[b].binding = b;
+        bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[b].descriptorCount = 1;
+        bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo layout{};
+    layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layout.bindingCount = 3;
+    layout.pBindings = bindings;
+    VkResult result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_layout);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreateDescriptorSetLayout", result);
+        return false;
+    }
+
+    const uint32_t frames = VulkanRenderer::kMaxFramesInFlight;
+    const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
+                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * frames}};
+    VkDescriptorPoolCreateInfo pool{};
+    pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    pool.maxSets = frames;
+    pool.poolSizeCount = 2;
+    pool.pPoolSizes = sizes;
+    result = vkCreateDescriptorPool(m_device, &pool, nullptr, &m_pool);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreateDescriptorPool", result);
+        return false;
+    }
+
+    // One uniform buffer for each frame in flight, kept mapped, as the
+    // terrain's; both maps in every set (one image each serves every frame
+    // in flight: the barriers in prepare() keep their uses in order).
+    for (FrameBuffer &buffer : m_frames)
+    {
+        if (!m_renderer->makeBuffer(sizeof(SunData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                    buffer.buffer, buffer.memory, error))
+            return false;
+        result = vkMapMemory(m_device, buffer.memory, 0, VK_WHOLE_SIZE, 0, &buffer.mapped);
+        VkDescriptorSetAllocateInfo allocate{};
+        allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        allocate.descriptorPool = m_pool;
+        allocate.descriptorSetCount = 1;
+        allocate.pSetLayouts = &m_layout;
+        if (result == VK_SUCCESS)
+            result = vkAllocateDescriptorSets(m_device, &allocate, &buffer.set);
+        if (result != VK_SUCCESS)
+        {
+            error = failed("vkMapMemory / vkAllocateDescriptorSets", result);
+            return false;
+        }
+        std::memset(buffer.mapped, 0, sizeof(SunData));
+        VkDescriptorBufferInfo data{buffer.buffer, 0, sizeof(SunData)};
+        VkDescriptorImageInfo maps[2]{};
+        maps[0] = {m_sampler, m_fine.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        // (no coarse map: the fine one stands in, and is never read there)
+        maps[1] = {m_sampler, m_farSize > 0 ? m_far.view : m_fine.view,
+                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[3]{};
+        for (uint32_t b = 0; b < 3; ++b)
+        {
+            writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[b].dstSet = buffer.set;
+            writes[b].dstBinding = b;
+            writes[b].descriptorCount = 1;
+            writes[b].descriptorType = bindings[b].descriptorType;
+        }
+        writes[0].pBufferInfo = &data;
+        writes[1].pImageInfo = &maps[0];
+        writes[2].pImageInfo = &maps[1];
+        vkUpdateDescriptorSets(m_device, 3, writes, 0, nullptr);
+    }
+    return true;
+}
+
+//************************************************************************
+//
+// * Each frame
+//========================================================================
+void VulkanSun::set(const LightingFrame &frame, const float camera[3])
+{
+    m_input = frame;
+    for (int k = 0; k < 3; ++k)
+        m_camera[k] = camera[k];
+    SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan);
+}
+
+bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
+{
+    m_passes = 0;
+    m_shadowDraws = 0;
+    if (!on())
+        return false;
+
+    // The fine map every frame; the coarse one when SunLight says it moved
+    // (the camera drifted far, the sun turned, the scenery changed).
+    const bool shadows = m_input.shadows;
+    if (shadows)
+    {
+        drawMap(commands, frame, 0);
+        if (m_plan.farUsed && m_plan.farNeedsUpdate && m_farSize > 0)
+        {
+            drawMap(commands, frame, 1);
+            m_farState.valid = true; // drawn before any later frame reads it
+            m_plan.farNeedsUpdate = false;
+            ++m_farDrawn;
+        }
+    }
+
+    // This frame in flight's uniform buffer: its fence was waited for.
+    const SunLight::Plan &p = m_plan;
+    SunData data{};
+    std::memcpy(data.fineMatrix, p.fine.matrix, sizeof(data.fineMatrix));
+    std::memcpy(data.farMatrix, p.coarse.matrix, sizeof(data.farMatrix));
+    copy3(p.sky.lightDir, data.lightDirection, m_input.waterLevel);
+    copy3(p.sky.lightColor, data.lightColour, p.sky.overcast);
+    copy3(p.skyAmbient, data.skyAmbient, 0.0f);
+    copy3(p.groundAmbient, data.groundAmbient, 0.0f);
+    copy3(p.fogColor, data.fogColour, p.fogDensity);
+    copy3(p.sky.sunDir, data.sunDirection, p.sky.dusk);
+    copy3(p.sunColor, data.sunColour, p.daylight);
+    copy3(m_camera, data.camera, m_input.time);
+    const float fine[4] = {p.fine.normalOffset, p.fine.depthBias, p.fine.texel,
+                           shadows ? 1.0f : 0.0f};
+    const bool farOn = shadows && p.farUsed && m_farState.valid && m_farSize > 0;
+    const float coarse[4] = {p.coarse.normalOffset, p.coarse.depthBias, p.coarse.texel,
+                             farOn ? 1.0f : 0.0f};
+    std::memcpy(data.fine, fine, sizeof(fine));
+    std::memcpy(data.coarse, coarse, sizeof(coarse));
+    const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin
+    // (and the picture's height: sun.frag turns gl_FragCoord, which counts
+    // rows from the top in Vulkan, round to count them from the bottom as
+    // OpenGL does, so the shadows' per-pixel dither falls the same way)
+    copy3(crystal, data.blockLight, static_cast<float>(m_renderer->extent().height));
+    std::memcpy(m_frames[frame].mapped, &data, sizeof(data));
+    return m_passes > 0;
+}
+
+// One map: from what the fragment shader read last to a depth attachment,
+// the casters' depth drawn, then back for this frame's scene to read.
+void VulkanSun::drawMap(VkCommandBuffer commands, int frame, int cascade)
+{
+    Image &map = cascade == 1 ? m_far : m_fine;
+    const SunLight::Cascade &camera = cascade == 1 ? m_plan.coarse : m_plan.fine;
+    const uint32_t size = static_cast<uint32_t>(cascade == 1 ? m_farSize : m_fineSize);
+
+    // Write after read: an earlier frame's scene may still be reading the
+    // map. Its old contents do not matter (cleared), so from UNDEFINED.
+    imageBarrier(
+        commands, map.image, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+        VK_IMAGE_ASPECT_DEPTH_BIT);
+
+    // A rendering with depth alone: OpenGL's shadow framebuffer, with
+    // glDrawBuffer(GL_NONE) and glClear(GL_DEPTH_BUFFER_BIT).
+    VkRenderingAttachmentInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView = map.view;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE; // kept: the scene reads it
+    depth.clearValue.depthStencil.depth = 1.0f;
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea = {{0, 0}, {size, size}};
+    rendering.layerCount = 1;
+    rendering.pDepthAttachment = &depth;
+    vkCmdBeginRendering(commands, &rendering);
+    const VkViewport viewport{0.0f, 0.0f, static_cast<float>(size), static_cast<float>(size),
+                              0.0f, 1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, {size, size}};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+
+    ShadowPass pass;
+    pass.cascade = cascade;
+    pass.train = cascade == 0 || m_plan.farTrain;
+    multiply(camera.projection, camera.view, pass.glClip);
+    depthZeroToOne(pass.glClip, pass.clip);
+    for (Caster *caster : m_casters)
+        if (caster)
+            m_shadowDraws += caster->recordShadow(commands, frame, pass);
+    vkCmdEndRendering(commands);
+
+    // Read after write: the depth written, then sampled by the scene.
+    imageBarrier(
+        commands, map.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    ++m_passes;
+}
+
+void VulkanSun::stop()
+{
+    if (m_device == VK_NULL_HANDLE)
+        return;
+    m_renderer->waitIdle();
+    for (FrameBuffer &buffer : m_frames)
+    {
+        destroyBuffer(m_device, buffer.buffer, buffer.memory);
+        buffer = FrameBuffer();
+    }
+    if (m_pool != VK_NULL_HANDLE)
+        vkDestroyDescriptorPool(m_device, m_pool, nullptr); // and its sets
+    if (m_layout != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(m_device, m_layout, nullptr);
+    if (m_sampler != VK_NULL_HANDLE)
+        vkDestroySampler(m_device, m_sampler, nullptr);
+    destroyImage(m_device, m_far);
+    destroyImage(m_device, m_fine);
+    m_pool = VK_NULL_HANDLE;
+    m_layout = VK_NULL_HANDLE;
+    m_sampler = VK_NULL_HANDLE;
+    m_format = VK_FORMAT_UNDEFINED;
+    m_farState = FarShadowState();
+    m_plan = SunLight::Plan();
+    m_passes = m_shadowDraws = m_farDrawn = 0;
+    m_device = VK_NULL_HANDLE;
+    m_renderer = nullptr;
+}
