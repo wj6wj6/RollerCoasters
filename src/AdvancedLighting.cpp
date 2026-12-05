@@ -122,6 +122,7 @@ uniform vec3 uBlockLightColor; // glow cast by crystals
 uniform float uWetness;        // 0 dry, 1 soaked by rain
 uniform int uTranslucent;      // 1 while the see-through water and glass are drawn
 uniform float uDaylight;       // 1 in full day, 0 at night
+uniform float uNight;          // 1 once the dusk has faded, whatever the weather
 uniform float uOvercast;       // 0 clear, 1 rain clouds
 
 varying vec3 vWorldPos;
@@ -344,8 +345,27 @@ void main()
     float flicker = 0.96 + 0.04 * sin(uTime * 4.7 + vWorldPos.x * 0.7) *
                                   cos(uTime * 3.1 + vWorldPos.z * 0.9);
     vec3 warmTint = mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.76, 0.42), clamp(warm, 0.0, 1.0));
-    color += albedo * warmTint * warm * 1.75 * spill * flicker; // lava, lanterns
-    color += albedo * uBlockLightColor * vExtra.z * spill;      // crystals, sea lanterns
+    color += albedo * warmTint * warm * 1.75 * spill * flicker;      // lava, lanterns
+    color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill; // crystals, sea lanterns
+    // A sea pickle's light is brightest at its foot and gone a few blocks
+    // away (a light that fell off gently lit the whole shallows alike, far
+    // more than so small a light could), a cool white by it turning to the
+    // sea's blue-green further out (a warm core muddied the cyan sand into
+    // a dull yellow-brown); only once it is dark (at dusk pools of light
+    // looked like lamps lit too early): in the open once the dusk has faded
+    // (uNight, not the lamps' daylight, which falls before sunset and in the
+    // rain), in caves and under cover at any hour.
+    // (pickle is 0.62 to the power of how many levels under 13 the light
+    // is: 1 by three or four pickles, 0.62 by one or two; skipped where
+    // there is none, which is almost everywhere)
+    float pickle = max(-vExtra.z, 0.0);
+    if (pickle > 0.0) {
+        // (rolled off near the pickle, so the sand by it is bright, not white)
+        float pickleLight = pickle * sqrt(pickle) * 2.4;
+        pickleLight /= 1.0 + 0.35 * pickleLight;
+        color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
+                 pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - uNight) * vExtra.w);
+    }
     color += albedo * max(vExtra.x, 0.0) * 3.2 * own;
 
     if (uHeadlightOn != 0) {
@@ -565,6 +585,7 @@ bool AdvancedLighting::init()
     m_locWetness = glGetUniformLocation(m_program, "uWetness");
     m_locTranslucent = glGetUniformLocation(m_program, "uTranslucent");
     m_locDaylight = glGetUniformLocation(m_program, "uDaylight");
+    m_locNight = glGetUniformLocation(m_program, "uNight");
     m_locOvercast = glGetUniformLocation(m_program, "uOvercast");
 
     // Textured drawing code (glBindTexture on unit 0) keeps working through the
@@ -709,6 +730,7 @@ void AdvancedLighting::begin(const LightingFrame &frame)
                 frame.wetness < 0.0f ? 0.0f : (frame.wetness > 1.0f ? 1.0f : frame.wetness));
     glUniform1i(m_locTranslucent, 0);
     glUniform1f(m_locDaylight, p.daylight);
+    glUniform1f(m_locNight, p.sky.night);
     glUniform1f(m_locOvercast, p.sky.overcast);
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};

@@ -91,6 +91,7 @@ struct SkyState
     float horizon[3] = {0.0f, 0.0f, 0.0f};
     float day = 0.0f;      // 0 at night, 1 in daylight
     float dusk = 0.0f;     // 1 near sunrise and sunset
+    float night = 0.0f;    // 1 once the sky is dark after sunset, whatever the weather
     float overcast = 0.0f; // 0 clear, 1 rain clouds
 };
 
