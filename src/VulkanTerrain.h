@@ -37,6 +37,12 @@
                   by it at each pixel (blocksSun.vert, sun.frag), and the
                   blocks drawn into its shadow maps (recordShadow).
 
+                  Step 8a: with the sea on, VulkanSea asks for the blocks
+                  in its pictures instead (recordScene): mirrored in the
+                  water, and as they are, in HDR. Each pass has its own
+                  camera, so each frame in flight has a uniform buffer for
+                  each pass.
+
 *************************************************************************/
 #pragma once
 
@@ -44,12 +50,15 @@
 #include "LandWorld.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
+#include "VulkanSea.h"
 #include "VulkanSun.h"
 
 #include <string>
 #include <vector>
 
-class VulkanTerrain : public VulkanRenderer::Overlay, public VulkanSun::Caster
+class VulkanTerrain : public VulkanRenderer::Overlay,
+                      public VulkanSun::Caster,
+                      public VulkanSea::Drawer
 {
   public:
     VulkanTerrain() = default;
@@ -76,6 +85,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay, public VulkanSun::Caster
     // The blocks' depth into one of the sun's shadow maps.
     int recordShadow(VkCommandBuffer commands, int frame,
                      const VulkanSun::ShadowPass &pass) override;
+    // The blocks and plants into one of the sea's pictures.
+    int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -102,7 +113,14 @@ class VulkanTerrain : public VulkanRenderer::Overlay, public VulkanSun::Caster
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
     bool makeShadowPipeline(std::string &error);
+    // the sun's pipeline again, for the sea's HDR pictures
+    bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
     void dropWorld();
+    // Binds the pipeline, this frame's and pass's sets and the vertices.
+    void begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
+               VkExtent2D extent);
+    // The chunks `glClip` sees, the blocks and then the plants.
+    void drawChunks(VkCommandBuffer commands, const float glClip[16]);
 
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
     struct FrameBuffer
@@ -149,8 +167,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay, public VulkanSun::Caster
     VkPipeline m_pipeline = VK_NULL_HANDLE;       // the fixed lights (blocks.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (blocksSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowBlocks.*)
+    VkPipeline m_hdrPipeline = VK_NULL_HANDLE;    // the sun's, into the sea's pictures
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
-    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+    VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
+    // for each frame in flight, one for each pass (VulkanSun::Pass)
+    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     VulkanSun *m_sun = nullptr;
 
     VkBuffer m_vertexBuffer = VK_NULL_HANDLE; // every chunk's vertices, on the card

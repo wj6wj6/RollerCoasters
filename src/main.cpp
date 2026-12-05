@@ -188,14 +188,21 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                                         : run.islandError});
         if (drew)
         {
-            // drawn, not only worked out: the track's 2 draws and one a part
-            const bool rode = run.trainParts > 0 && run.rideDraws == 2 + run.trainParts;
+            // drawn, not only worked out: the track's 2 draws and one a part,
+            // once into the window, or with the sea (step 8a) once into each
+            // of its pictures (the reflection and the scene; under the
+            // water only the scene)
+            const int each = 2 + run.trainParts;
+            const int pictures = run.seaDrawn ? run.rideDraws / each : 1;
+            const bool rode = run.trainParts > 0 && pictures >= 1 && pictures <= 2 &&
+                              run.rideDraws == pictures * each;
             checks.push_back({"vulkan ride", rode && run.rideError.empty(),
                               !run.rideError.empty()
                                   ? run.rideError
                                   : std::to_string(run.rideDraws) +
                                         " draw calls: the track in 2, " +
-                                        std::to_string(run.trainParts) + " train parts"});
+                                        std::to_string(run.trainParts) + " train parts" +
+                                        (run.seaDrawn ? ", in each of the sea's pictures" : "")});
         }
         if (drew)
             checks.push_back(
@@ -209,6 +216,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                            (run.coarseMap
                                 ? "the far one drawn " + std::to_string(run.farMapsDrawn) + " times"
                                 : std::string("no far one (out of memory)"))});
+        if (drew)
+            checks.push_back({"vulkan sea", run.seaDrawn && run.seaError.empty(),
+                              !run.seaError.empty() ? run.seaError
+                              : run.seaDrawn ? std::to_string(run.seaQuads) + " quads, " +
+                                                   std::to_string(run.seaDraws) +
+                                                   " draws into its reflection and scene (HDR)"
+                                             : std::string("not drawn (it needs the sun)")});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew)

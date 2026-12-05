@@ -1,0 +1,643 @@
+// Step 8a of the move to Vulkan (docs/adr/0022): the sky and the sea must look the same drawn by
+// OpenGL and by Vulkan. The flat island, a looping track and the train on it are seen from over
+// the sea, lit by the sun at two hours of the day, by
+//   1. OpenGL, as TrainView draws them with Lighting and Water on (renderAdvancedFrame: the
+//      shadow maps, the mirrored picture for the reflection, the sky and the scene in HDR, the
+//      sea over a copy of it, then the tone mapping), and
+//   2. Vulkan (VulkanSun's shadow maps, then VulkanSea: VulkanTerrain and VulkanRide drawn
+//      mirrored and as they are into its HDR pictures, the sea over them, the last pass into
+//      the window, read back with VulkanRenderer::captureNext),
+// with what step 8a leaves for later (bloom, SSAO, the sea floor, the wave modes) off in both,
+// and the two are compared pixel by pixel.
+// Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
+// sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
+// OpenGL's GLSL today, and that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
+// from the repository root to read them). --write-shaders writes the six files again (then
+// run scripts/check.ps1 -Stage shaders).
+//
+// On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
+// installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
+// --require (tests/linux passes it); --require-validation also fails it without the layer.
+// --save <prefix> writes <prefix>-opengl-<n>.ppm and -vulkan-<n>.ppm.
+#include "AdvancedLighting.h"
+#include "BlockMesh.h"
+#include "LandTextures.h"
+#include "LandWorld.h"
+#include "MatrixMath.h"
+#include "OceanWorld.h"
+#include "PixelArt.h"
+#include "PostEffects.h"
+#include "SeaGlsl.h"
+#include "SunLight.h"
+#include "Track.H"
+#include "TrackRenderer.H"
+#include "TrainModel.h"
+#include "UnderwaterOptics.h"
+#include "VulkanProbe.h"
+#include "VulkanRenderer.h"
+#include "VulkanRide.h"
+#include "VulkanSea.h"
+#include "VulkanSun.h"
+#include "VulkanTerrain.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+#include <glad/glad.h>
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+const int kWidth = 640, kHeight = 480;
+const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
+const int kShots = 2;
+const float kHours[kShots] = {9.0f, 17.0f};
+const float kSeconds = 3.0f; // the waves, the plants' sway, the riders
+int failures = 0;
+
+void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    if (!ok)
+        ++failures;
+}
+
+// Eight points round a loop of radius 30 over the flat island's grass.
+CTrack loopTrack()
+{
+    CTrack track;
+    track.points.clear();
+    for (int i = 0; i < 8; ++i)
+    {
+        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
+        track.points.push_back(ControlPoint(Pnt3f(
+            30.0f * std::cos(a), 8.0f + 3.0f * std::sin(3.0f * a), -10.0f + 30.0f * std::sin(a))));
+    }
+    track.trainU = 1.3f;
+    return track;
+}
+
+struct Camera
+{
+    float eye[3], look[3];
+    float projection[16], view[16], viewProjection[16];
+};
+
+// Out over the sea east of the island, low, looking back at it: the
+// water in front, the island and the ride mirrored in it, the sky above.
+Camera camera()
+{
+    Camera c;
+    const float eye[3] = {160.0f, 10.0f, -10.0f}, at[3] = {0.0f, 6.0f, -10.0f};
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    for (int k = 0; k < 3; ++k)
+    {
+        c.eye[k] = eye[k];
+        c.look[k] = at[k] - eye[k];
+    }
+    perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, c.projection);
+    lookAt(eye, at, up, c.view);
+    multiply(c.projection, c.view, c.viewProjection);
+    return c;
+}
+
+// The sun's frame as TrainView fills it, with what step 8a leaves for
+// later off (rain, wetness, the headlight).
+LightingFrame lightingFrame(const CTrack &track, float hour)
+{
+    LightingFrame frame;
+    frame.timeOfDay = hour;
+    frame.shadows = true;
+    frame.headlight = false;
+    frame.time = kSeconds;
+    LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
+    frame.staticSceneKey = 7;
+    frame.hasTrain = TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
+                                              frame.trainKey);
+    return frame;
+}
+
+void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
+{
+    std::ofstream file(path, std::ios::binary);
+    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
+}
+
+// How many pixels differ by more than `tolerance` in a colour channel, and the most any differs.
+int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
+              int tolerance, int &most)
+{
+    int count = 0;
+    most = 0;
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
+    {
+        int worst = 0;
+        for (int c = 0; c < 3; ++c)
+            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
+        most = (std::max)(most, worst);
+        if (worst > tolerance)
+            ++count;
+    }
+    return count;
+}
+
+std::string readFile(const std::string &path)
+{
+    std::ifstream file(path, std::ios::binary);
+    std::stringstream text;
+    text << file.rdbuf();
+    std::string s = text.str();
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    return s;
+}
+
+std::vector<unsigned char> readBack()
+{
+    glFinish();
+    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
+    rgba.resize(upsideDown.size());
+    const size_t row = static_cast<size_t>(kWidth) * 4;
+    for (int y = 0; y < kHeight; ++y)
+        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
+    return rgba;
+}
+
+// What renderAdvancedFrame() draws, as TrainView's scene gives it: the
+// island's blocks and plants, the rails and the train. No sea floor.
+class Scene : public SceneCallbacks
+{
+  public:
+    Scene(const CTrack &track, BlockMesh::Arena &arena,
+          const std::vector<const BlockMesh::Mesh *> &solids,
+          const std::vector<const BlockMesh::Mesh *> &plants, TrackRenderer &rails)
+        : m_track(track), m_arena(arena), m_solids(solids), m_plants(plants), m_rails(rails)
+    {
+    }
+    void drawGround() override
+    {
+        glEnable(GL_TEXTURE_2D);
+        m_arena.draw(m_solids, 0);
+        m_arena.draw(m_plants, 0);
+        glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
+    }
+    void drawObjects(bool shadowPass) override
+    {
+        if (shadowPass)
+        {
+            // LandWorld::draw's shadow pass: the blocks with the alpha test
+            glEnable(GL_TEXTURE_2D);
+            glEnable(GL_ALPHA_TEST);
+            glAlphaFunc(GL_GREATER, 0.5f);
+            m_arena.draw(m_solids, 0);
+            glDisable(GL_ALPHA_TEST);
+            glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f);
+        }
+        m_rails.draw(m_track, kSpline, shadowPass);
+        TrainModel::draw(m_track, kSpline, shadowPass, kSeconds);
+    }
+
+  private:
+    const CTrack &m_track;
+    BlockMesh::Arena &m_arena;
+    const std::vector<const BlockMesh::Mesh *> &m_solids, &m_plants;
+    TrackRenderer &m_rails;
+};
+
+// OpenGL: TrainView's Lighting and Water on, bloom and SSAO off.
+// Which maker's card (or which software renderer) a renderer's name is,
+// so a run can tell when OpenGL and Vulkan drew on two different cards (a
+// laptop with two, where each API picks its own).
+std::string maker(std::string name)
+{
+    for (char &c : name)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const char *const makers[][2] = {
+        {"nvidia", "nvidia"}, {"geforce", "nvidia"}, {"radeon", "amd"},   {"radv", "amd"},
+        {"amd", "amd"},       {"intel", "intel"},    {"llvmpipe", "cpu"}, {"lavapipe", "cpu"}};
+    for (const auto &m : makers)
+        if (name.find(m[0]) != std::string::npos)
+            return m[1];
+    return name;
+}
+
+bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
+                std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
+                std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    glfwWindowHint(GLFW_STENCIL_BITS, 8);
+    GLFWwindow *window =
+        glfwCreateWindow(kWidth, kHeight, "SeaParityCheck OpenGL", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no OpenGL window";
+        return false;
+    }
+    glfwMakeContextCurrent(window);
+    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) ||
+        !GLAD_GL_VERSION_2_0)
+    {
+        error = "OpenGL 2.0 functions not found";
+        glfwDestroyWindow(window);
+        return false;
+    }
+    if (const GLubyte *name = glGetString(GL_RENDERER))
+        renderer = reinterpret_cast<const char *>(name);
+    bool ok = true;
+    GLenum glError = GL_NO_ERROR;
+    {
+        std::vector<unsigned int> names(LandTextures::TEXTURE_COUNT);
+        for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+            names[static_cast<size_t>(t)] =
+                PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
+        BlockMesh::Arena arena;
+        std::vector<BlockMesh::Mesh> solids, plants;
+        for (const LandWorld::PackedChunk &chunk : chunks)
+        {
+            BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
+            for (BlockMesh::Mesh *mesh : {&solid, &plant})
+                for (BlockMesh::Range &range : mesh->ranges)
+                    range.texture = names[range.texture];
+            solids.push_back(arena.add(std::move(solid)));
+            plants.push_back(arena.add(std::move(plant)));
+        }
+        arena.compact();
+        std::vector<const BlockMesh::Mesh *> allSolids, allPlants;
+        for (size_t i = 0; i < solids.size(); ++i)
+        {
+            allSolids.push_back(&solids[i]);
+            allPlants.push_back(&plants[i]);
+        }
+
+        TrackRenderer rails;
+        AdvancedLighting lighting;
+        PostEffects effects;
+        effects.waterLevel = OceanWorld::waterLevel();
+        if (!lighting.init())
+        {
+            error = "AdvancedLighting could not start (OpenGL 3.0)";
+            ok = false;
+        }
+        else if (!effects.init())
+        {
+            error = "PostEffects could not start";
+            ok = false;
+        }
+        EffectToggles toggles;
+        toggles.water = true;
+        toggles.bloom = false;
+        toggles.ssao = false;
+        Scene scene(track, arena, allSolids, allPlants, rails);
+        const Camera cam = camera();
+        for (int shot = 0; shot < kShots && ok; ++shot)
+        {
+            glViewport(0, 0, kWidth, kHeight);
+            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+            glMatrixMode(GL_PROJECTION);
+            glLoadMatrixf(cam.projection);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadMatrixf(cam.view);
+            glEnable(GL_DEPTH_TEST);
+            renderAdvancedFrame(lighting, effects, lightingFrame(track, kHours[shot]), toggles,
+                                kWidth, kHeight, scene);
+            shots[shot] = readBack();
+        }
+        glError = glGetError();
+        rails.releaseResources();
+        arena.release();
+    }
+    TrainModel::releaseTextures();
+    glfwMakeContextCurrent(nullptr);
+    glfwDestroyWindow(window);
+    if (ok && glError != GL_NO_ERROR)
+    {
+        error = "OpenGL error " + std::to_string(glError);
+        ok = false;
+    }
+    return ok;
+}
+struct VulkanRun
+{
+    VulkanRenderer::Info info;
+    int sceneDraws = 0; // the drawers' draws in the sea's two pictures, the last frame
+    int seaQuads = 0;
+    std::string uniformError; // VulkanSea::uniformError()
+};
+
+// One frame drawn and read back (a few tries: frames in flight).
+bool capture(VulkanRenderer &renderer, const std::vector<VulkanRenderer::Overlay *> &overlays,
+             std::vector<unsigned char> &rgba, std::string &error)
+{
+    if (!renderer.captureNext())
+    {
+        error = "the swapchain's pictures cannot be copied from";
+        return false;
+    }
+    const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    uint32_t width = 0, height = 0;
+    for (int i = 0; i < 5; ++i)
+    {
+        if (!renderer.drawFrame(black, error, VulkanRenderer::Workload(), overlays))
+            return false;
+        if (renderer.captured(rgba, width, height))
+        {
+            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
+                return true;
+            error = "the Vulkan picture is " + std::to_string(width) + "x" + std::to_string(height);
+            return false;
+        }
+    }
+    error = "no frame was read back";
+    return false;
+}
+
+// Vulkan: the sun's maps, then the sea's pictures with the island and the
+// ride in them, the sea and the last pass, each hour read back.
+bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
+                std::vector<unsigned char> (&shots)[kShots], VulkanRun &run, std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    GLFWwindow *window =
+        glfwCreateWindow(kWidth, kHeight, "SeaParityCheck Vulkan", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no Vulkan window";
+        return false;
+    }
+    bool ok = false;
+    {
+        VulkanRenderer renderer;
+        VulkanSun sun;
+        VulkanTerrain terrain;
+        VulkanRide ride;
+        VulkanSea sea;
+        TrackMesh mesh;
+        mesh.update(track, kSpline);
+        if (renderer.start(window, error) && sun.start(renderer, error) &&
+            terrain.start(renderer, error, &sun) && ride.start(renderer, error, &sun) &&
+            sea.start(renderer, sun, error) && terrain.upload(chunks, error) &&
+            ride.setTrack(mesh, error))
+        {
+            ok = true;
+            sun.setCasters({&terrain, &ride});
+            sea.setDrawers({&terrain, &ride});
+            std::vector<TrainModel::Part> parts;
+            TrainModel::parts(track, kSpline, kSeconds, parts);
+            ride.setTrain(parts);
+            const Camera cam = camera();
+            terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+            ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+            const float level = OceanWorld::waterLevel();
+            for (int shot = 0; shot < kShots && ok; ++shot)
+            {
+                // as renderAdvancedFrame() fills the frame with Water on
+                LightingFrame frame = lightingFrame(track, kHours[shot]);
+                frame.waterLevel = level;
+                frame.cameraUnderwater = false;
+                frame.hdr = true;
+                float invView[16];
+                invert(cam.view, invView);
+                frame.hasFocus = true;
+                for (int k = 0; k < 3; ++k)
+                    frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                sun.set(frame, cam.eye);
+                sea.set(cam.projection, cam.view, level, frame.time);
+                ok = capture(renderer, {&sun, &sea}, shots[shot], error);
+            }
+            run.sceneDraws = sea.sceneDraws();
+            run.seaQuads = sea.seaQuads();
+            run.uniformError = sea.uniformError();
+        }
+        sea.stop();
+        ride.stop();
+        terrain.stop();
+        sun.stop();
+        renderer.stop();
+        run.info = renderer.info();
+    }
+    glfwDestroyWindow(window);
+    return ok;
+}
+
+// The six shader files are what SeaGlsl::port() makes today; with
+// --write-shaders they are written again first.
+void checkShaders(bool write)
+{
+    for (const SeaGlsl::ShaderFile &file : SeaGlsl::shaderFiles())
+    {
+        if (write)
+            std::ofstream(file.path, std::ios::binary) << file.text;
+        const bool same = !file.text.empty() && readFile(file.path) == file.text;
+        char what[160];
+        std::snprintf(what, sizeof(what),
+                      "%s is what SeaGlsl::port() makes (else: SeaParityCheck --write-shaders)",
+                      file.path);
+        expect(same, what);
+    }
+}
+
+// sun.frag carries UnderwaterOptics.h's GLSL as it is (the caustics).
+void checkOptics()
+{
+    const std::string frag = readFile("src/shaders/sun.frag");
+    for (const char *part : {kOceanWavesGlsl, kUnderwaterOpticsGlsl})
+    {
+        std::string glsl = part;
+        glsl.erase(0, glsl.find_first_not_of('\n'));
+        if (frag.empty() || frag.find(glsl) == std::string::npos)
+        {
+            expect(false, "sun.frag has UnderwaterOptics.h's GLSL as it is (copy it again)");
+            return;
+        }
+    }
+    expect(true, "sun.frag has UnderwaterOptics.h's GLSL as it is");
+}
+// The uniform blocks SeaGlsl::port() lays out, against std140 worked out
+// again here, one member after another: a scalar on 4 bytes, vec2 on 8,
+// vec3 and vec4 on 16 (a float may follow a vec3 in its last 4 bytes), a
+// mat4 as four vec4, an array's elements each on 16. No card needed.
+void checkLayout()
+{
+    struct Rule
+    {
+        const char *type;
+        uint32_t align, size;
+    };
+    const Rule rules[] = {{"float", 4, 4},  {"int", 4, 4},    {"bool", 4, 4},  {"vec2", 8, 8},
+                          {"vec3", 16, 12}, {"vec4", 16, 16}, {"mat4", 16, 64}};
+    const SeaGlsl::Program programs[] = {SeaGlsl::Program::Sky, SeaGlsl::Program::Water,
+                                         SeaGlsl::Program::Tonemap};
+    const uint32_t sizes[] = {160, 832, 48}; // the blocks' sizes as the shaders have them
+    bool vec3ThenFloat = false, array = false;
+    for (int p = 0; p < 3; ++p)
+    {
+        const SeaGlsl::Port port = SeaGlsl::port(programs[p]);
+        std::string wrong = port.error;
+        uint32_t at = 0;
+        std::string last;
+        for (const SeaGlsl::Member &m : port.block)
+        {
+            const Rule *rule = nullptr;
+            for (const Rule &r : rules)
+                if (m.type == r.type)
+                    rule = &r;
+            if (!rule || m.count < 1)
+            {
+                wrong = m.name + ": no std140 rule for " + m.type;
+                break;
+            }
+            uint32_t align = rule->align, size = rule->size;
+            if (m.count > 1)
+            {
+                align = 16;
+                size = (size + 15u) / 16u * 16u * static_cast<uint32_t>(m.count);
+                array = true;
+            }
+            at = (at + align - 1u) / align * align;
+            if (m.offset != at)
+            {
+                wrong = m.name + " at " + std::to_string(m.offset) + ", std140 has " +
+                        std::to_string(at);
+                break;
+            }
+            vec3ThenFloat = vec3ThenFloat || (last == "vec3" && m.type == "float");
+            last = m.count > 1 ? std::string() : m.type;
+            at += size;
+        }
+        if (wrong.empty() && port.blockSize != sizes[p])
+            wrong = "the block is " + std::to_string(port.blockSize) + " bytes, not " +
+                    std::to_string(sizes[p]);
+        if (!wrong.empty())
+            std::printf("program %d: %s\n", p, wrong.c_str());
+        expect(wrong.empty(), "SeaGlsl::port() lays the uniforms out as std140 does");
+    }
+    expect(vec3ThenFloat && array,
+           "... with a float after a vec3 and an array among them (so both rules were tried)");
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    bool require = false, requireValidation = false, writeShaders = false;
+    std::string save;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--require") == 0)
+            require = true;
+        else if (std::strcmp(argv[i], "--require-validation") == 0)
+            requireValidation = true;
+        else if (std::strcmp(argv[i], "--write-shaders") == 0)
+            writeShaders = true;
+        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            save = argv[++i];
+    }
+    auto skip = [&](const std::string &why) {
+        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
+        return require || failures > 0 ? 1 : 0;
+    };
+
+    checkShaders(writeShaders);
+    checkOptics();
+    checkLayout();
+
+    const CTrack track = loopTrack();
+    if (volkInitialize() != VK_SUCCESS)
+        return skip("no Vulkan loader");
+    const VulkanProbe::Report probe = VulkanProbe::probe();
+    if (probe.chosen < 0)
+        return skip(probe.error);
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+    if (!glfwInit())
+        return skip("no window system (GLFW)");
+    std::vector<LandWorld::PackedChunk> chunks;
+    {
+        LandWorld world;
+        while (!world.takePacked(true, 1.0f, chunks))
+        {
+        }
+    }
+
+    std::vector<unsigned char> opengl[kShots], vk[kShots];
+    std::string error;
+    std::string glRenderer;
+    const bool glDrew = drawOpenGL(track, chunks, opengl, glRenderer, error);
+    if (!glDrew)
+        std::printf("OpenGL: %s\n", error.c_str());
+    VulkanRun run;
+    error.clear();
+    const bool vkDrew = drawVulkan(track, chunks, vk, run, error);
+    if (!vkDrew)
+        std::printf("Vulkan: %s\n", error.c_str());
+    glfwTerminate();
+    expect(glDrew, "OpenGL drew the sea, the island and the ride");
+    expect(vkDrew, "Vulkan drew them");
+    std::printf("Vulkan on %s, %s, validation %s; %d draws into the sea's two pictures, %d quads "
+                "of sea\n",
+                run.info.gpu.c_str(), run.info.format.c_str(),
+                run.info.validation ? "on" : "not installed", run.sceneDraws, run.seaQuads);
+    if (requireValidation)
+        expect(run.info.validation, "the validation layer was on");
+    if (run.info.validation)
+        expect(run.info.validationErrors == 0, "the validation layer found no errors");
+    if (vkDrew)
+    {
+        expect(run.sceneDraws > 0 && run.seaQuads > 0, "the scene and the sea were drawn");
+        if (!run.uniformError.empty())
+            std::printf("uniform: %s\n", run.uniformError.c_str());
+        expect(run.uniformError.empty(),
+               "every uniform VulkanSea writes is in its block, with the right number of values");
+    }
+
+    const int total = kWidth * kHeight;
+    // On one card (or both in software) 1% of the pixels may differ; when
+    // the two APIs picked cards of different makers (a laptop with two
+    // cards, NVIDIA's Vulkan against radeonsi's OpenGL) their rounding
+    // differs everywhere, so 2%.
+    const bool twoCards = vkDrew && glDrew && maker(glRenderer) != maker(run.info.gpu);
+    const int percent = twoCards ? 2 : 1;
+    if (twoCards)
+        std::printf("OpenGL drew on %s, Vulkan on %s: two cards, up to %d%% may differ\n",
+                    glRenderer.c_str(), run.info.gpu.c_str(), percent);
+    for (int shot = 0; shot < kShots; ++shot)
+    {
+        const std::string n = std::to_string(shot);
+        if (!save.empty() && !opengl[shot].empty())
+            savePpm(save + "-opengl-" + n + ".ppm", opengl[shot]);
+        if (!save.empty() && !vk[shot].empty())
+            savePpm(save + "-vulkan-" + n + ".ppm", vk[shot]);
+        if (!glDrew || !vkDrew)
+            continue;
+        int most = 0;
+        const int different = differing(opengl[shot], vk[shot], 2, most);
+        std::printf("%.0f:00: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most "
+                    "%d)\n",
+                    kHours[shot], different, total, most);
+        char what[96];
+        std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same sky and sea",
+                      kHours[shot]);
+        expect(different * 100 <= total * percent, what);
+    }
+
+    std::printf("%s\n", failures == 0 ? "SeaParityCheck passed" : "SeaParityCheck FAILED");
+    return failures == 0 ? 0 : 1;
+}

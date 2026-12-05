@@ -119,7 +119,7 @@ bool VulkanTerrain::makeLayouts(std::string &error)
     }
 
     const uint32_t textures = static_cast<uint32_t>(m_textures.size());
-    const uint32_t frames = VulkanRenderer::kMaxFramesInFlight;
+    const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses;
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, textures}};
     VkDescriptorPoolCreateInfo pool{};
@@ -136,8 +136,10 @@ bool VulkanTerrain::makeLayouts(std::string &error)
 
     // One uniform buffer for each frame in flight, kept mapped: record()
     // writes frame N+1's while the card may still read frame N's (step 3).
-    for (FrameBuffer &buffer : m_frames)
+    // (Step 8a: and for each pass, the sea's having cameras of their own.)
+    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
     {
+        FrameBuffer &buffer = m_frames[i / VulkanSun::kPasses][i % VulkanSun::kPasses];
         if (!m_renderer->makeBuffer(sizeof(FrameData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -271,6 +273,21 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
     return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error);
+}
+
+// Step 8a: the sun's pipeline drawing into the sea's HDR pictures.
+bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error)
+{
+    m_hdrFormat = colorFormat;
+    PipelineSetup setup = blockVertices();
+    setup.vertexCode = SpirV::blocksSunVert;
+    setup.vertexBytes = sizeof(SpirV::blocksSunVert);
+    setup.fragmentCode = SpirV::sunFrag;
+    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    setup.layout = m_layout;
+    setup.colorFormat = colorFormat;
+    setup.depthFormat = depthFormat;
+    return VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error);
 }
 
 // Depth alone, into the sun's maps: OpenGL's shadow pass, with its
@@ -412,14 +429,48 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
         return;
 
     // This frame in flight's uniform buffer: its fence was waited for.
-    FrameBuffer &data = m_frames[frame];
-    std::memcpy(data.mapped, &m_next, sizeof(m_next));
+    std::memcpy(m_frames[frame][VulkanSun::kMainPass].mapped, &m_next, sizeof(m_next));
+    begin(commands, frame, VulkanSun::kMainPass, sunLit ? m_sunPipeline : m_pipeline, sunLit,
+          extent);
+    drawChunks(commands, m_glViewProjection);
+}
 
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      sunLit ? m_sunPipeline : m_pipeline);
+// Step 8a: into one of the sea's pictures, lit by the sun, with the pass's
+// camera: its clip space is OpenGL's turned to Vulkan's depth but not
+// turned over (the sea's pictures keep OpenGL's rows, see VulkanSea).
+int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
+                               const VulkanSea::ScenePass &pass)
+{
+    if (pass.first)
+        m_drawCalls = 0; // the frame's first picture (no reflection under the water)
+    if (!m_sun || !m_sun->on() || m_vertexBuffer == VK_NULL_HANDLE || m_layout == VK_NULL_HANDLE)
+        return 0;
+    if (pass.colorFormat != m_hdrFormat)
+    {
+        if (m_hdrPipeline != VK_NULL_HANDLE)
+            m_renderer->waitIdle();
+        destroyPipeline(m_device, m_hdrPipeline);
+        std::string error;
+        makeHdrPipeline(pass.colorFormat, pass.depthFormat, error);
+    }
+    if (m_hdrPipeline == VK_NULL_HANDLE)
+        return 0;
+    FrameData data = m_next;
+    std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
+    std::memcpy(m_frames[frame][pass.pass].mapped, &data, sizeof(data));
+    const int before = m_drawCalls;
+    begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent);
+    drawChunks(commands, pass.glClip);
+    return m_drawCalls - before;
+}
+
+void VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline,
+                          bool sunLit, VkExtent2D extent)
+{
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     if (sunLit)
     {
-        const VkDescriptorSet sunSet = m_sun->set(frame);
+        const VkDescriptorSet sunSet = m_sun->set(frame, pass);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 2, 1, &sunSet,
                                 0, nullptr);
     }
@@ -429,19 +480,22 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     vkCmdSetViewport(commands, 0, 1, &viewport);
     VkRect2D scissor{{0, 0}, extent};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &data.set, 0,
-                            nullptr);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
+                            &m_frames[frame][pass].set, 0, nullptr);
     const VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &m_vertexBuffer, &offset);
     vkCmdBindIndexBuffer(commands, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+}
 
+void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
+{
     // The chunks in view (LandWorld::draw's test), the blocks and then the
     // plants, as OpenGL draws them. Within each, the draws sorted by
     // texture, then by first vertex: chunk order within a texture (the
     // chunks lie in the buffer in their order), as BlockMesh::Arena::draw
     // sorts them, so each texture is bound once. std::sort with that tie
     // break gives stable_sort's order without its scratch memory.
-    const Frustum view(m_glViewProjection);
+    const Frustum view(glClip);
     m_visible.clear();
     for (const Chunk &chunk : m_chunks)
         if (view.sees(chunk.lo, chunk.hi))
@@ -527,10 +581,12 @@ void VulkanTerrain::stop()
     destroyPipeline(m_device, m_pipeline);
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_shadowPipeline);
+    destroyPipeline(m_device, m_hdrPipeline);
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
-    for (FrameBuffer &buffer : m_frames)
+    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
     {
+        FrameBuffer &buffer = m_frames[i / VulkanSun::kPasses][i % VulkanSun::kPasses];
         if (buffer.buffer != VK_NULL_HANDLE)
             vkDestroyBuffer(m_device, buffer.buffer, nullptr);
         if (buffer.memory != VK_NULL_HANDLE)
@@ -551,7 +607,7 @@ void VulkanTerrain::stop()
         destroyImage(m_device, texture.image);
     }
     m_textures.clear();
-    m_pipelineFormat = VK_FORMAT_UNDEFINED;
+    m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;
     m_textureLayout = m_frameLayout = VK_NULL_HANDLE;
