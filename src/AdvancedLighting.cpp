@@ -273,11 +273,13 @@ void main()
     vec3 sun = uLightColor * shadow;
     vec3 skyAmbient = uSkyAmbient * vExtra.w;
     vec3 groundAmbient = uGroundAmbient * vExtra.w;
+    vec3 waterFill = vec3(0.0);
     if (vWorldPos.y < uWaterLevel) {
         // Under water sunlight bends steeper (Snell), loses red first and
         // focuses into moving coloured caustics. Transition softly near the
         // surface, tone caustics down on vertical walls so they do not stretch
-        // like a planar texture, and gate by sky light so deep caves stay dark.
+        // like a planar texture, and gate by sky light so caves stay dim (a
+        // faint blue glow only, below).
         float depth = uWaterLevel - vWorldPos.y;
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
@@ -311,9 +313,12 @@ void main()
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         // the water scatters some sunlight into the shadows: under water a
-        // shadow is soft and blue, not black
-        skyAmbient += uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) * submerge *
-                      uDaylight * skyOpen * 0.22;
+        // shadow is soft and blue, not black. A bluer share of the sun's
+        // light, on the faces turned to it, as much as the sky above reaches
+        // (as ambient light it lit faces turned away from the sun, and the
+        // undersides of arches, more in shadow than out of it)
+        waterFill = uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) *
+                    vec3(0.62, 0.92, 1.25) * submerge * uDaylight * vExtra.w * 0.3;
         // and a faint blue glow reaches into the tunnels under the sea bed,
         // so their walls can still be made out (with only the crystals and
         // the headlight they were black)
@@ -336,7 +341,7 @@ void main()
     float oppSun = 0.5 + 0.5 * dot(n, -lightVec);
     ambient += uLightColor * vec3(0.042, 0.038, 0.026) * bounce * (0.4 + 0.6 * oppSun);
 
-    vec3 color = albedo * ambient;
+    vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
     color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * sun;
     if (foliage) {
