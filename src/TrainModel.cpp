@@ -9,6 +9,7 @@
 *************************************************************************/
 #include "TrainModel.h"
 
+#include "MatrixMath.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
@@ -65,12 +66,7 @@ const float kRideLight = 0.12f;
 // ---------------------------------------------------------------------
 // Pictures
 // ---------------------------------------------------------------------
-// A picture as drawn or read, RGBA, row 0 at the top.
-struct Picture
-{
-    int width = 0, height = 0;
-    std::vector<unsigned char> rgba;
-};
+using TrainModel::Picture;
 
 Picture blankPicture(int width, int height)
 {
@@ -242,19 +238,24 @@ const char *const kSkinNames[] = {
     "player/wide/noor",        "player/wide/sunny", "player/wide/zuri"};
 const int kSkinNameCount = 9;
 
+static_assert(kCarts == TrainModel::kSkinPictures, "a skin for each rider");
+
+// The pictures (made without OpenGL) and their OpenGL textures, by the
+// numbers TrainModel.h gives them.
 struct Textures
 {
     std::shared_ptr<const TexturePack::Pack> pack;
-    bool stale = true;
-    unsigned int skins[kCarts] = {};
+    bool stale = true; // the pictures must be made (again)
+    std::vector<Picture> pictures;
     int skinRows[kCarts] = {}; // 64, or 32 for an old skin
-    unsigned int cart = 0;
-    unsigned int furnace[3] = {}; // front, side, top
+    bool uploaded = false;     // the textures hold the pictures
+    unsigned int ids[TrainModel::kPictureCount] = {};
 } gTextures;
 
-void uploadTextures()
+void makePictures()
 {
     Textures &t = gTextures;
+    t.pictures.assign(TrainModel::kPictureCount, Picture());
     // the pack's player skins, in turn, each rider a different one;
     // without them the built-in ones
     std::vector<Picture> packSkins;
@@ -269,14 +270,14 @@ void uploadTextures()
     {
         const Picture p = packSkins.empty() ? builtinSkin(k)
                                             : packSkins[static_cast<size_t>(k) % packSkins.size()];
-        t.skins[k] = uploadPicture(t.skins[k], p);
         t.skinRows[k] = p.height * 64 / p.width;
+        t.pictures[static_cast<size_t>(k)] = p;
     }
     Picture cart;
     if (!t.pack || !t.pack->entityPicture("minecart/minecart|minecart", cartFits, cart.width,
                                           cart.height, cart.rgba))
         cart = builtinMinecart();
-    t.cart = uploadPicture(t.cart, cart);
+    t.pictures[TrainModel::kCartPicture] = cart;
     const char *const faces[3] = {"furnace_front_on|furnace_front_lit|furnace_front",
                                   "furnace_side", "furnace_top"};
     for (int f = 0; f < 3; ++f)
@@ -290,20 +291,26 @@ void uploadTextures()
         }
         else
             p = builtinFurnace(f);
-        t.furnace[f] = uploadPicture(t.furnace[f], p);
+        t.pictures[static_cast<size_t>(TrainModel::kFurnacePicture + f)] = p;
     }
     t.stale = false;
+    t.uploaded = false;
+}
+
+void uploadTextures()
+{
+    Textures &t = gTextures;
+    if (t.stale)
+        makePictures();
+    for (int k = 0; k < TrainModel::kPictureCount; ++k)
+        t.ids[k] = uploadPicture(t.ids[k], t.pictures[static_cast<size_t>(k)]);
+    t.uploaded = true;
 }
 
 // ---------------------------------------------------------------------
 // Static geometry in a single vertex buffer
 // ---------------------------------------------------------------------
-struct TrainVertex
-{
-    float position[3] = {};
-    float normal[3] = {};
-    float texCoord[2] = {};
-};
+using TrainVertex = TrainModel::Vertex;
 
 struct MeshRange
 {
@@ -728,48 +735,68 @@ struct Pose
     float headPitch; // and tilted up (negative) or down
 };
 
+// A part (TrainModel::Part) for a range of the mesh, unless it is empty.
+void addPart(std::vector<TrainModel::Part> &out, const MeshRange &range, int picture,
+             const float model[16], bool cutout = false)
+{
+    if (range.count <= 0)
+        return;
+    TrainModel::Part part;
+    part.first = range.first;
+    part.count = range.count;
+    part.picture = picture;
+    part.cutout = cutout;
+    part.warm = kRideLight;
+    for (int k = 0; k < 16; ++k)
+        part.model[k] = model[k];
+    out.push_back(part);
+}
+
 // A player as a block game draws one, sitting in a minecart: the head 8
 // pixels square, the body 8 x 12 x 4, each arm and leg 4 x 12 x 4, with the
 // skin's outer layer (hair, hats, sleeves) a little bigger round them; the
 // legs forward and a little apart as a rider's are. The hips are at the
-// origin. The upper body turns about the hips, the head about the neck,
-// the arms about the shoulders.
-void drawRider(int who, const Pose &pose)
+// origin of `hips`. The upper body turns about the hips, the head about the
+// neck, the arms about the shoulders: each part's matrix is the one it
+// hangs from times its own turn, as glPushMatrix / glRotatef built them
+// before (MatrixMath's translate and rotate do the same sums).
+void addRider(std::vector<TrainModel::Part> &out, int who, const Pose &pose, const float hips[16])
 {
     const RiderRanges &r = gMesh.rider[gTextures.skinRows[who] > 32 ? 0 : 1];
-    bind(gTextures.skins[who]);
-    colour(255, 255, 255);
     // legs: forward, splayed a little (fixed transforms baked into the mesh)
-    drawRange(r.legsInner);
-    drawOuterRange(r.legsOuter);
+    addPart(out, r.legsInner, who, hips);
+    addPart(out, r.legsOuter, who, hips, true);
 
-    glPushMatrix();
-    glRotatef(pose.lean, 0.0f, 0.0f, -1.0f);
-    glRotatef(pose.pitch, 1.0f, 0.0f, 0.0f);
-    // body
-    drawRange(r.bodyInner);
-    drawOuterRange(r.bodyOuter);
-    // head
-    glPushMatrix();
-    glTranslatef(0.0f, 12.0f * kPx, 0.0f);
-    glRotatef(pose.headYaw, 0.0f, 1.0f, 0.0f);
-    glRotatef(pose.headPitch, 1.0f, 0.0f, 0.0f);
-    drawRange(r.headInner);
-    drawOuterRange(r.headOuter);
-    glPopMatrix();
+    float body[16];
+    for (int k = 0; k < 16; ++k)
+        body[k] = hips[k];
+    rotate(body, pose.lean, 0.0f, 0.0f, -1.0f);
+    rotate(body, pose.pitch, 1.0f, 0.0f, 0.0f);
+    addPart(out, r.bodyInner, who, body);
+    addPart(out, r.bodyOuter, who, body, true);
+
+    float head[16];
+    for (int k = 0; k < 16; ++k)
+        head[k] = body[k];
+    translate(head, 0.0f, 12.0f * kPx, 0.0f);
+    rotate(head, pose.headYaw, 0.0f, 1.0f, 0.0f);
+    rotate(head, pose.headPitch, 1.0f, 0.0f, 0.0f);
+    addPart(out, r.headInner, who, head);
+    addPart(out, r.headOuter, who, head, true);
+
     // arms, about the shoulders
     for (int k = 0; k < 2; ++k)
     {
         const float s = k == 0 ? -1.0f : 1.0f;
-        glPushMatrix();
-        glTranslatef(5.0f * s * kPx, 10.0f * kPx, 0.0f);
-        glRotatef(pose.spread[k] * s, 0.0f, 0.0f, 1.0f);
-        glRotatef(-pose.arm[k], 1.0f, 0.0f, 0.0f);
-        drawRange(r.armInner[k]);
-        drawOuterRange(r.armOuter[k]);
-        glPopMatrix();
+        float arm[16];
+        for (int i = 0; i < 16; ++i)
+            arm[i] = body[i];
+        translate(arm, 5.0f * s * kPx, 10.0f * kPx, 0.0f);
+        rotate(arm, pose.spread[k] * s, 0.0f, 0.0f, 1.0f);
+        rotate(arm, -pose.arm[k], 1.0f, 0.0f, 0.0f);
+        addPart(out, r.armInner[k], who, arm);
+        addPart(out, r.armOuter[k], who, arm, true);
     }
-    glPopMatrix();
 }
 
 // How a cart's rider sits, from the track under it: climb is the slope it
@@ -810,34 +837,38 @@ Pose poseFor(int who, float climb, float turn, float time)
 // ---------------------------------------------------------------------
 // The carts
 // ---------------------------------------------------------------------
-void drawMinecart()
+// A cart, the coupling to the one behind (a short dark bar) unless it is
+// the last, and in it the furnace (the first) or a rider.
+void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::CarPlacement &place,
+                float time)
 {
-    bind(gTextures.cart);
-    colour(255, 255, 255);
-    drawRange(gMesh.minecart);
-}
-
-// The furnace inside the leading cart, as in a furnace minecart: a block
-// three quarters the size, its lit front looking ahead and glowing.
-void drawFurnace()
-{
-    colour(255, 255, 255);
-    bind(gTextures.furnace[1]);
-    drawRange(gMesh.furnaceSides);
-    bind(gTextures.furnace[2]);
-    drawRange(gMesh.furnaceTop);
-    bind(gTextures.furnace[0]);
-    glow(0.9f);
-    drawRange(gMesh.furnaceFront);
-    glow(0.0f, kRideLight);
-}
-
-// The coupling to the cart behind: a short dark bar between them.
-void drawCoupling()
-{
-    bind(0);
-    colour(50, 50, 56);
-    drawRange(gMesh.coupling);
+    addPart(out, gMesh.minecart, TrainModel::kCartPicture, place.frame);
+    if (car < kVehicles - 1)
+    {
+        addPart(out, gMesh.coupling, -1, place.frame);
+        unsigned char *c = out.back().colour;
+        c[0] = 50;
+        c[1] = 50;
+        c[2] = 56;
+    }
+    if (car == 0)
+    {
+        // The furnace inside the leading cart, as in a furnace minecart: a
+        // block three quarters the size, its lit front looking ahead and
+        // glowing.
+        addPart(out, gMesh.furnaceSides, TrainModel::kFurnacePicture + 1, place.frame);
+        addPart(out, gMesh.furnaceTop, TrainModel::kFurnacePicture + 2, place.frame);
+        addPart(out, gMesh.furnaceFront, TrainModel::kFurnacePicture, place.frame);
+        out.back().glow = 0.9f;
+        out.back().warm = 0.0f; // (its own fire, not the lantern's light)
+        return;
+    }
+    // sitting on the floor, a little back so the legs fit
+    float hips[16];
+    for (int k = 0; k < 16; ++k)
+        hips[k] = place.frame[k];
+    translate(hips, 0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
+    addRider(out, car - 1, poseFor(car - 1, place.climb, place.turn, time), hips);
 }
 
 // The track parameter `distance` further back along the track from u.
@@ -969,6 +1000,38 @@ void TrainModel::vehiclePositions(const CTrack &track, TrackSplineType splineTyp
     }
 }
 
+bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, float centre[3],
+                              float &radius, uint64_t &key)
+{
+    std::vector<float> cars;
+    vehiclePositions(track, splineType, cars);
+    if (cars.empty())
+        return false;
+    float lo[3] = {cars[0], cars[1], cars[2]}, hi[3] = {cars[0], cars[1], cars[2]};
+    for (size_t i = 0; i + 2 < cars.size(); i += 3)
+        for (int k = 0; k < 3; ++k)
+        {
+            lo[k] = fminf(lo[k], cars[i + k]);
+            hi[k] = fmaxf(hi[k], cars[i + k]);
+        }
+    float half = 0.0f;
+    for (int k = 0; k < 3; ++k)
+    {
+        centre[k] = 0.5f * (lo[k] + hi[k]);
+        half += 0.25f * (hi[k] - lo[k]) * (hi[k] - lo[k]);
+    }
+    // (each cart reaches a few units round its wheels, riders above)
+    radius = sqrtf(half) + riderTop() + 3.0f;
+    key = 14695981039346656037ull; // FNV-1a over the cars' positions
+    const unsigned char *bytes = reinterpret_cast<const unsigned char *>(cars.data());
+    for (size_t i = 0; i < cars.size() * sizeof(float); ++i)
+    {
+        key ^= bytes[i];
+        key *= 1099511628211ull;
+    }
+    return true;
+}
+
 float TrainModel::parameterBehind(const CTrack &track, float u, float distance,
                                   TrackSplineType splineType)
 {
@@ -991,15 +1054,43 @@ void TrainModel::releaseTextures()
     gMesh.bufferStale = true;
 }
 
-void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time)
+const std::vector<TrainModel::Vertex> &TrainModel::vertices()
 {
+    ensureMesh();
+    return gMesh.vertices;
+}
+
+const std::vector<TrainModel::Picture> &TrainModel::pictures()
+{
+    if (gTextures.stale)
+        makePictures();
+    return gTextures.pictures;
+}
+
+void TrainModel::parts(const CTrack &track, TrackSplineType splineType, float time,
+                       std::vector<Part> &out)
+{
+    out.clear();
     if (track.points.size() < 4)
         return;
     gPlacement.update(track, splineType);
     if (!gPlacement.valid)
         return;
-    gShadowPass = shadowPass;
+    ensureMesh();
     if (gTextures.stale)
+        makePictures(); // which layout each rider's skin wants
+    for (int car = 0; car < kVehicles; ++car)
+        addVehicle(out, car, gPlacement.cars[car], time);
+}
+
+void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time)
+{
+    static std::vector<Part> list; // kept, so its memory is too
+    parts(track, splineType, time, list);
+    if (list.empty())
+        return;
+    gShadowPass = shadowPass;
+    if (!gTextures.uploaded || gTextures.stale)
         uploadTextures();
     GLint program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &program);
@@ -1012,27 +1103,20 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
         glEnable(GL_TEXTURE_2D);
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     }
-    glow(0.0f, kRideLight);
     if (bindMesh())
     {
-        for (int car = 0; car < kVehicles; ++car)
+        for (const Part &part : list)
         {
-            const CarPlacement &place = gPlacement.cars[car];
+            bind(part.picture < 0 ? 0 : gTextures.ids[part.picture]);
+            colour(part.colour[0], part.colour[1], part.colour[2]);
+            glow(part.glow, part.warm);
             glPushMatrix();
-            glMultMatrixf(place.frame);
-            drawMinecart();
-            if (car < kVehicles - 1)
-                drawCoupling();
-            if (car == 0)
-                drawFurnace();
+            glMultMatrixf(part.model);
+            const MeshRange range{part.first, part.count};
+            if (part.cutout)
+                drawOuterRange(range);
             else
-            {
-                glPushMatrix();
-                // sitting on the floor, a little back so the legs fit
-                glTranslatef(0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
-                drawRider(car - 1, poseFor(car - 1, place.climb, place.turn, time));
-                glPopMatrix();
-            }
+                drawRange(range);
             glPopMatrix();
         }
         if (gMesh.buffer != 0)

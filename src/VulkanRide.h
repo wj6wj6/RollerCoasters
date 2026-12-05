@@ -1,0 +1,149 @@
+/************************************************************************
+     File:        VulkanRide.h
+
+     Comment:     Step 6 of the move to Vulkan (docs/adr/0022): the track
+                  (sleepers, plates, rails) and the train (carts, furnace,
+                  riders) drawn with Vulkan, from the same data OpenGL
+                  draws them from (TrackMesh, TrainModel::parts) and lit
+                  with the same sums (BlockMesh::Lights) as OpenGL lights
+                  them with Lighting off. What it adds to step 5's:
+
+                    push constants   each part of the train (a cart, a
+                                     rider's arm) brings its own matrix and
+                                     colour, 96 bytes recorded straight
+                                     into the command buffer: moving the
+                                     train changes no buffer at all
+                    shared vertices  the train's shapes go onto the card
+                                     once; every cart and rider draws a
+                                     range of them with its own matrix
+                    a changing mesh  the track's mesh is uploaded again when
+                                     it changes (a control point moved),
+                                     after the card is done with the old one
+                    triangles        the rails' GL_QUAD_STRIP and the
+                                     sleepers' GL_QUADS as one index list
+                                     (TrackMesh::triangles)
+
+                  Use: start() after VulkanRenderer::start(); setTrack()
+                  when the track's mesh changes; set() and setTrain() each
+                  frame; pass it to drawFrame() after the terrain; stop()
+                  before VulkanRenderer::stop(). Texture packs are a
+                  later step.
+
+                  Step 7: given the sun (VulkanSun), lit by it at each
+                  pixel (modelsSun.vert, sun.frag; the furnace glows), and
+                  drawn into its shadow maps (recordShadow).
+
+*************************************************************************/
+#pragma once
+
+#include "BlockMesh.h"
+#include "TrackRenderer.H"
+#include "TrainModel.h"
+#include "VulkanRenderer.h"
+#include "VulkanResources.h"
+#include "VulkanSun.h"
+
+#include <string>
+#include <vector>
+
+class VulkanRide : public VulkanRenderer::Overlay, public VulkanSun::Caster
+{
+  public:
+    VulkanRide() = default;
+    ~VulkanRide();
+    VulkanRide(const VulkanRide &) = delete;
+    VulkanRide &operator=(const VulkanRide &) = delete;
+
+    // The pictures (the track's built-in wood and iron, the train's),
+    // the layouts, the pipeline and the train's shapes. With the sun (step
+    // 7, started first): also lit by it while it is on, and casting
+    // shadows into its maps.
+    bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr);
+    // The track's mesh onto the card, replacing the one before (waits for
+    // the card to finish with it). An empty mesh: no track.
+    bool setTrack(const TrackMesh &mesh, std::string &error);
+    bool hasTrack() const
+    {
+        return m_trackIndices > 0;
+    }
+    // The train's parts for the next frame (TrainModel::parts); empty: no train.
+    void setTrain(const std::vector<TrainModel::Part> &parts);
+    // The next frame's camera, as OpenGL's matrices give it (projection x
+    // view), and the lights.
+    void set(const float glViewProjection[16], const BlockMesh::Lights &lights);
+    void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override;
+    // The track's and the train's depth into one of the sun's shadow maps.
+    int recordShadow(VkCommandBuffer commands, int frame,
+                     const VulkanSun::ShadowPass &pass) override;
+    // Lets everything go (waits for the card first). Safe to call twice.
+    void stop();
+
+    // For the checks and the preview's numbers: the last record()'s.
+    int drawCalls() const
+    {
+        return m_drawCalls;
+    }
+
+  private:
+    bool makeTextures(std::string &error);
+    bool makeLayouts(std::string &error);
+    bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
+    bool makeShadowPipeline(std::string &error);
+    bool makeTrain(std::string &error);
+    void dropTrack();
+
+    // models.vert's push constants: 64 + 16 + 16 bytes, under the 128
+    // every Vulkan card takes.
+    struct PartConstants
+    {
+        float model[16];
+        float colour[4];
+        float options[4]; // x: see-through layer; y: glow, z: warm light (the sun's shader)
+    };
+    struct FrameBuffer
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+        VkDescriptorSet set = VK_NULL_HANDLE; // set 0: this buffer
+    };
+    struct Texture
+    {
+        VulkanResources::Image image;
+        VkDescriptorSet set = VK_NULL_HANDLE; // set 1: this image and its sampler
+    };
+    // m_textures' order: a white one (a part with no picture), the wood,
+    // the iron, then TrainModel::pictures().
+    static const int kWhite = 0, kWood = 1, kIron = 2, kTrainPictures = 3;
+
+    VulkanRenderer *m_renderer = nullptr;
+    VkDevice m_device = VK_NULL_HANDLE;
+
+    std::vector<Texture> m_textures;
+    VkSampler m_repeat = VK_NULL_HANDLE; // the track's: wrapping, mip levels
+    VkSampler m_clamp = VK_NULL_HANDLE;  // the train's: one level, clamped
+
+    VkDescriptorSetLayout m_frameLayout = VK_NULL_HANDLE;   // set 0
+    VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
+    VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
+    VkPipelineLayout m_layout = VK_NULL_HANDLE;
+    VkPipeline m_pipeline = VK_NULL_HANDLE;       // the fixed lights (models.*)
+    VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (modelsSun.vert, sun.frag)
+    VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowModels.vert)
+    VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
+    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+    VulkanSun *m_sun = nullptr;
+
+    // the track: its vertices and triangles, wood first
+    VkBuffer m_trackVertices = VK_NULL_HANDLE, m_trackIndexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_trackVertexMemory = VK_NULL_HANDLE, m_trackIndexMemory = VK_NULL_HANDLE;
+    uint32_t m_trackIndices = 0, m_woodIndices = 0;
+    // the train: every part's shapes, and 0 1 2 0 2 3, 4 5 6 4 6 7, ...
+    VkBuffer m_trainVertices = VK_NULL_HANDLE, m_trainIndexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_trainVertexMemory = VK_NULL_HANDLE, m_trainIndexMemory = VK_NULL_HANDLE;
+    int m_longestPart = 0; // vertices; the quad indices cover this many
+
+    VulkanResources::FrameData m_next = {};
+    std::vector<TrainModel::Part> m_parts;
+    int m_drawCalls = 0;
+};

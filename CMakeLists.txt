@@ -93,6 +93,7 @@ target_include_directories(Utilities SYSTEM PUBLIC "${GLFW_DIR}/include")
 # it uses. tests/linux builds the same set from a glob.
 add_library(RollerCoastersCore STATIC
     src/AdvancedLighting.h src/AdvancedLighting.cpp
+    src/SunLight.h src/SunLight.cpp
     src/AppControl.h src/AppControl.cpp
     src/BlockMesh.h src/BlockMesh.cpp
     src/CallBacks.H src/CallBacks.cpp
@@ -135,7 +136,10 @@ add_library(RollerCoastersCore STATIC
     src/VulkanPreview.h src/VulkanPreview.cpp
     src/VulkanProbe.h src/VulkanProbe.cpp
     src/VulkanRenderer.h src/VulkanRenderer.cpp
+    src/VulkanResources.h src/VulkanResources.cpp
     src/VulkanTerrain.h src/VulkanTerrain.cpp
+    src/VulkanRide.h src/VulkanRide.cpp
+    src/VulkanSun.h src/VulkanSun.cpp
     src/WaterFlow.h src/WaterFlow.cpp
     src/WaterSurface.h src/WaterSurface.cpp
     src/WaterWaves.h src/WaterWaves.cpp
