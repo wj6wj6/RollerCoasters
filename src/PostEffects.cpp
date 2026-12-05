@@ -171,10 +171,10 @@ void main()
         vec3 tint2 = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.94, 0.82), fract(h2 * 91.7));
         col += tint2 * (star2 * tw2 * 0.52 * clearNight * horizonFade);
 
-        // Delicate flowing Aurora Borealis curtains behind the clouds.
+        // Aurora curtains behind the clouds, away from the moon.
         // (not in the twilight glow after sunset: a green band across the
         // pink sky looked wrong)
-        col += skyAurora(ray, uTime, clearNight * (1.0 - uDusk));
+        col += skyAurora(ray, uMoonDir, uTime, clearNight * (1.0 - uDusk));
     }
 
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
@@ -897,8 +897,6 @@ const char *kWaterFragmentTail = R"GLSL(
     vec3 Rworld = reflect(-V, N);
     if ((uIsland == 0 || fall < 0.5) && Rworld.y < 0.02)
         Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
-
-    // Shared atmospheric sky + clouds + sunset/moon + aurora reflection fallback.
 
     // Reflection: for the open sea, softly ripple-filtered planar reflection
     // blended smoothly into skyRefl near distorted screen borders (preventing

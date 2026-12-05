@@ -235,44 +235,72 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     return mix(col, cloudCol, alpha);
 }
 
-// Delicate, flowing Aurora Borealis curtains in clear night skies (emerald-teal
-// lower ribbons fading through aquamarine into soft violet tips). Drawn behind
-// clouds and shared by skyDomeColor() so water and puddles mirror it seamlessly.
-vec3 skyAurora(vec3 dir, float time, float clearNight)
+// Aurora curtains in clear night skies: one or two folded sheets of light
+// hanging over the far side of the sky from the moon (+z), emerald at their
+// sharp lower edge, fading through teal into violet tips. Each view ray
+// meets a sheet once: its rays depend only on where along the sheet that
+// is, so they hang straight down the sky, and it brightens where the sheet
+// is seen edge on, at its folds. A high moon washes it out. Drawn behind the
+// clouds and shared by skyDomeColor(), so water and puddles mirror it.
+float skyAuroraSheet(vec3 dir, float y, float h, float dist, float seed, float time, out float v)
+{
+    // The ray along the ground: (dir.x, dir.z) / h per unit of distance;
+    // it climbs y / h for each of them.
+    v = -1.0;
+    float dz = dir.z / h;
+    if (dz <= 0.08)
+        return 0.0;
+    float dx = dir.x / h;
+    float drift = time * 0.02;
+    // Where the ray meets the sheet z = dist + fold(x): two steps of
+    // substitution settle it closely enough.
+    float r = dist / dz;
+    float x = 0.0;
+    float fold = 0.0;
+    for (int i = 0; i < 2; ++i) {
+        x = r * dx;
+        fold = sin(x * 0.30 + seed + drift) * 0.9 +
+               sin(x * 0.83 - seed * 1.7 - drift * 1.6) * 0.35;
+        r = (dist + fold) / dz;
+    }
+    x = r * dx;
+    // Its lower edge at height 1, its tips at 1 + 2.4 (v from 0 to 1).
+    v = (r * y / h - 1.0) / 2.4;
+    if (v <= 0.0 || v >= 1.0)
+        return 0.0;
+    // (the fold's slope dz/dx there: where the sheet turns edge on)
+    float slope = cos(x * 0.30 + seed + drift) * 0.27 +
+                  cos(x * 0.83 - seed * 1.7 - drift * 1.6) * 0.29;
+    float edgeOn = clamp(abs(dz - dx * slope) / sqrt(1.0 + slope * slope), 0.25, 1.0);
+    float rays = skyNoise(vec2(x * 7.0 + seed + time * 0.05, time * 0.06)) * 0.6 +
+                 skyNoise(vec2(x * 23.0 - time * 0.09, seed + 3.7)) * 0.4;
+    rays = 0.2 + 0.8 * smoothstep(0.2, 0.85, rays);
+    float profile = smoothstep(0.0, 0.05, v) * exp(-v * 2.6);
+    float span = exp(-x * x * 0.004); // the arc fades out east and west
+    return rays * profile * span * 0.55 / edgeOn;
+}
+
+vec3 skyAurora(vec3 dir, vec3 moonDir, float time, float clearNight)
 {
     float y = dir.y;
     // (only once the sky is really dark)
     clearNight = smoothstep(0.55, 0.92, clearNight);
-    if (y <= 0.05 || clearNight <= 0.005)
+    if (y <= 0.02 || clearNight <= 0.005)
         return vec3(0.0);
-    float altMask = smoothstep(0.05, 0.26, y) * (1.0 - smoothstep(0.72, 0.98, y) * 0.45);
-    // Rays: a real aurora is a curtain of thin upright rays, brighter at its
-    // lower edge, not a smooth glowing tube. They hang straight down the
-    // sky, so they come from the bearing alone (the same at every layer of
-    // the curtain), and shimmer slowly.
-    float bearing = atan(dir.z, dir.x);
-    float rays = skyNoise(vec2(bearing * 46.0 + time * 0.05, time * 0.08)) * 0.6 +
-                 skyNoise(vec2(bearing * 130.0 - time * 0.09, 3.7)) * 0.4;
-    rays = 0.25 + 0.75 * smoothstep(0.25, 0.85, rays);
+    float h = max(length(dir.xz), 1e-3);
     vec3 accum = vec3(0.0);
-    for (int i = 0; i < 5; ++i) {
-        float h = float(i) * 0.25;
-        vec2 p = dir.xz / (y + 0.22) * (1.30 + h * 0.48);
-        float drift = time * 0.038;
-        vec2 warp = vec2(skyNoise(p * 0.65 + vec2(drift, -drift * 0.6)),
-                         skyNoise(p * 0.65 + vec2(-drift * 0.5 + 4.3, drift * 0.7 + 1.9))) -
-                    0.5;
-        vec2 q = p + warp * 1.45;
-        // Undulating ribbon wave + fine vertical curtain folds.
-        float ribbon = sin(q.x * 1.35 + q.y * 0.85 + sin(q.y * 1.6 - drift * 2.2) * 1.4);
-        float band = exp(-ribbon * ribbon * 16.0); // (a thinner curtain)
-        float fold = 0.55 + 0.45 * skyNoise(vec2(q.x * 3.8 + drift * 2.5, q.y * 1.1));
-        float vertical = exp(-h * 2.0) * (0.65 + 0.35 * sin(q.x * 6.5 - drift * 4.0 + h * 2.0));
-        vec3 col = mix(vec3(0.08, 0.92, 0.62), vec3(0.12, 0.58, 0.90), smoothstep(0.0, 0.55, h));
-        col = mix(col, vec3(0.48, 0.20, 0.82), smoothstep(0.45, 1.0, h));
-        accum += col * band * fold * vertical * rays;
+    for (int i = 0; i < 2; ++i) {
+        float v;
+        float k = skyAuroraSheet(dir, y, h, 3.2 + float(i) * 1.6, float(i) * 2.9, time, v);
+        if (k <= 0.0)
+            continue;
+        vec3 col = mix(vec3(0.08, 0.92, 0.55), vec3(0.10, 0.62, 0.85), smoothstep(0.05, 0.5, v));
+        col = mix(col, vec3(0.45, 0.20, 0.80), smoothstep(0.45, 1.0, v));
+        accum += col * k * (i == 0 ? 1.0 : 0.55);
     }
-    return accum * (0.10 * altMask * clearNight);
+    // a bright moon high in the sky drowns the fainter light
+    float moonUp = smoothstep(0.1, 0.8, moonDir.y);
+    return accum * (0.16 * clearNight * mix(1.0, 0.55, moonUp));
 }
 
 // Complete sky colour along reflection ray dir (gradient, golden-hour band,
@@ -294,7 +322,7 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     float night = 1.0 - day;
     float cm = max(dot(dir, moonDir), 0.0);
     col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * night;
-    col += skyAurora(dir, time, night * night * (1.0 - overcast * 0.95) * (1.0 - dusk));
+    col += skyAurora(dir, moonDir, time, night * night * (1.0 - overcast * 0.95) * (1.0 - dusk));
 
     col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
                     overcast, cloudQuality);
