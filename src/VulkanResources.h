@@ -53,8 +53,9 @@ void imageBarrier(VkCommandBuffer commands, VkImage image, uint32_t levels, VkIm
 
 // What differs between the pipelines here (VulkanTerrain's and
 // VulkanRide's: lit by the fixed lights or by the sun, or drawing a shadow
-// map); the rest they all share: triangle lists, no culling, the depth
-// test, no blending, the viewport and scissor set while recording.
+// map; VulkanSea's: the sky, the sea, the last pass); the rest they all
+// share: triangle lists, no culling, no blending, the viewport and
+// scissor set while recording.
 struct PipelineSetup
 {
     const uint32_t *vertexCode = nullptr; // SPIR-V (SpirV.h) and its size in bytes
@@ -68,6 +69,9 @@ struct PipelineSetup
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     // glPolygonOffset(biasSlope, biasConstant) on: the shadow maps'
     bool depthBias = false;
+    // off: a full screen pass (the sky, the last pass), drawn over
+    // whatever is there and leaving the depth as it is
+    bool depthTest = true;
     float biasConstant = 0.0f, biasSlope = 0.0f;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
@@ -107,10 +111,11 @@ struct Image
 
 // An image on the card (DEVICE_LOCAL) with `levels` mip levels, and a view
 // of all of them (its colour, or its depth: `aspect`), still UNDEFINED.
-// On failure nothing is left made.
+// On failure nothing is left made. (VK_IMAGE_TYPE_3D: one layer deep, for
+// a sampler3D that has nothing to read yet.)
 bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32_t height,
                uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, Image &image,
-               std::string &error);
+               std::string &error, VkImageType type = VK_IMAGE_TYPE_2D);
 
 // Every picture into an image of its own (R8G8B8A8_UNORM: OpenGL's GL_RGBA,
 // the bytes as they are), every level, through one staging buffer and one

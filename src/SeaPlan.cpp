@@ -1,0 +1,168 @@
+/************************************************************************
+     File:        SeaPlan.cpp
+
+     Comment:     See SeaPlan.h. The sums are PostEffects' as they were.
+
+*************************************************************************/
+#include "SeaPlan.h"
+
+#include "WorldShape.h"
+
+#include <math.h>
+
+namespace SeaPlan
+{
+void gridCentre(const float invView[16], float waterLevel, bool orthographic, float &x, float &z)
+{
+    const float reach = gridReach();
+    x = invView[12];
+    z = invView[14];
+    if (orthographic)
+        return;
+    const float fx = -invView[8], fy = -invView[9], fz = -invView[10];
+    const float flat = sqrtf(fx * fx + fz * fz);
+    float ahead = reach * 0.5f;
+    if (fy < -0.01f && invView[13] > waterLevel)
+        ahead = fminf(ahead * 2.4f, (invView[13] - waterLevel) / -fy * flat);
+    if (flat > 0.0001f)
+    {
+        x += fx / flat * ahead;
+        z += fz / flat * ahead;
+    }
+}
+
+void snapCentre(bool fine, float &x, float &z)
+{
+    const float snap = fine ? kFineSnap : kGridCell;
+    x = floorf(x / snap) * snap;
+    z = floorf(z / snap) * snap;
+}
+
+std::vector<float> surfaceQuads(float waterLevel)
+{
+    const float reach = gridReach();
+    const float y = waterLevel;
+    std::vector<float> quads;
+    quads.reserve((static_cast<size_t>(kGridCells) * kGridCells + 4) * 12);
+    auto corner = [&](float x, float z) {
+        quads.push_back(x);
+        quads.push_back(y);
+        quads.push_back(z);
+    };
+    for (int i = 0; i < kGridCells; ++i)
+        for (int k = 0; k < kGridCells; ++k)
+        {
+            const float x0 = -reach + kGridCell * static_cast<float>(i);
+            const float z0 = -reach + kGridCell * static_cast<float>(k);
+            corner(x0, z0);
+            corner(x0, z0 + kGridCell);
+            corner(x0 + kGridCell, z0 + kGridCell);
+            corner(x0 + kGridCell, z0);
+        }
+    const float skirts[4][4] = {{-kHorizon, -kHorizon, kHorizon, -reach},
+                                {-kHorizon, reach, kHorizon, kHorizon},
+                                {-kHorizon, -reach, -reach, reach},
+                                {reach, -reach, kHorizon, reach}};
+    for (const float *r : skirts)
+    {
+        corner(r[0], r[1]);
+        corner(r[0], r[3]);
+        corner(r[2], r[3]);
+        corner(r[2], r[1]);
+    }
+    return quads;
+}
+
+std::vector<float> coastField()
+{
+    const int size = kCoastSize;
+    const float span = kCoastSpan;
+    std::vector<float> data(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0.0f);
+    for (int z = 0; z < size; ++z)
+    {
+        const float wz = ((static_cast<float>(z) + 0.5f) / static_cast<float>(size) - 0.5f) * span;
+        for (int x = 0; x < size; ++x)
+        {
+            const float wx =
+                ((static_cast<float>(x) + 0.5f) / static_cast<float>(size) - 0.5f) * span;
+            const size_t idx =
+                (static_cast<size_t>(z) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
+            data[idx] = -WorldShape::inland(wx, wz);
+            data[idx + 3u] = 1.0f;
+        }
+    }
+    // Green: how much the shore faces open water, from the farthest offshore
+    // point within about 40 units. A beach facing the sea has open water 40
+    // units out (1); a narrow channel or a closed bay only shore all round
+    // (0), so no rollers break there.
+    const int reach = 8; // texels, 5 units each
+    for (int z = 0; z < size; ++z)
+        for (int x = 0; x < size; ++x)
+        {
+            float farthest = -1e9f;
+            for (int dz = -reach; dz <= reach; ++dz)
+                for (int dx = -reach; dx <= reach; ++dx)
+                {
+                    const int sx = x + dx, sz = z + dz;
+                    if (dx * dx + dz * dz > reach * reach || sx < 0 || sz < 0 || sx >= size ||
+                        sz >= size)
+                        continue;
+                    const size_t at = (static_cast<size_t>(sz) * static_cast<size_t>(size) +
+                                       static_cast<size_t>(sx)) *
+                                      4u;
+                    farthest = fmaxf(farthest, data[at]); // (<windows.h>: no std::max)
+                }
+            const float open = (farthest - 6.0f) / 20.0f;
+            data[(static_cast<size_t>(z) * static_cast<size_t>(size) + static_cast<size_t>(x)) *
+                     4u +
+                 1u] = open < 0.0f ? 0.0f : (open > 1.0f ? 1.0f : open);
+        }
+    return data;
+}
+
+void sunColour(const SkyState &sky, float rgb[3])
+{
+    for (int i = 0; i < 3; ++i)
+        rgb[i] = sky.sunUp ? sky.lightColor[i] : 0.0f;
+}
+
+float fogDensity(bool orthographic, float sunHeight, float rain)
+{
+    return orthographic ? 0.0f : SunLight::haze(sunHeight, rain);
+}
+
+void waterColours(float waterLevel, const float camera[3], const SkyState &sky, float shallow[3],
+                  float deep[3])
+{
+    // The water around the camera: turquoise towards the surface and deep
+    // blue below by day, a little darker the deeper the camera is, nearly
+    // black at night.
+    const float depth = fmaxf(waterLevel - camera[1], 0.0f);
+    // (a deeper turquoise: the paler one made the water milky)
+    const float shallowDay[3] = {0.012f, 0.120f, 0.270f};
+    const float deepDay[3] = {0.003f, 0.036f, 0.135f};
+    const float absorb[3] = {0.020f, 0.0070f, 0.0045f};
+    const float light = (0.06f + 0.94f * sky.day) * (1.0f - 0.35f * sky.overcast);
+    for (int i = 0; i < 3; ++i)
+    {
+        const float fade = light * expf(-absorb[i] * depth * 0.5f);
+        shallow[i] = shallowDay[i] * fade;
+        deep[i] = deepDay[i] * fade;
+    }
+}
+
+float exposure(const SkyState &sky, bool underwater)
+{
+    // a little brighter at night, as eyes adjust to the moonlight
+    // (under water brighter by day only: at night the boost on top made
+    // the sea bed glow as if lit) (and only a little: a quarter brighter,
+    // the sand and the water round it washed out to a milky pale
+    // turquoise)
+    return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day));
+}
+
+float vibrance(bool underwater)
+{
+    return underwater ? 1.18f : 1.0f;
+}
+} // namespace SeaPlan

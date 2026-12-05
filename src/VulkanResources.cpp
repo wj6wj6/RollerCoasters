@@ -140,12 +140,12 @@ void destroyBuffer(VkDevice device, VkBuffer &buffer, VkDeviceMemory &memory)
 
 bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32_t height,
                uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, Image &image,
-               std::string &error)
+               std::string &error, VkImageType type)
 {
     const VkDevice device = renderer.device();
     VkImageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    info.imageType = VK_IMAGE_TYPE_2D;
+    info.imageType = type;
     info.format = format;
     info.extent = {width, height, 1};
     info.mipLevels = levels;
@@ -176,7 +176,7 @@ bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32
         VkImageViewCreateInfo view{};
         view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         view.image = image.image;
-        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.viewType = type == VK_IMAGE_TYPE_3D ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
         view.format = format;
         view.subresourceRange = {aspect, 0, levels, 0, 1};
         result = vkCreateImageView(device, &view, nullptr, &image.view);
@@ -252,8 +252,8 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     // what is there.
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth.depthTestEnable = VK_TRUE;
-    depth.depthWriteEnable = VK_TRUE;
+    depth.depthTestEnable = setup.depthTest ? VK_TRUE : VK_FALSE;
+    depth.depthWriteEnable = setup.depthTest ? VK_TRUE : VK_FALSE;
     depth.depthCompareOp = VK_COMPARE_OP_LESS;
 
     // Opaque: no blending (holes are thrown away in the shaders).

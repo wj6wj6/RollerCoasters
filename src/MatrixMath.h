@@ -245,3 +245,16 @@ inline void vulkanFromOpenGL(const float glProjection[16], float out[16])
     fix[14] = 0.5f;
     multiply(fix, glProjection, out);
 }
+
+// The same but with y left as it is: for a picture another rendering
+// reads (a shadow map, the sea's pictures), kept the way OpenGL lays it
+// out, its first row at y = -1. The shaders made for OpenGL then read it
+// with OpenGL's matrices and texture coordinates as they are.
+inline void depthZeroToOne(const float glClip[16], float out[16])
+{
+    float fix[16];
+    identity(fix);
+    fix[10] = 0.5f;
+    fix[14] = 0.5f;
+    multiply(fix, glClip, out);
+}

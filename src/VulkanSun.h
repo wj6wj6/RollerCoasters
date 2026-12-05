@@ -38,6 +38,13 @@
                   stop. Rain, wet surfaces, the headlight and what is
                   under water are later steps.
 
+                  Step 8a, the sea (VulkanSea): the scene is drawn twice
+                  more, mirrored in the water for the reflection and as
+                  it is, into HDR pictures the sea and the last pass then
+                  read. Each of those passes has the sun's data of its
+                  own (where the camera is, what is cut away below the
+                  water, HDR out): set(frame, pass), filled by setPass().
+
 *************************************************************************/
 #pragma once
 
@@ -77,6 +84,16 @@ class VulkanSun : public VulkanRenderer::Overlay
     static constexpr float kBiasSlope = 1.5f;
     static constexpr float kBiasConstant = 4.0f;
 
+    // The scene's passes, each with the sun's data of its own: straight
+    // into the window (steps 7 and before), and VulkanSea's two.
+    enum Pass
+    {
+        kMainPass = 0,
+        kReflectionPass = 1, // mirrored in the water, nothing below it
+        kScenePass = 2,      // as it is, in HDR, the sea drawn over it later
+        kPasses = 3
+    };
+
     VulkanSun() = default;
     ~VulkanSun();
     VulkanSun(const VulkanSun &) = delete;
@@ -107,6 +124,12 @@ class VulkanSun : public VulkanRenderer::Overlay
     // the casters' box (as TrainView fills them for OpenGL), and where the
     // camera is. Works out SunLight::plan().
     void set(const LightingFrame &frame, const float camera[3]);
+    // VulkanSea's passes (kReflectionPass, kScenePass) for the next frame:
+    // where the camera is (mirrored for the reflection), what is cut away
+    // below clipBelowY. Their colour is HDR, linear, for the last pass to
+    // tone map. (The water's height, for the wet band along the shore and
+    // the light under the water, is the frame's: LightingFrame::waterLevel.)
+    void setPass(int pass, const float camera[3], float clipBelowY);
     // The shadow maps, before the scene; and this frame's uniform buffer.
     bool prepare(VkCommandBuffer commands, int frame) override;
     void record(VkCommandBuffer, int, VkExtent2D) override
@@ -121,9 +144,9 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return m_layout;
     }
-    VkDescriptorSet set(int frame) const
+    VkDescriptorSet set(int frame, int pass = kMainPass) const
     {
-        return m_frames[frame].set;
+        return m_frames[frame][pass].set;
     }
     VkFormat shadowFormat() const
     {
@@ -155,6 +178,16 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return m_linear;
     }
+    // For the sea (VulkanSea), which reads the fine map too: its view and
+    // the comparing sampler.
+    VkImageView fineView() const
+    {
+        return m_fine.view;
+    }
+    VkSampler sampler() const
+    {
+        return m_sampler;
+    }
 
   private:
     // VulkanSun::SunData is sun.frag's Sun block, std140: the matrices,
@@ -174,6 +207,13 @@ class VulkanSun : public VulkanRenderer::Overlay
         float fine[4];         // normal offset, depth bias, texel, drawn
         float coarse[4];       // the same, used
         float blockLight[4];   // w: the picture's height in pixels
+        float scene[4];        // clipBelowY, 1 for HDR out, night, wetness
+    };
+    // What differs between the passes.
+    struct PassInput
+    {
+        float camera[3] = {0.0f, 0.0f, 0.0f};
+        float clipBelowY = -1e9f;
     };
     struct FrameBuffer
     {
@@ -202,10 +242,10 @@ class VulkanSun : public VulkanRenderer::Overlay
 
     VkDescriptorSetLayout m_layout = VK_NULL_HANDLE;
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
-    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][kPasses];
+    PassInput m_passInput[kPasses];
 
     LightingFrame m_input;
-    float m_camera[3] = {0.0f, 0.0f, 0.0f};
     FarShadowState m_farState;
     SunLight::Plan m_plan;
     int m_passes = 0;

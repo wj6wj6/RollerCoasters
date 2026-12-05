@@ -115,6 +115,8 @@ add_library(RollerCoastersCore STATIC
     src/PerfStats.h src/PerfStats.cpp
     src/PixelArt.h src/PixelArt.cpp
     src/PostEffects.h src/PostEffects.cpp
+    src/SeaGlsl.h src/SeaGlsl.cpp
+    src/SeaPlan.h src/SeaPlan.cpp
     src/SavedOptions.h src/SavedOptions.cpp
     src/SceneSettings.h
     src/TexturePack.h src/TexturePack.cpp
@@ -139,6 +141,7 @@ add_library(RollerCoastersCore STATIC
     src/VulkanResources.h src/VulkanResources.cpp
     src/VulkanTerrain.h src/VulkanTerrain.cpp
     src/VulkanRide.h src/VulkanRide.cpp
+    src/VulkanSea.h src/VulkanSea.cpp
     src/VulkanSun.h src/VulkanSun.cpp
     src/WaterFlow.h src/WaterFlow.cpp
     src/WaterSurface.h src/WaterSurface.cpp
