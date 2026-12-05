@@ -8,6 +8,7 @@
 *************************************************************************/
 #include "VulkanRide.h"
 
+#include "MatrixMath.h"
 #include "PixelArt.h"
 #include "shaders/SpirV.h"
 
@@ -28,7 +29,7 @@ VulkanRide::~VulkanRide()
     stop();
 }
 
-bool VulkanRide::start(VulkanRenderer &renderer, std::string &error)
+bool VulkanRide::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun)
 {
     stop();
     if (renderer.device() == VK_NULL_HANDLE)
@@ -38,11 +39,13 @@ bool VulkanRide::start(VulkanRenderer &renderer, std::string &error)
     }
     m_renderer = &renderer;
     m_device = renderer.device();
+    m_sun = sun && sun->layout() != VK_NULL_HANDLE ? sun : nullptr;
     // A window that starts minimised has no swapchain yet, so no format:
     // record() makes the pipeline once there is one (as VulkanTerrain).
     const VkFormat format = renderer.colorFormat();
     if (!makeTextures(error) || !makeLayouts(error) ||
-        (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)) || !makeTrain(error))
+        (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)) ||
+        (m_sun && !makeShadowPipeline(error)) || !makeTrain(error))
     {
         stop(); // nothing half made left behind
         return false;
@@ -224,10 +227,12 @@ bool VulkanRide::makeLayouts(std::string &error)
     constants.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     constants.offset = 0;
     constants.size = sizeof(PartConstants);
-    const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout};
+    // Step 7: with the sun, its set too (set 2).
+    const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout,
+                                          m_sun ? m_sun->layout() : VK_NULL_HANDLE};
     VkPipelineLayoutCreateInfo pipelineLayout{};
     pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayout.setLayoutCount = 2;
+    pipelineLayout.setLayoutCount = m_sun ? 3 : 2;
     pipelineLayout.pSetLayouts = sets;
     pipelineLayout.pushConstantRangeCount = 1;
     pipelineLayout.pPushConstantRanges = &constants;
@@ -242,117 +247,58 @@ bool VulkanRide::makeLayouts(std::string &error)
 
 //************************************************************************
 //
-// * The pipeline: as the terrain's, with the 32-byte vertices
+// * The pipelines: as the terrain's, with the 32-byte vertices
 //========================================================================
+// TrackVertex / TrainModel::Vertex as their bindMesh() hand them to OpenGL
+// (glVertexPointer, glNormalPointer, glTexCoordPointer, floats).
+static PipelineSetup modelVertices()
+{
+    PipelineSetup setup;
+    setup.binding = {0, sizeof(TrackVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    setup.attributes = {
+        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(TrackVertex, position))},
+        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(TrackVertex, normal))},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<uint32_t>(offsetof(TrackVertex, texCoord))}};
+    return setup;
+}
+
 bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
 {
     m_pipelineFormat = colorFormat;
-    VkShaderModule vertexShader =
-        makeModule(m_device, SpirV::modelsVert, sizeof(SpirV::modelsVert));
-    VkShaderModule fragmentShader =
-        makeModule(m_device, SpirV::modelsFrag, sizeof(SpirV::modelsFrag));
-    VkPipelineShaderStageCreateInfo stages[2]{};
-    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = vertexShader;
-    stages[0].pName = "main";
-    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = fragmentShader;
-    stages[1].pName = "main";
-
-    // TrackVertex / TrainModel::Vertex as their bindMesh() hand them to
-    // OpenGL (glVertexPointer, glNormalPointer, glTexCoordPointer, floats).
-    VkVertexInputBindingDescription binding{};
-    binding.binding = 0;
-    binding.stride = sizeof(TrackVertex);
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription attributes[3]{};
-    attributes[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(TrackVertex, position))};
-    attributes[1] = {1, 0, VK_FORMAT_R32G32B32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(TrackVertex, normal))};
-    attributes[2] = {2, 0, VK_FORMAT_R32G32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(TrackVertex, texCoord))};
-    VkPipelineVertexInputStateCreateInfo vertexInput{};
-    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 3;
-    vertexInput.pVertexAttributeDescriptions = attributes;
-
-    VkPipelineInputAssemblyStateCreateInfo assembly{};
-    assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-    VkPipelineViewportStateCreateInfo viewport{};
-    viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-    viewport.viewportCount = 1;
-    viewport.scissorCount = 1;
-    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dynamic{};
-    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamic.dynamicStateCount = 2;
-    dynamic.pDynamicStates = dynamicStates;
-
-    VkPipelineRasterizationStateCreateInfo raster{};
-    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    raster.polygonMode = VK_POLYGON_MODE_FILL;
-    raster.cullMode = VK_CULL_MODE_NONE; // OpenGL draws them without culling too
-    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    raster.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{};
-    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-
-    VkPipelineDepthStencilStateCreateInfo depth{};
-    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth.depthTestEnable = VK_TRUE;
-    depth.depthWriteEnable = VK_TRUE;
-    depth.depthCompareOp = VK_COMPARE_OP_LESS;
-
-    VkPipelineColorBlendAttachmentState blend{};
-    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendStateCreateInfo blending{};
-    blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blending.attachmentCount = 1;
-    blending.pAttachments = &blend;
-
-    VkPipelineRenderingCreateInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachmentFormats = &colorFormat;
-    rendering.depthAttachmentFormat = m_renderer->depthFormat();
-
-    VkGraphicsPipelineCreateInfo pipeline{};
-    pipeline.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    pipeline.pNext = &rendering;
-    pipeline.stageCount = 2;
-    pipeline.pStages = stages;
-    pipeline.pVertexInputState = &vertexInput;
-    pipeline.pInputAssemblyState = &assembly;
-    pipeline.pViewportState = &viewport;
-    pipeline.pRasterizationState = &raster;
-    pipeline.pMultisampleState = &multisample;
-    pipeline.pDepthStencilState = &depth;
-    pipeline.pColorBlendState = &blending;
-    pipeline.pDynamicState = &dynamic;
-    pipeline.layout = m_layout;
-    const VkResult result = vertexShader && fragmentShader
-                                ? vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipeline,
-                                                            nullptr, &m_pipeline)
-                                : VK_ERROR_UNKNOWN;
-    if (vertexShader)
-        vkDestroyShaderModule(m_device, vertexShader, nullptr);
-    if (fragmentShader)
-        vkDestroyShaderModule(m_device, fragmentShader, nullptr);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkCreateShaderModule / vkCreateGraphicsPipelines", result);
+    PipelineSetup setup = modelVertices();
+    setup.vertexCode = SpirV::modelsVert;
+    setup.vertexBytes = sizeof(SpirV::modelsVert);
+    setup.fragmentCode = SpirV::modelsFrag;
+    setup.fragmentBytes = sizeof(SpirV::modelsFrag);
+    setup.layout = m_layout;
+    setup.colorFormat = colorFormat;
+    setup.depthFormat = m_renderer->depthFormat();
+    if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error))
         return false;
-    }
-    return true;
+    if (!m_sun)
+        return true;
+    // Step 7: lit at each pixel by the sun
+    setup.vertexCode = SpirV::modelsSunVert;
+    setup.vertexBytes = sizeof(SpirV::modelsSunVert);
+    setup.fragmentCode = SpirV::sunFrag;
+    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error);
+}
+
+// Depth alone, into the sun's maps, with no fragment shader: where each
+// triangle is, nothing more (OpenGL's shadow pass draws no pictures here).
+bool VulkanRide::makeShadowPipeline(std::string &error)
+{
+    PipelineSetup setup = modelVertices();
+    setup.attributes.resize(1); // where it is: shadowModels.vert reads no more
+    setup.vertexCode = SpirV::shadowModelsVert;
+    setup.vertexBytes = sizeof(SpirV::shadowModelsVert);
+    setup.layout = m_layout;
+    setup.depthFormat = m_sun->shadowFormat();
+    setup.depthBias = true;
+    setup.biasConstant = VulkanSun::kBiasConstant;
+    setup.biasSlope = VulkanSun::kBiasSlope;
+    return VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error);
 }
 
 //************************************************************************
@@ -440,23 +386,30 @@ void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
     if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
     {
-        if (m_pipeline != VK_NULL_HANDLE)
-        {
+        if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
-            vkDestroyPipeline(m_device, m_pipeline, nullptr);
-            m_pipeline = VK_NULL_HANDLE;
-        }
+        destroyPipeline(m_device, m_pipeline);
+        destroyPipeline(m_device, m_sunPipeline);
         std::string error;
         makePipeline(format, error); // none: nothing drawn until the format changes again
     }
     if (m_pipeline == VK_NULL_HANDLE || (!hasTrack() && m_parts.empty()))
         return;
+    // Lighting: Sun (step 7) or the fixed lights
+    const bool sunLit = m_sun && m_sun->on() && m_sunPipeline != VK_NULL_HANDLE;
 
     // This frame in flight's uniform buffer: its fence was waited for.
     FrameBuffer &data = m_frames[frame];
     std::memcpy(data.mapped, &m_next, sizeof(m_next));
 
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      sunLit ? m_sunPipeline : m_pipeline);
+    if (sunLit)
+    {
+        const VkDescriptorSet sunSet = m_sun->set(frame);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 2, 1, &sunSet,
+                                0, nullptr);
+    }
     VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
         0.0f, 1.0f};
@@ -516,12 +469,55 @@ void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
                 constants.colour[k] = part.colour[k] / 255.0f;
             constants.colour[3] = 1.0f;
             constants.options[0] = part.cutout ? 1.0f : 0.0f;
+            constants.options[1] = part.glow; // the sun's shader lets it shine
             vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
             vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0, part.first,
                              0);
             ++m_drawCalls;
         }
     }
+}
+
+// The track, and the train when the pass wants it, without the skins'
+// see-through layer: as OpenGL's shadow pass (TrainModel::draw with
+// shadowPass, TrackRenderer::draw with doingShadows) draws them. Each
+// draw's matrix is the map's clip space times its part's, multiplied here.
+int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSun::ShadowPass &pass)
+{
+    (void)frame;
+    if (m_shadowPipeline == VK_NULL_HANDLE)
+        return 0;
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
+    const VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    const VkDeviceSize offset = 0;
+    int draws = 0;
+    PartConstants constants{};
+    if (hasTrack())
+    {
+        std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
+        vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
+        vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
+        vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
+        ++draws;
+    }
+    if (pass.train && !m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
+    {
+        vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
+        vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        for (const TrainModel::Part &part : m_parts)
+        {
+            if (part.cutout || part.first < 0 || part.count < 4 ||
+                part.first > m_longestPart - part.count)
+                continue;
+            multiply(pass.clip, part.model, constants.model);
+            vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
+            vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0, part.first,
+                             0);
+            ++draws;
+        }
+    }
+    return draws;
 }
 
 void VulkanRide::stop()
@@ -532,8 +528,9 @@ void VulkanRide::stop()
     dropTrack();
     destroyBuffer(m_device, m_trainVertices, m_trainVertexMemory);
     destroyBuffer(m_device, m_trainIndexBuffer, m_trainIndexMemory);
-    if (m_pipeline != VK_NULL_HANDLE)
-        vkDestroyPipeline(m_device, m_pipeline, nullptr);
+    destroyPipeline(m_device, m_pipeline);
+    destroyPipeline(m_device, m_sunPipeline);
+    destroyPipeline(m_device, m_shadowPipeline);
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (FrameBuffer &buffer : m_frames)
@@ -555,7 +552,6 @@ void VulkanRide::stop()
     m_textures.clear();
     m_parts.clear();
     m_longestPart = 0;
-    m_pipeline = VK_NULL_HANDLE;
     m_pipelineFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;
@@ -563,4 +559,5 @@ void VulkanRide::stop()
     m_repeat = m_clamp = VK_NULL_HANDLE;
     m_device = VK_NULL_HANDLE;
     m_renderer = nullptr;
+    m_sun = nullptr;
 }

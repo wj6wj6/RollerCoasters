@@ -44,11 +44,37 @@ std::string failed(const char *call, VkResult result);
 // A shader module from SPIR-V (src/shaders/SpirV.h); VK_NULL_HANDLE if refused.
 VkShaderModule makeModule(VkDevice device, const uint32_t *code, size_t bytes);
 
-// An image's colour levels 0..levels-1 from one layout to another, after
-// srcStage's srcAccess and before dstStage's dstAccess.
+// An image's levels 0..levels-1 (its colour, or its depth) from one layout
+// to another, after srcStage's srcAccess and before dstStage's dstAccess.
 void imageBarrier(VkCommandBuffer commands, VkImage image, uint32_t levels, VkImageLayout from,
                   VkImageLayout to, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
-                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
+                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess,
+                  VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
+
+// What differs between the pipelines here (VulkanTerrain's and
+// VulkanRide's: lit by the fixed lights or by the sun, or drawing a shadow
+// map); the rest they all share: triangle lists, no culling, the depth
+// test, no blending, the viewport and scissor set while recording.
+struct PipelineSetup
+{
+    const uint32_t *vertexCode = nullptr; // SPIR-V (SpirV.h) and its size in bytes
+    size_t vertexBytes = 0;
+    const uint32_t *fragmentCode = nullptr; // none: depth only (a shadow map)
+    size_t fragmentBytes = 0;
+    VkVertexInputBindingDescription binding{}; // the vertices, and what each holds
+    std::vector<VkVertexInputAttributeDescription> attributes;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkFormat colorFormat = VK_FORMAT_UNDEFINED; // UNDEFINED: no colour (a shadow map)
+    VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    // glPolygonOffset(biasSlope, biasConstant) on: the shadow maps'
+    bool depthBias = false;
+    float biasConstant = 0.0f, biasSlope = 0.0f;
+};
+// The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
+bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,
+                  std::string &error);
+// Lets go of a pipeline (if any) and sets it to VK_NULL_HANDLE.
+void destroyPipeline(VkDevice device, VkPipeline &pipeline);
 
 // A buffer on the card (DEVICE_LOCAL, fastest for the card to read, maybe
 // not reachable from the processor at all) filled from `data` through a
@@ -78,6 +104,13 @@ struct Image
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
 };
+
+// An image on the card (DEVICE_LOCAL) with `levels` mip levels, and a view
+// of all of them (its colour, or its depth: `aspect`), still UNDEFINED.
+// On failure nothing is left made.
+bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32_t height,
+               uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, Image &image,
+               std::string &error);
 
 // Every picture into an image of its own (R8G8B8A8_UNORM: OpenGL's GL_RGBA,
 // the bytes as they are), every level, through one staging buffer and one

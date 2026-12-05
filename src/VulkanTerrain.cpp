@@ -25,13 +25,15 @@ VulkanTerrain::~VulkanTerrain()
     stop();
 }
 
-bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error)
+bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun)
 {
     m_renderer = &renderer;
     m_device = renderer.device();
+    m_sun = sun && sun->layout() != VK_NULL_HANDLE ? sun : nullptr;
     const VkFormat format = renderer.colorFormat();
     if (!makeTextures(error) || !makeLayouts(error) ||
-        (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)))
+        (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)) ||
+        (m_sun && !makeShadowPipeline(error)))
     {
         stop();
         return false;
@@ -195,11 +197,20 @@ bool VulkanTerrain::makeLayouts(std::string &error)
         vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
     }
 
-    const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout};
+    // Step 7: with the sun, its set too (set 2), and a matrix pushed for
+    // the shadow maps (world to the map's clip space). One layout serves
+    // every pipeline here; each uses what it needs of it.
+    const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout,
+                                          m_sun ? m_sun->layout() : VK_NULL_HANDLE};
+    VkPushConstantRange light{};
+    light.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    light.size = 16 * sizeof(float);
     VkPipelineLayoutCreateInfo pipelineLayout{};
     pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayout.setLayoutCount = 2;
+    pipelineLayout.setLayoutCount = m_sun ? 3 : 2;
     pipelineLayout.pSetLayouts = sets;
+    pipelineLayout.pushConstantRangeCount = m_sun ? 1 : 0;
+    pipelineLayout.pPushConstantRanges = &light;
     result = vkCreatePipelineLayout(m_device, &pipelineLayout, nullptr, &m_layout);
     if (result != VK_SUCCESS)
     {
@@ -211,124 +222,75 @@ bool VulkanTerrain::makeLayouts(std::string &error)
 
 //************************************************************************
 //
-// * The pipeline: as the interface's, plus the depth test
+// * The pipelines: lit by the fixed lights, by the sun, into a shadow map
 //========================================================================
+// BlockMesh::PackedVertex as BlockMesh::Arena::draw() hands it to OpenGL
+// (glVertexPointer, glTexCoordPointer, glNormalPointer with GL_BYTE,
+// glColorPointer with GL_UNSIGNED_BYTE, and texture unit 1's coordinate,
+// the four extras).
+static PipelineSetup blockVertices()
+{
+    PipelineSetup setup;
+    setup.binding = {0, sizeof(BlockMesh::PackedVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    setup.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT,
+                         static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, pos))},
+                        {1, 0, VK_FORMAT_R32G32_SFLOAT,
+                         static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, uv))},
+                        {2, 0, VK_FORMAT_R8G8B8A8_SNORM,
+                         static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, normal))},
+                        {3, 0, VK_FORMAT_R8G8B8A8_UNORM,
+                         static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, color))},
+                        {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+                         static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, extra))}};
+    return setup;
+}
+
 bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
 {
     m_pipelineFormat = colorFormat;
-    VkShaderModule vertexShader =
-        makeModule(m_device, SpirV::blocksVert, sizeof(SpirV::blocksVert));
-    VkShaderModule fragmentShader =
-        makeModule(m_device, SpirV::blocksFrag, sizeof(SpirV::blocksFrag));
-    VkPipelineShaderStageCreateInfo stages[2]{};
-    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = vertexShader;
-    stages[0].pName = "main";
-    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = fragmentShader;
-    stages[1].pName = "main";
-
-    // BlockMesh::PackedVertex as BlockMesh::Arena::draw() hands it to
-    // OpenGL (glVertexPointer, glTexCoordPointer, glNormalPointer with
-    // GL_BYTE, glColorPointer with GL_UNSIGNED_BYTE).
-    VkVertexInputBindingDescription binding{};
-    binding.binding = 0;
-    binding.stride = sizeof(BlockMesh::PackedVertex);
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription attributes[4]{};
-    attributes[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, pos))};
-    attributes[1] = {1, 0, VK_FORMAT_R32G32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, uv))};
-    attributes[2] = {2, 0, VK_FORMAT_R8G8B8A8_SNORM,
-                     static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, normal))};
-    attributes[3] = {3, 0, VK_FORMAT_R8G8B8A8_UNORM,
-                     static_cast<uint32_t>(offsetof(BlockMesh::PackedVertex, color))};
-    VkPipelineVertexInputStateCreateInfo vertexInput{};
-    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 4;
-    vertexInput.pVertexAttributeDescriptions = attributes;
-
-    VkPipelineInputAssemblyStateCreateInfo assembly{};
-    assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; // the quads, from the index buffer
-
-    VkPipelineViewportStateCreateInfo viewport{};
-    viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-    viewport.viewportCount = 1;
-    viewport.scissorCount = 1;
-    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dynamic{};
-    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamic.dynamicStateCount = 2;
-    dynamic.pDynamicStates = dynamicStates;
-
-    VkPipelineRasterizationStateCreateInfo raster{};
-    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    raster.polygonMode = VK_POLYGON_MODE_FILL;
-    raster.cullMode = VK_CULL_MODE_NONE; // OpenGL draws them without culling too
-    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    raster.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{};
-    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-
-    // glEnable(GL_DEPTH_TEST), glDepthFunc(GL_LESS), glDepthMask(GL_TRUE):
-    // a fragment is kept if it is nearer than what is there, and then is
-    // what is there.
-    VkPipelineDepthStencilStateCreateInfo depth{};
-    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth.depthTestEnable = VK_TRUE;
-    depth.depthWriteEnable = VK_TRUE;
-    depth.depthCompareOp = VK_COMPARE_OP_LESS;
-
-    // Opaque: no blending (the holes are thrown away in the shader).
-    VkPipelineColorBlendAttachmentState blend{};
-    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendStateCreateInfo blending{};
-    blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blending.attachmentCount = 1;
-    blending.pAttachments = &blend;
-
-    VkPipelineRenderingCreateInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachmentFormats = &colorFormat;
-    rendering.depthAttachmentFormat = m_renderer->depthFormat();
-
-    VkGraphicsPipelineCreateInfo pipeline{};
-    pipeline.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    pipeline.pNext = &rendering;
-    pipeline.stageCount = 2;
-    pipeline.pStages = stages;
-    pipeline.pVertexInputState = &vertexInput;
-    pipeline.pInputAssemblyState = &assembly;
-    pipeline.pViewportState = &viewport;
-    pipeline.pRasterizationState = &raster;
-    pipeline.pMultisampleState = &multisample;
-    pipeline.pDepthStencilState = &depth;
-    pipeline.pColorBlendState = &blending;
-    pipeline.pDynamicState = &dynamic;
-    pipeline.layout = m_layout;
-    const VkResult result = vertexShader && fragmentShader
-                                ? vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipeline,
-                                                            nullptr, &m_pipeline)
-                                : VK_ERROR_UNKNOWN;
-    if (vertexShader)
-        vkDestroyShaderModule(m_device, vertexShader, nullptr);
-    if (fragmentShader)
-        vkDestroyShaderModule(m_device, fragmentShader, nullptr);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkCreateShaderModule / vkCreateGraphicsPipelines", result);
+    PipelineSetup setup = blockVertices();
+    setup.attributes.pop_back(); // blocks.vert does not read the extras
+    setup.vertexCode = SpirV::blocksVert;
+    setup.vertexBytes = sizeof(SpirV::blocksVert);
+    setup.fragmentCode = SpirV::blocksFrag;
+    setup.fragmentBytes = sizeof(SpirV::blocksFrag);
+    setup.layout = m_layout;
+    setup.colorFormat = colorFormat;
+    setup.depthFormat = m_renderer->depthFormat();
+    if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error))
         return false;
-    }
-    return true;
+    if (!m_sun)
+        return true;
+    // Step 7: the same vertices, all of them, lit at each pixel by the sun
+    setup = blockVertices();
+    setup.vertexCode = SpirV::blocksSunVert;
+    setup.vertexBytes = sizeof(SpirV::blocksSunVert);
+    setup.fragmentCode = SpirV::sunFrag;
+    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    setup.layout = m_layout;
+    setup.colorFormat = colorFormat;
+    setup.depthFormat = m_renderer->depthFormat();
+    return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error);
+}
+
+// Depth alone, into the sun's maps: OpenGL's shadow pass, with its
+// glPolygonOffset(1.5, 4).
+bool VulkanTerrain::makeShadowPipeline(std::string &error)
+{
+    PipelineSetup setup = blockVertices();
+    // where it is, its texture coordinates and its colour's alpha: the
+    // normal and the extras (2, 4) are not read
+    setup.attributes = {setup.attributes[0], setup.attributes[1], setup.attributes[3]};
+    setup.vertexCode = SpirV::shadowBlocksVert;
+    setup.vertexBytes = sizeof(SpirV::shadowBlocksVert);
+    setup.fragmentCode = SpirV::shadowBlocksFrag;
+    setup.fragmentBytes = sizeof(SpirV::shadowBlocksFrag);
+    setup.layout = m_layout;
+    setup.depthFormat = m_sun->shadowFormat();
+    setup.depthBias = true;
+    setup.biasConstant = VulkanSun::kBiasConstant;
+    setup.biasSlope = VulkanSun::kBiasSlope;
+    return VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error);
 }
 
 //************************************************************************
@@ -437,15 +399,15 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
     if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
     {
-        if (m_pipeline != VK_NULL_HANDLE)
-        {
+        if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
-            vkDestroyPipeline(m_device, m_pipeline, nullptr);
-            m_pipeline = VK_NULL_HANDLE;
-        }
+        destroyPipeline(m_device, m_pipeline);
+        destroyPipeline(m_device, m_sunPipeline);
         std::string error;
         makePipeline(format, error); // none: no terrain until the format changes again
     }
+    // Lighting: Sun (step 7) or the fixed lights
+    const bool sunLit = m_sun && m_sun->on() && m_sunPipeline != VK_NULL_HANDLE;
     if (m_pipeline == VK_NULL_HANDLE || m_vertexBuffer == VK_NULL_HANDLE)
         return;
 
@@ -453,7 +415,14 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     FrameBuffer &data = m_frames[frame];
     std::memcpy(data.mapped, &m_next, sizeof(m_next));
 
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      sunLit ? m_sunPipeline : m_pipeline);
+    if (sunLit)
+    {
+        const VkDescriptorSet sunSet = m_sun->set(frame);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 2, 1, &sunSet,
+                                0, nullptr);
+    }
     VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
         0.0f, 1.0f};
@@ -507,14 +476,57 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     }
 }
 
+// The blocks (not the plants, as OpenGL's shadow pass) of the chunks the
+// light sees, sorted by texture as record() sorts them: the leaves' holes
+// need their texture.
+int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
+                                const VulkanSun::ShadowPass &pass)
+{
+    (void)frame;
+    if (m_shadowPipeline == VK_NULL_HANDLE || m_vertexBuffer == VK_NULL_HANDLE)
+        return 0;
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
+    vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pass.clip),
+                       pass.clip);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &m_vertexBuffer, &offset);
+    vkCmdBindIndexBuffer(commands, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    const Frustum light(pass.glClip);
+    m_draws.clear();
+    for (const Chunk &chunk : m_chunks)
+        if (light.sees(chunk.lo, chunk.hi))
+            for (const Range &range : chunk.solid)
+                m_draws.push_back({range.texture, range.first, range.count});
+    std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
+        return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
+    });
+    int draws = 0;
+    unsigned int bound = ~0u;
+    for (const Draw &draw : m_draws)
+    {
+        if (draw.texture >= m_textures.size())
+            continue;
+        if (draw.texture != bound)
+        {
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1,
+                                    &m_textures[draw.texture].set, 0, nullptr);
+            bound = draw.texture;
+        }
+        vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first, 0);
+        ++draws;
+    }
+    return draws;
+}
+
 void VulkanTerrain::stop()
 {
     if (m_device == VK_NULL_HANDLE)
         return;
     m_renderer->waitIdle();
     dropWorld();
-    if (m_pipeline != VK_NULL_HANDLE)
-        vkDestroyPipeline(m_device, m_pipeline, nullptr);
+    destroyPipeline(m_device, m_pipeline);
+    destroyPipeline(m_device, m_sunPipeline);
+    destroyPipeline(m_device, m_shadowPipeline);
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (FrameBuffer &buffer : m_frames)
@@ -539,7 +551,6 @@ void VulkanTerrain::stop()
         destroyImage(m_device, texture.image);
     }
     m_textures.clear();
-    m_pipeline = VK_NULL_HANDLE;
     m_pipelineFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;
@@ -547,4 +558,5 @@ void VulkanTerrain::stop()
     m_repeat = m_clampT = VK_NULL_HANDLE;
     m_device = VK_NULL_HANDLE;
     m_renderer = nullptr;
+    m_sun = nullptr;
 }

@@ -30,8 +30,12 @@
                   Use: start() after VulkanRenderer::start(), upload() once
                   the island is built, set() each frame with the camera
                   and lights, pass it to drawFrame() before the interface,
-                  stop() before VulkanRenderer::stop(). The water, glass,
-                  moving things, sun, shadows and fog are later steps.
+                  stop() before VulkanRenderer::stop(). The water, glass
+                  and moving things are later steps.
+
+                  Step 7: given the sun (VulkanSun), the same vertices lit
+                  by it at each pixel (blocksSun.vert, sun.frag), and the
+                  blocks drawn into its shadow maps (recordShadow).
 
 *************************************************************************/
 #pragma once
@@ -40,11 +44,12 @@
 #include "LandWorld.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
+#include "VulkanSun.h"
 
 #include <string>
 #include <vector>
 
-class VulkanTerrain : public VulkanRenderer::Overlay
+class VulkanTerrain : public VulkanRenderer::Overlay, public VulkanSun::Caster
 {
   public:
     VulkanTerrain() = default;
@@ -53,8 +58,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay
     VulkanTerrain &operator=(const VulkanTerrain &) = delete;
 
     // The textures (LandTextures, built in: no texture pack yet), the
-    // layouts and the pipeline.
-    bool start(VulkanRenderer &renderer, std::string &error);
+    // layouts and the pipeline. With the sun (step 7, started first):
+    // also lit by it while it is on, and casting shadows into its maps.
+    bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr);
     // The island's blocks and plants onto the card, replacing any before.
     // Waits for the copy (and for the card to finish with the old ones).
     bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
@@ -67,6 +73,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay
     // culls the chunks with it), and the lights.
     void set(const float glViewProjection[16], const BlockMesh::Lights &lights);
     void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override;
+    // The blocks' depth into one of the sun's shadow maps.
+    int recordShadow(VkCommandBuffer commands, int frame,
+                     const VulkanSun::ShadowPass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -91,7 +100,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay
   private:
     bool makeTextures(std::string &error);
     bool makeLayouts(std::string &error);
-    bool makePipeline(VkFormat colorFormat, std::string &error);
+    bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
+    bool makeShadowPipeline(std::string &error);
     void dropWorld();
 
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
@@ -136,9 +146,12 @@ class VulkanTerrain : public VulkanRenderer::Overlay
     VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
     VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
-    VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_pipeline = VK_NULL_HANDLE;       // the fixed lights (blocks.*)
+    VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (blocksSun.vert, sun.frag)
+    VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowBlocks.*)
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+    VulkanSun *m_sun = nullptr;
 
     VkBuffer m_vertexBuffer = VK_NULL_HANDLE; // every chunk's vertices, on the card
     VkDeviceMemory m_vertexMemory = VK_NULL_HANDLE;

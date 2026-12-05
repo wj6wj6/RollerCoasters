@@ -28,6 +28,7 @@
 *************************************************************************/
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -138,6 +139,13 @@ float riderTop();
 // Where each vehicle is (x, y, z of each, at its wheels), the furnace cart
 // first, as draw() puts them.
 void vehiclePositions(const CTrack &track, TrackSplineType splineType, std::vector<float> &out);
+
+// A sphere round all the cars and their riders, and a fingerprint of where
+// the cars are: what the coarse shadow map needs to know of the train
+// (LightingFrame's trainCenter, trainRadius, trainKey). False, with
+// nothing set, when there is no train.
+bool shadowSphere(const CTrack &track, TrackSplineType splineType, float centre[3], float &radius,
+                  uint64_t &key);
 
 // The track parameter `distance` further back along the track from u.
 float parameterBehind(const CTrack &track, float u, float distance, TrackSplineType splineType);

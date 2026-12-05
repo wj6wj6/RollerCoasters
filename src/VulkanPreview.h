@@ -23,10 +23,16 @@
                   as the Train camera does, and back to circling; R (Ride)
                   hides and shows them.
 
+                  Step 7: Lighting Sun (VulkanSun), as OpenGL's Lighting
+                  on: lit at each pixel with the shadows of the blocks,
+                  the track and the train, which move as the day goes by;
+                  L (or the Lighting button) back to Basic, the fixed
+                  lights; P (Time Passes) stops the day.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
-                  T the camera; R the ride. Esc goes
+                  T the camera; R the ride; L the lighting; P the time. Esc goes
                   back to OpenGL (in the same run); closing the window ends
                   the program.
 
@@ -69,6 +75,8 @@ struct Settings
     bool island = true;        // build and draw the block island (step 5)
     bool ride = true;          // the Grand Tour's track and train (step 6)
     bool trainCamera = false;  // start riding the train rather than circling
+    bool sun = true;           // Lighting: Sun, with shadows (step 7); false: Basic
+    bool timePasses = true;    // the day goes on (P stops it)
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.
@@ -97,6 +105,12 @@ struct Result
                                   // 2 for the track, then one a train part
     int trainParts = 0;           // the train's parts in the last frame
     std::string rideError;        // why the ride could not go on the card
+    bool sunLit = false;          // the last frame was lit by the sun (VulkanSun)
+    int shadowPasses = 0;         // ... with this many shadow maps drawn first
+    int shadowDraws = 0;          // ... in this many draw calls
+    int farMapsDrawn = 0;         // the coarse map, over the whole run
+    bool coarseMap = true;        // there is one (not when the card ran short of memory)
+    std::string sunError;         // why there is no sun, if there is none
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

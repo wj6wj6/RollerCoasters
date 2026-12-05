@@ -26,8 +26,12 @@
                   Use: start() after VulkanRenderer::start(); setTrack()
                   when the track's mesh changes; set() and setTrain() each
                   frame; pass it to drawFrame() after the terrain; stop()
-                  before VulkanRenderer::stop(). Shadows, the furnace's
-                  glow and texture packs are later steps.
+                  before VulkanRenderer::stop(). Texture packs are a
+                  later step.
+
+                  Step 7: given the sun (VulkanSun), lit by it at each
+                  pixel (modelsSun.vert, sun.frag; the furnace glows), and
+                  drawn into its shadow maps (recordShadow).
 
 *************************************************************************/
 #pragma once
@@ -37,11 +41,12 @@
 #include "TrainModel.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
+#include "VulkanSun.h"
 
 #include <string>
 #include <vector>
 
-class VulkanRide : public VulkanRenderer::Overlay
+class VulkanRide : public VulkanRenderer::Overlay, public VulkanSun::Caster
 {
   public:
     VulkanRide() = default;
@@ -50,8 +55,10 @@ class VulkanRide : public VulkanRenderer::Overlay
     VulkanRide &operator=(const VulkanRide &) = delete;
 
     // The pictures (the track's built-in wood and iron, the train's),
-    // the layouts, the pipeline and the train's shapes.
-    bool start(VulkanRenderer &renderer, std::string &error);
+    // the layouts, the pipeline and the train's shapes. With the sun (step
+    // 7, started first): also lit by it while it is on, and casting
+    // shadows into its maps.
+    bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr);
     // The track's mesh onto the card, replacing the one before (waits for
     // the card to finish with it). An empty mesh: no track.
     bool setTrack(const TrackMesh &mesh, std::string &error);
@@ -65,6 +72,9 @@ class VulkanRide : public VulkanRenderer::Overlay
     // view), and the lights.
     void set(const float glViewProjection[16], const BlockMesh::Lights &lights);
     void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override;
+    // The track's and the train's depth into one of the sun's shadow maps.
+    int recordShadow(VkCommandBuffer commands, int frame,
+                     const VulkanSun::ShadowPass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -77,7 +87,8 @@ class VulkanRide : public VulkanRenderer::Overlay
   private:
     bool makeTextures(std::string &error);
     bool makeLayouts(std::string &error);
-    bool makePipeline(VkFormat colorFormat, std::string &error);
+    bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
+    bool makeShadowPipeline(std::string &error);
     bool makeTrain(std::string &error);
     void dropTrack();
 
@@ -87,7 +98,7 @@ class VulkanRide : public VulkanRenderer::Overlay
     {
         float model[16];
         float colour[4];
-        float options[4]; // x: a see-through layer
+        float options[4]; // x: a see-through layer; y: its glow (the sun's shader)
     };
     struct FrameBuffer
     {
@@ -116,9 +127,12 @@ class VulkanRide : public VulkanRenderer::Overlay
     VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
     VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
-    VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_pipeline = VK_NULL_HANDLE;       // the fixed lights (models.*)
+    VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (modelsSun.vert, sun.frag)
+    VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowModels.vert)
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+    VulkanSun *m_sun = nullptr;
 
     // the track: its vertices and triangles, wood first
     VkBuffer m_trackVertices = VK_NULL_HANDLE, m_trackIndexBuffer = VK_NULL_HANDLE;
