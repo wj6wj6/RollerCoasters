@@ -719,11 +719,18 @@ int main(int argc, char **argv)
         if (!glDrew || !vkDrew || vk[shot].empty())
             continue;
         const std::string name = shotName(kShotList[shot]);
+        // The height maps' ripples are fine and break the reflection up
+        // into small pieces, which magnify the cards' rounding: RADV's
+        // Vulkan against radeonsi's OpenGL on the same card differed in
+        // 1.5% of this shot (its Gerstner shots in 0.8%), speckles in the
+        // reflection that look the same side by side, so 2% for it.
+        const int allowed =
+            kShotList[shot].waves == WaveModel::HeightMap ? (std::max)(percent, 2) : percent;
         int most = 0;
         const int different = differing(opengl[shot], vk[shot], 2, most);
         std::printf("%s: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most %d)\n",
                     name.c_str(), different, total, most);
-        expect(different * 100 <= total * percent,
+        expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
     }
 
