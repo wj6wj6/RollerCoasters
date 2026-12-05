@@ -1792,9 +1792,11 @@ void main()
     // part of it (leaves, a ridge); with the sun in plain view over the sea
     // the whole bright sky round it summed into one milky veil over
     // everything looking towards a low sun.
+    // (six round each of two rings, the outer turned half a step; the
+    // step was a third of a turn, which took three points twice over)
     float open = 0.0;
     for (int k = 0; k < 12; ++k) {
-        float a = float(k) * 2.0943951 + (k < 6 ? 0.0 : 1.0471976);
+        float a = float(k) * 1.0471976 + (k < 6 ? 0.0 : 0.5235988);
         float r = k < 6 ? 0.035 : 0.09;
         vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
         open += texture2D(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;

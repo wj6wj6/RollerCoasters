@@ -122,11 +122,12 @@ vec3 sunGlow(vec3 dir, vec3 sunDir, vec3 sunColor, float dusk)
 
 // The sky right at the horizon looking along dir: what the fog over the
 // water and the land fades into. horizon: the plain horizon colour (grey
-// in the rain).
+// in the rain). The golden hour's tint goes with the dusk squared, as in
+// the sky (PostEffects) and the horizon colour (SunLight's skyColor()).
 vec3 horizonSky(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk)
 {
     vec3 level = normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-4, 0.0, 0.0));
-    return mix(horizon, horizonWarm(level, sunDir), dusk * 0.9) +
+    return mix(horizon, horizonWarm(level, sunDir), dusk * dusk * 0.9) +
            sunGlow(level, sunDir, sunColor, dusk);
 }
 
@@ -353,8 +354,8 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
 
     float band = exp(-max(y, 0.0) * 3.0) *
                  (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
-    col = mix(col, horizonWarm(dir, sunDir), band * dusk * 0.9);
-    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * 0.45);
+    col = mix(col, horizonWarm(dir, sunDir), band * dusk * dusk * 0.9);
+    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * dusk * 0.45);
     col += sunGlow(dir, sunDir, sunColor, dusk);
 
     float cm = max(dot(dir, moonDir), 0.0);

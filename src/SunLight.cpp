@@ -310,8 +310,9 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     sky.day = day;
     sky.dusk = dusk;
     // (the night's own effects wait for the dusk to fade: the lamps' weight,
-    // daylight, falls at sunset and in the rain, when the sky is still lit)
-    sky.night = 1.0f - smoothstep(-0.16f, -0.02f, sun[1]);
+    // daylight, falls at sunset and in the rain, when the sky is still lit;
+    // and none while the sun's square is still up)
+    sky.night = 1.0f - smoothstep(-0.16f, sunSet, sun[1]);
 
     // Rain: the clouds close in, so the sun dims and the sky, the fog and
     // the light from the sky all turn grey.
