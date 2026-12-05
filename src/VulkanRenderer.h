@@ -169,6 +169,10 @@ class VulkanRenderer
     {
         return m_depthFormat;
     }
+    VkExtent2D extent() const // the swapchain's, which frames are drawn at
+    {
+        return m_extent;
+    }
     void waitIdle() const;
     // Memory of a type in `typeBits` (from vkGet*MemoryRequirements) with
     // these properties, bound to a new buffer.

@@ -212,14 +212,17 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     // from whichever one is up.
     if (sun[1] > -0.02f)
     {
-        const float white[3] = {1.0f, 0.95f, 0.86f};
-        const float golden[3] = {1.0f, 0.66f, 0.36f};
-        const float ember[3] = {1.0f, 0.40f, 0.14f};
+        const float white[3] = {1.0f, 0.96f, 0.88f};
+        const float golden[3] = {1.0f, 0.68f, 0.36f};
+        const float ember[3] = {1.0f, 0.42f, 0.14f};
         const float high = smoothstep(0.12f, 0.5f, sun[1]);
         const float low = 1.0f - smoothstep(0.0f, 0.14f, sun[1]);
         float warm[3];
         mix3(golden, ember, low, warm);
         mix3(warm, white, high, lightColor);
+        // (1.35, as before #89: at 1.65 the sunlit faces and the haze
+        // round them went milky white at sunrise and the snow lost its
+        // shading; the dusk forest keeps its warm light without it)
         for (int i = 0; i < 3; ++i)
         {
             lightColor[i] *= 1.35f * day;
@@ -243,16 +246,17 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         normalize3(lightDir);
     }
 
-    // Light from the sky itself: blue by day, warm and rosy in the golden
-    // hour, and the moon's pale blue at night.
+    // Light from the sky itself: crisp cerulean shadow fill by day, cool
+    // twilight indigo-rose at golden hour so warm sunlight pops, and clear
+    // moonlit indigo at night.
     const float nightSky[3] = {0.040f, 0.050f, 0.090f};
-    const float daySky[3] = {0.26f, 0.31f, 0.40f};
-    const float duskSky[3] = {0.30f, 0.20f, 0.20f};
+    const float daySky[3] = {0.20f, 0.29f, 0.46f};
+    const float duskSky[3] = {0.22f, 0.19f, 0.30f};
     mix3(nightSky, daySky, day, out.skyAmbient);
-    mix3(out.skyAmbient, duskSky, dusk * 0.6f, out.skyAmbient);
-    const float nightGround[3] = {0.016f, 0.018f, 0.028f};
-    const float dayGround[3] = {0.13f, 0.11f, 0.08f};
-    const float duskGround[3] = {0.16f, 0.09f, 0.05f};
+    mix3(out.skyAmbient, duskSky, dusk * 0.65f, out.skyAmbient);
+    const float nightGround[3] = {0.014f, 0.018f, 0.032f};
+    const float dayGround[3] = {0.10f, 0.11f, 0.10f};
+    const float duskGround[3] = {0.14f, 0.09f, 0.06f};
     mix3(nightGround, dayGround, day, out.groundAmbient);
     mix3(out.groundAmbient, duskGround, dusk * 0.5f, out.groundAmbient);
 
@@ -261,11 +265,11 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     for (int i = 0; i < 3; ++i)
         out.fogColor[i] = powf(skyRgb[i], 2.2f);
 
-    const float nightZenith[3] = {0.004f, 0.006f, 0.022f};
-    const float dayZenith[3] = {0.09f, 0.22f, 0.62f};
+    const float nightZenith[3] = {0.004f, 0.007f, 0.025f};
+    const float dayZenith[3] = {0.065f, 0.21f, 0.66f};
     // (a deep blue overhead at dusk: with as much red as green in it, the
     // whole upper sky turned mauve, where the references keep it blue)
-    const float duskZenith[3] = {0.035f, 0.07f, 0.24f};
+    const float duskZenith[3] = {0.028f, 0.068f, 0.25f};
     mix3(nightZenith, dayZenith, day, sky.zenith);
     mix3(sky.zenith, duskZenith, dusk * 0.8f, sky.zenith);
     for (int i = 0; i < 3; ++i)

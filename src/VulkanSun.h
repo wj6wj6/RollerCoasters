@@ -163,8 +163,8 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         float fineMatrix[16];
         float farMatrix[16];
-        float lightDirection[4];
-        float lightColour[4];
+        float lightDirection[4]; // w: the water's level
+        float lightColour[4];    // w: how overcast
         float skyAmbient[4];
         float groundAmbient[4];
         float fogColour[4];    // w: density
@@ -173,7 +173,7 @@ class VulkanSun : public VulkanRenderer::Overlay
         float camera[4];       // w: seconds
         float fine[4];         // normal offset, depth bias, texel, drawn
         float coarse[4];       // the same, used
-        float blockLight[4];
+        float blockLight[4];   // w: the picture's height in pixels
     };
     struct FrameBuffer
     {

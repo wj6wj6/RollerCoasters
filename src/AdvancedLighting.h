@@ -223,6 +223,7 @@ class AdvancedLighting
     int m_locWetness;
     int m_locTranslucent;
     int m_locDaylight;
+    int m_locOvercast = -1;
 
     // Results of prepare() (SunLight::plan), kept between the shadow and the
     // main passes, and the coarse map's camera between frames.
