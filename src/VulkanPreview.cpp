@@ -823,8 +823,14 @@ Result run(const Settings &settings)
                                       "last frame (B drops a stone)",
                                       waves.stepsTaken(), waves.dispatches());
                     else if (window.waves == WaveModel::HeightMap)
+                    {
+                        // the file's name (the whole path runs off the screen)
+                        const std::string &source = waves.heightSource();
+                        const size_t slash = source.find_last_of("/\\");
                         std::snprintf(line[8], sizeof(line[8]), "waves: Height Map, from %s",
-                                      waves.heightSource().c_str());
+                                      source.c_str() +
+                                          (slash == std::string::npos ? 0 : slash + 1));
+                    }
                     else
                         std::snprintf(line[8], sizeof(line[8]), "waves: Gerstner (N: others)");
                     stats.push_back(line[8]);
