@@ -19,6 +19,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uIsland;
     mat4 uProj;
     mat4 uInvProj;
+    float uNight;
     mat4 uLightMatrix;
     mat4 uView;
     int uShadowsOn;
@@ -30,8 +31,12 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     vec3 uZenith;
     vec3 uHorizon;
     vec3 uSunDir;
+    vec3 uMoonDir;
     vec3 uSunColor;
+    float uDay;
     float uDusk;
+    float uOvercast;
+    float uWaterLevel;
     float uFogDensity;
     int uUnder;
     vec3 uDeepColor;
@@ -43,8 +48,9 @@ layout(set = 0, binding = 2) uniform sampler3D uHeightMaps;
 layout(set = 0, binding = 3) uniform sampler2D uWaveState;
 layout(set = 0, binding = 4) uniform sampler2D uRefraction;
 layout(set = 0, binding = 5) uniform sampler2D uDepth;
-layout(set = 0, binding = 6) uniform sampler2D uReflection;
-layout(set = 0, binding = 7) uniform sampler2DShadow uShadowMap;
+layout(set = 0, binding = 6) uniform sampler2D uMurk;
+layout(set = 0, binding = 7) uniform sampler2D uReflection;
+layout(set = 0, binding = 8) uniform sampler2DShadow uShadowMap;
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec2 vBase;
 layout(location = 2) in float vWave;
@@ -204,24 +210,32 @@ float behindScene(vec3 P, vec3 R, float t, out vec2 uv, out vec3 scene)
     return scene.z - S.z;
 }
 
+// Per-pixel interleaved gradient noise for banding-free SSR ray stepping.
+float ssrIgn(vec2 pos)
+{
+    return fract(52.9829189 * fract(dot(pos, vec2(0.06711056, 0.00583715))));
+}
+
 // rgb: the reflected colour, a: how much to trust it (0 when the ray left
 // the screen or hit nothing). planeN: only things in front of this plane
 // through P count, so water does not mirror the sea bed under it.
 vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
 {
-    float prev = 0.3;
-    float t = 1.2;
-    for (int i = 0; i < 30; ++i) {
+    float jitter = ssrIgn(gl_FragCoord.xy);
+    float prev = 0.15;
+    float t = mix(0.45, 1.25, jitter);
+    for (int i = 0; i < 32; ++i) {
         vec2 uv;
         vec3 scene;
         float behind = behindScene(P, R, t, uv, scene);
         if (behind > 1e8)
             break;
-        if (behind > 0.0 && behind < (t - prev) + 3.0 && dot(scene - P, planeN) > 0.3) {
+        float thick = (t - prev) * 1.45 + 0.35 + t * 0.025;
+        if (behind > 0.0 && behind < thick && dot(scene - P, planeN) > 0.25) {
             // Close in on the surface between the last two steps.
             float lo = prev;
             float hi = t;
-            for (int k = 0; k < 5; ++k) {
+            for (int k = 0; k < 6; ++k) {
                 float mid = 0.5 * (lo + hi);
                 if (behindScene(P, R, mid, uv, scene) > 0.0)
                     hi = mid;
@@ -229,19 +243,34 @@ vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
                     lo = mid;
             }
             behindScene(P, R, hi, uv, scene);
-            vec2 e = smoothstep(vec2(0.0), vec2(0.1), uv) * (1.0 - smoothstep(vec2(0.9), vec2(1.0), uv));
-            // A little blurred, the more the further the ray went, as real
-            // water mirrors (a sharp copy made hard edges and tears).
-            vec2 r = vec2(0.0015 + 0.00025 * hi);
-            vec3 c = texture(uRefraction, uv).rgb * 0.4 +
-                     (texture(uRefraction, clamp(uv + r, 0.001, 0.999)).rgb +
-                      texture(uRefraction, clamp(uv - r, 0.001, 0.999)).rgb +
-                      texture(uRefraction, clamp(uv + vec2(r.x, -r.y), 0.001, 0.999)).rgb +
-                      texture(uRefraction, clamp(uv - vec2(r.x, -r.y), 0.001, 0.999)).rgb) * 0.15;
-            return vec4(c, e.x * e.y);
+            vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) *
+                     (1.0 - smoothstep(vec2(0.91), vec2(1.0), uv));
+            // Slightly vertical anisotropic blur (water ripples stretch
+            // reflections vertically) guarded against sky/foreground bleed.
+            float baseR = min(0.0014 + 0.00024 * hi, 0.016);
+            vec2 r = vec2(baseR, baseR * 1.65);
+            vec3 centerCol = texture(uRefraction, uv).rgb;
+            vec3 sum = centerCol * 0.40;
+            float wSum = 0.40;
+            float zTol = max(3.5, hi * 0.18);
+            for (int j = 0; j < 4; ++j) {
+                vec2 off = j == 0 ? vec2(r.x, r.y)
+                                  : (j == 1 ? vec2(-r.x, -r.y)
+                                            : (j == 2 ? vec2(r.x, -r.y) : vec2(-r.x, r.y)));
+                vec2 suvTap = clamp(uv + off, vec2(0.001), vec2(0.999));
+                float td = texture(uDepth, suvTap).r;
+                if (td < 0.9999) {
+                    vec3 tapP = viewPos(suvTap, td);
+                    if (abs(tapP.z - scene.z) < zTol) {
+                        sum += texture(uRefraction, suvTap).rgb * 0.15;
+                        wSum += 0.15;
+                    }
+                }
+            }
+            return vec4(sum / wSum, e.x * e.y);
         }
         prev = t;
-        t = t * 1.2 + 0.6;
+        t = t * 1.19 + 0.52;
     }
     return vec4(0.0);
 }
@@ -292,6 +321,51 @@ void coastWave(vec2 p, float sd, float open, float t, out float h, out float dh,
     envOut = amp;
 }
 
+// Interleaved gradient noise in [0, 1): low-discrepancy screen-space dither
+// for shadow rotation, SSR jitter, SSAO rotation and 8-bit output dithering.
+float skyIgn(vec2 pos)
+{
+    return fract(52.9829189 * fract(dot(pos, vec2(0.06711056, 0.00583715))));
+}
+
+float skyHash2(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float skyNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(skyHash2(i), skyHash2(i + vec2(1.0, 0.0)), u.x),
+               mix(skyHash2(i + vec2(0.0, 1.0)), skyHash2(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float skyFbm3(vec2 p)
+{
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; ++i) {
+        v += a * skyNoise(p);
+        p = mat2(0.80, 0.60, -0.60, 0.80) * p * 2.04 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float skyFbm5(vec2 p)
+{
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; ++i) {
+        v += a * skyNoise(p);
+        p = mat2(0.80, 0.60, -0.60, 0.80) * p * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
 // The golden-hour colour of the horizon looking along dir (only its x and
 // z count): orange towards the sun, rose to violet away from it.
 vec3 horizonWarm(vec3 dir, vec3 sunDir)
@@ -300,7 +374,7 @@ vec3 horizonWarm(vec3 dir, vec3 sunDir)
     vec2 s = sunDir.xz / max(length(sunDir.xz), 1e-4);
     float toward = dot(d, s) * 0.5 + 0.5;
     // (away from the sun a soft dusty rose, the Belt of Venus, not magenta)
-    return mix(vec3(0.30, 0.16, 0.24), vec3(1.25, 0.40, 0.08), toward * toward);
+    return mix(vec3(0.30, 0.16, 0.24), vec3(1.25, 0.42, 0.09), toward * toward);
 }
 
 // The sky between the horizon and the zenith, t from 0 at the horizon to 1
@@ -321,7 +395,9 @@ vec3 skyGradient(vec3 horizon, vec3 zenith, float t, float dusk)
 vec3 sunGlow(vec3 dir, vec3 sunDir, vec3 sunColor, float dusk)
 {
     float cs = max(dot(dir, sunDir), 0.0);
-    return sunColor * (pow(cs, 24.0) * (0.25 + 0.5 * dusk) + pow(cs, 4.0) * 0.3 * dusk);
+    float core = pow(cs, 24.0) * (0.28 + 0.52 * dusk);
+    float aureole = pow(cs, 4.5) * (0.06 + 0.28 * dusk);
+    return sunColor * (core + aureole);
 }
 
 // The sky right at the horizon looking along dir: what the fog over the
@@ -332,6 +408,266 @@ vec3 horizonSky(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk)
     vec3 level = normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-4, 0.0, 0.0));
     return mix(horizon, horizonWarm(level, sunDir), dusk * 0.9) +
            sunGlow(level, sunDir, sunColor, dusk);
+}
+
+// Shared cumulus field density at cloud-layer coordinate p (0 clear, 1 dense).
+float skyCloudDensity(vec2 p, float overcast, int detailed)
+{
+    vec2 warp = vec2(skyNoise(p * 0.55 + vec2(3.1, -1.7)),
+                     skyNoise(p * 0.55 + vec2(-2.4, 4.8))) -
+                0.5;
+    float base = detailed != 0 ? skyFbm5(p * 1.25 + warp * 0.45) : skyFbm3(p * 1.25 + warp * 0.45);
+    float lo = 0.48 - 0.40 * overcast;
+    float hi = 0.77 - 0.34 * overcast;
+    return smoothstep(lo, hi, base);
+}
+
+// Soft drifting cloud shadow factor in [0.70, 1.0] for sunlit terrain and sea.
+// Sun elevation is clamped so sunset shadows stay smooth and never streak.
+float skyCloudShadow(vec3 worldPos, vec3 sunDir, float time, float overcast)
+{
+    float sunUp = smoothstep(0.05, 0.28, sunDir.y);
+    if (sunUp <= 0.001)
+        return 1.0;
+    float clearSky = 1.0 - smoothstep(0.35, 0.95, overcast);
+    if (clearSky <= 0.001)
+        return 1.0;
+    float elev = max(sunDir.y, 0.28);
+    // Project onto the cloud deck (virtual altitude ~420 world units) with the
+    // exact same wind drift as the sky clouds.
+    vec2 deck = (worldPos.xz + sunDir.xz * (420.0 / elev)) * (0.9 / 420.0) +
+                vec2(time * 0.012, time * 0.004);
+    float cover = skyCloudDensity(deck, overcast, 0);
+    return mix(1.0, 0.70, cover * sunUp * clearSky);
+}
+
+// Multi-layer clouds: 2.5D lit cumulus (multi-step optical depth toward the
+// sun + Henyey-Greenstein silver lining) and high wispy cirrus streaks.
+vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor, vec3 zenith,
+               vec3 horizon, float day, float dusk, float time, float overcast, int quality)
+{
+    float y = dir.y;
+    if (y <= 0.01)
+        return baseCol;
+
+    vec2 dirXZ = dir.xz / max(length(dir.xz), 1e-4);
+    vec2 sunFlat = sunDir.xz / max(length(sunDir.xz), 1e-4);
+    float toward = dot(dirXZ, sunFlat) * 0.5 + 0.5;
+    float night = 1.0 - day;
+
+    // Slight spherical-dome perspective near the horizon so clouds curve gently
+    // into the distance instead of stretching infinitely flat.
+    float projY = y + 0.055 * (1.0 - y) * (1.0 - y);
+    vec2 wind = vec2(time * 0.012, time * 0.004);
+    vec2 p = dir.xz / projY * 0.9 + wind;
+
+    // High-altitude wispy cirrus streaks (clear skies and sunset glow).
+    vec3 col = baseCol;
+    if (overcast < 0.85) {
+        vec2 pc = dir.xz / (y + 0.08) * 1.45 + vec2(time * 0.018, time * 0.007);
+        vec2 stretched = vec2(pc.x * 1.7 + pc.y * 0.6, pc.y * 0.45 - pc.x * 0.25);
+        float cWarp = skyNoise(stretched * 0.8 + vec2(4.2, -2.9));
+        float cirrus = skyFbm3(stretched + vec2(cWarp * 0.9, -cWarp * 0.5));
+        float wisp = smoothstep(0.56, 0.84, cirrus) * (1.0 - overcast * 0.95);
+        vec3 cirrusDay = sunColor * 0.85 + zenith * 0.95 + horizon * 0.35;
+        vec3 cirrusDusk = mix(vec3(0.42, 0.44, 0.62), vec3(1.55, 0.68, 0.36), toward * toward);
+        vec3 cirrusCol = mix(cirrusDay, cirrusDusk, dusk * 0.85) + vec3(0.03, 0.04, 0.08) * night;
+        float cirrusAlpha = wisp * 0.42 * smoothstep(0.02, 0.22, y);
+        col = mix(col, cirrusCol, cirrusAlpha);
+    }
+
+    // Main cumulus deck.
+    float cover = skyCloudDensity(p, overcast, quality);
+    if (cover <= 0.001)
+        return col;
+
+    // Estimate optical thickness towards the active light (3 steps in sky pass,
+    // 1 step in reflection fallback).
+    vec2 lightXZ = day > 0.15 ? sunDir.xz : moonDir.xz;
+    float optical = 0.0;
+    if (quality != 0) {
+        optical += skyCloudDensity(p + lightXZ * 0.055, overcast, 0) * 0.42;
+        optical += skyCloudDensity(p + lightXZ * 0.135, overcast, 0) * 0.36;
+        optical += skyCloudDensity(p + lightXZ * 0.250, overcast, 0) * 0.22;
+    } else {
+        optical = skyCloudDensity(p + lightXZ * 0.12, overcast, 0);
+    }
+    // Beer-Lambert + soft powder multiple-scatter so cloud bellies stay airy.
+    float beer = exp(-optical * mix(2.3, 1.5, overcast));
+    float powder = 1.0 - 0.55 * exp(-cover * 2.6);
+    float lightReach = mix(beer, beer * (0.65 + 0.55 * powder), 0.5);
+
+    // Sunlit cloud colour and cool shaded underside (keeping upper dusk sky
+    // blue-grey away from the sun, warm amber-gold toward it).
+    vec3 lit = sunColor * 0.80 + zenith * 0.72 + horizon * 0.30;
+    vec3 shade = zenith * 0.76 + horizon * 0.34 + sunColor * 0.11;
+    vec3 away = vec3(0.36, 0.41, 0.58);
+    vec3 rose = vec3(0.95, 0.54, 0.48);
+    vec3 amber = vec3(1.85, 0.80, 0.30);
+    vec3 duskLit = mix(mix(away, rose, smoothstep(0.35, 0.72, toward)), amber,
+                       smoothstep(0.66, 0.95, toward));
+    vec3 duskShade = mix(vec3(0.12, 0.18, 0.36), vec3(0.46, 0.24, 0.24), toward * toward);
+    lit = mix(lit, duskLit, dusk * 0.78);
+    shade = mix(shade, duskShade, dusk * 0.75);
+
+    // Subtle moonlight silvering at night.
+    lit += vec3(0.060, 0.080, 0.135) * night;
+    shade += vec3(0.018, 0.026, 0.048) * night;
+
+    vec3 cloudCol = mix(shade, lit, clamp(lightReach * 1.18, 0.0, 1.0));
+    // Under rain clouds the deck covers the whole sky and the light through
+    // it is the same everywhere, which left a flat grey sheet: thicker parts
+    // of the deck hang darker, so the storm keeps its heavy, uneven bellies.
+    if (overcast > 0.05) {
+        float thick = skyFbm3(p * 1.3 + lightXZ * 0.12);
+        cloudCol *= mix(1.0, mix(1.10, 0.52, smoothstep(0.32, 0.78, thick)), overcast);
+    }
+
+    // Mie forward-scattering silver lining around thin cloud rims near sun/moon.
+    float rim = cover * (1.0 - cover * 0.72) * (1.0 - overcast * 0.65);
+    float cs = max(dot(dir, sunDir), 0.0);
+    float cm = max(dot(dir, moonDir), 0.0);
+    vec3 silverSun = sunColor * (pow(cs, 7.0) * 0.42 + pow(cs, 36.0) * 1.05) *
+                     mix(vec3(1.0), vec3(1.0, 0.74, 0.44), dusk);
+    vec3 silverMoon = vec3(0.20, 0.28, 0.46) * (pow(cm, 12.0) * 0.45 + pow(cm, 48.0) * 0.80) *
+                      night;
+    cloudCol += (silverSun + silverMoon) * rim;
+    cloudCol *= 1.0 - 0.32 * overcast;
+
+    // Horizon aerial blend so distant clouds melt smoothly into the horizon.
+    float horizonFade = smoothstep(0.01, 0.19, y);
+    float alpha = cover * horizonFade * mix(0.92, 0.99, overcast);
+    return mix(col, cloudCol, alpha);
+}
+
+// Aurora curtains in clear night skies: one or two folded sheets of light
+// hanging over the far side of the sky from the moon (+z), emerald at their
+// sharp lower edge, fading through teal into violet tips. Each view ray
+// meets a sheet once: its rays depend only on where along the sheet that
+// is, so they hang straight down the sky, and it brightens where the sheet
+// is seen edge on, at its folds. A high moon washes it out. Drawn behind the
+// clouds and shared by skyDomeColor(), so water and puddles mirror it.
+float skyAuroraSheet(vec3 dir, float y, float h, float dist, float seed, float time, out float v)
+{
+    // The ray along the ground: (dir.x, dir.z) / h per unit of distance;
+    // it climbs y / h for each of them.
+    v = -1.0;
+    float dz = dir.z / h;
+    if (dz <= 0.08)
+        return 0.0;
+    float dx = dir.x / h;
+    float drift = time * 0.02;
+    // Where the ray meets the sheet z = dist + fold(x): two steps of
+    // substitution settle it closely enough.
+    float r = dist / dz;
+    float x = 0.0;
+    float fold = 0.0;
+    for (int i = 0; i < 2; ++i) {
+        x = r * dx;
+        fold = sin(x * 0.30 + seed + drift) * 0.9 +
+               sin(x * 0.83 - seed * 1.7 - drift * 1.6) * 0.35;
+        r = (dist + fold) / dz;
+    }
+    x = r * dx;
+    // Its lower edge at height 1, its tips at 1 + 2.4 (v from 0 to 1).
+    v = (r * y / h - 1.0) / 2.4;
+    if (v <= 0.0 || v >= 1.0)
+        return 0.0;
+    // (the fold's slope dz/dx there: where the sheet turns edge on)
+    float slope = cos(x * 0.30 + seed + drift) * 0.27 +
+                  cos(x * 0.83 - seed * 1.7 - drift * 1.6) * 0.29;
+    float edgeOn = clamp(abs(dz - dx * slope) / sqrt(1.0 + slope * slope), 0.25, 1.0);
+    float rays = skyNoise(vec2(x * 7.0 + seed + time * 0.05, time * 0.06)) * 0.6 +
+                 skyNoise(vec2(x * 23.0 - time * 0.09, seed + 3.7)) * 0.4;
+    rays = 0.2 + 0.8 * smoothstep(0.2, 0.85, rays);
+    float profile = smoothstep(0.0, 0.05, v) * exp(-v * 2.6);
+    float span = exp(-x * x * 0.004); // the arc fades out east and west
+    return rays * profile * span * 0.55 / edgeOn;
+}
+
+vec3 skyAurora(vec3 dir, vec3 moonDir, float time, float clearNight)
+{
+    float y = dir.y;
+    // (only once the sky is really dark)
+    clearNight = smoothstep(0.55, 0.92, clearNight);
+    if (y <= 0.02 || clearNight <= 0.005)
+        return vec3(0.0);
+    float h = max(length(dir.xz), 1e-3);
+    vec3 accum = vec3(0.0);
+    for (int i = 0; i < 2; ++i) {
+        float v;
+        float k = skyAuroraSheet(dir, y, h, 3.2 + float(i) * 1.6, float(i) * 2.9, time, v);
+        if (k <= 0.0)
+            continue;
+        vec3 col = mix(vec3(0.08, 0.92, 0.55), vec3(0.10, 0.62, 0.85), smoothstep(0.05, 0.5, v));
+        col = mix(col, vec3(0.45, 0.20, 0.80), smoothstep(0.45, 1.0, v));
+        accum += col * k * (i == 0 ? 1.0 : 0.55);
+    }
+    // a bright moon high in the sky drowns the fainter light
+    float moonUp = smoothstep(0.1, 0.8, moonDir.y);
+    return accum * (0.16 * clearNight * mix(1.0, 0.55, moonUp));
+}
+
+// Complete sky colour along reflection ray dir (gradient, golden-hour band,
+// sun/moon glow, night aurora and drifting clouds), used by pond/sea/puddle reflections.
+vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir, vec3 sunColor,
+                  float day, float dusk, float time, float overcast, int cloudQuality)
+{
+    float y = dir.y;
+    vec3 col = skyGradient(horizon, zenith, pow(clamp(y, 0.0, 1.0), 0.5), dusk);
+    if (y < 0.0)
+        col = horizon * mix(1.0, 0.5, clamp(-y * 3.0, 0.0, 1.0));
+
+    float band = exp(-max(y, 0.0) * 3.0) *
+                 (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
+    col = mix(col, horizonWarm(dir, sunDir), band * dusk * 0.9);
+    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * 0.45);
+    col += sunGlow(dir, sunDir, sunColor, dusk);
+
+    float night = 1.0 - day;
+    float cm = max(dot(dir, moonDir), 0.0);
+    col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * night;
+    col += skyAurora(dir, moonDir, time, night * night * (1.0 - overcast * 0.95) * (1.0 - dusk));
+
+    col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
+                    overcast, cloudQuality);
+    return col;
+}
+
+// Aerial perspective: distance fog matched to horizonSky() plus gentle
+// low-altitude shore/valley mist and warm forward sun in-scattering.
+vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float density,
+               vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, float rain)
+{
+    if (density <= 0.0)
+        return color;
+    vec3 toFrag = worldPos - camPos;
+    float d = length(toFrag);
+    vec3 viewDir = toFrag / max(d, 1e-4);
+
+    // Base horizon fog (matches horizonSky seamlessly at the horizon).
+    float f = d * density;
+    float farVis = exp(-f * f);
+
+    // Gentle low-altitude atmospheric mist (stronger near sea level / valleys
+    // and at golden hour or rain; subtle at noon so ridges separate cleanly).
+    float alt = max(0.5 * (camPos.y + worldPos.y) - waterLevel, 0.0);
+    float heightWeight = exp(-alt * 0.032);
+    float mistStrength = (0.00050 + 0.00105 * dusk + 0.0014 * rain) * heightWeight;
+    float mist = 1.0 - exp(-d * mistStrength);
+    mist *= 1.0 - smoothstep(0.0, 0.35, viewDir.y) * 0.45;
+
+    float fogAmount = clamp(1.0 - farVis * (1.0 - mist * 0.42), 0.0, 1.0);
+    vec3 fogCol = horizonSky(toFrag, horizon, sunDir, sunColor, dusk);
+
+    // Forward Mie sun in-scattering through atmospheric haze (golden backlit
+    // silhouettes when looking towards a low sun).
+    float cs = max(dot(viewDir, sunDir), 0.0);
+    vec3 mie = sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
+               (1.0 - 0.65 * rain);
+    fogCol += mie;
+
+    return mix(color, fogCol, fogAmount);
 }
 
 
@@ -770,7 +1106,7 @@ void main()
                        (noise(P.xz * 0.36 + vec2(-2.3, 4.9)) - 0.5) * 0.5;
     float smoothShore = max(0.0, smoothVert + coastNoise * 0.55);
 
-    float shadow = waterShadowAt(P);
+    float shadow = waterShadowAt(P) * skyCloudShadow(P, uSunDir, uTime, uOvercast);
 
     // Sea water both absorbs light, red first, and scatters it off what
     // floats in it: the further the view goes into it, the more of what is
@@ -779,37 +1115,34 @@ void main()
     // deep blue in which the bottom is lost after a few blocks, as in a real
     // sea. The water on land keeps the clearer water of a pond.
     float sunUp = clamp(uLightDir.y * 2.0, 0.0, 1.0);
-    // (the water on land a clear, muted blue-green, as a pond or a stream)
-    vec3 scatterColour = uIsland != 0 ? vec3(0.003, 0.020, 0.017) : vec3(0.0018, 0.022, 0.046);
-    vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.6, 1.0, shadow) + uZenith * 2.0);
-    // The water on land is only a few blocks deep: it takes its colour as
-    // if it were deeper, so a shallow pond still looks like water.
-    // A fall has the rock right behind it, so it takes the colour of a
-    // pool about a block deep as well, and looks like the water it pours
-    // from.
+    // A rich sapphire-blue open sea with turquoise shallows; the water on
+    // land a clear, muted blue-green, as a pond or a stream.
+    vec3 scatterColour = uIsland != 0 ? vec3(0.003, 0.020, 0.017) : vec3(0.0020, 0.030, 0.068);
+    vec3 scatter = scatterColour * (uLightColor * sunUp * mix(0.55, 1.0, shadow) + uZenith * 2.2);
     float smoothPath = smoothVert / max(V.y, 0.28);
+    // The water on land is only a few blocks deep: it takes its colour as
+    // if it were deeper, so a shallow pond still looks like water, and a
+    // fall (rock right behind it) as a pool about a block deep.
     // (still water dark and hard to see into, as the user asked: its bed
     // shows only in the shallowest edge, and a block or two down it is a
     // deep, dark teal)
     float looksDeep = uIsland != 0 ? thickness * mix(1.6, 3.2, smoothstep(1.0, 4.0, thickness)) + mix(1.0, 3.0, fall)
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
-    // (the water on land takes the red, then a little more of the blue than
-    // the green, as fresh water does: a muted teal, not a saturated blue)
-    // (the water on land a clear teal-green, as in the reference picture:
-    // the green of its bed shows through it, the blue goes first after the
-    // red)
-    vec3 extinction = uIsland != 0 ? vec3(0.55, 0.13, 0.20) : vec3(0.22, 0.060, 0.045);
+    // (the water on land a clear teal-green: the green of its bed shows
+    // through it, the blue goes first after the red)
+    vec3 extinction = uIsland != 0 ? vec3(0.55, 0.13, 0.20) : vec3(0.24, 0.062, 0.042);
     vec3 absorb = exp(-looksDeep * extinction);
-    // Seen through even a block or two of sea, the sea bed loses its red
-    // first and then its green, as real water takes them, on top of the
-    // haze above: the coral in the shallows turns deeper, bluer pinks and
-    // purples and dark reds instead of a bright rainbow carpet, and the sand
-    // turquoise. (Fading it towards grey looked milky.)
     if (uIsland == 0)
         refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
     else
         refr *= 0.8; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
+    // Under rain clouds the sea loses its sapphire: no sun on it and a grey
+    // sky over it turn it a dark slate blue-green, not the clear day's blue
+    // under a grey sky.
+    if (uIsland == 0)
+        body = mix(body, vec3(dot(body, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.78, 1.0, 1.08),
+                   0.6 * uOvercast);
     if (uIsland == 0) {
         // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
         // trough darkening ahead of each coastal breaker for crisp 3D relief.
@@ -822,26 +1155,42 @@ void main()
         body *= 1.0 - 0.16 * max(-cH, 0.0) * shallowMask;
     }
 
-    // Reflection: what is on screen where the mirrored ray lands (SSR);
-    // where that finds nothing, the mirrored view drawn beforehand (it is
-    // mirrored in the sea's surface, so the water on land, higher up, takes
-    // the sky's colour instead).
-    // (the sea's waves bend the mirrored view a little more than the view
-    // through it: a mirror that sways, not a sheet of glass nor noise)
-    vec3 refl = texture(uReflection, suv + distort * (uIsland != 0 ? 1.2 : 1.4)).rgb;
-    // (the water on land mirrors the sky above it: the horizon's pale band
-    // low down (with some of the blue in it even there: mirroring the
-    // whitish band itself made a pond seen low across pale), a soft blue
-    // above it, not the deep blue straight overhead, which turned a pond a
-    // saturated blue)
     // A wave's trough can tip a grazing reflection just under the horizon,
     // where it would dive into the bed and punch a hole of bright sky in the
     // mirror: such a ray is bounced back up off the water (from #81).
     vec3 Rworld = reflect(-V, N);
     if ((uIsland == 0 || fall < 0.5) && Rworld.y < 0.02)
         Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
-    if (uIsland != 0) {
-        refl = skyGradient(uHorizon, uZenith, clamp(0.3 + Rworld.y * 1.8, 0.0, 0.75), uDusk);
+
+    // Reflection: for the open sea, softly ripple-filtered planar reflection
+    // blended smoothly into skyRefl near distorted screen borders (preventing
+    // clamped-edge streaks), then enhanced with near-field SSR. For ponds and
+    // streams on land, crisp full sky/cloud/aurora reflections under open sky
+    // (or shaded canopy colour under trees) plus multi-ray soft SSR of banks.
+    vec3 refl;
+    if (uIsland == 0) {
+        vec2 puv = suv + distort * 1.35;
+        // (only where the waves push the lookup off the screen: blended by
+        // nearness to the edge, a frame of sky ran round the whole picture
+        // in the top view, where the mirror and the sky differ most)
+        vec2 off = max(-puv, puv - 1.0);
+        float planarOk = 1.0 - smoothstep(0.0, 0.03, max(off.x, off.y));
+        vec2 pClamp = clamp(puv, vec2(0.002), vec2(0.998));
+        float vSpread = clamp(length(N.xz) * 0.014 + 0.0018, 0.0015, 0.010);
+        vec3 planar = texture(uReflection, pClamp).rgb * 0.50 +
+                      texture(uReflection, clamp(pClamp + vec2(0.0, vSpread), vec2(0.002), vec2(0.998))).rgb * 0.25 +
+                      texture(uReflection, clamp(pClamp - vec2(0.0, vSpread), vec2(0.002), vec2(0.998))).rgb * 0.25;
+        // (the sky, clouds and all, only where the mirrored view runs out:
+        // worked out for every pixel of the sea it cost a quarter of the
+        // frame and was thrown away)
+        refl = planar;
+        if (planarOk < 0.999)
+            refl = mix(skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                                    uDusk, uTime, uOvercast, 0),
+                       planar, planarOk);
+    } else {
+        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
+                            uTime, uOvercast, 0);
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
         refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
@@ -855,10 +1204,7 @@ void main()
         if (uIsland != 0 && fall < 0.5) {
             // On still water three more rays, their normals turned a little
             // each way, so where a tree's reflection ends it fades into the
-            // mirrored sky over a soft margin, and the sky where they miss
-            // is drawn towards the colour of what they did find (and a little
-            // darker), so no pale streak with a hard edge lies between the
-            // mirrored banks.
+            // mirrored sky over a soft margin.
             vec3 sum = hit.rgb * hit.a;
             float cover = hit.a;
             for (int k = 0; k < 3; ++k) {
@@ -870,6 +1216,9 @@ void main()
             }
             vec3 found = sum / max(cover, 1e-4);
             cover *= 0.25;
+            // (and the sky where they miss is drawn towards the colour of
+            // what they did find, a little darker, so no pale streak with a
+            // hard edge lies between the mirrored banks)
             refl = mix(refl * 0.72, found, step(0.01, cover) * 0.7);
             hit = vec4(found, smoothstep(0.0, 0.9, cover));
         }
@@ -884,8 +1233,8 @@ void main()
     // pond does, the sea a little bluer)
     refl = refl * (uIsland != 0 ? vec3(0.82, 0.94, 0.9) : vec3(0.84, 0.9, 0.96)) /
            (1.0 + 0.5 * max(reflLum - 0.45, 0.0));
-    // (and in a pond the mirrored sky is a muted grey-cyan, not the sky's
-    // own saturated blue, which made the whole pond blue)
+    // (and in a pond the mirrored sky, clouds and all, is a muted grey-cyan,
+    // not the sky's own saturated blue, which made the whole pond blue)
     if (uIsland != 0)
         refl = mix(refl, vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 1.04, 1.0), 0.5);
     // Fresnel (Schlick): a mirror at grazing angles, clear looking straight down.
@@ -895,32 +1244,58 @@ void main()
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
+    // (all of it the night's, once the dusk has faded: by day and at dusk
+    // the sea skips the lookups, and the sunset mirrored in it is not taken
+    // for lamplight)
+    float nightR = uNight * uNight;
+    if (uIsland == 0 && nightR > 0.0) {
+        // At night the light of what is lit under the sea (the coral round
+        // the sea pickles, crystals, lanterns) spreads in the water on its
+        // way up: a faint, soft glow over the water round each lit patch,
+        // as the sea bed shows at night in the shader packs. The view under
+        // the water blurred at a quarter size (uMurk), only where it is
+        // brighter than the sharp view (the light spreading out into the
+        // dark round it, never a veil over it).
+        // (A glow from blurring the brightest parts only drew square, fuzzy
+        // blots, or ghost copies of the pickles' tips, or grain; making the
+        // tips brighter turned the far ones into white sparkles.)
+        // (tinted as refr is, so where a patch is lit evenly it adds nothing)
+        vec3 spread =
+            max(texture(uMurk, ruv).rgb * exp(-looksDeep * vec3(0.12, 0.03, 0.0)) - refr, vec3(0.0));
+        // (taken by the water on the way up as the view through it is, red
+        // first: unfaded it drew red and white blots over the reef)
+        col += spread * absorb * 0.6 * nightR * smoothstep(0.5, 5.0, looksDeep) * (1.0 - fresnel);
 
-    // Sun glints: one bright, tight glint where the waves face the sun (the
-    // bloom gives it its halo) and a soft sheen round it, not a sparkle
-    // scattered all over the sea.
+        // The shore's lights drawn out into long, broken streaks on the dark
+        // water, as lamps are mirrored in a sea that moves: the warm part of
+        // the mirrored view a little way up the screen, swayed by the waves
+        // (only the warm part: the moonlit sky would turn the sea to glow)
+        vec3 streak = vec3(0.0);
+        for (int k = 1; k <= 6; ++k) {
+            float fk = float(k);
+            vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
+            vec3 rc = texture(uReflection, clamp(su, 0.002, 0.998)).rgb;
+            // (lamplight is yellow to orange and bright: a red roof lit by it
+            // drew pink blots)
+            streak += rc * smoothstep(0.015, 0.12, min(rc.r, rc.g) - rc.b) *
+                      smoothstep(0.12, 0.35, rc.g) * (1.0 - fk / 7.0);
+        }
+        col += streak * vec3(1.0, 0.85, 0.6) * 0.3 * nightR;
+        // and the water by the shore a little lighter than the open sea
+        col *= 1.0 + 0.15 * nightR * (1.0 - smoothstep(3.0, 40.0, coastSdf));
+    }
+
+    // Sun & moon glints: one silky GGX glint where the waves face the light
+    // (bloom adds the soft halo) and a broken shimmer path when low over the sea.
     vec3 Ls = normalize(uLightDir);
     vec3 H = normalize(Ls + V);
     float nh = max(dot(N, H), 0.0);
-    // With the sun low over the sea its path is wider, golden and broken
-    // up by the waves, not a narrow white bar: the core is softer and
-    // dimmer (bright as it was, it clipped to white and drew a pillar of
-    // white paint under the sun), a wider gold band round it glitters
-    // where the small waves catch the sun, and the sea on the sun's side
-    // takes a broad warm glow, so the light fades out through orange into
-    // the sea instead of dropping from white to grey.
     float low = uIsland == 0 ? 1.0 - smoothstep(0.08, 0.45, Ls.y) : 0.0;
-    // The glint is mild, as in the user's reference picture of a pond: a
-    // soft warm core with a wide glow round it (the bloom does the rest),
-    // not a cluster of hard white sparks where every facet that faces the
-    // sun flashes (a core to the power 1400 at 70 times the light did).
-    // (a GGX lobe, rougher with distance, so the glint is one silky,
-    // cohesive patch with soft tails, from #81)
     float nl = max(dot(N, Ls), 0.0);
     float isDay = smoothstep(0.02, 0.25, uSunColor.g);
     float rough = mix(0.028, 0.068, smoothstep(14.0, 140.0, dist)) + low * 0.028;
-    float spec = (waterGgx(nh, rough) * mix(0.035, 0.11, isDay) +
-                  pow(nh, mix(68.0, 38.0, low)) * mix(0.10, 0.36, isDay)) * nl;
+    float spec = (waterGgx(nh, rough) * mix(0.045, 0.11, isDay) +
+                  pow(nh, mix(68.0, 38.0, low)) * mix(0.12, 0.36, isDay)) * nl;
     vec3 warmPath = vec3(0.0);
     if (low > 0.001) {
         vec2 sp1 = mat2(0.84, 0.54, -0.54, 0.84) * (P.xz * 1.6) + vec2(uTime * 0.9, -uTime * 0.6);
@@ -929,14 +1304,18 @@ void main()
         float nhSpark = max(dot(normalize(vec3(N.x - micro.x, N.y, N.z - micro.y)), H), 0.0);
         float band = pow(nh, 9.0); // the width of the path
         // (no glitter on sheltered water, which has no such chop)
-        spec += pow(nhSpark, 220.0) * 7.0 * band * low * (1.0 - seaCalm);
+        spec += pow(nhSpark, 220.0) * mix(3.8, 7.0, isDay) * band * low * (1.0 - seaCalm);
         float sunSide = pow(max(dot(Rworld, Ls), 0.0), 5.0);
-        warmPath = uLightColor * vec3(1.0, 0.6, 0.3) * (sunSide * 0.9 + band * 0.6) * low;
+        // Golden-amber sun path at sunrise/sunset; cool silver-blue moon path at night.
+        vec3 pathTint = mix(vec3(0.68, 0.82, 1.0), vec3(1.0, 0.60, 0.30), isDay);
+        warmPath = uLightColor * pathTint * (sunSide * 0.9 + band * 0.6) * low;
     }
     // (hardly any on the bend over an edge and down a fall, where the
     // midday sun would make a white band across the water)
     float glints = uIsland != 0 ? mix(0.1, 1.0, smoothstep(0.93, 0.995, faceN.y)) : 1.0;
-    vec3 glintColour = uLightColor * mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.78, 0.5), low);
+    vec3 glintColour = uLightColor *
+                       mix(vec3(0.76, 0.88, 1.0),
+                           mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.78, 0.50), low), isDay);
     // (on sheltered water the glint follows the Fresnel term, as calm water
     // does: looked at steeply from above it reflects only a few percent of
     // the sun, and the bright floor turned a sunny channel milky white)
@@ -967,6 +1346,23 @@ void main()
     float shoreWeb = (1.0 - smoothstep(0.0, webReach, smoothShore)) *
                      smoothstep(0.36, 0.78, lace) * (0.52 + 0.46 * swash);
     float edge = max(shoreLip, shoreWeb) * edgeFoam;
+
+    // Waterfall rushing foam streaks and frothy plunge-pool splash on island water.
+    float cascadeFoam = 0.0;
+    if (uIsland != 0) {
+        if (fall > 0.08) {
+            vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
+            float uFall = dot(P, across);
+            float streak1 = noise(vec2(uFall * 2.2, P.y * 0.45 + uTime * 3.8));
+            float streak2 = noise(vec2(uFall * 4.8 + 5.1, P.y * 0.95 + uTime * 6.2));
+            cascadeFoam = fall * smoothstep(0.44, 0.85, streak1 * 0.65 + streak2 * 0.35) * 0.48;
+        }
+        if (vStirred > 0.02) {
+            float churn = foamLace(P.xz * 1.9 + vec2(uTime * 0.5, -uTime * 0.4), uTime);
+            cascadeFoam = max(cascadeFoam,
+                              smoothstep(0.04, 0.30, vStirred) * smoothstep(0.30, 0.74, churn) * 0.54);
+        }
+    }
 
     // Breaking coastal rollers: build smoothly from offshore swells into foamy
     // breakers and carry all the way into the shore impact swash without fading out.
@@ -1012,7 +1408,7 @@ void main()
         float bits = smoothstep(0.3, 0.7, foamLace(P.xz * 2.3 + vec2(uTime * 0.4, -uTime * 0.3), uTime));
         contact = lap * bits * 0.32 * (1.0 - smoothstep(60.0, 140.0, dist));
     }
-    float foam = clamp(max(max(max(edge, surf), crest), contact), 0.0, 0.94);
+    float foam = clamp(max(max(max(max(edge, surf), crest), contact), cascadeFoam), 0.0, 0.94);
     // (kept under the bloom's threshold: white foam is not a light, and in
     // the midday sun it bled a glow over the sleepers above it)
     vec3 foamLight =
@@ -1028,8 +1424,8 @@ void main()
     // Fade in over the first few centimetres so the shore line is soft.
     col = mix(refr, col, smoothstep(0.0, 0.25, thickness));
 
-    float f = dist * uFogDensity;
-    // into the sky at the horizon behind it, as the land does
-    col = mix(horizonSky(-V, uHorizon, uSunDir, uSunColor, uDusk), col, exp(-f * f));
+    // Aerial perspective matched seamlessly to the land and sky behind it.
+    col = aerialFog(col, uCamPos, P, uWaterLevel, uFogDensity, uHorizon, uSunDir, uSunColor, uDusk,
+                    uOvercast);
     glFragColor = vec4(col, 1.0);
 }

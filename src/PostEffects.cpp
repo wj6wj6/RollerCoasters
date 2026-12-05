@@ -66,6 +66,14 @@ uniform float uTime;
 uniform float uWaterLevel;
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
+uniform vec3 uSunDir;
+uniform vec3 uMoonDir;
+uniform vec3 uSunColor;
+uniform float uDay;
+uniform float uDusk;
+uniform float uOvercast;
+uniform vec3 uLightDir;
+uniform vec3 uLightColor;
 
 float hash12(vec2 p)
 {
@@ -137,11 +145,19 @@ void main()
     vec3 R = reflect(-toEye, N);
     vec4 hit = traceReflection(P + N * 0.05, R, N);
     vec3 worldR = invRot * R;
-    vec3 sky = mix(uHorizon, uZenith, pow(clamp(worldR.y, 0.0, 1.0), 0.5));
+    vec3 sky = skyDomeColor(worldR, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
+                            uTime, uOvercast, 0);
+    // Subtle sun/moon gleam on puddles and wet stone streaks.
+    vec3 worldV = invRot * toEye;
+    vec3 L = normalize(uLightDir);
+    vec3 H = normalize(L + worldV);
+    float glint = pow(max(dot(bentN, H), 0.0), floorLike ? 180.0 : 90.0) *
+                  max(dot(bentN, L), 0.0) * (1.0 - 0.65 * uOvercast) * 0.65;
+    vec3 reflCol = mix(sky, hit.rgb, hit.a) + uLightColor * glint;
     // a wet wall's film is rough and catches the light at any angle a
     // little, on top of what the water's Fresnel term mirrors
     float fresnel = (floorLike ? 0.04 : 0.1) + 0.96 * pow(1.0 - max(dot(N, toEye), 0.0), 5.0);
-    gl_FragColor = vec4(mix(sky, hit.rgb, hit.a), clamp(fresnel * strength * 1.4, 0.0, 1.0));
+    gl_FragColor = vec4(reflCol, clamp(fresnel * strength * 1.4, 0.0, 1.0));
 }
 )GLSL";
 
@@ -438,8 +454,9 @@ void main()
         N = -N;
 
     // Probe 16 points in the hemisphere above the surface and count how many
-    // end up behind other geometry.
-    float rnd = hash2(gl_FragCoord.xy) * 6.2831853;
+    // end up behind other geometry; IGN rotation keeps half-res AO clean.
+    float rnd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) *
+                6.2831853;
     float occlusion = 0.0;
     for (int i = 0; i < 16; ++i) {
         float fi = float(i);
@@ -466,7 +483,7 @@ void main()
 }
 )GLSL";
 
-// Blurs the half size AO and outputs a multiplier (blended with DST * SRC).
+// Applies the depth-aware blurred AO as a multiplier (blended with DST * SRC).
 const char *kAoApplyFragment = R"GLSL(
 varying vec2 vUv;
 uniform sampler2D uAO;
@@ -474,11 +491,12 @@ uniform vec2 uTexel;
 uniform float uStrength;
 void main()
 {
-    float s = 0.0;
-    for (int x = -1; x <= 2; ++x)
-        for (int y = -1; y <= 2; ++y)
-            s += texture2D(uAO, vUv + (vec2(float(x), float(y)) - 0.5) * uTexel).r;
-    float ao = mix(1.0, s / 16.0, uStrength);
+    float s = texture2D(uAO, vUv).r * 0.5 +
+              (texture2D(uAO, vUv + vec2(uTexel.x, 0.0) * 0.5).r +
+               texture2D(uAO, vUv - vec2(uTexel.x, 0.0) * 0.5).r +
+               texture2D(uAO, vUv + vec2(0.0, uTexel.y) * 0.5).r +
+               texture2D(uAO, vUv - vec2(0.0, uTexel.y) * 0.5).r) * 0.125;
+    float ao = mix(1.0, s, uStrength);
     gl_FragColor = vec4(ao, ao, ao, 1.0);
 }
 )GLSL";
@@ -494,8 +512,15 @@ void main()
              texture2D(uScene, vUv + vec2(-0.5, 0.5) * uTexel).rgb +
              texture2D(uScene, vUv + vec2(0.5, 0.5) * uTexel).rgb;
     c = min(c * 0.25, vec3(40.0));
+    // Soft quadratic knee from 0.90 up to the threshold of 1.08, so white sea
+    // foam (< 0.85) never blooms while the sun, water glints and lanterns
+    // bloom smoothly.
     float l = max(c.r, max(c.g, c.b));
-    gl_FragColor = vec4(c * (max(l - 0.9, 0.0) / max(l, 0.0001)), 1.0);
+    float threshold = 1.08;
+    float knee = 0.18;
+    float soft = clamp(l - threshold + knee, 0.0, 2.0 * knee);
+    float contrib = max(l - threshold, soft * soft / (4.0 * knee + 0.0001));
+    gl_FragColor = vec4(c * (contrib / max(l, 0.0001)), 1.0);
 }
 )GLSL";
 
@@ -514,8 +539,41 @@ void main()
 }
 )GLSL";
 
-// Depth-aware separable blur for underwater light shafts: smooths ray-march
-// dither without haloing across foreground arches, corals or the train.
+// The view under the sea, a quarter of its size, for the glow that spreads
+// in the water at night (uMurk): only what lies under the surface, so the
+// lights over it (the trestles' lanterns, the train) do not spread onto the
+// water round them. Each of the sixteen pixels a texel covers is read at its
+// centre and kept or dropped by its own depth (reading the colour between
+// pixels mixed in a lit pixel over the water that the depth test never saw).
+const char *kMurkFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uSrc;
+uniform sampler2D uDepth;
+uniform mat4 uInvProj;
+uniform vec4 uWorldY; // the inverse view's second row: the world height of a view point
+uniform float uWaterLevel;
+uniform vec2 uTexel; // one pixel of the full-size view
+void main()
+{
+    // (the texel's centre sits two pixels in from its block's corner, on a
+    // whole number the rounding of 1/width could push either way; half a
+    // pixel less floors to the block's corner, and never below 0 when the
+    // width is not a multiple of 4)
+    vec2 corner = floor(vUv / uTexel - 1.5);
+    vec3 c = vec3(0.0);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) {
+            vec2 uv = (corner + vec2(float(i), float(j)) + 0.5) * uTexel;
+            vec4 p = uInvProj * vec4(vec3(uv, texture2D(uDepth, uv).r) * 2.0 - 1.0, 1.0);
+            float y = dot(uWorldY, vec4(p.xyz / p.w, 1.0));
+            c += texture2D(uSrc, uv).rgb * step(y, uWaterLevel);
+        }
+    gl_FragColor = vec4(c / 16.0, 1.0);
+}
+)GLSL";
+
+// Depth-aware separable blur for underwater light shafts and SSAO: smooths
+// dither without haloing across foreground arches, trees, rails or the train.
 const char *kShaftBlurFragment = R"GLSL(
 varying vec2 vUv;
 uniform sampler2D uSrc;
@@ -535,7 +593,7 @@ float linearDepth(vec2 uv)
 void main()
 {
     float z0 = linearDepth(vUv);
-    float sigmaZ = max(z0 * 0.08, 2.0);
+    float sigmaZ = max(abs(z0) * 0.08, 2.0);
     vec3 sum = texture2D(uSrc, vUv).rgb * 0.227027;
     float wSum = 0.227027;
     for (int i = 1; i <= 4; ++i) {
@@ -565,9 +623,9 @@ void main()
 {
     const int steps = 48;
     vec2 delta = (uSunUV - vUv) / float(steps);
-    // (each pixel starts a little way along, so the shafts are soft, not
-    // banded)
-    vec2 uv = vUv + delta * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    // (each pixel starts a little way along with IGN jitter, so shafts are soft)
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec2 uv = vUv + delta * jitter;
     float light = 0.0;
     float decay = 1.0;
     for (int i = 0; i < steps; ++i) {
@@ -695,6 +753,8 @@ const int kFineWaterCells = SeaPlan::kFineCells;
 // (0 to 4 are the reflection, refraction, depth, shadow map and coast.)
 const int kHeightMapUnit = 5;
 const int kWaveStateUnit = 6;
+// (7 is where the water's display lists bind their own textures)
+const int kMurkUnit = 8;
 
 } // namespace
 
@@ -718,12 +778,14 @@ void PostEffects::invalidate()
     m_halfA = Target();
     m_halfB = Target();
     m_rays = Target();
+    m_murk = Target();
+    m_murkTmp = Target();
     m_shaftNear = Target();
     m_shaftFar = Target();
     m_shaftMapProgram = 0;
     m_skyProgram = m_waterProgram = m_ssaoProgram = m_aoApplyProgram = 0;
     m_brightProgram = m_blurProgram = m_shaftBlurProgram = m_raysProgram = m_compositeProgram = 0;
-    m_underwaterProgram = m_shaftsProgram = m_particleProgram = m_wetProgram = 0;
+    m_underwaterProgram = m_shaftsProgram = m_particleProgram = m_wetProgram = m_murkProgram = 0;
     m_waterList = 0;
     m_fineWaterList = 0;
     m_surface.invalidate();
@@ -732,6 +794,7 @@ void PostEffects::invalidate()
     m_ssaoLoc = {};
     m_aoApplyLoc = {};
     m_wetLoc = {};
+    m_murkLoc = {};
     m_waterLoc = {};
     m_particleLoc = {};
     m_shaftMapLoc = {};
@@ -787,11 +850,16 @@ bool PostEffects::init()
             glUseProgram(0);
         }
     }
-    m_wetProgram = makeProgram(kWetFragment, "wet ground", kNoise, kSsrGlsl);
+    {
+        const char *vertex[1] = {kQuadVertex};
+        const char *fragment[4] = {kNoise, kSkyHorizonGlsl, kSsrGlsl, kWetFragment};
+        m_wetProgram = makeProgramParts(vertex, 1, fragment, 4, "wet ground");
+    }
     m_ssaoProgram = makeProgram(kSsaoFragment, "ssao", kNoise);
     m_aoApplyProgram = makeProgram(kAoApplyFragment, "ao apply");
     m_brightProgram = makeProgram(kBrightFragment, "bright");
     m_blurProgram = makeProgram(kBlurFragment, "blur");
+    m_murkProgram = makeProgram(kMurkFragment, "night sea glow");
     m_shaftBlurProgram = makeProgram(kShaftBlurFragment, "shaft blur");
     m_raysProgram = makeProgram(kRaysFragment, "god rays");
     m_compositeProgram = makeProgram(kCompositeFragment, "composite");
@@ -815,7 +883,7 @@ bool PostEffects::init()
     m_ok = m_skyProgram && m_waterProgram && m_ssaoProgram && m_aoApplyProgram && m_brightProgram &&
            m_blurProgram && m_shaftBlurProgram && m_raysProgram && m_compositeProgram &&
            m_underwaterProgram && m_shaftsProgram && m_shaftMapProgram && m_particleProgram &&
-           m_wetProgram && m_coastSdf;
+           m_wetProgram && m_murkProgram && m_coastSdf;
     if (!m_ok)
         return false;
 
@@ -852,12 +920,27 @@ bool PostEffects::init()
     m_wetLoc.waterLevel = loc(m_wetProgram, "uWaterLevel");
     m_wetLoc.zenith = loc(m_wetProgram, "uZenith");
     m_wetLoc.horizon = loc(m_wetProgram, "uHorizon");
+    m_murkLoc.src = loc(m_murkProgram, "uSrc");
+    m_murkLoc.depth = loc(m_murkProgram, "uDepth");
+    m_murkLoc.invProj = loc(m_murkProgram, "uInvProj");
+    m_murkLoc.worldY = loc(m_murkProgram, "uWorldY");
+    m_murkLoc.waterLevel = loc(m_murkProgram, "uWaterLevel");
+    m_murkLoc.texel = loc(m_murkProgram, "uTexel");
+    m_wetLoc.sunDir = loc(m_wetProgram, "uSunDir");
+    m_wetLoc.moonDir = loc(m_wetProgram, "uMoonDir");
+    m_wetLoc.sunColor = loc(m_wetProgram, "uSunColor");
+    m_wetLoc.day = loc(m_wetProgram, "uDay");
+    m_wetLoc.dusk = loc(m_wetProgram, "uDusk");
+    m_wetLoc.overcast = loc(m_wetProgram, "uOvercast");
+    m_wetLoc.lightDir = loc(m_wetProgram, "uLightDir");
+    m_wetLoc.lightColor = loc(m_wetProgram, "uLightColor");
 
     m_waterLoc.reflection = loc(m_waterProgram, "uReflection");
     m_waterLoc.refraction = loc(m_waterProgram, "uRefraction");
     m_waterLoc.depth = loc(m_waterProgram, "uDepth");
     m_waterLoc.shadowMap = loc(m_waterProgram, "uShadowMap");
     m_waterLoc.coastSdf = loc(m_waterProgram, "uCoastSdf");
+    m_waterLoc.murk = loc(m_waterProgram, "uMurk");
     m_waterLoc.lightMatrix = loc(m_waterProgram, "uLightMatrix");
     m_waterLoc.shadowsOn = loc(m_waterProgram, "uShadowsOn");
     m_waterLoc.shadowTexel = loc(m_waterProgram, "uShadowTexel");
@@ -872,8 +955,13 @@ bool PostEffects::init()
     m_waterLoc.zenith = loc(m_waterProgram, "uZenith");
     m_waterLoc.horizon = loc(m_waterProgram, "uHorizon");
     m_waterLoc.sunDir = loc(m_waterProgram, "uSunDir");
+    m_waterLoc.moonDir = loc(m_waterProgram, "uMoonDir");
     m_waterLoc.sunColor = loc(m_waterProgram, "uSunColor");
+    m_waterLoc.day = loc(m_waterProgram, "uDay");
     m_waterLoc.dusk = loc(m_waterProgram, "uDusk");
+    m_waterLoc.night = loc(m_waterProgram, "uNight");
+    m_waterLoc.overcast = loc(m_waterProgram, "uOvercast");
+    m_waterLoc.waterLevel = loc(m_waterProgram, "uWaterLevel");
     m_waterLoc.fogDensity = loc(m_waterProgram, "uFogDensity");
     m_waterLoc.under = loc(m_waterProgram, "uUnder");
     m_waterLoc.deepColor = loc(m_waterProgram, "uDeepColor");
@@ -1029,6 +1117,8 @@ void PostEffects::releaseTargets()
     releaseTarget(m_halfA);
     releaseTarget(m_halfB);
     releaseTarget(m_rays);
+    releaseTarget(m_murk);
+    releaseTarget(m_murkTmp);
     releaseTarget(m_shaftNear);
     releaseTarget(m_shaftFar);
 }
@@ -1074,6 +1164,8 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_halfA, width / 2, height / 2, false, false);
         createTarget(m_halfB, width / 2, height / 2, false, false);
         createTarget(m_rays, width / 2, height / 2, false, false);
+        createTarget(m_murk, (width + 3) / 4, (height + 3) / 4, false, false);
+        createTarget(m_murkTmp, (width + 3) / 4, (height + 3) / 4, false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
     }
 }
@@ -1145,6 +1237,11 @@ void PostEffects::applySSAO()
                 2.0f / static_cast<float>(m_height));
     glUniform1f(m_ssaoLoc.radius, 2.5f);
     fullscreenQuad();
+    unbindTextures(1);
+
+    // Depth-aware bilateral blur smooths half-res AO without dark halos across
+    // silhouettes of trees, rails and posts against bright sky.
+    bilateralBlur(m_halfA, m_halfB, m_scene.depth, 1.0f);
 
     // Multiply the blurred occlusion into the scene colour.
     bindTarget(m_scene);
@@ -1178,6 +1275,10 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
     if (!invert(m_view, invView))
         identity(invView);
     const SkyState &sky = lighting.sky();
+    float sunColor[3] = {0.0f, 0.0f, 0.0f};
+    if (sky.sunDir[1] > 0.0f)
+        for (int i = 0; i < 3; ++i)
+            sunColor[i] = sky.lightColor[i];
 
     glUseProgram(m_wetProgram);
     bindTexture(0, m_copy.color);
@@ -1195,6 +1296,14 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
     glUniform1f(m_wetLoc.waterLevel, waterLevel);
     glUniform3fv(m_wetLoc.zenith, 1, sky.zenith);
     glUniform3fv(m_wetLoc.horizon, 1, sky.horizon);
+    glUniform3fv(m_wetLoc.sunDir, 1, sky.sunDir);
+    glUniform3fv(m_wetLoc.moonDir, 1, sky.moonDir);
+    glUniform3fv(m_wetLoc.sunColor, 1, sunColor);
+    glUniform1f(m_wetLoc.day, sky.day);
+    glUniform1f(m_wetLoc.dusk, sky.dusk);
+    glUniform1f(m_wetLoc.overcast, sky.overcast);
+    glUniform3fv(m_wetLoc.lightDir, 1, sky.lightDir);
+    glUniform3fv(m_wetLoc.lightColor, 1, sky.lightColor);
     glPushAttrib(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1286,7 +1395,7 @@ void PostEffects::buildCoastSdf()
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void PostEffects::copyScene()
+void PostEffects::copyScene(bool murk)
 {
     // The water needs to see what is under it: copy colour and depth first,
     // because a texture cannot be read while it is being drawn into.
@@ -1295,6 +1404,30 @@ void PostEffects::copyScene()
     glBlitFramebuffer(0, 0, m_width, m_height, 0, 0, m_width, m_height,
                       GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
                       GL_NEAREST);
+    // and, for the sea at night seen from above, a soft copy of what is
+    // under it, for the light that spreads in the water round what is lit
+    // there (uMurk; nothing reads it by day, under water or on the ponds)
+    if (murk)
+    {
+        float invView[16];
+        if (!invert(m_view, invView))
+            identity(invView);
+        glUseProgram(m_murkProgram);
+        bindTarget(m_murk);
+        bindTexture(0, m_copy.color);
+        bindTexture(1, m_copy.depth);
+        glUniform1i(m_murkLoc.src, 0);
+        glUniform1i(m_murkLoc.depth, 1);
+        glUniformMatrix4fv(m_murkLoc.invProj, 1, GL_FALSE, m_invProj);
+        glUniform4f(m_murkLoc.worldY, invView[1], invView[5], invView[9], invView[13]);
+        glUniform1f(m_murkLoc.waterLevel, waterLevel);
+        glUniform2f(m_murkLoc.texel, 1.0f / static_cast<float>(m_width),
+                    1.0f / static_cast<float>(m_height));
+        fullscreenQuad();
+        bindTexture(1, 0);
+        blur(m_murk, m_murkTmp, 1.5f);
+        blur(m_murk, m_murkTmp, 3.0f);
+    }
     bindTarget(m_scene);
 }
 
@@ -1311,11 +1444,13 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     bindTexture(2, m_copy.depth);
     bindTexture(3, lighting.shadowTexture());
     bindTexture(4, m_coastSdf);
+    bindTexture(kMurkUnit, m_murk.color);
     glUniform1i(m_waterLoc.reflection, 0);
     glUniform1i(m_waterLoc.refraction, 1);
     glUniform1i(m_waterLoc.depth, 2);
     glUniform1i(m_waterLoc.shadowMap, 3);
     glUniform1i(m_waterLoc.coastSdf, 4);
+    glUniform1i(m_waterLoc.murk, kMurkUnit);
     glUniformMatrix4fv(m_waterLoc.lightMatrix, 1, GL_FALSE, lighting.lightMatrix());
     glUniform1i(m_waterLoc.shadowsOn, lighting.shadowMapValid() ? 1 : 0);
     glUniform1f(m_waterLoc.shadowTexel, 1.0f / 2048.0f);
@@ -1333,10 +1468,15 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
         float sunColor[3];
         SeaPlan::sunColour(sky, sunColor);
         glUniform3fv(m_waterLoc.sunDir, 1, sky.sunDir);
+        glUniform3fv(m_waterLoc.moonDir, 1, sky.moonDir);
         glUniform3fv(m_waterLoc.sunColor, 1, sunColor);
+        glUniform1f(m_waterLoc.day, sky.day);
         glUniform1f(m_waterLoc.dusk, sky.dusk);
+        glUniform1f(m_waterLoc.night, sky.night);
+        glUniform1f(m_waterLoc.overcast, sky.overcast);
+        glUniform1f(m_waterLoc.waterLevel, waterLevel);
     }
-    glUniform1f(m_waterLoc.fogDensity, SeaPlan::fogDensity(orthographic, rain));
+    glUniform1f(m_waterLoc.fogDensity, SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
     glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
     glUniform3fv(m_waterLoc.deepColor, 1, m_deepColor);
     glUniform1i(m_waterLoc.ssrOn, orthographic ? 0 : 1);
@@ -1362,7 +1502,9 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     // of their own)
     const bool fine = m_surface.model() != WaveModel::Gerstner;
     m_surface.simulate(time, cx, cz);
-    copyScene();
+    // (the night glow's copy only when the shader will read it: above the
+    // sea once the dusk has faded)
+    copyScene(!underwater && lighting.sky().night > 0.0f);
     SeaPlan::snapCentre(fine, cx, cz);
 
     useWaterProgram(lighting, time, orthographic, underwater, rain, 0);
@@ -1391,6 +1533,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     glPopAttrib();
 
     m_surface.unbind(kHeightMapUnit, kWaveStateUnit);
+    bindTexture(kMurkUnit, 0);
     unbindTextures(5);
     glUseProgram(0);
 }
@@ -1400,7 +1543,7 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
 {
     PerfScope part(PerfStage::Water);
     // after the sea, so the water on land sees the sea through it too
-    copyScene();
+    copyScene(false);
     useWaterProgram(lighting, time, orthographic, false, rain, 1);
 
     glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_POLYGON_BIT | GL_CURRENT_BIT);
@@ -1417,6 +1560,7 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
     glBindTexture(GL_TEXTURE_2D, 0);
     glPopAttrib();
 
+    bindTexture(kMurkUnit, 0);
     unbindTextures(5);
     glUseProgram(0);
 }
@@ -1673,7 +1817,8 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
 
     if (bloom)
     {
-        // Bloom: keep the bright part at half size and blur it twice.
+        // Bloom: keep the bright part at half size and blur across three radii
+        // for a soft, wide halo around the sun, water glints and night lamps.
         bindTarget(m_halfA);
         glUseProgram(m_brightProgram);
         bindTexture(0, m_scene.color);
@@ -1682,7 +1827,8 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
                     1.0f / static_cast<float>(m_height));
         fullscreenQuad();
         blur(m_halfA, m_halfB, 1.0f);
-        blur(m_halfA, m_halfB, 2.5f);
+        blur(m_halfA, m_halfB, 2.4f);
+        blur(m_halfA, m_halfB, 4.8f);
 
         // God rays: only when the sun is up and in front of the camera.
         float viewProj[16];

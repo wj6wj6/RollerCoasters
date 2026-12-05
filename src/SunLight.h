@@ -91,6 +91,7 @@ struct SkyState
     float horizon[3] = {0.0f, 0.0f, 0.0f};
     float day = 0.0f;      // 0 at night, 1 in daylight
     float dusk = 0.0f;     // 1 near sunrise and sunset
+    float night = 0.0f;    // 1 once the sky is dark after sunset, whatever the weather
     float overcast = 0.0f; // 0 clear, 1 rain clouds
 };
 
@@ -161,6 +162,13 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
 // it is given may differ from prepare()'s (PostEffects without its
 // effects draws the scene as from above the water).
 float fogDensity(const LightingFrame &frame);
+// How thick the haze over the land and the sea is, the fog density both the
+// lighting and the water shaders take: thicker in rain, and a little once
+// the night is fully dark (sunHeight: the sun's direction's y, from
+// sunDirection()), so the far islands and woods fade into the night instead
+// of showing their daytime greens. (Not before then: at dusk it hid the
+// moon's path on the sea under a pink veil.)
+float haze(float sunHeight, float rain);
 
 // Towards the sun at an hour of the day (6:00 rising in +x, 18:00 setting in -x).
 void sunDirection(float timeOfDay, float dir[3]);

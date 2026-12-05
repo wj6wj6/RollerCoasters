@@ -126,10 +126,10 @@ class VulkanSun : public VulkanRenderer::Overlay
     void set(const LightingFrame &frame, const float camera[3]);
     // VulkanSea's passes (kReflectionPass, kScenePass) for the next frame:
     // where the camera is (mirrored for the reflection), what is cut away
-    // below clipBelowY, and the water's height (the wet band along the
-    // shore, the caustics below it). Their colour is HDR, linear, for the
-    // last pass to tone map.
-    void setPass(int pass, const float camera[3], float clipBelowY, float waterLevel);
+    // below clipBelowY. Their colour is HDR, linear, for the last pass to
+    // tone map. (The water's height, for the wet band along the shore and
+    // the light under the water, is the frame's: LightingFrame::waterLevel.)
+    void setPass(int pass, const float camera[3], float clipBelowY);
     // The shadow maps, before the scene; and this frame's uniform buffer.
     bool prepare(VkCommandBuffer commands, int frame) override;
     void record(VkCommandBuffer, int, VkExtent2D) override
@@ -196,8 +196,8 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         float fineMatrix[16];
         float farMatrix[16];
-        float lightDirection[4];
-        float lightColour[4];
+        float lightDirection[4]; // w: the water's level
+        float lightColour[4];    // w: how overcast
         float skyAmbient[4];
         float groundAmbient[4];
         float fogColour[4];    // w: density
@@ -206,15 +206,14 @@ class VulkanSun : public VulkanRenderer::Overlay
         float camera[4];       // w: seconds
         float fine[4];         // normal offset, depth bias, texel, drawn
         float coarse[4];       // the same, used
-        float blockLight[4];
-        float scene[4]; // clipBelowY, 1 for HDR out, the water's height, wetness
+        float blockLight[4];   // w: the picture's height in pixels
+        float scene[4];        // clipBelowY, 1 for HDR out, night, wetness
     };
     // What differs between the passes.
     struct PassInput
     {
         float camera[3] = {0.0f, 0.0f, 0.0f};
         float clipBelowY = -1e9f;
-        float waterLevel = -1e9f;
     };
     struct FrameBuffer
     {

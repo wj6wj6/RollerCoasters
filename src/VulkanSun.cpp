@@ -258,13 +258,13 @@ bool VulkanSun::makeSets(std::string &error)
 void VulkanSun::set(const LightingFrame &frame, const float camera[3])
 {
     m_input = frame;
-    // straight into the window: nothing cut away, no water (as OpenGL
-    // draws the scene without the post effects)
-    setPass(kMainPass, camera, -1e9f, -1e9f);
+    // straight into the window: nothing cut away (the water's height is
+    // the frame's, very low unless the sea is drawn)
+    setPass(kMainPass, camera, -1e9f);
     SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan);
 }
 
-void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY, float waterLevel)
+void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY)
 {
     if (pass < 0 || pass >= kPasses)
         return;
@@ -272,7 +272,6 @@ void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY, float
     for (int k = 0; k < 3; ++k)
         input.camera[k] = camera[k];
     input.clipBelowY = clipBelowY;
-    input.waterLevel = waterLevel;
 }
 
 bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
@@ -302,8 +301,8 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     SunData data{};
     std::memcpy(data.fineMatrix, p.fine.matrix, sizeof(data.fineMatrix));
     std::memcpy(data.farMatrix, p.coarse.matrix, sizeof(data.farMatrix));
-    copy3(p.sky.lightDir, data.lightDirection, 0.0f);
-    copy3(p.sky.lightColor, data.lightColour, 0.0f);
+    copy3(p.sky.lightDir, data.lightDirection, m_input.waterLevel);
+    copy3(p.sky.lightColor, data.lightColour, p.sky.overcast);
     copy3(p.skyAmbient, data.skyAmbient, 0.0f);
     copy3(p.groundAmbient, data.groundAmbient, 0.0f);
     copy3(p.fogColor, data.fogColour, p.fogDensity);
@@ -317,13 +316,19 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     std::memcpy(data.fine, fine, sizeof(fine));
     std::memcpy(data.coarse, coarse, sizeof(coarse));
     const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin
-    copy3(crystal, data.blockLight, 0.0f);
-    // then each pass's own
+    // then each pass's own. blockLight.w: the picture's height, for the
+    // main pass, which draws into the window: sun.frag turns gl_FragCoord,
+    // which counts rows from the top in Vulkan, round to count them from
+    // the bottom as OpenGL does, so the shadows' per-pixel dither falls the
+    // same way. The sea's pictures keep OpenGL's rows already (VulkanSea):
+    // 0 there, nothing to turn.
     for (int pass = 0; pass < kPasses; ++pass)
     {
         const PassInput &input = m_passInput[pass];
         copy3(input.camera, data.camera, m_input.time);
-        const float scene[4] = {input.clipBelowY, pass == kMainPass ? 0.0f : 1.0f, input.waterLevel,
+        copy3(crystal, data.blockLight,
+              pass == kMainPass ? static_cast<float>(m_renderer->extent().height) : 0.0f);
+        const float scene[4] = {input.clipBelowY, pass == kMainPass ? 0.0f : 1.0f, p.sky.night,
                                 m_input.wetness};
         std::memcpy(data.scene, scene, sizeof(scene));
         std::memcpy(m_frames[frame][pass].mapped, &data, sizeof(data));

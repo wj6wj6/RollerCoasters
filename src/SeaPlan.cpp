@@ -126,9 +126,9 @@ void sunColour(const SkyState &sky, float rgb[3])
         rgb[i] = sky.sunDir[1] > 0.0f ? sky.lightColor[i] : 0.0f;
 }
 
-float fogDensity(bool orthographic, float rain)
+float fogDensity(bool orthographic, float sunHeight, float rain)
 {
-    return orthographic ? 0.0f : 0.0009f + 0.0016f * rain;
+    return orthographic ? 0.0f : SunLight::haze(sunHeight, rain);
 }
 
 void waterColours(float waterLevel, const float camera[3], const SkyState &sky, float shallow[3],

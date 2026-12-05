@@ -63,8 +63,10 @@ std::vector<float> coastField();
 // The sun's colour for the sky and the sea: the light's while the sun is
 // up, else none.
 void sunColour(const SkyState &sky, float rgb[3]);
-// The fog over the sea, per unit: none in the top view, thicker in the rain.
-float fogDensity(bool orthographic, float rain);
+// The fog over the sea, per unit: none in the top view, else SunLight::haze()
+// (thicker in the rain and once the night is dark; sunHeight: the sun's
+// direction's y).
+float fogDensity(bool orthographic, float sunHeight, float rain);
 // The water round a camera at `camera` (below the surface or not):
 // turquoise towards the surface, deep blue below, darker the deeper.
 void waterColours(float waterLevel, const float camera[3], const SkyState &sky, float shallow[3],

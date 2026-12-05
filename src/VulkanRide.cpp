@@ -516,6 +516,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
             constants.colour[3] = 1.0f;
             constants.options[0] = part.cutout ? 1.0f : 0.0f;
             constants.options[1] = part.glow; // the sun's shader lets it shine
+            constants.options[2] = part.warm; // ... and lights it a little in the dark
             vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
             vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0, part.first,
                              0);

@@ -90,11 +90,19 @@ Source sourceOf(const std::string &name)
     {
         const char *name;
         Source source;
-    } kSources[] = {{"uCoastSdf", kCoast},      {"uHeightMaps", kBlank3d},
-                    {"uWaveState", kBlank2d},   {"uRefraction", kCopyColour},
-                    {"uDepth", kCopyDepth},     {"uReflection", kReflectionColour},
-                    {"uShadowMap", kShadowMap}, {"uScene", kSceneColour},
-                    {"uBloom", kBlank2d},       {"uRays", kBlank2d}};
+    } kSources[] = {{"uCoastSdf", kCoast},
+                    {"uHeightMaps", kBlank3d},
+                    {"uWaveState", kBlank2d},
+                    {"uRefraction", kCopyColour},
+                    {"uDepth", kCopyDepth},
+                    {"uReflection", kReflectionColour},
+                    {"uShadowMap", kShadowMap},
+                    {"uScene", kSceneColour},
+                    {"uBloom", kBlank2d},
+                    {"uRays", kBlank2d},
+                    // the night's glow under the sea: none yet (its blurred
+                    // copy of the view is step 9's, with the other blurs)
+                    {"uMurk", kBlank2d}};
     for (const auto &s : kSources)
         if (name == s.name)
             return s.source;
@@ -572,8 +580,8 @@ void VulkanSea::set(const float glProjection[16], const float glView[16], float 
     const float mirrored[3] = {m_eye[0], 2.0f * waterLevel - m_eye[1], m_eye[2]};
     if (m_sun)
     {
-        m_sun->setPass(VulkanSun::kReflectionPass, mirrored, waterLevel, waterLevel);
-        m_sun->setPass(VulkanSun::kScenePass, m_eye, -1e9f, waterLevel);
+        m_sun->setPass(VulkanSun::kReflectionPass, mirrored, waterLevel);
+        m_sun->setPass(VulkanSun::kScenePass, m_eye, -1e9f);
     }
 }
 
@@ -643,9 +651,14 @@ void VulkanSea::fillUniforms(int frame)
         b.floats("uZenith", sky.zenith, 3);
         b.floats("uHorizon", sky.horizon, 3);
         b.floats("uSunDir", sky.sunDir, 3);
+        b.floats("uMoonDir", sky.moonDir, 3);
         b.floats("uSunColor", sunColour, 3);
+        b.number("uDay", sky.day);
         b.number("uDusk", sky.dusk);
-        b.number("uFogDensity", SeaPlan::fogDensity(false, 0.0f));
+        b.number("uNight", sky.night);
+        b.number("uOvercast", sky.overcast);
+        b.number("uWaterLevel", m_waterLevel);
+        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], 0.0f));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
         b.integer("uSsrOn", 1);

@@ -108,7 +108,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     {
         float model[16];
         float colour[4];
-        float options[4]; // x: a see-through layer; y: its glow (the sun's shader)
+        float options[4]; // x: see-through layer; y: glow, z: warm light (the sun's shader)
     };
     struct FrameBuffer
     {

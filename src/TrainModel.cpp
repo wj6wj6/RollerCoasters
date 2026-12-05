@@ -51,11 +51,17 @@ void colour(int r, int g, int b)
 }
 
 // What the lighting shader reads from texture unit 1: how much the surface
-// glows by itself (the rest: no sway, no crystal light, full sky light).
-void glow(float amount)
+// glows by itself, and the warm light on it (the rest: no sway, no crystal
+// light, full sky light).
+void glow(float amount, float warm = 0.0f)
 {
-    glMultiTexCoord4f(GL_TEXTURE1, amount, 0.0f, 0.0f, 1.0f);
+    glMultiTexCoord4f(GL_TEXTURE1, amount, -warm, 0.0f, 1.0f);
 }
+
+// A faint warm light on the train and its riders, as from a lantern on
+// each car: it shows only in the dark (the shader's spill), so at night the
+// train is not a black shape against the sea, and by day it is not seen.
+const float kRideLight = 0.12f;
 
 // ---------------------------------------------------------------------
 // Pictures
@@ -740,6 +746,7 @@ void addPart(std::vector<TrainModel::Part> &out, const MeshRange &range, int pic
     part.count = range.count;
     part.picture = picture;
     part.cutout = cutout;
+    part.warm = kRideLight;
     for (int k = 0; k < 16; ++k)
         part.model[k] = model[k];
     out.push_back(part);
@@ -853,6 +860,7 @@ void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::C
         addPart(out, gMesh.furnaceTop, TrainModel::kFurnacePicture + 2, place.frame);
         addPart(out, gMesh.furnaceFront, TrainModel::kFurnacePicture, place.frame);
         out.back().glow = 0.9f;
+        out.back().warm = 0.0f; // (its own fire, not the lantern's light)
         return;
     }
     // sitting on the floor, a little back so the legs fit
@@ -1095,15 +1103,13 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
         glEnable(GL_TEXTURE_2D);
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     }
-    glow(0.0f);
     if (bindMesh())
     {
         for (const Part &part : list)
         {
             bind(part.picture < 0 ? 0 : gTextures.ids[part.picture]);
             colour(part.colour[0], part.colour[1], part.colour[2]);
-            if (part.glow != 0.0f)
-                glow(part.glow);
+            glow(part.glow, part.warm);
             glPushMatrix();
             glMultMatrixf(part.model);
             const MeshRange range{part.first, part.count};
@@ -1112,8 +1118,6 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
             else
                 drawRange(range);
             glPopMatrix();
-            if (part.glow != 0.0f)
-                glow(0.0f);
         }
         if (gMesh.buffer != 0)
             glBindBuffer(GL_ARRAY_BUFFER, 0);

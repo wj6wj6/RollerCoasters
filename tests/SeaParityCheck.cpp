@@ -487,7 +487,7 @@ void checkLayout()
                           {"vec3", 16, 12}, {"vec4", 16, 16}, {"mat4", 16, 64}};
     const SeaGlsl::Program programs[] = {SeaGlsl::Program::Sky, SeaGlsl::Program::Water,
                                          SeaGlsl::Program::Tonemap};
-    const uint32_t sizes[] = {160, 784, 48}; // the blocks' sizes as the shaders have them
+    const uint32_t sizes[] = {160, 832, 48}; // the blocks' sizes as the shaders have them
     bool vec3ThenFloat = false, array = false;
     for (int p = 0; p < 3; ++p)
     {

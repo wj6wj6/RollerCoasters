@@ -16,7 +16,8 @@ layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 glFragColor;
 
 
-// Narkowicz's fit of the ACES filmic curve.
+// Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
+// greyed the sea and the shallows into a milky haze, so ACES stays.)
 vec3 aces(vec3 x)
 {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -44,5 +45,8 @@ void main()
     c = clamp(c, 0.0, 1.0);
     vec2 q = vUv - 0.5;
     c *= 1.0 - dot(q, q) * 0.35;
+    // Subtle 8-bit IGN dithering to eliminate banding in smooth sky gradients.
+    float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    c = clamp(c + (dither - 0.5) / 255.0, 0.0, 1.0);
     glFragColor = vec4(c, 1.0);
 }
