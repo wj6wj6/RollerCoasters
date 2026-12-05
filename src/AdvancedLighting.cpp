@@ -83,6 +83,7 @@ void main()
 )GLSL";
 
 // Pasted after "#version 120" and the underwater optics (UnderwaterOptics.h).
+// (in two string literals: MSVC takes one of at most 16380 bytes)
 const char *kFragmentShader = R"GLSL(
 uniform mat4 uInvView;
 uniform mat4 uLightMatrix;     // world -> shadow map texture coordinates
@@ -226,6 +227,8 @@ void main()
         n = normalize(vec3(-slope.x * 0.12, 1.0, -slope.y * 0.12));
     }
     vec3 cameraPos = uInvView[3].xyz;
+)GLSL"
+                              R"GLSL(
     vec4 texel = texture2D(uTexture, gl_TexCoord[0].st);
     if (texel.a < 0.5)
         discard; // cut-out plants

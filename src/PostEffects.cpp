@@ -898,6 +898,7 @@ void main()
     }
 )GLSL";
 
+// (in two string literals: MSVC takes one of at most 16380 bytes)
 const char *kWaterFragmentTail = R"GLSL(
     // A wave's trough can tip a grazing reflection just under the horizon,
     // where it would dive into the bed and punch a hole of bright sky in the
@@ -1009,6 +1010,8 @@ const char *kWaterFragmentTail = R"GLSL(
         // (taken by the water on the way up as the view through it is, red
         // first: unfaded it drew red and white blots over the reef)
         col += spread * absorb * 0.6 * nightR * smoothstep(0.5, 5.0, looksDeep) * (1.0 - fresnel);
+)GLSL"
+                                 R"GLSL(
         // The shore's lights drawn out into long, broken streaks on the dark
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
