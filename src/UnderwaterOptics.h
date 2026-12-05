@@ -138,16 +138,20 @@ float waveHash(float i, float s)
 // drifting groups, and a slow warp bends the crests, so the sea has
 // rougher and calmer patches and never repeats (twelve waves of one
 // steady ratio, spread evenly round the compass, tiled into a lattice).
+// About two in five run back against the rest (see oceanDetailWay()).
 // Their slope falls off about x0.89 per wave: strong into the finest
 // ripples, the surface shattered the sun into white flecks.
 // dist fades the finest ones out far away (they would shimmer); waves
 // shorter than `shortest` are left out (the caustics deep down, which the
 // finest ones cannot focus). The water's surface and the caustics on the
 // sea bed both use these, so the light below comes from the waves above.
+// (The bends change over minutes: changing in half a minute, as the
+// swells' warp does, they carried every short wave sideways at up to a
+// unit a second, the whole caustic net with them.)
 vec2 oceanDetailWarp(vec2 p, float t)
 {
-    return p + vec2(sin(p.y * 0.023 + t * 0.17) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.13) * 2.4,
-                    cos(p.x * 0.021 - t * 0.15) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.11) * 2.4);
+    return p + vec2(sin(p.y * 0.023 + t * 0.021) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.016) * 2.4,
+                    cos(p.x * 0.021 - t * 0.019) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.014) * 2.4);
 }
 
 // Heading of wave i. (golden-ratio steps with a little jitter: random
@@ -169,6 +173,17 @@ const float kDetailPush = 0.55; // how far each wave pushes the shorter ones
 float oceanDetailSpeed(float freq)
 {
     return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+}
+
+// Which way wave i runs: 1 with the wind, -1 back against it, for waves
+// 1, 3, 6, 8, 9, 11, ... (about two in five, spread through the set; a
+// still frame looks the same either way). With all of them running within
+// 65 degrees of the wind at much the same speed, the caustic net they draw
+// slid downwind as one sheet, like a texture scrolled across the sand;
+// crossing each other, they keep re-forming the net as it drifts.
+float oceanDetailWay(float fi)
+{
+    return fract(fi * 0.6180339 + 0.45) < 0.4 ? -1.0 : 1.0;
 }
 
 // The next, shorter wave's frequency: about 1.2 times, with a little jitter.
@@ -199,7 +214,7 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
         if (lod <= 0.001)
             break;
         vec2 dir = oceanDetailDir(fi);
-        float speed = oceanDetailSpeed(freq);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
         float x = dot(dir, q) * freq - t * speed + waveHash(fi, 2.0) * 6.2831853;
         float slope1d = exp(sin(x) - 1.0) * cos(x);
         // each wave pushes the shorter ones along: sharper chop
@@ -235,7 +250,7 @@ void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, ou
         if (lod <= 0.001)
             break;
         vec2 dir = oceanDetailDir(fi);
-        float speed = oceanDetailSpeed(freq);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
         float ph = waveHash(fi, 2.0) * 6.2831853 - t * speed;
         float x0 = dot(dir, q0) * freq + ph;
         float xx = dot(dir, qx) * freq + ph;
