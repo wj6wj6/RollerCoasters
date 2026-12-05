@@ -96,6 +96,10 @@ struct Settings
     // A stone dropped where the camera looks, in the first frame the sea
     // is drawn (the checks: the wave equation then has waves).
     bool stone = false;
+    // More than 0: the run's clock (the waves, the clouds) moves on
+    // this many seconds a frame rather than with the real time, so a run of
+    // a few frames takes the same steps on any card (the checks).
+    double frameSeconds = 0.0;
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.

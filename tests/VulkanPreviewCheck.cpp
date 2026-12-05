@@ -319,6 +319,7 @@ int main(int argc, char **argv)
         waves.framesInFlight = 3;
         waves.waves = model;
         waves.stone = model == WaveModel::Equation;
+        waves.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
         const VulkanPreview::Result run = VulkanPreview::run(waves);
         std::printf("%s: sea %s, drew model %d, %d steps, from %s%s%s\n", WaterWaves::name(model),
                     run.seaDrawn ? "on" : "off", run.waveModel, run.waveSteps,

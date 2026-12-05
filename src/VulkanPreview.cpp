@@ -644,7 +644,11 @@ Result run(const Settings &settings)
                 dropStone(window, viewProjection, pixelWidth, pixelHeight);
                 window.stone = false;
             }
-            const float runSeconds = static_cast<float>(now - start);
+            const float runSeconds =
+                settings.frameSeconds > 0.0
+                    ? static_cast<float>(static_cast<double>(window.renderer.info().frames) *
+                                         settings.frameSeconds)
+                    : static_cast<float>(now - start);
             if (window.sun.on())
                 window.sun.set(
                     sunFrame(window, settings.island, riding, sea, runSeconds, eye, look), eye);

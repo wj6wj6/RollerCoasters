@@ -164,6 +164,7 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
     settings.resize = false;
     settings.island = false;
     settings.frames = 30;
+    settings.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
     std::string detail;
     for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
     {

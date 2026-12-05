@@ -634,7 +634,8 @@ bool VulkanSea::makeMesh(float waterLevel, std::string &error)
     m_coarseMesh.quads = static_cast<int>(quads);
 
     // The finer mesh: OpenGL draws each row as a triangle strip, whose
-    // triangles are its vertices i, i + 1, i + 2 (here as a list), then
+    // triangles are its vertices i, i + 1, i + 2, the odd ones as
+    // i + 1, i, i + 2 (here as a list, in the same order), then
     // the skirts as quads, split as above.
     const SeaPlan::FineSurface fine = SeaPlan::fineSurface(waterLevel);
     indices.clear();
@@ -642,8 +643,13 @@ bool VulkanSea::makeMesh(float waterLevel, std::string &error)
     for (int row = 0; row < fine.rows; ++row)
     {
         for (uint32_t i = 0; i + 2 < static_cast<uint32_t>(fine.rowVertices); ++i)
-            for (uint32_t corner : {0u, 1u, 2u})
+        {
+            // (every other one turned round, as a strip does, so all of
+            // them face the same way)
+            const bool odd = (i & 1u) != 0;
+            for (uint32_t corner : {odd ? 1u : 0u, odd ? 0u : 1u, 2u})
                 indices.push_back(first + i + corner);
+        }
         first += static_cast<uint32_t>(fine.rowVertices);
     }
     for (int q = 0; q < fine.quads; ++q)

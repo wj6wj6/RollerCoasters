@@ -24,6 +24,9 @@ const VkFormat kGridFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
 const uint32_t kCells = static_cast<uint32_t>(WaterWaves::kGridCells);
 const uint32_t kGroup = 16; // waveStep.comp's and waveDrop.comp's local size
 const uint32_t kGroups = (kCells + kGroup - 1) / kGroup;
+// waveDrop.comp has the grid's size written in (its push constants are all
+// drops), so the two must change together.
+static_assert(WaterWaves::kGridCells == 1024, "waveDrop.comp's kCells is 1024");
 
 // waveStep.comp's push constants
 struct StepConstants
@@ -162,7 +165,7 @@ bool VulkanWaves::ready()
         if (!makeHeights(error))
         {
             destroyImage(m_device, m_heights);
-            m_error = "No height maps: " + error;
+            m_heightError = "No height maps: " + error;
         }
         return true;
     }
@@ -172,7 +175,7 @@ bool VulkanWaves::ready()
         if (!makeGrid(error))
         {
             dropGrid();
-            m_error = "No wave equation: " + error;
+            m_gridError = "No wave equation: " + error;
         }
         m_schedule.restart();
         return true;
@@ -587,7 +590,8 @@ void VulkanWaves::stop()
             *sampler = VK_NULL_HANDLE;
         }
     m_triedHeights = m_triedGrid = false;
-    m_error.clear();
+    m_heightError.clear();
+    m_gridError.clear();
     m_heightSource.clear();
     m_dispatches = m_steps = 0;
     m_schedule = WaterWaves::GridSchedule();

@@ -102,9 +102,14 @@ class VulkanWaves
     }
 
     // For the checks and the preview's numbers.
-    const std::string &error() const // why a model's pictures are missing
+    // Why the model now has no pictures (empty for the Gerstner waves, and
+    // while the other two work).
+    const std::string &error() const
     {
-        return m_error;
+        static const std::string none;
+        return m_model == WaveModel::HeightMap  ? m_heightError
+               : m_model == WaveModel::Equation ? m_gridError
+                                                : none;
     }
     const std::string &heightSource() const
     {
@@ -131,7 +136,7 @@ class VulkanWaves
     VkDevice m_device = VK_NULL_HANDLE;
     WaveModel m_model = WaveModel::Gerstner;
     WaterWaves::GridSchedule m_schedule;
-    std::string m_error;
+    std::string m_heightError, m_gridError; // why each could not be made
 
     // the height maps
     bool m_triedHeights = false;
