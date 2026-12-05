@@ -1,0 +1,76 @@
+/************************************************************************
+     File:        SeaPlan.h
+
+     Comment:     The sums behind the sky and the sea, without OpenGL:
+                  where the surface's grid goes, its quads, the coast's
+                  distance field (how far each point is off the shore,
+                  and how open the sea is there), and the numbers the
+                  sky, the sea and the last pass are given.
+
+                  Step 8 of the move to Vulkan (docs/adr/0022): they were
+                  worked out inside PostEffects, next to the OpenGL
+                  calls; now PostEffects (OpenGL) and VulkanSea (Vulkan)
+                  both take them from here.
+
+*************************************************************************/
+#pragma once
+
+#include <vector>
+
+#include "SunLight.h"
+
+namespace SeaPlan
+{
+// The fine part of the surface, round the camera: this many cells of this
+// size; beyond it four flat quads (the skirts) out to kHorizon.
+const int kGridCells = 160;
+const float kGridCell = 3.0f;
+const float kHorizon = 3500.0f;
+// half the grid's width: the waves fade out before they reach its edge
+inline float gridReach()
+{
+    return kGridCell * static_cast<float>(kGridCells) * 0.5f;
+}
+
+// The finer mesh for the height maps and the wave equation: as far out,
+// with this many cells a side, about 0.85 units wide in the middle and
+// 4 at the edge (x = reach (a s + (1 - a) s^3), s from -1 to 1).
+const int kFineCells = 256;
+const float kFineLinear = 0.45f;
+const float kFineSnap = 1.0f;
+
+// Where the grid goes, before it is snapped: under the camera when it
+// looks down, a little ahead when it looks along the surface. invView:
+// the camera's inverse view matrix (OpenGL's, column major).
+void gridCentre(const float invView[16], float waterLevel, bool orthographic, float &x, float &z);
+// ... snapped to the cell size (fine: the finer mesh's), so the vertices
+// do not swim as the camera moves.
+void snapCentre(bool fine, float &x, float &z);
+
+// The surface's quads round (0, 0) (the shader moves them to the grid's
+// centre): x, y, z for each corner, four corners a quad, the fine grid
+// then the skirts, in the order OpenGL draws them.
+std::vector<float> surfaceQuads(float waterLevel);
+
+// The coast's distance field: kCoastSize x kCoastSize texels over
+// kCoastSpan x kCoastSpan units round (0, 0), RGBA, row by row from -z:
+// red how far offshore (WorldShape::inland, negative on land), green how
+// much the shore there faces open water (0 in a closed bay), alpha 1.
+const int kCoastSize = 256;
+const float kCoastSpan = 1280.0f;
+std::vector<float> coastField();
+
+// The sun's colour for the sky and the sea: the light's while the sun is
+// up, else none.
+void sunColour(const SkyState &sky, float rgb[3]);
+// The fog over the sea, per unit: none in the top view, thicker in the rain.
+float fogDensity(bool orthographic, float rain);
+// The water round a camera at `camera` (below the surface or not):
+// turquoise towards the surface, deep blue below, darker the deeper.
+void waterColours(float waterLevel, const float camera[3], const SkyState &sky, float shallow[3],
+                  float deep[3]);
+// The last pass: how bright (a little brighter at night, as eyes adjust)
+// and how deep the colours (a little deeper under water).
+float exposure(const SkyState &sky, bool underwater);
+float vibrance(bool underwater);
+} // namespace SeaPlan
