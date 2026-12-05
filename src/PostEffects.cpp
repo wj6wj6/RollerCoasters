@@ -1058,7 +1058,6 @@ bool PostEffects::init()
     m_compositeLoc.exposure = loc(m_compositeProgram, "uExposure");
     m_compositeLoc.vibrance = loc(m_compositeProgram, "uVibrance");
     m_compositeLoc.under = loc(m_compositeProgram, "uUnder");
-    m_compositeLoc.under = loc(m_compositeProgram, "uUnder");
     return true;
 }
 
