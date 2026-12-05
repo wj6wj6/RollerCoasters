@@ -310,6 +310,15 @@ void main()
         // in the shallows was as light as the lit sand on the shore)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
+        // the water scatters some sunlight into the shadows: under water a
+        // shadow is soft and blue, not black
+        skyAmbient += uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) * submerge *
+                      uDaylight * skyOpen * 0.22;
+        // and a faint blue glow reaches into the tunnels under the sea bed,
+        // so their walls can still be made out (with only the crystals and
+        // the headlight they were black)
+        skyAmbient += vec3(0.03, 0.06, 0.08) * submerge * (1.0 - skyOpen) *
+                      mix(0.35, 1.0, uDaylight);
         // (all of the light under water comes from above: what faces down
         // or sideways gets much less of it, which gives the rocks and the
         // coral their shape)
