@@ -174,7 +174,11 @@ void skyColor(float timeOfDay, float rgb[3])
     const float sunset[3] = {1.0f, 0.50f, 0.22f};
     float base[3];
     mix3(night, noon, day, base);
-    mix3(base, sunset, dusk * 0.85f, rgb);
+    // (squared: the noon blue and the sunset orange mixed half and half
+    // make a grey, and with the sun still a sixth of the way up, at 16:48
+    // and 07:12, the horizon and the haze over the sea were a milky
+    // lavender; this way they stay blue until the golden hour is near)
+    mix3(base, sunset, dusk * dusk * 0.85f, rgb);
 }
 
 bool reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
