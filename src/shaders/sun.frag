@@ -235,6 +235,13 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     shade += vec3(0.018, 0.026, 0.048) * night;
 
     vec3 cloudCol = mix(shade, lit, clamp(lightReach * 1.18, 0.0, 1.0));
+    // Under rain clouds the deck covers the whole sky and the light through
+    // it is the same everywhere, which left a flat grey sheet: thicker parts
+    // of the deck hang darker, so the storm keeps its heavy, uneven bellies.
+    if (overcast > 0.05) {
+        float thick = skyFbm3(p * 1.3 + lightXZ * 0.12);
+        cloudCol *= mix(1.0, mix(1.10, 0.52, smoothstep(0.32, 0.78, thick)), overcast);
+    }
 
     // Mie forward-scattering silver lining around thin cloud rims near sun/moon.
     float rim = cover * (1.0 - cover * 0.72) * (1.0 - overcast * 0.65);

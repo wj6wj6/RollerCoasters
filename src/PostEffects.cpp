@@ -877,6 +877,12 @@ void main()
     else
         refr *= 0.8; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
+    // Under rain clouds the sea loses its sapphire: no sun on it and a grey
+    // sky over it turn it a dark slate blue-green, not the clear day's blue
+    // under a grey sky.
+    if (uIsland == 0)
+        body = mix(body, vec3(dot(body, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.78, 1.0, 1.08),
+                   0.6 * uOvercast);
     if (uIsland == 0) {
         // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
         // trough darkening ahead of each coastal breaker for crisp 3D relief.
