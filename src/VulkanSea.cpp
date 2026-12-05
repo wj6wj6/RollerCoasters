@@ -898,13 +898,17 @@ void VulkanSea::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
         if (m_tonemap.pipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
         std::string error;
-        makePipeline(m_tonemap,
-                     quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert), SpirV::tonemapFrag,
-                               sizeof(SpirV::tonemapFrag)),
-                     format, m_renderer->depthFormat(), false, error);
+        if (!makePipeline(m_tonemap,
+                          quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert),
+                                    SpirV::tonemapFrag, sizeof(SpirV::tonemapFrag)),
+                          format, m_renderer->depthFormat(), false, error))
+            m_error = "No tone mapping: " + error;
     }
     if (m_tonemap.pipeline == VK_NULL_HANDLE)
+    {
+        m_drew = false; // drawn into its pictures, but not into the window
         return;
+    }
     const VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
         0.0f, 1.0f};
@@ -957,6 +961,8 @@ void VulkanSea::stop()
     m_seaQuads = m_sceneDraws = 0;
     m_uniformError.clear();
     m_error.clear();
+    m_drew = false;
+    m_underwater = false;
     for (bool &prepared : m_prepared)
         prepared = false;
     m_device = VK_NULL_HANDLE;
