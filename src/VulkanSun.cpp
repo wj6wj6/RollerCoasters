@@ -302,8 +302,8 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     SunData data{};
     std::memcpy(data.fineMatrix, p.fine.matrix, sizeof(data.fineMatrix));
     std::memcpy(data.farMatrix, p.coarse.matrix, sizeof(data.farMatrix));
-    copy3(p.sky.lightDir, data.lightDirection, 0.0f);
-    copy3(p.sky.lightColor, data.lightColour, 0.0f);
+    copy3(p.sky.lightDir, data.lightDirection, m_input.waterLevel);
+    copy3(p.sky.lightColor, data.lightColour, p.sky.overcast);
     copy3(p.skyAmbient, data.skyAmbient, 0.0f);
     copy3(p.groundAmbient, data.groundAmbient, 0.0f);
     copy3(p.fogColor, data.fogColour, p.fogDensity);
@@ -318,7 +318,10 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     std::memcpy(data.fine, fine, sizeof(fine));
     std::memcpy(data.coarse, coarse, sizeof(coarse));
     const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin
-    copy3(crystal, data.blockLight, 0.0f);
+    // (and the picture's height: sun.frag turns gl_FragCoord, which counts
+    // rows from the top in Vulkan, round to count them from the bottom as
+    // OpenGL does, so the shadows' per-pixel dither falls the same way)
+    copy3(crystal, data.blockLight, static_cast<float>(m_renderer->extent().height));
     std::memcpy(m_frames[frame].mapped, &data, sizeof(data));
     return m_passes > 0;
 }
