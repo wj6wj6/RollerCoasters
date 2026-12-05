@@ -33,6 +33,8 @@
 #include "TrackRenderer.H"
 #include "TrainModel.h"
 #include "UnderwaterOptics.h"
+#include "WaterSurface.h"
+#include "WaterWaves.h"
 #include "VulkanProbe.h"
 #include "VulkanRenderer.h"
 #include "VulkanRide.h"
@@ -62,9 +64,34 @@ namespace
 {
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
-const int kShots = 2;
-const float kHours[kShots] = {9.0f, 17.0f};
 const float kSeconds = 3.0f; // the waves, the plants' sway, the riders
+// What is drawn: the hour, and the sea's waves (World > Waves). The wave
+// equation's shot is the last of a run of frames a second long, from
+// kSeconds - 1 to kSeconds, with stones dropped in the first.
+struct Shot
+{
+    float hour;
+    WaveModel waves;
+};
+const int kShots = 4;
+const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner},
+                                {17.0f, WaveModel::Gerstner},
+                                {9.0f, WaveModel::HeightMap},
+                                {9.0f, WaveModel::Equation}};
+const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
+float runTime(int frame)
+{
+    return kSeconds - 1.0f + static_cast<float>(frame) / static_cast<float>(kRunFrames - 1);
+}
+// in front of the camera, in the wave equation's grid
+const float kStones[2][2] = {{125.0f, -14.0f}, {112.0f, -3.0f}};
+std::string shotName(const Shot &shot)
+{
+    char name[64];
+    std::snprintf(name, sizeof(name), "%.0f:00, %s", static_cast<double>(shot.hour),
+                  WaterWaves::name(shot.waves));
+    return name;
+}
 int failures = 0;
 
 void expect(bool ok, const char *what)
@@ -115,13 +142,13 @@ Camera camera()
 
 // The sun's frame as TrainView fills it, with what step 8a leaves for
 // later off (rain, wetness, the headlight).
-LightingFrame lightingFrame(const CTrack &track, float hour)
+LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSeconds)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
     frame.shadows = true;
     frame.headlight = false;
-    frame.time = kSeconds;
+    frame.time = seconds;
     LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
     frame.staticSceneKey = 7;
     frame.hasTrain = TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
@@ -309,16 +336,26 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         const Camera cam = camera();
         for (int shot = 0; shot < kShots && ok; ++shot)
         {
-            glViewport(0, 0, kWidth, kHeight);
-            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-            glMatrixMode(GL_PROJECTION);
-            glLoadMatrixf(cam.projection);
-            glMatrixMode(GL_MODELVIEW);
-            glLoadMatrixf(cam.view);
-            glEnable(GL_DEPTH_TEST);
-            renderAdvancedFrame(lighting, effects, lightingFrame(track, kHours[shot]), toggles,
-                                kWidth, kHeight, scene);
+            const Shot &s = kShotList[shot];
+            effects.surface().setModel(s.waves);
+            const bool run = s.waves == WaveModel::Equation;
+            for (int f = run ? 0 : kRunFrames - 1; f < kRunFrames; ++f)
+            {
+                if (run && f == 0)
+                    for (const float *stone : kStones)
+                        effects.surface().addDrop(WaterWaves::stone(stone[0], stone[1]));
+                glViewport(0, 0, kWidth, kHeight);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+                glMatrixMode(GL_PROJECTION);
+                glLoadMatrixf(cam.projection);
+                glMatrixMode(GL_MODELVIEW);
+                glLoadMatrixf(cam.view);
+                glEnable(GL_DEPTH_TEST);
+                renderAdvancedFrame(lighting, effects,
+                                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds),
+                                    toggles, kWidth, kHeight, scene);
+            }
             shots[shot] = readBack();
         }
         glError = glGetError();
@@ -410,8 +447,10 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             const float level = OceanWorld::waterLevel();
             for (int shot = 0; shot < kShots && ok; ++shot)
             {
+                if (kShotList[shot].waves != WaveModel::Gerstner)
+                    continue; // (Vulkan's other waves: step 8b's second beat)
                 // as renderAdvancedFrame() fills the frame with Water on
-                LightingFrame frame = lightingFrame(track, kHours[shot]);
+                LightingFrame frame = lightingFrame(track, kShotList[shot].hour);
                 frame.waterLevel = level;
                 frame.cameraUnderwater = false;
                 frame.hdr = true;
@@ -625,17 +664,15 @@ int main(int argc, char **argv)
             savePpm(save + "-opengl-" + n + ".ppm", opengl[shot]);
         if (!save.empty() && !vk[shot].empty())
             savePpm(save + "-vulkan-" + n + ".ppm", vk[shot]);
-        if (!glDrew || !vkDrew)
+        if (!glDrew || !vkDrew || vk[shot].empty())
             continue;
+        const std::string name = shotName(kShotList[shot]);
         int most = 0;
         const int different = differing(opengl[shot], vk[shot], 2, most);
-        std::printf("%.0f:00: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most "
-                    "%d)\n",
-                    kHours[shot], different, total, most);
-        char what[96];
-        std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same sky and sea",
-                      kHours[shot]);
-        expect(different * 100 <= total * percent, what);
+        std::printf("%s: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most %d)\n",
+                    name.c_str(), different, total, most);
+        expect(different * 100 <= total * percent,
+               (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
     }
 
     std::printf("%s\n", failures == 0 ? "SeaParityCheck passed" : "SeaParityCheck FAILED");

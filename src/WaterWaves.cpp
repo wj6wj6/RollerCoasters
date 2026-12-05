@@ -16,6 +16,7 @@
 
 #include <stb_image.h>
 
+#include "Folders.h"
 #include "Utilities/Utf8File.H"
 
 namespace WaterWaves
@@ -253,6 +254,33 @@ HeightFrames fallbackFrames()
                     static_cast<unsigned char>(std::min(255.0f, std::max(0.0f, h * 255.0f)));
             }
     findMean(frames);
+    return frames;
+}
+
+// The atlas in assets/heightmaps/: the course's 200 frames of 512 x 512,
+// every second one, at 256 x 256, ten to a row.
+namespace
+{
+const int kAtlasColumns = 10;
+const int kAtlasFrames = 100;
+} // namespace
+
+HeightFrames surfaceFrames(std::string &source)
+{
+    HeightFrames frames;
+    std::string error;
+    const std::string sequence = Folders::besideProgram("HeightMap");
+    const std::string atlas = Folders::besideProgram("assets") + "/heightmaps/waves.png";
+    if (loadSequence(sequence, frames, error))
+        source = sequence;
+    else if (loadAtlas(atlas, kAtlasColumns, kAtlasFrames, frames, error))
+        source = atlas;
+    else
+    {
+        fprintf(stderr, "WaterWaves: no height maps (%s); using made-up ones\n", error.c_str());
+        frames = fallbackFrames();
+        source = "built-in";
+    }
     return frames;
 }
 
@@ -503,6 +531,100 @@ bool hitWater(const double origin[3], const double direction[3], float level, fl
 Drop stone(float x, float z)
 {
     return {x, z, 1.6f, -0.7f};
+}
+
+//************************************************************************
+// The graphics card's grid
+//========================================================================
+void GridSchedule::addDrop(const Drop &drop)
+{
+    if (m_drops.size() > 512)
+        return;
+    m_drops.push_back(drop);
+}
+
+GridFrame GridSchedule::frame(float time, float x, float z)
+{
+    GridFrame f;
+    // how far the grid moves to stay round (x, z)
+    float ox, oz;
+    WaveGrid::snap(x, z, kGridCells, ox, oz);
+    if (m_placed)
+    {
+        f.shiftX = static_cast<int>(lroundf((ox - m_originX) / kGridCell));
+        f.shiftZ = static_cast<int>(lroundf((oz - m_originZ) / kGridCell));
+    }
+    m_placed = true;
+    m_originX = ox;
+    m_originZ = oz;
+
+    // the steps due: fixed steps, as many as the time since the last frame
+    // holds, but no more than a few (then the water slows down)
+    if (m_lastTime >= 0.0f)
+    {
+        m_owed += fmaxf(0.0f, time - m_lastTime);
+        f.steps = static_cast<int>(m_owed / kStepSeconds);
+        if (f.steps > kMostStepsAFrame)
+        {
+            f.steps = kMostStepsAFrame;
+            m_owed = 0.0f;
+        }
+        else
+            m_owed -= static_cast<float>(f.steps) * kStepSeconds;
+    }
+    m_lastTime = time;
+
+    if (!m_clear && f.shiftX == 0 && f.shiftZ == 0 && f.steps == 0 && m_drops.empty())
+        return GridFrame();
+
+    // a jump further than the grid: still water again
+    if (m_clear || std::abs(f.shiftX) >= kGridCells || std::abs(f.shiftZ) >= kGridCells)
+    {
+        f.clear = true;
+        m_clear = false;
+        f.shiftX = f.shiftZ = 0;
+    }
+
+    for (const Drop &drop : m_drops)
+    {
+        float cx, cz, radius;
+        // the pictures still hold the grid as it was before the move:
+        // shiftX cells further along
+        dropInCells(drop, m_originX, m_originZ, cx, cz, radius);
+        f.drops.push_back(cx + static_cast<float>(f.shiftX));
+        f.drops.push_back(cz + static_cast<float>(f.shiftZ));
+        f.drops.push_back(fmaxf(radius, 1.0f));
+        f.drops.push_back(drop.strength);
+    }
+    m_drops.clear();
+
+    // the move goes with the first step (or on its own when none is due)
+    f.passes = f.steps > 0 ? f.steps : (f.shiftX != 0 || f.shiftZ != 0 ? 1 : 0);
+    return f;
+}
+
+SurfaceUniforms surfaceUniforms(int model, float heightMean, int heightSize, float originX,
+                                float originZ)
+{
+    SurfaceUniforms u;
+    u.model = model;
+    for (int i = 0; i < kHeightLayers; ++i)
+    {
+        const HeightLayer &layer = heightLayer(i);
+        layerMatrix(layer, u.layerA + i * 4);
+        u.layerB[i * 4 + 0] = layer.offsetU;
+        u.layerB[i * 4 + 1] = layer.offsetV;
+        u.layerB[i * 4 + 2] = 1.0f / layer.loopSeconds;
+        u.layerB[i * 4 + 3] = layer.phase;
+        u.layerAmp[i] = layer.amplitude;
+    }
+    u.heightMean = heightMean;
+    u.heightTexels = static_cast<float>(heightSize);
+    u.grid[0] = originX;
+    u.grid[1] = originZ;
+    u.grid[2] = 1.0f / (static_cast<float>(kGridCells) * kGridCell);
+    u.grid[3] = kGridCell;
+    return u;
 }
 
 } // namespace WaterWaves
