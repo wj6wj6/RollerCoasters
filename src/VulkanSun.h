@@ -1,0 +1,214 @@
+/************************************************************************
+     File:        VulkanSun.h
+
+     Comment:     Step 7 of the move to Vulkan (docs/adr/0022): Lighting
+                  on, the sun's way, with shadows. The sums come from
+                  SunLight::plan(), as OpenGL's AdvancedLighting takes
+                  them; what is new is how a picture made by one rendering
+                  is read by the next:
+
+                    shadow maps     two depth images drawn from the sun:
+                                    the fine one (2048 x 2048) round the
+                                    camera every frame, the coarse one
+                                    (4096 x 4096) round it, drawn again
+                                    only when it has to move
+                    prepare()       they are drawn before the frame's
+                                    scene, in renderings of their own
+                                    (VulkanRenderer::Overlay::prepare)
+                    barriers        written as depth, then read by the
+                                    scene's fragment shader: each change
+                                    of use gets its barrier and layout
+                    a comparing     the sampler compares a depth with the
+                    sampler         map's instead of returning it, and
+                                    blends the four nearest answers: the
+                                    hardware's part of soft shadows
+                    descriptor      the sun's data for the frame and both
+                    set 2           maps, bound by VulkanTerrain and
+                                    VulkanRide next to their own sets
+
+                  The blocks, the track and the train cast the shadows
+                  (Caster): each draws its depth with a pipeline of its
+                  own (shadowBlocks.*, shadowModels.vert). Lighting them
+                  is sun.frag's work.
+
+                  Use: start() after VulkanRenderer::start() and before
+                  the casters start (they make pipelines with layout()
+                  and shadowFormat()); setCasters(); set() each frame;
+                  pass it to drawFrame() first; stop() after the casters
+                  stop. Rain, wet surfaces, the headlight and what is
+                  under water are later steps.
+
+*************************************************************************/
+#pragma once
+
+#include "SunLight.h"
+#include "VulkanRenderer.h"
+#include "VulkanResources.h"
+
+#include <string>
+#include <vector>
+
+class VulkanSun : public VulkanRenderer::Overlay
+{
+  public:
+    // One shadow map being drawn: what a caster needs to draw into it.
+    struct ShadowPass
+    {
+        int cascade = 0;   // 0 the fine map round the camera, 1 the coarse one
+        bool train = true; // the train too (the coarse map: only while it is far)
+        float clip[16];    // world to the map's clip space, Vulkan's depth (0..1)
+        float glClip[16];  // the same as OpenGL has it, for Frustum
+    };
+    // Something that casts a shadow (VulkanTerrain, VulkanRide).
+    class Caster
+    {
+      public:
+        // Inside the rendering into a shadow map (viewport and scissor
+        // set): draws its depth. Returns the draw calls it made.
+        virtual int recordShadow(VkCommandBuffer commands, int frame, const ShadowPass &pass) = 0;
+
+      protected:
+        ~Caster() = default;
+    };
+
+    // The comparisons OpenGL's glPolygonOffset(1.5, 4) makes in its shadow
+    // pass: a caster's depth pushed back a little, so a surface does not
+    // shadow itself.
+    static constexpr float kBiasSlope = 1.5f;
+    static constexpr float kBiasConstant = 4.0f;
+
+    VulkanSun() = default;
+    ~VulkanSun();
+    VulkanSun(const VulkanSun &) = delete;
+    VulkanSun &operator=(const VulkanSun &) = delete;
+
+    // The two shadow maps, the sampler, set 2's layout and one set and
+    // uniform buffer for each frame in flight.
+    bool start(VulkanRenderer &renderer, std::string &error);
+    void setCasters(const std::vector<Caster *> &casters)
+    {
+        m_casters = casters;
+    }
+    // Lighting: Sun (true) or Basic (false, the fixed lights of steps 5
+    // and 6; nothing drawn here then).
+    void setOn(bool on)
+    {
+        m_on = on;
+    }
+    bool on() const
+    {
+        return m_on && started();
+    }
+    bool started() const
+    {
+        return m_device != VK_NULL_HANDLE;
+    }
+    // The next frame: the time of day, shadows on or off, the focus and
+    // the casters' box (as TrainView fills them for OpenGL), and where the
+    // camera is. Works out SunLight::plan().
+    void set(const LightingFrame &frame, const float camera[3]);
+    // The shadow maps, before the scene; and this frame's uniform buffer.
+    bool prepare(VkCommandBuffer commands, int frame) override;
+    void record(VkCommandBuffer, int, VkExtent2D) override
+    {
+    }
+    // Lets everything go (waits for the card first). Safe to call twice.
+    void stop();
+
+    // For the pipelines that use the sun: set 2's layout and this frame's
+    // set, and the shadow maps' depth format.
+    VkDescriptorSetLayout layout() const
+    {
+        return m_layout;
+    }
+    VkDescriptorSet set(int frame) const
+    {
+        return m_frames[frame].set;
+    }
+    VkFormat shadowFormat() const
+    {
+        return m_format;
+    }
+
+    // For the checks and the preview's numbers.
+    const SunLight::Plan &plan() const
+    {
+        return m_plan;
+    }
+    int shadowPasses() const // drawn by the last prepare(): 0, 1 or 2
+    {
+        return m_passes;
+    }
+    int shadowDraws() const // the casters' draw calls in them
+    {
+        return m_shadowDraws;
+    }
+    int farMapsDrawn() const // the coarse map, since start()
+    {
+        return m_farDrawn;
+    }
+    bool hasCoarseMap() const // false when the card had no memory left for it
+    {
+        return m_farSize > 0;
+    }
+    bool filtered() const // the maps are blended between texels (not every card can)
+    {
+        return m_linear;
+    }
+
+  private:
+    // VulkanSun::SunData is sun.frag's Sun block, std140: the matrices,
+    // then a vec4 each.
+    struct SunData
+    {
+        float fineMatrix[16];
+        float farMatrix[16];
+        float lightDirection[4]; // w: the water's level
+        float lightColour[4];    // w: how overcast
+        float skyAmbient[4];
+        float groundAmbient[4];
+        float fogColour[4];    // w: density
+        float sunDirection[4]; // w: dusk
+        float sunColour[4];    // w: daylight
+        float camera[4];       // w: seconds
+        float fine[4];         // normal offset, depth bias, texel, drawn
+        float coarse[4];       // the same, used
+        float blockLight[4];   // w: the picture's height in pixels
+    };
+    struct FrameBuffer
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+        VkDescriptorSet set = VK_NULL_HANDLE; // set 2: this buffer and both maps
+    };
+
+    bool chooseFormat(std::string &error);
+    bool makeMaps(std::string &error);
+    bool makeSets(std::string &error);
+    void drawMap(VkCommandBuffer commands, int frame, int cascade);
+
+    VulkanRenderer *m_renderer = nullptr;
+    VkDevice m_device = VK_NULL_HANDLE;
+    std::vector<Caster *> m_casters;
+    bool m_on = true;
+
+    VkFormat m_format = VK_FORMAT_UNDEFINED;
+    bool m_linear = false;
+    VulkanResources::Image m_fine, m_far;
+    int m_fineSize = 2048;
+    int m_farSize = 4096; // 0: no coarse map (the card could not make it)
+    VkSampler m_sampler = VK_NULL_HANDLE;
+
+    VkDescriptorSetLayout m_layout = VK_NULL_HANDLE;
+    VkDescriptorPool m_pool = VK_NULL_HANDLE;
+    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+
+    LightingFrame m_input;
+    float m_camera[3] = {0.0f, 0.0f, 0.0f};
+    FarShadowState m_farState;
+    SunLight::Plan m_plan;
+    int m_passes = 0;
+    int m_shadowDraws = 0;
+    int m_farDrawn = 0;
+};

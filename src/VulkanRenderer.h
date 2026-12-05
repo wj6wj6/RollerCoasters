@@ -42,6 +42,10 @@
                   ones, and several overlays a frame: the terrain
                   (VulkanTerrain), then the interface over it.
 
+                  Step 7, the sun: an overlay may also prepare() work
+                  before the frame's rendering begins; VulkanSun draws the
+                  two shadow maps there.
+
 *************************************************************************/
 #pragma once
 
@@ -77,12 +81,14 @@ class VulkanRenderer
         // the card cannot time them), and the processor's time waiting, for
         // the fence (the card is behind) plus for a free picture (the screen).
         double gpuMs = -1.0;
-        int gpuClears = 0; // the extra clears in that frame (Workload)
+        double shadowMs = 0.0; // the part of gpuMs before the scene (Overlay::prepare)
+        int gpuClears = 0;     // the extra clears in that frame (Workload)
         double fenceWaitMs = 0.0;
         double acquireWaitMs = 0.0;
     };
 
     static constexpr int kMaxFramesInFlight = 3;
+    static constexpr uint32_t kQueriesPerFrame = 4; // timestamps: round prepare(), round the scene
 
     VulkanRenderer() = default;
     ~VulkanRenderer();
@@ -121,6 +127,17 @@ class VulkanRenderer
         // kMaxFramesInFlight - 1: its fence has been waited for, so
         // whatever this overlay gave that set last time is free again.
         virtual void record(VkCommandBuffer commands, int frame, VkExtent2D extent) = 0;
+        // Step 7: work of its own before the frame's rendering begins
+        // (VulkanSun draws the shadow maps here, renderings of their own
+        // that the scene then reads). Called for every overlay, in order,
+        // before any record(). True if it recorded any commands (then the
+        // card's time for them is measured: Info::shadowMs).
+        virtual bool prepare(VkCommandBuffer commands, int frame)
+        {
+            (void)commands;
+            (void)frame;
+            return false;
+        }
 
       protected:
         ~Overlay() = default;
@@ -152,11 +169,18 @@ class VulkanRenderer
     {
         return m_depthFormat;
     }
+    VkExtent2D extent() const // the swapchain's, which frames are drawn at
+    {
+        return m_extent;
+    }
     void waitIdle() const;
     // Memory of a type in `typeBits` (from vkGet*MemoryRequirements) with
     // these properties, bound to a new buffer.
     bool makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties,
                     VkBuffer &buffer, VkDeviceMemory &memory, std::string &error) const;
+    // What the card can do with images of this format (optimal tiling):
+    // VK_FORMAT_FEATURE_* bits.
+    VkFormatFeatureFlags formatFeatures(VkFormat format) const;
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
     // Records commands with `fill`, submits them and waits until the card
@@ -215,6 +239,7 @@ class VulkanRenderer
         VkSemaphore acquired = VK_NULL_HANDLE; // signalled when its picture is free
         VkFence done = VK_NULL_HANDLE;         // signalled when the card has finished it
         bool timed = false;                    // its timestamps were written
+        bool prepared = false;                 // ... and some overlay's prepare() drew
         int extraClears = 0;                   // the made-up work it was given
     };
 
