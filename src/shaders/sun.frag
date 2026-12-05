@@ -2,7 +2,10 @@
 // the blocks (blocksSun.vert) and of the track and the train (modelsSun.vert)
 // when Lighting is Sun (VulkanSun.cpp). AdvancedLighting.cpp has OpenGL's, in
 // GLSL 1.20, to compare; this is that shader without what later steps bring:
-// rain and wet surfaces, under water, the headlight, HDR for the post effects.
+// rain, the headlight, the sea pickles' light. Step 8a adds what the sea
+// needs (VulkanSea): HDR out for its last pass, nothing below the water in
+// the mirrored picture, the wet band along the shore, and the light under
+// the water (the caustics, the sea's colour, the night there).
 #version 450
 
 // this draw's picture (set 1, as blocks.frag and models.frag have it)
@@ -23,7 +26,10 @@ layout(set = 2, binding = 0) uniform Sun
     vec4 camera;         // where it is; .w: seconds
     vec4 fine;           // normal offset, depth bias, texel; .w: 1 if drawn this frame
     vec4 coarse;         // the same for the coarse map; .w: 1 if it is used
-    vec4 blockLight;     // the colour crystals and sea lanterns cast; .w: the picture's height
+    vec4 blockLight;     // the colour crystals and sea lanterns cast; .w: the picture's
+                         // height, 0 when its rows are OpenGL's already (the sea's)
+    vec4 scene;          // the pass (VulkanSun::Pass): below this height cut away;
+                         // 1 for HDR out; 1 once the night is dark; wetness
 } sun;
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
@@ -391,6 +397,447 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
 }
 // END SkyHorizon.h
 
+// UnderwaterOptics.h's GLSL, as it is there (SeaParityCheck checks it is):
+// Slow spatial curvature so long swells bend and break instead of forming
+// straight infinite ridges across the ocean.
+vec2 waveWarp(vec2 p, float t)
+{
+    return vec2(sin(p.y * 0.023 + t * 0.17) * 5.5 + cos((p.x - p.y) * 0.017 - t * 0.13) * 4.0,
+                cos(p.x * 0.021 - t * 0.15) * 5.5 + sin((p.x + p.y) * 0.019 + t * 0.11) * 4.0);
+}
+
+// Patchy wave-group envelope (sets of larger swells separated by calmer lulls).
+float waveGroup(vec2 p, float t, float seed)
+{
+    float a = sin(p.x * 0.029 - p.y * 0.018 - t * 0.23 + seed);
+    float b = cos(p.x * 0.015 + p.y * 0.031 + t * 0.19 - seed * 1.7);
+    return 0.62 + 0.38 * (0.5 + 0.5 * a * b) * 1.6;
+}
+
+void gerstner(vec2 dir, float len, float amp, float phase, vec2 p, float t, float shortest,
+              inout vec3 disp, inout vec3 slope)
+{
+    if (len < shortest)
+        return;
+    float k = 6.2831853 / len;
+    float w = sqrt(9.8 * k) * 0.85;
+    float ph = k * dot(dir, p) - w * t + phase;
+    float q = 0.085 / (k * max(amp, 0.001));
+    disp.xz += dir * (q * amp * cos(ph));
+    disp.y += amp * sin(ph);
+    slope.xz += dir * (k * amp * cos(ph));
+    slope.y += q * k * amp * sin(ph);
+}
+
+// Displacement and normal of the surface at rest position p, from the
+// waves at least `shortest` long (the grid's vertices are too far apart to
+// follow the shortest ones, which only shade it).
+void oceanWaves(vec2 p, float t, float shortest, out vec3 disp, out vec3 normal)
+{
+    disp = vec3(0.0);
+    vec3 s = vec3(0.0);
+    vec2 wp = p + waveWarp(p, t);
+    float gA = waveGroup(p, t, 0.4);
+    float gB = waveGroup(p, t, 2.7);
+    gerstner(normalize(vec2(0.92, 0.39)), 43.7, 0.38 * gA, 0.0, wp, t, shortest, disp, s);
+    gerstner(normalize(vec2(0.58, -0.81)), 29.3, 0.24 * gB, 2.1, wp, t, shortest, disp, s);
+    gerstner(normalize(vec2(-0.31, 0.95)), 21.1, 0.18 * gA, 4.4, wp, t, shortest, disp, s);
+    gerstner(normalize(vec2(0.87, -0.49)), 15.7, 0.13 * gB, 1.3, wp, t, shortest, disp, s);
+    gerstner(normalize(vec2(-0.64, 0.77)), 11.9, 0.095 * gA, 5.6, wp, t, shortest, disp, s);
+    gerstner(normalize(vec2(0.36, 0.93)), 8.9, 0.068 * gB, 3.2, wp, t, shortest, disp, s);
+    gerstner(normalize(vec2(-0.82, -0.57)), 6.7, 0.050 * gA, 0.7, wp, t, shortest, disp, s);
+    gerstner(normalize(vec2(0.76, 0.65)), 4.9, 0.034 * gB, 4.9, wp, t, shortest, disp, s);
+    normal = normalize(vec3(-s.x, 1.0 - s.y, -s.z));
+}
+
+// Analytic slope (grad) and symmetric 2x2 curvature Hessian (Hxx, Hzz, Hxz) of
+// one Gerstner wave, for optical caustic focusing and volumetric light shafts.
+void gerstnerGradHessian(vec2 dir, float len, float amp, float phase, vec2 p, float t,
+                         float shortest, inout vec2 grad, inout vec3 hess)
+{
+    if (len < shortest)
+        return;
+    float k = 6.2831853 / len;
+    float w = sqrt(9.8 * k) * 0.85;
+    float ph = k * dot(dir, p) - w * t + phase;
+    grad += dir * (k * amp * cos(ph));
+    float h = -k * k * amp * sin(ph);
+    hess += vec3(h * dir.x * dir.x, h * dir.y * dir.y, h * dir.x * dir.y);
+}
+
+void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out vec3 hess)
+{
+    grad = vec2(0.0);
+    hess = vec3(0.0);
+    vec2 wp = p + waveWarp(p, t);
+    float gA = waveGroup(p, t, 0.4);
+    float gB = waveGroup(p, t, 2.7);
+    gerstnerGradHessian(normalize(vec2(0.92, 0.39)), 43.7, 0.38 * gA, 0.0, wp, t, shortest, grad,
+                        hess);
+    gerstnerGradHessian(normalize(vec2(0.58, -0.81)), 29.3, 0.24 * gB, 2.1, wp, t, shortest, grad,
+                        hess);
+    gerstnerGradHessian(normalize(vec2(-0.31, 0.95)), 21.1, 0.18 * gA, 4.4, wp, t, shortest, grad,
+                        hess);
+    gerstnerGradHessian(normalize(vec2(0.87, -0.49)), 15.7, 0.13 * gB, 1.3, wp, t, shortest, grad,
+                        hess);
+    gerstnerGradHessian(normalize(vec2(-0.64, 0.77)), 11.9, 0.095 * gA, 5.6, wp, t, shortest, grad,
+                        hess);
+    gerstnerGradHessian(normalize(vec2(0.36, 0.93)), 8.9, 0.068 * gB, 3.2, wp, t, shortest, grad,
+                        hess);
+    gerstnerGradHessian(normalize(vec2(-0.82, -0.57)), 6.7, 0.050 * gA, 0.7, wp, t, shortest, grad,
+                        hess);
+    gerstnerGradHessian(normalize(vec2(0.76, 0.65)), 4.9, 0.034 * gB, 4.9, wp, t, shortest, grad,
+                        hess);
+}
+
+float waveHash(float i, float s)
+{
+    return fract(sin(i * 12.9898 + s * 78.233) * 43758.5453);
+}
+
+// The shorter waves on the open sea, on top of the swells: twenty of them,
+// each about 1.2 times shorter than the last (with a little jitter, so no
+// two line up), sharp-crested, each pushing the shorter ones along. The
+// longer ones run with the wind; the shorter they are the wider they
+// spread, as wind chop does, their headings stepped evenly across that
+// spread so no run of them lines up. Each rises and falls in its own slowly
+// drifting groups, and a slow warp bends the crests, so the sea has
+// rougher and calmer patches and never repeats (twelve waves of one
+// steady ratio, spread evenly round the compass, tiled into a lattice).
+// About two in five run back against the rest (see oceanDetailWay()).
+// Their slope falls off about x0.89 per wave: strong into the finest
+// ripples, the surface shattered the sun into white flecks.
+// dist fades the finest ones out far away (they would shimmer); waves
+// shorter than `shortest` are left out (the caustics deep down, which the
+// finest ones cannot focus). The water's surface and the caustics on the
+// sea bed both use these, so the light below comes from the waves above.
+// (The bends change over minutes: changing in half a minute, as the
+// swells' warp does, they carried every short wave sideways at up to a
+// unit a second, the whole caustic net with them.)
+vec2 oceanDetailWarp(vec2 p, float t)
+{
+    return p + vec2(sin(p.y * 0.023 + t * 0.021) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.016) * 2.4,
+                    cos(p.x * 0.021 - t * 0.019) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.014) * 2.4);
+}
+
+// Heading of wave i. (golden-ratio steps with a little jitter: random
+// headings bunched up and drew the caustics into parallel streaks)
+vec2 oceanDetailDir(float fi)
+{
+    float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
+    float angle = 0.4 + (0.6 + 1.8 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
+    return vec2(cos(angle), sin(angle));
+}
+
+// The wave set's numbers, shared by oceanDetailSlope() and
+// oceanDetailSlope3() so the surface and the caustics stay the same waves.
+const float kDetailFreq0 = 0.72; // the longest wave's frequency
+const float kDetailAmp0 = 0.13;  // and its slope
+const float kDetailAmpStep = 0.89;
+const float kDetailPush = 0.55; // how far each wave pushes the shorter ones
+
+float oceanDetailSpeed(float freq)
+{
+    return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+}
+
+// Which way wave i runs: 1 with the wind, -1 back against it, for waves
+// 1, 3, 6, 8, 9, 11, ... (about two in five, spread through the set; a
+// still frame looks the same either way). With all of them running within
+// 65 degrees of the wind at much the same speed, the caustic net they draw
+// slid downwind as one sheet, like a texture scrolled across the sand;
+// crossing each other, they keep re-forming the net as it drifts.
+float oceanDetailWay(float fi)
+{
+    return fract(fi * 0.6180339 + 0.45) < 0.4 ? -1.0 : 1.0;
+}
+
+// The next, shorter wave's frequency: about 1.2 times, with a little jitter.
+float oceanDetailNextFreq(float freq, float fi)
+{
+    return freq * 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
+}
+
+// How high wave i runs at p: 0.35 in its calm stretches, 1.35 in its groups.
+float oceanDetailGroup(vec2 p, vec2 dir, vec2 phase, float t)
+{
+    vec2 across = vec2(-dir.y, dir.x);
+    return 0.35 + 0.5 + 0.5 * sin(dot(p, across) * 0.031 + phase.x - t * 0.1) *
+                             sin(dot(p, dir) * 0.019 + phase.y + t * 0.07);
+}
+
+vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
+{
+    vec2 q = oceanDetailWarp(p, t);
+    vec2 g = vec2(0.0);
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
+    for (int i = 0; i < 20; ++i) {
+        float fi = float(i);
+        float len = 6.2831853 / freq;
+        float lod = (1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14)) *
+                    clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = oceanDetailDir(fi);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
+        float x = dot(dir, q) * freq - t * speed + waveHash(fi, 2.0) * 6.2831853;
+        float slope1d = exp(sin(x) - 1.0) * cos(x);
+        // each wave pushes the shorter ones along: sharper chop
+        q -= dir * (slope1d * (kDetailPush / freq));
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        g += dir * (slope1d * amp * lod * oceanDetailGroup(p, dir, phase, t));
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
+    }
+    return g;
+}
+
+// The same waves (close by, dist 0) at p and a little way e along x and z,
+// for the caustics' curvature: one pass over the waves for all three
+// points, each wave's heading, speed and phase worked out once.
+void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, out vec2 gx,
+                       out vec2 gz)
+{
+    vec2 px = p + vec2(e, 0.0);
+    vec2 pz = p + vec2(0.0, e);
+    vec2 q0 = oceanDetailWarp(p, t);
+    vec2 qx = oceanDetailWarp(px, t);
+    vec2 qz = oceanDetailWarp(pz, t);
+    g0 = vec2(0.0);
+    gx = vec2(0.0);
+    gz = vec2(0.0);
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
+    for (int i = 0; i < 20; ++i) {
+        float fi = float(i);
+        float len = 6.2831853 / freq;
+        float lod = clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = oceanDetailDir(fi);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
+        float ph = waveHash(fi, 2.0) * 6.2831853 - t * speed;
+        float x0 = dot(dir, q0) * freq + ph;
+        float xx = dot(dir, qx) * freq + ph;
+        float xz = dot(dir, qz) * freq + ph;
+        float s0 = exp(sin(x0) - 1.0) * cos(x0);
+        float sx = exp(sin(xx) - 1.0) * cos(xx);
+        float sz = exp(sin(xz) - 1.0) * cos(xz);
+        float push = kDetailPush / freq;
+        q0 -= dir * (s0 * push);
+        qx -= dir * (sx * push);
+        qz -= dir * (sz * push);
+        // (the groups are a few hundred units long: the same at all three
+        // points, e apart)
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        vec2 a = dir * (amp * lod * oceanDetailGroup(p, dir, phase, t));
+        g0 += a * s0;
+        gx += a * sx;
+        gz += a * sz;
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
+    }
+}
+// Sunlight lost per world unit of depth (red, green, blue).
+const vec3 kWaterAbsorb = vec3(0.020, 0.0070, 0.0045);
+// Light lost per world unit along the line of sight.
+const vec3 kFogExtinction = vec3(0.0195, 0.0086, 0.0060);
+
+// Direction towards the sun or moon after refracting into water (n_air / n_water = 0.75).
+vec3 refractedLightDir(vec3 lightDir)
+{
+    vec2 hz = lightDir.xz * 0.75;
+    float vy = sqrt(max(1.0 - dot(hz, hz), 0.16));
+    return vec3(hz.x, vy, hz.y);
+}
+
+float opticsHash12(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float opticsValueNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(opticsHash12(i), opticsHash12(i + vec2(1.0, 0.0)), u.x),
+               mix(opticsHash12(i + vec2(0.0, 1.0)), opticsHash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+// Coloured caustic multiplier for a point below the surface (mean about 1),
+// worked out from the same waves as the surface the camera sees: the
+// swells (oceanWaves) and the shorter waves on them (oceanDetailSlope).
+// Sunlight through the wavy surface is bent by its slope and lands bunched
+// up (bright) or spread out (dim); the brightness on the bed is how much a
+// little patch of surface is squeezed on its way down, 1 / |det J|, with
+// J = I + lever * curvature and the lever growing with the path the light
+// takes under water (Snell: about a quarter of it). The curvature is
+// taken at the point of the surface straight up the light's path, from the
+// slope a little way either side (stepping back along the slope to the
+// exact point jumped between folds past the focus and drew jagged dark
+// threads). The irregular waves give an irregular net of bright lines
+// round dimmer, rounded cells; deeper down only the longer waves still
+// focus (the shorter ones are left out), so the net grows coarser, and the
+// sun's own size softens it. soften > 0 blurs it further (the lines are
+// finer than a pixel far away).
+vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
+{
+    float down = max(waterLevel - p.y, 0.0);
+    vec3 lr = refractedLightDir(lightDir);
+    vec2 s = p.xz + lr.xz / lr.y * down;
+    // (bent a little by a slow, irregular drift: the net was an even lattice
+    // of near-equal cells, all leaning one way)
+    s += (vec2(opticsValueNoise(s * 0.11 + vec2(t * 0.05, 3.7)),
+               opticsValueNoise(s * 0.11 + vec2(-t * 0.04, 11.2))) - 0.5) * 1.8;
+
+    vec2 swellGrad;
+    vec3 swellHess;
+    oceanWavesGradHessian(s, t, 0.0, swellGrad, swellHess);
+
+    // The sea overhead is not the same everywhere: in some stretches the
+    // chop is fine and the net is fine and sharp, in others only the longer
+    // waves focus, into a wider, looser net of softer bands. (one net, of
+    // one size and sharpness, over the whole bed read as a pattern laid on
+    // it)
+    float chop = smoothstep(0.2, 0.8, opticsValueNoise(s * 0.022 + vec2(t * 0.012, 7.1)));
+    float focus = smoothstep(0.15, 0.85, opticsValueNoise(s * 0.034 + vec2(-t * 0.016, 2.3)));
+    // (the shortest waves still summed: at up to 2.4 times only the long
+    // waves were left and they drew lone lines and open sand, not a net)
+    float shortest = (0.6 + down * 0.05) * mix(0.5, 1.6, chop);
+    // (stronger than the real lever, most of all in the shallows, where the
+    // caustics are what the eye looks for; deep down it still lets the
+    // longer waves draw a loose net instead of nothing. Under three times
+    // the real one: at three every wave folded into a thick bright line and
+    // the bed was covered in an even white net; at twice the lines broke
+    // apart into scattered streaks)
+    float lever = down / lr.y * 0.25 * mix(2.6, 1.9, smoothstep(4.0, 35.0, down)) *
+                  mix(0.85, 1.35, focus);
+    const float e = 0.04;
+    vec2 g0, gx, gz;
+    oceanDetailSlope3(s, t, shortest, e, g0, gx, gz);
+    vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
+             swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
+
+    // (the sun's size: enough that a line's peak is a few times the light,
+    // not sixty, which every line reached and showed as the same flat white)
+    float soft = mix(0.05, 0.16, smoothstep(4.0, 40.0, down)) * mix(2.0, 0.7, focus) + soften;
+    vec3 rgb;
+    for (int i = 0; i < 3; ++i) {
+        // (a little dispersion: red bends least, blue most)
+        float l = lever * (0.96 + 0.04 * float(i));
+        float det = (1.0 + l * h.x) * (1.0 + l * h.y) - l * l * h.z * h.z;
+        // (|det| held under 2.5: inside the folds past the focus it grows
+        // large and drew dark specks and dark-cored double lines)
+        rgb[i] = (1.0 + soft) / (min(abs(det), 2.5) + soft);
+    }
+    // (dimmed a little so the cells between the lines stay darker than the
+    // sand without caustics; raising it to a power as well thinned the
+    // lines until the net faded out)
+    rgb *= 0.85;
+    // the brightest lines roll off instead of clipping
+    rgb = rgb / (1.0 + rgb * 0.22) * 1.22;
+    float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
+                     (1.0 - smoothstep(0.6, 1.4, soften));
+    // (patchy, as real caustics are: where the waves overhead happen to
+    // line up they focus sharply, elsewhere the net is faint; an even net
+    // over the whole bed read as a texture laid on it)
+    float patchiness = opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02)) * 0.65 +
+                  opticsValueNoise(s * 0.13 + vec2(-t * 0.05, t * 0.04) + 5.3) * 0.35;
+    // (faint stretches keep three quarters of it: at less the net broke
+    // into separate bright patches)
+    strength *= mix(0.75, 1.0, smoothstep(0.25, 0.7, patchiness));
+    return mix(vec3(1.0), rgb, strength);
+}
+
+// Irregular, domain-warped multi-scale volumetric sunbeams: sparse macro
+// bundles leave wide calm gaps, heavily warped medium shafts vary in width
+// and spacing, and transient narrow needles shimmer unpredictably inside,
+// subtly steered by the curved overhead oceanWaves slopes.
+float waterShaftField(vec2 s, float depth, float t)
+{
+    vec2 waveGrad;
+    vec3 waveHess;
+    oceanWavesGradHessian(s, t, 12.0, waveGrad, waveHess);
+    vec2 warp =
+        vec2(opticsValueNoise(s * 0.032 + vec2(t * 0.14, -t * 0.11)),
+             opticsValueNoise(s * 0.032 + vec2(-t * 0.12, t * 0.15) + vec2(17.3, 9.1))) -
+        0.5;
+    vec2 r = s + warp * (16.0 + min(depth, 30.0) * 0.30) - waveGrad * (min(depth, 28.0) * 0.75);
+
+    // Sparse asymmetric bundles (~50-70 unit calm stretches vs sunlit clusters).
+    float m1 = opticsValueNoise(r * 0.024 + vec2(t * 0.07, -t * 0.05) + vec2(0.0, 3.1));
+    float m2 = opticsValueNoise(mat2(0.68, 0.73, -0.73, 0.68) * (r * 0.031) +
+                                vec2(-t * 0.06, t * 0.08) + vec2(8.4, -5.2));
+    float bundle = smoothstep(0.14, 0.56, m1 * m2);
+
+    // Uneven medium shafts with non-linear time wobble to break steady rhythm.
+    float t1 = t * 0.24 + sin(t * 0.37) * 0.35;
+    float t2 = t * 0.21 + cos(t * 0.43) * 0.35;
+    vec2 a1 = mat2(0.91, 0.41, -0.41, 0.91) * (r * 0.058) + vec2(t1, -t2 * 0.8);
+    vec2 a2 =
+        mat2(0.53, -0.85, 0.85, 0.53) * (r * 0.095) + vec2(-t2, t1 * 0.7) + vec2(7.4, -3.9);
+    float med = smoothstep(0.16, 0.54, opticsValueNoise(a1) * opticsValueNoise(a2));
+
+    // Narrow, transient flickering slivers inside the clusters.
+    vec2 b1 =
+        mat2(0.37, 0.93, -0.93, 0.37) * (r * 0.17) + vec2(t * 0.44, t * 0.33) + vec2(2.1, -6.3);
+    vec2 b2 = mat2(-0.84, 0.54, -0.54, -0.84) * (r * 0.22) + vec2(-t * 0.40, -t * 0.35) +
+              vec2(-4.8, 9.2);
+    float needle = smoothstep(0.22, 0.60, opticsValueNoise(b1) * opticsValueNoise(b2));
+
+    float nearDetail = 1.0 - smoothstep(4.0, 30.0, depth);
+    float swellPulse = mix(0.84, 1.22, smoothstep(-0.042, 0.046, -(waveHess.x + waveHess.y)));
+    float shaft = bundle * (0.28 + 1.15 * med + 1.65 * needle * (0.35 + 0.65 * nearDetail)) *
+                  swellPulse;
+    shaft += 0.38 * med * needle * nearDetail;
+    float depthFade = exp(-depth * 0.017);
+    return (0.02 + 1.85 * shaft) * depthFade;
+}
+
+// Fraction of sunlight that reaches a point at this depth along the refracted ray.
+vec3 sunThroughWater(float depth, vec3 lightDir)
+{
+    vec3 lr = refractedLightDir(lightDir);
+    return exp(-kWaterAbsorb * (max(depth, 0.0) / lr.y));
+}
+
+// Henyey-Greenstein phase function: how much of the light travelling along
+// a direction is scattered towards a viewer mu = cos(angle) off it.
+float hgPhase(float mu, float g)
+{
+    float g2 = g * g;
+    return (1.0 - g2) / (12.566371 * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-3), 1.5));
+}
+
+// Colour of the open water looking along v: a deep, dark blue below, a
+// clearer turquoise up towards the surface, brighter on the side the sun
+// shines from, and a soft glow round the sun's refracted direction (the
+// light the water scatters forwards), as underwater photographs show.
+vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
+{
+    vec3 lr = refractedLightDir(lightDir);
+    float up = smoothstep(-0.55, 0.85, v.y);
+    vec3 c = mix(deep * 0.62, shallow, up * up * (3.0 - 2.0 * up));
+    // the half of the water the sun shines from is lighter
+    vec2 hv = v.xz / max(length(v.xz), 1e-3);
+    vec2 hl = lr.xz / max(length(lr.xz), 1e-3);
+    // (towards the even middle looking straight up or down, with the sun
+    // overhead, or as the light all but goes out at sunset, where it
+    // passes from the sun to the moon on the other side of the sky and
+    // the bright side would jump across)
+    float sunSide = 0.5 + 0.5 * dot(hv, hl) * (1.0 - abs(v.y)) *
+                              smoothstep(0.02, 0.10, length(lr.xz)) *
+                              smoothstep(0.04, 0.25, length(lightColor));
+    c *= mix(0.86, 1.18, sunSide);
+    float mu = dot(v, lr);
+    vec3 glow = vec3(0.10, 0.30, 0.34) * hgPhase(mu, 0.65) * 0.4 +
+                vec3(0.30, 0.42, 0.40) * pow(max(mu, 0.0), 64.0) * 0.6;
+    return c + lightColor * glow;
+}
+// END UnderwaterOptics.h
+
 // Percentage closer filtering over a per-pixel rotated 12-tap Vogel spiral.
 // Each tap is a hardware 2x2 comparison, and IGN rotation removes stepped PCF
 // bands while slope-scaled normal offset reduces both acne and peter-panning.
@@ -409,8 +856,10 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, vec4 setting
     }
     c.z -= settings.y;
     // (gl_FragCoord counted from the bottom row, as in OpenGL, so the dither
-    // matches AdvancedLighting's pixel for pixel)
-    vec2 pixel = vec2(gl_FragCoord.x, sun.blockLight.w - gl_FragCoord.y);
+    // matches AdvancedLighting's pixel for pixel; the sea's pictures have
+    // OpenGL's rows already)
+    float rows = sun.blockLight.w;
+    vec2 pixel = vec2(gl_FragCoord.x, rows > 0.0 ? rows - gl_FragCoord.y : gl_FragCoord.y);
     float rot = skyIgn(pixel) * 6.2831853;
     float lit = 0.0;
     for (int i = 0; i < 12; ++i)
@@ -445,24 +894,43 @@ float shadowAt(vec3 p, vec3 n, vec3 l)
     return mix(fine, coarse, toCoarse);
 }
 
-// Fresnel-weighted Blinn-Phong on a dry surface: matte blocks keep a calm
-// dielectric sheen instead of uniform plastic highlights. specScale tones
-// it down on leaves.
-vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float specScale)
+// A smooth value noise in 0..1, for the water running down wet walls.
+float hash12(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float valueNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+               mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// Fresnel-weighted Blinn-Phong: dry matte blocks keep a calm dielectric sheen
+// instead of uniform plastic highlights; a film of water (wet) makes the
+// surface smoother, tighter and brighter. specScale tones it down on leaves
+// and under the water.
+vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
 {
     float ndl = max(dot(n, l), 0.0);
     vec3 h = normalize(l + v);
     // (clamped: v.h can round a hair above 1, and pow() of the negative
     // 1 - vdh is NaN)
     float vdh = clamp(dot(v, h), 0.0, 1.0);
-    float f0 = 0.03;
+    float f0 = mix(0.03, 0.07, wet);
     float fresnel = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
-    float spec = ndl > 0.0 ? pow(max(dot(n, h), 0.0), 36.0) * fresnel * 0.42 * specScale : 0.0;
+    float spec = ndl > 0.0 ? pow(max(dot(n, h), 0.0), mix(36.0, 280.0, wet)) * fresnel *
+                                 mix(0.42, 3.2, wet) * specScale
+                           : 0.0;
     return albedo * ndl + vec3(spec);
 }
 
 void main()
 {
+    if (worldPosition.y < sun.scene.x)
+        discard; // the mirrored picture: nothing below the water
     vec3 n = normalize(worldNormal);
     vec4 texel = texture(picture, uv);
     if (texel.a < 0.5)
@@ -476,6 +944,27 @@ void main()
     float overcast = sun.lightColour.w;
     float waterLevel = sun.lightDirection.w;
     float daylight = sun.sunColour.w;
+    float night = sun.scene.z;
+
+    // Wet surfaces are darker and glossy: whatever the rain reaches, and
+    // always the band just above the water line. How open a surface is to
+    // the sky (its sky light, 1 out in the open) says how much rain reaches
+    // it. Walls are wet in streaks where the water runs down them.
+    float exposure = smoothstep(0.5, 0.95, extra.w);
+    float wet = 0.0;
+    if (worldPosition.y > waterLevel)
+    {
+        float shore = 1.0 - smoothstep(0.2, 1.8, worldPosition.y - waterLevel);
+        float rain = sun.scene.w * exposure * (0.6 + 0.4 * max(n.y, 0.0));
+        if (abs(n.y) < 0.5)
+        {
+            float along = dot(worldPosition.xz, vec2(-n.z, n.x));
+            float run = valueNoise(vec2(along * 1.3, worldPosition.y * 0.12 + seconds * 0.5));
+            rain *= mix(0.7, 1.15, smoothstep(0.3, 0.75, run));
+        }
+        wet = max(rain, shore * 0.8);
+        albedo *= mix(1.0, 0.6, wet);
+    }
 
     vec3 l = normalize(sun.lightDirection.xyz);
     float shadow = 1.0;
@@ -483,43 +972,99 @@ void main()
         shadow = shadowAt(worldPosition, n, l);
     // Clouds drifting over the sun (not worked out where the sun does not
     // reach anyway: it costs five noise lookups a pixel)
-    if (shadow > 0.001)
-        shadow *= skyCloudShadow(worldPosition, sun.sunDirection.xyz, seconds, overcast);
+    float cloudShadow =
+        shadow > 0.001 ? skyCloudShadow(worldPosition, sun.sunDirection.xyz, seconds, overcast)
+                       : 1.0;
+
+    vec3 lightVec = l;
+    float submerge = 0.0;
+    if (worldPosition.y < waterLevel)
+        submerge = smoothstep(0.0, 0.9, waterLevel - worldPosition.y);
+    shadow *= mix(cloudShadow, 1.0, submerge * 0.5);
 
     vec3 light = sun.lightColour.rgb * shadow;
     // how open to the sky the surface is (its sky light) dims both
     vec3 skyAmbient = sun.skyAmbient.rgb * extra.w;
     vec3 groundAmbient = sun.groundAmbient.rgb * extra.w;
+    vec3 waterFill = vec3(0.0);
+    if (worldPosition.y < waterLevel)
+    {
+        // Under water sunlight bends steeper (Snell), loses red first and
+        // focuses into moving coloured caustics; softly near the surface,
+        // less on walls, and only where the sky reaches.
+        float depth = waterLevel - worldPosition.y;
+        lightVec = normalize(mix(l, refractedLightDir(l), submerge));
+        float skyOpen = smoothstep(0.05, 0.35, extra.w);
+        float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
+        // (by day only: the moon is too faint to draw bright caustics)
+        // Far off a pixel covers several of the thin lines: blur them (and
+        // at last let them go) instead of letting them flicker (from the
+        // distance, which runs on smoothly from face to face).
+        float footprint = length(sun.camera.xyz - worldPosition) * 0.0018 / (1.0 + depth * 0.035);
+        float soften = max(footprint - 0.04, 0.0) * 2.2;
+        // (worked out only where it shows: it sums many waves several times)
+        float causticWeight = upWeight * skyOpen * submerge * daylight;
+        vec3 caustic = vec3(1.0);
+        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001 && dot(n, lightVec) > 0.0)
+            caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, soften),
+                          causticWeight);
+        light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
+        // the moon's light hardly reaches the sea bed: dark at night
+        light *= mix(1.0, mix(0.22, 1.0, daylight), submerge);
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
+        // (at night the sky's faint light fades fast with depth)
+        tint *= mix(1.0, exp(-depth * 0.12) * 0.45, night);
+        skyAmbient *= mix(vec3(1.0), tint, submerge);
+        // the water scatters some sunlight into the shadows: soft and blue,
+        // on the faces turned to the sun, as much as the sky above reaches
+        waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
+                    vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.3;
+        // and a faint blue glow reaches into the tunnels under the sea bed
+        skyAmbient += vec3(0.03, 0.06, 0.08) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
+        // (all of the light under water comes from above)
+        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.2, 0.3, 0.38), submerge);
+    }
 
     vec3 v = normalize(sun.camera.xyz - worldPosition);
     vec3 ambient = mix(groundAmbient, skyAmbient, n.y * 0.5 + 0.5);
     // Warm sunlight vs cool luminous sky-blue shadows, plus a gentle warm
     // bounce from sunlit ground onto surrounding vertical surfaces.
-    float shadeCool = (1.0 - shadow) * daylight * (1.0 - 0.65 * overcast);
+    float shadeCool = (1.0 - shadow) * daylight * (1.0 - submerge) * (1.0 - 0.65 * overcast);
     ambient *= mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72);
     float bounce = (0.35 + 0.65 * (1.0 - abs(n.y))) * smoothstep(0.25, 0.95, extra.w) * daylight *
-                   (1.0 - 0.7 * overcast);
-    float oppSun = 0.5 + 0.5 * dot(n, -l);
+                   (1.0 - submerge) * (1.0 - 0.7 * overcast);
+    float oppSun = 0.5 + 0.5 * dot(n, -lightVec);
     ambient += sun.lightColour.rgb * vec3(0.042, 0.038, 0.026) * bounce * (0.4 + 0.6 * oppSun);
 
-    vec3 color = albedo * ambient;
-    color += blinnPhong(albedo, n, l, v, foliage ? 0.15 : 1.0) * light;
+    vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
+    float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
+    color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * light;
     if (foliage)
     {
         // Leaves and blades let the light through, mostly on the side away
         // from the sun and only where the sun itself reaches the leaf.
-        float wrap = clamp((dot(n, l) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, l), 0.0);
-        float away = n.y > 0.99 ? 0.5 : smoothstep(-0.2, 0.6, -dot(n, l));
-        float through = pow(max(dot(-v, l), 0.0), 3.0) * smoothstep(0.3, 0.9, extra.w) *
+        float wrap = clamp((dot(n, lightVec) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, lightVec), 0.0);
+        float away = n.y > 0.99 ? 0.5 : smoothstep(-0.2, 0.6, -dot(n, lightVec));
+        float through = pow(max(dot(-v, lightVec), 0.0), 3.0) * smoothstep(0.3, 0.9, extra.w) *
                         mix(0.25, 1.0, away);
-        vec3 sunThrough = sun.lightColour.rgb * mix(shadow, 1.0, 0.08);
+        vec3 sunThrough = sun.lightColour.rgb * mix(shadow, 1.0, 0.08) * (1.0 - submerge);
         color += albedo * sunThrough * (wrap * 0.28 + through * 0.95) * vec3(0.98, 1.08, 0.60);
     }
-    // Dry solid surfaces catch a whisper of grazing sky light, as real
-    // rough dielectrics do (not plants that sway).
     float ndv = max(dot(n, v), 0.0);
+    float glance = pow(1.0 - ndv, 3.0);
+    // At night the edges of what faces away catch a little of the sky's
+    // light, so the hills and the woods stand out from the night sky as dim
+    // outlines (not leaves and plants that sway).
     if (!foliage && extra.y <= 0.0)
-        color += skyAmbient * pow(1.0 - ndv, 4.0) * 0.055;
+        color += albedo * sun.skyAmbient.rgb * extra.w * night * (1.0 - submerge) *
+                 pow(1.0 - ndv, 4.0) * 2.0;
+    // A wet surface mirrors a little of the sky, most seen at a glance; dry
+    // solid surfaces catch a whisper of grazing sky light, as real rough
+    // dielectrics do (not plants that sway: no film of water on them).
+    float film = extra.y > 0.0 ? 0.0 : 1.0;
+    color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
+    if (!foliage && film > 0.5)
+        color += skyAmbient * (1.0 - wet) * (1.0 - submerge) * pow(1.0 - ndv, 4.0) * 0.055;
     // Light sources look like ornaments by day and like lamps by night (and
     // in tunnels at any hour): what they cast shows by how dark it is where
     // it falls; their own glow stays stronger.
@@ -530,10 +1075,30 @@ void main()
     float flicker = 0.96 + 0.04 * sin(seconds * 4.7 + worldPosition.x * 0.7) *
                                cos(seconds * 3.1 + worldPosition.z * 0.9);
     vec3 warmTint = mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.76, 0.42), clamp(warm, 0.0, 1.0));
-    color += albedo * warmTint * warm * 1.75 * spill * flicker; // lava, lanterns
-    color += albedo * sun.blockLight.rgb * extra.z * spill;    // crystals, sea lanterns
-    color += albedo * max(extra.x, 0.0) * 3.2 * own;           // what glows by itself
+    // (lava, lanterns, the faint light on the train; under the sea the
+    // water takes the warm part: the sea's blue-green, a little stronger)
+    color += albedo * mix(warmTint, vec3(0.35, 0.75, 0.8), submerge * 0.8) * warm *
+             mix(1.75, 3.2, submerge) * spill * flicker;
+    // The train under the sea at night takes the sea's colour, as
+    // everything lit there does: its paint a little greyer and bluer.
+    float trainUnder = submerge * smoothstep(0.02, 0.08, warm) * night;
+    color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.7, 0.98, 1.12),
+                0.4 * trainUnder);
+    color += albedo * sun.blockLight.rgb * max(extra.z, 0.0) * spill; // crystals, sea lanterns
+    color += albedo * max(extra.x, 0.0) * 3.2 * own;                  // what glows by itself
 
+    if (sun.scene.y > 0.5)
+    {
+        // HDR: the sea's last pass tone maps it. The alpha carries how
+        // open the surface is to the rain (for the wet ground pass, a
+        // later step); plants that sway get no film.
+        color = aerialFog(color, sun.camera.xyz, worldPosition, waterLevel, sun.fogColour.w,
+                          sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
+                          sun.sunDirection.w, overcast);
+        float rainMask = extra.y > 0.0 ? 0.002 : max(exposure, 0.002);
+        outColor = vec4(color, rainMask);
+        return;
+    }
     // Soft shoulder so bright highlights do not clip to flat white.
     color = color / (1.0 + color * 0.25) * 1.25;
     // Aerial fog: into the sky at the horizon behind it, golden towards the

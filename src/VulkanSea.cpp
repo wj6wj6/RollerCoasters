@@ -1,0 +1,985 @@
+/************************************************************************
+     File:        VulkanSea.cpp
+
+     Comment:     See VulkanSea.h. PostEffects.cpp has OpenGL's, to
+                  compare: renderAdvancedFrame() and the steps it calls
+                  (beginReflection, beginScene, drawSky, copyScene,
+                  drawWater, finish).
+
+*************************************************************************/
+#include "VulkanSea.h"
+
+#include "MatrixMath.h"
+#include "SeaPlan.h"
+#include "shaders/SpirV.h"
+
+#include <cstring>
+
+using namespace VulkanResources;
+
+namespace
+{
+const int kFrames = VulkanRenderer::kMaxFramesInFlight;
+
+// A float as a 16-bit one, rounded to the nearest (as OpenGL turns the
+// coast's GL_FLOAT data into its GL_RGBA16F texture).
+uint16_t toHalf(float value)
+{
+    uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    const uint32_t sign = (bits >> 16) & 0x8000u;
+    const int exponent = static_cast<int>((bits >> 23) & 0xffu) - 127 + 15;
+    uint32_t mantissa = bits & 0x7fffffu;
+    if (((bits >> 23) & 0xffu) == 0xffu) // infinity, not a number
+        return static_cast<uint16_t>(sign | 0x7c00u | (mantissa ? 0x200u : 0u));
+    if (exponent >= 31)
+        return static_cast<uint16_t>(sign | 0x7c00u);
+    if (exponent <= 0) // too small for a normal half: a denormal one, or zero
+    {
+        if (exponent < -10)
+            return static_cast<uint16_t>(sign);
+        mantissa |= 0x800000u;
+        const uint32_t shift = static_cast<uint32_t>(14 - exponent);
+        uint32_t half = mantissa >> shift;
+        const uint32_t rest = mantissa & ((1u << shift) - 1u), middle = 1u << (shift - 1u);
+        if (rest > middle || (rest == middle && (half & 1u)))
+            ++half;
+        return static_cast<uint16_t>(sign | half);
+    }
+    uint32_t half = sign | (static_cast<uint32_t>(exponent) << 10) | (mantissa >> 13);
+    const uint32_t rest = mantissa & 0x1fffu;
+    if (rest > 0x1000u || (rest == 0x1000u && (half & 1u)))
+        ++half; // (a carry into the exponent is right too)
+    return static_cast<uint16_t>(half);
+}
+
+// The full screen quad as OpenGL's fullscreenQuad() gives its corners,
+// in two triangles.
+const float kQuad[12] = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f,
+                         1.0f,  -1.0f, 1.0f, 1.0f,  -1.0f, 1.0f};
+
+PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes, const uint32_t *fragment,
+                        size_t fragmentBytes)
+{
+    PipelineSetup setup;
+    setup.vertexCode = vertex;
+    setup.vertexBytes = vertexBytes;
+    setup.fragmentCode = fragment;
+    setup.fragmentBytes = fragmentBytes;
+    setup.binding = {0, 2 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
+    setup.attributes = {{0, 0, VK_FORMAT_R32G32_SFLOAT, 0}}; // glVertex: z 0, w 1
+    return setup;
+}
+
+// The samplers the shaders name, and what each reads.
+enum Source
+{
+    kCoast,
+    kBlank2d,
+    kBlank3d,
+    kCopyColour,
+    kCopyDepth,
+    kReflectionColour,
+    kShadowMap,
+    kSceneColour,
+    kUnknown
+};
+Source sourceOf(const std::string &name)
+{
+    static const struct
+    {
+        const char *name;
+        Source source;
+    } kSources[] = {{"uCoastSdf", kCoast},
+                    {"uHeightMaps", kBlank3d},
+                    {"uWaveState", kBlank2d},
+                    {"uRefraction", kCopyColour},
+                    {"uDepth", kCopyDepth},
+                    {"uReflection", kReflectionColour},
+                    {"uShadowMap", kShadowMap},
+                    {"uScene", kSceneColour},
+                    {"uBloom", kBlank2d},
+                    {"uRays", kBlank2d},
+                    // the night's glow under the sea: none yet (its blurred
+                    // copy of the view is step 9's, with the other blurs)
+                    {"uMurk", kBlank2d}};
+    for (const auto &s : kSources)
+        if (name == s.name)
+            return s.source;
+    return kUnknown;
+}
+} // namespace
+
+VulkanSea::~VulkanSea()
+{
+    stop();
+}
+
+namespace
+{
+// The floats in one element of a uniform of this type (0: not floats).
+int floatsIn(const std::string &type)
+{
+    return type == "float"  ? 1
+           : type == "vec2" ? 2
+           : type == "vec3" ? 3
+           : type == "vec4" ? 4
+           : type == "mat4" ? 16
+                            : 0;
+}
+} // namespace
+
+void VulkanSea::Block::floats(const char *name, const float *values, int count) const
+{
+    const SeaGlsl::Member *m = port.member(name);
+    const int each = m ? floatsIn(m->type) : 0;
+    if (!m || each == 0 || count != each * m->count)
+    {
+        if (error.empty())
+            error = std::string(name) +
+                    (m ? " is not " + std::to_string(count) + " floats" : " is not in the block");
+        return;
+    }
+    // an array's elements each on 16 bytes (std140), a single one as it is
+    const size_t bytes = sizeof(float) * static_cast<size_t>(each);
+    const size_t stride = m->count > 1 ? (bytes + 15) / 16 * 16 : bytes;
+    for (int i = 0; i < m->count; ++i)
+        std::memcpy(to + m->offset + stride * static_cast<size_t>(i), values + each * i, bytes);
+}
+
+void VulkanSea::Block::integer(const char *name, int value) const
+{
+    const SeaGlsl::Member *m = port.member(name);
+    if (!m || (m->type != "int" && m->type != "bool") || m->count != 1)
+    {
+        if (error.empty())
+            error = std::string(name) + (m ? " is not one int" : " is not in the block");
+        return;
+    }
+    std::memcpy(to + m->offset, &value, sizeof(value));
+}
+
+bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &error)
+{
+    stop();
+    if (renderer.device() == VK_NULL_HANDLE || !sun.started())
+    {
+        error = "VulkanSea::start: the renderer and the sun start first";
+        return false;
+    }
+    m_renderer = &renderer;
+    m_device = renderer.device();
+    m_sun = &sun;
+    const bool ok =
+        chooseDepthFormat(error) && makeTextures(error) &&
+        makeProgram(m_sky, SeaGlsl::Program::Sky, 2, error) && // the reflection's and the scene's
+        makeProgram(m_water, SeaGlsl::Program::Water, 1, error) &&
+        makeProgram(m_tonemap, SeaGlsl::Program::Tonemap, 1, error) &&
+        deviceBuffer(renderer, kQuad, sizeof(kQuad), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                     VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+                     VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_quad, m_quadMemory, error) &&
+        makePipeline(m_sky,
+                     quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::skyFrag,
+                               sizeof(SpirV::skyFrag)),
+                     kHdrFormat, m_depthFormat, false, error);
+    if (ok)
+    {
+        // the sea: x, y, z a corner, drawn with the depth test as OpenGL's
+        PipelineSetup sea;
+        sea.vertexCode = SpirV::seaVert;
+        sea.vertexBytes = sizeof(SpirV::seaVert);
+        sea.fragmentCode = SpirV::seaFrag;
+        sea.fragmentBytes = sizeof(SpirV::seaFrag);
+        sea.binding = {0, 3 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
+        sea.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}};
+        if (makePipeline(m_water, sea, kHdrFormat, m_depthFormat, true, error))
+            return true;
+    }
+    stop();
+    return false;
+}
+
+//************************************************************************
+//
+// * The pictures' depth format
+//========================================================================
+// One the card can draw depth into, copy and sample (the sea reads the
+// scene's depth from the copy): the window's first, as OpenGL's pictures
+// take the window's kind of depth.
+bool VulkanSea::chooseDepthFormat(std::string &error)
+{
+    const VkFormatFeatureFlags needed =
+        VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+        VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    for (VkFormat format : {m_renderer->depthFormat(), VK_FORMAT_D32_SFLOAT,
+                            VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM})
+        if ((m_renderer->formatFeatures(format) & needed) == needed)
+        {
+            m_depthFormat = format;
+            return true;
+        }
+    error = "no depth format the card can draw, copy and sample";
+    return false;
+}
+
+//************************************************************************
+//
+// * The coast's distance field, two blank pictures, the samplers
+//========================================================================
+bool VulkanSea::makeTextures(std::string &error)
+{
+    const uint32_t size = static_cast<uint32_t>(SeaPlan::kCoastSize);
+    const VkImageUsageFlags read = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (!makeImage(*m_renderer, VK_FORMAT_R16G16B16A16_SFLOAT, size, size, 1, read,
+                   VK_IMAGE_ASPECT_COLOR_BIT, m_coast, error) ||
+        !makeImage(*m_renderer, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, read, VK_IMAGE_ASPECT_COLOR_BIT,
+                   m_blank2d, error) ||
+        !makeImage(*m_renderer, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, read, VK_IMAGE_ASPECT_COLOR_BIT,
+                   m_blank3d, error, VK_IMAGE_TYPE_3D))
+        return false;
+
+    // The field in half floats, through a buffer the processor writes.
+    const std::vector<float> field = SeaPlan::coastField();
+    std::vector<uint16_t> halves(field.size());
+    for (size_t i = 0; i < field.size(); ++i)
+        halves[i] = toHalf(field[i]);
+    const VkDeviceSize bytes = halves.size() * sizeof(uint16_t);
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+    if (!m_renderer->makeBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                staging, stagingMemory, error))
+        return false;
+    void *mapped = nullptr;
+    bool ok = vkMapMemory(m_device, stagingMemory, 0, bytes, 0, &mapped) == VK_SUCCESS;
+    if (ok)
+    {
+        std::memcpy(mapped, halves.data(), static_cast<size_t>(bytes));
+        vkUnmapMemory(m_device, stagingMemory);
+        ok = m_renderer->runNow(
+            [&](VkCommandBuffer commands) {
+                for (Image *image : {&m_coast, &m_blank2d, &m_blank3d})
+                    imageBarrier(commands, image->image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
+                                 VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                                 VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                VkBufferImageCopy region{};
+                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                region.imageExtent = {size, size, 1};
+                vkCmdCopyBufferToImage(commands, staging, m_coast.image,
+                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                // (the blank ones: zeros, never read while 8a leaves them unused)
+                const VkClearColorValue zero{};
+                const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                for (Image *image : {&m_blank2d, &m_blank3d})
+                    vkCmdClearColorImage(commands, image->image,
+                                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &all);
+                // read by the sea's vertex shader (the coastal rollers) too
+                for (Image *image : {&m_coast, &m_blank2d, &m_blank3d})
+                    imageBarrier(commands, image->image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                 VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            },
+            error);
+    }
+    else
+        error = "vkMapMemory failed for the coast's field";
+    destroyBuffer(m_device, staging, stagingMemory);
+    if (!ok)
+        return false;
+
+    // OpenGL's GL_LINEAR and GL_NEAREST, both GL_CLAMP_TO_EDGE
+    VkSamplerCreateInfo sampler{};
+    sampler.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
+    sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sampler.addressModeU = sampler.addressModeV = sampler.addressModeW =
+        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VkResult result = vkCreateSampler(m_device, &sampler, nullptr, &m_linear);
+    sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
+    if (result == VK_SUCCESS)
+        result = vkCreateSampler(m_device, &sampler, nullptr, &m_nearest);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreateSampler", result);
+        return false;
+    }
+    return true;
+}
+
+//************************************************************************
+//
+// * A program: its set's layout, a set and uniform buffer for each copy
+//========================================================================
+// Binding 0 the block of uniforms, then each sampler, as SeaGlsl::port()
+// numbered them; both stages may read any of them.
+bool VulkanSea::makeProgram(Program &program, SeaGlsl::Program which, int copies,
+                            std::string &error)
+{
+    program.port = SeaGlsl::port(which);
+    program.copies = copies;
+    if (!program.port.error.empty())
+    {
+        error = "SeaGlsl::port: " + program.port.error;
+        return false;
+    }
+    std::vector<VkDescriptorSetLayoutBinding> bindings(1 + program.port.samplers.size());
+    for (size_t b = 0; b < bindings.size(); ++b)
+    {
+        bindings[b].binding = static_cast<uint32_t>(b);
+        bindings[b].descriptorType =
+            b == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[b].descriptorCount = 1;
+        bindings[b].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        if (b > 0 && sourceOf(program.port.samplers[b - 1].name) == kUnknown)
+        {
+            error = "VulkanSea: nothing for the sampler " + program.port.samplers[b - 1].name;
+            return false;
+        }
+    }
+    VkDescriptorSetLayoutCreateInfo layout{};
+    layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layout.bindingCount = static_cast<uint32_t>(bindings.size());
+    layout.pBindings = bindings.data();
+    VkResult result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &program.setLayout);
+    VkPipelineLayoutCreateInfo pipelineLayout{};
+    pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipelineLayout.setLayoutCount = 1;
+    pipelineLayout.pSetLayouts = &program.setLayout;
+    if (result == VK_SUCCESS)
+        result = vkCreatePipelineLayout(m_device, &pipelineLayout, nullptr, &program.layout);
+
+    const uint32_t sets = static_cast<uint32_t>(kFrames * copies);
+    const uint32_t samplers = static_cast<uint32_t>(program.port.samplers.size());
+    const VkDescriptorPoolSize sizes[] = {
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * samplers}};
+    VkDescriptorPoolCreateInfo pool{};
+    pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    pool.maxSets = sets;
+    pool.poolSizeCount = samplers > 0 ? 2 : 1;
+    pool.pPoolSizes = sizes;
+    if (result == VK_SUCCESS)
+        result = vkCreateDescriptorPool(m_device, &pool, nullptr, &program.pool);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreateDescriptorSetLayout / PipelineLayout / DescriptorPool", result);
+        return false;
+    }
+
+    // One uniform buffer a set, kept mapped (each frame in flight its own).
+    program.sets.resize(sets);
+    for (Program::Set &set : program.sets)
+    {
+        const VkDeviceSize bytes = program.port.blockSize;
+        if (!m_renderer->makeBuffer(bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                    set.buffer, set.memory, error))
+            return false;
+        void *mapped = nullptr;
+        result = vkMapMemory(m_device, set.memory, 0, VK_WHOLE_SIZE, 0, &mapped);
+        set.mapped = static_cast<unsigned char *>(mapped);
+        VkDescriptorSetAllocateInfo allocate{};
+        allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        allocate.descriptorPool = program.pool;
+        allocate.descriptorSetCount = 1;
+        allocate.pSetLayouts = &program.setLayout;
+        if (result == VK_SUCCESS)
+            result = vkAllocateDescriptorSets(m_device, &allocate, &set.set);
+        if (result != VK_SUCCESS)
+        {
+            error = failed("vkMapMemory / vkAllocateDescriptorSets", result);
+            return false;
+        }
+        std::memset(set.mapped, 0, static_cast<size_t>(bytes));
+        VkDescriptorBufferInfo info{set.buffer, 0, bytes};
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = set.set;
+        write.dstBinding = 0;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        write.pBufferInfo = &info;
+        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+    }
+    return true;
+}
+
+bool VulkanSea::makePipeline(Program &program, PipelineSetup shape, VkFormat colour, VkFormat depth,
+                             bool depthTest, std::string &error)
+{
+    destroyPipeline(m_device, program.pipeline);
+    program.pipelineFormat = colour;
+    shape.layout = program.layout;
+    shape.colorFormat = colour;
+    shape.depthFormat = depth;
+    shape.depthTest = depthTest;
+    return VulkanResources::makePipeline(m_device, shape, program.pipeline, error);
+}
+
+//************************************************************************
+//
+// * The pictures, at the window's size (the reflection at half)
+//========================================================================
+bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
+{
+    const VkImageUsageFlags drawn = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    const VkImageUsageFlags depth = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    const VkImageUsageFlags read = VK_IMAGE_USAGE_SAMPLED_BIT;
+    const VkImageUsageFlags from = VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    const VkImageUsageFlags to = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const VkImageAspectFlags c = VK_IMAGE_ASPECT_COLOR_BIT, d = VK_IMAGE_ASPECT_DEPTH_BIT;
+    // (OpenGL's: width / 2, the window at least 2 wide)
+    const VkExtent2D half{extent.width / 2 > 0 ? extent.width / 2 : 1,
+                          extent.height / 2 > 0 ? extent.height / 2 : 1};
+    m_reflection.extent = half;
+    m_scene.extent = m_copy.extent = extent;
+    if (!makeImage(*m_renderer, kHdrFormat, half.width, half.height, 1, drawn | read, c,
+                   m_reflection.colour, error) ||
+        !makeImage(*m_renderer, m_depthFormat, half.width, half.height, 1, depth, d,
+                   m_reflection.depth, error) ||
+        !makeImage(*m_renderer, kHdrFormat, extent.width, extent.height, 1, drawn | read | from, c,
+                   m_scene.colour, error) ||
+        !makeImage(*m_renderer, m_depthFormat, extent.width, extent.height, 1, depth | from, d,
+                   m_scene.depth, error) ||
+        !makeImage(*m_renderer, kHdrFormat, extent.width, extent.height, 1, to | read, c,
+                   m_copy.colour, error) ||
+        !makeImage(*m_renderer, m_depthFormat, extent.width, extent.height, 1, to | read, d,
+                   m_copy.depth, error))
+        return false;
+    writeSets();
+    return true;
+}
+
+void VulkanSea::dropPictures()
+{
+    for (Picture *picture : {&m_reflection, &m_scene, &m_copy})
+    {
+        destroyImage(m_device, picture->colour);
+        destroyImage(m_device, picture->depth);
+        picture->extent = VkExtent2D{};
+    }
+}
+
+// Every set's samplers, the pictures as they now are (after they are made
+// again for a new size). All are read in SHADER_READ_ONLY_OPTIMAL: the
+// barriers in prepare() leave them so before they are read.
+void VulkanSea::writeSets()
+{
+    for (Program *program : {&m_sky, &m_water, &m_tonemap})
+        for (Program::Set &set : program->sets)
+            for (size_t s = 0; s < program->port.samplers.size(); ++s)
+            {
+                VkDescriptorImageInfo image{m_linear, VK_NULL_HANDLE,
+                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                switch (sourceOf(program->port.samplers[s].name))
+                {
+                case kCoast:
+                    image.imageView = m_coast.view;
+                    break;
+                case kBlank2d:
+                    image.imageView = m_blank2d.view;
+                    break;
+                case kBlank3d:
+                    image.imageView = m_blank3d.view;
+                    break;
+                case kCopyColour:
+                    image.imageView = m_copy.colour.view;
+                    break;
+                case kCopyDepth:
+                    image.sampler = m_nearest;
+                    image.imageView = m_copy.depth.view;
+                    break;
+                case kReflectionColour:
+                    image.imageView = m_reflection.colour.view;
+                    break;
+                case kShadowMap: // the sun's fine map, with its comparing sampler
+                    image.sampler = m_sun->sampler();
+                    image.imageView = m_sun->fineView();
+                    break;
+                case kSceneColour:
+                    image.imageView = m_scene.colour.view;
+                    break;
+                case kUnknown:
+                    break;
+                }
+                VkWriteDescriptorSet write{};
+                write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                write.dstSet = set.set;
+                write.dstBinding = static_cast<uint32_t>(s + 1);
+                write.descriptorCount = 1;
+                write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                write.pImageInfo = &image;
+                vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+            }
+}
+
+//************************************************************************
+//
+// * The sea's mesh: SeaPlan's quads, as triangles
+//========================================================================
+bool VulkanSea::makeMesh(float waterLevel, std::string &error)
+{
+    destroyBuffer(m_device, m_seaVertices, m_seaVertexMemory);
+    destroyBuffer(m_device, m_seaIndices, m_seaIndexMemory);
+    m_hasMesh = false;
+    const std::vector<float> corners = SeaPlan::surfaceQuads(waterLevel);
+    const uint32_t quads = static_cast<uint32_t>(corners.size() / 12);
+    // Each quad as two triangles, split along the diagonal from its second
+    // to its fourth corner: 0 1 3, 1 2 3, as Mesa splits OpenGL's GL_QUADS
+    // (the waves bend a quad, and the split shows in its shape).
+    std::vector<uint32_t> indices;
+    indices.reserve(static_cast<size_t>(quads) * 6);
+    for (uint32_t q = 0; q < quads; ++q)
+        for (uint32_t corner : {0u, 1u, 3u, 1u, 2u, 3u})
+            indices.push_back(q * 4 + corner);
+    if (!deviceBuffer(
+            *m_renderer, corners.data(), corners.size() * sizeof(float),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+            VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_seaVertices, m_seaVertexMemory, error) ||
+        !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
+                      VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+                      VK_ACCESS_2_INDEX_READ_BIT, m_seaIndices, m_seaIndexMemory, error))
+        return false;
+    m_seaIndexCount = static_cast<uint32_t>(indices.size());
+    m_seaQuads = static_cast<int>(quads);
+    m_meshLevel = waterLevel;
+    m_hasMesh = true;
+    return true;
+}
+
+//************************************************************************
+//
+// * Each frame
+//========================================================================
+void VulkanSea::set(const float glProjection[16], const float glView[16], float waterLevel,
+                    float time)
+{
+    std::memcpy(m_projection, glProjection, sizeof(m_projection));
+    std::memcpy(m_view, glView, sizeof(m_view));
+    m_waterLevel = waterLevel;
+    m_time = time;
+    float invView[16];
+    if (!invert(m_view, invView))
+        identity(invView);
+    for (int k = 0; k < 3; ++k)
+        m_eye[k] = invView[12 + k];
+    m_underwater = m_eye[1] < waterLevel;
+    // The camera mirrored in the water: y -> 2 h - y, then the view.
+    float mirror[16];
+    identity(mirror);
+    mirror[5] = -1.0f;
+    mirror[13] = 2.0f * waterLevel;
+    multiply(m_view, mirror, m_mirrorView);
+    const float mirrored[3] = {m_eye[0], 2.0f * waterLevel - m_eye[1], m_eye[2]};
+    if (m_sun)
+    {
+        m_sun->setPass(VulkanSun::kReflectionPass, mirrored, waterLevel);
+        m_sun->setPass(VulkanSun::kScenePass, m_eye, -1e9f);
+    }
+}
+
+// The three programs' uniforms for this frame, as PostEffects sets them
+// (drawSky, useWaterProgram and drawWater, finish).
+void VulkanSea::fillUniforms(int frame)
+{
+    const SunLight::Plan &plan = m_sun->plan();
+    const SkyState &sky = plan.sky;
+    float sunColour[3];
+    SeaPlan::sunColour(sky, sunColour);
+
+    for (int copy = 0; copy < 2; ++copy) // the reflection's sky, the scene's
+    {
+        float viewProjection[16], inverse[16];
+        multiply(m_projection, copy == 0 ? m_mirrorView : m_view, viewProjection);
+        if (!invert(viewProjection, inverse))
+            identity(inverse);
+        const Block b{m_sky.port, m_sky.sets[static_cast<size_t>(frame * 2 + copy)].mapped,
+                      m_uniformError};
+        b.floats("uInvViewProj", inverse, 16);
+        b.floats("uSunDir", sky.sunDir, 3);
+        b.floats("uMoonDir", sky.moonDir, 3);
+        b.floats("uSunColor", sunColour, 3);
+        b.floats("uZenith", sky.zenith, 3);
+        b.floats("uHorizon", sky.horizon, 3);
+        b.number("uDay", sky.day);
+        b.number("uDusk", sky.dusk);
+        b.number("uTime", m_time);
+        b.number("uOvercast", sky.overcast);
+    }
+
+    {
+        float invView[16], invProjection[16], vulkanProjection[16];
+        if (!invert(m_view, invView))
+            identity(invView);
+        if (!invert(m_projection, invProjection))
+            identity(invProjection);
+        depthZeroToOne(m_projection, vulkanProjection);
+        float centre[2];
+        SeaPlan::gridCentre(invView, m_waterLevel, false, centre[0], centre[1]);
+        SeaPlan::snapCentre(false, centre[0], centre[1]);
+        const float screen[2] = {static_cast<float>(m_scene.extent.width),
+                                 static_cast<float>(m_scene.extent.height)};
+        float shallow[3] = {0.0f, 0.0f, 0.0f}, deep[3] = {0.0f, 0.0f, 0.0f};
+        if (m_underwater)
+            SeaPlan::waterColours(m_waterLevel, m_eye, sky, shallow, deep);
+        const Block b{m_water.port, m_water.sets[static_cast<size_t>(frame)].mapped,
+                      m_uniformError};
+        b.floats("glProjectionMatrix", vulkanProjection, 16);
+        b.floats("glModelViewMatrix", m_view, 16);
+        b.integer("uWaveModel", 0); // Gerstner: the others are step 8b
+        b.floats("uCenter", centre, 2);
+        b.number("uTime", m_time);
+        b.number("uWaveReach", SeaPlan::gridReach());
+        b.integer("uIsland", 0);
+        b.floats("uProj", m_projection, 16);
+        b.floats("uInvProj", invProjection, 16);
+        b.floats("uLightMatrix", plan.fine.matrix, 16);
+        b.floats("uView", m_view, 16);
+        b.integer("uShadowsOn", m_sun->shadowPasses() > 0 ? 1 : 0);
+        b.number("uShadowTexel", plan.fine.texel); // (OpenGL's: 1 / 2048, the same)
+        b.floats("uScreen", screen, 2);
+        b.floats("uCamPos", m_eye, 3);
+        b.floats("uLightDir", sky.lightDir, 3);
+        b.floats("uLightColor", sky.lightColor, 3);
+        b.floats("uZenith", sky.zenith, 3);
+        b.floats("uHorizon", sky.horizon, 3);
+        b.floats("uSunDir", sky.sunDir, 3);
+        b.floats("uMoonDir", sky.moonDir, 3);
+        b.floats("uSunColor", sunColour, 3);
+        b.number("uDay", sky.day);
+        b.number("uDusk", sky.dusk);
+        b.number("uNight", sky.night);
+        b.number("uOvercast", sky.overcast);
+        b.number("uWaterLevel", m_waterLevel);
+        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], 0.0f));
+        b.integer("uUnder", m_underwater ? 1 : 0);
+        b.floats("uDeepColor", deep, 3);
+        b.integer("uSsrOn", 1);
+        b.number("uRain", 0.0f);
+    }
+
+    {
+        const float none[3] = {0.0f, 0.0f, 0.0f};
+        const Block b{m_tonemap.port, m_tonemap.sets[static_cast<size_t>(frame)].mapped,
+                      m_uniformError};
+        b.integer("uBloomOn", 0); // bloom and god rays: step 9
+        b.floats("uRayColor", none, 3);
+        b.number("uExposure", SeaPlan::exposure(sky, m_underwater));
+        b.number("uVibrance", SeaPlan::vibrance(m_underwater));
+        b.number("uUnder", m_underwater ? 1.0f : 0.0f); // the sea's own grade
+    }
+}
+
+bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
+{
+    m_prepared[frame] = false;
+    m_drew = false;
+    m_sceneDraws = 0;
+    m_firstScene = true;
+    if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
+        return false;
+    const VkExtent2D extent = m_renderer->extent();
+    if (extent.width == 0 || extent.height == 0)
+        return false;
+    std::string error;
+    if (extent.width != m_scene.extent.width || extent.height != m_scene.extent.height)
+    {
+        // a new size: the old pictures may still be read by frames in flight
+        m_renderer->waitIdle();
+        dropPictures();
+        if (!makePictures(extent, error))
+        {
+            dropPictures();
+            m_error = "No sea pictures: " + error;
+            return false;
+        }
+    }
+    if (!m_hasMesh || m_meshLevel != m_waterLevel)
+    {
+        m_renderer->waitIdle();
+        if (!makeMesh(m_waterLevel, error))
+        {
+            m_error = "No sea mesh: " + error;
+            return false;
+        }
+    }
+    m_error.clear();
+    fillUniforms(frame);
+
+    // 1. the reflection (OpenGL: beginReflection to endReflection), then
+    // read by the sea
+    drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
+    imageBarrier(commands, m_reflection.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+
+    // 2. the scene (beginScene, drawSky, the ground and the objects)
+    drawScene(commands, frame, VulkanSun::kScenePass, m_scene);
+
+    // 3. its colour and depth copied for the sea to look through
+    // (copyScene: glBlitFramebuffer). Each picture's use changes, each
+    // change with its barrier: the scene's from drawn to copied from, the
+    // copy's from read (last frame's sea) to copied into.
+    const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+    const VkPipelineStageFlags2 tests =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    const VkAccessFlags2 depthUse = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    imageBarrier(commands, m_scene.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+                 VK_ACCESS_2_TRANSFER_READ_BIT);
+    imageBarrier(commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tests,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+                 VK_ACCESS_2_TRANSFER_READ_BIT, depthAspect);
+    imageBarrier(commands, m_copy.colour.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    imageBarrier(commands, m_copy.depth.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, depthAspect);
+    VkImageCopy region{};
+    region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.dstSubresource = region.srcSubresource;
+    region.extent = {extent.width, extent.height, 1};
+    vkCmdCopyImage(commands, m_scene.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   m_copy.colour.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    region.srcSubresource.aspectMask = region.dstSubresource.aspectMask = depthAspect;
+    vkCmdCopyImage(commands, m_scene.depth.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   m_copy.depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    imageBarrier(commands, m_copy.colour.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    imageBarrier(commands, m_copy.depth.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, depthAspect);
+    // (back to being drawn into: the copy only read them, so the sea's
+    // drawing waits for the copy to finish, no memory to make visible)
+    imageBarrier(commands, m_scene.colour.image, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, 0,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    imageBarrier(commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, 0, tests,
+                 depthUse, depthAspect);
+
+    // 4. the sea over the scene, with the depth test (drawWater)
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = m_scene.colour.view;
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingAttachmentInfo depth = colour;
+    depth.imageView = m_scene.depth.view;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // not read after the sea
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea = {{0, 0}, extent};
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &colour;
+    rendering.pDepthAttachment = &depth;
+    vkCmdBeginRendering(commands, &rendering);
+    const VkViewport viewport{
+        0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
+        0.0f, 1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, extent};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.pipeline);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.layout, 0, 1,
+                            &m_water.sets[static_cast<size_t>(frame)].set, 0, nullptr);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &m_seaVertices, &offset);
+    vkCmdBindIndexBuffer(commands, m_seaIndices, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(commands, m_seaIndexCount, 1, 0, 0, 0);
+    vkCmdEndRendering(commands);
+
+    // then read by the last pass, in the window's rendering
+    imageBarrier(commands, m_scene.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    m_prepared[frame] = true;
+    m_drew = true;
+    return true;
+}
+
+// One of the two pictures of the scene: cleared, the sky, then the
+// drawers. Last frame's uses of the picture (read by the sea or the last
+// pass, copied from) end before this frame's drawing starts.
+void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture &target)
+{
+    const bool reflection = pass == VulkanSun::kReflectionPass;
+    const VkPipelineStageFlags2 tests =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    imageBarrier(commands, target.colour.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, 0,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    imageBarrier(commands, target.depth.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, tests | VK_PIPELINE_STAGE_2_COPY_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, tests,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
+
+    // cleared to black and the far end, as OpenGL's glClear
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = target.colour.view;
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colour.clearValue.color.float32[3] = 1.0f;
+    VkRenderingAttachmentInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView = target.depth.view;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    // (the scene's is copied and drawn over by the sea; the reflection's
+    // is not needed after it)
+    depth.storeOp = reflection ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
+    depth.clearValue.depthStencil.depth = 1.0f;
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea = {{0, 0}, target.extent};
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &colour;
+    rendering.pDepthAttachment = &depth;
+    vkCmdBeginRendering(commands, &rendering);
+    // (under the water OpenGL draws no reflection: 8c)
+    if (!(reflection && m_underwater))
+    {
+        const VkViewport viewport{0.0f,
+                                  0.0f,
+                                  static_cast<float>(target.extent.width),
+                                  static_cast<float>(target.extent.height),
+                                  0.0f,
+                                  1.0f};
+        vkCmdSetViewport(commands, 0, 1, &viewport);
+        const VkRect2D scissor{{0, 0}, target.extent};
+        vkCmdSetScissor(commands, 0, 1, &scissor);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sky.pipeline);
+        vkCmdBindDescriptorSets(
+            commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sky.layout, 0, 1,
+            &m_sky.sets[static_cast<size_t>(frame * 2 + (reflection ? 0 : 1))].set, 0, nullptr);
+        const VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(commands, 0, 1, &m_quad, &offset);
+        vkCmdDraw(commands, 6, 1, 0, 0);
+
+        ScenePass scene;
+        scene.pass = pass;
+        multiply(m_projection, reflection ? m_mirrorView : m_view, scene.glClip);
+        depthZeroToOne(scene.glClip, scene.clip);
+        scene.extent = target.extent;
+        scene.colorFormat = kHdrFormat;
+        scene.depthFormat = m_depthFormat;
+        scene.first = m_firstScene;
+        m_firstScene = false;
+        for (Drawer *drawer : m_drawers)
+            if (drawer)
+                m_sceneDraws += drawer->recordScene(commands, frame, scene);
+    }
+    vkCmdEndRendering(commands);
+}
+
+void VulkanSea::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
+{
+    if (!m_prepared[frame])
+        return;
+    const VkFormat format = m_renderer->colorFormat();
+    if (format != m_tonemap.pipelineFormat)
+    {
+        if (m_tonemap.pipeline != VK_NULL_HANDLE)
+            m_renderer->waitIdle();
+        std::string error;
+        if (!makePipeline(m_tonemap,
+                          quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert),
+                                    SpirV::tonemapFrag, sizeof(SpirV::tonemapFrag)),
+                          format, m_renderer->depthFormat(), false, error))
+            m_error = "No tone mapping: " + error;
+    }
+    if (m_tonemap.pipeline == VK_NULL_HANDLE)
+    {
+        m_drew = false; // drawn into its pictures, but not into the window
+        return;
+    }
+    const VkViewport viewport{
+        0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
+        0.0f, 1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, extent};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tonemap.pipeline);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tonemap.layout, 0, 1,
+                            &m_tonemap.sets[static_cast<size_t>(frame)].set, 0, nullptr);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &m_quad, &offset);
+    vkCmdDraw(commands, 6, 1, 0, 0);
+}
+
+void VulkanSea::dropProgram(Program &program)
+{
+    destroyPipeline(m_device, program.pipeline);
+    for (Program::Set &set : program.sets)
+        destroyBuffer(m_device, set.buffer, set.memory);
+    program.sets.clear();
+    if (program.pool != VK_NULL_HANDLE)
+        vkDestroyDescriptorPool(m_device, program.pool, nullptr); // and its sets
+    if (program.layout != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(m_device, program.layout, nullptr);
+    if (program.setLayout != VK_NULL_HANDLE)
+        vkDestroyDescriptorSetLayout(m_device, program.setLayout, nullptr);
+    program = Program();
+}
+
+void VulkanSea::stop()
+{
+    if (m_device == VK_NULL_HANDLE)
+        return;
+    m_renderer->waitIdle();
+    dropPictures();
+    for (Program *program : {&m_sky, &m_water, &m_tonemap})
+        dropProgram(*program);
+    destroyBuffer(m_device, m_quad, m_quadMemory);
+    destroyBuffer(m_device, m_seaVertices, m_seaVertexMemory);
+    destroyBuffer(m_device, m_seaIndices, m_seaIndexMemory);
+    for (Image *image : {&m_coast, &m_blank2d, &m_blank3d})
+        destroyImage(m_device, *image);
+    for (VkSampler sampler : {m_linear, m_nearest})
+        if (sampler != VK_NULL_HANDLE)
+            vkDestroySampler(m_device, sampler, nullptr);
+    m_linear = m_nearest = VK_NULL_HANDLE;
+    m_depthFormat = VK_FORMAT_UNDEFINED;
+    m_hasMesh = false;
+    m_seaIndexCount = 0;
+    m_seaQuads = m_sceneDraws = 0;
+    m_uniformError.clear();
+    m_error.clear();
+    m_drew = false;
+    m_underwater = false;
+    for (bool &prepared : m_prepared)
+        prepared = false;
+    m_device = VK_NULL_HANDLE;
+    m_renderer = nullptr;
+    m_sun = nullptr;
+}

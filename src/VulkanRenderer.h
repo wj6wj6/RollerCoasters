@@ -81,8 +81,10 @@ class VulkanRenderer
         // the card cannot time them), and the processor's time waiting, for
         // the fence (the card is behind) plus for a free picture (the screen).
         double gpuMs = -1.0;
-        double shadowMs = 0.0; // the part of gpuMs before the scene (Overlay::prepare)
-        int gpuClears = 0;     // the extra clears in that frame (Workload)
+        // The part of gpuMs before the scene (Overlay::prepare: the shadow
+        // maps, the sea's pictures), its own batch that waits for no picture.
+        double prepareMs = 0.0;
+        int gpuClears = 0; // the extra clears in that frame (Workload)
         double fenceWaitMs = 0.0;
         double acquireWaitMs = 0.0;
     };
@@ -129,9 +131,12 @@ class VulkanRenderer
         virtual void record(VkCommandBuffer commands, int frame, VkExtent2D extent) = 0;
         // Step 7: work of its own before the frame's rendering begins
         // (VulkanSun draws the shadow maps here, renderings of their own
-        // that the scene then reads). Called for every overlay, in order,
-        // before any record(). True if it recorded any commands (then the
-        // card's time for them is measured: Info::shadowMs).
+        // that the scene then reads; step 8a: VulkanSea the scene and the
+        // sea into pictures of its own). Called for every overlay, in order,
+        // before any record(), with a command buffer of its own: a batch
+        // submitted before the frame's, which does not wait for the window's
+        // picture to be free. True if it recorded any commands (then the
+        // card's time for them is measured: Info::prepareMs).
         virtual bool prepare(VkCommandBuffer commands, int frame)
         {
             (void)commands;
@@ -169,7 +174,9 @@ class VulkanRenderer
     {
         return m_depthFormat;
     }
-    VkExtent2D extent() const // the swapchain's, which frames are drawn at
+    // The swapchain's size (0 x 0 before it is made): what the next frame
+    // is drawn at, for an overlay's own pictures (step 8a, VulkanSea).
+    VkExtent2D extent() const
     {
         return m_extent;
     }
@@ -235,12 +242,13 @@ class VulkanRenderer
     // What one frame in flight uses; used again only once `done` is signalled.
     struct Frame
     {
-        VkCommandBuffer commands = VK_NULL_HANDLE;
-        VkSemaphore acquired = VK_NULL_HANDLE; // signalled when its picture is free
-        VkFence done = VK_NULL_HANDLE;         // signalled when the card has finished it
-        bool timed = false;                    // its timestamps were written
-        bool prepared = false;                 // ... and some overlay's prepare() drew
-        int extraClears = 0;                   // the made-up work it was given
+        VkCommandBuffer before = VK_NULL_HANDLE;   // Overlay::prepare's: waits for no picture
+        VkCommandBuffer commands = VK_NULL_HANDLE; // the scene into the window's picture
+        VkSemaphore acquired = VK_NULL_HANDLE;     // signalled when its picture is free
+        VkFence done = VK_NULL_HANDLE;             // signalled when the card has finished it
+        bool timed = false;                        // its timestamps were written
+        bool prepared = false;                     // ... and some overlay's prepare() drew
+        int extraClears = 0;                       // the made-up work it was given
     };
 
     GLFWwindow *m_window = nullptr;

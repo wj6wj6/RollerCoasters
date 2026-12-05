@@ -19,20 +19,6 @@ namespace
 const int kFineSize = 2048; // as AdvancedLighting's
 const int kFarSize = 4096;
 
-// The light's matrices are OpenGL's: depth from -1 to 1. Vulkan keeps
-// depth from 0 to 1, so z' = z / 2 + w / 2, as vulkanFromOpenGL does; but
-// y is left as it is. The shader reads the map with SunLight's matrix,
-// made for OpenGL's map, whose first row is at y = -1; drawn unflipped,
-// Vulkan's first row is at y = -1 too, and the same matrix finds it.
-void depthZeroToOne(const float glClip[16], float out[16])
-{
-    float fix[16];
-    identity(fix);
-    fix[10] = 0.5f;
-    fix[14] = 0.5f;
-    multiply(fix, glClip, out);
-}
-
 void copy3(const float from[3], float to[4], float w)
 {
     to[0] = from[0];
@@ -201,7 +187,7 @@ bool VulkanSun::makeSets(std::string &error)
         return false;
     }
 
-    const uint32_t frames = VulkanRenderer::kMaxFramesInFlight;
+    const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * kPasses;
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * frames}};
     VkDescriptorPoolCreateInfo pool{};
@@ -216,11 +202,13 @@ bool VulkanSun::makeSets(std::string &error)
         return false;
     }
 
-    // One uniform buffer for each frame in flight, kept mapped, as the
-    // terrain's; both maps in every set (one image each serves every frame
-    // in flight: the barriers in prepare() keep their uses in order).
-    for (FrameBuffer &buffer : m_frames)
+    // One uniform buffer for each frame in flight and pass, kept mapped,
+    // as the terrain's; both maps in every set (one image each serves
+    // every frame in flight: the barriers in prepare() keep their uses in
+    // order).
+    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * kPasses; ++i)
     {
+        FrameBuffer &buffer = m_frames[i / kPasses][i % kPasses];
         if (!m_renderer->makeBuffer(sizeof(SunData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -270,9 +258,20 @@ bool VulkanSun::makeSets(std::string &error)
 void VulkanSun::set(const LightingFrame &frame, const float camera[3])
 {
     m_input = frame;
-    for (int k = 0; k < 3; ++k)
-        m_camera[k] = camera[k];
+    // straight into the window: nothing cut away (the water's height is
+    // the frame's, very low unless the sea is drawn)
+    setPass(kMainPass, camera, -1e9f);
     SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan);
+}
+
+void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY)
+{
+    if (pass < 0 || pass >= kPasses)
+        return;
+    PassInput &input = m_passInput[pass];
+    for (int k = 0; k < 3; ++k)
+        input.camera[k] = camera[k];
+    input.clipBelowY = clipBelowY;
 }
 
 bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
@@ -309,7 +308,6 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     copy3(p.fogColor, data.fogColour, p.fogDensity);
     copy3(p.sky.sunDir, data.sunDirection, p.sky.dusk);
     copy3(p.sunColor, data.sunColour, p.daylight);
-    copy3(m_camera, data.camera, m_input.time);
     const float fine[4] = {p.fine.normalOffset, p.fine.depthBias, p.fine.texel,
                            shadows ? 1.0f : 0.0f};
     const bool farOn = shadows && p.farUsed && m_farState.valid && m_farSize > 0;
@@ -318,11 +316,23 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     std::memcpy(data.fine, fine, sizeof(fine));
     std::memcpy(data.coarse, coarse, sizeof(coarse));
     const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin
-    // (and the picture's height: sun.frag turns gl_FragCoord, which counts
-    // rows from the top in Vulkan, round to count them from the bottom as
-    // OpenGL does, so the shadows' per-pixel dither falls the same way)
-    copy3(crystal, data.blockLight, static_cast<float>(m_renderer->extent().height));
-    std::memcpy(m_frames[frame].mapped, &data, sizeof(data));
+    // then each pass's own. blockLight.w: the picture's height, for the
+    // main pass, which draws into the window: sun.frag turns gl_FragCoord,
+    // which counts rows from the top in Vulkan, round to count them from
+    // the bottom as OpenGL does, so the shadows' per-pixel dither falls the
+    // same way. The sea's pictures keep OpenGL's rows already (VulkanSea):
+    // 0 there, nothing to turn.
+    for (int pass = 0; pass < kPasses; ++pass)
+    {
+        const PassInput &input = m_passInput[pass];
+        copy3(input.camera, data.camera, m_input.time);
+        copy3(crystal, data.blockLight,
+              pass == kMainPass ? static_cast<float>(m_renderer->extent().height) : 0.0f);
+        const float scene[4] = {input.clipBelowY, pass == kMainPass ? 0.0f : 1.0f, p.sky.night,
+                                m_input.wetness};
+        std::memcpy(data.scene, scene, sizeof(scene));
+        std::memcpy(m_frames[frame][pass].mapped, &data, sizeof(data));
+    }
     return m_passes > 0;
 }
 
@@ -390,8 +400,9 @@ void VulkanSun::stop()
     if (m_device == VK_NULL_HANDLE)
         return;
     m_renderer->waitIdle();
-    for (FrameBuffer &buffer : m_frames)
+    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * kPasses; ++i)
     {
+        FrameBuffer &buffer = m_frames[i / kPasses][i % kPasses];
         destroyBuffer(m_device, buffer.buffer, buffer.memory);
         buffer = FrameBuffer();
     }
