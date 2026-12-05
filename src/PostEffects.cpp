@@ -1289,10 +1289,8 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
     if (!invert(m_view, invView))
         identity(invView);
     const SkyState &sky = lighting.sky();
-    float sunColor[3] = {0.0f, 0.0f, 0.0f};
-    if (sky.sunUp)
-        for (int i = 0; i < 3; ++i)
-            sunColor[i] = sky.lightColor[i];
+    float sunColor[3];
+    SeaPlan::sunColour(sky, sunColor);
 
     glUseProgram(m_wetProgram);
     bindTexture(0, m_copy.color);
