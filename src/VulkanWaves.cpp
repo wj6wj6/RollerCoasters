@@ -192,26 +192,44 @@ bool VulkanWaves::makeHeights(std::string &error)
     const WaterWaves::HeightFrames frames = WaterWaves::surfaceFrames(m_heightSource);
     const VkFormat format = VK_FORMAT_R8_UNORM; // OpenGL's GL_R8: a byte a texel
     const VkFormatFeatureFlags needed =
-        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
-        VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     if ((m_renderer->formatFeatures(format) & needed) != needed)
     {
-        error = "the card cannot blend and blit R8_UNORM";
+        error = "the card cannot blend R8_UNORM";
         return false;
     }
-    const uint32_t size = static_cast<uint32_t>(frames.size);
-    const uint32_t count = static_cast<uint32_t>(frames.count);
-    // as many levels as OpenGL makes: down to 1 x 1 x 1 along the longest side
-    uint32_t levels = 1;
-    while (((std::max)(size, count) >> levels) > 0)
-        ++levels;
-    if (!makeImage(*m_renderer, format, size, size, levels,
-                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                       VK_IMAGE_USAGE_SAMPLED_BIT,
-                   VK_IMAGE_ASPECT_COLOR_BIT, m_heights, error, VK_IMAGE_TYPE_3D, count))
+    // Every mip level made on the processor (WaterWaves::heightLevels), as
+    // OpenGL's are: a card's own blit (vkCmdBlitImage) filters its own way,
+    // as glGenerateMipmap does, and the two could then draw the far sea a
+    // little differently even on the same card.
+    const std::vector<WaterWaves::HeightLevel> levels = WaterWaves::heightLevels(frames);
+    if (levels.empty())
+    {
+        error = "no height map frames";
+        return false;
+    }
+    const uint32_t levelCount = static_cast<uint32_t>(levels.size());
+    if (!makeImage(*m_renderer, format, static_cast<uint32_t>(frames.size),
+                   static_cast<uint32_t>(frames.size), levelCount,
+                   VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                   VK_IMAGE_ASPECT_COLOR_BIT, m_heights, error, VK_IMAGE_TYPE_3D,
+                   static_cast<uint32_t>(frames.count)))
         return false;
 
-    const VkDeviceSize bytes = frames.texels.size();
+    // all the levels one after the other in one buffer, a copy each
+    VkDeviceSize bytes = 0;
+    std::vector<VkBufferImageCopy> regions;
+    for (uint32_t level = 0; level < levelCount; ++level)
+    {
+        const WaterWaves::HeightLevel &l = levels[level];
+        VkBufferImageCopy region{};
+        region.bufferOffset = bytes;
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
+        region.imageExtent = {static_cast<uint32_t>(l.size), static_cast<uint32_t>(l.size),
+                              static_cast<uint32_t>(l.count)};
+        regions.push_back(region);
+        bytes += l.texels.size();
+    }
     VkBuffer staging = VK_NULL_HANDLE;
     VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
     if (!m_renderer->makeBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -223,51 +241,24 @@ bool VulkanWaves::makeHeights(std::string &error)
     bool ok = vkMapMemory(m_device, stagingMemory, 0, bytes, 0, &mapped) == VK_SUCCESS;
     if (ok)
     {
-        std::memcpy(mapped, frames.texels.data(), static_cast<size_t>(bytes));
+        for (uint32_t level = 0; level < levelCount; ++level)
+            std::memcpy(static_cast<unsigned char *>(mapped) + regions[level].bufferOffset,
+                        levels[level].texels.data(), levels[level].texels.size());
         vkUnmapMemory(m_device, stagingMemory);
         const VkImage image = m_heights.image;
         ok = m_renderer->runNow(
             [&](VkCommandBuffer commands) {
-                levelBarrier(commands, image, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED,
+                levelBarrier(commands, image, 0, levelCount, VK_IMAGE_LAYOUT_UNDEFINED,
                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
-                             VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-                // level 0: the pictures, one after the other along z
-                VkBufferImageCopy region{};
-                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-                region.imageExtent = {size, size, count};
+                             VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
                 vkCmdCopyBufferToImage(commands, staging, image,
-                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-                // each level after it: the one before, halved on every side
-                // (at least 1) and blended (glGenerateMipmap)
-                int32_t w = static_cast<int32_t>(size), d = static_cast<int32_t>(count);
-                for (uint32_t level = 1; level < levels; ++level)
-                {
-                    levelBarrier(
-                        commands, image, level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                        VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT,
-                        VK_ACCESS_2_TRANSFER_READ_BIT);
-                    const int32_t halfW = (std::max)(w / 2, 1), halfD = (std::max)(d / 2, 1);
-                    VkImageBlit blit{};
-                    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
-                    blit.srcOffsets[1] = {w, w, d};
-                    blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
-                    blit.dstOffsets[1] = {halfW, halfW, halfD};
-                    vkCmdBlitImage(commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image,
-                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
-                                   VK_FILTER_LINEAR);
-                    w = halfW;
-                    d = halfD;
-                }
-                levelBarrier(commands, image, levels - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                             VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                             VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-                // all of them read by the sea's shaders from now on
-                levelBarrier(commands, image, 0, levels, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                             VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                             kSeaStages, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, levelCount,
+                                       regions.data());
+                // read by the sea's shaders from now on
+                levelBarrier(commands, image, 0, levelCount, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                             VK_ACCESS_2_TRANSFER_WRITE_BIT, kSeaStages,
+                             VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             },
             error);
     }

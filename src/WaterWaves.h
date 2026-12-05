@@ -120,6 +120,20 @@ float heightAt(const HeightFrames &frames, float x, float z, float t);
 // else fallbackFrames(). `source` says which (a path, or "built-in").
 HeightFrames surfaceFrames(std::string &source);
 
+// The sequence's mip levels for the 3D texture, made here rather than by
+// each API (glGenerateMipmap, vkCmdBlitImage), which filter in their own
+// ways, so OpenGL and Vulkan sample the same numbers: each level halves
+// every side (rounded down, at least 1), each texel the rounded mean of
+// the 2 x 2 x 2 texels it covers (fewer along a side already 1). The first
+// is the frames themselves; the last is 1 x 1 x 1.
+struct HeightLevel
+{
+    int size = 0;  // texels along x and z
+    int count = 0; // frames
+    std::vector<unsigned char> texels;
+};
+std::vector<HeightLevel> heightLevels(const HeightFrames &frames);
+
 //************************************************************************
 // Wave equation
 //========================================================================

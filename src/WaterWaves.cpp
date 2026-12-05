@@ -265,6 +265,42 @@ const int kAtlasColumns = 10;
 const int kAtlasFrames = 100;
 } // namespace
 
+std::vector<HeightLevel> heightLevels(const HeightFrames &frames)
+{
+    std::vector<HeightLevel> levels;
+    if (frames.empty())
+        return levels;
+    levels.push_back({frames.size, frames.count, frames.texels});
+    while (levels.back().size > 1 || levels.back().count > 1)
+    {
+        const HeightLevel &from = levels.back();
+        HeightLevel to;
+        to.size = std::max(from.size / 2, 1);
+        to.count = std::max(from.count / 2, 1);
+        to.texels.resize(static_cast<size_t>(to.size) * to.size * to.count);
+        // along a side halved, two texels make one; along one already 1, one
+        const int sx = from.size > 1 ? 2 : 1, sw = from.count > 1 ? 2 : 1;
+        const int n = sx * sx * sw;
+        for (int w = 0; w < to.count; ++w)
+            for (int z = 0; z < to.size; ++z)
+                for (int x = 0; x < to.size; ++x)
+                {
+                    int sum = 0;
+                    for (int dw = 0; dw < sw; ++dw)
+                        for (int dz = 0; dz < sx; ++dz)
+                            for (int dx = 0; dx < sx; ++dx)
+                                sum += from.texels[(static_cast<size_t>(w * sw + dw) * from.size +
+                                                    static_cast<size_t>(z * sx + dz)) *
+                                                       from.size +
+                                                   static_cast<size_t>(x * sx + dx)];
+                    to.texels[(static_cast<size_t>(w) * to.size + z) * to.size + x] =
+                        static_cast<unsigned char>((sum + n / 2) / n);
+                }
+        levels.push_back(std::move(to));
+    }
+    return levels;
+}
+
 HeightFrames surfaceFrames(std::string &source)
 {
     HeightFrames frames;

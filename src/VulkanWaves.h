@@ -8,9 +8,9 @@
                     Height Map      the course's height map sequence as a
                                     3D image (x, z across a picture, y
                                     through the sequence) with its mip
-                                    levels, each made from the one before
-                                    with vkCmdBlitImage (OpenGL's
-                                    glGenerateMipmap), read through a
+                                    levels, made on the processor
+                                    (WaterWaves::heightLevels, the same
+                                    ones OpenGL gets), read through a
                                     sampler that repeats in all three
                                     directions
                     Wave Equation   the grid of heights in two images that

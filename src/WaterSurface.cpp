@@ -297,16 +297,21 @@ bool WaterSurface::ensureHeightMaps()
 
     glGenTextures(1, &m_heightTexture);
     glBindTexture(GL_TEXTURE_3D, m_heightTexture);
+    // every mip level from heightLevels(), the same numbers Vulkan's has
+    // (glGenerateMipmap filters each driver's own way)
+    const std::vector<HeightLevel> levels = heightLevels(frames);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, frames.size, frames.size, frames.count, 0, GL_RED,
-                 GL_UNSIGNED_BYTE, frames.texels.data());
+    for (size_t level = 0; level < levels.size(); ++level)
+        glTexImage3D(GL_TEXTURE_3D, static_cast<GLint>(level), GL_R8, levels[level].size,
+                     levels[level].size, levels[level].count, 0, GL_RED, GL_UNSIGNED_BYTE,
+                     levels[level].texels.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glGenerateMipmap(GL_TEXTURE_3D);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(levels.size()) - 1);
     glBindTexture(GL_TEXTURE_3D, 0);
     fprintf(stderr, "WaterSurface: %d height maps of %d x %d from %s\n", frames.count, frames.size,
             frames.size, m_heightSource.c_str());

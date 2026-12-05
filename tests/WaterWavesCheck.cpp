@@ -78,6 +78,22 @@ int main()
                "sampling at a texel's centre gives that texel");
         expect(fabsf(one.sample(u + 1.0f, v - 2.0f, w + 1.0f) - one.sample(u, v, w)) < 1e-5f,
                "sampling repeats in all three directions");
+        // the mip levels both APIs upload: 4 x 4 x 5, 2 x 2 x 2, 1 x 1 x 1
+        const std::vector<HeightLevel> levels = heightLevels(one);
+        expect(levels.size() == 3 && levels[1].size == 2 && levels[1].count == 2 &&
+                   levels[2].size == 1 && levels[2].count == 1 && levels[0].texels == one.texels &&
+                   levels[1].texels.size() == 8,
+               "the mip levels halve every side down to 1 x 1 x 1 (the first is the frames)");
+        // frames 0 and 1, x 0 and 1, z 0 and 1: (0 + 1 + 10 + 11) * 2 / 8 = 5.5, rounded
+        expect(levels[1].texels[0] == 6, "a texel of the next level is the rounded mean of 8");
+        HeightFrames tall; // 1 x 1 frames: only the frames are halved
+        tall.size = 1;
+        tall.count = 4;
+        tall.texels = {10, 20, 30, 41};
+        const std::vector<HeightLevel> thin = heightLevels(tall);
+        expect(thin.size() == 3 && thin[1].texels == std::vector<unsigned char>{15, 36} &&
+                   thin[2].texels == std::vector<unsigned char>{26},
+               "a side already 1 stays 1 and the mean is of the two frames");
     }
 
     HeightFrames course;
