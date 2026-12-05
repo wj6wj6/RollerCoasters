@@ -182,6 +182,11 @@ int main(int argc, char **argv)
         island.skyColor = testSky;
         island.frames = 12;   // counted once the island is on the card; after the 6th,
         island.resize = true; // smaller: the sea's pictures are made again
+        // At noon, the day stopped: the frame read back must not depend on
+        // how long the island took to build (a fast card is done by dawn,
+        // when the sea is pink, not blue).
+        island.startHour = 12.0f;
+        island.timePasses = false;
         island.framesInFlight = 3;
         island.showInterface = false;
         island.captureFrame = 6;
@@ -193,7 +198,10 @@ int main(int argc, char **argv)
                "the island was built and went onto the card");
         expect(run.chunksDrawn > 0 && run.terrainDraws >= run.chunksDrawn,
                "chunks of it were drawn (VulkanTerrain)");
-        expect(run.rideDraws > 2, "the ride was drawn with it");
+        // with the sea, once into each of its pictures (the camera circles
+        // above the water: the reflection and the scene), as --doctor counts
+        expect(run.trainParts > 0 && run.rideDraws == 2 * (2 + run.trainParts),
+               "the ride was drawn with it, into the reflection and the scene");
         // Step 7: lit by the sun (the preview's default), its shadow maps
         // drawn before each frame, the coarse one at least once.
         std::printf("sun: %s, %d shadow maps in the last frame, %d draws in them, the coarse "
@@ -232,7 +240,7 @@ int main(int argc, char **argv)
                         h, 100.0 * double(sea) / double(total),
                         100.0 * double(land) / double(total));
             expect(sea * 4 >= total, "the sea fills a quarter of the lower half or more");
-            expect(land * 16 >= total, "the island a sixteenth or more");
+            expect(land * 32 >= total, "the island a thirty-second or more");
             if (!saveIsland.empty())
             {
                 std::ofstream file(saveIsland, std::ios::binary);

@@ -34,14 +34,24 @@ void main()
 )GLSL";
 
 // Shared noise helpers, pasted in front of the shaders that use them.
+// The hashes use no sin(): fract(sin(x) * 43758.5) depends on how exactly
+// each driver works out sin of a large x (the clouds near the horizon
+// reach x ~ 10^6), and NVIDIA's Vulkan drew them as sheared blocks where
+// its OpenGL did not (and radeonsi's OpenGL drew others again). Products
+// and fract() come out (nearly) the same everywhere (Dave Hoskins'
+// "hash without sine").
 const char *const kNoise = R"GLSL(
 float hash2(vec2 p)
 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 float hash3(vec3 p)
 {
-    return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+    vec3 p3 = fract(p * 0.1031);
+    p3 += dot(p3, p3.zyx + 31.32);
+    return fract((p3.x + p3.y) * p3.z);
 }
 float noise(vec2 p)
 {

@@ -139,6 +139,12 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_seaQuads;
     }
+    // The camera is below the water (no reflection drawn; what OpenGL
+    // draws there is step 8c).
+    bool underwater() const
+    {
+        return m_underwater;
+    }
     VkFormat depthFormat() const
     {
         return m_depthFormat;

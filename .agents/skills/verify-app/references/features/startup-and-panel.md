@@ -51,7 +51,7 @@
 - Vulkan 方塊島（步驟 5）：預覽建島時進度數字往上跳、視窗可拖動不卡；建好後島的顏色與明暗和 OpenGL 版（Lighting 關掉、白天）相近，近的方塊擋住遠的（沒有穿透或閃爍），草與花的透明部分沒有黑框，遠處貼圖不閃（mip）；轉一圈 fps 穩定，`1`／`2`／`3` 切幀數不當掉；`--renderer vulkan --doctor` 的 `vulkan island` 與 `vulkan validation` PASS。OpenGL 這邊 Lighting 關掉時島看起來和改之前一樣（方塊改用 shader 畫）。
 - Vulkan 軌道與列車（步驟 6）：軌道和列車的顏色、明暗、貼圖和 OpenGL 版（Lighting 關掉）相近；列車沿軌道平順前進、不抖、不穿過軌道，乘客的頭和手臂接在身上（矩陣算對），外層皮膚的透明處沒有黑塊；跟車鏡頭看到軌道往前延伸；`T`、`R` 切換不當掉；`--renderer vulkan --doctor` 的 `vulkan ride` 與 `vulkan validation` PASS。OpenGL 這邊列車看起來和改之前一樣（部件矩陣改成自己算）。
 - Vulkan 太陽光與陰影（步驟 7）：和 OpenGL 版 Lighting 開（雨、水、頭燈關掉）的明暗、影子位置與軟邊相近；葉子的影子有洞，列車的影子跟著列車跑；鏡頭附近（細圖）與遠處（粗圖）的影子交界看不出線；`L`、`P` 切換不當掉；`vulkan sun` 與 `vulkan validation` PASS。OpenGL 這邊 Lighting 開的畫面和改之前一樣（算式搬到 `SunLight`）。
-- Vulkan 天空與海面（步驟 8a）：和 OpenGL 版 Water 開、Lighting 開（雨關掉、平靜海面）的天空、海色、倒影與岸邊浪花相近；倒影上下對齊島（沒有上下顛倒或偏移）、海面下看得到淺處的沙與石頭、遠處海與天空的交界沒有縫；縮放視窗、最小化再還原、`W`／`L` 來回切都不當掉、畫面不黑；`--renderer vulkan --doctor` 的 `vulkan sea` 與 `vulkan validation` PASS。OpenGL 這邊 Water 開時海面看起來和改之前一樣（海的 GLSL 與算式搬到 `SeaGlsl`、`SeaPlan`）。
+- Vulkan 天空與海面（步驟 8a）：和 OpenGL 版 Water 開、Lighting 開（雨關掉、平靜海面）的天空、海色、倒影與岸邊浪花相近；雲是柔和的團塊，在 NVIDIA 上也不是斜斜的方塊（雜湊不用 sin）；倒影上下對齊島（沒有上下顛倒或偏移）、海面下看得到淺處的沙與石頭、遠處海與天空的交界沒有縫；縮放視窗、最小化再還原、`W`／`L` 來回切都不當掉、畫面不黑；`--renderer vulkan --doctor` 的 `vulkan sea` 與 `vulkan validation` PASS。OpenGL 這邊 Water 開時海面看起來和改之前一樣（海的 GLSL 與算式搬到 `SeaGlsl`、`SeaPlan`）。
 - 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 按到 8 ms（與 CPU 差不多），`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
 - `1`–`5` 與點格子切換五種相機，選中的格子有白框，上方短暫顯示名稱；`6` 切換 Edit（格子變綠）；`7` 進入新增點；`8` 刪除選取的點；`9` 與 `P` 相同。

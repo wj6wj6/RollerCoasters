@@ -724,9 +724,14 @@ Result run(const Settings &settings)
                 stats.push_back(window.sunStatus.empty() ? line[6] : window.sunStatus);
                 if (sea)
                     std::snprintf(line[7], sizeof(line[7]),
-                                  "sea: %d quads, %d draws in its reflection and scene (HDR), "
-                                  "with the shadow maps %s",
-                                  window.sea.seaQuads(), window.sea.sceneDraws(), prepareGpu);
+                                  "sea: %d quads, %d draws in its %s (HDR), with the shadow "
+                                  "maps %s",
+                                  window.sea.seaQuads(), window.sea.sceneDraws(),
+                                  window.sea.underwater()
+                                      ? "scene (under the water: no reflection; fog, sea floor "
+                                        "and fish are step 8c)"
+                                      : "reflection and scene",
+                                  prepareGpu);
                 else
                     std::snprintf(line[7], sizeof(line[7]), "water: %s",
                                   !window.water   ? "off"
