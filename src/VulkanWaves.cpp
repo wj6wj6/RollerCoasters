@@ -200,7 +200,7 @@ bool VulkanWaves::makeHeights(std::string &error)
     const uint32_t count = static_cast<uint32_t>(frames.count);
     // as many levels as OpenGL makes: down to 1 x 1 x 1 along the longest side
     uint32_t levels = 1;
-    while ((std::max(size, count) >> levels) > 0)
+    while (((std::max)(size, count) >> levels) > 0)
         ++levels;
     if (!makeImage(*m_renderer, format, size, size, levels,
                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
@@ -244,7 +244,7 @@ bool VulkanWaves::makeHeights(std::string &error)
                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                         VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT,
                         VK_ACCESS_2_TRANSFER_READ_BIT);
-                    const int32_t halfW = std::max(w / 2, 1), halfD = std::max(d / 2, 1);
+                    const int32_t halfW = (std::max)(w / 2, 1), halfD = (std::max)(d / 2, 1);
                     VkImageBlit blit{};
                     blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
                     blit.srcOffsets[1] = {w, w, d};

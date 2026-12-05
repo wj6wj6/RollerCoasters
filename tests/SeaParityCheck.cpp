@@ -687,8 +687,8 @@ int main(int argc, char **argv)
             double most = 0.0, apart = 0.0;
             for (size_t i = 0; i < cells; ++i)
             {
-                most = std::max(most, std::fabs(static_cast<double>(glGrid[i])));
-                apart = std::max(apart, std::fabs(static_cast<double>(glGrid[i] - run.grid[i])));
+                most = (std::max)(most, std::fabs(static_cast<double>(glGrid[i])));
+                apart = (std::max)(apart, std::fabs(static_cast<double>(glGrid[i] - run.grid[i])));
             }
             std::printf("wave equation: %d steps; the highest wave %.4f, the grids at most %.2g "
                         "apart\n",
