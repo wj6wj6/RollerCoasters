@@ -82,6 +82,8 @@ enum Source
     kReflectionColour,
     kShadowMap,
     kSceneColour,
+    kHeights,  // the height maps (VulkanWaves), else the blank 3D one
+    kWaveGrid, // the wave equation's grid now (VulkanWaves), else the blank one
     kUnknown
 };
 Source sourceOf(const std::string &name)
@@ -91,8 +93,8 @@ Source sourceOf(const std::string &name)
         const char *name;
         Source source;
     } kSources[] = {{"uCoastSdf", kCoast},
-                    {"uHeightMaps", kBlank3d},
-                    {"uWaveState", kBlank2d},
+                    {"uHeightMaps", kHeights},
+                    {"uWaveState", kWaveGrid},
                     {"uRefraction", kCopyColour},
                     {"uDepth", kCopyDepth},
                     {"uReflection", kReflectionColour},
@@ -171,7 +173,7 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
     m_device = renderer.device();
     m_sun = &sun;
     const bool ok =
-        chooseDepthFormat(error) && makeTextures(error) &&
+        chooseDepthFormat(error) && makeTextures(error) && m_waves.start(renderer, error) &&
         makeProgram(m_sky, SeaGlsl::Program::Sky, 2, error) && // the reflection's and the scene's
         makeProgram(m_water, SeaGlsl::Program::Water, 1, error) &&
         makeProgram(m_tonemap, SeaGlsl::Program::Tonemap, 1, error) &&
@@ -184,14 +186,17 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
                      kHdrFormat, m_depthFormat, false, error);
     if (ok)
     {
-        // the sea: x, y, z a corner, drawn with the depth test as OpenGL's
+        // the sea: x, y, z a corner and its cell's width (OpenGL's
+        // glTexCoord1f: s, then 0, 0, 1 as Vulkan fills a vec4 from one
+        // float), drawn with the depth test as OpenGL's
         PipelineSetup sea;
         sea.vertexCode = SpirV::seaVert;
         sea.vertexBytes = sizeof(SpirV::seaVert);
         sea.fragmentCode = SpirV::seaFrag;
         sea.fragmentBytes = sizeof(SpirV::seaFrag);
-        sea.binding = {0, 3 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
-        sea.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}};
+        sea.binding = {0, 4 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
+        sea.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+                          {1, 0, VK_FORMAT_R32_SFLOAT, 3 * sizeof(float)}};
         if (makePipeline(m_water, sea, kHdrFormat, m_depthFormat, true, error))
             return true;
     }
@@ -506,6 +511,12 @@ void VulkanSea::writeSets()
                 case kSceneColour:
                     image.imageView = m_scene.colour.view;
                     break;
+                case kHeights: // (writeWaveSet() puts the waves' in each frame)
+                    image.imageView = m_blank3d.view;
+                    break;
+                case kWaveGrid:
+                    image.imageView = m_blank2d.view;
+                    break;
                 case kUnknown:
                     break;
                 }
@@ -520,35 +531,136 @@ void VulkanSea::writeSets()
             }
 }
 
+// The waves' pictures in this frame's set for the sea: the grid's changes
+// each step (its two pictures take turns), and either may not be made yet.
+// This frame's set is not in use (its fence was waited for), so it can be
+// written now.
+void VulkanSea::writeWaveSet(int frame)
+{
+    const Program::Set &set = m_water.sets[static_cast<size_t>(frame)];
+    for (size_t s = 0; s < m_water.port.samplers.size(); ++s)
+    {
+        const Source source = sourceOf(m_water.port.samplers[s].name);
+        if (source != kHeights && source != kWaveGrid)
+            continue;
+        VkDescriptorImageInfo image{m_linear, VK_NULL_HANDLE,
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        if (source == kHeights)
+        {
+            image.imageView = m_waves.heightView();
+            image.sampler = m_waves.heightSampler();
+            if (image.imageView == VK_NULL_HANDLE)
+            {
+                image.imageView = m_blank3d.view;
+                image.sampler = m_linear;
+            }
+        }
+        else
+        {
+            // the grid's pictures stay in GENERAL (the compute shaders
+            // write them too)
+            image.imageView = m_waves.gridView();
+            image.sampler = m_waves.gridSampler();
+            image.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            if (image.imageView == VK_NULL_HANDLE)
+            {
+                image.imageView = m_blank2d.view;
+                image.sampler = m_linear;
+                image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
+        }
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = set.set;
+        write.dstBinding = static_cast<uint32_t>(s + 1);
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &image;
+        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+    }
+}
+
 //************************************************************************
 //
-// * The sea's mesh: SeaPlan's quads, as triangles
+// * The sea's meshes: SeaPlan's quads and its finer mesh, as triangles
 //========================================================================
+namespace
+{
+bool makeSeaMesh(VulkanRenderer &renderer, const std::vector<float> &vertices,
+                 const std::vector<uint32_t> &indices, VkBuffer &vertexBuffer,
+                 VkDeviceMemory &vertexMemory, VkBuffer &indexBuffer, VkDeviceMemory &indexMemory,
+                 std::string &error)
+{
+    return deviceBuffer(renderer, vertices.data(), vertices.size() * sizeof(float),
+                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+                        VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, vertexBuffer, vertexMemory, error) &&
+           deviceBuffer(renderer, indices.data(), indices.size() * sizeof(uint32_t),
+                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+                        VK_ACCESS_2_INDEX_READ_BIT, indexBuffer, indexMemory, error);
+}
+} // namespace
+
 bool VulkanSea::makeMesh(float waterLevel, std::string &error)
 {
-    destroyBuffer(m_device, m_seaVertices, m_seaVertexMemory);
-    destroyBuffer(m_device, m_seaIndices, m_seaIndexMemory);
+    for (Mesh *mesh : {&m_coarseMesh, &m_fineMesh})
+    {
+        destroyBuffer(m_device, mesh->vertices, mesh->vertexMemory);
+        destroyBuffer(m_device, mesh->indices, mesh->indexMemory);
+        *mesh = Mesh();
+    }
     m_hasMesh = false;
+
+    // The quads (the Gerstner waves'), each as two triangles, split along
+    // the diagonal from its second to its fourth corner: 0 1 3, 1 2 3, as
+    // Mesa splits OpenGL's GL_QUADS (the waves bend a quad, and the split
+    // shows in its shape). Their cells' widths are not read: 0.
     const std::vector<float> corners = SeaPlan::surfaceQuads(waterLevel);
     const uint32_t quads = static_cast<uint32_t>(corners.size() / 12);
-    // Each quad as two triangles, split along the diagonal from its second
-    // to its fourth corner: 0 1 3, 1 2 3, as Mesa splits OpenGL's GL_QUADS
-    // (the waves bend a quad, and the split shows in its shape).
+    std::vector<float> vertices;
+    vertices.reserve(corners.size() / 3 * 4);
+    for (size_t i = 0; i + 2 < corners.size(); i += 3)
+        vertices.insert(vertices.end(), {corners[i], corners[i + 1], corners[i + 2], 0.0f});
     std::vector<uint32_t> indices;
     indices.reserve(static_cast<size_t>(quads) * 6);
     for (uint32_t q = 0; q < quads; ++q)
         for (uint32_t corner : {0u, 1u, 3u, 1u, 2u, 3u})
             indices.push_back(q * 4 + corner);
-    if (!deviceBuffer(
-            *m_renderer, corners.data(), corners.size() * sizeof(float),
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-            VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_seaVertices, m_seaVertexMemory, error) ||
-        !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
-                      VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
-                      VK_ACCESS_2_INDEX_READ_BIT, m_seaIndices, m_seaIndexMemory, error))
+    if (!makeSeaMesh(*m_renderer, vertices, indices, m_coarseMesh.vertices,
+                     m_coarseMesh.vertexMemory, m_coarseMesh.indices, m_coarseMesh.indexMemory,
+                     error))
         return false;
-    m_seaIndexCount = static_cast<uint32_t>(indices.size());
-    m_seaQuads = static_cast<int>(quads);
+    m_coarseMesh.indexCount = static_cast<uint32_t>(indices.size());
+    m_coarseMesh.quads = static_cast<int>(quads);
+
+    // The finer mesh: OpenGL draws each row as a triangle strip, whose
+    // triangles are its vertices i, i + 1, i + 2, the odd ones as
+    // i + 1, i, i + 2 (here as a list, in the same order), then
+    // the skirts as quads, split as above.
+    const SeaPlan::FineSurface fine = SeaPlan::fineSurface(waterLevel);
+    indices.clear();
+    uint32_t first = 0;
+    for (int row = 0; row < fine.rows; ++row)
+    {
+        for (uint32_t i = 0; i + 2 < static_cast<uint32_t>(fine.rowVertices); ++i)
+        {
+            // (every other one turned round, as a strip does, so all of
+            // them face the same way)
+            const bool odd = (i & 1u) != 0;
+            for (uint32_t corner : {odd ? 1u : 0u, odd ? 0u : 1u, 2u})
+                indices.push_back(first + i + corner);
+        }
+        first += static_cast<uint32_t>(fine.rowVertices);
+    }
+    for (int q = 0; q < fine.quads; ++q)
+        for (uint32_t corner : {0u, 1u, 3u, 1u, 2u, 3u})
+            indices.push_back(first + static_cast<uint32_t>(q) * 4 + corner);
+    if (!makeSeaMesh(*m_renderer, fine.vertices, indices, m_fineMesh.vertices,
+                     m_fineMesh.vertexMemory, m_fineMesh.indices, m_fineMesh.indexMemory, error))
+        return false;
+    m_fineMesh.indexCount = static_cast<uint32_t>(indices.size());
+    m_fineMesh.quads = static_cast<int>(indices.size() / 6);
+
     m_meshLevel = waterLevel;
     m_hasMesh = true;
     return true;
@@ -623,7 +735,7 @@ void VulkanSea::fillUniforms(int frame)
         depthZeroToOne(m_projection, vulkanProjection);
         float centre[2];
         SeaPlan::gridCentre(invView, m_waterLevel, false, centre[0], centre[1]);
-        SeaPlan::snapCentre(false, centre[0], centre[1]);
+        SeaPlan::snapCentre(fineMesh(), centre[0], centre[1]);
         const float screen[2] = {static_cast<float>(m_scene.extent.width),
                                  static_cast<float>(m_scene.extent.height)};
         float shallow[3] = {0.0f, 0.0f, 0.0f}, deep[3] = {0.0f, 0.0f, 0.0f};
@@ -633,7 +745,14 @@ void VulkanSea::fillUniforms(int frame)
                       m_uniformError};
         b.floats("glProjectionMatrix", vulkanProjection, 16);
         b.floats("glModelViewMatrix", m_view, 16);
-        b.integer("uWaveModel", 0); // Gerstner: the others are step 8b
+        const WaterWaves::SurfaceUniforms waves = m_waves.uniforms();
+        b.integer("uWaveModel", waves.model);
+        b.floats("uLayerA", waves.layerA, 4 * WaterWaves::kHeightLayers);
+        b.floats("uLayerB", waves.layerB, 4 * WaterWaves::kHeightLayers);
+        b.floats("uLayerAmp", waves.layerAmp, WaterWaves::kHeightLayers);
+        b.number("uHeightMean", waves.heightMean);
+        b.number("uHeightTexels", waves.heightTexels);
+        b.floats("uWaveGrid", waves.grid, 4);
         b.floats("uCenter", centre, 2);
         b.number("uTime", m_time);
         b.number("uWaveReach", SeaPlan::gridReach());
@@ -710,6 +829,20 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         }
     }
     m_error.clear();
+
+    // 0. the waves: their pictures the first time a model needs them (the
+    // card waited for), then the wave equation's passes due now, round
+    // where the camera looks (OpenGL: WaterSurface::simulate in drawWater;
+    // its own frame buffers, so before or after the scene is the same)
+    m_waves.ready();
+    {
+        float invView[16], x, z;
+        if (!invert(m_view, invView))
+            identity(invView);
+        SeaPlan::gridCentre(invView, m_waterLevel, false, x, z);
+        m_waves.record(commands, m_time, x, z);
+    }
+    writeWaveSet(frame);
     fillUniforms(frame);
 
     // 1. the reflection (OpenGL: beginReflection to endReflection), then
@@ -803,10 +936,12 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.pipeline);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.layout, 0, 1,
                             &m_water.sets[static_cast<size_t>(frame)].set, 0, nullptr);
+    const Mesh &mesh = fineMesh() ? m_fineMesh : m_coarseMesh;
+    m_seaQuads = mesh.quads;
     const VkDeviceSize offset = 0;
-    vkCmdBindVertexBuffers(commands, 0, 1, &m_seaVertices, &offset);
-    vkCmdBindIndexBuffer(commands, m_seaIndices, 0, VK_INDEX_TYPE_UINT32);
-    vkCmdDrawIndexed(commands, m_seaIndexCount, 1, 0, 0, 0);
+    vkCmdBindVertexBuffers(commands, 0, 1, &mesh.vertices, &offset);
+    vkCmdBindIndexBuffer(commands, mesh.indices, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(commands, mesh.indexCount, 1, 0, 0, 0);
     vkCmdEndRendering(commands);
 
     // then read by the last pass, in the window's rendering
@@ -911,11 +1046,13 @@ void VulkanSea::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
         if (m_tonemap.pipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
         std::string error;
-        if (!makePipeline(m_tonemap,
-                          quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert),
-                                    SpirV::tonemapFrag, sizeof(SpirV::tonemapFrag)),
-                          format, m_renderer->depthFormat(), false, error))
-            m_error = "No tone mapping: " + error;
+        if (makePipeline(m_tonemap,
+                         quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert),
+                                   SpirV::tonemapFrag, sizeof(SpirV::tonemapFrag)),
+                         format, m_renderer->depthFormat(), false, error))
+            m_toneError.clear();
+        else
+            m_toneError = "No tone mapping: " + error;
     }
     if (m_tonemap.pipeline == VK_NULL_HANDLE)
     {
@@ -960,8 +1097,13 @@ void VulkanSea::stop()
     for (Program *program : {&m_sky, &m_water, &m_tonemap})
         dropProgram(*program);
     destroyBuffer(m_device, m_quad, m_quadMemory);
-    destroyBuffer(m_device, m_seaVertices, m_seaVertexMemory);
-    destroyBuffer(m_device, m_seaIndices, m_seaIndexMemory);
+    for (Mesh *mesh : {&m_coarseMesh, &m_fineMesh})
+    {
+        destroyBuffer(m_device, mesh->vertices, mesh->vertexMemory);
+        destroyBuffer(m_device, mesh->indices, mesh->indexMemory);
+        *mesh = Mesh();
+    }
+    m_waves.stop();
     for (Image *image : {&m_coast, &m_blank2d, &m_blank3d})
         destroyImage(m_device, *image);
     for (VkSampler sampler : {m_linear, m_nearest})
@@ -970,10 +1112,10 @@ void VulkanSea::stop()
     m_linear = m_nearest = VK_NULL_HANDLE;
     m_depthFormat = VK_FORMAT_UNDEFINED;
     m_hasMesh = false;
-    m_seaIndexCount = 0;
     m_seaQuads = m_sceneDraws = 0;
     m_uniformError.clear();
     m_error.clear();
+    m_toneError.clear();
     m_drew = false;
     m_underwater = false;
     for (bool &prepared : m_prepared)

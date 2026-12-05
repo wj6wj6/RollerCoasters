@@ -272,6 +272,7 @@ bool VulkanRenderer::chooseDevice(std::string &error)
     // a swapchain at all.
     std::vector<VulkanProbe::Gpu> gpus;
     std::vector<uint32_t> families;
+    std::vector<bool> computeFamilies;
     for (VkPhysicalDevice device : devices)
     {
         VulkanProbe::Gpu gpu = VulkanProbe::describe(device);
@@ -279,14 +280,22 @@ bool VulkanRenderer::chooseDevice(std::string &error)
         vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, nullptr);
         std::vector<VkQueueFamilyProperties> properties(familyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, properties.data());
+        // (one that runs compute shaders too, if there is one: the wave
+        // equation's grid steps in them, step 8b)
         uint32_t family = UINT32_MAX;
-        for (uint32_t i = 0; i < familyCount && family == UINT32_MAX; ++i)
+        bool computes = false;
+        for (uint32_t i = 0; i < familyCount && !computes; ++i)
         {
             VkBool32 presents = VK_FALSE;
             vkGetPhysicalDeviceSurfaceSupportKHR(device, i, m_surface, &presents);
             if ((properties[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && presents)
-                family = i;
+            {
+                computes = (properties[i].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
+                if (family == UINT32_MAX || computes)
+                    family = i;
+            }
         }
+        computeFamilies.push_back(computes);
         gpu.graphics =
             family != UINT32_MAX && hasExtension(device, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         gpus.push_back(gpu);
@@ -301,6 +310,7 @@ bool VulkanRenderer::chooseDevice(std::string &error)
     }
     m_gpu = devices[static_cast<size_t>(chosen)];
     m_queueFamily = families[static_cast<size_t>(chosen)];
+    m_queueComputes = computeFamilies[static_cast<size_t>(chosen)];
     m_info.gpu = gpus[static_cast<size_t>(chosen)].name;
     return true;
 }

@@ -35,11 +35,17 @@
                   into the window; W (or the Water button) turns it off.
                   It needs Lighting: Sun.
 
+                  Step 8b: World > Waves (VulkanWaves): N (or the Waves
+                  button) goes from the Gerstner waves to the height maps
+                  to the wave equation, worked out by compute shaders; B
+                  (or Drop a Stone) drops a stone into it where the mouse
+                  meets the sea.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
                   T the camera; R the ride; L the lighting; P the time; W
-                  the water. Esc goes
+                  the water; N the waves; B a stone. Esc goes
                   back to OpenGL (in the same run); closing the window ends
                   the program.
 
@@ -54,6 +60,7 @@
 #include <vector>
 
 #include "VulkanRenderer.h"
+#include "WaterWaves.h"
 
 namespace VulkanPreview
 {
@@ -78,13 +85,21 @@ struct Settings
     double gpuWorkMs = 0.0; // the card kept busy about this long each frame,
                             // with extra clears tuned to it
     bool vsync = true;
-    bool showInterface = true; // the settings screen (F1 hides it)
-    bool island = true;        // build and draw the block island (step 5)
-    bool ride = true;          // the Grand Tour's track and train (step 6)
-    bool trainCamera = false;  // start riding the train rather than circling
-    bool sun = true;           // Lighting: Sun, with shadows (step 7); false: Basic
-    bool timePasses = true;    // the day goes on (P stops it)
-    bool water = true;         // World > Water: the sea (step 8a; W), needs `sun`
+    bool showInterface = true;             // the settings screen (F1 hides it)
+    bool island = true;                    // build and draw the block island (step 5)
+    bool ride = true;                      // the Grand Tour's track and train (step 6)
+    bool trainCamera = false;              // start riding the train rather than circling
+    bool sun = true;                       // Lighting: Sun, with shadows (step 7); false: Basic
+    bool timePasses = true;                // the day goes on (P stops it)
+    bool water = true;                     // World > Water: the sea (step 8a; W), needs `sun`
+    WaveModel waves = WaveModel::Gerstner; // World > Waves (step 8b; N)
+    // A stone dropped where the camera looks, in the first frame the sea
+    // is drawn (the checks: the wave equation then has waves).
+    bool stone = false;
+    // More than 0: the run's clock (the waves, the clouds) moves on
+    // this many seconds a frame rather than with the real time, so a run of
+    // a few frames takes the same steps on any card (the checks).
+    double frameSeconds = 0.0;
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.
@@ -124,6 +139,11 @@ struct Result
     int seaDraws = 0;             // ... with this many draws into its two pictures
     int seaQuads = 0;             // ... and this many quads of sea
     std::string seaError;         // why there is no sea, if there is none
+    int waveModel = 0;            // the waves the sea drew in the last frame (WaveModel;
+                                  // Gerstner when the model's pictures are missing)
+    int waveSteps = 0;            // the wave equation's steps
+    std::string wavesError;       // why the model's pictures are missing
+    std::string heightSource;     // where the height maps came from
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

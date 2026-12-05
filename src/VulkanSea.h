@@ -46,8 +46,13 @@
                   Use: start() after VulkanSun::start(); setDrawers();
                   set() each frame after VulkanSun::set(); pass it to
                   drawFrame() after the sun and in place of the drawers
-                  (it draws them); stop() before the sun stops. The wave
-                  modes (8b) and what is under the water (8c) come later.
+                  (it draws them); stop() before the sun stops.
+
+                  Step 8b: the other two kinds of waves (World > Waves),
+                  the height maps and the wave equation, from VulkanWaves;
+                  with them the sea is the finer mesh (SeaPlan::
+                  fineSurface), as OpenGL's. What is under the water (8c)
+                  comes later.
 
 *************************************************************************/
 #pragma once
@@ -56,6 +61,7 @@
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSun.h"
+#include "VulkanWaves.h"
 
 #include <string>
 #include <vector>
@@ -118,6 +124,23 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_device != VK_NULL_HANDLE;
     }
+    // World > Waves, and a stone dropped (only the wave equation shows it).
+    void setWaves(WaveModel model)
+    {
+        m_waves.setModel(model);
+    }
+    void addDrop(const WaterWaves::Drop &drop)
+    {
+        m_waves.addDrop(drop);
+    }
+    VulkanWaves &waves()
+    {
+        return m_waves;
+    }
+    const VulkanWaves &waves() const
+    {
+        return m_waves;
+    }
     // The next frame: the camera as OpenGL's matrices give it, the sea's
     // height and the time (seconds: the waves). Gives the sun its two
     // passes (setPass).
@@ -156,10 +179,11 @@ class VulkanSea : public VulkanRenderer::Overlay
         return m_uniformError;
     }
     // Why the last prepare() drew nothing although on (its pictures or its
-    // mesh could not be made: the card out of memory); empty when it drew.
+    // mesh could not be made: the card out of memory), or why record()
+    // could not tone map it; empty when it drew.
     const std::string &error() const
     {
-        return m_error;
+        return m_error.empty() ? m_toneError : m_error;
     }
     // The last prepare() drew the sea (record() tone maps it).
     bool drew() const
@@ -221,8 +245,15 @@ class VulkanSea : public VulkanRenderer::Overlay
                       VkFormat depth, bool depthTest, std::string &error);
     bool makePictures(VkExtent2D extent, std::string &error);
     void dropPictures();
-    void writeSets(); // every set's samplers: the pictures as they now are
+    void writeSets();             // every set's samplers: the pictures as they now are
+    void writeWaveSet(int frame); // ... the waves' in this frame's set for the sea
     bool makeMesh(float waterLevel, std::string &error);
+    // the finer mesh for the height maps and the wave equation (OpenGL's
+    // choice: by the model picked, even when its pictures are missing)
+    bool fineMesh() const
+    {
+        return m_waves.model() != WaveModel::Gerstner;
+    }
     void dropProgram(Program &program);
     void fillUniforms(int frame);
     void drawScene(VkCommandBuffer commands, int frame, int pass, Picture &target);
@@ -243,11 +274,20 @@ class VulkanSea : public VulkanRenderer::Overlay
     Picture m_reflection, m_scene, m_copy;
     VkBuffer m_quad = VK_NULL_HANDLE; // the full screen quad (two triangles)
     VkDeviceMemory m_quadMemory = VK_NULL_HANDLE;
-    VkBuffer m_seaVertices = VK_NULL_HANDLE, m_seaIndices = VK_NULL_HANDLE;
-    VkDeviceMemory m_seaVertexMemory = VK_NULL_HANDLE, m_seaIndexMemory = VK_NULL_HANDLE;
+    // The sea's two meshes: the grid of quads (the Gerstner waves) and the
+    // finer one (the height maps, the wave equation); x, y, z and the
+    // cell's width a vertex, as triangles.
+    struct Mesh
+    {
+        VkBuffer vertices = VK_NULL_HANDLE, indices = VK_NULL_HANDLE;
+        VkDeviceMemory vertexMemory = VK_NULL_HANDLE, indexMemory = VK_NULL_HANDLE;
+        uint32_t indexCount = 0;
+        int quads = 0; // (two triangles each)
+    };
+    Mesh m_coarseMesh, m_fineMesh;
     float m_meshLevel = 0.0f;
     bool m_hasMesh = false;
-    uint32_t m_seaIndexCount = 0;
+    VulkanWaves m_waves;
 
     // the next frame
     float m_projection[16] = {}, m_view[16] = {}, m_mirrorView[16] = {};
@@ -261,5 +301,6 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_firstScene = true; // no drawer has drawn yet this frame
     std::string m_uniformError;
     std::string m_error;
+    std::string m_toneError; // (kept apart: prepare() clears m_error each frame)
     bool m_drew = false;
 };

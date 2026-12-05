@@ -155,6 +155,41 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
     return {"vulkan frames in flight", true, detail};
 }
 
+// Step 8b: the sea's other waves (VulkanWaves), each for a few frames: the
+// height maps on the card, then the wave equation's compute passes with a
+// stone dropped in the first frame. Without the island (the ride is enough
+// for the sun, which the sea needs).
+static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &errors, int &warnings)
+{
+    settings.resize = false;
+    settings.island = false;
+    settings.frames = 30;
+    settings.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
+    std::string detail;
+    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
+    {
+        settings.waves = model;
+        settings.stone = model == WaveModel::Equation;
+        const VulkanPreview::Result run = VulkanPreview::run(settings);
+        errors += run.info.validationErrors;
+        warnings += run.info.validationWarnings;
+        if (run.end != VulkanPreview::End::Closed)
+            return {"vulkan waves", false, run.error};
+        if (!run.wavesError.empty() || !run.seaError.empty())
+            return {"vulkan waves", false, !run.wavesError.empty() ? run.wavesError : run.seaError};
+        if (!run.seaDrawn || run.waveModel != static_cast<int>(model))
+            return {"vulkan waves", false, std::string(WaterWaves::name(model)) + " was not drawn"};
+        if (model == WaveModel::HeightMap)
+            detail = "height maps from " + run.heightSource;
+        else if (run.waveSteps <= 0)
+            return {"vulkan waves", false, "the wave equation took no steps"};
+        else
+            detail +=
+                "; the wave equation " + std::to_string(run.waveSteps) + " steps (compute shaders)";
+    }
+    return {"vulkan waves", true, detail};
+}
+
 // --renderer vulkan --doctor: the cards Vulkan offers, then the preview
 // window for a few frames (one resize) with what it found as checks.
 static int vulkanDoctor(std::vector<AppControl::Check> checks)
@@ -225,6 +260,8 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                              : std::string("not drawn (it needs the sun)")});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
+        if (drew && run.seaDrawn)
+            checks.push_back(wavesCheck(settings, errors, warnings));
         if (drew)
             checks.push_back(framesInFlightCheck(settings, errors, warnings));
         checks.push_back({"vulkan validation", errors == 0,
@@ -283,6 +320,8 @@ int main(int argc, char **argv)
     {
         VulkanPreview::Settings settings;
         settings.skyColor = AdvancedLighting::skyColor;
+        if (options.waves >= 0) // --waves
+            settings.waves = WaterWaves::fromIndex(options.waves);
         const VulkanPreview::Result preview = VulkanPreview::run(settings);
         if (preview.end == VulkanPreview::End::Closed)
             return AppControl::kPass;
