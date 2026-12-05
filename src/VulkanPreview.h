@@ -110,7 +110,8 @@ struct Result
     int terrainDraws = 0;         // ... in this many draw calls
     std::string islandError;      // why the island could not go on the card
     int rideDraws = 0;            // VulkanRide's draw calls in the last frame:
-                                  // 2 for the track, then one a train part
+                                  // 2 for the track, then one a train part (with
+                                  // the sea, that in each of its two pictures)
     int trainParts = 0;           // the train's parts in the last frame
     std::string rideError;        // why the ride could not go on the card
     bool sunLit = false;          // the last frame was lit by the sun (VulkanSun)

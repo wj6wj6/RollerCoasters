@@ -666,6 +666,7 @@ void VulkanSea::fillUniforms(int frame)
 bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
 {
     m_prepared[frame] = false;
+    m_drew = false;
     m_sceneDraws = 0;
     m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
@@ -682,6 +683,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         if (!makePictures(extent, error))
         {
             dropPictures();
+            m_error = "No sea pictures: " + error;
             return false;
         }
     }
@@ -689,8 +691,12 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     {
         m_renderer->waitIdle();
         if (!makeMesh(m_waterLevel, error))
+        {
+            m_error = "No sea mesh: " + error;
             return false;
+        }
     }
+    m_error.clear();
     fillUniforms(frame);
 
     // 1. the reflection (OpenGL: beginReflection to endReflection), then
@@ -797,6 +803,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     m_prepared[frame] = true;
+    m_drew = true;
     return true;
 }
 
@@ -948,6 +955,8 @@ void VulkanSea::stop()
     m_hasMesh = false;
     m_seaIndexCount = 0;
     m_seaQuads = m_sceneDraws = 0;
+    m_uniformError.clear();
+    m_error.clear();
     for (bool &prepared : m_prepared)
         prepared = false;
     m_device = VK_NULL_HANDLE;

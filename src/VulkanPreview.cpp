@@ -628,10 +628,11 @@ Result run(const Settings &settings)
             result.farMapsDrawn = window.sun.farMapsDrawn();
             result.coarseMap = window.sun.hasCoarseMap();
             result.sunError = window.sunStatus;
-            result.seaDrawn = sea;
+            // drawn, not only on (VulkanSea::prepare may have given up)
+            result.seaDrawn = sea && window.sea.drew();
             result.seaDraws = sea ? window.sea.sceneDraws() : 0;
             result.seaQuads = sea ? window.sea.seaQuads() : 0;
-            result.seaError = window.seaStatus;
+            result.seaError = !window.seaStatus.empty() ? window.seaStatus : window.sea.error();
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
                 tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
@@ -738,7 +739,9 @@ Result run(const Settings &settings)
                                   : window.sunLit ? "starting"
                                                   : "off (needs Lighting: Sun)");
                 if (window.sun.started())
-                    stats.push_back(window.seaStatus.empty() ? line[7] : window.seaStatus);
+                    stats.push_back(!window.seaStatus.empty()     ? window.seaStatus
+                                    : !window.sea.error().empty() ? window.sea.error()
+                                                                  : std::string(line[7]));
                 window.stats = stats;
                 char title[384];
                 std::snprintf(title, sizeof(title), "%s  |  %s  |  %s  |  %s", line[0], line[1],

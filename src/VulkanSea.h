@@ -155,6 +155,17 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_uniformError;
     }
+    // Why the last prepare() drew nothing although on (its pictures or its
+    // mesh could not be made: the card out of memory); empty when it drew.
+    const std::string &error() const
+    {
+        return m_error;
+    }
+    // The last prepare() drew the sea (record() tone maps it).
+    bool drew() const
+    {
+        return m_drew;
+    }
 
   private:
     // One of SeaGlsl's programs on the card: its uniform block, layout,
@@ -249,4 +260,6 @@ class VulkanSea : public VulkanRenderer::Overlay
     int m_seaQuads = 0;
     bool m_firstScene = true; // no drawer has drawn yet this frame
     std::string m_uniformError;
+    std::string m_error;
+    bool m_drew = false;
 };

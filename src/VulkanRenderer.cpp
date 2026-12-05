@@ -667,11 +667,14 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     // Two round prepare() (step 7: the shadow maps; step 8a: the sea's
     // pictures), in a command buffer of its own, submitted as a batch that
     // waits for nothing: it does not draw into the window's picture, so it
-    // may run while that is still being shown. From the top of the pipe to
-    // ALL_COMMANDS, the end of everything in it, whatever stage that is
-    // (depth for the shadow maps, colour for the sea). (Its first barriers
-    // wait for the last frame's fragment shaders, which read the same
-    // pictures: that wait is part of its time.) Then two round the scene,
+    // may run while that is still being shown. Both at ALL_COMMANDS: a
+    // timestamp there is written once everything submitted before it is
+    // done, at every stage. The end one waits for this batch's work,
+    // whatever its last stage (depth for the shadow maps, colour for the
+    // sea), and so for the frames before too: the start one waits for those
+    // as well, so their time (and their wait for their pictures) is not
+    // counted twice. (Where this batch overlaps the last frame's work, that
+    // overlap is the last frame's time.) Then two round the scene,
     // both at the colour output stage: the first waits, as the clears do,
     // for the picture to be free, so the time does not include that wait.
     VkCommandBuffer before = m_frames[m_frame].before;
@@ -680,7 +683,8 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     if (m_timestamps != VK_NULL_HANDLE)
     {
         vkCmdResetQueryPool(before, m_timestamps, firstQuery, kQueriesPerFrame);
-        vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, m_timestamps, firstQuery);
+        vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                             firstQuery);
     }
 
     // Step 7: what the overlays draw before the scene (the shadow maps,
@@ -691,14 +695,9 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
             prepared = true;
     m_frames[m_frame].prepared = prepared;
 
-    // (with nothing prepared, at the top of the pipe as well: at
-    // ALL_COMMANDS it would wait for the frames before this one, and their
-    // time is not this frame's)
     if (m_timestamps != VK_NULL_HANDLE)
-        vkCmdWriteTimestamp2(before,
-                             prepared ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                                      : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-                             m_timestamps, firstQuery + 1);
+        vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                             firstQuery + 1);
     vkEndCommandBuffer(before);
 
     VkCommandBuffer commands = m_frames[m_frame].commands;
