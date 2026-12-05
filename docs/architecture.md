@@ -9,6 +9,22 @@ flowchart LR
     Main -->|--renderer vulkan --doctor| Probe[VulkanProbe / 經 volk 找 Vulkan、列出並選顯卡]
     Main -->|Renderer: Vulkan| Preview[VulkanPreview / 沒有 OpenGL 的預覽視窗，Esc 回 OpenGL]
     Preview --> VkRenderer[VulkanRenderer / instance、裝置、swapchain，每幀清成天空色]
+    Preview --> VkGui[VulkanGui / 用 Vulkan 畫 Gui 的設定畫面]
+    VkGui -->|Overlay| VkRenderer
+    Preview --> VkTerrain[VulkanTerrain / 用 Vulkan 畫方塊島]
+    VkTerrain -->|Overlay| VkRenderer
+    VkTerrain -->|takePacked| Land
+    Preview --> VkRide[VulkanRide / 用 Vulkan 畫軌道與列車]
+    VkRide -->|Overlay| VkRenderer
+    VkRide -->|triangles| Rails
+    VkRide -->|parts| Train
+    Preview --> VkSun[VulkanSun / 太陽光、兩張陰影圖、set 2]
+    VkSun -->|Overlay prepare| VkRenderer
+    VkSun -->|plan| SunPlan[SunLight / 太陽、天空、霧與陰影圖相機的算式]
+    VkTerrain -->|Caster| VkSun
+    VkRide -->|Caster| VkSun
+    VkTerrain --> VkRes[VulkanResources / 上傳 buffer 與貼圖、pipeline、每幀的矩陣與燈光]
+    VkRide --> VkRes
     VkRenderer --> Probe
     Main --> Saved[SavedOptions / data/options.txt：選用的 renderer]
     Menu --> Saved
@@ -81,9 +97,11 @@ flowchart LR
     View --> Effects[TrainViewEffects / 讀取光影設定]
     View --> Gui[Ui/Gui / 自己畫的方塊遊戲風介面：按鈕、滑桿、清單、像素字型]
     Gui --> Atlas[Ui/UiAtlas + PixelFont / 程式畫的字型與元件貼圖]
-    Gui -->|quads| GuiGl[Ui/GuiGl / 以 OpenGL 畫出]
+    Gui -->|triangles + projection| GuiGl[Ui/GuiGl / 以 OpenGL 畫出]
+    Gui -->|同一份頂點與矩陣| VkGui
     Effects --> Frame[renderAdvancedFrame]
     Frame --> Lighting[AdvancedLighting / 兩層 shadow map、逐像素光照、頭燈]
+    Lighting -->|plan| SunPlan
     Frame --> Post[PostEffects / 天空、水面、雨、SSAO、Bloom、色調映射]
     Post --> Surface[WaterSurface / 高度圖 3D 貼圖、波動方程 ping-pong FBO]
     Surface --> Waves[WaterWaves / 波浪模式、高度圖載入與疊加、波動方程網格、列車與雨的擾動]
@@ -130,8 +148,14 @@ flowchart LR
 | `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入；不需要視窗，由 `AppControlCheck` 測試。 |
 | `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
-| `src/VulkanRenderer.h/.cpp` | Vulkan 搬遷的步驟 2：instance（有 validation layer 就開並計數錯誤）、surface、裝置與 queue、swapchain（UNORM、FIFO）、command buffer、fence 與 semaphore；`drawFrame()` 用 dynamic rendering 把視窗清成一個顏色並呈現，視窗大小改變時重建 swapchain，最小化時不畫。一次一幀，步驟 3 再讓 CPU 先跑一幀。 |
-| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps 與顯卡；Esc 回 OpenGL，關窗結束程式。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Linux 的 Xvfb + lavapipe + validation layer 上真的跑。 |
+| `src/VulkanRenderer.h/.cpp` | Vulkan 搬遷的步驟 2：instance（有 validation layer 就開並計數錯誤）、surface、裝置與 queue、swapchain（UNORM、FIFO）、command buffer、fence 與 semaphore；`drawFrame()` 用 dynamic rendering 把視窗清成一個顏色並呈現，視窗大小改變時重建 swapchain，最小化時不畫。步驟 3：1–3 幀同時在跑（每幀一組 command buffer、fence、semaphore），timestamp query 量 GPU 時間，記錄 CPU 等 fence／acquire 的時間，可切 vsync（FIFO／MAILBOX／IMMEDIATE）；`Workload` 是示範用負載（CPU 在等完 fence 後忙幾毫秒、GPU 多清幾次）；有 validation layer 時連 synchronization validation 一起開。步驟 4：`Overlay` 讓別的物件在同一個 rendering 裡畫；`makeBuffer`、`memoryType`、`runNow`（一次性命令）給它建資源；`captureNext()` 把下一幀讀回。 |
+| `src/VulkanGui.h/.cpp` | Vulkan 搬遷的步驟 4：用 Vulkan 畫 `ui::Gui`，和 `Ui/GuiGl` 吃同一份頂點（`ui::triangles`）與矩陣（`Gui::projection` 經 `vulkanFromOpenGL`）：atlas 經 staging buffer 進顯卡的 image、nearest sampler、descriptor set、push constant、pipeline（`src/shaders/gui.*` 的 SPIR-V），每個在跑的幀一個 vertex buffer。`GuiParityCheck` 與 OpenGL 版逐像素比對。 |
+| `src/VulkanTerrain.h/.cpp` | Vulkan 搬遷的步驟 5：用 Vulkan 畫方塊島（方塊與植物、基本燈光），和 OpenGL 吃同一份打包好的頂點（`LandWorld::takePacked`）與燈光（`BlockMesh::Lights`）：頂點經 staging buffer 進 `DEVICE_LOCAL` 記憶體，共用的 index buffer 把每 4 個頂點變兩個三角形，每個在跑的幀一個 uniform buffer（矩陣與燈光），一張貼圖一個 descriptor set（含 mip 層），深度測試，`Frustum` 剔除後依貼圖排序、每段一個 `vkCmdDrawIndexed`。`TerrainParityCheck` 與 OpenGL 版比對。步驟 7 起有 Sun pipeline（`blocksSun.vert` + `sun.frag`，植物隨風擺動）與畫進陰影圖的 pipeline（`shadowBlocks.*`，只畫方塊、葉子的洞照 alpha 切掉），陰影用光源的 `Frustum` 剔除。 |
+| `src/VulkanResources.h/.cpp` | `VulkanTerrain`、`VulkanRide` 與 `VulkanSun` 共用的工具：`FrameData`（每幀 uniform buffer 的內容：Vulkan 的 view-projection 與 `BlockMesh::Lights`，std140）、`deviceBuffer()`（staging buffer 搬進 `DEVICE_LOCAL` 再一個 barrier）、`makeImage()`、`uploadImages()`（多張貼圖與 mip 層一次上傳，留在 `SHADER_READ_ONLY_OPTIMAL`）、`makeModule()`、`imageBarrier()`（顏色或深度）、`makePipeline()`（`PipelineSetup` 只寫不同的地方：shader、頂點格式、有沒有顏色、depth bias）。 |
+| `src/VulkanSun.h/.cpp` | Vulkan 搬遷的步驟 7：Lighting 開的太陽光與陰影。在主畫面之前（`Overlay::prepare`）畫兩張深度圖（2048 的細圖每幀、4096 的粗圖只在 `SunLight` 說要時），前後各一個 barrier；比較用的 sampler（`compareEnable`、線性、白色邊框）；descriptor set 2（每幀的 `SunData` 與兩張圖）給 `VulkanTerrain`、`VulkanRide` 的 Sun pipeline（`sun.frag`）。投影的物體實作 `Caster::recordShadow()`。`SunParityCheck` 與 OpenGL 的 `AdvancedLighting` 比對。 |
+| `src/VulkanRide.h/.cpp` | Vulkan 搬遷的步驟 6：用 Vulkan 畫軌道與列車，和 OpenGL 吃同一份資料（`TrackMesh::triangles()`、`TrainModel::parts()`）與燈光。列車頂點只上傳一次，每個部件的 model 矩陣、顏色與是否鏤空用 96 bytes 的 push constant 錄進 command buffer，再畫自己那段（`vertexOffset`）；軌道網格改變時等裝置閒下來換新的 buffer，木與鐵各一次 draw。`RideParityCheck` 與 OpenGL 版比對。步驟 7 起有 Sun pipeline（`modelsSun.vert` + `sun.frag`，熔爐會發光）與畫進陰影圖的 pipeline（只有 vertex shader）。 |
+| `src/shaders/` | Vulkan 的 GLSL（`gui.vert`、`gui.frag`；步驟 5 的 `blocks.vert`、`blocks.frag`；步驟 6 的 `models.vert`、`models.frag`，每個部件的矩陣與顏色是 push constant；步驟 7 的 `blocksSun.vert`、`modelsSun.vert`、`sun.frag`（太陽光，與 `AdvancedLighting` 同一段 GLSL）、`shadowBlocks.vert`／`.frag`、`shadowModels.vert`（畫進陰影圖））與 `check.ps1 -Stage shaders` 產生的 `SpirV.h`（SPIR-V 陣列，記著每個原始碼的 SHA-256；原始碼改了沒重產，`-Stage quick` 失敗）。 |
+| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幾幀在跑、GPU 時間與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 負載、GPU 負載（目標毫秒數，清除次數依 timestamp 自動調）、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起在介面下面畫 `VulkanTerrain` 的島（建好前顯示進度），相機繞著島轉。步驟 6 起還有 Grand Tour 的軌道與依弧長繞行的列車（`VulkanRide`），T／`Camera` 切換繞島與跟車鏡頭，R／`Ride` 隱藏軌道與列車。步驟 7 起預設 Lighting: Sun（`VulkanSun`，逐像素太陽光與陰影，影子隨時間移動），L／`Lighting` 切回 Basic，P／`Time Passes` 停住時間。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Linux 的 Xvfb + lavapipe + validation layer 上真的跑。 |
 | `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），目前只有 `renderer:opengl|vulkan`；不認得的行原樣保留。`main.cpp` 啟動時讀，Options > Lighting 的 Renderer 改了就寫（`TrainWindow::setRenderer()`）。 |
 | `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer 讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
 | `src/PerfStats.h/.cpp` | 每幀時間分配：依序的階段（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的景物（Land、Ocean、Track、Supports、Train、Water & glass），CPU 用 steady clock，GPU 用 `PerfGpu` 傳回的 timestamp 依打點順序配對；最近 600 幀的歷史、摘要（fps、平均／最小／最大／95%）與 `--benchmark` 報告。只有 F3 開著或 `--benchmark` 時啟用，關閉時 `PerfScope` 什麼都不做。不需 OpenGL，由 `PerfStatsCheck` 測試。見 [ADR 0015](adr/0015-performance-screen.md)。 |
@@ -144,9 +168,10 @@ flowchart LR
 | `src/CallBacks.H/.cpp` | 選單按鈕與快捷欄的動作：新增刪除控制點、步進、軌道載入儲存、Reset、Grand Tour、材質包。 |
 | `src/Ui/Gui.h/.cpp` | 方塊遊戲風的即時模式介面：每幀呼叫 `button()`、`toggle()`、`cycle()`、`slider()`、`list()` 同時畫出元件並回報是否被使用；滑鼠以 `feed()` 在幀之間送入（按下即觸發），`feed()` 回報介面是否吃掉事件；GUI 縮放照方塊遊戲的 Auto（至少留 320 x 240 單位）。不需 OpenGL，由 `GuiCheck` 測試。見 [ADR 0009](adr/0009-own-block-game-style-ui.md)。 |
 | `src/Ui/PixelFont.h/.cpp`、`UiAtlas.h/.cpp` | 自己畫的 ASCII 像素字型（最寬 5、高 7 加一行下伸）與元件貼圖（按鈕三態、滑桿槽、面板、快捷欄格子、快捷欄圖示），合成一張 256 x 256 atlas，以九宮格伸縮。 |
-| `src/Ui/GuiGl.h/.cpp` | 上傳 atlas（nearest 取樣）並以像素座標畫出 `Gui` 的 quads；GL context 重建時 `forget()`。載入畫面、選單與快捷欄都由它畫。 |
+| `src/Ui/GuiGl.h/.cpp` | 上傳 atlas（nearest 取樣），每幀把 `ui::triangles()` 的頂點放進 vertex buffer，用小 shader（矩陣是 `Gui::projection()`）一次畫完；GL context 重建時 `forget()`。載入畫面、選單與快捷欄都由它畫。Vulkan 版是 `VulkanGui`。 |
 | `src/TrainView.H/.cpp` | OpenGL 畫面：相機投影（`cameraMatrices()` 依選的相機算出矩陣，`setProjection()` 交給 OpenGL）、場景繪製、控制點選取與編輯、滑鼠鎖定、觸控板與滾輪訊息；狀態文字交給 `GameMenu` 畫在快捷欄上方。 |
 | `src/TrainViewEffects.cpp` | 把 `SceneSettings` 的光影設定轉成 `LightingFrame`，並呼叫 `renderAdvancedFrame()`。 |
+| `src/SunLight.h/.cpp` | Lighting 開的算式，不碰 OpenGL：`LightingFrame`（每幀的輸入）、`SunLight::plan()` 算出 `Plan`（太陽或月亮的方向與顏色、天空與地面環境光、霧色與濃度、兩張陰影圖的光源 view／projection／查表矩陣與 bias、粗圖要不要重畫與要不要畫列車、頭燈）、`FarShadowState`（粗圖的快取狀態）、`skyColor()`。`AdvancedLighting`（OpenGL）與 `VulkanSun` 都從這裡拿。 |
 | `src/AdvancedLighting.h/.cpp` | 跟著鏡頭的兩層 shadow map（鏡頭附近 150 單位每幀重畫的細圖、外圍 600 單位對齊粗格點並快取的粗圖：只在中心超出遲滯半徑、太陽方向或靜態景物改變時重畫；列車只有影子超出細圖時才畫進粗圖；交界處混合）、GLSL 逐像素光照、日夜與頭燈。見 [ADR 0023](adr/0023-render-caches-across-passes.md)。 |
 | `src/PostEffects.h/.cpp` | 浮點 frame buffer 與後製（各 shader 的 uniform 位置於 `init()` 時一次查好快取）：天空、水面（含 `WorldShape::inland()` 海岸線 SDF 碎浪、泡沫網與高俯視角高光）與 SSR、雨與濕地反射、SSAO、Bloom、god rays、ACES。水下光柱每幀先把 `waterShaftField()` 在八個深度畫成兩張圖（攝影機附近 400x400），光柱每一步只讀圖。 |
 | `src/WaterSurface.h/.cpp` | 海面 `Height Map` 與 `Wave Equation` 模式的 GPU 部分：高度圖序列的 3D 貼圖、波動方程的兩張 RG32F 貼圖與 FBO（每步一個全畫面 pass，擾動一次最多 8 個）、交給海面 shader 的 uniform 與 GLSL（`waveHeightVertex`、`waveNormal`）。見 [ADR 0021](adr/0021-height-map-and-wave-equation-water.md)。 |
@@ -154,12 +179,12 @@ flowchart LR
 | `src/SkyHorizon.h` | 地平線的天空顏色（日出、日落時朝太陽橘金、背對太陽淡玫瑰色，加上太陽周圍的光暈；`skyGradient()` 讓地平線到天頂的中段在黃昏時褪色成淡金到灰藍，不會混成紫紅），由天空、水面與光照三個 shader 共用：遠處的海與島淡進同一方向的天空，不會在地平線切出一條線。 |
 | `src/UnderwaterOptics.h` | 海面 Gerstner 波、水下折射、Jacobian 焦散、光束場與水色常數，由海面、光照、光束與水下霧四個 shader 共用。 |
 | `src/LandWaterMotion.h` | 島上的水怎麼動（水面輕微起伏、落水處攪動、瀑布朝空氣的面輕微擺動），光照 shader 與水面 shader 共用，依 `LandWorld` 寫在頂點上的標記。 |
-| `src/MatrixMath.h` | column-major 4×4 矩陣：乘法、反矩陣，以及相機用的 `perspective`、`lookAt`、`ortho`、`translation`、`rotationX` 與 `vulkanFromOpenGL`（Vulkan 的 y 向下、深度 0..1）；`CameraMatrices` 是一個視角的 projection 與 view。不用 OpenGL，由 `CameraMatrixCheck` 測試。光影的陰影相機也用這裡的 `lookAt`／`ortho`。 |
+| `src/MatrixMath.h` | column-major 4×4 矩陣：乘法、反矩陣，以及相機用的 `perspective`、`lookAt`、`ortho`、`translation`、`rotationX`，列車部件用的 `rotation`／`translate`／`rotate`（等於 `glRotatef`／`glTranslatef` 乘在右邊），與 `vulkanFromOpenGL`（Vulkan 的 y 向下、深度 0..1）；`CameraMatrices` 是一個視角的 projection 與 view。不用 OpenGL，由 `CameraMatrixCheck` 測試。光影的陰影相機也用這裡的 `lookAt`／`ortho`。 |
 | `src/Track.H/.cpp` | 控制點容器、三種樣條的位置與切線、`trainU`、軌道文字檔讀寫。 |
 | `src/ControlPoint.H/.cpp` | 控制點位置、方向向量與標記繪製。 |
-| `src/TrackRenderer.H/.cpp` | 鐵軌與枕木繪製、累積弧長表、`makeTrackFrame()`。`TrackMesh` 把枕木、鐵墊板與道釘、鐵軌（軌頭、軌腰、軌底的斷面沿曲線掃出）算成世界座標的頂點，只在控制點位置或樣條改變時重算；`TrackRenderer` 放進一個 vertex buffer，每個 pass（shadow map、倒影、主場景）都畫同一份。見 [ADR 0016](adr/0016-track-vertex-buffer.md)。鐵軌的取樣點來自 `TrackSampling`，開關改變時也重算；`drawSamples()` 畫出取樣點（`Track` > `Samples`）。 |
+| `src/TrackRenderer.H/.cpp` | 鐵軌與枕木繪製、累積弧長表、`makeTrackFrame()`。`TrackMesh` 把枕木、鐵墊板與道釘、鐵軌（軌頭、軌腰、軌底的斷面沿曲線掃出）算成世界座標的頂點，只在控制點位置或樣條改變時重算；`TrackRenderer` 放進一個 vertex buffer，每個 pass（shadow map、倒影、主場景）都畫同一份。見 [ADR 0016](adr/0016-track-vertex-buffer.md)。鐵軌的取樣點來自 `TrackSampling`，開關改變時也重算；`drawSamples()` 畫出取樣點（`Track` > `Samples`）。`TrackMesh::triangles()` 把同一份頂點的 quads 與 quad strips 變成三角形 index（木頭在前），`trackWoodPixels()`／`trackIronPixels()` 是內建貼圖，兩者不需要 OpenGL，給 `VulkanRide`。 |
 | `src/TrackSampling.h/.cpp` | 鐵軌取樣點（純計算）：固定每段等分，或自適應細分（段內離弦超過 0.02 單位或轉角超過 2 度就對半切，控制點必為取樣點、Linear 轉角兩側補點）；由 `TrackSubdivisionCheck` 測試。見 [ADR 0020](adr/0020-adaptive-track-subdivision.md)。 |
-| `src/TrainModel.h/.cpp` | 列車模型：車體與乘客各部位靜態幾何放進單一 vertex buffer，各節車廂位置與曲率以 `PlacementCache` 跨 pass 快取（只在 `trainU`、樣條或控制點改變時重算，`vehiclePositions()` 也讀它，見 [ADR 0023](adr/0023-render-caches-across-passes.md)）；另提供 `Chase` 相機用的列車長度、乘客高度與沿軌道往回取點。 |
+| `src/TrainModel.h/.cpp` | 列車模型：車體與乘客各部位靜態幾何放進單一 vertex buffer，各節車廂位置與曲率以 `PlacementCache` 跨 pass 快取（只在 `trainU`、樣條或控制點改變時重算，`vehiclePositions()` 也讀它，見 [ADR 0023](adr/0023-render-caches-across-passes.md)）；另提供 `Chase` 相機用的列車長度、乘客高度與沿軌道往回取點。`parts()` 把一列車算成部件清單（頂點範圍、貼圖、顏色、外層鏤空、發光、自己的 model 矩陣，用 `MatrixMath` 算，不用 GL 矩陣堆疊），`draw()` 逐筆 `glMultMatrixf` 畫出，`VulkanRide` 用同一份清單（Vulkan 搬遷步驟 6）。 |
 | `src/ChaseRig.h/.cpp` | `Chase` 相機的取景數學（純計算）：依列車長度、乘客高度與視野算出在車後多遠、多高，空間不夠時降低並拉近（`fit()`），以及拖曳時繞列車中段轉動（`orbit()`）。`Follower` 負責每幀跟隨：看相機接下來要經過的軌道（到車頭前方至少 30 單位，車越快看得越遠：`aheadFor()`）每一點上方的空間，越遠的低頂影響越小，所以提早慢慢降低，抵達時已經在頂下；車越快，每單位距離允許的降低越少，不論車速，下降都不超過每秒 6 單位（`kDescentRate`），高速時也不會到隧道口才被壓下；以臨界阻尼彈簧移動，速度不會突變；最近只到乘客身高 1.5 倍。由 `ChaseRigCheck` 測試（含模擬穿過隧道與低懸崖）。`TrainView` 量列車速度（車頭每秒移動距離，平滑約 0.25 秒），每幀沿軌道每 0.25 單位（高速時較疏：`spacingFor()`）取樣（`sampleTrack()`）、以 `LandWorld::solidAt()`／`OceanWorld::solidAt()` 回答哪裡有方塊；`TrainView` 用另一個 `HeadLook`（`chaseLook`）記錄轉動角度，轉到方塊後時把鏡頭拉近到方塊前。 |
 | `src/TransformGizmo.h/.cpp` | 控制點移動把手的挑選、拖曳換算（純數學）與繪製。 |
 | `src/TrackInsert.h/.cpp` | 找出點擊處的軌道參數，在該處插入控制點（軌道仍經過點擊處）、刪除控制點並重新對應 `trainU`；純數學，由 `TrackInsertCheck` 測試。 |
@@ -172,7 +197,7 @@ flowchart LR
 | `src/LandTextures.h/.cpp` | 島嶼方塊與植物的程序貼圖。 |
 | `src/Mobs.h/.cpp` | 島上的羊、豬、牛：照方塊遊戲模型以像素為單位的方塊與其貼圖配置（box UV）、內建皮膚、上傳與繪製；由 `MobsCheck` 測試模型每一面都落在皮膚上。 |
 | `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。 |
-| `src/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值（同 display list）。一個世界的所有 mesh 放在同一個 `Arena`（建好後合併成一個 vertex buffer），每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（NVIDIA 整個世界一起依材質分組，其他顯示卡一個分塊一組，見 `drawWindow()`）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
+| `src/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值（同 display list）。一個世界的所有 mesh 放在同一個 `Arena`（建好後合併成一個 vertex buffer），每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（NVIDIA 整個世界一起依材質分組，其他顯示卡一個分塊一組，見 `drawWindow()`）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。燈光是簡單的固定管線燈光時改用自己的 shader（`fixedLights()`，算法和 Vulkan 的 `blocks.vert` 一樣）。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
 | `src/Frustum.h/.cpp` | 從目前矩陣取出視錐平面，做分塊剔除。 |

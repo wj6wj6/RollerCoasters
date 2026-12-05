@@ -7,6 +7,7 @@
 
 #include "Gui.h"
 #include "PixelFont.h"
+#include "../MatrixMath.h"
 
 #include <cmath>
 #include <cstdio>
@@ -436,4 +437,27 @@ bool ui::Gui::textField(const Rect &r, std::string &value, size_t maxLength)
     const int y = r.y + (r.h - PixelFont::kAscent) / 2;
     text(r.x + 4, y, shown + "_", kWhite);
     return value != before;
+}
+
+void ui::Gui::projection(float m[16]) const
+{
+    ::ortho(0.0f, static_cast<float>(m_pixelWidth), static_cast<float>(m_pixelHeight), 0.0f, -1.0f,
+            1.0f, m);
+}
+
+void ui::triangles(const std::vector<Quad> &quads, std::vector<Vertex> &out)
+{
+    out.clear();
+    out.reserve(quads.size() * 6);
+    for (const Quad &q : quads)
+    {
+        // the corners going round: top left, top right, bottom right, bottom left
+        const Vertex corner[4] = {{q.x0, q.y0, q.u0, q.v0, q.color},
+                                  {q.x1, q.y0, q.u1, q.v0, q.color},
+                                  {q.x1, q.y1, q.u1, q.v1, q.color},
+                                  {q.x0, q.y1, q.u0, q.v1, q.color}};
+        // two triangles sharing the diagonal from top left to bottom right
+        for (int i : {0, 1, 2, 0, 2, 3})
+            out.push_back(corner[i]);
+    }
 }

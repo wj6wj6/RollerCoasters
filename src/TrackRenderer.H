@@ -26,10 +26,17 @@
 *************************************************************************/
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "Track.H"
 #include "TrackSampling.h"
+
+// The built-in pictures of the sleepers' wood and the rails' iron: 16 x 16
+// RGBA, made the same way every time (TrackRenderer draws them unless a
+// texture pack gives its own). No OpenGL.
+std::vector<unsigned char> trackWoodPixels();
+std::vector<unsigned char> trackIronPixels();
 
 // Build an orthonormal frame (side, up) for a direction of travel.
 // The frame keeps "up" close to world +Y, so it is shared by the train,
@@ -110,6 +117,13 @@ class TrackMesh
         return static_cast<int>(m_arcTable.samples().size());
     }
     static const int kUniformSamplesPerSegment = 48;
+
+    // The mesh as triangles, for Vulkan, which has neither GL_QUADS nor
+    // GL_QUAD_STRIP: indices into vertices(), each quad split as OpenGL
+    // splits it (0 1 2, 0 2 3; a strip's quad i is 2i, 2i+1, 2i+3, 2i+2).
+    // The sleepers' (wood) come first, `woodCount` of them, then the iron's
+    // (plates, spikes and rails). No OpenGL.
+    void triangles(std::vector<uint32_t> &indices, int &woodCount) const;
 
   private:
     void build(const CTrack &track, TrackSplineType splineType);

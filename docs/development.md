@@ -50,7 +50,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
-repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 Windows 目標的清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 都在兩個 CMakeLists 和下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、文件沒有超過 800 字的單行。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -62,6 +62,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 | 正式元件整合與 smoke tests | `-Stage test -Config Debug`（先 build） |
 | 安裝與版本驗證 | `-Stage package -Config Debug`（先 build） |
 | 快速檢查 | `-Stage quick`（格式、repository 政策與腳本語法） |
+| Vulkan shader 轉 SPIR-V | `-Stage shaders`：把 `src/shaders/*.vert`、`*.frag` 編進 `src/shaders/SpirV.h`（需要 `glslc` 或 `glslangValidator`；建置本身不需要）。改了 shader 沒重產，`-Stage quick` 會失敗 |
 
 `check.ps1` 預設只用一個建置程序，避免筆電卡住；`-Jobs N` 改為 N 個，`-Jobs 0` 用上所有處理器（CI 使用）。
 
@@ -75,7 +76,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 git config core.hooksPath .githooks
 ```
 
-pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 執行完整 Debug 檢查。
+pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 在 Windows 執行完整 Debug 檢查，在 Linux 執行 `tests/linux/check.sh`（有 MinGW 才含 `win32`），其他系統只跑 `quick`。
 hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查、不修改檔案。CI 的分工與觸發條件見 [operations.md](operations.md#ci)。
 
 ## Linux 上的檢查
@@ -83,15 +84,15 @@ hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查
 沒有 Windows 時（例如雲端環境），可以先跑 Linux CI 的同一組檢查：
 
 ```sh
-tests/linux/install-packages.sh           # Ubuntu 24.04：apt 套件與 tools.json 版本的 clang-format（--only core 不裝 MinGW）
-pwsh -File scripts/check.ps1 -Stage quick
-CC=clang CXX=clang++ cmake -S tests/linux -B out/build/linux -G Ninja   # CI 另加 -DROLLERCOASTERS_REQUIRE_VALIDATION=ON
-cmake --build out/build/linux
-xvfb-run -a ctest --test-dir out/build/linux --output-on-failure
-tests/linux/win32-syntax.sh
+tests/linux/install-packages.sh   # Ubuntu 24.04：apt 套件、pipx 裝的 clang-format（tools.json 的版本），沒有 pwsh 時也裝 PowerShell
+tests/linux/check.sh              # quick、build、test、win32 依序全跑；也可只給其中幾個，例如 check.sh build test
 ```
 
-`tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，編譯 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼與全部檢查程式（GLFW 另以 X11 建置一份，只給開視窗的 `VulkanPreviewCheck`；需要 X11 標頭）；這五個檔案只做 MinGW 語法檢查。新增測試時，在 `CMakeLists.txt` 與 `tests/linux/CMakeLists.txt` 都加上同樣的來源檔。
+`check.sh` 的每個步驟就是 CI 的一個步驟：`quick` 是 `check.ps1 -Stage quick`；`build` 以 clang 把 `tests/linux` 建到 `out/build/linux`（與 CI 相同開 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON`，沒裝 validation layer 時設環境變數 `ROLLERCOASTERS_REQUIRE_VALIDATION=OFF`）；`test` 在 xvfb 下跑 CTest；`win32` 是 MinGW 語法檢查（`install-packages.sh --only core` 不裝 MinGW）。
+
+`tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，把 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼編成 `RollerCoastersCore`，再編全部檢查程式（GLFW 另以 X11 建置一份，給開視窗的 `VulkanPreviewCheck`；需要 X11 標頭）；這五個檔案只做 MinGW 語法檢查。
+Windows 的 `CMakeLists.txt` 也一樣：同一組原始碼編成靜態的 `RollerCoastersCore`，程式與每個檢查都連結它，所以每個檔案只編譯（與 `/analyze`）一次，檢查程式也都帶專案的警告設定。檢查只在 `tests/Checks.cmake` 宣告一次，兩邊共用；新增測試時寫好 `tests/<名稱>.cpp`，在那裡加一行 `check(<名稱>)`，再寫進下方「測試範圍」。
+Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查開 `-Wshadow=local`，對應 MSVC `/analyze` 最常擋下的 C6246（區域變數遮住外層的同名變數）與 C6262（函式堆疊超過 16 KB），在雲端就能先發現。比 MSVC 稍嚴：lambda 參數與外層同名、或區域變數與成員同名也算，改名即可。
 撤銷本機設定可執行 `git config --unset core.hooksPath`。
 
 ## 測試範圍
@@ -126,7 +127,14 @@ tests/linux/win32-syntax.sh
 - `AppControlCheck`：命令列解析與錯誤（含 `--adaptive`、`--samples`、`--menu`、`--waves`）、`checkTrackFile()` 與正式 `CTrack::readPoints()` 對同一份檔案的結果一致、PNG 寫入後以材質包用的同一個解碼器讀回逐像素相同、空白畫面不被當成已畫出、`--doctor` 的資料夾檢查（隔離的暫存資料夾）。
 - `FoldersCheck`：遊戲內軌道清單用的資料夾工具（`src/Folders.*`）以真實暫存資料夾驗證：只列出指定副檔名（不分大小寫）的檔案並依名稱排序、Windows 不能用的檔名（空白、`\ / : * ? " < > |`、結尾的點或空白、CON／NUL／COM1 等裝置名稱）被拒絕、補 `.txt` 時名稱裡的點不算副檔名、`exists()` 與 `make()`；拖進視窗時的 `copyInto()`：複製檔案與整個資料夾、從資料夾本身拖來或內容相同時不再複製、同名不同內容時取名 `loop (2).txt` 且原檔不變、不存在的檔案回報原因。
 - `VulkanProbeCheck`：Vulkan 搬遷步驟 0（`src/VulkanProbe.*`）的選卡：能畫圖且 Vulkan 1.3 以上的卡才算，獨顯優先於內顯、再優先於 CPU 繪製，同類比記憶體、再同取先列出的，只有舊卡時不選；有 Vulkan loader 時真的建立 instance、列出至少一張卡並選到能用的卡。Linux 以 `--require-loader` 執行（CI 裝 lavapipe），找不到 loader 就失敗；Windows 的 runner 沒有 loader 時只檢查選卡。
-- `VulkanPreviewCheck`：Vulkan 搬遷步驟 2：真的開 Vulkan 預覽視窗（`src/VulkanPreview.*`、`src/VulkanRenderer.*`）畫 40 幀、中途把視窗縮小，要求每幀都呈現、swapchain 重建且尺寸跟上、validation layer 沒有錯誤，以及標題時鐘的格式。最後的 swapchain 與視窗的實際大小相同（視窗管理員可能不讓視窗縮小，例如 2 倍縮放的螢幕上視窗一開始就被塞滿螢幕）。Linux CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 設定 `tests/linux`，測試帶 `--require-validation`，沒裝 layer 就失敗（lavapipe，CI 裝 `vulkan-validationlayers`）；本機沒開這個選項時有 layer 就用、沒有就只看其他項目，沒有 Vulkan 顯卡的電腦（Windows 的 runner）跳過。
+- `VulkanPreviewCheck`：Vulkan 搬遷步驟 2、3：真的開 Vulkan 預覽視窗（`src/VulkanPreview.*`、`src/VulkanRenderer.*`）畫 40 幀、中途把視窗縮小，要求每幀都呈現、swapchain 重建且尺寸跟上、validation layer 沒有錯誤，預設 2 幀在跑；再以 1 與 3 幀在跑、CPU 每幀忙 2 ms、GPU 約 2 ms、關 vsync 各畫 24 幀，每幀都呈現；有 layer 時（含 synchronization validation）全部 0 錯誤；`--require-timestamps`（`tests/linux` 一律帶）要求量到 GPU 時間；每幀都畫設定畫面（`VulkanGui` 的頂點數）並讀回第 5 幀（`--save <file.ppm>` 存下來看）；以及 G 的清除次數：模擬一次清除 6 µs、讀回的是兩幀前的時間，從 0 調到 4 ms 要停在約 666 次、不能衝過頭；以及標題時鐘的格式。最後的 swapchain 與視窗的實際大小相同（視窗管理員可能不讓視窗縮小，例如 2 倍縮放的螢幕上視窗一開始就被塞滿螢幕）。Linux CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 設定 `tests/linux`，測試帶 `--require-validation`，沒裝 layer 就失敗（lavapipe，CI 裝 `vulkan-validationlayers`）；本機沒開這個選項時有 layer 就用、沒有就只看其他項目，沒有 Vulkan 顯卡的電腦（Windows 的 runner）跳過。
+  步驟 5 起多一段：預覽建好島後以 3 幀在跑畫 12 幀（不顯示介面），要有分塊畫出、讀回的畫面下半部至少八分之一是島、validation 0 錯誤；`--save-island <file.ppm>` 寫出那一幀。
+  步驟 6 起：島那段也要畫了軌道與列車；再多一段關掉島、從跟車鏡頭畫 Grand Tour 12 幀，draw call 要等於 2 + 列車部件數、讀回畫面中下方有軌道、validation 0 錯誤；`--save-ride <file.ppm>` 存下那一幀。
+- `GuiParityCheck`：Vulkan 搬遷步驟 4：同一個介面畫面（面板、文字、按鈕、停用按鈕、開關、滑桿、清單、文字框、圖示、格子、半透明色塊）分別用 OpenGL（`Ui/GuiGl`，`glReadPixels`）與 Vulkan（`VulkanGui`，`VulkanRenderer::captureNext()`）畫在同一個顏色上，逐像素比對，任何顏色差超過 2 就失敗；也檢查每個 quad 6 個頂點、頂點 20 bytes、投影矩陣把視窗四角放到 OpenGL 的四角，有 validation layer 時 0 錯誤（CI 另帶 `--require-validation`，沒有 layer 就失敗）。`tests/linux` 帶 `--require`（llvmpipe 與 lavapipe），沒有 Vulkan 顯卡或視窗的電腦跳過；`--save <prefix>` 寫出兩張 PPM。
+- `TerrainParityCheck`：Vulkan 搬遷步驟 5：平坦的小島（`LandWorld::takePacked`）從固定相機畫三次：OpenGL 固定管線燈光、OpenGL 的方塊 shader（`BlockMesh::useShader`）、Vulkan（`VulkanTerrain`）。前兩張逐像素比（差超過 2 的像素不能多於 0.1%，實際 0），OpenGL 與 Vulkan 容許 0.5%（遠處草的透明邊），也檢查 `fixedLights()` 讀到的燈光等於 `basicLights()`、島佔滿畫面下方、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦跳過；`--save <prefix>` 寫出三張 PPM。
+- `RideParityCheck`：Vulkan 搬遷步驟 6：一圈 8 個控制點的小軌道，從列車旁的相機在兩個時刻各畫一次 OpenGL（`TrackRenderer::draw`、`TrainModel::draw`）與 Vulkan（`VulkanRide`），逐像素比，容許 0.5% 的像素差超過 2（實際兩張各 8、3 個像素）；也檢查畫面上真的有軌道與列車、`MatrixMath::rotate` 等於 `glRotatef` 的矩陣、`TrackMesh::triangles()` 蓋到每個 quad 且木頭在前、`TrainModel::parts()` 每個部件都是整數個 quad 且貼圖存在、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦只做資料檢查；`--save <prefix>` 寫出每個時刻的兩張 PPM。
+- `SunParityCheck`：Vulkan 搬遷步驟 7：平坦小島、一圈小軌道與列車，從列車旁的相機在 9:00 與 17:00 各畫一次 OpenGL（`AdvancedLighting`，兩張陰影圖、雨／水／頭燈關掉）與 Vulkan（`VulkanSun`、`VulkanTerrain`、`VulkanRide` 的 Sun pipeline），逐像素比，容許 1% 的像素差超過 2（實際約 20 個像素）；Vulkan 再畫一次不開陰影，有陰影的那張要有 1/50 以上的像素比較暗。
+  - 也檢查 validation 0 錯誤、細圖每幀畫、粗圖兩個時刻各畫一次，不需顯卡的部分檢查 `SunLight::plan()`（細圖中心在 focus、粗圖只在太陽轉動或景物改變時重畫）與 `src/shaders/sun.frag` 裡的 `SkyHorizon.h` GLSL 一字不差（所以從 repo 根目錄跑）。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出每個時刻的兩張 PPM 與不開陰影的那張。
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 
