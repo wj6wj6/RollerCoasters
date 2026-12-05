@@ -87,6 +87,8 @@ struct SkyState
     float moonDir[3] = {0.0f, -1.0f, 0.0f}; // towards the moon
     float lightDir[3] = {0.0f, 1.0f, 0.0f}; // the one that casts shadows right now
     float lightColor[3] = {0.0f, 0.0f, 0.0f};
+    // the sun's square shows over the horizon: it lights the scene, not the moon
+    bool sunUp = false;
     float zenith[3] = {0.0f, 0.0f, 0.0f};
     float horizon[3] = {0.0f, 0.0f, 0.0f};
     float day = 0.0f;      // 0 at night, 1 in daylight

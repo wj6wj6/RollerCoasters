@@ -131,11 +131,12 @@ vec3 sunGlow(vec3 dir, vec3 sunDir, vec3 sunColor, float dusk)
 
 // The sky right at the horizon looking along dir: what the fog over the
 // water and the land fades into. horizon: the plain horizon colour (grey
-// in the rain).
+// in the rain). The golden hour's tint goes with the dusk squared, as in
+// the sky (PostEffects) and the horizon colour (SunLight's skyColor()).
 vec3 horizonSky(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk)
 {
     vec3 level = normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-4, 0.0, 0.0));
-    return mix(horizon, horizonWarm(level, sunDir), dusk * 0.9) +
+    return mix(horizon, horizonWarm(level, sunDir), dusk * dusk * 0.9) +
            sunGlow(level, sunDir, sunColor, dusk);
 }
 
@@ -269,6 +270,19 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     return mix(col, cloudCol, alpha);
 }
 
+// How far the night sky is out, from the sun's height: the moon's square
+// and glow come in as the sun's square sinks (when its light takes over);
+// the stars and the aurora only once the twilight has faded, about 18:30 to
+// 19:20 (they showed in the pink sky round the setting sun).
+float skyMoonUp(vec3 sunDir)
+{
+    return 1.0 - smoothstep(-0.16, -0.035, sunDir.y);
+}
+float skyStarsOut(vec3 sunDir)
+{
+    return 1.0 - smoothstep(-0.30, -0.10, sunDir.y);
+}
+
 // Aurora curtains in clear night skies: one or two folded sheets of light
 // hanging over the far side of the sky from the moon (+z), emerald at their
 // sharp lower edge, fading through teal into violet tips. Each view ray
@@ -349,14 +363,14 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
 
     float band = exp(-max(y, 0.0) * 3.0) *
                  (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
-    col = mix(col, horizonWarm(dir, sunDir), band * dusk * 0.9);
-    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * 0.45);
+    col = mix(col, horizonWarm(dir, sunDir), band * dusk * dusk * 0.9);
+    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * dusk * 0.45);
     col += sunGlow(dir, sunDir, sunColor, dusk);
 
-    float night = 1.0 - day;
     float cm = max(dot(dir, moonDir), 0.0);
-    col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * night;
-    col += skyAurora(dir, moonDir, time, night * night * (1.0 - overcast * 0.95) * (1.0 - dusk));
+    col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * skyMoonUp(sunDir);
+    float stars = skyStarsOut(sunDir);
+    col += skyAurora(dir, moonDir, time, stars * stars * (1.0 - overcast * 0.95) * (1.0 - dusk));
 
     col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
                     overcast, cloudQuality);
@@ -417,10 +431,14 @@ void main()
     // over the sea and the land takes the same colour at the horizon), and
     // fades upwards over a wide band.
     float band = exp(-max(y, 0.0) * 3.0) * (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
-    col = mix(col, horizonWarm(ray, uSunDir), band * uDusk * 0.9);
+    // (both with the dusk squared, as the horizon's colour is (SunLight's
+    // skyColor()): the orange and violet laid half over the blue sky greyed
+    // it, and an hour before sunset the whole sky looked milky)
+    float golden = uDusk * uDusk;
+    col = mix(col, horizonWarm(ray, uSunDir), band * golden * 0.9);
     // higher up the golden-hour sky turns a dusky blue (not mauve: the
     // warm band stays low, and the sky above it is blue in the references)
-    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * uDusk * 0.45);
+    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * golden * 0.45);
 
     // Sun: a square, as in a block game, with a glow round it that is wider
     // and warmer at dusk.
@@ -432,14 +450,20 @@ void main()
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
         // (low in the sky a warm gold, not a white square: the light it
         // sends has lost its blue on the long way through the air; and
-        // dimmer, or every channel clipped to white whatever its colour)
+        // dimmer, or every channel clipped to white whatever its colour;
+        // but not as dim as the light it sends, which fades with the day:
+        // on the horizon the square was lost in the glow round it while the
+        // land was still lit by it)
         vec3 disc = vec3(1.0, 0.85 + 0.15 * uDay, 0.5 + 0.5 * uDay) * mix(vec3(1.0), vec3(1.0, 0.62, 0.3), uDusk);
-        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk);
+        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk) *
+               max(1.0, 0.45 / max(uDay, 0.01));
     }
 
     // Moon: a pale square with darker patches (its seas), a soft halo, and
     // two layers of tinted stars plus a delicate Milky Way band on clear nights.
-    float night = 1.0 - uDay;
+    // (the moon as the sun's square sinks, the stars once the sky is dark:
+    // skyMoonUp(), skyStarsOut())
+    float night = skyMoonUp(uSunDir);
     vec3 mEast = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
     vec3 mNorth = cross(uMoonDir, mEast);
     float cm = dot(ray, uMoonDir);
@@ -453,7 +477,8 @@ void main()
     }
     col += vec3(0.30, 0.38, 0.60) *
            (pow(max(cm, 0.0), 200.0) * 0.6 + pow(max(cm, 0.0), 12.0) * 0.12) * night;
-    float clearNight = night * night * (1.0 - uOvercast * 0.95);
+    float stars = skyStarsOut(uSunDir);
+    float clearNight = stars * stars * (1.0 - uOvercast * 0.95);
     if (y > 0.0 && clearNight > 0.005) {
         float horizonFade = smoothstep(0.0, 0.16, y);
         // Subtle Milky Way starlight band arching diagonally across clear night skies.
