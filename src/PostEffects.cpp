@@ -117,14 +117,20 @@ void main()
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
         // (low in the sky a warm gold, not a white square: the light it
         // sends has lost its blue on the long way through the air; and
-        // dimmer, or every channel clipped to white whatever its colour)
+        // dimmer, or every channel clipped to white whatever its colour;
+        // but not as dim as the light it sends, which fades with the day:
+        // on the horizon the square was lost in the glow round it while the
+        // land was still lit by it)
         vec3 disc = vec3(1.0, 0.85 + 0.15 * uDay, 0.5 + 0.5 * uDay) * mix(vec3(1.0), vec3(1.0, 0.62, 0.3), uDusk);
-        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk);
+        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk) *
+               max(1.0, 0.45 / max(uDay, 0.01));
     }
 
     // Moon: a pale square with darker patches (its seas), a soft halo, and
     // two layers of tinted stars plus a delicate Milky Way band on clear nights.
-    float night = 1.0 - uDay;
+    // (the moon as the sun's square sinks, the stars once the sky is dark:
+    // skyMoonUp(), skyStarsOut())
+    float night = skyMoonUp(uSunDir);
     vec3 mEast = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
     vec3 mNorth = cross(uMoonDir, mEast);
     float cm = dot(ray, uMoonDir);
@@ -138,7 +144,8 @@ void main()
     }
     col += vec3(0.30, 0.38, 0.60) *
            (pow(max(cm, 0.0), 200.0) * 0.6 + pow(max(cm, 0.0), 12.0) * 0.12) * night;
-    float clearNight = night * night * (1.0 - uOvercast * 0.95);
+    float stars = skyStarsOut(uSunDir);
+    float clearNight = stars * stars * (1.0 - uOvercast * 0.95);
     if (y > 0.0 && clearNight > 0.005) {
         float horizonFade = smoothstep(0.0, 0.16, y);
         // Subtle Milky Way starlight band arching diagonally across clear night skies.
@@ -1771,6 +1778,18 @@ void main()
         }
         decay *= 0.975; // (long enough for shafts through the trees to reach the ground)
     }
+    // How open the sky round the sun is: shafts show where something hides
+    // part of it (leaves, a ridge); with the sun in plain view over the sea
+    // the whole bright sky round it summed into one milky veil over
+    // everything looking towards a low sun.
+    float open = 0.0;
+    for (int k = 0; k < 12; ++k) {
+        float a = float(k) * 2.0943951 + (k < 6 ? 0.0 : 1.0471976);
+        float r = k < 6 ? 0.035 : 0.09;
+        vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
+        open += texture2D(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;
+    }
+    light *= mix(1.0, 0.25, smoothstep(0.55, 0.95, open / 12.0));
     gl_FragColor = vec4(vec3(light / float(steps)), 1.0);
 }
 )GLSL";
@@ -2391,7 +2410,7 @@ void PostEffects::drawSky(const SkyState &sky, float time)
         identity(invViewProj);
 
     float sunColor[3] = {0.0f, 0.0f, 0.0f};
-    if (sky.sunDir[1] > 0.0f)
+    if (sky.sunUp)
         for (int i = 0; i < 3; ++i)
             sunColor[i] = sky.lightColor[i];
 
@@ -2461,7 +2480,7 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
         identity(invView);
     const SkyState &sky = lighting.sky();
     float sunColor[3] = {0.0f, 0.0f, 0.0f};
-    if (sky.sunDir[1] > 0.0f)
+    if (sky.sunUp)
         for (int i = 0; i < 3; ++i)
             sunColor[i] = sky.lightColor[i];
 
@@ -2712,7 +2731,7 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     glUniform3fv(m_waterLoc.horizon, 1, sky.horizon);
     {
         float sunColor[3] = {0.0f, 0.0f, 0.0f};
-        if (sky.sunDir[1] > 0.0f)
+        if (sky.sunUp)
             for (int i = 0; i < 3; ++i)
                 sunColor[i] = sky.lightColor[i];
         glUniform3fv(m_waterLoc.sunDir, 1, sky.sunDir);
@@ -3114,7 +3133,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
         for (int r = 0; r < 4; ++r)
             clip[r] = viewProj[r] * d[0] + viewProj[4 + r] * d[1] + viewProj[8 + r] * d[2] +
                       viewProj[12 + r] * d[3];
-        if (clip[3] > 0.0f && sky.sunDir[1] > 0.0f && !underwater)
+        if (clip[3] > 0.0f && sky.sunUp && !underwater)
         {
             const float u = clip[0] / clip[3] * 0.5f + 0.5f;
             const float v = clip[1] / clip[3] * 0.5f + 0.5f;

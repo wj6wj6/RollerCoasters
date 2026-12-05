@@ -260,6 +260,19 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     return mix(col, cloudCol, alpha);
 }
 
+// How far the night sky is out, from the sun's height: the moon's square
+// and glow come in as the sun's square sinks (when its light takes over);
+// the stars and the aurora only once the twilight has faded, about 18:30 to
+// 19:20 (they showed in the pink sky round the setting sun).
+float skyMoonUp(vec3 sunDir)
+{
+    return 1.0 - smoothstep(-0.16, -0.035, sunDir.y);
+}
+float skyStarsOut(vec3 sunDir)
+{
+    return 1.0 - smoothstep(-0.30, -0.10, sunDir.y);
+}
+
 // Aurora curtains in clear night skies: one or two folded sheets of light
 // hanging over the far side of the sky from the moon (+z), emerald at their
 // sharp lower edge, fading through teal into violet tips. Each view ray
@@ -344,10 +357,10 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * 0.45);
     col += sunGlow(dir, sunDir, sunColor, dusk);
 
-    float night = 1.0 - day;
     float cm = max(dot(dir, moonDir), 0.0);
-    col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * night;
-    col += skyAurora(dir, moonDir, time, night * night * (1.0 - overcast * 0.95) * (1.0 - dusk));
+    col += vec3(0.28, 0.38, 0.62) * (pow(cm, 90.0) * 0.45 + pow(cm, 12.0) * 0.12) * skyMoonUp(sunDir);
+    float stars = skyStarsOut(sunDir);
+    col += skyAurora(dir, moonDir, time, stars * stars * (1.0 - overcast * 0.95) * (1.0 - dusk));
 
     col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
                     overcast, cloudQuality);
