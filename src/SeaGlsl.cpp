@@ -1179,7 +1179,16 @@ bool takeOut(std::string &text, const std::string &keyword, std::vector<Declared
         const size_t bracket = d.name.find('[');
         if (bracket != std::string::npos)
         {
-            d.count = std::atoi(d.name.c_str() + bracket + 1);
+            // a number of elements, written as digits (no constant's name)
+            const std::string size = d.name.substr(bracket + 1);
+            const size_t digits = size.find_first_not_of("0123456789");
+            d.count = std::atoi(size.c_str());
+            if (digits == 0 || digits == std::string::npos || size.substr(digits) != "]" ||
+                d.count < 1)
+            {
+                error = "cannot read the array size in \"" + line + "\"";
+                return false;
+            }
             d.name.erase(bracket);
         }
         bool seen = false;
@@ -1369,6 +1378,11 @@ Port port(Program program)
         // Vulkan's window has y down the screen, OpenGL's up it: the same
         // quad, turned over once OpenGL's main() has placed it.
         const size_t main = vertex.rfind("void main()");
+        if (main == std::string::npos)
+        {
+            result.error = "the vertex shader has no \"void main()\" to turn over";
+            return result;
+        }
         vertex.replace(main, 11, "void glMain()");
         vertex += "\n// Vulkan's y runs down the window\nvoid main()\n{\n    glMain();\n"
                   "    gl_Position.y = -gl_Position.y;\n}\n";

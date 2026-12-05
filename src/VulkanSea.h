@@ -67,6 +67,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     struct ScenePass
     {
         int pass = VulkanSun::kScenePass; // or kReflectionPass
+        // the frame's first picture the drawers draw in (its counts start
+        // again): the reflection, or the scene when there is none (under
+        // the water)
+        bool first = true;
         float clip[16];   // world to the picture's clip space: OpenGL's rows, Vulkan's depth
         float glClip[16]; // the same as OpenGL has it, for Frustum
         VkExtent2D extent{};
@@ -139,6 +143,12 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_depthFormat;
     }
+    // The first uniform written by a name its block does not have, or with
+    // the wrong number of values (empty when there was none).
+    const std::string &uniformError() const
+    {
+        return m_uniformError;
+    }
 
   private:
     // One of SeaGlsl's programs on the card: its uniform block, layout,
@@ -169,10 +179,15 @@ class VulkanSea : public VulkanRenderer::Overlay
         VkExtent2D extent{};
     };
     // Writes a uniform of a program's block by name (in a set's buffer).
+    // A name the block does not have, or values that do not fit it, are
+    // written nowhere and noted in `error` (the first only).
     struct Block
     {
         const SeaGlsl::Port &port;
         unsigned char *to;
+        std::string &error;
+        // count: every float of it, an array's elements one after another
+        // (each on 16 bytes in the block, as std140 has them)
         void floats(const char *name, const float *values, int count) const;
         void number(const char *name, float value) const
         {
@@ -226,4 +241,6 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_prepared[VulkanRenderer::kMaxFramesInFlight] = {};
     int m_sceneDraws = 0;
     int m_seaQuads = 0;
+    bool m_firstScene = true; // no drawer has drawn yet this frame
+    std::string m_uniformError;
 };

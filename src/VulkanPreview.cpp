@@ -470,7 +470,7 @@ Result run(const Settings &settings)
         double titleAt = start;
         uint64_t titleFrames = 0;
         // sums over the title's half second, shown as averages
-        double gpuSum = 0.0, shadowSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
+        double gpuSum = 0.0, prepareSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
         int gpuCount = 0;
         int drawn = 0;
         double halfAt = start; // when the second half of `frames` began
@@ -640,7 +640,7 @@ Result run(const Settings &settings)
             if (frame.gpuMs >= 0.0)
             {
                 gpuSum += frame.gpuMs;
-                shadowSum += frame.shadowMs;
+                prepareSum += frame.prepareMs;
                 ++gpuCount;
             }
             if (settings.frames > 0)
@@ -705,24 +705,28 @@ Result run(const Settings &settings)
                                   window.parts.size(), window.travelled, window.arcs.totalLength());
                     stats.push_back(window.rideStatus.empty() ? line[5] : window.rideStatus);
                 }
-                char shadowGpu[24] = "gpu ?";
+                // the card's time before the scene (Info::prepareMs): the
+                // shadow maps, and with the sea its pictures too, so it is
+                // shown on the sea's line then
+                char prepareGpu[24] = "gpu ?";
                 if (gpuCount > 0)
-                    std::snprintf(shadowGpu, sizeof(shadowGpu), "gpu %.1f ms",
-                                  shadowSum / gpuCount);
+                    std::snprintf(prepareGpu, sizeof(prepareGpu), "gpu %.1f ms",
+                                  prepareSum / gpuCount);
                 if (window.sun.on())
                     std::snprintf(line[6], sizeof(line[6]),
-                                  "sun: %d shadow maps, %d draws in them, %s, the far one drawn "
+                                  "sun: %d shadow maps, %d draws in them%s%s, the far one drawn "
                                   "%d times%s",
-                                  window.sun.shadowPasses(), window.sun.shadowDraws(), shadowGpu,
-                                  window.sun.farMapsDrawn(),
+                                  window.sun.shadowPasses(), window.sun.shadowDraws(),
+                                  sea ? "" : ", ", sea ? "" : prepareGpu, window.sun.farMapsDrawn(),
                                   window.timePasses ? "" : " (time stopped)");
                 else
                     std::snprintf(line[6], sizeof(line[6]), "lighting: basic (fixed lights)");
                 stats.push_back(window.sunStatus.empty() ? line[6] : window.sunStatus);
                 if (sea)
                     std::snprintf(line[7], sizeof(line[7]),
-                                  "sea: %d quads, %d draws in its reflection and scene (HDR)",
-                                  window.sea.seaQuads(), window.sea.sceneDraws());
+                                  "sea: %d quads, %d draws in its reflection and scene (HDR), "
+                                  "with the shadow maps %s",
+                                  window.sea.seaQuads(), window.sea.sceneDraws(), prepareGpu);
                 else
                     std::snprintf(line[7], sizeof(line[7]), "water: %s",
                                   !window.water   ? "off"
@@ -737,7 +741,7 @@ Result run(const Settings &settings)
                 glfwSetWindowTitle(glfwWindow, title);
                 titleAt = now;
                 titleFrames = info.frames;
-                gpuSum = shadowSum = fenceSum = acquireSum = 0.0;
+                gpuSum = prepareSum = fenceSum = acquireSum = 0.0;
                 gpuCount = 0;
             }
         }

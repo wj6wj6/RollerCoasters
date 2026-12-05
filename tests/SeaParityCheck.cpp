@@ -320,6 +320,7 @@ struct VulkanRun
     VulkanRenderer::Info info;
     int sceneDraws = 0; // the drawers' draws in the sea's two pictures, the last frame
     int seaQuads = 0;
+    std::string uniformError; // VulkanSea::uniformError()
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -405,6 +406,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             }
             run.sceneDraws = sea.sceneDraws();
             run.seaQuads = sea.seaQuads();
+            run.uniformError = sea.uniformError();
         }
         sea.stop();
         ride.stop();
@@ -450,6 +452,68 @@ void checkOptics()
     }
     expect(true, "sun.frag has UnderwaterOptics.h's GLSL as it is");
 }
+// The uniform blocks SeaGlsl::port() lays out, against std140 worked out
+// again here, one member after another: a scalar on 4 bytes, vec2 on 8,
+// vec3 and vec4 on 16 (a float may follow a vec3 in its last 4 bytes), a
+// mat4 as four vec4, an array's elements each on 16. No card needed.
+void checkLayout()
+{
+    struct Rule
+    {
+        const char *type;
+        uint32_t align, size;
+    };
+    const Rule rules[] = {{"float", 4, 4},  {"int", 4, 4},    {"bool", 4, 4},  {"vec2", 8, 8},
+                          {"vec3", 16, 12}, {"vec4", 16, 16}, {"mat4", 16, 64}};
+    const SeaGlsl::Program programs[] = {SeaGlsl::Program::Sky, SeaGlsl::Program::Water,
+                                         SeaGlsl::Program::Tonemap};
+    const uint32_t sizes[] = {160, 784, 48}; // the blocks' sizes as the shaders have them
+    bool vec3ThenFloat = false, array = false;
+    for (int p = 0; p < 3; ++p)
+    {
+        const SeaGlsl::Port port = SeaGlsl::port(programs[p]);
+        std::string wrong = port.error;
+        uint32_t at = 0;
+        std::string last;
+        for (const SeaGlsl::Member &m : port.block)
+        {
+            const Rule *rule = nullptr;
+            for (const Rule &r : rules)
+                if (m.type == r.type)
+                    rule = &r;
+            if (!rule || m.count < 1)
+            {
+                wrong = m.name + ": no std140 rule for " + m.type;
+                break;
+            }
+            uint32_t align = rule->align, size = rule->size;
+            if (m.count > 1)
+            {
+                align = 16;
+                size = (size + 15u) / 16u * 16u * static_cast<uint32_t>(m.count);
+                array = true;
+            }
+            at = (at + align - 1u) / align * align;
+            if (m.offset != at)
+            {
+                wrong = m.name + " at " + std::to_string(m.offset) + ", std140 has " +
+                        std::to_string(at);
+                break;
+            }
+            vec3ThenFloat = vec3ThenFloat || (last == "vec3" && m.type == "float");
+            last = m.count > 1 ? std::string() : m.type;
+            at += size;
+        }
+        if (wrong.empty() && port.blockSize != sizes[p])
+            wrong = "the block is " + std::to_string(port.blockSize) + " bytes, not " +
+                    std::to_string(sizes[p]);
+        if (!wrong.empty())
+            std::printf("program %d: %s\n", p, wrong.c_str());
+        expect(wrong.empty(), "SeaGlsl::port() lays the uniforms out as std140 does");
+    }
+    expect(vec3ThenFloat && array,
+           "... with a float after a vec3 and an array among them (so both rules were tried)");
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -474,6 +538,7 @@ int main(int argc, char **argv)
 
     checkShaders(writeShaders);
     checkOptics();
+    checkLayout();
 
     const CTrack track = loopTrack();
     if (volkInitialize() != VK_SUCCESS)
@@ -514,7 +579,13 @@ int main(int argc, char **argv)
     if (run.info.validation)
         expect(run.info.validationErrors == 0, "the validation layer found no errors");
     if (vkDrew)
+    {
         expect(run.sceneDraws > 0 && run.seaQuads > 0, "the scene and the sea were drawn");
+        if (!run.uniformError.empty())
+            std::printf("uniform: %s\n", run.uniformError.c_str());
+        expect(run.uniformError.empty(),
+               "every uniform VulkanSea writes is in its block, with the right number of values");
+    }
 
     const int total = kWidth * kHeight;
     for (int shot = 0; shot < kShots; ++shot)

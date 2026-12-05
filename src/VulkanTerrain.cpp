@@ -441,8 +441,8 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
 int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
                                const VulkanSea::ScenePass &pass)
 {
-    if (pass.pass == VulkanSun::kReflectionPass)
-        m_drawCalls = 0; // the frame's first
+    if (pass.first)
+        m_drawCalls = 0; // the frame's first picture (no reflection under the water)
     if (!m_sun || !m_sun->on() || m_vertexBuffer == VK_NULL_HANDLE || m_layout == VK_NULL_HANDLE)
         return 0;
     if (pass.colorFormat != m_hdrFormat)

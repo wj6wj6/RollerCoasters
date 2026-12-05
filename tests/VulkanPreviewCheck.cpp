@@ -180,8 +180,8 @@ int main(int argc, char **argv)
     {
         VulkanPreview::Settings island;
         island.skyColor = testSky;
-        island.frames = 12; // counted once the island is on the card
-        island.resize = false;
+        island.frames = 12;   // counted once the island is on the card; after the 6th,
+        island.resize = true; // smaller: the sea's pictures are made again
         island.framesInFlight = 3;
         island.showInterface = false;
         island.captureFrame = 6;
@@ -210,6 +210,8 @@ int main(int argc, char **argv)
         expect(run.seaDrawn && run.seaError.empty() && run.seaQuads > 0 &&
                    run.seaDraws > run.terrainDraws / 2,
                "the sea was drawn, the island in its pictures (VulkanSea)");
+        expect(run.info.swapchainsMade >= 2 && run.seaDrawn,
+               "after the window was made smaller, the sea drew into pictures made again");
         if (checkValidation)
             expect(run.info.validationErrors == 0, "island: no validation errors");
         if (!run.captured.empty())

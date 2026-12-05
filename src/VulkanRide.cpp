@@ -424,8 +424,8 @@ void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 // camera (Vulkan's depth, OpenGL's rows: see VulkanSea).
 int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass)
 {
-    if (pass.pass == VulkanSun::kReflectionPass)
-        m_drawCalls = 0; // the frame's first
+    if (pass.first)
+        m_drawCalls = 0; // the frame's first picture (no reflection under the water)
     if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE || (!hasTrack() && m_parts.empty()))
         return 0;
     if (pass.colorFormat != m_hdrFormat)

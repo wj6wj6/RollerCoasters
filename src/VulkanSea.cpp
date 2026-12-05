@@ -107,18 +107,48 @@ VulkanSea::~VulkanSea()
     stop();
 }
 
+namespace
+{
+// The floats in one element of a uniform of this type (0: not floats).
+int floatsIn(const std::string &type)
+{
+    return type == "float"  ? 1
+           : type == "vec2" ? 2
+           : type == "vec3" ? 3
+           : type == "vec4" ? 4
+           : type == "mat4" ? 16
+                            : 0;
+}
+} // namespace
+
 void VulkanSea::Block::floats(const char *name, const float *values, int count) const
 {
     const SeaGlsl::Member *m = port.member(name);
-    if (m)
-        std::memcpy(to + m->offset, values, sizeof(float) * static_cast<size_t>(count));
+    const int each = m ? floatsIn(m->type) : 0;
+    if (!m || each == 0 || count != each * m->count)
+    {
+        if (error.empty())
+            error = std::string(name) +
+                    (m ? " is not " + std::to_string(count) + " floats" : " is not in the block");
+        return;
+    }
+    // an array's elements each on 16 bytes (std140), a single one as it is
+    const size_t bytes = sizeof(float) * static_cast<size_t>(each);
+    const size_t stride = m->count > 1 ? (bytes + 15) / 16 * 16 : bytes;
+    for (int i = 0; i < m->count; ++i)
+        std::memcpy(to + m->offset + stride * static_cast<size_t>(i), values + each * i, bytes);
 }
 
 void VulkanSea::Block::integer(const char *name, int value) const
 {
     const SeaGlsl::Member *m = port.member(name);
-    if (m)
-        std::memcpy(to + m->offset, &value, sizeof(value));
+    if (!m || (m->type != "int" && m->type != "bool") || m->count != 1)
+    {
+        if (error.empty())
+            error = std::string(name) + (m ? " is not one int" : " is not in the block");
+        return;
+    }
+    std::memcpy(to + m->offset, &value, sizeof(value));
 }
 
 bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &error)
@@ -562,7 +592,8 @@ void VulkanSea::fillUniforms(int frame)
         multiply(m_projection, copy == 0 ? m_mirrorView : m_view, viewProjection);
         if (!invert(viewProjection, inverse))
             identity(inverse);
-        const Block b{m_sky.port, m_sky.sets[static_cast<size_t>(frame * 2 + copy)].mapped};
+        const Block b{m_sky.port, m_sky.sets[static_cast<size_t>(frame * 2 + copy)].mapped,
+                      m_uniformError};
         b.floats("uInvViewProj", inverse, 16);
         b.floats("uSunDir", sky.sunDir, 3);
         b.floats("uMoonDir", sky.moonDir, 3);
@@ -590,7 +621,8 @@ void VulkanSea::fillUniforms(int frame)
         float shallow[3] = {0.0f, 0.0f, 0.0f}, deep[3] = {0.0f, 0.0f, 0.0f};
         if (m_underwater)
             SeaPlan::waterColours(m_waterLevel, m_eye, sky, shallow, deep);
-        const Block b{m_water.port, m_water.sets[static_cast<size_t>(frame)].mapped};
+        const Block b{m_water.port, m_water.sets[static_cast<size_t>(frame)].mapped,
+                      m_uniformError};
         b.floats("glProjectionMatrix", vulkanProjection, 16);
         b.floats("glModelViewMatrix", m_view, 16);
         b.integer("uWaveModel", 0); // Gerstner: the others are step 8b
@@ -603,7 +635,7 @@ void VulkanSea::fillUniforms(int frame)
         b.floats("uLightMatrix", plan.fine.matrix, 16);
         b.floats("uView", m_view, 16);
         b.integer("uShadowsOn", m_sun->shadowPasses() > 0 ? 1 : 0);
-        b.number("uShadowTexel", 1.0f / 2048.0f);
+        b.number("uShadowTexel", plan.fine.texel); // (OpenGL's: 1 / 2048, the same)
         b.floats("uScreen", screen, 2);
         b.floats("uCamPos", m_eye, 3);
         b.floats("uLightDir", sky.lightDir, 3);
@@ -622,7 +654,8 @@ void VulkanSea::fillUniforms(int frame)
 
     {
         const float none[3] = {0.0f, 0.0f, 0.0f};
-        const Block b{m_tonemap.port, m_tonemap.sets[static_cast<size_t>(frame)].mapped};
+        const Block b{m_tonemap.port, m_tonemap.sets[static_cast<size_t>(frame)].mapped,
+                      m_uniformError};
         b.integer("uBloomOn", 0); // bloom and god rays: step 9
         b.floats("uRayColor", none, 3);
         b.number("uExposure", SeaPlan::exposure(sky, m_underwater));
@@ -634,6 +667,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
 {
     m_prepared[frame] = false;
     m_sceneDraws = 0;
+    m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
         return false;
     const VkExtent2D extent = m_renderer->extent();
@@ -838,6 +872,8 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
         scene.extent = target.extent;
         scene.colorFormat = kHdrFormat;
         scene.depthFormat = m_depthFormat;
+        scene.first = m_firstScene;
+        m_firstScene = false;
         for (Drawer *drawer : m_drawers)
             if (drawer)
                 m_sceneDraws += drawer->recordScene(commands, frame, scene);
