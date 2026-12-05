@@ -169,6 +169,12 @@ class VulkanRenderer
     {
         return m_depthFormat;
     }
+    // The swapchain's size (0 x 0 before it is made): what the next frame
+    // is drawn at, for an overlay's own pictures (step 8a, VulkanSea).
+    VkExtent2D extent() const
+    {
+        return m_extent;
+    }
     void waitIdle() const;
     // Memory of a type in `typeBits` (from vkGet*MemoryRequirements) with
     // these properties, bound to a new buffer.

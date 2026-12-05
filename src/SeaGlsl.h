@@ -7,20 +7,24 @@
                   string a part).
 
                   Step 8 of the move to Vulkan (docs/adr/0022): Vulkan
-                  draws the same sky and sea. Its shaders
-                  (src/shaders/sky.frag, sea.vert, sea.frag, tonemap.frag)
-                  are made from these strings by SeaGlsl::vulkan(): each
-                  part as it is, only what GLSL 4.50 for Vulkan spells
-                  differently changed (the uniforms in blocks with set and
-                  binding numbers, varyings with locations, texture2D() as
-                  texture(), gl_FragColor as an output of its own). So
-                  there is one sea, and SeaParityCheck fails when a
-                  shader file no longer is what the strings make.
+                  draws the same sky and sea. Its shaders (src/shaders/
+                  seaQuad.vert, sky.frag, sea.vert, sea.frag,
+                  tonemap.vert, tonemap.frag) are made from these strings
+                  by SeaGlsl::port(): each part as it is, only what GLSL
+                  4.50 for Vulkan spells differently changed (the
+                  uniforms in one block with a set and binding, the
+                  samplers with bindings of their own, varyings with
+                  locations, texture2D() as texture(), gl_FragColor as an
+                  output of its own). So there is one sea, and
+                  SeaParityCheck fails when a shader file no longer is
+                  what the strings make.
 
 *************************************************************************/
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace SeaGlsl
 {
@@ -41,4 +45,60 @@ extern const char *const kWaterFragment;
 extern const char *const kWaterFragmentTail;
 // The last pass: ACES tone mapping, gamma, the grade and the vignette.
 extern const char *const kCompositeFragment;
+
+// ---------------------------------------------------------------------
+// The Vulkan versions (step 8a)
+// ---------------------------------------------------------------------
+
+// The programs Vulkan draws with: the sky, the sea's surface, and the last
+// pass (in Vulkan it draws into the window, whose y runs down: its vertex
+// shader turns the quad over, so the picture is the right way up).
+enum class Program
+{
+    Sky,
+    Water,
+    Tonemap
+};
+
+// A uniform, as it lies in the block: its GLSL type, name, how many (1
+// unless an array) and where it starts, in bytes (std140).
+struct Member
+{
+    std::string type, name;
+    int count = 1;
+    uint32_t offset = 0;
+};
+
+// One program made over for Vulkan.
+struct Port
+{
+    std::string vertex, fragment; // GLSL 4.50, ready for glslangValidator
+    // Set 0, binding 0, std140: every uniform that is not a sampler, both
+    // stages' in one block (OpenGL's gl_ProjectionMatrix and
+    // gl_ModelViewMatrix as glProjectionMatrix and glModelViewMatrix).
+    std::vector<Member> block;
+    uint32_t blockSize = 0;
+    // Set 0, bindings 1, 2, ...: the samplers (type and name), in this order.
+    struct Sampler
+    {
+        std::string type, name;
+    };
+    std::vector<Sampler> samplers;
+    std::string error; // what could not be read; empty when all went well
+
+    // The member called `name`, or nullptr.
+    const Member *member(const std::string &name) const;
+};
+
+// The program's parts in the order PostEffects pastes them, made over.
+Port port(Program program);
+
+// The shader files: where each lies (from the repository's root) and what
+// it holds, for SeaParityCheck to compare and --write-shaders to write.
+struct ShaderFile
+{
+    const char *path;
+    std::string text;
+};
+std::vector<ShaderFile> shaderFiles();
 } // namespace SeaGlsl

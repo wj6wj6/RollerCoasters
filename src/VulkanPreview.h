@@ -29,10 +29,17 @@
                   L (or the Lighting button) back to Basic, the fixed
                   lights; P (Time Passes) stops the day.
 
+                  Step 8a: World > Water (VulkanSea), as OpenGL draws it
+                  with Lighting on: the sky, the sea mirroring the island
+                  and showing what is under it, all in HDR, tone mapped
+                  into the window; W (or the Water button) turns it off.
+                  It needs Lighting: Sun.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
-                  T the camera; R the ride; L the lighting; P the time. Esc goes
+                  T the camera; R the ride; L the lighting; P the time; W
+                  the water. Esc goes
                   back to OpenGL (in the same run); closing the window ends
                   the program.
 
@@ -77,6 +84,7 @@ struct Settings
     bool trainCamera = false;  // start riding the train rather than circling
     bool sun = true;           // Lighting: Sun, with shadows (step 7); false: Basic
     bool timePasses = true;    // the day goes on (P stops it)
+    bool water = true;         // World > Water: the sea (step 8a; W), needs `sun`
     // More than 0: draw this many frames, the second half after making the
     // window smaller (so the swapchain is made again) unless resize is off,
     // then end: --doctor and the checks. 0: until the window is closed or Esc.
@@ -111,6 +119,10 @@ struct Result
     int farMapsDrawn = 0;         // the coarse map, over the whole run
     bool coarseMap = true;        // there is one (not when the card ran short of memory)
     std::string sunError;         // why there is no sun, if there is none
+    bool seaDrawn = false;        // the last frame had the sea (VulkanSea)
+    int seaDraws = 0;             // ... with this many draws into its two pictures
+    int seaQuads = 0;             // ... and this many quads of sea
+    std::string seaError;         // why there is no sea, if there is none
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

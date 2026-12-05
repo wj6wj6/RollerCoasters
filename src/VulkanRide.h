@@ -41,12 +41,15 @@
 #include "TrainModel.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
+#include "VulkanSea.h"
 #include "VulkanSun.h"
 
 #include <string>
 #include <vector>
 
-class VulkanRide : public VulkanRenderer::Overlay, public VulkanSun::Caster
+class VulkanRide : public VulkanRenderer::Overlay,
+                   public VulkanSun::Caster,
+                   public VulkanSea::Drawer
 {
   public:
     VulkanRide() = default;
@@ -75,6 +78,8 @@ class VulkanRide : public VulkanRenderer::Overlay, public VulkanSun::Caster
     // The track's and the train's depth into one of the sun's shadow maps.
     int recordShadow(VkCommandBuffer commands, int frame,
                      const VulkanSun::ShadowPass &pass) override;
+    // Step 8a: the track and the train into one of the sea's pictures.
+    int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -89,6 +94,11 @@ class VulkanRide : public VulkanRenderer::Overlay, public VulkanSun::Caster
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
     bool makeShadowPipeline(std::string &error);
+    // the sun's pipeline again, for the sea's HDR pictures
+    bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
+    // The track and the train, with this frame's and pass's sets bound.
+    void draw(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
+              VkExtent2D extent);
     bool makeTrain(std::string &error);
     void dropTrack();
 
@@ -130,8 +140,11 @@ class VulkanRide : public VulkanRenderer::Overlay, public VulkanSun::Caster
     VkPipeline m_pipeline = VK_NULL_HANDLE;       // the fixed lights (models.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (modelsSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowModels.vert)
+    VkPipeline m_hdrPipeline = VK_NULL_HANDLE;    // the sun's, into the sea's pictures
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
-    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight];
+    VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
+    // for each frame in flight, one for each pass (VulkanSun::Pass)
+    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     VulkanSun *m_sun = nullptr;
 
     // the track: its vertices and triangles, wood first

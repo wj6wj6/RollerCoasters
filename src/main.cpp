@@ -209,6 +209,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                            (run.coarseMap
                                 ? "the far one drawn " + std::to_string(run.farMapsDrawn) + " times"
                                 : std::string("no far one (out of memory)"))});
+        if (drew)
+            checks.push_back({"vulkan sea", run.seaDrawn && run.seaError.empty(),
+                              !run.seaError.empty() ? run.seaError
+                              : run.seaDrawn ? std::to_string(run.seaQuads) + " quads, " +
+                                                   std::to_string(run.seaDraws) +
+                                                   " draws into its reflection and scene (HDR)"
+                                             : std::string("not drawn (it needs the sun)")});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew)

@@ -19,6 +19,9 @@
 // Step 7: the island's run is lit by the sun (VulkanSun, the preview's default), with its
 // shadow maps drawn before each frame; the ride's run is Lighting: Basic, with none drawn.
 // SunParityCheck compares the sunlight with OpenGL's.
+// Step 8a: the island's run has the sea too (VulkanSea, World > Water, the preview's default
+// with the sun): drawn into its HDR pictures and tone mapped into the window, the sea on the
+// frame read back round the island. SeaParityCheck compares it with OpenGL's.
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -114,12 +117,13 @@ int main(int argc, char **argv)
         const uint32_t w = result.capturedWidth, h = result.capturedHeight;
         expect(result.captured.size() == size_t(w) * h * 4, "frame 5 was read back whole");
         // The "Back to OpenGL" button's face is slate grey, not sky: the
-        // pixel in its middle. VulkanPreview's layOut() puts it centred, 18
-        // GUI units above the bottom (20 high, 8 from the edge), at the
-        // GUI scale the window's size picks.
+        // pixel in its middle. VulkanPreview's layOut() puts it right of
+        // the middle (2 GUI units, then 150 wide), 18 above the bottom (20
+        // high, 8 from the edge), at the GUI scale the window's size picks.
         const int scale = ui::Gui::autoScale(static_cast<int>(w), static_cast<int>(h));
         const size_t row = size_t(int(h) / scale - 18) * size_t(scale);
-        const size_t middle = row * w + w / 2;
+        const size_t column = size_t(int(w) / scale / 2 + 2 + 75) * size_t(scale);
+        const size_t middle = row * w + column;
         const unsigned char *p = &result.captured[middle * 4];
         std::printf("frame 5 is %ux%u; at the bottom button %d %d %d\n", w, h, p[0], p[1], p[2]);
         // grey (red, green and blue close), where the test's sky is clearly blue
@@ -199,27 +203,34 @@ int main(int argc, char **argv)
         expect(run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 && run.shadowDraws > 0 &&
                    run.farMapsDrawn >= 1,
                "lit by the sun, with its shadow maps drawn first (VulkanSun)");
+        // Step 8a: and the sea round it (with the sun, the preview's default).
+        std::printf("sea: %s, %d quads, %d draws into its reflection and scene%s%s\n",
+                    run.seaDrawn ? "on" : "off", run.seaQuads, run.seaDraws,
+                    run.seaError.empty() ? "" : ", ", run.seaError.c_str());
+        expect(run.seaDrawn && run.seaError.empty() && run.seaQuads > 0 &&
+                   run.seaDraws > run.terrainDraws / 2,
+               "the sea was drawn, the island in its pictures (VulkanSea)");
         if (checkValidation)
             expect(run.info.validationErrors == 0, "island: no validation errors");
         if (!run.captured.empty())
         {
-            // The camera looks down at the island's middle: most of the
-            // lower half is blocks, not the sky (there is no water yet, so
-            // the sea is sky too). The top left corner is sky.
+            // The camera looks down at the island's middle, the sea all
+            // round it: most of the lower half is the sea's deep blue, the
+            // rest the island's blocks.
             const uint32_t w = run.capturedWidth, h = run.capturedHeight;
-            const unsigned char *sky = &run.captured[0];
-            size_t land = 0, total = 0;
+            size_t sea = 0, total = 0;
             for (uint32_t y = h / 2; y < h; ++y)
                 for (uint32_t x = 0; x < w; ++x, ++total)
                 {
                     const unsigned char *p = &run.captured[(size_t(y) * w + x) * 4];
-                    land += std::abs(p[0] - sky[0]) + std::abs(p[1] - sky[1]) +
-                                std::abs(p[2] - sky[2]) >
-                            30;
+                    sea += p[2] > p[0] + 40 && p[2] >= p[1];
                 }
-            std::printf("island frame %ux%u: %.0f%% of the lower half is not sky\n", w, h,
+            const size_t land = total - sea;
+            std::printf("island frame %ux%u: %.0f%% of the lower half is sea, %.0f%% island\n", w,
+                        h, 100.0 * double(sea) / double(total),
                         100.0 * double(land) / double(total));
-            expect(land * 8 >= total, "the island fills an eighth of the lower half or more");
+            expect(sea * 4 >= total, "the sea fills a quarter of the lower half or more");
+            expect(land * 16 >= total, "the island a sixteenth or more");
             if (!saveIsland.empty())
             {
                 std::ofstream file(saveIsland, std::ios::binary);

@@ -72,4 +72,6 @@ check(TerrainParityCheck TIMEOUT 120 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 check(RideParityCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 7: Lighting on (the sun, the shadow maps) drawn by OpenGL and by Vulkan, compared.
 check(SunParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+# Step 8a: the sky and the sea (HDR, reflection, refraction, tone mapping) drawn by OpenGL
+# and by Vulkan, compared; and the six shader files SeaGlsl::port() makes from OpenGL's GLSL.
 check(SeaParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})

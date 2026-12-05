@@ -7,6 +7,15 @@
 *************************************************************************/
 #include "SeaGlsl.h"
 
+#include "LandWaterMotion.h"
+#include "SkyHorizon.h"
+#include "UnderwaterOptics.h"
+#include "WaterSurface.h"
+
+#include <cctype>
+#include <cstdlib>
+#include <sstream>
+
 namespace SeaGlsl
 {
 // ---------------------------------------------------------------------
@@ -1099,4 +1108,285 @@ void main()
     gl_FragColor = vec4(c, 1.0);
 }
 )GLSL";
+// ---------------------------------------------------------------------
+// The Vulkan versions
+// ---------------------------------------------------------------------
+
+namespace
+{
+bool wordChar(char c)
+{
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+
+// `text` with every whole word `from` (not part of a longer name) made `to`.
+std::string replaceWord(const std::string &text, const std::string &from, const std::string &to)
+{
+    std::string out;
+    size_t at = 0;
+    for (;;)
+    {
+        const size_t found = text.find(from, at);
+        if (found == std::string::npos)
+        {
+            out.append(text, at, std::string::npos);
+            return out;
+        }
+        const size_t end = found + from.size();
+        const bool inWord =
+            (found > 0 && wordChar(text[found - 1])) || (end < text.size() && wordChar(text[end]));
+        out.append(text, at, found - at);
+        out += inWord ? from : to;
+        at = end;
+    }
+}
+
+struct Declared
+{
+    std::string type, name;
+    int count = 1;
+};
+
+// Takes the `keyword` declarations (uniform or varying) out of `text`, each
+// one a line of its own ("uniform vec3 uSunDir; // a comment"), adding the
+// ones not seen before to `list`. False, with `error`, for one in another
+// form, or declared twice differently.
+bool takeOut(std::string &text, const std::string &keyword, std::vector<Declared> &list,
+             std::string &error)
+{
+    std::istringstream in(text);
+    std::string line, out;
+    const std::string start = keyword + " ";
+    while (std::getline(in, line))
+    {
+        const size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line.compare(first, start.size(), start) != 0)
+        {
+            out += line;
+            out += '\n';
+            continue;
+        }
+        const std::string rest = line.substr(first + start.size());
+        const size_t semicolon = rest.find(';');
+        Declared d;
+        std::string more;
+        std::istringstream words(rest.substr(0, semicolon));
+        if (semicolon == std::string::npos || !(words >> d.type >> d.name) || (words >> more))
+        {
+            error = "cannot read \"" + line + "\"";
+            return false;
+        }
+        const size_t bracket = d.name.find('[');
+        if (bracket != std::string::npos)
+        {
+            d.count = std::atoi(d.name.c_str() + bracket + 1);
+            d.name.erase(bracket);
+        }
+        bool seen = false;
+        for (const Declared &e : list)
+            if (e.name == d.name)
+            {
+                seen = true;
+                if (e.type != d.type || e.count != d.count)
+                {
+                    error = d.name + " is declared twice, differently";
+                    return false;
+                }
+            }
+        if (!seen)
+            list.push_back(d);
+    }
+    text = out;
+    return true;
+}
+
+// std140: where a uniform of this type starts (a multiple of this) and
+// how many bytes it takes. An array's elements each start on 16 bytes.
+bool std140(const Declared &d, uint32_t &align, uint32_t &size)
+{
+    static const struct
+    {
+        const char *type;
+        uint32_t align, size;
+    } kTypes[] = {{"float", 4, 4},  {"int", 4, 4},    {"bool", 4, 4},  {"vec2", 8, 8},
+                  {"vec3", 16, 12}, {"vec4", 16, 16}, {"mat4", 16, 64}};
+    for (const auto &t : kTypes)
+        if (d.type == t.type)
+        {
+            align = t.align;
+            size = t.size;
+            if (d.count > 1)
+            {
+                const uint32_t stride = (size + 15u) / 16u * 16u;
+                align = 16;
+                size = stride * static_cast<uint32_t>(d.count);
+            }
+            return true;
+        }
+    return false;
+}
+
+// What OpenGL's GLSL 1.20 and Vulkan's GLSL 4.50 spell differently.
+// The sea's vertices have no texture coordinates and no normal (the finer
+// mesh and the water on land, which use them, come in steps 8b and 8c):
+// those read as constants.
+const char *const kRenames[][2] = {
+    {"texture2DLod", "textureLod"},
+    {"texture3DLod", "textureLod"},
+    {"texture2D", "texture"},
+    {"texture3D", "texture"},
+    {"shadow2D", "texture"}, // one float: its .r is still that float
+    {"gl_FragColor", "glFragColor"},
+    {"gl_Vertex", "glVertex"},
+    {"gl_ProjectionMatrix", "glProjectionMatrix"},
+    {"gl_ModelViewMatrix", "glModelViewMatrix"},
+    {"gl_MultiTexCoord0", "vec4(0.0)"},
+    {"gl_MultiTexCoord1", "vec4(0.0, 0.0, 0.0, 1.0)"},
+    {"gl_Normal", "vec3(0.0, 1.0, 0.0)"},
+};
+
+std::string joined(const std::vector<const char *> &parts)
+{
+    std::string text;
+    for (const char *part : parts)
+        text += part;
+    return text;
+}
+
+const char *const kNote =
+    "// Made by SeaGlsl::port() (src/SeaGlsl.cpp) from OpenGL's GLSL for\n"
+    "// PostEffects: do not edit. Change the GLSL there, then run\n"
+    "// SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.\n";
+} // namespace
+
+const Member *Port::member(const std::string &name) const
+{
+    for (const Member &m : block)
+        if (m.name == name)
+            return &m;
+    return nullptr;
+}
+
+Port port(Program program)
+{
+    std::vector<const char *> vertexParts, fragmentParts;
+    bool flip = false;
+    switch (program)
+    {
+    case Program::Sky:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kNoise, kSkyHorizonGlsl, kSkyFragment};
+        break;
+    case Program::Water:
+        vertexParts = {kNoise,         kOceanWavesGlsl,         kLandWaterMotionGlsl,
+                       kCoastWaveGlsl, kWaterSurfaceVertexGlsl, kWaterVertex};
+        fragmentParts = {kNoise,
+                         kOceanWavesGlsl,
+                         kSsrGlsl,
+                         kCoastWaveGlsl,
+                         kSkyHorizonGlsl,
+                         kWaterHelpers,
+                         kWaterSurfaceFragmentGlsl,
+                         kWaterFragment,
+                         kWaterFragmentTail};
+        break;
+    case Program::Tonemap:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kCompositeFragment};
+        flip = true;
+        break;
+    }
+    Port result;
+    std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
+    std::vector<Declared> uniforms, varyings;
+    if (!takeOut(vertex, "uniform", uniforms, result.error) ||
+        !takeOut(fragment, "uniform", uniforms, result.error) ||
+        !takeOut(vertex, "varying", varyings, result.error) ||
+        !takeOut(fragment, "varying", varyings, result.error))
+        return result;
+    for (const auto &rename : kRenames)
+    {
+        vertex = replaceWord(vertex, rename[0], rename[1]);
+        fragment = replaceWord(fragment, rename[0], rename[1]);
+    }
+
+    // The block: OpenGL's matrices first (when the vertex shader uses
+    // them), then the uniforms in the order they come.
+    std::vector<Declared> block;
+    for (const char *matrix : {"glProjectionMatrix", "glModelViewMatrix"})
+        if (replaceWord(vertex, matrix, "") != vertex)
+            block.push_back({"mat4", matrix, 1});
+    for (const Declared &u : uniforms)
+        if (u.type.compare(0, 7, "sampler") == 0)
+            result.samplers.push_back({u.type, u.name});
+        else
+            block.push_back(u);
+    uint32_t at = 0;
+    for (const Declared &d : block)
+    {
+        uint32_t align = 0, size = 0;
+        if (!std140(d, align, size))
+        {
+            result.error = "no std140 rule for " + d.type;
+            return result;
+        }
+        at = (at + align - 1) / align * align;
+        Member m;
+        m.type = d.type;
+        m.name = d.name;
+        m.count = d.count;
+        m.offset = at;
+        result.block.push_back(m);
+        at += size;
+    }
+    result.blockSize = (at + 15u) / 16u * 16u;
+
+    std::string head = "#version 450\n";
+    head += kNote;
+    if (!block.empty())
+    {
+        head += "layout(set = 0, binding = 0, std140) uniform SeaData\n{\n";
+        for (const Declared &d : block)
+            head += "    " + d.type + " " + d.name +
+                    (d.count > 1 ? "[" + std::to_string(d.count) + "]" : std::string()) + ";\n";
+        head += "};\n";
+    }
+    for (size_t i = 0; i < result.samplers.size(); ++i)
+        head += "layout(set = 0, binding = " + std::to_string(i + 1) + ") uniform " +
+                result.samplers[i].type + " " + result.samplers[i].name + ";\n";
+    std::string vertexHead = head, fragmentHead = head;
+    if (replaceWord(vertex, "glVertex", "") != vertex)
+        vertexHead += "layout(location = 0) in vec4 glVertex;\n";
+    for (size_t i = 0; i < varyings.size(); ++i)
+    {
+        const std::string location = "layout(location = " + std::to_string(i) + ") ";
+        vertexHead += location + "out " + varyings[i].type + " " + varyings[i].name + ";\n";
+        fragmentHead += location + "in " + varyings[i].type + " " + varyings[i].name + ";\n";
+    }
+    fragmentHead += "layout(location = 0) out vec4 glFragColor;\n";
+    if (flip)
+    {
+        // Vulkan's window has y down the screen, OpenGL's up it: the same
+        // quad, turned over once OpenGL's main() has placed it.
+        const size_t main = vertex.rfind("void main()");
+        vertex.replace(main, 11, "void glMain()");
+        vertex += "\n// Vulkan's y runs down the window\nvoid main()\n{\n    glMain();\n"
+                  "    gl_Position.y = -gl_Position.y;\n}\n";
+    }
+    result.vertex = vertexHead + vertex;
+    result.fragment = fragmentHead + fragment;
+    return result;
+}
+
+std::vector<ShaderFile> shaderFiles()
+{
+    const Port sky = port(Program::Sky), water = port(Program::Water),
+               tonemap = port(Program::Tonemap);
+    return {{"src/shaders/seaQuad.vert", sky.vertex},
+            {"src/shaders/sky.frag", sky.fragment},
+            {"src/shaders/sea.vert", water.vertex},
+            {"src/shaders/sea.frag", water.fragment},
+            {"src/shaders/tonemap.vert", tonemap.vertex},
+            {"src/shaders/tonemap.frag", tonemap.fragment}};
+}
 } // namespace SeaGlsl
