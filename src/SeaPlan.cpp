@@ -143,9 +143,21 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
     const float deepDay[3] = {0.003f, 0.036f, 0.135f};
     const float absorb[3] = {0.020f, 0.0070f, 0.0045f};
     const float light = (0.06f + 0.94f * sky.day) * (1.0f - 0.35f * sky.overcast);
+    // Near sunrise and sunset the water takes on the colour of the light
+    // coming into it: a greener, golden turquoise instead of the noon blue.
+    // Only while the sun is the light, faded in with it: at the moment the
+    // light passes from the sun to the moon it is black for an instant, and
+    // the water went half as bright and then jumped to blue.
+    const float *c = sky.lightColor;
+    const float lum = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+    const float sunUp = sky.sunDir[1] > -0.02f && lum > 1e-3f ? 1.0f : 0.0f;
+    // (from where sunUp starts, so it starts from no tint at all)
+    const float rise = fminf(fmaxf((sky.sunDir[1] + 0.02f) / 0.05f, 0.0f), 1.0f);
+    const float tint = 0.5f * sky.dusk * sunUp * rise * rise * (3.0f - 2.0f * rise);
     for (int i = 0; i < 3; ++i)
     {
-        const float fade = light * expf(-absorb[i] * depth * 0.5f);
+        const float hue = 1.0f + (sunUp > 0.0f ? c[i] / lum - 1.0f : 0.0f) * tint;
+        const float fade = light * hue * expf(-absorb[i] * depth * 0.5f);
         shallow[i] = shallowDay[i] * fade;
         deep[i] = deepDay[i] * fade;
     }

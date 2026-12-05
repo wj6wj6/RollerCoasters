@@ -8,6 +8,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     vec3 uRayColor;
     float uExposure;
     float uVibrance;
+    float uUnder;
 };
 layout(set = 0, binding = 1) uniform sampler2D uScene;
 layout(set = 0, binding = 2) uniform sampler2D uBloom;

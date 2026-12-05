@@ -489,6 +489,156 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
     gerstnerGradHessian(normalize(vec2(0.76, 0.65)), 4.9, 0.034 * gB, 4.9, wp, t, shortest, grad,
                         hess);
 }
+
+float waveHash(float i, float s)
+{
+    return fract(sin(i * 12.9898 + s * 78.233) * 43758.5453);
+}
+
+// The shorter waves on the open sea, on top of the swells: twenty of them,
+// each about 1.2 times shorter than the last (with a little jitter, so no
+// two line up), sharp-crested, each pushing the shorter ones along. The
+// longer ones run with the wind; the shorter they are the wider they
+// spread, as wind chop does, their headings stepped evenly across that
+// spread so no run of them lines up. Each rises and falls in its own slowly
+// drifting groups, and a slow warp bends the crests, so the sea has
+// rougher and calmer patches and never repeats (twelve waves of one
+// steady ratio, spread evenly round the compass, tiled into a lattice).
+// About two in five run back against the rest (see oceanDetailWay()).
+// Their slope falls off about x0.89 per wave: strong into the finest
+// ripples, the surface shattered the sun into white flecks.
+// dist fades the finest ones out far away (they would shimmer); waves
+// shorter than `shortest` are left out (the caustics deep down, which the
+// finest ones cannot focus). The water's surface and the caustics on the
+// sea bed both use these, so the light below comes from the waves above.
+// (The bends change over minutes: changing in half a minute, as the
+// swells' warp does, they carried every short wave sideways at up to a
+// unit a second, the whole caustic net with them.)
+vec2 oceanDetailWarp(vec2 p, float t)
+{
+    return p + vec2(sin(p.y * 0.023 + t * 0.021) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.016) * 2.4,
+                    cos(p.x * 0.021 - t * 0.019) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.014) * 2.4);
+}
+
+// Heading of wave i. (golden-ratio steps with a little jitter: random
+// headings bunched up and drew the caustics into parallel streaks)
+vec2 oceanDetailDir(float fi)
+{
+    float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
+    float angle = 0.4 + (0.6 + 1.8 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
+    return vec2(cos(angle), sin(angle));
+}
+
+// The wave set's numbers, shared by oceanDetailSlope() and
+// oceanDetailSlope3() so the surface and the caustics stay the same waves.
+const float kDetailFreq0 = 0.72; // the longest wave's frequency
+const float kDetailAmp0 = 0.13;  // and its slope
+const float kDetailAmpStep = 0.89;
+const float kDetailPush = 0.55; // how far each wave pushes the shorter ones
+
+float oceanDetailSpeed(float freq)
+{
+    return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+}
+
+// Which way wave i runs: 1 with the wind, -1 back against it, for waves
+// 1, 3, 6, 8, 9, 11, ... (about two in five, spread through the set; a
+// still frame looks the same either way). With all of them running within
+// 65 degrees of the wind at much the same speed, the caustic net they draw
+// slid downwind as one sheet, like a texture scrolled across the sand;
+// crossing each other, they keep re-forming the net as it drifts.
+float oceanDetailWay(float fi)
+{
+    return fract(fi * 0.6180339 + 0.45) < 0.4 ? -1.0 : 1.0;
+}
+
+// The next, shorter wave's frequency: about 1.2 times, with a little jitter.
+float oceanDetailNextFreq(float freq, float fi)
+{
+    return freq * 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
+}
+
+// How high wave i runs at p: 0.35 in its calm stretches, 1.35 in its groups.
+float oceanDetailGroup(vec2 p, vec2 dir, vec2 phase, float t)
+{
+    vec2 across = vec2(-dir.y, dir.x);
+    return 0.35 + 0.5 + 0.5 * sin(dot(p, across) * 0.031 + phase.x - t * 0.1) *
+                             sin(dot(p, dir) * 0.019 + phase.y + t * 0.07);
+}
+
+vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
+{
+    vec2 q = oceanDetailWarp(p, t);
+    vec2 g = vec2(0.0);
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
+    for (int i = 0; i < 20; ++i) {
+        float fi = float(i);
+        float len = 6.2831853 / freq;
+        float lod = (1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14)) *
+                    clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = oceanDetailDir(fi);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
+        float x = dot(dir, q) * freq - t * speed + waveHash(fi, 2.0) * 6.2831853;
+        float slope1d = exp(sin(x) - 1.0) * cos(x);
+        // each wave pushes the shorter ones along: sharper chop
+        q -= dir * (slope1d * (kDetailPush / freq));
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        g += dir * (slope1d * amp * lod * oceanDetailGroup(p, dir, phase, t));
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
+    }
+    return g;
+}
+
+// The same waves (close by, dist 0) at p and a little way e along x and z,
+// for the caustics' curvature: one pass over the waves for all three
+// points, each wave's heading, speed and phase worked out once.
+void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, out vec2 gx,
+                       out vec2 gz)
+{
+    vec2 px = p + vec2(e, 0.0);
+    vec2 pz = p + vec2(0.0, e);
+    vec2 q0 = oceanDetailWarp(p, t);
+    vec2 qx = oceanDetailWarp(px, t);
+    vec2 qz = oceanDetailWarp(pz, t);
+    g0 = vec2(0.0);
+    gx = vec2(0.0);
+    gz = vec2(0.0);
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
+    for (int i = 0; i < 20; ++i) {
+        float fi = float(i);
+        float len = 6.2831853 / freq;
+        float lod = clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = oceanDetailDir(fi);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
+        float ph = waveHash(fi, 2.0) * 6.2831853 - t * speed;
+        float x0 = dot(dir, q0) * freq + ph;
+        float xx = dot(dir, qx) * freq + ph;
+        float xz = dot(dir, qz) * freq + ph;
+        float s0 = exp(sin(x0) - 1.0) * cos(x0);
+        float sx = exp(sin(xx) - 1.0) * cos(xx);
+        float sz = exp(sin(xz) - 1.0) * cos(xz);
+        float push = kDetailPush / freq;
+        q0 -= dir * (s0 * push);
+        qx -= dir * (sx * push);
+        qz -= dir * (sz * push);
+        // (the groups are a few hundred units long: the same at all three
+        // points, e apart)
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        vec2 a = dir * (amp * lod * oceanDetailGroup(p, dir, phase, t));
+        g0 += a * s0;
+        gx += a * sx;
+        gz += a * sz;
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
+    }
+}
 // Sunlight lost per world unit of depth (red, green, blue).
 const vec3 kWaterAbsorb = vec3(0.020, 0.0070, 0.0045);
 // Light lost per world unit along the line of sight.
@@ -516,105 +666,89 @@ float opticsValueNoise(vec2 p)
                mix(opticsHash12(i + vec2(0.0, 1.0)), opticsHash12(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
-// Analytic gradient and C2-continuous 2x2 Hessian (Hxx, Hyy, Hxy) of quintic
-// value noise: second derivative vanishes at cell edges so Jacobian caustics
-// show zero lattice seams.
-void quinticNoiseGH(vec2 p, out vec2 grad, out vec3 hess)
-{
-    vec2 i = floor(p);
-    vec2 f = p - i;
-    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    vec2 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
-    vec2 d2u = 60.0 * f * (f - 1.0) * (2.0 * f - 1.0);
-    float a = opticsHash12(i);
-    float b = opticsHash12(i + vec2(1.0, 0.0));
-    float c = opticsHash12(i + vec2(0.0, 1.0));
-    float d = opticsHash12(i + vec2(1.0, 1.0));
-    float k1 = b - a;
-    float k2 = c - a;
-    float k3 = a - b - c + d;
-    grad = vec2((k1 + k3 * u.y) * du.x, (k2 + k3 * u.x) * du.y);
-    hess = vec3((k1 + k3 * u.y) * d2u.x, (k2 + k3 * u.x) * d2u.y, k3 * du.x * du.y);
-}
-
-void accumRotatedRippleGH(vec2 p, float cRot, float sRot, float scale, vec2 offset, float amp,
-                          inout vec2 grad, inout vec3 hess)
-{
-    vec2 q = scale * vec2(cRot * p.x - sRot * p.y, sRot * p.x + cRot * p.y) + offset;
-    vec2 gq;
-    vec3 hq;
-    quinticNoiseGH(q, gq, hq);
-    float gs = amp * scale;
-    grad += gs * vec2(cRot * gq.x + sRot * gq.y, -sRot * gq.x + cRot * gq.y);
-    float hs = amp * scale * scale;
-    float m00 = hq.x * cRot + hq.z * sRot;
-    float m01 = -hq.x * sRot + hq.z * cRot;
-    float m10 = hq.z * cRot + hq.y * sRot;
-    float m11 = -hq.z * sRot + hq.y * cRot;
-    hess += hs * vec3(cRot * m00 + sRot * m10, -sRot * m01 + cRot * m11, cRot * m01 + sRot * m11);
-}
-
-// Combined water surface slope and curvature from the real 8 oceanWaves plus
-// three rotated C2 quintic capillary ripple octaves at ocean-block tempo.
-void oceanSurfaceGH(vec2 p, float t, float detail, out vec2 grad, out vec3 hess)
-{
-    oceanWavesGradHessian(p, t, 0.0, grad, hess);
-    grad *= 2.8;
-    hess *= 5.4;
-    accumRotatedRippleGH(p, 0.94, 0.34, 0.19, vec2(-t * 0.84, -t * 0.32), 2.8, grad, hess);
-    accumRotatedRippleGH(p, 0.65, -0.76, 0.32, vec2(t * 0.64 + 3.1, -t * 0.72 - 1.7), 1.55, grad,
-                         hess);
-    if (detail > 0.02)
-        accumRotatedRippleGH(p, 0.31, 0.95, 0.54, vec2(-t * 1.05 - 4.3, t * 0.58 + 2.2),
-                             0.62 * detail, grad, hess);
-}
-
-float jacobianIntensity(vec3 hess, float lever, float soft)
-{
-    float jxx = 1.0 + lever * hess.x;
-    float jzz = 1.0 + lever * hess.y;
-    float jxz = lever * hess.z;
-    float det = jxx * jzz - jxz * jxz;
-    return clamp((1.0 + soft) / (abs(det) + soft), 0.50, 2.75);
-}
-
-// Coloured caustic multiplier for a point below the surface: uses first-order
-// inverse-ray fold warping, analytic Jacobian of oceanWaves + ripples, and
-// macro swell lensing from the large overhead waves so light sweeps across
-// the sea floor even at deep ride depths (25-40 units).
-vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t)
+// Coloured caustic multiplier for a point below the surface (mean about 1),
+// worked out from the same waves as the surface the camera sees: the
+// swells (oceanWaves) and the shorter waves on them (oceanDetailSlope).
+// Sunlight through the wavy surface is bent by its slope and lands bunched
+// up (bright) or spread out (dim); the brightness on the bed is how much a
+// little patch of surface is squeezed on its way down, 1 / |det J|, with
+// J = I + lever * curvature and the lever growing with the path the light
+// takes under water (Snell: about a quarter of it). The curvature is
+// taken at the point of the surface straight up the light's path, from the
+// slope a little way either side (stepping back along the slope to the
+// exact point jumped between folds past the focus and drew jagged dark
+// threads). The irregular waves give an irregular net of bright lines
+// round dimmer, rounded cells; deeper down only the longer waves still
+// focus (the shorter ones are left out), so the net grows coarser, and the
+// sun's own size softens it. soften > 0 blurs it further (the lines are
+// finer than a pixel far away).
+vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
 {
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
     vec2 s = p.xz + lr.xz / lr.y * down;
+    // (bent a little by a slow, irregular drift: the net was an even lattice
+    // of near-equal cells, all leaning one way)
+    s += (vec2(opticsValueNoise(s * 0.11 + vec2(t * 0.05, 3.7)),
+               opticsValueNoise(s * 0.11 + vec2(-t * 0.04, 11.2))) - 0.5) * 1.8;
 
-    float nearSurface = smoothstep(0.0, 2.0, down);
-    float deepSoft = clamp((down - 10.0) / 55.0, 0.0, 1.0);
-    float detail = 1.0 - 0.55 * deepSoft;
-    float strength = nearSurface * mix(1.0, 0.72, deepSoft);
-    float lever = mix(0.88, 1.42, smoothstep(0.0, 10.0, down)) * mix(1.0, 0.85, deepSoft);
-
-    vec2 grad0;
-    vec3 hess0;
-    oceanSurfaceGH(s, t, detail, grad0, hess0);
-    vec2 warped = s - grad0 * (lever * 0.36);
-    vec2 gradW;
-    vec3 hessW;
-    oceanSurfaceGH(warped, t, detail, gradW, hessW);
-
-    // Broad light-and-shadow bands cast by the 5 large ocean swells overhead.
     vec2 swellGrad;
     vec3 swellHess;
-    oceanWavesGradHessian(s, t, 12.0, swellGrad, swellHess);
-    float swell = mix(1.0, mix(0.68, 1.40, smoothstep(-0.042, 0.046, -(swellHess.x + swellHess.y))),
-                      nearSurface);
+    oceanWavesGradHessian(s, t, 0.0, swellGrad, swellHess);
 
-    float soft = mix(0.70, 0.36, detail);
-    float dispScale = 0.08 * (1.0 - 0.35 * deepSoft);
-    vec3 focused = vec3(jacobianIntensity(hessW, lever * (1.0 - dispScale), soft),
-                        jacobianIntensity(hessW, lever, soft),
-                        jacobianIntensity(hessW, lever * (1.0 + dispScale), soft));
-    return mix(vec3(1.0), focused, strength) * swell;
+    // The sea overhead is not the same everywhere: in some stretches the
+    // chop is fine and the net is fine and sharp, in others only the longer
+    // waves focus, into a wider, looser net of softer bands. (one net, of
+    // one size and sharpness, over the whole bed read as a pattern laid on
+    // it)
+    float chop = smoothstep(0.2, 0.8, opticsValueNoise(s * 0.022 + vec2(t * 0.012, 7.1)));
+    float focus = smoothstep(0.15, 0.85, opticsValueNoise(s * 0.034 + vec2(-t * 0.016, 2.3)));
+    // (the shortest waves still summed: at up to 2.4 times only the long
+    // waves were left and they drew lone lines and open sand, not a net)
+    float shortest = (0.6 + down * 0.05) * mix(0.5, 1.6, chop);
+    // (stronger than the real lever, most of all in the shallows, where the
+    // caustics are what the eye looks for; deep down it still lets the
+    // longer waves draw a loose net instead of nothing. Under three times
+    // the real one: at three every wave folded into a thick bright line and
+    // the bed was covered in an even white net; at twice the lines broke
+    // apart into scattered streaks)
+    float lever = down / lr.y * 0.25 * mix(2.6, 1.9, smoothstep(4.0, 35.0, down)) *
+                  mix(0.85, 1.35, focus);
+    const float e = 0.04;
+    vec2 g0, gx, gz;
+    oceanDetailSlope3(s, t, shortest, e, g0, gx, gz);
+    vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
+             swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
+
+    // (the sun's size: enough that a line's peak is a few times the light,
+    // not sixty, which every line reached and showed as the same flat white)
+    float soft = mix(0.05, 0.16, smoothstep(4.0, 40.0, down)) * mix(2.0, 0.7, focus) + soften;
+    vec3 rgb;
+    for (int i = 0; i < 3; ++i) {
+        // (a little dispersion: red bends least, blue most)
+        float l = lever * (0.96 + 0.04 * float(i));
+        float det = (1.0 + l * h.x) * (1.0 + l * h.y) - l * l * h.z * h.z;
+        // (|det| held under 2.5: inside the folds past the focus it grows
+        // large and drew dark specks and dark-cored double lines)
+        rgb[i] = (1.0 + soft) / (min(abs(det), 2.5) + soft);
+    }
+    // (dimmed a little so the cells between the lines stay darker than the
+    // sand without caustics; raising it to a power as well thinned the
+    // lines until the net faded out)
+    rgb *= 0.85;
+    // the brightest lines roll off instead of clipping
+    rgb = rgb / (1.0 + rgb * 0.22) * 1.22;
+    float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
+                     (1.0 - smoothstep(0.6, 1.4, soften));
+    // (patchy, as real caustics are: where the waves overhead happen to
+    // line up they focus sharply, elsewhere the net is faint; an even net
+    // over the whole bed read as a texture laid on it)
+    float patchiness = opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02)) * 0.65 +
+                  opticsValueNoise(s * 0.13 + vec2(-t * 0.05, t * 0.04) + 5.3) * 0.35;
+    // (faint stretches keep three quarters of it: at less the net broke
+    // into separate bright patches)
+    strength *= mix(0.75, 1.0, smoothstep(0.25, 0.7, patchiness));
+    return mix(vec3(1.0), rgb, strength);
 }
 
 // Irregular, domain-warped multi-scale volumetric sunbeams: sparse macro
@@ -669,12 +803,38 @@ vec3 sunThroughWater(float depth, vec3 lightDir)
     return exp(-kWaterAbsorb * (max(depth, 0.0) / lr.y));
 }
 
-// Colour of the open water looking along v.
+// Henyey-Greenstein phase function: how much of the light travelling along
+// a direction is scattered towards a viewer mu = cos(angle) off it.
+float hgPhase(float mu, float g)
+{
+    float g2 = g * g;
+    return (1.0 - g2) / (12.566371 * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-3), 1.5));
+}
+
+// Colour of the open water looking along v: a deep, dark blue below, a
+// clearer turquoise up towards the surface, brighter on the side the sun
+// shines from, and a soft glow round the sun's refracted direction (the
+// light the water scatters forwards), as underwater photographs show.
 vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
 {
-    vec3 c = mix(deep, shallow, smoothstep(-0.35, 0.75, v.y));
-    float sun = max(dot(v, lightDir), 0.0);
-    return c + lightColor * vec3(0.03, 0.10, 0.13) * (pow(sun, 6.0) * 0.5 + pow(sun, 40.0));
+    vec3 lr = refractedLightDir(lightDir);
+    float up = smoothstep(-0.55, 0.85, v.y);
+    vec3 c = mix(deep * 0.62, shallow, up * up * (3.0 - 2.0 * up));
+    // the half of the water the sun shines from is lighter
+    vec2 hv = v.xz / max(length(v.xz), 1e-3);
+    vec2 hl = lr.xz / max(length(lr.xz), 1e-3);
+    // (towards the even middle looking straight up or down, with the sun
+    // overhead, or as the light all but goes out at sunset, where it
+    // passes from the sun to the moon on the other side of the sky and
+    // the bright side would jump across)
+    float sunSide = 0.5 + 0.5 * dot(hv, hl) * (1.0 - abs(v.y)) *
+                              smoothstep(0.02, 0.10, length(lr.xz)) *
+                              smoothstep(0.04, 0.25, length(lightColor));
+    c *= mix(0.86, 1.18, sunSide);
+    float mu = dot(v, lr);
+    vec3 glow = vec3(0.10, 0.30, 0.34) * hgPhase(mu, 0.65) * 0.4 +
+                vec3(0.30, 0.42, 0.40) * pow(max(mu, 0.0), 64.0) * 0.6;
+    return c + lightColor * glow;
 }
 // END UnderwaterOptics.h
 
@@ -826,6 +986,7 @@ void main()
     // how open to the sky the surface is (its sky light) dims both
     vec3 skyAmbient = sun.skyAmbient.rgb * extra.w;
     vec3 groundAmbient = sun.groundAmbient.rgb * extra.w;
+    vec3 waterFill = vec3(0.0);
     if (worldPosition.y < waterLevel)
     {
         // Under water sunlight bends steeper (Snell), loses red first and
@@ -836,8 +997,17 @@ void main()
         float skyOpen = smoothstep(0.05, 0.35, extra.w);
         float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
         // (by day only: the moon is too faint to draw bright caustics)
-        vec3 caustic = mix(vec3(1.0), causticsRgb(worldPosition, l, waterLevel, seconds),
-                           upWeight * skyOpen * submerge * daylight);
+        // Far off a pixel covers several of the thin lines: blur them (and
+        // at last let them go) instead of letting them flicker (from the
+        // distance, which runs on smoothly from face to face).
+        float footprint = length(sun.camera.xyz - worldPosition) * 0.0018 / (1.0 + depth * 0.035);
+        float soften = max(footprint - 0.04, 0.0) * 2.2;
+        // (worked out only where it shows: it sums many waves several times)
+        float causticWeight = upWeight * skyOpen * submerge * daylight;
+        vec3 caustic = vec3(1.0);
+        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001 && dot(n, lightVec) > 0.0)
+            caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, soften),
+                          causticWeight);
         light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         light *= mix(1.0, mix(0.22, 1.0, daylight), submerge);
@@ -845,7 +1015,14 @@ void main()
         // (at night the sky's faint light fades fast with depth)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, night);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
-        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
+        // the water scatters some sunlight into the shadows: soft and blue,
+        // on the faces turned to the sun, as much as the sky above reaches
+        waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
+                    vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.3;
+        // and a faint blue glow reaches into the tunnels under the sea bed
+        skyAmbient += vec3(0.03, 0.06, 0.08) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
+        // (all of the light under water comes from above)
+        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.2, 0.3, 0.38), submerge);
     }
 
     vec3 v = normalize(sun.camera.xyz - worldPosition);
@@ -859,7 +1036,7 @@ void main()
     float oppSun = 0.5 + 0.5 * dot(n, -lightVec);
     ambient += sun.lightColour.rgb * vec3(0.042, 0.038, 0.026) * bounce * (0.4 + 0.6 * oppSun);
 
-    vec3 color = albedo * ambient;
+    vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
     color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * light;
     if (foliage)

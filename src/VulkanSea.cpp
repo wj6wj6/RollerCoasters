@@ -673,6 +673,7 @@ void VulkanSea::fillUniforms(int frame)
         b.floats("uRayColor", none, 3);
         b.number("uExposure", SeaPlan::exposure(sky, m_underwater));
         b.number("uVibrance", SeaPlan::vibrance(m_underwater));
+        b.number("uUnder", m_underwater ? 1.0f : 0.0f); // the sea's own grade
     }
 }
 

@@ -273,19 +273,35 @@ void main()
     vec3 sun = uLightColor * shadow;
     vec3 skyAmbient = uSkyAmbient * vExtra.w;
     vec3 groundAmbient = uGroundAmbient * vExtra.w;
+    vec3 waterFill = vec3(0.0);
     if (vWorldPos.y < uWaterLevel) {
         // Under water sunlight bends steeper (Snell), loses red first and
         // focuses into moving coloured caustics. Transition softly near the
         // surface, tone caustics down on vertical walls so they do not stretch
-        // like a planar texture, and gate by sky light so deep caves stay dark.
+        // like a planar texture, and gate by sky light so caves stay dim (a
+        // faint blue glow only, below).
         float depth = uWaterLevel - vWorldPos.y;
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
         float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
         // (by day only: the moon is too faint to draw bright caustics, and
         // with them the shallows at night glowed turquoise as if lit)
-        vec3 caustic = mix(vec3(1.0), causticsRgb(vWorldPos, l, uWaterLevel, uTime),
-                           upWeight * skyOpen * submerge * uDaylight);
+        // Far off a pixel covers several of the thin lines: blur them (and
+        // at last let them go) instead of letting them flicker.
+        // (from the distance, which runs on smoothly from one block's face to
+        // the next: fwidth() differs from face to face, and far off the
+        // shallows turned into a patchwork of flat tiles, each blurred its
+        // own amount)
+        float footprint = length(cameraPos - vWorldPos) * 0.0018 / (1.0 + depth * 0.035);
+        float soften = max(footprint - 0.04, 0.0) * 2.2;
+        // (worked out only where it shows: it sums many waves several times,
+        // and is 1 anyway far off, soften past 1.4, where the sun is
+        // shadowed, or on a face turned away from it, which the sun does
+        // not light)
+        float causticWeight = upWeight * skyOpen * submerge * uDaylight;
+        vec3 caustic = vec3(1.0);
+        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001 && dot(n, lightVec) > 0.0)
+            caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, soften), causticWeight);
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         // (at night the shallows lit by the moon showed as one pale sheet
@@ -296,7 +312,22 @@ void main()
         // in the shallows was as light as the lit sand on the shore)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
-        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
+        // the water scatters some sunlight into the shadows: under water a
+        // shadow is soft and blue, not black. A bluer share of the sun's
+        // light, on the faces turned to it, as much as the sky above reaches
+        // (as ambient light it lit faces turned away from the sun, and the
+        // undersides of arches, more in shadow than out of it)
+        waterFill = uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) *
+                    vec3(0.62, 0.92, 1.25) * submerge * uDaylight * vExtra.w * 0.3;
+        // and a faint blue glow reaches into the tunnels under the sea bed,
+        // so their walls can still be made out (with only the crystals and
+        // the headlight they were black)
+        skyAmbient += vec3(0.03, 0.06, 0.08) * submerge * (1.0 - skyOpen) *
+                      mix(0.35, 1.0, uDaylight);
+        // (all of the light under water comes from above: what faces down
+        // or sideways gets much less of it, which gives the rocks and the
+        // coral their shape)
+        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.2, 0.3, 0.38), submerge);
     }
 
     vec3 v = normalize(cameraPos - vWorldPos);
@@ -310,7 +341,7 @@ void main()
     float oppSun = 0.5 + 0.5 * dot(n, -lightVec);
     ambient += uLightColor * vec3(0.042, 0.038, 0.026) * bounce * (0.4 + 0.6 * oppSun);
 
-    vec3 color = albedo * ambient;
+    vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
     color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * sun;
     if (foliage) {

@@ -183,6 +183,156 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
                         hess);
 }
 
+float waveHash(float i, float s)
+{
+    return fract(sin(i * 12.9898 + s * 78.233) * 43758.5453);
+}
+
+// The shorter waves on the open sea, on top of the swells: twenty of them,
+// each about 1.2 times shorter than the last (with a little jitter, so no
+// two line up), sharp-crested, each pushing the shorter ones along. The
+// longer ones run with the wind; the shorter they are the wider they
+// spread, as wind chop does, their headings stepped evenly across that
+// spread so no run of them lines up. Each rises and falls in its own slowly
+// drifting groups, and a slow warp bends the crests, so the sea has
+// rougher and calmer patches and never repeats (twelve waves of one
+// steady ratio, spread evenly round the compass, tiled into a lattice).
+// About two in five run back against the rest (see oceanDetailWay()).
+// Their slope falls off about x0.89 per wave: strong into the finest
+// ripples, the surface shattered the sun into white flecks.
+// dist fades the finest ones out far away (they would shimmer); waves
+// shorter than `shortest` are left out (the caustics deep down, which the
+// finest ones cannot focus). The water's surface and the caustics on the
+// sea bed both use these, so the light below comes from the waves above.
+// (The bends change over minutes: changing in half a minute, as the
+// swells' warp does, they carried every short wave sideways at up to a
+// unit a second, the whole caustic net with them.)
+vec2 oceanDetailWarp(vec2 p, float t)
+{
+    return p + vec2(sin(p.y * 0.023 + t * 0.021) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.016) * 2.4,
+                    cos(p.x * 0.021 - t * 0.019) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.014) * 2.4);
+}
+
+// Heading of wave i. (golden-ratio steps with a little jitter: random
+// headings bunched up and drew the caustics into parallel streaks)
+vec2 oceanDetailDir(float fi)
+{
+    float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
+    float angle = 0.4 + (0.6 + 1.8 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
+    return vec2(cos(angle), sin(angle));
+}
+
+// The wave set's numbers, shared by oceanDetailSlope() and
+// oceanDetailSlope3() so the surface and the caustics stay the same waves.
+const float kDetailFreq0 = 0.72; // the longest wave's frequency
+const float kDetailAmp0 = 0.13;  // and its slope
+const float kDetailAmpStep = 0.89;
+const float kDetailPush = 0.55; // how far each wave pushes the shorter ones
+
+float oceanDetailSpeed(float freq)
+{
+    return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
+}
+
+// Which way wave i runs: 1 with the wind, -1 back against it, for waves
+// 1, 3, 6, 8, 9, 11, ... (about two in five, spread through the set; a
+// still frame looks the same either way). With all of them running within
+// 65 degrees of the wind at much the same speed, the caustic net they draw
+// slid downwind as one sheet, like a texture scrolled across the sand;
+// crossing each other, they keep re-forming the net as it drifts.
+float oceanDetailWay(float fi)
+{
+    return fract(fi * 0.6180339 + 0.45) < 0.4 ? -1.0 : 1.0;
+}
+
+// The next, shorter wave's frequency: about 1.2 times, with a little jitter.
+float oceanDetailNextFreq(float freq, float fi)
+{
+    return freq * 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
+}
+
+// How high wave i runs at p: 0.35 in its calm stretches, 1.35 in its groups.
+float oceanDetailGroup(vec2 p, vec2 dir, vec2 phase, float t)
+{
+    vec2 across = vec2(-dir.y, dir.x);
+    return 0.35 + 0.5 + 0.5 * sin(dot(p, across) * 0.031 + phase.x - t * 0.1) *
+                             sin(dot(p, dir) * 0.019 + phase.y + t * 0.07);
+}
+
+vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
+{
+    vec2 q = oceanDetailWarp(p, t);
+    vec2 g = vec2(0.0);
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
+    for (int i = 0; i < 20; ++i) {
+        float fi = float(i);
+        float len = 6.2831853 / freq;
+        float lod = (1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14)) *
+                    clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = oceanDetailDir(fi);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
+        float x = dot(dir, q) * freq - t * speed + waveHash(fi, 2.0) * 6.2831853;
+        float slope1d = exp(sin(x) - 1.0) * cos(x);
+        // each wave pushes the shorter ones along: sharper chop
+        q -= dir * (slope1d * (kDetailPush / freq));
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        g += dir * (slope1d * amp * lod * oceanDetailGroup(p, dir, phase, t));
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
+    }
+    return g;
+}
+
+// The same waves (close by, dist 0) at p and a little way e along x and z,
+// for the caustics' curvature: one pass over the waves for all three
+// points, each wave's heading, speed and phase worked out once.
+void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, out vec2 gx,
+                       out vec2 gz)
+{
+    vec2 px = p + vec2(e, 0.0);
+    vec2 pz = p + vec2(0.0, e);
+    vec2 q0 = oceanDetailWarp(p, t);
+    vec2 qx = oceanDetailWarp(px, t);
+    vec2 qz = oceanDetailWarp(pz, t);
+    g0 = vec2(0.0);
+    gx = vec2(0.0);
+    gz = vec2(0.0);
+    float freq = kDetailFreq0;
+    float amp = kDetailAmp0;
+    for (int i = 0; i < 20; ++i) {
+        float fi = float(i);
+        float len = 6.2831853 / freq;
+        float lod = clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
+        if (lod <= 0.001)
+            break;
+        vec2 dir = oceanDetailDir(fi);
+        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
+        float ph = waveHash(fi, 2.0) * 6.2831853 - t * speed;
+        float x0 = dot(dir, q0) * freq + ph;
+        float xx = dot(dir, qx) * freq + ph;
+        float xz = dot(dir, qz) * freq + ph;
+        float s0 = exp(sin(x0) - 1.0) * cos(x0);
+        float sx = exp(sin(xx) - 1.0) * cos(xx);
+        float sz = exp(sin(xz) - 1.0) * cos(xz);
+        float push = kDetailPush / freq;
+        q0 -= dir * (s0 * push);
+        qx -= dir * (sx * push);
+        qz -= dir * (sz * push);
+        // (the groups are a few hundred units long: the same at all three
+        // points, e apart)
+        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
+        vec2 a = dir * (amp * lod * oceanDetailGroup(p, dir, phase, t));
+        g0 += a * s0;
+        gx += a * sx;
+        gz += a * sz;
+        freq = oceanDetailNextFreq(freq, fi);
+        amp *= kDetailAmpStep;
+    }
+}
+
 
 vec3 viewPos(vec2 uv, float depth)
 {
@@ -694,38 +844,6 @@ vec2 rippleSlope(vec2 p, float t)
     return s1 + s2 + s3;
 }
 
-// The shorter waves on the open sea, sharp-crested and pushing each other
-// along, with distance LOD to prevent far shimmer. Their slope falls off
-// with frequency (amp 0.15, x0.8 per octave): with it staying strong into
-// the finest ripples the surface shattered the sun into white flecks and
-// the mirrored view into noise; calmer, the sea shows long soft ripples, a
-// mirror that bends, and one bright glint, as in the shader packs.
-vec2 oceanDetailSlope(vec2 p, float t, float dist)
-{
-    vec2 q = p;
-    vec2 g = vec2(0.0);
-    float freq = 0.72;
-    float amp = 0.15;
-    float angle = 0.35;
-    for (int i = 0; i < 12; ++i) {
-        float lod = 1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14);
-        if (lod <= 0.001)
-            break;
-        vec2 dir = vec2(cos(angle), sin(angle));
-        float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
-        float x = dot(dir, q) * freq - t * speed + float(i) * 1.73;
-        float e = exp(sin(x) - 1.0);
-        float slope1d = e * cos(x);
-        // Domain drag: each wave pushes higher-frequency wavelets for realistic chop.
-        q -= dir * (slope1d * (0.55 / freq));
-        g += dir * (slope1d * amp * lod);
-        freq *= 1.38;
-        amp *= 0.8;
-        angle += 2.3999632;
-    }
-    return g;
-}
-
 // The ripples on still water (a pond, a lake, a stream), as the shader
 // packs draw them: a few waves running mostly with the wind, each with a
 // sharp crest and a broad trough, the place they are read at warped by a
@@ -949,7 +1067,7 @@ void main()
             disp = vec3(0.0, h, 0.0);
             fine = uWaveModel == 1 ? 0.6 : 0.35;
         }
-        vec2 g = oceanDetailSlope(vBase, uTime, dist) * fine;
+        vec2 g = oceanDetailSlope(vBase, uTime, dist, 0.0) * fine;
         // Water sheltered from the open sea (a narrow channel through the
         // rock, a closed bay) is calmer: smaller ripples and gentler swells,
         // so the midday sun makes a small patch of glitter there instead of

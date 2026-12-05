@@ -265,7 +265,9 @@ void main()
     vec3 L = normalize(uLightDir);
     vec3 lr = refractedLightDir(L);
     const int steps = 40;
-    float maxDist = min(wdist, 145.0);
+    // (the sun's shafts are gone past 130, farFade below; only the
+    // headlight's cone reaches further)
+    float maxDist = min(wdist, uHeadOn != 0 ? 145.0 : 130.0);
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 shafts = vec3(0.0);
@@ -279,9 +281,16 @@ void main()
         if (depth < 0.0)
             break;
         vec2 s = p.xz + lr.xz / lr.y * depth;
+        // Squared, so the bright beams stand out from the dim water between
+        // them (summed along a long view, an even field read as milky fog),
+        // but kept from running away where the field peaks just under the
+        // surface, which washed the sun's side of the shallows white.
         float beam = shaftFromMap(s, depth);
-        float surfaceFade = smoothstep(0.0, 1.0, depth);
-        float farFade = exp(-t * 0.011) * (1.0 - smoothstep(95.0, 145.0, t));
+        beam = beam * beam / (1.0 + 0.12 * beam * beam);
+        float surfaceFade = smoothstep(0.0, 3.0, depth);
+        // (the shafts far off fade out sooner than the water's own haze: summed
+        // over a long view along the shallows they turned into a milky band)
+        float farFade = exp(-t * 0.02) * (1.0 - smoothstep(75.0, 130.0, t));
         shafts += sunAt(p) * beam * surfaceFade * farFade * sunThroughWater(depth, L) *
                   exp(-kFogExtinction * t) * dt;
         if (uHeadOn != 0) {
@@ -295,11 +304,16 @@ void main()
     }
     // Forward-peaked Henyey-Greenstein scattering, strongest towards the sun and surface.
     float cosTheta = dot(V, lr);
-    float g = 0.58;
+    float g = 0.5;
     float hg = (1.0 - g * g) / (4.0 * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 0.05), 1.5));
     float upBias = 0.68 + 0.48 * smoothstep(-0.25, 0.55, V.y);
-    float phase = (0.16 + 0.84 * hg) * upBias;
-    shafts *= uLightColor * phase * 0.021;
+    float phase = (0.2 + 0.8 * hg) * upBias;
+    shafts *= uLightColor * phase * 0.024;
+    // (with the camera inside one of the bright bundles every ray sums
+    // beams the whole way, and the view went milky white for seconds at a
+    // time: past 0.12 the sum rolls off, towards about 0.17 at most, so the
+    // beams stay beams)
+    shafts /= 1.0 + max(dot(shafts, vec3(0.333)) - 0.12, 0.0) * 6.0;
     shafts += lamp * vec3(0.55, 0.52, 0.42) * 0.011;
     gl_FragColor = vec4(shafts, 1.0);
 }
@@ -333,7 +347,11 @@ void main()
     if (V.y > 0.0001)
         wdist = min(dist, (uWaterLevel - uCamPos.y) / V.y);
     vec3 T = exp(-kFogExtinction * wdist);
-    vec3 water = openWater(V, normalize(uLightDir), uLightColor, uShallowColor, uDeepColor);
+    // the sunlight the water round the camera scatters has come down
+    // through the water above it
+    vec3 L = normalize(uLightDir);
+    vec3 sunHere = uLightColor * sunThroughWater(uWaterLevel - uCamPos.y, L);
+    vec3 water = openWater(V, L, sunHere, uShallowColor, uDeepColor);
     gl_FragColor = vec4(col * T + water * (1.0 - T) + texture2D(uShafts, vUv).rgb, 1.0);
 }
 )GLSL";
@@ -1039,6 +1057,7 @@ bool PostEffects::init()
     m_compositeLoc.rayColor = loc(m_compositeProgram, "uRayColor");
     m_compositeLoc.exposure = loc(m_compositeProgram, "uExposure");
     m_compositeLoc.vibrance = loc(m_compositeProgram, "uVibrance");
+    m_compositeLoc.under = loc(m_compositeProgram, "uUnder");
     return true;
 }
 
@@ -1878,6 +1897,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform3fv(m_compositeLoc.rayColor, 1, rayColor);
     glUniform1f(m_compositeLoc.exposure, SeaPlan::exposure(sky, underwater));
     glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(underwater));
+    glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);
     fullscreenQuad();
     unbindTextures(3);
     glUseProgram(0);
