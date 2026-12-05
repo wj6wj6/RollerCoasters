@@ -21,9 +21,30 @@
                   OpenGL did all of this inside glfwCreateWindow,
                   glfwMakeContextCurrent and glfwSwapBuffers.
 
-                  One frame at a time: drawFrame() waits for the last one
-                  to finish before it starts the next. Step 3 lets the
-                  processor run a frame ahead.
+                  Step 3, frames in flight: the processor records frame
+                  N+1 while the card still draws frame N. Each frame in
+                  flight has its own command buffer, fence and "acquired"
+                  semaphore (Frame), used again only once its fence says
+                  the card is done with them. 1 to 3 at a time
+                  (setFramesInFlight); 2 is the usual choice. Timestamps
+                  measure how long the card took, and the time the
+                  processor spent waiting is counted too, so the preview's
+                  title shows where a frame's time goes.
+
+                  Step 4, the interface: an Overlay (VulkanGui) draws over
+                  the cleared picture, inside the same rendering. The
+                  helpers below (memory types, buffers, one-off commands)
+                  are what it needs to put the atlas and vertices on the
+                  card; captureNext() reads a frame back for the checks.
+
+                  Step 5, the block world: a depth buffer (made with the
+                  swapchain, cleared each frame) so near blocks hide far
+                  ones, and several overlays a frame: the terrain
+                  (VulkanTerrain), then the interface over it.
+
+                  Step 7, the sun: an overlay may also prepare() work
+                  before the frame's rendering begins; VulkanSun draws the
+                  two shadow maps there.
 
 *************************************************************************/
 #pragma once
@@ -31,6 +52,7 @@
 #include <volk.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -50,9 +72,23 @@ class VulkanRenderer
         bool validation = false; // the validation layer is on
         int validationErrors = 0;
         int validationWarnings = 0;
-        int swapchainsMade = 0; // the first one, then once for each resize
-        uint64_t frames = 0;    // frames shown
+        bool syncValidation = false; // ... and checks the synchronisation too
+        int swapchainsMade = 0;      // the first one, then once for each resize
+        uint64_t frames = 0;         // frames shown
+        int framesInFlight = 0;      // how many the processor may be ahead
+        std::string presentMode;     // "FIFO" (vsync), "MAILBOX", "IMMEDIATE"
+        // The last frame measured: the card's time on its commands (-1 when
+        // the card cannot time them), and the processor's time waiting, for
+        // the fence (the card is behind) plus for a free picture (the screen).
+        double gpuMs = -1.0;
+        double shadowMs = 0.0; // the part of gpuMs before the scene (Overlay::prepare)
+        int gpuClears = 0;     // the extra clears in that frame (Workload)
+        double fenceWaitMs = 0.0;
+        double acquireWaitMs = 0.0;
     };
+
+    static constexpr int kMaxFramesInFlight = 3;
+    static constexpr uint32_t kQueriesPerFrame = 4; // timestamps: round prepare(), round the scene
 
     VulkanRenderer() = default;
     ~VulkanRenderer();
@@ -67,7 +103,97 @@ class VulkanRenderer
     // Fills the window with rgba (0..1, as glClearColor) and shows it.
     // Returns false, with a message, only when Vulkan fails for good (the
     // device is lost); a window being resized or minimised is handled here.
-    bool drawFrame(const float rgba[4], std::string &error);
+    // Made-up work, to see what frames in flight change (the preview's
+    // C and G keys, --doctor).
+    struct Workload
+    {
+        // The processor kept busy after the frame's fence and before its
+        // commands are recorded: the work that needs this frame's own
+        // resources (filling its buffers, recording), which must wait for
+        // the card to be done with them. A game's update, which needs none,
+        // could run before the wait and overlap the card anyway.
+        double recordMs = 0.0;
+        // The whole picture cleared this many more times first.
+        int extraClears = 0;
+    };
+    // Something drawn over the cleared picture each frame, between the
+    // frame's vkCmdBeginRendering and vkCmdEndRendering (VulkanTerrain,
+    // VulkanGui). The rendering has the swapchain's colour and the depth
+    // buffer: a pipeline names both formats (colorFormat(), depthFormat()).
+    class Overlay
+    {
+      public:
+        // `frame` is the set in flight being recorded, 0 to
+        // kMaxFramesInFlight - 1: its fence has been waited for, so
+        // whatever this overlay gave that set last time is free again.
+        virtual void record(VkCommandBuffer commands, int frame, VkExtent2D extent) = 0;
+        // Step 7: work of its own before the frame's rendering begins
+        // (VulkanSun draws the shadow maps here, renderings of their own
+        // that the scene then reads). Called for every overlay, in order,
+        // before any record(). True if it recorded any commands (then the
+        // card's time for them is measured: Info::shadowMs).
+        virtual bool prepare(VkCommandBuffer commands, int frame)
+        {
+            (void)commands;
+            (void)frame;
+            return false;
+        }
+
+      protected:
+        ~Overlay() = default;
+    };
+    // The overlays are drawn in the order given (nullptr ones skipped).
+    bool drawFrame(const float rgba[4], std::string &error, const Workload &work,
+                   const std::vector<Overlay *> &overlays = {});
+    bool drawFrame(const float rgba[4], std::string &error)
+    {
+        return drawFrame(rgba, error, Workload());
+    }
+
+    // Reads the next frame back (the checks compare it with OpenGL's):
+    // after that drawFrame, captured() has it as RGBA, row 0 at the top.
+    // False when the swapchain's pictures cannot be copied from.
+    bool captureNext();
+    bool captured(std::vector<unsigned char> &rgba, uint32_t &width, uint32_t &height);
+
+    // What an Overlay needs to make its own objects (after start()).
+    VkDevice device() const
+    {
+        return m_device;
+    }
+    VkFormat colorFormat() const // the swapchain's, which the pipeline draws into
+    {
+        return m_format;
+    }
+    VkFormat depthFormat() const // the depth buffer's (chosen with the device)
+    {
+        return m_depthFormat;
+    }
+    void waitIdle() const;
+    // Memory of a type in `typeBits` (from vkGet*MemoryRequirements) with
+    // these properties, bound to a new buffer.
+    bool makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties,
+                    VkBuffer &buffer, VkDeviceMemory &memory, std::string &error) const;
+    // What the card can do with images of this format (optimal tiling):
+    // VK_FORMAT_FEATURE_* bits.
+    VkFormatFeatureFlags formatFeatures(VkFormat format) const;
+    // The memory type for an image or buffer; UINT32_MAX if there is none.
+    uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
+    // Records commands with `fill`, submits them and waits until the card
+    // is done: for one-off work such as copying a texture in.
+    bool runNow(const std::function<void(VkCommandBuffer)> &fill, std::string &error);
+
+    // How many frames may be in flight, 1 to kMaxFramesInFlight. Waits for
+    // the card to finish everything first.
+    void setFramesInFlight(int count);
+    // Vsync on: FIFO, a picture for each refresh of the screen. Off: MAILBOX
+    // (the newest picture at each refresh) or else IMMEDIATE (at once, tearing),
+    // when the card offers them. The swapchain is made again.
+    void setVsync(bool on);
+    bool vsync() const
+    {
+        return m_vsync;
+    }
 
     // The window's size changed (GLFW's framebuffer size callback): the
     // swapchain is made again before the next frame.
@@ -92,15 +218,31 @@ class VulkanRenderer
     // `skipped` is set when the window has no size (minimised).
     bool makeSwapchain(bool &skipped, std::string &error);
     void dropSwapchain(VkSwapchainKHR keep = VK_NULL_HANDLE);
-    void record(uint32_t image, const float rgba[4]);
+    bool makeDepth(std::string &error); // after the swapchain, its size
+    void record(uint32_t image, const float rgba[4], int extraClears,
+                const std::vector<Overlay *> &overlays, bool capture);
+    void readCapture();             // after the capturing frame's fence
+    void readTimestamps(int frame); // the card's time for that frame, once done
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL onValidation(
         VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types,
         const VkDebugUtilsMessengerCallbackDataEXT *data, void *self);
 
+    // What one frame in flight uses; used again only once `done` is signalled.
+    struct Frame
+    {
+        VkCommandBuffer commands = VK_NULL_HANDLE;
+        VkSemaphore acquired = VK_NULL_HANDLE; // signalled when its picture is free
+        VkFence done = VK_NULL_HANDLE;         // signalled when the card has finished it
+        bool timed = false;                    // its timestamps were written
+        bool prepared = false;                 // ... and some overlay's prepare() drew
+        int extraClears = 0;                   // the made-up work it was given
+    };
+
     GLFWwindow *m_window = nullptr;
     Info m_info;
     bool m_resized = false;
+    bool m_vsync = true;
 
     VkInstance m_instance = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT m_messenger = VK_NULL_HANDLE;
@@ -113,12 +255,30 @@ class VulkanRenderer
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkFormat m_format = VK_FORMAT_UNDEFINED;
     VkExtent2D m_extent{};
-    std::vector<VkImage> m_images;           // owned by the swapchain
-    std::vector<VkImageView> m_views;        // one for each image: how to read it
-    std::vector<VkSemaphore> m_drawn;        // signalled when that image is drawn
-    VkSemaphore m_acquired = VK_NULL_HANDLE; // signalled when an image is free
-    VkFence m_frameDone = VK_NULL_HANDLE;    // signalled when the card is done
+    VkFormat m_depthFormat = VK_FORMAT_UNDEFINED;
+    VkImage m_depth = VK_NULL_HANDLE; // the depth buffer, made again with the swapchain
+    VkDeviceMemory m_depthMemory = VK_NULL_HANDLE;
+    VkImageView m_depthView = VK_NULL_HANDLE;
+    std::vector<VkImage> m_images;    // owned by the swapchain
+    std::vector<VkImageView> m_views; // one for each image: how to read it
+    std::vector<VkSemaphore> m_drawn; // signalled when that image is drawn
 
     VkCommandPool m_pool = VK_NULL_HANDLE;
-    VkCommandBuffer m_commands = VK_NULL_HANDLE;
+    Frame m_frames[kMaxFramesInFlight];
+    int m_frameCount = 2; // frames in flight
+    int m_frame = 0;      // the one recorded next
+
+    // Two timestamps for each frame in flight (start, end), and how many
+    // nanoseconds one tick is. No pool when the queue cannot write them.
+    VkQueryPool m_timestamps = VK_NULL_HANDLE;
+    double m_tickNanoseconds = 0.0;
+
+    // Reading a frame back: the pictures may be copied from (the swapchain
+    // was asked for that), the next frame should be, and where it goes.
+    bool m_canCapture = false;
+    bool m_captureAsked = false;
+    VkBuffer m_captureBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_captureMemory = VK_NULL_HANDLE;
+    std::vector<unsigned char> m_captured;
+    uint32_t m_capturedWidth = 0, m_capturedHeight = 0;
 };

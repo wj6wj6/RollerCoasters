@@ -145,10 +145,10 @@ int main()
         const ChaseRig::Train ride = {23.0f, 5.35f};
         const float fov = 70.0f;
         const ChaseRig::Placement roomyPlace = ChaseRig::plan(ride, fov);
-        auto roofAt = [](float x) {
-            if (x >= 200.0f && x <= 260.0f)
+        auto roofAt = [](float along) {
+            if (along >= 200.0f && along <= 260.0f)
                 return 8.0f;
-            if (x >= 400.0f && x <= 405.0f)
+            if (along >= 400.0f && along <= 405.0f)
                 return 6.0f;
             return 1e9f;
         };

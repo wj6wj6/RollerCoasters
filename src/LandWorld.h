@@ -43,13 +43,9 @@
 #include <memory>
 #include <vector>
 
+#include "BlockMesh.h"
 #include "Mobs.h"
 #include "PixelArt.h"
-
-namespace BlockMesh
-{
-struct Mesh;
-}
 
 namespace TexturePack
 {
@@ -80,6 +76,20 @@ class LandWorld
     // turns what is built into vertex buffers for up to the given seconds.
     // True once it is all ready. draw() builds whatever is left at once.
     bool prepare(bool flat, float seconds);
+
+    // For a renderer without OpenGL (VulkanTerrain, step 5 of the move to
+    // Vulkan): the island's chunks as packed meshes in memory, a range's
+    // texture being its LandTextures number. Like prepare(): the first
+    // call starts the build on its thread, each call hands over what is
+    // meshed by then (waiting up to `seconds` for more), and it is true
+    // once every chunk has been handed over. No OpenGL; use one LandWorld
+    // either for this or for drawing, not both.
+    struct PackedChunk
+    {
+        BlockMesh::Mesh solid, plant, water, glass;
+        float lo[3], hi[3]; // the box around it, as draw() culls it
+    };
+    bool takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks);
 
     // How far the island is from ready, 0..1, for a loading screen.
     float progress(bool flat) const;

@@ -11,24 +11,17 @@ name: Windows build
 # v* tags and by hand. Linux quality (ci.yml) gives faster feedback on the
 # same pushes.
 
+# The workflow runs on every push so that `windows` always reports and can
+# be a required check; the `changes` job leaves the Windows jobs out (and
+# `windows` passes) when nothing but documentation or Linux-only files
+# changed (.github/code-changed.sh).
+
 on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/ci.yml'
-      - 'tests/linux/**'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/ci.yml'
-      - 'tests/linux/**'
   workflow_dispatch:
 
 permissions:
@@ -44,10 +37,28 @@ defaults:
     shell: pwsh
 
 jobs:
-  # Download and unpack the pinned toolchain once (cached), for the jobs below.
-  tools:
+  # Whether anything the Windows build uses changed.
+  changes:
     # Draft PRs are still being written; their checks start when marked ready.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: >-
+          .github/code-changed.sh "$BASE_SHA" '*.md' 'docs/*' '.github/ISSUE_TEMPLATE/*'
+          '.github/workflows/ci.yml' 'tests/linux/*' >> "$GITHUB_OUTPUT"
+
+  # Download and unpack the pinned toolchain once (cached), for the jobs below.
+  tools:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -115,17 +126,30 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # One check for the whole gate: passes only when every job above did.
+  # One check for the whole gate: passes only when every job above did, or
+  # when there was nothing to build.
   windows:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [tools, shared, build]
+    needs: [changes, tools, shared, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: All Windows jobs passed
         shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          TOOLS: ${{ needs.tools.result }}
+          SHARED: ${{ needs.shared.result }}
+          BUILD: ${{ needs.build.result }}
         run: |
-          echo "tools: ${{ needs.tools.result }}, shared: ${{ needs.shared.result }}, build: ${{ needs.build.result }}"
-          test "${{ needs.tools.result }}" = success
-          test "${{ needs.shared.result }}" = success
-          test "${{ needs.build.result }}" = success
+          echo "changes: $CHANGES (code: $CODE), tools: $TOOLS, shared: $SHARED, build: $BUILD"
+          test "$CHANGES" = success
+          # Only an explicit false skips the build; anything else must have built.
+          if [ "$CODE" = false ]; then
+            echo "Nothing the Windows build uses changed."
+            exit 0
+          fi
+          test "$TOOLS" = success
+          test "$SHARED" = success
+          test "$BUILD" = success

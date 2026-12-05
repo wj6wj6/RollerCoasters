@@ -379,62 +379,6 @@ void main()
 }
 )GLSL";
 
-// ---------------------------------------------------------------------
-// Vector helpers.
-// ---------------------------------------------------------------------
-void normalize3(float v[3])
-{
-    const float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if (len > 1e-6f)
-    {
-        v[0] /= len;
-        v[1] /= len;
-        v[2] /= len;
-    }
-}
-
-void cross3(const float a[3], const float b[3], float out[3])
-{
-    out[0] = a[1] * b[2] - a[2] * b[1];
-    out[1] = a[2] * b[0] - a[0] * b[2];
-    out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-float dot3(const float a[3], const float b[3])
-{
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-float clamp01(float x)
-{
-    return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
-}
-
-float smoothstep(float e0, float e1, float x)
-{
-    const float t = clamp01((x - e0) / (e1 - e0));
-    return t * t * (3.0f - 2.0f * t);
-}
-
-void mix3(const float a[3], const float b[3], float t, float out[3])
-{
-    for (int i = 0; i < 3; ++i)
-        out[i] = a[i] + (b[i] - a[i]) * t;
-}
-
-// Sun direction for a time of day (6:00 sunrise in +x, 18:00 sunset in -x).
-void sunDirection(float timeOfDay, float dir[3])
-{
-    float hour = fmodf(timeOfDay, 24.0f);
-    if (hour < 0.0f)
-        hour += 24.0f;
-    const float angle = (hour - 6.0f) / 12.0f * 3.14159265f;
-    dir[0] = cosf(angle);
-    dir[1] = sinf(angle) * 0.9f;
-    dir[2] = 0.4f;
-    normalize3(dir);
-}
-
 GLuint compileShader(GLenum type, const char *const *parts, int count)
 {
     GLuint shader = glCreateShader(type);
@@ -460,55 +404,10 @@ AdvancedLighting::AdvancedLighting()
     invalidate();
 }
 
-bool AdvancedLighting::FarShadowState::update(const float focus[3], const float dir[3],
-                                              float casterReach, uint64_t key)
-{
-    bool dirty = !valid || key != sceneKey || fabsf(casterReach - reach) > 1.0e-3f;
-    if (!dirty)
-    {
-        for (int i = 0; i < 3; ++i)
-            if (fabsf(dir[i] - lightDir[i]) > 1.0e-4f ||
-                fabsf(focus[i] - anchor[i]) > kFarShadowDrift)
-            {
-                dirty = true;
-                break;
-            }
-    }
-    if (!dirty)
-        return false;
-    for (int i = 0; i < 3; ++i)
-    {
-        anchor[i] = floorf(focus[i] / kFarShadowGrid + 0.5f) * kFarShadowGrid;
-        lightDir[i] = dir[i];
-    }
-    reach = casterReach;
-    sceneKey = key;
-    valid = false;
-    return true;
-}
-
-bool AdvancedLighting::reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
-                                             const float centre[3], float radius)
-{
-    // the light's view across, as prepare() sets it up
-    const float upY[3] = {0.0f, 1.0f, 0.0f};
-    const float upZ[3] = {0.0f, 0.0f, 1.0f};
-    const float *up = fabsf(lightDir[1]) > 0.99f ? upZ : upY;
-    float s[3], u[3];
-    const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
-    cross3(f, up, s);
-    normalize3(s);
-    cross3(s, f, u);
-    const float d[3] = {centre[0] - fineCenter[0], centre[1] - fineCenter[1],
-                        centre[2] - fineCenter[2]};
-    const float across = fmaxf(fabsf(dot3(s, d)), fabsf(dot3(u, d)));
-    return across + radius > kFineShadowCore * kShadowReach;
-}
-
 void AdvancedLighting::invalidateFarShadow()
 {
     m_farState.valid = false;
-    m_farNeedsUpdate = false;
+    m_plan.farNeedsUpdate = false;
 }
 
 void AdvancedLighting::invalidate()
@@ -521,28 +420,15 @@ void AdvancedLighting::invalidate()
     m_shadowFbo = 0;
     m_shadowTexture = 0;
     m_shadowSize = kShadowMapSize;
-    m_farUsed = false;
-    m_farNeedsUpdate = false;
     m_inShadowPass = false;
-    m_farTrain = false;
     m_cascade = 0;
     m_farState = FarShadowState();
     m_farFbo = 0;
     m_farTexture = 0;
     m_farSize = kFarShadowMapSize;
     m_previousFbo = 0;
-    m_normalOffset = 0.0f;
-    m_depthBias = 0.0f;
     m_headOn = false;
-    for (int i = 0; i < 3; ++i)
-        m_headPos[i] = m_headDir[i] = 0.0f;
-    m_sky = SkyState();
-    identity(m_lightView);
-    identity(m_lightProj);
-    identity(m_lightMatrix);
-    identity(m_farView);
-    identity(m_farProj);
-    identity(m_farMatrix);
+    m_plan = SunLight::Plan();
 }
 
 void AdvancedLighting::releaseFramebuffer()
@@ -715,251 +601,22 @@ bool AdvancedLighting::init()
     return true;
 }
 
-void AdvancedLighting::skyColor(float timeOfDay, float rgb[3])
-{
-    float sun[3];
-    sunDirection(timeOfDay, sun);
-    const float day = smoothstep(-0.14f, 0.22f, sun[1]);
-    // the golden hour: strongest with the sun on the horizon, gone by the
-    // time it is a third of the way up, and fading out after it has set
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
-
-    const float night[3] = {0.035f, 0.05f, 0.12f};
-    const float noon[3] = {0.50f, 0.72f, 0.95f};
-    const float sunset[3] = {1.0f, 0.50f, 0.22f};
-    float base[3];
-    mix3(night, noon, day, base);
-    mix3(base, sunset, dusk * 0.85f, rgb);
-}
-
 void AdvancedLighting::prepare(const LightingFrame &frame)
 {
     m_shadowMapValid = false;
-    m_farUsed = false;
-    m_farNeedsUpdate = false;
-    m_farTrain = false;
+    m_plan.farUsed = false;
+    m_plan.farNeedsUpdate = false;
+    m_plan.farTrain = false;
     if (!m_ok)
         return;
-
-    float sun[3];
-    sunDirection(frame.timeOfDay, sun);
-    float *lightDir = m_sky.lightDir;
-    float *lightColor = m_sky.lightColor;
-    for (int i = 0; i < 3; ++i)
-        m_sky.sunDir[i] = sun[i];
-    // The moon rises in the east as the sun sets in the west, a little to
-    // the other side of the sky, so the two never overlap.
-    m_sky.moonDir[0] = -sun[0];
-    m_sky.moonDir[1] = -sun[1];
-    m_sky.moonDir[2] = -sun[2];
-    const float day = smoothstep(-0.04f, 0.16f, sun[1]);
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
-    // the lamps come on as the sun sets, and earlier under a rain sky
-    m_daylight = smoothstep(0.02f, 0.3f, sun[1]) * (1.0f - 0.45f * clamp01(frame.rain));
-
-    // The sun lights the scene by day: deep orange on the horizon, golden
-    // a little higher, white by mid morning. The moon (opposite side, cool
-    // blue, bright enough to see by) lights it by night. Shadows always come
-    // from whichever one is up.
-    if (sun[1] > -0.02f)
-    {
-        const float white[3] = {1.0f, 0.96f, 0.88f};
-        const float golden[3] = {1.0f, 0.68f, 0.36f};
-        const float ember[3] = {1.0f, 0.42f, 0.14f};
-        const float high = smoothstep(0.12f, 0.5f, sun[1]);
-        const float low = 1.0f - smoothstep(0.0f, 0.14f, sun[1]);
-        float warm[3];
-        mix3(golden, ember, low, warm);
-        mix3(warm, white, high, lightColor);
-        // (1.35, as before this PR: at 1.65 the sunlit faces and the haze
-        // round them went milky white at sunrise and the snow lost its
-        // shading; the dusk forest keeps its warm light without it)
-        for (int i = 0; i < 3; ++i)
-        {
-            lightColor[i] *= 1.35f * day;
-            lightDir[i] = sun[i];
-        }
-    }
-    else
-    {
-        const float moon[3] = {0.13f, 0.17f, 0.30f};
-        const float up = smoothstep(-0.02f, -0.16f, sun[1]); // fades in as the sun goes down
-        for (int i = 0; i < 3; ++i)
-        {
-            lightColor[i] = moon[i] * up;
-            lightDir[i] = m_sky.moonDir[i];
-        }
-    }
-    // Keep the light a little above the horizon so shadows stay finite.
-    if (lightDir[1] < 0.12f)
-    {
-        lightDir[1] = 0.12f;
-        normalize3(lightDir);
-    }
-
-    // Light from the sky itself: crisp cerulean shadow fill by day, cool
-    // twilight indigo-rose at golden hour so warm sunlight pops, and clear
-    // moonlit indigo at night.
-    const float nightSky[3] = {0.040f, 0.050f, 0.090f};
-    const float daySky[3] = {0.20f, 0.29f, 0.46f};
-    const float duskSky[3] = {0.22f, 0.19f, 0.30f};
-    mix3(nightSky, daySky, day, m_skyAmbient);
-    mix3(m_skyAmbient, duskSky, dusk * 0.65f, m_skyAmbient);
-    const float nightGround[3] = {0.014f, 0.018f, 0.032f};
-    const float dayGround[3] = {0.10f, 0.11f, 0.10f};
-    const float duskGround[3] = {0.14f, 0.09f, 0.06f};
-    mix3(nightGround, dayGround, day, m_groundAmbient);
-    mix3(m_groundAmbient, duskGround, dusk * 0.5f, m_groundAmbient);
-
-    float sky[3];
-    skyColor(frame.timeOfDay, sky);
-    for (int i = 0; i < 3; ++i)
-        m_fogColor[i] = powf(sky[i], 2.2f);
-
-    const float nightZenith[3] = {0.004f, 0.007f, 0.025f};
-    const float dayZenith[3] = {0.065f, 0.21f, 0.66f};
-    // (a deep blue overhead at dusk: with as much red as green in it, the
-    // whole upper sky turned mauve, where the references keep it blue)
-    const float duskZenith[3] = {0.028f, 0.068f, 0.25f};
-    mix3(nightZenith, dayZenith, day, m_sky.zenith);
-    mix3(m_sky.zenith, duskZenith, dusk * 0.8f, m_sky.zenith);
-    for (int i = 0; i < 3; ++i)
-        m_sky.horizon[i] = m_fogColor[i];
-    m_sky.day = day;
-    m_sky.dusk = dusk;
-
-    // Rain: the clouds close in, so the sun dims and the sky, the fog and
-    // the light from the sky all turn grey.
-    const float rain = clamp01(frame.rain);
-    m_sky.overcast = rain;
-    if (rain > 0.0f)
-    {
-        const float grey[3] = {0.16f * day + 0.004f, 0.18f * day + 0.005f, 0.21f * day + 0.008f};
-        const float blend = 0.8f * rain;
-        for (int i = 0; i < 3; ++i)
-        {
-            lightColor[i] *= 1.0f - 0.65f * rain;
-            m_sky.zenith[i] += (grey[i] * 0.8f - m_sky.zenith[i]) * blend;
-            m_sky.horizon[i] += (grey[i] * 1.6f - m_sky.horizon[i]) * blend;
-            m_fogColor[i] = m_sky.horizon[i];
-            m_skyAmbient[i] += (grey[i] * 1.5f - m_skyAmbient[i]) * blend * 0.6f;
-        }
-    }
-
-    // Orthographic light camera. With a focus it covers the ground round
-    // the point the camera looks at; otherwise (the top view) every shadow
-    // caster.
-    float center[3];
-    float radius = 0.0f;
-    for (int i = 0; i < 3; ++i)
-    {
-        center[i] = 0.5f * (frame.casterMin[i] + frame.casterMax[i]);
-        const float half = 0.5f * (frame.casterMax[i] - frame.casterMin[i]);
-        radius += half * half;
-    }
-    radius = sqrtf(radius) + 2.0f;
-    // how far back towards the light casters may stand: the whole box
-    float reach = radius * 2.0f;
-    const float upY[3] = {0.0f, 1.0f, 0.0f};
-    const float upZ[3] = {0.0f, 0.0f, 1.0f};
-    const float *up = fabsf(lightDir[1]) > 0.99f ? upZ : upY;
-    bool focused = false; // the fine map covers only the ground round the focus
-    if (frame.hasFocus && !frame.orthographic && kShadowReach < radius)
-    {
-        focused = true;
-        radius = kShadowReach;
-        for (int i = 0; i < 3; ++i)
-            center[i] = frame.focus[i];
-        // Move the centre in whole texels across the light's view, so the
-        // shadows' edges do not crawl as the camera moves.
-        float s[3], u[3];
-        const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
-        cross3(f, up, s);
-        normalize3(s);
-        cross3(s, f, u);
-        const float texel = 2.0f * radius / static_cast<float>(m_shadowSize);
-        const float cs = dot3(s, center), cu = dot3(u, center);
-        const float ds = floorf(cs / texel + 0.5f) * texel - cs;
-        const float du = floorf(cu / texel + 0.5f) * texel - cu;
-        for (int i = 0; i < 3; ++i)
-            center[i] += s[i] * ds + u[i] * du;
-    }
-
-    // The train in the coarse map too, while its shadow reaches past the
-    // fine one (a far train, seen from afar); the fine map draws it always.
-    m_farTrain = focused && frame.hasTrain && frame.trainRadius > 0.0f &&
-                 reachesPastFineShadow(lightDir, center, frame.trainCenter, frame.trainRadius);
-
-    const float eye[3] = {center[0] + lightDir[0] * reach, center[1] + lightDir[1] * reach,
-                          center[2] + lightDir[2] * reach};
-    lookAt(eye, center, up, m_lightView);
-
-    // Receivers may lie far behind the casters (long evening shadows on the
-    // ground), so the far plane is generous.
-    const float nearPlane = 1.0f;
-    const float farPlane = reach * 2.0f + 400.0f;
-    ortho(-radius, radius, -radius, radius, nearPlane, farPlane, m_lightProj);
-
-    float bias[16];
-    identity(bias);
-    bias[0] = bias[5] = bias[10] = 0.5f;
-    bias[12] = bias[13] = bias[14] = 0.5f;
-    float viewProj[16];
-    multiply(m_lightProj, m_lightView, viewProj);
-    multiply(bias, viewProj, m_lightMatrix);
-
-    const float texelWorld = 2.0f * radius / static_cast<float>(m_shadowSize);
-    m_normalOffset = texelWorld * 1.5f;
-    m_depthBias = 0.15f / (farPlane - nearPlane);
-
-    // The coarse cascade: the same light, over kFarShadowReach round a coarse
-    // grid anchor near the focus. Rebuilt only when the anchor drifts far, the
-    // light direction moves, or the static shadow casters change.
-    if (m_farTexture && focused)
-    {
-        m_farUsed = true;
-        // (with the train in it, where the train's cars are is part of
-        // what the map shows: it is redrawn as the train moves)
-        uint64_t key = frame.staticSceneKey;
-        if (m_farTrain)
-            key ^= frame.trainKey + 0x9e3779b97f4a7c15ull + (key << 6) + (key >> 2);
-        if (m_farState.update(frame.focus, lightDir, reach, key))
-        {
-            m_farNeedsUpdate = true;
-            const float farRadius = kFarShadowReach;
-            float farCenter[3] = {m_farState.anchor[0], m_farState.anchor[1], m_farState.anchor[2]};
-            float s[3], u[3];
-            const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
-            cross3(f, up, s);
-            normalize3(s);
-            cross3(s, f, u);
-            const float texel = 2.0f * farRadius / static_cast<float>(m_farSize);
-            const float cs = dot3(s, farCenter), cu = dot3(u, farCenter);
-            const float ds = floorf(cs / texel + 0.5f) * texel - cs;
-            const float du = floorf(cu / texel + 0.5f) * texel - cu;
-            for (int i = 0; i < 3; ++i)
-                farCenter[i] += s[i] * ds + u[i] * du;
-            const float farEye[3] = {farCenter[0] + lightDir[0] * reach,
-                                     farCenter[1] + lightDir[1] * reach,
-                                     farCenter[2] + lightDir[2] * reach};
-            lookAt(farEye, farCenter, up, m_farView);
-            ortho(-farRadius, farRadius, -farRadius, farRadius, nearPlane, farPlane, m_farProj);
-            float farViewProj[16];
-            multiply(m_farProj, m_farView, farViewProj);
-            multiply(bias, farViewProj, m_farMatrix);
-            m_farNormalOffset = texel * 1.5f;
-            m_farDepthBias = 0.3f / (farPlane - nearPlane);
-        }
-    }
+    SunLight::plan(frame, m_shadowSize, m_farTexture ? m_farSize : 0, m_farState, m_plan);
 }
 
 void AdvancedLighting::beginShadowPass(int cascade)
 {
     if (!m_ok)
         return;
-    m_cascade = cascade == 1 && m_farUsed ? 1 : 0;
+    m_cascade = cascade == 1 && m_plan.farUsed ? 1 : 0;
     m_inShadowPass = true;
     const bool coarse = m_cascade == 1;
 
@@ -968,10 +625,10 @@ void AdvancedLighting::beginShadowPass(int cascade)
                  GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
-    glLoadMatrixf(coarse ? m_farProj : m_lightProj);
+    glLoadMatrixf(coarse ? m_plan.coarse.projection : m_plan.fine.projection);
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
-    glLoadMatrixf(coarse ? m_farView : m_lightView);
+    glLoadMatrixf(coarse ? m_plan.coarse.view : m_plan.fine.view);
 
     glUseProgram(0);
     glBindFramebuffer(GL_FRAMEBUFFER, coarse ? m_farFbo : m_shadowFbo);
@@ -1002,7 +659,7 @@ void AdvancedLighting::endShadowPass()
     if (m_cascade == 1)
     {
         m_farState.valid = true;
-        m_farNeedsUpdate = false;
+        m_plan.farNeedsUpdate = false;
     }
     else
         m_shadowMapValid = true;
@@ -1019,75 +676,51 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     if (!invert(view, invView))
         identity(invView);
 
+    const SunLight::Plan &p = m_plan;
     glUseProgram(m_program);
     glUniformMatrix4fv(m_locInvView, 1, GL_FALSE, invView);
-    glUniformMatrix4fv(m_locLightMatrix, 1, GL_FALSE, m_lightMatrix);
+    glUniformMatrix4fv(m_locLightMatrix, 1, GL_FALSE, p.fine.matrix);
     glUniform1i(m_locShadowMap, 1);
     glUniform1i(m_locShadowsOn, (frame.shadows && m_shadowMapValid) ? 1 : 0);
-    glUniform1f(m_locShadowTexel, 1.0f / static_cast<float>(m_shadowSize));
-    glUniform1f(m_locNormalOffset, m_normalOffset);
-    glUniform1f(m_locDepthBias, m_depthBias);
-    glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, m_farMatrix);
+    glUniform1f(m_locShadowTexel, p.fine.texel);
+    glUniform1f(m_locNormalOffset, p.fine.normalOffset);
+    glUniform1f(m_locDepthBias, p.fine.depthBias);
+    glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, p.coarse.matrix);
     glUniform1i(m_locFarShadowMap, 2);
     glUniform1i(m_locFarOn, (frame.shadows && farShadowValid()) ? 1 : 0);
-    glUniform1f(m_locFarTexel, 1.0f / static_cast<float>(m_farSize));
-    glUniform1f(m_locFarNormalOffset, m_farNormalOffset);
-    glUniform1f(m_locFarDepthBias, m_farDepthBias);
-    glUniform3fv(m_locLightDir, 1, m_sky.lightDir);
-    glUniform3fv(m_locLightColor, 1, m_sky.lightColor);
+    glUniform1f(m_locFarTexel, p.coarse.texel);
+    glUniform1f(m_locFarNormalOffset, p.coarse.normalOffset);
+    glUniform1f(m_locFarDepthBias, p.coarse.depthBias);
+    glUniform3fv(m_locLightDir, 1, p.sky.lightDir);
+    glUniform3fv(m_locLightColor, 1, p.sky.lightColor);
     glUniformMatrix4fv(m_locView, 1, GL_FALSE, view);
     glUniform1i(m_locHdr, frame.hdr ? 1 : 0);
     glUniform1f(m_locClipY, frame.clipBelowY);
     glUniform1f(m_locTime, frame.time);
     glUniform1i(m_locTexture, 0);
-    glUniform3fv(m_locSkyAmbient, 1, m_skyAmbient);
-    glUniform3fv(m_locGroundAmbient, 1, m_groundAmbient);
-    glUniform3fv(m_locFogColor, 1, m_fogColor);
-    {
-        float sunColor[3] = {0.0f, 0.0f, 0.0f};
-        if (m_sky.sunDir[1] > 0.0f)
-            for (int i = 0; i < 3; ++i)
-                sunColor[i] = m_sky.lightColor[i];
-        glUniform3fv(m_locSunDir, 1, m_sky.sunDir);
-        glUniform3fv(m_locSunColor, 1, sunColor);
-        glUniform1f(m_locDusk, m_sky.dusk);
-    }
-    // Under water the fog is drawn by the post pass instead.
-    glUniform1f(m_locFogDensity, (frame.orthographic || frame.cameraUnderwater)
-                                     ? 0.0f
-                                     : 0.0009f + 0.0016f * clamp01(frame.rain));
-    glUniform1f(m_locWetness, clamp01(frame.wetness));
+    glUniform3fv(m_locSkyAmbient, 1, p.skyAmbient);
+    glUniform3fv(m_locGroundAmbient, 1, p.groundAmbient);
+    glUniform3fv(m_locFogColor, 1, p.fogColor);
+    glUniform3fv(m_locSunDir, 1, p.sky.sunDir);
+    glUniform3fv(m_locSunColor, 1, p.sunColor);
+    glUniform1f(m_locDusk, p.sky.dusk);
+    glUniform1f(m_locFogDensity, SunLight::fogDensity(frame));
+    glUniform1f(m_locWetness,
+                frame.wetness < 0.0f ? 0.0f : (frame.wetness > 1.0f ? 1.0f : frame.wetness));
     glUniform1i(m_locTranslucent, 0);
-    glUniform1f(m_locDaylight, m_daylight);
-    glUniform1f(m_locOvercast, m_sky.overcast);
+    glUniform1f(m_locDaylight, p.daylight);
+    glUniform1f(m_locOvercast, p.sky.overcast);
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(m_locBlockLightColor, 1, crystalLight);
 
-    const bool headlight = frame.headlight && frame.hasTrain;
-    m_headOn = headlight;
-    glUniform1i(m_locHeadlightOn, headlight ? 1 : 0);
-    if (headlight)
+    m_headOn = p.headlightOn;
+    glUniform1i(m_locHeadlightOn, p.headlightOn ? 1 : 0);
+    if (p.headlightOn)
     {
-        // The lamp sits on the orange nose of the train and tilts slightly down.
-        float pos[3];
-        float dir[3];
-        for (int i = 0; i < 3; ++i)
-        {
-            pos[i] =
-                frame.trainPosition[i] + frame.trainUp[i] * 1.4f + frame.trainForward[i] * 3.0f;
-            dir[i] = frame.trainForward[i] - frame.trainUp[i] * 0.3f;
-        }
-        normalize3(dir);
-        const float lampColor[3] = {3.2f, 2.9f, 2.3f};
-        for (int i = 0; i < 3; ++i)
-        {
-            m_headPos[i] = pos[i];
-            m_headDir[i] = dir[i];
-        }
-        glUniform3fv(m_locHeadPos, 1, pos);
-        glUniform3fv(m_locHeadDir, 1, dir);
-        glUniform3fv(m_locHeadColor, 1, lampColor);
+        glUniform3fv(m_locHeadPos, 1, p.headPos);
+        glUniform3fv(m_locHeadDir, 1, p.headDir);
+        glUniform3fv(m_locHeadColor, 1, p.headColor);
     }
 
     glActiveTexture(GL_TEXTURE2);

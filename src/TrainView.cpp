@@ -152,10 +152,6 @@ static void touchpadMoves(void *data, float dx, float dy, float scale)
         view->arcball.touchpadGesture(dx, dy, scale, pan);
 }
 
-#ifdef EXAMPLE_SOLUTION
-#include "TrainExample/TrainExample.H"
-#endif
-
 // The field of view the World, Train, Chase and Fly cameras start with, in
 // degrees; the FOV slider changes all of them (TrainView::setFieldOfView).
 // An OpenGL string, empty when there is none.
@@ -1585,11 +1581,6 @@ void TrainView::drawFrame()
         m_flyHandoverValid = true;
     }
 
-    //######################################################################
-    // TODO:
-    // you might want to set the lighting up differently. if you do,
-    // we need to set up the lights AFTER setting up the projection
-    //######################################################################
     // enable the lighting
     glEnable(GL_COLOR_MATERIAL);
     glEnable(GL_DEPTH_TEST);
@@ -2038,11 +2029,6 @@ void TrainView::sampleTrack(const CTrack &track, TrackSplineType splineType, flo
 //	NOTE: if you're drawing shadows, DO NOT set colors (otherwise, you get
 //       colored shadows). this gets called twice per draw
 //       -- once for the objects, once for the shadows
-//########################################################################
-// TODO:
-// if you have other objects in the world, make sure to draw them
-//########################################################################
-
 //========================================================================
 void TrainView::drawStuff(bool doingShadows)
 {
@@ -2070,10 +2056,6 @@ void TrainView::drawStuff(bool doingShadows)
         PerfScope part(PerfStage::Track);
         m_trackRenderer.draw(*m_pTrack, splineType, doingShadows, tw->settings.adaptiveTrack);
     }
-
-#ifdef EXAMPLE_SOLUTION
-    drawTrack(this, doingShadows);
-#endif
 
     // wooden trestles where the track is high above the scenery
     if (sceneryOn() && m_pTrack->points.size() >= 4)
@@ -2114,11 +2096,6 @@ void TrainView::drawStuff(bool doingShadows)
 // * this tries to see which control point is under the mouse
 //	  (for when the mouse is clicked)
 //		it uses OpenGL picking - which is always a trick
-//########################################################################
-// TODO:
-//		if you want to pick things other than control points, or you
-//		changed how control points are drawn, you might need to change this
-//########################################################################
 //========================================================================
 void TrainView::doPick(int mx, int my)
 //========================================================================
