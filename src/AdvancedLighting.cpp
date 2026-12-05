@@ -338,9 +338,14 @@ void main()
     // light, so the hills and the woods stand out from the night sky as
     // dim outlines instead of melting into it. (Only once the dusk has
     // faded: at sunset and in a rainy day the sky's light is many times the
-    // night's, and drew bright rims.)
-    color += uSkyAmbient * vExtra.w * uNight * (1.0 - submerge) *
-             pow(1.0 - max(dot(n, v), 0.0), 4.0) * (foliage ? 0.35 : 0.7);
+    // night's, and drew bright rims.) In the surface's own colour, as light
+    // it gives back: plain sky light frosted vines, bamboo and cane a pale
+    // grey-blue, as their quads, which face up, are seen edge on from the
+    // side. Not on leaves and plants that sway, thin and mostly seen at a
+    // slant.
+    if (!foliage && vExtra.y <= 0.0)
+        color += albedo * uSkyAmbient * vExtra.w * uNight * (1.0 - submerge) *
+                 pow(1.0 - ndv, 4.0) * 2.0;
     float film = vExtra.y > 0.0 ? 0.0 : 1.0;
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
     if (!foliage && film > 0.5)

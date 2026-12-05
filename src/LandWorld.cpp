@@ -1444,9 +1444,8 @@ void putFence(Grid &g, int bx, int j, int bz)
 }
 
 // A lantern in a cell, if it is free: it stands on the block or fence below,
-// or hangs from the block above on a chain.
-// A lantern; dim, one that marks the way rather than lights it (its level
-// 1: spreadGlow() gives it a weaker light).
+// or hangs from the block above on a chain. A dim one marks the way rather
+// than lights it (its level 1: spreadGlow() gives it a weaker light).
 void putLamp(Grid &g, int bx, int j, int bz, bool dim = false)
 {
     putFixture(g, bx, j, bz, LAMP, dim ? 1 : 0);
