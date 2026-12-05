@@ -45,9 +45,10 @@
 | 項目 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
 | 海面 shader：Gerstner 波、海岸 SDF 碎浪與泡沫、GGX 日光反射、Fresnel | ✅ | 正午與黃昏從 Chase 看海（`--u 22 --time 18`） | `PostEffects.cpp` `kWaterFragment`、`kWaterFragmentTail` |
-| 水下光學：Snell 窗、體積光柱、Jacobian 焦散、水色吸收 | ✅ | `smoke -Only world-underwater`；在水下往上看 | `UnderwaterOptics.h`、`PostEffects.cpp` `kShaftsFragment`、`kUnderwaterFragment` |
+| 水下光學：Snell 窗、體積光柱、Jacobian 焦散、水色吸收（#87 調成較自然的水下色調） | ✅ | `smoke -Only world-underwater`；在水下往上看 | `UnderwaterOptics.h`、`PostEffects.cpp` `kShaftsFragment`、`kUnderwaterFragment` |
 | 光影：兩層 shadow map 與 PCF 軟陰影、SSAO、Bloom、god rays、樹葉透光 | ✅ | Esc →`Lighting` 逐項開關對照 | `AdvancedLighting.*`、`PostEffects.cpp` |
 | 下雨濕地與水窪反射、天空與日夜 | ✅ | `--rain on`；`Lighting`→`Time` 拉到 18–22 | `PostEffects.cpp` `kWetFragment`、`SkyHorizon.h` |
+| 多層雲與雲影、晴夜極光、大氣霧 | 🔀 #89 | `Lighting`→`Time` 拉到 12、18、22；`smoke -Only light-sky-night` | `SkyHorizon.h`、`PostEffects.cpp` |
 | 特殊材質：GGX、clear coat、閃光、薄膜干涉、螢幕空間材質反射 | 🔀 #88 | Esc →`Lighting`→`Materials...`；平坦島北邊的展示台 | `Materials.*`、`MaterialOptics.h` |
 
 ### Hack rendering and performance tricks（5～25）
@@ -66,7 +67,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| NPR 風格（描邊、色階、手繪感） | ❌ | 尚未做；規劃為後製選項，見 [開發清單](p3-p4-checklist.md) |
+| NPR 風格（描邊、色階、手繪感） | 🔀 #93 | Esc →`Lighting`→`Style`：Toon、Sketch、Painterly 後製風格 |
 
 ### Very Advanced Texturing（5～25）
 
@@ -97,7 +98,7 @@
 
 | 項目 | 狀態 | 展示 |
 |---|---|---|
-| Vulkan renderer（與 OpenGL 並存，frames in flight 在 #86） | ✅ | `--renderer vulkan`；Esc →`Lighting`→`Renderer`；[ADR 0022](adr/0022-vulkan-alongside-opengl.md) |
+| Vulkan renderer（與 OpenGL 並存：方塊島、介面、軌道與列車、太陽光與 shadow map） | ✅ | `--renderer vulkan`；Esc →`Lighting`→`Renderer`；[ADR 0022](adr/0022-vulkan-alongside-opengl.md) |
 | Fly 相機下像方塊遊戲一樣建造軌道 | ✅ | `5` Fly，`6` Edit，滑鼠鎖定後左鍵敲掉、右鍵放點、`G` 搬動 |
 | 觸控板手勢（旋轉、縮放、平移） | ✅ | World 相機；[ADR 0003](adr/0003-touchpad-direct-manipulation.md) |
 | 62 點 `Grand Tour`：繞島、穿隧道、潛入海底 | ✅ | Esc →`Grand Tour`，`P` 開車 |
@@ -108,7 +109,7 @@
 |---|---|---|
 | 日夜循環與黃昏、夜空 | ✅ | `Lighting`→`Time`；`smoke -Only light-sky-dusk`、`light-sky-night` |
 | 多生態區島嶼與地標（村莊、雪山、火山、峽谷、紅樹林、竹林） | ✅ | `smoke -Only cameras-world` |
-| 夜晚燈籠、棧橋與森林的暖光 | ✅ | `smoke -Only world-trestles-night`、`world-forest-night` |
+| 夜晚燈籠、棧橋與森林的暖光 | ✅／🔀 #96 | `smoke -Only world-trestles-night`、`world-forest-night`；#96 加上岸邊燈籠與倒影、列車的光 |
 | 海底珊瑚礁與夜晚的珊瑚礁光 | ✅／🔀 #85 | `smoke -Only world-underwater`；#85 的 `world-reef-night` |
 
 ## Make it a game（5～25）
