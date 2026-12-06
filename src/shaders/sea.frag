@@ -63,13 +63,13 @@ float hash2(vec2 p)
 {
     precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float hash3(vec3 p)
 {
     precise vec3 p3 = fract(p * 0.1031);
     p3 += dot(p3, p3.zyx + 31.32);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float noise(vec2 p)
 {
@@ -333,12 +333,12 @@ float skyIgn(vec2 pos)
 // NVIDIA's Vulkan drew them as faceted blocks where its OpenGL did not.
 // Products and fract() come out the same everywhere (Dave Hoskins' hash
 // without sine, as SeaGlsl's hash2), once p3 is `precise` in the
-// Vulkan shaders (SeaGlsl::precise()).
+// Vulkan shaders (SeaGlsl::precise()), the last fract() folded (kNoise).
 float skyHash2(vec2 p)
 {
     precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 
 float skyNoise(vec2 p)

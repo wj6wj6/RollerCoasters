@@ -194,6 +194,12 @@ class VulkanRenderer
     {
         return m_queueComputes;
     }
+    // Points wider than a pixel are on (VkPhysicalDeviceFeatures::
+    // largePoints). Without it a shader may only write a gl_PointSize of 1.
+    bool largePoints() const
+    {
+        return m_largePoints;
+    }
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
     // Records commands with `fill`, submits them and waits until the card
@@ -268,6 +274,7 @@ class VulkanRenderer
     VkPhysicalDevice m_gpu = VK_NULL_HANDLE;
     uint32_t m_queueFamily = 0;
     bool m_queueComputes = false;
+    bool m_largePoints = false;
     VkDevice m_device = VK_NULL_HANDLE;
     VkQueue m_queue = VK_NULL_HANDLE;
 

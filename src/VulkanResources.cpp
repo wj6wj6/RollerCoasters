@@ -215,10 +215,11 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(setup.attributes.size());
     vertexInput.pVertexAttributeDescriptions = setup.attributes.data();
 
-    // Triangles: the quads (GL_QUADS, GL_QUAD_STRIP) through index buffers.
+    // Triangles: the quads (GL_QUADS, GL_QUAD_STRIP) through index buffers
+    // (or points: step 8d's specks and bubbles).
     VkPipelineInputAssemblyStateCreateInfo assembly{};
     assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    assembly.topology = setup.topology;
 
     // The viewport and scissor are set while recording (the window's size
     // changes; a shadow map has its own).
@@ -254,13 +255,21 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth.depthTestEnable = setup.depthTest ? VK_TRUE : VK_FALSE;
-    depth.depthWriteEnable = setup.depthTest ? VK_TRUE : VK_FALSE;
+    depth.depthWriteEnable = setup.depthTest && setup.depthWrite ? VK_TRUE : VK_FALSE;
     depth.depthCompareOp = VK_COMPARE_OP_LESS;
 
-    // Opaque: no blending (holes are thrown away in the shaders).
+    // Opaque: no blending (holes are thrown away in the shaders); or, added
+    // to what is there (glBlendFunc(GL_ONE, GL_ONE): light that glows).
     VkPipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if (setup.additive)
+    {
+        blend.blendEnable = VK_TRUE;
+        blend.srcColorBlendFactor = blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.srcAlphaBlendFactor = blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.colorBlendOp = blend.alphaBlendOp = VK_BLEND_OP_ADD;
+    }
     VkPipelineColorBlendStateCreateInfo blending{};
     blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     const bool colour = setup.colorFormat != VK_FORMAT_UNDEFINED;
