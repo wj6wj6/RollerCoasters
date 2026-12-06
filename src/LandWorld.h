@@ -84,11 +84,7 @@ class LandWorld
     // meshed by then (waiting up to `seconds` for more), and it is true
     // once every chunk has been handed over. No OpenGL; use one LandWorld
     // either for this or for drawing, not both.
-    struct PackedChunk
-    {
-        BlockMesh::Mesh solid, plant, water, glass;
-        float lo[3], hi[3]; // the box around it, as draw() culls it
-    };
+    using PackedChunk = BlockMesh::PackedChunk;
     bool takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks);
 
     // How far the island is from ready, 0..1, for a loading screen.
