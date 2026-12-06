@@ -328,9 +328,16 @@ float skyIgn(vec2 pos)
     return fract(52.9829189 * fract(dot(pos, vec2(0.06711056, 0.00583715))));
 }
 
+// No sin(): fract(sin(x) * 43758.5) depends on how exactly each driver
+// works out sin of a large x (the clouds near the horizon reach x ~ 10^6);
+// NVIDIA's Vulkan drew them as faceted blocks where its OpenGL did not.
+// Products and fract() come out the same everywhere (Dave Hoskins' hash
+// without sine, as SeaGlsl's hash2).
 float skyHash2(vec2 p)
 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 
 float skyNoise(vec2 p)

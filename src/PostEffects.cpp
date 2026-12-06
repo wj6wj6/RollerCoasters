@@ -760,9 +760,6 @@ float smooth01(float e0, float e1, float x)
     return t * t * (3.0f - 2.0f * t);
 }
 
-// The surface's grids: SeaPlan.h.
-const int kFineWaterCells = SeaPlan::kFineCells;
-
 // The texture units the surface's height maps and wave grid are bound to.
 // (0 to 4 are the reflection, refraction, depth, shadow map and coast.)
 const int kHeightMapUnit = 5;
@@ -1339,56 +1336,29 @@ void PostEffects::buildWaterMesh()
     glEndList();
 }
 
-// The finer mesh: cells grow from the middle out, with no seams between
-// sizes; each vertex carries its cell's width in texture coordinate s.
+// The finer mesh (SeaPlan::fineSurface): cells grow from the middle out,
+// with no seams between sizes; each vertex carries its cell's width in
+// texture coordinate s.
 void PostEffects::buildFineWaterMesh()
 {
-    const float reach = SeaPlan::gridReach();
-    const float horizon = SeaPlan::kHorizon;
-    const float y = waterLevel;
-    const float a = SeaPlan::kFineLinear;
-    auto along = [&](int i) {
-        const float s = static_cast<float>(i) / static_cast<float>(kFineWaterCells) * 2.0f - 1.0f;
-        return reach * (a * s + (1.0f - a) * s * s * s);
-    };
-    auto width = [&](int i) {
-        const float s = static_cast<float>(i) / static_cast<float>(kFineWaterCells) * 2.0f - 1.0f;
-        return reach * (a + 3.0f * (1.0f - a) * s * s) * 2.0f / static_cast<float>(kFineWaterCells);
-    };
-    std::vector<float> at(kFineWaterCells + 1), cell(kFineWaterCells + 1);
-    for (int i = 0; i <= kFineWaterCells; ++i)
-    {
-        at[static_cast<size_t>(i)] = along(i);
-        cell[static_cast<size_t>(i)] = width(i);
-    }
+    const SeaPlan::FineSurface surface = SeaPlan::fineSurface(waterLevel);
+    const float *v = surface.vertices.data();
     m_fineWaterList = glGenLists(1);
     glNewList(m_fineWaterList, GL_COMPILE);
-    for (int k = 0; k < kFineWaterCells; ++k)
+    for (int k = 0; k < surface.rows; ++k)
     {
         glBegin(GL_TRIANGLE_STRIP);
-        for (int i = 0; i <= kFineWaterCells; ++i)
+        for (int i = 0; i < surface.rowVertices; ++i, v += 4)
         {
-            const size_t ui = static_cast<size_t>(i), uk = static_cast<size_t>(k);
-            glTexCoord1f(fmaxf(cell[ui], cell[uk + 1]));
-            glVertex3f(at[ui], y, at[uk + 1]);
-            glTexCoord1f(fmaxf(cell[ui], cell[uk]));
-            glVertex3f(at[ui], y, at[uk]);
+            glTexCoord1f(v[3]);
+            glVertex3f(v[0], v[1], v[2]);
         }
         glEnd();
     }
-    const float skirts[4][4] = {{-horizon, -horizon, horizon, -reach},
-                                {-horizon, reach, horizon, horizon},
-                                {-horizon, -reach, -reach, reach},
-                                {reach, -reach, horizon, reach}};
-    glTexCoord1f(cell[0]);
+    glTexCoord1f(v[3]); // (the skirts' cells are all one size)
     glBegin(GL_QUADS);
-    for (const float *r : skirts)
-    {
-        glVertex3f(r[0], y, r[1]);
-        glVertex3f(r[0], y, r[3]);
-        glVertex3f(r[2], y, r[3]);
-        glVertex3f(r[2], y, r[1]);
-    }
+    for (int i = 0; i < surface.quads * 4; ++i, v += 4)
+        glVertex3f(v[0], v[1], v[2]);
     glEnd();
     glEndList();
 }

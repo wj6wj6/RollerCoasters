@@ -1365,10 +1365,10 @@ bool std140(const Declared &d, uint32_t &align, uint32_t &size)
     return false;
 }
 
-// What OpenGL's GLSL 1.20 and Vulkan's GLSL 4.50 spell differently.
-// The sea's vertices have no texture coordinates and no normal (the finer
-// mesh and the water on land, which use them, come in steps 8b and 8c):
-// those read as constants.
+// What OpenGL's GLSL 1.20 and Vulkan's GLSL 4.50 spell differently. The
+// sea's vertices carry the first texture coordinate (the finer mesh's cell
+// widths, step 8b) as an input of their own; the second and the normal
+// (the water on land, step 8c) read as constants.
 const char *const kRenames[][2] = {
     {"texture2DLod", "textureLod"},
     {"texture3DLod", "textureLod"},
@@ -1379,7 +1379,7 @@ const char *const kRenames[][2] = {
     {"gl_Vertex", "glVertex"},
     {"gl_ProjectionMatrix", "glProjectionMatrix"},
     {"gl_ModelViewMatrix", "glModelViewMatrix"},
-    {"gl_MultiTexCoord0", "vec4(0.0)"},
+    {"gl_MultiTexCoord0", "glMultiTexCoord0"},
     {"gl_MultiTexCoord1", "vec4(0.0, 0.0, 0.0, 1.0)"},
     {"gl_Normal", "vec3(0.0, 1.0, 0.0)"},
 };
@@ -1496,6 +1496,8 @@ Port port(Program program)
     std::string vertexHead = head, fragmentHead = head;
     if (replaceWord(vertex, "glVertex", "") != vertex)
         vertexHead += "layout(location = 0) in vec4 glVertex;\n";
+    if (replaceWord(vertex, "glMultiTexCoord0", "") != vertex)
+        vertexHead += "layout(location = 1) in vec4 glMultiTexCoord0;\n";
     for (size_t i = 0; i < varyings.size(); ++i)
     {
         const std::string location = "layout(location = " + std::to_string(i) + ") ";

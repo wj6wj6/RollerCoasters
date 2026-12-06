@@ -79,13 +79,16 @@ struct Window
     int clears = 0; // extra clears now, tuned towards gpuWorkMs
     bool vsync = true;
     bool showInterface = true;
-    bool trainCamera = false; // T: riding along, else circling the island
-    bool showRide = true;     // R: the track and the train
-    bool sunLit = true;       // L: Lighting: Sun, else Basic (the fixed lights)
-    bool timePasses = true;   // P: the day goes on (and the shadows move with it)
-    bool water = true;        // W: World > Water, the sea (with Lighting: Sun)
-    float hour = 6.0f;        // the time of day now
-    bool changed = false;     // a setting changed: the renderer takes it before the next frame
+    bool trainCamera = false;              // T: riding along, else circling the island
+    bool showRide = true;                  // R: the track and the train
+    bool sunLit = true;                    // L: Lighting: Sun, else Basic (the fixed lights)
+    bool timePasses = true;                // P: the day goes on (and the shadows move with it)
+    bool water = true;                     // W: World > Water, the sea (with Lighting: Sun)
+    WaveModel waves = WaveModel::Gerstner; // N: World > Waves
+    bool stone = false;                    // B: a stone, next frame
+    double mouseX = -1.0, mouseY = -1.0;   // in pixels; negative: not over the window
+    float hour = 6.0f;                     // the time of day now
+    bool changed = false; // a setting changed: the renderer takes it before the next frame
     // The numbers the title and the screen show, every kTitleSeconds.
     std::vector<std::string> stats;
 };
@@ -147,6 +150,12 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
     case GLFW_KEY_W:
         window.water = !window.water;
         return;
+    case GLFW_KEY_N: // (V is VSync here; the program's World > Waves key)
+        window.waves = WaterWaves::next(window.waves);
+        return;
+    case GLFW_KEY_B:
+        window.stone = true;
+        return;
     default:
         return;
     }
@@ -176,6 +185,8 @@ void onCursor(GLFWwindow *glfwWindow, double x, double y)
 {
     Window &window = *static_cast<Window *>(glfwGetWindowUserPointer(glfwWindow));
     toPixels(glfwWindow, x, y);
+    window.mouseX = x;
+    window.mouseY = y;
     window.screen.feed(window.input.cursor(x, y));
 }
 
@@ -211,7 +222,7 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
 
     const int w = 150, h = 20, gap = 4;
     const int left = gui.width() / 2 - w - gap / 2, right = gui.width() / 2 + gap / 2;
-    const int top = gui.height() - 5 * (h + gap) - 4;
+    const int top = gui.height() - 6 * (h + gap) - 4;
     const std::vector<std::string> inFlight = {"1", "2", "3"};
     int inFlightIndex = window.framesInFlight - 1;
     if (gui.cycle({left, top, w, h}, "Frames in Flight", inFlight, inFlightIndex))
@@ -241,6 +252,48 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
     gui.toggle({left, top + 4 * (h + gap), w, h}, "Water", window.water);
     if (gui.button({right, top + 4 * (h + gap), w, h}, "Back to OpenGL"))
         window.escape = true;
+    std::vector<std::string> waves;
+    for (int i = 0; i < WaterWaves::kModels; ++i)
+        waves.push_back(WaterWaves::name(WaterWaves::fromIndex(i)));
+    int model = static_cast<int>(window.waves);
+    if (gui.cycle({left, top + 5 * (h + gap), w, h}, "Waves", waves, model))
+        window.waves = WaterWaves::fromIndex(model);
+    // (the button is under the mouse: the stone lands in the middle)
+    if (gui.button({right, top + 5 * (h + gap), w, h}, "Drop a Stone"))
+    {
+        window.stone = true;
+        window.mouseX = window.mouseY = -1.0;
+    }
+}
+
+// B: a stone where the mouse (in pixels) meets the sea, or in the middle of
+// the picture when it is not over the window, as the program drops one
+// (TrainView::dropStone: the line of sight through that pixel).
+void dropStone(Window &window, const float viewProjection[16], int pixelWidth, int pixelHeight)
+{
+    float inverse[16];
+    if (pixelWidth <= 0 || pixelHeight <= 0 || !invert(viewProjection, inverse))
+        return;
+    const bool over = window.mouseX >= 0.0 && window.mouseY >= 0.0;
+    const double nx = over ? 2.0 * window.mouseX / pixelWidth - 1.0 : 0.0;
+    const double ny = over ? 1.0 - 2.0 * window.mouseY / pixelHeight : 0.0;
+    // the pixel at the near and the far plane (OpenGL's depth, -1 to 1)
+    double ends[2][3];
+    for (int e = 0; e < 2; ++e)
+    {
+        const double clip[4] = {nx, ny, e == 0 ? -1.0 : 1.0, 1.0};
+        double p[4] = {0.0, 0.0, 0.0, 0.0};
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                p[r] += static_cast<double>(inverse[c * 4 + r]) * clip[c];
+        for (int k = 0; k < 3; ++k)
+            ends[e][k] = p[3] != 0.0 ? p[k] / p[3] : 0.0;
+    }
+    const double direction[3] = {ends[1][0] - ends[0][0], ends[1][1] - ends[0][1],
+                                 ends[1][2] - ends[0][2]};
+    float x = 0.0f, z = 0.0f;
+    if (WaterWaves::hitWater(ends[0], direction, OceanWorld::waterLevel(), x, z))
+        window.sea.addDrop(WaterWaves::stone(x, z));
 }
 
 // How far along the track (its arc length from u = 0) parameter u is.
@@ -449,6 +502,8 @@ Result run(const Settings &settings)
     // set and its maps' format. Without it they keep the fixed lights. The
     // sea after it, as it is lit by it (and without it there is none).
     window.water = settings.water;
+    window.waves = settings.waves;
+    window.stone = settings.stone;
     auto startSun = [&]() {
         std::string error;
         if ((settings.island || settings.ride) && !window.sun.start(window.renderer, error))
@@ -582,8 +637,18 @@ Result run(const Settings &settings)
             window.ride.set(viewProjection, BlockMesh::basicLights(false));
             window.sun.setOn(window.sunLit);
             window.sea.setOn(window.water);
+            window.sea.setWaves(window.waves);
             const bool sea = window.sea.on(); // needs the sun
-            const float runSeconds = static_cast<float>(now - start);
+            if (sea && window.stone)
+            {
+                dropStone(window, viewProjection, pixelWidth, pixelHeight);
+                window.stone = false;
+            }
+            const float runSeconds =
+                settings.frameSeconds > 0.0
+                    ? static_cast<float>(static_cast<double>(window.renderer.info().frames) *
+                                         settings.frameSeconds)
+                    : static_cast<float>(now - start);
             if (window.sun.on())
                 window.sun.set(
                     sunFrame(window, settings.island, riding, sea, runSeconds, eye, look), eye);
@@ -633,6 +698,10 @@ Result run(const Settings &settings)
             result.seaDraws = sea ? window.sea.sceneDraws() : 0;
             result.seaQuads = sea ? window.sea.seaQuads() : 0;
             result.seaError = !window.seaStatus.empty() ? window.seaStatus : window.sea.error();
+            result.waveModel = sea ? window.sea.waves().uniforms().model : 0;
+            result.waveSteps = window.sea.waves().stepsTaken();
+            result.wavesError = window.sea.waves().error();
+            result.heightSource = window.sea.waves().heightSource();
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
                 tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
@@ -674,7 +743,7 @@ Result run(const Settings &settings)
                 // Where a frame's time goes: the processor's made-up work, the
                 // card's time, and the processor waiting for the card (fence)
                 // and for the screen (acquire).
-                char line[8][160];
+                char line[9][160];
                 // (the very first frame has nothing to average yet)
                 char fpsText[16] = "-- fps";
                 if (seconds >= kTitleSeconds / 2)
@@ -687,8 +756,8 @@ Result run(const Settings &settings)
                 std::snprintf(line[2], sizeof(line[2]),
                               "%s  waited: fence %.1f ms  acquire %.1f ms", gpu,
                               fenceSum * perFrame, acquireSum * perFrame);
-                std::snprintf(line[3], sizeof(line[3]), "%s  1-3 C G V T R L P W, F1, Esc: OpenGL",
-                              info.gpu.c_str());
+                std::snprintf(line[3], sizeof(line[3]),
+                              "%s  1-3 C G V T R L P W N B, F1, Esc: OpenGL", info.gpu.c_str());
                 std::snprintf(line[4], sizeof(line[4]),
                               "island: %d of %d chunks, %d draws, %.0f MB of vertices",
                               window.terrain.chunksDrawn(), window.terrain.chunkCount(),
@@ -742,6 +811,30 @@ Result run(const Settings &settings)
                     stats.push_back(!window.seaStatus.empty()     ? window.seaStatus
                                     : !window.sea.error().empty() ? window.sea.error()
                                                                   : std::string(line[7]));
+                // step 8b: the waves, and how the wave equation is going
+                if (sea)
+                {
+                    const VulkanWaves &waves = window.sea.waves();
+                    if (!waves.error().empty())
+                        std::snprintf(line[8], sizeof(line[8]), "waves: %s", waves.error().c_str());
+                    else if (window.waves == WaveModel::Equation)
+                        std::snprintf(line[8], sizeof(line[8]),
+                                      "waves: Wave Equation, %d steps, %d compute passes in the "
+                                      "last frame (B drops a stone)",
+                                      waves.stepsTaken(), waves.dispatches());
+                    else if (window.waves == WaveModel::HeightMap)
+                    {
+                        // the file's name (the whole path runs off the screen)
+                        const std::string &source = waves.heightSource();
+                        const size_t slash = source.find_last_of("/\\");
+                        std::snprintf(line[8], sizeof(line[8]), "waves: Height Map, from %s",
+                                      source.c_str() +
+                                          (slash == std::string::npos ? 0 : slash + 1));
+                    }
+                    else
+                        std::snprintf(line[8], sizeof(line[8]), "waves: Gerstner (N: others)");
+                    stats.push_back(line[8]);
+                }
                 window.stats = stats;
                 char title[384];
                 std::snprintf(title, sizeof(title), "%s  |  %s  |  %s  |  %s", line[0], line[1],

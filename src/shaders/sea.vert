@@ -52,6 +52,7 @@ layout(set = 0, binding = 6) uniform sampler2D uMurk;
 layout(set = 0, binding = 7) uniform sampler2D uReflection;
 layout(set = 0, binding = 8) uniform sampler2DShadow uShadowMap;
 layout(location = 0) in vec4 glVertex;
+layout(location = 1) in vec4 glMultiTexCoord0;
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec2 vBase;
 layout(location = 2) out float vWave;
@@ -311,7 +312,7 @@ void main()
         vec3 normal;
         oceanWaves(base.xz, uTime, 12.0, disp, normal); // four grid cells or longer
     } else
-        disp = vec3(0.0, waveHeightVertex(base.xz, uTime, vec4(0.0).x), 0.0);
+        disp = vec3(0.0, waveHeightVertex(base.xz, uTime, glMultiTexCoord0.x), 0.0);
     vec2 sdfUv = base.xz / 1280.0 + 0.5;
     vec2 coast = textureLod(uCoastSdf, sdfUv, 0.0).rg;
     float sd = coast.r;

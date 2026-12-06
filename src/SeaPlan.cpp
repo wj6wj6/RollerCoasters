@@ -73,6 +73,59 @@ std::vector<float> surfaceQuads(float waterLevel)
     return quads;
 }
 
+FineSurface fineSurface(float waterLevel)
+{
+    const float reach = gridReach();
+    const float y = waterLevel;
+    const float a = kFineLinear;
+    const int n = kFineCells;
+    auto along = [&](int i) {
+        const float s = static_cast<float>(i) / static_cast<float>(n) * 2.0f - 1.0f;
+        return reach * (a * s + (1.0f - a) * s * s * s);
+    };
+    auto width = [&](int i) {
+        const float s = static_cast<float>(i) / static_cast<float>(n) * 2.0f - 1.0f;
+        return reach * (a + 3.0f * (1.0f - a) * s * s) * 2.0f / static_cast<float>(n);
+    };
+    std::vector<float> at(static_cast<size_t>(n) + 1), cell(static_cast<size_t>(n) + 1);
+    for (int i = 0; i <= n; ++i)
+    {
+        at[static_cast<size_t>(i)] = along(i);
+        cell[static_cast<size_t>(i)] = width(i);
+    }
+    FineSurface surface;
+    surface.rows = n;
+    surface.rowVertices = 2 * (n + 1);
+    surface.quads = 4;
+    std::vector<float> &v = surface.vertices;
+    v.reserve((static_cast<size_t>(n) * static_cast<size_t>(surface.rowVertices) + 16) * 4);
+    auto vertex = [&](float x, float z, float s) {
+        v.push_back(x);
+        v.push_back(y);
+        v.push_back(z);
+        v.push_back(s);
+    };
+    for (int k = 0; k < n; ++k)
+        for (int i = 0; i <= n; ++i)
+        {
+            const size_t ui = static_cast<size_t>(i), uk = static_cast<size_t>(k);
+            vertex(at[ui], at[uk + 1], fmaxf(cell[ui], cell[uk + 1]));
+            vertex(at[ui], at[uk], fmaxf(cell[ui], cell[uk]));
+        }
+    const float skirts[4][4] = {{-kHorizon, -kHorizon, kHorizon, -reach},
+                                {-kHorizon, reach, kHorizon, kHorizon},
+                                {-kHorizon, -reach, -reach, reach},
+                                {reach, -reach, kHorizon, reach}};
+    for (const float *r : skirts)
+    {
+        vertex(r[0], r[1], cell[0]);
+        vertex(r[0], r[3], cell[0]);
+        vertex(r[2], r[3], cell[0]);
+        vertex(r[2], r[1], cell[0]);
+    }
+    return surface;
+}
+
 std::vector<float> coastField()
 {
     const int size = kCoastSize;
