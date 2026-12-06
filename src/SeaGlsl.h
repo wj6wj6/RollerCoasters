@@ -46,6 +46,20 @@ extern const char *const kWaterFragmentTail;
 // The last pass: ACES tone mapping, gamma, the grade and the vignette.
 extern const char *const kCompositeFragment;
 
+// Under the water (step 8d): the shaft map (waterShaftField at eight
+// depths round the camera), the light shafts marched through it (half
+// size), their depth-aware blur (the SSAO's too), the fog that swallows red
+// first with the shafts added, and the specks and bubbles (and the rain:
+// mode 2) drawn as points. The shafts, the map and the fog follow
+// UnderwaterOptics.h's GLSL (and kOceanWavesGlsl; the map and the shafts
+// kNoise first).
+extern const char *const kShaftMapFragment;
+extern const char *const kShaftsFragment;
+extern const char *const kShaftBlurFragment;
+extern const char *const kUnderwaterFragment;
+extern const char *const kParticleVertex;
+extern const char *const kParticleFragment;
+
 // ---------------------------------------------------------------------
 // The Vulkan versions (step 8a)
 // ---------------------------------------------------------------------

@@ -88,4 +88,41 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
 // and how deep the colours (a little deeper under water).
 float exposure(const SkyState &sky, bool underwater);
 float vibrance(bool underwater);
+
+// ---------------------------------------------------------------------
+// Under the water (step 8d)
+// ---------------------------------------------------------------------
+
+// The shaft map: waterShaftField() at eight depths over a square round the
+// camera, shifted towards where the sun rays it sees came through the
+// surface, moved in whole texels so the beams do not crawl as the camera
+// moves. Two pictures of kShaftTexels a side, four depths each.
+constexpr int kShaftTexels = 512;
+constexpr float kShaftMapSize = 400.0f; // world units a side
+struct ShaftMap
+{
+    float centre[2] = {0.0f, 0.0f}; // x, z
+    float nearDepths[4] = {2.0f, 6.0f, 11.0f, 17.0f};
+    float farDepths[4] = {24.0f, 32.0f, 42.0f, 55.0f};
+};
+ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel);
+// The light shafts' depth-aware blur: how far apart its taps are, in the
+// half size picture's texels.
+constexpr float kShaftBlurRadius = 0.95f;
+
+// The specks of sea snow drifting round the camera: a random seed (x, y, z,
+// each 0..1) for each, kSpecks of them. The vertex shader places them.
+constexpr int kSpecks = 1400;
+std::vector<float> specks();
+// The bubbles rising from each source (x, y, z, three floats a source):
+// kBubblesPerSource a source, each the source and a random seed (x, y, z,
+// w), as OpenGL's glVertex4f.
+constexpr int kBubblesPerSource = 16;
+std::vector<float> bubbles(const std::vector<float> &sources);
+// Their colours by the light of day (SkyState::day): the specks faint, the
+// bubbles brighter and bluer.
+void particleColours(float day, float specks[3], float bubbles[3]);
+// How many pixels a point one unit wide and one unit away covers: the
+// projection's [5] (cot(fovy / 2)) times half the picture's height.
+float pointScale(const float projection[16], int height);
 } // namespace SeaPlan
