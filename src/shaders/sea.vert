@@ -48,6 +48,8 @@ layout(set = 0, binding = 2) uniform sampler3D uHeightMaps;
 layout(set = 0, binding = 3) uniform sampler2D uWaveState;
 layout(location = 0) in vec4 glVertex;
 layout(location = 1) in vec4 glMultiTexCoord0;
+layout(location = 2) in vec4 glMultiTexCoord1;
+layout(location = 3) in vec3 glNormal;
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec2 vBase;
 layout(location = 2) out float vWave;
@@ -288,13 +290,13 @@ void main()
     if (uIsland != 0) {
         vec3 land = glVertex.xyz;
         float stirred;
-        land += landWaterMotion(vec4(0.0, 0.0, 0.0, 1.0).x, land, uTime, stirred);
+        land += landWaterMotion(glMultiTexCoord1.x, land, uTime, stirred);
         vStirred = stirred;
-        vSkyLight = vec4(0.0, 0.0, 0.0, 1.0).w;
+        vSkyLight = glMultiTexCoord1.w;
         vBase = land.xz;
         vWave = 0.0;
         vWorld = land;
-        vFaceNormal = vec3(0.0, 1.0, 0.0);
+        vFaceNormal = glNormal;
         gl_Position = glProjectionMatrix * (glModelViewMatrix * vec4(land, 1.0));
         return;
     }

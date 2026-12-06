@@ -239,26 +239,31 @@ void TrainView::drawAdvanced()
 //========================================================================
 void TrainView::stirWater(const LightingFrame &frame)
 {
+    // what stirs it is worked out without OpenGL (WaterWaves::Stir, step
+    // 8e: the Vulkan preview stirs its grid with the same)
     WaterSurface &surface = effects.surface();
-    const float seconds = m_stirTime < 0.0f ? 0.0f : fminf(frame.time - m_stirTime, 0.25f);
-    m_stirTime = frame.time;
-    if (surface.model() != WaveModel::Equation)
+    std::vector<float> vehicles;
+    // (only the wave equation is stirred: Stir::update() then only forgets
+    // the train, and needs neither it nor the camera)
+    bool placed = false;
+    float camera[2] = {0.0f, 0.0f};
+    if (surface.model() == WaveModel::Equation)
     {
-        m_trainSplash.reset();
-        return;
+        TrainModel::vehiclePositions(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
+                                     vehicles);
+        // the rain lands round the camera (none if the view cannot be undone)
+        float view[16], invView[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, view);
+        placed = invert(view, invView); // (false: invView not written)
+        if (placed)
+        {
+            camera[0] = invView[12];
+            camera[1] = invView[14];
+        }
     }
     std::vector<WaterWaves::Drop> drops;
-    std::vector<float> vehicles;
-    TrainModel::vehiclePositions(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
-                                 vehicles);
-    m_trainSplash.update(vehicles, effects.waterLevel, seconds, drops);
-
-    // the rain lands round the camera
-    float view[16], invView[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, view);
-    if (invert(view, invView))
-        WaterWaves::rainDrops(frame.rain, seconds, invView[12], invView[14], 70.0f, m_rainSeed,
-                              drops);
+    m_stir.update(frame.time, surface.model(), vehicles, effects.waterLevel,
+                  placed ? frame.rain : 0.0f, camera, drops);
     for (const WaterWaves::Drop &drop : drops)
         surface.addDrop(drop);
 }

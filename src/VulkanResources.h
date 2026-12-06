@@ -82,6 +82,9 @@ struct PipelineSetup
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     bool depthWrite = true;
     bool additive = false;
+    // Step 8e: glDepthFunc(GL_LEQUAL), the water on land's (the faces of
+    // its blocks drawn where the depth is equal too)
+    VkCompareOp depthCompare = VK_COMPARE_OP_LESS;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,

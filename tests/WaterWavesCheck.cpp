@@ -254,6 +254,28 @@ int main()
         expect(drops.empty(), "no rain, no drops");
     }
     {
+        // Stir (step 8e): the first frame only notes the time; then the
+        // train's way through the surface and the rain stir the wave
+        // equation's grid, nothing else does, and a quarter of a second
+        // at most is made up for after a pause
+        Stir stir;
+        std::vector<Drop> drops;
+        const float camera[2] = {10.0f, 20.0f}, level = -1.0f;
+        stir.update(0.0f, WaveModel::Equation, {0.0f, -1.0f, 0.0f}, level, 1.0f, camera, drops);
+        expect(drops.empty(), "Stir: the first frame stirs nothing (no time has passed)");
+        stir.update(0.1f, WaveModel::Equation, {2.0f, -1.0f, 0.0f}, level, 0.0f, camera, drops);
+        expect(!drops.empty(), "Stir: the train in the water stirs it");
+        drops.clear();
+        stir.update(0.2f, WaveModel::Gerstner, {4.0f, -1.0f, 0.0f}, level, 1.0f, camera, drops);
+        expect(drops.empty(), "Stir: another wave model is not stirred");
+        stir.update(10.0f, WaveModel::Equation, {}, level, 1.0f, camera, drops);
+        bool round = true;
+        for (const Drop &d : drops)
+            round = round && hypotf(d.x - camera[0], d.z - camera[1]) <= 70.0f;
+        expect(drops.size() >= 10 && drops.size() <= 20 && round,
+               "Stir: after a pause, a quarter of a second of rain round the camera");
+    }
+    {
         const double eye[3] = {0.0, 10.0, 0.0}, down[3] = {0.6, -0.8, 0.0}, up[3] = {0.0, 1.0, 0.0};
         float x = 0.0f, z = 0.0f;
         expect(hitWater(eye, down, -1.0f, x, z) && fabsf(x - 8.25f) < 1e-4f && fabsf(z) < 1e-6f,

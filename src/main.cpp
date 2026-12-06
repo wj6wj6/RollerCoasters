@@ -157,8 +157,9 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
 
 // Step 8b: the sea's other waves (VulkanWaves), each for a few frames: the
 // height maps on the card, then the wave equation's compute passes with a
-// stone dropped in the first frame. Without the island (the ride is enough
-// for the sun, which the sea needs).
+// stone dropped in the first frame (step 8e: and the rain's drops, and the
+// train's splash where it runs through the sea). Without the island (the
+// ride is enough for the sun, which the sea needs).
 static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &errors, int &warnings)
 {
     settings.resize = false;
@@ -170,7 +171,7 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
     for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
     {
         settings.waves = model;
-        settings.stone = model == WaveModel::Equation;
+        settings.stone = settings.rain = model == WaveModel::Equation;
         const VulkanPreview::Result run = VulkanPreview::run(settings);
         errors += run.info.validationErrors;
         warnings += run.info.validationWarnings;
@@ -184,9 +185,12 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
             detail = "height maps from " + run.heightSource;
         else if (run.waveSteps <= 0)
             return {"vulkan waves", false, "the wave equation took no steps"};
+        else if (run.drops <= 0)
+            return {"vulkan waves", false, "no drops from the rain went into the wave equation"};
         else
-            detail +=
-                "; the wave equation " + std::to_string(run.waveSteps) + " steps (compute shaders)";
+            detail += "; the wave equation " + std::to_string(run.waveSteps) +
+                      " steps (compute shaders), " + std::to_string(run.drops) +
+                      " drops (the rain, the train)";
     }
     return {"vulkan waves", true, detail};
 }
@@ -270,6 +274,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                      : std::to_string(run.seaFloorChunks) + " chunks in " +
                            std::to_string(run.seaFloorDraws) + " draws; sea life " +
                            std::to_string(run.seaLifeBoxes) + " boxes in one instanced draw"});
+        // step 8e: the island's ponds, streams and falls, drawn as the sea is
+        if (drew && run.seaDrawn)
+            checks.push_back({"vulkan land water", run.landWaterDraws > 0,
+                              run.landWaterDraws > 0
+                                  ? std::to_string(run.landWaterDraws) +
+                                        " draws with the sea's shaders, after the sea"
+                                  : std::string("none in view")});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew && run.seaDrawn)
@@ -334,6 +345,7 @@ int main(int argc, char **argv)
         settings.skyColor = AdvancedLighting::skyColor;
         if (options.waves >= 0) // --waves
             settings.waves = WaterWaves::fromIndex(options.waves);
+        settings.rain = options.rain == AppControl::Switch::On; // --rain on
         const VulkanPreview::Result preview = VulkanPreview::run(settings);
         if (preview.end == VulkanPreview::End::Closed)
             return AppControl::kPass;
