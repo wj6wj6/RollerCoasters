@@ -237,7 +237,8 @@ class TrainView final : public Viewport
     void topViewCentre(float &x, float &z) const; // the ground it centres on
     void drawGround(bool shadowPass = false);
     void drawSupports(bool shadowPass);
-    void drawUnderwater(bool shadowPass);
+    // seconds: the frame's time; clipBelowY: SceneCallbacks::clipBelowY
+    void drawUnderwater(bool shadowPass, float seconds, float clipBelowY);
     // the island's see-through water, positions only, for the sea's shader;
     // while landWaterLater is set drawStuff() leaves it out
     void drawLandWater();

@@ -70,6 +70,10 @@ class SceneCallbacks
     {
     }
     bool waterLater = false;
+    // While the mirrored picture for the water is drawn: the water's height.
+    // That pass clips away everything below it (LightingFrame::clipBelowY),
+    // so what lies wholly below it may be left out (drawUnderwater()).
+    float clipBelowY = -1e9f;
 };
 
 class PostEffects

@@ -105,7 +105,7 @@ flowchart LR
     Menu -->|copyInto：.txt 進 TrackFiles、材質包進 texturepacks| Folders
     View --> GL[GLAD / OpenGL / GLU]
     View --> Land[LandWorld / 方塊島嶼與木棧橋]
-    View --> Ocean[OceanWorld / 海床、海底景物與生物]
+    View --> Ocean[OceanWorld / 海床、海底景物與生物：生物一個 vertex buffer、一次畫]
     Land --> BlockMesh[BlockMesh / 分塊 mesh 的 vertex buffer]
     Ocean --> BlockMesh
     View --> Effects[TrainViewEffects / 讀取光影設定]
@@ -121,7 +121,7 @@ flowchart LR
     Surface --> Waves[WaterWaves / 波浪模式、高度圖載入與疊加、波動方程網格、列車與雨的擾動]
     Effects -->|stirWater：列車尾流、雨滴；V／B 換模式、丟石頭| Surface
     Post -->|海岸線 SDF 貼圖| Shape
-    Frame -->|drawGround / drawUnderwater / drawObjects / drawSurfaceWater| View
+    Frame -->|drawGround / drawUnderwater / drawObjects / drawSurfaceWater；倒影帶 clipBelowY| View
     Window -->|drawNow：beginFrame、Swap、endFrame| Perf[PerfStats / 每幀各階段與各景物的 CPU、GPU 毫秒]
     Frame -->|PerfScope：Shadow maps、Reflection、Scene、Post effects| Perf
     View -->|PerfScope：Setup、Overlay、Land、Track、Train…| Perf
@@ -215,7 +215,7 @@ flowchart LR
 | `src/CellQueue.h` | 光照 flood fill 用的單一 vector 佇列（取代 MSVC Debug 下很慢的 `std::deque`）。 |
 | `src/LandTextures.h/.cpp` | 島嶼方塊與植物的程序貼圖。 |
 | `src/Mobs.h/.cpp` | 島上的羊、豬、牛：照方塊遊戲模型以像素為單位的方塊與其貼圖配置（box UV）、內建皮膚、上傳與繪製；由 `MobsCheck` 測試模型每一面都落在皮膚上。 |
-| `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。不需 OpenGL 的部分給 Vulkan 用（步驟 8c）：`takePacked()` 交出打包好的分塊、`pictures()` 給每個貼圖編號的圖、`seaLife(time)` 交出海中生物的方塊清單（矩陣、角、顏色、發光）；OpenGL 的 `prepare()` 與 `drawSeaLife()` 也吃這些。 |
+| `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。不需 OpenGL 的部分給 Vulkan 用（步驟 8c）：`takePacked()` 交出打包好的分塊、`pictures()` 給每個貼圖編號的圖、`seaLife(time)` 交出海中生物的方塊清單（矩陣、角、顏色、發光）；OpenGL 的 `prepare()` 與 `drawSeaLife()` 也吃這些。OpenGL 的海中生物（約 2200 個方塊）由 `lifeVertices()` 在 CPU 把每個方塊的 24 個角乘上它的矩陣（法線乘反轉置），放進一個 vertex buffer、一次 `glDrawArrays`；同一個時間只算一次，同一幀的倒影與主場景共用（`TrainView` 每個 pass 都給這一幀的 `LightingFrame::time`）。`draw()` 的 `clipBelowY`：倒影 pass 略過整塊在水面以下的分塊（約九成的頂點），海中生物只有最高的角高過水面時才畫（鯨魚偶爾露出水面）。見 [ADR 0025](adr/0025-sea-life-in-one-draw.md)。 |
 | `src/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值（同 display list）。一個世界的所有 mesh 放在同一個 `Arena`（建好後合併成一個 vertex buffer），每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（NVIDIA 整個世界一起依材質分組，其他顯示卡一個分塊一組，見 `drawWindow()`）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。燈光是簡單的固定管線燈光時改用自己的 shader（`fixedLights()`，算法和 Vulkan 的 `blocks.vert` 一樣）。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
@@ -274,6 +274,7 @@ flowchart LR
 
 **繪製**
 - 島與海床以 16×16 欄為一塊，各自編成 display list；`Frustum` 用當下的矩陣剔除，所以陰影與反射 pass 也只畫自己看得到的塊；陰影 pass 每層各畫一次（`AdvancedLighting::shadowCascades()`）。
+- 倒影 pass 的光照 shader 丟掉水面以下的像素（`LightingFrame::clipBelowY`），`renderAdvancedFrame()` 同時把水面高度放進 `SceneCallbacks::clipBelowY`，景物可以略過整個在水面以下的東西（目前是 `OceanWorld::draw()`）；結果和全畫一樣，`SeaParityCheck` 與 Vulkan（全畫）比對。新景物要在倒影裡略過東西時，只能略過整個低於這個高度的部分（例如會往上擺動的頂點要算進包圍盒）。
 - 顯示清單綁定貼圖名稱：換材質包時只改寫貼圖內容（`PixelArt::uploadInto()`），不重建島嶼。
 - 場景中的每種方塊與植物都要對應到材質包對照表裡的方塊名稱；只有生物、雲、熱氣球、鐵軌與列車維持程式自己的顏色。小構件（樓梯、半磚、柵欄、燈籠等）放在植物格，見 [ADR 0006](adr/0006-building-parts-in-plant-cells.md)。材質包格式見 [ADR 0005](adr/0005-texture-packs.md)。
 - 光照烘焙（天光、發光方塊、ambient occlusion）寫進頂點的 texture unit 1 座標；依朝向的明暗一律由 shader 依法線計算，不寫進頂點顏色，否則會暗兩次。
