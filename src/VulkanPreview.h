@@ -154,6 +154,8 @@ struct Result
     int seaFloorDraws = 0;        // ... the draws into the sea's pictures for them
     int seaLifeBoxes = 0;         // the sea life's boxes in the last picture (one draw)
     std::string seaFloorError;    // why there is no sea floor (or life), if there is none
+    int underwaterPasses = 0;     // step 8d: the full screen passes under the water, last frame
+    int particlesDrawn = 0;       // ... and the specks and bubbles drawn as points
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

@@ -535,6 +535,8 @@ Result run(const Settings &settings)
         if ((settings.island || settings.ride) && !window.sun.start(window.renderer, error))
             window.sunStatus = "No sun: " + error;
         error.clear();
+        // step 8d: the bubbles rise from the sea floor's vents (as OpenGL's)
+        window.sea.setBubbleSources(OceanWorld::bubbleSources());
         if (window.sun.started() && !window.sea.start(window.renderer, window.sun, error))
             window.seaStatus = "No sea: " + error;
         return true;
@@ -792,6 +794,8 @@ Result run(const Settings &settings)
             result.seaFloorChunks = under ? window.seaFloor.chunksDrawn() : 0;
             result.seaFloorDraws = under ? window.seaFloor.drawCalls() : 0;
             result.seaLifeBoxes = under ? window.life.boxesDrawn() : 0;
+            result.underwaterPasses = sea ? window.sea.underwaterPasses() : 0;
+            result.particlesDrawn = sea ? window.sea.particlesDrawn() : 0;
             result.seaFloorError =
                 !window.seaFloorError.empty() ? window.seaFloorError : window.life.error();
             const VulkanRenderer::Info &frame = window.renderer.info();
@@ -884,16 +888,21 @@ Result run(const Settings &settings)
                 else
                     std::snprintf(line[6], sizeof(line[6]), "lighting: basic (fixed lights)");
                 stats.push_back(window.sunStatus.empty() ? line[6] : window.sunStatus);
-                if (sea)
+                if (sea && window.sea.underwater())
+                    // step 8d: the shaft map, the shafts, their blur and
+                    // the fog are full screen passes; the specks and
+                    // bubbles points
                     std::snprintf(line[7], sizeof(line[7]),
-                                  "sea: %d quads, %d draws in its %s (HDR), with the shadow "
-                                  "maps %s",
+                                  "sea: %d quads, %d draws in its scene (HDR), under the water "
+                                  "%d passes and %d specks and bubbles, with the shadow maps %s",
                                   window.sea.seaQuads(), window.sea.sceneDraws(),
-                                  window.sea.underwater()
-                                      ? "scene (under the water: no reflection; the fog and "
-                                        "light are step 8d)"
-                                      : "reflection and scene",
+                                  window.sea.underwaterPasses(), window.sea.particlesDrawn(),
                                   prepareGpu);
+                else if (sea)
+                    std::snprintf(line[7], sizeof(line[7]),
+                                  "sea: %d quads, %d draws in its reflection and scene (HDR), "
+                                  "with the shadow maps %s",
+                                  window.sea.seaQuads(), window.sea.sceneDraws(), prepareGpu);
                 else
                     std::snprintf(line[7], sizeof(line[7]), "water: %s",
                                   !window.water   ? "off"
