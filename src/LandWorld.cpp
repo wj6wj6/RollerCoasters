@@ -7437,7 +7437,7 @@ void LandWorld::buildSupportMesh()
         }
     }
     m_supports->arena.release();
-    m_supports->mesh = m_supports->arena.compile(batches, m_textures);
+    m_supports->mesh = m_supports->arena.compile(batches, m_textures, landMaterials());
     m_supports->built = true;
 }
 

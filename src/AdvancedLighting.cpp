@@ -602,13 +602,26 @@ void main()
         // surfaces carries how open they are to the rain, for the wet ground
         // pass; see-through ones keep their own, which blends them. Plants
         // that sway (grass, flowers) get no film: their blades are no wall.
-        color = aerialFog(color, cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
-                          uSunDir, uSunColor, uDusk, uOvercast);
+        // (aerialFog mixes towards the fog's colour: where a reflection is
+        // traced, what it leaves of it is needed too, from what it makes of
+        // black and of white; elsewhere one call)
+        float clear = 1.0;
+        bool inPost = dot(matTint, vec3(1.0)) > 0.001;
+        if (inPost) {
+            vec3 fogOnly = aerialFog(vec3(0.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity,
+                                     uFogColor, uSunDir, uSunColor, uDusk, uOvercast);
+            clear = aerialFog(vec3(1.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
+                              uSunDir, uSunColor, uDusk, uOvercast).g - fogOnly.g;
+            color = color * clear + fogOnly;
+        } else {
+            color = aerialFog(color, cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
+                              uSunDir, uSunColor, uDusk, uOvercast);
+        }
         float rainMask = vExtra.y > 0.0 ? 0.002 : max(exposure, 0.002);
         // a material traced in the post pass mirrors what is round it once,
         // there (rain already made it smoother): the wet ground pass leaves
         // it alone, or its reflection would be added twice
-        if (dot(matTint, vec3(1.0)) > 0.001)
+        if (inPost)
             rainMask = mix(rainMask, 0.002, matMask);
         gl_FragData[0] = vec4(color, uTranslucent != 0 ? base.a : rainMask);
         // The second target (only bound while the post pass traces material
@@ -616,15 +629,8 @@ void main()
         // it was but for the colour, so nothing is traced behind it.
         if (uTranslucent != 0)
             gl_FragData[1] = vec4(0.0, 0.0, 0.0, 1.0);
-        else if (dot(matTint, vec3(1.0)) > 0.001) {
-            // what the fog leaves of the reflection traced there (aerialFog
-            // mixes towards its colour: of white, less that colour, is left)
-            float clear = aerialFog(vec3(1.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity,
-                                    uFogColor, uSunDir, uSunColor, uDusk, uOvercast).g -
-                          aerialFog(vec3(0.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity,
-                                    uFogColor, uSunDir, uSunColor, uDusk, uOvercast).g;
+        else if (inPost)
             gl_FragData[1] = vec4(matTint * clear, materialPack(skyOcc, matRough, matColoured));
-        }
         else
             gl_FragData[1] = vec4(0.0);
         return;

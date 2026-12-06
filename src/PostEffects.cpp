@@ -1516,10 +1516,8 @@ void PostEffects::applyMaterialReflections(const AdvancedLighting &lighting)
     if (!invert(m_view, invView))
         identity(invView);
     const SkyState &sky = lighting.sky();
-    float sunColor[3] = {0.0f, 0.0f, 0.0f};
-    if (sky.sunDir[1] > 0.0f)
-        for (int i = 0; i < 3; ++i)
-            sunColor[i] = sky.lightColor[i];
+    float sunColor[3];
+    SeaPlan::sunColour(sky, sunColor); // (as the light shader's, till the sun's square sinks)
     // the ambient light the light shader lights with (AdvancedLighting::prepare)
     const float *skyAmbient = lighting.skyAmbient();
     const float *groundAmbient = lighting.groundAmbient();
