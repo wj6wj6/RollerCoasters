@@ -176,7 +176,7 @@ std::vector<float> coastField()
 void sunColour(const SkyState &sky, float rgb[3])
 {
     for (int i = 0; i < 3; ++i)
-        rgb[i] = sky.sunDir[1] > 0.0f ? sky.lightColor[i] : 0.0f;
+        rgb[i] = sky.sunUp ? sky.lightColor[i] : 0.0f;
 }
 
 float fogDensity(bool orthographic, float sunHeight, float rain)

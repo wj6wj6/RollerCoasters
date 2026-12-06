@@ -73,8 +73,8 @@ const int kCoastSize = 256;
 const float kCoastSpan = 1280.0f;
 std::vector<float> coastField();
 
-// The sun's colour for the sky and the sea: the light's while the sun is
-// up, else none.
+// The sun's colour for the sky and the sea: the light's while the sun's
+// square is still above the horizon (SkyState::sunUp), else none.
 void sunColour(const SkyState &sky, float rgb[3]);
 // The fog over the sea, per unit: none in the top view, else SunLight::haze()
 // (thicker in the rain and once the night is dark; sunHeight: the sun's
