@@ -114,7 +114,10 @@ void gerstner(vec2 dir, float len, float amp, float phase, vec2 p, float t, floa
         return;
     float k = 6.2831853 / len;
     float w = sqrt(9.8 * k) * 0.85;
-    float ph = k * dot(dir, p) - w * t + phase;
+    // (in 0..2 pi before sin and cos: their arguments reach ~10^3 out at
+    // sea, and NVIDIA's Vulkan works sin of a large x out a little
+    // differently, in bands along the sea's rows)
+    float ph = mod(k * dot(dir, p) - w * t + phase, 6.2831853);
     float q = 0.085 / (k * max(amp, 0.001));
     disp.xz += dir * (q * amp * cos(ph));
     disp.y += amp * sin(ph);
@@ -152,7 +155,10 @@ void gerstnerGradHessian(vec2 dir, float len, float amp, float phase, vec2 p, fl
         return;
     float k = 6.2831853 / len;
     float w = sqrt(9.8 * k) * 0.85;
-    float ph = k * dot(dir, p) - w * t + phase;
+    // (in 0..2 pi before sin and cos: their arguments reach ~10^3 out at
+    // sea, and NVIDIA's Vulkan works sin of a large x out a little
+    // differently, in bands along the sea's rows)
+    float ph = mod(k * dot(dir, p) - w * t + phase, 6.2831853);
     grad += dir * (k * amp * cos(ph));
     float h = -k * k * amp * sin(ph);
     hess += vec3(h * dir.x * dir.x, h * dir.y * dir.y, h * dir.x * dir.y);
