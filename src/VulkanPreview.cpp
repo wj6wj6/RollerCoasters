@@ -759,7 +759,7 @@ Result run(const Settings &settings)
             if (sea)
             {
                 std::vector<float> vehicles;
-                if (riding && window.waves == WaveModel::Equation)
+                if (riding && window.showRide && window.waves == WaveModel::Equation)
                     TrainModel::vehiclePositions(window.track, kRideSpline, vehicles);
                 const float camera[2] = {eye[0], eye[2]};
                 std::vector<WaterWaves::Drop> drops;
@@ -894,7 +894,7 @@ Result run(const Settings &settings)
                               "%s  waited: fence %.1f ms  acquire %.1f ms", gpu,
                               fenceSum * perFrame, acquireSum * perFrame);
                 std::snprintf(line[3], sizeof(line[3]),
-                              "%s  1-3 C G V T R L P W N B, F1, Esc: OpenGL", info.gpu.c_str());
+                              "%s  1-3 C G V T R L P W N B K, F1, Esc: OpenGL", info.gpu.c_str());
                 std::snprintf(line[4], sizeof(line[4]),
                               "island: %d of %d chunks, %d draws, %.0f MB of vertices",
                               window.terrain.chunksDrawn(), window.terrain.chunkCount(),

@@ -895,6 +895,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_drew = false;
     m_sceneDraws = 0;
     m_particlesDrawn = m_underwaterPasses = 0;
+    m_landWaterDraws = 0;
     m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
         return false;
@@ -1002,7 +1003,6 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // first, the sea in it, so the ponds and streams see the sea through
     // them too; drawn as the sea is, with the second copy of its uniforms
     // (uIsland) and the depth tested less or equal
-    m_landWaterDraws = 0;
     if (landWater && m_landWater != VK_NULL_HANDLE)
     {
         copyScene(commands);

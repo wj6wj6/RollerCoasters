@@ -243,16 +243,21 @@ void TrainView::stirWater(const LightingFrame &frame)
     // 8e: the Vulkan preview stirs its grid with the same)
     WaterSurface &surface = effects.surface();
     std::vector<float> vehicles;
+    // (only the wave equation is stirred: Stir::update() then only forgets
+    // the train, and needs neither it nor the camera)
+    bool placed = false;
+    float camera[2] = {0.0f, 0.0f};
     if (surface.model() == WaveModel::Equation)
+    {
         TrainModel::vehiclePositions(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                                      vehicles);
-    // the rain lands round the camera (none if the view cannot be undone)
-    float view[16], invView[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, view);
-    const bool placed = invert(view, invView);
-    if (!placed)
-        identity(invView);
-    const float camera[2] = {invView[12], invView[14]};
+        // the rain lands round the camera (none if the view cannot be undone)
+        float view[16], invView[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, view);
+        placed = invert(view, invView);
+        camera[0] = invView[12];
+        camera[1] = invView[14];
+    }
     std::vector<WaterWaves::Drop> drops;
     m_stir.update(frame.time, surface.model(), vehicles, effects.waterLevel,
                   placed ? frame.rain : 0.0f, camera, drops);
