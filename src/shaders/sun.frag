@@ -702,11 +702,13 @@ float opticsValueNoise(vec2 p)
 // up (bright) or spread out (dim); the brightness on the bed is how much a
 // little patch of surface is squeezed on its way down, 1 / |det J|, with
 // J = I + lever * curvature and the lever growing with the path the light
-// takes under water (Snell: about a quarter of it). The curvature is
-// taken at the point of the surface straight up the light's path, from the
-// slope a little way either side (stepping back along the slope to the
-// exact point jumped between folds past the focus and drew jagged dark
-// threads). The irregular waves give an irregular net of bright lines
+// takes under water (Snell: about a quarter of it). The light reaching a
+// point left the surface a little way off straight up its path, bent there
+// by the slope, so the curvature is taken there, one step back along the
+// slope, from the slope a little way either side. (with the lever two to
+// three times the real one the step jumped between folds past the focus
+// and drew jagged dark threads; at about the real one it stays short of
+// them.) The irregular waves give an irregular net of bright lines
 // round dimmer, rounded cells; deeper down only the longer waves still
 // focus (the shorter ones are left out), so the net grows coarser, and the
 // sun's own size softens it. soften > 0 blurs it further (the lines are
@@ -716,12 +718,6 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
     vec2 s = p.xz + lr.xz / lr.y * down;
-    // (bent by a slow, irregular drift: the net was an even lattice of
-    // near-equal cells, all leaning one way; bent half as far, its lines
-    // still ran straight for a cell or two. Changing half as fast as the
-    // bend is big, so the net sways no faster than it did.)
-    s += (vec2(opticsValueNoise(s * 0.11 + vec2(t * 0.025, 3.7)),
-               opticsValueNoise(s * 0.11 + vec2(-t * 0.02, 11.2))) - 0.5) * 3.6;
 
     vec2 swellGrad;
     vec3 swellHess;
@@ -734,20 +730,23 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // it)
     float chop = smoothstep(0.2, 0.8, opticsValueNoise(s * 0.022 + vec2(t * 0.012, 7.1)));
     float focus = smoothstep(0.15, 0.85, opticsValueNoise(s * 0.034 + vec2(-t * 0.016, 2.3)));
-    // (the shortest waves still summed: at up to 2.4 times only the long
-    // waves were left and they drew lone lines and open sand, not a net)
-    float shortest = (0.6 + down * 0.05) * mix(0.5, 1.6, chop);
-    // (stronger than the real lever, most of all in the shallows, where the
-    // caustics are what the eye looks for; deep down it still lets the
-    // longer waves draw a loose net instead of nothing. Under three times
-    // the real one: at three every wave folded into a thick bright line and
-    // the bed was covered in an even white net; at twice the lines broke
-    // apart into scattered streaks)
-    float lever = down / lr.y * 0.25 * mix(2.6, 1.9, smoothstep(4.0, 35.0, down)) *
-                  mix(0.85, 1.35, focus);
-    const float e = 0.04;
+    // Waves much shorter than the depth focus well above the bed and only
+    // blur it, so they are left out; in the shallows even the short ones
+    // focus, and draw a fine net.
+    float shortest = (0.1 + down * 0.055) * mix(0.75, 1.4, chop);
+    // (about the real lever: at two to three times it, every wave folded
+    // over past its focus and the net turned into thin wrinkled threads,
+    // like crumpled cling film)
+    float lever = down / lr.y * 0.25 * mix(1.15, 1.5, focus);
+    // The light reaching p left the surface a little way from straight
+    // above it, bent there by the slope: step back to that point. (the
+    // curvature straight above drew the net's lines where the waves fold,
+    // not where their light lands: winding threads round dented cells,
+    // instead of bright lines round rounded ones)
+    vec2 src = s - lever * (oceanDetailSlope(s, t, 0.0, shortest) + swellGrad * 0.12);
+    const float e = 0.02;
     vec2 g0, gx, gz;
-    oceanDetailSlope3(s, t, shortest, e, g0, gx, gz);
+    oceanDetailSlope3(src, t, shortest, e, g0, gx, gz);
     vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
              swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
 
@@ -764,8 +763,7 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
         rgb[i] = (1.0 + soft) / (min(abs(det), 2.5) + soft);
     }
     // (dimmed a little so the cells between the lines stay darker than the
-    // sand without caustics; raising it to a power as well thinned the
-    // lines until the net faded out)
+    // sand without caustics)
     rgb *= 0.85;
     // the brightest lines roll off instead of clipping
     rgb = rgb / (1.0 + rgb * 0.22) * 1.22;
@@ -907,11 +905,13 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, vec4 setting
 
 // The fine map round the camera, and past its edge the coarse one, which
 // fades out at its own edge; between them they blend, so no line shows
-// where one hands over to the other.
-float shadowAt(vec3 p, vec3 n, vec3 l)
+// where one hands over to the other. blur widens the filter (under water,
+// where the water scatters light round the edges of shadows).
+float shadowAt(vec3 p, vec3 n, vec3 l, float blur)
 {
     float edge;
-    float fine = shadowIn(fineMap, sun.fineMatrix, p, n, l, sun.fine, 12, edge);
+    vec4 fine4 = vec4(sun.fine.xy, sun.fine.z * blur, sun.fine.w);
+    float fine = shadowIn(fineMap, sun.fineMatrix, p, n, l, fine4, 12, edge);
     float toCoarse = smoothstep(0.42, 0.5, edge);
     if (toCoarse <= 0.0)
         return fine;
@@ -919,7 +919,8 @@ float shadowAt(vec3 p, vec3 n, vec3 l)
     if (sun.coarse.w > 0.5)
     {
         float farEdge;
-        coarse = shadowIn(farMap, sun.farMatrix, p, n, l, sun.coarse, 5, farEdge);
+        vec4 coarse4 = vec4(sun.coarse.xy, sun.coarse.z * blur, sun.coarse.w);
+        coarse = shadowIn(farMap, sun.farMatrix, p, n, l, coarse4, 5, farEdge);
         coarse = mix(coarse, 1.0, smoothstep(0.44, 0.5, farEdge));
     }
     return mix(fine, coarse, toCoarse);
@@ -998,9 +999,13 @@ void main()
     }
 
     vec3 l = normalize(sun.lightDirection.xyz);
+    float submerge = 0.0;
+    if (worldPosition.y < waterLevel)
+        submerge = smoothstep(0.0, 0.9, waterLevel - worldPosition.y);
     float shadow = 1.0;
+    // (under water the edge is softer: the water scatters light round it)
     if (sun.fine.w > 0.5)
-        shadow = shadowAt(worldPosition, n, l);
+        shadow = shadowAt(worldPosition, n, l, 1.0 + 1.5 * submerge);
     // Clouds drifting over the sun (not worked out where the sun does not
     // reach anyway: it costs five noise lookups a pixel)
     float cloudShadow =
@@ -1008,9 +1013,6 @@ void main()
                        : 1.0;
 
     vec3 lightVec = l;
-    float submerge = 0.0;
-    if (worldPosition.y < waterLevel)
-        submerge = smoothstep(0.0, 0.9, waterLevel - worldPosition.y);
     shadow *= mix(cloudShadow, 1.0, submerge * 0.5);
 
     vec3 light = sun.lightColour.rgb * shadow;
@@ -1033,12 +1035,17 @@ void main()
         // distance, which runs on smoothly from face to face).
         float footprint = length(sun.camera.xyz - worldPosition) * 0.0018 / (1.0 + depth * 0.035);
         float soften = max(footprint - 0.04, 0.0) * 2.2;
-        // (worked out only where it shows: it sums many waves several times)
+        // (worked out only where it shows: it sums many waves several times.
+        // In shadow too, blurred, for the light the water scatters in from
+        // the caustics beside it, below.)
         float causticWeight = upWeight * skyOpen * submerge * daylight;
         vec3 caustic = vec3(1.0);
-        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001 && dot(n, lightVec) > 0.0)
-            caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, soften),
+        if (causticWeight > 0.001 && soften < 1.4 && dot(n, lightVec) > 0.0)
+        {
+            float blurred = soften + (1.0 - shadow) * 0.25;
+            caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, blurred),
                           causticWeight);
+        }
         light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         light *= mix(1.0, mix(0.22, 1.0, daylight), submerge);
@@ -1047,9 +1054,10 @@ void main()
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, night);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         // the water scatters some sunlight into the shadows: soft and blue,
-        // on the faces turned to the sun, as much as the sky above reaches
+        // on the faces turned to the sun, as much as the sky above reaches,
+        // with the caustics' pattern faint in it
         waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.3;
+                    vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.45 * caustic;
         // and a faint blue glow reaches into the tunnels under the sea bed
         skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
         // (all of the light under water comes from above)

@@ -318,11 +318,13 @@ float opticsValueNoise(vec2 p)
 // up (bright) or spread out (dim); the brightness on the bed is how much a
 // little patch of surface is squeezed on its way down, 1 / |det J|, with
 // J = I + lever * curvature and the lever growing with the path the light
-// takes under water (Snell: about a quarter of it). The curvature is
-// taken at the point of the surface straight up the light's path, from the
-// slope a little way either side (stepping back along the slope to the
-// exact point jumped between folds past the focus and drew jagged dark
-// threads). The irregular waves give an irregular net of bright lines
+// takes under water (Snell: about a quarter of it). The light reaching a
+// point left the surface a little way off straight up its path, bent there
+// by the slope, so the curvature is taken there, one step back along the
+// slope, from the slope a little way either side. (with the lever two to
+// three times the real one the step jumped between folds past the focus
+// and drew jagged dark threads; at about the real one it stays short of
+// them.) The irregular waves give an irregular net of bright lines
 // round dimmer, rounded cells; deeper down only the longer waves still
 // focus (the shorter ones are left out), so the net grows coarser, and the
 // sun's own size softens it. soften > 0 blurs it further (the lines are
@@ -332,12 +334,6 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
     vec2 s = p.xz + lr.xz / lr.y * down;
-    // (bent by a slow, irregular drift: the net was an even lattice of
-    // near-equal cells, all leaning one way; bent half as far, its lines
-    // still ran straight for a cell or two. Changing half as fast as the
-    // bend is big, so the net sways no faster than it did.)
-    s += (vec2(opticsValueNoise(s * 0.11 + vec2(t * 0.025, 3.7)),
-               opticsValueNoise(s * 0.11 + vec2(-t * 0.02, 11.2))) - 0.5) * 3.6;
 
     vec2 swellGrad;
     vec3 swellHess;
@@ -350,20 +346,23 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // it)
     float chop = smoothstep(0.2, 0.8, opticsValueNoise(s * 0.022 + vec2(t * 0.012, 7.1)));
     float focus = smoothstep(0.15, 0.85, opticsValueNoise(s * 0.034 + vec2(-t * 0.016, 2.3)));
-    // (the shortest waves still summed: at up to 2.4 times only the long
-    // waves were left and they drew lone lines and open sand, not a net)
-    float shortest = (0.6 + down * 0.05) * mix(0.5, 1.6, chop);
-    // (stronger than the real lever, most of all in the shallows, where the
-    // caustics are what the eye looks for; deep down it still lets the
-    // longer waves draw a loose net instead of nothing. Under three times
-    // the real one: at three every wave folded into a thick bright line and
-    // the bed was covered in an even white net; at twice the lines broke
-    // apart into scattered streaks)
-    float lever = down / lr.y * 0.25 * mix(2.6, 1.9, smoothstep(4.0, 35.0, down)) *
-                  mix(0.85, 1.35, focus);
-    const float e = 0.04;
+    // Waves much shorter than the depth focus well above the bed and only
+    // blur it, so they are left out; in the shallows even the short ones
+    // focus, and draw a fine net.
+    float shortest = (0.1 + down * 0.055) * mix(0.75, 1.4, chop);
+    // (about the real lever: at two to three times it, every wave folded
+    // over past its focus and the net turned into thin wrinkled threads,
+    // like crumpled cling film)
+    float lever = down / lr.y * 0.25 * mix(1.15, 1.5, focus);
+    // The light reaching p left the surface a little way from straight
+    // above it, bent there by the slope: step back to that point. (the
+    // curvature straight above drew the net's lines where the waves fold,
+    // not where their light lands: winding threads round dented cells,
+    // instead of bright lines round rounded ones)
+    vec2 src = s - lever * (oceanDetailSlope(s, t, 0.0, shortest) + swellGrad * 0.12);
+    const float e = 0.02;
     vec2 g0, gx, gz;
-    oceanDetailSlope3(s, t, shortest, e, g0, gx, gz);
+    oceanDetailSlope3(src, t, shortest, e, g0, gx, gz);
     vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
              swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
 
@@ -380,8 +379,7 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
         rgb[i] = (1.0 + soft) / (min(abs(det), 2.5) + soft);
     }
     // (dimmed a little so the cells between the lines stay darker than the
-    // sand without caustics; raising it to a power as well thinned the
-    // lines until the net faded out)
+    // sand without caustics)
     rgb *= 0.85;
     // the brightest lines roll off instead of clipping
     rgb = rgb / (1.0 + rgb * 0.22) * 1.22;
