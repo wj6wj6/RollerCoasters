@@ -567,15 +567,19 @@ float oceanDetailSpeed(float freq)
     return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
 }
 
-// Which way wave i runs: 1 with the wind, -1 back against it, for waves
-// 1, 3, 6, 8, 9, 11, ... (about two in five, spread through the set; a
-// still frame looks the same either way). With all of them running within
-// 65 degrees of the wind at much the same speed, the caustic net they draw
-// slid downwind as one sheet, like a texture scrolled across the sand;
-// crossing each other, they keep re-forming the net as it drifts.
+// Which way wave i runs: 1 with the wind, -1 back against it (a still
+// frame looks the same either way). Bit i of 247352 set runs back: waves
+// 3-5, 9, 10 and 14-17, chosen so that any six neighbours, the few that
+// draw the caustics at one depth, run off in directions that all but
+// cancel (their mean velocity under a quarter of their speed). With all of
+// them running within 65 degrees of the wind the caustic net slid downwind
+// as one sheet, like a texture scrolled across the sand; with two in five
+// picked by the golden ratio running back, the ones that did mostly ran
+// across the wind, and the net still slid the same way. Now it re-forms in
+// place, its lines parting and joining, as under a choppy sea.
 float oceanDetailWay(float fi)
 {
-    return fract(fi * 0.6180339 + 0.45) < 0.4 ? -1.0 : 1.0;
+    return mod(floor(247352.0 / exp2(fi)), 2.0) > 0.5 ? -1.0 : 1.0;
 }
 
 // The next, shorter wave's frequency: about 1.2 times, with a little jitter.
@@ -666,10 +670,14 @@ void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, ou
     }
 }
 // Sunlight lost per world unit of depth (red, green, blue). (with half as
-// much in the green and a third in the blue, the sand a few units down was
-// as light as the beach and the sea bed looked like a swimming pool's; red
-// alone, taken faster, turned it a glowing turquoise)
-const vec3 kWaterAbsorb = vec3(0.034, 0.020, 0.015);
+// much in the green and a third in the blue, and the caustics a faint net
+// on flat light sand, the sand a few units down was as light as the beach
+// and the sea bed looked like a swimming pool's; red alone, taken faster,
+// turned it a glowing turquoise. At 0.034, 0.020, 0.015 the water was a
+// quarter darker than that, and in the morning, when the sun's light comes
+// down a longer way, the sea bed was a dull grey cyan, like a cloudy
+// evening.)
+const vec3 kWaterAbsorb = vec3(0.027, 0.013, 0.0095);
 // Light lost per world unit along the line of sight.
 const vec3 kFogExtinction = vec3(0.0195, 0.0086, 0.0060);
 
@@ -702,7 +710,9 @@ float opticsValueNoise(vec2 p)
 // up (bright) or spread out (dim); the brightness on the bed is how much a
 // little patch of surface is squeezed on its way down, 1 / |det J|, with
 // J = I + lever * curvature and the lever growing with the path the light
-// takes under water (Snell: about a quarter of it). The light reaching a
+// takes under water (Snell: about a quarter of it), softened along each of
+// J's two axes by the sun's size, so where two lines cross, J squeezed both
+// ways, the light gathers into a bright knot. The light reaching a
 // point left the surface a little way off straight up its path, bent there
 // by the slope, so the curvature is taken there, one step back along the
 // slope, from the slope a little way either side. (with the lever two to
@@ -751,22 +761,31 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
              swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
 
     // (the sun's size: enough that a line's peak is a few times the light,
-    // not sixty, which every line reached and showed as the same flat white)
-    float soft = mix(0.05, 0.16, smoothstep(4.0, 40.0, down)) * mix(2.0, 0.7, focus) + soften;
+    // not sixty, which every line reached and showed as the same flat
+    // white. Wider where the waves overhead focus less: there the lines are
+    // broad soft bands, elsewhere fine and sharp.)
+    float soft = mix(0.2, 0.45, smoothstep(4.0, 40.0, down)) * mix(1.6, 0.7, focus) + soften;
+    // J's two stretches are 1 + l * (the curvature's two principal values)
+    float mid = 0.5 * (h.x + h.y);
+    float apart = sqrt(0.25 * (h.x - h.y) * (h.x - h.y) + h.z * h.z);
     vec3 rgb;
     for (int i = 0; i < 3; ++i) {
         // (a little dispersion: red bends least, blue most)
         float l = lever * (0.96 + 0.04 * float(i));
-        float det = (1.0 + l * h.x) * (1.0 + l * h.y) - l * l * h.z * h.z;
-        // (|det| held under 2.5: inside the folds past the focus it grows
+        // (each held under 1.6: inside the folds past the focus they grow
         // large and drew dark specks and dark-cored double lines)
-        rgb[i] = (1.0 + soft) / (min(abs(det), 2.5) + soft);
+        float a1 = min(abs(1.0 + l * (mid + apart)), 1.6);
+        float a2 = min(abs(1.0 + l * (mid - apart)), 1.6);
+        // (one softened 1 / |det J| for both axes, as before, gave a
+        // crossing no more light than a line: an even net of equal threads,
+        // like cracks in dry mud)
+        rgb[i] = (1.0 + soft) * (1.0 + soft) / ((a1 + soft) * (a2 + soft));
     }
-    // (dimmed a little so the cells between the lines stay darker than the
-    // sand without caustics)
-    rgb *= 0.85;
-    // the brightest lines roll off instead of clipping
-    rgb = rgb / (1.0 + rgb * 0.22) * 1.22;
+    // More contrast: the cells between the lines darker, the lines and
+    // above all their crossings brighter, the mean kept at about 1 (the
+    // 1.1). The brightest knots roll off instead of clipping.
+    rgb = rgb * sqrt(rgb) / 1.1;
+    rgb = rgb / (1.0 + rgb * 0.07) * 1.07;
     float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
                      (1.0 - smoothstep(0.6, 1.4, soften));
     // (patchy, as real caustics are: where the waves overhead happen to
@@ -777,7 +796,11 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // (faint stretches keep three quarters of it: at less the net broke
     // into separate bright patches)
     strength *= mix(0.75, 1.0, smoothstep(0.25, 0.7, patchiness));
-    return mix(vec3(1.0), rgb, strength);
+    // (pushed past the computed net, 1.6 times: the sky's light under water
+    // and the tone curve flatten it, and on screen the lines were only a
+    // fifth lighter than the cells, a faint net like cracks; never below
+    // 0.3, so the cells keep some light)
+    return max(mix(vec3(1.0), rgb, strength * 1.6), vec3(0.3));
 }
 
 // Irregular, domain-warped multi-scale volumetric sunbeams: sparse macro
@@ -1049,15 +1072,22 @@ void main()
         light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         light *= mix(1.0, mix(0.22, 1.0, daylight), submerge);
-        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.7, 1.05, 1.3);
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.74, 1.12, 1.38);
         // (at night the sky's faint light fades fast with depth)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, night);
+        // with the sun low the light under water is warmer and fuller (the
+        // long way down scatters more of it round), and by day a little
+        // more of the sun's own light reaches the bed
+        float lowSun = (1.0 - smoothstep(0.45, 0.85, sun.sunDirection.y)) * daylight;
+        tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
+        light *= mix(vec3(1.0), mix(vec3(1.08), vec3(1.32, 1.18, 1.12), lowSun), submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         // the water scatters some sunlight into the shadows: soft and blue,
         // on the faces turned to the sun, as much as the sky above reaches,
-        // with the caustics' pattern faint in it
+        // with the caustics' bright lines faint in it
         waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.45 * caustic;
+                    vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.45 *
+                    max(caustic, vec3(1.0));
         // and a faint blue glow reaches into the tunnels under the sea bed
         skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
         // (all of the light under water comes from above)

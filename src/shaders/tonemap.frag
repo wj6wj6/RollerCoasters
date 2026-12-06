@@ -57,8 +57,11 @@ void main()
         vec3 lightTone = vec3(0.02, 0.03, 0.0);
         c = c + shadowTone * (1.0 - smoothstep(0.0, 0.35, lum)) * uUnder +
             lightTone * smoothstep(0.45, 1.0, lum) * uUnder;
-        // a soft S-curve: deeper blacks, the same whites
-        c = mix(c, c * c * (3.0 - 2.0 * c), 0.35 * uUnder);
+        // a soft S-curve on the brightness: deeper blacks, the same whites
+        // (on each channel it sank the weakest, under water the red, and
+        // the morning's sea bed went a cold grey cyan)
+        float lumC = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        c *= mix(1.0, lumC * (3.0 - 2.0 * lumC), 0.35 * uUnder);
         float edge = dot(q * vec2(1.1, 1.0), q * vec2(1.1, 1.0));
         vignette = mix(vignette, 1.0 - smoothstep(0.06, 0.5, edge) * 0.38, uUnder);
     }

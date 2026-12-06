@@ -240,15 +240,19 @@ float oceanDetailSpeed(float freq)
     return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
 }
 
-// Which way wave i runs: 1 with the wind, -1 back against it, for waves
-// 1, 3, 6, 8, 9, 11, ... (about two in five, spread through the set; a
-// still frame looks the same either way). With all of them running within
-// 65 degrees of the wind at much the same speed, the caustic net they draw
-// slid downwind as one sheet, like a texture scrolled across the sand;
-// crossing each other, they keep re-forming the net as it drifts.
+// Which way wave i runs: 1 with the wind, -1 back against it (a still
+// frame looks the same either way). Bit i of 247352 set runs back: waves
+// 3-5, 9, 10 and 14-17, chosen so that any six neighbours, the few that
+// draw the caustics at one depth, run off in directions that all but
+// cancel (their mean velocity under a quarter of their speed). With all of
+// them running within 65 degrees of the wind the caustic net slid downwind
+// as one sheet, like a texture scrolled across the sand; with two in five
+// picked by the golden ratio running back, the ones that did mostly ran
+// across the wind, and the net still slid the same way. Now it re-forms in
+// place, its lines parting and joining, as under a choppy sea.
 float oceanDetailWay(float fi)
 {
-    return fract(fi * 0.6180339 + 0.45) < 0.4 ? -1.0 : 1.0;
+    return mod(floor(247352.0 / exp2(fi)), 2.0) > 0.5 ? -1.0 : 1.0;
 }
 
 // The next, shorter wave's frequency: about 1.2 times, with a little jitter.

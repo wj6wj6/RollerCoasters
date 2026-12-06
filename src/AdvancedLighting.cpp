@@ -317,21 +317,34 @@ void main()
         // through the water: the moon reaches a sea bed faintly)
         sun *= mix(1.0, mix(0.22, 1.0, uDaylight), submerge);
         // (at 1.25 and 1.55 the sky's light under water was stronger than
-        // above it, and the sand glowed a pale pool blue)
-        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.7, 1.05, 1.3);
+        // above it, and the sand glowed a pale pool blue; at 1.05 and 1.3
+        // the water was a quarter darker than on the main branch)
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.74, 1.12, 1.38);
         // (at night the sky's faint light fades fast with depth: the sea bed
         // in the shallows was as light as the lit sand on the shore)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
+        // With the sun low (all of it at 8 and 16, a tenth at 10, none at
+        // noon) the light under water is warmer and fuller than the angle
+        // alone gives: the long way down through the water scatters more of
+        // the sun's light round it. (without it the sea bed at 8 was a dull
+        // grey cyan, a cloudy evening under a bright morning.) And by day
+        // 8% more of the sun's own light reaches the bed: the caustics'
+        // stronger contrast had darkened it by about that much.
+        float lowSun = (1.0 - smoothstep(0.45, 0.85, uSunDir.y)) * uDaylight;
+        tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
+        sun *= mix(vec3(1.0), mix(vec3(1.08), vec3(1.32, 1.18, 1.12), lowSun), submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         // the water scatters some sunlight into the shadows: under water a
         // shadow is soft and blue, not black. A bluer share of the sun's
         // light, on the faces turned to it, as much as the sky above reaches
         // (as ambient light it lit faces turned away from the sun, and the
         // undersides of arches, more in shadow than out of it), with the
-        // caustics' pattern faint in it (at 0.3 and without the pattern
-        // the shadows read as flat patches laid on the sand)
+        // caustics' bright lines faint in it (at 0.3 and without them the
+        // shadows read as flat patches laid on the sand; with the dark
+        // cells too, as dark blotches, like stains)
         waterFill = uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.62, 0.92, 1.25) * submerge * uDaylight * vExtra.w * 0.45 * caustic;
+                    vec3(0.62, 0.92, 1.25) * submerge * uDaylight * vExtra.w * 0.45 *
+                    max(caustic, vec3(1.0));
         // and a faint blue glow reaches into the tunnels under the sea bed,
         // so their walls can still be made out (with only the crystals and
         // the headlight they were black; at a third of this the grade's deep
