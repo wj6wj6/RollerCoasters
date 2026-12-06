@@ -1,0 +1,35 @@
+// Up to eight drops on the sea's grid (step 8b, VulkanWaves.cpp), as
+// WaterSurface.cpp's kDropFragment adds them in OpenGL: a cosine bump each,
+// strength at the middle falling to nothing at the radius. The grid is
+// copied from one picture into the other with them added.
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0, rgba32f) uniform readonly image2D before;
+layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D after;
+
+// Each: centre x, z and radius in cells, strength. 128 bytes, all that
+// push constants are sure to hold: the drops not used have no strength.
+layout(push_constant) uniform Drops
+{
+    vec4 drops[8];
+} batch;
+
+const int kCells = 1024; // WaterWaves::kGridCells
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (cell.x >= kCells || cell.y >= kCells)
+        return;
+    vec2 s = imageLoad(before, cell).rg;
+    vec2 centre = vec2(cell) + 0.5; // the cell's middle, as OpenGL's vUv * uCells
+    for (int i = 0; i < 8; ++i)
+    {
+        float d = length(centre - batch.drops[i].xy) / batch.drops[i].z;
+        if (d < 1.0)
+            s.r += batch.drops[i].w * (0.5 + 0.5 * cos(3.14159265 * d));
+    }
+    imageStore(after, cell, vec4(s, 0.0, 1.0));
+}

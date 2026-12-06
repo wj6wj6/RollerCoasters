@@ -56,6 +56,10 @@ class WaterSurface
     void bind(unsigned int program, int heightUnit, int wavesUnit);
     void unbind(int heightUnit, int wavesUnit);
 
+    // The wave equation's heights now (cell x + z * cells), read back from
+    // the card for the checks; false before the grid is made.
+    bool readGrid(std::vector<float> &heights) const;
+
     // Where the height map frames came from, for the menu and the logs.
     const std::string &heightSource() const
     {
@@ -68,7 +72,6 @@ class WaterSurface
     void runPass(unsigned int program, int target);
 
     WaveModel m_model = WaveModel::Gerstner;
-    std::vector<WaterWaves::Drop> m_drops;
 
     // the height map sequence
     bool m_triedHeights = false;
@@ -85,10 +88,6 @@ class WaterSurface
     int m_current = 0;
     unsigned int m_stepProgram = 0;
     unsigned int m_dropProgram = 0;
-    bool m_placed = false;
-    bool m_clear = true;
-    float m_originX = 0.0f;
-    float m_originZ = 0.0f;
-    float m_lastTime = -1.0f;
-    float m_owed = 0.0f; // seconds not yet stepped
+    // when it steps, where the grid is, the drops waiting (GL-free)
+    WaterWaves::GridSchedule m_schedule;
 };

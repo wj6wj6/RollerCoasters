@@ -140,14 +140,14 @@ void destroyBuffer(VkDevice device, VkBuffer &buffer, VkDeviceMemory &memory)
 
 bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32_t height,
                uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, Image &image,
-               std::string &error, VkImageType type)
+               std::string &error, VkImageType type, uint32_t depth)
 {
     const VkDevice device = renderer.device();
     VkImageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     info.imageType = type;
     info.format = format;
-    info.extent = {width, height, 1};
+    info.extent = {width, height, depth};
     info.mipLevels = levels;
     info.arrayLayers = 1;
     info.samples = VK_SAMPLE_COUNT_1_BIT;

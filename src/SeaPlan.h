@@ -52,6 +52,19 @@ void snapCentre(bool fine, float &x, float &z);
 // then the skirts, in the order OpenGL draws them.
 std::vector<float> surfaceQuads(float waterLevel);
 
+// The finer mesh round (0, 0), x, y, z and the cell's width (OpenGL's
+// texture coordinate s: the shader reads the waves no finer than a cell)
+// a vertex: kFineCells rows (OpenGL's GL_TRIANGLE_STRIPs, each of
+// rowVertices), then the skirts' four quads (4 corners each).
+struct FineSurface
+{
+    std::vector<float> vertices;
+    int rows = 0;
+    int rowVertices = 0;
+    int quads = 0;
+};
+FineSurface fineSurface(float waterLevel);
+
 // The coast's distance field: kCoastSize x kCoastSize texels over
 // kCoastSpan x kCoastSpan units round (0, 0), RGBA, row by row from -z:
 // red how far offshore (WorldShape::inland, negative on land), green how
