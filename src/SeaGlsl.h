@@ -60,6 +60,18 @@ extern const char *const kUnderwaterFragment;
 extern const char *const kParticleVertex;
 extern const char *const kParticleFragment;
 
+// Bloom, god rays and the night's glow under the sea (step 9a): the bright
+// part of the scene at half size (soft knee over 1.08), a nine tap blur
+// along uStep (each blur two passes: across, then down), a quarter size
+// copy of what lies under the sea (by its depth) for the glow the sea shows
+// at night (uMurk), and the god rays marched from each pixel towards the
+// sun through the depth (open sky adds light, anything in between a dark
+// streak). The last pass (kCompositeFragment) adds the bloom and the rays.
+extern const char *const kBrightFragment;
+extern const char *const kBlurFragment;
+extern const char *const kMurkFragment;
+extern const char *const kRaysFragment;
+
 // ---------------------------------------------------------------------
 // The Vulkan versions (step 8a)
 // ---------------------------------------------------------------------
