@@ -254,9 +254,12 @@ void TrainView::stirWater(const LightingFrame &frame)
         // the rain lands round the camera (none if the view cannot be undone)
         float view[16], invView[16];
         glGetFloatv(GL_MODELVIEW_MATRIX, view);
-        placed = invert(view, invView);
-        camera[0] = invView[12];
-        camera[1] = invView[14];
+        placed = invert(view, invView); // (false: invView not written)
+        if (placed)
+        {
+            camera[0] = invView[12];
+            camera[1] = invView[14];
+        }
     }
     std::vector<WaterWaves::Drop> drops;
     m_stir.update(frame.time, surface.model(), vehicles, effects.waterLevel,
