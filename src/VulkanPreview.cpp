@@ -73,9 +73,11 @@ struct Window
     VulkanTerrain seaFloor; // another VulkanTerrain, with the sea's pictures
     VulkanSeaLife life;
     OceanWorld ocean;             // builds the sea floor, without OpenGL (OceanWorld::takePacked)
-    bool seaFloorStarted = false; // seaFloor and life could start
-    bool seaFloorDone = false;    // on the card, or given up on (seaFloorStatus says why)
-    std::string seaFloorStatus;   // "Building the sea floor", or why there is none
+    bool seaFloorTried = false;   // started once the sea is first shown (W)
+    bool seaFloorStarted = false; // ... and seaFloor and life could start
+    bool seaFloorDone = false;    // on the card, or given up on (seaFloorError says why)
+    std::string seaFloorStatus;   // "Building the sea floor 40%" while it is
+    std::string seaFloorError;    // why there is none, if there is none
     VulkanGui gui;                // draws `screen` with Vulkan (step 4)
     ui::Gui screen;               // the settings screen, laid out each frame
     GlfwInput input;              // GLFW's mouse events as the Gui takes them
@@ -216,7 +218,9 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
     gui.beginFrame(pixelWidth, pixelHeight);
     if (!window.showInterface)
         return;
-    if (!window.islandStatus.empty() || !window.seaFloorStatus.empty())
+    // (the sea floor's progress only while the sea is shown: it waits for it)
+    const bool seaShown = window.water && window.sunLit;
+    if (!window.islandStatus.empty() || (seaShown && !window.seaFloorStatus.empty()))
         gui.text(gui.width() / 2, gui.height() / 3,
                  !window.islandStatus.empty() ? window.islandStatus : window.seaFloorStatus,
                  ui::kWhite, ui::Align::Center);
@@ -533,29 +537,36 @@ Result run(const Settings &settings)
         error.clear();
         if (window.sun.started() && !window.sea.start(window.renderer, window.sun, error))
             window.seaStatus = "No sea: " + error;
-        // step 8c: the sea floor with the sea, its pictures and its life
-        if (settings.seaFloor && window.sea.started())
-        {
-            std::vector<VulkanTerrain::Picture> pictures;
-            for (OceanWorld::Picture &picture : window.ocean.pictures())
-                pictures.push_back({std::move(picture.pixels), picture.repeat});
-            error.clear();
-            window.seaFloorStarted =
-                window.seaFloor.start(window.renderer, error, &window.sun, std::move(pictures)) &&
-                window.life.start(window.renderer, window.sun, error);
-            if (!window.seaFloorStarted)
-            {
-                window.seaFloorStatus = "No sea floor: " + error;
-                window.seaFloorDone = true;
-            }
-        }
         return true;
     };
+    // Step 8c: the sea floor goes with the sea, so it is started (its
+    // pictures, its life) and built only once the sea is first shown: not
+    // at all with the water off or Lighting: Basic.
+    auto seaFloorWanted = [&]() {
+        return settings.seaFloor && window.sea.started() && window.water && window.sunLit;
+    };
+    auto startSeaFloor = [&]() {
+        window.seaFloorTried = true;
+        std::vector<VulkanTerrain::Picture> pictures;
+        for (OceanWorld::Picture &picture : window.ocean.pictures())
+            pictures.push_back({std::move(picture.pixels), picture.repeat});
+        std::string error;
+        window.seaFloorStarted =
+            window.seaFloor.start(window.renderer, error, &window.sun, std::move(pictures)) &&
+            window.life.start(window.renderer, window.sun, error);
+        if (!window.seaFloorStarted)
+        {
+            window.seaFloor.stop(); // what did start, let go of again
+            window.life.stop();
+            window.seaFloorError = "No sea floor: " + error;
+            window.seaFloorDone = true;
+        }
+    };
     // The frames counted (and the one read back) wait for what is being
-    // built: the island, and with the sea the sea floor.
+    // built: the island, and while the sea is shown the sea floor.
     auto built = [&]() {
         return (!settings.island || window.islandDone) &&
-               (!window.seaFloorStarted || window.seaFloorDone);
+               (!seaFloorWanted() || window.seaFloorDone);
     };
     if (window.renderer.start(glfwWindow, result.error) &&
         window.gui.start(window.renderer, result.error) && startSun() &&
@@ -637,8 +648,11 @@ Result run(const Settings &settings)
                     window.islandStatus = text;
                 }
             }
-            // Step 8c: the sea floor, the same way once its thread is done.
-            if (window.seaFloorStarted && !window.seaFloorDone)
+            // Step 8c: the sea floor, the same way once its thread is done
+            // (while the sea is shown).
+            if (seaFloorWanted() && !window.seaFloorTried)
+                startSeaFloor();
+            if (seaFloorWanted() && window.seaFloorStarted && !window.seaFloorDone)
             {
                 std::vector<BlockMesh::PackedChunk> packed;
                 if (window.ocean.takePacked(packed))
@@ -646,7 +660,7 @@ Result run(const Settings &settings)
                     std::string error;
                     window.seaFloorStatus.clear();
                     if (!window.seaFloor.upload(packed, error))
-                        window.seaFloorStatus = "No sea floor: " + error;
+                        window.seaFloorError = "No sea floor: " + error;
                     window.ocean.unload(); // its blocks are on the card now
                     window.seaFloorDone = true;
                 }
@@ -778,9 +792,8 @@ Result run(const Settings &settings)
             result.seaFloorChunks = under ? window.seaFloor.chunksDrawn() : 0;
             result.seaFloorDraws = under ? window.seaFloor.drawCalls() : 0;
             result.seaLifeBoxes = under ? window.life.boxesDrawn() : 0;
-            result.seaFloorError = window.seaFloorDone ? window.seaFloorStatus : std::string();
-            if (result.seaFloorError.empty())
-                result.seaFloorError = window.life.error();
+            result.seaFloorError =
+                !window.seaFloorError.empty() ? window.seaFloorError : window.life.error();
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
                 tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
@@ -891,7 +904,7 @@ Result run(const Settings &settings)
                                     : !window.sea.error().empty() ? window.sea.error()
                                                                   : std::string(line[7]));
                 // step 8c: the sea floor and its life
-                if (sea && window.seaFloorStarted)
+                if (sea && window.seaFloorTried)
                 {
                     char floorLine[160];
                     std::snprintf(floorLine, sizeof(floorLine),
@@ -899,8 +912,10 @@ Result run(const Settings &settings)
                                   "one draw",
                                   window.seaFloor.chunksDrawn(), window.seaFloor.chunkCount(),
                                   window.seaFloor.drawCalls(), window.life.boxesDrawn());
-                    stats.push_back(!window.seaFloorStatus.empty() ? window.seaFloorStatus
-                                                                   : std::string(floorLine));
+                    stats.push_back(!window.seaFloorError.empty()    ? window.seaFloorError
+                                    : !window.life.error().empty()   ? window.life.error()
+                                    : !window.seaFloorStatus.empty() ? window.seaFloorStatus
+                                                                     : std::string(floorLine));
                 }
                 // step 8b: the waves, and how the wave equation is going
                 if (sea)

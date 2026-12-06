@@ -647,6 +647,63 @@ void checkLayout()
     expect(vec3ThenFloat && array,
            "... with a float after a vec3 and an array among them (so both rules were tried)");
 }
+// Step 8c, without a card: MatrixMath's scale() is glScalef's matrix; the
+// sea life is boxes with a corner below the other, moving with the time;
+// every picture the sea floor draws with is a square one; an instance
+// carries a box as it is.
+void checkSeaData()
+{
+    float m[16], expected[16];
+    identity(m);
+    rotate(m, 30.0f, 0.0f, 1.0f, 0.0f);
+    float s[16];
+    identity(s);
+    s[0] = 2.0f;
+    s[5] = 0.5f;
+    s[10] = 3.0f;
+    multiply(m, s, expected);
+    scale(m, 2.0f, 0.5f, 3.0f);
+    bool same = true;
+    for (int i = 0; i < 16; ++i)
+        same = same && std::fabs(m[i] - expected[i]) < 1e-6f;
+    expect(same, "scale() multiplies on the right, as glScalef");
+
+    std::vector<OceanWorld::Box> now, later;
+    OceanWorld::seaLife(kSeconds, now);
+    OceanWorld::seaLife(kSeconds + 1.0f, later);
+    bool boxes = now.size() > 1000 && now.size() == later.size(), glows = false, moved = false;
+    for (size_t i = 0; boxes && i < now.size(); ++i)
+    {
+        for (int k = 0; k < 3; ++k)
+            boxes = boxes && now[i].lo[k] < now[i].hi[k];
+        glows = glows || now[i].glow > 0.0f;
+        moved = moved || std::fabs(now[i].model[12] - later[i].model[12]) > 0.01f;
+    }
+    expect(boxes && glows && moved,
+           ("seaLife(): " + std::to_string(now.size()) +
+            " boxes, each lo < hi, some glowing (the jellyfish), moving with the time")
+               .c_str());
+    if (!now.empty())
+    {
+        const VulkanSeaLife::Instance i = VulkanSeaLife::instance(now.back());
+        expect(std::memcmp(i.model, now.back().model, sizeof(i.model)) == 0 &&
+                   i.lo[3] == now.back().glow && i.colour[3] == 255 &&
+                   i.colour[0] == now.back().colour[0],
+               "VulkanSeaLife::instance() carries the box's matrix, glow and colour");
+    }
+
+    OceanWorld ocean;
+    const std::vector<OceanWorld::Picture> pictures = ocean.pictures();
+    bool square = !pictures.empty(), used = false;
+    for (const OceanWorld::Picture &picture : pictures)
+    {
+        const int size = PixelArt::sizeOf(picture.pixels);
+        square =
+            square && size > 0 && picture.pixels.size() == static_cast<size_t>(size) * size * 4;
+        used = used || picture.used;
+    }
+    expect(square && used, "OceanWorld::pictures(): every one square RGBA, some drawn with");
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -672,6 +729,7 @@ int main(int argc, char **argv)
     checkShaders(writeShaders);
     checkOptics();
     checkLayout();
+    checkSeaData();
 
     const CTrack track = loopTrack();
     if (volkInitialize() != VK_SUCCESS)

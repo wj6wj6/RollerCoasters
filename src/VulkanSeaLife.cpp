@@ -336,8 +336,9 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         if (m_pipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
         destroyPipeline(m_device, m_pipeline);
-        std::string error;
-        makePipeline(pass.colorFormat, pass.depthFormat, error);
+        m_error.clear();
+        if (!makePipeline(pass.colorFormat, pass.depthFormat, m_error))
+            m_error = "VulkanSeaLife: " + m_error; // error() says why nothing is drawn
     }
     if (m_pipeline == VK_NULL_HANDLE)
         return 0;
