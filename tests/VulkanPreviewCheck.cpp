@@ -12,6 +12,16 @@
 // Step 5 builds the block island (VulkanTerrain) and draws it with three frames in flight and
 // the interface hidden: chunks drawn, the island on the frame read back, no validation errors;
 // --save-island <file.ppm> writes that frame.
+// Step 6 rides the Grand Tour's train (VulkanRide) with the island off, from the Train camera:
+// the track and every part of the train drawn, the track on the frame read back, no validation
+// errors; --save-ride <file.ppm> writes that frame. RideParityCheck compares the ride with
+// OpenGL's.
+// Step 7: the island's run is lit by the sun (VulkanSun, the preview's default), with its
+// shadow maps drawn before each frame; the ride's run is Lighting: Basic, with none drawn.
+// SunParityCheck compares the sunlight with OpenGL's.
+// Step 8a: the island's run has the sea too (VulkanSea, World > Water, the preview's default
+// with the sun): drawn into its HDR pictures and tone mapped into the window, the sea on the
+// frame read back round the island. SeaParityCheck compares it with OpenGL's.
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -45,7 +55,7 @@ void testSky(float hour, float rgb[3])
 int main(int argc, char **argv)
 {
     bool requireValidation = false, requireTimestamps = false;
-    std::string save, saveIsland;
+    std::string save, saveIsland, saveRide;
     for (int i = 1; i < argc; ++i)
     {
         requireValidation = requireValidation || std::strcmp(argv[i], "--require-validation") == 0;
@@ -54,6 +64,8 @@ int main(int argc, char **argv)
             save = argv[++i];
         if (std::strcmp(argv[i], "--save-island") == 0 && i + 1 < argc)
             saveIsland = argv[++i];
+        if (std::strcmp(argv[i], "--save-ride") == 0 && i + 1 < argc)
+            saveRide = argv[++i];
     }
 
     if (!requireValidation && !requireTimestamps)
@@ -72,6 +84,7 @@ int main(int argc, char **argv)
     settings.frames = 40;
     settings.captureFrame = 5;
     settings.island = false; // the interface alone: TerrainParityCheck checks the island
+    settings.ride = false;   // ... and RideParityCheck the ride
     const VulkanPreview::Result result = VulkanPreview::run(settings);
     const VulkanRenderer::Info &info = result.info;
     std::printf("GPU %s, %s, %u images, last %ux%u (window %dx%d), %d swapchains, %s, "
@@ -104,12 +117,13 @@ int main(int argc, char **argv)
         const uint32_t w = result.capturedWidth, h = result.capturedHeight;
         expect(result.captured.size() == size_t(w) * h * 4, "frame 5 was read back whole");
         // The "Back to OpenGL" button's face is slate grey, not sky: the
-        // pixel in its middle. VulkanPreview's layOut() puts it centred, 18
-        // GUI units above the bottom (20 high, 8 from the edge), at the
-        // GUI scale the window's size picks.
+        // pixel in its middle. VulkanPreview's layOut() puts it right of
+        // the middle (2 GUI units, then 150 wide), 18 above the bottom (20
+        // high, 8 from the edge), at the GUI scale the window's size picks.
         const int scale = ui::Gui::autoScale(static_cast<int>(w), static_cast<int>(h));
         const size_t row = size_t(int(h) / scale - 18) * size_t(scale);
-        const size_t middle = row * w + w / 2;
+        const size_t column = size_t(int(w) / scale / 2 + 2 + 75) * size_t(scale);
+        const size_t middle = row * w + column;
         const unsigned char *p = &result.captured[middle * 4];
         std::printf("frame 5 is %ux%u; at the bottom button %d %d %d\n", w, h, p[0], p[1], p[2]);
         // grey (red, green and blue close), where the test's sky is clearly blue
@@ -147,6 +161,7 @@ int main(int argc, char **argv)
         busy.gpuWorkMs = 2.0;
         busy.vsync = false;
         busy.island = false;
+        busy.ride = false;
         const VulkanPreview::Result run = VulkanPreview::run(busy);
         std::printf("%d in flight, cpu work 2 ms, gpu work 2 ms, %s: gpu %.2f ms, waited for "
                     "the fence %.2f ms\n",
@@ -165,8 +180,13 @@ int main(int argc, char **argv)
     {
         VulkanPreview::Settings island;
         island.skyColor = testSky;
-        island.frames = 12; // counted once the island is on the card
-        island.resize = false;
+        island.frames = 12;   // counted once the island is on the card; after the 6th,
+        island.resize = true; // smaller: the sea's pictures are made again
+        // At noon, the day stopped: the frame read back must not depend on
+        // how long the island took to build (a fast card is done by dawn,
+        // when the sea is pink, not blue).
+        island.startHour = 12.0f;
+        island.timePasses = false;
         island.framesInFlight = 3;
         island.showInterface = false;
         island.captureFrame = 6;
@@ -178,30 +198,103 @@ int main(int argc, char **argv)
                "the island was built and went onto the card");
         expect(run.chunksDrawn > 0 && run.terrainDraws >= run.chunksDrawn,
                "chunks of it were drawn (VulkanTerrain)");
+        // with the sea, once into each of its pictures (the camera circles
+        // above the water: the reflection and the scene), as --doctor counts
+        expect(run.trainParts > 0 && run.rideDraws == 2 * (2 + run.trainParts),
+               "the ride was drawn with it, into the reflection and the scene");
+        // Step 7: lit by the sun (the preview's default), its shadow maps
+        // drawn before each frame, the coarse one at least once.
+        std::printf("sun: %s, %d shadow maps in the last frame, %d draws in them, the coarse "
+                    "one drawn %d times%s%s\n",
+                    run.sunLit ? "on" : "off", run.shadowPasses, run.shadowDraws, run.farMapsDrawn,
+                    run.sunError.empty() ? "" : ", ", run.sunError.c_str());
+        expect(run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 && run.shadowDraws > 0 &&
+                   run.farMapsDrawn >= 1,
+               "lit by the sun, with its shadow maps drawn first (VulkanSun)");
+        // Step 8a: and the sea round it (with the sun, the preview's default).
+        std::printf("sea: %s, %d quads, %d draws into its reflection and scene%s%s\n",
+                    run.seaDrawn ? "on" : "off", run.seaQuads, run.seaDraws,
+                    run.seaError.empty() ? "" : ", ", run.seaError.c_str());
+        expect(run.seaDrawn && run.seaError.empty() && run.seaQuads > 0 &&
+                   run.seaDraws > run.terrainDraws / 2,
+               "the sea was drawn, the island in its pictures (VulkanSea)");
+        expect(run.info.swapchainsMade >= 2 && run.seaDrawn,
+               "after the window was made smaller, the sea drew into pictures made again");
         if (checkValidation)
             expect(run.info.validationErrors == 0, "island: no validation errors");
         if (!run.captured.empty())
         {
-            // The camera looks down at the island's middle: most of the
-            // lower half is blocks, not the sky (there is no water yet, so
-            // the sea is sky too). The top left corner is sky.
+            // The camera looks down at the island's middle, the sea all
+            // round it: most of the lower half is the sea's deep blue, the
+            // rest the island's blocks.
             const uint32_t w = run.capturedWidth, h = run.capturedHeight;
-            const unsigned char *sky = &run.captured[0];
-            size_t land = 0, total = 0;
+            size_t sea = 0, total = 0;
             for (uint32_t y = h / 2; y < h; ++y)
                 for (uint32_t x = 0; x < w; ++x, ++total)
                 {
                     const unsigned char *p = &run.captured[(size_t(y) * w + x) * 4];
-                    land += std::abs(p[0] - sky[0]) + std::abs(p[1] - sky[1]) +
-                                std::abs(p[2] - sky[2]) >
-                            30;
+                    sea += p[2] > p[0] + 40 && p[2] >= p[1];
                 }
-            std::printf("island frame %ux%u: %.0f%% of the lower half is not sky\n", w, h,
+            const size_t land = total - sea;
+            std::printf("island frame %ux%u: %.0f%% of the lower half is sea, %.0f%% island\n", w,
+                        h, 100.0 * double(sea) / double(total),
                         100.0 * double(land) / double(total));
-            expect(land * 8 >= total, "the island fills an eighth of the lower half or more");
+            expect(sea * 4 >= total, "the sea fills a quarter of the lower half or more");
+            expect(land * 32 >= total, "the island a thirty-second or more");
             if (!saveIsland.empty())
             {
                 std::ofstream file(saveIsland, std::ios::binary);
+                file << "P6\n" << w << " " << h << "\n255\n";
+                for (size_t i = 0; i < run.captured.size(); i += 4)
+                    file.write(reinterpret_cast<const char *>(&run.captured[i]), 3);
+            }
+        }
+    }
+    // 5. Step 6: riding the train round the Grand Tour, the island off, two
+    //    frames in flight (each part's matrix and colour are push constants,
+    //    recorded into each frame's own command buffer).
+    {
+        VulkanPreview::Settings ride;
+        ride.skyColor = testSky;
+        ride.frames = 12;
+        ride.resize = false;
+        ride.island = false;
+        ride.trainCamera = true;
+        ride.sun = false; // Lighting: Basic, the fixed lights
+        ride.showInterface = false;
+        ride.captureFrame = 6;
+        const VulkanPreview::Result run = VulkanPreview::run(ride);
+        std::printf("ride: %d draw calls, %d train parts%s%s\n", run.rideDraws, run.trainParts,
+                    run.error.empty() ? "" : ", error: ", run.error.c_str());
+        expect(run.end == VulkanPreview::End::Closed && run.rideError.empty(),
+               "the Grand Tour's track went onto the card");
+        expect(run.trainParts > 0 && run.rideDraws == 2 + run.trainParts,
+               "the track (wood, iron) and every part of the train were drawn (VulkanRide)");
+        expect(!run.sunLit && run.shadowPasses == 0,
+               "Lighting: Basic draws no shadow maps (the fixed lights, as step 6)");
+        if (checkValidation)
+            expect(run.info.validationErrors == 0, "ride: no validation errors");
+        if (!run.captured.empty())
+        {
+            // From the front cart the track runs ahead down the middle of
+            // the lower half; with no island the rest is sky.
+            const uint32_t w = run.capturedWidth, h = run.capturedHeight;
+            const unsigned char *sky = &run.captured[0];
+            size_t track = 0, total = 0;
+            for (uint32_t y = h / 2; y < h; ++y)
+                for (uint32_t x = w / 4; x < 3 * w / 4; ++x, ++total)
+                {
+                    const unsigned char *p = &run.captured[(size_t(y) * w + x) * 4];
+                    track += std::abs(p[0] - sky[0]) + std::abs(p[1] - sky[1]) +
+                                 std::abs(p[2] - sky[2]) >
+                             30;
+                }
+            std::printf("ride frame %ux%u: %.1f%% of the lower middle is not sky\n", w, h,
+                        100.0 * double(track) / double(total));
+            expect(track * 50 >= total, "the track ahead is on the frame read back");
+            if (!saveRide.empty())
+            {
+                std::ofstream file(saveRide, std::ios::binary);
                 file << "P6\n" << w << " " << h << "\n255\n";
                 for (size_t i = 0; i < run.captured.size(); i += 4)
                     file.write(reinterpret_cast<const char *>(&run.captured[i]), 3);

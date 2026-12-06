@@ -456,34 +456,11 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
 
         // a sphere round all its cars and riders, and where they are, for
         // the coarse shadow map (it draws the train only when it is far)
+        TrainModel::shadowSphere(*m_pTrack, splineType, frame.trainCenter, frame.trainRadius,
+                                 frame.trainKey);
+        // and how much sky each car sees, for its light (updateTrainSky)
         std::vector<float> cars;
         TrainModel::vehiclePositions(*m_pTrack, splineType, cars);
-        if (!cars.empty())
-        {
-            float carLo[3] = {cars[0], cars[1], cars[2]}, carHi[3] = {cars[0], cars[1], cars[2]};
-            for (size_t i = 0; i + 2 < cars.size(); i += 3)
-                for (int k = 0; k < 3; ++k)
-                {
-                    carLo[k] = fminf(carLo[k], cars[i + k]);
-                    carHi[k] = fmaxf(carHi[k], cars[i + k]);
-                }
-            float half = 0.0f;
-            for (int k = 0; k < 3; ++k)
-            {
-                frame.trainCenter[k] = 0.5f * (carLo[k] + carHi[k]);
-                half += 0.25f * (carHi[k] - carLo[k]) * (carHi[k] - carLo[k]);
-            }
-            // (each cart reaches a few units round its wheels, riders above)
-            frame.trainRadius = sqrtf(half) + TrainModel::riderTop() + 3.0f;
-            uint64_t hash = 14695981039346656037ull;
-            const unsigned char *bytes = reinterpret_cast<const unsigned char *>(cars.data());
-            for (size_t i = 0; i < cars.size() * sizeof(float); ++i)
-            {
-                hash ^= bytes[i];
-                hash *= 1099511628211ull;
-            }
-            frame.trainKey = hash;
-        }
         updateTrainSky(cars, elapsed);
     }
 }

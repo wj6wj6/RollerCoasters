@@ -9,9 +9,15 @@
 #include "BlockMesh.h"
 #include "LandWorld.h"
 #include "MatrixMath.h"
+#include "OceanWorld.h"
+#include "TrackRenderer.H"
+#include "TrainModel.h"
 #include "Ui/PixelFont.h"
 #include "Utilities/GlfwInput.H"
 #include "VulkanGui.h"
+#include "VulkanRide.h"
+#include "VulkanSea.h"
+#include "VulkanSun.h"
 #include "VulkanTerrain.h"
 #include "WorldShape.h"
 
@@ -38,18 +44,33 @@ const char *const kGpuWorkNames[] = {"0 ms", "4 ms", "8 ms", "16 ms"};
 const int kGpuWorkSteps = 4;
 
 const double kTurnSeconds = 120.0; // the camera goes once round the island in this long
+// The Grand Tour's speed in the program: 1.8 units a step, 30 steps a
+// second (TrainWindow::advanceTrain), along the track's length.
+const float kRideSpeed = 1.8f * 30.0f;
+const float kTrainFieldOfView = 70.0f; // TrainView's
+const TrackSplineType kRideSpline = TRACK_SPLINE_BSPLINE;
 
 struct Window
 {
     VulkanRenderer renderer;
+    VulkanSun sun;         // Lighting: Sun, and its shadow maps (step 7)
+    std::string sunStatus; // why there is no sun, if there is none
     VulkanTerrain terrain; // the island (step 5)
     LandWorld world;       // builds it, without OpenGL (LandWorld::takePacked)
     std::vector<LandWorld::PackedChunk> packed;
     bool islandDone = false;  // on the card, or given up on (islandStatus says why)
     std::string islandStatus; // "Building the island 40%", or why there is none
-    VulkanGui gui;            // draws `screen` with Vulkan (step 4)
-    ui::Gui screen;           // the settings screen, laid out each frame
-    GlfwInput input;          // GLFW's mouse events as the Gui takes them
+    VulkanRide ride;          // the track and the train (step 6)
+    CTrack track;             // the Grand Tour's
+    TrackArcTable arcs;       // how far along it the train is -> its parameter
+    float travelled = 0.0f;   // ... this far
+    std::vector<TrainModel::Part> parts;
+    std::string rideStatus; // why there is no ride, if there is none
+    VulkanSea sea;          // World > Water: the sky and the sea (step 8a)
+    std::string seaStatus;  // why there is no sea, if there is none
+    VulkanGui gui;          // draws `screen` with Vulkan (step 4)
+    ui::Gui screen;         // the settings screen, laid out each frame
+    GlfwInput input;        // GLFW's mouse events as the Gui takes them
     bool escape = false;
     // The keys' and buttons' settings (see VulkanPreview.h)
     int framesInFlight = 2;
@@ -58,7 +79,13 @@ struct Window
     int clears = 0; // extra clears now, tuned towards gpuWorkMs
     bool vsync = true;
     bool showInterface = true;
-    bool changed = false; // a setting changed: the renderer takes it before the next frame
+    bool trainCamera = false; // T: riding along, else circling the island
+    bool showRide = true;     // R: the track and the train
+    bool sunLit = true;       // L: Lighting: Sun, else Basic (the fixed lights)
+    bool timePasses = true;   // P: the day goes on (and the shadows move with it)
+    bool water = true;        // W: World > Water, the sea (with Lighting: Sun)
+    float hour = 6.0f;        // the time of day now
+    bool changed = false;     // a setting changed: the renderer takes it before the next frame
     // The numbers the title and the screen show, every kTitleSeconds.
     std::vector<std::string> stats;
 };
@@ -105,6 +132,21 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
     case GLFW_KEY_V:
         window.vsync = !window.vsync;
         break;
+    case GLFW_KEY_T: // the camera, the renderer needs nothing new
+        window.trainCamera = !window.trainCamera;
+        return;
+    case GLFW_KEY_R:
+        window.showRide = !window.showRide;
+        return;
+    case GLFW_KEY_L:
+        window.sunLit = !window.sunLit;
+        return;
+    case GLFW_KEY_P:
+        window.timePasses = !window.timePasses;
+        return;
+    case GLFW_KEY_W:
+        window.water = !window.water;
+        return;
     default:
         return;
     }
@@ -169,7 +211,7 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
 
     const int w = 150, h = 20, gap = 4;
     const int left = gui.width() / 2 - w - gap / 2, right = gui.width() / 2 + gap / 2;
-    const int top = gui.height() - 3 * (h + gap) - 4;
+    const int top = gui.height() - 5 * (h + gap) - 4;
     const std::vector<std::string> inFlight = {"1", "2", "3"};
     int inFlightIndex = window.framesInFlight - 1;
     if (gui.cycle({left, top, w, h}, "Frames in Flight", inFlight, inFlightIndex))
@@ -186,8 +228,135 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
     int step = gpuWorkStep(window.gpuWorkMs);
     if (gui.cycle({right, top + h + gap, w, h}, "GPU Work", gpuWork, step))
         window.gpuWorkMs = kGpuWorkMs[step];
-    if (gui.button({gui.width() / 2 - w / 2, top + 2 * (h + gap), w, h}, "Back to OpenGL"))
+    const std::vector<std::string> cameras = {"Orbit", "Train"};
+    int camera = window.trainCamera ? 1 : 0;
+    if (gui.cycle({left, top + 2 * (h + gap), w, h}, "Camera", cameras, camera))
+        window.trainCamera = camera == 1;
+    gui.toggle({right, top + 2 * (h + gap), w, h}, "Ride", window.showRide);
+    const std::vector<std::string> lighting = {"Basic", "Sun"};
+    int lit = window.sunLit ? 1 : 0;
+    if (gui.cycle({left, top + 3 * (h + gap), w, h}, "Lighting", lighting, lit))
+        window.sunLit = lit == 1;
+    gui.toggle({right, top + 3 * (h + gap), w, h}, "Time Passes", window.timePasses);
+    gui.toggle({left, top + 4 * (h + gap), w, h}, "Water", window.water);
+    if (gui.button({right, top + 4 * (h + gap), w, h}, "Back to OpenGL"))
         window.escape = true;
+}
+
+// How far along the track (its arc length from u = 0) parameter u is.
+float distanceAt(const TrackArcTable &arcs, float u)
+{
+    const std::vector<TrackArcSample> &samples = arcs.samples();
+    for (size_t i = 1; i < samples.size(); ++i)
+        if (samples[i].u >= u)
+        {
+            const TrackArcSample &a = samples[i - 1], &b = samples[i];
+            const float t = b.u > a.u ? (u - a.u) / (b.u - a.u) : 0.0f;
+            return a.distance + t * (b.distance - a.distance);
+        }
+    return 0.0f;
+}
+
+// The Grand Tour, as its button in the program sets it: its points, the
+// B-spline, the train where the ride comes ashore. The track's mesh onto
+// the card; false only when VulkanRide cannot start (a track that cannot
+// go onto the card leaves rideStatus saying why).
+bool startRide(Window &window, std::string &error)
+{
+    if (!window.ride.start(window.renderer, error, window.sun.started() ? &window.sun : nullptr))
+        return false;
+    const std::vector<float> xyz = OceanWorld::demoTrack();
+    window.track.points.clear();
+    for (size_t i = 0; i + 2 < xyz.size(); i += 3)
+        window.track.points.push_back(ControlPoint(Pnt3f(xyz[i], xyz[i + 1], xyz[i + 2])));
+    TrackMesh mesh;
+    mesh.update(window.track, kRideSpline);
+    std::string trackError;
+    if (!window.ride.setTrack(mesh, trackError))
+        window.rideStatus = "No track: " + trackError;
+    window.arcs.build(window.track, kRideSpline, 64);
+    window.travelled = distanceAt(window.arcs, static_cast<float>(OceanWorld::landStart()) - 1.3f);
+    return true;
+}
+
+// The camera riding the train, as TrainView's Train camera: above the
+// front of the first cart, looking along the track, tipped down a little.
+void trainCamera(const CTrack &track, float aspect, float projection[16], float view[16],
+                 float eyeOut[3], float lookOut[3])
+{
+    const Pnt3f position = track.evaluatePosition(track.trainU, kRideSpline);
+    const Pnt3f forward = track.evaluateTangent(track.trainU, kRideSpline);
+    Pnt3f side, up;
+    makeTrackFrame(forward, side, up);
+    const Pnt3f eye = position + up * 3.0f + forward * 3.0f;
+    const Pnt3f target = eye + forward * 15.0f + up * -3.6f;
+    const float from[3] = {eye.x, eye.y, eye.z};
+    const float at[3] = {target.x, target.y, target.z};
+    const float riderUp[3] = {up.x, up.y, up.z};
+    perspective(kTrainFieldOfView, aspect, 0.5f, 3000.0f, projection);
+    lookAt(from, at, riderUp, view);
+    for (int k = 0; k < 3; ++k)
+    {
+        eyeOut[k] = from[k];
+        lookOut[k] = at[k] - from[k];
+    }
+}
+
+// Step 7: the sun's frame, as TrainView fills it for OpenGL (Lighting on,
+// with the rain and the headlight left for later steps): the hour, the
+// casters' box (the island and the track), the shadow maps centred a
+// little ahead of the camera, and the train for the coarse map. With the
+// sea (step 8a) as renderAdvancedFrame() adds to it: the water's height,
+// the camera above or below it, HDR colour.
+LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea, float seconds,
+                       const float eye[3], const float look[3])
+{
+    LightingFrame frame;
+    frame.timeOfDay = window.hour;
+    frame.shadows = true;
+    frame.headlight = false;
+    frame.time = seconds;
+    // What casts a shadow now: the island once it is on the card, the
+    // track and the train while they are shown (R).
+    const bool islandIn = island && window.terrain.uploaded();
+    const bool rideIn = riding && window.showRide;
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    if (island)
+        LandWorld::shadowBounds(lo, hi);
+    if (rideIn)
+        for (const ControlPoint &point : window.track.points)
+        {
+            const float c[3] = {point.pos.x, point.pos.y, point.pos.z};
+            for (int k = 0; k < 3; ++k)
+            {
+                lo[k] = (std::min)(lo[k], c[k] - 6.0f);
+                hi[k] = (std::max)(hi[k], c[k] + 6.0f);
+            }
+        }
+    for (int k = 0; k < 3; ++k)
+        if (lo[k] <= hi[k])
+        {
+            frame.casterMin[k] = lo[k];
+            frame.casterMax[k] = hi[k];
+        }
+    // Their fingerprint: the coarse map is drawn again when the island
+    // arrives or the ride is shown or hidden, even with the time stopped.
+    frame.staticSceneKey = 4u | (islandIn ? 2u : 0u) | (rideIn ? 1u : 0u);
+    float length = std::sqrt(look[0] * look[0] + look[1] * look[1] + look[2] * look[2]);
+    length = length > 0.0f ? length : 1.0f;
+    frame.hasFocus = true;
+    for (int k = 0; k < 3; ++k)
+        frame.focus[k] = eye[k] + look[k] / length * kShadowReach * 0.55f;
+    frame.hasTrain =
+        rideIn && TrainModel::shadowSphere(window.track, kRideSpline, frame.trainCenter,
+                                           frame.trainRadius, frame.trainKey);
+    if (sea)
+    {
+        frame.waterLevel = OceanWorld::waterLevel();
+        frame.cameraUnderwater = eye[1] < frame.waterLevel;
+        frame.hdr = true;
+    }
+    return frame;
 }
 } // namespace
 
@@ -257,6 +426,7 @@ Result run(const Settings &settings)
     window.gpuWorkMs = settings.gpuWorkMs;
     window.showInterface = settings.showInterface;
     window.vsync = settings.vsync;
+    window.trainCamera = settings.trainCamera;
     window.renderer.setFramesInFlight(window.framesInFlight);
     window.renderer.setVsync(window.vsync);
     glfwSetWindowUserPointer(glfwWindow, &window);
@@ -272,9 +442,27 @@ Result run(const Settings &settings)
     }
 
     double runStart = glfwGetTime();
+    window.sunLit = settings.sun;
+    window.timePasses = settings.timePasses;
+    window.hour = settings.startHour;
+    // The sun goes first: the terrain and the ride make pipelines with its
+    // set and its maps' format. Without it they keep the fixed lights. The
+    // sea after it, as it is lit by it (and without it there is none).
+    window.water = settings.water;
+    auto startSun = [&]() {
+        std::string error;
+        if ((settings.island || settings.ride) && !window.sun.start(window.renderer, error))
+            window.sunStatus = "No sun: " + error;
+        error.clear();
+        if (window.sun.started() && !window.sea.start(window.renderer, window.sun, error))
+            window.seaStatus = "No sea: " + error;
+        return true;
+    };
     if (window.renderer.start(glfwWindow, result.error) &&
-        window.gui.start(window.renderer, result.error) &&
-        (!settings.island || window.terrain.start(window.renderer, result.error)))
+        window.gui.start(window.renderer, result.error) && startSun() &&
+        (!settings.island || window.terrain.start(window.renderer, result.error,
+                                                  window.sun.started() ? &window.sun : nullptr)) &&
+        (!settings.ride || startRide(window, result.error)))
     {
         result.end = End::Closed;
         const double start = glfwGetTime();
@@ -282,10 +470,11 @@ Result run(const Settings &settings)
         double titleAt = start;
         uint64_t titleFrames = 0;
         // sums over the title's half second, shown as averages
-        double gpuSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
+        double gpuSum = 0.0, prepareSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
         int gpuCount = 0;
         int drawn = 0;
         double halfAt = start; // when the second half of `frames` began
+        double lastNow = start;
         while (!glfwWindowShouldClose(glfwWindow))
         {
             glfwPollEvents();
@@ -308,8 +497,11 @@ Result run(const Settings &settings)
                 window.renderer.setVsync(window.vsync);
             }
             const double now = glfwGetTime();
-            const float hour =
-                settings.startHour + static_cast<float>(now - start) * settings.hoursPerSecond;
+            const float dt = static_cast<float>(std::clamp(now - lastNow, 0.0, 0.25));
+            lastNow = now;
+            if (window.timePasses)
+                window.hour = std::fmod(window.hour + dt * settings.hoursPerSecond, 24.0f);
+            const float hour = window.hour;
             float rgba[4] = {0.5f, 0.5f, 0.5f, 1.0f};
             if (settings.skyColor)
                 settings.skyColor(hour, rgba);
@@ -346,7 +538,25 @@ Result run(const Settings &settings)
                     window.islandStatus = text;
                 }
             }
-            if (window.terrain.uploaded())
+            // The train goes on by how long the last frame took (not more
+            // than a quarter of a second: a dragged window, a breakpoint).
+            const float aspect =
+                pixelHeight > 0 ? static_cast<float>(pixelWidth) / pixelHeight : 1.0f;
+            const bool riding = settings.ride && window.track.points.size() >= 4;
+            if (riding)
+            {
+                const float length = window.arcs.totalLength();
+                window.travelled = std::fmod(window.travelled + kRideSpeed * dt, length);
+                window.track.trainU = window.arcs.parameterAtDistance(window.travelled);
+                TrainModel::parts(window.track, kRideSpline, static_cast<float>(now - start),
+                                  window.parts);
+                window.ride.setTrain(window.parts);
+            }
+            float projection[16], view[16], viewProjection[16];
+            float eye[3], look[3]; // where the camera is and which way it looks
+            if (riding && window.trainCamera)
+                trainCamera(window.track, aspect, projection, view, eye, look);
+            else
             {
                 // Round the island like the block game's title screen: from
                 // above its shore, looking at its middle (the Top view's).
@@ -357,25 +567,46 @@ Result run(const Settings &settings)
                     static_cast<float>(std::fmod(now - start, kTurnSeconds) / kTurnSeconds) *
                     6.2831853f;
                 const float centre[3] = {middle, 10.0f, -middle};
-                const float eye[3] = {middle + 0.8f * span * std::cos(turn), 0.3f * span,
-                                      -middle + 0.8f * span * std::sin(turn)};
+                eye[0] = middle + 0.8f * span * std::cos(turn);
+                eye[1] = 0.3f * span;
+                eye[2] = -middle + 0.8f * span * std::sin(turn);
+                for (int k = 0; k < 3; ++k)
+                    look[k] = centre[k] - eye[k];
                 const float up[3] = {0.0f, 1.0f, 0.0f};
-                float projection[16], view[16], viewProjection[16];
-                perspective(60.0f,
-                            pixelHeight > 0 ? static_cast<float>(pixelWidth) / pixelHeight : 1.0f,
-                            1.0f, 4.0f * span, projection);
+                perspective(60.0f, aspect, 1.0f, 4.0f * span, projection);
                 lookAt(eye, centre, up, view);
-                multiply(projection, view, viewProjection);
-                window.terrain.set(viewProjection, BlockMesh::basicLights(false));
             }
+            multiply(projection, view, viewProjection);
+            if (window.terrain.uploaded())
+                window.terrain.set(viewProjection, BlockMesh::basicLights(false));
+            window.ride.set(viewProjection, BlockMesh::basicLights(false));
+            window.sun.setOn(window.sunLit);
+            window.sea.setOn(window.water);
+            const bool sea = window.sea.on(); // needs the sun
+            const float runSeconds = static_cast<float>(now - start);
+            if (window.sun.on())
+                window.sun.set(
+                    sunFrame(window, settings.island, riding, sea, runSeconds, eye, look), eye);
+            if (sea)
+                window.sea.set(projection, view, OceanWorld::waterLevel(), runSeconds);
             layOut(window, pixelWidth, pixelHeight);
             window.gui.set(window.screen);
             if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame &&
                 (!settings.island || window.islandDone))
                 window.renderer.captureNext();
-            // the island first, then the interface over it
-            if (!window.renderer.drawFrame(rgba, result.error, work,
-                                           {&window.terrain, &window.gui}))
+            // the sun's shadow maps first (VulkanSun::prepare), then the
+            // island, the ride in it (the depth buffer sorts them out), then
+            // the interface over both. With the sea, it draws the island and
+            // the ride itself, into its own pictures (VulkanSea::prepare),
+            // and its last pass puts them into the window.
+            VulkanRenderer::Overlay *ride = riding && window.showRide ? &window.ride : nullptr;
+            window.sun.setCasters({&window.terrain, ride ? &window.ride : nullptr});
+            window.sea.setDrawers({&window.terrain, ride ? &window.ride : nullptr});
+            const std::vector<VulkanRenderer::Overlay *> overlays =
+                sea ? std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.sea, &window.gui}
+                    : std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.terrain, ride,
+                                                             &window.gui};
+            if (!window.renderer.drawFrame(rgba, result.error, work, overlays))
             {
                 result.end = End::Failed;
                 break;
@@ -387,7 +618,21 @@ Result run(const Settings &settings)
             result.interfaceVertices = window.gui.lastVertexCount();
             result.chunksDrawn = window.terrain.chunksDrawn();
             result.terrainDraws = window.terrain.drawCalls();
+            result.rideDraws = ride ? window.ride.drawCalls() : 0;
+            result.trainParts = ride ? static_cast<int>(window.parts.size()) : 0;
+            result.rideError = window.rideStatus;
             result.islandError = window.islandDone ? window.islandStatus : std::string();
+            result.sunLit = window.sun.on();
+            result.shadowPasses = window.sun.shadowPasses();
+            result.shadowDraws = window.sun.shadowDraws();
+            result.farMapsDrawn = window.sun.farMapsDrawn();
+            result.coarseMap = window.sun.hasCoarseMap();
+            result.sunError = window.sunStatus;
+            // drawn, not only on (VulkanSea::prepare may have given up)
+            result.seaDrawn = sea && window.sea.drew();
+            result.seaDraws = sea ? window.sea.sceneDraws() : 0;
+            result.seaQuads = sea ? window.sea.seaQuads() : 0;
+            result.seaError = !window.seaStatus.empty() ? window.seaStatus : window.sea.error();
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
                 tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
@@ -396,6 +641,7 @@ Result run(const Settings &settings)
             if (frame.gpuMs >= 0.0)
             {
                 gpuSum += frame.gpuMs;
+                prepareSum += frame.prepareMs;
                 ++gpuCount;
             }
             if (settings.frames > 0)
@@ -428,7 +674,7 @@ Result run(const Settings &settings)
                 // Where a frame's time goes: the processor's made-up work, the
                 // card's time, and the processor waiting for the card (fence)
                 // and for the screen (acquire).
-                char line[5][160];
+                char line[8][160];
                 // (the very first frame has nothing to average yet)
                 char fpsText[16] = "-- fps";
                 if (seconds >= kTitleSeconds / 2)
@@ -441,21 +687,69 @@ Result run(const Settings &settings)
                 std::snprintf(line[2], sizeof(line[2]),
                               "%s  waited: fence %.1f ms  acquire %.1f ms", gpu,
                               fenceSum * perFrame, acquireSum * perFrame);
-                std::snprintf(line[3], sizeof(line[3]), "%s  1-3 C G V, F1, Esc: OpenGL",
+                std::snprintf(line[3], sizeof(line[3]), "%s  1-3 C G V T R L P W, F1, Esc: OpenGL",
                               info.gpu.c_str());
                 std::snprintf(line[4], sizeof(line[4]),
                               "island: %d of %d chunks, %d draws, %.0f MB of vertices",
                               window.terrain.chunksDrawn(), window.terrain.chunkCount(),
                               window.terrain.drawCalls(),
                               static_cast<double>(window.terrain.vertexBytes()) / (1 << 20));
-                window.stats.assign(line, line + (window.terrain.uploaded() ? 5 : 4));
+                std::vector<std::string> stats(line, line + 4);
+                if (window.terrain.uploaded())
+                    stats.push_back(line[4]);
+                if (riding)
+                {
+                    std::snprintf(line[5], sizeof(line[5]),
+                                  "ride: %s, %d draws (%zu train parts), %.0f of %.0f along",
+                                  window.showRide ? "shown" : "hidden",
+                                  window.showRide ? window.ride.drawCalls() : 0,
+                                  window.parts.size(), window.travelled, window.arcs.totalLength());
+                    stats.push_back(window.rideStatus.empty() ? line[5] : window.rideStatus);
+                }
+                // the card's time before the scene (Info::prepareMs): the
+                // shadow maps, and with the sea its pictures too, so it is
+                // shown on the sea's line then
+                char prepareGpu[24] = "gpu ?";
+                if (gpuCount > 0)
+                    std::snprintf(prepareGpu, sizeof(prepareGpu), "gpu %.1f ms",
+                                  prepareSum / gpuCount);
+                if (window.sun.on())
+                    std::snprintf(line[6], sizeof(line[6]),
+                                  "sun: %d shadow maps, %d draws in them%s%s, the far one drawn "
+                                  "%d times%s",
+                                  window.sun.shadowPasses(), window.sun.shadowDraws(),
+                                  sea ? "" : ", ", sea ? "" : prepareGpu, window.sun.farMapsDrawn(),
+                                  window.timePasses ? "" : " (time stopped)");
+                else
+                    std::snprintf(line[6], sizeof(line[6]), "lighting: basic (fixed lights)");
+                stats.push_back(window.sunStatus.empty() ? line[6] : window.sunStatus);
+                if (sea)
+                    std::snprintf(line[7], sizeof(line[7]),
+                                  "sea: %d quads, %d draws in its %s (HDR), with the shadow "
+                                  "maps %s",
+                                  window.sea.seaQuads(), window.sea.sceneDraws(),
+                                  window.sea.underwater()
+                                      ? "scene (under the water: no reflection; fog, sea floor "
+                                        "and fish are step 8c)"
+                                      : "reflection and scene",
+                                  prepareGpu);
+                else
+                    std::snprintf(line[7], sizeof(line[7]), "water: %s",
+                                  !window.water   ? "off"
+                                  : window.sunLit ? "starting"
+                                                  : "off (needs Lighting: Sun)");
+                if (window.sun.started())
+                    stats.push_back(!window.seaStatus.empty()     ? window.seaStatus
+                                    : !window.sea.error().empty() ? window.sea.error()
+                                                                  : std::string(line[7]));
+                window.stats = stats;
                 char title[384];
                 std::snprintf(title, sizeof(title), "%s  |  %s  |  %s  |  %s", line[0], line[1],
                               line[2], line[3]);
                 glfwSetWindowTitle(glfwWindow, title);
                 titleAt = now;
                 titleFrames = info.frames;
-                gpuSum = fenceSum = acquireSum = 0.0;
+                gpuSum = prepareSum = fenceSum = acquireSum = 0.0;
                 gpuCount = 0;
             }
         }
@@ -464,7 +758,10 @@ Result run(const Settings &settings)
     result.info = window.renderer.info();
     window.renderer.captured(result.captured, result.capturedWidth, result.capturedHeight);
     glfwGetFramebufferSize(glfwWindow, &result.windowWidth, &result.windowHeight);
-    window.terrain.stop(); // before the renderer: their objects belong to the device
+    window.sea.stop(); // before the renderer: their objects belong to the device
+    window.ride.stop();
+    window.terrain.stop();
+    window.sun.stop(); // after the two that draw into its maps
     window.gui.stop();
     window.renderer.stop();
     glfwDestroyWindow(glfwWindow);

@@ -364,10 +364,11 @@ bool VulkanRenderer::makeDevice(std::string &error)
         error = failed("vkCreateCommandPool", result);
         return false;
     }
-    // One command buffer, fence and "acquired" semaphore for every frame
-    // that may be in flight: while the card works through one frame's,
-    // the processor fills the next one's. The fences start signalled, so
-    // the first wait on each returns at once.
+    // Two command buffers, a fence and an "acquired" semaphore for every
+    // frame that may be in flight: while the card works through one frame's,
+    // the processor fills the next one's. (The first command buffer is the
+    // work before the scene, Overlay::prepare.) The fences start signalled,
+    // so the first wait on each returns at once.
     VkCommandBufferAllocateInfo allocate{};
     allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocate.commandPool = m_pool;
@@ -379,7 +380,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     VkSemaphoreCreateInfo semaphore{};
     semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     for (Frame &frame : m_frames)
-        if ((result = vkAllocateCommandBuffers(m_device, &allocate, &frame.commands)) !=
+        if ((result = vkAllocateCommandBuffers(m_device, &allocate, &frame.before)) != VK_SUCCESS ||
+            (result = vkAllocateCommandBuffers(m_device, &allocate, &frame.commands)) !=
                 VK_SUCCESS ||
             (result = vkCreateFence(m_device, &fence, nullptr, &frame.done)) != VK_SUCCESS ||
             (result = vkCreateSemaphore(m_device, &semaphore, nullptr, &frame.acquired)) !=
@@ -392,7 +394,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     m_info.framesInFlight = m_frameCount;
 
     // Timestamps: the card writes its clock into a query pool at a point
-    // in the commands; two of them give the card's time for the frame.
+    // in the commands; four of them give the card's time for the frame
+    // (the work before the scene, then the scene).
     // Read only after the frame's fence, so reading never waits.
     uint32_t familyCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(m_gpu, &familyCount, nullptr);
@@ -405,7 +408,7 @@ bool VulkanRenderer::makeDevice(std::string &error)
         VkQueryPoolCreateInfo queries{};
         queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        queries.queryCount = 2 * kMaxFramesInFlight;
+        queries.queryCount = kQueriesPerFrame * kMaxFramesInFlight;
         if (vkCreateQueryPool(m_device, &queries, nullptr, &m_timestamps) == VK_SUCCESS)
             m_tickNanoseconds = properties.limits.timestampPeriod;
     }
@@ -656,22 +659,52 @@ void VulkanRenderer::dropSwapchain(VkSwapchainKHR keep)
 void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears,
                             const std::vector<Overlay *> &overlays, bool capture)
 {
-    VkCommandBuffer commands = m_frames[m_frame].commands;
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(commands, &begin);
 
-    // This frame's two timestamps, cleared before they are written again.
-    // Both at the colour output stage: the first waits, as the clears do,
-    // for the picture to be free, so the time does not include the wait.
-    const uint32_t firstQuery = 2 * static_cast<uint32_t>(m_frame);
+    // This frame's four timestamps, cleared before they are written again.
+    // Two round prepare() (step 7: the shadow maps; step 8a: the sea's
+    // pictures), in a command buffer of its own, submitted as a batch that
+    // waits for nothing: it does not draw into the window's picture, so it
+    // may run while that is still being shown. Both at ALL_COMMANDS: a
+    // timestamp there is written once everything submitted before it is
+    // done, at every stage. The end one waits for this batch's work,
+    // whatever its last stage (depth for the shadow maps, colour for the
+    // sea), and so for the frames before too: the start one waits for those
+    // as well, so their time (and their wait for their pictures) is not
+    // counted twice. (Where this batch overlaps the last frame's work, that
+    // overlap is the last frame's time.) Then two round the scene,
+    // both at the colour output stage: the first waits, as the clears do,
+    // for the picture to be free, so the time does not include that wait.
+    VkCommandBuffer before = m_frames[m_frame].before;
+    vkBeginCommandBuffer(before, &begin);
+    const uint32_t firstQuery = kQueriesPerFrame * static_cast<uint32_t>(m_frame);
     if (m_timestamps != VK_NULL_HANDLE)
     {
-        vkCmdResetQueryPool(commands, m_timestamps, firstQuery, 2);
-        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             m_timestamps, firstQuery);
+        vkCmdResetQueryPool(before, m_timestamps, firstQuery, kQueriesPerFrame);
+        vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                             firstQuery);
     }
+
+    // Step 7: what the overlays draw before the scene (the shadow maps,
+    // the sea's pictures), each in renderings of their own.
+    bool prepared = false;
+    for (Overlay *overlay : overlays)
+        if (overlay && overlay->prepare(before, m_frame))
+            prepared = true;
+    m_frames[m_frame].prepared = prepared;
+
+    if (m_timestamps != VK_NULL_HANDLE)
+        vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                             firstQuery + 1);
+    vkEndCommandBuffer(before);
+
+    VkCommandBuffer commands = m_frames[m_frame].commands;
+    vkBeginCommandBuffer(commands, &begin);
+    if (m_timestamps != VK_NULL_HANDLE)
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             m_timestamps, firstQuery + 2);
 
     // The picture's layout is how its pixels are arranged in memory; each
     // use wants its own. Last frame's contents do not matter (they are
@@ -742,7 +775,7 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
 
     if (m_timestamps != VK_NULL_HANDLE)
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             m_timestamps, firstQuery + 1);
+                             m_timestamps, firstQuery + 3);
 
     // Then the layout the screen reads. Presenting waits on the "drawn"
     // semaphore, signalled once all commands are done (ALL_COMMANDS, which
@@ -797,15 +830,19 @@ void VulkanRenderer::readTimestamps(int frame)
 {
     if (m_timestamps == VK_NULL_HANDLE || !m_frames[frame].timed)
         return;
-    uint64_t ticks[2] = {};
+    uint64_t ticks[kQueriesPerFrame] = {};
     // No VK_QUERY_RESULT_WAIT_BIT: the frame's fence is signalled, so the
     // card wrote them already and this returns at once.
-    if (vkGetQueryPoolResults(m_device, m_timestamps, 2 * static_cast<uint32_t>(frame), 2,
+    if (vkGetQueryPoolResults(m_device, m_timestamps,
+                              kQueriesPerFrame * static_cast<uint32_t>(frame), kQueriesPerFrame,
                               sizeof(ticks), ticks, sizeof(uint64_t),
                               VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
-        ticks[1] >= ticks[0])
+        ticks[1] >= ticks[0] && ticks[3] >= ticks[2])
     {
-        m_info.gpuMs = static_cast<double>(ticks[1] - ticks[0]) * m_tickNanoseconds / 1.0e6;
+        const double toMs = m_tickNanoseconds / 1.0e6;
+        m_info.prepareMs =
+            m_frames[frame].prepared ? static_cast<double>(ticks[1] - ticks[0]) * toMs : 0.0;
+        m_info.gpuMs = m_info.prepareMs + static_cast<double>(ticks[3] - ticks[2]) * toMs;
         // the time is that frame's, m_frameCount frames ago: say what it did
         m_info.gpuClears = m_frames[frame].extraClears;
     }
@@ -898,6 +935,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    (The fence is reset only now that a frame will surely be submitted:
     //    a reset fence nobody signals would make the next wait time out.)
     vkResetFences(m_device, 1, &frame.done);
+    vkResetCommandBuffer(frame.before, 0);
     vkResetCommandBuffer(frame.commands, 0);
     if (capture)
         m_captureAsked = false; // this frame is the one read back
@@ -923,18 +961,29 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     signal.semaphore = m_drawn[image];
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    VkCommandBufferSubmitInfo commands{};
-    commands.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    commands.commandBuffer = frame.commands;
-    VkSubmitInfo2 submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submit.waitSemaphoreInfoCount = 1;
-    submit.pWaitSemaphoreInfos = &wait;
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &commands;
-    submit.signalSemaphoreInfoCount = 1;
-    submit.pSignalSemaphoreInfos = &signal;
-    result = vkQueueSubmit2(m_queue, 1, &submit, frame.done);
+    VkCommandBufferSubmitInfo commands[2] = {};
+    for (VkCommandBufferSubmitInfo &c : commands)
+        c.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    commands[0].commandBuffer = frame.before;
+    commands[1].commandBuffer = frame.commands;
+    // Two batches in one submission (the fence is signalled when both are
+    // done): the work before the scene waits for nothing, so the shadow
+    // maps and the sea's pictures can be drawn while the window's picture
+    // is still on the screen; only the scene waits for it. The scene's
+    // barriers still come after the first batch's work: a barrier orders
+    // everything submitted before it on the queue, not only its own
+    // command buffer's.
+    VkSubmitInfo2 submit[2] = {};
+    submit[0].sType = submit[1].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit[0].commandBufferInfoCount = 1;
+    submit[0].pCommandBufferInfos = &commands[0];
+    submit[1].waitSemaphoreInfoCount = 1;
+    submit[1].pWaitSemaphoreInfos = &wait;
+    submit[1].commandBufferInfoCount = 1;
+    submit[1].pCommandBufferInfos = &commands[1];
+    submit[1].signalSemaphoreInfoCount = 1;
+    submit[1].pSignalSemaphoreInfos = &signal;
+    result = vkQueueSubmit2(m_queue, 2, submit, frame.done);
     if (result != VK_SUCCESS)
     {
         error = failed("vkQueueSubmit2", result);
@@ -1013,6 +1062,15 @@ void VulkanRenderer::waitIdle() const
 {
     if (m_device != VK_NULL_HANDLE)
         vkDeviceWaitIdle(m_device);
+}
+
+VkFormatFeatureFlags VulkanRenderer::formatFeatures(VkFormat format) const
+{
+    if (m_gpu == VK_NULL_HANDLE)
+        return 0;
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(m_gpu, format, &properties);
+    return properties.optimalTilingFeatures;
 }
 
 uint32_t VulkanRenderer::memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const

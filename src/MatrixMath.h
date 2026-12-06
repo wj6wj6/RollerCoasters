@@ -124,6 +124,49 @@ inline void rotationX(float degrees, float m[16])
     m[10] = c;
 }
 
+// Turns every point round the axis (x, y, z) by `degrees`, counter-clockwise
+// looking down the axis towards the origin; glRotatef(degrees, x, y, z)'s
+// matrix (the axis need not be of length 1). Step 6: the train's riders turn
+// their arms and heads with it instead of glRotatef.
+inline void rotation(float degrees, float x, float y, float z, float m[16])
+{
+    const float length = sqrtf(x * x + y * y + z * z);
+    identity(m);
+    if (length <= 0.0f)
+        return;
+    x /= length;
+    y /= length;
+    z /= length;
+    const float a = degrees * 3.14159265358979f / 180.0f;
+    const float c = cosf(a), s = sinf(a), t = 1.0f - c;
+    m[0] = t * x * x + c;
+    m[1] = t * x * y + s * z;
+    m[2] = t * x * z - s * y;
+    m[4] = t * x * y - s * z;
+    m[5] = t * y * y + c;
+    m[6] = t * y * z + s * x;
+    m[8] = t * x * z + s * y;
+    m[9] = t * y * z - s * x;
+    m[10] = t * z * z + c;
+}
+
+// m = m x (x, y, z)'s translation, as glTranslatef does to the matrix on
+// top of OpenGL's stack.
+inline void translate(float m[16], float x, float y, float z)
+{
+    float t[16];
+    translation(x, y, z, t);
+    multiply(m, t, m);
+}
+
+// m = m x the rotation, as glRotatef does to the matrix on top of the stack.
+inline void rotate(float m[16], float degrees, float x, float y, float z)
+{
+    float r[16];
+    rotation(degrees, x, y, z, r);
+    multiply(m, r, m);
+}
+
 // A camera at `eye` looking at `center`, with `up` showing which way is up;
 // gluLookAt's matrix. Its rows are the camera's own axes (side, up, back), so
 // it turns the world round the camera, after moving the camera to the origin.
@@ -201,4 +244,17 @@ inline void vulkanFromOpenGL(const float glProjection[16], float out[16])
     fix[10] = 0.5f; // z' = z / 2 + w / 2
     fix[14] = 0.5f;
     multiply(fix, glProjection, out);
+}
+
+// The same but with y left as it is: for a picture another rendering
+// reads (a shadow map, the sea's pictures), kept the way OpenGL lays it
+// out, its first row at y = -1. The shaders made for OpenGL then read it
+// with OpenGL's matrices and texture coordinates as they are.
+inline void depthZeroToOne(const float glClip[16], float out[16])
+{
+    float fix[16];
+    identity(fix);
+    fix[10] = 0.5f;
+    fix[14] = 0.5f;
+    multiply(fix, glClip, out);
 }

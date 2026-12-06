@@ -578,6 +578,38 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
 //
 // * Renderer
 //========================================================================
+std::vector<unsigned char> trackWoodPixels()
+{
+    return makeWoodPixels();
+}
+
+std::vector<unsigned char> trackIronPixels()
+{
+    return makeIronPixels();
+}
+
+void TrackMesh::triangles(std::vector<uint32_t> &indices, int &woodCount) const
+{
+    indices.clear();
+    auto quad = [&](uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+        indices.insert(indices.end(), {a, b, c, a, c, d});
+    };
+    const uint32_t sleepers = static_cast<uint32_t>(m_sleeperVertices);
+    const uint32_t plates = static_cast<uint32_t>(m_plateVertices);
+    for (uint32_t v = 0; v + 3 < sleepers; v += 4)
+        quad(v, v + 1, v + 2, v + 3);
+    woodCount = static_cast<int>(indices.size());
+    for (uint32_t v = sleepers; v + 3 < sleepers + plates; v += 4)
+        quad(v, v + 1, v + 2, v + 3);
+    const uint32_t strip = static_cast<uint32_t>(m_railStripVertices);
+    for (int s = 0; s < kRailStrips && strip >= 4; ++s)
+    {
+        const uint32_t first = sleepers + plates + static_cast<uint32_t>(s) * strip;
+        for (uint32_t i = 0; 2 * i + 3 < strip; ++i)
+            quad(first + 2 * i, first + 2 * i + 1, first + 2 * i + 3, first + 2 * i + 2);
+    }
+}
+
 TrackRenderer::TrackRenderer() : m_woodTexture(0), m_ironTexture(0)
 {
 }

@@ -155,7 +155,7 @@ class PostEffects
     void buildFineWaterMesh();
     void buildCoastSdf();
     // copies the scene so far for the water to look through
-    void copyScene();
+    void copyScene(bool murk);
     // binds the water's program and sets what the sea and the water on land
     // share; island: 1 for the water on land
     void useWaterProgram(const AdvancedLighting &lighting, float time, bool orthographic,
@@ -178,6 +178,8 @@ class PostEffects
     Target m_halfA;                // AO, then bloom
     Target m_halfB;                // blur temporary
     Target m_rays;                 // god rays, or the light shafts under water
+    Target m_murk;                 // m_copy blurred at a quarter size: light spread in the sea
+    Target m_murkTmp;              // its blur temporary
     Target m_shaftNear;            // the shaft map round the camera, 4 depths each ...
     Target m_shaftFar;             // ... see kShaftMapFragment
 
@@ -196,6 +198,7 @@ class PostEffects
     unsigned int m_particleProgram;
     unsigned int m_wetProgram;
     unsigned int m_materialProgram;
+    unsigned int m_murkProgram;
     unsigned int m_waterList;     // display list of the surface mesh
     unsigned int m_fineWaterList; // the finer one for the height maps and the wave equation
     unsigned int m_coastSdf;      // bilinear offshore distance field (WorldShape::inland)
@@ -218,6 +221,8 @@ class PostEffects
     {
         int refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1, texel = -1;
         int wetness = -1, rain = -1, time = -1, waterLevel = -1, zenith = -1, horizon = -1;
+        int sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1, overcast = -1;
+        int lightDir = -1, lightColor = -1;
     } m_wetLoc;
     struct MaterialLocs
     {
@@ -225,13 +230,19 @@ class PostEffects
         int texel = -1, zenith = -1, horizon = -1, sunDir = -1, sunColor = -1, dusk = -1;
         int skyAmbient = -1, groundAmbient = -1;
     } m_materialLoc;
+    struct MurkLocs
+    {
+        int src = -1, depth = -1, invProj = -1, worldY = -1, waterLevel = -1, texel = -1;
+    } m_murkLoc;
     struct WaterLocs
     {
         int reflection = -1, refraction = -1, depth = -1, shadowMap = -1, coastSdf = -1;
         int lightMatrix = -1, shadowsOn = -1, shadowTexel = -1, proj = -1, invProj = -1, view = -1;
         int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
-        int horizon = -1, sunDir = -1, sunColor = -1, dusk = -1, fogDensity = -1, under = -1;
+        int horizon = -1, sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1;
+        int overcast = -1, waterLevel = -1, night = -1, fogDensity = -1, under = -1;
         int deepColor = -1, ssrOn = -1, rain = -1, island = -1, center = -1, waveReach = -1;
+        int murk = -1;
     } m_waterLoc;
     struct ParticleLocs
     {
