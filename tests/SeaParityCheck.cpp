@@ -809,6 +809,7 @@ int main(int argc, char **argv)
                     name.c_str(), different, total, most);
         expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
+        expectNoSquare(opengl[shot], vk[shot], name);
     }
 
     std::printf("%s\n", failures == 0 ? "SeaParityCheck passed" : "SeaParityCheck FAILED");

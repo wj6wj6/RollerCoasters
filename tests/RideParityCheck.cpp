@@ -404,6 +404,7 @@ int main(int argc, char **argv)
         expect(drawn * 10 >= total, what);
         std::snprintf(what, sizeof(what), "shot %d: OpenGL and Vulkan drew the same ride", shot);
         expect(different * 200 <= total, what);
+        expectNoSquare(opengl[shot], vk[shot], "shot " + n);
     }
 
     std::printf("%s\n", failures == 0 ? "RideParityCheck passed" : "RideParityCheck FAILED");

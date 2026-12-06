@@ -547,6 +547,8 @@ int main(int argc, char **argv)
         std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same sunlight",
                       kHours[shot]);
         expect(different * 100 <= total, what);
+        std::snprintf(what, sizeof(what), "%.0f:00", kHours[shot]);
+        expectNoSquare(opengl[shot], vk[shot], what);
     }
     if (!save.empty() && !noShadow.empty())
         savePpm(save + "-noshadow.ppm", noShadow);

@@ -362,10 +362,12 @@ int main(int argc, char **argv)
                     fixedVsShader, total, most);
         expect(fixedVsShader * 1000 <= total,
                "the shader lights the blocks as the fixed lights did");
+        expectNoSquare(fixed, shaded, "fixed lights vs shader");
         const int openglVsVulkan = differing(shaded, vk, 2, most);
         std::printf("OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most %d)\n",
                     openglVsVulkan, total, most);
         expect(openglVsVulkan * 200 <= total, "OpenGL and Vulkan drew the same island");
+        expectNoSquare(shaded, vk, "OpenGL vs Vulkan");
         // the island covers the lower part of the picture: not the clear colour there
         int ground = 0;
         for (int y = kHeight * 3 / 4; y < kHeight; ++y)
