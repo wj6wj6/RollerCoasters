@@ -350,7 +350,7 @@ float opticsValueNoise(vec2 p)
 }
 
 // How fast the caustics play the waves, as a share of their own pace.
-const float kCausticPace = 0.4;
+const float kCausticPace = 0.32;
 
 // Coloured caustic multiplier for a point below the surface (mean about 1),
 // worked out from the same waves as the surface the camera sees: the
@@ -361,13 +361,16 @@ const float kCausticPace = 0.4;
 // J = I + lever * curvature and the lever growing with the path the light
 // takes under water (Snell: about a quarter of it), softened along each of
 // J's two axes by the sun's size, so where two lines cross, J squeezed both
-// ways, the light gathers into a bright knot. The light reaching a
+// ways, the light gathers into a bright knot. Past the focus the light from
+// either side of a crest overlaps, so the band between its two edges is lit
+// as brightly as they are: one band, wider the further past the focus, not
+// two thin parallel lines with a dark gap. The light reaching a
 // point left the surface a little way off straight up its path, bent there
 // by the slope, so the curvature is taken there, one step back along the
 // slope, from the slope a little way either side. (with the lever two to
 // three times the real one the step jumped between folds past the focus
 // and drew jagged dark threads; at about the real one it stays short of
-// them.) The irregular waves give an irregular net of bright lines
+// them.) The irregular waves give an irregular net of bright bands
 // round dimmer, rounded cells; deeper down only the longer waves still
 // focus (the shorter ones are left out), so the net grows coarser, and the
 // sun's own size softens it. soften > 0 blurs it further (the lines are
@@ -376,8 +379,10 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
 {
     // The net plays the waves at kCausticPace of their pace. (at their own
     // pace it re-formed several times a second, and bright and busy on the
-    // sand it drew the eye away from the scenery; the surface seen from
-    // below keeps its own pace, but the two are never side by side)
+    // sand it drew the eye away from the scenery; at 0.4 it was calm, until
+    // the sharper bands and the longer lever where the chop is coarse made
+    // it change a quarter faster again. The surface seen from below keeps
+    // its own pace, but the two are never side by side.)
     t *= kCausticPace;
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
@@ -396,12 +401,19 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     float focus = smoothstep(0.15, 0.85, opticsValueNoise(s * 0.034 + vec2(-t * 0.016, 2.3)));
     // Waves much shorter than the depth focus well above the bed and only
     // blur it, so they are left out; in the shallows even the short ones
-    // focus, and draw a fine net.
-    float shortest = (0.1 + down * 0.055) * mix(0.75, 1.4, chop);
+    // focus, and draw a fine net. Where the chop is coarse only the longer
+    // waves are left, for cells two to three times as wide. (between 0.75
+    // and 1.4 times, every stretch of the bed had cells of much the same
+    // size: an even net, like a fishing net laid on the sand)
+    float shortest = (0.12 + down * 0.065) * mix(0.6, 2.0, chop);
     // (about the real lever: at two to three times it, every wave folded
     // over past its focus and the net turned into thin wrinkled threads,
     // like crumpled cling film)
-    float lever = down / lr.y * 0.25 * mix(1.15, 1.5, focus);
+    // (and a longer lever where the chop is coarse: the longer waves left
+    // there curve less, and with the same lever they hardly focused at all,
+    // so the sand round the camera was blank at noon, when the sun's light
+    // takes the shortest way down)
+    float lever = down / lr.y * 0.25 * mix(1.15, 1.5, focus) * mix(1.0, 1.5, chop);
     // The light reaching p left the surface a little way from straight
     // above it, bent there by the slope: step back to that point. (the
     // curvature straight above drew the net's lines where the waves fold,
@@ -414,11 +426,12 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
              swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
 
-    // (the sun's size: enough that a line's peak is a few times the light,
-    // not sixty, which every line reached and showed as the same flat
-    // white. Wider where the waves overhead focus less: there the lines are
-    // broad soft bands, elsewhere fine and sharp.)
-    float soft = mix(0.2, 0.45, smoothstep(4.0, 40.0, down)) * mix(1.6, 0.7, focus) + soften;
+    // (the sun's size: small enough that a band that comes to a focus is
+    // several times brighter than one that only nearly does, so the bands
+    // differ in brightness and, with the cut below, in width. At 0.2 to
+    // 0.45 every line came out equally bright and equally wide. Wider where
+    // the waves overhead focus less: there the bands are broad and soft.)
+    float soft = mix(0.08, 0.2, smoothstep(4.0, 40.0, down)) * mix(1.6, 0.7, focus) + soften;
     // J's two stretches are 1 + l * (the curvature's two principal values)
     float mid = 0.5 * (h.x + h.y);
     float apart = sqrt(0.25 * (h.x - h.y) * (h.x - h.y) + h.z * h.z);
@@ -426,21 +439,25 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     for (int i = 0; i < 3; ++i) {
         // (a little dispersion: red bends least, blue most)
         float l = lever * (0.96 + 0.04 * float(i));
-        // (each held under 1.6: inside the folds past the focus they grow
-        // large and drew dark specks and dark-cored double lines)
-        float a1 = min(abs(1.0 + l * (mid + apart)), 1.6);
-        float a2 = min(abs(1.0 + l * (mid - apart)), 1.6);
+        // (0 past the focus, where the light from both sides of the crest
+        // overlaps: with the stretch's size there, |1 + l k|, each band past
+        // its focus was drawn as two thin parallel lines round a dark core,
+        // like a pipe or a cable. Held under 1.6, where they stretch out.)
+        float a1 = clamp(1.0 + l * (mid + apart), 0.0, 1.6);
+        float a2 = clamp(1.0 + l * (mid - apart), 0.0, 1.6);
         // (one softened 1 / |det J| for both axes, as before, gave a
         // crossing no more light than a line: an even net of equal threads,
         // like cracks in dry mud)
         rgb[i] = (1.0 + soft) * (1.0 + soft) / ((a1 + soft) * (a2 + soft));
     }
-    // More contrast: the cells between the lines darker, the lines and
-    // above all their crossings brighter, the mean kept at about 1 (the
-    // 1.1). The brightest knots roll off early instead of clipping: soft
-    // glints, not white sparks.
-    rgb = rgb * sqrt(rgb) / 1.1;
-    rgb = rgb / (1.0 + rgb * 0.15) * 1.15;
+    // A soft dark floor with a few bright bands on it: the faint ripples
+    // under a quarter of the light are cut, so the cells are darker and
+    // only the bands that come near a focus show, the brighter ones wider
+    // (a band fades out further from its middle, the brighter it is), the
+    // mean kept at about 1 (the 0.75). The crossings are brightest, and
+    // roll off early instead of clipping: soft glints, not white sparks.
+    rgb = pow(max(rgb - 0.25, 0.0), vec3(1.2)) / 0.75;
+    rgb = rgb / (1.0 + rgb * 0.35) * 1.35;
     float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
                      (1.0 - smoothstep(0.6, 1.4, soften)) *
                      // quieter farther off, under half by about 150 blocks:
@@ -451,9 +468,10 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // over the whole bed read as a texture laid on it)
     float patchiness = opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02)) * 0.65 +
                   opticsValueNoise(s * 0.13 + vec2(-t * 0.05, t * 0.04) + 5.3) * 0.35;
-    // (faint stretches keep three quarters of it: at less the net broke
-    // into separate bright patches)
-    strength *= mix(0.75, 1.0, smoothstep(0.25, 0.7, patchiness));
+    // (faint stretches keep six tenths of it: at three quarters the whole
+    // bed was the same even net; at less it broke into separate bright
+    // patches)
+    strength *= mix(0.6, 1.0, smoothstep(0.25, 0.7, patchiness));
     // (0.8 of the computed net: at 1.6 times it the net, bright and moving,
     // was the first thing the eye went to under water, and the scenery
     // behind it was lost; at 1, with one softening for both axes, the lines
