@@ -49,6 +49,11 @@
                   OceanWorld::pictures) into the sun's maps and the sea's
                   pictures.
 
+                  Step 8e: the water's faces too (each chunk's water mesh),
+                  which VulkanSea draws with the sea's own shaders after
+                  the sea (recordLandWater): only their vertices, no
+                  texture.
+
 *************************************************************************/
 #pragma once
 
@@ -101,6 +106,12 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
                      const VulkanSun::ShadowPass &pass) override;
     // The blocks and plants into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
+    // The water on land, with the sea's pipeline bound (step 8e).
+    bool hasLandWater() const override
+    {
+        return m_hasWater;
+    }
+    int recordLandWater(VkCommandBuffer commands, const float glClip[16]) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -159,7 +170,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     struct Chunk
     {
         float lo[3], hi[3];
-        std::vector<Range> solid, plant;
+        std::vector<Range> solid, plant, water;
     };
     struct Draw
     {
@@ -195,6 +206,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkDeviceMemory m_indexMemory = VK_NULL_HANDLE;
     size_t m_vertexBytes = 0;
     std::vector<Chunk> m_chunks;
+    bool m_hasWater = false; // some chunk has water's faces
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};

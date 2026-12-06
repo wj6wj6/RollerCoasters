@@ -233,6 +233,27 @@ class TrainSplash
 void rainDrops(float rain, float seconds, float x, float z, float reach, unsigned &seed,
                std::vector<Drop> &drops);
 
+// What stirs the wave equation's grid each frame, as TrainView does it
+// with World > Waves on Wave Equation (step 8e of the move to Vulkan: the
+// Vulkan preview stirs its grid with the same): the train (TrainSplash)
+// and the rain round the camera, over the time since the last frame (at
+// most a quarter of a second). With another wave model nothing stirs it
+// and the train's last positions are forgotten.
+class Stir
+{
+  public:
+    // time: the frame's clock (seconds); vehicles: TrainModel::
+    // vehiclePositions(); camera: where the camera is (x, z). Appends the
+    // drops to `drops`.
+    void update(float time, WaveModel model, const std::vector<float> &vehicles, float waterLevel,
+                float rain, const float camera[2], std::vector<Drop> &drops);
+
+  private:
+    TrainSplash m_train;
+    unsigned m_rainSeed = 12345u;
+    float m_lastTime = -1.0f; // when the water was last stirred
+};
+
 // Where a line of sight (origin, direction) meets the still water at
 // `level`; false when it never does (level or going away from it).
 bool hitWater(const double origin[3], const double direction[3], float level, float &x, float &z);

@@ -251,12 +251,12 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
 
     // glEnable(GL_DEPTH_TEST), glDepthFunc(GL_LESS), glDepthMask(GL_TRUE):
     // a fragment is kept if it is nearer than what is there, and then is
-    // what is there.
+    // what is there (or as near, with GL_LEQUAL: setup.depthCompare).
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth.depthTestEnable = setup.depthTest ? VK_TRUE : VK_FALSE;
     depth.depthWriteEnable = setup.depthTest && setup.depthWrite ? VK_TRUE : VK_FALSE;
-    depth.depthCompareOp = VK_COMPARE_OP_LESS;
+    depth.depthCompareOp = setup.depthCompare;
 
     // Opaque: no blending (holes are thrown away in the shaders); or, added
     // to what is there (glBlendFunc(GL_ONE, GL_ONE): light that glows).

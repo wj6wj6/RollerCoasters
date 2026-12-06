@@ -4,15 +4,17 @@
      Comment:     See VulkanSea.h. PostEffects.cpp has OpenGL's, to
                   compare: renderAdvancedFrame() and the steps it calls
                   (beginReflection, beginScene, drawSky, copyScene,
-                  drawWater, finish).
+                  drawWater, drawSurfaceWater, finish).
 
 *************************************************************************/
 #include "VulkanSea.h"
 
 #include "MatrixMath.h"
+#include "BlockMesh.h"
 #include "SeaPlan.h"
 #include "shaders/SpirV.h"
 
+#include <cstddef>
 #include <cstring>
 
 using namespace VulkanResources;
@@ -181,7 +183,8 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
     const bool ok =
         chooseDepthFormat(error) && makeTextures(error) && m_waves.start(renderer, error) &&
         makeProgram(m_sky, SeaGlsl::Program::Sky, 2, error) && // the reflection's and the scene's
-        makeProgram(m_water, SeaGlsl::Program::Water, 1, error) &&
+        // the sea's, and the water on land's (step 8e: uIsland 1)
+        makeProgram(m_water, SeaGlsl::Program::Water, 2, error) &&
         makeProgram(m_tonemap, SeaGlsl::Program::Tonemap, 1, error) &&
         deviceBuffer(renderer, kQuad, sizeof(kQuad), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
@@ -194,7 +197,9 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
     {
         // the sea: x, y, z a corner and its cell's width (OpenGL's
         // glTexCoord1f: s, then 0, 0, 1 as Vulkan fills a vec4 from one
-        // float), drawn with the depth test as OpenGL's
+        // float), drawn with the depth test as OpenGL's. The shader has
+        // the water on land's inputs too (its second texture coordinate
+        // and normal), which the sea never reads: given the corner again.
         PipelineSetup sea;
         sea.vertexCode = SpirV::seaVert;
         sea.vertexBytes = sizeof(SpirV::seaVert);
@@ -202,13 +207,41 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
         sea.fragmentBytes = sizeof(SpirV::seaFrag);
         sea.binding = {0, 4 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
         sea.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
-                          {1, 0, VK_FORMAT_R32_SFLOAT, 3 * sizeof(float)}};
+                          {1, 0, VK_FORMAT_R32_SFLOAT, 3 * sizeof(float)},
+                          {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
+                          {3, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}};
         if (makePipeline(m_water, sea, kHdrFormat, m_depthFormat, true, error) &&
-            startUnderwater(error))
+            makeLandWaterPipeline(error) && startUnderwater(error))
             return true;
     }
     stop();
     return false;
+}
+
+// The water on land (step 8e): the same shaders and set layout as the
+// sea's, the blocks' packed vertices (BlockMesh::PackedVertex, as
+// BlockMesh::drawWindow gives OpenGL them: glTexCoordPointer, the second
+// unit's from extra, glNormalPointer of bytes) and OpenGL's
+// glDepthFunc(GL_LEQUAL) (PostEffects::drawSurfaceWater).
+bool VulkanSea::makeLandWaterPipeline(std::string &error)
+{
+    destroyPipeline(m_device, m_landWater);
+    PipelineSetup land;
+    land.vertexCode = SpirV::seaVert;
+    land.vertexBytes = sizeof(SpirV::seaVert);
+    land.fragmentCode = SpirV::seaFrag;
+    land.fragmentBytes = sizeof(SpirV::seaFrag);
+    land.binding = {0, sizeof(BlockMesh::PackedVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    land.attributes = {
+        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BlockMesh::PackedVertex, pos)},
+        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(BlockMesh::PackedVertex, uv)},
+        {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(BlockMesh::PackedVertex, extra)},
+        {3, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(BlockMesh::PackedVertex, normal)}};
+    land.layout = m_water.layout;
+    land.colorFormat = kHdrFormat;
+    land.depthFormat = m_depthFormat;
+    land.depthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+    return VulkanResources::makePipeline(m_device, land, m_landWater, error);
 }
 
 PipelineSetup VulkanSea::quadShape(const uint32_t *vertex, size_t vertexBytes,
@@ -573,13 +606,19 @@ void VulkanSea::writeSets()
             }
 }
 
-// The waves' pictures in this frame's set for the sea: the grid's changes
+// The waves' pictures in this frame's sets for the sea and the water on
+// land (the second copy): the grid's changes
 // each step (its two pictures take turns), and either may not be made yet.
 // This frame's set is not in use (its fence was waited for), so it can be
 // written now.
 void VulkanSea::writeWaveSet(int frame)
 {
-    const Program::Set &set = m_water.sets[static_cast<size_t>(frame)];
+    for (int copy = 0; copy < m_water.copies; ++copy)
+        writeWaveSet(m_water.sets[static_cast<size_t>(frame * m_water.copies + copy)]);
+}
+
+void VulkanSea::writeWaveSet(const Program::Set &set)
+{
     for (size_t s = 0; s < m_water.port.samplers.size(); ++s)
     {
         const Source source = sourceOf(SeaGlsl::Program::Water, m_water.port.samplers[s].name, 0);
@@ -745,6 +784,10 @@ void VulkanSea::fillUniforms(int frame)
 {
     const SunLight::Plan &plan = m_sun->plan();
     const SkyState &sky = plan.sky;
+    // How hard it rains (step 8e): the sun's frame's (LightingFrame::rain,
+    // which greys the sky as SunLight::plan has it), for the drops' rings
+    // on the water and the haze over it, as useWaterProgram takes it
+    const float rain = sky.overcast;
     float sunColour[3];
     SeaPlan::sunColour(sky, sunColour);
 
@@ -783,7 +826,7 @@ void VulkanSea::fillUniforms(int frame)
         float shallow[3] = {0.0f, 0.0f, 0.0f}, deep[3] = {0.0f, 0.0f, 0.0f};
         if (m_underwater)
             SeaPlan::waterColours(m_waterLevel, m_eye, sky, shallow, deep);
-        const Block b{m_water.port, m_water.sets[static_cast<size_t>(frame)].mapped,
+        const Block b{m_water.port, m_water.sets[static_cast<size_t>(frame * 2)].mapped,
                       m_uniformError};
         b.floats("glProjectionMatrix", vulkanProjection, 16);
         b.floats("glModelViewMatrix", m_view, 16);
@@ -819,11 +862,18 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uNight", sky.night);
         b.number("uOvercast", sky.overcast);
         b.number("uWaterLevel", m_waterLevel);
-        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], 0.0f));
+        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
         b.integer("uSsrOn", 1);
-        b.number("uRain", 0.0f);
+        b.number("uRain", rain);
+        // the water on land: the same, but its own faces (drawSurfaceWater:
+        // uIsland 1, never seen from below)
+        const Block land{m_water.port, m_water.sets[static_cast<size_t>(frame * 2 + 1)].mapped,
+                         m_uniformError};
+        std::memcpy(land.to, b.to, m_water.port.blockSize);
+        land.integer("uIsland", 1);
+        land.integer("uUnder", 0);
     }
 
     {
@@ -846,6 +896,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_drew = false;
     m_sceneDraws = 0;
     m_particlesDrawn = m_underwaterPasses = 0;
+    m_landWaterDraws = 0;
     m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
         return false;
@@ -917,8 +968,13 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     VkRenderingAttachmentInfo depth = colour;
     depth.imageView = m_scene.depth.view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    // (not read after the sea, but under the water: copied for the fog)
-    depth.storeOp = m_underwater ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    // (read after the sea only when copied again: for the water on land,
+    // and under the water for the fog)
+    bool landWater = false;
+    for (Drawer *drawer : m_drawers)
+        landWater = landWater || (drawer && drawer->hasLandWater());
+    depth.storeOp =
+        m_underwater || landWater ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     rendering.renderArea = {{0, 0}, extent};
@@ -935,7 +991,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     vkCmdSetScissor(commands, 0, 1, &scissor);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.pipeline);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.layout, 0, 1,
-                            &m_water.sets[static_cast<size_t>(frame)].set, 0, nullptr);
+                            &m_water.sets[static_cast<size_t>(frame * 2)].set, 0, nullptr);
     const Mesh &mesh = fineMesh() ? m_fineMesh : m_coarseMesh;
     m_seaQuads = mesh.quads;
     const VkDeviceSize offset = 0;
@@ -944,7 +1000,30 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     vkCmdDrawIndexed(commands, mesh.indexCount, 1, 0, 0, 0);
     vkCmdEndRendering(commands);
 
-    // 5. under the water: the shafts and the fog (applyUnderwater)
+    // 5. the water on land (drawSurfaceWater): the scene copied again
+    // first, the sea in it, so the ponds and streams see the sea through
+    // them too; drawn as the sea is, with the second copy of its uniforms
+    // (uIsland) and the depth tested less or equal
+    if (landWater && m_landWater != VK_NULL_HANDLE)
+    {
+        copyScene(commands);
+        depth.storeOp =
+            m_underwater ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        vkCmdBeginRendering(commands, &rendering);
+        vkCmdSetViewport(commands, 0, 1, &viewport);
+        vkCmdSetScissor(commands, 0, 1, &scissor);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_landWater);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.layout, 0, 1,
+                                &m_water.sets[static_cast<size_t>(frame * 2 + 1)].set, 0, nullptr);
+        float glClip[16];
+        multiply(m_projection, m_view, glClip);
+        for (Drawer *drawer : m_drawers)
+            if (drawer && drawer->hasLandWater())
+                m_landWaterDraws += drawer->recordLandWater(commands, glClip);
+        vkCmdEndRendering(commands);
+    }
+
+    // 6. under the water: the shafts and the fog (applyUnderwater)
     if (m_underwater)
         drawUnderwater(commands, frame);
 
@@ -1160,6 +1239,8 @@ void VulkanSea::stop()
     for (Program *program :
          {&m_sky, &m_water, &m_tonemap, &m_shaftMap, &m_shafts, &m_shaftBlur, &m_fog, &m_particles})
         dropProgram(*program);
+    destroyPipeline(m_device, m_landWater);
+    m_landWaterDraws = 0;
     destroyBuffer(m_device, m_quad, m_quadMemory);
     destroyBuffer(m_device, m_points, m_pointsMemory);
     m_bubbles = 0;
