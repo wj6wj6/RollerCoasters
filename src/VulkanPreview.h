@@ -41,6 +41,11 @@
                   (or Drop a Stone) drops a stone into it where the mouse
                   meets the sea.
 
+                  Step 8c: with the sea, the sea floor (a second
+                  VulkanTerrain, built on a thread while "Building the sea
+                  floor" shows) and its life (VulkanSeaLife), seen
+                  through the water and casting shadows.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
@@ -93,6 +98,7 @@ struct Settings
     bool timePasses = true;                // the day goes on (P stops it)
     bool water = true;                     // World > Water: the sea (step 8a; W), needs `sun`
     WaveModel waves = WaveModel::Gerstner; // World > Waves (step 8b; N)
+    bool seaFloor = true;                  // with the sea: the sea floor and its life (step 8c)
     // A stone dropped where the camera looks, in the first frame the sea
     // is drawn (the checks: the wave equation then has waves).
     bool stone = false;
@@ -144,6 +150,10 @@ struct Result
     int waveSteps = 0;            // the wave equation's steps
     std::string wavesError;       // why the model's pictures are missing
     std::string heightSource;     // where the height maps came from
+    int seaFloorChunks = 0;       // the sea floor's chunks in the scene, the last frame
+    int seaFloorDraws = 0;        // ... the draws into the sea's pictures for them
+    int seaLifeBoxes = 0;         // the sea life's boxes in the last picture (one draw)
+    std::string seaFloorError;    // why there is no sea floor (or life), if there is none
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

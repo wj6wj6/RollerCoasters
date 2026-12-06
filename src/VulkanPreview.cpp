@@ -17,6 +17,7 @@
 #include "VulkanGui.h"
 #include "VulkanRide.h"
 #include "VulkanSea.h"
+#include "VulkanSeaLife.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
 #include "WorldShape.h"
@@ -68,9 +69,16 @@ struct Window
     std::string rideStatus; // why there is no ride, if there is none
     VulkanSea sea;          // World > Water: the sky and the sea (step 8a)
     std::string seaStatus;  // why there is no sea, if there is none
-    VulkanGui gui;          // draws `screen` with Vulkan (step 4)
-    ui::Gui screen;         // the settings screen, laid out each frame
-    GlfwInput input;        // GLFW's mouse events as the Gui takes them
+    // the sea floor and its life (step 8c), with the sea
+    VulkanTerrain seaFloor; // another VulkanTerrain, with the sea's pictures
+    VulkanSeaLife life;
+    OceanWorld ocean;             // builds the sea floor, without OpenGL (OceanWorld::takePacked)
+    bool seaFloorStarted = false; // seaFloor and life could start
+    bool seaFloorDone = false;    // on the card, or given up on (seaFloorStatus says why)
+    std::string seaFloorStatus;   // "Building the sea floor", or why there is none
+    VulkanGui gui;                // draws `screen` with Vulkan (step 4)
+    ui::Gui screen;               // the settings screen, laid out each frame
+    GlfwInput input;              // GLFW's mouse events as the Gui takes them
     bool escape = false;
     // The keys' and buttons' settings (see VulkanPreview.h)
     int framesInFlight = 2;
@@ -208,9 +216,10 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
     gui.beginFrame(pixelWidth, pixelHeight);
     if (!window.showInterface)
         return;
-    if (!window.islandStatus.empty())
-        gui.text(gui.width() / 2, gui.height() / 3, window.islandStatus, ui::kWhite,
-                 ui::Align::Center);
+    if (!window.islandStatus.empty() || !window.seaFloorStatus.empty())
+        gui.text(gui.width() / 2, gui.height() / 3,
+                 !window.islandStatus.empty() ? window.islandStatus : window.seaFloorStatus,
+                 ui::kWhite, ui::Align::Center);
     int y = 2;
     for (const std::string &line : window.stats)
     {
@@ -376,6 +385,19 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     if (island)
         LandWorld::shadowBounds(lo, hi);
+    // step 8c: with the sea, the sea floor's too (the islet, ruins and
+    // wreck), as TrainView adds them with Water on
+    const bool seaFloorIn = sea && window.seaFloor.uploaded();
+    if (seaFloorIn)
+    {
+        float seaLo[3], seaHi[3];
+        OceanWorld::shadowBounds(seaLo, seaHi);
+        for (int k = 0; k < 3; ++k)
+        {
+            lo[k] = (std::min)(lo[k], seaLo[k]);
+            hi[k] = (std::max)(hi[k], seaHi[k]);
+        }
+    }
     if (rideIn)
         for (const ControlPoint &point : window.track.points)
         {
@@ -394,7 +416,7 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
         }
     // Their fingerprint: the coarse map is drawn again when the island
     // arrives or the ride is shown or hidden, even with the time stopped.
-    frame.staticSceneKey = 4u | (islandIn ? 2u : 0u) | (rideIn ? 1u : 0u);
+    frame.staticSceneKey = 4u | (seaFloorIn ? 8u : 0u) | (islandIn ? 2u : 0u) | (rideIn ? 1u : 0u);
     float length = std::sqrt(look[0] * look[0] + look[1] * look[1] + look[2] * look[2]);
     length = length > 0.0f ? length : 1.0f;
     frame.hasFocus = true;
@@ -511,7 +533,29 @@ Result run(const Settings &settings)
         error.clear();
         if (window.sun.started() && !window.sea.start(window.renderer, window.sun, error))
             window.seaStatus = "No sea: " + error;
+        // step 8c: the sea floor with the sea, its pictures and its life
+        if (settings.seaFloor && window.sea.started())
+        {
+            std::vector<VulkanTerrain::Picture> pictures;
+            for (OceanWorld::Picture &picture : window.ocean.pictures())
+                pictures.push_back({std::move(picture.pixels), picture.repeat});
+            error.clear();
+            window.seaFloorStarted =
+                window.seaFloor.start(window.renderer, error, &window.sun, std::move(pictures)) &&
+                window.life.start(window.renderer, window.sun, error);
+            if (!window.seaFloorStarted)
+            {
+                window.seaFloorStatus = "No sea floor: " + error;
+                window.seaFloorDone = true;
+            }
+        }
         return true;
+    };
+    // The frames counted (and the one read back) wait for what is being
+    // built: the island, and with the sea the sea floor.
+    auto built = [&]() {
+        return (!settings.island || window.islandDone) &&
+               (!window.seaFloorStarted || window.seaFloorDone);
     };
     if (window.renderer.start(glfwWindow, result.error) &&
         window.gui.start(window.renderer, result.error) && startSun() &&
@@ -593,6 +637,27 @@ Result run(const Settings &settings)
                     window.islandStatus = text;
                 }
             }
+            // Step 8c: the sea floor, the same way once its thread is done.
+            if (window.seaFloorStarted && !window.seaFloorDone)
+            {
+                std::vector<BlockMesh::PackedChunk> packed;
+                if (window.ocean.takePacked(packed))
+                {
+                    std::string error;
+                    window.seaFloorStatus.clear();
+                    if (!window.seaFloor.upload(packed, error))
+                        window.seaFloorStatus = "No sea floor: " + error;
+                    window.ocean.unload(); // its blocks are on the card now
+                    window.seaFloorDone = true;
+                }
+                else
+                {
+                    char text[64];
+                    std::snprintf(text, sizeof(text), "Building the sea floor %.0f%%",
+                                  100.0f * window.ocean.progress());
+                    window.seaFloorStatus = text;
+                }
+            }
             // The train goes on by how long the last frame took (not more
             // than a quarter of a second: a dragged window, a breakpoint).
             const float aspect =
@@ -654,19 +719,27 @@ Result run(const Settings &settings)
                     sunFrame(window, settings.island, riding, sea, runSeconds, eye, look), eye);
             if (sea)
                 window.sea.set(projection, view, OceanWorld::waterLevel(), runSeconds);
+            if (window.seaFloor.uploaded())
+                window.seaFloor.set(viewProjection, BlockMesh::basicLights(false));
+            window.life.set(runSeconds);
             layOut(window, pixelWidth, pixelHeight);
             window.gui.set(window.screen);
-            if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame &&
-                (!settings.island || window.islandDone))
+            if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame && built())
                 window.renderer.captureNext();
             // the sun's shadow maps first (VulkanSun::prepare), then the
             // island, the ride in it (the depth buffer sorts them out), then
             // the interface over both. With the sea, it draws the island and
             // the ride itself, into its own pictures (VulkanSea::prepare),
             // and its last pass puts them into the window.
+            // Step 8c: with the sea, the sea floor casts shadows after the
+            // island and the ride, and is drawn after the island and before
+            // the ride, with its life (OpenGL's drawUnderwater()).
             VulkanRenderer::Overlay *ride = riding && window.showRide ? &window.ride : nullptr;
-            window.sun.setCasters({&window.terrain, ride ? &window.ride : nullptr});
-            window.sea.setDrawers({&window.terrain, ride ? &window.ride : nullptr});
+            const bool under = sea && window.seaFloorStarted;
+            window.sun.setCasters({&window.terrain, ride ? &window.ride : nullptr,
+                                   under ? &window.seaFloor : nullptr});
+            window.sea.setDrawers({&window.terrain, under ? &window.seaFloor : nullptr,
+                                   under ? &window.life : nullptr, ride ? &window.ride : nullptr});
             const std::vector<VulkanRenderer::Overlay *> overlays =
                 sea ? std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.sea, &window.gui}
                     : std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.terrain, ride,
@@ -678,7 +751,7 @@ Result run(const Settings &settings)
             }
             // With `frames`, they are counted once the island is there, so
             // the checks see it.
-            if (!settings.island || window.islandDone)
+            if (built())
                 ++drawn;
             result.interfaceVertices = window.gui.lastVertexCount();
             result.chunksDrawn = window.terrain.chunksDrawn();
@@ -702,6 +775,12 @@ Result run(const Settings &settings)
             result.waveSteps = window.sea.waves().stepsTaken();
             result.wavesError = window.sea.waves().error();
             result.heightSource = window.sea.waves().heightSource();
+            result.seaFloorChunks = under ? window.seaFloor.chunksDrawn() : 0;
+            result.seaFloorDraws = under ? window.seaFloor.drawCalls() : 0;
+            result.seaLifeBoxes = under ? window.life.boxesDrawn() : 0;
+            result.seaFloorError = window.seaFloorDone ? window.seaFloorStatus : std::string();
+            if (result.seaFloorError.empty())
+                result.seaFloorError = window.life.error();
             const VulkanRenderer::Info &frame = window.renderer.info();
             window.clears =
                 tuneClears(window.clears, window.gpuWorkMs, frame.gpuMs, frame.gpuClears);
@@ -798,8 +877,8 @@ Result run(const Settings &settings)
                                   "maps %s",
                                   window.sea.seaQuads(), window.sea.sceneDraws(),
                                   window.sea.underwater()
-                                      ? "scene (under the water: no reflection; fog, sea floor "
-                                        "and fish are step 8c)"
+                                      ? "scene (under the water: no reflection; the fog and "
+                                        "light are step 8d)"
                                       : "reflection and scene",
                                   prepareGpu);
                 else
@@ -811,6 +890,18 @@ Result run(const Settings &settings)
                     stats.push_back(!window.seaStatus.empty()     ? window.seaStatus
                                     : !window.sea.error().empty() ? window.sea.error()
                                                                   : std::string(line[7]));
+                // step 8c: the sea floor and its life
+                if (sea && window.seaFloorStarted)
+                {
+                    char floorLine[160];
+                    std::snprintf(floorLine, sizeof(floorLine),
+                                  "sea floor: %d of %d chunks, %d draws; sea life: %d boxes in "
+                                  "one draw",
+                                  window.seaFloor.chunksDrawn(), window.seaFloor.chunkCount(),
+                                  window.seaFloor.drawCalls(), window.life.boxesDrawn());
+                    stats.push_back(!window.seaFloorStatus.empty() ? window.seaFloorStatus
+                                                                   : std::string(floorLine));
+                }
                 // step 8b: the waves, and how the wave equation is going
                 if (sea)
                 {
@@ -852,6 +943,8 @@ Result run(const Settings &settings)
     window.renderer.captured(result.captured, result.capturedWidth, result.capturedHeight);
     glfwGetFramebufferSize(glfwWindow, &result.windowWidth, &result.windowHeight);
     window.sea.stop(); // before the renderer: their objects belong to the device
+    window.life.stop();
+    window.seaFloor.stop();
     window.ride.stop();
     window.terrain.stop();
     window.sun.stop(); // after the two that draw into its maps

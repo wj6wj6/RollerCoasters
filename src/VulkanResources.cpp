@@ -209,8 +209,9 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
 
     VkPipelineVertexInputStateCreateInfo vertexInput{};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &setup.binding;
+    const VkVertexInputBindingDescription bindings[2] = {setup.binding, setup.instances};
+    vertexInput.vertexBindingDescriptionCount = setup.instances.stride > 0 ? 2 : 1;
+    vertexInput.pVertexBindingDescriptions = bindings;
     vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(setup.attributes.size());
     vertexInput.pVertexAttributeDescriptions = setup.attributes.data();
 

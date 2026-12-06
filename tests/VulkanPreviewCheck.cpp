@@ -25,6 +25,9 @@
 // Step 8b: the sea's other waves (VulkanWaves), the island off: the height maps, then the wave
 // equation with a stone dropped, its compute passes run with no validation errors.
 // SeaParityCheck compares both with OpenGL's, the wave equation's grid number by number.
+// Step 8c: the island's run has the sea floor (a second VulkanTerrain) and its life
+// (VulkanSeaLife) too: built, drawn into the sea's pictures and the sun's maps, every box of the
+// sea life in one instanced draw. SeaParityCheck compares them with OpenGL's.
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -223,6 +226,15 @@ int main(int argc, char **argv)
                "the sea was drawn, the island in its pictures (VulkanSea)");
         expect(run.info.swapchainsMade >= 2 && run.seaDrawn,
                "after the window was made smaller, the sea drew into pictures made again");
+        // Step 8c: the sea floor round the island, seen through the water,
+        // and the sea life (all of it in one draw, wherever it swims).
+        std::printf("sea floor: %d chunks, %d draws; sea life: %d boxes%s%s\n", run.seaFloorChunks,
+                    run.seaFloorDraws, run.seaLifeBoxes, run.seaFloorError.empty() ? "" : ", ",
+                    run.seaFloorError.c_str());
+        expect(run.seaFloorError.empty() && run.seaFloorChunks > 0 &&
+                   run.seaFloorDraws >= run.seaFloorChunks,
+               "the sea floor was built and drawn into the sea's pictures (VulkanTerrain)");
+        expect(run.seaLifeBoxes > 1000, "the sea life's boxes were drawn (VulkanSeaLife)");
         if (checkValidation)
             expect(run.info.validationErrors == 0, "island: no validation errors");
         if (!run.captured.empty())
@@ -315,6 +327,7 @@ int main(int argc, char **argv)
         waves.frames = 12;
         waves.resize = false;
         waves.island = false;
+        waves.seaFloor = false; // the sea alone
         waves.showInterface = false;
         waves.framesInFlight = 3;
         waves.waves = model;

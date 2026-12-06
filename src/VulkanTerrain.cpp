@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <utility>
 
 using namespace VulkanResources;
 
@@ -25,13 +26,14 @@ VulkanTerrain::~VulkanTerrain()
     stop();
 }
 
-bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun)
+bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun,
+                          std::vector<Picture> pictures)
 {
     m_renderer = &renderer;
     m_device = renderer.device();
     m_sun = sun && sun->layout() != VK_NULL_HANDLE ? sun : nullptr;
     const VkFormat format = renderer.colorFormat();
-    if (!makeTextures(error) || !makeLayouts(error) ||
+    if (!makeTextures(std::move(pictures), error) || !makeLayouts(error) ||
         (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)) ||
         (m_sun && !makeShadowPipeline(error)))
     {
@@ -45,17 +47,28 @@ bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSu
 //
 // * The textures: one image each, with all its mip levels
 //========================================================================
-bool VulkanTerrain::makeTextures(std::string &error)
+bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &error)
 {
-    std::vector<Picture> pictures(LandTextures::TEXTURE_COUNT);
-    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+    if (pictures.empty())
     {
-        Picture &picture = pictures[static_cast<size_t>(t)];
-        picture.levels = PixelArt::mipmaps(LandTextures::make(t));
-        picture.width = picture.height = static_cast<uint32_t>(PixelArt::sizeOf(picture.levels[0]));
+        pictures.resize(LandTextures::TEXTURE_COUNT);
+        for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        {
+            pictures[static_cast<size_t>(t)].pixels = LandTextures::make(t);
+            pictures[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
+        }
+    }
+    std::vector<VulkanResources::Picture> levels(pictures.size());
+    m_repeats.clear();
+    for (size_t t = 0; t < pictures.size(); ++t)
+    {
+        levels[t].levels = PixelArt::mipmaps(std::move(pictures[t].pixels));
+        levels[t].width = levels[t].height =
+            static_cast<uint32_t>(PixelArt::sizeOf(levels[t].levels[0]));
+        m_repeats.push_back(pictures[t].repeat);
     }
     std::vector<Image> images;
-    const bool uploaded = uploadImages(*m_renderer, pictures, images, error);
+    const bool uploaded = uploadImages(*m_renderer, levels, images, error);
     m_textures.resize(images.size());
     for (size_t t = 0; t < images.size(); ++t)
         m_textures[t].image = images[t];
@@ -186,7 +199,7 @@ bool VulkanTerrain::makeLayouts(std::string &error)
             return false;
         }
         VkDescriptorImageInfo image{};
-        image.sampler = LandTextures::repeatsVertically(static_cast<int>(t)) ? m_repeat : m_clampT;
+        image.sampler = m_repeats[t] ? m_repeat : m_clampT;
         image.imageView = picture.image.view;
         image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkWriteDescriptorSet write{};
@@ -607,6 +620,7 @@ void VulkanTerrain::stop()
         destroyImage(m_device, texture.image);
     }
     m_textures.clear();
+    m_repeats.clear();
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;
