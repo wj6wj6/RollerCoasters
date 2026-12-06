@@ -1892,6 +1892,22 @@ Port port(Program program)
         vertexParts = {kParticleVertex};
         fragmentParts = {kParticleFragment};
         break;
+    case Program::Bright:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kBrightFragment};
+        break;
+    case Program::Blur:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kBlurFragment};
+        break;
+    case Program::Murk:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kMurkFragment};
+        break;
+    case Program::Rays:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kRaysFragment};
+        break;
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
@@ -2013,6 +2029,10 @@ std::vector<ShaderFile> shaderFiles()
             {"src/shaders/shaftBlur.frag", port(Program::ShaftBlur).fragment},
             {"src/shaders/underwater.frag", port(Program::Underwater).fragment},
             {"src/shaders/particles.vert", particles.vertex},
-            {"src/shaders/particles.frag", particles.fragment}};
+            {"src/shaders/particles.frag", particles.fragment},
+            {"src/shaders/bright.frag", port(Program::Bright).fragment},
+            {"src/shaders/blur.frag", port(Program::Blur).fragment},
+            {"src/shaders/murk.frag", port(Program::Murk).fragment},
+            {"src/shaders/rays.frag", port(Program::Rays).fragment}};
 }
 } // namespace SeaGlsl
