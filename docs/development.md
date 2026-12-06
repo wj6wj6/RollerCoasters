@@ -76,7 +76,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 git config core.hooksPath .githooks
 ```
 
-pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 在 Windows 執行完整 Debug 檢查，在 Linux 執行 `tests/linux/check.sh`（有 MinGW 才含 `win32`），其他系統只跑 `quick`。
+pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits（雲端環境不裝 hooks，所以 CI 在 PR 上以同一個 `scripts/commit-message.ps1 -Range` 檢查每個提交，見 [operations.md](operations.md#ci)）；pre-push 在 Windows 執行完整 Debug 檢查，在 Linux 執行 `tests/linux/check.sh`（有 MinGW 才含 `win32`），其他系統只跑 `quick`。
 hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查、不修改檔案。CI 的分工與觸發條件見 [operations.md](operations.md#ci)。
 
 ## Linux 上的檢查
