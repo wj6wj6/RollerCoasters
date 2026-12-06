@@ -191,7 +191,7 @@ float waveHash(float i, float s)
 // The shorter waves on the open sea, on top of the swells: twenty of them,
 // each about 1.2 times shorter than the last (with a little jitter, so no
 // two line up), sharp-crested, each pushing the shorter ones along. The
-// longer ones run with the wind; the shorter they are the wider they
+// longer ones run nearer the wind; the shorter they are the wider they
 // spread, as wind chop does, their headings stepped evenly across that
 // spread so no run of them lines up. Each rises and falls in its own slowly
 // drifting groups, and a slow warp bends the crests, so the sea has
@@ -214,11 +214,16 @@ vec2 oceanDetailWarp(vec2 p, float t)
 }
 
 // Heading of wave i. (golden-ratio steps with a little jitter: random
-// headings bunched up and drew the caustics into parallel streaks)
+// headings bunched up and drew the caustics into parallel streaks) Even the
+// longest spread up to about 75 degrees either side of the wind, the
+// shortest about 145: with the longest within 40 of it, the five or six
+// long waves the caustics deeper down come from fell into two bunches about
+// 65 degrees apart, one of them along the x axis, and drew a grid of
+// rounded squares on the sand.
 vec2 oceanDetailDir(float fi)
 {
     float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
-    float angle = 0.4 + (0.6 + 1.8 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
+    float angle = 0.4 + (1.1 + 1.0 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
     return vec2(cos(angle), sin(angle));
 }
 

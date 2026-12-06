@@ -512,7 +512,7 @@ float waveHash(float i, float s)
 // The shorter waves on the open sea, on top of the swells: twenty of them,
 // each about 1.2 times shorter than the last (with a little jitter, so no
 // two line up), sharp-crested, each pushing the shorter ones along. The
-// longer ones run with the wind; the shorter they are the wider they
+// longer ones run nearer the wind; the shorter they are the wider they
 // spread, as wind chop does, their headings stepped evenly across that
 // spread so no run of them lines up. Each rises and falls in its own slowly
 // drifting groups, and a slow warp bends the crests, so the sea has
@@ -535,11 +535,16 @@ vec2 oceanDetailWarp(vec2 p, float t)
 }
 
 // Heading of wave i. (golden-ratio steps with a little jitter: random
-// headings bunched up and drew the caustics into parallel streaks)
+// headings bunched up and drew the caustics into parallel streaks) Even the
+// longest spread up to about 75 degrees either side of the wind, the
+// shortest about 145: with the longest within 40 of it, the five or six
+// long waves the caustics deeper down come from fell into two bunches about
+// 65 degrees apart, one of them along the x axis, and drew a grid of
+// rounded squares on the sand.
 vec2 oceanDetailDir(float fi)
 {
     float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
-    float angle = 0.4 + (0.6 + 1.8 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
+    float angle = 0.4 + (1.1 + 1.0 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
     return vec2(cos(angle), sin(angle));
 }
 
@@ -653,8 +658,11 @@ void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, ou
         amp *= kDetailAmpStep;
     }
 }
-// Sunlight lost per world unit of depth (red, green, blue).
-const vec3 kWaterAbsorb = vec3(0.020, 0.0070, 0.0045);
+// Sunlight lost per world unit of depth (red, green, blue). (with half as
+// much in the green and a third in the blue, the sand a few units down was
+// as light as the beach and the sea bed looked like a swimming pool's; red
+// alone, taken faster, turned it a glowing turquoise)
+const vec3 kWaterAbsorb = vec3(0.034, 0.020, 0.015);
 // Light lost per world unit along the line of sight.
 const vec3 kFogExtinction = vec3(0.0195, 0.0086, 0.0060);
 
@@ -701,10 +709,12 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
     vec2 s = p.xz + lr.xz / lr.y * down;
-    // (bent a little by a slow, irregular drift: the net was an even lattice
-    // of near-equal cells, all leaning one way)
-    s += (vec2(opticsValueNoise(s * 0.11 + vec2(t * 0.05, 3.7)),
-               opticsValueNoise(s * 0.11 + vec2(-t * 0.04, 11.2))) - 0.5) * 1.8;
+    // (bent by a slow, irregular drift: the net was an even lattice of
+    // near-equal cells, all leaning one way; bent half as far, its lines
+    // still ran straight for a cell or two. Changing half as fast as the
+    // bend is big, so the net sways no faster than it did.)
+    s += (vec2(opticsValueNoise(s * 0.11 + vec2(t * 0.025, 3.7)),
+               opticsValueNoise(s * 0.11 + vec2(-t * 0.02, 11.2))) - 0.5) * 3.6;
 
     vec2 swellGrad;
     vec3 swellHess;
@@ -1025,7 +1035,7 @@ void main()
         light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         light *= mix(1.0, mix(0.22, 1.0, daylight), submerge);
-        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.7, 1.05, 1.3);
         // (at night the sky's faint light fades fast with depth)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, night);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
@@ -1034,7 +1044,7 @@ void main()
         waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
                     vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.3;
         // and a faint blue glow reaches into the tunnels under the sea bed
-        skyAmbient += vec3(0.03, 0.06, 0.08) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
+        skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
         // (all of the light under water comes from above)
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.2, 0.3, 0.38), submerge);
     }

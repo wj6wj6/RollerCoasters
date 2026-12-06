@@ -307,7 +307,9 @@ void main()
         // (at night the shallows lit by the moon showed as one pale sheet
         // through the water: the moon reaches a sea bed faintly)
         sun *= mix(1.0, mix(0.22, 1.0, uDaylight), submerge);
-        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
+        // (at 1.25 and 1.55 the sky's light under water was stronger than
+        // above it, and the sand glowed a pale pool blue)
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.7, 1.05, 1.3);
         // (at night the sky's faint light fades fast with depth: the sea bed
         // in the shallows was as light as the lit sand on the shore)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
@@ -321,8 +323,9 @@ void main()
                     vec3(0.62, 0.92, 1.25) * submerge * uDaylight * vExtra.w * 0.3;
         // and a faint blue glow reaches into the tunnels under the sea bed,
         // so their walls can still be made out (with only the crystals and
-        // the headlight they were black)
-        skyAmbient += vec3(0.03, 0.06, 0.08) * submerge * (1.0 - skyOpen) *
+        // the headlight they were black; at a third of this the grade's deep
+        // blue shadows covered them, and the tunnel was one flat blue)
+        skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) *
                       mix(0.35, 1.0, uDaylight);
         // (all of the light under water comes from above: what faces down
         // or sideways gets much less of it, which gives the rocks and the
