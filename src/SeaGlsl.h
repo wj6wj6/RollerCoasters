@@ -66,12 +66,22 @@ extern const char *const kParticleFragment;
 
 // The programs Vulkan draws with: the sky, the sea's surface, and the last
 // pass (in Vulkan it draws into the window, whose y runs down: its vertex
-// shader turns the quad over, so the picture is the right way up).
+// shader turns the quad over, so the picture is the right way up); under
+// the water (step 8d) the shaft map, the shafts, their blur, the fog and
+// the specks and bubbles. Every full screen pass but the last has the same
+// vertex shader (seaQuad.vert): a stage declares only the uniforms and
+// samplers it names.
 enum class Program
 {
     Sky,
     Water,
-    Tonemap
+    Tonemap,
+    // step 8d, under the water: full screen passes but the particles
+    ShaftMap,
+    Shafts,
+    ShaftBlur,
+    Underwater,
+    Particles
 };
 
 // A uniform, as it lies in the block: its GLSL type, name, how many (1

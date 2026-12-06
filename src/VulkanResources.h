@@ -76,6 +76,12 @@ struct PipelineSetup
     // whatever is there and leaving the depth as it is
     bool depthTest = true;
     float biasConstant = 0.0f, biasSlope = 0.0f;
+    // Step 8d: points (each vertex a square gl_PointSize pixels wide), not
+    // triangles; the depth tested but left as it is (glDepthMask(GL_FALSE));
+    // the colour added to the picture's (glBlendFunc(GL_ONE, GL_ONE)).
+    VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    bool depthWrite = true;
+    bool additive = false;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,

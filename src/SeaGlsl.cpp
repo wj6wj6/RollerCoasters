@@ -39,19 +39,25 @@ void main()
 // reach x ~ 10^6), and NVIDIA's Vulkan drew them as sheared blocks where
 // its OpenGL did not (and radeonsi's OpenGL drew others again). Products
 // and fract() come out (nearly) the same everywhere (Dave Hoskins'
-// "hash without sine").
+// "hash without sine"). Nearly: (p3.x + p3.y) * p3.z reaches ~10^4, so
+// one driver's last bit can still carry it over a whole number, and
+// fract() jumps from 0.999 to 0.001 (Mesa's OpenGL and Vulkan compilers
+// add up the dot() in different orders: a cloud or a bundle of light
+// shafts came and went, step 8d). The last fract() is folded,
+// abs(h * 2 - 1): still even over 0..1, but 0.999 and 0.001 both give
+// 0.998, so a last bit moves the value by a last bit, never by a jump.
 const char *const kNoise = R"GLSL(
 float hash2(vec2 p)
 {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float hash3(vec3 p)
 {
     vec3 p3 = fract(p * 0.1031);
     p3 += dot(p3, p3.zyx + 31.32);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float noise(vec2 p)
 {
@@ -1676,6 +1682,9 @@ const char *const kRenames[][2] = {
     {"gl_MultiTexCoord0", "glMultiTexCoord0"},
     {"gl_MultiTexCoord1", "vec4(0.0, 0.0, 0.0, 1.0)"},
     {"gl_Normal", "vec3(0.0, 1.0, 0.0)"},
+    // A point sprite's coordinates run from its top in both, but Vulkan's
+    // top is the picture's first row, which here is OpenGL's bottom one.
+    {"gl_PointCoord", "vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y)"},
 };
 
 std::string joined(const std::vector<const char *> &parts)
@@ -1737,6 +1746,26 @@ Port port(Program program)
         fragmentParts = {kCompositeFragment};
         flip = true;
         break;
+    case Program::ShaftMap:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl, kShaftMapFragment};
+        break;
+    case Program::Shafts:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl, kShaftsFragment};
+        break;
+    case Program::ShaftBlur:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kShaftBlurFragment};
+        break;
+    case Program::Underwater:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kOceanWavesGlsl, kUnderwaterOpticsGlsl, kUnderwaterFragment};
+        break;
+    case Program::Particles:
+        vertexParts = {kParticleVertex};
+        fragmentParts = {kParticleFragment};
+        break;
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
@@ -1785,20 +1814,30 @@ Port port(Program program)
     }
     result.blockSize = (at + 15u) / 16u * 16u;
 
-    std::string head = "#version 450\n";
-    head += kNote;
-    if (!block.empty())
-    {
-        head += "layout(set = 0, binding = 0, std140) uniform SeaData\n{\n";
+    // Each stage declares the block when it names one of its uniforms, and
+    // the samplers it names (the same block, bindings and layout either
+    // way): so every full screen pass has the same vertex shader.
+    const auto declarations = [&](const std::string &stage) {
+        std::string head = "#version 450\n";
+        head += kNote;
+        bool usesBlock = false;
         for (const Declared &d : block)
-            head += "    " + d.type + " " + d.name +
-                    (d.count > 1 ? "[" + std::to_string(d.count) + "]" : std::string()) + ";\n";
-        head += "};\n";
-    }
-    for (size_t i = 0; i < result.samplers.size(); ++i)
-        head += "layout(set = 0, binding = " + std::to_string(i + 1) + ") uniform " +
-                result.samplers[i].type + " " + result.samplers[i].name + ";\n";
-    std::string vertexHead = head, fragmentHead = head;
+            usesBlock = usesBlock || replaceWord(stage, d.name, "") != stage;
+        if (usesBlock)
+        {
+            head += "layout(set = 0, binding = 0, std140) uniform SeaData\n{\n";
+            for (const Declared &d : block)
+                head += "    " + d.type + " " + d.name +
+                        (d.count > 1 ? "[" + std::to_string(d.count) + "]" : std::string()) + ";\n";
+            head += "};\n";
+        }
+        for (size_t i = 0; i < result.samplers.size(); ++i)
+            if (replaceWord(stage, result.samplers[i].name, "") != stage)
+                head += "layout(set = 0, binding = " + std::to_string(i + 1) + ") uniform " +
+                        result.samplers[i].type + " " + result.samplers[i].name + ";\n";
+        return head;
+    };
+    std::string vertexHead = declarations(vertex), fragmentHead = declarations(fragment);
     if (replaceWord(vertex, "glVertex", "") != vertex)
         vertexHead += "layout(location = 0) in vec4 glVertex;\n";
     if (replaceWord(vertex, "glMultiTexCoord0", "") != vertex)
@@ -1832,12 +1871,18 @@ Port port(Program program)
 std::vector<ShaderFile> shaderFiles()
 {
     const Port sky = port(Program::Sky), water = port(Program::Water),
-               tonemap = port(Program::Tonemap);
+               tonemap = port(Program::Tonemap), particles = port(Program::Particles);
     return {{"src/shaders/seaQuad.vert", sky.vertex},
             {"src/shaders/sky.frag", sky.fragment},
             {"src/shaders/sea.vert", water.vertex},
             {"src/shaders/sea.frag", water.fragment},
             {"src/shaders/tonemap.vert", tonemap.vertex},
-            {"src/shaders/tonemap.frag", tonemap.fragment}};
+            {"src/shaders/tonemap.frag", tonemap.fragment},
+            {"src/shaders/shaftMap.frag", port(Program::ShaftMap).fragment},
+            {"src/shaders/shafts.frag", port(Program::Shafts).fragment},
+            {"src/shaders/shaftBlur.frag", port(Program::ShaftBlur).fragment},
+            {"src/shaders/underwater.frag", port(Program::Underwater).fragment},
+            {"src/shaders/particles.vert", particles.vertex},
+            {"src/shaders/particles.frag", particles.fragment}};
 }
 } // namespace SeaGlsl

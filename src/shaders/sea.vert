@@ -46,11 +46,6 @@ layout(set = 0, binding = 0, std140) uniform SeaData
 layout(set = 0, binding = 1) uniform sampler2D uCoastSdf;
 layout(set = 0, binding = 2) uniform sampler3D uHeightMaps;
 layout(set = 0, binding = 3) uniform sampler2D uWaveState;
-layout(set = 0, binding = 4) uniform sampler2D uRefraction;
-layout(set = 0, binding = 5) uniform sampler2D uDepth;
-layout(set = 0, binding = 6) uniform sampler2D uMurk;
-layout(set = 0, binding = 7) uniform sampler2D uReflection;
-layout(set = 0, binding = 8) uniform sampler2DShadow uShadowMap;
 layout(location = 0) in vec4 glVertex;
 layout(location = 1) in vec4 glMultiTexCoord0;
 layout(location = 0) out vec3 vWorld;
@@ -64,13 +59,13 @@ float hash2(vec2 p)
 {
     precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float hash3(vec3 p)
 {
     precise vec3 p3 = fract(p * 0.1031);
     p3 += dot(p3, p3.zyx + 31.32);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float noise(vec2 p)
 {

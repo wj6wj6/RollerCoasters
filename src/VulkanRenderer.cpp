@@ -329,6 +329,11 @@ bool VulkanRenderer::makeDevice(std::string &error)
     VkPhysicalDeviceFeatures2 features{};
     features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     features.pNext = &features13;
+    // Points wider than a pixel (step 8d's specks and bubbles), where the
+    // card can: without it they are drawn one pixel wide.
+    VkPhysicalDeviceFeatures has{};
+    vkGetPhysicalDeviceFeatures(m_gpu, &has);
+    features.features.largePoints = has.largePoints;
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queue{};

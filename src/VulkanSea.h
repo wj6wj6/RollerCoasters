@@ -54,6 +54,16 @@
                   fineSurface), as OpenGL's. What is under the water (8c)
                   comes later.
 
+                  Step 8d, with the camera under the water (OpenGL's
+                  drawParticles and applyUnderwater; VulkanSeaUnderwater.cpp):
+                  specks and bubbles drawn as points into the scene; after
+                  the sea the scene copied again; the shaft map (the beams
+                  the waves focus, at eight depths) into two pictures; the
+                  light shafts marched through it at half size, blurred
+                  twice (across, then down: each pass reads the other's
+                  picture); then the fog over the scene with the shafts
+                  added. Each a full screen pass with OpenGL's shader.
+
 *************************************************************************/
 #pragma once
 
@@ -133,6 +143,12 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_waves.addDrop(drop);
     }
+    // Where the bubbles rise from (x, y, z each: OceanWorld::bubbleSources);
+    // before start(), which puts them on the card.
+    void setBubbleSources(const std::vector<float> &sources)
+    {
+        m_bubbleSources = sources;
+    }
     VulkanWaves &waves()
     {
         return m_waves;
@@ -162,11 +178,22 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_seaQuads;
     }
-    // The camera is below the water (no reflection drawn; what OpenGL
-    // draws there is step 8c).
+    // The camera is below the water (no reflection drawn; the specks, the
+    // light shafts and the fog drawn instead: step 8d).
     bool underwater() const
     {
         return m_underwater;
+    }
+    // Under the water, the last prepare()'s: the specks and bubbles drawn
+    // (0 above it), and its full screen passes (the shaft maps, the shafts,
+    // their blur and the fog: 6).
+    int particlesDrawn() const
+    {
+        return m_particlesDrawn;
+    }
+    int underwaterPasses() const
+    {
+        return m_underwaterPasses;
     }
     VkFormat depthFormat() const
     {
@@ -197,6 +224,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // for the sky).
     struct Program
     {
+        SeaGlsl::Program which = SeaGlsl::Program::Sky;
         SeaGlsl::Port port;
         VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
         VkDescriptorPool pool = VK_NULL_HANDLE;
@@ -257,6 +285,23 @@ class VulkanSea : public VulkanRenderer::Overlay
     void dropProgram(Program &program);
     void fillUniforms(int frame);
     void drawScene(VkCommandBuffer commands, int frame, int pass, Picture &target);
+    // A full screen quad's pipeline: OpenGL's corners, these shaders.
+    static VulkanResources::PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes,
+                                                    const uint32_t *fragment, size_t fragmentBytes);
+    // Copies the scene's colour and depth into m_copy (for the sea, and
+    // under the water again after it), the scene left to be drawn into.
+    void copyScene(VkCommandBuffer commands);
+
+    // Step 8d (VulkanSeaUnderwater.cpp): the programs, the specks' and
+    // bubbles' points, the pictures, the uniforms, and the drawing.
+    bool startUnderwater(std::string &error);
+    bool makeUnderwaterPictures(VkExtent2D half, std::string &error);
+    void fillUnderwater(int frame);
+    void recordParticles(VkCommandBuffer commands, int frame);
+    void drawUnderwater(VkCommandBuffer commands, int frame);
+    // One full screen pass into `target` (its whole picture: what was there
+    // is not kept), with a program's set `copy`, then made readable.
+    void quadPass(VkCommandBuffer commands, int frame, Program &program, int copy, Picture &target);
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -272,6 +317,14 @@ class VulkanSea : public VulkanRenderer::Overlay
     VulkanResources::Image m_blank2d, m_blank3d; // for the samplers 8a leaves unused
 
     Picture m_reflection, m_scene, m_copy;
+    // under the water (step 8d)
+    Program m_shaftMap, m_shafts, m_shaftBlur, m_fog, m_particles;
+    Picture m_shaftNear, m_shaftFar;    // SeaPlan::kShaftTexels a side, four depths each
+    Picture m_rays, m_raysAcross;       // half size: the shafts, and the first blur's
+    VkBuffer m_points = VK_NULL_HANDLE; // the specks' seeds, then the bubbles
+    VkDeviceMemory m_pointsMemory = VK_NULL_HANDLE;
+    uint32_t m_bubbles = 0;
+    std::vector<float> m_bubbleSources;
     VkBuffer m_quad = VK_NULL_HANDLE; // the full screen quad (two triangles)
     VkDeviceMemory m_quadMemory = VK_NULL_HANDLE;
     // The sea's two meshes: the grid of quads (the Gerstner waves) and the
@@ -298,6 +351,8 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_prepared[VulkanRenderer::kMaxFramesInFlight] = {};
     int m_sceneDraws = 0;
     int m_seaQuads = 0;
+    int m_particlesDrawn = 0;
+    int m_underwaterPasses = 0;
     bool m_firstScene = true; // no drawer has drawn yet this frame
     std::string m_uniformError;
     std::string m_error;

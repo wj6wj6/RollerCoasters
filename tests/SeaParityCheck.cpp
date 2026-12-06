@@ -80,12 +80,10 @@ struct Shot
     WaveModel waves;
     int camera;
 };
-const int kShots = 5;
-const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
-                                {17.0f, WaveModel::Gerstner, 0},
-                                {9.0f, WaveModel::HeightMap, 0},
-                                {9.0f, WaveModel::Equation, 0},
-                                {11.0f, WaveModel::Gerstner, 1}};
+const int kShots = 6;
+const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},  {17.0f, WaveModel::Gerstner, 0},
+                                {9.0f, WaveModel::HeightMap, 0}, {9.0f, WaveModel::Equation, 0},
+                                {11.0f, WaveModel::Gerstner, 1}, {11.0f, WaveModel::Gerstner, 2}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -97,7 +95,10 @@ std::string shotName(const Shot &shot)
 {
     char name[64];
     std::snprintf(name, sizeof(name), "%.0f:00, %s%s", static_cast<double>(shot.hour),
-                  WaterWaves::name(shot.waves), shot.camera == 1 ? ", the fish" : "");
+                  WaterWaves::name(shot.waves),
+                  shot.camera == 1   ? ", the fish"
+                  : shot.camera == 2 ? ", under the water"
+                                     : "");
     return name;
 }
 int failures = 0;
@@ -134,11 +135,15 @@ struct Camera
 // water in front, the island and the ride mirrored in it, the sky above.
 // 1: over the deep water north of the island, looking down at a school of
 // fish swimming 8 units under the surface at kSeconds, the sea bed below.
+// 2: under the water there, 5 units down, looking along at the fish and a
+// little up: the specks and bubbles, the light shafts, the fog, and the
+// surface from below.
 Camera camera(int which)
 {
     Camera c;
-    const float views[2][2][3] = {{{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
-                                  {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}}};
+    const float views[3][2][3] = {{{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
+                                  {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
+                                  {{189.5f, -6.0f, 510.0f}, {189.5f, -4.0f, 540.0f}}};
     const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
@@ -348,6 +353,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         AdvancedLighting lighting;
         PostEffects effects;
         effects.waterLevel = OceanWorld::waterLevel();
+        effects.bubbleSources = OceanWorld::bubbleSources(); // as TrainView's
         if (!lighting.init())
         {
             error = "AdvancedLighting could not start (OpenGL 3.0)";
@@ -472,6 +478,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanSea sea;
         TrackMesh mesh;
         mesh.update(track, kSpline);
+        sea.setBubbleSources(OceanWorld::bubbleSources()); // as OpenGL's
         if (renderer.start(window, error) && sun.start(renderer, error) &&
             terrain.start(renderer, error, &sun) && ride.start(renderer, error, &sun) &&
             sea.start(renderer, sun, error) && seaFloor.start(renderer, error, &sun, seaPictures) &&
@@ -510,7 +517,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     LightingFrame frame =
                         lightingFrame(track, s.hour, equation ? runTime(f) : kSeconds);
                     frame.waterLevel = level;
-                    frame.cameraUnderwater = false;
+                    frame.cameraUnderwater = cam.eye[1] < level;
                     frame.hdr = true;
                     float invView[16];
                     invert(cam.view, invView);
