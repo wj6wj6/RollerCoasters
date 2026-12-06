@@ -14,9 +14,11 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <thread>
@@ -1836,45 +1838,6 @@ void addFarFloor(Batches &batches)
 }
 
 // ---------------------------------------------------------------------
-// Boxes
-// ---------------------------------------------------------------------
-void fishBox(float x0, float y0, float z0, float x1, float y1, float z1)
-{
-    glBegin(GL_QUADS);
-    glNormal3f(0, 0, 1);
-    glVertex3f(x0, y0, z1);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x1, y1, z1);
-    glVertex3f(x0, y1, z1);
-    glNormal3f(0, 0, -1);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x0, y1, z0);
-    glVertex3f(x1, y1, z0);
-    glNormal3f(0, 1, 0);
-    glVertex3f(x0, y1, z0);
-    glVertex3f(x0, y1, z1);
-    glVertex3f(x1, y1, z1);
-    glVertex3f(x1, y1, z0);
-    glNormal3f(0, -1, 0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x0, y0, z1);
-    glNormal3f(1, 0, 0);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x1, y1, z0);
-    glVertex3f(x1, y1, z1);
-    glVertex3f(x1, y0, z1);
-    glNormal3f(-1, 0, 0);
-    glVertex3f(x0, y0, z1);
-    glVertex3f(x0, y1, z1);
-    glVertex3f(x0, y1, z0);
-    glVertex3f(x0, y0, z0);
-    glEnd();
-}
-
-// ---------------------------------------------------------------------
 // Sea life. Everything is built from boxes and animated by moving them.
 // All the models face +z.
 // ---------------------------------------------------------------------
@@ -1889,7 +1852,7 @@ void setGlow(float glow)
 // current colour and glow kept by hand: each call does to `matrix` what the
 // OpenGL call of the same name did to the top of the stack (MatrixMath.h's
 // translate, rotate and scale multiply on the right as they do), and box()
-// is fishBox() drawn with the matrix, colour and glow as they are now.
+// is a box drawn with the matrix, colour and glow as they are now.
 struct Life
 {
     explicit Life(std::vector<OceanWorld::Box> &boxes) : out(boxes)
@@ -1943,13 +1906,128 @@ struct Life
         b.glow = glow;
         out.push_back(b);
     }
+    // A box of a block game's model (SeaCreatures.h) on a part whose matrix
+    // is `part`, wearing `picture`: white, so the picture shows as it is.
+    void box(const float part[16], int kind, const SeaCreatures::Box &from, int picture)
+    {
+        OceanWorld::Box b;
+        multiply(matrix, part, b.model);
+        for (int k = 0; k < 3; ++k)
+        {
+            b.lo[k] = from.origin[k];
+            b.hi[k] = from.origin[k] + from.size[k];
+            b.colour[k] = 255;
+        }
+        b.glow = 0.0f;
+        b.picture = picture;
+        const float across = 1.0f / static_cast<float>(SeaCreatures::layoutWidth(kind));
+        const float down = 1.0f / static_cast<float>(SeaCreatures::layoutHeight(kind));
+        b.netU[0] = static_cast<float>(from.u) * across;
+        b.netV[0] = static_cast<float>(from.v) * down;
+        for (int k = 0; k < 3; ++k)
+        {
+            b.netU[k + 1] = from.size[k] * across;
+            b.netV[k + 1] = from.size[k] * down;
+        }
+        out.push_back(b);
+    }
 
     std::vector<OceanWorld::Box> &out;
     float matrix[16];
     std::vector<std::array<float, 16>> saved;
     unsigned char current[3] = {255, 255, 255};
     float glow = 0.0f;
+    std::vector<float> parts; // a model's part matrices, kept with their memory
 };
+
+// The pictures seaLife() can put on its creatures (OceanWorld::lifePictures):
+// the cod, the salmon, the pufferfish and the turtle, then the tropical
+// fish of each school that follows the ride.
+enum LifePicture
+{
+    COD_PICTURE,
+    SALMON_PICTURE,
+    PUFFERFISH_PICTURE,
+    TURTLE_PICTURE,
+    RUNNER_PICTURES, // the first of kRunnerCount
+};
+
+// Schools that travel along the ride (seaLife()); with a texture pack they
+// are tropical fish, the two shapes in turn, each school its own pattern,
+// tinted with its body and fin colours as the game tints the two layers.
+struct Runner
+{
+    float start;     // where along the stretch it is at time 0, 0..1
+    float direction; // +1 with the ride, -1 against it
+    unsigned char body[3], fin[3];
+};
+const Runner kRunners[] = {{0.02f, 1.0f, {250, 200, 60}, {40, 60, 120}},
+                           {0.18f, -1.0f, {230, 120, 50}, {250, 250, 250}},
+                           {0.34f, 1.0f, {90, 150, 230}, {250, 220, 80}},
+                           {0.50f, -1.0f, {240, 90, 120}, {250, 240, 200}},
+                           {0.66f, 1.0f, {60, 210, 200}, {30, 90, 110}},
+                           {0.82f, -1.0f, {250, 170, 60}, {60, 60, 70}},
+                           {0.10f, -1.0f, {190, 120, 240}, {250, 230, 120}},
+                           {0.58f, 1.0f, {250, 220, 90}, {230, 90, 60}}};
+const int kRunnerCount = static_cast<int>(sizeof(kRunners) / sizeof(kRunners[0]));
+const int kLifePictures = RUNNER_PICTURES + kRunnerCount;
+int runnerShape(int school)
+{
+    return school % 2 == 0 ? SeaCreatures::TROPICAL_A : SeaCreatures::TROPICAL_B;
+}
+int runnerPattern(int school)
+{
+    return school % 6 + 1;
+}
+
+// Big schools high in the open water (seaLife()).
+struct Swarm
+{
+    float x, y, z, radiusX, radiusZ, speed;
+    int count;
+    unsigned char body[3], fin[3];
+};
+const Swarm kSwarms[] = {
+    {50.0f, -9.5f, 238.0f, 150.0f, 38.0f, 0.06f, 48, {150, 190, 230}, {70, 100, 150}},
+    {246.0f, -9.5f, 70.0f, 36.0f, 110.0f, 0.07f, 40, {250, 210, 90}, {230, 120, 40}},
+    {120.0f, -8.5f, 250.0f, 110.0f, 30.0f, 0.08f, 36, {240, 130, 150}, {250, 240, 220}},
+    {-30.0f, -9.0f, 262.0f, 90.0f, 22.0f, 0.07f, 32, {200, 230, 240}, {90, 140, 170}}};
+// ... and what each is with a texture pack: cod, the yellow pufferfish,
+// salmon, cod, and the picture each wears
+const int kSwarmKinds[][2] = {{SeaCreatures::COD, COD_PICTURE},
+                              {SeaCreatures::PUFFERFISH, PUFFERFISH_PICTURE},
+                              {SeaCreatures::SALMON, SALMON_PICTURE},
+                              {SeaCreatures::COD, COD_PICTURE}};
+static_assert(sizeof(kSwarmKinds) / sizeof(kSwarmKinds[0]) == sizeof(kSwarms) / sizeof(kSwarms[0]),
+              "a kind for each swarm");
+
+// The game's pixel in the sea's units: a cod is 15 of them long, about as
+// long as the plain fish.
+const float kGamePixel = 0.125f;
+
+// Does `pictures` have picture n?
+bool wears(const std::vector<SeaCreatures::Picture> *pictures, int n)
+{
+    return pictures && n >= 0 && static_cast<size_t>(n) < pictures->size() &&
+           (*pictures)[static_cast<size_t>(n)].width > 0;
+}
+
+// A block game's creature where the plain one would be (facing +z, its
+// middle at the origin), wearing `picture`. motion: degrees its tail wags
+// or its flippers beat.
+void addCreature(Life &life, int kind, int picture, float motion)
+{
+    const SeaCreatures::Model &model = SeaCreatures::model(kind);
+    SeaCreatures::partMatrices(model, motion, life.parts);
+    life.push();
+    // the game's model space has y down and the head to -z: turned half
+    // round about x, to the sea's y up and head to +z
+    life.scale(kGamePixel, -kGamePixel, -kGamePixel);
+    life.translate(-model.centre[0], -model.centre[1], -model.centre[2]);
+    for (const SeaCreatures::Box &b : model.boxes)
+        life.box(&life.parts[static_cast<size_t>(b.part) * 16], kind, b, picture);
+    life.pop();
+}
 
 // The patch of water a creature keeps to: it wanders about inside the
 // ellipse (radiusX, radiusZ) around (x, y, z) and never leaves it. `speed`
@@ -2182,6 +2260,50 @@ struct OceanWorld::Build
     void run();
 };
 
+// The sea life's corners in the world, as one vertex buffer: each box's 24
+// (SeaCreatures::kCube) drawn as quads, a run of them for each picture and
+// glow (seaLife() sorts them so).
+struct OceanWorld::LifeMesh
+{
+    struct Vertex
+    {
+        float position[3];
+        float normal[3];
+        float uv[2];
+        unsigned char colour[4];
+    };
+    struct Run
+    {
+        int picture;
+        float glow;
+        GLint first;
+        GLsizei count;
+    };
+    std::vector<Vertex> vertices;
+    std::vector<Run> runs;
+    GLuint buffer = 0;
+    size_t capacity = 0;          // bytes the buffer holds
+    std::vector<GLuint> textures; // one for each life picture, 0 for none
+    float time = 0.0f;            // when the vertices were made
+    bool fresh = false;           // they are, for `time` and the pictures
+    void forget()
+    {
+        buffer = 0;
+        capacity = 0;
+        textures.clear();
+        fresh = false;
+    }
+    void release()
+    {
+        if (buffer != 0)
+            glDeleteBuffers(1, &buffer);
+        for (GLuint texture : textures)
+            if (texture != 0)
+                glDeleteTextures(1, &texture);
+        forget();
+    }
+};
+
 OceanWorld::OceanWorld() : m_built(false)
 {
 }
@@ -2228,6 +2350,9 @@ void OceanWorld::releaseResources()
     m_far = BlockMesh::Mesh();
     m_arena.forget();
     m_textures.clear();
+    if (m_lifeMesh)
+        m_lifeMesh->forget();
+    m_lifeStale = true; // uploaded again into the new context
 }
 
 void OceanWorld::unload()
@@ -2238,6 +2363,9 @@ void OceanWorld::unload()
     m_far = BlockMesh::Mesh();
     std::vector<unsigned char>().swap(m_solid);
     m_built = false;
+    if (m_lifeMesh)
+        m_lifeMesh->release();
+    m_lifeMesh.reset();
 }
 
 std::vector<float> OceanWorld::demoTrack()
@@ -2558,6 +2686,7 @@ void OceanWorld::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
 {
     m_pack = std::move(pack);
     m_texturesStale = true;
+    m_lifeStale = true; // the fish and turtles too, at the next draw()
 }
 
 std::vector<OceanWorld::Picture> OceanWorld::pictures() const
@@ -2792,7 +2921,7 @@ float OceanWorld::progress() const
     return m_build ? static_cast<float>(m_build->permille.load()) / 1000.0f : 0.0f;
 }
 
-void OceanWorld::draw(bool shadowPass, float time)
+void OceanWorld::draw(bool shadowPass, float time, bool life)
 {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
     while (!prepare())
@@ -2817,34 +2946,194 @@ void OceanWorld::draw(bool shadowPass, float time)
         m_arena.draw(m_visible, BlockMesh::drawWindow());
         glBindTexture(GL_TEXTURE_2D, 0);
         glDisable(GL_TEXTURE_2D);
-        drawSeaLife(time);
+        if (life)
+            drawSeaLife(time);
     }
     glPopAttrib();
 }
 
-// OpenGL draws the sea life from seaLife()'s boxes, each with its own
-// matrix on top of the camera's.
+// Each picture the sea life wears into a texture of its own (nearest
+// texel, no mip levels, as the game draws its creatures).
+void OceanWorld::uploadLifePictures()
+{
+    if (!m_lifeMesh)
+        m_lifeMesh.reset(new LifeMesh);
+    LifeMesh &mesh = *m_lifeMesh;
+    const std::vector<SeaCreatures::Picture> &pictures = lifePictures();
+    mesh.textures.resize(pictures.size(), 0);
+    for (size_t i = 0; i < pictures.size(); ++i)
+    {
+        const SeaCreatures::Picture &picture = pictures[i];
+        GLuint &texture = mesh.textures[i];
+        if (picture.width == 0)
+        {
+            if (texture != 0)
+                glDeleteTextures(1, &texture);
+            texture = 0;
+            continue;
+        }
+        if (texture == 0)
+            glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, picture.width, picture.height, 0, GL_RGBA,
+                     GL_UNSIGNED_BYTE, picture.rgba.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    mesh.fresh = false;
+}
+
+// OpenGL draws the sea life from seaLife()'s boxes: worked out once for
+// each time (a frame draws it in one pass: not into the shadow maps, and
+// not into the reflection, which cuts away what is under the water), put
+// in the world's coordinates into one vertex buffer, then one draw for
+// each picture.
 void OceanWorld::drawSeaLife(float time)
 {
-    seaLife(time, m_life);
-    float glow = -1.0f;
-    for (const Box &box : m_life)
+    const bool reread = m_lifeStale || !m_lifeMesh;
+    if (reread)
+        uploadLifePictures();
+    LifeMesh &mesh = *m_lifeMesh;
+    if (!mesh.fresh || mesh.time != time)
     {
-        if (box.glow != glow)
+        seaLife(time, m_life, &m_lifePictures);
+        mesh.vertices.resize(m_life.size() * 24);
+        mesh.runs.clear();
+        LifeMesh::Vertex *v = mesh.vertices.data();
+        for (size_t i = 0; i < m_life.size(); ++i)
         {
-            glow = box.glow;
-            setGlow(glow);
+            const Box &box = m_life[i];
+            if (mesh.runs.empty() || mesh.runs.back().picture != box.picture ||
+                mesh.runs.back().glow != box.glow)
+                mesh.runs.push_back({box.picture, box.glow, static_cast<GLint>(i * 24), 0});
+            mesh.runs.back().count += 24;
+            // the box's eight corners and its three axes in the world
+            const float *m = box.model;
+            float corners[8][3];
+            for (int c = 0; c < 8; ++c)
+            {
+                const float p[3] = {(c & 1) ? box.hi[0] : box.lo[0],
+                                    (c & 2) ? box.hi[1] : box.lo[1],
+                                    (c & 4) ? box.hi[2] : box.lo[2]};
+                for (int a = 0; a < 3; ++a)
+                    corners[c][a] = m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a];
+            }
+            float axes[3][3];
+            for (int a = 0; a < 3; ++a)
+            {
+                const float *column = &m[a * 4];
+                const float length =
+                    sqrtf(column[0] * column[0] + column[1] * column[1] + column[2] * column[2]);
+                const float scale = length > 0.0f ? 1.0f / length : 0.0f;
+                for (int k = 0; k < 3; ++k)
+                    axes[a][k] = column[k] * scale;
+            }
+            for (int c = 0; c < 24; ++c, ++v)
+            {
+                const SeaCreatures::Corner &k = SeaCreatures::kCube[c];
+                const int which = (k.corner[0] > 0.5f ? 1 : 0) | (k.corner[1] > 0.5f ? 2 : 0) |
+                                  (k.corner[2] > 0.5f ? 4 : 0);
+                std::memcpy(v->position, corners[which], sizeof(v->position));
+                for (int a = 0; a < 3; ++a)
+                    v->normal[a] = axes[0][a] * k.normal[0] + axes[1][a] * k.normal[1] +
+                                   axes[2][a] * k.normal[2];
+                v->uv[0] = box.netU[0] + k.du[0] * box.netU[1] + k.du[1] * box.netU[2] +
+                           k.du[2] * box.netU[3];
+                v->uv[1] = box.netV[0] + k.dv[0] * box.netV[1] + k.dv[1] * box.netV[2] +
+                           k.dv[2] * box.netV[3];
+                v->colour[0] = box.colour[0];
+                v->colour[1] = box.colour[1];
+                v->colour[2] = box.colour[2];
+                v->colour[3] = 255; // glColor3ub's alpha
+            }
         }
-        glColor3ubv(box.colour);
-        glPushMatrix();
-        glMultMatrixf(box.model);
-        fishBox(box.lo[0], box.lo[1], box.lo[2], box.hi[0], box.hi[1], box.hi[2]);
-        glPopMatrix();
+        // a fresh store each time (the card may still be drawing the last)
+        const size_t bytes = mesh.vertices.size() * sizeof(LifeMesh::Vertex);
+        if (mesh.buffer == 0)
+            glGenBuffers(1, &mesh.buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
+        if (bytes > mesh.capacity)
+            mesh.capacity = bytes;
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh.capacity), nullptr,
+                     GL_STREAM_DRAW);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), mesh.vertices.data());
+        mesh.time = time;
+        mesh.fresh = true;
     }
+    if (mesh.runs.empty())
+        return;
+
+    // Fixed lights (no shader): the pictures' see-through texels cut away
+    // as the light shader cuts them; with a shader its alpha is the sky's
+    // openness, not to be tested.
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if (program == 0)
+        glAlphaFunc(GL_GREATER, 0.5f);
+    glFrontFace(GL_CCW); // SeaCreatures::kCube's faces, seen from outside
+    glCullFace(GL_BACK);
+    const GLsizei stride = static_cast<GLsizei>(sizeof(LifeMesh::Vertex));
+    glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
+    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glClientActiveTexture(GL_TEXTURE1); // the glow is set for each run
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glClientActiveTexture(GL_TEXTURE0);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(3, GL_FLOAT, stride,
+                    reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, position)));
+    glNormalPointer(GL_FLOAT, stride,
+                    reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, normal)));
+    glColorPointer(4, GL_UNSIGNED_BYTE, stride,
+                   reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, colour)));
+    glTexCoordPointer(2, GL_FLOAT, stride,
+                      reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, uv)));
+    for (const LifeMesh::Run &run : mesh.runs)
+    {
+        const GLuint texture =
+            run.picture >= 0 && static_cast<size_t>(run.picture) < mesh.textures.size()
+                ? mesh.textures[static_cast<size_t>(run.picture)]
+                : 0;
+        // A creature in its picture shows each side of a fin (a box with
+        // no depth: two faces in one plane) with that side's face, as the
+        // game's pictures are laid out for: the face seen from behind is
+        // left out, so the two never fight over the depth. The plain boxes
+        // are drawn as they always were.
+        if (texture != 0)
+        {
+            glEnable(GL_TEXTURE_2D);
+            if (program == 0)
+                glEnable(GL_ALPHA_TEST);
+            glEnable(GL_CULL_FACE);
+        }
+        else
+        {
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_ALPHA_TEST);
+            glDisable(GL_CULL_FACE);
+        }
+        glBindTexture(GL_TEXTURE_2D, texture);
+        setGlow(run.glow);
+        glDrawArrays(GL_QUADS, run.first, run.count);
+    }
+    glPopClientAttrib();
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_CULL_FACE);
     setGlow(0.0f);
 }
 
-void OceanWorld::seaLife(float time, std::vector<Box> &out)
+void OceanWorld::seaLife(float time, std::vector<Box> &out,
+                         const std::vector<SeaCreatures::Picture> *pictures)
 {
     out.clear();
     Life life(out);
@@ -2854,28 +3143,17 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out)
     // open water, so they can go its whole underwater length. The fish of a
     // school keep a loose formation and all head the same way; half of the
     // schools go with the ride and half against it. At either end, up by the
-    // surface, a school shrinks away and starts again at the other end.
-    struct Runner
-    {
-        float start;     // where along the stretch it is at time 0, 0..1
-        float direction; // +1 with the ride, -1 against it
-        unsigned char body[3], fin[3];
-    };
-    const Runner runners[] = {{0.02f, 1.0f, {250, 200, 60}, {40, 60, 120}},
-                              {0.18f, -1.0f, {230, 120, 50}, {250, 250, 250}},
-                              {0.34f, 1.0f, {90, 150, 230}, {250, 220, 80}},
-                              {0.50f, -1.0f, {240, 90, 120}, {250, 240, 200}},
-                              {0.66f, 1.0f, {60, 210, 200}, {30, 90, 110}},
-                              {0.82f, -1.0f, {250, 170, 60}, {60, 60, 70}},
-                              {0.10f, -1.0f, {190, 120, 240}, {250, 230, 120}},
-                              {0.58f, 1.0f, {250, 220, 90}, {230, 90, 60}}};
+    // surface, a school shrinks away and starts again at the other end
+    // (kRunners).
     const float stretchFrom = 3.3f;
     const float stretchLength = 17.0f; // in control points: down to the exit gates
     const float runnerSpeed = 0.11f;   // control points a second, about 7 units
     int school = 0;
-    for (const Runner &runner : runners)
+    for (const Runner &runner : kRunners)
     {
         const float schoolSeed = static_cast<float>(school) * 1.9f;
+        const int picture = RUNNER_PICTURES + school;
+        const bool dressed = wears(pictures, picture);
         for (int i = 0; i < 12; ++i)
         {
             const float fi = static_cast<float>(i);
@@ -2909,29 +3187,26 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out)
             life.rotate(heading * 57.29578f, 0.0f, 1.0f, 0.0f);
             life.rotate(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
             life.scale(size, size, size);
-            addFishShape(life, runner.body, runner.fin, sinf(time * 8.0f + fi * 3.1f) * 25.0f);
+            const float wag = sinf(time * 8.0f + fi * 3.1f) * 25.0f;
+            if (dressed)
+                addCreature(life, runnerShape(school), picture, wag);
+            else
+                addFishShape(life, runner.body, runner.fin, wag);
             life.pop();
         }
         ++school;
     }
 
-    // Big schools high in the open water, seen against the bright surface.
-    // Each roams a long stretch of deep water above everything on the sea
-    // bed; its fish keep formation and face the way the school is going.
-    struct Swarm
+    // Big schools high in the open water, seen against the bright surface
+    // (kSwarms). Each roams a long stretch of deep water above everything
+    // on the sea bed; its fish keep formation and face the way the school
+    // is going.
+    for (size_t which = 0; which < sizeof(kSwarms) / sizeof(kSwarms[0]); ++which)
     {
-        float x, y, z, radiusX, radiusZ, speed;
-        int count;
-        unsigned char body[3], fin[3];
-    };
-    const Swarm swarms[] = {
-        {50.0f, -9.5f, 238.0f, 150.0f, 38.0f, 0.06f, 48, {150, 190, 230}, {70, 100, 150}},
-        {246.0f, -9.5f, 70.0f, 36.0f, 110.0f, 0.07f, 40, {250, 210, 90}, {230, 120, 40}},
-        {120.0f, -8.5f, 250.0f, 110.0f, 30.0f, 0.08f, 36, {240, 130, 150}, {250, 240, 220}},
-        {-30.0f, -9.0f, 262.0f, 90.0f, 22.0f, 0.07f, 32, {200, 230, 240}, {90, 140, 170}}};
-    for (const Swarm &swarm : swarms)
-    {
+        const Swarm &swarm = kSwarms[which];
+        const int kind = kSwarmKinds[which][0], picture = kSwarmKinds[which][1];
         const float schoolSeed = static_cast<float>(school) * 1.9f;
+        const bool dressed = wears(pictures, picture);
         // in the first layout's units, like the laps
         const float a = time * swarm.speed / kScale + schoolSeed;
         float here[3], ahead[3];
@@ -2962,7 +3237,11 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out)
                            (swarm.z + here[2] * swarm.radiusZ) * kScale + fz * along - fx * across);
             life.rotate((heading + sinf(time * 1.1f + fi * 1.7f) * 0.12f) * 57.29578f, 0.0f, 1.0f,
                         0.0f);
-            addFishShape(life, swarm.body, swarm.fin, sinf(time * 7.0f + fi * 2.3f) * 22.0f);
+            const float wag = sinf(time * 7.0f + fi * 2.3f) * 22.0f;
+            if (dressed)
+                addCreature(life, kind, picture, wag);
+            else
+                addFishShape(life, swarm.body, swarm.fin, wag);
             life.pop();
         }
         ++school;
@@ -2986,7 +3265,11 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out)
     for (const Lap &lap : turtles)
     {
         enterLap(life, lap, time, 1.0f);
-        addTurtle(life, time + lap.phase);
+        if (wears(pictures, TURTLE_PICTURE))
+            addCreature(life, SeaCreatures::TURTLE, TURTLE_PICTURE,
+                        sinf((time + lap.phase) * 2.0f) * 26.0f);
+        else
+            addTurtle(life, time + lap.phase);
         life.pop();
     }
 
@@ -3031,4 +3314,71 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out)
         addJellyfish(life, time, seed, jellyColours[i % 3]);
         life.pop();
     }
+
+    // One run of boxes for each picture, plain ones first; the plain ones
+    // that glow (the jellyfish, already last of them) after those that do
+    // not, so OpenGL sets the glow once for each run.
+    std::stable_sort(out.begin(), out.end(), [](const Box &a, const Box &b) {
+        return a.picture != b.picture ? a.picture < b.picture : a.glow < b.glow;
+    });
+}
+
+std::vector<SeaCreatures::Picture> OceanWorld::lifePictures(const TexturePack::Pack *pack)
+{
+    using SeaCreatures::Picture;
+    std::vector<Picture> list(static_cast<size_t>(kLifePictures));
+    if (!pack)
+        return list;
+    auto read = [pack](const std::string &name, bool (*fits)(int, int), Picture &out) {
+        if (!pack->entityPicture(name, fits, out.width, out.height, out.rgba))
+            out = Picture();
+        return out.width > 0;
+    };
+    read(SeaCreatures::packName(SeaCreatures::COD), SeaCreatures::fitsFish, list[COD_PICTURE]);
+    read(SeaCreatures::packName(SeaCreatures::SALMON), SeaCreatures::fitsFish,
+         list[SALMON_PICTURE]);
+    read(SeaCreatures::packName(SeaCreatures::PUFFERFISH), SeaCreatures::fitsFish,
+         list[PUFFERFISH_PICTURE]);
+    read(SeaCreatures::packName(SeaCreatures::TURTLE), SeaCreatures::fitsTurtle,
+         list[TURTLE_PICTURE]);
+    Picture bases[2];
+    for (int shape = 0; shape < 2; ++shape)
+        read(SeaCreatures::packName(SeaCreatures::TROPICAL_A + shape), SeaCreatures::fitsFish,
+             bases[shape]);
+    for (int school = 0; school < kRunnerCount; ++school)
+    {
+        const int kind = runnerShape(school);
+        const Picture &base = bases[kind - SeaCreatures::TROPICAL_A];
+        if (base.width == 0)
+            continue; // a plain school
+        Picture pattern;
+        const bool striped = read(SeaCreatures::patternName(kind, runnerPattern(school)),
+                                  SeaCreatures::fitsFish, pattern);
+        list[static_cast<size_t>(RUNNER_PICTURES + school)] = SeaCreatures::tropical(
+            base, striped ? &pattern : nullptr, kRunners[school].body, kRunners[school].fin);
+    }
+    return list;
+}
+
+const std::vector<SeaCreatures::Picture> &OceanWorld::lifePictures()
+{
+    if (m_lifeStale)
+    {
+        m_lifePictures = lifePictures(m_pack.get());
+        m_lifeStale = false;
+    }
+    return m_lifePictures;
+}
+
+void OceanWorld::boxCorner(const Box &box, int c, float position[3], float uv[2])
+{
+    const SeaCreatures::Corner &k = SeaCreatures::kCube[c];
+    float p[3];
+    for (int a = 0; a < 3; ++a)
+        p[a] = k.corner[a] > 0.5f ? box.hi[a] : box.lo[a];
+    const float *m = box.model;
+    for (int a = 0; a < 3; ++a)
+        position[a] = m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a];
+    uv[0] = box.netU[0] + k.du[0] * box.netU[1] + k.du[1] * box.netU[2] + k.du[2] * box.netU[3];
+    uv[1] = box.netV[0] + k.dv[0] * box.netV[1] + k.dv[1] * box.netV[2] + k.dv[2] * box.netV[3];
 }

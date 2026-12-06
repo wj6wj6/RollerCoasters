@@ -70,6 +70,10 @@ class SceneCallbacks
     {
     }
     bool waterLater = false;
+    // Set while the scene is drawn mirrored in the sea for its reflection,
+    // which shows only what is above the water: drawUnderwater() may leave
+    // out what swims under it.
+    bool reflection = false;
 };
 
 class PostEffects

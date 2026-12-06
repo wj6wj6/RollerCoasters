@@ -235,8 +235,11 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     VkPipelineRasterizationStateCreateInfo raster{};
     raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     raster.polygonMode = VK_POLYGON_MODE_FILL;
-    raster.cullMode = VK_CULL_MODE_NONE; // OpenGL draws them without culling too
-    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    // OpenGL draws them without culling too, but for the sea life's
+    // creatures in a texture pack's pictures (OceanWorld::drawSeaLife)
+    raster.cullMode = setup.cullBack ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+    // OpenGL's counter-clockwise, in pictures upside down (PipelineSetup)
+    raster.frontFace = setup.cullBack ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.0f;
     // glPolygonOffset(slope, constant): each fragment's depth pushed back
     // by slope x how steeply the triangle faces away + constant x the

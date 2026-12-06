@@ -76,6 +76,12 @@ struct PipelineSetup
     // whatever is there and leaving the depth as it is
     bool depthTest = true;
     float biasConstant = 0.0f, biasSlope = 0.0f;
+    // glEnable(GL_CULL_FACE) with glCullFace(GL_BACK): the faces seen from
+    // behind left out (VulkanSeaLife's dressed creatures); off: both drawn.
+    // Front is what OpenGL sees counter-clockwise: the clip matrices keep
+    // OpenGL's y, which Vulkan's pictures have downward (mirrored, and
+    // turned back by the last pass), so there it is clockwise.
+    bool cullBack = false;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,

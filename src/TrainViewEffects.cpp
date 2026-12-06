@@ -62,7 +62,8 @@ class TrainViewScene : public SceneCallbacks
     {
         if (!shadowPass)
             setupFloor();
-        m_view->drawUnderwater(shadowPass);
+        // the reflection cuts away all that is under the water: no sea life
+        m_view->drawUnderwater(shadowPass, !reflection);
     }
 
   private:
@@ -187,10 +188,10 @@ float TrainView::animationTime() const
     return secondsSinceStart();
 }
 
-void TrainView::drawUnderwater(bool shadowPass)
+void TrainView::drawUnderwater(bool shadowPass, bool life)
 {
     PerfScope part(PerfStage::Ocean);
-    m_ocean.draw(shadowPass, secondsSinceStart());
+    m_ocean.draw(shadowPass, secondsSinceStart(), life);
 }
 
 void TrainView::drawLandWater()

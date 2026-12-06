@@ -1946,9 +1946,11 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         LightingFrame reflected = frame;
         reflected.clipBelowY = effects.waterLevel;
         lighting.begin(reflected);
+        scene.reflection = true;
         scene.drawGround();
         scene.drawUnderwater(false); // the islet sticks out of the water
         scene.drawObjects(false);
+        scene.reflection = false;
         lighting.end();
         glDisable(GL_STENCIL_TEST);
         glPopMatrix();

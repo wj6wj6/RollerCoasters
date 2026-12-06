@@ -463,9 +463,9 @@ std::string describe(const ImageStats &stats)
 }
 
 bool writePng(const std::string &path, const std::vector<unsigned char> &rgb, int width, int height,
-              std::string &error)
+              std::string &error, int channels)
 {
-    const size_t row = static_cast<size_t>(width) * 3;
+    const size_t row = static_cast<size_t>(width) * (channels == 4 ? 4 : 3);
     if (width <= 0 || height <= 0 || rgb.size() < row * static_cast<size_t>(height))
     {
         error = "no picture to write";
@@ -508,7 +508,8 @@ bool writePng(const std::string &path, const std::vector<unsigned char> &rgb, in
     std::vector<unsigned char> header;
     put32(header, static_cast<uint32_t>(width));
     put32(header, static_cast<uint32_t>(height));
-    header.insert(header.end(), {8, 2, 0, 0, 0}); // 8 bits, RGB, deflate, no filter, no interlace
+    // 8 bits, RGB (2) or RGBA (6), deflate, no filter, no interlace
+    header.insert(header.end(), {8, static_cast<unsigned char>(channels == 4 ? 6 : 2), 0, 0, 0});
     putChunk(png, "IHDR", header);
     putChunk(png, "IDAT", zlib);
     putChunk(png, "IEND", {});

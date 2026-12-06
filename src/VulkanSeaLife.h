@@ -11,13 +11,17 @@
                     instancing      some 2200 boxes, every one the same
                                     cube: the cube's 24 corners go onto the
                                     card once, and each box is one
-                                    "instance" of it, 100 bytes (its
-                                    matrix, its corners, its colour and
-                                    glow) read by the vertex shader from a
-                                    second vertex buffer that advances once
-                                    per instance, not once per vertex. All
-                                    of them are one vkCmdDrawIndexed with
-                                    instanceCount = the number of boxes.
+                                    "instance" of it, 132 bytes (its
+                                    matrix, its corners, its colour, glow
+                                    and net in its picture) read by the
+                                    vertex shader from a second vertex
+                                    buffer that advances once per
+                                    instance, not once per vertex. The
+                                    boxes of one picture are one
+                                    vkCmdDrawIndexed with instanceCount =
+                                    their number: one draw without a
+                                    texture pack, one more for each
+                                    creature it dresses (setPictures()).
                     a growing       the boxes move every frame, so each
                     buffer          frame in flight has its own instance
                                     buffer the processor writes (step 3's
@@ -26,13 +30,15 @@
                                     again, larger (its fence was waited
                                     for, so nothing reads it any more)
 
-                  OpenGL draws them in the scene and in the mirrored
-                  picture (where the water clips them away) but not into
-                  the shadow maps, and so does this.
+                  OpenGL draws them in the scene only: not into the
+                  shadow maps, nor into the mirrored picture (where the
+                  water would clip them away), and so does this.
 
-                  Use: start() after VulkanSun::start(); set() each frame
-                  with the seconds that move them; VulkanSea::setDrawers()
-                  after the sea floor's VulkanTerrain; stop() before
+                  Use: start() after VulkanSun::start(); setPictures()
+                  with the texture pack's (OceanWorld::lifePictures()),
+                  again when it changes; set() each frame with the
+                  seconds that move them; VulkanSea::setDrawers() after
+                  the sea floor's VulkanTerrain; stop() before
                   VulkanRenderer::stop().
 
 *************************************************************************/
@@ -58,36 +64,49 @@ class VulkanSeaLife : public VulkanSea::Drawer
     // The white picture, the layouts, the cube and the instance buffers.
     // Needs the sun (lit by it alone: the sea is never drawn without it).
     bool start(VulkanRenderer &renderer, VulkanSun &sun, std::string &error);
+    // The pictures the creatures wear, as OceanWorld::lifePictures() reads
+    // them from a texture pack (one for each, empty where it has none: that
+    // creature stays plain), onto the card. Waits for the card first.
+    bool setPictures(const std::vector<SeaCreatures::Picture> &pictures, std::string &error);
     // Where the sea life is in the next frame: OceanWorld::seaLife(seconds).
     void set(float seconds);
-    // The boxes, one draw, into one of the sea's pictures.
+    // The boxes, a draw for each picture, into one of the sea's pictures
+    // (none into the mirrored one).
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
-    // For the checks: the boxes the last picture drew, and the first error
-    // making a frame's instance buffer larger met (empty: none).
+    // For the checks: the boxes the last picture drew, its draws (one for
+    // each picture the boxes wear, one for the plain ones), and the first
+    // error making a frame's instance buffer larger met (empty: none).
     int boxesDrawn() const
     {
         return m_boxesDrawn;
+    }
+    int draws() const
+    {
+        return m_draws;
     }
     const std::string &error() const
     {
         return m_error;
     }
 
-    // seaLife.vert's per-instance input: one box, 100 bytes.
+    // seaLife.vert's per-instance input: one box, 132 bytes.
     struct Instance
     {
         float model[16]; // the box's own coordinates to the world's
         float lo[4];     // its corner, and w: how much it glows by itself
         float hi[4];     // the opposite corner (w unused)
+        float netU[4];   // OceanWorld::Box's net in its picture: across
+        float netV[4];   // and down
         unsigned char colour[4];
     };
     static Instance instance(const OceanWorld::Box &box);
 
   private:
     bool makeTexture(std::string &error);
+    void pointSet(VkDescriptorSet set, VkImageView view);
     bool makeLayouts(std::string &error);
     bool makeCube(std::string &error);
     bool makePipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
@@ -101,13 +120,20 @@ class VulkanSeaLife : public VulkanSea::Drawer
         void *mapped = nullptr;
         VkDescriptorSet set = VK_NULL_HANDLE; // set 0: this buffer
     };
+    // the boxes of one picture (-1: none), one draw
+    struct Run
+    {
+        int picture;
+        uint32_t first, count;
+    };
     struct InstanceBuffer
     {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         void *mapped = nullptr;
-        size_t capacity = 0; // boxes
-        uint32_t count = 0;  // the boxes written for this frame
+        size_t capacity = 0;   // boxes
+        uint32_t count = 0;    // the boxes written for this frame
+        std::vector<Run> runs; // ... picture by picture
     };
 
     VulkanRenderer *m_renderer = nullptr;
@@ -120,8 +146,14 @@ class VulkanSeaLife : public VulkanSea::Drawer
     VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
     VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
     VkDescriptorSet m_whiteSet = VK_NULL_HANDLE;
+    // the creatures' pictures (setPictures()) and a set for each (set 1),
+    // the white picture's where there is none
+    std::vector<SeaCreatures::Picture> m_pictures;
+    std::vector<VulkanResources::Image> m_pictureImages;
+    std::vector<VkDescriptorSet> m_pictureSets;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE; // into the sea's HDR pictures
+    VkPipeline m_dressed = VK_NULL_HANDLE;  // the same, faces seen from behind left out
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     InstanceBuffer m_instances[VulkanRenderer::kMaxFramesInFlight];
@@ -132,5 +164,6 @@ class VulkanSeaLife : public VulkanSea::Drawer
     float m_seconds = 0.0f;
     std::vector<OceanWorld::Box> m_boxes; // kept, so their memory is too
     int m_boxesDrawn = 0;
+    int m_draws = 0;
     std::string m_error;
 };

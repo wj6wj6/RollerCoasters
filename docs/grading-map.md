@@ -74,6 +74,7 @@
 | 項目 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
 | 材質包熱切換（方塊遊戲材質包 zip 或資料夾，拖進視窗即用） | ✅ | Esc →`World`→`Texture Pack` | `TexturePack.*`、[ADR 0005](adr/0005-texture-packs.md) |
+| 海裡的魚與海龜穿上材質包的圖（方塊遊戲的模型與 box UV） | ✅ | 套用材質包後坐 `Grand Tour` 經過海底 | `SeaCreatures.*`、`OceanWorld.cpp` `lifePictures()`、[ADR 0025](adr/0025-sea-life-in-texture-pack-pictures.md)；測試 `SeaCreaturesCheck`、`SeaParityCheck` |
 | 高度圖序列做成 3D 貼圖，三層動態疊加 | ✅ | `V` 切到 `Height Map` | `WaterSurface.*` |
 | 程式產生的方塊貼圖與陰影貼圖（projective shadow map） | ✅ | `--pack` 不給時的內建外觀；`Lighting`→`Shadows` | `PixelArt.*`、`LandTextures.*`、`AdvancedLighting.*` |
 
