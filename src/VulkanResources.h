@@ -63,6 +63,9 @@ struct PipelineSetup
     const uint32_t *fragmentCode = nullptr; // none: depth only (a shadow map)
     size_t fragmentBytes = 0;
     VkVertexInputBindingDescription binding{}; // the vertices, and what each holds
+    // Step 8c: a second buffer read once for each instance (binding 1,
+    // VK_VERTEX_INPUT_RATE_INSTANCE: VulkanSeaLife's boxes); stride 0: none
+    VkVertexInputBindingDescription instances{};
     std::vector<VkVertexInputAttributeDescription> attributes;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkFormat colorFormat = VK_FORMAT_UNDEFINED; // UNDEFINED: no colour (a shadow map)

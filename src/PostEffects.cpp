@@ -1329,9 +1329,17 @@ void PostEffects::buildWaterMesh()
     const std::vector<float> quads = SeaPlan::surfaceQuads(waterLevel);
     m_waterList = glGenLists(1);
     glNewList(m_waterList, GL_COMPILE);
-    glBegin(GL_QUADS);
-    for (size_t i = 0; i + 2 < quads.size(); i += 3)
-        glVertex3f(quads[i], quads[i + 1], quads[i + 2]);
+    // Each quad as two triangles, 0 1 3 and 1 2 3: the waves bend a quad
+    // and the split shows in its shape, and GL_QUADS leaves the split to the
+    // driver (Mesa's is this one, NVIDIA's the other diagonal: a faint grid
+    // over the sea seen from above). VulkanSea splits them the same way.
+    glBegin(GL_TRIANGLES);
+    for (size_t q = 0; q + 11 < quads.size(); q += 12)
+        for (int corner : {0, 1, 3, 1, 2, 3})
+        {
+            const float *v = &quads[q + static_cast<size_t>(corner) * 3];
+            glVertex3f(v[0], v[1], v[2]);
+        }
     glEnd();
     glEndList();
 }

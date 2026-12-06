@@ -1406,6 +1406,15 @@ const Member *Port::member(const std::string &name) const
     return nullptr;
 }
 
+std::string precise(std::string glsl)
+{
+    const std::string declaration = "vec3 p3 = fract(";
+    for (size_t at = glsl.find(declaration); at != std::string::npos;
+         at = glsl.find(declaration, at + 8 + declaration.size()))
+        glsl.insert(at, "precise ");
+    return glsl;
+}
+
 Port port(Program program)
 {
     std::vector<const char *> vertexParts, fragmentParts;
@@ -1448,6 +1457,8 @@ Port port(Program program)
         vertex = replaceWord(vertex, rename[0], rename[1]);
         fragment = replaceWord(fragment, rename[0], rename[1]);
     }
+    vertex = precise(vertex);
+    fragment = precise(fragment);
 
     // The block: OpenGL's matrices first (when the vertex shader uses
     // them), then the uniforms in the order they come.

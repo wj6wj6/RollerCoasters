@@ -22,6 +22,7 @@
 #include "LandWorld.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "SeaGlsl.h"
 #include "SkyHorizon.h"
 #include "SunLight.h"
 #include "Track.H"
@@ -487,13 +488,14 @@ void checkSunset(const CTrack &track)
     expect(rgb[0] > rgb[2], "... and orange at 18:00");
 }
 
-// sun.frag (read from the repository root) carries SkyHorizon.h's GLSL as it is.
+// sun.frag (read from the repository root) carries SkyHorizon.h's GLSL as it
+// is, its hash made precise as SeaGlsl::port() makes the sea's.
 void checkSkyHorizon()
 {
     std::ifstream file("src/shaders/sun.frag", std::ios::binary);
     std::stringstream text;
     text << file.rdbuf();
-    std::string frag = text.str(), sky = kSkyHorizonGlsl;
+    std::string frag = text.str(), sky = SeaGlsl::precise(kSkyHorizonGlsl);
     frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
     sky.erase(0, sky.find_first_not_of('\n'));
     std::printf("sun.frag: %zu bytes; SkyHorizon.h's GLSL: %zu bytes\n", frag.size(), sky.size());
