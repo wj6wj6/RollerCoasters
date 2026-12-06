@@ -528,6 +528,8 @@ struct VulkanRun
     // step 9a, in each shot: the bloom's passes, the god rays, the night glow's passes
     int bloomPasses[kShots] = {}, murkPasses[kShots] = {};
     bool godRays[kShots] = {};
+    int bloomOffPasses = -1; // ... and in a frame with Bloom off
+    bool bloomOffRays = true;
     std::string lifeError; // VulkanSeaLife::error()
 };
 
@@ -657,6 +659,27 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.particles = sea.particlesDrawn();
                     run.boxes = life.boxesDrawn();
                 }
+            }
+            // Bloom off (step 9a): one more frame of the 17:00 shot, no
+            // bloom passes and no god rays (the validation layer watches it)
+            if (ok)
+            {
+                sea.setBloom(false);
+                const Shot &s = kShotList[1];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain);
+                frame.waterLevel = level;
+                frame.hdr = true;
+                sun.set(frame, cam.eye);
+                sea.set(cam.projection, cam.view, level, frame.time);
+                ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(), {&sun, &sea});
+                run.bloomOffPasses = sea.bloomPasses();
+                run.bloomOffRays = sea.godRaysDrawn();
+                sea.setBloom(true);
             }
             run.sceneDraws = sea.sceneDraws();
             run.lifeError = life.error();
@@ -997,6 +1020,8 @@ int main(int argc, char **argv)
             bloom = bloom && run.bloomPasses[shot] == 1 + 2 * SeaPlan::kBloomBlurs;
         expect(bloom, "the bloom's seven passes were drawn in every shot");
         expect(run.godRays[1] && !run.godRays[5], "the god rays: towards the sun, not under water");
+        expect(run.bloomOffPasses == 0 && !run.bloomOffRays,
+               "with Bloom off, no bloom passes and no god rays");
         std::printf("the night glow: %d passes at 22:00, %d at 9:00\n", run.murkPasses[7],
                     run.murkPasses[0]);
         expect(run.murkPasses[7] == 1 + 2 * SeaPlan::kMurkBlurs && run.murkPasses[0] == 0,
