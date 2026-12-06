@@ -150,9 +150,9 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
     // the water went half as bright and then jumped to blue.
     const float *c = sky.lightColor;
     const float lum = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
-    // (from a little above sky.sunUp's -0.035, where the sun's light is
-    // all but out anyway (lum under 1e-3 below -0.02), so the tint starts
-    // from none at all)
+    // (from a little above sky.sunUp's -0.035, where what is left of the
+    // sun's light is a tiny fraction of noon's, so the tint starts from
+    // none at all)
     const float tinted = sky.sunDir[1] > -0.02f && lum > 1e-3f ? 1.0f : 0.0f;
     const float rise = fminf(fmaxf((sky.sunDir[1] + 0.02f) / 0.05f, 0.0f), 1.0f);
     const float tint = 0.5f * sky.dusk * tinted * rise * rise * (3.0f - 2.0f * rise);
