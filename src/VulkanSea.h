@@ -64,6 +64,14 @@
                   picture); then the fog over the scene with the shafts
                   added. Each a full screen pass with OpenGL's shader.
 
+                  Step 8e, the water on land (OpenGL's drawSurfaceWater):
+                  after the sea the scene copied again, then the drawers'
+                  ponds, streams and falls drawn with the sea's own shaders
+                  (a second copy of its uniforms, uIsland 1) from the
+                  blocks' packed vertices. The train's splash and the rain
+                  stir the wave equation's grid through addDrop
+                  (WaterWaves::Stir).
+
 *************************************************************************/
 #pragma once
 
@@ -101,6 +109,24 @@ class VulkanSea : public VulkanRenderer::Overlay
         // the drawer's to set): draws itself lit by the sun's data for
         // pass.pass. Returns the draw calls it made.
         virtual int recordScene(VkCommandBuffer commands, int frame, const ScenePass &pass) = 0;
+        // Step 8e: water on land (ponds, streams, falls) to draw as the sea
+        // is, after it. The sea copies the scene again only when a drawer
+        // has some.
+        virtual bool hasLandWater() const
+        {
+            return false;
+        }
+        // Inside the rendering into the scene's picture, the sea's land
+        // water pipeline and set bound (viewport and scissor set): binds
+        // its packed vertices (BlockMesh::PackedVertex) and the quads'
+        // indices, and draws the water `glClip` (OpenGL's, for Frustum)
+        // sees. Returns the draw calls it made.
+        virtual int recordLandWater(VkCommandBuffer commands, const float glClip[16])
+        {
+            (void)commands;
+            (void)glClip;
+            return 0;
+        }
 
       protected:
         ~Drawer() = default;
@@ -143,6 +169,13 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_waves.addDrop(drop);
     }
+    // How hard it rains, 0 to 1 (step 8e): the drops' rings on the sea and
+    // the water on land, and the fog over them, as OpenGL's
+    // useWaterProgram has it. (The streaks and the wet ground: step 9.)
+    void setRain(float rain)
+    {
+        m_rain = rain;
+    }
     // Where the bubbles rise from (x, y, z each: OceanWorld::bubbleSources);
     // before start(), which puts them on the card.
     void setBubbleSources(const std::vector<float> &sources)
@@ -177,6 +210,11 @@ class VulkanSea : public VulkanRenderer::Overlay
     int seaQuads() const
     {
         return m_seaQuads;
+    }
+    // the drawers' draw calls for the water on land (0: none to draw)
+    int landWaterDraws() const
+    {
+        return m_landWaterDraws;
     }
     // The camera is below the water (no reflection drawn; the specks, the
     // light shafts and the fog drawn instead: step 8d).
@@ -274,7 +312,9 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool makePictures(VkExtent2D extent, std::string &error);
     void dropPictures();
     void writeSets();             // every set's samplers: the pictures as they now are
-    void writeWaveSet(int frame); // ... the waves' in this frame's set for the sea
+    void writeWaveSet(int frame); // ... the waves' in this frame's sets for the sea
+    void writeWaveSet(const Program::Set &set);
+    bool makeLandWaterPipeline(std::string &error);
     bool makeMesh(float waterLevel, std::string &error);
     // the finer mesh for the height maps and the wave equation (OpenGL's
     // choice: by the model picked, even when its pictures are missing)
@@ -351,6 +391,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_prepared[VulkanRenderer::kMaxFramesInFlight] = {};
     int m_sceneDraws = 0;
     int m_seaQuads = 0;
+    int m_landWaterDraws = 0;
+    float m_rain = 0.0f;
+    // the water on land: the sea's shaders, the blocks' vertices (step 8e)
+    VkPipeline m_landWater = VK_NULL_HANDLE;
     int m_particlesDrawn = 0;
     int m_underwaterPasses = 0;
     bool m_firstScene = true; // no drawer has drawn yet this frame

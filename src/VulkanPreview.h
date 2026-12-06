@@ -46,11 +46,17 @@
                   floor" shows) and its life (VulkanSeaLife), seen
                   through the water and casting shadows.
 
+                  Step 8e: the island's ponds, streams and falls drawn as
+                  the sea is (VulkanSea after the sea); with the wave
+                  equation, the train's splash where it runs through the
+                  sea and the rain's drops (K, or Rain) stir its grid
+                  (WaterWaves::Stir, as TrainView::stirWater).
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
                   T the camera; R the ride; L the lighting; P the time; W
-                  the water; N the waves; B a stone. Esc goes
+                  the water; N the waves; B a stone; K the rain. Esc goes
                   back to OpenGL (in the same run); closing the window ends
                   the program.
 
@@ -99,6 +105,7 @@ struct Settings
     bool water = true;                     // World > Water: the sea (step 8a; W), needs `sun`
     WaveModel waves = WaveModel::Gerstner; // World > Waves (step 8b; N)
     bool seaFloor = true;                  // with the sea: the sea floor and its life (step 8c)
+    bool rain = false; // --rain on: its drops ring the sea and stir the wave equation (step 8e; K)
     // A stone dropped where the camera looks, in the first frame the sea
     // is drawn (the checks: the wave equation then has waves).
     bool stone = false;
@@ -156,6 +163,8 @@ struct Result
     std::string seaFloorError;    // why there is no sea floor (or life), if there is none
     int underwaterPasses = 0;     // step 8d: the full screen passes under the water, last frame
     int particlesDrawn = 0;       // ... and the specks and bubbles drawn as points
+    int landWaterDraws = 0;       // step 8e: the draws for the water on land, last frame
+    int drops = 0;                // ... the train's splash and the rain's drops, the whole run
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

@@ -20,6 +20,7 @@
 #include "VulkanSeaLife.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
+#include "WaterWaves.h"
 #include "WorldShape.h"
 
 #define GLFW_INCLUDE_NONE
@@ -96,8 +97,13 @@ struct Window
     bool water = true;                     // W: World > Water, the sea (with Lighting: Sun)
     WaveModel waves = WaveModel::Gerstner; // N: World > Waves
     bool stone = false;                    // B: a stone, next frame
-    double mouseX = -1.0, mouseY = -1.0;   // in pixels; negative: not over the window
-    float hour = 6.0f;                     // the time of day now
+    bool rain = false;                     // K: it rains (Settings::rain)
+    float rainNow = 0.0f;  // how hard: sets in over 2 seconds of the run's clock, as TrainView's
+    float rainAt = -1.0f;  // ... the clock then (negative: not yet)
+    WaterWaves::Stir stir; // the train's splash and the rain, into the wave equation
+    int drops = 0;         // ... so far
+    double mouseX = -1.0, mouseY = -1.0; // in pixels; negative: not over the window
+    float hour = 6.0f;                   // the time of day now
     bool changed = false; // a setting changed: the renderer takes it before the next frame
     // The numbers the title and the screen show, every kTitleSeconds.
     std::vector<std::string> stats;
@@ -165,6 +171,9 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
         return;
     case GLFW_KEY_B:
         window.stone = true;
+        return;
+    case GLFW_KEY_K:
+        window.rain = !window.rain;
         return;
     default:
         return;
@@ -235,7 +244,7 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
 
     const int w = 150, h = 20, gap = 4;
     const int left = gui.width() / 2 - w - gap / 2, right = gui.width() / 2 + gap / 2;
-    const int top = gui.height() - 6 * (h + gap) - 4;
+    const int top = gui.height() - 7 * (h + gap) - 4;
     const std::vector<std::string> inFlight = {"1", "2", "3"};
     int inFlightIndex = window.framesInFlight - 1;
     if (gui.cycle({left, top, w, h}, "Frames in Flight", inFlight, inFlightIndex))
@@ -263,8 +272,7 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
         window.sunLit = lit == 1;
     gui.toggle({right, top + 3 * (h + gap), w, h}, "Time Passes", window.timePasses);
     gui.toggle({left, top + 4 * (h + gap), w, h}, "Water", window.water);
-    if (gui.button({right, top + 4 * (h + gap), w, h}, "Back to OpenGL"))
-        window.escape = true;
+    gui.toggle({right, top + 4 * (h + gap), w, h}, "Rain", window.rain);
     std::vector<std::string> waves;
     for (int i = 0; i < WaterWaves::kModels; ++i)
         waves.push_back(WaterWaves::name(WaterWaves::fromIndex(i)));
@@ -277,6 +285,9 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
         window.stone = true;
         window.mouseX = window.mouseY = -1.0;
     }
+    // (bottom right, where the checks look for it)
+    if (gui.button({right, top + 6 * (h + gap), w, h}, "Back to OpenGL"))
+        window.escape = true;
 }
 
 // B: a stone where the mouse (in pixels) meets the sea, or in the middle of
@@ -529,6 +540,7 @@ Result run(const Settings &settings)
     // sea after it, as it is lit by it (and without it there is none).
     window.water = settings.water;
     window.waves = settings.waves;
+    window.rain = settings.rain;
     window.stone = settings.stone;
     auto startSun = [&]() {
         std::string error;
@@ -730,6 +742,30 @@ Result run(const Settings &settings)
                     ? static_cast<float>(static_cast<double>(window.renderer.info().frames) *
                                          settings.frameSeconds)
                     : static_cast<float>(now - start);
+            // Step 8e: the rain sets in and stops over 2 seconds
+            // (TrainView::fillLightingFrame), on the run's clock (the checks'
+            // fixed one too); with the wave equation, the train where it
+            // runs through the sea and the rain's drops round the camera
+            // stir its grid (TrainView::stirWater).
+            const float rainDt =
+                window.rainAt < 0.0f ? 0.0f : std::clamp(runSeconds - window.rainAt, 0.0f, 0.5f);
+            window.rainAt = runSeconds;
+            window.rainNow =
+                std::clamp(window.rainNow + (window.rain ? rainDt : -rainDt) / 2.0f, 0.0f, 1.0f);
+            window.sea.setRain(window.rainNow);
+            if (sea)
+            {
+                std::vector<float> vehicles;
+                if (riding && window.waves == WaveModel::Equation)
+                    TrainModel::vehiclePositions(window.track, kRideSpline, vehicles);
+                const float camera[2] = {eye[0], eye[2]};
+                std::vector<WaterWaves::Drop> drops;
+                window.stir.update(runSeconds, window.waves, vehicles, OceanWorld::waterLevel(),
+                                   window.rainNow, camera, drops);
+                for (const WaterWaves::Drop &drop : drops)
+                    window.sea.addDrop(drop);
+                window.drops += static_cast<int>(drops.size());
+            }
             if (window.sun.on())
                 window.sun.set(
                     sunFrame(window, settings.island, riding, sea, runSeconds, eye, look), eye);
@@ -796,6 +832,8 @@ Result run(const Settings &settings)
             result.seaLifeBoxes = under ? window.life.boxesDrawn() : 0;
             result.underwaterPasses = sea ? window.sea.underwaterPasses() : 0;
             result.particlesDrawn = sea ? window.sea.particlesDrawn() : 0;
+            result.landWaterDraws = sea ? window.sea.landWaterDraws() : 0;
+            result.drops = window.drops;
             result.seaFloorError =
                 !window.seaFloorError.empty() ? window.seaFloorError : window.life.error();
             const VulkanRenderer::Info &frame = window.renderer.info();
@@ -926,6 +964,15 @@ Result run(const Settings &settings)
                                     : !window.seaFloorStatus.empty() ? window.seaFloorStatus
                                                                      : std::string(floorLine));
                 }
+                // step 8e: the water on land
+                if (sea)
+                {
+                    char landLine[96];
+                    std::snprintf(landLine, sizeof(landLine), "water on land: %d draws%s",
+                                  window.sea.landWaterDraws(),
+                                  window.rainNow > 0.0f ? ", raining" : "");
+                    stats.push_back(landLine);
+                }
                 // step 8b: the waves, and how the wave equation is going
                 if (sea)
                 {
@@ -935,8 +982,8 @@ Result run(const Settings &settings)
                     else if (window.waves == WaveModel::Equation)
                         std::snprintf(line[8], sizeof(line[8]),
                                       "waves: Wave Equation, %d steps, %d compute passes in the "
-                                      "last frame (B drops a stone)",
-                                      waves.stepsTaken(), waves.dispatches());
+                                      "last frame, %d drops (B a stone, K rain)",
+                                      waves.stepsTaken(), waves.dispatches(), window.drops);
                     else if (window.waves == WaveModel::HeightMap)
                     {
                         // the file's name (the whole path runs off the screen)
