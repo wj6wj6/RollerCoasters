@@ -265,9 +265,7 @@ void main()
     vec3 L = normalize(uLightDir);
     vec3 lr = refractedLightDir(L);
     const int steps = 40;
-    // (the sun's shafts are gone past 130, farFade below; only the
-    // headlight's cone reaches further)
-    float maxDist = min(wdist, uHeadOn != 0 ? 145.0 : 130.0);
+    float maxDist = min(wdist, 145.0);
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 shafts = vec3(0.0);
@@ -288,9 +286,11 @@ void main()
         float beam = shaftFromMap(s, depth);
         beam = beam * beam / (1.0 + 0.12 * beam * beam);
         float surfaceFade = smoothstep(0.0, 3.0, depth);
-        // (the shafts far off fade out sooner than the water's own haze: summed
-        // over a long view along the shallows they turned into a milky band)
-        float farFade = exp(-t * 0.02) * (1.0 - smoothstep(75.0, 130.0, t));
+        // (they reach as far as the water's own haze, so a beam running up
+        // to the surface far ahead still shows; cut short at 130 they were
+        // all but gone from a still picture, and the roll-off below keeps a
+        // long view along the shallows from summing into a milky band)
+        float farFade = exp(-t * 0.011) * (1.0 - smoothstep(95.0, 145.0, t));
         shafts += sunAt(p) * beam * surfaceFade * farFade * sunThroughWater(depth, L) *
                   exp(-kFogExtinction * t) * dt;
         if (uHeadOn != 0) {
@@ -303,12 +303,15 @@ void main()
         }
     }
     // Forward-peaked Henyey-Greenstein scattering, strongest towards the sun and surface.
+    // (peaked enough that the beams stand out looking up towards the sun while
+    // the water to the side stays clear: flatter, at g 0.5, the same light was
+    // spread sideways as haze and the beams hardly showed)
     float cosTheta = dot(V, lr);
-    float g = 0.5;
+    float g = 0.58;
     float hg = (1.0 - g * g) / (4.0 * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 0.05), 1.5));
     float upBias = 0.68 + 0.48 * smoothstep(-0.25, 0.55, V.y);
-    float phase = (0.2 + 0.8 * hg) * upBias;
-    shafts *= uLightColor * phase * 0.024;
+    float phase = (0.16 + 0.84 * hg) * upBias;
+    shafts *= uLightColor * phase * 0.028;
     // (with the camera inside one of the bright bundles every ray sums
     // beams the whole way, and the view went milky white for seconds at a
     // time: past 0.12 the sum rolls off, towards about 0.17 at most, so the
