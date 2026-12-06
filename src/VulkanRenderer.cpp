@@ -334,6 +334,7 @@ bool VulkanRenderer::makeDevice(std::string &error)
     VkPhysicalDeviceFeatures has{};
     vkGetPhysicalDeviceFeatures(m_gpu, &has);
     features.features.largePoints = has.largePoints;
+    m_largePoints = has.largePoints == VK_TRUE;
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queue{};

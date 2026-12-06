@@ -191,8 +191,12 @@ void VulkanSea::fillUnderwater(int frame)
         b.floats("uCamPos", m_eye, 3);
         b.number("uTime", m_time);
         b.number("uBox", 36.0f);
+        // Without largePoints a shader may only write a point size of 1:
+        // a scale of 0 makes particles.vert's clamp(..., 1.0, 24.0) give 1.
         b.number("uPointScale",
-                 SeaPlan::pointScale(m_projection, static_cast<int>(m_scene.extent.height)));
+                 m_renderer->largePoints()
+                     ? SeaPlan::pointScale(m_projection, static_cast<int>(m_scene.extent.height))
+                     : 0.0f);
         b.number("uWaterLevel", m_waterLevel);
         b.integer("uMode", copy);
         b.floats("uColor", colours[copy], 3);
