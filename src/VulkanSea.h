@@ -169,13 +169,6 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_waves.addDrop(drop);
     }
-    // How hard it rains, 0 to 1 (step 8e): the drops' rings on the sea and
-    // the water on land, and the fog over them, as OpenGL's
-    // useWaterProgram has it. (The streaks and the wet ground: step 9.)
-    void setRain(float rain)
-    {
-        m_rain = rain;
-    }
     // Where the bubbles rise from (x, y, z each: OceanWorld::bubbleSources);
     // before start(), which puts them on the card.
     void setBubbleSources(const std::vector<float> &sources)
@@ -392,7 +385,6 @@ class VulkanSea : public VulkanRenderer::Overlay
     int m_sceneDraws = 0;
     int m_seaQuads = 0;
     int m_landWaterDraws = 0;
-    float m_rain = 0.0f;
     // the water on land: the sea's shaders, the blocks' vertices (step 8e)
     VkPipeline m_landWater = VK_NULL_HANDLE;
     int m_particlesDrawn = 0;

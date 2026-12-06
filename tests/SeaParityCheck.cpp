@@ -83,12 +83,14 @@ struct Shot
     float hour;
     WaveModel waves;
     int camera;
+    float rain = 0.0f; // LightingFrame::rain (step 8e: the pond's shot, in the rain)
 };
 const int kShots = 7;
-const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},  {17.0f, WaveModel::Gerstner, 0},
-                                {9.0f, WaveModel::HeightMap, 0}, {9.0f, WaveModel::Equation, 0},
-                                {11.0f, WaveModel::Gerstner, 1}, {11.0f, WaveModel::Gerstner, 2},
-                                {15.0f, WaveModel::Gerstner, 3}};
+const Shot kShotList[kShots] = {
+    {9.0f, WaveModel::Gerstner, 0},       {17.0f, WaveModel::Gerstner, 0},
+    {9.0f, WaveModel::HeightMap, 0},      {9.0f, WaveModel::Equation, 0},
+    {11.0f, WaveModel::Gerstner, 1},      {11.0f, WaveModel::Gerstner, 2},
+    {15.0f, WaveModel::Gerstner, 3, 1.0f}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -103,7 +105,7 @@ std::string shotName(const Shot &shot)
                   WaterWaves::name(shot.waves),
                   shot.camera == 1   ? ", the fish"
                   : shot.camera == 2 ? ", under the water"
-                  : shot.camera == 3 ? ", the pond"
+                  : shot.camera == 3 ? ", the pond in the rain"
                                      : "");
     return name;
 }
@@ -168,10 +170,12 @@ Camera camera(int which)
 
 // The sun's frame as TrainView fills it, with what step 8a leaves for
 // later off (rain, wetness, the headlight).
-LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSeconds)
+LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSeconds,
+                            float rain = 0.0f)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
+    frame.rain = rain; // (the ground stays dry: wetness 0)
     frame.shadows = true;
     frame.headlight = false;
     frame.time = seconds;
@@ -483,9 +487,10 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glMatrixMode(GL_MODELVIEW);
                 glLoadMatrixf(cam.view);
                 glEnable(GL_DEPTH_TEST);
-                renderAdvancedFrame(lighting, effects,
-                                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds),
-                                    toggles, kWidth, kHeight, scene);
+                renderAdvancedFrame(
+                    lighting, effects,
+                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain), toggles,
+                    kWidth, kHeight, scene);
             }
             shots[shot] = readBack();
             if (run)
@@ -614,7 +619,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                             sea.addDrop(WaterWaves::stone(stone[0], stone[1]));
                     // as renderAdvancedFrame() fills the frame with Water on
                     LightingFrame frame =
-                        lightingFrame(track, s.hour, equation ? runTime(f) : kSeconds);
+                        lightingFrame(track, s.hour, equation ? runTime(f) : kSeconds, s.rain);
                     frame.waterLevel = level;
                     frame.cameraUnderwater = cam.eye[1] < level;
                     frame.hdr = true;

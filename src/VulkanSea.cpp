@@ -784,6 +784,10 @@ void VulkanSea::fillUniforms(int frame)
 {
     const SunLight::Plan &plan = m_sun->plan();
     const SkyState &sky = plan.sky;
+    // How hard it rains (step 8e): the sun's frame's (LightingFrame::rain,
+    // which greys the sky as SunLight::plan has it), for the drops' rings
+    // on the water and the haze over it, as useWaterProgram takes it
+    const float rain = sky.overcast;
     float sunColour[3];
     SeaPlan::sunColour(sky, sunColour);
 
@@ -858,11 +862,11 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uNight", sky.night);
         b.number("uOvercast", sky.overcast);
         b.number("uWaterLevel", m_waterLevel);
-        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], m_rain));
+        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
         b.integer("uSsrOn", 1);
-        b.number("uRain", m_rain);
+        b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
         const Block land{m_water.port, m_water.sets[static_cast<size_t>(frame * 2 + 1)].mapped,

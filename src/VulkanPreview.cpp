@@ -393,6 +393,10 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     frame.shadows = true;
     frame.headlight = false;
     frame.time = seconds;
+    // step 8e: the rain greys the sky, the light and the haze (SunLight::
+    // plan), and the sea takes it from there; the streaks and the wet
+    // ground are step 9's
+    frame.rain = window.rainNow;
     // What casts a shadow now: the island once it is on the card, the
     // track and the train while they are shown (R).
     const bool islandIn = island && window.terrain.uploaded();
@@ -752,7 +756,6 @@ Result run(const Settings &settings)
             window.rainAt = runSeconds;
             window.rainNow =
                 std::clamp(window.rainNow + (window.rain ? rainDt : -rainDt) / 2.0f, 0.0f, 1.0f);
-            window.sea.setRain(window.rainNow);
             if (sea)
             {
                 std::vector<float> vehicles;
