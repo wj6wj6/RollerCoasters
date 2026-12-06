@@ -58,10 +58,11 @@ float skyIgn(vec2 pos)
 // works out sin of a large x (the clouds near the horizon reach x ~ 10^6);
 // NVIDIA's Vulkan drew them as faceted blocks where its OpenGL did not.
 // Products and fract() come out the same everywhere (Dave Hoskins' hash
-// without sine, as SeaGlsl's hash2).
+// without sine, as SeaGlsl's hash2), once p3 is `precise` in the
+// Vulkan shaders (SeaGlsl::precise()).
 float skyHash2(vec2 p)
 {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
@@ -691,7 +692,11 @@ vec3 refractedLightDir(vec3 lightDir)
 
 float opticsHash12(vec2 p)
 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    // no sin(): see SkyHorizon.h's skyHash2 (NVIDIA works sin of a large
+    // x out differently, and the sea floor's caustics reach x ~ 10^5)
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 
 float opticsValueNoise(vec2 p)
@@ -965,7 +970,11 @@ float shadowAt(vec3 p, vec3 n, vec3 l, float blur)
 // A smooth value noise in 0..1, for the water running down wet walls.
 float hash12(vec2 p)
 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    // no sin(): see SkyHorizon.h's skyHash2 (NVIDIA works sin of a large
+    // x out differently, and the sea floor's caustics reach x ~ 10^5)
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 float valueNoise(vec2 p)
 {
@@ -1167,7 +1176,19 @@ void main()
     color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.7, 0.98, 1.12),
                 0.4 * trainUnder);
     color += albedo * sun.blockLight.rgb * max(extra.z, 0.0) * spill; // crystals, sea lanterns
-    color += albedo * max(extra.x, 0.0) * 3.2 * own;                  // what glows by itself
+    // Step 8c: a sea pickle's light (the sea floor bakes it as minus
+    // extra.z), as AdvancedLighting lights it: bright at its foot, gone a
+    // few blocks away, a cool white turning to the sea's blue-green, only
+    // once it is dark in the open, in caves at any hour.
+    float pickle = max(-extra.z, 0.0);
+    if (pickle > 0.0)
+    {
+        float pickleLight = pickle * sqrt(pickle) * 2.4;
+        pickleLight /= 1.0 + 0.35 * pickleLight;
+        color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
+                 pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - night) * extra.w);
+    }
+    color += albedo * max(extra.x, 0.0) * 3.2 * own; // what glows by itself
 
     if (sun.scene.y > 0.5)
     {

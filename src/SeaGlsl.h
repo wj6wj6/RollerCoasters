@@ -92,6 +92,13 @@ struct Port
 
 // The program's parts in the order PostEffects pastes them, made over.
 Port port(Program program);
+// The hashes' working values made `precise` (GLSL 4.50; 1.20 has no word
+// for it): NVIDIA's Vulkan otherwise fuses their multiplies and adds into
+// FMAs where OpenGL and AMD round each step, (p3.x + p3.y) * p3.z reaches
+// ~10^4, and one last bit now and then flips fract() from 0.999 to 0.001 in
+// a cell (the foam's lace, warped by its own noise, tore into shifted
+// bands across the near sea). port() does this; sun.frag's copies too.
+std::string precise(std::string glsl);
 
 // The shader files: where each lies (from the repository's root) and what
 // it holds, for SeaParityCheck to compare and --write-shaders to write.

@@ -61,13 +61,13 @@ layout(location = 0) out vec4 glFragColor;
 
 float hash2(vec2 p)
 {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
 float hash3(vec3 p)
 {
-    vec3 p3 = fract(p * 0.1031);
+    precise vec3 p3 = fract(p * 0.1031);
     p3 += dot(p3, p3.zyx + 31.32);
     return fract((p3.x + p3.y) * p3.z);
 }
@@ -491,10 +491,11 @@ float skyIgn(vec2 pos)
 // works out sin of a large x (the clouds near the horizon reach x ~ 10^6);
 // NVIDIA's Vulkan drew them as faceted blocks where its OpenGL did not.
 // Products and fract() come out the same everywhere (Dave Hoskins' hash
-// without sine, as SeaGlsl's hash2).
+// without sine, as SeaGlsl's hash2), once p3 is `precise` in the
+// Vulkan shaders (SeaGlsl::precise()).
 float skyHash2(vec2 p)
 {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }

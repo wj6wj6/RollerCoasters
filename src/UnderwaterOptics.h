@@ -307,7 +307,11 @@ vec3 refractedLightDir(vec3 lightDir)
 
 float opticsHash12(vec2 p)
 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    // no sin(): see SkyHorizon.h's skyHash2 (NVIDIA works sin of a large
+    // x out differently, and the sea floor's caustics reach x ~ 10^5)
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 
 float opticsValueNoise(vec2 p)

@@ -167,6 +167,19 @@ inline void rotate(float m[16], float degrees, float x, float y, float z)
     multiply(m, r, m);
 }
 
+// m = m x (x, y, z)'s scaling, as glScalef does to the matrix on top of the
+// stack: each of the first three columns times its factor. Step 8c: the sea
+// life's boxes are sized with it.
+inline void scale(float m[16], float x, float y, float z)
+{
+    for (int row = 0; row < 4; ++row)
+    {
+        m[row] *= x;
+        m[4 + row] *= y;
+        m[8 + row] *= z;
+    }
+}
+
 // A camera at `eye` looking at `center`, with `up` showing which way is up;
 // gluLookAt's matrix. Its rows are the camera's own axes (side, up, back), so
 // it turns the world round the camera, after moving the camera to the origin.

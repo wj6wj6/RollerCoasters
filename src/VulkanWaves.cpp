@@ -60,32 +60,6 @@ void memoryBarrier(VkCommandBuffer commands, VkPipelineStageFlags2 srcStage,
     vkCmdPipelineBarrier2(commands, &dependency);
 }
 
-// Levels base .. base + count - 1 of a colour image from one layout to
-// another (the mip chain is made one level at a time).
-void levelBarrier(VkCommandBuffer commands, VkImage image, uint32_t base, uint32_t count,
-                  VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 srcStage,
-                  VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage,
-                  VkAccessFlags2 dstAccess)
-{
-    VkImageMemoryBarrier2 b{};
-    b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-    b.srcStageMask = srcStage;
-    b.srcAccessMask = srcAccess;
-    b.dstStageMask = dstStage;
-    b.dstAccessMask = dstAccess;
-    b.oldLayout = from;
-    b.newLayout = to;
-    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image = image;
-    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, base, count, 0, 1};
-    VkDependencyInfo dependency{};
-    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &b;
-    vkCmdPipelineBarrier2(commands, &dependency);
-}
-
 // The sea's shaders read the pictures in its vertex and fragment shaders.
 const VkPipelineStageFlags2 kSeaStages =
     VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
@@ -248,14 +222,14 @@ bool VulkanWaves::makeHeights(std::string &error)
         const VkImage image = m_heights.image;
         ok = m_renderer->runNow(
             [&](VkCommandBuffer commands) {
-                levelBarrier(commands, image, 0, levelCount, VK_IMAGE_LAYOUT_UNDEFINED,
+                imageBarrier(commands, image, levelCount, VK_IMAGE_LAYOUT_UNDEFINED,
                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
                              VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
                 vkCmdCopyBufferToImage(commands, staging, image,
                                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, levelCount,
                                        regions.data());
                 // read by the sea's shaders from now on
-                levelBarrier(commands, image, 0, levelCount, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                imageBarrier(commands, image, levelCount, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
                              VK_ACCESS_2_TRANSFER_WRITE_BIT, kSeaStages,
                              VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);

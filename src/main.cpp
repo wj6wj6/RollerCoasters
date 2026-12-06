@@ -163,6 +163,7 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
 {
     settings.resize = false;
     settings.island = false;
+    settings.seaFloor = false; // the sea alone
     settings.frames = 30;
     settings.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
     std::string detail;
@@ -258,6 +259,17 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                                    std::to_string(run.seaDraws) +
                                                    " draws into its reflection and scene (HDR)"
                                              : std::string("not drawn (it needs the sun)")});
+        // step 8c: with the sea, the sea floor (a second VulkanTerrain) and
+        // its life (VulkanSeaLife), drawn into the sea's pictures
+        if (drew && run.seaDrawn)
+            checks.push_back(
+                {"vulkan sea floor",
+                 run.seaFloorError.empty() && run.seaFloorChunks > 0 && run.seaLifeBoxes > 0,
+                 !run.seaFloorError.empty()
+                     ? run.seaFloorError
+                     : std::to_string(run.seaFloorChunks) + " chunks in " +
+                           std::to_string(run.seaFloorDraws) + " draws; sea life " +
+                           std::to_string(run.seaLifeBoxes) + " boxes in one instanced draw"});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew && run.seaDrawn)

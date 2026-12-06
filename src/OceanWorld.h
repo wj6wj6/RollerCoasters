@@ -82,6 +82,44 @@ class OceanWorld
     // blocks, for the shadow map. time (seconds) moves the fish.
     void draw(bool shadowPass, float time);
 
+    // Step 8c of the move to Vulkan (docs/adr/0022): what draw() draws, as
+    // data without OpenGL, for VulkanTerrain and VulkanSeaLife. OpenGL
+    // draws from the same data.
+    //
+    // The sea floor's chunks as packed meshes, a range's texture being its
+    // number in pictures(); the first is the sea bed beyond the grid (the
+    // box round it is its own). Like prepare(): the first call starts the
+    // build on its thread; true once it is built and every chunk handed
+    // over. Use one OceanWorld either for this or for drawing, not both.
+    bool takePacked(std::vector<BlockMesh::PackedChunk> &chunks);
+
+    // The picture of each texture number: the texture pack's where it has
+    // one (setTexturePack), else the built-in one; a blank one for the
+    // numbers nothing is drawn with (used false). repeat: it wraps down
+    // as well as across (the kelp and the sand).
+    struct Picture
+    {
+        std::vector<unsigned char> pixels; // PixelArt's square RGBA
+        bool repeat = false;
+        bool used = true;
+    };
+    std::vector<Picture> pictures() const;
+
+    // The sea life at `time` (seconds): every fish, shark, turtle, ray, the
+    // whale and the jellyfish, each a few boxes. A box is the corners lo and
+    // hi in its own coordinates, which `model` takes to the world's (column
+    // major, as glMultMatrixf), with no picture: one colour, and how much
+    // it glows by itself (the jellyfish). Its faces face out, each with its
+    // own normal, in fishBox()'s order.
+    struct Box
+    {
+        float model[16];
+        float lo[3], hi[3];
+        unsigned char colour[3];
+        float glow;
+    };
+    static void seaLife(float time, std::vector<Box> &out);
+
     // Swaps the sea floor's textures for a texture pack's, where it has
     // them (nullptr: all built in). Takes effect at the next draw().
     void setTexturePack(std::shared_ptr<const TexturePack::Pack> pack);
@@ -131,6 +169,9 @@ class OceanWorld
 
   private:
     void drawSeaLife(float time);
+    // The finished build's meshes, packed: each chunk's, the sea bed's
+    // beyond the grid first (takePacked, prepare).
+    void packBuild(std::vector<BlockMesh::PackedChunk> &chunks);
 
     std::vector<unsigned char> m_solid; // per block of the grid: 1 where it is solid
     bool m_built;
@@ -143,6 +184,7 @@ class OceanWorld
     BlockMesh::Mesh m_far;                          // the sea bed beyond the grid, always drawn
     BlockMesh::Arena m_arena;                       // their vertices, in one buffer once built
     std::vector<const BlockMesh::Mesh *> m_visible; // what a pass draws
+    std::vector<Box> m_life;                        // drawSeaLife's, kept with its memory
     std::vector<unsigned int> m_textures;
     std::shared_ptr<const TexturePack::Pack> m_pack;
     bool m_texturesStale = false;
