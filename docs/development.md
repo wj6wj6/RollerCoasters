@@ -50,7 +50,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
-repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的每個 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標清單裡（Linux 建置自動收集，抓不到漏列）；每個 `tests/*.cpp` 在 `tests/Checks.cmake` 有一行 `check()`、寫在下方「測試範圍」；每個 `src/` 模組在功能地圖的對照表有一列；`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或 `TODO` 註解；Markdown（內附函式庫除外）沒有超過 800 字的單行，表格每一格不超過 300 字（格子寫現在負責什麼，演進放在 ADR 與提交訊息）。名稱都整個比對，註解或較長的名稱不算數。再犯同一種錯時，優先加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -97,53 +97,49 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 
 ## 測試範圍
 
-- `WaterWavesCheck`：海面波浪模式（`WaterWaves`）：模式輪替、atlas 切成影格與三軸重複的三線性取樣（與 GL 一致）、repo 內高度圖的影格數、無縫與循環、三層疊加後的波高與平均；波動方程網格的穩定條件、石頭只壓下落點、波前以約 c 的速度擴散且是圓的、漣漪會衰減且長時間不發散、網格跟著鏡頭整格移動時漣漪留在世界原處、跳太遠時清空；列車衝入／衝出海面、貼水面尾流、停著或在深水不擾動、瞬移不算；雨滴數量與範圍；視線與海面的交點。在 repo 根目錄執行（讀 `assets/heightmaps/waves.png`）。
-- `GestureMotionCheck`：正式 `platform::` event loop／timer（`PlatformLoop.cpp`）與 `ArcBallCam`，以 `InputEvent` 送入事件，涵蓋手勢平滑度、總旋轉量、重設、水平線、縮放、俯仰限制、觸控板細小位移立即套用、空白處拖曳旋轉、旋轉與縮放同時作用及拖曳中縮放。
-- `CameraMatrixCheck`：相機矩陣（`src/MatrixMath.h`，Vulkan 搬遷步驟 1）以「點落在哪裡」檢查而不是比對公式：perspective 的近、遠平面是深度 -1、1，視野上下緣是 y ±1、寬是高的 aspect 倍、w 是前方距離；lookAt 把眼睛放到原點、看的點放到正前方（-z）、上仍是上、斜的 up 會被扶正、三軸互相垂直且長度 1；ortho 的盒子角落是 -1..1、遠近不縮放、遠平面在相機後方時深度反過來（Top 視角）；rotationX、translation 與 glRotatef、glTranslatef 相同，`multiply(a, b)` 先做 b；Vulkan 形式 y 翻轉、深度 0..1。正式的 World（`ArcBallCam`）相機：環繞中心在正前方相機距離處、在畫面中央、view 只旋轉不縮放；Fly（`FlyCam`）相機：眼睛在原點、面向的方向在正前方、天空朝上、視野到畫面上緣。
-- `FlyCamCheck`：正式 `platform::` event loop／timer 與 `FlyCam`，以 `InputEvent` 送入事件，涵蓋由 World 視圖矩陣接續、視角差補償、WASD／空白鍵／Shift／QE 依實際時間移動與放開即停、Ctrl 加速、方向鍵轉向與俯仰限制、拖曳看、滑鼠看、滾輪調速、觸控板捲動／捏合／平移、速度按鍵與失去焦點時停止、地面（含 `setGround()` 降低與升高後不跳動）與場景範圍限制、視野設定與上下限，以及 `lookAt()` 走短邊平滑轉向且使用者轉頭時立即讓出。
-- `WaterFlowCheck`：水流規則（`src/WaterFlow.*`）：平地擴散 7 格、方向權重（999、落差在鄰格下方為 0、4 格內最短路徑）、只往最近落差流、超出 4 格時平均擴散、繞牆搜尋、落地後從水位 1 重新擴散、大海吸收。
-- `FrustumCheck`：分塊剔除用的視錐判斷（`src/Frustum.*`）：透視視角前方的盒子看得到，後方、遠平面外、側邊外的看不到，跨過邊界的仍算看得到；正交（陰影 pass）視角移動後跟著移動。
-- `ChaseRigCheck`：`Chase` 相機取景（`src/ChaseRig.*`）：不同列車長度、乘客高度與視野下，最後一位乘客的頭在畫面下半約一半處、列車前端在畫面內；列車越長退得越遠、乘客越高架得越高；有天花板時相機不高於天花板、不比下限更近，天花板比乘客頭高一格半以上時頭仍在畫面中線以下；平滑跟隨朝目標前進且不超過；以每秒 60 幀、每秒 20、60、150、300 單位（慢速到 Speed 10）各模擬一次穿過隧道與低懸崖：鏡頭每幀移動不超過 0.14、速度每幀變化不超過 0.02（不跳動、不頓一下）、抵達頂下時已經降好、不進岩壁、不比乘客身高 1.5 倍更近、出來後回到原本高度；繞列車轉動時不轉不動、往右拖視線往右、與轉軸距離不變、可繞到正前方往回看、視線傾斜停在 80 度。
-- `MobsCheck`：島上動物的模型與皮膚（`src/Mobs.*`）：羊、豬、牛每個方塊的每一面都落在內建皮膚有上色的位置（材質包同樣配置的皮膚因此也對得上），站立方塊的大小與貼圖配置一致，各有四條腿；只接受方塊遊戲的皮膚尺寸（64 x 32 的倍數，或 64 x 64 配置）。
-- `LandRideClearanceCheck`：三種 spline 下島上的方塊與植物不碰到列車，軌道左右 6、下方 6 到上方 10 單位內沒有水。
-- `HeadLookCheck`：Train 視角轉頭（`src/Utilities/HeadLook.*`）：起始看正前方、yaw 正值往右、pitch 停在上下限、yaw 跨過 ±180 度回繞、可轉到正後方，視線上方始終與視線垂直且朝上。
-- `GuiCheck`：方塊遊戲風介面（`src/Ui/*`）不需 OpenGL：像素字型的寬度、下伸與未知字元、atlas 內容與配置、自動 GUI 縮放，以及按鈕按下即觸發且只觸發一次、空白處不吃事件、停用的按鈕不觸發、開關翻轉、循環按鈕左鍵往後右鍵往前並回繞、滑桿按下設值、拖出範圍時夾住、放開後停止、清單滾輪捲動到底即停、點選滑鼠下的列、清單與自畫區域（世界清單）的雙擊各回報一次，以及文字欄接收打字與 Backspace、只收可印的 ASCII、到長度上限為止；自畫清單（按鍵設定）只在滑鼠在上面時收到一次滾輪，固定文字顏色的按鈕同樣只觸發一次。
-- `GlfwInputCheck`：GLFW 事件轉 `InputEvent`（`src/Utilities/GlfwInput.*`）：字母、數字、符號、F 鍵與數字鍵盤的鍵碼，修飾鍵與按住的滑鼠鍵，拖曳、雙擊的時間與距離、`forgetClick()` 之後不算雙擊，滾輪方向，失去焦點時清掉按住的狀態，打的字轉成 `Text` 事件（Unicode 碼位）。
-- `EditKeysCheck`：控制點編輯鍵位對照正式 `FlyCam`：Fly 下沒有飛行鍵是編輯指令、Fly 的編輯鍵都是 `FlyCam` 不用的鍵、World／Top 的鍵位不變；在 `KeyBinds` 改鍵後指令跟著換到新鍵、舊鍵失效，沒改的指令不受影響。
-- `PerfStatsCheck`：效能統計（`src/PerfStats.*`、`src/PerfOverlay.*`）不需 OpenGL：關閉時不記錄、幀外的 Update 算進下一幀、階段巢狀自己只算一次、景物跨階段累加、CPU 工作不含 Swap、GPU timestamp 依打點順序配對且數量不符時忽略、幀成本取 CPU 與 GPU 較慢者、摘要的 fps／平均／最小／最大／95%、`PerfScope` 回報給目前的 `PerfStats`、`--benchmark` 報告列出最大的成本，以及 F3 畫面在最小 GUI（320×240）時不超出視窗；程式的記憶體讀得到，`Mem:` 一行的格式，F3 左欄顯示它；鐵軌取樣數一行（`Rails:`，自適應或固定）的格式。
-- `KeyBindsCheck`：可自訂按鍵（`src/KeyBinds.*`）：預設值就是原本的鍵、指令要修飾鍵完全相符（`Ctrl+Z` 不是 `Ctrl+Shift+Z`）而 Fly 自己的鍵不管修飾鍵、左右 Shift／Ctrl 視為同一鍵、預設沒有衝突而同一相機下共用的鍵算衝突（Train 的 R 與編輯的 R 不算）、`Reset`、單按修飾鍵當按鍵、所有鍵名讀回同一個鍵、`data/keybinds.txt` 存回讀回一致且跳過讀不懂的行、`Lock Windows Key` 預設開、關掉會存回讀回且 `Reset All` 不動它（舊檔沒有這行時是開），以及正式 `FlyCam` 用給它的鍵飛行。
-- `WindowsKeyCheck`：遊戲中的 Windows 鍵（`src/WindowsKey.h` 的 `WindowsKeyGate`）：遊戲中按下、重複與放開都吃掉，選單中按下的放開也照樣傳給系統（就算中途回到遊戲），遊戲中按下的放開也照樣吃掉（就算中途開了選單），左右鍵各自成對，沒有按下的放開不吃。hook 本身（`WindowsKeyHook`）需要真的 Windows，不在測試裡。
-- `GizmoDragCheck`：移動把手（`src/TransformGizmo.*`）找得到滑鼠下的把手，拖曳時點正好落在滑鼠下，且只沿把手允許的軸或平面移動。
-- `TrackSubdivisionCheck`：鐵軌的自適應細分（`src/TrackSampling.*`）：B-spline 與 Cardinal 在起始軌道、長直線加急彎的跑道形與點分布不均的爬坡上，每一段直線離曲線不超過誤差上限、轉角不超過上限（已切到最細的尖點除外），彎道的取樣密度遠高於直線、總點數遠少於固定取樣；取樣從 u = 0 依序到整圈終點、都在曲線上、累積長度與細分量測差 0.2% 以內；Linear 只取控制點與轉角兩側的點；`TrackMesh` 依開關用自適應或固定取樣，切換時重算。
-- `TrackInsertCheck`：新增控制點（`src/TrackInsert.*`）後軌道仍經過點擊處、新點插在前後兩點之間並內插傾斜、列車留在原位、螢幕上找得到滑鼠下的軌道位置。
-- `TrackHistoryCheck`：上一步／下一步（`src/TrackHistory.*`）回到當時的軌道與選取、下一步能前進、新修改清掉下一步、點數不變時列車留在原位、只保留最近的步數。
-- `TrackSpacingCheck`：弧長表讓枕木等距，控制點分佈很不平均時，以獨立的細分弧長量測誤差仍在 2% 以內；快取的軌道網格（`TrackMesh`）每根枕木六個面、每根枕木上兩組鐵墊板加道釘、24 條鐵軌 strip（每根鐵軌斷面 12 個面）長度相同、第一條從左軌軌頭頂面的左緣開始，枕木中心落在軌道上、法線為單位長，軌道不變時不重算，移動控制點、改樣條或加點時重算。
-- `BlockMeshCheck`：方塊世界的分塊 mesh（`src/BlockMesh.*`）不需 OpenGL：每個頂點 44 bytes，依材質順序排、每個非空材質一段並帶它的材質名稱，位置、材質座標與光照資料原樣保留，法線與顏色轉成 byte 後讀回的誤差在半格內（軸向法線完全相同），記住最後一個頂點，空的 mesh 什麼都不畫。
-- `RenderCacheCheck`：繪製快取（`src/AdvancedLighting.*`、`src/TrainModel.*`）不需 OpenGL：遠處粗陰影中心對齊粗格點與遲滯範圍（不因跨格邊來回重畫）、光源方向／靜態場景鍵／投射範圍改變或失效時重畫，列車只在從光看去超出細圖核心時才畫進粗圖；列車各節車廂位置與彎道資料在同幀多個 pass 重用，列車前進、換樣條或移動控制點時重算，`vehiclePositions()` 與快取的車廂位置相同。
+每個檢查開頭的註解寫著它驗證的每一項，這裡只列範圍。
+
+- `WaterWavesCheck`：海面波浪（`WaterWaves`）：模式輪替、高度圖 atlas 的取樣、影格、無縫與疊加；波動方程網格的穩定、擴散、衰減與跟著鏡頭移動；列車入水與尾流、雨滴、視線與海面的交點。從 repo 根目錄執行（讀 `assets/heightmaps/waves.png`）。
+- `GestureMotionCheck`：正式 `platform::` event loop／timer（`PlatformLoop.cpp`）與 `ArcBallCam`，以 `InputEvent` 送入事件：手勢平滑、旋轉總量、重設、縮放、俯仰限制、觸控板細小位移、拖曳旋轉與同時縮放。
+- `CameraMatrixCheck`：`src/MatrixMath.h` 的矩陣以「點落在哪裡」檢查（perspective、lookAt、ortho、與 `glRotatef`／`glTranslatef` 相同的旋轉與平移、Vulkan 形式），以及正式 `ArcBallCam`、`FlyCam` 算出的視角。
+- `FlyCamCheck`：正式 `platform::` event loop／timer 與 `FlyCam`，以 `InputEvent` 送入事件：接續 World 視角、依實際時間移動與放開即停、加速、轉向與俯仰限制、滑鼠與觸控板、調速、失去焦點、地面與場景範圍、視野、`lookAt()` 的平滑轉向。
+- `WaterFlowCheck`：水流規則（`src/WaterFlow.*`）：平地擴散 7 格、方向權重、往最近的落差流、繞牆、落地後重新擴散、大海吸收。
+- `FrustumCheck`：分塊剔除用的視錐（`src/Frustum.*`）：透視與正交（陰影 pass）視角下哪些盒子看得到。
+- `ChaseRigCheck`：`Chase` 相機取景（`src/ChaseRig.*`）：不同列車長度、乘客高度與視野下的構圖、天花板下降低、平滑跟隨；以不同車速模擬穿過隧道與低懸崖（不跳動、不進岩壁、出來後回到原高度），以及繞列車轉動。
+- `MobsCheck`：島上動物（`src/Mobs.*`）：每個方塊的每一面都落在皮膚上色的位置、方塊大小與貼圖配置一致、四條腿、可接受的皮膚尺寸。
+- `LandRideClearanceCheck`：三種 spline 下島上的方塊與植物不碰到列車，軌道附近沒有水。
+- `HeadLookCheck`：Train 視角轉頭（`src/Utilities/HeadLook.*`）：方向、上下限、yaw 回繞、視線上方與視線垂直且朝上。
+- `GuiCheck`：方塊遊戲風介面（`src/Ui/*`），不需 OpenGL：像素字型、atlas、GUI 縮放，以及按鈕、開關、循環按鈕、滑桿、清單、自畫區域與文字欄的事件處理。
+- `GlfwInputCheck`：GLFW 事件轉 `InputEvent`（`src/Utilities/GlfwInput.*`）：鍵碼、修飾鍵與按住的滑鼠鍵、拖曳、雙擊、滾輪、失去焦點、打字轉成 `Text` 事件。
+- `EditKeysCheck`：控制點編輯鍵對照正式 `FlyCam`：Fly 的編輯鍵不與飛行鍵衝突、World／Top 的鍵位不變、在 `KeyBinds` 改鍵後跟著換。
+- `PerfStatsCheck`：效能統計（`src/PerfStats.*`、`src/PerfOverlay.*`），不需 OpenGL：階段與景物的計時與累加、GPU timestamp 配對、摘要與 `--benchmark` 報告、F3 畫面在最小 GUI 不超出視窗、記憶體與鐵軌取樣數的顯示。
+- `KeyBindsCheck`：可自訂按鍵（`src/KeyBinds.*`）：預設值、修飾鍵比對、衝突判斷、鍵名往返、`data/keybinds.txt` 存讀（含 `Lock Windows Key`），以及正式 `FlyCam` 用給它的鍵飛行。
+- `WindowsKeyCheck`：`src/WindowsKey.h` 的 `WindowsKeyGate`：遊戲中吃掉 Windows 鍵、放開跟按下走同一邊、左右鍵各自成對。hook 本身（`WindowsKeyHook`）需要真的 Windows，不在測試裡。
+- `GizmoDragCheck`：移動把手（`src/TransformGizmo.*`）找得到滑鼠下的把手，拖曳時點落在滑鼠下，且只沿允許的軸或平面移動。
+- `TrackSubdivisionCheck`：鐵軌的自適應細分（`src/TrackSampling.*`）：各種軌道上離曲線與轉角不超過上限、彎道比直線密、點數遠少於固定取樣、順序與弧長正確；`TrackMesh` 依開關切換取樣。
+- `TrackInsertCheck`：新增控制點（`src/TrackInsert.*`）後軌道仍經過點擊處、新點的位置與傾斜、列車留在原位、螢幕上找得到滑鼠下的軌道位置。
+- `TrackHistoryCheck`：上一步／下一步（`src/TrackHistory.*`）：回到當時的軌道與選取、新修改清掉下一步、只保留最近的步數。
+- `TrackSpacingCheck`：弧長表讓枕木等距（控制點很不平均時誤差 2% 內）；快取的軌道網格（`TrackMesh`）的枕木、墊板、道釘與鐵軌結構，軌道不變時不重算、改變時重算。
+- `BlockMeshCheck`：分塊 mesh（`src/BlockMesh.*`），不需 OpenGL：44 bytes 頂點的打包與讀回誤差、依材質分段、空的 mesh。
+- `RenderCacheCheck`：繪製快取（`src/AdvancedLighting.*`、`src/TrainModel.*`），不需 OpenGL：粗陰影圖何時重畫、列車何時畫進粗圖；車廂位置跨 pass 重用與何時重算。
 - `OceanRideClearanceCheck`：三種 spline 下海底的方塊與植物不碰到列車，以正式 `CTrack` 取樣，與挖空景物的程式互相獨立。
-- `TexturePackCheck`：zip 的三種 DEFLATE 區塊解碼與截斷資料、PNG 解碼與取動畫第一格、zip 與資料夾材質包的開啟、替代與染色、不是材質包的資料夾被拒絕、依名稱列出材質包。
-- `TwoFingerGestureCheck`：觸控板兩指濾波，驗證靜止不動、純捏合不轉動、純移動不縮放、兩者明顯時同時作用。
-- `TrackRoundTripCheck`：正式 `CTrack::writePoints/readPoints` 與真實暫存檔，驗證座標、方向、控制點數與載入後列車位置歸零；只有 x y z 的舊檔仍可載入；點數不合法、空檔、點的行數少於宣告或某行缺 x y z 時，原軌道與列車位置不變，並且傳回說明原因的錯誤文字；不存在的檔案與寫進不存在的資料夾也回報失敗；中文檔名（UTF-8 路徑，Windows 上以 `_wfopen_s` 開啟）可存可讀。
-- `AppControlCheck`：命令列解析與錯誤（含 `--adaptive`、`--samples`、`--menu`、`--waves`）、`checkTrackFile()` 與正式 `CTrack::readPoints()` 對同一份檔案的結果一致、PNG 寫入後以材質包用的同一個解碼器讀回逐像素相同、空白畫面不被當成已畫出、`--doctor` 的資料夾檢查（隔離的暫存資料夾）。
-- `FoldersCheck`：遊戲內軌道清單用的資料夾工具（`src/Folders.*`）以真實暫存資料夾驗證：只列出指定副檔名（不分大小寫）的檔案並依名稱排序、Windows 不能用的檔名（空白、`\ / : * ? " < > |`、結尾的點或空白、CON／NUL／COM1 等裝置名稱）被拒絕、補 `.txt` 時名稱裡的點不算副檔名、`exists()` 與 `make()`；拖進視窗時的 `copyInto()`：複製檔案與整個資料夾、從資料夾本身拖來或內容相同時不再複製、同名不同內容時取名 `loop (2).txt` 且原檔不變、不存在的檔案回報原因。
-- `VulkanProbeCheck`：Vulkan 搬遷步驟 0（`src/VulkanProbe.*`）的選卡：能畫圖且 Vulkan 1.3 以上的卡才算，獨顯優先於內顯、再優先於 CPU 繪製，同類比記憶體、再同取先列出的，只有舊卡時不選；有 Vulkan loader 時真的建立 instance、列出至少一張卡並選到能用的卡。Linux 以 `--require-loader` 執行（CI 裝 lavapipe），找不到 loader 就失敗；Windows 的 runner 沒有 loader 時只檢查選卡。
-- `VulkanPreviewCheck`：Vulkan 搬遷步驟 2、3：真的開 Vulkan 預覽視窗（`src/VulkanPreview.*`、`src/VulkanRenderer.*`）畫 40 幀、中途把視窗縮小，要求每幀都呈現、swapchain 重建且尺寸跟上、validation layer 沒有錯誤，預設 2 幀在跑；再以 1 與 3 幀在跑、CPU 每幀忙 2 ms、GPU 約 2 ms、關 vsync 各畫 24 幀，每幀都呈現；有 layer 時（含 synchronization validation）全部 0 錯誤；`--require-timestamps`（`tests/linux` 一律帶）要求量到 GPU 時間；每幀都畫設定畫面（`VulkanGui` 的頂點數）並讀回第 5 幀（`--save <file.ppm>` 存下來看）；以及 G 的清除次數：模擬一次清除 6 µs、讀回的是兩幀前的時間，從 0 調到 4 ms 要停在約 666 次、不能衝過頭；以及標題時鐘的格式。最後的 swapchain 與視窗的實際大小相同（視窗管理員可能不讓視窗縮小，例如 2 倍縮放的螢幕上視窗一開始就被塞滿螢幕）。Linux CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 設定 `tests/linux`，測試帶 `--require-validation`，沒裝 layer 就失敗（lavapipe，CI 裝 `vulkan-validationlayers`）；本機沒開這個選項時有 layer 就用、沒有就只看其他項目，沒有 Vulkan 顯卡的電腦（Windows 的 runner）跳過。
-  步驟 5 起多一段：預覽建好島後以 3 幀在跑畫 12 幀（不顯示介面），要有分塊畫出、讀回的畫面下半部至少八分之一是島、validation 0 錯誤；`--save-island <file.ppm>` 寫出那一幀。
-  步驟 6 起：島那段也要畫了軌道與列車；再多一段關掉島、從跟車鏡頭畫 Grand Tour 12 幀，draw call 要等於 2 + 列車部件數、讀回畫面中下方有軌道、validation 0 錯誤；`--save-ride <file.ppm>` 存下那一幀。
-  步驟 8a 起：島那段預設開太陽與海（`VulkanSea`），定在中午、時間不走（快的顯示卡在清晨就建好島，那時海是粉紅色），軌道與列車在反射與場景各畫一次，要求海畫了、讀回的畫面下半部有 1/4 以上是海、1/32 以上是島；那段也在第 6 幀後把視窗縮小，海的圖要重建（swapchain 做了 2 次以上、海照樣畫）。
-  步驟 8b 起：另外不建島，Height Map 與 Wave Equation（第一幀丟一顆石頭）各畫 12 幀、3 幀在跑，要求海畫的是那一種、波動方程式有走步、validation 0 錯誤。
-  步驟 8c 起：島的那一段也建海床，要求海床畫進海的圖、海中生物畫了 1000 個以上方塊（一個 instanced draw）。
-- `GuiParityCheck`：Vulkan 搬遷步驟 4：同一個介面畫面（面板、文字、按鈕、停用按鈕、開關、滑桿、清單、文字框、圖示、格子、半透明色塊）分別用 OpenGL（`Ui/GuiGl`，`glReadPixels`）與 Vulkan（`VulkanGui`，`VulkanRenderer::captureNext()`）畫在同一個顏色上，逐像素比對，任何顏色差超過 2 就失敗；也檢查每個 quad 6 個頂點、頂點 20 bytes、投影矩陣把視窗四角放到 OpenGL 的四角，有 validation layer 時 0 錯誤（CI 另帶 `--require-validation`，沒有 layer 就失敗）。`tests/linux` 帶 `--require`（llvmpipe 與 lavapipe），沒有 Vulkan 顯卡或視窗的電腦跳過；`--save <prefix>` 寫出兩張 PPM。
-- `TerrainParityCheck`：Vulkan 搬遷步驟 5：平坦的小島（`LandWorld::takePacked`）從固定相機畫三次：OpenGL 固定管線燈光、OpenGL 的方塊 shader（`BlockMesh::useShader`）、Vulkan（`VulkanTerrain`）。前兩張逐像素比（差超過 2 的像素不能多於 0.1%，實際 0），OpenGL 與 Vulkan 容許 0.5%（遠處草的透明邊），也檢查 `fixedLights()` 讀到的燈光等於 `basicLights()`、島佔滿畫面下方、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦跳過；`--save <prefix>` 寫出三張 PPM。
-- `RideParityCheck`：Vulkan 搬遷步驟 6：一圈 8 個控制點的小軌道，從列車旁的相機在兩個時刻各畫一次 OpenGL（`TrackRenderer::draw`、`TrainModel::draw`）與 Vulkan（`VulkanRide`），逐像素比，容許 0.5% 的像素差超過 2（實際兩張各 8、3 個像素）；也檢查畫面上真的有軌道與列車、`MatrixMath::rotate` 等於 `glRotatef` 的矩陣、`TrackMesh::triangles()` 蓋到每個 quad 且木頭在前、`TrainModel::parts()` 每個部件都是整數個 quad 且貼圖存在、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦只做資料檢查；`--save <prefix>` 寫出每個時刻的兩張 PPM。
-- `SunParityCheck`：Vulkan 搬遷步驟 7：平坦小島、一圈小軌道與列車，從列車旁的相機在 9:00 與 17:00 各畫一次 OpenGL（`AdvancedLighting`，兩張陰影圖、雨／水／頭燈關掉）與 Vulkan（`VulkanSun`、`VulkanTerrain`、`VulkanRide` 的 Sun pipeline），逐像素比，容許 1% 的像素差超過 2（實際約 20 個像素）；Vulkan 再畫一次不開陰影，有陰影的那張要有 1/50 以上的像素比較暗。
-  - 也檢查 validation 0 錯誤、細圖每幀畫、粗圖兩個時刻各畫一次，不需顯卡的部分檢查 `SunLight::plan()`（細圖中心在 focus、粗圖只在太陽轉動或景物改變時重畫）與 `src/shaders/sun.frag` 裡的 `SkyHorizon.h` GLSL 一字不差（所以從 repo 根目錄跑）。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出每個時刻的兩張 PPM 與不開陰影的那張。
-- `SeaParityCheck`：Vulkan 搬遷步驟 8a：平坦小島、一圈小軌道與列車，從水面上的相機在 9:00 與 17:00 各畫一次 OpenGL（`PostEffects`，Water 開：天空、反射、折射、海面、色調映射）與 Vulkan（`VulkanSea`），逐像素比，容許 1% 的像素差超過 2（實際 160 與 260 個像素，在反射裡的樹葉邊與波紋；OpenGL 與 Vulkan 選到不同廠牌的顯卡時容許 2%，例如雙顯卡筆電上 Vulkan 用 NVIDIA、OpenGL 用 radeonsi）；也檢查 `src/shaders/` 裡六個海的 shader 等於 `SeaGlsl::port()` 現在的輸出（改了 `SeaGlsl` 的 GLSL 就帶 `--write-shaders` 重寫，再跑 `-Stage shaders`）、`sun.frag` 裡的焦散 GLSL 與 `UnderwaterOptics.h` 一致、`port()` 排的 uniform offset 等於另外照 std140 算的（不需要顯卡）、`VulkanSea` 寫的每個 uniform 名稱都在 block 裡且個數對、validation 0 錯誤。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出 PPM。
-  步驟 8b 起多兩張圖：9:00 的 Height Map，與從 9:00 前一秒跑 16 幀、第一幀丟兩顆石頭的 Wave Equation（OpenGL 與 Vulkan 畫同樣的幀）；另把兩邊波動方程式的網格讀回來逐格比（compute shader 與 OpenGL 的 fragment shader 要算出同樣的高度，容許 10⁻⁴ 加最高浪的 10⁻⁴），也要求高度圖與網格都做出來了。
-  步驟 8c 起兩邊都畫海床與海中生物（OpenGL 用 `OceanWorld::draw()`，Vulkan 用第二個 `VulkanTerrain` 與 `VulkanSeaLife`），多一張 11:00 從海面往下看魚群的圖。
-- `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
+- `TexturePackCheck`：zip 的 DEFLATE 解碼與截斷資料、PNG 解碼、zip 與資料夾材質包的開啟、替代與染色、依名稱列出材質包。
+- `TwoFingerGestureCheck`：觸控板兩指濾波：靜止不動、純捏合不轉動、純移動不縮放、兩者明顯時同時作用。
+- `TrackRoundTripCheck`：正式 `CTrack::writePoints/readPoints` 與真實暫存檔：座標、方向、點數與列車位置歸零；只有 x y z 的舊檔可讀；壞檔時原軌道不變並回報原因；不存在的檔案或資料夾回報失敗；中文檔名可存可讀。
+- `AppControlCheck`：命令列解析與錯誤、`checkTrackFile()` 與 `CTrack::readPoints()` 結果一致、PNG 寫入後讀回逐像素相同、空白畫面不算畫出、`--doctor` 的資料夾檢查（隔離的暫存資料夾）。
+- `FoldersCheck`：資料夾工具（`src/Folders.*`）以真實暫存資料夾驗證：依副檔名列出與排序、Windows 不能用的檔名、補 `.txt`、`exists()`／`make()`，以及拖進視窗時 `copyInto()` 的複製、略過與改名。
+- `VulkanProbeCheck`：選卡（`src/VulkanProbe.*`）：只選能畫圖且 Vulkan 1.3 以上的卡與其優先順序；有 loader 時真的建立 instance 並選到卡（Linux 帶 `--require-loader`，找不到 loader 就失敗）。
+- `VulkanPreviewCheck`：真的開 Vulkan 預覽視窗（`src/VulkanPreview.*`、`src/VulkanRenderer.*`）：每幀呈現、縮小視窗時重建 swapchain、1–3 幀在跑與 CPU／GPU 負載、GPU timestamp（Linux 帶 `--require-timestamps`）、設定介面、G 的清除次數調整；島、軌道與列車、海、海床、海中生物與另外兩種海浪都要畫出。`--save`、`--save-island`、`--save-ride` 存圖。
+- `GuiParityCheck`：同一個介面畫面分別用 OpenGL（`Ui/GuiGl`）與 Vulkan（`VulkanGui`）畫，逐像素比對，任何顏色差超過 2 就失敗；也檢查頂點格式與投影矩陣。
+- `TerrainParityCheck`：平坦小島分別用 OpenGL 固定管線燈光、OpenGL 方塊 shader 與 Vulkan（`VulkanTerrain`）畫：前兩張差超過 2 的像素不多於 0.1%，OpenGL 與 Vulkan 不多於 0.5%（遠處草的透明邊）；`fixedLights()` 的燈光等於 `basicLights()`。
+- `RideParityCheck`：小軌道與列車在兩個時刻分別用 OpenGL 與 Vulkan（`VulkanRide`）畫，差超過 2 的像素不多於 0.5%；也檢查 `MatrixMath::rotate` 等於 `glRotatef`，以及 `TrackMesh::triangles()` 與 `TrainModel::parts()` 的資料。
+- `SunParityCheck`：小島、軌道與列車在 9:00 與 17:00 分別用 OpenGL（`AdvancedLighting`）與 Vulkan（`VulkanSun`）畫，差超過 2 的像素不多於 1%，且看得到陰影；也檢查陰影圖何時重畫、`SunLight::plan()`，以及 `sun.frag` 裡的 `SkyHorizon.h` GLSL 一字不差（從 repo 根目錄執行）。
+- `SeaParityCheck`：從水面上看島的四張（Gerstner 9:00 與 17:00、Height Map、Wave Equation）與往下看魚群的一張，分別用 OpenGL（`PostEffects`）與 Vulkan（`VulkanSea`）畫，差超過 2 的像素不多於 1%（Height Map 與兩個 API 選到不同廠牌的卡時加倍），兩邊的波動方程網格逐格比對。從 repo 根目錄執行。
+  也檢查 `src/shaders/` 裡六個海的 shader 等於 `SeaGlsl::port()` 的輸出（改了 `SeaGlsl` 的 GLSL 就帶 `--write-shaders` 重寫，再跑 `-Stage shaders`）、`sun.frag` 的焦散 GLSL 與 `UnderwaterOptics.h` 一致、uniform 的排列。
+- `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：寫入讀回、空白與 Windows 換行、不認得的 renderer 與行、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 
+Vulkan 的檢查在 `tests/linux` 帶 `--require`（llvmpipe 與 lavapipe）與 `--require-validation`（CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 設定，沒裝 validation layer 就失敗），validation layer 要 0 錯誤；沒有 Vulkan 顯卡或視窗的電腦（Windows 的 runner）跳過。parity 測試的 `--save <prefix>` 寫出比對的 PPM。
 五個 parity 測試共用 `tests/ParityCheckSupport.h`：640×480 的畫面、`expect()` 與失敗計數、OpenGL 讀回、`--save` 寫的 PPM 與差異像素的計數。除了 `GuiParityCheck`（要求 0 個差異像素），另有第二個條件：任何位置的 8×8 方塊裡，差超過 16 個色階的像素不能多於 48 個，否則視為一邊漏畫了小東西（遠處的列車、一群魚只佔畫面不到 1%，比例條件抓不到）。lavapipe 上最密的方塊是 13 個；在其他顯示卡上跑時看測試印出的數字。
 測試有明確 timeout，找不到測試時視為失敗；Release 的檢查不用會被移除的 `assert`。
 相機測試使用真實時間；忙碌機器可能受排程影響，失敗時檢查 CTest 日誌，保留原失敗證據。

@@ -13,7 +13,7 @@ repository 是公開的，GitHub 提供的標準 runner（含 Windows）不計�
 
 | Workflow | 何時執行 | 內容 |
 | --- | --- | --- |
-| `Linux quality`（`ci.yml`，ubuntu-24.04，兩個平行的 job） | PR push、main push、手動 | 快速回饋。步驟與 `tests/linux/check.sh` 相同。`linux`：`check.ps1 -Stage quick`（clang-format 22.1.8、依賴指紋、repository 規範與腳本語法）；`tests/linux/` 以 clang `-Wall -Wshadow -Wframe-larger-than=16384 -Werror` 編譯平台無關的原始碼並跑 `VersionCheck` 以外的全部 CTest 檢查（xvfb）。`win32-syntax`：`tests/linux/win32-syntax.sh` 用 MinGW-w64 對真正的 Windows SDK 標頭檢查所有檔案的語法與區域變數遮蔽（`-Wshadow=local`） |
+| `Linux quality`（`ci.yml`，ubuntu-24.04，兩個平行的 job） | PR push、main push、手動 | 快速回饋，步驟與 `tests/linux/check.sh` 相同（見 [development.md](development.md#linux-上的檢查)）。`linux`：`check.ps1 -Stage quick`，再以 clang `-Werror` 編譯 `tests/linux/`、在 xvfb 下跑 `VersionCheck` 以外的全部 CTest，PR 上最後檢查提交標題。`win32-syntax`：用 MinGW-w64 對 Windows SDK 標頭檢查所有檔案的語法與區域變數遮蔽 |
 | `Windows build`（`windows.yml`，windows-2022，平行的 job） | PR push、main push、`v*` tag、手動 Run workflow | 完整把關，內容與 `scripts/check-all.ps1` 相同，拆成同時執行的 job：`changes`（ubuntu）先判斷有沒有要建置的變更；`tools` 準備並快取工具鏈；`shared` 跑一次格式、repository 規範與 MSVC `/analyze`；`build` 的四個 matrix job（MSVC／Clang × Debug／Release）各自執行 `check-all.ps1 -NoShared`，即編譯、CTest、安裝與 `--version`；最後的 `windows` job 在全部通過時才通過（必要檢查設這個名稱即可） |
 
 - 同一個 PR 或分支的新 push 會取消舊的執行，draft PR 不執行。

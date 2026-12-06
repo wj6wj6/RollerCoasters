@@ -203,11 +203,28 @@ function Test-Consistency {
             ForEach-Object { $_.TrimEnd("`r", "`n") } |
             Where-Object { $_ -and $_ -notmatch '^(include|lib)/' -and (Test-Path -LiteralPath $_ -PathType Leaf) })
     if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
+    # A table cell says what a module or a check is now, in a few lines; how
+    # it got there belongs in the ADRs and the commit messages. Cells split
+    # at every | not escaped as \| (GitHub splits inside `code` too); code
+    # blocks are not tables.
     foreach ($doc in $docs) {
         $number = 0
+        $fenced = $false
         foreach ($line in Get-Content -LiteralPath $doc) {
             $number++
             if ($line.Length -gt 800) { $problems.Add("${doc}:$number is $($line.Length) characters; split it (limit 800)") }
+            if ($line -match '^\s*(```|~~~)') { $fenced = !$fenced; continue }
+            $row = $line.Trim()
+            if ($fenced -or !$row.StartsWith('|')) { continue }
+            $cells = [regex]::Split($row, '(?<!\\)\|')
+            $last = if ($row -match '(?<!\\)\|$') { $cells.Count - 2 } else { $cells.Count - 1 }
+            for ($column = 1; $column -le $last; $column++) {
+                $cell = $cells[$column].Trim()
+                if ($cell.Length -gt 300) {
+                    $start = $cell.Substring(0, 24)
+                    $problems.Add("${doc}:$number column $column ($start...) is $($cell.Length) characters; say what it is now, not its history (limit 300)")
+                }
+            }
         }
     }
     $spirv = if (Test-Path -LiteralPath $ShaderHeader) { Get-Content -LiteralPath $ShaderHeader -Raw } else { '' }
