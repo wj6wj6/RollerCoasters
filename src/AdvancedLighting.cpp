@@ -328,8 +328,8 @@ void main()
         // alone gives: the long way down through the water scatters more of
         // the sun's light round it. (without it the sea bed at 8 was a dull
         // grey cyan, a cloudy evening under a bright morning.) And by day
-        // 8% more of the sun's own light reaches the bed: the caustics'
-        // stronger contrast had darkened it by about that much.
+        // 8% more of the sun's own light reaches the bed, which was a
+        // quarter darker than on the main branch.
         float lowSun = (1.0 - smoothstep(0.45, 0.85, uSunDir.y)) * uDaylight;
         tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
         sun *= mix(vec3(1.0), mix(vec3(1.08), vec3(1.32, 1.18, 1.12), lowSun), submerge);

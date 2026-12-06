@@ -703,6 +703,9 @@ float opticsValueNoise(vec2 p)
                mix(opticsHash12(i + vec2(0.0, 1.0)), opticsHash12(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+// How fast the caustics play the waves, as a share of their own pace.
+const float kCausticPace = 0.4;
+
 // Coloured caustic multiplier for a point below the surface (mean about 1),
 // worked out from the same waves as the surface the camera sees: the
 // swells (oceanWaves) and the shorter waves on them (oceanDetailSlope).
@@ -725,6 +728,11 @@ float opticsValueNoise(vec2 p)
 // finer than a pixel far away).
 vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
 {
+    // The net plays the waves at kCausticPace of their pace. (at their own
+    // pace it re-formed several times a second, and bright and busy on the
+    // sand it drew the eye away from the scenery; the surface seen from
+    // below keeps its own pace, but the two are never side by side)
+    t *= kCausticPace;
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
     vec2 s = p.xz + lr.xz / lr.y * down;
@@ -783,11 +791,15 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     }
     // More contrast: the cells between the lines darker, the lines and
     // above all their crossings brighter, the mean kept at about 1 (the
-    // 1.1). The brightest knots roll off instead of clipping.
+    // 1.1). The brightest knots roll off early instead of clipping: soft
+    // glints, not white sparks.
     rgb = rgb * sqrt(rgb) / 1.1;
-    rgb = rgb / (1.0 + rgb * 0.07) * 1.07;
+    rgb = rgb / (1.0 + rgb * 0.15) * 1.15;
     float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
-                     (1.0 - smoothstep(0.6, 1.4, soften));
+                     (1.0 - smoothstep(0.6, 1.4, soften)) *
+                     // quieter farther off, under half by about 150 blocks:
+                     // there it is the scenery that should catch the eye
+                     mix(1.0, 0.45, smoothstep(0.0, 0.45, soften));
     // (patchy, as real caustics are: where the waves overhead happen to
     // line up they focus sharply, elsewhere the net is faint; an even net
     // over the whole bed read as a texture laid on it)
@@ -796,11 +808,12 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // (faint stretches keep three quarters of it: at less the net broke
     // into separate bright patches)
     strength *= mix(0.75, 1.0, smoothstep(0.25, 0.7, patchiness));
-    // (pushed past the computed net, 1.6 times: the sky's light under water
-    // and the tone curve flatten it, and on screen the lines were only a
-    // fifth lighter than the cells, a faint net like cracks; never below
-    // 0.3, so the cells keep some light)
-    return max(mix(vec3(1.0), rgb, strength * 1.6), vec3(0.3));
+    // (0.8 of the computed net: at 1.6 times it the net, bright and moving,
+    // was the first thing the eye went to under water, and the scenery
+    // behind it was lost; at 1, with one softening for both axes, the lines
+    // were a faint, even net like cracks. Never below 0.3, so the cells keep
+    // some light.)
+    return max(mix(vec3(1.0), rgb, strength * 0.8), vec3(0.3));
 }
 
 // Irregular, domain-warped multi-scale volumetric sunbeams: sparse macro
