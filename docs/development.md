@@ -144,6 +144,7 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 
+五個 parity 測試共用 `tests/ParityCheckSupport.h`：640×480 的畫面、`expect()` 與失敗計數、OpenGL 讀回、`--save` 寫的 PPM 與差異像素的計數。
 測試有明確 timeout，找不到測試時視為失敗；Release 的檢查不用會被移除的 `assert`。
 相機測試使用真實時間；忙碌機器可能受排程影響，失敗時檢查 CTest 日誌，保留原失敗證據。
 這些測試未涵蓋實際 GPU 畫面與 Windows 觸控訊息，也未涵蓋數字以外的文字（例如 `a b c` 仍讀成 0）等其他損壞軌道檔。實際畫面用 `scripts/control-app.ps1` 在 Windows 上截圖驗證，觸控與手感仍需手動檢查；兩者都依 [驗證流程](../.agents/skills/verify-app/SKILL.md)。

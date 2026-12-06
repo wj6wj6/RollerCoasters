@@ -52,6 +52,8 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "ParityCheckSupport.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -67,7 +69,8 @@
 
 namespace
 {
-const int kWidth = 640, kHeight = 480;
+using namespace parity;
+
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const float kSeconds = 3.0f; // the waves, the plants' sway, the riders
 // What is drawn: the hour, the sea's waves (World > Waves) and the camera
@@ -99,14 +102,6 @@ std::string shotName(const Shot &shot)
     std::snprintf(name, sizeof(name), "%.0f:00, %s%s", static_cast<double>(shot.hour),
                   WaterWaves::name(shot.waves), shot.camera == 1 ? ", the fish" : "");
     return name;
-}
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
 }
 
 // Eight points round a loop of radius 30 over the flat island's grass.
@@ -177,32 +172,6 @@ LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSe
     return frame;
 }
 
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
-// How many pixels differ by more than `tolerance` in a colour channel, and the most any differs.
-int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
-              int tolerance, int &most)
-{
-    int count = 0;
-    most = 0;
-    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
-    {
-        int worst = 0;
-        for (int c = 0; c < 3; ++c)
-            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
-        most = (std::max)(most, worst);
-        if (worst > tolerance)
-            ++count;
-    }
-    return count;
-}
-
 std::string readFile(const std::string &path)
 {
     std::ifstream file(path, std::ios::binary);
@@ -211,20 +180,6 @@ std::string readFile(const std::string &path)
     std::string s = text.str();
     s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
     return s;
-}
-
-std::vector<unsigned char> readBack()
-{
-    glFinish();
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
-    return rgba;
 }
 
 // What renderAdvancedFrame() draws, as TrainView's scene gives it: the

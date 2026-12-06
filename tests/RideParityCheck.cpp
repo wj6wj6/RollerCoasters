@@ -29,32 +29,26 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "ParityCheckSupport.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <string>
 #include <vector>
 
 namespace
 {
-const int kWidth = 640, kHeight = 480;
+using namespace parity;
+
 const float kSky[4] = {0.0f, 0.0f, 0.3f, 0.0f}; // TrainView's clear colour, Lighting off
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 // Two moments of the ride: where the train is and how far the riders' animation is.
 const int kShots = 2;
 const float kTrainU[kShots] = {1.3f, 5.5f};
 const float kTime[kShots] = {2.5f, 9.9f};
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
 
 // Eight points round a loop of radius 40 that rises and falls three times.
 CTrack loopTrack()
@@ -91,32 +85,6 @@ Camera camera(const CTrack &track)
     return c;
 }
 
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
-// How many pixels differ by more than `tolerance` in a colour channel, and the most any differs.
-int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
-              int tolerance, int &most)
-{
-    int count = 0;
-    most = 0;
-    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
-    {
-        int worst = 0;
-        for (int c = 0; c < 3; ++c)
-            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
-        most = (std::max)(most, worst);
-        if (worst > tolerance)
-            ++count;
-    }
-    return count;
-}
-
 // Pixels that are not the clear colour.
 int drawnOn(const std::vector<unsigned char> &rgba)
 {
@@ -147,20 +115,6 @@ void fixedLights()
     glLightfv(GL_LIGHT1, GL_DIFFUSE, yellow);
     glLightfv(GL_LIGHT2, GL_POSITION, position3);
     glLightfv(GL_LIGHT2, GL_DIFFUSE, blue);
-}
-
-std::vector<unsigned char> readBack()
-{
-    glFinish();
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
-    return rgba;
 }
 
 // MatrixMath's rotate (what TrainModel builds the parts' matrices with)

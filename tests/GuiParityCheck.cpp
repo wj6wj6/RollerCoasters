@@ -24,26 +24,21 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "ParityCheckSupport.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <string>
 #include <vector>
 
 namespace
 {
-const int kWidth = 640, kHeight = 480; // GUI scale 2
-const float kSky[4] = {0.35f, 0.55f, 0.85f, 1.0f};
-int failures = 0;
+using namespace parity;
 
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
+// kWidth x kHeight (ParityCheckSupport.h) is GUI scale 2
+const float kSky[4] = {0.35f, 0.55f, 0.85f, 1.0f};
 
 void layOut(ui::Gui &gui)
 {
@@ -75,14 +70,6 @@ void layOut(ui::Gui &gui)
     gui.fill({140, 180, 60, 22}, {255, 80, 40, 128}); // half see-through: the blend
     gui.text(gui.width() - 4, gui.height() - 12, "lowercase & symbols: {[(0.5)]}", ui::kYellow,
              ui::Align::Right);
-}
-
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
 }
 
 // OpenGL: a window with a GL context, cleared and drawn as TrainView draws the menu.
