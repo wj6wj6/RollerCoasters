@@ -104,10 +104,14 @@ void main()
     // over the sea and the land takes the same colour at the horizon), and
     // fades upwards over a wide band.
     float band = exp(-max(y, 0.0) * 3.0) * (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
-    col = mix(col, horizonWarm(ray, uSunDir), band * uDusk * 0.9);
+    // (both with the dusk squared, as the horizon's colour is (SunLight's
+    // skyColor()): the orange and violet laid half over the blue sky greyed
+    // it, and an hour before sunset the whole sky looked milky)
+    float golden = uDusk * uDusk;
+    col = mix(col, horizonWarm(ray, uSunDir), band * golden * 0.9);
     // higher up the golden-hour sky turns a dusky blue (not mauve: the
     // warm band stays low, and the sky above it is blue in the references)
-    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * uDusk * 0.45);
+    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * golden * 0.45);
 
     // Sun: a square, as in a block game, with a glow round it that is wider
     // and warmer at dusk.
@@ -119,14 +123,20 @@ void main()
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
         // (low in the sky a warm gold, not a white square: the light it
         // sends has lost its blue on the long way through the air; and
-        // dimmer, or every channel clipped to white whatever its colour)
+        // dimmer, or every channel clipped to white whatever its colour;
+        // but not as dim as the light it sends, which fades with the day:
+        // on the horizon the square was lost in the glow round it while the
+        // land was still lit by it)
         vec3 disc = vec3(1.0, 0.85 + 0.15 * uDay, 0.5 + 0.5 * uDay) * mix(vec3(1.0), vec3(1.0, 0.62, 0.3), uDusk);
-        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk);
+        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk) *
+               max(1.0, 0.45 / max(uDay, 0.01));
     }
 
     // Moon: a pale square with darker patches (its seas), a soft halo, and
     // two layers of tinted stars plus a delicate Milky Way band on clear nights.
-    float night = 1.0 - uDay;
+    // (the moon as the sun's square sinks, the stars once the sky is dark:
+    // skyMoonUp(), skyStarsOut())
+    float night = skyMoonUp(uSunDir);
     vec3 mEast = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
     vec3 mNorth = cross(uMoonDir, mEast);
     float cm = dot(ray, uMoonDir);
@@ -140,7 +150,8 @@ void main()
     }
     col += vec3(0.30, 0.38, 0.60) *
            (pow(max(cm, 0.0), 200.0) * 0.6 + pow(max(cm, 0.0), 12.0) * 0.12) * night;
-    float clearNight = night * night * (1.0 - uOvercast * 0.95);
+    float stars = skyStarsOut(uSunDir);
+    float clearNight = stars * stars * (1.0 - uOvercast * 0.95);
     if (y > 0.0 && clearNight > 0.005) {
         float horizonFade = smoothstep(0.0, 0.16, y);
         // Subtle Milky Way starlight band arching diagonally across clear night skies.
@@ -1000,12 +1011,18 @@ const char *const kWaterFragmentTail = R"GLSL(
 
     // Sun & moon glints: one silky GGX glint where the waves face the light
     // (bloom adds the soft halo) and a broken shimmer path when low over the sea.
+    // The sun's glint and path while its square is up (uSunColor is zero
+    // once it has set), as bright as the square: the sky draws it brighter
+    // than the light it sends as the day fades, and so does the sea. (By
+    // how bright the light was, the path turned the moon's silver and all
+    // but went out at 18:00, under a sun still on the horizon.)
+    float isDay = smoothstep(0.0, 0.02, uSunColor.g);
+    vec3 sunLight = uLightColor * mix(1.0, max(1.0, 0.45 / max(uDay, 0.01)), isDay);
     vec3 Ls = normalize(uLightDir);
     vec3 H = normalize(Ls + V);
     float nh = max(dot(N, H), 0.0);
     float low = uIsland == 0 ? 1.0 - smoothstep(0.08, 0.45, Ls.y) : 0.0;
     float nl = max(dot(N, Ls), 0.0);
-    float isDay = smoothstep(0.02, 0.25, uSunColor.g);
     float rough = mix(0.028, 0.068, smoothstep(14.0, 140.0, dist)) + low * 0.028;
     float spec = (waterGgx(nh, rough) * mix(0.045, 0.11, isDay) +
                   pow(nh, mix(68.0, 38.0, low)) * mix(0.12, 0.36, isDay)) * nl;
@@ -1021,12 +1038,12 @@ const char *const kWaterFragmentTail = R"GLSL(
         float sunSide = pow(max(dot(Rworld, Ls), 0.0), 5.0);
         // Golden-amber sun path at sunrise/sunset; cool silver-blue moon path at night.
         vec3 pathTint = mix(vec3(0.68, 0.82, 1.0), vec3(1.0, 0.60, 0.30), isDay);
-        warmPath = uLightColor * pathTint * (sunSide * 0.9 + band * 0.6) * low;
+        warmPath = sunLight * pathTint * (sunSide * 0.9 + band * 0.6) * low;
     }
     // (hardly any on the bend over an edge and down a fall, where the
     // midday sun would make a white band across the water)
     float glints = uIsland != 0 ? mix(0.1, 1.0, smoothstep(0.93, 0.995, faceN.y)) : 1.0;
-    vec3 glintColour = uLightColor *
+    vec3 glintColour = sunLight *
                        mix(vec3(0.76, 0.88, 1.0),
                            mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.78, 0.50), low), isDay);
     // (on sheltered water the glint follows the Fresnel term, as calm water

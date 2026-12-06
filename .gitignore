@@ -34,3 +34,7 @@ Thumbs.db
 /texturepacks/
 /logs/
 CMakeUserPresets.json
+
+# Merge leftovers (git mergetool, patch)
+*.orig
+*.rej

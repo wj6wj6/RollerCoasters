@@ -430,6 +430,63 @@ void checkPlan(const CTrack &track)
            "no fog under water, fog again for a frame from above it");
 }
 
+// The sun's light, the night and the horizon round sunset and sunrise
+// (SunLight's plan and skyColor(), no card).
+void checkSunset(const CTrack &track)
+{
+    const Camera cam = camera(track);
+    FarShadowState farState;
+    SunLight::Plan plan;
+    // Its light goes with its square, once each way, and the night's own
+    // effects wait for the square to set.
+    struct Span
+    {
+        float from, to;
+        bool upAtStart;
+    };
+    const Span spans[] = {{17.8f, 18.4f, true}, {5.6f, 6.2f, false}};
+    for (const Span &span : spans)
+    {
+        int turns = 0;
+        bool was = span.upAtStart, lightWithSquare = true, darkWhileUp = false;
+        for (float hour = span.from; hour <= span.to + 1e-4f; hour += 0.005f)
+        {
+            SunLight::plan(lightingFrame(track, cam, hour, true), 2048, 4096, farState, plan);
+            const float sunLight = plan.sunColor[0] + plan.sunColor[1] + plan.sunColor[2];
+            if (plan.sky.sunUp != was)
+                ++turns;
+            was = plan.sky.sunUp;
+            lightWithSquare =
+                lightWithSquare && (plan.sky.sunUp ? sunLight > 0.0f : sunLight == 0.0f);
+            darkWhileUp = darkWhileUp || (plan.sky.sunUp && plan.sky.night > 0.0f);
+        }
+        std::printf("%.1f-%.1f: the sun's square %s once\n", span.from, span.to,
+                    span.upAtStart ? "sets" : "rises");
+        expect(turns == 1 && was != span.upAtStart, "the sun's square sets or rises once");
+        expect(lightWithSquare, "... its light there while it is up, none once it has set");
+        expect(!darkWhileUp, "... and no night while it is up");
+    }
+    SunLight::plan(lightingFrame(track, cam, 18.0f, true), 2048, 4096, farState, plan);
+    expect(plan.sky.sunUp, "at 18:00 the square is still on the horizon");
+    SunLight::plan(lightingFrame(track, cam, 23.0f, true), 2048, 4096, farState, plan);
+    expect(!plan.sky.sunUp && plan.sky.night > 0.99f &&
+               plan.sky.lightColor[2] > plan.sky.lightColor[0],
+           "at 23:00 it is night, lit by the moon's cool light");
+
+    // The horizon: blue with the sun still a sixth of the way up (it was a
+    // milky lavender, the noon blue and the sunset orange half and half),
+    // orange with the sun on it.
+    float rgb[3];
+    SunLight::skyColor(16.8f, rgb);
+    std::printf("horizon at 16:48: (%.3f, %.3f, %.3f)\n", rgb[0], rgb[1], rgb[2]);
+    expect(rgb[2] > rgb[0] * 1.3f, "the horizon is blue at 16:48");
+    SunLight::skyColor(7.2f, rgb);
+    expect(rgb[2] > rgb[0] * 1.3f, "... and at 07:12");
+    SunLight::skyColor(18.0f, rgb);
+    std::printf("horizon at 18:00: (%.3f, %.3f, %.3f)\n", rgb[0], rgb[1], rgb[2]);
+    expect(rgb[0] > rgb[2], "... and orange at 18:00");
+}
+
 // sun.frag (read from the repository root) carries SkyHorizon.h's GLSL as it is.
 void checkSkyHorizon()
 {
@@ -465,6 +522,7 @@ int main(int argc, char **argv)
 
     const CTrack track = loopTrack();
     checkPlan(track);
+    checkSunset(track);
     checkSkyHorizon();
 
     if (volkInitialize() != VK_SUCCESS)

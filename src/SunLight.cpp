@@ -174,7 +174,11 @@ void skyColor(float timeOfDay, float rgb[3])
     const float sunset[3] = {1.0f, 0.50f, 0.22f};
     float base[3];
     mix3(night, noon, day, base);
-    mix3(base, sunset, dusk * 0.85f, rgb);
+    // (squared: the noon blue and the sunset orange mixed half and half
+    // make a grey, and with the sun still a sixth of the way up, at 16:48
+    // and 07:12, the horizon and the haze over the sea were a milky
+    // lavender; this way they stay blue until the golden hour is near)
+    mix3(base, sunset, dusk * dusk * 0.85f, rgb);
 }
 
 bool reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
@@ -229,7 +233,15 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     // a little higher, white by mid morning. The moon (opposite side, cool
     // blue, bright enough to see by) lights it by night. Shadows always come
     // from whichever one is up.
-    if (sun[1] > -0.02f)
+    // The sun's light goes with its square: it dims as the square sinks
+    // through the horizon and is gone with it, and the moon's fades in from
+    // there. (It went on for a while after the sky had stopped drawing the
+    // square, and came before it at dawn: the land lit warm, from a sun no
+    // one could see.)
+    const float sunSet = -0.035f; // the square's half height
+    sky.sunUp = sun[1] > sunSet;
+    const float sinking = smoothstep(sunSet, -sunSet, sun[1]);
+    if (sky.sunUp)
     {
         const float white[3] = {1.0f, 0.96f, 0.88f};
         const float golden[3] = {1.0f, 0.68f, 0.36f};
@@ -244,7 +256,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         // shading; the dusk forest keeps its warm light without it)
         for (int i = 0; i < 3; ++i)
         {
-            lightColor[i] *= 1.35f * day;
+            lightColor[i] *= 1.35f * day * sinking;
             lightDir[i] = sun[i];
         }
     }
@@ -253,7 +265,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         // (the night's main light, cool and clear, with the sky's own light
         // kept low below it, so the night has lit and shaded sides)
         const float moon[3] = {0.17f, 0.22f, 0.40f};
-        const float up = smoothstep(-0.02f, -0.16f, sun[1]); // fades in as the sun goes down
+        const float up = smoothstep(sunSet, -0.16f, sun[1]); // fades in as the sun goes down
         for (int i = 0; i < 3; ++i)
         {
             lightColor[i] = moon[i] * up;
@@ -298,8 +310,9 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     sky.day = day;
     sky.dusk = dusk;
     // (the night's own effects wait for the dusk to fade: the lamps' weight,
-    // daylight, falls at sunset and in the rain, when the sky is still lit)
-    sky.night = 1.0f - smoothstep(-0.16f, -0.02f, sun[1]);
+    // daylight, falls at sunset and in the rain, when the sky is still lit;
+    // and none while the sun's square is still up)
+    sky.night = 1.0f - smoothstep(-0.16f, sunSet, sun[1]);
 
     // Rain: the clouds close in, so the sun dims and the sky, the fog and
     // the light from the sky all turn grey.
@@ -320,7 +333,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     }
     // the sun's own colour, for the glow round it in the fog: none at night
     for (int i = 0; i < 3; ++i)
-        out.sunColor[i] = sky.sunDir[1] > 0.0f ? lightColor[i] : 0.0f;
+        out.sunColor[i] = sky.sunUp ? lightColor[i] : 0.0f;
     out.fogDensity = fogDensity(frame);
 
     // Orthographic light camera. With a focus it covers the ground round
