@@ -893,8 +893,8 @@ Result run(const Settings &settings)
                     // the fog are full screen passes; the specks and
                     // bubbles points
                     std::snprintf(line[7], sizeof(line[7]),
-                                  "sea: %d quads, %d draws in its scene (HDR), under the water "
-                                  "%d passes and %d specks and bubbles, with the shadow maps %s",
+                                  "sea: %d quads, %d draws (HDR); under the water %d passes, "
+                                  "%d specks and bubbles; shadow maps %s",
                                   window.sea.seaQuads(), window.sea.sceneDraws(),
                                   window.sea.underwaterPasses(), window.sea.particlesDrawn(),
                                   prepareGpu);
