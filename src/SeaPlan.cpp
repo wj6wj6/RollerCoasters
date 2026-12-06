@@ -232,4 +232,74 @@ float vibrance(bool underwater)
 {
     return underwater ? 1.18f : 1.0f;
 }
+
+ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel)
+{
+    ShaftMap map;
+    // as refractedLightDir() in UnderwaterOptics.h
+    const float *l = lightDir;
+    const float inv = 1.0f / fmaxf(sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]), 1e-6f);
+    const float hx = l[0] * inv * 0.75f;
+    const float hz = l[2] * inv * 0.75f;
+    const float vy = sqrtf(fmaxf(1.0f - hx * hx - hz * hz, 0.16f));
+    const float depth = fmaxf(waterLevel - camera[1], 0.0f) + 15.0f;
+    const float texel = kShaftMapSize / static_cast<float>(kShaftTexels);
+    map.centre[0] = floorf((camera[0] + hx / vy * depth) / texel) * texel;
+    map.centre[1] = floorf((camera[2] + hz / vy * depth) / texel) * texel;
+    return map;
+}
+
+namespace
+{
+// A number 0..1 from an integer (a multiplicative hash, the same one on
+// every machine).
+float seedOf(unsigned int i)
+{
+    unsigned int h = i * 2654435761u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    return static_cast<float>(h % 10000u) / 10000.0f;
+}
+} // namespace
+
+std::vector<float> specks()
+{
+    std::vector<float> seeds;
+    seeds.reserve(3 * kSpecks);
+    for (int i = 0; i < kSpecks; ++i)
+        for (int k = 0; k < 3; ++k)
+            seeds.push_back(seedOf(static_cast<unsigned int>(i * 3 + k)));
+    return seeds;
+}
+
+std::vector<float> bubbles(const std::vector<float> &sources)
+{
+    std::vector<float> out;
+    for (size_t s = 0; s + 2 < sources.size(); s += 3)
+        for (int i = 0; i < kBubblesPerSource; ++i)
+        {
+            const float seed =
+                static_cast<float>((s / 3) * kBubblesPerSource + static_cast<size_t>(i)) * 0.137f;
+            out.insert(out.end(),
+                       {sources[s], sources[s + 1], sources[s + 2], seed - floorf(seed)});
+        }
+    return out;
+}
+
+void particleColours(float day, float specks[3], float bubbles[3])
+{
+    const float light = 0.1f + 0.9f * day;
+    specks[0] = 0.06f * light;
+    specks[1] = 0.11f * light;
+    specks[2] = 0.12f * light;
+    bubbles[0] = 0.25f * light + 0.03f;
+    bubbles[1] = 0.42f * light + 0.05f;
+    bubbles[2] = 0.5f * light + 0.06f;
+}
+
+float pointScale(const float projection[16], int height)
+{
+    return projection[5] * 0.5f * static_cast<float>(height);
+}
 } // namespace SeaPlan
