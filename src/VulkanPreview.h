@@ -165,6 +165,9 @@ struct Result
     int particlesDrawn = 0;       // ... and the specks and bubbles drawn as points
     int landWaterDraws = 0;       // step 8e: the draws for the water on land, last frame
     int drops = 0;                // ... the train's splash and the rain's drops, the whole run
+    int bloomPasses = 0;          // step 9a: the bloom's full screen passes, last frame
+    bool godRays = false;         // ... the god rays drawn
+    int murkPasses = 0;           // ... the night glow's passes (night only)
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

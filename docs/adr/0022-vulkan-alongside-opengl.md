@@ -102,6 +102,17 @@
   - **`port()` 的新規則**：`gl_MultiTexCoord1` 與 `gl_Normal` 不再換成常數，變成 location 2、3 的輸入；海的 pipeline 給這兩個位置一個假的屬性（讀頂點的開頭，海從不讀它）。
   - **雨**：雨量走太陽那一份 `LightingFrame::rain`：`SunLight::plan()` 讓天空、陽光與霧一起變灰，`VulkanSea` 再從 `sky.overcast` 拿雨量給 `uRain` 與海面的霧（和 OpenGL 的 `useWaterProgram` 一樣：海面與池塘的雨滴圈）。第一版另外給海一個雨量，實機看到只有水被霧罩住、天空與陸地還是晴天，所以改成同一個來源。雨絲與濕地面是步驟 9。預覽多一個 Rain 開關（K，或 `--rain on`），兩秒內下起來；Wave Equation 時列車經過海水的水花與相機附近的雨滴用同一個 `Stir` 丟進 `VulkanWaves`。左上角多一行 `water on land: N draws`，Wave Equation 那一行多 `N drops`。`--doctor` 多一項 `vulkan land water`，`vulkan waves` 的波動方程式那次開雨，要求有水滴。
   - **留到之後**：OpenGL 的反射那張圖裡也有半透明的水方塊與玻璃（`drawStuff()` 在 `landWaterLater` 關時畫），Vulkan 還沒有；Vulkan 的陸上的水只在 Water 開（海畫了）時畫，OpenGL 關了海也畫。
+- **步驟 9：後製效果**拆三段：9a 泛光、god rays、夜裡海面下的微光（`uMurk`）；9b SSAO 與濕地面（加上 Water 關掉時也走 HDR）；9c 雨絲與反射裡的半透明水、玻璃方塊。
+- **步驟 9a：泛光、god rays、夜海的微光**（`PostEffects::finish()` 的 bloom 與 god rays，`copyScene(true)` 的 `uMurk`），一樣兩拍：
+  - **OpenGL 先改**：四段 GLSL（`kBrightFragment`、`kBlurFragment`、`kMurkFragment`、`kRaysFragment`）原樣搬到 `SeaGlsl`；不碰 OpenGL 的算式搬到 `SeaPlan`：圖的大小（`halfSize`、`quarterSize`）、泛光三次模糊的半徑 `kBloomRadii` 1、2.4、4.8 與微光兩次的 `kMurkRadii` 1.5、3、何時要做微光（`murkWanted`：水面上、天黑之後）、view 空間點的世界高度那一列（`worldHeightRow`）、太陽在畫面上哪裡與光束的顏色（`godRays()`：太陽方向當成 w = 0 的點投影，太陽在相機前方、離畫面不太遠、相機不在水下才畫）。新舊兩版在 llvmpipe 上 7 張圖（Bloom 開、其中一張換成 22:00）都是 0 個像素差。
+  - **Vulkan 吃同一份**：`VulkanSeaPost.cpp`（`VulkanSea` 的一部分），全部是 `quadPass()` 的全螢幕 pass，共用 `seaQuad.vert`：
+    - 夜裡（水面上）場景複製完、海還沒畫之前：複本的顏色與深度做成四分之一大小的「水面下的景物」（`murk.frag`），再模糊兩次，海的 shader 讀它（`uMurk`，步驟 8a 起綁空白）。
+    - 場景全畫完（海、池塘、水下的霧都在裡面）之後，Bloom 開時：亮的部分縮成一半（`bright.frag`），模糊三次；太陽在畫面裡時，god rays 從每個像素往太陽走過場景的深度（`rays.frag`），畫進 `m_rays`（和 OpenGL 一樣借水下光柱那張：水下沒有 god rays）。最後一個 pass（`tonemap.frag`）把兩者加上去（`uBloomOn`、`uRayColor`）。
+    - **一次模糊兩個 pass、兩張圖**：橫的從圖讀、寫進第二張，豎的再從第二張讀回第一張（OpenGL 的 `blur()`）；同一個 blur 程式每幀 10 份 uniform（泛光 3×2、微光 2×2），`sourceOf()` 依份數決定它讀哪張圖。每一趟之間一個 barrier（寫完轉 `SHADER_READ_ONLY`，下一趟寫之前等上一個讀的 fragment shader）。
+    - **深度要留下來**：god rays 讀場景的深度，所以要畫 god rays 的幀，海與池塘那兩次 rendering 的深度 `STORE`（原本 `DONT_CARE`），畫完一個 barrier 從 depth attachment 轉成可取樣；場景的深度 image 多 `SAMPLED` 用途；下一幀清深度之前的 barrier 也要等上一幀的 fragment shader 讀完。
+    - **還沒畫過的圖不能讀**：最後一個 pass 每幀都讀泛光與 god rays 那兩張（沒開或沒畫時乘 0），海讀微光那張；剛建好（第一幀、視窗改大小）的 image 是 `UNDEFINED`、內容不定（可能是 NaN，乘 0 還是 NaN），所以建好後的第一個 `prepare()` 先各清成黑色、轉成可讀（`clearPicture()`：只有 `CLEAR` 的 rendering）。
+  - **預覽**：最下面一列左邊多一個 `Bloom` 開關（`O`，預設開，和 OpenGL 的 Lighting > Bloom 一樣），左上角多一行 `after the scene: bloom N passes (+ god rays), night glow M`。`--doctor` 多一項 `vulkan bloom`（7 個 pass）。
+  - **檢查**：`SeaParityCheck` 兩邊都開 Bloom，多一張 22:00 從海面往下看魚群（夜裡海床的發光物透上來的微光）；要求每張都畫了泛光的 7 個 pass、17:00 有 god rays、水下沒有、微光只在夜裡做（5 個 pass）。lavapipe 上 OpenGL 與 Vulkan 差 194／155／197／182／624／435／2617／12 個像素；把微光拿掉時夜裡那張差 13,341 個（4.3%），所以這張驗得到微光。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。
 
 ## 驗證

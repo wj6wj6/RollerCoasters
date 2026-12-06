@@ -1539,6 +1539,132 @@ void main()
 )GLSL";
 
 // ---------------------------------------------------------------------
+// Bloom, god rays and the night's glow under the sea (step 9a)
+// ---------------------------------------------------------------------
+
+// The bright part of the scene, at half size: what blooms.
+const char *const kBrightFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uScene;
+uniform vec2 uTexel;
+void main()
+{
+    vec3 c = texture2D(uScene, vUv + vec2(-0.5, -0.5) * uTexel).rgb +
+             texture2D(uScene, vUv + vec2(0.5, -0.5) * uTexel).rgb +
+             texture2D(uScene, vUv + vec2(-0.5, 0.5) * uTexel).rgb +
+             texture2D(uScene, vUv + vec2(0.5, 0.5) * uTexel).rgb;
+    c = min(c * 0.25, vec3(40.0));
+    // Soft quadratic knee from 0.90 up to the threshold of 1.08, so white sea
+    // foam (< 0.85) never blooms while the sun, water glints and lanterns
+    // bloom smoothly.
+    float l = max(c.r, max(c.g, c.b));
+    float threshold = 1.08;
+    float knee = 0.18;
+    float soft = clamp(l - threshold + knee, 0.0, 2.0 * knee);
+    float contrib = max(l - threshold, soft * soft / (4.0 * knee + 0.0001));
+    gl_FragColor = vec4(c * (contrib / max(l, 0.0001)), 1.0);
+}
+)GLSL";
+
+// A separable Gaussian blur, nine taps along uStep (bloom, the night glow).
+const char *const kBlurFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec2 uStep;
+void main()
+{
+    vec3 c = texture2D(uSrc, vUv).rgb * 0.227027;
+    c += (texture2D(uSrc, vUv + uStep).rgb + texture2D(uSrc, vUv - uStep).rgb) * 0.1945946;
+    c += (texture2D(uSrc, vUv + uStep * 2.0).rgb + texture2D(uSrc, vUv - uStep * 2.0).rgb) * 0.1216216;
+    c += (texture2D(uSrc, vUv + uStep * 3.0).rgb + texture2D(uSrc, vUv - uStep * 3.0).rgb) * 0.054054;
+    c += (texture2D(uSrc, vUv + uStep * 4.0).rgb + texture2D(uSrc, vUv - uStep * 4.0).rgb) * 0.016216;
+    gl_FragColor = vec4(c, 1.0);
+}
+)GLSL";
+
+// The view under the sea, a quarter of its size, for the glow that spreads
+// in the water at night (uMurk): only what lies under the surface, so the
+// lights over it (the trestles' lanterns, the train) do not spread onto the
+// water round them. Each of the sixteen pixels a texel covers is read at its
+// centre and kept or dropped by its own depth (reading the colour between
+// pixels mixed in a lit pixel over the water that the depth test never saw).
+const char *const kMurkFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uSrc;
+uniform sampler2D uDepth;
+uniform mat4 uInvProj;
+uniform vec4 uWorldY; // the inverse view's second row: the world height of a view point
+uniform float uWaterLevel;
+uniform vec2 uTexel; // one pixel of the full-size view
+void main()
+{
+    // (the texel's centre sits two pixels in from its block's corner, on a
+    // whole number the rounding of 1/width could push either way; half a
+    // pixel less floors to the block's corner, and never below 0 when the
+    // width is not a multiple of 4)
+    vec2 corner = floor(vUv / uTexel - 1.5);
+    vec3 c = vec3(0.0);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) {
+            vec2 uv = (corner + vec2(float(i), float(j)) + 0.5) * uTexel;
+            vec4 p = uInvProj * vec4(vec3(uv, texture2D(uDepth, uv).r) * 2.0 - 1.0, 1.0);
+            float y = dot(uWorldY, vec4(p.xyz / p.w, 1.0));
+            c += texture2D(uSrc, uv).rgb * step(y, uWaterLevel);
+        }
+    gl_FragColor = vec4(c / 16.0, 1.0);
+}
+)GLSL";
+
+// Marches from each pixel towards the sun and collects the open sky it
+// passes: anything in between (trees, the train) leaves a dark streak.
+const char *const kRaysFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uDepth;
+uniform sampler2D uScene;
+uniform vec2 uSunUV;
+uniform float uAspect;
+void main()
+{
+    const int steps = 48;
+    vec2 delta = (uSunUV - vUv) / float(steps);
+    // (each pixel starts a little way along with IGN jitter, so shafts are soft)
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec2 uv = vUv + delta * jitter;
+    float light = 0.0;
+    float decay = 1.0;
+    for (int i = 0; i < steps; ++i) {
+        uv += delta;
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+            float sky = texture2D(uDepth, uv).r >= 0.99999 ? 1.0 : 0.0;
+            vec3 s = texture2D(uScene, uv).rgb;
+            float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
+            vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
+            // (sky well away from the sun counts too: every gap in a
+            // canopy then sends its own soft shaft, not only the one the
+            // sun shows through)
+            light += sky * lum * exp(-dot(d, d) * 3.0) * decay;
+        }
+        decay *= 0.975; // (long enough for shafts through the trees to reach the ground)
+    }
+    // How open the sky round the sun is: shafts show where something hides
+    // part of it (leaves, a ridge); with the sun in plain view over the sea
+    // the whole bright sky round it summed into one milky veil over
+    // everything looking towards a low sun.
+    // (six round each of two rings, the outer turned half a step; the
+    // step was a third of a turn, which took three points twice over)
+    float open = 0.0;
+    for (int k = 0; k < 12; ++k) {
+        float a = float(k) * 1.0471976 + (k < 6 ? 0.0 : 0.5235988);
+        float r = k < 6 ? 0.035 : 0.09;
+        vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
+        open += texture2D(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;
+    }
+    light *= mix(1.0, 0.25, smoothstep(0.55, 0.95, open / 12.0));
+    gl_FragColor = vec4(vec3(light / float(steps)), 1.0);
+}
+)GLSL";
+
+// ---------------------------------------------------------------------
 // The Vulkan versions
 // ---------------------------------------------------------------------
 
@@ -1766,6 +1892,22 @@ Port port(Program program)
         vertexParts = {kParticleVertex};
         fragmentParts = {kParticleFragment};
         break;
+    case Program::Bright:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kBrightFragment};
+        break;
+    case Program::Blur:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kBlurFragment};
+        break;
+    case Program::Murk:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kMurkFragment};
+        break;
+    case Program::Rays:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kRaysFragment};
+        break;
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
@@ -1887,6 +2029,10 @@ std::vector<ShaderFile> shaderFiles()
             {"src/shaders/shaftBlur.frag", port(Program::ShaftBlur).fragment},
             {"src/shaders/underwater.frag", port(Program::Underwater).fragment},
             {"src/shaders/particles.vert", particles.vertex},
-            {"src/shaders/particles.frag", particles.fragment}};
+            {"src/shaders/particles.frag", particles.fragment},
+            {"src/shaders/bright.frag", port(Program::Bright).fragment},
+            {"src/shaders/blur.frag", port(Program::Blur).fragment},
+            {"src/shaders/murk.frag", port(Program::Murk).fragment},
+            {"src/shaders/rays.frag", port(Program::Rays).fragment}};
 }
 } // namespace SeaGlsl

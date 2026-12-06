@@ -72,10 +72,21 @@
                   stir the wave equation's grid through addDrop
                   (WaterWaves::Stir).
 
+                  Step 9a, the passes after the scene (OpenGL's finish()
+                  and the night glow in copyScene(); VulkanSeaPost.cpp):
+                  above the sea at night, a quarter size copy of what lies
+                  under it, blurred twice, for the sea's glow (uMurk);
+                  with Bloom on, the bright part of the finished scene at
+                  half size blurred three times (each blur across, then
+                  down), and the god rays marched towards the sun through
+                  the scene's depth; the last pass adds both. Each a full
+                  screen pass with OpenGL's shader, read by the next.
+
 *************************************************************************/
 #pragma once
 
 #include "SeaGlsl.h"
+#include "SeaPlan.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSun.h"
@@ -175,6 +186,15 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_bubbleSources = sources;
     }
+    // Lighting > Bloom: the bloom and the god rays (step 9a).
+    void setBloom(bool on)
+    {
+        m_bloomOn = on;
+    }
+    bool bloom() const
+    {
+        return m_bloomOn;
+    }
     VulkanWaves &waves()
     {
         return m_waves;
@@ -225,6 +245,22 @@ class VulkanSea : public VulkanRenderer::Overlay
     int underwaterPasses() const
     {
         return m_underwaterPasses;
+    }
+    // Step 9a, the last prepare()'s full screen passes for the bloom (its
+    // bright part and three blurs of two passes: 7; 0 with Bloom off), the
+    // god rays (1 or 0) and the night glow (its copy and two blurs: 5; 0 by
+    // day and under the water).
+    int bloomPasses() const
+    {
+        return m_bloomPasses;
+    }
+    bool godRaysDrawn() const
+    {
+        return m_godRaysDrawn;
+    }
+    int murkPasses() const
+    {
+        return m_murkPasses;
     }
     VkFormat depthFormat() const
     {
@@ -333,8 +369,22 @@ class VulkanSea : public VulkanRenderer::Overlay
     void recordParticles(VkCommandBuffer commands, int frame);
     void drawUnderwater(VkCommandBuffer commands, int frame);
     // One full screen pass into `target` (its whole picture: what was there
-    // is not kept), with a program's set `copy`, then made readable.
-    void quadPass(VkCommandBuffer commands, int frame, Program &program, int copy, Picture &target);
+    // is not kept), with a program's set `copy`, then made readable; counted
+    // in `passes`.
+    void quadPass(VkCommandBuffer commands, int frame, Program &program, int copy, Picture &target,
+                  int &passes);
+
+    // Step 9a (VulkanSeaPost.cpp): the programs, the pictures, the uniforms,
+    // and the drawing (the night glow after the scene's copy, the bloom and
+    // the god rays once the scene is finished).
+    bool startPost(std::string &error);
+    bool makePostPictures(VkExtent2D half, VkExtent2D quarter, std::string &error);
+    void fillPost(int frame);
+    void drawMurk(VkCommandBuffer commands, int frame);
+    void drawBloom(VkCommandBuffer commands, int frame);
+    // Cleared to black and left readable: a picture made anew that the last
+    // pass or the sea may read before anything is drawn into it.
+    void clearPicture(VkCommandBuffer commands, Picture &target);
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -350,6 +400,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     VulkanResources::Image m_blank2d, m_blank3d; // for the samplers 8a leaves unused
 
     Picture m_reflection, m_scene, m_copy;
+    bool m_freshPictures = false; // made since the last prepare(): clear the ones read unmade
     // under the water (step 8d)
     Program m_shaftMap, m_shafts, m_shaftBlur, m_fog, m_particles;
     Picture m_shaftNear, m_shaftFar;    // SeaPlan::kShaftTexels a side, four depths each
@@ -358,6 +409,17 @@ class VulkanSea : public VulkanRenderer::Overlay
     VkDeviceMemory m_pointsMemory = VK_NULL_HANDLE;
     uint32_t m_bubbles = 0;
     std::vector<float> m_bubbleSources;
+    // after the scene (step 9a)
+    Program m_bright, m_blur, m_murkCopy, m_godRays;
+    Picture m_bloom, m_bloomAcross; // half size: the bright part, blurred (OpenGL's m_halfA, B)
+    Picture m_murk, m_murkAcross;   // a quarter: what is under the sea, blurred
+    // (the god rays go into m_rays, as OpenGL's: under the water, where the
+    // shafts use it, there are none)
+    bool m_bloomOn = true;
+    SeaPlan::GodRays m_rayPlan; // this frame's
+    bool m_murkWanted = false;
+    int m_bloomPasses = 0, m_murkPasses = 0;
+    bool m_godRaysDrawn = false;
     VkBuffer m_quad = VK_NULL_HANDLE; // the full screen quad (two triangles)
     VkDeviceMemory m_quadMemory = VK_NULL_HANDLE;
     // The sea's two meshes: the grid of quads (the Gerstner waves) and the

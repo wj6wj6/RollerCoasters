@@ -25,6 +25,7 @@
 #include "AdvancedLighting.h"
 #include "AppControl.h"
 #include "SavedOptions.h"
+#include "SeaPlan.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
 #include "VulkanPreview.h"
@@ -281,6 +282,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                   ? std::to_string(run.landWaterDraws) +
                                         " draws with the sea's shaders, after the sea"
                                   : std::string("none in view")});
+        // step 9a: the bloom (its bright part and three blurs), the god rays
+        // when the sun is in the picture, the night glow at night
+        if (drew && run.seaDrawn)
+            checks.push_back({"vulkan bloom", run.bloomPasses == 1 + 2 * SeaPlan::kBloomBlurs,
+                              std::to_string(run.bloomPasses) + " full screen passes" +
+                                  (run.godRays ? ", the god rays" : ", no god rays in view") +
+                                  ", night glow " + std::to_string(run.murkPasses) + " passes"});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew && run.seaDrawn)

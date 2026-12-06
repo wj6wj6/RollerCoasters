@@ -6,6 +6,7 @@
 *************************************************************************/
 #include "SeaPlan.h"
 
+#include "MatrixMath.h"
 #include "WorldShape.h"
 
 #include <math.h>
@@ -287,5 +288,63 @@ void particleColours(float day, float specks[3], float bubbles[3])
 float pointScale(const float projection[16], int height)
 {
     return projection[5] * 0.5f * static_cast<float>(height);
+}
+
+namespace
+{
+float smooth01(float e0, float e1, float x)
+{
+    float t = (x - e0) / (e1 - e0);
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return t * t * (3.0f - 2.0f * t);
+}
+} // namespace
+
+bool murkWanted(const SkyState &sky, bool underwater)
+{
+    return !underwater && sky.night > 0.0f;
+}
+
+void worldHeightRow(const float view[16], float row[4])
+{
+    float invView[16];
+    if (!invert(view, invView))
+        identity(invView);
+    row[0] = invView[1];
+    row[1] = invView[5];
+    row[2] = invView[9];
+    row[3] = invView[13];
+}
+
+GodRays godRays(const SkyState &sky, const float projection[16], const float view[16],
+                bool underwater, int width, int height)
+{
+    GodRays rays;
+    rays.aspect = static_cast<float>(width) / static_cast<float>(height);
+    // where the sun's direction (a point at infinity, w 0) lands in clip space
+    float viewProj[16];
+    multiply(projection, view, viewProj);
+    const float d[4] = {sky.sunDir[0], sky.sunDir[1], sky.sunDir[2], 0.0f};
+    float clip[4];
+    for (int r = 0; r < 4; ++r)
+        clip[r] = viewProj[r] * d[0] + viewProj[4 + r] * d[1] + viewProj[8 + r] * d[2] +
+                  viewProj[12 + r] * d[3];
+    if (!(clip[3] > 0.0f && sky.sunUp && !underwater))
+        return rays;
+    const float u = clip[0] / clip[3] * 0.5f + 0.5f;
+    const float v = clip[1] / clip[3] * 0.5f + 0.5f;
+    const float off = fmaxf(fabsf(u - 0.5f), fabsf(v - 0.5f));
+    const float visible = 1.0f - smooth01(0.6f, 1.2f, off);
+    if (!(visible > 0.0f))
+        return rays;
+    rays.drawn = true;
+    rays.sunUv[0] = u;
+    rays.sunUv[1] = v;
+    // (soft shafts through the trees by day too, not only at dusk, as in
+    // the user's reference pictures)
+    const float strength = 0.85f * visible * (0.65f + 0.5f * sky.dusk);
+    for (int i = 0; i < 3; ++i)
+        rays.colour[i] = sky.lightColor[i] * strength;
+    return rays;
 }
 } // namespace SeaPlan
