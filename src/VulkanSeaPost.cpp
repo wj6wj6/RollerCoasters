@@ -106,18 +106,18 @@ void VulkanSea::fillPost(int frame)
         const Block b{m_bright.port, set(m_bright, 0), m_uniformError};
         b.floats("uTexel", texel, 2);
     }
-    // each blur: across (the picture's width), then down (its height)
-    for (int i = 0; i < SeaPlan::kBloomBlurs + SeaPlan::kMurkBlurs; ++i)
-    {
-        const bool bloom = i < SeaPlan::kBloomBlurs;
-        const float radius =
-            bloom ? SeaPlan::kBloomRadii[i] : SeaPlan::kMurkRadii[i - SeaPlan::kBloomBlurs];
-        const VkExtent2D size = bloom ? m_bloom.extent : m_murk.extent;
+    // each blur: across (the picture's width), then down (its height); the
+    // bloom's sets first, then the night glow's
+    const auto blur = [&](int index, float radius, VkExtent2D size) {
         const float across[2] = {radius / static_cast<float>(size.width), 0.0f};
         const float down[2] = {0.0f, radius / static_cast<float>(size.height)};
-        Block{m_blur.port, set(m_blur, 2 * i), m_uniformError}.floats("uStep", across, 2);
-        Block{m_blur.port, set(m_blur, 2 * i + 1), m_uniformError}.floats("uStep", down, 2);
-    }
+        Block{m_blur.port, set(m_blur, 2 * index), m_uniformError}.floats("uStep", across, 2);
+        Block{m_blur.port, set(m_blur, 2 * index + 1), m_uniformError}.floats("uStep", down, 2);
+    };
+    for (int i = 0; i < SeaPlan::kBloomBlurs; ++i)
+        blur(i, SeaPlan::kBloomRadii[i], m_bloom.extent);
+    for (int i = 0; i < SeaPlan::kMurkBlurs; ++i)
+        blur(SeaPlan::kBloomBlurs + i, SeaPlan::kMurkRadii[i], m_murk.extent);
     {
         float invProjection[16], worldY[4];
         if (!invert(m_projection, invProjection))
