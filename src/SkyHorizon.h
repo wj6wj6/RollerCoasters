@@ -35,8 +35,7 @@ float skyIgn(vec2 pos)
 // NVIDIA's Vulkan drew them as faceted blocks where its OpenGL did not.
 // Products and fract() come out the same everywhere (Dave Hoskins' hash
 // without sine, as SeaGlsl's hash2), once p3 is `precise` in the
-// Vulkan shaders (SeaGlsl::precise()) and the last fract() is folded so a
-// last bit cannot make it jump (SeaGlsl's kNoise says why).
+// Vulkan shaders (SeaGlsl::precise()), the last fract() folded (kNoise).
 float skyHash2(vec2 p)
 {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
