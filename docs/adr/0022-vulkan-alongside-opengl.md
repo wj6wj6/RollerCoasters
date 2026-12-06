@@ -87,7 +87,6 @@
   - **海中生物用 instancing**：2196 個方塊都是同一個立方體。立方體的 24 個角（0 或 1，代表取哪一個角）與法線上傳一次（binding 0，每個頂點前進一格）；每個方塊是一個 instance，100 bytes（矩陣、兩個角與發光、顏色，binding 1，`VK_VERTEX_INPUT_RATE_INSTANCE`，每個 instance 前進一格），`seaLife.vert` 用 `mix(lo, hi, corner)` 算出位置。全部是一個 `vkCmdDrawIndexed(36, 方塊數)`。`PipelineSetup` 多一個 `instances` binding。方塊每幀都動，所以每個在跑的幀有自己的 instance buffer（host visible），在那幀的第一張圖寫入；方塊比 buffer 多時就把那一幀的 buffer 重做大一點（它的 fence 已經等過，沒有人在讀）。法線用矩陣的 3×3 部分轉：縮放只沿方塊自己的軸（水母的脹縮），方向不變，`sun.frag` 再正規化。沒有貼圖的方塊綁一張 1×1 白圖，和 `AdvancedLighting` 一樣。和 OpenGL 一樣不進陰影圖。
   - **焦散與濕牆的雜湊也不用 sin**（實機測試發現）：GTX 1650 上往下看魚群那張與 AMD 差 15%（NVIDIA 自己的 OpenGL 與 Vulkan 也差 6 萬個像素）：海床的焦散用 `opticsHash12`，又是 `fract(sin(...) * 43758.5453)`，海床座標乘上去到 10⁵，NVIDIA 算的 sin 不同，焦散的線不見、亮塊有橫的接縫。`UnderwaterOptics.h` 的 `opticsHash12` 與濕牆的 `hash12`（`AdvancedLighting`、`sun.frag`）改成和天空一樣的 Hoskins 雜湊，OpenGL 一起換（花紋不同，看起來一樣）。
   - **OpenGL 的海面自己拆三角形**（實機測試發現）：NVIDIA 的 OpenGL 把 `GL_QUADS` 沿另一條對角線拆（Mesa 是 0 1 3、1 2 3，Vulkan 照 Mesa），海浪把 quad 扭彎，從上往下看整片海有淡淡的格子，魚群那張與其他三種組合差 3 萬個像素。`PostEffects::buildWaterMesh()` 改用 `GL_TRIANGLES` 照 0 1 3、1 2 3 畫，Mesa 上 0 像素差，各家驅動一致。
-  - **Gerstner 波的相位先折回 0..2π**（實機測試發現）：NVIDIA 的 Vulkan 在海面倒影上畫出細細的橫條，沿著海的網格列。海上的相位 `k·dot(dir,p) - w·t` 到 10³，NVIDIA 的 Vulkan 算大角度的 sin、cos 和 OpenGL 稍有不同。`UnderwaterOptics.h` 的兩個 Gerstner 函式與 `sun.frag` 在 sin、cos 之前先 `mod(…, 6.2831853)`，OpenGL 一起改（lavapipe 上 0 像素差）。
   - **海鞘的光**（Antigravity review 指出）：海床把海鞘（`GLOW_BUD`）的光烘焙成負的 `extra.z`，`AdvancedLighting` 天黑後或洞裡用它照亮周圍；`sun.frag` 原本只取正的那部分（水晶與燈），補上同一段算式。白天的比對圖看不出差別，夜裡與洞穴裡才會。
   - **預覽**：第一次顯示海時才建海床（背景執行緒，畫面中間顯示 `Building the sea floor`；Water 關或 Lighting: Basic 時不建、也不等它），左上角多一行 `sea floor: N of M chunks, D draws; sea life: B boxes in one draw`；繞島的相機從上面看得到島周圍一層層的淺灘。`--doctor` 多一項 `vulkan sea floor`。
   - **順手修**：`VulkanWaves` 的 `levelBarrier()` 和 `VulkanResources::imageBarrier()` 重複（8b review 的 nit），刪掉改用後者。
@@ -106,6 +105,7 @@
   - 實機：GTX 1650 四張圖差 370／75／342／292 個像素，網格差 0；Radeon Renoir（RADV 對 radeonsi）差 2419／2511／4565／1659，網格差 6.9×10⁻⁷。RADV 的 Height Map 那張是 1.49%：差異是反射細節裡的零星斑點，位置和 Gerstner 那兩張相同（Gerstner 本身就有 0.8%），高度圖的細小波紋把反射打得更碎，放大了兩個驅動的捨入差，並排看不出不同；把 mip 改在 CPU 做之後只從 4660 降到 4565，所以不是高度圖資料的問題。
   - 這張圖因此容許兩倍：同一張卡 2%、兩張卡 4%（Windows 筆電 OpenGL 在 RTX、Vulkan 在 Radeon 860M 時這張是 2.15%，其他三張 0.2%–0.6%；RTX 自己四張 611／126／638／549 個像素，網格差 0）。
 - 步驟 8c：`SeaParityCheck` 的 OpenGL 這邊用 `OceanWorld::draw()` 畫海床與海中生物，Vulkan 這邊用第二個 `VulkanTerrain` 與 `VulkanSeaLife`；陰影的範圍照 TrainView 加上海床的。原本四張圖在 lavapipe 上差 235／299／243／223 個像素（看得到島周圍的海床），多一張 11:00 從海面上往下看魚群的圖差 1352 個（0.44%，最多差 27：魚的邊經過折射）。`VulkanPreviewCheck` 的島那一段要求海床建好、畫進海的圖、海中生物畫了 1000 個以上方塊。
+  - 實機：Radeon Renoir（RADV 對 radeonsi）五張差 2427／2236／4518／1682／647；GTX 1650 的 OpenGL 對 Vulkan 前四張差 93／39／108／61，魚群那張 3279（1.07%）。差的只在 NVIDIA 的 Vulkan：魚群那張近處海面的倒影裡有沿著海網格列的淡橫條（越靠畫面下方越疏、略暗），NVIDIA 的 OpenGL 與 AMD 兩邊只差 0.4–0.6%。試過把 Gerstner 相位先折回 0..2π，NVIDIA Vulkan 的圖一個像素都沒變，所以不是大角度 sin 的精度，那個改動沒有留下。魚群那張先和 Height Map 一樣容許兩倍，原因留到步驟 10（並排比對）再查。
 - Windows CI 的 runner 不一定有 Vulkan loader；沒有時 `VulkanProbeCheck` 只檢查選卡邏輯。實機（RTX + Radeon 860M 筆電）以 `RollerCoasters --renderer vulkan` 手動確認。
 
 ## 取捨
