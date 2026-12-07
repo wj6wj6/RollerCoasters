@@ -489,38 +489,6 @@ vec2 rippleSlope(vec2 p, float t)
     return s1 + s2 + s3;
 }
 
-// The shorter waves on the open sea, sharp-crested and pushing each other
-// along, with distance LOD to prevent far shimmer. Their slope falls off
-// with frequency (amp 0.15, x0.8 per octave): with it staying strong into
-// the finest ripples the surface shattered the sun into white flecks and
-// the mirrored view into noise; calmer, the sea shows long soft ripples, a
-// mirror that bends, and one bright glint, as in the shader packs.
-vec2 oceanDetailSlope(vec2 p, float t, float dist)
-{
-    vec2 q = p;
-    vec2 g = vec2(0.0);
-    float freq = 0.72;
-    float amp = 0.15;
-    float angle = 0.35;
-    for (int i = 0; i < 12; ++i) {
-        float lod = 1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14);
-        if (lod <= 0.001)
-            break;
-        vec2 dir = vec2(cos(angle), sin(angle));
-        float speed = sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
-        float x = dot(dir, q) * freq - t * speed + float(i) * 1.73;
-        float e = exp(sin(x) - 1.0);
-        float slope1d = e * cos(x);
-        // Domain drag: each wave pushes higher-frequency wavelets for realistic chop.
-        q -= dir * (slope1d * (0.55 / freq));
-        g += dir * (slope1d * amp * lod);
-        freq *= 1.38;
-        amp *= 0.8;
-        angle += 2.3999632;
-    }
-    return g;
-}
-
 // The ripples on still water (a pond, a lake, a stream), as the shader
 // packs draw them: a few waves running mostly with the wind, each with a
 // sharp crest and a broad trough, the place they are read at warped by a
@@ -707,7 +675,7 @@ void main()
             disp = vec3(0.0, h, 0.0);
             fine = uWaveModel == 1 ? 0.6 : 0.35;
         }
-        vec2 g = oceanDetailSlope(vBase, uTime, dist) * fine;
+        vec2 g = oceanDetailSlope(vBase, uTime, dist, 0.0) * fine;
         // Water sheltered from the open sea (a narrow channel through the
         // rock, a closed bay) is calmer: smaller ripples and gentler swells,
         // so the midday sun makes a small patch of glitter there instead of
@@ -1208,6 +1176,7 @@ uniform int uBloomOn;
 uniform vec3 uRayColor;
 uniform float uExposure;
 uniform float uVibrance;   // > 1 deepens the colours (under water)
+uniform float uUnder;      // 1 under water: the sea's own grade
 
 // Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
 // greyed the sea and the shallows into a milky haze, so ACES stays.)
@@ -1234,10 +1203,30 @@ void main()
     float neon = clamp((c.g - max(c.r, c.b)) * 2.5, 0.0, 1.0);
     c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.62 + vec3(0.03, 0.0, -0.025), neon * 0.8);
     float teal = clamp((min(c.g, c.b) - c.r) * 2.0, 0.0, 1.0);
-    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45);
+    c = mix(c, vec3(lum) + (c - vec3(lum)) * 0.85, teal * 0.45 * (1.0 - uUnder));
     c = clamp(c, 0.0, 1.0);
     vec2 q = vUv - 0.5;
-    c *= 1.0 - dot(q, q) * 0.35;
+    float vignette = 1.0 - dot(q, q) * 0.35;
+    if (uUnder > 0.0) {
+        // Under water, a grade like an underwater photograph's: the
+        // shadows sink into a deep ink blue, the light parts lean a little
+        // warm (sunlit sand, beams), the turquoise keeps its colour, and
+        // the edges of the picture fall away into the depths so the eye
+        // goes to the lit middle.
+        lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec3 shadowTone = vec3(0.00, 0.025, 0.07);
+        vec3 lightTone = vec3(0.02, 0.03, 0.0);
+        c = c + shadowTone * (1.0 - smoothstep(0.0, 0.35, lum)) * uUnder +
+            lightTone * smoothstep(0.45, 1.0, lum) * uUnder;
+        // a soft S-curve on the brightness: deeper blacks, the same whites
+        // (on each channel it sank the weakest, under water the red, and
+        // the morning's sea bed went a cold grey cyan)
+        float lumC = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        c *= mix(1.0, lumC * (3.0 - 2.0 * lumC), 0.35 * uUnder);
+        float edge = dot(q * vec2(1.1, 1.0), q * vec2(1.1, 1.0));
+        vignette = mix(vignette, 1.0 - smoothstep(0.06, 0.5, edge) * 0.38, uUnder);
+    }
+    c *= vignette;
     // Subtle 8-bit IGN dithering to eliminate banding in smooth sky gradients.
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     c = clamp(c + (dither - 0.5) / 255.0, 0.0, 1.0);
@@ -1366,8 +1355,17 @@ void main()
         if (depth < 0.0)
             break;
         vec2 s = p.xz + lr.xz / lr.y * depth;
+        // Squared, so the bright beams stand out from the dim water between
+        // them (summed along a long view, an even field read as milky fog),
+        // but kept from running away where the field peaks just under the
+        // surface, which washed the sun's side of the shallows white.
         float beam = shaftFromMap(s, depth);
-        float surfaceFade = smoothstep(0.0, 1.0, depth);
+        beam = beam * beam / (1.0 + 0.12 * beam * beam);
+        float surfaceFade = smoothstep(0.0, 3.0, depth);
+        // (they reach as far as the water's own haze, so a beam running up
+        // to the surface far ahead still shows; cut short at 130 they were
+        // all but gone from a still picture, and the roll-off below keeps a
+        // long view along the shallows from summing into a milky band)
         float farFade = exp(-t * 0.011) * (1.0 - smoothstep(95.0, 145.0, t));
         shafts += sunAt(p) * beam * surfaceFade * farFade * sunThroughWater(depth, L) *
                   exp(-kFogExtinction * t) * dt;
@@ -1381,12 +1379,20 @@ void main()
         }
     }
     // Forward-peaked Henyey-Greenstein scattering, strongest towards the sun and surface.
+    // (peaked enough that the beams stand out looking up towards the sun while
+    // the water to the side stays clear: flatter, at g 0.5, the same light was
+    // spread sideways as haze and the beams hardly showed)
     float cosTheta = dot(V, lr);
     float g = 0.58;
     float hg = (1.0 - g * g) / (4.0 * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 0.05), 1.5));
     float upBias = 0.68 + 0.48 * smoothstep(-0.25, 0.55, V.y);
     float phase = (0.16 + 0.84 * hg) * upBias;
-    shafts *= uLightColor * phase * 0.021;
+    shafts *= uLightColor * phase * 0.028;
+    // (with the camera inside one of the bright bundles every ray sums
+    // beams the whole way, and the view went milky white for seconds at a
+    // time: past 0.12 the sum rolls off, towards about 0.17 at most, so the
+    // beams stay beams)
+    shafts /= 1.0 + max(dot(shafts, vec3(0.333)) - 0.12, 0.0) * 6.0;
     shafts += lamp * vec3(0.55, 0.52, 0.42) * 0.011;
     gl_FragColor = vec4(shafts, 1.0);
 }
@@ -1420,7 +1426,11 @@ void main()
     if (V.y > 0.0001)
         wdist = min(dist, (uWaterLevel - uCamPos.y) / V.y);
     vec3 T = exp(-kFogExtinction * wdist);
-    vec3 water = openWater(V, normalize(uLightDir), uLightColor, uShallowColor, uDeepColor);
+    // the sunlight the water round the camera scatters has come down
+    // through the water above it
+    vec3 L = normalize(uLightDir);
+    vec3 sunHere = uLightColor * sunThroughWater(uWaterLevel - uCamPos.y, L);
+    vec3 water = openWater(V, L, sunHere, uShallowColor, uDeepColor);
     gl_FragColor = vec4(col * T + water * (1.0 - T) + texture2D(uShafts, vUv).rgb, 1.0);
 }
 )GLSL";

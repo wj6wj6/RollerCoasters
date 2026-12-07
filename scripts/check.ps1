@@ -210,6 +210,18 @@ function Test-Consistency {
             if ($line.Length -gt 800) { $problems.Add("${doc}:$number is $($line.Length) characters; split it (limit 800)") }
         }
     }
+    # Git on Linux and macOS skips a hook that is not executable (Windows does
+    # not look), and the hooks and CI run the shell scripts directly, so git
+    # must record them as 100755. A file added on Windows gets 100644. The
+    # index is read, not the disk: it is what the commit will hold.
+    $entries = (& git ls-files -s -z -- .githooks '*.sh' | Out-String).Split([char] 0)
+    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
+    foreach ($entry in $entries) {
+        if ($entry.TrimEnd("`r", "`n") -notmatch '^(\d{6}) \S+ \d\t(.+)$') { continue }
+        $mode, $path = $Matches[1], $Matches[2]
+        if ($path -match '^(include|lib)/' -or $mode -eq '100755') { continue }
+        $problems.Add("$path is mode $mode in git, not executable; run git update-index --chmod=+x $path")
+    }
     $spirv = if (Test-Path -LiteralPath $ShaderHeader) { Get-Content -LiteralPath $ShaderHeader -Raw } else { '' }
     foreach ($source in Get-ShaderSources) {
         if (!$spirv.Contains("// $($source.Name) sha256 $(Get-ShaderHash $source)")) {
