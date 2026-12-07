@@ -1226,6 +1226,8 @@ void main()
         float edge = dot(q * vec2(1.1, 1.0), q * vec2(1.1, 1.0));
         vignette = mix(vignette, 1.0 - smoothstep(0.06, 0.5, edge) * 0.38, uUnder);
     }
+    // (PostEffects' kStyleFragment takes this vignette off and puts it back:
+    // its vignetteAt() must stay the same as this)
     c *= vignette;
     // Subtle 8-bit IGN dithering to eliminate banding in smooth sky gradients.
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));

@@ -188,6 +188,7 @@ class PostEffects
     Target m_murk;                 // m_copy blurred at a quarter size: light spread in the sea
     Target m_murkTmp;              // its blur temporary
     Target m_styled;    // the composite's picture, for Lighting > Style (made when first used)
+    Target m_black;     // Sketch's black point, one texel (made when first used)
     Target m_shaftNear; // the shaft map round the camera, 4 depths each ...
     Target m_shaftFar;  // ... see kShaftMapFragment
 
@@ -201,6 +202,8 @@ class PostEffects
     unsigned int m_raysProgram;
     unsigned int m_compositeProgram;
     unsigned int m_styleProgram; // kStyleFragment
+    unsigned int m_blackProgram; // kBlackPointFragment (Sketch)
+    int m_blackLoc;              // its uPicture
     unsigned int m_underwaterProgram;
     unsigned int m_shaftsProgram;
     unsigned int m_shaftMapProgram;
@@ -299,6 +302,7 @@ class PostEffects
     struct StyleLocs
     {
         int picture = -1, scene = -1, depth = -1, invProj = -1, texel = -1, style = -1, under = -1;
+        int black = -1;
     } m_styleLoc;
 
     float m_camera[3];       // camera position, set by setUnderwaterCamera()

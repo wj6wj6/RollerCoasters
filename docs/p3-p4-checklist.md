@@ -42,7 +42,7 @@
 - [x] **Adaptive subdivision（P3 進階項）**
   - 依曲率自適應調整軌道取樣密度，附取樣點／線框檢視模式方便 Demo 展示差異。（`Track` > `Adaptive`／`Samples`，見 [ADR 0020](adr/0020-adaptive-track-subdivision.md)）
 - [x] **非寫實畫風（NPR）**
-  - `Lighting` > `Style`（`--style`）：`Toon`（色階與描邊）、`Sketch`（鉛筆排線）、`Painterly`（Kuwahara 油畫筆觸），在後製合成時畫。
+  - `Lighting` > `Style`（`--style`）：`Toon`（色階與描邊）、`Sketch`（鉛筆排線）、`Painterly`（Kuwahara 油畫筆觸），在後製合成之後以獨立的 pass 畫（只有 OpenGL）。
 - [ ] **火車冒煙（P3 創意項）**
   - 在熔爐礦車上方加入上升消散的蒸氣／火星粒子。
 
