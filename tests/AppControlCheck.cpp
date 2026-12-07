@@ -146,6 +146,9 @@ int main()
     check(parses({"--screenshot", "a.png", "--waves", "equation"}, options, error) &&
               options.waves == 2,
           "--waves picks World > Waves");
+    check(parses({"--screenshot", "a.png", "--waves", "blend"}, options, error) &&
+              options.waves == 3,
+          "--waves blend picks Blend");
     check(parses({"--screenshot", "a.png"}, options, error) && options.waves < 0,
           "the waves are left alone unless told");
     check(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
