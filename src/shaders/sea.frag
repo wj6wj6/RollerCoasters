@@ -1581,9 +1581,10 @@ void glMain()
         float hl = pow(max(dot(Nd, H), 0.0), 2000.0);
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(Nd, V), 0.0), 5.0);
         // (only faint under the moon; dimmer on sheltered water and on the
-        // island's, and fading as the clouds close over the sun: after the
-        // cap, so the brightest flashes dim too)
-        float fade = (uIsland == 0 ? 1.0 - 0.5 * seaCalm : 0.3) * (1.0 - uOvercast) * (1.0 - uOvercast);
+        // island's, and fading as the clouds close over the sun, as the square
+        // of the clear sky with glitterOn's: after the cap, so the brightest
+        // flashes dim too)
+        float fade = (uIsland == 0 ? 1.0 - 0.5 * seaCalm : 0.3) * (1.0 - uOvercast);
         col += glintColour * min(hl * F * mix(80.0, 2500.0, isDay), 40.0) * fade * smoothstep(0.955, 0.97, nh) *
                glitterOn;
     }
