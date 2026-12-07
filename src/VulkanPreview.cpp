@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <vector>
 
 namespace VulkanPreview
@@ -527,7 +528,10 @@ Result run(const Settings &settings)
         glfwTerminate();
         return result;
     }
-    Window window;
+    // (on the heap: the renderer, the sun, the sea and the rest are too big
+    // for run()'s stack frame, MSVC /analyze C6262)
+    const std::unique_ptr<Window> owned = std::make_unique<Window>();
+    Window &window = *owned;
     window.framesInFlight = settings.framesInFlight;
     window.cpuWorkMs = settings.cpuWorkMs;
     window.gpuWorkMs = settings.gpuWorkMs;
