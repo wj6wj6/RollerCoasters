@@ -796,7 +796,7 @@ Result run(const Settings &settings)
             if (sea)
             {
                 std::vector<float> vehicles;
-                if (riding && window.showRide && window.waves == WaveModel::Equation)
+                if (riding && window.showRide && WaterWaves::usesGrid(window.waves))
                     TrainModel::vehiclePositions(window.track, kRideSpline, vehicles);
                 const float camera[2] = {eye[0], eye[2]};
                 std::vector<WaterWaves::Drop> drops;
@@ -1054,11 +1054,12 @@ Result run(const Settings &settings)
                     const VulkanWaves &waves = window.sea.waves();
                     if (!waves.error().empty())
                         std::snprintf(line[8], sizeof(line[8]), "waves: %s", waves.error().c_str());
-                    else if (window.waves == WaveModel::Equation)
+                    else if (WaterWaves::usesGrid(window.waves))
                         std::snprintf(line[8], sizeof(line[8]),
-                                      "waves: Wave Equation, %d steps, %d compute passes in the "
+                                      "waves: %s, %d steps, %d compute passes in the "
                                       "last frame, %d drops (B a stone, K rain)",
-                                      waves.stepsTaken(), waves.dispatches(), window.drops);
+                                      WaterWaves::name(window.waves), waves.stepsTaken(),
+                                      waves.dispatches(), window.drops);
                     else if (window.waves == WaveModel::HeightMap)
                     {
                         // the file's name (the whole path runs off the screen)

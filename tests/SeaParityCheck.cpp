@@ -17,8 +17,9 @@
 // Lighting > Bloom is by default) and the night's glow under the sea, in an eighth shot at 22:00;
 // step 9b the SSAO (on in every shot, as by default), the wet ground (the pond's shot, soaked)
 // and a ninth shot with Water off (the pictures drawn for the bloom and the SSAO alone); a tenth
-// close by the school of fish with a made-up texture pack (makePack(): patterns drawn here, no
-// picture of the game's), the fish dressed in its pictures (OceanWorld::lifePictures,
+// in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it); an
+// eleventh close by the school of fish with a made-up texture pack (makePack(): patterns drawn
+// here, no picture of the game's), the fish dressed in its pictures (OceanWorld::lifePictures,
 // VulkanSeaLife::setPictures).
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
@@ -99,7 +100,7 @@ struct Shot
     bool water = true; // World > Water (step 9b: off in the ninth shot)
     bool pack = false; // the sea life in the made-up pack's pictures (the last shot)
 };
-const int kShots = 10;
+const int kShots = 11;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -109,6 +110,7 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {15.0f, WaveModel::Gerstner, 3, 1.0f},
                                 {22.0f, WaveModel::Gerstner, 1},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
+                                {9.0f, WaveModel::Blend, 0},
                                 {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
@@ -1584,8 +1586,10 @@ int main(int argc, char **argv)
         // space reflections, as speckled: on lavapipe against llvmpipe its
         // shot differs in 1.2% (until step 9c, OpenGL's rain streaks add
         // 0.5%), so twice as much for it too.
-        const bool speckled =
-            kShotList[shot].waves == WaveModel::HeightMap || kShotList[shot].rain > 0.0f;
+        // (Blend's chop is the height maps' finer layers: as speckled)
+        const bool speckled = kShotList[shot].waves == WaveModel::HeightMap ||
+                              kShotList[shot].waves == WaveModel::Blend ||
+                              kShotList[shot].rain > 0.0f;
         const int allowed = speckled ? 2 * percent : percent;
         int most = 0;
         const int different = differing(opengl[shot], vk[shot], 2, most);

@@ -42,10 +42,17 @@ int main()
     // ---- the models ----
     expect(next(WaveModel::Gerstner) == WaveModel::HeightMap &&
                next(WaveModel::HeightMap) == WaveModel::Equation &&
-               next(WaveModel::Equation) == WaveModel::Gerstner,
-           "V goes Gerstner, Height Map, Wave Equation and round again");
-    expect(fromIndex(7) == WaveModel::Gerstner && fromIndex(2) == WaveModel::Equation,
+               next(WaveModel::Equation) == WaveModel::Blend &&
+               next(WaveModel::Blend) == WaveModel::Gerstner,
+           "V goes Gerstner, Height Map, Wave Equation, Blend and round again");
+    expect(fromIndex(7) == WaveModel::Gerstner && fromIndex(2) == WaveModel::Equation &&
+               fromIndex(3) == WaveModel::Blend,
            "a setting out of range is Gerstner");
+    expect(usesHeightMaps(WaveModel::Blend) && usesGrid(WaveModel::Blend) &&
+               !fineMesh(WaveModel::Blend) && fineMesh(WaveModel::HeightMap) &&
+               fineMesh(WaveModel::Equation) && !usesGrid(WaveModel::HeightMap) &&
+               !usesHeightMaps(WaveModel::Equation),
+           "Blend reads the height maps and the grid on the Gerstner waves' mesh");
 
     // ---- height maps ----
     {
@@ -316,6 +323,30 @@ int main()
         expect(u.model == 2 && u.grid[0] == s.originX() && u.grid[3] == kGridCell &&
                    fabsf(u.grid[2] * kGridCells * kGridCell - 1.0f) < 1e-6f && u.layerB[2] > 0.0f,
                "the surface's numbers for the shaders");
+        u = surfaceUniforms(3, 0.5f, 256, s.originX(), s.originZ(), false);
+        expect(u.model == 3 && u.grid[2] == 0.0f, "a sleeping grid: no ripples in the shaders");
+    }
+    {
+        // Blend's grid sleeps from the start and once kQuietSeconds pass
+        // with no drop; a drop wakes it from still water.
+        GridSchedule s;
+        s.setSleeps(true);
+        expect(s.asleep() && s.frame(1.0f, 0.0f, 0.0f).idle() && s.frame(2.0f, 0.0f, 0.0f).idle(),
+               "Blend's grid sleeps until something stirs it");
+        s.addDrop(stone(0.0f, 0.0f));
+        GridFrame f = s.frame(2.0f + 1.5f * kStepSeconds, 0.0f, 0.0f);
+        expect(!s.asleep() && f.clear && f.drops.size() == 4 && f.steps == 1,
+               "a stone wakes it: still water, the stone, the step due");
+        f = s.frame(2.0f + kQuietSeconds * 0.5f, 0.0f, 0.0f);
+        expect(!s.asleep() && f.steps == kMostStepsAFrame, "awake, it steps");
+        s.frame(2.0f + kQuietSeconds + 0.1f, 0.0f, 0.0f);
+        expect(s.asleep(), "quiet for kQuietSeconds: asleep again");
+        f = s.frame(2.0f + kQuietSeconds + 1.0f, 50.0f, 0.0f);
+        expect(f.idle(), "asleep, it neither steps nor follows the camera");
+        GridSchedule e; // Wave Equation never sleeps
+        e.frame(1.0f, 0.0f, 0.0f);
+        expect(!e.asleep() && e.frame(1.0f + 60.0f, 0.0f, 0.0f).steps == kMostStepsAFrame,
+               "Wave Equation's grid never sleeps");
     }
 
     if (failures)

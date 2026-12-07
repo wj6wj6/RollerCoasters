@@ -24,7 +24,7 @@ using namespace WaterWaves;
 // coarse as the cell (finer waves would only make it jitter) and the wave
 // equation's grid averaged over the cell.
 const char *const kWaterSurfaceVertexGlsl = R"GLSL(
-uniform int uWaveModel;        // 0 Gerstner, 1 height maps, 2 wave equation
+uniform int uWaveModel;        // 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
 uniform sampler3D uHeightMaps; // the sequence: x, z across a frame, y through it
 uniform vec4 uLayerA[3];       // each layer's A: u = a.x x + a.y z, v = a.z x + a.w z
 uniform vec4 uLayerB[3];       // its B: offset u, v; loops a second; phase
@@ -57,6 +57,11 @@ float waveHeightVertex(vec2 p, float t, float cell)
     if (uWaveModel == 1)
         return heightLayerLod(0, p, t, cell) + heightLayerLod(1, p, t, cell) +
                heightLayerLod(2, p, t, cell);
+    // Blend: the height maps' middle layer, half as high, over the swell
+    // (the Gerstner waves' mesh is too coarse for the finer layer and the
+    // ripples, which only shade it)
+    if (uWaveModel == 3)
+        return 0.5 * heightLayerLod(1, p, t, cell);
     if (uWaveModel == 2) {
         float e = 0.35 * cell;
         return waveStateAt(p) * 0.4 + (waveStateAt(p + vec2(e, 0.0)) + waveStateAt(p - vec2(e, 0.0)) +
@@ -94,6 +99,34 @@ float waveGridAt(vec2 uv)
     if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0)
         return 0.0;
     return texture2D(uWaveState, uv).r;
+}
+
+// Blend: the slope (dh/dx, dh/dz) and height the height maps' two
+// smaller layers (half as high) and the wave equation's ripples add to the
+// Gerstner waves; no ripples while the grid sleeps (uWaveGrid.z 0).
+float heightLayerAt(int i, vec2 p, float t)
+{
+    vec4 a = uLayerA[i];
+    vec2 uv = vec2(a.x * p.x + a.y * p.y, a.z * p.x + a.w * p.y) + uLayerB[i].xy;
+    return uLayerAmp[i] * (texture3D(uHeightMaps, vec3(uv, t * uLayerB[i].z + uLayerB[i].w)).r - uHeightMean);
+}
+
+vec2 blendSlope(vec2 p, float t, out float h)
+{
+    float e = 0.2;
+    h = 0.5 * (heightLayerAt(1, p, t) + heightLayerAt(2, p, t));
+    float hx = 0.5 * (heightLayerAt(1, p + vec2(e, 0.0), t) + heightLayerAt(2, p + vec2(e, 0.0), t));
+    float hz = 0.5 * (heightLayerAt(1, p + vec2(0.0, e), t) + heightLayerAt(2, p + vec2(0.0, e), t));
+    vec2 s = vec2(hx - h, hz - h) / e;
+    if (uWaveGrid.z > 0.0) {
+        vec2 uv = (p - uWaveGrid.xy) * uWaveGrid.z;
+        float step = uWaveGrid.w * uWaveGrid.z;
+        h += waveGridAt(uv);
+        s += vec2(waveGridAt(uv + vec2(step, 0.0)) - waveGridAt(uv - vec2(step, 0.0)),
+                  waveGridAt(uv + vec2(0.0, step)) - waveGridAt(uv - vec2(0.0, step))) /
+             (2.0 * uWaveGrid.w);
+    }
+    return s;
 }
 
 vec3 waveNormal(vec2 p, float t, out float h)
@@ -267,6 +300,7 @@ void WaterSurface::setModel(WaveModel model)
     if (model == m_model)
         return;
     m_model = model;
+    m_schedule.setSleeps(model == WaveModel::Blend);
     m_schedule.restart();
     m_schedule.dropAll();
     m_schedule.restartTime();
@@ -274,7 +308,7 @@ void WaterSurface::setModel(WaveModel model)
 
 void WaterSurface::addDrop(const Drop &drop)
 {
-    if (m_model == WaveModel::Equation)
+    if (usesGrid(m_model))
         m_schedule.addDrop(drop);
 }
 
@@ -380,7 +414,9 @@ void WaterSurface::runPass(unsigned int program, int target)
 
 void WaterSurface::simulate(float time, float x, float z)
 {
-    if (m_model != WaveModel::Equation || !ensureSimulation())
+    // (nor Blend without its height maps, drawn as the Gerstner waves)
+    if (!usesGrid(m_model) || (m_model == WaveModel::Blend && !ensureHeightMaps()) ||
+        !ensureSimulation())
         return;
     // what is due (GridSchedule: the same for Vulkan's grid)
     const GridFrame frame = m_schedule.frame(time, x, z);
@@ -443,24 +479,28 @@ void WaterSurface::simulate(float time, float x, float z)
 
 void WaterSurface::bind(unsigned int program, int heightUnit, int wavesUnit)
 {
+    // (a model whose pictures are missing falls back to the Gerstner waves;
+    // Blend without the wave equation's grid has no ripples)
     int model = static_cast<int>(m_model);
-    if (m_model == WaveModel::HeightMap && !ensureHeightMaps())
+    if (usesHeightMaps(m_model) && !ensureHeightMaps())
         model = 0;
     if (m_model == WaveModel::Equation && !ensureSimulation())
         model = 0;
+    const bool grid = (model == 2 || model == 3) && ensureSimulation();
+    const bool awake = grid && (model == 2 || !m_schedule.asleep());
     glUniform1i(loc(program, "uWaveModel"), model);
 
     glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + heightUnit));
-    glBindTexture(GL_TEXTURE_3D, model == 1 ? m_heightTexture : 0);
+    glBindTexture(GL_TEXTURE_3D, model == 1 || model == 3 ? m_heightTexture : 0);
     glUniform1i(loc(program, "uHeightMaps"), heightUnit);
     glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + wavesUnit));
-    glBindTexture(GL_TEXTURE_2D, model == 2 ? m_state[m_current] : 0);
+    glBindTexture(GL_TEXTURE_2D, grid ? m_state[m_current] : 0);
     glUniform1i(loc(program, "uWaveState"), wavesUnit);
     glActiveTexture(GL_TEXTURE0);
 
     // (the numbers as Vulkan's sea takes them too)
     const SurfaceUniforms u = surfaceUniforms(model, m_heightMean, m_heightSize,
-                                              m_schedule.originX(), m_schedule.originZ());
+                                              m_schedule.originX(), m_schedule.originZ(), awake);
     glUniform4fv(loc(program, "uLayerA"), 3, u.layerA);
     glUniform4fv(loc(program, "uLayerB"), 3, u.layerB);
     glUniform1fv(loc(program, "uLayerAmp"), 3, u.layerAmp);

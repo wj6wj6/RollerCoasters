@@ -51,8 +51,8 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 | `1`–`9` | 快捷欄：`1` World、`2` Train、`3` Chase、`4` Top、`5` Fly 相機，`6` Edit 開關，`7` 新增控制點，`8` 刪除控制點，`9` Run；也可以直接點格子 |
 | F1 | 隱藏／顯示左上角提示與快捷欄 |
 | F3 | 效能畫面開關（像方塊遊戲的 F3 除錯畫面）：每秒畫幾幀、一幀花多少毫秒、CPU 與 GPU 各花多少，右上角列出每個階段（Shadow maps、Reflection、Scene、Post effects…）與每種景物（Land、Ocean、Track…）的時間，左下角是最近幾百幀的時間圖 |
-| `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation`（同 `World` 的 `Waves`，任何相機都可以按） |
-| `B` | 丟一顆石頭到滑鼠指到的海面（Fly 鎖定滑鼠時是準心）；波浪不是 `Wave Equation` 時會切過去。Fly 關閉 `Edit` 時按右鍵也一樣，像方塊遊戲右鍵使用手上的東西 |
+| `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation` → `Blend`（同 `World` 的 `Waves`，任何相機都可以按） |
+| `B` | 丟一顆石頭到滑鼠指到的海面（Fly 鎖定滑鼠時是準心）；波浪不是 `Wave Equation` 或 `Blend` 時會切到 `Wave Equation`。Fly 關閉 `Edit` 時按右鍵也一樣，像方塊遊戲右鍵使用手上的東西 |
 | F11 | 全螢幕開關（任何畫面都可以按，包括標題與選單）；再按一次回到原本的視窗位置與大小。全螢幕時 Alt+Tab 或點另一個螢幕，遊戲留在原處不會縮到工作列 |
 | Windows 鍵 | `Controls` 的 `Lock Windows Key` 開著時（預設），遊戲中（視窗在前面、沒有開選單）沒有作用，不會跳出開始功能表把遊戲換到後面；按 Esc 打開選單後照常可用，Alt+Tab 隨時可用 |
 
@@ -131,8 +131,9 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 - `Scenery` 關閉時是原本的平坦草地島，用來編輯自己的軌道。
 - `Grand Tour` 的海底段：環形閘門、珊瑚礁、海藻林、岩拱、遺跡、沉船與水晶隧道；海裡有魚群、鯊魚、海龜、魟魚、鯨魚與水母。鏡頭在水下時有 caustics、光束、頭燈光錐、微粒與氣泡，抬頭看得到水面的 Snell 窗。
 - 水面：Gerstner 波加上捲動噪點，白浪只在部分區域出現；岸邊的捲浪只在面向外海的海岸、最靠岸的一兩道，峽谷與內灣的水較平靜，正午也不會整條反白；倒影先做螢幕空間反射，沒打中時退回平面反射，隨柔和的長波紋輕輕彎曲，看得出倒映的東西。開闊的海是深藍色，看幾格就看不到海底，岸邊淺沙與珊瑚礁仍是清澈的青綠色；太陽反光是一個溫和偏暖的亮點加寬的柔和光暈，不是刺眼的白點，倒映的白雲也不會變成一塊塊死白；夕陽時是一片被波浪打碎、從亮金漸層到暖橘的寬光帶，不是筆直的白色光柱。池塘與河是偏暗、不容易見底的灰青綠色（不是飽和的藍，只有岸邊最淺處隱約看得到水底），倒影柔和模糊、邊緣漸淡，順著風向的長波紋有緩慢明顯的起伏，倒影被拉成彎曲的光帶，水底隨波紋折射晃動，晴天淺處水底有焦散光紋。
-- 海面波浪模式（P4 的 Water surface 三項，`World` →`Waves` 或 `V` 切換，`--waves gerstner|heightmap|equation` 也可以指定）：
-  - `Gerstner`（預設，P4 Sine waves）：8 組 Gerstner 波，vertex shader 推動網格。
+- 海面波浪模式（P4 的 Water surface 三項，加上三者合一的 `Blend`；`World` →`Waves` 或 `V` 切換，`--waves gerstner|heightmap|equation|blend` 也可以指定）：
+  - `Blend`（預設）：三種合在一起，比單一種自然。Gerstner 波是長浪的骨架（推動網格）；高度圖的中間一層減半高度也推動網格，最小一層與中間一層只拿來算每個像素的法線，成為長浪上細碎的風浪；波動方程的漣漪（石頭、列車、雨）疊在最上面。效能：用 Gerstner 的網格（不是高度圖與波動方程用的細網格）；高度圖只取兩層；沒有任何擾動 12 秒後波動方程停止計算、shader 也不讀它，下一個擾動時從平靜的水面重新開始。
+  - `Gerstner`（P4 Sine waves）：8 組 Gerstner 波，vertex shader 推動網格。
   - `Height Map`（P4 Height maps）：課程附的 200 張 `HeightMap` 序列圖做成 3D 貼圖（x、z 在一張圖裡，第三軸是時間，三軸都重複，所以圖會無縫鋪滿、序列會循環），分三層疊加：`H(x, z, t) = Σ aᵢ (b(Aᵢ(x, z) + Bᵢ, Atᵢ t + Btᵢ) − 平均)`。三層各自的大小（52、23、9.5 單位一張）、方向、速度（9、6.3、4.1 秒播一輪）與振幅不同，不會排成格子。vertex shader 依高度推動頂點（依網格大小取對應的 mip，不抖動），fragment shader 用相鄰三點的高度差算法線。
   - `Wave Equation`（P4 Wave equation）：在 GPU 上解二維波動方程式 ∂²h/∂t² = c²(∂²h/∂x² + ∂²h/∂z²)，1024 × 1024 格、每格 0.5 單位，五點 Laplacian 與 Verlet 積分 `h(t+Δt) = h + d·(h − h(t−Δt)) + k·(四鄰之和 − 4h)`，`k = (cΔt/Δx)²`（c = 7 單位／秒，每秒 60 步）；兩張 RG32F 貼圖輪流當輸入輸出（ping-pong FBO），網格跟著鏡頭以整格移動，漣漪留在世界中原處，邊緣有吸收層不反彈。激起漣漪的方式：`B` 丟石頭、Fly 右鍵、列車衝進或衝出海面時濺起一圈、礦車貼著水面跑時拖出尾流、下雨時雨滴落在鏡頭附近。
   - 高度圖預設用 repo 內的 `assets/heightmaps/waves.png`（課程序列每隔一張、縮成 256 × 256 拼成一張，約 2.2 MB，來源見該資料夾的 README）；把課程的 `HeightMap` 資料夾（`000.png`…`199.png`）放在 exe 旁就改用原始 512 × 512 全部 200 張。
