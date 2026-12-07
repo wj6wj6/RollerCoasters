@@ -206,6 +206,16 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     stages[1].module = fragmentShader;
     stages[1].pName = "main";
+    // (a bool constant is 32 bits in SPIR-V: VK_TRUE)
+    const VkBool32 flag = VK_TRUE;
+    const VkSpecializationMapEntry flagEntry{0, 0, sizeof(flag)};
+    VkSpecializationInfo specialization{};
+    specialization.mapEntryCount = 1;
+    specialization.pMapEntries = &flagEntry;
+    specialization.dataSize = sizeof(flag);
+    specialization.pData = &flag;
+    if (setup.fragmentFlag)
+        stages[1].pSpecializationInfo = &specialization;
 
     VkPipelineVertexInputStateCreateInfo vertexInput{};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -261,8 +271,10 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     // Opaque: no blending (holes are thrown away in the shaders); or, added
     // to what is there (glBlendFunc(GL_ONE, GL_ONE): light that glows).
     VkPipelineColorBlendAttachmentState blend{};
-    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    blend.colorWriteMask = setup.colorWrite
+                               ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                     VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
+                               : 0;
     if (setup.blend != PipelineSetup::Blend::Off)
     {
         // source * src factor + picture * dst factor, the alpha alike
@@ -272,7 +284,8 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
             source = VK_BLEND_FACTOR_ZERO;
             picture = VK_BLEND_FACTOR_SRC_COLOR;
         }
-        else if (setup.blend == PipelineSetup::Blend::Over)
+        else if (setup.blend == PipelineSetup::Blend::Over ||
+                 setup.blend == PipelineSetup::Blend::OverKeepAlpha)
         {
             source = VK_BLEND_FACTOR_SRC_ALPHA;
             picture = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
@@ -282,6 +295,12 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
         // (SRC_COLOR for the alpha is the source's alpha, as OpenGL has it)
         blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = picture;
         blend.colorBlendOp = blend.alphaBlendOp = VK_BLEND_OP_ADD;
+        if (setup.blend == PipelineSetup::Blend::OverKeepAlpha)
+        {
+            // the picture's alpha as it was: 0 x the new one + 1 x its own
+            blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        }
     }
     VkPipelineColorBlendStateCreateInfo blending{};
     blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;

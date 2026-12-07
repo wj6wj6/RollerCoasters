@@ -23,6 +23,7 @@
 #include "MatrixMath.h"
 #include "PixelArt.h"
 #include "SeaGlsl.h"
+#include "LandWaterMotion.h"
 #include "SkyHorizon.h"
 #include "SunLight.h"
 #include "Track.H"
@@ -528,6 +529,20 @@ void checkSkyHorizon()
     expect(!frag.empty() && frag.find(sky) != std::string::npos,
            "sun.frag has SkyHorizon.h's GLSL as it is (copy it again if that changed)");
 }
+
+// blocksSun.vert carries LandWaterMotion.h's GLSL as it is (step 9c: the
+// island's water drawn with it in the sea's mirrored picture).
+void checkLandWaterMotion()
+{
+    std::ifstream file("src/shaders/blocksSun.vert", std::ios::binary);
+    std::stringstream text;
+    text << file.rdbuf();
+    std::string vert = text.str(), motion = kLandWaterMotionGlsl;
+    vert.erase(std::remove(vert.begin(), vert.end(), '\r'), vert.end());
+    motion.erase(0, motion.find_first_not_of('\n'));
+    expect(!vert.empty() && vert.find(motion) != std::string::npos,
+           "blocksSun.vert has LandWaterMotion.h's GLSL as it is (copy it again if that changed)");
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -553,6 +568,7 @@ int main(int argc, char **argv)
     checkSunset(track);
     checkWeather();
     checkSkyHorizon();
+    checkLandWaterMotion();
 
     if (volkInitialize() != VK_SUCCESS)
         return skip("no Vulkan loader");

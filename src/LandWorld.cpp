@@ -6249,18 +6249,6 @@ void LandWorld::drawSeeThrough(bool flat, bool withWater)
     if (!(flat ? m_flat : m_scenery) || !(flat ? m_flat : m_scenery)->built)
         return;
     const Scene &s = flat ? *m_flat : *m_scenery;
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT | GL_COLOR_BUFFER_BIT |
-                 GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_TEXTURE_2D);
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-    // First only the depth of the water, then its colour where it is the
-    // nearest surface: so only the front face of a body of water is blended
-    // over what is behind it, and the faces inside it and at its back (the
-    // planes between the blocks) do not show through. The target's alpha is
-    // left as it was for the post effects.
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     const Frustum view = Frustum::current();
     m_visible.clear();
     for (const LandChunk &c : s.chunks)
@@ -6270,15 +6258,9 @@ void LandWorld::drawSeeThrough(bool flat, bool withWater)
                 m_visible.push_back(&c.water);
             m_visible.push_back(&c.glass);
         }
-    s.arena.draw(m_visible, BlockMesh::drawWindow());
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glDepthMask(GL_FALSE);
-    glDepthFunc(GL_LEQUAL);
-    glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    s.arena.draw(m_visible, BlockMesh::drawWindow());
-    setGlow(0.0f);
-    glPopAttrib();
+    // (the target's alpha is left as it was for the post effects; the
+    // current values too, the glow included)
+    s.arena.drawSeeThrough(m_visible, BlockMesh::drawWindow());
 }
 
 void LandWorld::drawWaterSurface(bool flat)
