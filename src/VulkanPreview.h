@@ -149,6 +149,10 @@ struct Result
     int trainParts = 0;           // the train's parts in the last frame
     int trestleDraws = 0;         // the trestles' draw calls in the last frame (step 10a;
                                   // with the sea, into both its pictures)
+    int movingDraws = 0;          // the moving things' (step 10b), the same way
+    std::string movingError;      // why they could not be drawn, if they could not
+    int materialDraws = 0;        // the island's, the trestles' and the ride's draws of a
+                                  // special material (step 10c), the same way
     std::string rideError;        // why the ride could not go on the card
     bool sunLit = false;          // the last frame was lit by the sun (VulkanSun)
     int shadowPasses = 0;         // ... with this many shadow maps drawn first
@@ -181,6 +185,7 @@ struct Result
     bool wetDrawn = false;        // ... the wet ground drawn over the scene
     int rainStreaks = 0;          // step 9c: the rain's streaks drawn, last frame
     int seeThroughDraws = 0;      // ... the glass's (and the mirrored water's) draws, last frame
+    int materialPasses = 0;       // step 10d: the special materials' traced reflections, last frame
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

@@ -1,8 +1,10 @@
 // The sun's light for Vulkan, worked out at each pixel: the fragment shader of
 // the blocks (blocksSun.vert) and of the track and the train (modelsSun.vert)
 // when Lighting is Sun (VulkanSun.cpp). AdvancedLighting.cpp has OpenGL's, in
-// GLSL 1.20, to compare; this is that shader without the special materials
-// (a later step). Step 8a adds what the sea
+// GLSL 1.20, to compare; this is that shader, the special materials too
+// (step 10c: the sky mirrored here; 10d: with Reflections Screen, what the
+// sea's post pass traces written into the scene's second picture). Step 8a
+// adds what the sea
 // needs (VulkanSea): HDR out for its last pass, nothing below the water in
 // the mirrored picture, the wet band along the shore, and the light under
 // the water (the caustics, the sea's colour, the night there).
@@ -33,6 +35,13 @@ layout(set = 2, binding = 0) uniform Sun
     vec4 headPosition;   // the train's headlight (step 10a); .w: 1 when it is on
     vec4 headDirection;  // where it points
     vec4 headColour;
+    // Step 10c: the special materials (Materials.h), AdvancedLighting's
+    // uZenith, uHorizon, uMatA and uMatB
+    vec4 zenith;  // .w: 1 with the special materials on
+    vec4 horizon; // .w: how they mirror (Materials::Reflections): 0 not, 1 the sky, 2 the sky
+                  // and, traced by the sea's post pass (step 10d), what is on screen
+    vec4 materialA[10]; // roughness, metallic, F0, clear coat (Materials::Count of them)
+    vec4 materialB[10]; // sparkle, iridescence, emissive
 } sun;
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
@@ -46,8 +55,21 @@ layout(location = 2) in vec2 uv;
 layout(location = 3) in vec4 colour;
 // glow; sway, or warm light as minus that; crystal light; sky light
 layout(location = 4) in vec4 extra;
+// what the draw is made of (Materials::tag(): the id, the mask in the
+// fraction), as OpenGL's texture unit 2's coordinate (step 10c)
+layout(location = 5) flat in float material;
 
 layout(location = 0) out vec4 outColor;
+// Step 10d: the scene's second picture (VulkanSea's, OpenGL's gl_FragData[1]):
+// what the post pass traces, MaterialOptics.h. The window's pipelines have no
+// second picture: check.ps1 builds this file again with SUN_WINDOW for them
+// (SpirV::sunWindowFrag), with no output there, the writes kept in a variable
+// nothing reads.
+#ifdef SUN_WINDOW
+vec4 outMaterial;
+#else
+layout(location = 1) out vec4 outMaterial;
+#endif
 
 // Step 9c: built a second way for the see-through blocks (the glass, the
 // water on land; OpenGL's uTranslucent): in HDR their own alpha out,
@@ -1090,6 +1112,136 @@ vec3 headlightTint(float submerge)
     return mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge);
 }
 
+// Step 10c: MaterialOptics.h's GLSL as it is (SunParityCheck checks it is):
+// The sky a surface mirrors along R (world space, unit length): the sky's
+// gradient and the glow round the sun above the horizon, the dim ground
+// below it. A rough surface blurs it all towards what it sees all round
+// (ambient), as a matte metal shows only a soft gradient.
+vec3 materialSky(vec3 R, float rough, vec3 zenith, vec3 horizon, vec3 sunDir, vec3 sunColor,
+                 float dusk, vec3 ambient, vec3 ground)
+{
+    vec3 hz = horizonSky(R, horizon, sunDir, sunColor, dusk);
+    vec3 sky = skyGradient(hz, zenith, sqrt(clamp(R.y, 0.0, 1.0)), dusk) +
+               sunGlow(R, sunDir, sunColor, dusk) * 0.5;
+    // a little paler than the sky drawn: the clouds and the haze in it
+    // (gold that mirrored the plain blue turned olive)
+    sky = mix(sky, vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), 0.35);
+    vec3 c = mix(ground, sky, smoothstep(-0.15, 0.05, R.y));
+    return mix(c, ambient, smoothstep(0.3, 0.95, rough));
+}
+
+// What a surface mirrors below the horizon: the land and the sea round it,
+// lit by the sky and the sun (their colour is not known here, so a sunlit
+// grey: gold mirroring only the blue sky turned green).
+vec3 materialGround(vec3 horizon, vec3 groundAmbient, vec3 sunColor)
+{
+    return horizon * 0.25 + groundAmbient * 0.5 + sunColor * 0.12;
+}
+
+// What a coloured metal (gold) mirrors, seen in its own colour: the world
+// it mirrors is taken as grey as far as the metal is coloured. Gold times
+// the blue sky is grey-green, and gold read olive from afar; a grey metal
+// (steel, iron) still mirrors the sky's blue. F0 is the metal's colour at
+// head-on, before any thin film (whose colours are to stay).
+float materialColoured(vec3 F0)
+{
+    float hi = max(F0.r, max(F0.g, F0.b));
+    float lo = min(F0.r, min(F0.g, F0.b));
+    return clamp((hi - lo) / max(hi, 0.0001) * 2.0, 0.0, 0.85);
+}
+vec3 materialMirrored(vec3 seen, float coloured)
+{
+    return mix(seen, vec3(dot(seen, vec3(0.2126, 0.7152, 0.0722))), coloured);
+}
+
+// The second target's alpha, and back.
+float materialPack(float skyLight, float rough, float coloured)
+{
+    float steps = floor(clamp(coloured / 0.85, 0.0, 1.0) * 2.0 + 0.5);
+    return -(1.0 + floor(clamp(skyLight, 0.0, 1.0) * 15.0 + 0.5) + 16.0 * steps +
+             clamp(rough, 0.0, 0.98));
+}
+bool materialUnpack(float a, out float skyLight, out float rough, out float coloured)
+{
+    if (a > -0.5)
+        return false;
+    float v = -a - 1.0;
+    float whole = floor(v + 0.01);
+    float steps = floor(whole / 16.0 + 0.01);
+    skyLight = (whole - 16.0 * steps) / 15.0;
+    coloured = steps * 0.5 * 0.85;
+    rough = clamp(v - whole, 0.0, 1.0);
+    return true;
+}
+
+// ... and MaterialLighting.h's, its p3 precise:
+// Which texels of a tagged texture are the material (Materials::Mask):
+// all, the colourful flecks, the bright ones or the grey ones.
+float materialMask(int mode, vec3 texel)
+{
+    if (mode == 0)
+        return 1.0;
+    float hi = max(texel.r, max(texel.g, texel.b));
+    float sat = (hi - min(texel.r, min(texel.g, texel.b))) / max(hi, 0.001);
+    if (mode == 1)
+        return smoothstep(0.16, 0.3, sat);
+    if (mode == 2)
+        return smoothstep(0.6, 0.78, dot(texel, vec3(0.2126, 0.7152, 0.0722)));
+    return 1.0 - smoothstep(0.15, 0.3, sat);
+}
+
+// Microfacet (GGX) highlight of a light from l, as Lambert's albedo * n.l
+// is the diffuse light here (so times pi).
+vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
+{
+    float ndl = max(dot(n, l), 0.0);
+    float ndv = clamp(dot(n, v), 0.001, 1.0);
+    // (l + v is nought looking straight into the light from behind a
+    // two-sided face: normalize() would give NaN, which bloom spreads)
+    vec3 lv = l + v;
+    if (ndl <= 0.0 || dot(lv, lv) < 1e-8)
+        return vec3(0.0);
+    vec3 h = lv / sqrt(dot(lv, lv));
+    float ndh = max(dot(n, h), 0.0);
+    float a = max(rough * rough, 0.0025);
+    float a2 = a * a;
+    float d = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * d * d);
+    float k = a * 0.5;
+    float G = ndv / (ndv * (1.0 - k) + k) * ndl / (ndl * (1.0 - k) + k);
+    // (clamped: a dot of unit vectors can come out a hair over 1, and pow()
+    // of a negative number is NaN)
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
+    // capped: a near mirror would put out thousands of times the sun
+    return min(D * G * F / (4.0 * ndv) * 3.14159, vec3(40.0));
+}
+
+// A thin film's colours (iridescence): they shift with the angle.
+vec3 thinFilm(float ndv)
+{
+    return 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ndv * 1.6 + 0.2));
+}
+
+// Glints (sparkle): a few texels are tiny facets turned their own way;
+// one flashes when it mirrors the light to the eye. Returns how bright,
+// and in hue a colour of its own (a gem's fire).
+float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
+{
+    // one facet a texel (32 to a 2.5 unit block), from just inside the face
+    vec3 cell = floor((p - n * 0.02) * 12.8);
+    // three numbers in [0, 1) for it (Hoskins' hash33, folded)
+    precise vec3 p3 = fract(cell * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yxz + 33.33);
+    vec3 r = abs(fract((p3.xxy + p3.yxx) * p3.zyx) * 2.0 - 1.0);
+    hue = 0.5 + 0.5 * cos(6.2832 * (r.y + vec3(0.0, 0.33, 0.67)));
+    vec3 lv = l + v;
+    float ndl = max(dot(n, l), 0.0);
+    if (sparkle <= 0.0 || ndl <= 0.0 || dot(lv, lv) < 1e-8 || r.z > 0.15 + 0.35 * sparkle)
+        return 0.0;
+    vec3 facet = normalize(n + (r - 0.5) * 0.8);
+    return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
+}
+
 void main()
 {
     if (worldPosition.y < sun.scene.x)
@@ -1112,6 +1264,20 @@ void main()
     bool foliage = colour.a > 0.99 && colour.a < 0.999;
     vec4 base = vec4(colour.rgb, foliage ? 1.0 : colour.a) * texel;
     vec3 albedo = pow(base.rgb, vec3(2.2)); // the picture's colours are gamma, light is linear
+
+    // What it is made of (Materials.h), and how much of this texel is: an
+    // ore's flecks, not the stone round them.
+    float matTag = sun.zenith.w > 0.5 ? material : 0.0;
+    int mat = int(floor(matTag + 0.05));
+    float matMask = 0.0;
+    vec4 mA = vec4(0.5, 0.0, 0.04, 0.0); // roughness, metallic, F0, clear coat
+    vec4 mB = vec4(0.0, 0.0, 1.0, 0.0);  // sparkle, iridescence, emissive
+    if (mat > 0 && mat < 10)
+    {
+        mA = sun.materialA[mat];
+        mB = sun.materialB[mat];
+        matMask = materialMask(int(floor((matTag - float(mat)) * 4.0 + 0.5)), base.rgb);
+    }
 
     float seconds = sun.camera.w;
     float overcast = sun.lightColour.w;
@@ -1240,7 +1406,7 @@ void main()
         vec3 sunThrough = sun.lightColour.rgb * mix(shadow, 1.0, 0.08) * (1.0 - submerge);
         color += albedo * sunThrough * (wrap * 0.28 + through * 0.95) * vec3(0.98, 1.08, 0.60);
     }
-    float ndv = max(dot(n, v), 0.0);
+    float ndv = clamp(dot(n, v), 0.0, 1.0);
     float glance = pow(1.0 - ndv, 3.0);
     // At night the edges of what faces away catch a little of the sky's
     // light, so the hills and the woods stand out from the night sky as dim
@@ -1255,6 +1421,83 @@ void main()
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
     if (!foliage && film > 0.5)
         color += skyAmbient * (1.0 - wet) * (1.0 - submerge) * pow(1.0 - ndv, 4.0) * 0.055;
+
+    // Step 10c, special materials: a microfacet highlight as sharp as the
+    // surface is smooth, metals without diffuse colour mirroring in their
+    // own colour, a clear coat over it, glints, a thin film's colours, and
+    // the sky mirrored with Fresnel.
+    float rough = mix(mA.x, mA.x * 0.35, wet); // water on it makes it smoother
+    float metal = mA.y;
+    float mdv = max(ndv, 0.001); // (never 0: Fresnel and GGX divide by it)
+    // A metal mirrors in its own colour: the linear albedo's hue at the
+    // painted colour's brightness.
+    vec3 metalF0 = albedo * (max(base.r, max(base.g, base.b)) /
+                             max(max(albedo.r, max(albedo.g, albedo.b)), 0.0001));
+    vec3 F0 = mix(vec3(mA.z), metalF0, metal);
+    vec3 filmTint = mix(vec3(1.0), thinFilm(mdv) * 1.8, mB.y);
+    vec3 matTint = vec3(0.0);
+    float matRough = 0.0;
+    float matColoured = 0.0;
+    float skyOcc = smoothstep(0.05, 0.6, extra.w);
+    if (matMask > 0.0)
+    {
+        float ndl = max(dot(n, lightVec), 0.0);
+        // (a metal keeps a fifth of its painted colour as diffuse light)
+        vec3 diffuse = albedo * (1.0 - 0.8 * metal) * (ambient + ndl * light);
+        vec3 spec = ggxSpecular(n, lightVec, v, rough, F0) * filmTint * light;
+        float coat = mA.w;
+        spec += coat * ggxSpecular(n, lightVec, v, 0.05, vec3(0.04)) * light;
+        if (mB.x > 0.0 && ndl > 0.0)
+        {
+            vec3 hue;
+            float g = glint(worldPosition, n, lightVec, v, mB.x, hue);
+            spec += g * mB.x * 30.0 * mix(vec3(1.0), hue * 1.6, mB.y) * light;
+        }
+
+        vec3 R = reflect(-v, n);
+        vec3 Fenv = (F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - mdv, 5.0)) * filmTint;
+        float Fcoat = coat * (0.04 + 0.96 * pow(1.0 - mdv, 5.0));
+        vec3 env = vec3(0.0);
+        if (sun.horizon.w > 0.5)
+        {
+            vec3 allRound = mix(sun.groundAmbient.rgb, sun.skyAmbient.rgb, R.y * 0.5 + 0.5);
+            vec3 ground = materialGround(sun.horizon.rgb, sun.groundAmbient.rgb, sun.sunColour.rgb);
+            // (under a partial roof the low sky is the first hidden)
+            float skySeen = skyOcc * mix(skyOcc, 1.0, max(R.y, 0.0));
+            vec3 skyBase = materialSky(R, rough, sun.zenith.rgb, sun.horizon.rgb,
+                                       sun.sunDirection.xyz, sun.sunColour.rgb,
+                                       sun.sunDirection.w, allRound, ground) *
+                           skySeen;
+            vec3 skyCoat = materialSky(R, 0.05, sun.zenith.rgb, sun.horizon.rgb,
+                                       sun.sunDirection.xyz, sun.sunColour.rgb,
+                                       sun.sunDirection.w, allRound, ground) *
+                           skySeen;
+            // under water it mirrors the water round it, not the sky
+            skyBase = mix(skyBase, skyAmbient * 0.8, submerge);
+            skyCoat = mix(skyCoat, skyAmbient * 0.8, submerge);
+            // the share the post pass traces: the sharpest lobe, above water
+            // (step 10d: in the sea's scene picture, Reflections Screen)
+            float traced = (sun.horizon.w > 1.5 && sun.scene.y > 0.5 && !kSeeThrough)
+                               ? 1.0 - submerge
+                               : 0.0;
+            // The base and the coat over it, both traced in one ray: as rough
+            // as the two are, weighted by how much each mirrors.
+            vec3 baseTint = Fenv * (1.0 - Fcoat);
+            float coloured = materialColoured(F0);
+            env = (baseTint * materialMirrored(skyBase, coloured) + Fcoat * skyCoat) * (1.0 - traced);
+            matTint = (baseTint + Fcoat) * traced;
+            float wBase = dot(baseTint, vec3(1.0 / 3.0));
+            matRough = (wBase * rough + Fcoat * 0.05) / max(wBase + Fcoat, 0.0001);
+            // the traced pass greys what it mirrors as the metal is coloured
+            // (not a film's colours), the coat over it as little as it shows
+            matColoured = coloured * wBase / max(wBase + Fcoat, 0.0001);
+        }
+        // See-through glass is blended by its alpha; what it mirrors is not
+        // seen through it, so it is not to be faded with it.
+        vec3 shine = (spec + env) / (kSeeThrough ? max(base.a, 0.15) : 1.0);
+        color = mix(color, diffuse + shine, matMask);
+        matTint *= matMask;
+    }
     // Light sources look like ornaments by day and like lamps by night (and
     // in tunnels at any hour): what they cast shows by how dark it is where
     // it falls; their own glow stays stronger.
@@ -1287,28 +1530,65 @@ void main()
         color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
                  pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - night) * extra.w);
     }
-    color += albedo * max(extra.x, 0.0) * 3.2 * own; // what glows by itself
+    // what glows by itself; a material's own glow stronger or weaker (only
+    // its own: the light a lantern beside it casts on it is not its glow)
+    float emissive = mix(1.0, mB.z, matMask);
+    color += albedo * max(extra.x, 0.0) * 3.2 * own * emissive;
 
-    // Step 10a: the train's headlight, as AdvancedLighting lights it (but
-    // for the special materials' part, which comes with them)
+    // Step 10a: the train's headlight, as AdvancedLighting lights it (the
+    // special materials' part since step 10c)
     if (sun.headPosition.w > 0.5)
     {
         vec3 hl;
         float reach = headlightReach(worldPosition, sun.headPosition.xyz, sun.headDirection.xyz, hl);
         vec3 lamp = blinnPhong(albedo, n, hl, v, wet, mix(1.0, 0.35, submerge));
+        if (matMask > 0.0)
+            lamp = mix(lamp, albedo * (1.0 - 0.8 * metal) * max(dot(n, hl), 0.0) +
+                                 ggxSpecular(n, hl, v, rough, F0) * filmTint, matMask);
         color += lamp * sun.headColour.rgb * headlightTint(submerge) * reach;
     }
 
     if (sun.scene.y > 0.5)
     {
         // HDR: the sea's last pass tone maps it. The alpha carries how
-        // open the surface is to the rain (for the wet ground pass, a
-        // later step); plants that sway get no film.
-        color = aerialFog(color, sun.camera.xyz, worldPosition, waterLevel, sun.fogColour.w,
-                          sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
-                          sun.sunDirection.w, overcast);
+        // open the surface is to the rain (for the wet ground pass); plants
+        // that sway get no film. (aerialFog mixes towards the fog's colour:
+        // where a reflection is traced, what it leaves of it is needed too,
+        // from what it makes of black and of white; elsewhere one call)
+        float clear = 1.0;
+        bool inPost = dot(matTint, vec3(1.0)) > 0.001;
+        if (inPost)
+        {
+            vec3 fogOnly = aerialFog(vec3(0.0), sun.camera.xyz, worldPosition, waterLevel,
+                                     sun.fogColour.w, sun.fogColour.rgb, sun.sunDirection.xyz,
+                                     sun.sunColour.rgb, sun.sunDirection.w, overcast);
+            clear = aerialFog(vec3(1.0), sun.camera.xyz, worldPosition, waterLevel,
+                              sun.fogColour.w, sun.fogColour.rgb, sun.sunDirection.xyz,
+                              sun.sunColour.rgb, sun.sunDirection.w, overcast)
+                        .g -
+                    fogOnly.g;
+            color = color * clear + fogOnly;
+        }
+        else
+        {
+            color = aerialFog(color, sun.camera.xyz, worldPosition, waterLevel, sun.fogColour.w,
+                              sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
+                              sun.sunDirection.w, overcast);
+        }
         float rainMask = extra.y > 0.0 ? 0.002 : max(exposure, 0.002);
+        // a material traced in the post pass mirrors what is round it once,
+        // there: the wet ground pass leaves it alone
+        if (inPost)
+            rainMask = mix(rainMask, 0.002, matMask);
         outColor = vec4(color, kSeeThrough ? base.a : rainMask);
+        // The second picture: see MaterialOptics.h. Glass, blended, leaves
+        // it as it was but for the colour, so nothing is traced behind it.
+        if (kSeeThrough)
+            outMaterial = vec4(0.0, 0.0, 0.0, 1.0);
+        else if (inPost)
+            outMaterial = vec4(matTint * clear, materialPack(skyOcc, matRough, matColoured));
+        else
+            outMaterial = vec4(0.0);
         return;
     }
     // Soft shoulder so bright highlights do not clip to flat white.
@@ -1319,4 +1599,5 @@ void main()
                       sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
                       sun.sunDirection.w, overcast);
     outColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    outMaterial = vec4(0.0);
 }

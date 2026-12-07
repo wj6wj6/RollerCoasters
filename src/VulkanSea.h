@@ -179,6 +179,12 @@ class VulkanSea : public VulkanRenderer::Overlay
 
     // The pictures' colour: linear light, brighter than white allowed.
     static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    // Step 10d: the second picture every pipeline drawing in the scene and
+    // its reflection draws into at once (PipelineSetup::secondFormat): what
+    // the light shader leaves for the special materials' traced
+    // reflections (OpenGL's m_materialTarget, RGBA16F). The drawers' HDR
+    // pipelines name it too.
+    static constexpr VkFormat kMaterialFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
     VulkanSea() = default;
     ~VulkanSea();
@@ -336,6 +342,13 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_seeThroughDraws;
     }
+    // Step 10d, the last prepare()'s special materials' reflections traced
+    // on screen (applyMaterialReflections): 1, or 0 when not (Reflections
+    // Off or Sky, no materials, under the water, from above).
+    int materialPasses() const
+    {
+        return m_materialPasses;
+    }
     VkFormat depthFormat() const
     {
         return m_depthFormat;
@@ -428,6 +441,9 @@ class VulkanSea : public VulkanRenderer::Overlay
     void dropProgram(Program &program);
     void fillUniforms(int frame);
     void drawScene(VkCommandBuffer commands, int frame, int pass, Picture &target);
+    // The sky's pipeline shape (the materials' picture named too: the sky
+    // writes 0 there, SeaGlsl::port()).
+    static VulkanResources::PipelineSetup skyShape();
     // A full screen quad's pipeline: OpenGL's corners, these shaders.
     static VulkanResources::PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes,
                                                     const uint32_t *fragment, size_t fragmentBytes);
@@ -473,6 +489,12 @@ class VulkanSea : public VulkanRenderer::Overlay
     // ground (each only when wanted).
     void drawAmbientOcclusion(VkCommandBuffer commands, int frame);
     void drawWetGround(VkCommandBuffer commands, int frame);
+    // Step 10d, after the water on land: the scene copied, the special
+    // materials' reflections traced on it and added (when m_traced).
+    void drawMaterialReflections(VkCommandBuffer commands, int frame);
+    // The materials' picture's writes (one rendering's) done before the
+    // next rendering draws into it.
+    void materialBarrier(VkCommandBuffer commands);
     // One full screen pass blended over the scene's colour as it is (its
     // pipeline's Blend), the scene left to be drawn into; counted in
     // `passes`.
@@ -527,6 +549,13 @@ class VulkanSea : public VulkanRenderer::Overlay
     int m_rainWanted = 0; // this frame's streaks (SeaPlan::rainStreaks), 0: none
     int m_rainDrawn = 0;
     int m_seeThroughDraws = 0;
+    // the special materials' traced reflections (step 10d): the picture
+    // the light shader and the water leave them in (full size; the
+    // reflection draws into its corner, nothing kept), and the pass
+    Picture m_material;
+    Program m_materials;
+    bool m_traced = false; // this frame's (VulkanSun::materialsTraced)
+    int m_materialPasses = 0;
     VkBuffer m_quad = VK_NULL_HANDLE; // the full screen quad (two triangles)
     VkDeviceMemory m_quadMemory = VK_NULL_HANDLE;
     // The sea's two meshes: the grid of quads (the Gerstner waves) and the

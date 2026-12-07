@@ -59,6 +59,7 @@ layout(location = 3) in vec3 vFaceNormal;
 layout(location = 4) in float vStirred;
 layout(location = 5) in float vSkyLight;
 layout(location = 0) out vec4 glFragColor;
+layout(location = 1) out vec4 glFragMaterial;
 
 float hash2(vec2 p)
 {
@@ -1088,7 +1089,7 @@ vec3 waveNormal(vec2 p, float t, out float h)
     return normalize(vec3(l - r, 2.0 * uWaveGrid.w, d - u));
 }
 
-void main()
+void glMain()
 {
     vec3 P = vWorld;
     vec3 toCam = uCamPos - P;
@@ -1665,4 +1666,11 @@ void main()
     col = aerialFog(col, uCamPos, P, uWaterLevel, uFogDensity, uHorizon, uSunDir, uSunColor, uDusk,
                     uOvercast);
     glFragColor = vec4(col, 1.0);
+}
+
+// the colour to both pictures, as OpenGL's gl_FragColor
+void main()
+{
+    glMain();
+    glFragMaterial = glFragColor;
 }

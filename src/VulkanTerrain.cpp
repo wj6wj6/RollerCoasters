@@ -21,6 +21,13 @@
 
 using namespace VulkanResources;
 
+namespace
+{
+// Where the material's tag sits in the push constants: after the shadow
+// pass's matrix (blocksSun.vert's `layout(offset = 64)`)
+const uint32_t kMaterialOffset = 16 * sizeof(float);
+} // namespace
+
 VulkanTerrain::~VulkanTerrain()
 {
     stop();
@@ -59,13 +66,19 @@ bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &err
         }
     }
     std::vector<VulkanResources::Picture> levels(pictures.size());
-    m_repeats.clear();
+    m_samplers.clear();
     for (size_t t = 0; t < pictures.size(); ++t)
     {
-        levels[t].levels = PixelArt::mipmaps(std::move(pictures[t].pixels));
+        // step 10b: an animal's skin, as Mobs::upload gives it to OpenGL:
+        // only its own level, so far away it is read texel by texel too
+        if (pictures[t].crisp)
+            levels[t].levels.push_back(std::move(pictures[t].pixels));
+        else
+            levels[t].levels = PixelArt::mipmaps(std::move(pictures[t].pixels));
         levels[t].width = levels[t].height =
             static_cast<uint32_t>(PixelArt::sizeOf(levels[t].levels[0]));
-        m_repeats.push_back(pictures[t].repeat);
+        m_samplers.push_back(pictures[t].crisp ? &m_clamp
+                                               : (pictures[t].repeat ? &m_repeat : &m_clampT));
     }
     std::vector<Image> images;
     const bool uploaded = uploadImages(*m_renderer, levels, images, error);
@@ -78,15 +91,17 @@ bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &err
     // PixelArt::uploadInto's filtering: nearest up close (crisp pixels),
     // nearest within a level but blended between two levels far away
     // (GL_NEAREST_MIPMAP_LINEAR); wrapping across, and down too except for
-    // the side textures, whose top row must stay at the top.
-    for (VkSampler *sampler : {&m_repeat, &m_clampT})
+    // the side textures, whose top row must stay at the top; neither way
+    // for the skins (step 10b), as Mobs::upload clamps them.
+    for (VkSampler *sampler : {&m_repeat, &m_clampT, &m_clamp})
     {
         VkSamplerCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         info.magFilter = VK_FILTER_NEAREST;
         info.minFilter = VK_FILTER_NEAREST;
         info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-        info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        info.addressModeU = sampler == &m_clamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+                                                : VK_SAMPLER_ADDRESS_MODE_REPEAT;
         info.addressModeV = sampler == &m_repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT
                                                  : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
@@ -199,7 +214,7 @@ bool VulkanTerrain::makeLayouts(std::string &error)
             return false;
         }
         VkDescriptorImageInfo image{};
-        image.sampler = m_repeats[t] ? m_repeat : m_clampT;
+        image.sampler = *m_samplers[t];
         image.imageView = picture.image.view;
         image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkWriteDescriptorSet write{};
@@ -213,13 +228,14 @@ bool VulkanTerrain::makeLayouts(std::string &error)
     }
 
     // Step 7: with the sun, its set too (set 2), and a matrix pushed for
-    // the shadow maps (world to the map's clip space). One layout serves
+    // the shadow maps (world to the map's clip space); after it (step 10c)
+    // what the draw is made of, for the sun's shader. One layout serves
     // every pipeline here; each uses what it needs of it.
     const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout,
                                           m_sun ? m_sun->layout() : VK_NULL_HANDLE};
     VkPushConstantRange light{};
     light.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-    light.size = 16 * sizeof(float);
+    light.size = kMaterialOffset + 4 * sizeof(float);
     VkPipelineLayoutCreateInfo pipelineLayout{};
     pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pipelineLayout.setLayoutCount = m_sun ? 3 : 2;
@@ -280,8 +296,8 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup = blockVertices();
     setup.vertexCode = SpirV::blocksSunVert;
     setup.vertexBytes = sizeof(SpirV::blocksSunVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    setup.fragmentCode = SpirV::sunWindowFrag; // (into the window: no second picture)
+    setup.fragmentBytes = sizeof(SpirV::sunWindowFrag);
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
@@ -300,6 +316,8 @@ bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, 
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
+    // (step 10d: the sea's materials' picture too, sun.frag's second output)
+    setup.secondFormat = VulkanSea::kMaterialFormat;
     if (!VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error))
         return false;
     // Step 9c, the see-through blocks as LandWorld::drawSeeThrough draws
@@ -352,6 +370,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     }
     m_renderer->waitIdle(); // the old buffers may still be read
     dropWorld();
+    dropMoving(); // back to an island: the moving things' buffers go too
 
     // Every chunk's blocks, plants and water, one after another; each
     // range remembers where its vertices start in the whole.
@@ -381,7 +400,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             {
                 if (range.count < 4)
                     continue; // not one whole quad: nothing to draw
-                ranges.push_back({range.texture, base + range.first, range.count});
+                ranges.push_back({range.texture, base + range.first, range.count, range.material});
                 longest = (std::max)(longest, range.count);
             }
         }
@@ -434,9 +453,127 @@ void VulkanTerrain::dropWorld()
         vkFreeMemory(m_device, m_indexMemory, nullptr);
     m_vertexBuffer = m_indexBuffer = VK_NULL_HANDLE;
     m_vertexMemory = m_indexMemory = VK_NULL_HANDLE;
+    m_indexQuads = 0;
     m_vertexBytes = 0;
     m_chunks.clear();
     m_hasWater = m_hasGlass = false;
+}
+
+//************************************************************************
+//
+// * Step 10b: what moves, written again each frame
+//========================================================================
+void VulkanTerrain::setMoving(const LandWorld::PackedChunk &chunk)
+{
+    if (m_device == VK_NULL_HANDLE)
+        return;
+    if (!m_moving)
+    {
+        m_renderer->waitIdle(); // an island's buffers may still be read
+        dropWorld();
+        m_moving = true;
+    }
+    m_chunks.clear();
+    Chunk moving;
+    for (int k = 0; k < 3; ++k)
+    {
+        moving.lo[k] = chunk.lo[k];
+        moving.hi[k] = chunk.hi[k];
+    }
+    int longest = 0;
+    for (const BlockMesh::Range &range : chunk.solid.ranges)
+        if (range.count >= 4)
+        {
+            moving.solid.push_back({range.texture, range.first, range.count, range.material});
+            longest = (std::max)(longest, range.count);
+        }
+    if (!moving.solid.empty())
+        m_chunks.push_back(std::move(moving));
+    m_movingVertices = chunk.solid.memory;
+    m_vertexBytes = m_movingVertices.size() * sizeof(BlockMesh::PackedVertex);
+    ++m_movingVersion; // every frame in flight's copy is out of date
+    // The index buffer is shared by the frames in flight and read where it
+    // is on the card, so it is made again (after waiting) only when a range
+    // is longer than it reaches: rarely, as the moving things stay as many.
+    if (longest > m_indexQuads * 4)
+    {
+        m_renderer->waitIdle();
+        if (m_indexBuffer != VK_NULL_HANDLE)
+            vkDestroyBuffer(m_device, m_indexBuffer, nullptr);
+        if (m_indexMemory != VK_NULL_HANDLE)
+            vkFreeMemory(m_device, m_indexMemory, nullptr);
+        m_indexBuffer = VK_NULL_HANDLE;
+        m_indexMemory = VK_NULL_HANDLE;
+        m_indexQuads = 0;
+        const int quads = longest / 4 * 2; // room to grow
+        std::vector<uint32_t> indices;
+        indices.reserve(static_cast<size_t>(quads) * 6);
+        for (uint32_t quad = 0; quad < static_cast<uint32_t>(quads); ++quad)
+            for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
+                indices.push_back(quad * 4 + corner);
+        if (deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
+                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+                         VK_ACCESS_2_INDEX_READ_BIT, m_indexBuffer, m_indexMemory, m_movingError))
+            m_indexQuads = quads;
+        else
+            m_chunks.clear(); // nothing drawn; movingError() says why
+    }
+}
+
+// Lets go of the moving things (the card is idle): their buffers, their
+// vertices and what went wrong with them.
+void VulkanTerrain::dropMoving()
+{
+    for (MovingBuffer &buffer : m_movingBuffers)
+    {
+        destroyBuffer(m_device, buffer.buffer, buffer.memory); // (unmapped with its memory)
+        buffer = MovingBuffer();
+    }
+    m_moving = false;
+    std::vector<BlockMesh::PackedVertex>().swap(m_movingVertices);
+    m_movingError.clear();
+}
+
+// The vertices a frame in flight draws: the island's, on the card; or the
+// moving things', copied into this frame in flight's own buffer the first
+// time one of its passes asks for them (its fence was waited for, so the
+// card is done with what it held), and read by the card from where they
+// are (host visible, as VulkanSeaLife's boxes): too few bytes, changing too
+// often, to be worth a copy onto the card.
+VkBuffer VulkanTerrain::vertexBuffer(int frame)
+{
+    if (!m_moving)
+        return m_vertexBuffer;
+    if (m_movingVertices.empty() || m_indexBuffer == VK_NULL_HANDLE)
+        return VK_NULL_HANDLE;
+    MovingBuffer &buffer = m_movingBuffers[frame];
+    if (buffer.version == m_movingVersion)
+        return buffer.buffer;
+    const size_t bytes = m_movingVertices.size() * sizeof(BlockMesh::PackedVertex);
+    if (bytes > buffer.capacity)
+    {
+        destroyBuffer(m_device, buffer.buffer, buffer.memory);
+        buffer = MovingBuffer();
+        if (!m_renderer->makeBuffer(
+                static_cast<VkDeviceSize>(bytes * 2), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                buffer.buffer, buffer.memory, m_movingError))
+            return VK_NULL_HANDLE;
+        const VkResult result =
+            vkMapMemory(m_device, buffer.memory, 0, VK_WHOLE_SIZE, 0, &buffer.mapped);
+        if (result != VK_SUCCESS)
+        {
+            m_movingError = failed("vkMapMemory", result);
+            destroyBuffer(m_device, buffer.buffer, buffer.memory);
+            buffer = MovingBuffer();
+            return VK_NULL_HANDLE;
+        }
+        buffer.capacity = bytes * 2;
+    }
+    std::memcpy(buffer.mapped, m_movingVertices.data(), bytes);
+    buffer.version = m_movingVersion;
+    m_movingError.clear(); // drawn, whatever failed before
+    return buffer.buffer;
 }
 
 //************************************************************************
@@ -453,6 +590,7 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
 {
     m_chunksDrawn = 0;
     m_drawCalls = 0;
+    m_materialDraws = 0;
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
     if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
     {
@@ -465,13 +603,14 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     }
     // Lighting: Sun (step 7) or the fixed lights
     const bool sunLit = m_sun && m_sun->on() && m_sunPipeline != VK_NULL_HANDLE;
-    if (m_pipeline == VK_NULL_HANDLE || m_vertexBuffer == VK_NULL_HANDLE)
+    if (m_pipeline == VK_NULL_HANDLE || !uploaded())
         return;
 
     // This frame in flight's uniform buffer: its fence was waited for.
     std::memcpy(m_frames[frame][VulkanSun::kMainPass].mapped, &m_next, sizeof(m_next));
-    begin(commands, frame, VulkanSun::kMainPass, sunLit ? m_sunPipeline : m_pipeline, sunLit,
-          extent);
+    if (!begin(commands, frame, VulkanSun::kMainPass, sunLit ? m_sunPipeline : m_pipeline, sunLit,
+               extent))
+        return;
     drawChunks(commands, m_glViewProjection);
 }
 
@@ -482,8 +621,11 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
                                const VulkanSea::ScenePass &pass)
 {
     if (pass.first)
+    {
         m_drawCalls = 0; // the frame's first picture (no reflection under the water)
-    if (!m_sun || !m_sun->on() || m_vertexBuffer == VK_NULL_HANDLE || m_layout == VK_NULL_HANDLE)
+        m_materialDraws = 0;
+    }
+    if (!m_sun || !m_sun->on() || !uploaded() || m_layout == VK_NULL_HANDLE)
         return 0;
     if (pass.colorFormat != m_hdrFormat)
     {
@@ -501,7 +643,8 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
     std::memcpy(m_frames[frame][pass.pass].mapped, &data, sizeof(data));
     const int before = m_drawCalls;
-    begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent);
+    if (!begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent))
+        return 0;
     drawChunks(commands, pass.glClip);
     return m_drawCalls - before;
 }
@@ -512,9 +655,9 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
 int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
                                     const VulkanSea::ScenePass &pass, bool withWater)
 {
-    if (!(m_hasGlass || (withWater && m_hasWater)) || !m_sun || !m_sun->on() ||
-        m_vertexBuffer == VK_NULL_HANDLE || m_seeDepthPipeline == VK_NULL_HANDLE ||
-        m_seeColourPipeline == VK_NULL_HANDLE || pass.colorFormat != m_hdrFormat)
+    if (!(m_hasGlass || (withWater && m_hasWater)) || !m_sun || !m_sun->on() || !uploaded() ||
+        m_seeDepthPipeline == VK_NULL_HANDLE || m_seeColourPipeline == VK_NULL_HANDLE ||
+        pass.colorFormat != m_hdrFormat)
         return 0; // (the sea floor has neither: nothing bound for it)
     const Frustum view(pass.glClip);
     m_draws.clear();
@@ -523,9 +666,9 @@ int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
         {
             if (withWater)
                 for (const Range &range : chunk.water)
-                    m_draws.push_back({range.texture, range.first, range.count});
+                    m_draws.push_back({range.texture, range.first, range.count, range.material});
             for (const Range &range : chunk.glass)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
         }
     // sorted by texture as drawChunks' (BlockMesh::Arena::draw's order)
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
@@ -533,7 +676,8 @@ int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
     });
     if (m_draws.empty())
         return 0;
-    begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent);
+    if (!begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent))
+        return 0;
     const int draws = replaySeeThrough(commands);
     // (the same layout: the sets stay bound)
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_seeColourPipeline);
@@ -544,6 +688,7 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
 {
     int draws = 0;
     unsigned int bound = ~0u;
+    float pushed = -1.0f;
     for (const Draw &draw : m_draws)
     {
         if (draw.texture >= m_textures.size())
@@ -554,10 +699,25 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
                                     &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
         }
+        pushMaterial(commands, draw.material, pushed);
         vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first, 0);
         ++draws;
     }
     return draws;
+}
+
+// Step 10c: what the next draws are made of (blocksSun.vert hands it to
+// sun.frag), pushed only when it changes: a texture's ranges all carry its
+// one material (LandWorld's landMaterials()), so about once a texture.
+// `pushed` starts as -1, which no tag is: the first draw always pushes.
+void VulkanTerrain::pushMaterial(VkCommandBuffer commands, float material, float &pushed) const
+{
+    if (!m_sun || material == pushed)
+        return; // (without the sun the layout has no push constants)
+    const float tag[4] = {material, 0.0f, 0.0f, 0.0f};
+    vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, kMaterialOffset, sizeof(tag),
+                       tag);
+    pushed = material;
 }
 
 // The water's faces of the chunks `glClip` sees (LandWorld::
@@ -573,7 +733,7 @@ int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[
     for (const Chunk &chunk : m_chunks)
         if (!chunk.water.empty() && view.sees(chunk.lo, chunk.hi))
             for (const Range &range : chunk.water)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });
@@ -587,9 +747,12 @@ int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[
     return static_cast<int>(m_draws.size());
 }
 
-void VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline,
+bool VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline,
                           bool sunLit, VkExtent2D extent)
 {
+    const VkBuffer vertices = vertexBuffer(frame);
+    if (vertices == VK_NULL_HANDLE)
+        return false;
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     if (sunLit)
     {
@@ -606,8 +769,9 @@ void VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipel
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
                             &m_frames[frame][pass].set, 0, nullptr);
     const VkDeviceSize offset = 0;
-    vkCmdBindVertexBuffers(commands, 0, 1, &m_vertexBuffer, &offset);
+    vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
     vkCmdBindIndexBuffer(commands, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    return true;
 }
 
 void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
@@ -629,11 +793,12 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
         m_draws.clear();
         for (const Chunk *chunk : m_visible)
             for (const Range &range : pass == 0 ? chunk->solid : chunk->plant)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
         std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
             return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
         });
         unsigned int bound = ~0u;
+        float pushed = -1.0f;
         for (const Draw &draw : m_draws)
         {
             if (draw.texture >= m_textures.size())
@@ -644,6 +809,9 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
                                         &m_textures[draw.texture].set, 0, nullptr);
                 bound = draw.texture;
             }
+            pushMaterial(commands, draw.material, pushed);
+            if (draw.material > 0.0f)
+                ++m_materialDraws;
             // 6 indices for each 4 vertices, read from index 0, each one
             // plus this range's first vertex
             vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first,
@@ -659,21 +827,23 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
 int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
                                 const VulkanSun::ShadowPass &pass)
 {
-    (void)frame;
-    if (m_shadowPipeline == VK_NULL_HANDLE || m_vertexBuffer == VK_NULL_HANDLE)
+    if (m_shadowPipeline == VK_NULL_HANDLE || !uploaded())
         return 0;
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
     vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pass.clip),
                        pass.clip);
+    const VkBuffer vertices = vertexBuffer(frame);
+    if (vertices == VK_NULL_HANDLE)
+        return 0;
     const VkDeviceSize offset = 0;
-    vkCmdBindVertexBuffers(commands, 0, 1, &m_vertexBuffer, &offset);
+    vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
     vkCmdBindIndexBuffer(commands, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
     const Frustum light(pass.glClip);
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
         if (light.sees(chunk.lo, chunk.hi))
             for (const Range &range : chunk.solid)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });
@@ -701,6 +871,7 @@ void VulkanTerrain::stop()
         return;
     m_renderer->waitIdle();
     dropWorld();
+    dropMoving();
     destroyPipeline(m_device, m_pipeline);
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_shadowPipeline);
@@ -724,7 +895,7 @@ void VulkanTerrain::stop()
         vkDestroyDescriptorSetLayout(m_device, m_textureLayout, nullptr);
     if (m_frameLayout != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(m_device, m_frameLayout, nullptr);
-    for (VkSampler sampler : {m_repeat, m_clampT})
+    for (VkSampler sampler : {m_repeat, m_clampT, m_clamp})
         if (sampler != VK_NULL_HANDLE)
             vkDestroySampler(m_device, sampler, nullptr);
     for (Texture &texture : m_textures)
@@ -732,12 +903,12 @@ void VulkanTerrain::stop()
         destroyImage(m_device, texture.image);
     }
     m_textures.clear();
-    m_repeats.clear();
+    m_samplers.clear();
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;
     m_textureLayout = m_frameLayout = VK_NULL_HANDLE;
-    m_repeat = m_clampT = VK_NULL_HANDLE;
+    m_repeat = m_clampT = m_clamp = VK_NULL_HANDLE;
     m_device = VK_NULL_HANDLE;
     m_renderer = nullptr;
     m_sun = nullptr;
