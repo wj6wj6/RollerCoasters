@@ -18,6 +18,8 @@
 #include "AdvancedLighting.h"
 #include "MatrixMath.h"
 #include "LandWaterMotion.h"
+#include "MaterialOptics.h"
+#include "Materials.h"
 #include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 
@@ -41,6 +43,8 @@ varying vec4 vColor;
 // elsewhere); sway (when positive) or the warm light of lava and lanterns on
 // a block that does not sway (as minus that); cool block light; sky light
 varying vec4 vExtra;
+// what the surface is made of (Materials::tag(), texture unit 2's s): 0 none
+varying float vMaterial;
 
 void main()
 {
@@ -53,6 +57,7 @@ void main()
     // Texture unit 1's coordinate carries extra per-vertex data. Code that
     // never sets it gets (0, 0, 0, 1): no glow, no sway, full sky light.
     vExtra = gl_MultiTexCoord1;
+    vMaterial = gl_MultiTexCoord2.x;
 
     // Only what asks for it sways (the y of texture unit 1, below). Swaying
     // every green vertex up high, as for the old cone trees, also bent the
@@ -83,6 +88,7 @@ void main()
 )GLSL";
 
 // Pasted after "#version 120" and the underwater optics (UnderwaterOptics.h).
+// (in three string literals: MSVC takes each of at most 16380 bytes)
 const char *kFragmentShader = R"GLSL(
 uniform mat4 uInvView;
 uniform mat4 uLightMatrix;     // world -> shadow map texture coordinates
@@ -122,19 +128,35 @@ uniform vec3 uBlockLightColor; // glow cast by crystals
 uniform float uWetness;        // 0 dry, 1 soaked by rain
 uniform int uTranslucent;      // 1 while the see-through water and glass are drawn
 uniform float uDaylight;       // 1 in full day, 0 at night
+uniform float uNight;          // 1 once the dusk has faded, whatever the weather
+uniform float uOvercast;       // 0 clear, 1 rain clouds
+
+// Special materials (Materials.h). uMatA: roughness, metallic, F0, clear
+// coat; uMatB: sparkle, iridescence, emissive. uMatReflect: 0 no
+// reflections, 1 the sky mirrored here, 2 the post pass traces them (only
+// the light under water is mirrored here; the rest goes into the second
+// target, see MaterialOptics.h).
+uniform int uMaterialsOn;
+uniform int uMatReflect;
+uniform vec4 uMatA[MATERIAL_COUNT];
+uniform vec4 uMatB[MATERIAL_COUNT];
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec4 vColor;
 varying vec4 vExtra;
+varying float vMaterial;
 
-// Percentage closer filtering over a 12 tap spiral. Each tap is itself a
-// hardware 2x2 comparison, so the edge comes out soft. edge: how near the
-// edge of the map p lies (0.5 at it), 1 past its far plane.
-float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, float offset, float bias, float texel,
-               int taps, out float edge)
+// Percentage closer filtering over a per-pixel rotated 12-tap Vogel spiral.
+// Each tap is a hardware 2x2 comparison, and IGN rotation removes stepped PCF
+// bands while slope-scaled normal offset reduces both acne and peter-panning.
+float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset, float bias,
+               float texel, int taps, out float edge)
 {
-    vec4 sc = m * vec4(p + n * offset, 1.0);
+    float slopeOffset = offset * mix(0.65, 1.40, 1.0 - max(dot(n, l), 0.0));
+    vec4 sc = m * vec4(p + n * slopeOffset, 1.0);
     vec3 c = sc.xyz / sc.w;
     edge = max(abs(c.x - 0.5), abs(c.y - 0.5));
     if (c.z >= 1.0) {
@@ -142,12 +164,13 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, float offset, float 
         return 1.0;
     }
     c.z -= bias;
+    float rot = skyIgn(gl_FragCoord.xy) * 6.2831853;
     float lit = 0.0;
     for (int i = 0; i < 12; ++i) {
         if (i >= taps)
             break;
-        float a = float(i) * 2.39996;
-        float r = sqrt((float(i) + 0.5) / float(taps)) * 1.8;
+        float a = float(i) * 2.39996 + rot;
+        float r = sqrt((float(i) + 0.5) / float(taps)) * 1.85;
         vec2 o = vec2(cos(a), sin(a)) * (r * texel);
         lit += shadow2D(map, vec3(c.xy + o, c.z)).r;
     }
@@ -156,20 +179,21 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, float offset, float 
 
 // The fine map round the camera, and past its edge the coarse one, which
 // fades out at its own edge; between them they blend, so no line shows
-// where one hands over to the other.
-float shadowAt(vec3 p, vec3 n)
+// where one hands over to the other. blur widens the filter (under water,
+// where the water scatters light round the edges of shadows).
+float shadowAt(vec3 p, vec3 n, vec3 l, float blur)
 {
     float edge;
-    float fine = shadowIn(uShadowMap, uLightMatrix, p, n, uNormalOffset, uDepthBias, uShadowTexel,
-                          12, edge);
+    float fine = shadowIn(uShadowMap, uLightMatrix, p, n, l, uNormalOffset, uDepthBias,
+                          uShadowTexel * blur, 12, edge);
     float toCoarse = smoothstep(0.42, 0.5, edge);
     if (toCoarse <= 0.0)
         return fine;
     float coarse = 1.0;
     if (uFarOn != 0) {
         float farEdge;
-        coarse = shadowIn(uFarShadowMap, uFarMatrix, p, n, uFarNormalOffset, uFarDepthBias,
-                          uFarTexel, 5, farEdge);
+        coarse = shadowIn(uFarShadowMap, uFarMatrix, p, n, l, uFarNormalOffset, uFarDepthBias,
+                          uFarTexel * blur, 5, farEdge);
         coarse = mix(coarse, 1.0, smoothstep(0.44, 0.5, farEdge));
     }
     return mix(fine, coarse, toCoarse);
@@ -178,7 +202,11 @@ float shadowAt(vec3 p, vec3 n)
 // A smooth value noise in 0..1, for the water running down wet walls.
 float hash12(vec2 p)
 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    // no sin(): see SkyHorizon.h's skyHash2 (NVIDIA works sin of a large
+    // x out differently, and the sea floor's caustics reach x ~ 10^5)
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float valueNoise(vec2 p)
 {
@@ -189,20 +217,94 @@ float valueNoise(vec2 p)
                mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
-// wet: a film of water makes the surface smoother, so the highlight gets
-// both tighter and much brighter. specScale tones down plastic specular on
-// matte submerged surfaces.
+// Fresnel-weighted Blinn-Phong: dry matte blocks keep a calm dielectric sheen
+// instead of uniform plastic highlights; a film of water makes the surface
+// smoother, tighter and brighter.
 vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
 {
     float ndl = max(dot(n, l), 0.0);
     vec3 h = normalize(l + v);
+    // (clamped: v.h can round a hair above 1, and pow() of the negative
+    // 1 - vdh is NaN, which the bloom spread into a black band along the
+    // horizon)
+    float vdh = clamp(dot(v, h), 0.0, 1.0);
+    float f0 = mix(0.03, 0.07, wet);
+    float fresnel = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
     float spec = ndl > 0.0
-                     ? pow(max(dot(n, h), 0.0), mix(48.0, 260.0, wet)) * mix(0.3, 1.8, wet) *
-                           specScale
+                     ? pow(max(dot(n, h), 0.0), mix(36.0, 280.0, wet)) * fresnel *
+                           mix(0.42, 3.2, wet) * specScale
                      : 0.0;
     return albedo * ndl + vec3(spec);
 }
 
+// Which texels of a tagged texture are the material (Materials::Mask):
+// all, the colourful flecks, the bright ones or the grey ones.
+float materialMask(int mode, vec3 texel)
+{
+    if (mode == 0)
+        return 1.0;
+    float hi = max(texel.r, max(texel.g, texel.b));
+    float sat = (hi - min(texel.r, min(texel.g, texel.b))) / max(hi, 0.001);
+    if (mode == 1)
+        return smoothstep(0.16, 0.3, sat);
+    if (mode == 2)
+        return smoothstep(0.6, 0.78, dot(texel, vec3(0.2126, 0.7152, 0.0722)));
+    return 1.0 - smoothstep(0.15, 0.3, sat);
+}
+
+// Microfacet (GGX) highlight of a light from l, as Lambert's albedo * n.l
+// is the diffuse light here (so times pi).
+vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
+{
+    float ndl = max(dot(n, l), 0.0);
+    float ndv = clamp(dot(n, v), 0.001, 1.0);
+    // (l + v is nought looking straight into the light from behind a
+    // two-sided face: normalize() would give NaN, which bloom spreads)
+    vec3 lv = l + v;
+    if (ndl <= 0.0 || dot(lv, lv) < 1e-8)
+        return vec3(0.0);
+    vec3 h = lv / sqrt(dot(lv, lv));
+    float ndh = max(dot(n, h), 0.0);
+    float a = max(rough * rough, 0.0025);
+    float a2 = a * a;
+    float d = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * d * d);
+    float k = a * 0.5;
+    float G = ndv / (ndv * (1.0 - k) + k) * ndl / (ndl * (1.0 - k) + k);
+    // (clamped: a dot of unit vectors can come out a hair over 1, and pow()
+    // of a negative number is NaN)
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
+    // capped: a near mirror would put out thousands of times the sun
+    return min(D * G * F / (4.0 * ndv) * 3.14159, vec3(40.0));
+}
+
+// A thin film's colours (iridescence): they shift with the angle.
+vec3 thinFilm(float ndv)
+{
+    return 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ndv * 1.6 + 0.2));
+}
+
+// Glints (sparkle): a few texels are tiny facets turned their own way;
+// one flashes when it mirrors the light to the eye. Returns how bright,
+// and in hue a colour of its own (a gem's fire).
+float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
+{
+    // one facet a texel (32 to a 2.5 unit block), from just inside the face
+    vec3 cell = floor((p - n * 0.02) * 12.8);
+    vec3 r = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
+                            dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+    hue = 0.5 + 0.5 * cos(6.2832 * (r.y + vec3(0.0, 0.33, 0.67)));
+    vec3 lv = l + v;
+    float ndl = max(dot(n, l), 0.0);
+    if (sparkle <= 0.0 || ndl <= 0.0 || dot(lv, lv) < 1e-8 || r.z > 0.15 + 0.35 * sparkle)
+        return 0.0;
+    vec3 facet = normalize(n + (r - 0.5) * 0.8);
+    return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
+}
+)GLSL"
+                              // MSVC takes at most about 16 KB in one string literal: the rest is a
+                              // second literal, joined to the first by the compiler.
+                              R"GLSL(
 void main()
 {
     if (vWorldPos.y < uClipY)
@@ -216,6 +318,8 @@ void main()
         n = normalize(vec3(-slope.x * 0.12, 1.0, -slope.y * 0.12));
     }
     vec3 cameraPos = uInvView[3].xyz;
+)GLSL"
+                              R"GLSL(
     vec4 texel = texture2D(uTexture, gl_TexCoord[0].st);
     if (texel.a < 0.5)
         discard; // cut-out plants
@@ -223,6 +327,19 @@ void main()
     bool foliage = vColor.a > 0.99 && vColor.a < 0.999;
     vec4 base = vec4(vColor.rgb, foliage ? 1.0 : vColor.a) * texel;
     vec3 albedo = pow(base.rgb, vec3(2.2));
+
+    // What it is made of (Materials.h), and how much of this texel is: an
+    // ore's flecks, not the stone round them.
+    float matTag = uMaterialsOn != 0 ? vMaterial : 0.0;
+    int mat = int(floor(matTag + 0.05));
+    float matMask = 0.0;
+    vec4 mA = vec4(0.5, 0.0, 0.04, 0.0); // roughness, metallic, F0, clear coat
+    vec4 mB = vec4(0.0, 0.0, 1.0, 0.0);  // sparkle, iridescence, emissive
+    if (mat > 0 && mat < MATERIAL_COUNT) {
+        mA = uMatA[mat];
+        mB = uMatB[mat];
+        matMask = materialMask(int(floor((matTag - float(mat)) * 4.0 + 0.5)), base.rgb);
+    }
 
     // Wet surfaces are darker and glossy: whatever the rain reaches, and
     // always the band just above the water line. How open a surface is to
@@ -243,42 +360,129 @@ void main()
         albedo *= mix(1.0, 0.6, wet);
     }
 
-    float shadow = 1.0;
-    if (uShadowsOn != 0)
-        shadow = shadowAt(vWorldPos, n);
-
     vec3 l = normalize(uLightDir);
+    float submerge = 0.0;
+    if (vWorldPos.y < uWaterLevel)
+        submerge = smoothstep(0.0, 0.9, uWaterLevel - vWorldPos.y);
+    float shadow = 1.0;
+    // (under water the edge is two and a half times as soft: the water
+    // scatters light round it; at under twice the shadow still cut the
+    // caustics off in a hard line)
+    if (uShadowsOn != 0)
+        shadow = shadowAt(vWorldPos, n, l, 1.0 + 1.5 * submerge);
+    // (not worked out where the sun does not reach anyway: it costs five
+    // noise lookups a pixel)
+    float cloudSh = shadow > 0.001 ? skyCloudShadow(vWorldPos, uSunDir, uTime, uOvercast) : 1.0;
+
     vec3 lightVec = l;
+    shadow *= mix(cloudSh, 1.0, submerge * 0.5);
+
     vec3 sun = uLightColor * shadow;
     vec3 skyAmbient = uSkyAmbient * vExtra.w;
     vec3 groundAmbient = uGroundAmbient * vExtra.w;
-    float submerge = 0.0;
+    vec3 waterFill = vec3(0.0);
     if (vWorldPos.y < uWaterLevel) {
         // Under water sunlight bends steeper (Snell), loses red first and
         // focuses into moving coloured caustics. Transition softly near the
         // surface, tone caustics down on vertical walls so they do not stretch
-        // like a planar texture, and gate by sky light so deep caves stay dark.
+        // like a planar texture, and gate by sky light so caves stay dim (a
+        // faint blue glow only, below).
         float depth = uWaterLevel - vWorldPos.y;
-        submerge = smoothstep(0.0, 0.9, depth);
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
         float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
         // (by day only: the moon is too faint to draw bright caustics, and
         // with them the shallows at night glowed turquoise as if lit)
-        vec3 caustic = mix(vec3(1.0), causticsRgb(vWorldPos, l, uWaterLevel, uTime),
-                           upWeight * skyOpen * submerge * uDaylight);
+        // Far off a pixel covers several of the thin lines: blur them (and
+        // at last let them go) instead of letting them flicker.
+        // (from the distance, which runs on smoothly from one block's face to
+        // the next: fwidth() differs from face to face, and far off the
+        // shallows turned into a patchwork of flat tiles, each blurred its
+        // own amount)
+        float footprint = length(cameraPos - vWorldPos) * 0.0018 / (1.0 + depth * 0.035);
+        float soften = max(footprint - 0.04, 0.0) * 2.2;
+        // (worked out only where it shows: it sums many waves several times,
+        // and is 1 anyway far off, soften past 1.4, or on a face turned away
+        // from the sun, which the sun does not light. In shadow it is still
+        // worked out, blurred, for the light the water scatters in from the
+        // caustics beside it, below: without it the net stopped dead at the
+        // shadow's edge and the shadow was one flat, lifeless patch.)
+        float causticWeight = upWeight * skyOpen * submerge * uDaylight;
+        vec3 caustic = vec3(1.0);
+        // (the blur in shadow counted too: past 1.4 it is 1 anyway, and the
+        // shadowed faces just short of the cut-off summed every wave for it.
+        // causticsRgb() also fades the net with it, as if farther off: in
+        // full shadow near the camera to about two thirds, which keeps its
+        // lines faint in the light the water scatters into the shadow, below)
+        float blurred = soften + (1.0 - shadow) * 0.25;
+        if (causticWeight > 0.001 && blurred < 1.4 && dot(n, lightVec) > 0.0) {
+            caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, blurred),
+                          causticWeight);
+        }
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
-        sun *= mix(1.0, mix(0.4, 1.0, uDaylight), submerge);
-        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
+        // (at night the shallows lit by the moon showed as one pale sheet
+        // through the water: the moon reaches a sea bed faintly)
+        sun *= mix(1.0, mix(0.22, 1.0, uDaylight), submerge);
+        // (at 1.25 and 1.55 the sky's light under water was stronger than
+        // above it, and the sand glowed a pale pool blue; at 1.05 and 1.3
+        // the water was a quarter darker than on the main branch)
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.74, 1.12, 1.38);
+        // (at night the sky's faint light fades fast with depth: the sea bed
+        // in the shallows was as light as the lit sand on the shore)
+        tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
+        // With the sun low (all of it at 8 and 16, a tenth at 10, none at
+        // noon) the light under water is warmer and fuller than the angle
+        // alone gives: the long way down through the water scatters more of
+        // the sun's light round it. (without it the sea bed at 8 was a dull
+        // grey cyan, a cloudy evening under a bright morning.) And by day
+        // 8% more of the sun's own light reaches the bed, which was a
+        // quarter darker than on the main branch.
+        float lowSun = (1.0 - smoothstep(0.45, 0.85, uSunDir.y)) * uDaylight;
+        tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
+        // (the 8% by day only: at night it lifted the moon's light too)
+        sun *= mix(vec3(1.0), mix(mix(vec3(1.0), vec3(1.08), uDaylight), vec3(1.32, 1.18, 1.12), lowSun),
+                   submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
-        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
+        // the water scatters some sunlight into the shadows: under water a
+        // shadow is soft and blue, not black. A bluer share of the sun's
+        // light, on the faces turned to it, as much as the sky above reaches
+        // (as ambient light it lit faces turned away from the sun, and the
+        // undersides of arches, more in shadow than out of it), with the
+        // caustics' bright lines faint in it (at 0.3 and without them the
+        // shadows read as flat patches laid on the sand; with the dark
+        // cells too, as dark blotches, like stains)
+        waterFill = uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) *
+                    vec3(0.62, 0.92, 1.25) * submerge * uDaylight * vExtra.w * 0.45 *
+                    max(caustic, vec3(1.0));
+        // and a faint blue glow reaches into the tunnels under the sea bed,
+        // so their walls can still be made out (with only the crystals and
+        // the headlight they were black; at a third of this the grade's deep
+        // blue shadows covered them, and the tunnel was one flat blue)
+        skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) *
+                      mix(0.35, 1.0, uDaylight);
+        // (all of the light under water comes from above: what faces down
+        // or sideways gets much less of it, which gives the rocks and the
+        // coral their shape)
+        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.2, 0.3, 0.38), submerge);
     }
 
+)GLSL"
+                              R"GLSL(
     vec3 v = normalize(cameraPos - vWorldPos);
     vec3 ambient = mix(groundAmbient, skyAmbient, n.y * 0.5 + 0.5);
-    vec3 color = albedo * ambient;
-    color += blinnPhong(albedo, n, lightVec, v, wet, mix(1.0, 0.25, submerge)) * sun;
+    // Warm sunlight vs cool luminous sky-blue shadows, plus a gentle warm
+    // bounce from sunlit ground onto surrounding vertical surfaces.
+    float shadeCool = (1.0 - shadow) * uDaylight * (1.0 - submerge) * (1.0 - 0.65 * uOvercast);
+    ambient *= mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72);
+    float bounce = (0.35 + 0.65 * (1.0 - abs(n.y))) * smoothstep(0.25, 0.95, vExtra.w) *
+                   uDaylight * (1.0 - submerge) * (1.0 - 0.7 * uOvercast);
+    float oppSun = 0.5 + 0.5 * dot(n, -lightVec);
+    ambient += uLightColor * vec3(0.042, 0.038, 0.026) * bounce * (0.4 + 0.6 * oppSun);
+
+    vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
+    float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
+    color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * sun;
     if (foliage) {
         // Leaves and blades let the light through: against the sun a
         // crown's edge and the grass glow a warm yellow-green, and they
@@ -294,15 +498,108 @@ void main()
         float through = pow(max(dot(-v, lightVec), 0.0), 3.0) * smoothstep(0.3, 0.9, vExtra.w) *
                         mix(0.25, 1.0, away);
         vec3 sunThrough = uLightColor * mix(shadow, 1.0, 0.08) * (1.0 - submerge);
-        color += albedo * sunThrough * (wrap * 0.35 + through * 1.3) * vec3(1.0, 1.06, 0.62);
+        color += albedo * sunThrough * (wrap * 0.28 + through * 0.95) * vec3(0.98, 1.08, 0.60);
     }
     // A wet surface mirrors a little of the sky, most seen at a glance:
     // the sheen of a post or a rock the waves have just washed, or a
-    // wall in the rain, even with the sun behind it.
+    // wall in the rain, even with the sun behind it; dry solid surfaces catch
+    // a whisper of grazing sky light as real rough dielectrics do.
     // (not on plants that sway, which have no film of water on them)
-    float glance = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    float ndv = clamp(dot(n, v), 0.0, 1.0);
+    float glance = pow(1.0 - ndv, 3.0);
+    // At night the edges of what faces away catch a little of the sky's
+    // light, so the hills and the woods stand out from the night sky as
+    // dim outlines instead of melting into it. (Only once the dusk has
+    // faded: at sunset and in a rainy day the sky's light is many times the
+    // night's, and drew bright rims.) In the surface's own colour, as light
+    // it gives back: plain sky light frosted vines, bamboo and cane a pale
+    // grey-blue, as their quads, which face up, are seen edge on from the
+    // side. Not on leaves and plants that sway, thin and mostly seen at a
+    // slant.
+    if (!foliage && vExtra.y <= 0.0)
+        color += albedo * uSkyAmbient * vExtra.w * uNight * (1.0 - submerge) *
+                 pow(1.0 - ndv, 4.0) * 2.0;
     float film = vExtra.y > 0.0 ? 0.0 : 1.0;
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
+    if (!foliage && film > 0.5)
+        color += skyAmbient * (1.0 - wet) * (1.0 - submerge) * pow(1.0 - ndv, 4.0) * 0.055;
+
+    // Special materials: a microfacet highlight as sharp as the surface is
+    // smooth, metals without diffuse colour mirroring in their own colour,
+    // a clear coat over it, glints, a thin film's colours, and the sky
+    // mirrored with Fresnel (or, uMatReflect 2, traced in the post pass:
+    // what it needs goes into the second target).
+    float rough = mix(mA.x, mA.x * 0.35, wet); // water on it makes it smoother
+    float metal = mA.y;
+    float mdv = max(ndv, 0.001); // (never 0: Fresnel and GGX divide by it)
+    // A metal mirrors in its own colour. The textures are painted as the
+    // colour one sees: the linear albedo has its hue (the painted colour
+    // as reflectance was too pale: gold mirroring a blue sky read olive),
+    // but is far darker, so it is brought up to the painted colour's
+    // brightness: gold's yellow is then about real gold's (1, 0.78, 0.34).
+    vec3 metalF0 = albedo * (max(base.r, max(base.g, base.b)) /
+                             max(max(albedo.r, max(albedo.g, albedo.b)), 0.0001));
+    vec3 F0 = mix(vec3(mA.z), metalF0, metal);
+    vec3 filmTint = mix(vec3(1.0), thinFilm(mdv) * 1.8, mB.y);
+    vec3 matTint = vec3(0.0);
+    float matRough = 0.0;
+    float matColoured = 0.0;
+    float skyOcc = smoothstep(0.05, 0.6, vExtra.w);
+    if (matMask > 0.0) {
+        float ndl = max(dot(n, lightVec), 0.0);
+        // (a metal keeps a fifth of its painted colour as diffuse light: the
+        // block textures paint its look under the sun, and gold that only
+        // mirrored the blue sky read as green)
+        vec3 diffuse = albedo * (1.0 - 0.8 * metal) * (ambient + ndl * sun);
+        vec3 spec = ggxSpecular(n, lightVec, v, rough, F0) * filmTint * sun;
+        float coat = mA.w;
+        spec += coat * ggxSpecular(n, lightVec, v, 0.05, vec3(0.04)) * sun;
+        if (mB.x > 0.0 && ndl > 0.0) {
+            vec3 hue;
+            float g = glint(vWorldPos, n, lightVec, v, mB.x, hue);
+            spec += g * mB.x * 30.0 * mix(vec3(1.0), hue * 1.6, mB.y) * sun;
+        }
+
+        vec3 R = reflect(-v, n);
+        vec3 Fenv = (F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - mdv, 5.0)) * filmTint;
+        float Fcoat = coat * (0.04 + 0.96 * pow(1.0 - mdv, 5.0));
+        vec3 env = vec3(0.0);
+        if (uMatReflect != 0) {
+            vec3 allRound = mix(uGroundAmbient, uSkyAmbient, R.y * 0.5 + 0.5);
+            vec3 ground = materialGround(uHorizon, uGroundAmbient, uSunColor);
+            // (under a partial roof the low sky is the first hidden: a cart
+            // under an overhang mirrored the bright horizon behind it)
+            float skySeen = skyOcc * mix(skyOcc, 1.0, max(R.y, 0.0));
+            vec3 skyBase = materialSky(R, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
+                                       allRound, ground) * skySeen;
+            vec3 skyCoat = materialSky(R, 0.05, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
+                                       allRound, ground) * skySeen;
+            // under water it mirrors the water round it, not the sky
+            skyBase = mix(skyBase, skyAmbient * 0.8, submerge);
+            skyCoat = mix(skyCoat, skyAmbient * 0.8, submerge);
+            // the share the post pass traces: the sharpest lobe, above water
+            float traced = (uMatReflect == 2 && uHdr != 0 && uTranslucent == 0) ? 1.0 - submerge : 0.0;
+            // The base and the coat over it, both traced in one ray: as rough
+            // as the two are, weighted by how much each mirrors (so turning
+            // the coat up blends, rather than swapping a lobe at a point).
+            vec3 baseTint = Fenv * (1.0 - Fcoat);
+            float coloured = materialColoured(F0);
+            env = (baseTint * materialMirrored(skyBase, coloured) + Fcoat * skyCoat) * (1.0 - traced);
+            matTint = (baseTint + Fcoat) * traced;
+            float wBase = dot(baseTint, vec3(1.0 / 3.0));
+            matRough = (wBase * rough + Fcoat * 0.05) / max(wBase + Fcoat, 0.0001);
+            // the traced pass greys what it mirrors as the metal is coloured
+            // (not a film's colours), the coat over it as little as it shows
+            matColoured = coloured * wBase / max(wBase + Fcoat, 0.0001);
+        }
+        // See-through glass is blended by its alpha; what it mirrors is not
+        // seen through it, so it is not to be faded with it.
+        vec3 shine = (spec + env) / (uTranslucent != 0 ? max(base.a, 0.15) : 1.0);
+        color = mix(color, diffuse + shine, matMask);
+        matTint *= matMask;
+    }
+)GLSL"
+                              R"GLSL(
     // Light sources look like ornaments by day and like lamps by night (and
     // in tunnels and under cover at any hour): how much the light they cast
     // shows depends on how dark it is where it falls, the sky light there
@@ -312,98 +609,113 @@ void main()
     float spill = mix(0.1, 1.0, dark);
     float own = mix(0.45, 1.0, dark);
     float warm = max(-vExtra.y, 0.0);
-    color += albedo * vec3(1.0, 0.62, 0.32) * warm * 1.6 * spill; // lava, lanterns
-    color += albedo * uBlockLightColor * vExtra.z * spill;       // crystals, sea lanterns
-    color += albedo * max(vExtra.x, 0.0) * 3.0 * own;
+    float flicker = 0.96 + 0.04 * sin(uTime * 4.7 + vWorldPos.x * 0.7) *
+                                  cos(uTime * 3.1 + vWorldPos.z * 0.9);
+    vec3 warmTint = mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.76, 0.42), clamp(warm, 0.0, 1.0));
+    // (lava, lanterns, and the faint light on the train; under the sea, where
+    // the water takes the warm part, it turns the sea's blue-green, a
+    // little stronger, as the light the sea round it gives back)
+    color += albedo * mix(warmTint, vec3(0.35, 0.75, 0.8), submerge * 0.8) * warm *
+             mix(1.75, 3.2, submerge) * spill * flicker;
+    // The train under the sea takes the sea's colour, as everything does
+    // there: its paint a little greyer and bluer (the riders' reds and
+    // yellows, as bright as above water, looked pasted on the sea bed).
+    // Only at night, once the dusk has faded (by day, at sunset and in the
+    // rain it looked as it does above water). Warm light under the sea is mostly the train's; the
+    // shore's lanterns also reach a stone or a post just under the water,
+    // which takes the sea's colour too, as everything lit there does.
+    float trainUnder = submerge * smoothstep(0.02, 0.08, warm) * uNight;
+    color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.7, 0.98, 1.12),
+                0.4 * trainUnder);
+    color += albedo * uBlockLightColor * max(vExtra.z, 0.0) * spill;     // crystals, sea lanterns
+    // A sea pickle's light is brightest at its foot and gone a few blocks
+    // away (a light that fell off gently lit the whole shallows alike, far
+    // more than so small a light could), a cool white by it turning to the
+    // sea's blue-green further out (a warm core muddied the cyan sand into
+    // a dull yellow-brown); only once it is dark (at dusk pools of light
+    // looked like lamps lit too early): in the open once the dusk has faded
+    // (uNight, not the lamps' daylight, which falls before sunset and in the
+    // rain), in caves and under cover at any hour.
+    // (pickle is 0.62 to the power of how many levels under 13 the light
+    // is: 1 by three or four pickles, 0.62 by one or two; skipped where
+    // there is none, which is almost everywhere)
+    float pickle = max(-vExtra.z, 0.0);
+    if (pickle > 0.0) {
+        // (rolled off near the pickle, so the sand by it is bright, not white)
+        float pickleLight = pickle * sqrt(pickle) * 2.4;
+        pickleLight /= 1.0 + 0.35 * pickleLight;
+        color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
+                 pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - uNight) * vExtra.w);
+    }
+    // a material's own glow, stronger or weaker (only its own: the light a
+    // lantern beside it casts on it is not its glow)
+    float emissive = mix(1.0, mB.z, matMask);
+    color += albedo * max(vExtra.x, 0.0) * 3.2 * own * emissive;
 
     if (uHeadlightOn != 0) {
         vec3 toLamp = uHeadPos - vWorldPos;
         float d = length(toLamp);
-        vec3 l = toLamp / max(d, 0.0001);
-        float cone = smoothstep(0.86, 0.965, dot(-l, uHeadDir));
+        vec3 hl = toLamp / max(d, 0.0001);
+        float cone = smoothstep(0.86, 0.965, dot(-hl, uHeadDir));
         float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
-        vec3 lamp = blinnPhong(albedo, n, l, v, wet, mix(1.0, 0.35, submerge));
-        color += lamp * uHeadColor * (cone * falloff);
+        vec3 lamp = blinnPhong(albedo, n, hl, v, wet, mix(1.0, 0.35, submerge));
+        if (matMask > 0.0)
+            lamp = mix(lamp, albedo * (1.0 - 0.8 * metal) * max(dot(n, hl), 0.0) +
+                                 ggxSpecular(n, hl, v, rough, F0) * filmTint, matMask);
+        // (under the sea a cool white: its warm white muddied the cyan sea
+        // bed into a dull yellow)
+        color += lamp * uHeadColor * mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge) *
+                 (cone * falloff);
     }
 
-    float dist = length(cameraPos - vWorldPos) * uFogDensity;
-    // into the sky at the horizon behind it: golden towards the setting
-    // sun, rose to violet away from it
-    vec3 fogColor = horizonSky(vWorldPos - cameraPos, uFogColor, uSunDir, uSunColor, uDusk);
     if (uHdr != 0) {
         // Tone mapping happens in the final post pass. The alpha of solid
         // surfaces carries how open they are to the rain, for the wet ground
         // pass; see-through ones keep their own, which blends them. Plants
         // that sway (grass, flowers) get no film: their blades are no wall.
-        color = mix(fogColor, color, exp(-dist * dist));
+        // (aerialFog mixes towards the fog's colour: where a reflection is
+        // traced, what it leaves of it is needed too, from what it makes of
+        // black and of white; elsewhere one call)
+        float clear = 1.0;
+        bool inPost = dot(matTint, vec3(1.0)) > 0.001;
+        if (inPost) {
+            vec3 fogOnly = aerialFog(vec3(0.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity,
+                                     uFogColor, uSunDir, uSunColor, uDusk, uOvercast);
+            clear = aerialFog(vec3(1.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
+                              uSunDir, uSunColor, uDusk, uOvercast).g - fogOnly.g;
+            color = color * clear + fogOnly;
+        } else {
+            color = aerialFog(color, cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
+                              uSunDir, uSunColor, uDusk, uOvercast);
+        }
         float rainMask = vExtra.y > 0.0 ? 0.002 : max(exposure, 0.002);
-        gl_FragColor = vec4(color, uTranslucent != 0 ? base.a : rainMask);
+        // a material traced in the post pass mirrors what is round it once,
+        // there (rain already made it smoother): the wet ground pass leaves
+        // it alone, or its reflection would be added twice
+        if (inPost)
+            rainMask = mix(rainMask, 0.002, matMask);
+        gl_FragData[0] = vec4(color, uTranslucent != 0 ? base.a : rainMask);
+        // The second target (only bound while the post pass traces material
+        // reflections): see MaterialOptics.h. Glass, blended, leaves it as
+        // it was but for the colour, so nothing is traced behind it.
+        if (uTranslucent != 0)
+            gl_FragData[1] = vec4(0.0, 0.0, 0.0, 1.0);
+        else if (inPost)
+            gl_FragData[1] = vec4(matTint * clear, materialPack(skyOcc, matRough, matColoured));
+        else
+            gl_FragData[1] = vec4(0.0);
         return;
     }
 
     // Soft shoulder so bright highlights do not clip to flat white.
     color = color / (1.0 + color * 0.25) * 1.25;
-    color = mix(fogColor, color, exp(-dist * dist));
+    color = aerialFog(color, cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor, uSunDir,
+                      uSunColor, uDusk, uOvercast);
 
-    gl_FragColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    gl_FragData[0] = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    gl_FragData[1] = vec4(0.0);
 }
 )GLSL";
-
-// ---------------------------------------------------------------------
-// Vector helpers.
-// ---------------------------------------------------------------------
-void normalize3(float v[3])
-{
-    const float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if (len > 1e-6f)
-    {
-        v[0] /= len;
-        v[1] /= len;
-        v[2] /= len;
-    }
-}
-
-void cross3(const float a[3], const float b[3], float out[3])
-{
-    out[0] = a[1] * b[2] - a[2] * b[1];
-    out[1] = a[2] * b[0] - a[0] * b[2];
-    out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-float dot3(const float a[3], const float b[3])
-{
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-float clamp01(float x)
-{
-    return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
-}
-
-float smoothstep(float e0, float e1, float x)
-{
-    const float t = clamp01((x - e0) / (e1 - e0));
-    return t * t * (3.0f - 2.0f * t);
-}
-
-void mix3(const float a[3], const float b[3], float t, float out[3])
-{
-    for (int i = 0; i < 3; ++i)
-        out[i] = a[i] + (b[i] - a[i]) * t;
-}
-
-// Sun direction for a time of day (6:00 sunrise in +x, 18:00 sunset in -x).
-void sunDirection(float timeOfDay, float dir[3])
-{
-    float hour = fmodf(timeOfDay, 24.0f);
-    if (hour < 0.0f)
-        hour += 24.0f;
-    const float angle = (hour - 6.0f) / 12.0f * 3.14159265f;
-    dir[0] = cosf(angle);
-    dir[1] = sinf(angle) * 0.9f;
-    dir[2] = 0.4f;
-    normalize3(dir);
-}
 
 GLuint compileShader(GLenum type, const char *const *parts, int count)
 {
@@ -430,55 +742,10 @@ AdvancedLighting::AdvancedLighting()
     invalidate();
 }
 
-bool AdvancedLighting::FarShadowState::update(const float focus[3], const float dir[3],
-                                              float casterReach, uint64_t key)
-{
-    bool dirty = !valid || key != sceneKey || fabsf(casterReach - reach) > 1.0e-3f;
-    if (!dirty)
-    {
-        for (int i = 0; i < 3; ++i)
-            if (fabsf(dir[i] - lightDir[i]) > 1.0e-4f ||
-                fabsf(focus[i] - anchor[i]) > kFarShadowDrift)
-            {
-                dirty = true;
-                break;
-            }
-    }
-    if (!dirty)
-        return false;
-    for (int i = 0; i < 3; ++i)
-    {
-        anchor[i] = floorf(focus[i] / kFarShadowGrid + 0.5f) * kFarShadowGrid;
-        lightDir[i] = dir[i];
-    }
-    reach = casterReach;
-    sceneKey = key;
-    valid = false;
-    return true;
-}
-
-bool AdvancedLighting::reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
-                                             const float centre[3], float radius)
-{
-    // the light's view across, as prepare() sets it up
-    const float upY[3] = {0.0f, 1.0f, 0.0f};
-    const float upZ[3] = {0.0f, 0.0f, 1.0f};
-    const float *up = fabsf(lightDir[1]) > 0.99f ? upZ : upY;
-    float s[3], u[3];
-    const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
-    cross3(f, up, s);
-    normalize3(s);
-    cross3(s, f, u);
-    const float d[3] = {centre[0] - fineCenter[0], centre[1] - fineCenter[1],
-                        centre[2] - fineCenter[2]};
-    const float across = fmaxf(fabsf(dot3(s, d)), fabsf(dot3(u, d)));
-    return across + radius > kFineShadowCore * kShadowReach;
-}
-
 void AdvancedLighting::invalidateFarShadow()
 {
     m_farState.valid = false;
-    m_farNeedsUpdate = false;
+    m_plan.farNeedsUpdate = false;
 }
 
 void AdvancedLighting::invalidate()
@@ -491,28 +758,15 @@ void AdvancedLighting::invalidate()
     m_shadowFbo = 0;
     m_shadowTexture = 0;
     m_shadowSize = kShadowMapSize;
-    m_farUsed = false;
-    m_farNeedsUpdate = false;
     m_inShadowPass = false;
-    m_farTrain = false;
     m_cascade = 0;
     m_farState = FarShadowState();
     m_farFbo = 0;
     m_farTexture = 0;
     m_farSize = kFarShadowMapSize;
     m_previousFbo = 0;
-    m_normalOffset = 0.0f;
-    m_depthBias = 0.0f;
     m_headOn = false;
-    for (int i = 0; i < 3; ++i)
-        m_headPos[i] = m_headDir[i] = 0.0f;
-    m_sky = SkyState();
-    identity(m_lightView);
-    identity(m_lightProj);
-    identity(m_lightMatrix);
-    identity(m_farView);
-    identity(m_farProj);
-    identity(m_farMatrix);
+    m_plan = SunLight::Plan();
 }
 
 void AdvancedLighting::releaseFramebuffer()
@@ -582,10 +836,14 @@ bool AdvancedLighting::init()
     }
 
     const char *vertexParts[3] = {"#version 120\n", kLandWaterMotionGlsl, kVertexShader};
-    const char *fragmentParts[5] = {"#version 120\n", kOceanWavesGlsl, kUnderwaterOpticsGlsl,
-                                    kSkyHorizonGlsl, kFragmentShader};
+    char materialCount[48];
+    snprintf(materialCount, sizeof(materialCount), "#define MATERIAL_COUNT %d\n",
+             static_cast<int>(Materials::Count));
+    const char *fragmentParts[7] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
+                                    kUnderwaterOpticsGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
+                                    kFragmentShader};
     GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 5);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 7);
     if (!vs || !fs)
     {
         if (vs)
@@ -649,6 +907,14 @@ bool AdvancedLighting::init()
     m_locWetness = glGetUniformLocation(m_program, "uWetness");
     m_locTranslucent = glGetUniformLocation(m_program, "uTranslucent");
     m_locDaylight = glGetUniformLocation(m_program, "uDaylight");
+    m_locMaterialsOn = glGetUniformLocation(m_program, "uMaterialsOn");
+    m_locMatReflect = glGetUniformLocation(m_program, "uMatReflect");
+    m_locMatA = glGetUniformLocation(m_program, "uMatA");
+    m_locMatB = glGetUniformLocation(m_program, "uMatB");
+    m_locZenith = glGetUniformLocation(m_program, "uZenith");
+    m_locHorizon = glGetUniformLocation(m_program, "uHorizon");
+    m_locNight = glGetUniformLocation(m_program, "uNight");
+    m_locOvercast = glGetUniformLocation(m_program, "uOvercast");
 
     // Textured drawing code (glBindTexture on unit 0) keeps working through the
     // shader. Untextured code leaves the default texture object 0 bound, so
@@ -684,247 +950,22 @@ bool AdvancedLighting::init()
     return true;
 }
 
-void AdvancedLighting::skyColor(float timeOfDay, float rgb[3])
-{
-    float sun[3];
-    sunDirection(timeOfDay, sun);
-    const float day = smoothstep(-0.14f, 0.22f, sun[1]);
-    // the golden hour: strongest with the sun on the horizon, gone by the
-    // time it is a third of the way up, and fading out after it has set
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
-
-    const float night[3] = {0.035f, 0.05f, 0.12f};
-    const float noon[3] = {0.50f, 0.72f, 0.95f};
-    const float sunset[3] = {1.0f, 0.50f, 0.22f};
-    float base[3];
-    mix3(night, noon, day, base);
-    mix3(base, sunset, dusk * 0.85f, rgb);
-}
-
 void AdvancedLighting::prepare(const LightingFrame &frame)
 {
     m_shadowMapValid = false;
-    m_farUsed = false;
-    m_farNeedsUpdate = false;
-    m_farTrain = false;
+    m_plan.farUsed = false;
+    m_plan.farNeedsUpdate = false;
+    m_plan.farTrain = false;
     if (!m_ok)
         return;
-
-    float sun[3];
-    sunDirection(frame.timeOfDay, sun);
-    float *lightDir = m_sky.lightDir;
-    float *lightColor = m_sky.lightColor;
-    for (int i = 0; i < 3; ++i)
-        m_sky.sunDir[i] = sun[i];
-    // The moon rises in the east as the sun sets in the west, a little to
-    // the other side of the sky, so the two never overlap.
-    m_sky.moonDir[0] = -sun[0];
-    m_sky.moonDir[1] = -sun[1];
-    m_sky.moonDir[2] = -sun[2];
-    const float day = smoothstep(-0.04f, 0.16f, sun[1]);
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
-    // the lamps come on as the sun sets, and earlier under a rain sky
-    m_daylight = smoothstep(0.02f, 0.3f, sun[1]) * (1.0f - 0.45f * clamp01(frame.rain));
-
-    // The sun lights the scene by day: deep orange on the horizon, golden
-    // a little higher, white by mid morning. The moon (opposite side, cool
-    // blue, bright enough to see by) lights it by night. Shadows always come
-    // from whichever one is up.
-    if (sun[1] > -0.02f)
-    {
-        const float white[3] = {1.0f, 0.95f, 0.86f};
-        const float golden[3] = {1.0f, 0.66f, 0.36f};
-        const float ember[3] = {1.0f, 0.40f, 0.14f};
-        const float high = smoothstep(0.12f, 0.5f, sun[1]);
-        const float low = 1.0f - smoothstep(0.0f, 0.14f, sun[1]);
-        float warm[3];
-        mix3(golden, ember, low, warm);
-        mix3(warm, white, high, lightColor);
-        for (int i = 0; i < 3; ++i)
-        {
-            lightColor[i] *= 1.35f * day;
-            lightDir[i] = sun[i];
-        }
-    }
-    else
-    {
-        const float moon[3] = {0.13f, 0.17f, 0.30f};
-        const float up = smoothstep(-0.02f, -0.16f, sun[1]); // fades in as the sun goes down
-        for (int i = 0; i < 3; ++i)
-        {
-            lightColor[i] = moon[i] * up;
-            lightDir[i] = m_sky.moonDir[i];
-        }
-    }
-    // Keep the light a little above the horizon so shadows stay finite.
-    if (lightDir[1] < 0.12f)
-    {
-        lightDir[1] = 0.12f;
-        normalize3(lightDir);
-    }
-
-    // Light from the sky itself: blue by day, warm and rosy in the golden
-    // hour, and the moon's pale blue at night.
-    const float nightSky[3] = {0.040f, 0.050f, 0.090f};
-    const float daySky[3] = {0.26f, 0.31f, 0.40f};
-    const float duskSky[3] = {0.30f, 0.20f, 0.20f};
-    mix3(nightSky, daySky, day, m_skyAmbient);
-    mix3(m_skyAmbient, duskSky, dusk * 0.6f, m_skyAmbient);
-    const float nightGround[3] = {0.016f, 0.018f, 0.028f};
-    const float dayGround[3] = {0.13f, 0.11f, 0.08f};
-    const float duskGround[3] = {0.16f, 0.09f, 0.05f};
-    mix3(nightGround, dayGround, day, m_groundAmbient);
-    mix3(m_groundAmbient, duskGround, dusk * 0.5f, m_groundAmbient);
-
-    float sky[3];
-    skyColor(frame.timeOfDay, sky);
-    for (int i = 0; i < 3; ++i)
-        m_fogColor[i] = powf(sky[i], 2.2f);
-
-    const float nightZenith[3] = {0.004f, 0.006f, 0.022f};
-    const float dayZenith[3] = {0.09f, 0.22f, 0.62f};
-    // (a deep blue overhead at dusk: with as much red as green in it, the
-    // whole upper sky turned mauve, where the references keep it blue)
-    const float duskZenith[3] = {0.035f, 0.07f, 0.24f};
-    mix3(nightZenith, dayZenith, day, m_sky.zenith);
-    mix3(m_sky.zenith, duskZenith, dusk * 0.8f, m_sky.zenith);
-    for (int i = 0; i < 3; ++i)
-        m_sky.horizon[i] = m_fogColor[i];
-    m_sky.day = day;
-    m_sky.dusk = dusk;
-
-    // Rain: the clouds close in, so the sun dims and the sky, the fog and
-    // the light from the sky all turn grey.
-    const float rain = clamp01(frame.rain);
-    m_sky.overcast = rain;
-    if (rain > 0.0f)
-    {
-        const float grey[3] = {0.16f * day + 0.004f, 0.18f * day + 0.005f, 0.21f * day + 0.008f};
-        const float blend = 0.8f * rain;
-        for (int i = 0; i < 3; ++i)
-        {
-            lightColor[i] *= 1.0f - 0.65f * rain;
-            m_sky.zenith[i] += (grey[i] * 0.8f - m_sky.zenith[i]) * blend;
-            m_sky.horizon[i] += (grey[i] * 1.6f - m_sky.horizon[i]) * blend;
-            m_fogColor[i] = m_sky.horizon[i];
-            m_skyAmbient[i] += (grey[i] * 1.5f - m_skyAmbient[i]) * blend * 0.6f;
-        }
-    }
-
-    // Orthographic light camera. With a focus it covers the ground round
-    // the point the camera looks at; otherwise (the top view) every shadow
-    // caster.
-    float center[3];
-    float radius = 0.0f;
-    for (int i = 0; i < 3; ++i)
-    {
-        center[i] = 0.5f * (frame.casterMin[i] + frame.casterMax[i]);
-        const float half = 0.5f * (frame.casterMax[i] - frame.casterMin[i]);
-        radius += half * half;
-    }
-    radius = sqrtf(radius) + 2.0f;
-    // how far back towards the light casters may stand: the whole box
-    float reach = radius * 2.0f;
-    const float upY[3] = {0.0f, 1.0f, 0.0f};
-    const float upZ[3] = {0.0f, 0.0f, 1.0f};
-    const float *up = fabsf(lightDir[1]) > 0.99f ? upZ : upY;
-    bool focused = false; // the fine map covers only the ground round the focus
-    if (frame.hasFocus && !frame.orthographic && kShadowReach < radius)
-    {
-        focused = true;
-        radius = kShadowReach;
-        for (int i = 0; i < 3; ++i)
-            center[i] = frame.focus[i];
-        // Move the centre in whole texels across the light's view, so the
-        // shadows' edges do not crawl as the camera moves.
-        float s[3], u[3];
-        const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
-        cross3(f, up, s);
-        normalize3(s);
-        cross3(s, f, u);
-        const float texel = 2.0f * radius / static_cast<float>(m_shadowSize);
-        const float cs = dot3(s, center), cu = dot3(u, center);
-        const float ds = floorf(cs / texel + 0.5f) * texel - cs;
-        const float du = floorf(cu / texel + 0.5f) * texel - cu;
-        for (int i = 0; i < 3; ++i)
-            center[i] += s[i] * ds + u[i] * du;
-    }
-
-    // The train in the coarse map too, while its shadow reaches past the
-    // fine one (a far train, seen from afar); the fine map draws it always.
-    m_farTrain = focused && frame.hasTrain && frame.trainRadius > 0.0f &&
-                 reachesPastFineShadow(lightDir, center, frame.trainCenter, frame.trainRadius);
-
-    const float eye[3] = {center[0] + lightDir[0] * reach, center[1] + lightDir[1] * reach,
-                          center[2] + lightDir[2] * reach};
-    lookAt(eye, center, up, m_lightView);
-
-    // Receivers may lie far behind the casters (long evening shadows on the
-    // ground), so the far plane is generous.
-    const float nearPlane = 1.0f;
-    const float farPlane = reach * 2.0f + 400.0f;
-    ortho(-radius, radius, -radius, radius, nearPlane, farPlane, m_lightProj);
-
-    float bias[16];
-    identity(bias);
-    bias[0] = bias[5] = bias[10] = 0.5f;
-    bias[12] = bias[13] = bias[14] = 0.5f;
-    float viewProj[16];
-    multiply(m_lightProj, m_lightView, viewProj);
-    multiply(bias, viewProj, m_lightMatrix);
-
-    const float texelWorld = 2.0f * radius / static_cast<float>(m_shadowSize);
-    m_normalOffset = texelWorld * 1.5f;
-    m_depthBias = 0.15f / (farPlane - nearPlane);
-
-    // The coarse cascade: the same light, over kFarShadowReach round a coarse
-    // grid anchor near the focus. Rebuilt only when the anchor drifts far, the
-    // light direction moves, or the static shadow casters change.
-    if (m_farTexture && focused)
-    {
-        m_farUsed = true;
-        // (with the train in it, where the train's cars are is part of
-        // what the map shows: it is redrawn as the train moves)
-        uint64_t key = frame.staticSceneKey;
-        if (m_farTrain)
-            key ^= frame.trainKey + 0x9e3779b97f4a7c15ull + (key << 6) + (key >> 2);
-        if (m_farState.update(frame.focus, lightDir, reach, key))
-        {
-            m_farNeedsUpdate = true;
-            const float farRadius = kFarShadowReach;
-            float farCenter[3] = {m_farState.anchor[0], m_farState.anchor[1], m_farState.anchor[2]};
-            float s[3], u[3];
-            const float f[3] = {-lightDir[0], -lightDir[1], -lightDir[2]};
-            cross3(f, up, s);
-            normalize3(s);
-            cross3(s, f, u);
-            const float texel = 2.0f * farRadius / static_cast<float>(m_farSize);
-            const float cs = dot3(s, farCenter), cu = dot3(u, farCenter);
-            const float ds = floorf(cs / texel + 0.5f) * texel - cs;
-            const float du = floorf(cu / texel + 0.5f) * texel - cu;
-            for (int i = 0; i < 3; ++i)
-                farCenter[i] += s[i] * ds + u[i] * du;
-            const float farEye[3] = {farCenter[0] + lightDir[0] * reach,
-                                     farCenter[1] + lightDir[1] * reach,
-                                     farCenter[2] + lightDir[2] * reach};
-            lookAt(farEye, farCenter, up, m_farView);
-            ortho(-farRadius, farRadius, -farRadius, farRadius, nearPlane, farPlane, m_farProj);
-            float farViewProj[16];
-            multiply(m_farProj, m_farView, farViewProj);
-            multiply(bias, farViewProj, m_farMatrix);
-            m_farNormalOffset = texel * 1.5f;
-            m_farDepthBias = 0.3f / (farPlane - nearPlane);
-        }
-    }
+    SunLight::plan(frame, m_shadowSize, m_farTexture ? m_farSize : 0, m_farState, m_plan);
 }
 
 void AdvancedLighting::beginShadowPass(int cascade)
 {
     if (!m_ok)
         return;
-    m_cascade = cascade == 1 && m_farUsed ? 1 : 0;
+    m_cascade = cascade == 1 && m_plan.farUsed ? 1 : 0;
     m_inShadowPass = true;
     const bool coarse = m_cascade == 1;
 
@@ -933,10 +974,10 @@ void AdvancedLighting::beginShadowPass(int cascade)
                  GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
-    glLoadMatrixf(coarse ? m_farProj : m_lightProj);
+    glLoadMatrixf(coarse ? m_plan.coarse.projection : m_plan.fine.projection);
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
-    glLoadMatrixf(coarse ? m_farView : m_lightView);
+    glLoadMatrixf(coarse ? m_plan.coarse.view : m_plan.fine.view);
 
     glUseProgram(0);
     glBindFramebuffer(GL_FRAMEBUFFER, coarse ? m_farFbo : m_shadowFbo);
@@ -967,7 +1008,7 @@ void AdvancedLighting::endShadowPass()
     if (m_cascade == 1)
     {
         m_farState.valid = true;
-        m_farNeedsUpdate = false;
+        m_plan.farNeedsUpdate = false;
     }
     else
         m_shadowMapValid = true;
@@ -984,74 +1025,71 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     if (!invert(view, invView))
         identity(invView);
 
+    const SunLight::Plan &p = m_plan;
     glUseProgram(m_program);
     glUniformMatrix4fv(m_locInvView, 1, GL_FALSE, invView);
-    glUniformMatrix4fv(m_locLightMatrix, 1, GL_FALSE, m_lightMatrix);
+    glUniformMatrix4fv(m_locLightMatrix, 1, GL_FALSE, p.fine.matrix);
     glUniform1i(m_locShadowMap, 1);
     glUniform1i(m_locShadowsOn, (frame.shadows && m_shadowMapValid) ? 1 : 0);
-    glUniform1f(m_locShadowTexel, 1.0f / static_cast<float>(m_shadowSize));
-    glUniform1f(m_locNormalOffset, m_normalOffset);
-    glUniform1f(m_locDepthBias, m_depthBias);
-    glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, m_farMatrix);
+    glUniform1f(m_locShadowTexel, p.fine.texel);
+    glUniform1f(m_locNormalOffset, p.fine.normalOffset);
+    glUniform1f(m_locDepthBias, p.fine.depthBias);
+    glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, p.coarse.matrix);
     glUniform1i(m_locFarShadowMap, 2);
     glUniform1i(m_locFarOn, (frame.shadows && farShadowValid()) ? 1 : 0);
-    glUniform1f(m_locFarTexel, 1.0f / static_cast<float>(m_farSize));
-    glUniform1f(m_locFarNormalOffset, m_farNormalOffset);
-    glUniform1f(m_locFarDepthBias, m_farDepthBias);
-    glUniform3fv(m_locLightDir, 1, m_sky.lightDir);
-    glUniform3fv(m_locLightColor, 1, m_sky.lightColor);
+    glUniform1f(m_locFarTexel, p.coarse.texel);
+    glUniform1f(m_locFarNormalOffset, p.coarse.normalOffset);
+    glUniform1f(m_locFarDepthBias, p.coarse.depthBias);
+    glUniform3fv(m_locLightDir, 1, p.sky.lightDir);
+    glUniform3fv(m_locLightColor, 1, p.sky.lightColor);
     glUniformMatrix4fv(m_locView, 1, GL_FALSE, view);
     glUniform1i(m_locHdr, frame.hdr ? 1 : 0);
     glUniform1f(m_locClipY, frame.clipBelowY);
     glUniform1f(m_locTime, frame.time);
     glUniform1i(m_locTexture, 0);
-    glUniform3fv(m_locSkyAmbient, 1, m_skyAmbient);
-    glUniform3fv(m_locGroundAmbient, 1, m_groundAmbient);
-    glUniform3fv(m_locFogColor, 1, m_fogColor);
-    {
-        float sunColor[3] = {0.0f, 0.0f, 0.0f};
-        if (m_sky.sunDir[1] > 0.0f)
-            for (int i = 0; i < 3; ++i)
-                sunColor[i] = m_sky.lightColor[i];
-        glUniform3fv(m_locSunDir, 1, m_sky.sunDir);
-        glUniform3fv(m_locSunColor, 1, sunColor);
-        glUniform1f(m_locDusk, m_sky.dusk);
-    }
-    // Under water the fog is drawn by the post pass instead.
-    glUniform1f(m_locFogDensity, (frame.orthographic || frame.cameraUnderwater)
-                                     ? 0.0f
-                                     : 0.0009f + 0.0016f * clamp01(frame.rain));
-    glUniform1f(m_locWetness, clamp01(frame.wetness));
+    glUniform3fv(m_locSkyAmbient, 1, p.skyAmbient);
+    glUniform3fv(m_locGroundAmbient, 1, p.groundAmbient);
+    glUniform3fv(m_locFogColor, 1, p.fogColor);
+    glUniform3fv(m_locSunDir, 1, p.sky.sunDir);
+    glUniform3fv(m_locSunColor, 1, p.sunColor);
+    glUniform1f(m_locDusk, p.sky.dusk);
+    glUniform1f(m_locFogDensity, SunLight::fogDensity(frame));
+    glUniform1f(m_locWetness,
+                frame.wetness < 0.0f ? 0.0f : (frame.wetness > 1.0f ? 1.0f : frame.wetness));
     glUniform1i(m_locTranslucent, 0);
-    glUniform1f(m_locDaylight, m_daylight);
+    glUniform1f(m_locDaylight, p.daylight);
+    glUniform1f(m_locNight, p.sky.night);
+    glUniform1f(m_locOvercast, p.sky.overcast);
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(m_locBlockLightColor, 1, crystalLight);
 
-    const bool headlight = frame.headlight && frame.hasTrain;
-    m_headOn = headlight;
-    glUniform1i(m_locHeadlightOn, headlight ? 1 : 0);
-    if (headlight)
+    // Special materials: their numbers, and how their reflections are drawn
+    // (the post pass traces them only in the pass that says so).
+    const bool materials = frame.materials != nullptr;
+    glUniform1i(m_locMaterialsOn, materials ? 1 : 0);
+    if (materials)
     {
-        // The lamp sits on the orange nose of the train and tilts slightly down.
-        float pos[3];
-        float dir[3];
-        for (int i = 0; i < 3; ++i)
-        {
-            pos[i] =
-                frame.trainPosition[i] + frame.trainUp[i] * 1.4f + frame.trainForward[i] * 3.0f;
-            dir[i] = frame.trainForward[i] - frame.trainUp[i] * 0.3f;
-        }
-        normalize3(dir);
-        const float lampColor[3] = {3.2f, 2.9f, 2.3f};
-        for (int i = 0; i < 3; ++i)
-        {
-            m_headPos[i] = pos[i];
-            m_headDir[i] = dir[i];
-        }
-        glUniform3fv(m_locHeadPos, 1, pos);
-        glUniform3fv(m_locHeadDir, 1, dir);
-        glUniform3fv(m_locHeadColor, 1, lampColor);
+        float a[Materials::Count * 4];
+        float b[Materials::Count * 4];
+        frame.materials->uniforms(a, b);
+        glUniform4fv(m_locMatA, Materials::Count, a);
+        glUniform4fv(m_locMatB, Materials::Count, b);
+        int reflect = frame.materialReflections;
+        if (reflect == static_cast<int>(Materials::Reflections::Screen) && !frame.materialsInPost)
+            reflect = static_cast<int>(Materials::Reflections::Sky);
+        glUniform1i(m_locMatReflect, reflect);
+        glUniform3fv(m_locZenith, 1, p.sky.zenith);
+        glUniform3fv(m_locHorizon, 1, p.sky.horizon);
+    }
+
+    m_headOn = p.headlightOn;
+    glUniform1i(m_locHeadlightOn, p.headlightOn ? 1 : 0);
+    if (p.headlightOn)
+    {
+        glUniform3fv(m_locHeadPos, 1, p.headPos);
+        glUniform3fv(m_locHeadDir, 1, p.headDir);
+        glUniform3fv(m_locHeadColor, 1, p.headColor);
     }
 
     glActiveTexture(GL_TEXTURE2);

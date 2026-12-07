@@ -85,6 +85,20 @@ bool readStyle(const char *text, int &value)
     return false;
 }
 
+// --materials: off, sky or screen (Materials::Reflections; off turns the
+// materials off altogether).
+bool readMaterials(const char *text, int &value)
+{
+    static const char *const kModes[] = {"off", "sky", "screen"};
+    for (int i = 0; i < 3; ++i)
+        if (std::strcmp(text, kModes[i]) == 0)
+        {
+            value = i;
+            return true;
+        }
+    return false;
+}
+
 bool readMenu(const char *text, Menu &value)
 {
     static const struct
@@ -94,7 +108,7 @@ bool readMenu(const char *text, Menu &value)
     } kMenus[] = {{"pause", Menu::Pause},       {"ride", Menu::Ride},
                   {"camera", Menu::Camera},     {"track", Menu::Track},
                   {"lighting", Menu::Lighting}, {"world", Menu::World},
-                  {"controls", Menu::Controls}};
+                  {"controls", Menu::Controls}, {"materials", Menu::Materials}};
     for (const auto &m : kMenus)
         if (std::strcmp(text, m.name) == 0)
         {
@@ -186,7 +200,9 @@ const char *usage()
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation]\n"
            "                      [--style natural|toon|sketch|painterly]\n"
-           "                      [--menu pause|ride|camera|track|lighting|world|controls]\n"
+           "                      [--materials off|sky|screen]\n"
+           "                      [--menu pause|ride|camera|track|lighting|world|controls\n"
+           "                              |materials]\n"
            "                      [--time <0-24>] [--u <train position>]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
            "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
@@ -235,10 +251,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track", "--pack",     "--camera",
-            "--scenery",    "--light",     "--water", "--rain",     "--shadows",
-            "--adaptive",   "--samples",   "--time",  "--u",        "--frames",
-            "--size",       "--menu",      "--waves", "--renderer", "--style"};
+            "--screenshot", "--benchmark", "--track",  "--pack",    "--camera",   "--scenery",
+            "--light",      "--water",     "--rain",   "--shadows", "--adaptive", "--samples",
+            "--time",       "--u",         "--frames", "--size",    "--menu",     "--waves",
+            "--renderer",   "--materials", "--style"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -289,6 +305,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readMenu(value, options.menu);
         else if (arg == "--waves")
             ok = readWaves(value, options.waves);
+        else if (arg == "--materials")
+            ok = readMaterials(value, options.materials);
         else if (arg == "--style")
             ok = readStyle(value, options.style);
         else if (arg == "--renderer")

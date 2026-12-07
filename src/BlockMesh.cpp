@@ -13,6 +13,7 @@
 #include <string.h>
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
 
 #include "BlockMesh.h"
 
@@ -35,9 +36,251 @@ unsigned char colorByte(float v)
     return static_cast<unsigned char>(scaled > 255.0f ? 255.0f : (scaled < 0.0f ? 0.0f : scaled));
 }
 
+// The blocks shader for OpenGL: Lights's sums, in the GLSL 1.20 the rest
+// of the program's shaders use; src/shaders/blocks.vert and blocks.frag are
+// the same for Vulkan. The vertices come in through the fixed attributes
+// (gl_Vertex, gl_Normal, gl_Color, gl_MultiTexCoord0) that Arena::draw()
+// sets. ftransform() puts each vertex exactly where the fixed pipeline
+// would, so blocks drawn this way and things still drawn the old way
+// (drawMoving's boxes, the water's two passes) meet without gaps.
+const char *const kVertexShader = R"(#version 120
+uniform bool lit;
+uniform vec3 ambient;
+uniform vec3 lightDirection[3];
+uniform vec3 lightDiffuse[3];
+varying vec2 uv;
+varying vec4 color;
+void main()
+{
+    gl_Position = ftransform();
+    uv = gl_MultiTexCoord0.xy;
+    vec4 c = gl_Color;
+    if (lit)
+    {
+        vec3 light = ambient;
+        for (int i = 0; i < 3; ++i)
+            light += lightDiffuse[i] * max(dot(gl_Normal, lightDirection[i]), 0.0);
+        c.rgb = min(c.rgb * light, 1.0);
+    }
+    color = c;
+}
+)";
+
+const char *const kFragmentShader = R"(#version 120
+uniform sampler2D blockTexture;
+uniform bool textured;
+varying vec2 uv;
+varying vec4 color;
+void main()
+{
+    vec4 c = color;
+    if (textured)
+        c *= texture2D(blockTexture, uv); // GL_MODULATE
+    gl_FragColor = c;
+}
+)";
+
+struct Shader
+{
+    GLuint program = 0;
+    bool failed = false; // did not build: said once, the fixed pipeline draws
+    GLint lit = -1, ambient = -1, direction = -1, diffuse = -1, textured = -1;
+};
+Shader g_shader;
+bool g_useShader = true;
+
+GLuint compile(GLenum type, const char *source)
+{
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (ok != GL_TRUE)
+    {
+        char log[1024];
+        glGetShaderInfoLog(shader, static_cast<GLsizei>(sizeof(log)), nullptr, log);
+        std::fprintf(stderr, "BlockMesh: shader compile failed:\n%s\n", log);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+bool makeShader()
+{
+    if (g_shader.program != 0)
+        return true;
+    if (g_shader.failed || !GLAD_GL_VERSION_2_0)
+        return false;
+    const GLuint vertex = compile(GL_VERTEX_SHADER, kVertexShader);
+    const GLuint fragment = compile(GL_FRAGMENT_SHADER, kFragmentShader);
+    GLuint program = 0;
+    if (vertex && fragment)
+    {
+        program = glCreateProgram();
+        glAttachShader(program, vertex);
+        glAttachShader(program, fragment);
+        glLinkProgram(program);
+        GLint ok = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &ok);
+        if (ok != GL_TRUE)
+        {
+            char log[1024];
+            glGetProgramInfoLog(program, static_cast<GLsizei>(sizeof(log)), nullptr, log);
+            std::fprintf(stderr, "BlockMesh: shader link failed:\n%s\n", log);
+            glDeleteProgram(program);
+            program = 0;
+        }
+    }
+    if (vertex)
+        glDeleteShader(vertex);
+    if (fragment)
+        glDeleteShader(fragment);
+    if (!program)
+    {
+        g_shader.failed = true;
+        return false;
+    }
+    g_shader.program = program;
+    g_shader.lit = glGetUniformLocation(program, "lit");
+    g_shader.ambient = glGetUniformLocation(program, "ambient");
+    g_shader.direction = glGetUniformLocation(program, "lightDirection");
+    g_shader.diffuse = glGetUniformLocation(program, "lightDiffuse");
+    g_shader.textured = glGetUniformLocation(program, "textured");
+    glUseProgram(program);
+    glUniform1i(glGetUniformLocation(program, "blockTexture"), 0); // texture unit 0
+    glUseProgram(0);
+    return true;
+}
+
+// The inverse of a 3 x 3 matrix (column-major, as OpenGL's); false when it
+// has none.
+bool invert3(const float m[9], float out[9])
+{
+    const float a = m[0], b = m[3], c = m[6];
+    const float d = m[1], e = m[4], f = m[7];
+    const float g = m[2], h = m[5], i = m[8];
+    const float A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+    const float det = a * A + b * B + c * C;
+    if (fabsf(det) < 1e-12f)
+        return false;
+    const float k = 1.0f / det;
+    // rows of the inverse, stored column-major
+    const float r[9] = {A * k, -(b * i - c * h) * k, (b * f - c * e) * k,
+                        B * k, (a * i - c * g) * k,  -(a * f - c * d) * k,
+                        C * k, -(a * h - b * g) * k, (a * e - b * d) * k};
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+            out[col * 3 + row] = r[row * 3 + col];
+    return true;
+}
+
 } // namespace
 
-Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures)
+Lights basicLights(bool topView)
+{
+    Lights lights;
+    // the light model's default 0.2 plus GL_LIGHT0's 0.3
+    for (int k = 0; k < 3; ++k)
+        lights.ambient[k] = 0.2f + 0.3f;
+    const float s = 1.0f / sqrtf(2.0f);
+    const float directions[3][3] = {{0.0f, s, s}, {1.0f, 0.0f, 0.0f}, {0.0f, -1.0f, 0.0f}};
+    const float diffuse[3][3] = {{1.0f, 1.0f, 1.0f}, {0.5f, 0.5f, 0.1f}, {0.1f, 0.1f, 0.3f}};
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 3; ++k)
+        {
+            lights.direction[i][k] = directions[i][k];
+            lights.diffuse[i][k] = (topView && i > 0) ? 0.0f : diffuse[i][k];
+        }
+    return lights;
+}
+
+bool fixedLights(Lights &lights)
+{
+    lights = Lights();
+    lights.on = glIsEnabled(GL_LIGHTING) == GL_TRUE;
+    if (!lights.on)
+        return true;
+    GLint value = 0;
+    if (!glIsEnabled(GL_COLOR_MATERIAL))
+        return false;
+    glGetIntegerv(GL_COLOR_MATERIAL_PARAMETER, &value);
+    if (value != GL_AMBIENT_AND_DIFFUSE)
+        return false;
+    glGetIntegerv(GL_COLOR_MATERIAL_FACE, &value); // the front faces must follow the colour
+    if (value != GL_FRONT_AND_BACK && value != GL_FRONT)
+        return false;
+    glGetIntegerv(GL_LIGHT_MODEL_TWO_SIDE, &value);
+    if (value != 0)
+        return false;
+    float material[4];
+    for (GLenum what : {GL_SPECULAR, GL_EMISSION})
+    {
+        glGetMaterialfv(GL_FRONT, what, material);
+        if (material[0] != 0.0f || material[1] != 0.0f || material[2] != 0.0f)
+            return false;
+    }
+    float model[4];
+    glGetFloatv(GL_LIGHT_MODEL_AMBIENT, model);
+    for (int k = 0; k < 3; ++k)
+        lights.ambient[k] = model[k];
+    // OpenGL keeps a light's direction in eye space (as glLightfv was given
+    // it, times the modelview matrix then); the shader works in world space,
+    // so back through the modelview matrix of now (the camera's).
+    float modelview[16], m[9], inverse[9];
+    glGetFloatv(GL_MODELVIEW_MATRIX, modelview);
+    for (int col = 0; col < 3; ++col)
+        for (int row = 0; row < 3; ++row)
+            m[col * 3 + row] = modelview[col * 4 + row];
+    if (!invert3(m, inverse))
+        return false;
+    GLint maxLights = 8;
+    glGetIntegerv(GL_MAX_LIGHTS, &maxLights);
+    int used = 0;
+    for (int i = 0; i < maxLights; ++i)
+    {
+        const GLenum light = static_cast<GLenum>(GL_LIGHT0 + i);
+        if (!glIsEnabled(light))
+            continue;
+        if (used == 3)
+            return false;
+        float position[4], ambient[4], diffuse[4];
+        glGetLightfv(light, GL_POSITION, position);
+        glGetLightfv(light, GL_AMBIENT, ambient);
+        glGetLightfv(light, GL_DIFFUSE, diffuse);
+        if (position[3] != 0.0f)
+            return false; // a lamp at a point, not the sun
+        const float length = sqrtf(position[0] * position[0] + position[1] * position[1] +
+                                   position[2] * position[2]);
+        if (length <= 0.0f)
+            return false;
+        for (int k = 0; k < 3; ++k)
+        {
+            lights.ambient[k] += ambient[k];
+            lights.diffuse[used][k] = diffuse[k];
+            lights.direction[used][k] =
+                (inverse[0 * 3 + k] * position[0] + inverse[1 * 3 + k] * position[1] +
+                 inverse[2 * 3 + k] * position[2]) /
+                length;
+        }
+        ++used;
+    }
+    return true;
+}
+
+void forgetShader()
+{
+    g_shader = Shader();
+}
+
+void useShader(bool on)
+{
+    g_useShader = on;
+}
+
+Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures,
+          const std::vector<float> &materials)
 {
     Mesh mesh;
     size_t total = 0;
@@ -53,6 +296,7 @@ Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures)
         range.texture = t < textures.size() ? textures[t] : 0u;
         range.first = static_cast<int>(mesh.memory.size());
         range.count = static_cast<int>(batch.size());
+        range.material = t < materials.size() ? materials[t] : 0.0f;
         mesh.ranges.push_back(range);
         for (const Vertex &v : batch)
         {
@@ -215,6 +459,7 @@ const Mesh *Arena::gather(const std::vector<const Mesh *> &meshes, int window) c
             item.group = page.group;
             item.page = mesh->page;
             item.texture = range.texture;
+            item.material = range.material;
             item.first = page.base + range.first;
             item.count = range.count;
             m_items.push_back(item);
@@ -224,7 +469,9 @@ const Mesh *Arena::gather(const std::vector<const Mesh *> &meshes, int window) c
     std::stable_sort(m_items.begin(), m_items.end(), [](const Item &a, const Item &b) {
         if (a.window != b.window)
             return a.window < b.window;
-        return a.group != b.group ? a.group < b.group : a.texture < b.texture;
+        if (a.group != b.group)
+            return a.group < b.group;
+        return a.texture != b.texture ? a.texture < b.texture : a.material < b.material;
     });
     return last;
 }
@@ -236,11 +483,12 @@ std::vector<Arena::Call> Arena::plan(const std::vector<const Mesh *> &meshes, in
     for (const Item &item : m_items)
     {
         if (calls.empty() || calls.back().buffer != item.group ||
-            calls.back().texture != item.texture)
+            calls.back().texture != item.texture || calls.back().material != item.material)
         {
             Call call;
             call.buffer = item.group;
             call.texture = item.texture;
+            call.material = item.material;
             calls.push_back(call);
         }
         calls.back().first.push_back(item.first);
@@ -256,6 +504,26 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
         return;
     const GLsizei stride = static_cast<GLsizei>(sizeof(PackedVertex));
 
+    // No shader bound (Lighting off): the blocks shader in place of the
+    // fixed lights, given the lights OpenGL has now.
+    bool shaded = false;
+    if (GLAD_GL_VERSION_2_0)
+    {
+        GLint program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        Lights lights;
+        if (g_useShader && program == 0 && fixedLights(lights) && makeShader())
+        {
+            glUseProgram(g_shader.program);
+            glUniform1i(g_shader.lit, lights.on ? 1 : 0);
+            glUniform3fv(g_shader.ambient, 1, lights.ambient);
+            glUniform3fv(g_shader.direction, 3, &lights.direction[0][0]);
+            glUniform3fv(g_shader.diffuse, 3, &lights.diffuse[0][0]);
+            glUniform1i(g_shader.textured, glIsEnabled(GL_TEXTURE_2D) ? 1 : 0);
+            shaded = true;
+        }
+    }
+
     glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
@@ -266,6 +534,7 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 
     bool bound = false;
+    float material = 0.0f; // texture unit 2's current coordinate
     size_t i = 0;
     while (i < m_items.size())
     {
@@ -288,15 +557,22 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
         {
             // the ranges that come next with this texture, in one call
             const unsigned int texture = m_items[i].texture;
+            const float itemMaterial = m_items[i].material;
             m_first.clear();
             m_count.clear();
-            for (; i < m_items.size() && m_items[i].group == group && m_items[i].texture == texture;
+            for (; i < m_items.size() && m_items[i].group == group &&
+                   m_items[i].texture == texture && m_items[i].material == itemMaterial;
                  ++i)
             {
                 m_first.push_back(m_items[i].first);
                 m_count.push_back(m_items[i].count);
             }
             glBindTexture(GL_TEXTURE_2D, texture);
+            if (itemMaterial != material)
+            {
+                material = itemMaterial;
+                glMultiTexCoord1f(GL_TEXTURE2, material);
+            }
             if (m_first.size() == 1 || !GLAD_GL_VERSION_1_4)
                 for (size_t k = 0; k < m_first.size(); ++k)
                     glDrawArrays(GL_QUADS, m_first[k], m_count[k]);
@@ -309,6 +585,10 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
     if (bound)
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     glPopClientAttrib();
+    if (material != 0.0f)
+        glMultiTexCoord1f(GL_TEXTURE2, 0.0f); // what is drawn next is not made of it
+    if (shaded)
+        glUseProgram(0);
 
     // Drawing from arrays leaves these undefined; a display list left the
     // last vertex's, and what is drawn next may rely on that.

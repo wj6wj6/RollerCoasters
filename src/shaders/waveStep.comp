@@ -1,0 +1,58 @@
+// One step of the wave equation over the sea's grid (step 8b of the move to
+// Vulkan, VulkanWaves.cpp): what WaterSurface.cpp's kStepFragment does in
+// OpenGL as a full screen draw, here a compute shader, one invocation a
+// cell. Verlet with the five-point Laplacian,
+//     h(t + dt) = h + damping (h - h(t - dt)) + k (sum of the four neighbours - 4 h),
+// the grid's contents moved by `shift` cells first when it followed the
+// camera, still water outside it, a sponge round the edge. Each cell holds
+// the height now (r) and a step before (g).
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+// read one picture, write the other (they take turns: ping-pong)
+layout(set = 0, binding = 0, rgba32f) uniform readonly image2D before;
+layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D after;
+
+layout(push_constant) uniform Step
+{
+    ivec2 shift;   // what was at cell i is now at i - shift
+    float k;       // (c dt / dx)^2
+    float damping; // of the velocity, each step
+    float sponge;  // cells round the edge that soak the waves up
+    int advance;   // 0: only move the grid
+    int cells;     // along each side
+} step;
+
+// The cell's height now and before; still water outside the grid. (OpenGL
+// reads a texture there at the texel's centre, which gives the texel's
+// own value: the same numbers.)
+vec2 stateAt(ivec2 c)
+{
+    if (c.x < 0 || c.y < 0 || c.x >= step.cells || c.y >= step.cells)
+        return vec2(0.0);
+    return imageLoad(before, c).rg;
+}
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (cell.x >= step.cells || cell.y >= step.cells)
+        return; // past the grid's edge (16 x 16 at a time)
+    ivec2 from = cell + step.shift;
+    vec2 s = stateAt(from);
+    if (step.advance == 0)
+    {
+        imageStore(after, cell, vec4(s, 0.0, 1.0));
+        return;
+    }
+    float h = s.r;
+    float sum = stateAt(from + ivec2(1, 0)).r + stateAt(from - ivec2(1, 0)).r +
+                stateAt(from + ivec2(0, 1)).r + stateAt(from - ivec2(0, 1)).r;
+    float cells = float(step.cells);
+    vec2 c = vec2(cell);
+    float edge = min(min(c.x, cells - 1.0 - c.x), min(c.y, cells - 1.0 - c.y));
+    float damping = step.damping * (0.92 + 0.08 * min(1.0, edge / step.sponge));
+    float next = h + damping * (h - s.g) + step.k * (sum - 4.0 * h);
+    imageStore(after, cell, vec4(next, h, 0.0, 1.0));
+}

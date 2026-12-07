@@ -115,6 +115,25 @@ void layerMatrix(const HeightLayer &layer, float a[4]);
 // Height of the surface above the still water at (x, z), t seconds in.
 float heightAt(const HeightFrames &frames, float x, float z, float t);
 
+// The sequence the sea shows: the course's beside the program if it is there
+// (HeightMap/000.png ...), else the atlas made from it (assets/heightmaps/),
+// else fallbackFrames(). `source` says which (a path, or "built-in").
+HeightFrames surfaceFrames(std::string &source);
+
+// The sequence's mip levels for the 3D texture, made here rather than by
+// each API (glGenerateMipmap, vkCmdBlitImage), which filter in their own
+// ways, so OpenGL and Vulkan sample the same numbers: each level halves
+// every side (rounded down, at least 1), each texel the rounded mean of
+// the 2 x 2 x 2 texels it covers (fewer along a side already 1). The first
+// is the frames themselves; the last is 1 x 1 x 1.
+struct HeightLevel
+{
+    int size = 0;  // texels along x and z
+    int count = 0; // frames
+    std::vector<unsigned char> texels;
+};
+std::vector<HeightLevel> heightLevels(const HeightFrames &frames);
+
 //************************************************************************
 // Wave equation
 //========================================================================
@@ -214,11 +233,118 @@ class TrainSplash
 void rainDrops(float rain, float seconds, float x, float z, float reach, unsigned &seed,
                std::vector<Drop> &drops);
 
+// What stirs the wave equation's grid each frame, as TrainView does it
+// with World > Waves on Wave Equation (step 8e of the move to Vulkan: the
+// Vulkan preview stirs its grid with the same): the train (TrainSplash)
+// and the rain round the camera, over the time since the last frame (at
+// most a quarter of a second). With another wave model nothing stirs it
+// and the train's last positions are forgotten.
+class Stir
+{
+  public:
+    // time: the frame's clock (seconds); vehicles: TrainModel::
+    // vehiclePositions(); camera: where the camera is (x, z). Appends the
+    // drops to `drops`.
+    void update(float time, WaveModel model, const std::vector<float> &vehicles, float waterLevel,
+                float rain, const float camera[2], std::vector<Drop> &drops);
+
+  private:
+    TrainSplash m_train;
+    unsigned m_rainSeed = 12345u;
+    float m_lastTime = -1.0f; // when the water was last stirred
+};
+
 // Where a line of sight (origin, direction) meets the still water at
 // `level`; false when it never does (level or going away from it).
 bool hitWater(const double origin[3], const double direction[3], float level, float &x, float &z);
 
 // A stone dropped at (x, z).
 Drop stone(float x, float z);
+
+//************************************************************************
+// The graphics card's grid (WaterSurface for OpenGL, VulkanWaves)
+//========================================================================
+
+// What the card does to its grid in one frame, in this order: clear both
+// of its pictures (still water), add the drops (a pass for each eight),
+// then `passes` passes over the grid: the first moves its contents by
+// (shiftX, shiftZ) cells (what was at cell i is then at i - shift), and
+// the first `steps` of them each take one step.
+struct GridFrame
+{
+    bool clear = false;
+    int shiftX = 0, shiftZ = 0;
+    int steps = 0;
+    int passes = 0;
+    // each drop in the grid's cells as its pictures hold them before the
+    // move (centre x, z, radius, at least 1; strength), eight to a pass
+    std::vector<float> drops;
+    bool idle() const // nothing to do
+    {
+        return !clear && passes == 0 && drops.empty();
+    }
+};
+
+// When and where the card's grid steps, the same for both APIs: the grid
+// follows the camera in whole cells, fixed steps of kStepSeconds as the
+// time since the last frame holds (at most kMostStepsAFrame, then the
+// water slows down), the drops gathered since.
+class GridSchedule
+{
+  public:
+    // Starts again from still water (a new model, new pictures).
+    void restart()
+    {
+        m_clear = true;
+    }
+    // ... and forgets the time, so the first frame takes no steps.
+    void restartTime()
+    {
+        m_lastTime = -1.0f;
+    }
+    // A disturbance for the next frame (at most 512 wait).
+    void addDrop(const Drop &drop);
+    void dropAll()
+    {
+        m_drops.clear();
+    }
+    // The frame at `time` (seconds) with the grid round (x, z).
+    GridFrame frame(float time, float x, float z);
+    // where the grid's corner is now
+    float originX() const
+    {
+        return m_originX;
+    }
+    float originZ() const
+    {
+        return m_originZ;
+    }
+
+  private:
+    std::vector<Drop> m_drops;
+    bool m_placed = false;
+    bool m_clear = true;
+    float m_originX = 0.0f;
+    float m_originZ = 0.0f;
+    float m_lastTime = -1.0f;
+    float m_owed = 0.0f; // seconds not yet stepped
+};
+
+// The numbers the sea's shaders take for the surface (kWaterSurface*Glsl,
+// WaterSurface.h): uWaveModel (0 when the model's pictures are missing),
+// the height map layers (uLayerA, uLayerB, uLayerAmp), uHeightMean,
+// uHeightTexels and uWaveGrid.
+struct SurfaceUniforms
+{
+    int model = 0;
+    float layerA[kHeightLayers * 4];
+    float layerB[kHeightLayers * 4];
+    float layerAmp[kHeightLayers];
+    float heightMean = 0.5f;
+    float heightTexels = 1.0f;
+    float grid[4]; // corner x, z; 1 / the grid's size; a cell
+};
+SurfaceUniforms surfaceUniforms(int model, float heightMean, int heightSize, float originX,
+                                float originZ);
 
 } // namespace WaterWaves

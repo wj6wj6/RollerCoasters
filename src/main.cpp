@@ -25,6 +25,7 @@
 #include "AdvancedLighting.h"
 #include "AppControl.h"
 #include "SavedOptions.h"
+#include "SeaPlan.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
 #include "VulkanPreview.h"
@@ -127,6 +128,8 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
     // overlap them (~6 ms). Vsync off, so the screen does not hide it.
     const double kWorkMs = 6.0;
     settings.resize = false;
+    settings.island = false; // the made-up work alone
+    settings.ride = false;
     settings.vsync = false;
     settings.cpuWorkMs = kWorkMs;
     settings.gpuWorkMs = kWorkMs;
@@ -153,6 +156,46 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
     return {"vulkan frames in flight", true, detail};
 }
 
+// Step 8b: the sea's other waves (VulkanWaves), each for a few frames: the
+// height maps on the card, then the wave equation's compute passes with a
+// stone dropped in the first frame (step 8e: and the rain's drops, and the
+// train's splash where it runs through the sea). Without the island (the
+// ride is enough for the sun, which the sea needs).
+static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &errors, int &warnings)
+{
+    settings.resize = false;
+    settings.island = false;
+    settings.seaFloor = false; // the sea alone
+    settings.frames = 30;
+    settings.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
+    std::string detail;
+    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
+    {
+        settings.waves = model;
+        settings.stone = settings.rain = model == WaveModel::Equation;
+        const VulkanPreview::Result run = VulkanPreview::run(settings);
+        errors += run.info.validationErrors;
+        warnings += run.info.validationWarnings;
+        if (run.end != VulkanPreview::End::Closed)
+            return {"vulkan waves", false, run.error};
+        if (!run.wavesError.empty() || !run.seaError.empty())
+            return {"vulkan waves", false, !run.wavesError.empty() ? run.wavesError : run.seaError};
+        if (!run.seaDrawn || run.waveModel != static_cast<int>(model))
+            return {"vulkan waves", false, std::string(WaterWaves::name(model)) + " was not drawn"};
+        if (model == WaveModel::HeightMap)
+            detail = "height maps from " + run.heightSource;
+        else if (run.waveSteps <= 0)
+            return {"vulkan waves", false, "the wave equation took no steps"};
+        else if (run.drops <= 0)
+            return {"vulkan waves", false, "no drops from the rain went into the wave equation"};
+        else
+            detail += "; the wave equation " + std::to_string(run.waveSteps) +
+                      " steps (compute shaders), " + std::to_string(run.drops) +
+                      " drops (the rain, the train)";
+    }
+    return {"vulkan waves", true, detail};
+}
+
 // --renderer vulkan --doctor: the cards Vulkan offers, then the preview
 // window for a few frames (one resize) with what it found as checks.
 static int vulkanDoctor(std::vector<AppControl::Check> checks)
@@ -177,8 +220,85 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
         checks.push_back({"vulkan resize", info.swapchainsMade >= 2,
                           "swapchain made " + std::to_string(info.swapchainsMade) + " times, now " +
                               std::to_string(info.width) + "x" + std::to_string(info.height)});
+        if (drew)
+            checks.push_back({"vulkan island", run.chunksDrawn > 0,
+                              run.chunksDrawn > 0
+                                  ? std::to_string(run.chunksDrawn) + " chunks in " +
+                                        std::to_string(run.terrainDraws) + " draw calls"
+                              : run.islandError.empty() ? "no chunk of it in view"
+                                                        : run.islandError});
+        if (drew)
+        {
+            // drawn, not only worked out: the track's 2 draws and one a part,
+            // once into the window, or with the sea (step 8a) once into each
+            // of its pictures (the reflection and the scene; under the
+            // water only the scene)
+            const int each = 2 + run.trainParts;
+            const int pictures = run.seaDrawn ? run.rideDraws / each : 1;
+            const bool rode = run.trainParts > 0 && pictures >= 1 && pictures <= 2 &&
+                              run.rideDraws == pictures * each;
+            checks.push_back({"vulkan ride", rode && run.rideError.empty(),
+                              !run.rideError.empty()
+                                  ? run.rideError
+                                  : std::to_string(run.rideDraws) +
+                                        " draw calls: the track in 2, " +
+                                        std::to_string(run.trainParts) + " train parts" +
+                                        (run.seaDrawn ? ", in each of the sea's pictures" : "")});
+        }
+        if (drew)
+            checks.push_back(
+                {"vulkan sun",
+                 run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 &&
+                     (run.farMapsDrawn >= 1 || !run.coarseMap),
+                 !run.sunError.empty()
+                     ? run.sunError
+                     : std::to_string(run.shadowPasses) + " shadow maps a frame (" +
+                           std::to_string(run.shadowDraws) + " draws), " +
+                           (run.coarseMap
+                                ? "the far one drawn " + std::to_string(run.farMapsDrawn) + " times"
+                                : std::string("no far one (out of memory)"))});
+        if (drew)
+            checks.push_back({"vulkan sea", run.seaDrawn && run.seaError.empty(),
+                              !run.seaError.empty() ? run.seaError
+                              : run.seaDrawn ? std::to_string(run.seaQuads) + " quads, " +
+                                                   std::to_string(run.seaDraws) +
+                                                   " draws into its reflection and scene (HDR)"
+                                             : std::string("not drawn (it needs the sun)")});
+        // step 8c: with the sea, the sea floor (a second VulkanTerrain) and
+        // its life (VulkanSeaLife), drawn into the sea's pictures
+        if (drew && run.seaDrawn)
+            checks.push_back(
+                {"vulkan sea floor",
+                 run.seaFloorError.empty() && run.seaFloorChunks > 0 && run.seaLifeBoxes > 0,
+                 !run.seaFloorError.empty()
+                     ? run.seaFloorError
+                     : std::to_string(run.seaFloorChunks) + " chunks in " +
+                           std::to_string(run.seaFloorDraws) + " draws; sea life " +
+                           std::to_string(run.seaLifeBoxes) + " boxes in one instanced draw"});
+        // step 8e: the island's ponds, streams and falls, drawn as the sea is
+        if (drew && run.seaDrawn)
+            checks.push_back({"vulkan land water", run.landWaterDraws > 0,
+                              run.landWaterDraws > 0
+                                  ? std::to_string(run.landWaterDraws) +
+                                        " draws with the sea's shaders, after the sea"
+                                  : std::string("none in view")});
+        // step 9a: the bloom (its bright part and three blurs), the god rays
+        // when the sun is in the picture, the night glow at night
+        if (drew && run.seaDrawn)
+            checks.push_back({"vulkan bloom", run.bloomPasses == 1 + 2 * SeaPlan::kBloomBlurs,
+                              std::to_string(run.bloomPasses) + " full screen passes" +
+                                  (run.godRays ? ", the god rays" : ", no god rays in view") +
+                                  ", night glow " + std::to_string(run.murkPasses) + " passes"});
+        // step 9b: the ambient occlusion (its picture, the blur across and
+        // down, the multiply into the scene); the wet ground only in the rain
+        if (drew && run.seaDrawn)
+            checks.push_back({"vulkan ssao", run.aoPasses == 4,
+                              std::to_string(run.aoPasses) + " full screen passes" +
+                                  (run.wetDrawn ? ", the wet ground" : ", the ground dry")});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
+        if (drew && run.seaDrawn)
+            checks.push_back(wavesCheck(settings, errors, warnings));
         if (drew)
             checks.push_back(framesInFlightCheck(settings, errors, warnings));
         checks.push_back({"vulkan validation", errors == 0,
@@ -237,6 +357,9 @@ int main(int argc, char **argv)
     {
         VulkanPreview::Settings settings;
         settings.skyColor = AdvancedLighting::skyColor;
+        if (options.waves >= 0) // --waves
+            settings.waves = WaterWaves::fromIndex(options.waves);
+        settings.rain = options.rain == AppControl::Switch::On; // --rain on
         const VulkanPreview::Result preview = VulkanPreview::run(settings);
         if (preview.end == VulkanPreview::End::Closed)
             return AppControl::kPass;
@@ -258,6 +381,8 @@ int main(int argc, char **argv)
 
     TrainWindow tw;
     tw.automated = automated;
+    if (automated)
+        tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
     if (!tw.open(error))
     {
         if (automated)
@@ -283,9 +408,9 @@ int main(int argc, char **argv)
     else if (options.menu != AppControl::Menu::None)
     {
         static const GameMenu::Screen kScreens[] = {
-            GameMenu::Screen::None,   GameMenu::Screen::Pause,   GameMenu::Screen::Ride,
-            GameMenu::Screen::Camera, GameMenu::Screen::Track,   GameMenu::Screen::Lighting,
-            GameMenu::Screen::World,  GameMenu::Screen::Controls};
+            GameMenu::Screen::None,   GameMenu::Screen::Pause,    GameMenu::Screen::Ride,
+            GameMenu::Screen::Camera, GameMenu::Screen::Track,    GameMenu::Screen::Lighting,
+            GameMenu::Screen::World,  GameMenu::Screen::Controls, GameMenu::Screen::Materials};
         tw.menu.show(tw, GameMenu::Screen::None); // riding: Back leads to the game menu
         tw.menu.show(tw, kScreens[static_cast<int>(options.menu)]);
     }

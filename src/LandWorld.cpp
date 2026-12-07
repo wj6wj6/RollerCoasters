@@ -24,6 +24,7 @@
 #include "CellQueue.h"
 #include "Frustum.h"
 #include "LandTextures.h"
+#include "Materials.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
@@ -74,6 +75,33 @@ const float kCarveAbove = 8.5f;
 const float kTrainReach = 3.5f;
 const float kTrainBelow = 0.5f;
 const float kTrainAbove = 5.6f;
+
+// What each texture is made of, for the light shader (Materials.h): one
+// tag per texture slot, 0 for the ones lit as before.
+const std::vector<float> &landMaterials()
+{
+    static const std::vector<float> tags = [] {
+        using namespace Materials;
+        std::vector<float> t(LandTextures::TEXTURE_COUNT, 0.0f);
+        t[LandTextures::ORE_IRON] = tag(Iron, Mask::Colourful);
+        t[LandTextures::ORE_GOLD] = tag(Gold, Mask::Colourful);
+        t[LandTextures::ORE_DIAMOND] = tag(Gem, Mask::Colourful);
+        t[LandTextures::CRYSTAL] = tag(Gem);
+        t[LandTextures::WINDOW] = tag(Glass);
+        t[LandTextures::ICE] = tag(Ice);
+        t[LandTextures::SNOW] = tag(Snow);
+        t[LandTextures::SNOW_SIDE] = tag(Snow, Mask::Bright);
+        t[LandTextures::LAVA] = tag(Lava);
+        t[LandTextures::MAGMA] = tag(Lava);
+        t[LandTextures::LANTERN_SMALL] = tag(Iron, Mask::Dull); // the frame, not the glass
+        t[LandTextures::CHAIN] = tag(Iron);
+        t[LandTextures::GOLD_BLOCK] = tag(Gold);
+        t[LandTextures::IRON_BLOCK] = tag(Iron);
+        t[LandTextures::DIAMOND_BLOCK] = tag(Gem);
+        return t;
+    }();
+    return tags;
+}
 
 enum Block
 {
@@ -133,6 +161,9 @@ enum Block
     STONE_BRICKS,  // dressed stone: the castle, the church, the lighthouse's base
     MOSSY_BRICKS,  // the same, mossy, on the castle's old walls
     DARK_OAK_LOG,  // dark timber: window frames and beams
+    GOLD_BLOCK,    // polished blocks on the editor island's display of materials
+    IRON_BLOCK,
+    DIAMOND_BLOCK,
     BLOCK_COUNT
 };
 
@@ -296,6 +327,12 @@ int textureOf(int block, int face)
         return T::MOSSY_BRICKS;
     case DARK_OAK_LOG:
         return face == 2 ? T::DARK_OAK_SIDE : T::DARK_OAK_TOP;
+    case GOLD_BLOCK:
+        return T::GOLD_BLOCK;
+    case IRON_BLOCK:
+        return T::IRON_BLOCK;
+    case DIAMOND_BLOCK:
+        return T::DIAMOND_BLOCK;
     default:
         return T::STONE;
     }
@@ -1444,10 +1481,11 @@ void putFence(Grid &g, int bx, int j, int bz)
 }
 
 // A lantern in a cell, if it is free: it stands on the block or fence below,
-// or hangs from the block above on a chain.
-void putLamp(Grid &g, int bx, int j, int bz)
+// or hangs from the block above on a chain. A dim one marks the way rather
+// than lights it (its level 1: spreadGlow() gives it a weaker light).
+void putLamp(Grid &g, int bx, int j, int bz, bool dim = false)
 {
-    putFixture(g, bx, j, bz, LAMP, 0);
+    putFixture(g, bx, j, bz, LAMP, dim ? 1 : 0);
 }
 
 // A step of `block` rising towards kFacing[rises]; upside down if high; an
@@ -3956,6 +3994,67 @@ void hangForestLanterns(Grid &g, const Clearance &clear)
         }
 }
 
+// Dim lanterns on posts along the beaches, where the sand meets the sea:
+// at night they mark the shore between the lit houses and the bridges with
+// soft pools of warm light (and their reflections in the water), instead of
+// leaving it dark but for a few bright spots. Few: at most one in each
+// patch of 12 x 12 blocks and none within 11 blocks of another, in groups
+// with dark stretches between them, never in the train's way.
+void hangShoreLanterns(Grid &g, const Clearance &clear)
+{
+    const int patch = 12;
+    const float sea = OceanWorld::waterLevel();
+    std::vector<int> stood; // x, z of each, kept 11 blocks apart
+    for (int px = kMinBX; px < kMaxBX; px += patch)
+        for (int pz = kMinBZ; pz < kMaxBZ; pz += patch)
+        {
+            const float gx = centerOf(px + patch / 2), gz = centerOf(pz + patch / 2);
+            if (valueNoise(gx * 0.015f, gz * 0.015f, 1931u) < 0.45f)
+                continue;
+            const unsigned int start = hash(px, pz, 1933u);
+            bool placed = false;
+            for (int k = 0; k < patch * patch && !placed; ++k)
+            {
+                const int m = static_cast<int>((start + static_cast<unsigned int>(k) * 37u) %
+                                               static_cast<unsigned int>(patch * patch));
+                const int bx = px + m % patch, bz = pz + m / patch;
+                if (!Grid::insideColumn(bx, bz))
+                    continue;
+                const int ground = g.top(bx, bz);
+                const float groundTop = static_cast<float>(ground + 1) * kBlock;
+                // dry sand a little above the sea ...
+                if (g.get(bx, ground, bz) != SAND || groundTop < sea + 0.5f ||
+                    groundTop > sea + 3.0f * kBlock)
+                    continue;
+                // ... with the sea two or three blocks away
+                bool shore = false;
+                for (int dx = -3; dx <= 3 && !shore; ++dx)
+                    for (int dz = -3; dz <= 3 && !shore; ++dz)
+                        shore = Grid::insideColumn(bx + dx, bz + dz) &&
+                                static_cast<float>(g.top(bx + dx, bz + dz) + 1) * kBlock < sea;
+                if (!shore)
+                    continue;
+                bool crowded = false;
+                for (size_t h = 0; h + 1 < stood.size(); h += 2)
+                {
+                    const int dx = stood[h] - bx, dz = stood[h + 1] - bz;
+                    crowded = crowded || dx * dx + dz * dz < 121;
+                }
+                const int post = ground + 1, lamp = ground + 2;
+                if (crowded || !freeCell(g, bx, post, bz) || !freeCell(g, bx, lamp, bz) ||
+                    g.plant[Grid::index(bx, post, bz)] != NO_PLANT ||
+                    g.plant[Grid::index(bx, lamp, bz)] != NO_PLANT || clear.blocks(bx, post, bz) ||
+                    clear.blocks(bx, lamp, bz) || clear.blocks(bx, lamp + 1, bz))
+                    continue;
+                putFence(g, bx, post, bz);
+                putLamp(g, bx, lamp, bz, true);
+                stood.push_back(bx);
+                stood.push_back(bz);
+                placed = true;
+            }
+        }
+}
+
 void spreadGlow(Grid &g)
 {
     CellQueue<Cell> warm, cool;
@@ -3970,11 +4069,13 @@ void spreadGlow(Grid &g)
                 bool isCool = false;
                 if (g.plant[Grid::index(bx, j, bz)] == LAMP)
                 {
-                    // the lantern's own cell is lit too
+                    // the lantern's own cell is lit too (a dim one, on the
+                    // shore, less: a soft pool round it, not a lamp's glare)
+                    const unsigned char lampLevel = g.level[Grid::index(bx, j, bz)] == 1 ? 11 : 14;
                     unsigned char &own = g.warm[Grid::index(bx, j, bz)];
-                    if (own < 14)
+                    if (own < lampLevel)
                     {
-                        own = 14;
+                        own = lampLevel;
                         warm.push_back(Cell{bx, j, bz});
                     }
                     continue;
@@ -4329,6 +4430,7 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
     dressEdges(g, clear);
     snowfall(g, clear, cover);
     hangForestLanterns(g, clear);
+    hangShoreLanterns(g, clear);
     if (!step(50))
         return;
     spreadGlow(g);
@@ -4339,6 +4441,9 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
 
 // The editor's island: level grass with a few trees and flowers around
 // the edge, clear of the default track in the middle.
+// The row the editor island's display of materials stands in.
+const int kShowcaseZ = -30;
+
 void buildFlat(Grid &g)
 {
     const Clearance clear;
@@ -4363,6 +4468,20 @@ void buildFlat(Grid &g)
             cherryTree(blocks, tree[0], 0, tree[1], 7u);
         commit(g, clear, blocks);
     }
+    // A display of the special materials (Materials.h) at the north edge of
+    // the editing ground, facing it: each on a stone brick stand, as a block
+    // game's players show their blocks off.
+    const int shown[] = {GOLD_BLOCK, IRON_BLOCK, DIAMOND_BLOCK, CRYSTAL, WINDOW, ICE, SNOW, MAGMA};
+    for (int i = 0; i < 8; ++i)
+    {
+        const int bx = -11 + 3 * i;
+        g.put(bx, 0, kShowcaseZ, STONE_BRICKS);
+        g.put(bx, 1, kShowcaseZ, shown[i]);
+    }
+    // ... on a floor of polished ice, which mirrors them (and the sky)
+    for (int bx = -13; bx <= 12; ++bx)
+        for (int bz = kShowcaseZ - 1; bz <= kShowcaseZ + 3; ++bz)
+            g.put(bx, -1, bz, ICE);
     spreadSky(g);
     // grass and flowers outside the middle, where the track is edited
     for (int bx = kMinBX; bx < kMaxBX; ++bx)
@@ -4370,7 +4489,7 @@ void buildFlat(Grid &g)
         {
             const float cx = centerOf(bx), cz = centerOf(bz);
             if (!onFlatIsland(bx, bz) || cx * cx + cz * cz < 68.0f * 68.0f ||
-                g.get(bx, 0, bz) != AIR)
+                g.get(bx, 0, bz) != AIR || g.get(bx, -1, bz) != GRASS)
                 continue;
             const unsigned int h = hash(bx, bz, 89u);
             const int kinds[4] = {POPPY, DANDELION, CORNFLOWER, TULIP};
@@ -5483,7 +5602,17 @@ struct LandWorld::Scene
     // if the meshes have to be.
     bool trimmed = false;
     std::vector<LandChunk> chunks;
+    int packed = 0;         // chunks handed over by takePacked() instead
     BlockMesh::Arena arena; // the chunks' vertices, in a few large buffers
+
+    // Built: the layers only the meshes needed go (see `trimmed`).
+    void trim()
+    {
+        for (std::vector<unsigned char> *layer :
+             {&grid.plant, &grid.sky, &grid.warm, &grid.cool, &grid.carved, &grid.level})
+            std::vector<unsigned char>().swap(*layer);
+        trimmed = true;
+    }
 
     std::thread worker;
     std::atomic<bool> gridReady{false}; // the grid is complete; the worker no longer writes it
@@ -5533,6 +5662,7 @@ LandWorld::~LandWorld()
 
 void LandWorld::releaseResources()
 {
+    BlockMesh::forgetShader(); // the blocks shader went with the context too
     // The vertex buffers are gone with the old context; the grids are kept,
     // so only the meshes are made again (a trimmed grid is read again first).
     for (Scene *s : {m_scenery.get(), m_flat.get()})
@@ -5540,6 +5670,7 @@ void LandWorld::releaseResources()
         {
             s->stop();
             s->chunks.clear();
+            s->packed = 0;
             s->arena.forget();
             s->built = false;
             s->chunksMeshed = 0;
@@ -5853,6 +5984,72 @@ void LandWorld::buildScene(Scene &s, bool flat)
     s.meshingDone = true;
 }
 
+bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
+{
+    std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
+    if (!slot)
+        slot.reset(new Scene);
+    Scene &s = *slot;
+    if (s.built)
+        return true;
+    if (!s.worker.joinable())
+        s.worker = std::thread(&LandWorld::buildScene, std::ref(s), flat);
+    // the textures by number: each range keeps its batch's LandTextures index
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    const auto until = std::chrono::steady_clock::now() +
+                       std::chrono::microseconds(static_cast<long long>(seconds * 1e6f));
+    for (;;)
+    {
+        std::vector<MeshedChunk> ready;
+        bool finished;
+        {
+            std::lock_guard<std::mutex> hold(s.lock);
+            ready.swap(s.meshed);
+            finished = s.meshingDone;
+        }
+        for (size_t i = 0; i < ready.size(); ++i)
+        {
+            const MeshedChunk &meshed = ready[i];
+            PackedChunk chunk;
+            for (int k = 0; k < 3; ++k)
+            {
+                chunk.lo[k] = meshed.lo[k];
+                chunk.hi[k] = meshed.hi[k];
+            }
+            chunk.solid = BlockMesh::pack(meshed.solids, numbers, landMaterials());
+            chunk.plant = BlockMesh::pack(meshed.plants, numbers, landMaterials());
+            chunk.water = BlockMesh::pack(meshed.water, numbers, landMaterials());
+            chunk.glass = BlockMesh::pack(meshed.glass, numbers, landMaterials());
+            chunks.push_back(std::move(chunk));
+            ++s.packed;
+            if (std::chrono::steady_clock::now() > until && i + 1 < ready.size())
+            {
+                // out of time: give the rest back for the next call (as prepare() does)
+                std::lock_guard<std::mutex> hold(s.lock);
+                s.meshed.insert(
+                    s.meshed.begin(),
+                    std::make_move_iterator(ready.begin() + static_cast<std::ptrdiff_t>(i) + 1),
+                    std::make_move_iterator(ready.end()));
+                return false;
+            }
+        }
+        if (finished && ready.empty())
+        {
+            s.worker.join();
+            s.built = true; // nothing more to hand over (there are no vertex buffers)
+            s.trim();
+            return true;
+        }
+        if (finished)
+            continue; // the last chunks came with the flag
+        if (std::chrono::steady_clock::now() > until)
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 bool LandWorld::prepare(bool flat, float seconds)
 {
     std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
@@ -5895,10 +6092,10 @@ bool LandWorld::prepare(bool flat, float seconds)
                 chunk.lo[k] = ready[i].lo[k];
                 chunk.hi[k] = ready[i].hi[k];
             }
-            chunk.solid = s.arena.compile(ready[i].solids, m_textures);
-            chunk.plant = s.arena.compile(ready[i].plants, m_textures);
-            chunk.water = s.arena.compile(ready[i].water, m_textures);
-            chunk.glass = s.arena.compile(ready[i].glass, m_textures);
+            chunk.solid = s.arena.compile(ready[i].solids, m_textures, landMaterials());
+            chunk.plant = s.arena.compile(ready[i].plants, m_textures, landMaterials());
+            chunk.water = s.arena.compile(ready[i].water, m_textures, landMaterials());
+            chunk.glass = s.arena.compile(ready[i].glass, m_textures, landMaterials());
             s.chunks.push_back(std::move(chunk));
             if (std::chrono::steady_clock::now() > until && i + 1 < ready.size())
             {
@@ -5916,10 +6113,7 @@ bool LandWorld::prepare(bool flat, float seconds)
             s.worker.join();
             s.arena.compact(); // one buffer: one bind a pass
             s.built = true;
-            for (std::vector<unsigned char> *layer : {&s.grid.plant, &s.grid.sky, &s.grid.warm,
-                                                      &s.grid.cool, &s.grid.carved, &s.grid.level})
-                std::vector<unsigned char>().swap(*layer);
-            s.trimmed = true;
+            s.trim();
             return true;
         }
         if (finished)
@@ -5941,7 +6135,8 @@ float LandWorld::progress(bool flat) const
     const float grid = static_cast<float>(s->gridPermille.load()) / 1000.0f;
     const float meshed =
         static_cast<float>(s->chunksMeshed.load()) / static_cast<float>(kChunkCount);
-    const float lists = static_cast<float>(s->chunks.size()) / static_cast<float>(kChunkCount);
+    const float lists = static_cast<float>(s->chunks.size() + static_cast<size_t>(s->packed)) /
+                        static_cast<float>(kChunkCount);
     return 0.7f * grid + 0.2f * meshed + 0.1f * fminf(1.0f, lists * 1.25f);
 }
 
@@ -6317,18 +6512,26 @@ struct TrestleFrame
     // wood round them at night as a lantern's does in the world
     int lamps = 0;
     float lamp[2][3] = {};
-    float warmAt(const float l[3]) const
+    // n: the face's normal, in the frame: a face turned away from a lantern
+    // takes none of its light (all faces took it alike, and the far side of
+    // a post, out over the sea, glowed with no lantern to be seen)
+    float warmAt(const float l[3], const float n[3]) const
     {
         float heat = 0.0f;
         for (int k = 0; k < lamps; ++k)
         {
-            const float dx = l[0] - lamp[k][0], dy = l[1] - lamp[k][1], dz = l[2] - lamp[k][2];
-            heat += glowFactor(14.0f - sqrtf(dx * dx + dy * dy + dz * dz) / kBlock);
+            const float dx = lamp[k][0] - l[0], dy = lamp[k][1] - l[1], dz = lamp[k][2] - l[2];
+            const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+            const float facing = d > 1e-3f ? (n[0] * dx + n[1] * dy + n[2] * dz) / d : 1.0f;
+            // (falling off fast: the light reached down a whole post and
+            // lit it far past where a lantern's light would reach)
+            heat += glowFactor(13.0f - 1.4f * d / kBlock) *
+                    fminf(fmaxf(facing * 1.5f + 0.2f, 0.0f), 1.0f);
         }
         // (softer than a block's light: a post's long faces have their
         // corners far apart, and the light spread up and down them evenly
         // made a whole post glow like a neon tube)
-        return 0.55f * fminf(heat, 1.0f) * fminf(heat, 1.0f);
+        return 0.45f * fminf(heat, 1.0f) * fminf(heat, 1.0f);
     }
     void place(const float l[3], float out[3]) const
     {
@@ -6367,7 +6570,7 @@ void addTrestleQuad(Batches &batches, int texture, const TrestleFrame &f, const 
         v.color[1] = f.shade * f.tint[1];
         v.color[2] = f.shade * f.tint[2];
         v.extra[0] = glow;
-        v.extra[1] = sway ? sway[k] : -f.warmAt(corner[k]);
+        v.extra[1] = sway ? sway[k] : -f.warmAt(corner[k], normal);
         v.foliage = sway ? 1.0f : 0.0f;
         v.extra[2] = 0.0f;
         v.extra[3] = 1.0f;
@@ -7234,7 +7437,7 @@ void LandWorld::buildSupportMesh()
         }
     }
     m_supports->arena.release();
-    m_supports->mesh = m_supports->arena.compile(batches, m_textures);
+    m_supports->mesh = m_supports->arena.compile(batches, m_textures, landMaterials());
     m_supports->built = true;
 }
 

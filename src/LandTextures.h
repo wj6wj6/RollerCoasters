@@ -113,6 +113,11 @@ enum Texture
     TRAPDOOR,   // a spruce trapdoor: window sills and shutters
     FLOWER_POT, // a clay pot, as a block game lays its picture out
     DOOR_TOP,   // the top half of the door (DOOR is the bottom), with its windows
+    // polished metal and gem blocks, to show the special materials off
+    // (Materials.h): the display on the editor's island
+    GOLD_BLOCK,
+    IRON_BLOCK,
+    DIAMOND_BLOCK,
     TEXTURE_COUNT
 };
 
@@ -132,6 +137,8 @@ PixelArt::Image lantern();
 PixelArt::Image stoneBricks(int r, int g, int b, bool algae, unsigned int seed);
 PixelArt::Image coral(int r, int g, int b, unsigned int seed);
 PixelArt::Image gold();
+PixelArt::Image iron();
+PixelArt::Image diamond();
 PixelArt::Image lapis();
 PixelArt::Image marble();
 PixelArt::Image pillar();

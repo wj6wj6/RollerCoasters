@@ -324,6 +324,7 @@ class TrainView final : public Viewport
     Pnt3f m_chaseFront;
     bool m_chaseFrontKnown = false;
     bool chaseBlocked(const Pnt3f &p) const; // a block of the island or the sea floor there?
+    void updateTrainSky(const std::vector<float> &cars, float elapsed); // TrainModel::setSkyLight()
     void sampleTrack(const CTrack &track, TrackSplineType splineType, float u, float ahead,
                      float back, float step, std::vector<ChaseRig::TrackSample> &out);
     bool mouseCaptured; // does the mouse steer the observer camera?
@@ -372,12 +373,11 @@ class TrainView final : public Viewport
     static constexpr float kPlaceDepthMax = 1500.0f;
 
     // Weather, eased towards the Rain button (TrainViewEffects.cpp).
-    float m_rain = 0.0f;         // 0 dry sky, 1 pouring
-    float m_wetness = 0.0f;      // 0 dry ground, 1 soaked: lags behind the rain
-    float m_weatherTime = -1.0f; // when the weather was last advanced
+    SunLight::Weather m_weather;
+    // How much of the sky each car of the train sees (0..1, -1 not yet
+    // known), eased as it goes into and out of tunnels (fillLightingFrame())
+    float m_trainSky[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
 
     // The wave equation's disturbances (TrainViewEffects.cpp).
-    WaterWaves::TrainSplash m_trainSplash;
-    unsigned m_rainSeed = 12345u;
-    float m_stirTime = -1.0f; // when the water was last stirred
+    WaterWaves::Stir m_stir; // the train and the rain on the wave equation's grid
 };

@@ -50,6 +50,7 @@
 底線補齊後（或開發過程中），可以往最酷、最有記憶點的期末大專題方向自由延伸，例如：
 - [ ] **列車與水面深度互動**：列車衝入或躍出海面時，直接觸發 Wave Equation 擴散波浪、飛濺水花粒子與鏡頭水珠特效。
 - [ ] **更多過山車與軌道玩法**：多列車／分支軌道與道岔、快速插入 Loop / Corkscrew / Helix 樣板、手繪軌道、直接操控 C2 曲線、列車動態車輪／避震細節。
+- [x] **特殊材質與反光**：鋼、鐵、金、寶石、玻璃、冰、雪、海晶石、岩漿各有 roughness／metallic／reflectance／clear coat／sparkle／iridescence／emissive 參數，GGX 高光、Fresnel 天空反射與螢幕空間追蹤（`Lighting` > `Materials...`，見 [ADR 0024](adr/0024-special-materials.md)）。
 - [ ] **進階光影與渲染實驗**：獨立 Ray Tracing 拍照／渲染模式、體積雲／霧、火山噴發與岩漿火星、夜晚煙火秀、更多海底與島上動態生態。
 - [ ] **完整成品呈現**：整理專題技術說明、錄製精彩 Demo 展示影片、建立 `Gallery/` 收集高品質截圖與說明。
 

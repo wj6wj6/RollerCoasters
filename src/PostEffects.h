@@ -20,6 +20,10 @@
                     fog, light shafts traced through the shadow map and
                     the caustics, drifting specks and rising bubbles, and
                     the surface seen from below with Snell's window.
+                  * Material reflections: gold, steel, ice and gems
+                    (Materials.h) mirror what is on screen, traced
+                    through the depth buffer as the sea does, the sky
+                    where the ray finds nothing.
                   * SSAO: screen space ambient occlusion from the depth
                     buffer darkens creases and contact areas.
                   * Bloom: bright pixels glow.
@@ -105,6 +109,21 @@ class PostEffects
         m_style = style;
     }
     void applySSAO();
+    // Between these two, the scene's second colour target takes what the
+    // light shader writes for the special materials (MaterialOptics.h).
+    // The water drawn after them (drawWater(), drawSurfaceWater()) clears
+    // that target where it covers a material, until
+    // applyMaterialReflections(). False when the target could not be made:
+    // then the materials only mirror the sky.
+    bool materialsReady() const
+    {
+        return m_materialTarget != 0;
+    }
+    void beginMaterials();
+    void endMaterials();
+    // Adds what the special materials mirror, traced on screen (after the
+    // scene pass that was drawn between beginMaterials() and endMaterials()).
+    void applyMaterialReflections(const AdvancedLighting &lighting);
     void drawParticles(const SkyState &sky, float time);
     // Reflections on rain-soaked ground and walls (wetness 0..1), only where
     // the scene's alpha says the rain reaches; rain 0..1 rings the puddles.
@@ -142,7 +161,7 @@ class PostEffects
     void buildFineWaterMesh();
     void buildCoastSdf();
     // copies the scene so far for the water to look through
-    void copyScene();
+    void copyScene(bool murk);
     // binds the water's program and sets what the sea and the water on land
     // share; island: 1 for the water on land
     void useWaterProgram(const AdvancedLighting &lighting, float time, bool orthographic,
@@ -156,14 +175,21 @@ class PostEffects
     int m_outputFbo;
     int m_outputViewport[4];
 
-    Target m_scene;      // HDR colour + depth of the main view
-    Target m_copy;       // copy of m_scene before the water (refraction)
-    Target m_reflection; // mirrored view, half size
-    Target m_halfA;      // AO, then bloom
-    Target m_halfB;      // blur temporary
-    Target m_rays;       // god rays, or the light shafts under water
-    Target m_shaftNear;  // the shaft map round the camera, 4 depths each ...
-    Target m_shaftFar;   // ... see kShaftMapFragment
+    Target m_scene;                // HDR colour + depth of the main view
+    unsigned int m_materialTarget; // ... and its second colour (MaterialOptics.h)
+    bool m_materialsBound;         // drawing into both
+    bool m_materialsPending;       // written this frame, not yet traced
+    void coverMaterials(bool on);  // the water draws into both
+    Target m_copy;                 // copy of m_scene before the water (refraction)
+    Target m_reflection;           // mirrored view, half size
+    Target m_halfA;                // AO, then bloom
+    Target m_halfB;                // blur temporary
+    Target m_rays;                 // god rays, or the light shafts under water
+    Target m_murk;                 // m_copy blurred at a quarter size: light spread in the sea
+    Target m_murkTmp;              // its blur temporary
+    Target m_styled;    // the composite's picture, for Lighting > Style (made when first used)
+    Target m_shaftNear; // the shaft map round the camera, 4 depths each ...
+    Target m_shaftFar;  // ... see kShaftMapFragment
 
     unsigned int m_skyProgram;
     unsigned int m_waterProgram;
@@ -174,11 +200,14 @@ class PostEffects
     unsigned int m_shaftBlurProgram;
     unsigned int m_raysProgram;
     unsigned int m_compositeProgram;
+    unsigned int m_styleProgram; // kStyleFragment
     unsigned int m_underwaterProgram;
     unsigned int m_shaftsProgram;
     unsigned int m_shaftMapProgram;
     unsigned int m_particleProgram;
     unsigned int m_wetProgram;
+    unsigned int m_materialProgram;
+    unsigned int m_murkProgram;
     unsigned int m_waterList;     // display list of the surface mesh
     unsigned int m_fineWaterList; // the finer one for the height maps and the wave equation
     unsigned int m_coastSdf;      // bilinear offshore distance field (WorldShape::inland)
@@ -201,14 +230,28 @@ class PostEffects
     {
         int refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1, texel = -1;
         int wetness = -1, rain = -1, time = -1, waterLevel = -1, zenith = -1, horizon = -1;
+        int sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1, overcast = -1;
+        int lightDir = -1, lightColor = -1;
     } m_wetLoc;
+    struct MaterialLocs
+    {
+        int material = -1, refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1;
+        int texel = -1, zenith = -1, horizon = -1, sunDir = -1, sunColor = -1, dusk = -1;
+        int skyAmbient = -1, groundAmbient = -1;
+    } m_materialLoc;
+    struct MurkLocs
+    {
+        int src = -1, depth = -1, invProj = -1, worldY = -1, waterLevel = -1, texel = -1;
+    } m_murkLoc;
     struct WaterLocs
     {
         int reflection = -1, refraction = -1, depth = -1, shadowMap = -1, coastSdf = -1;
         int lightMatrix = -1, shadowsOn = -1, shadowTexel = -1, proj = -1, invProj = -1, view = -1;
         int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
-        int horizon = -1, sunDir = -1, sunColor = -1, dusk = -1, fogDensity = -1, under = -1;
+        int horizon = -1, sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1;
+        int overcast = -1, waterLevel = -1, night = -1, fogDensity = -1, under = -1;
         int deepColor = -1, ssrOn = -1, rain = -1, island = -1, center = -1, waveReach = -1;
+        int murk = -1;
     } m_waterLoc;
     struct ParticleLocs
     {
@@ -251,8 +294,12 @@ class PostEffects
     {
         int scene = -1, bloom = -1, rays = -1, bloomOn = -1, rayColor = -1, exposure = -1;
         int vibrance = -1;
-        int style = -1, depth = -1, invProj = -1, texel = -1;
+        int under = -1;
     } m_compositeLoc;
+    struct StyleLocs
+    {
+        int picture = -1, scene = -1, depth = -1, invProj = -1, texel = -1, style = -1, under = -1;
+    } m_styleLoc;
 
     float m_camera[3];       // camera position, set by setUnderwaterCamera()
     float m_deepColor[3];    // colour of the water looking down ...
