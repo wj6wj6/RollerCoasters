@@ -315,6 +315,9 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     m_coarseOn = farOn;
     const float coarse[4] = {p.coarse.normalOffset, p.coarse.depthBias, p.coarse.texel,
                              farOn ? 1.0f : 0.0f};
+    copy3(p.headPos, data.headPosition, p.headlightOn ? 1.0f : 0.0f);
+    copy3(p.headDir, data.headDirection, 0.0f);
+    copy3(p.headColor, data.headColour, 0.0f);
     std::memcpy(data.fine, fine, sizeof(fine));
     std::memcpy(data.coarse, coarse, sizeof(coarse));
     const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin

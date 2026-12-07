@@ -227,6 +227,9 @@ class VulkanSun : public VulkanRenderer::Overlay
         float coarse[4];       // the same, used
         float blockLight[4];   // w: the picture's height in pixels
         float scene[4];        // clipBelowY, 1 for HDR out, night, wetness
+        float headPosition[4]; // the headlight (step 10a); w: 1 when on
+        float headDirection[4];
+        float headColour[4];
     };
     // What differs between the passes.
     struct PassInput

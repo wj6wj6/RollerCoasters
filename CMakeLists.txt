@@ -103,6 +103,7 @@ add_library(RollerCoastersCore STATIC
     src/Folders.h src/Folders.cpp
     src/Frustum.h src/Frustum.cpp
     src/GameMenu.h src/GameMenu.cpp
+    src/Headlight.h
     src/KeyBinds.h src/KeyBinds.cpp
     src/LandTextures.h src/LandTextures.cpp
     src/LandWaterMotion.h

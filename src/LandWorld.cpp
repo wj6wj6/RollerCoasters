@@ -6414,6 +6414,7 @@ float LandWorld::postGround(float x, float z, float from) const
 void LandWorld::planSupports(const std::vector<float> &path)
 {
     m_trestles.clear();
+    m_supportPath = path; // (first: a path too short for trestles is kept too)
     const size_t count = path.size() / 3;
     if (count < 4)
         return;
@@ -6476,7 +6477,6 @@ void LandWorld::planSupports(const std::vector<float> &path)
         if (any)
             m_trestles.push_back(t);
     }
-    m_supportPath = path;
 }
 
 namespace
@@ -6961,7 +6961,7 @@ void addTrestleLantern(Batches &batches, const TrestleFrame &f, float x, float y
 // sleepers here and there where the track is up in the air. The dice are thrown from where each trestle or
 // stretch of track is, so it looks the same every time, and editing the
 // track elsewhere does not change it.
-void LandWorld::buildSupportMesh()
+BlockMesh::Batches LandWorld::supportBatches()
 {
     namespace T = LandTextures;
     Batches batches(T::TEXTURE_COUNT);
@@ -7379,7 +7379,8 @@ void LandWorld::buildSupportMesh()
     // sleepers here and there, long and short, more where more grows round
     // about; none reaching the ground, the water or the track below. (Leaves
     // grown over the sleepers' ends stood out beside the track.)
-    const size_t points = m_supportPath.size() / 3;
+    // (none along a path too short to stand trestles on, as planSupports())
+    const size_t points = m_supportPath.size() / 3 >= 4 ? m_supportPath.size() / 3 : 0;
     for (size_t n = 0; n + 1 < points; n += 2)
     {
         const float x = m_supportPath[3 * n], y = m_supportPath[3 * n + 1],
@@ -7418,9 +7419,37 @@ void LandWorld::buildSupportMesh()
                                 0.3f + 0.5f * roll(40 + k), hash(px + k, pz, 910u));
         }
     }
-    m_supports->arena.release();
-    m_supports->mesh = m_supports->arena.compile(batches, m_textures, landMaterials());
-    m_supports->built = true;
+    return batches;
+}
+
+bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
+{
+    if (!m_scenery || !m_scenery->gridReady)
+        return false;
+    planSupports(path);
+    if (m_supports)
+        m_supports->built = false; // drawSupports() builds its own again
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    PackedChunk packed;
+    packed.solid = BlockMesh::pack(supportBatches(), numbers, landMaterials());
+    if (packed.solid.memory.empty())
+        return false;
+    // the box round them, for culling
+    for (int k = 0; k < 3; ++k)
+    {
+        packed.lo[k] = packed.solid.memory[0].pos[k];
+        packed.hi[k] = packed.lo[k];
+    }
+    for (const BlockMesh::PackedVertex &v : packed.solid.memory)
+        for (int k = 0; k < 3; ++k)
+        {
+            packed.lo[k] = fminf(packed.lo[k], v.pos[k]);
+            packed.hi[k] = fmaxf(packed.hi[k], v.pos[k]);
+        }
+    out = std::move(packed);
+    return true;
 }
 
 void LandWorld::drawSupports(const std::vector<float> &path, bool shadowPass)
@@ -7435,7 +7464,11 @@ void LandWorld::drawSupports(const std::vector<float> &path, bool shadowPass)
         m_supports->built = false;
     }
     if (!m_supports->built)
-        buildSupportMesh();
+    {
+        m_supports->arena.release();
+        m_supports->mesh = m_supports->arena.compile(supportBatches(), m_textures, landMaterials());
+        m_supports->built = true;
+    }
 
     // drawn alike into the shadow maps: the vines' cut-out needs the texture
     // there too

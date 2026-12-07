@@ -64,7 +64,9 @@ check(WindowsKeyCheck)
 check(VulkanProbeCheck ARGS ${ROLLERCOASTERS_PROBE_ARGS})
 # Opens the Vulkan preview window for a few frames; skipped on a computer with
 # no Vulkan card. tests/linux can require the validation layer.
-check(VulkanPreviewCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PREVIEW_ARGS})
+# (it builds the big island and the sea floor on lavapipe: 56 s on CI's runner before step
+# 10a, too near 60)
+check(VulkanPreviewCheck TIMEOUT 180 ARGS ${ROLLERCOASTERS_PREVIEW_ARGS})
 # Step 4: the interface drawn by OpenGL and by Vulkan, compared pixel by pixel;
 # skipped without a Vulkan card or a screen unless --require (tests/linux).
 check(GuiParityCheck TIMEOUT 60 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
@@ -77,3 +79,6 @@ check(SunParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 8a: the sky and the sea (HDR, reflection, refraction, tone mapping) drawn by OpenGL
 # and by Vulkan, compared; and the six shader files SeaGlsl::port() makes from OpenGL's GLSL.
 check(SeaParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+# Step 10: the big island with the demo ride on it, lit by the sun (the trestles, the
+# headlight), drawn by OpenGL and by Vulkan, compared.
+check(SceneryParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})

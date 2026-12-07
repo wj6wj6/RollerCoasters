@@ -22,6 +22,7 @@
 - 泛光、god rays、夜海微光（步驟 9a）：繞島時太陽、海面的反光與夜裡的燈周圍有柔和的光暈，太陽在畫面裡、被樹或島擋住一部分時有光束；`O` 或最下面一列左邊的 `Bloom` 開關關掉後光暈與光束消失。左上角多一行 `after the scene: bloom 7 passes (+ god rays), night glow N`（N 只在夜裡、相機在水面上時是 5）。`--doctor` 多一項 `vulkan bloom`。
 - SSAO 與濕地面（步驟 9b）：方塊之間的角落、樹下與草叢根部比較暗；`A` 或 `SSAO` 開關（最下面第二列右邊）關掉後變平。`K` 下雨後地面在幾秒內變濕：草地與石頭映出天空與景物、低處積水、雨滴在水窪打出小圈。`W` 關海但 Bloom 或 SSAO 開時，畫面仍有泛光與 SSAO（沒有海）。左上角 `after the scene:` 那行多 `SSAO 4 passes`（濕時 `, wet ground`）。`--doctor` 多一項 `vulkan ssao`。
 - 雨絲與玻璃（步驟 9c）：`K` 下雨後鏡頭周圍有淡淡的斜雨絲（水下與俯視沒有）；島上的玻璃窗與溫室是半透明的，看得到後面的東西，海面倒影裡的玻璃與池塘也是半透明的。`water on land:` 那行多 `glass N draws; rain N streaks`。
+- 頭燈與木棧橋（步驟 10a）：軌道懸空的地方站在木棧橋上（柱子、橫樑、燈籠、藤蔓），和 OpenGL 同一段路一樣；夜裡列車前方被頭燈照出一圈光。`--doctor` 多一項 `vulkan trestles`。
 - `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。`--renderer vulkan` 配 `--screenshot`／`--benchmark` 被拒絕（結束碼 2）。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
@@ -66,6 +67,7 @@
 - Vulkan 泛光與 god rays（步驟 9a）：和 OpenGL 開 Lighting > Bloom 時看起來相近（傍晚對著太陽時樹的輪廓透出光束，強光邊緣有一圈霧霧的亮）；夜裡從海面往下看時，海床的發光物在水裡暈開；`vulkan bloom`、`vulkan validation` PASS。OpenGL 畫面不變。
 - Vulkan SSAO 與濕地面（步驟 9b）：和 OpenGL 開 Lighting > SSAO、World > Rain 時看起來相近（角落的陰暗、濕地面的反光與水窪）；SSAO 開開關關、Water 關、下雨停雨時不閃、不當掉；`vulkan ssao`、`vulkan validation` PASS。OpenGL 這邊雨滴圈的位置與時間換了一組（hash），SSAO 往右上挪了半個像素，其餘不變。
 - Vulkan 雨絲與玻璃（步驟 9c）：和 OpenGL 開 World > Rain 時的雨絲相近；玻璃窗、倒影裡的玻璃與池塘和 OpenGL 一樣半透明；`vulkan waves`（含雨絲條數）、`vulkan land water`（含玻璃）、`vulkan validation` PASS。OpenGL 的畫面不變。
+- Vulkan 頭燈與木棧橋（步驟 10a）：跟車鏡頭在夜裡（或隧道裡）時前方的光圈和 OpenGL 同一處相近；繞島時木棧橋的位置、高度、藤蔓與燈籠和 OpenGL 一樣，影子落在地上；`vulkan trestles`、`vulkan validation` PASS。OpenGL 畫面不變。
 - 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 按到 8 ms（與 CPU 差不多），`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
 - `1`–`5` 與點格子切換五種相機，選中的格子有白框，上方短暫顯示名稱；`6` 切換 Edit（格子變綠）；`7` 進入新增點；`8` 刪除選取的點；`9` 與 `P` 相同。
