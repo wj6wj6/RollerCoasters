@@ -360,7 +360,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     }
     m_renderer->waitIdle(); // the old buffers may still be read
     dropWorld();
-    m_moving = false;
+    dropMoving(); // back to an island: the moving things' buffers go too
 
     // Every chunk's blocks, plants and water, one after another; each
     // range remembers where its vertices start in the whole.
@@ -510,6 +510,20 @@ void VulkanTerrain::setMoving(const LandWorld::PackedChunk &chunk)
     }
 }
 
+// Lets go of the moving things (the card is idle): their buffers, their
+// vertices and what went wrong with them.
+void VulkanTerrain::dropMoving()
+{
+    for (MovingBuffer &buffer : m_movingBuffers)
+    {
+        destroyBuffer(m_device, buffer.buffer, buffer.memory); // (unmapped with its memory)
+        buffer = MovingBuffer();
+    }
+    m_moving = false;
+    std::vector<BlockMesh::PackedVertex>().swap(m_movingVertices);
+    m_movingError.clear();
+}
+
 // The vertices a frame in flight draws: the island's, on the card; or the
 // moving things', copied into this frame in flight's own buffer the first
 // time one of its passes asks for them (its fence was waited for, so the
@@ -548,6 +562,7 @@ VkBuffer VulkanTerrain::vertexBuffer(int frame)
     }
     std::memcpy(buffer.mapped, m_movingVertices.data(), bytes);
     buffer.version = m_movingVersion;
+    m_movingError.clear(); // drawn, whatever failed before
     return buffer.buffer;
 }
 
@@ -822,13 +837,7 @@ void VulkanTerrain::stop()
         return;
     m_renderer->waitIdle();
     dropWorld();
-    for (MovingBuffer &buffer : m_movingBuffers)
-    {
-        destroyBuffer(m_device, buffer.buffer, buffer.memory); // (unmapped with its memory)
-        buffer = MovingBuffer();
-    }
-    m_moving = false;
-    m_movingVertices.clear();
+    dropMoving();
     destroyPipeline(m_device, m_pipeline);
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_shadowPipeline);

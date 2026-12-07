@@ -182,6 +182,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // the vertex buffer a frame in flight reads (step 10b: the moving
     // things', written for it first); VK_NULL_HANDLE for none
     VkBuffer vertexBuffer(int frame);
+    void dropMoving(); // (with the card idle)
 
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
     struct FrameBuffer

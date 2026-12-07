@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace
 {
@@ -103,11 +104,30 @@ int main()
         float where[16];
         translation(100.0f, 5.0f, -40.0f, where);
         BlockMesh::Batches still, walking;
+        char what[96];
         const int first = 7;
         Mobs::quads(kind, 0.0f, wool, where, first, still);
         Mobs::quads(kind, 1.0f, wool, where, first, walking);
         size_t vertices = 0, moved = 0;
         bool placed = true, unit = true, upper = true, batches = true, sky = true;
+        // which vertices are a leg's: quads() goes box by box, 24 vertices
+        // each into its skin's batch
+        std::vector<std::vector<bool>> leg(still.size());
+        for (const Mobs::Box &box : Mobs::model(kind))
+        {
+            const size_t b = static_cast<size_t>(first + box.skin);
+            if (b < leg.size())
+                leg[b].insert(leg[b].end(), 24, box.leg != 0);
+        }
+        bool sameShape = walking.size() == still.size();
+        for (size_t b = 0; sameShape && b < still.size(); ++b)
+            sameShape = walking[b].size() == still[b].size() && leg[b].size() == still[b].size();
+        std::snprintf(what, sizeof what, "the %s walking has the same quads as standing",
+                      names[kind]);
+        expect(sameShape, what);
+        if (!sameShape)
+            continue;
+        size_t strayed = 0; // vertices not on a leg that moved
         for (size_t b = 0; b < still.size(); ++b)
         {
             batches =
@@ -128,10 +148,13 @@ int main()
                 sky = sky && v.extra[0] == 0.0f && v.extra[1] == 0.0f && v.extra[3] == 1.0f;
                 const BlockMesh::Vertex &w = walking[b][i];
                 if (std::fabs(w.pos[1] - v.pos[1]) + std::fabs(w.pos[2] - v.pos[2]) > 1e-3f)
+                {
                     ++moved;
+                    if (!leg[b][i])
+                        ++strayed;
+                }
             }
         }
-        char what[96];
         std::snprintf(what, sizeof what, "the %s's quads: 6 faces of 4 corners for each box",
                       names[kind]);
         expect(vertices == Mobs::model(kind).size() * 24, what);
@@ -144,11 +167,8 @@ int main()
                       "lit by the whole sky",
                       names[kind]);
         expect(unit && upper && sky, what);
-        size_t legVertices = 0;
-        for (const Mobs::Box &b : Mobs::model(kind))
-            legVertices += b.leg != 0 ? 24 : 0;
         std::snprintf(what, sizeof what, "the %s's legs swing and nothing else moves", names[kind]);
-        expect(moved > 0 && moved <= legVertices, what);
+        expect(moved > 0 && strayed == 0, what);
     }
     {
         const float white[3] = {1.0f, 1.0f, 1.0f}, dyed[3] = {0.2f, 0.3f, 0.4f};

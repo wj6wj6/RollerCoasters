@@ -434,12 +434,12 @@ int main(int argc, char **argv)
                            range.texture < static_cast<unsigned int>(LandWorld::kMovingTextures) &&
                            range.count % 4 == 0;
             expect(numbered, "the moving things are quads, each range one of their textures");
+            const bool asMany = later.solid.memory.size() == moving.solid.memory.size();
             bool moved = false;
-            for (size_t i = 0; i < moving.solid.memory.size() && !moved; ++i)
+            for (size_t i = 0; asMany && i < moving.solid.memory.size() && !moved; ++i)
                 moved = std::memcmp(moving.solid.memory[i].pos, later.solid.memory[i].pos,
                                     sizeof(moving.solid.memory[i].pos)) != 0;
-            expect(later.solid.memory.size() == moving.solid.memory.size() && moved,
-                   "half a second on, as many vertices, and they have moved");
+            expect(asMany && moved, "half a second on, as many vertices, and they have moved");
         }
         for (int t = 0; t < LandWorld::kMovingTextures; ++t)
         {

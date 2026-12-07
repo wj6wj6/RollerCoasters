@@ -259,12 +259,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
         if (drew)
             // step 10b: the windmill's sails, the animals, the balloons and
             // the petals, given again every frame
-            checks.push_back({"vulkan moving scenery", run.movingDraws > 0,
-                              run.movingDraws > 0
+            checks.push_back({"vulkan moving scenery",
+                              run.movingDraws > 0 && run.movingError.empty(),
+                              !run.movingError.empty() ? run.movingError
+                              : run.movingDraws > 0
                                   ? std::to_string(run.movingDraws) +
                                         " draw calls for the windmill, animals, balloons and petals"
-                              : !run.movingError.empty() ? run.movingError
-                                                         : "none drawn"});
+                                  : "none drawn"});
         if (drew)
             checks.push_back(
                 {"vulkan sun",
