@@ -40,6 +40,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -172,9 +173,25 @@ std::vector<unsigned char> readBack()
     return rgba;
 }
 
+// Which maker's card (or which software renderer) a renderer's name is
+// (SeaParityCheck's): OpenGL and Vulkan may pick two different cards.
+std::string maker(std::string name)
+{
+    for (char &c : name)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const char *const makers[][2] = {
+        {"nvidia", "nvidia"}, {"geforce", "nvidia"}, {"radeon", "amd"},   {"radv", "amd"},
+        {"amd", "amd"},       {"intel", "intel"},    {"llvmpipe", "cpu"}, {"lavapipe", "cpu"}};
+    for (const auto &m : makers)
+        if (name.find(m[0]) != std::string::npos)
+            return m[1];
+    return name;
+}
+
 // OpenGL: TrainView's Lighting on, Water off, at each hour.
 bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
-                std::vector<unsigned char> (&shots)[kShots], std::string &error)
+                std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
+                std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -193,6 +210,8 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
         glfwDestroyWindow(window);
         return false;
     }
+    if (const GLubyte *name = glGetString(GL_RENDERER))
+        renderer = reinterpret_cast<const char *>(name);
     bool ok = true;
     GLenum glError = GL_NO_ERROR;
     {
@@ -450,7 +469,8 @@ int main(int argc, char **argv)
 
     std::vector<unsigned char> opengl[kShots], vk[kShots], noTrestles, standingStill;
     std::string error;
-    const bool glDrew = drawOpenGL(track, path, opengl, error);
+    std::string glRenderer;
+    const bool glDrew = drawOpenGL(track, path, opengl, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
@@ -476,6 +496,16 @@ int main(int argc, char **argv)
     }
 
     const int total = kWidth * kHeight;
+    // As SeaParityCheck: 1% on one card (or both in software), 2% when the
+    // two APIs picked cards of different makers (a laptop with two), whose
+    // rounding differs everywhere: the meadow, with much close texture, came
+    // to 1.97% with radeonsi's OpenGL against NVIDIA's Vulkan, as much as
+    // the two cards' OpenGL pictures differ from each other there.
+    const bool twoCards = vkDrew && glDrew && maker(glRenderer) != maker(run.info.gpu);
+    const int percent = twoCards ? 2 : 1;
+    if (twoCards)
+        std::printf("OpenGL drew on %s, Vulkan on %s: two cards, up to %d%% may differ\n",
+                    glRenderer.c_str(), run.info.gpu.c_str(), percent);
     for (int shot = 0; shot < kShots; ++shot)
     {
         const std::string n = std::to_string(shot);
@@ -493,7 +523,7 @@ int main(int argc, char **argv)
         char what[96];
         std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same scenery",
                       kHours[shot]);
-        expect(different * 100 <= total, what);
+        expect(different * 100 <= total * percent, what);
     }
     if (!save.empty() && !noTrestles.empty())
         savePpm(save + "-notrestles.ppm", noTrestles);
