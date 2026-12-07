@@ -1788,7 +1788,12 @@ uniform vec3 uLightColor;
 
 float hash12(vec2 p)
 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    // no sin(): see SkyHorizon.h's skyHash2 (NVIDIA works sin of a large
+    // x out differently); folded, as the others (a cell's 0.999 and 0.001
+    // give the same, so a rounding apart cannot flip it)
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 
 // The slope a raindrop's ring adds to a puddle at p (world x, z): one drop
