@@ -992,9 +992,11 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // 0. the waves: their pictures the first time a model needs them (the
     // card waited for), then the wave equation's passes due now, round
     // where the camera looks (OpenGL: WaterSurface::simulate in drawWater;
-    // its own frame buffers, so before or after the scene is the same)
-    m_waves.ready();
+    // its own frame buffers, so before or after the scene is the same);
+    // with Water off none (the water on land reads neither)
+    if (m_on)
     {
+        m_waves.ready();
         float invView[16], x, z;
         if (!invert(m_view, invView))
             identity(invView);

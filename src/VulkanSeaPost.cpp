@@ -157,13 +157,16 @@ void VulkanSea::fillPost(int frame)
         blur(i, SeaPlan::kBloomRadii[i], m_bloom.extent);
     for (int i = 0; i < SeaPlan::kMurkBlurs; ++i)
         blur(SeaPlan::kBloomBlurs + i, SeaPlan::kMurkRadii[i], m_murk.extent);
+    float invProjection[16], invView[16];
+    if (!invert(m_projection, invProjection))
+        identity(invProjection);
+    if (!invert(m_view, invView))
+        identity(invView);
     {
-        float inverse[16], worldY[4];
-        if (!invert(m_projection, inverse))
-            identity(inverse);
+        float worldY[4];
         SeaPlan::worldHeightRow(m_view, worldY);
         const Block b{m_murkCopy.port, set(m_murkCopy, 0), m_uniformError};
-        b.floats("uInvProj", inverse, 16);
+        b.floats("uInvProj", invProjection, 16);
         b.floats("uWorldY", worldY, 4);
         b.number("uWaterLevel", m_waterLevel);
         b.floats("uTexel", texel, 2);
@@ -173,11 +176,6 @@ void VulkanSea::fillPost(int frame)
         b.floats("uSunUV", m_rayPlan.sunUv, 2);
         b.number("uAspect", m_rayPlan.aspect);
     }
-    float invProjection[16], invView[16];
-    if (!invert(m_projection, invProjection))
-        identity(invProjection);
-    if (!invert(m_view, invView))
-        identity(invView);
     {
         // (its texel: two of the window's, about the half size picture's)
         const float twice[2] = {2.0f * texel[0], 2.0f * texel[1]};

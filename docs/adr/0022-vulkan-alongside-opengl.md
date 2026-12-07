@@ -123,7 +123,7 @@
     - **順序**：OpenGL 先乘 SSAO 再畫水下的微粒；Vulkan 原本在畫場景那一趟就畫微粒，所以 SSAO 開時改到之後另開一個 rendering 畫（`drawParticlesOver`）。
     - **Water 關**：`on()` 變成 Water、Bloom、SSAO 有一個開（加上要有太陽光），`water()` 才是有海；Water 關時不畫反射（只清掉，陸上水的 shader 還有綁它）、不畫海、微光、水下。
   - **預覽**：最下面第二列右邊多 `SSAO` 開關（`A`，預設開，`Back to OpenGL` 還在最下面一列右邊）；雨會讓地面慢慢變濕；`after the scene:` 那行多 `SSAO N passes, wet ground`。`--doctor` 多一項 `vulkan ssao`（4 個 pass）。
-  - **檢查**：`SeaParityCheck` 兩邊都開 SSAO，池塘那張淋濕，多第 9 張 Water 關的 11:00。要求每張 SSAO 4 個 pass、濕地面只在雨裡畫、Water 關時沒有海。lavapipe 上差 470／201／457／430／585／503／5148／10／446 個像素；雨那張的濕地面用同樣的螢幕空間反射，和高度圖那張一樣有細碎的斑點，加上 OpenGL 才有的雨絲（9c），容許加倍。
+  - **檢查**：`SeaParityCheck` 兩邊都開 SSAO，池塘那張淋濕，多第 9 張 Water 關的 11:00。要求每張 SSAO 4 個 pass、濕地面只在雨裡畫、Water 關時沒有海，水下關 SSAO 的一幀沒有 SSAO 的 pass、微粒照畫；`SunParityCheck` 多 `SunLight::Weather` 的漸變。Water 關時也不做海浪的計算（陸上的水不讀它）。lavapipe 上差 470／201／457／430／585／503／5148／10／446 個像素；雨那張的濕地面用同樣的螢幕空間反射，和高度圖那張一樣有細碎的斑點，加上 OpenGL 才有的雨絲（9c），容許加倍。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。
 
 ## 驗證

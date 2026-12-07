@@ -920,7 +920,8 @@ Result run(const Settings &settings)
                               "%s  waited: fence %.1f ms  acquire %.1f ms", gpu,
                               fenceSum * perFrame, acquireSum * perFrame);
                 std::snprintf(line[3], sizeof(line[3]),
-                              "%s  1-3 C G V T R L P W N B K O, F1, Esc: OpenGL", info.gpu.c_str());
+                              "%s  1-3 C G V T R L P W N B K O A, F1, Esc: OpenGL",
+                              info.gpu.c_str());
                 std::snprintf(line[4], sizeof(line[4]),
                               "island: %d of %d chunks, %d draws, %.0f MB of vertices",
                               window.terrain.chunksDrawn(), window.terrain.chunkCount(),
@@ -971,10 +972,14 @@ Result run(const Settings &settings)
                                   "sea: %d quads, %d draws in its reflection and scene (HDR), "
                                   "with the shadow maps %s",
                                   window.sea.seaQuads(), window.sea.sceneDraws(), prepareGpu);
+                else if (post) // (Water off, Bloom or SSAO on)
+                    std::snprintf(line[7], sizeof(line[7]),
+                                  "water: off, HDR for the effects (W: Water); with the shadow "
+                                  "maps %s",
+                                  prepareGpu);
                 else
                     std::snprintf(line[7], sizeof(line[7]), "water: %s",
-                                  !window.water
-                                      ? (post ? "off (HDR for the effects, W: Water)" : "off")
+                                  !window.water   ? "off"
                                   : window.sunLit ? "starting"
                                                   : "off (needs Lighting: Sun)");
                 if (window.sun.started())

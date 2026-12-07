@@ -546,7 +546,8 @@ struct VulkanRun
     // step 9b, in each shot: the SSAO's passes, the wet ground, the sea's quads
     int aoPasses[kShots] = {}, seaQuadsIn[kShots] = {};
     bool wetDrawn[kShots] = {};
-    std::string lifeError; // VulkanSeaLife::error()
+    int ssaoOffPasses = -1, ssaoOffParticles = 0; // ... and a frame under the water with SSAO off
+    std::string lifeError;                        // VulkanSeaLife::error()
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -712,6 +713,28 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.bloomOffPasses = sea.bloomPasses();
                 run.bloomOffRays = sea.godRaysDrawn();
                 sea.setBloom(true);
+            }
+            // SSAO off (step 9b): one more frame of the shot under the water,
+            // no SSAO passes, the specks and bubbles drawn with the scene
+            if (ok)
+            {
+                sea.setSsao(false);
+                const Shot &s = kShotList[5];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain);
+                frame.waterLevel = level;
+                frame.cameraUnderwater = cam.eye[1] < level;
+                frame.hdr = true;
+                sun.set(frame, cam.eye);
+                sea.set(cam.projection, cam.view, level, frame.time);
+                ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(), {&sun, &sea});
+                run.ssaoOffPasses = sea.aoPasses();
+                run.ssaoOffParticles = sea.particlesDrawn();
+                sea.setSsao(true);
             }
             run.sceneDraws = sea.sceneDraws();
             run.lifeError = life.error();
@@ -1071,6 +1094,8 @@ int main(int argc, char **argv)
         }
         expect(ssao, "the SSAO's four passes were drawn in every shot");
         expect(run.wetDrawn[6] && !wetElsewhere, "the wet ground was drawn in the rain only");
+        expect(run.ssaoOffPasses == 0 && run.ssaoOffParticles > SeaPlan::kSpecks,
+               "with SSAO off under the water, no SSAO passes, the specks and bubbles drawn");
         expect(run.seaQuadsIn[8] == 0 && run.seaQuadsIn[0] > 0 && run.bloomPasses[8] > 0,
                "with Water off the pictures were drawn without the sea");
         if (!run.uniformError.empty())
