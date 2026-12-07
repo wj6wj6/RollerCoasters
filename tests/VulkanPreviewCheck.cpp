@@ -212,6 +212,11 @@ int main(int argc, char **argv)
         // Step 10a: on its trestles, worked out from the island's grid
         std::printf("trestles: %d draw calls\n", run.trestleDraws);
         expect(run.trestleDraws > 0, "the track's trestles were drawn with it");
+        // Step 10b: what moves on it, given again every frame
+        std::printf("moving scenery: %d draw calls%s%s\n", run.movingDraws,
+                    run.movingError.empty() ? "" : ", error: ", run.movingError.c_str());
+        expect(run.movingDraws > 0 && run.movingError.empty(),
+               "the windmill, the animals, the balloons and the petals were drawn with it");
         // Step 7: lit by the sun (the preview's default), its shadow maps
         // drawn before each frame, the coarse one at least once.
         std::printf("sun: %s, %d shadow maps in the last frame, %d draws in them, the coarse "
