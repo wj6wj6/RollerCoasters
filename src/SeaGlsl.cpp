@@ -1098,10 +1098,11 @@ const char *const kWaterFragmentTail = R"GLSL(
     // Fresnel: strong toward the horizon, faint looking straight down, where
     // you see into the water instead. The ripples grow with the distance, an
     // octave at a time and blended, so that far off a flash is still a few
-    // pixels and not a grain of salt. (Only where it can flash: the ripples
-    // tilt the water less than about 0.3, so further from the half vector,
-    // in shadow, in the rain or with no glint, nothing is worked out.)
-    float glitterOn = shadow * glints * (1.0 - uOvercast);
+    // pixels and not a grain of salt. (Only where it can flash: further from
+    // the half vector, in shadow, in the rain, down a fall or with no glint,
+    // nothing is worked out; the ripples can tilt the water further than that
+    // edge, so the flashes fade in toward it instead of stopping in a line.)
+    float glitterOn = shadow * glints * (1.0 - uOvercast) * (1.0 - fall);
     if (nh > 0.955 && glitterOn > 0.001) {
         float lod = log2(max(dist, 6.0) / 6.0);
         vec2 drift = vec2(uTime * 0.35, -uTime * 0.25);
@@ -1116,10 +1117,12 @@ const char *const kWaterFragmentTail = R"GLSL(
         vec3 Nd = normalize(vec3(N.x - micro.x, N.y, N.z - micro.y));
         float hl = pow(max(dot(Nd, H), 0.0), 2000.0);
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(Nd, V), 0.0), 5.0);
-        // (fewer on sheltered water and on the island's, none once the clouds
-        // close over the sun, and only faint under the moon)
-        hl *= (uIsland == 0 ? 1.0 - 0.5 * seaCalm : 0.3) * (1.0 - uOvercast) * (1.0 - uOvercast);
-        col += glintColour * min(hl * F * mix(80.0, 2500.0, isDay), 40.0) * shadow * glints;
+        // (only faint under the moon; dimmer on sheltered water and on the
+        // island's, and fading as the clouds close over the sun: after the
+        // cap, so the brightest flashes dim too)
+        float fade = (uIsland == 0 ? 1.0 - 0.5 * seaCalm : 0.3) * (1.0 - uOvercast) * (1.0 - uOvercast);
+        col += glintColour * min(hl * F * mix(80.0, 2500.0, isDay), 40.0) * fade * smoothstep(0.955, 0.97, nh) *
+               glitterOn;
     }
 
     // Porous lacy shore swash (surging in and draining back in lockstep with
