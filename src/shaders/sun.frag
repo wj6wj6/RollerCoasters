@@ -1052,6 +1052,16 @@ void main()
     if (worldPosition.y < sun.scene.x)
         discard; // the mirrored picture: nothing below the water
     vec3 n = normalize(worldNormal);
+    if (extra.x < -0.25 && n.y > 0.5)
+    {
+        // the island's water: small ripples running over it catch the sun
+        // (step 9c: drawn here in the sea's mirrored picture)
+        vec2 p = worldPosition.xz;
+        float t = sun.camera.w;
+        float a = cos((p.x + p.y) * 0.6 - t * 1.2) * 0.35;
+        vec2 slope = vec2(cos(p.x * 0.9 + t * 1.6) * 0.5 + a, cos(p.y * 0.8 - t * 1.4) * 0.5 + a);
+        n = normalize(vec3(-slope.x * 0.12, 1.0, -slope.y * 0.12));
+    }
     vec4 texel = texture(picture, uv);
     if (texel.a < 0.5)
         discard; // cut-out plants, the skins' see-through layer

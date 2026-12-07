@@ -197,7 +197,8 @@ bool wetWanted(float wetness, bool underwater, bool orthographic);
 // kRainStreaks lines, each two vertices (x, y, z: the streak's random
 // seed, each 0..1; w: 0 at its foot, 1 at its head). The vertex shader
 // (particles.vert's mode 2) places them; in rain `rain` (0..1) the first
-// rainStreaks(rain) of them are drawn.
+// rainStreaks(rain) of them are drawn (rain taken as 0..1, so never more
+// than kRainStreaks).
 constexpr int kRainStreaks = 1400;
 constexpr float kRainBox = 60.0f;
 std::vector<float> rainSeeds();

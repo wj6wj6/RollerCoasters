@@ -154,8 +154,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
                VkExtent2D extent);
     // The chunks `glClip` sees, the blocks and then the plants.
     void drawChunks(VkCommandBuffer commands, const float glClip[16]);
-    // Their water (withWater) and glass, sorted by texture as drawChunks'.
-    int drawSeeThrough(VkCommandBuffer commands, const float glClip[16], bool withWater);
+    // The see-through draws recordSeeThrough gathered (m_draws), once.
+    int replaySeeThrough(VkCommandBuffer commands);
 
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
     struct FrameBuffer
@@ -220,6 +220,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     size_t m_vertexBytes = 0;
     std::vector<Chunk> m_chunks;
     bool m_hasWater = false; // some chunk has water's faces
+    bool m_hasGlass = false; // ... glass's (step 9c)
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};

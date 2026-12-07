@@ -384,7 +384,9 @@ std::vector<float> rainSeeds()
 
 int rainStreaks(float rain)
 {
-    return static_cast<int>(static_cast<float>(kRainStreaks) * rain);
+    // (never more than the streaks made, nor fewer than none; NaN: none)
+    const float share = rain > 0.0f ? (rain < 1.0f ? rain : 1.0f) : 0.0f;
+    return static_cast<int>(static_cast<float>(kRainStreaks) * share);
 }
 
 void rainColour(float day, float colour[3])

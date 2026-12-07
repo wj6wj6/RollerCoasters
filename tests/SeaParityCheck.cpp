@@ -274,9 +274,11 @@ void addWater(float x0, float z0, int across, int along, float top, BlockMesh::B
 }
 
 // Glass blocks on the grass, as LandWorld's addGlassFaces makes their
-// faces: a box `across` x `high` x `along` blocks from (x, 0, z), its four
-// sides and its top (none between two panes, none on the grass).
-void addGlass(float x0, float z0, int across, int high, int along, BlockMesh::Batches &batches)
+// faces: a box `across` x `high` x `along` blocks from (x, 0, z), its sides
+// (the east one only with `east`) and its top (none between two panes,
+// none on the grass).
+void addGlass(float x0, float z0, int across, int high, int along, bool east,
+              BlockMesh::Batches &batches)
 {
     const float block = 2.5f;
     std::vector<BlockMesh::Vertex> &out = batches[LandTextures::WINDOW];
@@ -300,7 +302,7 @@ void addGlass(float x0, float z0, int across, int high, int along, BlockMesh::Ba
         }
     };
     const float x1 = x0 + across * block, z1 = z0 + along * block, y1 = high * block;
-    const float east[3] = {1.0f, 0.0f, 0.0f}, west[3] = {-1.0f, 0.0f, 0.0f};
+    const float eastward[3] = {1.0f, 0.0f, 0.0f}, west[3] = {-1.0f, 0.0f, 0.0f};
     const float south[3] = {0.0f, 0.0f, 1.0f}, north[3] = {0.0f, 0.0f, -1.0f};
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int j = 0; j < high; ++j)
@@ -310,22 +312,23 @@ void addGlass(float x0, float z0, int across, int high, int along, BlockMesh::Ba
         {
             const float z = z0 + k * block;
             const float e[3] = {x1, y, z}, w[3] = {x0, y, z};
-            face(e, south, up, east);
+            if (east)
+                face(e, south, up, eastward);
             face(w, south, up, west);
         }
         for (int i = 0; i < across; ++i)
         {
             const float x = x0 + i * block;
             const float s[3] = {x, y, z1}, n[3] = {x, y, z0};
-            face(s, east, up, south);
-            face(n, east, up, north);
+            face(s, eastward, up, south);
+            face(n, eastward, up, north);
         }
     }
     for (int i = 0; i < across; ++i)
         for (int k = 0; k < along; ++k)
         {
             const float o[3] = {x0 + i * block, y1, z0 + k * block};
-            face(o, east, south, up);
+            face(o, eastward, south, up);
         }
 }
 
@@ -358,13 +361,15 @@ BlockMesh::PackedChunk pond()
 }
 
 // Step 9c: a glass tank near the island's east shore, 4 x 3 x 4 blocks,
-// with 2 x 2 blocks of water 5 up in it: its panes seen in the scene and
-// mirrored in the sea, and in the mirror the water through them too.
+// open to the sea (no east wall), with 2 x 2 blocks of water 5 up in it
+// against that open side: its panes seen in the scene and mirrored in the
+// sea, and the water's east face too (in the mirror drawn as the blocks
+// are, moving and lit as OpenGL's lighting shader does it).
 BlockMesh::PackedChunk tank()
 {
     BlockMesh::Batches water(LandTextures::TEXTURE_COUNT), glass(LandTextures::TEXTURE_COUNT);
-    addWater(kTank[0] + 2.5f, kTank[1] + 2.5f, 2, 2, 5.0f, water);
-    addGlass(kTank[0], kTank[1], 4, 3, 4, glass);
+    addWater(kTank[0] + 5.0f, kTank[1] + 2.5f, 2, 2, 5.0f, water);
+    addGlass(kTank[0], kTank[1], 4, 3, 4, false, glass);
     const float lo[3] = {kTank[0], 0.0f, kTank[1]},
                 hi[3] = {kTank[0] + 10.0f, 7.5f, kTank[1] + 10.0f};
     return packChunk(water, glass, lo, hi);

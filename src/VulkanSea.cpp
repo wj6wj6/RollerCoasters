@@ -1057,8 +1057,6 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     VkRenderingAttachmentInfo depth = colour;
     depth.imageView = m_scene.depth.view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    // (read after the sea only when copied again: for the water on land,
-    // and under the water for the fog; or by the god rays, step 9a)
     bool landWater = false;
     for (Drawer *drawer : m_drawers)
         landWater = landWater || (drawer && drawer->hasLandWater());

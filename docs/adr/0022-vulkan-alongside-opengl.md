@@ -128,10 +128,10 @@
   - **OpenGL 先改**：雨絲的頂點（每條一個亂數種子，兩端 w 為 0、1）、條數、顏色與何時畫（`rainWanted`：在下雨、不在水下、不是俯視）搬到 `SeaPlan`（`rainSeeds`、`rainStreaks`、`rainColour`），`drawRain` 從那裡畫；玻璃與水的兩趟（先只寫深度，再在深度相等處按 alpha 疊顏色、保留目標的 alpha）從 `LandWorld` 搬到 `BlockMesh::Arena::drawSeeThrough`，測試的場景也呼叫它。OpenGL 九張圖逐位元組相同。
   - **Vulkan 吃同一份**：
     - 雨絲：`SeaPlan::rainSeeds` 接在微粒與氣泡後面放進同一個頂點緩衝，用微粒的 shader（第 3 份 uniform，mode 2）以 `LINE_LIST` 畫，在陸上的水之後另開一個 rendering，測深度、相加；只要深度之後還要用，前面幾趟就 STORE。
-    - 玻璃：`VulkanTerrain` 上傳每塊的玻璃，`VulkanSea::Drawer::recordSeeThrough` 在所有 drawer 畫完不透明的之後畫：先只寫深度（`PipelineSetup::colorWrite` 關），再用 `LESS_OR_EQUAL`、不寫深度、`Blend::OverKeepAlpha`（顏色按 alpha 疊、目標 alpha 不變）畫顏色。`sun.frag` 多一個 specialization constant `kSeeThrough`，同一個 shader 建兩種 pipeline：HDR 時輸出自己的 alpha（OpenGL 的 `uTranslucent`），不是「淋不淋得到雨」。反射那張連陸上的水也這樣畫（OpenGL 的 `drawWater`）；場景那張只畫玻璃，水照 8e 用海的 shader 在海之後畫。
+    - 玻璃：`VulkanTerrain` 上傳每塊的玻璃，`VulkanSea::Drawer::recordSeeThrough` 在所有 drawer 畫完不透明的之後畫：先只寫深度（`PipelineSetup::colorWrite` 關），再用 `LESS_OR_EQUAL`、不寫深度、`Blend::OverKeepAlpha`（顏色按 alpha 疊、目標 alpha 不變）畫顏色。`sun.frag` 多一個 specialization constant `kSeeThrough`，同一個 shader 建兩種 pipeline：HDR 時輸出自己的 alpha（OpenGL 的 `uTranslucent`），不是「淋不淋得到雨」。反射那張連陸上的水也這樣畫（OpenGL 的 `drawWater`），所以 `blocksSun.vert` 多了 `LandWaterMotion.h` 的位移與水面貼圖的漂移、`sun.frag` 多了水面的細波紋法線，和 `AdvancedLighting` 一樣；場景那張只畫玻璃，水照 8e 用海的 shader 在海之後畫。
     - 沒有海的那條路（Lighting 不是 Sun 或三個效果都關）還沒有玻璃與陸上的水，留到步驟 10。
   - **預覽**：`water on land:` 那行多玻璃的 draw 數與雨絲條數。`--doctor` 的 `vulkan waves` 要雨裡真的畫了雨絲，`vulkan land water` 列出玻璃的 draw 數。
-  - **檢查**：`SeaParityCheck` 在島東岸放一座 4×3×4 的玻璃水箱（裡面 2×2 的水），第 1 張從海上看得到它與它在海面的倒影；要求雨絲只在雨那張畫（雨量 1 時 1,400 條）、玻璃在場景與反射都畫了（反射那張多了水）。lavapipe 上差 465／203／453／414／494／716／3737／13／438 個像素；雨那張原本 5,149 個大多是 OpenGL 才有的雨絲，現在剩濕地面的反射斑點，仍容許加倍。
+  - **檢查**：`SeaParityCheck` 在島東岸放一座 4×3×4 的玻璃水箱（朝海那面沒有玻璃，2×2 的水貼著那面），第 1 張從海上看得到它與它在海面的倒影，倒影裡有水的側面；`SunParityCheck` 確認 `blocksSun.vert` 裡的 `LandWaterMotion.h` 原文沒走樣；要求雨絲只在雨那張畫（雨量 1 時 1,400 條）、玻璃在場景與反射都畫了（反射那張多了水）。lavapipe 上差 465／203／453／414／494／716／3737／13／438 個像素；雨那張原本 5,149 個大多是 OpenGL 才有的雨絲，現在剩濕地面的反射斑點，仍容許加倍。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。
 
 ## 驗證

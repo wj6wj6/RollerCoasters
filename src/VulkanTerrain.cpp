@@ -386,6 +386,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             }
         }
         m_hasWater = m_hasWater || !chunk.water.empty();
+        m_hasGlass = m_hasGlass || !chunk.glass.empty();
         if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty() ||
             !chunk.glass.empty())
             m_chunks.push_back(std::move(chunk));
@@ -393,7 +394,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     if (vertices.empty() || longest < 4)
     {
         m_chunks.clear();
-        m_hasWater = false;
+        m_hasWater = m_hasGlass = false;
         return true; // nothing to draw (and a buffer cannot be 0 bytes)
     }
 
@@ -435,7 +436,7 @@ void VulkanTerrain::dropWorld()
     m_vertexMemory = m_indexMemory = VK_NULL_HANDLE;
     m_vertexBytes = 0;
     m_chunks.clear();
-    m_hasWater = false;
+    m_hasWater = m_hasGlass = false;
 }
 
 //************************************************************************
@@ -506,26 +507,16 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
 }
 
 // Step 9c, after recordScene into the same picture (its pass's uniform
-// buffer written there): the glass, and with `withWater` the water.
+// buffer written there): the glass, and with `withWater` the water. The
+// draws are gathered once and drawn twice: the depth, then the colour.
 int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
                                     const VulkanSea::ScenePass &pass, bool withWater)
 {
-    if (!m_sun || !m_sun->on() || m_vertexBuffer == VK_NULL_HANDLE ||
-        m_seeDepthPipeline == VK_NULL_HANDLE || m_seeColourPipeline == VK_NULL_HANDLE ||
-        pass.colorFormat != m_hdrFormat)
-        return 0;
-    begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent);
-    const int draws = drawSeeThrough(commands, pass.glClip, withWater);
-    if (draws == 0)
-        return 0;
-    // (the same layout: the sets stay bound)
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_seeColourPipeline);
-    return draws + drawSeeThrough(commands, pass.glClip, withWater);
-}
-
-int VulkanTerrain::drawSeeThrough(VkCommandBuffer commands, const float glClip[16], bool withWater)
-{
-    const Frustum view(glClip);
+    if (!(m_hasGlass || (withWater && m_hasWater)) || !m_sun || !m_sun->on() ||
+        m_vertexBuffer == VK_NULL_HANDLE || m_seeDepthPipeline == VK_NULL_HANDLE ||
+        m_seeColourPipeline == VK_NULL_HANDLE || pass.colorFormat != m_hdrFormat)
+        return 0; // (the sea floor has neither: nothing bound for it)
+    const Frustum view(pass.glClip);
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
         if (view.sees(chunk.lo, chunk.hi))
@@ -536,9 +527,21 @@ int VulkanTerrain::drawSeeThrough(VkCommandBuffer commands, const float glClip[1
             for (const Range &range : chunk.glass)
                 m_draws.push_back({range.texture, range.first, range.count});
         }
+    // sorted by texture as drawChunks' (BlockMesh::Arena::draw's order)
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });
+    if (m_draws.empty())
+        return 0;
+    begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent);
+    const int draws = replaySeeThrough(commands);
+    // (the same layout: the sets stay bound)
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_seeColourPipeline);
+    return draws + replaySeeThrough(commands);
+}
+
+int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
+{
     int draws = 0;
     unsigned int bound = ~0u;
     for (const Draw &draw : m_draws)
