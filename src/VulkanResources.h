@@ -106,6 +106,13 @@ struct PipelineSetup
     // Step 8e: glDepthFunc(GL_LEQUAL), the water on land's (the faces of
     // its blocks drawn where the depth is equal too)
     VkCompareOp depthCompare = VK_COMPARE_OP_LESS;
+    // Step 10d: a second picture drawn into at once (UNDEFINED: none): the
+    // sea's scene's, where the light shader leaves what the special
+    // materials' traced reflections need (VulkanSea::kMaterialFormat). The
+    // fragment shader writes it (its location 1), blended and masked as
+    // the first: without the independentBlend feature the two must be
+    // alike (OpenGL's glBlendFunc is for every draw buffer too).
+    VkFormat secondFormat = VK_FORMAT_UNDEFINED;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,

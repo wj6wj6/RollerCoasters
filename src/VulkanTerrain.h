@@ -59,6 +59,15 @@
                   depth, then its colour laid over the picture by its
                   alpha; in the reflection the water's faces the same way.
 
+                  Step 10b: what moves on the island (LandWorld::
+                  movingPacked: the windmill's sails, the animals, the
+                  balloons, the petals), given each frame (setMoving)
+                  instead of uploaded once: each frame in flight copies
+                  the vertices into a buffer of its own, which the card
+                  reads where the processor wrote it, as VulkanSeaLife's
+                  boxes. Its pictures are LandWorld::movingPicture's, the
+                  animals' skins without mip levels (Picture::crisp).
+
 *************************************************************************/
 #pragma once
 
@@ -88,6 +97,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         std::vector<unsigned char> pixels;
         bool repeat = false;
+        // step 10b: one level only, nearest, clamped both ways (the
+        // animals' skins, as Mobs::upload gives them to OpenGL)
+        bool crisp = false;
     };
     // The textures (`pictures`, by number; none: LandTextures', built in),
     // the layouts and the pipeline. With the sun (step 7, started first):
@@ -99,7 +111,17 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
     bool uploaded() const
     {
-        return m_vertexBuffer != VK_NULL_HANDLE;
+        return m_vertexBuffer != VK_NULL_HANDLE || (m_moving && !m_movingVertices.empty());
+    }
+    // Step 10b: draws these vertices (one chunk's solid, the moving things
+    // at this frame's time) instead of an island, from the next frame on;
+    // call each frame before drawFrame(). The first call lets go of any
+    // upload(); upload() goes back to an island.
+    void setMoving(const LandWorld::PackedChunk &chunk);
+    // why the moving things are not drawn, if they could not be
+    const std::string &movingError() const
+    {
+        return m_movingError;
     }
     // The next frame's camera, as OpenGL's matrices give it: projection x
     // view (world to OpenGL clip space; record() makes it Vulkan's and
@@ -136,6 +158,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         return m_drawCalls;
     }
+    // ... of them of a special material (step 10c: tagged, Materials::tag())
+    int materialDraws() const
+    {
+        return m_materialDraws;
+    }
     size_t vertexBytes() const
     {
         return m_vertexBytes;
@@ -149,13 +176,19 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // the sun's pipeline again, for the sea's HDR pictures
     bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
     void dropWorld();
-    // Binds the pipeline, this frame's and pass's sets and the vertices.
-    void begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
+    // Binds the pipeline, this frame's and pass's sets and the vertices;
+    // false, with nothing bound, when there are none.
+    bool begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
                VkExtent2D extent);
     // The chunks `glClip` sees, the blocks and then the plants.
     void drawChunks(VkCommandBuffer commands, const float glClip[16]);
     // The see-through draws recordSeeThrough gathered (m_draws), once.
     int replaySeeThrough(VkCommandBuffer commands);
+    void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
+    // the vertex buffer a frame in flight reads (step 10b: the moving
+    // things', written for it first); VK_NULL_HANDLE for none
+    VkBuffer vertexBuffer(int frame);
+    void dropMoving(); // (with the card idle)
 
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
     struct FrameBuffer
@@ -176,6 +209,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         unsigned int texture; // LandTextures number
         int first;            // the first vertex, counted from the buffer's start
         int count;            // a multiple of 4: quads
+        float material;       // Materials::tag() (step 10c), BlockMesh::Range's
     };
     struct Chunk
     {
@@ -186,15 +220,17 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         unsigned int texture;
         int first, count;
+        float material;
     };
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
 
     std::vector<Texture> m_textures;
-    std::vector<bool> m_repeats;         // each texture's: m_repeat, else m_clampT
+    std::vector<VkSampler *> m_samplers; // each texture's: one of the three below
     VkSampler m_repeat = VK_NULL_HANDLE; // wraps both ways
     VkSampler m_clampT = VK_NULL_HANDLE; // side textures: top row stays on top
+    VkSampler m_clamp = VK_NULL_HANDLE;  // the skins (step 10b): neither way
 
     VkDescriptorSetLayout m_frameLayout = VK_NULL_HANDLE;   // set 0
     VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
@@ -218,6 +254,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkBuffer m_indexBuffer = VK_NULL_HANDLE; // 0 1 2 0 2 3, 4 5 6 4 6 7, ...
     VkDeviceMemory m_indexMemory = VK_NULL_HANDLE;
     size_t m_vertexBytes = 0;
+    int m_indexQuads = 0; // quads the index buffer reaches (setMoving's)
     std::vector<Chunk> m_chunks;
     bool m_hasWater = false; // some chunk has water's faces
     bool m_hasGlass = false; // ... glass's (step 9c)
@@ -228,4 +265,20 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     std::vector<Draw> m_draws;
     int m_chunksDrawn = 0;
     int m_drawCalls = 0;
+    int m_materialDraws = 0;
+
+    // Step 10b: the moving things, in place of an island
+    struct MovingBuffer
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+        size_t capacity = 0;  // bytes
+        uint64_t version = 0; // which setMoving() it holds
+    };
+    bool m_moving = false;
+    std::vector<BlockMesh::PackedVertex> m_movingVertices; // the last setMoving()'s
+    uint64_t m_movingVersion = 0;
+    MovingBuffer m_movingBuffers[VulkanRenderer::kMaxFramesInFlight];
+    std::string m_movingError;
 };

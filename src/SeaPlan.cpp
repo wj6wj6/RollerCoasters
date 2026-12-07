@@ -6,6 +6,7 @@
 *************************************************************************/
 #include "SeaPlan.h"
 
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "WorldShape.h"
 
@@ -365,6 +366,13 @@ GodRays godRays(const SkyState &sky, const float projection[16], const float vie
 bool wetWanted(float wetness, bool underwater, bool orthographic)
 {
     return wetness > 0.01f && !underwater && !orthographic;
+}
+
+bool materialsTraced(const LightingFrame &frame, bool underwater)
+{
+    return frame.materials != nullptr &&
+           frame.materialReflections == static_cast<int>(Materials::Reflections::Screen) &&
+           !underwater && !frame.orthographic;
 }
 
 std::vector<float> rainSeeds()

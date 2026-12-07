@@ -302,16 +302,23 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
             blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
         }
     }
+    // Step 10d: a second picture (the sea's scene's, for the special
+    // materials' traced reflections) blended the same way: they must be
+    // alike unless the card's independentBlend feature is asked for
+    const VkPipelineColorBlendAttachmentState blends[2] = {blend, blend};
+    const VkFormat formats[2] = {setup.colorFormat, setup.secondFormat};
     VkPipelineColorBlendStateCreateInfo blending{};
     blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     const bool colour = setup.colorFormat != VK_FORMAT_UNDEFINED;
-    blending.attachmentCount = colour ? 1 : 0; // a shadow map has depth alone
-    blending.pAttachments = &blend;
+    const uint32_t pictures =
+        colour ? (setup.secondFormat != VK_FORMAT_UNDEFINED ? 2u : 1u) : 0u; // a shadow map: none
+    blending.attachmentCount = pictures;
+    blending.pAttachments = blends;
 
     VkPipelineRenderingCreateInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = colour ? 1 : 0;
-    rendering.pColorAttachmentFormats = &setup.colorFormat;
+    rendering.colorAttachmentCount = pictures;
+    rendering.pColorAttachmentFormats = formats;
     rendering.depthAttachmentFormat = setup.depthFormat;
 
     VkGraphicsPipelineCreateInfo info{};

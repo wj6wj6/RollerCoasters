@@ -261,6 +261,32 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                                         : run.islandError});
         }
         if (drew)
+            // step 10b: the windmill's sails, the animals, the balloons and
+            // the petals, given again every frame
+            checks.push_back({"vulkan moving scenery",
+                              run.movingDraws > 0 && run.movingError.empty(),
+                              !run.movingError.empty() ? run.movingError
+                              : run.movingDraws > 0
+                                  ? std::to_string(run.movingDraws) +
+                                        " draw calls for the windmill, animals, balloons and petals"
+                                  : "none drawn"});
+        if (drew)
+            // step 10c: the special materials (the rails' steel, the carts'
+            // iron, the island's gold, gems, ice ...) tagged for sun.frag;
+            // step 10d: with the sea's pictures their reflections traced
+            // on screen (Reflections Screen)
+            checks.push_back(
+                {"vulkan materials",
+                 run.sunLit && run.materialDraws > 0 && (!run.postDrawn || run.materialPasses > 0),
+                 !run.sunLit              ? "not lit by the sun"
+                 : run.materialDraws <= 0 ? "none drawn"
+                 : !run.postDrawn
+                     ? std::to_string(run.materialDraws) + " draw calls of special materials"
+                 : run.materialPasses <= 0 ? "their reflections were not traced on screen"
+                                           : std::to_string(run.materialDraws) +
+                                                 " draw calls of special materials, their "
+                                                 "reflections traced on screen"});
+        if (drew)
             checks.push_back(
                 {"vulkan sun",
                  run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 &&
