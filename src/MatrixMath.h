@@ -180,6 +180,29 @@ inline void scale(float m[16], float x, float y, float z)
     }
 }
 
+// Step 10b: a point through m (as OpenGL's matrix stack takes a vertex
+// from the model to the world): m x (p, 1).
+inline void transformPoint(const float m[16], const float p[3], float out[3])
+{
+    const float x = p[0], y = p[1], z = p[2]; // (out may be p)
+    for (int k = 0; k < 3; ++k)
+        out[k] = m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k];
+}
+
+// ... and a normal: turned by m's upper 3 x 3 and made 1 long again. Right
+// for turns and for scalings the same along every axis, which is all the
+// moving things are drawn with (a stretch would need the inverse transpose).
+inline void transformNormal(const float m[16], const float n[3], float out[3])
+{
+    const float x = n[0], y = n[1], z = n[2]; // (out may be n)
+    for (int k = 0; k < 3; ++k)
+        out[k] = m[k] * x + m[4 + k] * y + m[8 + k] * z;
+    const float length = sqrtf(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+    if (length > 0.0f)
+        for (int k = 0; k < 3; ++k)
+            out[k] /= length;
+}
+
 // A camera at `eye` looking at `center`, with `up` showing which way is up;
 // gluLookAt's matrix. Its rows are the camera's own axes (side, up, back), so
 // it turns the world round the camera, after moving the camera to the origin.

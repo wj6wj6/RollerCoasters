@@ -17,6 +17,8 @@
 
 #include <vector>
 
+#include "BlockMesh.h"
+
 namespace Mobs
 {
 
@@ -76,21 +78,33 @@ struct Box
 // The boxes of an animal (with its wool, for the sheep).
 std::vector<Box> model(int kind);
 
-// The skins as uploaded: a texture name for each, and how tall its picture
-// is in the game's pixels (32, or 64 for a picture laid out 64 x 64).
+// A picture laid out on a square, the way both renderers take the skins
+// (step 10b): one half as tall as it is wide gets as many see-through rows
+// under it (64 x 32 -> 64 x 64), so its layout fills the upper half, as a
+// 64 x 64 pack picture's does. A face is then at v / 64 of the height,
+// whichever the picture was, and Vulkan (whose block pictures are square)
+// can take it as it is. With nearest texels the same ones are read.
+Picture square(Picture picture);
+
+// The skins as uploaded: a texture name for each.
 struct Skins
 {
     unsigned int texture[SKIN_COUNT] = {};
-    int rows[SKIN_COUNT] = {};
 };
 
-// Uploads a picture (nearest texel, no mip levels) as a skin, into the
-// texture name it has or a new one.
+// Uploads a picture, made square(), as a skin (nearest texel, no mip
+// levels, clamped), into the texture name it has or a new one.
 void upload(Skins &skins, int skin, const Picture &picture);
 
-// Draws an animal standing on y = 0 facing +z, one unit to the game's
-// pixel; stride (-1 to 1) swings the legs. wool: the colour the sheep's
-// wool is dyed (1, 1, 1 for white).
-void draw(int kind, float stride, const Skins &skins, const float wool[3]);
+// An animal's faces as quads (step 10b of the move to Vulkan: no OpenGL,
+// drawn by both from the same vertices). where: where it stands, as
+// glTranslatef, glRotatef and glScalef would make it (column major); in
+// it the animal stands on y = 0 facing +z, one unit to the game's pixel.
+// stride (-1 to 1) swings the legs; wool: the colour the sheep's wool is
+// dyed (1, 1, 1 for white). Each face goes into batch firstSkin + its
+// skin (out grows to hold them), in world space, its texture coordinates
+// for square() pictures; no glow and all the sky's light.
+void quads(int kind, float stride, const float wool[3], const float where[16], int firstSkin,
+           BlockMesh::Batches &out);
 
 } // namespace Mobs

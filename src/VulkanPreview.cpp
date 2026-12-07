@@ -66,9 +66,15 @@ struct Window
     std::string islandStatus; // "Building the island 40%", or why there is none
     VulkanRide ride;          // the track and the train (step 6)
     VulkanTerrain trestles;   // ... on its trestles, from the island's grid (step 10a)
-    CTrack track;             // the Grand Tour's
-    TrackArcTable arcs;       // how far along it the train is -> its parameter
-    float travelled = 0.0f;   // ... this far
+    // what moves on the island (step 10b): its sails, animals, balloons and
+    // petals, given again each frame from what LandWorld::moving() copied
+    // out of the island before it was let go of
+    VulkanTerrain movers;
+    std::shared_ptr<const LandWorld::Moving> moving;
+    LandWorld::PackedChunk movingNow;
+    CTrack track;           // the Grand Tour's
+    TrackArcTable arcs;     // how far along it the train is -> its parameter
+    float travelled = 0.0f; // ... this far
     std::vector<TrainModel::Part> parts;
     std::string rideStatus; // why there is no ride, if there is none
     VulkanSea sea;          // World > Water: the sky and the sea (step 8a)
@@ -114,6 +120,23 @@ struct Window
     // The numbers the title and the screen show, every kTitleSeconds.
     std::vector<std::string> stats;
 };
+
+// Step 10b: the moving things' pictures, by LandWorld::movingPicture's
+// numbers (the built-in ones: the preview loads no texture pack).
+std::vector<VulkanTerrain::Picture> movingPictures(const LandWorld &world)
+{
+    std::vector<VulkanTerrain::Picture> pictures;
+    for (int t = 0; t < LandWorld::kMovingTextures; ++t)
+    {
+        LandWorld::MovingPicture picture = world.movingPicture(t);
+        VulkanTerrain::Picture vk;
+        vk.pixels = std::move(picture.pixels);
+        vk.repeat = picture.repeat;
+        vk.crisp = picture.crisp;
+        pictures.push_back(std::move(vk));
+    }
+    return pictures;
+}
 
 // Which of G's steps the card's made-up work is at (the last not above it).
 int gpuWorkStep(double ms)
@@ -614,7 +637,10 @@ Result run(const Settings &settings)
         (!settings.ride || startRide(window, result.error)) &&
         (!settings.island || !settings.ride ||
          window.trestles.start(window.renderer, result.error,
-                               window.sun.started() ? &window.sun : nullptr)))
+                               window.sun.started() ? &window.sun : nullptr)) &&
+        (!settings.island || window.movers.start(window.renderer, result.error,
+                                                 window.sun.started() ? &window.sun : nullptr,
+                                                 movingPictures(window.world))))
     {
         result.end = End::Closed;
         const double start = glfwGetTime();
@@ -688,6 +714,8 @@ Result run(const Settings &settings)
                                                     trestles[0]) &&
                         !window.trestles.upload(trestles, error) && window.islandStatus.empty())
                         window.islandStatus = "No trestles: " + error;
+                    // step 10b: what moves keeps what it needs of the island
+                    window.moving = window.world.moving();
                     window.world.unload(false); // its blocks are on the card now
                     window.islandDone = true;
                 }
@@ -815,6 +843,14 @@ Result run(const Settings &settings)
             if (window.seaFloor.uploaded())
                 window.seaFloor.set(viewProjection, BlockMesh::basicLights(false));
             window.life.set(runSeconds);
+            // Step 10b: where the moving things are now, on the run's clock
+            // (the checks' fixed one too), as LandWorld::draw is given it
+            if (window.moving)
+            {
+                LandWorld::movingPacked(*window.moving, runSeconds, window.movingNow);
+                window.movers.setMoving(window.movingNow);
+                window.movers.set(viewProjection, BlockMesh::basicLights(false));
+            }
             layOut(window, pixelWidth, pixelHeight);
             window.gui.set(window.screen);
             if (settings.captureFrame > 0 && drawn + 1 == settings.captureFrame && built())
@@ -829,18 +865,23 @@ Result run(const Settings &settings)
             // the ride, with its life (OpenGL's drawUnderwater()).
             // Step 10a: the trestles with the ride, after the island (as
             // TrainView's drawSupports()).
+            // Step 10b: what moves right after the island, as LandWorld::
+            // draw() draws it, in the reflection too; it casts no shadow
+            // (OpenGL's shadow pass leaves it out).
             VulkanRenderer::Overlay *ride = riding && window.showRide ? &window.ride : nullptr;
             VulkanTerrain *trestles =
                 ride && window.trestles.uploaded() ? &window.trestles : nullptr;
+            VulkanTerrain *movers = window.movers.uploaded() ? &window.movers : nullptr;
             const bool under = sea && window.seaFloorStarted;
             window.sun.setCasters({&window.terrain, trestles, ride ? &window.ride : nullptr,
                                    under ? &window.seaFloor : nullptr});
-            window.sea.setDrawers({&window.terrain, trestles, under ? &window.seaFloor : nullptr,
+            window.sea.setDrawers({&window.terrain, movers, trestles,
+                                   under ? &window.seaFloor : nullptr,
                                    under ? &window.life : nullptr, ride ? &window.ride : nullptr});
             const std::vector<VulkanRenderer::Overlay *> overlays =
                 post ? std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.sea, &window.gui}
-                     : std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.terrain,
-                                                              trestles, ride, &window.gui};
+                     : std::vector<VulkanRenderer::Overlay *>{
+                           &window.sun, &window.terrain, movers, trestles, ride, &window.gui};
             if (!window.renderer.drawFrame(rgba, result.error, work, overlays))
             {
                 result.end = End::Failed;
@@ -855,6 +896,8 @@ Result run(const Settings &settings)
             result.terrainDraws = window.terrain.drawCalls();
             result.rideDraws = ride ? window.ride.drawCalls() : 0;
             result.trestleDraws = trestles ? window.trestles.drawCalls() : 0;
+            result.movingDraws = movers ? window.movers.drawCalls() : 0;
+            result.movingError = window.movers.movingError();
             result.trainParts = ride ? static_cast<int>(window.parts.size()) : 0;
             result.rideError = window.rideStatus;
             result.islandError = window.islandDone ? window.islandStatus : std::string();
@@ -1094,6 +1137,7 @@ Result run(const Settings &settings)
     window.seaFloor.stop();
     window.ride.stop();
     window.trestles.stop();
+    window.movers.stop();
     window.terrain.stop();
     window.sun.stop(); // after the two that draw into its maps
     window.gui.stop();

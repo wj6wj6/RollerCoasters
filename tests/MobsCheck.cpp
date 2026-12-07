@@ -1,10 +1,16 @@
 // Checks the animals' models against their pictures (Mobs.h): every face of every box of the
 // sheep, the pig and the cow falls on painted texels of its built-in picture, within the
 // picture, so a texture pack's pictures, laid out the same way, fit them too; and only the
-// picture sizes the layout allows are taken from a pack.
+// picture sizes the layout allows are taken from a pack. Step 10b of the move to Vulkan: a
+// picture is laid out on a square as both renderers take it, and the quads (Mobs::quads, no
+// OpenGL) are the boxes' faces, placed by the matrix given, their texture coordinates in the
+// square's upper half, the legs swinging with the stride.
+#include "MatrixMath.h"
 #include "Mobs.h"
 
+#include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace
 {
@@ -71,6 +77,114 @@ int main()
     expect(Mobs::fits(64, 32) && Mobs::fits(128, 64) && Mobs::fits(128, 128),
            "pictures of the game's sizes fit");
     expect(!Mobs::fits(16, 16) && !Mobs::fits(64, 48) && !Mobs::fits(96, 48), "other sizes do not");
+
+    // square(): rows of nothing under a picture half as tall as wide, none for a square one
+    {
+        const Mobs::Picture p = Mobs::builtin(Mobs::SHEEP_WOOL);
+        const Mobs::Picture laid = Mobs::square(p);
+        bool same = laid.width == 64 && laid.height == 64 && laid.rgba.size() == 64u * 64u * 4u;
+        for (size_t i = 0; same && i < p.rgba.size(); ++i)
+            same = laid.rgba[i] == p.rgba[i];
+        bool clear = true;
+        for (size_t i = p.rgba.size(); same && i < laid.rgba.size(); ++i)
+            clear = clear && laid.rgba[i] == 0;
+        expect(same && clear, "a 64 x 32 picture is laid on 64 x 64, see-through underneath");
+        Mobs::Picture big;
+        big.width = big.height = 128;
+        big.rgba.assign(128u * 128u * 4u, 7);
+        const Mobs::Picture kept = Mobs::square(big);
+        expect(kept.width == 128 && kept.height == 128 && kept.rgba == big.rgba,
+               "a square picture stays as it is");
+    }
+
+    // quads(): every box's six faces, where the matrix puts them
+    for (int kind = 0; kind < Mobs::KIND_COUNT; ++kind)
+    {
+        const float wool[3] = {0.5f, 0.25f, 1.0f};
+        float where[16];
+        translation(100.0f, 5.0f, -40.0f, where);
+        BlockMesh::Batches still, walking;
+        char what[96];
+        const int first = 7;
+        Mobs::quads(kind, 0.0f, wool, where, first, still);
+        Mobs::quads(kind, 1.0f, wool, where, first, walking);
+        size_t vertices = 0, moved = 0;
+        bool placed = true, unit = true, upper = true, batches = true, sky = true;
+        // which vertices are a leg's: quads() goes box by box, 24 vertices
+        // each into its skin's batch
+        std::vector<std::vector<bool>> leg(still.size());
+        for (const Mobs::Box &box : Mobs::model(kind))
+        {
+            const size_t b = static_cast<size_t>(first + box.skin);
+            if (b < leg.size())
+                leg[b].insert(leg[b].end(), 24, box.leg != 0);
+        }
+        bool sameShape = walking.size() == still.size();
+        for (size_t b = 0; sameShape && b < still.size(); ++b)
+            sameShape = walking[b].size() == still[b].size() && leg[b].size() == still[b].size();
+        std::snprintf(what, sizeof what, "the %s walking has the same quads as standing",
+                      names[kind]);
+        expect(sameShape, what);
+        if (!sameShape)
+            continue;
+        size_t strayed = 0; // vertices not on a leg that moved
+        for (size_t b = 0; b < still.size(); ++b)
+        {
+            batches =
+                batches && (still[b].empty() || (static_cast<int>(b) >= first &&
+                                                 static_cast<int>(b) < first + Mobs::SKIN_COUNT));
+            vertices += still[b].size();
+            for (size_t i = 0; i < still[b].size(); ++i)
+            {
+                const BlockMesh::Vertex &v = still[b][i];
+                placed = placed && std::fabs(v.pos[0] - 100.0f) < 8.0f &&
+                         v.pos[1] >= 5.0f - 1e-3f && std::fabs(v.pos[2] + 40.0f) < 16.0f;
+                const float length =
+                    std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] +
+                              v.normal[2] * v.normal[2]);
+                unit = unit && std::fabs(length - 1.0f) < 1e-4f;
+                upper = upper && v.uv[0] >= 0.0f && v.uv[0] <= 1.0f && v.uv[1] >= 0.0f &&
+                        v.uv[1] <= 0.5f;
+                sky = sky && v.extra[0] == 0.0f && v.extra[1] == 0.0f && v.extra[3] == 1.0f;
+                const BlockMesh::Vertex &w = walking[b][i];
+                if (std::fabs(w.pos[1] - v.pos[1]) + std::fabs(w.pos[2] - v.pos[2]) > 1e-3f)
+                {
+                    ++moved;
+                    if (!leg[b][i])
+                        ++strayed;
+                }
+            }
+        }
+        std::snprintf(what, sizeof what, "the %s's quads: 6 faces of 4 corners for each box",
+                      names[kind]);
+        expect(vertices == Mobs::model(kind).size() * 24, what);
+        std::snprintf(what, sizeof what, "the %s's quads go into its skins' batches", names[kind]);
+        expect(batches, what);
+        std::snprintf(what, sizeof what, "the %s stands where the matrix puts it", names[kind]);
+        expect(placed, what);
+        std::snprintf(what, sizeof what,
+                      "the %s's normals are 1 long, its texture in the square's upper half, "
+                      "lit by the whole sky",
+                      names[kind]);
+        expect(unit && upper && sky, what);
+        std::snprintf(what, sizeof what, "the %s's legs swing and nothing else moves", names[kind]);
+        expect(moved > 0 && strayed == 0, what);
+    }
+    {
+        const float white[3] = {1.0f, 1.0f, 1.0f}, dyed[3] = {0.2f, 0.3f, 0.4f};
+        float where[16];
+        identity(where);
+        BlockMesh::Batches sheep;
+        Mobs::quads(Mobs::SHEEP, 0.0f, dyed, where, 0, sheep);
+        bool woolDyed = !sheep[Mobs::SHEEP_WOOL].empty();
+        for (const BlockMesh::Vertex &v : sheep[Mobs::SHEEP_WOOL])
+            woolDyed = woolDyed && v.color[0] == dyed[0] && v.color[2] == dyed[2];
+        bool skinWhite = !sheep[Mobs::SHEEP_SKIN].empty();
+        for (const BlockMesh::Vertex &v : sheep[Mobs::SHEEP_SKIN])
+            skinWhite = skinWhite && v.color[0] == white[0] && v.color[2] == white[2];
+        expect(woolDyed && skinWhite, "only the sheep's wool takes its colour");
+    }
+
     std::printf("%s\n", failures == 0 ? "MobsCheck passed" : "MobsCheck FAILED");
     return failures == 0 ? 0 : 1;
 }
