@@ -41,6 +41,11 @@ function Get-VendorHashes {
 # compiler (the Vulkan SDK). Each source's SHA-256 is written next to its code,
 # and Test-Consistency fails when a source no longer matches its code.
 $ShaderHeader = 'src/shaders/SpirV.h'
+# A source compiled once more with a macro defined, as its own array: sun.frag
+# for the window, where its pipelines have no second picture (step 10d), so
+# it declares no output for one (the validation layer warns of an output no
+# picture takes).
+$ShaderVariants = @{ 'sun.frag' = @(@{ Name = 'sunWindowFrag'; Define = 'SUN_WINDOW' }) }
 
 function Get-ShaderSources {
     @(Get-ChildItem -Path src/shaders -File | Where-Object { $_.Extension -in @('.vert', '.frag', '.comp') } |
@@ -80,23 +85,30 @@ function Update-Shaders {
         $lines.Add('namespace SpirV')
         $lines.Add('{')
         foreach ($source in Get-ShaderSources) {
-            $output = Join-Path $temporary "$($source.Name).spv"
-            if ($compiler.Name -like 'glslc*') {
-                Invoke-Native $compiler.Source @('--target-env=vulkan1.3', '-o', $output, $source.FullName)
-            } else {
-                Invoke-Native $compiler.Source @('-V', '--target-env', 'vulkan1.3', '-o', $output, $source.FullName)
+            $builds = @(@{ Name = Get-ShaderName $source; Define = $null; Note = '' })
+            foreach ($variant in @($ShaderVariants[$source.Name])) {
+                if ($variant) { $builds += @{ Name = $variant.Name; Define = $variant.Define; Note = " -D$($variant.Define)" } }
             }
-            $bytes = [IO.File]::ReadAllBytes($output)
-            $words = for ($i = 0; $i -lt $bytes.Length; $i += 4) {
-                '0x{0:x8}u' -f [BitConverter]::ToUInt32($bytes, $i)
+            foreach ($build in $builds) {
+                $output = Join-Path $temporary "$($build.Name).spv"
+                $defines = if ($build.Define) { @("-D$($build.Define)") } else { @() }
+                if ($compiler.Name -like 'glslc*') {
+                    Invoke-Native $compiler.Source (@('--target-env=vulkan1.3') + $defines + @('-o', $output, $source.FullName))
+                } else {
+                    Invoke-Native $compiler.Source (@('-V', '--target-env', 'vulkan1.3') + $defines + @('-o', $output, $source.FullName))
+                }
+                $bytes = [IO.File]::ReadAllBytes($output)
+                $words = for ($i = 0; $i -lt $bytes.Length; $i += 4) {
+                    '0x{0:x8}u' -f [BitConverter]::ToUInt32($bytes, $i)
+                }
+                $lines.Add("// $($source.Name)$($build.Note) sha256 $(Get-ShaderHash $source)")
+                $lines.Add("constexpr uint32_t $($build.Name)[] = {")
+                for ($i = 0; $i -lt $words.Count; $i += 8) {
+                    $last = [Math]::Min($i + 7, $words.Count - 1)
+                    $lines.Add('    ' + ($words[$i..$last] -join ', ') + ',')
+                }
+                $lines.Add('};')
             }
-            $lines.Add("// $($source.Name) sha256 $(Get-ShaderHash $source)")
-            $lines.Add("constexpr uint32_t $(Get-ShaderName $source)[] = {")
-            for ($i = 0; $i -lt $words.Count; $i += 8) {
-                $last = [Math]::Min($i + 7, $words.Count - 1)
-                $lines.Add('    ' + ($words[$i..$last] -join ', ') + ',')
-            }
-            $lines.Add('};')
         }
         $lines.Add('} // namespace SpirV')
         $lines.Add('// clang-format on')

@@ -296,8 +296,8 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup = blockVertices();
     setup.vertexCode = SpirV::blocksSunVert;
     setup.vertexBytes = sizeof(SpirV::blocksSunVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    setup.fragmentCode = SpirV::sunWindowFrag; // (into the window: no second picture)
+    setup.fragmentBytes = sizeof(SpirV::sunWindowFrag);
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();

@@ -61,9 +61,15 @@ layout(location = 5) flat in float material;
 
 layout(location = 0) out vec4 outColor;
 // Step 10d: the scene's second picture (VulkanSea's, OpenGL's gl_FragData[1]):
-// what the post pass traces, MaterialOptics.h; with no picture there (the
-// window) the writes go nowhere
+// what the post pass traces, MaterialOptics.h. The window's pipelines have no
+// second picture: check.ps1 builds this file again with SUN_WINDOW for them
+// (SpirV::sunWindowFrag), with no output there, the writes kept in a variable
+// nothing reads.
+#ifdef SUN_WINDOW
+vec4 outMaterial;
+#else
 layout(location = 1) out vec4 outMaterial;
+#endif
 
 // Step 9c: built a second way for the see-through blocks (the glass, the
 // water on land; OpenGL's uTranslucent): in HDR their own alpha out,
