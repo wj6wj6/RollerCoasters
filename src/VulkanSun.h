@@ -130,7 +130,15 @@ class VulkanSun : public VulkanRenderer::Overlay
     // below clipBelowY. Their colour is HDR, linear, for the last pass to
     // tone map. (The water's height, for the wet band along the shore and
     // the light under the water, is the frame's: LightingFrame::waterLevel.)
-    void setPass(int pass, const float camera[3], float clipBelowY);
+    // traceable (step 10d): the sea traces this pass's special materials'
+    // reflections on screen afterwards (its materials pass), when the frame
+    // asks for them (Reflections Screen); the light shader then leaves them
+    // to it, as AdvancedLighting does for LightingFrame::materialsInPost.
+    void setPass(int pass, const float camera[3], float clipBelowY, bool traceable = false);
+    // Whether the scene's pass leaves its materials' reflections to the sea
+    // this frame: traceable, and the frame (set()) asks for them
+    // (SeaPlan::materialsTraced).
+    bool materialsTraced() const;
     // The shadow maps, before the scene; and this frame's uniform buffer.
     bool prepare(VkCommandBuffer commands, int frame) override;
     void record(VkCommandBuffer, int, VkExtent2D) override
@@ -243,6 +251,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         float camera[3] = {0.0f, 0.0f, 0.0f};
         float clipBelowY = -1e9f;
+        bool traceable = false;
     };
     struct FrameBuffer
     {

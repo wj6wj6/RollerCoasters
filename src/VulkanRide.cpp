@@ -282,8 +282,8 @@ bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
     // Step 7: lit at each pixel by the sun
     setup.vertexCode = SpirV::modelsSunVert;
     setup.vertexBytes = sizeof(SpirV::modelsSunVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    setup.fragmentCode = SpirV::sunWindowFrag; // (into the window: no second picture)
+    setup.fragmentBytes = sizeof(SpirV::sunWindowFrag);
     return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error);
 }
 
@@ -299,6 +299,8 @@ bool VulkanRide::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
+    // (step 10d: the sea's materials' picture too, sun.frag's second output)
+    setup.secondFormat = VulkanSea::kMaterialFormat;
     return VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error);
 }
 

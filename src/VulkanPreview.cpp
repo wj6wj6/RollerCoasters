@@ -441,7 +441,8 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     frame.rain = window.weather.rain;
     frame.wetness = window.weather.wetness;
     // step 10c: the special materials, as TrainView has them by default
-    // (Reflections Screen, which VulkanSun draws as Sky until step 10d)
+    // (Reflections Screen: traced on screen by the sea's pass, step 10d;
+    // without the sea's pictures, or under the water, the sky)
     frame.materials = &window.materials;
     frame.materialReflections = static_cast<int>(Materials::Reflections::Screen);
     // What casts a shadow now: the island once it is on the card, the
@@ -943,6 +944,7 @@ Result run(const Settings &settings)
             result.wetDrawn = post && window.sea.wetDrawn();
             result.rainStreaks = post ? window.sea.rainStreaksDrawn() : 0;
             result.seeThroughDraws = post ? window.sea.seeThroughDraws() : 0;
+            result.materialPasses = post ? window.sea.materialPasses() : 0;
             result.drops = window.drops;
             result.seaFloorError =
                 !window.seaFloorError.empty() ? window.seaFloorError : window.life.error();

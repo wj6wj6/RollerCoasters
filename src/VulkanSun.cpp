@@ -10,6 +10,7 @@
 
 #include "Materials.h"
 #include "MatrixMath.h"
+#include "SeaPlan.h"
 
 #include <cstring>
 
@@ -265,7 +266,7 @@ void VulkanSun::set(const LightingFrame &frame, const float camera[3])
     SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan);
 }
 
-void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY)
+void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY, bool traceable)
 {
     if (pass < 0 || pass >= kPasses)
         return;
@@ -273,6 +274,13 @@ void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY)
     for (int k = 0; k < 3; ++k)
         input.camera[k] = camera[k];
     input.clipBelowY = clipBelowY;
+    input.traceable = traceable;
+}
+
+bool VulkanSun::materialsTraced() const
+{
+    // (under the water the sea says it is not traceable: its own passes)
+    return m_passInput[kScenePass].traceable && SeaPlan::materialsTraced(m_input, false);
 }
 
 bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
@@ -320,15 +328,16 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     copy3(p.headDir, data.headDirection, 0.0f);
     copy3(p.headColor, data.headColour, 0.0f);
     // The special materials' numbers, and how they mirror: the sky, in the
-    // light shader; Screen's traced reflections are step 10d's, the sky until
-    // then (as AdvancedLighting does without its post pass).
+    // light shader; Screen's traced on screen by the sea after its scene
+    // (step 10d), only in the pass it traces (each pass's horizon.w below),
+    // the sky in the others (as AdvancedLighting does: materialsInPost).
     const bool materials = m_input.materials != nullptr;
     int reflect = m_input.materialReflections;
     if (reflect > static_cast<int>(Materials::Reflections::Sky))
         reflect = static_cast<int>(Materials::Reflections::Sky);
+    const bool traced = materialsTraced();
     static_assert(Materials::Count == 10, "sun.frag's Sun block holds 10 materials");
     copy3(p.sky.zenith, data.zenith, materials ? 1.0f : 0.0f);
-    copy3(p.sky.horizon, data.horizon, static_cast<float>(reflect));
     if (materials)
         m_input.materials->uniforms(&data.materialA[0][0], &data.materialB[0][0]);
     std::memcpy(data.fine, fine, sizeof(fine));
@@ -348,6 +357,10 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
               pass == kMainPass ? static_cast<float>(m_renderer->extent().height) : 0.0f);
         const float scene[4] = {input.clipBelowY, pass == kMainPass ? 0.0f : 1.0f, p.sky.night,
                                 m_input.wetness};
+        const int passReflect = traced && pass == kScenePass
+                                    ? static_cast<int>(Materials::Reflections::Screen)
+                                    : reflect;
+        copy3(p.sky.horizon, data.horizon, static_cast<float>(passReflect));
         std::memcpy(data.scene, scene, sizeof(scene));
         std::memcpy(m_frames[frame][pass].mapped, &data, sizeof(data));
     }

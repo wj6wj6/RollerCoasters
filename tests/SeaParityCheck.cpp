@@ -182,8 +182,8 @@ Camera camera(int which)
     return c;
 }
 
-// The special materials as they are by default (step 10c), mirroring the sky
-// (Screen's traced reflections are step 10d's).
+// The special materials as they are by default (step 10c), their reflections
+// traced on screen (Reflections Screen, the default; step 10d).
 const Materials::Table kMaterials;
 
 // The sun's frame as TrainView fills it, the headlight on (step 10a), the
@@ -195,7 +195,7 @@ LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSe
     LightingFrame frame;
     frame.timeOfDay = hour;
     frame.materials = &kMaterials;
-    frame.materialReflections = static_cast<int>(Materials::Reflections::Sky);
+    frame.materialReflections = static_cast<int>(Materials::Reflections::Screen);
     frame.rain = rain;
     frame.wetness = rain;
     frame.shadows = true;
@@ -659,6 +659,11 @@ struct VulkanRun
     int ssaoOffPasses = -1, ssaoOffParticles = 0; // ... and a frame under the water with SSAO off
     // step 9c, in each shot: the rain's streaks drawn, the see-through blocks' draws
     int rainDrawn[kShots] = {}, seeThroughDraws[kShots] = {};
+    // step 10d, in each shot: the materials' traced reflections' passes;
+    // and a frame of the first shot with Reflections Sky (none traced): its
+    // passes, and the pixels it changes
+    int materialPasses[kShots] = {};
+    int skyPasses = -1, skyChanged = -1;
     std::string lifeError; // VulkanSeaLife::error()
 };
 
@@ -794,6 +799,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.wetDrawn[shot] = sea.wetDrawn();
                 run.rainDrawn[shot] = sea.rainStreaksDrawn();
                 run.seeThroughDraws[shot] = sea.seeThroughDraws();
+                run.materialPasses[shot] = sea.materialPasses();
                 run.seaQuadsIn[shot] = sea.seaQuads();
                 if (s.camera == 3) // the pond's shot
                     run.landWaterDraws = sea.landWaterDraws();
@@ -850,6 +856,35 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.ssaoOffParticles = sea.particlesDrawn();
                 sea.setSsao(true);
             }
+            // Reflections Sky (step 10d): the first shot again, the
+            // materials mirroring the sky in the light shader, nothing
+            // traced; the track's steel must look otherwise
+            if (ok)
+            {
+                const Shot &s = kShotList[0];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain);
+                frame.materialReflections = static_cast<int>(Materials::Reflections::Sky);
+                frame.waterLevel = level;
+                frame.hdr = true;
+                float invView[16];
+                invert(cam.view, invView);
+                frame.hasFocus = true;
+                for (int k = 0; k < 3; ++k)
+                    frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                sun.set(frame, cam.eye);
+                sea.set(cam.projection, cam.view, level, frame.time);
+                std::vector<unsigned char> sky;
+                ok = capture(renderer, {&sun, &sea}, sky, error);
+                run.skyPasses = sea.materialPasses();
+                int most = 0;
+                if (ok)
+                    run.skyChanged = differing(sky, shots[0], 2, most);
+            }
             run.sceneDraws = sea.sceneDraws();
             run.lifeError = life.error();
             run.seaQuads = sea.seaQuads();
@@ -891,7 +926,7 @@ void checkShaders(bool write)
          {SeaGlsl::Program::ShaftMap, SeaGlsl::Program::Shafts, SeaGlsl::Program::ShaftBlur,
           SeaGlsl::Program::Underwater, SeaGlsl::Program::Bright, SeaGlsl::Program::Blur,
           SeaGlsl::Program::Murk, SeaGlsl::Program::Rays, SeaGlsl::Program::Ssao,
-          SeaGlsl::Program::AoApply, SeaGlsl::Program::Wet})
+          SeaGlsl::Program::AoApply, SeaGlsl::Program::Wet, SeaGlsl::Program::Materials})
         shared = shared && SeaGlsl::port(program).vertex == quad;
     expect(shared, "every full screen pass after the scene draws with seaQuad.vert");
 }
@@ -931,9 +966,11 @@ void checkLayout()
         SeaGlsl::Program::ShaftMap,   SeaGlsl::Program::Shafts,    SeaGlsl::Program::ShaftBlur,
         SeaGlsl::Program::Underwater, SeaGlsl::Program::Particles, SeaGlsl::Program::Bright,
         SeaGlsl::Program::Blur,       SeaGlsl::Program::Murk,      SeaGlsl::Program::Rays,
-        SeaGlsl::Program::Ssao,       SeaGlsl::Program::AoApply,   SeaGlsl::Program::Wet};
+        SeaGlsl::Program::Ssao,       SeaGlsl::Program::AoApply,   SeaGlsl::Program::Wet,
+        SeaGlsl::Program::Materials};
     // the blocks' sizes as the shaders have them
-    const uint32_t sizes[] = {160, 832, 48, 32, 336, 80, 144, 176, 16, 16, 96, 16, 144, 16, 352};
+    const uint32_t sizes[] = {160, 832, 48, 32, 336, 80, 144, 176,
+                              16,  16,  96, 16, 144, 16, 352, 304};
     static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
                   "a size for each program");
     bool vec3ThenFloat = false, array = false;
@@ -1311,6 +1348,18 @@ int main(int argc, char **argv)
                "the rain's streaks were drawn in the rain only");
         expect(run.seeThroughDraws[8] > 0 && run.seeThroughDraws[0] > run.seeThroughDraws[8],
                "the glass was drawn, and in the reflection the water on land too");
+        // step 10d: the materials' reflections traced in every shot but
+        // the one under the water; none with Reflections Sky, which looks
+        // otherwise
+        bool traced = true;
+        for (int shot = 0; shot < kShots; ++shot)
+            traced = traced && run.materialPasses[shot] == (shot == 5 ? 0 : 1);
+        std::printf("the materials' traced reflections: %d pass(es) in the first shot, %d "
+                    "under the water; with Reflections Sky %d, %d pixels changed\n",
+                    run.materialPasses[0], run.materialPasses[5], run.skyPasses, run.skyChanged);
+        expect(traced, "the materials' reflections were traced in every shot above the water");
+        expect(run.skyPasses == 0 && run.skyChanged > 0,
+               "with Reflections Sky none were traced, and the picture changed");
         if (!run.uniformError.empty())
             std::printf("uniform: %s\n", run.uniformError.c_str());
         expect(run.uniformError.empty(),

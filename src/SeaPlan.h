@@ -188,6 +188,11 @@ inline bool orthographic(const float projection[16])
 // Whether the rain-soaked ground is drawn: wet at all, the camera above
 // the water and not looking straight down from above (the top view).
 bool wetWanted(float wetness, bool underwater, bool orthographic);
+// Whether the special materials' reflections are traced on screen (step
+// 10d, Materials::Reflections::Screen): with the materials on, not from
+// under the water (its own pass draws what is seen there) nor in the top
+// view. Otherwise the light shader mirrors only the sky.
+bool materialsTraced(const LightingFrame &frame, bool underwater);
 
 // ---------------------------------------------------------------------
 // Rain (step 9c)
