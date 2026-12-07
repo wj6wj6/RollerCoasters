@@ -18,6 +18,11 @@
 
 #include <cstdint>
 
+namespace Materials
+{
+class Table;
+}
+
 // All the inputs that change from frame to frame.
 struct LightingFrame
 {
@@ -32,6 +37,14 @@ struct LightingFrame
     // Below this height things are under water: caustics, blue light.
     float waterLevel = -1e9f;
     bool cameraUnderwater = false; // fog is then drawn by PostEffects
+
+    // Special materials (Materials.h): null lights every surface as before.
+    const Materials::Table *materials = nullptr;
+    int materialReflections = 2; // Materials::Reflections: off, sky, screen
+    // Set for the scene pass whose post effects trace the reflections
+    // (PostEffects::applyMaterialReflections()): the shader leaves the traced
+    // part out and writes what the trace needs into the second colour target.
+    bool materialsInPost = false;
 
     float rain = 0.0f;    // 0 dry sky, 1 pouring: clouds close in, the sun dims
     float wetness = 0.0f; // 0 dry, 1 soaked: surfaces darken and turn glossy

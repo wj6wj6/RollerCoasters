@@ -17,6 +17,11 @@
                     train.
                   * Below the water level: sunlight absorbed with depth
                     (red first) and focused into moving caustics.
+                  * Special materials (Materials.h), tagged in texture
+                    unit 2's coordinate: steel, gold, gems, glass, ice
+                    and the like, each with its own roughness, metalness,
+                    clear coat, glints and thin-film colours, mirroring
+                    the sky (or, traced on screen, the scene: PostEffects).
                   * Optional per-vertex data in texture unit 1's
                     coordinate: glow, sway, crystal light and sky light
                     (OceanWorld bakes these; other code leaves the
@@ -82,6 +87,15 @@ class AdvancedLighting
     const SunLight::Plan &plan() const
     {
         return m_plan;
+    }
+    // The ambient light from the sky and from the ground this frame (linear).
+    const float *skyAmbient() const
+    {
+        return m_plan.skyAmbient;
+    }
+    const float *groundAmbient() const
+    {
+        return m_plan.groundAmbient;
     }
     unsigned int shadowTexture() const
     {
@@ -223,6 +237,12 @@ class AdvancedLighting
     int m_locWetness;
     int m_locTranslucent;
     int m_locDaylight;
+    int m_locMaterialsOn = -1;
+    int m_locMatReflect = -1;
+    int m_locMatA = -1;
+    int m_locMatB = -1;
+    int m_locZenith = -1;
+    int m_locHorizon = -1;
     int m_locNight = -1;
     int m_locOvercast = -1;
 

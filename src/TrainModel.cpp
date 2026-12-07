@@ -9,6 +9,7 @@
 *************************************************************************/
 #include "TrainModel.h"
 
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
@@ -50,12 +51,18 @@ void colour(int r, int g, int b)
         glColor3ub(static_cast<GLubyte>(r), static_cast<GLubyte>(g), static_cast<GLubyte>(b));
 }
 
+// How much of the sky each vehicle sees (setSkyLight()), and the one being
+// drawn.
+float gSkyLight[kVehicles] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+float gCarSky = 1.0f;
+
 // What the lighting shader reads from texture unit 1: how much the surface
 // glows by itself, and the warm light on it (the rest: no sway, no crystal
-// light, full sky light).
+// light, and the sky light where the car is: in a tunnel a cart lit as under
+// the open sky mirrored the whole sky and shone pale against the dark rock).
 void glow(float amount, float warm = 0.0f)
 {
-    glMultiTexCoord4f(GL_TEXTURE1, amount, -warm, 0.0f, 1.0f);
+    glMultiTexCoord4f(GL_TEXTURE1, amount, -warm, 0.0f, gCarSky);
 }
 
 // A faint warm light on the train and its riders, as from a lantern on
@@ -837,15 +844,24 @@ Pose poseFor(int who, float climb, float turn, float time)
 // ---------------------------------------------------------------------
 // The carts
 // ---------------------------------------------------------------------
+// What the next parts are made of, for the light shader (Materials.h).
+void material(int id)
+{
+    if (!gShadowPass)
+        glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(static_cast<Materials::Id>(id)));
+}
+
 // A cart, the coupling to the one behind (a short dark bar) unless it is
 // the last, and in it the furnace (the first) or a rider.
 void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::CarPlacement &place,
                 float time)
 {
     addPart(out, gMesh.minecart, TrainModel::kCartPicture, place.frame);
+    out.back().material = Materials::Iron;
     if (car < kVehicles - 1)
     {
         addPart(out, gMesh.coupling, -1, place.frame);
+        out.back().material = Materials::Iron;
         unsigned char *c = out.back().colour;
         c[0] = 50;
         c[1] = 50;
@@ -1044,6 +1060,12 @@ void TrainModel::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
     gTextures.stale = true;
 }
 
+void TrainModel::setSkyLight(const float (&perVehicle)[PlacementCache::kVehicleCount])
+{
+    for (int car = 0; car < kVehicles; ++car)
+        gSkyLight[car] = fmaxf(0.0f, fminf(1.0f, perVehicle[car]));
+}
+
 void TrainModel::releaseTextures()
 {
     // the names went with the old context; made again at the next draw
@@ -1080,7 +1102,12 @@ void TrainModel::parts(const CTrack &track, TrackSplineType splineType, float ti
     if (gTextures.stale)
         makePictures(); // which layout each rider's skin wants
     for (int car = 0; car < kVehicles; ++car)
+    {
+        const size_t first = out.size();
         addVehicle(out, car, gPlacement.cars[car], time);
+        for (size_t k = first; k < out.size(); ++k)
+            out[k].vehicle = car;
+    }
 }
 
 void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time)
@@ -1107,9 +1134,11 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
     {
         for (const Part &part : list)
         {
+            gCarSky = gSkyLight[part.vehicle];
             bind(part.picture < 0 ? 0 : gTextures.ids[part.picture]);
             colour(part.colour[0], part.colour[1], part.colour[2]);
             glow(part.glow, part.warm);
+            material(part.material);
             glPushMatrix();
             glMultMatrixf(part.model);
             const MeshRange range{part.first, part.count};
@@ -1122,7 +1151,9 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
         if (gMesh.buffer != 0)
             glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
+    gCarSky = 1.0f;
     glow(0.0f);
+    material(Materials::Plain);
     glBindTexture(GL_TEXTURE_2D, 0);
     glPopClientAttrib();
     glPopAttrib();

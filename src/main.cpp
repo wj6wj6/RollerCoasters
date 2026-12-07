@@ -381,6 +381,8 @@ int main(int argc, char **argv)
 
     TrainWindow tw;
     tw.automated = automated;
+    if (automated)
+        tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
     if (!tw.open(error))
     {
         if (automated)
@@ -406,9 +408,9 @@ int main(int argc, char **argv)
     else if (options.menu != AppControl::Menu::None)
     {
         static const GameMenu::Screen kScreens[] = {
-            GameMenu::Screen::None,   GameMenu::Screen::Pause,   GameMenu::Screen::Ride,
-            GameMenu::Screen::Camera, GameMenu::Screen::Track,   GameMenu::Screen::Lighting,
-            GameMenu::Screen::World,  GameMenu::Screen::Controls};
+            GameMenu::Screen::None,   GameMenu::Screen::Pause,    GameMenu::Screen::Ride,
+            GameMenu::Screen::Camera, GameMenu::Screen::Track,    GameMenu::Screen::Lighting,
+            GameMenu::Screen::World,  GameMenu::Screen::Controls, GameMenu::Screen::Materials};
         tw.menu.show(tw, GameMenu::Screen::None); // riding: Back leads to the game menu
         tw.menu.show(tw, kScreens[static_cast<int>(options.menu)]);
     }
