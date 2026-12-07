@@ -91,9 +91,10 @@ extern const char *const kWetFragment;
 // shader turns the quad over, so the picture is the right way up); under
 // the water (step 8d) the shaft map, the shafts, their blur, the fog and
 // the specks and bubbles; the bloom's bright part and blur, the night
-// glow's copy and the god rays (step 9a). Every full screen pass but the last has the same
-// vertex shader (seaQuad.vert): a stage declares only the uniforms and
-// samplers it names.
+// glow's copy and the god rays (step 9a); the SSAO, its multiply into the
+// scene and the wet ground (step 9b). Every full screen pass but the last
+// has the same vertex shader (seaQuad.vert): a stage declares only the
+// uniforms and samplers it names.
 enum class Program
 {
     Sky,
@@ -109,7 +110,11 @@ enum class Program
     Bright,
     Blur,
     Murk,
-    Rays
+    Rays,
+    // step 9b: full screen passes
+    Ssao,
+    AoApply,
+    Wet
 };
 
 // A uniform, as it lies in the block: its GLSL type, name, how many (1

@@ -38,10 +38,11 @@ using namespace VulkanResources;
 bool VulkanSea::startUnderwater(std::string &error)
 {
     // two sets a frame for the shaft map (near and far depths), the blur
-    // (across and down) and the particles (the specks and the bubbles)
+    // (across and down; two more for the ambient occlusion's, step 9b) and
+    // the particles (the specks and the bubbles)
     if (!makeProgram(m_shaftMap, SeaGlsl::Program::ShaftMap, 2, error) ||
         !makeProgram(m_shafts, SeaGlsl::Program::Shafts, 1, error) ||
-        !makeProgram(m_shaftBlur, SeaGlsl::Program::ShaftBlur, 2, error) ||
+        !makeProgram(m_shaftBlur, SeaGlsl::Program::ShaftBlur, 4, error) ||
         !makeProgram(m_fog, SeaGlsl::Program::Underwater, 1, error) ||
         !makeProgram(m_particles, SeaGlsl::Program::Particles, 2, error))
         return false;
@@ -76,7 +77,7 @@ bool VulkanSea::startUnderwater(std::string &error)
     points.attributes = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}};
     points.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
     points.depthWrite = false;
-    points.additive = true;
+    points.blend = PipelineSetup::Blend::Add;
     if (!makePipeline(m_particles, points, kHdrFormat, m_depthFormat, true, error))
         return false;
 
@@ -228,6 +229,46 @@ void VulkanSea::recordParticles(VkCommandBuffer commands, int frame)
         vkCmdDraw(commands, count, 1, copy == 0 ? 0 : specks, 0);
     }
     m_particlesDrawn = static_cast<int>(specks + m_bubbles);
+}
+
+void VulkanSea::drawParticlesOver(VkCommandBuffer commands, int frame)
+{
+    // the scene's colour as the occlusion's multiply left it (its writes
+    // finish before these points blend in); its depth was made something
+    // to test against again after the SSAO read it
+    imageBarrier(
+        commands, m_scene.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = m_scene.colour.view;
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingAttachmentInfo depth = colour;
+    depth.imageView = m_scene.depth.view;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea = {{0, 0}, m_scene.extent};
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &colour;
+    rendering.pDepthAttachment = &depth;
+    vkCmdBeginRendering(commands, &rendering);
+    const VkViewport viewport{0.0f,
+                              0.0f,
+                              static_cast<float>(m_scene.extent.width),
+                              static_cast<float>(m_scene.extent.height),
+                              0.0f,
+                              1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, m_scene.extent};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    recordParticles(commands, frame);
+    vkCmdEndRendering(commands);
 }
 
 void VulkanSea::quadPass(VkCommandBuffer commands, int frame, Program &program, int copy,

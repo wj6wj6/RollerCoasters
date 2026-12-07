@@ -82,6 +82,16 @@
                   the scene's depth; the last pass adds both. Each a full
                   screen pass with OpenGL's shader, read by the next.
 
+                  Step 9b, right after the scene (OpenGL's applySSAO and
+                  applyWetGround; VulkanSeaPost.cpp): with SSAO on, how much
+                  of the sky each pixel sees, from the scene's depth, at
+                  half size, blurred keeping edges and multiplied into the
+                  scene; while the ground is wet, the scene copied, then the
+                  rain's film and puddles mirrored over it. And as OpenGL's
+                  renderAdvancedFrame, the pictures are drawn whenever Water,
+                  Bloom or SSAO is on: with Water off there is no
+                  reflection, no sea and nothing under it.
+
 *************************************************************************/
 #pragma once
 
@@ -158,14 +168,22 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_drawers = drawers;
     }
-    // World > Water (with Lighting on: the sun lights the pictures).
+    // World > Water: the sea, its reflection and what is under it.
     void setOn(bool on)
     {
         m_on = on;
     }
+    // Draws the frame (into its HDR pictures, then the last pass): with
+    // Lighting on (the sun lights the pictures) and Water, Bloom or SSAO
+    // on, as OpenGL's renderAdvancedFrame (step 9b; before it, Water only).
     bool on() const
     {
-        return m_on && started() && m_sun && m_sun->on();
+        return (m_on || m_bloomOn || m_ssaoOn) && started() && m_sun && m_sun->on();
+    }
+    // ... and with the sea in it.
+    bool water() const
+    {
+        return m_on && on();
     }
     bool started() const
     {
@@ -194,6 +212,15 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool bloom() const
     {
         return m_bloomOn;
+    }
+    // Lighting > SSAO: the ambient occlusion (step 9b).
+    void setSsao(bool on)
+    {
+        m_ssaoOn = on;
+    }
+    bool ssao() const
+    {
+        return m_ssaoOn;
     }
     VulkanWaves &waves()
     {
@@ -261,6 +288,18 @@ class VulkanSea : public VulkanRenderer::Overlay
     int murkPasses() const
     {
         return m_murkPasses;
+    }
+    // Step 9b, the last prepare()'s full screen passes for the ambient
+    // occlusion (its picture, the blur's two and the multiply: 4; 0 with
+    // SSAO off), and whether the wet ground was drawn over the scene (the
+    // sun's frame wet, the camera above the water).
+    int aoPasses() const
+    {
+        return m_aoPasses;
+    }
+    bool wetDrawn() const
+    {
+        return m_wetDrawn;
     }
     VkFormat depthFormat() const
     {
@@ -367,6 +406,9 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool makeUnderwaterPictures(VkExtent2D half, std::string &error);
     void fillUnderwater(int frame);
     void recordParticles(VkCommandBuffer commands, int frame);
+    // ... in a rendering of their own into the scene (colour and depth as
+    // they are): with SSAO on they come after it (step 9b)
+    void drawParticlesOver(VkCommandBuffer commands, int frame);
     void drawUnderwater(VkCommandBuffer commands, int frame);
     // One full screen pass into `target` (its whole picture: what was there
     // is not kept), with a program's set `copy`, then made readable; counted
@@ -385,6 +427,14 @@ class VulkanSea : public VulkanRenderer::Overlay
     // Cleared to black and left readable: a picture made anew that the last
     // pass or the sea may read before anything is drawn into it.
     void clearPicture(VkCommandBuffer commands, Picture &target);
+    // Step 9b, right after the scene: the ambient occlusion, then the wet
+    // ground (each only when wanted).
+    void drawAmbientOcclusion(VkCommandBuffer commands, int frame);
+    void drawWetGround(VkCommandBuffer commands, int frame);
+    // One full screen pass blended over the scene's colour as it is (its
+    // pipeline's Blend), the scene left to be drawn into; counted in
+    // `passes`.
+    void overScene(VkCommandBuffer commands, int frame, Program &program, int &passes);
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -420,6 +470,14 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_murkWanted = false;
     int m_bloomPasses = 0, m_murkPasses = 0;
     bool m_godRaysDrawn = false;
+    // right after the scene (step 9b): the SSAO (into m_bloom, blurred
+    // through m_bloomAcross with the shafts' blur, sets 2 and 3), its
+    // multiply into the scene, and the wet ground over it
+    Program m_ssao, m_aoApply, m_wet;
+    bool m_ssaoOn = true;
+    bool m_wetWanted = false; // this frame's
+    int m_aoPasses = 0;
+    bool m_wetDrawn = false;
     VkBuffer m_quad = VK_NULL_HANDLE; // the full screen quad (two triangles)
     VkDeviceMemory m_quadMemory = VK_NULL_HANDLE;
     // The sea's two meshes: the grid of quads (the Gerstner waves) and the

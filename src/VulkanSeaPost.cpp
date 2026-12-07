@@ -25,6 +25,24 @@
                   one drew: a barrier between each (quadPass). The last
                   pass, into the window, adds the bloom and the rays.
 
+                  Step 9b, right after the scene, as OpenGL's applySSAO()
+                  and applyWetGround():
+
+                    the ambient     from the scene's depth (read, then
+                    occlusion       tested against again: a barrier each
+                                    way), how much of the sky each pixel
+                                    sees, at half size in the bloom's
+                                    picture (free until the bloom); blurred
+                                    with the shafts' blur, which keeps
+                                    edges; then multiplied into the scene
+                                    (a pipeline that blends: Multiply)
+                    the wet ground  the scene copied (the reflections read
+                                    it), then the rain's film and puddles
+                                    laid over it by their alpha (Over),
+                                    where the scene's alpha (sun.frag: how
+                                    open each surface is to the sky) lets
+                                    the rain reach
+
 *************************************************************************/
 #include "VulkanSea.h"
 
@@ -50,9 +68,19 @@ bool VulkanSea::startPost(std::string &error)
     if (!makeProgram(m_bright, SeaGlsl::Program::Bright, 1, error) ||
         !makeProgram(m_blur, SeaGlsl::Program::Blur, kBlurSets, error) ||
         !makeProgram(m_murkCopy, SeaGlsl::Program::Murk, 1, error) ||
-        !makeProgram(m_godRays, SeaGlsl::Program::Rays, 1, error))
+        !makeProgram(m_godRays, SeaGlsl::Program::Rays, 1, error) ||
+        !makeProgram(m_ssao, SeaGlsl::Program::Ssao, 1, error) ||
+        !makeProgram(m_aoApply, SeaGlsl::Program::AoApply, 1, error) ||
+        !makeProgram(m_wet, SeaGlsl::Program::Wet, 1, error))
         return false;
     const VkFormat none = VK_FORMAT_UNDEFINED;
+    // (step 9b: the multiply into the scene and the wet ground blend)
+    PipelineSetup multiply = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert),
+                                       SpirV::aoApplyFrag, sizeof(SpirV::aoApplyFrag));
+    multiply.blend = PipelineSetup::Blend::Multiply;
+    PipelineSetup over = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::wetFrag,
+                                   sizeof(SpirV::wetFrag));
+    over.blend = PipelineSetup::Blend::Over;
     return makePipeline(m_bright,
                         quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::brightFrag,
                                   sizeof(SpirV::brightFrag)),
@@ -68,7 +96,13 @@ bool VulkanSea::startPost(std::string &error)
            makePipeline(m_godRays,
                         quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::raysFrag,
                                   sizeof(SpirV::raysFrag)),
-                        kHdrFormat, none, false, error);
+                        kHdrFormat, none, false, error) &&
+           makePipeline(m_ssao,
+                        quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::ssaoFrag,
+                                  sizeof(SpirV::ssaoFrag)),
+                        kHdrFormat, none, false, error) &&
+           makePipeline(m_aoApply, multiply, kHdrFormat, none, false, error) &&
+           makePipeline(m_wet, over, kHdrFormat, none, false, error);
 }
 
 // The bloom's two pictures at half the window's size, the glow's two at a
@@ -88,14 +122,19 @@ bool VulkanSea::makePostPictures(VkExtent2D half, VkExtent2D quarter, std::strin
 
 //************************************************************************
 //
-// * The numbers, each frame (copyScene's and finish()'s)
+// * The numbers, each frame (copyScene's, finish()'s, applySSAO's and
+//   applyWetGround's)
 //========================================================================
 void VulkanSea::fillPost(int frame)
 {
     const SkyState &sky = m_sun->plan().sky;
     const int width = static_cast<int>(m_scene.extent.width);
     const int height = static_cast<int>(m_scene.extent.height);
-    m_murkWanted = SeaPlan::murkWanted(sky, m_underwater);
+    // (the glow only for the sea to read: with Water on)
+    m_murkWanted = m_on && SeaPlan::murkWanted(sky, m_underwater);
+    const LightingFrame &weather = m_sun->frame();
+    m_wetWanted =
+        SeaPlan::wetWanted(weather.wetness, m_underwater, SeaPlan::orthographic(m_projection));
     m_rayPlan = m_bloomOn ? SeaPlan::godRays(sky, m_projection, m_view, m_underwater, width, height)
                           : SeaPlan::GodRays();
     const auto set = [frame](Program &program, int copy) {
@@ -119,12 +158,12 @@ void VulkanSea::fillPost(int frame)
     for (int i = 0; i < SeaPlan::kMurkBlurs; ++i)
         blur(SeaPlan::kBloomBlurs + i, SeaPlan::kMurkRadii[i], m_murk.extent);
     {
-        float invProjection[16], worldY[4];
-        if (!invert(m_projection, invProjection))
-            identity(invProjection);
+        float inverse[16], worldY[4];
+        if (!invert(m_projection, inverse))
+            identity(inverse);
         SeaPlan::worldHeightRow(m_view, worldY);
         const Block b{m_murkCopy.port, set(m_murkCopy, 0), m_uniformError};
-        b.floats("uInvProj", invProjection, 16);
+        b.floats("uInvProj", inverse, 16);
         b.floats("uWorldY", worldY, 4);
         b.number("uWaterLevel", m_waterLevel);
         b.floats("uTexel", texel, 2);
@@ -133,6 +172,59 @@ void VulkanSea::fillPost(int frame)
         const Block b{m_godRays.port, set(m_godRays, 0), m_uniformError};
         b.floats("uSunUV", m_rayPlan.sunUv, 2);
         b.number("uAspect", m_rayPlan.aspect);
+    }
+    float invProjection[16], invView[16];
+    if (!invert(m_projection, invProjection))
+        identity(invProjection);
+    if (!invert(m_view, invView))
+        identity(invView);
+    {
+        // (its texel: two of the window's, about the half size picture's)
+        const float twice[2] = {2.0f * texel[0], 2.0f * texel[1]};
+        const Block b{m_ssao.port, set(m_ssao, 0), m_uniformError};
+        b.floats("uProj", m_projection, 16);
+        b.floats("uInvProj", invProjection, 16);
+        b.floats("uTexel", twice, 2);
+        b.number("uRadius", SeaPlan::kSsaoRadius);
+    }
+    for (int copy = 2; copy < 4; ++copy) // the occlusion's blur: across, then down
+    {
+        const float across = SeaPlan::kAoBlurRadius / static_cast<float>(m_bloom.extent.width);
+        const float down = SeaPlan::kAoBlurRadius / static_cast<float>(m_bloom.extent.height);
+        const float step[2] = {copy == 2 ? across : 0.0f, copy == 2 ? 0.0f : down};
+        const Block b{m_shaftBlur.port, set(m_shaftBlur, copy), m_uniformError};
+        b.floats("uInvProj", invProjection, 16);
+        b.floats("uStep", step, 2);
+    }
+    {
+        const float half[2] = {1.0f / static_cast<float>(m_bloom.extent.width),
+                               1.0f / static_cast<float>(m_bloom.extent.height)};
+        const Block b{m_aoApply.port, set(m_aoApply, 0), m_uniformError};
+        b.floats("uTexel", half, 2);
+        b.number("uStrength", SeaPlan::kAoStrength);
+    }
+    {
+        float sunColour[3];
+        SeaPlan::sunColour(sky, sunColour);
+        const Block b{m_wet.port, set(m_wet, 0), m_uniformError};
+        b.floats("uProj", m_projection, 16);
+        b.floats("uInvProj", invProjection, 16);
+        b.floats("uInvView", invView, 16);
+        b.floats("uTexel", texel, 2);
+        b.number("uWetness", weather.wetness);
+        b.number("uRain", weather.rain);
+        b.number("uTime", m_time);
+        b.number("uWaterLevel", m_waterLevel);
+        b.floats("uZenith", sky.zenith, 3);
+        b.floats("uHorizon", sky.horizon, 3);
+        b.floats("uSunDir", sky.sunDir, 3);
+        b.floats("uMoonDir", sky.moonDir, 3);
+        b.floats("uSunColor", sunColour, 3);
+        b.number("uDay", sky.day);
+        b.number("uDusk", sky.dusk);
+        b.number("uOvercast", sky.overcast);
+        b.floats("uLightDir", sky.lightDir, 3);
+        b.floats("uLightColor", sky.lightColor, 3);
     }
     // the last pass adds them (no colour: no rays)
     const Block b{m_tonemap.port, m_tonemap.sets[static_cast<size_t>(frame)].mapped,
@@ -206,4 +298,91 @@ void VulkanSea::drawBloom(VkCommandBuffer commands, int frame)
         quadPass(commands, frame, m_godRays, 0, m_rays, rays);
         m_godRaysDrawn = rays > 0;
     }
+}
+
+//************************************************************************
+//
+// * Right after the scene (step 9b)
+//========================================================================
+void VulkanSea::overScene(VkCommandBuffer commands, int frame, Program &program, int &passes)
+{
+    // blended with what the scene's colour holds: the writes before (the
+    // drawers', or the last pass over it) finish first
+    imageBarrier(
+        commands, m_scene.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = m_scene.colour.view;
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; // (kept: blended with)
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea = {{0, 0}, m_scene.extent};
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &colour;
+    vkCmdBeginRendering(commands, &rendering);
+    const VkViewport viewport{0.0f,
+                              0.0f,
+                              static_cast<float>(m_scene.extent.width),
+                              static_cast<float>(m_scene.extent.height),
+                              0.0f,
+                              1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, m_scene.extent};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, program.pipeline);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, program.layout, 0, 1,
+                            &program.sets[static_cast<size_t>(frame * program.copies)].set, 0,
+                            nullptr);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &m_quad, &offset);
+    vkCmdDraw(commands, 6, 1, 0, 0);
+    vkCmdEndRendering(commands);
+    ++passes;
+}
+
+// OpenGL's applySSAO(): the occlusion at half size into the bloom's
+// picture, blurred across and down by the scene's depth, multiplied into
+// the scene.
+void VulkanSea::drawAmbientOcclusion(VkCommandBuffer commands, int frame)
+{
+    if (!m_ssaoOn)
+        return;
+    const VkPipelineStageFlags2 tests =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    // the scene's depth from being tested against to being read ...
+    imageBarrier(commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, tests,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
+    quadPass(commands, frame, m_ssao, 0, m_bloom, m_aoPasses);
+    quadPass(commands, frame, m_shaftBlur, 2, m_bloomAcross, m_aoPasses);
+    quadPass(commands, frame, m_shaftBlur, 3, m_bloom, m_aoPasses);
+    // ... and back (the sea, the particles and the copies use it so), once
+    // the blur has read it
+    imageBarrier(commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 0, tests,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
+    overScene(commands, frame, m_aoApply, m_aoPasses);
+}
+
+// OpenGL's applyWetGround(): the scene copied (the reflections read the
+// copy), then the wet film over the scene.
+void VulkanSea::drawWetGround(VkCommandBuffer commands, int frame)
+{
+    if (!m_wetWanted)
+        return;
+    copyScene(commands);
+    int passes = 0;
+    overScene(commands, frame, m_wet, passes);
+    m_wetDrawn = passes > 0;
 }

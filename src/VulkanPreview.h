@@ -52,11 +52,17 @@
                   sea and the rain's drops (K, or Rain) stir its grid
                   (WaterWaves::Stir, as TrainView::stirWater).
 
+                  Step 9: the bloom and the god rays (O, or Bloom), the
+                  ambient occlusion (A, or SSAO), and the rain's wet
+                  ground; the sea's pictures are drawn whenever Water,
+                  Bloom or SSAO is on, as OpenGL's.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
                   T the camera; R the ride; L the lighting; P the time; W
-                  the water; N the waves; B a stone; K the rain. Esc goes
+                  the water; N the waves; B a stone; K the rain; O the
+                  bloom; A the SSAO. Esc goes
                   back to OpenGL (in the same run); closing the window ends
                   the program.
 
@@ -168,6 +174,9 @@ struct Result
     int bloomPasses = 0;          // step 9a: the bloom's full screen passes, last frame
     bool godRays = false;         // ... the god rays drawn
     int murkPasses = 0;           // ... the night glow's passes (night only)
+    bool postDrawn = false;       // step 9b: the sea's pictures were drawn (Water, Bloom or SSAO)
+    int aoPasses = 0;             // ... the ambient occlusion's full screen passes, last frame
+    bool wetDrawn = false;        // ... the wet ground drawn over the scene
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;
