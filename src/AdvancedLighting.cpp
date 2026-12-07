@@ -311,7 +311,10 @@ void main()
         float causticWeight = upWeight * skyOpen * submerge * uDaylight;
         vec3 caustic = vec3(1.0);
         // (the blur in shadow counted too: past 1.4 it is 1 anyway, and the
-        // shadowed faces just short of the cut-off summed every wave for it)
+        // shadowed faces just short of the cut-off summed every wave for it.
+        // causticsRgb() also fades the net with it, as if farther off: in
+        // full shadow near the camera to about two thirds, which keeps its
+        // lines faint in the light the water scatters into the shadow, below)
         float blurred = soften + (1.0 - shadow) * 0.25;
         if (causticWeight > 0.001 && blurred < 1.4 && dot(n, lightVec) > 0.0) {
             caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, blurred),

@@ -110,9 +110,26 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
                         hess);
 }
 
-float waveHash(float i, float s)
+// Wave i's k-th number (k 1 to 5), 0 to 1: fract(i * a + k * 0.618), the
+// step a irrational and different for each k (the fractional parts of the
+// square roots of 2, 3, 5, 7 and 11), so the numbers spread evenly over the
+// twenty waves and no two of a wave's numbers keep step. (not
+// fract(sin(x) * 43758.5): each wave's frequency builds on the last, so its
+// numbers must come out the same to the last bit on every driver, and that
+// carries the last bits of x and of sin(x) up 43758 times: where one driver
+// fused i * 12.9898 + s * 78.233 into one fma and another did not, the
+// shorter waves could soon run out of step. Nor Dave Hoskins' hash, as
+// opticsHash12: its products reach 10^4 before the last fract(), and with
+// it Mesa's OpenGL and Vulkan drew 3 in 100 pixels of the sea differently.
+// Here a last bit stays a last bit.)
+float waveHash(float i, float k)
 {
-    return fract(sin(i * 12.9898 + s * 78.233) * 43758.5453);
+    float a = k < 1.5   ? 0.4142136
+              : k < 2.5 ? 0.7320508
+              : k < 3.5 ? 0.2360680
+              : k < 4.5 ? 0.6457513
+                        : 0.3166248;
+    return fract(i * a + k * 0.6180340);
 }
 
 // The shorter waves on the open sea, on top of the swells: twenty of them,
