@@ -236,8 +236,12 @@ function Test-Consistency {
     }
     $spirv = if (Test-Path -LiteralPath $ShaderHeader) { Get-Content -LiteralPath $ShaderHeader -Raw } else { '' }
     foreach ($source in Get-ShaderSources) {
-        if (!$spirv.Contains("// $($source.Name) sha256 $(Get-ShaderHash $source)")) {
-            $problems.Add("src/shaders/$($source.Name) changed since $ShaderHeader was made; run pwsh -File scripts/check.ps1 -Stage shaders")
+        $hash = Get-ShaderHash $source
+        $notes = @('') + @($ShaderVariants[$source.Name] | Where-Object { $_ } | ForEach-Object { " -D$($_.Define)" })
+        foreach ($note in $notes) {
+            if (!$spirv.Contains("// $($source.Name)$note sha256 $hash")) {
+                $problems.Add("src/shaders/$($source.Name)$note changed since $ShaderHeader was made; run pwsh -File scripts/check.ps1 -Stage shaders")
+            }
         }
     }
     if ($problems.Count) { throw "Repository consistency:`n  " + ($problems -join "`n  ") }
