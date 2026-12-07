@@ -50,7 +50,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
-repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、`.githooks/` 的 hooks 與 `*.sh` 腳本在 git 裡是可執行檔（`git ls-files -s` 的 mode `100755`；Linux、macOS 的 git 會略過不可執行的 hook，Windows 上新增的檔案卻是 `100644`，修正用 `git update-index --chmod=+x <檔案>`）、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -76,6 +76,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 git config core.hooksPath .githooks
 ```
 
+hooks 在 git 裡必須是可執行檔（mode `100755`），否則 Linux、macOS 的 git 只印出「hook was ignored」的提示就略過；`quick` 會檢查這一點。
 pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 在 Windows 執行完整 Debug 檢查，在 Linux 執行 `tests/linux/check.sh`（有 MinGW 才含 `win32`），其他系統只跑 `quick`。
 hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查、不修改檔案。CI 的分工與觸發條件見 [operations.md](operations.md#ci)。
 
@@ -118,7 +119,8 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `TrackInsertCheck`：新增控制點（`src/TrackInsert.*`）後軌道仍經過點擊處、新點插在前後兩點之間並內插傾斜、列車留在原位、螢幕上找得到滑鼠下的軌道位置。
 - `TrackHistoryCheck`：上一步／下一步（`src/TrackHistory.*`）回到當時的軌道與選取、下一步能前進、新修改清掉下一步、點數不變時列車留在原位、只保留最近的步數。
 - `TrackSpacingCheck`：弧長表讓枕木等距，控制點分佈很不平均時，以獨立的細分弧長量測誤差仍在 2% 以內；快取的軌道網格（`TrackMesh`）每根枕木六個面、每根枕木上兩組鐵墊板加道釘、24 條鐵軌 strip（每根鐵軌斷面 12 個面）長度相同、第一條從左軌軌頭頂面的左緣開始，枕木中心落在軌道上、法線為單位長，軌道不變時不重算，移動控制點、改樣條或加點時重算。
-- `BlockMeshCheck`：方塊世界的分塊 mesh（`src/BlockMesh.*`）不需 OpenGL：每個頂點 44 bytes，依材質順序排、每個非空材質一段並帶它的材質名稱，位置、材質座標與光照資料原樣保留，法線與顏色轉成 byte 後讀回的誤差在半格內（軸向法線完全相同），記住最後一個頂點，空的 mesh 什麼都不畫。
+- `BlockMeshCheck`：方塊世界的分塊 mesh（`src/BlockMesh.*`）不需 OpenGL：每個頂點 44 bytes，依材質順序排、每個非空材質一段並帶它的材質名稱與特殊材質標記（同一張貼圖、標記不同時分成兩段畫），位置、材質座標與光照資料原樣保留，法線與顏色轉成 byte 後讀回的誤差在半格內（軸向法線完全相同），記住最後一個頂點，空的 mesh 什麼都不畫。
+- `MaterialsCheck`：特殊材質（`src/Materials.*`）不需 OpenGL：材質標記與遮罩編碼後讀回相同，預設值合理（金屬的 metallic 為 1、寶石低粗糙度、只有岩漿發光），uniform 陣列的順序與 F0 = 0.16 r²，`data/materials.txt` 存了再讀回相同，看不懂的行、未知的名稱與超出範圍的數字略過（保留原值），`Reset` 回預設，檔案寫入與讀回。
 - `RenderCacheCheck`：繪製快取（`src/AdvancedLighting.*`、`src/TrainModel.*`）不需 OpenGL：遠處粗陰影中心對齊粗格點與遲滯範圍（不因跨格邊來回重畫）、光源方向／靜態場景鍵／投射範圍改變或失效時重畫，列車只在從光看去超出細圖核心時才畫進粗圖；列車各節車廂位置與彎道資料在同幀多個 pass 重用，列車前進、換樣條或移動控制點時重算，`vehiclePositions()` 與快取的車廂位置相同。
 - `OceanRideClearanceCheck`：三種 spline 下海底的方塊與植物不碰到列車，以正式 `CTrack` 取樣，與挖空景物的程式互相獨立。
 - `TexturePackCheck`：zip 的三種 DEFLATE 區塊解碼與截斷資料、PNG 解碼與取動畫第一格、zip 與資料夾材質包的開啟、替代與染色、不是材質包的資料夾被拒絕、依名稱列出材質包。
@@ -128,7 +130,21 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `FoldersCheck`：遊戲內軌道清單用的資料夾工具（`src/Folders.*`）以真實暫存資料夾驗證：只列出指定副檔名（不分大小寫）的檔案並依名稱排序、Windows 不能用的檔名（空白、`\ / : * ? " < > |`、結尾的點或空白、CON／NUL／COM1 等裝置名稱）被拒絕、補 `.txt` 時名稱裡的點不算副檔名、`exists()` 與 `make()`；拖進視窗時的 `copyInto()`：複製檔案與整個資料夾、從資料夾本身拖來或內容相同時不再複製、同名不同內容時取名 `loop (2).txt` 且原檔不變、不存在的檔案回報原因。
 - `VulkanProbeCheck`：Vulkan 搬遷步驟 0（`src/VulkanProbe.*`）的選卡：能畫圖且 Vulkan 1.3 以上的卡才算，獨顯優先於內顯、再優先於 CPU 繪製，同類比記憶體、再同取先列出的，只有舊卡時不選；有 Vulkan loader 時真的建立 instance、列出至少一張卡並選到能用的卡。Linux 以 `--require-loader` 執行（CI 裝 lavapipe），找不到 loader 就失敗；Windows 的 runner 沒有 loader 時只檢查選卡。
 - `VulkanPreviewCheck`：Vulkan 搬遷步驟 2、3：真的開 Vulkan 預覽視窗（`src/VulkanPreview.*`、`src/VulkanRenderer.*`）畫 40 幀、中途把視窗縮小，要求每幀都呈現、swapchain 重建且尺寸跟上、validation layer 沒有錯誤，預設 2 幀在跑；再以 1 與 3 幀在跑、CPU 每幀忙 2 ms、GPU 約 2 ms、關 vsync 各畫 24 幀，每幀都呈現；有 layer 時（含 synchronization validation）全部 0 錯誤；`--require-timestamps`（`tests/linux` 一律帶）要求量到 GPU 時間；每幀都畫設定畫面（`VulkanGui` 的頂點數）並讀回第 5 幀（`--save <file.ppm>` 存下來看）；以及 G 的清除次數：模擬一次清除 6 µs、讀回的是兩幀前的時間，從 0 調到 4 ms 要停在約 666 次、不能衝過頭；以及標題時鐘的格式。最後的 swapchain 與視窗的實際大小相同（視窗管理員可能不讓視窗縮小，例如 2 倍縮放的螢幕上視窗一開始就被塞滿螢幕）。Linux CI 以 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON` 設定 `tests/linux`，測試帶 `--require-validation`，沒裝 layer 就失敗（lavapipe，CI 裝 `vulkan-validationlayers`）；本機沒開這個選項時有 layer 就用、沒有就只看其他項目，沒有 Vulkan 顯卡的電腦（Windows 的 runner）跳過。
+  步驟 5 起多一段：預覽建好島後以 3 幀在跑畫 12 幀（不顯示介面），要有分塊畫出、讀回的畫面下半部至少八分之一是島、validation 0 錯誤；`--save-island <file.ppm>` 寫出那一幀。
+  步驟 6 起：島那段也要畫了軌道與列車；再多一段關掉島、從跟車鏡頭畫 Grand Tour 12 幀，draw call 要等於 2 + 列車部件數、讀回畫面中下方有軌道、validation 0 錯誤；`--save-ride <file.ppm>` 存下那一幀。
+  步驟 8a 起：島那段預設開太陽與海（`VulkanSea`），定在中午、時間不走（快的顯示卡在清晨就建好島，那時海是粉紅色），軌道與列車在反射與場景各畫一次，要求海畫了、讀回的畫面下半部有 1/4 以上是海、1/32 以上是島；那段也在第 6 幀後把視窗縮小，海的圖要重建（swapchain 做了 2 次以上、海照樣畫）。
+  步驟 8b 起：另外不建島，Height Map 與 Wave Equation（第一幀丟一顆石頭）各畫 12 幀、3 幀在跑，要求海畫的是那一種、波動方程式有走步、validation 0 錯誤。
+  步驟 8c 起：島的那一段也建海床，要求海床畫進海的圖、海中生物畫了 1000 個以上方塊（一個 instanced draw）。
 - `GuiParityCheck`：Vulkan 搬遷步驟 4：同一個介面畫面（面板、文字、按鈕、停用按鈕、開關、滑桿、清單、文字框、圖示、格子、半透明色塊）分別用 OpenGL（`Ui/GuiGl`，`glReadPixels`）與 Vulkan（`VulkanGui`，`VulkanRenderer::captureNext()`）畫在同一個顏色上，逐像素比對，任何顏色差超過 2 就失敗；也檢查每個 quad 6 個頂點、頂點 20 bytes、投影矩陣把視窗四角放到 OpenGL 的四角，有 validation layer 時 0 錯誤（CI 另帶 `--require-validation`，沒有 layer 就失敗）。`tests/linux` 帶 `--require`（llvmpipe 與 lavapipe），沒有 Vulkan 顯卡或視窗的電腦跳過；`--save <prefix>` 寫出兩張 PPM。
+- `TerrainParityCheck`：Vulkan 搬遷步驟 5：平坦的小島（`LandWorld::takePacked`）從固定相機畫三次：OpenGL 固定管線燈光、OpenGL 的方塊 shader（`BlockMesh::useShader`）、Vulkan（`VulkanTerrain`）。前兩張逐像素比（差超過 2 的像素不能多於 0.1%，實際 0），OpenGL 與 Vulkan 容許 0.5%（遠處草的透明邊），也檢查 `fixedLights()` 讀到的燈光等於 `basicLights()`、島佔滿畫面下方、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦跳過；`--save <prefix>` 寫出三張 PPM。
+- `RideParityCheck`：Vulkan 搬遷步驟 6：一圈 8 個控制點的小軌道，從列車旁的相機在兩個時刻各畫一次 OpenGL（`TrackRenderer::draw`、`TrainModel::draw`）與 Vulkan（`VulkanRide`），逐像素比，容許 0.5% 的像素差超過 2（實際兩張各 8、3 個像素）；也檢查畫面上真的有軌道與列車、`MatrixMath::rotate` 等於 `glRotatef` 的矩陣、`TrackMesh::triangles()` 蓋到每個 quad 且木頭在前、`TrainModel::parts()` 每個部件都是整數個 quad 且貼圖存在、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦只做資料檢查；`--save <prefix>` 寫出每個時刻的兩張 PPM。
+- `SunParityCheck`：Vulkan 搬遷步驟 7：平坦小島、一圈小軌道與列車，從列車旁的相機在 9:00 與 17:00 各畫一次 OpenGL（`AdvancedLighting`，兩張陰影圖、雨／水／頭燈關掉）與 Vulkan（`VulkanSun`、`VulkanTerrain`、`VulkanRide` 的 Sun pipeline），逐像素比，容許 1% 的像素差超過 2（實際約 20 個像素）；Vulkan 再畫一次不開陰影，有陰影的那張要有 1/50 以上的像素比較暗。
+  - 也檢查 validation 0 錯誤、細圖每幀畫、粗圖兩個時刻各畫一次，不需顯卡的部分檢查 `SunLight::plan()`（細圖中心在 focus、粗圖只在太陽轉動或景物改變時重畫）與 `src/shaders/sun.frag` 裡的 `SkyHorizon.h` GLSL 一字不差（所以從 repo 根目錄跑）。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出每個時刻的兩張 PPM 與不開陰影的那張。
+- `SeaParityCheck`：Vulkan 搬遷步驟 8a：平坦小島、一圈小軌道與列車，從水面上的相機在 9:00 與 17:00 各畫一次 OpenGL（`PostEffects`，Water 開：天空、反射、折射、海面、色調映射）與 Vulkan（`VulkanSea`），逐像素比，容許 1% 的像素差超過 2（實際 160 與 260 個像素，在反射裡的樹葉邊與波紋；OpenGL 與 Vulkan 選到不同廠牌的顯卡時容許 2%，例如雙顯卡筆電上 Vulkan 用 NVIDIA、OpenGL 用 radeonsi）；也檢查 `src/shaders/` 裡六個海的 shader 等於 `SeaGlsl::port()` 現在的輸出（改了 `SeaGlsl` 的 GLSL 就帶 `--write-shaders` 重寫，再跑 `-Stage shaders`）、`sun.frag` 裡的焦散 GLSL 與 `UnderwaterOptics.h` 一致、`port()` 排的 uniform offset 等於另外照 std140 算的（不需要顯卡）、`VulkanSea` 寫的每個 uniform 名稱都在 block 裡且個數對、validation 0 錯誤。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出 PPM。
+  步驟 8b 起多兩張圖：9:00 的 Height Map，與從 9:00 前一秒跑 16 幀、第一幀丟兩顆石頭的 Wave Equation（OpenGL 與 Vulkan 畫同樣的幀）；另把兩邊波動方程式的網格讀回來逐格比（compute shader 與 OpenGL 的 fragment shader 要算出同樣的高度，容許 10⁻⁴ 加最高浪的 10⁻⁴），也要求高度圖與網格都做出來了。
+  步驟 8c 起兩邊都畫海床與海中生物（OpenGL 用 `OceanWorld::draw()`，Vulkan 用第二個 `VulkanTerrain` 與 `VulkanSeaLife`），多一張 11:00 從海面往下看魚群的圖。
+  步驟 9a 起兩邊都開 Bloom（泛光與 god rays），多一張 22:00 往下看魚群的圖（夜裡海面下的微光 `uMurk`）；`bright.frag`、`blur.frag`、`murk.frag`、`rays.frag` 也要等於 `port()` 的輸出、共用 `seaQuad.vert`；要求每張都畫了泛光的 7 個 pass、17:00 有 god rays、水下沒有、微光只在夜裡做；最後再畫一幀關掉 Bloom 的，要求沒有泛光與 god rays 的 pass。
+  步驟 9b 起兩邊都開 SSAO，池塘那張淋濕（濕地面），多第 9 張 Water 關的圖（只為泛光與 SSAO 畫 HDR）；`ssao.frag`、`aoApply.frag`、`wet.frag` 也要等於 `port()` 的輸出；要求每張都畫了 SSAO 的 4 個 pass、濕地面只在雨裡、Water 關時沒有海；最後再畫一幀水下關掉 SSAO 的，要求沒有 SSAO 的 pass、微粒照畫。雨那張（濕地面的反射斑點，加上 9c 之前只有 OpenGL 有的雨絲）與高度圖那張容許加倍。
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 

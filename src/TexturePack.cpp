@@ -180,6 +180,9 @@ const Source kSources[] = {
     {T::TRAPDOOR, "trapdoor", "spruce_trapdoor|dark_oak_trapdoor|trapdoor", NONE},
     {T::FLOWER_POT, "flower_pot", "flower_pot", NONE},
     {T::DOOR_TOP, "door_top", "oak_door_top|door_wood_upper", NONE},
+    {T::GOLD_BLOCK, "gold_block", "gold_block", NONE},
+    {T::IRON_BLOCK, "iron_block", "iron_block", NONE},
+    {T::DIAMOND_BLOCK, "diamond_block", "diamond_block", NONE},
 };
 static_assert(sizeof(kSources) / sizeof(kSources[0]) == LandTextures::TEXTURE_COUNT,
               "every island texture needs a row");

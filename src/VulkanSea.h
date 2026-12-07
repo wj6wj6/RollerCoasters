@@ -1,0 +1,517 @@
+/************************************************************************
+     File:        VulkanSea.h
+
+     Comment:     Step 8a of the move to Vulkan (docs/adr/0022): the sky
+                  and the sea, drawn as OpenGL's PostEffects draws them
+                  with Water on (renderAdvancedFrame). What it brings is
+                  pictures that one rendering draws and the next reads:
+
+                    HDR             the scene is drawn into a picture of
+                                    16-bit floats, linear light that may
+                                    be brighter than white; the last pass
+                                    tone maps it (ACES) into the window
+                    reflection      the scene once more, mirrored in the
+                                    water (y -> 2 h - y) at half size,
+                                    nothing below the water, for the sea
+                                    to mirror
+                    refraction      the scene's colour and depth copied
+                                    (vkCmdCopyImage) before the sea is
+                                    drawn over it: the sea reads what is
+                                    under it from the copy, as a picture
+                                    cannot be read while drawn into
+                    the sea         a grid of quads round the camera,
+                                    moved by the waves in its vertex
+                                    shader, coloured by OpenGL's own
+                                    fragment shader
+                    barriers        each picture changes from being drawn
+                                    to being read (or copied) and back,
+                                    each change with its barrier; one
+                                    picture serves every frame in flight,
+                                    the barriers keeping their uses apart
+
+                  The sky's, the sea's and the last pass's shaders are
+                  OpenGL's, made over by SeaGlsl::port(); the numbers they
+                  are given come from SeaPlan, as PostEffects' do. So that
+                  the shaders made for OpenGL read these pictures as they
+                  are, the pictures keep OpenGL's rows (the first at the
+                  bottom): the passes into them use OpenGL's clip space
+                  with only the depth made Vulkan's (depthZeroToOne), and
+                  only the last pass, into the window, turns them over.
+
+                  The scene in those pictures is drawn by Drawers
+                  (VulkanTerrain, VulkanRide), lit by the sun (VulkanSun,
+                  whose data has a part for each pass): the sea needs
+                  Lighting on, as OpenGL's does.
+
+                  Use: start() after VulkanSun::start(); setDrawers();
+                  set() each frame after VulkanSun::set(); pass it to
+                  drawFrame() after the sun and in place of the drawers
+                  (it draws them); stop() before the sun stops.
+
+                  Step 8b: the other two kinds of waves (World > Waves),
+                  the height maps and the wave equation, from VulkanWaves;
+                  with them the sea is the finer mesh (SeaPlan::
+                  fineSurface), as OpenGL's. What is under the water (8c)
+                  comes later.
+
+                  Step 8d, with the camera under the water (OpenGL's
+                  drawParticles and applyUnderwater; VulkanSeaUnderwater.cpp):
+                  specks and bubbles drawn as points into the scene; after
+                  the sea the scene copied again; the shaft map (the beams
+                  the waves focus, at eight depths) into two pictures; the
+                  light shafts marched through it at half size, blurred
+                  twice (across, then down: each pass reads the other's
+                  picture); then the fog over the scene with the shafts
+                  added. Each a full screen pass with OpenGL's shader.
+
+                  Step 8e, the water on land (OpenGL's drawSurfaceWater):
+                  after the sea the scene copied again, then the drawers'
+                  ponds, streams and falls drawn with the sea's own shaders
+                  (a second copy of its uniforms, uIsland 1) from the
+                  blocks' packed vertices. The train's splash and the rain
+                  stir the wave equation's grid through addDrop
+                  (WaterWaves::Stir).
+
+                  Step 9a, the passes after the scene (OpenGL's finish()
+                  and the night glow in copyScene(); VulkanSeaPost.cpp):
+                  above the sea at night, a quarter size copy of what lies
+                  under it, blurred twice, for the sea's glow (uMurk);
+                  with Bloom on, the bright part of the finished scene at
+                  half size blurred three times (each blur across, then
+                  down), and the god rays marched towards the sun through
+                  the scene's depth; the last pass adds both. Each a full
+                  screen pass with OpenGL's shader, read by the next.
+
+                  Step 9b, right after the scene (OpenGL's applySSAO and
+                  applyWetGround; VulkanSeaPost.cpp): with SSAO on, how much
+                  of the sky each pixel sees, from the scene's depth, at
+                  half size, blurred keeping edges and multiplied into the
+                  scene; while the ground is wet, the scene copied, then the
+                  rain's film and puddles mirrored over it. And as OpenGL's
+                  renderAdvancedFrame, the pictures are drawn whenever Water,
+                  Bloom or SSAO is on: with Water off there is no
+                  reflection, no sea and nothing under it.
+
+*************************************************************************/
+#pragma once
+
+#include "SeaGlsl.h"
+#include "SeaPlan.h"
+#include "VulkanRenderer.h"
+#include "VulkanResources.h"
+#include "VulkanSun.h"
+#include "VulkanWaves.h"
+
+#include <string>
+#include <vector>
+
+class VulkanSea : public VulkanRenderer::Overlay
+{
+  public:
+    // One of the sea's pictures being drawn: what a drawer needs.
+    struct ScenePass
+    {
+        int pass = VulkanSun::kScenePass; // or kReflectionPass
+        // the frame's first picture the drawers draw in (its counts start
+        // again): the reflection, or the scene when there is none (under
+        // the water)
+        bool first = true;
+        float clip[16];   // world to the picture's clip space: OpenGL's rows, Vulkan's depth
+        float glClip[16]; // the same as OpenGL has it, for Frustum
+        VkExtent2D extent{};
+        VkFormat colorFormat = VK_FORMAT_UNDEFINED; // the pictures' (HDR)
+        VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    };
+    // Something drawn in the sea's pictures (VulkanTerrain, VulkanRide).
+    class Drawer
+    {
+      public:
+        // Inside the rendering into the picture (viewport and scissor are
+        // the drawer's to set): draws itself lit by the sun's data for
+        // pass.pass. Returns the draw calls it made.
+        virtual int recordScene(VkCommandBuffer commands, int frame, const ScenePass &pass) = 0;
+        // Step 8e: water on land (ponds, streams, falls) to draw as the sea
+        // is, after it. The sea copies the scene again only when a drawer
+        // has some.
+        virtual bool hasLandWater() const
+        {
+            return false;
+        }
+        // Inside the rendering into the scene's picture, the sea's land
+        // water pipeline and set bound (viewport and scissor set): binds
+        // its packed vertices (BlockMesh::PackedVertex) and the quads'
+        // indices, and draws the water `glClip` (OpenGL's, for Frustum)
+        // sees. Returns the draw calls it made.
+        virtual int recordLandWater(VkCommandBuffer commands, const float glClip[16])
+        {
+            (void)commands;
+            (void)glClip;
+            return 0;
+        }
+
+      protected:
+        ~Drawer() = default;
+    };
+
+    // The pictures' colour: linear light, brighter than white allowed.
+    static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+    VulkanSea() = default;
+    ~VulkanSea();
+    VulkanSea(const VulkanSea &) = delete;
+    VulkanSea &operator=(const VulkanSea &) = delete;
+
+    // The shaders, the coast's distance field, the samplers, layouts and
+    // pipelines; the pictures are made by the first frame, at its size.
+    bool start(VulkanRenderer &renderer, VulkanSun &sun, std::string &error);
+    void setDrawers(const std::vector<Drawer *> &drawers)
+    {
+        m_drawers = drawers;
+    }
+    // World > Water: the sea, its reflection and what is under it.
+    void setOn(bool on)
+    {
+        m_on = on;
+    }
+    // Draws the frame (into its HDR pictures, then the last pass): with
+    // Lighting on (the sun lights the pictures) and Water, Bloom or SSAO
+    // on, as OpenGL's renderAdvancedFrame (step 9b; before it, Water only).
+    bool on() const
+    {
+        return (m_on || m_bloomOn || m_ssaoOn) && started() && m_sun && m_sun->on();
+    }
+    // ... and with the sea in it.
+    bool water() const
+    {
+        return m_on && on();
+    }
+    bool started() const
+    {
+        return m_device != VK_NULL_HANDLE;
+    }
+    // World > Waves, and a stone dropped (only the wave equation shows it).
+    void setWaves(WaveModel model)
+    {
+        m_waves.setModel(model);
+    }
+    void addDrop(const WaterWaves::Drop &drop)
+    {
+        m_waves.addDrop(drop);
+    }
+    // Where the bubbles rise from (x, y, z each: OceanWorld::bubbleSources);
+    // before start(), which puts them on the card.
+    void setBubbleSources(const std::vector<float> &sources)
+    {
+        m_bubbleSources = sources;
+    }
+    // Lighting > Bloom: the bloom and the god rays (step 9a).
+    void setBloom(bool on)
+    {
+        m_bloomOn = on;
+    }
+    bool bloom() const
+    {
+        return m_bloomOn;
+    }
+    // Lighting > SSAO: the ambient occlusion (step 9b).
+    void setSsao(bool on)
+    {
+        m_ssaoOn = on;
+    }
+    bool ssao() const
+    {
+        return m_ssaoOn;
+    }
+    VulkanWaves &waves()
+    {
+        return m_waves;
+    }
+    const VulkanWaves &waves() const
+    {
+        return m_waves;
+    }
+    // The next frame: the camera as OpenGL's matrices give it, the sea's
+    // height and the time (seconds: the waves). Gives the sun its two
+    // passes (setPass).
+    void set(const float glProjection[16], const float glView[16], float waterLevel, float time);
+    // The reflection, the scene, its copy and the sea, before the frame's
+    // rendering into the window.
+    bool prepare(VkCommandBuffer commands, int frame) override;
+    // The last pass: the HDR picture tone mapped into the window.
+    void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override;
+    // Lets everything go (waits for the card first). Safe to call twice.
+    void stop();
+
+    // For the checks and the preview's numbers: the last prepare()'s.
+    int sceneDraws() const // the drawers' draw calls in both pictures
+    {
+        return m_sceneDraws;
+    }
+    int seaQuads() const
+    {
+        return m_seaQuads;
+    }
+    // the drawers' draw calls for the water on land (0: none to draw)
+    int landWaterDraws() const
+    {
+        return m_landWaterDraws;
+    }
+    // The camera is below the water (no reflection drawn; the specks, the
+    // light shafts and the fog drawn instead: step 8d).
+    bool underwater() const
+    {
+        return m_underwater;
+    }
+    // Under the water, the last prepare()'s: the specks and bubbles drawn
+    // (0 above it), and its full screen passes (the shaft maps, the shafts,
+    // their blur and the fog: 6).
+    int particlesDrawn() const
+    {
+        return m_particlesDrawn;
+    }
+    int underwaterPasses() const
+    {
+        return m_underwaterPasses;
+    }
+    // Step 9a, the last prepare()'s full screen passes for the bloom (its
+    // bright part and three blurs of two passes: 7; 0 with Bloom off), the
+    // god rays (1 or 0) and the night glow (its copy and two blurs: 5; 0 by
+    // day and under the water).
+    int bloomPasses() const
+    {
+        return m_bloomPasses;
+    }
+    bool godRaysDrawn() const
+    {
+        return m_godRaysDrawn;
+    }
+    int murkPasses() const
+    {
+        return m_murkPasses;
+    }
+    // Step 9b, the last prepare()'s full screen passes for the ambient
+    // occlusion (its picture, the blur's two and the multiply: 4; 0 with
+    // SSAO off), and whether the wet ground was drawn over the scene (the
+    // sun's frame wet, the camera above the water).
+    int aoPasses() const
+    {
+        return m_aoPasses;
+    }
+    bool wetDrawn() const
+    {
+        return m_wetDrawn;
+    }
+    VkFormat depthFormat() const
+    {
+        return m_depthFormat;
+    }
+    // The first uniform written by a name its block does not have, or with
+    // the wrong number of values (empty when there was none).
+    const std::string &uniformError() const
+    {
+        return m_uniformError;
+    }
+    // Why the last prepare() drew nothing although on (its pictures or its
+    // mesh could not be made: the card out of memory), or why record()
+    // could not tone map it; empty when it drew.
+    const std::string &error() const
+    {
+        return m_error.empty() ? m_toneError : m_error;
+    }
+    // The last prepare() drew the sea (record() tone maps it).
+    bool drew() const
+    {
+        return m_drew;
+    }
+
+  private:
+    // One of SeaGlsl's programs on the card: its uniform block, layout,
+    // pipeline and a set and buffer for each frame in flight (and pass,
+    // for the sky).
+    struct Program
+    {
+        SeaGlsl::Program which = SeaGlsl::Program::Sky;
+        SeaGlsl::Port port;
+        VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+        VkDescriptorPool pool = VK_NULL_HANDLE;
+        VkPipelineLayout layout = VK_NULL_HANDLE;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        VkFormat pipelineFormat = VK_FORMAT_UNDEFINED;
+        int copies = 0; // sets a frame in flight
+        struct Set
+        {
+            VkBuffer buffer = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            unsigned char *mapped = nullptr;
+            VkDescriptorSet set = VK_NULL_HANDLE;
+        };
+        std::vector<Set> sets; // frame * copies + copy
+    };
+    // A picture drawn into and read: colour or depth.
+    struct Picture
+    {
+        VulkanResources::Image colour, depth;
+        VkExtent2D extent{};
+    };
+    // Writes a uniform of a program's block by name (in a set's buffer).
+    // A name the block does not have, or values that do not fit it, are
+    // written nowhere and noted in `error` (the first only).
+    struct Block
+    {
+        const SeaGlsl::Port &port;
+        unsigned char *to;
+        std::string &error;
+        // count: every float of it, an array's elements one after another
+        // (each on 16 bytes in the block, as std140 has them)
+        void floats(const char *name, const float *values, int count) const;
+        void number(const char *name, float value) const
+        {
+            floats(name, &value, 1);
+        }
+        void integer(const char *name, int value) const;
+    };
+
+    bool chooseDepthFormat(std::string &error);
+    bool makeTextures(std::string &error);
+    bool makeProgram(Program &program, SeaGlsl::Program which, int copies, std::string &error);
+    // shape: the vertices and the SPIR-V; the rest from the program
+    bool makePipeline(Program &program, VulkanResources::PipelineSetup shape, VkFormat colour,
+                      VkFormat depth, bool depthTest, std::string &error);
+    bool makePictures(VkExtent2D extent, std::string &error);
+    void dropPictures();
+    void writeSets();             // every set's samplers: the pictures as they now are
+    void writeWaveSet(int frame); // ... the waves' in this frame's sets for the sea
+    void writeWaveSet(const Program::Set &set);
+    bool makeLandWaterPipeline(std::string &error);
+    bool makeMesh(float waterLevel, std::string &error);
+    // the finer mesh for the height maps and the wave equation (OpenGL's
+    // choice: by the model picked, even when its pictures are missing)
+    bool fineMesh() const
+    {
+        return m_waves.model() != WaveModel::Gerstner;
+    }
+    void dropProgram(Program &program);
+    void fillUniforms(int frame);
+    void drawScene(VkCommandBuffer commands, int frame, int pass, Picture &target);
+    // A full screen quad's pipeline: OpenGL's corners, these shaders.
+    static VulkanResources::PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes,
+                                                    const uint32_t *fragment, size_t fragmentBytes);
+    // Copies the scene's colour and depth into m_copy (for the sea, and
+    // under the water again after it), the scene left to be drawn into.
+    void copyScene(VkCommandBuffer commands);
+
+    // Step 8d (VulkanSeaUnderwater.cpp): the programs, the specks' and
+    // bubbles' points, the pictures, the uniforms, and the drawing.
+    bool startUnderwater(std::string &error);
+    bool makeUnderwaterPictures(VkExtent2D half, std::string &error);
+    void fillUnderwater(int frame);
+    void recordParticles(VkCommandBuffer commands, int frame);
+    // ... in a rendering of their own into the scene (colour and depth as
+    // they are): with SSAO on they come after it (step 9b)
+    void drawParticlesOver(VkCommandBuffer commands, int frame);
+    void drawUnderwater(VkCommandBuffer commands, int frame);
+    // One full screen pass into `target` (its whole picture: what was there
+    // is not kept), with a program's set `copy`, then made readable; counted
+    // in `passes`.
+    void quadPass(VkCommandBuffer commands, int frame, Program &program, int copy, Picture &target,
+                  int &passes);
+
+    // Step 9a (VulkanSeaPost.cpp): the programs, the pictures, the uniforms,
+    // and the drawing (the night glow after the scene's copy, the bloom and
+    // the god rays once the scene is finished).
+    bool startPost(std::string &error);
+    bool makePostPictures(VkExtent2D half, VkExtent2D quarter, std::string &error);
+    void fillPost(int frame);
+    void drawMurk(VkCommandBuffer commands, int frame);
+    void drawBloom(VkCommandBuffer commands, int frame);
+    // Cleared to black and left readable: a picture made anew that the last
+    // pass or the sea may read before anything is drawn into it.
+    void clearPicture(VkCommandBuffer commands, Picture &target);
+    // Step 9b, right after the scene: the ambient occlusion, then the wet
+    // ground (each only when wanted).
+    void drawAmbientOcclusion(VkCommandBuffer commands, int frame);
+    void drawWetGround(VkCommandBuffer commands, int frame);
+    // One full screen pass blended over the scene's colour as it is (its
+    // pipeline's Blend), the scene left to be drawn into; counted in
+    // `passes`.
+    void overScene(VkCommandBuffer commands, int frame, Program &program, int &passes);
+
+    VulkanRenderer *m_renderer = nullptr;
+    VkDevice m_device = VK_NULL_HANDLE;
+    VulkanSun *m_sun = nullptr;
+    std::vector<Drawer *> m_drawers;
+    bool m_on = true;
+
+    VkFormat m_depthFormat = VK_FORMAT_UNDEFINED;
+    Program m_sky, m_water, m_tonemap;
+    VkSampler m_linear = VK_NULL_HANDLE;         // clamped, blended: OpenGL's GL_LINEAR
+    VkSampler m_nearest = VK_NULL_HANDLE;        // clamped: the depth (GL_NEAREST)
+    VulkanResources::Image m_coast;              // SeaPlan::coastField, RGBA16F
+    VulkanResources::Image m_blank2d, m_blank3d; // for the samplers 8a leaves unused
+
+    Picture m_reflection, m_scene, m_copy;
+    bool m_freshPictures = false; // made since the last prepare(): clear the ones read unmade
+    // under the water (step 8d)
+    Program m_shaftMap, m_shafts, m_shaftBlur, m_fog, m_particles;
+    Picture m_shaftNear, m_shaftFar;    // SeaPlan::kShaftTexels a side, four depths each
+    Picture m_rays, m_raysAcross;       // half size: the shafts, and the first blur's
+    VkBuffer m_points = VK_NULL_HANDLE; // the specks' seeds, then the bubbles
+    VkDeviceMemory m_pointsMemory = VK_NULL_HANDLE;
+    uint32_t m_bubbles = 0;
+    std::vector<float> m_bubbleSources;
+    // after the scene (step 9a)
+    Program m_bright, m_blur, m_murkCopy, m_godRays;
+    Picture m_bloom, m_bloomAcross; // half size: the bright part, blurred (OpenGL's m_halfA, B)
+    Picture m_murk, m_murkAcross;   // a quarter: what is under the sea, blurred
+    // (the god rays go into m_rays, as OpenGL's: under the water, where the
+    // shafts use it, there are none)
+    bool m_bloomOn = true;
+    SeaPlan::GodRays m_rayPlan; // this frame's
+    bool m_murkWanted = false;
+    int m_bloomPasses = 0, m_murkPasses = 0;
+    bool m_godRaysDrawn = false;
+    // right after the scene (step 9b): the SSAO (into m_bloom, blurred
+    // through m_bloomAcross with the shafts' blur, sets 2 and 3), its
+    // multiply into the scene, and the wet ground over it
+    Program m_ssao, m_aoApply, m_wet;
+    bool m_ssaoOn = true;
+    bool m_wetWanted = false; // this frame's
+    int m_aoPasses = 0;
+    bool m_wetDrawn = false;
+    VkBuffer m_quad = VK_NULL_HANDLE; // the full screen quad (two triangles)
+    VkDeviceMemory m_quadMemory = VK_NULL_HANDLE;
+    // The sea's two meshes: the grid of quads (the Gerstner waves) and the
+    // finer one (the height maps, the wave equation); x, y, z and the
+    // cell's width a vertex, as triangles.
+    struct Mesh
+    {
+        VkBuffer vertices = VK_NULL_HANDLE, indices = VK_NULL_HANDLE;
+        VkDeviceMemory vertexMemory = VK_NULL_HANDLE, indexMemory = VK_NULL_HANDLE;
+        uint32_t indexCount = 0;
+        int quads = 0; // (two triangles each)
+    };
+    Mesh m_coarseMesh, m_fineMesh;
+    float m_meshLevel = 0.0f;
+    bool m_hasMesh = false;
+    VulkanWaves m_waves;
+
+    // the next frame
+    float m_projection[16] = {}, m_view[16] = {}, m_mirrorView[16] = {};
+    float m_eye[3] = {0.0f, 0.0f, 0.0f};
+    float m_waterLevel = -1.0f;
+    float m_time = 0.0f;
+    bool m_underwater = false;
+    bool m_prepared[VulkanRenderer::kMaxFramesInFlight] = {};
+    int m_sceneDraws = 0;
+    int m_seaQuads = 0;
+    int m_landWaterDraws = 0;
+    // the water on land: the sea's shaders, the blocks' vertices (step 8e)
+    VkPipeline m_landWater = VK_NULL_HANDLE;
+    int m_particlesDrawn = 0;
+    int m_underwaterPasses = 0;
+    bool m_firstScene = true; // no drawer has drawn yet this frame
+    std::string m_uniformError;
+    std::string m_error;
+    std::string m_toneError; // (kept apart: prepare() clears m_error each frame)
+    bool m_drew = false;
+};

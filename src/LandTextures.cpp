@@ -1419,6 +1419,12 @@ Image make(int texture)
         return makeDoor(false);
     case DOOR_TOP:
         return makeDoor(true);
+    case GOLD_BLOCK:
+        return gold();
+    case IRON_BLOCK:
+        return iron();
+    case DIAMOND_BLOCK:
+        return diamond();
     case CRYSTAL:
         return makeCrystal();
     case ORE_COAL:
@@ -1672,6 +1678,16 @@ Image bevelled(int r, int g, int b, unsigned int seed, bool flecks)
 Image gold()
 {
     return bevelled(236, 192, 52, 601u, false);
+}
+
+Image iron()
+{
+    return bevelled(206, 208, 212, 631u, false);
+}
+
+Image diamond()
+{
+    return bevelled(92, 222, 214, 641u, false);
 }
 
 Image lapis()

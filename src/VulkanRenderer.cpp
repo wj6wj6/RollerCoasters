@@ -102,7 +102,8 @@ bool hasExtension(VkPhysicalDevice gpu, const char *name)
 // any `dstStage` work does `dstAccess` on it.
 void barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImageLayout to,
              VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
-             VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+             VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess,
+             VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT)
 {
     VkImageMemoryBarrier2 b{};
     b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -115,12 +116,28 @@ void barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImag
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = image;
-    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    b.subresourceRange = {aspect, 0, 1, 0, 1};
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &b;
     vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+// Step 5: the depth buffer's format. Every card must offer D16 and one of
+// X8_D24 or D32_SFLOAT for depth; 32-bit float first, as precise as
+// OpenGL's 24-bit depth buffer or more.
+VkFormat chooseDepthFormat(VkPhysicalDevice gpu)
+{
+    for (VkFormat format :
+         {VK_FORMAT_D32_SFLOAT, VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM})
+    {
+        VkFormatProperties properties{};
+        vkGetPhysicalDeviceFormatProperties(gpu, format, &properties);
+        if (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
+            return format;
+    }
+    return VK_FORMAT_UNDEFINED;
 }
 } // namespace
 
@@ -255,6 +272,7 @@ bool VulkanRenderer::chooseDevice(std::string &error)
     // a swapchain at all.
     std::vector<VulkanProbe::Gpu> gpus;
     std::vector<uint32_t> families;
+    std::vector<bool> computeFamilies;
     for (VkPhysicalDevice device : devices)
     {
         VulkanProbe::Gpu gpu = VulkanProbe::describe(device);
@@ -262,14 +280,22 @@ bool VulkanRenderer::chooseDevice(std::string &error)
         vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, nullptr);
         std::vector<VkQueueFamilyProperties> properties(familyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, properties.data());
+        // (one that runs compute shaders too, if there is one: the wave
+        // equation's grid steps in them, step 8b)
         uint32_t family = UINT32_MAX;
-        for (uint32_t i = 0; i < familyCount && family == UINT32_MAX; ++i)
+        bool computes = false;
+        for (uint32_t i = 0; i < familyCount && !computes; ++i)
         {
             VkBool32 presents = VK_FALSE;
             vkGetPhysicalDeviceSurfaceSupportKHR(device, i, m_surface, &presents);
             if ((properties[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && presents)
-                family = i;
+            {
+                computes = (properties[i].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
+                if (family == UINT32_MAX || computes)
+                    family = i;
+            }
         }
+        computeFamilies.push_back(computes);
         gpu.graphics =
             family != UINT32_MAX && hasExtension(device, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         gpus.push_back(gpu);
@@ -284,6 +310,7 @@ bool VulkanRenderer::chooseDevice(std::string &error)
     }
     m_gpu = devices[static_cast<size_t>(chosen)];
     m_queueFamily = families[static_cast<size_t>(chosen)];
+    m_queueComputes = computeFamilies[static_cast<size_t>(chosen)];
     m_info.gpu = gpus[static_cast<size_t>(chosen)].name;
     return true;
 }
@@ -302,6 +329,12 @@ bool VulkanRenderer::makeDevice(std::string &error)
     VkPhysicalDeviceFeatures2 features{};
     features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     features.pNext = &features13;
+    // Points wider than a pixel (step 8d's specks and bubbles), where the
+    // card can: without it they are drawn one pixel wide.
+    VkPhysicalDeviceFeatures has{};
+    vkGetPhysicalDeviceFeatures(m_gpu, &has);
+    features.features.largePoints = has.largePoints;
+    m_largePoints = has.largePoints == VK_TRUE;
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queue{};
@@ -328,6 +361,12 @@ bool VulkanRenderer::makeDevice(std::string &error)
     // loader's dispatch on every call.
     volkLoadDevice(m_device);
     vkGetDeviceQueue(m_device, m_queueFamily, 0, &m_queue);
+    m_depthFormat = chooseDepthFormat(m_gpu);
+    if (m_depthFormat == VK_FORMAT_UNDEFINED)
+    {
+        error = "the card offers no depth buffer format";
+        return false;
+    }
 
     // Commands are recorded into buffers from a pool; this pool lets each
     // buffer be recorded again, once its frame is done.
@@ -341,10 +380,11 @@ bool VulkanRenderer::makeDevice(std::string &error)
         error = failed("vkCreateCommandPool", result);
         return false;
     }
-    // One command buffer, fence and "acquired" semaphore for every frame
-    // that may be in flight: while the card works through one frame's,
-    // the processor fills the next one's. The fences start signalled, so
-    // the first wait on each returns at once.
+    // Two command buffers, a fence and an "acquired" semaphore for every
+    // frame that may be in flight: while the card works through one frame's,
+    // the processor fills the next one's. (The first command buffer is the
+    // work before the scene, Overlay::prepare.) The fences start signalled,
+    // so the first wait on each returns at once.
     VkCommandBufferAllocateInfo allocate{};
     allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocate.commandPool = m_pool;
@@ -356,7 +396,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     VkSemaphoreCreateInfo semaphore{};
     semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     for (Frame &frame : m_frames)
-        if ((result = vkAllocateCommandBuffers(m_device, &allocate, &frame.commands)) !=
+        if ((result = vkAllocateCommandBuffers(m_device, &allocate, &frame.before)) != VK_SUCCESS ||
+            (result = vkAllocateCommandBuffers(m_device, &allocate, &frame.commands)) !=
                 VK_SUCCESS ||
             (result = vkCreateFence(m_device, &fence, nullptr, &frame.done)) != VK_SUCCESS ||
             (result = vkCreateSemaphore(m_device, &semaphore, nullptr, &frame.acquired)) !=
@@ -369,7 +410,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     m_info.framesInFlight = m_frameCount;
 
     // Timestamps: the card writes its clock into a query pool at a point
-    // in the commands; two of them give the card's time for the frame.
+    // in the commands; four of them give the card's time for the frame
+    // (the work before the scene, then the scene).
     // Read only after the frame's fence, so reading never waits.
     uint32_t familyCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(m_gpu, &familyCount, nullptr);
@@ -382,7 +424,7 @@ bool VulkanRenderer::makeDevice(std::string &error)
         VkQueryPoolCreateInfo queries{};
         queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        queries.queryCount = 2 * kMaxFramesInFlight;
+        queries.queryCount = kQueriesPerFrame * kMaxFramesInFlight;
         if (vkCreateQueryPool(m_device, &queries, nullptr, &m_timestamps) == VK_SUCCESS)
             m_tickNanoseconds = properties.limits.timestampPeriod;
     }
@@ -537,6 +579,8 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
         }
         m_drawn.push_back(drawn);
     }
+    if (!makeDepth(error))
+        return false;
     m_info.format = formatName(m_format);
     m_info.presentMode = presentModeName(mode);
     m_info.images = count;
@@ -546,8 +590,72 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     return true;
 }
 
+// Step 5: the depth buffer, the size of the swapchain's pictures. OpenGL's
+// came with the window (GLFW_DEPTH_BITS); here it is an image like any
+// other, in the card's own memory. One is enough for every frame in flight:
+// the frames run on one queue, and record() puts a barrier before each
+// frame's use, so frame N+1 does not clear it while frame N still tests
+// against it.
+bool VulkanRenderer::makeDepth(std::string &error)
+{
+    VkImageCreateInfo image{};
+    image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image.imageType = VK_IMAGE_TYPE_2D;
+    image.format = m_depthFormat;
+    image.extent = {m_extent.width, m_extent.height, 1};
+    image.mipLevels = 1;
+    image.arrayLayers = 1;
+    image.samples = VK_SAMPLE_COUNT_1_BIT;
+    image.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkResult result = vkCreateImage(m_device, &image, nullptr, &m_depth);
+    if (result == VK_SUCCESS)
+    {
+        VkMemoryRequirements needs{};
+        vkGetImageMemoryRequirements(m_device, m_depth, &needs);
+        VkMemoryAllocateInfo allocate{};
+        allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocate.allocationSize = needs.size;
+        allocate.memoryTypeIndex =
+            memoryType(needs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        result = allocate.memoryTypeIndex == UINT32_MAX
+                     ? VK_ERROR_FEATURE_NOT_PRESENT
+                     : vkAllocateMemory(m_device, &allocate, nullptr, &m_depthMemory);
+        if (result == VK_SUCCESS)
+            result = vkBindImageMemory(m_device, m_depth, m_depthMemory, 0);
+    }
+    if (result == VK_SUCCESS)
+    {
+        VkImageViewCreateInfo view{};
+        view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        view.image = m_depth;
+        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.format = m_depthFormat;
+        view.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        result = vkCreateImageView(m_device, &view, nullptr, &m_depthView);
+    }
+    if (result != VK_SUCCESS)
+    {
+        error =
+            failed("depth buffer (vkCreateImage / vkAllocateMemory / vkCreateImageView)", result);
+        return false;
+    }
+    return true;
+}
+
 void VulkanRenderer::dropSwapchain(VkSwapchainKHR keep)
 {
+    if (m_depthView != VK_NULL_HANDLE)
+        vkDestroyImageView(m_device, m_depthView, nullptr);
+    if (m_depth != VK_NULL_HANDLE)
+        vkDestroyImage(m_device, m_depth, nullptr);
+    if (m_depthMemory != VK_NULL_HANDLE)
+        vkFreeMemory(m_device, m_depthMemory, nullptr);
+    m_depthView = VK_NULL_HANDLE;
+    m_depth = VK_NULL_HANDLE;
+    m_depthMemory = VK_NULL_HANDLE;
     for (VkImageView view : m_views)
         vkDestroyImageView(m_device, view, nullptr);
     for (VkSemaphore drawn : m_drawn)
@@ -564,25 +672,55 @@ void VulkanRenderer::dropSwapchain(VkSwapchainKHR keep)
 //
 // * A frame
 //========================================================================
-void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears, Overlay *overlay,
-                            bool capture)
+void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears,
+                            const std::vector<Overlay *> &overlays, bool capture)
 {
-    VkCommandBuffer commands = m_frames[m_frame].commands;
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(commands, &begin);
 
-    // This frame's two timestamps, cleared before they are written again.
-    // Both at the colour output stage: the first waits, as the clears do,
-    // for the picture to be free, so the time does not include the wait.
-    const uint32_t firstQuery = 2 * static_cast<uint32_t>(m_frame);
+    // This frame's four timestamps, cleared before they are written again.
+    // Two round prepare() (step 7: the shadow maps; step 8a: the sea's
+    // pictures), in a command buffer of its own, submitted as a batch that
+    // waits for nothing: it does not draw into the window's picture, so it
+    // may run while that is still being shown. Both at ALL_COMMANDS: a
+    // timestamp there is written once everything submitted before it is
+    // done, at every stage. The end one waits for this batch's work,
+    // whatever its last stage (depth for the shadow maps, colour for the
+    // sea), and so for the frames before too: the start one waits for those
+    // as well, so their time (and their wait for their pictures) is not
+    // counted twice. (Where this batch overlaps the last frame's work, that
+    // overlap is the last frame's time.) Then two round the scene,
+    // both at the colour output stage: the first waits, as the clears do,
+    // for the picture to be free, so the time does not include that wait.
+    VkCommandBuffer before = m_frames[m_frame].before;
+    vkBeginCommandBuffer(before, &begin);
+    const uint32_t firstQuery = kQueriesPerFrame * static_cast<uint32_t>(m_frame);
     if (m_timestamps != VK_NULL_HANDLE)
     {
-        vkCmdResetQueryPool(commands, m_timestamps, firstQuery, 2);
-        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             m_timestamps, firstQuery);
+        vkCmdResetQueryPool(before, m_timestamps, firstQuery, kQueriesPerFrame);
+        vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                             firstQuery);
     }
+
+    // Step 7: what the overlays draw before the scene (the shadow maps,
+    // the sea's pictures), each in renderings of their own.
+    bool prepared = false;
+    for (Overlay *overlay : overlays)
+        if (overlay && overlay->prepare(before, m_frame))
+            prepared = true;
+    m_frames[m_frame].prepared = prepared;
+
+    if (m_timestamps != VK_NULL_HANDLE)
+        vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                             firstQuery + 1);
+    vkEndCommandBuffer(before);
+
+    VkCommandBuffer commands = m_frames[m_frame].commands;
+    vkBeginCommandBuffer(commands, &begin);
+    if (m_timestamps != VK_NULL_HANDLE)
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             m_timestamps, firstQuery + 2);
 
     // The picture's layout is how its pixels are arranged in memory; each
     // use wants its own. Last frame's contents do not matter (they are
@@ -622,15 +760,38 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     }
-    vkCmdBeginRendering(commands, &rendering);
-    // Step 4: the interface, drawn over the sky in the same rendering.
-    if (overlay)
-        overlay->record(commands, m_frame, m_extent);
+    // Step 5: the depth buffer, cleared to the far end (1, as glClearDepth)
+    // with the colour. Its old contents do not matter either (UNDEFINED);
+    // the barrier waits for the last frame's depth tests and writes
+    // (write after write), so this frame's clear does not overtake them.
+    barrier(
+        commands, m_depth, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+        VK_IMAGE_ASPECT_DEPTH_BIT);
+    VkRenderingAttachmentInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView = m_depthView;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // not needed after the frame
+    depth.clearValue.depthStencil.depth = 1.0f;
+    VkRenderingInfo scene = rendering;
+    scene.pDepthAttachment = &depth;
+    vkCmdBeginRendering(commands, &scene);
+    // Steps 4 and 5: the terrain and the interface, drawn in this order
+    // over the sky in the same rendering.
+    for (Overlay *overlay : overlays)
+        if (overlay)
+            overlay->record(commands, m_frame, m_extent);
     vkCmdEndRendering(commands);
 
     if (m_timestamps != VK_NULL_HANDLE)
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             m_timestamps, firstQuery + 1);
+                             m_timestamps, firstQuery + 3);
 
     // Then the layout the screen reads. Presenting waits on the "drawn"
     // semaphore, signalled once all commands are done (ALL_COMMANDS, which
@@ -685,22 +846,26 @@ void VulkanRenderer::readTimestamps(int frame)
 {
     if (m_timestamps == VK_NULL_HANDLE || !m_frames[frame].timed)
         return;
-    uint64_t ticks[2] = {};
+    uint64_t ticks[kQueriesPerFrame] = {};
     // No VK_QUERY_RESULT_WAIT_BIT: the frame's fence is signalled, so the
     // card wrote them already and this returns at once.
-    if (vkGetQueryPoolResults(m_device, m_timestamps, 2 * static_cast<uint32_t>(frame), 2,
+    if (vkGetQueryPoolResults(m_device, m_timestamps,
+                              kQueriesPerFrame * static_cast<uint32_t>(frame), kQueriesPerFrame,
                               sizeof(ticks), ticks, sizeof(uint64_t),
                               VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
-        ticks[1] >= ticks[0])
+        ticks[1] >= ticks[0] && ticks[3] >= ticks[2])
     {
-        m_info.gpuMs = static_cast<double>(ticks[1] - ticks[0]) * m_tickNanoseconds / 1.0e6;
+        const double toMs = m_tickNanoseconds / 1.0e6;
+        m_info.prepareMs =
+            m_frames[frame].prepared ? static_cast<double>(ticks[1] - ticks[0]) * toMs : 0.0;
+        m_info.gpuMs = m_info.prepareMs + static_cast<double>(ticks[3] - ticks[2]) * toMs;
         // the time is that frame's, m_frameCount frames ago: say what it did
         m_info.gpuClears = m_frames[frame].extraClears;
     }
 }
 
 bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work,
-                               Overlay *overlay)
+                               const std::vector<Overlay *> &overlays)
 {
     if (m_device == VK_NULL_HANDLE)
     {
@@ -786,6 +951,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    (The fence is reset only now that a frame will surely be submitted:
     //    a reset fence nobody signals would make the next wait time out.)
     vkResetFences(m_device, 1, &frame.done);
+    vkResetCommandBuffer(frame.before, 0);
     vkResetCommandBuffer(frame.commands, 0);
     if (capture)
         m_captureAsked = false; // this frame is the one read back
@@ -799,7 +965,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
         {
         }
     }
-    record(image, rgba, work.extraClears, overlay, capture);
+    record(image, rgba, work.extraClears, overlays, capture);
     frame.timed = m_timestamps != VK_NULL_HANDLE;
     frame.extraClears = work.extraClears;
 
@@ -811,18 +977,29 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     signal.semaphore = m_drawn[image];
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    VkCommandBufferSubmitInfo commands{};
-    commands.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    commands.commandBuffer = frame.commands;
-    VkSubmitInfo2 submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submit.waitSemaphoreInfoCount = 1;
-    submit.pWaitSemaphoreInfos = &wait;
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &commands;
-    submit.signalSemaphoreInfoCount = 1;
-    submit.pSignalSemaphoreInfos = &signal;
-    result = vkQueueSubmit2(m_queue, 1, &submit, frame.done);
+    VkCommandBufferSubmitInfo commands[2] = {};
+    for (VkCommandBufferSubmitInfo &c : commands)
+        c.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    commands[0].commandBuffer = frame.before;
+    commands[1].commandBuffer = frame.commands;
+    // Two batches in one submission (the fence is signalled when both are
+    // done): the work before the scene waits for nothing, so the shadow
+    // maps and the sea's pictures can be drawn while the window's picture
+    // is still on the screen; only the scene waits for it. The scene's
+    // barriers still come after the first batch's work: a barrier orders
+    // everything submitted before it on the queue, not only its own
+    // command buffer's.
+    VkSubmitInfo2 submit[2] = {};
+    submit[0].sType = submit[1].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit[0].commandBufferInfoCount = 1;
+    submit[0].pCommandBufferInfos = &commands[0];
+    submit[1].waitSemaphoreInfoCount = 1;
+    submit[1].pWaitSemaphoreInfos = &wait;
+    submit[1].commandBufferInfoCount = 1;
+    submit[1].pCommandBufferInfos = &commands[1];
+    submit[1].signalSemaphoreInfoCount = 1;
+    submit[1].pSignalSemaphoreInfos = &signal;
+    result = vkQueueSubmit2(m_queue, 2, submit, frame.done);
     if (result != VK_SUCCESS)
     {
         error = failed("vkQueueSubmit2", result);
@@ -901,6 +1078,15 @@ void VulkanRenderer::waitIdle() const
 {
     if (m_device != VK_NULL_HANDLE)
         vkDeviceWaitIdle(m_device);
+}
+
+VkFormatFeatureFlags VulkanRenderer::formatFeatures(VkFormat format) const
+{
+    if (m_gpu == VK_NULL_HANDLE)
+        return 0;
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(m_gpu, format, &properties);
+    return properties.optimalTilingFeatures;
 }
 
 uint32_t VulkanRenderer::memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const

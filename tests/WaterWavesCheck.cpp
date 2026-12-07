@@ -78,6 +78,22 @@ int main()
                "sampling at a texel's centre gives that texel");
         expect(fabsf(one.sample(u + 1.0f, v - 2.0f, w + 1.0f) - one.sample(u, v, w)) < 1e-5f,
                "sampling repeats in all three directions");
+        // the mip levels both APIs upload: 4 x 4 x 5, 2 x 2 x 2, 1 x 1 x 1
+        const std::vector<HeightLevel> levels = heightLevels(one);
+        expect(levels.size() == 3 && levels[1].size == 2 && levels[1].count == 2 &&
+                   levels[2].size == 1 && levels[2].count == 1 && levels[0].texels == one.texels &&
+                   levels[1].texels.size() == 8,
+               "the mip levels halve every side down to 1 x 1 x 1 (the first is the frames)");
+        // frames 0 and 1, x 0 and 1, z 0 and 1: (0 + 1 + 10 + 11) * 2 / 8 = 5.5, rounded
+        expect(levels[1].texels[0] == 6, "a texel of the next level is the rounded mean of 8");
+        HeightFrames tall; // 1 x 1 frames: only the frames are halved
+        tall.size = 1;
+        tall.count = 4;
+        tall.texels = {10, 20, 30, 41};
+        const std::vector<HeightLevel> thin = heightLevels(tall);
+        expect(thin.size() == 3 && thin[1].texels == std::vector<unsigned char>{15, 36} &&
+                   thin[2].texels == std::vector<unsigned char>{26},
+               "a side already 1 stays 1 and the mean is of the two frames");
     }
 
     HeightFrames course;
@@ -238,11 +254,68 @@ int main()
         expect(drops.empty(), "no rain, no drops");
     }
     {
+        // Stir (step 8e): the first frame only notes the time; then the
+        // train's way through the surface and the rain stir the wave
+        // equation's grid, nothing else does, and a quarter of a second
+        // at most is made up for after a pause
+        Stir stir;
+        std::vector<Drop> drops;
+        const float camera[2] = {10.0f, 20.0f}, level = -1.0f;
+        stir.update(0.0f, WaveModel::Equation, {0.0f, -1.0f, 0.0f}, level, 1.0f, camera, drops);
+        expect(drops.empty(), "Stir: the first frame stirs nothing (no time has passed)");
+        stir.update(0.1f, WaveModel::Equation, {2.0f, -1.0f, 0.0f}, level, 0.0f, camera, drops);
+        expect(!drops.empty(), "Stir: the train in the water stirs it");
+        drops.clear();
+        stir.update(0.2f, WaveModel::Gerstner, {4.0f, -1.0f, 0.0f}, level, 1.0f, camera, drops);
+        expect(drops.empty(), "Stir: another wave model is not stirred");
+        stir.update(10.0f, WaveModel::Equation, {}, level, 1.0f, camera, drops);
+        bool round = true;
+        for (const Drop &d : drops)
+            round = round && hypotf(d.x - camera[0], d.z - camera[1]) <= 70.0f;
+        expect(drops.size() >= 10 && drops.size() <= 20 && round,
+               "Stir: after a pause, a quarter of a second of rain round the camera");
+    }
+    {
         const double eye[3] = {0.0, 10.0, 0.0}, down[3] = {0.6, -0.8, 0.0}, up[3] = {0.0, 1.0, 0.0};
         float x = 0.0f, z = 0.0f;
         expect(hitWater(eye, down, -1.0f, x, z) && fabsf(x - 8.25f) < 1e-4f && fabsf(z) < 1e-6f,
                "a line of sight down meets the sea where it should");
         expect(!hitWater(eye, up, -1.0f, x, z), "looking up from above never meets it");
+    }
+    {
+        // The card's grid (OpenGL's and Vulkan's alike): the first frame
+        // starts from still water and takes no step; then the steps the
+        // time holds, at most four; a move goes with the first pass.
+        GridSchedule s;
+        s.addDrop(stone(3.0f, 4.0f));
+        GridFrame f = s.frame(10.0f, 0.0f, 0.0f);
+        expect(f.clear && f.steps == 0 && f.passes == 0 && f.drops.size() == 4,
+               "the grid's first frame: still water, the stone, no step yet");
+        const float half = static_cast<float>(kGridCells / 2);
+        expect(fabsf(f.drops[0] - (half + 3.0f / kGridCell)) < 1e-3f &&
+                   fabsf(f.drops[1] - (half + 4.0f / kGridCell)) < 1e-3f && f.drops[2] >= 1.0f,
+               "a drop lands in the grid's cells round its middle");
+        f = s.frame(10.0f + 2.5f * kStepSeconds, 0.0f, 0.0f);
+        expect(!f.clear && f.steps == 2 && f.passes == 2, "2.5 steps' time: two steps");
+        f = s.frame(10.0f + 3.0f * kStepSeconds, 0.0f, 0.0f);
+        expect(f.steps == 1, "... and the half step owed is taken with the next");
+        f = s.frame(11.0f, 0.0f, 0.0f);
+        expect(f.steps == kMostStepsAFrame, "a slow frame takes at most four");
+        f = s.frame(11.0f, 0.0f, 0.0f);
+        expect(f.idle(), "no time, no move, no drop: nothing to do");
+        f = s.frame(11.0f, 3.0f * kGridCell, 0.0f);
+        expect(f.steps == 0 && f.passes == 1 && f.shiftX == 3 && f.shiftZ == 0,
+               "moving three cells: one pass that only moves the grid");
+        s.addDrop(stone(3.0f * kGridCell, 0.0f));
+        f = s.frame(11.0f, 3.0f * kGridCell, 2.0f * kGridCell);
+        expect(f.shiftZ == 2 && fabsf(f.drops[1] - half) < 1e-3f,
+               "a drop lands where the grid's pictures hold it before the move");
+        f = s.frame(11.0f, 5000.0f, 0.0f);
+        expect(f.clear && f.shiftX == 0 && f.passes == 0, "a jump past the grid: still water");
+        SurfaceUniforms u = surfaceUniforms(2, 0.5f, 256, s.originX(), s.originZ());
+        expect(u.model == 2 && u.grid[0] == s.originX() && u.grid[3] == kGridCell &&
+                   fabsf(u.grid[2] * kGridCells * kGridCell - 1.0f) < 1e-6f && u.layerB[2] > 0.0f,
+               "the surface's numbers for the shaders");
     }
 
     if (failures)

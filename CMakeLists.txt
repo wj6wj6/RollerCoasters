@@ -93,6 +93,7 @@ target_include_directories(Utilities SYSTEM PUBLIC "${GLFW_DIR}/include")
 # it uses. tests/linux builds the same set from a glob.
 add_library(RollerCoastersCore STATIC
     src/AdvancedLighting.h src/AdvancedLighting.cpp
+    src/SunLight.h src/SunLight.cpp
     src/AppControl.h src/AppControl.cpp
     src/BlockMesh.h src/BlockMesh.cpp
     src/CallBacks.H src/CallBacks.cpp
@@ -106,6 +107,8 @@ add_library(RollerCoastersCore STATIC
     src/LandTextures.h src/LandTextures.cpp
     src/LandWaterMotion.h
     src/LandWorld.h src/LandWorld.cpp
+    src/MaterialOptics.h
+    src/Materials.h src/Materials.cpp
     src/MatrixMath.h
     src/Mobs.h src/Mobs.cpp
     src/OceanWorld.h src/OceanWorld.cpp
@@ -114,6 +117,8 @@ add_library(RollerCoastersCore STATIC
     src/PerfStats.h src/PerfStats.cpp
     src/PixelArt.h src/PixelArt.cpp
     src/PostEffects.h src/PostEffects.cpp
+    src/SeaGlsl.h src/SeaGlsl.cpp
+    src/SeaPlan.h src/SeaPlan.cpp
     src/SavedOptions.h src/SavedOptions.cpp
     src/SceneSettings.h
     src/TexturePack.h src/TexturePack.cpp
@@ -135,6 +140,15 @@ add_library(RollerCoastersCore STATIC
     src/VulkanPreview.h src/VulkanPreview.cpp
     src/VulkanProbe.h src/VulkanProbe.cpp
     src/VulkanRenderer.h src/VulkanRenderer.cpp
+    src/VulkanResources.h src/VulkanResources.cpp
+    src/VulkanTerrain.h src/VulkanTerrain.cpp
+    src/VulkanRide.h src/VulkanRide.cpp
+    src/VulkanSea.h src/VulkanSea.cpp
+    src/VulkanSeaLife.h src/VulkanSeaLife.cpp
+    src/VulkanSeaPost.cpp
+    src/VulkanSeaUnderwater.cpp
+    src/VulkanSun.h src/VulkanSun.cpp
+    src/VulkanWaves.h src/VulkanWaves.cpp
     src/WaterFlow.h src/WaterFlow.cpp
     src/WaterSurface.h src/WaterSurface.cpp
     src/WaterWaves.h src/WaterWaves.cpp
