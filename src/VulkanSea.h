@@ -388,7 +388,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // choice: by the model picked, even when its pictures are missing)
     bool fineMesh() const
     {
-        return m_waves.model() != WaveModel::Gerstner;
+        return WaterWaves::fineMesh(m_waves.model());
     }
     void dropProgram(Program &program);
     void fillUniforms(int frame);

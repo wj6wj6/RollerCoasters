@@ -243,11 +243,12 @@ void TrainView::stirWater(const LightingFrame &frame)
     // 8e: the Vulkan preview stirs its grid with the same)
     WaterSurface &surface = effects.surface();
     std::vector<float> vehicles;
-    // (only the wave equation is stirred: Stir::update() then only forgets
-    // the train, and needs neither it nor the camera)
+    // (only the wave equation's grid is stirred, in Wave Equation and
+    // Blend: else Stir::update() only forgets the train, and needs neither
+    // it nor the camera)
     bool placed = false;
     float camera[2] = {0.0f, 0.0f};
-    if (surface.model() == WaveModel::Equation)
+    if (WaterWaves::usesGrid(surface.model()))
     {
         TrainModel::vehiclePositions(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                                      vehicles);
@@ -298,10 +299,11 @@ void TrainView::dropStone(int mouseX, int mouseY)
     if (!TransformGizmo::lineOfSight(m_editCamera, mouseX, mouseY, origin, direction) ||
         !WaterWaves::hitWater(origin, direction, OceanWorld::waterLevel(), x, z))
         return;
-    // only the wave equation shows it: a stone switches the waves to it
-    if (tw->settings.waves != static_cast<int>(WaveModel::Equation))
+    // only the wave equation's grid shows it (Wave Equation, Blend): a
+    // stone switches the other waves to Wave Equation
+    if (!WaterWaves::usesGrid(WaterWaves::fromIndex(tw->settings.waves)))
         tw->settings.waves = static_cast<int>(WaveModel::Equation);
-    effects.surface().setModel(WaveModel::Equation);
+    effects.surface().setModel(WaterWaves::fromIndex(tw->settings.waves));
     effects.surface().addDrop(WaterWaves::stone(x, z));
     tw->damageMe();
 }

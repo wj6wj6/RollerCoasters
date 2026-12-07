@@ -109,7 +109,9 @@ class VulkanWaves
         static const std::string none;
         return m_model == WaveModel::HeightMap  ? m_heightError
                : m_model == WaveModel::Equation ? m_gridError
-                                                : none;
+               : m_model == WaveModel::Blend
+                   ? (!m_heightError.empty() ? m_heightError : m_gridError)
+                   : none;
     }
     const std::string &heightSource() const
     {

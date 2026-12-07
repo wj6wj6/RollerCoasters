@@ -264,6 +264,8 @@ void coastWave(vec2 p, float sd, float open, float t, out float h, out float dh,
 // With the height maps or the wave equation (uWaveModel, WaterSurface.h)
 // the surface only rises and falls, by the height they give, on a finer
 // mesh whose cells (gl_MultiTexCoord0.x wide) grow away from the middle.
+// Blend (3) moves the Gerstner waves' mesh and lifts it by the height
+// maps' middle layer too.
 const char *const kWaterVertex = R"GLSL(
 uniform vec2 uCenter;      // where the grid is, snapped to its cell size
 uniform float uTime;
@@ -297,9 +299,11 @@ void main()
     vec3 base = vec3(gl_Vertex.x + uCenter.x, gl_Vertex.y, gl_Vertex.z + uCenter.y);
     float fade = 1.0 - smoothstep(0.55 * uWaveReach, 0.95 * uWaveReach, length(gl_Vertex.xz));
     vec3 disp;
-    if (uWaveModel == 0) {
+    if (uWaveModel == 0 || uWaveModel == 3) {
         vec3 normal;
         oceanWaves(base.xz, uTime, 12.0, disp, normal); // four grid cells or longer
+        if (uWaveModel == 3)
+            disp.y += waveHeightVertex(base.xz, uTime, 3.0); // (SeaPlan::kGridCell)
     } else
         disp = vec3(0.0, waveHeightVertex(base.xz, uTime, gl_MultiTexCoord0.x), 0.0);
     vec2 sdfUv = base.xz / 1280.0 + 0.5;
@@ -669,7 +673,15 @@ void main()
         float fine = 1.0;
         if (uWaveModel == 0)
             oceanWaves(vBase, uTime, 0.0, disp, N);
-        else {
+        else if (uWaveModel == 3) {
+            // Blend: the swell, then the chop and the ripples' slopes
+            float h;
+            oceanWaves(vBase, uTime, 0.0, disp, N);
+            vec2 s = blendSlope(vBase, uTime, h);
+            N = normalize(N / max(N.y, 0.2) - vec3(s.x, 0.0, s.y));
+            disp.y += h;
+            fine = 0.6;
+        } else {
             float h;
             N = waveNormal(vBase, uTime, h);
             disp = vec3(0.0, h, 0.0);

@@ -117,6 +117,7 @@ void VulkanWaves::setModel(WaveModel model)
     if (model == m_model)
         return;
     m_model = model;
+    m_schedule.setSleeps(model == WaveModel::Blend);
     m_schedule.restart();
     m_schedule.dropAll();
     m_schedule.restartTime();
@@ -124,7 +125,7 @@ void VulkanWaves::setModel(WaveModel model)
 
 void VulkanWaves::addDrop(const WaterWaves::Drop &drop)
 {
-    if (m_model == WaveModel::Equation)
+    if (WaterWaves::usesGrid(m_model))
         m_schedule.addDrop(drop);
 }
 
@@ -133,7 +134,7 @@ bool VulkanWaves::ready()
     if (m_device == VK_NULL_HANDLE)
         return false;
     std::string error;
-    if (m_model == WaveModel::HeightMap && !m_triedHeights)
+    if (WaterWaves::usesHeightMaps(m_model) && !m_triedHeights)
     {
         m_triedHeights = true;
         if (!makeHeights(error))
@@ -143,7 +144,7 @@ bool VulkanWaves::ready()
         }
         return true;
     }
-    if (m_model == WaveModel::Equation && !m_triedGrid)
+    if (WaterWaves::usesGrid(m_model) && !m_triedGrid)
     {
         m_triedGrid = true;
         if (!makeGrid(error))
@@ -420,7 +421,7 @@ void VulkanWaves::dropGrid()
 void VulkanWaves::record(VkCommandBuffer commands, float time, float x, float z)
 {
     m_dispatches = 0;
-    if (m_model != WaveModel::Equation || m_step == VK_NULL_HANDLE)
+    if (!WaterWaves::usesGrid(m_model) || m_step == VK_NULL_HANDLE)
         return;
     const GridFrame frame = m_schedule.frame(time, x, z);
     if (frame.idle())
@@ -487,12 +488,16 @@ void VulkanWaves::record(VkCommandBuffer commands, float time, float x, float z)
 
 WaterWaves::SurfaceUniforms VulkanWaves::uniforms() const
 {
+    // (as WaterSurface::bind: a model whose pictures are missing falls back
+    // to the Gerstner waves; Blend without the grid has no ripples)
     int model = static_cast<int>(m_model);
-    if ((m_model == WaveModel::HeightMap && m_heights.view == VK_NULL_HANDLE) ||
+    if ((WaterWaves::usesHeightMaps(m_model) && m_heights.view == VK_NULL_HANDLE) ||
         (m_model == WaveModel::Equation && m_step == VK_NULL_HANDLE))
         model = 0;
+    const bool awake =
+        m_step != VK_NULL_HANDLE && (model == 2 || (model == 3 && !m_schedule.asleep()));
     return WaterWaves::surfaceUniforms(model, m_heightMean, m_heightSize, m_schedule.originX(),
-                                       m_schedule.originZ());
+                                       m_schedule.originZ(), awake);
 }
 
 bool VulkanWaves::readGrid(std::vector<float> &heights, std::string &error)

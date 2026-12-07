@@ -169,10 +169,10 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
     settings.frames = 30;
     settings.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
     std::string detail;
-    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
+    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation, WaveModel::Blend})
     {
         settings.waves = model;
-        settings.stone = settings.rain = model == WaveModel::Equation;
+        settings.stone = settings.rain = WaterWaves::usesGrid(model);
         const VulkanPreview::Result run = VulkanPreview::run(settings);
         errors += run.info.validationErrors;
         warnings += run.info.validationWarnings;
@@ -185,7 +185,8 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
         if (model == WaveModel::HeightMap)
             detail = "height maps from " + run.heightSource;
         else if (run.waveSteps <= 0)
-            return {"vulkan waves", false, "the wave equation took no steps"};
+            return {"vulkan waves", false,
+                    std::string(WaterWaves::name(model)) + ": the wave equation took no steps"};
         else if (run.drops <= 0)
             return {"vulkan waves", false, "no drops from the rain went into the wave equation"};
         else

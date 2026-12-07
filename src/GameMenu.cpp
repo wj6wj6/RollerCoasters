@@ -1170,13 +1170,14 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
         return;
     }
     // how the sea's surface moves: the Gerstner waves, the course's height
-    // maps, or the wave equation that stones, the train and the rain stir
-    static const std::vector<std::string> waves = {WaterWaves::name(WaveModel::Gerstner),
-                                                   WaterWaves::name(WaveModel::HeightMap),
-                                                   WaterWaves::name(WaveModel::Equation)};
+    // maps, the wave equation that stones, the train and the rain stir, or
+    // the three blended
+    static const std::vector<std::string> waves = {
+        WaterWaves::name(WaveModel::Gerstner), WaterWaves::name(WaveModel::HeightMap),
+        WaterWaves::name(WaveModel::Equation), WaterWaves::name(WaveModel::Blend)};
     if (gui.cycle(left(gui, 2), "Waves", waves, s.waves))
         tw.damageMe();
-    const std::string hint = s.waves == static_cast<int>(WaveModel::Equation)
+    const std::string hint = WaterWaves::usesGrid(WaterWaves::fromIndex(s.waves))
                                  ? tw.keys.keyText(KeyBinds::Action::DropStone) + " drops a stone"
                                  : tw.keys.keyText(KeyBinds::Action::CycleWaves) + " anywhere";
     gui.text(right(gui, 2).x + 4, right(gui, 2).y + 6, hint, ui::kGrey);

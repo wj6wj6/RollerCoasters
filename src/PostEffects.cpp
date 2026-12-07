@@ -1112,7 +1112,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     // the wave equation's grid stays round the same place; its steps due
     // run now, before the scene is copied (they draw into frame buffers
     // of their own)
-    const bool fine = m_surface.model() != WaveModel::Gerstner;
+    const bool fine = WaterWaves::fineMesh(m_surface.model());
     m_surface.simulate(time, cx, cz);
     // (the night glow's copy only when the shader will read it: above the
     // sea once the dusk has faded)
