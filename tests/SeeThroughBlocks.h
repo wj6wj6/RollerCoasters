@@ -11,8 +11,6 @@
 
 #include <vector>
 
-namespace
-{
 // Step 9c: the glass tank's north-west corner on the grass (x, z; tank())
 const float kTank[2] = {85.0f, -22.0f};
 
@@ -183,4 +181,3 @@ inline BlockMesh::PackedChunk tank()
                 hi[3] = {kTank[0] + 10.0f, 7.5f, kTank[1] + 10.0f};
     return packChunk(water, glass, lo, hi);
 }
-} // namespace

@@ -758,12 +758,12 @@ int main(int argc, char **argv)
     glfwTerminate();
     expect(glDrew, "OpenGL drew the island and the ride with Lighting on");
     expect(vkDrew, "Vulkan drew them lit by the sun");
-    std::printf("Vulkan on %s, %s, validation %s; shadow maps %s; %d, %d and %d maps drawn in "
-                "the shots' last frames, %d draws into them, the coarse one drawn %d times\n",
+    std::printf("Vulkan on %s, %s, validation %s; shadow maps %s; %d, %d, %d and %d maps drawn "
+                "in the shots' last frames, %d draws into them, the coarse one drawn %d times\n",
                 run.info.gpu.c_str(), run.info.format.c_str(),
                 run.info.validation ? "on" : "not installed",
                 run.filtered ? "filtered" : "not filtered", run.passes[0], run.passes[1],
-                run.passes[2], run.shadowDraws, run.farMaps);
+                run.passes[2], run.passes[3], run.shadowDraws, run.farMaps);
     if (requireValidation)
         expect(run.info.validation, "the validation layer was on");
     if (run.info.validation)

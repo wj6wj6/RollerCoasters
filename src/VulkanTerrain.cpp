@@ -470,6 +470,8 @@ void VulkanTerrain::dropWorld()
     m_vertexBytes = 0;
     m_chunks.clear();
     m_hasWater = m_hasGlass = false;
+    for (bool &recorded : m_recorded)
+        recorded = false; // (nothing for seeThrough() until record() again)
 }
 
 //************************************************************************
@@ -711,9 +713,11 @@ bool VulkanTerrain::gatherSeeThrough(const float glClip[16], bool withWater)
 void VulkanTerrain::recordWindowSeeThrough(VkCommandBuffer commands, int frame, VkExtent2D extent)
 {
     m_windowSeeThroughDraws = 0;
+    const bool recorded = m_recorded[frame];
+    m_recorded[frame] = false; // used: the next frame's record() must come first again
     const VkPipeline depth = m_windowSunLit ? m_windowSeeDepth : m_basicSeeDepth;
     const VkPipeline colour = m_windowSunLit ? m_windowSeeColour : m_basicSeeColour;
-    if (!m_recorded[frame] || !(m_hasGlass || m_hasWater) || depth == VK_NULL_HANDLE ||
+    if (!recorded || !(m_hasGlass || m_hasWater) || depth == VK_NULL_HANDLE ||
         colour == VK_NULL_HANDLE || !gatherSeeThrough(m_glViewProjection, true) ||
         !begin(commands, frame, VulkanSun::kMainPass, depth, m_windowSunLit, extent))
         return;
