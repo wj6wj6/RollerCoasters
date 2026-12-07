@@ -83,7 +83,7 @@ void main()
 )GLSL";
 
 // Pasted after "#version 120" and the underwater optics (UnderwaterOptics.h).
-// (in two string literals: MSVC takes one of at most 16380 bytes)
+// (in three string literals: MSVC takes each of at most 16380 bytes)
 const char *kFragmentShader = R"GLSL(
 uniform mat4 uInvView;
 uniform mat4 uLightMatrix;     // world -> shadow map texture coordinates
