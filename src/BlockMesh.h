@@ -188,6 +188,14 @@ class Arena
     // blocks shader (Lights, fixedLights()) lights them in place of the
     // fixed pipeline, and is unbound after.
     void draw(const std::vector<const Mesh *> &meshes, int window = 0) const;
+    // The see-through faces (water, glass) drawn by draw() twice: first
+    // only their depth, then their colour where it is the nearest
+    // (GL_LEQUAL, the depth not written again), laid over the picture by
+    // their alpha with the picture's alpha kept. So only the front face of
+    // a body of water or a pane is blended over what is behind it, and the
+    // faces inside it and at its back do not show through. The textures
+    // and the state as they were (with GL_TEXTURE_2D on, GL_MODULATE).
+    void drawSeeThrough(const std::vector<const Mesh *> &meshes, int window = 0) const;
 
     // Deletes the vertex buffers (in the current context) and empties it.
     // Meshes added before are no longer valid.
