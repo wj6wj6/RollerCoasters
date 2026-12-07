@@ -122,7 +122,9 @@ class LandWorld
     // renderer without OpenGL (step 10a of the move to Vulkan), a range's
     // texture being its LandTextures number, as takePacked() gives them.
     // False, with nothing set, until the scenery's grid is complete (they
-    // stand on it) or when there are none.
+    // stand on it) or when there are none. Like takePacked(), for a
+    // LandWorld that is not drawn with OpenGL (drawSupports() would plan
+    // and build its own again after it).
     bool supportsPacked(const std::vector<float> &path, PackedChunk &out);
 
     // How many chunks of the island the last draw() drew (the others were

@@ -6414,6 +6414,7 @@ float LandWorld::postGround(float x, float z, float from) const
 void LandWorld::planSupports(const std::vector<float> &path)
 {
     m_trestles.clear();
+    m_supportPath = path; // (first: a path too short for trestles is kept too)
     const size_t count = path.size() / 3;
     if (count < 4)
         return;
@@ -6476,7 +6477,6 @@ void LandWorld::planSupports(const std::vector<float> &path)
         if (any)
             m_trestles.push_back(t);
     }
-    m_supportPath = path;
 }
 
 namespace
@@ -7379,7 +7379,8 @@ BlockMesh::Batches LandWorld::supportBatches()
     // sleepers here and there, long and short, more where more grows round
     // about; none reaching the ground, the water or the track below. (Leaves
     // grown over the sleepers' ends stood out beside the track.)
-    const size_t points = m_supportPath.size() / 3;
+    // (none along a path too short to stand trestles on, as planSupports())
+    const size_t points = m_supportPath.size() / 3 >= 4 ? m_supportPath.size() / 3 : 0;
     for (size_t n = 0; n + 1 < points; n += 2)
     {
         const float x = m_supportPath[3 * n], y = m_supportPath[3 * n + 1],
@@ -7426,6 +7427,8 @@ bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
     if (!m_scenery || !m_scenery->gridReady)
         return false;
     planSupports(path);
+    if (m_supports)
+        m_supports->built = false; // drawSupports() builds its own again
     std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
     for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
         numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);

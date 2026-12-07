@@ -681,11 +681,12 @@ Result run(const Settings &settings)
                     std::vector<LandWorld::PackedChunk>().swap(window.packed);
                     // step 10a: the track's trestles stand on its grid,
                     // so they are worked out before it is let go of
-                    LandWorld::PackedChunk trestles;
+                    // (a failure kept after the island's own, if any)
+                    std::vector<LandWorld::PackedChunk> trestles(1);
                     if (settings.ride &&
                         window.world.supportsPacked(pathEveryUnit(window.track, kRideSpline),
-                                                    trestles) &&
-                        !window.trestles.upload({trestles}, error))
+                                                    trestles[0]) &&
+                        !window.trestles.upload(trestles, error) && window.islandStatus.empty())
                         window.islandStatus = "No trestles: " + error;
                     window.world.unload(false); // its blocks are on the card now
                     window.islandDone = true;

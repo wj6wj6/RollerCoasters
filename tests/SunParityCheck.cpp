@@ -33,6 +33,7 @@
 #include "SunLight.h"
 #include "Track.H"
 #include "TrackRenderer.H"
+#include "TrackSampling.h"
 #include "TrainModel.h"
 #include "VulkanProbe.h"
 #include "VulkanRenderer.h"
@@ -591,6 +592,9 @@ void checkPose(const CTrack &track)
     CTrack few = track;
     few.points.resize(3);
     expect(!TrainModel::pose(few, kSpline, position, forward, up), "no pose without a train");
+    // and TrackSampling's path for the trestles: none without a track
+    expect(pathEveryUnit(few, kSpline).empty() && pathEveryUnit(track, kSpline).size() > 30,
+           "the trestles' path follows a track of four points or more, none with fewer");
 }
 } // namespace
 

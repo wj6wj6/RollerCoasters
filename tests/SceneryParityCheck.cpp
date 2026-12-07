@@ -18,7 +18,6 @@
 // --save <prefix> writes <prefix>-opengl-<n>.ppm, -vulkan-<n>.ppm and -notrestles.ppm.
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
-#include "Frustum.h"
 #include "LandWorld.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
@@ -105,7 +104,8 @@ Camera camera()
 
 // The sun's frame as TrainView fills it with Water off: the island's
 // casters, the train and its headlight.
-LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour)
+LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour,
+                            bool trestles = true)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
@@ -113,7 +113,7 @@ LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour)
     frame.headlight = true;
     frame.time = kSeconds;
     LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
-    frame.staticSceneKey = 3;
+    frame.staticSceneKey = trestles ? 3 : 1; // the coarse map drawn again without them
     frame.hasFocus = true;
     float length = std::sqrt(cam.look[0] * cam.look[0] + cam.look[1] * cam.look[1] +
                              cam.look[2] * cam.look[2]);
@@ -328,12 +328,12 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 const int hour = last ? 0 : shot;
                 sun.setCasters(last ? std::vector<VulkanSun::Caster *>{&terrain, &ride}
                                     : std::vector<VulkanSun::Caster *>{&terrain, &supports, &ride});
-                sun.set(lightingFrame(track, cam, kHours[hour]), cam.eye);
+                sun.set(lightingFrame(track, cam, kHours[hour], !last), cam.eye);
                 float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
                 SunLight::skyColor(kHours[hour], sky);
-                std::vector<VulkanRenderer::Overlay *> overlays = {&sun, &terrain, &ride};
-                if (!last)
-                    overlays.push_back(&supports);
+                // (in OpenGL's order: the island, the trestles, the ride)
+                const std::vector<VulkanRenderer::Overlay *> overlays = {
+                    &sun, &terrain, last ? nullptr : &supports, &ride};
                 ok = capture(renderer, sky, overlays, last ? noTrestles : shots[shot], error);
                 if (shot == 0)
                     run.trestleDraws = supports.drawCalls();
@@ -372,7 +372,7 @@ int main(int argc, char **argv)
     const CTrack track = demoRide();
     const std::vector<float> path = pathEveryUnit(track, kSpline);
     std::vector<LandWorld::PackedChunk> chunks;
-    LandWorld::PackedChunk trestles;
+    LandWorld::PackedChunk trestles{};
     {
         LandWorld world;
         while (!world.takePacked(false, 1.0f, chunks))
