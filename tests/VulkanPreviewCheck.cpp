@@ -217,6 +217,15 @@ int main(int argc, char **argv)
                     run.movingError.empty() ? "" : ", error: ", run.movingError.c_str());
         expect(run.movingDraws > 0 && run.movingError.empty(),
                "the windmill, the animals, the balloons and the petals were drawn with it");
+        // Step 10c: the special materials tagged for the sun's shader (the
+        // rails' steel and the carts' iron at least)
+        std::printf("special materials: %d draw calls, %d traced reflection pass(es)\n",
+                    run.materialDraws, run.materialPasses);
+        expect(run.materialDraws > 0, "draws of special materials were tagged (steel, iron ...)");
+        // Step 10d: their reflections traced on screen (Reflections Screen)
+        // in the sea's pictures (the orbit stays above the water)
+        expect(!run.postDrawn || run.materialPasses == 1,
+               "the special materials' reflections were traced on screen");
         // Step 7: lit by the sun (the preview's default), its shadow maps
         // drawn before each frame, the coarse one at least once.
         std::printf("sun: %s, %d shadow maps in the last frame, %d draws in them, the coarse "

@@ -33,6 +33,7 @@ layout(location = 1) out vec3 worldNormal;
 layout(location = 2) out vec2 uv;
 layout(location = 3) out vec4 colour;
 layout(location = 4) out vec4 extra;
+layout(location = 5) flat out float material; // (no special material: step 10c)
 
 void main()
 {
@@ -49,4 +50,5 @@ void main()
     // as OceanWorld's setGlow() gives texture unit 1: the glow, no sway, no
     // crystal light, full sky light
     extra = vec4(loGlow.w, 0.0, 0.0, 1.0);
+    material = 0.0;
 }

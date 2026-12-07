@@ -24,6 +24,7 @@
 - 雨絲與玻璃（步驟 9c）：`K` 下雨後鏡頭周圍有淡淡的斜雨絲（水下與俯視沒有）；島上的玻璃窗與溫室是半透明的，看得到後面的東西，海面倒影裡的玻璃與池塘也是半透明的。`water on land:` 那行多 `glass N draws; rain N streaks`。
 - 頭燈與木棧橋（步驟 10a）：軌道懸空的地方站在木棧橋上（柱子、橫樑、燈籠、藤蔓），和 OpenGL 同一段路一樣；夜裡列車前方被頭燈照出一圈光。`--doctor` 多一項 `vulkan trestles`。
 - 會動的景物（步驟 10b）：風車的扇葉在轉、羊豬牛在草地上走、三顆熱氣球上下飄、櫻花林有花瓣落下，和 OpenGL 一樣；`--doctor` 多一項 `vulkan moving scenery`。
+- 特殊材質（步驟 10c）：鋼軌與礦車的金屬反光、金塊、鑽石與水晶的閃光、冰的鏡面，映出天空，和 OpenGL 的 Lighting > Materials 設為 Sky 時一樣；步驟 10d 起照 TrainView 的預設 Screen，有海的圖（Water、Bloom 或 SSAO 開）時另外在畫面上追蹤，軌道映出旁邊的島、海與列車。互動時讀 `data/materials.txt`。`--doctor` 多一項 `vulkan materials`（10d 起也要求追蹤 pass 畫了）。
 - `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。`--renderer vulkan` 配 `--screenshot`／`--benchmark` 被拒絕（結束碼 2）。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
@@ -70,6 +71,8 @@
 - Vulkan 雨絲與玻璃（步驟 9c）：和 OpenGL 開 World > Rain 時的雨絲相近；玻璃窗、倒影裡的玻璃與池塘和 OpenGL 一樣半透明；`vulkan waves`（含雨絲條數）、`vulkan land water`（含玻璃）、`vulkan validation` PASS。OpenGL 的畫面不變。
 - Vulkan 頭燈與木棧橋（步驟 10a）：跟車鏡頭在夜裡（或隧道裡）時前方的光圈和 OpenGL 同一處相近；繞島時木棧橋的位置、高度、藤蔓與燈籠和 OpenGL 一樣，影子落在地上；`vulkan trestles`、`vulkan validation` PASS。OpenGL 畫面不變。
 - Vulkan 會動的景物（步驟 10b）：繞島時看得到風車扇葉轉、動物走動、熱氣球飄、花瓣落下，海面倒影裡也有；`vulkan moving scenery` PASS。OpenGL 這邊風車與動物不再跟著樹葉隨風搖（舊的畫法意外繼承了最後一個植物頂點的擺動），其他畫面不變。
+- Vulkan 特殊材質（步驟 10c）：跟車鏡頭與繞島時，鋼軌、礦車、金塊、冰的反光和 OpenGL（Lighting > Materials 設 Sky）並排看相近；平坦島北邊（Reset Track 後往北看）的展示台八種材質各有自己的高光與反射；`vulkan materials`、`vulkan validation` PASS。OpenGL 這邊只有金、寶石的閃光換了位置（雜湊不用 `sin()`），其他畫面不變。
+- Vulkan 螢幕空間材質反射（步驟 10d）：OpenGL 的 Lighting > Materials 設 Screen（預設），Vulkan 預覽開 Water；跟車鏡頭看鋼軌與展示台，軌道與金屬映出的島、海、列車和 OpenGL 並排看相近，水面上沒有追蹤的痕跡；`vulkan materials` 說「reflections traced on screen」、`vulkan validation` PASS。OpenGL 這邊畫面不變。
 - 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 按到 8 ms（與 CPU 差不多），`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
 - `1`–`5` 與點格子切換五種相機，選中的格子有白框，上方短暫顯示名稱；`6` 切換 Edit（格子變綠）；`7` 進入新增點；`8` 刪除選取的點；`9` 與 `P` 相同。

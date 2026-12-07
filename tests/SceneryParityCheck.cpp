@@ -18,7 +18,9 @@
 // --save <prefix> writes <prefix>-opengl-<n>.ppm, -vulkan-<n>.ppm and -notrestles.ppm.
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
+#include "CardMaker.h"
 #include "LandWorld.h"
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "SunLight.h"
@@ -40,7 +42,6 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -109,13 +110,18 @@ Camera camera(int view)
     return c;
 }
 
+// The special materials as they are by default (step 10c), mirroring the sky.
+const Materials::Table kMaterials;
+
 // The sun's frame as TrainView fills it with Water off: the island's
-// casters, the train and its headlight.
+// casters, the train and its headlight, the special materials (step 10c).
 LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour,
                             bool trestles = true)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
+    frame.materials = &kMaterials;
+    frame.materialReflections = static_cast<int>(Materials::Reflections::Sky);
     frame.shadows = true;
     frame.headlight = true;
     frame.time = kSeconds;
@@ -171,21 +177,6 @@ std::vector<unsigned char> readBack()
     for (int y = 0; y < kHeight; ++y)
         std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
     return rgba;
-}
-
-// Which maker's card (or which software renderer) a renderer's name is
-// (SeaParityCheck's): OpenGL and Vulkan may pick two different cards.
-std::string maker(std::string name)
-{
-    for (char &c : name)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const char *const makers[][2] = {
-        {"nvidia", "nvidia"}, {"geforce", "nvidia"}, {"radeon", "amd"},   {"radv", "amd"},
-        {"amd", "amd"},       {"intel", "intel"},    {"llvmpipe", "cpu"}, {"lavapipe", "cpu"}};
-    for (const auto &m : makers)
-        if (name.find(m[0]) != std::string::npos)
-            return m[1];
-    return name;
 }
 
 // OpenGL: TrainView's Lighting on, Water off, at each hour.
@@ -501,7 +492,7 @@ int main(int argc, char **argv)
     // rounding differs everywhere: the meadow, with much close texture, came
     // to 1.97% with radeonsi's OpenGL against NVIDIA's Vulkan, as much as
     // the two cards' OpenGL pictures differ from each other there.
-    const bool twoCards = vkDrew && glDrew && maker(glRenderer) != maker(run.info.gpu);
+    const bool twoCards = vkDrew && glDrew && cardMaker(glRenderer) != cardMaker(run.info.gpu);
     const int percent = twoCards ? 2 : 1;
     if (twoCards)
         std::printf("OpenGL drew on %s, Vulkan on %s: two cards, up to %d%% may differ\n",

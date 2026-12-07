@@ -45,6 +45,14 @@ layout(location = 1) out vec3 worldNormal;
 layout(location = 2) out vec2 uv;
 layout(location = 3) out vec4 colour;
 layout(location = 4) out vec4 extra;
+layout(location = 5) flat out float material;
+
+// Step 10c: what the draw is made of (Materials::tag(), its range's in
+// BlockMesh), pushed by VulkanTerrain after the shadow pass's matrix
+layout(push_constant) uniform Draw
+{
+    layout(offset = 64) vec4 tag; // .x
+} draw;
 
 // LandWaterMotion.h's GLSL as it is (SunParityCheck checks it is): how the
 // island's water moves (step 9c: its faces are drawn with this shader in
@@ -99,4 +107,5 @@ void main()
     worldNormal = normal;
     colour = color;
     extra = extraIn;
+    material = draw.tag.x;
 }

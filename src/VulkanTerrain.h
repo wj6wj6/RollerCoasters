@@ -158,6 +158,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         return m_drawCalls;
     }
+    // ... of them of a special material (step 10c: tagged, Materials::tag())
+    int materialDraws() const
+    {
+        return m_materialDraws;
+    }
     size_t vertexBytes() const
     {
         return m_vertexBytes;
@@ -179,6 +184,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     void drawChunks(VkCommandBuffer commands, const float glClip[16]);
     // The see-through draws recordSeeThrough gathered (m_draws), once.
     int replaySeeThrough(VkCommandBuffer commands);
+    void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
     // the vertex buffer a frame in flight reads (step 10b: the moving
     // things', written for it first); VK_NULL_HANDLE for none
     VkBuffer vertexBuffer(int frame);
@@ -203,6 +209,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         unsigned int texture; // LandTextures number
         int first;            // the first vertex, counted from the buffer's start
         int count;            // a multiple of 4: quads
+        float material;       // Materials::tag() (step 10c), BlockMesh::Range's
     };
     struct Chunk
     {
@@ -213,6 +220,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         unsigned int texture;
         int first, count;
+        float material;
     };
 
     VulkanRenderer *m_renderer = nullptr;
@@ -257,6 +265,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     std::vector<Draw> m_draws;
     int m_chunksDrawn = 0;
     int m_drawCalls = 0;
+    int m_materialDraws = 0;
 
     // Step 10b: the moving things, in place of an island
     struct MovingBuffer

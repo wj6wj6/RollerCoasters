@@ -8,6 +8,7 @@
 *************************************************************************/
 #include "VulkanRide.h"
 
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
 #include "shaders/SpirV.h"
@@ -281,8 +282,8 @@ bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
     // Step 7: lit at each pixel by the sun
     setup.vertexCode = SpirV::modelsSunVert;
     setup.vertexBytes = sizeof(SpirV::modelsSunVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    setup.fragmentCode = SpirV::sunWindowFrag; // (into the window: no second picture)
+    setup.fragmentBytes = sizeof(SpirV::sunWindowFrag);
     return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error);
 }
 
@@ -298,6 +299,8 @@ bool VulkanRide::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
+    // (step 10d: the sea's materials' picture too, sun.frag's second output)
+    setup.secondFormat = VulkanSea::kMaterialFormat;
     return VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error);
 }
 
@@ -399,6 +402,7 @@ void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &
 void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 {
     m_drawCalls = 0;
+    m_materialDraws = 0;
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
     if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
     {
@@ -425,7 +429,10 @@ void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass)
 {
     if (pass.first)
+    {
         m_drawCalls = 0; // the frame's first picture (no reflection under the water)
+        m_materialDraws = 0;
+    }
     if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE || (!hasTrack() && m_parts.empty()))
         return 0;
     if (pass.colorFormat != m_hdrFormat)
@@ -472,7 +479,8 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     };
 
     // The track: already in world coordinates, white, two draws (the
-    // sleepers' wood, then the iron), as TrackRenderer::draw.
+    // sleepers' wood, then the iron: polished steel, step 10c), as
+    // TrackRenderer::draw.
     if (hasTrack())
     {
         PartConstants still{};
@@ -485,8 +493,11 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
         texture(kWood);
         vkCmdDrawIndexed(commands, m_woodIndices, 1, 0, 0, 0);
         texture(kIron);
+        still.options[3] = Materials::tag(Materials::Steel);
+        vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(still), &still);
         vkCmdDrawIndexed(commands, m_trackIndices - m_woodIndices, 1, m_woodIndices, 0, 0);
         m_drawCalls += 2;
+        ++m_materialDraws;
     }
 
     // The train: each part its own matrix and colour, pushed just before
@@ -517,10 +528,13 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
             constants.options[0] = part.cutout ? 1.0f : 0.0f;
             constants.options[1] = part.glow; // the sun's shader lets it shine
             constants.options[2] = part.warm; // ... and lights it a little in the dark
+            constants.options[3] = Materials::tag(static_cast<Materials::Id>(part.material));
             vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
             vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0, part.first,
                              0);
             ++m_drawCalls;
+            if (part.material != Materials::Plain)
+                ++m_materialDraws;
         }
     }
 }

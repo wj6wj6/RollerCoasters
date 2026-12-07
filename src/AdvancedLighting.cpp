@@ -19,6 +19,7 @@
 #include "MatrixMath.h"
 #include "Headlight.h"
 #include "LandWaterMotion.h"
+#include "MaterialLighting.h"
 #include "MaterialOptics.h"
 #include "Materials.h"
 #include "SkyHorizon.h"
@@ -237,71 +238,6 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
                            mix(0.42, 3.2, wet) * specScale
                      : 0.0;
     return albedo * ndl + vec3(spec);
-}
-
-// Which texels of a tagged texture are the material (Materials::Mask):
-// all, the colourful flecks, the bright ones or the grey ones.
-float materialMask(int mode, vec3 texel)
-{
-    if (mode == 0)
-        return 1.0;
-    float hi = max(texel.r, max(texel.g, texel.b));
-    float sat = (hi - min(texel.r, min(texel.g, texel.b))) / max(hi, 0.001);
-    if (mode == 1)
-        return smoothstep(0.16, 0.3, sat);
-    if (mode == 2)
-        return smoothstep(0.6, 0.78, dot(texel, vec3(0.2126, 0.7152, 0.0722)));
-    return 1.0 - smoothstep(0.15, 0.3, sat);
-}
-
-// Microfacet (GGX) highlight of a light from l, as Lambert's albedo * n.l
-// is the diffuse light here (so times pi).
-vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
-{
-    float ndl = max(dot(n, l), 0.0);
-    float ndv = clamp(dot(n, v), 0.001, 1.0);
-    // (l + v is nought looking straight into the light from behind a
-    // two-sided face: normalize() would give NaN, which bloom spreads)
-    vec3 lv = l + v;
-    if (ndl <= 0.0 || dot(lv, lv) < 1e-8)
-        return vec3(0.0);
-    vec3 h = lv / sqrt(dot(lv, lv));
-    float ndh = max(dot(n, h), 0.0);
-    float a = max(rough * rough, 0.0025);
-    float a2 = a * a;
-    float d = ndh * ndh * (a2 - 1.0) + 1.0;
-    float D = a2 / (3.14159 * d * d);
-    float k = a * 0.5;
-    float G = ndv / (ndv * (1.0 - k) + k) * ndl / (ndl * (1.0 - k) + k);
-    // (clamped: a dot of unit vectors can come out a hair over 1, and pow()
-    // of a negative number is NaN)
-    vec3 F = F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
-    // capped: a near mirror would put out thousands of times the sun
-    return min(D * G * F / (4.0 * ndv) * 3.14159, vec3(40.0));
-}
-
-// A thin film's colours (iridescence): they shift with the angle.
-vec3 thinFilm(float ndv)
-{
-    return 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ndv * 1.6 + 0.2));
-}
-
-// Glints (sparkle): a few texels are tiny facets turned their own way;
-// one flashes when it mirrors the light to the eye. Returns how bright,
-// and in hue a colour of its own (a gem's fire).
-float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
-{
-    // one facet a texel (32 to a 2.5 unit block), from just inside the face
-    vec3 cell = floor((p - n * 0.02) * 12.8);
-    vec3 r = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
-                            dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
-    hue = 0.5 + 0.5 * cos(6.2832 * (r.y + vec3(0.0, 0.33, 0.67)));
-    vec3 lv = l + v;
-    float ndl = max(dot(n, l), 0.0);
-    if (sparkle <= 0.0 || ndl <= 0.0 || dot(lv, lv) < 1e-8 || r.z > 0.15 + 0.35 * sparkle)
-        return 0.0;
-    vec3 facet = normalize(n + (r - 0.5) * 0.8);
-    return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
 }
 )GLSL"
                               // MSVC takes at most about 16 KB in one string literal: the rest is a
@@ -836,11 +772,11 @@ bool AdvancedLighting::init()
     char materialCount[48];
     snprintf(materialCount, sizeof(materialCount), "#define MATERIAL_COUNT %d\n",
              static_cast<int>(Materials::Count));
-    const char *fragmentParts[8] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
+    const char *fragmentParts[9] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
                                     kUnderwaterOpticsGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
-                                    kHeadlightGlsl,        kFragmentShader};
+                                    kMaterialLightingGlsl, kHeadlightGlsl,  kFragmentShader};
     GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 8);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 9);
     if (!vs || !fs)
     {
         if (vs)

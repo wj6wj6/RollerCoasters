@@ -378,6 +378,8 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
+    // (step 10d: the sea's materials' picture too, sun.frag's second output)
+    setup.secondFormat = VulkanSea::kMaterialFormat;
     if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error))
         return false;
     // the creatures in their pictures, as OpenGL draws them: a fin's face
