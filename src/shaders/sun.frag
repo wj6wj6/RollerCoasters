@@ -850,10 +850,14 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // (a band fades out further from its middle, the brighter it is), the
     // mean kept at about 1 (the 0.75). The bands roll off early instead of
     // clipping: soft glints, not white sparks. Only the knots rise on past
-    // it, slowly (the 0.03): with the roll-off alone every crossing stopped
-    // at the brightness of a plain band.
+    // it, slowly, and themselves stop at about twice a plain band (the
+    // second term, at most 4: with the roll-off alone every crossing
+    // stopped at the brightness of a plain band; with an endless tail a
+    // sharp knot in the shallows came out hundreds of times as bright as
+    // the sand, and the bloom, which reads the light before it is toned
+    // down, turned it into a white flare).
     rgb = pow(max(rgb - 0.25, 0.0), vec3(1.2)) / 0.75;
-    rgb = rgb * (1.35 / (1.0 + rgb * 0.35) + 0.03);
+    rgb = rgb * 1.35 / (1.0 + rgb * 0.35) + rgb * 0.03 / (1.0 + rgb * 0.0075);
     float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
                      (1.0 - smoothstep(0.6, 1.4, soften)) *
                      // quieter farther off, under half by about 150 blocks:
