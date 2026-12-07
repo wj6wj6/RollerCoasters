@@ -2,16 +2,6 @@
 // Made by SeaGlsl::port() (src/SeaGlsl.cpp) from OpenGL's GLSL for
 // PostEffects: do not edit. Change the GLSL there, then run
 // SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
-layout(set = 0, binding = 0, std140) uniform SeaData
-{
-    int uBloomOn;
-    vec3 uRayColor;
-    float uExposure;
-    float uVibrance;
-};
-layout(set = 0, binding = 1) uniform sampler2D uScene;
-layout(set = 0, binding = 2) uniform sampler2D uBloom;
-layout(set = 0, binding = 3) uniform sampler2D uRays;
 layout(location = 0) in vec4 glVertex;
 layout(location = 0) out vec2 vUv;
 

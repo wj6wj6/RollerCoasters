@@ -127,6 +127,16 @@ Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures,
 // Bytes the vertices take.
 size_t bytes(const Mesh &mesh);
 
+// A chunk of a block world as packed meshes in memory, for a renderer
+// without OpenGL (VulkanTerrain): LandWorld::takePacked and, step 8c of the
+// move to Vulkan, OceanWorld::takePacked hand them over, a range's texture
+// being the world's own texture number.
+struct PackedChunk
+{
+    Mesh solid, plant, water, glass;
+    float lo[3], hi[3]; // the box around it, as the world's draw() culls it
+};
+
 // How many chunks Arena::draw() takes together, for this graphics card
 // (the current context's GL_VENDOR; looked up once). Measured on a laptop
 // with both (ADR 0018): an NVIDIA card is held back by the CPU, so the whole

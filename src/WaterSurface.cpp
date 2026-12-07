@@ -16,7 +16,6 @@
 #include <cstdlib>
 
 #include "WaterSurface.h"
-#include "Folders.h"
 
 using namespace WaterWaves;
 
@@ -245,11 +244,6 @@ GLint loc(GLuint program, const char *name)
 {
     return glGetUniformLocation(program, name);
 }
-
-// The atlas in assets/heightmaps/: the course's 200 frames of 512 x 512,
-// every second one, at 256 x 256, ten to a row.
-const int kAtlasColumns = 10;
-const int kAtlasFrames = 100;
 } // namespace
 
 WaterSurface::WaterSurface()
@@ -265,7 +259,7 @@ void WaterSurface::invalidate()
     for (int i = 0; i < 2; ++i)
         m_state[i] = m_fbo[i] = 0;
     m_stepProgram = m_dropProgram = 0;
-    m_clear = true;
+    m_schedule.restart();
 }
 
 void WaterSurface::setModel(WaveModel model)
@@ -273,16 +267,15 @@ void WaterSurface::setModel(WaveModel model)
     if (model == m_model)
         return;
     m_model = model;
-    m_clear = true;
-    m_drops.clear();
-    m_lastTime = -1.0f;
+    m_schedule.restart();
+    m_schedule.dropAll();
+    m_schedule.restartTime();
 }
 
 void WaterSurface::addDrop(const Drop &drop)
 {
-    if (m_model != WaveModel::Equation || m_drops.size() > 512)
-        return;
-    m_drops.push_back(drop);
+    if (m_model == WaveModel::Equation)
+        m_schedule.addDrop(drop);
 }
 
 //************************************************************************
@@ -298,35 +291,27 @@ bool WaterSurface::ensureHeightMaps()
     if (!glTexImage3D)
         return false;
 
-    HeightFrames frames;
-    std::string error;
-    const std::string sequence = Folders::besideProgram("HeightMap");
-    const std::string atlas = Folders::besideProgram("assets") + "/heightmaps/waves.png";
-    if (loadSequence(sequence, frames, error))
-        m_heightSource = sequence;
-    else if (loadAtlas(atlas, kAtlasColumns, kAtlasFrames, frames, error))
-        m_heightSource = atlas;
-    else
-    {
-        fprintf(stderr, "WaterSurface: no height maps (%s); using made-up ones\n", error.c_str());
-        frames = fallbackFrames();
-        m_heightSource = "built-in";
-    }
+    const HeightFrames frames = surfaceFrames(m_heightSource);
     m_heightMean = frames.mean;
     m_heightSize = frames.size;
 
     glGenTextures(1, &m_heightTexture);
     glBindTexture(GL_TEXTURE_3D, m_heightTexture);
+    // every mip level from heightLevels(), the same numbers Vulkan's has
+    // (glGenerateMipmap filters each driver's own way)
+    const std::vector<HeightLevel> levels = heightLevels(frames);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, frames.size, frames.size, frames.count, 0, GL_RED,
-                 GL_UNSIGNED_BYTE, frames.texels.data());
+    for (size_t level = 0; level < levels.size(); ++level)
+        glTexImage3D(GL_TEXTURE_3D, static_cast<GLint>(level), GL_R8, levels[level].size,
+                     levels[level].size, levels[level].count, 0, GL_RED, GL_UNSIGNED_BYTE,
+                     levels[level].texels.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glGenerateMipmap(GL_TEXTURE_3D);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(levels.size()) - 1);
     glBindTexture(GL_TEXTURE_3D, 0);
     fprintf(stderr, "WaterSurface: %d height maps of %d x %d from %s\n", frames.count, frames.size,
             frames.size, m_heightSource.c_str());
@@ -370,7 +355,7 @@ bool WaterSurface::ensureSimulation()
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
     m_simulationOk = true;
-    m_clear = true;
+    m_schedule.restart();
     return true;
 }
 
@@ -397,38 +382,9 @@ void WaterSurface::simulate(float time, float x, float z)
 {
     if (m_model != WaveModel::Equation || !ensureSimulation())
         return;
-
-    // how far the grid moves to stay round (x, z)
-    float ox, oz;
-    WaveGrid::snap(x, z, kGridCells, ox, oz);
-    int shiftX = 0, shiftZ = 0;
-    if (m_placed)
-    {
-        shiftX = static_cast<int>(lroundf((ox - m_originX) / kGridCell));
-        shiftZ = static_cast<int>(lroundf((oz - m_originZ) / kGridCell));
-    }
-    m_placed = true;
-    m_originX = ox;
-    m_originZ = oz;
-
-    // the steps due: fixed steps, as many as the time since the last frame
-    // holds, but no more than a few (then the water slows down)
-    int steps = 0;
-    if (m_lastTime >= 0.0f)
-    {
-        m_owed += fmaxf(0.0f, time - m_lastTime);
-        steps = static_cast<int>(m_owed / kStepSeconds);
-        if (steps > kMostStepsAFrame)
-        {
-            steps = kMostStepsAFrame;
-            m_owed = 0.0f;
-        }
-        else
-            m_owed -= static_cast<float>(steps) * kStepSeconds;
-    }
-    m_lastTime = time;
-
-    if (!m_clear && shiftX == 0 && shiftZ == 0 && steps == 0 && m_drops.empty())
+    // what is due (GridSchedule: the same for Vulkan's grid)
+    const GridFrame frame = m_schedule.frame(time, x, z);
+    if (frame.idle())
         return;
 
     // The draw buffer saved with the colour bits belongs to the frame buffer
@@ -443,54 +399,40 @@ void WaterSurface::simulate(float time, float x, float z)
     glDepthMask(GL_FALSE);
     glViewport(0, 0, kGridCells, kGridCells);
 
-    if (m_clear || std::abs(shiftX) >= kGridCells || std::abs(shiftZ) >= kGridCells)
-    {
+    if (frame.clear)
         for (int i = 0; i < 2; ++i)
         {
             glBindFramebuffer(GL_FRAMEBUFFER, m_fbo[i]);
             glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             glClear(GL_COLOR_BUFFER_BIT);
         }
-        m_clear = false;
-        shiftX = shiftZ = 0;
-    }
 
     // the drops, eight at a time
-    if (!m_drops.empty())
+    if (!frame.drops.empty())
     {
         glUseProgram(m_dropProgram);
-        for (size_t first = 0; first < m_drops.size(); first += 8)
+        const int count = static_cast<int>(frame.drops.size() / 4);
+        for (int first = 0; first < count; first += 8)
         {
             float drops[8 * 4] = {};
-            int count = 0;
-            for (size_t i = first; i < m_drops.size() && count < 8; ++i, ++count)
-            {
-                float cx, cz, radius;
-                // the textures still hold the grid as it was before the
-                // move below: shiftX cells further along
-                dropInCells(m_drops[i], m_originX, m_originZ, cx, cz, radius);
-                drops[count * 4 + 0] = cx + static_cast<float>(shiftX);
-                drops[count * 4 + 1] = cz + static_cast<float>(shiftZ);
-                drops[count * 4 + 2] = fmaxf(radius, 1.0f);
-                drops[count * 4 + 3] = m_drops[i].strength;
-            }
+            const int batch = count - first < 8 ? count - first : 8;
+            for (int i = 0; i < batch * 4; ++i)
+                drops[i] = frame.drops[static_cast<size_t>(first * 4 + i)];
             glUniform4fv(loc(m_dropProgram, "uDrops"), 8, drops);
-            glUniform1i(loc(m_dropProgram, "uCount"), count);
+            glUniform1i(loc(m_dropProgram, "uCount"), batch);
             runPass(m_dropProgram, 1 - m_current);
         }
-        m_drops.clear();
     }
 
     glUseProgram(m_stepProgram);
     glUniform1f(loc(m_stepProgram, "uK"), courantSquared());
     glUniform1f(loc(m_stepProgram, "uDamping"), kDamping);
     glUniform1f(loc(m_stepProgram, "uSponge"), static_cast<float>(kSpongeCells));
-    // the move goes with the first step (or on its own when none is due)
-    for (int i = 0; i < steps || (i == 0 && (shiftX != 0 || shiftZ != 0)); ++i)
+    for (int i = 0; i < frame.passes; ++i)
     {
-        glUniform2f(loc(m_stepProgram, "uShift"), static_cast<float>(i == 0 ? shiftX : 0),
-                    static_cast<float>(i == 0 ? shiftZ : 0));
-        glUniform1i(loc(m_stepProgram, "uAdvance"), i < steps ? 1 : 0);
+        glUniform2f(loc(m_stepProgram, "uShift"), static_cast<float>(i == 0 ? frame.shiftX : 0),
+                    static_cast<float>(i == 0 ? frame.shiftZ : 0));
+        glUniform1i(loc(m_stepProgram, "uAdvance"), i < frame.steps ? 1 : 0);
         runPass(m_stepProgram, 1 - m_current);
     }
 
@@ -516,24 +458,15 @@ void WaterSurface::bind(unsigned int program, int heightUnit, int wavesUnit)
     glUniform1i(loc(program, "uWaveState"), wavesUnit);
     glActiveTexture(GL_TEXTURE0);
 
-    float a[3 * 4], b[3 * 4], amp[3];
-    for (int i = 0; i < kHeightLayers; ++i)
-    {
-        const HeightLayer &layer = heightLayer(i);
-        layerMatrix(layer, a + i * 4);
-        b[i * 4 + 0] = layer.offsetU;
-        b[i * 4 + 1] = layer.offsetV;
-        b[i * 4 + 2] = 1.0f / layer.loopSeconds;
-        b[i * 4 + 3] = layer.phase;
-        amp[i] = layer.amplitude;
-    }
-    glUniform4fv(loc(program, "uLayerA"), 3, a);
-    glUniform4fv(loc(program, "uLayerB"), 3, b);
-    glUniform1fv(loc(program, "uLayerAmp"), 3, amp);
-    glUniform1f(loc(program, "uHeightMean"), m_heightMean);
-    glUniform1f(loc(program, "uHeightTexels"), static_cast<float>(m_heightSize));
-    glUniform4f(loc(program, "uWaveGrid"), m_originX, m_originZ,
-                1.0f / (static_cast<float>(kGridCells) * kGridCell), kGridCell);
+    // (the numbers as Vulkan's sea takes them too)
+    const SurfaceUniforms u = surfaceUniforms(model, m_heightMean, m_heightSize,
+                                              m_schedule.originX(), m_schedule.originZ());
+    glUniform4fv(loc(program, "uLayerA"), 3, u.layerA);
+    glUniform4fv(loc(program, "uLayerB"), 3, u.layerB);
+    glUniform1fv(loc(program, "uLayerAmp"), 3, u.layerAmp);
+    glUniform1f(loc(program, "uHeightMean"), u.heightMean);
+    glUniform1f(loc(program, "uHeightTexels"), u.heightTexels);
+    glUniform4fv(loc(program, "uWaveGrid"), 1, u.grid);
 }
 
 void WaterSurface::unbind(int heightUnit, int wavesUnit)
@@ -543,4 +476,17 @@ void WaterSurface::unbind(int heightUnit, int wavesUnit)
     glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + wavesUnit));
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
+}
+
+bool WaterSurface::readGrid(std::vector<float> &heights) const
+{
+    if (!m_simulationOk)
+        return false;
+    // the red channel, the height now (green is the step before)
+    heights.assign(static_cast<size_t>(kGridCells) * kGridCells, 0.0f);
+    glBindTexture(GL_TEXTURE_2D, m_state[m_current]);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, heights.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return true;
 }

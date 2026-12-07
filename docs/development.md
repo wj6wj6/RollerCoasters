@@ -50,7 +50,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
-repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、`.githooks/` 的 hooks 與 `*.sh` 腳本在 git 裡是可執行檔（`git ls-files -s` 的 mode `100755`；Linux、macOS 的 git 會略過不可執行的 hook，Windows 上新增的檔案卻是 `100644`，修正用 `git update-index --chmod=+x <檔案>`）、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -76,6 +76,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 git config core.hooksPath .githooks
 ```
 
+hooks 在 git 裡必須是可執行檔（mode `100755`），否則 Linux、macOS 的 git 只印出「hook was ignored」的提示就略過；`quick` 會檢查這一點。
 pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 在 Windows 執行完整 Debug 檢查，在 Linux 執行 `tests/linux/check.sh`（有 MinGW 才含 `win32`），其他系統只跑 `quick`。
 hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查、不修改檔案。CI 的分工與觸發條件見 [operations.md](operations.md#ci)。
 
@@ -132,12 +133,17 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
   步驟 5 起多一段：預覽建好島後以 3 幀在跑畫 12 幀（不顯示介面），要有分塊畫出、讀回的畫面下半部至少八分之一是島、validation 0 錯誤；`--save-island <file.ppm>` 寫出那一幀。
   步驟 6 起：島那段也要畫了軌道與列車；再多一段關掉島、從跟車鏡頭畫 Grand Tour 12 幀，draw call 要等於 2 + 列車部件數、讀回畫面中下方有軌道、validation 0 錯誤；`--save-ride <file.ppm>` 存下那一幀。
   步驟 8a 起：島那段預設開太陽與海（`VulkanSea`），定在中午、時間不走（快的顯示卡在清晨就建好島，那時海是粉紅色），軌道與列車在反射與場景各畫一次，要求海畫了、讀回的畫面下半部有 1/4 以上是海、1/32 以上是島；那段也在第 6 幀後把視窗縮小，海的圖要重建（swapchain 做了 2 次以上、海照樣畫）。
+  步驟 8b 起：另外不建島，Height Map 與 Wave Equation（第一幀丟一顆石頭）各畫 12 幀、3 幀在跑，要求海畫的是那一種、波動方程式有走步、validation 0 錯誤。
+  步驟 8c 起：島的那一段也建海床，要求海床畫進海的圖、海中生物畫了 1000 個以上方塊（一個 instanced draw）。
 - `GuiParityCheck`：Vulkan 搬遷步驟 4：同一個介面畫面（面板、文字、按鈕、停用按鈕、開關、滑桿、清單、文字框、圖示、格子、半透明色塊）分別用 OpenGL（`Ui/GuiGl`，`glReadPixels`）與 Vulkan（`VulkanGui`，`VulkanRenderer::captureNext()`）畫在同一個顏色上，逐像素比對，任何顏色差超過 2 就失敗；也檢查每個 quad 6 個頂點、頂點 20 bytes、投影矩陣把視窗四角放到 OpenGL 的四角，有 validation layer 時 0 錯誤（CI 另帶 `--require-validation`，沒有 layer 就失敗）。`tests/linux` 帶 `--require`（llvmpipe 與 lavapipe），沒有 Vulkan 顯卡或視窗的電腦跳過；`--save <prefix>` 寫出兩張 PPM。
 - `TerrainParityCheck`：Vulkan 搬遷步驟 5：平坦的小島（`LandWorld::takePacked`）從固定相機畫三次：OpenGL 固定管線燈光、OpenGL 的方塊 shader（`BlockMesh::useShader`）、Vulkan（`VulkanTerrain`）。前兩張逐像素比（差超過 2 的像素不能多於 0.1%，實際 0），OpenGL 與 Vulkan 容許 0.5%（遠處草的透明邊），也檢查 `fixedLights()` 讀到的燈光等於 `basicLights()`、島佔滿畫面下方、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦跳過；`--save <prefix>` 寫出三張 PPM。
 - `RideParityCheck`：Vulkan 搬遷步驟 6：一圈 8 個控制點的小軌道，從列車旁的相機在兩個時刻各畫一次 OpenGL（`TrackRenderer::draw`、`TrainModel::draw`）與 Vulkan（`VulkanRide`），逐像素比，容許 0.5% 的像素差超過 2（實際兩張各 8、3 個像素）；也檢查畫面上真的有軌道與列車、`MatrixMath::rotate` 等於 `glRotatef` 的矩陣、`TrackMesh::triangles()` 蓋到每個 quad 且木頭在前、`TrainModel::parts()` 每個部件都是整數個 quad 且貼圖存在、validation 0 錯誤。`tests/linux` 帶 `--require`，沒有顯卡或視窗的電腦只做資料檢查；`--save <prefix>` 寫出每個時刻的兩張 PPM。
 - `SunParityCheck`：Vulkan 搬遷步驟 7：平坦小島、一圈小軌道與列車，從列車旁的相機在 9:00 與 17:00 各畫一次 OpenGL（`AdvancedLighting`，兩張陰影圖、雨／水／頭燈關掉）與 Vulkan（`VulkanSun`、`VulkanTerrain`、`VulkanRide` 的 Sun pipeline），逐像素比，容許 1% 的像素差超過 2（實際約 20 個像素）；Vulkan 再畫一次不開陰影，有陰影的那張要有 1/50 以上的像素比較暗。
   - 也檢查 validation 0 錯誤、細圖每幀畫、粗圖兩個時刻各畫一次，不需顯卡的部分檢查 `SunLight::plan()`（細圖中心在 focus、粗圖只在太陽轉動或景物改變時重畫）與 `src/shaders/sun.frag` 裡的 `SkyHorizon.h` GLSL 一字不差（所以從 repo 根目錄跑）。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出每個時刻的兩張 PPM 與不開陰影的那張。
 - `SeaParityCheck`：Vulkan 搬遷步驟 8a：平坦小島、一圈小軌道與列車，從水面上的相機在 9:00 與 17:00 各畫一次 OpenGL（`PostEffects`，Water 開：天空、反射、折射、海面、色調映射）與 Vulkan（`VulkanSea`），逐像素比，容許 1% 的像素差超過 2（實際 160 與 260 個像素，在反射裡的樹葉邊與波紋；OpenGL 與 Vulkan 選到不同廠牌的顯卡時容許 2%，例如雙顯卡筆電上 Vulkan 用 NVIDIA、OpenGL 用 radeonsi）；也檢查 `src/shaders/` 裡六個海的 shader 等於 `SeaGlsl::port()` 現在的輸出（改了 `SeaGlsl` 的 GLSL 就帶 `--write-shaders` 重寫，再跑 `-Stage shaders`）、`sun.frag` 裡的焦散 GLSL 與 `UnderwaterOptics.h` 一致、`port()` 排的 uniform offset 等於另外照 std140 算的（不需要顯卡）、`VulkanSea` 寫的每個 uniform 名稱都在 block 裡且個數對、validation 0 錯誤。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出 PPM。
+  步驟 8b 起多兩張圖：9:00 的 Height Map，與從 9:00 前一秒跑 16 幀、第一幀丟兩顆石頭的 Wave Equation（OpenGL 與 Vulkan 畫同樣的幀）；另把兩邊波動方程式的網格讀回來逐格比（compute shader 與 OpenGL 的 fragment shader 要算出同樣的高度，容許 10⁻⁴ 加最高浪的 10⁻⁴），也要求高度圖與網格都做出來了。
+  步驟 8c 起兩邊都畫海床與海中生物（OpenGL 用 `OceanWorld::draw()`，Vulkan 用第二個 `VulkanTerrain` 與 `VulkanSeaLife`），多一張 11:00 從海面往下看魚群的圖。
+  步驟 9a 起兩邊都開 Bloom（泛光與 god rays），多一張 22:00 往下看魚群的圖（夜裡海面下的微光 `uMurk`）；`bright.frag`、`blur.frag`、`murk.frag`、`rays.frag` 也要等於 `port()` 的輸出、共用 `seaQuad.vert`；要求每張都畫了泛光的 7 個 pass、17:00 有 god rays、水下沒有、微光只在夜裡做；最後再畫一幀關掉 Bloom 的，要求沒有泛光與 god rays 的 pass。
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 

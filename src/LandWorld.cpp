@@ -6018,10 +6018,10 @@ bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &c
                 chunk.lo[k] = meshed.lo[k];
                 chunk.hi[k] = meshed.hi[k];
             }
-            chunk.solid = BlockMesh::pack(meshed.solids, numbers);
-            chunk.plant = BlockMesh::pack(meshed.plants, numbers);
-            chunk.water = BlockMesh::pack(meshed.water, numbers);
-            chunk.glass = BlockMesh::pack(meshed.glass, numbers);
+            chunk.solid = BlockMesh::pack(meshed.solids, numbers, landMaterials());
+            chunk.plant = BlockMesh::pack(meshed.plants, numbers, landMaterials());
+            chunk.water = BlockMesh::pack(meshed.water, numbers, landMaterials());
+            chunk.glass = BlockMesh::pack(meshed.glass, numbers, landMaterials());
             chunks.push_back(std::move(chunk));
             ++s.packed;
             if (std::chrono::steady_clock::now() > until && i + 1 < ready.size())

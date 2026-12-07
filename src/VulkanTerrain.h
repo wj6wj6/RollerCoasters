@@ -43,6 +43,17 @@
                   camera, so each frame in flight has a uniform buffer for
                   each pass.
 
+                  Step 8c: given pictures of its own instead of
+                  LandTextures', it draws another block world: a second
+                  VulkanTerrain draws the sea floor (OceanWorld::takePacked,
+                  OceanWorld::pictures) into the sun's maps and the sea's
+                  pictures.
+
+                  Step 8e: the water's faces too (each chunk's water mesh),
+                  which VulkanSea draws with the sea's own shaders after
+                  the sea (recordLandWater): only their vertices, no
+                  texture.
+
 *************************************************************************/
 #pragma once
 
@@ -66,10 +77,18 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanTerrain(const VulkanTerrain &) = delete;
     VulkanTerrain &operator=(const VulkanTerrain &) = delete;
 
-    // The textures (LandTextures, built in: no texture pack yet), the
-    // layouts and the pipeline. With the sun (step 7, started first):
+    // A texture's picture: PixelArt's square RGBA, and whether it wraps
+    // down as well as across (else its top row stays at the top).
+    struct Picture
+    {
+        std::vector<unsigned char> pixels;
+        bool repeat = false;
+    };
+    // The textures (`pictures`, by number; none: LandTextures', built in),
+    // the layouts and the pipeline. With the sun (step 7, started first):
     // also lit by it while it is on, and casting shadows into its maps.
-    bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr);
+    bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr,
+               std::vector<Picture> pictures = {});
     // The island's blocks and plants onto the card, replacing any before.
     // Waits for the copy (and for the card to finish with the old ones).
     bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
@@ -87,6 +106,12 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
                      const VulkanSun::ShadowPass &pass) override;
     // The blocks and plants into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
+    // The water on land, with the sea's pipeline bound (step 8e).
+    bool hasLandWater() const override
+    {
+        return m_hasWater;
+    }
+    int recordLandWater(VkCommandBuffer commands, const float glClip[16]) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -109,7 +134,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     }
 
   private:
-    bool makeTextures(std::string &error);
+    bool makeTextures(std::vector<Picture> pictures, std::string &error);
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
     bool makeShadowPipeline(std::string &error);
@@ -145,7 +170,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     struct Chunk
     {
         float lo[3], hi[3];
-        std::vector<Range> solid, plant;
+        std::vector<Range> solid, plant, water;
     };
     struct Draw
     {
@@ -157,6 +182,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkDevice m_device = VK_NULL_HANDLE;
 
     std::vector<Texture> m_textures;
+    std::vector<bool> m_repeats;         // each texture's: m_repeat, else m_clampT
     VkSampler m_repeat = VK_NULL_HANDLE; // wraps both ways
     VkSampler m_clampT = VK_NULL_HANDLE; // side textures: top row stays on top
 
@@ -180,6 +206,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkDeviceMemory m_indexMemory = VK_NULL_HANDLE;
     size_t m_vertexBytes = 0;
     std::vector<Chunk> m_chunks;
+    bool m_hasWater = false; // some chunk has water's faces
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};

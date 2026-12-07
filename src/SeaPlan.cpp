@@ -6,6 +6,7 @@
 *************************************************************************/
 #include "SeaPlan.h"
 
+#include "MatrixMath.h"
 #include "WorldShape.h"
 
 #include <math.h>
@@ -71,6 +72,59 @@ std::vector<float> surfaceQuads(float waterLevel)
         corner(r[2], r[1]);
     }
     return quads;
+}
+
+FineSurface fineSurface(float waterLevel)
+{
+    const float reach = gridReach();
+    const float y = waterLevel;
+    const float a = kFineLinear;
+    const int n = kFineCells;
+    auto along = [&](int i) {
+        const float s = static_cast<float>(i) / static_cast<float>(n) * 2.0f - 1.0f;
+        return reach * (a * s + (1.0f - a) * s * s * s);
+    };
+    auto width = [&](int i) {
+        const float s = static_cast<float>(i) / static_cast<float>(n) * 2.0f - 1.0f;
+        return reach * (a + 3.0f * (1.0f - a) * s * s) * 2.0f / static_cast<float>(n);
+    };
+    std::vector<float> at(static_cast<size_t>(n) + 1), cell(static_cast<size_t>(n) + 1);
+    for (int i = 0; i <= n; ++i)
+    {
+        at[static_cast<size_t>(i)] = along(i);
+        cell[static_cast<size_t>(i)] = width(i);
+    }
+    FineSurface surface;
+    surface.rows = n;
+    surface.rowVertices = 2 * (n + 1);
+    surface.quads = 4;
+    std::vector<float> &v = surface.vertices;
+    v.reserve((static_cast<size_t>(n) * static_cast<size_t>(surface.rowVertices) + 16) * 4);
+    auto vertex = [&](float x, float z, float s) {
+        v.push_back(x);
+        v.push_back(y);
+        v.push_back(z);
+        v.push_back(s);
+    };
+    for (int k = 0; k < n; ++k)
+        for (int i = 0; i <= n; ++i)
+        {
+            const size_t ui = static_cast<size_t>(i), uk = static_cast<size_t>(k);
+            vertex(at[ui], at[uk + 1], fmaxf(cell[ui], cell[uk + 1]));
+            vertex(at[ui], at[uk], fmaxf(cell[ui], cell[uk]));
+        }
+    const float skirts[4][4] = {{-kHorizon, -kHorizon, kHorizon, -reach},
+                                {-kHorizon, reach, kHorizon, kHorizon},
+                                {-kHorizon, -reach, -reach, reach},
+                                {reach, -reach, kHorizon, reach}};
+    for (const float *r : skirts)
+    {
+        vertex(r[0], r[1], cell[0]);
+        vertex(r[0], r[3], cell[0]);
+        vertex(r[2], r[3], cell[0]);
+        vertex(r[2], r[1], cell[0]);
+    }
+    return surface;
 }
 
 std::vector<float> coastField()
@@ -143,9 +197,23 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
     const float deepDay[3] = {0.003f, 0.036f, 0.135f};
     const float absorb[3] = {0.020f, 0.0070f, 0.0045f};
     const float light = (0.06f + 0.94f * sky.day) * (1.0f - 0.35f * sky.overcast);
+    // Near sunrise and sunset the water takes on the colour of the light
+    // coming into it: a greener, golden turquoise instead of the noon blue.
+    // Only while the sun is the light, faded in with it: at the moment the
+    // light passes from the sun to the moon it is black for an instant, and
+    // the water went half as bright and then jumped to blue.
+    const float *c = sky.lightColor;
+    const float lum = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+    // (from a little above sky.sunUp's -0.035, where what is left of the
+    // sun's light is a tiny fraction of noon's, so the tint starts from
+    // none at all)
+    const float tinted = sky.sunDir[1] > -0.02f && lum > 1e-3f ? 1.0f : 0.0f;
+    const float rise = fminf(fmaxf((sky.sunDir[1] + 0.02f) / 0.05f, 0.0f), 1.0f);
+    const float tint = 0.5f * sky.dusk * tinted * rise * rise * (3.0f - 2.0f * rise);
     for (int i = 0; i < 3; ++i)
     {
-        const float fade = light * expf(-absorb[i] * depth * 0.5f);
+        const float hue = 1.0f + (tinted > 0.0f ? c[i] / lum - 1.0f : 0.0f) * tint;
+        const float fade = light * hue * expf(-absorb[i] * depth * 0.5f);
         shallow[i] = shallowDay[i] * fade;
         deep[i] = deepDay[i] * fade;
     }
@@ -164,5 +232,133 @@ float exposure(const SkyState &sky, bool underwater)
 float vibrance(bool underwater)
 {
     return underwater ? 1.18f : 1.0f;
+}
+
+ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel)
+{
+    ShaftMap map;
+    // as refractedLightDir() in UnderwaterOptics.h
+    const float *l = lightDir;
+    const float inv = 1.0f / fmaxf(sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]), 1e-6f);
+    const float hx = l[0] * inv * 0.75f;
+    const float hz = l[2] * inv * 0.75f;
+    const float vy = sqrtf(fmaxf(1.0f - hx * hx - hz * hz, 0.16f));
+    const float depth = fmaxf(waterLevel - camera[1], 0.0f) + 15.0f;
+    const float texel = kShaftMapSize / static_cast<float>(kShaftTexels);
+    map.centre[0] = floorf((camera[0] + hx / vy * depth) / texel) * texel;
+    map.centre[1] = floorf((camera[2] + hz / vy * depth) / texel) * texel;
+    return map;
+}
+
+namespace
+{
+// A number 0..1 from an integer (a multiplicative hash, the same one on
+// every machine).
+float seedOf(unsigned int i)
+{
+    unsigned int h = i * 2654435761u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    return static_cast<float>(h % 10000u) / 10000.0f;
+}
+} // namespace
+
+std::vector<float> specks()
+{
+    std::vector<float> seeds;
+    seeds.reserve(3 * kSpecks);
+    for (int i = 0; i < kSpecks; ++i)
+        for (int k = 0; k < 3; ++k)
+            seeds.push_back(seedOf(static_cast<unsigned int>(i * 3 + k)));
+    return seeds;
+}
+
+std::vector<float> bubbles(const std::vector<float> &sources)
+{
+    std::vector<float> out;
+    for (size_t s = 0; s + 2 < sources.size(); s += 3)
+        for (int i = 0; i < kBubblesPerSource; ++i)
+        {
+            const float seed =
+                static_cast<float>((s / 3) * kBubblesPerSource + static_cast<size_t>(i)) * 0.137f;
+            out.insert(out.end(),
+                       {sources[s], sources[s + 1], sources[s + 2], seed - floorf(seed)});
+        }
+    return out;
+}
+
+void particleColours(float day, float specks[3], float bubbles[3])
+{
+    const float light = 0.1f + 0.9f * day;
+    specks[0] = 0.06f * light;
+    specks[1] = 0.11f * light;
+    specks[2] = 0.12f * light;
+    bubbles[0] = 0.25f * light + 0.03f;
+    bubbles[1] = 0.42f * light + 0.05f;
+    bubbles[2] = 0.5f * light + 0.06f;
+}
+
+float pointScale(const float projection[16], int height)
+{
+    return projection[5] * 0.5f * static_cast<float>(height);
+}
+
+namespace
+{
+float smooth01(float e0, float e1, float x)
+{
+    float t = (x - e0) / (e1 - e0);
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return t * t * (3.0f - 2.0f * t);
+}
+} // namespace
+
+bool murkWanted(const SkyState &sky, bool underwater)
+{
+    return !underwater && sky.night > 0.0f;
+}
+
+void worldHeightRow(const float view[16], float row[4])
+{
+    float invView[16];
+    if (!invert(view, invView))
+        identity(invView);
+    row[0] = invView[1];
+    row[1] = invView[5];
+    row[2] = invView[9];
+    row[3] = invView[13];
+}
+
+GodRays godRays(const SkyState &sky, const float projection[16], const float view[16],
+                bool underwater, int width, int height)
+{
+    GodRays rays;
+    rays.aspect = static_cast<float>(width) / static_cast<float>(height);
+    // where the sun's direction (a point at infinity, w 0) lands in clip space
+    float viewProj[16];
+    multiply(projection, view, viewProj);
+    const float d[4] = {sky.sunDir[0], sky.sunDir[1], sky.sunDir[2], 0.0f};
+    float clip[4];
+    for (int r = 0; r < 4; ++r)
+        clip[r] = viewProj[r] * d[0] + viewProj[4 + r] * d[1] + viewProj[8 + r] * d[2] +
+                  viewProj[12 + r] * d[3];
+    if (!(clip[3] > 0.0f && sky.sunUp && !underwater))
+        return rays;
+    const float u = clip[0] / clip[3] * 0.5f + 0.5f;
+    const float v = clip[1] / clip[3] * 0.5f + 0.5f;
+    const float off = fmaxf(fabsf(u - 0.5f), fabsf(v - 0.5f));
+    const float visible = 1.0f - smooth01(0.6f, 1.2f, off);
+    if (!(visible > 0.0f))
+        return rays;
+    rays.drawn = true;
+    rays.sunUv[0] = u;
+    rays.sunUv[1] = v;
+    // (soft shafts through the trees by day too, not only at dusk, as in
+    // the user's reference pictures)
+    const float strength = 0.85f * visible * (0.65f + 0.5f * sky.dusk);
+    for (int i = 0; i < 3; ++i)
+        rays.colour[i] = sky.lightColor[i] * strength;
+    return rays;
 }
 } // namespace SeaPlan

@@ -46,18 +46,60 @@ extern const char *const kWaterFragmentTail;
 // The last pass: ACES tone mapping, gamma, the grade and the vignette.
 extern const char *const kCompositeFragment;
 
+// Under the water (step 8d): the shaft map (waterShaftField at eight
+// depths round the camera), the light shafts marched through it (half
+// size), their depth-aware blur (the SSAO's too), the fog that swallows red
+// first with the shafts added, and the specks and bubbles (and the rain:
+// mode 2) drawn as points. The shafts, the map and the fog follow
+// UnderwaterOptics.h's GLSL (and kOceanWavesGlsl; the map and the shafts
+// kNoise first).
+extern const char *const kShaftMapFragment;
+extern const char *const kShaftsFragment;
+extern const char *const kShaftBlurFragment;
+extern const char *const kUnderwaterFragment;
+extern const char *const kParticleVertex;
+extern const char *const kParticleFragment;
+
+// Bloom, god rays and the night's glow under the sea (step 9a): the bright
+// part of the scene at half size (soft knee over 1.08), a nine tap blur
+// along uStep (each blur two passes: across, then down), a quarter size
+// copy of what lies under the sea (by its depth) for the glow the sea shows
+// at night (uMurk), and the god rays marched from each pixel towards the
+// sun through the depth (open sky adds light, anything in between a dark
+// streak). The last pass (kCompositeFragment) adds the bloom and the rays.
+extern const char *const kBrightFragment;
+extern const char *const kBlurFragment;
+extern const char *const kMurkFragment;
+extern const char *const kRaysFragment;
+
 // ---------------------------------------------------------------------
 // The Vulkan versions (step 8a)
 // ---------------------------------------------------------------------
 
 // The programs Vulkan draws with: the sky, the sea's surface, and the last
 // pass (in Vulkan it draws into the window, whose y runs down: its vertex
-// shader turns the quad over, so the picture is the right way up).
+// shader turns the quad over, so the picture is the right way up); under
+// the water (step 8d) the shaft map, the shafts, their blur, the fog and
+// the specks and bubbles; the bloom's bright part and blur, the night
+// glow's copy and the god rays (step 9a). Every full screen pass but the last has the same
+// vertex shader (seaQuad.vert): a stage declares only the uniforms and
+// samplers it names.
 enum class Program
 {
     Sky,
     Water,
-    Tonemap
+    Tonemap,
+    // step 8d, under the water: full screen passes but the particles
+    ShaftMap,
+    Shafts,
+    ShaftBlur,
+    Underwater,
+    Particles,
+    // step 9a, after the scene: full screen passes
+    Bright,
+    Blur,
+    Murk,
+    Rays
 };
 
 // A uniform, as it lies in the block: its GLSL type, name, how many (1
@@ -92,6 +134,13 @@ struct Port
 
 // The program's parts in the order PostEffects pastes them, made over.
 Port port(Program program);
+// The hashes' working values made `precise` (GLSL 4.50; 1.20 has no word
+// for it): NVIDIA's Vulkan otherwise fuses their multiplies and adds into
+// FMAs where OpenGL and AMD round each step, (p3.x + p3.y) * p3.z reaches
+// ~10^4, and one last bit now and then flips fract() from 0.999 to 0.001 in
+// a cell (the foam's lace, warped by its own noise, tore into shifted
+// bands across the near sea). port() does this; sun.frag's copies too.
+std::string precise(std::string glsl);
 
 // The shader files: where each lies (from the repository's root) and what
 // it holds, for SeaParityCheck to compare and --write-shaders to write.

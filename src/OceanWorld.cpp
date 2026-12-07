@@ -14,8 +14,10 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -28,6 +30,7 @@
 
 #include "LandTextures.h"
 #include "Materials.h"
+#include "MatrixMath.h"
 #include "WorldSave.h"
 #include "WorldShape.h"
 #include "PixelArt.h"
@@ -1900,6 +1903,72 @@ void setGlow(float glow)
     glMultiTexCoord4f(GL_TEXTURE1, glow, 0.0f, 0.0f, 1.0f);
 }
 
+// The sea life as boxes (OceanWorld::seaLife), with OpenGL's matrix stack,
+// current colour and glow kept by hand: each call does to `matrix` what the
+// OpenGL call of the same name did to the top of the stack (MatrixMath.h's
+// translate, rotate and scale multiply on the right as they do), and box()
+// is fishBox() drawn with the matrix, colour and glow as they are now.
+struct Life
+{
+    explicit Life(std::vector<OceanWorld::Box> &boxes) : out(boxes)
+    {
+        identity(matrix);
+    }
+    void push()
+    {
+        saved.emplace_back();
+        std::memcpy(saved.back().data(), matrix, sizeof(matrix));
+    }
+    void pop()
+    {
+        std::memcpy(matrix, saved.back().data(), sizeof(matrix));
+        saved.pop_back();
+    }
+    void translate(float x, float y, float z)
+    {
+        ::translate(matrix, x, y, z);
+    }
+    void rotate(float degrees, float x, float y, float z)
+    {
+        ::rotate(matrix, degrees, x, y, z);
+    }
+    void scale(float x, float y, float z)
+    {
+        ::scale(matrix, x, y, z);
+    }
+    void colour(const unsigned char rgb[3])
+    {
+        colour(rgb[0], rgb[1], rgb[2]);
+    }
+    void colour(int r, int g, int b)
+    {
+        current[0] = static_cast<unsigned char>(r);
+        current[1] = static_cast<unsigned char>(g);
+        current[2] = static_cast<unsigned char>(b);
+    }
+    void box(float x0, float y0, float z0, float x1, float y1, float z1)
+    {
+        OceanWorld::Box b;
+        std::memcpy(b.model, matrix, sizeof(matrix));
+        b.lo[0] = x0;
+        b.lo[1] = y0;
+        b.lo[2] = z0;
+        b.hi[0] = x1;
+        b.hi[1] = y1;
+        b.hi[2] = z1;
+        for (int k = 0; k < 3; ++k)
+            b.colour[k] = current[k];
+        b.glow = glow;
+        out.push_back(b);
+    }
+
+    std::vector<OceanWorld::Box> &out;
+    float matrix[16];
+    std::vector<std::array<float, 16>> saved;
+    unsigned char current[3] = {255, 255, 255};
+    float glow = 0.0f;
+};
+
 // The patch of water a creature keeps to: it wanders about inside the
 // ellipse (radiusX, radiusZ) around (x, y, z) and never leaves it. `speed`
 // sets how briskly, `phase` makes each creature's path its own.
@@ -1930,7 +1999,7 @@ void wanderAt(float a, float phase, bool nimble, float out[3])
 // Moves to where the creature is now, nose pointing the way it is swimming
 // (tilting up and down a little as it climbs and dives). `offset` moves the
 // whole patch, which is how a school drifts about together.
-void enterLap(const Lap &lap, float time, float bob, bool nimble = false,
+void enterLap(Life &life, const Lap &lap, float time, float bob, bool nimble = false,
               const float *offset = nullptr)
 {
     // laps are given in the first layout's units: scaled out, at the same
@@ -1950,162 +2019,162 @@ void enterLap(const Lap &lap, float time, float bob, bool nimble = false,
     const float turn = flat > 1.0e-5f ? atan2f(heading[0], heading[2]) : 0.0f;
     float pitch = flat > 1.0e-5f ? atan2f(heading[1], flat) : 0.0f;
     pitch = fmaxf(-0.6f, fminf(0.6f, pitch));
-    glPushMatrix();
-    glTranslatef(lap.x * kScale + position[0] + (offset ? offset[0] : 0.0f),
-                 lap.y + position[1] + (offset ? offset[1] : 0.0f),
-                 lap.z * kScale + position[2] + (offset ? offset[2] : 0.0f));
-    glRotatef(turn * 57.29578f, 0.0f, 1.0f, 0.0f);
-    glRotatef(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
-    glScalef(lap.scale, lap.scale, lap.scale);
+    life.push();
+    life.translate(lap.x * kScale + position[0] + (offset ? offset[0] : 0.0f),
+                   lap.y + position[1] + (offset ? offset[1] : 0.0f),
+                   lap.z * kScale + position[2] + (offset ? offset[2] : 0.0f));
+    life.rotate(turn * 57.29578f, 0.0f, 1.0f, 0.0f);
+    life.rotate(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
+    life.scale(lap.scale, lap.scale, lap.scale);
 }
 
-void drawFishShape(const unsigned char body[3], const unsigned char fin[3], float wag)
+void addFishShape(Life &life, const unsigned char body[3], const unsigned char fin[3], float wag)
 {
-    glColor3ubv(body);
-    fishBox(-0.22f, -0.35f, -0.55f, 0.22f, 0.35f, 0.6f);
-    fishBox(-0.16f, -0.24f, 0.6f, 0.16f, 0.2f, 0.85f);
+    life.colour(body);
+    life.box(-0.22f, -0.35f, -0.55f, 0.22f, 0.35f, 0.6f);
+    life.box(-0.16f, -0.24f, 0.6f, 0.16f, 0.2f, 0.85f);
     // a black dot of an eye on each side of the head
-    glColor3ub(16, 16, 20);
-    fishBox(-0.235f, 0.06f, 0.34f, 0.235f, 0.2f, 0.48f);
-    glColor3ubv(fin);
-    fishBox(-0.24f, -0.37f, -0.05f, 0.24f, 0.37f, 0.15f); // stripe
-    fishBox(-0.05f, 0.35f, -0.35f, 0.05f, 0.6f, 0.2f);    // dorsal fin
-    glPushMatrix();
-    glTranslatef(0.0f, 0.0f, -0.55f);
-    glRotatef(wag, 0.0f, 1.0f, 0.0f);
-    fishBox(-0.06f, -0.38f, -0.5f, 0.06f, 0.38f, 0.0f);
-    glPopMatrix();
+    life.colour(16, 16, 20);
+    life.box(-0.235f, 0.06f, 0.34f, 0.235f, 0.2f, 0.48f);
+    life.colour(fin);
+    life.box(-0.24f, -0.37f, -0.05f, 0.24f, 0.37f, 0.15f); // stripe
+    life.box(-0.05f, 0.35f, -0.35f, 0.05f, 0.6f, 0.2f);    // dorsal fin
+    life.push();
+    life.translate(0.0f, 0.0f, -0.55f);
+    life.rotate(wag, 0.0f, 1.0f, 0.0f);
+    life.box(-0.06f, -0.38f, -0.5f, 0.06f, 0.38f, 0.0f);
+    life.pop();
 }
 
-void drawShark(float time)
+void addShark(Life &life, float time)
 {
-    glColor3ub(92, 108, 128);
-    fishBox(-0.7f, -0.6f, -2.0f, 0.7f, 0.7f, 2.2f);
-    fishBox(-0.5f, -0.45f, 2.2f, 0.5f, 0.4f, 3.6f);
-    glColor3ub(16, 16, 20);
-    fishBox(-0.52f, 0.02f, 2.75f, 0.52f, 0.2f, 2.95f); // eyes
-    glColor3ub(214, 220, 226);
-    fishBox(-0.6f, -0.75f, -1.6f, 0.6f, -0.6f, 3.2f); // pale belly
-    glColor3ub(74, 88, 108);
-    fishBox(-0.08f, 0.7f, -0.6f, 0.08f, 1.7f, 0.5f); // dorsal fin
-    fishBox(0.7f, -0.5f, 0.2f, 2.0f, -0.35f, 1.1f);  // pectoral fins
-    fishBox(-2.0f, -0.5f, 0.2f, -0.7f, -0.35f, 1.1f);
-    glPushMatrix();
-    glTranslatef(0.0f, 0.0f, -2.0f);
-    glRotatef(sinf(time * 2.4f) * 18.0f, 0.0f, 1.0f, 0.0f);
-    fishBox(-0.45f, -0.4f, -1.8f, 0.45f, 0.45f, 0.0f);
-    glTranslatef(0.0f, 0.0f, -1.8f);
-    glRotatef(sinf(time * 2.4f - 0.9f) * 22.0f, 0.0f, 1.0f, 0.0f);
-    fishBox(-0.08f, -1.1f, -1.1f, 0.08f, 1.5f, 0.0f); // tail fin
-    glPopMatrix();
+    life.colour(92, 108, 128);
+    life.box(-0.7f, -0.6f, -2.0f, 0.7f, 0.7f, 2.2f);
+    life.box(-0.5f, -0.45f, 2.2f, 0.5f, 0.4f, 3.6f);
+    life.colour(16, 16, 20);
+    life.box(-0.52f, 0.02f, 2.75f, 0.52f, 0.2f, 2.95f); // eyes
+    life.colour(214, 220, 226);
+    life.box(-0.6f, -0.75f, -1.6f, 0.6f, -0.6f, 3.2f); // pale belly
+    life.colour(74, 88, 108);
+    life.box(-0.08f, 0.7f, -0.6f, 0.08f, 1.7f, 0.5f); // dorsal fin
+    life.box(0.7f, -0.5f, 0.2f, 2.0f, -0.35f, 1.1f);  // pectoral fins
+    life.box(-2.0f, -0.5f, 0.2f, -0.7f, -0.35f, 1.1f);
+    life.push();
+    life.translate(0.0f, 0.0f, -2.0f);
+    life.rotate(sinf(time * 2.4f) * 18.0f, 0.0f, 1.0f, 0.0f);
+    life.box(-0.45f, -0.4f, -1.8f, 0.45f, 0.45f, 0.0f);
+    life.translate(0.0f, 0.0f, -1.8f);
+    life.rotate(sinf(time * 2.4f - 0.9f) * 22.0f, 0.0f, 1.0f, 0.0f);
+    life.box(-0.08f, -1.1f, -1.1f, 0.08f, 1.5f, 0.0f); // tail fin
+    life.pop();
 }
 
-void drawTurtle(float time)
+void addTurtle(Life &life, float time)
 {
-    glColor3ub(58, 112, 70);
-    fishBox(-1.1f, -0.35f, -1.4f, 1.1f, 0.35f, 1.4f);
-    glColor3ub(96, 150, 84);
-    fishBox(-0.8f, 0.35f, -1.05f, 0.8f, 0.6f, 1.05f); // top of the shell
-    glColor3ub(206, 196, 140);
-    fishBox(-0.95f, -0.48f, -1.2f, 0.95f, -0.35f, 1.2f); // plastron
-    glColor3ub(120, 160, 96);
-    fishBox(-0.35f, -0.2f, 1.4f, 0.35f, 0.3f, 2.1f); // head
-    glColor3ub(16, 16, 20);
-    fishBox(-0.37f, 0.08f, 1.8f, 0.37f, 0.22f, 1.94f); // eyes
-    glColor3ub(120, 160, 96);
-    fishBox(-0.75f, -0.1f, -1.9f, -0.3f, 0.05f, -1.3f);
-    fishBox(0.3f, -0.1f, -1.9f, 0.75f, 0.05f, -1.3f);
+    life.colour(58, 112, 70);
+    life.box(-1.1f, -0.35f, -1.4f, 1.1f, 0.35f, 1.4f);
+    life.colour(96, 150, 84);
+    life.box(-0.8f, 0.35f, -1.05f, 0.8f, 0.6f, 1.05f); // top of the shell
+    life.colour(206, 196, 140);
+    life.box(-0.95f, -0.48f, -1.2f, 0.95f, -0.35f, 1.2f); // plastron
+    life.colour(120, 160, 96);
+    life.box(-0.35f, -0.2f, 1.4f, 0.35f, 0.3f, 2.1f); // head
+    life.colour(16, 16, 20);
+    life.box(-0.37f, 0.08f, 1.8f, 0.37f, 0.22f, 1.94f); // eyes
+    life.colour(120, 160, 96);
+    life.box(-0.75f, -0.1f, -1.9f, -0.3f, 0.05f, -1.3f);
+    life.box(0.3f, -0.1f, -1.9f, 0.75f, 0.05f, -1.3f);
     const float flap = sinf(time * 2.0f) * 26.0f;
     for (int side = -1; side <= 1; side += 2)
     {
-        glPushMatrix();
-        glTranslatef(1.1f * static_cast<float>(side), 0.0f, 0.8f);
-        glRotatef(flap * static_cast<float>(side), 0.0f, 0.0f, 1.0f);
+        life.push();
+        life.translate(1.1f * static_cast<float>(side), 0.0f, 0.8f);
+        life.rotate(flap * static_cast<float>(side), 0.0f, 0.0f, 1.0f);
         if (side > 0)
-            fishBox(0.0f, -0.08f, -0.35f, 1.6f, 0.08f, 0.35f);
+            life.box(0.0f, -0.08f, -0.35f, 1.6f, 0.08f, 0.35f);
         else
-            fishBox(-1.6f, -0.08f, -0.35f, 0.0f, 0.08f, 0.35f);
-        glPopMatrix();
+            life.box(-1.6f, -0.08f, -0.35f, 0.0f, 0.08f, 0.35f);
+        life.pop();
     }
 }
 
-void drawRay(float time)
+void addRay(Life &life, float time)
 {
-    glColor3ub(52, 68, 96);
-    fishBox(-1.2f, -0.1f, -1.2f, 1.2f, 0.25f, 1.4f);
-    fishBox(-0.08f, -0.03f, -4.2f, 0.08f, 0.07f, -1.2f); // tail
-    fishBox(-0.9f, -0.05f, 1.4f, -0.5f, 0.15f, 2.0f);    // head fins
-    fishBox(0.5f, -0.05f, 1.4f, 0.9f, 0.15f, 2.0f);
-    glColor3ub(16, 16, 20);
-    fishBox(-1.22f, 0.08f, 1.0f, 1.22f, 0.2f, 1.14f); // eyes
-    glColor3ub(214, 222, 230);
-    fishBox(-1.1f, -0.2f, -1.0f, 1.1f, -0.1f, 1.2f); // white belly
+    life.colour(52, 68, 96);
+    life.box(-1.2f, -0.1f, -1.2f, 1.2f, 0.25f, 1.4f);
+    life.box(-0.08f, -0.03f, -4.2f, 0.08f, 0.07f, -1.2f); // tail
+    life.box(-0.9f, -0.05f, 1.4f, -0.5f, 0.15f, 2.0f);    // head fins
+    life.box(0.5f, -0.05f, 1.4f, 0.9f, 0.15f, 2.0f);
+    life.colour(16, 16, 20);
+    life.box(-1.22f, 0.08f, 1.0f, 1.22f, 0.2f, 1.14f); // eyes
+    life.colour(214, 222, 230);
+    life.box(-1.1f, -0.2f, -1.0f, 1.1f, -0.1f, 1.2f); // white belly
     for (int side = -1; side <= 1; side += 2)
     {
         const float s = static_cast<float>(side);
-        glColor3ub(52, 68, 96);
-        glPushMatrix();
-        glTranslatef(1.2f * s, 0.05f, 0.0f);
-        glRotatef(sinf(time * 1.6f) * 22.0f * s, 0.0f, 0.0f, 1.0f);
+        life.colour(52, 68, 96);
+        life.push();
+        life.translate(1.2f * s, 0.05f, 0.0f);
+        life.rotate(sinf(time * 1.6f) * 22.0f * s, 0.0f, 0.0f, 1.0f);
         if (side > 0)
-            fishBox(0.0f, -0.1f, -1.0f, 1.8f, 0.12f, 1.1f);
+            life.box(0.0f, -0.1f, -1.0f, 1.8f, 0.12f, 1.1f);
         else
-            fishBox(-1.8f, -0.1f, -1.0f, 0.0f, 0.12f, 1.1f);
-        glTranslatef(1.8f * s, 0.0f, 0.0f);
-        glRotatef(sinf(time * 1.6f - 0.8f) * 28.0f * s, 0.0f, 0.0f, 1.0f);
-        glColor3ub(44, 58, 84);
+            life.box(-1.8f, -0.1f, -1.0f, 0.0f, 0.12f, 1.1f);
+        life.translate(1.8f * s, 0.0f, 0.0f);
+        life.rotate(sinf(time * 1.6f - 0.8f) * 28.0f * s, 0.0f, 0.0f, 1.0f);
+        life.colour(44, 58, 84);
         if (side > 0)
-            fishBox(0.0f, -0.07f, -0.6f, 1.5f, 0.09f, 0.7f);
+            life.box(0.0f, -0.07f, -0.6f, 1.5f, 0.09f, 0.7f);
         else
-            fishBox(-1.5f, -0.07f, -0.6f, 0.0f, 0.09f, 0.7f);
-        glPopMatrix();
+            life.box(-1.5f, -0.07f, -0.6f, 0.0f, 0.09f, 0.7f);
+        life.pop();
     }
 }
 
-void drawWhale(float time)
+void addWhale(Life &life, float time)
 {
-    glColor3ub(58, 84, 120);
-    fishBox(-2.0f, -1.6f, -5.0f, 2.0f, 2.0f, 5.0f);
-    fishBox(-1.8f, -1.2f, 5.0f, 1.8f, 1.6f, 8.6f);
-    glColor3ub(16, 16, 20);
-    fishBox(-1.83f, -0.5f, 6.0f, 1.83f, -0.1f, 6.4f); // eyes
-    glColor3ub(58, 84, 120);
-    fishBox(-0.25f, 2.0f, -2.6f, 0.25f, 2.7f, -1.4f); // dorsal fin
-    glColor3ub(204, 214, 224);
-    fishBox(-1.8f, -2.1f, -4.0f, 1.8f, -1.6f, 8.2f); // throat and belly
-    glColor3ub(46, 68, 100);
-    fishBox(2.0f, -1.5f, 1.0f, 4.8f, -1.2f, 3.2f); // flippers
-    fishBox(-4.8f, -1.5f, 1.0f, -2.0f, -1.2f, 3.2f);
+    life.colour(58, 84, 120);
+    life.box(-2.0f, -1.6f, -5.0f, 2.0f, 2.0f, 5.0f);
+    life.box(-1.8f, -1.2f, 5.0f, 1.8f, 1.6f, 8.6f);
+    life.colour(16, 16, 20);
+    life.box(-1.83f, -0.5f, 6.0f, 1.83f, -0.1f, 6.4f); // eyes
+    life.colour(58, 84, 120);
+    life.box(-0.25f, 2.0f, -2.6f, 0.25f, 2.7f, -1.4f); // dorsal fin
+    life.colour(204, 214, 224);
+    life.box(-1.8f, -2.1f, -4.0f, 1.8f, -1.6f, 8.2f); // throat and belly
+    life.colour(46, 68, 100);
+    life.box(2.0f, -1.5f, 1.0f, 4.8f, -1.2f, 3.2f); // flippers
+    life.box(-4.8f, -1.5f, 1.0f, -2.0f, -1.2f, 3.2f);
     const float beat = sinf(time * 0.9f);
-    glPushMatrix();
-    glTranslatef(0.0f, 0.2f, -5.0f);
-    glRotatef(beat * 8.0f, 1.0f, 0.0f, 0.0f);
-    glColor3ub(58, 84, 120);
-    fishBox(-1.4f, -1.2f, -4.5f, 1.4f, 1.3f, 0.0f);
-    glTranslatef(0.0f, 0.0f, -4.5f);
-    glRotatef(sinf(time * 0.9f - 0.7f) * 12.0f, 1.0f, 0.0f, 0.0f);
-    fishBox(-0.8f, -0.6f, -3.4f, 0.8f, 0.7f, 0.0f);
-    glColor3ub(46, 68, 100);
-    fishBox(-3.2f, -0.2f, -4.8f, 3.2f, 0.2f, -3.2f); // fluke
-    glPopMatrix();
+    life.push();
+    life.translate(0.0f, 0.2f, -5.0f);
+    life.rotate(beat * 8.0f, 1.0f, 0.0f, 0.0f);
+    life.colour(58, 84, 120);
+    life.box(-1.4f, -1.2f, -4.5f, 1.4f, 1.3f, 0.0f);
+    life.translate(0.0f, 0.0f, -4.5f);
+    life.rotate(sinf(time * 0.9f - 0.7f) * 12.0f, 1.0f, 0.0f, 0.0f);
+    life.box(-0.8f, -0.6f, -3.4f, 0.8f, 0.7f, 0.0f);
+    life.colour(46, 68, 100);
+    life.box(-3.2f, -0.2f, -4.8f, 3.2f, 0.2f, -3.2f); // fluke
+    life.pop();
 }
 
-void drawJellyfish(float time, float seed, const unsigned char colour[3])
+void addJellyfish(Life &life, float time, float seed, const unsigned char colour[3])
 {
     const float pulse = sinf(time * 1.8f + seed * 9.0f);
-    glColor3ubv(colour);
-    glPushMatrix();
-    glScalef(1.0f + 0.13f * pulse, 1.0f - 0.1f * pulse, 1.0f + 0.13f * pulse);
-    fishBox(-0.8f, 0.0f, -0.8f, 0.8f, 0.9f, 0.8f);
-    fishBox(-0.55f, 0.9f, -0.55f, 0.55f, 1.25f, 0.55f);
-    glPopMatrix();
+    life.colour(colour);
+    life.push();
+    life.scale(1.0f + 0.13f * pulse, 1.0f - 0.1f * pulse, 1.0f + 0.13f * pulse);
+    life.box(-0.8f, 0.0f, -0.8f, 0.8f, 0.9f, 0.8f);
+    life.box(-0.55f, 0.9f, -0.55f, 0.55f, 1.25f, 0.55f);
+    life.pop();
     for (int k = 0; k < 4; ++k)
     {
         const float x = (k % 2 == 0 ? -0.45f : 0.45f);
         const float z = (k / 2 == 0 ? -0.45f : 0.45f);
         const float sway = sinf(time * 1.3f + seed * 5.0f + static_cast<float>(k)) * 0.18f;
-        fishBox(x - 0.07f, -1.2f, z - 0.07f, x + 0.07f, 0.0f, z + 0.07f);
-        fishBox(x - 0.06f + sway, -2.4f, z - 0.06f, x + 0.06f + sway, -1.2f, z + 0.06f);
+        life.box(x - 0.07f, -1.2f, z - 0.07f, x + 0.07f, 0.0f, z + 0.07f);
+        life.box(x - 0.06f + sway, -2.4f, z - 0.06f, x + 0.06f + sway, -1.2f, z + 0.06f);
     }
 }
 
@@ -2509,27 +2578,45 @@ void OceanWorld::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
     m_texturesStale = true;
 }
 
-// Puts each slot's picture (the pack's, or the built-in one) into its
-// texture: new names when fresh, otherwise into the names the display
-// lists already bind, so nothing has to be built again.
+std::vector<OceanWorld::Picture> OceanWorld::pictures() const
+{
+    std::vector<Picture> list(kTextureCount);
+    for (int t = 0; t < kTextureCount; ++t)
+    {
+        Picture &picture = list[static_cast<size_t>(t)];
+        if (t == AIR || t == ISLAND || t == plantTexture(NO_PLANT))
+        {
+            picture.pixels = PixelArt::blank();
+            picture.used = false;
+            continue;
+        }
+        TexturePack::Pack::Use use;
+        const char *blocks = packBlocks(t, use);
+        if (!(m_pack && *blocks != '\0' && m_pack->standIn(blocks, use, picture.pixels)))
+            picture.pixels = builtInPicture(t);
+        picture.repeat = t == plantTexture(KELP) || t == SAND;
+    }
+    return list;
+}
+
+// Puts each slot's picture (pictures()) into its texture: new names when
+// fresh, otherwise into the names the display lists already bind, so
+// nothing has to be built again.
 void OceanWorld::uploadTextures(bool fresh)
 {
     if (fresh)
         m_textures.assign(kTextureCount, 0);
+    const std::vector<Picture> list = pictures();
     for (int t = 0; t < kTextureCount; ++t)
     {
-        if (t == AIR || t == ISLAND || t == plantTexture(NO_PLANT))
+        const Picture &picture = list[static_cast<size_t>(t)];
+        if (!picture.used)
             continue;
-        Image picture;
-        TexturePack::Pack::Use use;
-        const char *blocks = packBlocks(t, use);
-        if (!(m_pack && *blocks != '\0' && m_pack->standIn(blocks, use, picture)))
-            picture = builtInPicture(t);
-        const bool repeat = t == plantTexture(KELP) || t == SAND;
         if (fresh)
-            m_textures[static_cast<size_t>(t)] = PixelArt::upload(picture, repeat);
+            m_textures[static_cast<size_t>(t)] = PixelArt::upload(picture.pixels, picture.repeat);
         else
-            PixelArt::uploadInto(m_textures[static_cast<size_t>(t)], picture, repeat);
+            PixelArt::uploadInto(m_textures[static_cast<size_t>(t)], picture.pixels,
+                                 picture.repeat);
     }
     m_texturesStale = false;
 }
@@ -2629,7 +2716,46 @@ void OceanWorld::Build::run()
     done = true;
 }
 
-bool OceanWorld::prepare()
+void OceanWorld::packBuild(std::vector<BlockMesh::PackedChunk> &chunks)
+{
+    // the textures by number: each range keeps its batch's slot
+    std::vector<unsigned int> numbers(kTextureCount);
+    for (int t = 0; t < kTextureCount; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    BlockMesh::PackedChunk beyond;
+    beyond.solid = BlockMesh::pack(m_build->beyond, numbers, oceanMaterials());
+    // its box: round its vertices (OpenGL draws it without asking)
+    for (int k = 0; k < 3; ++k)
+    {
+        beyond.lo[k] = 1e30f;
+        beyond.hi[k] = -1e30f;
+    }
+    for (const BlockMesh::PackedVertex &v : beyond.solid.memory)
+        for (int k = 0; k < 3; ++k)
+        {
+            beyond.lo[k] = fminf(beyond.lo[k], v.pos[k]);
+            beyond.hi[k] = fmaxf(beyond.hi[k], v.pos[k]);
+        }
+    chunks.push_back(std::move(beyond));
+    for (size_t i = 0; i < m_build->chunks.size(); ++i)
+    {
+        BlockMesh::PackedChunk chunk;
+        for (int k = 0; k < 3; ++k)
+        {
+            chunk.lo[k] = m_build->chunks[i].lo[k];
+            chunk.hi[k] = m_build->chunks[i].hi[k];
+        }
+        chunk.solid = BlockMesh::pack(m_build->solids[i], numbers, oceanMaterials());
+        chunk.plant = BlockMesh::pack(m_build->plants[i], numbers, oceanMaterials());
+        chunks.push_back(std::move(chunk));
+    }
+    if (!m_build->solid.empty())
+        m_solid = std::move(m_build->solid);
+    m_build.reset(); // the meshes are packed now
+    m_built = true;
+}
+
+bool OceanWorld::takePacked(std::vector<BlockMesh::PackedChunk> &chunks)
 {
     if (m_built)
         return true;
@@ -2641,21 +2767,39 @@ bool OceanWorld::prepare()
     if (!m_build->done)
         return false;
     m_build->worker.join();
+    packBuild(chunks);
+    return true;
+}
 
+bool OceanWorld::prepare()
+{
+    if (m_built)
+        return true;
+    std::vector<BlockMesh::PackedChunk> packed;
+    if (!takePacked(packed))
+        return false;
+
+    // The packed meshes into the arena, each range's texture number
+    // turned into its OpenGL name: the vertices VulkanTerrain is given.
     uploadTextures(true);
-
-    m_chunks = m_build->chunks;
-    for (size_t i = 0; i < m_chunks.size(); ++i)
+    for (BlockMesh::PackedChunk &chunk : packed)
+        for (BlockMesh::Mesh *mesh : {&chunk.solid, &chunk.plant})
+            for (BlockMesh::Range &range : mesh->ranges)
+                range.texture = m_textures[range.texture];
+    m_chunks.resize(packed.size() - 1);
+    for (size_t i = 1; i < packed.size(); ++i)
     {
-        m_chunks[i].solid = m_arena.compile(m_build->solids[i], m_textures, oceanMaterials());
-        m_chunks[i].plant = m_arena.compile(m_build->plants[i], m_textures, oceanMaterials());
+        Chunk &chunk = m_chunks[i - 1];
+        for (int k = 0; k < 3; ++k)
+        {
+            chunk.lo[k] = packed[i].lo[k];
+            chunk.hi[k] = packed[i].hi[k];
+        }
+        chunk.solid = m_arena.add(std::move(packed[i].solid));
+        chunk.plant = m_arena.add(std::move(packed[i].plant));
     }
-    m_far = m_arena.compile(m_build->beyond, m_textures, oceanMaterials());
-    m_arena.compact(); // one buffer: one bind a pass
-    if (!m_build->solid.empty())
-        m_solid = std::move(m_build->solid);
-    m_build.reset(); // the meshes are in the lists now
-    m_built = true;
+    m_far = m_arena.add(std::move(packed[0].solid)); // last, as before
+    m_arena.compact();                               // one buffer: one bind a pass
     return true;
 }
 
@@ -2696,9 +2840,32 @@ void OceanWorld::draw(bool shadowPass, float time)
     glPopAttrib();
 }
 
+// OpenGL draws the sea life from seaLife()'s boxes, each with its own
+// matrix on top of the camera's.
 void OceanWorld::drawSeaLife(float time)
 {
+    seaLife(time, m_life);
+    float glow = -1.0f;
+    for (const Box &box : m_life)
+    {
+        if (box.glow != glow)
+        {
+            glow = box.glow;
+            setGlow(glow);
+        }
+        glColor3ubv(box.colour);
+        glPushMatrix();
+        glMultMatrixf(box.model);
+        fishBox(box.lo[0], box.lo[1], box.lo[2], box.hi[0], box.hi[1], box.hi[2]);
+        glPopMatrix();
+    }
     setGlow(0.0f);
+}
+
+void OceanWorld::seaLife(float time, std::vector<Box> &out)
+{
+    out.clear();
+    Life life(out);
 
     // Schools that travel along the ride, a little above the train, the way
     // fish follow a reef edge: the tube carved around the ride is always
@@ -2754,14 +2921,14 @@ void OceanWorld::drawSeaLife(float time)
             const float heading =
                 atan2f(forward[0] * runner.direction, forward[2] * runner.direction);
             const float pitch = asinf(fmaxf(-0.6f, fminf(0.6f, forward[1] * runner.direction)));
-            glPushMatrix();
-            glTranslatef(here[0] + left[0] * lateral, here[1] + height,
-                         here[2] + left[2] * lateral);
-            glRotatef(heading * 57.29578f, 0.0f, 1.0f, 0.0f);
-            glRotatef(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
-            glScalef(size, size, size);
-            drawFishShape(runner.body, runner.fin, sinf(time * 8.0f + fi * 3.1f) * 25.0f);
-            glPopMatrix();
+            life.push();
+            life.translate(here[0] + left[0] * lateral, here[1] + height,
+                           here[2] + left[2] * lateral);
+            life.rotate(heading * 57.29578f, 0.0f, 1.0f, 0.0f);
+            life.rotate(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
+            life.scale(size, size, size);
+            addFishShape(life, runner.body, runner.fin, sinf(time * 8.0f + fi * 3.1f) * 25.0f);
+            life.pop();
         }
         ++school;
     }
@@ -2807,14 +2974,14 @@ void OceanWorld::drawSeaLife(float time)
             const float height =
                 (static_cast<float>(hash(i, school, 633u) % 100u) * 0.01f - 0.5f) * 3.6f +
                 sinf(time * 0.8f + fi * 2.7f) * 0.3f;
-            glPushMatrix();
-            glTranslatef((swarm.x + here[0] * swarm.radiusX) * kScale + fx * along + fz * across,
-                         swarm.y + here[1] * 0.8f + height,
-                         (swarm.z + here[2] * swarm.radiusZ) * kScale + fz * along - fx * across);
-            glRotatef((heading + sinf(time * 1.1f + fi * 1.7f) * 0.12f) * 57.29578f, 0.0f, 1.0f,
-                      0.0f);
-            drawFishShape(swarm.body, swarm.fin, sinf(time * 7.0f + fi * 2.3f) * 22.0f);
-            glPopMatrix();
+            life.push();
+            life.translate((swarm.x + here[0] * swarm.radiusX) * kScale + fx * along + fz * across,
+                           swarm.y + here[1] * 0.8f + height,
+                           (swarm.z + here[2] * swarm.radiusZ) * kScale + fz * along - fx * across);
+            life.rotate((heading + sinf(time * 1.1f + fi * 1.7f) * 0.12f) * 57.29578f, 0.0f, 1.0f,
+                        0.0f);
+            addFishShape(life, swarm.body, swarm.fin, sinf(time * 7.0f + fi * 2.3f) * 22.0f);
+            life.pop();
         }
         ++school;
     }
@@ -2826,9 +2993,9 @@ void OceanWorld::drawSeaLife(float time)
                           {40.0f, -10.0f, 246.0f, 150.0f, 30.0f, 0.055f, 1.2f, 1.5f}};
     for (const Lap &lap : sharks)
     {
-        enterLap(lap, time, 0.9f);
-        drawShark(time + lap.phase);
-        glPopMatrix();
+        enterLap(life, lap, time, 0.9f);
+        addShark(life, time + lap.phase);
+        life.pop();
     }
 
     const Lap turtles[] = {{196.0f, -12.0f, -6.0f, 40.0f, 46.0f, 0.07f, 0.5f, 1.5f},
@@ -2836,29 +3003,29 @@ void OceanWorld::drawSeaLife(float time)
                            {-185.0f, -10.0f, -165.0f, 16.0f, 16.0f, 0.16f, 4.0f, 1.4f}};
     for (const Lap &lap : turtles)
     {
-        enterLap(lap, time, 1.0f);
-        drawTurtle(time + lap.phase);
-        glPopMatrix();
+        enterLap(life, lap, time, 1.0f);
+        addTurtle(life, time + lap.phase);
+        life.pop();
     }
 
     const Lap rays[] = {{120.0f, -9.5f, 232.0f, 115.0f, 38.0f, 0.05f, 0.0f, 2.2f},
                         {-40.0f, -8.5f, 256.0f, 85.0f, 26.0f, 0.055f, 2.6f, 2.0f}};
     for (const Lap &lap : rays)
     {
-        enterLap(lap, time, 0.6f);
-        drawRay(time + lap.phase);
-        glPopMatrix();
+        enterLap(life, lap, time, 0.6f);
+        addRay(life, time + lap.phase);
+        life.pop();
     }
 
     const Lap whale = {214.0f, -7.5f, 112.0f, 58.0f, 118.0f, 0.03f, 0.4f, 2.2f};
-    enterLap(whale, time, 0.4f);
-    drawWhale(time);
-    glPopMatrix();
+    enterLap(life, whale, time, 0.4f);
+    addWhale(life, time);
+    life.pop();
 
     // Glowing jellyfish drifting between the ruins and the wreck, kept out
     // of the way of the train.
     const unsigned char jellyColours[3][3] = {{255, 150, 220}, {140, 230, 255}, {190, 150, 255}};
-    setGlow(0.75f);
+    life.glow = 0.75f;
     for (int i = 0; i < 60; ++i)
     {
         const float fx = static_cast<float>(hash(i, 1, 611u) % 1000u) * 0.001f;
@@ -2873,14 +3040,13 @@ void OceanWorld::drawSeaLife(float time)
         const float rideZ = (188.0f + (-12.0f - x / kScale) * (8.0f / 120.0f)) * kScale;
         if (y < -21.0f && fabsf(z - rideZ) < 8.0f)
             z = rideZ + (z < rideZ ? -9.0f : 9.0f);
-        glPushMatrix();
-        glTranslatef(x + sinf(time * 0.21f + seed * 4.0f) * 1.2f,
-                     y + sinf(time * 0.5f + seed * 7.0f) * 1.3f,
-                     z + cosf(time * 0.17f + seed * 3.0f) * 1.2f);
+        life.push();
+        life.translate(x + sinf(time * 0.21f + seed * 4.0f) * 1.2f,
+                       y + sinf(time * 0.5f + seed * 7.0f) * 1.3f,
+                       z + cosf(time * 0.17f + seed * 3.0f) * 1.2f);
         const float size = 1.0f + 0.6f * fy;
-        glScalef(size, size, size);
-        drawJellyfish(time, seed, jellyColours[i % 3]);
-        glPopMatrix();
+        life.scale(size, size, size);
+        addJellyfish(life, time, seed, jellyColours[i % 3]);
+        life.pop();
     }
-    setGlow(0.0f);
 }

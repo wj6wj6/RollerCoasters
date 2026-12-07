@@ -7,8 +7,13 @@
 //   2. Vulkan (VulkanSun's shadow maps, then VulkanSea: VulkanTerrain and VulkanRide drawn
 //      mirrored and as they are into its HDR pictures, the sea over them, the last pass into
 //      the window, read back with VulkanRenderer::captureNext),
-// with what step 8a leaves for later (bloom, SSAO, the sea floor, the wave modes) off in both,
-// and the two are compared pixel by pixel.
+// with SSAO (step 9b) off in both, and the two are compared pixel by pixel. Step 8b added the wave modes; step 8c the sea floor (OceanWorld::draw, and in Vulkan a
+// second VulkanTerrain with OceanWorld::takePacked's chunks) and the sea life (VulkanSeaLife),
+// with a fifth shot looking down through the water at a school of fish; step 8d a sixth under
+// the water; step 8e a pond on the island (made here: the flat island has no water), drawn by
+// OpenGL's drawSurfaceWater and by VulkanTerrain's recordLandWater, in a seventh shot close up
+// (and far off in the first four); step 9a the bloom and the god rays (on in every shot, as
+// Lighting > Bloom is by default) and the night's glow under the sea, in an eighth shot at 22:00.
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
 // OpenGL's GLSL today, and that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
@@ -28,15 +33,19 @@
 #include "PixelArt.h"
 #include "PostEffects.h"
 #include "SeaGlsl.h"
+#include "SeaPlan.h"
 #include "SunLight.h"
 #include "Track.H"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
 #include "UnderwaterOptics.h"
+#include "WaterSurface.h"
+#include "WaterWaves.h"
 #include "VulkanProbe.h"
 #include "VulkanRenderer.h"
 #include "VulkanRide.h"
 #include "VulkanSea.h"
+#include "VulkanSeaLife.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
 
@@ -48,6 +57,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cctype>
 #include <cstdio>
@@ -56,15 +66,49 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
 {
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
-const int kShots = 2;
-const float kHours[kShots] = {9.0f, 17.0f};
 const float kSeconds = 3.0f; // the waves, the plants' sway, the riders
+// What is drawn: the hour, the sea's waves (World > Waves) and the camera
+// (0: at the island, 1: down at a school of fish). The wave equation's shot
+// is the last of a run of frames a second long, from kSeconds - 1 to
+// kSeconds, with stones dropped in the first.
+struct Shot
+{
+    float hour;
+    WaveModel waves;
+    int camera;
+    float rain = 0.0f; // LightingFrame::rain (step 8e: the pond's shot, in the rain)
+};
+const int kShots = 8;
+const Shot kShotList[kShots] = {
+    {9.0f, WaveModel::Gerstner, 0},        {17.0f, WaveModel::Gerstner, 0},
+    {9.0f, WaveModel::HeightMap, 0},       {9.0f, WaveModel::Equation, 0},
+    {11.0f, WaveModel::Gerstner, 1},       {11.0f, WaveModel::Gerstner, 2},
+    {15.0f, WaveModel::Gerstner, 3, 1.0f}, {22.0f, WaveModel::Gerstner, 1}};
+const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
+float runTime(int frame)
+{
+    return kSeconds - 1.0f + static_cast<float>(frame) / static_cast<float>(kRunFrames - 1);
+}
+// in front of the camera, in the wave equation's grid
+const float kStones[2][2] = {{125.0f, -14.0f}, {112.0f, -3.0f}};
+std::string shotName(const Shot &shot)
+{
+    char name[64];
+    std::snprintf(name, sizeof(name), "%.0f:00, %s%s", static_cast<double>(shot.hour),
+                  WaterWaves::name(shot.waves),
+                  shot.camera == 1   ? ", the fish"
+                  : shot.camera == 2 ? ", under the water"
+                  : shot.camera == 3 ? ", the pond in the rain"
+                                     : "");
+    return name;
+}
 int failures = 0;
 
 void expect(bool ok, const char *what)
@@ -95,12 +139,23 @@ struct Camera
     float projection[16], view[16], viewProjection[16];
 };
 
-// Out over the sea east of the island, low, looking back at it: the
+// 0: out over the sea east of the island, low, looking back at it: the
 // water in front, the island and the ride mirrored in it, the sky above.
-Camera camera()
+// 1: over the deep water north of the island, looking down at a school of
+// fish swimming 8 units under the surface at kSeconds, the sea bed below.
+// 2: under the water there, 5 units down, looking along at the fish and a
+// little up: the specks and bubbles, the light shafts, the fog, and the
+// surface from below.
+// 3: on the island, looking down at the pond (pond()) from its south-east:
+// its still top and the two sides that fall to the grass.
+Camera camera(int which)
 {
     Camera c;
-    const float eye[3] = {160.0f, 10.0f, -10.0f}, at[3] = {0.0f, 6.0f, -10.0f};
+    const float views[4][2][3] = {{{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
+                                  {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
+                                  {{189.5f, -6.0f, 510.0f}, {189.5f, -4.0f, 540.0f}},
+                                  {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}}};
+    const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
     {
@@ -115,18 +170,105 @@ Camera camera()
 
 // The sun's frame as TrainView fills it, with what step 8a leaves for
 // later off (rain, wetness, the headlight).
-LightingFrame lightingFrame(const CTrack &track, float hour)
+LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSeconds,
+                            float rain = 0.0f)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
+    frame.rain = rain; // (the ground stays dry: wetness 0)
     frame.shadows = true;
     frame.headlight = false;
-    frame.time = kSeconds;
+    frame.time = seconds;
+    // the island's and the sea floor's (the islet, ruins and wreck), as
+    // TrainView has them with Water on
     LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
+    float lo[3], hi[3];
+    OceanWorld::shadowBounds(lo, hi);
+    for (int k = 0; k < 3; ++k)
+    {
+        frame.casterMin[k] = (std::min)(frame.casterMin[k], lo[k]);
+        frame.casterMax[k] = (std::max)(frame.casterMax[k], hi[k]);
+    }
     frame.staticSceneKey = 7;
     frame.hasTrain = TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
                                               frame.trainKey);
     return frame;
+}
+
+// A pond on the flat island's grass (which is at y 0), as LandWorld's
+// addWaterFaces makes the faces of water blocks: 6 x 6 blocks, its top
+// 2.2 up and open to the sky, its corners bobbing (waterMark), and its four
+// sides falling to the grass, their bottom corners still. One chunk with
+// only water in it.
+BlockMesh::PackedChunk pond()
+{
+    const float block = 2.5f, top = 2.2f;
+    const float lo[3] = {40.0f, 0.0f, -25.0f}, hi[3] = {lo[0] + 6 * block, top, lo[2] + 6 * block};
+    const float bob = -1.5f, still = -0.5f; // LandWorld's waterMark(true / false, false, 0)
+    BlockMesh::Batches batches(LandTextures::TEXTURE_COUNT);
+    std::vector<BlockMesh::Vertex> &out = batches[LandTextures::WATER];
+    auto corner = [&](float x, float y, float z, const float n[3], float mark) {
+        BlockMesh::Vertex v;
+        v.pos[0] = x;
+        v.pos[1] = y;
+        v.pos[2] = z;
+        for (int k = 0; k < 3; ++k)
+        {
+            v.normal[k] = n[k];
+            v.color[k] = 1.0f;
+        }
+        v.uv[0] = x / block;
+        v.uv[1] = z / block;
+        v.extra[0] = mark;
+        v.extra[1] = v.extra[2] = 0.0f;
+        v.extra[3] = 1.0f; // open to the sky
+        out.push_back(v);
+    };
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    for (int i = 0; i < 6; ++i)
+        for (int k = 0; k < 6; ++k)
+        {
+            const float x = lo[0] + i * block, z = lo[2] + k * block;
+            corner(x, top, z, up, bob);
+            corner(x, top, z + block, up, bob);
+            corner(x + block, top, z + block, up, bob);
+            corner(x + block, top, z, up, bob);
+        }
+    // the sides, a block wide each: east (+x), west, south (+z), north
+    const float sides[4][3] = {
+        {1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}};
+    for (const float *n : sides)
+        for (int i = 0; i < 6; ++i)
+        {
+            float a[2], b[2]; // the face's two upright edges (x, z)
+            if (n[0] != 0.0f)
+            {
+                a[0] = b[0] = n[0] > 0.0f ? hi[0] : lo[0];
+                a[1] = lo[2] + i * block;
+                b[1] = a[1] + block;
+            }
+            else
+            {
+                a[1] = b[1] = n[2] > 0.0f ? hi[2] : lo[2];
+                a[0] = lo[0] + i * block;
+                b[0] = a[0] + block;
+            }
+            corner(a[0], 0.0f, a[1], n, still);
+            corner(a[0], top, a[1], n, bob);
+            corner(b[0], top, b[1], n, bob);
+            corner(b[0], 0.0f, b[1], n, still);
+        }
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    BlockMesh::PackedChunk chunk;
+    chunk.water = BlockMesh::pack(batches, numbers);
+    for (int k = 0; k < 3; ++k)
+    {
+        chunk.lo[k] = lo[k];
+        chunk.hi[k] = hi[k];
+    }
+    return chunk;
 }
 
 void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
@@ -180,15 +322,30 @@ std::vector<unsigned char> readBack()
 }
 
 // What renderAdvancedFrame() draws, as TrainView's scene gives it: the
-// island's blocks and plants, the rails and the train. No sea floor.
+// island's blocks and plants, the sea floor with its life, the rails and
+// the train.
 class Scene : public SceneCallbacks
 {
   public:
     Scene(const CTrack &track, BlockMesh::Arena &arena,
           const std::vector<const BlockMesh::Mesh *> &solids,
-          const std::vector<const BlockMesh::Mesh *> &plants, TrackRenderer &rails)
-        : m_track(track), m_arena(arena), m_solids(solids), m_plants(plants), m_rails(rails)
+          const std::vector<const BlockMesh::Mesh *> &plants,
+          const std::vector<const BlockMesh::Mesh *> &waters, OceanWorld &ocean,
+          TrackRenderer &rails)
+        : m_track(track), m_arena(arena), m_solids(solids), m_plants(plants), m_waters(waters),
+          m_ocean(ocean), m_rails(rails)
     {
+    }
+    // LandWorld::drawWaterSurface (the water's culled by the view: here
+    // all of it, the culling only saves time)
+    void drawSurfaceWater() override
+    {
+        m_arena.draw(m_waters, 0);
+        glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f);
+    }
+    void drawUnderwater(bool shadowPass) override
+    {
+        m_ocean.draw(shadowPass, kSeconds);
     }
     void drawGround() override
     {
@@ -216,11 +373,12 @@ class Scene : public SceneCallbacks
   private:
     const CTrack &m_track;
     BlockMesh::Arena &m_arena;
-    const std::vector<const BlockMesh::Mesh *> &m_solids, &m_plants;
+    const std::vector<const BlockMesh::Mesh *> &m_solids, &m_plants, &m_waters;
+    OceanWorld &m_ocean;
     TrackRenderer &m_rails;
 };
 
-// OpenGL: TrainView's Lighting and Water on, bloom and SSAO off.
+// OpenGL: TrainView's Lighting, Water and Bloom on, SSAO off.
 // Which maker's card (or which software renderer) a renderer's name is,
 // so a run can tell when OpenGL and Vulkan drew on two different cards (a
 // laptop with two, where each API picks its own).
@@ -238,8 +396,8 @@ std::string maker(std::string name)
 }
 
 bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
-                std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
-                std::string &error)
+                std::vector<unsigned char> (&shots)[kShots], std::vector<float> &grid,
+                std::string &renderer, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -268,29 +426,33 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
             names[static_cast<size_t>(t)] =
                 PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
+        OceanWorld ocean; // read from the save main()'s made (WorldSave.h)
         BlockMesh::Arena arena;
-        std::vector<BlockMesh::Mesh> solids, plants;
+        std::vector<BlockMesh::Mesh> solids, plants, waters;
         for (const LandWorld::PackedChunk &chunk : chunks)
         {
-            BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
-            for (BlockMesh::Mesh *mesh : {&solid, &plant})
+            BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant, water = chunk.water;
+            for (BlockMesh::Mesh *mesh : {&solid, &plant, &water})
                 for (BlockMesh::Range &range : mesh->ranges)
                     range.texture = names[range.texture];
             solids.push_back(arena.add(std::move(solid)));
             plants.push_back(arena.add(std::move(plant)));
+            waters.push_back(arena.add(std::move(water)));
         }
         arena.compact();
-        std::vector<const BlockMesh::Mesh *> allSolids, allPlants;
+        std::vector<const BlockMesh::Mesh *> allSolids, allPlants, allWaters;
         for (size_t i = 0; i < solids.size(); ++i)
         {
             allSolids.push_back(&solids[i]);
             allPlants.push_back(&plants[i]);
+            allWaters.push_back(&waters[i]);
         }
 
         TrackRenderer rails;
         AdvancedLighting lighting;
         PostEffects effects;
         effects.waterLevel = OceanWorld::waterLevel();
+        effects.bubbleSources = OceanWorld::bubbleSources(); // as TrainView's
         if (!lighting.init())
         {
             error = "AdvancedLighting could not start (OpenGL 3.0)";
@@ -303,26 +465,40 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         }
         EffectToggles toggles;
         toggles.water = true;
-        toggles.bloom = false;
+        toggles.bloom = true; // (step 9a)
         toggles.ssao = false;
-        Scene scene(track, arena, allSolids, allPlants, rails);
-        const Camera cam = camera();
+        Scene scene(track, arena, allSolids, allPlants, allWaters, ocean, rails);
         for (int shot = 0; shot < kShots && ok; ++shot)
         {
-            glViewport(0, 0, kWidth, kHeight);
-            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-            glMatrixMode(GL_PROJECTION);
-            glLoadMatrixf(cam.projection);
-            glMatrixMode(GL_MODELVIEW);
-            glLoadMatrixf(cam.view);
-            glEnable(GL_DEPTH_TEST);
-            renderAdvancedFrame(lighting, effects, lightingFrame(track, kHours[shot]), toggles,
-                                kWidth, kHeight, scene);
+            const Shot &s = kShotList[shot];
+            const Camera cam = camera(s.camera);
+            effects.surface().setModel(s.waves);
+            const bool run = s.waves == WaveModel::Equation;
+            for (int f = run ? 0 : kRunFrames - 1; f < kRunFrames; ++f)
+            {
+                if (run && f == 0)
+                    for (const float *stone : kStones)
+                        effects.surface().addDrop(WaterWaves::stone(stone[0], stone[1]));
+                glViewport(0, 0, kWidth, kHeight);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+                glMatrixMode(GL_PROJECTION);
+                glLoadMatrixf(cam.projection);
+                glMatrixMode(GL_MODELVIEW);
+                glLoadMatrixf(cam.view);
+                glEnable(GL_DEPTH_TEST);
+                renderAdvancedFrame(
+                    lighting, effects,
+                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain), toggles,
+                    kWidth, kHeight, scene);
+            }
             shots[shot] = readBack();
+            if (run)
+                effects.surface().readGrid(grid);
         }
         glError = glGetError();
         rails.releaseResources();
+        ocean.unload();
         arena.release();
     }
     TrainModel::releaseTextures();
@@ -339,8 +515,22 @@ struct VulkanRun
 {
     VulkanRenderer::Info info;
     int sceneDraws = 0; // the drawers' draws in the sea's two pictures, the last frame
+    // step 8d, the shot under the water: the full screen passes and
+    // the specks and bubbles drawn
+    int underwaterPasses = 0, particles = 0;
     int seaQuads = 0;
+    int landWaterDraws = 0;   // step 8e: the pond's shot's (camera 3)
     std::string uniformError; // VulkanSea::uniformError()
+    std::string wavesError;   // VulkanWaves::error()
+    int steps = 0;            // the wave equation's steps
+    std::vector<float> grid;  // its heights after the run
+    int boxes = 0;            // the sea life's boxes, the shot under the water
+    // step 9a, in each shot: the bloom's passes, the god rays, the night glow's passes
+    int bloomPasses[kShots] = {}, murkPasses[kShots] = {};
+    bool godRays[kShots] = {};
+    int bloomOffPasses = -1; // ... and in a frame with Bloom off
+    bool bloomOffRays = true;
+    std::string lifeError; // VulkanSeaLife::error()
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -373,6 +563,8 @@ bool capture(VulkanRenderer &renderer, const std::vector<VulkanRenderer::Overlay
 // Vulkan: the sun's maps, then the sea's pictures with the island and the
 // ride in them, the sea and the last pass, each hour read back.
 bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
+                const std::vector<BlockMesh::PackedChunk> &seaChunks,
+                const std::vector<VulkanTerrain::Picture> &seaPictures,
                 std::vector<unsigned char> (&shots)[kShots], VulkanRun &run, std::string &error)
 {
     glfwDefaultWindowHints();
@@ -389,47 +581,115 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain;
+        VulkanTerrain seaFloor; // step 8c: the same class, the sea's pictures and chunks
+        VulkanSeaLife life;
         VulkanRide ride;
         VulkanSea sea;
         TrackMesh mesh;
         mesh.update(track, kSpline);
+        sea.setBubbleSources(OceanWorld::bubbleSources()); // as OpenGL's
         if (renderer.start(window, error) && sun.start(renderer, error) &&
             terrain.start(renderer, error, &sun) && ride.start(renderer, error, &sun) &&
-            sea.start(renderer, sun, error) && terrain.upload(chunks, error) &&
-            ride.setTrack(mesh, error))
+            sea.start(renderer, sun, error) && seaFloor.start(renderer, error, &sun, seaPictures) &&
+            life.start(renderer, sun, error) && terrain.upload(chunks, error) &&
+            seaFloor.upload(seaChunks, error) && ride.setTrack(mesh, error))
         {
             ok = true;
-            sun.setCasters({&terrain, &ride});
-            sea.setDrawers({&terrain, &ride});
+            // in OpenGL's order: drawObjects(true), then drawUnderwater(true);
+            // drawGround(), drawUnderwater(false), then drawObjects(false)
+            sun.setCasters({&terrain, &ride, &seaFloor});
+            sea.setDrawers({&terrain, &seaFloor, &life, &ride});
             std::vector<TrainModel::Part> parts;
             TrainModel::parts(track, kSpline, kSeconds, parts);
             ride.setTrain(parts);
-            const Camera cam = camera();
-            terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
-            ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+            life.set(kSeconds);
             const float level = OceanWorld::waterLevel();
+            const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
             for (int shot = 0; shot < kShots && ok; ++shot)
             {
-                // as renderAdvancedFrame() fills the frame with Water on
-                LightingFrame frame = lightingFrame(track, kHours[shot]);
+                const Shot &s = kShotList[shot];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                // the same frames as OpenGL's: the wave equation's run, its
+                // stones in the first (a frame drawn again at the same time
+                // takes no steps, so capture()'s tries change nothing)
+                const bool equation = s.waves == WaveModel::Equation;
+                for (int f = equation ? 0 : kRunFrames - 1; f < kRunFrames && ok; ++f)
+                {
+                    if (equation && f == 0)
+                        for (const float *stone : kStones)
+                            sea.addDrop(WaterWaves::stone(stone[0], stone[1]));
+                    // as renderAdvancedFrame() fills the frame with Water on
+                    LightingFrame frame =
+                        lightingFrame(track, s.hour, equation ? runTime(f) : kSeconds, s.rain);
+                    frame.waterLevel = level;
+                    frame.cameraUnderwater = cam.eye[1] < level;
+                    frame.hdr = true;
+                    float invView[16];
+                    invert(cam.view, invView);
+                    frame.hasFocus = true;
+                    for (int k = 0; k < 3; ++k)
+                        frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                    sun.set(frame, cam.eye);
+                    sea.set(cam.projection, cam.view, level, frame.time);
+                    if (f + 1 < kRunFrames)
+                        ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(),
+                                                {&sun, &sea});
+                    else
+                        ok = capture(renderer, {&sun, &sea}, shots[shot], error);
+                }
+                if (ok && !sea.waves().error().empty())
+                    run.wavesError = sea.waves().error();
+                if (ok && equation)
+                {
+                    run.steps = sea.waves().stepsTaken();
+                    ok = sea.waves().readGrid(run.grid, error);
+                }
+                run.bloomPasses[shot] = sea.bloomPasses();
+                run.godRays[shot] = sea.godRaysDrawn();
+                run.murkPasses[shot] = sea.murkPasses();
+                if (s.camera == 3) // the pond's shot
+                    run.landWaterDraws = sea.landWaterDraws();
+                if (s.camera == 2)
+                {
+                    run.underwaterPasses = sea.underwaterPasses();
+                    run.particles = sea.particlesDrawn();
+                    run.boxes = life.boxesDrawn();
+                }
+            }
+            // Bloom off (step 9a): one more frame of the 17:00 shot, no
+            // bloom passes and no god rays (the validation layer watches it)
+            if (ok)
+            {
+                sea.setBloom(false);
+                const Shot &s = kShotList[1];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain);
                 frame.waterLevel = level;
-                frame.cameraUnderwater = false;
                 frame.hdr = true;
-                float invView[16];
-                invert(cam.view, invView);
-                frame.hasFocus = true;
-                for (int k = 0; k < 3; ++k)
-                    frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
                 sun.set(frame, cam.eye);
                 sea.set(cam.projection, cam.view, level, frame.time);
-                ok = capture(renderer, {&sun, &sea}, shots[shot], error);
+                ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(), {&sun, &sea});
+                run.bloomOffPasses = sea.bloomPasses();
+                run.bloomOffRays = sea.godRaysDrawn();
+                sea.setBloom(true);
             }
             run.sceneDraws = sea.sceneDraws();
+            run.lifeError = life.error();
             run.seaQuads = sea.seaQuads();
             run.uniformError = sea.uniformError();
         }
         sea.stop();
         ride.stop();
+        life.stop();
+        seaFloor.stop();
         terrain.stop();
         sun.stop();
         renderer.stop();
@@ -454,15 +714,26 @@ void checkShaders(bool write)
                       file.path);
         expect(same, what);
     }
+    // every full screen pass under the water draws with seaQuad.vert: its
+    // made-over vertex shader must be that file, or it needs its own
+    const std::string quad = readFile("src/shaders/seaQuad.vert");
+    bool shared = !quad.empty();
+    for (SeaGlsl::Program program :
+         {SeaGlsl::Program::ShaftMap, SeaGlsl::Program::Shafts, SeaGlsl::Program::ShaftBlur,
+          SeaGlsl::Program::Underwater, SeaGlsl::Program::Bright, SeaGlsl::Program::Blur,
+          SeaGlsl::Program::Murk, SeaGlsl::Program::Rays})
+        shared = shared && SeaGlsl::port(program).vertex == quad;
+    expect(shared, "every full screen pass after the scene draws with seaQuad.vert");
 }
 
-// sun.frag carries UnderwaterOptics.h's GLSL as it is (the caustics).
+// sun.frag carries UnderwaterOptics.h's GLSL as it is (the caustics), its
+// hash made precise as SeaGlsl::port() makes the sea's.
 void checkOptics()
 {
     const std::string frag = readFile("src/shaders/sun.frag");
     for (const char *part : {kOceanWavesGlsl, kUnderwaterOpticsGlsl})
     {
-        std::string glsl = part;
+        std::string glsl = SeaGlsl::precise(part);
         glsl.erase(0, glsl.find_first_not_of('\n'));
         if (frag.empty() || frag.find(glsl) == std::string::npos)
         {
@@ -485,11 +756,17 @@ void checkLayout()
     };
     const Rule rules[] = {{"float", 4, 4},  {"int", 4, 4},    {"bool", 4, 4},  {"vec2", 8, 8},
                           {"vec3", 16, 12}, {"vec4", 16, 16}, {"mat4", 16, 64}};
-    const SeaGlsl::Program programs[] = {SeaGlsl::Program::Sky, SeaGlsl::Program::Water,
-                                         SeaGlsl::Program::Tonemap};
-    const uint32_t sizes[] = {160, 832, 48}; // the blocks' sizes as the shaders have them
+    const SeaGlsl::Program programs[] = {
+        SeaGlsl::Program::Sky,        SeaGlsl::Program::Water,     SeaGlsl::Program::Tonemap,
+        SeaGlsl::Program::ShaftMap,   SeaGlsl::Program::Shafts,    SeaGlsl::Program::ShaftBlur,
+        SeaGlsl::Program::Underwater, SeaGlsl::Program::Particles, SeaGlsl::Program::Bright,
+        SeaGlsl::Program::Blur,       SeaGlsl::Program::Murk,      SeaGlsl::Program::Rays};
+    // the blocks' sizes as the shaders have them
+    const uint32_t sizes[] = {160, 832, 48, 32, 336, 80, 144, 176, 16, 16, 96, 16};
+    static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
+                  "a size for each program");
     bool vec3ThenFloat = false, array = false;
-    for (int p = 0; p < 3; ++p)
+    for (size_t p = 0; p < sizeof(programs) / sizeof(programs[0]); ++p)
     {
         const SeaGlsl::Port port = SeaGlsl::port(programs[p]);
         std::string wrong = port.error;
@@ -528,11 +805,116 @@ void checkLayout()
             wrong = "the block is " + std::to_string(port.blockSize) + " bytes, not " +
                     std::to_string(sizes[p]);
         if (!wrong.empty())
-            std::printf("program %d: %s\n", p, wrong.c_str());
+            std::printf("program %d: %s\n", static_cast<int>(p), wrong.c_str());
         expect(wrong.empty(), "SeaGlsl::port() lays the uniforms out as std140 does");
     }
     expect(vec3ThenFloat && array,
            "... with a float after a vec3 and an array among them (so both rules were tried)");
+}
+// Step 8c, without a card: MatrixMath's scale() is glScalef's matrix; the
+// sea life is boxes with a corner below the other, moving with the time;
+// every picture the sea floor draws with is a square one; an instance
+// carries a box as it is.
+void checkSeaData()
+{
+    float m[16], expected[16];
+    identity(m);
+    rotate(m, 30.0f, 0.0f, 1.0f, 0.0f);
+    float s[16];
+    identity(s);
+    s[0] = 2.0f;
+    s[5] = 0.5f;
+    s[10] = 3.0f;
+    multiply(m, s, expected);
+    scale(m, 2.0f, 0.5f, 3.0f);
+    bool same = true;
+    for (int i = 0; i < 16; ++i)
+        same = same && std::fabs(m[i] - expected[i]) < 1e-6f;
+    expect(same, "scale() multiplies on the right, as glScalef");
+
+    std::vector<OceanWorld::Box> now, later;
+    OceanWorld::seaLife(kSeconds, now);
+    OceanWorld::seaLife(kSeconds + 1.0f, later);
+    bool boxes = now.size() > 1000 && now.size() == later.size(), glows = false, moved = false;
+    for (size_t i = 0; boxes && i < now.size(); ++i)
+    {
+        for (int k = 0; k < 3; ++k)
+            boxes = boxes && now[i].lo[k] < now[i].hi[k];
+        glows = glows || now[i].glow > 0.0f;
+        moved = moved || std::fabs(now[i].model[12] - later[i].model[12]) > 0.01f;
+    }
+    expect(boxes && glows && moved,
+           ("seaLife(): " + std::to_string(now.size()) +
+            " boxes, each lo < hi, some glowing (the jellyfish), moving with the time")
+               .c_str());
+    if (!now.empty())
+    {
+        const VulkanSeaLife::Instance i = VulkanSeaLife::instance(now.back());
+        expect(std::memcmp(i.model, now.back().model, sizeof(i.model)) == 0 &&
+                   i.lo[3] == now.back().glow && i.colour[3] == 255 &&
+                   i.colour[0] == now.back().colour[0],
+               "VulkanSeaLife::instance() carries the box's matrix, glow and colour");
+    }
+
+    OceanWorld ocean;
+    const std::vector<OceanWorld::Picture> pictures = ocean.pictures();
+    bool square = !pictures.empty(), used = false;
+    for (const OceanWorld::Picture &picture : pictures)
+    {
+        const int size = PixelArt::sizeOf(picture.pixels);
+        square =
+            square && size > 0 && picture.pixels.size() == static_cast<size_t>(size) * size * 4;
+        used = used || picture.used;
+    }
+    expect(square && used, "OceanWorld::pictures(): every one square RGBA, some drawn with");
+
+    // Step 8d, without a card: the shaft map sits on whole texels, round
+    // the camera when the sun is straight up and moved towards the sun when
+    // it is low; the seeds are 0..1, the bubbles kBubblesPerSource a source
+    // at the source; the bubbles brighter than the specks; the point scale
+    // is the projection's [5] times half the height.
+    const float texel = SeaPlan::kShaftMapSize / static_cast<float>(SeaPlan::kShaftTexels);
+    const float up[3] = {0.0f, 1.0f, 0.0f}, low[3] = {1.0f, 0.3f, 0.0f};
+    const float eye[3] = {189.5f, -6.0f, 510.3f};
+    const SeaPlan::ShaftMap above = SeaPlan::shaftMap(up, eye, 0.0f);
+    const SeaPlan::ShaftMap slanted = SeaPlan::shaftMap(low, eye, 0.0f);
+    bool whole = true;
+    for (float c : {above.centre[0], above.centre[1], slanted.centre[0], slanted.centre[1]})
+        whole = whole && std::fabs(c / texel - std::round(c / texel)) < 1e-3f;
+    expect(whole && std::fabs(above.centre[0] - eye[0]) <= texel &&
+               std::fabs(above.centre[1] - eye[2]) <= texel && slanted.centre[0] > eye[0] + 10.0f &&
+               std::fabs(slanted.centre[1] - eye[2]) <= texel,
+           "SeaPlan::shaftMap(): on whole texels, over the camera with the sun overhead, "
+           "towards a low sun");
+    const std::vector<float> specks = SeaPlan::specks();
+    bool unit = specks.size() == 3u * SeaPlan::kSpecks;
+    for (float v : specks)
+        unit = unit && v >= 0.0f && v < 1.0f;
+    const std::vector<float> sources = {1.0f, -20.0f, 2.0f, 30.0f, -12.0f, -4.0f};
+    const std::vector<float> bubbles = SeaPlan::bubbles(sources);
+    bool atSource = bubbles.size() == 2u * SeaPlan::kBubblesPerSource * 4u;
+    for (size_t i = 0; atSource && i < bubbles.size(); i += 4)
+    {
+        const size_t at = i / 4 / SeaPlan::kBubblesPerSource * 3;
+        atSource = bubbles[i] == sources[at] && bubbles[i + 1] == sources[at + 1] &&
+                   bubbles[i + 2] == sources[at + 2] && bubbles[i + 3] >= 0.0f &&
+                   bubbles[i + 3] < 1.0f;
+    }
+    expect(unit && atSource,
+           "SeaPlan::specks() and bubbles(): seeds 0..1, the bubbles at their sources");
+    float speckColour[3], bubbleColour[3], nightSpecks[3], nightBubbles[3];
+    SeaPlan::particleColours(1.0f, speckColour, bubbleColour);
+    SeaPlan::particleColours(0.0f, nightSpecks, nightBubbles);
+    bool colours = true;
+    for (int k = 0; k < 3; ++k)
+        colours = colours && bubbleColour[k] > speckColour[k] && nightSpecks[k] < speckColour[k] &&
+                  nightBubbles[k] < bubbleColour[k];
+    float projection[16];
+    perspective(60.0f, 4.0f / 3.0f, 0.5f, 2000.0f, projection);
+    expect(colours &&
+               std::fabs(SeaPlan::pointScale(projection, 480) - projection[5] * 240.0f) < 1e-4f,
+           "SeaPlan::particleColours() brighter by day, the bubbles than the specks; "
+           "pointScale()");
 }
 } // namespace
 
@@ -559,6 +941,7 @@ int main(int argc, char **argv)
     checkShaders(writeShaders);
     checkOptics();
     checkLayout();
+    checkSeaData();
 
     const CTrack track = loopTrack();
     if (volkInitialize() != VK_SUCCESS)
@@ -576,16 +959,29 @@ int main(int argc, char **argv)
         {
         }
     }
+    chunks.push_back(pond());
+    // The sea floor: built (or read from its save) once here, for Vulkan;
+    // OpenGL's OceanWorld then reads it from the save.
+    std::vector<BlockMesh::PackedChunk> seaChunks;
+    std::vector<VulkanTerrain::Picture> seaPictures;
+    {
+        OceanWorld ocean;
+        while (!ocean.takePacked(seaChunks))
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        for (OceanWorld::Picture &picture : ocean.pictures())
+            seaPictures.push_back({std::move(picture.pixels), picture.repeat});
+    }
 
     std::vector<unsigned char> opengl[kShots], vk[kShots];
+    std::vector<float> glGrid;
     std::string error;
     std::string glRenderer;
-    const bool glDrew = drawOpenGL(track, chunks, opengl, glRenderer, error);
+    const bool glDrew = drawOpenGL(track, chunks, opengl, glGrid, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
-    const bool vkDrew = drawVulkan(track, chunks, vk, run, error);
+    const bool vkDrew = drawVulkan(track, chunks, seaChunks, seaPictures, vk, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -602,10 +998,61 @@ int main(int argc, char **argv)
     if (vkDrew)
     {
         expect(run.sceneDraws > 0 && run.seaQuads > 0, "the scene and the sea were drawn");
+        std::printf("the water on land: %d draws\n", run.landWaterDraws);
+        expect(run.landWaterDraws > 0, "the pond was drawn as the sea is");
+        if (!run.lifeError.empty())
+            std::printf("sea life: %s\n", run.lifeError.c_str());
+        expect(run.boxes > 1000 && run.lifeError.empty(),
+               ("the sea life's boxes were drawn, one draw (" + std::to_string(run.boxes) + ")")
+                   .c_str());
+        // the shot under the water: the shaft map twice, the
+        // shafts, the blur twice and the fog; every speck and some bubbles
+        std::printf("under the water: %d passes, %d specks and bubbles\n", run.underwaterPasses,
+                    run.particles);
+        expect(run.underwaterPasses == 6 && run.particles > SeaPlan::kSpecks,
+               "under the water, the six passes and the specks and bubbles were drawn");
+        // step 9a: the bloom in every shot (its bright part and three blurs
+        // of two passes); the god rays where the sun is in the picture (17:00
+        // looks towards it), never under the water; the night glow only at
+        // night above the sea (its copy and two blurs)
+        bool bloom = true;
+        for (int shot = 0; shot < kShots; ++shot)
+            bloom = bloom && run.bloomPasses[shot] == 1 + 2 * SeaPlan::kBloomBlurs;
+        expect(bloom, "the bloom's seven passes were drawn in every shot");
+        expect(run.godRays[1] && !run.godRays[5], "the god rays: towards the sun, not under water");
+        expect(run.bloomOffPasses == 0 && !run.bloomOffRays,
+               "with Bloom off, no bloom passes and no god rays");
+        std::printf("the night glow: %d passes at 22:00, %d at 9:00\n", run.murkPasses[7],
+                    run.murkPasses[0]);
+        expect(run.murkPasses[7] == 1 + 2 * SeaPlan::kMurkBlurs && run.murkPasses[0] == 0,
+               "the night glow was made at night only");
         if (!run.uniformError.empty())
             std::printf("uniform: %s\n", run.uniformError.c_str());
         expect(run.uniformError.empty(),
                "every uniform VulkanSea writes is in its block, with the right number of values");
+        if (!run.wavesError.empty())
+            std::printf("waves: %s\n", run.wavesError.c_str());
+        expect(run.wavesError.empty(), "the height maps and the wave equation's grid were made");
+        // The wave equation: the compute shaders ran the same steps on the
+        // same numbers as OpenGL's draws into frame buffers.
+        const size_t cells = static_cast<size_t>(WaterWaves::kGridCells) * WaterWaves::kGridCells;
+        const bool both = glGrid.size() == cells && run.grid.size() == cells;
+        expect(both, "both grids were read back");
+        if (both)
+        {
+            double most = 0.0, apart = 0.0;
+            for (size_t i = 0; i < cells; ++i)
+            {
+                most = (std::max)(most, std::fabs(static_cast<double>(glGrid[i])));
+                apart = (std::max)(apart, std::fabs(static_cast<double>(glGrid[i] - run.grid[i])));
+            }
+            std::printf("wave equation: %d steps; the highest wave %.4f, the grids at most %.2g "
+                        "apart\n",
+                        run.steps, most, apart);
+            expect(run.steps > 0 && most > 0.01, "the stones made waves");
+            expect(apart <= 1e-4 + most * 1e-4,
+                   "OpenGL's and Vulkan's wave equation grids hold the same heights");
+        }
     }
 
     const int total = kWidth * kHeight;
@@ -625,17 +1072,23 @@ int main(int argc, char **argv)
             savePpm(save + "-opengl-" + n + ".ppm", opengl[shot]);
         if (!save.empty() && !vk[shot].empty())
             savePpm(save + "-vulkan-" + n + ".ppm", vk[shot]);
-        if (!glDrew || !vkDrew)
+        if (!glDrew || !vkDrew || vk[shot].empty())
             continue;
+        const std::string name = shotName(kShotList[shot]);
+        // The height maps' ripples are fine and break the reflection up
+        // into small pieces, which magnify the cards' rounding: RADV's
+        // Vulkan against radeonsi's OpenGL on the same card differed in
+        // 1.5% of this shot (its Gerstner shots in 0.8%), speckles in the
+        // reflection that look the same side by side, so twice as much for
+        // it: 2% on one card, 4% on two (the Windows laptop's OpenGL on the
+        // RTX against Vulkan on the Radeon 860M: 2.15%).
+        const int allowed = kShotList[shot].waves == WaveModel::HeightMap ? 2 * percent : percent;
         int most = 0;
         const int different = differing(opengl[shot], vk[shot], 2, most);
-        std::printf("%.0f:00: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most "
-                    "%d)\n",
-                    kHours[shot], different, total, most);
-        char what[96];
-        std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same sky and sea",
-                      kHours[shot]);
-        expect(different * 100 <= total * percent, what);
+        std::printf("%s: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most %d)\n",
+                    name.c_str(), different, total, most);
+        expect(different * 100 <= total * allowed,
+               (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
     }
 
     std::printf("%s\n", failures == 0 ? "SeaParityCheck passed" : "SeaParityCheck FAILED");

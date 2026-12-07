@@ -63,6 +63,9 @@ struct PipelineSetup
     const uint32_t *fragmentCode = nullptr; // none: depth only (a shadow map)
     size_t fragmentBytes = 0;
     VkVertexInputBindingDescription binding{}; // the vertices, and what each holds
+    // Step 8c: a second buffer read once for each instance (binding 1,
+    // VK_VERTEX_INPUT_RATE_INSTANCE: VulkanSeaLife's boxes); stride 0: none
+    VkVertexInputBindingDescription instances{};
     std::vector<VkVertexInputAttributeDescription> attributes;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkFormat colorFormat = VK_FORMAT_UNDEFINED; // UNDEFINED: no colour (a shadow map)
@@ -73,6 +76,15 @@ struct PipelineSetup
     // whatever is there and leaving the depth as it is
     bool depthTest = true;
     float biasConstant = 0.0f, biasSlope = 0.0f;
+    // Step 8d: points (each vertex a square gl_PointSize pixels wide), not
+    // triangles; the depth tested but left as it is (glDepthMask(GL_FALSE));
+    // the colour added to the picture's (glBlendFunc(GL_ONE, GL_ONE)).
+    VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    bool depthWrite = true;
+    bool additive = false;
+    // Step 8e: glDepthFunc(GL_LEQUAL), the water on land's (the faces of
+    // its blocks drawn where the depth is equal too)
+    VkCompareOp depthCompare = VK_COMPARE_OP_LESS;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,
@@ -111,11 +123,11 @@ struct Image
 
 // An image on the card (DEVICE_LOCAL) with `levels` mip levels, and a view
 // of all of them (its colour, or its depth: `aspect`), still UNDEFINED.
-// On failure nothing is left made. (VK_IMAGE_TYPE_3D: one layer deep, for
-// a sampler3D that has nothing to read yet.)
+// On failure nothing is left made. (VK_IMAGE_TYPE_3D: `depth` deep, the
+// height maps' sequence, or one for a sampler3D with nothing to read.)
 bool makeImage(VulkanRenderer &renderer, VkFormat format, uint32_t width, uint32_t height,
                uint32_t levels, VkImageUsageFlags usage, VkImageAspectFlags aspect, Image &image,
-               std::string &error, VkImageType type = VK_IMAGE_TYPE_2D);
+               std::string &error, VkImageType type = VK_IMAGE_TYPE_2D, uint32_t depth = 1);
 
 // Every picture into an image of its own (R8G8B8A8_UNORM: OpenGL's GL_RGBA,
 // the bytes as they are), every level, through one staging buffer and one

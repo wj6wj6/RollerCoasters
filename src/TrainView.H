@@ -381,7 +381,5 @@ class TrainView final : public Viewport
     float m_trainSky[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
 
     // The wave equation's disturbances (TrainViewEffects.cpp).
-    WaterWaves::TrainSplash m_trainSplash;
-    unsigned m_rainSeed = 12345u;
-    float m_stirTime = -1.0f; // when the water was last stirred
+    WaterWaves::Stir m_stir; // the train and the rain on the wave equation's grid
 };

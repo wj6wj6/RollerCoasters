@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <utility>
 
 using namespace VulkanResources;
 
@@ -25,13 +26,14 @@ VulkanTerrain::~VulkanTerrain()
     stop();
 }
 
-bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun)
+bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun,
+                          std::vector<Picture> pictures)
 {
     m_renderer = &renderer;
     m_device = renderer.device();
     m_sun = sun && sun->layout() != VK_NULL_HANDLE ? sun : nullptr;
     const VkFormat format = renderer.colorFormat();
-    if (!makeTextures(error) || !makeLayouts(error) ||
+    if (!makeTextures(std::move(pictures), error) || !makeLayouts(error) ||
         (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)) ||
         (m_sun && !makeShadowPipeline(error)))
     {
@@ -45,17 +47,28 @@ bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSu
 //
 // * The textures: one image each, with all its mip levels
 //========================================================================
-bool VulkanTerrain::makeTextures(std::string &error)
+bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &error)
 {
-    std::vector<Picture> pictures(LandTextures::TEXTURE_COUNT);
-    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+    if (pictures.empty())
     {
-        Picture &picture = pictures[static_cast<size_t>(t)];
-        picture.levels = PixelArt::mipmaps(LandTextures::make(t));
-        picture.width = picture.height = static_cast<uint32_t>(PixelArt::sizeOf(picture.levels[0]));
+        pictures.resize(LandTextures::TEXTURE_COUNT);
+        for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        {
+            pictures[static_cast<size_t>(t)].pixels = LandTextures::make(t);
+            pictures[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
+        }
+    }
+    std::vector<VulkanResources::Picture> levels(pictures.size());
+    m_repeats.clear();
+    for (size_t t = 0; t < pictures.size(); ++t)
+    {
+        levels[t].levels = PixelArt::mipmaps(std::move(pictures[t].pixels));
+        levels[t].width = levels[t].height =
+            static_cast<uint32_t>(PixelArt::sizeOf(levels[t].levels[0]));
+        m_repeats.push_back(pictures[t].repeat);
     }
     std::vector<Image> images;
-    const bool uploaded = uploadImages(*m_renderer, pictures, images, error);
+    const bool uploaded = uploadImages(*m_renderer, levels, images, error);
     m_textures.resize(images.size());
     for (size_t t = 0; t < images.size(); ++t)
         m_textures[t].image = images[t];
@@ -186,7 +199,7 @@ bool VulkanTerrain::makeLayouts(std::string &error)
             return false;
         }
         VkDescriptorImageInfo image{};
-        image.sampler = LandTextures::repeatsVertically(static_cast<int>(t)) ? m_repeat : m_clampT;
+        image.sampler = m_repeats[t] ? m_repeat : m_clampT;
         image.imageView = picture.image.view;
         image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkWriteDescriptorSet write{};
@@ -324,8 +337,8 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     m_renderer->waitIdle(); // the old buffers may still be read
     dropWorld();
 
-    // Every chunk's blocks and plants, one after another; each range
-    // remembers where its vertices start in the whole.
+    // Every chunk's blocks, plants and water, one after another; each
+    // range remembers where its vertices start in the whole.
     std::vector<BlockMesh::PackedVertex> vertices;
     int longest = 0; // the most vertices one draw takes: the index buffer's length
     for (const LandWorld::PackedChunk &packed : chunks)
@@ -336,10 +349,14 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             chunk.lo[k] = packed.lo[k];
             chunk.hi[k] = packed.hi[k];
         }
-        for (int pass = 0; pass < 2; ++pass)
+        for (int pass = 0; pass < 3; ++pass)
         {
-            const BlockMesh::Mesh &mesh = pass == 0 ? packed.solid : packed.plant;
-            std::vector<Range> &ranges = pass == 0 ? chunk.solid : chunk.plant;
+            const BlockMesh::Mesh &mesh = pass == 0   ? packed.solid
+                                          : pass == 1 ? packed.plant
+                                                      : packed.water;
+            std::vector<Range> &ranges = pass == 0   ? chunk.solid
+                                         : pass == 1 ? chunk.plant
+                                                     : chunk.water;
             const int base = static_cast<int>(vertices.size());
             vertices.insert(vertices.end(), mesh.memory.begin(), mesh.memory.end());
             for (const BlockMesh::Range &range : mesh.ranges)
@@ -350,12 +367,14 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
                 longest = (std::max)(longest, range.count);
             }
         }
-        if (!chunk.solid.empty() || !chunk.plant.empty())
+        m_hasWater = m_hasWater || !chunk.water.empty();
+        if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty())
             m_chunks.push_back(std::move(chunk));
     }
     if (vertices.empty() || longest < 4)
     {
         m_chunks.clear();
+        m_hasWater = false;
         return true; // nothing to draw (and a buffer cannot be 0 bytes)
     }
 
@@ -397,6 +416,7 @@ void VulkanTerrain::dropWorld()
     m_vertexMemory = m_indexMemory = VK_NULL_HANDLE;
     m_vertexBytes = 0;
     m_chunks.clear();
+    m_hasWater = false;
 }
 
 //************************************************************************
@@ -462,6 +482,33 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent);
     drawChunks(commands, pass.glClip);
     return m_drawCalls - before;
+}
+
+// The water's faces of the chunks `glClip` sees (LandWorld::
+// drawWaterSurface), in BlockMesh::Arena::draw's order as drawChunks has
+// it. The sea's pipeline and set are bound: only the vertices here, the
+// textures the water's display lists bind in OpenGL unread by its shader.
+int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[16])
+{
+    if (m_vertexBuffer == VK_NULL_HANDLE || !m_hasWater)
+        return 0;
+    const Frustum view(glClip);
+    m_draws.clear();
+    for (const Chunk &chunk : m_chunks)
+        if (!chunk.water.empty() && view.sees(chunk.lo, chunk.hi))
+            for (const Range &range : chunk.water)
+                m_draws.push_back({range.texture, range.first, range.count});
+    std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
+        return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
+    });
+    if (m_draws.empty())
+        return 0;
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &m_vertexBuffer, &offset);
+    vkCmdBindIndexBuffer(commands, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    for (const Draw &draw : m_draws)
+        vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first, 0);
+    return static_cast<int>(m_draws.size());
 }
 
 void VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline,
@@ -607,6 +654,7 @@ void VulkanTerrain::stop()
         destroyImage(m_device, texture.image);
     }
     m_textures.clear();
+    m_repeats.clear();
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;

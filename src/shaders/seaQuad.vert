@@ -2,19 +2,6 @@
 // Made by SeaGlsl::port() (src/SeaGlsl.cpp) from OpenGL's GLSL for
 // PostEffects: do not edit. Change the GLSL there, then run
 // SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
-layout(set = 0, binding = 0, std140) uniform SeaData
-{
-    mat4 uInvViewProj;
-    vec3 uSunDir;
-    vec3 uMoonDir;
-    vec3 uSunColor;
-    vec3 uZenith;
-    vec3 uHorizon;
-    float uDay;
-    float uDusk;
-    float uTime;
-    float uOvercast;
-};
 layout(location = 0) in vec4 glVertex;
 layout(location = 0) out vec2 vUv;
 

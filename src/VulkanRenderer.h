@@ -188,6 +188,18 @@ class VulkanRenderer
     // What the card can do with images of this format (optimal tiling):
     // VK_FORMAT_FEATURE_* bits.
     VkFormatFeatureFlags formatFeatures(VkFormat format) const;
+    // The queue runs compute shaders too (vkCmdDispatch), as nearly every
+    // card's that draws does (step 8b: the wave equation's grid).
+    bool queueComputes() const
+    {
+        return m_queueComputes;
+    }
+    // Points wider than a pixel are on (VkPhysicalDeviceFeatures::
+    // largePoints). Without it a shader may only write a gl_PointSize of 1.
+    bool largePoints() const
+    {
+        return m_largePoints;
+    }
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
     // Records commands with `fill`, submits them and waits until the card
@@ -261,6 +273,8 @@ class VulkanRenderer
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;
     VkPhysicalDevice m_gpu = VK_NULL_HANDLE;
     uint32_t m_queueFamily = 0;
+    bool m_queueComputes = false;
+    bool m_largePoints = false;
     VkDevice m_device = VK_NULL_HANDLE;
     VkQueue m_queue = VK_NULL_HANDLE;
 

@@ -52,6 +52,19 @@ void snapCentre(bool fine, float &x, float &z);
 // then the skirts, in the order OpenGL draws them.
 std::vector<float> surfaceQuads(float waterLevel);
 
+// The finer mesh round (0, 0), x, y, z and the cell's width (OpenGL's
+// texture coordinate s: the shader reads the waves no finer than a cell)
+// a vertex: kFineCells rows (OpenGL's GL_TRIANGLE_STRIPs, each of
+// rowVertices), then the skirts' four quads (4 corners each).
+struct FineSurface
+{
+    std::vector<float> vertices;
+    int rows = 0;
+    int rowVertices = 0;
+    int quads = 0;
+};
+FineSurface fineSurface(float waterLevel);
+
 // The coast's distance field: kCoastSize x kCoastSize texels over
 // kCoastSpan x kCoastSpan units round (0, 0), RGBA, row by row from -z:
 // red how far offshore (WorldShape::inland, negative on land), green how
@@ -75,4 +88,84 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
 // and how deep the colours (a little deeper under water).
 float exposure(const SkyState &sky, bool underwater);
 float vibrance(bool underwater);
+
+// ---------------------------------------------------------------------
+// Under the water (step 8d)
+// ---------------------------------------------------------------------
+
+// The shaft map: waterShaftField() at eight depths over a square round the
+// camera, shifted towards where the sun rays it sees came through the
+// surface, moved in whole texels so the beams do not crawl as the camera
+// moves. Two pictures of kShaftTexels a side, four depths each.
+constexpr int kShaftTexels = 512;
+constexpr float kShaftMapSize = 400.0f; // world units a side
+struct ShaftMap
+{
+    float centre[2] = {0.0f, 0.0f}; // x, z
+    float nearDepths[4] = {2.0f, 6.0f, 11.0f, 17.0f};
+    float farDepths[4] = {24.0f, 32.0f, 42.0f, 55.0f};
+};
+ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel);
+// The light shafts' depth-aware blur: how far apart its taps are, in the
+// half size picture's texels.
+constexpr float kShaftBlurRadius = 0.95f;
+
+// The specks of sea snow drifting round the camera: a random seed (x, y, z,
+// each 0..1) for each, kSpecks of them. The vertex shader places them.
+constexpr int kSpecks = 1400;
+std::vector<float> specks();
+// The bubbles rising from each source (x, y, z, three floats a source):
+// kBubblesPerSource a source, each the source and a random seed (x, y, z,
+// w), as OpenGL's glVertex4f.
+constexpr int kBubblesPerSource = 16;
+std::vector<float> bubbles(const std::vector<float> &sources);
+// Their colours by the light of day (SkyState::day): the specks faint, the
+// bubbles brighter and bluer.
+void particleColours(float day, float specks[3], float bubbles[3]);
+// How many pixels a point one unit wide and one unit away covers: the
+// projection's [5] (cot(fovy / 2)) times half the picture's height.
+float pointScale(const float projection[16], int height);
+
+// ---------------------------------------------------------------------
+// Bloom, god rays and the night's glow under the sea (step 9a)
+// ---------------------------------------------------------------------
+
+// The pictures' sizes from the window's (at least 2 a side): the bloom's
+// two and the god rays' at half, the glow's two at a quarter (rounded up).
+inline int halfSize(int size)
+{
+    return size / 2;
+}
+inline int quarterSize(int size)
+{
+    return (size + 3) / 4;
+}
+// The bloom: the bright part blurred three times, each wider (in the half
+// size picture's texels), for a soft, wide halo round the sun, the water's
+// glints and the lamps at night.
+constexpr int kBloomBlurs = 3;
+constexpr float kBloomRadii[kBloomBlurs] = {1.0f, 2.4f, 4.8f};
+// The night's glow under the sea: its quarter size copy blurred twice.
+constexpr int kMurkBlurs = 2;
+constexpr float kMurkRadii[kMurkBlurs] = {1.5f, 3.0f};
+// Whether the sea reads the glow (so it is worth making): above the sea
+// once the dusk has faded.
+bool murkWanted(const SkyState &sky, bool underwater);
+// The world height of a point in the camera's view space: the inverse view
+// matrix's second row (view: OpenGL's, column major).
+void worldHeightRow(const float view[16], float row[4]);
+
+// The god rays: whether they are drawn (the sun up, in front of the camera
+// and near enough the picture, the camera above the water), where the sun
+// is in the picture (0..1, OpenGL's rows: v up) and their colour (the
+// light's, fading as the sun leaves the picture; none when not drawn).
+struct GodRays
+{
+    bool drawn = false;
+    float sunUv[2] = {0.0f, 0.0f};
+    float colour[3] = {0.0f, 0.0f, 0.0f};
+    float aspect = 1.0f; // the picture's width over its height
+};
+GodRays godRays(const SkyState &sky, const float projection[16], const float view[16],
+                bool underwater, int width, int height);
 } // namespace SeaPlan
