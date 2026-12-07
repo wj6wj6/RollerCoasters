@@ -452,6 +452,11 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // 0.45 every line came out equally bright and equally wide. Wider where
     // the waves overhead focus less: there the bands are broad and soft.)
     float soft = mix(0.08, 0.2, smoothstep(4.0, 40.0, down)) * mix(1.6, 0.7, focus) + soften;
+    // The same light, as if seen through frosted glass: softened over a
+    // stretch several times wider, so it shows how much light gathers round
+    // a point, not only at it (most where two bands cross, J squeezed both
+    // ways). It sets how strongly each band shows, below.
+    float wide = soft * 6.0 + 0.4;
     // J's two stretches are 1 + l * (the curvature's two principal values)
     float mid = 0.5 * (h.x + h.y);
     float apart = sqrt(0.25 * (h.x - h.y) * (h.x - h.y) + h.z * h.z);
@@ -468,16 +473,28 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
         // (one softened 1 / |det J| for both axes, as before, gave a
         // crossing no more light than a line: an even net of equal threads,
         // like cracks in dry mud)
-        rgb[i] = (1.0 + soft) * (1.0 + soft) / ((a1 + soft) * (a2 + soft));
+        float core = (1.0 + soft) * (1.0 + soft) / ((a1 + soft) * (a2 + soft));
+        float halo = (1.0 + wide) * (1.0 + wide) / ((a1 + wide) * (a2 + wide));
+        // Only the light a band gathers above the even sand is scaled, by how
+        // much light gathers round it: more towards the crossings, so a band
+        // swells and brightens into each knot and thins out between them;
+        // the faint bands that only nearly focus fade to thin threads. The
+        // cells are left as they were. (with every band scaled alike every
+        // band came out as wide and as white as the next, the crossings no
+        // brighter: a net of even white seams, like the joints between
+        // paving stones, worst close up at noon)
+        rgb[i] = core + max(core - 1.0, 0.0) * (pow(halo / 1.75, 2.5) - 1.0);
     }
     // A soft dark floor with a few bright bands on it: the faint ripples
     // under a quarter of the light are cut, so the cells are darker and
     // only the bands that come near a focus show, the brighter ones wider
     // (a band fades out further from its middle, the brighter it is), the
-    // mean kept at about 1 (the 0.75). The crossings are brightest, and
-    // roll off early instead of clipping: soft glints, not white sparks.
+    // mean kept at about 1 (the 0.75). The bands roll off early instead of
+    // clipping: soft glints, not white sparks. Only the knots rise on past
+    // it, slowly (the 0.03): with the roll-off alone every crossing stopped
+    // at the brightness of a plain band.
     rgb = pow(max(rgb - 0.25, 0.0), vec3(1.2)) / 0.75;
-    rgb = rgb / (1.0 + rgb * 0.35) * 1.35;
+    rgb = rgb * (1.35 / (1.0 + rgb * 0.35) + 0.03);
     float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
                      (1.0 - smoothstep(0.6, 1.4, soften)) *
                      // quieter farther off, under half by about 150 blocks:
