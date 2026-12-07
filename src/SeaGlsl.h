@@ -60,6 +60,18 @@ extern const char *const kUnderwaterFragment;
 extern const char *const kParticleVertex;
 extern const char *const kParticleFragment;
 
+// Bloom, god rays and the night's glow under the sea (step 9a): the bright
+// part of the scene at half size (soft knee over 1.08), a nine tap blur
+// along uStep (each blur two passes: across, then down), a quarter size
+// copy of what lies under the sea (by its depth) for the glow the sea shows
+// at night (uMurk), and the god rays marched from each pixel towards the
+// sun through the depth (open sky adds light, anything in between a dark
+// streak). The last pass (kCompositeFragment) adds the bloom and the rays.
+extern const char *const kBrightFragment;
+extern const char *const kBlurFragment;
+extern const char *const kMurkFragment;
+extern const char *const kRaysFragment;
+
 // ---------------------------------------------------------------------
 // The Vulkan versions (step 8a)
 // ---------------------------------------------------------------------
@@ -68,7 +80,8 @@ extern const char *const kParticleFragment;
 // pass (in Vulkan it draws into the window, whose y runs down: its vertex
 // shader turns the quad over, so the picture is the right way up); under
 // the water (step 8d) the shaft map, the shafts, their blur, the fog and
-// the specks and bubbles. Every full screen pass but the last has the same
+// the specks and bubbles; the bloom's bright part and blur, the night
+// glow's copy and the god rays (step 9a). Every full screen pass but the last has the same
 // vertex shader (seaQuad.vert): a stage declares only the uniforms and
 // samplers it names.
 enum class Program
@@ -81,7 +94,12 @@ enum class Program
     Shafts,
     ShaftBlur,
     Underwater,
-    Particles
+    Particles,
+    // step 9a, after the scene: full screen passes
+    Bright,
+    Blur,
+    Murk,
+    Rays
 };
 
 // A uniform, as it lies in the block: its GLSL type, name, how many (1

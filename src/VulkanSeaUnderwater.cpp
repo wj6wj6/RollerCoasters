@@ -231,7 +231,7 @@ void VulkanSea::recordParticles(VkCommandBuffer commands, int frame)
 }
 
 void VulkanSea::quadPass(VkCommandBuffer commands, int frame, Program &program, int copy,
-                         Picture &target)
+                         Picture &target, int &passes)
 {
     // what was there is not kept (UNDEFINED), but last read (this frame's
     // earlier pass, or last frame's) must end first
@@ -275,7 +275,7 @@ void VulkanSea::quadPass(VkCommandBuffer commands, int frame, Program &program, 
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    ++m_underwaterPasses;
+    ++passes;
 }
 
 // After the sea: steps 2 to 6 above. The scene's colour is left to be
@@ -283,11 +283,11 @@ void VulkanSea::quadPass(VkCommandBuffer commands, int frame, Program &program, 
 void VulkanSea::drawUnderwater(VkCommandBuffer commands, int frame)
 {
     copyScene(commands);
-    quadPass(commands, frame, m_shaftMap, 0, m_shaftNear);
-    quadPass(commands, frame, m_shaftMap, 1, m_shaftFar);
-    quadPass(commands, frame, m_shafts, 0, m_rays);
-    quadPass(commands, frame, m_shaftBlur, 0, m_raysAcross);
-    quadPass(commands, frame, m_shaftBlur, 1, m_rays);
+    quadPass(commands, frame, m_shaftMap, 0, m_shaftNear, m_underwaterPasses);
+    quadPass(commands, frame, m_shaftMap, 1, m_shaftFar, m_underwaterPasses);
+    quadPass(commands, frame, m_shafts, 0, m_rays, m_underwaterPasses);
+    quadPass(commands, frame, m_shaftBlur, 0, m_raysAcross, m_underwaterPasses);
+    quadPass(commands, frame, m_shaftBlur, 1, m_rays, m_underwaterPasses);
 
     // the fog, over the scene (all of it: it reads the copy)
     VkRenderingAttachmentInfo colour{};

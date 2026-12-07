@@ -34,12 +34,16 @@ namespace
 // sea's and the last pass's are in SeaGlsl.cpp, which Vulkan's are made
 // from (step 8 of the move to Vulkan).
 // ---------------------------------------------------------------------
+using SeaGlsl::kBlurFragment;
+using SeaGlsl::kBrightFragment;
 using SeaGlsl::kCoastWaveGlsl;
 using SeaGlsl::kCompositeFragment;
+using SeaGlsl::kMurkFragment;
 using SeaGlsl::kNoise;
 using SeaGlsl::kParticleFragment;
 using SeaGlsl::kParticleVertex;
 using SeaGlsl::kQuadVertex;
+using SeaGlsl::kRaysFragment;
 using SeaGlsl::kShaftBlurFragment;
 using SeaGlsl::kShaftMapFragment;
 using SeaGlsl::kShaftsFragment;
@@ -256,126 +260,6 @@ void main()
 }
 )GLSL";
 
-const char *kBrightFragment = R"GLSL(
-varying vec2 vUv;
-uniform sampler2D uScene;
-uniform vec2 uTexel;
-void main()
-{
-    vec3 c = texture2D(uScene, vUv + vec2(-0.5, -0.5) * uTexel).rgb +
-             texture2D(uScene, vUv + vec2(0.5, -0.5) * uTexel).rgb +
-             texture2D(uScene, vUv + vec2(-0.5, 0.5) * uTexel).rgb +
-             texture2D(uScene, vUv + vec2(0.5, 0.5) * uTexel).rgb;
-    c = min(c * 0.25, vec3(40.0));
-    // Soft quadratic knee from 0.90 up to the threshold of 1.08, so white sea
-    // foam (< 0.85) never blooms while the sun, water glints and lanterns
-    // bloom smoothly.
-    float l = max(c.r, max(c.g, c.b));
-    float threshold = 1.08;
-    float knee = 0.18;
-    float soft = clamp(l - threshold + knee, 0.0, 2.0 * knee);
-    float contrib = max(l - threshold, soft * soft / (4.0 * knee + 0.0001));
-    gl_FragColor = vec4(c * (contrib / max(l, 0.0001)), 1.0);
-}
-)GLSL";
-
-const char *kBlurFragment = R"GLSL(
-varying vec2 vUv;
-uniform sampler2D uSrc;
-uniform vec2 uStep;
-void main()
-{
-    vec3 c = texture2D(uSrc, vUv).rgb * 0.227027;
-    c += (texture2D(uSrc, vUv + uStep).rgb + texture2D(uSrc, vUv - uStep).rgb) * 0.1945946;
-    c += (texture2D(uSrc, vUv + uStep * 2.0).rgb + texture2D(uSrc, vUv - uStep * 2.0).rgb) * 0.1216216;
-    c += (texture2D(uSrc, vUv + uStep * 3.0).rgb + texture2D(uSrc, vUv - uStep * 3.0).rgb) * 0.054054;
-    c += (texture2D(uSrc, vUv + uStep * 4.0).rgb + texture2D(uSrc, vUv - uStep * 4.0).rgb) * 0.016216;
-    gl_FragColor = vec4(c, 1.0);
-}
-)GLSL";
-
-// The view under the sea, a quarter of its size, for the glow that spreads
-// in the water at night (uMurk): only what lies under the surface, so the
-// lights over it (the trestles' lanterns, the train) do not spread onto the
-// water round them. Each of the sixteen pixels a texel covers is read at its
-// centre and kept or dropped by its own depth (reading the colour between
-// pixels mixed in a lit pixel over the water that the depth test never saw).
-const char *kMurkFragment = R"GLSL(
-varying vec2 vUv;
-uniform sampler2D uSrc;
-uniform sampler2D uDepth;
-uniform mat4 uInvProj;
-uniform vec4 uWorldY; // the inverse view's second row: the world height of a view point
-uniform float uWaterLevel;
-uniform vec2 uTexel; // one pixel of the full-size view
-void main()
-{
-    // (the texel's centre sits two pixels in from its block's corner, on a
-    // whole number the rounding of 1/width could push either way; half a
-    // pixel less floors to the block's corner, and never below 0 when the
-    // width is not a multiple of 4)
-    vec2 corner = floor(vUv / uTexel - 1.5);
-    vec3 c = vec3(0.0);
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j) {
-            vec2 uv = (corner + vec2(float(i), float(j)) + 0.5) * uTexel;
-            vec4 p = uInvProj * vec4(vec3(uv, texture2D(uDepth, uv).r) * 2.0 - 1.0, 1.0);
-            float y = dot(uWorldY, vec4(p.xyz / p.w, 1.0));
-            c += texture2D(uSrc, uv).rgb * step(y, uWaterLevel);
-        }
-    gl_FragColor = vec4(c / 16.0, 1.0);
-}
-)GLSL";
-
-// Marches from each pixel towards the sun and collects the open sky it
-// passes: anything in between (trees, the train) leaves a dark streak.
-const char *kRaysFragment = R"GLSL(
-varying vec2 vUv;
-uniform sampler2D uDepth;
-uniform sampler2D uScene;
-uniform vec2 uSunUV;
-uniform float uAspect;
-void main()
-{
-    const int steps = 48;
-    vec2 delta = (uSunUV - vUv) / float(steps);
-    // (each pixel starts a little way along with IGN jitter, so shafts are soft)
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    vec2 uv = vUv + delta * jitter;
-    float light = 0.0;
-    float decay = 1.0;
-    for (int i = 0; i < steps; ++i) {
-        uv += delta;
-        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-            float sky = texture2D(uDepth, uv).r >= 0.99999 ? 1.0 : 0.0;
-            vec3 s = texture2D(uScene, uv).rgb;
-            float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
-            vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
-            // (sky well away from the sun counts too: every gap in a
-            // canopy then sends its own soft shaft, not only the one the
-            // sun shows through)
-            light += sky * lum * exp(-dot(d, d) * 3.0) * decay;
-        }
-        decay *= 0.975; // (long enough for shafts through the trees to reach the ground)
-    }
-    // How open the sky round the sun is: shafts show where something hides
-    // part of it (leaves, a ridge); with the sun in plain view over the sea
-    // the whole bright sky round it summed into one milky veil over
-    // everything looking towards a low sun.
-    // (six round each of two rings, the outer turned half a step; the
-    // step was a third of a turn, which took three points twice over)
-    float open = 0.0;
-    for (int k = 0; k < 12; ++k) {
-        float a = float(k) * 1.0471976 + (k < 6 ? 0.0 : 0.5235988);
-        float r = k < 6 ? 0.035 : 0.09;
-        vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
-        open += texture2D(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;
-    }
-    light *= mix(1.0, 0.25, smoothstep(0.55, 0.95, open / 12.0));
-    gl_FragColor = vec4(vec3(light / float(steps)), 1.0);
-}
-)GLSL";
-
 GLuint compile(GLenum type, const char *const *parts, int count, const char *name)
 {
     GLuint shader = glCreateShader(type);
@@ -467,13 +351,6 @@ void unbindTextures(int count)
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + i));
         glBindTexture(GL_TEXTURE_2D, 0);
     }
-}
-
-float smooth01(float e0, float e1, float x)
-{
-    float t = (x - e0) / (e1 - e0);
-    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    return t * t * (3.0f - 2.0f * t);
 }
 
 // The texture units the surface's height maps and wave grid are bound to.
@@ -889,11 +766,14 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_scene, width, height, true, false);
         createTarget(m_copy, width, height, true, false);
         createTarget(m_reflection, width / 2, height / 2, true, true);
-        createTarget(m_halfA, width / 2, height / 2, false, false);
-        createTarget(m_halfB, width / 2, height / 2, false, false);
-        createTarget(m_rays, width / 2, height / 2, false, false);
-        createTarget(m_murk, (width + 3) / 4, (height + 3) / 4, false, false);
-        createTarget(m_murkTmp, (width + 3) / 4, (height + 3) / 4, false, false);
+        const int halfWidth = SeaPlan::halfSize(width), halfHeight = SeaPlan::halfSize(height);
+        const int quarterWidth = SeaPlan::quarterSize(width);
+        const int quarterHeight = SeaPlan::quarterSize(height);
+        createTarget(m_halfA, halfWidth, halfHeight, false, false);
+        createTarget(m_halfB, halfWidth, halfHeight, false, false);
+        createTarget(m_rays, halfWidth, halfHeight, false, false);
+        createTarget(m_murk, quarterWidth, quarterHeight, false, false);
+        createTarget(m_murkTmp, quarterWidth, quarterHeight, false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
     }
 }
@@ -1116,9 +996,8 @@ void PostEffects::copyScene(bool murk)
     // there (uMurk; nothing reads it by day, under water or on the ponds)
     if (murk)
     {
-        float invView[16];
-        if (!invert(m_view, invView))
-            identity(invView);
+        float worldY[4];
+        SeaPlan::worldHeightRow(m_view, worldY);
         glUseProgram(m_murkProgram);
         bindTarget(m_murk);
         bindTexture(0, m_copy.color);
@@ -1126,14 +1005,14 @@ void PostEffects::copyScene(bool murk)
         glUniform1i(m_murkLoc.src, 0);
         glUniform1i(m_murkLoc.depth, 1);
         glUniformMatrix4fv(m_murkLoc.invProj, 1, GL_FALSE, m_invProj);
-        glUniform4f(m_murkLoc.worldY, invView[1], invView[5], invView[9], invView[13]);
+        glUniform4fv(m_murkLoc.worldY, 1, worldY);
         glUniform1f(m_murkLoc.waterLevel, waterLevel);
         glUniform2f(m_murkLoc.texel, 1.0f / static_cast<float>(m_width),
                     1.0f / static_cast<float>(m_height));
         fullscreenQuad();
         bindTexture(1, 0);
-        blur(m_murk, m_murkTmp, 1.5f);
-        blur(m_murk, m_murkTmp, 3.0f);
+        for (float radius : SeaPlan::kMurkRadii)
+            blur(m_murk, m_murkTmp, radius);
     }
     bindTarget(m_scene);
 }
@@ -1211,7 +1090,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     m_surface.simulate(time, cx, cz);
     // (the night glow's copy only when the shader will read it: above the
     // sea once the dusk has faded)
-    copyScene(!underwater && lighting.sky().night > 0.0f);
+    copyScene(SeaPlan::murkWanted(lighting.sky(), underwater));
     SeaPlan::snapCentre(fine, cx, cz);
 
     useWaterProgram(lighting, time, orthographic, underwater, rain, 0);
@@ -1490,7 +1369,7 @@ void PostEffects::bilateralBlur(Target &src, Target &tmp, unsigned int depthTex,
 
 void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
 {
-    float rayColor[3] = {0.0f, 0.0f, 0.0f};
+    SeaPlan::GodRays rays; // (none: no colour)
 
     if (bloom)
     {
@@ -1503,42 +1382,22 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
         glUniform2f(m_brightLoc.texel, 1.0f / static_cast<float>(m_width),
                     1.0f / static_cast<float>(m_height));
         fullscreenQuad();
-        blur(m_halfA, m_halfB, 1.0f);
-        blur(m_halfA, m_halfB, 2.4f);
-        blur(m_halfA, m_halfB, 4.8f);
+        for (float radius : SeaPlan::kBloomRadii)
+            blur(m_halfA, m_halfB, radius);
 
         // God rays: only when the sun is up and in front of the camera.
-        float viewProj[16];
-        multiply(m_proj, m_view, viewProj);
-        const float d[4] = {sky.sunDir[0], sky.sunDir[1], sky.sunDir[2], 0.0f};
-        float clip[4];
-        for (int r = 0; r < 4; ++r)
-            clip[r] = viewProj[r] * d[0] + viewProj[4 + r] * d[1] + viewProj[8 + r] * d[2] +
-                      viewProj[12 + r] * d[3];
-        if (clip[3] > 0.0f && sky.sunUp && !underwater)
+        rays = SeaPlan::godRays(sky, m_proj, m_view, underwater, m_width, m_height);
+        if (rays.drawn)
         {
-            const float u = clip[0] / clip[3] * 0.5f + 0.5f;
-            const float v = clip[1] / clip[3] * 0.5f + 0.5f;
-            const float off = fmaxf(fabsf(u - 0.5f), fabsf(v - 0.5f));
-            const float visible = 1.0f - smooth01(0.6f, 1.2f, off);
-            if (visible > 0.0f)
-            {
-                bindTarget(m_rays);
-                glUseProgram(m_raysProgram);
-                bindTexture(0, m_scene.depth);
-                bindTexture(1, m_scene.color);
-                glUniform1i(m_raysLoc.depth, 0);
-                glUniform1i(m_raysLoc.scene, 1);
-                glUniform2f(m_raysLoc.sunUV, u, v);
-                glUniform1f(m_raysLoc.aspect,
-                            static_cast<float>(m_width) / static_cast<float>(m_height));
-                fullscreenQuad();
-                // (soft shafts through the trees by day too, not only at
-                // dusk, as in the user's reference pictures)
-                const float strength = 0.85f * visible * (0.65f + 0.5f * sky.dusk);
-                for (int i = 0; i < 3; ++i)
-                    rayColor[i] = sky.lightColor[i] * strength;
-            }
+            bindTarget(m_rays);
+            glUseProgram(m_raysProgram);
+            bindTexture(0, m_scene.depth);
+            bindTexture(1, m_scene.color);
+            glUniform1i(m_raysLoc.depth, 0);
+            glUniform1i(m_raysLoc.scene, 1);
+            glUniform2fv(m_raysLoc.sunUV, 1, rays.sunUv);
+            glUniform1f(m_raysLoc.aspect, rays.aspect);
+            fullscreenQuad();
         }
     }
 
@@ -1552,7 +1411,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform1i(m_compositeLoc.bloom, 1);
     glUniform1i(m_compositeLoc.rays, 2);
     glUniform1i(m_compositeLoc.bloomOn, bloom ? 1 : 0);
-    glUniform3fv(m_compositeLoc.rayColor, 1, rayColor);
+    glUniform3fv(m_compositeLoc.rayColor, 1, rays.colour);
     glUniform1f(m_compositeLoc.exposure, SeaPlan::exposure(sky, underwater));
     glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(underwater));
     glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);

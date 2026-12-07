@@ -7,13 +7,13 @@
 //   2. Vulkan (VulkanSun's shadow maps, then VulkanSea: VulkanTerrain and VulkanRide drawn
 //      mirrored and as they are into its HDR pictures, the sea over them, the last pass into
 //      the window, read back with VulkanRenderer::captureNext),
-// with what step 8a leaves for later (bloom, SSAO) off in both, and the two are compared pixel by
-// pixel. Step 8b added the wave modes; step 8c the sea floor (OceanWorld::draw, and in Vulkan a
+// with SSAO (step 9b) off in both, and the two are compared pixel by pixel. Step 8b added the wave modes; step 8c the sea floor (OceanWorld::draw, and in Vulkan a
 // second VulkanTerrain with OceanWorld::takePacked's chunks) and the sea life (VulkanSeaLife),
 // with a fifth shot looking down through the water at a school of fish; step 8d a sixth under
 // the water; step 8e a pond on the island (made here: the flat island has no water), drawn by
 // OpenGL's drawSurfaceWater and by VulkanTerrain's recordLandWater, in a seventh shot close up
-// (and far off in the first four).
+// (and far off in the first four); step 9a the bloom and the god rays (on in every shot, as
+// Lighting > Bloom is by default) and the night's glow under the sea, in an eighth shot at 22:00.
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
 // OpenGL's GLSL today, and that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
@@ -85,12 +85,12 @@ struct Shot
     int camera;
     float rain = 0.0f; // LightingFrame::rain (step 8e: the pond's shot, in the rain)
 };
-const int kShots = 7;
+const int kShots = 8;
 const Shot kShotList[kShots] = {
-    {9.0f, WaveModel::Gerstner, 0},       {17.0f, WaveModel::Gerstner, 0},
-    {9.0f, WaveModel::HeightMap, 0},      {9.0f, WaveModel::Equation, 0},
-    {11.0f, WaveModel::Gerstner, 1},      {11.0f, WaveModel::Gerstner, 2},
-    {15.0f, WaveModel::Gerstner, 3, 1.0f}};
+    {9.0f, WaveModel::Gerstner, 0},        {17.0f, WaveModel::Gerstner, 0},
+    {9.0f, WaveModel::HeightMap, 0},       {9.0f, WaveModel::Equation, 0},
+    {11.0f, WaveModel::Gerstner, 1},       {11.0f, WaveModel::Gerstner, 2},
+    {15.0f, WaveModel::Gerstner, 3, 1.0f}, {22.0f, WaveModel::Gerstner, 1}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -378,7 +378,7 @@ class Scene : public SceneCallbacks
     TrackRenderer &m_rails;
 };
 
-// OpenGL: TrainView's Lighting and Water on, bloom and SSAO off.
+// OpenGL: TrainView's Lighting, Water and Bloom on, SSAO off.
 // Which maker's card (or which software renderer) a renderer's name is,
 // so a run can tell when OpenGL and Vulkan drew on two different cards (a
 // laptop with two, where each API picks its own).
@@ -465,7 +465,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         }
         EffectToggles toggles;
         toggles.water = true;
-        toggles.bloom = false;
+        toggles.bloom = true; // (step 9a)
         toggles.ssao = false;
         Scene scene(track, arena, allSolids, allPlants, allWaters, ocean, rails);
         for (int shot = 0; shot < kShots && ok; ++shot)
@@ -519,13 +519,18 @@ struct VulkanRun
     // the specks and bubbles drawn
     int underwaterPasses = 0, particles = 0;
     int seaQuads = 0;
-    int landWaterDraws = 0;   // step 8e: the pond's, the last shot (camera 3)
+    int landWaterDraws = 0;   // step 8e: the pond's shot's (camera 3)
     std::string uniformError; // VulkanSea::uniformError()
     std::string wavesError;   // VulkanWaves::error()
     int steps = 0;            // the wave equation's steps
     std::vector<float> grid;  // its heights after the run
     int boxes = 0;            // the sea life's boxes, the shot under the water
-    std::string lifeError;    // VulkanSeaLife::error()
+    // step 9a, in each shot: the bloom's passes, the god rays, the night glow's passes
+    int bloomPasses[kShots] = {}, murkPasses[kShots] = {};
+    bool godRays[kShots] = {};
+    int bloomOffPasses = -1; // ... and in a frame with Bloom off
+    bool bloomOffRays = true;
+    std::string lifeError; // VulkanSeaLife::error()
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -643,6 +648,11 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.steps = sea.waves().stepsTaken();
                     ok = sea.waves().readGrid(run.grid, error);
                 }
+                run.bloomPasses[shot] = sea.bloomPasses();
+                run.godRays[shot] = sea.godRaysDrawn();
+                run.murkPasses[shot] = sea.murkPasses();
+                if (s.camera == 3) // the pond's shot
+                    run.landWaterDraws = sea.landWaterDraws();
                 if (s.camera == 2)
                 {
                     run.underwaterPasses = sea.underwaterPasses();
@@ -650,10 +660,30 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.boxes = life.boxesDrawn();
                 }
             }
+            // Bloom off (step 9a): one more frame of the 17:00 shot, no
+            // bloom passes and no god rays (the validation layer watches it)
+            if (ok)
+            {
+                sea.setBloom(false);
+                const Shot &s = kShotList[1];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain);
+                frame.waterLevel = level;
+                frame.hdr = true;
+                sun.set(frame, cam.eye);
+                sea.set(cam.projection, cam.view, level, frame.time);
+                ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(), {&sun, &sea});
+                run.bloomOffPasses = sea.bloomPasses();
+                run.bloomOffRays = sea.godRaysDrawn();
+                sea.setBloom(true);
+            }
             run.sceneDraws = sea.sceneDraws();
             run.lifeError = life.error();
             run.seaQuads = sea.seaQuads();
-            run.landWaterDraws = sea.landWaterDraws();
             run.uniformError = sea.uniformError();
         }
         sea.stop();
@@ -688,10 +718,12 @@ void checkShaders(bool write)
     // made-over vertex shader must be that file, or it needs its own
     const std::string quad = readFile("src/shaders/seaQuad.vert");
     bool shared = !quad.empty();
-    for (SeaGlsl::Program program : {SeaGlsl::Program::ShaftMap, SeaGlsl::Program::Shafts,
-                                     SeaGlsl::Program::ShaftBlur, SeaGlsl::Program::Underwater})
+    for (SeaGlsl::Program program :
+         {SeaGlsl::Program::ShaftMap, SeaGlsl::Program::Shafts, SeaGlsl::Program::ShaftBlur,
+          SeaGlsl::Program::Underwater, SeaGlsl::Program::Bright, SeaGlsl::Program::Blur,
+          SeaGlsl::Program::Murk, SeaGlsl::Program::Rays})
         shared = shared && SeaGlsl::port(program).vertex == quad;
-    expect(shared, "the shaft map's, shafts', blur's and fog's vertex shader is seaQuad.vert");
+    expect(shared, "every full screen pass after the scene draws with seaQuad.vert");
 }
 
 // sun.frag carries UnderwaterOptics.h's GLSL as it is (the caustics), its
@@ -724,12 +756,13 @@ void checkLayout()
     };
     const Rule rules[] = {{"float", 4, 4},  {"int", 4, 4},    {"bool", 4, 4},  {"vec2", 8, 8},
                           {"vec3", 16, 12}, {"vec4", 16, 16}, {"mat4", 16, 64}};
-    const SeaGlsl::Program programs[] = {SeaGlsl::Program::Sky,        SeaGlsl::Program::Water,
-                                         SeaGlsl::Program::Tonemap,    SeaGlsl::Program::ShaftMap,
-                                         SeaGlsl::Program::Shafts,     SeaGlsl::Program::ShaftBlur,
-                                         SeaGlsl::Program::Underwater, SeaGlsl::Program::Particles};
+    const SeaGlsl::Program programs[] = {
+        SeaGlsl::Program::Sky,        SeaGlsl::Program::Water,     SeaGlsl::Program::Tonemap,
+        SeaGlsl::Program::ShaftMap,   SeaGlsl::Program::Shafts,    SeaGlsl::Program::ShaftBlur,
+        SeaGlsl::Program::Underwater, SeaGlsl::Program::Particles, SeaGlsl::Program::Bright,
+        SeaGlsl::Program::Blur,       SeaGlsl::Program::Murk,      SeaGlsl::Program::Rays};
     // the blocks' sizes as the shaders have them
-    const uint32_t sizes[] = {160, 832, 48, 32, 336, 80, 144, 176};
+    const uint32_t sizes[] = {160, 832, 48, 32, 336, 80, 144, 176, 16, 16, 96, 16};
     static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
                   "a size for each program");
     bool vec3ThenFloat = false, array = false;
@@ -978,6 +1011,21 @@ int main(int argc, char **argv)
                     run.particles);
         expect(run.underwaterPasses == 6 && run.particles > SeaPlan::kSpecks,
                "under the water, the six passes and the specks and bubbles were drawn");
+        // step 9a: the bloom in every shot (its bright part and three blurs
+        // of two passes); the god rays where the sun is in the picture (17:00
+        // looks towards it), never under the water; the night glow only at
+        // night above the sea (its copy and two blurs)
+        bool bloom = true;
+        for (int shot = 0; shot < kShots; ++shot)
+            bloom = bloom && run.bloomPasses[shot] == 1 + 2 * SeaPlan::kBloomBlurs;
+        expect(bloom, "the bloom's seven passes were drawn in every shot");
+        expect(run.godRays[1] && !run.godRays[5], "the god rays: towards the sun, not under water");
+        expect(run.bloomOffPasses == 0 && !run.bloomOffRays,
+               "with Bloom off, no bloom passes and no god rays");
+        std::printf("the night glow: %d passes at 22:00, %d at 9:00\n", run.murkPasses[7],
+                    run.murkPasses[0]);
+        expect(run.murkPasses[7] == 1 + 2 * SeaPlan::kMurkBlurs && run.murkPasses[0] == 0,
+               "the night glow was made at night only");
         if (!run.uniformError.empty())
             std::printf("uniform: %s\n", run.uniformError.c_str());
         expect(run.uniformError.empty(),

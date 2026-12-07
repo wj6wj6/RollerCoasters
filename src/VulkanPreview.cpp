@@ -98,6 +98,7 @@ struct Window
     WaveModel waves = WaveModel::Gerstner; // N: World > Waves
     bool stone = false;                    // B: a stone, next frame
     bool rain = false;                     // K: it rains (Settings::rain)
+    bool bloom = true;                     // O: Lighting > Bloom, with the god rays (step 9a)
     float rainNow = 0.0f;  // how hard: sets in over 2 seconds of the run's clock, as TrainView's
     float rainAt = -1.0f;  // ... the clock then (negative: not yet)
     WaterWaves::Stir stir; // the train's splash and the rain, into the wave equation
@@ -174,6 +175,9 @@ void onKey(GLFWwindow *glfwWindow, int key, int, int action, int)
         return;
     case GLFW_KEY_K:
         window.rain = !window.rain;
+        return;
+    case GLFW_KEY_O: // (B drops a stone)
+        window.bloom = !window.bloom;
         return;
     default:
         return;
@@ -285,6 +289,7 @@ void layOut(Window &window, int pixelWidth, int pixelHeight)
         window.stone = true;
         window.mouseX = window.mouseY = -1.0;
     }
+    gui.toggle({left, top + 6 * (h + gap), w, h}, "Bloom", window.bloom);
     // (bottom right, where the checks look for it)
     if (gui.button({right, top + 6 * (h + gap), w, h}, "Back to OpenGL"))
         window.escape = true;
@@ -734,6 +739,7 @@ Result run(const Settings &settings)
             window.ride.set(viewProjection, BlockMesh::basicLights(false));
             window.sun.setOn(window.sunLit);
             window.sea.setOn(window.water);
+            window.sea.setBloom(window.bloom);
             window.sea.setWaves(window.waves);
             const bool sea = window.sea.on(); // needs the sun
             if (sea && window.stone)
@@ -836,6 +842,9 @@ Result run(const Settings &settings)
             result.underwaterPasses = sea ? window.sea.underwaterPasses() : 0;
             result.particlesDrawn = sea ? window.sea.particlesDrawn() : 0;
             result.landWaterDraws = sea ? window.sea.landWaterDraws() : 0;
+            result.bloomPasses = sea ? window.sea.bloomPasses() : 0;
+            result.godRays = sea && window.sea.godRaysDrawn();
+            result.murkPasses = sea ? window.sea.murkPasses() : 0;
             result.drops = window.drops;
             result.seaFloorError =
                 !window.seaFloorError.empty() ? window.seaFloorError : window.life.error();
@@ -894,7 +903,7 @@ Result run(const Settings &settings)
                               "%s  waited: fence %.1f ms  acquire %.1f ms", gpu,
                               fenceSum * perFrame, acquireSum * perFrame);
                 std::snprintf(line[3], sizeof(line[3]),
-                              "%s  1-3 C G V T R L P W N B K, F1, Esc: OpenGL", info.gpu.c_str());
+                              "%s  1-3 C G V T R L P W N B K O, F1, Esc: OpenGL", info.gpu.c_str());
                 std::snprintf(line[4], sizeof(line[4]),
                               "island: %d of %d chunks, %d draws, %.0f MB of vertices",
                               window.terrain.chunksDrawn(), window.terrain.chunkCount(),
@@ -966,6 +975,17 @@ Result run(const Settings &settings)
                                     : !window.life.error().empty()   ? window.life.error()
                                     : !window.seaFloorStatus.empty() ? window.seaFloorStatus
                                                                      : std::string(floorLine));
+                }
+                // step 9a: the passes after the scene
+                if (sea)
+                {
+                    char postLine[128];
+                    std::snprintf(postLine, sizeof(postLine),
+                                  "after the scene: bloom %d passes%s, night glow %d (O: Bloom)",
+                                  window.sea.bloomPasses(),
+                                  window.sea.godRaysDrawn() ? " + god rays" : "",
+                                  window.sea.murkPasses());
+                    stats.push_back(postLine);
                 }
                 // step 8e: the water on land
                 if (sea)
