@@ -52,13 +52,17 @@ namespace
 {
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
-const int kShots = 2;
-const float kHours[kShots] = {9.0f, 22.0f};
-const float kSeconds = 3.0f; // the plants' sway and the riders' animation
+const int kShots = 3;
+const float kHours[kShots] = {9.0f, 22.0f, 9.0f};
+const int kViews[kShots] = {0, 0, 1}; // which camera below
+const float kSeconds = 3.0f;          // the plants' sway and the riders' animation
 // From the beach east of the jungle, over the trees: the track up on its
 // tallest trestles there, the train coming down it from the mountain.
 const float kTrainU = 44.0f;
-const float kEye[3] = {245.0f, 72.0f, 70.0f}, kLookAt[3] = {195.0f, 45.0f, 15.0f};
+// Step 10b: the second camera looks over the meadow north of the middle,
+// at the windmill, the animals grazing there and a balloon beyond.
+const float kEyes[2][3] = {{245.0f, 72.0f, 70.0f}, {-92.0f, 46.0f, -112.0f}};
+const float kLookAts[2][3] = {{195.0f, 45.0f, 15.0f}, {-118.0f, 10.0f, -140.0f}};
 int failures = 0;
 
 void expect(bool ok, const char *what)
@@ -86,15 +90,16 @@ struct Camera
     float projection[16], view[16], viewProjection[16];
 };
 
-Camera camera()
+Camera camera(int view)
 {
     Camera c;
-    const float at[3] = {kLookAt[0], kLookAt[1], kLookAt[2]};
+    const float *eye = kEyes[view];
+    const float at[3] = {kLookAts[view][0], kLookAts[view][1], kLookAts[view][2]};
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
     {
-        c.eye[k] = kEye[k];
-        c.look[k] = at[k] - kEye[k];
+        c.eye[k] = eye[k];
+        c.look[k] = at[k] - eye[k];
     }
     perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, c.projection);
     lookAt(c.eye, at, up, c.view);
@@ -201,9 +206,9 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
             error = "AdvancedLighting could not start (OpenGL 3.0)";
             ok = false;
         }
-        const Camera cam = camera();
         for (int shot = 0; shot < kShots && ok; ++shot)
         {
+            const Camera cam = camera(kViews[shot]);
             const LightingFrame frame = lightingFrame(track, cam, kHours[shot]);
             lighting.prepare(frame);
             for (int cascade = 0; cascade < lighting.shadowCascades(); ++cascade)
@@ -318,14 +323,14 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             std::vector<TrainModel::Part> parts;
             TrainModel::parts(track, kSpline, kSeconds, parts);
             ride.setTrain(parts);
-            const Camera cam = camera();
-            for (VulkanTerrain *t : {&terrain, &supports})
-                t->set(cam.viewProjection, BlockMesh::basicLights(false));
-            ride.set(cam.viewProjection, BlockMesh::basicLights(false));
             for (int shot = 0; shot <= kShots && ok; ++shot)
             {
                 const bool last = shot == kShots; // the morning without the trestles
                 const int hour = last ? 0 : shot;
+                const Camera cam = camera(kViews[hour]);
+                for (VulkanTerrain *t : {&terrain, &supports})
+                    t->set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
                 sun.setCasters(last ? std::vector<VulkanSun::Caster *>{&terrain, &ride}
                                     : std::vector<VulkanSun::Caster *>{&terrain, &supports, &ride});
                 sun.set(lightingFrame(track, cam, kHours[hour], !last), cam.eye);

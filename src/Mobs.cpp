@@ -12,6 +12,7 @@
 #endif
 #include <glad/glad.h>
 
+#include "MatrixMath.h"
 #include "Mobs.h"
 #include "PixelArt.h"
 
@@ -150,18 +151,41 @@ struct Corner
     float x, y, z, u, v;
 };
 
-void quad(float nx, float ny, float nz, const Corner (&c)[4], float rows)
+// Where the quads go: the batches, the box's own batch in them, and how
+// the animal stands in the world (step 10b: no OpenGL, the vertices in
+// world space as the matrix stack would have put them).
+struct Out
 {
-    glNormal3f(nx, ny, nz);
+    BlockMesh::Batches &batches;
+    int batch;
+    const float *model;
+    const float *colour;
+};
+
+void quad(float nx, float ny, float nz, const Corner (&c)[4], const Out &out)
+{
+    const float normal[3] = {nx, ny, nz};
+    std::vector<BlockMesh::Vertex> &batch = out.batches[static_cast<size_t>(out.batch)];
     for (const Corner &k : c)
     {
-        glTexCoord2f(k.u / 64.0f, k.v / rows);
-        glVertex3f(k.x, k.y, k.z);
+        BlockMesh::Vertex v;
+        const float p[3] = {k.x, k.y, k.z};
+        transformPoint(out.model, p, v.pos);
+        transformNormal(out.model, normal, v.normal);
+        // a square picture: 64 of the game's pixels across and down
+        v.uv[0] = k.u / 64.0f;
+        v.uv[1] = k.v / 64.0f;
+        for (int i = 0; i < 3; ++i)
+            v.color[i] = out.colour[i];
+        // no glow, no sway, no crystal light, all the sky's
+        v.extra[0] = v.extra[1] = v.extra[2] = 0.0f;
+        v.extra[3] = 1.0f;
+        batch.push_back(v);
     }
 }
 
 // A box's six faces, as the game cuts them from the picture (see Mobs.h).
-void drawBox(const Box &b, float rows)
+void boxQuads(const Box &b, const Out &out)
 {
     const float x0 = b.x0, y0 = b.y0, z0 = b.z0, x1 = b.x1, y1 = b.y1, z1 = b.z1;
     const float u = static_cast<float>(b.u), v = static_cast<float>(b.v);
@@ -177,37 +201,37 @@ void drawBox(const Box &b, float rows)
               {x1, y0, z1, a2, r2},
               {x1, y1, z1, a2, r1},
               {x0, y1, z1, a1, r1}},
-             rows); // front (the face)
+             out); // front (the face)
         quad(0, 0, -1,
              {{x1, y0, z0, a3, r2},
               {x0, y0, z0, a4, r2},
               {x0, y1, z0, a4, r1},
               {x1, y1, z0, a3, r1}},
-             rows);
+             out);
         quad(-1, 0, 0,
              {{x0, y0, z0, a0, r2},
               {x0, y0, z1, a1, r2},
               {x0, y1, z1, a1, r1},
               {x0, y1, z0, a0, r1}},
-             rows); // its right side
+             out); // its right side
         quad(1, 0, 0,
              {{x1, y0, z1, a2, r2},
               {x1, y0, z0, a3, r2},
               {x1, y1, z0, a3, r1},
               {x1, y1, z1, a2, r1}},
-             rows);
+             out);
         quad(0, 1, 0,
              {{x0, y1, z1, a1, r1},
               {x1, y1, z1, a2, r1},
               {x1, y1, z0, a2, r0},
               {x0, y1, z0, a1, r0}},
-             rows);
+             out);
         quad(0, -1, 0,
              {{x0, y0, z0, a2, r1},
               {x1, y0, z0, a2 + w, r1},
               {x1, y0, z1, a2 + w, r0},
               {x0, y0, z1, a2, r0}},
-             rows);
+             out);
         return;
     }
     // Tipped forward: the picture's front face is the belly and its back
@@ -215,25 +239,25 @@ void drawBox(const Box &b, float rows)
     // its top is the chest and its bottom the rump.
     quad(0, -1, 0,
          {{x0, y0, z0, a1, r2}, {x1, y0, z0, a2, r2}, {x1, y0, z1, a2, r1}, {x0, y0, z1, a1, r1}},
-         rows);
+         out);
     quad(0, 1, 0,
          {{x0, y1, z1, a4, r1}, {x1, y1, z1, a3, r1}, {x1, y1, z0, a3, r2}, {x0, y1, z0, a4, r2}},
-         rows);
+         out);
     quad(-1, 0, 0,
          {{x0, y0, z0, a1, r2}, {x0, y0, z1, a1, r1}, {x0, y1, z1, a0, r1}, {x0, y1, z0, a0, r2}},
-         rows);
+         out);
     quad(1, 0, 0,
          {{x1, y0, z1, a2, r1}, {x1, y0, z0, a2, r2}, {x1, y1, z0, a3, r2}, {x1, y1, z1, a3, r1}},
-         rows);
+         out);
     quad(0, 0, 1,
          {{x0, y0, z1, a1, r1}, {x1, y0, z1, a2, r1}, {x1, y1, z1, a2, r0}, {x0, y1, z1, a1, r0}},
-         rows);
+         out);
     quad(0, 0, -1,
          {{x1, y0, z0, a2, r1},
           {x0, y0, z0, a2 + w, r1},
           {x0, y1, z0, a2 + w, r0},
           {x1, y1, z0, a2, r0}},
-         rows);
+         out);
 }
 
 // Four legs, legW square and `tall` high, centred at x = +-spread and at
@@ -325,55 +349,61 @@ std::vector<Box> model(int kind)
     return out;
 }
 
+Picture square(Picture picture)
+{
+    if (picture.width > 0 && picture.height * 2 == picture.width)
+    {
+        picture.rgba.resize(static_cast<size_t>(picture.width) * picture.width * 4, 0);
+        picture.height = picture.width;
+    }
+    return picture;
+}
+
 void upload(Skins &skins, int skin, const Picture &picture)
 {
+    const Picture laid = square(picture);
     unsigned int &texture = skins.texture[skin];
     if (texture == 0)
         glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, picture.width, picture.height, 0, GL_RGBA,
-                 GL_UNSIGNED_BYTE, picture.rgba.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, laid.width, laid.height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 laid.rgba.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    // a picture 64 x 64 in the game's pixels has the layout in its upper half
-    skins.rows[skin] = picture.height * 64 / picture.width;
 }
 
-void draw(int kind, float stride, const Skins &skins, const float wool[3])
+void quads(int kind, float stride, const float wool[3], const float where[16], int firstSkin,
+           BlockMesh::Batches &out)
 {
     static const std::vector<Box> kModels[KIND_COUNT] = {model(SHEEP), model(PIG), model(COW)};
     const int idx = (kind >= 0 && kind < KIND_COUNT) ? kind : COW;
+    if (out.size() < static_cast<size_t>(firstSkin + SKIN_COUNT))
+        out.resize(static_cast<size_t>(firstSkin + SKIN_COUNT));
     // The legs swing about their tops in pairs, front left with back right.
     const float hip = kind == PIG ? 6.0f : 12.0f;
     const float swing = stride * 30.0f;
+    static const float kWhite[3] = {1.0f, 1.0f, 1.0f};
     for (const Box &b : kModels[idx])
     {
-        glBindTexture(GL_TEXTURE_2D, skins.texture[b.skin]);
-        if (b.skin == SHEEP_WOOL)
-            glColor3f(wool[0], wool[1], wool[2]);
-        else
-            glColor3f(1.0f, 1.0f, 1.0f);
-        const float rows = static_cast<float>(skins.rows[b.skin] > 0 ? skins.rows[b.skin] : kRows);
+        const float *colour = b.skin == SHEEP_WOOL ? wool : kWhite;
         if (b.leg == 0)
         {
-            glBegin(GL_QUADS);
-            drawBox(b, rows);
-            glEnd();
+            boxQuads(b, Out{out, firstSkin + b.skin, where, colour});
             continue;
         }
+        // glTranslatef, glRotatef, glTranslatef back, as the leg was drawn
         const float cx = (b.x0 + b.x1) * 0.5f, cz = (b.z0 + b.z1) * 0.5f;
-        glPushMatrix();
-        glTranslatef(cx, hip, cz);
-        glRotatef(b.leg == 1 || b.leg == 4 ? swing : -swing, 1.0f, 0.0f, 0.0f);
-        glTranslatef(-cx, -hip, -cz);
-        glBegin(GL_QUADS);
-        drawBox(b, rows);
-        glEnd();
-        glPopMatrix();
+        float leg[16];
+        for (int k = 0; k < 16; ++k)
+            leg[k] = where[k];
+        translate(leg, cx, hip, cz);
+        rotate(leg, b.leg == 1 || b.leg == 4 ? swing : -swing, 1.0f, 0.0f, 0.0f);
+        translate(leg, -cx, -hip, -cz);
+        boxQuads(b, Out{out, firstSkin + b.skin, leg, colour});
     }
 }
 
