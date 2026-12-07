@@ -46,6 +46,11 @@ layout(location = 4) in vec4 extra;
 
 layout(location = 0) out vec4 outColor;
 
+// Step 9c: built a second way for the see-through blocks (the glass, the
+// water on land; OpenGL's uTranslucent): in HDR their own alpha out,
+// which blends them, not how open they are to the rain.
+layout(constant_id = 0) const bool kSeeThrough = false;
+
 // SkyHorizon.h's GLSL, as it is there (SunParityCheck checks it is):
 // Interleaved gradient noise in [0, 1): low-discrepancy screen-space dither
 // for shadow rotation, SSR jitter, SSAO rotation and 8-bit output dithering.
@@ -1240,7 +1245,7 @@ void main()
                           sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
                           sun.sunDirection.w, overcast);
         float rainMask = extra.y > 0.0 ? 0.002 : max(exposure, 0.002);
-        outColor = vec4(color, rainMask);
+        outColor = vec4(color, kSeeThrough ? base.a : rainMask);
         return;
     }
     // Soft shoulder so bright highlights do not clip to flat white.

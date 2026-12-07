@@ -300,7 +300,23 @@ bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, 
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
-    return VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error);
+    if (!VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error))
+        return false;
+    // Step 9c, the see-through blocks as LandWorld::drawSeeThrough draws
+    // them: first only their depth (the colour masked), so only the face
+    // nearest the eye is blended, not the faces inside a pond or behind a
+    // pane; then their colour where the depth is equal, not written again,
+    // laid over the picture by their own alpha (sun.frag's kSeeThrough),
+    // the picture's alpha (how open it is to the rain) kept.
+    setup.colorWrite = false;
+    if (!VulkanResources::makePipeline(m_device, setup, m_seeDepthPipeline, error))
+        return false;
+    setup.colorWrite = true;
+    setup.fragmentFlag = true;
+    setup.depthWrite = false;
+    setup.depthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+    setup.blend = PipelineSetup::Blend::OverKeepAlpha;
+    return VulkanResources::makePipeline(m_device, setup, m_seeColourPipeline, error);
 }
 
 // Depth alone, into the sun's maps: OpenGL's shadow pass, with its
@@ -349,14 +365,16 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             chunk.lo[k] = packed.lo[k];
             chunk.hi[k] = packed.hi[k];
         }
-        for (int pass = 0; pass < 3; ++pass)
+        for (int pass = 0; pass < 4; ++pass)
         {
             const BlockMesh::Mesh &mesh = pass == 0   ? packed.solid
                                           : pass == 1 ? packed.plant
-                                                      : packed.water;
+                                          : pass == 2 ? packed.water
+                                                      : packed.glass;
             std::vector<Range> &ranges = pass == 0   ? chunk.solid
                                          : pass == 1 ? chunk.plant
-                                                     : chunk.water;
+                                         : pass == 2 ? chunk.water
+                                                     : chunk.glass;
             const int base = static_cast<int>(vertices.size());
             vertices.insert(vertices.end(), mesh.memory.begin(), mesh.memory.end());
             for (const BlockMesh::Range &range : mesh.ranges)
@@ -368,7 +386,8 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             }
         }
         m_hasWater = m_hasWater || !chunk.water.empty();
-        if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty())
+        if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty() ||
+            !chunk.glass.empty())
             m_chunks.push_back(std::move(chunk));
     }
     if (vertices.empty() || longest < 4)
@@ -470,6 +489,8 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
         if (m_hdrPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
         destroyPipeline(m_device, m_hdrPipeline);
+        destroyPipeline(m_device, m_seeDepthPipeline);
+        destroyPipeline(m_device, m_seeColourPipeline);
         std::string error;
         makeHdrPipeline(pass.colorFormat, pass.depthFormat, error);
     }
@@ -482,6 +503,58 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent);
     drawChunks(commands, pass.glClip);
     return m_drawCalls - before;
+}
+
+// Step 9c, after recordScene into the same picture (its pass's uniform
+// buffer written there): the glass, and with `withWater` the water.
+int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
+                                    const VulkanSea::ScenePass &pass, bool withWater)
+{
+    if (!m_sun || !m_sun->on() || m_vertexBuffer == VK_NULL_HANDLE ||
+        m_seeDepthPipeline == VK_NULL_HANDLE || m_seeColourPipeline == VK_NULL_HANDLE ||
+        pass.colorFormat != m_hdrFormat)
+        return 0;
+    begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent);
+    const int draws = drawSeeThrough(commands, pass.glClip, withWater);
+    if (draws == 0)
+        return 0;
+    // (the same layout: the sets stay bound)
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_seeColourPipeline);
+    return draws + drawSeeThrough(commands, pass.glClip, withWater);
+}
+
+int VulkanTerrain::drawSeeThrough(VkCommandBuffer commands, const float glClip[16], bool withWater)
+{
+    const Frustum view(glClip);
+    m_draws.clear();
+    for (const Chunk &chunk : m_chunks)
+        if (view.sees(chunk.lo, chunk.hi))
+        {
+            if (withWater)
+                for (const Range &range : chunk.water)
+                    m_draws.push_back({range.texture, range.first, range.count});
+            for (const Range &range : chunk.glass)
+                m_draws.push_back({range.texture, range.first, range.count});
+        }
+    std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
+        return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
+    });
+    int draws = 0;
+    unsigned int bound = ~0u;
+    for (const Draw &draw : m_draws)
+    {
+        if (draw.texture >= m_textures.size())
+            continue;
+        if (draw.texture != bound)
+        {
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1,
+                                    &m_textures[draw.texture].set, 0, nullptr);
+            bound = draw.texture;
+        }
+        vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first, 0);
+        ++draws;
+    }
+    return draws;
 }
 
 // The water's faces of the chunks `glClip` sees (LandWorld::
@@ -629,6 +702,8 @@ void VulkanTerrain::stop()
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_shadowPipeline);
     destroyPipeline(m_device, m_hdrPipeline);
+    destroyPipeline(m_device, m_seeDepthPipeline);
+    destroyPipeline(m_device, m_seeColourPipeline);
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
