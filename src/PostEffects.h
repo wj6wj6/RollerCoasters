@@ -74,6 +74,10 @@ class SceneCallbacks
     {
     }
     bool waterLater = false;
+    // While the mirrored picture for the water is drawn: the water's height.
+    // That pass clips away everything below it (LightingFrame::clipBelowY),
+    // so what lies wholly below it may be left out (drawUnderwater()).
+    float clipBelowY = -1e9f;
 };
 
 class PostEffects
@@ -292,6 +296,7 @@ class PostEffects
     float m_deepColor[3];    // colour of the water looking down ...
     float m_shallowColor[3]; // ... and looking up towards the surface
     std::vector<float> m_specks;
+    std::vector<float> m_rainSeeds; // SeaPlan::rainSeeds(), made the first time it rains
 
     // Camera of the main view, captured in beginScene().
     float m_view[16];

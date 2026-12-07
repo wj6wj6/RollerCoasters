@@ -862,6 +862,8 @@ Result run(const Settings &settings)
             result.murkPasses = post ? window.sea.murkPasses() : 0;
             result.aoPasses = post ? window.sea.aoPasses() : 0;
             result.wetDrawn = post && window.sea.wetDrawn();
+            result.rainStreaks = post ? window.sea.rainStreaksDrawn() : 0;
+            result.seeThroughDraws = post ? window.sea.seeThroughDraws() : 0;
             result.drops = window.drops;
             result.seaFloorError =
                 !window.seaFloorError.empty() ? window.seaFloorError : window.life.error();
@@ -1016,10 +1018,11 @@ Result run(const Settings &settings)
                 // step 8e: the water on land
                 if (post)
                 {
-                    char landLine[96];
-                    std::snprintf(landLine, sizeof(landLine), "water on land: %d draws%s",
-                                  window.sea.landWaterDraws(),
-                                  window.weather.rain > 0.0f ? ", raining" : "");
+                    char landLine[128];
+                    std::snprintf(landLine, sizeof(landLine),
+                                  "water on land: %d draws; glass %d draws; rain %d streaks",
+                                  window.sea.landWaterDraws(), window.sea.seeThroughDraws(),
+                                  window.sea.rainStreaksDrawn());
                     stats.push_back(landLine);
                 }
                 // step 8b: the waves, and how the wave equation is going

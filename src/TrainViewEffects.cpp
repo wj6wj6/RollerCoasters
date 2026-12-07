@@ -32,11 +32,12 @@
 namespace
 {
 
-// Lets renderAdvancedFrame() draw the floor and everything on it.
+// Lets renderAdvancedFrame() draw the floor and everything on it. seconds:
+// the frame's time (LightingFrame::time), the same in every pass.
 class TrainViewScene : public SceneCallbacks
 {
   public:
-    explicit TrainViewScene(TrainView *view) : m_view(view)
+    TrainViewScene(TrainView *view, float seconds) : m_view(view), m_seconds(seconds)
     {
     }
     void drawGround() override
@@ -62,11 +63,12 @@ class TrainViewScene : public SceneCallbacks
     {
         if (!shadowPass)
             setupFloor();
-        m_view->drawUnderwater(shadowPass);
+        m_view->drawUnderwater(shadowPass, m_seconds, clipBelowY);
     }
 
   private:
     TrainView *m_view;
+    float m_seconds;
 };
 
 float secondsSinceStart()
@@ -187,10 +189,10 @@ float TrainView::animationTime() const
     return secondsSinceStart();
 }
 
-void TrainView::drawUnderwater(bool shadowPass)
+void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
 {
     PerfScope part(PerfStage::Ocean);
-    m_ocean.draw(shadowPass, secondsSinceStart());
+    m_ocean.draw(shadowPass, seconds, clipBelowY);
 }
 
 void TrainView::drawLandWater()
@@ -229,7 +231,7 @@ void TrainView::drawAdvanced()
     if (toggles.water)
         stirWater(frame);
 
-    TrainViewScene scene(this);
+    TrainViewScene scene(this, frame.time);
     renderAdvancedFrame(lighting, effects, frame, toggles, w(), h(), scene);
 }
 
