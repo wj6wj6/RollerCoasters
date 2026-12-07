@@ -307,10 +307,10 @@ void writePicture(const fs::path &file, int width, int height, std::string &erro
         for (int x = 0; x < width; ++x)
         {
             unsigned char *p = &rgba[(static_cast<size_t>(y) * width + x) * 4];
-            p[0] = static_cast<unsigned char>((x + y) % 2 ? 60 : 180);
+            p[0] = static_cast<unsigned char>(((x + y) % 2 != 0) ? 60 : 180);
             p[1] = 120;
             p[2] = static_cast<unsigned char>(x * 255 / width);
-            p[3] = x % 5 == 4 && y % 3 == 0 ? 0 : 255;
+            p[3] = (x % 5 == 4 && y % 3 == 0) ? 0 : 255;
         }
     ok = ok && AppControl::writePng(file.u8string(), rgba, width, height, error, 4);
 }
