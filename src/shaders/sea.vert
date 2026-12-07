@@ -249,7 +249,10 @@ float oceanDetailSpeed(float freq)
 // place, its lines parting and joining, as under a choppy sea.
 float oceanDetailWay(float fi)
 {
-    return mod(floor(247352.0 / exp2(fi)), 2.0) > 0.5 ? -1.0 : 1.0;
+    // (247352.5: 247352 is a multiple of 8, so for the first four waves the
+    // quotient was a whole number, right on floor()'s step, and a GPU's
+    // exp2 or division one bit low ran the wave the other way)
+    return mod(floor(247352.5 / exp2(fi)), 2.0) > 0.5 ? -1.0 : 1.0;
 }
 
 // The next, shorter wave's frequency: about 1.2 times, with a little jitter.

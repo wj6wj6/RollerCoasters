@@ -580,7 +580,10 @@ float oceanDetailSpeed(float freq)
 // place, its lines parting and joining, as under a choppy sea.
 float oceanDetailWay(float fi)
 {
-    return mod(floor(247352.0 / exp2(fi)), 2.0) > 0.5 ? -1.0 : 1.0;
+    // (247352.5: 247352 is a multiple of 8, so for the first four waves the
+    // quotient was a whole number, right on floor()'s step, and a GPU's
+    // exp2 or division one bit low ran the wave the other way)
+    return mod(floor(247352.5 / exp2(fi)), 2.0) > 0.5 ? -1.0 : 1.0;
 }
 
 // The next, shorter wave's frequency: about 1.2 times, with a little jitter.
@@ -1103,9 +1106,10 @@ void main()
         // the caustics beside it, below.)
         float causticWeight = upWeight * skyOpen * submerge * daylight;
         vec3 caustic = vec3(1.0);
-        if (causticWeight > 0.001 && soften < 1.4 && dot(n, lightVec) > 0.0)
+        // (the blur in shadow counted too: past 1.4 it is 1 anyway)
+        float blurred = soften + (1.0 - shadow) * 0.25;
+        if (causticWeight > 0.001 && blurred < 1.4 && dot(n, lightVec) > 0.0)
         {
-            float blurred = soften + (1.0 - shadow) * 0.25;
             caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, blurred),
                           causticWeight);
         }
@@ -1120,7 +1124,8 @@ void main()
         // more of the sun's own light reaches the bed
         float lowSun = (1.0 - smoothstep(0.45, 0.85, sun.sunDirection.y)) * daylight;
         tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
-        light *= mix(vec3(1.0), mix(vec3(1.08), vec3(1.32, 1.18, 1.12), lowSun), submerge);
+        light *= mix(vec3(1.0), mix(mix(vec3(1.0), vec3(1.08), daylight), vec3(1.32, 1.18, 1.12), lowSun),
+                     submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         // the water scatters some sunlight into the shadows: soft and blue,
         // on the faces turned to the sun, as much as the sky above reaches,

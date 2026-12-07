@@ -310,8 +310,10 @@ void main()
         // shadow's edge and the shadow was one flat, lifeless patch.)
         float causticWeight = upWeight * skyOpen * submerge * uDaylight;
         vec3 caustic = vec3(1.0);
-        if (causticWeight > 0.001 && soften < 1.4 && dot(n, lightVec) > 0.0) {
-            float blurred = soften + (1.0 - shadow) * 0.25;
+        // (the blur in shadow counted too: past 1.4 it is 1 anyway, and the
+        // shadowed faces just short of the cut-off summed every wave for it)
+        float blurred = soften + (1.0 - shadow) * 0.25;
+        if (causticWeight > 0.001 && blurred < 1.4 && dot(n, lightVec) > 0.0) {
             caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, blurred),
                           causticWeight);
         }
@@ -336,7 +338,9 @@ void main()
         // quarter darker than on the main branch.
         float lowSun = (1.0 - smoothstep(0.45, 0.85, uSunDir.y)) * uDaylight;
         tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
-        sun *= mix(vec3(1.0), mix(vec3(1.08), vec3(1.32, 1.18, 1.12), lowSun), submerge);
+        // (the 8% by day only: at night it lifted the moon's light too)
+        sun *= mix(vec3(1.0), mix(mix(vec3(1.0), vec3(1.08), uDaylight), vec3(1.32, 1.18, 1.12), lowSun),
+                   submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         // the water scatters some sunlight into the shadows: under water a
         // shadow is soft and blue, not black. A bluer share of the sun's
@@ -361,6 +365,8 @@ void main()
         groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.2, 0.3, 0.38), submerge);
     }
 
+)GLSL"
+                              R"GLSL(
     vec3 v = normalize(cameraPos - vWorldPos);
     vec3 ambient = mix(groundAmbient, skyAmbient, n.y * 0.5 + 0.5);
     // Warm sunlight vs cool luminous sky-blue shadows, plus a gentle warm
