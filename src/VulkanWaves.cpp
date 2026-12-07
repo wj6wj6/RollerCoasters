@@ -133,7 +133,9 @@ bool VulkanWaves::ready()
 {
     if (m_device == VK_NULL_HANDLE)
         return false;
+    // (both in the same call: Blend reads the two from its first frame)
     std::string error;
+    bool made = false;
     if (WaterWaves::usesHeightMaps(m_model) && !m_triedHeights)
     {
         m_triedHeights = true;
@@ -142,7 +144,7 @@ bool VulkanWaves::ready()
             destroyImage(m_device, m_heights);
             m_heightError = "No height maps: " + error;
         }
-        return true;
+        made = true;
     }
     if (WaterWaves::usesGrid(m_model) && !m_triedGrid)
     {
@@ -153,9 +155,9 @@ bool VulkanWaves::ready()
             m_gridError = "No wave equation: " + error;
         }
         m_schedule.restart();
-        return true;
+        made = true;
     }
-    return false;
+    return made;
 }
 
 //************************************************************************
@@ -421,7 +423,9 @@ void VulkanWaves::dropGrid()
 void VulkanWaves::record(VkCommandBuffer commands, float time, float x, float z)
 {
     m_dispatches = 0;
-    if (!WaterWaves::usesGrid(m_model) || m_step == VK_NULL_HANDLE)
+    // (nor Blend without its height maps, drawn as the Gerstner waves)
+    if (!WaterWaves::usesGrid(m_model) || m_step == VK_NULL_HANDLE ||
+        (m_model == WaveModel::Blend && m_heights.view == VK_NULL_HANDLE))
         return;
     const GridFrame frame = m_schedule.frame(time, x, z);
     if (frame.idle())
@@ -565,6 +569,7 @@ void VulkanWaves::stop()
     m_heightSource.clear();
     m_dispatches = m_steps = 0;
     m_schedule = WaterWaves::GridSchedule();
+    m_schedule.setSleeps(m_model == WaveModel::Blend); // (setModel() may not be called again)
     m_device = VK_NULL_HANDLE;
     m_renderer = nullptr;
 }

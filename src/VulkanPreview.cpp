@@ -778,7 +778,7 @@ Result run(const Settings &settings)
             if (sea)
             {
                 std::vector<float> vehicles;
-                if (riding && window.showRide && window.waves == WaveModel::Equation)
+                if (riding && window.showRide && WaterWaves::usesGrid(window.waves))
                     TrainModel::vehiclePositions(window.track, kRideSpline, vehicles);
                 const float camera[2] = {eye[0], eye[2]};
                 std::vector<WaterWaves::Drop> drops;

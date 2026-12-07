@@ -321,7 +321,7 @@ int main(int argc, char **argv)
     //    so the sea, start): the height maps, then the wave equation with a
     //    stone in the first frame; three frames in flight, so the grid's
     //    barriers are tried with frames overlapping.
-    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
+    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation, WaveModel::Blend})
     {
         VulkanPreview::Settings waves;
         waves.skyColor = testSky;
@@ -332,9 +332,10 @@ int main(int argc, char **argv)
         waves.showInterface = false;
         waves.framesInFlight = 3;
         waves.waves = model;
-        waves.stone = model == WaveModel::Equation;
-        // step 8e: the rain's drops into the wave equation too (WaterWaves::Stir)
-        waves.rain = model == WaveModel::Equation;
+        waves.stone = WaterWaves::usesGrid(model);
+        // step 8e: the rain's drops into the wave equation too (WaterWaves::Stir;
+        // Blend's grid wakes for them)
+        waves.rain = WaterWaves::usesGrid(model);
         waves.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
         const VulkanPreview::Result run = VulkanPreview::run(waves);
         std::printf("%s: sea %s, drew model %d, %d steps, from %s%s%s\n", WaterWaves::name(model),
@@ -345,11 +346,13 @@ int main(int argc, char **argv)
         expect(run.end == VulkanPreview::End::Closed && run.seaDrawn && run.wavesError.empty() &&
                    run.waveModel == static_cast<int>(model),
                (name + ": the sea drew it (VulkanWaves)").c_str());
-        if (model == WaveModel::Equation)
+        if (WaterWaves::usesGrid(model))
         {
-            expect(run.waveSteps > 0, "the wave equation stepped (compute shaders)");
+            expect(run.waveSteps > 0,
+                   (name + ": the wave equation stepped (compute shaders)").c_str());
             std::printf("rain: %d drops into the grid\n", run.drops);
-            expect(run.drops > 0, "the rain's drops went into the wave equation (Stir)");
+            expect(run.drops > 0,
+                   (name + ": the rain's drops went into the wave equation (Stir)").c_str());
         }
         if (checkValidation)
             expect(run.info.validationErrors == 0, (name + ": no validation errors").c_str());

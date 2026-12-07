@@ -190,9 +190,9 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
         else if (run.drops <= 0)
             return {"vulkan waves", false, "no drops from the rain went into the wave equation"};
         else
-            detail += "; the wave equation " + std::to_string(run.waveSteps) +
-                      " steps (compute shaders), " + std::to_string(run.drops) +
-                      " drops (the rain, the train)";
+            detail += "; " + std::string(WaterWaves::name(model)) + ": the wave equation " +
+                      std::to_string(run.waveSteps) + " steps (compute shaders), " +
+                      std::to_string(run.drops) + " drops (the rain, the train)";
     }
     return {"vulkan waves", true, detail};
 }

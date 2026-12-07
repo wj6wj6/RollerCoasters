@@ -414,7 +414,9 @@ void WaterSurface::runPass(unsigned int program, int target)
 
 void WaterSurface::simulate(float time, float x, float z)
 {
-    if (!usesGrid(m_model) || !ensureSimulation())
+    // (nor Blend without its height maps, drawn as the Gerstner waves)
+    if (!usesGrid(m_model) || (m_model == WaveModel::Blend && !ensureHeightMaps()) ||
+        !ensureSimulation())
         return;
     // what is due (GridSchedule: the same for Vulkan's grid)
     const GridFrame frame = m_schedule.frame(time, x, z);
