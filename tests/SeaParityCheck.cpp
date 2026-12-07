@@ -179,7 +179,7 @@ Camera camera(int which)
     return c;
 }
 
-// The sun's frame as TrainView fills it, the headlight off; in the rain
+// The sun's frame as TrainView fills it, the headlight on (step 10a); in the rain
 // the ground soaked (step 9b: the wet ground).
 LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSeconds,
                             float rain = 0.0f, bool water = true)
@@ -189,7 +189,7 @@ LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSe
     frame.rain = rain;
     frame.wetness = rain;
     frame.shadows = true;
-    frame.headlight = false;
+    frame.headlight = true;
     frame.time = seconds;
     // the island's and the sea floor's (the islet, ruins and wreck), as
     // TrainView has them with Water on
@@ -204,8 +204,10 @@ LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSe
     // (with Water off the sea floor casts no shadow: the coarse map drawn
     // again for it)
     frame.staticSceneKey = water ? 7 : 3;
-    frame.hasTrain = TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
-                                              frame.trainKey);
+    frame.hasTrain =
+        TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
+                                 frame.trainKey) &&
+        TrainModel::pose(track, kSpline, frame.trainPosition, frame.trainForward, frame.trainUp);
     return frame;
 }
 

@@ -11,6 +11,7 @@
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "TrackRenderer.H"
+#include "TrackSampling.h"
 #include "TrainModel.h"
 #include "Ui/PixelFont.h"
 #include "Utilities/GlfwInput.H"
@@ -64,6 +65,7 @@ struct Window
     bool islandDone = false;  // on the card, or given up on (islandStatus says why)
     std::string islandStatus; // "Building the island 40%", or why there is none
     VulkanRide ride;          // the track and the train (step 6)
+    VulkanTerrain trestles;   // ... on its trestles, from the island's grid (step 10a)
     CTrack track;             // the Grand Tour's
     TrackArcTable arcs;       // how far along it the train is -> its parameter
     float travelled = 0.0f;   // ... this far
@@ -392,7 +394,7 @@ void trainCamera(const CTrack &track, float aspect, float projection[16], float 
 }
 
 // Step 7: the sun's frame, as TrainView fills it for OpenGL (Lighting on,
-// with the rain and the headlight left for later steps): the hour, the
+// the headlight on as TrainView has it by default, step 10a): the hour, the
 // casters' box (the island and the track), the shadow maps centred a
 // little ahead of the camera, and the train for the coarse map. With the
 // sea (step 8a) as renderAdvancedFrame() adds to it: the water's height,
@@ -404,7 +406,7 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     LightingFrame frame;
     frame.timeOfDay = window.hour;
     frame.shadows = true;
-    frame.headlight = false;
+    frame.headlight = true;
     frame.time = seconds;
     // step 8e: the rain greys the sky, the light and the haze (SunLight::
     // plan), and the sea takes it from there; step 9b: the wet ground darkens
@@ -455,9 +457,11 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     frame.hasFocus = true;
     for (int k = 0; k < 3; ++k)
         frame.focus[k] = eye[k] + look[k] / length * kShadowReach * 0.55f;
-    frame.hasTrain =
-        rideIn && TrainModel::shadowSphere(window.track, kRideSpline, frame.trainCenter,
-                                           frame.trainRadius, frame.trainKey);
+    frame.hasTrain = rideIn &&
+                     TrainModel::shadowSphere(window.track, kRideSpline, frame.trainCenter,
+                                              frame.trainRadius, frame.trainKey) &&
+                     TrainModel::pose(window.track, kRideSpline, frame.trainPosition,
+                                      frame.trainForward, frame.trainUp);
     if (sea)
     {
         frame.waterLevel = OceanWorld::waterLevel();
@@ -607,7 +611,10 @@ Result run(const Settings &settings)
         window.gui.start(window.renderer, result.error) && startSun() &&
         (!settings.island || window.terrain.start(window.renderer, result.error,
                                                   window.sun.started() ? &window.sun : nullptr)) &&
-        (!settings.ride || startRide(window, result.error)))
+        (!settings.ride || startRide(window, result.error)) &&
+        (!settings.island || !settings.ride ||
+         window.trestles.start(window.renderer, result.error,
+                               window.sun.started() ? &window.sun : nullptr)))
     {
         result.end = End::Closed;
         const double start = glfwGetTime();
@@ -672,6 +679,15 @@ Result run(const Settings &settings)
                     if (!window.terrain.upload(window.packed, error))
                         window.islandStatus = "No island: " + error;
                     std::vector<LandWorld::PackedChunk>().swap(window.packed);
+                    // step 10a: the track's trestles stand on its grid,
+                    // so they are worked out before it is let go of
+                    // (a failure kept after the island's own, if any)
+                    std::vector<LandWorld::PackedChunk> trestles(1);
+                    if (settings.ride &&
+                        window.world.supportsPacked(pathEveryUnit(window.track, kRideSpline),
+                                                    trestles[0]) &&
+                        !window.trestles.upload(trestles, error) && window.islandStatus.empty())
+                        window.islandStatus = "No trestles: " + error;
                     window.world.unload(false); // its blocks are on the card now
                     window.islandDone = true;
                 }
@@ -748,6 +764,8 @@ Result run(const Settings &settings)
             multiply(projection, view, viewProjection);
             if (window.terrain.uploaded())
                 window.terrain.set(viewProjection, BlockMesh::basicLights(false));
+            if (window.trestles.uploaded())
+                window.trestles.set(viewProjection, BlockMesh::basicLights(false));
             window.ride.set(viewProjection, BlockMesh::basicLights(false));
             window.sun.setOn(window.sunLit);
             window.sea.setOn(window.water);
@@ -809,16 +827,20 @@ Result run(const Settings &settings)
             // Step 8c: with the sea, the sea floor casts shadows after the
             // island and the ride, and is drawn after the island and before
             // the ride, with its life (OpenGL's drawUnderwater()).
+            // Step 10a: the trestles with the ride, after the island (as
+            // TrainView's drawSupports()).
             VulkanRenderer::Overlay *ride = riding && window.showRide ? &window.ride : nullptr;
+            VulkanTerrain *trestles =
+                ride && window.trestles.uploaded() ? &window.trestles : nullptr;
             const bool under = sea && window.seaFloorStarted;
-            window.sun.setCasters({&window.terrain, ride ? &window.ride : nullptr,
+            window.sun.setCasters({&window.terrain, trestles, ride ? &window.ride : nullptr,
                                    under ? &window.seaFloor : nullptr});
-            window.sea.setDrawers({&window.terrain, under ? &window.seaFloor : nullptr,
+            window.sea.setDrawers({&window.terrain, trestles, under ? &window.seaFloor : nullptr,
                                    under ? &window.life : nullptr, ride ? &window.ride : nullptr});
             const std::vector<VulkanRenderer::Overlay *> overlays =
                 post ? std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.sea, &window.gui}
-                     : std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.terrain, ride,
-                                                              &window.gui};
+                     : std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.terrain,
+                                                              trestles, ride, &window.gui};
             if (!window.renderer.drawFrame(rgba, result.error, work, overlays))
             {
                 result.end = End::Failed;
@@ -832,6 +854,7 @@ Result run(const Settings &settings)
             result.chunksDrawn = window.terrain.chunksDrawn();
             result.terrainDraws = window.terrain.drawCalls();
             result.rideDraws = ride ? window.ride.drawCalls() : 0;
+            result.trestleDraws = trestles ? window.trestles.drawCalls() : 0;
             result.trainParts = ride ? static_cast<int>(window.parts.size()) : 0;
             result.rideError = window.rideStatus;
             result.islandError = window.islandDone ? window.islandStatus : std::string();
@@ -1069,6 +1092,7 @@ Result run(const Settings &settings)
     window.life.stop();
     window.seaFloor.stop();
     window.ride.stop();
+    window.trestles.stop();
     window.terrain.stop();
     window.sun.stop(); // after the two that draw into its maps
     window.gui.stop();

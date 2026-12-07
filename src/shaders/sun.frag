@@ -1,8 +1,8 @@
 // The sun's light for Vulkan, worked out at each pixel: the fragment shader of
 // the blocks (blocksSun.vert) and of the track and the train (modelsSun.vert)
 // when Lighting is Sun (VulkanSun.cpp). AdvancedLighting.cpp has OpenGL's, in
-// GLSL 1.20, to compare; this is that shader without what later steps bring:
-// rain, the headlight, the sea pickles' light. Step 8a adds what the sea
+// GLSL 1.20, to compare; this is that shader without the special materials
+// (a later step). Step 8a adds what the sea
 // needs (VulkanSea): HDR out for its last pass, nothing below the water in
 // the mirrored picture, the wet band along the shore, and the light under
 // the water (the caustics, the sea's colour, the night there).
@@ -30,6 +30,9 @@ layout(set = 2, binding = 0) uniform Sun
                          // height, 0 when its rows are OpenGL's already (the sea's)
     vec4 scene;          // the pass (VulkanSun::Pass): below this height cut away;
                          // 1 for HDR out; 1 once the night is dark; wetness
+    vec4 headPosition;   // the train's headlight (step 10a); .w: 1 when it is on
+    vec4 headDirection;  // where it points
+    vec4 headColour;
 } sun;
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
@@ -1068,6 +1071,25 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
     return albedo * ndl + vec3(spec);
 }
 
+// Headlight.h's GLSL, as it is (SunParityCheck checks it is):
+// p: the point; headPos, headDir: the lamp and where it points. toLamp:
+// the way from p to the lamp, unit length. 0 outside the beam.
+float headlightReach(vec3 p, vec3 headPos, vec3 headDir, out vec3 toLamp)
+{
+    vec3 offset = headPos - p;
+    float d = length(offset);
+    toLamp = offset / max(d, 0.0001);
+    float cone = smoothstep(0.86, 0.965, dot(-toLamp, headDir));
+    float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
+    return cone * falloff;
+}
+
+// submerge: 0 above the water, 1 under it.
+vec3 headlightTint(float submerge)
+{
+    return mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge);
+}
+
 void main()
 {
     if (worldPosition.y < sun.scene.x)
@@ -1266,6 +1288,16 @@ void main()
                  pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - night) * extra.w);
     }
     color += albedo * max(extra.x, 0.0) * 3.2 * own; // what glows by itself
+
+    // Step 10a: the train's headlight, as AdvancedLighting lights it (but
+    // for the special materials' part, which comes with them)
+    if (sun.headPosition.w > 0.5)
+    {
+        vec3 hl;
+        float reach = headlightReach(worldPosition, sun.headPosition.xyz, sun.headDirection.xyz, hl);
+        vec3 lamp = blinnPhong(albedo, n, hl, v, wet, mix(1.0, 0.35, submerge));
+        color += lamp * sun.headColour.rgb * headlightTint(submerge) * reach;
+    }
 
     if (sun.scene.y > 0.5)
     {

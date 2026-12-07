@@ -156,6 +156,13 @@ void vehiclePositions(const CTrack &track, TrackSplineType splineType, std::vect
 bool shadowSphere(const CTrack &track, TrackSplineType splineType, float centre[3], float &radius,
                   uint64_t &key);
 
+// Where the train is (at trainU, its lead car's wheels), which way it
+// goes, and its up (perpendicular to that, the side kept level): what
+// the headlight needs (LightingFrame's trainPosition, trainForward,
+// trainUp). False, with nothing set, when there is no train.
+bool pose(const CTrack &track, TrackSplineType splineType, float position[3], float forward[3],
+          float up[3]);
+
 // The track parameter `distance` further back along the track from u.
 float parameterBehind(const CTrack &track, float u, float distance, TrackSplineType splineType);
 } // namespace TrainModel
