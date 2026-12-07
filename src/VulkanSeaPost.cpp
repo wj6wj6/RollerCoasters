@@ -71,7 +71,8 @@ bool VulkanSea::startPost(std::string &error)
         !makeProgram(m_godRays, SeaGlsl::Program::Rays, 1, error) ||
         !makeProgram(m_ssao, SeaGlsl::Program::Ssao, 1, error) ||
         !makeProgram(m_aoApply, SeaGlsl::Program::AoApply, 1, error) ||
-        !makeProgram(m_wet, SeaGlsl::Program::Wet, 1, error))
+        !makeProgram(m_wet, SeaGlsl::Program::Wet, 1, error) ||
+        !makeProgram(m_materials, SeaGlsl::Program::Materials, 1, error))
         return false;
     const VkFormat none = VK_FORMAT_UNDEFINED;
     // (step 9b: the multiply into the scene and the wet ground blend)
@@ -81,6 +82,11 @@ bool VulkanSea::startPost(std::string &error)
     PipelineSetup over = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::wetFrag,
                                    sizeof(SpirV::wetFrag));
     over.blend = PipelineSetup::Blend::Over;
+    // (step 10d: the traced reflections added, OpenGL's glBlendFunc(GL_ONE,
+    // GL_ONE))
+    PipelineSetup add = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert),
+                                  SpirV::materialsFrag, sizeof(SpirV::materialsFrag));
+    add.blend = PipelineSetup::Blend::Add;
     return makePipeline(m_bright,
                         quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::brightFrag,
                                   sizeof(SpirV::brightFrag)),
@@ -102,7 +108,8 @@ bool VulkanSea::startPost(std::string &error)
                                   sizeof(SpirV::ssaoFrag)),
                         kHdrFormat, none, false, error) &&
            makePipeline(m_aoApply, multiply, kHdrFormat, none, false, error) &&
-           makePipeline(m_wet, over, kHdrFormat, none, false, error);
+           makePipeline(m_wet, over, kHdrFormat, none, false, error) &&
+           makePipeline(m_materials, add, kHdrFormat, none, false, error);
 }
 
 // The bloom's two pictures at half the window's size, the glow's two at a
@@ -166,6 +173,33 @@ void VulkanSea::fillPost(int frame)
         return program.sets[static_cast<size_t>(frame * program.copies + copy)].mapped;
     };
     const float texel[2] = {1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height)};
+    if (m_traced)
+    {
+        // the special materials' traced reflections (step 10d), as
+        // applyMaterialReflections sets them: the camera's projection and
+        // its inverse (OpenGL's: the copy's depth is OpenGL's, VulkanSea's
+        // pictures keep it), the sky, and the ambient light the light
+        // shader lights with (the sun's plan, as AdvancedLighting's)
+        const SunLight::Plan &plan = m_sun->plan();
+        float invView[16], invProjection[16], sunColour[3];
+        if (!invert(m_view, invView))
+            identity(invView);
+        if (!invert(m_projection, invProjection))
+            identity(invProjection);
+        SeaPlan::sunColour(sky, sunColour);
+        const Block b{m_materials.port, set(m_materials, 0), m_uniformError};
+        b.floats("uProj", m_projection, 16);
+        b.floats("uInvProj", invProjection, 16);
+        b.floats("uInvView", invView, 16);
+        b.floats("uTexel", texel, 2);
+        b.floats("uZenith", sky.zenith, 3);
+        b.floats("uHorizon", sky.horizon, 3);
+        b.floats("uSunDir", sky.sunDir, 3);
+        b.floats("uSunColor", sunColour, 3);
+        b.number("uDusk", sky.dusk);
+        b.floats("uSkyAmbient", plan.skyAmbient, 3);
+        b.floats("uGroundAmbient", plan.groundAmbient, 3);
+    }
     {
         const Block b{m_bright.port, set(m_bright, 0), m_uniformError};
         b.floats("uTexel", texel, 2);
@@ -400,6 +434,32 @@ void VulkanSea::drawAmbientOcclusion(VkCommandBuffer commands, int frame)
 
 // OpenGL's applyWetGround(): the scene copied (the reflections read the
 // copy), then the wet film over the scene.
+// Step 10d, OpenGL's applyMaterialReflections(): the scene (the water in
+// it) copied, its colour and depth read with the materials' picture, the
+// reflections traced and added to the scene.
+void VulkanSea::drawMaterialReflections(VkCommandBuffer commands, int frame)
+{
+    if (!m_traced)
+        return;
+    copyScene(commands);
+    // the materials' picture: drawn into by the scene and the water, now read
+    imageBarrier(commands, m_material.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    overScene(commands, frame, m_materials, m_materialPasses);
+}
+
+void VulkanSea::materialBarrier(VkCommandBuffer commands)
+{
+    imageBarrier(
+        commands, m_material.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+}
+
 void VulkanSea::drawWetGround(VkCommandBuffer commands, int frame)
 {
     if (!m_wetWanted)

@@ -17,6 +17,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
 };
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 glFragColor;
+layout(location = 1) out vec4 glFragMaterial;
 
 float hash2(vec2 p)
 {
@@ -422,7 +423,7 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
 }
 
 
-void main()
+void glMain()
 {
     vec2 ndc = vUv * 2.0 - 1.0;
     vec4 nearP = uInvViewProj * vec4(ndc, -1.0, 1.0);
@@ -530,4 +531,11 @@ void main()
                     uOvercast, 1);
 
     glFragColor = vec4(col, 1.0);
+}
+
+// no material in the second picture
+void main()
+{
+    glMain();
+    glFragMaterial = vec4(0.0);
 }

@@ -2342,6 +2342,29 @@ Port port(Program program)
         vertex += "\n// Vulkan's y runs down the window\nvoid main()\n{\n    glMain();\n"
                   "    gl_Position.y = -gl_Position.y;\n}\n";
     }
+    if (program == Program::Water || program == Program::Sky)
+    {
+        // Step 10d: the scene's second picture (the special materials'
+        // traced reflections, MaterialOptics.h), which every pipeline
+        // drawing in the scene writes (Vulkan wants their blending alike).
+        // The water: OpenGL's gl_FragColor goes to every picture bound, so
+        // it takes the water's colour with alpha 1: "no material", nothing
+        // traced on top of the water. The sky: nothing (OpenGL draws it
+        // before the second picture is bound, then clears that to 0).
+        const size_t main = fragment.rfind("void main()");
+        if (main == std::string::npos)
+        {
+            result.error = "the fragment shader has no \"void main()\"";
+            return result;
+        }
+        fragment.replace(main, 11, "void glMain()");
+        fragmentHead += "layout(location = 1) out vec4 glFragMaterial;\n";
+        fragment += program == Program::Water
+                        ? "\n// the colour to both pictures, as OpenGL's gl_FragColor\n"
+                          "void main()\n{\n    glMain();\n    glFragMaterial = glFragColor;\n}\n"
+                        : "\n// no material in the second picture\n"
+                          "void main()\n{\n    glMain();\n    glFragMaterial = vec4(0.0);\n}\n";
+    }
     result.vertex = vertexHead + vertex;
     result.fragment = fragmentHead + fragment;
     return result;

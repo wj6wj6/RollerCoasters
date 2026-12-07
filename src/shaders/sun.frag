@@ -1,9 +1,10 @@
 // The sun's light for Vulkan, worked out at each pixel: the fragment shader of
 // the blocks (blocksSun.vert) and of the track and the train (modelsSun.vert)
 // when Lighting is Sun (VulkanSun.cpp). AdvancedLighting.cpp has OpenGL's, in
-// GLSL 1.20, to compare; this is that shader, the special materials' (step
-// 10c) with the sky mirrored in the light shader (Reflections Sky: traced
-// reflections, Screen, are step 10d's). Step 8a adds what the sea
+// GLSL 1.20, to compare; this is that shader, the special materials too
+// (step 10c: the sky mirrored here; 10d: with Reflections Screen, what the
+// sea's post pass traces written into the scene's second picture). Step 8a
+// adds what the sea
 // needs (VulkanSea): HDR out for its last pass, nothing below the water in
 // the mirrored picture, the wet band along the shore, and the light under
 // the water (the caustics, the sea's colour, the night there).
@@ -37,7 +38,8 @@ layout(set = 2, binding = 0) uniform Sun
     // Step 10c: the special materials (Materials.h), AdvancedLighting's
     // uZenith, uHorizon, uMatA and uMatB
     vec4 zenith;  // .w: 1 with the special materials on
-    vec4 horizon; // .w: how they mirror (Materials::Reflections): 0 not, 1 the sky
+    vec4 horizon; // .w: how they mirror (Materials::Reflections): 0 not, 1 the sky, 2 the sky
+                  // and, traced by the sea's post pass (step 10d), what is on screen
     vec4 materialA[10]; // roughness, metallic, F0, clear coat (Materials::Count of them)
     vec4 materialB[10]; // sparkle, iridescence, emissive
 } sun;
@@ -58,6 +60,10 @@ layout(location = 4) in vec4 extra;
 layout(location = 5) flat in float material;
 
 layout(location = 0) out vec4 outColor;
+// Step 10d: the scene's second picture (VulkanSea's, OpenGL's gl_FragData[1]):
+// what the post pass traces, MaterialOptics.h; with no picture there (the
+// window) the writes go nowhere
+layout(location = 1) out vec4 outMaterial;
 
 // Step 9c: built a second way for the see-through blocks (the glass, the
 // water on land; OpenGL's uTranslucent): in HDR their own alpha out,
@@ -1423,6 +1429,9 @@ void main()
                              max(max(albedo.r, max(albedo.g, albedo.b)), 0.0001));
     vec3 F0 = mix(vec3(mA.z), metalF0, metal);
     vec3 filmTint = mix(vec3(1.0), thinFilm(mdv) * 1.8, mB.y);
+    vec3 matTint = vec3(0.0);
+    float matRough = 0.0;
+    float matColoured = 0.0;
     float skyOcc = smoothstep(0.05, 0.6, extra.w);
     if (matMask > 0.0)
     {
@@ -1460,14 +1469,28 @@ void main()
             // under water it mirrors the water round it, not the sky
             skyBase = mix(skyBase, skyAmbient * 0.8, submerge);
             skyCoat = mix(skyCoat, skyAmbient * 0.8, submerge);
-            // the base and the coat over it
+            // the share the post pass traces: the sharpest lobe, above water
+            // (step 10d: in the sea's scene picture, Reflections Screen)
+            float traced = (sun.horizon.w > 1.5 && sun.scene.y > 0.5 && !kSeeThrough)
+                               ? 1.0 - submerge
+                               : 0.0;
+            // The base and the coat over it, both traced in one ray: as rough
+            // as the two are, weighted by how much each mirrors.
             vec3 baseTint = Fenv * (1.0 - Fcoat);
-            env = baseTint * materialMirrored(skyBase, materialColoured(F0)) + Fcoat * skyCoat;
+            float coloured = materialColoured(F0);
+            env = (baseTint * materialMirrored(skyBase, coloured) + Fcoat * skyCoat) * (1.0 - traced);
+            matTint = (baseTint + Fcoat) * traced;
+            float wBase = dot(baseTint, vec3(1.0 / 3.0));
+            matRough = (wBase * rough + Fcoat * 0.05) / max(wBase + Fcoat, 0.0001);
+            // the traced pass greys what it mirrors as the metal is coloured
+            // (not a film's colours), the coat over it as little as it shows
+            matColoured = coloured * wBase / max(wBase + Fcoat, 0.0001);
         }
         // See-through glass is blended by its alpha; what it mirrors is not
         // seen through it, so it is not to be faded with it.
         vec3 shine = (spec + env) / (kSeeThrough ? max(base.a, 0.15) : 1.0);
         color = mix(color, diffuse + shine, matMask);
+        matTint *= matMask;
     }
     // Light sources look like ornaments by day and like lamps by night (and
     // in tunnels at any hour): what they cast shows by how dark it is where
@@ -1522,13 +1545,44 @@ void main()
     if (sun.scene.y > 0.5)
     {
         // HDR: the sea's last pass tone maps it. The alpha carries how
-        // open the surface is to the rain (for the wet ground pass, a
-        // later step); plants that sway get no film.
-        color = aerialFog(color, sun.camera.xyz, worldPosition, waterLevel, sun.fogColour.w,
-                          sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
-                          sun.sunDirection.w, overcast);
+        // open the surface is to the rain (for the wet ground pass); plants
+        // that sway get no film. (aerialFog mixes towards the fog's colour:
+        // where a reflection is traced, what it leaves of it is needed too,
+        // from what it makes of black and of white; elsewhere one call)
+        float clear = 1.0;
+        bool inPost = dot(matTint, vec3(1.0)) > 0.001;
+        if (inPost)
+        {
+            vec3 fogOnly = aerialFog(vec3(0.0), sun.camera.xyz, worldPosition, waterLevel,
+                                     sun.fogColour.w, sun.fogColour.rgb, sun.sunDirection.xyz,
+                                     sun.sunColour.rgb, sun.sunDirection.w, overcast);
+            clear = aerialFog(vec3(1.0), sun.camera.xyz, worldPosition, waterLevel,
+                              sun.fogColour.w, sun.fogColour.rgb, sun.sunDirection.xyz,
+                              sun.sunColour.rgb, sun.sunDirection.w, overcast)
+                        .g -
+                    fogOnly.g;
+            color = color * clear + fogOnly;
+        }
+        else
+        {
+            color = aerialFog(color, sun.camera.xyz, worldPosition, waterLevel, sun.fogColour.w,
+                              sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
+                              sun.sunDirection.w, overcast);
+        }
         float rainMask = extra.y > 0.0 ? 0.002 : max(exposure, 0.002);
+        // a material traced in the post pass mirrors what is round it once,
+        // there: the wet ground pass leaves it alone
+        if (inPost)
+            rainMask = mix(rainMask, 0.002, matMask);
         outColor = vec4(color, kSeeThrough ? base.a : rainMask);
+        // The second picture: see MaterialOptics.h. Glass, blended, leaves
+        // it as it was but for the colour, so nothing is traced behind it.
+        if (kSeeThrough)
+            outMaterial = vec4(0.0, 0.0, 0.0, 1.0);
+        else if (inPost)
+            outMaterial = vec4(matTint * clear, materialPack(skyOcc, matRough, matColoured));
+        else
+            outMaterial = vec4(0.0);
         return;
     }
     // Soft shoulder so bright highlights do not clip to flat white.
@@ -1539,4 +1593,5 @@ void main()
                       sun.fogColour.rgb, sun.sunDirection.xyz, sun.sunColour.rgb,
                       sun.sunDirection.w, overcast);
     outColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    outMaterial = vec4(0.0);
 }

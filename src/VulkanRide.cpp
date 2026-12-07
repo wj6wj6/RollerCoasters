@@ -299,6 +299,8 @@ bool VulkanRide::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
+    // (step 10d: the sea's materials' picture too, sun.frag's second output)
+    setup.secondFormat = VulkanSea::kMaterialFormat;
     return VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error);
 }
 

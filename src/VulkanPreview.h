@@ -185,6 +185,7 @@ struct Result
     bool wetDrawn = false;        // ... the wet ground drawn over the scene
     int rainStreaks = 0;          // step 9c: the rain's streaks drawn, last frame
     int seeThroughDraws = 0;      // ... the glass's (and the mirrored water's) draws, last frame
+    int materialPasses = 0;       // step 10d: the special materials' traced reflections, last frame
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

@@ -37,4 +37,4 @@ Light+ 之前所有東西都用同一套光照：漫射加上一個固定的 Bli
 - 螢幕空間追蹤看不到畫面外與被擋住的東西，所以鏡頭正對金塊時映出的主要是天空。這和水面 SSR 一樣，要做到完整需要 cube map 或光線追蹤。
 - 天空顏色在兩個 shader 各算一次（同一段 GLSL），沒有做成 cube map；評分表的 Sky mapping 若之後做了 cube map，可以讓 `materialSky()` 改讀它。
 - sparkle 的小切面是固定在世界座標的雜湊，鏡頭靜止時閃光也靜止；照真實的閃光是這樣，但截圖看不出「閃」，要移動才看得到。
-- Vulkan 路徑沒有材質；遷移到光照那一步時要一起搬（參數表與 GLSL 都能直接用）。（2026-12：ADR 0022 步驟 10c 搬了映出天空的部分，GLSL 共用 `MaterialLighting.h`、`MaterialOptics.h`；Screen 的螢幕空間反射在 10d。）
+- Vulkan 路徑沒有材質；遷移到光照那一步時要一起搬（參數表與 GLSL 都能直接用）。（2026-12：ADR 0022 步驟 10c 搬了映出天空的部分，GLSL 共用 `MaterialLighting.h`、`MaterialOptics.h`；步驟 10d 搬了 Screen 的螢幕空間反射：追蹤 pass 的 GLSL 在 `SeaGlsl`（`materials.frag`），何時追蹤是 `SeaPlan::materialsTraced()`。）

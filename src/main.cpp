@@ -272,12 +272,20 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                   : "none drawn"});
         if (drew)
             // step 10c: the special materials (the rails' steel, the carts'
-            // iron, the island's gold, gems, ice ...) tagged for sun.frag
-            checks.push_back({"vulkan materials", run.sunLit && run.materialDraws > 0,
-                              !run.sunLit             ? "not lit by the sun"
-                              : run.materialDraws > 0 ? std::to_string(run.materialDraws) +
-                                                            " draw calls of special materials"
-                                                      : "none drawn"});
+            // iron, the island's gold, gems, ice ...) tagged for sun.frag;
+            // step 10d: with the sea's pictures their reflections traced
+            // on screen (Reflections Screen)
+            checks.push_back(
+                {"vulkan materials",
+                 run.sunLit && run.materialDraws > 0 && (!run.postDrawn || run.materialPasses > 0),
+                 !run.sunLit              ? "not lit by the sun"
+                 : run.materialDraws <= 0 ? "none drawn"
+                 : !run.postDrawn
+                     ? std::to_string(run.materialDraws) + " draw calls of special materials"
+                 : run.materialPasses <= 0 ? "their reflections were not traced on screen"
+                                           : std::to_string(run.materialDraws) +
+                                                 " draw calls of special materials, their "
+                                                 "reflections traced on screen"});
         if (drew)
             checks.push_back(
                 {"vulkan sun",
