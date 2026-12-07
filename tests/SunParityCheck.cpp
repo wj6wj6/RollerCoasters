@@ -543,6 +543,26 @@ void checkLandWaterMotion()
     expect(!vert.empty() && vert.find(motion) != std::string::npos,
            "blocksSun.vert has LandWaterMotion.h's GLSL as it is (copy it again if that changed)");
 }
+
+// TrainModel::pose (step 10a): where the train is, the way it goes and its
+// up, for the headlight; nothing without a train.
+void checkPose(const CTrack &track)
+{
+    float position[3], forward[3], up[3];
+    expect(TrainModel::pose(track, kSpline, position, forward, up), "the train has a pose");
+    const Pnt3f at = track.evaluatePosition(track.trainU, kSpline);
+    const float along = forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2];
+    const float upward = up[0] * up[0] + up[1] * up[1] + up[2] * up[2];
+    const float across = forward[0] * up[0] + forward[1] * up[1] + forward[2] * up[2];
+    expect(position[0] == at.x && position[1] == at.y && position[2] == at.z,
+           "the pose is where the train is on the track");
+    expect(std::fabs(along - 1.0f) < 1e-4f && std::fabs(upward - 1.0f) < 1e-4f &&
+               std::fabs(across) < 1e-4f && up[1] > 0.5f,
+           "its forward and up are unit length, at right angles, up upwards");
+    CTrack few = track;
+    few.points.resize(3);
+    expect(!TrainModel::pose(few, kSpline, position, forward, up), "no pose without a train");
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -565,6 +585,7 @@ int main(int argc, char **argv)
 
     const CTrack track = loopTrack();
     checkPlan(track);
+    checkPose(track);
     checkSunset(track);
     checkWeather();
     checkSkyHorizon();

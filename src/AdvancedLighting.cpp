@@ -17,6 +17,7 @@
 
 #include "AdvancedLighting.h"
 #include "MatrixMath.h"
+#include "Headlight.h"
 #include "LandWaterMotion.h"
 #include "MaterialOptics.h"
 #include "Materials.h"
@@ -87,7 +88,8 @@ void main()
 }
 )GLSL";
 
-// Pasted after "#version 120" and the underwater optics (UnderwaterOptics.h).
+// Pasted after "#version 120", the underwater optics (UnderwaterOptics.h),
+// the sky's, the materials' and the headlight's (Headlight.h).
 // (in three string literals: MSVC takes each of at most 16380 bytes)
 const char *kFragmentShader = R"GLSL(
 uniform mat4 uInvView;
@@ -652,20 +654,15 @@ void main()
     float emissive = mix(1.0, mB.z, matMask);
     color += albedo * max(vExtra.x, 0.0) * 3.2 * own * emissive;
 
+    // the train's headlight (Headlight.h, shared with Vulkan's sun.frag)
     if (uHeadlightOn != 0) {
-        vec3 toLamp = uHeadPos - vWorldPos;
-        float d = length(toLamp);
-        vec3 hl = toLamp / max(d, 0.0001);
-        float cone = smoothstep(0.86, 0.965, dot(-hl, uHeadDir));
-        float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
+        vec3 hl;
+        float reach = headlightReach(vWorldPos, uHeadPos, uHeadDir, hl);
         vec3 lamp = blinnPhong(albedo, n, hl, v, wet, mix(1.0, 0.35, submerge));
         if (matMask > 0.0)
             lamp = mix(lamp, albedo * (1.0 - 0.8 * metal) * max(dot(n, hl), 0.0) +
                                  ggxSpecular(n, hl, v, rough, F0) * filmTint, matMask);
-        // (under the sea a cool white: its warm white muddied the cyan sea
-        // bed into a dull yellow)
-        color += lamp * uHeadColor * mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge) *
-                 (cone * falloff);
+        color += lamp * uHeadColor * headlightTint(submerge) * reach;
     }
 
     if (uHdr != 0) {
@@ -839,11 +836,11 @@ bool AdvancedLighting::init()
     char materialCount[48];
     snprintf(materialCount, sizeof(materialCount), "#define MATERIAL_COUNT %d\n",
              static_cast<int>(Materials::Count));
-    const char *fragmentParts[7] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
+    const char *fragmentParts[8] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
                                     kUnderwaterOpticsGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
-                                    kFragmentShader};
+                                    kHeadlightGlsl,        kFragmentShader};
     GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 7);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 8);
     if (!vs || !fs)
     {
         if (vs)

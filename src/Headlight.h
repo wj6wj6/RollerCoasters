@@ -1,0 +1,41 @@
+/************************************************************************
+     File:        Headlight.h
+
+     Comment:     GLSL shared by OpenGL's lighting shader (AdvancedLighting)
+                  and Vulkan's (src/shaders/sun.frag, which carries it as
+                  it is: SunParityCheck checks it does), so the train's
+                  headlight falls the same way in both.
+
+                  * headlightReach(): how much of the headlight reaches a
+                    point, and from which way: a cone round where the lamp
+                    points, its edge soft, fading with distance and gone
+                    past 110 blocks. SunLight::plan() works out where the
+                    lamp is and where it points (Plan::headPos, headDir).
+                  * headlightTint(): its colour under the sea, a cool white
+                    (its warm white muddied the cyan sea bed into a dull
+                    yellow).
+
+                  Pasted into the fragment shader after "#version 120".
+
+*************************************************************************/
+#pragma once
+
+const char *const kHeadlightGlsl = R"GLSL(
+// p: the point; headPos, headDir: the lamp and where it points. toLamp:
+// the way from p to the lamp, unit length. 0 outside the beam.
+float headlightReach(vec3 p, vec3 headPos, vec3 headDir, out vec3 toLamp)
+{
+    vec3 offset = headPos - p;
+    float d = length(offset);
+    toLamp = offset / max(d, 0.0001);
+    float cone = smoothstep(0.86, 0.965, dot(-toLamp, headDir));
+    float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
+    return cone * falloff;
+}
+
+// submerge: 0 above the water, 1 under it.
+vec3 headlightTint(float submerge)
+{
+    return mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge);
+}
+)GLSL";

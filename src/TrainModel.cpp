@@ -1048,6 +1048,38 @@ bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, f
     return true;
 }
 
+bool TrainModel::pose(const CTrack &track, TrackSplineType splineType, float position[3],
+                      float forward[3], float up[3])
+{
+    if (track.points.size() < 4)
+        return false;
+    const Pnt3f at = track.evaluatePosition(track.trainU, splineType);
+    Pnt3f ahead = track.evaluateTangent(track.trainU, splineType);
+    ahead.normalize();
+    // the side is level, up perpendicular to the way it goes
+    Pnt3f side(ahead.z, 0.0f, -ahead.x);
+    float length = sqrtf(side.x * side.x + side.z * side.z);
+    if (length < 0.0001f)
+    {
+        side = Pnt3f(-ahead.y, ahead.x, 0.0f);
+        length = sqrtf(side.x * side.x + side.y * side.y);
+    }
+    if (length > 0.0001f)
+        side = side * (1.0f / length);
+    Pnt3f top(ahead.y * side.z - ahead.z * side.y, ahead.z * side.x - ahead.x * side.z,
+              ahead.x * side.y - ahead.y * side.x);
+    top.normalize();
+    const float values[3][3] = {
+        {at.x, at.y, at.z}, {ahead.x, ahead.y, ahead.z}, {top.x, top.y, top.z}};
+    for (int k = 0; k < 3; ++k)
+    {
+        position[k] = values[0][k];
+        forward[k] = values[1][k];
+        up[k] = values[2][k];
+    }
+    return true;
+}
+
 float TrainModel::parameterBehind(const CTrack &track, float u, float distance,
                                   TrackSplineType splineType)
 {
