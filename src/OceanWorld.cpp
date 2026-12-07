@@ -2451,6 +2451,7 @@ void OceanWorld::unload()
     if (m_lifeMesh)
         m_lifeMesh->release();
     m_lifeMesh.reset();
+    std::vector<Box>().swap(m_life); // give the memory back, not only the size
 }
 
 std::vector<float> OceanWorld::demoTrack()
@@ -3192,7 +3193,6 @@ void OceanWorld::drawSeaLife(float time, float clipBelowY)
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_CULL_FACE);
     setGlow(0.0f); // drawing from arrays leaves the current value undefined
-}
 }
 
 void OceanWorld::seaLife(float time, std::vector<Box> &out,

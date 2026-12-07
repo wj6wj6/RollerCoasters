@@ -54,6 +54,11 @@
                   the sea (recordLandWater): only their vertices, no
                   texture.
 
+                  Step 9c: the glass too (each chunk's glass mesh), after
+                  the blocks in the sea's pictures (recordSeeThrough): its
+                  depth, then its colour laid over the picture by its
+                  alpha; in the reflection the water's faces the same way.
+
 *************************************************************************/
 #pragma once
 
@@ -112,6 +117,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         return m_hasWater;
     }
     int recordLandWater(VkCommandBuffer commands, const float glClip[16]) override;
+    // The glass (and the water) blended over the picture (step 9c).
+    int recordSeeThrough(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass,
+                         bool withWater) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -146,6 +154,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
                VkExtent2D extent);
     // The chunks `glClip` sees, the blocks and then the plants.
     void drawChunks(VkCommandBuffer commands, const float glClip[16]);
+    // The see-through draws recordSeeThrough gathered (m_draws), once.
+    int replaySeeThrough(VkCommandBuffer commands);
 
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
     struct FrameBuffer
@@ -170,7 +180,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     struct Chunk
     {
         float lo[3], hi[3];
-        std::vector<Range> solid, plant, water;
+        std::vector<Range> solid, plant, water, glass;
     };
     struct Draw
     {
@@ -194,6 +204,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (blocksSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowBlocks.*)
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;    // the sun's, into the sea's pictures
+    // step 9c: the see-through blocks' depth, then their colour blended
+    VkPipeline m_seeDepthPipeline = VK_NULL_HANDLE;
+    VkPipeline m_seeColourPipeline = VK_NULL_HANDLE;
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
     // for each frame in flight, one for each pass (VulkanSun::Pass)
@@ -207,6 +220,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     size_t m_vertexBytes = 0;
     std::vector<Chunk> m_chunks;
     bool m_hasWater = false; // some chunk has water's faces
+    bool m_hasGlass = false; // ... glass's (step 9c)
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};
