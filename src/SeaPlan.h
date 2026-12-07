@@ -188,4 +188,23 @@ inline bool orthographic(const float projection[16])
 // Whether the rain-soaked ground is drawn: wet at all, the camera above
 // the water and not looking straight down from above (the top view).
 bool wetWanted(float wetness, bool underwater, bool orthographic);
+
+// ---------------------------------------------------------------------
+// Rain (step 9c)
+// ---------------------------------------------------------------------
+
+// The rain's streaks falling round the camera, in a box this wide:
+// kRainStreaks lines, each two vertices (x, y, z: the streak's random
+// seed, each 0..1; w: 0 at its foot, 1 at its head). The vertex shader
+// (particles.vert's mode 2) places them; in rain `rain` (0..1) the first
+// rainStreaks(rain) of them are drawn.
+constexpr int kRainStreaks = 1400;
+constexpr float kRainBox = 60.0f;
+std::vector<float> rainSeeds();
+int rainStreaks(float rain);
+// Their colour by the light of day (SkyState::day), added to the scene.
+void rainColour(float day, float colour[3]);
+// Whether the streaks are drawn: raining at all, the camera above the
+// water and not looking straight down from above (the top view).
+bool rainWanted(float rain, bool underwater, bool orthographic);
 } // namespace SeaPlan

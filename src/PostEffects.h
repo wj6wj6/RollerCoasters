@@ -262,6 +262,7 @@ class PostEffects
     float m_deepColor[3];    // colour of the water looking down ...
     float m_shallowColor[3]; // ... and looking up towards the surface
     std::vector<float> m_specks;
+    std::vector<float> m_rainSeeds; // SeaPlan::rainSeeds(), made the first time it rains
 
     // Camera of the main view, captured in beginScene().
     float m_view[16];
