@@ -209,6 +209,9 @@ int main(int argc, char **argv)
         // above the water: the reflection and the scene), as --doctor counts
         expect(run.trainParts > 0 && run.rideDraws == 2 * (2 + run.trainParts),
                "the ride was drawn with it, into the reflection and the scene");
+        // Step 10a: on its trestles, worked out from the island's grid
+        std::printf("trestles: %d draw calls\n", run.trestleDraws);
+        expect(run.trestleDraws > 0, "the track's trestles were drawn with it");
         // Step 7: lit by the sun (the preview's default), its shadow maps
         // drawn before each frame, the coarse one at least once.
         std::printf("sun: %s, %d shadow maps in the last frame, %d draws in them, the coarse "

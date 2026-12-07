@@ -248,6 +248,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                         " draw calls: the track in 2, " +
                                         std::to_string(run.trainParts) + " train parts" +
                                         (run.seaDrawn ? ", in each of the sea's pictures" : "")});
+            // step 10a: the track stands on its trestles, worked out from
+            // the island's grid
+            checks.push_back({"vulkan trestles", run.trestleDraws > 0,
+                              run.trestleDraws > 0      ? std::to_string(run.trestleDraws) +
+                                                              " draw calls for the track's trestles"
+                              : run.islandError.empty() ? "none drawn"
+                                                        : run.islandError});
         }
         if (drew)
             checks.push_back(
