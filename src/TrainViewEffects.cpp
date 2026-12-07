@@ -22,6 +22,7 @@
 #include "MatrixMath.h"
 #include "PixelArt.h"
 #include "TrainView.H"
+#include "TrackSampling.h"
 #include "TrainModel.h"
 #include "TrainWindow.H"
 #include "Utilities/3DUtils.h"
@@ -32,11 +33,12 @@
 namespace
 {
 
-// Lets renderAdvancedFrame() draw the floor and everything on it.
+// Lets renderAdvancedFrame() draw the floor and everything on it. seconds:
+// the frame's time (LightingFrame::time), the same in every pass.
 class TrainViewScene : public SceneCallbacks
 {
   public:
-    explicit TrainViewScene(TrainView *view) : m_view(view)
+    TrainViewScene(TrainView *view, float seconds) : m_view(view), m_seconds(seconds)
     {
     }
     void drawGround() override
@@ -62,11 +64,12 @@ class TrainViewScene : public SceneCallbacks
     {
         if (!shadowPass)
             setupFloor();
-        m_view->drawUnderwater(shadowPass);
+        m_view->drawUnderwater(shadowPass, m_seconds, clipBelowY);
     }
 
   private:
     TrainView *m_view;
+    float m_seconds;
 };
 
 float secondsSinceStart()
@@ -74,24 +77,6 @@ float secondsSinceStart()
     static const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
     return elapsed.count();
-}
-
-// Same side/up construction the train uses: side is horizontal, up is
-// perpendicular to the direction of travel.
-void trainUpVector(const Pnt3f &forward, Pnt3f &up)
-{
-    Pnt3f side(forward.z, 0.0f, -forward.x);
-    float length = sqrtf(side.x * side.x + side.z * side.z);
-    if (length < 0.0001f)
-    {
-        side = Pnt3f(-forward.y, forward.x, 0.0f);
-        length = sqrtf(side.x * side.x + side.y * side.y);
-    }
-    if (length > 0.0001f)
-        side = side * (1.0f / length);
-    up = Pnt3f(forward.y * side.z - forward.z * side.y, forward.z * side.x - forward.x * side.z,
-               forward.x * side.y - forward.y * side.x);
-    up.normalize();
 }
 
 } // namespace
@@ -156,24 +141,7 @@ void TrainView::drawSupports(bool shadowPass)
         m_supportPoints.clear();
         for (const ControlPoint &p : m_pTrack->points)
             m_supportPoints.push_back(p.pos);
-        m_supportPath.clear();
-        const TrackSplineType type = static_cast<TrackSplineType>(splineType);
-        const float period = static_cast<float>(m_pTrack->points.size());
-        Pnt3f last = m_pTrack->evaluatePosition(0.0f, type);
-        float travelled = 1.0f;
-        for (float u = 0.0f; u < period; u += 0.01f)
-        {
-            const Pnt3f p = m_pTrack->evaluatePosition(u, type);
-            const float dx = p.x - last.x, dy = p.y - last.y, dz = p.z - last.z;
-            travelled += sqrtf(dx * dx + dy * dy + dz * dz);
-            last = p;
-            if (travelled < 1.0f)
-                continue;
-            travelled = 0.0f;
-            m_supportPath.push_back(p.x);
-            m_supportPath.push_back(p.y);
-            m_supportPath.push_back(p.z);
-        }
+        m_supportPath = pathEveryUnit(*m_pTrack, static_cast<TrackSplineType>(splineType));
     }
     m_land.drawSupports(m_supportPath, shadowPass);
 }
@@ -187,10 +155,10 @@ float TrainView::animationTime() const
     return secondsSinceStart();
 }
 
-void TrainView::drawUnderwater(bool shadowPass)
+void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
 {
     PerfScope part(PerfStage::Ocean);
-    m_ocean.draw(shadowPass, secondsSinceStart());
+    m_ocean.draw(shadowPass, seconds, clipBelowY);
 }
 
 void TrainView::drawLandWater()
@@ -230,7 +198,7 @@ void TrainView::drawAdvanced()
     if (toggles.water)
         stirWater(frame);
 
-    TrainViewScene scene(this);
+    TrainViewScene scene(this, frame.time);
     renderAdvancedFrame(lighting, effects, frame, toggles, w(), h(), scene);
 }
 
@@ -244,11 +212,12 @@ void TrainView::stirWater(const LightingFrame &frame)
     // 8e: the Vulkan preview stirs its grid with the same)
     WaterSurface &surface = effects.surface();
     std::vector<float> vehicles;
-    // (only the wave equation is stirred: Stir::update() then only forgets
-    // the train, and needs neither it nor the camera)
+    // (only the wave equation's grid is stirred, in Wave Equation and
+    // Blend: else Stir::update() only forgets the train, and needs neither
+    // it nor the camera)
     bool placed = false;
     float camera[2] = {0.0f, 0.0f};
-    if (surface.model() == WaveModel::Equation)
+    if (WaterWaves::usesGrid(surface.model()))
     {
         TrainModel::vehiclePositions(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                                      vehicles);
@@ -299,10 +268,11 @@ void TrainView::dropStone(int mouseX, int mouseY)
     if (!TransformGizmo::lineOfSight(m_editCamera, mouseX, mouseY, origin, direction) ||
         !WaterWaves::hitWater(origin, direction, OceanWorld::waterLevel(), x, z))
         return;
-    // only the wave equation shows it: a stone switches the waves to it
-    if (tw->settings.waves != static_cast<int>(WaveModel::Equation))
+    // only the wave equation's grid shows it (Wave Equation, Blend): a
+    // stone switches the other waves to Wave Equation
+    if (!WaterWaves::usesGrid(WaterWaves::fromIndex(tw->settings.waves)))
         tw->settings.waves = static_cast<int>(WaveModel::Equation);
-    effects.surface().setModel(WaveModel::Equation);
+    effects.surface().setModel(WaterWaves::fromIndex(tw->settings.waves));
     effects.surface().addDrop(WaterWaves::stone(x, z));
     tw->damageMe();
 }
@@ -442,24 +412,11 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         frame.staticSceneKey = hash;
     }
 
-    frame.hasTrain = m_pTrack->points.size() >= 4;
+    const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+    frame.hasTrain = TrainModel::pose(*m_pTrack, splineType, frame.trainPosition,
+                                      frame.trainForward, frame.trainUp);
     if (frame.hasTrain)
     {
-        const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
-        const Pnt3f position = m_pTrack->evaluatePosition(m_pTrack->trainU, splineType);
-        Pnt3f forward = m_pTrack->evaluateTangent(m_pTrack->trainU, splineType);
-        forward.normalize();
-        Pnt3f up;
-        trainUpVector(forward, up);
-        frame.trainPosition[0] = position.x;
-        frame.trainPosition[1] = position.y;
-        frame.trainPosition[2] = position.z;
-        frame.trainForward[0] = forward.x;
-        frame.trainForward[1] = forward.y;
-        frame.trainForward[2] = forward.z;
-        frame.trainUp[0] = up.x;
-        frame.trainUp[1] = up.y;
-        frame.trainUp[2] = up.z;
 
         // a sphere round all its cars and riders, and where they are, for
         // the coarse shadow map (it draws the train only when it is far)

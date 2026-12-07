@@ -92,6 +92,15 @@
                   Bloom or SSAO is on: with Water off there is no
                   reflection, no sea and nothing under it.
 
+                  Step 9c, after the water on land (OpenGL's drawRain): in
+                  the rain, above the water, the streaks round the camera
+                  (SeaPlan::rainSeeds) as lines, with the specks' shader
+                  (its mode 2), tested against the depth and added to the
+                  scene. And the see-through blocks (the island's glass,
+                  and in the reflection its water too) after the drawers'
+                  solid ones (Drawer::recordSeeThrough), blended over
+                  what is behind them, as LandWorld::drawWater does.
+
 *************************************************************************/
 #pragma once
 
@@ -146,6 +155,21 @@ class VulkanSea : public VulkanRenderer::Overlay
         {
             (void)commands;
             (void)glClip;
+            return 0;
+        }
+        // Step 9c: the see-through blocks (the glass; with `withWater`
+        // the water on land too, as it is in the reflection, which has no
+        // sea drawn after it), in the same rendering after every drawer's
+        // recordScene: their depth first, then their colour blended over
+        // what is behind them where they are the nearest (LandWorld::
+        // drawWater). Returns the draw calls it made.
+        virtual int recordSeeThrough(VkCommandBuffer commands, int frame, const ScenePass &pass,
+                                     bool withWater)
+        {
+            (void)commands;
+            (void)frame;
+            (void)pass;
+            (void)withWater;
             return 0;
         }
 
@@ -301,6 +325,17 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_wetDrawn;
     }
+    // Step 9c, the last prepare()'s rain streaks drawn (0 when dry, under
+    // the water or from above), and the see-through blocks' draw calls in
+    // its two pictures.
+    int rainStreaksDrawn() const
+    {
+        return m_rainDrawn;
+    }
+    int seeThroughDraws() const
+    {
+        return m_seeThroughDraws;
+    }
     VkFormat depthFormat() const
     {
         return m_depthFormat;
@@ -388,7 +423,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // choice: by the model picked, even when its pictures are missing)
     bool fineMesh() const
     {
-        return m_waves.model() != WaveModel::Gerstner;
+        return WaterWaves::fineMesh(m_waves.model());
     }
     void dropProgram(Program &program);
     void fillUniforms(int frame);
@@ -409,6 +444,13 @@ class VulkanSea : public VulkanRenderer::Overlay
     // ... in a rendering of their own into the scene (colour and depth as
     // they are): with SSAO on they come after it (step 9b)
     void drawParticlesOver(VkCommandBuffer commands, int frame);
+    // A rendering into the scene's colour and depth as they are, after the
+    // last one's writes (viewport and scissor set): the particles' with
+    // SSAO, the rain's (step 9c). The caller ends it.
+    void beginOverScene(VkCommandBuffer commands);
+    // Step 9c: the rain's streaks (m_rainWanted of them), inside such a
+    // rendering.
+    void recordRain(VkCommandBuffer commands, int frame);
     void drawUnderwater(VkCommandBuffer commands, int frame);
     // One full screen pass into `target` (its whole picture: what was there
     // is not kept), with a program's set `copy`, then made readable; counted
@@ -453,11 +495,13 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_freshPictures = false; // made since the last prepare(): clear the ones read unmade
     // under the water (step 8d)
     Program m_shaftMap, m_shafts, m_shaftBlur, m_fog, m_particles;
-    Picture m_shaftNear, m_shaftFar;    // SeaPlan::kShaftTexels a side, four depths each
-    Picture m_rays, m_raysAcross;       // half size: the shafts, and the first blur's
-    VkBuffer m_points = VK_NULL_HANDLE; // the specks' seeds, then the bubbles
+    Picture m_shaftNear, m_shaftFar; // SeaPlan::kShaftTexels a side, four depths each
+    Picture m_rays, m_raysAcross;    // half size: the shafts, and the first blur's
+    // the specks' seeds, then the bubbles, then the rain's streaks (9c)
+    VkBuffer m_points = VK_NULL_HANDLE;
     VkDeviceMemory m_pointsMemory = VK_NULL_HANDLE;
     uint32_t m_bubbles = 0;
+    uint32_t m_rainFirst = 0; // the first streak's vertex in m_points
     std::vector<float> m_bubbleSources;
     // after the scene (step 9a)
     Program m_bright, m_blur, m_murkCopy, m_godRays;
@@ -478,6 +522,11 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_wetWanted = false; // this frame's
     int m_aoPasses = 0;
     bool m_wetDrawn = false;
+    // the rain (step 9c): m_particles' pipeline with lines, its third set
+    VkPipeline m_rainLines = VK_NULL_HANDLE;
+    int m_rainWanted = 0; // this frame's streaks (SeaPlan::rainStreaks), 0: none
+    int m_rainDrawn = 0;
+    int m_seeThroughDraws = 0;
     VkBuffer m_quad = VK_NULL_HANDLE; // the full screen quad (two triangles)
     VkDeviceMemory m_quadMemory = VK_NULL_HANDLE;
     // The sea's two meshes: the grid of quads (the Gerstner waves) and the

@@ -1114,7 +1114,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     // the wave equation's grid stays round the same place; its steps due
     // run now, before the scene is copied (they draw into frame buffers
     // of their own)
-    const bool fine = m_surface.model() != WaveModel::Gerstner;
+    const bool fine = WaterWaves::fineMesh(m_surface.model());
     m_surface.simulate(time, cx, cz);
     // (the night glow's copy only when the shader will read it: above the
     // sea once the dusk has faded)
@@ -1197,17 +1197,20 @@ void PostEffects::drawRain(const SkyState &sky, float time, float rain)
     float invView[16];
     if (!invert(m_view, invView))
         identity(invView);
-    const int streaks = static_cast<int>(1400.0f * rain);
-    const float light = 0.03f + 0.10f * sky.day;
+    if (m_rainSeeds.empty())
+        m_rainSeeds = SeaPlan::rainSeeds();
+    const int streaks = SeaPlan::rainStreaks(rain);
+    float colour[3];
+    SeaPlan::rainColour(sky.day, colour);
 
     glUseProgram(m_particleProgram);
     glUniform3f(m_particleLoc.camPos, invView[12], invView[13], invView[14]);
     glUniform1f(m_particleLoc.time, time);
-    glUniform1f(m_particleLoc.box, 60.0f);
+    glUniform1f(m_particleLoc.box, SeaPlan::kRainBox);
     glUniform1f(m_particleLoc.pointScale, 1.0f);
     glUniform1f(m_particleLoc.waterLevel, waterLevel);
     glUniform1i(m_particleLoc.mode, 2);
-    glUniform3f(m_particleLoc.color, light, light * 1.05f, light * 1.15f);
+    glUniform3fv(m_particleLoc.color, 1, colour);
 
     glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT | GL_LINE_BIT);
     glEnable(GL_DEPTH_TEST);
@@ -1216,20 +1219,8 @@ void PostEffects::drawRain(const SkyState &sky, float time, float rain)
     glBlendFunc(GL_ONE, GL_ONE);
     glLineWidth(1.0f);
     glBegin(GL_LINES);
-    for (int i = 0; i < streaks; ++i)
-    {
-        float seed[3];
-        for (int k = 0; k < 3; ++k)
-        {
-            unsigned int h = static_cast<unsigned int>(i * 3 + k + 7919) * 2654435761u;
-            h ^= h >> 15;
-            h *= 2246822519u;
-            h ^= h >> 13;
-            seed[k] = static_cast<float>(h % 10000u) / 10000.0f;
-        }
-        glVertex4f(seed[0], seed[1], seed[2], 0.0f);
-        glVertex4f(seed[0], seed[1], seed[2], 1.0f);
-    }
+    for (int i = 0; i < 2 * streaks; ++i)
+        glVertex4fv(&m_rainSeeds[static_cast<size_t>(i) * 4]);
     glEnd();
     glPopAttrib();
     glUseProgram(0);
@@ -1528,9 +1519,11 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         LightingFrame reflected = frame;
         reflected.clipBelowY = effects.waterLevel;
         lighting.begin(reflected);
+        scene.clipBelowY = reflected.clipBelowY;
         scene.drawGround();
-        scene.drawUnderwater(false); // the islet sticks out of the water
+        scene.drawUnderwater(false); // only what sticks out of the water: the islet
         scene.drawObjects(false);
+        scene.clipBelowY = -1e9f;
         lighting.end();
         glDisable(GL_STENCIL_TEST);
         glPopMatrix();
@@ -1577,7 +1570,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     // sea bed under it (what is under the water traces nothing)
     if (tracedMaterials)
         effects.applyMaterialReflections(lighting);
-    if (frame.rain > 0.01f && !underwater && !frame.orthographic)
+    if (SeaPlan::rainWanted(frame.rain, underwater, frame.orthographic))
         effects.drawRain(sky, frame.time, frame.rain);
     if (underwater)
         effects.applyUnderwater(lighting, frame.time);

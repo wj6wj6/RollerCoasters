@@ -147,6 +147,8 @@ struct Result
                                   // 2 for the track, then one a train part (with
                                   // the sea, that in each of its two pictures)
     int trainParts = 0;           // the train's parts in the last frame
+    int trestleDraws = 0;         // the trestles' draw calls in the last frame (step 10a;
+                                  // with the sea, into both its pictures)
     std::string rideError;        // why the ride could not go on the card
     bool sunLit = false;          // the last frame was lit by the sun (VulkanSun)
     int shadowPasses = 0;         // ... with this many shadow maps drawn first
@@ -177,6 +179,8 @@ struct Result
     bool postDrawn = false;       // step 9b: the sea's pictures were drawn (Water, Bloom or SSAO)
     int aoPasses = 0;             // ... the ambient occlusion's full screen passes, last frame
     bool wetDrawn = false;        // ... the wet ground drawn over the scene
+    int rainStreaks = 0;          // step 9c: the rain's streaks drawn, last frame
+    int seeThroughDraws = 0;      // ... the glass's (and the mirrored water's) draws, last frame
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

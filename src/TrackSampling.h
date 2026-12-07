@@ -46,6 +46,11 @@ struct TrackSubdivision
 std::vector<TrackArcSample> sampleTrackUniform(const CTrack &track, TrackSplineType splineType,
                                                int samplesPerSegment);
 
+// Points along the whole track about a unit apart (x, y, z for each), from
+// u = 0 on: what LandWorld stands the trestles under (supportsPacked(),
+// drawSupports()).
+std::vector<float> pathEveryUnit(const CTrack &track, TrackSplineType splineType);
+
 // Points where the track needs them (see the comment at the top). Every
 // control-point segment starts with a sample at its start, so the corners of
 // a Linear track are kept exactly. First and last sample as above.

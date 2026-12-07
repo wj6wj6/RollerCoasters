@@ -159,7 +159,8 @@ static AppControl::Check framesInFlightCheck(VulkanPreview::Settings settings, i
 // Step 8b: the sea's other waves (VulkanWaves), each for a few frames: the
 // height maps on the card, then the wave equation's compute passes with a
 // stone dropped in the first frame (step 8e: and the rain's drops, and the
-// train's splash where it runs through the sea). Without the island (the
+// train's splash where it runs through the sea; 9c: the rain's streaks
+// drawn too). Without the island (the
 // ride is enough for the sun, which the sea needs).
 static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &errors, int &warnings)
 {
@@ -169,10 +170,10 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
     settings.frames = 30;
     settings.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
     std::string detail;
-    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
+    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation, WaveModel::Blend})
     {
         settings.waves = model;
-        settings.stone = settings.rain = model == WaveModel::Equation;
+        settings.stone = settings.rain = WaterWaves::usesGrid(model);
         const VulkanPreview::Result run = VulkanPreview::run(settings);
         errors += run.info.validationErrors;
         warnings += run.info.validationWarnings;
@@ -185,13 +186,20 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
         if (model == WaveModel::HeightMap)
             detail = "height maps from " + run.heightSource;
         else if (run.waveSteps <= 0)
-            return {"vulkan waves", false, "the wave equation took no steps"};
+            return {"vulkan waves", false,
+                    std::string(WaterWaves::name(model)) + ": the wave equation took no steps"};
         else if (run.drops <= 0)
-            return {"vulkan waves", false, "no drops from the rain went into the wave equation"};
+            return {"vulkan waves", false,
+                    std::string(WaterWaves::name(model)) +
+                        ": no drops from the rain went into the wave equation"};
+        else if (run.rainStreaks <= 0)
+            return {"vulkan waves", false,
+                    std::string(WaterWaves::name(model)) + ": the rain's streaks were not drawn"};
         else
-            detail += "; the wave equation " + std::to_string(run.waveSteps) +
-                      " steps (compute shaders), " + std::to_string(run.drops) +
-                      " drops (the rain, the train)";
+            detail += "; " + std::string(WaterWaves::name(model)) + ": the wave equation " +
+                      std::to_string(run.waveSteps) + " steps (compute shaders), " +
+                      std::to_string(run.drops) + " drops (the rain, the train), " +
+                      std::to_string(run.rainStreaks) + " rain streaks";
     }
     return {"vulkan waves", true, detail};
 }
@@ -244,6 +252,13 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                         " draw calls: the track in 2, " +
                                         std::to_string(run.trainParts) + " train parts" +
                                         (run.seaDrawn ? ", in each of the sea's pictures" : "")});
+            // step 10a: the track stands on its trestles, worked out from
+            // the island's grid
+            checks.push_back({"vulkan trestles", run.trestleDraws > 0,
+                              run.trestleDraws > 0      ? std::to_string(run.trestleDraws) +
+                                                              " draw calls for the track's trestles"
+                              : run.islandError.empty() ? "none drawn"
+                                                        : run.islandError});
         }
         if (drew)
             checks.push_back(
@@ -277,11 +292,12 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                            std::to_string(run.seaLifeBoxes) + " boxes in one instanced draw"});
         // step 8e: the island's ponds, streams and falls, drawn as the sea is
         if (drew && run.seaDrawn)
-            checks.push_back({"vulkan land water", run.landWaterDraws > 0,
-                              run.landWaterDraws > 0
-                                  ? std::to_string(run.landWaterDraws) +
-                                        " draws with the sea's shaders, after the sea"
-                                  : std::string("none in view")});
+            checks.push_back(
+                {"vulkan land water", run.landWaterDraws > 0,
+                 (run.landWaterDraws > 0 ? std::to_string(run.landWaterDraws) +
+                                               " draws with the sea's shaders, after the sea"
+                                         : std::string("none in view")) +
+                     "; glass " + std::to_string(run.seeThroughDraws) + " draws (step 9c)"});
         // step 9a: the bloom (its bright part and three blurs), the god rays
         // when the sun is in the picture, the night glow at night
         if (drew && run.seaDrawn)

@@ -63,8 +63,8 @@ bool readCamera(const char *text, Camera &value)
 
 bool readWaves(const char *text, int &value)
 {
-    static const char *const kWaves[] = {"gerstner", "heightmap", "equation"};
-    for (int i = 0; i < 3; ++i)
+    static const char *const kWaves[] = {"gerstner", "heightmap", "equation", "blend"};
+    for (int i = 0; i < 4; ++i)
         if (std::strcmp(text, kWaves[i]) == 0)
         {
             value = i;
@@ -186,7 +186,8 @@ const char *usage()
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
            "                      [--rain on|off] [--shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
-           "                      [--waves gerstner|heightmap|equation] [--reflect scene|sky]\n"
+           "                      [--waves gerstner|heightmap|equation|blend]\n"
+           "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
            "                      [--menu pause|ride|camera|track|lighting|world|controls\n"
            "                              |materials]\n"

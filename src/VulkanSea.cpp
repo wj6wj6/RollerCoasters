@@ -961,6 +961,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_godRaysDrawn = false;
     m_aoPasses = 0;
     m_wetDrawn = false;
+    m_rainDrawn = m_seeThroughDraws = 0;
     m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
         return false;
@@ -1057,14 +1058,17 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     VkRenderingAttachmentInfo depth = colour;
     depth.imageView = m_scene.depth.view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    // (read after the sea only when copied again: for the water on land,
-    // and under the water for the fog; or by the god rays, step 9a)
     bool landWater = false;
     for (Drawer *drawer : m_drawers)
         landWater = landWater || (drawer && drawer->hasLandWater());
+    // (read after the sea only when copied again: for the water on land,
+    // and under the water for the fog; or by the god rays, step 9a; or
+    // tested by the rain, 9c)
     const bool raysRead = m_rayPlan.drawn;
-    depth.storeOp = m_underwater || landWater || raysRead ? VK_ATTACHMENT_STORE_OP_STORE
-                                                          : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    const bool rain = m_rainWanted > 0 && m_rainLines != VK_NULL_HANDLE;
+    depth.storeOp = m_underwater || landWater || raysRead || rain
+                        ? VK_ATTACHMENT_STORE_OP_STORE
+                        : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     rendering.renderArea = {{0, 0}, extent};
@@ -1101,8 +1105,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     if (landWater && m_landWater != VK_NULL_HANDLE)
     {
         copyScene(commands);
-        depth.storeOp = m_underwater || raysRead ? VK_ATTACHMENT_STORE_OP_STORE
-                                                 : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth.storeOp = m_underwater || raysRead || rain ? VK_ATTACHMENT_STORE_OP_STORE
+                                                         : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         vkCmdBeginRendering(commands, &rendering);
         vkCmdSetViewport(commands, 0, 1, &viewport);
         vkCmdSetScissor(commands, 0, 1, &scissor);
@@ -1114,6 +1118,15 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         for (Drawer *drawer : m_drawers)
             if (drawer && drawer->hasLandWater())
                 m_landWaterDraws += drawer->recordLandWater(commands, glClip);
+        vkCmdEndRendering(commands);
+    }
+
+    // 5b. the rain's streaks (drawRain), tested against everything, the
+    // sea and the ponds included
+    if (rain)
+    {
+        beginOverScene(commands);
+        recordRain(commands, frame);
         vkCmdEndRendering(commands);
     }
 
@@ -1278,6 +1291,12 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
         for (Drawer *drawer : m_drawers)
             if (drawer)
                 m_sceneDraws += drawer->recordScene(commands, frame, scene);
+        // the glass after everything solid, and in the reflection the
+        // water on land too (OpenGL's drawObjects: drawWater there, only
+        // drawGlass in the scene, whose water the sea's shader draws)
+        for (Drawer *drawer : m_drawers)
+            if (drawer)
+                m_seeThroughDraws += drawer->recordSeeThrough(commands, frame, scene, reflection);
         // the specks and bubbles, into the scene once it is drawn
         // (drawParticles, before the sea; with SSAO after it, as OpenGL's:
         // drawParticlesOver)
@@ -1350,7 +1369,10 @@ void VulkanSea::stop()
           &m_bright, &m_blur, &m_murkCopy, &m_godRays, &m_ssao, &m_aoApply, &m_wet})
         dropProgram(*program);
     destroyPipeline(m_device, m_landWater);
+    destroyPipeline(m_device, m_rainLines);
     m_landWaterDraws = 0;
+    m_rainWanted = m_rainDrawn = m_seeThroughDraws = 0;
+    m_rainFirst = 0;
     destroyBuffer(m_device, m_quad, m_quadMemory);
     destroyBuffer(m_device, m_points, m_pointsMemory);
     m_bubbles = 0;

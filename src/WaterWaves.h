@@ -33,20 +33,40 @@ enum class WaveModel
 {
     Gerstner = 0,
     HeightMap = 1,
-    Equation = 2
+    Equation = 2,
+    // the three together (the default): the Gerstner waves' swell, the
+    // height maps' two smaller layers over it as finer chop, and the wave
+    // equation's ripples (stones, the train, the rain) on top
+    Blend = 3
 };
 
 namespace WaterWaves
 {
 
-constexpr int kModels = 3;
+constexpr int kModels = 4;
 
-// "Gerstner", "Height Map", "Wave Equation"
+// "Gerstner", "Height Map", "Wave Equation", "Blend"
 const char *name(WaveModel model);
 // the next model, round to the first after the last
 WaveModel next(WaveModel model);
-// the model numbered 0, 1 or 2; Gerstner for anything else
+// the model numbered 0 to 3; Gerstner for anything else
 WaveModel fromIndex(int index);
+// What a model reads: the height maps (Height Map, Blend); the wave
+// equation's grid, which stones, the train and the rain stir (Wave
+// Equation, Blend); the finer mesh (Height Map and Wave Equation alone:
+// Blend moves the Gerstner waves' mesh, its finer detail only shading it).
+inline bool usesHeightMaps(WaveModel model)
+{
+    return model == WaveModel::HeightMap || model == WaveModel::Blend;
+}
+inline bool usesGrid(WaveModel model)
+{
+    return model == WaveModel::Equation || model == WaveModel::Blend;
+}
+inline bool fineMesh(WaveModel model)
+{
+    return model == WaveModel::HeightMap || model == WaveModel::Equation;
+}
 
 //************************************************************************
 // Height maps
@@ -234,7 +254,7 @@ void rainDrops(float rain, float seconds, float x, float z, float reach, unsigne
                std::vector<Drop> &drops);
 
 // What stirs the wave equation's grid each frame, as TrainView does it
-// with World > Waves on Wave Equation (step 8e of the move to Vulkan: the
+// with World > Waves on Wave Equation or Blend (step 8e of the move to Vulkan: the
 // Vulkan preview stirs its grid with the same): the train (TrainSplash)
 // and the rain round the camera, over the time since the last frame (at
 // most a quarter of a second). With another wave model nothing stirs it
@@ -289,9 +309,25 @@ struct GridFrame
 // follows the camera in whole cells, fixed steps of kStepSeconds as the
 // time since the last frame holds (at most kMostStepsAFrame, then the
 // water slows down), the drops gathered since.
+// With sleeps set (Blend) the grid sleeps, taking no steps, from the start
+// and once kQuietSeconds have passed with no drop (the ripples have all but
+// died away: kDamping alone leaves 6% of them); the next drop wakes it from
+// still water.
+constexpr float kQuietSeconds = 12.0f;
 class GridSchedule
 {
   public:
+    void setSleeps(bool sleeps)
+    {
+        m_sleeps = sleeps;
+        m_asleep = sleeps;
+        m_quiet = 0.0f;
+    }
+    // no ripples now: the sea's shaders leave the grid out (uWaveGrid.z 0)
+    bool asleep() const
+    {
+        return m_asleep;
+    }
     // Starts again from still water (a new model, new pictures).
     void restart()
     {
@@ -328,6 +364,9 @@ class GridSchedule
     float m_originZ = 0.0f;
     float m_lastTime = -1.0f;
     float m_owed = 0.0f; // seconds not yet stepped
+    bool m_sleeps = false;
+    bool m_asleep = false;
+    float m_quiet = 0.0f; // seconds since the last drop
 };
 
 // The numbers the sea's shaders take for the surface (kWaterSurface*Glsl,
@@ -344,7 +383,8 @@ struct SurfaceUniforms
     float heightTexels = 1.0f;
     float grid[4]; // corner x, z; 1 / the grid's size; a cell
 };
+// gridAwake false: the grid sleeps (GridSchedule::asleep), grid[2] 0.
 SurfaceUniforms surfaceUniforms(int model, float heightMean, int heightSize, float originX,
-                                float originZ);
+                                float originZ, bool gridAwake = true);
 
 } // namespace WaterWaves

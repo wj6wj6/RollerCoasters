@@ -135,6 +135,31 @@ void VulkanSea::fillPost(int frame)
     const LightingFrame &weather = m_sun->frame();
     m_wetWanted =
         SeaPlan::wetWanted(weather.wetness, m_underwater, SeaPlan::orthographic(m_projection));
+    // the rain's streaks (step 9c; drawRain), drawn after the water on land
+    m_rainWanted =
+        SeaPlan::rainWanted(weather.rain, m_underwater, SeaPlan::orthographic(m_projection))
+            ? SeaPlan::rainStreaks(weather.rain)
+            : 0;
+    if (m_rainWanted > 0)
+    {
+        // the streaks round the camera (drawRain: uCamPos from the view's
+        // inverse, which is the eye), the particles' third set
+        float colour[3], vulkanProjection[16];
+        SeaPlan::rainColour(sky.day, colour);
+        depthZeroToOne(m_projection, vulkanProjection);
+        const Block b{m_particles.port,
+                      m_particles.sets[static_cast<size_t>(frame * m_particles.copies + 2)].mapped,
+                      m_uniformError};
+        b.floats("glProjectionMatrix", vulkanProjection, 16);
+        b.floats("glModelViewMatrix", m_view, 16);
+        b.floats("uCamPos", m_eye, 3);
+        b.number("uTime", m_time);
+        b.number("uBox", SeaPlan::kRainBox);
+        b.number("uPointScale", 1.0f);
+        b.number("uWaterLevel", m_waterLevel);
+        b.integer("uMode", 2);
+        b.floats("uColor", colour, 3);
+    }
     m_rayPlan = m_bloomOn ? SeaPlan::godRays(sky, m_projection, m_view, m_underwater, width, height)
                           : SeaPlan::GodRays();
     const auto set = [frame](Program &program, int copy) {

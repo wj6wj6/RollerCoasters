@@ -455,6 +455,11 @@ float waveHeightVertex(vec2 p, float t, float cell)
     if (uWaveModel == 1)
         return heightLayerLod(0, p, t, cell) + heightLayerLod(1, p, t, cell) +
                heightLayerLod(2, p, t, cell);
+    // Blend: the height maps' middle layer, half as high, over the swell
+    // (the Gerstner waves' mesh is too coarse for the finer layer and the
+    // ripples, which only shade it)
+    if (uWaveModel == 3)
+        return 0.5 * heightLayerLod(1, p, t, cell);
     if (uWaveModel == 2) {
         float e = 0.35 * cell;
         return waveStateAt(p) * 0.4 + (waveStateAt(p + vec2(e, 0.0)) + waveStateAt(p - vec2(e, 0.0)) +
@@ -485,9 +490,11 @@ void main()
     vec3 base = vec3(glVertex.x + uCenter.x, glVertex.y, glVertex.z + uCenter.y);
     float fade = 1.0 - smoothstep(0.55 * uWaveReach, 0.95 * uWaveReach, length(glVertex.xz));
     vec3 disp;
-    if (uWaveModel == 0) {
+    if (uWaveModel == 0 || uWaveModel == 3) {
         vec3 normal;
         oceanWaves(base.xz, uTime, 12.0, disp, normal); // four grid cells or longer
+        if (uWaveModel == 3)
+            disp.y += waveHeightVertex(base.xz, uTime, 3.0); // (SeaPlan::kGridCell)
     } else
         disp = vec3(0.0, waveHeightVertex(base.xz, uTime, glMultiTexCoord0.x), 0.0);
     vec2 sdfUv = base.xz / 1280.0 + 0.5;

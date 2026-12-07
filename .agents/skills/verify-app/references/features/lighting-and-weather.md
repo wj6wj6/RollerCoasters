@@ -8,7 +8,7 @@
 - `Rain`：天空轉陰、雨絲、水面漣漪，地面逐漸變濕並出現會反光的水窪。
 - `Materials`（`Lighting` →`Materials...`）：特殊材質各有自己的反光：鋼軌與礦車是金屬、金塊與礦石裡的金點像黃金、水晶與鑽石有閃光與彩色火光、玻璃與冰有 Fresnel 反射（冰上還有一層水膜）、雪會閃爍、海晶石有隨角度變色的薄膜、熔岩的光可調。每種材質的 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 都有滑桿，存在 `data/materials.txt`；`Reflections` 可選 `Off`（只有太陽的高光）、`Sky`（只映天空）、`Screen`（預設，螢幕空間追蹤映出場景）。平坦編輯島北邊有一排展示台（金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿），站在冰地板上。
 - `Reflect`（`World` 畫面，`--reflect scene|sky`）：水面的光學。`Scene`（預設）是多 pass 的場景反射與折射：反射 pass（鏡射相機）、螢幕空間反射、水面下的場景與深度；`Sky` 只用天空環境貼圖（sky box）：反射與折射都只查天空（折射光線朝下時是 sky box 的暗藍底），不畫反射 pass、不做 SSR、不看水面下的場景。用來對照 P4 的 Sky mapping 與 Multi-pass 兩種做法。
-- `Waves`（`World` 畫面，或 `V`）：海面的 `Gerstner`（預設）、`Height Map`（課程高度圖序列三層疊加）、`Wave Equation`（GPU 解波動方程；`B`、Fly 關 `Edit` 時右鍵丟石頭，列車穿過海面、下雨都會激起漣漪）。
+- `Waves`（`World` 畫面，或 `V`）：海面的 `Blend`（預設，下面三種合一：Gerstner 長浪、高度圖兩層細浪、波動方程的漣漪）、`Gerstner`、`Height Map`（課程高度圖序列三層疊加）、`Wave Equation`（GPU 解波動方程；`B`、Fly 關 `Edit` 時右鍵丟石頭，列車穿過海面、下雨都會激起漣漪）。
 
 ## 怎麼到達
 
@@ -19,7 +19,7 @@
 - shader 路徑是否可用：`doctor`。`shader lighting` 或 `post effects` 出現 `FAIL` 時，其他截圖都不能當成光影的證據。
 - 成功：`smoke -Only light`（`light-off`、`light-night`、`light-rain`，以及天空的 `light-sky-afternoon`、`light-sky-sunset`、`light-sky-dusk`、`light-sky-twilight`、`light-sky-night`、`light-sky-rain-night`）。
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
-- 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`），或 `--waves gerstner|heightmap|equation`。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
+- 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`、`world-waves-gerstner`、`world-waves-blend`），或 `--waves gerstner|heightmap|equation|blend`。`world-waves-blend` 在雨中，和 `world-waves-gerstner` 同一個位置，比較兩者：Blend 的長浪上有細碎的風浪與雨滴漣漪。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
 - 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。自動執行（`--screenshot`、`--benchmark`、`smoke`）一律用預設的材質數值，不讀本機的 `data/materials.txt`，所以截圖與量測不受手動拖過的滑桿影響。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
 - 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。
 
@@ -49,7 +49,7 @@
 - 正午經過惡地峽谷（Chase 與 Train `--u 35`）：峽谷裡窄窄的水道是平靜的藍綠色，只在岩壁邊有細細一條白沫，不是整條白浪；Train 視角的枕木上沒有一團團白色光暈。從高處看島（`World` 正午）：岸邊的白浪只在最靠岸的一兩道，沿岸一段強一段弱，淺海裡沒有一圈圈像等高線的白線；面向外海的海灘照樣有捲浪與泡沫。
 - 天上只有一種雲：柔和、會飄動的雲層，沒有方塊狀的白色積木雲。`Time` 依序調到 5、7、12、17、19、21、24 時（`World` 相機），雲正午是白色，日出、黃昏染成暖色，夜晚暗淡；`Rain` 開啟時雲和天空一起轉成灰色。
 - 水面光學：`World` →`Reflect` 切到 `Sky`，海面與池塘只映出天空（沒有島、棧橋、列車的倒影），也看不到海底與珊瑚，水色是均勻的深藍；黃昏時是深藍水面映著暖色天空，不會變成棕色；水下的畫面不變。切回 `Scene` 後與原本完全一樣。`smoke -Only world-water-sky`。
-- 海面波浪模式：`World` →`Waves` 或按 `V` 依序切到 `Height Map`、`Wave Equation` 再回到 `Gerstner`，每次切換畫面不閃黑、海面沒有破洞或接縫。`Height Map` 的波浪大小不一、方向交錯，從高處看不會排成格子，持續播放沒有跳格；`Wave Equation` 預設是平靜的海面。
+- 海面波浪模式：`World` →`Waves` 或按 `V` 依序切到 `Height Map`、`Wave Equation`、`Blend` 再回到 `Gerstner`，每次切換畫面不閃黑、海面沒有破洞或接縫。`Height Map` 的波浪大小不一、方向交錯，從高處看不會排成格子，持續播放沒有跳格；`Wave Equation` 預設是平靜的海面。
 - 漣漪：`Wave Equation` 下用 World 相機在海面上按 `B`（或 Fly 關掉 `Edit` 後右鍵對著海面），落點出現一圈圈往外擴散的漣漪，幾顆一起丟時會互相干涉，十幾秒內慢慢平息；移動相機時漣漪留在原處。`Grand Tour` 列車衝進海面處有一圈水花、沿著水面跑時拖出尾流；開 `Rain` 時鏡頭附近海面布滿小漣漪。潛到水下抬頭看，水面的扭曲跟著漣漪動。記錄幀率（F3 的 `Water & glass`）。
 - `Rain` 開啟約 6 秒內天空轉陰，出現雨絲與水面漣漪，草地出現會反光的水窪，水窪裡有雨滴漣漪；牆面與方塊側面斜看時有柔和的濕潤光澤與往下流的水痕，不是只有頂面反光。
 - 濕的表面（下雨時被淋到的牆與地面、水面上方一兩格的岸邊岩石與棧橋柱子）斜看時映出一點天空的光，像有一層水膜；草、花、藤蔓這類會搖動的植物不會。
@@ -59,3 +59,4 @@
 - 雲層、雲影與夜空細節：晴天抬頭可見具立體明暗與朝太陽銀邊的積雲及高空薄卷雲，陸地與海面有柔和移動的雲影（黃昏低角時平滑不閃爍、雨天淡出）；下雨時雲層蓋滿天空但仍有厚薄不均、較暗的雨雲腹部，不是一整片平的灰，海面轉成暗沉的灰藍綠，不是晴天的寶藍；晴朗夜晚可見帶微弱冷暖色溫的雙層星空、斜貫天頂的柔和銀河微光，以及雲層後方的極光：背對月亮那側天空一兩道彎折的光幕，下緣清楚、往上由青綠淡成藍紫，光束筆直下垂（不會從天頂放射、沒有一層層橫條格紋，月亮周圍與頭頂沒有；月亮高掛時變淡；雨天、白天與日落後的粉紅暮光裡都不出現，天完全黑了才有）；天空與夕陽漸層無明顯 8-bit 色帶；遠山與海面在低空帶有柔和的大氣透視微霧與逆光散射。
 - 水面與濕地反射細節：島上池塘、溪流是偏暗、不太看得進去的青綠色（只有最淺的岸邊看得到水底），倒影是柔和的灰青色而不是飽和的藍天，斜看映出飄動雲層、黃昏霞光與夜晚極光；樹冠下的水映出暗綠樹影；瀑布落水面帶有柔和流動白沫絲與落水池浪花；海面平面反射在畫面邊緣自然融進天空反射不拉扯，SSR 倒影平滑無水平斷層且不把明亮天空漏暈到暗樹幹邊緣；夜晚海面月亮倒映呈柔和的銀藍色波光（非橘色），夜晚燈籠、熔岩與極光在水面保有自然倒影；雨天水窪同步倒映天空、雲層、極光與柔和反光，樹幹與鐵軌邊緣沒有 SSAO 暗暈。
 - 光源：`Time` 調到正午時路燈只有燈籠本身微亮，周圍地面不偏橘；19 時後與夜晚，燈籠在地面與牆上灑出由暖金過渡到暖橘的柔和微閃暖光；岩山隧道裡白天也看得到燈籠壁龕的光；熔岩在夜晚照亮周圍；軌道旁樹林裡吊在樹冠下的燈籠，夜晚照亮周圍的樹葉與樹幹，棧橋的燈籠照亮自己那座的托梁與柱子上部。
+- `Blend`：靠近看長浪上有細碎、方向交錯的風浪，不會排成格子或條紋；`B` 丟石頭、下雨、列車入水時出現漣漪且不切換模式；停止擾動十幾秒後漣漪已經平靜，海面不跳動。F3 的 `Ocean`／海面成本和 `Gerstner` 相近（比 `Height Map`、`Wave Equation` 低）。
