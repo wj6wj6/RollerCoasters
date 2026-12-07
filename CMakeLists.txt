@@ -107,6 +107,8 @@ add_library(RollerCoastersCore STATIC
     src/LandTextures.h src/LandTextures.cpp
     src/LandWaterMotion.h
     src/LandWorld.h src/LandWorld.cpp
+    src/MaterialOptics.h
+    src/Materials.h src/Materials.cpp
     src/MatrixMath.h
     src/Mobs.h src/Mobs.cpp
     src/OceanWorld.h src/OceanWorld.cpp
@@ -144,6 +146,8 @@ add_library(RollerCoastersCore STATIC
     src/VulkanRide.h src/VulkanRide.cpp
     src/VulkanSea.h src/VulkanSea.cpp
     src/VulkanSeaLife.h src/VulkanSeaLife.cpp
+    src/VulkanSeaPost.cpp
+    src/VulkanSeaUnderwater.cpp
     src/VulkanSun.h src/VulkanSun.cpp
     src/VulkanWaves.h src/VulkanWaves.cpp
     src/WaterFlow.h src/WaterFlow.cpp

@@ -32,11 +32,12 @@
 namespace
 {
 
-// Lets renderAdvancedFrame() draw the floor and everything on it.
+// Lets renderAdvancedFrame() draw the floor and everything on it. seconds:
+// the frame's time (LightingFrame::time), the same in every pass.
 class TrainViewScene : public SceneCallbacks
 {
   public:
-    explicit TrainViewScene(TrainView *view) : m_view(view)
+    TrainViewScene(TrainView *view, float seconds) : m_view(view), m_seconds(seconds)
     {
     }
     void drawGround() override
@@ -62,12 +63,12 @@ class TrainViewScene : public SceneCallbacks
     {
         if (!shadowPass)
             setupFloor();
-        // the reflection cuts away all that is under the water: no sea life
-        m_view->drawUnderwater(shadowPass, !reflection);
+        m_view->drawUnderwater(shadowPass, m_seconds, clipBelowY);
     }
 
   private:
     TrainView *m_view;
+    float m_seconds;
 };
 
 float secondsSinceStart()
@@ -188,10 +189,10 @@ float TrainView::animationTime() const
     return secondsSinceStart();
 }
 
-void TrainView::drawUnderwater(bool shadowPass, bool life)
+void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
 {
     PerfScope part(PerfStage::Ocean);
-    m_ocean.draw(shadowPass, secondsSinceStart(), life);
+    m_ocean.draw(shadowPass, seconds, clipBelowY);
 }
 
 void TrainView::drawLandWater()
@@ -230,7 +231,7 @@ void TrainView::drawAdvanced()
     if (toggles.water)
         stirWater(frame);
 
-    TrainViewScene scene(this);
+    TrainViewScene scene(this, frame.time);
     renderAdvancedFrame(lighting, effects, frame, toggles, w(), h(), scene);
 }
 
@@ -240,26 +241,31 @@ void TrainView::drawAdvanced()
 //========================================================================
 void TrainView::stirWater(const LightingFrame &frame)
 {
+    // what stirs it is worked out without OpenGL (WaterWaves::Stir, step
+    // 8e: the Vulkan preview stirs its grid with the same)
     WaterSurface &surface = effects.surface();
-    const float seconds = m_stirTime < 0.0f ? 0.0f : fminf(frame.time - m_stirTime, 0.25f);
-    m_stirTime = frame.time;
-    if (surface.model() != WaveModel::Equation)
+    std::vector<float> vehicles;
+    // (only the wave equation is stirred: Stir::update() then only forgets
+    // the train, and needs neither it nor the camera)
+    bool placed = false;
+    float camera[2] = {0.0f, 0.0f};
+    if (surface.model() == WaveModel::Equation)
     {
-        m_trainSplash.reset();
-        return;
+        TrainModel::vehiclePositions(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
+                                     vehicles);
+        // the rain lands round the camera (none if the view cannot be undone)
+        float view[16], invView[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, view);
+        placed = invert(view, invView); // (false: invView not written)
+        if (placed)
+        {
+            camera[0] = invView[12];
+            camera[1] = invView[14];
+        }
     }
     std::vector<WaterWaves::Drop> drops;
-    std::vector<float> vehicles;
-    TrainModel::vehiclePositions(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
-                                 vehicles);
-    m_trainSplash.update(vehicles, effects.waterLevel, seconds, drops);
-
-    // the rain lands round the camera
-    float view[16], invView[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, view);
-    if (invert(view, invView))
-        WaterWaves::rainDrops(frame.rain, seconds, invView[12], invView[14], 70.0f, m_rainSeed,
-                              drops);
+    m_stir.update(frame.time, surface.model(), vehicles, effects.waterLevel,
+                  placed ? frame.rain : 0.0f, camera, drops);
     for (const WaterWaves::Drop &drop : drops)
         surface.addDrop(drop);
 }
@@ -306,23 +312,73 @@ void TrainView::dropStone(int mouseX, int mouseY)
 //
 // * Gather what the lighting needs for this frame
 //========================================================================
+//************************************************************************
+//
+// * How much of the sky each car sees, for the lighting shader's sky light
+//   on it (TrainModel::setSkyLight()): five rays from the riders' heads,
+//   straight up and leaning 45 degrees to each side, up to 15 units out;
+//   each that meets a block of the island or the sea floor is a roof over
+//   that much of the sky (the one straight up counts twice). Eased over a
+//   third of a second, so the train dims going into a tunnel, not at once.
+//========================================================================
+void TrainView::updateTrainSky(const std::vector<float> &cars, float elapsed)
+{
+    const int count = static_cast<int>(sizeof(m_trainSky) / sizeof(m_trainSky[0]));
+    static_assert(sizeof(m_trainSky) / sizeof(m_trainSky[0]) ==
+                      static_cast<size_t>(TrainModel::PlacementCache::kVehicleCount),
+                  "a sky light for each car TrainModel draws");
+    if (static_cast<int>(cars.size()) < count * 3)
+        return;
+    static const float kRays[5][4] = {{0.0f, 1.0f, 0.0f, 2.0f},
+                                      {0.707f, 0.707f, 0.0f, 1.0f},
+                                      {-0.707f, 0.707f, 0.0f, 1.0f},
+                                      {0.0f, 0.707f, 0.707f, 1.0f},
+                                      {0.0f, 0.707f, -0.707f, 1.0f}};
+    const float head = TrainModel::riderTop();
+    const float ease = 1.0f - expf(-elapsed / 0.33f);
+    float sky[TrainModel::PlacementCache::kVehicleCount];
+    for (int car = 0; car < count; ++car)
+    {
+        const Pnt3f from(cars[car * 3], cars[car * 3 + 1] + head, cars[car * 3 + 2]);
+        float open = 0.0f, total = 0.0f;
+        for (const float (&ray)[4] : kRays)
+        {
+            bool roof = false;
+            // (steps of half a block of the island, so none is stepped over)
+            for (float d = 1.25f; d <= 15.0f && !roof; d += 1.25f)
+                roof = chaseBlocked(from + Pnt3f(ray[0], ray[1], ray[2]) * d);
+            open += roof ? 0.0f : ray[3];
+            total += ray[3];
+        }
+        // (never quite none, as a block's own sky light is never quite 0)
+        const float target = fmaxf(open / total, 0.04f);
+        m_trainSky[car] =
+            m_trainSky[car] < 0.0f ? target : m_trainSky[car] + (target - m_trainSky[car]) * ease;
+        sky[car] = m_trainSky[car];
+    }
+    TrainModel::setSkyLight(sky);
+}
+
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
     frame.shadows = tw->settings.shadows;
     frame.headlight = tw->settings.headlight;
+    frame.materials = tw->settings.materials ? &tw->materials : nullptr;
+    frame.materialReflections = tw->settings.materialReflections;
     frame.orthographic = tw->settings.camera == CameraView::Top;
     frame.time = secondsSinceStart();
 
     // Rain sets in within a couple of seconds; the ground takes longer to
     // get wet and much longer to dry again.
-    const float elapsed = m_weatherTime < 0.0f ? 0.0f : fminf(frame.time - m_weatherTime, 0.5f);
-    m_weatherTime = frame.time;
-    const bool raining = tw->settings.rain;
-    m_rain = fmaxf(0.0f, fminf(1.0f, m_rain + (raining ? elapsed : -elapsed) / 2.0f));
-    m_wetness = fmaxf(0.0f, fminf(1.0f, m_wetness + (raining ? elapsed / 6.0f : -elapsed / 25.0f)));
-    frame.rain = m_rain;
-    frame.wetness = m_wetness;
+    // (SunLight::Weather, which the Vulkan preview eases them with too)
+    // (the time since the last frame, at most half a second, also eases
+    // the train's sky light: updateTrainSky())
+    const float elapsed =
+        m_weather.lastTime < 0.0f ? 0.0f : fminf(frame.time - m_weather.lastTime, 0.5f);
+    m_weather.advance(tw->settings.rain, frame.time);
+    frame.rain = m_weather.rain;
+    frame.wetness = m_weather.wetness;
 
     // Start with a box that holds the island (the scenery's peaks, or the
     // editor island's trees) and grow it to include every control point.
@@ -410,6 +466,10 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         // the coarse shadow map (it draws the train only when it is far)
         TrainModel::shadowSphere(*m_pTrack, splineType, frame.trainCenter, frame.trainRadius,
                                  frame.trainKey);
+        // and how much sky each car sees, for its light (updateTrainSky)
+        std::vector<float> cars;
+        TrainModel::vehiclePositions(*m_pTrack, splineType, cars);
+        updateTrainSky(cars, elapsed);
     }
 }
 

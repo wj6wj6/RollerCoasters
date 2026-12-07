@@ -437,9 +437,6 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         }
         boxes.count = static_cast<uint32_t>(m_boxes.size());
     }
-    // under the water, so the mirrored picture would clip all of it away
-    if (pass.pass == VulkanSun::kReflectionPass)
-        return 0;
     if (boxes.count == 0 || boxes.buffer == VK_NULL_HANDLE)
         return 0;
 

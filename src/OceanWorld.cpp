@@ -19,6 +19,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <thread>
@@ -31,6 +32,7 @@
 #include "Frustum.h"
 
 #include "LandTextures.h"
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "WorldSave.h"
 #include "WorldShape.h"
@@ -122,6 +124,23 @@ int plantTexture(int plant)
     return BLOCK_COUNT + plant;
 }
 const int kTextureCount = BLOCK_COUNT + PLANT_COUNT;
+
+// What each texture slot is made of, for the light shader (Materials.h).
+const std::vector<float> &oceanMaterials()
+{
+    static const std::vector<float> tags = [] {
+        using namespace Materials;
+        std::vector<float> t(kTextureCount, 0.0f);
+        t[GOLD] = tag(Gold);
+        t[CRYSTAL] = tag(Gem);
+        t[LANTERN] = tag(Glass);
+        t[PRISMARINE] = tag(Prismarine);
+        t[DARK_PRISMARINE] = tag(Prismarine);
+        t[static_cast<size_t>(plantTexture(CRYSTAL_SPIKE))] = tag(Gem);
+        return t;
+    }();
+    return tags;
+}
 
 bool isCoral(int block)
 {
@@ -1838,6 +1857,77 @@ void addFarFloor(Batches &batches)
 }
 
 // ---------------------------------------------------------------------
+// Boxes
+// ---------------------------------------------------------------------
+void cross3(const float a[3], const float b[3], float out[3])
+{
+    out[0] = a[1] * b[2] - a[2] * b[1];
+    out[1] = a[2] * b[0] - a[0] * b[2];
+    out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+// One box's 24 corners (SeaCreatures::kCube's faces: the order and winding
+// OpenGL draws them as quads, VulkanSeaLife's cube) in the world's
+// coordinates (fishBox() drew them once with OpenGL's matrix stack doing
+// this), where each lies in its picture, its colour and glow on each.
+// Returns the highest corner's height.
+float fishBox(const OceanWorld::Box &box, OceanWorld::LifeVertex out[24])
+{
+    const float *m = box.model; // column major
+    // the 8 corners
+    float corners[8][3];
+    float top = -1e30f;
+    for (int c = 0; c < 8; ++c)
+    {
+        const float p[3] = {(c & 1) ? box.hi[0] : box.lo[0], (c & 2) ? box.hi[1] : box.lo[1],
+                            (c & 4) ? box.hi[2] : box.lo[2]};
+        for (int k = 0; k < 3; ++k)
+            corners[c][k] = m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k];
+        top = fmaxf(top, corners[c][1]);
+    }
+    // The normals of the +x, +y and +z faces: the columns of the inverse
+    // transpose of the matrix's 3 x 3 corner (OpenGL's normal matrix, with
+    // the camera's turn taken off again by the light shader), which are
+    // the cross products of its columns over its determinant.
+    const float a[3] = {m[0], m[1], m[2]}, b[3] = {m[4], m[5], m[6]}, c[3] = {m[8], m[9], m[10]};
+    float axes[3][3];
+    cross3(b, c, axes[0]);
+    cross3(c, a, axes[1]);
+    cross3(a, b, axes[2]);
+    const float det = a[0] * axes[0][0] + a[1] * axes[0][1] + a[2] * axes[0][2];
+    for (int k = 0; k < 3; ++k)
+    {
+        const float length =
+            sqrtf(axes[k][0] * axes[k][0] + axes[k][1] * axes[k][1] + axes[k][2] * axes[k][2]);
+        // (a box squashed flat has no inverse: its face keeps its own axis)
+        const float s = length > 0.0f ? (det < 0.0f ? -1.0f : 1.0f) / length : 0.0f;
+        for (int i = 0; i < 3; ++i)
+            axes[k][i] = s != 0.0f ? axes[k][i] * s : (i == k ? 1.0f : 0.0f);
+    }
+    for (int v = 0; v < 24; ++v)
+    {
+        OceanWorld::LifeVertex &vertex = out[v];
+        const SeaCreatures::Corner &k = SeaCreatures::kCube[v];
+        const float *p = corners[(k.corner[0] > 0.5f ? 1 : 0) | (k.corner[1] > 0.5f ? 2 : 0) |
+                                 (k.corner[2] > 0.5f ? 4 : 0)];
+        for (int i = 0; i < 3; ++i)
+        {
+            vertex.pos[i] = p[i];
+            vertex.normal[i] =
+                axes[0][i] * k.normal[0] + axes[1][i] * k.normal[1] + axes[2][i] * k.normal[2];
+            vertex.colour[i] = box.colour[i];
+        }
+        vertex.colour[3] = 255; // glColor3ub's alpha
+        vertex.uv[0] =
+            box.netU[0] + k.du[0] * box.netU[1] + k.du[1] * box.netU[2] + k.du[2] * box.netU[3];
+        vertex.uv[1] =
+            box.netV[0] + k.dv[0] * box.netV[1] + k.dv[1] * box.netV[2] + k.dv[2] * box.netV[3];
+        vertex.glow = box.glow;
+    }
+    return top;
+}
+
+// ---------------------------------------------------------------------
 // Sea life. Everything is built from boxes and animated by moving them.
 // All the models face +z.
 // ---------------------------------------------------------------------
@@ -2265,33 +2355,28 @@ struct OceanWorld::Build
 // glow (seaLife() sorts them so).
 struct OceanWorld::LifeMesh
 {
-    struct Vertex
-    {
-        float position[3];
-        float normal[3];
-        float uv[2];
-        unsigned char colour[4];
-    };
     struct Run
     {
         int picture;
-        float glow;
         GLint first;
         GLsizei count;
     };
-    std::vector<Vertex> vertices;
+    std::vector<LifeVertex> vertices; // lifeVertices()
     std::vector<Run> runs;
+    float top = 0.0f; // the highest of them
     GLuint buffer = 0;
     size_t capacity = 0;          // bytes the buffer holds
     std::vector<GLuint> textures; // one for each life picture, 0 for none
     float time = 0.0f;            // when the vertices were made
     bool fresh = false;           // they are, for `time` and the pictures
+    bool uploaded = false;        // ... and in `buffer`
     void forget()
     {
         buffer = 0;
         capacity = 0;
         textures.clear();
         fresh = false;
+        uploaded = false;
     }
     void release()
     {
@@ -2834,7 +2919,7 @@ void OceanWorld::packBuild(std::vector<BlockMesh::PackedChunk> &chunks)
     for (int t = 0; t < kTextureCount; ++t)
         numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
     BlockMesh::PackedChunk beyond;
-    beyond.solid = BlockMesh::pack(m_build->beyond, numbers);
+    beyond.solid = BlockMesh::pack(m_build->beyond, numbers, oceanMaterials());
     // its box: round its vertices (OpenGL draws it without asking)
     for (int k = 0; k < 3; ++k)
     {
@@ -2856,8 +2941,8 @@ void OceanWorld::packBuild(std::vector<BlockMesh::PackedChunk> &chunks)
             chunk.lo[k] = m_build->chunks[i].lo[k];
             chunk.hi[k] = m_build->chunks[i].hi[k];
         }
-        chunk.solid = BlockMesh::pack(m_build->solids[i], numbers);
-        chunk.plant = BlockMesh::pack(m_build->plants[i], numbers);
+        chunk.solid = BlockMesh::pack(m_build->solids[i], numbers, oceanMaterials());
+        chunk.plant = BlockMesh::pack(m_build->plants[i], numbers, oceanMaterials());
         chunks.push_back(std::move(chunk));
     }
     if (!m_build->solid.empty())
@@ -2909,6 +2994,7 @@ bool OceanWorld::prepare()
         chunk.solid = m_arena.add(std::move(packed[i].solid));
         chunk.plant = m_arena.add(std::move(packed[i].plant));
     }
+    m_farTop = packed[0].hi[1];
     m_far = m_arena.add(std::move(packed[0].solid)); // last, as before
     m_arena.compact();                               // one buffer: one bind a pass
     return true;
@@ -2921,7 +3007,7 @@ float OceanWorld::progress() const
     return m_build ? static_cast<float>(m_build->permille.load()) / 1000.0f : 0.0f;
 }
 
-void OceanWorld::draw(bool shadowPass, float time, bool life)
+void OceanWorld::draw(bool shadowPass, float time, float clipBelowY)
 {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
     while (!prepare())
@@ -2930,24 +3016,27 @@ void OceanWorld::draw(bool shadowPass, float time, bool life)
         uploadTextures(false);
     glEnable(GL_TEXTURE_2D);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    // In view, and not wholly below what the pass clips away (a chunk's box
+    // reaches 2 units over its highest block: the kelp sways sideways only).
     const Frustum view = Frustum::current();
+    auto shows = [&](const Chunk &c) { return c.hi[1] >= clipBelowY && view.sees(c.lo, c.hi); };
     m_visible.clear();
-    m_visible.push_back(&m_far);
+    if (m_farTop >= clipBelowY)
+        m_visible.push_back(&m_far);
     for (const Chunk &c : m_chunks)
-        if (view.sees(c.lo, c.hi))
+        if (shows(c))
             m_visible.push_back(&c.solid);
     m_arena.draw(m_visible, BlockMesh::drawWindow());
     if (!shadowPass)
     {
         m_visible.clear();
         for (const Chunk &c : m_chunks)
-            if (view.sees(c.lo, c.hi))
+            if (shows(c))
                 m_visible.push_back(&c.plant);
         m_arena.draw(m_visible, BlockMesh::drawWindow());
         glBindTexture(GL_TEXTURE_2D, 0);
         glDisable(GL_TEXTURE_2D);
-        if (life)
-            drawSeaLife(time);
+        drawSeaLife(time, clipBelowY);
     }
     glPopAttrib();
 }
@@ -2988,85 +3077,59 @@ void OceanWorld::uploadLifePictures()
     mesh.fresh = false;
 }
 
-// OpenGL draws the sea life from seaLife()'s boxes: worked out once for
-// each time (a frame draws it in one pass: not into the shadow maps, and
-// not into the reflection, which cuts away what is under the water), put
-// in the world's coordinates into one vertex buffer, then one draw for
-// each picture.
-void OceanWorld::drawSeaLife(float time)
+float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVertex> &out)
 {
-    const bool reread = m_lifeStale || !m_lifeMesh;
-    if (reread)
+    out.resize(boxes.size() * 24);
+    float top = -1e30f;
+    for (size_t i = 0; i < boxes.size(); ++i)
+        top = fmaxf(top, fishBox(boxes[i], &out[i * 24]));
+    return top;
+}
+
+// OpenGL draws the sea life from seaLife()'s boxes, worked out once for a
+// time (the passes of a frame share it), put in the world's coordinates
+// into one vertex buffer (lifeVertices), then one draw for each picture:
+// some 2200 boxes each with its own glMultMatrixf and glBegin cost several
+// milliseconds of the processor's time a pass. Not into the shadow maps;
+// not at all in a pass that clips away everything below clipBelowY while
+// every box is under it (the mirrored picture, but for the few seconds an
+// hour the whale breaks the surface).
+void OceanWorld::drawSeaLife(float time, float clipBelowY)
+{
+    if (m_lifeStale || !m_lifeMesh)
         uploadLifePictures();
     LifeMesh &mesh = *m_lifeMesh;
     if (!mesh.fresh || mesh.time != time)
     {
         seaLife(time, m_life, &m_lifePictures);
-        mesh.vertices.resize(m_life.size() * 24);
+        mesh.top = lifeVertices(m_life, mesh.vertices);
         mesh.runs.clear();
-        LifeMesh::Vertex *v = mesh.vertices.data();
         for (size_t i = 0; i < m_life.size(); ++i)
         {
-            const Box &box = m_life[i];
-            if (mesh.runs.empty() || mesh.runs.back().picture != box.picture ||
-                mesh.runs.back().glow != box.glow)
-                mesh.runs.push_back({box.picture, box.glow, static_cast<GLint>(i * 24), 0});
+            if (mesh.runs.empty() || mesh.runs.back().picture != m_life[i].picture)
+                mesh.runs.push_back({m_life[i].picture, static_cast<GLint>(i * 24), 0});
             mesh.runs.back().count += 24;
-            // the box's eight corners and its three axes in the world
-            const float *m = box.model;
-            float corners[8][3];
-            for (int c = 0; c < 8; ++c)
-            {
-                const float p[3] = {(c & 1) ? box.hi[0] : box.lo[0],
-                                    (c & 2) ? box.hi[1] : box.lo[1],
-                                    (c & 4) ? box.hi[2] : box.lo[2]};
-                for (int a = 0; a < 3; ++a)
-                    corners[c][a] = m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a];
-            }
-            float axes[3][3];
-            for (int a = 0; a < 3; ++a)
-            {
-                const float *column = &m[a * 4];
-                const float length =
-                    sqrtf(column[0] * column[0] + column[1] * column[1] + column[2] * column[2]);
-                const float scale = length > 0.0f ? 1.0f / length : 0.0f;
-                for (int k = 0; k < 3; ++k)
-                    axes[a][k] = column[k] * scale;
-            }
-            for (int c = 0; c < 24; ++c, ++v)
-            {
-                const SeaCreatures::Corner &k = SeaCreatures::kCube[c];
-                const int which = (k.corner[0] > 0.5f ? 1 : 0) | (k.corner[1] > 0.5f ? 2 : 0) |
-                                  (k.corner[2] > 0.5f ? 4 : 0);
-                std::memcpy(v->position, corners[which], sizeof(v->position));
-                for (int a = 0; a < 3; ++a)
-                    v->normal[a] = axes[0][a] * k.normal[0] + axes[1][a] * k.normal[1] +
-                                   axes[2][a] * k.normal[2];
-                v->uv[0] = box.netU[0] + k.du[0] * box.netU[1] + k.du[1] * box.netU[2] +
-                           k.du[2] * box.netU[3];
-                v->uv[1] = box.netV[0] + k.dv[0] * box.netV[1] + k.dv[1] * box.netV[2] +
-                           k.dv[2] * box.netV[3];
-                v->colour[0] = box.colour[0];
-                v->colour[1] = box.colour[1];
-                v->colour[2] = box.colour[2];
-                v->colour[3] = 255; // glColor3ub's alpha
-            }
         }
+        mesh.time = time;
+        mesh.fresh = true;
+        mesh.uploaded = false;
+    }
+    if (mesh.runs.empty() || mesh.top < clipBelowY)
+        return;
+    if (mesh.buffer == 0)
+        glGenBuffers(1, &mesh.buffer);
+    glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
+    if (!mesh.uploaded)
+    {
         // a fresh store each time (the card may still be drawing the last)
-        const size_t bytes = mesh.vertices.size() * sizeof(LifeMesh::Vertex);
-        if (mesh.buffer == 0)
-            glGenBuffers(1, &mesh.buffer);
-        glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
+        const size_t bytes = mesh.vertices.size() * sizeof(LifeVertex);
         if (bytes > mesh.capacity)
             mesh.capacity = bytes;
         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh.capacity), nullptr,
                      GL_STREAM_DRAW);
         glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), mesh.vertices.data());
-        mesh.time = time;
-        mesh.fresh = true;
+        mesh.uploaded = true;
     }
-    if (mesh.runs.empty())
-        return;
 
     // Fixed lights (no shader): the pictures' see-through texels cut away
     // as the light shader cuts them; with a shader its alpha is the sky's
@@ -3077,24 +3140,24 @@ void OceanWorld::drawSeaLife(float time)
         glAlphaFunc(GL_GREATER, 0.5f);
     glFrontFace(GL_CCW); // SeaCreatures::kCube's faces, seen from outside
     glCullFace(GL_BACK);
-    const GLsizei stride = static_cast<GLsizei>(sizeof(LifeMesh::Vertex));
-    glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
+    auto at = [](size_t offset) {
+        return reinterpret_cast<const void *>(static_cast<std::uintptr_t>(offset));
+    };
+    const GLsizei stride = static_cast<GLsizei>(sizeof(LifeVertex));
     glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
-    glClientActiveTexture(GL_TEXTURE1); // the glow is set for each run
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(3, GL_FLOAT, stride, at(offsetof(LifeVertex, pos)));
+    glNormalPointer(GL_FLOAT, stride, at(offsetof(LifeVertex, normal)));
+    glColorPointer(4, GL_UNSIGNED_BYTE, stride, at(offsetof(LifeVertex, colour)));
+    // texture unit 1 gets (glow, 0, 0, 1), as setGlow() gave it
+    glClientActiveTexture(GL_TEXTURE1);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(1, GL_FLOAT, stride, at(offsetof(LifeVertex, glow)));
     glClientActiveTexture(GL_TEXTURE0);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glVertexPointer(3, GL_FLOAT, stride,
-                    reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, position)));
-    glNormalPointer(GL_FLOAT, stride,
-                    reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, normal)));
-    glColorPointer(4, GL_UNSIGNED_BYTE, stride,
-                   reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, colour)));
-    glTexCoordPointer(2, GL_FLOAT, stride,
-                      reinterpret_cast<const void *>(offsetof(LifeMesh::Vertex, uv)));
+    glTexCoordPointer(2, GL_FLOAT, stride, at(offsetof(LifeVertex, uv)));
     for (const LifeMesh::Run &run : mesh.runs)
     {
         const GLuint texture =
@@ -3120,7 +3183,6 @@ void OceanWorld::drawSeaLife(float time)
             glDisable(GL_CULL_FACE);
         }
         glBindTexture(GL_TEXTURE_2D, texture);
-        setGlow(run.glow);
         glDrawArrays(GL_QUADS, run.first, run.count);
     }
     glPopClientAttrib();
@@ -3129,7 +3191,8 @@ void OceanWorld::drawSeaLife(float time)
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_CULL_FACE);
-    setGlow(0.0f);
+    setGlow(0.0f); // drawing from arrays leaves the current value undefined
+}
 }
 
 void OceanWorld::seaLife(float time, std::vector<Box> &out,

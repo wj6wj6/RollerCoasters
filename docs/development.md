@@ -50,7 +50,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
-repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、`.githooks/` 的 hooks 與 `*.sh` 腳本在 git 裡是可執行檔（`git ls-files -s` 的 mode `100755`；Linux、macOS 的 git 會略過不可執行的 hook，Windows 上新增的檔案卻是 `100644`，修正用 `git update-index --chmod=+x <檔案>`）、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -76,6 +76,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 git config core.hooksPath .githooks
 ```
 
+hooks 在 git 裡必須是可執行檔（mode `100755`），否則 Linux、macOS 的 git 只印出「hook was ignored」的提示就略過；`quick` 會檢查這一點。
 pre-commit 執行 `quick`；commit-msg 檢查 Conventional Commits；pre-push 在 Windows 執行完整 Debug 檢查，在 Linux 執行 `tests/linux/check.sh`（有 MinGW 才含 `win32`），其他系統只跑 `quick`。
 hooks 與 CI 使用同一個 PowerShell 入口與 `tools.json`。hooks 只檢查、不修改檔案。CI 的分工與觸發條件見 [operations.md](operations.md#ci)。
 
@@ -118,7 +119,8 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `TrackInsertCheck`：新增控制點（`src/TrackInsert.*`）後軌道仍經過點擊處、新點插在前後兩點之間並內插傾斜、列車留在原位、螢幕上找得到滑鼠下的軌道位置。
 - `TrackHistoryCheck`：上一步／下一步（`src/TrackHistory.*`）回到當時的軌道與選取、下一步能前進、新修改清掉下一步、點數不變時列車留在原位、只保留最近的步數。
 - `TrackSpacingCheck`：弧長表讓枕木等距，控制點分佈很不平均時，以獨立的細分弧長量測誤差仍在 2% 以內；快取的軌道網格（`TrackMesh`）每根枕木六個面、每根枕木上兩組鐵墊板加道釘、24 條鐵軌 strip（每根鐵軌斷面 12 個面）長度相同、第一條從左軌軌頭頂面的左緣開始，枕木中心落在軌道上、法線為單位長，軌道不變時不重算，移動控制點、改樣條或加點時重算。
-- `BlockMeshCheck`：方塊世界的分塊 mesh（`src/BlockMesh.*`）不需 OpenGL：每個頂點 44 bytes，依材質順序排、每個非空材質一段並帶它的材質名稱，位置、材質座標與光照資料原樣保留，法線與顏色轉成 byte 後讀回的誤差在半格內（軸向法線完全相同），記住最後一個頂點，空的 mesh 什麼都不畫。
+- `BlockMeshCheck`：方塊世界的分塊 mesh（`src/BlockMesh.*`）不需 OpenGL：每個頂點 44 bytes，依材質順序排、每個非空材質一段並帶它的材質名稱與特殊材質標記（同一張貼圖、標記不同時分成兩段畫），位置、材質座標與光照資料原樣保留，法線與顏色轉成 byte 後讀回的誤差在半格內（軸向法線完全相同），記住最後一個頂點，空的 mesh 什麼都不畫。
+- `MaterialsCheck`：特殊材質（`src/Materials.*`）不需 OpenGL：材質標記與遮罩編碼後讀回相同，預設值合理（金屬的 metallic 為 1、寶石低粗糙度、只有岩漿發光），uniform 陣列的順序與 F0 = 0.16 r²，`data/materials.txt` 存了再讀回相同，看不懂的行、未知的名稱與超出範圍的數字略過（保留原值），`Reset` 回預設，檔案寫入與讀回。
 - `RenderCacheCheck`：繪製快取（`src/AdvancedLighting.*`、`src/TrainModel.*`）不需 OpenGL：遠處粗陰影中心對齊粗格點與遲滯範圍（不因跨格邊來回重畫）、光源方向／靜態場景鍵／投射範圍改變或失效時重畫，列車只在從光看去超出細圖核心時才畫進粗圖；列車各節車廂位置與彎道資料在同幀多個 pass 重用，列車前進、換樣條或移動控制點時重算，`vehiclePositions()` 與快取的車廂位置相同。
 - `OceanRideClearanceCheck`：三種 spline 下海底的方塊與植物不碰到列車，以正式 `CTrack` 取樣，與挖空景物的程式互相獨立。
 - `TexturePackCheck`：zip 的三種 DEFLATE 區塊解碼與截斷資料、PNG 解碼與取動畫第一格、zip 與資料夾材質包的開啟、替代與染色、不是材質包的資料夾被拒絕、依名稱列出材質包。
@@ -141,7 +143,10 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `SeaParityCheck`：Vulkan 搬遷步驟 8a：平坦小島、一圈小軌道與列車，從水面上的相機在 9:00 與 17:00 各畫一次 OpenGL（`PostEffects`，Water 開：天空、反射、折射、海面、色調映射）與 Vulkan（`VulkanSea`），逐像素比，容許 1% 的像素差超過 2（實際 160 與 260 個像素，在反射裡的樹葉邊與波紋；OpenGL 與 Vulkan 選到不同廠牌的顯卡時容許 2%，例如雙顯卡筆電上 Vulkan 用 NVIDIA、OpenGL 用 radeonsi）；也檢查 `src/shaders/` 裡六個海的 shader 等於 `SeaGlsl::port()` 現在的輸出（改了 `SeaGlsl` 的 GLSL 就帶 `--write-shaders` 重寫，再跑 `-Stage shaders`）、`sun.frag` 裡的焦散 GLSL 與 `UnderwaterOptics.h` 一致、`port()` 排的 uniform offset 等於另外照 std140 算的（不需要顯卡）、`VulkanSea` 寫的每個 uniform 名稱都在 block 裡且個數對、validation 0 錯誤。`tests/linux` 帶 `--require`；`--save <prefix>` 寫出 PPM。
   步驟 8b 起多兩張圖：9:00 的 Height Map，與從 9:00 前一秒跑 16 幀、第一幀丟兩顆石頭的 Wave Equation（OpenGL 與 Vulkan 畫同樣的幀）；另把兩邊波動方程式的網格讀回來逐格比（compute shader 與 OpenGL 的 fragment shader 要算出同樣的高度，容許 10⁻⁴ 加最高浪的 10⁻⁴），也要求高度圖與網格都做出來了。
   步驟 8c 起兩邊都畫海床與海中生物（OpenGL 用 `OceanWorld::draw()`，Vulkan 用第二個 `VulkanTerrain` 與 `VulkanSeaLife`），多一張 11:00 從海面往下看魚群的圖。
-  材質包的魚與海龜：再多一張 11:00 貼近魚群的圖，魚穿上測試自己畫的合成材質包（`makePack()` 寫在系統暫存資料夾裡、結束時刪掉；不含任何遊戲原版的圖），OpenGL 用 `OceanWorld::setTexturePack()`、Vulkan 用 `VulkanSeaLife::setPictures()`；要求每種生物都讀到圖、Vulkan 每張圖一個 draw（方塊數與 draw 數等於 `seaLife()` 依圖分段的結果）。兩邊的倒影都不畫海中生物。不需顯卡的部分另檢查：沒有圖時每個方塊都是純色、有圖時每張圖都有生物穿、同一張圖的方塊相連、鰭沒有厚度、看得到的面都在圖內、水母等不穿圖的生物不變，`VulkanSeaLife::instance()` 帶著 box UV。
+  步驟 9a 起兩邊都開 Bloom（泛光與 god rays），多一張 22:00 往下看魚群的圖（夜裡海面下的微光 `uMurk`）；`bright.frag`、`blur.frag`、`murk.frag`、`rays.frag` 也要等於 `port()` 的輸出、共用 `seaQuad.vert`；要求每張都畫了泛光的 7 個 pass、17:00 有 god rays、水下沒有、微光只在夜裡做；最後再畫一幀關掉 Bloom 的，要求沒有泛光與 god rays 的 pass。
+  步驟 9b 起兩邊都開 SSAO，池塘那張淋濕（濕地面），多第 9 張 Water 關的圖（只為泛光與 SSAO 畫 HDR）；`ssao.frag`、`aoApply.frag`、`wet.frag` 也要等於 `port()` 的輸出；要求每張都畫了 SSAO 的 4 個 pass、濕地面只在雨裡、Water 關時沒有海；最後再畫一幀水下關掉 SSAO 的，要求沒有 SSAO 的 pass、微粒照畫。雨那張（濕地面的反射斑點，加上 9c 之前只有 OpenGL 有的雨絲）與高度圖那張容許加倍。
+  OpenGL 的倒影和 `TrainView` 一樣帶 `clipBelowY`（只畫水面以上的海床與生物），Vulkan 全畫，所以比對也檢查略過的部分本來就看不到；不需顯卡的部分另外檢查 `OceanWorld::lifeVertices()`：每個方塊 24 個角、每個面的四個角是方塊在那一側的角乘上矩陣（這裡另外算一次）、從外面看逆時針、法線長度 1 並貼平在面上朝外、顏色與發光，以及回傳的最高點。
+  材質包的魚與海龜：多第 10 張 11:00 貼近魚群的圖，魚穿上測試自己畫的合成材質包（`makePack()` 寫在系統暫存資料夾裡、結束時刪掉；不含任何遊戲原版的圖），OpenGL 用 `OceanWorld::setTexturePack()`、Vulkan 用 `VulkanSeaLife::setPictures()`；要求每種生物都讀到圖、Vulkan 每張圖一個 draw（方塊數與 draw 數等於 `seaLife()` 依圖分段的結果）。不需顯卡的部分另檢查：沒有圖時每個方塊都是純色、有圖時每張圖都有生物穿、同一張圖的方塊相連、鰭沒有厚度、看得到的面都在圖內、水母等不穿圖的生物不變，`VulkanSeaLife::instance()` 帶著 box UV。
 - `SeaCreaturesCheck`：材質包的魚與海龜（`src/SeaCreatures.*`、`OceanWorld::lifePictures`），不需顯卡：圖的尺寸（魚 32×32、海龜 128×64 的整數倍）與檔名；`kCube` 每面朝外、從外面看逆時針（穿圖的生物剔除背面要靠它）、每面切在 box UV 展開圖的正確位置且大小相同不變形；每個模型的部位在父部位之後、看得到的面都在圖內（鰭的兩面至少一面）、中心在方塊之間、魚的鰭沒有厚度；鮭魚的尾巴跟著後半身擺、鱈魚的右鰭繞 z 轉 -45°；熱帶魚底圖與花紋（拉伸到同尺寸）各自染色。再寫一個合成材質包到隔離的暫存資料夾（測試自己畫的花紋）：讀到兩倍大的鱈魚、河豚與每群熱帶魚（各群顏色不同），尺寸不對的鮭魚與沒有的海龜不採用、在 `seaLife()` 裡維持純色；一張圖都沒有時每個方塊與原本相同。
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。

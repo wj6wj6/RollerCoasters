@@ -30,9 +30,11 @@
                                     again, larger (its fence was waited
                                     for, so nothing reads it any more)
 
-                  OpenGL draws them in the scene only: not into the
-                  shadow maps, nor into the mirrored picture (where the
-                  water would clip them away), and so does this.
+                  Neither draws them into the shadow maps. Both draw them
+                  in the scene; in the mirrored picture, where the water
+                  clips them away, this draws them always and OpenGL only
+                  while one rises above the water (OceanWorld::draw's
+                  clipBelowY), which gives the same picture.
 
                   Use: start() after VulkanSun::start(); setPictures()
                   with the texture pack's (OceanWorld::lifePictures()),
@@ -70,8 +72,7 @@ class VulkanSeaLife : public VulkanSea::Drawer
     bool setPictures(const std::vector<SeaCreatures::Picture> &pictures, std::string &error);
     // Where the sea life is in the next frame: OceanWorld::seaLife(seconds).
     void set(float seconds);
-    // The boxes, a draw for each picture, into one of the sea's pictures
-    // (none into the mirrored one).
+    // The boxes, a draw for each picture, into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();

@@ -9,6 +9,7 @@ out/verify/, which is not committed.
   pwsh -File scripts/control-app.ps1 smoke                 # every scenario below
   pwsh -File scripts/control-app.ps1 smoke -Only cameras   # the scenarios named cameras-*
   pwsh -File scripts/control-app.ps1 benchmark -Name lit -AppArgs '--camera','world'
+  pwsh -File scripts/control-app.ps1 benchmark -Name island-chase   # a fixed scene, see $Benchmarks
   pwsh -File scripts/control-app.ps1 start -AppArgs '--camera','fly'
   pwsh -File scripts/control-app.ps1 stop
   pwsh -File scripts/control-app.ps1 clean
@@ -55,6 +56,9 @@ $Scenarios = @(
     @{ Name = 'light-sky-twilight'; Args = @('--time', '18.7', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-night'; Args = @('--time', '21', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-rain-night'; Args = @('--time', '21', '--rain', 'on', '--frames', '20', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-materials-sky'; Args = @('--materials', 'sky', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
+    @{ Name = 'light-materials-off'; Args = @('--materials', 'off', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
+    @{ Name = 'light-materials-tunnel'; Args = @('--u', '60', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-heightmap'; Args = @('--waves', 'heightmap', '--u', '2', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-equation'; Args = @('--waves', 'equation', '--u', '2.2', '--camera', 'chase', '--frames', '30'); Expect = 0; Shot = $true }
     @{ Name = 'world-flat'; Args = @('--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
@@ -70,6 +74,16 @@ $Scenarios = @(
     @{ Name = 'usage-unknown'; Args = @('--frobnicate'); Expect = 2 }
     @{ Name = 'usage-bad-camera'; Args = @('--camera', 'side'); Expect = 2 }
 )
+
+# Fixed scenes for `benchmark -Name <name>`, so the numbers before and after a
+# change are measured the same way (more -AppArgs go after these).
+# island-chase: the Chase camera behind the train running down the island's
+# east side towards the sea, Light+ with all of it on (shadows, the water and
+# its reflection; bloom and SSAO are on by default), 15:00, 1475 x 900.
+$Benchmarks = @{
+    'island-chase' = @('--camera', 'chase', '--u', '44', '--time', '15', '--size', '1475x900',
+        '--light', 'on', '--water', 'on', '--shadows', 'on', '--rain', 'off', '--waves', 'gerstner')
+}
 
 function Find-Program {
     if ($Exe) {
@@ -158,6 +172,7 @@ function Stop-Started {
 switch ($Command) {
     'list' {
         $Scenarios | ForEach-Object { '{0,-20} exit {1}  {2}' -f $_.Name, $_.Expect, ($_.Args -join ' ') }
+        $Benchmarks.GetEnumerator() | Sort-Object Key | ForEach-Object { '{0,-20} benchmark  {1}' -f $_.Key, ($_.Value -join ' ') }
     }
     'doctor' {
         exit (Invoke-Program (Find-Program) (@('--doctor') + $AppArgs) 'doctor')
@@ -172,7 +187,8 @@ switch ($Command) {
         # where each frame's time goes, with the train running and no vsync
         $report = Join-Path $VerifyDir "$Name.txt"
         Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue
-        $code = Invoke-Program (Find-Program) (@('--benchmark', $report) + $AppArgs) $Name
+        $scene = if ($Benchmarks.ContainsKey($Name)) { @($Benchmarks[$Name]) } else { @() }
+        $code = Invoke-Program (Find-Program) (@('--benchmark', $report) + $scene + $AppArgs) $Name
         if ($code -eq 0) { Write-Host "Report: $([IO.Path]::GetRelativePath($ProjectRoot, $report))" }
         exit $code
     }

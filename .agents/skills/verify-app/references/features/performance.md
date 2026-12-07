@@ -16,6 +16,7 @@
 ## 怎麼用 CLI 驅動
 
 - `pwsh -File scripts/control-app.ps1 benchmark`：預設情境（Train、Light+ 全開）；`-AppArgs` 加場景參數，例如 `-AppArgs '--camera','world','--light','off'`。報告在 `out/verify/<Name>.txt`。
+- 固定情境（`control-app.ps1` 的 `$Benchmarks`，`list` 會列出）：`benchmark -Name island-chase` 是 Chase 相機跟著列車沿島東側往海邊下坡，Light+ 全開（陰影、水面與倒影、bloom、SSAO），15:00，1475×900。比較改前改後都用它，報告貼前五大成本與各階段、Land、Ocean 的 CPU／GPU。
 - 比較前後時固定 `--size`，因為成本和像素數成正比。
 
 ## 容易騙過檢查的假象
@@ -34,4 +35,5 @@
 - 拖曳視角時圖表長條變密；全螢幕（F11）後 `Window` 跟著變，成本變大。
 - 在 `Controls` 把 `Performance Screen` 改成別的鍵，新鍵有效、F3 失效。
 - 記錄顯示卡、驅動、視窗大小，以及 `benchmark` 報告中的前五大成本與 `Mem`。
+- 海中生物與倒影（[ADR 0025](../../../../../docs/adr/0025-sea-life-in-one-draw.md)）：`island-chase` 的 Ocean CPU 應遠低於改前的約 7 ms（F3 在同一個位置也一樣）；`Reflection` 的 GPU 也應下降。外觀不變：Chase 在海面上看魚群、水母（`smoke -Only cameras-chase-bridge` 與夜晚的 `smoke -Only world-reef-night`），魚的顏色、明暗、發光與改前相同，倒影裡沒有少掉露出水面的東西（小島、棧橋）。
 - `Mem` 與工作管理員的「記憶體」欄相近（工作集包含共用的 DLL，略大一些）。

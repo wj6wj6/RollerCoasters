@@ -552,6 +552,21 @@ void rainDrops(float rain, float seconds, float x, float z, float reach, unsigne
     }
 }
 
+void Stir::update(float time, WaveModel model, const std::vector<float> &vehicles, float waterLevel,
+                  float rain, const float camera[2], std::vector<Drop> &drops)
+{
+    const float seconds = m_lastTime < 0.0f ? 0.0f : fminf(time - m_lastTime, 0.25f);
+    m_lastTime = time;
+    if (model != WaveModel::Equation)
+    {
+        m_train.reset();
+        return;
+    }
+    m_train.update(vehicles, waterLevel, seconds, drops);
+    // the rain lands round the camera
+    rainDrops(rain, seconds, camera[0], camera[1], 70.0f, m_rainSeed, drops);
+}
+
 bool hitWater(const double origin[3], const double direction[3], float level, float &x, float &z)
 {
     if (fabs(direction[1]) < 1e-6)

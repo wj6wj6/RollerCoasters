@@ -1,4 +1,4 @@
-# ADR 0025：海裡的魚與海龜穿上材質包的圖
+# ADR 0026：海裡的魚與海龜穿上材質包的圖
 
 日期：2026-12-06
 狀態：採用
@@ -7,23 +7,23 @@
 
 [ADR 0005](0005-texture-packs.md) 讓島上、海底與軌道換成材質包的圖，生物不換；後來島上的羊、豬、牛（`Mobs`）與列車的乘客改用材質包 `entity/` 資料夾的圖。方塊遊戲的材質包也有魚與海龜的圖（`entity/fish/`、`entity/turtle/`），使用者希望海裡的魚與海龜也能套上。
 
-海中生物原本是約 2200 個純色方塊，每幀由 `OceanWorld::seaLife()` 算出，OpenGL 每個方塊 `glPushMatrix`／`glMultMatrixf` 再用即時模式送出 24 個頂點；場景與水面倒影各畫一次，`seaLife()` 也各算一次。效能量測中，Ocean 是每幀 CPU 時間最多的一項。
+海中生物是約 2200 個純色方塊，每幀由 `OceanWorld::seaLife()` 算出；[ADR 0025](0025-sea-life-in-one-draw.md) 已讓 OpenGL 在 CPU 上把它們轉成世界座標、放進一個 vertex buffer 一次畫完，倒影只在有生物露出水面時才畫。
 
 ## 決策
 
 - **只讀使用者的材質包**：新增 `SeaCreatures`，照方塊遊戲以像素為單位的模型（部位、樞紐、轉動順序 z→y→x、擺動）與 box UV 配置建出鱈魚、鮭魚、鼓起的河豚、兩種熱帶魚與海龜，材質包的圖原樣貼得上。程式不含任何遊戲原版的圖，也不另畫內建皮膚：沒有材質包、缺那張圖，或圖的尺寸不是配置（魚 32×32、海龜 128×64）的整數倍時，那種生物維持原本的純色方塊。鯊魚、魟魚、鯨魚與水母在材質包裡沒有對應的圖，維持純色。
 - **哪種魚用哪張圖**：開闊水域的四群大魚群是鱈魚、河豚、鮭魚、鱈魚；沿軌道的八群熱帶魚輪流用兩種體型與六種花紋，底圖與花紋各用該群原本的兩種顏色染色，在 CPU 上合成成一張圖（每群一張，共 8 張），畫的時候不必疊兩層。圖的編號固定 12 個（`OceanWorld::lifePictures()`），`seaLife()` 依圖穩定排序，同一張圖的方塊相連；沒有圖時順序與以前相同。
 - **大小**：一個遊戲像素 0.125 單位，魚和原本的純色魚差不多長。
-- **OpenGL**：`drawSeaLife()` 每個時間只算一次 `seaLife()`，在 CPU 上把每個方塊的 8 個角轉成世界座標，寫進一個 vertex buffer（位置、法線、UV、顏色，每頂點 36 bytes，`GL_STREAM_DRAW` 每幀重新配置），每張圖（與發光值）一次 `glDrawArrays(GL_QUADS)`。光照 shader 是 GLSL 1.20 的固定屬性，沒有 instancing，所以在 CPU 上轉。
+- **OpenGL**：沿用 ADR 0025 的 vertex buffer（`OceanWorld::lifeVertices()`），每個頂點多帶在圖裡的 UV（位置、法線、UV、顏色、發光，40 bytes），由一次 `glDrawArrays` 改成每張圖一次（發光仍是每個頂點的屬性，不必分段）。
 - **Vulkan**：instance 加上 box UV（132 bytes），立方體的頂點改用 `SeaCreatures::kCube`（帶每角在展開圖裡的位置）；每張圖一個 descriptor set，依圖分段，每段一個 `vkCmdDrawIndexed`（`firstInstance` 指到那段）。`setPictures()` 在換材質包時重新上傳。
 - **穿圖的生物剔除背面**：鰭是沒有厚度的方塊，兩個面在同一平面、各用展開圖裡不同的區塊。兩面都畫時，OpenGL 與 Vulkan（以及同一張卡的不同幀）決定誰在前的方式不同，會閃爍。所以穿上圖的生物剔除背面：每面只從自己那一側看得到，正好是材質包的圖安排的樣子。純色方塊照舊不剔除。Vulkan 的海面圖片沿用 OpenGL 的 y（存成上下顛倒，最後一個 pass 再翻回），所以那裡的正面是順時針（`PipelineSetup::cullBack`）。
-- **倒影不畫海中生物**：倒影 pass 本來就把水面以下全部切掉（`clipBelowY`），生物畫了也看不到。`SceneCallbacks::reflection` 在倒影 pass 期間為真，`TrainView` 據此呼叫 `OceanWorld::draw(..., life = false)`；Vulkan 的 `VulkanSeaLife` 在 `kReflectionPass` 不畫（每幀第一個 pass 仍算位置）。
+- **倒影**：照 ADR 0025，OpenGL 的倒影只在有生物露出水面時才畫海中生物（`SceneCallbacks::clipBelowY`）；Vulkan 的 `VulkanSeaLife` 在倒影照常畫（水面把它們切掉，結果相同）。
 
 ## 取捨
 
 - 方塊遊戲畫魚時不剔除背面，同一平面的兩面由後畫的那面蓋過前面。這裡改成剔除背面，從兩側看的結果和遊戲相近，而且不閃爍、OpenGL 與 Vulkan 一致。差別是：方塊上有透明的洞時，這裡透過洞看到後面的景物，遊戲看到方塊內側的面；遊戲材質包的魚身沒有洞。
 - 少數鰭的背面在遊戲的配置裡落在圖外（河豚背後的刺），遊戲從背後看會取到圖的另一邊；這裡取圖邊緣的像素（clamp），實際材質包那裡是透明的，所以只看到正面。
-- vertex buffer 每幀重送：有材質包時約 2600 個方塊 × 24 頂點 × 36 bytes ≈ 2.2 MB。比即時模式送出同樣的頂點便宜，也省掉 2200 次矩陣堆疊操作；若之後成為瓶頸，可以壓縮頂點格式，或改用 GLSL 1.30 以上的 instancing。
+- vertex buffer 每幀重送：有材質包時約 2600 個方塊 × 24 頂點 × 40 bytes ≈ 2.5 MB；若之後成為瓶頸，可以壓縮頂點格式，或改用 GLSL 1.30 以上的 instancing。
 - 熱帶魚只用 8 群固定的組合（遊戲有 2 種體型 × 6 種花紋 × 16×16 種顏色）；河豚只有鼓起的樣子。
 - Vulkan 預覽不讀材質包（海床也是），所以預覽裡的生物仍是純色；`SeaParityCheck` 以測試自己畫的合成材質包比對兩邊的貼圖魚。
 - 材質包的圖只是依檔名讀取使用者自己提供的檔案；授權由各材質包的作者決定，使用者需自行遵守（同 ADR 0005）。

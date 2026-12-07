@@ -401,4 +401,12 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
             out.headColor[i] = lampColor[i];
     }
 }
+void Weather::advance(bool raining, float time)
+{
+    const float elapsed = lastTime < 0.0f ? 0.0f : fmaxf(0.0f, fminf(time - lastTime, 0.5f));
+    lastTime = time;
+    rain = fmaxf(0.0f, fminf(1.0f, rain + (raining ? elapsed : -elapsed) / 2.0f));
+    wetness = fmaxf(0.0f, fminf(1.0f, wetness + (raining ? elapsed / 6.0f : -elapsed / 25.0f)));
+}
+
 } // namespace SunLight

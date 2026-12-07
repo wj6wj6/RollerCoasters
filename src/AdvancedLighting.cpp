@@ -18,6 +18,8 @@
 #include "AdvancedLighting.h"
 #include "MatrixMath.h"
 #include "LandWaterMotion.h"
+#include "MaterialOptics.h"
+#include "Materials.h"
 #include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 
@@ -41,6 +43,8 @@ varying vec4 vColor;
 // elsewhere); sway (when positive) or the warm light of lava and lanterns on
 // a block that does not sway (as minus that); cool block light; sky light
 varying vec4 vExtra;
+// what the surface is made of (Materials::tag(), texture unit 2's s): 0 none
+varying float vMaterial;
 
 void main()
 {
@@ -53,6 +57,7 @@ void main()
     // Texture unit 1's coordinate carries extra per-vertex data. Code that
     // never sets it gets (0, 0, 0, 1): no glow, no sway, full sky light.
     vExtra = gl_MultiTexCoord1;
+    vMaterial = gl_MultiTexCoord2.x;
 
     // Only what asks for it sways (the y of texture unit 1, below). Swaying
     // every green vertex up high, as for the old cone trees, also bent the
@@ -83,7 +88,7 @@ void main()
 )GLSL";
 
 // Pasted after "#version 120" and the underwater optics (UnderwaterOptics.h).
-// (in two string literals: MSVC takes one of at most 16380 bytes)
+// (in three string literals: MSVC takes each of at most 16380 bytes)
 const char *kFragmentShader = R"GLSL(
 uniform mat4 uInvView;
 uniform mat4 uLightMatrix;     // world -> shadow map texture coordinates
@@ -126,10 +131,23 @@ uniform float uDaylight;       // 1 in full day, 0 at night
 uniform float uNight;          // 1 once the dusk has faded, whatever the weather
 uniform float uOvercast;       // 0 clear, 1 rain clouds
 
+// Special materials (Materials.h). uMatA: roughness, metallic, F0, clear
+// coat; uMatB: sparkle, iridescence, emissive. uMatReflect: 0 no
+// reflections, 1 the sky mirrored here, 2 the post pass traces them (only
+// the light under water is mirrored here; the rest goes into the second
+// target, see MaterialOptics.h).
+uniform int uMaterialsOn;
+uniform int uMatReflect;
+uniform vec4 uMatA[MATERIAL_COUNT];
+uniform vec4 uMatB[MATERIAL_COUNT];
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec4 vColor;
 varying vec4 vExtra;
+varying float vMaterial;
 
 // Percentage closer filtering over a per-pixel rotated 12-tap Vogel spiral.
 // Each tap is a hardware 2x2 comparison, and IGN rotation removes stepped PCF
@@ -161,12 +179,13 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset
 
 // The fine map round the camera, and past its edge the coarse one, which
 // fades out at its own edge; between them they blend, so no line shows
-// where one hands over to the other.
-float shadowAt(vec3 p, vec3 n, vec3 l)
+// where one hands over to the other. blur widens the filter (under water,
+// where the water scatters light round the edges of shadows).
+float shadowAt(vec3 p, vec3 n, vec3 l, float blur)
 {
     float edge;
     float fine = shadowIn(uShadowMap, uLightMatrix, p, n, l, uNormalOffset, uDepthBias,
-                          uShadowTexel, 12, edge);
+                          uShadowTexel * blur, 12, edge);
     float toCoarse = smoothstep(0.42, 0.5, edge);
     if (toCoarse <= 0.0)
         return fine;
@@ -174,7 +193,7 @@ float shadowAt(vec3 p, vec3 n, vec3 l)
     if (uFarOn != 0) {
         float farEdge;
         coarse = shadowIn(uFarShadowMap, uFarMatrix, p, n, l, uFarNormalOffset, uFarDepthBias,
-                          uFarTexel, 5, farEdge);
+                          uFarTexel * blur, 5, farEdge);
         coarse = mix(coarse, 1.0, smoothstep(0.44, 0.5, farEdge));
     }
     return mix(fine, coarse, toCoarse);
@@ -187,7 +206,7 @@ float hash12(vec2 p)
     // x out differently, and the sea floor's caustics reach x ~ 10^5)
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    return abs(fract((p3.x + p3.y) * p3.z) * 2.0 - 1.0);
 }
 float valueNoise(vec2 p)
 {
@@ -218,6 +237,74 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
     return albedo * ndl + vec3(spec);
 }
 
+// Which texels of a tagged texture are the material (Materials::Mask):
+// all, the colourful flecks, the bright ones or the grey ones.
+float materialMask(int mode, vec3 texel)
+{
+    if (mode == 0)
+        return 1.0;
+    float hi = max(texel.r, max(texel.g, texel.b));
+    float sat = (hi - min(texel.r, min(texel.g, texel.b))) / max(hi, 0.001);
+    if (mode == 1)
+        return smoothstep(0.16, 0.3, sat);
+    if (mode == 2)
+        return smoothstep(0.6, 0.78, dot(texel, vec3(0.2126, 0.7152, 0.0722)));
+    return 1.0 - smoothstep(0.15, 0.3, sat);
+}
+
+// Microfacet (GGX) highlight of a light from l, as Lambert's albedo * n.l
+// is the diffuse light here (so times pi).
+vec3 ggxSpecular(vec3 n, vec3 l, vec3 v, float rough, vec3 F0)
+{
+    float ndl = max(dot(n, l), 0.0);
+    float ndv = clamp(dot(n, v), 0.001, 1.0);
+    // (l + v is nought looking straight into the light from behind a
+    // two-sided face: normalize() would give NaN, which bloom spreads)
+    vec3 lv = l + v;
+    if (ndl <= 0.0 || dot(lv, lv) < 1e-8)
+        return vec3(0.0);
+    vec3 h = lv / sqrt(dot(lv, lv));
+    float ndh = max(dot(n, h), 0.0);
+    float a = max(rough * rough, 0.0025);
+    float a2 = a * a;
+    float d = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * d * d);
+    float k = a * 0.5;
+    float G = ndv / (ndv * (1.0 - k) + k) * ndl / (ndl * (1.0 - k) + k);
+    // (clamped: a dot of unit vectors can come out a hair over 1, and pow()
+    // of a negative number is NaN)
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
+    // capped: a near mirror would put out thousands of times the sun
+    return min(D * G * F / (4.0 * ndv) * 3.14159, vec3(40.0));
+}
+
+// A thin film's colours (iridescence): they shift with the angle.
+vec3 thinFilm(float ndv)
+{
+    return 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ndv * 1.6 + 0.2));
+}
+
+// Glints (sparkle): a few texels are tiny facets turned their own way;
+// one flashes when it mirrors the light to the eye. Returns how bright,
+// and in hue a colour of its own (a gem's fire).
+float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
+{
+    // one facet a texel (32 to a 2.5 unit block), from just inside the face
+    vec3 cell = floor((p - n * 0.02) * 12.8);
+    vec3 r = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
+                            dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+    hue = 0.5 + 0.5 * cos(6.2832 * (r.y + vec3(0.0, 0.33, 0.67)));
+    vec3 lv = l + v;
+    float ndl = max(dot(n, l), 0.0);
+    if (sparkle <= 0.0 || ndl <= 0.0 || dot(lv, lv) < 1e-8 || r.z > 0.15 + 0.35 * sparkle)
+        return 0.0;
+    vec3 facet = normalize(n + (r - 0.5) * 0.8);
+    return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
+}
+)GLSL"
+                              // MSVC takes at most about 16 KB in one string literal: the rest is a
+                              // second literal, joined to the first by the compiler.
+                              R"GLSL(
 void main()
 {
     if (vWorldPos.y < uClipY)
@@ -241,6 +328,19 @@ void main()
     vec4 base = vec4(vColor.rgb, foliage ? 1.0 : vColor.a) * texel;
     vec3 albedo = pow(base.rgb, vec3(2.2));
 
+    // What it is made of (Materials.h), and how much of this texel is: an
+    // ore's flecks, not the stone round them.
+    float matTag = uMaterialsOn != 0 ? vMaterial : 0.0;
+    int mat = int(floor(matTag + 0.05));
+    float matMask = 0.0;
+    vec4 mA = vec4(0.5, 0.0, 0.04, 0.0); // roughness, metallic, F0, clear coat
+    vec4 mB = vec4(0.0, 0.0, 1.0, 0.0);  // sparkle, iridescence, emissive
+    if (mat > 0 && mat < MATERIAL_COUNT) {
+        mA = uMatA[mat];
+        mB = uMatB[mat];
+        matMask = materialMask(int(floor((matTag - float(mat)) * 4.0 + 0.5)), base.rgb);
+    }
+
     // Wet surfaces are darker and glossy: whatever the rain reaches, and
     // always the band just above the water line. How open a surface is to
     // the sky (its sky light, 1 out in the open) says how much rain reaches
@@ -261,48 +361,114 @@ void main()
     }
 
     vec3 l = normalize(uLightDir);
+    float submerge = 0.0;
+    if (vWorldPos.y < uWaterLevel)
+        submerge = smoothstep(0.0, 0.9, uWaterLevel - vWorldPos.y);
     float shadow = 1.0;
+    // (under water the edge is two and a half times as soft: the water
+    // scatters light round it; at under twice the shadow still cut the
+    // caustics off in a hard line)
     if (uShadowsOn != 0)
-        shadow = shadowAt(vWorldPos, n, l);
+        shadow = shadowAt(vWorldPos, n, l, 1.0 + 1.5 * submerge);
     // (not worked out where the sun does not reach anyway: it costs five
     // noise lookups a pixel)
     float cloudSh = shadow > 0.001 ? skyCloudShadow(vWorldPos, uSunDir, uTime, uOvercast) : 1.0;
 
     vec3 lightVec = l;
-    float submerge = 0.0;
-    if (vWorldPos.y < uWaterLevel)
-        submerge = smoothstep(0.0, 0.9, uWaterLevel - vWorldPos.y);
     shadow *= mix(cloudSh, 1.0, submerge * 0.5);
 
     vec3 sun = uLightColor * shadow;
     vec3 skyAmbient = uSkyAmbient * vExtra.w;
     vec3 groundAmbient = uGroundAmbient * vExtra.w;
+    vec3 waterFill = vec3(0.0);
     if (vWorldPos.y < uWaterLevel) {
         // Under water sunlight bends steeper (Snell), loses red first and
         // focuses into moving coloured caustics. Transition softly near the
         // surface, tone caustics down on vertical walls so they do not stretch
-        // like a planar texture, and gate by sky light so deep caves stay dark.
+        // like a planar texture, and gate by sky light so caves stay dim (a
+        // faint blue glow only, below).
         float depth = uWaterLevel - vWorldPos.y;
         lightVec = normalize(mix(l, refractedLightDir(l), submerge));
         float skyOpen = smoothstep(0.05, 0.35, vExtra.w);
         float upWeight = mix(0.32, 1.0, smoothstep(0.0, 0.7, n.y));
         // (by day only: the moon is too faint to draw bright caustics, and
         // with them the shallows at night glowed turquoise as if lit)
-        vec3 caustic = mix(vec3(1.0), causticsRgb(vWorldPos, l, uWaterLevel, uTime),
-                           upWeight * skyOpen * submerge * uDaylight);
+        // Far off a pixel covers several of the thin lines: blur them (and
+        // at last let them go) instead of letting them flicker.
+        // (from the distance, which runs on smoothly from one block's face to
+        // the next: fwidth() differs from face to face, and far off the
+        // shallows turned into a patchwork of flat tiles, each blurred its
+        // own amount)
+        float footprint = length(cameraPos - vWorldPos) * 0.0018 / (1.0 + depth * 0.035);
+        float soften = max(footprint - 0.04, 0.0) * 2.2;
+        // (worked out only where it shows: it sums many waves several times,
+        // and is 1 anyway far off, soften past 1.4, or on a face turned away
+        // from the sun, which the sun does not light. In shadow it is still
+        // worked out, blurred, for the light the water scatters in from the
+        // caustics beside it, below: without it the net stopped dead at the
+        // shadow's edge and the shadow was one flat, lifeless patch.)
+        float causticWeight = upWeight * skyOpen * submerge * uDaylight;
+        vec3 caustic = vec3(1.0);
+        // (the blur in shadow counted too: past 1.4 it is 1 anyway, and the
+        // shadowed faces just short of the cut-off summed every wave for it.
+        // causticsRgb() also fades the net with it, as if farther off: in
+        // full shadow near the camera to about two thirds, which keeps its
+        // lines faint in the light the water scatters into the shadow, below)
+        float blurred = soften + (1.0 - shadow) * 0.25;
+        if (causticWeight > 0.001 && blurred < 1.4 && dot(n, lightVec) > 0.0) {
+            caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, blurred),
+                          causticWeight);
+        }
         sun *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         // (at night the shallows lit by the moon showed as one pale sheet
         // through the water: the moon reaches a sea bed faintly)
         sun *= mix(1.0, mix(0.22, 1.0, uDaylight), submerge);
-        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.75, 1.25, 1.55);
+        // (at 1.25 and 1.55 the sky's light under water was stronger than
+        // above it, and the sand glowed a pale pool blue; at 1.05 and 1.3
+        // the water was a quarter darker than on the main branch)
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.74, 1.12, 1.38);
         // (at night the sky's faint light fades fast with depth: the sea bed
         // in the shallows was as light as the lit sand on the shore)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, uNight);
+        // With the sun low (all of it at 8 and 16, a tenth at 10, none at
+        // noon) the light under water is warmer and fuller than the angle
+        // alone gives: the long way down through the water scatters more of
+        // the sun's light round it. (without it the sea bed at 8 was a dull
+        // grey cyan, a cloudy evening under a bright morning.) And by day
+        // 8% more of the sun's own light reaches the bed, which was a
+        // quarter darker than on the main branch.
+        float lowSun = (1.0 - smoothstep(0.45, 0.85, uSunDir.y)) * uDaylight;
+        tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
+        // (the 8% by day only: at night it lifted the moon's light too)
+        sun *= mix(vec3(1.0), mix(mix(vec3(1.0), vec3(1.08), uDaylight), vec3(1.32, 1.18, 1.12), lowSun),
+                   submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
-        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.38, 0.48, 0.54), submerge);
+        // the water scatters some sunlight into the shadows: under water a
+        // shadow is soft and blue, not black. A bluer share of the sun's
+        // light, on the faces turned to it, as much as the sky above reaches
+        // (as ambient light it lit faces turned away from the sun, and the
+        // undersides of arches, more in shadow than out of it), with the
+        // caustics' bright lines faint in it (at 0.3 and without them the
+        // shadows read as flat patches laid on the sand; with the dark
+        // cells too, as dark blotches, like stains)
+        waterFill = uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) *
+                    vec3(0.62, 0.92, 1.25) * submerge * uDaylight * vExtra.w * 0.45 *
+                    max(caustic, vec3(1.0));
+        // and a faint blue glow reaches into the tunnels under the sea bed,
+        // so their walls can still be made out (with only the crystals and
+        // the headlight they were black; at a third of this the grade's deep
+        // blue shadows covered them, and the tunnel was one flat blue)
+        skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) *
+                      mix(0.35, 1.0, uDaylight);
+        // (all of the light under water comes from above: what faces down
+        // or sideways gets much less of it, which gives the rocks and the
+        // coral their shape)
+        groundAmbient = mix(groundAmbient, skyAmbient * vec3(0.2, 0.3, 0.38), submerge);
     }
 
+)GLSL"
+                              R"GLSL(
     vec3 v = normalize(cameraPos - vWorldPos);
     vec3 ambient = mix(groundAmbient, skyAmbient, n.y * 0.5 + 0.5);
     // Warm sunlight vs cool luminous sky-blue shadows, plus a gentle warm
@@ -314,7 +480,7 @@ void main()
     float oppSun = 0.5 + 0.5 * dot(n, -lightVec);
     ambient += uLightColor * vec3(0.042, 0.038, 0.026) * bounce * (0.4 + 0.6 * oppSun);
 
-    vec3 color = albedo * ambient;
+    vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
     color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * sun;
     if (foliage) {
@@ -339,7 +505,7 @@ void main()
     // wall in the rain, even with the sun behind it; dry solid surfaces catch
     // a whisper of grazing sky light as real rough dielectrics do.
     // (not on plants that sway, which have no film of water on them)
-    float ndv = max(dot(n, v), 0.0);
+    float ndv = clamp(dot(n, v), 0.0, 1.0);
     float glance = pow(1.0 - ndv, 3.0);
     // At night the edges of what faces away catch a little of the sky's
     // light, so the hills and the woods stand out from the night sky as
@@ -357,6 +523,83 @@ void main()
     color += skyAmbient * wet * film * (0.06 + 0.5 * glance);
     if (!foliage && film > 0.5)
         color += skyAmbient * (1.0 - wet) * (1.0 - submerge) * pow(1.0 - ndv, 4.0) * 0.055;
+
+    // Special materials: a microfacet highlight as sharp as the surface is
+    // smooth, metals without diffuse colour mirroring in their own colour,
+    // a clear coat over it, glints, a thin film's colours, and the sky
+    // mirrored with Fresnel (or, uMatReflect 2, traced in the post pass:
+    // what it needs goes into the second target).
+    float rough = mix(mA.x, mA.x * 0.35, wet); // water on it makes it smoother
+    float metal = mA.y;
+    float mdv = max(ndv, 0.001); // (never 0: Fresnel and GGX divide by it)
+    // A metal mirrors in its own colour. The textures are painted as the
+    // colour one sees: the linear albedo has its hue (the painted colour
+    // as reflectance was too pale: gold mirroring a blue sky read olive),
+    // but is far darker, so it is brought up to the painted colour's
+    // brightness: gold's yellow is then about real gold's (1, 0.78, 0.34).
+    vec3 metalF0 = albedo * (max(base.r, max(base.g, base.b)) /
+                             max(max(albedo.r, max(albedo.g, albedo.b)), 0.0001));
+    vec3 F0 = mix(vec3(mA.z), metalF0, metal);
+    vec3 filmTint = mix(vec3(1.0), thinFilm(mdv) * 1.8, mB.y);
+    vec3 matTint = vec3(0.0);
+    float matRough = 0.0;
+    float matColoured = 0.0;
+    float skyOcc = smoothstep(0.05, 0.6, vExtra.w);
+    if (matMask > 0.0) {
+        float ndl = max(dot(n, lightVec), 0.0);
+        // (a metal keeps a fifth of its painted colour as diffuse light: the
+        // block textures paint its look under the sun, and gold that only
+        // mirrored the blue sky read as green)
+        vec3 diffuse = albedo * (1.0 - 0.8 * metal) * (ambient + ndl * sun);
+        vec3 spec = ggxSpecular(n, lightVec, v, rough, F0) * filmTint * sun;
+        float coat = mA.w;
+        spec += coat * ggxSpecular(n, lightVec, v, 0.05, vec3(0.04)) * sun;
+        if (mB.x > 0.0 && ndl > 0.0) {
+            vec3 hue;
+            float g = glint(vWorldPos, n, lightVec, v, mB.x, hue);
+            spec += g * mB.x * 30.0 * mix(vec3(1.0), hue * 1.6, mB.y) * sun;
+        }
+
+        vec3 R = reflect(-v, n);
+        vec3 Fenv = (F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - mdv, 5.0)) * filmTint;
+        float Fcoat = coat * (0.04 + 0.96 * pow(1.0 - mdv, 5.0));
+        vec3 env = vec3(0.0);
+        if (uMatReflect != 0) {
+            vec3 allRound = mix(uGroundAmbient, uSkyAmbient, R.y * 0.5 + 0.5);
+            vec3 ground = materialGround(uHorizon, uGroundAmbient, uSunColor);
+            // (under a partial roof the low sky is the first hidden: a cart
+            // under an overhang mirrored the bright horizon behind it)
+            float skySeen = skyOcc * mix(skyOcc, 1.0, max(R.y, 0.0));
+            vec3 skyBase = materialSky(R, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
+                                       allRound, ground) * skySeen;
+            vec3 skyCoat = materialSky(R, 0.05, uZenith, uHorizon, uSunDir, uSunColor, uDusk,
+                                       allRound, ground) * skySeen;
+            // under water it mirrors the water round it, not the sky
+            skyBase = mix(skyBase, skyAmbient * 0.8, submerge);
+            skyCoat = mix(skyCoat, skyAmbient * 0.8, submerge);
+            // the share the post pass traces: the sharpest lobe, above water
+            float traced = (uMatReflect == 2 && uHdr != 0 && uTranslucent == 0) ? 1.0 - submerge : 0.0;
+            // The base and the coat over it, both traced in one ray: as rough
+            // as the two are, weighted by how much each mirrors (so turning
+            // the coat up blends, rather than swapping a lobe at a point).
+            vec3 baseTint = Fenv * (1.0 - Fcoat);
+            float coloured = materialColoured(F0);
+            env = (baseTint * materialMirrored(skyBase, coloured) + Fcoat * skyCoat) * (1.0 - traced);
+            matTint = (baseTint + Fcoat) * traced;
+            float wBase = dot(baseTint, vec3(1.0 / 3.0));
+            matRough = (wBase * rough + Fcoat * 0.05) / max(wBase + Fcoat, 0.0001);
+            // the traced pass greys what it mirrors as the metal is coloured
+            // (not a film's colours), the coat over it as little as it shows
+            matColoured = coloured * wBase / max(wBase + Fcoat, 0.0001);
+        }
+        // See-through glass is blended by its alpha; what it mirrors is not
+        // seen through it, so it is not to be faded with it.
+        vec3 shine = (spec + env) / (uTranslucent != 0 ? max(base.a, 0.15) : 1.0);
+        color = mix(color, diffuse + shine, matMask);
+        matTint *= matMask;
+    }
+)GLSL"
+                              R"GLSL(
     // Light sources look like ornaments by day and like lamps by night (and
     // in tunnels and under cover at any hour): how much the light they cast
     // shows depends on how dark it is where it falls, the sky light there
@@ -404,7 +647,10 @@ void main()
         color += albedo * mix(vec3(0.3, 0.72, 0.68), vec3(0.85, 0.95, 0.82), pickle * pickle) *
                  pickleLight * spill * smoothstep(0.65, 0.95, 1.0 - (1.0 - uNight) * vExtra.w);
     }
-    color += albedo * max(vExtra.x, 0.0) * 3.2 * own;
+    // a material's own glow, stronger or weaker (only its own: the light a
+    // lantern beside it casts on it is not its glow)
+    float emissive = mix(1.0, mB.z, matMask);
+    color += albedo * max(vExtra.x, 0.0) * 3.2 * own * emissive;
 
     if (uHeadlightOn != 0) {
         vec3 toLamp = uHeadPos - vWorldPos;
@@ -413,6 +659,9 @@ void main()
         float cone = smoothstep(0.86, 0.965, dot(-hl, uHeadDir));
         float falloff = (1.0 - smoothstep(60.0, 110.0, d)) / (1.0 + d * d * 0.006);
         vec3 lamp = blinnPhong(albedo, n, hl, v, wet, mix(1.0, 0.35, submerge));
+        if (matMask > 0.0)
+            lamp = mix(lamp, albedo * (1.0 - 0.8 * metal) * max(dot(n, hl), 0.0) +
+                                 ggxSpecular(n, hl, v, rough, F0) * filmTint, matMask);
         // (under the sea a cool white: its warm white muddied the cyan sea
         // bed into a dull yellow)
         color += lamp * uHeadColor * mix(vec3(1.0), vec3(0.62, 0.92, 1.05), submerge) *
@@ -424,10 +673,37 @@ void main()
         // surfaces carries how open they are to the rain, for the wet ground
         // pass; see-through ones keep their own, which blends them. Plants
         // that sway (grass, flowers) get no film: their blades are no wall.
-        color = aerialFog(color, cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
-                          uSunDir, uSunColor, uDusk, uOvercast);
+        // (aerialFog mixes towards the fog's colour: where a reflection is
+        // traced, what it leaves of it is needed too, from what it makes of
+        // black and of white; elsewhere one call)
+        float clear = 1.0;
+        bool inPost = dot(matTint, vec3(1.0)) > 0.001;
+        if (inPost) {
+            vec3 fogOnly = aerialFog(vec3(0.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity,
+                                     uFogColor, uSunDir, uSunColor, uDusk, uOvercast);
+            clear = aerialFog(vec3(1.0), cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
+                              uSunDir, uSunColor, uDusk, uOvercast).g - fogOnly.g;
+            color = color * clear + fogOnly;
+        } else {
+            color = aerialFog(color, cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor,
+                              uSunDir, uSunColor, uDusk, uOvercast);
+        }
         float rainMask = vExtra.y > 0.0 ? 0.002 : max(exposure, 0.002);
-        gl_FragColor = vec4(color, uTranslucent != 0 ? base.a : rainMask);
+        // a material traced in the post pass mirrors what is round it once,
+        // there (rain already made it smoother): the wet ground pass leaves
+        // it alone, or its reflection would be added twice
+        if (inPost)
+            rainMask = mix(rainMask, 0.002, matMask);
+        gl_FragData[0] = vec4(color, uTranslucent != 0 ? base.a : rainMask);
+        // The second target (only bound while the post pass traces material
+        // reflections): see MaterialOptics.h. Glass, blended, leaves it as
+        // it was but for the colour, so nothing is traced behind it.
+        if (uTranslucent != 0)
+            gl_FragData[1] = vec4(0.0, 0.0, 0.0, 1.0);
+        else if (inPost)
+            gl_FragData[1] = vec4(matTint * clear, materialPack(skyOcc, matRough, matColoured));
+        else
+            gl_FragData[1] = vec4(0.0);
         return;
     }
 
@@ -436,7 +712,8 @@ void main()
     color = aerialFog(color, cameraPos, vWorldPos, uWaterLevel, uFogDensity, uFogColor, uSunDir,
                       uSunColor, uDusk, uOvercast);
 
-    gl_FragColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    gl_FragData[0] = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), base.a);
+    gl_FragData[1] = vec4(0.0);
 }
 )GLSL";
 
@@ -559,10 +836,14 @@ bool AdvancedLighting::init()
     }
 
     const char *vertexParts[3] = {"#version 120\n", kLandWaterMotionGlsl, kVertexShader};
-    const char *fragmentParts[5] = {"#version 120\n", kOceanWavesGlsl, kUnderwaterOpticsGlsl,
-                                    kSkyHorizonGlsl, kFragmentShader};
+    char materialCount[48];
+    snprintf(materialCount, sizeof(materialCount), "#define MATERIAL_COUNT %d\n",
+             static_cast<int>(Materials::Count));
+    const char *fragmentParts[7] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
+                                    kUnderwaterOpticsGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
+                                    kFragmentShader};
     GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 5);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 7);
     if (!vs || !fs)
     {
         if (vs)
@@ -626,6 +907,12 @@ bool AdvancedLighting::init()
     m_locWetness = glGetUniformLocation(m_program, "uWetness");
     m_locTranslucent = glGetUniformLocation(m_program, "uTranslucent");
     m_locDaylight = glGetUniformLocation(m_program, "uDaylight");
+    m_locMaterialsOn = glGetUniformLocation(m_program, "uMaterialsOn");
+    m_locMatReflect = glGetUniformLocation(m_program, "uMatReflect");
+    m_locMatA = glGetUniformLocation(m_program, "uMatA");
+    m_locMatB = glGetUniformLocation(m_program, "uMatB");
+    m_locZenith = glGetUniformLocation(m_program, "uZenith");
+    m_locHorizon = glGetUniformLocation(m_program, "uHorizon");
     m_locNight = glGetUniformLocation(m_program, "uNight");
     m_locOvercast = glGetUniformLocation(m_program, "uOvercast");
 
@@ -776,6 +1063,25 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     glUniform1f(m_locWaterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(m_locBlockLightColor, 1, crystalLight);
+
+    // Special materials: their numbers, and how their reflections are drawn
+    // (the post pass traces them only in the pass that says so).
+    const bool materials = frame.materials != nullptr;
+    glUniform1i(m_locMaterialsOn, materials ? 1 : 0);
+    if (materials)
+    {
+        float a[Materials::Count * 4];
+        float b[Materials::Count * 4];
+        frame.materials->uniforms(a, b);
+        glUniform4fv(m_locMatA, Materials::Count, a);
+        glUniform4fv(m_locMatB, Materials::Count, b);
+        int reflect = frame.materialReflections;
+        if (reflect == static_cast<int>(Materials::Reflections::Screen) && !frame.materialsInPost)
+            reflect = static_cast<int>(Materials::Reflections::Sky);
+        glUniform1i(m_locMatReflect, reflect);
+        glUniform3fv(m_locZenith, 1, p.sky.zenith);
+        glUniform3fv(m_locHorizon, 1, p.sky.horizon);
+    }
 
     m_headOn = p.headlightOn;
     glUniform1i(m_locHeadlightOn, p.headlightOn ? 1 : 0);

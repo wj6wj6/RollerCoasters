@@ -80,10 +80,14 @@ class OceanWorld
     float progress() const;
 
     // Draws the sea floor and everything on it. shadowPass: only the solid
-    // blocks, for the shadow map. time (seconds) moves the fish. life:
-    // false leaves the sea life out (the mirrored picture for the water's
-    // reflection, which cuts away everything under the water anyway).
-    void draw(bool shadowPass, float time, bool life = true);
+    // blocks, for the shadow map. time (seconds) moves the fish; the passes
+    // of one frame should give the same time, so the sea life is worked out
+    // once (drawSeaLife). clipBelowY: the pass shows nothing below this
+    // height (the mirrored picture for the water, whose light shader clips
+    // away everything under the water, LightingFrame::clipBelowY), so what
+    // lies wholly below it is left out: most of the sea floor, and the sea
+    // life unless the whale breaks the surface.
+    void draw(bool shadowPass, float time, float clipBelowY = -1e9f);
 
     // Step 8c of the move to Vulkan (docs/adr/0022): what draw() draws, as
     // data without OpenGL, for VulkanTerrain and VulkanSeaLife. OpenGL
@@ -149,6 +153,25 @@ class OceanWorld
     // (u, v), as seaLife()'s nets give it: corner c (0..23) of SeaCreatures::kCube.
     static void boxCorner(const Box &box, int c, float position[3], float uv[2]);
 
+    // The sea life as OpenGL draws it (drawSeaLife): every box's 24
+    // corners, SeaCreatures::kCube's faces, already in the world's
+    // coordinates (the box's matrix applied by the processor, not one
+    // glMultMatrixf a box), so all of them are one vertex buffer and one
+    // draw for each picture. normal: the face's, turned by the inverse
+    // transpose of the matrix as OpenGL's normal matrix turned it, length
+    // 1; uv: where it lies in its picture (boxCorner's; 0 for a plain box);
+    // glow goes to texture unit 1's x, as setGlow() gave it. Returns the
+    // highest corner's height.
+    struct LifeVertex
+    {
+        float pos[3];
+        float normal[3];
+        float uv[2];
+        unsigned char colour[4];
+        float glow;
+    };
+    static float lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVertex> &out);
+
     // Swaps the sea floor's textures for a texture pack's, where it has
     // them (nullptr: all built in). Takes effect at the next draw().
     void setTexturePack(std::shared_ptr<const TexturePack::Pack> pack);
@@ -198,8 +221,9 @@ class OceanWorld
 
   private:
     // The sea life at `time`: worked out and put into a vertex buffer once
-    // for each time, drawn with one call for each picture.
-    void drawSeaLife(float time);
+    // for each time, drawn with one call for each picture (none while all
+    // of it is below clipBelowY).
+    void drawSeaLife(float time, float clipBelowY);
     void uploadLifePictures();
     // The finished build's meshes, packed: each chunk's, the sea bed's
     // beyond the grid first (takePacked, prepare).
@@ -214,6 +238,7 @@ class OceanWorld
     };
     std::vector<Chunk> m_chunks;                       // drawn only when in view
     BlockMesh::Mesh m_far;                             // the sea bed beyond the grid, always drawn
+    float m_farTop = 1e30f;                            // its highest vertex
     BlockMesh::Arena m_arena;                          // their vertices, in one buffer once built
     std::vector<const BlockMesh::Mesh *> m_visible;    // what a pass draws
     std::vector<Box> m_life;                           // drawSeaLife's, kept with its memory
