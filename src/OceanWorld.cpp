@@ -2351,8 +2351,8 @@ struct OceanWorld::Build
 };
 
 // The sea life's corners in the world, as one vertex buffer: each box's 24
-// (SeaCreatures::kCube) drawn as quads, a run of them for each picture and
-// glow (seaLife() sorts them so).
+// (SeaCreatures::kCube) drawn as quads, a run of them for each picture
+// (seaLife() sorts them so; the glow is each vertex's).
 struct OceanWorld::LifeMesh
 {
     struct Run
@@ -2437,7 +2437,7 @@ void OceanWorld::releaseResources()
     m_textures.clear();
     if (m_lifeMesh)
         m_lifeMesh->forget();
-    m_lifeStale = true; // uploaded again into the new context
+    m_lifeUploadStale = true; // uploaded again into the new context
 }
 
 void OceanWorld::unload()
@@ -2772,7 +2772,8 @@ void OceanWorld::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
 {
     m_pack = std::move(pack);
     m_texturesStale = true;
-    m_lifeStale = true; // the fish and turtles too, at the next draw()
+    m_lifeStale = true;       // the fish and turtles too: read again,
+    m_lifeUploadStale = true; // and uploaded at the next draw()
 }
 
 std::vector<OceanWorld::Picture> OceanWorld::pictures() const
@@ -3076,6 +3077,7 @@ void OceanWorld::uploadLifePictures()
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     mesh.fresh = false;
+    m_lifeUploadStale = false;
 }
 
 float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVertex> &out)
@@ -3097,7 +3099,7 @@ float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVe
 // hour the whale breaks the surface).
 void OceanWorld::drawSeaLife(float time, float clipBelowY)
 {
-    if (m_lifeStale || !m_lifeMesh)
+    if (m_lifeUploadStale || !m_lifeMesh)
         uploadLifePictures();
     LifeMesh &mesh = *m_lifeMesh;
     if (!mesh.fresh || mesh.time != time)
@@ -3378,9 +3380,9 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         life.pop();
     }
 
-    // One run of boxes for each picture, plain ones first; the plain ones
-    // that glow (the jellyfish, already last of them) after those that do
-    // not, so OpenGL sets the glow once for each run.
+    // One run of boxes for each picture, plain ones first (OpenGL binds each
+    // picture once, Vulkan draws each run with its own set); among the plain
+    // ones the jellyfish, which glow, stay last, as they were.
     std::stable_sort(out.begin(), out.end(), [](const Box &a, const Box &b) {
         return a.picture != b.picture ? a.picture < b.picture : a.glow < b.glow;
     });

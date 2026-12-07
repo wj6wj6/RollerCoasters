@@ -244,6 +244,7 @@ class OceanWorld
     std::vector<Box> m_life;                           // drawSeaLife's, kept with its memory
     std::vector<SeaCreatures::Picture> m_lifePictures; // from m_pack
     bool m_lifeStale = true;                           // m_lifePictures to read again
+    bool m_lifeUploadStale = true;                     // ... and to upload again (OpenGL)
     struct LifeMesh;                                   // its vertex buffer and textures
     std::unique_ptr<LifeMesh> m_lifeMesh;
     std::vector<unsigned int> m_textures;

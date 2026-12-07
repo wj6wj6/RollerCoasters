@@ -75,7 +75,8 @@ struct Picture
 // A tropical fish's picture: the base tinted by `body`, and the pattern
 // (stretched to the base's size if it is not) tinted by `stripes` and laid
 // over it where it is not see-through, as the game tints the two layers.
-// pattern may be null (only the base).
+// pattern may be null (only the base). A base short of its pixels gives
+// no picture (width 0).
 Picture tropical(const Picture &base, const Picture *pattern, const unsigned char body[3],
                  const unsigned char stripes[3]);
 

@@ -1166,6 +1166,34 @@ void checkSeaData()
     }
     std::vector<OceanWorld::Box> dressed;
     OceanWorld::seaLife(kSeconds, dressed, &standIns);
+    // OpenGL's vertices of the dressed boxes: each corner where
+    // OceanWorld::boxCorner() puts it, in the world and in its picture (the
+    // place Vulkan's shader works out from the same net).
+    std::vector<OceanWorld::LifeVertex> dressedVertices;
+    OceanWorld::lifeVertices(dressed, dressedVertices);
+    bool cornersAgree = dressedVertices.size() == dressed.size() * 24;
+    int dressedCount = 0;
+    for (size_t b = 0; cornersAgree && b < dressed.size(); ++b)
+    {
+        if (dressed[b].picture < 0)
+            continue;
+        ++dressedCount;
+        for (int c = 0; c < 24; ++c)
+        {
+            float position[3], uv[2];
+            OceanWorld::boxCorner(dressed[b], c, position, uv);
+            const OceanWorld::LifeVertex &v = dressedVertices[b * 24 + static_cast<size_t>(c)];
+            for (int k = 0; k < 3; ++k)
+                cornersAgree = cornersAgree && std::fabs(v.pos[k] - position[k]) <=
+                                                   1e-4f * (1.0f + std::fabs(position[k]));
+            // (the same sums; a compiler may fuse them differently)
+            cornersAgree = cornersAgree && std::fabs(v.uv[0] - uv[0]) <= 1e-5f &&
+                           std::fabs(v.uv[1] - uv[1]) <= 1e-5f;
+        }
+    }
+    expect(cornersAgree && dressedCount > 0,
+           "OceanWorld::lifeVertices(): a dressed box's corners where boxCorner() puts them, "
+           "in the world and in its picture");
     std::vector<int> worn(standIns.size(), 0);
     bool ordered = true, inside = true, flat = false, keepsTheRest = true;
     int last = -1;

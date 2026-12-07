@@ -296,6 +296,11 @@ void checkTropical()
            "stripes'");
     expect(alone[0] == 200 && alone[1] == 100 && alone[2] == 0,
            "tropical(): without a pattern, the base alone");
+    SeaCreatures::Picture shortBase = base;
+    shortBase.rgba.resize(shortBase.rgba.size() / 2);
+    const SeaCreatures::Picture none = SeaCreatures::tropical(shortBase, &pattern, body, stripes);
+    expect(none.width == 0 && none.rgba.empty(),
+           "tropical(): a base short of its pixels gives no picture (the school stays plain)");
 }
 
 // A picture of a made-up pattern (none of the game's): squares of two

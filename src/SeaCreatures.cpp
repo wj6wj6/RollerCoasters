@@ -120,6 +120,9 @@ bool fitsTurtle(int width, int height)
 Picture tropical(const Picture &base, const Picture *pattern, const unsigned char body[3],
                  const unsigned char stripes[3])
 {
+    if (base.width <= 0 || base.height <= 0 ||
+        base.rgba.size() < static_cast<size_t>(base.width) * static_cast<size_t>(base.height) * 4)
+        return Picture(); // no picture: the school stays plain
     Picture out = base;
     const bool over = pattern && pattern->width > 0 && pattern->height > 0 &&
                       pattern->rgba.size() >= static_cast<size_t>(pattern->width) *

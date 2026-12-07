@@ -267,8 +267,10 @@ bool VulkanSeaLife::setPictures(const std::vector<SeaCreatures::Picture> &pictur
     for (size_t i = 0; i < pictures.size() && i < m_pictureSets.size(); ++i)
     {
         const SeaCreatures::Picture &picture = pictures[i];
-        if (picture.width <= 0 || picture.height <= 0)
-            continue;
+        if (picture.width <= 0 || picture.height <= 0 ||
+            picture.rgba.size() <
+                static_cast<size_t>(picture.width) * static_cast<size_t>(picture.height) * 4)
+            continue; // (a picture short of its pixels stays plain)
         Picture p;
         p.width = static_cast<uint32_t>(picture.width);
         p.height = static_cast<uint32_t>(picture.height);
@@ -287,7 +289,9 @@ bool VulkanSeaLife::setPictures(const std::vector<SeaCreatures::Picture> &pictur
     }
     for (size_t k = 0; k < which.size(); ++k)
     {
-        m_pictures[which[k]] = pictures[which[k]];
+        // seaLife() needs only the size; the pixels are on the card
+        m_pictures[which[k]].width = pictures[which[k]].width;
+        m_pictures[which[k]].height = pictures[which[k]].height;
         pointSet(m_pictureSets[which[k]], m_pictureImages[k].view);
     }
     return true;
