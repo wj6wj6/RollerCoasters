@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "BlockMesh.h"
+#include "LandTextures.h"
 #include "Mobs.h"
 #include "PixelArt.h"
 
@@ -127,6 +128,36 @@ class LandWorld
     // and build its own again after it).
     bool supportsPacked(const std::vector<float> &path, PackedChunk &out);
 
+    // Step 10b of the move to Vulkan: what moves on the scenery island (the
+    // windmill's sails, the animals, the hot-air balloons, the cherry
+    // petals), as quads both renderers draw. What they need of the island
+    // (where the windmill, the grove and the animals are, the ground under
+    // each animal) is copied out of it, so a renderer can keep drawing them
+    // after the island's blocks are let go. Null until the scenery's grid is
+    // complete. No OpenGL.
+    struct Moving;
+    std::shared_ptr<const Moving> moving();
+    // Where they all are at `time` (seconds), as one packed mesh (its
+    // solid) in world space; a range's texture is one of the numbers below.
+    // The box round them in lo and hi. No OpenGL.
+    static void movingPacked(const Moving &moving, float time, PackedChunk &out);
+    // The textures' numbers: LandTextures' own, then the animals' skins
+    // (kMovingSkins + Mobs::Skin), then plain white (the petals, the
+    // burner's flame), kMovingTextures in all.
+    static const int kMovingSkins = LandTextures::TEXTURE_COUNT;
+    static const int kMovingWhite = kMovingSkins + Mobs::SKIN_COUNT;
+    static const int kMovingTextures = kMovingWhite + 1;
+    // A texture's picture, as OpenGL is given it (the texture pack's where
+    // it has one): square RGBA; whether it wraps down as well as across;
+    // and crisp: the skins' nearest texel, no mip levels, clamped both ways.
+    struct MovingPicture
+    {
+        PixelArt::Image pixels;
+        bool repeat = false;
+        bool crisp = false;
+    };
+    MovingPicture movingPicture(int texture) const;
+
     // How many chunks of the island the last draw() drew (the others were
     // out of view).
     int chunksDrawn() const
@@ -177,7 +208,13 @@ class LandWorld
     struct Scene;
     static void buildScene(Scene &scene, bool flat);
     Scene &scene(bool flat);
-    void drawMoving(const Scene &scene, float time, const Frustum &view);
+    // the moving things with OpenGL, from movingPacked()'s mesh, made again
+    // only for another time (the reflection draws the same as the view)
+    void drawMoving(float time);
+    std::shared_ptr<const Moving> m_moving;
+    PackedChunk m_movingMesh;
+    float m_movingTime = -1.0f;
+    bool m_movingBuilt = false;
 
     std::unique_ptr<Scene> m_scenery;
     std::unique_ptr<Scene> m_flat;
@@ -193,6 +230,8 @@ class LandWorld
     Mobs::Skins m_mobSkins;
     bool m_mobsStale = true;
     void uploadMobSkins();
+    // a skin's picture: the pack's, or the built-in one
+    Mobs::Picture skinPicture(int skin) const;
     int m_chunksDrawn = 0;
     // the chunk meshes a pass draws, handed to the island's Arena at once
     std::vector<const BlockMesh::Mesh *> m_visible;
