@@ -19,6 +19,11 @@
                   - Esc opens the game menu, whose screens (Ride, Camera,
                     Track, Lighting, World) hold every control the old side
                     panel had. Esc goes back a screen;
+                  - Lighting > Materials... sets what the special
+                    materials are like (Materials.h), as a shader pack's
+                    settings: one material at a time, its roughness,
+                    metalness and the rest on sliders, seen at once in the
+                    world behind; kept in data/materials.txt;
                   - Controls lists every keyboard command with its key and
                     a second key, as a block game's Key Binds: click a key,
                     press the new one (Esc leaves none); clashing keys are
@@ -67,6 +72,7 @@ class GameMenu
         Camera,
         Track,
         Lighting,
+        Materials, // from Lighting: the special materials' numbers
         World,
         Controls, // the key binds, from Options and the game menu
         LoadTrack,
@@ -92,6 +98,9 @@ class GameMenu
         return m_riding || m_screen == Screen::None;
     }
     void show(TrainWindow &tw, Screen screen);
+    // Saves what is not saved yet (the materials changed on their screen,
+    // which are saved when it is left): the window closes with it open.
+    void flush(TrainWindow &tw);
     // Esc: a settings screen goes back to the game menu (or to Options before
     // the ride), the game menu to the ride. The title stays.
     void back(TrainWindow &tw);
@@ -137,6 +146,7 @@ class GameMenu
     void drawCamera(TrainWindow &tw, ui::Gui &gui);
     void drawTrack(TrainWindow &tw, ui::Gui &gui);
     void drawLighting(TrainWindow &tw, ui::Gui &gui);
+    void drawMaterials(TrainWindow &tw, ui::Gui &gui);
     void drawWorld(TrainWindow &tw, ui::Gui &gui);
     void drawControls(TrainWindow &tw, ui::Gui &gui);
     bool pickKey(TrainWindow &tw, const InputEvent &e); // a key for the command being set
@@ -169,6 +179,10 @@ class GameMenu
     int m_pickSlot = 0;
     int m_pickModifier = 0;
     bool m_enter = false; // Enter was pressed: Load or Save, as their button
+    // Materials: the one shown (Materials::Id), and whether its numbers
+    // changed since they were last saved
+    int m_material = 3; // gold
+    bool m_materialsDirty = false;
 
     // Load Track and Save Track: the files in TrackFiles\, the one picked,
     // and the name being typed.

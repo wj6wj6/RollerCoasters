@@ -29,6 +29,7 @@
 #include "Frustum.h"
 
 #include "LandTextures.h"
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "WorldSave.h"
 #include "WorldShape.h"
@@ -120,6 +121,23 @@ int plantTexture(int plant)
     return BLOCK_COUNT + plant;
 }
 const int kTextureCount = BLOCK_COUNT + PLANT_COUNT;
+
+// What each texture slot is made of, for the light shader (Materials.h).
+const std::vector<float> &oceanMaterials()
+{
+    static const std::vector<float> tags = [] {
+        using namespace Materials;
+        std::vector<float> t(kTextureCount, 0.0f);
+        t[GOLD] = tag(Gold);
+        t[CRYSTAL] = tag(Gem);
+        t[LANTERN] = tag(Glass);
+        t[PRISMARINE] = tag(Prismarine);
+        t[DARK_PRISMARINE] = tag(Prismarine);
+        t[static_cast<size_t>(plantTexture(CRYSTAL_SPIKE))] = tag(Gem);
+        return t;
+    }();
+    return tags;
+}
 
 bool isCoral(int block)
 {
@@ -2705,7 +2723,7 @@ void OceanWorld::packBuild(std::vector<BlockMesh::PackedChunk> &chunks)
     for (int t = 0; t < kTextureCount; ++t)
         numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
     BlockMesh::PackedChunk beyond;
-    beyond.solid = BlockMesh::pack(m_build->beyond, numbers);
+    beyond.solid = BlockMesh::pack(m_build->beyond, numbers, oceanMaterials());
     // its box: round its vertices (OpenGL draws it without asking)
     for (int k = 0; k < 3; ++k)
     {
@@ -2727,8 +2745,8 @@ void OceanWorld::packBuild(std::vector<BlockMesh::PackedChunk> &chunks)
             chunk.lo[k] = m_build->chunks[i].lo[k];
             chunk.hi[k] = m_build->chunks[i].hi[k];
         }
-        chunk.solid = BlockMesh::pack(m_build->solids[i], numbers);
-        chunk.plant = BlockMesh::pack(m_build->plants[i], numbers);
+        chunk.solid = BlockMesh::pack(m_build->solids[i], numbers, oceanMaterials());
+        chunk.plant = BlockMesh::pack(m_build->plants[i], numbers, oceanMaterials());
         chunks.push_back(std::move(chunk));
     }
     if (!m_build->solid.empty())
