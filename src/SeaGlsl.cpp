@@ -1692,19 +1692,25 @@ vec3 viewPos(vec2 uv)
 // perspective cameras and for the top view's flipped orthographic camera.
 void main()
 {
-    float d = texture2D(uDepth, vUv).r;
+    // A half size pixel's middle lies on the edge between two of the depth
+    // picture's texels, and which of them GL_NEAREST picks then is left to
+    // the rounding of each card: a quarter of this picture's texel over, it
+    // is the middle of one of them (else the leaves' occlusion differs
+    // card to card in blotches).
+    vec2 uv = vUv + uTexel * 0.25;
+    float d = texture2D(uDepth, uv).r;
     if (d >= 1.0) {
         gl_FragColor = vec4(1.0);
         return;
     }
-    vec3 P = viewPos(vUv);
-    vec3 toCamera = normalize(unproject(vUv, d - 0.001) - P);
+    vec3 P = viewPos(uv);
+    vec3 toCamera = normalize(unproject(uv, d - 0.001) - P);
 
     // Normal from the neighbour on whichever side is closer (keeps edges crisp).
-    vec3 px = viewPos(vUv + vec2(uTexel.x, 0.0)) - P;
-    vec3 nx = P - viewPos(vUv - vec2(uTexel.x, 0.0));
-    vec3 py = viewPos(vUv + vec2(0.0, uTexel.y)) - P;
-    vec3 ny = P - viewPos(vUv - vec2(0.0, uTexel.y));
+    vec3 px = viewPos(uv + vec2(uTexel.x, 0.0)) - P;
+    vec3 nx = P - viewPos(uv - vec2(uTexel.x, 0.0));
+    vec3 py = viewPos(uv + vec2(0.0, uTexel.y)) - P;
+    vec3 ny = P - viewPos(uv - vec2(0.0, uTexel.y));
     vec3 dx = abs(px.z) < abs(nx.z) ? px : nx;
     vec3 dy = abs(py.z) < abs(ny.z) ? py : ny;
     vec3 N = normalize(cross(dx, dy));
