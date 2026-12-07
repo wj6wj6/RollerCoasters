@@ -72,6 +72,16 @@ extern const char *const kBlurFragment;
 extern const char *const kMurkFragment;
 extern const char *const kRaysFragment;
 
+// Ambient occlusion and wet ground (step 9b): how much of the sky each
+// pixel sees, from the depth alone (half size, kNoise first; blurred with
+// kShaftBlurFragment, which keeps edges), multiplied into the scene; and
+// rain on the ground and the walls, mirrored with the sea's screen space
+// reflections (kNoise, SkyHorizon's sky and kSsrGlsl first), blended over
+// the scene where its alpha says the rain reaches.
+extern const char *const kSsaoFragment;
+extern const char *const kAoApplyFragment;
+extern const char *const kWetFragment;
+
 // ---------------------------------------------------------------------
 // The Vulkan versions (step 8a)
 // ---------------------------------------------------------------------

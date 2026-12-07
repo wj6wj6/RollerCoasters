@@ -320,13 +320,10 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
 
     // Rain sets in within a couple of seconds; the ground takes longer to
     // get wet and much longer to dry again.
-    const float elapsed = m_weatherTime < 0.0f ? 0.0f : fminf(frame.time - m_weatherTime, 0.5f);
-    m_weatherTime = frame.time;
-    const bool raining = tw->settings.rain;
-    m_rain = fmaxf(0.0f, fminf(1.0f, m_rain + (raining ? elapsed : -elapsed) / 2.0f));
-    m_wetness = fmaxf(0.0f, fminf(1.0f, m_wetness + (raining ? elapsed / 6.0f : -elapsed / 25.0f)));
-    frame.rain = m_rain;
-    frame.wetness = m_wetness;
+    // (SunLight::Weather, which the Vulkan preview eases them with too)
+    m_weather.advance(tw->settings.rain, frame.time);
+    frame.rain = m_weather.rain;
+    frame.wetness = m_weather.wetness;
 
     // Start with a box that holds the island (the scenery's peaks, or the
     // editor island's trees) and grow it to include every control point.

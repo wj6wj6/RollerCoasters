@@ -168,4 +168,24 @@ struct GodRays
 };
 GodRays godRays(const SkyState &sky, const float projection[16], const float view[16],
                 bool underwater, int width, int height);
+
+// ---------------------------------------------------------------------
+// Ambient occlusion and wet ground (step 9b)
+// ---------------------------------------------------------------------
+
+// The SSAO: how far round each point it looks for what hides the sky
+// (world units), how much of the occlusion darkens the scene, and how far
+// apart its depth-aware blur's taps are (half size texels).
+constexpr float kSsaoRadius = 2.5f;
+constexpr float kAoStrength = 0.85f;
+constexpr float kAoBlurRadius = 1.0f;
+// Whether a projection (OpenGL's, column major) is orthographic, the top
+// view's: its w does not grow with the distance.
+inline bool orthographic(const float projection[16])
+{
+    return projection[11] == 0.0f;
+}
+// Whether the rain-soaked ground is drawn: wet at all, the camera above
+// the water and not looking straight down from above (the top view).
+bool wetWanted(float wetness, bool underwater, bool orthographic);
 } // namespace SeaPlan

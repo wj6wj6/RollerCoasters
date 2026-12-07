@@ -347,4 +347,9 @@ GodRays godRays(const SkyState &sky, const float projection[16], const float vie
         rays.colour[i] = sky.lightColor[i] * strength;
     return rays;
 }
+
+bool wetWanted(float wetness, bool underwater, bool orthographic)
+{
+    return wetness > 0.01f && !underwater && !orthographic;
+}
 } // namespace SeaPlan
