@@ -44,7 +44,7 @@
 
 | 項目 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
-| 海面 shader：Gerstner 波、海岸 SDF 碎浪與泡沫、GGX 日光反射、Fresnel | ✅ | 正午與黃昏從 Chase 看海（`--u 22 --time 18`） | `PostEffects.cpp` `kWaterFragment`、`kWaterFragmentTail` |
+| 海面 shader：Gerstner 波、海岸 SDF 碎浪與泡沫、GGX 日光反射、Fresnel、波光粼粼的閃光點 | ✅ | 正午與黃昏從 Chase 看海（`--u 22 --time 18`） | `PostEffects.cpp` `kWaterFragment`、`kWaterFragmentTail` |
 | 水下光學：Snell 窗、體積光柱、Jacobian 焦散、水色吸收（#87 調成較自然的水下色調） | ✅ | `smoke -Only world-underwater`；在水下往上看 | `UnderwaterOptics.h`、`PostEffects.cpp` `kShaftsFragment`、`kUnderwaterFragment` |
 | 光影：兩層 shadow map 與 PCF 軟陰影、SSAO、Bloom、god rays、樹葉透光 | ✅ | Esc →`Lighting` 逐項開關對照 | `AdvancedLighting.*`、`PostEffects.cpp` |
 | 下雨濕地與水窪反射、天空與日夜 | ✅ | `--rain on`；`Lighting`→`Time` 拉到 18–22 | `PostEffects.cpp` `kWetFragment`、`SkyHorizon.h` |

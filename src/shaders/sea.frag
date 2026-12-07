@@ -1509,13 +1509,7 @@ void main()
                   pow(nh, mix(68.0, 38.0, low)) * mix(0.12, 0.36, isDay)) * nl;
     vec3 warmPath = vec3(0.0);
     if (low > 0.001) {
-        vec2 sp1 = mat2(0.84, 0.54, -0.54, 0.84) * (P.xz * 1.6) + vec2(uTime * 0.9, -uTime * 0.6);
-        vec2 sp2 = mat2(-0.46, 0.89, -0.89, -0.46) * (P.xz * 2.9) + vec2(-uTime * 1.1, uTime * 0.8);
-        vec2 micro = (noiseSlope(sp1) * 0.10 + noiseSlope(sp2) * 0.07) * (1.0 - smoothstep(150.0, 450.0, dist));
-        float nhSpark = max(dot(normalize(vec3(N.x - micro.x, N.y, N.z - micro.y)), H), 0.0);
         float band = pow(nh, 9.0); // the width of the path
-        // (no glitter on sheltered water, which has no such chop)
-        spec += pow(nhSpark, 220.0) * mix(3.8, 7.0, isDay) * band * low * (1.0 - seaCalm);
         float sunSide = pow(max(dot(Rworld, Ls), 0.0), 5.0);
         // Golden-amber sun path at sunrise/sunset; cool silver-blue moon path at night.
         vec3 pathTint = mix(vec3(0.68, 0.82, 1.0), vec3(1.0, 0.60, 0.30), isDay);
@@ -1536,6 +1530,38 @@ void main()
     // does not clip to a hard white)
     glint /= 1.0 + 0.45 * glint;
     col += glint + warmPath * shadow * specFloor * glints;
+
+    // Glitter: the sea's tiniest wave facets, each tilted its own way and
+    // turning from moment to moment, flash the sun into the eye one at a
+    // time: bright points over the part of the sea where some facet can
+    // (their slopes spread about sigma, as Cox and Munk measured: a round
+    // patch under a high sun, a long path to a low one). The flashes are
+    // cells in the directions seen from the eye, so each stays a round spot
+    // a few pixels wide however far and however slanting the water (cells on
+    // the water itself thinned to a line of grain toward the horizon); each
+    // lasts a fraction of a second, too short to see it ride with the eye.
+    // Added past the glint's soft shoulder, as bright as a light, so the
+    // bloom rings each one. (The slope against the sea's mean level, not the
+    // shaded normal: that one's ripples let only a pixel here and there
+    // through, a grey grain.)
+    float need = length(H.xz) / max(H.y, 0.02); // the slope a facet must have
+    float sigma = mix(0.2, 0.1, seaCalm);
+    float chance = exp(-need * need / (2.0 * sigma * sigma));
+    vec2 g = vec2(atan(V.z, V.x), V.y) * 120.0;
+    vec2 cell = floor(g);
+    float t = uTime * 3.0 + hash2(cell) * 17.0;
+    float flash = step(1.0 - 0.5 * chance, hash2(cell + floor(t) * vec2(13.7, 7.3)));
+    vec2 spot = 0.34 + 0.32 * vec2(hash2(cell + 3.1), hash2(cell + 5.7));
+    float beat = fract(t);
+    float d = length(fract(g) - spot);
+    float halo = 1.0 - smoothstep(0.0, 0.34, d);
+    // (a hot core in a soft glow, besides the bloom's wider ring)
+    float sparkle = flash * 4.0 * beat * (1.0 - beat) * (smoothstep(0.16, 0.04, d) + 0.25 * halo * halo);
+    // (fewer on sheltered water and on the island's, none once the clouds
+    // close over the sun, and only a faint few under the moon)
+    sparkle *= (uIsland == 0 ? 1.0 - 0.6 * seaCalm : 0.3) * (1.0 - uOvercast) * (1.0 - uOvercast);
+    // (brightest where most facets can flash: the heart of the path)
+    col += glintColour * sparkle * mix(3.0, 40.0, isDay) * (0.4 + 0.6 * chance) * shadow * glints;
 
     // Porous lacy shore swash (surging in and draining back in lockstep with
     // each incoming coastal roller instead of vanishing at the boundary),
