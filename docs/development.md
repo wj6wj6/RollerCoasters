@@ -145,6 +145,7 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
   步驟 8c 起兩邊都畫海床與海中生物（OpenGL 用 `OceanWorld::draw()`，Vulkan 用第二個 `VulkanTerrain` 與 `VulkanSeaLife`），多一張 11:00 從海面往下看魚群的圖。
   步驟 9a 起兩邊都開 Bloom（泛光與 god rays），多一張 22:00 往下看魚群的圖（夜裡海面下的微光 `uMurk`）；`bright.frag`、`blur.frag`、`murk.frag`、`rays.frag` 也要等於 `port()` 的輸出、共用 `seaQuad.vert`；要求每張都畫了泛光的 7 個 pass、17:00 有 god rays、水下沒有、微光只在夜裡做；最後再畫一幀關掉 Bloom 的，要求沒有泛光與 god rays 的 pass。
   步驟 9b 起兩邊都開 SSAO，池塘那張淋濕（濕地面），多第 9 張 Water 關的圖（只為泛光與 SSAO 畫 HDR）；`ssao.frag`、`aoApply.frag`、`wet.frag` 也要等於 `port()` 的輸出；要求每張都畫了 SSAO 的 4 個 pass、濕地面只在雨裡、Water 關時沒有海；最後再畫一幀水下關掉 SSAO 的，要求沒有 SSAO 的 pass、微粒照畫。雨那張（濕地面的反射斑點）與高度圖那張容許加倍。步驟 9c 起島的東岸多一座玻璃水箱（第 1 張看得到它與它的倒影），兩邊都畫雨絲；要求雨絲只在雨那張畫、玻璃在場景與反射都畫了（反射那張連水一起）。
+  OpenGL 的倒影和 `TrainView` 一樣帶 `clipBelowY`（只畫水面以上的海床與生物），Vulkan 全畫，所以比對也檢查略過的部分本來就看不到；不需顯卡的部分另外檢查 `OceanWorld::lifeVertices()`：每個方塊 24 個角、每個面的四個角是方塊在那一側的角乘上矩陣（這裡另外算一次）、從外面看逆時針、法線長度 1 並貼平在面上朝外、顏色與發光，以及回傳的最高點。
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 

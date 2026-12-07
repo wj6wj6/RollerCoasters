@@ -450,7 +450,7 @@ class Scene : public SceneCallbacks
     }
     void drawUnderwater(bool shadowPass) override
     {
-        m_ocean.draw(shadowPass, kSeconds);
+        m_ocean.draw(shadowPass, kSeconds, clipBelowY); // as TrainView's scene
     }
     void drawGround() override
     {
@@ -986,6 +986,91 @@ void checkLayout()
     expect(vec3ThenFloat && array,
            "... with a float after a vec3 and an array among them (so both rules were tried)");
 }
+// OpenGL's sea life (OceanWorld::lifeVertices), against each box worked out
+// again here: 24 corners a box, each face's four the box's corners on that
+// side (its matrix applied), drawn anticlockwise seen from outside, its
+// normal length 1, flat on the face and facing out; the box's colour and
+// glow on every corner; and the highest corner returned.
+void checkLifeVertices(const std::vector<OceanWorld::Box> &boxes)
+{
+    std::vector<OceanWorld::LifeVertex> vertices;
+    const float top = OceanWorld::lifeVertices(boxes, vertices);
+    bool ok = !boxes.empty() && vertices.size() == boxes.size() * 24;
+    float highest = -1e30f;
+    const int axisOf[6] = {2, 2, 1, 1, 0, 0}; // +z, -z, +y, -y, +x, -x
+    for (size_t b = 0; ok && b < boxes.size(); ++b)
+    {
+        const OceanWorld::Box &box = boxes[b];
+        float corner[8][3], centre[3] = {0.0f, 0.0f, 0.0f};
+        for (int c = 0; c < 8; ++c)
+        {
+            const float p[3] = {(c & 1) ? box.hi[0] : box.lo[0], (c & 2) ? box.hi[1] : box.lo[1],
+                                (c & 4) ? box.hi[2] : box.lo[2]};
+            for (int k = 0; k < 3; ++k)
+            {
+                corner[c][k] = box.model[k] * p[0] + box.model[4 + k] * p[1] +
+                               box.model[8 + k] * p[2] + box.model[12 + k];
+                centre[k] += corner[c][k] / 8.0f;
+            }
+            highest = (std::max)(highest, corner[c][1]);
+        }
+        for (int f = 0; ok && f < 6; ++f)
+        {
+            const OceanWorld::LifeVertex *v = &vertices[b * 24 + static_cast<size_t>(f) * 4];
+            const int side = f % 2 == 0 ? 1 : 0; // + faces take hi
+            int used = 0;
+            float faceCentre[3] = {0.0f, 0.0f, 0.0f};
+            for (int i = 0; i < 4 && ok; ++i)
+            {
+                int found = -1;
+                for (int c = 0; c < 8; ++c)
+                {
+                    float apart = 0.0f;
+                    for (int k = 0; k < 3; ++k)
+                        apart = (std::max)(apart, std::fabs(corner[c][k] - v[i].pos[k]));
+                    if (apart < 1e-3f)
+                        found = c;
+                }
+                ok = found >= 0 && ((found >> axisOf[f]) & 1) == side && !(used & (1 << found));
+                if (!ok)
+                    break;
+                used |= 1 << found;
+                for (int k = 0; k < 3; ++k)
+                    faceCentre[k] += v[i].pos[k] / 4.0f;
+                ok = v[i].colour[0] == box.colour[0] && v[i].colour[1] == box.colour[1] &&
+                     v[i].colour[2] == box.colour[2] && v[i].colour[3] == 255 &&
+                     v[i].glow == box.glow;
+            }
+            if (!ok)
+                break;
+            const float *n = v[0].normal;
+            float e1[3], e2[3], e3[3];
+            for (int k = 0; k < 3; ++k)
+            {
+                e1[k] = v[1].pos[k] - v[0].pos[k];
+                e2[k] = v[2].pos[k] - v[1].pos[k];
+                e3[k] = v[3].pos[k] - v[0].pos[k];
+            }
+            const float turn[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+                                   e1[0] * e2[1] - e1[1] * e2[0]};
+            auto dot = [](const float *a, const float *c) {
+                return a[0] * c[0] + a[1] * c[1] + a[2] * c[2];
+            };
+            const float out[3] = {faceCentre[0] - centre[0], faceCentre[1] - centre[1],
+                                  faceCentre[2] - centre[2]};
+            const float l1 = std::sqrt(dot(e1, e1)), l3 = std::sqrt(dot(e3, e3));
+            ok = std::fabs(dot(n, n) - 1.0f) < 1e-4f && std::fabs(dot(n, e1)) <= 1e-3f * l1 &&
+                 std::fabs(dot(n, e3)) <= 1e-3f * l3 && dot(n, out) > 0.0f && dot(n, turn) > 0.0f;
+            for (int i = 1; i < 4; ++i)
+                ok = ok && std::memcmp(v[i].normal, n, sizeof(v[i].normal)) == 0;
+        }
+    }
+    // The same products summed in another order may differ in the last bit.
+    expect(ok && std::fabs(top - highest) <= 1e-5f * (1.0f + std::fabs(highest)),
+           "OceanWorld::lifeVertices(): each box's corners in the world, faces facing out "
+           "anticlockwise with unit normals, its colour and glow, and the highest corner");
+}
+
 // Step 8c, without a card: MatrixMath's scale() is glScalef's matrix; the
 // sea life is boxes with a corner below the other, moving with the time;
 // every picture the sea floor draws with is a square one; an instance
@@ -1030,6 +1115,7 @@ void checkSeaData()
                    i.colour[0] == now.back().colour[0],
                "VulkanSeaLife::instance() carries the box's matrix, glow and colour");
     }
+    checkLifeVertices(now);
 
     OceanWorld ocean;
     const std::vector<OceanWorld::Picture> pictures = ocean.pictures();
