@@ -24,6 +24,7 @@
 // and -nomaterials.ppm.
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
+#include "CardMaker.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
 #include "Materials.h"
@@ -54,7 +55,6 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -218,20 +218,6 @@ std::vector<unsigned char> readBack()
 }
 
 // OpenGL: TrainView's Lighting on, at each hour.
-// Which maker's card (or which software renderer) a renderer's name is
-// (SeaParityCheck's): OpenGL and Vulkan may pick two different cards.
-std::string maker(std::string name)
-{
-    for (char &c : name)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const char *const makers[][2] = {
-        {"nvidia", "nvidia"}, {"geforce", "nvidia"}, {"radeon", "amd"},   {"radv", "amd"},
-        {"amd", "amd"},       {"intel", "intel"},    {"llvmpipe", "cpu"}, {"lavapipe", "cpu"}};
-    for (const auto &m : makers)
-        if (name.find(m[0]) != std::string::npos)
-            return m[1];
-    return name;
-}
 
 bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
@@ -761,7 +747,7 @@ int main(int argc, char **argv)
     // everywhere: the materials' display came to 1.06% with radeonsi's
     // OpenGL against NVIDIA's Vulkan (the grass along the horizon, the
     // magma's faces), 2 pixels with both on NVIDIA.
-    const bool twoCards = vkDrew && glDrew && maker(glRenderer) != maker(run.info.gpu);
+    const bool twoCards = vkDrew && glDrew && cardMaker(glRenderer) != cardMaker(run.info.gpu);
     const int percent = twoCards ? 2 : 1;
     if (twoCards)
         std::printf("OpenGL drew on %s, Vulkan on %s: two cards, up to %d%% may differ\n",
