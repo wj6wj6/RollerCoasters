@@ -81,6 +81,12 @@ extern const char *const kRaysFragment;
 extern const char *const kSsaoFragment;
 extern const char *const kAoApplyFragment;
 extern const char *const kWetFragment;
+// The special materials' reflections traced on screen (step 10d moved it
+// here from PostEffects): what the light shader left in the scene's second
+// colour target (MaterialOptics.h) mirrored with kSsrGlsl's rays, the sky
+// (SkyHorizon.h, MaterialOptics.h) where they find nothing; added over the
+// scene.
+extern const char *const kMaterialFragment;
 
 // ---------------------------------------------------------------------
 // The Vulkan versions (step 8a)
@@ -114,7 +120,9 @@ enum class Program
     // step 9b: full screen passes
     Ssao,
     AoApply,
-    Wet
+    Wet,
+    // step 10d: the special materials' traced reflections
+    Materials
 };
 
 // A uniform, as it lies in the block: its GLSL type, name, how many (1
