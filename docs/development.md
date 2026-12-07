@@ -144,6 +144,7 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
   步驟 8b 起多兩張圖：9:00 的 Height Map，與從 9:00 前一秒跑 16 幀、第一幀丟兩顆石頭的 Wave Equation（OpenGL 與 Vulkan 畫同樣的幀）；另把兩邊波動方程式的網格讀回來逐格比（compute shader 與 OpenGL 的 fragment shader 要算出同樣的高度，容許 10⁻⁴ 加最高浪的 10⁻⁴），也要求高度圖與網格都做出來了。
   步驟 8c 起兩邊都畫海床與海中生物（OpenGL 用 `OceanWorld::draw()`，Vulkan 用第二個 `VulkanTerrain` 與 `VulkanSeaLife`），多一張 11:00 從海面往下看魚群的圖。
   步驟 9a 起兩邊都開 Bloom（泛光與 god rays），多一張 22:00 往下看魚群的圖（夜裡海面下的微光 `uMurk`）；`bright.frag`、`blur.frag`、`murk.frag`、`rays.frag` 也要等於 `port()` 的輸出、共用 `seaQuad.vert`；要求每張都畫了泛光的 7 個 pass、17:00 有 god rays、水下沒有、微光只在夜裡做；最後再畫一幀關掉 Bloom 的，要求沒有泛光與 god rays 的 pass。
+  步驟 9b 起兩邊都開 SSAO，池塘那張淋濕（濕地面），多第 9 張 Water 關的圖（只為泛光與 SSAO 畫 HDR）；`ssao.frag`、`aoApply.frag`、`wet.frag` 也要等於 `port()` 的輸出；要求每張都畫了 SSAO 的 4 個 pass、濕地面只在雨裡、Water 關時沒有海；最後再畫一幀水下關掉 SSAO 的，要求沒有 SSAO 的 pass、微粒照畫。雨那張（濕地面的反射斑點，加上 9c 之前只有 OpenGL 有的雨絲）與高度圖那張容許加倍。
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：`renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是 OpenGL、不認得的行原樣保留、存兩次內容相同。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 

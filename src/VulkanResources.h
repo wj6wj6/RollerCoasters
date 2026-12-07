@@ -77,11 +77,22 @@ struct PipelineSetup
     bool depthTest = true;
     float biasConstant = 0.0f, biasSlope = 0.0f;
     // Step 8d: points (each vertex a square gl_PointSize pixels wide), not
-    // triangles; the depth tested but left as it is (glDepthMask(GL_FALSE));
-    // the colour added to the picture's (glBlendFunc(GL_ONE, GL_ONE)).
+    // triangles; the depth tested but left as it is (glDepthMask(GL_FALSE)).
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     bool depthWrite = true;
-    bool additive = false;
+    // How the colour drawn meets the picture's (OpenGL's glBlendFunc, the
+    // same for the alpha): written over it (no blending); added to it
+    // (GL_ONE, GL_ONE: the specks, step 8d); multiplied into it (GL_ZERO,
+    // GL_SRC_COLOR: the ambient occlusion, step 9b); laid over it by its
+    // alpha (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA: the wet ground, 9b).
+    enum class Blend
+    {
+        Off,
+        Add,
+        Multiply,
+        Over
+    };
+    Blend blend = Blend::Off;
     // Step 8e: glDepthFunc(GL_LEQUAL), the water on land's (the faces of
     // its blocks drawn where the depth is equal too)
     VkCompareOp depthCompare = VK_COMPARE_OP_LESS;

@@ -373,9 +373,7 @@ class TrainView final : public Viewport
     static constexpr float kPlaceDepthMax = 1500.0f;
 
     // Weather, eased towards the Rain button (TrainViewEffects.cpp).
-    float m_rain = 0.0f;         // 0 dry sky, 1 pouring
-    float m_wetness = 0.0f;      // 0 dry ground, 1 soaked: lags behind the rain
-    float m_weatherTime = -1.0f; // when the weather was last advanced
+    SunLight::Weather m_weather;
     // How much of the sky each car of the train sees (0..1, -1 not yet
     // known), eased as it goes into and out of tunnels (fillLightingFrame())
     float m_trainSky[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
