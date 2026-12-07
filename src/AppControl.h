@@ -71,7 +71,8 @@ enum class Menu
     Track,
     Lighting,
     World,
-    Controls
+    Controls,
+    Materials // Lighting > Materials...
 };
 
 // Which graphics API draws (--renderer, or Options > Lighting > Renderer).
@@ -108,8 +109,11 @@ struct Options
     Switch samples = Switch::Keep;  // Track > Samples
     Menu menu = Menu::None;         // --menu: a game menu screen left open
     int waves = -1;                 // --waves: World > Waves (WaveModel), negative keeps it
-    float time = -1.0f;             // --time: hour of the day, 0..24; negative keeps it
-    float trainU = -1.0f;           // --u: where the train is; negative keeps it
+    // --materials: the special materials off, or their reflections from the
+    // sky only or traced on screen (Materials::Reflections); negative keeps it
+    int materials = -1;
+    float time = -1.0f;   // --time: hour of the day, 0..24; negative keeps it
+    float trainU = -1.0f; // --u: where the train is; negative keeps it
     int frames = 5; // frames drawn before the screenshot is taken; --benchmark: measured (300)
     int width = 0;  // --size: the window, 0 keeps it
     int height = 0;

@@ -158,6 +158,11 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return m_plan;
     }
+    // The frame set() was last given (the sea's passes read its wetness).
+    const LightingFrame &frame() const
+    {
+        return m_input;
+    }
     int shadowPasses() const // drawn by the last prepare(): 0, 1 or 2
     {
         return m_passes;
