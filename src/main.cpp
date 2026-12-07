@@ -289,6 +289,12 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                               std::to_string(run.bloomPasses) + " full screen passes" +
                                   (run.godRays ? ", the god rays" : ", no god rays in view") +
                                   ", night glow " + std::to_string(run.murkPasses) + " passes"});
+        // step 9b: the ambient occlusion (its picture, the blur across and
+        // down, the multiply into the scene); the wet ground only in the rain
+        if (drew && run.seaDrawn)
+            checks.push_back({"vulkan ssao", run.aoPasses == 4,
+                              std::to_string(run.aoPasses) + " full screen passes" +
+                                  (run.wetDrawn ? ", the wet ground" : ", the ground dry")});
         // the runs that measure frames in flight count towards validation too
         int errors = info.validationErrors, warnings = info.validationWarnings;
         if (drew && run.seaDrawn)

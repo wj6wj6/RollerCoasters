@@ -172,6 +172,19 @@ float fogDensity(const LightingFrame &frame);
 // moon's path on the sea under a pink veil.)
 float haze(float sunHeight, float rain);
 
+// The rain and the wet ground following World > Rain (LightingFrame::rain
+// and wetness), as TrainView and the Vulkan preview ease them: the rain
+// sets in and stops within 2 seconds, the ground gets wet over 6 and takes
+// 25 to dry. advance() once a frame with the clock (seconds); a step counts
+// half a second at most (the first none).
+struct Weather
+{
+    float rain = 0.0f;      // 0 dry sky, 1 pouring
+    float wetness = 0.0f;   // 0 dry ground, 1 soaked: lags behind the rain
+    float lastTime = -1.0f; // when it was last advanced (negative: never)
+    void advance(bool raining, float time);
+};
+
 // Towards the sun at an hour of the day (6:00 rising in +x, 18:00 setting in -x).
 void sunDirection(float timeOfDay, float dir[3]);
 

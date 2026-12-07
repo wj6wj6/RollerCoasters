@@ -263,11 +263,24 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     VkPipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    if (setup.additive)
+    if (setup.blend != PipelineSetup::Blend::Off)
     {
+        // source * src factor + picture * dst factor, the alpha alike
+        VkBlendFactor source = VK_BLEND_FACTOR_ONE, picture = VK_BLEND_FACTOR_ONE; // Add
+        if (setup.blend == PipelineSetup::Blend::Multiply)
+        {
+            source = VK_BLEND_FACTOR_ZERO;
+            picture = VK_BLEND_FACTOR_SRC_COLOR;
+        }
+        else if (setup.blend == PipelineSetup::Blend::Over)
+        {
+            source = VK_BLEND_FACTOR_SRC_ALPHA;
+            picture = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        }
         blend.blendEnable = VK_TRUE;
-        blend.srcColorBlendFactor = blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
-        blend.srcAlphaBlendFactor = blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = source;
+        // (SRC_COLOR for the alpha is the source's alpha, as OpenGL has it)
+        blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = picture;
         blend.colorBlendOp = blend.alphaBlendOp = VK_BLEND_OP_ADD;
     }
     VkPipelineColorBlendStateCreateInfo blending{};
