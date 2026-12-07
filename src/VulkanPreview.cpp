@@ -392,7 +392,7 @@ void trainCamera(const CTrack &track, float aspect, float projection[16], float 
 }
 
 // Step 7: the sun's frame, as TrainView fills it for OpenGL (Lighting on,
-// with the rain and the headlight left for later steps): the hour, the
+// the headlight on as TrainView has it by default, step 10a): the hour, the
 // casters' box (the island and the track), the shadow maps centred a
 // little ahead of the camera, and the train for the coarse map. With the
 // sea (step 8a) as renderAdvancedFrame() adds to it: the water's height,
@@ -404,7 +404,7 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     LightingFrame frame;
     frame.timeOfDay = window.hour;
     frame.shadows = true;
-    frame.headlight = false;
+    frame.headlight = true;
     frame.time = seconds;
     // step 8e: the rain greys the sky, the light and the haze (SunLight::
     // plan), and the sea takes it from there; step 9b: the wet ground darkens
@@ -455,9 +455,11 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     frame.hasFocus = true;
     for (int k = 0; k < 3; ++k)
         frame.focus[k] = eye[k] + look[k] / length * kShadowReach * 0.55f;
-    frame.hasTrain =
-        rideIn && TrainModel::shadowSphere(window.track, kRideSpline, frame.trainCenter,
-                                           frame.trainRadius, frame.trainKey);
+    frame.hasTrain = rideIn &&
+                     TrainModel::shadowSphere(window.track, kRideSpline, frame.trainCenter,
+                                              frame.trainRadius, frame.trainKey) &&
+                     TrainModel::pose(window.track, kRideSpline, frame.trainPosition,
+                                      frame.trainForward, frame.trainUp);
     if (sea)
     {
         frame.waterLevel = OceanWorld::waterLevel();

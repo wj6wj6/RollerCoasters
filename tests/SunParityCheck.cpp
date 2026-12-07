@@ -5,17 +5,21 @@
 //      drawn first, the blocks with the alpha test, then the scene through its shader), and
 //   2. Vulkan (VulkanSun's shadow maps, VulkanTerrain and VulkanRide lit by sun.frag, read back
 //      with VulkanRenderer::captureNext),
-// with what this step leaves for later (rain, wet surfaces, water, the headlight) off in both,
-// and the two are compared pixel by pixel. Vulkan draws the first hour once more without
-// shadows, which must darken a good part of the picture: the maps are really read.
+// with what this step leaves for later (rain, wet surfaces, water) off in both, and the two
+// are compared pixel by pixel; the headlight is on (step 10a), as TrainView has it by default.
+// Vulkan draws the last hour once more without the headlight, which must darken some of the
+// picture, and the first once more without shadows, which must brighten a good part of it (the
+// maps are really read).
 // Also checks, without a card, SunLight's plan (the fine map centred on the focus, the coarse
 // map drawn again only when the sun turns or the scenery changes) and that sun.frag carries
-// SkyHorizon.h's GLSL as it is (it runs from the repository root to read it).
+// SkyHorizon.h's and Headlight.h's GLSL as they are (it runs from the repository root to read
+// it).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
 // --require (tests/linux passes it); --require-validation also fails it without the layer.
-// --save <prefix> writes <prefix>-opengl-<n>.ppm, -vulkan-<n>.ppm and -noshadow.ppm.
+// --save <prefix> writes <prefix>-opengl-<n>.ppm, -vulkan-<n>.ppm, -noshadow.ppm and
+// -nolamp.ppm.
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
 #include "LandTextures.h"
@@ -23,6 +27,7 @@
 #include "MatrixMath.h"
 #include "PixelArt.h"
 #include "SeaGlsl.h"
+#include "Headlight.h"
 #include "LandWaterMotion.h"
 #include "SkyHorizon.h"
 #include "SunLight.h"
@@ -110,13 +115,15 @@ Camera camera(const CTrack &track)
     return c;
 }
 
-// The sun's frame as TrainView fills it, with this step's leftovers off.
-LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour, bool shadows)
+// The sun's frame as TrainView fills it, with this step's leftovers off
+// (the headlight on since step 10a).
+LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour, bool shadows,
+                            bool headlight = true)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
     frame.shadows = shadows;
-    frame.headlight = false;
+    frame.headlight = headlight;
     frame.time = kSeconds;
     LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
     frame.staticSceneKey = 7;
@@ -125,8 +132,10 @@ LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour, 
                              cam.look[2] * cam.look[2]);
     for (int k = 0; k < 3; ++k)
         frame.focus[k] = cam.eye[k] + cam.look[k] / length * kShadowReach * 0.55f;
-    frame.hasTrain = TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
-                                              frame.trainKey);
+    frame.hasTrain =
+        TrainModel::shadowSphere(track, kSpline, frame.trainCenter, frame.trainRadius,
+                                 frame.trainKey) &&
+        TrainModel::pose(track, kSpline, frame.trainPosition, frame.trainForward, frame.trainUp);
     return frame;
 }
 
@@ -329,10 +338,11 @@ bool capture(VulkanRenderer &renderer, const float sky[4],
 }
 
 // Vulkan: the sun's maps, the island and the ride lit by sun.frag, each shot
-// read back, and the first hour once more without shadows.
+// read back, the last hour once more without the headlight and the first
+// once more without shadows.
 bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &noShadow,
-                VulkanRun &run, std::string &error)
+                std::vector<unsigned char> &noLamp, VulkanRun &run, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -364,14 +374,20 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             const Camera cam = camera(track);
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
             ride.set(cam.viewProjection, BlockMesh::basicLights(false));
-            for (int shot = 0; shot <= kShots && ok; ++shot)
+            for (int shot = 0; shot <= kShots + 1 && ok; ++shot)
             {
-                const int hour = shot < kShots ? shot : 0; // then the first again, unshadowed
-                sun.set(lightingFrame(track, cam, kHours[hour], shot < kShots), cam.eye);
+                // then the last hour again without the headlight (the
+                // coarse map kept), then the first again, unshadowed
+                const bool lampTest = shot == kShots, shadowTest = shot == kShots + 1;
+                const int hour = shot < kShots ? shot : lampTest ? kShots - 1 : 0;
+                sun.set(lightingFrame(track, cam, kHours[hour], !shadowTest, !lampTest), cam.eye);
                 float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
                 SunLight::skyColor(kHours[hour], sky);
                 ok = capture(renderer, sky, {&sun, &terrain, &ride},
-                             shot < kShots ? shots[shot] : noShadow, error);
+                             shot < kShots ? shots[shot]
+                             : lampTest    ? noLamp
+                                           : noShadow,
+                             error);
                 if (shot < kShots)
                     run.passes[shot] = sun.shadowPasses();
                 if (shot == 0)
@@ -530,6 +546,19 @@ void checkSkyHorizon()
            "sun.frag has SkyHorizon.h's GLSL as it is (copy it again if that changed)");
 }
 
+// sun.frag carries Headlight.h's GLSL as it is (step 10a).
+void checkHeadlightGlsl()
+{
+    std::ifstream file("src/shaders/sun.frag", std::ios::binary);
+    std::stringstream text;
+    text << file.rdbuf();
+    std::string frag = text.str(), lamp = kHeadlightGlsl;
+    frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
+    lamp.erase(0, lamp.find_first_not_of('\n'));
+    expect(!frag.empty() && frag.find(lamp) != std::string::npos,
+           "sun.frag has Headlight.h's GLSL as it is (copy it again if that changed)");
+}
+
 // blocksSun.vert carries LandWaterMotion.h's GLSL as it is (step 9c: the
 // island's water drawn with it in the sea's mirrored picture).
 void checkLandWaterMotion()
@@ -590,6 +619,7 @@ int main(int argc, char **argv)
     checkWeather();
     checkSkyHorizon();
     checkLandWaterMotion();
+    checkHeadlightGlsl();
 
     if (volkInitialize() != VK_SUCCESS)
         return skip("no Vulkan loader");
@@ -608,14 +638,14 @@ int main(int argc, char **argv)
         }
     }
 
-    std::vector<unsigned char> opengl[kShots], vk[kShots], noShadow;
+    std::vector<unsigned char> opengl[kShots], vk[kShots], noShadow, noLamp;
     std::string error;
     const bool glDrew = drawOpenGL(track, chunks, opengl, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
-    const bool vkDrew = drawVulkan(track, chunks, vk, noShadow, run, error);
+    const bool vkDrew = drawVulkan(track, chunks, vk, noShadow, noLamp, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -659,11 +689,17 @@ int main(int argc, char **argv)
     }
     if (!save.empty() && !noShadow.empty())
         savePpm(save + "-noshadow.ppm", noShadow);
+    if (!save.empty() && !noLamp.empty())
+        savePpm(save + "-nolamp.ppm", noLamp);
     if (vkDrew)
     {
         const int shaded = darker(vk[0], noShadow);
         std::printf("%.0f:00 with shadows: %d pixels darker than without\n", kHours[0], shaded);
         expect(shaded * 50 >= total, "the shadows show (a fiftieth of the picture or more)");
+        const int lit = darker(noLamp, vk[kShots - 1]);
+        std::printf("%.0f:00 with the headlight: %d pixels brighter than without\n",
+                    kHours[kShots - 1], lit);
+        expect(lit * 50 >= total, "the headlight shows (a fiftieth of the picture or more)");
     }
 
     std::printf("%s\n", failures == 0 ? "SunParityCheck passed" : "SunParityCheck FAILED");
