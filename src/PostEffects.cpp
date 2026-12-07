@@ -643,6 +643,7 @@ bool PostEffects::init()
     m_compositeLoc.rayColor = loc(m_compositeProgram, "uRayColor");
     m_compositeLoc.exposure = loc(m_compositeProgram, "uExposure");
     m_compositeLoc.vibrance = loc(m_compositeProgram, "uVibrance");
+    m_compositeLoc.under = loc(m_compositeProgram, "uUnder");
     return true;
 }
 
@@ -1413,6 +1414,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform3fv(m_compositeLoc.rayColor, 1, rays.colour);
     glUniform1f(m_compositeLoc.exposure, SeaPlan::exposure(sky, underwater));
     glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(underwater));
+    glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);
     fullscreenQuad();
     unbindTextures(3);
     glUseProgram(0);

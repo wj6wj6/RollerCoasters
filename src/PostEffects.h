@@ -255,6 +255,7 @@ class PostEffects
     {
         int scene = -1, bloom = -1, rays = -1, bloomOn = -1, rayColor = -1, exposure = -1;
         int vibrance = -1;
+        int under = -1;
     } m_compositeLoc;
 
     float m_camera[3];       // camera position, set by setUnderwaterCamera()
