@@ -431,6 +431,32 @@ void checkPlan(const CTrack &track)
            "no fog under water, fog again for a frame from above it");
 }
 
+// The weather's easing (SunLight::Weather, TrainView's and the Vulkan
+// preview's): the rain in 2 seconds, the ground wet in 6 and dry in 25, a
+// step at most half a second, the first none (no card).
+void checkWeather()
+{
+    SunLight::Weather weather;
+    weather.advance(true, 10.0f); // the first: nothing yet
+    const bool first = weather.rain == 0.0f && weather.wetness == 0.0f;
+    weather.advance(true, 11.0f); // a second, counted as half
+    const bool half =
+        std::fabs(weather.rain - 0.25f) < 1e-6f && std::fabs(weather.wetness - 0.5f / 6.0f) < 1e-6f;
+    for (float t = 11.25f; t <= 18.0f; t += 0.25f)
+        weather.advance(true, t);
+    const bool soaked = weather.rain == 1.0f && weather.wetness == 1.0f;
+    weather.advance(false, 17.0f); // the clock back: no step
+    const bool back = weather.rain == 1.0f && weather.wetness == 1.0f;
+    weather.advance(false, 17.5f);
+    const bool stopping = std::fabs(weather.rain - 0.75f) < 1e-6f &&
+                          std::fabs(weather.wetness - (1.0f - 0.5f / 25.0f)) < 1e-6f;
+    for (float t = 17.75f; t <= 43.0f; t += 0.25f)
+        weather.advance(false, t);
+    expect(first && half && soaked && back && stopping && weather.rain == 0.0f &&
+               weather.wetness == 0.0f,
+           "SunLight::Weather: rain in 2 s, wet in 6, dry in 25, steps of at most 0.5 s");
+}
+
 // The sun's light, the night and the horizon round sunset and sunrise
 // (SunLight's plan and skyColor(), no card).
 void checkSunset(const CTrack &track)
@@ -525,6 +551,7 @@ int main(int argc, char **argv)
     const CTrack track = loopTrack();
     checkPlan(track);
     checkSunset(track);
+    checkWeather();
     checkSkyHorizon();
 
     if (volkInitialize() != VK_SUCCESS)

@@ -158,6 +158,11 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return m_plan;
     }
+    // The frame set() was last given (the sea's passes read its wetness).
+    const LightingFrame &frame() const
+    {
+        return m_input;
+    }
     int shadowPasses() const // drawn by the last prepare(): 0, 1 or 2
     {
         return m_passes;
@@ -187,6 +192,20 @@ class VulkanSun : public VulkanRenderer::Overlay
     VkSampler sampler() const
     {
         return m_sampler;
+    }
+    // ... and, for its light shafts under the water (step 8d), the coarse
+    // map's view, and which maps the last prepare() lit the frame with.
+    VkImageView farView() const
+    {
+        return m_far.view;
+    }
+    bool fineOn() const
+    {
+        return m_fineOn;
+    }
+    bool coarseOn() const
+    {
+        return m_coarseOn;
     }
 
   private:
@@ -251,4 +270,5 @@ class VulkanSun : public VulkanRenderer::Overlay
     int m_passes = 0;
     int m_shadowDraws = 0;
     int m_farDrawn = 0;
+    bool m_fineOn = false, m_coarseOn = false;
 };

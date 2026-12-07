@@ -23,7 +23,8 @@
 // with the sun): drawn into its HDR pictures and tone mapped into the window, the sea on the
 // frame read back round the island. SeaParityCheck compares it with OpenGL's.
 // Step 8b: the sea's other waves (VulkanWaves), the island off: the height maps, then the wave
-// equation with a stone dropped, its compute passes run with no validation errors.
+// equation with a stone dropped, its compute passes run with no validation errors (step 8e: and
+// with the rain's drops).
 // SeaParityCheck compares both with OpenGL's, the wave equation's grid number by number.
 // Step 8c: the island's run has the sea floor (a second VulkanTerrain) and its life
 // (VulkanSeaLife) too: built, drawn into the sea's pictures and the sun's maps, every box of the
@@ -332,6 +333,8 @@ int main(int argc, char **argv)
         waves.framesInFlight = 3;
         waves.waves = model;
         waves.stone = model == WaveModel::Equation;
+        // step 8e: the rain's drops into the wave equation too (WaterWaves::Stir)
+        waves.rain = model == WaveModel::Equation;
         waves.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
         const VulkanPreview::Result run = VulkanPreview::run(waves);
         std::printf("%s: sea %s, drew model %d, %d steps, from %s%s%s\n", WaterWaves::name(model),
@@ -343,7 +346,11 @@ int main(int argc, char **argv)
                    run.waveModel == static_cast<int>(model),
                (name + ": the sea drew it (VulkanWaves)").c_str());
         if (model == WaveModel::Equation)
+        {
             expect(run.waveSteps > 0, "the wave equation stepped (compute shaders)");
+            std::printf("rain: %d drops into the grid\n", run.drops);
+            expect(run.drops > 0, "the rain's drops went into the wave equation (Stir)");
+        }
         if (checkValidation)
             expect(run.info.validationErrors == 0, (name + ": no validation errors").c_str());
     }
