@@ -162,7 +162,7 @@ std::vector<unsigned char> readBack()
 // OpenGL: the island as LandWorld::draw() draws it, twice (fixed lights, then the shader).
 bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
                 std::vector<unsigned char> &fixed, std::vector<unsigned char> &shader,
-                bool &lightsMatch, std::string &error)
+                std::vector<unsigned char> &shaderWithout, bool &lightsMatch, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -256,6 +256,8 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
         arena.draw(visibleSolids, 0);
         arena.draw(visiblePlants, 0);
         glDisable(GL_ALPHA_TEST);
+        if (pass == 1)
+            shaderWithout = readBack(); // (to see where the water and the glass are)
         // step 10e: the water and the glass last, blended (LandWorld::drawWater)
         arena.drawSeeThrough(visibleSeeThrough, 0);
         (pass == 0 ? fixed : shader) = readBack();
@@ -413,10 +415,10 @@ int main(int argc, char **argv)
         return skip("no window system (GLFW)");
 
     const Camera cam = camera(scenery);
-    std::vector<unsigned char> fixed, shaded, vk, vkWithout;
+    std::vector<unsigned char> fixed, shaded, shadedWithout, vk, vkWithout;
     std::string error;
     bool lightsMatch = false;
-    const bool glDrew = drawOpenGL(chunks, cam, fixed, shaded, lightsMatch, error);
+    const bool glDrew = drawOpenGL(chunks, cam, fixed, shaded, shadedWithout, lightsMatch, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRenderer::Info info;
@@ -473,16 +475,21 @@ int main(int argc, char **argv)
         expect(openglVsVulkan * 200 <= total, "OpenGL and Vulkan drew the same island");
         // step 10e: the pond and the tank are too small a part of the picture for the 0.5%
         // above to see them, so where the water and the glass are (what they changed in
-        // Vulkan's picture), OpenGL and Vulkan are compared alone
+        // either picture: a renderer that left some out still shows them in the other's),
+        // OpenGL and Vulkan are compared alone
         if (vkDrewWithout)
         {
             int changed = 0, unlike = 0;
-            for (size_t i = 0; i + 3 < vk.size() && i + 3 < vkWithout.size(); i += 4)
+            const size_t size =
+                (std::min)({vk.size(), vkWithout.size(), shaded.size(), shadedWithout.size()});
+            for (size_t i = 0; i + 3 < size; i += 4)
             {
                 int moved = 0, apart = 0;
                 for (int c = 0; c < 3; ++c)
                 {
                     moved = (std::max)(moved, std::abs(int(vk[i + c]) - int(vkWithout[i + c])));
+                    moved =
+                        (std::max)(moved, std::abs(int(shaded[i + c]) - int(shadedWithout[i + c])));
                     apart = (std::max)(apart, std::abs(int(vk[i + c]) - int(shaded[i + c])));
                 }
                 if (moved > 2)
@@ -492,10 +499,10 @@ int main(int argc, char **argv)
                         ++unlike;
                 }
             }
-            std::printf("the water and the glass changed %d pixels in Vulkan's picture; there, "
+            std::printf("the water and the glass changed %d pixels in the pictures; there, "
                         "OpenGL and Vulkan differ in %d\n",
                         changed, unlike);
-            expect(changed >= 500, "the water and the glass show in Vulkan's picture");
+            expect(changed >= 500, "the water and the glass show in the pictures");
             expect(unlike * 20 <= changed,
                    "where they show, OpenGL and Vulkan drew the same water and glass");
         }
