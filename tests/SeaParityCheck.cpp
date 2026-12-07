@@ -32,6 +32,7 @@
 #include "BlockMesh.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
@@ -181,13 +182,20 @@ Camera camera(int which)
     return c;
 }
 
-// The sun's frame as TrainView fills it, the headlight on (step 10a); in the rain
-// the ground soaked (step 9b: the wet ground).
+// The special materials as they are by default (step 10c), mirroring the sky
+// (Screen's traced reflections are step 10d's).
+const Materials::Table kMaterials;
+
+// The sun's frame as TrainView fills it, the headlight on (step 10a), the
+// special materials too (step 10c); in the rain the ground soaked (step 9b:
+// the wet ground).
 LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSeconds,
                             float rain = 0.0f, bool water = true)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
+    frame.materials = &kMaterials;
+    frame.materialReflections = static_cast<int>(Materials::Reflections::Sky);
     frame.rain = rain;
     frame.wetness = rain;
     frame.shadows = true;

@@ -19,6 +19,7 @@
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
 #include "LandWorld.h"
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "SunLight.h"
@@ -109,13 +110,18 @@ Camera camera(int view)
     return c;
 }
 
+// The special materials as they are by default (step 10c), mirroring the sky.
+const Materials::Table kMaterials;
+
 // The sun's frame as TrainView fills it with Water off: the island's
-// casters, the train and its headlight.
+// casters, the train and its headlight, the special materials (step 10c).
 LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour,
                             bool trestles = true)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
+    frame.materials = &kMaterials;
+    frame.materialReflections = static_cast<int>(Materials::Reflections::Sky);
     frame.shadows = true;
     frame.headlight = true;
     frame.time = kSeconds;

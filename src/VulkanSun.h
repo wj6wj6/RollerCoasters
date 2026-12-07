@@ -48,6 +48,7 @@
 *************************************************************************/
 #pragma once
 
+#include "Materials.h"
 #include "SunLight.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
@@ -230,6 +231,12 @@ class VulkanSun : public VulkanRenderer::Overlay
         float headPosition[4]; // the headlight (step 10a); w: 1 when on
         float headDirection[4];
         float headColour[4];
+        // Step 10c: the special materials (AdvancedLighting's uZenith,
+        // uHorizon, uMatA, uMatB)
+        float zenith[4];  // w: 1 with the materials on
+        float horizon[4]; // w: Materials::Reflections, Screen drawn as Sky (step 10d's)
+        float materialA[Materials::Count][4];
+        float materialB[Materials::Count][4];
     };
     // What differs between the passes.
     struct PassInput

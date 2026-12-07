@@ -151,6 +151,8 @@ struct Result
                                   // with the sea, into both its pictures)
     int movingDraws = 0;          // the moving things' (step 10b), the same way
     std::string movingError;      // why they could not be drawn, if they could not
+    int materialDraws = 0;        // the island's, the trestles' and the ride's draws of a
+                                  // special material (step 10c), the same way
     std::string rideError;        // why the ride could not go on the card
     bool sunLit = false;          // the last frame was lit by the sun (VulkanSun)
     int shadowPasses = 0;         // ... with this many shadow maps drawn first

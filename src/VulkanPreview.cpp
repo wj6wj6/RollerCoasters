@@ -8,6 +8,7 @@
 
 #include "BlockMesh.h"
 #include "LandWorld.h"
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "TrackRenderer.H"
@@ -71,6 +72,9 @@ struct Window
     // out of the island before it was let go of
     VulkanTerrain movers;
     std::shared_ptr<const LandWorld::Moving> moving;
+    // the special materials' numbers (step 10c): data/materials.txt's, as
+    // the program's window has them, or the defaults in a run of set frames
+    Materials::Table materials;
     LandWorld::PackedChunk movingNow;
     CTrack track;           // the Grand Tour's
     TrackArcTable arcs;     // how far along it the train is -> its parameter
@@ -436,6 +440,10 @@ LightingFrame sunFrame(const Window &window, bool island, bool riding, bool sea,
     // and turns glossy (sun.frag), and is mirrored over (VulkanSea)
     frame.rain = window.weather.rain;
     frame.wetness = window.weather.wetness;
+    // step 10c: the special materials, as TrainView has them by default
+    // (Reflections Screen, which VulkanSun draws as Sky until step 10d)
+    frame.materials = &window.materials;
+    frame.materialReflections = static_cast<int>(Materials::Reflections::Screen);
     // What casts a shadow now: the island once it is on the card, the
     // track and the train while they are shown (R).
     const bool islandIn = island && window.terrain.uploaded();
@@ -565,6 +573,8 @@ Result run(const Settings &settings)
     window.showInterface = settings.showInterface;
     window.vsync = settings.vsync;
     window.trainCamera = settings.trainCamera;
+    if (settings.frames == 0)
+        window.materials.loadFile(); // (the checks keep the defaults, as main's automated runs)
     window.renderer.setFramesInFlight(window.framesInFlight);
     window.renderer.setVsync(window.vsync);
     glfwSetWindowUserPointer(glfwWindow, &window);
@@ -898,6 +908,9 @@ Result run(const Settings &settings)
             result.trestleDraws = trestles ? window.trestles.drawCalls() : 0;
             result.movingDraws = movers ? window.movers.drawCalls() : 0;
             result.movingError = window.movers.movingError();
+            result.materialDraws = window.terrain.materialDraws() +
+                                   (trestles ? window.trestles.materialDraws() : 0) +
+                                   (ride ? window.ride.materialDraws() : 0);
             result.trainParts = ride ? static_cast<int>(window.parts.size()) : 0;
             result.rideError = window.rideStatus;
             result.islandError = window.islandDone ? window.islandStatus : std::string();
