@@ -476,6 +476,21 @@ vec2 noiseSlope(vec2 p)
     float h = noise(p);
     return vec2(noise(p + vec2(e, 0.0)) - h, noise(p + vec2(0.0, e)) - h) / e;
 }
+// The exact slope of noise(): its four corners once, where noiseSlope()
+// samples it three times (the glitter's ripples, run for every pixel of
+// the sun's reflection).
+vec2 noiseGrad(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 du = 6.0 * f * (1.0 - f);
+    float a = hash2(i);
+    float b = hash2(i + vec2(1.0, 0.0));
+    float c = hash2(i + vec2(0.0, 1.0));
+    float k = a - b - c + hash2(i + vec2(1.0, 1.0));
+    return du * vec2(b - a + k * u.y, c - a + k * u.x);
+}
 
 // Fine ripples: three rotated, domain-warped layers of turbulent chop so the
 // surface shows no axis-aligned noise grid regularity.
@@ -1082,8 +1097,11 @@ const char *const kWaterFragmentTail = R"GLSL(
     // Fresnel: strong toward the horizon, faint looking straight down, where
     // you see into the water instead. The ripples grow with the distance, an
     // octave at a time and blended, so that far off a flash is still a few
-    // pixels and not a grain of salt.
-    {
+    // pixels and not a grain of salt. (Only where it can flash: the ripples
+    // tilt the water less than about 0.3, so further from the half vector,
+    // in shadow, in the rain or with no glint, nothing is worked out.)
+    float glitterOn = shadow * glints * (1.0 - uOvercast);
+    if (nh > 0.955 && glitterOn > 0.001) {
         float lod = log2(max(dist, 6.0) / 6.0);
         vec2 drift = vec2(uTime * 0.35, -uTime * 0.25);
         mat2 r1 = mat2(0.84, 0.54, -0.54, 0.84);
@@ -1091,7 +1109,7 @@ const char *const kWaterFragmentTail = R"GLSL(
         vec2 micro = vec2(0.0);
         for (int k = 0; k < 2; ++k) {
             vec2 p = P.xz * (18.0 * exp2(-floor(lod) - float(k)));
-            vec2 m = noiseSlope(r1 * p + drift) * 0.16 + noiseSlope(r2 * p * 2.3 - drift * 1.7) * 0.1;
+            vec2 m = noiseGrad(r1 * p + drift) * 0.16 + noiseGrad(r2 * p * 2.3 - drift * 1.7) * 0.1;
             micro += m * (k == 0 ? 1.0 - fract(lod) : fract(lod));
         }
         vec3 Nd = normalize(vec3(N.x - micro.x, N.y, N.z - micro.y));
