@@ -39,12 +39,12 @@ bool VulkanSea::startUnderwater(std::string &error)
 {
     // two sets a frame for the shaft map (near and far depths), the blur
     // (across and down; two more for the ambient occlusion's, step 9b) and
-    // the particles (the specks and the bubbles)
+    // the particles (the specks and the bubbles; the rain's streaks, 9c)
     if (!makeProgram(m_shaftMap, SeaGlsl::Program::ShaftMap, 2, error) ||
         !makeProgram(m_shafts, SeaGlsl::Program::Shafts, 1, error) ||
         !makeProgram(m_shaftBlur, SeaGlsl::Program::ShaftBlur, 4, error) ||
         !makeProgram(m_fog, SeaGlsl::Program::Underwater, 1, error) ||
-        !makeProgram(m_particles, SeaGlsl::Program::Particles, 2, error))
+        !makeProgram(m_particles, SeaGlsl::Program::Particles, 3, error))
         return false;
     const VkFormat none = VK_FORMAT_UNDEFINED;
     if (!makePipeline(m_shaftMap,
@@ -80,6 +80,16 @@ bool VulkanSea::startUnderwater(std::string &error)
     points.blend = PipelineSetup::Blend::Add;
     if (!makePipeline(m_particles, points, kHdrFormat, m_depthFormat, true, error))
         return false;
+    // Step 9c: the rain's streaks, the same but lines (OpenGL's GL_LINES:
+    // each two vertices one line, a pixel wide)
+    PipelineSetup lines = points;
+    lines.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    lines.layout = m_particles.layout;
+    lines.colorFormat = kHdrFormat;
+    lines.depthFormat = m_depthFormat;
+    lines.depthTest = true;
+    if (!VulkanResources::makePipeline(m_device, lines, m_rainLines, error))
+        return false;
 
     // the specks' seeds (w 1), then the bubbles, in one buffer
     const std::vector<float> seeds = SeaPlan::specks();
@@ -90,6 +100,9 @@ bool VulkanSea::startUnderwater(std::string &error)
         vertices.insert(vertices.end(), {seeds[i], seeds[i + 1], seeds[i + 2], 1.0f});
     vertices.insert(vertices.end(), bubbles.begin(), bubbles.end());
     m_bubbles = static_cast<uint32_t>(bubbles.size() / 4);
+    const std::vector<float> rain = SeaPlan::rainSeeds();
+    m_rainFirst = static_cast<uint32_t>(vertices.size() / 4);
+    vertices.insert(vertices.end(), rain.begin(), rain.end());
     return deviceBuffer(*m_renderer, vertices.data(), vertices.size() * sizeof(float),
                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                         VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
@@ -224,7 +237,7 @@ void VulkanSea::recordParticles(VkCommandBuffer commands, int frame)
         if (count == 0)
             continue;
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_particles.layout, 0, 1,
-                                &m_particles.sets[static_cast<size_t>(frame * 2 + copy)].set, 0,
+                                &m_particles.sets[static_cast<size_t>(frame * 3 + copy)].set, 0,
                                 nullptr);
         vkCmdDraw(commands, count, 1, copy == 0 ? 0 : specks, 0);
     }
@@ -233,14 +246,29 @@ void VulkanSea::recordParticles(VkCommandBuffer commands, int frame)
 
 void VulkanSea::drawParticlesOver(VkCommandBuffer commands, int frame)
 {
-    // the scene's colour as the occlusion's multiply left it (its writes
-    // finish before these points blend in); its depth was made something
-    // to test against again after the SSAO read it
+    beginOverScene(commands);
+    recordParticles(commands, frame);
+    vkCmdEndRendering(commands);
+}
+
+void VulkanSea::beginOverScene(VkCommandBuffer commands)
+{
+    // the scene's colour as the last pass left it (the occlusion's
+    // multiply, the water on land: its writes finish before these blend
+    // in), and its depth, tested again (its writes visible to the tests)
     imageBarrier(
         commands, m_scene.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
         VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    const VkPipelineStageFlags2 tests =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    imageBarrier(commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, tests,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, tests,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     colour.imageView = m_scene.colour.view;
@@ -267,8 +295,21 @@ void VulkanSea::drawParticlesOver(VkCommandBuffer commands, int frame)
     vkCmdSetViewport(commands, 0, 1, &viewport);
     const VkRect2D scissor{{0, 0}, m_scene.extent};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    recordParticles(commands, frame);
-    vkCmdEndRendering(commands);
+}
+
+// The rain: the streaks' two ends a line (OpenGL's GL_LINES, a pixel
+// wide), with the particles' third set (mode 2).
+void VulkanSea::recordRain(VkCommandBuffer commands, int frame)
+{
+    if (m_rainLines == VK_NULL_HANDLE || m_points == VK_NULL_HANDLE || m_rainWanted <= 0)
+        return;
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_rainLines);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &m_points, &offset);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_particles.layout, 0, 1,
+                            &m_particles.sets[static_cast<size_t>(frame * 3 + 2)].set, 0, nullptr);
+    vkCmdDraw(commands, static_cast<uint32_t>(2 * m_rainWanted), 1, m_rainFirst, 0);
+    m_rainDrawn = m_rainWanted;
 }
 
 void VulkanSea::quadPass(VkCommandBuffer commands, int frame, Program &program, int copy,

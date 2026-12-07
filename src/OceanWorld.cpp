@@ -2304,6 +2304,9 @@ void OceanWorld::unload()
         glDeleteBuffers(1, &m_lifeBuffer);
     m_lifeBuffer = 0;
     m_lifeUploaded = false;
+    std::vector<Box>().swap(m_life); // give the memory back, not only the size
+    std::vector<LifeVertex>().swap(m_lifeVertices);
+    m_lifeMade = false;
 }
 
 std::vector<float> OceanWorld::demoTrack()
