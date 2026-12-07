@@ -30,8 +30,10 @@
 // --save <prefix> writes <prefix>-opengl-<n>.ppm and -vulkan-<n>.ppm.
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
+#include "CardMaker.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
@@ -63,7 +65,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -181,13 +182,20 @@ Camera camera(int which)
     return c;
 }
 
-// The sun's frame as TrainView fills it, the headlight on (step 10a); in the rain
-// the ground soaked (step 9b: the wet ground).
+// The special materials as they are by default (step 10c), mirroring the sky
+// (Screen's traced reflections are step 10d's).
+const Materials::Table kMaterials;
+
+// The sun's frame as TrainView fills it, the headlight on (step 10a), the
+// special materials too (step 10c); in the rain the ground soaked (step 9b:
+// the wet ground).
 LightingFrame lightingFrame(const CTrack &track, float hour, float seconds = kSeconds,
                             float rain = 0.0f, bool water = true)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
+    frame.materials = &kMaterials;
+    frame.materialReflections = static_cast<int>(Materials::Reflections::Sky);
     frame.rain = rain;
     frame.wetness = rain;
     frame.shadows = true;
@@ -505,22 +513,6 @@ class Scene : public SceneCallbacks
 };
 
 // OpenGL: TrainView's Lighting, Water, Bloom and SSAO on (Water off in the last shot).
-// Which maker's card (or which software renderer) a renderer's name is,
-// so a run can tell when OpenGL and Vulkan drew on two different cards (a
-// laptop with two, where each API picks its own).
-std::string maker(std::string name)
-{
-    for (char &c : name)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const char *const makers[][2] = {
-        {"nvidia", "nvidia"}, {"geforce", "nvidia"}, {"radeon", "amd"},   {"radv", "amd"},
-        {"amd", "amd"},       {"intel", "intel"},    {"llvmpipe", "cpu"}, {"lavapipe", "cpu"}};
-    for (const auto &m : makers)
-        if (name.find(m[0]) != std::string::npos)
-            return m[1];
-    return name;
-}
-
 bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
                 std::vector<unsigned char> (&shots)[kShots], std::vector<float> &grid,
                 std::string &renderer, std::string &error)
@@ -1353,7 +1345,7 @@ int main(int argc, char **argv)
     // the two APIs picked cards of different makers (a laptop with two
     // cards, NVIDIA's Vulkan against radeonsi's OpenGL) their rounding
     // differs everywhere, so 2%.
-    const bool twoCards = vkDrew && glDrew && maker(glRenderer) != maker(run.info.gpu);
+    const bool twoCards = vkDrew && glDrew && cardMaker(glRenderer) != cardMaker(run.info.gpu);
     const int percent = twoCards ? 2 : 1;
     if (twoCards)
         std::printf("OpenGL drew on %s, Vulkan on %s: two cards, up to %d%% may differ\n",

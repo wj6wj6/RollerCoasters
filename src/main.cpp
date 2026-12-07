@@ -271,6 +271,14 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                         " draw calls for the windmill, animals, balloons and petals"
                                   : "none drawn"});
         if (drew)
+            // step 10c: the special materials (the rails' steel, the carts'
+            // iron, the island's gold, gems, ice ...) tagged for sun.frag
+            checks.push_back({"vulkan materials", run.sunLit && run.materialDraws > 0,
+                              !run.sunLit             ? "not lit by the sun"
+                              : run.materialDraws > 0 ? std::to_string(run.materialDraws) +
+                                                            " draw calls of special materials"
+                                                      : "none drawn"});
+        if (drew)
             checks.push_back(
                 {"vulkan sun",
                  run.sunLit && run.sunError.empty() && run.shadowPasses >= 1 &&

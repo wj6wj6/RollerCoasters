@@ -21,6 +21,13 @@
 
 using namespace VulkanResources;
 
+namespace
+{
+// Where the material's tag sits in the push constants: after the shadow
+// pass's matrix (blocksSun.vert's `layout(offset = 64)`)
+const uint32_t kMaterialOffset = 16 * sizeof(float);
+} // namespace
+
 VulkanTerrain::~VulkanTerrain()
 {
     stop();
@@ -221,13 +228,14 @@ bool VulkanTerrain::makeLayouts(std::string &error)
     }
 
     // Step 7: with the sun, its set too (set 2), and a matrix pushed for
-    // the shadow maps (world to the map's clip space). One layout serves
+    // the shadow maps (world to the map's clip space); after it (step 10c)
+    // what the draw is made of, for the sun's shader. One layout serves
     // every pipeline here; each uses what it needs of it.
     const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout,
                                           m_sun ? m_sun->layout() : VK_NULL_HANDLE};
     VkPushConstantRange light{};
     light.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-    light.size = 16 * sizeof(float);
+    light.size = kMaterialOffset + 4 * sizeof(float);
     VkPipelineLayoutCreateInfo pipelineLayout{};
     pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pipelineLayout.setLayoutCount = m_sun ? 3 : 2;
@@ -390,7 +398,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             {
                 if (range.count < 4)
                     continue; // not one whole quad: nothing to draw
-                ranges.push_back({range.texture, base + range.first, range.count});
+                ranges.push_back({range.texture, base + range.first, range.count, range.material});
                 longest = (std::max)(longest, range.count);
             }
         }
@@ -474,7 +482,7 @@ void VulkanTerrain::setMoving(const LandWorld::PackedChunk &chunk)
     for (const BlockMesh::Range &range : chunk.solid.ranges)
         if (range.count >= 4)
         {
-            moving.solid.push_back({range.texture, range.first, range.count});
+            moving.solid.push_back({range.texture, range.first, range.count, range.material});
             longest = (std::max)(longest, range.count);
         }
     if (!moving.solid.empty())
@@ -580,6 +588,7 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
 {
     m_chunksDrawn = 0;
     m_drawCalls = 0;
+    m_materialDraws = 0;
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
     if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
     {
@@ -610,7 +619,10 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
                                const VulkanSea::ScenePass &pass)
 {
     if (pass.first)
+    {
         m_drawCalls = 0; // the frame's first picture (no reflection under the water)
+        m_materialDraws = 0;
+    }
     if (!m_sun || !m_sun->on() || !uploaded() || m_layout == VK_NULL_HANDLE)
         return 0;
     if (pass.colorFormat != m_hdrFormat)
@@ -652,9 +664,9 @@ int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
         {
             if (withWater)
                 for (const Range &range : chunk.water)
-                    m_draws.push_back({range.texture, range.first, range.count});
+                    m_draws.push_back({range.texture, range.first, range.count, range.material});
             for (const Range &range : chunk.glass)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
         }
     // sorted by texture as drawChunks' (BlockMesh::Arena::draw's order)
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
@@ -674,6 +686,7 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
 {
     int draws = 0;
     unsigned int bound = ~0u;
+    float pushed = -1.0f;
     for (const Draw &draw : m_draws)
     {
         if (draw.texture >= m_textures.size())
@@ -684,10 +697,25 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
                                     &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
         }
+        pushMaterial(commands, draw.material, pushed);
         vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first, 0);
         ++draws;
     }
     return draws;
+}
+
+// Step 10c: what the next draws are made of (blocksSun.vert hands it to
+// sun.frag), pushed only when it changes: a texture's ranges all carry its
+// one material (LandWorld's landMaterials()), so about once a texture.
+// `pushed` starts as -1, which no tag is: the first draw always pushes.
+void VulkanTerrain::pushMaterial(VkCommandBuffer commands, float material, float &pushed) const
+{
+    if (!m_sun || material == pushed)
+        return; // (without the sun the layout has no push constants)
+    const float tag[4] = {material, 0.0f, 0.0f, 0.0f};
+    vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, kMaterialOffset, sizeof(tag),
+                       tag);
+    pushed = material;
 }
 
 // The water's faces of the chunks `glClip` sees (LandWorld::
@@ -703,7 +731,7 @@ int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[
     for (const Chunk &chunk : m_chunks)
         if (!chunk.water.empty() && view.sees(chunk.lo, chunk.hi))
             for (const Range &range : chunk.water)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });
@@ -763,11 +791,12 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
         m_draws.clear();
         for (const Chunk *chunk : m_visible)
             for (const Range &range : pass == 0 ? chunk->solid : chunk->plant)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
         std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
             return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
         });
         unsigned int bound = ~0u;
+        float pushed = -1.0f;
         for (const Draw &draw : m_draws)
         {
             if (draw.texture >= m_textures.size())
@@ -778,6 +807,9 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
                                         &m_textures[draw.texture].set, 0, nullptr);
                 bound = draw.texture;
             }
+            pushMaterial(commands, draw.material, pushed);
+            if (draw.material > 0.0f)
+                ++m_materialDraws;
             // 6 indices for each 4 vertices, read from index 0, each one
             // plus this range's first vertex
             vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first,
@@ -809,7 +841,7 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     for (const Chunk &chunk : m_chunks)
         if (light.sees(chunk.lo, chunk.hi))
             for (const Range &range : chunk.solid)
-                m_draws.push_back({range.texture, range.first, range.count});
+                m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });

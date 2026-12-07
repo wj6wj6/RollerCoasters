@@ -8,6 +8,7 @@
 *************************************************************************/
 #include "VulkanSun.h"
 
+#include "Materials.h"
 #include "MatrixMath.h"
 
 #include <cstring>
@@ -318,6 +319,18 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     copy3(p.headPos, data.headPosition, p.headlightOn ? 1.0f : 0.0f);
     copy3(p.headDir, data.headDirection, 0.0f);
     copy3(p.headColor, data.headColour, 0.0f);
+    // The special materials' numbers, and how they mirror: the sky, in the
+    // light shader; Screen's traced reflections are step 10d's, the sky until
+    // then (as AdvancedLighting does without its post pass).
+    const bool materials = m_input.materials != nullptr;
+    int reflect = m_input.materialReflections;
+    if (reflect > static_cast<int>(Materials::Reflections::Sky))
+        reflect = static_cast<int>(Materials::Reflections::Sky);
+    static_assert(Materials::Count == 10, "sun.frag's Sun block holds 10 materials");
+    copy3(p.sky.zenith, data.zenith, materials ? 1.0f : 0.0f);
+    copy3(p.sky.horizon, data.horizon, static_cast<float>(reflect));
+    if (materials)
+        m_input.materials->uniforms(&data.materialA[0][0], &data.materialB[0][0]);
     std::memcpy(data.fine, fine, sizeof(fine));
     std::memcpy(data.coarse, coarse, sizeof(coarse));
     const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin
