@@ -173,33 +173,6 @@ void VulkanSea::fillPost(int frame)
         return program.sets[static_cast<size_t>(frame * program.copies + copy)].mapped;
     };
     const float texel[2] = {1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height)};
-    if (m_traced)
-    {
-        // the special materials' traced reflections (step 10d), as
-        // applyMaterialReflections sets them: the camera's projection and
-        // its inverse (OpenGL's: the copy's depth is OpenGL's, VulkanSea's
-        // pictures keep it), the sky, and the ambient light the light
-        // shader lights with (the sun's plan, as AdvancedLighting's)
-        const SunLight::Plan &plan = m_sun->plan();
-        float invView[16], invProjection[16], sunColour[3];
-        if (!invert(m_view, invView))
-            identity(invView);
-        if (!invert(m_projection, invProjection))
-            identity(invProjection);
-        SeaPlan::sunColour(sky, sunColour);
-        const Block b{m_materials.port, set(m_materials, 0), m_uniformError};
-        b.floats("uProj", m_projection, 16);
-        b.floats("uInvProj", invProjection, 16);
-        b.floats("uInvView", invView, 16);
-        b.floats("uTexel", texel, 2);
-        b.floats("uZenith", sky.zenith, 3);
-        b.floats("uHorizon", sky.horizon, 3);
-        b.floats("uSunDir", sky.sunDir, 3);
-        b.floats("uSunColor", sunColour, 3);
-        b.number("uDusk", sky.dusk);
-        b.floats("uSkyAmbient", plan.skyAmbient, 3);
-        b.floats("uGroundAmbient", plan.groundAmbient, 3);
-    }
     {
         const Block b{m_bright.port, set(m_bright, 0), m_uniformError};
         b.floats("uTexel", texel, 2);
@@ -221,6 +194,29 @@ void VulkanSea::fillPost(int frame)
         identity(invProjection);
     if (!invert(m_view, invView))
         identity(invView);
+    float sunColour[3];
+    SeaPlan::sunColour(sky, sunColour);
+    if (m_traced)
+    {
+        // the special materials' traced reflections (step 10d), as
+        // applyMaterialReflections sets them: the camera's projection and
+        // its inverse (OpenGL's: the copy's depth is OpenGL's, VulkanSea's
+        // pictures keep it), the sky, and the ambient light the light
+        // shader lights with (the sun's plan, as AdvancedLighting's)
+        const SunLight::Plan &plan = m_sun->plan();
+        const Block b{m_materials.port, set(m_materials, 0), m_uniformError};
+        b.floats("uProj", m_projection, 16);
+        b.floats("uInvProj", invProjection, 16);
+        b.floats("uInvView", invView, 16);
+        b.floats("uTexel", texel, 2);
+        b.floats("uZenith", sky.zenith, 3);
+        b.floats("uHorizon", sky.horizon, 3);
+        b.floats("uSunDir", sky.sunDir, 3);
+        b.floats("uSunColor", sunColour, 3);
+        b.number("uDusk", sky.dusk);
+        b.floats("uSkyAmbient", plan.skyAmbient, 3);
+        b.floats("uGroundAmbient", plan.groundAmbient, 3);
+    }
     {
         float worldY[4];
         SeaPlan::worldHeightRow(m_view, worldY);
@@ -261,8 +257,6 @@ void VulkanSea::fillPost(int frame)
         b.number("uStrength", SeaPlan::kAoStrength);
     }
     {
-        float sunColour[3];
-        SeaPlan::sunColour(sky, sunColour);
         const Block b{m_wet.port, set(m_wet, 0), m_uniformError};
         b.floats("uProj", m_projection, 16);
         b.floats("uInvProj", invProjection, 16);
@@ -432,8 +426,6 @@ void VulkanSea::drawAmbientOcclusion(VkCommandBuffer commands, int frame)
     overScene(commands, frame, m_aoApply, m_aoPasses);
 }
 
-// OpenGL's applyWetGround(): the scene copied (the reflections read the
-// copy), then the wet film over the scene.
 // Step 10d, OpenGL's applyMaterialReflections(): the scene (the water in
 // it) copied, its colour and depth read with the materials' picture, the
 // reflections traced and added to the scene.
@@ -460,6 +452,8 @@ void VulkanSea::materialBarrier(VkCommandBuffer commands)
         VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 }
 
+// OpenGL's applyWetGround(): the scene copied (the reflections read the
+// copy), then the wet film over the scene.
 void VulkanSea::drawWetGround(VkCommandBuffer commands, int frame)
 {
     if (!m_wetWanted)

@@ -441,7 +441,8 @@ class VulkanSea : public VulkanRenderer::Overlay
     void dropProgram(Program &program);
     void fillUniforms(int frame);
     void drawScene(VkCommandBuffer commands, int frame, int pass, Picture &target);
-    // The sky's pipeline shape (the materials' picture named, not written).
+    // The sky's pipeline shape (the materials' picture named too: the sky
+    // writes 0 there, SeaGlsl::port()).
     static VulkanResources::PipelineSetup skyShape();
     // A full screen quad's pipeline: OpenGL's corners, these shaders.
     static VulkanResources::PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes,
