@@ -12,6 +12,9 @@
 // display once more without the materials, which must change a good part of it, the last hour
 // without the headlight, which must darken some of the picture, and the morning without
 // shadows, which must brighten a good part of it (the maps are really read).
+// Step 10e adds a fourth shot at noon of a pond and a glass tank with water in it, drawn last and
+// blended (LandWorld::drawWater: the lighting shader's uTranslucent; Vulkan: VulkanTerrain::
+// seeThrough()), and Vulkan draws it once more without them, which must change it.
 // Also checks, without a card, SunLight's plan (the fine map centred on the focus, the coarse
 // map drawn again only when the sun turns or the scenery changes) and that sun.frag carries
 // SkyHorizon.h's, Headlight.h's, MaterialOptics.h's and MaterialLighting.h's GLSL as they are
@@ -25,6 +28,7 @@
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
 #include "CardMaker.h"
+#include "SeeThroughBlocks.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
 #include "Materials.h"
@@ -71,10 +75,12 @@ const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 // The flat island's display of the special materials (step 10c) in the
 // afternoon, then the ride at two hours: the morning sun from the east, the
 // low evening sun from the west.
-const int kShots = 3;
-const float kHours[kShots] = {15.0f, 9.0f, 17.0f};
-const int kViews[kShots] = {1, 0, 0}; // camera(): the display, the ride
-const float kSeconds = 3.0f;          // the plants' sway and the riders' animation
+// Step 10e: then at noon the pond and the glass tank (SeeThroughBlocks.h).
+const int kShots = 4;
+const float kHours[kShots] = {15.0f, 9.0f, 17.0f, 12.0f};
+const int kViews[kShots] = {1, 0, 0, 2}; // camera(): the display, the ride, the see-through
+const int kLampShot = 2;     // the last hour with the ride: drawn again without the lamp
+const float kSeconds = 3.0f; // the plants' sway and the riders' animation
 int failures = 0;
 
 void expect(bool ok, const char *what)
@@ -109,6 +115,8 @@ struct Camera
 // and their shadows on the grass, the trees beyond. View 1: the display of
 // the materials at the island's north edge (LandWorld's buildFlat: eight
 // blocks on stands, on a floor of ice, z about -74), from the south-east.
+// View 2 (step 10e): from the south, above, the pond (x 40 to 55) and the
+// glass tank (x 85 to 95) on the grass east of the loop.
 Camera camera(const CTrack &track, int view)
 {
     std::vector<float> at;
@@ -118,13 +126,14 @@ Camera camera(const CTrack &track, int view)
     c.eye[0] = centre[0] * 1.6f + 6.0f;
     c.eye[1] = centre[1] + 22.0f;
     c.eye[2] = (centre[2] + 10.0f) * 1.6f - 10.0f;
-    if (view == 1)
+    if (view == 1 || view == 2)
     {
-        const float eye[3] = {0.0f, 19.0f, -36.0f}, at1[3] = {0.0f, 2.0f, -72.0f};
+        const float eyes[2][3] = {{0.0f, 19.0f, -36.0f}, {68.0f, 18.0f, 20.0f}};
+        const float ats[2][3] = {{0.0f, 2.0f, -72.0f}, {68.0f, 1.0f, -18.0f}};
         for (int k = 0; k < 3; ++k)
         {
-            c.eye[k] = eye[k];
-            centre[k] = at1[k];
+            c.eye[k] = eyes[view - 1][k];
+            centre[k] = ats[view - 1][k];
         }
     }
     for (int k = 0; k < 3; ++k)
@@ -250,22 +259,28 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             names[static_cast<size_t>(t)] =
                 PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
         BlockMesh::Arena arena;
-        std::vector<BlockMesh::Mesh> solids, plants;
+        std::vector<BlockMesh::Mesh> solids, plants, waters, glasses;
         for (const LandWorld::PackedChunk &chunk : chunks)
         {
-            BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
-            for (BlockMesh::Mesh *mesh : {&solid, &plant})
+            BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant, water = chunk.water,
+                            glass = chunk.glass;
+            for (BlockMesh::Mesh *mesh : {&solid, &plant, &water, &glass})
                 for (BlockMesh::Range &range : mesh->ranges)
                     range.texture = names[range.texture];
             solids.push_back(arena.add(std::move(solid)));
             plants.push_back(arena.add(std::move(plant)));
+            waters.push_back(arena.add(std::move(water)));
+            glasses.push_back(arena.add(std::move(glass)));
         }
         arena.compact();
-        std::vector<const BlockMesh::Mesh *> allSolids, allPlants;
+        std::vector<const BlockMesh::Mesh *> allSolids, allPlants, seeThrough;
         for (size_t i = 0; i < solids.size(); ++i)
         {
             allSolids.push_back(&solids[i]);
             allPlants.push_back(&plants[i]);
+            // LandWorld::drawSeeThrough's order: each chunk's water, its glass
+            seeThrough.push_back(&waters[i]);
+            seeThrough.push_back(&glasses[i]);
         }
 
         TrackRenderer rails;
@@ -315,6 +330,11 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kSeconds);
+            // step 10e: the water and the glass last, blended (TrainView's
+            // LandWorld::drawWater with Water off)
+            lighting.setTranslucent(true);
+            arena.drawSeeThrough(seeThrough, 0);
+            lighting.setTranslucent(false);
             lighting.end();
             shots[shot] = readBack();
         }
@@ -340,6 +360,7 @@ struct VulkanRun
     int shadowDraws = 0;     // the casters' draws in the first shot's last frame
     int farMaps = 0;         // the coarse map, over the whole run
     bool filtered = false;
+    int seeThroughDraws[kShots] = {}; // step 10e: the water's and glass's draws in each shot
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -375,7 +396,7 @@ bool capture(VulkanRenderer &renderer, const float sky[4],
 bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &noShadow,
                 std::vector<unsigned char> &noLamp, std::vector<unsigned char> &noMaterials,
-                VulkanRun &run, std::string &error)
+                std::vector<unsigned char> &noSeeThrough, VulkanRun &run, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -407,16 +428,23 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             // Each shot, the display once more without the materials (the
             // coarse map kept: the same hour), the last hour again without the
             // headlight (kept too), then the morning again, unshadowed.
+            // Step 10e: then noon's see-through shot, and again without the
+            // water and the glass.
             struct Frame
             {
                 int shot;
                 bool shadows, headlight, materials;
                 std::vector<unsigned char> *into;
+                bool seeThrough;
             };
-            const Frame frames[] = {
-                {0, true, true, true, &shots[0]}, {0, true, true, false, &noMaterials},
-                {1, true, true, true, &shots[1]}, {2, true, true, true, &shots[2]},
-                {2, true, false, true, &noLamp},  {1, false, true, true, &noShadow}};
+            const Frame frames[] = {{0, true, true, true, &shots[0], true},
+                                    {0, true, true, false, &noMaterials, true},
+                                    {1, true, true, true, &shots[1], true},
+                                    {2, true, true, true, &shots[2], true},
+                                    {2, true, false, true, &noLamp, true},
+                                    {1, false, true, true, &noShadow, true},
+                                    {3, true, true, true, &shots[3], true},
+                                    {3, true, true, true, &noSeeThrough, false}};
             for (const Frame &f : frames)
             {
                 const Camera cam = camera(track, kViews[f.shot]);
@@ -427,9 +455,12 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                     cam.eye);
                 float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
                 SunLight::skyColor(kHours[f.shot], sky);
-                ok = capture(renderer, sky, {&sun, &terrain, &ride}, *f.into, error);
+                VulkanRenderer::Overlay *last = f.seeThrough ? &terrain.seeThrough() : nullptr;
+                ok = capture(renderer, sky, {&sun, &terrain, &ride, last}, *f.into, error);
                 if (!ok)
                     break;
+                if (f.into == &shots[f.shot])
+                    run.seeThroughDraws[f.shot] = terrain.windowSeeThroughDraws();
                 if (f.into == &shots[f.shot])
                     run.passes[f.shot] = sun.shadowPasses();
                 if (f.into == &shots[1])
@@ -707,8 +738,12 @@ int main(int argc, char **argv)
         {
         }
     }
+    // step 10e: a pond and a glass tank (the flat island has neither)
+    chunks.push_back(pond());
+    chunks.push_back(tank());
 
-    std::vector<unsigned char> opengl[kShots], vk[kShots], noShadow, noLamp, noMaterials;
+    std::vector<unsigned char> opengl[kShots], vk[kShots], noShadow, noLamp, noMaterials,
+        noSeeThrough;
     std::string error;
     std::string glRenderer;
     const bool glDrew = drawOpenGL(track, chunks, opengl, glRenderer, error);
@@ -716,7 +751,8 @@ int main(int argc, char **argv)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
-    const bool vkDrew = drawVulkan(track, chunks, vk, noShadow, noLamp, noMaterials, run, error);
+    const bool vkDrew =
+        drawVulkan(track, chunks, vk, noShadow, noLamp, noMaterials, noSeeThrough, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -735,7 +771,7 @@ int main(int argc, char **argv)
     if (vkDrew)
     {
         expect(run.passes[0] >= 1 && run.passes[1] >= 1 && run.passes[2] >= 1 &&
-                   run.shadowDraws > 0,
+                   run.passes[3] >= 1 && run.shadowDraws > 0,
                "the fine map is drawn every frame");
         expect(run.farMaps == kShots, "the coarse map is drawn once for each hour, then kept");
     }
@@ -777,6 +813,8 @@ int main(int argc, char **argv)
         savePpm(save + "-nolamp.ppm", noLamp);
     if (!save.empty() && !noMaterials.empty())
         savePpm(save + "-nomaterials.ppm", noMaterials);
+    if (!save.empty() && !noSeeThrough.empty())
+        savePpm(save + "-noseethrough.ppm", noSeeThrough);
     if (vkDrew)
     {
         int most = 0;
@@ -786,10 +824,16 @@ int main(int argc, char **argv)
         const int shaded = darker(vk[1], noShadow);
         std::printf("%.0f:00 with shadows: %d pixels darker than without\n", kHours[1], shaded);
         expect(shaded * 50 >= total, "the shadows show (a fiftieth of the picture or more)");
-        const int lit = darker(noLamp, vk[kShots - 1]);
+        const int lit = darker(noLamp, vk[kLampShot]);
         std::printf("%.0f:00 with the headlight: %d pixels brighter than without\n",
-                    kHours[kShots - 1], lit);
+                    kHours[kLampShot], lit);
         expect(lit * 50 >= total, "the headlight shows (a fiftieth of the picture or more)");
+        // step 10e: the water and the glass, drawn last into the window
+        const int seen = differing(vk[3], noSeeThrough, 2, most);
+        std::printf("%.0f:00, the pond and the tank: %d draws; %d pixels changed by them\n",
+                    kHours[3], run.seeThroughDraws[3], seen);
+        expect(run.seeThroughDraws[3] > 0 && seen * 100 >= total,
+               "the water and the glass show (a hundredth of the picture or more)");
     }
 
     std::printf("%s\n", failures == 0 ? "SunParityCheck passed" : "SunParityCheck FAILED");

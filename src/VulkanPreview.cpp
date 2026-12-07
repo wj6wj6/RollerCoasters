@@ -892,7 +892,10 @@ Result run(const Settings &settings)
             const std::vector<VulkanRenderer::Overlay *> overlays =
                 post ? std::vector<VulkanRenderer::Overlay *>{&window.sun, &window.sea, &window.gui}
                      : std::vector<VulkanRenderer::Overlay *>{
-                           &window.sun, &window.terrain, movers, trestles, ride, &window.gui};
+                           &window.sun, &window.terrain, movers, trestles, ride,
+                           // step 10e: the glass and the water on land last,
+                           // blended over everything solid (TrainView's order)
+                           &window.terrain.seeThrough(), &window.gui};
             if (!window.renderer.drawFrame(rgba, result.error, work, overlays))
             {
                 result.end = End::Failed;
@@ -943,7 +946,8 @@ Result run(const Settings &settings)
             result.aoPasses = post ? window.sea.aoPasses() : 0;
             result.wetDrawn = post && window.sea.wetDrawn();
             result.rainStreaks = post ? window.sea.rainStreaksDrawn() : 0;
-            result.seeThroughDraws = post ? window.sea.seeThroughDraws() : 0;
+            result.seeThroughDraws =
+                post ? window.sea.seeThroughDraws() : window.terrain.windowSeeThroughDraws();
             result.materialPasses = post ? window.sea.materialPasses() : 0;
             result.drops = window.drops;
             result.seaFloorError =

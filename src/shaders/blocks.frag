@@ -9,12 +9,17 @@ layout(location = 1) in vec4 shade;
 
 layout(location = 0) out vec4 outColor;
 
+// Step 10e: built a second way for the see-through blocks (the glass, the
+// water on land), which OpenGL's fixed pipeline draws with the alpha test
+// off: blended by their alpha, nothing thrown away.
+layout(constant_id = 0) const bool kSeeThrough = false;
+
 void main()
 {
     vec4 c = texture(blockTexture, uv) * shade; // GL_MODULATE
     // OpenGL's glAlphaFunc(GL_GREATER, 0.5): the leaves' and plants' holes.
     // Vulkan has no alpha test; the shader throws the fragment away itself.
-    if (c.a <= 0.5)
+    if (!kSeeThrough && c.a <= 0.5)
         discard;
     outColor = c;
 }

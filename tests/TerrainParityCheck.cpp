@@ -6,7 +6,10 @@
 //   3. Vulkan (VulkanTerrain, read back with VulkanRenderer::captureNext),
 // and 1 is compared with 2 (the shader does what the fixed lights did), 2 with 3 (Vulkan draws
 // what OpenGL draws). Also checks BlockMesh::basicLights against the lights OpenGL reports, the
-// depth buffer (blocks behind others hidden) and the alpha cut (leaves have holes).
+// depth buffer (blocks behind others hidden) and the alpha cut (leaves have holes). Step 10e adds
+// a pond and a glass tank (the flat island has neither; SeeThroughBlocks.h), drawn last and
+// blended as LandWorld::drawWater draws them (BlockMesh::Arena::drawSeeThrough, the alpha test
+// off; Vulkan: VulkanTerrain::seeThrough()).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips it unless --require
@@ -19,6 +22,7 @@
 #include "LandWorld.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "SeeThroughBlocks.h"
 #include "VulkanProbe.h"
 #include "VulkanRenderer.h"
 #include "VulkanTerrain.h"
@@ -176,24 +180,30 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
         names[static_cast<size_t>(t)] =
             PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
     BlockMesh::Arena arena;
-    std::vector<BlockMesh::Mesh> solids, plants;
+    std::vector<BlockMesh::Mesh> solids, plants, waters, glasses;
     for (const LandWorld::PackedChunk &chunk : chunks)
     {
-        BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
-        for (BlockMesh::Mesh *mesh : {&solid, &plant})
+        BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant, water = chunk.water,
+                        glass = chunk.glass;
+        for (BlockMesh::Mesh *mesh : {&solid, &plant, &water, &glass})
             for (BlockMesh::Range &range : mesh->ranges)
                 range.texture = names[range.texture];
         solids.push_back(arena.add(std::move(solid)));
         plants.push_back(arena.add(std::move(plant)));
+        waters.push_back(arena.add(std::move(water)));
+        glasses.push_back(arena.add(std::move(glass)));
     }
     arena.compact();
     const Frustum view(cam.viewProjection);
-    std::vector<const BlockMesh::Mesh *> visibleSolids, visiblePlants;
+    std::vector<const BlockMesh::Mesh *> visibleSolids, visiblePlants, visibleSeeThrough;
     for (size_t i = 0; i < chunks.size(); ++i)
         if (view.sees(chunks[i].lo, chunks[i].hi))
         {
             visibleSolids.push_back(&solids[i]);
             visiblePlants.push_back(&plants[i]);
+            // LandWorld::drawSeeThrough's order: each chunk's water, its glass
+            visibleSeeThrough.push_back(&waters[i]);
+            visibleSeeThrough.push_back(&glasses[i]);
         }
 
     for (int pass = 0; pass < 2; ++pass)
@@ -229,6 +239,8 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
         arena.draw(visibleSolids, 0);
         arena.draw(visiblePlants, 0);
         glDisable(GL_ALPHA_TEST);
+        // step 10e: the water and the glass last, blended (LandWorld::drawWater)
+        arena.drawSeeThrough(visibleSeeThrough, 0);
         (pass == 0 ? fixed : shader) = readBack();
     }
     BlockMesh::useShader(true);
@@ -249,7 +261,7 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
 // Vulkan: a window with no OpenGL, the renderer and VulkanTerrain, the frame read back.
 bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
                 std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, int &chunksDrawn,
-                int &draws, std::string &error)
+                int &draws, int &seeThroughDraws, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -275,7 +287,8 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
                 uint32_t width = 0, height = 0;
                 for (int i = 0; i < 5 && !ok; ++i)
                 {
-                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), {&terrain}))
+                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(),
+                                            {&terrain, &terrain.seeThrough()}))
                         break;
                     ok = renderer.captured(rgba, width, height);
                 }
@@ -291,6 +304,7 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
             }
             chunksDrawn = terrain.chunksDrawn();
             draws = terrain.drawCalls();
+            seeThroughDraws = terrain.windowSeeThroughDraws();
         }
         terrain.stop();
         renderer.stop();
@@ -329,6 +343,11 @@ int main(int argc, char **argv)
         LandWorld world;
         while (!world.takePacked(!scenery, 1.0f, chunks))
         {
+        }
+        if (!scenery) // step 10e: a pond and a glass tank
+        {
+            chunks.push_back(pond());
+            chunks.push_back(tank());
         }
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -374,18 +393,22 @@ int main(int argc, char **argv)
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRenderer::Info info;
-    int chunksDrawn = 0, draws = 0;
+    int chunksDrawn = 0, draws = 0, seeThroughDraws = 0;
     error.clear();
-    const bool vkDrew = drawVulkan(chunks, cam, vk, info, chunksDrawn, draws, error);
+    const bool vkDrew =
+        drawVulkan(chunks, cam, vk, info, chunksDrawn, draws, seeThroughDraws, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
     expect(glDrew, "OpenGL drew the island twice (fixed lights, shader)");
     expect(lightsMatch, "BlockMesh::basicLights() is what OpenGL reports for TrainView's lights");
     expect(vkDrew, "Vulkan drew the island");
-    std::printf("Vulkan on %s, %s, validation %s; %d of %zu chunks in view, %d draws\n",
+    std::printf("Vulkan on %s, %s, validation %s; %d of %zu chunks in view, %d draws, %d of the "
+                "water and the glass\n",
                 info.gpu.c_str(), info.format.c_str(), info.validation ? "on" : "not installed",
-                chunksDrawn, chunks.size(), draws);
+                chunksDrawn, chunks.size(), draws, seeThroughDraws);
+    if (vkDrew)
+        expect(seeThroughDraws > 0, "the water and the glass were drawn into the window");
     if (requireValidation)
         expect(info.validation, "the validation layer was on");
     if (info.validation)
