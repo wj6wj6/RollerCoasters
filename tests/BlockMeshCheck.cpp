@@ -6,8 +6,12 @@
 // values a draw leaves. Then how an Arena (in memory, as without OpenGL)
 // places meshes in pages and which calls a pass makes: one per page and
 // texture, the textures in order of their names, the ranges of one texture
-// in the order of the meshes. No OpenGL.
+// in the order of the meshes. Last, which pictures the lighting shader may
+// draw without its cut-out (PixelArt::solid(), for
+// BlockMesh::setCutoutPrograms()). No OpenGL.
 #include "BlockMesh.h"
+#include "LandTextures.h"
+#include "PixelArt.h"
 
 #include <cmath>
 #include <cstdio>
@@ -183,6 +187,22 @@ int main()
            "windowFor(): NVIDIA all at once, others one chunk at a time");
     arena.forget();
     expect(arena.bytes() == 0 && arena.buffers() == 0, "forget() empties it");
+
+    // Solid: no texel under half opaque, so a cut-out (alpha < 0.5) never
+    // throws any of it away, even averaged into the mip levels.
+    PixelArt::Image picture(4 * 4 * 4, 255);
+    expect(PixelArt::solid(picture), "an opaque picture is solid");
+    picture[7] = 128;
+    expect(PixelArt::solid(picture), "alpha 128 is still solid");
+    picture[7] = 127;
+    expect(!PixelArt::solid(picture), "alpha 127 is a hole");
+    expect(!PixelArt::solid(PixelArt::Image()), "no picture is not solid");
+    expect(!PixelArt::solid(PixelArt::blank(4)), "a blank picture is not solid");
+    expect(PixelArt::solid(LandTextures::make(LandTextures::STONE)), "stone is solid");
+    expect(PixelArt::solid(LandTextures::make(LandTextures::DIRT)), "dirt is solid");
+    expect(!PixelArt::solid(LandTextures::make(LandTextures::LEAVES_OAK)), "oak leaves have holes");
+    expect(!PixelArt::solid(LandTextures::make(LandTextures::TALL_GRASS)), "tall grass has holes");
+    expect(!PixelArt::uploadedSolid(12345u), "a name never uploaded is not solid");
 
     std::printf(ok ? "BlockMeshCheck passed\n" : "BlockMeshCheck FAILED\n");
     return ok ? 0 : 1;

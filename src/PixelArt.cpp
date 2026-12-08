@@ -12,10 +12,21 @@
 
 #include "PixelArt.h"
 
+#include <unordered_set>
 #include <utility>
 
 namespace PixelArt
 {
+
+namespace
+{
+// the names upload() and uploadInto() gave a solid() picture
+std::unordered_set<unsigned int> &solidUploads()
+{
+    static std::unordered_set<unsigned int> names;
+    return names;
+}
+} // namespace
 
 unsigned int hash(int x, int y, unsigned int seed)
 {
@@ -89,6 +100,10 @@ std::vector<Image> mipmaps(Image pixels)
 
 void uploadInto(unsigned int texture, Image pixels, bool repeatT)
 {
+    if (solid(pixels))
+        solidUploads().insert(texture);
+    else
+        solidUploads().erase(texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
@@ -106,6 +121,26 @@ void uploadInto(unsigned int texture, Image pixels, bool repeatT)
     // the last level is 1 x 1: a smaller picture put in place of a larger
     // one leaves the larger one's extra levels unused
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level);
+}
+
+bool solid(const Image &pixels)
+{
+    if (pixels.empty())
+        return false;
+    for (size_t i = 3; i < pixels.size(); i += 4)
+        if (pixels[i] < 128)
+            return false;
+    return true;
+}
+
+bool uploadedSolid(unsigned int texture)
+{
+    return solidUploads().count(texture) != 0;
+}
+
+void forgetUploads()
+{
+    solidUploads().clear();
 }
 
 const char *buildStamp()

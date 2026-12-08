@@ -192,7 +192,17 @@ class AdvancedLighting
     int m_cascade = 0;           // the one being drawn
     FarShadowState m_farState;
 
-    unsigned int m_program;
+    // The same lighting shader twice: kCutout throws away the texels a
+    // cut-out texture leaves open (plants, leaves); kOpaque has no discard at
+    // all, so the graphics card can test and write the depth before it runs
+    // the shader, and a block hidden behind others costs no lighting.
+    // BlockMesh::Arena::draw picks kOpaque for the textures with no holes.
+    enum
+    {
+        kCutout = 0,
+        kOpaque = 1
+    };
+    unsigned int m_programs[2] = {0, 0};
     unsigned int m_shadowFbo;
     unsigned int m_shadowTexture;
     int m_shadowSize;
@@ -201,50 +211,60 @@ class AdvancedLighting
     int m_farSize;
     int m_previousFbo;
 
-    int m_locInvView;
-    int m_locLightMatrix;
-    int m_locShadowMap;
-    int m_locFarMatrix;
-    int m_locFarShadowMap;
-    int m_locFarOn;
-    int m_locFarTexel;
-    int m_locFarNormalOffset;
-    int m_locFarDepthBias;
-    int m_locShadowsOn;
-    int m_locShadowTexel;
-    int m_locNormalOffset;
-    int m_locDepthBias;
-    int m_locLightDir;
-    int m_locLightColor;
-    int m_locSkyAmbient;
-    int m_locGroundAmbient;
-    int m_locFogColor;
-    int m_locSunDir;
-    int m_locSunColor;
-    int m_locDusk;
-    int m_locFogDensity;
-    int m_locHeadlightOn;
-    int m_locHeadPos;
-    int m_locHeadDir;
-    int m_locHeadColor;
-    int m_locHdr;
-    int m_locClipY;
-    int m_locTime;
-    int m_locView;
-    int m_locTexture;
-    int m_locWaterLevel;
-    int m_locBlockLightColor;
-    int m_locWetness;
-    int m_locTranslucent;
-    int m_locDaylight;
-    int m_locMaterialsOn = -1;
-    int m_locMatReflect = -1;
-    int m_locMatA = -1;
-    int m_locMatB = -1;
-    int m_locZenith = -1;
-    int m_locHorizon = -1;
-    int m_locNight = -1;
-    int m_locOvercast = -1;
+    // Where each uniform is in one of the two programs (compiled apart, the
+    // driver may number them differently).
+    struct Uniforms
+    {
+        int invView = -1;
+        int lightMatrix = -1;
+        int shadowMap = -1;
+        int farMatrix = -1;
+        int farShadowMap = -1;
+        int farOn = -1;
+        int farTexel = -1;
+        int farNormalOffset = -1;
+        int farDepthBias = -1;
+        int shadowsOn = -1;
+        int shadowTexel = -1;
+        int normalOffset = -1;
+        int depthBias = -1;
+        int lightDir = -1;
+        int lightColor = -1;
+        int skyAmbient = -1;
+        int groundAmbient = -1;
+        int fogColor = -1;
+        int sunDir = -1;
+        int sunColor = -1;
+        int dusk = -1;
+        int fogDensity = -1;
+        int headlightOn = -1;
+        int headPos = -1;
+        int headDir = -1;
+        int headColor = -1;
+        int hdr = -1;
+        int time = -1;
+        int view = -1;
+        int texture = -1;
+        int waterLevel = -1;
+        int blockLightColor = -1;
+        int wetness = -1;
+        int translucent = -1;
+        int daylight = -1;
+        int materialsOn = -1;
+        int matReflect = -1;
+        int matA = -1;
+        int matB = -1;
+        int zenith = -1;
+        int horizon = -1;
+        int night = -1;
+        int overcast = -1;
+    };
+    Uniforms m_uniforms[2];
+    static Uniforms locate(unsigned int program);
+    void deletePrograms();
+    void setUniforms(const Uniforms &u, const LightingFrame &frame, const float view[16],
+                     const float invView[16]);
+    bool m_clipping = false; // begin() turned on GL_CLIP_PLANE0 (the mirrored picture)
 
     // Results of prepare() (SunLight::plan), kept between the shadow and the
     // main passes, and the coarse map's camera between frames.

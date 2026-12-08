@@ -52,4 +52,18 @@ unsigned int upload(Image pixels, bool repeatT);
 // picture may be a different size.
 void uploadInto(unsigned int texture, Image pixels, bool repeatT);
 
+// Whether no texel is less than half opaque (alpha 128 or more), so a
+// shader's cut-out (alpha under 0.5) never throws any of it away: the
+// box-filtered mip levels and the filtering between them only average such
+// texels. No OpenGL.
+bool solid(const Image &pixels);
+
+// Whether the texture's picture, as upload() or uploadInto() last gave it,
+// is solid(); false for any other name. Lets a shader with a cut-out be
+// swapped for one without it (BlockMesh::setCutoutPrograms()).
+bool uploadedSolid(unsigned int texture);
+
+// The names went with the OpenGL context: forget what was known of them.
+void forgetUploads();
+
 } // namespace PixelArt

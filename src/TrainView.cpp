@@ -32,6 +32,7 @@
 #include "ChaseRig.h"
 #include "TrainModel.h"
 #include "EditKeys.h"
+#include "PixelArt.h"
 #include "TrackInsert.h"
 #include "Utilities/Platform.H"
 
@@ -1499,6 +1500,7 @@ void TrainView::drawFrame()
         lighting.invalidate();
         effects.invalidate();
         m_loadingTexture = 0;
+        PixelArt::forgetUploads(); // which of the old names were solid
         m_guiRenderer.forget();
         perfGpu.forget();
         glRenderer = glText(GL_RENDERER);
