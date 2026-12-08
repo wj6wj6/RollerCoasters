@@ -8,7 +8,10 @@
 // * Lighting on with TrainView's sun frame (fillLightingFrame: the casters' box, the train for
 //   the headlight, the materials), Water, Bloom and SSAO on: drawn through the sea's pictures;
 //   then the sun alone (Water, Bloom, SSAO off), drawn straight into the window;
-// * Quit to Title lets the world go; Scenery on starts the other island, let go at once.
+// * the Scenery switch while playing: straight to the other island and back, each a new
+//   world (VulkanGame::worldGeneration, which TrainView gives the track again); the flat
+//   island's blocks kept for the Chase camera (VulkanScene::solidAt);
+// * Quit to Title lets the world go.
 // Each picture is read back (VulkanGame::captureNext, as --screenshot does) and checked to
 // differ from the others where it should, and the validation layer finds no mistakes.
 // --require fails the run when no Vulkan card or window is there (tests/linux), else it is
@@ -239,11 +242,17 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
         const CTrack track = loopTrack();
         std::vector<TrainModel::Part> train, noTrain;
         TrainModel::parts(track, kSpline, 3.0f, train);
-        VulkanScene &scene = game.enterWorld(true);
-        expect(game.inWorld() && game.worldError().empty(), "the flat island started");
-        if (!game.worldError().empty())
-            std::printf("  %s\n", game.worldError().c_str());
-        expect(&game.enterWorld(true) == &scene, "the same island is kept from frame to frame");
+        VulkanScene *const played = game.enterWorld(true);
+        expect(played && game.inWorld() && game.worldError().empty(), "the flat island started");
+        if (!played)
+        {
+            error = game.worldError();
+            break;
+        }
+        VulkanScene &scene = *played;
+        const uint64_t first = game.worldGeneration();
+        expect(game.enterWorld(true) == &scene && game.worldGeneration() == first,
+               "the same island is kept from frame to frame");
         scene.setTrack(track, kSpline);
         ui::Gui loading;
         layOut(loading, false);
@@ -253,6 +262,15 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
         if (!buildWorld(game, scene, frame, error))
             break;
         expect(scene.islandProgress() >= 1.0f, "the island was built");
+        // the Chase camera's question (TrainView::chaseBlocked): the grass
+        // under the loop is solid, the air over it is not
+        bool ground = false;
+        for (float y = -8.0f; y <= 8.0f && !ground; y += 0.5f)
+            ground = scene.solidAt(10.0f, y, -10.0f);
+        expect(ground && !scene.solidAt(10.0f, 40.0f, -10.0f),
+               "the island's blocks are kept for the Chase camera");
+        expect(!scene.trestles().uploaded() && !scene.movers().uploaded(),
+               "the flat island has no trestles and nothing that moves");
 
         // Lighting off: the island, the track and the train, straight into the window.
         if (!shoot(game, kBasicBlue, &frame, none, shots.basic, error))
@@ -286,14 +304,20 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
             break;
         expect(!scene.post() && scene.rideShown(), "the sun alone: straight into the window");
 
-        // Quit to Title, then Play with the scenery: the other island, let go at once.
+        // The Scenery switch while playing: straight to the other island and
+        // back, each a new world (a new number, whatever its address), which
+        // TrainView gives the track again.
+        const uint64_t flatOne = game.worldGeneration();
+        expect(game.enterWorld(false) != nullptr && game.worldGeneration() == flatOne + 1,
+               "the scenery island started, as a new world");
+        expect(game.enterWorld(true) != nullptr && game.worldGeneration() == flatOne + 2,
+               "back to the flat island: a new world again");
+
+        // Quit to Title.
         game.leaveWorld();
         expect(!game.inWorld() && game.world() == nullptr, "Quit to Title lets the world go");
         if (!shoot(game, kDirt, nullptr, title, shots.again, error))
             break;
-        game.enterWorld(false);
-        expect(game.inWorld() && game.worldError().empty(), "the scenery island started");
-        game.leaveWorld();
         ok = true;
     } while (false);
     info = game.info();

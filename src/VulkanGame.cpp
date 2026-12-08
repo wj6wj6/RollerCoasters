@@ -42,22 +42,28 @@ void VulkanGame::stop()
     m_renderer.stop();
 }
 
-VulkanScene &VulkanGame::enterWorld(bool flat)
+VulkanScene *VulkanGame::enterWorld(bool flat)
 {
     if (m_scene && m_flat == flat)
-        return *m_scene;
+        return m_scene.get();
     // the other island: the one left is let go of first, as TrainView's
     leaveWorld();
     m_flat = flat;
     m_worldError.clear();
     m_scene = std::make_unique<VulkanScene>();
+    ++m_generation;
     VulkanScene::Setup setup;
     setup.flat = flat;
-    setup.keepWorld = true; // a new track stands on the scenery's trestles
+    // a new track stands on the scenery's trestles, and the Chase camera
+    // asks where the blocks are (VulkanScene::solidAt)
+    setup.keepWorld = true;
     std::string error;
     if (!m_scene->start(m_renderer, setup, error))
+    {
         m_worldError = "The world could not go onto the card: " + error;
-    return *m_scene;
+        m_scene.reset(); // (start() let go of what did start)
+    }
+    return m_scene.get();
 }
 
 void VulkanGame::leaveWorld()
@@ -72,7 +78,7 @@ bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, con
                       std::string &error)
 {
     m_gui.set(gui);
-    if (!world || !m_scene || !m_worldError.empty())
+    if (!world || !m_scene)
         return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), {&m_gui});
     const std::vector<VulkanRenderer::Overlay *> overlays = m_scene->frame(*world, &m_gui);
     return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), overlays);

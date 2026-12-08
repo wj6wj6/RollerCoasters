@@ -51,7 +51,6 @@ class CTrack;
 
 struct GLFWwindow;
 class VulkanGame;
-class VulkanScene;
 
 class TrainView final : public Viewport
 {
@@ -125,6 +124,9 @@ class TrainView final : public Viewport
     void finishAutomation(int result);
     const AppControl::Options *automation = nullptr;
     int automationFrames = 0;
+    // --screenshot with Vulkan: frames drawn again because none was copied
+    static constexpr int kCaptureTries = 10;
+    int m_captureTries = 0;
     int automationResult = -1;
     // Did the last drawFrame() show the scene, not the loading screen? Only
     // those frames count, so a screenshot is never of the progress bar.
@@ -301,7 +303,7 @@ class TrainView final : public Viewport
     // train's parts are worked out into one list each frame.
     bool vulkanTrackChanged();
     std::vector<float> m_vulkanTrackKey;
-    const VulkanScene *m_vulkanScene = nullptr;
+    uint64_t m_vulkanWorld = 0; // VulkanGame::worldGeneration() the track was given to
     std::vector<TrainModel::Part> m_vulkanTrain;
     static void redrawSoon(void *view);
     unsigned int m_loadingTexture = 0; // the dirt behind the loading screen

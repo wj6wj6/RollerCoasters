@@ -8,6 +8,7 @@
 
 #include "BlockMesh.h"
 #include "MatrixMath.h"
+#include "SeaPlan.h"
 #include "TrackRenderer.H"
 #include "TrackSampling.h"
 
@@ -51,10 +52,15 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     if (m_sun.started() && !m_seaPiece.start(renderer, m_sun, why))
         m_seaStatus = "No sea: " + why;
     VulkanSun *sun = m_sun.started() ? &m_sun : nullptr;
-    return (!setup.island || m_terrain.start(renderer, error, sun)) &&
-           (!setup.ride || m_ride.start(renderer, error, sun)) &&
-           (!setup.island || !setup.ride || m_trestles.start(renderer, error, sun)) &&
-           (!setup.island || m_movers.start(renderer, error, sun, movingPictures(m_world)));
+    // (the flat island has no trestles and nothing that moves)
+    const bool scenery = setup.island && !setup.flat;
+    if ((!setup.island || m_terrain.start(renderer, error, sun)) &&
+        (!setup.ride || m_ride.start(renderer, error, sun)) &&
+        (!scenery || !setup.ride || m_trestles.start(renderer, error, sun)) &&
+        (!scenery || m_movers.start(renderer, error, sun, movingPictures(m_world))))
+        return true;
+    stop(); // what did start, let go of again
+    return false;
 }
 
 void VulkanScene::stop()
@@ -92,8 +98,9 @@ void VulkanScene::standTrack()
 {
     std::vector<LandWorld::PackedChunk> trestles(1);
     std::string error;
-    if (!m_setup.ride || m_setup.flat ||
-        !m_world.supportsPacked(pathEveryUnit(m_track, m_spline), trestles[0]))
+    if (m_setup.flat)
+        return; // (not started)
+    if (!m_setup.ride || !m_world.supportsPacked(pathEveryUnit(m_track, m_spline), trestles[0]))
         trestles.clear();
     if (!m_trestles.upload(trestles, error) && m_islandStatus.empty())
         m_islandStatus = "No trestles: " + error;
@@ -153,7 +160,8 @@ bool VulkanScene::build(const Frame &frame)
             // island's own, if any)
             standTrack();
             // step 10b: what moves keeps what it needs of the island
-            m_moving = m_world.moving();
+            if (!m_setup.flat) // (nothing moves on the flat island)
+                m_moving = m_world.moving();
             if (!m_setup.keepWorld)
                 m_world.unload(m_setup.flat); // its blocks are on the card now
             m_islandDone = true;
@@ -180,7 +188,8 @@ bool VulkanScene::build(const Frame &frame)
             m_seaFloorStatus.clear();
             if (!m_seaFloor.upload(packed, error))
                 m_seaFloorError = "No sea floor: " + error;
-            m_ocean.unload(); // its blocks are on the card now
+            if (!m_setup.keepWorld)
+                m_ocean.unload(); // its blocks are on the card now
             m_seaFloorDone = true;
         }
         else
@@ -342,7 +351,8 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         m_ride.setTrain(in.train ? *in.train : std::vector<TrainModel::Part>());
     float viewProjection[16];
     multiply(in.projection, in.view, viewProjection);
-    const BlockMesh::Lights lights = BlockMesh::basicLights(false);
+    // (the Top camera has the one light, as TrainView's drawFrame() sets it)
+    const BlockMesh::Lights lights = BlockMesh::basicLights(SeaPlan::orthographic(in.projection));
     if (m_terrain.uploaded())
         m_terrain.set(viewProjection, lights);
     if (m_trestles.uploaded())

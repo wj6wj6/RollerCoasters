@@ -419,6 +419,10 @@ int main(int argc, char **argv)
     {
         rendererNote = "Vulkan could not start:\n" + error + "\n\nRenderer is set back to OpenGL.";
         backToOpenGL();
+        // (the window read the choice when it was made: Options > Lighting
+        // shows OpenGL too)
+        if (!options.rendererGiven)
+            tw.savedOptions.renderer = AppControl::Renderer::OpenGL;
         opened = tw.open(error);
     }
     if (!opened)

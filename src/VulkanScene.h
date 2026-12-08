@@ -125,6 +125,15 @@ class VulkanScene
     float islandProgress() const;
     bool loadingSave() const;
 
+    // Whether a block stands at (x, y, z), on the island or (once it is
+    // built) the sea floor, as TrainView's chaseBlocked() asks its own
+    // worlds: the Chase camera keeps out of them. Only with keepWorld (the
+    // grids are let go of otherwise).
+    bool solidAt(float x, float y, float z) const
+    {
+        return m_world.solidAt(m_setup.flat, x, y, z) || m_ocean.solidAt(x, y, z);
+    }
+
     // B: a stone where the pixel (x, y; negative: the middle of the
     // picture) meets the sea, as TrainView::dropStone; dropped in the next
     // frame() that shows the sea.

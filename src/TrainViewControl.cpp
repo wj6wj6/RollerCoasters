@@ -168,7 +168,21 @@ void TrainView::finishAutomatedFrame()
         // its rows from the top, as a PNG's
         std::vector<unsigned char> rgba;
         uint32_t capturedWidth = 0, capturedHeight = 0;
-        tw->vulkan->captured(rgba, capturedWidth, capturedHeight);
+        if (!tw->vulkan->captured(rgba, capturedWidth, capturedHeight) || capturedWidth == 0 ||
+            capturedHeight == 0)
+        {
+            // not copied (the frame was skipped: the window out of date or
+            // hidden): that frame again, a few times
+            if (++m_captureTries <= kCaptureTries)
+            {
+                --automationFrames;
+                platform::addTimeout(0.02, redrawCB, this);
+                return;
+            }
+            finishAutomation(AppControl::report(
+                {{"screenshot", false, "Vulkan did not copy the frame back"}}, stdout));
+            return;
+        }
         width = static_cast<int>(capturedWidth);
         height = static_cast<int>(capturedHeight);
         rgb.reserve(rgba.size() / 4 * 3);

@@ -1470,7 +1470,8 @@ void TrainView::draw()
     if (tw && tw->vulkan)
     {
         drawVulkan(*tw->vulkan);
-        finishAutomatedFrame();
+        if (tw->vulkanError.empty()) // (else the window is closing: main says why)
+            finishAutomatedFrame();
         return;
     }
     drawFrame();
@@ -1974,6 +1975,12 @@ void TrainView::cameraMatrices(CameraMatrices &result)
 //========================================================================
 bool TrainView::chaseBlocked(const Pnt3f &p) const
 {
+    // with Vulkan the blocks are in the world it draws (OpenGL's are not loaded)
+    if (tw->vulkan)
+    {
+        const VulkanScene *world = tw->vulkan->world();
+        return world && world->solidAt(p.x, p.y, p.z);
+    }
     return m_land.solidAt(!sceneryOn(), p.x, p.y, p.z) || m_ocean.solidAt(p.x, p.y, p.z);
 }
 

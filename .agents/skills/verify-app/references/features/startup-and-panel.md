@@ -26,7 +26,7 @@
 - 會動的景物（步驟 10b）：風車的扇葉在轉、羊豬牛在草地上走、三顆熱氣球上下飄、櫻花林有花瓣落下，和 OpenGL 一樣；`--doctor` 多一項 `vulkan moving scenery`。
 - 特殊材質（步驟 10c）：鋼軌與礦車的金屬反光、金塊、鑽石與水晶的閃光、冰的鏡面，映出天空，和 OpenGL 的 Lighting > Materials 設為 Sky 時一樣；步驟 10d 起照 TrainView 的預設 Screen，有海的圖（Water、Bloom 或 SSAO 開）時另外在畫面上追蹤，軌道映出旁邊的島、海與列車。互動時讀 `data/materials.txt`。`--doctor` 多一項 `vulkan materials`（10d 起也要求追蹤 pass 畫了）。
 - `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。步驟 10f 起 `--renderer vulkan` 也可以配 `--screenshot`／`--benchmark`（之前被拒絕）。
-- 遊戲用 Vulkan 畫（步驟 10f）：Renderer 選 Vulkan 重開後是同一個遊戲視窗：標題畫面、`Play` 選島、載入畫面、選單、快捷欄、五種相機、`Run`、軌道載入與存檔都和 OpenGL 一樣，只是由 Vulkan 畫（F3 的顯卡行寫 `<顯卡> / Vulkan`）。還沒有的：Edit（控制點、gizmo、點選；Vulkan 時進不了編輯）、Fly 的覆蓋、平坦島的平面陰影、隧道裡每節車的天光、F3 的 GPU 時間、材質包、載入畫面的泥土方塊（先用泥土色）。Vulkan 開不起來時改開 OpenGL，標題畫面說明原因；畫到一半出錯就關窗、跳訊息，下次用 OpenGL。
+- 遊戲用 Vulkan 畫（步驟 10f）：Renderer 選 Vulkan 重開後是同一個遊戲視窗：標題畫面、`Play` 選島、載入畫面、選單、快捷欄、五種相機、`Run`、軌道載入與存檔都和 OpenGL 一樣，只是由 Vulkan 畫（F3 的顯卡行寫 `<顯卡> / Vulkan`）。還沒有的：Edit（控制點、gizmo、點選；Vulkan 時進不了編輯）、Fly 的覆蓋、平坦島的平面陰影、隧道裡每節車的天光、F3 的 GPU 時間、材質包、載入畫面的泥土方塊（先用泥土色）。Chase 相機進隧道會壓低、拖曳環繞不穿進方塊，和 OpenGL 一樣。Vulkan 開不起來時改開 OpenGL，標題畫面說明原因（Options > Lighting 也顯示 OpenGL）；畫到一半出錯或世界放不上顯卡就關窗、跳訊息，下次用 OpenGL。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
 ## 怎麼到達

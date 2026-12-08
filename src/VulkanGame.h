@@ -50,8 +50,9 @@ class VulkanGame
 
     // The world: the flat island or the scenery, started the first time
     // and again when the other island is asked for; let go of with
-    // leaveWorld() (the title, Quit to Title).
-    VulkanScene &enterWorld(bool flat);
+    // leaveWorld() (the title, Quit to Title). Null when it could not
+    // start: worldError() says why, and nothing of it is kept.
+    VulkanScene *enterWorld(bool flat);
     void leaveWorld();
     bool inWorld() const
     {
@@ -61,10 +62,16 @@ class VulkanGame
     {
         return m_scene.get();
     } // null while none is played
-    // Why the world could not start, if it could not (it is then left).
     const std::string &worldError() const
     {
         return m_worldError;
+    }
+    // Counts the worlds started: a new number is a new world, which needs
+    // the track again (a new one may well sit where the last one was, so
+    // its address says nothing).
+    uint64_t worldGeneration() const
+    {
+        return m_generation;
     }
 
     // One frame: cleared to `clear`, the world from `world`'s camera and
@@ -101,5 +108,6 @@ class VulkanGame
     VulkanGui m_gui;
     std::unique_ptr<VulkanScene> m_scene; // while a world is played
     bool m_flat = false;                  // ... which island it has
+    uint64_t m_generation = 0;
     std::string m_worldError;
 };

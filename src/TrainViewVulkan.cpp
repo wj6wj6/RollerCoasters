@@ -102,15 +102,24 @@ void TrainView::drawVulkan(VulkanGame &game)
         // As a block game: the title and its screens have no world loaded
         // (one left with Quit to Title is let go), as worldReady() does.
         game.leaveWorld();
-        m_vulkanScene = nullptr;
     }
     else
     {
-        VulkanScene &scene = game.enterWorld(!sceneryOn());
-        // a new world (or the other island) is given the track again
-        if (m_vulkanScene != &scene)
+        VulkanScene *const played = game.enterWorld(!sceneryOn());
+        if (!played)
         {
-            m_vulkanScene = &scene;
+            // the world could not go onto the card: as any failure while
+            // drawing, the window closes and main says why (back to OpenGL)
+            perf.end(PerfStage::Setup, PerfStats::clock());
+            tw->vulkanFailed(game.worldError());
+            return;
+        }
+        VulkanScene &scene = *played;
+        // a new world (or the other island, also straight from the other
+        // one with the Scenery switch) is given the track again
+        if (m_vulkanWorld != game.worldGeneration())
+        {
+            m_vulkanWorld = game.worldGeneration();
             m_vulkanTrackKey.clear();
         }
         const TrackSplineType spline = static_cast<TrackSplineType>(tw->settings.spline);
@@ -185,9 +194,7 @@ void TrainView::drawVulkan(VulkanGame &game)
         }
         frame.trestles = sceneryOn();
 
-        if (!game.worldError().empty())
-            layOutLoading(0.0f, game.worldError().c_str());
-        else if (!scene.build(frame))
+        if (!scene.build(frame))
         {
             // the loading screen, as worldReady() shows it
             const float done = scene.islandProgress();
@@ -221,8 +228,11 @@ void TrainView::drawVulkan(VulkanGame &game)
     // the interface over it, as draw() lays it over OpenGL's frame
     if (frameShowsScene || !tw->menu.inWorld())
         tw->layOutInterface();
-    // --screenshot reads back the last frame (finishAutomatedFrame())
-    if (automation && automation->mode == AppControl::Mode::Screenshot)
+    // --screenshot reads back the frame it saves (finishAutomatedFrame():
+    // the last of automation->frames with the scene), not every frame (a
+    // copy waits for the card)
+    if (automation && automation->mode == AppControl::Mode::Screenshot && frameShowsScene &&
+        automationFrames + 1 >= automation->frames)
         game.captureNext();
     PerfScope scene(PerfStage::Scene);
     std::string error;
