@@ -167,6 +167,7 @@
   - **退回 OpenGL**：Vulkan 開不起來時同一次執行改開 OpenGL、存檔改回、標題畫面說明原因（和預覽時一樣）；畫到一半出錯（例如裝置遺失）就關窗、跳訊息、存檔改回 OpenGL。
   - **還沒有的**：編輯（控制點、gizmo、選取仍靠 OpenGL 的 `GL_SELECT`，Vulkan 時 `canEdit()` 為假，選單的 Renderer 旁顯示 `No editing yet`）留到 10g；Fly 的覆蓋、平坦島的平面陰影、每節車的天光（`extra.w`）、F3 的 GPU 時間、材質包、載入畫面的泥土方塊留到 10h。
   - **自動化**：`--renderer vulkan` 可以配 `--screenshot`（讀回 `VulkanGame::captured()`）與 `--benchmark`（關 vsync，GPU 分段時間 10h 才有）；`--doctor` 仍開預覽做 Vulkan 的檢查。
+  - **Top 相機**：預覽從沒用過正交投影。實機截圖裡，Vulkan 在 Top 的海面上有扇形的拖影：`VulkanSea` 把「正交」寫死成否，所以在正上方仍沿螢幕追蹤反射，霧與網格中心也照透視算。OpenGL 的 `drawWater` 在正交時不追蹤、沒有霧、網格放在相機正下方。現在 `VulkanSea` 也從投影矩陣判斷（`SeaPlan::orthographic()`）。`SeaParityCheck` 多一張平坦島的 Top 圖：整張只差 0.5%，過得了 1% 的關，所以另外只比池塘中間那一塊。沒修時 576 個像素全部不同，修好後 0 個。
   - **檢查**：`TrainView` 是 Windows 程式碼，Linux 上跑不了，`VulkanGameCheck` 照它的呼叫順序走：標題（清除色加按鈕）、載入畫面、平坦島 Lighting 關（有、沒有列車）、Lighting 開加 Water／Bloom／SSAO（經過海的圖）與只有太陽、回標題、換大島，每張讀回比對，validation 0 錯誤。遊戲本身在 Windows 實機以 `--renderer vulkan` 互動與截圖，和 OpenGL 對照。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。少數原始碼另外帶巨集再編一次（`$ShaderVariants`，例如 `sun.frag` 的 `SUN_WINDOW`），在 `SpirV.h` 裡是自己的陣列、記同一個 SHA-256。
 
