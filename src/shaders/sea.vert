@@ -199,7 +199,9 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
 // sea bed both use these, so the light below comes from the waves above.
 // (The bends change over minutes: changing in half a minute, as the
 // swells' warp does, they carried every short wave sideways at up to a
-// unit a second, the whole caustic net with them.)
+// unit a second, the whole caustic net with them.) oceanDetailSlopeChange()
+// takes this warp's change along x and z from the same numbers: change
+// them there too.
 vec2 oceanDetailWarp(vec2 p, float t)
 {
     return p + vec2(sin(p.y * 0.023 + t * 0.021) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.016) * 2.4,
@@ -322,21 +324,20 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
 // along x and z there, for the caustics' curvature: one pass over the
 // waves, the change carried along with each wave's push on the shorter
 // ones (dq: how the pushed point moves as p moves). gdx is the slope's x
-// part's change along x and z, gdz its z part's. (worked out at p and at
+// part's change along x and z, gdz its z part's (the slope itself is not
+// needed: the caustics take it at s with oceanDetailSlope()). (worked out at p and at
 // two points e beside it the waves were summed three times, and far from
 // the origin, at x ~ 10^5, e was hardly more than a float's last bit)
-void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 g, out vec2 gdx,
-                            out vec2 gdz)
+void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 gdx, out vec2 gdz)
 {
-    // the warp's change (see oceanDetailWarp)
+    // the warp's change, with oceanDetailWarp()'s numbers
     float wa = p.y * 0.023 + t * 0.021;
     float wc = (p.x - p.y) * 0.017 - t * 0.016;
     float wb = p.x * 0.021 - t * 0.019;
     float wd = (p.x + p.y) * 0.019 + t * 0.014;
     vec2 q = p + vec2(sin(wa) * 3.3 + cos(wc) * 2.4, cos(wb) * 3.3 + sin(wd) * 2.4);
-    vec2 qdx = vec2(1.0 - sin(wc) * 0.0408, cos(wa) * 0.0759 + sin(wc) * 0.0408);
-    vec2 qdz = vec2(cos(wd) * 0.0456 - sin(wb) * 0.0693, 1.0 + cos(wd) * 0.0456);
-    g = vec2(0.0);
+    vec2 qdx = vec2(1.0 - sin(wc) * (0.017 * 2.4), cos(wa) * (0.023 * 3.3) + sin(wc) * (0.017 * 2.4));
+    vec2 qdz = vec2(cos(wd) * (0.019 * 2.4) - sin(wb) * (0.021 * 3.3), 1.0 + cos(wd) * (0.019 * 2.4));
     gdx = vec2(0.0);
     gdz = vec2(0.0);
     for (int i = 0; i < 20; ++i) {
@@ -359,7 +360,6 @@ void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 g, out vec
         qdz -= ds * (dir.y * push);
         // (the groups are a few hundred units long: taken as even here)
         vec2 a = dir * (kDetailPhase[i].w * lod * oceanDetailGroup(p, dir, kDetailPhase[i].yz, t));
-        g += a * s1;
         gdx += ds * a.x;
         gdz += ds * a.y;
     }

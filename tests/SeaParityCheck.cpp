@@ -961,16 +961,21 @@ void checkDetailWaves()
     {
         size_t at = glsl.find(name);
         const size_t end = at == std::string::npos ? at : glsl.find(");", at);
-        if (at != std::string::npos)
-            at += std::strlen(name);
-        while (at != std::string::npos && (at = glsl.find("vec4(", at)) < end)
+        if (end == std::string::npos)
+            break;
+        at += std::strlen(name);
+        while ((at = glsl.find("vec4(", at)) < end)
         {
             at += 5;
-            for (int k = 0; k < 4; ++k)
+            for (int k = 0; k < 4 && at < end; ++k)
             {
+                const char *from = glsl.c_str() + at;
                 char *next = nullptr;
-                table.push_back(std::strtof(glsl.c_str() + at, &next));
-                at = static_cast<size_t>(next - glsl.c_str()) + 1;
+                table.push_back(std::strtof(from, &next));
+                if (next == from)
+                    at = end; // not a number: the count below fails
+                else
+                    at = static_cast<size_t>(next - glsl.c_str()) + 1; // past the , or )
             }
         }
     }
