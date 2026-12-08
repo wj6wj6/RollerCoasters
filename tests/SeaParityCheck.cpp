@@ -112,7 +112,7 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {11.0f, WaveModel::Gerstner, 1},
                                 {11.0f, WaveModel::Gerstner, 2},
                                 {15.0f, WaveModel::Gerstner, 3, 1.0f},
-                                {22.0f, WaveModel::Gerstner, 1},
+                                {22.0f, WaveModel::Gerstner, 5},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
                                 {9.0f, WaveModel::Blend, 0},
                                 {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true},
@@ -134,6 +134,7 @@ std::string shotName(const Shot &shot)
                   : shot.camera == 2 ? ", under the water"
                   : shot.camera == 3 ? ", the pond in the rain"
                   : shot.camera == 4 ? ", the fish close, plain"
+                  : shot.camera == 5 ? ", the sea at night"
                   : !shot.water      ? ", Water off"
                                      : "");
     return name;
@@ -236,24 +237,31 @@ const FishSpot &fishSpot()
 // 1: over the water by the reef's fish (fishSpot()), looking down at them
 // and the reef below.
 // 2: under the water among them, looking from fishSpot()'s aside (a fish's
-// place, a little above it) at the middle and a little up: the specks and
-// bubbles, the light shafts, the fog, and the surface from below.
+// place, 3 units above it) over the middle and up: the specks and bubbles,
+// the light shafts, the fog, and the surface from below (up, so the
+// reef's fine edges close by, which the two APIs round a little
+// differently, fill little of it).
 // 3: on the island, looking down at the pond (pond()) from its south-east:
 // its still top and the two sides that fall to the grass.
 // 4: just over the water by the fish, close enough to see their pictures
 // (the texture pack's shot, and the same without it).
+// 5: over the deep water north of the island, looking down through the
+// sea at night (the glow under it, uMurk): a fixed place, not the fish's,
+// which may be over the shallows where the sea pickles' glow is drawn a
+// little differently by the two APIs.
 Camera camera(int which)
 {
     Camera c;
     const FishSpot &fish = fishSpot();
     const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
-    const float low = (std::min)(fish.aside[1] + 1.5f, -3.0f);
-    const float views[5][2][3] = {
+    const float low = (std::min)(fish.aside[1] + 3.0f, -3.0f);
+    const float views[6][2][3] = {
         {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
         {{x, 6.0f, z - 26.5f}, {x, y, z}},
-        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 3.0f, -1.0f), z}},
+        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
         {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
-        {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}}};
+        {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}},
+        {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}}};
     const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
