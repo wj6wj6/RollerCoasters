@@ -125,8 +125,8 @@ void uploadInto(unsigned int texture, Image pixels, bool repeatT)
 
 bool solid(const Image &pixels)
 {
-    if (pixels.empty())
-        return false;
+    if (pixels.size() < 4 || pixels.size() % 4 != 0)
+        return false; // not whole RGBA texels: nothing to vouch for
     for (size_t i = 3; i < pixels.size(); i += 4)
         if (pixels[i] < 128)
             return false;

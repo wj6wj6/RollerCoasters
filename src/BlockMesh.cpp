@@ -274,6 +274,7 @@ bool fixedLights(Lights &lights)
 void forgetShader()
 {
     g_shader = Shader();
+    g_cutoutProgram = g_opaqueProgram = 0; // AdvancedLighting's, gone with the context
 }
 
 void useShader(bool on)

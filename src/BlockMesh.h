@@ -86,7 +86,8 @@ Lights basicLights(bool topView);
 bool fixedLights(Lights &lights);
 
 // The OpenGL context is gone: the shader's name is dropped, and the next
-// draw makes it again (LandWorld/OceanWorld::releaseResources).
+// draw makes it again (LandWorld/OceanWorld::releaseResources); so are
+// setCutoutPrograms()' names.
 void forgetShader();
 // For tests: false draws with the fixed lights again, to compare.
 void useShader(bool on);

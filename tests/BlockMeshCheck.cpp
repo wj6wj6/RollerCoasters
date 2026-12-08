@@ -197,9 +197,14 @@ int main()
     picture[7] = 127;
     expect(!PixelArt::solid(picture), "alpha 127 is a hole");
     expect(!PixelArt::solid(PixelArt::Image()), "no picture is not solid");
+    expect(!PixelArt::solid(PixelArt::Image(3, 255)), "less than one texel is not solid");
+    expect(!PixelArt::solid(PixelArt::Image(9, 255)), "a broken last texel is not solid");
     expect(!PixelArt::solid(PixelArt::blank(4)), "a blank picture is not solid");
     expect(PixelArt::solid(LandTextures::make(LandTextures::STONE)), "stone is solid");
     expect(PixelArt::solid(LandTextures::make(LandTextures::DIRT)), "dirt is solid");
+    // drawSeeThrough() draws them through Arena::draw: kOpaque (ADR 0028)
+    expect(PixelArt::solid(LandTextures::make(LandTextures::WATER)), "water has no holes");
+    expect(PixelArt::solid(LandTextures::make(LandTextures::WINDOW)), "glass has no holes");
     expect(!PixelArt::solid(LandTextures::make(LandTextures::LEAVES_OAK)), "oak leaves have holes");
     expect(!PixelArt::solid(LandTextures::make(LandTextures::TALL_GRASS)), "tall grass has holes");
     expect(!PixelArt::uploadedSolid(12345u), "a name never uploaded is not solid");

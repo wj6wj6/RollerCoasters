@@ -55,7 +55,8 @@ void uploadInto(unsigned int texture, Image pixels, bool repeatT);
 // Whether no texel is less than half opaque (alpha 128 or more), so a
 // shader's cut-out (alpha under 0.5) never throws any of it away: the
 // box-filtered mip levels and the filtering between them only average such
-// texels. No OpenGL.
+// texels. False for no picture, or one that is not whole RGBA texels. No
+// OpenGL.
 bool solid(const Image &pixels);
 
 // Whether the texture's picture, as upload() or uploadInto() last gave it,

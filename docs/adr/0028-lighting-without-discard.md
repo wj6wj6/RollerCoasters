@@ -21,7 +21,7 @@ Light+ 全開時 OpenGL 版受 GPU 限制。`island-chase`（1475×900）一幀�
 - **倒影改用硬體裁切**：vertex shader 寫 `gl_ClipVertex = eyePos`，`begin()` 在 `clipBelowY` 有效時以當下的 modelview（鏡像後的相機）設 `glClipPlane(GL_CLIP_PLANE0, {0, 1, 0, -clipBelowY})` 並打開，`end()` 關掉。`uClipY` uniform 拿掉。
 - **兩支 program**：同一份 GLSL 編兩次。`kCutout` 加 `#define CUTOUT`，保留鏤空的 `discard`；`kOpaque` 完全沒有 `discard`。兩支的 uniform 位置分開查（`Uniforms locate()`），`begin()` 與 `setTranslucent()` 兩支都設。預設綁 `kCutout`，所以任何經過光照 shader 畫的東西照舊正確。
 - **哪些貼圖用 `kOpaque`**：`PixelArt::uploadInto()` 上傳時檢查有沒有 alpha 小於 128 的 texel（`solid()`），記下沒有的貼圖名稱（`uploadedSolid()`）。box-filter 的 mip level 與層間的濾波都只是平均，所以這種貼圖取樣出來的 alpha 不會低於 0.5，鏤空永遠不會丟掉它的像素，拿掉 `discard` 結果相同。換材質包時 `uploadInto()` 重新判斷；換 OpenGL context 時 `TrainView` 呼叫 `forgetUploads()` 清掉。
-- **切換點**：`BlockMesh::setCutoutPrograms(cutout, opaque)` 由 `begin()`／`end()` 設定。`Arena::draw()` 只在目前綁的是 `cutout` 時，依每段的貼圖換成 `opaque` 或換回，畫完一定換回 `cutout`。陰影 pass（固定管線）、`PostEffects` 自己的 program 與 `drawSeeThrough()` 都不受影響。
+- **切換點**：`BlockMesh::setCutoutPrograms(cutout, opaque)` 由 `begin()`／`end()` 設定。`Arena::draw()` 只在目前綁的是 `cutout` 時，依每段的貼圖換成 `opaque` 或換回，畫完一定換回 `cutout`。陰影 pass（固定管線）與 `PostEffects` 自己的 program 不受影響。`drawSeeThrough()` 的兩次繪製都經過 `Arena::draw()`，所以內建的水與玻璃（alpha 都不低於 128，`BlockMeshCheck` 檢查）也換成 `kOpaque`；`setTranslucent()` 因此兩支 program 都要設，不能只設 `kCutout`。
 
 ## 實測
 
@@ -41,5 +41,5 @@ Light+ 全開時 OpenGL 版受 GPU 限制。`island-chase`（1475×900）一幀�
 - 也試過讓 `Arena` 先畫所有不透明貼圖、再畫有鏤空的（讓樹葉被地形擋住的像素提早被深度測試丟掉）。交替量測與只用兩支 program 相差不到 1%，在誤差內，所以沒有保留。
 - 每次 `begin()` 要設兩支 program 的 uniform，一幀約多 90 次 `glUniform*`（倒影與主場景各一次 `begin()`），CPU 時間量不出差別。
 - `gl_ClipVertex` 是相容 profile 的功能（GLSL 1.20）。若以後把光照 shader 改成 core profile，要改用 `gl_ClipDistance`。
-- 經過光照 shader、但不走 `Arena::draw()` 的東西（列車、動物與風車等會動的景物、`drawSeeThrough()`）仍用 `kCutout`，結果正確但沒有省到。
+- 經過光照 shader、但不走 `Arena::draw()` 的東西（列車、動物與風車等會動的景物）仍用 `kCutout`，結果正確但沒有省到。
 - Vulkan 的 `sun.frag` 有同樣的兩個 `discard`，這次沒有改：這台機器沒有 `glslc`／`glslangValidator` 能重產 `SpirV.h`，Vulkan 預覽也還沒有 `--benchmark` 可以量。
