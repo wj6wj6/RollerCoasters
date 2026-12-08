@@ -1,0 +1,85 @@
+/************************************************************************
+     File:        VulkanGame.cpp
+
+     Comment:     See VulkanGame.h.
+
+*************************************************************************/
+#include "VulkanGame.h"
+
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+bool VulkanGame::load(std::string &error)
+{
+    // volk finds the Vulkan loader; GLFW is told (before glfwInit) to use
+    // the same one rather than opening it a second time on its own.
+    if (volkInitialize() != VK_SUCCESS)
+    {
+        error = "the Vulkan loader (vulkan-1.dll / libvulkan.so.1) was not found";
+        return false;
+    }
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+    return true;
+}
+
+bool VulkanGame::start(GLFWwindow *window, std::string &error)
+{
+    if (!glfwVulkanSupported())
+    {
+        error = "GLFW cannot show Vulkan in a window here";
+        return false;
+    }
+    if (m_renderer.start(window, error) && m_gui.start(m_renderer, error))
+        return true;
+    stop();
+    return false;
+}
+
+void VulkanGame::stop()
+{
+    leaveWorld(); // before the renderer: the world's objects belong to its device
+    m_gui.stop();
+    m_renderer.stop();
+}
+
+VulkanScene *VulkanGame::enterWorld(bool flat)
+{
+    if (m_scene && m_flat == flat)
+        return m_scene.get();
+    // the other island: the one left is let go of first, as TrainView's
+    leaveWorld();
+    m_flat = flat;
+    m_worldError.clear();
+    m_scene = std::make_unique<VulkanScene>();
+    ++m_generation;
+    VulkanScene::Setup setup;
+    setup.flat = flat;
+    // a new track stands on the scenery's trestles, and the Chase camera
+    // asks where the blocks are (VulkanScene::solidAt)
+    setup.keepWorld = true;
+    std::string error;
+    if (!m_scene->start(m_renderer, setup, error))
+    {
+        m_worldError = "The world could not go onto the card: " + error;
+        m_scene.reset(); // (start() let go of what did start)
+    }
+    return m_scene.get();
+}
+
+void VulkanGame::leaveWorld()
+{
+    if (!m_scene)
+        return;
+    m_renderer.waitIdle(); // its last frames may still read it
+    m_scene.reset();       // (its pieces stop with it)
+}
+
+bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, const ui::Gui &gui,
+                      std::string &error)
+{
+    m_gui.set(gui);
+    if (!world || !m_scene)
+        return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), {&m_gui});
+    const std::vector<VulkanRenderer::Overlay *> overlays = m_scene->frame(*world, &m_gui);
+    return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), overlays);
+}

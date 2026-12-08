@@ -907,8 +907,12 @@ void VulkanSea::fillUniforms(int frame)
         if (!invert(m_projection, invProjection))
             identity(invProjection);
         depthZeroToOne(m_projection, vulkanProjection);
+        // the Top camera looks straight down through an orthographic
+        // projection: the grid under the camera, no fog, no traced
+        // reflections (OpenGL's drawWater / useWaterProgram)
+        const bool orthographic = SeaPlan::orthographic(m_projection);
         float centre[2];
-        SeaPlan::gridCentre(invView, m_waterLevel, false, centre[0], centre[1]);
+        SeaPlan::gridCentre(invView, m_waterLevel, orthographic, centre[0], centre[1]);
         SeaPlan::snapCentre(fineMesh(), centre[0], centre[1]);
         const float screen[2] = {static_cast<float>(m_scene.extent.width),
                                  static_cast<float>(m_scene.extent.height)};
@@ -951,10 +955,10 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uNight", sky.night);
         b.number("uOvercast", sky.overcast);
         b.number("uWaterLevel", m_waterLevel);
-        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], rain));
+        b.number("uFogDensity", SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
-        b.integer("uSsrOn", 1);
+        b.integer("uSsrOn", orthographic ? 0 : 1);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1032,7 +1036,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         float invView[16], x, z;
         if (!invert(m_view, invView))
             identity(invView);
-        SeaPlan::gridCentre(invView, m_waterLevel, false, x, z);
+        SeaPlan::gridCentre(invView, m_waterLevel, SeaPlan::orthographic(m_projection), x, z);
         m_waves.record(commands, m_time, x, z);
     }
     writeWaveSet(frame);
