@@ -73,6 +73,7 @@
 - Vulkan 會動的景物（步驟 10b）：繞島時看得到風車扇葉轉、動物走動、熱氣球飄、花瓣落下，海面倒影裡也有；`vulkan moving scenery` PASS。OpenGL 這邊風車與動物不再跟著樹葉隨風搖（舊的畫法意外繼承了最後一個植物頂點的擺動），其他畫面不變。
 - Vulkan 特殊材質（步驟 10c）：跟車鏡頭與繞島時，鋼軌、礦車、金塊、冰的反光和 OpenGL（Lighting > Materials 設 Sky）並排看相近；平坦島北邊（Reset Track 後往北看）的展示台八種材質各有自己的高光與反射；`vulkan materials`、`vulkan validation` PASS。OpenGL 這邊只有金、寶石的閃光換了位置（雜湊不用 `sin()`），其他畫面不變。
 - Vulkan 螢幕空間材質反射（步驟 10d）：OpenGL 的 Lighting > Materials 設 Screen（預設），Vulkan 預覽開 Water；跟車鏡頭看鋼軌與展示台，軌道與金屬映出的島、海、列車和 OpenGL 並排看相近，水面上沒有追蹤的痕跡；`vulkan materials` 說「reflections traced on screen」、`vulkan validation` PASS。OpenGL 這邊畫面不變。
+- Vulkan 不走後製時的水與玻璃（步驟 10e）：Vulkan 預覽關掉 Water、Bloom、SSAO（或 Lighting 設 Basic），看平坦島上的池塘與玻璃；陸上的水和玻璃要畫出來、透得到後面，和 OpenGL 並排看相近，玻璃不會蓋住後面的列車；`vulkan validation` PASS。
 - 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 按到 8 ms（與 CPU 差不多），`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
 - `1`–`5` 與點格子切換五種相機，選中的格子有白框，上方短暫顯示名稱；`6` 切換 Edit（格子變綠）；`7` 進入新增點；`8` 刪除選取的點；`9` 與 `P` 相同。

@@ -288,7 +288,8 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
-    if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error))
+    if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error) ||
+        !makeSeeThroughPipelines(setup, m_basicSeeDepth, m_basicSeeColour, error))
         return false;
     if (!m_sun)
         return true;
@@ -301,7 +302,32 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
-    return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error);
+    return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error) &&
+           makeSeeThroughPipelines(setup, m_windowSeeDepth, m_windowSeeColour, error);
+}
+
+// Step 9c, the see-through blocks as LandWorld::drawSeeThrough draws them
+// (BlockMesh::Arena::drawSeeThrough): first only their depth (the colour
+// masked), so only the face nearest the eye is blended, not the faces
+// inside a pond or behind a pane; then their colour where the depth is
+// equal, not written again, laid over the picture by their own alpha (the
+// fragment shader's kSeeThrough), the picture's alpha kept. Step 10e: the
+// window's too; the fixed lights' blocks.frag has no alpha test with
+// kSeeThrough (OpenGL's fixed pipeline draws them with it off), in both.
+bool VulkanTerrain::makeSeeThroughPipelines(PipelineSetup setup, VkPipeline &depth,
+                                            VkPipeline &colour, std::string &error)
+{
+    const bool basic = setup.fragmentCode == SpirV::blocksFrag;
+    setup.colorWrite = false;
+    setup.fragmentFlag = basic;
+    if (!VulkanResources::makePipeline(m_device, setup, depth, error))
+        return false;
+    setup.colorWrite = true;
+    setup.fragmentFlag = true;
+    setup.depthWrite = false;
+    setup.depthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+    setup.blend = PipelineSetup::Blend::OverKeepAlpha;
+    return VulkanResources::makePipeline(m_device, setup, colour, error);
 }
 
 // Step 8a: the sun's pipeline drawing into the sea's HDR pictures.
@@ -318,23 +344,10 @@ bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, 
     setup.depthFormat = depthFormat;
     // (step 10d: the sea's materials' picture too, sun.frag's second output)
     setup.secondFormat = VulkanSea::kMaterialFormat;
-    if (!VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error))
-        return false;
-    // Step 9c, the see-through blocks as LandWorld::drawSeeThrough draws
-    // them: first only their depth (the colour masked), so only the face
-    // nearest the eye is blended, not the faces inside a pond or behind a
-    // pane; then their colour where the depth is equal, not written again,
-    // laid over the picture by their own alpha (sun.frag's kSeeThrough),
-    // the picture's alpha (how open it is to the rain) kept.
-    setup.colorWrite = false;
-    if (!VulkanResources::makePipeline(m_device, setup, m_seeDepthPipeline, error))
-        return false;
-    setup.colorWrite = true;
-    setup.fragmentFlag = true;
-    setup.depthWrite = false;
-    setup.depthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
-    setup.blend = PipelineSetup::Blend::OverKeepAlpha;
-    return VulkanResources::makePipeline(m_device, setup, m_seeColourPipeline, error);
+    // (and the see-through blocks', step 9c: the alpha kept is how open
+    // the picture is to the rain)
+    return VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error) &&
+           makeSeeThroughPipelines(setup, m_seeDepthPipeline, m_seeColourPipeline, error);
 }
 
 // Depth alone, into the sun's maps: OpenGL's shadow pass, with its
@@ -457,6 +470,8 @@ void VulkanTerrain::dropWorld()
     m_vertexBytes = 0;
     m_chunks.clear();
     m_hasWater = m_hasGlass = false;
+    for (bool &recorded : m_recorded)
+        recorded = false; // (nothing for seeThrough() until record() again)
 }
 
 //************************************************************************
@@ -596,15 +611,19 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     {
         if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
-        destroyPipeline(m_device, m_pipeline);
-        destroyPipeline(m_device, m_sunPipeline);
+        for (VkPipeline *pipeline : {&m_pipeline, &m_sunPipeline, &m_windowSeeDepth,
+                                     &m_windowSeeColour, &m_basicSeeDepth, &m_basicSeeColour})
+            destroyPipeline(m_device, *pipeline);
         std::string error;
         makePipeline(format, error); // none: no terrain until the format changes again
     }
     // Lighting: Sun (step 7) or the fixed lights
     const bool sunLit = m_sun && m_sun->on() && m_sunPipeline != VK_NULL_HANDLE;
+    m_recorded[frame] = false;
     if (m_pipeline == VK_NULL_HANDLE || !uploaded())
         return;
+    m_recorded[frame] = true; // (for seeThrough(), later in this frame)
+    m_windowSunLit = sunLit;
 
     // This frame in flight's uniform buffer: its fence was waited for.
     std::memcpy(m_frames[frame][VulkanSun::kMainPass].mapped, &m_next, sizeof(m_next));
@@ -659,7 +678,18 @@ int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
         m_seeDepthPipeline == VK_NULL_HANDLE || m_seeColourPipeline == VK_NULL_HANDLE ||
         pass.colorFormat != m_hdrFormat)
         return 0; // (the sea floor has neither: nothing bound for it)
-    const Frustum view(pass.glClip);
+    if (!gatherSeeThrough(pass.glClip, withWater) ||
+        !begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent))
+        return 0;
+    const int draws = replaySeeThrough(commands);
+    // (the same layout: the sets stay bound)
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_seeColourPipeline);
+    return draws + replaySeeThrough(commands);
+}
+
+bool VulkanTerrain::gatherSeeThrough(const float glClip[16], bool withWater)
+{
+    const Frustum view(glClip);
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
         if (view.sees(chunk.lo, chunk.hi))
@@ -674,14 +704,26 @@ int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });
-    if (m_draws.empty())
-        return 0;
-    if (!begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent))
-        return 0;
-    const int draws = replaySeeThrough(commands);
-    // (the same layout: the sets stay bound)
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_seeColourPipeline);
-    return draws + replaySeeThrough(commands);
+    return !m_draws.empty();
+}
+
+// Step 10e, into the window after everything solid (TrainView's last
+// draw: LandWorld::drawWater, the glass and the water), with this frame's
+// main pass numbers record() wrote, lit as it lit the rest.
+void VulkanTerrain::recordWindowSeeThrough(VkCommandBuffer commands, int frame, VkExtent2D extent)
+{
+    m_windowSeeThroughDraws = 0;
+    const bool recorded = m_recorded[frame];
+    m_recorded[frame] = false; // used: the next frame's record() must come first again
+    const VkPipeline depth = m_windowSunLit ? m_windowSeeDepth : m_basicSeeDepth;
+    const VkPipeline colour = m_windowSunLit ? m_windowSeeColour : m_basicSeeColour;
+    if (!recorded || !(m_hasGlass || m_hasWater) || depth == VK_NULL_HANDLE ||
+        colour == VK_NULL_HANDLE || !gatherSeeThrough(m_glViewProjection, true) ||
+        !begin(commands, frame, VulkanSun::kMainPass, depth, m_windowSunLit, extent))
+        return;
+    m_windowSeeThroughDraws = replaySeeThrough(commands);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, colour);
+    m_windowSeeThroughDraws += replaySeeThrough(commands);
 }
 
 int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
@@ -878,6 +920,12 @@ void VulkanTerrain::stop()
     destroyPipeline(m_device, m_hdrPipeline);
     destroyPipeline(m_device, m_seeDepthPipeline);
     destroyPipeline(m_device, m_seeColourPipeline);
+    for (VkPipeline *pipeline :
+         {&m_windowSeeDepth, &m_windowSeeColour, &m_basicSeeDepth, &m_basicSeeColour})
+        destroyPipeline(m_device, *pipeline);
+    for (bool &recorded : m_recorded)
+        recorded = false;
+    m_windowSeeThroughDraws = 0;
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
