@@ -1239,9 +1239,11 @@ fs::path makePack(std::string &error)
     for (int kind = 0; kind < SeaCreatures::KIND_COUNT; ++kind)
     {
         const int scale = kind == SeaCreatures::COD ? 2 : 1;
-        write(textures / "entity" / (std::string(SeaCreatures::packName(kind)) + ".png"),
-              SeaCreatures::layoutWidth(kind) * scale, SeaCreatures::layoutHeight(kind) * scale,
-              scale, colours[kind], false);
+        // the first of the names it is looked for under
+        std::string name = SeaCreatures::packName(kind);
+        name = name.substr(0, name.find('|'));
+        write(textures / "entity" / (name + ".png"), SeaCreatures::layoutWidth(kind) * scale,
+              SeaCreatures::layoutHeight(kind) * scale, scale, colours[kind], false);
     }
     for (int kind : {SeaCreatures::TROPICAL_A, SeaCreatures::TROPICAL_B})
         for (int pattern = 1; pattern <= 6; ++pattern)

@@ -63,7 +63,7 @@ void checkSizesAndNames()
                std::string(packName(PUFFERFISH)) == "fish/pufferfish" &&
                std::string(packName(TROPICAL_A)) == "fish/tropical_a" &&
                std::string(packName(TROPICAL_B)) == "fish/tropical_b" &&
-               std::string(packName(TURTLE)) == "turtle/big_sea_turtle" &&
+               std::string(packName(TURTLE)) == "turtle/big_sea_turtle|turtle/turtle" &&
                patternName(TROPICAL_A, 1) == "fish/tropical_a_pattern_1" &&
                patternName(TROPICAL_B, 6) == "fish/tropical_b_pattern_6",
            "the files under the pack's textures/entity/");
@@ -300,7 +300,7 @@ void checkTropical()
     shortBase.rgba.resize(shortBase.rgba.size() / 2);
     const SeaCreatures::Picture none = SeaCreatures::tropical(shortBase, &pattern, body, stripes);
     expect(none.width == 0 && none.rgba.empty(),
-           "tropical(): a base short of its pixels gives no picture (the school stays plain)");
+           "tropical(): a base short of its pixels gives no picture (the fish stays plain)");
 }
 
 // A picture of a made-up pattern (none of the game's): squares of two
@@ -322,8 +322,9 @@ void writePicture(const fs::path &file, int width, int height, std::string &erro
 
 void checkPack()
 {
-    expect(OceanWorld::lifePictures(nullptr).size() == 12,
-           "lifePictures(nullptr): one empty picture for each of the 12 (4 kinds, 8 schools)");
+    expect(OceanWorld::lifePictures(nullptr).size() == 26,
+           "lifePictures(nullptr): one empty picture for each of the 26 (4 kinds, 22 varieties of "
+           "tropical fish)");
     bool empty = true;
     for (const SeaCreatures::Picture &p : OceanWorld::lifePictures(nullptr))
         empty = empty && p.width == 0 && p.rgba.empty();
@@ -334,15 +335,18 @@ void checkPack()
     fs::remove_all(folder, ignored);
     const fs::path textures = folder / "assets" / "minecraft" / "textures";
     fs::create_directories(textures / "entity" / "fish");
+    fs::create_directories(textures / "entity" / "turtle");
     fs::create_directories(textures / "block");
     std::ofstream(folder / "pack.mcmeta") << "{\"pack\": {\"pack_format\": 15, "
                                              "\"description\": \"SeaCreaturesCheck\"}}\n";
     std::string error;
     bool written = true;
     const fs::path fish = textures / "entity" / "fish";
-    writePicture(fish / "cod.png", 64, 64, error, written);        // twice the size
-    writePicture(fish / "salmon.png", 32, 16, error, written);     // not its layout
-    writePicture(fish / "pufferfish.png", 32, 32, error, written); // the turtle: none
+    writePicture(fish / "cod.png", 64, 64, error, written);    // twice the size
+    writePicture(fish / "salmon.png", 32, 16, error, written); // not its layout
+    writePicture(fish / "pufferfish.png", 32, 32, error, written);
+    // the turtle under the newer games' name, twice the size
+    writePicture(textures / "entity" / "turtle" / "turtle.png", 256, 128, error, written);
     writePicture(fish / "tropical_a.png", 32, 32, error, written);
     writePicture(fish / "tropical_a_pattern_1.png", 32, 32, error, written);
     writePicture(fish / "tropical_b.png", 32, 32, error, written); // no pattern of its own
@@ -359,17 +363,19 @@ void checkPack()
         return i < pictures.size() && pictures[i].width == width &&
                pictures[i].rgba.size() == static_cast<size_t>(width * pictures[i].height * 4);
     };
-    expect(pictures.size() == 12 && has(0, 64) && pictures[1].width == 0 && has(2, 32) &&
-               pictures[3].width == 0,
-           "lifePictures(): the cod at twice the size, the pufferfish; not the salmon of the "
-           "wrong size, nor the turtle it does not have");
-    bool schools = true;
+    expect(pictures.size() == 26 && has(0, 64) && pictures[1].width == 0 && has(2, 32) &&
+               has(3, 256),
+           "lifePictures(): the cod at twice the size, the pufferfish, the turtle under its newer "
+           "name; not the salmon of the wrong size");
+    bool varieties = true;
     for (size_t i = 4; i < pictures.size(); ++i)
-        schools = schools && has(i, 32);
-    expect(schools, "lifePictures(): every school of tropical fish, with or without its pattern");
-    // schools 0 and 1 have different colours: their pictures are tinted apart
-    expect(schools && pictures[4].rgba != pictures[6].rgba && pictures[5].rgba != pictures[7].rgba,
-           "lifePictures(): each school's picture tinted with its own colours");
+        varieties = varieties && has(i, 32);
+    expect(varieties,
+           "lifePictures(): every variety of tropical fish, with or without its pattern");
+    // varieties 0 and 1 have different colours: their pictures are tinted apart
+    expect(varieties && pictures[4].rgba != pictures[6].rgba &&
+               pictures[5].rgba != pictures[7].rgba,
+           "lifePictures(): each variety's picture tinted with its own colours");
 
     // the creatures without a picture keep their plain boxes
     std::vector<OceanWorld::Box> boxes;
@@ -378,9 +384,9 @@ void checkPack()
     for (const OceanWorld::Box &b : boxes)
         if (b.picture >= 0 && static_cast<size_t>(b.picture) < worn.size())
             ++worn[static_cast<size_t>(b.picture)];
-    expect(worn[0] > 0 && worn[1] == 0 && worn[2] > 0 && worn[3] == 0 && worn[4] > 0,
-           "seaLife(): the cod, the pufferfish and the tropical fish dressed, the salmon and the "
-           "turtles plain");
+    expect(worn[0] > 0 && worn[1] == 0 && worn[2] > 0 && worn[3] > 0 && worn[4] > 0,
+           "seaLife(): the cod, the pufferfish, the turtles and the tropical fish dressed, the "
+           "salmon plain");
 
     // and with no pictures at all, nothing changes: the same boxes as before
     std::vector<OceanWorld::Box> none, plain;

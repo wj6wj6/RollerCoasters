@@ -7,7 +7,7 @@
                   entity/turtle/) fit them as they are: cod, salmon, the
                   puffed-up pufferfish, the two shapes of tropical fish
                   (their pattern laid over the base, each tinted with a
-                  colour of the school) and the sea turtle.
+                  colour of the variety) and the sea turtle.
 
                   A model is boxes measured in the game's pixels, in the
                   game's own model space: y grows downward (the ground is
@@ -54,7 +54,8 @@ int layoutWidth(int kind);
 int layoutHeight(int kind);
 
 // The pack file a kind is read from, under the pack's
-// assets/minecraft/textures/entity/ ("fish/cod").
+// assets/minecraft/textures/entity/ ("fish/cod"): names split by "|", the
+// first the pack has (the turtle has two, the older and the newer games').
 const char *packName(int kind);
 // A tropical fish's pattern laid over its base, 1 to 6
 // ("fish/tropical_a_pattern_3").

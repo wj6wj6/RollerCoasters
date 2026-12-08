@@ -2031,66 +2031,84 @@ struct Life
 };
 
 // The pictures seaLife() can put on its creatures (OceanWorld::lifePictures):
-// the cod, the salmon, the pufferfish and the turtle, then the tropical
-// fish of each school that follows the ride.
+// the cod, the salmon, the pufferfish and the turtle, then one for each
+// variety of tropical fish (kTropical).
 enum LifePicture
 {
     COD_PICTURE,
     SALMON_PICTURE,
     PUFFERFISH_PICTURE,
     TURTLE_PICTURE,
-    RUNNER_PICTURES, // the first of kRunnerCount
+    TROPICAL_PICTURES, // the first of kTropicalCount
 };
 
-// Schools that travel along the ride (seaLife()); with a texture pack they
-// are tropical fish, the two shapes in turn, each school its own pattern,
-// tinted with its body and fin colours as the game tints the two layers.
-struct Runner
+// The varieties of tropical fish on the reefs. With a texture pack each is
+// one of the two shapes with one of the six patterns, the base tinted with
+// its body colour and the pattern with its second colour, as the game
+// tints the two layers; without one, a plain fish in the same two colours.
+struct Tropical
 {
-    float start;     // where along the stretch it is at time 0, 0..1
-    float direction; // +1 with the ride, -1 against it
-    unsigned char body[3], fin[3];
+    int shape;   // 0: the long one (tropical_a), 1: the tall one (tropical_b)
+    int pattern; // 1..6
+    unsigned char body[3], stripes[3];
 };
-const Runner kRunners[] = {{0.02f, 1.0f, {250, 200, 60}, {40, 60, 120}},
-                           {0.18f, -1.0f, {230, 120, 50}, {250, 250, 250}},
-                           {0.34f, 1.0f, {90, 150, 230}, {250, 220, 80}},
-                           {0.50f, -1.0f, {240, 90, 120}, {250, 240, 200}},
-                           {0.66f, 1.0f, {60, 210, 200}, {30, 90, 110}},
-                           {0.82f, -1.0f, {250, 170, 60}, {60, 60, 70}},
-                           {0.10f, -1.0f, {190, 120, 240}, {250, 230, 120}},
-                           {0.58f, 1.0f, {250, 220, 90}, {230, 90, 60}}};
-const int kRunnerCount = static_cast<int>(sizeof(kRunners) / sizeof(kRunners[0]));
-const int kLifePictures = RUNNER_PICTURES + kRunnerCount;
-int runnerShape(int school)
+const Tropical kTropical[] = {
+    {0, 1, {250, 200, 60}, {40, 60, 120}},    {1, 2, {235, 120, 45}, {250, 250, 250}},
+    {0, 3, {90, 150, 230}, {250, 220, 80}},   {1, 4, {240, 110, 150}, {250, 240, 200}},
+    {0, 5, {60, 200, 190}, {30, 90, 110}},    {1, 6, {250, 170, 60}, {60, 60, 70}},
+    {0, 2, {170, 110, 230}, {250, 230, 120}}, {1, 1, {250, 220, 90}, {230, 90, 60}},
+    {0, 4, {245, 245, 240}, {240, 130, 40}},  {1, 3, {50, 80, 200}, {255, 210, 60}},
+    {0, 6, {150, 210, 60}, {120, 60, 160}},   {1, 5, {210, 50, 50}, {250, 250, 250}},
+    {0, 1, {60, 190, 230}, {30, 30, 36}},     {1, 2, {210, 80, 190}, {140, 200, 250}},
+    {0, 3, {150, 155, 160}, {220, 60, 50}},   {1, 4, {245, 245, 245}, {35, 35, 40}},
+    {0, 5, {245, 140, 40}, {40, 90, 200}},    {1, 6, {150, 210, 240}, {240, 140, 170}},
+    {0, 2, {200, 40, 45}, {250, 210, 70}},    {1, 3, {70, 150, 70}, {200, 230, 90}},
+    {0, 6, {130, 70, 190}, {250, 250, 250}},  {1, 1, {90, 60, 40}, {240, 150, 50}}};
+const int kTropicalCount = static_cast<int>(sizeof(kTropical) / sizeof(kTropical[0]));
+const int kLifePictures = TROPICAL_PICTURES + kTropicalCount;
+int tropicalKind(int variety)
 {
-    return school % 2 == 0 ? SeaCreatures::TROPICAL_A : SeaCreatures::TROPICAL_B;
+    return kTropical[variety].shape == 0 ? SeaCreatures::TROPICAL_A : SeaCreatures::TROPICAL_B;
 }
-int runnerPattern(int school)
-{
-    return school % 6 + 1;
-}
 
-// Big schools high in the open water (seaLife()).
-struct Swarm
+// What a shoal (seaLife()) is: a variety of tropical fish (0 ..
+// kTropicalCount - 1), or one of these after them.
+enum OtherFish
 {
-    float x, y, z, radiusX, radiusZ, speed;
-    int count;
-    unsigned char body[3], fin[3];
+    COD_FISH = kTropicalCount,
+    SALMON_FISH,
+    PUFFER_FISH,
 };
-const Swarm kSwarms[] = {
-    {50.0f, -9.5f, 238.0f, 150.0f, 38.0f, 0.06f, 48, {150, 190, 230}, {70, 100, 150}},
-    {246.0f, -9.5f, 70.0f, 36.0f, 110.0f, 0.07f, 40, {250, 210, 90}, {230, 120, 40}},
-    {120.0f, -8.5f, 250.0f, 110.0f, 30.0f, 0.08f, 36, {240, 130, 150}, {250, 240, 220}},
-    {-30.0f, -9.0f, 262.0f, 90.0f, 22.0f, 0.07f, 32, {200, 230, 240}, {90, 140, 170}}};
-// ... and what each is with a texture pack: cod, the yellow pufferfish,
-// salmon, cod, and the picture each wears
-const int kSwarmKinds[][2] = {{SeaCreatures::COD, COD_PICTURE},
-                              {SeaCreatures::PUFFERFISH, PUFFERFISH_PICTURE},
-                              {SeaCreatures::SALMON, SALMON_PICTURE},
-                              {SeaCreatures::COD, COD_PICTURE}};
-static_assert(sizeof(kSwarmKinds) / sizeof(kSwarmKinds[0]) == sizeof(kSwarms) / sizeof(kSwarms[0]),
-              "a kind for each swarm");
-
+struct FishLook
+{
+    int kind, picture;
+    const unsigned char *body, *fin; // the plain fish's colours
+    // how much larger than as built: dressed, about the size the game
+    // draws them beside its blocks; plain, a box fish about as long
+    float dressed, plain;
+};
+FishLook fishLook(int what)
+{
+    static const unsigned char cod[2][3] = {{150, 190, 230}, {70, 100, 150}};
+    static const unsigned char salmon[2][3] = {{240, 130, 150}, {250, 240, 220}};
+    static const unsigned char puffer[2][3] = {{250, 210, 90}, {230, 120, 40}};
+    switch (what)
+    {
+    case COD_FISH:
+        return {SeaCreatures::COD, COD_PICTURE, cod[0], cod[1], 1.9f, 1.6f};
+    case SALMON_FISH:
+        return {SeaCreatures::SALMON, SALMON_PICTURE, salmon[0], salmon[1], 1.9f, 1.7f};
+    case PUFFER_FISH:
+        return {SeaCreatures::PUFFERFISH, PUFFERFISH_PICTURE, puffer[0], puffer[1], 1.8f, 1.2f};
+    default:
+        return {tropicalKind(what),
+                TROPICAL_PICTURES + what,
+                kTropical[what].body,
+                kTropical[what].stripes,
+                2.2f,
+                1.1f};
+    }
+}
 // The game's pixel in the sea's units: a cod is 15 of them long, about as
 // long as the plain fish.
 const float kGamePixel = 0.125f;
@@ -2176,6 +2194,225 @@ void enterLap(Life &life, const Lap &lap, float time, float bob, bool nimble = f
     life.rotate(turn * 57.29578f, 0.0f, 1.0f, 0.0f);
     life.rotate(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
     life.scale(lap.scale, lap.scale, lap.scale);
+}
+
+// A shoal of fish that keeps to its own patch of water (seaLife()): one
+// fish alone, a pair, or a small loose group of one kind. The patch is
+// round (reach across) and a few units high, low over the reef where it
+// found its place, always clear of the sea bed, the coral, the rocks and
+// the room the train needs, and under the surface.
+struct Shoal
+{
+    float x, y, z;     // the middle of its patch
+    float reach, rise; // how far it goes across, and up and down
+    float speed;       // units a second
+    float spread;      // how far apart its fish keep
+    float phase;
+    int what, count; // what fish (fishLook), how many
+};
+
+float unit(int a, int b, unsigned int seed)
+{
+    return static_cast<float>(hash(a, b, seed) % 1000u) * 0.001f;
+}
+
+// Where fish `i` of `shoal` is at `time`: the shoal wanders its patch
+// (wanderAt, nimble: small fish dart about), the ones behind the first a
+// moment later on the same way, each in its own place that drifts.
+void shoalFish(const Shoal &shoal, int i, float time, float out[3])
+{
+    const float fi = static_cast<float>(i);
+    const int seed = static_cast<int>(shoal.phase * 1000.0f);
+    const float a = (time - fi * 0.45f) * shoal.speed / shoal.reach + shoal.phase;
+    float w[3];
+    wanderAt(a, shoal.phase, true, w);
+    const float own = shoal.phase * 5.0f + fi * 2.3f;
+    const float sx = (unit(i, seed, 641u) - 0.5f) * 2.0f + sinf(time * 0.7f + own) * 0.35f;
+    const float sy = (unit(i, seed, 642u) - 0.5f) * 0.8f + sinf(time * 0.9f + own * 1.3f) * 0.2f;
+    const float sz = (unit(i, seed, 643u) - 0.5f) * 2.0f + cosf(time * 0.6f + own * 0.7f) * 0.35f;
+    out[0] = shoal.x + w[0] * shoal.reach + sx * shoal.spread;
+    out[1] = shoal.y + w[1] * shoal.rise + sy * shoal.spread;
+    out[2] = shoal.z + w[2] * shoal.reach + sz * shoal.spread;
+}
+
+// The shoals, placed once from the sea as built (no OpenGL, the same for
+// every renderer): in the reefs, most of them within sight of the ride,
+// each where its whole patch is clear water.
+std::vector<Shoal> findShoals()
+{
+    Grid g;
+    buildTerrain(g);
+    buildRocks(g);
+    buildReefs(g);
+    buildShallowReef(g);
+    buildCoralHeads(g);
+    buildRuins(g);
+    buildWreck(g);
+    for (float u : kDiveGates)
+        buildGate(g, u, false);
+    for (float u : kExitGates)
+        buildGate(g, u, false);
+    buildGate(g, kPortalGate, true);
+    carveRide(g, sampleRide());
+
+    // For every column: how far it is from the underwater ride (across),
+    // and the band of heights the train passes through near it.
+    const size_t columns = static_cast<size_t>(kSizeXZ * kSizeXZ);
+    std::vector<float> away(columns, 1.0e9f), low(columns, 1.0e9f), high(columns, -1.0e9f);
+    auto at = [](int bx, int bz) {
+        return static_cast<size_t>(bx + kHalf) * kSizeXZ + static_cast<size_t>(bz + kHalf);
+    };
+    const float sight = 100.0f, room = 4.5f;
+    for (int type = 1; type <= 3; ++type)
+        for (float u = 0.0f; u <= static_cast<float>(kLandStart) + 1.0f; u += 1.0f / 64.0f)
+        {
+            float p[3];
+            ridePoint(u, type, p);
+            const float reach = type == 2 ? sight : room;
+            for (int bx = blockOf(p[0] - reach); bx <= blockOf(p[0] + reach); ++bx)
+                for (int bz = blockOf(p[2] - reach); bz <= blockOf(p[2] + reach); ++bz)
+                {
+                    if (bx < -kHalf || bx >= kHalf || bz < -kHalf || bz >= kHalf)
+                        continue;
+                    const float dx = centerOf(bx) - p[0], dz = centerOf(bz) - p[2];
+                    const float d = sqrtf(dx * dx + dz * dz);
+                    const size_t c = at(bx, bz);
+                    away[c] = fminf(away[c], d);
+                    if (d < room)
+                    {
+                        low[c] = fminf(low[c], p[1] - 2.5f);
+                        high[c] = fmaxf(high[c], p[1] + 4.0f);
+                    }
+                }
+        }
+
+    // The lowest heights from .. to (to - from = tall) where a patch
+    // reaching `across` round (x, z) is all water: from just over the
+    // ground at (x, z) up, clear of everything (coral, rock, the ruins),
+    // of the train's room and of the surface. So the fish swim down among
+    // the coral, beside the ride and under arches, wherever there is room.
+    auto patch = [&](float x, float z, float across, float tall, float &from, float &to) {
+        const int top = g.top(blockOf(x), blockOf(z));
+        if (top >= -1)
+            return false; // land, or something out of the water
+        const int x0 = blockOf(x - across), x1 = blockOf(x + across);
+        const int z0 = blockOf(z - across), z1 = blockOf(z + across);
+        if (x0 < -kHalf || x1 >= kHalf || z0 < -kHalf || z1 >= kHalf)
+            return false;
+        for (from = static_cast<float>(top + 1) * kBlock + 1.5f; from + tall <= -2.5f; from += 2.5f)
+        {
+            to = from + tall;
+            const float lo = from - 1.3f, hi = to + 1.3f;
+            bool clear = true;
+            for (int bx = x0; clear && bx <= x1; ++bx)
+                for (int bz = z0; clear && bz <= z1; ++bz)
+                {
+                    const size_t c = at(bx, bz);
+                    if (low[c] < high[c] && low[c] < hi && high[c] > lo)
+                        clear = false; // the train goes through here
+                    for (int j = blockOf(lo); clear && j <= blockOf(hi); ++j)
+                        clear = !g.solid(bx, j, bz);
+                }
+            if (clear)
+                return true;
+        }
+        return false;
+    };
+
+    std::vector<Shoal> shoals;
+    int tropicalTurn = 0;
+    for (int bx = -kHalf; bx < kHalf; bx += 2)
+        for (int bz = -kHalf; bz < kHalf; bz += 2)
+        {
+            const float x = centerOf(bx) + (unit(bx, bz, 651u) - 0.5f) * kBlock * 2.0f;
+            const float z = centerOf(bz) + (unit(bx, bz, 652u) - 0.5f) * kBlock * 2.0f;
+            const int cbx = blockOf(x), cbz = blockOf(z);
+            if (cbx < -kHalf || cbx >= kHalf || cbz < -kHalf || cbz >= kHalf)
+                continue;
+            const int top = g.top(cbx, cbz);
+            if (top >= -1)
+                continue;
+            const float d = away[at(cbx, cbz)];
+            // denser near the ride, a few further off
+            const float nearby = d < 35.0f ? 1.0f : d < 60.0f ? 0.6f : d < sight ? 0.15f : 0.02f;
+            const bool coral = isCoral(g.get(cbx, top, cbz));
+            const bool reef = coral || inReef(x, z);
+            const float roll = unit(bx, bz, 653u);
+            Shoal s{};
+            s.phase = unit(bx, bz, 654u) * 6.2832f;
+            const float pick = unit(bx, bz, 655u);
+            if (reef && roll < (coral ? 0.45f : 0.2f) * nearby)
+            {
+                // tropical fish about the coral: alone, in pairs or a few;
+                // every variety in turn, so all of them are about
+                s.what = tropicalTurn % kTropicalCount;
+                s.count = pick < 0.35f   ? 1
+                          : pick < 0.55f ? 2
+                          : pick < 0.8f  ? 3 + (bx & 1)
+                                         : 5 + (bz & 3);
+                s.reach = 5.0f + unit(bx, bz, 657u) * 7.0f;
+                s.speed = 2.0f + unit(bx, bz, 658u) * 2.0f;
+                s.spread = s.count == 1 ? 0.0f : 1.5f + 0.25f * static_cast<float>(s.count);
+                s.rise = 1.5f;
+            }
+            else if (reef && roll > 0.975f && d < 60.0f)
+            {
+                s.what = PUFFER_FISH;
+                s.count = 1;
+                s.reach = 3.0f + unit(bx, bz, 657u) * 3.0f;
+                s.speed = 0.9f;
+                s.spread = 0.0f;
+                s.rise = 1.0f;
+            }
+            else if (!reef && roll < 0.01f * nearby && d > 12.0f)
+            {
+                // cod and salmon in looser groups over open sand
+                s.what = pick < 0.6f ? COD_FISH : SALMON_FISH;
+                s.count = 4 + static_cast<int>(unit(bx, bz, 656u) * 5.0f);
+                s.reach = 15.0f + unit(bx, bz, 657u) * 12.0f;
+                s.speed = 3.0f + unit(bx, bz, 658u) * 1.5f;
+                s.spread = 3.5f;
+                s.rise = 2.5f;
+            }
+            else
+                continue;
+            // The lowest patch that has room, a smaller one if that goes
+            // lower (beside and over the train, between coral heads).
+            const float extra = unit(bx, bz, 659u) * 2.0f;
+            float from = 1.0e9f, to = 0.0f, scale = 1.0f;
+            for (float tryScale : {1.0f, 0.6f, 0.35f})
+            {
+                const float spread = s.spread * fmaxf(0.6f, tryScale);
+                const float across = s.reach * tryScale + spread * 1.6f + 1.6f;
+                const float tall = 2.0f * s.rise * tryScale + spread + 1.5f + extra * tryScale;
+                float f, t;
+                if (patch(x, z, across, tall, f, t) && f < from - 0.1f)
+                {
+                    from = f;
+                    to = t;
+                    scale = tryScale;
+                }
+            }
+            if (from > 1.0e8f)
+                continue;
+            s.reach *= scale;
+            s.spread *= fmaxf(0.6f, scale);
+            s.speed *= 0.5f + 0.5f * scale; // slower in a small patch
+            s.x = x;
+            s.z = z;
+            // fill the height it has, its fish kept off either end
+            s.rise = fminf(s.rise, fmaxf(0.0f, (to - from) * 0.5f - 0.6f * s.spread - 0.5f));
+            s.y = 0.5f * (from + to);
+            tropicalTurn += s.what < kTropicalCount ? 1 : 0;
+            shoals.push_back(s);
+        }
+    return shoals;
+}
+
+const std::vector<Shoal> &reefShoals()
+{
+    static const std::vector<Shoal> shoals = findShoals();
+    return shoals;
 }
 
 void addFishShape(Life &life, const unsigned char body[3], const unsigned char fin[3], float wag)
@@ -3092,7 +3329,7 @@ float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVe
 // OpenGL draws the sea life from seaLife()'s boxes, worked out once for a
 // time (the passes of a frame share it), put in the world's coordinates
 // into one vertex buffer (lifeVertices), then one draw for each picture:
-// some 2200 boxes each with its own glMultMatrixf and glBegin cost several
+// some 5500 boxes each with its own glMultMatrixf and glBegin cost several
 // milliseconds of the processor's time a pass. Not into the shadow maps;
 // not at all in a pass that clips away everything below clipBelowY while
 // every box is under it (the mirrored picture, but for the few seconds an
@@ -3203,113 +3440,40 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
     out.clear();
     Life life(out);
 
-    // Schools that travel along the ride, a little above the train, the way
-    // fish follow a reef edge: the tube carved around the ride is always
-    // open water, so they can go its whole underwater length. The fish of a
-    // school keep a loose formation and all head the same way; half of the
-    // schools go with the ride and half against it. At either end, up by the
-    // surface, a school shrinks away and starts again at the other end
-    // (kRunners).
-    const float stretchFrom = 3.3f;
-    const float stretchLength = 17.0f; // in control points: down to the exit gates
-    const float runnerSpeed = 0.11f;   // control points a second, about 7 units
-    int school = 0;
-    for (const Runner &runner : kRunners)
+    // Fish on the reefs (reefShoals()): each shoal keeps to its own patch,
+    // its fish wandering it, each turned the way it is swimming at the
+    // moment, tilting as it climbs or dives, its tail beating faster when
+    // it hurries.
+    const float ahead = 0.12f; // seconds: where a fish is about to be
+    for (const Shoal &shoal : reefShoals())
     {
-        const float schoolSeed = static_cast<float>(school) * 1.9f;
-        const int picture = RUNNER_PICTURES + school;
-        const bool dressed = wears(pictures, picture);
-        for (int i = 0; i < 12; ++i)
+        const FishLook look = fishLook(shoal.what);
+        const bool dressed = wears(pictures, look.picture);
+        for (int i = 0; i < shoal.count; ++i)
         {
-            const float fi = static_cast<float>(i);
-            // The fish's own place in the formation, shifting slowly.
-            const float along =
-                (static_cast<float>(hash(i, school, 621u) % 100u) * 0.01f - 0.5f) * 0.16f;
-            const float lateral =
-                (static_cast<float>(hash(i, school, 622u) % 100u) * 0.01f - 0.5f) * 3.4f +
-                sinf(time * 0.7f + fi * 1.3f) * 0.35f + runner.direction * 2.0f;
-            const float height =
-                5.7f + (static_cast<float>(hash(i, school, 623u) % 100u) * 0.01f - 0.5f) * 1.8f +
-                sinf(time * 0.9f + fi * 2.1f + schoolSeed) * 0.25f;
-            float travelled = runner.start + runner.direction * time * runnerSpeed / stretchLength +
-                              along / stretchLength;
-            travelled -= floorf(travelled);
-            // small near either end, full size in between
-            const float edge = fminf(travelled, 1.0f - travelled) / 0.02f;
-            const float size = 0.85f * fmaxf(0.0f, fminf(1.0f, edge));
-            if (size < 0.02f)
-                continue;
-            const float u = stretchFrom + travelled * stretchLength;
-            float here[3], forward[3], left[3];
-            ridePoint(u, 2, here);
-            rideFrame(u, forward, left);
-            const float heading =
-                atan2f(forward[0] * runner.direction, forward[2] * runner.direction);
-            const float pitch = asinf(fmaxf(-0.6f, fminf(0.6f, forward[1] * runner.direction)));
+            float here[3], next[3];
+            shoalFish(shoal, i, time, here);
+            shoalFish(shoal, i, time + ahead, next);
+            const float dx = next[0] - here[0], dy = next[1] - here[1], dz = next[2] - here[2];
+            const float flat = sqrtf(dx * dx + dz * dz);
+            const float heading = atan2f(dx, dz);
+            const float pitch = fmaxf(-0.5f, fminf(0.5f, atan2f(dy, flat + 1.0e-4f)));
+            const float pace = flat / ahead; // units a second
+            const float seed = shoal.phase * 3.0f + static_cast<float>(i) * 1.7f;
+            const float wag = sinf(time * (5.0f + 2.5f * pace) + seed) * 24.0f;
             life.push();
-            life.translate(here[0] + left[0] * lateral, here[1] + height,
-                           here[2] + left[2] * lateral);
+            life.translate(here[0], here[1], here[2]);
             life.rotate(heading * 57.29578f, 0.0f, 1.0f, 0.0f);
             life.rotate(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
+            const float size = (dressed ? look.dressed : look.plain) *
+                               (0.85f + 0.3f * unit(i, static_cast<int>(seed * 100.0f), 661u));
             life.scale(size, size, size);
-            const float wag = sinf(time * 8.0f + fi * 3.1f) * 25.0f;
             if (dressed)
-                addCreature(life, runnerShape(school), picture, wag);
+                addCreature(life, look.kind, look.picture, wag);
             else
-                addFishShape(life, runner.body, runner.fin, wag);
+                addFishShape(life, look.body, look.fin, wag);
             life.pop();
         }
-        ++school;
-    }
-
-    // Big schools high in the open water, seen against the bright surface
-    // (kSwarms). Each roams a long stretch of deep water above everything
-    // on the sea bed; its fish keep formation and face the way the school
-    // is going.
-    for (size_t which = 0; which < sizeof(kSwarms) / sizeof(kSwarms[0]); ++which)
-    {
-        const Swarm &swarm = kSwarms[which];
-        const int kind = kSwarmKinds[which][0], picture = kSwarmKinds[which][1];
-        const float schoolSeed = static_cast<float>(school) * 1.9f;
-        const bool dressed = wears(pictures, picture);
-        // in the first layout's units, like the laps
-        const float a = time * swarm.speed / kScale + schoolSeed;
-        float here[3], ahead[3];
-        wanderAt(a, schoolSeed, false, here);
-        wanderAt(a + 0.02f, schoolSeed, false, ahead);
-        const float dx = (ahead[0] - here[0]) * swarm.radiusX * kScale;
-        const float dz = (ahead[2] - here[2]) * swarm.radiusZ * kScale;
-        const float flat = sqrtf(dx * dx + dz * dz);
-        const float fx = flat > 1.0e-5f ? dx / flat : 0.0f; // the way the school is going
-        const float fz = flat > 1.0e-5f ? dz / flat : 1.0f;
-        const float heading = atan2f(fx, fz);
-        for (int i = 0; i < swarm.count; ++i)
-        {
-            const float fi = static_cast<float>(i);
-            // a long, loose formation: further along than across
-            const float along =
-                (static_cast<float>(hash(i, school, 631u) % 100u) * 0.01f - 0.5f) * 22.0f +
-                sinf(time * 0.5f + fi * 1.9f) * 0.8f;
-            const float across =
-                (static_cast<float>(hash(i, school, 632u) % 100u) * 0.01f - 0.5f) * 9.0f +
-                sinf(time * 0.6f + fi * 1.1f) * 0.5f;
-            const float height =
-                (static_cast<float>(hash(i, school, 633u) % 100u) * 0.01f - 0.5f) * 3.6f +
-                sinf(time * 0.8f + fi * 2.7f) * 0.3f;
-            life.push();
-            life.translate((swarm.x + here[0] * swarm.radiusX) * kScale + fx * along + fz * across,
-                           swarm.y + here[1] * 0.8f + height,
-                           (swarm.z + here[2] * swarm.radiusZ) * kScale + fz * along - fx * across);
-            life.rotate((heading + sinf(time * 1.1f + fi * 1.7f) * 0.12f) * 57.29578f, 0.0f, 1.0f,
-                        0.0f);
-            const float wag = sinf(time * 7.0f + fi * 2.3f) * 22.0f;
-            if (dressed)
-                addCreature(life, kind, picture, wag);
-            else
-                addFishShape(life, swarm.body, swarm.fin, wag);
-            life.pop();
-        }
-        ++school;
     }
 
     // Everything large keeps above the scenery limit (y = -15) and roams its
@@ -3410,17 +3574,18 @@ std::vector<SeaCreatures::Picture> OceanWorld::lifePictures(const TexturePack::P
     for (int shape = 0; shape < 2; ++shape)
         read(SeaCreatures::packName(SeaCreatures::TROPICAL_A + shape), SeaCreatures::fitsFish,
              bases[shape]);
-    for (int school = 0; school < kRunnerCount; ++school)
+    for (int variety = 0; variety < kTropicalCount; ++variety)
     {
-        const int kind = runnerShape(school);
+        const int kind = tropicalKind(variety);
         const Picture &base = bases[kind - SeaCreatures::TROPICAL_A];
         if (base.width == 0)
-            continue; // a plain school
+            continue; // a plain fish
         Picture pattern;
-        const bool striped = read(SeaCreatures::patternName(kind, runnerPattern(school)),
+        const bool striped = read(SeaCreatures::patternName(kind, kTropical[variety].pattern),
                                   SeaCreatures::fitsFish, pattern);
-        list[static_cast<size_t>(RUNNER_PICTURES + school)] = SeaCreatures::tropical(
-            base, striped ? &pattern : nullptr, kRunners[school].body, kRunners[school].fin);
+        list[static_cast<size_t>(TROPICAL_PICTURES + variety)] =
+            SeaCreatures::tropical(base, striped ? &pattern : nullptr, kTropical[variety].body,
+                                   kTropical[variety].stripes);
     }
     return list;
 }

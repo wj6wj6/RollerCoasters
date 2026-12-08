@@ -15,8 +15,9 @@
                   * a rocky islet with a long tunnel through it, lit only
                     by glowing crystals,
                   * ring gates where the ride dives and where it surfaces,
-                  * sea life: schools of fish, sharks, turtles, rays, a
-                    whale and glowing jellyfish.
+                  * sea life: fish roaming the reefs alone, in pairs and
+                    in small shoals, sharks, turtles, rays, a whale and
+                    glowing jellyfish.
 
                   The world is a grid of 5 x 5 x 5 blocks. It is built once
                   into vertex buffers (BlockMesh), with Minecraft-like smooth lighting
@@ -141,9 +142,9 @@ class OceanWorld
 
     // The pictures the sea life can wear, from a texture pack's entity
     // folder (nullptr: none): the cod, the salmon, the pufferfish and the
-    // turtle as they are (pictures 0 to 3), then each school of tropical
+    // turtle as they are (pictures 0 to 3), then each variety of tropical
     // fish (4 on) its shape's base with a pattern laid over, tinted with
-    // the school's colours. One for every picture number seaLife() gives;
+    // the variety's two colours. One for every picture number seaLife() gives;
     // an empty one (width 0) where the pack has none, or has it in a size
     // its layout does not fit, and that creature keeps its plain boxes.
     static std::vector<SeaCreatures::Picture> lifePictures(const TexturePack::Pack *pack);

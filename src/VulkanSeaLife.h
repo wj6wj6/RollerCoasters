@@ -2,13 +2,13 @@
      File:        VulkanSeaLife.h
 
      Comment:     Step 8c of the move to Vulkan (docs/adr/0022): the sea
-                  life (schools of fish, sharks, turtles, rays, the whale,
+                  life (the reef fish, sharks, turtles, rays, the whale,
                   the glowing jellyfish) drawn with Vulkan into the sea's
                   pictures, from the same boxes OpenGL draws them from
                   (OceanWorld::seaLife), lit by the sun (sun.frag). What it
                   adds to the steps before:
 
-                    instancing      some 2200 boxes, every one the same
+                    instancing      some 5500 boxes, every one the same
                                     cube: the cube's 24 corners go onto the
                                     card once, and each box is one
                                     "instance" of it, 132 bytes (its

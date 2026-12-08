@@ -96,7 +96,8 @@ const char *packName(int kind)
     case TROPICAL_B:
         return "fish/tropical_b";
     default:
-        return "turtle/big_sea_turtle";
+        // the newer games name it turtle/turtle
+        return "turtle/big_sea_turtle|turtle/turtle";
     }
 }
 
@@ -122,7 +123,7 @@ Picture tropical(const Picture &base, const Picture *pattern, const unsigned cha
 {
     if (base.width <= 0 || base.height <= 0 ||
         base.rgba.size() < static_cast<size_t>(base.width) * static_cast<size_t>(base.height) * 4)
-        return Picture(); // no picture: the school stays plain
+        return Picture(); // no picture: the fish stays plain
     Picture out = base;
     const bool over = pattern && pattern->width > 0 && pattern->height > 0 &&
                       pattern->rgba.size() >= static_cast<size_t>(pattern->width) *
