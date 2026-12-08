@@ -277,11 +277,13 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
     return true;
 }
 
-// Vulkan: a window with no OpenGL, the renderer and VulkanTerrain, the frame read back; with
-// `seeThrough`, the water and the glass after the rest (else without them, to see where they are).
+// Vulkan: a window with no OpenGL, the renderer and VulkanTerrain, two frames read back: the
+// island with the water and the glass after the rest (`rgba`), then without them (`without`,
+// to see where they are), from the same upload.
 bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
-                bool seeThrough, std::vector<unsigned char> &rgba, VulkanRenderer::Info &info,
-                int &chunksDrawn, int &draws, int &seeThroughDraws, std::string &error)
+                std::vector<unsigned char> &rgba, std::vector<unsigned char> &without,
+                VulkanRenderer::Info &info, int &chunksDrawn, int &draws, int &seeThroughDraws,
+                std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -307,33 +309,43 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
             terrain.upload(chunks, error))
         {
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
-            if (!renderer.captureNext())
-                error = "the swapchain's pictures cannot be copied from";
-            else
-            {
+            auto capture = [&](bool seeThrough, std::vector<unsigned char> &out) {
+                if (!renderer.captureNext())
+                {
+                    error = "the swapchain's pictures cannot be copied from";
+                    return false;
+                }
                 uint32_t width = 0, height = 0;
-                for (int i = 0; i < 5 && !ok; ++i)
+                bool got = false;
+                for (int i = 0; i < 5 && !got; ++i)
                 {
                     std::vector<VulkanRenderer::Overlay *> overlays = {&terrain};
                     if (seeThrough)
                         overlays.push_back(&terrain.seeThrough());
                     if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), overlays))
-                        break;
-                    ok = renderer.captured(rgba, width, height);
+                        return false;
+                    got = renderer.captured(out, width, height);
                 }
-                if (ok && (width != static_cast<uint32_t>(kWidth) ||
-                           height != static_cast<uint32_t>(kHeight)))
+                if (got && (width != static_cast<uint32_t>(kWidth) ||
+                            height != static_cast<uint32_t>(kHeight)))
                 {
                     error = "the Vulkan picture is " + std::to_string(width) + "x" +
                             std::to_string(height);
-                    ok = false;
+                    return false;
                 }
-                else if (!ok && error.empty())
+                if (!got && error.empty())
                     error = "no frame was read back";
-            }
+                return got;
+            };
+            ok = capture(true, rgba);
             chunksDrawn = terrain.chunksDrawn();
             draws = terrain.drawCalls();
             seeThroughDraws = terrain.windowSeeThroughDraws();
+            if (ok && !capture(false, without))
+            {
+                error = "without the water and the glass: " + error;
+                ok = false;
+            }
         }
         terrain.stop();
         renderer.stop();
@@ -425,20 +437,13 @@ int main(int argc, char **argv)
     int chunksDrawn = 0, draws = 0, seeThroughDraws = 0;
     error.clear();
     const bool vkDrew =
-        drawVulkan(chunks, cam, true, vk, info, chunksDrawn, draws, seeThroughDraws, error);
+        drawVulkan(chunks, cam, vk, vkWithout, info, chunksDrawn, draws, seeThroughDraws, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
-    VulkanRenderer::Info infoWithout;
-    int unused[3] = {};
-    const bool vkDrewWithout = vkDrew && drawVulkan(chunks, cam, false, vkWithout, infoWithout,
-                                                    unused[0], unused[1], unused[2], error);
-    if (vkDrew && !vkDrewWithout)
-        std::printf("Vulkan without the water and the glass: %s\n", error.c_str());
     glfwTerminate();
     expect(glDrew, "OpenGL drew the island twice (fixed lights, shader)");
     expect(lightsMatch, "BlockMesh::basicLights() is what OpenGL reports for TrainView's lights");
-    expect(vkDrew, "Vulkan drew the island");
-    expect(!vkDrew || vkDrewWithout, "Vulkan drew it again without the water and the glass");
+    expect(vkDrew, "Vulkan drew the island, with the water and the glass and without");
     std::printf("Vulkan on %s, %s, validation %s; %d of %zu chunks in view, %d draws, %d of the "
                 "water and the glass\n",
                 info.gpu.c_str(), info.format.c_str(), info.validation ? "on" : "not installed",
@@ -448,8 +453,7 @@ int main(int argc, char **argv)
     if (requireValidation)
         expect(info.validation, "the validation layer was on");
     if (info.validation)
-        expect(info.validationErrors + infoWithout.validationErrors == 0,
-               "the validation layer found no errors");
+        expect(info.validationErrors == 0, "the validation layer found no errors");
 
     if (!save.empty())
     {
@@ -477,7 +481,6 @@ int main(int argc, char **argv)
         // above to see them, so where the water and the glass are (what they changed in
         // either picture: a renderer that left some out still shows them in the other's),
         // OpenGL and Vulkan are compared alone
-        if (vkDrewWithout)
         {
             int changed = 0, unlike = 0;
             const size_t size =
