@@ -8,7 +8,7 @@
                   (OceanWorld::seaLife), lit by the sun (sun.frag). What it
                   adds to the steps before:
 
-                    instancing      some 5500 boxes, every one the same
+                    instancing      some 6000 boxes, every one the same
                                     cube: the cube's 24 corners go onto the
                                     card once, and each box is one
                                     "instance" of it, 132 bytes (its
