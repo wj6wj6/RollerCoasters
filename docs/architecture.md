@@ -10,22 +10,23 @@ flowchart LR
     Main -->|Renderer: Vulkan| Preview[VulkanPreview / 沒有 OpenGL 的預覽視窗，Esc 回 OpenGL]
     Preview --> VkRenderer[VulkanRenderer / instance、裝置、swapchain，每幀清成天空色]
     Preview --> VkGui[VulkanGui / 用 Vulkan 畫 Gui 的設定畫面]
+    Preview --> VkScene[VulkanScene / 世界的各塊：島、軌道、太陽、海，每幀照相機與設定接好、排好順序]
     VkGui -->|Overlay| VkRenderer
-    Preview --> VkTerrain[VulkanTerrain / 用 Vulkan 畫方塊島]
+    VkScene --> VkTerrain[VulkanTerrain / 用 Vulkan 畫方塊島]
     VkTerrain -->|Overlay| VkRenderer
     VkTerrain -->|takePacked| Land
-    Preview --> VkRide[VulkanRide / 用 Vulkan 畫軌道與列車]
+    VkScene --> VkRide[VulkanRide / 用 Vulkan 畫軌道與列車]
     VkRide -->|Overlay| VkRenderer
     VkRide -->|triangles| Rails
     VkRide -->|parts| Train
-    Preview --> VkSun[VulkanSun / 太陽光、兩張陰影圖、set 2]
+    VkScene --> VkSun[VulkanSun / 太陽光、兩張陰影圖、set 2]
     VkSun -->|Overlay prepare| VkRenderer
     VkSun -->|plan| SunPlan[SunLight / 太陽、天空、霧與陰影圖相機的算式]
     VkTerrain -->|Caster| VkSun
     VkRide -->|Caster| VkSun
     VkTerrain --> VkRes[VulkanResources / 上傳 buffer 與貼圖、pipeline、每幀的矩陣與燈光]
     VkRide --> VkRes
-    Preview --> VkSea[VulkanSea / 天空與海面：HDR、反射、折射複本、色調映射；水下的光柱、霧、氣泡]
+    VkScene --> VkSea[VulkanSea / 天空與海面：HDR、反射、折射複本、色調映射；水下的光柱、霧、氣泡]
     VkSea -->|Overlay prepare + record| VkRenderer
     VkTerrain -->|Drawer| VkSea
     VkRide -->|Drawer| VkSea
@@ -33,11 +34,11 @@ flowchart LR
     VkSea -->|port| SeaGlsl[SeaGlsl / 海的 GLSL，OpenGL 原文與轉成 Vulkan 的]
     VkSea --> SeaPlan[SeaPlan / 海面網格、岸邊距離場、水色與曝光、光柱圖與微粒的算式]
     VkSea -->|bubbleSources| Ocean
-    Preview --> VkSeaFloor[VulkanTerrain 第二份 / 海床，帶海的貼圖]
+    VkScene --> VkSeaFloor[VulkanTerrain 第二份 / 海床，帶海的貼圖]
     VkSeaFloor -->|takePacked、pictures| Ocean
     VkSeaFloor -->|Caster| VkSun
     VkSeaFloor -->|Drawer| VkSea
-    Preview --> VkLife[VulkanSeaLife / 海中生物，instancing 一個 draw]
+    VkScene --> VkLife[VulkanSeaLife / 海中生物，instancing 一個 draw]
     VkLife -->|seaLife| Ocean
     VkLife -->|Drawer| VkSea
     VkRenderer --> Probe
@@ -181,7 +182,8 @@ flowchart LR
 | `src/VulkanSeaLife.h/.cpp` | Vulkan 搬遷的步驟 8c：海中生物（魚群、鯊魚、海龜、魟魚、鯨魚、水母），畫進 `VulkanSea` 的反射與場景。吃 `OceanWorld::seaLife()` 的方塊清單（OpenGL 也從它畫），用 instancing：立方體的 24 個角上傳一次，每個方塊是一個 instance（100 bytes：矩陣、兩個角與發光、顏色），全部一個 `vkCmdDrawIndexed`；每個在跑的幀有自己的 instance buffer，不夠大時重做。`seaLife.vert` + `sun.frag`，綁一張白圖。 |
 | `src/VulkanWaves.h/.cpp` | Vulkan 搬遷的步驟 8b：World > Waves 的另外兩種海浪，給 `VulkanSea` 的海面讀。Height Map：高度圖序列做成 `R8_UNORM` 的 3D image，mip 用 `WaterWaves::heightLevels()` 在 CPU 做好（和 OpenGL 上傳同樣的每一層），三個方向都重複的 sampler。Wave Equation：兩張 `RGBA32F` storage image 輪流（ping-pong），`waveStep.comp` 每格一個 invocation 走一步、`waveDrop.comp` 丟石頭，何時走幾步與網格平移由 `WaterWaves::GridSchedule` 決定（OpenGL 的 `WaterSurface` 也用它）；image 一直在 `GENERAL`，pass 之間與幀之間用 memory barrier。`readGrid()` 讀回網格給 `SeaParityCheck` 逐格比對。 |
 | `src/shaders/` | Vulkan 的 GLSL（`gui.vert`、`gui.frag`；步驟 5 的 `blocks.vert`、`blocks.frag`；步驟 6 的 `models.vert`、`models.frag`，每個部件的矩陣與顏色是 push constant；步驟 7 的 `blocksSun.vert`、`modelsSun.vert`、`sun.frag`（太陽光，與 `AdvancedLighting` 同一段 GLSL）、`shadowBlocks.vert`／`.frag`、`shadowModels.vert`（畫進陰影圖）；步驟 8a 的 `seaQuad.vert`、`sky.frag`、`sea.vert`、`sea.frag`、`tonemap.vert`、`tonemap.frag`，由 `SeaGlsl::port()` 從 OpenGL 的 GLSL 產生，不要手改，`SeaParityCheck --write-shaders` 重寫；步驟 8b 的 compute shader `waveStep.comp`、`waveDrop.comp`；步驟 8c 的 `seaLife.vert`，每個方塊一個 instance；步驟 8d 的 `shaftMap.frag`、`shafts.frag`、`shaftBlur.frag`、`underwater.frag`、`particles.vert`、`particles.frag`；9a、9b、10d 的後製 shader，都由 `port()` 產生）與 `check.ps1 -Stage shaders` 產生的 `SpirV.h`（SPIR-V 陣列，記著每個原始碼的 SHA-256；原始碼改了沒重產，`-Stage quick` 失敗）。 |
-| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幾幀在跑、GPU 時間與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 負載、GPU 負載（目標毫秒數，依 timestamp 自動調）、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起畫 `VulkanTerrain` 的島（相機繞島轉），6 起有軌道與列車（`VulkanRide`，T 跟車、R 隱藏），7 起預設 Lighting: Sun（`VulkanSun`，L、P），8a 起預設 Water 開（`VulkanSea`，W），8b 起 N 切海浪、B 丟石頭（`VulkanWaves`），8c–8e 有海床、水下、陸上的水與 K／`Rain`，9 有泛光、SSAO、雨絲與玻璃，10a 起軌道站在木棧橋上（另一個 `VulkanTerrain`，`LandWorld::supportsPacked()`）、列車開頭燈，10b 起有風車、動物、熱氣球與花瓣（`LandWorld::movingPacked()`）。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Xvfb + lavapipe + validation layer 上真的跑（按鍵與各步驟另見 ADR 0022）。 |
+| `src/VulkanScene.h/.cpp` | Vulkan 搬遷的步驟 10f：Vulkan 畫的世界，從預覽抽出來給遊戲視窗共用。擁有島、會動的景物、木棧橋（三個 `VulkanTerrain`）、`VulkanRide`、`VulkanSun`、`VulkanSea`、海床與 `VulkanSeaLife`；`start()` 依序啟動（太陽先），`setTrack()` 換軌道，`build()` 每幀把島與海床從執行緒交上顯卡，`frame()` 收這幀的相機與設定（`Frame`：時刻、Sun／Basic、Water、Waves、Bloom、SSAO、雨、軌道與列車零件、材質），填好每一塊，交回 renderer 要畫的 overlay（照 TrainView 的順序，GUI 最後）。`dropStone()` 排一顆石頭到下一個有海的畫面。 |
+| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幾幀在跑、GPU 時間與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 負載、GPU 負載（目標毫秒數，依 timestamp 自動調）、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起畫 `VulkanTerrain` 的島（相機繞島轉），6 起有軌道與列車（`VulkanRide`，T 跟車、R 隱藏），7 起預設 Lighting: Sun（`VulkanSun`，L、P），8a 起預設 Water 開（`VulkanSea`，W），8b 起 N 切海浪、B 丟石頭（`VulkanWaves`），8c–8e 有海床、水下、陸上的水與 K／`Rain`，9 有泛光、SSAO、雨絲與玻璃，10a 起軌道站在木棧橋上（另一個 `VulkanTerrain`，`LandWorld::supportsPacked()`）、列車開頭燈，10b 起有風車、動物、熱氣球與花瓣（`LandWorld::movingPacked()`）；10f 起世界交給 `VulkanScene`，這裡只剩視窗、按鍵、相機與數字。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Xvfb + lavapipe + validation layer 上真的跑（按鍵與各步驟另見 ADR 0022）。 |
 | `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），目前只有 `renderer:opengl|vulkan`；不認得的行原樣保留。`main.cpp` 啟動時讀，Options > Lighting 的 Renderer 改了就寫（`TrainWindow::setRenderer()`）。 |
 | `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer 讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
 | `src/PerfStats.h/.cpp` | 每幀時間分配：依序的階段（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的景物（Land、Ocean、Track、Supports、Train、Water & glass），CPU 用 steady clock，GPU 用 `PerfGpu` 傳回的 timestamp 依打點順序配對；最近 600 幀的歷史、摘要（fps、平均／最小／最大／95%）與 `--benchmark` 報告。只有 F3 開著或 `--benchmark` 時啟用，關閉時 `PerfScope` 什麼都不做。不需 OpenGL，由 `PerfStatsCheck` 測試。見 [ADR 0015](adr/0015-performance-screen.md)。 |

@@ -1,0 +1,257 @@
+/************************************************************************
+     File:        VulkanScene.h
+
+     Comment:     The world as Vulkan draws it (docs/adr/0022, step 10f):
+                  the block island and what moves on it, the track on its
+                  trestles and the train, the sun and its shadow maps, the
+                  sea with its floor and life, and the effects after the
+                  scene, each its own Vulkan piece (VulkanTerrain,
+                  VulkanRide, VulkanSun, VulkanSea, VulkanSeaLife) started,
+                  fed and ordered here.
+
+                  Steps 5 to 10e put these pieces into the preview's
+                  window one by one; this gathers what the preview did
+                  with them, so that the program's own window can draw
+                  the same world: it owns the pieces and builds the island
+                  (and, once the sea is first shown, the sea floor) on
+                  threads, a little each frame; each frame it is given
+                  the camera and the settings (Frame) and gives back what
+                  the renderer draws, in TrainView's order.
+
+                  The window, the interface, the keys and the camera stay
+                  with whoever shows it (VulkanPreview).
+
+*************************************************************************/
+#pragma once
+
+#include "LandWorld.h"
+#include "Materials.h"
+#include "OceanWorld.h"
+#include "SunLight.h"
+#include "Track.H"
+#include "TrainModel.h"
+#include "VulkanRenderer.h"
+#include "VulkanRide.h"
+#include "VulkanSea.h"
+#include "VulkanSeaLife.h"
+#include "VulkanSun.h"
+#include "VulkanTerrain.h"
+#include "WaterWaves.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+class VulkanScene
+{
+  public:
+    // What the scene has, chosen once (the preview's Settings).
+    struct Setup
+    {
+        bool island = true;   // build and draw the block island (and what moves on it)
+        bool ride = true;     // a track and a train (setTrack gives the track)
+        bool seaFloor = true; // with the sea: the sea floor and its life
+    };
+
+    // This frame's camera and settings.
+    struct Frame
+    {
+        float projection[16]; // OpenGL's matrices (MatrixMath), as TrainView makes them
+        float view[16];
+        float eye[3];  // where the camera is
+        float look[3]; // ... and which way it looks
+        int pixelWidth = 0, pixelHeight = 0;
+        float hour = 12.0f;   // the time of day
+        float seconds = 0.0f; // the run's clock: the waves, the clouds, what moves
+        bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
+        bool water = true;    // World > Water (with the sun)
+        WaveModel waves = WaveModel::Gerstner;
+        bool bloom = true;
+        bool ssao = true;
+        float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
+        float wetness = 0.0f; // how wet the ground is, 0 to 1
+        // The track and the train on it (trainU where the train is), shown
+        // or not; its parts (TrainModel::parts) as they are this frame.
+        const CTrack *track = nullptr;
+        bool showRide = true;
+        const std::vector<TrainModel::Part> *train = nullptr;
+        // The special materials' numbers (step 10c); none: the defaults.
+        const Materials::Table *materials = nullptr;
+    };
+
+    VulkanScene() = default;
+    VulkanScene(const VulkanScene &) = delete;
+    VulkanScene &operator=(const VulkanScene &) = delete;
+    ~VulkanScene()
+    {
+        stop();
+    }
+
+    // Starts the pieces in `renderer` (started before; the scene draws into
+    // its window): the sun first (the rest make pipelines with its set),
+    // then the sea, the island, the ride, the trestles and what moves.
+    // Without a sun or a sea the rest still start (sunStatus, seaStatus say
+    // why); false only when the island or the ride cannot.
+    bool start(VulkanRenderer &renderer, const Setup &setup, std::string &error);
+    // Lets go of everything, before the renderer stops.
+    void stop();
+
+    // The track (its mesh onto the card, its trestles once the island is
+    // built) as the spline type draws it; rideStatus says why when it
+    // cannot go onto the card.
+    void setTrack(const CTrack &track, TrackSplineType spline);
+
+    // Hands what is being built over to the card, a little each frame:
+    // the island, and while the sea is shown the sea floor (its thread is
+    // started the first time). True once both are there (or given up on).
+    bool build(const Frame &frame);
+    // "Building the island 40%" (or the sea floor) while it is, else empty.
+    const std::string &buildStatus() const;
+
+    // B: a stone where the pixel (x, y; negative: the middle of the
+    // picture) meets the sea, as TrainView::dropStone; dropped in the next
+    // frame() that shows the sea.
+    void dropStone(double x, double y)
+    {
+        m_stone = true;
+        m_stoneX = x;
+        m_stoneY = y;
+    }
+
+    // This frame's numbers into every piece; gives the overlays the
+    // renderer draws, in order, with `gui` last.
+    std::vector<VulkanRenderer::Overlay *> frame(const Frame &frame, VulkanRenderer::Overlay *gui);
+
+    // What the last frame() chose: the sea's pictures were drawn (Water,
+    // Bloom or SSAO), the sea in them, the ride, the sea floor.
+    bool post() const
+    {
+        return m_post;
+    }
+    bool seaShown() const
+    {
+        return m_sea;
+    }
+    bool rideShown() const
+    {
+        return m_rideShown;
+    }
+    bool underShown() const
+    {
+        return m_under;
+    }
+    int drops() const
+    {
+        return m_drops;
+    } // the train's splash and the rain's, so far
+
+    // The pieces, for their numbers.
+    const VulkanSun &sun() const
+    {
+        return m_sun;
+    }
+    const VulkanTerrain &terrain() const
+    {
+        return m_terrain;
+    }
+    const VulkanTerrain &trestles() const
+    {
+        return m_trestles;
+    }
+    const VulkanTerrain &movers() const
+    {
+        return m_movers;
+    }
+    const VulkanRide &ride() const
+    {
+        return m_ride;
+    }
+    const VulkanSea &sea() const
+    {
+        return m_seaPiece;
+    }
+    const VulkanTerrain &seaFloor() const
+    {
+        return m_seaFloor;
+    }
+    const VulkanSeaLife &life() const
+    {
+        return m_life;
+    }
+    bool seaFloorTried() const
+    {
+        return m_seaFloorTried;
+    }
+    bool islandDone() const
+    {
+        return m_islandDone;
+    }
+    // Why a piece is missing, if it is (empty when it is there).
+    const std::string &sunStatus() const
+    {
+        return m_sunStatus;
+    }
+    const std::string &seaStatus() const
+    {
+        return m_seaStatus;
+    }
+    const std::string &rideStatus() const
+    {
+        return m_rideStatus;
+    }
+    const std::string &islandStatus() const
+    {
+        return m_islandStatus;
+    }
+    const std::string &seaFloorStatus() const
+    {
+        return m_seaFloorStatus;
+    }
+    const std::string &seaFloorError() const
+    {
+        return m_seaFloorError;
+    }
+
+  private:
+    bool seaFloorWanted(const Frame &frame) const;
+    void startSeaFloor();
+    LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
+    void dropQueuedStone(const Frame &frame, const float viewProjection[16]);
+
+    VulkanRenderer *m_renderer = nullptr;
+    Setup m_setup;
+    VulkanSun m_sun; // Lighting: Sun, and its shadow maps (step 7)
+    std::string m_sunStatus;
+    VulkanTerrain m_terrain; // the island (step 5)
+    LandWorld m_world;       // builds it, without OpenGL (LandWorld::takePacked)
+    std::vector<LandWorld::PackedChunk> m_packed;
+    bool m_islandDone = false;  // on the card, or given up on (islandStatus says why)
+    std::string m_islandStatus; // "Building the island 40%", or why there is none
+    VulkanRide m_ride;          // the track and the train (step 6)
+    VulkanTerrain m_trestles;   // ... on its trestles, from the island's grid (step 10a)
+    CTrack m_track;             // the track given, for its trestles
+    TrackSplineType m_spline = TRACK_SPLINE_BSPLINE;
+    std::string m_rideStatus;
+    // what moves on the island (step 10b), given again each frame from what
+    // LandWorld::moving() copied out of the island before it was let go of
+    VulkanTerrain m_movers;
+    std::shared_ptr<const LandWorld::Moving> m_moving;
+    LandWorld::PackedChunk m_movingNow;
+    Materials::Table m_defaults; // the materials when the frame gives none
+    VulkanSea m_seaPiece;        // World > Water: the sky and the sea (step 8a)
+    std::string m_seaStatus;
+    // the sea floor and its life (step 8c), with the sea
+    VulkanTerrain m_seaFloor;
+    VulkanSeaLife m_life;
+    OceanWorld m_ocean;             // builds the sea floor, without OpenGL
+    bool m_seaFloorTried = false;   // started once the sea is first shown
+    bool m_seaFloorStarted = false; // ... and the floor and life could start
+    bool m_seaFloorDone = false;    // on the card, or given up on (seaFloorError says why)
+    std::string m_seaFloorStatus;   // "Building the sea floor 40%" while it is
+    std::string m_seaFloorError;
+    WaterWaves::Stir m_stir; // the train's splash and the rain, into the wave equation
+    int m_drops = 0;
+    bool m_stone = false; // dropStone(), waiting for the sea
+    double m_stoneX = -1.0, m_stoneY = -1.0;
+    bool m_post = false, m_sea = false, m_rideShown = false, m_under = false;
+};
