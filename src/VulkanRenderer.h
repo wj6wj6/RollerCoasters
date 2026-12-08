@@ -87,6 +87,9 @@ class VulkanRenderer
         int gpuClears = 0; // the extra clears in that frame (Workload)
         double fenceWaitMs = 0.0;
         double acquireWaitMs = 0.0;
+        // The processor's time recording the frame's commands (the
+        // overlays' prepare() and draw() included), not the made-up work.
+        double recordMs = 0.0;
     };
 
     static constexpr int kMaxFramesInFlight = 3;

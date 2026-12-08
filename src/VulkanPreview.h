@@ -139,6 +139,9 @@ struct Result
     // With `frames`: frames a second over the second half, once G's clears
     // have settled (and after the resize, when there is one).
     double laterFps = 0.0;
+    // With `frames`: the processor's time recording a frame's commands
+    // (VulkanRenderer::Info::recordMs), averaged over the second half.
+    double recordMs = 0.0;
     size_t interfaceVertices = 0; // drawn by VulkanGui in the last frame
     int chunksDrawn = 0;          // of the island, by VulkanTerrain in the last frame
     int terrainDraws = 0;         // ... in this many draw calls

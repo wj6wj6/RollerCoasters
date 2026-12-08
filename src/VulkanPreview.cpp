@@ -662,7 +662,8 @@ Result run(const Settings &settings)
         double gpuSum = 0.0, prepareSum = 0.0, fenceSum = 0.0, acquireSum = 0.0;
         int gpuCount = 0;
         int drawn = 0;
-        double halfAt = start; // when the second half of `frames` began
+        double halfAt = start;  // when the second half of `frames` began
+        double recordSum = 0.0; // Info::recordMs over the second half
         double lastNow = start;
         while (!glfwWindowShouldClose(glfwWindow))
         {
@@ -905,6 +906,8 @@ Result run(const Settings &settings)
             // the checks see it.
             if (built())
                 ++drawn;
+            if (settings.frames > 0 && drawn > settings.frames / 2)
+                recordSum += window.renderer.info().recordMs;
             result.interfaceVertices = window.gui.lastVertexCount();
             result.chunksDrawn = window.terrain.chunksDrawn();
             result.terrainDraws = window.terrain.drawCalls();
@@ -976,6 +979,7 @@ Result run(const Settings &settings)
                     const double later = glfwGetTime() - halfAt;
                     if (later > 0.0)
                         result.laterFps = (settings.frames - settings.frames / 2) / later;
+                    result.recordMs = recordSum / (settings.frames - settings.frames / 2);
                     break;
                 }
             }

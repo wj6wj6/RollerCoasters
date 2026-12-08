@@ -203,7 +203,9 @@ int main(int argc, char **argv)
                     run.error.empty() ? "" : ", error: ", run.error.c_str());
         expect(run.end == VulkanPreview::End::Closed && run.islandError.empty(),
                "the island was built and went onto the card");
-        expect(run.chunksDrawn > 0 && run.terrainDraws >= run.chunksDrawn,
+        // (neighbouring chunks' ranges of a texture are one draw, ADR 0029:
+        // fewer draws than chunks is fine)
+        expect(run.chunksDrawn > 0 && run.terrainDraws > 0,
                "chunks of it were drawn (VulkanTerrain)");
         // with the sea, once into each of its pictures (the camera circles
         // above the water: the reflection and the scene), as --doctor counts
@@ -249,8 +251,7 @@ int main(int argc, char **argv)
         std::printf("sea floor: %d chunks, %d draws; sea life: %d boxes%s%s\n", run.seaFloorChunks,
                     run.seaFloorDraws, run.seaLifeBoxes, run.seaFloorError.empty() ? "" : ", ",
                     run.seaFloorError.c_str());
-        expect(run.seaFloorError.empty() && run.seaFloorChunks > 0 &&
-                   run.seaFloorDraws >= run.seaFloorChunks,
+        expect(run.seaFloorError.empty() && run.seaFloorChunks > 0 && run.seaFloorDraws > 0,
                "the sea floor was built and drawn into the sea's pictures (VulkanTerrain)");
         expect(run.seaLifeBoxes > 1000, "the sea life's boxes were drawn (VulkanSeaLife)");
         if (checkValidation)

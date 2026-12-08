@@ -965,7 +965,9 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
         {
         }
     }
+    const Clock::time_point recordStart = Clock::now();
     record(image, rgba, work.extraClears, overlays, capture);
+    m_info.recordMs = millisecondsSince(recordStart);
     frame.timed = m_timestamps != VK_NULL_HANDLE;
     frame.extraClears = work.extraClears;
 

@@ -385,47 +385,85 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     dropWorld();
     dropMoving(); // back to an island: the moving things' buffers go too
 
-    // Every chunk's blocks, plants and water, one after another; each
-    // range remembers where its vertices start in the whole.
+    // Every chunk's blocks, then every chunk's plants, water and glass
+    // (ADR 0029). Within each, texture by texture, and for a texture the
+    // chunks in their order: a texture's faces of chunks that follow each
+    // other follow each other in the buffer too, so gather() joins them into
+    // one draw when both are in view. Each range remembers where its
+    // vertices start in the whole.
     std::vector<BlockMesh::PackedVertex> vertices;
+    std::vector<Chunk> all(chunks.size());
     int longest = 0; // the most vertices one draw takes: the index buffer's length
-    for (const LandWorld::PackedChunk &packed : chunks)
+    struct Piece
     {
-        Chunk chunk;
-        for (int k = 0; k < 3; ++k)
+        unsigned int texture;
+        size_t chunk;
+        const BlockMesh::Mesh *mesh;
+        const BlockMesh::Range *range;
+    };
+    std::vector<Piece> pieces;
+    for (int pass = 0; pass < 4; ++pass)
+    {
+        pieces.clear();
+        for (size_t c = 0; c < chunks.size(); ++c)
         {
-            chunk.lo[k] = packed.lo[k];
-            chunk.hi[k] = packed.hi[k];
-        }
-        for (int pass = 0; pass < 4; ++pass)
-        {
+            const LandWorld::PackedChunk &packed = chunks[c];
             const BlockMesh::Mesh &mesh = pass == 0   ? packed.solid
                                           : pass == 1 ? packed.plant
                                           : pass == 2 ? packed.water
                                                       : packed.glass;
+            for (const BlockMesh::Range &range : mesh.ranges)
+                if (range.count >= 4) // else not one whole quad: nothing to draw
+                    pieces.push_back({range.texture, c, &mesh, &range});
+        }
+        // by texture; within one, in the chunks' order (stable)
+        std::stable_sort(pieces.begin(), pieces.end(),
+                         [](const Piece &a, const Piece &b) { return a.texture < b.texture; });
+        int run = 0; // this texture's vertices so far: what a joined draw may take
+        for (size_t i = 0; i < pieces.size(); ++i)
+        {
+            const Piece &piece = pieces[i];
+            Chunk &chunk = all[piece.chunk];
             std::vector<Range> &ranges = pass == 0   ? chunk.solid
                                          : pass == 1 ? chunk.plant
                                          : pass == 2 ? chunk.water
                                                      : chunk.glass;
-            const int base = static_cast<int>(vertices.size());
-            vertices.insert(vertices.end(), mesh.memory.begin(), mesh.memory.end());
-            for (const BlockMesh::Range &range : mesh.ranges)
-            {
-                if (range.count < 4)
-                    continue; // not one whole quad: nothing to draw
-                ranges.push_back({range.texture, base + range.first, range.count, range.material});
-                longest = (std::max)(longest, range.count);
-            }
+            const BlockMesh::Range &range = *piece.range;
+            ranges.push_back(
+                {range.texture, static_cast<int>(vertices.size()), range.count, range.material});
+            m_placed[pass].push_back({ranges.back(), static_cast<int>(piece.chunk)});
+            const auto from = piece.mesh->memory.begin() + range.first;
+            vertices.insert(vertices.end(), from, from + range.count);
+            run = i > 0 && pieces[i - 1].texture == piece.texture ? run + range.count : range.count;
+            longest = (std::max)(longest, run);
+        }
+    }
+    std::vector<int> slot(chunks.size(), -1); // where each chunk went in m_chunks
+    for (size_t c = 0; c < chunks.size(); ++c)
+    {
+        Chunk &chunk = all[c];
+        for (int k = 0; k < 3; ++k)
+        {
+            chunk.lo[k] = chunks[c].lo[k];
+            chunk.hi[k] = chunks[c].hi[k];
         }
         m_hasWater = m_hasWater || !chunk.water.empty();
         m_hasGlass = m_hasGlass || !chunk.glass.empty();
         if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty() ||
             !chunk.glass.empty())
+        {
+            slot[c] = static_cast<int>(m_chunks.size());
             m_chunks.push_back(std::move(chunk));
+        }
     }
+    for (std::vector<Placed> &placed : m_placed)
+        for (Placed &piece : placed)
+            piece.chunk = slot[static_cast<size_t>(piece.chunk)]; // (a chunk with a range is kept)
     if (vertices.empty() || longest < 4)
     {
         m_chunks.clear();
+        for (std::vector<Placed> &placed : m_placed)
+            placed.clear();
         m_hasWater = m_hasGlass = false;
         return true; // nothing to draw (and a buffer cannot be 0 bytes)
     }
@@ -451,6 +489,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
         dropWorld();
         return false;
     }
+    m_indexQuads = longest / 4;
     return true;
 }
 
@@ -469,6 +508,8 @@ void VulkanTerrain::dropWorld()
     m_indexQuads = 0;
     m_vertexBytes = 0;
     m_chunks.clear();
+    for (std::vector<Placed> &placed : m_placed)
+        placed.clear();
     m_hasWater = m_hasGlass = false;
     for (bool &recorded : m_recorded)
         recorded = false; // (nothing for seeThrough() until record() again)
@@ -502,6 +543,14 @@ void VulkanTerrain::setMoving(const LandWorld::PackedChunk &chunk)
             moving.solid.push_back({range.texture, range.first, range.count, range.material});
             longest = (std::max)(longest, range.count);
         }
+    for (std::vector<Placed> &placed : m_placed)
+        placed.clear();
+    for (const Range &range : moving.solid)
+        m_placed[0].push_back({range, 0});
+    std::sort(m_placed[0].begin(), m_placed[0].end(), [](const Placed &a, const Placed &b) {
+        return a.range.texture != b.range.texture ? a.range.texture < b.range.texture
+                                                  : a.range.first < b.range.first;
+    });
     if (!moving.solid.empty())
         m_chunks.push_back(std::move(moving));
     m_movingVertices = chunk.solid.memory;
@@ -701,9 +750,7 @@ bool VulkanTerrain::gatherSeeThrough(const float glClip[16], bool withWater)
                 m_draws.push_back({range.texture, range.first, range.count, range.material});
         }
     // sorted by texture as drawChunks' (BlockMesh::Arena::draw's order)
-    std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
-        return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
-    });
+    joinDraws();
     return !m_draws.empty();
 }
 
@@ -770,15 +817,9 @@ int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[
 {
     if (m_vertexBuffer == VK_NULL_HANDLE || !m_hasWater)
         return 0;
-    const Frustum view(glClip);
+    see(glClip);
     m_draws.clear();
-    for (const Chunk &chunk : m_chunks)
-        if (!chunk.water.empty() && view.sees(chunk.lo, chunk.hi))
-            for (const Range &range : chunk.water)
-                m_draws.push_back({range.texture, range.first, range.count, range.material});
-    std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
-        return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
-    });
+    gather(kWater);
     if (m_draws.empty())
         return 0;
     const VkDeviceSize offset = 0;
@@ -816,29 +857,75 @@ bool VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipel
     return true;
 }
 
+// A draw that starts where `last` ends, with the same texture and
+// material, is joined to it (upload() lays the chunks' faces out so that
+// neighbours' are), as far as the index buffer reaches: the same triangles
+// in the same order, in fewer draws.
+bool VulkanTerrain::extend(Draw &last, const Draw &next) const
+{
+    if (last.texture != next.texture || last.material != next.material ||
+        last.first + last.count != next.first || last.count + next.count > m_indexQuads * 4)
+        return false;
+    last.count += next.count;
+    return true;
+}
+
+// m_draws sorted by texture, then by first vertex: chunk order within a
+// texture, as BlockMesh::Arena::draw sorts them, so each texture is bound
+// once. std::sort with that tie break gives stable_sort's order without
+// its scratch memory. Then joined (extend).
+void VulkanTerrain::joinDraws()
+{
+    std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
+        return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
+    });
+    size_t kept = 0;
+    for (const Draw &draw : m_draws)
+        if (kept == 0 || !extend(m_draws[kept - 1], draw))
+            m_draws[kept++] = draw;
+    m_draws.resize(kept);
+}
+
+int VulkanTerrain::see(const float glClip[16])
+{
+    const Frustum view(glClip);
+    m_seen.resize(m_chunks.size());
+    int seen = 0;
+    for (size_t c = 0; c < m_chunks.size(); ++c)
+    {
+        m_seen[c] = view.sees(m_chunks[c].lo, m_chunks[c].hi) ? 1 : 0;
+        seen += m_seen[c] ? 1 : 0;
+    }
+    return seen;
+}
+
+// m_placed[kind] is in buffer order, which is joinDraws()' order (by
+// texture, then first vertex), so the seen chunks' ranges come out sorted
+// and are joined as they come, with no sort: a frame has some 15,000 of
+// them over its passes, and sorting them took about half its recording.
+void VulkanTerrain::gather(int kind)
+{
+    for (const Placed &placed : m_placed[kind])
+    {
+        if (!m_seen[static_cast<size_t>(placed.chunk)])
+            continue;
+        const Range &range = placed.range;
+        const Draw draw{range.texture, range.first, range.count, range.material};
+        if (m_draws.empty() || !extend(m_draws.back(), draw))
+            m_draws.push_back(draw);
+    }
+}
+
 void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
 {
     // The chunks in view (LandWorld::draw's test), the blocks and then the
-    // plants, as OpenGL draws them. Within each, the draws sorted by
-    // texture, then by first vertex: chunk order within a texture (the
-    // chunks lie in the buffer in their order), as BlockMesh::Arena::draw
-    // sorts them, so each texture is bound once. std::sort with that tie
-    // break gives stable_sort's order without its scratch memory.
-    const Frustum view(glClip);
-    m_visible.clear();
-    for (const Chunk &chunk : m_chunks)
-        if (view.sees(chunk.lo, chunk.hi))
-            m_visible.push_back(&chunk);
-    m_chunksDrawn = static_cast<int>(m_visible.size());
-    for (int pass = 0; pass < 2; ++pass)
+    // plants, as OpenGL draws them. Within each, the draws in joinDraws()'
+    // order (gather).
+    m_chunksDrawn = see(glClip);
+    for (int kind : {kSolid, kPlant})
     {
         m_draws.clear();
-        for (const Chunk *chunk : m_visible)
-            for (const Range &range : pass == 0 ? chunk->solid : chunk->plant)
-                m_draws.push_back({range.texture, range.first, range.count, range.material});
-        std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
-            return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
-        });
+        gather(kind);
         unsigned int bound = ~0u;
         float pushed = -1.0f;
         for (const Draw &draw : m_draws)
@@ -864,8 +951,7 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
 }
 
 // The blocks (not the plants, as OpenGL's shadow pass) of the chunks the
-// light sees, sorted by texture as record() sorts them: the leaves' holes
-// need their texture.
+// light sees, in record()'s order: the leaves' holes need their texture.
 int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
                                 const VulkanSun::ShadowPass &pass)
 {
@@ -880,15 +966,9 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     const VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
     vkCmdBindIndexBuffer(commands, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-    const Frustum light(pass.glClip);
+    see(pass.glClip);
     m_draws.clear();
-    for (const Chunk &chunk : m_chunks)
-        if (light.sees(chunk.lo, chunk.hi))
-            for (const Range &range : chunk.solid)
-                m_draws.push_back({range.texture, range.first, range.count, range.material});
-    std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
-        return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
-    });
+    gather(kSolid);
     int draws = 0;
     unsigned int bound = ~0u;
     for (const Draw &draw : m_draws)

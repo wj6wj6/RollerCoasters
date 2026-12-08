@@ -204,6 +204,15 @@ static AppControl::Check wavesCheck(VulkanPreview::Settings settings, int &error
     return {"vulkan waves", true, detail};
 }
 
+// The processor's time recording a frame's commands (every pass's draw
+// calls), as the island line shows it.
+static std::string recordedIn(double ms)
+{
+    char text[64];
+    std::snprintf(text, sizeof(text), "a frame's commands recorded in %.2f ms", ms);
+    return text;
+}
+
 // --renderer vulkan --doctor: the cards Vulkan offers, then the preview
 // window for a few frames (one resize) with what it found as checks.
 static int vulkanDoctor(std::vector<AppControl::Check> checks)
@@ -232,7 +241,8 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
             checks.push_back({"vulkan island", run.chunksDrawn > 0,
                               run.chunksDrawn > 0
                                   ? std::to_string(run.chunksDrawn) + " chunks in " +
-                                        std::to_string(run.terrainDraws) + " draw calls"
+                                        std::to_string(run.terrainDraws) + " draw calls; " +
+                                        recordedIn(run.recordMs)
                               : run.islandError.empty() ? "no chunk of it in view"
                                                         : run.islandError});
         if (drew)

@@ -23,7 +23,9 @@
                                      flight, like the interface's vertices
                     many draws       one vkCmdDrawIndexed per texture range
                                      of each chunk in view, sorted by
-                                     texture so each texture is bound once
+                                     texture so each texture is bound once;
+                                     ranges that follow on in the buffer
+                                     joined into one (ADR 0029)
                     mip levels       PixelArt::mipmaps, the same levels
                                      OpenGL is given, copied level by level
 
@@ -198,6 +200,13 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // false, with nothing bound, when there are none.
     bool begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
                VkExtent2D extent);
+    // Sorts m_draws by texture and joins those that follow on in the buffer.
+    void joinDraws();
+    // Marks the chunks `glClip` sees (m_seen); returns how many.
+    int see(const float glClip[16]);
+    // Adds the seen chunks' ranges of one kind (kSolid ...) to m_draws,
+    // sorted and joined as joinDraws() would.
+    void gather(int kind);
     // The chunks `glClip` sees, the blocks and then the plants.
     void drawChunks(VkCommandBuffer commands, const float glClip[16]);
     // The see-through draws `glClip` sees (the glass, and with `withWater`
@@ -253,12 +262,28 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         float lo[3], hi[3];
         std::vector<Range> solid, plant, water, glass;
     };
+    // A range in the buffer's order, with the chunk (m_chunks) it is of.
+    struct Placed
+    {
+        Range range;
+        int chunk;
+    };
+    enum Kind
+    {
+        kSolid = 0,
+        kPlant = 1,
+        kWater = 2,
+        kGlass = 3
+    };
     struct Draw
     {
         unsigned int texture;
         int first, count;
         float material;
     };
+    // Joins `next` to `last` if it follows on in the buffer (same texture
+    // and material, within the index buffer's reach).
+    bool extend(Draw &last, const Draw &next) const;
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -300,14 +325,17 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkBuffer m_indexBuffer = VK_NULL_HANDLE; // 0 1 2 0 2 3, 4 5 6 4 6 7, ...
     VkDeviceMemory m_indexMemory = VK_NULL_HANDLE;
     size_t m_vertexBytes = 0;
-    int m_indexQuads = 0; // quads the index buffer reaches (setMoving's)
+    int m_indexQuads = 0; // quads the index buffer reaches: a draw, joined or not, takes no more
     std::vector<Chunk> m_chunks;
     bool m_hasWater = false; // some chunk has water's faces
     bool m_hasGlass = false; // ... glass's (step 9c)
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};
-    std::vector<const Chunk *> m_visible; // kept between frames, so their memory is too
+    // Each kind's ranges in the buffer's order: by texture, then chunk
+    // (upload(); setMoving() sorts its few).
+    std::vector<Placed> m_placed[4];
+    std::vector<char> m_seen; // per chunk: in the pass's view; kept between passes, as its memory
     std::vector<Draw> m_draws;
     int m_chunksDrawn = 0;
     int m_drawCalls = 0;
