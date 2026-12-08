@@ -1001,6 +1001,8 @@ vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
 // Each tap is a hardware 2x2 comparison, and IGN rotation removes stepped PCF
 // bands while slope-scaled normal offset reduces both acne and peter-panning.
 // edge: how near the edge of the map p lies (0.5 at it), 1 past its far plane.
+// From the edge on shadowAt uses none of the map (the fine map hands over to
+// the coarse one, the coarse one has faded to lit), so no tap is read there.
 float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, vec4 settings, int taps,
                out float edge)
 {
@@ -1013,22 +1015,28 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, vec4 setting
         edge = 1.0;
         return 1.0;
     }
+    if (edge >= 0.5)
+        return 1.0;
     c.z -= settings.y;
     // (gl_FragCoord counted from the bottom row, as in OpenGL, so the dither
     // matches AdvancedLighting's pixel for pixel; the sea's pictures have
     // OpenGL's rows already)
     float rows = sun.blockLight.w;
     vec2 pixel = vec2(gl_FragCoord.x, rows > 0.0 ? rows - gl_FragCoord.y : gl_FragCoord.y);
+    // The spiral's direction turns by the golden angle (2.39996) a tap, so
+    // the pixel's own angle is the only cos and sin.
     float rot = skyIgn(pixel) * 6.2831853;
+    vec2 dir = vec2(cos(rot), sin(rot));
+    const mat2 kGolden = mat2(-0.7373667, 0.6754927, -0.6754927, -0.7373667);
+    float spread = 1.85 * settings.z / sqrt(float(taps));
     float lit = 0.0;
     for (int i = 0; i < 12; ++i)
     {
         if (i >= taps)
             break;
-        float a = float(i) * 2.39996 + rot;
-        float r = sqrt((float(i) + 0.5) / float(taps)) * 1.85;
-        vec2 o = vec2(cos(a), sin(a)) * (r * settings.z);
+        vec2 o = dir * (sqrt(float(i) + 0.5) * spread);
         lit += texture(map, vec3(c.xy + o, c.z));
+        dir = kGolden * dir;
     }
     return lit / float(taps);
 }

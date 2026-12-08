@@ -155,6 +155,9 @@ varying float vMaterial;
 // Percentage closer filtering over a per-pixel rotated 12-tap Vogel spiral.
 // Each tap is a hardware 2x2 comparison, and IGN rotation removes stepped PCF
 // bands while slope-scaled normal offset reduces both acne and peter-panning.
+// edge: how near the edge of the map p lies (0.5 at it), 1 past its far plane.
+// From the edge on shadowAt uses none of the map (the fine map hands over to
+// the coarse one, the coarse one has faded to lit), so no tap is read there.
 float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset, float bias,
                float texel, int taps, out float edge)
 {
@@ -166,16 +169,22 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset
         edge = 1.0;
         return 1.0;
     }
+    if (edge >= 0.5)
+        return 1.0;
     c.z -= bias;
+    // The spiral's direction turns by the golden angle (2.39996) a tap, so
+    // the pixel's own angle is the only cos and sin.
     float rot = skyIgn(gl_FragCoord.xy) * 6.2831853;
+    vec2 dir = vec2(cos(rot), sin(rot));
+    const mat2 kGolden = mat2(-0.7373667, 0.6754927, -0.6754927, -0.7373667);
+    float spread = 1.85 * texel / sqrt(float(taps));
     float lit = 0.0;
     for (int i = 0; i < 12; ++i) {
         if (i >= taps)
             break;
-        float a = float(i) * 2.39996 + rot;
-        float r = sqrt((float(i) + 0.5) / float(taps)) * 1.85;
-        vec2 o = vec2(cos(a), sin(a)) * (r * texel);
+        vec2 o = dir * (sqrt(float(i) + 0.5) * spread);
         lit += shadow2D(map, vec3(c.xy + o, c.z)).r;
+        dir = kGolden * dir;
     }
     return lit / float(taps);
 }
