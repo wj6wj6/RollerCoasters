@@ -152,28 +152,6 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
                         hess);
 }
 
-// Wave i's k-th number (k 1 to 5), 0 to 1: fract(i * a + k * 0.618), the
-// step a irrational and different for each k (the fractional parts of the
-// square roots of 2, 3, 5, 7 and 11), so the numbers spread evenly over the
-// twenty waves and no two of a wave's numbers keep step. (not
-// fract(sin(x) * 43758.5): each wave's frequency builds on the last, so its
-// numbers must come out the same to the last bit on every driver, and that
-// carries the last bits of x and of sin(x) up 43758 times: where one driver
-// fused i * 12.9898 + s * 78.233 into one fma and another did not, the
-// shorter waves could soon run out of step. Nor Dave Hoskins' hash, as
-// opticsHash12: its products reach 10^4 before the last fract(), and with
-// it Mesa's OpenGL and Vulkan drew 3 in 100 pixels of the sea differently.
-// Here a last bit stays a last bit.)
-float waveHash(float i, float k)
-{
-    float a = k < 1.5   ? 0.4142136
-              : k < 2.5 ? 0.7320508
-              : k < 3.5 ? 0.2360680
-              : k < 4.5 ? 0.6457513
-                        : 0.3166248;
-    return fract(i * a + k * 0.6180340);
-}
-
 // The shorter waves on the open sea, on top of the swells: twenty of them,
 // each about 1.2 times shorter than the last (with a little jitter, so no
 // two line up), sharp-crested, each pushing the shorter ones along. The
@@ -183,7 +161,7 @@ float waveHash(float i, float k)
 // drifting groups, and a slow warp bends the crests, so the sea has
 // rougher and calmer patches and never repeats (twelve waves of one
 // steady ratio, spread evenly round the compass, tiled into a lattice).
-// About two in five run back against the rest (see oceanDetailWay()).
+// About two in five run back against the rest (see kDetailWave).
 // Their slope falls off about x0.89 per wave: strong into the finest
 // ripples, the surface shattered the sun into white flecks.
 // dist fades the finest ones out far away (they would shimmer); waves
@@ -199,55 +177,88 @@ vec2 oceanDetailWarp(vec2 p, float t)
                     cos(p.x * 0.021 - t * 0.019) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.014) * 2.4);
 }
 
-// Heading of wave i. (golden-ratio steps with a little jitter: random
-// headings bunched up and drew the caustics into parallel streaks) Even the
-// longest spread up to about 75 degrees either side of the wind, the
-// shortest about 145: with the longest within 40 of it, the five or six
-// long waves the caustics deeper down come from fell into two bunches about
-// 65 degrees apart, one of them along the x axis, and drew a grid of
-// rounded squares on the sand.
-vec2 oceanDetailDir(float fi)
-{
-    float side = fract(fi * 0.6180339 + 0.13) * 0.8 + waveHash(fi, 1.0) * 0.2;
-    float angle = 0.4 + (1.1 + 1.0 * fi / 19.0) * (side * 2.0 - 1.0) * 1.2;
-    return vec2(cos(angle), sin(angle));
-}
-
-// The wave set's numbers, shared by oceanDetailSlope() and
-// oceanDetailSlope3() so the surface and the caustics stay the same waves.
-const float kDetailFreq0 = 0.72; // the longest wave's frequency
-const float kDetailAmp0 = 0.13;  // and its slope
-const float kDetailAmpStep = 0.89;
+// The twenty waves, worked out once from the rules below and written down
+// here: kDetailWave is each wave's heading (x, z), frequency and speed
+// (negative: it runs back against the wind), kDetailPhase its phase, its
+// groups' two phases and its slope. (every pixel of the sea and of the sea
+// bed worked them all out again for every wave, two or three times a
+// pixel, and that was half the caustics' cost; SeaParityCheck works them
+// out again from these rules and checks the numbers here.)
+// * Wave i's k-th number (k 1 to 5), 0 to 1: fract(i * a + k * 0.618), the
+//   step a irrational and different for each k (the fractional parts of the
+//   square roots of 2, 3, 5, 7 and 11), so the numbers spread evenly over
+//   the twenty waves and no two of a wave's numbers keep step. (not
+//   fract(sin(x) * 43758.5): each wave's frequency builds on the last, and
+//   with sin() a driver that fused one multiply-add and another that did
+//   not ran the shorter waves out of step; nor Dave Hoskins' hash, with
+//   which Mesa's OpenGL and Vulkan drew 3 in 100 pixels of the sea
+//   differently. Written down here, they are the same on every driver.)
+// * Heading: 0.4 + (1.1 + i / 19) * (side * 2 - 1) * 1.2 radians, side =
+//   fract(i * 0.6180339 + 0.13) * 0.8 + number 1 * 0.2. (golden-ratio steps
+//   with a little jitter: random headings bunched up and drew the caustics
+//   into parallel streaks) Even the longest spread up to about 75 degrees
+//   either side of the wind, the shortest about 145: with the longest
+//   within 40 of it, the five or six long waves the caustics deeper down
+//   come from fell into two bunches about 65 degrees apart, one of them
+//   along the x axis, and drew a grid of rounded squares on the sand.
+// * Frequency: 0.72 for the longest, each next one 1.2 * (1 + 0.12 *
+//   (number 5 - 0.5)) times the last: about 1.2 times, with a little jitter.
+//   Slope: 0.13 for the longest, each next one 0.89 times the last.
+// * Speed: sqrt(9.8 * frequency) * 0.58 + 0.30 * frequency.
+// * Which way it runs: back against the wind where bit i of 247352 is set,
+//   waves 3-5, 9, 10 and 14-17 (a still frame looks the same either way),
+//   chosen so that any six neighbours, the few that draw the caustics at
+//   one depth, run off in directions that all but cancel (their mean
+//   velocity under a quarter of their speed). With all of them running
+//   within 65 degrees of the wind the caustic net slid downwind as one
+//   sheet, like a texture scrolled across the sand; with two in five picked
+//   by the golden ratio running back, the ones that did mostly ran across
+//   the wind, and the net still slid the same way. Now it re-forms in
+//   place, its lines parting and joining, as under a choppy sea.
+// * Phase: number 2 * 6.2831853; the groups' phases: numbers 3 and 4 * 6.28.
 const float kDetailPush = 0.55; // how far each wave pushes the shorter ones
-
-float oceanDetailSpeed(float freq)
-{
-    return sqrt(9.8 * freq) * 0.58 + 0.30 * freq;
-}
-
-// Which way wave i runs: 1 with the wind, -1 back against it (a still
-// frame looks the same either way). Bit i of 247352 set runs back: waves
-// 3-5, 9, 10 and 14-17, chosen so that any six neighbours, the few that
-// draw the caustics at one depth, run off in directions that all but
-// cancel (their mean velocity under a quarter of their speed). With all of
-// them running within 65 degrees of the wind the caustic net slid downwind
-// as one sheet, like a texture scrolled across the sand; with two in five
-// picked by the golden ratio running back, the ones that did mostly ran
-// across the wind, and the net still slid the same way. Now it re-forms in
-// place, its lines parting and joining, as under a choppy sea.
-float oceanDetailWay(float fi)
-{
-    // (247352.5: 247352 is a multiple of 8, so for the first four waves the
-    // quotient was a whole number, right on floor()'s step, and a GPU's
-    // exp2 or division one bit low ran the wave the other way)
-    return mod(floor(247352.5 / exp2(fi)), 2.0) > 0.5 ? -1.0 : 1.0;
-}
-
-// The next, shorter wave's frequency: about 1.2 times, with a little jitter.
-float oceanDetailNextFreq(float freq, float fi)
-{
-    return freq * 1.2 * (1.0 + 0.12 * (waveHash(fi, 5.0) - 0.5));
-}
+const vec4 kDetailWave[20] = vec4[20](
+    vec4(0.94951248, -0.31372926, 0.72000003, 1.7566617),
+    vec4(0.77116841, 0.63663119, 0.82150888, 1.8921393),
+    vec4(0.99825448, 0.059058819, 0.97478479, 2.0850849),
+    vec4(-0.21447788, 0.97672886, 1.2011029, -2.3502305),
+    vec4(0.87010163, 0.49287239, 1.3617702, -2.5273457),
+    vec4(0.97830993, -0.20714661, 1.6060177, -2.7828031),
+    vec4(0.49777469, 0.86730641, 1.9672985, 3.1368799),
+    vec4(0.95853728, 0.28496706, 2.4995477, 3.6204581),
+    vec4(0.86377126, -0.50388414, 2.9298255, 3.9868109),
+    vec4(0.64887971, 0.76089102, 3.5677547, -4.4998875),
+    vec4(0.99994087, 0.01087516, 4.5072522, -5.2069325),
+    vec4(0.052291092, 0.99863189, 5.250607, 5.7356844),
+    vec4(0.80924916, 0.58746558, 6.3559551, 6.4843192),
+    vec4(0.38524556, -0.92281407, 7.9837923, 7.5254717),
+    vec4(0.24521507, 0.96946871, 9.2428856, -8.2929382),
+    vec4(0.94292825, 0.33299592, 11.121965, -9.3918362),
+    vec4(-0.061737157, -0.99809241, 13.890157, -10.934023),
+    vec4(0.47489691, 0.88004142, 15.980457, -12.05245),
+    vec4(0.55421263, -0.83237511, 19.113937, 13.672274),
+    vec4(-0.31428114, 0.94932997, 23.733316, 15.965451));
+const vec4 kDetailPhase[20] = vec4[20](
+    vec4(1.4832591, 5.3637609, 2.9650142, 0.13),
+    vec4(6.08287, 0.56626701, 0.74033201, 0.11569999),
+    vec4(4.3992953, 2.0487742, 4.79565, 0.10297299),
+    vec4(2.7157197, 3.5312812, 2.5709691, 0.091645963),
+    vec4(1.0321474, 5.0137887, 0.34628832, 0.081564903),
+    vec4(5.6317592, 0.21629544, 4.4016047, 0.072592765),
+    vec4(3.948179, 1.6988026, 2.176924, 0.064607561),
+    vec4(2.264605, 3.1813097, 6.2322402, 0.057500727),
+    vec4(0.5810312, 4.6638169, 4.0075593, 0.051175646),
+    vec4(5.1806426, 6.1463242, 1.7828758, 0.045546323),
+    vec4(3.4970689, 1.3488295, 5.8381982, 0.040536229),
+    vec4(1.8134949, 2.8313382, 3.6135144, 0.036077242),
+    vec4(0.129915, 4.3138437, 1.3888305, 0.032108746),
+    vec4(4.7295265, 5.7963524, 5.4441528, 0.028576784),
+    vec4(3.0459526, 0.99885792, 3.2194631, 0.025433337),
+    vec4(1.3623787, 2.4813666, 0.99478537, 0.02263567),
+    vec4(5.9619904, 3.9638722, 5.050108, 0.020145746),
+    vec4(4.2784162, 5.4463811, 2.825418, 0.017929714),
+    vec4(2.5948424, 0.64888632, 0.60074013, 0.015957445),
+    vec4(0.91126853, 2.1313949, 4.6560626, 0.014202125));
 
 // How high wave i runs at p: 0.35 in its calm stretches, 1.35 in its groups.
 float oceanDetailGroup(vec2 p, vec2 dir, vec2 phase, float t)
@@ -261,73 +272,67 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
 {
     vec2 q = oceanDetailWarp(p, t);
     vec2 g = vec2(0.0);
-    float freq = kDetailFreq0;
-    float amp = kDetailAmp0;
     for (int i = 0; i < 20; ++i) {
-        float fi = float(i);
+        vec2 dir = kDetailWave[i].xy;
+        float freq = kDetailWave[i].z;
         float len = 6.2831853 / freq;
         float lod = (1.0 - smoothstep(35.0, 180.0, dist * freq * 0.14)) *
                     clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
         if (lod <= 0.001)
             break;
-        vec2 dir = oceanDetailDir(fi);
-        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
-        float x = dot(dir, q) * freq - t * speed + waveHash(fi, 2.0) * 6.2831853;
+        float x = dot(dir, q) * freq - t * kDetailWave[i].w + kDetailPhase[i].x;
         float slope1d = exp(sin(x) - 1.0) * cos(x);
         // each wave pushes the shorter ones along: sharper chop
         q -= dir * (slope1d * (kDetailPush / freq));
-        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
-        g += dir * (slope1d * amp * lod * oceanDetailGroup(p, dir, phase, t));
-        freq = oceanDetailNextFreq(freq, fi);
-        amp *= kDetailAmpStep;
+        g += dir * (slope1d * kDetailPhase[i].w * lod * oceanDetailGroup(p, dir, kDetailPhase[i].yz, t));
     }
     return g;
 }
 
-// The same waves (close by, dist 0) at p and a little way e along x and z,
-// for the caustics' curvature: one pass over the waves for all three
-// points, each wave's heading, speed and phase worked out once.
-void oceanDetailSlope3(vec2 p, float t, float shortest, float e, out vec2 g0, out vec2 gx,
-                       out vec2 gz)
+// The same waves (close by, dist 0) at p, with how their slope changes
+// along x and z there, for the caustics' curvature: one pass over the
+// waves, the change carried along with each wave's push on the shorter
+// ones (dq: how the pushed point moves as p moves). gdx is the slope's x
+// part's change along x and z, gdz its z part's. (worked out at p and at
+// two points e beside it the waves were summed three times, and far from
+// the origin, at x ~ 10^5, e was hardly more than a float's last bit)
+void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 g, out vec2 gdx,
+                            out vec2 gdz)
 {
-    vec2 px = p + vec2(e, 0.0);
-    vec2 pz = p + vec2(0.0, e);
-    vec2 q0 = oceanDetailWarp(p, t);
-    vec2 qx = oceanDetailWarp(px, t);
-    vec2 qz = oceanDetailWarp(pz, t);
-    g0 = vec2(0.0);
-    gx = vec2(0.0);
-    gz = vec2(0.0);
-    float freq = kDetailFreq0;
-    float amp = kDetailAmp0;
+    // the warp's change (see oceanDetailWarp)
+    float wa = p.y * 0.023 + t * 0.021;
+    float wc = (p.x - p.y) * 0.017 - t * 0.016;
+    float wb = p.x * 0.021 - t * 0.019;
+    float wd = (p.x + p.y) * 0.019 + t * 0.014;
+    vec2 q = p + vec2(sin(wa) * 3.3 + cos(wc) * 2.4, cos(wb) * 3.3 + sin(wd) * 2.4);
+    vec2 qdx = vec2(1.0 - sin(wc) * 0.0408, cos(wa) * 0.0759 + sin(wc) * 0.0408);
+    vec2 qdz = vec2(cos(wd) * 0.0456 - sin(wb) * 0.0693, 1.0 + cos(wd) * 0.0456);
+    g = vec2(0.0);
+    gdx = vec2(0.0);
+    gdz = vec2(0.0);
     for (int i = 0; i < 20; ++i) {
-        float fi = float(i);
+        vec2 dir = kDetailWave[i].xy;
+        float freq = kDetailWave[i].z;
         float len = 6.2831853 / freq;
         float lod = clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
         if (lod <= 0.001)
             break;
-        vec2 dir = oceanDetailDir(fi);
-        float speed = oceanDetailSpeed(freq) * oceanDetailWay(fi);
-        float ph = waveHash(fi, 2.0) * 6.2831853 - t * speed;
-        float x0 = dot(dir, q0) * freq + ph;
-        float xx = dot(dir, qx) * freq + ph;
-        float xz = dot(dir, qz) * freq + ph;
-        float s0 = exp(sin(x0) - 1.0) * cos(x0);
-        float sx = exp(sin(xx) - 1.0) * cos(xx);
-        float sz = exp(sin(xz) - 1.0) * cos(xz);
+        float x = dot(dir, q) * freq + kDetailPhase[i].x - t * kDetailWave[i].w;
+        float sx = sin(x);
+        float cx = cos(x);
+        float ex = exp(sx - 1.0);
+        float s1 = ex * cx;
+        // the slope's change along x and z: d(e^(sin x - 1) cos x)/dx times x's
+        vec2 ds = ex * (cx * cx - sx) * freq * (dir.x * qdx + dir.y * qdz);
         float push = kDetailPush / freq;
-        q0 -= dir * (s0 * push);
-        qx -= dir * (sx * push);
-        qz -= dir * (sz * push);
-        // (the groups are a few hundred units long: the same at all three
-        // points, e apart)
-        vec2 phase = vec2(waveHash(fi, 3.0), waveHash(fi, 4.0)) * 6.28;
-        vec2 a = dir * (amp * lod * oceanDetailGroup(p, dir, phase, t));
-        g0 += a * s0;
-        gx += a * sx;
-        gz += a * sz;
-        freq = oceanDetailNextFreq(freq, fi);
-        amp *= kDetailAmpStep;
+        q -= dir * (s1 * push);
+        qdx -= ds * (dir.x * push);
+        qdz -= ds * (dir.y * push);
+        // (the groups are a few hundred units long: taken as even here)
+        vec2 a = dir * (kDetailPhase[i].w * lod * oceanDetailGroup(p, dir, kDetailPhase[i].yz, t));
+        g += a * s1;
+        gdx += ds * a.x;
+        gdz += ds * a.y;
     }
 }
 
@@ -440,10 +445,9 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // not where their light lands: winding threads round dented cells,
     // instead of bright lines round rounded ones)
     vec2 src = s - lever * (oceanDetailSlope(s, t, 0.0, shortest) + swellGrad * 0.12);
-    const float e = 0.02;
-    vec2 g0, gx, gz;
-    oceanDetailSlope3(src, t, shortest, e, g0, gx, gz);
-    vec3 h = vec3(gx.x - g0.x, gz.y - g0.y, 0.5 * (gx.y - g0.y + gz.x - g0.x)) / e +
+    vec2 g0, gdx, gdz;
+    oceanDetailSlopeChange(src, t, shortest, g0, gdx, gdz);
+    vec3 h = vec3(gdx.x, gdz.y, 0.5 * (gdx.y + gdz.x)) +
              swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
 
     // (the sun's size: small enough that a band that comes to a focus is
