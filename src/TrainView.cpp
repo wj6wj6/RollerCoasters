@@ -26,6 +26,7 @@
 
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "VulkanGame.h"
 #include "Utilities/3DUtils.h"
 #include "TrackRenderer.H"
 #include "CallBacks.H"
@@ -221,7 +222,8 @@ void TrainView::resize(int width, int height)
 
 void TrainView::make_current()
 {
-    if (m_window)
+    // (a Vulkan window has no OpenGL context to make current)
+    if (m_window && !(tw && tw->vulkan))
         glfwMakeContextCurrent(m_window);
 }
 
@@ -682,9 +684,10 @@ int TrainView::handleInput(const InputEvent &e)
 //========================================================================
 bool TrainView::canEdit() const
 {
-    // the control points are shown with Edit on, and hidden while riding the train
+    // the control points are shown with Edit on, and hidden while riding the
+    // train; Vulkan does not draw them yet (step 10g)
     return tw->settings.edit && tw->settings.camera != CameraView::Train &&
-           tw->settings.camera != CameraView::Chase;
+           tw->settings.camera != CameraView::Chase && !tw->vulkan;
 }
 
 bool TrainView::hasSelection() const
@@ -1459,6 +1462,17 @@ void TrainView::draw()
 {
     // a request made while drawing (a timer, the interface) asks for another frame
     m_needsDraw = false;
+    // A new window (or GL context) needs the touchpad's hook again; the
+    // window proc is wrapped once the window exists (attach()).
+    if (m_hwnd)
+        touchpad.attach(m_hwnd, touchpadAccepts, touchpadMoves, this);
+    // Renderer: Vulkan (step 10f): the same frame without OpenGL
+    if (tw && tw->vulkan)
+    {
+        drawVulkan(*tw->vulkan);
+        finishAutomatedFrame();
+        return;
+    }
     drawFrame();
     // the title and the screens before Play show over the dirt, with no world
     if (tw && (frameShowsScene || !tw->menu.inWorld()))
@@ -1477,11 +1491,6 @@ void TrainView::drawFrame()
         updateCarry();
     // Setup's processor time includes loading the OpenGL functions
     const double setupStart = PerfStats::clock();
-
-    // A new GL context may come with a new window, so (re)attach to the current one.
-    // The window proc is wrapped once the window exists (attach()).
-    if (m_hwnd)
-        touchpad.attach(m_hwnd, touchpadAccepts, touchpadMoves, this);
 
     // A new GL context starts without our textures, shaders and frame
     // buffers; let the track and the lighting rebuild them.
@@ -2100,6 +2109,12 @@ void TrainView::drawStuff(bool doingShadows)
 void TrainView::doPick(int mx, int my)
 //========================================================================
 {
+    // Vulkan draws no control points to pick yet (step 10g)
+    if (tw->vulkan)
+    {
+        selectedCube = -1;
+        return;
+    }
     // since we'll need to do some GL stuff so we make this window as
     // active window
     make_current();

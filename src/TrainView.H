@@ -44,11 +44,14 @@ class CTrack;
 #include "Ui/Gui.h"
 #include "Ui/GuiGl.h"
 #include "TrackRenderer.H"
+#include "TrainModel.h"
 #include "TouchpadGestures.H"
 #include "PerfGpu.h"
 #include "PerfStats.h"
 
 struct GLFWwindow;
+class VulkanGame;
+class VulkanScene;
 
 class TrainView final : public Viewport
 {
@@ -89,6 +92,9 @@ class TrainView final : public Viewport
 
     void draw();      // a frame: the scene, the interface, the command line checks
     void drawFrame(); // the scene
+    // Step 10f of the move to Vulkan (TrainViewVulkan.cpp): the frame drawn
+    // with Vulkan instead, when the window is Vulkan's (TrainWindow::vulkan).
+    void drawVulkan(VulkanGame &game);
 
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
@@ -288,6 +294,15 @@ class TrainView final : public Viewport
     // far they have got instead of the scene (TrainViewEffects.cpp).
     bool worldReady();
     void drawLoadingScreen(float done, const char *stage);
+    // ... its stage, bar and percentage, laid out in m_gui (both renderers)
+    void layOutLoading(float done, const char *stage);
+    // With Vulkan: the track goes onto the card again only when it changed
+    // (vulkanTrackChanged), into the world it was last given to, and the
+    // train's parts are worked out into one list each frame.
+    bool vulkanTrackChanged();
+    std::vector<float> m_vulkanTrackKey;
+    const VulkanScene *m_vulkanScene = nullptr;
+    std::vector<TrainModel::Part> m_vulkanTrain;
     static void redrawSoon(void *view);
     unsigned int m_loadingTexture = 0; // the dirt behind the loading screen
     ui::Gui m_gui;                     // the block-game style interface (Ui/Gui.h)

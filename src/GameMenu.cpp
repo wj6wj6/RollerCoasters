@@ -1074,21 +1074,29 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     gui.text(right(gui, 3).x + 4, right(gui, 3).y + 6,
              tw.keys.keyText(KeyBinds::Action::Fullscreen) + " anywhere", ui::kGrey);
     // Renderer, as a block game's graphics mode: saved at once and drawn
-    // with from the next start; Vulkan is a preview (only the sky) for now.
-    static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan (Preview)"};
+    // with from the next start (step 10f: Vulkan draws the game itself,
+    // without the editing aids for now).
+    static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan"};
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
+    const bool drawing = tw.vulkan != nullptr; // what draws this run
     int renderer = vulkan ? 1 : 0;
     if (gui.cycle(left(gui, 4), "Renderer", kRenderers, renderer))
     {
         tw.setRenderer(renderer == 1 ? AppControl::Renderer::Vulkan : AppControl::Renderer::OpenGL);
-        if (renderer == 1)
-            confirm(tw, "Restart now to draw with Vulkan?", [](TrainWindow &w) {
-                w.restartAsked = true;
-                w.close();
-            });
+        if ((renderer == 1) != drawing)
+            confirm(tw,
+                    renderer == 1 ? "Restart now to draw with Vulkan?"
+                                  : "Restart now to draw with OpenGL?",
+                    [](TrainWindow &w) {
+                        w.restartAsked = true;
+                        w.close();
+                    });
     }
     gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
-             vulkan ? "Next start: preview" : "Draws everything", ui::kGrey);
+             vulkan != drawing ? "Next start"
+             : vulkan          ? "No editing yet"
+                               : "Draws everything",
+             ui::kGrey);
     // as a shader pack's settings: a screen of their own
     if (gui.button(wide(gui, 5), "Materials..."))
         show(tw, Screen::Materials);

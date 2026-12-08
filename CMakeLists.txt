@@ -132,12 +132,14 @@ add_library(RollerCoastersCore STATIC
     src/TrainModel.h src/TrainModel.cpp
     src/TrainViewControl.cpp
     src/TrainViewEffects.cpp
+    src/TrainViewVulkan.cpp
     src/TransformGizmo.h src/TransformGizmo.cpp
     src/Ui/Gui.h src/Ui/Gui.cpp
     src/Ui/GuiGl.h src/Ui/GuiGl.cpp
     src/Ui/PixelFont.h src/Ui/PixelFont.cpp
     src/Ui/UiAtlas.h src/Ui/UiAtlas.cpp
     src/UnderwaterOptics.h
+    src/VulkanGame.h src/VulkanGame.cpp
     src/VulkanGui.h src/VulkanGui.cpp
     src/VulkanPreview.h src/VulkanPreview.cpp
     src/VulkanProbe.h src/VulkanProbe.cpp

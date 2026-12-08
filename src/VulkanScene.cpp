@@ -70,16 +70,43 @@ void VulkanScene::stop()
     m_renderer = nullptr;
 }
 
-void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline)
+void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool adaptive)
 {
     m_track = track;
     m_spline = spline;
     TrackMesh mesh;
-    mesh.update(track, spline);
+    mesh.update(track, spline, adaptive);
     std::string error;
     m_rideStatus.clear();
     if (!m_ride.setTrack(mesh, error))
         m_rideStatus = "No track: " + error;
+    // a new track on the scenery stands on trestles of its own, from the
+    // island's grid kept for it (before the island is done, build() does it)
+    if (m_islandDone && m_setup.keepWorld)
+        standTrack();
+}
+
+// Step 10a: the track's trestles stand on the scenery's grid; none on the
+// flat island, or before the grid is there.
+void VulkanScene::standTrack()
+{
+    std::vector<LandWorld::PackedChunk> trestles(1);
+    std::string error;
+    if (!m_setup.ride || m_setup.flat ||
+        !m_world.supportsPacked(pathEveryUnit(m_track, m_spline), trestles[0]))
+        trestles.clear();
+    if (!m_trestles.upload(trestles, error) && m_islandStatus.empty())
+        m_islandStatus = "No trestles: " + error;
+}
+
+float VulkanScene::islandProgress() const
+{
+    return m_islandDone ? 1.0f : m_world.progress(m_setup.flat);
+}
+
+bool VulkanScene::loadingSave() const
+{
+    return !m_islandDone && m_world.loadingSave(m_setup.flat);
 }
 
 // Step 8c: the sea floor goes with the sea, so it is started (its pictures,
@@ -114,7 +141,7 @@ bool VulkanScene::build(const Frame &frame)
     // (so the window keeps drawing), then copied to the card in one go.
     if (m_setup.island && !m_islandDone)
     {
-        if (m_world.takePacked(false, 0.004f, m_packed))
+        if (m_world.takePacked(m_setup.flat, 0.004f, m_packed))
         {
             std::string error;
             m_islandStatus.clear();
@@ -124,21 +151,18 @@ bool VulkanScene::build(const Frame &frame)
             // step 10a: the track's trestles stand on its grid, so they are
             // worked out before it is let go of (a failure kept after the
             // island's own, if any)
-            std::vector<LandWorld::PackedChunk> trestles(1);
-            if (m_setup.ride &&
-                m_world.supportsPacked(pathEveryUnit(m_track, m_spline), trestles[0]) &&
-                !m_trestles.upload(trestles, error) && m_islandStatus.empty())
-                m_islandStatus = "No trestles: " + error;
+            standTrack();
             // step 10b: what moves keeps what it needs of the island
             m_moving = m_world.moving();
-            m_world.unload(false); // its blocks are on the card now
+            if (!m_setup.keepWorld)
+                m_world.unload(m_setup.flat); // its blocks are on the card now
             m_islandDone = true;
         }
         else
         {
             char text[64];
             std::snprintf(text, sizeof(text), "Building the island %.0f%%",
-                          100.0f * m_world.progress(false));
+                          100.0f * m_world.progress(m_setup.flat));
             m_islandStatus = text;
         }
     }
@@ -184,6 +208,32 @@ const std::string &VulkanScene::buildStatus() const
 // drawn (with Water, Bloom or SSAO on, step 9b).
 LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) const
 {
+    float length =
+        std::sqrt(in.look[0] * in.look[0] + in.look[1] * in.look[1] + in.look[2] * in.look[2]);
+    length = length > 0.0f ? length : 1.0f;
+    if (in.lighting)
+    {
+        // TrainView's frame, with what renderAdvancedFrame() adds: the maps
+        // centred a little ahead of the camera, the water's height and the
+        // camera under it only with the sea (and never from Top), HDR with
+        // the sea's pictures
+        LightingFrame frame = *in.lighting;
+        frame.hasFocus = true;
+        for (int k = 0; k < 3; ++k)
+            frame.focus[k] = in.eye[k] + in.look[k] / length * kShadowReach * 0.55f;
+        frame.hdr = m_post;
+        if (sea && m_post)
+        {
+            frame.waterLevel = OceanWorld::waterLevel();
+            frame.cameraUnderwater = !frame.orthographic && in.eye[1] < frame.waterLevel;
+        }
+        else
+        {
+            frame.waterLevel = -1e9f;
+            frame.cameraUnderwater = false;
+        }
+        return frame;
+    }
     LightingFrame frame;
     frame.timeOfDay = in.hour;
     frame.shadows = true;
@@ -238,9 +288,6 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
     // Their fingerprint: the coarse map is drawn again when the island
     // arrives or the ride is shown or hidden, even with the time stopped.
     frame.staticSceneKey = 4u | (seaFloorIn ? 8u : 0u) | (islandIn ? 2u : 0u) | (rideIn ? 1u : 0u);
-    float length =
-        std::sqrt(in.look[0] * in.look[0] + in.look[1] * in.look[1] + in.look[2] * in.look[2]);
-    length = length > 0.0f ? length : 1.0f;
     frame.hasFocus = true;
     for (int k = 0; k < 3; ++k)
         frame.focus[k] = in.eye[k] + in.look[k] / length * kShadowReach * 0.55f;
@@ -291,8 +338,8 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
                                                           VulkanRenderer::Overlay *gui)
 {
     const bool riding = m_setup.ride && in.track && in.track->points.size() >= 4;
-    if (riding && in.train)
-        m_ride.setTrain(*in.train);
+    if (riding)
+        m_ride.setTrain(in.train ? *in.train : std::vector<TrainModel::Part>());
     float viewProjection[16];
     multiply(in.projection, in.view, viewProjection);
     const BlockMesh::Lights lights = BlockMesh::basicLights(false);
@@ -358,7 +405,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // pass leaves it out).
     m_rideShown = riding && in.showRide;
     VulkanRenderer::Overlay *ride = m_rideShown ? &m_ride : nullptr;
-    VulkanTerrain *trestles = ride && m_trestles.uploaded() ? &m_trestles : nullptr;
+    VulkanTerrain *trestles = ride && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
     VulkanTerrain *movers = m_movers.uploaded() ? &m_movers : nullptr;
     m_under = m_sea && m_seaFloorStarted;
     m_sun.setCasters(

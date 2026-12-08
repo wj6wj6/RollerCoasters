@@ -34,6 +34,7 @@
 #include "Utilities/Utf8File.H"
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "VulkanGame.h"
 
 #include "Utilities/Platform.H"
 
@@ -159,21 +160,41 @@ void TrainView::finishAutomatedFrame()
         return;
     }
 
-    const int width = w(), height = h();
-    std::vector<unsigned char> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * 3);
-    if (glBindFramebuffer) // absent on OpenGL 1.1 (Windows without a GPU driver)
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glReadBuffer(GL_BACK);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-    // OpenGL's rows start at the bottom; a PNG's at the top
-    std::vector<unsigned char> rgb(pixels.size());
-    const size_t row = static_cast<size_t>(width) * 3;
-    for (int y = 0; y < height; ++y)
-        std::copy(pixels.begin() + static_cast<std::ptrdiff_t>(row * static_cast<size_t>(y)),
-                  pixels.begin() + static_cast<std::ptrdiff_t>(row * static_cast<size_t>(y + 1)),
-                  rgb.begin() +
-                      static_cast<std::ptrdiff_t>(row * static_cast<size_t>(height - 1 - y)));
+    int width = w(), height = h();
+    std::vector<unsigned char> rgb;
+    if (tw->vulkan)
+    {
+        // the frame VulkanGame copied (drawVulkan() asked for it), RGBA with
+        // its rows from the top, as a PNG's
+        std::vector<unsigned char> rgba;
+        uint32_t capturedWidth = 0, capturedHeight = 0;
+        tw->vulkan->captured(rgba, capturedWidth, capturedHeight);
+        width = static_cast<int>(capturedWidth);
+        height = static_cast<int>(capturedHeight);
+        rgb.reserve(rgba.size() / 4 * 3);
+        for (size_t i = 0; i + 3 < rgba.size(); i += 4)
+            rgb.insert(rgb.end(), rgba.begin() + static_cast<std::ptrdiff_t>(i),
+                       rgba.begin() + static_cast<std::ptrdiff_t>(i + 3));
+    }
+    else
+    {
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) *
+                                          3);
+        if (glBindFramebuffer) // absent on OpenGL 1.1 (Windows without a GPU driver)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        // OpenGL's rows start at the bottom; a PNG's at the top
+        rgb.resize(pixels.size());
+        const size_t row = static_cast<size_t>(width) * 3;
+        for (int y = 0; y < height; ++y)
+            std::copy(pixels.begin() + static_cast<std::ptrdiff_t>(row * static_cast<size_t>(y)),
+                      pixels.begin() +
+                          static_cast<std::ptrdiff_t>(row * static_cast<size_t>(y + 1)),
+                      rgb.begin() +
+                          static_cast<std::ptrdiff_t>(row * static_cast<size_t>(height - 1 - y)));
+    }
 
     std::vector<AppControl::Check> checks;
     const AppControl::ImageStats stats = AppControl::measure(rgb, width, height);
@@ -184,9 +205,13 @@ void TrainView::finishAutomatedFrame()
     std::snprintf(built, sizeof built, "the scene appeared after %.1f s", worldSeconds);
     checks.push_back({"world", true, built});
     checks.push_back({"frame", AppControl::looksDrawn(stats), AppControl::describe(stats)});
-    checks.push_back(
-        {"shader lighting", !tw->settings.lighting || lighting.init(),
-         tw->settings.lighting ? (lighting.init() ? "on" : "Light+ is on but fell back") : "off"});
+    if (tw->vulkan)
+        checks.push_back({"renderer", true, glRenderer});
+    else
+        checks.push_back({"shader lighting", !tw->settings.lighting || lighting.init(),
+                          tw->settings.lighting
+                              ? (lighting.init() ? "on" : "Light+ is on but fell back")
+                              : "off"});
     finishAutomation(AppControl::report(checks, stdout));
 }
 
@@ -217,7 +242,8 @@ void TrainView::benchmarkFrame()
     const PerfStats::Summary summary = perf.summary(now, now - benchmarkFrom);
     std::vector<std::string> about;
     about.push_back(std::string("RollerCoasters ") + ROLLERCOASTERS_VERSION + " --benchmark");
-    about.push_back("graphics card: " + glRenderer + " / OpenGL " + glVersionText +
+    about.push_back("graphics card: " + glRenderer +
+                    (tw->vulkan ? std::string() : " / OpenGL " + glVersionText) +
                     (perfGpuOn ? "" : " (no timestamp queries: processor times only)"));
     char size[96];
     std::snprintf(size, sizeof size, "window %dx%d, vsync off, the world built in %.1f s", w(), h(),

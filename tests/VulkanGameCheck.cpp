@@ -1,0 +1,388 @@
+// Vulkan migration step 10f: the game's own window drawn with Vulkan (VulkanGame), the way
+// TrainWindow and TrainView use it (TrainViewVulkan.cpp), on a window made with GLFW_NO_API.
+// TrainView itself is Windows code, so this check drives the same calls without it:
+// * the title: no world, the clear colour and the interface over it;
+// * Play: the flat island entered (the level editor's island, Scenery off), a small loop of
+//   track given, the loading screen drawn until the world is built;
+// * Lighting off (Basic): the island, the track and the train; the same without the train;
+// * Lighting on with TrainView's sun frame (fillLightingFrame: the casters' box, the train for
+//   the headlight, the materials), Water, Bloom and SSAO on: drawn through the sea's pictures;
+//   then the sun alone (Water, Bloom, SSAO off), drawn straight into the window;
+// * Quit to Title lets the world go; Scenery on starts the other island, let go at once.
+// Each picture is read back (VulkanGame::captureNext, as --screenshot does) and checked to
+// differ from the others where it should, and the validation layer finds no mistakes.
+// --require fails the run when no Vulkan card or window is there (tests/linux), else it is
+// skipped; --require-validation wants the layer; --save <prefix> writes the pictures as PPM.
+#include "LandWorld.h"
+#include "Materials.h"
+#include "MatrixMath.h"
+#include "SunLight.h"
+#include "Track.H"
+#include "TrainModel.h"
+#include "Ui/Gui.h"
+#include "VulkanGame.h"
+#include "VulkanProbe.h"
+
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+const int kWidth = 640, kHeight = 480;
+const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
+const float kDirt[4] = {0.35f, 0.25f, 0.17f, 1.0f};   // the title's clear colour
+const float kBasicBlue[4] = {0.0f, 0.0f, 0.3f, 1.0f}; // TrainView's clear with Lighting off
+int failures = 0;
+
+void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    if (!ok)
+        ++failures;
+}
+
+// Eight points round a loop of radius 30 over the flat island's grass, as SunParityCheck's.
+CTrack loopTrack()
+{
+    CTrack track;
+    track.points.clear();
+    for (int i = 0; i < 8; ++i)
+    {
+        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
+        track.points.push_back(ControlPoint(Pnt3f(
+            30.0f * std::cos(a), 8.0f + 3.0f * std::sin(3.0f * a), -10.0f + 30.0f * std::sin(a))));
+    }
+    track.trainU = 1.3f;
+    return track;
+}
+
+// TrainView's frame: the camera beside the train, looking at it, and Lighting off.
+VulkanScene::Frame worldFrame(const CTrack &track, const std::vector<TrainModel::Part> &train)
+{
+    std::vector<float> at;
+    TrainModel::vehiclePositions(track, kSpline, at);
+    const float centre[3] = {at[3], at[4] - 4.0f, at[5]};
+    VulkanScene::Frame frame;
+    frame.eye[0] = centre[0] * 1.6f + 6.0f;
+    frame.eye[1] = centre[1] + 22.0f;
+    frame.eye[2] = (centre[2] + 10.0f) * 1.6f - 10.0f;
+    for (int k = 0; k < 3; ++k)
+        frame.look[k] = centre[k] - frame.eye[k];
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, frame.projection);
+    lookAt(frame.eye, centre, up, frame.view);
+    frame.pixelWidth = kWidth;
+    frame.pixelHeight = kHeight;
+    frame.hour = 10.0f;
+    frame.seconds = 3.0f;
+    frame.sun = false;
+    frame.water = false;
+    frame.bloom = false;
+    frame.ssao = false;
+    frame.track = &track;
+    frame.train = &train;
+    frame.trestles = false; // the flat island has none
+    return frame;
+}
+
+// The sun's frame as TrainView::fillLightingFrame() fills it on the flat island.
+LightingFrame sunFrame(const CTrack &track, const VulkanScene::Frame &frame,
+                       const Materials::Table &materials)
+{
+    LightingFrame sun;
+    sun.timeOfDay = frame.hour;
+    sun.time = frame.seconds;
+    sun.materials = &materials;
+    sun.materialReflections = static_cast<int>(Materials::Reflections::Screen);
+    const float lo[3] = {-102.0f, 0.0f, -102.0f}, hi[3] = {102.0f, 24.0f, 102.0f};
+    for (int k = 0; k < 3; ++k)
+    {
+        sun.casterMin[k] = lo[k];
+        sun.casterMax[k] = hi[k];
+    }
+    sun.staticSceneKey = 11;
+    sun.hasTrain =
+        TrainModel::shadowSphere(track, kSpline, sun.trainCenter, sun.trainRadius, sun.trainKey) &&
+        TrainModel::pose(track, kSpline, sun.trainPosition, sun.trainForward, sun.trainUp);
+    return sun;
+}
+
+// The interface: the title's buttons, or the loading screen's bar.
+void layOut(ui::Gui &gui, bool title)
+{
+    gui.beginFrame(kWidth, kHeight); // (in the interface's pixels, gui.width() wide)
+    const int middle = gui.width() / 2;
+    if (title)
+    {
+        gui.text(middle, 30, "ROLLERCOASTERS", ui::kWhite, ui::Align::Center);
+        gui.button({middle - 100, 100, 200, 20}, "Play");
+        gui.button({middle - 100, 124, 200, 20}, "Quit");
+    }
+    else
+    {
+        gui.text(middle, gui.height() / 2 - 20, "Building terrain", ui::kWhite, ui::Align::Center);
+        gui.fill({middle - 100, gui.height() / 2, 200, 4}, ui::kGrey);
+    }
+}
+
+bool shoot(VulkanGame &game, const float clear[4], const VulkanScene::Frame *world,
+           const ui::Gui &gui, std::vector<unsigned char> &rgba, std::string &error)
+{
+    game.captureNext();
+    if (!game.draw(clear, world, gui, error))
+        return false;
+    uint32_t width = 0, height = 0;
+    if (!game.captured(rgba, width, height))
+    {
+        error = "the frame was not read back";
+        return false;
+    }
+    if (width != static_cast<uint32_t>(kWidth) || height != static_cast<uint32_t>(kHeight))
+    {
+        error = "the frame read back is " + std::to_string(width) + "x" + std::to_string(height);
+        return false;
+    }
+    return true;
+}
+
+// Pixels that differ by more than 8 in any of red, green, blue.
+int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b)
+{
+    if (a.size() != b.size())
+        return -1;
+    int count = 0;
+    for (size_t i = 0; i < a.size(); i += 4)
+        for (size_t c = 0; c < 3; ++c)
+            if (std::abs(static_cast<int>(a[i + c]) - b[i + c]) > 8)
+            {
+                ++count;
+                break;
+            }
+    return count;
+}
+
+// Pixels that are not the clear colour (to within 3).
+int unlike(const std::vector<unsigned char> &rgba, const float clear[4])
+{
+    int count = 0;
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        for (size_t c = 0; c < 3; ++c)
+            if (std::abs(static_cast<int>(rgba[i + c]) -
+                         static_cast<int>(clear[c] * 255.0f + 0.5f)) > 3)
+            {
+                ++count;
+                break;
+            }
+    return count;
+}
+
+void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
+{
+    std::ofstream file(path, std::ios::binary);
+    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
+}
+
+// Draws loading screens until the world is built (or a minute has gone).
+bool buildWorld(VulkanGame &game, VulkanScene &scene, const VulkanScene::Frame &frame,
+                std::string &error)
+{
+    ui::Gui loading;
+    layOut(loading, false);
+    const auto start = std::chrono::steady_clock::now();
+    while (!scene.build(frame))
+    {
+        if (!game.draw(kDirt, nullptr, loading, error))
+            return false;
+        glfwPollEvents();
+        if (std::chrono::steady_clock::now() - start > std::chrono::seconds(60))
+        {
+            error = "the world was not built within a minute: " + scene.buildStatus();
+            return false;
+        }
+    }
+    return true;
+}
+
+struct Pictures
+{
+    std::vector<unsigned char> title, loading, basic, noTrain, post, sun, again;
+};
+
+bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::string &error)
+{
+    VulkanGame game;
+    if (!game.start(window, error))
+        return false;
+    bool ok = false;
+    do
+    {
+        // The title: no world yet.
+        ui::Gui title, none;
+        layOut(title, true);
+        none.beginFrame(kWidth, kHeight);
+        if (!shoot(game, kDirt, nullptr, title, shots.title, error))
+            break;
+        expect(!game.inWorld(), "the title has no world");
+
+        // Play on the flat island, the track given as TrainView gives it.
+        const CTrack track = loopTrack();
+        std::vector<TrainModel::Part> train, noTrain;
+        TrainModel::parts(track, kSpline, 3.0f, train);
+        VulkanScene &scene = game.enterWorld(true);
+        expect(game.inWorld() && game.worldError().empty(), "the flat island started");
+        if (!game.worldError().empty())
+            std::printf("  %s\n", game.worldError().c_str());
+        expect(&game.enterWorld(true) == &scene, "the same island is kept from frame to frame");
+        scene.setTrack(track, kSpline);
+        ui::Gui loading;
+        layOut(loading, false);
+        if (!shoot(game, kDirt, nullptr, loading, shots.loading, error))
+            break;
+        VulkanScene::Frame frame = worldFrame(track, train);
+        if (!buildWorld(game, scene, frame, error))
+            break;
+        expect(scene.islandProgress() >= 1.0f, "the island was built");
+
+        // Lighting off: the island, the track and the train, straight into the window.
+        if (!shoot(game, kBasicBlue, &frame, none, shots.basic, error))
+            break;
+        expect(!scene.post() && scene.rideShown(), "Lighting off: no post, the ride shown");
+        VulkanScene::Frame bare = frame;
+        bare.train = &noTrain;
+        if (!shoot(game, kBasicBlue, &bare, none, shots.noTrain, error))
+            break;
+
+        // Lighting on, as TrainView fills it, with the sea and the post effects.
+        const Materials::Table materials;
+        VulkanScene::Frame lit = frame;
+        const LightingFrame sun = sunFrame(track, lit, materials);
+        lit.sun = true;
+        lit.water = lit.bloom = lit.ssao = true;
+        lit.lighting = &sun;
+        lit.materials = &materials;
+        if (!buildWorld(game, scene, lit, error)) // (the sea floor, now the sea is shown)
+            break;
+        float sky[4] = {0.5f, 0.7f, 0.9f, 1.0f};
+        for (int i = 0; i < 3; ++i) // the shadow maps and the sea's pictures settle
+            if (!shoot(game, sky, &lit, none, shots.post, error))
+                break;
+        if (!error.empty())
+            break;
+        expect(scene.post() && scene.seaShown(), "Lighting, Water, Bloom, SSAO: through the sea");
+        VulkanScene::Frame sunOnly = lit;
+        sunOnly.water = sunOnly.bloom = sunOnly.ssao = false;
+        if (!shoot(game, sky, &sunOnly, none, shots.sun, error))
+            break;
+        expect(!scene.post() && scene.rideShown(), "the sun alone: straight into the window");
+
+        // Quit to Title, then Play with the scenery: the other island, let go at once.
+        game.leaveWorld();
+        expect(!game.inWorld() && game.world() == nullptr, "Quit to Title lets the world go");
+        if (!shoot(game, kDirt, nullptr, title, shots.again, error))
+            break;
+        game.enterWorld(false);
+        expect(game.inWorld() && game.worldError().empty(), "the scenery island started");
+        game.leaveWorld();
+        ok = true;
+    } while (false);
+    info = game.info();
+    game.stop();
+    return ok;
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    bool require = false, requireValidation = false;
+    std::string save;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--require") == 0)
+            require = true;
+        else if (std::strcmp(argv[i], "--require-validation") == 0)
+            requireValidation = true;
+        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            save = argv[++i];
+    }
+    auto skip = [&](const std::string &why) {
+        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
+        return require ? 1 : 0;
+    };
+
+    std::string error;
+    if (!VulkanGame::load(error))
+        return skip(error);
+    const VulkanProbe::Report probe = VulkanProbe::probe();
+    if (probe.chosen < 0)
+        return skip(probe.error);
+    if (!glfwInit())
+        return skip("no window system (GLFW)");
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+    GLFWwindow *window = glfwCreateWindow(kWidth, kHeight, "VulkanGameCheck", nullptr, nullptr);
+    if (!window)
+    {
+        glfwTerminate();
+        return skip("no Vulkan window");
+    }
+
+    Pictures shots;
+    VulkanRenderer::Info info;
+    const bool drew = run(window, shots, info, error);
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    if (!drew)
+        std::printf("Vulkan: %s\n", error.c_str());
+    expect(drew, "Vulkan drew the title, the loading screen and the world");
+    std::printf("Vulkan on %s, %llu frames, validation %s\n", info.gpu.c_str(),
+                static_cast<unsigned long long>(info.frames),
+                info.validation ? "on" : "not installed");
+    if (requireValidation)
+        expect(info.validation, "the validation layer was on");
+    if (info.validation)
+        expect(info.validationErrors == 0, "the validation layer found no errors");
+
+    if (drew)
+    {
+        const int all = kWidth * kHeight;
+        const int titleUnlike = unlike(shots.title, kDirt);
+        std::printf("title: %d pixels not the clear colour\n", titleUnlike);
+        expect(titleUnlike > 500 && titleUnlike < all / 4,
+               "the title: the clear colour with the buttons over it");
+        expect(differing(shots.title, shots.loading) > 200, "the loading screen is not the title");
+        expect(differing(shots.title, shots.again) == 0,
+               "back on the title, the same picture as before Play");
+        const int basicUnlike = unlike(shots.basic, kBasicBlue);
+        std::printf("Lighting off: %d pixels not the clear colour\n", basicUnlike);
+        expect(basicUnlike > all / 3, "Lighting off: the island fills much of the picture");
+        const int train = differing(shots.basic, shots.noTrain);
+        std::printf("the train: %d pixels\n", train);
+        expect(train > all / 400, "the train is drawn when it is given");
+        const int lit = differing(shots.basic, shots.sun);
+        const int post = differing(shots.sun, shots.post);
+        std::printf("the sun changed %d pixels; the sea and the post effects %d more\n", lit, post);
+        expect(lit > all / 5, "the sun lights the island otherwise than Lighting off");
+        expect(post > all / 20, "the sea and the post effects change the sunlit picture");
+    }
+    if (!save.empty())
+    {
+        savePpm(save + "-title.ppm", shots.title);
+        savePpm(save + "-loading.ppm", shots.loading);
+        savePpm(save + "-basic.ppm", shots.basic);
+        savePpm(save + "-post.ppm", shots.post);
+        savePpm(save + "-sun.ppm", shots.sun);
+    }
+    std::printf("%s\n", failures == 0 ? "PASS" : "FAIL");
+    return failures == 0 ? 0 : 1;
+}

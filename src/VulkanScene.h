@@ -51,6 +51,12 @@ class VulkanScene
         bool island = true;   // build and draw the block island (and what moves on it)
         bool ride = true;     // a track and a train (setTrack gives the track)
         bool seaFloor = true; // with the sea: the sea floor and its life
+        // Step 10f, for the program's window: the level editor's flat
+        // island rather than the scenery, and the island's blocks kept
+        // after they are on the card (setTrack() stands a new track on the
+        // scenery's trestles from them, as TrainView's LandWorld keeps them).
+        bool flat = false;
+        bool keepWorld = false;
     };
 
     // This frame's camera and settings.
@@ -74,7 +80,14 @@ class VulkanScene
         // or not; its parts (TrainModel::parts) as they are this frame.
         const CTrack *track = nullptr;
         bool showRide = true;
-        const std::vector<TrainModel::Part> *train = nullptr;
+        const std::vector<TrainModel::Part> *train = nullptr; // none: the track without it
+        bool trestles = true; // the track on its trestles (the scenery only)
+        // The sun's frame as TrainView fills it for OpenGL (fillLightingFrame:
+        // the casters' box, the train, the weather, the materials, Top's
+        // orthographic camera); the scene adds what renderAdvancedFrame()
+        // adds (where the shadow maps centre, the water, HDR). None: one
+        // made from the numbers above, as the preview has it.
+        const LightingFrame *lighting = nullptr;
         // The special materials' numbers (step 10c); none: the defaults.
         const Materials::Table *materials = nullptr;
     };
@@ -99,7 +112,7 @@ class VulkanScene
     // The track (its mesh onto the card, its trestles once the island is
     // built) as the spline type draws it; rideStatus says why when it
     // cannot go onto the card.
-    void setTrack(const CTrack &track, TrackSplineType spline);
+    void setTrack(const CTrack &track, TrackSplineType spline, bool adaptive = true);
 
     // Hands what is being built over to the card, a little each frame:
     // the island, and while the sea is shown the sea floor (its thread is
@@ -107,6 +120,10 @@ class VulkanScene
     bool build(const Frame &frame);
     // "Building the island 40%" (or the sea floor) while it is, else empty.
     const std::string &buildStatus() const;
+    // How far the island is from ready, 0 to 1, and whether it is being read
+    // from its save, for a loading screen (LandWorld::progress, loadingSave).
+    float islandProgress() const;
+    bool loadingSave() const;
 
     // B: a stone where the pixel (x, y; negative: the middle of the
     // picture) meets the sea, as TrainView::dropStone; dropped in the next
@@ -215,6 +232,7 @@ class VulkanScene
   private:
     bool seaFloorWanted(const Frame &frame) const;
     void startSeaFloor();
+    void standTrack();
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
     void dropQueuedStone(const Frame &frame, const float viewProjection[16]);
 
