@@ -1005,8 +1005,8 @@ void checkDetailWaves()
         for (int k = 0; k < 8; ++k)
         {
             const float written = table[k < 4 ? i * 4 + k : 80 + i * 4 + k - 4];
-            worst =
-                std::max(worst, std::fabs(written - wave[k]) / std::max(std::fabs(wave[k]), 1.0f));
+            worst = (std::max)(worst,
+                               std::fabs(written - wave[k]) / (std::max)(std::fabs(wave[k]), 1.0f));
         }
         freq *= 1.2f * (1.0f + 0.12f * (number(i, 5) - 0.5f));
         slope *= 0.89f;
