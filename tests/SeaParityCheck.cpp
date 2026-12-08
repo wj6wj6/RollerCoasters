@@ -70,6 +70,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -90,7 +91,8 @@ const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const float kSeconds = 3.0f; // the waves, the plants' sway, the riders
 // What is drawn: the hour, the sea's waves (World > Waves), the camera
 // (camera()), the rain, World > Water, and whether the sea life wears the
-// made-up texture pack's pictures. The wave equation's shot is
+// made-up texture pack's pictures (the eleventh shot; the twelfth is the
+// same without them). The wave equation's shot is
 // the last of a run of frames a second long, from kSeconds - 1 to
 // kSeconds, with stones dropped in the first.
 struct Shot
@@ -100,9 +102,9 @@ struct Shot
     int camera;
     float rain = 0.0f; // LightingFrame::rain and wetness (step 8e: the pond's shot, in the rain)
     bool water = true; // World > Water (step 9b: off in the ninth shot)
-    bool pack = false; // the sea life in the made-up pack's pictures (the last shot)
+    bool pack = false; // the sea life in the made-up pack's pictures (the eleventh shot)
 };
-const int kShots = 11;
+const int kShots = 12;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -113,7 +115,8 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {22.0f, WaveModel::Gerstner, 1},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
                                 {9.0f, WaveModel::Blend, 0},
-                                {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true}};
+                                {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true},
+                                {11.0f, WaveModel::Gerstner, 4}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -130,6 +133,7 @@ std::string shotName(const Shot &shot)
                   : shot.camera == 1 ? ", the fish"
                   : shot.camera == 2 ? ", under the water"
                   : shot.camera == 3 ? ", the pond in the rain"
+                  : shot.camera == 4 ? ", the fish close, plain"
                   : !shot.water      ? ", Water off"
                                      : "");
     return name;
@@ -164,25 +168,92 @@ struct Camera
     float projection[16], view[16], viewProjection[16];
 };
 
+// Where the reef's fish (OceanWorld::seaLife()) are thickest at kSeconds,
+// 4 to 14 units under the surface: the middle of the most tropical fish
+// (pictures 4 on) within 10 units of one, and the fish nearest 20 units
+// from there, a place in open water to look from. The fish go where the
+// reef leaves room, so the cameras follow them rather than a fixed spot.
+struct FishSpot
+{
+    std::array<float, 3> middle, aside;
+};
+const FishSpot &fishSpot()
+{
+    static const FishSpot spot = [] {
+        std::vector<SeaCreatures::Picture> standIns = OceanWorld::lifePictures(nullptr);
+        for (SeaCreatures::Picture &picture : standIns)
+        {
+            picture.width = picture.height = 32;
+            picture.rgba.assign(32 * 32 * 4, 255);
+        }
+        std::vector<OceanWorld::Box> boxes;
+        OceanWorld::seaLife(kSeconds, boxes, &standIns);
+        std::vector<std::array<float, 3>> fish;
+        for (const OceanWorld::Box &box : boxes)
+            if (box.picture >= 4 && box.model[13] > -14.0f && box.model[13] < -4.0f)
+                fish.push_back({box.model[12], box.model[13], box.model[14]});
+        FishSpot found = {{189.5f, -8.0f, 531.5f}, {189.5f, -6.0f, 510.0f}};
+        size_t most = 0;
+        for (const std::array<float, 3> &a : fish)
+        {
+            size_t close = 0;
+            std::array<float, 3> sum = {0.0f, 0.0f, 0.0f};
+            for (const std::array<float, 3> &b : fish)
+            {
+                const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+                if (dx * dx + dy * dy + dz * dz < 100.0f)
+                {
+                    ++close;
+                    for (int k = 0; k < 3; ++k)
+                        sum[k] += b[k];
+                }
+            }
+            if (close > most)
+            {
+                most = close;
+                for (int k = 0; k < 3; ++k)
+                    found.middle[k] = sum[k] / static_cast<float>(close);
+            }
+        }
+        float off = 1e9f;
+        for (const std::array<float, 3> &b : fish)
+        {
+            const float dx = b[0] - found.middle[0], dz = b[2] - found.middle[2];
+            const float miss = std::fabs(std::sqrt(dx * dx + dz * dz) - 20.0f);
+            if (miss < off)
+            {
+                off = miss;
+                found.aside = b;
+            }
+        }
+        return found;
+    }();
+    return spot;
+}
+
 // 0: out over the sea east of the island, low, looking back at it: the
 // water in front, the island and the ride mirrored in it, the sky above.
-// 1: over the deep water north of the island, looking down at a school of
-// fish swimming 8 units under the surface at kSeconds, the sea bed below.
-// 2: under the water there, 5 units down, looking along at the fish and a
-// little up: the specks and bubbles, the light shafts, the fog, and the
-// surface from below.
+// 1: over the water by the reef's fish (fishSpot()), looking down at them
+// and the reef below.
+// 2: under the water among them, looking from fishSpot()'s aside (a fish's
+// place, a little above it) at the middle and a little up: the specks and
+// bubbles, the light shafts, the fog, and the surface from below.
 // 3: on the island, looking down at the pond (pond()) from its south-east:
 // its still top and the two sides that fall to the grass.
-// 4: just over the water by the school of fish, close enough to see the
-// fish's pictures (the texture pack's shot).
+// 4: just over the water by the fish, close enough to see their pictures
+// (the texture pack's shot, and the same without it).
 Camera camera(int which)
 {
     Camera c;
-    const float views[5][2][3] = {{{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
-                                  {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
-                                  {{189.5f, -6.0f, 510.0f}, {189.5f, -4.0f, 540.0f}},
-                                  {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
-                                  {{186.0f, 1.0f, 522.0f}, {189.5f, -8.0f, 531.5f}}};
+    const FishSpot &fish = fishSpot();
+    const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
+    const float low = (std::min)(fish.aside[1] + 1.5f, -3.0f);
+    const float views[5][2][3] = {
+        {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
+        {{x, 6.0f, z - 26.5f}, {x, y, z}},
+        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 3.0f, -1.0f), z}},
+        {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
+        {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}}};
     const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
@@ -1501,6 +1572,25 @@ int main(int argc, char **argv)
                     name.c_str(), different, total, most);
         expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
+    }
+
+    // The texture pack's shot and the same without it: the fish close
+    // enough that their pictures change a good part of the frame (a camera
+    // that missed the fish would see none).
+    const int packShot = 10, plainShot = 11;
+    for (int api = 0; api < 2; ++api)
+    {
+        const std::vector<unsigned char> *frames = api == 0 ? opengl : vk;
+        if (frames[packShot].empty() || frames[plainShot].empty())
+            continue;
+        int most = 0;
+        const int different = differing(frames[packShot], frames[plainShot], 8, most);
+        std::printf("%s: the fish with and without the pack's pictures: %d of %d pixels differ "
+                    "by more than 8 (the most %d)\n",
+                    api == 0 ? "OpenGL" : "Vulkan", different, total, most);
+        expect(different * 200 >= total,
+               api == 0 ? "OpenGL: the pack's pictures change the close shot of the fish"
+                        : "Vulkan: the pack's pictures change the close shot of the fish");
     }
 
     std::error_code ignored;

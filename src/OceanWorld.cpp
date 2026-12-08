@@ -2302,14 +2302,15 @@ void shoalFish(const Reef &reef, const Shoal &shoal, int i, float time, float ou
         sz = (unit(i, seed, 643u) - 0.5f) + cosf(time * 0.37f + own * 0.7f) * 0.35f;
         sy = (unit(i, seed, 642u) - 0.5f) * 0.8f + sinf(time * 0.5f + own * 1.3f) * 0.3f;
     }
-    // (nearer the way where the water to its side is too shallow)
-    for (float keep = 1.0f; keep >= 0.0f; keep -= 0.5f)
-    {
-        out[0] = way[0] + sx * shoal.spread * keep;
-        out[2] = way[1] + sz * shoal.spread * keep;
-        if (reef.floorAt(out[0], out[2]) <= -2.9f)
-            break;
-    }
+    // Nearer the way where the water to its side grows shallow: smoothly,
+    // with the floor at its full offset (a step would jump the fish
+    // sideways, and turn its head, as the floor crossed it). The way
+    // itself keeps 0.9 units over the reef.
+    const float wide = reef.floorAt(way[0] + sx * shoal.spread, way[1] + sz * shoal.spread);
+    const float room = fminf(fmaxf((-2.9f - wide) / 0.9f, 0.0f), 1.0f);
+    const float keep = room * room * (3.0f - 2.0f * room);
+    out[0] = way[0] + sx * shoal.spread * keep;
+    out[2] = way[1] + sz * shoal.spread * keep;
     // over the highest of the reef under it and a second ahead, so it
     // rises before a coral head, not into it; bobbing a little
     const float under = fmaxf(reef.floorAt(out[0], out[2]), reef.floorAt(ahead[0], ahead[1]));
@@ -2424,7 +2425,11 @@ Reef findReef()
                 // tropical fish over the coral: alone, in pairs or a few;
                 // every variety in turn, so all of them are about
                 s.what = tropicalTurn % kTropicalCount;
-                s.count = pick < 0.45f ? 1 : pick < 0.7f ? 2 : pick < 0.9f ? 3 : 4 + (bz & 1);
+                // (bz steps by 2, so its low bit would always give four)
+                s.count = pick < 0.45f  ? 1
+                          : pick < 0.7f ? 2
+                          : pick < 0.9f ? 3
+                                        : 4 + static_cast<int>(unit(bx, bz, 662u) * 1.999f);
                 reachX = 20.0f + stretchOf * 25.0f;
                 s.speed = 1.8f + unit(bx, bz, 658u) * 1.4f;
                 s.hover = 1.4f + unit(bx, bz, 659u) * 3.0f;
@@ -3594,7 +3599,11 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
             const float pitch = fmaxf(-0.5f, fminf(0.5f, atan2f(dy, flat + 1.0e-4f)));
             const float pace = flat / ahead; // units a second
             const float seed = shoal.phase * 3.0f + static_cast<float>(i) * 1.7f;
-            const float wag = sinf(time * (5.0f + 2.5f * pace) + seed) * 24.0f;
+            // The beat's rate is the shoal's own, steady: a rate from the
+            // pace, times the time, would jump in phase whenever the pace
+            // changed. Swimming faster beats harder instead.
+            const float beat = 5.0f + 2.5f * shoal.speed;
+            const float wag = sinf(time * beat + seed) * (18.0f + 4.0f * fminf(pace, 3.0f));
             life.push();
             life.translate(here[0], here[1], here[2]);
             life.rotate(heading * 57.29578f, 0.0f, 1.0f, 0.0f);
