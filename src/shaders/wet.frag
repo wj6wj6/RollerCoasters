@@ -303,13 +303,16 @@ float skyStarsOut(vec3 sunDir)
     return 1.0 - smoothstep(-0.36, -0.16, sunDir.y);
 }
 
-// How lively the aurora is, 0 to 1, by the clock (seconds): most of the
-// time there is none; now and then it comes out for a few minutes and
-// fades again (it was in every clear night's sky, and outshone the
-// village's lamps).
+// How lively the aurora is, 0 to 1, by the clock (seconds from the start):
+// most of the time there is none; now and then it comes out for one to six
+// minutes and fades again, about a quarter of the time in all, and never
+// more than about a quarter of an hour apart. The first comes about six
+// minutes after the start (it was in every clear night's sky, and outshone
+// the village's lamps; with slower noise none came for the first ten
+// minutes, then a quarter of an hour of it).
 float skyAuroraActivity(float time)
 {
-    float a = skyNoise(vec2(time * 0.0035, 4.7)) * 0.7 + skyNoise(vec2(time * 0.011, 9.1)) * 0.3;
+    float a = skyNoise(vec2(time / 150.0, 4.7)) * 0.7 + skyNoise(vec2(time / 75.0, 9.1)) * 0.3;
     return smoothstep(0.5, 0.75, a);
 }
 
@@ -362,9 +365,13 @@ float skyAuroraSheet(vec3 dir, float y, float h, float dist, float seed, float t
 vec3 skyAurora(vec3 dir, vec3 moonDir, float time, float clearNight)
 {
     float y = dir.y;
-    // (only once the sky is really dark)
-    clearNight = smoothstep(0.55, 0.92, clearNight) * skyAuroraActivity(time);
+    // (only once the sky is really dark; the clock's noise only then, as
+    // skyDomeColor() asks for it by day too)
+    clearNight = smoothstep(0.55, 0.92, clearNight);
     if (y <= 0.02 || clearNight <= 0.005)
+        return vec3(0.0);
+    clearNight *= skyAuroraActivity(time);
+    if (clearNight <= 0.005)
         return vec3(0.0);
     float h = max(length(dir.xz), 1e-3);
     vec3 accum = vec3(0.0);

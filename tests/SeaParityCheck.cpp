@@ -91,6 +91,10 @@ struct Shot
     int camera;
     float rain = 0.0f; // LightingFrame::rain and wetness (step 8e: the pond's shot, in the rain)
     bool water = true; // World > Water (step 9b: off in the last shot)
+    // the clock the shaders see (the scene's things stay at kSeconds): the
+    // night's shot at 630 s, while the aurora is out (skyAuroraActivity()
+    // has none for the first minutes)
+    float seconds = kSeconds;
 };
 const int kShots = 11;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
@@ -100,7 +104,7 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {11.0f, WaveModel::Gerstner, 1},
                                 {11.0f, WaveModel::Gerstner, 2},
                                 {15.0f, WaveModel::Gerstner, 3, 1.0f},
-                                {22.0f, WaveModel::Gerstner, 1},
+                                {22.0f, WaveModel::Gerstner, 1, 0.0f, true, 630.0f},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
                                 {9.0f, WaveModel::Blend, 0},
                                 {11.0f, WaveModel::Gerstner, 4}};
@@ -466,7 +470,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glLoadMatrixf(cam.view);
                 glEnable(GL_DEPTH_TEST);
                 LightingFrame frame =
-                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain, s.water);
+                    lightingFrame(track, s.hour, run ? runTime(f) : s.seconds, s.rain, s.water);
                 frame.orthographic = cam.orthographic; // (TrainView: the Top camera)
                 renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
             }
@@ -620,7 +624,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     // as renderAdvancedFrame() fills the frame (the water's
                     // height only with Water on)
                     LightingFrame frame = lightingFrame(
-                        track, s.hour, equation ? runTime(f) : kSeconds, s.rain, s.water);
+                        track, s.hour, equation ? runTime(f) : s.seconds, s.rain, s.water);
                     frame.orthographic = cam.orthographic;
                     if (s.water)
                     {

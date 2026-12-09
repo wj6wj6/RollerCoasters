@@ -135,7 +135,7 @@ float haze(float sunHeight, float rain)
 {
     // (from the end of the twilight to the sun 0.45 under: about 19:15 to
     // 20:10, after the dusk glow)
-    return 0.0009f + 0.0007f * smoothstep(kTwilightEnd, -0.45f, sunHeight) +
+    return 0.0009f + 0.0007f * smoothstep(SunLight::kTwilightEnd, -0.45f, sunHeight) +
            0.0016f * clamp01(rain);
 }
 
@@ -168,8 +168,8 @@ void skyColor(float timeOfDay, float rgb[3])
     const float day = smoothstep(-0.14f, 0.22f, sun[1]);
     // the golden hour: strongest with the sun on the horizon, gone by the
     // time it is a third of the way up, and fading out after it has set
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(kTwilightEnd, -0.02f, sun[1]);
+    const float dusk = (1.0f - smoothstep(0.04f, 0.42f, sun[1])) *
+                       smoothstep(SunLight::kTwilightEnd, -0.02f, sun[1]);
 
     const float night[3] = {0.035f, 0.05f, 0.12f};
     const float noon[3] = {0.50f, 0.72f, 0.95f};
@@ -226,8 +226,8 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         sky.moonDir[1] = 0.55f;
     }
     const float day = smoothstep(-0.04f, 0.16f, sun[1]);
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(kTwilightEnd, -0.02f, sun[1]);
+    const float dusk = (1.0f - smoothstep(0.04f, 0.42f, sun[1])) *
+                       smoothstep(SunLight::kTwilightEnd, -0.02f, sun[1]);
     // the lamps come on as the sun sets, and earlier under a rain sky
     out.daylight = smoothstep(0.02f, 0.3f, sun[1]) * (1.0f - 0.45f * clamp01(frame.rain));
 
@@ -268,7 +268,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         // kept low below it, so the night has lit and shaded sides)
         const float moon[3] = {0.17f, 0.22f, 0.40f};
         // (fades in as the sun goes down and the twilight with it)
-        const float up = smoothstep(sunSet, kTwilightEnd, sun[1]);
+        const float up = smoothstep(sunSet, SunLight::kTwilightEnd, sun[1]);
         for (int i = 0; i < 3; ++i)
         {
             lightColor[i] = moon[i] * up;
@@ -315,7 +315,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     // (the night's own effects wait for the dusk to fade: the lamps' weight,
     // daylight, falls at sunset and in the rain, when the sky is still lit;
     // and none while the sun's square is still up)
-    sky.night = 1.0f - smoothstep(kTwilightEnd, sunSet, sun[1]);
+    sky.night = 1.0f - smoothstep(SunLight::kTwilightEnd, sunSet, sun[1]);
 
     // Rain: the clouds close in, so the sun dims and the sky, the fog and
     // the light from the sky all turn grey.
