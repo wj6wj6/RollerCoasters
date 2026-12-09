@@ -314,15 +314,17 @@ PipelineSetup VulkanSea::quadShape(const uint32_t *vertex, size_t vertexBytes,
 // * The pictures' depth format
 //========================================================================
 // One the card can draw depth into, copy and sample (the sea reads the
-// scene's depth from the copy): the window's first, as OpenGL's pictures
-// take the window's kind of depth.
+// scene's depth from the copy), in the order the window's is chosen, as
+// OpenGL's pictures take the window's kind of depth. Without a stencil
+// (step 10h: the window's has one now): the sea's pictures need none, and
+// a stencil's half would make every copy and read name both.
 bool VulkanSea::chooseDepthFormat(std::string &error)
 {
     const VkFormatFeatureFlags needed =
         VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
         VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-    for (VkFormat format : {m_renderer->depthFormat(), VK_FORMAT_D32_SFLOAT,
-                            VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM})
+    for (VkFormat format :
+         {VK_FORMAT_D32_SFLOAT, VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM})
         if ((m_renderer->formatFeatures(format) & needed) == needed)
         {
             m_depthFormat = format;

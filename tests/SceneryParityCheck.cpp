@@ -10,7 +10,9 @@
 //      and another for the trestles, from LandWorld::supportsPacked; VulkanRide; all lit by
 //      sun.frag and read back with VulkanRenderer::captureNext),
 // and the two are compared pixel by pixel. Vulkan draws the morning once more without the
-// trestles, which must change a good part of the picture: they are really there.
+// trestles, which must change a good part of the picture: they are really there. Step 10h:
+// both draw the morning again with every car seeing a tenth of the sky, as in a tunnel
+// (TrainModel::setSkyLight): the train darker, in both alike.
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -55,10 +57,14 @@ namespace
 {
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
-const int kShots = 3;
-const float kHours[kShots] = {9.0f, 22.0f, 9.0f};
-const int kViews[kShots] = {0, 0, 1}; // which camera below
-const float kSeconds = 3.0f;          // the plants' sway and the riders' animation
+const int kShots = 4;
+const float kHours[kShots] = {9.0f, 22.0f, 9.0f, 9.0f};
+const int kViews[kShots] = {0, 0, 1, 0}; // which camera below
+// Step 10h: the morning again with every car seeing little of the sky, as in a tunnel
+// (TrainModel::setSkyLight): the train darker, the same in both.
+const int kTunnelShot = 3;
+const float kTunnelSky = 0.1f;
+const float kSeconds = 3.0f; // the plants' sway and the riders' animation
 // From the beach east of the jungle, over the trees: the track up on its
 // tallest trestles there, the train coming down it from the mountain.
 const float kTrainU = 44.0f;
@@ -73,6 +79,15 @@ void expect(bool ok, const char *what)
     std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
     if (!ok)
         ++failures;
+}
+
+// Every car under the open sky, or seeing kTunnelSky of it (step 10h).
+void skyLight(bool tunnel)
+{
+    float sky[TrainModel::PlacementCache::kVehicleCount];
+    for (float &car : sky)
+        car = tunnel ? kTunnelSky : 1.0f;
+    TrainModel::setSkyLight(sky);
 }
 
 // The demo ride, the train where the camera sees it.
@@ -219,6 +234,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
         }
         for (int shot = 0; shot < kShots && ok; ++shot)
         {
+            skyLight(shot == kTunnelShot);
             const Camera cam = camera(kViews[shot]);
             const LightingFrame frame = lightingFrame(track, cam, kHours[shot]);
             lighting.prepare(frame);
@@ -254,6 +270,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
             lighting.end();
             shots[shot] = readBack();
         }
+        skyLight(false);
         glError = glGetError();
         rails.releaseResources();
         world.releaseResources();
@@ -337,8 +354,6 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         {
             ok = true;
             std::vector<TrainModel::Part> parts;
-            TrainModel::parts(track, kSpline, kSeconds, parts);
-            ride.setTrain(parts);
             movers.setMoving(moving); // where they are at kSeconds, as OpenGL draws them
             // the shots, then the morning without the trestles, then the
             // meadow without what moves
@@ -347,6 +362,10 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 const bool last = shot == kShots;
                 const bool still = shot == kShots + 1;
                 const int hour = last ? 0 : (still ? 2 : shot);
+                // (each part carries its car's sky light: step 10h)
+                skyLight(shot == kTunnelShot);
+                TrainModel::parts(track, kSpline, kSeconds, parts);
+                ride.setTrain(parts);
                 const Camera cam = camera(kViews[hour]);
                 for (VulkanTerrain *t : {&terrain, &supports, &movers})
                     t->set(cam.viewProjection, BlockMesh::basicLights(false));
@@ -368,6 +387,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.movingDraws = movers.drawCalls();
             }
         }
+        skyLight(false);
         ride.stop();
         movers.stop();
         supports.stop();
@@ -508,12 +528,13 @@ int main(int argc, char **argv)
             continue;
         int most = 0;
         const int different = differing(opengl[shot], vk[shot], 2, most);
-        std::printf("%.0f:00: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most "
-                    "%d)\n",
-                    kHours[shot], different, total, most);
-        char what[96];
-        std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same scenery",
-                      kHours[shot]);
+        const char *tunnel = shot == kTunnelShot ? ", the cars in a tunnel's light" : "";
+        std::printf("%.0f:00%s: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the "
+                    "most %d)\n",
+                    kHours[shot], tunnel, different, total, most);
+        char what[128];
+        std::snprintf(what, sizeof(what), "%.0f:00%s: OpenGL and Vulkan drew the same scenery",
+                      kHours[shot], tunnel);
         expect(different * 100 <= total * percent, what);
     }
     if (!save.empty() && !noTrestles.empty())
@@ -524,6 +545,18 @@ int main(int argc, char **argv)
         const int changed = differing(vk[0], noTrestles, 2, most);
         std::printf("%.0f:00 without the trestles: %d pixels changed\n", kHours[0], changed);
         expect(changed * 50 >= total, "the trestles show (a fiftieth of the picture or more)");
+        // step 10h: the train darker with little sky, in both (the same amount, as the
+        // pictures match)
+        if (glDrew)
+        {
+            const int glDarker = differing(opengl[0], opengl[kTunnelShot], 2, most);
+            const int vkDarker = differing(vk[0], vk[kTunnelShot], 2, most);
+            std::printf("the cars in a tunnel's light: %d pixels changed in OpenGL, %d in "
+                        "Vulkan\n",
+                        glDarker, vkDarker);
+            expect(glDarker > 300 && vkDarker > 300,
+                   "the train's sky light shows in both (Vulkan reads each car's)");
+        }
         const int moved = differing(vk[2], standingStill, 2, most);
         std::printf("the meadow without what moves: %d pixels changed\n", moved);
         expect(moved * 200 >= total,

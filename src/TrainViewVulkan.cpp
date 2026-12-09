@@ -13,14 +13,18 @@
                   train (ControlPointShape), the handles and the other
                   editing aids into the interface (layOutEditOverlay).
 
-                  Not yet (step 10h): the Fly camera's horizon, the planar
-                  shadows of Lighting off, each car's sky light, a texture
-                  pack's pictures, the graphics card's times on F3.
+                  Step 10h: Lighting off's horizon and planar shadows
+                  (ClassicFrame.h), each car's sky light (fillLightingFrame
+                  works it out, TrainModel::parts carries it), the dirt
+                  behind the title and the loading screen (Gui::backdrop).
+                  Not yet: a texture pack's pictures, the graphics card's
+                  times on F3.
 
 *************************************************************************/
 #include "TrainView.H"
 
 #include "AdvancedLighting.h"
+#include "ClassicFrame.h"
 #include "ControlPointShape.h"
 #include "MatrixMath.h"
 #include "TrainModel.h"
@@ -171,6 +175,10 @@ void TrainView::drawVulkan(VulkanGame &game)
             frame.train = &m_vulkanTrain;
         }
         frame.trestles = sceneryOn();
+        // step 10h: with Lighting off, what drawFrame() adds (the same rules)
+        frame.horizon = ClassicFrame::horizonWanted(s.lighting, s.camera == CameraView::Fly);
+        frame.planarShadows = ClassicFrame::shadowsWanted(s.lighting, s.shadows,
+                                                          s.camera == CameraView::Top, sceneryOn());
         // step 10g: the control points while Edit shows them, as drawStuff()
         if (canEdit())
         {

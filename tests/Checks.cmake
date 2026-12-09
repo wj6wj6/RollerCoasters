@@ -85,3 +85,6 @@ check(VulkanGameCheck TIMEOUT 180 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 10: the big island with the demo ride on it, lit by the sun (the trestles, the
 # headlight), drawn by OpenGL and by Vulkan, compared.
 check(SceneryParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+# Step 10h: Lighting off on the flat island (the planar shadows, the Fly camera's horizon),
+# drawn by OpenGL and by Vulkan (VulkanScene, the window's stencil), compared.
+check(ClassicParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})

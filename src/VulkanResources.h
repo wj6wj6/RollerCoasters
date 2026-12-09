@@ -113,6 +113,21 @@ struct PipelineSetup
     // the first: without the independentBlend feature the two must be
     // alike (OpenGL's glBlendFunc is for every draw buffer too).
     VkFormat secondFormat = VK_FORMAT_UNDEFINED;
+    // Step 10h: what it does with the stencil, as OpenGL's 3DUtils set it
+    // up for Lighting off's planar shadows (only where depthFormat has a
+    // stencil: the window's; none elsewhere): left alone; set to 1 where
+    // the floor is drawn (setupFloor(): glStencilFunc(GL_ALWAYS, 1),
+    // GL_REPLACE however the depth test goes); set to 0 where anything else
+    // is (setupObjects()); or drawn only where it is 1, and set to 0 there
+    // (setupShadows(): GL_EQUAL, so each pixel is darkened once).
+    enum class Stencil
+    {
+        Off,
+        Floor,
+        Object,
+        Shadow
+    };
+    Stencil stencil = Stencil::Off;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,
