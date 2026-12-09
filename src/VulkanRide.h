@@ -185,9 +185,8 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VulkanResources::FrameData m_next = {};
     std::vector<TrainModel::Part> m_parts;
     std::vector<TrainModel::Part> m_points; // the control points (setPoints)
-    int m_pointsFirst = 0;
-    bool m_trackShown =
-        true; // showTrack()                  // where their shape starts in the train's vertex buffer
+    int m_pointsFirst = 0;                  // where their shape starts in the train's vertex buffer
+    bool m_trackShown = true;               // showTrack()
     int m_drawCalls = 0;
     int m_materialDraws = 0;
 };

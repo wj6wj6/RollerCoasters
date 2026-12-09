@@ -630,6 +630,7 @@ void VulkanRide::stop()
     m_parts.clear();
     m_points.clear();
     m_pointsFirst = 0;
+    m_trackShown = true;
     m_longestPart = 0;
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;
