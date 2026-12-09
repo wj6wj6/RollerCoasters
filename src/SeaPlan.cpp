@@ -220,6 +220,18 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
     }
 }
 
+namespace
+{
+// 1 round sunrise and sunset with the sun's square up in a clear sky; 0 by
+// day, once the square (half height 0.035, as in SunLight.cpp) is under
+// the horizon, and in the rain
+float lowSunGlare(const SkyState &sky)
+{
+    const float t = fminf(fmaxf((sky.sunDir[1] + 0.035f) / 0.07f, 0.0f), 1.0f);
+    return sky.dusk * t * t * (3.0f - 2.0f * t) * (1.0f - sky.overcast);
+}
+} // namespace
+
 float exposure(const SkyState &sky, bool underwater)
 {
     // a little brighter at night, as eyes adjust to the moonlight
@@ -230,8 +242,11 @@ float exposure(const SkyState &sky, bool underwater)
     // (and above it darker round sunrise and sunset, as a camera stopped
     // down for the low sun: the whole picture was a pale, milky peach, the
     // sea as light as the sky, where a sunset is deep orange over a dark
-    // sea with one bright road of light on it)
-    const float lowSun = underwater ? 1.0f : 1.0f - 0.4f * sky.dusk;
+    // sea with one bright road of light on it) (only while the sun's square
+    // shows, fading out as it sinks, and not under rain clouds: the
+    // twilight after it, and a grey evening, have no low sun to stop down
+    // for, and went dark too soon)
+    const float lowSun = underwater ? 1.0f : 1.0f - 0.4f * lowSunGlare(sky);
     return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)) *
            lowSun;
 }
@@ -239,8 +254,9 @@ float exposure(const SkyState &sky, bool underwater)
 float vibrance(const SkyState &sky, bool underwater)
 {
     // (round sunrise and sunset the colours a third deeper: the golden
-    // hour's orange and rose, not a pastel)
-    return underwater ? 1.18f : 1.0f + 0.3f * sky.dusk;
+    // hour's orange and rose, not a pastel) (the afterglow too, but not a
+    // grey rain sky)
+    return underwater ? 1.18f : 1.0f + 0.3f * sky.dusk * (1.0f - sky.overcast);
 }
 
 ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel)

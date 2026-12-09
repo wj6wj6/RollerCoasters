@@ -1066,17 +1066,23 @@ void checkSeaData()
            "SeaPlan::particleColours() brighter by day, the bubbles than the specks; "
            "pointScale()");
     // round sunset the picture darker and its colours deeper than at noon;
-    // under the water as before
-    SkyState noon, sunset;
-    noon.day = sunset.day = 1.0f;
-    sunset.dusk = 1.0f;
+    // under the water as before; not darker once the sun's square is down
+    // (the twilight) or under rain clouds, nor deeper in the rain
+    SkyState noon, sunset, twilight, night, rain;
+    noon.day = sunset.day = rain.day = 1.0f;
+    sunset.dusk = twilight.dusk = rain.dusk = 1.0f;
+    twilight.sunDir[1] = night.sunDir[1] = -0.05f;
+    rain.overcast = 1.0f;
     expect(SeaPlan::exposure(sunset, false) < SeaPlan::exposure(noon, false) &&
                SeaPlan::vibrance(sunset, false) > SeaPlan::vibrance(noon, false) &&
                SeaPlan::vibrance(noon, false) == 1.0f &&
                SeaPlan::exposure(sunset, true) == SeaPlan::exposure(noon, true) &&
-               SeaPlan::vibrance(sunset, true) == SeaPlan::vibrance(noon, true),
+               SeaPlan::vibrance(sunset, true) == SeaPlan::vibrance(noon, true) &&
+               SeaPlan::exposure(twilight, false) == SeaPlan::exposure(night, false) &&
+               SeaPlan::exposure(rain, false) == SeaPlan::exposure(noon, false) &&
+               SeaPlan::vibrance(rain, false) == 1.0f,
            "SeaPlan::exposure() and vibrance(): darker and deeper round sunset, the same "
-           "under the water");
+           "under the water, after the sun is down and in the rain");
 }
 } // namespace
 
