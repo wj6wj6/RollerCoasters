@@ -137,8 +137,9 @@ void VulkanSea::fillPost(int frame)
     const SkyState &sky = m_sun->plan().sky;
     const int width = static_cast<int>(m_scene.extent.width);
     const int height = static_cast<int>(m_scene.extent.height);
-    // (the glow only for the sea to read: with Water on)
-    m_murkWanted = m_on && SeaPlan::murkWanted(sky, m_underwater);
+    // (the glow only for the sea to read: with Water on, and not with World >
+    // Reflect: Sky, whose water reads no scene, as OpenGL's)
+    m_murkWanted = m_on && !m_skyMapped && SeaPlan::murkWanted(sky, m_underwater);
     const LightingFrame &weather = m_sun->frame();
     m_wetWanted =
         SeaPlan::wetWanted(weather.wetness, m_underwater, SeaPlan::orthographic(m_projection));

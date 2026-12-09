@@ -7,7 +7,7 @@
 - `Time`（0–24 時）控制太陽、月亮與天空；光源白天像裝飾，夜晚與暗處才照亮四周。
 - `Rain`：天空轉陰、雨絲、水面漣漪，地面逐漸變濕並出現會反光的水窪。
 - `Materials`（`Lighting` →`Materials...`）：特殊材質各有自己的反光：鋼軌與礦車是金屬、金塊與礦石裡的金點像黃金、水晶與鑽石有閃光與彩色火光、玻璃與冰有 Fresnel 反射（冰上還有一層水膜）、雪會閃爍、海晶石有隨角度變色的薄膜、熔岩的光可調。每種材質的 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 都有滑桿，存在 `data/materials.txt`；`Reflections` 可選 `Off`（只有太陽的高光）、`Sky`（只映天空）、`Screen`（預設，螢幕空間追蹤映出場景）。平坦編輯島北邊有一排展示台（金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿），站在冰地板上。
-- `Reflect`（`World` 畫面，`--reflect scene|sky`）：水面的光學。`Scene`（預設）是多 pass 的場景反射與折射：反射 pass（鏡射相機）、螢幕空間反射、水面下的場景與深度；`Sky` 只用天空環境貼圖（sky box）：反射與折射都只查天空（折射光線朝下時是 sky box 的暗藍底），不畫反射 pass、不做 SSR、不看水面下的場景。Renderer 選 Vulkan 時畫面相同，但反射 pass 仍然畫（省不到時間）。用來對照 P4 的 Sky mapping 與 Multi-pass 兩種做法。
+- `Reflect`（`World` 畫面，`--reflect scene|sky`）：水面的光學。`Scene`（預設）是多 pass 的場景反射與折射：反射 pass（鏡射相機）、螢幕空間反射、水面下的場景與深度；`Sky` 只用天空環境貼圖（sky box）：反射與折射都只查天空（折射光線朝下時是 sky box 的暗藍底），不畫反射 pass、不做 SSR、不看水面下的場景。Renderer 選 Vulkan 時也一樣（不畫反射 pass、夜晚不做水下微光的副本）。用來對照 P4 的 Sky mapping 與 Multi-pass 兩種做法。
 - `Waves`（`World` 畫面，或 `V`）：海面的 `Blend`（預設，下面三種合一：Gerstner 長浪、高度圖兩層細浪、波動方程的漣漪）、`Gerstner`、`Height Map`（課程高度圖序列三層疊加）、`Wave Equation`（GPU 解波動方程；`B`、Fly 關 `Edit` 時右鍵丟石頭，列車穿過海面、下雨都會激起漣漪）。
 
 ## 怎麼到達
