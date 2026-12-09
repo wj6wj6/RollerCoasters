@@ -170,13 +170,25 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
 // sea bed both use these, so the light below comes from the waves above.
 // (The bends change over minutes: changing in half a minute, as the
 // swells' warp does, they carried every short wave sideways at up to a
-// unit a second, the whole caustic net with them.) oceanDetailSlopeChange()
-// takes this warp's change along x and z from the same numbers: change
-// them there too.
+// unit a second, the whole caustic net with them.) Its four bends: how
+// fast each changes across the sea (along z, x - z, x and x + z) and in
+// time, and how far the first two and the last two reach;
+// oceanDetailSlopeChange() takes the warp's change along x and z from the
+// same numbers.
+const vec4 kWarpFreq = vec4(0.023, 0.017, 0.021, 0.019);
+const vec4 kWarpSpeed = vec4(0.021, -0.016, -0.019, 0.014);
+const vec2 kWarpReach = vec2(3.3, 2.4);
+
+vec4 oceanDetailBends(vec2 p, float t)
+{
+    return vec4(p.y, p.x - p.y, p.x, p.x + p.y) * kWarpFreq + t * kWarpSpeed;
+}
+
 vec2 oceanDetailWarp(vec2 p, float t)
 {
-    return p + vec2(sin(p.y * 0.023 + t * 0.021) * 3.3 + cos((p.x - p.y) * 0.017 - t * 0.016) * 2.4,
-                    cos(p.x * 0.021 - t * 0.019) * 3.3 + sin((p.x + p.y) * 0.019 + t * 0.014) * 2.4);
+    vec4 w = oceanDetailBends(p, t);
+    return p + vec2(sin(w.x) * kWarpReach.x + cos(w.y) * kWarpReach.y,
+                    cos(w.z) * kWarpReach.x + sin(w.w) * kWarpReach.y);
 }
 
 // The twenty waves, worked out once from the rules below and written down
@@ -184,7 +196,8 @@ vec2 oceanDetailWarp(vec2 p, float t)
 // (negative: it runs back against the wind), kDetailPhase its phase, its
 // groups' two phases and its slope. (every pixel of the sea and of the sea
 // bed worked them all out again for every wave, two or three times a
-// pixel, and that was half the caustics' cost; SeaParityCheck works them
+// pixel: half the caustics' cost on llvmpipe, about a tenth on an RTX 5060
+// Laptop, 0.1 of 1.1 ms under water; SeaParityCheck works them
 // out again from these rules and checks the numbers here.)
 // * Wave i's k-th number (k 1 to 5), 0 to 1: fract(i * a + k * 0.618), the
 //   step a irrational and different for each k (the fractional parts of the
@@ -301,14 +314,13 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
 // the origin, at x ~ 10^5, e was hardly more than a float's last bit)
 void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 gdx, out vec2 gdz)
 {
-    // the warp's change, with oceanDetailWarp()'s numbers
-    float wa = p.y * 0.023 + t * 0.021;
-    float wc = (p.x - p.y) * 0.017 - t * 0.016;
-    float wb = p.x * 0.021 - t * 0.019;
-    float wd = (p.x + p.y) * 0.019 + t * 0.014;
-    vec2 q = p + vec2(sin(wa) * 3.3 + cos(wc) * 2.4, cos(wb) * 3.3 + sin(wd) * 2.4);
-    vec2 qdx = vec2(1.0 - sin(wc) * (0.017 * 2.4), cos(wa) * (0.023 * 3.3) + sin(wc) * (0.017 * 2.4));
-    vec2 qdz = vec2(cos(wd) * (0.019 * 2.4) - sin(wb) * (0.021 * 3.3), 1.0 + cos(wd) * (0.019 * 2.4));
+    // the warp (oceanDetailWarp()) and its change: qdx is how q.x changes
+    // along x and z, qdz how q.y does
+    vec4 w = oceanDetailBends(p, t);
+    vec4 fr = kWarpFreq * kWarpReach.xyxy;
+    vec2 q = oceanDetailWarp(p, t);
+    vec2 qdx = vec2(1.0 - sin(w.y) * fr.y, cos(w.x) * fr.x + sin(w.y) * fr.y);
+    vec2 qdz = vec2(cos(w.w) * fr.w - sin(w.z) * fr.z, 1.0 + cos(w.w) * fr.w);
     gdx = vec2(0.0);
     gdz = vec2(0.0);
     for (int i = 0; i < 20; ++i) {
