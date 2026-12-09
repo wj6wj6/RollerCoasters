@@ -32,6 +32,11 @@
 #include "Track.H"
 #include "TrackSampling.h"
 
+namespace EditOverlay
+{
+class Painter;
+}
+
 // The built-in pictures of the sleepers' wood and the rails' iron: 16 x 16
 // RGBA, made the same way every time (TrackRenderer draws them unless a
 // texture pack gives its own). No OpenGL.
@@ -163,9 +168,10 @@ class TrackRenderer
 
     // The points the rails are built from, for showing how the track was
     // subdivided: a line along them, a rib across the rails at each and a
-    // dot on each. Drawn over everything, without lighting. Call after
-    // draw(), which works the mesh out.
-    void drawSamples() const;
+    // dot on each, over everything (EditOverlay.h: both renderers draw
+    // them with the interface). Works the mesh out as draw() does.
+    void paintSamples(const CTrack &track, TrackSplineType splineType, bool adaptive,
+                      EditOverlay::Painter &painter);
 
     // Points the rails are built from now, and with the fixed sampling.
     int railSampleCount() const

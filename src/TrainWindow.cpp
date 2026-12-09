@@ -413,6 +413,9 @@ void TrainWindow::layOutInterface()
     ui::Gui &gui = trainView->m_gui;
     PerfScope phase(PerfStage::Interface);
     gui.beginFrame(trainView->w(), trainView->h());
+    // the editing aids under the menus (TrainView::layOutEditOverlay)
+    if (trainView->frameShowsScene)
+        gui.shapes(trainView->m_editOverlay);
     // A check's pictures show only the scene, unless --menu opened a screen
     // (main.cpp) to see it; that screen takes no input.
     if (!automated || menu.screen() != GameMenu::Screen::None)

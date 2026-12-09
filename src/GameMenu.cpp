@@ -1081,8 +1081,8 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     else if (gui.cycle(right(gui, 3), "Style", kStyles, s.style))
         changed = true;
     // Renderer, as a block game's graphics mode: saved at once and drawn
-    // with from the next start (step 10f: Vulkan draws the game itself,
-    // without the editing aids for now).
+    // with from the next start (step 10f: Vulkan draws the game itself;
+    // step 10g: the editing aids too; a few effects come later).
     static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan"};
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
     int renderer = vulkan ? 1 : 0;
@@ -1100,7 +1100,7 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     }
     gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
              vulkan != drawing ? "Next start"
-             : vulkan          ? "No editing yet"
+             : vulkan          ? "A few effects later"
                                : "Draws everything",
              ui::kGrey);
     // as a shader pack's settings: a screen of their own
