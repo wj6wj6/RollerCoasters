@@ -4,12 +4,16 @@
      Comment:     See UiAtlas.h. Layout: the font's 95 cells fill the top
                   left (16 per row, 6 rows of 8 texels); the skins sit in a
                   row of 16 x 16 tiles below it, starting at y = 64; the
-                  icons in a row of 16 x 16 cells at y = 96.
+                  icons in a row of 16 x 16 cells at y = 96; the dirt
+                  (32 x 32) at y = 128.
 
 *************************************************************************/
 
 #include "UiAtlas.h"
 #include "PixelFont.h"
+
+#include "../LandTextures.h"
+#include "../PixelArt.h"
 
 namespace
 {
@@ -378,5 +382,17 @@ std::vector<unsigned char> ui::UiAtlas::build()
                     put(image, ix + x, iy + y, c);
             }
     }
+
+    // The dirt as the island's blocks have it (only if it has the size
+    // kept for it).
+    const PixelArt::Image dirt = LandTextures::make(LandTextures::DIRT);
+    if (PixelArt::sizeOf(dirt) == kDirtSize)
+        for (int y = 0; y < kDirtSize; ++y)
+            for (int x = 0; x < kDirtSize; ++x)
+            {
+                const size_t i = static_cast<size_t>(y * kDirtSize + x) * 4;
+                put(image, kDirtX + x, kDirtY + y,
+                    {dirt[i], dirt[i + 1], dirt[i + 2], dirt[i + 3]});
+            }
     return image;
 }

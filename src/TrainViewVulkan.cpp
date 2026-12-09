@@ -22,9 +22,7 @@
 
 #include "AdvancedLighting.h"
 #include "ControlPointShape.h"
-#include "LandTextures.h"
 #include "MatrixMath.h"
-#include "PixelArt.h"
 #include "TrainModel.h"
 #include "TrainWindow.H"
 #include "Utilities/Platform.H"
@@ -32,31 +30,6 @@
 
 #include <cmath>
 #include <cstdio>
-
-namespace
-{
-// Behind the title, its screens and the loading screen: the dirt's own
-// colour, darkened as OpenGL's loading screen darkens its tiles (the
-// tiles themselves come with step 10h).
-void dirtColour(float rgba[4])
-{
-    static float dirt[3] = {-1.0f, 0.0f, 0.0f};
-    if (dirt[0] < 0.0f)
-    {
-        const PixelArt::Image pixels = LandTextures::make(LandTextures::DIRT);
-        double sum[3] = {0.0, 0.0, 0.0};
-        size_t count = 0;
-        for (size_t i = 0; i + 3 < pixels.size(); i += 4, ++count)
-            for (int k = 0; k < 3; ++k)
-                sum[k] += pixels[i + static_cast<size_t>(k)];
-        for (int k = 0; k < 3; ++k)
-            dirt[k] = count > 0 ? static_cast<float>(sum[k] / count / 255.0 * 0.25) : 0.0f;
-    }
-    for (int k = 0; k < 3; ++k)
-        rgba[k] = dirt[k];
-    rgba[3] = 1.0f;
-}
-} // namespace
 
 //************************************************************************
 //
@@ -96,8 +69,9 @@ void TrainView::drawVulkan(VulkanGame &game)
         glVersionText.clear();
     }
     frameShowsScene = false;
-    float clear[4];
-    dirtColour(clear);
+    // black behind the title and the loading screen, as OpenGL clears it
+    // (the dirt is the interface's: Gui::backdrop)
+    float clear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     VulkanScene::Frame frame;
     LightingFrame sun;
     bool world = false;
@@ -264,6 +238,7 @@ void TrainView::layOutLoading(float done, const char *stage)
 {
     const float filled = fmaxf(0.0f, fminf(1.0f, done));
     m_gui.beginFrame(w(), h());
+    m_gui.backdrop(); // the dark dirt behind it (step 10h)
     const int middleX = m_gui.width() / 2, middleY = m_gui.height() / 2;
     m_gui.text(middleX, middleY - 16, stage, ui::kWhite, ui::Align::Center);
     const int barWidth = m_gui.width() * 3 / 5 < 200 ? m_gui.width() * 3 / 5 : 200;

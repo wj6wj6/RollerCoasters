@@ -8,7 +8,8 @@
 // from: MatrixMath::rotation against glRotatef's matrix, the track's triangles (every quad of
 // the sleepers, plates and rail strips, the wood first) and the train's parts (whole quads,
 // pictures that exist, as many as draw() draws), and replacing the track on the card. Step 10g:
-// a third shot with the control points (ControlPoint::draw against VulkanRide::setPoints).
+// a third shot with the control points (ControlPoint::draw against VulkanRide::setPoints). Step
+// 10h: each part carries its car's sky light (TrainModel::setSkyLight).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -405,6 +406,25 @@ int main(int argc, char **argv)
                     pictures.size());
         expect(whole, "every part of the train is whole quads of the shared vertices");
         expect(pictured, "the train's pictures are all there, RGBA");
+
+        // Step 10h: each part carries its car's sky light (setSkyLight), which Vulkan pushes
+        // with it as OpenGL's glow() passes it in texture unit 1; 1 (open sky) by default.
+        bool open = !parts.empty();
+        for (const TrainModel::Part &part : parts)
+            open = open && part.sky == 1.0f;
+        const float tunnel[TrainModel::PlacementCache::kVehicleCount] = {0.1f, 0.2f, 0.3f,
+                                                                         0.4f, 0.5f, 2.0f};
+        TrainModel::setSkyLight(tunnel);
+        std::vector<TrainModel::Part> dim;
+        TrainModel::parts(track, kSpline, kTime[0], dim);
+        bool carried = !dim.empty();
+        for (const TrainModel::Part &part : dim)
+            carried = carried && part.vehicle >= 0 &&
+                      part.vehicle < TrainModel::PlacementCache::kVehicleCount &&
+                      part.sky == (std::min)(tunnel[part.vehicle], 1.0f);
+        const float sky[TrainModel::PlacementCache::kVehicleCount] = {1, 1, 1, 1, 1, 1};
+        TrainModel::setSkyLight(sky);
+        expect(open && carried, "each part carries its car's sky light (at most 1)");
     }
 
     if (volkInitialize() != VK_SUCCESS)

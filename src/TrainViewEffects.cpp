@@ -528,54 +528,14 @@ void TrainView::drawLoadingScreen(float done, const char *stage)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    const float width = static_cast<float>(w()), height = static_cast<float>(h());
-    glOrtho(0.0, static_cast<double>(width), 0.0, static_cast<double>(height), -1.0, 1.0);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    // the dirt, darkened, in tiles of 64 pixels
-    if (m_loadingTexture == 0)
-        m_loadingTexture = PixelArt::upload(LandTextures::make(LandTextures::DIRT), true);
-    glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, m_loadingTexture);
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-    const float tile = 64.0f;
-    glColor3f(0.25f, 0.25f, 0.25f);
-    glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 0.0f);
-    glVertex2f(0.0f, 0.0f);
-    glTexCoord2f(width / tile, 0.0f);
-    glVertex2f(width, 0.0f);
-    glTexCoord2f(width / tile, height / tile);
-    glVertex2f(width, height);
-    glTexCoord2f(0.0f, height / tile);
-    glVertex2f(0.0f, height);
-    glEnd();
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glDisable(GL_TEXTURE_2D);
-
-    glPopMatrix();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopAttrib();
-
-    // Without a stage only the dirt: the title and its screens draw over it.
+    // Without a stage nothing more: the title and its screens draw the
+    // dirt under themselves (TrainWindow::layOutInterface).
     if (stage == nullptr)
         return;
 
-    // The stage in the pixel font over a grey bar that fills with green, and
-    // the percentage under it (Ui/Gui.h; TrainViewVulkan.cpp lays it out
-    // for Vulkan too).
+    // The dirt, then the stage in the pixel font over a grey bar that fills
+    // with green, and the percentage under it (Ui/Gui.h; TrainViewVulkan.cpp
+    // lays it out for Vulkan too).
     layOutLoading(done, stage);
     m_guiRenderer.draw(m_gui);
 }

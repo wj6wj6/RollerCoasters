@@ -105,6 +105,10 @@ struct Part
     float warm = 0.0f;
     int vehicle = 0;  // which car it belongs to (setSkyLight())
     int material = 0; // a Materials::Id
+    // How much of the sky its car sees (setSkyLight(), as parts() found
+    // it; step 10h): the lighting shader's sky light on it, so a cart in a
+    // tunnel does not mirror the open sky.
+    float sky = 1.0f;
     float model[16] = {};
 };
 

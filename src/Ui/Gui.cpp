@@ -440,6 +440,37 @@ bool ui::Gui::textField(const Rect &r, std::string &value, size_t maxLength)
     return value != before;
 }
 
+void ui::Gui::backdrop()
+{
+    const float size = static_cast<float>(UiAtlas::kSize);
+    const float u0 = static_cast<float>(UiAtlas::kDirtX) / size;
+    const float dirtTop = static_cast<float>(UiAtlas::kDirtY) / size;
+    const float texel = 1.0f / size;
+    const float perPixel = static_cast<float>(UiAtlas::kDirtSize) / kBackdropTile; // texels
+    for (int bottom = m_pixelHeight; bottom > 0; bottom -= kBackdropTile)
+    {
+        // the top row of tiles cut off where the window ends
+        const int top = bottom - kBackdropTile > 0 ? bottom - kBackdropTile : 0;
+        for (int left = 0; left < m_pixelWidth; left += kBackdropTile)
+        {
+            const int right =
+                left + kBackdropTile < m_pixelWidth ? left + kBackdropTile : m_pixelWidth;
+            Quad q;
+            q.x0 = static_cast<float>(left);
+            q.x1 = static_cast<float>(right);
+            q.y0 = static_cast<float>(top);
+            q.y1 = static_cast<float>(bottom);
+            q.u0 = u0;
+            q.u1 = u0 + static_cast<float>(right - left) * perPixel * texel;
+            // upside down: the dirt's first row at the tile's bottom
+            q.v1 = dirtTop;
+            q.v0 = dirtTop + static_cast<float>(bottom - top) * perPixel * texel;
+            q.color = kBackdropTint;
+            m_quads.push_back(q);
+        }
+    }
+}
+
 void ui::Gui::projection(float m[16]) const
 {
     ::ortho(0.0f, static_cast<float>(m_pixelWidth), static_cast<float>(m_pixelHeight), 0.0f, -1.0f,
