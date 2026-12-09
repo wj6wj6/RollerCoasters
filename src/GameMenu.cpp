@@ -1073,8 +1073,7 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
         tw.setFullscreen(fullscreen);
     // the picture's style: as it is, or non-photorealistic (drawn in the
     // post pass: a toon's cel bands and ink, pencil sketch, oil paint)
-    // (Vulkan has no style pass yet: shown greyed out, as the setting is
-    // kept for when OpenGL draws again)
+    // (Vulkan has no style pass yet: shown greyed out)
     static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
     const bool drawing = tw.vulkan != nullptr; // what draws this run
     if (drawing)
