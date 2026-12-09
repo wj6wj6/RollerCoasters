@@ -9,7 +9,7 @@
 - F3 切換效能畫面（見 [performance.md](performance.md)），開著時取代左上角按鍵提示；F1 連它一起隱藏。
 - F11 切換全螢幕（視窗所在的螢幕、原生解析度），再按一次回到原本的視窗位置與大小（原本最大化的話仍最大化）；`Lighting` 有同一個 `Fullscreen` 開關。
 - Esc 選單：`Back to Ride`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Grand Tour`、`Quit to Title`；子畫面各有 `Done`，Esc 回上一層。
-- Renderer（Vulkan 搬遷步驟 2，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：`Lighting` 的 `Renderer: OpenGL / Vulkan (Preview)` 像方塊遊戲的畫面設定，選了立刻存進 exe 旁的 `data\options.txt`（`renderer:vulkan`），選 Vulkan 時問 `Restart now to draw with Vulkan?`，Yes 關掉並重開程式，No 則下次啟動生效（旁邊顯示 `Next start: preview`）。Vulkan 預覽是另一個視窗（沒有 OpenGL），把畫面清成天空色、48 秒過一天，上面用 Vulkan 畫方塊遊戲風的設定畫面（步驟 4）：左上角四行數字，下方按鈕 `Frames in Flight: 1/2/3`、`VSync: ON/OFF`、`CPU Work 8 ms: ON/OFF`、`GPU Work: 0/4/8/16 ms`、`Back to OpenGL`，滑鼠移上去變色、按下和對應按鍵效果相同，F1 隱藏與顯示。
+- Renderer（Vulkan 搬遷步驟 2，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：`Lighting` 的 `Renderer: OpenGL / Vulkan` 像方塊遊戲的畫面設定，選了立刻存進 exe 旁的 `data\options.txt`（`renderer:vulkan`），選的和這次在畫的不同時問 `Restart now to draw with Vulkan?`（或 `... with OpenGL?`），Yes 關掉並重開程式，No 則下次啟動生效（旁邊顯示 `Next start`；Vulkan 在畫時顯示 `No editing yet`，OpenGL 時 `Draws everything`）。步驟 10f 起 Vulkan 畫的是遊戲本身（見下面「遊戲用 Vulkan 畫」）；步驟 2–10e 時是 Vulkan 預覽：另一個視窗（沒有 OpenGL），把畫面清成天空色、48 秒過一天，上面用 Vulkan 畫方塊遊戲風的設定畫面（步驟 4）：左上角四行數字，下方按鈕 `Frames in Flight: 1/2/3`、`VSync: ON/OFF`、`CPU Work 8 ms: ON/OFF`、`GPU Work: 0/4/8/16 ms`、`Back to OpenGL`，滑鼠移上去變色、按下和對應按鍵效果相同，F1 隱藏與顯示。
 - 預覽的標題也顯示時刻、fps、幾幀在跑與 vsync、CPU 假負載、GPU 時間、CPU 等 fence／acquire 的毫秒數、顯卡與按鍵提示；`1`／`2`／`3` 切幾幀同時在跑，`C` 讓 CPU 每幀在等完 fence 之後忙 8 ms，`G` 讓 GPU 每幀約忙 0／4／8／16 ms（標題 `gpu X ms (work Y ms)`），`V` 切 vsync（關掉時標題顯示 `MAILBOX` 或 `IMMEDIATE`）；Esc 在同一次執行改開 OpenGL 並把設定改回 OpenGL，關掉視窗則結束程式、設定保留。Vulkan 開不起來時也改開 OpenGL，標題畫面先顯示 `Renderer` 通知與原因。命令列 `--renderer opengl|vulkan` 優先於存檔；自動模式沒給 `--renderer` 時一律 OpenGL。
 - 方塊島（步驟 5）：預覽一開先在畫面中間顯示 `Building the island NN%`，建好後介面下面是整座島（方塊與植物，像 Lighting 關掉時的燈光；還沒有水、玻璃、太陽與陰影，海的地方是天空色），相機像方塊遊戲標題畫面一樣慢慢繞著島轉，左上角多一行 `island: N of M chunks, D draws, X MB of vertices`。`--doctor` 多一項 `vulkan island`（畫了幾個分塊、幾次 draw call），它的 60 幀從島建好才開始算。
 - 軌道與列車（步驟 6）：預覽一開就有 Grand Tour 的軌道（木枕木、鐵軌），列車（熔爐車與載著乘客的礦車）從上岸處出發、以程式裡 Grand Tour 的速度繞行，乘客會隨轉彎與上下坡擺動；`T` 或 `Camera` 按鈕切到跟車鏡頭（前車上方往前看），再按回繞島；`R` 或 `Ride` 隱藏／顯示軌道與列車；左上角多一行 `ride: shown, D draws (N train parts), X of Y along`。`--doctor` 多一項 `vulkan ride`（軌道 2 次 draw call、列車幾個部件）。
@@ -25,7 +25,8 @@
 - 頭燈與木棧橋（步驟 10a）：軌道懸空的地方站在木棧橋上（柱子、橫樑、燈籠、藤蔓），和 OpenGL 同一段路一樣；夜裡列車前方被頭燈照出一圈光。`--doctor` 多一項 `vulkan trestles`。
 - 會動的景物（步驟 10b）：風車的扇葉在轉、羊豬牛在草地上走、三顆熱氣球上下飄、櫻花林有花瓣落下，和 OpenGL 一樣；`--doctor` 多一項 `vulkan moving scenery`。
 - 特殊材質（步驟 10c）：鋼軌與礦車的金屬反光、金塊、鑽石與水晶的閃光、冰的鏡面，映出天空，和 OpenGL 的 Lighting > Materials 設為 Sky 時一樣；步驟 10d 起照 TrainView 的預設 Screen，有海的圖（Water、Bloom 或 SSAO 開）時另外在畫面上追蹤，軌道映出旁邊的島、海與列車。互動時讀 `data/materials.txt`。`--doctor` 多一項 `vulkan materials`（10d 起也要求追蹤 pass 畫了）。
-- `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。`--renderer vulkan` 配 `--screenshot`／`--benchmark` 被拒絕（結束碼 2）。
+- `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。步驟 10f 起 `--renderer vulkan` 也可以配 `--screenshot`／`--benchmark`（之前被拒絕）。
+- 遊戲用 Vulkan 畫（步驟 10f）：Renderer 選 Vulkan 重開後是同一個遊戲視窗：標題畫面、`Play` 選島、載入畫面、選單、快捷欄、五種相機、`Run`、軌道載入與存檔都和 OpenGL 一樣，只是由 Vulkan 畫（F3 的顯卡行寫 `<顯卡> / Vulkan`）。還沒有的：Edit（控制點、gizmo、點選；Vulkan 時進不了編輯）、Fly 的覆蓋、平坦島的平面陰影、隧道裡每節車的天光、F3 的 GPU 時間、材質包、載入畫面的泥土方塊（先用泥土色）。Chase 相機進隧道會壓低、拖曳環繞不穿進方塊，和 OpenGL 一樣。Vulkan 開不起來時改開 OpenGL，標題畫面說明原因（Options > Lighting 也顯示 OpenGL）；畫到一半出錯或世界放不上顯卡就關窗、跳訊息，下次用 OpenGL。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
 ## 怎麼到達
@@ -38,6 +39,7 @@
 - 空狀態：`smoke -Only world-flat`（`--scenery off`，接近 `Reset` 後的畫面）。
 - 視窗大小：`screenshot -Name narrow -AppArgs '--size','800x600'`。
 - Vulkan：直接執行 `RollerCoasters --renderer vulkan --doctor`（不經 `control-app.ps1`，沒有截圖）。
+- Vulkan 畫的遊戲（步驟 10f）：`screenshot -Name vk-tour -AppArgs '--renderer','vulkan'`，與不帶 `--renderer` 的同名截圖並排比；`--scenery off`、`--light off`、`--camera world|chase|top` 各一張。
 - 快捷欄與 `Run`、`Reset Track` 沒有 CLI，需要手動檢查；自動模式（`--doctor`、`--screenshot`）不畫快捷欄與按鍵提示，截圖只有場景。
 - 選單畫面的排版：`screenshot -Name menu-track -AppArgs '--menu','track'`（`pause`、`ride`、`camera`、`track`、`lighting`、`world`、`controls`），在場景上打開該畫面再截圖；自動模式不收輸入，按鈕只能看、不能點。
 
@@ -73,6 +75,8 @@
 - Vulkan 會動的景物（步驟 10b）：繞島時看得到風車扇葉轉、動物走動、熱氣球飄、花瓣落下，海面倒影裡也有；`vulkan moving scenery` PASS。OpenGL 這邊風車與動物不再跟著樹葉隨風搖（舊的畫法意外繼承了最後一個植物頂點的擺動），其他畫面不變。
 - Vulkan 特殊材質（步驟 10c）：跟車鏡頭與繞島時，鋼軌、礦車、金塊、冰的反光和 OpenGL（Lighting > Materials 設 Sky）並排看相近；平坦島北邊（Reset Track 後往北看）的展示台八種材質各有自己的高光與反射；`vulkan materials`、`vulkan validation` PASS。OpenGL 這邊只有金、寶石的閃光換了位置（雜湊不用 `sin()`），其他畫面不變。
 - Vulkan 螢幕空間材質反射（步驟 10d）：OpenGL 的 Lighting > Materials 設 Screen（預設），Vulkan 預覽開 Water；跟車鏡頭看鋼軌與展示台，軌道與金屬映出的島、海、列車和 OpenGL 並排看相近，水面上沒有追蹤的痕跡；`vulkan materials` 說「reflections traced on screen」、`vulkan validation` PASS。OpenGL 這邊畫面不變。
+- Vulkan 畫的遊戲（步驟 10f）：Lighting > Renderer 選 Vulkan → Yes：程式重開，標題畫面、選單與快捷欄和 OpenGL 一樣清楚；`Play` 兩座島各進一次（載入畫面進度條前進、建好後和 OpenGL 同一個相機並排看相近），切五種相機、`Run`、Lighting 開關、Water／Bloom／SSAO、時間、`Quit to Title` 再 `Play`、F11 全螢幕、縮放視窗，都不閃退、不黑屏；F3 顯示 `/ Vulkan`；選單切回 OpenGL → Yes 回 OpenGL。
+- Vulkan 不走後製時的水與玻璃（步驟 10e）：Vulkan 預覽關掉 Water、Bloom、SSAO（或 Lighting 設 Basic），看平坦島上的池塘與玻璃；陸上的水和玻璃要畫出來、透得到後面，和 OpenGL 並排看相近，玻璃不會蓋住後面的列車；`vulkan validation` PASS。
 - 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 按到 8 ms（與 CPU 差不多），`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
 - `1`–`5` 與點格子切換五種相機，選中的格子有白框，上方短暫顯示名稱；`6` 切換 Edit（格子變綠）；`7` 進入新增點；`8` 刪除選取的點；`9` 與 `P` 相同。

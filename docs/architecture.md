@@ -7,25 +7,31 @@
 flowchart LR
     Main[main] --> Control[AppControl / 命令列、軌道檔檢查、畫面判讀、PNG]
     Main -->|--renderer vulkan --doctor| Probe[VulkanProbe / 經 volk 找 Vulkan、列出並選顯卡]
-    Main -->|Renderer: Vulkan| Preview[VulkanPreview / 沒有 OpenGL 的預覽視窗，Esc 回 OpenGL]
-    Preview --> VkRenderer[VulkanRenderer / instance、裝置、swapchain，每幀清成天空色]
-    Preview --> VkGui[VulkanGui / 用 Vulkan 畫 Gui 的設定畫面]
+    Main -->|--renderer vulkan --doctor| Preview[VulkanPreview / 沒有 OpenGL 的預覽視窗，doctor 的 Vulkan 檢查]
+    Window -->|Renderer: Vulkan| VkGame[VulkanGame / 遊戲視窗的 Vulkan：renderer、介面、玩的那座島]
+    VkGame --> VkRenderer[VulkanRenderer / instance、裝置、swapchain，每幀清成天空色]
+    VkGame --> VkGui[VulkanGui / 用 Vulkan 畫 Gui 的設定畫面]
+    VkGame --> VkScene[VulkanScene / 世界的各塊：島、軌道、太陽、海，每幀照相機與設定接好、排好順序]
+    View -->|drawVulkan：Frame、介面| VkGame
+    Preview --> VkRenderer
+    Preview --> VkGui
+    Preview --> VkScene
     VkGui -->|Overlay| VkRenderer
-    Preview --> VkTerrain[VulkanTerrain / 用 Vulkan 畫方塊島]
+    VkScene --> VkTerrain[VulkanTerrain / 用 Vulkan 畫方塊島]
     VkTerrain -->|Overlay| VkRenderer
     VkTerrain -->|takePacked| Land
-    Preview --> VkRide[VulkanRide / 用 Vulkan 畫軌道與列車]
+    VkScene --> VkRide[VulkanRide / 用 Vulkan 畫軌道與列車]
     VkRide -->|Overlay| VkRenderer
     VkRide -->|triangles| Rails
     VkRide -->|parts| Train
-    Preview --> VkSun[VulkanSun / 太陽光、兩張陰影圖、set 2]
+    VkScene --> VkSun[VulkanSun / 太陽光、兩張陰影圖、set 2]
     VkSun -->|Overlay prepare| VkRenderer
     VkSun -->|plan| SunPlan[SunLight / 太陽、天空、霧與陰影圖相機的算式]
     VkTerrain -->|Caster| VkSun
     VkRide -->|Caster| VkSun
     VkTerrain --> VkRes[VulkanResources / 上傳 buffer 與貼圖、pipeline、每幀的矩陣與燈光]
     VkRide --> VkRes
-    Preview --> VkSea[VulkanSea / 天空與海面：HDR、反射、折射複本、色調映射；水下的光柱、霧、氣泡]
+    VkScene --> VkSea[VulkanSea / 天空與海面：HDR、反射、折射複本、色調映射；水下的光柱、霧、氣泡]
     VkSea -->|Overlay prepare + record| VkRenderer
     VkTerrain -->|Drawer| VkSea
     VkRide -->|Drawer| VkSea
@@ -33,11 +39,11 @@ flowchart LR
     VkSea -->|port| SeaGlsl[SeaGlsl / 海的 GLSL，OpenGL 原文與轉成 Vulkan 的]
     VkSea --> SeaPlan[SeaPlan / 海面網格、岸邊距離場、水色與曝光、光柱圖與微粒的算式]
     VkSea -->|bubbleSources| Ocean
-    Preview --> VkSeaFloor[VulkanTerrain 第二份 / 海床，帶海的貼圖]
+    VkScene --> VkSeaFloor[VulkanTerrain 第二份 / 海床，帶海的貼圖]
     VkSeaFloor -->|takePacked、pictures| Ocean
     VkSeaFloor -->|Caster| VkSun
     VkSeaFloor -->|Drawer| VkSea
-    Preview --> VkLife[VulkanSeaLife / 海中生物，instancing 一個 draw]
+    VkScene --> VkLife[VulkanSeaLife / 海中生物，instancing 一個 draw]
     VkLife -->|seaLife| Ocean
     VkLife -->|Drawer| VkSea
     VkRenderer --> Probe
@@ -165,12 +171,12 @@ flowchart LR
 
 | 路徑 | 職責 |
 |---|---|
-| `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗並執行 `run()`；自動模式結束後回傳結果。 |
+| `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入；不需要視窗，由 `AppControlCheck` 測試。 |
 | `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
 | `src/VulkanRenderer.h/.cpp` | Vulkan 搬遷的步驟 2：instance（有 validation layer 就開並計數錯誤）、surface、裝置與 queue、swapchain（UNORM、FIFO）、command buffer、fence 與 semaphore；`drawFrame()` 用 dynamic rendering 把視窗清成一個顏色並呈現，視窗大小改變時重建 swapchain，最小化時不畫。步驟 3：1–3 幀同時在跑（每幀一組 command buffer、fence、semaphore），timestamp query 量 GPU 時間，記錄 CPU 等 fence／acquire 的時間，可切 vsync（FIFO／MAILBOX／IMMEDIATE）；`Workload` 是示範用負載（CPU 在等完 fence 後忙幾毫秒、GPU 多清幾次）；有 validation layer 時連 synchronization validation 一起開。步驟 4：`Overlay` 讓別的物件在同一個 rendering 裡畫；`makeBuffer`、`memoryType`、`runNow`（一次性命令）給它建資源；`captureNext()` 把下一幀讀回。 |
 | `src/VulkanGui.h/.cpp` | Vulkan 搬遷的步驟 4：用 Vulkan 畫 `ui::Gui`，和 `Ui/GuiGl` 吃同一份頂點（`ui::triangles`）與矩陣（`Gui::projection` 經 `vulkanFromOpenGL`）：atlas 經 staging buffer 進顯卡的 image、nearest sampler、descriptor set、push constant、pipeline（`src/shaders/gui.*` 的 SPIR-V），每個在跑的幀一個 vertex buffer。`GuiParityCheck` 與 OpenGL 版逐像素比對。 |
-| `src/VulkanTerrain.h/.cpp` | Vulkan 搬遷的步驟 5：用 Vulkan 畫方塊島（方塊與植物、基本燈光），和 OpenGL 吃同一份打包好的頂點（`LandWorld::takePacked`）與燈光（`BlockMesh::Lights`）：頂點經 staging buffer 進 `DEVICE_LOCAL` 記憶體，共用的 index buffer 把每 4 個頂點變兩個三角形，每個在跑的幀一個 uniform buffer（矩陣與燈光），一張貼圖一個 descriptor set（含 mip 層），深度測試，`Frustum` 剔除後依貼圖排序、每段一個 `vkCmdDrawIndexed`。`TerrainParityCheck` 與 OpenGL 版比對。步驟 7 起有 Sun pipeline（`blocksSun.vert` + `sun.frag`，植物擺動）與畫進陰影圖的 pipeline（`shadowBlocks.*`，只畫方塊、葉子的洞照 alpha 切掉），陰影用光源的 `Frustum` 剔除。步驟 8c 起 `start()` 可以帶自己的貼圖：第二個 `VulkanTerrain` 畫海床（`OceanWorld::takePacked`、`OceanWorld::pictures`）。步驟 8e 起水的面也上傳，`recordLandWater()` 讓 `VulkanSea` 用海的 shader 畫；步驟 9c 起玻璃也上傳，`recordSeeThrough()` 先寫深度再按 alpha 疊顏色（反射裡連水）。步驟 10b 起 `setMoving()` 每幀給會動的景物，寫進那一幀自己的 CPU 可寫 buffer。步驟 10c 起每段帶材質標記，push 給 `sun.frag`。 |
+| `src/VulkanTerrain.h/.cpp` | Vulkan 搬遷的步驟 5：用 Vulkan 畫方塊島（方塊與植物、基本燈光），和 OpenGL 吃同一份打包好的頂點（`LandWorld::takePacked`）與燈光（`BlockMesh::Lights`）：頂點經 staging buffer 進 `DEVICE_LOCAL` 記憶體，共用的 index buffer 把每 4 個頂點變兩個三角形，每個在跑的幀一個 uniform buffer（矩陣與燈光），一張貼圖一個 descriptor set（含 mip 層），深度測試，`Frustum` 剔除、依貼圖排序。`TerrainParityCheck` 與 OpenGL 版比對。步驟 7 起有 Sun pipeline（`blocksSun.vert` + `sun.frag`，植物擺動）與畫進陰影圖的 pipeline（`shadowBlocks.*`，只畫方塊、葉子的洞照 alpha 切掉），陰影用光源的 `Frustum` 剔除。步驟 8c 起 `start()` 可以帶自己的貼圖：第二個 `VulkanTerrain` 畫海床（`OceanWorld::takePacked`、`OceanWorld::pictures`）。步驟 8e 起水的面也上傳，`recordLandWater()` 讓 `VulkanSea` 用海的 shader 畫；步驟 9c 起玻璃也上傳，`recordSeeThrough()` 先寫深度再按 alpha 疊顏色（反射裡連水）。步驟 10b 起 `setMoving()` 每幀給會動的景物，寫進那一幀自己的 CPU 可寫 buffer。10c 起每段帶材質標記；10e 起 `seeThrough()` 在主畫面最後畫水與玻璃。 |
 | `src/VulkanResources.h/.cpp` | `VulkanTerrain`、`VulkanRide` 與 `VulkanSun` 共用的工具：`FrameData`（每幀 uniform buffer 的內容：Vulkan 的 view-projection 與 `BlockMesh::Lights`，std140）、`deviceBuffer()`（staging buffer 搬進 `DEVICE_LOCAL` 再一個 barrier）、`makeImage()`、`uploadImages()`（多張貼圖與 mip 層一次上傳，留在 `SHADER_READ_ONLY_OPTIMAL`）、`makeModule()`、`imageBarrier()`（顏色或深度）、`makePipeline()`（`PipelineSetup` 只寫不同的地方：shader、頂點格式、有沒有顏色、depth bias；步驟 10d 起可同時畫第二張圖 `secondFormat`，混色與第一張相同）。 |
 | `src/VulkanSun.h/.cpp` | Vulkan 搬遷的步驟 7：Lighting 開的太陽光與陰影。在主畫面之前（`Overlay::prepare`）畫兩張深度圖（2048 的細圖每幀、4096 的粗圖只在 `SunLight` 說要時），前後各一個 barrier；比較用的 sampler（`compareEnable`、線性、白色邊框）；descriptor set 2（每幀的 `SunData` 與兩張圖）給 `VulkanTerrain`、`VulkanRide` 的 Sun pipeline（`sun.frag`）。投影的物體實作 `Caster::recordShadow()`。`SunData` 也帶水面高度、陰天程度（雲影、大氣霧）與畫面高度：`sun.frag` 把 `gl_FragCoord` 換成 OpenGL 由下往上數的列，陰影 PCF 的逐像素旋轉才和 OpenGL 落在同一處（海的圖本來就是 OpenGL 的列，高度給 0 不換）。步驟 8a 起每個 pass（主畫面、海的反射、海的場景）各有一份 `SunData`（`setPass()`：鏡頭、水面以下切掉、HDR 輸出，另帶夜晚與濕度），水面附近的濕帶與水下的光照照 `AdvancedLighting` 畫。步驟 10a 起 `SunData` 也帶列車頭燈（位置、方向、顏色，照 `Headlight.h`）。 步驟 10c 起也帶特殊材質的參數與天頂、地平線的顏色（映出天空）；10d 起 Screen 時只有海的場景那一趟交給 `VulkanSea` 追蹤（`materialsTraced()`）。`SunParityCheck` 與 `SceneryParityCheck` 與 OpenGL 的 `AdvancedLighting` 比對。 |
 | `src/VulkanSea.h/.cpp` | Vulkan 搬遷的步驟 8a：World > Water（Lighting 開）的天空與海面，和 `PostEffects` 一樣畫：`prepare()` 先把場景（`Drawer::recordScene()`：`VulkanTerrain`、`VulkanRide` 用 `sun.frag` 的 HDR 分支）鏡射畫進半解析度的反射圖，再畫進 `R16G16B16A16_SFLOAT` 的場景圖（天空先畫），複製一份顏色與深度給折射讀，再把海面網格畫回場景圖；`record()` 把它色調映射進視窗。這些 pass 保留 OpenGL 的列方向（只改深度範圍），OpenGL 的 shader 才能原樣用；每次換用途一個 barrier。`SeaParityCheck` 與 OpenGL 的 `PostEffects` 比對。步驟 8d 起相機在水下時，`VulkanSeaUnderwater.cpp`（同一個類別）在海面之後畫水下的後製：光柱圖、半解析度的光柱、深度感知模糊、先吃掉紅色的霧，都是全螢幕 pass（共用 `seaQuad.vert`）；微粒與氣泡在場景那一趟畫成點。步驟 8e 起海之後再複製一次場景，用第二份 uniform（`uIsland` 1）畫陸上的水。步驟 9a 起場景之後的全螢幕 pass 在 `VulkanSeaPost.cpp`。步驟 10d 起場景與反射多畫一張 RGBA16F 的材質圖（`kMaterialFormat`），陸上的水之後追蹤特殊材質的螢幕空間反射。 |
@@ -181,13 +187,16 @@ flowchart LR
 | `src/VulkanSeaLife.h/.cpp` | Vulkan 搬遷的步驟 8c：海中生物（魚群、鯊魚、海龜、魟魚、鯨魚、水母），畫進 `VulkanSea` 的反射與場景。吃 `OceanWorld::seaLife()` 的方塊清單（OpenGL 也從它畫），用 instancing：立方體的 24 個角上傳一次，每個方塊是一個 instance（100 bytes：矩陣、兩個角與發光、顏色），全部一個 `vkCmdDrawIndexed`；每個在跑的幀有自己的 instance buffer，不夠大時重做。`seaLife.vert` + `sun.frag`，綁一張白圖。 |
 | `src/VulkanWaves.h/.cpp` | Vulkan 搬遷的步驟 8b：World > Waves 的另外兩種海浪，給 `VulkanSea` 的海面讀。Height Map：高度圖序列做成 `R8_UNORM` 的 3D image，mip 用 `WaterWaves::heightLevels()` 在 CPU 做好（和 OpenGL 上傳同樣的每一層），三個方向都重複的 sampler。Wave Equation：兩張 `RGBA32F` storage image 輪流（ping-pong），`waveStep.comp` 每格一個 invocation 走一步、`waveDrop.comp` 丟石頭，何時走幾步與網格平移由 `WaterWaves::GridSchedule` 決定（OpenGL 的 `WaterSurface` 也用它）；image 一直在 `GENERAL`，pass 之間與幀之間用 memory barrier。`readGrid()` 讀回網格給 `SeaParityCheck` 逐格比對。 |
 | `src/shaders/` | Vulkan 的 GLSL（`gui.vert`、`gui.frag`；步驟 5 的 `blocks.vert`、`blocks.frag`；步驟 6 的 `models.vert`、`models.frag`，每個部件的矩陣與顏色是 push constant；步驟 7 的 `blocksSun.vert`、`modelsSun.vert`、`sun.frag`（太陽光，與 `AdvancedLighting` 同一段 GLSL）、`shadowBlocks.vert`／`.frag`、`shadowModels.vert`（畫進陰影圖）；步驟 8a 的 `seaQuad.vert`、`sky.frag`、`sea.vert`、`sea.frag`、`tonemap.vert`、`tonemap.frag`，由 `SeaGlsl::port()` 從 OpenGL 的 GLSL 產生，不要手改，`SeaParityCheck --write-shaders` 重寫；步驟 8b 的 compute shader `waveStep.comp`、`waveDrop.comp`；步驟 8c 的 `seaLife.vert`，每個方塊一個 instance；步驟 8d 的 `shaftMap.frag`、`shafts.frag`、`shaftBlur.frag`、`underwater.frag`、`particles.vert`、`particles.frag`；9a、9b、10d 的後製 shader，都由 `port()` 產生）與 `check.ps1 -Stage shaders` 產生的 `SpirV.h`（SPIR-V 陣列，記著每個原始碼的 SHA-256；原始碼改了沒重產，`-Stage quick` 失敗）。 |
-| `src/VulkanPreview.h/.cpp` | Renderer 選 Vulkan 時的視窗（`GLFW_NO_API`，沒有 OpenGL context）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幾幀在跑、GPU 時間與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 負載、GPU 負載（目標毫秒數，依 timestamp 自動調）、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起畫 `VulkanTerrain` 的島（相機繞島轉），6 起有軌道與列車（`VulkanRide`，T 跟車、R 隱藏），7 起預設 Lighting: Sun（`VulkanSun`，L、P），8a 起預設 Water 開（`VulkanSea`，W），8b 起 N 切海浪、B 丟石頭（`VulkanWaves`），8c–8e 有海床、水下、陸上的水與 K／`Rain`，9 有泛光、SSAO、雨絲與玻璃，10a 起軌道站在木棧橋上（另一個 `VulkanTerrain`，`LandWorld::supportsPacked()`）、列車開頭燈，10b 起有風車、動物、熱氣球與花瓣（`LandWorld::movingPacked()`）。沒有 Windows 程式碼，`VulkanPreviewCheck` 在 Xvfb + lavapipe + validation layer 上真的跑（按鍵與各步驟另見 ADR 0022）。 |
+| `src/VulkanScene.h/.cpp` | Vulkan 搬遷的步驟 10f：Vulkan 畫的世界，從預覽抽出來給遊戲視窗共用。擁有島、會動的景物、木棧橋（三個 `VulkanTerrain`）、`VulkanRide`、`VulkanSun`、`VulkanSea`、海床與 `VulkanSeaLife`；`start()` 依序啟動（太陽先），`setTrack()` 換軌道，`build()` 每幀把島與海床從執行緒交上顯卡，`frame()` 收這幀的相機與設定（`Frame`：時刻、Sun／Basic、Water、Waves、Bloom、SSAO、雨、軌道與列車零件、材質），填好每一塊，交回 renderer 要畫的 overlay（照 TrainView 的順序，GUI 最後）。`dropStone()` 排一顆石頭到下一個有海的畫面。 |
+| `src/VulkanGame.h/.cpp` | Vulkan 搬遷的步驟 10f：Renderer 選 Vulkan 時，遊戲視窗本身（`TrainWindow` 以 `GLFW_NO_API` 開，沒有 OpenGL context）用的 Vulkan：`VulkanRenderer`、`VulkanGui` 與玩的那座島的 `VulkanScene`。`load()` 在 `glfwInit()` 之前找 Vulkan loader，`start()` 接上視窗；`enterWorld(flat)` 第一次與換島時啟動世界（平坦島或大島，`keepWorld`：換軌道時木棧橋重新站在島上、Chase 相機問 `solidAt()`；放不上顯卡時傳回空的），`worldGeneration()` 每個新世界加一，`leaveWorld()` 在回標題時等顯卡做完再放掉；`draw()` 把 `TrainView` 這幀的 `VulkanScene::Frame` 與介面畫進視窗（沒有世界時只有清除色與介面）；`captureNext()`／`captured()` 給 `--screenshot`。沒有 Windows 程式碼，`VulkanGameCheck` 在 Xvfb + lavapipe 上跑。 |
+| `src/TrainViewVulkan.cpp` | 步驟 10f：`TrainView::drawVulkan()`，Vulkan 時取代 `drawFrame()`：標題畫面放掉世界；遊戲中進入這座島，軌道改了（點、方向、曲線、細分）才 `setTrack()`，用 `cameraMatrices()` 算這幀的相機（也留給編輯、丟石頭與 Fly 接手），照 `SceneSettings` 與 `fillLightingFrame()` 填 `VulkanScene::Frame`；島還沒建好時是載入畫面（`layOutLoading()`，和 OpenGL 共用版面），建好後清成天空色（Lighting 關時 TrainView 的深藍），再排介面、畫進視窗。Vulkan 出錯時 `TrainWindow::vulkanFailed()` 關窗，`main` 改回 OpenGL。 |
+| `src/VulkanPreview.h/.cpp` | Vulkan 的預覽視窗（`GLFW_NO_API`；步驟 2–10e 時是 Renderer 選 Vulkan 開的視窗，10f 起只給 `--renderer vulkan --doctor`）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幀數、GPU 與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 與 GPU 負載、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起畫 `VulkanTerrain` 的島（相機繞島轉），6 起有軌道與列車（`VulkanRide`，T 跟車、R 隱藏），7 起預設 Lighting: Sun（`VulkanSun`，L、P），8a 起預設 Water 開（`VulkanSea`，W），8b 起 N 切海浪、B 丟石頭（`VulkanWaves`），8c–8e 有海床、水下、陸上的水與 K／`Rain`，9 有泛光、SSAO、雨絲與玻璃，10a 起軌道站在木棧橋上（另一個 `VulkanTerrain`，`LandWorld::supportsPacked()`）、列車開頭燈，10b 起有風車、動物、熱氣球與花瓣（`LandWorld::movingPacked()`）；10f 起世界交給 `VulkanScene`，這裡只剩視窗、按鍵、相機與數字。`VulkanPreviewCheck` 在 Xvfb + lavapipe + validation layer 上真的跑（按鍵與各步驟另見 ADR 0022）。 |
 | `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），目前只有 `renderer:opengl|vulkan`；不認得的行原樣保留。`main.cpp` 啟動時讀，Options > Lighting 的 Renderer 改了就寫（`TrainWindow::setRenderer()`）。 |
-| `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer 讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
+| `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer（Vulkan 時從 `VulkanGame::captured()`）讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
 | `src/PerfStats.h/.cpp` | 每幀時間分配：依序的階段（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的景物（Land、Ocean、Track、Supports、Train、Water & glass），CPU 用 steady clock，GPU 用 `PerfGpu` 傳回的 timestamp 依打點順序配對；最近 600 幀的歷史、摘要（fps、平均／最小／最大／95%）與 `--benchmark` 報告。只有 F3 開著或 `--benchmark` 時啟用，關閉時 `PerfScope` 什麼都不做。不需 OpenGL，由 `PerfStatsCheck` 測試。見 [ADR 0015](adr/0015-performance-screen.md)。 |
 | `src/PerfGpu.h/.cpp` | `PerfStats` 的 GPU 端：每個打點一個 `glQueryCounter(GL_TIMESTAMP)`，四組輪流使用，三幀後結果已好才讀，不讓 CPU 等 GPU；context 重建時 `forget()`。 |
 | `src/PerfOverlay.h/.cpp` | F3 效能畫面：左上角 fps、幀成本與可達 fps、CPU／GPU、視窗、記憶體（`PerfStats::memory()`）、相機與開關；右上角各階段與景物的 CPU／GPU 毫秒與比例條；左下角幀成本長條圖（60／30 FPS 線）。 |
-| `src/TrainWindow.H/.cpp` | GLFW 視窗（OpenGL 相容 context、IME 關閉、滾輪訊息先經自己的視窗程序）與主迴圈 `run()`；持有唯一的 `CTrack`、`SceneSettings`、`GameMenu`、上一步歷史與 `advanceTrain()`。GLFW callback 經 `GlfwInput` 轉成 `InputEvent`，先給 `GameMenu`，沒用到才給 `TrainView`。見 [ADR 0010](adr/0010-glfw-window-and-game-menu.md)。 |
+| `src/TrainWindow.H/.cpp` | GLFW 視窗（OpenGL 相容 context，Renderer 是 Vulkan 時改成沒有 context 的視窗與 `VulkanGame`（步驟 10f，不交換緩衝區）、IME 關閉、滾輪訊息先經自己的視窗程序）與主迴圈 `run()`；持有唯一的 `CTrack`、`SceneSettings`、`GameMenu`、上一步歷史與 `advanceTrain()`。GLFW callback 經 `GlfwInput` 轉成 `InputEvent`，先給 `GameMenu`，沒用到才給 `TrainView`。見 [ADR 0010](adr/0010-glfw-window-and-game-menu.md)。 |
 | `src/WindowsKey.h/.cpp` | 遊戲中（`TrainWindow::locksWindowsKey()`）的 Windows 鍵：`WindowsKeyGate` 決定每個按下／放開要不要吃掉（放開跟按下走同一邊，`WindowsKeyCheck` 測試），`WindowsKeyHook` 第一次遊戲中時在自己的執行緒掛 `WH_KEYBOARD_LL`，迴圈忙也不會逾時。見 [ADR 0019](adr/0019-windows-key-while-playing.md)。 |
 | `src/GameMenu.h/.cpp` | 用 `Ui/Gui` 畫出的介面：左上角按鍵提示、九格快捷欄、狀態列，啟動時的標題畫面（`Title`，泥土背景，不載入世界：`inWorld()` 為假時 `TrainView::worldReady()` 放掉兩個島與海床；`SelectWorld` 選島或平地，由 `CallBacks` 的 `playIsland()`／`playFlat()` 切換；`Options` 進設定畫面），以及 Esc 打開的選單（`Pause`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Controls`、`Load Track`、`Save Track`），和取代系統訊息視窗的 `notify()`（訊息與 OK）、`confirm()`（Yes／No）；全部只讀寫 `SceneSettings` 與呼叫 `CallBacks`。 |
 | `src/SceneSettings.h` | 控制項目前的值：Run、速度、ArcLength、相機（`CameraView`）、曲線種類、Edit、光影開關、時間、水、雨、景物。介面（`GameMenu`）、`TrainView` 與 callback 都只讀寫這裡。 |
@@ -199,7 +208,7 @@ flowchart LR
 | `src/TrainViewEffects.cpp` | 把 `SceneSettings` 的光影設定轉成 `LightingFrame`，並呼叫 `renderAdvancedFrame()`。 |
 | `src/SunLight.h/.cpp` | Lighting 開的算式，不碰 OpenGL：`LightingFrame`（每幀的輸入）、`SunLight::plan()` 算出 `Plan`（太陽或月亮的方向與顏色、天空與地面環境光、霧色與濃度（`haze()`：雨天較濃，天完全黑了之後也稍濃）、天完全黑了沒（`sky.night`，給只在夜裡的效果）、方形太陽還露在海平線上沒（`sky.sunUp`：陽光隨方塊沉下漸暗、一起消失，天空、水面反光與光束都跟著它）、兩張陰影圖的光源 view／projection／查表矩陣與 bias、粗圖要不要重畫與要不要畫列車、頭燈）、`FarShadowState`（粗圖的快取狀態）、`skyColor()`。`AdvancedLighting`（OpenGL）與 `VulkanSun` 都從這裡拿。 |
 | `src/AdvancedLighting.h/.cpp` | 跟著鏡頭的兩層 shadow map（鏡頭附近 150 單位每幀重畫的細圖、外圍 600 單位對齊粗格點並快取的粗圖：只在中心超出遲滯半徑、太陽方向或靜態景物改變時重畫；列車只有影子超出細圖時才畫進粗圖；交界處混合）、IGN 旋轉軟陰影與雲影、GLSL 逐像素 Fresnel 光照／冷暖環境反彈光、大氣霧、日夜與頭燈。見 [ADR 0023](adr/0023-render-caches-across-passes.md)。 |
-| `src/PostEffects.h/.cpp` | 浮點 frame buffer 與後製（海的 GLSL 在 `SeaGlsl`、不碰 OpenGL 的算式在 `SeaPlan`，`VulkanSea` 也用）（各 shader 的 uniform 位置於 `init()` 時一次查好快取）：天空（多層積雲與高空卷雲、雙層著色星空、微弱銀河與晴夜極光）、水面（島上暗青綠的池塘與深藍海面、海岸線 SDF 碎浪、泡沫網、瀑布白沫、平面反射邊界天空融合、銀藍月光帶與高俯視角高光）與 IGN 抗鋸齒 SSR（`World` > `Reflect` 為 `Sky` 時，水面只查天空環境貼圖 `skyEnv()`（`SeaGlsl`），不畫反射 pass、不做 SSR、不建夜晚的 `m_murk`；Vulkan 預覽一律是 `Scene`）、夜晚海面把倒影中暖黃的燈光沿畫面往上取樣、拉成隨浪晃動的細長倒影，近岸水域稍亮、雨與濕地天空雲層反射、深度邊界保留 SSAO、軟門檻多半徑 Bloom、god rays（太陽周圍沒有東西遮住時減弱：海上朝低處的太陽看不會整片蒙白）、ACES 與調色（螢光綠拉向橄欖色、淺海青色稍灰）與防色帶 dithering。水下光柱每幀先把 `waterShaftField()` 在八個深度畫成兩張圖（攝影機附近 400x400），光柱每一步只讀圖。畫水面前 `copyScene()` 複製場景給折射用，夜晚從水面上看海時，另以 `kMurkFragment` 依深度只留下水面以下的畫面，存成四分之一大小、模糊兩次的副本（`m_murk`），海面用它加上水下被照亮處在水裡散開的微光；白天、水下與池塘不建這張副本。 |
+| `src/PostEffects.h/.cpp` | 浮點 frame buffer 與後製（海的 GLSL 在 `SeaGlsl`、不碰 OpenGL 的算式在 `SeaPlan`，`VulkanSea` 也用）（各 shader 的 uniform 位置於 `init()` 時一次查好快取）：天空（多層積雲與高空卷雲、雙層著色星空、微弱銀河與晴夜極光）、水面（島上暗青綠的池塘與深藍海面、海岸線 SDF 碎浪、泡沫網、瀑布白沫、平面反射邊界天空融合、銀藍月光帶與高俯視角高光）與 IGN 抗鋸齒 SSR（`World` > `Reflect` 為 `Sky` 時，水面只查天空環境貼圖 `skyEnv()`（`SeaGlsl`），不畫反射 pass、不做 SSR、不建夜晚的 `m_murk`；Vulkan 遊戲視窗同樣只查貼圖（`VulkanSea::setSkyMapped`），但照畫反射 pass）、夜晚海面把倒影中暖黃的燈光沿畫面往上取樣、拉成隨浪晃動的細長倒影，近岸水域稍亮、雨與濕地天空雲層反射、深度邊界保留 SSAO、軟門檻多半徑 Bloom、god rays（太陽周圍沒有東西遮住時減弱：海上朝低處的太陽看不會整片蒙白）、ACES 與調色（螢光綠拉向橄欖色、淺海青色稍灰）與防色帶 dithering。水下光柱每幀先把 `waterShaftField()` 在八個深度畫成兩張圖（攝影機附近 400x400），光柱每一步只讀圖。畫水面前 `copyScene()` 複製場景給折射用，夜晚從水面上看海時，另以 `kMurkFragment` 依深度只留下水面以下的畫面，存成四分之一大小、模糊兩次的副本（`m_murk`），海面用它加上水下被照亮處在水裡散開的微光；白天、水下與池塘不建這張副本。 |
 | `src/Materials.h/.cpp` | 特殊材質：`Id`（Steel、Iron、Gold、Gem、Glass、Ice、Snow、Prismarine、Lava）、每種的參數（`Params`：roughness、metallic、reflectance、clear coat、sparkle、iridescence、emissive）與預設值、`tag()`（材質編號加上遮罩：整張貼圖、只有彩色的點、只有亮的部分、只有灰的部分）、`Table` 的 uniform 陣列與 `data/materials.txt` 讀寫。不需 OpenGL，由 `MaterialsCheck` 測試。見 [ADR 0024](adr/0024-special-materials.md)。 |
 | `src/MaterialOptics.h` | 光照 shader 與 `PostEffects` 共用的 GLSL：材質映出的天空（`materialSky()`）與地面、第二個 color target 的打包與解包。（Vulkan 的 `sun.frag` 原文照抄，步驟 10c） |
 | `src/MaterialLighting.h` | 特殊材質怎麼受光的 GLSL：哪些 texel 是材質（`materialMask()`）、GGX 高光（`ggxSpecular()`）、薄膜色（`thinFilm()`）、閃光（`glint()`，雜湊不用 `sin()`，Hoskins 折疊版）。OpenGL 的光照 shader 與 Vulkan 的 `sun.frag` 共用（後者原文照抄，`SunParityCheck` 檢查）。 |

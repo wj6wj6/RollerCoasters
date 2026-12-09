@@ -142,6 +142,21 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // The glass (and the water) blended over the picture (step 9c).
     int recordSeeThrough(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass,
                          bool withWater) override;
+    // Step 10e: the glass and the water on land straight into the window
+    // (no sea's pictures: Water, Bloom and SSAO off), blended over
+    // everything drawn before them, as TrainView draws them last
+    // (LandWorld::drawWater). An overlay of its own, to give after every
+    // solid one (the ride's too); it draws with this frame's numbers, so
+    // after record() in the same frame. Lit as record() lit the rest.
+    VulkanRenderer::Overlay &seeThrough()
+    {
+        return m_windowSeeThrough;
+    }
+    // ... its draws in the last frame (the depth's and the colour's)
+    int windowSeeThroughDraws() const
+    {
+        return m_windowSeeThroughDraws;
+    }
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -173,6 +188,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
     bool makeShadowPipeline(std::string &error);
+    // the see-through blocks' two pipelines from a solid one's setup
+    bool makeSeeThroughPipelines(VulkanResources::PipelineSetup setup, VkPipeline &depth,
+                                 VkPipeline &colour, std::string &error);
     // the sun's pipeline again, for the sea's HDR pictures
     bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
     void dropWorld();
@@ -182,8 +200,27 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
                VkExtent2D extent);
     // The chunks `glClip` sees, the blocks and then the plants.
     void drawChunks(VkCommandBuffer commands, const float glClip[16]);
-    // The see-through draws recordSeeThrough gathered (m_draws), once.
+    // The see-through draws `glClip` sees (the glass, and with `withWater`
+    // the water) into m_draws, sorted as drawChunks' are; false if none.
+    bool gatherSeeThrough(const float glClip[16], bool withWater);
+    // The see-through draws gathered (m_draws), once.
     int replaySeeThrough(VkCommandBuffer commands);
+    // Step 10e: seeThrough()'s drawing.
+    void recordWindowSeeThrough(VkCommandBuffer commands, int frame, VkExtent2D extent);
+    class WindowSeeThrough : public VulkanRenderer::Overlay
+    {
+      public:
+        explicit WindowSeeThrough(VulkanTerrain &terrain) : m_terrain(terrain)
+        {
+        }
+        void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override
+        {
+            m_terrain.recordWindowSeeThrough(commands, frame, extent);
+        }
+
+      private:
+        VulkanTerrain &m_terrain;
+    };
     void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
     // the vertex buffer a frame in flight reads (step 10b: the moving
     // things', written for it first); VK_NULL_HANDLE for none
@@ -243,6 +280,15 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // step 9c: the see-through blocks' depth, then their colour blended
     VkPipeline m_seeDepthPipeline = VK_NULL_HANDLE;
     VkPipeline m_seeColourPipeline = VK_NULL_HANDLE;
+    // step 10e: the same two into the window, lit by the sun or by the
+    // fixed lights (blocks.frag: without its alpha test, as OpenGL's
+    // fixed pipeline draws them)
+    VkPipeline m_windowSeeDepth = VK_NULL_HANDLE, m_windowSeeColour = VK_NULL_HANDLE;
+    VkPipeline m_basicSeeDepth = VK_NULL_HANDLE, m_basicSeeColour = VK_NULL_HANDLE;
+    WindowSeeThrough m_windowSeeThrough{*this};
+    bool m_recorded[VulkanRenderer::kMaxFramesInFlight] = {}; // record() wrote the frame's numbers
+    bool m_windowSunLit = false;                              // ... and lit it by the sun
+    int m_windowSeeThroughDraws = 0;
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
     // for each frame in flight, one for each pass (VulkanSun::Pass)

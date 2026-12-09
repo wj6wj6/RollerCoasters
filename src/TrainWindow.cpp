@@ -18,6 +18,7 @@
 
 #include "TrainWindow.H"
 #include "TrainView.H"
+#include "VulkanGame.h"
 #include "AppControl.h"
 #include "CallBacks.H"
 #include "TexturePack.h"
@@ -108,6 +109,8 @@ TrainWindow::~TrainWindow()
         WindowsKeyHook::stop();
         trainView->make_current();
         delete trainView; // also takes the touchpad's hook off the window
+        if (vulkan)
+            vulkan->stop(); // before the window its surface is on
         // GLFW's procedure back in place, so it sees the window go
         HWND hwnd = glfwGetWin32Window(window);
         SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
@@ -125,20 +128,30 @@ TrainWindow::~TrainWindow()
 //
 // * The window and its OpenGL context
 //========================================================================
-bool TrainWindow::open(std::string &error)
+bool TrainWindow::open(std::string &error, bool useVulkan)
 {
     glfwSetErrorCallback(reportGlfwError);
+    // Vulkan: its loader first, for GLFW to use (before glfwInit)
+    if (useVulkan && !VulkanGame::load(error))
+        return false;
     if (!glfwInit())
     {
         error = "the window system could not be started (GLFW)";
         return false;
     }
-    // The drawing uses the fixed-function pipeline next to shaders, so a
-    // compatibility context (GLFW's default); a stencil buffer for the
-    // planar shadows.
-    glfwWindowHint(GLFW_STENCIL_BITS, 8);
-    glfwWindowHint(GLFW_DEPTH_BITS, 24);
-    glfwWindowHint(GLFW_ALPHA_BITS, 8);
+    glfwDefaultWindowHints(); // (a second open(), after Vulkan could not start)
+    if (useVulkan)
+        // no OpenGL context: Vulkan draws into the window through a surface
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    else
+    {
+        // The drawing uses the fixed-function pipeline next to shaders, so a
+        // compatibility context (GLFW's default); a stencil buffer for the
+        // planar shadows.
+        glfwWindowHint(GLFW_STENCIL_BITS, 8);
+        glfwWindowHint(GLFW_DEPTH_BITS, 24);
+        glfwWindowHint(GLFW_ALPHA_BITS, 8);
+    }
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     // The start size grows with the display's scaling (150 % makes it half
     // as big again); the interface's GUI scale follows the window.
@@ -151,8 +164,23 @@ bool TrainWindow::open(std::string &error)
         glfwTerminate();
         return false;
     }
-    glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
+    if (useVulkan)
+    {
+        vulkan = std::make_unique<VulkanGame>();
+        if (!vulkan->start(window, error))
+        {
+            vulkan.reset();
+            glfwDestroyWindow(window);
+            window = nullptr;
+            glfwTerminate();
+            return false;
+        }
+    }
+    else
+    {
+        glfwMakeContextCurrent(window);
+        glfwSwapInterval(1);
+    }
     glfwSetWindowUserPointer(window, this);
     glfwSetKeyCallback(window, keyCallback);
     glfwSetMouseButtonCallback(window, buttonCallback);
@@ -279,6 +307,8 @@ void TrainWindow::drawNow()
     perf.setEnabled(benchmark || (menu.perfShown && !automated));
     perf.beginFrame(PerfStats::clock());
     trainView->draw();
+    // (Vulkan shows its frame in draw(): VulkanRenderer::drawFrame)
+    if (!vulkan)
     {
         // the driver may wait here for the screen's next refresh (vsync)
         PerfScope swap(PerfStage::Swap);
@@ -354,7 +384,8 @@ void TrainWindow::switchFullscreen()
         if (m_windowedMaximized)
             glfwMaximizeWindow(window);
     }
-    glfwSwapInterval(1); // some drivers forget it with the new mode
+    if (!vulkan)
+        glfwSwapInterval(1); // some drivers forget it with the new mode
     // The framebuffer size callback has resized the view; ask once more
     // in case the size came back the same.
     int width = 0, height = 0;
@@ -372,6 +403,13 @@ bool TrainWindow::locksWindowsKey() const
 
 void TrainWindow::drawInterface()
 {
+    layOutInterface();
+    PerfScope phase(PerfStage::Interface);
+    trainView->m_guiRenderer.draw(trainView->m_gui);
+}
+
+void TrainWindow::layOutInterface()
+{
     ui::Gui &gui = trainView->m_gui;
     PerfScope phase(PerfStage::Interface);
     gui.beginFrame(trainView->w(), trainView->h());
@@ -379,7 +417,13 @@ void TrainWindow::drawInterface()
     // (main.cpp) to see it; that screen takes no input.
     if (!automated || menu.screen() != GameMenu::Screen::None)
         menu.draw(*this, gui, glfwGetTime());
-    trainView->m_guiRenderer.draw(gui);
+}
+
+void TrainWindow::vulkanFailed(const std::string &error)
+{
+    if (vulkanError.empty())
+        vulkanError = error;
+    close();
 }
 
 //************************************************************************
@@ -402,6 +446,8 @@ void TrainWindow::input(const InputEvent &e)
 void TrainWindow::resized(int width, int height)
 {
     trainView->resize(width, height);
+    if (vulkan)
+        vulkan->resized(); // a new swapchain for the new size
 }
 
 void TrainWindow::keysChanged()
@@ -689,7 +735,9 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (options.mode == AppControl::Mode::Benchmark)
     {
         settings.run = true;
-        if (window)
+        if (vulkan)
+            vulkan->setVsync(false);
+        else if (window)
             glfwSwapInterval(0);
     }
 

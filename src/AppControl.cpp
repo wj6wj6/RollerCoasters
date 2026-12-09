@@ -337,12 +337,6 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         error = "--version and --help take no other options";
         return false;
     }
-    if (options.renderer == Renderer::Vulkan &&
-        (options.mode == Mode::Screenshot || options.mode == Mode::Benchmark))
-    {
-        error = "the Vulkan preview has no --screenshot or --benchmark yet; try --doctor";
-        return false;
-    }
     return true;
 }
 
