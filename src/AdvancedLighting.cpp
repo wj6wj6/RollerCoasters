@@ -157,6 +157,15 @@ varying float vMaterial;
 // Percentage closer filtering over a per-pixel rotated 12-tap Vogel spiral.
 // Each tap is a hardware 2x2 comparison, and IGN rotation removes stepped PCF
 // bands while slope-scaled normal offset reduces both acne and peter-panning.
+// kSpiral: the taps' directions, cos and sin of i x 2.39996 (the golden
+// angle), turned by the pixel's rotation with one cos and sin a pixel
+// rather than one a tap: the same offsets. (Vulkan's sun.frag still turns
+// each tap itself.)
+const vec2 kSpiral[12] = vec2[12](
+    vec2(1.00000000, 0.00000000), vec2(-0.73736670, 0.67549268), vec2(0.08741929, -0.99617161),
+    vec2(0.60844655, 0.79359486), vec2(-0.98471574, -0.17416923), vec2(0.84374663, -0.53674168),
+    vec2(-0.25958559, 0.96572010), vec2(-0.46092709, -0.88743801), vec2(0.93933016, 0.34301436),
+    vec2(-0.92433446, 0.38158328), vec2(0.42381674, -0.90574796), vec2(0.29931776, 0.95415349));
 float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset, float bias,
                float texel, int taps, out float edge)
 {
@@ -170,13 +179,14 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset
     }
     c.z -= bias;
     float rot = skyIgn(gl_FragCoord.xy) * 6.2831853;
+    vec2 turn = vec2(cos(rot), sin(rot));
     float lit = 0.0;
     for (int i = 0; i < 12; ++i) {
         if (i >= taps)
             break;
-        float a = float(i) * 2.39996 + rot;
+        vec2 d = kSpiral[i];
         float r = sqrt((float(i) + 0.5) / float(taps)) * 1.85;
-        vec2 o = vec2(cos(a), sin(a)) * (r * texel);
+        vec2 o = vec2(d.x * turn.x - d.y * turn.y, d.x * turn.y + d.y * turn.x) * (r * texel);
         lit += shadow2D(map, vec3(c.xy + o, c.z)).r;
     }
     return lit / float(taps);
