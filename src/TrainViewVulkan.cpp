@@ -108,43 +108,6 @@ void TrainView::drawVulkan(VulkanGame &game)
         if (vulkanTrackChanged())
             scene.setTrack(*m_pTrack, spline, tw->settings.adaptiveTrack);
 
-        // The camera, worked out once a frame as setProjection() does (the
-        // Chase camera moves on each time), kept for picking, the stone and
-        // Fly's handover as drawFrame() keeps it.
-        CameraMatrices camera;
-        cameraMatrices(camera);
-        for (int i = 0; i < 16; ++i)
-        {
-            frame.projection[i] = camera.projection[i];
-            frame.view[i] = camera.view[i];
-            m_editCamera.view[i] = camera.view[i];
-            m_editCamera.projection[i] = camera.projection[i];
-        }
-        m_editCamera.viewport[0] = 0;
-        m_editCamera.viewport[1] = 0;
-        m_editCamera.viewport[2] = w();
-        m_editCamera.viewport[3] = h();
-        m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
-        m_editCameraValid = true;
-        if (tw->settings.camera != CameraView::Fly)
-        {
-            for (int i = 0; i < 16; ++i)
-                m_flyHandover[i] = m_editCamera.view[i];
-            m_flyHandoverTop = tw->settings.camera == CameraView::Top;
-            m_flyHandoverValid = true;
-        }
-        // where the camera is and which way it looks: the view undone
-        float inverse[16];
-        if (!invert(camera.view, inverse))
-            identity(inverse);
-        for (int k = 0; k < 3; ++k)
-        {
-            frame.eye[k] = inverse[12 + k];
-            frame.look[k] = -inverse[8 + k];
-        }
-        frame.pixelWidth = w();
-        frame.pixelHeight = h();
-
         // The settings, as drawFrame() and drawAdvanced() read them.
         const SceneSettings &s = tw->settings;
         frame.hour = s.timeOfDay;
@@ -201,6 +164,47 @@ void TrainView::drawVulkan(VulkanGame &game)
         }
         else
         {
+            // The camera, worked out once a frame as setProjection() does (the
+            // Chase camera moves on each time), kept for picking, the stone and
+            // Fly's handover as drawFrame() keeps it. Only once the world is
+            // there, as OpenGL's drawFrame() sets the camera only after
+            // worldReady(): while loading, the Chase camera found no blocks
+            // and eased from out in the open into the tunnel over the first
+            // frames, a different place in each run.
+            CameraMatrices camera;
+            cameraMatrices(camera);
+            for (int i = 0; i < 16; ++i)
+            {
+                frame.projection[i] = camera.projection[i];
+                frame.view[i] = camera.view[i];
+                m_editCamera.view[i] = camera.view[i];
+                m_editCamera.projection[i] = camera.projection[i];
+            }
+            m_editCamera.viewport[0] = 0;
+            m_editCamera.viewport[1] = 0;
+            m_editCamera.viewport[2] = w();
+            m_editCamera.viewport[3] = h();
+            m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
+            m_editCameraValid = true;
+            if (tw->settings.camera != CameraView::Fly)
+            {
+                for (int i = 0; i < 16; ++i)
+                    m_flyHandover[i] = m_editCamera.view[i];
+                m_flyHandoverTop = tw->settings.camera == CameraView::Top;
+                m_flyHandoverValid = true;
+            }
+            // where the camera is and which way it looks: the view undone
+            float inverse[16];
+            if (!invert(camera.view, inverse))
+                identity(inverse);
+            for (int k = 0; k < 3; ++k)
+            {
+                frame.eye[k] = inverse[12 + k];
+                frame.look[k] = -inverse[8 + k];
+            }
+            frame.pixelWidth = w();
+            frame.pixelHeight = h();
+
             world = true;
             frameShowsScene = true;
             // the sky's colour with the sun (the sea's sky covers it when
