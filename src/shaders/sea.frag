@@ -1520,9 +1520,31 @@ void glMain()
     float nh = max(dot(N, H), 0.0);
     float low = uIsland == 0 ? 1.0 - smoothstep(0.08, 0.45, Ls.y) : 0.0;
     float nl = max(dot(N, Ls), 0.0);
-    float rough = mix(0.028, 0.068, smoothstep(14.0, 140.0, dist)) + low * 0.028;
-    float spec = (waterGgx(nh, rough) * mix(0.045, 0.11, isDay) +
-                  pow(nh, mix(68.0, 38.0, low)) * mix(0.12, 0.36, isDay)) * nl;
+    float rough = mix(0.028, 0.08, smoothstep(14.0, 140.0, dist)) + low * 0.028;
+    // Toward the horizon, where a pixel spans many waves, the sun's glint
+    // is worked out on the level sea (the waves' mean) with the roughness
+    // above standing in for them: one bright, unbroken column under the sun,
+    // as in the user's glitter reference, that breaks into flashes nearer
+    // in. (On each wave's own slope it was a broken strip of bars.)
+    float farSea = (1.0 - smoothstep(0.0, 0.15, V.y)) * isDay * (uIsland == 0 ? 1.0 : 0.0);
+    float nhG = max(dot(normalize(mix(N, vec3(0.0, 1.0, 0.0), farSea)), H), 0.0);
+    float spec = (waterGgx(nhG, rough) * mix(0.045, 0.11, isDay) +
+                  pow(nhG, mix(68.0, 38.0, low)) * mix(0.12, 0.2, isDay)) * nl;
+    // (the sun's smooth glint fades toward the camera, to a tenth of it
+    // close by: near, the sea is the separate flashes of the glitter below,
+    // on dark water, as in the user's glitter reference, and only far off,
+    // where they are too small to see one by one, do they add up to a glow)
+    if (uIsland == 0)
+        spec *= mix(1.0, mix(0.1, 1.0, smoothstep(10.0, 200.0, dist)), isDay);
+    // Looking toward a sun that is not high, the open sea round its path
+    // is a deep, clean blue, much darker than the sky, so the path and its
+    // flashes stand out on it as in the user's glitter reference (the sky
+    // mirrored there left it a light, milky grey that the flashes were lost
+    // on). Bluer by day, keeping its colour toward sunset; not under clouds.
+    float pathSide = smoothstep(0.3, 0.9, -dot(V, Ls)) * (1.0 - smoothstep(0.45, 0.75, Ls.y)) * isDay *
+                     (1.0 - uOvercast) * (uIsland == 0 ? 1.0 : 0.0);
+    vec3 darkSea = mix(vec3(1.0), mix(vec3(1.0), vec3(0.25, 0.52, 1.0), 1.0 - 0.7 * low) * 0.2, pathSide);
+    col *= darkSea;
     vec3 warmPath = vec3(0.0);
     if (low > 0.001) {
         vec2 sp1 = mat2(0.84, 0.54, -0.54, 0.84) * (P.xz * 1.6) + vec2(uTime * 0.9, -uTime * 0.6);
@@ -1531,11 +1553,17 @@ void glMain()
         float nhSpark = max(dot(normalize(vec3(N.x - micro.x, N.y, N.z - micro.y)), H), 0.0);
         float band = pow(nh, 9.0); // the width of the path
         // (no glitter on sheltered water, which has no such chop)
-        spec += pow(nhSpark, 220.0) * mix(3.8, 7.0, isDay) * band * low * (1.0 - seaCalm);
+        // (by day only a twentieth of it close by, with the band below:
+        // near, the sun path is the glitter's flashes on dark water)
+        float nearPath = mix(1.0, mix(0.05, 1.0, smoothstep(10.0, 300.0, dist)), isDay);
+        spec += pow(nhSpark, 220.0) * mix(3.8, 7.0, isDay) * band * low * (1.0 - seaCalm) * nearPath;
         float sunSide = pow(max(dot(Rworld, Ls), 0.0), 5.0);
         // Golden-amber sun path at sunrise/sunset; cool silver-blue moon path at night.
         vec3 pathTint = mix(vec3(0.68, 0.82, 1.0), vec3(1.0, 0.60, 0.30), isDay);
-        warmPath = sunLight * pathTint * (sunSide * 0.9 + band * 0.6) * low;
+        // (the wide warm sheen a fifth as strong while the sun is still up:
+        // it laid a milky veil over the whole sea toward it)
+        warmPath = sunLight * pathTint *
+                   (sunSide * mix(0.9, 0.2, isDay * (1.0 - low)) + band * 0.6 * nearPath) * low;
     }
     // (hardly any on the bend over an edge and down a fall, where the
     // midday sun would make a white band across the water)
@@ -1551,42 +1579,73 @@ void glMain()
     // (a soft shoulder, so even the brightest of it stays a warm glow and
     // does not clip to a hard white)
     glint /= 1.0 + 0.45 * glint;
-    col += glint + warmPath * shadow * specFloor * glints;
+    // (and the column toward the horizon six times as bright, after the
+    // shoulder: the brightest part of the sea, where the flashes merge)
+    glint *= mix(1.0, 6.0, farSea);
+    col += glint + warmPath * darkSea * shadow * specFloor * glints;
 
-    // Glitter: two layers of small ripples drifting different ways at
-    // different sizes (scrolling normal maps, made of noise here so there is
-    // nothing to load) tilt the water facet by facet, and a very sharp
-    // highlight (Blinn-Phong) bursts wherever a facet meets the half vector,
-    // as bright as a light (HDR, so the bloom rings it) and weighted by
-    // Fresnel: strong toward the horizon, faint looking straight down, where
-    // you see into the water instead. The ripples grow with the distance, an
-    // octave at a time and blended, so that far off a flash is still a few
-    // pixels and not a grain of salt. (Only where it can flash: further from
-    // the half vector, in shadow, in the rain, down a fall or with no glint,
-    // nothing is worked out; the ripples can tilt the water further than that
-    // edge, so the flashes fade in toward it instead of stopping in a line.)
+
+    // Glitter: the flashes of the sun on the small waves, as in the user's
+    // glitter reference: short bars, crescents and flakes along the ripples
+    // that face the sun, many and merged toward the horizon, few and
+    // scattered on dark water close by. Two layers of ripples (noise, so
+    // there is nothing to load) drift different ways and tilt the water;
+    // where a facet meets the half vector a soft, wide glint lights the
+    // ripple and, far fewer, a sharp highlight as bright as a light (HDR, so
+    // the bloom rings it), weighted by Fresnel. Only on the big waves'
+    // slopes that face the sun (onWave), so they gather on the crests and
+    // thin out fast away from the path, with the troughs between dark.
+    // The ripples are long across the view and much longer along it: seen
+    // this low, the sea along the view is squeezed into a few pixels, and
+    // finer ripples broke into single-pixel dots and moire (salt). They
+    // grow with the distance an octave at a time, blended. Specular
+    // anti-aliasing: the lobes widen (and dim) as far as the ripples' slope
+    // and the wave normal change across a pixel, and the sharp highlight has
+    // no threshold, so an edge is never a hard white step; kept light so
+    // the peaks stay bright. (Only where it can flash: further from the
+    // half vector, in shadow, in the rain, down a fall or with no glint,
+    // nothing is worked out.)
+    vec2 dPx = dFdx(P.xz); // (derivatives out here: inside the branch they
+    vec2 dPy = dFdy(P.xz); // are undefined)
+    vec3 dN = fwidth(N);
     float glitterOn = shadow * glints * (1.0 - uOvercast) * (1.0 - fall);
-    if (nh > 0.955 && glitterOn > 0.001) {
+    if (nh > 0.86 && glitterOn > 0.001) {
         float lod = log2(max(dist, 6.0) / 6.0);
-        vec2 drift = vec2(uTime * 0.35, -uTime * 0.25);
-        mat2 r1 = mat2(0.84, 0.54, -0.54, 0.84);
-        mat2 r2 = mat2(-0.46, 0.89, -0.89, -0.46);
-        vec2 micro = vec2(0.0);
+        vec2 side = normalize(vec2(V.z, -V.x) + vec2(1e-5, 0.0));
+        vec2 fwd = vec2(-side.y, side.x);
+        const vec2 stretch = vec2(0.3, 0.08); // (across, along the view)
+        mat2 toRipple = mat2(side.x * stretch.x, fwd.x * stretch.y, side.y * stretch.x, fwd.y * stretch.y);
+        vec2 pp = toRipple * P.xz;
+        vec2 drift = vec2(uTime * 0.12, -uTime * 0.35);
+        mat2 r1 = mat2(0.94, 0.34, -0.34, 0.94);
+        mat2 r2 = mat2(0.94, -0.34, 0.34, 0.94);
+        vec2 g = vec2(0.0);
         for (int k = 0; k < 2; ++k) {
-            vec2 p = P.xz * (18.0 * exp2(-floor(lod) - float(k)));
-            vec2 m = noiseGrad(r1 * p + drift) * 0.16 + noiseGrad(r2 * p * 2.3 - drift * 1.7) * 0.1;
-            micro += m * (k == 0 ? 1.0 - fract(lod) : fract(lod));
+            vec2 q = pp * (2.0 * exp2(-floor(lod) - float(k)));
+            vec2 m = noiseGrad(r1 * q + drift) * 0.16 + noiseGrad(r2 * q * 1.7 - drift * 1.7) * 0.1;
+            g += m * (k == 0 ? 1.0 - fract(lod) : fract(lod));
         }
+        float nearG = smoothstep(10.0, 150.0, dist);
+        vec2 micro = (side * (g.x * stretch.x) + fwd * (g.y * stretch.y)) * mix(1.5, 1.0, nearG);
         vec3 Nd = normalize(vec3(N.x - micro.x, N.y, N.z - micro.y));
-        float hl = pow(max(dot(Nd, H), 0.0), 2000.0);
+        float c = max(dot(Nd, H), 0.0);
+        // How far the ripples' slope swings across this pixel: the pixel's
+        // size in ripples times how fast the slope turns (Toksvig: an
+        // exponent n spread by a variance v becomes n / (1 + n v), and as
+        // much dimmer, so the light it sends stays the same).
+        float px = max(length(toRipple * dPx), length(toRipple * dPy)) * 2.0 * exp2(-floor(lod));
+        float v = px * px * 3.0 + 0.3 * dot(dN, dN);
+        float nSoft = 400.0 / (1.0 + 400.0 * v);
+        float nSharp = 1500.0 / (1.0 + 1500.0 * v);
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(Nd, V), 0.0), 5.0);
         // (only faint under the moon; dimmer on sheltered water and on the
-        // island's, and fading as the clouds close over the sun, as the square
-        // of the clear sky with glitterOn's: after the cap, so the brightest
-        // flashes dim too)
+        // island's, and fading as the clouds close over the sun)
         float fade = (uIsland == 0 ? 1.0 - 0.5 * seaCalm : 0.3) * (1.0 - uOvercast);
-        col += glintColour * min(hl * F * mix(80.0, 2500.0, isDay), 40.0) * fade * smoothstep(0.955, 0.97, nh) *
-               glitterOn;
+        float onWave = pow(nh, 120.0);
+        float soft = pow(c, nSoft) * 0.6 * nSoft / 400.0;
+        float sharp = pow(c, nSharp) * 12.0 * nSharp / 1500.0 * mix(0.5, 1.0, nearG);
+        col += glintColour * F * (soft + sharp) * mix(0.03, 1.0, isDay) * onWave * fade *
+               smoothstep(0.86, 0.88, nh) * glitterOn;
     }
 
     // Porous lacy shore swash (surging in and draining back in lockstep with
