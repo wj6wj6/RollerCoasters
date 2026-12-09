@@ -688,9 +688,9 @@ int TrainView::handleInput(const InputEvent &e)
 bool TrainView::canEdit() const
 {
     // the control points are shown with Edit on, and hidden while riding the
-    // train; Vulkan does not draw them yet (step 10g)
+    // train (with either renderer: step 10g)
     return tw->settings.edit && tw->settings.camera != CameraView::Train &&
-           tw->settings.camera != CameraView::Chase && !tw->vulkan;
+           tw->settings.camera != CameraView::Chase;
 }
 
 bool TrainView::hasSelection() const

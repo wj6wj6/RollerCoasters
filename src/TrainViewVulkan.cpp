@@ -9,16 +9,19 @@
                   OpenGL; the same interface (GameMenu into m_gui) drawn
                   over it by VulkanGui. No OpenGL here.
 
-                  Not yet (steps 10g, 10h): the control points, the arrows
-                  and the other editing aids (Edit stays off), the Fly
-                  camera's horizon and crosshair, the planar shadows of
-                  Lighting off, each car's sky light, a texture pack's
-                  pictures, the graphics card's times on F3.
+                  Step 10g: the control points go to VulkanRide with the
+                  train (ControlPointShape), the handles and the other
+                  editing aids into the interface (layOutEditOverlay).
+
+                  Not yet (step 10h): the Fly camera's horizon, the planar
+                  shadows of Lighting off, each car's sky light, a texture
+                  pack's pictures, the graphics card's times on F3.
 
 *************************************************************************/
 #include "TrainView.H"
 
 #include "AdvancedLighting.h"
+#include "ControlPointShape.h"
 #include "LandTextures.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
@@ -193,6 +196,12 @@ void TrainView::drawVulkan(VulkanGame &game)
             frame.train = &m_vulkanTrain;
         }
         frame.trestles = sceneryOn();
+        // step 10g: the control points while Edit shows them, as drawStuff()
+        if (canEdit())
+        {
+            ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
+            frame.points = &m_vulkanPoints;
+        }
 
         if (!scene.build(frame))
         {

@@ -347,8 +347,12 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
                                                           VulkanRenderer::Overlay *gui)
 {
     const bool riding = m_setup.ride && in.track && in.track->points.size() >= 4;
-    if (riding)
-        m_ride.setTrain(in.train ? *in.train : std::vector<TrainModel::Part>());
+    if (m_setup.ride)
+    {
+        m_ride.setTrain(riding && in.train ? *in.train : std::vector<TrainModel::Part>());
+        // the control points, with a track of any length
+        m_ride.setPoints(in.points ? *in.points : std::vector<TrainModel::Part>());
+    }
     float viewProjection[16];
     multiply(in.projection, in.view, viewProjection);
     // (the Top camera has the one light, as TrainView's drawFrame() sets it)
@@ -414,7 +418,8 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // draws it, in the reflection too; it casts no shadow (OpenGL's shadow
     // pass leaves it out).
     m_rideShown = riding && in.showRide;
-    VulkanRenderer::Overlay *ride = m_rideShown ? &m_ride : nullptr;
+    VulkanRenderer::Overlay *ride =
+        m_rideShown || (m_setup.ride && m_ride.hasPoints()) ? &m_ride : nullptr;
     VulkanTerrain *trestles = ride && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
     VulkanTerrain *movers = m_movers.uploaded() ? &m_movers : nullptr;
     m_under = m_sea && m_seaFloorStarted;

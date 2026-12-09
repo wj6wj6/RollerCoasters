@@ -307,6 +307,7 @@ class TrainView final : public Viewport
     std::vector<float> m_vulkanTrackKey;
     uint64_t m_vulkanWorld = 0; // VulkanGame::worldGeneration() the track was given to
     std::vector<TrainModel::Part> m_vulkanTrain;
+    std::vector<TrainModel::Part> m_vulkanPoints; // the control points (step 10g)
     static void redrawSoon(void *view);
     unsigned int m_loadingTexture = 0;     // the dirt behind the loading screen
     ui::Gui m_gui;                         // the block-game style interface (Ui/Gui.h)

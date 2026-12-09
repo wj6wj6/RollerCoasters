@@ -71,6 +71,15 @@ class VulkanRide : public VulkanRenderer::Overlay,
     }
     // The train's parts for the next frame (TrainModel::parts); empty: no train.
     void setTrain(const std::vector<TrainModel::Part> &parts);
+    // Step 10g: the control points for the next frame (ControlPointShape::
+    // parts, `first` counting in ControlPointShape::vertices()), drawn
+    // after the train, lit as it is, casting no shadow (OpenGL's drawStuff()
+    // leaves them out of its shadow pass); empty: none.
+    void setPoints(const std::vector<TrainModel::Part> &points);
+    bool hasPoints() const
+    {
+        return !m_points.empty();
+    }
     // The next frame's camera, as OpenGL's matrices give it (projection x
     // view), and the lights.
     void set(const float glViewProjection[16], const BlockMesh::Lights &lights);
@@ -165,6 +174,8 @@ class VulkanRide : public VulkanRenderer::Overlay,
 
     VulkanResources::FrameData m_next = {};
     std::vector<TrainModel::Part> m_parts;
+    std::vector<TrainModel::Part> m_points; // the control points (setPoints)
+    int m_pointsFirst = 0;                  // where their shape starts in the train's vertex buffer
     int m_drawCalls = 0;
     int m_materialDraws = 0;
 };
