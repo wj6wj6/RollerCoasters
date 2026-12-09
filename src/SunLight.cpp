@@ -171,7 +171,7 @@ void skyColor(float timeOfDay, float rgb[3])
 
     const float night[3] = {0.035f, 0.05f, 0.12f};
     const float noon[3] = {0.50f, 0.72f, 0.95f};
-    const float sunset[3] = {1.0f, 0.50f, 0.22f};
+    const float sunset[3] = {0.38f, 0.11f, 0.06f}; // a deep red, as in the user's sunset reference
     float base[3];
     mix3(night, noon, day, base);
     // (squared: the noon blue and the sunset orange mixed half and half
@@ -300,9 +300,9 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
 
     const float nightZenith[3] = {0.004f, 0.007f, 0.025f};
     const float dayZenith[3] = {0.065f, 0.21f, 0.66f};
-    // (a deep blue overhead at dusk: with as much red as green in it, the
-    // whole upper sky turned mauve, where the references keep it blue)
-    const float duskZenith[3] = {0.028f, 0.068f, 0.25f};
+    // (a dark wine red overhead at dusk, as in the user's sunset reference;
+    // the deep blue before made the evening sky pastel)
+    const float duskZenith[3] = {0.07f, 0.025f, 0.045f};
     mix3(nightZenith, dayZenith, day, sky.zenith);
     mix3(sky.zenith, duskZenith, dusk * 0.8f, sky.zenith);
     for (int i = 0; i < 3; ++i)

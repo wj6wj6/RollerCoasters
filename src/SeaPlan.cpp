@@ -232,7 +232,7 @@ float lowSunGlare(const SkyState &sky)
 }
 } // namespace
 
-float exposure(const SkyState &sky, bool underwater)
+float exposure(const SkyState &sky, bool underwater, const float view[16])
 {
     // a little brighter at night, as eyes adjust to the moonlight
     // (under water brighter by day only: at night the boost on top made
@@ -246,7 +246,16 @@ float exposure(const SkyState &sky, bool underwater)
     // shows, fading out as it sinks, and not under rain clouds: the
     // twilight after it, and a grey evening, have no low sun to stop down
     // for, and went dark too soon)
-    const float lowSun = underwater ? 1.0f : 1.0f - 0.4f * lowSunGlare(sky);
+    // (and twice as far looking into the sun, as a camera metering on it:
+    // the user's sunset reference is a dark red sky and a dark sea round
+    // one blazing glow; the whole picture that dark looking away from the
+    // sun was a muddy brown) (the view looks along -z: view[2], [6], [10]
+    // are the third row, the camera's back)
+    const float facing =
+        -(view[2] * sky.sunDir[0] + view[6] * sky.sunDir[1] + view[10] * sky.sunDir[2]);
+    const float f = fminf(fmaxf((facing - 0.55f) / 0.37f, 0.0f), 1.0f);
+    const float intoSun = f * f * (3.0f - 2.0f * f);
+    const float lowSun = underwater ? 1.0f : 1.0f - (0.4f + 0.4f * intoSun) * lowSunGlare(sky);
     return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)) *
            lowSun;
 }
