@@ -70,8 +70,8 @@ void checkSizesAndNames()
 }
 
 // The cube: each face's four corners on its side, facing out,
-// counter-clockwise seen from outside (culling leaves out what is seen
-// from behind); each face cut from its place in the net, at its own size
+// counter-clockwise seen from outside (its normal the way it faces);
+// each face cut from its place in the net, at its own size
 // and not stretched or turned (every edge as long in the net as on the
 // box, along the net's rows or columns).
 void checkCube()

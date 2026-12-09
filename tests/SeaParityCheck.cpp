@@ -242,7 +242,8 @@ const FishSpot &fishSpot()
 // 1: over the water by the reef's fish (fishSpot()), looking down at them
 // and the reef below.
 // 2: under the water among them, looking from fishSpot()'s aside (a fish's
-// place, 3 units above it) over the middle and up: the specks and bubbles,
+// place, 3 units above it) over the middle and well up (the fish keep a
+// block under the surface, the camera with them): the specks and bubbles,
 // the light shafts, the fog, and the surface from below (up, so the
 // reef's fine edges close by, which the two APIs round a little
 // differently, fill little of it).
@@ -281,7 +282,7 @@ Camera camera(int which)
     const float views[6][2][3] = {
         {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
         {{x, 6.0f, z - 26.5f}, {x, y, z}},
-        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
+        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 12.0f, 3.0f), z}},
         {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
         {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}},
         {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}}};
@@ -1122,7 +1123,9 @@ void checkSeaData()
 
     // With every picture a pack can give (a stand-in: seaLife() only asks
     // whether each is there): each worn, the boxes of one picture together,
-    // fins with no depth, every face's place inside its picture.
+    // fins a hair thick (no depth in the game: Life::box gives them a tenth
+    // of a game pixel, so their two faces never fight over the depth),
+    // every face's place inside its picture.
     std::vector<SeaCreatures::Picture> standIns = OceanWorld::lifePictures(nullptr);
     for (SeaCreatures::Picture &picture : standIns)
     {
@@ -1173,7 +1176,7 @@ void checkSeaData()
         for (int k = 0; k < 3; ++k)
         {
             inside = inside && box.lo[k] <= box.hi[k];
-            flat = flat || box.lo[k] == box.hi[k];
+            flat = flat || (box.hi[k] - box.lo[k] > 0.0f && box.hi[k] - box.lo[k] < 0.11f);
         }
         // A face with no area (a fin's edge) is never seen, and its net may
         // lie outside the picture. Of a fin's two faces (one plane) one may
@@ -1199,7 +1202,7 @@ void checkSeaData()
         for (int pair = 0; pair < 3; ++pair) // the faces across z, y and x (SeaCreatures::kCube)
         {
             const int axis = 2 - pair, a = pair * 2, b = a + 1;
-            if (box.lo[axis] == box.hi[axis])
+            if (box.hi[axis] - box.lo[axis] < 0.11f)
                 inside = inside && (!seen[a] || faceInside[a] || faceInside[b]);
             else
                 inside = inside && (!seen[a] || faceInside[a]) && (!seen[b] || faceInside[b]);
@@ -1215,7 +1218,7 @@ void checkSeaData()
     const bool everyOne = std::count(worn.begin(), worn.end(), 0) == 0;
     expect(everyOne && ordered && inside && flat && keepsTheRest,
            ("seaLife() with a pack's pictures: " + std::to_string(dressed.size()) +
-            " boxes, every picture worn, each picture's boxes together, fins with no depth, every "
+            " boxes, every picture worn, each picture's boxes together, fins a hair thick, every "
             "face inside its picture, the jellyfish as they were")
                .c_str());
     const OceanWorld::Box *net = nullptr;

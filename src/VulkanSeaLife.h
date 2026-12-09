@@ -154,7 +154,6 @@ class VulkanSeaLife : public VulkanSea::Drawer
     std::vector<VkDescriptorSet> m_pictureSets;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE; // into the sea's HDR pictures
-    VkPipeline m_dressed = VK_NULL_HANDLE;  // the same, faces seen from behind left out
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     InstanceBuffer m_instances[VulkanRenderer::kMaxFramesInFlight];

@@ -2002,10 +2002,17 @@ struct Life
     {
         OceanWorld::Box b;
         multiply(matrix, part, b.model);
+        // A fin (no depth in the game) is given a hair's thickness, its two
+        // faces a little apart: the one nearer the eye is in front, and
+        // where its texels are see-through the other shows through from
+        // behind, as the game shows it, without the two fighting over the
+        // depth.
+        const float hair = 0.05f; // game pixels either side
         for (int k = 0; k < 3; ++k)
         {
-            b.lo[k] = from.origin[k];
-            b.hi[k] = from.origin[k] + from.size[k];
+            const bool flat = from.size[k] == 0.0f;
+            b.lo[k] = from.origin[k] - (flat ? hair : 0.0f);
+            b.hi[k] = from.origin[k] + from.size[k] + (flat ? hair : 0.0f);
             b.colour[k] = 255;
         }
         b.glow = 0.0f;
@@ -2204,12 +2211,16 @@ void enterLap(Life &life, const Lap &lap, float time, float bob, bool nimble = f
 // the reef (findReef()), so the fish glide along it at an even pace and
 // rise and sink gently, whatever the reef does under them.
 const float kStep = 1.0f; // units along a path between its points, about
+// No higher than a block under the surface do the reef's fish swim (the
+// middle of a fish): just under it they look as if they could not dive.
+const float kShoalCeiling = kWaterLevel - 5.0f;
 
 struct Shoal
 {
     float speed;  // units a second, on average
     float hover;  // how high over the reef
     float spread; // how far to either side its fish keep
+    float body;   // a fish's length, about (how far apart they keep)
     float phase;
     int what, count;   // what fish (fishLook), how many
     int first, points; // its points in Reef::path
@@ -2284,34 +2295,57 @@ void shoalWay(const Reef &reef, const Shoal &shoal, float along, float out[4])
         out[c] = catmullRom(p0[c], p1[c], p2[c], p3[c], t);
 }
 
-// Where fish `i` of `shoal` is at `time`. The first leads; each of the
-// others comes the same way behind it, two fish lengths behind the one
-// before whatever the pace, a little to its own side, which drifts: a
-// loose line that bends with the way, not a heap. Where the reef leaves
-// less room to the sides the path says so, a few strides ahead, so they
-// close in on it gently.
-void shoalFish(const Reef &reef, const Shoal &shoal, int i, float time, float out[3])
+// Where fish `i` of `shoal` is at `time`; returns how far round the path
+// it has come (its tail beats by that, so it beats faster as the fish
+// hurries). The shoal swims as a loose group, not a line: each fish keeps
+// its own place in it, across the way and along it, drifting slowly about
+// that place at its own rate. The places across are spaced by the golden
+// ratio, so fish close along the way are well apart across it, and the
+// group is about as long as it is wide. Where the reef leaves less room to
+// the sides (the path says so, a few strides ahead) the group closes in
+// across and stretches out along the way, more than a fish length apart,
+// so they pass in file without touching.
+float shoalFish(const Reef &reef, const Shoal &shoal, int i, float time, float out[3])
 {
-    const float fi = static_cast<float>(i);
-    const float along = shoalAlong(shoal, time) - fi * 4.0f;
+    const float fi = static_cast<float>(i), n = static_cast<float>(shoal.count);
+    const float middle = shoalAlong(shoal, time);
     float way[4];
-    shoalWay(reef, shoal, along, way);
+    shoalWay(reef, shoal, middle, way);
+    const float room = fminf(fmaxf(way[3], 0.0f), 1.0f);
     const int seed = static_cast<int>(shoal.phase * 1000.0f);
     const float own = shoal.phase * 5.0f + fi * 2.3f;
-    float sx = 0.0f, sz = 0.0f, sy = 0.0f;
-    if (i > 0)
+    const float rate = 0.7f + 0.6f * unit(i, seed, 644u);
+    float across = 0.0f, ahead = 0.0f, up = 0.0f;
+    if (shoal.count > 1)
     {
-        const float side = (i % 2 == 0 ? 1.0f : -1.0f) * (0.5f + 0.5f * unit(i, seed, 641u));
-        sx = side + sinf(time * 0.2f + own) * 0.35f;
-        sz = (unit(i, seed, 643u) - 0.5f) + cosf(time * 0.17f + own * 0.7f) * 0.35f;
-        sy = (unit(i, seed, 642u) - 0.5f) * 0.8f + sinf(time * 0.5f + own * 1.3f) * 0.3f;
+        const float golden = fi * 0.618034f + shoal.phase * 0.159f;
+        across = 2.0f * (golden - floorf(golden)) - 1.0f;
+        const float apart = fmaxf(2.0f * shoal.spread / n, 0.35f * shoal.body);
+        ahead = ((n - 1.0f) * 0.5f - fi) * (apart + (1.4f * shoal.body - apart) * (1.0f - room));
+        up = (unit(i, seed, 642u) - 0.5f) * 0.8f;
     }
-    const float keep = shoal.spread * fminf(fmaxf(way[3], 0.0f), 1.0f);
-    out[0] = way[0] + sx * keep;
-    out[2] = way[1] + sz * keep;
+    across += 0.15f * sinf(time * 0.21f * rate + own);
+    ahead += 0.1f * shoal.body * sinf(time * 0.29f * rate + own * 0.7f);
+    up += 0.25f * sinf(time * 0.37f * rate + own * 1.3f);
+    const float along = middle + ahead;
+    // its own place on the way, and the way's direction there (over a few
+    // strides, so a bend does not swing the fish about)
+    float back[4], front[4];
+    shoalWay(reef, shoal, along, way);
+    shoalWay(reef, shoal, along - 2.0f, back);
+    shoalWay(reef, shoal, along + 2.0f, front);
+    float tx = front[0] - back[0], tz = front[1] - back[1];
+    const float t = sqrtf(tx * tx + tz * tz);
+    tx = t > 1.0e-4f ? tx / t : 0.0f;
+    tz = t > 1.0e-4f ? tz / t : 1.0f;
+    const float space = fminf(fmaxf(way[3], 0.0f), 1.0f);
+    const float side = across * shoal.spread * space;
+    out[0] = way[0] - tz * side;
+    out[2] = way[1] + tx * side;
     // bobbing a little, less where there is little room
     const float bob = 0.5f * sinf(along * 0.11f + shoal.phase) + 0.3f * sinf(along * 0.29f + own);
-    out[1] = fminf(way[2] + (bob + sy) * fminf(fmaxf(way[3], 0.0f), 1.0f), -2.0f);
+    out[1] = fminf(way[2] + (bob + up) * space, kShoalCeiling);
+    return along;
 }
 
 // A shoal's path from its waypoints, as Reef::path keeps it: the spline
@@ -2446,7 +2480,7 @@ std::vector<std::array<float, 4>> shoalPath(const Reef &reef, const Shoal &shoal
         float sum = 0.0f;
         for (int d = -2; d <= 2; ++d)
             sum += y[static_cast<size_t>((k + d + n) % n)];
-        path[static_cast<size_t>(k)][2] = fminf(sum / 5.0f, -2.0f);
+        path[static_cast<size_t>(k)][2] = fminf(sum / 5.0f, kShoalCeiling);
     }
     // The room to the sides: none where the highest reef round it comes
     // within a fish's half height of the height it swims at (the surface
@@ -2546,12 +2580,12 @@ Reef findReef()
         }
 
     // Can a fish go here? Water deep enough to swim over the reef at
-    // least `hover` high and stay under the surface.
+    // least `hover` high and keep a block under the surface (kShoalCeiling).
     auto open = [&](float x, float z, float hover) {
         const int bx = blockOf(x), bz = blockOf(z);
         if (bx < -kHalf + 2 || bx >= kHalf - 2 || bz < -kHalf + 2 || bz >= kHalf - 2)
             return false;
-        return reef.floorAt(x, z) <= -2.7f - hover;
+        return reef.floorAt(x, z) <= kShoalCeiling - 0.7f - hover;
     };
 
     int tropicalTurn = 0;
@@ -2588,18 +2622,20 @@ Reef findReef()
                           : pick < 0.9f ? 3
                                         : 4 + static_cast<int>(unit(bx, bz, 662u) * 1.999f);
                 reachX = 20.0f + stretchOf * 25.0f;
-                s.speed = 1.0f + unit(bx, bz, 658u) * 0.8f;
+                s.speed = 2.0f + unit(bx, bz, 658u) * 1.4f;
                 s.hover = 1.4f + unit(bx, bz, 659u) * 3.0f;
-                s.spread = 1.8f;
+                s.spread = 2.4f;
+                s.body = 2.6f;
             }
             else if (reefy && roll > 0.97f && d < 70.0f)
             {
                 s.what = PUFFER_FISH;
                 s.count = 1;
                 reachX = 10.0f + stretchOf * 8.0f;
-                s.speed = 0.5f;
+                s.speed = 0.9f;
                 s.hover = 1.2f + unit(bx, bz, 659u) * 1.5f;
                 s.spread = 0.0f;
+                s.body = 2.0f;
             }
             else if (!reefy && roll < 0.025f * nearby && d > 12.0f)
             {
@@ -2607,9 +2643,10 @@ Reef findReef()
                 s.what = pick < 0.6f ? COD_FISH : SALMON_FISH;
                 s.count = 4 + static_cast<int>(unit(bx, bz, 656u) * 4.0f);
                 reachX = 30.0f + stretchOf * 25.0f;
-                s.speed = 1.6f + unit(bx, bz, 658u) * 0.8f;
+                s.speed = 3.4f + unit(bx, bz, 658u) * 1.4f;
                 s.hover = 3.0f + unit(bx, bz, 659u) * 4.0f;
-                s.spread = 2.5f;
+                s.spread = 3.5f;
+                s.body = 3.0f;
             }
             else
                 continue;
@@ -2705,8 +2742,8 @@ Reef findReef()
                 if (!clear)
                     way.pop_back();
             }
-            // not round again within a minute and a half
-            if (!clear || s.length < 90.0f * s.speed)
+            // not round again within a minute
+            if (!clear || s.length < 60.0f * s.speed)
                 continue;
             s.first = static_cast<int>(reef.path.size());
             s.points = static_cast<int>(path.size());
@@ -3686,8 +3723,7 @@ void OceanWorld::drawSeaLife(float time, float clipBelowY)
     glGetIntegerv(GL_CURRENT_PROGRAM, &program);
     if (program == 0)
         glAlphaFunc(GL_GREATER, 0.5f);
-    glFrontFace(GL_CCW); // SeaCreatures::kCube's faces, seen from outside
-    glCullFace(GL_BACK);
+    glDisable(GL_CULL_FACE);
     auto at = [](size_t offset) {
         return reinterpret_cast<const void *>(static_cast<std::uintptr_t>(offset));
     };
@@ -3712,23 +3748,20 @@ void OceanWorld::drawSeaLife(float time, float clipBelowY)
             run.picture >= 0 && static_cast<size_t>(run.picture) < mesh.textures.size()
                 ? mesh.textures[static_cast<size_t>(run.picture)]
                 : 0;
-        // A creature in its picture shows each side of a fin (a box with
-        // no depth: two faces in one plane) with that side's face, as the
-        // game's pictures are laid out for: the face seen from behind is
-        // left out, so the two never fight over the depth. The plain boxes
-        // are drawn as they always were.
+        // Every face is drawn, as the game draws its creatures: a fin (a
+        // box a hair thick, Life::box) whose picture is on one face only
+        // shows it from the other side too, through that side's
+        // see-through face.
         if (texture != 0)
         {
             glEnable(GL_TEXTURE_2D);
             if (program == 0)
                 glEnable(GL_ALPHA_TEST);
-            glEnable(GL_CULL_FACE);
         }
         else
         {
             glDisable(GL_TEXTURE_2D);
             glDisable(GL_ALPHA_TEST);
-            glDisable(GL_CULL_FACE);
         }
         glBindTexture(GL_TEXTURE_2D, texture);
         glDrawArrays(GL_QUADS, run.first, run.count);
@@ -3738,7 +3771,6 @@ void OceanWorld::drawSeaLife(float time, float clipBelowY)
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_ALPHA_TEST);
-    glDisable(GL_CULL_FACE);
     setGlow(0.0f); // drawing from arrays leaves the current value undefined
 }
 
@@ -3760,7 +3792,7 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         for (int i = 0; i < shoal.count; ++i)
         {
             float here[3], next[3];
-            shoalFish(reef, shoal, i, time, here);
+            const float along = shoalFish(reef, shoal, i, time, here);
             shoalFish(reef, shoal, i, time + ahead, next);
             const float dx = next[0] - here[0], dy = next[1] - here[1], dz = next[2] - here[2];
             const float flat = sqrtf(dx * dx + dz * dz);
@@ -3768,17 +3800,20 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
             const float pitch = fmaxf(-0.5f, fminf(0.5f, atan2f(dy, flat + 1.0e-4f)));
             const float pace = flat / ahead; // units a second
             const float seed = shoal.phase * 3.0f + static_cast<float>(i) * 1.7f;
-            // The beat's rate is the shoal's own, steady: a rate from the
-            // pace, times the time, would jump in phase whenever the pace
-            // changed. Swimming faster beats harder instead.
-            const float beat = 5.0f + 2.5f * shoal.speed;
-            const float wag = sinf(time * beat + seed) * (18.0f + 4.0f * fminf(pace, 3.0f));
+            const float size = (dressed ? look.dressed : look.plain) *
+                               (0.85f + 0.3f * unit(i, static_cast<int>(seed * 100.0f), 661u));
+            // A beat of the tail for every 0.7 of its length the fish swims
+            // (its models are about 1.65 long before scaling): by the way it
+            // has come, not the time, so it beats faster as it hurries and
+            // slower as it eases off, never jumping in phase, and it does not
+            // seem to swim on the spot. Harder when hurrying.
+            const float stroke = 0.7f * 1.65f * size;
+            const float wag = sinf(along / stroke * 6.2832f + seed) *
+                              (14.0f + 8.0f * fminf(pace / shoal.speed, 1.6f));
             life.push();
             life.translate(here[0], here[1], here[2]);
             life.rotate(heading * 57.29578f, 0.0f, 1.0f, 0.0f);
             life.rotate(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
-            const float size = (dressed ? look.dressed : look.plain) *
-                               (0.85f + 0.3f * unit(i, static_cast<int>(seed * 100.0f), 661u));
             life.scale(size, size, size);
             if (dressed)
                 addCreature(life, look.kind, look.picture, wag);

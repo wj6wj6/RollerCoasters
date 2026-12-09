@@ -380,15 +380,10 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
     setup.depthFormat = depthFormat;
     // (step 10d: the sea's materials' picture too, sun.frag's second output)
     setup.secondFormat = VulkanSea::kMaterialFormat;
-    if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error))
-        return false;
-    // the creatures in their pictures, as OpenGL draws them: a fin's face
-    // seen from behind left out (OceanWorld::drawSeaLife)
-    setup.cullBack = true;
-    if (VulkanResources::makePipeline(m_device, setup, m_dressed, error))
-        return true;
-    destroyPipeline(m_device, m_pipeline);
-    return false;
+    // Every face drawn, the creatures in their pictures too, as OpenGL
+    // draws them: a fin shows its picture from either side, as in the game
+    // (OceanWorld::drawSeaLife).
+    return VulkanResources::makePipeline(m_device, setup, m_pipeline, error);
 }
 
 //************************************************************************
@@ -412,7 +407,6 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         if (m_pipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
         destroyPipeline(m_device, m_pipeline);
-        destroyPipeline(m_device, m_dressed);
         m_error.clear();
         if (!makePipeline(pass.colorFormat, pass.depthFormat, m_error))
             m_error = "VulkanSeaLife: " + m_error; // error() says why nothing is drawn
@@ -450,8 +444,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
     std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
     std::memcpy(m_frames[frame][pass.pass].mapped, &data, sizeof(data));
 
-    VkPipeline pipeline = m_pipeline;
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
     VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(pass.extent.width), static_cast<float>(pass.extent.height),
         0.0f, 1.0f};
@@ -475,13 +468,6 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
             run.picture >= 0 && static_cast<size_t>(run.picture) < m_pictureSets.size()
                 ? m_pictureSets[static_cast<size_t>(run.picture)]
                 : m_whiteSet;
-        const VkPipeline wanted = set == m_whiteSet ? m_pipeline : m_dressed;
-        if (wanted != pipeline)
-        {
-            // the same layout: the sets bound stay bound
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, wanted);
-            pipeline = wanted;
-        }
         if (set != bound)
         {
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1, &set,
@@ -502,7 +488,6 @@ void VulkanSeaLife::stop()
         return;
     m_renderer->waitIdle();
     destroyPipeline(m_device, m_pipeline);
-    destroyPipeline(m_device, m_dressed);
     destroyBuffer(m_device, m_cubeVertices, m_cubeVertexMemory);
     destroyBuffer(m_device, m_cubeIndices, m_cubeIndexMemory);
     for (InstanceBuffer &buffer : m_instances)
