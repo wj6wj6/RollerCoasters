@@ -118,7 +118,7 @@ void main()
     col = mix(col, horizonWarm(ray, uSunDir), band * golden * 0.9);
     // higher up the golden-hour sky turns a dark wine red (the user's
     // sunset reference: the dusky blue before made a pastel evening)
-    col = mix(col, vec3(0.10, 0.035, 0.045), (1.0 - band) * golden * 0.7);
+    col = mix(col, vec3(0.10, 0.03, 0.055), (1.0 - band) * golden * 0.7);
 
     // Sun: a square, as in a block game, with a glow round it that is wider
     // and warmer at dusk.

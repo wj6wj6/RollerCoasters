@@ -302,7 +302,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     const float dayZenith[3] = {0.065f, 0.21f, 0.66f};
     // (a dark wine red overhead at dusk, as in the user's sunset reference;
     // the deep blue before made the evening sky pastel)
-    const float duskZenith[3] = {0.07f, 0.025f, 0.045f};
+    const float duskZenith[3] = {0.07f, 0.02f, 0.055f};
     mix3(nightZenith, dayZenith, day, sky.zenith);
     mix3(sky.zenith, duskZenith, dusk * 0.8f, sky.zenith);
     for (int i = 0; i < 3; ++i)
