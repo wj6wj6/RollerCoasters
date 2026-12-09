@@ -242,8 +242,7 @@ const FishSpot &fishSpot()
 // 1: over the water by the reef's fish (fishSpot()), looking down at them
 // and the reef below.
 // 2: under the water among them, looking from fishSpot()'s aside (a fish's
-// place, 3 units above it) over the middle and well up (the fish keep a
-// block under the surface, the camera with them): the specks and bubbles,
+// place, 3 units above it) over the middle and up: the specks and bubbles,
 // the light shafts, the fog, and the surface from below (up, so the
 // reef's fine edges close by, which the two APIs round a little
 // differently, fill little of it).
@@ -282,7 +281,7 @@ Camera camera(int which)
     const float views[6][2][3] = {
         {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
         {{x, 6.0f, z - 26.5f}, {x, y, z}},
-        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 12.0f, 3.0f), z}},
+        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
         {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
         {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}},
         {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}}};

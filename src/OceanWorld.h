@@ -15,9 +15,9 @@
                   * a rocky islet with a long tunnel through it, lit only
                     by glowing crystals,
                   * ring gates where the ride dives and where it surfaces,
-                  * sea life: fish roaming the reefs alone, in pairs and
-                    in small shoals, sharks, turtles, rays, a whale and
-                    glowing jellyfish.
+                  * sea life: fish roaming the reefs, each alone on its
+                    own way, sharks, turtles, rays, a whale and glowing
+                    jellyfish.
 
                   The world is a grid of 5 x 5 x 5 blocks. It is built once
                   into vertex buffers (BlockMesh), with Minecraft-like smooth lighting
