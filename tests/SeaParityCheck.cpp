@@ -1081,8 +1081,8 @@ void checkSeaData()
     // half round, away from it
     const float into[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     const float away[16] = {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1};
-    const auto ex = [&](const SkyState &s, bool under) {
-        return SeaPlan::exposure(s, under, into);
+    const auto ex = [&](const SkyState &sky, bool under) {
+        return SeaPlan::exposure(sky, under, into);
     };
     expect(ex(sunset, false) < ex(noon, false) &&
                SeaPlan::vibrance(sunset, false) > SeaPlan::vibrance(noon, false) &&
