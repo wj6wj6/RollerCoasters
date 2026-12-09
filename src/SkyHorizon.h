@@ -22,7 +22,9 @@
 *************************************************************************/
 #pragma once
 
-const char *const kSkyHorizonGlsl = R"GLSL(
+// (in two string literals: MSVC takes one of at most 16380 bytes, C2026)
+const char *const kSkyHorizonGlsl =
+    R"GLSL(
 // Interleaved gradient noise in [0, 1): low-discrepancy screen-space dither
 // for shadow rotation, SSR jitter, SSAO rotation and 8-bit output dithering.
 float skyIgn(vec2 pos)
@@ -251,7 +253,8 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     return mix(col, cloudCol, alpha);
 }
 
-// How far the night sky is out, from the sun's height: the moon's square
+)GLSL"
+    R"GLSL(// How far the night sky is out, from the sun's height: the moon's square
 // and glow come in through the twilight, as the sun's square sinks and the
 // sky darkens, about 18:15 to 19:15 (the end is SunLight's kTwilightEnd,
 // -0.27: change the two together); the stars and the aurora only once the
