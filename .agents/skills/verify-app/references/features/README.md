@@ -6,7 +6,7 @@
 | --- | --- |
 | `main.cpp`、`TrainWindow.*`、`GameMenu.*`、`KeyBinds.*`（`Controls` 畫面）、`WindowsKey.*`（遊戲中的 Windows 鍵）、`SceneSettings.h`、`CallBacks.cpp`（Run、Reset、Grand Tour）、`Platform.H`／`PlatformLoop.cpp`、`GlfwInput.*`、`Input.H`（`InputEvent`） | [startup-and-panel.md](startup-and-panel.md) |
 | `ArcBallCam.*`、`FlyCam.*`、`HeadLook.*`、`ChaseRig.*`、`TouchpadGestures.*`、`TwoFingerGesture.*`、`3DUtils.*`、`Pnt3f.*`、`TrainView.cpp` 的輸入處理 | [cameras-and-input.md](cameras-and-input.md) |
-| `TransformGizmo.*`、`EditKeys.*`、`TrackInsert.*`、`TrackHistory.*`、`ControlPoint.*`、`TrainView.cpp` 的編輯 | [editing.md](editing.md) |
+| `TransformGizmo.*`、`EditKeys.*`、`TrackInsert.*`、`TrackHistory.*`、`ControlPoint.*`、`ControlPointShape.*`、`EditOverlay.*`、`TrainView.cpp` 的編輯 | [editing.md](editing.md) |
 | `Track.*`、`Folders.*`、`Utf8File.H`、`GameMenu.cpp` 的 Load Track／Save Track、`CallBacks.cpp` 的 `loadTrack`／`saveTrack` | [track-files.md](track-files.md) |
 | `TrainModel.*`、`TrackRenderer.*`、`TrackSampling.*` | [train-and-rails.md](train-and-rails.md) |
 | `AdvancedLighting.*`、`SunLight.*`、`PostEffects.*`、`SeaGlsl.*`、`SeaPlan.*`、`WaterSurface.*`、`WaterWaves.*`（海面波浪模式）、`TrainViewEffects.cpp`、`UnderwaterOptics.h`、`SkyHorizon.h`、`Headlight.h`（列車頭燈）、`MatrixMath.h`、`Materials.*`、`MaterialOptics.h`、`MaterialLighting.h`（特殊材質） | [lighting-and-weather.md](lighting-and-weather.md) |
