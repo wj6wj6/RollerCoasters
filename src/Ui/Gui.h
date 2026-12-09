@@ -81,6 +81,11 @@ struct Vertex
 // The quads as triangles, two for each quad (6 vertices), in order.
 void triangles(const std::vector<Quad> &quads, std::vector<Vertex> &out);
 
+class Gui;
+// What both renderers draw of a frame: its shapes() first, under
+// everything, then its quads().
+void triangles(const Gui &gui, std::vector<Vertex> &out);
+
 enum class Align
 {
     Left,
@@ -175,6 +180,14 @@ class Gui
     {
         return m_quads;
     }
+    // Step 10g: triangles laid out by others (EditOverlay.h: the editing
+    // aids), in window pixels, drawn under the widgets. beginFrame()
+    // empties them; add them after it.
+    void shapes(const std::vector<Vertex> &triangles);
+    const std::vector<Vertex> &shapes() const
+    {
+        return m_shapes;
+    }
     int pixelWidth() const
     {
         return m_pixelWidth;
@@ -205,6 +218,7 @@ class Gui
     int m_pixelWidth = 0, m_pixelHeight = 0;
     int m_width = 0, m_height = 0, m_scale = 1;
     std::vector<Quad> m_quads;
+    std::vector<Vertex> m_shapes;
     std::vector<Rect> m_solid; // in units: what the last frame drew, for feed()
 
     // The mouse, in window pixels.

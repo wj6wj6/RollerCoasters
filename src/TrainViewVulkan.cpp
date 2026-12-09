@@ -224,6 +224,11 @@ void TrainView::drawVulkan(VulkanGame &game)
         }
     }
     perf.end(PerfStage::Setup, PerfStats::clock());
+    if (world)
+    {
+        PerfScope overlay(PerfStage::Overlay);
+        layOutEditOverlay(); // the editing aids, drawn with the interface
+    }
 
     // the interface over it, as draw() lays it over OpenGL's frame
     if (frameShowsScene || !tw->menu.inWorld())
