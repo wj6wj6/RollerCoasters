@@ -117,38 +117,6 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.waves = WaterWaves::fromIndex(s.waves);
         frame.bloom = s.bloom;
         frame.ssao = s.ssao;
-        if (s.lighting)
-        {
-            // the casters, the train, the weather and the materials as
-            // OpenGL's sun has them
-            fillLightingFrame(sun);
-            frame.lighting = &sun;
-            frame.rain = sun.rain;
-            frame.wetness = sun.wetness;
-            frame.materials = sun.materials;
-        }
-        // The track and the train (not seen from the Train camera, which
-        // rides it), the trestles under it on the scenery.
-        const bool track = m_pTrack->points.size() >= 4;
-        frame.track = m_pTrack;
-        frame.showRide = track;
-        if (track && s.camera != CameraView::Train)
-        {
-            TrainModel::parts(*m_pTrack, spline, animationTime(), m_vulkanTrain);
-            frame.train = &m_vulkanTrain;
-        }
-        frame.trestles = sceneryOn();
-        // step 10h: with Lighting off, what drawFrame() adds (the same rules)
-        frame.horizon = ClassicFrame::horizonWanted(s.lighting, s.camera == CameraView::Fly);
-        frame.planarShadows = ClassicFrame::shadowsWanted(s.lighting, s.shadows,
-                                                          s.camera == CameraView::Top, sceneryOn());
-        // step 10g: the control points while Edit shows them, as drawStuff()
-        if (canEdit())
-        {
-            ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
-            frame.points = &m_vulkanPoints;
-        }
-
         if (!scene.build(frame))
         {
             // the loading screen, as worldReady() shows it
@@ -164,6 +132,43 @@ void TrainView::drawVulkan(VulkanGame &game)
         }
         else
         {
+            // What the world frame draws, only once the world is there, as
+            // OpenGL's drawFrame() reads it only after worldReady(): while
+            // loading, each car's sky light found few or no blocks and eased
+            // from the open sky into the tunnel over the loading frames, a
+            // different light in each run.
+            if (s.lighting)
+            {
+                // the casters, the train, the weather and the materials as
+                // OpenGL's sun has them
+                fillLightingFrame(sun);
+                frame.lighting = &sun;
+                frame.rain = sun.rain;
+                frame.wetness = sun.wetness;
+                frame.materials = sun.materials;
+            }
+            // The track and the train (not seen from the Train camera, which
+            // rides it), the trestles under it on the scenery.
+            const bool track = m_pTrack->points.size() >= 4;
+            frame.track = m_pTrack;
+            frame.showRide = track;
+            if (track && s.camera != CameraView::Train)
+            {
+                TrainModel::parts(*m_pTrack, spline, animationTime(), m_vulkanTrain);
+                frame.train = &m_vulkanTrain;
+            }
+            frame.trestles = sceneryOn();
+            // step 10h: with Lighting off, what drawFrame() adds (the same rules)
+            frame.horizon = ClassicFrame::horizonWanted(s.lighting, s.camera == CameraView::Fly);
+            frame.planarShadows = ClassicFrame::shadowsWanted(
+                s.lighting, s.shadows, s.camera == CameraView::Top, sceneryOn());
+            // step 10g: the control points while Edit shows them, as drawStuff()
+            if (canEdit())
+            {
+                ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
+                frame.points = &m_vulkanPoints;
+            }
+
             // The camera, worked out once a frame as setProjection() does (the
             // Chase camera moves on each time), kept for picking, the stone and
             // Fly's handover as drawFrame() keeps it. Only once the world is
