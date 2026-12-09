@@ -60,16 +60,17 @@ void dirtColour(float rgba[4])
 
 //************************************************************************
 //
-// * The track's fingerprint: its points (where and which way up), the
-//   spline and the rails' sampling, so it goes onto the card again only
-//   when one of them changes
+// * The track's fingerprint: where its points are, the spline and the
+//   rails' sampling, so it goes onto the card again only when one of them
+//   changes (not which way the points are up: the rails and the trestles
+//   do not read it, so tilting a point with R does not rebuild them)
 //========================================================================
 bool TrainView::vulkanTrackChanged()
 {
     std::vector<float> key;
-    key.reserve(m_pTrack->points.size() * 6 + 2);
+    key.reserve(m_pTrack->points.size() * 3 + 2);
     for (const ControlPoint &p : m_pTrack->points)
-        for (float v : {p.pos.x, p.pos.y, p.pos.z, p.orient.x, p.orient.y, p.orient.z})
+        for (float v : {p.pos.x, p.pos.y, p.pos.z})
             key.push_back(v);
     key.push_back(static_cast<float>(tw->settings.spline));
     key.push_back(tw->settings.adaptiveTrack ? 1.0f : 0.0f);

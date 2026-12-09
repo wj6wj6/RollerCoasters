@@ -41,7 +41,7 @@ class Painter
 
     // In the world, over everything (no depth): a line `width` pixels wide,
     // a dot `size` pixels across (round, or square as OpenGL's points
-    // without smoothing), a flat convex polygon.
+    // without smoothing), a flat convex polygon of 3 to 6 corners.
     void line(const float a[3], const float b[3], float width, ui::Color c);
     void dot(const float p[3], float size, ui::Color c, bool round);
     void polygon(const float (*corners)[3], int count, ui::Color c);

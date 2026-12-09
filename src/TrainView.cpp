@@ -2012,10 +2012,9 @@ void TrainView::drawStuff(bool doingShadows)
     {
         for (size_t i = 0; i < m_pTrack->points.size(); ++i)
         {
-            if (((int)i) != selectedCube)
-                glColor3ub(215, 215, 215);
-            else
-                glColor3ub(255, 150, 30);
+            unsigned char colour[3];
+            ControlPointShape::colour(static_cast<int>(i) == selectedCube, colour);
+            glColor3ubv(colour);
             m_pTrack->points[i].draw();
         }
     }

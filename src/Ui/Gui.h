@@ -80,6 +80,8 @@ struct Vertex
 
 // The quads as triangles, two for each quad (6 vertices), in order.
 void triangles(const std::vector<Quad> &quads, std::vector<Vertex> &out);
+// ... added after what `out` holds already.
+void appendTriangles(const std::vector<Quad> &quads, std::vector<Vertex> &out);
 
 class Gui;
 // What both renderers draw of a frame: its shapes() first, under

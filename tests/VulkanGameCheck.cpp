@@ -225,7 +225,8 @@ bool buildWorld(VulkanGame &game, VulkanScene &scene, const VulkanScene::Frame &
 
 struct Pictures
 {
-    std::vector<unsigned char> title, loading, basic, noTrain, post, edit, sun, again;
+    std::vector<unsigned char> title, loading, basic, noTrain, hidden, pointsOnly, post, edit, sun,
+        again;
     float gizmo[2] = {}; // where the selected point's handles are centred, in pixels
 };
 
@@ -286,6 +287,17 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
         VulkanScene::Frame bare = frame;
         bare.train = &noTrain;
         if (!shoot(game, kBasicBlue, &bare, none, shots.noTrain, error))
+            break;
+        // the ride hidden; then the same with the control points (step 10g):
+        // the points without the track and the train
+        std::vector<TrainModel::Part> shown;
+        ControlPointShape::parts(track, kSelected, shown);
+        VulkanScene::Frame hidden = frame;
+        hidden.showRide = false;
+        if (!shoot(game, kBasicBlue, &hidden, none, shots.hidden, error))
+            break;
+        hidden.points = &shown;
+        if (!shoot(game, kBasicBlue, &hidden, none, shots.pointsOnly, error))
             break;
 
         // Lighting on, as TrainView fills it, with the sea and the post effects.
@@ -427,6 +439,17 @@ int main(int argc, char **argv)
         const int train = differing(shots.basic, shots.noTrain);
         std::printf("the train: %d pixels\n", train);
         expect(train > all / 400, "the train is drawn when it is given");
+        const int points = differing(shots.hidden, shots.pointsOnly);
+        const int rideGone = differing(shots.basic, shots.hidden);
+        std::printf("the ride hidden: %d pixels; then the control points: %d\n", rideGone, points);
+        expect(rideGone > train && points > all / 400,
+               "the ride hidden: no track nor train, the control points still drawn");
+        // (where the ride was and no point is, the hidden picture stays)
+        int keptHidden = 0;
+        for (size_t i = 0; i < shots.hidden.size(); i += 4)
+            keptHidden +=
+                shots.basic[i] != shots.hidden[i] && shots.pointsOnly[i] == shots.hidden[i];
+        expect(keptHidden > rideGone / 2, "... without drawing the hidden track with them");
         const int lit = differing(shots.basic, shots.sun);
         const int post = differing(shots.sun, shots.post);
         std::printf("the sun changed %d pixels; the sea and the post effects %d more\n", lit, post);

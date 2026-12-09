@@ -140,33 +140,39 @@ void EditOverlay::Painter::dot(const float p[3], float size, ui::Color c, bool r
 
 void EditOverlay::Painter::polygon(const float (*corners)[3], int count, ui::Color c)
 {
-    if (count < 3)
+    // (the handles' shapes have 3 or 4 corners; each plane cut adds one at
+    // most, so fixed arrays do: nothing is allocated a frame)
+    const int kMost = 8;
+    if (count < 3 || count > kMost - 2)
         return;
-    std::vector<Clip> shape, cut;
+    Clip shape[kMost], cut[kMost];
+    int n = 0;
     for (int i = 0; i < count; ++i)
-        shape.push_back(toClip(m_clip, corners[i]));
+        shape[n++] = toClip(m_clip, corners[i]);
     // Sutherland and Hodgman, one plane at a time
-    for (int plane = 0; plane < 2 && !shape.empty(); ++plane)
+    for (int plane = 0; plane < 2 && n > 0; ++plane)
     {
-        cut.clear();
-        for (size_t i = 0; i < shape.size(); ++i)
+        int m = 0;
+        for (int i = 0; i < n; ++i)
         {
-            const Clip &from = shape[i], &to = shape[(i + 1) % shape.size()];
+            const Clip &from = shape[i], &to = shape[(i + 1) % n];
             const double df = inside(from, plane), dt = inside(to, plane);
             if (df >= 0.0)
-                cut.push_back(from);
+                cut[m++] = from;
             if ((df >= 0.0) != (dt >= 0.0))
-                cut.push_back(between(from, to, df / (df - dt)));
+                cut[m++] = between(from, to, df / (df - dt));
         }
-        shape.swap(cut);
+        for (int i = 0; i < m; ++i)
+            shape[i] = cut[i];
+        n = m;
     }
-    if (shape.size() < 3)
+    if (n < 3)
         return;
-    std::vector<float> xy(shape.size() * 2);
-    for (size_t i = 0; i < shape.size(); ++i)
-        screenOf(shape[i].v, xy[i * 2], xy[i * 2 + 1]);
-    for (size_t i = 1; i + 1 < shape.size(); ++i)
-        triangle(xy[0], xy[1], xy[i * 2], xy[i * 2 + 1], xy[i * 2 + 2], xy[i * 2 + 3], c, c, c);
+    float xy[kMost][2];
+    for (int i = 0; i < n; ++i)
+        screenOf(shape[i].v, xy[i][0], xy[i][1]);
+    for (int i = 1; i + 1 < n; ++i)
+        triangle(xy[0][0], xy[0][1], xy[i][0], xy[i][1], xy[i + 1][0], xy[i + 1][1], c, c, c);
 }
 
 void EditOverlay::Painter::flatLine(float ax, float ay, float bx, float by, float width,

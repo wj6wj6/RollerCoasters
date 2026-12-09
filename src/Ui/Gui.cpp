@@ -453,14 +453,21 @@ void ui::Gui::shapes(const std::vector<Vertex> &triangles)
 
 void ui::triangles(const Gui &gui, std::vector<Vertex> &out)
 {
-    triangles(gui.quads(), out);
-    out.insert(out.begin(), gui.shapes().begin(), gui.shapes().end());
+    out.clear();
+    out.reserve(gui.shapes().size() + gui.quads().size() * 6);
+    out.insert(out.end(), gui.shapes().begin(), gui.shapes().end());
+    appendTriangles(gui.quads(), out);
 }
 
 void ui::triangles(const std::vector<Quad> &quads, std::vector<Vertex> &out)
 {
     out.clear();
     out.reserve(quads.size() * 6);
+    appendTriangles(quads, out);
+}
+
+void ui::appendTriangles(const std::vector<Quad> &quads, std::vector<Vertex> &out)
+{
     for (const Quad &q : quads)
     {
         // the corners going round: top left, top right, bottom right, bottom left

@@ -86,6 +86,15 @@ void checkShape()
     expect(near(world[0], 6.0f, 1e-4f) && near(world[1], 0.0f, 1e-4f) &&
                near(world[2], 0.0f, 1e-4f),
            "a point turned to x has its tip along x");
+    // turned from the menu (R+X and the rest), orient is not made 1 long
+    // again, and y can come out a hair past 1
+    ControlPoint longUp(Pnt3f(1.0f, 2.0f, 3.0f));
+    longUp.orient = Pnt3f(0.0f, 1.0000001f, 0.0f);
+    ControlPointShape::model(longUp, m);
+    bool numbers = true;
+    for (float v : m)
+        numbers = numbers && std::isfinite(v);
+    expect(numbers && near(m[5], 1.0f, 1e-5f), "an up a hair longer than 1 still gives a matrix");
     const ControlPoint back(Pnt3f(0.0f, 0.0f, 0.0f), Pnt3f(0.0f, 0.0f, -1.0f));
     ControlPointShape::model(back, m);
     transformPoint(m, tip, world);

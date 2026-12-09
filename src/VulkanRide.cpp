@@ -421,7 +421,7 @@ void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
         std::string error;
         makePipeline(format, error); // none: nothing drawn until the format changes again
     }
-    if (m_pipeline == VK_NULL_HANDLE || (!hasTrack() && m_parts.empty() && m_points.empty()))
+    if (m_pipeline == VK_NULL_HANDLE || (!drawsTrack() && m_parts.empty() && m_points.empty()))
         return;
     // Lighting: Sun (step 7) or the fixed lights
     const bool sunLit = m_sun && m_sun->on() && m_sunPipeline != VK_NULL_HANDLE;
@@ -442,7 +442,7 @@ int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea
         m_materialDraws = 0;
     }
     if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE ||
-        (!hasTrack() && m_parts.empty() && m_points.empty()))
+        (!drawsTrack() && m_parts.empty() && m_points.empty()))
         return 0;
     if (pass.colorFormat != m_hdrFormat)
     {
@@ -490,7 +490,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     // The track: already in world coordinates, white, two draws (the
     // sleepers' wood, then the iron: polished steel, step 10c), as
     // TrackRenderer::draw.
-    if (hasTrack())
+    if (drawsTrack())
     {
         PartConstants still{};
         for (int k = 0; k < 16; ++k)
@@ -567,7 +567,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     const VkDeviceSize offset = 0;
     int draws = 0;
     PartConstants constants{};
-    if (hasTrack())
+    if (drawsTrack())
     {
         std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
         vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
@@ -629,6 +629,7 @@ void VulkanRide::stop()
     m_textures.clear();
     m_parts.clear();
     m_points.clear();
+    m_pointsFirst = 0;
     m_longestPart = 0;
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;

@@ -114,7 +114,11 @@ void ControlPointShape::model(const ControlPoint &point, float out[16])
     translation(point.pos.x, point.pos.y, point.pos.z, out);
     const float theta1 = -radiansToDegrees(atan2f(point.orient.z, point.orient.x));
     rotate(out, theta1, 0.0f, 1.0f, 0.0f);
-    const float theta2 = -radiansToDegrees(acosf(point.orient.y));
+    // (a point turned from the menu, R+X and the rest, is not made 1 long
+    // again: y may come out a hair past 1, where acosf gives NaN)
+    const float up =
+        point.orient.y > 1.0f ? 1.0f : (point.orient.y < -1.0f ? -1.0f : point.orient.y);
+    const float theta2 = -radiansToDegrees(acosf(up));
     rotate(out, theta2, 0.0f, 0.0f, 1.0f);
 }
 
