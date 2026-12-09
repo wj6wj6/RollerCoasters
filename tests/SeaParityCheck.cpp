@@ -17,10 +17,11 @@
 // Lighting > Bloom is by default) and the night's glow under the sea, in an eighth shot at 22:00;
 // step 9b the SSAO (on in every shot, as by default), the wet ground (the pond's shot, soaked)
 // and a ninth shot with Water off (the pictures drawn for the bloom and the SSAO alone); a tenth
-// in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it); an
-// eleventh close by the school of fish with a made-up texture pack (makePack(): patterns drawn
-// here, no picture of the game's), the fish dressed in its pictures (OceanWorld::lifePictures,
-// VulkanSeaLife::setPictures).
+// in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it); step
+// 10f an eleventh from the Top camera; a twelfth close by the reef's fish with a made-up texture
+// pack (makePack(): patterns drawn here, no picture of the game's), the fish dressed in its
+// pictures (OceanWorld::lifePictures, VulkanSeaLife::setPictures), and a thirteenth the same
+// without them.
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
 // OpenGL's GLSL today, and that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
@@ -91,7 +92,7 @@ const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const float kSeconds = 3.0f; // the waves, the plants' sway, the riders
 // What is drawn: the hour, the sea's waves (World > Waves), the camera
 // (camera()), the rain, World > Water, and whether the sea life wears the
-// made-up texture pack's pictures (the eleventh shot; the twelfth is the
+// made-up texture pack's pictures (the twelfth shot; the thirteenth is the
 // same without them). The wave equation's shot is
 // the last of a run of frames a second long, from kSeconds - 1 to
 // kSeconds, with stones dropped in the first.
@@ -102,9 +103,9 @@ struct Shot
     int camera;
     float rain = 0.0f; // LightingFrame::rain and wetness (step 8e: the pond's shot, in the rain)
     bool water = true; // World > Water (step 9b: off in the ninth shot)
-    bool pack = false; // the sea life in the made-up pack's pictures (the eleventh shot)
+    bool pack = false; // the sea life in the made-up pack's pictures (the twelfth shot)
 };
-const int kShots = 12;
+const int kShots = 13;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -115,8 +116,10 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {22.0f, WaveModel::Gerstner, 5},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
                                 {9.0f, WaveModel::Blend, 0},
+                                {11.0f, WaveModel::Gerstner, 6},
                                 {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true},
                                 {11.0f, WaveModel::Gerstner, 4}};
+const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -135,6 +138,7 @@ std::string shotName(const Shot &shot)
                   : shot.camera == 3 ? ", the pond in the rain"
                   : shot.camera == 4 ? ", the fish close, plain"
                   : shot.camera == 5 ? ", the sea at night"
+                  : shot.camera == 6 ? ", the Top camera"
                   : !shot.water      ? ", Water off"
                                      : "");
     return name;
@@ -167,6 +171,7 @@ struct Camera
 {
     float eye[3], look[3];
     float projection[16], view[16], viewProjection[16];
+    bool orthographic = false; // the Top camera's (LightingFrame::orthographic)
 };
 
 // Where the reef's fish (OceanWorld::seaLife()) are thickest at kSeconds,
@@ -249,9 +254,27 @@ const FishSpot &fishSpot()
 // sea at night (the glow under it, uMurk): a fixed place, not the fish's,
 // which may be over the shallows where the sea pickles' glow is drawn a
 // little differently by the two APIs.
+// 6 (step 10f): TrainView's Top camera on the flat island, straight down
+// through an orthographic projection (cameraMatrices()): the island and the
+// sea round it, with no fog and no traced reflections on the water.
 Camera camera(int which)
 {
     Camera c;
+    if (which == 6)
+    {
+        const float half = 110.0f; // TrainView::topViewHalf() without the scenery
+        const float aspect = static_cast<float>(kWidth) / kHeight;
+        ortho(-half * aspect, half * aspect, -half, half, 230.0f, -400.0f, c.projection);
+        float turn[16];
+        rotationX(-90.0f, turn); // the centre (0, 0) under the camera
+        std::memcpy(c.view, turn, sizeof(turn));
+        multiply(c.projection, c.view, c.viewProjection);
+        c.eye[0] = c.eye[1] = c.eye[2] = 0.0f;
+        c.look[0] = c.look[2] = 0.0f;
+        c.look[1] = -1.0f;
+        c.orthographic = true;
+        return c;
+    }
     const FishSpot &fish = fishSpot();
     const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
     const float low = (std::min)(fish.aside[1] + 3.0f, -3.0f);
@@ -546,10 +569,10 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glMatrixMode(GL_MODELVIEW);
                 glLoadMatrixf(cam.view);
                 glEnable(GL_DEPTH_TEST);
-                renderAdvancedFrame(
-                    lighting, effects,
-                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain, s.water),
-                    toggles, kWidth, kHeight, scene);
+                LightingFrame frame =
+                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain, s.water);
+                frame.orthographic = cam.orthographic; // (TrainView: the Top camera)
+                renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
             }
             shots[shot] = readBack();
             if (run)
@@ -712,10 +735,11 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     // height only with Water on)
                     LightingFrame frame = lightingFrame(
                         track, s.hour, equation ? runTime(f) : kSeconds, s.rain, s.water);
+                    frame.orthographic = cam.orthographic;
                     if (s.water)
                     {
                         frame.waterLevel = level;
-                        frame.cameraUnderwater = cam.eye[1] < level;
+                        frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
                     }
                     frame.hdr = true;
                     float invView[16];
@@ -1498,15 +1522,17 @@ int main(int argc, char **argv)
         expect(run.seeThroughDraws[8] > 0 && run.seeThroughDraws[0] > run.seeThroughDraws[8],
                "the glass was drawn, and in the reflection the water on land too");
         // step 10d: the materials' reflections traced in every shot but
-        // the one under the water; none with Reflections Sky, which looks
-        // otherwise
+        // the one under the water and the Top camera's (step 10f: OpenGL
+        // traces none straight down); none with Reflections Sky, which
+        // looks otherwise
         bool traced = true;
         for (int shot = 0; shot < kShots; ++shot)
-            traced = traced && run.materialPasses[shot] == (shot == 5 ? 0 : 1);
+            traced = traced && run.materialPasses[shot] == (shot == 5 || shot == kTopShot ? 0 : 1);
         std::printf("the materials' traced reflections: %d pass(es) in the first shot, %d "
                     "under the water; with Reflections Sky %d, %d pixels changed\n",
                     run.materialPasses[0], run.materialPasses[5], run.skyPasses, run.skyChanged);
-        expect(traced, "the materials' reflections were traced in every shot above the water");
+        expect(traced, "the materials' reflections were traced in every shot above the water but "
+                       "the Top camera's");
         expect(run.skyPasses == 0 && run.skyChanged > 0,
                "with Reflections Sky none were traced, and the picture changed");
         if (!run.uniformError.empty())
@@ -1580,12 +1606,52 @@ int main(int argc, char **argv)
                     name.c_str(), different, total, most);
         expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
+        if (shot == kTopShot)
+        {
+            // Step 10f: the Top camera's pond. Vulkan traced its reflection
+            // on screen straight down (OpenGL traces none in an orthographic
+            // view): the pond darker in nearly every pixel, and streaks over
+            // the scenery's sea, while the whole picture stayed under 1%.
+            // So its middle alone (the pond's top, 2 blocks in from each
+            // side) must match.
+            const Camera cam = camera(kShotList[shot].camera);
+            int box[4] = {kWidth, kHeight, 0, 0}; // x0, y0, x1, y1
+            for (float x : {42.0f, 53.0f})
+                for (float z : {-23.0f, -12.0f})
+                {
+                    const float p[3] = {x, 2.2f, z};
+                    float clip[3];
+                    transformPoint(cam.viewProjection, p, clip); // (orthographic: w is 1)
+                    const int px = static_cast<int>((clip[0] * 0.5f + 0.5f) * kWidth);
+                    const int py = static_cast<int>((0.5f - clip[1] * 0.5f) * kHeight);
+                    box[0] = (std::min)(box[0], px);
+                    box[1] = (std::min)(box[1], py);
+                    box[2] = (std::max)(box[2], px);
+                    box[3] = (std::max)(box[3], py);
+                }
+            int inside = 0, unlike = 0;
+            for (int y = (std::max)(box[1], 0); y < (std::min)(box[3], kHeight); ++y)
+                for (int x = (std::max)(box[0], 0); x < (std::min)(box[2], kWidth); ++x)
+                {
+                    const size_t i = (static_cast<size_t>(y) * kWidth + x) * 4;
+                    int worst = 0;
+                    for (size_t c = 0; c < 3; ++c)
+                        worst = (std::max)(worst, std::abs(static_cast<int>(opengl[shot][i + c]) -
+                                                           vk[shot][i + c]));
+                    ++inside;
+                    unlike += worst > 8 ? 1 : 0;
+                }
+            std::printf("the Top camera's pond: %d of %d pixels differ by more than 8\n", unlike,
+                        inside);
+            expect(inside > 50 && unlike * 20 <= inside,
+                   "the Top camera's pond: no reflections traced straight down");
+        }
     }
 
     // The texture pack's shot and the same without it: the fish close
     // enough that their pictures change a good part of the frame (a camera
     // that missed the fish would see none).
-    const int packShot = 10, plainShot = 11;
+    const int packShot = 11, plainShot = 12;
     for (int api = 0; api < 2; ++api)
     {
         const std::vector<unsigned char> *frames = api == 0 ? opengl : vk;
