@@ -14,11 +14,12 @@
                                          write where their time went
                                          (PerfStats::report)
 
-                    --renderer vulkan    the Vulkan preview window
-                                         (VulkanPreview.h) instead of the
+                    --renderer vulkan    draw the game with Vulkan
+                                         (VulkanGame.h) instead of the
                                          saved choice (data/options.txt);
                                          with --doctor, the cards Vulkan
-                                         offers and a check of the preview
+                                         offers and a check of the
+                                         preview (VulkanPreview.h)
 
                   plus options that set up the scene first (--track,
                   --camera, --scenery, --time, ...; see usage()).
