@@ -93,6 +93,14 @@ const float kFarShadowDrift = 90.0f;
 // train reaching past this needs to be in the coarse map as well.
 const float kFineShadowCore = 0.8f;
 
+// The sun's height (sunDirection()'s y) where the twilight is over and the
+// sky is night, about 19:15 and 04:45: the dusk's colours, the moon coming
+// out and the night's effects (sky.night) all take from 18:00 to here. (It
+// was -0.16, 18:45: from the pink sunset to a dark sky with the moon out
+// took half an hour.) The sky's GLSL has the same number (SkyHorizon.h,
+// skyMoonUp()).
+const float kTwilightEnd = -0.27f;
+
 // Sun, moon and sky colours for one time of day (linear colour space).
 struct SkyState
 {
