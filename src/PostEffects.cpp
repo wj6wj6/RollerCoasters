@@ -1360,7 +1360,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform1i(m_compositeLoc.bloomOn, bloom ? 1 : 0);
     glUniform3fv(m_compositeLoc.rayColor, 1, rays.colour);
     glUniform1f(m_compositeLoc.exposure, SeaPlan::exposure(sky, underwater));
-    glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(underwater));
+    glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(sky, underwater));
     glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);
     fullscreenQuad();
     unbindTextures(3);

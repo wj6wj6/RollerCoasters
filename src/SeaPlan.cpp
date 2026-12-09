@@ -227,12 +227,20 @@ float exposure(const SkyState &sky, bool underwater)
     // the sea bed glow as if lit) (and only a little: a quarter brighter,
     // the sand and the water round it washed out to a milky pale
     // turquoise)
-    return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day));
+    // (and above it darker round sunrise and sunset, as a camera stopped
+    // down for the low sun: the whole picture was a pale, milky peach, the
+    // sea as light as the sky, where a sunset is deep orange over a dark
+    // sea with one bright road of light on it)
+    const float lowSun = underwater ? 1.0f : 1.0f - 0.4f * sky.dusk;
+    return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)) *
+           lowSun;
 }
 
-float vibrance(bool underwater)
+float vibrance(const SkyState &sky, bool underwater)
 {
-    return underwater ? 1.18f : 1.0f;
+    // (round sunrise and sunset the colours a third deeper: the golden
+    // hour's orange and rose, not a pastel)
+    return underwater ? 1.18f : 1.0f + 0.3f * sky.dusk;
 }
 
 ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel)

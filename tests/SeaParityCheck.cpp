@@ -1065,6 +1065,18 @@ void checkSeaData()
                std::fabs(SeaPlan::pointScale(projection, 480) - projection[5] * 240.0f) < 1e-4f,
            "SeaPlan::particleColours() brighter by day, the bubbles than the specks; "
            "pointScale()");
+    // round sunset the picture darker and its colours deeper than at noon;
+    // under the water as before
+    SkyState noon, sunset;
+    noon.day = sunset.day = 1.0f;
+    sunset.dusk = 1.0f;
+    expect(SeaPlan::exposure(sunset, false) < SeaPlan::exposure(noon, false) &&
+               SeaPlan::vibrance(sunset, false) > SeaPlan::vibrance(noon, false) &&
+               SeaPlan::vibrance(noon, false) == 1.0f &&
+               SeaPlan::exposure(sunset, true) == SeaPlan::exposure(noon, true) &&
+               SeaPlan::vibrance(sunset, true) == SeaPlan::vibrance(noon, true),
+           "SeaPlan::exposure() and vibrance(): darker and deeper round sunset, the same "
+           "under the water");
 }
 } // namespace
 

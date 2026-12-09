@@ -974,7 +974,7 @@ void VulkanSea::fillUniforms(int frame)
         const Block b{m_tonemap.port, m_tonemap.sets[static_cast<size_t>(frame)].mapped,
                       m_uniformError};
         b.number("uExposure", SeaPlan::exposure(sky, m_underwater));
-        b.number("uVibrance", SeaPlan::vibrance(m_underwater));
+        b.number("uVibrance", SeaPlan::vibrance(sky, m_underwater));
         b.number("uUnder", m_underwater ? 1.0f : 0.0f); // the sea's own grade
     }
     if (m_underwater)
