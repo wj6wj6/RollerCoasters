@@ -86,10 +86,20 @@ Lights basicLights(bool topView);
 bool fixedLights(Lights &lights);
 
 // The OpenGL context is gone: the shader's name is dropped, and the next
-// draw makes it again (LandWorld/OceanWorld::releaseResources).
+// draw makes it again (LandWorld/OceanWorld::releaseResources); so are
+// setCutoutPrograms()' names.
 void forgetShader();
 // For tests: false draws with the fixed lights again, to compare.
 void useShader(bool on);
+
+// While `cutout` (a shader that throws away the texels a cut-out texture
+// leaves open) is bound, Arena::draw binds `opaque` (the same shader
+// without that, its uniforms set alike) for the textures with no holes
+// (PixelArt::uploadedSolid()), and `cutout` again after. A shader with a
+// discard anywhere keeps the graphics card from testing and writing the
+// depth before it runs, so every hidden block would be lit for nothing.
+// AdvancedLighting::begin() and end() set it; 0, 0: off.
+void setCutoutPrograms(unsigned int cutout, unsigned int opaque);
 
 // As stored: 44 bytes.
 struct PackedVertex
