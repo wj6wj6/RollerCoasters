@@ -17,6 +17,7 @@
 *************************************************************************/
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,7 @@
 #include "Utilities/GlfwInput.H"
 
 class TrainView;
+class VulkanGame;
 struct GLFWwindow;
 namespace AppControl
 {
@@ -46,7 +48,7 @@ class TrainWindow
 
     // Makes the window and its OpenGL context, not shown yet. False, with a
     // message, when there is no usable OpenGL.
-    bool open(std::string &error);
+    bool open(std::string &error, bool vulkan = false);
     // Shows the window and runs until it is closed.
     void run();
     // Asks the loop to end (Quit, the automated runs).
@@ -98,6 +100,16 @@ class TrainWindow
 
     // TrainView::draw() calls it after the scene: the hotbar, hints and menu.
     void drawInterface();
+    // ... laid out only, in the view's Gui, for Vulkan to draw (step 10f)
+    void layOutInterface();
+
+    // Renderer: Vulkan (step 10f of the move, docs/adr/0022): open(error,
+    // true) made the window without OpenGL and drew it with this; null with
+    // OpenGL. A failure while drawing closes the window, vulkanError saying
+    // why (main then says so and goes back to OpenGL).
+    std::unique_ptr<VulkanGame> vulkan;
+    std::string vulkanError;
+    void vulkanFailed(const std::string &error);
 
     // Fullscreen, as a block game's F11 and its Fullscreen option: the
     // whole monitor the window is mostly on, at the monitor's own mode, and
