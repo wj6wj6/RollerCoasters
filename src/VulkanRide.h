@@ -88,6 +88,12 @@ class VulkanRide : public VulkanRenderer::Overlay,
     {
         return m_drawCalls;
     }
+    // ... of them of a special material (step 10c: the rails' steel, the
+    // carts' iron)
+    int materialDraws() const
+    {
+        return m_materialDraws;
+    }
 
   private:
     bool makeTextures(std::string &error);
@@ -108,7 +114,8 @@ class VulkanRide : public VulkanRenderer::Overlay,
     {
         float model[16];
         float colour[4];
-        float options[4]; // x: see-through layer; y: glow, z: warm light (the sun's shader)
+        float options[4]; // x: see-through layer; y: glow, z: warm light, w: material
+                          // (Materials::tag(), step 10c) (the sun's shader)
     };
     struct FrameBuffer
     {
@@ -159,4 +166,5 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VulkanResources::FrameData m_next = {};
     std::vector<TrainModel::Part> m_parts;
     int m_drawCalls = 0;
+    int m_materialDraws = 0;
 };

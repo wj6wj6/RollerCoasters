@@ -21,7 +21,6 @@
 #include "SeaPlan.h"
 #include "LandWaterMotion.h"
 #include "MaterialOptics.h"
-#include "Materials.h"
 #include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 #include "WaterSurface.h"
@@ -41,6 +40,7 @@ using SeaGlsl::kBlurFragment;
 using SeaGlsl::kBrightFragment;
 using SeaGlsl::kCoastWaveGlsl;
 using SeaGlsl::kCompositeFragment;
+using SeaGlsl::kMaterialFragment;
 using SeaGlsl::kMurkFragment;
 using SeaGlsl::kNoise;
 using SeaGlsl::kParticleFragment;
@@ -299,80 +299,6 @@ void main()
     }
     darkest = -log(darkest) / 16.0;
     gl_FragColor = vec4((darkest - 0.25) * smoothstep(0.56, 0.68, darkest), 0.0, 0.0, 1.0);
-}
-)GLSL";
-
-// Reflections on special materials (Materials.h): gold, steel, ice, gems.
-// The light shader has left out what they mirror and written, for each
-// pixel made of one, how much reaches the eye and how rough it is (the
-// second colour target, MaterialOptics.h). Here the mirrored ray is traced
-// through what is on screen as for the sea; where it finds nothing, the sky
-// (blurred as rough as the surface is) takes its place. Added on top.
-const char *kMaterialFragment = R"GLSL(
-varying vec2 vUv;
-uniform sampler2D uMaterial;
-uniform mat4 uInvView;
-uniform vec2 uTexel;
-uniform vec3 uZenith;
-uniform vec3 uHorizon;
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform float uDusk;
-uniform vec3 uSkyAmbient;
-uniform vec3 uGroundAmbient;
-
-void main()
-{
-    vec4 m = texture2D(uMaterial, vUv);
-    float skyLight, rough, coloured;
-    if (!materialUnpack(m.a, skyLight, rough, coloured) || dot(m.rgb, vec3(1.0)) < 0.002)
-        discard;
-    float d = texture2D(uDepth, vUv).r;
-    if (d >= 1.0)
-        discard;
-    vec3 P = viewPos(vUv, d);
-    // Normal from the depth buffer, using the nearer neighbour on each axis
-    // (so a block's edge does not bend it).
-    vec3 px = viewPos(vUv + vec2(uTexel.x, 0.0), texture2D(uDepth, vUv + vec2(uTexel.x, 0.0)).r) - P;
-    vec3 nx = P - viewPos(vUv - vec2(uTexel.x, 0.0), texture2D(uDepth, vUv - vec2(uTexel.x, 0.0)).r);
-    vec3 py = viewPos(vUv + vec2(0.0, uTexel.y), texture2D(uDepth, vUv + vec2(0.0, uTexel.y)).r) - P;
-    vec3 ny = P - viewPos(vUv - vec2(0.0, uTexel.y), texture2D(uDepth, vUv - vec2(0.0, uTexel.y)).r);
-    vec3 N = normalize(cross(abs(px.z) < abs(nx.z) ? px : nx, abs(py.z) < abs(ny.z) ? py : ny));
-    vec3 toEye = -normalize(P);
-    if (dot(N, toEye) < 0.0)
-        N = -N;
-    vec3 R = reflect(-toEye, N);
-
-    mat3 invRot = mat3(uInvView[0].xyz, uInvView[1].xyz, uInvView[2].xyz);
-    vec3 worldR = normalize(invRot * R);
-    vec3 allRound = mix(uGroundAmbient, uSkyAmbient, worldR.y * 0.5 + 0.5);
-    // (under a partial roof the low sky is the first hidden, as in the
-    // light shader)
-    vec3 sky = materialSky(worldR, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk, allRound,
-                           materialGround(uHorizon, uGroundAmbient, uSunColor)) *
-               (skyLight * mix(skyLight, 1.0, max(worldR.y, 0.0)));
-
-    // Traced only where the surface is smooth enough to mirror things; a
-    // rougher one takes the mean of rays spread as wide as it is rough.
-    float sharp = 1.0 - smoothstep(0.3, 0.55, rough);
-    vec4 hit = vec4(0.0);
-    if (sharp > 0.0) {
-        hit = traceReflection(P + N * 0.05, R, N);
-        if (rough > 0.06) {
-            vec3 side = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-            vec3 up = cross(N, side);
-            float spread = rough * 0.35;
-            vec4 a = traceReflection(P + N * 0.05, normalize(R + side * spread), N);
-            vec4 b = traceReflection(P + N * 0.05, normalize(R - side * spread + up * spread), N);
-            vec4 c = traceReflection(P + N * 0.05, normalize(R - up * spread), N);
-            // where a ray finds nothing it sees the sky
-            vec3 sum = hit.rgb * hit.a + a.rgb * a.a + b.rgb * b.a + c.rgb * c.a;
-            float w = hit.a + a.a + b.a + c.a;
-            hit = vec4(w > 0.0 ? sum / w : vec3(0.0), w * 0.25);
-        }
-        hit.a *= sharp;
-    }
-    gl_FragColor = vec4(m.rgb * materialMirrored(mix(sky, hit.rgb, hit.a), coloured), 0.0);
 }
 )GLSL";
 
@@ -1371,7 +1297,7 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     // the wave equation's grid stays round the same place; its steps due
     // run now, before the scene is copied (they draw into frame buffers
     // of their own)
-    const bool fine = m_surface.model() != WaveModel::Gerstner;
+    const bool fine = WaterWaves::fineMesh(m_surface.model());
     m_surface.simulate(time, cx, cz);
     // (the night glow's copy only when the shader will read it: above the
     // sea once the dusk has faded)
@@ -1453,17 +1379,20 @@ void PostEffects::drawRain(const SkyState &sky, float time, float rain)
     float invView[16];
     if (!invert(m_view, invView))
         identity(invView);
-    const int streaks = static_cast<int>(1400.0f * rain);
-    const float light = 0.03f + 0.10f * sky.day;
+    if (m_rainSeeds.empty())
+        m_rainSeeds = SeaPlan::rainSeeds();
+    const int streaks = SeaPlan::rainStreaks(rain);
+    float colour[3];
+    SeaPlan::rainColour(sky.day, colour);
 
     glUseProgram(m_particleProgram);
     glUniform3f(m_particleLoc.camPos, invView[12], invView[13], invView[14]);
     glUniform1f(m_particleLoc.time, time);
-    glUniform1f(m_particleLoc.box, 60.0f);
+    glUniform1f(m_particleLoc.box, SeaPlan::kRainBox);
     glUniform1f(m_particleLoc.pointScale, 1.0f);
     glUniform1f(m_particleLoc.waterLevel, waterLevel);
     glUniform1i(m_particleLoc.mode, 2);
-    glUniform3f(m_particleLoc.color, light, light * 1.05f, light * 1.15f);
+    glUniform3fv(m_particleLoc.color, 1, colour);
 
     glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT | GL_LINE_BIT);
     glEnable(GL_DEPTH_TEST);
@@ -1472,20 +1401,8 @@ void PostEffects::drawRain(const SkyState &sky, float time, float rain)
     glBlendFunc(GL_ONE, GL_ONE);
     glLineWidth(1.0f);
     glBegin(GL_LINES);
-    for (int i = 0; i < streaks; ++i)
-    {
-        float seed[3];
-        for (int k = 0; k < 3; ++k)
-        {
-            unsigned int h = static_cast<unsigned int>(i * 3 + k + 7919) * 2654435761u;
-            h ^= h >> 15;
-            h *= 2246822519u;
-            h ^= h >> 13;
-            seed[k] = static_cast<float>(h % 10000u) / 10000.0f;
-        }
-        glVertex4f(seed[0], seed[1], seed[2], 0.0f);
-        glVertex4f(seed[0], seed[1], seed[2], 1.0f);
-    }
+    for (int i = 0; i < 2 * streaks; ++i)
+        glVertex4fv(&m_rainSeeds[static_cast<size_t>(i) * 4]);
     glEnd();
     glPopAttrib();
     glUseProgram(0);
@@ -1833,9 +1750,11 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         LightingFrame reflected = frame;
         reflected.clipBelowY = effects.waterLevel;
         lighting.begin(reflected);
+        scene.clipBelowY = reflected.clipBelowY;
         scene.drawGround();
-        scene.drawUnderwater(false); // the islet sticks out of the water
+        scene.drawUnderwater(false); // only what sticks out of the water: the islet
         scene.drawObjects(false);
+        scene.clipBelowY = -1e9f;
         lighting.end();
         glDisable(GL_STENCIL_TEST);
         glPopMatrix();
@@ -1845,9 +1764,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     // Special materials' reflections traced on screen: not from under the
     // water (its own pass draws what is seen there) nor in the top view.
     const bool tracedMaterials =
-        frame.materials != nullptr &&
-        frame.materialReflections == static_cast<int>(Materials::Reflections::Screen) &&
-        !underwater && !frame.orthographic && effects.materialsReady();
+        SeaPlan::materialsTraced(frame, underwater) && effects.materialsReady();
     {
         PerfScope phase(PerfStage::Scene);
         effects.beginScene();
@@ -1882,7 +1799,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     // sea bed under it (what is under the water traces nothing)
     if (tracedMaterials)
         effects.applyMaterialReflections(lighting);
-    if (frame.rain > 0.01f && !underwater && !frame.orthographic)
+    if (SeaPlan::rainWanted(frame.rain, underwater, frame.orthographic))
         effects.drawRain(sky, frame.time, frame.rain);
     if (underwater)
         effects.applyUnderwater(lighting, frame.time);

@@ -63,8 +63,8 @@ bool readCamera(const char *text, Camera &value)
 
 bool readWaves(const char *text, int &value)
 {
-    static const char *const kWaves[] = {"gerstner", "heightmap", "equation"};
-    for (int i = 0; i < 3; ++i)
+    static const char *const kWaves[] = {"gerstner", "heightmap", "equation", "blend"};
+    for (int i = 0; i < 4; ++i)
         if (std::strcmp(text, kWaves[i]) == 0)
         {
             value = i;
@@ -198,7 +198,7 @@ const char *usage()
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
            "                      [--rain on|off] [--shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
-           "                      [--waves gerstner|heightmap|equation]\n"
+           "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--style natural|toon|sketch|painterly]\n"
            "                      [--materials off|sky|screen]\n"
            "                      [--menu pause|ride|camera|track|lighting|world|controls\n"
@@ -343,12 +343,6 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
     if (sceneOptions && (options.mode == Mode::Version || options.mode == Mode::Help))
     {
         error = "--version and --help take no other options";
-        return false;
-    }
-    if (options.renderer == Renderer::Vulkan &&
-        (options.mode == Mode::Screenshot || options.mode == Mode::Benchmark))
-    {
-        error = "the Vulkan preview has no --screenshot or --benchmark yet; try --doctor";
         return false;
     }
     return true;

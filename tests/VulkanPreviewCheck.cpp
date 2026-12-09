@@ -209,6 +209,23 @@ int main(int argc, char **argv)
         // above the water: the reflection and the scene), as --doctor counts
         expect(run.trainParts > 0 && run.rideDraws == 2 * (2 + run.trainParts),
                "the ride was drawn with it, into the reflection and the scene");
+        // Step 10a: on its trestles, worked out from the island's grid
+        std::printf("trestles: %d draw calls\n", run.trestleDraws);
+        expect(run.trestleDraws > 0, "the track's trestles were drawn with it");
+        // Step 10b: what moves on it, given again every frame
+        std::printf("moving scenery: %d draw calls%s%s\n", run.movingDraws,
+                    run.movingError.empty() ? "" : ", error: ", run.movingError.c_str());
+        expect(run.movingDraws > 0 && run.movingError.empty(),
+               "the windmill, the animals, the balloons and the petals were drawn with it");
+        // Step 10c: the special materials tagged for the sun's shader (the
+        // rails' steel and the carts' iron at least)
+        std::printf("special materials: %d draw calls, %d traced reflection pass(es)\n",
+                    run.materialDraws, run.materialPasses);
+        expect(run.materialDraws > 0, "draws of special materials were tagged (steel, iron ...)");
+        // Step 10d: their reflections traced on screen (Reflections Screen)
+        // in the sea's pictures (the orbit stays above the water)
+        expect(!run.postDrawn || run.materialPasses == 1,
+               "the special materials' reflections were traced on screen");
         // Step 7: lit by the sun (the preview's default), its shadow maps
         // drawn before each frame, the coarse one at least once.
         std::printf("sun: %s, %d shadow maps in the last frame, %d draws in them, the coarse "
@@ -321,7 +338,7 @@ int main(int argc, char **argv)
     //    so the sea, start): the height maps, then the wave equation with a
     //    stone in the first frame; three frames in flight, so the grid's
     //    barriers are tried with frames overlapping.
-    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation})
+    for (WaveModel model : {WaveModel::HeightMap, WaveModel::Equation, WaveModel::Blend})
     {
         VulkanPreview::Settings waves;
         waves.skyColor = testSky;
@@ -332,9 +349,10 @@ int main(int argc, char **argv)
         waves.showInterface = false;
         waves.framesInFlight = 3;
         waves.waves = model;
-        waves.stone = model == WaveModel::Equation;
-        // step 8e: the rain's drops into the wave equation too (WaterWaves::Stir)
-        waves.rain = model == WaveModel::Equation;
+        waves.stone = WaterWaves::usesGrid(model);
+        // step 8e: the rain's drops into the wave equation too (WaterWaves::Stir;
+        // Blend's grid wakes for them)
+        waves.rain = WaterWaves::usesGrid(model);
         waves.frameSeconds = 1.0 / 30.0; // two steps a frame, however fast the card
         const VulkanPreview::Result run = VulkanPreview::run(waves);
         std::printf("%s: sea %s, drew model %d, %d steps, from %s%s%s\n", WaterWaves::name(model),
@@ -345,11 +363,13 @@ int main(int argc, char **argv)
         expect(run.end == VulkanPreview::End::Closed && run.seaDrawn && run.wavesError.empty() &&
                    run.waveModel == static_cast<int>(model),
                (name + ": the sea drew it (VulkanWaves)").c_str());
-        if (model == WaveModel::Equation)
+        if (WaterWaves::usesGrid(model))
         {
-            expect(run.waveSteps > 0, "the wave equation stepped (compute shaders)");
+            expect(run.waveSteps > 0,
+                   (name + ": the wave equation stepped (compute shaders)").c_str());
             std::printf("rain: %d drops into the grid\n", run.drops);
-            expect(run.drops > 0, "the rain's drops went into the wave equation (Stir)");
+            expect(run.drops > 0,
+                   (name + ": the rain's drops went into the wave equation (Stir)").c_str());
         }
         if (checkValidation)
             expect(run.info.validationErrors == 0, (name + ": no validation errors").c_str());

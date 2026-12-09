@@ -146,6 +146,9 @@ int main()
     check(parses({"--screenshot", "a.png", "--waves", "equation"}, options, error) &&
               options.waves == 2,
           "--waves picks World > Waves");
+    check(parses({"--screenshot", "a.png", "--waves", "blend"}, options, error) &&
+              options.waves == 3,
+          "--waves blend picks Blend");
     check(parses({"--screenshot", "a.png"}, options, error) && options.waves < 0,
           "the waves are left alone unless told");
     check(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
@@ -170,10 +173,10 @@ int main()
     check(parses({"--renderer", "opengl"}, options, error) && options.rendererGiven &&
               parses({"--doctor"}, options, error) && !options.rendererGiven,
           "--renderer is noted as given, so it goes before the saved choice");
-    check(refused({"--renderer", "vulkan", "--screenshot", "a.png"}) &&
-              refused({"--renderer", "vulkan", "--benchmark", "b.txt"}) &&
+    check(parses({"--renderer", "vulkan", "--screenshot", "a.png"}, options, error) &&
+              parses({"--renderer", "vulkan", "--benchmark", "b.txt"}, options, error) &&
               parses({"--renderer", "vulkan", "--doctor"}, options, error),
-          "the Vulkan preview takes --doctor but not --screenshot or --benchmark yet");
+          "Vulkan draws the game, so it takes --screenshot and --benchmark as well as --doctor");
     check(refused({"--frobnicate"}), "an unknown option is refused");
     check(refused({"stray"}), "a stray argument is refused");
     check(refused({"--screenshot"}), "an option without its value is refused");

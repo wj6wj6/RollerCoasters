@@ -26,9 +26,11 @@
                                     again, larger (its fence was waited
                                     for, so nothing reads it any more)
 
-                  OpenGL draws them in the scene and in the mirrored
-                  picture (where the water clips them away) but not into
-                  the shadow maps, and so does this.
+                  Neither draws them into the shadow maps. Both draw them
+                  in the scene; in the mirrored picture, where the water
+                  clips them away, this draws them always and OpenGL only
+                  while one rises above the water (OceanWorld::draw's
+                  clipBelowY), which gives the same picture.
 
                   Use: start() after VulkanSun::start(); set() each frame
                   with the seconds that move them; VulkanSea::setDrawers()

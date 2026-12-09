@@ -58,6 +58,7 @@ layout(location = 3) in vec3 vFaceNormal;
 layout(location = 4) in float vStirred;
 layout(location = 5) in float vSkyLight;
 layout(location = 0) out vec4 glFragColor;
+layout(location = 1) out vec4 glFragMaterial;
 
 float hash2(vec2 p)
 {
@@ -1027,6 +1028,34 @@ float waveGridAt(vec2 uv)
     return texture(uWaveState, uv).r;
 }
 
+// Blend: the slope (dh/dx, dh/dz) and height the height maps' two
+// smaller layers (half as high) and the wave equation's ripples add to the
+// Gerstner waves; no ripples while the grid sleeps (uWaveGrid.z 0).
+float heightLayerAt(int i, vec2 p, float t)
+{
+    vec4 a = uLayerA[i];
+    vec2 uv = vec2(a.x * p.x + a.y * p.y, a.z * p.x + a.w * p.y) + uLayerB[i].xy;
+    return uLayerAmp[i] * (texture(uHeightMaps, vec3(uv, t * uLayerB[i].z + uLayerB[i].w)).r - uHeightMean);
+}
+
+vec2 blendSlope(vec2 p, float t, out float h)
+{
+    float e = 0.2;
+    h = 0.5 * (heightLayerAt(1, p, t) + heightLayerAt(2, p, t));
+    float hx = 0.5 * (heightLayerAt(1, p + vec2(e, 0.0), t) + heightLayerAt(2, p + vec2(e, 0.0), t));
+    float hz = 0.5 * (heightLayerAt(1, p + vec2(0.0, e), t) + heightLayerAt(2, p + vec2(0.0, e), t));
+    vec2 s = vec2(hx - h, hz - h) / e;
+    if (uWaveGrid.z > 0.0) {
+        vec2 uv = (p - uWaveGrid.xy) * uWaveGrid.z;
+        float step = uWaveGrid.w * uWaveGrid.z;
+        h += waveGridAt(uv);
+        s += vec2(waveGridAt(uv + vec2(step, 0.0)) - waveGridAt(uv - vec2(step, 0.0)),
+                  waveGridAt(uv + vec2(0.0, step)) - waveGridAt(uv - vec2(0.0, step))) /
+             (2.0 * uWaveGrid.w);
+    }
+    return s;
+}
+
 vec3 waveNormal(vec2 p, float t, out float h)
 {
     if (uWaveModel == 1) {
@@ -1046,7 +1075,7 @@ vec3 waveNormal(vec2 p, float t, out float h)
     return normalize(vec3(l - r, 2.0 * uWaveGrid.w, d - u));
 }
 
-void main()
+void glMain()
 {
     vec3 P = vWorld;
     vec3 toCam = uCamPos - P;
@@ -1112,7 +1141,15 @@ void main()
         float fine = 1.0;
         if (uWaveModel == 0)
             oceanWaves(vBase, uTime, 0.0, disp, N);
-        else {
+        else if (uWaveModel == 3) {
+            // Blend: the swell, then the chop and the ripples' slopes
+            float h;
+            oceanWaves(vBase, uTime, 0.0, disp, N);
+            vec2 s = blendSlope(vBase, uTime, h);
+            N = normalize(N / max(N.y, 0.2) - vec3(s.x, 0.0, s.y));
+            disp.y += h;
+            fine = 0.6;
+        } else {
             float h;
             N = waveNormal(vBase, uTime, h);
             disp = vec3(0.0, h, 0.0);
@@ -1603,4 +1640,11 @@ void main()
     col = aerialFog(col, uCamPos, P, uWaterLevel, uFogDensity, uHorizon, uSunDir, uSunColor, uDusk,
                     uOvercast);
     glFragColor = vec4(col, 1.0);
+}
+
+// the colour to both pictures, as OpenGL's gl_FragColor
+void main()
+{
+    glMain();
+    glFragMaterial = glFragColor;
 }

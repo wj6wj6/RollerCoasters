@@ -97,6 +97,8 @@ const char *name(WaveModel model)
         return "Height Map";
     case WaveModel::Equation:
         return "Wave Equation";
+    case WaveModel::Blend:
+        return "Blend";
     case WaveModel::Gerstner:
     default:
         return "Gerstner";
@@ -114,6 +116,8 @@ WaveModel fromIndex(int index)
         return WaveModel::HeightMap;
     if (index == 2)
         return WaveModel::Equation;
+    if (index == 3)
+        return WaveModel::Blend;
     return WaveModel::Gerstner;
 }
 
@@ -557,7 +561,7 @@ void Stir::update(float time, WaveModel model, const std::vector<float> &vehicle
 {
     const float seconds = m_lastTime < 0.0f ? 0.0f : fminf(time - m_lastTime, 0.25f);
     m_lastTime = time;
-    if (model != WaveModel::Equation)
+    if (!usesGrid(model))
     {
         m_train.reset();
         return;
@@ -596,6 +600,28 @@ void GridSchedule::addDrop(const Drop &drop)
 
 GridFrame GridSchedule::frame(float time, float x, float z)
 {
+    if (m_sleeps)
+    {
+        if (!m_drops.empty())
+        {
+            if (m_asleep)
+                m_clear = true; // from still water
+            m_asleep = false;
+            m_quiet = 0.0f;
+        }
+        else if (!m_asleep && m_lastTime >= 0.0f)
+        {
+            m_quiet += fmaxf(0.0f, time - m_lastTime);
+            m_asleep = m_quiet >= kQuietSeconds;
+        }
+        if (m_asleep)
+        {
+            m_lastTime = time;
+            m_owed = 0.0f;
+            m_placed = false; // placed afresh when it wakes
+            return GridFrame();
+        }
+    }
     GridFrame f;
     // how far the grid moves to stay round (x, z)
     float ox, oz;
@@ -655,7 +681,7 @@ GridFrame GridSchedule::frame(float time, float x, float z)
 }
 
 SurfaceUniforms surfaceUniforms(int model, float heightMean, int heightSize, float originX,
-                                float originZ)
+                                float originZ, bool gridAwake)
 {
     SurfaceUniforms u;
     u.model = model;
@@ -673,7 +699,7 @@ SurfaceUniforms surfaceUniforms(int model, float heightMean, int heightSize, flo
     u.heightTexels = static_cast<float>(heightSize);
     u.grid[0] = originX;
     u.grid[1] = originZ;
-    u.grid[2] = 1.0f / (static_cast<float>(kGridCells) * kGridCell);
+    u.grid[2] = gridAwake ? 1.0f / (static_cast<float>(kGridCells) * kGridCell) : 0.0f;
     u.grid[3] = kGridCell;
     return u;
 }

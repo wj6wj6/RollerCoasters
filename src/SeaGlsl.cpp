@@ -8,6 +8,7 @@
 #include "SeaGlsl.h"
 
 #include "LandWaterMotion.h"
+#include "MaterialOptics.h"
 #include "SkyHorizon.h"
 #include "UnderwaterOptics.h"
 #include "WaterSurface.h"
@@ -264,6 +265,8 @@ void coastWave(vec2 p, float sd, float open, float t, out float h, out float dh,
 // With the height maps or the wave equation (uWaveModel, WaterSurface.h)
 // the surface only rises and falls, by the height they give, on a finer
 // mesh whose cells (gl_MultiTexCoord0.x wide) grow away from the middle.
+// Blend (3) moves the Gerstner waves' mesh and lifts it by the height
+// maps' middle layer too.
 const char *const kWaterVertex = R"GLSL(
 uniform vec2 uCenter;      // where the grid is, snapped to its cell size
 uniform float uTime;
@@ -297,9 +300,11 @@ void main()
     vec3 base = vec3(gl_Vertex.x + uCenter.x, gl_Vertex.y, gl_Vertex.z + uCenter.y);
     float fade = 1.0 - smoothstep(0.55 * uWaveReach, 0.95 * uWaveReach, length(gl_Vertex.xz));
     vec3 disp;
-    if (uWaveModel == 0) {
+    if (uWaveModel == 0 || uWaveModel == 3) {
         vec3 normal;
         oceanWaves(base.xz, uTime, 12.0, disp, normal); // four grid cells or longer
+        if (uWaveModel == 3)
+            disp.y += waveHeightVertex(base.xz, uTime, 3.0); // (SeaPlan::kGridCell)
     } else
         disp = vec3(0.0, waveHeightVertex(base.xz, uTime, gl_MultiTexCoord0.x), 0.0);
     vec2 sdfUv = base.xz / 1280.0 + 0.5;
@@ -669,7 +674,15 @@ void main()
         float fine = 1.0;
         if (uWaveModel == 0)
             oceanWaves(vBase, uTime, 0.0, disp, N);
-        else {
+        else if (uWaveModel == 3) {
+            // Blend: the swell, then the chop and the ripples' slopes
+            float h;
+            oceanWaves(vBase, uTime, 0.0, disp, N);
+            vec2 s = blendSlope(vBase, uTime, h);
+            N = normalize(N / max(N.y, 0.2) - vec3(s.x, 0.0, s.y));
+            disp.y += h;
+            fine = 0.6;
+        } else {
             float h;
             N = waveNormal(vBase, uTime, h);
             disp = vec3(0.0, h, 0.0);
@@ -1777,6 +1790,81 @@ void main()
 }
 )GLSL";
 
+// Reflections on special materials (Materials.h): gold, steel, ice, gems
+// (moved here from PostEffects.cpp in step 10d, for Vulkan too).
+// The light shader has left out what they mirror and written, for each
+// pixel made of one, how much reaches the eye and how rough it is (the
+// second colour target, MaterialOptics.h). Here the mirrored ray is traced
+// through what is on screen as for the sea; where it finds nothing, the sky
+// (blurred as rough as the surface is) takes its place. Added on top.
+const char *const kMaterialFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uMaterial;
+uniform mat4 uInvView;
+uniform vec2 uTexel;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uDusk;
+uniform vec3 uSkyAmbient;
+uniform vec3 uGroundAmbient;
+
+void main()
+{
+    vec4 m = texture2D(uMaterial, vUv);
+    float skyLight, rough, coloured;
+    if (!materialUnpack(m.a, skyLight, rough, coloured) || dot(m.rgb, vec3(1.0)) < 0.002)
+        discard;
+    float d = texture2D(uDepth, vUv).r;
+    if (d >= 1.0)
+        discard;
+    vec3 P = viewPos(vUv, d);
+    // Normal from the depth buffer, using the nearer neighbour on each axis
+    // (so a block's edge does not bend it).
+    vec3 px = viewPos(vUv + vec2(uTexel.x, 0.0), texture2D(uDepth, vUv + vec2(uTexel.x, 0.0)).r) - P;
+    vec3 nx = P - viewPos(vUv - vec2(uTexel.x, 0.0), texture2D(uDepth, vUv - vec2(uTexel.x, 0.0)).r);
+    vec3 py = viewPos(vUv + vec2(0.0, uTexel.y), texture2D(uDepth, vUv + vec2(0.0, uTexel.y)).r) - P;
+    vec3 ny = P - viewPos(vUv - vec2(0.0, uTexel.y), texture2D(uDepth, vUv - vec2(0.0, uTexel.y)).r);
+    vec3 N = normalize(cross(abs(px.z) < abs(nx.z) ? px : nx, abs(py.z) < abs(ny.z) ? py : ny));
+    vec3 toEye = -normalize(P);
+    if (dot(N, toEye) < 0.0)
+        N = -N;
+    vec3 R = reflect(-toEye, N);
+
+    mat3 invRot = mat3(uInvView[0].xyz, uInvView[1].xyz, uInvView[2].xyz);
+    vec3 worldR = normalize(invRot * R);
+    vec3 allRound = mix(uGroundAmbient, uSkyAmbient, worldR.y * 0.5 + 0.5);
+    // (under a partial roof the low sky is the first hidden, as in the
+    // light shader)
+    vec3 sky = materialSky(worldR, rough, uZenith, uHorizon, uSunDir, uSunColor, uDusk, allRound,
+                           materialGround(uHorizon, uGroundAmbient, uSunColor)) *
+               (skyLight * mix(skyLight, 1.0, max(worldR.y, 0.0)));
+
+    // Traced only where the surface is smooth enough to mirror things; a
+    // rougher one takes the mean of rays spread as wide as it is rough.
+    float sharp = 1.0 - smoothstep(0.3, 0.55, rough);
+    vec4 hit = vec4(0.0);
+    if (sharp > 0.0) {
+        hit = traceReflection(P + N * 0.05, R, N);
+        if (rough > 0.06) {
+            vec3 side = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+            vec3 up = cross(N, side);
+            float spread = rough * 0.35;
+            vec4 a = traceReflection(P + N * 0.05, normalize(R + side * spread), N);
+            vec4 b = traceReflection(P + N * 0.05, normalize(R - side * spread + up * spread), N);
+            vec4 c = traceReflection(P + N * 0.05, normalize(R - up * spread), N);
+            // where a ray finds nothing it sees the sky
+            vec3 sum = hit.rgb * hit.a + a.rgb * a.a + b.rgb * b.a + c.rgb * c.a;
+            float w = hit.a + a.a + b.a + c.a;
+            hit = vec4(w > 0.0 ? sum / w : vec3(0.0), w * 0.25);
+        }
+        hit.a *= sharp;
+    }
+    gl_FragColor = vec4(m.rgb * materialMirrored(mix(sky, hit.rgb, hit.a), coloured), 0.0);
+}
+)GLSL";
+
 // Rain on the ground and the walls, mirrored with the same screen space
 // reflections as the sea, blended over the scene by alpha. Only where the
 // rain reaches: the scene's alpha holds how open each solid surface is to
@@ -2151,6 +2239,10 @@ Port port(Program program)
         vertexParts = {kQuadVertex};
         fragmentParts = {kNoise, kSkyHorizonGlsl, kSsrGlsl, kWetFragment};
         break;
+    case Program::Materials:
+        vertexParts = {kQuadVertex};
+        fragmentParts = {kSsrGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl, kMaterialFragment};
+        break;
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
@@ -2252,6 +2344,29 @@ Port port(Program program)
         vertex += "\n// Vulkan's y runs down the window\nvoid main()\n{\n    glMain();\n"
                   "    gl_Position.y = -gl_Position.y;\n}\n";
     }
+    if (program == Program::Water || program == Program::Sky)
+    {
+        // Step 10d: the scene's second picture (the special materials'
+        // traced reflections, MaterialOptics.h), which every pipeline
+        // drawing in the scene writes (Vulkan wants their blending alike).
+        // The water: OpenGL's gl_FragColor goes to every picture bound, so
+        // it takes the water's colour with alpha 1: "no material", nothing
+        // traced on top of the water. The sky: nothing (OpenGL draws it
+        // before the second picture is bound, then clears that to 0).
+        const size_t main = fragment.rfind("void main()");
+        if (main == std::string::npos)
+        {
+            result.error = "the fragment shader has no \"void main()\"";
+            return result;
+        }
+        fragment.replace(main, 11, "void glMain()");
+        fragmentHead += "layout(location = 1) out vec4 glFragMaterial;\n";
+        fragment += program == Program::Water
+                        ? "\n// the colour to both pictures, as OpenGL's gl_FragColor\n"
+                          "void main()\n{\n    glMain();\n    glFragMaterial = glFragColor;\n}\n"
+                        : "\n// no material in the second picture\n"
+                          "void main()\n{\n    glMain();\n    glFragMaterial = vec4(0.0);\n}\n";
+    }
     result.vertex = vertexHead + vertex;
     result.fragment = fragmentHead + fragment;
     return result;
@@ -2279,6 +2394,7 @@ std::vector<ShaderFile> shaderFiles()
             {"src/shaders/rays.frag", port(Program::Rays).fragment},
             {"src/shaders/ssao.frag", port(Program::Ssao).fragment},
             {"src/shaders/aoApply.frag", port(Program::AoApply).fragment},
-            {"src/shaders/wet.frag", port(Program::Wet).fragment}};
+            {"src/shaders/wet.frag", port(Program::Wet).fragment},
+            {"src/shaders/materials.frag", port(Program::Materials).fragment}};
 }
 } // namespace SeaGlsl

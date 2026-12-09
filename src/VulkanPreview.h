@@ -57,6 +57,10 @@
                   ground; the sea's pictures are drawn whenever Water,
                   Bloom or SSAO is on, as OpenGL's.
 
+                  Step 10f: the world itself (all of the above but the
+                  window, the keys, the camera and the numbers) is a
+                  VulkanScene, which the program's window draws too.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;
@@ -147,6 +151,12 @@ struct Result
                                   // 2 for the track, then one a train part (with
                                   // the sea, that in each of its two pictures)
     int trainParts = 0;           // the train's parts in the last frame
+    int trestleDraws = 0;         // the trestles' draw calls in the last frame (step 10a;
+                                  // with the sea, into both its pictures)
+    int movingDraws = 0;          // the moving things' (step 10b), the same way
+    std::string movingError;      // why they could not be drawn, if they could not
+    int materialDraws = 0;        // the island's, the trestles' and the ride's draws of a
+                                  // special material (step 10c), the same way
     std::string rideError;        // why the ride could not go on the card
     bool sunLit = false;          // the last frame was lit by the sun (VulkanSun)
     int shadowPasses = 0;         // ... with this many shadow maps drawn first
@@ -177,6 +187,9 @@ struct Result
     bool postDrawn = false;       // step 9b: the sea's pictures were drawn (Water, Bloom or SSAO)
     int aoPasses = 0;             // ... the ambient occlusion's full screen passes, last frame
     bool wetDrawn = false;        // ... the wet ground drawn over the scene
+    int rainStreaks = 0;          // step 9c: the rain's streaks drawn, last frame
+    int seeThroughDraws = 0;      // ... the glass's (and the mirrored water's) draws, last frame
+    int materialPasses = 0;       // step 10d: the special materials' traced reflections, last frame
     // Settings::captureFrame's picture, RGBA, row 0 at the top (empty if
     // the swapchain could not be copied from).
     std::vector<unsigned char> captured;

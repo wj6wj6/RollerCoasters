@@ -6,7 +6,12 @@
 //   3. Vulkan (VulkanTerrain, read back with VulkanRenderer::captureNext),
 // and 1 is compared with 2 (the shader does what the fixed lights did), 2 with 3 (Vulkan draws
 // what OpenGL draws). Also checks BlockMesh::basicLights against the lights OpenGL reports, the
-// depth buffer (blocks behind others hidden) and the alpha cut (leaves have holes).
+// depth buffer (blocks behind others hidden) and the alpha cut (leaves have holes). Step 10e adds
+// a pond and a glass tank (the flat island has neither; SeeThroughBlocks.h), drawn last and
+// blended as LandWorld::drawWater draws them (BlockMesh::Arena::drawSeeThrough, the alpha test
+// off; Vulkan: VulkanTerrain::seeThrough()), with the glass made clearer than the built-in
+// one, as a texture pack's may be (alpha at most 0.5, which the alpha cut would drop), and
+// checked where they are: Vulkan drawn again without them, the pixels that changed compared.
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips it unless --require
@@ -19,6 +24,7 @@
 #include "LandWorld.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "SeeThroughBlocks.h"
 #include "VulkanProbe.h"
 #include "VulkanRenderer.h"
 #include "VulkanTerrain.h"
@@ -82,6 +88,21 @@ void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
         file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
 }
 
+// The textures both renderers are given: LandTextures', but the glass clearer (step 10e). The
+// built-in glass and water are more than half opaque, so the alpha cut (GL_GREATER 0.5, and
+// blocks.frag's discard) would keep them anyway; a texture pack's glass may not be. OpenGL
+// draws the see-through blocks with the alpha test off, Vulkan with blocks.frag's kSeeThrough:
+// at 0.6 of its alpha the clear part of the glass is at most 0.5, so without kSeeThrough
+// Vulkan would drop it.
+PixelArt::Image texture(int t)
+{
+    PixelArt::Image pixels = LandTextures::make(t);
+    if (t == LandTextures::WINDOW)
+        for (size_t i = 3; i < pixels.size(); i += 4)
+            pixels[i] = static_cast<unsigned char>(pixels[i] * 3 / 5);
+    return pixels;
+}
+
 // How many pixels differ by more than `tolerance` in a colour channel (alpha is not compared:
 // the window's alpha is not shown), and the most any differs.
 int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
@@ -141,7 +162,7 @@ std::vector<unsigned char> readBack()
 // OpenGL: the island as LandWorld::draw() draws it, twice (fixed lights, then the shader).
 bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
                 std::vector<unsigned char> &fixed, std::vector<unsigned char> &shader,
-                bool &lightsMatch, std::string &error)
+                std::vector<unsigned char> &shaderWithout, bool &lightsMatch, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -174,26 +195,32 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
     std::vector<unsigned int> names(LandTextures::TEXTURE_COUNT);
     for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
         names[static_cast<size_t>(t)] =
-            PixelArt::upload(LandTextures::make(t), LandTextures::repeatsVertically(t));
+            PixelArt::upload(texture(t), LandTextures::repeatsVertically(t));
     BlockMesh::Arena arena;
-    std::vector<BlockMesh::Mesh> solids, plants;
+    std::vector<BlockMesh::Mesh> solids, plants, waters, glasses;
     for (const LandWorld::PackedChunk &chunk : chunks)
     {
-        BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant;
-        for (BlockMesh::Mesh *mesh : {&solid, &plant})
+        BlockMesh::Mesh solid = chunk.solid, plant = chunk.plant, water = chunk.water,
+                        glass = chunk.glass;
+        for (BlockMesh::Mesh *mesh : {&solid, &plant, &water, &glass})
             for (BlockMesh::Range &range : mesh->ranges)
                 range.texture = names[range.texture];
         solids.push_back(arena.add(std::move(solid)));
         plants.push_back(arena.add(std::move(plant)));
+        waters.push_back(arena.add(std::move(water)));
+        glasses.push_back(arena.add(std::move(glass)));
     }
     arena.compact();
     const Frustum view(cam.viewProjection);
-    std::vector<const BlockMesh::Mesh *> visibleSolids, visiblePlants;
+    std::vector<const BlockMesh::Mesh *> visibleSolids, visiblePlants, visibleSeeThrough;
     for (size_t i = 0; i < chunks.size(); ++i)
         if (view.sees(chunks[i].lo, chunks[i].hi))
         {
             visibleSolids.push_back(&solids[i]);
             visiblePlants.push_back(&plants[i]);
+            // LandWorld::drawSeeThrough's order: each chunk's water, its glass
+            visibleSeeThrough.push_back(&waters[i]);
+            visibleSeeThrough.push_back(&glasses[i]);
         }
 
     for (int pass = 0; pass < 2; ++pass)
@@ -229,6 +256,10 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
         arena.draw(visibleSolids, 0);
         arena.draw(visiblePlants, 0);
         glDisable(GL_ALPHA_TEST);
+        if (pass == 1)
+            shaderWithout = readBack(); // (to see where the water and the glass are)
+        // step 10e: the water and the glass last, blended (LandWorld::drawWater)
+        arena.drawSeeThrough(visibleSeeThrough, 0);
         (pass == 0 ? fixed : shader) = readBack();
     }
     BlockMesh::useShader(true);
@@ -246,10 +277,13 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
     return true;
 }
 
-// Vulkan: a window with no OpenGL, the renderer and VulkanTerrain, the frame read back.
+// Vulkan: a window with no OpenGL, the renderer and VulkanTerrain, two frames read back: the
+// island with the water and the glass after the rest (`rgba`), then without them (`without`,
+// to see where they are), from the same upload.
 bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
-                std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, int &chunksDrawn,
-                int &draws, std::string &error)
+                std::vector<unsigned char> &rgba, std::vector<unsigned char> &without,
+                VulkanRenderer::Info &info, int &chunksDrawn, int &draws, int &seeThroughDraws,
+                std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -264,33 +298,54 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
     {
         VulkanRenderer renderer;
         VulkanTerrain terrain;
-        if (renderer.start(window, error) && terrain.start(renderer, error) &&
+        std::vector<VulkanTerrain::Picture> pictures(LandTextures::TEXTURE_COUNT);
+        for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        {
+            pictures[static_cast<size_t>(t)].pixels = texture(t);
+            pictures[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
+        }
+        if (renderer.start(window, error) &&
+            terrain.start(renderer, error, nullptr, std::move(pictures)) &&
             terrain.upload(chunks, error))
         {
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
-            if (!renderer.captureNext())
-                error = "the swapchain's pictures cannot be copied from";
-            else
-            {
-                uint32_t width = 0, height = 0;
-                for (int i = 0; i < 5 && !ok; ++i)
+            auto capture = [&](bool seeThrough, std::vector<unsigned char> &out) {
+                if (!renderer.captureNext())
                 {
-                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), {&terrain}))
-                        break;
-                    ok = renderer.captured(rgba, width, height);
+                    error = "the swapchain's pictures cannot be copied from";
+                    return false;
                 }
-                if (ok && (width != static_cast<uint32_t>(kWidth) ||
-                           height != static_cast<uint32_t>(kHeight)))
+                uint32_t width = 0, height = 0;
+                bool got = false;
+                for (int i = 0; i < 5 && !got; ++i)
+                {
+                    std::vector<VulkanRenderer::Overlay *> overlays = {&terrain};
+                    if (seeThrough)
+                        overlays.push_back(&terrain.seeThrough());
+                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), overlays))
+                        return false;
+                    got = renderer.captured(out, width, height);
+                }
+                if (got && (width != static_cast<uint32_t>(kWidth) ||
+                            height != static_cast<uint32_t>(kHeight)))
                 {
                     error = "the Vulkan picture is " + std::to_string(width) + "x" +
                             std::to_string(height);
-                    ok = false;
+                    return false;
                 }
-                else if (!ok && error.empty())
+                if (!got && error.empty())
                     error = "no frame was read back";
-            }
+                return got;
+            };
+            ok = capture(true, rgba);
             chunksDrawn = terrain.chunksDrawn();
             draws = terrain.drawCalls();
+            seeThroughDraws = terrain.windowSeeThroughDraws();
+            if (ok && !capture(false, without))
+            {
+                error = "without the water and the glass: " + error;
+                ok = false;
+            }
         }
         terrain.stop();
         renderer.stop();
@@ -330,6 +385,11 @@ int main(int argc, char **argv)
         while (!world.takePacked(!scenery, 1.0f, chunks))
         {
         }
+        if (!scenery) // step 10e: a pond and a glass tank
+        {
+            chunks.push_back(pond());
+            chunks.push_back(tank());
+        }
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         size_t quads = 0;
@@ -367,25 +427,29 @@ int main(int argc, char **argv)
         return skip("no window system (GLFW)");
 
     const Camera cam = camera(scenery);
-    std::vector<unsigned char> fixed, shaded, vk;
+    std::vector<unsigned char> fixed, shaded, shadedWithout, vk, vkWithout;
     std::string error;
     bool lightsMatch = false;
-    const bool glDrew = drawOpenGL(chunks, cam, fixed, shaded, lightsMatch, error);
+    const bool glDrew = drawOpenGL(chunks, cam, fixed, shaded, shadedWithout, lightsMatch, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRenderer::Info info;
-    int chunksDrawn = 0, draws = 0;
+    int chunksDrawn = 0, draws = 0, seeThroughDraws = 0;
     error.clear();
-    const bool vkDrew = drawVulkan(chunks, cam, vk, info, chunksDrawn, draws, error);
+    const bool vkDrew =
+        drawVulkan(chunks, cam, vk, vkWithout, info, chunksDrawn, draws, seeThroughDraws, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
     expect(glDrew, "OpenGL drew the island twice (fixed lights, shader)");
     expect(lightsMatch, "BlockMesh::basicLights() is what OpenGL reports for TrainView's lights");
-    expect(vkDrew, "Vulkan drew the island");
-    std::printf("Vulkan on %s, %s, validation %s; %d of %zu chunks in view, %d draws\n",
+    expect(vkDrew, "Vulkan drew the island, with the water and the glass and without");
+    std::printf("Vulkan on %s, %s, validation %s; %d of %zu chunks in view, %d draws, %d of the "
+                "water and the glass\n",
                 info.gpu.c_str(), info.format.c_str(), info.validation ? "on" : "not installed",
-                chunksDrawn, chunks.size(), draws);
+                chunksDrawn, chunks.size(), draws, seeThroughDraws);
+    if (vkDrew)
+        expect(seeThroughDraws > 0, "the water and the glass were drawn into the window");
     if (requireValidation)
         expect(info.validation, "the validation layer was on");
     if (info.validation)
@@ -413,6 +477,38 @@ int main(int argc, char **argv)
         std::printf("OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most %d)\n",
                     openglVsVulkan, total, most);
         expect(openglVsVulkan * 200 <= total, "OpenGL and Vulkan drew the same island");
+        // step 10e: the pond and the tank are too small a part of the picture for the 0.5%
+        // above to see them, so where the water and the glass are (what they changed in
+        // either picture: a renderer that left some out still shows them in the other's),
+        // OpenGL and Vulkan are compared alone
+        {
+            int changed = 0, unlike = 0;
+            const size_t size =
+                (std::min)({vk.size(), vkWithout.size(), shaded.size(), shadedWithout.size()});
+            for (size_t i = 0; i + 3 < size; i += 4)
+            {
+                int moved = 0, apart = 0;
+                for (int c = 0; c < 3; ++c)
+                {
+                    moved = (std::max)(moved, std::abs(int(vk[i + c]) - int(vkWithout[i + c])));
+                    moved =
+                        (std::max)(moved, std::abs(int(shaded[i + c]) - int(shadedWithout[i + c])));
+                    apart = (std::max)(apart, std::abs(int(vk[i + c]) - int(shaded[i + c])));
+                }
+                if (moved > 2)
+                {
+                    ++changed;
+                    if (apart > 2)
+                        ++unlike;
+                }
+            }
+            std::printf("the water and the glass changed %d pixels in the pictures; there, "
+                        "OpenGL and Vulkan differ in %d\n",
+                        changed, unlike);
+            expect(changed >= 500, "the water and the glass show in the pictures");
+            expect(unlike * 20 <= changed,
+                   "where they show, OpenGL and Vulkan drew the same water and glass");
+        }
         // the island covers the lower part of the picture: not the clear colour there
         int ground = 0;
         for (int y = kHeight * 3 / 4; y < kHeight; ++y)

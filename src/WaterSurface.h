@@ -23,7 +23,9 @@
 // float waveHeightVertex(vec2 p, float t, float cell): the height of the
 // surface at p for a mesh whose cells are `cell` wide. The fragment part
 // has vec3 waveNormal(vec2 p, float t, out float h): the normal there, and
-// the height. Both use uWaveModel (1 height maps, 2 wave equation).
+// the height, and vec2 blendSlope(vec2 p, float t, out float h): what
+// Blend adds to the Gerstner waves there. They use uWaveModel (1 height
+// maps, 2 wave equation, 3 Blend).
 extern const char *const kWaterSurfaceVertexGlsl;
 extern const char *const kWaterSurfaceFragmentGlsl;
 

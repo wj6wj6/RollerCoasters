@@ -196,3 +196,27 @@ std::vector<TrackArcSample> sampleTrackAdaptive(const CTrack &track, TrackSpline
     }
     return samples;
 }
+
+std::vector<float> pathEveryUnit(const CTrack &track, TrackSplineType splineType)
+{
+    std::vector<float> path;
+    if (track.points.size() < 4)
+        return path; // no curve to follow, as the other two
+    const float period = static_cast<float>(track.points.size());
+    Pnt3f last = track.evaluatePosition(0.0f, splineType);
+    float travelled = 1.0f;
+    for (float u = 0.0f; u < period; u += 0.01f)
+    {
+        const Pnt3f p = track.evaluatePosition(u, splineType);
+        const float dx = p.x - last.x, dy = p.y - last.y, dz = p.z - last.z;
+        travelled += sqrtf(dx * dx + dy * dy + dz * dz);
+        last = p;
+        if (travelled < 1.0f)
+            continue;
+        travelled = 0.0f;
+        path.push_back(p.x);
+        path.push_back(p.y);
+        path.push_back(p.z);
+    }
+    return path;
+}

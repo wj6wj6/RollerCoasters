@@ -84,18 +84,35 @@ struct PipelineSetup
     // same for the alpha): written over it (no blending); added to it
     // (GL_ONE, GL_ONE: the specks, step 8d); multiplied into it (GL_ZERO,
     // GL_SRC_COLOR: the ambient occlusion, step 9b); laid over it by its
-    // alpha (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA: the wet ground, 9b).
+    // alpha (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA: the wet ground, 9b);
+    // laid over it so, the picture's alpha kept (glBlendFuncSeparate(
+    // GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE): the glass
+    // and the water on land, step 9c).
     enum class Blend
     {
         Off,
         Add,
         Multiply,
-        Over
+        Over,
+        OverKeepAlpha
     };
     Blend blend = Blend::Off;
+    // Step 9c: off, only the depth written where a colour picture is bound
+    // (glColorMask(GL_FALSE, ...): the see-through blocks' first pass).
+    bool colorWrite = true;
+    // Step 9c: the fragment shader's constant_id 0 (a bool), when set: one
+    // shader built two ways (sun.frag's kSeeThrough).
+    bool fragmentFlag = false;
     // Step 8e: glDepthFunc(GL_LEQUAL), the water on land's (the faces of
     // its blocks drawn where the depth is equal too)
     VkCompareOp depthCompare = VK_COMPARE_OP_LESS;
+    // Step 10d: a second picture drawn into at once (UNDEFINED: none): the
+    // sea's scene's, where the light shader leaves what the special
+    // materials' traced reflections need (VulkanSea::kMaterialFormat). The
+    // fragment shader writes it (its location 1), blended and masked as
+    // the first: without the independentBlend feature the two must be
+    // alike (OpenGL's glBlendFunc is for every draw buffer too).
+    VkFormat secondFormat = VK_FORMAT_UNDEFINED;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,

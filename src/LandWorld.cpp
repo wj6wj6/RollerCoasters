@@ -25,6 +25,7 @@
 #include "Frustum.h"
 #include "LandTextures.h"
 #include "Materials.h"
+#include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
@@ -5407,108 +5408,84 @@ void setGlow(float glow)
     glMultiTexCoord4f(GL_TEXTURE1, glow, 0.0f, 0.0f, 1.0f);
 }
 
-void box(float x0, float y0, float z0, float x1, float y1, float z1)
+// Step 10b of the move to Vulkan: the moving things used to be drawn here
+// with glBegin(GL_QUADS), placed by OpenGL's matrix stack (glTranslatef,
+// glRotatef). Now the same boxes become quads in world space, each matrix
+// a plain one (MatrixMath) the program keeps, so OpenGL and Vulkan draw
+// the same vertices.
+struct Paint
 {
-    glBegin(GL_QUADS);
-    glNormal3f(0, 0, 1);
-    glVertex3f(x0, y0, z1);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x1, y1, z1);
-    glVertex3f(x0, y1, z1);
-    glNormal3f(0, 0, -1);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x0, y1, z0);
-    glVertex3f(x1, y1, z0);
-    glNormal3f(0, 1, 0);
-    glVertex3f(x0, y1, z1);
-    glVertex3f(x1, y1, z1);
-    glVertex3f(x1, y1, z0);
-    glVertex3f(x0, y1, z0);
-    glNormal3f(0, -1, 0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x0, y0, z1);
-    glNormal3f(1, 0, 0);
-    glVertex3f(x1, y0, z1);
-    glVertex3f(x1, y0, z0);
-    glVertex3f(x1, y1, z0);
-    glVertex3f(x1, y1, z1);
-    glNormal3f(-1, 0, 0);
-    glVertex3f(x0, y0, z0);
-    glVertex3f(x0, y0, z1);
-    glVertex3f(x0, y1, z1);
-    glVertex3f(x0, y1, z0);
-    glEnd();
+    BlockMesh::Batches &out; // one batch for each texture number
+    const float *model;      // where the box is, column major
+    int texture;             // its batch: LandWorld::kMoving... numbering
+    float colour[3];
+    float glow; // the extra lighting data's first channel (setGlow())
+};
+
+Paint paint(BlockMesh::Batches &out, const float model[16], int texture, int r, int g, int b,
+            float glow = 0.0f)
+{
+    return Paint{out,
+                 model,
+                 texture,
+                 {static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f,
+                  static_cast<float>(b) / 255.0f},
+                 glow};
 }
 
-// A box with the texture bound, its picture at the scale of a block on
-// every face, as on the blocks.
-void texturedBox(float x0, float y0, float z0, float x1, float y1, float z1)
+void face(const Paint &p, float nx, float ny, float nz, const float (&corners)[4][3],
+          const float (&uv)[4][2])
+{
+    const float normal[3] = {nx, ny, nz};
+    std::vector<BlockMesh::Vertex> &batch = p.out[static_cast<size_t>(p.texture)];
+    for (int c = 0; c < 4; ++c)
+    {
+        BlockMesh::Vertex v;
+        transformPoint(p.model, corners[c], v.pos);
+        transformNormal(p.model, normal, v.normal);
+        v.uv[0] = uv[c][0];
+        v.uv[1] = uv[c][1];
+        for (int k = 0; k < 3; ++k)
+            v.color[k] = p.colour[k];
+        // the glow, no sway or crystal light, all the sky's light: what
+        // setGlow() gives (the old drawing left the plants' last values for
+        // the sails, the animals and the first balloon)
+        v.extra[0] = p.glow;
+        v.extra[1] = v.extra[2] = 0.0f;
+        v.extra[3] = 1.0f;
+        batch.push_back(v);
+    }
+}
+
+// A box's six faces, its texture's picture at the scale of a block on
+// every face, as on the blocks (and unread for the plain white).
+void box(const Paint &p, float x0, float y0, float z0, float x1, float y1, float z1)
 {
     const float k = 1.0f / kBlock;
-    glBegin(GL_QUADS);
-    glNormal3f(0, 0, 1);
-    glTexCoord2f(x0 * k, 1.0f - y0 * k);
-    glVertex3f(x0, y0, z1);
-    glTexCoord2f(x1 * k, 1.0f - y0 * k);
-    glVertex3f(x1, y0, z1);
-    glTexCoord2f(x1 * k, 1.0f - y1 * k);
-    glVertex3f(x1, y1, z1);
-    glTexCoord2f(x0 * k, 1.0f - y1 * k);
-    glVertex3f(x0, y1, z1);
-    glNormal3f(0, 0, -1);
-    glTexCoord2f(x1 * k, 1.0f - y0 * k);
-    glVertex3f(x1, y0, z0);
-    glTexCoord2f(x0 * k, 1.0f - y0 * k);
-    glVertex3f(x0, y0, z0);
-    glTexCoord2f(x0 * k, 1.0f - y1 * k);
-    glVertex3f(x0, y1, z0);
-    glTexCoord2f(x1 * k, 1.0f - y1 * k);
-    glVertex3f(x1, y1, z0);
-    glNormal3f(0, 1, 0);
-    glTexCoord2f(x0 * k, z1 * k);
-    glVertex3f(x0, y1, z1);
-    glTexCoord2f(x1 * k, z1 * k);
-    glVertex3f(x1, y1, z1);
-    glTexCoord2f(x1 * k, z0 * k);
-    glVertex3f(x1, y1, z0);
-    glTexCoord2f(x0 * k, z0 * k);
-    glVertex3f(x0, y1, z0);
-    glNormal3f(0, -1, 0);
-    glTexCoord2f(x0 * k, z0 * k);
-    glVertex3f(x0, y0, z0);
-    glTexCoord2f(x1 * k, z0 * k);
-    glVertex3f(x1, y0, z0);
-    glTexCoord2f(x1 * k, z1 * k);
-    glVertex3f(x1, y0, z1);
-    glTexCoord2f(x0 * k, z1 * k);
-    glVertex3f(x0, y0, z1);
-    glNormal3f(1, 0, 0);
-    glTexCoord2f(z1 * k, 1.0f - y0 * k);
-    glVertex3f(x1, y0, z1);
-    glTexCoord2f(z0 * k, 1.0f - y0 * k);
-    glVertex3f(x1, y0, z0);
-    glTexCoord2f(z0 * k, 1.0f - y1 * k);
-    glVertex3f(x1, y1, z0);
-    glTexCoord2f(z1 * k, 1.0f - y1 * k);
-    glVertex3f(x1, y1, z1);
-    glNormal3f(-1, 0, 0);
-    glTexCoord2f(z0 * k, 1.0f - y0 * k);
-    glVertex3f(x0, y0, z0);
-    glTexCoord2f(z1 * k, 1.0f - y0 * k);
-    glVertex3f(x0, y0, z1);
-    glTexCoord2f(z1 * k, 1.0f - y1 * k);
-    glVertex3f(x0, y1, z1);
-    glTexCoord2f(z0 * k, 1.0f - y1 * k);
-    glVertex3f(x0, y1, z0);
-    glEnd();
-}
-
-void colour(int r, int g, int b)
-{
-    glColor3ub(static_cast<GLubyte>(r), static_cast<GLubyte>(g), static_cast<GLubyte>(b));
+    face(p, 0, 0, 1, {{x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}},
+         {{x0 * k, 1.0f - y0 * k},
+          {x1 * k, 1.0f - y0 * k},
+          {x1 * k, 1.0f - y1 * k},
+          {x0 * k, 1.0f - y1 * k}});
+    face(p, 0, 0, -1, {{x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}},
+         {{x1 * k, 1.0f - y0 * k},
+          {x0 * k, 1.0f - y0 * k},
+          {x0 * k, 1.0f - y1 * k},
+          {x1 * k, 1.0f - y1 * k}});
+    face(p, 0, 1, 0, {{x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}},
+         {{x0 * k, z1 * k}, {x1 * k, z1 * k}, {x1 * k, z0 * k}, {x0 * k, z0 * k}});
+    face(p, 0, -1, 0, {{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}},
+         {{x0 * k, z0 * k}, {x1 * k, z0 * k}, {x1 * k, z1 * k}, {x0 * k, z1 * k}});
+    face(p, 1, 0, 0, {{x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}},
+         {{z1 * k, 1.0f - y0 * k},
+          {z0 * k, 1.0f - y0 * k},
+          {z0 * k, 1.0f - y1 * k},
+          {z1 * k, 1.0f - y1 * k}});
+    face(p, -1, 0, 0, {{x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}},
+         {{z0 * k, 1.0f - y0 * k},
+          {z1 * k, 1.0f - y0 * k},
+          {z1 * k, 1.0f - y1 * k},
+          {z0 * k, 1.0f - y1 * k}});
 }
 
 // A sheep's wool, as often as the block game's sheep grow each colour:
@@ -5526,36 +5503,30 @@ const float *woolColour(float phase)
 }
 
 // A hot-air balloon: a stepped envelope of wool in two colours, oak ropes
-// and a basket of planks, as blocks a block game has; textures: the texture
-// names by LandTextures slot.
-void drawBalloon(int woolA, int woolB, const std::vector<unsigned int> &textures)
+// and a basket of planks, as blocks a block game has; model: where it is.
+void balloon(BlockMesh::Batches &out, const float model[16], int woolA, int woolB)
 {
     const float rings[7][2] = {{2.2f, 0.0f}, {4.2f, 1.6f},  {5.6f, 3.6f}, {6.0f, 6.0f},
                                {5.4f, 8.6f}, {4.0f, 10.8f}, {2.2f, 12.4f}};
-    glEnable(GL_TEXTURE_2D);
-    glColor3f(0.95f, 0.95f, 0.95f);
     for (int i = 0; i < 7; ++i)
     {
-        glBindTexture(GL_TEXTURE_2D, textures[static_cast<size_t>(i % 2 == 0 ? woolA : woolB)]);
         const float r = rings[i][0];
         const float top = i < 6 ? rings[i + 1][1] : 13.6f;
-        texturedBox(-r, rings[i][1], -r, r, top, r);
+        box(paint(out, model, i % 2 == 0 ? woolA : woolB, 242, 242, 242), -r, rings[i][1], -r, r,
+            top, r);
     }
-    glBindTexture(GL_TEXTURE_2D, textures[LandTextures::OAK_SIDE]);
     for (int k = 0; k < 4; ++k)
     {
         const float x = (k % 2 == 0) ? -1.1f : 1.0f;
         const float z = k < 2 ? -1.1f : 1.0f;
-        texturedBox(x, -3.4f, z, x + 0.1f, 0.0f, z + 0.1f);
+        box(paint(out, model, LandTextures::OAK_SIDE, 242, 242, 242), x, -3.4f, z, x + 0.1f, 0.0f,
+            z + 0.1f);
     }
-    glBindTexture(GL_TEXTURE_2D, textures[LandTextures::PLANKS]);
-    texturedBox(-1.3f, -5.0f, -1.3f, 1.3f, -3.4f, 1.3f);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glDisable(GL_TEXTURE_2D);
-    colour(255, 200, 90);
-    setGlow(1.2f);
-    box(-0.4f, -1.2f, -0.4f, 0.4f, -0.5f, 0.4f); // the burner's flame
-    setGlow(0.0f);
+    box(paint(out, model, LandTextures::PLANKS, 242, 242, 242), -1.3f, -5.0f, -1.3f, 1.3f, -3.4f,
+        1.3f);
+    // the burner's flame
+    box(paint(out, model, LandWorld::kMovingWhite, 255, 200, 90, 1.2f), -0.4f, -1.2f, -0.4f, 0.4f,
+        -0.5f, 0.4f);
 }
 
 } // namespace
@@ -5703,7 +5674,9 @@ void LandWorld::unload(bool flat)
     slot.reset();
     if (!flat)
     {
-        // the trestles stood on that island's ground
+        // the trestles stood on that island's ground, the animals too
+        m_moving.reset();
+        m_movingBuilt = false;
         m_trestles.clear();
         m_supportPath.clear();
         if (m_supports)
@@ -6162,17 +6135,41 @@ void LandWorld::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
     m_mobsStale = true;
 }
 
+Mobs::Picture LandWorld::skinPicture(int skin) const
+{
+    Mobs::Picture picture;
+    if (!m_pack || !m_pack->entityPicture(Mobs::packNames(skin), Mobs::fits, picture.width,
+                                          picture.height, picture.rgba))
+        picture = Mobs::builtin(skin);
+    return picture;
+}
+
 void LandWorld::uploadMobSkins()
 {
     for (int skin = 0; skin < Mobs::SKIN_COUNT; ++skin)
-    {
-        Mobs::Picture picture;
-        if (!m_pack || !m_pack->entityPicture(Mobs::packNames(skin), Mobs::fits, picture.width,
-                                              picture.height, picture.rgba))
-            picture = Mobs::builtin(skin);
-        Mobs::upload(m_mobSkins, skin, picture);
-    }
+        Mobs::upload(m_mobSkins, skin, skinPicture(skin));
     m_mobsStale = false;
+}
+
+LandWorld::MovingPicture LandWorld::movingPicture(int texture) const
+{
+    MovingPicture picture;
+    if (texture >= 0 && texture < kMovingSkins)
+    {
+        picture.pixels = pictureOf(texture);
+        picture.repeat = LandTextures::repeatsVertically(texture);
+    }
+    else if (texture >= kMovingSkins && texture < kMovingWhite)
+    {
+        picture.pixels = Mobs::square(skinPicture(texture - kMovingSkins)).rgba;
+        picture.crisp = true;
+    }
+    else
+    {
+        picture.pixels.assign(2 * 2 * 4, 255); // white, 2 x 2
+        picture.crisp = true;
+    }
+    return picture;
 }
 
 PixelArt::Image LandWorld::pictureOf(int texture) const
@@ -6227,7 +6224,7 @@ void LandWorld::draw(bool flat, bool shadowPass, float time)
                 m_visible.push_back(&c.plant);
         s.arena.draw(m_visible, BlockMesh::drawWindow());
         if (!flat)
-            drawMoving(s, time, view);
+            drawMoving(time);
     }
     glDisable(GL_ALPHA_TEST);
     setGlow(0.0f);
@@ -6249,18 +6246,6 @@ void LandWorld::drawSeeThrough(bool flat, bool withWater)
     if (!(flat ? m_flat : m_scenery) || !(flat ? m_flat : m_scenery)->built)
         return;
     const Scene &s = flat ? *m_flat : *m_scenery;
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT | GL_COLOR_BUFFER_BIT |
-                 GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_TEXTURE_2D);
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-    // First only the depth of the water, then its colour where it is the
-    // nearest surface: so only the front face of a body of water is blended
-    // over what is behind it, and the faces inside it and at its back (the
-    // planes between the blocks) do not show through. The target's alpha is
-    // left as it was for the post effects.
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     const Frustum view = Frustum::current();
     m_visible.clear();
     for (const LandChunk &c : s.chunks)
@@ -6270,15 +6255,9 @@ void LandWorld::drawSeeThrough(bool flat, bool withWater)
                 m_visible.push_back(&c.water);
             m_visible.push_back(&c.glass);
         }
-    s.arena.draw(m_visible, BlockMesh::drawWindow());
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glDepthMask(GL_FALSE);
-    glDepthFunc(GL_LEQUAL);
-    glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    s.arena.draw(m_visible, BlockMesh::drawWindow());
-    setGlow(0.0f);
-    glPopAttrib();
+    // (the target's alpha is left as it was for the post effects; the
+    // current values too, the glow included)
+    s.arena.drawSeeThrough(m_visible, BlockMesh::drawWindow());
 }
 
 void LandWorld::drawWaterSurface(bool flat)
@@ -6294,68 +6273,118 @@ void LandWorld::drawWaterSurface(bool flat)
     s.arena.draw(m_visible, BlockMesh::drawWindow());
 }
 
-void LandWorld::drawMoving(const Scene &s, float time, const Frustum &view)
+// ---------------------------------------------------------------------
+// The things that move (step 10b)
+// ---------------------------------------------------------------------
+struct LandWorld::Moving
 {
-    const Grid &g = s.grid;
-
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glDisable(GL_TEXTURE_2D);
-
-    // the windmill's sails
-    if (s.extras.hasMill)
+    bool hasMill = false, hasGrove = false;
+    float mill[3] = {0.0f, 0.0f, 0.0f};  // the hub of the windmill's sails
+    float grove[3] = {0.0f, 0.0f, 0.0f}; // the cherry grove's middle and ground
+    struct Grazer
     {
-        glPushMatrix();
-        glTranslatef(s.extras.mill[0], s.extras.mill[1], s.extras.mill[2]);
-        // an oak shaft and frames with white wool sails, as blocks a block
-        // game has
-        glEnable(GL_TEXTURE_2D);
-        glColor3f(0.95f, 0.95f, 0.95f);
-        glBindTexture(GL_TEXTURE_2D, m_textures[LandTextures::OAK_SIDE]);
-        texturedBox(-0.5f, -0.5f, -3.4f, 0.5f, 0.5f, 0.3f); // the shaft, back to the tower
-        glRotatef(time * 22.0f, 0.0f, 0.0f, 1.0f);
+        float x, z; // the spot it wanders round
+        int kind;   // Mobs::Kind
+        float phase;
+        // the ground it stands on in each column it can reach (a window of
+        // columns from bx0, bz0, `columns` across x), NaN off the grid
+        int bx0, bz0, columns;
+        std::vector<float> ground;
+    };
+    std::vector<Grazer> animals;
+};
+
+namespace
+{
+// How far an animal wanders from its spot (drawn below): 4.5 + 2 across x,
+// 4.5 across z, so a block more each way is room enough.
+const float kRoamX = 6.5f + kBlock, kRoamZ = 4.5f + kBlock;
+} // namespace
+
+std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
+{
+    if (!m_scenery || !m_scenery->gridReady)
+        return nullptr;
+    if (m_moving)
+        return m_moving;
+    const Grid &g = m_scenery->grid;
+    const Extras &e = m_scenery->extras;
+    std::shared_ptr<Moving> out = std::make_shared<Moving>();
+    out->hasMill = e.hasMill;
+    out->hasGrove = e.hasGrove;
+    for (int k = 0; k < 3; ++k)
+    {
+        out->mill[k] = e.mill[k];
+        out->grove[k] = e.grove[k];
+    }
+    for (const Animal &a : e.animals)
+    {
+        Moving::Grazer m;
+        m.x = a.x;
+        m.z = a.z;
+        m.kind = a.kind;
+        m.phase = a.phase;
+        m.bx0 = blockOf(a.x - kRoamX);
+        m.bz0 = blockOf(a.z - kRoamZ);
+        m.columns = blockOf(a.x + kRoamX) - m.bx0 + 1;
+        const int rows = blockOf(a.z + kRoamZ) - m.bz0 + 1;
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < m.columns; ++c)
+            {
+                const int bx = m.bx0 + c, bz = m.bz0 + r;
+                m.ground.push_back(Grid::insideColumn(bx, bz)
+                                       ? static_cast<float>(g.top(bx, bz) + 1) * kBlock
+                                       : NAN);
+            }
+        out->animals.push_back(std::move(m));
+    }
+    m_moving = out;
+    return m_moving;
+}
+
+void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
+{
+    BlockMesh::Batches batches(static_cast<size_t>(kMovingTextures));
+    float model[16];
+
+    // the windmill's sails: an oak shaft and frames with white wool sails,
+    // as blocks a block game has
+    if (m.hasMill)
+    {
+        translation(m.mill[0], m.mill[1], m.mill[2], model);
+        box(paint(batches, model, LandTextures::OAK_SIDE, 242, 242, 242), -0.5f, -0.5f, -3.4f, 0.5f,
+            0.5f, 0.3f); // the shaft, back to the tower
+        rotate(model, time * 22.0f, 0.0f, 0.0f, 1.0f);
         for (int blade = 0; blade < 4; ++blade)
         {
-            glPushMatrix();
-            glRotatef(90.0f * static_cast<float>(blade), 0.0f, 0.0f, 1.0f);
-            glBindTexture(GL_TEXTURE_2D, m_textures[LandTextures::PLANKS]);
-            texturedBox(-0.22f, 0.0f, -0.05f, 0.22f, 11.5f, 0.3f);
-            glBindTexture(GL_TEXTURE_2D, m_textures[LandTextures::WOOL_WHITE]);
-            texturedBox(0.22f, 2.0f, 0.0f, 2.9f, 11.0f, 0.16f);
-            glPopMatrix();
+            float arm[16];
+            rotation(90.0f * static_cast<float>(blade), 0.0f, 0.0f, 1.0f, arm);
+            multiply(model, arm, arm);
+            box(paint(batches, arm, LandTextures::PLANKS, 242, 242, 242), -0.22f, 0.0f, -0.05f,
+                0.22f, 11.5f, 0.3f);
+            box(paint(batches, arm, LandTextures::WOOL_WHITE, 242, 242, 242), 0.22f, 2.0f, 0.0f,
+                2.9f, 11.0f, 0.16f);
         }
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glDisable(GL_TEXTURE_2D);
-        glPopMatrix();
     }
 
     // animals wander around their spot, facing the way they walk
-    if (m_mobsStale || m_mobSkins.texture[0] == 0)
-        uploadMobSkins();
-    glEnable(GL_TEXTURE_2D);
-    for (const Animal &a : s.extras.animals)
+    for (const Moving::Grazer &a : m.animals)
     {
         const float t = time * 0.16f + a.phase;
         const float x = a.x + sinf(t) * 4.5f + sinf(t * 0.37f + a.phase) * 2.0f;
         const float z = a.z + cosf(t * 0.83f) * 4.5f;
-        const int bx = blockOf(x), bz = blockOf(z);
-        if (!Grid::insideColumn(bx, bz))
-            continue;
-        const float ground = static_cast<float>(g.top(bx, bz) + 1) * kBlock;
-        const float lo[3] = {x - 1.2f * kBlock, ground - 0.2f, z - 1.2f * kBlock};
-        const float hi[3] = {x + 1.2f * kBlock, ground + 1.8f * kBlock, z + 1.2f * kBlock};
-        if (!view.sees(lo, hi))
-            continue;
+        const int c = blockOf(x) - a.bx0, r = blockOf(z) - a.bz0;
+        const size_t at = static_cast<size_t>(r * a.columns + c);
+        if (c < 0 || c >= a.columns || r < 0 || at >= a.ground.size() || isnan(a.ground[at]))
+            continue; // off the grid
         const float vx = cosf(t) * 4.5f + cosf(t * 0.37f + a.phase) * 0.74f;
         const float vz = -sinf(t * 0.83f) * 3.7f;
-        glPushMatrix();
-        glTranslatef(x, ground, z);
-        glRotatef(atan2f(vx, vz) * 57.29578f, 0.0f, 1.0f, 0.0f);
-        glScalef(kBlock / 16.0f, kBlock / 16.0f, kBlock / 16.0f); // the game's pixels
-        Mobs::draw(a.kind, sinf(time * 5.0f + a.phase), m_mobSkins, woolColour(a.phase));
-        glPopMatrix();
+        translation(x, a.ground[at], z, model);
+        rotate(model, atan2f(vx, vz) * 57.29578f, 0.0f, 1.0f, 0.0f);
+        scale(model, kBlock / 16.0f, kBlock / 16.0f, kBlock / 16.0f); // the game's pixels
+        Mobs::quads(a.kind, sinf(time * 5.0f + a.phase), woolColour(a.phase), model, kMovingSkins,
+                    batches);
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glDisable(GL_TEXTURE_2D);
 
     // hot-air balloons, bobbing where the ride gets a good look at them
     const float spots[3][3] = {
@@ -6366,19 +6395,15 @@ void LandWorld::drawMoving(const Scene &s, float time, const Frustum &view)
     for (int i = 0; i < 3; ++i)
     {
         const float fi = static_cast<float>(i);
-        glPushMatrix();
-        glTranslatef(spots[i][0] + sinf(time * 0.11f + fi * 2.0f) * 9.0f,
-                     spots[i][1] + sinf(time * 0.4f + fi) * 2.5f,
-                     spots[i][2] + cosf(time * 0.09f + fi) * 9.0f);
-        glRotatef(time * 4.0f + fi * 40.0f, 0.0f, 1.0f, 0.0f);
-        drawBalloon(paints[i][0], paints[i][1], m_textures);
-        glPopMatrix();
+        translation(spots[i][0] + sinf(time * 0.11f + fi * 2.0f) * 9.0f,
+                    spots[i][1] + sinf(time * 0.4f + fi) * 2.5f,
+                    spots[i][2] + cosf(time * 0.09f + fi) * 9.0f, model);
+        rotate(model, time * 4.0f + fi * 40.0f, 0.0f, 1.0f, 0.0f);
+        balloon(batches, model, paints[i][0], paints[i][1]);
     }
 
     // cherry blossom drifting down through the grove, carried by the breeze
-    if (s.extras.hasGrove)
-    {
-        setGlow(0.08f);
+    if (m.hasGrove)
         for (int i = 0; i < 220; ++i)
         {
             const float fi = static_cast<float>(i);
@@ -6388,20 +6413,92 @@ void LandWorld::drawMoving(const Scene &s, float time, const Frustum &view)
             const float fall =
                 7.0f + static_cast<float>(i % 5) * 1.5f; // seconds from crown to grass
             const float t = fmodf(time + fi * 0.73f, fall) / fall;
-            const float x =
-                s.extras.grove[0] + cosf(a) * r + t * 9.0f + sinf(time * 0.9f + fi) * 1.4f;
-            const float z = s.extras.grove[2] + sinf(a) * r + cosf(time * 0.7f + fi * 1.3f) * 1.4f;
-            const float y = s.extras.grove[1] + 18.0f * (1.0f - t);
+            const float x = m.grove[0] + cosf(a) * r + t * 9.0f + sinf(time * 0.9f + fi) * 1.4f;
+            const float z = m.grove[2] + sinf(a) * r + cosf(time * 0.7f + fi * 1.3f) * 1.4f;
+            const float y = m.grove[1] + 18.0f * (1.0f - t);
             const int tone = static_cast<int>(hash(i, 2, 501u) % 30u);
-            colour(246, 170 + tone, 206 + tone / 2);
-            glPushMatrix();
-            glTranslatef(x, y, z);
-            glRotatef(time * 90.0f + fi * 37.0f, 0.3f, 1.0f, 0.2f);
-            box(-0.16f, -0.03f, -0.12f, 0.16f, 0.03f, 0.12f);
-            glPopMatrix();
+            translation(x, y, z, model);
+            rotate(model, time * 90.0f + fi * 37.0f, 0.3f, 1.0f, 0.2f);
+            box(paint(batches, model, kMovingWhite, 246, 170 + tone, 206 + tone / 2, 0.08f), -0.16f,
+                -0.03f, -0.12f, 0.16f, 0.03f, 0.12f);
         }
-        setGlow(0.0f);
+
+    // packed as the blocks are, each batch's texture its own number
+    std::vector<unsigned int> numbers(static_cast<size_t>(kMovingTextures));
+    for (size_t t = 0; t < numbers.size(); ++t)
+        numbers[t] = static_cast<unsigned int>(t);
+    out = PackedChunk();
+    out.solid = BlockMesh::pack(batches, numbers);
+    for (int k = 0; k < 3; ++k)
+    {
+        out.lo[k] = out.solid.memory.empty() ? 0.0f : 1.0e30f;
+        out.hi[k] = out.solid.memory.empty() ? 0.0f : -1.0e30f;
     }
+    for (const BlockMesh::PackedVertex &v : out.solid.memory)
+        for (int k = 0; k < 3; ++k)
+        {
+            out.lo[k] = fminf(out.lo[k], v.pos[k]);
+            out.hi[k] = fmaxf(out.hi[k], v.pos[k]);
+        }
+}
+
+// OpenGL draws the mesh straight from the program's memory (vertex arrays,
+// no buffer: it changes every frame), as the Arena reads a page it keeps
+// in memory, with the texture each number stands for; the plain white
+// with texturing off, as before (the light shader reads texture 0 as white).
+void LandWorld::drawMoving(float time)
+{
+    if (!m_moving)
+        moving();
+    if (!m_moving)
+        return;
+    if (!m_movingBuilt || time != m_movingTime)
+    {
+        movingPacked(*m_moving, time, m_movingMesh);
+        m_movingTime = time;
+        m_movingBuilt = true;
+    }
+    if (m_mobsStale || m_mobSkins.texture[0] == 0)
+        uploadMobSkins();
+    const BlockMesh::Mesh &mesh = m_movingMesh.solid;
+    if (mesh.memory.empty())
+        return;
+    if (GLAD_GL_VERSION_1_5)
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    const GLsizei stride = static_cast<GLsizei>(sizeof(BlockMesh::PackedVertex));
+    const char *base = reinterpret_cast<const char *>(mesh.memory.data());
+    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glClientActiveTexture(GL_TEXTURE1);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(4, GL_FLOAT, stride, base + offsetof(BlockMesh::PackedVertex, extra));
+    glClientActiveTexture(GL_TEXTURE0);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, stride, base + offsetof(BlockMesh::PackedVertex, uv));
+    glVertexPointer(3, GL_FLOAT, stride, base + offsetof(BlockMesh::PackedVertex, pos));
+    glNormalPointer(GL_BYTE, stride, base + offsetof(BlockMesh::PackedVertex, normal));
+    glColorPointer(4, GL_UNSIGNED_BYTE, stride, base + offsetof(BlockMesh::PackedVertex, color));
+    for (const BlockMesh::Range &range : mesh.ranges)
+    {
+        const int t = static_cast<int>(range.texture);
+        if (t >= kMovingWhite)
+        {
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glDisable(GL_TEXTURE_2D);
+        }
+        else
+        {
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, t < kMovingSkins ? m_textures[static_cast<size_t>(t)]
+                                                          : m_mobSkins.texture[t - kMovingSkins]);
+        }
+        glDrawArrays(GL_QUADS, range.first, range.count);
+    }
+    glPopClientAttrib();
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_TEXTURE_2D);
 }
 
 // Where a post of a trestle stands: the ground under (x, z) below `from`
@@ -6432,6 +6529,7 @@ float LandWorld::postGround(float x, float z, float from) const
 void LandWorld::planSupports(const std::vector<float> &path)
 {
     m_trestles.clear();
+    m_supportPath = path; // (first: a path too short for trestles is kept too)
     const size_t count = path.size() / 3;
     if (count < 4)
         return;
@@ -6494,7 +6592,6 @@ void LandWorld::planSupports(const std::vector<float> &path)
         if (any)
             m_trestles.push_back(t);
     }
-    m_supportPath = path;
 }
 
 namespace
@@ -6979,7 +7076,7 @@ void addTrestleLantern(Batches &batches, const TrestleFrame &f, float x, float y
 // sleepers here and there where the track is up in the air. The dice are thrown from where each trestle or
 // stretch of track is, so it looks the same every time, and editing the
 // track elsewhere does not change it.
-void LandWorld::buildSupportMesh()
+BlockMesh::Batches LandWorld::supportBatches()
 {
     namespace T = LandTextures;
     Batches batches(T::TEXTURE_COUNT);
@@ -7397,7 +7494,8 @@ void LandWorld::buildSupportMesh()
     // sleepers here and there, long and short, more where more grows round
     // about; none reaching the ground, the water or the track below. (Leaves
     // grown over the sleepers' ends stood out beside the track.)
-    const size_t points = m_supportPath.size() / 3;
+    // (none along a path too short to stand trestles on, as planSupports())
+    const size_t points = m_supportPath.size() / 3 >= 4 ? m_supportPath.size() / 3 : 0;
     for (size_t n = 0; n + 1 < points; n += 2)
     {
         const float x = m_supportPath[3 * n], y = m_supportPath[3 * n + 1],
@@ -7436,9 +7534,37 @@ void LandWorld::buildSupportMesh()
                                 0.3f + 0.5f * roll(40 + k), hash(px + k, pz, 910u));
         }
     }
-    m_supports->arena.release();
-    m_supports->mesh = m_supports->arena.compile(batches, m_textures, landMaterials());
-    m_supports->built = true;
+    return batches;
+}
+
+bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
+{
+    if (!m_scenery || !m_scenery->gridReady)
+        return false;
+    planSupports(path);
+    if (m_supports)
+        m_supports->built = false; // drawSupports() builds its own again
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    PackedChunk packed;
+    packed.solid = BlockMesh::pack(supportBatches(), numbers, landMaterials());
+    if (packed.solid.memory.empty())
+        return false;
+    // the box round them, for culling
+    for (int k = 0; k < 3; ++k)
+    {
+        packed.lo[k] = packed.solid.memory[0].pos[k];
+        packed.hi[k] = packed.lo[k];
+    }
+    for (const BlockMesh::PackedVertex &v : packed.solid.memory)
+        for (int k = 0; k < 3; ++k)
+        {
+            packed.lo[k] = fminf(packed.lo[k], v.pos[k]);
+            packed.hi[k] = fmaxf(packed.hi[k], v.pos[k]);
+        }
+    out = std::move(packed);
+    return true;
 }
 
 void LandWorld::drawSupports(const std::vector<float> &path, bool shadowPass)
@@ -7453,7 +7579,11 @@ void LandWorld::drawSupports(const std::vector<float> &path, bool shadowPass)
         m_supports->built = false;
     }
     if (!m_supports->built)
-        buildSupportMesh();
+    {
+        m_supports->arena.release();
+        m_supports->mesh = m_supports->arena.compile(supportBatches(), m_textures, landMaterials());
+        m_supports->built = true;
+    }
 
     // drawn alike into the shadow maps: the vines' cut-out needs the texture
     // there too

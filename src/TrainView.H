@@ -44,11 +44,13 @@ class CTrack;
 #include "Ui/Gui.h"
 #include "Ui/GuiGl.h"
 #include "TrackRenderer.H"
+#include "TrainModel.h"
 #include "TouchpadGestures.H"
 #include "PerfGpu.h"
 #include "PerfStats.h"
 
 struct GLFWwindow;
+class VulkanGame;
 
 class TrainView final : public Viewport
 {
@@ -89,6 +91,9 @@ class TrainView final : public Viewport
 
     void draw();      // a frame: the scene, the interface, the command line checks
     void drawFrame(); // the scene
+    // Step 10f of the move to Vulkan (TrainViewVulkan.cpp): the frame drawn
+    // with Vulkan instead, when the window is Vulkan's (TrainWindow::vulkan).
+    void drawVulkan(VulkanGame &game);
 
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
@@ -119,6 +124,9 @@ class TrainView final : public Viewport
     void finishAutomation(int result);
     const AppControl::Options *automation = nullptr;
     int automationFrames = 0;
+    // --screenshot with Vulkan: frames drawn again because none was copied
+    static constexpr int kCaptureTries = 10;
+    int m_captureTries = 0;
     int automationResult = -1;
     // Did the last drawFrame() show the scene, not the loading screen? Only
     // those frames count, so a screenshot is never of the progress bar.
@@ -237,7 +245,8 @@ class TrainView final : public Viewport
     void topViewCentre(float &x, float &z) const; // the ground it centres on
     void drawGround(bool shadowPass = false);
     void drawSupports(bool shadowPass);
-    void drawUnderwater(bool shadowPass);
+    // seconds: the frame's time; clipBelowY: SceneCallbacks::clipBelowY
+    void drawUnderwater(bool shadowPass, float seconds, float clipBelowY);
     // the island's see-through water, positions only, for the sea's shader;
     // while landWaterLater is set drawStuff() leaves it out
     void drawLandWater();
@@ -287,6 +296,15 @@ class TrainView final : public Viewport
     // far they have got instead of the scene (TrainViewEffects.cpp).
     bool worldReady();
     void drawLoadingScreen(float done, const char *stage);
+    // ... its stage, bar and percentage, laid out in m_gui (both renderers)
+    void layOutLoading(float done, const char *stage);
+    // With Vulkan: the track goes onto the card again only when it changed
+    // (vulkanTrackChanged), into the world it was last given to, and the
+    // train's parts are worked out into one list each frame.
+    bool vulkanTrackChanged();
+    std::vector<float> m_vulkanTrackKey;
+    uint64_t m_vulkanWorld = 0; // VulkanGame::worldGeneration() the track was given to
+    std::vector<TrainModel::Part> m_vulkanTrain;
     static void redrawSoon(void *view);
     unsigned int m_loadingTexture = 0; // the dirt behind the loading screen
     ui::Gui m_gui;                     // the block-game style interface (Ui/Gui.h)

@@ -6,6 +6,7 @@
 *************************************************************************/
 #include "SeaPlan.h"
 
+#include "Materials.h"
 #include "MatrixMath.h"
 #include "WorldShape.h"
 
@@ -365,5 +366,47 @@ GodRays godRays(const SkyState &sky, const float projection[16], const float vie
 bool wetWanted(float wetness, bool underwater, bool orthographic)
 {
     return wetness > 0.01f && !underwater && !orthographic;
+}
+
+bool materialsTraced(const LightingFrame &frame, bool underwater)
+{
+    return frame.materials != nullptr &&
+           frame.materialReflections == static_cast<int>(Materials::Reflections::Screen) &&
+           !underwater && !frame.orthographic;
+}
+
+std::vector<float> rainSeeds()
+{
+    std::vector<float> vertices;
+    vertices.reserve(static_cast<size_t>(kRainStreaks) * 8);
+    for (int i = 0; i < kRainStreaks; ++i)
+    {
+        float seed[3];
+        for (int k = 0; k < 3; ++k)
+            seed[k] = seedOf(static_cast<unsigned int>(i * 3 + k + 7919));
+        for (float end : {0.0f, 1.0f})
+            vertices.insert(vertices.end(), {seed[0], seed[1], seed[2], end});
+    }
+    return vertices;
+}
+
+int rainStreaks(float rain)
+{
+    // (never more than the streaks made, nor fewer than none; NaN: none)
+    const float share = rain > 0.0f ? (rain < 1.0f ? rain : 1.0f) : 0.0f;
+    return static_cast<int>(static_cast<float>(kRainStreaks) * share);
+}
+
+void rainColour(float day, float colour[3])
+{
+    const float light = 0.03f + 0.10f * day;
+    colour[0] = light;
+    colour[1] = light * 1.05f;
+    colour[2] = light * 1.15f;
+}
+
+bool rainWanted(float rain, bool underwater, bool orthographic)
+{
+    return rain > 0.01f && !underwater && !orthographic;
 }
 } // namespace SeaPlan
