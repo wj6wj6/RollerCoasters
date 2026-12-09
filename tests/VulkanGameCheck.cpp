@@ -8,6 +8,8 @@
 // * Lighting on with TrainView's sun frame (fillLightingFrame: the casters' box, the train for
 //   the headlight, the materials), Water, Bloom and SSAO on: drawn through the sea's pictures;
 //   then the sun alone (Water, Bloom, SSAO off), drawn straight into the window;
+// * step 10g, Edit on: the control points with the ride (ControlPointShape::parts) and the
+//   selected one's handles in the interface (EditOverlay, Gui::shapes), over everything;
 // * the Scenery switch while playing: straight to the other island and back, each a new
 //   world (VulkanGame::worldGeneration, which TrainView gives the track again); the flat
 //   island's blocks kept for the Chase camera (VulkanScene::solidAt);
@@ -16,12 +18,15 @@
 // differ from the others where it should, and the validation layer finds no mistakes.
 // --require fails the run when no Vulkan card or window is there (tests/linux), else it is
 // skipped; --require-validation wants the layer; --save <prefix> writes the pictures as PPM.
+#include "ControlPointShape.h"
+#include "EditOverlay.h"
 #include "LandWorld.h"
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "SunLight.h"
 #include "Track.H"
 #include "TrainModel.h"
+#include "TransformGizmo.h"
 #include "Ui/Gui.h"
 #include "VulkanGame.h"
 #include "VulkanProbe.h"
@@ -42,6 +47,7 @@ namespace
 {
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
+const int kSelected = 1; // the control point selected with Edit on (step 10g)
 const float kDirt[4] = {0.35f, 0.25f, 0.17f, 1.0f};   // the title's clear colour
 const float kBasicBlue[4] = {0.0f, 0.0f, 0.3f, 1.0f}; // TrainView's clear with Lighting off
 int failures = 0;
@@ -219,7 +225,9 @@ bool buildWorld(VulkanGame &game, VulkanScene &scene, const VulkanScene::Frame &
 
 struct Pictures
 {
-    std::vector<unsigned char> title, loading, basic, noTrain, post, sun, again;
+    std::vector<unsigned char> title, loading, basic, noTrain, hidden, pointsOnly, post, edit, sun,
+        again;
+    float gizmo[2] = {}; // where the selected point's handles are centred, in pixels
 };
 
 bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::string &error)
@@ -280,6 +288,17 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
         bare.train = &noTrain;
         if (!shoot(game, kBasicBlue, &bare, none, shots.noTrain, error))
             break;
+        // the ride hidden; then the same with the control points (step 10g):
+        // the points without the track and the train
+        std::vector<TrainModel::Part> shown;
+        ControlPointShape::parts(track, kSelected, shown);
+        VulkanScene::Frame hidden = frame;
+        hidden.showRide = false;
+        if (!shoot(game, kBasicBlue, &hidden, none, shots.hidden, error))
+            break;
+        hidden.points = &shown;
+        if (!shoot(game, kBasicBlue, &hidden, none, shots.pointsOnly, error))
+            break;
 
         // Lighting on, as TrainView fills it, with the sea and the post effects.
         const Materials::Table materials;
@@ -298,6 +317,33 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
         if (!error.empty())
             break;
         expect(scene.post() && scene.seaShown(), "Lighting, Water, Bloom, SSAO: through the sea");
+
+        // Step 10g, Edit on: the control points in the sea's pictures with
+        // the ride, the selected one's handles in the interface over all.
+        std::vector<TrainModel::Part> points;
+        ControlPointShape::parts(track, kSelected, points);
+        VulkanScene::Frame editing = lit;
+        editing.points = &points;
+        TransformGizmo::Camera camera = {};
+        for (int i = 0; i < 16; ++i)
+        {
+            camera.view[i] = lit.view[i];
+            camera.projection[i] = lit.projection[i];
+        }
+        camera.viewport[2] = kWidth;
+        camera.viewport[3] = kHeight;
+        std::vector<ui::Vertex> aids;
+        EditOverlay::Painter painter(camera, aids);
+        const Pnt3f &p = track.points[kSelected].pos;
+        const float position[3] = {p.x, p.y, p.z};
+        TransformGizmo::draw(painter, position, TransformGizmo::worldSize(camera, position, 90.0f),
+                             TransformGizmo::NONE, false);
+        painter.toScreen(position, shots.gizmo[0], shots.gizmo[1]);
+        ui::Gui handles;
+        handles.beginFrame(kWidth, kHeight);
+        handles.shapes(aids);
+        if (!shoot(game, sky, &editing, handles, shots.edit, error))
+            break;
         VulkanScene::Frame sunOnly = lit;
         sunOnly.water = sunOnly.bloom = sunOnly.ssao = false;
         if (!shoot(game, sky, &sunOnly, none, shots.sun, error))
@@ -393,11 +439,32 @@ int main(int argc, char **argv)
         const int train = differing(shots.basic, shots.noTrain);
         std::printf("the train: %d pixels\n", train);
         expect(train > all / 400, "the train is drawn when it is given");
+        const int points = differing(shots.hidden, shots.pointsOnly);
+        const int rideGone = differing(shots.basic, shots.hidden);
+        std::printf("the ride hidden: %d pixels; then the control points: %d\n", rideGone, points);
+        expect(rideGone > train && points > all / 400,
+               "the ride hidden: no track nor train, the control points still drawn");
+        // (where the ride was and no point is, the hidden picture stays)
+        int keptHidden = 0;
+        for (size_t i = 0; i < shots.hidden.size(); i += 4)
+            keptHidden +=
+                shots.basic[i] != shots.hidden[i] && shots.pointsOnly[i] == shots.hidden[i];
+        expect(keptHidden > rideGone / 2, "... without drawing the hidden track with them");
         const int lit = differing(shots.basic, shots.sun);
         const int post = differing(shots.sun, shots.post);
         std::printf("the sun changed %d pixels; the sea and the post effects %d more\n", lit, post);
         expect(lit > all / 5, "the sun lights the island otherwise than Lighting off");
         expect(post > all / 20, "the sea and the post effects change the sunlit picture");
+        const int edit = differing(shots.post, shots.edit);
+        std::printf("Edit on: %d pixels (the control points and the handles)\n", edit);
+        expect(edit > all / 200, "Edit on: the control points and the handles show");
+        // the handles' dot: white in the middle, over everything
+        const size_t middle =
+            (static_cast<size_t>(shots.gizmo[1]) * kWidth + static_cast<size_t>(shots.gizmo[0])) *
+            4;
+        expect(middle + 2 < shots.edit.size() && shots.edit[middle] > 230 &&
+                   shots.edit[middle + 1] > 230 && shots.edit[middle + 2] > 230,
+               "the selected point's handles are drawn over it (the white dot)");
     }
     if (!save.empty())
     {
@@ -405,6 +472,7 @@ int main(int argc, char **argv)
         savePpm(save + "-loading.ppm", shots.loading);
         savePpm(save + "-basic.ppm", shots.basic);
         savePpm(save + "-post.ppm", shots.post);
+        savePpm(save + "-edit.ppm", shots.edit);
         savePpm(save + "-sun.ppm", shots.sun);
     }
     std::printf("%s\n", failures == 0 ? "PASS" : "FAIL");

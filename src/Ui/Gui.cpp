@@ -28,6 +28,7 @@ void ui::Gui::beginFrame(int pixelWidth, int pixelHeight, int scale)
     m_width = m_pixelWidth / m_scale;
     m_height = m_pixelHeight / m_scale;
     m_quads.clear();
+    m_shapes.clear();
     m_solid.clear();
     m_widget = 0;
 
@@ -445,10 +446,28 @@ void ui::Gui::projection(float m[16]) const
             1.0f, m);
 }
 
+void ui::Gui::shapes(const std::vector<Vertex> &triangles)
+{
+    m_shapes.insert(m_shapes.end(), triangles.begin(), triangles.end());
+}
+
+void ui::triangles(const Gui &gui, std::vector<Vertex> &out)
+{
+    out.clear();
+    out.reserve(gui.shapes().size() + gui.quads().size() * 6);
+    out.insert(out.end(), gui.shapes().begin(), gui.shapes().end());
+    appendTriangles(gui.quads(), out);
+}
+
 void ui::triangles(const std::vector<Quad> &quads, std::vector<Vertex> &out)
 {
     out.clear();
     out.reserve(quads.size() * 6);
+    appendTriangles(quads, out);
+}
+
+void ui::appendTriangles(const std::vector<Quad> &quads, std::vector<Vertex> &out)
+{
     for (const Quad &q : quads)
     {
         // the corners going round: top left, top right, bottom right, bottom left

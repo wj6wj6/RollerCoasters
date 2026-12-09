@@ -138,7 +138,7 @@ void ui::GuiRenderer::draw(const Gui &gui)
 {
     if (m_failed)
         return;
-    triangles(gui.quads(), m_vertices);
+    triangles(gui, m_vertices);
     if (m_vertices.empty())
         return;
 
