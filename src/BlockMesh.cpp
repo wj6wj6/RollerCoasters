@@ -16,6 +16,7 @@
 #include <cstdio>
 
 #include "BlockMesh.h"
+#include "PixelArt.h"
 
 namespace BlockMesh
 {
@@ -88,6 +89,7 @@ struct Shader
 };
 Shader g_shader;
 bool g_useShader = true;
+GLuint g_cutoutProgram = 0, g_opaqueProgram = 0; // setCutoutPrograms()
 
 GLuint compile(GLenum type, const char *source)
 {
@@ -272,11 +274,18 @@ bool fixedLights(Lights &lights)
 void forgetShader()
 {
     g_shader = Shader();
+    g_cutoutProgram = g_opaqueProgram = 0; // AdvancedLighting's, gone with the context
 }
 
 void useShader(bool on)
 {
     g_useShader = on;
+}
+
+void setCutoutPrograms(unsigned int cutout, unsigned int opaque)
+{
+    g_cutoutProgram = cutout;
+    g_opaqueProgram = opaque;
 }
 
 Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures,
@@ -507,9 +516,9 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
     // No shader bound (Lighting off): the blocks shader in place of the
     // fixed lights, given the lights OpenGL has now.
     bool shaded = false;
+    GLint program = 0;
     if (GLAD_GL_VERSION_2_0)
     {
-        GLint program = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &program);
         Lights lights;
         if (g_useShader && program == 0 && fixedLights(lights) && makeShader())
@@ -535,6 +544,10 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
 
     bool bound = false;
     float material = 0.0f; // texture unit 2's current coordinate
+    // the lighting shader: without its cut-out for the solid textures
+    const bool pickProgram = g_cutoutProgram != 0 && g_opaqueProgram != 0 &&
+                             static_cast<GLuint>(program) == g_cutoutProgram;
+    GLuint boundProgram = g_cutoutProgram;
     size_t i = 0;
     while (i < m_items.size())
     {
@@ -568,6 +581,16 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
                 m_count.push_back(m_items[i].count);
             }
             glBindTexture(GL_TEXTURE_2D, texture);
+            if (pickProgram)
+            {
+                const GLuint wanted =
+                    PixelArt::uploadedSolid(texture) ? g_opaqueProgram : g_cutoutProgram;
+                if (wanted != boundProgram)
+                {
+                    glUseProgram(wanted);
+                    boundProgram = wanted;
+                }
+            }
             if (itemMaterial != material)
             {
                 material = itemMaterial;
@@ -589,6 +612,8 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
         glMultiTexCoord1f(GL_TEXTURE2, 0.0f); // what is drawn next is not made of it
     if (shaded)
         glUseProgram(0);
+    if (pickProgram && boundProgram != g_cutoutProgram)
+        glUseProgram(g_cutoutProgram);
 
     // Drawing from arrays leaves these undefined; a display list left the
     // last vertex's, and what is drawn next may rely on that.
