@@ -1541,8 +1541,10 @@ void glMain()
     // flashes stand out on it as in the user's glitter reference (the sky
     // mirrored there left it a light, milky grey that the flashes were lost
     // on). Bluer by day, keeping its colour toward sunset; not under clouds.
+    // (only where the bed is lost in the water: the shallows over a reef or
+    // sand, where it shows through, keep their colour)
     float pathSide = smoothstep(0.3, 0.9, -dot(V, Ls)) * (1.0 - smoothstep(0.45, 0.75, Ls.y)) * isDay *
-                     (1.0 - uOvercast) * (uIsland == 0 ? 1.0 : 0.0);
+                     (1.0 - uOvercast) * (uIsland == 0 ? 1.0 : 0.0) * (1.0 - smoothstep(0.35, 0.75, absorb.g));
     vec3 darkSea = mix(vec3(1.0), mix(vec3(1.0), vec3(0.25, 0.52, 1.0), 1.0 - 0.7 * low) * 0.2, pathSide);
     col *= darkSea;
     vec3 warmPath = vec3(0.0);
@@ -1597,8 +1599,12 @@ void glMain()
     // thin out fast away from the path, with the troughs between dark.
     // The ripples are long across the view and much longer along it: seen
     // this low, the sea along the view is squeezed into a few pixels, and
-    // finer ripples broke into single-pixel dots and moire (salt). They
-    // grow with the distance an octave at a time, blended. Specular
+    // finer ripples broke into single-pixel dots and moire (salt). Two
+    // fields fixed to the world, one stretched along x and one along z, are
+    // blended by how the view runs over the water, so the flashes stay put
+    // on the sea as the camera moves and turns (a field turned with the view
+    // turned about the world's origin, and far from it slid across the
+    // sea). They grow with the distance an octave at a time, blended. Specular
     // anti-aliasing: the lobes widen (and dim) as far as the ripples' slope
     // and the wave normal change across a pixel, and the sharp highlight has
     // no threshold, so an edge is never a hard white step; kept light so
@@ -1611,29 +1617,44 @@ void glMain()
     float glitterOn = shadow * glints * (1.0 - uOvercast) * (1.0 - fall);
     if (nh > 0.86 && glitterOn > 0.001) {
         float lod = log2(max(dist, 6.0) / 6.0);
-        vec2 side = normalize(vec2(V.z, -V.x) + vec2(1e-5, 0.0));
-        vec2 fwd = vec2(-side.y, side.x);
+        // (how much the view runs along x over the water, for the blend)
+        float alongX = V.x * V.x / max(V.x * V.x + V.z * V.z, 1e-6);
         const vec2 stretch = vec2(0.3, 0.08); // (across, along the view)
-        mat2 toRipple = mat2(side.x * stretch.x, fwd.x * stretch.y, side.y * stretch.x, fwd.y * stretch.y);
-        vec2 pp = toRipple * P.xz;
         vec2 drift = vec2(uTime * 0.12, -uTime * 0.35);
         mat2 r1 = mat2(0.94, 0.34, -0.34, 0.94);
         mat2 r2 = mat2(0.94, -0.34, 0.34, 0.94);
-        vec2 g = vec2(0.0);
-        for (int k = 0; k < 2; ++k) {
-            vec2 q = pp * (2.0 * exp2(-floor(lod) - float(k)));
-            vec2 m = noiseGrad(r1 * q + drift) * 0.16 + noiseGrad(r2 * q * 1.7 - drift * 1.7) * 0.1;
-            g += m * (k == 0 ? 1.0 - fract(lod) : fract(lod));
+        vec2 micro = vec2(0.0);
+        float px = 0.0;
+        for (int b = 0; b < 2; ++b) {
+            // (b = 0 for a view along x: across it is z; b = 1 along z)
+            float w = b == 0 ? alongX : 1.0 - alongX;
+            if (w < 0.01)
+                continue;
+            vec2 side = b == 0 ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+            vec2 fwd = b == 0 ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+            mat2 toRipple = mat2(side.x * stretch.x, fwd.x * stretch.y, side.y * stretch.x, fwd.y * stretch.y);
+            vec2 pp = toRipple * P.xz;
+            vec2 g = vec2(0.0);
+            for (int k = 0; k < 2; ++k) {
+                vec2 q = pp * (2.0 * exp2(-floor(lod) - float(k)));
+                vec2 m = noiseGrad(r1 * q + drift) * 0.16 + noiseGrad(r2 * q * 1.7 - drift * 1.7) * 0.1;
+                g += m * (k == 0 ? 1.0 - fract(lod) : fract(lod));
+            }
+            micro += (side * (g.x * stretch.x) + fwd * (g.y * stretch.y)) * w;
+            px += max(length(toRipple * dPx), length(toRipple * dPy)) * w;
         }
+        // (two fields half and half are smoother than one: back to the
+        // slope of one)
+        micro /= sqrt(alongX * alongX + (1.0 - alongX) * (1.0 - alongX));
         float nearG = smoothstep(10.0, 150.0, dist);
-        vec2 micro = (side * (g.x * stretch.x) + fwd * (g.y * stretch.y)) * mix(1.5, 1.0, nearG);
+        micro *= mix(1.5, 1.0, nearG);
         vec3 Nd = normalize(vec3(N.x - micro.x, N.y, N.z - micro.y));
         float c = max(dot(Nd, H), 0.0);
         // How far the ripples' slope swings across this pixel: the pixel's
         // size in ripples times how fast the slope turns (Toksvig: an
         // exponent n spread by a variance v becomes n / (1 + n v), and as
         // much dimmer, so the light it sends stays the same).
-        float px = max(length(toRipple * dPx), length(toRipple * dPy)) * 2.0 * exp2(-floor(lod));
+        px *= 2.0 * exp2(-floor(lod));
         float v = px * px * 3.0 + 0.3 * dot(dN, dN);
         float nSoft = 400.0 / (1.0 + 400.0 * v);
         float nSharp = 1500.0 / (1.0 + 1500.0 * v);
