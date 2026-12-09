@@ -193,8 +193,9 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
     // blue below by day, a little darker the deeper the camera is, nearly
     // black at night.
     const float depth = fmaxf(waterLevel - camera[1], 0.0f);
-    // (a deeper turquoise: the paler one made the water milky)
-    const float shallowDay[3] = {0.012f, 0.120f, 0.270f};
+    // (a deeper turquoise: the paler one made the water milky; a little
+    // greener than a pool's clear blue)
+    const float shallowDay[3] = {0.016f, 0.130f, 0.215f};
     const float deepDay[3] = {0.003f, 0.036f, 0.135f};
     const float absorb[3] = {0.020f, 0.0070f, 0.0045f};
     const float light = (0.06f + 0.94f * sky.day) * (1.0f - 0.35f * sky.overcast);
