@@ -347,8 +347,15 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
                                                           VulkanRenderer::Overlay *gui)
 {
     const bool riding = m_setup.ride && in.track && in.track->points.size() >= 4;
-    if (riding)
-        m_ride.setTrain(in.train ? *in.train : std::vector<TrainModel::Part>());
+    m_rideShown = riding && in.showRide;
+    if (m_setup.ride)
+    {
+        // the track and the train only while shown; the control points
+        // with a track of any length, shown or not (they cast no shadow)
+        m_ride.showTrack(m_rideShown);
+        m_ride.setTrain(m_rideShown && in.train ? *in.train : std::vector<TrainModel::Part>());
+        m_ride.setPoints(in.points ? *in.points : std::vector<TrainModel::Part>());
+    }
     float viewProjection[16];
     multiply(in.projection, in.view, viewProjection);
     // (the Top camera has the one light, as TrainView's drawFrame() sets it)
@@ -414,13 +421,16 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // Step 10b: what moves right after the island, as LandWorld::draw()
     // draws it, in the reflection too; it casts no shadow (OpenGL's shadow
     // pass leaves it out).
-    m_rideShown = riding && in.showRide;
-    VulkanRenderer::Overlay *ride = m_rideShown ? &m_ride : nullptr;
-    VulkanTerrain *trestles = ride && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
+    // (drawn for the control points alone too: then it casts nothing, and
+    // the trestles stay with the track)
+    VulkanRenderer::Overlay *ride =
+        m_rideShown || (m_setup.ride && m_ride.hasPoints()) ? &m_ride : nullptr;
+    VulkanTerrain *trestles =
+        m_rideShown && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
     VulkanTerrain *movers = m_movers.uploaded() ? &m_movers : nullptr;
     m_under = m_sea && m_seaFloorStarted;
     m_sun.setCasters(
-        {&m_terrain, trestles, ride ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
+        {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
     m_seaPiece.setDrawers({&m_terrain, movers, trestles, m_under ? &m_seaFloor : nullptr,
                            m_under ? &m_life : nullptr, ride ? &m_ride : nullptr});
     if (m_post)

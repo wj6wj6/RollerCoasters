@@ -419,7 +419,7 @@ bool VulkanGui::makePipeline(VkFormat colorFormat, std::string &error)
 //========================================================================
 void VulkanGui::set(const ui::Gui &gui)
 {
-    ui::triangles(gui.quads(), m_vertices);
+    ui::triangles(gui, m_vertices);
     // OpenGL's matrix, then flipped for Vulkan's clip space (y down).
     float glProjection[16];
     gui.projection(glProjection);
