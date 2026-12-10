@@ -1329,9 +1329,10 @@ void main()
     if (worldPosition.y < waterLevel)
         submerge = smoothstep(0.0, 0.9, waterLevel - worldPosition.y);
     float shadow = 1.0;
-    // (under water the edge is softer: the water scatters light round it)
+    // (under water the edge a little softer, for the light the water
+    // scatters round it; the shadow still cuts a gap in the caustics)
     if (sun.fine.w > 0.5)
-        shadow = shadowAt(worldPosition, n, l, 1.0 + 1.5 * submerge);
+        shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
     // Clouds drifting over the sun (not worked out where the sun does not
     // reach anyway: it costs five noise lookups a pixel)
     float cloudShadow =
@@ -1361,17 +1362,13 @@ void main()
         // distance, which runs on smoothly from face to face).
         float footprint = length(sun.camera.xyz - worldPosition) * 0.0018 / (1.0 + depth * 0.035);
         float soften = max(footprint - 0.04, 0.0) * 2.2;
-        // (worked out only where it shows: it sums many waves several times.
-        // In shadow too, blurred, for the light the water scatters in from
-        // the caustics beside it, below.)
+        // (worked out only where it shows: it sums many waves several times;
+        // not in full shadow, which blocks the light the waves would focus)
         float causticWeight = upWeight * skyOpen * submerge * daylight;
         vec3 caustic = vec3(1.0);
-        // (the blur in shadow counted too: past 1.4 it is 1 anyway; it also
-        // fades the net, in full shadow near the camera to about two thirds)
-        float blurred = soften + (1.0 - shadow) * 0.25;
-        if (causticWeight > 0.001 && blurred < 1.4 && dot(n, lightVec) > 0.0)
+        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001 && dot(n, lightVec) > 0.0)
         {
-            caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, blurred),
+            caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, soften),
                           causticWeight);
         }
         light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
@@ -1389,11 +1386,10 @@ void main()
                      submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge);
         // the water scatters some sunlight into the shadows: soft and blue,
-        // on the faces turned to the sun, as much as the sky above reaches,
-        // with the caustics' bright lines faint in it
+        // on the faces turned to the sun, as much as the sky above reaches
+        // (scattered light: no caustics in it)
         waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.66, 0.96, 1.08) * submerge * daylight * extra.w * 0.45 *
-                    max(caustic, vec3(1.0));
+                    vec3(0.66, 0.96, 1.08) * submerge * daylight * extra.w * 0.45;
         // and a faint blue glow reaches into the tunnels under the sea bed
         skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
         // (all of the light under water comes from above)
