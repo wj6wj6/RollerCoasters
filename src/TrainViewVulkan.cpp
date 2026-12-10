@@ -9,16 +9,19 @@
                   OpenGL; the same interface (GameMenu into m_gui) drawn
                   over it by VulkanGui. No OpenGL here.
 
-                  Not yet (steps 10g, 10h): the control points, the arrows
-                  and the other editing aids (Edit stays off), the Fly
-                  camera's horizon and crosshair, the planar shadows of
-                  Lighting off, each car's sky light, a texture pack's
-                  pictures, the graphics card's times on F3.
+                  Step 10g: the control points go to VulkanRide with the
+                  train (ControlPointShape), the handles and the other
+                  editing aids into the interface (layOutEditOverlay).
+
+                  Not yet (step 10h): the Fly camera's horizon, the planar
+                  shadows of Lighting off, each car's sky light, a texture
+                  pack's pictures, the graphics card's times on F3.
 
 *************************************************************************/
 #include "TrainView.H"
 
 #include "AdvancedLighting.h"
+#include "ControlPointShape.h"
 #include "LandTextures.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
@@ -57,16 +60,17 @@ void dirtColour(float rgba[4])
 
 //************************************************************************
 //
-// * The track's fingerprint: its points (where and which way up), the
-//   spline and the rails' sampling, so it goes onto the card again only
-//   when one of them changes
+// * The track's fingerprint: where its points are, the spline and the
+//   rails' sampling, so it goes onto the card again only when one of them
+//   changes (not which way the points are up: the rails and the trestles
+//   do not read it, so tilting a point with R does not rebuild them)
 //========================================================================
 bool TrainView::vulkanTrackChanged()
 {
     std::vector<float> key;
-    key.reserve(m_pTrack->points.size() * 6 + 2);
+    key.reserve(m_pTrack->points.size() * 3 + 2);
     for (const ControlPoint &p : m_pTrack->points)
-        for (float v : {p.pos.x, p.pos.y, p.pos.z, p.orient.x, p.orient.y, p.orient.z})
+        for (float v : {p.pos.x, p.pos.y, p.pos.z})
             key.push_back(v);
     key.push_back(static_cast<float>(tw->settings.spline));
     key.push_back(tw->settings.adaptiveTrack ? 1.0f : 0.0f);
@@ -193,6 +197,12 @@ void TrainView::drawVulkan(VulkanGame &game)
             frame.train = &m_vulkanTrain;
         }
         frame.trestles = sceneryOn();
+        // step 10g: the control points while Edit shows them, as drawStuff()
+        if (canEdit())
+        {
+            ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
+            frame.points = &m_vulkanPoints;
+        }
 
         if (!scene.build(frame))
         {
@@ -224,6 +234,11 @@ void TrainView::drawVulkan(VulkanGame &game)
         }
     }
     perf.end(PerfStage::Setup, PerfStats::clock());
+    if (world)
+    {
+        PerfScope overlay(PerfStage::Overlay);
+        layOutEditOverlay(); // the editing aids, drawn with the interface
+    }
 
     // the interface over it, as draw() lays it over OpenGL's frame
     if (frameShowsScene || !tw->menu.inWorld())

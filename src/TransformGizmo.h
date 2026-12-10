@@ -8,14 +8,21 @@
 
                   pick() tells which handle is under the mouse, drag()
                   turns a mouse movement into a new position and draw()
-                  draws the handles. pick() and drag() are plain maths on
-                  the camera matrices and need no OpenGL context, so
-                  they can be tested (tests/GizmoDragCheck.cpp).
+                  draws the handles. All of it is plain maths on the
+                  camera matrices and needs no OpenGL context, so it can
+                  be tested (tests/GizmoDragCheck.cpp); draw() hands its
+                  lines and shapes to an EditOverlay::Painter (step 10g),
+                  which both renderers draw.
 
                   Mouse coordinates are in pixels from the top left of
                   the view, as the window reports them.
 *************************************************************************/
 #pragma once
+
+namespace EditOverlay
+{
+class Painter;
+}
 
 namespace TransformGizmo
 {
@@ -68,7 +75,8 @@ void viewDirection(const Camera &camera, const float position[3], float directio
 void rotate(const float vector[3], const float axis[3], float angle, float result[3]);
 
 // Draws the handles on top of everything; `active` is drawn highlighted.
-// With `constraintOnly` only the long line or plane outline of `active`
-// is drawn, as while a point is being moved from the keyboard.
-void draw(const float position[3], float size, Handle active, bool constraintOnly);
+// With `constraintOnly` only the long line or lines of `active` are drawn,
+// as while a point is being moved from the keyboard.
+void draw(EditOverlay::Painter &painter, const float position[3], float size, Handle active,
+          bool constraintOnly);
 } // namespace TransformGizmo
