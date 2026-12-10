@@ -20,8 +20,9 @@
 // in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it).
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
-// OpenGL's GLSL today, and that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
-// from the repository root to read them). --write-shaders writes the six files again (then
+// OpenGL's GLSL today, that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
+// from the repository root to read them) and that its table of the detail waves is what its
+// rules give. --write-shaders writes the six files again (then
 // run scripts/check.ps1 -Stage shaders).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
@@ -804,6 +805,76 @@ void checkOptics()
     }
     expect(true, "sun.frag has UnderwaterOptics.h's GLSL as it is");
 }
+
+// The numbers in kDetailWave and kDetailPhase (UnderwaterOptics.h) are the
+// twenty waves its rules give, worked out again here in float, as the
+// shaders worked them out before they were written down. No card needed.
+void checkDetailWaves()
+{
+    const std::string glsl = kOceanWavesGlsl;
+    std::vector<float> table;
+    for (const char *name : {"kDetailWave[20] = vec4[20](", "kDetailPhase[20] = vec4[20]("})
+    {
+        size_t at = glsl.find(name);
+        const size_t end = at == std::string::npos ? at : glsl.find(");", at);
+        if (end == std::string::npos)
+            break;
+        at += std::strlen(name);
+        while ((at = glsl.find("vec4(", at)) < end)
+        {
+            at += 5;
+            for (int k = 0; k < 4 && at < end; ++k)
+            {
+                const char *from = glsl.c_str() + at;
+                char *next = nullptr;
+                table.push_back(std::strtof(from, &next));
+                if (next == from)
+                    at = end; // not a number: the count below fails
+                else
+                    at = static_cast<size_t>(next - glsl.c_str()) + 1; // past the , or )
+            }
+        }
+    }
+    if (table.size() != 160)
+    {
+        expect(false, "UnderwaterOptics.h has the twenty detail waves' numbers");
+        return;
+    }
+    auto number = [](int i, int k) {
+        static const float step[] = {0.4142136f, 0.7320508f, 0.2360680f, 0.6457513f, 0.3166248f};
+        const float x = static_cast<float>(i) * step[k - 1] + static_cast<float>(k) * 0.6180340f;
+        return x - std::floor(x);
+    };
+    float freq = 0.72f;
+    float slope = 0.13f;
+    float worst = 0.0f;
+    for (int i = 0; i < 20; ++i)
+    {
+        const float fi = static_cast<float>(i);
+        const float golden = fi * 0.6180339f + 0.13f;
+        const float side = (golden - std::floor(golden)) * 0.8f + number(i, 1) * 0.2f;
+        const float angle = 0.4f + (1.1f + fi / 19.0f) * (side * 2.0f - 1.0f) * 1.2f;
+        const float way = (247352 >> i) & 1 ? -1.0f : 1.0f;
+        const float wave[8] = {std::cos(angle),
+                               std::sin(angle),
+                               freq,
+                               (std::sqrt(9.8f * freq) * 0.58f + 0.30f * freq) * way,
+                               number(i, 2) * 6.2831853f,
+                               number(i, 3) * 6.28f,
+                               number(i, 4) * 6.28f,
+                               slope};
+        for (int k = 0; k < 8; ++k)
+        {
+            const float written = table[k < 4 ? i * 4 + k : 80 + i * 4 + k - 4];
+            worst = (std::max)(worst,
+                               std::fabs(written - wave[k]) / (std::max)(std::fabs(wave[k]), 1.0f));
+        }
+        freq *= 1.2f * (1.0f + 0.12f * (number(i, 5) - 0.5f));
+        slope *= 0.89f;
+    }
+    std::printf("the detail waves' numbers: off by at most %.2g\n", worst);
+    expect(worst < 1e-5f, "UnderwaterOptics.h's detail waves are the ones its rules give");
+}
 // The uniform blocks SeaGlsl::port() lays out, against std140 worked out
 // again here, one member after another: a scalar on 4 bytes, vec2 on 8,
 // vec3 and vec4 on 16 (a float may follow a vec3 in its last 4 bytes), a
@@ -1121,6 +1192,7 @@ int main(int argc, char **argv)
 
     checkShaders(writeShaders);
     checkOptics();
+    checkDetailWaves();
     checkLayout();
     checkSeaData();
 
