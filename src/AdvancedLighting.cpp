@@ -31,6 +31,35 @@ namespace
 
 const int kShadowMapSize = 2048;
 const int kFarShadowMapSize = 4096; // over kFarShadowReach: texels of about a third of a unit
+// The cloud shadows' map (setBakeCloudShadows): 512 x 512 texels of 4 units,
+// 2048 units across. The clouds' smallest noise cells are some 90 units
+// across, smooth (cubic) within: read back bilinearly they differ from
+// what the light shader works out by under a thousandth.
+const int kCloudMapSize = 512;
+const float kCloudTexel = 4.0f;
+const int kCloudUnit = 3; // the texture unit the light shader reads it on
+
+const char *kCloudVertex = R"GLSL(
+void main()
+{
+    gl_Position = gl_Vertex;
+}
+)GLSL";
+
+// Pasted after "#version 120" and the sky's (SkyHorizon.h): each texel's
+// cloud shadow, at its centre.
+const char *kCloudFragment = R"GLSL(
+uniform vec2 uCloudOrigin; // world x and z of the map's corner
+uniform float uCloudTexel; // world units a texel
+uniform vec3 uSunDir;
+uniform float uTime;
+uniform float uOvercast;
+void main()
+{
+    vec2 xz = uCloudOrigin + gl_FragCoord.xy * uCloudTexel;
+    gl_FragColor = vec4(skyCloudShadow(vec3(xz.x, 0.0, xz.y), uSunDir, uTime, uOvercast));
+}
+)GLSL";
 
 // Pasted after "#version 120" and the island water's motion (LandWaterMotion.h).
 const char *kVertexShader = R"GLSL(
@@ -192,6 +221,19 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset
     return lit / float(taps);
 }
 
+// The cloud shadows from their map (AdvancedLighting::setBakeCloudShadows)
+// where it reaches and holds this frame's: uCloudArea's x and z its corner,
+// z 1 / how far it reaches, w 1 while it is on. Elsewhere worked out.
+uniform sampler2D uCloudMap;
+uniform vec4 uCloudArea;
+float cloudShadowAt(vec3 p)
+{
+    vec2 uv = (p.xz - uCloudArea.xy) * uCloudArea.z;
+    if (uCloudArea.w > 0.0 && all(greaterThan(uv, vec2(0.001))) && all(lessThan(uv, vec2(0.999))))
+        return texture2D(uCloudMap, uv).r;
+    return skyCloudShadow(p, uSunDir, uTime, uOvercast);
+}
+
 // The fine map round the camera, and past its edge the coarse one, which
 // fades out at its own edge; between them they blend, so no line shows
 // where one hands over to the other. blur widens the filter (under water,
@@ -324,7 +366,7 @@ void main()
         shadow = shadowAt(vWorldPos, n, l, 1.0 + 1.5 * submerge);
     // (not worked out where the sun does not reach anyway: it costs five
     // noise lookups a pixel)
-    float cloudSh = shadow > 0.001 ? skyCloudShadow(vWorldPos, uSunDir, uTime, uOvercast) : 1.0;
+    float cloudSh = shadow > 0.001 ? cloudShadowAt(vWorldPos) : 1.0;
 
     vec3 lightVec = l;
     shadow *= mix(cloudSh, 1.0, submerge * 0.5);
@@ -731,7 +773,15 @@ void AdvancedLighting::invalidate()
     m_farState = FarShadowState();
     m_farFbo = 0;
     m_farTexture = 0;
+    m_farBaseFbo = 0;
+    m_farBaseTexture = 0;
+    m_cloudProgram = 0;
+    m_cloudFbo = 0;
+    m_cloudTexture = 0;
+    m_cloudArea[3] = 0.0f;
     m_farSize = kFarShadowMapSize;
+    m_stampNeeded = false;
+    m_stampHasTrain = false;
     m_previousFbo = 0;
     m_headOn = false;
     m_plan = SunLight::Plan();
@@ -739,13 +789,14 @@ void AdvancedLighting::invalidate()
 
 void AdvancedLighting::releaseFramebuffer()
 {
-    for (unsigned int *fbo : {&m_shadowFbo, &m_farFbo})
+    for (unsigned int *fbo : {&m_shadowFbo, &m_farFbo, &m_farBaseFbo, &m_cloudFbo})
         if (*fbo)
         {
             glDeleteFramebuffers(1, fbo);
             *fbo = 0;
         }
-    for (unsigned int *texture : {&m_shadowTexture, &m_farTexture})
+    for (unsigned int *texture :
+         {&m_shadowTexture, &m_farTexture, &m_farBaseTexture, &m_cloudTexture})
         if (*texture)
         {
             glDeleteTextures(1, texture);
@@ -836,11 +887,18 @@ AdvancedLighting::Uniforms AdvancedLighting::locate(unsigned int program)
     u.horizon = glGetUniformLocation(program, "uHorizon");
     u.night = glGetUniformLocation(program, "uNight");
     u.overcast = glGetUniformLocation(program, "uOvercast");
+    u.cloudMap = glGetUniformLocation(program, "uCloudMap");
+    u.cloudArea = glGetUniformLocation(program, "uCloudArea");
     return u;
 }
 
 void AdvancedLighting::deletePrograms()
 {
+    if (m_cloudProgram)
+    {
+        glDeleteProgram(m_cloudProgram);
+        m_cloudProgram = 0;
+    }
     for (unsigned int &program : m_programs)
         if (program)
         {
@@ -919,6 +977,61 @@ bool AdvancedLighting::init()
             glDeleteTextures(1, &m_farTexture);
         m_farFbo = m_farTexture = 0;
     }
+    // The coarse map without the train, for stamping it (setStampFarTrain);
+    // without it, or without glCopyImageSubData (OpenGL 4.3) to copy it,
+    // the train is drawn into the coarse map with the rest.
+    if (m_farTexture && glCopyImageSubData &&
+        !makeShadowTarget(m_farSize, m_farBaseTexture, m_farBaseFbo))
+    {
+        if (m_farBaseFbo)
+            glDeleteFramebuffers(1, &m_farBaseFbo);
+        if (m_farBaseTexture)
+            glDeleteTextures(1, &m_farBaseTexture);
+        m_farBaseFbo = m_farBaseTexture = 0;
+    }
+
+    // The cloud shadows' map and the program that fills it; without them
+    // the light shader works the cloud shadows out itself.
+    {
+        const char *cloudVertex[2] = {"#version 120\n", kCloudVertex};
+        const char *cloudFragment[3] = {"#version 120\n", kSkyHorizonGlsl, kCloudFragment};
+        const GLuint cvs = compileShader(GL_VERTEX_SHADER, cloudVertex, 2);
+        const GLuint cfs = compileShader(GL_FRAGMENT_SHADER, cloudFragment, 3);
+        m_cloudProgram = cvs && cfs ? linkProgram(cvs, cfs) : 0;
+        if (cvs)
+            glDeleteShader(cvs);
+        if (cfs)
+            glDeleteShader(cfs);
+    }
+    if (m_cloudProgram)
+    {
+        glGenTextures(1, &m_cloudTexture);
+        glBindTexture(GL_TEXTURE_2D, m_cloudTexture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, kCloudMapSize, kCloudMapSize, 0, GL_RED, GL_FLOAT,
+                     nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        GLint previous = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+        glGenFramebuffers(1, &m_cloudFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_cloudFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_cloudTexture,
+                               0);
+        const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
+        if (status != GL_FRAMEBUFFER_COMPLETE)
+        {
+            fprintf(stderr, "AdvancedLighting: cloud shadow framebuffer incomplete (0x%x)\n",
+                    status);
+            glDeleteFramebuffers(1, &m_cloudFbo);
+            glDeleteTextures(1, &m_cloudTexture);
+            glDeleteProgram(m_cloudProgram);
+            m_cloudFbo = m_cloudTexture = m_cloudProgram = 0;
+        }
+    }
 
     m_ok = true;
     return true;
@@ -930,22 +1043,151 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     m_plan.farUsed = false;
     m_plan.farNeedsUpdate = false;
     m_plan.farTrain = false;
+    m_stampNeeded = false;
+    m_cloudArea[3] = 0.0f;
     if (!m_ok)
         return;
-    SunLight::plan(frame, m_shadowSize, m_farTexture ? m_farSize : 0, m_farState, m_plan);
+    SunLight::plan(frame, m_shadowSize, m_farTexture ? m_farSize : 0, m_farState, m_plan,
+                   stamping());
+    // The stamp again when the coarse map under it is drawn again, or the
+    // train moves in it, or comes out of it (its shadow wiped off).
+    m_trainKey = frame.trainKey;
+    if (stamping() && m_plan.farUsed)
+    {
+        m_stampWhole = m_plan.farNeedsUpdate;
+        m_stampNeeded =
+            m_plan.farNeedsUpdate ||
+            (m_plan.farTrain ? (!m_stampHasTrain || m_stampKey != m_trainKey) : m_stampHasTrain);
+        if (m_plan.farTrain)
+            sphereRect(m_plan.coarse.matrix, m_farSize, frame.trainCenter, frame.trainRadius,
+                       m_trainRect);
+    }
+    if (m_bakeClouds && m_cloudProgram)
+        bakeCloudShadows(frame);
+}
+
+void AdvancedLighting::bakeCloudShadows(const LightingFrame &frame)
+{
+    // Round the focus (or the shadow casters' middle), its corner on the
+    // texel grid, so a texel stays on the same ground as the camera moves.
+    float middle[3];
+    for (int i = 0; i < 3; ++i)
+        middle[i] =
+            frame.hasFocus ? frame.focus[i] : 0.5f * (frame.casterMin[i] + frame.casterMax[i]);
+    const float reach = kCloudTexel * static_cast<float>(kCloudMapSize);
+    const float x0 = floorf((middle[0] - reach * 0.5f) / kCloudTexel) * kCloudTexel;
+    const float z0 = floorf((middle[2] - reach * 0.5f) / kCloudTexel) * kCloudTexel;
+
+    GLint previousDraw = 0, previousRead = 0, previousProgram = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDraw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+    glPushAttrib(GL_VIEWPORT_BIT | GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_cloudFbo);
+    glViewport(0, 0, kCloudMapSize, kCloudMapSize);
+    for (GLenum cap : {GL_DEPTH_TEST, GL_BLEND, GL_CULL_FACE, GL_SCISSOR_TEST, GL_STENCIL_TEST,
+                       GL_ALPHA_TEST, GL_CLIP_PLANE0})
+        glDisable(cap);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glUseProgram(m_cloudProgram);
+    glUniform2f(glGetUniformLocation(m_cloudProgram, "uCloudOrigin"), x0, z0);
+    glUniform1f(glGetUniformLocation(m_cloudProgram, "uCloudTexel"), kCloudTexel);
+    glUniform3fv(glGetUniformLocation(m_cloudProgram, "uSunDir"), 1, m_plan.sky.sunDir);
+    glUniform1f(glGetUniformLocation(m_cloudProgram, "uTime"), frame.time);
+    glUniform1f(glGetUniformLocation(m_cloudProgram, "uOvercast"), m_plan.sky.overcast);
+    glBegin(GL_QUADS);
+    glVertex2f(-1.0f, -1.0f);
+    glVertex2f(1.0f, -1.0f);
+    glVertex2f(1.0f, 1.0f);
+    glVertex2f(-1.0f, 1.0f);
+    glEnd();
+    glUseProgram(static_cast<GLuint>(previousProgram));
+    // the frame buffers back before the draw buffer is (GL_COLOR_BUFFER_BIT):
+    // the caller's may not suit this one
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previousDraw));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previousRead));
+    glPopAttrib();
+
+    m_cloudArea[0] = x0;
+    m_cloudArea[1] = z0;
+    m_cloudArea[2] = 1.0f / reach;
+    m_cloudArea[3] = 1.0f;
+}
+
+// The texels of a size x size shadow map (matrix: Cascade::matrix) a sphere
+// can cast its shadow on, with a texel to spare round them: x0, y0, x1, y1.
+void AdvancedLighting::sphereRect(const float matrix[16], int size, const float centre[3],
+                                  float radius, int rect[4])
+{
+    // the light is orthographic: the sphere covers a disc, as wide across
+    // the map as the matrix scales a world unit
+    const float scale =
+        sqrtf(matrix[0] * matrix[0] + matrix[4] * matrix[4] + matrix[8] * matrix[8]);
+    const float extent = (radius * scale) * static_cast<float>(size) + 2.0f;
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        const float c = (matrix[axis] * centre[0] + matrix[4 + axis] * centre[1] +
+                         matrix[8 + axis] * centre[2] + matrix[12 + axis]) *
+                        static_cast<float>(size);
+        const float low = floorf(c - extent);
+        const float high = ceilf(c + extent);
+        rect[axis] = static_cast<int>(fminf(fmaxf(low, 0.0f), static_cast<float>(size)));
+        rect[2 + axis] = static_cast<int>(fminf(fmaxf(high, 0.0f), static_cast<float>(size)));
+    }
+}
+
+void AdvancedLighting::setStampFarTrain(bool on)
+{
+    if (on == m_stampTrain)
+        return;
+    // the coarse map is drawn into another texture now: draw it again
+    m_stampTrain = on;
+    m_farState.valid = false;
+    m_stampHasTrain = false;
 }
 
 void AdvancedLighting::beginShadowPass(int cascade)
 {
     if (!m_ok)
         return;
-    m_cascade = cascade == 1 && m_plan.farUsed ? 1 : 0;
+    m_cascade = cascade >= 1 && m_plan.farUsed ? (cascade == 2 && stamping() ? 2 : 1) : 0;
     m_inShadowPass = true;
-    const bool coarse = m_cascade == 1;
+    const bool coarse = m_cascade >= 1;
 
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_previousFbo);
+    // While stamping: the coarse map without the train goes into its own
+    // texture; the stamp starts from a copy of it.
+    GLuint target = coarse ? m_farFbo : m_shadowFbo;
+    if (m_cascade == 1 && stamping())
+        target = m_farBaseFbo;
+
     glPushAttrib(GL_VIEWPORT_BIT | GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_POLYGON_BIT |
-                 GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+                 GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_SCISSOR_BIT);
+    if (m_cascade == 2)
+    {
+        // Off the copy with the train where it was: the whole map when it
+        // was drawn again this frame, else only round where the train was.
+        // The train is then drawn only round where it is now.
+        glDisable(GL_SCISSOR_TEST);
+        glDepthMask(GL_TRUE);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_farBaseFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_farFbo);
+        if (m_stampWhole)
+            glBlitFramebuffer(0, 0, m_farSize, m_farSize, 0, 0, m_farSize, m_farSize,
+                              GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        else if (m_stampHasTrain)
+        {
+            const int *r = m_stampRect;
+            glCopyImageSubData(m_farBaseTexture, GL_TEXTURE_2D, 0, r[0], r[1], 0, m_farTexture,
+                               GL_TEXTURE_2D, 0, r[0], r[1], 0, r[2] - r[0], r[3] - r[1], 1);
+        }
+        if (m_plan.farTrain)
+        {
+            const int *r = m_trainRect;
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+        }
+    }
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
     glLoadMatrixf(coarse ? m_plan.coarse.projection : m_plan.fine.projection);
@@ -954,10 +1196,11 @@ void AdvancedLighting::beginShadowPass(int cascade)
     glLoadMatrixf(coarse ? m_plan.coarse.view : m_plan.fine.view);
 
     glUseProgram(0);
-    glBindFramebuffer(GL_FRAMEBUFFER, coarse ? m_farFbo : m_shadowFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, target);
     glViewport(0, 0, coarse ? m_farSize : m_shadowSize, coarse ? m_farSize : m_shadowSize);
     glDepthMask(GL_TRUE);
-    glClear(GL_DEPTH_BUFFER_BIT);
+    if (m_cascade != 2)
+        glClear(GL_DEPTH_BUFFER_BIT);
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     glDisable(GL_LIGHTING);
     glDisable(GL_BLEND);
@@ -979,7 +1222,16 @@ void AdvancedLighting::endShadowPass()
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
     glPopAttrib();
-    if (m_cascade == 1)
+    if (m_cascade == 2)
+    {
+        m_stampNeeded = false;
+        m_stampWhole = false;
+        m_stampHasTrain = m_plan.farTrain;
+        m_stampKey = m_trainKey;
+        for (int i = 0; i < 4; ++i)
+            m_stampRect[i] = m_trainRect[i];
+    }
+    else if (m_cascade == 1)
     {
         m_farState.valid = true;
         m_plan.farNeedsUpdate = false;
@@ -1024,6 +1276,8 @@ void AdvancedLighting::setUniforms(const Uniforms &u, const LightingFrame &frame
     glUniform1f(u.daylight, p.daylight);
     glUniform1f(u.night, p.sky.night);
     glUniform1f(u.overcast, p.sky.overcast);
+    glUniform1i(u.cloudMap, kCloudUnit);
+    glUniform4fv(u.cloudArea, 1, m_cloudArea);
     glUniform1f(u.waterLevel, frame.waterLevel);
     const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
     glUniform3fv(u.blockLightColor, 1, crystalLight);
@@ -1089,6 +1343,8 @@ void AdvancedLighting::begin(const LightingFrame &frame)
         glEnable(GL_CLIP_PLANE0);
     }
 
+    glActiveTexture(GL_TEXTURE0 + kCloudUnit);
+    glBindTexture(GL_TEXTURE_2D, m_cloudTexture);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, m_farTexture);
     glActiveTexture(GL_TEXTURE1);
@@ -1106,6 +1362,8 @@ void AdvancedLighting::end()
         glDisable(GL_CLIP_PLANE0);
     m_clipping = false;
     BlockMesh::setCutoutPrograms(0, 0);
+    glActiveTexture(GL_TEXTURE0 + kCloudUnit);
+    glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE1);
