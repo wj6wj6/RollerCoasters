@@ -321,7 +321,9 @@ void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 gdx, out v
 }
 )GLSL";
 
-const char *const kUnderwaterOpticsGlsl = R"GLSL(
+// (in two string literals: MSVC takes one of at most 16380 bytes, C2026)
+const char *const kUnderwaterOpticsGlsl =
+    R"GLSL(
 // Sunlight lost per world unit of depth (red, green, blue). (with half as
 // much in the green and a third in the blue, and the caustics a faint net
 // on flat light sand, the sand a few units down was as light as the beach
@@ -329,8 +331,11 @@ const char *const kUnderwaterOpticsGlsl = R"GLSL(
 // turned it a glowing turquoise. At 0.034, 0.020, 0.015 the water was a
 // quarter darker than that, and in the morning, when the sun's light comes
 // down a longer way, the sea bed was a dull grey cyan, like a cloudy
-// evening.)
-const vec3 kWaterAbsorb = vec3(0.027, 0.013, 0.0095);
+// evening. At 0.027, 0.013, 0.0095 the sand under the water stayed nearly
+// white and pale cyan, a swimming pool's floor again: sea water takes a
+// little of the blue as well as the red, and the green goes furthest, so
+// the sand a few units down is a soft sea green, about as light.)
+const vec3 kWaterAbsorb = vec3(0.036, 0.013, 0.017);
 // Light lost per world unit along the line of sight.
 const vec3 kFogExtinction = vec3(0.0195, 0.0086, 0.0060);
 
@@ -510,7 +515,8 @@ vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
     // some light.)
     return max(mix(vec3(1.0), rgb, strength * 0.8), vec3(0.3));
 }
-
+)GLSL"
+    R"GLSL(
 // Irregular, domain-warped multi-scale volumetric sunbeams: sparse macro
 // bundles leave wide calm gaps, heavily warped medium shafts vary in width
 // and spacing, and transient narrow needles shimmer unpredictably inside,
