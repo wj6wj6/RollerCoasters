@@ -16,6 +16,7 @@
 #include <stdio.h>
 
 #include "AdvancedLighting.h"
+#include "BlockMesh.h"
 #include "MatrixMath.h"
 #include "Headlight.h"
 #include "LandWaterMotion.h"
@@ -85,6 +86,8 @@ void main()
     }
 
     vWorldPos = world.xyz;
+    // the reflection's water plane (begin(): GL_CLIP_PLANE0, in eye space)
+    gl_ClipVertex = eyePos;
     gl_Position = gl_ProjectionMatrix * eyePos;
 }
 )GLSL";
@@ -123,7 +126,6 @@ uniform vec3 uHeadDir;
 uniform vec3 uHeadColor;
 
 uniform int uHdr;              // 1: linear HDR out for the post effects
-uniform float uClipY;          // reflections: nothing below the water
 uniform sampler2D uTexture;    // unit 0; plain white when nothing is bound
 uniform float uTime;
 uniform float uWaterLevel;     // very low when there is no water
@@ -155,6 +157,15 @@ varying float vMaterial;
 // Percentage closer filtering over a per-pixel rotated 12-tap Vogel spiral.
 // Each tap is a hardware 2x2 comparison, and IGN rotation removes stepped PCF
 // bands while slope-scaled normal offset reduces both acne and peter-panning.
+// kSpiral: the taps' directions, cos and sin of i x 2.39996 (the golden
+// angle), turned by the pixel's rotation with one cos and sin a pixel
+// rather than one a tap: the same offsets. (Vulkan's sun.frag still turns
+// each tap itself.)
+const vec2 kSpiral[12] = vec2[12](
+    vec2(1.00000000, 0.00000000), vec2(-0.73736670, 0.67549268), vec2(0.08741929, -0.99617161),
+    vec2(0.60844655, 0.79359486), vec2(-0.98471574, -0.17416923), vec2(0.84374663, -0.53674168),
+    vec2(-0.25958559, 0.96572010), vec2(-0.46092709, -0.88743801), vec2(0.93933016, 0.34301436),
+    vec2(-0.92433446, 0.38158328), vec2(0.42381674, -0.90574796), vec2(0.29931776, 0.95415349));
 float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset, float bias,
                float texel, int taps, out float edge)
 {
@@ -168,13 +179,14 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset
     }
     c.z -= bias;
     float rot = skyIgn(gl_FragCoord.xy) * 6.2831853;
+    vec2 turn = vec2(cos(rot), sin(rot));
     float lit = 0.0;
     for (int i = 0; i < 12; ++i) {
         if (i >= taps)
             break;
-        float a = float(i) * 2.39996 + rot;
+        vec2 d = kSpiral[i];
         float r = sqrt((float(i) + 0.5) / float(taps)) * 1.85;
-        vec2 o = vec2(cos(a), sin(a)) * (r * texel);
+        vec2 o = vec2(d.x * turn.x - d.y * turn.y, d.x * turn.y + d.y * turn.x) * (r * texel);
         lit += shadow2D(map, vec3(c.xy + o, c.z)).r;
     }
     return lit / float(taps);
@@ -245,8 +257,8 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
                               R"GLSL(
 void main()
 {
-    if (vWorldPos.y < uClipY)
-        discard;
+    // (the mirrored picture's water plane clips by gl_ClipVertex: a discard
+    // here would keep the card from testing the depth before the shader)
     vec3 n = normalize(vWorldNormal);
     if (vExtra.x < -0.25 && n.y > 0.5) {
         // the island's water: small ripples running over it catch the sun
@@ -259,8 +271,10 @@ void main()
 )GLSL"
                               R"GLSL(
     vec4 texel = texture2D(uTexture, gl_TexCoord[0].st);
+#ifdef CUTOUT
     if (texel.a < 0.5)
         discard; // cut-out plants
+#endif
     // leaves and plants: their colour's alpha is one step under full
     bool foliage = vColor.a > 0.99 && vColor.a < 0.999;
     vec4 base = vec4(vColor.rgb, foliage ? 1.0 : vColor.a) * texel;
@@ -659,6 +673,26 @@ GLuint compileShader(GLenum type, const char *const *parts, int count)
     return shader;
 }
 
+// One program from the two shaders, or 0 with the reason printed.
+GLuint linkProgram(GLuint vs, GLuint fs)
+{
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked != GL_TRUE)
+    {
+        char log[2048];
+        glGetProgramInfoLog(program, static_cast<GLsizei>(sizeof(log)), nullptr, log);
+        fprintf(stderr, "AdvancedLighting: shader link failed:\n%s\n", log);
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
 } // namespace
 
 AdvancedLighting::AdvancedLighting()
@@ -678,7 +712,8 @@ void AdvancedLighting::invalidate()
     m_ok = false;
     m_active = false;
     m_shadowMapValid = false;
-    m_program = 0;
+    m_programs[kCutout] = m_programs[kOpaque] = 0;
+    m_clipping = false;
     m_shadowFbo = 0;
     m_shadowTexture = 0;
     m_shadowSize = kShadowMapSize;
@@ -746,6 +781,65 @@ static bool makeShadowTarget(int size, unsigned int &texture, unsigned int &fbo)
     return true;
 }
 
+AdvancedLighting::Uniforms AdvancedLighting::locate(unsigned int program)
+{
+    Uniforms u;
+    u.invView = glGetUniformLocation(program, "uInvView");
+    u.lightMatrix = glGetUniformLocation(program, "uLightMatrix");
+    u.shadowMap = glGetUniformLocation(program, "uShadowMap");
+    u.farMatrix = glGetUniformLocation(program, "uFarMatrix");
+    u.farShadowMap = glGetUniformLocation(program, "uFarShadowMap");
+    u.farOn = glGetUniformLocation(program, "uFarOn");
+    u.farTexel = glGetUniformLocation(program, "uFarTexel");
+    u.farNormalOffset = glGetUniformLocation(program, "uFarNormalOffset");
+    u.farDepthBias = glGetUniformLocation(program, "uFarDepthBias");
+    u.shadowsOn = glGetUniformLocation(program, "uShadowsOn");
+    u.shadowTexel = glGetUniformLocation(program, "uShadowTexel");
+    u.normalOffset = glGetUniformLocation(program, "uNormalOffset");
+    u.depthBias = glGetUniformLocation(program, "uDepthBias");
+    u.lightDir = glGetUniformLocation(program, "uLightDir");
+    u.lightColor = glGetUniformLocation(program, "uLightColor");
+    u.skyAmbient = glGetUniformLocation(program, "uSkyAmbient");
+    u.groundAmbient = glGetUniformLocation(program, "uGroundAmbient");
+    u.fogColor = glGetUniformLocation(program, "uFogColor");
+    u.sunDir = glGetUniformLocation(program, "uSunDir");
+    u.sunColor = glGetUniformLocation(program, "uSunColor");
+    u.dusk = glGetUniformLocation(program, "uDusk");
+    u.fogDensity = glGetUniformLocation(program, "uFogDensity");
+    u.headlightOn = glGetUniformLocation(program, "uHeadlightOn");
+    u.headPos = glGetUniformLocation(program, "uHeadPos");
+    u.headDir = glGetUniformLocation(program, "uHeadDir");
+    u.headColor = glGetUniformLocation(program, "uHeadColor");
+    u.hdr = glGetUniformLocation(program, "uHdr");
+    u.time = glGetUniformLocation(program, "uTime");
+    u.view = glGetUniformLocation(program, "uView");
+    u.texture = glGetUniformLocation(program, "uTexture");
+    u.waterLevel = glGetUniformLocation(program, "uWaterLevel");
+    u.blockLightColor = glGetUniformLocation(program, "uBlockLightColor");
+    u.wetness = glGetUniformLocation(program, "uWetness");
+    u.translucent = glGetUniformLocation(program, "uTranslucent");
+    u.daylight = glGetUniformLocation(program, "uDaylight");
+    u.materialsOn = glGetUniformLocation(program, "uMaterialsOn");
+    u.matReflect = glGetUniformLocation(program, "uMatReflect");
+    u.matA = glGetUniformLocation(program, "uMatA");
+    u.matB = glGetUniformLocation(program, "uMatB");
+    u.zenith = glGetUniformLocation(program, "uZenith");
+    u.horizon = glGetUniformLocation(program, "uHorizon");
+    u.night = glGetUniformLocation(program, "uNight");
+    u.overcast = glGetUniformLocation(program, "uOvercast");
+    return u;
+}
+
+void AdvancedLighting::deletePrograms()
+{
+    for (unsigned int &program : m_programs)
+        if (program)
+        {
+            glDeleteProgram(program);
+            program = 0;
+        }
+}
+
 bool AdvancedLighting::init()
 {
     if (m_triedInit)
@@ -763,82 +857,30 @@ bool AdvancedLighting::init()
     char materialCount[48];
     snprintf(materialCount, sizeof(materialCount), "#define MATERIAL_COUNT %d\n",
              static_cast<int>(Materials::Count));
-    const char *fragmentParts[9] = {"#version 120\n",      materialCount,   kOceanWavesGlsl,
-                                    kUnderwaterOpticsGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
-                                    kMaterialLightingGlsl, kHeadlightGlsl,  kFragmentShader};
-    GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 9);
-    if (!vs || !fs)
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
+    // the same fragment shader twice, with and without the cut-out
+    for (int k : {kCutout, kOpaque})
     {
-        if (vs)
-            glDeleteShader(vs);
+        const char *fragmentParts[10] = {
+            "#version 120\n",      k == kCutout ? "#define CUTOUT\n" : "",
+            materialCount,         kOceanWavesGlsl,
+            kUnderwaterOpticsGlsl, kSkyHorizonGlsl,
+            kMaterialOpticsGlsl,   kMaterialLightingGlsl,
+            kHeadlightGlsl,        kFragmentShader};
+        const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 10);
+        m_programs[k] = vs && fs ? linkProgram(vs, fs) : 0;
         if (fs)
             glDeleteShader(fs);
-        return false;
+        if (m_programs[k])
+            m_uniforms[k] = locate(m_programs[k]);
     }
-
-    m_program = glCreateProgram();
-    glAttachShader(m_program, vs);
-    glAttachShader(m_program, fs);
-    glLinkProgram(m_program);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint linked = GL_FALSE;
-    glGetProgramiv(m_program, GL_LINK_STATUS, &linked);
-    if (linked != GL_TRUE)
+    if (vs)
+        glDeleteShader(vs);
+    if (!m_programs[kCutout] || !m_programs[kOpaque])
     {
-        char log[2048];
-        glGetProgramInfoLog(m_program, static_cast<GLsizei>(sizeof(log)), nullptr, log);
-        fprintf(stderr, "AdvancedLighting: shader link failed:\n%s\n", log);
-        glDeleteProgram(m_program);
-        m_program = 0;
+        deletePrograms();
         return false;
     }
-
-    m_locInvView = glGetUniformLocation(m_program, "uInvView");
-    m_locLightMatrix = glGetUniformLocation(m_program, "uLightMatrix");
-    m_locShadowMap = glGetUniformLocation(m_program, "uShadowMap");
-    m_locFarMatrix = glGetUniformLocation(m_program, "uFarMatrix");
-    m_locFarShadowMap = glGetUniformLocation(m_program, "uFarShadowMap");
-    m_locFarOn = glGetUniformLocation(m_program, "uFarOn");
-    m_locFarTexel = glGetUniformLocation(m_program, "uFarTexel");
-    m_locFarNormalOffset = glGetUniformLocation(m_program, "uFarNormalOffset");
-    m_locFarDepthBias = glGetUniformLocation(m_program, "uFarDepthBias");
-    m_locShadowsOn = glGetUniformLocation(m_program, "uShadowsOn");
-    m_locShadowTexel = glGetUniformLocation(m_program, "uShadowTexel");
-    m_locNormalOffset = glGetUniformLocation(m_program, "uNormalOffset");
-    m_locDepthBias = glGetUniformLocation(m_program, "uDepthBias");
-    m_locLightDir = glGetUniformLocation(m_program, "uLightDir");
-    m_locLightColor = glGetUniformLocation(m_program, "uLightColor");
-    m_locSkyAmbient = glGetUniformLocation(m_program, "uSkyAmbient");
-    m_locGroundAmbient = glGetUniformLocation(m_program, "uGroundAmbient");
-    m_locFogColor = glGetUniformLocation(m_program, "uFogColor");
-    m_locSunDir = glGetUniformLocation(m_program, "uSunDir");
-    m_locSunColor = glGetUniformLocation(m_program, "uSunColor");
-    m_locDusk = glGetUniformLocation(m_program, "uDusk");
-    m_locFogDensity = glGetUniformLocation(m_program, "uFogDensity");
-    m_locHeadlightOn = glGetUniformLocation(m_program, "uHeadlightOn");
-    m_locHeadPos = glGetUniformLocation(m_program, "uHeadPos");
-    m_locHeadDir = glGetUniformLocation(m_program, "uHeadDir");
-    m_locHeadColor = glGetUniformLocation(m_program, "uHeadColor");
-    m_locHdr = glGetUniformLocation(m_program, "uHdr");
-    m_locClipY = glGetUniformLocation(m_program, "uClipY");
-    m_locTime = glGetUniformLocation(m_program, "uTime");
-    m_locView = glGetUniformLocation(m_program, "uView");
-    m_locTexture = glGetUniformLocation(m_program, "uTexture");
-    m_locWaterLevel = glGetUniformLocation(m_program, "uWaterLevel");
-    m_locBlockLightColor = glGetUniformLocation(m_program, "uBlockLightColor");
-    m_locWetness = glGetUniformLocation(m_program, "uWetness");
-    m_locTranslucent = glGetUniformLocation(m_program, "uTranslucent");
-    m_locDaylight = glGetUniformLocation(m_program, "uDaylight");
-    m_locMaterialsOn = glGetUniformLocation(m_program, "uMaterialsOn");
-    m_locMatReflect = glGetUniformLocation(m_program, "uMatReflect");
-    m_locMatA = glGetUniformLocation(m_program, "uMatA");
-    m_locMatB = glGetUniformLocation(m_program, "uMatB");
-    m_locZenith = glGetUniformLocation(m_program, "uZenith");
-    m_locHorizon = glGetUniformLocation(m_program, "uHorizon");
-    m_locNight = glGetUniformLocation(m_program, "uNight");
-    m_locOvercast = glGetUniformLocation(m_program, "uOvercast");
 
     // Textured drawing code (glBindTexture on unit 0) keeps working through the
     // shader. Untextured code leaves the default texture object 0 bound, so
@@ -857,8 +899,7 @@ bool AdvancedLighting::init()
     if (!makeShadowTarget(m_shadowSize, m_shadowTexture, m_shadowFbo))
     {
         releaseFramebuffer();
-        glDeleteProgram(m_program);
-        m_program = 0;
+        deletePrograms();
         return false;
     }
     if (!makeShadowTarget(m_farSize, m_farTexture, m_farFbo))
@@ -938,6 +979,74 @@ void AdvancedLighting::endShadowPass()
         m_shadowMapValid = true;
 }
 
+void AdvancedLighting::setUniforms(const Uniforms &u, const LightingFrame &frame,
+                                   const float view[16], const float invView[16])
+{
+    const SunLight::Plan &p = m_plan;
+    glUniformMatrix4fv(u.invView, 1, GL_FALSE, invView);
+    glUniformMatrix4fv(u.lightMatrix, 1, GL_FALSE, p.fine.matrix);
+    glUniform1i(u.shadowMap, 1);
+    glUniform1i(u.shadowsOn, (frame.shadows && m_shadowMapValid) ? 1 : 0);
+    glUniform1f(u.shadowTexel, p.fine.texel);
+    glUniform1f(u.normalOffset, p.fine.normalOffset);
+    glUniform1f(u.depthBias, p.fine.depthBias);
+    glUniformMatrix4fv(u.farMatrix, 1, GL_FALSE, p.coarse.matrix);
+    glUniform1i(u.farShadowMap, 2);
+    glUniform1i(u.farOn, (frame.shadows && farShadowValid()) ? 1 : 0);
+    glUniform1f(u.farTexel, p.coarse.texel);
+    glUniform1f(u.farNormalOffset, p.coarse.normalOffset);
+    glUniform1f(u.farDepthBias, p.coarse.depthBias);
+    glUniform3fv(u.lightDir, 1, p.sky.lightDir);
+    glUniform3fv(u.lightColor, 1, p.sky.lightColor);
+    glUniformMatrix4fv(u.view, 1, GL_FALSE, view);
+    glUniform1i(u.hdr, frame.hdr ? 1 : 0);
+    glUniform1f(u.time, frame.time);
+    glUniform1i(u.texture, 0);
+    glUniform3fv(u.skyAmbient, 1, p.skyAmbient);
+    glUniform3fv(u.groundAmbient, 1, p.groundAmbient);
+    glUniform3fv(u.fogColor, 1, p.fogColor);
+    glUniform3fv(u.sunDir, 1, p.sky.sunDir);
+    glUniform3fv(u.sunColor, 1, p.sunColor);
+    glUniform1f(u.dusk, p.sky.dusk);
+    glUniform1f(u.fogDensity, SunLight::fogDensity(frame));
+    glUniform1f(u.wetness,
+                frame.wetness < 0.0f ? 0.0f : (frame.wetness > 1.0f ? 1.0f : frame.wetness));
+    glUniform1i(u.translucent, 0);
+    glUniform1f(u.daylight, p.daylight);
+    glUniform1f(u.night, p.sky.night);
+    glUniform1f(u.overcast, p.sky.overcast);
+    glUniform1f(u.waterLevel, frame.waterLevel);
+    const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
+    glUniform3fv(u.blockLightColor, 1, crystalLight);
+
+    // Special materials: their numbers, and how their reflections are drawn
+    // (the post pass traces them only in the pass that says so).
+    const bool materials = frame.materials != nullptr;
+    glUniform1i(u.materialsOn, materials ? 1 : 0);
+    if (materials)
+    {
+        float a[Materials::Count * 4];
+        float b[Materials::Count * 4];
+        frame.materials->uniforms(a, b);
+        glUniform4fv(u.matA, Materials::Count, a);
+        glUniform4fv(u.matB, Materials::Count, b);
+        int reflect = frame.materialReflections;
+        if (reflect == static_cast<int>(Materials::Reflections::Screen) && !frame.materialsInPost)
+            reflect = static_cast<int>(Materials::Reflections::Sky);
+        glUniform1i(u.matReflect, reflect);
+        glUniform3fv(u.zenith, 1, p.sky.zenith);
+        glUniform3fv(u.horizon, 1, p.sky.horizon);
+    }
+
+    glUniform1i(u.headlightOn, p.headlightOn ? 1 : 0);
+    if (p.headlightOn)
+    {
+        glUniform3fv(u.headPos, 1, p.headPos);
+        glUniform3fv(u.headDir, 1, p.headDir);
+        glUniform3fv(u.headColor, 1, p.headColor);
+    }
+}
+
 void AdvancedLighting::begin(const LightingFrame &frame)
 {
     if (!m_ok)
@@ -949,71 +1058,26 @@ void AdvancedLighting::begin(const LightingFrame &frame)
     if (!invert(view, invView))
         identity(invView);
 
-    const SunLight::Plan &p = m_plan;
-    glUseProgram(m_program);
-    glUniformMatrix4fv(m_locInvView, 1, GL_FALSE, invView);
-    glUniformMatrix4fv(m_locLightMatrix, 1, GL_FALSE, p.fine.matrix);
-    glUniform1i(m_locShadowMap, 1);
-    glUniform1i(m_locShadowsOn, (frame.shadows && m_shadowMapValid) ? 1 : 0);
-    glUniform1f(m_locShadowTexel, p.fine.texel);
-    glUniform1f(m_locNormalOffset, p.fine.normalOffset);
-    glUniform1f(m_locDepthBias, p.fine.depthBias);
-    glUniformMatrix4fv(m_locFarMatrix, 1, GL_FALSE, p.coarse.matrix);
-    glUniform1i(m_locFarShadowMap, 2);
-    glUniform1i(m_locFarOn, (frame.shadows && farShadowValid()) ? 1 : 0);
-    glUniform1f(m_locFarTexel, p.coarse.texel);
-    glUniform1f(m_locFarNormalOffset, p.coarse.normalOffset);
-    glUniform1f(m_locFarDepthBias, p.coarse.depthBias);
-    glUniform3fv(m_locLightDir, 1, p.sky.lightDir);
-    glUniform3fv(m_locLightColor, 1, p.sky.lightColor);
-    glUniformMatrix4fv(m_locView, 1, GL_FALSE, view);
-    glUniform1i(m_locHdr, frame.hdr ? 1 : 0);
-    glUniform1f(m_locClipY, frame.clipBelowY);
-    glUniform1f(m_locTime, frame.time);
-    glUniform1i(m_locTexture, 0);
-    glUniform3fv(m_locSkyAmbient, 1, p.skyAmbient);
-    glUniform3fv(m_locGroundAmbient, 1, p.groundAmbient);
-    glUniform3fv(m_locFogColor, 1, p.fogColor);
-    glUniform3fv(m_locSunDir, 1, p.sky.sunDir);
-    glUniform3fv(m_locSunColor, 1, p.sunColor);
-    glUniform1f(m_locDusk, p.sky.dusk);
-    glUniform1f(m_locFogDensity, SunLight::fogDensity(frame));
-    glUniform1f(m_locWetness,
-                frame.wetness < 0.0f ? 0.0f : (frame.wetness > 1.0f ? 1.0f : frame.wetness));
-    glUniform1i(m_locTranslucent, 0);
-    glUniform1f(m_locDaylight, p.daylight);
-    glUniform1f(m_locNight, p.sky.night);
-    glUniform1f(m_locOvercast, p.sky.overcast);
-    glUniform1f(m_locWaterLevel, frame.waterLevel);
-    const float crystalLight[3] = {0.12f, 0.55f, 0.75f};
-    glUniform3fv(m_locBlockLightColor, 1, crystalLight);
-
-    // Special materials: their numbers, and how their reflections are drawn
-    // (the post pass traces them only in the pass that says so).
-    const bool materials = frame.materials != nullptr;
-    glUniform1i(m_locMaterialsOn, materials ? 1 : 0);
-    if (materials)
+    // both programs alike; the one with the cut-out stays bound, as anything
+    // drawn through the shader may need it (BlockMesh switches per texture)
+    for (int k : {kOpaque, kCutout})
     {
-        float a[Materials::Count * 4];
-        float b[Materials::Count * 4];
-        frame.materials->uniforms(a, b);
-        glUniform4fv(m_locMatA, Materials::Count, a);
-        glUniform4fv(m_locMatB, Materials::Count, b);
-        int reflect = frame.materialReflections;
-        if (reflect == static_cast<int>(Materials::Reflections::Screen) && !frame.materialsInPost)
-            reflect = static_cast<int>(Materials::Reflections::Sky);
-        glUniform1i(m_locMatReflect, reflect);
-        glUniform3fv(m_locZenith, 1, p.sky.zenith);
-        glUniform3fv(m_locHorizon, 1, p.sky.horizon);
+        glUseProgram(m_programs[k]);
+        setUniforms(m_uniforms[k], frame, view, invView);
     }
+    m_headOn = m_plan.headlightOn;
+    BlockMesh::setCutoutPrograms(m_programs[kCutout], m_programs[kOpaque]);
 
-    m_headOn = p.headlightOn;
-    glUniform1i(m_locHeadlightOn, p.headlightOn ? 1 : 0);
-    if (p.headlightOn)
+    // The mirrored picture leaves out what is below the water: the plane
+    // y = clipBelowY in world space, which glClipPlane() takes through the
+    // modelview matrix of now (the camera's), into eye space, where the
+    // vertex shader's gl_ClipVertex is.
+    m_clipping = frame.clipBelowY > -1.0e8f;
+    if (m_clipping)
     {
-        glUniform3fv(m_locHeadPos, 1, p.headPos);
-        glUniform3fv(m_locHeadDir, 1, p.headDir);
-        glUniform3fv(m_locHeadColor, 1, p.headColor);
+        const GLdouble plane[4] = {0.0, 1.0, 0.0, -static_cast<GLdouble>(frame.clipBelowY)};
+        glClipPlane(GL_CLIP_PLANE0, plane);
+        glEnable(GL_CLIP_PLANE0);
     }
 
     glActiveTexture(GL_TEXTURE2);
@@ -1029,6 +1093,10 @@ void AdvancedLighting::end()
 {
     if (!m_active)
         return;
+    if (m_clipping)
+        glDisable(GL_CLIP_PLANE0);
+    m_clipping = false;
+    BlockMesh::setCutoutPrograms(0, 0);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE1);
@@ -1040,6 +1108,12 @@ void AdvancedLighting::end()
 
 void AdvancedLighting::setTranslucent(bool translucent)
 {
-    if (m_active)
-        glUniform1i(m_locTranslucent, translucent ? 1 : 0);
+    if (!m_active)
+        return;
+    // in both programs; the one with the cut-out bound again after
+    for (int k : {kOpaque, kCutout})
+    {
+        glUseProgram(m_programs[k]);
+        glUniform1i(m_uniforms[k].translucent, translucent ? 1 : 0);
+    }
 }

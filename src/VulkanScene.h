@@ -81,6 +81,9 @@ class VulkanScene
         const CTrack *track = nullptr;
         bool showRide = true;
         const std::vector<TrainModel::Part> *train = nullptr; // none: the track without it
+        // Step 10g: the control points (ControlPointShape::parts) while Edit
+        // shows them; none: hidden.
+        const std::vector<TrainModel::Part> *points = nullptr;
         bool trestles = true; // the track on its trestles (the scenery only)
         // The sun's frame as TrainView fills it for OpenGL (fillLightingFrame:
         // the casters' box, the train, the weather, the materials, Top's
