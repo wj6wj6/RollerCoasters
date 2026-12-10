@@ -744,8 +744,11 @@ void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 gdx, out v
 // turned it a glowing turquoise. At 0.034, 0.020, 0.015 the water was a
 // quarter darker than that, and in the morning, when the sun's light comes
 // down a longer way, the sea bed was a dull grey cyan, like a cloudy
-// evening.)
-const vec3 kWaterAbsorb = vec3(0.027, 0.013, 0.0095);
+// evening. At 0.027, 0.013, 0.0095 the sand under the water stayed nearly
+// white and pale cyan, a swimming pool's floor again: sea water takes a
+// little of the blue as well as the red, and the green goes furthest, so
+// the sand a few units down is a soft sea green, about as light.)
+const vec3 kWaterAbsorb = vec3(0.036, 0.013, 0.017);
 // Light lost per world unit along the line of sight.
 const vec3 kFogExtinction = vec3(0.0195, 0.0086, 0.0060);
 
@@ -1371,7 +1374,7 @@ void main()
         light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
         // the moon's light hardly reaches the sea bed: dark at night
         light *= mix(1.0, mix(0.22, 1.0, daylight), submerge);
-        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.74, 1.12, 1.38);
+        vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.80, 1.12, 1.18);
         // (at night the sky's faint light fades fast with depth)
         tint *= mix(1.0, exp(-depth * 0.12) * 0.45, night);
         // with the sun low the light under water is warmer and fuller (the
@@ -1386,7 +1389,7 @@ void main()
         // on the faces turned to the sun, as much as the sky above reaches
         // (scattered light: no caustics in it)
         waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.62, 0.92, 1.25) * submerge * daylight * extra.w * 0.45;
+                    vec3(0.66, 0.96, 1.08) * submerge * daylight * extra.w * 0.45;
         // and a faint blue glow reaches into the tunnels under the sea bed
         skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
         // (all of the light under water comes from above)
