@@ -3485,6 +3485,10 @@ void OceanWorld::Build::run()
     solid.resize(g.block.size());
     for (size_t i = 0; i < g.block.size(); ++i)
         solid[i] = g.block[i] != AIR ? 1 : 0;
+    // The reef's fish paths too, here behind the loading screen: worked out
+    // on the first frame that drew the sea life they held it up a moment
+    // (about 0.15 s on Windows) just after the loading screen went.
+    theReef();
     permille = 1000;
     done = true;
 }
