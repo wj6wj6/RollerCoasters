@@ -1371,7 +1371,12 @@ void main()
             caustic = mix(caustic, causticsRgb(worldPosition, l, waterLevel, seconds, soften),
                           causticWeight);
         }
-        light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) * caustic;
+        // by day more of the sea bed's light comes straight from the sun and
+        // less from the sky's scattered blue, and the caustics' cells are
+        // darker and their bands brighter
+        float sunShare = submerge * daylight;
+        light *= mix(vec3(1.0), sunThroughWater(depth, l), submerge) *
+                 pow(caustic, vec3(mix(1.0, 1.3, sunShare))) * mix(1.0, 1.35, sunShare);
         // the moon's light hardly reaches the sea bed: dark at night
         light *= mix(1.0, mix(0.22, 1.0, daylight), submerge);
         vec3 tint = exp(-kWaterAbsorb * depth * 0.75) * vec3(0.80, 1.12, 1.18);
@@ -1384,7 +1389,7 @@ void main()
         tint *= mix(vec3(1.0), vec3(1.45, 1.3, 1.2), lowSun);
         light *= mix(vec3(1.0), mix(mix(vec3(1.0), vec3(1.08), daylight), vec3(1.32, 1.18, 1.12), lowSun),
                      submerge);
-        skyAmbient *= mix(vec3(1.0), tint, submerge);
+        skyAmbient *= mix(vec3(1.0), tint, submerge) * mix(1.0, 0.6, sunShare);
         // the water scatters some sunlight into the shadows: soft and blue,
         // on the faces turned to the sun, as much as the sky above reaches
         // (scattered light: no caustics in it)
