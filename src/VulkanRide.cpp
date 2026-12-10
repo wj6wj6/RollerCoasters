@@ -8,6 +8,7 @@
 *************************************************************************/
 #include "VulkanRide.h"
 
+#include "ControlPointShape.h"
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
@@ -326,9 +327,11 @@ bool VulkanRide::makeShadowPipeline(std::string &error)
 //========================================================================
 bool VulkanRide::makeTrain(std::string &error)
 {
-    const std::vector<TrainModel::Vertex> &vertices = TrainModel::vertices();
-    if (vertices.empty())
-        return true;
+    // the train's shapes, then the control point's (step 10g) after them
+    std::vector<TrainModel::Vertex> vertices = TrainModel::vertices();
+    m_pointsFirst = static_cast<int>(vertices.size());
+    const std::vector<TrainModel::Vertex> &point = ControlPointShape::vertices();
+    vertices.insert(vertices.end(), point.begin(), point.end());
     // Quads to triangles, the terrain's way: the same numbers for every
     // part, each draw adding its own first vertex (vertexOffset).
     std::vector<uint32_t> indices;
@@ -394,6 +397,11 @@ void VulkanRide::setTrain(const std::vector<TrainModel::Part> &parts)
     m_parts = parts;
 }
 
+void VulkanRide::setPoints(const std::vector<TrainModel::Part> &points)
+{
+    m_points = points;
+}
+
 void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &lights)
 {
     m_next = frameData(glViewProjection, lights);
@@ -413,7 +421,7 @@ void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
         std::string error;
         makePipeline(format, error); // none: nothing drawn until the format changes again
     }
-    if (m_pipeline == VK_NULL_HANDLE || (!hasTrack() && m_parts.empty()))
+    if (m_pipeline == VK_NULL_HANDLE || (!drawsTrack() && m_parts.empty() && m_points.empty()))
         return;
     // Lighting: Sun (step 7) or the fixed lights
     const bool sunLit = m_sun && m_sun->on() && m_sunPipeline != VK_NULL_HANDLE;
@@ -433,7 +441,8 @@ int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea
         m_drawCalls = 0; // the frame's first picture (no reflection under the water)
         m_materialDraws = 0;
     }
-    if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE || (!hasTrack() && m_parts.empty()))
+    if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE ||
+        (!drawsTrack() && m_parts.empty() && m_points.empty()))
         return 0;
     if (pass.colorFormat != m_hdrFormat)
     {
@@ -481,7 +490,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     // The track: already in world coordinates, white, two draws (the
     // sleepers' wood, then the iron: polished steel, step 10c), as
     // TrackRenderer::draw.
-    if (hasTrack())
+    if (drawsTrack())
     {
         PartConstants still{};
         for (int k = 0; k < 16; ++k)
@@ -502,40 +511,45 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
 
     // The train: each part its own matrix and colour, pushed just before
     // its draw (vkCmdPushConstants records them into the command buffer,
-    // so the next part's do not change this one's).
-    if (!m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
+    // so the next part's do not change this one's). Then the control
+    // points the same way, their shape after the train's in its buffer.
+    if ((!m_parts.empty() || !m_points.empty()) && m_trainVertices != VK_NULL_HANDLE)
     {
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
         int bound = -2;
-        for (const TrainModel::Part &part : m_parts)
-        {
-            if (part.first < 0 || part.count < 4 || part.first > m_longestPart - part.count)
-                continue;
-            const int picture = part.picture < 0 ? kWhite : kTrainPictures + part.picture;
-            if (picture >= static_cast<int>(m_textures.size()))
-                continue;
-            if (picture != bound)
+        for (int list = 0; list < 2; ++list)
+            for (const TrainModel::Part &listed : list == 0 ? m_parts : m_points)
             {
-                texture(picture);
-                bound = picture;
+                TrainModel::Part part = listed;
+                if (list == 1)
+                    part.first += m_pointsFirst;
+                if (part.first < 0 || part.count < 4 || part.first > m_longestPart - part.count)
+                    continue;
+                const int picture = part.picture < 0 ? kWhite : kTrainPictures + part.picture;
+                if (picture >= static_cast<int>(m_textures.size()))
+                    continue;
+                if (picture != bound)
+                {
+                    texture(picture);
+                    bound = picture;
+                }
+                PartConstants constants{};
+                std::memcpy(constants.model, part.model, sizeof(constants.model));
+                for (int k = 0; k < 3; ++k)
+                    constants.colour[k] = part.colour[k] / 255.0f;
+                constants.colour[3] = 1.0f;
+                constants.options[0] = part.cutout ? 1.0f : 0.0f;
+                constants.options[1] = part.glow; // the sun's shader lets it shine
+                constants.options[2] = part.warm; // ... and lights it a little in the dark
+                constants.options[3] = Materials::tag(static_cast<Materials::Id>(part.material));
+                vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
+                vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0,
+                                 part.first, 0);
+                ++m_drawCalls;
+                if (part.material != Materials::Plain)
+                    ++m_materialDraws;
             }
-            PartConstants constants{};
-            std::memcpy(constants.model, part.model, sizeof(constants.model));
-            for (int k = 0; k < 3; ++k)
-                constants.colour[k] = part.colour[k] / 255.0f;
-            constants.colour[3] = 1.0f;
-            constants.options[0] = part.cutout ? 1.0f : 0.0f;
-            constants.options[1] = part.glow; // the sun's shader lets it shine
-            constants.options[2] = part.warm; // ... and lights it a little in the dark
-            constants.options[3] = Materials::tag(static_cast<Materials::Id>(part.material));
-            vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
-            vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0, part.first,
-                             0);
-            ++m_drawCalls;
-            if (part.material != Materials::Plain)
-                ++m_materialDraws;
-        }
     }
 }
 
@@ -553,7 +567,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     const VkDeviceSize offset = 0;
     int draws = 0;
     PartConstants constants{};
-    if (hasTrack())
+    if (drawsTrack())
     {
         std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
         vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
@@ -614,6 +628,9 @@ void VulkanRide::stop()
         destroyImage(m_device, texture.image);
     m_textures.clear();
     m_parts.clear();
+    m_points.clear();
+    m_pointsFirst = 0;
+    m_trackShown = true;
     m_longestPart = 0;
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
     m_layout = VK_NULL_HANDLE;

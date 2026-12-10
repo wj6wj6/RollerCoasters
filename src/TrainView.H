@@ -189,7 +189,10 @@ class TrainView final : public Viewport
     bool editKey(const InputEvent &e); // a KeyDown with no edit in progress
     // ends a move, tilt or point placing in progress, keeping what was done
     void finishEdits();
-    void drawEditOverlay();
+    // the handles, the samples, the place marker and Fly's crosshair into
+    // m_editOverlay (EditOverlay.h), the status line into m_statusText
+    void layOutEditOverlay();
+    void finishGlFrame(); // after OpenGL's scene: back to the window, then the above
 
     // Adding a point (hotbar slot 7, Shift + D, Alt + D in Fly): the mouse shows
     // where on the track the new point would go, a left click puts it there
@@ -286,10 +289,9 @@ class TrainView final : public Viewport
     // Where the train is now (the track centre without a train).
     Pnt3f trainPosition() const;
 
-    // Orientation aids for the observer camera: ground out to the horizon, and
-    // an overlay with a centre crosshair.
+    // Orientation aid for the observer camera: ground out to the horizon (its
+    // crosshair is in layOutEditOverlay()).
     void drawFlyHorizon();
-    void drawFlyOverlay();
 
     // While the island and the sea floor are built (at start, and when
     // Scenery is switched): false, after drawing a loading screen with how
@@ -305,10 +307,12 @@ class TrainView final : public Viewport
     std::vector<float> m_vulkanTrackKey;
     uint64_t m_vulkanWorld = 0; // VulkanGame::worldGeneration() the track was given to
     std::vector<TrainModel::Part> m_vulkanTrain;
+    std::vector<TrainModel::Part> m_vulkanPoints; // the control points (step 10g)
     static void redrawSoon(void *view);
-    unsigned int m_loadingTexture = 0; // the dirt behind the loading screen
-    ui::Gui m_gui;                     // the block-game style interface (Ui/Gui.h)
-    ui::GuiRenderer m_guiRenderer;     // ... and its atlas in this GL context
+    unsigned int m_loadingTexture = 0;     // the dirt behind the loading screen
+    ui::Gui m_gui;                         // the block-game style interface (Ui/Gui.h)
+    std::vector<ui::Vertex> m_editOverlay; // the editing aids, under it (layOutEditOverlay)
+    ui::GuiRenderer m_guiRenderer;         // ... and its atlas in this GL context
     // What the view is doing, in a line the interface shows above the hotbar
     // (the camera, the selected point, the edit in progress).
     std::string m_statusText;
