@@ -33,7 +33,10 @@
 #include "ChaseRig.h"
 #include "TrainModel.h"
 #include "EditKeys.h"
+#include "PixelArt.h"
 #include "TrackInsert.h"
+#include "ControlPointShape.h"
+#include "EditOverlay.h"
 #include "Utilities/Platform.H"
 
 #define GLFW_INCLUDE_NONE
@@ -685,9 +688,9 @@ int TrainView::handleInput(const InputEvent &e)
 bool TrainView::canEdit() const
 {
     // the control points are shown with Edit on, and hidden while riding the
-    // train; Vulkan does not draw them yet (step 10g)
+    // train (with either renderer: step 10g)
     return tw->settings.edit && tw->settings.camera != CameraView::Train &&
-           tw->settings.camera != CameraView::Chase && !tw->vulkan;
+           tw->settings.camera != CameraView::Chase;
 }
 
 bool TrainView::hasSelection() const
@@ -1285,17 +1288,16 @@ bool TrainView::editKey(const InputEvent &e)
     }
 }
 
-// Draws the handles on the selected point and updates the status line,
-// reusing the camera matrices that drawFrame() already set up.
-void TrainView::drawEditOverlay()
+// Lays out the handles on the selected point and the other editing aids
+// (into m_editOverlay, which the interface draws: EditOverlay.h) and updates
+// the status line, with the camera this frame was drawn with. No OpenGL, so
+// both renderers call it (step 10g).
+void TrainView::layOutEditOverlay()
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glUseProgram(0);
-    glViewport(0, 0, w(), h());
-    glMatrixMode(GL_PROJECTION);
-    glLoadMatrixd(m_editCamera.projection);
-    glMatrixMode(GL_MODELVIEW);
-    glLoadMatrixd(m_editCamera.view);
+    m_editOverlay.clear();
+    if (!m_editCameraValid)
+        return;
+    EditOverlay::Painter painter(m_editCamera, m_editOverlay);
 
     const bool selected = canEdit() && hasSelection();
     if (selected)
@@ -1304,13 +1306,14 @@ void TrainView::drawEditOverlay()
         const float position[3] = {point.pos.x, point.pos.y, point.pos.z};
         m_gizmoSize = TransformGizmo::worldSize(m_editCamera, position, 90.0f);
         const bool modal = m_editMode == EDIT_GRAB || m_editMode == EDIT_ROTATE;
-        TransformGizmo::draw(position, m_gizmoSize,
+        TransformGizmo::draw(painter, position, m_gizmoSize,
                              m_editMode == EDIT_IDLE ? m_hoverHandle : m_editHandle, modal);
     }
 
     // Track > Samples: where the rails were subdivided, over everything
     if (tw->settings.showSamples && m_pTrack->points.size() >= 4)
-        m_trackRenderer.drawSamples();
+        m_trackRenderer.paintSamples(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
+                                     tw->settings.adaptiveTrack, painter);
 
     // adding a point: a marker where it would go, drawn over everything
     const bool placing = m_placing && canEdit();
@@ -1324,67 +1327,61 @@ void TrainView::drawEditOverlay()
     {
         const Pnt3f &p = m_pTrack->points[static_cast<size_t>(aimed)].pos;
         const float e = 2.6f; // a little larger than the point's cube
-        glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LINE_BIT);
-        glDisable(GL_LIGHTING);
-        glDisable(GL_TEXTURE_2D);
-        glDisable(GL_DEPTH_TEST);
-        glLineWidth(2.0f);
-        glColor3f(1.0f, 1.0f, 1.0f);
+        const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f);
+        const auto corner = [&](int x, int y, int z, float out[3]) {
+            out[0] = p.x + static_cast<float>(x) * e;
+            out[1] = p.y + static_cast<float>(y) * e;
+            out[2] = p.z + static_cast<float>(z) * e;
+        };
+        // the top and bottom squares, then the four upright edges
+        const int round[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        float from[3], to[3];
         for (int y = -1; y <= 1; y += 2)
-        {
-            glBegin(GL_LINE_LOOP);
-            glVertex3f(p.x - e, p.y + y * e, p.z - e);
-            glVertex3f(p.x + e, p.y + y * e, p.z - e);
-            glVertex3f(p.x + e, p.y + y * e, p.z + e);
-            glVertex3f(p.x - e, p.y + y * e, p.z + e);
-            glEnd();
-        }
-        glBegin(GL_LINES);
-        for (int x = -1; x <= 1; x += 2)
-            for (int z = -1; z <= 1; z += 2)
+            for (int i = 0; i < 4; ++i)
             {
-                glVertex3f(p.x + x * e, p.y - e, p.z + z * e);
-                glVertex3f(p.x + x * e, p.y + e, p.z + z * e);
+                corner(round[i][0], y, round[i][1], from);
+                corner(round[(i + 1) % 4][0], y, round[(i + 1) % 4][1], to);
+                painter.line(from, to, 2.0f, white);
             }
-        glEnd();
-        glPopAttrib();
+        for (const int *c : round)
+        {
+            corner(c[0], -1, c[1], from);
+            corner(c[0], 1, c[1], to);
+            painter.line(from, to, 2.0f, white);
+        }
     }
     if ((placing && m_placeHit) || building)
     {
-        glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_POINT_BIT | GL_LINE_BIT);
-        glDisable(GL_LIGHTING);
-        glDisable(GL_TEXTURE_2D);
-        glDisable(GL_DEPTH_TEST);
         // In Fly the dot is off the track: a line shows where it joins the
         // track, and a nearer dot is drawn bigger, to judge the distance.
+        const ui::Color yellow = EditOverlay::colour(1.0f, 0.85f, 0.1f);
+        const float spot[3] = {m_placeSpot.x, m_placeSpot.y, m_placeSpot.z};
         float dotSize = 10.0f;
         if (building)
         {
             const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
             const Pnt3f joint = m_pTrack->evaluatePosition(m_placeU, splineType);
-            glLineWidth(2.0f);
-            glColor3f(1.0f, 0.85f, 0.1f);
-            glBegin(GL_LINES);
-            glVertex3f(m_placeSpot.x, m_placeSpot.y, m_placeSpot.z);
-            glVertex3f(joint.x, joint.y, joint.z);
-            glEnd();
+            const float to[3] = {joint.x, joint.y, joint.z};
+            painter.line(spot, to, 2.0f, yellow);
             dotSize = 600.0f / m_placeDepth;
             if (dotSize < 6.0f)
                 dotSize = 6.0f;
             if (dotSize > 24.0f)
                 dotSize = 24.0f;
         }
-        glPointSize(dotSize + 5.0f);
-        glColor3f(0.05f, 0.05f, 0.05f);
-        glBegin(GL_POINTS);
-        glVertex3f(m_placeSpot.x, m_placeSpot.y, m_placeSpot.z);
-        glEnd();
-        glPointSize(dotSize);
-        glColor3f(1.0f, 0.85f, 0.1f);
-        glBegin(GL_POINTS);
-        glVertex3f(m_placeSpot.x, m_placeSpot.y, m_placeSpot.z);
-        glEnd();
-        glPopAttrib();
+        painter.dot(spot, dotSize + 5.0f, EditOverlay::colour(0.05f, 0.05f, 0.05f), false);
+        painter.dot(spot, dotSize, yellow, false);
+    }
+
+    // the Fly camera's crosshair at the view centre
+    if (tw->settings.camera == CameraView::Fly)
+    {
+        const float cx = static_cast<float>(w()) * .5f, cy = static_cast<float>(h()) * .5f;
+        const ui::Color mark = EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.7f);
+        painter.flatLine(cx - 8, cy, cx - 3, cy, 2.0f, mark);
+        painter.flatLine(cx + 3, cy, cx + 8, cy, 2.0f, mark);
+        painter.flatLine(cx, cy - 8, cx, cy - 3, 2.0f, mark);
+        painter.flatLine(cx, cy + 3, cx, cy + 8, 2.0f, mark);
     }
 
     // one line about what the view is doing
@@ -1509,6 +1506,7 @@ void TrainView::drawFrame()
         lighting.invalidate();
         effects.invalidate();
         m_loadingTexture = 0;
+        PixelArt::forgetUploads(); // which of the old names were solid
         m_guiRenderer.forget();
         perfGpu.forget();
         glRenderer = glText(GL_RENDERER);
@@ -1566,7 +1564,7 @@ void TrainView::drawFrame()
     setProjection(); // put the code to set up matrices here
 
     // Remember this frame's camera for picking, Fly handover and the edit
-    // overlay so drawEditOverlay() reuses these matrices instead of calling
+    // overlay so layOutEditOverlay() reuses these matrices instead of calling
     // setProjection() again (which would advance Chase twice per frame).
     glGetDoublev(GL_MODELVIEW_MATRIX, m_editCamera.view);
     glGetDoublev(GL_PROJECTION_MATRIX, m_editCamera.projection);
@@ -1643,10 +1641,7 @@ void TrainView::drawFrame()
     if (advanced)
     {
         drawAdvanced();
-        PerfScope overlay(PerfStage::Overlay);
-        drawEditOverlay();
-        if (tw->settings.camera == CameraView::Fly)
-            drawFlyOverlay();
+        finishGlFrame();
         return;
     }
 
@@ -1677,11 +1672,19 @@ void TrainView::drawFrame()
         drawStuff(true);
         unsetupShadows();
     }
-    PerfScope overlay(PerfStage::Overlay);
-    drawEditOverlay();
+    finishGlFrame();
+}
 
-    if (tw->settings.camera == CameraView::Fly)
-        drawFlyOverlay();
+// After the scene: the window's own frame buffer again, OpenGL's fixed
+// pipeline, the whole window; then the editing aids laid out for the
+// interface to draw over it (as with Vulkan).
+void TrainView::finishGlFrame()
+{
+    PerfScope overlay(PerfStage::Overlay);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glUseProgram(0);
+    glViewport(0, 0, w(), h());
+    layOutEditOverlay();
 }
 
 //========================================================================
@@ -1718,54 +1721,6 @@ void TrainView::drawFlyHorizon()
     glVertex3f(extent, 0, extent);
     glVertex3f(extent, 0, -extent);
     glEnd();
-    glPopAttrib();
-}
-
-//************************************************************************
-//
-// * Overlay for the observer camera: a crosshair at the view centre.
-//========================================================================
-void TrainView::drawFlyOverlay()
-//========================================================================
-{
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_VIEWPORT_BIT | GL_LINE_BIT |
-                 GL_COLOR_BUFFER_BIT);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    // Crosshair in window pixels.
-    glViewport(0, 0, w(), h());
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glOrtho(0, w(), 0, h(), -1, 1);
-    glMatrixMode(GL_MODELVIEW);
-    const float cx = w() * .5f, cy = h() * .5f;
-    glLineWidth(2);
-    glColor4f(1, 1, 1, .7f);
-    glBegin(GL_LINES);
-    glVertex2f(cx - 8, cy);
-    glVertex2f(cx - 3, cy);
-    glVertex2f(cx + 3, cy);
-    glVertex2f(cx + 8, cy);
-    glVertex2f(cx, cy - 8);
-    glVertex2f(cx, cy - 3);
-    glVertex2f(cx, cy + 3);
-    glVertex2f(cx, cy + 8);
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
     glPopAttrib();
 }
 
@@ -2057,10 +2012,9 @@ void TrainView::drawStuff(bool doingShadows)
     {
         for (size_t i = 0; i < m_pTrack->points.size(); ++i)
         {
-            if (((int)i) != selectedCube)
-                glColor3ub(215, 215, 215);
-            else
-                glColor3ub(255, 150, 30);
+            unsigned char colour[3];
+            ControlPointShape::colour(static_cast<int>(i) == selectedCube, colour);
+            glColor3ubv(colour);
             m_pTrack->points[i].draw();
         }
     }
@@ -2111,60 +2065,14 @@ void TrainView::drawStuff(bool doingShadows)
 //
 // * this tries to see which control point is under the mouse
 //	  (for when the mouse is clicked)
-//		it uses OpenGL picking - which is always a trick
 //========================================================================
 void TrainView::doPick(int mx, int my)
 //========================================================================
 {
-    // Vulkan draws no control points to pick yet (step 10g)
-    if (tw->vulkan)
-    {
-        selectedCube = -1;
-        return;
-    }
-    // since we'll need to do some GL stuff so we make this window as
-    // active window
-    make_current();
-
-    // get the viewport - most reliable way to turn mouse coords into GL coords
-    int viewport[4];
-    glGetIntegerv(GL_VIEWPORT, viewport);
-
-    // Set up the pick matrix on the stack - remember, window y is
-    // upside down!
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    gluPickMatrix((double)mx, (double)(viewport[3] - my), 5, 5, viewport);
-
-    // now set up the projection
-    setProjection();
-
-    // now draw the objects - but really only see what we hit
-    GLuint buf[100];
-    glSelectBuffer(100, buf);
-    glRenderMode(GL_SELECT);
-    glInitNames();
-    glPushName(0);
-
-    // draw the cubes, loading the names as we go
-    for (size_t i = 0; i < m_pTrack->points.size(); ++i)
-    {
-        glLoadName((GLuint)(i + 1));
-        m_pTrack->points[i].draw();
-    }
-
-    // go back to drawing mode, and see how picking did
-    int hits = glRenderMode(GL_RENDER);
-    if (hits)
-    {
-        // warning; this just grabs the first object hit - if there
-        // are multiple objects, you really want to pick the closest
-        // one - see the OpenGL manual
-        // remember: we load names that are one more than the index
-        selectedCube = buf[3] - 1;
-    }
-    else // nothing hit, nothing selected
-        selectedCube = -1;
-
+    // The line of sight through the pixel into each point's shape, the
+    // nearest one hit winning (step 10g: OpenGL's GL_SELECT drew them all
+    // again to see which landed under the mouse; Vulkan has no such thing).
+    selectedCube =
+        m_editCameraValid ? ControlPointShape::pick(*m_pTrack, m_editCamera, mx, my) : -1;
     printf("Selected Cube %d\n", selectedCube);
 }

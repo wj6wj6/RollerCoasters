@@ -5,7 +5,8 @@
 *************************************************************************/
 #include "TransformGizmo.h"
 
-#include <glad/glad.h>
+#include "EditOverlay.h"
+
 #include <math.h>
 
 namespace
@@ -216,15 +217,16 @@ bool solve(TransformGizmo::Handle handle, const TransformGizmo::Camera &camera,
     return true;
 }
 
-void setColour(int axis, bool highlight, float alpha)
+ui::Color axisColour(int axis, bool highlight, float alpha)
 {
     if (highlight)
-        glColor4f(1.0f, 0.95f, 0.45f, alpha);
-    else
-        glColor4f(kAxisColours[axis][0], kAxisColours[axis][1], kAxisColours[axis][2], alpha);
+        return EditOverlay::colour(1.0f, 0.95f, 0.45f, alpha);
+    return EditOverlay::colour(kAxisColours[axis][0], kAxisColours[axis][1], kAxisColours[axis][2],
+                               alpha);
 }
 
-void drawArrow(const float p[3], int axis, float size, bool highlight)
+void drawArrow(EditOverlay::Painter &painter, const float p[3], int axis, float size,
+               bool highlight)
 {
     const int u = (axis + 1) % 3;
     const int v = (axis + 2) % 3;
@@ -235,50 +237,51 @@ void drawArrow(const float p[3], int axis, float size, bool highlight)
     a[axis] += size * static_cast<float>(kAxisStart);
     b[axis] += shaftEnd;
 
-    setColour(axis, highlight, 1.0f);
-    glLineWidth(highlight ? 4.0f : 3.0f);
-    glBegin(GL_LINES);
-    glVertex3fv(a);
-    glVertex3fv(b);
-    glEnd();
+    const ui::Color colour = axisColour(axis, highlight, 1.0f);
+    painter.line(a, b, highlight ? 4.0f : 3.0f, colour);
 
-    // Cone tip.
+    // Cone tip: a fan from the tip round the rim, each slice a triangle.
     float tip[3] = {p[0], p[1], p[2]};
     tip[axis] += size;
-    glBegin(GL_TRIANGLE_FAN);
-    glVertex3fv(tip);
+    float rim[13][3];
     for (int i = 0; i <= 12; ++i)
     {
         const float angle = static_cast<float>(i) * 6.2831853f / 12.0f;
-        float rim[3] = {b[0], b[1], b[2]};
-        rim[u] += cosf(angle) * radius;
-        rim[v] += sinf(angle) * radius;
-        glVertex3fv(rim);
+        rim[i][0] = b[0];
+        rim[i][1] = b[1];
+        rim[i][2] = b[2];
+        rim[i][u] += cosf(angle) * radius;
+        rim[i][v] += sinf(angle) * radius;
     }
-    glEnd();
+    for (int i = 0; i < 12; ++i)
+    {
+        const float slice[3][3] = {{tip[0], tip[1], tip[2]},
+                                   {rim[i][0], rim[i][1], rim[i][2]},
+                                   {rim[i + 1][0], rim[i + 1][1], rim[i + 1][2]}};
+        painter.polygon(slice, 3, colour);
+    }
 }
 
-void drawPlane(const float p[3], int normal, float size, bool highlight)
+void drawPlane(EditOverlay::Painter &painter, const float p[3], int normal, float size,
+               bool highlight)
 {
     const int u = (normal + 1) % 3;
     const int v = (normal + 2) % 3;
     const float inner = size * static_cast<float>(kPlaneNear);
     const float outer = size * static_cast<float>(kPlaneFar);
-    const float corners[4][2] = {{inner, inner}, {outer, inner}, {outer, outer}, {inner, outer}};
-    for (int pass = 0; pass < 2; ++pass)
+    const float offsets[4][2] = {{inner, inner}, {outer, inner}, {outer, outer}, {inner, outer}};
+    float corners[4][3];
+    for (int i = 0; i < 4; ++i)
     {
-        setColour(normal, highlight, pass == 0 ? 0.35f : 1.0f);
-        glLineWidth(1.5f);
-        glBegin(pass == 0 ? GL_QUADS : GL_LINE_LOOP);
-        for (const float *corner : corners)
-        {
-            float q[3] = {p[0], p[1], p[2]};
-            q[u] += corner[0];
-            q[v] += corner[1];
-            glVertex3fv(q);
-        }
-        glEnd();
+        for (int k = 0; k < 3; ++k)
+            corners[i][k] = p[k];
+        corners[i][u] += offsets[i][0];
+        corners[i][v] += offsets[i][1];
     }
+    // see-through, then its outline
+    painter.polygon(corners, 4, axisColour(normal, highlight, 0.35f));
+    for (int i = 0; i < 4; ++i)
+        painter.line(corners[i], corners[(i + 1) % 4], 1.5f, axisColour(normal, highlight, 1.0f));
 }
 } // namespace
 
@@ -429,26 +432,13 @@ void TransformGizmo::rotate(const float vector[3], const float axis[3], float an
         result[k] = vector[k] * c + cross[k] * s + axis[k] * along * (1.0f - c);
 }
 
-void TransformGizmo::draw(const float position[3], float size, Handle active, bool constraintOnly)
+void TransformGizmo::draw(EditOverlay::Painter &painter, const float position[3], float size,
+                          Handle active, bool constraintOnly)
 {
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LINE_BIT | GL_POINT_BIT | GL_DEPTH_BUFFER_BIT |
-                 GL_COLOR_BUFFER_BIT);
-    glUseProgram(0);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_LINE_SMOOTH);
-
     if (constraintOnly)
     {
         // The line or lines the point is held to, running off both ways.
         const float reach = size * 40.0f;
-        glLineWidth(1.5f);
-        glBegin(GL_LINES);
         for (int axis = 0; axis < 3; ++axis)
         {
             const bool onAxis = active == AXIS_X + axis;
@@ -456,36 +446,24 @@ void TransformGizmo::draw(const float position[3], float size, Handle active, bo
                 active >= PLANE_YZ && active <= PLANE_XY && active != PLANE_YZ + axis;
             if (!onAxis && !inPlane)
                 continue;
-            setColour(axis, false, 0.9f);
             float a[3] = {position[0], position[1], position[2]};
             float b[3] = {position[0], position[1], position[2]};
             a[axis] -= reach;
             b[axis] += reach;
-            glVertex3fv(a);
-            glVertex3fv(b);
+            painter.line(a, b, 1.5f, axisColour(axis, false, 0.9f));
         }
-        glEnd();
     }
     else
     {
         for (int normal = 0; normal < 3; ++normal)
-            drawPlane(position, normal, size, active == PLANE_YZ + normal);
+            drawPlane(painter, position, normal, size, active == PLANE_YZ + normal);
         for (int axis = 0; axis < 3; ++axis)
-            drawArrow(position, axis, size, active == AXIS_X + axis);
+            drawArrow(painter, position, axis, size, active == AXIS_X + axis);
     }
 
     // The dot in the middle: white with an orange rim.
-    glEnable(GL_POINT_SMOOTH);
-    glPointSize(active == VIEW ? 15.0f : 12.0f);
-    glColor4f(1.0f, 0.62f, 0.16f, 1.0f);
-    glBegin(GL_POINTS);
-    glVertex3fv(position);
-    glEnd();
-    glPointSize(active == VIEW ? 10.0f : 7.0f);
-    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-    glBegin(GL_POINTS);
-    glVertex3fv(position);
-    glEnd();
-
-    glPopAttrib();
+    painter.dot(position, active == VIEW ? 15.0f : 12.0f, EditOverlay::colour(1.0f, 0.62f, 0.16f),
+                true);
+    painter.dot(position, active == VIEW ? 10.0f : 7.0f, EditOverlay::colour(1.0f, 1.0f, 1.0f),
+                true);
 }

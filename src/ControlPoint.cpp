@@ -29,7 +29,7 @@
 #include <math.h>
 
 #include "ControlPoint.H"
-#include "Utilities/3DUtils.h"
+#include "ControlPointShape.h"
 
 //****************************************************************************
 //
@@ -61,66 +61,22 @@ ControlPoint::ControlPoint(const Pnt3f &_pos, const Pnt3f &_orient) : pos(_pos),
 
 //****************************************************************************
 //
-// * Draw the control point
+// * Draw the control point: ControlPointShape's quads with its matrix
+//   (step 10g: the shape is data VulkanRide draws too)
 //============================================================================
 void ControlPoint::draw()
 //============================================================================
 {
-    float size = 2.0;
-
+    float model[16];
+    ControlPointShape::model(*this, model);
     glPushMatrix();
-    glTranslatef(pos.x, pos.y, pos.z);
-    float theta1 = -radiansToDegrees(atan2f(orient.z, orient.x));
-    glRotatef(theta1, 0, 1, 0);
-    float theta2 = -radiansToDegrees(acosf(orient.y));
-    glRotatef(theta2, 0, 0, 1);
-
+    glMultMatrixf(model);
     glBegin(GL_QUADS);
-    glNormal3f(0, 0, 1);
-    glVertex3f(size, size, size);
-    glVertex3f(-size, size, size);
-    glVertex3f(-size, -size, size);
-    glVertex3f(size, -size, size);
-
-    glNormal3f(0, 0, -1);
-    glVertex3f(size, size, -size);
-    glVertex3f(size, -size, -size);
-    glVertex3f(-size, -size, -size);
-    glVertex3f(-size, size, -size);
-
-    // no top - it will be the point
-
-    glNormal3f(0, -1, 0);
-    glVertex3f(size, -size, size);
-    glVertex3f(-size, -size, size);
-    glVertex3f(-size, -size, -size);
-    glVertex3f(size, -size, -size);
-
-    glNormal3f(1, 0, 0);
-    glVertex3f(size, size, size);
-    glVertex3f(size, -size, size);
-    glVertex3f(size, -size, -size);
-    glVertex3f(size, size, -size);
-
-    glNormal3f(-1, 0, 0);
-    glVertex3f(-size, size, size);
-    glVertex3f(-size, size, -size);
-    glVertex3f(-size, -size, -size);
-    glVertex3f(-size, -size, size);
-    glEnd();
-    glBegin(GL_TRIANGLE_FAN);
-    glNormal3f(0, 1.0f, 0);
-    glVertex3f(0, 3.0f * size, 0);
-    glNormal3f(1.0f, 0.0f, 1.0f);
-    glVertex3f(size, size, size);
-    glNormal3f(-1.0f, 0.0f, 1.0f);
-    glVertex3f(-size, size, size);
-    glNormal3f(-1.0f, 0.0f, -1.0f);
-    glVertex3f(-size, size, -size);
-    glNormal3f(1.0f, 0.0f, -1.0f);
-    glVertex3f(size, size, -size);
-    glNormal3f(1.0f, 0.0f, 1.0f);
-    glVertex3f(size, size, size);
+    for (const TrainModel::Vertex &v : ControlPointShape::vertices())
+    {
+        glNormal3fv(v.normal);
+        glVertex3fv(v.position);
+    }
     glEnd();
     glPopMatrix();
 }
