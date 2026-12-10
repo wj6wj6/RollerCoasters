@@ -317,11 +317,12 @@ void main()
     if (vWorldPos.y < uWaterLevel)
         submerge = smoothstep(0.0, 0.9, uWaterLevel - vWorldPos.y);
     float shadow = 1.0;
-    // (under water the edge is two and a half times as soft: the water
-    // scatters light round it; at under twice the shadow still cut the
-    // caustics off in a hard line)
+    // (under water the edge only a little softer, for the light the water
+    // scatters round it: the caustics are the sun's direct light, focused by
+    // the waves, so whatever blocks the sun cuts a gap in them; they do not
+    // wrap round into the shadow)
     if (uShadowsOn != 0)
-        shadow = shadowAt(vWorldPos, n, l, 1.0 + 1.5 * submerge);
+        shadow = shadowAt(vWorldPos, n, l, 1.0 + 0.3 * submerge);
     // (not worked out where the sun does not reach anyway: it costs five
     // noise lookups a pixel)
     float cloudSh = shadow > 0.001 ? skyCloudShadow(vWorldPos, uSunDir, uTime, uOvercast) : 1.0;
@@ -355,20 +356,12 @@ void main()
         float soften = max(footprint - 0.04, 0.0) * 2.2;
         // (worked out only where it shows: it sums many waves several times,
         // and is 1 anyway far off, soften past 1.4, or on a face turned away
-        // from the sun, which the sun does not light. In shadow it is still
-        // worked out, blurred, for the light the water scatters in from the
-        // caustics beside it, below: without it the net stopped dead at the
-        // shadow's edge and the shadow was one flat, lifeless patch.)
+        // from the sun, which the sun does not light, or in full shadow: the
+        // shadow blocks the light the waves would focus.)
         float causticWeight = upWeight * skyOpen * submerge * uDaylight;
         vec3 caustic = vec3(1.0);
-        // (the blur in shadow counted too: past 1.4 it is 1 anyway, and the
-        // shadowed faces just short of the cut-off summed every wave for it.
-        // causticsRgb() also fades the net with it, as if farther off: in
-        // full shadow near the camera to about two thirds, which keeps its
-        // lines faint in the light the water scatters into the shadow, below)
-        float blurred = soften + (1.0 - shadow) * 0.25;
-        if (causticWeight > 0.001 && blurred < 1.4 && dot(n, lightVec) > 0.0) {
-            caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, blurred),
+        if (causticWeight > 0.001 && soften < 1.4 && shadow > 0.001 && dot(n, lightVec) > 0.0) {
+            caustic = mix(caustic, causticsRgb(vWorldPos, l, uWaterLevel, uTime, soften),
                           causticWeight);
         }
         // By day more of the sea bed's light comes straight from the sun
@@ -412,13 +405,11 @@ void main()
         // shadow is soft and blue, not black. A bluer share of the sun's
         // light, on the faces turned to it, as much as the sky above reaches
         // (as ambient light it lit faces turned away from the sun, and the
-        // undersides of arches, more in shadow than out of it), with the
-        // caustics' bright lines faint in it (at 0.3 and without them the
-        // shadows read as flat patches laid on the sand; with the dark
-        // cells too, as dark blotches, like stains)
+        // undersides of arches, more in shadow than out of it). Scattered
+        // light, so no caustics in it: they are the sun's direct light, and
+        // the shadow has a gap in them.
         waterFill = uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.66, 0.96, 1.08) * submerge * uDaylight * vExtra.w * 0.45 *
-                    max(caustic, vec3(1.0));
+                    vec3(0.66, 0.96, 1.08) * submerge * uDaylight * vExtra.w * 0.45;
         // and a faint blue glow reaches into the tunnels under the sea bed,
         // so their walls can still be made out (with only the crystals and
         // the headlight they were black; at a third of this the grade's deep
