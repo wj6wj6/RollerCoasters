@@ -447,22 +447,33 @@ void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &
     m_horizonDraws = m_planarDraws = 0; // (until their overlays draw this frame, if they do)
 }
 
+// The window's pipelines (the ride's, the sun's, the horizon's and the
+// planar shadows') for the window's colour format: made again when it
+// changes, or first made once there is one (a window that starts minimised
+// has none). Whichever of record(), recordHorizon() and recordPlanarShadows()
+// comes first in a frame makes them, as the horizon is drawn before the ride
+// and without it (Fly over an island with no track).
+void VulkanRide::windowPipelines()
+{
+    const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
+    if (format == VK_FORMAT_UNDEFINED || format == m_pipelineFormat || m_layout == VK_NULL_HANDLE)
+        return;
+    if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE ||
+        m_horizonPipeline != VK_NULL_HANDLE || m_planarPipeline != VK_NULL_HANDLE)
+        m_renderer->waitIdle();
+    destroyPipeline(m_device, m_pipeline);
+    destroyPipeline(m_device, m_sunPipeline);
+    destroyPipeline(m_device, m_horizonPipeline);
+    destroyPipeline(m_device, m_planarPipeline);
+    std::string error;
+    makePipeline(format, error); // none: nothing drawn until the format changes again
+}
+
 void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 {
     m_drawCalls = 0;
     m_materialDraws = 0;
-    const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
-    if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
-    {
-        if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
-            m_renderer->waitIdle();
-        destroyPipeline(m_device, m_pipeline);
-        destroyPipeline(m_device, m_sunPipeline);
-        destroyPipeline(m_device, m_horizonPipeline);
-        destroyPipeline(m_device, m_planarPipeline);
-        std::string error;
-        makePipeline(format, error); // none: nothing drawn until the format changes again
-    }
+    windowPipelines();
     if (m_pipeline == VK_NULL_HANDLE || (!drawsTrack() && m_parts.empty() && m_points.empty()))
         return;
     // Lighting: Sun (step 7) or the fixed lights
@@ -644,6 +655,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
 void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent)
 {
     m_horizonDraws = 0;
+    windowPipelines();
     if (m_horizonPipeline == VK_NULL_HANDLE || m_trainVertices == VK_NULL_HANDLE)
         return;
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_horizonPipeline);
@@ -674,6 +686,7 @@ void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent)
 void VulkanRide::recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent)
 {
     m_planarDraws = 0;
+    windowPipelines();
     if (m_planarPipeline == VK_NULL_HANDLE)
         return;
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_planarPipeline);

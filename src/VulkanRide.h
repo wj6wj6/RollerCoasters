@@ -143,6 +143,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     bool makeTextures(std::string &error);
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
+    void windowPipelines(); // makePipeline() again when the window's format changes
     bool makeShadowPipeline(std::string &error);
     // the sun's pipeline again, for the sea's HDR pictures
     bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
