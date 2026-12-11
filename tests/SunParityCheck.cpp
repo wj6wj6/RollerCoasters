@@ -510,6 +510,36 @@ void checkPlan(const CTrack &track)
     SunLight::plan(frame, 2048, 4096, farState, plan);
     expect(plan.farNeedsUpdate, "... or the scenery changes");
 
+    // A train far off, its shadow past the fine map: in the coarse map,
+    // which is drawn again as it moves; not so while AdvancedLighting
+    // stamps it apart (trainApart, ADR 0030), when only farTrain says so.
+    frame.hasTrain = true;
+    frame.trainRadius = 8.0f;
+    frame.trainKey = 1;
+    const float offsets[4][2] = {
+        {250.0f, 0.0f}, {0.0f, 250.0f}, {180.0f, 180.0f}, {180.0f, -180.0f}};
+    bool farOff = false;
+    for (int i = 0; i < 4 && !farOff; ++i)
+    {
+        frame.trainCenter[0] = frame.focus[0] + offsets[i][0];
+        frame.trainCenter[1] = frame.focus[1];
+        frame.trainCenter[2] = frame.focus[2] + offsets[i][1];
+        farState.valid = true;
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        farOff = plan.farTrain;
+    }
+    expect(farOff, "a train 250 units off shows in the coarse map");
+    farState.valid = true;
+    frame.trainKey = 2;
+    SunLight::plan(frame, 2048, 4096, farState, plan, true);
+    expect(plan.farTrain && !plan.farNeedsUpdate,
+           "... stamped apart, its moving does not draw the coarse map again");
+    SunLight::plan(frame, 2048, 4096, farState, plan, false);
+    farState.valid = true;
+    frame.trainKey = 3;
+    SunLight::plan(frame, 2048, 4096, farState, plan, false);
+    expect(plan.farNeedsUpdate, "... drawn into it, it does");
+
     // The fog: none under water (PostEffects draws it there), and asked
     // again for the frame AdvancedLighting::begin() is given, which may be
     // from above the water when prepare()'s was from below.

@@ -176,9 +176,12 @@ struct Plan
 // Works out this frame's plan. fineSize, farSize: the shadow maps' sizes
 // in texels; farSize 0 when there is no coarse map. `farState` is the coarse
 // map's state, kept between frames; `plan` too, as the coarse map's camera
-// is only worked out again when it moves.
+// is only worked out again when it moves. trainApart: the caller keeps the
+// train out of the cached coarse map and stamps it on a copy of it each
+// frame (AdvancedLighting::setStampFarTrain), so where the train is does not
+// make the coarse map be drawn again; farTrain still says whether it shows.
 void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &farState,
-          Plan &plan);
+          Plan &plan, bool trainApart = false);
 
 // The fog's density for this frame (Plan::fogDensity): none in the top
 // view or under water. AdvancedLighting::begin() asks again, as the frame
