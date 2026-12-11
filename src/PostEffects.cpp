@@ -888,7 +888,8 @@ void PostEffects::beginFrame(int width, int height)
             }
         }
         createTarget(m_copy, width, height, true, false);
-        createTarget(m_reflection, width / 2, height / 2, true, true);
+        createTarget(m_reflection, SeaPlan::reflectionSize(width), SeaPlan::reflectionSize(height),
+                     true, true);
         const int halfWidth = SeaPlan::halfSize(width), halfHeight = SeaPlan::halfSize(height);
         const int quarterWidth = SeaPlan::quarterSize(width);
         const int quarterHeight = SeaPlan::quarterSize(height);
@@ -926,8 +927,11 @@ void PostEffects::beginScene()
         identity(m_invProj);
 }
 
-void PostEffects::drawSky(const SkyState &sky, float time)
+void PostEffects::drawSky(const SkyState &sky, float time, bool behind)
 {
+    GLint previousProgram = 0;
+    if (behind)
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
     float view[16];
     float proj[16];
     float viewProj[16];
@@ -952,8 +956,36 @@ void PostEffects::drawSky(const SkyState &sky, float time)
     glUniform1f(m_skyLoc.dusk, sky.dusk);
     glUniform1f(m_skyLoc.time, time);
     glUniform1f(m_skyLoc.overcast, sky.overcast);
-    fullscreenQuad();
-    glUseProgram(0);
+    if (!behind)
+    {
+        fullscreenQuad();
+        glUseProgram(0);
+        return;
+    }
+    // at the far plane (depth 1, which the clear left where nothing is),
+    // tested but not written; not into the materials' target
+    glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_VIEWPORT_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glDepthRange(1.0, 1.0);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CLIP_PLANE0);
+    if (m_materialsBound)
+        glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    glBegin(GL_QUADS);
+    glVertex2f(-1.0f, -1.0f);
+    glVertex2f(1.0f, -1.0f);
+    glVertex2f(1.0f, 1.0f);
+    glVertex2f(-1.0f, 1.0f);
+    glEnd();
+    if (m_materialsBound)
+    {
+        const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+        glDrawBuffers(2, both);
+    }
+    glPopAttrib();
+    glUseProgram(static_cast<GLuint>(previousProgram));
 }
 
 void PostEffects::applySSAO()
@@ -1047,7 +1079,8 @@ void PostEffects::beginMaterials()
     if (!m_materialTarget)
         return;
     // the light shader writes gl_FragData[1] into it; clear it to "no
-    // material" first (the sky drawn before left nothing there)
+    // material" first (the sky, drawn after the ground, writes only the
+    // scene's colour: drawSky's behind)
     const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
     glDrawBuffers(2, both);
     const GLfloat none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -1691,6 +1724,12 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     for (int k = 0; k < 3; ++k)
         frame.focus[k] = camera[k] - invView[8 + k] * kShadowReach * 0.55f;
 
+    // (a far train stamped on the cached coarse map, not the world drawn
+    // into it again each frame it moves: cascade 2, the train alone)
+    lighting.setStampFarTrain(true);
+    // (and the cloud shadows worked out once into a map, not again for
+    // every pixel of every pass)
+    lighting.setBakeCloudShadows(true);
     lighting.prepare(frame);
     if (frame.shadows)
     {
@@ -1700,9 +1739,17 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
             if (!lighting.cascadeNeedsUpdate(cascade))
                 continue;
             lighting.beginShadowPass(cascade);
-            scene.drawObjects(true);
-            if (toggles.water)
-                scene.drawUnderwater(true);
+            if (cascade == 2)
+            {
+                if (lighting.farShadowHasTrain())
+                    scene.drawTrainShadow();
+            }
+            else
+            {
+                scene.drawObjects(true);
+                if (toggles.water)
+                    scene.drawUnderwater(true);
+            }
             lighting.endShadowPass();
         }
     }
@@ -1768,7 +1815,6 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     {
         PerfScope phase(PerfStage::Scene);
         effects.beginScene();
-        effects.drawSky(sky, frame.time);
         if (tracedMaterials)
             effects.beginMaterials();
         LightingFrame scenePass = frame;
@@ -1777,6 +1823,10 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         scene.drawGround();
         if (toggles.water)
             scene.drawUnderwater(false);
+        // The sky after the ground and the sea floor, only where they left
+        // the depth cleared: its shader no longer runs under the island.
+        // (before the objects: the glass blends over it)
+        effects.drawSky(sky, frame.time, true);
         scene.waterLater = true; // drawn below, as the sea is
         scene.drawObjects(false);
         scene.waterLater = false;

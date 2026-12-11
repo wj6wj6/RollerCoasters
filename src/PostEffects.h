@@ -62,6 +62,11 @@ class SceneCallbacks
     virtual void drawGround() = 0;
     // Everything on the ground. shadowPass: draw without setting colours.
     virtual void drawObjects(bool shadowPass) = 0;
+    // The train alone, for the shadow pass that stamps it on the coarse map
+    // (AdvancedLighting::setStampFarTrain).
+    virtual void drawTrainShadow()
+    {
+    }
     // The sea floor and what lies on it; only called while the water is on.
     virtual void drawUnderwater(bool shadowPass)
     {
@@ -105,7 +110,11 @@ class PostEffects
     void beginReflection();
     void endReflection();
     void beginScene();
-    void drawSky(const SkyState &sky, float time);
+    // behind: only where nothing is drawn yet (the depth still cleared), as
+    // the far plane, after the ground: the sky's shader then runs only
+    // where the sky shows. Only into the scene's colour, and the program
+    // in use stays bound.
+    void drawSky(const SkyState &sky, float time, bool behind = false);
     void setUnderwaterCamera(const float cameraPos[3], const SkyState &sky);
     // Lighting > Style (EffectToggles::style), drawn by finish().
     void setStyle(int style)

@@ -79,6 +79,24 @@ class AdvancedLighting
     // Call it first.
     void prepare(const LightingFrame &frame);
 
+    // Off by default. While on (renderAdvancedFrame), the coarse map is kept
+    // without the train, and the train is stamped on a copy of it only when
+    // it moves there: a third shadow pass, cascade 2, where the caller draws
+    // the train alone (when farShadowHasTrain()) and nothing else. A far
+    // train then costs a copy and the train each frame, not the whole
+    // world drawn into the coarse map again. Call it before prepare().
+    void setStampFarTrain(bool on);
+
+    // Off by default. While on (renderAdvancedFrame), prepare() works the
+    // cloud shadows (skyCloudShadow, five noise lookups) out once a frame
+    // into a map round the focus, which the light shader reads instead of
+    // working them out again for each pixel of each pass; past the map it
+    // still works them out. Call it before prepare().
+    void setBakeCloudShadows(bool on)
+    {
+        m_bakeClouds = on;
+    }
+
     const SkyState &sky() const
     {
         return m_plan.sky;
@@ -145,22 +163,25 @@ class AdvancedLighting
     // viewport and the framebuffer are restored by endShadowPass().
     int shadowCascades() const
     {
-        return m_plan.farUsed ? 2 : 1;
+        return m_plan.farUsed ? (stamping() ? 3 : 2) : 1;
     }
     bool cascadeNeedsUpdate(int cascade) const
     {
+        if (cascade == 2)
+            return m_plan.farUsed && m_stampNeeded;
         return cascade == 1 ? (m_plan.farUsed && m_plan.farNeedsUpdate) : true;
     }
     // Does this frame's coarse map draw the train? Only while the train's
     // shadow reaches past the fine map; otherwise the coarse map stays
-    // cached without it.
+    // cached without it. While the train is stamped apart
+    // (setStampFarTrain), only in the stamp's pass.
     bool farShadowHasTrain() const
     {
-        return m_plan.farUsed && m_plan.farTrain;
+        return m_plan.farUsed && m_plan.farTrain && (!stamping() || m_cascade == 2);
     }
     bool inCoarseShadowPass() const
     {
-        return m_inShadowPass && m_cascade == 1;
+        return m_inShadowPass && m_cascade >= 1;
     }
     void beginShadowPass(int cascade = 0);
     void endShadowPass();
@@ -183,6 +204,8 @@ class AdvancedLighting
 
   private:
     void releaseFramebuffer();
+    static void sphereRect(const float matrix[16], int size, const float centre[3], float radius,
+                           int rect[4]);
 
     bool m_triedInit;
     bool m_ok;
@@ -191,6 +214,32 @@ class AdvancedLighting
     bool m_inShadowPass = false; // between beginShadowPass() and endShadowPass()
     int m_cascade = 0;           // the one being drawn
     FarShadowState m_farState;
+
+    // The train stamped on the coarse map (setStampFarTrain): asked for,
+    // due this frame, the whole map to be copied (drawn again under it), on
+    // the copy now, and where it was when stamped. Rectangles in the map's
+    // texels: x0, y0, x1, y1, round the train's shadow sphere.
+    bool stamping() const
+    {
+        return m_stampTrain && m_farBaseTexture;
+    }
+    // The cloud shadows' map (setBakeCloudShadows): x and z of its corner,
+    // 1 / how far it reaches, and 1 while it holds this frame's.
+    void bakeCloudShadows(const LightingFrame &frame);
+    bool m_bakeClouds = false;
+    float m_cloudArea[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    unsigned int m_cloudProgram = 0;
+    unsigned int m_cloudFbo = 0;
+    unsigned int m_cloudTexture = 0;
+
+    bool m_stampTrain = false;
+    bool m_stampNeeded = false;
+    bool m_stampWhole = false;
+    bool m_stampHasTrain = false;
+    uint64_t m_stampKey = 0;
+    int m_stampRect[4] = {0, 0, 0, 0};
+    uint64_t m_trainKey = 0; // this frame's (LightingFrame::trainKey)
+    int m_trainRect[4] = {0, 0, 0, 0};
 
     // The same lighting shader twice: kCutout throws away the texels a
     // cut-out texture leaves open (plants, leaves); kOpaque has no discard at
@@ -208,6 +257,10 @@ class AdvancedLighting
     int m_shadowSize;
     unsigned int m_farFbo;
     unsigned int m_farTexture;
+    // the coarse map without the train, the train stamped on a copy of it
+    // (m_farTexture) while stamping()
+    unsigned int m_farBaseFbo;
+    unsigned int m_farBaseTexture;
     int m_farSize;
     int m_previousFbo;
 
@@ -258,6 +311,8 @@ class AdvancedLighting
         int horizon = -1;
         int night = -1;
         int overcast = -1;
+        int cloudMap = -1;
+        int cloudArea = -1;
     };
     Uniforms m_uniforms[2];
     static Uniforms locate(unsigned int program);
