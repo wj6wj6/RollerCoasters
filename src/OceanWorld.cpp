@@ -2881,7 +2881,11 @@ void OceanWorld::draw(bool shadowPass, float time, float clipBelowY)
     for (const Chunk &c : m_chunks)
         if (shows(c))
             m_visible.push_back(&c.solid);
-    m_arena.draw(m_visible, BlockMesh::drawWindow());
+    // The blocks' backs are not drawn where their texture is solid, as on
+    // the island (ADR 0029; LandWindingCheck checks the sea floor's faces
+    // too). The shadow maps still take both sides.
+    m_arena.draw(m_visible, BlockMesh::drawWindow(),
+                 shadowPass ? BlockMesh::Faces::Both : BlockMesh::Faces::CullSolidBacks);
     if (!shadowPass)
     {
         m_visible.clear();

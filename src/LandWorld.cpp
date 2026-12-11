@@ -6214,7 +6214,11 @@ void LandWorld::draw(bool flat, bool shadowPass, float time)
             m_visible.push_back(&c.solid);
             ++m_chunksDrawn;
         }
-    s.arena.draw(m_visible, BlockMesh::drawWindow());
+    // The blocks' backs are not drawn where their texture is solid (ADR
+    // 0029; LandWindingCheck keeps their faces wound so). The shadow maps
+    // still take both sides, as their depth bias was set for.
+    s.arena.draw(m_visible, BlockMesh::drawWindow(),
+                 shadowPass ? BlockMesh::Faces::Both : BlockMesh::Faces::CullSolidBacks);
     if (!shadowPass)
     {
         // the plants after all the blocks, as before
