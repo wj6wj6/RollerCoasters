@@ -1839,24 +1839,13 @@ void main()
                            materialGround(uHorizon, uGroundAmbient, uSunColor)) *
                (skyLight * mix(skyLight, 1.0, max(worldR.y, 0.0)));
 
-    // Traced only where the surface is smooth enough to mirror things; a
-    // rougher one takes the mean of rays spread as wide as it is rough.
+    // Traced only where the surface is smooth enough to mirror things, one
+    // ray (ADR 0030: the three more a rough surface spread cost about half a
+    // millisecond); the roughness fades it towards the blurred sky instead.
     float sharp = 1.0 - smoothstep(0.3, 0.55, rough);
     vec4 hit = vec4(0.0);
     if (sharp > 0.0) {
         hit = traceReflection(P + N * 0.05, R, N);
-        if (rough > 0.06) {
-            vec3 side = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-            vec3 up = cross(N, side);
-            float spread = rough * 0.35;
-            vec4 a = traceReflection(P + N * 0.05, normalize(R + side * spread), N);
-            vec4 b = traceReflection(P + N * 0.05, normalize(R - side * spread + up * spread), N);
-            vec4 c = traceReflection(P + N * 0.05, normalize(R - up * spread), N);
-            // where a ray finds nothing it sees the sky
-            vec3 sum = hit.rgb * hit.a + a.rgb * a.a + b.rgb * b.a + c.rgb * c.a;
-            float w = hit.a + a.a + b.a + c.a;
-            hit = vec4(w > 0.0 ? sum / w : vec3(0.0), w * 0.25);
-        }
         hit.a *= sharp;
     }
     gl_FragColor = vec4(m.rgb * materialMirrored(mix(sky, hit.rgb, hit.a), coloured), 0.0);
