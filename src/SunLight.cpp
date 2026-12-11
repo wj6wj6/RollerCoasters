@@ -195,7 +195,7 @@ bool reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
 }
 
 void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &farState,
-          Plan &out)
+          Plan &out, bool trainApart)
 {
     out.farUsed = false;
     out.farNeedsUpdate = false;
@@ -372,9 +372,10 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     {
         out.farUsed = true;
         // (with the train in it, where the train's cars are is part of
-        // what the map shows: it is redrawn as the train moves)
+        // what the map shows: it is redrawn as the train moves, unless the
+        // caller stamps the train apart)
         uint64_t key = frame.staticSceneKey;
-        if (out.farTrain)
+        if (out.farTrain && !trainApart)
             key ^= frame.trainKey + 0x9e3779b97f4a7c15ull + (key << 6) + (key >> 2);
         if (farState.update(frame.focus, lightDir, reach, key))
         {
