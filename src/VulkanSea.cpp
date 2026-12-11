@@ -546,18 +546,22 @@ bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
     const VkImageUsageFlags from = VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     const VkImageUsageFlags to = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     const VkImageAspectFlags c = VK_IMAGE_ASPECT_COLOR_BIT, d = VK_IMAGE_ASPECT_DEPTH_BIT;
-    // (OpenGL's: width / 2, the window at least 2 wide)
+    // (the under water and post pictures: OpenGL's width / 2, at least 2 wide)
     const VkExtent2D half{extent.width / 2 > 0 ? extent.width / 2 : 1,
                           extent.height / 2 > 0 ? extent.height / 2 : 1};
     // (a quarter: (width + 3) / 4, as OpenGL's)
     const VkExtent2D quarter{
         static_cast<uint32_t>(SeaPlan::quarterSize(static_cast<int>(extent.width))),
         static_cast<uint32_t>(SeaPlan::quarterSize(static_cast<int>(extent.height)))};
-    m_reflection.extent = half;
+    // (the reflection: SeaPlan::reflectionSize, as OpenGL's)
+    const VkExtent2D mirror{
+        static_cast<uint32_t>(SeaPlan::reflectionSize(static_cast<int>(extent.width))),
+        static_cast<uint32_t>(SeaPlan::reflectionSize(static_cast<int>(extent.height)))};
+    m_reflection.extent = mirror;
     m_scene.extent = m_copy.extent = m_material.extent = extent;
-    if (!makeImage(*m_renderer, kHdrFormat, half.width, half.height, 1, drawn | read, c,
+    if (!makeImage(*m_renderer, kHdrFormat, mirror.width, mirror.height, 1, drawn | read, c,
                    m_reflection.colour, error) ||
-        !makeImage(*m_renderer, m_depthFormat, half.width, half.height, 1, depth, d,
+        !makeImage(*m_renderer, m_depthFormat, mirror.width, mirror.height, 1, depth, d,
                    m_reflection.depth, error) ||
         !makeImage(*m_renderer, kHdrFormat, extent.width, extent.height, 1, drawn | read | from, c,
                    m_scene.colour, error) ||
@@ -907,8 +911,12 @@ void VulkanSea::fillUniforms(int frame)
         if (!invert(m_projection, invProjection))
             identity(invProjection);
         depthZeroToOne(m_projection, vulkanProjection);
+        // the Top camera looks straight down through an orthographic
+        // projection: the grid under the camera, no fog, no traced
+        // reflections (OpenGL's drawWater / useWaterProgram)
+        const bool orthographic = SeaPlan::orthographic(m_projection);
         float centre[2];
-        SeaPlan::gridCentre(invView, m_waterLevel, false, centre[0], centre[1]);
+        SeaPlan::gridCentre(invView, m_waterLevel, orthographic, centre[0], centre[1]);
         SeaPlan::snapCentre(fineMesh(), centre[0], centre[1]);
         const float screen[2] = {static_cast<float>(m_scene.extent.width),
                                  static_cast<float>(m_scene.extent.height)};
@@ -951,10 +959,10 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uNight", sky.night);
         b.number("uOvercast", sky.overcast);
         b.number("uWaterLevel", m_waterLevel);
-        b.number("uFogDensity", SeaPlan::fogDensity(false, sky.sunDir[1], rain));
+        b.number("uFogDensity", SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
-        b.integer("uSsrOn", 1);
+        b.integer("uSsrOn", orthographic ? 0 : 1);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1032,7 +1040,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         float invView[16], x, z;
         if (!invert(m_view, invView))
             identity(invView);
-        SeaPlan::gridCentre(invView, m_waterLevel, false, x, z);
+        SeaPlan::gridCentre(invView, m_waterLevel, SeaPlan::orthographic(m_projection), x, z);
         m_waves.record(commands, m_time, x, z);
     }
     writeWaveSet(frame);

@@ -79,6 +79,24 @@ class AdvancedLighting
     // Call it first.
     void prepare(const LightingFrame &frame);
 
+    // Off by default. While on (renderAdvancedFrame), the coarse map is kept
+    // without the train, and the train is stamped on a copy of it only when
+    // it moves there: a third shadow pass, cascade 2, where the caller draws
+    // the train alone (when farShadowHasTrain()) and nothing else. A far
+    // train then costs a copy and the train each frame, not the whole
+    // world drawn into the coarse map again. Call it before prepare().
+    void setStampFarTrain(bool on);
+
+    // Off by default. While on (renderAdvancedFrame), prepare() works the
+    // cloud shadows (skyCloudShadow, five noise lookups) out once a frame
+    // into a map round the focus, which the light shader reads instead of
+    // working them out again for each pixel of each pass; past the map it
+    // still works them out. Call it before prepare().
+    void setBakeCloudShadows(bool on)
+    {
+        m_bakeClouds = on;
+    }
+
     const SkyState &sky() const
     {
         return m_plan.sky;
@@ -145,22 +163,25 @@ class AdvancedLighting
     // viewport and the framebuffer are restored by endShadowPass().
     int shadowCascades() const
     {
-        return m_plan.farUsed ? 2 : 1;
+        return m_plan.farUsed ? (stamping() ? 3 : 2) : 1;
     }
     bool cascadeNeedsUpdate(int cascade) const
     {
+        if (cascade == 2)
+            return m_plan.farUsed && m_stampNeeded;
         return cascade == 1 ? (m_plan.farUsed && m_plan.farNeedsUpdate) : true;
     }
     // Does this frame's coarse map draw the train? Only while the train's
     // shadow reaches past the fine map; otherwise the coarse map stays
-    // cached without it.
+    // cached without it. While the train is stamped apart
+    // (setStampFarTrain), only in the stamp's pass.
     bool farShadowHasTrain() const
     {
-        return m_plan.farUsed && m_plan.farTrain;
+        return m_plan.farUsed && m_plan.farTrain && (!stamping() || m_cascade == 2);
     }
     bool inCoarseShadowPass() const
     {
-        return m_inShadowPass && m_cascade == 1;
+        return m_inShadowPass && m_cascade >= 1;
     }
     void beginShadowPass(int cascade = 0);
     void endShadowPass();
@@ -183,6 +204,8 @@ class AdvancedLighting
 
   private:
     void releaseFramebuffer();
+    static void sphereRect(const float matrix[16], int size, const float centre[3], float radius,
+                           int rect[4]);
 
     bool m_triedInit;
     bool m_ok;
@@ -192,59 +215,111 @@ class AdvancedLighting
     int m_cascade = 0;           // the one being drawn
     FarShadowState m_farState;
 
-    unsigned int m_program;
+    // The train stamped on the coarse map (setStampFarTrain): asked for,
+    // due this frame, the whole map to be copied (drawn again under it), on
+    // the copy now, and where it was when stamped. Rectangles in the map's
+    // texels: x0, y0, x1, y1, round the train's shadow sphere.
+    bool stamping() const
+    {
+        return m_stampTrain && m_farBaseTexture;
+    }
+    // The cloud shadows' map (setBakeCloudShadows): x and z of its corner,
+    // 1 / how far it reaches, and 1 while it holds this frame's.
+    void bakeCloudShadows(const LightingFrame &frame);
+    bool m_bakeClouds = false;
+    float m_cloudArea[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    unsigned int m_cloudProgram = 0;
+    unsigned int m_cloudFbo = 0;
+    unsigned int m_cloudTexture = 0;
+
+    bool m_stampTrain = false;
+    bool m_stampNeeded = false;
+    bool m_stampWhole = false;
+    bool m_stampHasTrain = false;
+    uint64_t m_stampKey = 0;
+    int m_stampRect[4] = {0, 0, 0, 0};
+    uint64_t m_trainKey = 0; // this frame's (LightingFrame::trainKey)
+    int m_trainRect[4] = {0, 0, 0, 0};
+
+    // The same lighting shader twice: kCutout throws away the texels a
+    // cut-out texture leaves open (plants, leaves); kOpaque has no discard at
+    // all, so the graphics card can test and write the depth before it runs
+    // the shader, and a block hidden behind others costs no lighting.
+    // BlockMesh::Arena::draw picks kOpaque for the textures with no holes.
+    enum
+    {
+        kCutout = 0,
+        kOpaque = 1
+    };
+    unsigned int m_programs[2] = {0, 0};
     unsigned int m_shadowFbo;
     unsigned int m_shadowTexture;
     int m_shadowSize;
     unsigned int m_farFbo;
     unsigned int m_farTexture;
+    // the coarse map without the train, the train stamped on a copy of it
+    // (m_farTexture) while stamping()
+    unsigned int m_farBaseFbo;
+    unsigned int m_farBaseTexture;
     int m_farSize;
     int m_previousFbo;
 
-    int m_locInvView;
-    int m_locLightMatrix;
-    int m_locShadowMap;
-    int m_locFarMatrix;
-    int m_locFarShadowMap;
-    int m_locFarOn;
-    int m_locFarTexel;
-    int m_locFarNormalOffset;
-    int m_locFarDepthBias;
-    int m_locShadowsOn;
-    int m_locShadowTexel;
-    int m_locNormalOffset;
-    int m_locDepthBias;
-    int m_locLightDir;
-    int m_locLightColor;
-    int m_locSkyAmbient;
-    int m_locGroundAmbient;
-    int m_locFogColor;
-    int m_locSunDir;
-    int m_locSunColor;
-    int m_locDusk;
-    int m_locFogDensity;
-    int m_locHeadlightOn;
-    int m_locHeadPos;
-    int m_locHeadDir;
-    int m_locHeadColor;
-    int m_locHdr;
-    int m_locClipY;
-    int m_locTime;
-    int m_locView;
-    int m_locTexture;
-    int m_locWaterLevel;
-    int m_locBlockLightColor;
-    int m_locWetness;
-    int m_locTranslucent;
-    int m_locDaylight;
-    int m_locMaterialsOn = -1;
-    int m_locMatReflect = -1;
-    int m_locMatA = -1;
-    int m_locMatB = -1;
-    int m_locZenith = -1;
-    int m_locHorizon = -1;
-    int m_locNight = -1;
-    int m_locOvercast = -1;
+    // Where each uniform is in one of the two programs (compiled apart, the
+    // driver may number them differently).
+    struct Uniforms
+    {
+        int invView = -1;
+        int lightMatrix = -1;
+        int shadowMap = -1;
+        int farMatrix = -1;
+        int farShadowMap = -1;
+        int farOn = -1;
+        int farTexel = -1;
+        int farNormalOffset = -1;
+        int farDepthBias = -1;
+        int shadowsOn = -1;
+        int shadowTexel = -1;
+        int normalOffset = -1;
+        int depthBias = -1;
+        int lightDir = -1;
+        int lightColor = -1;
+        int skyAmbient = -1;
+        int groundAmbient = -1;
+        int fogColor = -1;
+        int sunDir = -1;
+        int sunColor = -1;
+        int dusk = -1;
+        int fogDensity = -1;
+        int headlightOn = -1;
+        int headPos = -1;
+        int headDir = -1;
+        int headColor = -1;
+        int hdr = -1;
+        int time = -1;
+        int view = -1;
+        int texture = -1;
+        int waterLevel = -1;
+        int blockLightColor = -1;
+        int wetness = -1;
+        int translucent = -1;
+        int daylight = -1;
+        int materialsOn = -1;
+        int matReflect = -1;
+        int matA = -1;
+        int matB = -1;
+        int zenith = -1;
+        int horizon = -1;
+        int night = -1;
+        int overcast = -1;
+        int cloudMap = -1;
+        int cloudArea = -1;
+    };
+    Uniforms m_uniforms[2];
+    static Uniforms locate(unsigned int program);
+    void deletePrograms();
+    void setUniforms(const Uniforms &u, const LightingFrame &frame, const float view[16],
+                     const float invView[16]);
+    bool m_clipping = false; // begin() turned on GL_CLIP_PLANE0 (the mirrored picture)
 
     // Results of prepare() (SunLight::plan), kept between the shadow and the
     // main passes, and the coarse map's camera between frames.

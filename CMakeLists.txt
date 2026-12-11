@@ -99,7 +99,9 @@ add_library(RollerCoastersCore STATIC
     src/CallBacks.H src/CallBacks.cpp
     src/ChaseRig.h src/ChaseRig.cpp
     src/ControlPoint.H src/ControlPoint.cpp
+    src/ControlPointShape.h src/ControlPointShape.cpp
     src/EditKeys.h src/EditKeys.cpp
+    src/EditOverlay.h src/EditOverlay.cpp
     src/Folders.h src/Folders.cpp
     src/Frustum.h src/Frustum.cpp
     src/GameMenu.h src/GameMenu.cpp
@@ -132,12 +134,14 @@ add_library(RollerCoastersCore STATIC
     src/TrainModel.h src/TrainModel.cpp
     src/TrainViewControl.cpp
     src/TrainViewEffects.cpp
+    src/TrainViewVulkan.cpp
     src/TransformGizmo.h src/TransformGizmo.cpp
     src/Ui/Gui.h src/Ui/Gui.cpp
     src/Ui/GuiGl.h src/Ui/GuiGl.cpp
     src/Ui/PixelFont.h src/Ui/PixelFont.cpp
     src/Ui/UiAtlas.h src/Ui/UiAtlas.cpp
     src/UnderwaterOptics.h
+    src/VulkanGame.h src/VulkanGame.cpp
     src/VulkanGui.h src/VulkanGui.cpp
     src/VulkanPreview.h src/VulkanPreview.cpp
     src/VulkanProbe.h src/VulkanProbe.cpp
@@ -145,6 +149,7 @@ add_library(RollerCoastersCore STATIC
     src/VulkanResources.h src/VulkanResources.cpp
     src/VulkanTerrain.h src/VulkanTerrain.cpp
     src/VulkanRide.h src/VulkanRide.cpp
+    src/VulkanScene.h src/VulkanScene.cpp
     src/VulkanSea.h src/VulkanSea.cpp
     src/VulkanSeaLife.h src/VulkanSeaLife.cpp
     src/VulkanSeaPost.cpp

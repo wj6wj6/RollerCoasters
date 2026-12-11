@@ -386,7 +386,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     dropMoving(); // back to an island: the moving things' buffers go too
 
     // Every chunk's blocks, then every chunk's plants, water and glass
-    // (ADR 0029). Within each, texture by texture, and for a texture the
+    // (ADR 0032). Within each, texture by texture, and for a texture the
     // chunks in their order: a texture's faces of chunks that follow each
     // other follow each other in the buffer too, so gather() joins them into
     // one draw when both are in view. Each range remembers where its

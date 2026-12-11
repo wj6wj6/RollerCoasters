@@ -57,6 +57,10 @@
                   ground; the sea's pictures are drawn whenever Water,
                   Bloom or SSAO is on, as OpenGL's.
 
+                  Step 10f: the world itself (all of the above but the
+                  window, the keys, the camera and the numbers) is a
+                  VulkanScene, which the program's window draws too.
+
                   Keys: 1, 2, 3 frames in flight; C made-up work for the
                   processor (8 ms a frame, after the frame's fence); G
                   made-up work for the card (0, 4, 8, 16 ms of clears); V vsync on and off;

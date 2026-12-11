@@ -86,10 +86,20 @@ Lights basicLights(bool topView);
 bool fixedLights(Lights &lights);
 
 // The OpenGL context is gone: the shader's name is dropped, and the next
-// draw makes it again (LandWorld/OceanWorld::releaseResources).
+// draw makes it again (LandWorld/OceanWorld::releaseResources); so are
+// setCutoutPrograms()' names.
 void forgetShader();
 // For tests: false draws with the fixed lights again, to compare.
 void useShader(bool on);
+
+// While `cutout` (a shader that throws away the texels a cut-out texture
+// leaves open) is bound, Arena::draw binds `opaque` (the same shader
+// without that, its uniforms set alike) for the textures with no holes
+// (PixelArt::uploadedSolid()), and `cutout` again after. A shader with a
+// discard anywhere keeps the graphics card from testing and writing the
+// depth before it runs, so every hidden block would be lit for nothing.
+// AdvancedLighting::begin() and end() set it; 0, 0: off.
+void setCutoutPrograms(unsigned int cutout, unsigned int opaque);
 
 // As stored: 44 bytes.
 struct PackedVertex
@@ -149,6 +159,25 @@ int drawWindow();
 // The rule itself, for tests.
 int windowFor(const char *vendor);
 
+// Which faces Arena::draw() draws. A block world's faces are wound
+// counter-clockwise seen from the side they face (their normal), so where a
+// face's texture has no holes (PixelArt::uploadedSolid) its back can be
+// culled: from behind it is always inside or under something that hides it.
+// A texture with holes (leaves, flowers) keeps both sides, since through
+// its holes the backs of the faces behind show. ADR 0029.
+enum class Faces
+{
+    Both,
+    CullSolidBacks,
+};
+
+// Whether a face wound counter-clockwise in object space is wound
+// counter-clockwise on the screen under these matrices (column-major, as
+// OpenGL keeps them): yes for an ordinary camera; no when one of them mirrors
+// the picture, as the water's reflection (a mirrored modelview) and the Top
+// view (a projection whose near plane is behind its far one) do.
+bool counterClockwiseFront(const float modelview[16], const float projection[16]);
+
 class Arena
 {
   public:
@@ -186,8 +215,12 @@ class Arena
     // how many to take. Leaves the last texture bound and the current values
     // as the last non-empty mesh's last vertex. With no shader bound, the
     // blocks shader (Lights, fixedLights()) lights them in place of the
-    // fixed pipeline, and is unbound after.
-    void draw(const std::vector<const Mesh *> &meshes, int window = 0) const;
+    // fixed pipeline, and is unbound after. With Faces::CullSolidBacks the
+    // backs of the faces with a solid texture are culled (the front face
+    // picked by counterClockwiseFront() from the current matrices); the
+    // culling state is as it was after.
+    void draw(const std::vector<const Mesh *> &meshes, int window = 0,
+              Faces faces = Faces::Both) const;
     // The see-through faces (water, glass) drawn by draw() twice: first
     // only their depth, then their colour where it is the nearest
     // (GL_LEQUAL, the depth not written again), laid over the picture by

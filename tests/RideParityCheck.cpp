@@ -7,13 +7,15 @@
 // and the two are compared pixel by pixel. Also checks, without a card, the data both are drawn
 // from: MatrixMath::rotation against glRotatef's matrix, the track's triangles (every quad of
 // the sleepers, plates and rail strips, the wood first) and the train's parts (whole quads,
-// pictures that exist, as many as draw() draws), and replacing the track on the card.
+// pictures that exist, as many as draw() draws), and replacing the track on the card. Step 10g:
+// a third shot with the control points (ControlPoint::draw against VulkanRide::setPoints).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
 // --require (tests/linux passes it); --require-validation also fails it without the layer.
 // --save <prefix> writes <prefix>-opengl-<n>.ppm and -vulkan-<n>.ppm, to look at.
 #include "BlockMesh.h"
+#include "ControlPointShape.h"
 #include "MatrixMath.h"
 #include "Track.H"
 #include "TrackRenderer.H"
@@ -43,10 +45,12 @@ namespace
 const int kWidth = 640, kHeight = 480;
 const float kSky[4] = {0.0f, 0.0f, 0.3f, 0.0f}; // TrainView's clear colour, Lighting off
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
-// Two moments of the ride: where the train is and how far the riders' animation is.
-const int kShots = 2;
-const float kTrainU[kShots] = {1.3f, 5.5f};
-const float kTime[kShots] = {2.5f, 9.9f};
+// Two moments of the ride: where the train is and how far the riders' animation is. Step 10g:
+// the second again with the control points shown (Edit on), the third one selected.
+const int kShots = 3;
+const float kTrainU[kShots] = {1.3f, 5.5f, 5.5f};
+const float kTime[kShots] = {2.5f, 9.9f, 9.9f};
+const int kPointsShot = 2, kSelected = 2;
 int failures = 0;
 
 void expect(bool ok, const char *what)
@@ -236,6 +240,15 @@ bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float
             glEnable(GL_DEPTH_TEST);
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kTime[shot]);
+            // the control points as TrainView::drawStuff() draws them
+            if (shot == kPointsShot)
+                for (size_t i = 0; i < track.points.size(); ++i)
+                {
+                    unsigned char colour[3];
+                    ControlPointShape::colour(static_cast<int>(i) == kSelected, colour);
+                    glColor3ubv(colour);
+                    track.points[i].draw();
+                }
             shots[shot] = readBack();
         }
         glError = glGetError();
@@ -279,7 +292,7 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
         {
             replaced = true;
             ok = true;
-            std::vector<TrainModel::Part> parts;
+            std::vector<TrainModel::Part> parts, points;
             for (int shot = 0; shot < kShots && ok; ++shot)
             {
                 // After the first shot's frames went to the card: the
@@ -293,6 +306,11 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
                 track.trainU = kTrainU[shot];
                 TrainModel::parts(track, kSpline, kTime[shot], parts);
                 ride.setTrain(parts);
+                if (shot == kPointsShot)
+                    ControlPointShape::parts(track, kSelected, points);
+                else
+                    points.clear();
+                ride.setPoints(points);
                 ride.set(camera(track).viewProjection, BlockMesh::basicLights(false));
                 if (!renderer.captureNext())
                 {
@@ -450,6 +468,16 @@ int main(int argc, char **argv)
         expect(drawn * 10 >= total, what);
         std::snprintf(what, sizeof(what), "shot %d: OpenGL and Vulkan drew the same ride", shot);
         expect(different * 200 <= total, what);
+    }
+    if (glDrew && vkDrew)
+    {
+        // the points showed, in both (the same moment without them before)
+        int most = 0;
+        const int glPoints = differing(opengl[kPointsShot - 1], opengl[kPointsShot], 2, most);
+        const int vkPoints = differing(vk[kPointsShot - 1], vk[kPointsShot], 2, most);
+        std::printf("control points: %d pixels changed in OpenGL, %d in Vulkan\n", glPoints,
+                    vkPoints);
+        expect(glPoints > 500 && vkPoints > 500, "the control points show, in both");
     }
 
     std::printf("%s\n", failures == 0 ? "RideParityCheck passed" : "RideParityCheck FAILED");

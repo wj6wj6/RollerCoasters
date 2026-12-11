@@ -32,6 +32,7 @@ check(BlockMeshCheck)
 check(CameraMatrixCheck)
 check(ChaseRigCheck)
 check(EditKeysCheck)
+check(EditingAidsCheck)
 check(FlyCamCheck)
 check(FoldersCheck)
 check(FrustumCheck)
@@ -42,6 +43,7 @@ check(GuiCheck)
 check(HeadLookCheck)
 check(KeyBindsCheck)
 check(LandRideClearanceCheck TIMEOUT 120)
+check(LandWindingCheck TIMEOUT 120)
 check(MaterialsCheck)
 check(MobsCheck)
 check(OceanRideClearanceCheck TIMEOUT 120)
@@ -78,6 +80,9 @@ check(SunParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 8a: the sky and the sea (HDR, reflection, refraction, tone mapping) drawn by OpenGL
 # and by Vulkan, compared; and the six shader files SeaGlsl::port() makes from OpenGL's GLSL.
 check(SeaParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+# Step 10f: the game's window drawn with Vulkan (VulkanGame): the title, the loading screen,
+# the flat island with Lighting off and on, Quit to Title.
+check(VulkanGameCheck TIMEOUT 180 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 10: the big island with the demo ride on it, lit by the sun (the trestles, the
 # headlight), drawn by OpenGL and by Vulkan, compared.
 check(SceneryParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})

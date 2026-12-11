@@ -18,6 +18,7 @@
 #include <math.h>
 
 #include "TrackRenderer.H"
+#include "EditOverlay.h"
 #include "Materials.h"
 
 namespace
@@ -738,8 +739,14 @@ void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool d
     glPopAttrib();
 }
 
-void TrackRenderer::drawSamples() const
+void TrackRenderer::paintSamples(const CTrack &track, TrackSplineType splineType, bool adaptive,
+                                 EditOverlay::Painter &painter)
 {
+    if (track.points.size() < 4)
+        return;
+    // (the mesh draw() worked out; Vulkan does not call draw())
+    if (m_mesh.update(track, splineType, adaptive))
+        m_bufferStale = true;
     const std::vector<TrackArcSample> &samples = m_mesh.railSamples();
     if (samples.size() < 2)
         return;
@@ -748,9 +755,9 @@ void TrackRenderer::drawSamples() const
     // direction there is the average of the pieces on either side, which is
     // what the rails' own frames come close to.
     const size_t n = samples.size();
-    std::vector<float> line, ribs;
-    line.reserve(n * 3);
-    ribs.reserve(n * 6);
+    std::vector<Pnt3f> line, ribs;
+    line.reserve(n);
+    ribs.reserve(n * 2);
     for (size_t i = 0; i < n; ++i)
     {
         const Pnt3f &here = samples[i].position;
@@ -760,44 +767,46 @@ void TrackRenderer::drawSamples() const
         Pnt3f side, up;
         makeTrackFrame(subtract(after, before), side, up);
         const Pnt3f centre = here + up * (kRailTop + 0.02f);
-        line.insert(line.end(), {centre.x, centre.y, centre.z});
+        line.push_back(centre);
         const float reach = kRailOffset + kFootHalfWidth + 0.25f;
         const Pnt3f a = centre + side * -reach, b = centre + side * reach;
-        ribs.insert(ribs.end(), {a.x, a.y, a.z, b.x, b.y, b.z});
+        ribs.push_back(a);
+        ribs.push_back(b);
     }
 
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LINE_BIT | GL_POINT_BIT);
-    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
-    if (GLAD_GL_VERSION_1_5)
-        glBindBuffer(GL_ARRAY_BUFFER, 0); // the arrays below are in memory
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glDisable(GL_DEPTH_TEST); // seen through the ground and tunnels too
-    glDisable(GL_CULL_FACE);
-    glEnableClientState(GL_VERTEX_ARRAY);
-
-    // as a block game's debug lines: a dark outline under bright ones, so
-    // they read on snow and on grass alike
+    // seen through the ground and tunnels too. As a block game's debug
+    // lines: a dark outline under bright ones, so they read on snow and on
+    // grass alike.
+    const auto at = [](const Pnt3f &p, float out[3]) {
+        out[0] = p.x;
+        out[1] = p.y;
+        out[2] = p.z;
+    };
+    float a[3], b[3];
     for (int pass = 0; pass < 2; ++pass)
     {
         const bool outline = pass == 0;
-        glLineWidth(outline ? 4.0f : 2.0f);
-        glVertexPointer(3, GL_FLOAT, 0, ribs.data());
-        if (outline)
-            glColor3f(0.0f, 0.0f, 0.0f);
-        else
-            glColor3f(1.0f, 0.85f, 0.1f); // ribs: yellow
-        glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(n * 2));
-        glVertexPointer(3, GL_FLOAT, 0, line.data());
-        if (!outline)
-            glColor3f(0.25f, 0.9f, 1.0f); // centre line: cyan
-        glDrawArrays(GL_LINE_STRIP, 0, static_cast<GLsizei>(n));
-        glPointSize(outline ? 8.0f : 5.0f);
-        if (!outline)
-            glColor3f(1.0f, 0.3f, 0.2f); // samples: red
-        glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(n));
+        const float width = outline ? 4.0f : 2.0f;
+        const ui::Color black = EditOverlay::colour(0.0f, 0.0f, 0.0f);
+        const ui::Color rib = outline ? black : EditOverlay::colour(1.0f, 0.85f, 0.1f);    // yellow
+        const ui::Color centre = outline ? black : EditOverlay::colour(0.25f, 0.9f, 1.0f); // cyan
+        const ui::Color sample = outline ? black : EditOverlay::colour(1.0f, 0.3f, 0.2f);  // red
+        for (size_t i = 0; i + 1 < ribs.size(); i += 2)
+        {
+            at(ribs[i], a);
+            at(ribs[i + 1], b);
+            painter.line(a, b, width, rib);
+        }
+        for (size_t i = 0; i + 1 < line.size(); ++i)
+        {
+            at(line[i], a);
+            at(line[i + 1], b);
+            painter.line(a, b, width, centre);
+        }
+        for (const Pnt3f &p : line)
+        {
+            at(p, a);
+            painter.dot(a, outline ? 8.0f : 5.0f, sample, false);
+        }
     }
-
-    glPopClientAttrib();
-    glPopAttrib();
 }

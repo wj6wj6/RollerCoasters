@@ -25,7 +25,7 @@
                                      of each chunk in view, sorted by
                                      texture so each texture is bound once;
                                      ranges that follow on in the buffer
-                                     joined into one (ADR 0029)
+                                     joined into one (ADR 0032)
                     mip levels       PixelArt::mipmaps, the same levels
                                      OpenGL is given, copied level by level
 

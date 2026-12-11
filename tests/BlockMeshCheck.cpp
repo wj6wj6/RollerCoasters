@@ -6,8 +6,15 @@
 // values a draw leaves. Then how an Arena (in memory, as without OpenGL)
 // places meshes in pages and which calls a pass makes: one per page and
 // texture, the textures in order of their names, the ranges of one texture
-// in the order of the meshes. No OpenGL.
+// in the order of the meshes. Last, which pictures the lighting shader may
+// draw without its cut-out (PixelArt::solid(), for
+// BlockMesh::setCutoutPrograms()), and which way round the faces in front are
+// wound under a camera, the water's reflection and the Top view
+// (counterClockwiseFront(), for Faces::CullSolidBacks). No OpenGL.
 #include "BlockMesh.h"
+#include "LandTextures.h"
+#include "MatrixMath.h"
+#include "PixelArt.h"
 
 #include <cmath>
 #include <cstdio>
@@ -31,6 +38,26 @@ static BlockMesh::Vertex vertex(float x, float nx, float ny, float nz, float sha
     v.extra[2] = 1.6129f;
     v.extra[3] = 0.015833f;
     return v;
+}
+
+// Whether the triangle comes out counter-clockwise on the screen (in
+// normalised device coordinates) under these OpenGL matrices.
+static bool screenCounterClockwise(const float modelview[16], const float projection[16],
+                                   const float (&triangle)[3][3])
+{
+    float clip[16];
+    multiply(projection, modelview, clip);
+    float x[3], y[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        float p[4];
+        for (int row = 0; row < 4; ++row)
+            p[row] = clip[row] * triangle[i][0] + clip[4 + row] * triangle[i][1] +
+                     clip[8 + row] * triangle[i][2] + clip[12 + row];
+        x[i] = p[0] / p[3];
+        y[i] = p[1] / p[3];
+    }
+    return (x[1] - x[0]) * (y[2] - y[0]) - (y[1] - y[0]) * (x[2] - x[0]) > 0.0f;
 }
 
 int main()
@@ -183,6 +210,63 @@ int main()
            "windowFor(): NVIDIA all at once, others one chunk at a time");
     arena.forget();
     expect(arena.bytes() == 0 && arena.buffers() == 0, "forget() empties it");
+
+    // Solid: no texel under half opaque, so a cut-out (alpha < 0.5) never
+    // throws any of it away, even averaged into the mip levels.
+    PixelArt::Image picture(4 * 4 * 4, 255);
+    expect(PixelArt::solid(picture), "an opaque picture is solid");
+    picture[7] = 128;
+    expect(PixelArt::solid(picture), "alpha 128 is still solid");
+    picture[7] = 127;
+    expect(!PixelArt::solid(picture), "alpha 127 is a hole");
+    expect(!PixelArt::solid(PixelArt::Image()), "no picture is not solid");
+    expect(!PixelArt::solid(PixelArt::Image(3, 255)), "less than one texel is not solid");
+    expect(!PixelArt::solid(PixelArt::Image(9, 255)), "a broken last texel is not solid");
+    expect(!PixelArt::solid(PixelArt::blank(4)), "a blank picture is not solid");
+    expect(PixelArt::solid(LandTextures::make(LandTextures::STONE)), "stone is solid");
+    expect(PixelArt::solid(LandTextures::make(LandTextures::DIRT)), "dirt is solid");
+    // drawSeeThrough() draws them through Arena::draw: kOpaque (ADR 0028)
+    expect(PixelArt::solid(LandTextures::make(LandTextures::WATER)), "water has no holes");
+    expect(PixelArt::solid(LandTextures::make(LandTextures::WINDOW)), "glass has no holes");
+    expect(!PixelArt::solid(LandTextures::make(LandTextures::LEAVES_OAK)), "oak leaves have holes");
+    expect(!PixelArt::solid(LandTextures::make(LandTextures::TALL_GRASS)), "tall grass has holes");
+    expect(!PixelArt::uploadedSolid(12345u), "a name never uploaded is not solid");
+
+    // counterClockwiseFront() against the picture itself: a face the camera
+    // sees, wound counter-clockwise round its normal, comes out on the screen
+    // counter-clockwise exactly when it says so (ADR 0029).
+    float camera[16], lens[16];
+    const float eye[3] = {10.0f, 20.0f, 30.0f}, centre[3] = {0.0f, 0.0f, 0.0f};
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    lookAt(eye, centre, up, camera);
+    perspective(60.0f, 1.6f, 0.1f, 1000.0f, lens);
+    const float top[3][3] = {{0, 0, 0}, {0, 0, 1}, {1, 0, 0}};    // normal +y
+    const float bottom[3][3] = {{0, 5, 0}, {1, 5, 0}, {0, 5, 1}}; // normal -y, above the water
+    expect(BlockMesh::counterClockwiseFront(camera, lens) &&
+               screenCounterClockwise(camera, lens, top),
+           "a camera keeps the winding");
+    // the water's reflection (PostEffects): y -> -y round the water at 0; it
+    // sees the undersides of what is above the water
+    float mirror[16], mirrored[16];
+    identity(mirror);
+    mirror[5] = -1.0f;
+    multiply(camera, mirror, mirrored);
+    expect(!BlockMesh::counterClockwiseFront(mirrored, lens) &&
+               !screenCounterClockwise(mirrored, lens, bottom),
+           "the reflection turns it round");
+    // the Top view (TrainView): straight down, near 230 behind far -400
+    float turn[16], move[16], topView[16], topLens[16];
+    rotationX(-90.0f, turn);
+    translation(-20.0f, 0.0f, 30.0f, move);
+    multiply(turn, move, topView);
+    ortho(-160.0f, 160.0f, -100.0f, 100.0f, 230.0f, -400.0f, topLens);
+    expect(!BlockMesh::counterClockwiseFront(topView, topLens) &&
+               !screenCounterClockwise(topView, topLens, top),
+           "the Top view turns it round");
+    ortho(-160.0f, 160.0f, -100.0f, 100.0f, 0.1f, 1000.0f, topLens);
+    expect(BlockMesh::counterClockwiseFront(camera, topLens) &&
+               screenCounterClockwise(camera, topLens, top),
+           "an ordinary ortho keeps it");
 
     std::printf(ok ? "BlockMeshCheck passed\n" : "BlockMeshCheck FAILED\n");
     return ok ? 0 : 1;

@@ -25,6 +25,7 @@
 #include "TrackSampling.h"
 #include "TrainModel.h"
 #include "TrainWindow.H"
+#include "VulkanGame.h"
 #include "Utilities/3DUtils.h"
 #include "Utilities/Platform.H"
 #include "TexturePack.h"
@@ -59,6 +60,10 @@ class TrainViewScene : public SceneCallbacks
     void drawSurfaceWater() override
     {
         m_view->drawLandWater();
+    }
+    void drawTrainShadow() override
+    {
+        m_view->drawTrain(true);
     }
     void drawUnderwater(bool shadowPass) override
     {
@@ -271,6 +276,14 @@ void TrainView::dropStone(int mouseX, int mouseY)
     // stone switches the other waves to Wave Equation
     if (!WaterWaves::usesGrid(WaterWaves::fromIndex(tw->settings.waves)))
         tw->settings.waves = static_cast<int>(WaveModel::Equation);
+    if (tw->vulkan)
+    {
+        // into the wave equation's grid on the card (VulkanScene)
+        if (tw->vulkan->world())
+            tw->vulkan->world()->dropStone(mouseX, mouseY);
+        tw->damageMe();
+        return;
+    }
     effects.surface().setModel(WaterWaves::fromIndex(tw->settings.waves));
     effects.surface().addDrop(WaterWaves::stone(x, z));
     tw->damageMe();
@@ -565,18 +578,8 @@ void TrainView::drawLoadingScreen(float done, const char *stage)
         return;
 
     // The stage in the pixel font over a grey bar that fills with green, and
-    // the percentage under it (Ui/Gui.h).
-    const float filled = fmaxf(0.0f, fminf(1.0f, done));
-    m_gui.beginFrame(w(), h());
-    const int middleX = m_gui.width() / 2, middleY = m_gui.height() / 2;
-    m_gui.text(middleX, middleY - 16, stage, ui::kWhite, ui::Align::Center);
-    const int barWidth = m_gui.width() * 3 / 5 < 200 ? m_gui.width() * 3 / 5 : 200;
-    const ui::Rect bar = {middleX - barWidth / 2, middleY, barWidth, 3};
-    m_gui.fill(bar, {128, 128, 128, 255});
-    m_gui.fill({bar.x, bar.y, static_cast<int>(static_cast<float>(barWidth) * filled), bar.h},
-               {128, 255, 128, 255});
-    char percent[16];
-    snprintf(percent, sizeof(percent), "%d%%", static_cast<int>(filled * 100.0f));
-    m_gui.text(middleX, middleY + 9, percent, {204, 204, 204, 255}, ui::Align::Center);
+    // the percentage under it (Ui/Gui.h; TrainViewVulkan.cpp lays it out
+    // for Vulkan too).
+    layOutLoading(done, stage);
     m_guiRenderer.draw(m_gui);
 }

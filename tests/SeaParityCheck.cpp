@@ -20,8 +20,9 @@
 // in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it).
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
-// OpenGL's GLSL today, and that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
-// from the repository root to read them). --write-shaders writes the six files again (then
+// OpenGL's GLSL today, that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
+// from the repository root to read them) and that its table of the detail waves is what its
+// rules give. --write-shaders writes the six files again (then
 // run scripts/check.ps1 -Stage shaders).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
@@ -92,7 +93,7 @@ struct Shot
     float rain = 0.0f; // LightingFrame::rain and wetness (step 8e: the pond's shot, in the rain)
     bool water = true; // World > Water (step 9b: off in the last shot)
 };
-const int kShots = 10;
+const int kShots = 11;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -102,7 +103,9 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {15.0f, WaveModel::Gerstner, 3, 1.0f},
                                 {22.0f, WaveModel::Gerstner, 1},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
-                                {9.0f, WaveModel::Blend, 0}};
+                                {9.0f, WaveModel::Blend, 0},
+                                {11.0f, WaveModel::Gerstner, 4}};
+const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -118,6 +121,7 @@ std::string shotName(const Shot &shot)
                   shot.camera == 1   ? ", the fish"
                   : shot.camera == 2 ? ", under the water"
                   : shot.camera == 3 ? ", the pond in the rain"
+                  : shot.camera == 4 ? ", the Top camera"
                   : !shot.water      ? ", Water off"
                                      : "");
     return name;
@@ -150,6 +154,7 @@ struct Camera
 {
     float eye[3], look[3];
     float projection[16], view[16], viewProjection[16];
+    bool orthographic = false; // the Top camera's (LightingFrame::orthographic)
 };
 
 // 0: out over the sea east of the island, low, looking back at it: the
@@ -161,9 +166,27 @@ struct Camera
 // surface from below.
 // 3: on the island, looking down at the pond (pond()) from its south-east:
 // its still top and the two sides that fall to the grass.
+// 4 (step 10f): TrainView's Top camera on the flat island, straight down
+// through an orthographic projection (cameraMatrices()): the island and the
+// sea round it, with no fog and no traced reflections on the water.
 Camera camera(int which)
 {
     Camera c;
+    if (which == 4)
+    {
+        const float half = 110.0f; // TrainView::topViewHalf() without the scenery
+        const float aspect = static_cast<float>(kWidth) / kHeight;
+        ortho(-half * aspect, half * aspect, -half, half, 230.0f, -400.0f, c.projection);
+        float turn[16];
+        rotationX(-90.0f, turn); // the centre (0, 0) under the camera
+        std::memcpy(c.view, turn, sizeof(turn));
+        multiply(c.projection, c.view, c.viewProjection);
+        c.eye[0] = c.eye[1] = c.eye[2] = 0.0f;
+        c.look[0] = c.look[2] = 0.0f;
+        c.look[1] = -1.0f;
+        c.orthographic = true;
+        return c;
+    }
     const float views[4][2][3] = {{{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
                                   {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
                                   {{189.5f, -6.0f, 510.0f}, {189.5f, -4.0f, 540.0f}},
@@ -443,10 +466,10 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glMatrixMode(GL_MODELVIEW);
                 glLoadMatrixf(cam.view);
                 glEnable(GL_DEPTH_TEST);
-                renderAdvancedFrame(
-                    lighting, effects,
-                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain, s.water),
-                    toggles, kWidth, kHeight, scene);
+                LightingFrame frame =
+                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain, s.water);
+                frame.orthographic = cam.orthographic; // (TrainView: the Top camera)
+                renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
             }
             shots[shot] = readBack();
             if (run)
@@ -599,10 +622,11 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     // height only with Water on)
                     LightingFrame frame = lightingFrame(
                         track, s.hour, equation ? runTime(f) : kSeconds, s.rain, s.water);
+                    frame.orthographic = cam.orthographic;
                     if (s.water)
                     {
                         frame.waterLevel = level;
-                        frame.cameraUnderwater = cam.eye[1] < level;
+                        frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
                     }
                     frame.hdr = true;
                     float invView[16];
@@ -780,6 +804,76 @@ void checkOptics()
         }
     }
     expect(true, "sun.frag has UnderwaterOptics.h's GLSL as it is");
+}
+
+// The numbers in kDetailWave and kDetailPhase (UnderwaterOptics.h) are the
+// twenty waves its rules give, worked out again here in float, as the
+// shaders worked them out before they were written down. No card needed.
+void checkDetailWaves()
+{
+    const std::string glsl = kOceanWavesGlsl;
+    std::vector<float> table;
+    for (const char *name : {"kDetailWave[20] = vec4[20](", "kDetailPhase[20] = vec4[20]("})
+    {
+        size_t at = glsl.find(name);
+        const size_t end = at == std::string::npos ? at : glsl.find(");", at);
+        if (end == std::string::npos)
+            break;
+        at += std::strlen(name);
+        while ((at = glsl.find("vec4(", at)) < end)
+        {
+            at += 5;
+            for (int k = 0; k < 4 && at < end; ++k)
+            {
+                const char *from = glsl.c_str() + at;
+                char *next = nullptr;
+                table.push_back(std::strtof(from, &next));
+                if (next == from)
+                    at = end; // not a number: the count below fails
+                else
+                    at = static_cast<size_t>(next - glsl.c_str()) + 1; // past the , or )
+            }
+        }
+    }
+    if (table.size() != 160)
+    {
+        expect(false, "UnderwaterOptics.h has the twenty detail waves' numbers");
+        return;
+    }
+    auto number = [](int i, int k) {
+        static const float step[] = {0.4142136f, 0.7320508f, 0.2360680f, 0.6457513f, 0.3166248f};
+        const float x = static_cast<float>(i) * step[k - 1] + static_cast<float>(k) * 0.6180340f;
+        return x - std::floor(x);
+    };
+    float freq = 0.72f;
+    float slope = 0.13f;
+    float worst = 0.0f;
+    for (int i = 0; i < 20; ++i)
+    {
+        const float fi = static_cast<float>(i);
+        const float golden = fi * 0.6180339f + 0.13f;
+        const float side = (golden - std::floor(golden)) * 0.8f + number(i, 1) * 0.2f;
+        const float angle = 0.4f + (1.1f + fi / 19.0f) * (side * 2.0f - 1.0f) * 1.2f;
+        const float way = (247352 >> i) & 1 ? -1.0f : 1.0f;
+        const float wave[8] = {std::cos(angle),
+                               std::sin(angle),
+                               freq,
+                               (std::sqrt(9.8f * freq) * 0.58f + 0.30f * freq) * way,
+                               number(i, 2) * 6.2831853f,
+                               number(i, 3) * 6.28f,
+                               number(i, 4) * 6.28f,
+                               slope};
+        for (int k = 0; k < 8; ++k)
+        {
+            const float written = table[k < 4 ? i * 4 + k : 80 + i * 4 + k - 4];
+            worst = (std::max)(worst,
+                               std::fabs(written - wave[k]) / (std::max)(std::fabs(wave[k]), 1.0f));
+        }
+        freq *= 1.2f * (1.0f + 0.12f * (number(i, 5) - 0.5f));
+        slope *= 0.89f;
+    }
+    std::printf("the detail waves' numbers: off by at most %.2g\n", worst);
+    expect(worst < 1e-5f, "UnderwaterOptics.h's detail waves are the ones its rules give");
 }
 // The uniform blocks SeaGlsl::port() lays out, against std140 worked out
 // again here, one member after another: a scalar on 4 bytes, vec2 on 8,
@@ -1067,6 +1161,7 @@ int main(int argc, char **argv)
 
     checkShaders(writeShaders);
     checkOptics();
+    checkDetailWaves();
     checkLayout();
     checkSeaData();
 
@@ -1182,15 +1277,17 @@ int main(int argc, char **argv)
         expect(run.seeThroughDraws[8] > 0 && run.seeThroughDraws[0] > run.seeThroughDraws[8],
                "the glass was drawn, and in the reflection the water on land too");
         // step 10d: the materials' reflections traced in every shot but
-        // the one under the water; none with Reflections Sky, which looks
-        // otherwise
+        // the one under the water and the Top camera's (step 10f: OpenGL
+        // traces none straight down); none with Reflections Sky, which
+        // looks otherwise
         bool traced = true;
         for (int shot = 0; shot < kShots; ++shot)
-            traced = traced && run.materialPasses[shot] == (shot == 5 ? 0 : 1);
+            traced = traced && run.materialPasses[shot] == (shot == 5 || shot == kTopShot ? 0 : 1);
         std::printf("the materials' traced reflections: %d pass(es) in the first shot, %d "
                     "under the water; with Reflections Sky %d, %d pixels changed\n",
                     run.materialPasses[0], run.materialPasses[5], run.skyPasses, run.skyChanged);
-        expect(traced, "the materials' reflections were traced in every shot above the water");
+        expect(traced, "the materials' reflections were traced in every shot above the water but "
+                       "the Top camera's");
         expect(run.skyPasses == 0 && run.skyChanged > 0,
                "with Reflections Sky none were traced, and the picture changed");
         if (!run.uniformError.empty())
@@ -1264,6 +1361,46 @@ int main(int argc, char **argv)
                     name.c_str(), different, total, most);
         expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
+        if (shot == kTopShot)
+        {
+            // Step 10f: the Top camera's pond. Vulkan traced its reflection
+            // on screen straight down (OpenGL traces none in an orthographic
+            // view): the pond darker in nearly every pixel, and streaks over
+            // the scenery's sea, while the whole picture stayed under 1%.
+            // So its middle alone (the pond's top, 2 blocks in from each
+            // side) must match.
+            const Camera cam = camera(kShotList[shot].camera);
+            int box[4] = {kWidth, kHeight, 0, 0}; // x0, y0, x1, y1
+            for (float x : {42.0f, 53.0f})
+                for (float z : {-23.0f, -12.0f})
+                {
+                    const float p[3] = {x, 2.2f, z};
+                    float clip[3];
+                    transformPoint(cam.viewProjection, p, clip); // (orthographic: w is 1)
+                    const int px = static_cast<int>((clip[0] * 0.5f + 0.5f) * kWidth);
+                    const int py = static_cast<int>((0.5f - clip[1] * 0.5f) * kHeight);
+                    box[0] = (std::min)(box[0], px);
+                    box[1] = (std::min)(box[1], py);
+                    box[2] = (std::max)(box[2], px);
+                    box[3] = (std::max)(box[3], py);
+                }
+            int inside = 0, unlike = 0;
+            for (int y = (std::max)(box[1], 0); y < (std::min)(box[3], kHeight); ++y)
+                for (int x = (std::max)(box[0], 0); x < (std::min)(box[2], kWidth); ++x)
+                {
+                    const size_t i = (static_cast<size_t>(y) * kWidth + x) * 4;
+                    int worst = 0;
+                    for (size_t c = 0; c < 3; ++c)
+                        worst = (std::max)(worst, std::abs(static_cast<int>(opengl[shot][i + c]) -
+                                                           vk[shot][i + c]));
+                    ++inside;
+                    unlike += worst > 8 ? 1 : 0;
+                }
+            std::printf("the Top camera's pond: %d of %d pixels differ by more than 8\n", unlike,
+                        inside);
+            expect(inside > 50 && unlike * 20 <= inside,
+                   "the Top camera's pond: no reflections traced straight down");
+        }
     }
 
     std::printf("%s\n", failures == 0 ? "SeaParityCheck passed" : "SeaParityCheck FAILED");

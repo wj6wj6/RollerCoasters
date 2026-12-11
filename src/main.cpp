@@ -9,7 +9,8 @@
      Comment:     The entry point: reads the command line, picks the
                   renderer (--renderer, else Options > Lighting > Renderer
                   as saved in data/options.txt), opens the window
-                  (TrainWindow for OpenGL, VulkanPreview for Vulkan) and
+                  (TrainWindow, drawn with OpenGL or Vulkan; the Vulkan
+                  doctor still opens VulkanPreview) and
                   runs it.
 
      Platform:    Visio Studio.Net 2003/2005
@@ -404,28 +405,16 @@ int main(int argc, char **argv)
                                                           : saved.renderer;
     if (renderer == AppControl::Renderer::Vulkan && options.mode == AppControl::Mode::Doctor)
         return vulkanDoctor(AppControl::environmentChecks());
-    std::string rendererNote; // shown once the OpenGL window is up
-    if (renderer == AppControl::Renderer::Vulkan)
-    {
-        VulkanPreview::Settings settings;
-        settings.skyColor = AdvancedLighting::skyColor;
-        if (options.waves >= 0) // --waves
-            settings.waves = WaterWaves::fromIndex(options.waves);
-        settings.rain = options.rain == AppControl::Switch::On; // --rain on
-        const VulkanPreview::Result preview = VulkanPreview::run(settings);
-        if (preview.end == VulkanPreview::End::Closed)
-            return AppControl::kPass;
-        // Esc, or Vulkan would not start: OpenGL, now and from the next run
-        // on (a renderer that fails should not greet every start).
-        if (preview.end == VulkanPreview::End::Failed)
-            rendererNote =
-                "Vulkan could not start:\n" + preview.error + "\n\nRenderer is set back to OpenGL.";
+    std::string rendererNote; // shown once the window is up
+    // A renderer that fails should not greet every start: OpenGL from the
+    // next run on too (unless --renderer chose it for this run only).
+    const auto backToOpenGL = [&]() {
         if (!options.rendererGiven)
         {
             saved.renderer = AppControl::Renderer::OpenGL;
             saved.saveFile();
         }
-    }
+    };
 
     int result = AppControl::kPass;
     if (options.mode == AppControl::Mode::Doctor)
@@ -435,7 +424,18 @@ int main(int argc, char **argv)
     tw.automated = automated;
     if (automated)
         tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
-    if (!tw.open(error))
+    bool opened = tw.open(error, renderer == AppControl::Renderer::Vulkan);
+    if (!opened && renderer == AppControl::Renderer::Vulkan && !automated)
+    {
+        rendererNote = "Vulkan could not start:\n" + error + "\n\nRenderer is set back to OpenGL.";
+        backToOpenGL();
+        // (the window read the choice when it was made: Options > Lighting
+        // shows OpenGL too)
+        if (!options.rendererGiven)
+            tw.savedOptions.renderer = AppControl::Renderer::OpenGL;
+        opened = tw.open(error);
+    }
+    if (!opened)
     {
         if (automated)
             AppControl::report({{"window", false, error}}, stdout);
@@ -467,6 +467,19 @@ int main(int argc, char **argv)
         tw.menu.show(tw, kScreens[static_cast<int>(options.menu)]);
     }
     tw.run();
+    if (!tw.vulkanError.empty()) // Vulkan failed while drawing: said once, then OpenGL
+    {
+        backToOpenGL();
+        if (automated)
+            AppControl::report({{"vulkan", false, tw.vulkanError}}, stdout);
+        else
+            MessageBoxA(nullptr,
+                        ("Vulkan stopped drawing:\n" + tw.vulkanError +
+                         "\n\nRenderer is set back to OpenGL.")
+                            .c_str(),
+                        "Train and Roller Coaster", MB_ICONWARNING);
+        return AppControl::kFail;
+    }
     if (!automated)
     {
         if (tw.restartAsked && !restartProgram())
