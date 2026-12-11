@@ -1368,10 +1368,14 @@ void glMain()
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
     // (the water on land a clear teal-green: the green of its bed shows
     // through it, the blue goes first after the red)
-    vec3 extinction = uIsland != 0 ? vec3(0.55, 0.13, 0.20) : vec3(0.24, 0.062, 0.042);
+    // (over the shore's sand the sea keeps more of the sand's warmth and
+    // takes a little of its blue as well: a soft aquamarine, as the shallows
+    // of a sandy beach, not the neon cyan that took all the red first)
+    vec3 extinction = uIsland != 0 ? vec3(0.55, 0.13, 0.20)
+                                   : mix(vec3(0.24, 0.062, 0.042), vec3(0.16, 0.05, 0.056), shallowMask);
     vec3 absorb = exp(-looksDeep * extinction);
     if (uIsland == 0)
-        refr *= exp(-looksDeep * vec3(0.12, 0.03, 0.0));
+        refr *= exp(-looksDeep * mix(vec3(0.12, 0.03, 0.0), vec3(0.08, 0.02, 0.01), shallowMask));
     else
         refr *= 0.8; // (a pond's bed is a little dimmer through it than in the open air)
     vec3 body = refr * absorb + scatter * (1.0 - absorb);
@@ -1381,6 +1385,7 @@ void glMain()
     if (uIsland == 0)
         body = mix(body, vec3(dot(body, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.78, 1.0, 1.08),
                    0.6 * uOvercast);
+
     if (uIsland == 0) {
         // Turquoise subsurface glow through thin sunlit wave crests, plus subtle
         // trough darkening ahead of each coastal breaker for crisp 3D relief.
@@ -1392,7 +1397,6 @@ void glMain()
         body += vec3(0.016, 0.115, 0.135) * uLightColor * sss * (0.35 + 0.65 * (1.0 - absorb.g));
         body *= 1.0 - 0.16 * max(-cH, 0.0) * shallowMask;
     }
-
     // A wave's trough can tip a grazing reflection just under the horizon,
     // where it would dive into the bed and punch a hole of bright sky in the
     // mirror: such a ray is bounced back up off the water (from #81).
