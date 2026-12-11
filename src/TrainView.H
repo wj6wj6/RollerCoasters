@@ -149,6 +149,8 @@ class TrainView final : public Viewport
     // it has to be encapsulated, since we draw differently if
     // we're drawing shadows (no colors, for example)
     void drawStuff(bool doingShadows = false);
+    // The train (TrainModel), unless the camera rides in it.
+    void drawTrain(bool doingShadows);
 
     // setup the projection - assuming that the projection stack has been
     // cleared for you
