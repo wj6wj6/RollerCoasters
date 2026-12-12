@@ -700,6 +700,17 @@ int seaBedTop(float cx, float cz, float edge)
     return -static_cast<int>(floorf(depth + 0.5f)) - 1;
 }
 
+// How many blocks (0 to 2) under the scenery limit something tall stops
+// here: changing slowly from place to place, with a block's jitter now and
+// then, so the tops of what reaches the limit roll up and down instead of
+// ending in one flat plane.
+int underLimit(int bx, int bz, unsigned int seed)
+{
+    const float n = valueNoise(centerOf(bx) * 0.07f, centerOf(bz) * 0.07f, seed);
+    return (std::min)(2,
+                      static_cast<int>(n * 2.6f) + static_cast<int>(hash(bx, bz, seed) % 5u == 0));
+}
+
 // Sand and stone terraces that step down away from the island, rocky
 // outcrops on the deep bed, and the rocky islet (its tunnel is carved later).
 void buildTerrain(Grid &g)
@@ -771,8 +782,11 @@ void buildTerrain(Grid &g)
             if (edge > 50.0f * kScale && rock > 0.62f && !keptFlat(cx, cz))
             {
                 int extra = 1 + static_cast<int>((rock - 0.62f) * 30.0f);
-                if (top + extra > kSceneryTop - 1)
-                    extra = kSceneryTop - 1 - top;
+                // Under the limit, lower in places (underLimit()), so a tall
+                // outcrop is not cut off into a flat table at one height.
+                const int cap = kSceneryTop - 1 - underLimit(bx, bz, 26u);
+                if (top + extra > cap)
+                    extra = cap - top;
                 for (int k = 1; k <= extra; ++k)
                     g.put(bx, top + k, bz,
                           (k == extra || hash(bx + k, bz, 24u) % 3u == 0) ? STONE : CAVE_ROCK);
@@ -807,8 +821,10 @@ void rockBlob(Grid &g, float cx, float cz, float radiusA, float radiusB, float a
             const float n = valueNoise(centerOf(bx) * 0.11f, centerOf(bz) * 0.11f, seed);
             const float height = (topY - baseY) * powf(1.0f - d2, 0.4f) + (n - 0.5f) * 7.0f;
             int top = base + static_cast<int>(floorf(height / kBlock + 0.5f));
-            if (top > kSceneryTop)
-                top = kSceneryTop;
+            // (rolling under the limit, as the outcrops)
+            const int cap = kSceneryTop - underLimit(bx, bz, seed + 7u);
+            if (top > cap)
+                top = cap;
             for (int j = base + 1; j <= top; ++j)
                 g.put(bx, j, bz,
                       (j == top || hash(bx * 5 + j, bz, seed) % 3u != 0) ? STONE : CAVE_ROCK);
@@ -928,16 +944,27 @@ void buildReefs(Grid &g)
                 coral = CORAL_PINK + (coral - CORAL_PINK + 1 + static_cast<int>((h >> 4) % 4u)) % 5;
 
             const float mound = valueNoise(cx * 0.08f, cz * 0.08f, 17u);
+            // how tall the heads grow about here: low mounds in some
+            // places, heads up to the scenery limit in others
+            const float grow = valueNoise(cx * 0.025f, cz * 0.025f, 57u);
+            // the room up to the limit coral keeps under (putCoral()), less
+            // in places (underLimit())
+            const int room = kSceneryTop - 1 - top - underLimit(bx, bz, 61u);
             if (mound > 0.6f)
             {
                 // Mounds rise steeply towards their middles, so they read as
                 // heads of coral and not as a flat floor of it; round their
                 // feet only every other block or so, the sand showing
-                // between.
-                int height =
-                    1 + static_cast<int>((mound - 0.6f) / 0.05f) + static_cast<int>(h % 3u == 0);
-                height = height > 4 ? 4 : height;
-                if (height == 1 && h % 2u == 0)
+                // between. Each head as tall as the reef grows there (a
+                // share of the room over it), a block more or less on each
+                // column, so the heads' tops are not one plane (most were
+                // one or two blocks high, or cut off at the limit).
+                const float peak = fmaxf(1.0f, (0.3f + 0.8f * grow) * static_cast<float>(room));
+                const float rise = fminf((mound - 0.6f) / 0.16f, 1.0f);
+                int height = 1 + static_cast<int>(rise * (peak - 1.0f) + 0.5f) +
+                             static_cast<int>(h % 3u) - 1;
+                height = (std::min)((std::max)(height, 1), room);
+                if (height == 1 && rise < 0.4f && h % 2u == 0)
                     continue;
                 for (int k = 1; k <= height; ++k)
                     putCoral(g, bx, top + k, bz, coral);
@@ -945,7 +972,7 @@ void buildReefs(Grid &g)
             else if (h % 31u == 0)
             {
                 // A tree: a trunk with short arms, some of them turning up.
-                const int trunk = 2 + static_cast<int>((h >> 8) % 3u);
+                const int trunk = (std::min)(2 + static_cast<int>((h >> 8) % 5u), room - 1);
                 for (int k = 1; k <= trunk; ++k)
                 {
                     putCoral(g, bx, top + k, bz, coral);
@@ -1361,7 +1388,19 @@ void decorate(Grid &g, const Clearance &clear)
 
                 if (plant == KELP)
                 {
-                    const int height = 3 + static_cast<int>((h >> 10) % 5u);
+                    // As tall as a stalk grows, somewhere in the water over
+                    // it: tall and short ones in patches (a slow field), each
+                    // its own height in them, so the tops are at every
+                    // height and only a few reach the scenery limit. (A
+                    // height of 3 to 7 blocks was cut off there for most
+                    // stalks, and the forest's top was one flat plane.)
+                    const int room = kSceneryTop - above + 1;
+                    const float tall = valueNoise(cx * 0.05f, cz * 0.05f, 53u);
+                    const float own = static_cast<float>((h >> 10) % 1000u) / 1000.0f;
+                    const float share =
+                        fmaxf(0.12f, fminf(1.0f, 0.3f + 0.55f * tall + 0.6f * (own - 0.5f)));
+                    const int height =
+                        (std::max)(1, static_cast<int>(share * static_cast<float>(room) + 0.5f));
                     for (int k = 0; k < height; ++k)
                     {
                         const int cell = above + k;
