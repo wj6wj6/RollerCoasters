@@ -194,16 +194,12 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
 // Their slope falls off about x0.89 per wave: strong into the finest
 // ripples, the surface shattered the sun into white flecks.
 // dist fades the finest ones out far away (they would shimmer); waves
-// shorter than `shortest` are left out (the caustics deep down, which the
-// finest ones cannot focus). The water's surface and the caustics on the
-// sea bed both use these, so the light below comes from the waves above.
+// shorter than `shortest` are left out.
 // (The bends change over minutes: changing in half a minute, as the
 // swells' warp does, they carried every short wave sideways at up to a
-// unit a second, the whole caustic net with them.) Its four bends: how
+// unit a second.) Its four bends: how
 // fast each changes across the sea (along z, x - z, x and x + z) and in
-// time, and how far the first two and the last two reach;
-// oceanDetailSlopeChange() takes the warp's change along x and z from the
-// same numbers.
+// time, and how far the first two and the last two reach.
 const vec4 kWarpFreq = vec4(0.023, 0.017, 0.021, 0.019);
 const vec4 kWarpSpeed = vec4(0.021, -0.016, -0.019, 0.014);
 const vec2 kWarpReach = vec2(3.3, 2.4);
@@ -333,48 +329,24 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
     return g;
 }
 
-// The same waves (close by, dist 0) at p, with how their slope changes
-// along x and z there, for the caustics' curvature: one pass over the
-// waves, the change carried along with each wave's push on the shorter
-// ones (dq: how the pushed point moves as p moves). gdx is the slope's x
-// part's change along x and z, gdz its z part's (the slope itself is not
-// needed: the caustics take it at s with oceanDetailSlope()). (worked out at p and at
-// two points e beside it the waves were summed three times, and far from
-// the origin, at x ~ 10^5, e was hardly more than a float's last bit)
-void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 gdx, out vec2 gdz)
+// Light focused by the ripples into a moving net on the bed of still water:
+// the island's ponds (SeaGlsl's water) and the sea bed (causticsRgb()),
+// about 0.15 on average, 1 at the brightest. (its own literal: MSVC takes
+// one of at most 16380 bytes, C2026)
+float pondCaustic(vec2 q, float t)
 {
-    // the warp (oceanDetailWarp()) and its change: qdx is how q.x changes
-    // along x and z, qdz how q.y does
-    vec4 w = oceanDetailBends(p, t);
-    vec4 fr = kWarpFreq * kWarpReach.xyxy;
-    vec2 q = oceanDetailWarp(p, t);
-    vec2 qdx = vec2(1.0 - sin(w.y) * fr.y, cos(w.x) * fr.x + sin(w.y) * fr.y);
-    vec2 qdz = vec2(cos(w.w) * fr.w - sin(w.z) * fr.z, 1.0 + cos(w.w) * fr.w);
-    gdx = vec2(0.0);
-    gdz = vec2(0.0);
-    for (int i = 0; i < 20; ++i) {
-        vec2 dir = kDetailWave[i].xy;
-        float freq = kDetailWave[i].z;
-        float len = 6.2831853 / freq;
-        float lod = clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
-        if (lod <= 0.001)
-            break;
-        float x = dot(dir, q) * freq + kDetailPhase[i].x - t * kDetailWave[i].w;
-        float sx = sin(x);
-        float cx = cos(x);
-        float ex = exp(sx - 1.0);
-        float s1 = ex * cx;
-        // the slope's change along x and z: d(e^(sin x - 1) cos x)/dx times x's
-        vec2 ds = ex * (cx * cx - sx) * freq * (dir.x * qdx + dir.y * qdz);
-        float push = kDetailPush / freq;
-        q -= dir * (s1 * push);
-        qdx -= ds * (dir.x * push);
-        qdz -= ds * (dir.y * push);
-        // (the groups are a few hundred units long: taken as even here)
-        vec2 a = dir * (kDetailPhase[i].w * lod * oceanDetailGroup(p, dir, kDetailPhase[i].yz, t));
-        gdx += ds * a.x;
-        gdz += ds * a.y;
+    // (a tile of 2 pi, far from the origin, where the net is well formed;
+    // near it the terms blow up)
+    vec2 p = mod(q, 6.2831853) - 250.0;
+    vec2 i = p;
+    float c = 1.0;
+    for (int n = 0; n < 4; ++n) {
+        float tt = t * (1.0 - 3.5 / float(n + 1));
+        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
     }
+    c = 1.17 - pow(c / 4.0, 1.4);
+    return clamp(pow(abs(c), 7.0), 0.0, 1.0);
 }
 
 // mark: the vertex's first extra value (water when below -0.25); p: where
