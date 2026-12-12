@@ -13,6 +13,7 @@
 
 #include <cctype>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -583,6 +584,7 @@ void GameMenu::drawPerf(TrainWindow &tw, ui::Gui &gui)
     info.lines = PerfOverlay::sceneLines(tw.settings);
     info.lines.push_back(trackSamplesText(tw));
     info.vsync = true;
+    info.maxFps = tw.automated ? 0 : tw.savedOptions.maxFps; // as TrainWindow::run paces
     info.gpuTimer = view.perfGpuOn;
     info.memory = PerfStats::memoryLine(PerfStats::memory());
     PerfOverlay::draw(gui, view.perf, info, PerfStats::clock());
@@ -1098,8 +1100,21 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
                                : "Draws everything",
              ui::kGrey);
     // as a shader pack's settings: a screen of their own
-    if (gui.button(wide(gui, 5), "Materials..."))
+    if (gui.button(left(gui, 5), "Materials..."))
         show(tw, Screen::Materials);
+    // as a block game's Max Framerate: while the train runs or Light+ keeps
+    // the scene moving, frames no more often than this (Display: as often
+    // as the screen shows them); saved at once
+    std::vector<std::string> caps;
+    for (int fps : FramePacer::choices())
+        caps.push_back(FramePacer::label(fps));
+    const std::vector<int> &choices = FramePacer::choices();
+    int cap = static_cast<int>(std::find(choices.begin(), choices.end(), tw.savedOptions.maxFps) -
+                               choices.begin());
+    if (cap >= static_cast<int>(choices.size()))
+        cap = 0;
+    if (gui.cycle(right(gui, 5), "Max FPS", caps, cap))
+        tw.setMaxFps(choices[static_cast<size_t>(cap)]);
     gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 6,
              "Light+ is per-pixel lighting with shadow maps, sky and fog;", ui::kGrey,
              ui::Align::Center);

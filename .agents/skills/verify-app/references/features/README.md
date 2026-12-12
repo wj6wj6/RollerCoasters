@@ -14,7 +14,7 @@
 | `WorldSave.h`、`worldReady()`／載入畫面、`Ui/*`（自繪介面元件：載入畫面、Esc 選單、快捷欄） | [startup-and-panel.md](startup-and-panel.md) |
 | `OceanWorld.*` | [underwater.md](underwater.md) |
 | `TexturePack.*`、`ZipArchive.*` | [texture-packs.md](texture-packs.md) |
-| `PerfStats.*`、`PerfGpu.*`、`PerfOverlay.*`、`--benchmark` | [performance.md](performance.md) |
+| `PerfStats.*`、`PerfGpu.*`、`PerfOverlay.*`、`FramePacer.*`、`--benchmark` | [performance.md](performance.md) |
 | `VulkanProbe.*`、`VulkanRenderer.*`、`VulkanPreview.*`、`VulkanScene.*`、`VulkanGame.*`、`TrainViewVulkan.cpp`、`VulkanGui.*`、`VulkanTerrain.*`、`VulkanResources.*`、`VulkanRide.*`、`VulkanSun.*`、`VulkanSea.*`、`VulkanSeaLife.*`、`VulkanSeaUnderwater.*`、`VulkanSeaPost.*`、`VulkanWaves.*`、`shaders/*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
 | `AppControl.*`、`TrainViewControl.cpp`、`scripts/control-app.ps1` | 本頁「驗證工具本身」 |
 

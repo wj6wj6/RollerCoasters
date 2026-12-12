@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "FramePacer.h"
 #include "GameMenu.h"
 #include "KeyBinds.h"
 #include "Materials.h"
@@ -93,6 +94,10 @@ class TrainWindow
     // Options > Lighting > Renderer: kept in data/options.txt, drawn with
     // from the next start (main.cpp restarts the program when restartAsked).
     void setRenderer(AppControl::Renderer renderer);
+
+    // Options > Lighting > Max FPS: the cap from now on (FramePacer; 0 the
+    // screen's rate), kept in data/options.txt.
+    void setMaxFps(int fps);
 
     // After Materials changed a material's numbers: kept in
     // data/materials.txt for the next run.
@@ -177,6 +182,7 @@ class TrainWindow
     double m_lastAdvance = 0.0; // when the train last moved
     bool m_running = false;     // the train was running at the last frame
     double m_lastDraw = 0.0;    // when the last frame was drawn (F3 refreshes)
+    FramePacer m_pacer;         // Max FPS: when the next frame may be drawn
     int m_fullscreenAsked = -1; // 1 or 0 until the loop switches; -1 nothing asked
     bool m_fullscreen = false;  // the borderless window covers the screen
     // the window as it was before fullscreen, to go back to
