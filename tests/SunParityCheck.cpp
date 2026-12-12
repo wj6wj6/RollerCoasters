@@ -544,6 +544,52 @@ void checkPlan(const CTrack &track)
     SunLight::plan(frame, 2048, 4096, farState, plan, true);
     expect(plan.farTrain && !plan.farNeedsUpdate,
            "... stamped apart, its moving does not draw the coarse map again");
+    // Step 10m: the stamp's own rules (SunLight::TrainStamp, which both
+    // OpenGL and Vulkan follow): due, whole, when the cached map is drawn
+    // again; then only when the train moves in the map or leaves it, the
+    // old rectangle copied back; its rectangle round the train.
+    {
+        SunLight::TrainStamp stamp;
+        farState.valid = false;
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        const float *coarse = plan.coarse.matrix;
+        const float *at = frame.trainCenter;
+        bool inside = true;
+        for (int axis = 0; axis < 2; ++axis)
+        {
+            const float texel = (coarse[axis] * at[0] + coarse[4 + axis] * at[1] +
+                                 coarse[8 + axis] * at[2] + coarse[12 + axis]) *
+                                4096;
+            inside = inside && texel > static_cast<float>(stamp.trainRect[axis]) &&
+                     texel < static_cast<float>(stamp.trainRect[2 + axis]);
+        }
+        bool rules = plan.farNeedsUpdate && stamp.needed && stamp.whole && inside;
+        farState.valid = true;
+        stamp.drawn(plan.farTrain);
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && !stamp.needed; // nothing moved
+        frame.trainKey = 7;
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && stamp.needed && !stamp.whole && stamp.hasTrain;
+        stamp.drawn(plan.farTrain);
+        const float away[3] = {at[0], at[1], at[2]};
+        for (int k = 0; k < 3; ++k)
+            frame.trainCenter[k] = frame.focus[k]; // back near: in the fine map only
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && !plan.farTrain && stamp.needed && !stamp.whole;
+        stamp.drawn(plan.farTrain);
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && !stamp.needed && !stamp.hasTrain;
+        for (int k = 0; k < 3; ++k)
+            frame.trainCenter[k] = away[k];
+        expect(rules, "the train's stamp is due when the coarse map is drawn again (all of it), "
+                      "when the train moves in it or leaves it, and only then");
+    }
     SunLight::plan(frame, 2048, 4096, farState, plan, false);
     farState.valid = true;
     frame.trainKey = 3;
