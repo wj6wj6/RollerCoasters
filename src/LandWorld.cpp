@@ -4687,34 +4687,22 @@ bool swayFree(const Grid &g, int gx, int gz, int layer, bool onLine)
 // down, in blocks, where the water pours over an edge: a cell whose water
 // falls on below it slopes down to its open side, so the surface curves
 // into the fall instead of meeting it at a right angle; the water just
-// behind it dips a little too. On the far side of the edge, where no water
-// feeds it from behind, it goes all the way down (the caller stops it at
-// the bottom of the cell) and runs on into the face of the fall: bent the
-// same at both sides it stood as a flat lid on top of the falling column.
-// Every face with a corner there bends it the same, so they stay joined.
+// behind it dips a little too. Every face with a corner there bends it the
+// same, so they stay joined.
 float lipDrop(const Grid &g, int gx, int gz, int j)
 {
-    bool pours = false, open = false, fed = false;
+    bool pours = false, open = false;
     for (int dx = -1; dx <= 0; ++dx)
         for (int dz = -1; dz <= 0; ++dz)
         {
             const int cx = gx + dx, cz = gz + dz;
-            if (g.get(cx, j, cz) != WATER)
-            {
-                open = open || g.get(cx, j, cz) == AIR;
-                continue;
-            }
-            if (g.get(cx, j - 1, cz) == WATER &&
+            if (g.get(cx, j, cz) == WATER && g.get(cx, j - 1, cz) == WATER &&
                 g.level[Grid::index(cx, j - 1, cz)] == WaterFlow::FALLING)
                 pours = true;
-            else
-                fed = true;
+            if (g.get(cx, j, cz) == AIR)
+                open = true;
         }
-    if (!pours)
-        return 0.0f;
-    if (!open)
-        return 0.15f;
-    return fed ? 0.55f : 1.0f;
+    return pours ? (open ? 0.55f : 0.15f) : 0.0f;
 }
 
 // Which way the water pours over the edge at the grid point (gx, gz) of
@@ -4842,7 +4830,7 @@ void addWaterFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
                 v.normal[2] = outward[1] * s;
             }
             v.pos[0] = static_cast<float>(bx + f.corner[c][0]) * kBlock;
-            v.pos[1] = (static_cast<float>(j) + (y > drop ? y - drop : 0.0f)) * kBlock;
+            v.pos[1] = (static_cast<float>(j) + y - drop) * kBlock;
             v.pos[2] = static_cast<float>(bz + f.corner[c][2]) * kBlock;
             v.uv[0] = f.uv[c][0];
             // side faces show as much of the texture as they are tall
