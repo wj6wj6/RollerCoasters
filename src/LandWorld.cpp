@@ -911,6 +911,10 @@ struct Extras
     // round it so it can be seen
     int temple[2] = {0, 0};
     bool hasTemple = false;
+    // For the checks: the landmarks built, one name each ("house" once for
+    // each house), as buildScenery() made them (LandWorld::landmarks()).
+    // Not saved: only the checks' own build reads it.
+    std::vector<const char *> landmarks;
 };
 
 const float kGroveRadius = 75.0f; // world units
@@ -1826,22 +1830,23 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
                 bz += bz < laneZ ? 1 : -1;
         }
     };
-    // the windmill (built later) turns its sails in front of its tower, in
-    // block row millZ + 3, their tips about 4.6 blocks from the hub: a
-    // house's eaves there cut through them, so a house that would reach
-    // into them moves along the row, away from the mill
+    // the windmill (built later) turns its sails in front of its tower, a
+    // thin wheel in block row millZ + 3 (the hub 0.8 into it, the sails
+    // 0.35 deep), their tips about 4.6 blocks from the hub: a house whose
+    // eaves reach into that row within the tips' sweep steps back out of
+    // it, a block or so to the side of the row it stands on (along the
+    // row it would take ground the camp in the forest needs, and the camp
+    // was not built at all)
     const int millX = vx(-22), millZ = vz(-20);
     auto house = [&](int x0, int z0, int w, int d, bool doorOnX) {
         // (the eaves overhang the walls by a block)
-        if (z0 - 1 <= millZ + 4 && millZ + 2 <= z0 + d + 1)
-        {
-            if (x0 + w / 2 >= millX)
-                x0 = x0 > millX + 7 ? x0 : millX + 7;
-            else
-                x0 = x0 < millX - 7 - w ? x0 : millX - 7 - w;
-        }
+        const int sails = millZ + 3;
+        if (z0 - 1 <= sails && sails <= z0 + d + 1 && x0 - 1 <= millX + 5 &&
+            millX - 5 <= x0 + w + 1)
+            z0 = z0 + d / 2 < sails ? sails - 2 - d : sails + 2;
         if (!roomForBuilding(clear, x0 - 2, x0 + w + 2, floor - 1, floor + 9, z0 - 2, z0 + d + 2))
             return;
+        extras.landmarks.push_back("house");
         buildHouse(g, x0, z0, x0 + w, z0 + d, floor, doorOnX);
         if (doorOnX)
             pathFromDoor(x0 + w, z0 + d / 2, 1, 0);
@@ -1907,6 +1912,7 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
         // long with posts every three, seven wide so the door, the windows
         // over it and the tower stand in the middle of the ends
         const int x0 = churchX, z0 = churchZ, x1 = x0 + 9, z1 = z0 + 6;
+        extras.landmarks.push_back("church");
         footing(g, x0 - 1, x1, z0, z1, floor);
         fill(g, x0, x1, floor, floor, z0, z1, COBBLE);
         fill(g, x0, x1, floor + 1, floor + 4, z0, z1, STONE_BRICKS);
@@ -2036,6 +2042,7 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
         // front of it
         extras.mill[2] = static_cast<float>(mz + 3) * kBlock + 0.8f;
         extras.hasMill = true;
+        extras.landmarks.push_back("windmill");
     }
 
     const int lamps[][2] = {{vx(-29), vz(-32)}, {vx(-25), vz(-28)}, {vx(-29), vz(-21)},
@@ -2285,7 +2292,7 @@ bool buildCastle(Grid &g, const Clearance &clear, int at[2])
 // red and white bands on a stone base, a gallery, a lamp room of lanterns
 // that glows at night and a pointed cap, with the keeper's cottage beside it.
 // away: a block to stay at least 60 blocks from (the castle).
-void buildLighthouse(Grid &g, const Clearance &clear, const int away[2])
+bool buildLighthouse(Grid &g, const Clearance &clear, const int away[2])
 {
     int bestX = 0, bestZ = 0, bestTop = 0;
     float bestReach = -1.0e9f;
@@ -2328,7 +2335,7 @@ void buildLighthouse(Grid &g, const Clearance &clear, const int away[2])
         bestTop = top;
     }
     if (bestReach < -1.0e8f)
-        return;
+        return false;
 
     const int x = bestX, z = bestZ, floor = bestTop + 1;
     footing(g, x - 2, x + 2, z - 2, z + 2, floor);
@@ -2400,6 +2407,7 @@ void buildLighthouse(Grid &g, const Clearance &clear, const int away[2])
                 bx += bx < x ? 1 : -1;
         }
     }
+    return true;
 }
 
 // A timber footbridge over the pool below the fall, three blocks above the
@@ -3118,7 +3126,7 @@ void buildCabin(Grid &g, int x0, int z0, int w, int d, int floor, bool frontZ0)
 // They mirror each other across the fire, their doors facing it.
 const int kCabins[4][3] = {{-8, -8, 4}, {4, -8, 4}, {-8, 4, 4}, {4, 4, 4}};
 
-void buildTaigaCamp(Grid &g, const Clearance &clear)
+bool buildTaigaCamp(Grid &g, const Clearance &clear)
 {
     const int radius = 10;
     int bestX = 0, bestZ = 0, bestFloor = 0, bestScore = 1 << 30;
@@ -3154,7 +3162,7 @@ void buildTaigaCamp(Grid &g, const Clearance &clear)
             bestFloor = high + 1;
         }
     if (bestScore == 1 << 30)
-        return;
+        return false;
 
     const int x = bestX, z = bestZ, floor = bestFloor;
     // level the camp ground and lay a gravel square in the middle
@@ -3191,6 +3199,7 @@ void buildTaigaCamp(Grid &g, const Clearance &clear)
     g.put(x + 3, floor, z + 2, SPRUCE_LOG);
     g.put(x + 3, floor, z + 3, SPRUCE_LOG);
     g.put(x + 3, floor + 1, z + 2, SPRUCE_LOG);
+    return true;
 }
 
 // Fields round the village: a few plots of wheat on farmland with ditches
@@ -4415,13 +4424,16 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
     if (!step(100))
         return;
     int castle[2] = {1 << 20, 1 << 20};
-    buildCastle(g, clear, castle);
+    if (buildCastle(g, clear, castle))
+        extras.landmarks.push_back("castle");
     buildBridge(g, clear);
-    buildLighthouse(g, clear, castle);
+    if (buildLighthouse(g, clear, castle))
+        extras.landmarks.push_back("lighthouse");
     buildLake(g, clear, extras);
     buildFarms(g, clear);
     buildGiantTree(g, clear, extras);
-    buildTaigaCamp(g, clear);
+    if (buildTaigaCamp(g, clear))
+        extras.landmarks.push_back("camp");
     buildIceSpikes(g, clear);
     buildHoodoos(g, clear);
     buildJungleTemple(g, clear, extras);
@@ -5734,16 +5746,32 @@ void LandWorld::shadowBounds(float lo[3], float hi[3])
 
 // The scenery for the checks below, built once: it is the same every time,
 // and building it takes a few seconds (in a debug build much longer).
+static Extras checkedExtras;
 static const Grid &checkedScenery()
 {
     static std::unique_ptr<Grid> grid;
     if (!grid)
     {
         grid.reset(new Grid);
-        Extras extras;
-        buildScenery(*grid, extras);
+        buildScenery(*grid, checkedExtras);
     }
     return *grid;
+}
+
+std::vector<std::string> LandWorld::landmarks()
+{
+    checkedScenery();
+    std::vector<std::string> names;
+    for (const char *name : checkedExtras.landmarks)
+        names.push_back(name);
+    // the ones the moving things and the plants keep their own flags for
+    if (checkedExtras.hasGrove)
+        names.push_back("cherry grove");
+    if (checkedExtras.hasMeadow)
+        names.push_back("giant oak");
+    if (checkedExtras.hasTemple)
+        names.push_back("jungle temple");
+    return names;
 }
 
 int LandWorld::rideObstructions(const std::vector<float> &path)

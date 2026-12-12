@@ -41,6 +41,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "BlockMesh.h"
@@ -187,6 +188,12 @@ class LandWorld
     // each point): within 6 units sideways, from 6 below to 10 above, so
     // beside, under or over the track. The demo ride gives 0.
     static int waterNearRide(const std::vector<float> &path);
+
+    // For tests: the scenery's landmarks as they were built, one name each
+    // ("house" for each of the village's houses; "camp", "church",
+    // "windmill", ...). A landmark left out for want of room (a building
+    // moved onto the ground another needed) is missing from it.
+    static std::vector<std::string> landmarks();
 
   private:
     struct Trestle
