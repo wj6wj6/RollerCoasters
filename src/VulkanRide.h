@@ -57,11 +57,23 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VulkanRide(const VulkanRide &) = delete;
     VulkanRide &operator=(const VulkanRide &) = delete;
 
-    // The pictures (the track's built-in wood and iron, the train's),
+    // Step 10i: the track's pictures (trackPictures(): a texture pack's);
+    // either empty: the built-in one.
+    struct TrackPictures
+    {
+        std::vector<unsigned char> wood, iron;
+    };
+    // The pictures (the track's, the train's: TrainModel::pictures()),
     // the layouts, the pipeline and the train's shapes. With the sun (step
     // 7, started first): also lit by it while it is on, and casting
     // shadows into its maps.
-    bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr);
+    bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr,
+               TrackPictures track = {});
+    // Step 10i: the track's pictures again, and the train's (a texture
+    // pack chosen while playing: TrainModel::setTexturePack() first); the
+    // card finishes with the old ones first. False (and why) if they could
+    // not go onto the card: the caller stops drawing with it then.
+    bool setPictures(TrackPictures track, std::string &error);
     // The track's mesh onto the card, replacing the one before (waits for
     // the card to finish with it). An empty mesh: no track.
     bool setTrack(const TrackMesh &mesh, std::string &error);
@@ -140,7 +152,9 @@ class VulkanRide : public VulkanRenderer::Overlay,
     {
         return hasTrack() && m_trackShown;
     }
-    bool makeTextures(std::string &error);
+    bool makeTextures(TrackPictures track, std::string &error);
+    bool uploadPictures(TrackPictures track, std::string &error);
+    void writeTextureSet(size_t t);
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
     void windowPipelines(); // makePipeline() again when the window's format changes

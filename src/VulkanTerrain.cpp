@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <string>
 #include <utility>
 
 using namespace VulkanResources;
@@ -52,9 +53,10 @@ bool VulkanTerrain::start(VulkanRenderer &renderer, std::string &error, VulkanSu
 
 //************************************************************************
 //
-// * The textures: one image each, with all its mip levels
+// * The textures: one image each, with all its mip levels (the built-in
+//   pictures when none are given), and which sampler each reads with
 //========================================================================
-bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &error)
+bool VulkanTerrain::uploadPictures(std::vector<Picture> pictures, std::string &error)
 {
     if (pictures.empty())
     {
@@ -85,7 +87,12 @@ bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &err
     m_textures.resize(images.size());
     for (size_t t = 0; t < images.size(); ++t)
         m_textures[t].image = images[t];
-    if (!uploaded)
+    return uploaded;
+}
+
+bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &error)
+{
+    if (!uploadPictures(std::move(pictures), error))
         return false;
 
     // PixelArt::uploadInto's filtering: nearest up close (crisp pixels),
@@ -113,6 +120,56 @@ bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &err
             return false;
         }
     }
+    return true;
+}
+
+// Points texture t's set at its image, with its sampler.
+void VulkanTerrain::writeTextureSet(size_t t)
+{
+    VkDescriptorImageInfo image{};
+    image.sampler = *m_samplers[t];
+    image.imageView = m_textures[t].image.view;
+    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = m_textures[t].set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &image;
+    vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+}
+
+//************************************************************************
+//
+// * Step 10i: a texture pack's pictures (or the built-in ones again) in
+//   place of the ones start() was given, as LandWorld::draw() uploads a
+//   new pack into the same texture names: the card finishes with the old
+//   images, the new ones go up, and each texture's set is pointed at its
+//   new image (the sets, the layouts and the pipelines stay).
+//========================================================================
+bool VulkanTerrain::setPictures(std::vector<Picture> pictures, std::string &error)
+{
+    if (m_descriptorPool == VK_NULL_HANDLE)
+    {
+        error = "VulkanTerrain::setPictures: not started";
+        return false;
+    }
+    const size_t count =
+        pictures.empty() ? static_cast<size_t>(LandTextures::TEXTURE_COUNT) : pictures.size();
+    if (count != m_textures.size())
+    {
+        error = "VulkanTerrain::setPictures: " + std::to_string(count) + " pictures for " +
+                std::to_string(m_textures.size()) + " textures";
+        return false;
+    }
+    m_renderer->waitIdle(); // the frames in flight may still read the old ones
+    for (Texture &texture : m_textures)
+        destroyImage(m_device, texture.image);
+    if (!uploadPictures(std::move(pictures), error))
+        return false; // (the caller stops drawing with Vulkan: as any failure)
+    for (size_t t = 0; t < m_textures.size(); ++t)
+        writeTextureSet(t);
     return true;
 }
 
@@ -213,18 +270,7 @@ bool VulkanTerrain::makeLayouts(std::string &error)
             error = failed("vkAllocateDescriptorSets", result);
             return false;
         }
-        VkDescriptorImageInfo image{};
-        image.sampler = *m_samplers[t];
-        image.imageView = picture.image.view;
-        image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        VkWriteDescriptorSet write{};
-        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = picture.set;
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = &image;
-        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+        writeTextureSet(t);
     }
 
     // Step 7: with the sun, its set too (set 2), and a matrix pushed for

@@ -400,6 +400,9 @@ class TrainView final : public Viewport
     // How much of the sky each car of the train sees (0..1, -1 not yet
     // known), eased as it goes into and out of tunnels (fillLightingFrame())
     float m_trainSky[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    // The texture pack the worlds are given (setTexturePack(); nullptr: the
+    // built-in pictures), for Vulkan's world too (step 10i: drawVulkan())
+    std::shared_ptr<const TexturePack::Pack> m_texturePack;
 
     // The wave equation's disturbances (TrainViewEffects.cpp).
     WaterWaves::Stir m_stir; // the train and the rain on the wave equation's grid

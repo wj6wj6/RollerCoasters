@@ -42,7 +42,7 @@ void VulkanGame::stop()
     m_renderer.stop();
 }
 
-VulkanScene *VulkanGame::enterWorld(bool flat)
+VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack)
 {
     if (m_scene && m_flat == flat)
         return m_scene.get();
@@ -57,6 +57,7 @@ VulkanScene *VulkanGame::enterWorld(bool flat)
     // a new track stands on the scenery's trestles, and the Chase camera
     // asks where the blocks are (VulkanScene::solidAt)
     setup.keepWorld = true;
+    setup.pack = std::move(pack);
     std::string error;
     if (!m_scene->start(m_renderer, setup, error))
     {
