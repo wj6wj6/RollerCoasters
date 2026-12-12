@@ -1595,9 +1595,10 @@ void glMain()
                      smoothstep(0.36, 0.78, lace) * (0.52 + 0.46 * swash);
     float edge = max(shoreLip, shoreWeb) * edgeFoam;
 
-    // Falling water: a few thin, pale streaks pouring down it (white water
-    // in long threads, not patches: the blotches of foam over the whole
-    // column looked like a stained glass pillar); froth where it lands.
+    // Falling water: white water in long threads pouring down it (not
+    // patches: the blotches of foam over the whole column looked like a
+    // stained glass pillar) over a veil of air whipped into it, so it reads
+    // as rushing water rather than a clear box; froth where it lands.
     float cascadeFoam = 0.0;
     if (uIsland != 0) {
         if (fall > 0.08) {
@@ -1605,7 +1606,9 @@ void glMain()
             float uFall = dot(P, across);
             float streak1 = noise(vec2(uFall * 3.2, P.y * 0.08 + uTime * 1.4));
             float streak2 = noise(vec2(uFall * 7.0 + 5.1, P.y * 0.16 + uTime * 2.1));
-            cascadeFoam = fall * smoothstep(0.5, 0.92, streak1 * 0.6 + streak2 * 0.4) * 0.34;
+            float veil = noise(vec2(uFall * 1.3 + 2.7, P.y * 0.05 + uTime * 0.9));
+            cascadeFoam = fall * (0.10 + 0.12 * veil +
+                                  smoothstep(0.42, 0.88, streak1 * 0.6 + streak2 * 0.4) * 0.46);
         }
         if (vStirred > 0.02) {
             float churn = foamLace(P.xz * 1.9 + vec2(uTime * 0.5, -uTime * 0.4), uTime);
