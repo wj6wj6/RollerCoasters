@@ -1674,12 +1674,16 @@ void glMain()
         float nearG = smoothstep(10.0, 150.0, dist);
         micro *= mix(1.5, 1.0, nearG);
         // (the finer chop, half a block across, only near the camera:
-        // further off it is smaller than a pixel and would only flicker)
-        vec2 fq = P.xz * 1.9;
-        float fine = 0.07 * (1.0 - smoothstep(40.0, 160.0, dist));
-        micro += (noiseGrad(fq + vec2(uTime * 0.7, uTime * 0.4)) +
-                  noiseGrad(mat2(0.6, -0.8, 0.8, 0.6) * fq * 1.6 - uTime * 0.9)) *
-                 fine;
+        // further off it is smaller than a pixel and would only flicker, so
+        // it is not worked out there at all)
+        float fine = 0.0;
+        if (dist < 160.0) {
+            vec2 fq = P.xz * 1.9;
+            fine = 0.07 * (1.0 - smoothstep(40.0, 160.0, dist));
+            micro += (noiseGrad(fq + vec2(uTime * 0.7, uTime * 0.4)) +
+                      noiseGrad(mat2(0.6, -0.8, 0.8, 0.6) * fq * 1.6 - uTime * 0.9)) *
+                     fine;
+        }
         vec3 Nd = normalize(vec3(N.x - micro.x, N.y, N.z - micro.y));
         float c = max(dot(Nd, H), 0.0);
         // How far the ripples' slope swings across this pixel: the pixel's
