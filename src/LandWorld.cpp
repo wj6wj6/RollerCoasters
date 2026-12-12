@@ -3707,12 +3707,14 @@ void plantTrees(Grid &g, const Clearance &clear, const Extras &extras)
                     // way from tree to tree, and shorter again in the snow
                     // near the tree line; one random height everywhere made
                     // the forest rows of the same cone
-                    const float stand = valueNoise(cx * 0.03f, cz * 0.03f, 87u);
-                    const int trunk = 5 + static_cast<int>(stand * 4.99f) +
-                                      static_cast<int>((h >> 8) % 3u) -
-                                      (ground == SNOWY_DIRT ? 1 : 0);
                     if (h % 5u == 0 && !crowded(g, bx, base, bz, 1))
+                    {
+                        const float stand = valueNoise(cx * 0.03f, cz * 0.03f, 87u);
+                        const int trunk = 5 + static_cast<int>(stand * 4.99f) +
+                                          static_cast<int>((h >> 8) % 3u) -
+                                          (ground == SNOWY_DIRT ? 1 : 0);
                         spruce(blocks, bx, base, bz, trunk, 1 + static_cast<int>((h >> 12) % 2u));
+                    }
                 }
                 else if (biome == CRAG || biome == VOLCANO)
                 {

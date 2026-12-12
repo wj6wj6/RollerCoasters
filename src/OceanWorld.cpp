@@ -949,11 +949,8 @@ int reefColour(int bx, int bz, unsigned int h)
 // tunnels through it keep their rock.
 void crustReefRocks(Grid &g)
 {
-    struct Crust
-    {
-        int bx, j, bz, block;
-    };
-    std::vector<Crust> crust;
+    // (straight into the grid: a crusted block is no longer stone, but no
+    // block's test looks for stone round it, only for open water)
     for (int bx = -kHalf + 1; bx < kHalf - 1; ++bx)
         for (int bz = -kHalf + 1; bz < kHalf - 1; ++bz)
         {
@@ -969,11 +966,9 @@ void crustReefRocks(Grid &g)
                                   g.get(bx, j, bz + 1) == AIR || g.get(bx, j, bz - 1) == AIR;
                 const unsigned int h = hash(bx * 3 + j, bz, 311u);
                 if (top || (side && h % 4u != 0))
-                    crust.push_back(Crust{bx, j, bz, reefColour(bx, bz, hash(bx, bz, 301u))});
+                    g.put(bx, j, bz, reefColour(bx, bz, hash(bx, bz, 301u)));
             }
         }
-    for (const Crust &p : crust)
-        g.put(p.bx, p.j, p.bz, p.block);
 }
 
 // Coral mounds and branching coral trees in five colours. Built before the
@@ -996,15 +991,15 @@ void buildReefs(Grid &g)
             const int coral = reefColour(bx, bz, h);
 
             const float mound = valueNoise(cx * 0.08f, cz * 0.08f, 17u);
-            // how tall the heads grow about here: low mounds in some
-            // places, heads up to the scenery limit in others
-            const float grow = valueNoise(cx * 0.025f, cz * 0.025f, 57u);
             // the room up to the limit coral keeps under (putCoral()); a
             // block less now and then (underLimit() would take a block or
             // two off most of it, and the reef was half the coral it had)
             const int room = kSceneryTop - 1 - top - (underLimit(bx, bz, 61u) == 2 ? 1 : 0);
             if (mound > 0.54f)
             {
+                // how tall the heads grow about here: low mounds in some
+                // places, heads up to the scenery limit in others
+                const float grow = valueNoise(cx * 0.025f, cz * 0.025f, 57u);
                 // Mounds rise steeply towards their middles, so they read as
                 // heads of coral and not as a flat floor of it; round their
                 // feet only every other block or so, the sand showing
