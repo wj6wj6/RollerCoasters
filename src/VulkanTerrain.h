@@ -106,6 +106,16 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // also lit by it while it is on, and casting shadows into its maps.
     bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr,
                std::vector<Picture> pictures = {});
+    // Step 10h, before start(): whether what it draws into the window is
+    // the floor the planar shadows of Lighting off fall on (the island,
+    // as TrainView's drawGround() draws it after setupFloor()), or one of
+    // the objects (the default: the trestles, as drawStuff() draws them).
+    // Its glass and water are objects either way.
+    void setFloor(bool floor)
+    {
+        m_stencil = floor ? VulkanResources::PipelineSetup::Stencil::Floor
+                          : VulkanResources::PipelineSetup::Stencil::Object;
+    }
     // The island's blocks and plants onto the card, replacing any before.
     // Waits for the copy (and for the card to finish with the old ones).
     bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
@@ -222,6 +232,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         VulkanTerrain &m_terrain;
     };
     void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
+    VulkanResources::PipelineSetup::Stencil m_stencil =
+        VulkanResources::PipelineSetup::Stencil::Object; // setFloor()
     // the vertex buffer a frame in flight reads (step 10b: the moving
     // things', written for it first); VK_NULL_HANDLE for none
     VkBuffer vertexBuffer(int frame);

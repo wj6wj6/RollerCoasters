@@ -35,6 +35,7 @@
 #include <GL/GLU.h>
 
 #include "3DUtils.h"
+#include "../ClassicFrame.h" // (header only: the numbers Vulkan shares)
 
 #include <vector>
 using std::vector;
@@ -203,11 +204,11 @@ void setupShadows(void)
     glStencilMask(0x1); // only deal with the 1st bit
 
     glPushMatrix();
-    // a matrix that squishes things onto the floor
-    float sm[16] = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    glMultMatrixf(sm);
+    // a matrix that squishes things onto the floor (shared with Vulkan:
+    // ClassicFrame.h, step 10h)
+    glMultMatrixf(ClassicFrame::kSquish);
     // draw in transparent black (to dim the floor)
-    glColor4f(0, 0, 0, .5);
+    glColor4fv(ClassicFrame::kShadowColour);
 }
 
 //*************************************************************************

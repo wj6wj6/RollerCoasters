@@ -85,6 +85,11 @@ class VulkanScene
         // shows them; none: hidden.
         const std::vector<TrainModel::Part> *points = nullptr;
         bool trestles = true; // the track on its trestles (the scenery only)
+        // Step 10h, with Lighting off (ClassicFrame.h: horizonWanted,
+        // shadowsWanted): the Fly camera's horizon under everything, and
+        // the track's and the train's planar shadows on the flat island.
+        bool horizon = false;
+        bool planarShadows = false;
         // The sun's frame as TrainView fills it for OpenGL (fillLightingFrame:
         // the casters' box, the train, the weather, the materials, Top's
         // orthographic camera); the scene adds what renderAdvancedFrame()

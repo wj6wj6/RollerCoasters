@@ -413,6 +413,10 @@ void TrainWindow::layOutInterface()
     ui::Gui &gui = trainView->m_gui;
     PerfScope phase(PerfStage::Interface);
     gui.beginFrame(trainView->w(), trainView->h());
+    // with no world, the title and its screens over the dark dirt (step
+    // 10h: laid out with them, for OpenGL and Vulkan alike)
+    if (!menu.inWorld())
+        gui.backdrop();
     // the editing aids under the menus (TrainView::layOutEditOverlay)
     if (trainView->frameShowsScene)
         gui.shapes(trainView->m_editOverlay);
