@@ -23,6 +23,10 @@ name: Linux quality
 # and can be required checks. When a PR changes only documentation
 # (.github/code-changed.sh), `linux` runs just the quick checks (they cover
 # Markdown too) and `win32-syntax` has nothing to do.
+#
+# On a pull request `linux` also checks the subject of every commit the PR
+# adds (scripts/commit-message.ps1, the commit-msg hook's rule, which cloud
+# sessions do not install); main's earlier commits are not checked again.
 
 on:
   pull_request:
@@ -33,6 +37,7 @@ on:
 
 env:
   BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
 permissions:
   contents: read
@@ -50,6 +55,10 @@ jobs:
     # The same steps as tests/linux/check.sh, one at a time for readable logs.
     steps:
       - uses: actions/checkout@v4
+        with:
+          # All of the history: a shallow clone cannot tell which commits
+          # are the PR's (the repository is about 22 MB).
+          fetch-depth: 0
       - id: changes
         name: Code or documentation only
         run: .github/code-changed.sh "$BASE_SHA" '*.md' 'docs/*' '.github/ISSUE_TEMPLATE/*' >> "$GITHUB_OUTPUT"
@@ -83,6 +92,10 @@ jobs:
       - name: CTest
         if: steps.changes.outputs.code != 'false'
         run: tests/linux/check.sh test
+      # Last, and even after a failed step, so one run reports everything.
+      - name: Conventional Commit subjects of the PR's commits
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: pwsh -NoProfile -File scripts/commit-message.ps1 -Range "$BASE_SHA..$HEAD_SHA"
       - name: Upload test evidence
         if: failure()
         uses: actions/upload-artifact@v4

@@ -17,6 +17,7 @@ repository 是公開的，GitHub 提供的標準 runner（含 Windows）不計�
 | `Windows build`（`windows.yml`，windows-2022，平行的 job） | PR push、main push、`v*` tag、手動 Run workflow | 完整把關，內容與 `scripts/check-all.ps1` 相同，拆成同時執行的 job：`changes`（ubuntu）先判斷有沒有要建置的變更；`tools` 準備並快取工具鏈；`shared` 跑一次格式、repository 規範與 MSVC `/analyze`；`build` 的四個 matrix job（MSVC／Clang × Debug／Release）各自執行 `check-all.ps1 -NoShared`，即編譯、CTest、安裝與 `--version`；最後的 `windows` job 在全部通過時才通過（必要檢查設這個名稱即可） |
 
 - 同一個 PR 或分支的新 push 會取消舊的執行，draft PR 不執行。
+- PR 上的 `linux` 最後檢查 PR 新增的每個提交標題（`scripts/commit-message.ps1 -Range <base>..<head>`，與 commit-msg hook 同一條 Conventional Commits 規則，`Merge `、`Revert ` 開頭的也可以）；前面的步驟失敗也照樣檢查，所以一次執行就看得到全部問題。只看 PR 自己的提交，不回頭檢查 main 的舊提交；checkout 抓完整歷史（`fetch-depth: 0`）才分得出哪些提交屬於 PR。標題不合格時改寫那個提交（`git rebase -i` 的 `reword`）再推送，或用 squash merge 讓 PR 標題成為唯一的提交標題。
 - Ubuntu 套件鏡像站有時慢到讓安裝逾時，所以兩個 Linux job 各自快取下載過的 `.deb`（`install-packages.sh --only core`／`--only mingw`，快取鍵含腳本的雜湊）。安裝一成功就存檔（不必等整個 job 成功），之後的執行不經網路直接安裝。PR 讀得到 main 存的快取，所以 main 跑過一次後 PR 都不必再下載。
 - MinGW 佔下載量的大半，所以獨立成 `win32-syntax` job，`linux` 不必等它。
 - 第一次（沒有快取）的下載仍可能很慢（曾遇到鏡像站每秒約 100 KB，MinGW 77 MB），所以安裝步驟的時限放寬（`linux` 20 分鐘、`win32-syntax` 25 分鐘），讓它至少完整下載一次並存成快取。
