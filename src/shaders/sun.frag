@@ -65,6 +65,15 @@ layout(location = 0) out vec4 outColor;
 // second picture: check.ps1 builds this file again with SUN_WINDOW for them
 // (SpirV::sunWindowFrag), with no output there, the writes kept in a variable
 // nothing reads.
+// Step 10l (ADR 0028): built once more for the pictures with no cut-out
+// (SUN_OPAQUE, SpirV::sunOpaqueFrag; the window's SUN_WINDOW_OPAQUE both):
+// no discard at all, so the card tests the depth before the lighting. The
+// mirrored picture's cut below the water is then the vertex shader's clip
+// distance (blocksSun.vert built with CLIP_BELOW).
+#ifdef SUN_WINDOW_OPAQUE
+#define SUN_WINDOW
+#define SUN_OPAQUE
+#endif
 #ifdef SUN_WINDOW
 vec4 outMaterial;
 #else
@@ -1263,8 +1272,10 @@ float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
 
 void main()
 {
+#ifndef SUN_OPAQUE
     if (worldPosition.y < sun.scene.x)
         discard; // the mirrored picture: nothing below the water
+#endif
     vec3 n = normalize(worldNormal);
     if (extra.x < -0.25 && n.y > 0.5)
     {
@@ -1277,8 +1288,10 @@ void main()
         n = normalize(vec3(-slope.x * 0.12, 1.0, -slope.y * 0.12));
     }
     vec4 texel = texture(picture, uv);
+#ifndef SUN_OPAQUE
     if (texel.a < 0.5)
         discard; // cut-out plants, the skins' see-through layer
+#endif
     // leaves and plants: their colour's alpha is one step under full
     bool foliage = colour.a > 0.99 && colour.a < 0.999;
     vec4 base = vec4(colour.rgb, foliage ? 1.0 : colour.a) * texel;

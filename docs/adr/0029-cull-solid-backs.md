@@ -48,5 +48,5 @@
 
 - 樹葉仍然畫兩面，所以森林多的畫面省得比較少（拿掉這個限制可以再省約 0.2 ms，但葉子的鏤空裡會少掉東西）。
 - 陰影 pass 沒有剔除；如果要剔除，需要重新調整深度偏移，這次沒有做。
-- Vulkan 的 `VulkanTerrain` 仍是 `VK_CULL_MODE_NONE`。Vulkan 版的 `--benchmark` 還沒有 GPU 時間，量不出效果，所以這次沒有改。
+- Vulkan 的 `VulkanTerrain` 仍是 `VK_CULL_MODE_NONE`。Vulkan 版的 `--benchmark` 還沒有 GPU 時間，量不出效果，所以這次沒有改。（Vulkan 搬遷步驟 10l 補上：島與海床的 `VulkanTerrain` 用 `setCullSolidBacks()`，見 [ADR 0022](0022-vulkan-alongside-opengl.md)。）
 - 以後新增方塊形狀（門、柵欄、燈籠一類寫進 solid mesh 的東西）時，要照法線那一側逆時針的方向繞，否則 `LandWindingCheck` 會失敗。

@@ -313,6 +313,13 @@ class VulkanRenderer
     {
         return m_largePoints;
     }
+    // Step 10l: a vertex shader may write gl_ClipDistance (VkPhysical
+    // DeviceFeatures::shaderClipDistance), so a picture can be cut along a
+    // plane by the card's clipping instead of a fragment shader's discard.
+    bool clipDistance() const
+    {
+        return m_clipDistance;
+    }
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
     // Records commands with `fill`, submits them and waits until the card
@@ -401,6 +408,7 @@ class VulkanRenderer
     uint32_t m_queueFamily = 0;
     bool m_queueComputes = false;
     bool m_largePoints = false;
+    bool m_clipDistance = false;
     VkDevice m_device = VK_NULL_HANDLE;
     VkQueue m_queue = VK_NULL_HANDLE;
 

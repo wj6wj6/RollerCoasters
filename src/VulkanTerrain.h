@@ -128,6 +128,16 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         m_part = part;
     }
+    // Step 10l (ADR 0029), before start(): the blocks' faces seen from
+    // behind left out where their texture has no cut-out (the island and
+    // the sea floor, as LandWorld::draw() and OceanWorld::draw() pass
+    // BlockMesh::Faces::CullSolidBacks); the default draws both sides
+    // (the trestles, what moves). The plants and the shadow maps always
+    // draw both.
+    void setCullSolidBacks(bool cull)
+    {
+        m_cullSolidBacks = cull;
+    }
     // The island's blocks and plants onto the card, replacing any before.
     // Waits for the copy (and for the card to finish with the old ones).
     bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
@@ -200,6 +210,12 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         return m_materialDraws;
     }
+    // ... of them with the solid pipeline (step 10l: no cut-out, backs
+    // culled where asked)
+    int solidDraws() const
+    {
+        return m_solidDraws;
+    }
     size_t vertexBytes() const
     {
         return m_vertexBytes;
@@ -222,8 +238,6 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // false, with nothing bound, when there are none.
     bool begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
                VkExtent2D extent);
-    // The chunks `glClip` sees, the blocks and then the plants.
-    void drawChunks(VkCommandBuffer commands, const float glClip[16]);
     // The see-through draws `glClip` sees (the glass, and with `withWater`
     // the water) into m_draws, sorted as drawChunks' are; false if none.
     bool gatherSeeThrough(const float glClip[16], bool withWater);
@@ -246,6 +260,18 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         VulkanTerrain &m_terrain;
     };
     void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
+    // Step 10l: the pipelines drawChunks() changes between, and which way
+    // round the front of a face is for the pass's Vulkan clip space.
+    struct Pipelines
+    {
+        VkPipeline cutout = VK_NULL_HANDLE; // bound by begin(): with the discards
+        VkPipeline solid = VK_NULL_HANDLE;  // none: the cut-out one for all
+        VkFrontFace front = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    };
+    static VkFrontFace frontOf(const float clip[16]);
+    // The chunks `glClip` sees, the blocks and then the plants; the
+    // blocks of a solid texture with `pipelines.solid` (step 10l).
+    void drawChunks(VkCommandBuffer commands, const float glClip[16], const Pipelines &pipelines);
     VulkanResources::PipelineSetup::Stencil m_stencil =
         VulkanResources::PipelineSetup::Stencil::Object; // setFloor()
     // the vertex buffer a frame in flight reads (step 10b: the moving
@@ -304,6 +330,13 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (blocksSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowBlocks.*)
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;    // the sun's, into the sea's pictures
+    // Step 10l: the same three for the textures with no cut-out (ADR 0028:
+    // no discard, ADR 0029: backs culled with m_cullSolidBacks); none
+    // where they would be the same as the ones above
+    VkPipeline m_solidPipeline = VK_NULL_HANDLE, m_sunSolidPipeline = VK_NULL_HANDLE;
+    VkPipeline m_hdrSolidPipeline = VK_NULL_HANDLE;
+    bool m_cullSolidBacks = false;
+    std::vector<bool> m_solid; // each texture's: PixelArt::solid()
     // step 9c: the see-through blocks' depth, then their colour blended
     VkPipeline m_seeDepthPipeline = VK_NULL_HANDLE;
     VkPipeline m_seeColourPipeline = VK_NULL_HANDLE;
@@ -339,6 +372,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     int m_chunksDrawn = 0;
     int m_drawCalls = 0;
     int m_materialDraws = 0;
+    int m_solidDraws = 0;
 
     // Step 10b: the moving things, in place of an island
     struct MovingBuffer
