@@ -1120,24 +1120,9 @@ const char *const kWaterFragmentTail = R"GLSL(
                      smoothstep(0.36, 0.78, lace) * (0.52 + 0.46 * swash);
     float edge = max(shoreLip, shoreWeb) * edgeFoam;
 
-    // Falling water: a few thin, pale streaks pouring down it (white water
-    // in long threads, not patches: the blotches of foam over the whole
-    // column looked like a stained glass pillar); froth where it lands.
-    float cascadeFoam = 0.0;
-    if (uIsland != 0) {
-        if (fall > 0.08) {
-            vec3 across = abs(faceN.x) > abs(faceN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-            float uFall = dot(P, across);
-            float streak1 = noise(vec2(uFall * 3.2, P.y * 0.08 + uTime * 1.4));
-            float streak2 = noise(vec2(uFall * 7.0 + 5.1, P.y * 0.16 + uTime * 2.1));
-            cascadeFoam = fall * smoothstep(0.5, 0.92, streak1 * 0.6 + streak2 * 0.4) * 0.34;
-        }
-        if (vStirred > 0.02) {
-            float churn = foamLace(P.xz * 1.9 + vec2(uTime * 0.5, -uTime * 0.4), uTime);
-            cascadeFoam = max(cascadeFoam,
-                              smoothstep(0.04, 0.30, vStirred) * smoothstep(0.30, 0.74, churn) * 0.54);
-        }
-    }
+    // (no white on the water on land: the falls' threads of foam and the
+    // froth where they land looked painted on, so the user had them taken
+    // off; the water where a fall lands only ripples harder and faster)
 
     // Breaking coastal rollers: build smoothly from offshore swells into foamy
     // breakers and carry all the way into the shore impact swash without fading out.
@@ -1183,7 +1168,7 @@ const char *const kWaterFragmentTail = R"GLSL(
         float bits = smoothstep(0.3, 0.7, foamLace(P.xz * 2.3 + vec2(uTime * 0.4, -uTime * 0.3), uTime));
         contact = lap * bits * 0.32 * (1.0 - smoothstep(60.0, 140.0, dist));
     }
-    float foam = clamp(max(max(max(max(edge, surf), crest), contact), cascadeFoam), 0.0, 0.94);
+    float foam = clamp(max(max(max(edge, surf), crest), contact), 0.0, 0.94);
     // (kept under the bloom's threshold: white foam is not a light, and in
     // the midday sun it bled a glow over the sleepers above it)
     vec3 foamLight =

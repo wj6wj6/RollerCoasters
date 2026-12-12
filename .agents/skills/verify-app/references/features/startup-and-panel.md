@@ -67,7 +67,7 @@
 - Vulkan 海浪（步驟 8b）：`Height Map` 的海面紋路、速度與 OpenGL 版同一個模式相近；`Wave Equation` 丟石頭後漣漪是圓的、往外擴、慢慢變小，鏡頭轉動時漣漪留在世界裡原地（網格整格跟著鏡頭走）；三種來回切、切到 `Wave Equation` 時從平靜海面開始；Frames in Flight 1／2／3 都不閃、不當掉；`vulkan waves` 與 `vulkan validation` PASS。OpenGL 這邊三種海浪看起來和改之前一樣（排程搬到 `WaterWaves::GridSchedule`、細網格搬到 `SeaPlan::fineSurface`）。
 - Vulkan 海床（步驟 8c）：繞島時看得到島周圍的淺灘與礁石，和 OpenGL 開 Water 時從上面看的一樣；跟車鏡頭在水下路段看得到珊瑚、海草、魚群（魚頭朝游的方向、尾巴擺動）、水母；`vulkan sea floor` 與 `vulkan validation` PASS。OpenGL 這邊海床與魚看起來和改之前一樣（海床改吃 `OceanWorld::takePacked` 的資料，魚改成 `seaLife()` 的方塊清單）。
 - Vulkan 水下（步驟 8d）：跟車鏡頭進水後，霧色、光柱的位置與晃動、氣泡與 OpenGL 版同一段路相近；從水下看海面（Snell 視窗、亮的太陽）沒有一塊塊不同的顏色；出入水面時不閃、不當掉；`vulkan validation` PASS。OpenGL 這邊雲、水下光柱、海床焦散的花紋換了一組（雜湊最後的 `fract()` 折回來，見 ADR 0022 步驟 8d），疏密與亮度和以前相近。
-- Vulkan 陸上的水（步驟 8e）：瀑布、小溪、池塘和 OpenGL 開 Water 時看起來相近（瀑布是白綠的流水面、池面映著天空），水後面的海透得過來；開 `Rain` 時海面有雨滴圈，`Wave Equation` 時跟車經過海水的地方有一圈圈水花；`vulkan land water`、`vulkan waves`、`vulkan validation` PASS。OpenGL 這邊畫面不變（攪動網格的計算搬進 `WaterWaves::Stir`）。
+- Vulkan 陸上的水（步驟 8e）：瀑布、小溪、池塘和 OpenGL 開 Water 時看起來相近（瀑布是青綠的流水面、池面映著天空），水後面的海透得過來；開 `Rain` 時海面有雨滴圈，`Wave Equation` 時跟車經過海水的地方有一圈圈水花；`vulkan land water`、`vulkan waves`、`vulkan validation` PASS。OpenGL 這邊畫面不變（攪動網格的計算搬進 `WaterWaves::Stir`）。
 - Vulkan 泛光與 god rays（步驟 9a）：和 OpenGL 開 Lighting > Bloom 時看起來相近（傍晚對著太陽時樹的輪廓透出光束，強光邊緣有一圈霧霧的亮）；夜裡從海面往下看時，海床的發光物在水裡暈開；`vulkan bloom`、`vulkan validation` PASS。OpenGL 畫面不變。
 - Vulkan SSAO 與濕地面（步驟 9b）：和 OpenGL 開 Lighting > SSAO、World > Rain 時看起來相近（角落的陰暗、濕地面的反光與水窪）；SSAO 開開關關、Water 關、下雨停雨時不閃、不當掉；`vulkan ssao`、`vulkan validation` PASS。OpenGL 這邊雨滴圈的位置與時間換了一組（hash），SSAO 往右上挪了半個像素，其餘不變。
 - Vulkan 雨絲與玻璃（步驟 9c）：和 OpenGL 開 World > Rain 時的雨絲相近；玻璃窗、倒影裡的玻璃與池塘和 OpenGL 一樣半透明；`vulkan waves`（含雨絲條數）、`vulkan land water`（含玻璃）、`vulkan validation` PASS。OpenGL 的畫面不變。
