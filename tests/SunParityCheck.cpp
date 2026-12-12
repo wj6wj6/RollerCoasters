@@ -325,7 +325,9 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             glEnable(GL_DEPTH_TEST);
             lighting.begin(frame);
             glEnable(GL_TEXTURE_2D);
-            arena.draw(allSolids, 0);
+            // the solid faces' backs culled, as LandWorld::draw() (ADR 0029;
+            // Vulkan: setCullSolidBacks, step 10l)
+            arena.draw(allSolids, 0, BlockMesh::Faces::CullSolidBacks);
             arena.draw(allPlants, 0);
             glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
             rails.draw(track, kSpline, false);
@@ -361,6 +363,8 @@ struct VulkanRun
     int farMaps = 0;         // the coarse map, over the whole run
     bool filtered = false;
     int seeThroughDraws[kShots] = {}; // step 10e: the water's and glass's draws in each shot
+    // step 10l: the first shot's block draws, and of them with no cut-out
+    int blockDraws = 0, solidDraws = 0;
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -412,6 +416,7 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain;
+        terrain.setCullSolidBacks(true);
         VulkanRide ride;
         TrackMesh mesh;
         mesh.update(track, kSpline);
@@ -461,6 +466,11 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                     break;
                 if (f.into == &shots[f.shot])
                     run.seeThroughDraws[f.shot] = terrain.windowSeeThroughDraws();
+                if (f.into == &shots[0])
+                {
+                    run.blockDraws = terrain.drawCalls();
+                    run.solidDraws = terrain.solidDraws();
+                }
                 if (f.into == &shots[f.shot])
                     run.passes[f.shot] = sun.shadowPasses();
                 if (f.into == &shots[1])
@@ -864,6 +874,12 @@ int main(int argc, char **argv)
                     kHours[3], run.seeThroughDraws[3], seen);
         expect(run.seeThroughDraws[3] > 0 && seen * 100 >= total,
                "the water and the glass show (a hundredth of the picture or more)");
+        // step 10l (ADR 0028, 0029): the solid textures' blocks drawn with
+        // no discard and their backs culled, the leaves still cut out
+        std::printf("%.0f:00: %d of %d block draws with no cut-out\n", kHours[0], run.solidDraws,
+                    run.blockDraws);
+        expect(run.solidDraws > 0 && run.solidDraws < run.blockDraws,
+               "the solid textures drew with no cut-out, the others with it");
     }
 
     std::printf("%s\n", failures == 0 ? "SunParityCheck passed" : "SunParityCheck FAILED");

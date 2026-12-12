@@ -339,6 +339,10 @@ bool VulkanRenderer::makeDevice(std::string &error)
     vkGetPhysicalDeviceFeatures(m_gpu, &has);
     features.features.largePoints = has.largePoints;
     m_largePoints = has.largePoints == VK_TRUE;
+    // Step 10l (ADR 0028): a vertex shader's gl_ClipDistance, the mirrored
+    // picture's cut below the water without a discard, where it can
+    features.features.shaderClipDistance = has.shaderClipDistance;
+    m_clipDistance = has.shaderClipDistance == VK_TRUE;
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queue{};

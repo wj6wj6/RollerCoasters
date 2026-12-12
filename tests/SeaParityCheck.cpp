@@ -323,7 +323,9 @@ class Scene : public SceneCallbacks
     void drawGround() override
     {
         glEnable(GL_TEXTURE_2D);
-        m_arena.draw(m_solids, 0);
+        // the solid faces' backs culled, as LandWorld::draw() (ADR 0029;
+        // Vulkan: setCullSolidBacks, step 10l), in the mirrored picture too
+        m_arena.draw(m_solids, 0, BlockMesh::Faces::CullSolidBacks);
         m_arena.draw(m_plants, 0);
         glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
     }
@@ -521,6 +523,10 @@ struct VulkanRun
     int materialPasses[kShots] = {};
     int skyPasses = -1, skyChanged = -1;
     std::string lifeError; // VulkanSeaLife::error()
+    // step 10l, the first shot (the reflection and the scene): the island's
+    // block draws, and of them with no cut-out; whether the card clips
+    int blockDraws = 0, solidDraws = 0;
+    bool clipDistance = false;
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -571,7 +577,9 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain;
-        VulkanTerrain seaFloor; // step 8c: the same class, the sea's pictures and chunks
+        VulkanTerrain seaFloor;          // step 8c: the same class, the sea's pictures and chunks
+        terrain.setCullSolidBacks(true); // (as OpenGL's, step 10l; OceanWorld::draw() culls)
+        seaFloor.setCullSolidBacks(true);
         VulkanSeaLife life;
         VulkanRide ride;
         VulkanSea sea;
@@ -658,6 +666,12 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.seeThroughDraws[shot] = sea.seeThroughDraws();
                 run.materialPasses[shot] = sea.materialPasses();
                 run.seaQuadsIn[shot] = sea.seaQuads();
+                if (shot == 0)
+                {
+                    run.blockDraws = terrain.drawCalls();
+                    run.solidDraws = terrain.solidDraws();
+                    run.clipDistance = renderer.clipDistance();
+                }
                 if (s.camera == 3) // the pond's shot
                     run.landWaterDraws = sea.landWaterDraws();
                 if (s.camera == 2)
@@ -1290,6 +1304,13 @@ int main(int argc, char **argv)
                        "the Top camera's");
         expect(run.skyPasses == 0 && run.skyChanged > 0,
                "with Reflections Sky none were traced, and the picture changed");
+        // step 10l (ADR 0028, 0029): in the sea's pictures too, the solid
+        // textures' blocks with no discard (the reflection cut below the
+        // water by the card's clipping) and their backs culled
+        std::printf("the first shot: %d of %d block draws with no cut-out (clip distance %s)\n",
+                    run.solidDraws, run.blockDraws, run.clipDistance ? "on" : "off");
+        expect(run.solidDraws > 0 && run.solidDraws < run.blockDraws,
+               "the solid textures drew with no cut-out, the others with it");
         if (!run.uniformError.empty())
             std::printf("uniform: %s\n", run.uniformError.c_str());
         expect(run.uniformError.empty(),

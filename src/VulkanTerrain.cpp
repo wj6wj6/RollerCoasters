@@ -69,8 +69,13 @@ bool VulkanTerrain::uploadPictures(std::vector<Picture> pictures, std::string &e
     }
     std::vector<VulkanResources::Picture> levels(pictures.size());
     m_samplers.clear();
+    m_solid.assign(pictures.size(), false);
     for (size_t t = 0; t < pictures.size(); ++t)
     {
+        // step 10l: no texel under half opaque, so the discard never throws
+        // any of it away (ADR 0028's PixelArt::uploadedSolid(), with a pack
+        // judged again here as there)
+        m_solid[t] = PixelArt::solid(pictures[t].pixels);
         // step 10b: an animal's skin, as Mobs::upload gives it to OpenGL:
         // only its own level, so far away it is read texel by texel too
         if (pictures[t].crisp)
@@ -338,6 +343,16 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error) ||
         !makeSeeThroughPipelines(setup, m_basicSeeDepth, m_basicSeeColour, error))
         return false;
+    // Step 10l: the solid textures' with their backs culled (ADR 0029, as
+    // OpenGL culls them with Lighting off too); blocks.frag keeps its
+    // alpha test, as OpenGL's fixed pipeline keeps its own
+    if (m_cullSolidBacks)
+    {
+        PipelineSetup solid = setup;
+        solid.cullBacks = true;
+        if (!VulkanResources::makePipeline(m_device, solid, m_solidPipeline, error))
+            return false;
+    }
     if (!m_sun)
         return true;
     // Step 7: the same vertices, all of them, lit at each pixel by the sun
@@ -350,8 +365,15 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
     setup.stencil = m_stencil;
-    return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error) &&
-           makeSeeThroughPipelines(setup, m_windowSeeDepth, m_windowSeeColour, error);
+    if (!VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error) ||
+        !makeSeeThroughPipelines(setup, m_windowSeeDepth, m_windowSeeColour, error))
+        return false;
+    // Step 10l: the solid textures' without any discard (ADR 0028: nothing
+    // is cut below the water in the window, so no clipping either)
+    setup.fragmentCode = SpirV::sunWindowOpaqueFrag;
+    setup.fragmentBytes = sizeof(SpirV::sunWindowOpaqueFrag);
+    setup.cullBacks = m_cullSolidBacks;
+    return VulkanResources::makePipeline(m_device, setup, m_sunSolidPipeline, error);
 }
 
 // Step 9c, the see-through blocks as LandWorld::drawSeeThrough draws them
@@ -397,8 +419,25 @@ bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, 
     setup.secondFormat = VulkanSea::kMaterialFormat;
     // (and the see-through blocks', step 9c: the alpha kept is how open
     // the picture is to the rain)
-    return VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error) &&
-           makeSeeThroughPipelines(setup, m_seeDepthPipeline, m_seeColourPipeline, error);
+    if (!VulkanResources::makePipeline(m_device, setup, m_hdrPipeline, error) ||
+        !makeSeeThroughPipelines(setup, m_seeDepthPipeline, m_seeColourPipeline, error))
+        return false;
+    // Step 10l: the solid textures' (ADR 0028). Without the discard the
+    // mirrored picture is cut below the water by the card's clipping
+    // (blocksSun.vert's clip distance), where the card can clip so; where
+    // it cannot they keep the discard, and only their backs are culled.
+    const bool clips = m_renderer->clipDistance();
+    if (!clips && !m_cullSolidBacks)
+        return true;
+    if (clips)
+    {
+        setup.vertexCode = SpirV::blocksSunClipVert;
+        setup.vertexBytes = sizeof(SpirV::blocksSunClipVert);
+        setup.fragmentCode = SpirV::sunOpaqueFrag;
+        setup.fragmentBytes = sizeof(SpirV::sunOpaqueFrag);
+    }
+    setup.cullBacks = m_cullSolidBacks;
+    return VulkanResources::makePipeline(m_device, setup, m_hdrSolidPipeline, error);
 }
 
 // Depth alone, into the sun's maps: OpenGL's shadow pass, with its
@@ -657,13 +696,15 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     m_chunksDrawn = 0;
     m_drawCalls = 0;
     m_materialDraws = 0;
+    m_solidDraws = 0;
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
     if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
     {
         if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
-        for (VkPipeline *pipeline : {&m_pipeline, &m_sunPipeline, &m_windowSeeDepth,
-                                     &m_windowSeeColour, &m_basicSeeDepth, &m_basicSeeColour})
+        for (VkPipeline *pipeline :
+             {&m_pipeline, &m_sunPipeline, &m_windowSeeDepth, &m_windowSeeColour, &m_basicSeeDepth,
+              &m_basicSeeColour, &m_solidPipeline, &m_sunSolidPipeline})
             destroyPipeline(m_device, *pipeline);
         std::string error;
         makePipeline(format, error); // none: no terrain until the format changes again
@@ -682,7 +723,11 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
                extent))
         return;
     const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part); // (F3, step 10j)
-    drawChunks(commands, m_glViewProjection);
+    Pipelines pipelines;
+    pipelines.cutout = sunLit ? m_sunPipeline : m_pipeline;
+    pipelines.solid = sunLit ? m_sunSolidPipeline : m_solidPipeline;
+    pipelines.front = frontOf(m_next.viewProjection);
+    drawChunks(commands, m_glViewProjection, pipelines);
 }
 
 // Step 8a: into one of the sea's pictures, lit by the sun, with the pass's
@@ -695,6 +740,7 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     {
         m_drawCalls = 0; // the frame's first picture (no reflection under the water)
         m_materialDraws = 0;
+        m_solidDraws = 0;
     }
     if (!m_sun || !m_sun->on() || !uploaded() || m_layout == VK_NULL_HANDLE)
         return 0;
@@ -705,6 +751,7 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
         destroyPipeline(m_device, m_hdrPipeline);
         destroyPipeline(m_device, m_seeDepthPipeline);
         destroyPipeline(m_device, m_seeColourPipeline);
+        destroyPipeline(m_device, m_hdrSolidPipeline);
         std::string error;
         makeHdrPipeline(pass.colorFormat, pass.depthFormat, error);
     }
@@ -717,7 +764,11 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     if (!begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent))
         return 0;
     const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part);
-    drawChunks(commands, pass.glClip);
+    Pipelines pipelines;
+    pipelines.cutout = m_hdrPipeline;
+    pipelines.solid = m_hdrSolidPipeline;
+    pipelines.front = frontOf(pass.clip);
+    drawChunks(commands, pass.glClip, pipelines);
     return m_drawCalls - before;
 }
 
@@ -871,7 +922,23 @@ bool VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipel
     return true;
 }
 
-void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
+// Step 10l (ADR 0029): which way round a face's front is, as OpenGL's
+// counterClockwiseFront() picks glFrontFace. Vulkan names the turn as seen
+// in the picture as stored (its rows from the top), so a window's camera
+// (turned over into Vulkan's clip space, see vulkanFromOpenGL) and the
+// sea's pictures (OpenGL's rows kept) agree on one rule: counter-clockwise
+// when the clip space's determinant is positive, clockwise when a mirror
+// (the reflection) or a depth running backwards (Top's ortho) turns it.
+VkFrontFace VulkanTerrain::frontOf(const float clip[16])
+{
+    static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    // (counterClockwiseFront: the determinant negative)
+    return BlockMesh::counterClockwiseFront(identity, clip) ? VK_FRONT_FACE_CLOCKWISE
+                                                            : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+}
+
+void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
+                               const Pipelines &pipelines)
 {
     // The chunks in view (LandWorld::draw's test), the blocks and then the
     // plants, as OpenGL draws them. Within each, the draws sorted by
@@ -885,6 +952,7 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
         if (view.sees(chunk.lo, chunk.hi))
             m_visible.push_back(&chunk);
     m_chunksDrawn = static_cast<int>(m_visible.size());
+    VkPipeline pipeline = pipelines.cutout; // begin() bound it
     for (int pass = 0; pass < 2; ++pass)
     {
         m_draws.clear();
@@ -902,6 +970,20 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
                 continue;
             if (draw.texture != bound)
             {
+                // Step 10l: a block of a texture with no cut-out with the
+                // solid pipeline, as BlockMesh::Arena::draw() swaps in
+                // kOpaque and culls; the plants (pass 1) with the cut-out
+                // one. The sets and push constants stay: one layout.
+                const bool solid = pass == 0 && m_solid[draw.texture];
+                const VkPipeline want =
+                    solid && pipelines.solid != VK_NULL_HANDLE ? pipelines.solid : pipelines.cutout;
+                if (want != pipeline)
+                {
+                    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
+                    if (want == pipelines.solid && m_cullSolidBacks) // (its dynamic state)
+                        vkCmdSetFrontFace(commands, pipelines.front);
+                    pipeline = want;
+                }
                 vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1,
                                         &m_textures[draw.texture].set, 0, nullptr);
                 bound = draw.texture;
@@ -914,6 +996,8 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16])
             vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first,
                              0);
             ++m_drawCalls;
+            if (pipeline == pipelines.solid)
+                ++m_solidDraws;
         }
     }
 }
@@ -974,6 +1058,8 @@ void VulkanTerrain::stop()
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_shadowPipeline);
     destroyPipeline(m_device, m_hdrPipeline);
+    for (VkPipeline *pipeline : {&m_solidPipeline, &m_sunSolidPipeline, &m_hdrSolidPipeline})
+        destroyPipeline(m_device, *pipeline);
     destroyPipeline(m_device, m_seeDepthPipeline);
     destroyPipeline(m_device, m_seeColourPipeline);
     for (VkPipeline *pipeline :
