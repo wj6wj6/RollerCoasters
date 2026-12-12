@@ -1,19 +1,23 @@
 // The sea life's vertex shader for Vulkan (VulkanSeaLife.cpp, step 8c);
 // sun.frag lights each pixel. Every box is the same cube drawn once more
 // (instancing): the cube's corner comes from binding 0, a step for each
-// vertex; the box's matrix, corners, colour and glow from binding 1, a step
-// for each instance. OpenGL draws the same boxes with glMultMatrixf and
-// fishBox() (OceanWorld::drawSeaLife).
+// vertex; the box's matrix, corners, colour, glow and net in its picture
+// from binding 1, a step for each instance. OpenGL draws the same boxes
+// from one vertex buffer of their corners (OceanWorld::drawSeaLife).
 #version 450
 
-// binding 0, the cube (24 corners)
+// binding 0, the cube (SeaCreatures::kCube, 24 corners)
 layout(location = 0) in vec3 corner; // 0 or 1 on each axis: lo's or hi's
 layout(location = 1) in vec3 normal;
+layout(location = 9) in vec3 du; // its place in the net, across: . (w, h, d)
+layout(location = 10) in vec3 dv; // and down
 // binding 1, the box (VulkanSeaLife::Instance)
 layout(location = 2) in mat4 model; // its coordinates to the world's (locations 2-5)
 layout(location = 6) in vec4 loGlow; // a corner; w: how much it glows by itself
 layout(location = 7) in vec4 hi;     // the opposite corner
 layout(location = 8) in vec4 boxColour;
+layout(location = 11) in vec4 netU; // the net's corner, then its w, h, d, across
+layout(location = 12) in vec4 netV; // and down (all 0: the white picture)
 
 // set 0, as models.vert: only the camera is read here
 layout(set = 0, binding = 0) uniform Frame
@@ -40,7 +44,8 @@ void main()
     // jellyfish pulse), so its 3 x 3 corner keeps each face's normal
     // pointing the right way; sun.frag makes it length 1
     worldNormal = mat3(model) * normal;
-    uv = vec2(0.0); // the white picture
+    // OceanWorld::boxCorner()'s place in the picture
+    uv = vec2(netU.x + dot(du, netU.yzw), netV.x + dot(dv, netV.yzw));
     colour = boxColour;
     // as OceanWorld's setGlow() gives texture unit 1: the glow, no sway, no
     // crystal light, full sky light

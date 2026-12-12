@@ -15,8 +15,9 @@
                   * a rocky islet with a long tunnel through it, lit only
                     by glowing crystals,
                   * ring gates where the ride dives and where it surfaces,
-                  * sea life: schools of fish, sharks, turtles, rays, a
-                    whale and glowing jellyfish.
+                  * sea life, all of it a block game's: fish roaming the
+                    reefs and the sand, each alone on its own way,
+                    turtles, squid, glow squid and leaping dolphins.
 
                   The world is a grid of 5 x 5 x 5 blocks. It is built once
                   into vertex buffers (BlockMesh), with Minecraft-like smooth lighting
@@ -45,6 +46,7 @@
 #include <vector>
 
 #include "BlockMesh.h"
+#include "SeaCreatures.h"
 
 namespace TexturePack
 {
@@ -85,7 +87,7 @@ class OceanWorld
     // height (the mirrored picture for the water, whose light shader clips
     // away everything under the water, LightingFrame::clipBelowY), so what
     // lies wholly below it is left out: most of the sea floor, and the sea
-    // life unless the whale breaks the surface.
+    // life unless a dolphin leaps clear of the water.
     void draw(bool shadowPass, float time, float clipBelowY = -1e9f);
 
     // Step 8c of the move to Vulkan (docs/adr/0022): what draw() draws, as
@@ -111,32 +113,64 @@ class OceanWorld
     };
     std::vector<Picture> pictures() const;
 
-    // The sea life at `time` (seconds): every fish, shark, turtle, ray, the
-    // whale and the jellyfish, each a few boxes. A box is the corners lo and
-    // hi in its own coordinates, which `model` takes to the world's (column
-    // major, as glMultMatrixf), with no picture: one colour, and how much
-    // it glows by itself (the jellyfish). Its faces face out, each with its
-    // own normal, in fishBox()'s order.
+    // The sea life at `time` (seconds): every fish, turtle, squid, glow
+    // squid and dolphin, each a few boxes. A box is the corners lo and hi in
+    // its own coordinates, which `model` takes to the world's (column
+    // major, as glMultMatrixf), with one colour (white under a picture) and
+    // how much it glows by itself (the glow squid). Its faces face out, each
+    // with its own normal, in SeaCreatures::kCube's order.
+    //
+    // With `pictures` (lifePictures()), the creatures a texture pack has a
+    // picture of are built as the block game builds them (SeaCreatures.h)
+    // and wear it: `picture` says which, and its corners lie in it at
+    // u = netU[0] + du . (netU[1], netU[2], netU[3]) across and
+    // v = netV[0] + dv . (netV[1], netV[2], netV[3]) down (0..1, du and dv
+    // from SeaCreatures::kCube). The rest keep their plain boxes (picture
+    // -1, the nets 0): the fish and the turtles a few boxes of their own,
+    // the squid and the dolphins their models' boxes in plain colours. The
+    // boxes come sorted by picture, plain ones first,
+    // so each picture is one run of them.
     struct Box
     {
         float model[16];
         float lo[3], hi[3];
         unsigned char colour[3];
         float glow;
+        int picture = -1;
+        float netU[4] = {0, 0, 0, 0}, netV[4] = {0, 0, 0, 0};
     };
-    static void seaLife(float time, std::vector<Box> &out);
+    static void seaLife(float time, std::vector<Box> &out,
+                        const std::vector<SeaCreatures::Picture> *pictures = nullptr);
+
+    // The pictures the sea life can wear, from a texture pack's entity
+    // folder (nullptr: none): the cod, the salmon, the pufferfish and the
+    // turtle as they are (pictures 0 to 3), then each variety of tropical
+    // fish (4 to 25) its shape's base with a pattern laid over, tinted with
+    // the variety's two colours, then the squid, the glow squid and the
+    // dolphin as they are (26 to 28). One for every picture number seaLife() gives;
+    // an empty one (width 0) where the pack has none, or has it in a size
+    // its layout does not fit, and that creature keeps its plain boxes.
+    static std::vector<SeaCreatures::Picture> lifePictures(const TexturePack::Pack *pack);
+    // This world's, from the pack setTexturePack() gave.
+    const std::vector<SeaCreatures::Picture> &lifePictures();
+    // A point of the corner of a box, and where it lies in its picture
+    // (u, v), as seaLife()'s nets give it: corner c (0..23) of SeaCreatures::kCube.
+    static void boxCorner(const Box &box, int c, float position[3], float uv[2]);
 
     // The sea life as OpenGL draws it (drawSeaLife): every box's 24
-    // corners, fishBox()'s faces, already in the world's coordinates (the
-    // box's matrix applied by the processor, not one glMultMatrixf a box),
-    // so all of them are one vertex buffer and one draw. normal: the face's,
-    // turned by the inverse transpose of the matrix as OpenGL's normal
-    // matrix turned it, length 1; glow goes to texture unit 1's x, as
-    // setGlow() gave it. Returns the highest corner's height.
+    // corners, SeaCreatures::kCube's faces, already in the world's
+    // coordinates (the box's matrix applied by the processor, not one
+    // glMultMatrixf a box), so all of them are one vertex buffer and one
+    // draw for each picture. normal: the face's, turned by the inverse
+    // transpose of the matrix as OpenGL's normal matrix turned it, length
+    // 1; uv: where it lies in its picture (boxCorner's; 0 for a plain box);
+    // glow goes to texture unit 1's x, as setGlow() gave it. Returns the
+    // highest corner's height.
     struct LifeVertex
     {
         float pos[3];
         float normal[3];
+        float uv[2];
         unsigned char colour[4];
         float glow;
     };
@@ -190,7 +224,11 @@ class OceanWorld
     static int rideObstructions(const std::vector<float> &path);
 
   private:
+    // The sea life at `time`: worked out and put into a vertex buffer once
+    // for each time, drawn with one call for each picture (none while all
+    // of it is below clipBelowY).
     void drawSeaLife(float time, float clipBelowY);
+    void uploadLifePictures();
     // The finished build's meshes, packed: each chunk's, the sea bed's
     // beyond the grid first (takePacked, prepare).
     void packBuild(std::vector<BlockMesh::PackedChunk> &chunks);
@@ -202,18 +240,17 @@ class OceanWorld
         BlockMesh::Mesh solid, plant;
         float lo[3], hi[3];
     };
-    std::vector<Chunk> m_chunks;                    // drawn only when in view
-    BlockMesh::Mesh m_far;                          // the sea bed beyond the grid, always drawn
-    float m_farTop = 1e30f;                         // its highest vertex
-    BlockMesh::Arena m_arena;                       // their vertices, in one buffer once built
-    std::vector<const BlockMesh::Mesh *> m_visible; // what a pass draws
-    std::vector<Box> m_life;                        // drawSeaLife's, kept with its memory
-    std::vector<LifeVertex> m_lifeVertices;         // m_life at m_lifeTime, in the world
-    float m_lifeTime = 0.0f;
-    float m_lifeTop = 0.0f;        // the highest of them
-    bool m_lifeMade = false;       // m_lifeVertices are for m_lifeTime
-    bool m_lifeUploaded = false;   // ... and in m_lifeBuffer
-    unsigned int m_lifeBuffer = 0; // their vertex buffer
+    std::vector<Chunk> m_chunks;                       // drawn only when in view
+    BlockMesh::Mesh m_far;                             // the sea bed beyond the grid, always drawn
+    float m_farTop = 1e30f;                            // its highest vertex
+    BlockMesh::Arena m_arena;                          // their vertices, in one buffer once built
+    std::vector<const BlockMesh::Mesh *> m_visible;    // what a pass draws
+    std::vector<Box> m_life;                           // drawSeaLife's, kept with its memory
+    std::vector<SeaCreatures::Picture> m_lifePictures; // from m_pack
+    bool m_lifeStale = true;                           // m_lifePictures to read again
+    bool m_lifeUploadStale = true;                     // ... and to upload again (OpenGL)
+    struct LifeMesh;                                   // its vertex buffer and textures
+    std::unique_ptr<LifeMesh> m_lifeMesh;
     std::vector<unsigned int> m_textures;
     std::shared_ptr<const TexturePack::Pack> m_pack;
     bool m_texturesStale = false;

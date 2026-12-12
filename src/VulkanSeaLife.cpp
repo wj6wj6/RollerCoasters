@@ -10,33 +10,20 @@
 
 #include "shaders/SpirV.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
 using namespace VulkanResources;
 
-static_assert(sizeof(VulkanSeaLife::Instance) == 100, "seaLife.vert reads 100-byte instances");
+static_assert(sizeof(VulkanSeaLife::Instance) == 132, "seaLife.vert reads 132-byte instances");
 
 namespace
 {
-// A corner of the cube, 0 or 1 on each axis (which of the box's lo and hi),
-// and its face's normal.
-struct CubeVertex
-{
-    float corner[3];
-    float normal[3];
-};
-
-// The six faces in OceanWorld's fishBox() order and winding, 4 corners each.
-const CubeVertex kCube[24] = {
-    {{0, 0, 1}, {0, 0, 1}},  {{1, 0, 1}, {0, 0, 1}},  {{1, 1, 1}, {0, 0, 1}},
-    {{0, 1, 1}, {0, 0, 1}},  {{1, 0, 0}, {0, 0, -1}}, {{0, 0, 0}, {0, 0, -1}},
-    {{0, 1, 0}, {0, 0, -1}}, {{1, 1, 0}, {0, 0, -1}}, {{0, 1, 0}, {0, 1, 0}},
-    {{0, 1, 1}, {0, 1, 0}},  {{1, 1, 1}, {0, 1, 0}},  {{1, 1, 0}, {0, 1, 0}},
-    {{0, 0, 0}, {0, -1, 0}}, {{1, 0, 0}, {0, -1, 0}}, {{1, 0, 1}, {0, -1, 0}},
-    {{0, 0, 1}, {0, -1, 0}}, {{1, 0, 0}, {1, 0, 0}},  {{1, 1, 0}, {1, 0, 0}},
-    {{1, 1, 1}, {1, 0, 0}},  {{1, 0, 1}, {1, 0, 0}},  {{0, 0, 1}, {-1, 0, 0}},
-    {{0, 1, 1}, {-1, 0, 0}}, {{0, 1, 0}, {-1, 0, 0}}, {{0, 0, 0}, {-1, 0, 0}}};
+// The cube's corners are SeaCreatures::kCube: 0 or 1 on each axis (which of
+// the box's lo and hi), the face's normal and the corner's place in the
+// box's net, the six faces in the order and winding OpenGL draws them.
+using CubeVertex = SeaCreatures::Corner;
 const uint32_t kCubeIndices = 36; // 6 quads, 2 triangles each
 } // namespace
 
@@ -57,6 +44,8 @@ VulkanSeaLife::Instance VulkanSeaLife::instance(const OceanWorld::Box &box)
     }
     i.lo[3] = box.glow;
     i.hi[3] = 0.0f;
+    std::memcpy(i.netU, box.netU, sizeof(i.netU));
+    std::memcpy(i.netV, box.netV, sizeof(i.netV));
     i.colour[3] = 255; // glColor3ub's alpha
     return i;
 }
@@ -73,6 +62,10 @@ bool VulkanSeaLife::start(VulkanRenderer &renderer, VulkanSun &sun, std::string 
     m_device = renderer.device();
     m_sun = &sun;
     m_error.clear();
+    // a set for every picture a creature may wear, each the white one
+    // until setPictures()
+    m_pictureSets.assign(OceanWorld::lifePictures(nullptr).size(), VK_NULL_HANDLE);
+    m_pictures.clear();
     if (!makeTexture(error) || !makeLayouts(error) || !makeCube(error))
     {
         stop();
@@ -150,11 +143,12 @@ bool VulkanSeaLife::makeLayouts(std::string &error)
     }
 
     const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses;
+    const uint32_t pictures = 1 + static_cast<uint32_t>(m_pictureSets.size()); // and the white
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
-                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}};
+                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, pictures}};
     VkDescriptorPoolCreateInfo pool{};
     pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool.maxSets = frames + 1;
+    pool.maxSets = frames + pictures;
     pool.poolSizeCount = 2;
     pool.pPoolSizes = sizes;
     result = vkCreateDescriptorPool(m_device, &pool, nullptr, &m_descriptorPool);
@@ -197,29 +191,24 @@ bool VulkanSeaLife::makeLayouts(std::string &error)
         vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
     }
 
+    // the white picture's set, then one for each picture a creature wears
+    std::vector<VkDescriptorSetLayout> textureLayouts(pictures, m_textureLayout);
+    std::vector<VkDescriptorSet> textureSets(pictures, VK_NULL_HANDLE);
     VkDescriptorSetAllocateInfo allocate{};
     allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     allocate.descriptorPool = m_descriptorPool;
-    allocate.descriptorSetCount = 1;
-    allocate.pSetLayouts = &m_textureLayout;
-    result = vkAllocateDescriptorSets(m_device, &allocate, &m_whiteSet);
+    allocate.descriptorSetCount = pictures;
+    allocate.pSetLayouts = textureLayouts.data();
+    result = vkAllocateDescriptorSets(m_device, &allocate, textureSets.data());
     if (result != VK_SUCCESS)
     {
         error = failed("vkAllocateDescriptorSets", result);
         return false;
     }
-    VkDescriptorImageInfo image{};
-    image.sampler = m_sampler;
-    image.imageView = m_white.view;
-    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = m_whiteSet;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+    m_whiteSet = textureSets[0];
+    std::copy(textureSets.begin() + 1, textureSets.end(), m_pictureSets.begin());
+    for (VkDescriptorSet set : textureSets)
+        pointSet(set, m_white.view);
 
     const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout, m_sun->layout()};
     VkPipelineLayoutCreateInfo pipelineLayout{};
@@ -231,6 +220,79 @@ bool VulkanSeaLife::makeLayouts(std::string &error)
     {
         error = failed("vkCreatePipelineLayout", result);
         return false;
+    }
+    return true;
+}
+
+// A picture's set (set 1) to read `view`.
+void VulkanSeaLife::pointSet(VkDescriptorSet set, VkImageView view)
+{
+    VkDescriptorImageInfo image{};
+    image.sampler = m_sampler;
+    image.imageView = view;
+    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &image;
+    vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+}
+
+//************************************************************************
+//
+// * The texture pack's pictures of the creatures: each its own image
+//   (nearest texel, no mip levels, as OpenGL's), its set pointed at it
+//========================================================================
+bool VulkanSeaLife::setPictures(const std::vector<SeaCreatures::Picture> &pictures,
+                                std::string &error)
+{
+    if (m_device == VK_NULL_HANDLE)
+    {
+        error = "VulkanSeaLife::setPictures: not started";
+        return false;
+    }
+    m_renderer->waitIdle(); // the sets and images may be in use
+    for (size_t i = 0; i < m_pictureSets.size(); ++i)
+        pointSet(m_pictureSets[i], m_white.view);
+    for (Image &image : m_pictureImages)
+        destroyImage(m_device, image);
+    m_pictureImages.clear();
+    m_pictures.assign(m_pictureSets.size(), SeaCreatures::Picture());
+
+    std::vector<Picture> upload;
+    std::vector<size_t> which; // the picture each upload is
+    for (size_t i = 0; i < pictures.size() && i < m_pictureSets.size(); ++i)
+    {
+        const SeaCreatures::Picture &picture = pictures[i];
+        if (picture.width <= 0 || picture.height <= 0 ||
+            picture.rgba.size() <
+                static_cast<size_t>(picture.width) * static_cast<size_t>(picture.height) * 4)
+            continue; // (a picture short of its pixels stays plain)
+        Picture p;
+        p.width = static_cast<uint32_t>(picture.width);
+        p.height = static_cast<uint32_t>(picture.height);
+        p.levels = {picture.rgba};
+        upload.push_back(std::move(p));
+        which.push_back(i);
+    }
+    if (upload.empty())
+        return true;
+    if (!uploadImages(*m_renderer, upload, m_pictureImages, error))
+    {
+        for (Image &image : m_pictureImages)
+            destroyImage(m_device, image);
+        m_pictureImages.clear();
+        return false; // the creatures stay plain
+    }
+    for (size_t k = 0; k < which.size(); ++k)
+    {
+        // seaLife() needs only the size; the pixels are on the card
+        m_pictures[which[k]].width = pictures[which[k]].width;
+        m_pictures[which[k]].height = pictures[which[k]].height;
+        pointSet(m_pictureSets[which[k]], m_pictureImages[k].view);
     }
     return true;
 }
@@ -248,10 +310,10 @@ bool VulkanSeaLife::makeCube(std::string &error)
         for (uint32_t k = 0; k < 6; ++k)
             indices[quad * 6 + k] = quad * 4 + corners[k];
     }
-    return deviceBuffer(*m_renderer, kCube, sizeof(kCube), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-                        VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_cubeVertices, m_cubeVertexMemory,
-                        error) &&
+    return deviceBuffer(
+               *m_renderer, SeaCreatures::kCube, sizeof(SeaCreatures::kCube),
+               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+               VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_cubeVertices, m_cubeVertexMemory, error) &&
            deviceBuffer(*m_renderer, indices, sizeof(indices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                         VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT,
                         m_cubeIndices, m_cubeIndexMemory, error);
@@ -297,6 +359,8 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
     setup.attributes = {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(CubeVertex, corner))},
         {1, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(CubeVertex, normal))},
+        {9, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(CubeVertex, du))},
+        {10, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(CubeVertex, dv))},
         // a mat4 takes four locations, one column each
         {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, model},
         {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT, model + 16},
@@ -304,7 +368,9 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
         {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, model + 48},
         {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<uint32_t>(offsetof(Instance, lo))},
         {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<uint32_t>(offsetof(Instance, hi))},
-        {8, 1, VK_FORMAT_R8G8B8A8_UNORM, static_cast<uint32_t>(offsetof(Instance, colour))}};
+        {8, 1, VK_FORMAT_R8G8B8A8_UNORM, static_cast<uint32_t>(offsetof(Instance, colour))},
+        {11, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<uint32_t>(offsetof(Instance, netU))},
+        {12, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<uint32_t>(offsetof(Instance, netV))}};
     setup.vertexCode = SpirV::seaLifeVert;
     setup.vertexBytes = sizeof(SpirV::seaLifeVert);
     setup.fragmentCode = SpirV::sunFrag;
@@ -314,6 +380,9 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
     setup.depthFormat = depthFormat;
     // (step 10d: the sea's materials' picture too, sun.frag's second output)
     setup.secondFormat = VulkanSea::kMaterialFormat;
+    // Every face drawn, the creatures in their pictures too, as OpenGL
+    // draws them: a fin shows its picture from either side, as in the game
+    // (OceanWorld::drawSeaLife).
     return VulkanResources::makePipeline(m_device, setup, m_pipeline, error);
 }
 
@@ -330,7 +399,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
                                const VulkanSea::ScenePass &pass)
 {
     if (pass.first)
-        m_boxesDrawn = 0;
+        m_boxesDrawn = m_draws = 0;
     if (m_layout == VK_NULL_HANDLE || !m_sun->on())
         return 0;
     if (pass.colorFormat != m_pipelineFormat)
@@ -347,16 +416,25 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
 
     // The frame's first picture: where everything is now, into this frame
     // in flight's buffer (its fence was waited for: the card is done with
-    // what it held). Its other pictures draw the same boxes.
+    // what it held), and where each picture's boxes begin in it (seaLife()
+    // puts them together). Its other pictures draw the same boxes.
     InstanceBuffer &boxes = m_instances[frame];
     if (pass.first)
     {
-        OceanWorld::seaLife(m_seconds, m_boxes);
+        OceanWorld::seaLife(m_seconds, m_boxes, &m_pictures);
+        boxes.count = 0;
+        boxes.runs.clear();
         if (m_boxes.size() > boxes.capacity && !makeInstances(frame, m_boxes.size() * 2, m_error))
             return 0;
         Instance *out = static_cast<Instance *>(boxes.mapped);
         for (size_t i = 0; i < m_boxes.size(); ++i)
+        {
             out[i] = instance(m_boxes[i]);
+            const int picture = m_boxes[i].picture;
+            if (boxes.runs.empty() || boxes.runs.back().picture != picture)
+                boxes.runs.push_back({picture, static_cast<uint32_t>(i), 0});
+            ++boxes.runs.back().count;
+        }
         boxes.count = static_cast<uint32_t>(m_boxes.size());
     }
     if (boxes.count == 0 || boxes.buffer == VK_NULL_HANDLE)
@@ -381,10 +459,27 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
     const VkDeviceSize offsets[] = {0, 0};
     vkCmdBindVertexBuffers(commands, 0, 2, buffers, offsets);
     vkCmdBindIndexBuffer(commands, m_cubeIndices, 0, VK_INDEX_TYPE_UINT32);
-    // the cube's 36 indices, once for every box
-    vkCmdDrawIndexed(commands, kCubeIndices, boxes.count, 0, 0, 0);
+    // the cube's 36 indices, once for every box of a picture
+    int draws = 0;
+    VkDescriptorSet bound = m_whiteSet;
+    for (const Run &run : boxes.runs)
+    {
+        const VkDescriptorSet set =
+            run.picture >= 0 && static_cast<size_t>(run.picture) < m_pictureSets.size()
+                ? m_pictureSets[static_cast<size_t>(run.picture)]
+                : m_whiteSet;
+        if (set != bound)
+        {
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1, &set,
+                                    0, nullptr);
+            bound = set;
+        }
+        vkCmdDrawIndexed(commands, kCubeIndices, run.count, 0, 0, run.first);
+        ++draws;
+    }
     m_boxesDrawn = static_cast<int>(boxes.count);
-    return 1;
+    m_draws = draws;
+    return draws;
 }
 
 void VulkanSeaLife::stop()
@@ -417,13 +512,18 @@ void VulkanSeaLife::stop()
     if (m_sampler != VK_NULL_HANDLE)
         vkDestroySampler(m_device, m_sampler, nullptr);
     destroyImage(m_device, m_white);
+    for (Image &image : m_pictureImages)
+        destroyImage(m_device, image);
+    m_pictureImages.clear();
+    m_pictureSets.clear();
+    m_pictures.clear();
     m_layout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;
     m_whiteSet = VK_NULL_HANDLE;
     m_textureLayout = m_frameLayout = VK_NULL_HANDLE;
     m_sampler = VK_NULL_HANDLE;
     m_pipelineFormat = VK_FORMAT_UNDEFINED;
-    m_boxesDrawn = 0;
+    m_boxesDrawn = m_draws = 0;
     m_device = VK_NULL_HANDLE;
     m_renderer = nullptr;
     m_sun = nullptr;

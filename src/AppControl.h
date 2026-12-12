@@ -169,7 +169,8 @@ ImageStats measure(const std::vector<unsigned char> &rgb, int width, int height)
 bool looksDrawn(const ImageStats &stats);
 std::string describe(const ImageStats &stats);
 
-// Writes rgb (3 bytes a pixel, rows top first) as an uncompressed PNG.
+// Writes rgb (3 bytes a pixel, rows top first) as an uncompressed PNG;
+// channels 4: RGBA (the checks' made-up texture packs).
 bool writePng(const std::string &path, const std::vector<unsigned char> &rgb, int width, int height,
-              std::string &error);
+              std::string &error, int channels = 3);
 } // namespace AppControl

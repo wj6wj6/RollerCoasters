@@ -17,7 +17,11 @@
 // Lighting > Bloom is by default) and the night's glow under the sea, in an eighth shot at 22:00;
 // step 9b the SSAO (on in every shot, as by default), the wet ground (the pond's shot, soaked)
 // and a ninth shot with Water off (the pictures drawn for the bloom and the SSAO alone); a tenth
-// in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it).
+// in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it); step
+// 10f an eleventh from the Top camera; a twelfth close by the reef's fish with a made-up texture
+// pack (makePack(): patterns drawn here, no picture of the game's), the fish dressed in its
+// pictures (OceanWorld::lifePictures, VulkanSeaLife::setPictures), and a thirteenth the same
+// without them.
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
 // OpenGL's GLSL today, that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
@@ -30,6 +34,7 @@
 // --require (tests/linux passes it); --require-validation also fails it without the layer.
 // --save <prefix> writes <prefix>-opengl-<n>.ppm and -vulkan-<n>.ppm.
 #include "AdvancedLighting.h"
+#include "AppControl.h"
 #include "BlockMesh.h"
 #include "CardMaker.h"
 #include "SeeThroughBlocks.h"
@@ -40,9 +45,11 @@
 #include "OceanWorld.h"
 #include "PixelArt.h"
 #include "PostEffects.h"
+#include "SeaCreatures.h"
 #include "SeaGlsl.h"
 #include "SeaPlan.h"
 #include "SunLight.h"
+#include "TexturePack.h"
 #include "Track.H"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
@@ -65,12 +72,15 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -81,9 +91,11 @@ namespace
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const float kSeconds = 3.0f; // the waves, the plants' sway, the riders
-// What is drawn: the hour, the sea's waves (World > Waves) and the camera
-// (0: at the island, 1: down at a school of fish). The wave equation's shot
-// is the last of a run of frames a second long, from kSeconds - 1 to
+// What is drawn: the hour, the sea's waves (World > Waves), the camera
+// (camera()), the rain, World > Water, and whether the sea life wears the
+// made-up texture pack's pictures (the twelfth shot; the thirteenth is the
+// same without them). The wave equation's shot is
+// the last of a run of frames a second long, from kSeconds - 1 to
 // kSeconds, with stones dropped in the first.
 struct Shot
 {
@@ -91,9 +103,10 @@ struct Shot
     WaveModel waves;
     int camera;
     float rain = 0.0f; // LightingFrame::rain and wetness (step 8e: the pond's shot, in the rain)
-    bool water = true; // World > Water (step 9b: off in the last shot)
+    bool water = true; // World > Water (step 9b: off in the ninth shot)
+    bool pack = false; // the sea life in the made-up pack's pictures (the twelfth shot)
 };
-const int kShots = 11;
+const int kShots = 13;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -101,9 +114,11 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {11.0f, WaveModel::Gerstner, 1},
                                 {11.0f, WaveModel::Gerstner, 2},
                                 {15.0f, WaveModel::Gerstner, 3, 1.0f},
-                                {22.0f, WaveModel::Gerstner, 1},
+                                {22.0f, WaveModel::Gerstner, 5},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
                                 {9.0f, WaveModel::Blend, 0},
+                                {11.0f, WaveModel::Gerstner, 6},
+                                {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true},
                                 {11.0f, WaveModel::Gerstner, 4}};
 const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
@@ -118,10 +133,13 @@ std::string shotName(const Shot &shot)
     char name[64];
     std::snprintf(name, sizeof(name), "%.0f:00, %s%s", static_cast<double>(shot.hour),
                   WaterWaves::name(shot.waves),
-                  shot.camera == 1   ? ", the fish"
+                  shot.pack          ? ", the fish in a texture pack's pictures"
+                  : shot.camera == 1 ? ", the fish"
                   : shot.camera == 2 ? ", under the water"
                   : shot.camera == 3 ? ", the pond in the rain"
-                  : shot.camera == 4 ? ", the Top camera"
+                  : shot.camera == 4 ? ", the fish close, plain"
+                  : shot.camera == 5 ? ", the sea at night"
+                  : shot.camera == 6 ? ", the Top camera"
                   : !shot.water      ? ", Water off"
                                      : "");
     return name;
@@ -157,22 +175,94 @@ struct Camera
     bool orthographic = false; // the Top camera's (LightingFrame::orthographic)
 };
 
+// Where the reef's fish (OceanWorld::seaLife()) are thickest at kSeconds,
+// 4 to 14 units under the surface: the middle of the most tropical fish
+// (pictures 4 to 25) within 10 units of one, and the fish nearest 20 units
+// from there, a place in open water to look from. The fish go where the
+// reef leaves room, so the cameras follow them rather than a fixed spot.
+struct FishSpot
+{
+    std::array<float, 3> middle, aside;
+};
+const FishSpot &fishSpot()
+{
+    static const FishSpot spot = [] {
+        std::vector<SeaCreatures::Picture> standIns = OceanWorld::lifePictures(nullptr);
+        for (SeaCreatures::Picture &picture : standIns)
+        {
+            picture.width = picture.height = 32;
+            picture.rgba.assign(32 * 32 * 4, 255);
+        }
+        std::vector<OceanWorld::Box> boxes;
+        OceanWorld::seaLife(kSeconds, boxes, &standIns);
+        std::vector<std::array<float, 3>> fish;
+        for (const OceanWorld::Box &box : boxes)
+            if (box.picture >= 4 && box.picture < 26 && box.model[13] > -14.0f &&
+                box.model[13] < -4.0f)
+                fish.push_back({box.model[12], box.model[13], box.model[14]});
+        FishSpot found = {{189.5f, -8.0f, 531.5f}, {189.5f, -6.0f, 510.0f}};
+        size_t most = 0;
+        for (const std::array<float, 3> &a : fish)
+        {
+            size_t close = 0;
+            std::array<float, 3> sum = {0.0f, 0.0f, 0.0f};
+            for (const std::array<float, 3> &b : fish)
+            {
+                const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+                if (dx * dx + dy * dy + dz * dz < 100.0f)
+                {
+                    ++close;
+                    for (int k = 0; k < 3; ++k)
+                        sum[k] += b[k];
+                }
+            }
+            if (close > most)
+            {
+                most = close;
+                for (int k = 0; k < 3; ++k)
+                    found.middle[k] = sum[k] / static_cast<float>(close);
+            }
+        }
+        float off = 1e9f;
+        for (const std::array<float, 3> &b : fish)
+        {
+            const float dx = b[0] - found.middle[0], dz = b[2] - found.middle[2];
+            const float miss = std::fabs(std::sqrt(dx * dx + dz * dz) - 20.0f);
+            if (miss < off)
+            {
+                off = miss;
+                found.aside = b;
+            }
+        }
+        return found;
+    }();
+    return spot;
+}
+
 // 0: out over the sea east of the island, low, looking back at it: the
 // water in front, the island and the ride mirrored in it, the sky above.
-// 1: over the deep water north of the island, looking down at a school of
-// fish swimming 8 units under the surface at kSeconds, the sea bed below.
-// 2: under the water there, 5 units down, looking along at the fish and a
-// little up: the specks and bubbles, the light shafts, the fog, and the
-// surface from below.
+// 1: over the water by the reef's fish (fishSpot()), looking down at them
+// and the reef below.
+// 2: under the water among them, looking from fishSpot()'s aside (a fish's
+// place, 3 units above it) over the middle and up: the specks and bubbles,
+// the light shafts, the fog, and the surface from below (up, so the
+// reef's fine edges close by, which the two APIs round a little
+// differently, fill little of it).
 // 3: on the island, looking down at the pond (pond()) from its south-east:
 // its still top and the two sides that fall to the grass.
-// 4 (step 10f): TrainView's Top camera on the flat island, straight down
+// 4: just over the water by the fish, close enough to see their pictures
+// (the texture pack's shot, and the same without it).
+// 5: over the deep water north of the island, looking down through the
+// sea at night (the glow under it, uMurk): a fixed place, not the fish's,
+// which may be over the shallows where the sea pickles' glow is drawn a
+// little differently by the two APIs.
+// 6 (step 10f): TrainView's Top camera on the flat island, straight down
 // through an orthographic projection (cameraMatrices()): the island and the
 // sea round it, with no fog and no traced reflections on the water.
 Camera camera(int which)
 {
     Camera c;
-    if (which == 4)
+    if (which == 6)
     {
         const float half = 110.0f; // TrainView::topViewHalf() without the scenery
         const float aspect = static_cast<float>(kWidth) / kHeight;
@@ -187,10 +277,16 @@ Camera camera(int which)
         c.orthographic = true;
         return c;
     }
-    const float views[4][2][3] = {{{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
-                                  {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
-                                  {{189.5f, -6.0f, 510.0f}, {189.5f, -4.0f, 540.0f}},
-                                  {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}}};
+    const FishSpot &fish = fishSpot();
+    const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
+    const float low = (std::min)(fish.aside[1] + 3.0f, -3.0f);
+    const float views[6][2][3] = {
+        {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
+        {{x, 6.0f, z - 26.5f}, {x, y, z}},
+        {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
+        {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
+        {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}},
+        {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}}};
     const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
@@ -370,6 +466,7 @@ class Scene : public SceneCallbacks
 
 // OpenGL: TrainView's Lighting, Water, Bloom and SSAO on (Water off in the last shot).
 bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
+                const std::shared_ptr<const TexturePack::Pack> &pack,
                 std::vector<unsigned char> (&shots)[kShots], std::vector<float> &grid,
                 std::string &renderer, std::string &error)
 {
@@ -446,11 +543,19 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         toggles.ssao = true;  // (step 9b)
         Scene scene(track, arena, allSolids, allPlants, allWaters, allGlasses, ocean, rails,
                     lighting);
+        bool dressed = false;
         for (int shot = 0; shot < kShots && ok; ++shot)
         {
             const Shot &s = kShotList[shot];
             const Camera cam = camera(s.camera);
             effects.surface().setModel(s.waves);
+            if (s.pack != dressed)
+            {
+                // as the game menu's texture pack: the sea's pictures and
+                // its life's read again at the next draw
+                ocean.setTexturePack(s.pack ? pack : nullptr);
+                dressed = s.pack;
+            }
             const bool run = s.waves == WaveModel::Equation;
             toggles.water = s.water;
             for (int f = run ? 0 : kRunFrames - 1; f < kRunFrames; ++f)
@@ -504,6 +609,8 @@ struct VulkanRun
     int steps = 0;            // the wave equation's steps
     std::vector<float> grid;  // its heights after the run
     int boxes = 0;            // the sea life's boxes, the shot under the water
+    int packBoxes = 0;        // ... the texture pack's shot
+    int lifeDraws = 0;        // ... and its draws (one for each picture)
     // step 9a, in each shot: the bloom's passes, the god rays, the night glow's passes
     int bloomPasses[kShots] = {}, murkPasses[kShots] = {};
     bool godRays[kShots] = {};
@@ -555,6 +662,7 @@ bool capture(VulkanRenderer &renderer, const std::vector<VulkanRenderer::Overlay
 bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
                 const std::vector<BlockMesh::PackedChunk> &seaChunks,
                 const std::vector<VulkanTerrain::Picture> &seaPictures,
+                const std::vector<SeaCreatures::Picture> &lifePictures,
                 std::vector<unsigned char> (&shots)[kShots], VulkanRun &run, std::string &error)
 {
     glfwDefaultWindowHints();
@@ -595,10 +703,17 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             life.set(kSeconds);
             const float level = OceanWorld::waterLevel();
             const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+            bool dressed = false;
             for (int shot = 0; shot < kShots && ok; ++shot)
             {
                 const Shot &s = kShotList[shot];
                 const Camera cam = camera(s.camera);
+                if (s.pack != dressed)
+                {
+                    ok = life.setPictures(
+                        s.pack ? lifePictures : std::vector<SeaCreatures::Picture>(), error);
+                    dressed = s.pack;
+                }
                 terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
                 seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
                 ride.set(cam.viewProjection, BlockMesh::basicLights(false));
@@ -665,6 +780,11 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.underwaterPasses = sea.underwaterPasses();
                     run.particles = sea.particlesDrawn();
                     run.boxes = life.boxesDrawn();
+                }
+                if (s.pack)
+                {
+                    run.packBoxes = life.boxesDrawn();
+                    run.lifeDraws = life.draws();
                 }
             }
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
@@ -1063,17 +1183,127 @@ void checkSeaData()
         glows = glows || now[i].glow > 0.0f;
         moved = moved || std::fabs(now[i].model[12] - later[i].model[12]) > 0.01f;
     }
-    expect(boxes && glows && moved,
+    bool plain = true;
+    for (const OceanWorld::Box &box : now)
+        plain = plain && box.picture < 0;
+    expect(boxes && glows && moved && plain,
            ("seaLife(): " + std::to_string(now.size()) +
-            " boxes, each lo < hi, some glowing (the jellyfish), moving with the time")
+            " boxes, each lo < hi, some glowing (the glow squid), moving with the time, none "
+            "wearing a picture without a pack")
                .c_str());
-    if (!now.empty())
+
+    // With every picture a pack can give (a stand-in: seaLife() only asks
+    // whether each is there): each worn, the boxes of one picture together,
+    // fins a hair thick (no depth in the game: Life::box gives them a tenth
+    // of a game pixel, so their two faces never fight over the depth),
+    // every face's place inside its picture.
+    std::vector<SeaCreatures::Picture> standIns = OceanWorld::lifePictures(nullptr);
+    for (SeaCreatures::Picture &picture : standIns)
     {
-        const VulkanSeaLife::Instance i = VulkanSeaLife::instance(now.back());
-        expect(std::memcmp(i.model, now.back().model, sizeof(i.model)) == 0 &&
-                   i.lo[3] == now.back().glow && i.colour[3] == 255 &&
-                   i.colour[0] == now.back().colour[0],
-               "VulkanSeaLife::instance() carries the box's matrix, glow and colour");
+        picture.width = picture.height = 32;
+        picture.rgba.assign(32 * 32 * 4, 255);
+    }
+    std::vector<OceanWorld::Box> dressed;
+    OceanWorld::seaLife(kSeconds, dressed, &standIns);
+    // OpenGL's vertices of the dressed boxes: each corner where
+    // OceanWorld::boxCorner() puts it, in the world and in its picture (the
+    // place Vulkan's shader works out from the same net).
+    std::vector<OceanWorld::LifeVertex> dressedVertices;
+    OceanWorld::lifeVertices(dressed, dressedVertices);
+    bool cornersAgree = dressedVertices.size() == dressed.size() * 24;
+    int dressedCount = 0;
+    for (size_t b = 0; cornersAgree && b < dressed.size(); ++b)
+    {
+        if (dressed[b].picture < 0)
+            continue;
+        ++dressedCount;
+        for (int c = 0; c < 24; ++c)
+        {
+            float position[3], uv[2];
+            OceanWorld::boxCorner(dressed[b], c, position, uv);
+            const OceanWorld::LifeVertex &v = dressedVertices[b * 24 + static_cast<size_t>(c)];
+            for (int k = 0; k < 3; ++k)
+                cornersAgree = cornersAgree && std::fabs(v.pos[k] - position[k]) <=
+                                                   1e-4f * (1.0f + std::fabs(position[k]));
+            // (the same sums; a compiler may fuse them differently)
+            cornersAgree = cornersAgree && std::fabs(v.uv[0] - uv[0]) <= 1e-5f &&
+                           std::fabs(v.uv[1] - uv[1]) <= 1e-5f;
+        }
+    }
+    expect(cornersAgree && dressedCount > 0,
+           "OceanWorld::lifeVertices(): a dressed box's corners where boxCorner() puts them, "
+           "in the world and in its picture");
+    std::vector<int> worn(standIns.size(), 0);
+    bool ordered = true, inside = true, flat = false, stillGlow = true;
+    int last = -1;
+    for (const OceanWorld::Box &box : dressed)
+    {
+        ordered = ordered && box.picture >= last;
+        last = box.picture;
+        if (box.picture < 0)
+            continue;
+        if (static_cast<size_t>(box.picture) < worn.size())
+            ++worn[static_cast<size_t>(box.picture)];
+        for (int k = 0; k < 3; ++k)
+        {
+            inside = inside && box.lo[k] <= box.hi[k];
+            flat = flat || (box.hi[k] - box.lo[k] > 0.0f && box.hi[k] - box.lo[k] < 0.11f);
+        }
+        // A face with no area (a fin's edge) is never seen, and its net may
+        // lie outside the picture. Of a fin's two faces (one plane) one may
+        // too: the game shows it from behind, the picture's edge here (the
+        // pufferfish's back spines), so the other must be inside.
+        bool faceInside[6], seen[6];
+        for (int face = 0; face < 6; ++face)
+        {
+            float lo[2] = {2.0f, 2.0f}, hi[2] = {-2.0f, -2.0f};
+            for (int c = face * 4; c < face * 4 + 4; ++c)
+            {
+                float position[3], uv[2];
+                OceanWorld::boxCorner(box, c, position, uv);
+                for (int k = 0; k < 2; ++k)
+                {
+                    lo[k] = (std::min)(lo[k], uv[k]);
+                    hi[k] = (std::max)(hi[k], uv[k]);
+                }
+            }
+            seen[face] = lo[0] < hi[0] && lo[1] < hi[1];
+            faceInside[face] = lo[0] >= 0.0f && hi[0] <= 1.0f && lo[1] >= 0.0f && hi[1] <= 1.0f;
+        }
+        for (int pair = 0; pair < 3; ++pair) // the faces across z, y and x (SeaCreatures::kCube)
+        {
+            const int axis = 2 - pair, a = pair * 2, b = a + 1;
+            if (box.hi[axis] - box.lo[axis] < 0.11f)
+                inside = inside && (!seen[a] || faceInside[a] || faceInside[b]);
+            else
+                inside = inside && (!seen[a] || faceInside[a]) && (!seen[b] || faceInside[b]);
+        }
+    }
+    // the glow squid glow, in their picture as in their plain colours
+    size_t glowNow = 0, glowDressed = 0;
+    for (const OceanWorld::Box &box : now)
+        glowNow += box.glow > 0.0f ? 1 : 0;
+    for (const OceanWorld::Box &box : dressed)
+        glowDressed += box.picture >= 0 && box.glow > 0.0f ? 1 : 0;
+    stillGlow = glowNow > 0 && glowNow == glowDressed;
+    const bool everyOne = std::count(worn.begin(), worn.end(), 0) == 0;
+    expect(everyOne && ordered && inside && flat && stillGlow,
+           ("seaLife() with a pack's pictures: " + std::to_string(dressed.size()) +
+            " boxes, every picture worn, each picture's boxes together, fins a hair thick, every "
+            "face inside its picture, the glow squid glowing as they did")
+               .c_str());
+    const OceanWorld::Box *net = nullptr;
+    for (const OceanWorld::Box &box : dressed)
+        if (box.picture >= 0)
+            net = &box;
+    if (net)
+    {
+        const VulkanSeaLife::Instance i = VulkanSeaLife::instance(*net);
+        expect(std::memcmp(i.model, net->model, sizeof(i.model)) == 0 && i.lo[3] == net->glow &&
+                   i.colour[3] == 255 && i.colour[0] == net->colour[0] &&
+                   std::memcmp(i.netU, net->netU, sizeof(i.netU)) == 0 &&
+                   std::memcmp(i.netV, net->netV, sizeof(i.netV)) == 0,
+               "VulkanSeaLife::instance() carries the box's matrix, glow, colour and net");
     }
     checkLifeVertices(now);
 
@@ -1137,6 +1367,71 @@ void checkSeaData()
            "SeaPlan::particleColours() brighter by day, the bubbles than the specks; "
            "pointScale()");
 }
+
+// A made-up texture pack for the sea life, in a folder of its own under the
+// system's temporary folder (no picture of the game's: each is a pattern
+// drawn here). The fish and the turtle in their layouts' sizes, the cod
+// twice as large (a pack may make them so): squares of two shades of a
+// colour of the kind's, every fifth column of them see-through on every
+// third row (the cut-out the shaders do); the tropical patterns are white
+// bands, tinted by each school. And one block the sea floor does not use
+// (snow), so that it opens as a pack and the sea floor stays as it is.
+namespace fs = std::filesystem;
+fs::path makePack(std::string &error)
+{
+    const fs::path folder = fs::temp_directory_path() / "rollercoasters-seaparity-pack";
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+    const fs::path textures = folder / "assets" / "minecraft" / "textures";
+    fs::create_directories(textures / "entity" / "fish", ignored);
+    fs::create_directories(textures / "entity" / "turtle", ignored);
+    fs::create_directories(textures / "entity" / "squid", ignored);
+    fs::create_directories(textures / "entity" / "dolphin", ignored);
+    fs::create_directories(textures / "block", ignored);
+    std::ofstream(folder / "pack.mcmeta") << "{\"pack\": {\"pack_format\": 15, "
+                                             "\"description\": \"SeaParityCheck\"}}\n";
+    bool ok = true;
+    auto write = [&](const fs::path &file, int width, int height, int scale,
+                     const unsigned char colour[3], bool pattern) {
+        std::vector<unsigned char> rgba(static_cast<size_t>(width) * height * 4);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+            {
+                const int gx = x / scale, gy = y / scale;
+                unsigned char *p = &rgba[(static_cast<size_t>(y) * width + x) * 4];
+                if (pattern)
+                {
+                    p[0] = p[1] = p[2] = 255;
+                    p[3] = gy % 4 < 2 ? 255 : 0;
+                    continue;
+                }
+                const bool dark = (gx + gy) % 2 == 1;
+                for (int k = 0; k < 3; ++k)
+                    p[k] = static_cast<unsigned char>(dark ? colour[k] * 3 / 5 : colour[k]);
+                p[3] = gx % 5 == 4 && gy % 3 == 0 ? 0 : 255;
+            }
+        ok = ok && AppControl::writePng(file.u8string(), rgba, width, height, error, 4);
+    };
+    const unsigned char colours[SeaCreatures::KIND_COUNT][3] = {
+        {150, 140, 120}, {200, 70, 60}, {230, 200, 40}, {240, 240, 240}, {220, 220, 220},
+        {70, 160, 80},   {40, 64, 96},  {30, 120, 128}, {110, 124, 142}};
+    for (int kind = 0; kind < SeaCreatures::KIND_COUNT; ++kind)
+    {
+        const int scale = kind == SeaCreatures::COD ? 2 : 1;
+        // the first of the names it is looked for under
+        std::string name = SeaCreatures::packName(kind);
+        name = name.substr(0, name.find('|'));
+        write(textures / "entity" / (name + ".png"), SeaCreatures::layoutWidth(kind) * scale,
+              SeaCreatures::layoutHeight(kind) * scale, scale, colours[kind], false);
+    }
+    for (int kind : {SeaCreatures::TROPICAL_A, SeaCreatures::TROPICAL_B})
+        for (int pattern = 1; pattern <= 6; ++pattern)
+            write(textures / "entity" / (SeaCreatures::patternName(kind, pattern) + ".png"), 32, 32,
+                  1, colours[kind], true);
+    const unsigned char snow[3] = {250, 250, 250};
+    write(textures / "block" / "snow.png", 16, 16, 1, snow, false);
+    return ok ? folder : fs::path();
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -1195,16 +1490,32 @@ int main(int argc, char **argv)
             seaPictures.push_back({std::move(picture.pixels), picture.repeat});
     }
 
+    // The made-up pack (makePack()): it opens, and each creature's picture is
+    // read from it, the tropical fish tinted for each school.
+    std::string error;
+    const fs::path packFolder = makePack(error);
+    auto pack = std::make_shared<TexturePack::Pack>();
+    const bool packOpened = !packFolder.empty() && pack->open(packFolder.u8string());
+    const std::vector<SeaCreatures::Picture> lifePictures = OceanWorld::lifePictures(pack.get());
+    bool read = packOpened && !lifePictures.empty();
+    for (const SeaCreatures::Picture &picture : lifePictures)
+        read = read && picture.width > 0 &&
+               picture.rgba.size() == static_cast<size_t>(picture.width) * picture.height * 4;
+    if (!error.empty())
+        std::printf("pack: %s\n", error.c_str());
+    expect(read, "a made-up texture pack's sea life pictures are read, one for each creature");
+
     std::vector<unsigned char> opengl[kShots], vk[kShots];
     std::vector<float> glGrid;
-    std::string error;
+    error.clear();
     std::string glRenderer;
-    const bool glDrew = drawOpenGL(track, chunks, opengl, glGrid, glRenderer, error);
+    const bool glDrew = drawOpenGL(track, chunks, pack, opengl, glGrid, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
-    const bool vkDrew = drawVulkan(track, chunks, seaChunks, seaPictures, vk, run, error);
+    const bool vkDrew =
+        drawVulkan(track, chunks, seaChunks, seaPictures, lifePictures, vk, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -1225,8 +1536,19 @@ int main(int argc, char **argv)
         expect(run.landWaterDraws > 0, "the pond was drawn as the sea is");
         if (!run.lifeError.empty())
             std::printf("sea life: %s\n", run.lifeError.c_str());
-        expect(run.boxes > 1000 && run.lifeError.empty(),
-               ("the sea life's boxes were drawn, one draw (" + std::to_string(run.boxes) + ")")
+        // the texture pack's shot: a draw for each picture worn and one
+        // for the plain boxes
+        std::vector<OceanWorld::Box> dressed;
+        OceanWorld::seaLife(kSeconds, dressed, &lifePictures);
+        std::vector<int> pictures;
+        for (const OceanWorld::Box &box : dressed)
+            if (pictures.empty() || pictures.back() != box.picture)
+                pictures.push_back(box.picture);
+        expect(run.packBoxes == static_cast<int>(dressed.size()) &&
+                   run.lifeDraws == static_cast<int>(pictures.size()) && run.lifeError.empty(),
+               ("the sea life's boxes were drawn, one draw for each picture (" +
+                std::to_string(run.packBoxes) + " boxes, " + std::to_string(run.lifeDraws) +
+                " draws)")
                    .c_str());
         // the shot under the water: the shaft map twice, the
         // shafts, the blur twice and the fog; every speck and some bubbles
@@ -1403,6 +1725,28 @@ int main(int argc, char **argv)
         }
     }
 
+    // The texture pack's shot and the same without it: the fish close
+    // enough that their pictures change a good part of the frame (a camera
+    // that missed the fish would see none).
+    const int packShot = 11, plainShot = 12;
+    for (int api = 0; api < 2; ++api)
+    {
+        const std::vector<unsigned char> *frames = api == 0 ? opengl : vk;
+        if (frames[packShot].empty() || frames[plainShot].empty())
+            continue;
+        int most = 0;
+        const int different = differing(frames[packShot], frames[plainShot], 8, most);
+        std::printf("%s: the fish with and without the pack's pictures: %d of %d pixels differ "
+                    "by more than 8 (the most %d)\n",
+                    api == 0 ? "OpenGL" : "Vulkan", different, total, most);
+        expect(different * 200 >= total,
+               api == 0 ? "OpenGL: the pack's pictures change the close shot of the fish"
+                        : "Vulkan: the pack's pictures change the close shot of the fish");
+    }
+
+    std::error_code ignored;
+    if (!packFolder.empty())
+        fs::remove_all(packFolder, ignored);
     std::printf("%s\n", failures == 0 ? "SeaParityCheck passed" : "SeaParityCheck FAILED");
     return failures == 0 ? 0 : 1;
 }

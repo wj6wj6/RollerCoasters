@@ -43,8 +43,8 @@ flowchart LR
     VkSeaFloor -->|takePacked、pictures| Ocean
     VkSeaFloor -->|Caster| VkSun
     VkSeaFloor -->|Drawer| VkSea
-    VkScene --> VkLife[VulkanSeaLife / 海中生物，instancing 一個 draw]
-    VkLife -->|seaLife| Ocean
+    VkScene --> VkLife[VulkanSeaLife / 海中生物，instancing 每張圖一個 draw]
+    VkLife -->|seaLife、lifePictures| Ocean
     VkLife -->|Drawer| VkSea
     VkRenderer --> Probe
     Main --> Saved[SavedOptions / data/options.txt：選用的 renderer]
@@ -154,7 +154,7 @@ flowchart LR
     View -->|worldReady：未建好前畫載入畫面| Loading[載入畫面 / 泥土背景、階段文字、進度條]
     Land -->|背景執行緒：生成網格、切塊 mesh| LandWorker[LandWorld::buildScene]
     LandWorker -->|prepare：每幀約 30 ms 編 display list| Land
-    Ocean -->|背景執行緒：生成網格與 mesh| OceanWorker[OceanWorld::Build::run]
+    Ocean -->|背景執行緒：生成網格、mesh 與魚的路線| OceanWorker[OceanWorld::Build::run]
     OceanWorker -->|prepare：編 display list| Ocean
     LandWorker <-->|讀／寫 data/saves/*.world| Save[WorldSave / 世界存檔]
     OceanWorker <-->|讀／寫| Save
@@ -173,6 +173,8 @@ flowchart LR
     Packs -->|setTexturePack| Land
     Packs -->|entityPicture：entity 資料夾的動物圖| Mobs
     Packs -->|setTexturePack| Ocean
+    Packs -->|entityPicture：fish、turtle 的圖| Ocean
+    Ocean --> Creatures[SeaCreatures / 魚、海龜、魷魚與海豚照方塊遊戲的模型與貼圖配置]
     Packs -->|setTexturePack：Vulkan 的島、海床、軌道與列車的圖（步驟 10i）| VkPacked[VulkanScene / Vulkan 畫的世界]
     PackFiles[texturepacks/ 裡的材質包] --> Packs
     Callbacks -->|Grand Tour| Ocean
@@ -183,7 +185,7 @@ flowchart LR
 | 路徑 | 職責 |
 |---|---|
 | `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
-| `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入；不需要視窗，由 `AppControlCheck` 測試。 |
+| `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入（RGB，或測試用合成材質包的 RGBA）；不需要視窗，由 `AppControlCheck` 測試。 |
 | `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
 | `src/VulkanRenderer.h/.cpp` | Vulkan 搬遷的步驟 2：instance（有 validation layer 就開並計數錯誤）、surface、裝置與 queue、swapchain（UNORM、FIFO）、command buffer、fence 與 semaphore；`drawFrame()` 用 dynamic rendering 把視窗清成一個顏色並呈現，視窗大小改變時重建 swapchain，最小化時不畫。步驟 3：1–3 幀同時在跑（每幀一組 command buffer、fence、semaphore），timestamp query 量 GPU 時間，記錄 CPU 等 fence／acquire 的時間，可切 vsync（FIFO／MAILBOX／IMMEDIATE）；`Workload` 是示範用負載（CPU 在等完 fence 後忙幾毫秒、GPU 多清幾次）；有 validation layer 時連 synchronization validation 一起開。步驟 4：`Overlay` 讓別的物件在同一個 rendering 裡畫；`makeBuffer`、`memoryType`、`runNow`（一次性命令）給它建資源；`captureNext()` 把下一幀讀回。步驟 10h：深度緩衝優先選帶 stencil 的格式（`hasStencil()`），每幀和深度一起清成 0，給 Lighting 關的平面陰影。 |
 | `src/VulkanGui.h/.cpp` | Vulkan 搬遷的步驟 4：用 Vulkan 畫 `ui::Gui`，和 `Ui/GuiGl` 吃同一份頂點（`ui::triangles`）與矩陣（`Gui::projection` 經 `vulkanFromOpenGL`）：atlas 經 staging buffer 進顯卡的 image、nearest sampler、descriptor set、push constant、pipeline（`src/shaders/gui.*` 的 SPIR-V），每個在跑的幀一個 vertex buffer。`GuiParityCheck` 與 OpenGL 版逐像素比對。 |
@@ -195,7 +197,8 @@ flowchart LR
 | `src/SeaGlsl.h/.cpp` | 海的 GLSL（天空、海面、色調映射等，`PostEffects` 用的原文），與 `port()`：把 OpenGL 的 GLSL 1.20 轉成 Vulkan 的 GLSL 4.50（uniform 照 std140 排成一個 block 並記下 offset、sampler 各一個 binding、varying 給 location、改名），`shaderFiles()` 是 `src/shaders/` 裡二十個產生的檔案（8a 六個、8d 六個、9a 四個、9b 的 `ssao`、`aoApply`、`wet.frag`、10d 的 `materials.frag`）；10d 起天空與海面多一個輸出寫進場景的第二張圖。 |
 | `src/SeaPlan.h/.cpp` | 海的算式，不碰 OpenGL：海面網格的大小、中心與 quads，高度圖與波動方程式用的細網格（`fineSurface()`），岸邊距離場（`coastField`），太陽顏色、霧的濃度、水色、曝光與飽和度，水下的光柱圖位置與深度（`shaftMap()`）、倒影的大小（`reflectionSize()`：視窗的四分之一，[ADR 0031](adr/0031-quarter-reflection-one-material-ray.md)）、微粒與氣泡的種子、顏色與點的大小。`PostEffects`（OpenGL）與 `VulkanSea` 都從這裡拿。 |
 | `src/VulkanRide.h/.cpp` | Vulkan 搬遷的步驟 6：用 Vulkan 畫軌道與列車，和 OpenGL 吃同一份資料（`TrackMesh::triangles()`、`TrainModel::parts()`）與燈光。列車頂點只上傳一次，每個部件的 model 矩陣、顏色與是否鏤空用 96 bytes 的 push constant 錄進 command buffer，再畫自己那段（`vertexOffset`）；軌道網格改變時等裝置閒下來換新的 buffer，木與鐵各一次 draw。`RideParityCheck` 與 OpenGL 版比對。步驟 7 起有 Sun pipeline（`modelsSun.vert` + `sun.frag`，熔爐會發光）與畫進陰影圖的 pipeline（只有 vertex shader）。 步驟 10c 起 push constant 的 `options.w` 帶材質（軌道的鐵是 Steel、列車每個部件自己的）。 步驟 10g：控制點的形狀接在列車頂點後面，`setPoints()` 照部件的方式畫（不進陰影圖）。步驟 10h：push constant 多一個 vec4，`light.x` 是那節車的天光（112 bytes）；`horizon()` 與 `planarShadows()` 兩個 overlay 用 `flat.frag` 畫 Fly 的地平線與 Lighting 關的平面陰影（`ClassicFrame.h`）。步驟 10i：`start()`／`setPictures()` 收軌道的圖（`trackPictures()`），列車的圖重讀 `TrainModel::pictures()`。 |
-| `src/VulkanSeaLife.h/.cpp` | Vulkan 搬遷的步驟 8c：海中生物（魚群、鯊魚、海龜、魟魚、鯨魚、水母），畫進 `VulkanSea` 的反射與場景。吃 `OceanWorld::seaLife()` 的方塊清單（OpenGL 也從它畫），用 instancing：立方體的 24 個角上傳一次，每個方塊是一個 instance（100 bytes：矩陣、兩個角與發光、顏色），全部一個 `vkCmdDrawIndexed`；每個在跑的幀有自己的 instance buffer，不夠大時重做。`seaLife.vert` + `sun.frag`，綁一張白圖。 |
+| `src/VulkanSeaLife.h/.cpp` | Vulkan 搬遷的步驟 8c：海中生物（珊瑚礁與沙地的魚、海龜、魷魚、發光魷魚、海豚），畫進 `VulkanSea` 的反射與場景（倒影裡照常畫，水面把水下的切掉，結果與 OpenGL 只在生物露出水面時才畫相同；每幀第一個 pass 算一次位置，其他 pass 畫同一批方塊）。吃 `OceanWorld::seaLife()` 的方塊清單（OpenGL 也從它畫），用 instancing：立方體的 24 個角（`SeaCreatures::kCube`，含每角在 box UV 裡的位置）上傳一次，每個方塊是一個 instance（132 bytes：矩陣、兩個角與發光、box UV、顏色）；方塊依圖排好，每張圖一個 `vkCmdDrawIndexed`（`firstInstance` 指到那段）。沒有材質包時全部一個 draw、綁一張白圖。`setPictures()` 把材質包的生物圖（`OceanWorld::lifePictures()`）各上傳成一張圖、一個 descriptor set；和 OpenGL 一樣不剔除背面（鰭兩面都畫，`OceanWorld` 給它 0.1 遊戲像素的厚度免得兩面搶深度），所有方塊同一個 pipeline。每個在跑的幀有自己的 instance buffer，不夠大時重做。`seaLife.vert` + `sun.frag`。 |
+| `src/SeaCreatures.h/.cpp` | 材質包裡有圖的海中生物：鱈魚、鮭魚、鼓起的河豚、兩種熱帶魚、海龜、魷魚、發光魷魚、海豚，照方塊遊戲以像素為單位的模型（部位、樞紐、轉動與擺動）與 box UV 配置建好，所以材質包 `entity/fish/`、`entity/turtle/`、`entity/squid/` 與海豚（`entity/dolphin/dolphin` 或舊版的 `entity/dolphin`）的圖原樣貼得上；熱帶魚把花紋圖疊在底圖上、各用該品種的兩種顏色染色（`tropical()`）。`kCube` 是方塊 24 個角的順序、法線與每角在展開圖裡的位置，OpenGL 與 Vulkan 共用。程式不含任何遊戲原版的圖；由 `SeaCreaturesCheck` 測試（立方體逆時針朝外、每面切在展開圖的正確位置且不變形、每個模型看得到的面都在圖內、部位跟著父部位轉、合成的材質包讀取與缺圖時維持純色）。見 [ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
 | `src/VulkanWaves.h/.cpp` | Vulkan 搬遷的步驟 8b：World > Waves 的另外兩種海浪，給 `VulkanSea` 的海面讀。Height Map：高度圖序列做成 `R8_UNORM` 的 3D image，mip 用 `WaterWaves::heightLevels()` 在 CPU 做好（和 OpenGL 上傳同樣的每一層），三個方向都重複的 sampler。Wave Equation：兩張 `RGBA32F` storage image 輪流（ping-pong），`waveStep.comp` 每格一個 invocation 走一步、`waveDrop.comp` 丟石頭，何時走幾步與網格平移由 `WaterWaves::GridSchedule` 決定（OpenGL 的 `WaterSurface` 也用它）；image 一直在 `GENERAL`，pass 之間與幀之間用 memory barrier。`readGrid()` 讀回網格給 `SeaParityCheck` 逐格比對。 |
 | `src/shaders/` | Vulkan 的 GLSL（`gui.vert`、`gui.frag`；步驟 5 的 `blocks.vert`、`blocks.frag`；步驟 6 的 `models.vert`、`models.frag`，每個部件的矩陣與顏色是 push constant；步驟 7 的 `blocksSun.vert`、`modelsSun.vert`、`sun.frag`（太陽光，與 `AdvancedLighting` 同一段 GLSL）、`shadowBlocks.vert`／`.frag`、`shadowModels.vert`（畫進陰影圖）；步驟 8a 的 `seaQuad.vert`、`sky.frag`、`sea.vert`、`sea.frag`、`tonemap.vert`、`tonemap.frag`，由 `SeaGlsl::port()` 從 OpenGL 的 GLSL 產生，不要手改，`SeaParityCheck --write-shaders` 重寫；步驟 8b 的 compute shader `waveStep.comp`、`waveDrop.comp`；步驟 8c 的 `seaLife.vert`，每個方塊一個 instance；步驟 8d 的 `shaftMap.frag`、`shafts.frag`、`shaftBlur.frag`、`underwater.frag`、`particles.vert`、`particles.frag`；9a、9b、10d 的後製 shader，都由 `port()` 產生）與 `check.ps1 -Stage shaders` 產生的 `SpirV.h`（SPIR-V 陣列，記著每個原始碼的 SHA-256；原始碼改了沒重產，`-Stage quick` 失敗）。 |
 | `src/VulkanScene.h/.cpp` | Vulkan 搬遷的步驟 10f：Vulkan 畫的世界，從預覽抽出來給遊戲視窗共用。擁有島、會動的景物、木棧橋（三個 `VulkanTerrain`）、`VulkanRide`、`VulkanSun`、`VulkanSea`、海床與 `VulkanSeaLife`；`start()` 依序啟動（太陽先），`setTrack()` 換軌道，`build()` 每幀把島與海床從執行緒交上顯卡，`frame()` 收這幀的相機與設定（`Frame`：時刻、Sun／Basic、Water、Waves、Bloom、SSAO、雨、軌道與列車零件、材質），填好每一塊，交回 renderer 要畫的 overlay（照 TrainView 的順序，GUI 最後）。`dropStone()` 排一顆石頭到下一個有海的畫面。步驟 10h：島與會動的東西是平面陰影的地板（`setFloor`），`Frame::horizon`／`planarShadows` 時地平線排最前、平面陰影排在玻璃與水之後。步驟 10i：`Setup::pack` 與 `setTexturePack()`：島、木棧橋、會動的、海床與軌道都用材質包的圖（`LandWorld::pictureOf()`、`OceanWorld::pictures()`）。 |
@@ -249,13 +252,14 @@ flowchart LR
 | `src/CellQueue.h` | 光照 flood fill 用的單一 vector 佇列（取代 MSVC Debug 下很慢的 `std::deque`）。 |
 | `src/LandTextures.h/.cpp` | 島嶼方塊與植物的程序貼圖。 |
 | `src/Mobs.h/.cpp` | 島上的羊、豬、牛：照方塊遊戲模型以像素為單位的方塊與其貼圖配置（box UV）、內建皮膚與上傳；`quads()` 不碰 OpenGL，照給的矩陣產生世界座標的四邊形（腿依步伐擺動），皮膚一律補成正方形（`square()`）；由 `MobsCheck` 測試模型每一面都落在皮膚上、四邊形的位置與貼圖座標。 |
-| `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。不需 OpenGL 的部分給 Vulkan 用（步驟 8c）：`takePacked()` 交出打包好的分塊、`pictures()` 給每個貼圖編號的圖、`seaLife(time)` 交出海中生物的方塊清單（矩陣、角、顏色、發光）；OpenGL 的 `prepare()` 與 `drawSeaLife()` 也吃這些。OpenGL 的海中生物（約 2200 個方塊）由 `lifeVertices()` 在 CPU 把每個方塊的 24 個角乘上它的矩陣（法線乘反轉置），放進一個 vertex buffer、一次 `glDrawArrays`；同一個時間只算一次，同一幀的倒影與主場景共用（`TrainView` 每個 pass 都給這一幀的 `LightingFrame::time`）。`draw()` 的 `clipBelowY`：倒影 pass 略過整塊在水面以下的分塊（約九成的頂點），海中生物只有最高的角高過水面時才畫（鯨魚偶爾露出水面）。見 [ADR 0025](adr/0025-sea-life-in-one-draw.md)。 |
+| `src/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。不需 OpenGL 的部分給 Vulkan 用（步驟 8c）：`takePacked()` 交出打包好的分塊、`pictures()` 給每個貼圖編號的圖、`seaLife(time, pictures)` 交出海中生物的方塊（矩陣、角、顏色、發光；穿材質包的圖時加圖號與 box UV，依圖排好），OpenGL 也吃這些。材質包有魚、海龜、魷魚或海豚的圖時（`lifePictures()`），那種生物改用 `SeaCreatures` 的模型穿上圖，否則維持純色方塊。OpenGL 的生物由 `lifeVertices()` 在 CPU 轉成世界座標，放進一個 vertex buffer，每張圖一次 `glDrawArrays`，同一幀只算一次；和遊戲一樣不剔除背面，鰭有 0.1 遊戲像素的厚度；不畫進陰影。`draw()` 的 `clipBelowY`：倒影 pass 略過整塊在水面以下的分塊，生物只在露出水面時畫。見 [ADR 0025](adr/0025-sea-life-in-one-draw.md)、[ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
+| `src/OceanWorld.cpp` 的 `theReef()` | 珊瑚礁的魚怎麼游：在建海洋世界的執行緒裡（`OceanWorld::Build::run()` 最後，載入畫面還在時）照 `buildWorld()` 再建一次海底（地形、岩石、礁石、遺跡、沉船、閘門與軌道開挖，不含光照），算出每格魚要保持在上方的高度（方塊頂、列車通道，取自己與周圍 8 格最高的），再替每隻魚（各自單獨游，`ReefFish`）走出一條 48 個路點、隨機轉彎、避開淺處與陸地的封閉路線，磨圓轉角後切成每 1 單位一點，每點事先算好游的高度（坡度有上限、魚的中心至少在水面下一格）與兩側可擺動的空間（整條每點檢查一次，繞一圈至少一分鐘）。之後每幀只沿這些點內插（Catmull-Rom）算位置。所以 `seaLife()` 仍是不需實例的靜態函式，OpenGL 與 Vulkan 拿到同樣的魚。見 [ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
 | `src/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值。每段可帶一個特殊材質標記（`Materials::tag()`），同一張貼圖、標記不同時分開畫，換標記時以 `glMultiTexCoord1f(GL_TEXTURE2, …)` 設成目前的屬性。一個世界的所有 mesh 放在同一個 `Arena`，每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（怎麼分組依顯示卡而定，見 `drawWindow()`）。沒有鏤空的貼圖改用不含 `discard` 的光照 program（`setCutoutPrograms()`，[ADR 0028](adr/0028-lighting-without-discard.md)）。`Faces::CullSolidBacks` 剔除沒有鏤空的貼圖的背面，正面依矩陣而定（[ADR 0029](adr/0029-cull-solid-backs.md)）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。燈光是簡單的固定管線燈光時改用自己的 shader（`fixedLights()`）。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
 | `src/Frustum.h/.cpp` | 從目前矩陣取出視錐平面，做分塊剔除。 |
 | `src/PixelArt.h/.cpp` | 程序貼圖的雜湊、繪圖與上傳輔助函式。上傳時記下哪些貼圖沒有半透明以下的 texel（`solid()`、`uploadedSolid()`；換 context 時 `forgetUploads()` 清掉），給 `BlockMesh` 選光照 program。 |
-| `src/TexturePack.h/.cpp` | 找出並開啟材質包，對照方塊名稱、染色並交出貼圖；PNG 以 stb_image 解碼。 |
+| `src/TexturePack.h/.cpp` | 找出並開啟材質包，對照方塊名稱、染色並交出貼圖；`entityPicture()` 交出 `entity/` 資料夾裡的動物（`Mobs`）與魚、海龜（`OceanWorld::lifePictures`）的圖；PNG 以 stb_image 解碼。 |
 | `src/ZipArchive.h/.cpp` | 讀取 zip 目錄，以自己的 DEFLATE 解碼器解壓。 |
 | `src/Folders.h/.cpp` | 遊戲內清單用的資料夾工具：列出某副檔名的檔案（不分大小寫排序）、Windows 能不能用這個檔名、補副檔名、建立資料夾、用檔案總管打開資料夾、把拖進視窗的檔案或資料夾複製進來（同名不同內容時取名 `loop (2).txt`）；由 `FoldersCheck` 測試。見 [ADR 0011](adr/0011-in-game-track-list-and-notices.md)、[ADR 0013](adr/0013-drop-files-on-the-window.md)。程式裡的路徑一律是 UTF-8：`main()` 把命令列轉成 UTF-8，檔案以 `Utilities/Utf8File.H` 的 `openUtf8()` 開啟（Windows 上用寬字元），中文檔名的軌道也能存讀。 |
 | `src/TouchpadGestures.H/.cpp` | Raw Input 讀精準觸控板的手指座標；Direct Manipulation 接手手勢並作為備援。 |
