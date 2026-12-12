@@ -88,6 +88,9 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     std::string why;
     if ((setup.island || setup.ride) && !m_sun.start(renderer, why))
         m_sunStatus = "No sun: " + why;
+    // step 10m (ADR 0030): a far train stamped on the cached coarse map, as
+    // renderAdvancedFrame() has AdvancedLighting do
+    m_sun.setStampFarTrain(true);
     why.clear();
     // step 8d: the bubbles rise from the sea floor's vents (as OpenGL's)
     m_seaPiece.setBubbleSources(OceanWorld::bubbleSources());

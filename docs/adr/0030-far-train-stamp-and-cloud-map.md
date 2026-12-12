@@ -43,5 +43,5 @@
 - 多一張 4096² 深度圖（約 64 MB 顯示記憶體）與一張 512² 的 `GL_R16F`（0.5 MB）。
 - 蓋印需要 OpenGL 4.3 的 `glCopyImageSubData`；沒有時不建 `m_farBaseTexture`，列車照舊畫進粗陰影（ADR 0023 的做法）。
 - 雲影圖每幀都重算（約 0.04 ms），沒有再快取：雲會隨時間漂移。
-- Vulkan（`VulkanSun`、`VulkanSea`）仍是原本的做法：Vulkan 版的 `--benchmark` 還沒有 GPU 時間，量不出效果。
+- Vulkan（`VulkanSun`、`VulkanSea`）仍是原本的做法：Vulkan 版的 `--benchmark` 還沒有 GPU 時間，量不出效果。（遠處列車蓋印在 Vulkan 搬遷步驟 10m 補上：規則抽成共用的 `SunLight::TrainStamp`，`VulkanSun` 用 `vkCmdCopyImage` 與 scissor 做同樣的事，見 [ADR 0022](0022-vulkan-alongside-opengl.md)。雲影圖與天空後畫還沒做。）
 - `SunParityCheck` 檢查 `trainApart`：遠處列車出現在粗陰影，蓋印時列車移動不讓粗陰影重畫，畫進粗陰影時會重畫。蓋印本身（矩形複製與 scissor）要有 OpenGL 才能測，這次靠截圖與 Fly 實測確認。

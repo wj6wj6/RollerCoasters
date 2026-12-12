@@ -365,6 +365,14 @@ struct VulkanRun
     int seeThroughDraws[kShots] = {}; // step 10e: the water's and glass's draws in each shot
     // step 10l: the first shot's block draws, and of them with no cut-out
     int blockDraws = 0, solidDraws = 0;
+    // step 10m: a far train in the coarse map, at two places, drawn into it
+    // and stamped on it (VulkanSun::setStampFarTrain): found far, the
+    // pictures' differences at each place, the coarse map's redraws when
+    // the train moved either way, the stamps then, and the pixels the
+    // stamped train's shadow darkens
+    bool stampFar = false;
+    int stampDiffer[2] = {-1, -1};
+    int plainRedraws = -1, stampRedraws = -1, stampsMoved = -1, stampShadow = -1;
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -477,6 +485,70 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                     run.shadowDraws = sun.shadowDraws();
             }
             run.farMaps = sun.farMapsDrawn();
+
+            // Step 10m: the far train stamped on the coarse map. The 9:00
+            // shot's camera, but the shadows' focus moved away until the
+            // train is past the fine map: its shadow comes from the coarse
+            // map. The same pictures, the train at two places, drawn into
+            // the coarse map (the map drawn again as it moves) and stamped
+            // on a copy of it kept without the train (not drawn again): the
+            // pictures must be the same, so the old shadow was wiped off.
+            const Camera cam = camera(track, kViews[1]);
+            const float startU = track.trainU;
+            const float us[2] = {startU, startU + 0.15f};
+            float shift[3] = {0.0f, 0.0f, 0.0f};
+            const float offsets[4][2] = {
+                {250.0f, 0.0f}, {0.0f, 250.0f}, {180.0f, 180.0f}, {180.0f, -180.0f}};
+            for (int i = 0; i < 4 && ok && !run.stampFar; ++i)
+            {
+                LightingFrame f = lightingFrame(track, cam, kHours[1], true, false);
+                f.focus[0] += offsets[i][0];
+                f.focus[2] += offsets[i][1];
+                FarShadowState scratch;
+                SunLight::Plan p;
+                SunLight::plan(f, 2048, 4096, scratch, p, true);
+                run.stampFar = p.farTrain;
+                shift[0] = offsets[i][0];
+                shift[2] = offsets[i][1];
+            }
+            std::vector<unsigned char> pictures[2][2], noTrain;
+            auto draw = [&](float u, bool withTrain, std::vector<unsigned char> &into) {
+                track.trainU = u;
+                std::vector<TrainModel::Part> moved;
+                TrainModel::parts(track, kSpline, kSeconds, moved);
+                ride.setTrain(moved);
+                LightingFrame f = lightingFrame(track, cam, kHours[1], true, false);
+                f.hasTrain = f.hasTrain && withTrain;
+                for (int k = 0; k < 3; ++k)
+                    f.focus[k] += shift[k];
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sun.set(f, cam.eye);
+                float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                SunLight::skyColor(kHours[1], sky);
+                return capture(renderer, sky, {&sun, &terrain, &ride}, into, error);
+            };
+            for (int stamped = 0; stamped < 2 && ok && run.stampFar; ++stamped)
+            {
+                sun.setStampFarTrain(stamped == 1);
+                ok = draw(us[0], true, pictures[stamped][0]);
+                const int maps = sun.farMapsDrawn(), stamps = sun.stampsDrawn();
+                ok = ok && draw(us[1], true, pictures[stamped][1]);
+                (stamped ? run.stampRedraws : run.plainRedraws) = sun.farMapsDrawn() - maps;
+                if (stamped)
+                    run.stampsMoved = sun.stampsDrawn() - stamps;
+            }
+            if (ok && run.stampFar)
+            {
+                int most = 0;
+                for (int i = 0; i < 2; ++i)
+                    run.stampDiffer[i] = differing(pictures[0][i], pictures[1][i], 2, most);
+                ok = draw(us[1], false, noTrain);
+                run.stampShadow = darker(pictures[1][1], noTrain);
+            }
+            sun.setStampFarTrain(false);
+            track.trainU = startU;
+            ride.setTrain(parts);
         }
         ride.stop();
         terrain.stop();
@@ -926,6 +998,19 @@ int main(int argc, char **argv)
                     run.blockDraws);
         expect(run.solidDraws > 0 && run.solidDraws < run.blockDraws,
                "the solid textures drew with no cut-out, the others with it");
+        // step 10m: the far train stamped on the coarse map (ADR 0030)
+        std::printf("the far train: drawn into the coarse map vs stamped on it: %d and %d pixels "
+                    "differ; moving it drew the map %d time(s) drawn in, %d stamped (%d "
+                    "stamp(s)); its stamped shadow darkens %d pixels\n",
+                    run.stampDiffer[0], run.stampDiffer[1], run.plainRedraws, run.stampRedraws,
+                    run.stampsMoved, run.stampShadow);
+        expect(run.stampFar, "the train was found in the coarse map, the focus moved away");
+        expect(run.stampDiffer[0] == 0 && run.stampDiffer[1] == 0,
+               "stamped or drawn in, the same pictures (the old shadow wiped off)");
+        expect(run.plainRedraws > 0 && run.stampRedraws == 0 && run.stampsMoved > 0,
+               "stamped, the train's moving draws only the stamp, not the coarse map");
+        expect(run.stampShadow * 1000 >= total,
+               "the stamped train's shadow shows (a thousandth of the picture or more)");
     }
 
     std::printf("%s\n", failures == 0 ? "SunParityCheck passed" : "SunParityCheck FAILED");
