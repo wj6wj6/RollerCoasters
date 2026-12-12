@@ -1150,9 +1150,13 @@ void glMain()
         // in a block game: the pond's round ripples on an upright face
         // (and strong) made big light and dark blotches that twisted the
         // column like glass
-        vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
-        vec2 s = rippleSlope(vec2(dot(P, across) * 2.4, P.y * 0.18 + uTime * 1.6), uTime * 0.4);
-        vec3 fallRipple = across * s.x * 1.1;
+        // (only on the falls: the ponds' level tops skip its noise)
+        vec3 fallRipple = vec3(0.0);
+        if (fall > 0.001) {
+            vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
+            vec2 s = rippleSlope(vec2(dot(P, across) * 2.4, P.y * 0.18 + uTime * 1.6), uTime * 0.4);
+            fallRipple = across * s.x * 1.1;
+        }
         N = normalize(faceN + mix(flatRipple, fallRipple, fall));
     } else {
         // the fine detail is a little weaker over the height maps, which
