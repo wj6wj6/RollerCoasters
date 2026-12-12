@@ -4652,12 +4652,12 @@ float waterHeight(const Grid &g, int bx, int j, int bz)
     if (level == WaterFlow::FALLING || g.get(bx, j + 1, bz) == WATER)
         return 1.0f;
     // water pouring over an edge runs at the height of the water feeding
-    // it, so the stream reaches the edge level and goes straight down the
-    // face of the fall (a ninth lower, a step down at the edge of every
-    // fall)
+    // it (one level before it), so the stream reaches the edge level and
+    // goes straight down the face of the fall (a ninth lower, a step down
+    // at the edge of every fall)
     if (level > 0 && g.get(bx, j - 1, bz) == WATER &&
         g.level[Grid::index(bx, j - 1, bz)] == WaterFlow::FALLING)
-        return 8.0f / 9.0f;
+        return static_cast<float>(9 - level) / 9.0f;
     return static_cast<float>(8 - level) / 9.0f;
 }
 

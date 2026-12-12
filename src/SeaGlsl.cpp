@@ -667,13 +667,13 @@ void main()
         // (and strong) made big light and dark blotches that twisted the
         // column like glass
         // (only on the falls: the ponds' level tops skip its noise)
-        // (across the fall: the block axis it runs along, the same over
-        // the whole face; turned with the normal, which turns over the
-        // bend at the top, the world position along it swept through many
-        // streaks a pixel and the bend was speckled white)
-        vec3 across = abs(faceN.x) > abs(faceN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
         vec3 fallRipple = vec3(0.0);
         if (fall > 0.001) {
+            // (across the fall: the block axis it runs along, the same over
+            // the whole face; turned with the normal, which turns over the
+            // bend at the top, the world position along it swept through many
+            // streaks a pixel and the bend was speckled white)
+            vec3 across = abs(faceN.x) > abs(faceN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
             vec2 s = rippleSlope(vec2(dot(P, across) * 2.4, P.y * 0.18 + uTime * 1.6), uTime * 0.4);
             fallRipple = across * s.x * 1.1;
         }
