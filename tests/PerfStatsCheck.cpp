@@ -117,6 +117,46 @@ int main()
     expect(same(g.gpuWork, 20.0) && same(g.cost(), 20.0),
            "the card's work is its phases, and the slower side is the cost");
 
+    // Step 10j: a renderer that times the card itself (Vulkan) keeps its
+    // marks with PerfMarks, by the same rules, and hands the times over.
+    {
+        PerfMarks marks;
+        expect(marks.begin(S::Shadows) && marks.begin(S::Land) && marks.end(S::Land) &&
+                   marks.end(S::Shadows),
+               "PerfMarks: a timestamp at each begin and end");
+        expect(marks.begin(S::Scene) && !marks.begin(S::Scene) && marks.begin(S::Land) &&
+                   marks.end(S::Land) && !marks.end(S::Scene) && marks.end(S::Scene),
+               "PerfMarks: a stage begun inside itself is marked once");
+        expect(!marks.begin(S::Swap) && !marks.end(S::Swap) && !marks.end(S::Post),
+               "PerfMarks: no mark for what the card does not draw, nor for an end alone");
+        expect(marks.marks().size() == 8, "PerfMarks: eight marks");
+        const std::vector<uint64_t> at = {0,         1'000'000,  // Shadows, Land begin
+                                          3'000'000, 4'000'000,  // Land 2 ms, Shadows 4 ms
+                                          4'000'000, 5'000'000,  // Scene, Land begin
+                                          5'500'000, 9'000'000}; // Land 0.5 ms, Scene 5 ms
+        const std::array<double, PerfStats::kStages> times =
+            PerfStats::gpuStageTimes(marks.marks(), at);
+        expect(same(times[static_cast<size_t>(S::Shadows)], 4.0) &&
+                   same(times[static_cast<size_t>(S::Land)], 2.5) &&
+                   same(times[static_cast<size_t>(S::Scene)], 5.0),
+               "gpuStageTimes: a stage's begin to end, a part added up");
+        const auto second = std::make_unique<PerfStats>(); // (big: its history)
+        PerfStats &other = *second;
+        other.setEnabled(true);
+        const uint64_t frame = other.beginFrame(50.0);
+        other.endFrame(50.01);
+        other.gpuTimes(frame, times);
+        const PerfStats::Frame &h = *other.frames().front();
+        expect(h.gpuDone && same(h.gpuWork, 9.0) && same(h.gpu[static_cast<size_t>(S::Land)], 2.5),
+               "gpuTimes: the frame's card times, its work the phases added up");
+        std::array<double, PerfStats::kStages> again{};
+        again[static_cast<size_t>(S::Scene)] = 1.0;
+        other.gpuTimes(frame, again);
+        expect(same(other.frames().front()->gpuWork, 9.0), "gpuTimes: a frame's times come once");
+        marks.clear();
+        expect(marks.marks().empty() && marks.begin(S::Scene), "PerfMarks: cleared for a frame");
+    }
+
     // More frames for the summary: costs 10, 20, 30 ms, a frame every 0.25 s.
     perf.clear();
     for (int n = 0; n < 3; ++n)
