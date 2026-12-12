@@ -73,6 +73,18 @@ bool readWaves(const char *text, int &value)
     return false;
 }
 
+bool readStyle(const char *text, int &value)
+{
+    static const char *const kStyles[] = {"natural", "toon", "sketch", "painterly"};
+    for (int i = 0; i < 4; ++i)
+        if (std::strcmp(text, kStyles[i]) == 0)
+        {
+            value = i;
+            return true;
+        }
+    return false;
+}
+
 // --materials: off, sky or screen (Materials::Reflections; off turns the
 // materials off altogether).
 bool readMaterials(const char *text, int &value)
@@ -187,6 +199,7 @@ const char *usage()
            "                      [--rain on|off] [--shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
+           "                      [--style natural|toon|sketch|painterly]\n"
            "                      [--materials off|sky|screen]\n"
            "                      [--menu pause|ride|camera|track|lighting|world|controls\n"
            "                              |materials]\n"
@@ -238,10 +251,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track", "--pack",     "--camera",
-            "--scenery",    "--light",     "--water", "--rain",     "--shadows",
-            "--adaptive",   "--samples",   "--time",  "--u",        "--frames",
-            "--size",       "--menu",      "--waves", "--renderer", "--materials"};
+            "--screenshot", "--benchmark", "--track",  "--pack",    "--camera",   "--scenery",
+            "--light",      "--water",     "--rain",   "--shadows", "--adaptive", "--samples",
+            "--time",       "--u",         "--frames", "--size",    "--menu",     "--waves",
+            "--renderer",   "--materials", "--style"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -294,6 +307,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readWaves(value, options.waves);
         else if (arg == "--materials")
             ok = readMaterials(value, options.materials);
+        else if (arg == "--style")
+            ok = readStyle(value, options.style);
         else if (arg == "--renderer")
         {
             const std::string name = value;

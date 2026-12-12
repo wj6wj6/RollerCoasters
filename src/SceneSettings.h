@@ -42,6 +42,7 @@ struct SceneSettings
     bool bloom = true;       // bloom and god rays
     bool ssao = true;        // screen space ambient occlusion
     float timeOfDay = 15.0f; // hours, 0 to 24
+    int style = 0;           // Lighting > Style: 0 none, 1 toon, 2 sketch, 3 painterly
     // special materials (Materials.h): each lit and mirroring its own way
     bool materials = true;
     int materialReflections = 2; // Materials::Reflections: 0 off, 1 sky, 2 screen

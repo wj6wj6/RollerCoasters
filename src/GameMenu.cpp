@@ -1071,14 +1071,20 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     bool fullscreen = tw.fullscreen();
     if (gui.toggle(left(gui, 3), "Fullscreen", fullscreen))
         tw.setFullscreen(fullscreen);
-    gui.text(right(gui, 3).x + 4, right(gui, 3).y + 6,
-             tw.keys.keyText(KeyBinds::Action::Fullscreen) + " anywhere", ui::kGrey);
+    // the picture's style: as it is, or non-photorealistic (drawn in the
+    // post pass: a toon's cel bands and ink, pencil sketch, oil paint)
+    // (Vulkan has no style pass yet: shown greyed out)
+    static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
+    const bool drawing = tw.vulkan != nullptr; // what draws this run
+    if (drawing)
+        gui.button(right(gui, 3), "Style: OpenGL only", false);
+    else if (gui.cycle(right(gui, 3), "Style", kStyles, s.style))
+        changed = true;
     // Renderer, as a block game's graphics mode: saved at once and drawn
     // with from the next start (step 10f: Vulkan draws the game itself;
     // step 10g: the editing aids too; a few effects come later).
     static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan"};
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
-    const bool drawing = tw.vulkan != nullptr; // what draws this run
     int renderer = vulkan ? 1 : 0;
     if (gui.cycle(left(gui, 4), "Renderer", kRenderers, renderer))
     {

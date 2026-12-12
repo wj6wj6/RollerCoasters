@@ -152,6 +152,15 @@ int main()
     check(parses({"--screenshot", "a.png"}, options, error) && options.waves < 0,
           "the waves are left alone unless told");
     check(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
+    check(parses({"--screenshot", "a.png", "--style", "sketch"}, options, error) &&
+              options.style == 2,
+          "--style picks Lighting > Style");
+    check(parses({"--screenshot", "a.png", "--style", "painterly"}, options, error) &&
+              options.style == 3,
+          "--style painterly is the last style");
+    check(parses({"--screenshot", "a.png"}, options, error) && options.style < 0,
+          "the style is left alone unless told");
+    check(refused({"--style", "cubist"}), "an unknown style is refused");
     check(parses({"--track", "t.txt"}, options, error) &&
               options.renderer == AppControl::Renderer::OpenGL,
           "OpenGL draws unless told");

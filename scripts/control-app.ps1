@@ -59,6 +59,9 @@ $Scenarios = @(
     @{ Name = 'light-materials-sky'; Args = @('--materials', 'sky', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-off'; Args = @('--materials', 'off', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-tunnel'; Args = @('--u', '60', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-toon'; Args = @('--style', 'toon', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-sketch'; Args = @('--style', 'sketch', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-painterly'; Args = @('--style', 'painterly', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-heightmap'; Args = @('--waves', 'heightmap', '--u', '2', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-equation'; Args = @('--waves', 'equation', '--u', '2.2', '--camera', 'chase', '--frames', '30'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-gerstner'; Args = @('--waves', 'gerstner', '--u', '22', '--camera', 'chase', '--time', '15'); Expect = 0; Shot = $true }

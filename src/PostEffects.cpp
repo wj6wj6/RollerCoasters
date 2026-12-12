@@ -63,6 +63,245 @@ using SeaGlsl::kWetFragment;
 // The ocean's eight Gerstner waves live in UnderwaterOptics.h (kOceanWavesGlsl)
 // so the water surface and underwater caustics/light shafts stay in lockstep.
 
+// Non-photorealistic styles (Lighting > Style), OpenGL only: a pass after
+// the composite (SeaGlsl, shared with Vulkan), on the picture it drew.
+// 1 toon (cel bands and ink outlines), 2 sketch (pencil hatching on paper),
+// 3 painterly (a Kuwahara filter: flat strokes of paint that keep the edges).
+const char *kStyleFragment = R"GLSL(
+varying vec2 vUv;
+uniform sampler2D uPicture; // what the composite drew: tone mapped, graded, its vignette on
+uniform sampler2D uScene;   // the HDR scene, for the ink
+uniform sampler2D uDepth;
+uniform mat4 uInvProj;
+uniform vec2 uTexel;        // one pixel of the scene
+uniform int uStyle;
+uniform float uUnder;       // 1 under water (the composite's own vignette)
+uniform sampler2D uBlack;   // Sketch: the page's black point, one texel (kBlackPointFragment)
+
+// The composite's vignette (kCompositeFragment), taken off the picture first
+// and put back last, so the styles work on the picture itself and the paper
+// and canvas darken towards the edges as the picture does. (The same as
+// the composite's: change the two together.)
+float vignetteAt(vec2 uv)
+{
+    vec2 q = uv - 0.5;
+    float edge = dot(q * vec2(1.1, 1.0), q * vec2(1.1, 1.0));
+    return mix(1.0 - dot(q, q) * 0.35, 1.0 - smoothstep(0.06, 0.5, edge) * 0.38, uUnder);
+}
+
+// The picture at uv as it is shown: the bloom and the sun's rays on it,
+// tone mapped. (The scene alone has none of a sunrise's haze in it, most of
+// which is the bloom and the rays.)
+vec3 shown(vec2 uv)
+{
+    // (off the picture its edge, so the edge's vignette: a tap past the edge
+    // came out a little bright)
+    vec2 on = clamp(uv, 0.0, 1.0);
+    return texture2D(uPicture, on).rgb / vignetteAt(on);
+}
+
+// Distance from the camera to what is drawn at uv (the sky far off).
+float viewDepth(vec2 uv)
+{
+    float d = texture2D(uDepth, uv).r;
+    if (d >= 1.0)
+        return 3000.0;
+    vec4 p = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    return -p.z / p.w;
+}
+
+// The scene's colour at uv, compressed as the eye sees it.
+vec3 sceneTone(vec3 s)
+{
+    return log(1.0 + s * 4.0);
+}
+
+float sceneLum(vec3 s)
+{
+    return log(1.0 + dot(s, vec3(0.2126, 0.7152, 0.0722)) * 4.0);
+}
+
+// Where an ink line goes: a jump in depth (an outline, also between two
+// things at different distances; a slope seen at a glance is smooth in
+// depth and gets none), or a sharp change of brightness (creases, the
+// edges of a block's faces), both a little fainter far off.
+float inkEdge(vec2 uv, float w)
+{
+    vec2 dx = vec2(uTexel.x * w, 0.0);
+    vec2 dy = vec2(0.0, uTexel.y * w);
+    float d = viewDepth(uv);
+    float lap = abs(viewDepth(uv - dx) + viewDepth(uv + dx) - 2.0 * d) +
+                abs(viewDepth(uv - dy) + viewDepth(uv + dy) - 2.0 * d);
+    float depthEdge = smoothstep(0.015, 0.05, lap / max(d, 1.0));
+    // (each neighbour read once, for both its brightness and its colour)
+    vec3 sl = max(texture2D(uScene, uv - dx).rgb, 0.0);
+    vec3 sr = max(texture2D(uScene, uv + dx).rgb, 0.0);
+    vec3 sd = max(texture2D(uScene, uv - dy).rgb, 0.0);
+    vec3 su = max(texture2D(uScene, uv + dy).rgb, 0.0);
+    float gx = sceneLum(sr) - sceneLum(sl);
+    float gy = sceneLum(su) - sceneLum(sd);
+    // (only strong ones: the leaves' and the waves' own texture inked
+    // everything into noise)
+    float lumEdge = smoothstep(0.45, 0.9, length(vec2(gx, gy)));
+    // Further off, an outline only as strong as the picture itself still
+    // shows the edge: what the fog, the haze or the sea has taken (the far
+    // bridge, the end of the tunnel under water) differs from what is
+    // behind it in depth alone and was drawn back in black.
+    vec3 c0 = sceneTone(max(texture2D(uScene, uv).rgb, 0.0));
+    float seen = max(max(length(sceneTone(sl) - c0), length(sceneTone(sr) - c0)),
+                     max(length(sceneTone(sd) - c0), length(sceneTone(su) - c0)));
+    depthEdge *= max(smoothstep(0.04, 0.3, seen), 1.0 - smoothstep(15.0, 50.0, d));
+    return max(depthEdge, lumEdge * 0.5) * (1.0 - smoothstep(250.0, 900.0, d) * 0.6);
+}
+
+// Pixels of a picture 540 lines high, as many on the picture at any size.
+vec2 pictureScale()
+{
+    return uTexel * max(1.0, 0.00185 / uTexel.y);
+}
+
+// Kuwahara: of the four squares round the pixel, the colour of the one that
+// varies least, so flat areas become even strokes and edges stay sharp.
+vec3 kuwahara(vec2 uv)
+{
+    vec3 best = vec3(0.0);
+    float bestVar = 1e9;
+    // (strokes a few pixels wide at 540 lines: at one and a half pixels
+    // they hardly showed, less still on a bigger screen)
+    vec2 stroke = pictureScale() * 2.4;
+    for (int q = 0; q < 4; ++q) {
+        vec2 dir = vec2(q == 0 || q == 2 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0);
+        vec3 sum = vec3(0.0);
+        vec3 sum2 = vec3(0.0);
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j) {
+                vec3 c = shown(uv + dir * vec2(float(i), float(j)) * stroke);
+                sum += c;
+                sum2 += c * c;
+            }
+        vec3 mean = sum / 16.0;
+        vec3 var = sum2 / 16.0 - mean * mean;
+        float v = var.r + var.g + var.b;
+        if (v < bestVar) {
+            bestVar = v;
+            best = mean;
+        }
+    }
+    return best;
+}
+
+float grain(vec2 p)
+{
+    return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+// A pencil stroke every `gap` pixels along v, about a pixel and a half wide.
+float hatch(float v, float gap)
+{
+    return 1.0 - smoothstep(0.4, 1.4, abs(mod(v, gap) - gap * 0.5));
+}
+
+void main()
+{
+    vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+    vec3 c = uStyle == 3 ? kuwahara(vUv) : shown(vUv);
+    if (uStyle == 1) {
+        // Toon: the light and shade in flat bands with soft edges, the
+        // colours a little richer, and ink round the shapes. What is put
+        // into bands is the light, not the textures: the brightness taken
+        // over a few pixels round this one (banding each pixel cut the
+        // blocks' own patterns and their shading into noise and triangles),
+        // and the bands are even steps of its square root, as the eye sees
+        // it, so the night has bands too.
+        float l = max(dot(c, lw), 1e-4);
+        float lb = l * 0.2;
+        float lo = l;
+        float hi = l;
+        vec2 reach = pictureScale() * 4.0; // (as far on the picture at any size)
+        for (int k = 0; k < 8; ++k) {
+            float a = float(k) * 0.785398;
+            float lt = dot(shown(vUv + vec2(cos(a), sin(a)) * reach), lw);
+            lb += lt * 0.1;
+            lo = min(lo, lt);
+            hi = max(hi, lt);
+        }
+        lb = max(lb, 1e-4);
+        float f = sqrt(lb) * 4.0;
+        float q = (floor(f) + smoothstep(0.3, 0.7, fract(f)) + 0.4) / 4.0;
+        // A band moves the light no further than the shading round it goes:
+        // in a soft, bright gradient (snow against a low sun, haze) a step of
+        // a few percent on a band's edge was blown up into a hard dark
+        // triangle on every block, and the sky into white.
+        float band = clamp(q * q, lb - 0.02 - (hi - lo) * 1.5, lb + 0.02 + (hi - lo) * 1.5);
+        // (the gain held between 0.65 and 1.5: the bands shift the light,
+        // they do not light up the dark)
+        float gain = clamp(band / lb, 0.65, 1.5);
+        float sat = 1.0 + 0.2 * smoothstep(0.05, 0.3, l); // (richer only where lit)
+        c = clamp(mix(vec3(l), c, sat) * gain, 0.0, 1.0);
+        // (ink fainter in the dark: black lines over the dark night drew it
+        // into mud)
+        c *= 1.0 - inkEdge(vUv, 1.0) * mix(0.3, 0.8, smoothstep(0.03, 0.3, l));
+    } else if (uStyle == 2) {
+        // Sketch: pencil on warm paper. Darker parts get more layers of
+        // hatching, each at its own angle; ink outlines; a hint of colour.
+        // (its darks lifted first: in a dark tunnel every pixel was hatched
+        // and the train could hardly be seen)
+        float lit = pow(max(dot(c, lw), 1e-5), 0.6);
+        // (and a picture with no dark in it, a sunrise into the haze, given
+        // a darker black point: with the hatching set by the brightness alone
+        // it had none at all and was a few lines on a blank page. Found once
+        // a frame, kBlackPointFragment.)
+        float black = texture2D(uBlack, vec2(0.5)).r;
+        float l = clamp((lit - black) / (1.0 - black), 0.0, 1.0);
+        vec2 px = gl_FragCoord.xy;
+        float ink = hatch(px.x + px.y, 7.0) * (1.0 - smoothstep(0.5, 0.7, l));
+        ink = max(ink, hatch(px.x - px.y, 7.0) * (1.0 - smoothstep(0.3, 0.45, l)));
+        ink = max(ink, hatch(px.y * 1.0 + px.x * 0.3, 5.0) * (1.0 - smoothstep(0.12, 0.24, l)));
+        float paperGrain = 0.94 + 0.06 * grain(px * 0.5);
+        vec3 paper = vec3(0.97, 0.95, 0.89) * paperGrain;
+        // (the colour taken by its brightness before the black point: by the
+        // stretched one, a dark part of a bright picture came out brighter than
+        // the paper between its strokes)
+        vec3 tint = clamp(mix(paper, paper * (0.55 + 0.45 * c / max(lit, 0.05)), 0.25), 0.0, 1.0);
+        c = mix(tint, vec3(0.16, 0.16, 0.2), max(ink * 0.75, inkEdge(vUv, 1.0) * 0.9));
+    } else if (uStyle == 3) {
+        // Painterly: the strokes above, on canvas, with soft dark contours.
+        float canvas = 0.95 + 0.05 * (grain(gl_FragCoord.xy * 0.33) * 0.6 +
+                                      grain(gl_FragCoord.xy * vec2(1.0, 0.25)) * 0.4);
+        // (colours a little richer, as paint is)
+        float pl = dot(c, lw);
+        c = mix(vec3(pl), c, 1.15);
+        c = clamp(c * canvas * (1.0 - inkEdge(vUv, 2.0) * 0.3), 0.0, 1.0);
+    }
+    gl_FragColor = vec4(c * vignetteAt(vUv), 1.0);
+}
+)GLSL";
+
+// Sketch's black point (Lighting > Style), once a frame into one texel:
+// where the darkest of the picture is, a soft minimum over a 4 x 4 grid of
+// it, each point the mean of 16 round it (about a twentieth of the picture
+// across), so a thin dark thing passing one does not flick the whole page's
+// hatching. A picture with dark parts gets none (0); one with no dark in it
+// (a sunrise into the haze) a darker black point.
+const char *kBlackPointFragment = R"GLSL(
+uniform sampler2D uPicture; // the composite's picture (kStyleFragment's)
+void main()
+{
+    vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+    float darkest = 0.0;
+    for (int k = 0; k < 16; ++k) {
+        vec2 g = (vec2(mod(float(k), 4.0), floor(float(k) / 4.0)) + 0.5) / 4.0;
+        vec3 m = vec3(0.0);
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                m += texture2D(uPicture, g + (vec2(float(i), float(j)) - 1.5) * vec2(0.012, 0.02)).rgb;
+        darkest += exp(-pow(max(dot(m / 16.0, lw), 1e-5), 0.6) * 16.0) / 16.0;
+    }
+    darkest = -log(darkest) / 16.0;
+    gl_FragColor = vec4((darkest - 0.25) * smoothstep(0.56, 0.68, darkest), 0.0, 0.0, 1.0);
+}
+)GLSL";
+
 GLuint compile(GLenum type, const char *const *parts, int count, const char *name)
 {
     GLuint shader = glCreateShader(type);
@@ -187,6 +426,8 @@ void PostEffects::invalidate()
     m_rays = Target();
     m_murk = Target();
     m_murkTmp = Target();
+    m_styled = Target();
+    m_black = Target();
     m_shaftNear = Target();
     m_shaftFar = Target();
     m_shaftMapProgram = 0;
@@ -194,6 +435,10 @@ void PostEffects::invalidate()
     m_brightProgram = m_blurProgram = m_shaftBlurProgram = m_raysProgram = m_compositeProgram = 0;
     m_underwaterProgram = m_shaftsProgram = m_particleProgram = m_wetProgram = m_murkProgram = 0;
     m_materialProgram = 0;
+    m_styleProgram = 0;
+    m_blackProgram = 0;
+    m_blackLoc = -1;
+    m_styleLoc = {};
     m_materialTarget = 0;
     m_materialsBound = false;
     m_materialsPending = false;
@@ -281,6 +526,8 @@ bool PostEffects::init()
     m_shaftBlurProgram = makeProgram(kShaftBlurFragment, "shaft blur");
     m_raysProgram = makeProgram(kRaysFragment, "god rays");
     m_compositeProgram = makeProgram(kCompositeFragment, "composite");
+    m_styleProgram = makeProgram(kStyleFragment, "style");
+    m_blackProgram = makeProgram(kBlackPointFragment, "sketch black point");
     {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl, kShaftsFragment};
@@ -300,8 +547,9 @@ bool PostEffects::init()
 
     m_ok = m_skyProgram && m_waterProgram && m_ssaoProgram && m_aoApplyProgram && m_brightProgram &&
            m_blurProgram && m_shaftBlurProgram && m_raysProgram && m_compositeProgram &&
-           m_underwaterProgram && m_shaftsProgram && m_shaftMapProgram && m_particleProgram &&
-           m_wetProgram && m_murkProgram && m_materialProgram && m_coastSdf;
+           m_styleProgram && m_blackProgram && m_underwaterProgram && m_shaftsProgram &&
+           m_shaftMapProgram && m_particleProgram && m_wetProgram && m_murkProgram &&
+           m_materialProgram && m_coastSdf;
     if (!m_ok)
         return false;
 
@@ -472,6 +720,15 @@ bool PostEffects::init()
     m_compositeLoc.exposure = loc(m_compositeProgram, "uExposure");
     m_compositeLoc.vibrance = loc(m_compositeProgram, "uVibrance");
     m_compositeLoc.under = loc(m_compositeProgram, "uUnder");
+    m_styleLoc.picture = loc(m_styleProgram, "uPicture");
+    m_styleLoc.scene = loc(m_styleProgram, "uScene");
+    m_styleLoc.depth = loc(m_styleProgram, "uDepth");
+    m_styleLoc.invProj = loc(m_styleProgram, "uInvProj");
+    m_styleLoc.texel = loc(m_styleProgram, "uTexel");
+    m_styleLoc.style = loc(m_styleProgram, "uStyle");
+    m_styleLoc.under = loc(m_styleProgram, "uUnder");
+    m_styleLoc.black = loc(m_styleProgram, "uBlack");
+    m_blackLoc = loc(m_blackProgram, "uPicture");
     return true;
 }
 
@@ -555,6 +812,8 @@ void PostEffects::releaseTargets()
     releaseTarget(m_rays);
     releaseTarget(m_murk);
     releaseTarget(m_murkTmp);
+    releaseTarget(m_styled);
+    releaseTarget(m_black);
     releaseTarget(m_shaftNear);
     releaseTarget(m_shaftFar);
 }
@@ -1381,8 +1640,20 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
         }
     }
 
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
-    glViewport(m_outputViewport[0], m_outputViewport[1], m_outputViewport[2], m_outputViewport[3]);
+    // (with a style, into a picture of its own for the style pass below)
+    const bool styled = m_style != 0;
+    if (styled)
+    {
+        if (!m_styled.fbo)
+            createTarget(m_styled, m_width, m_height, false, false);
+        bindTarget(m_styled);
+    }
+    else
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
+        glViewport(m_outputViewport[0], m_outputViewport[1], m_outputViewport[2],
+                   m_outputViewport[3]);
+    }
     glUseProgram(m_compositeProgram);
     bindTexture(0, m_scene.color);
     bindTexture(1, m_halfA.color);
@@ -1396,7 +1667,40 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
     glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(underwater));
     glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);
     fullscreenQuad();
-    unbindTextures(3);
+    if (styled)
+    {
+        if (m_style == 2)
+        {
+            // Sketch's black point, into one texel (kBlackPointFragment)
+            if (!m_black.fbo)
+                createTarget(m_black, 1, 1, false, false);
+            bindTarget(m_black);
+            glUseProgram(m_blackProgram);
+            bindTexture(0, m_styled.color);
+            glUniform1i(m_blackLoc, 0);
+            fullscreenQuad();
+        }
+        // Lighting > Style on the picture just drawn (kStyleFragment)
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
+        glViewport(m_outputViewport[0], m_outputViewport[1], m_outputViewport[2],
+                   m_outputViewport[3]);
+        glUseProgram(m_styleProgram);
+        bindTexture(0, m_styled.color);
+        bindTexture(1, m_scene.color);
+        bindTexture(2, m_scene.depth);
+        glUniform1i(m_styleLoc.picture, 0);
+        glUniform1i(m_styleLoc.scene, 1);
+        glUniform1i(m_styleLoc.depth, 2);
+        glUniformMatrix4fv(m_styleLoc.invProj, 1, GL_FALSE, m_invProj);
+        glUniform2f(m_styleLoc.texel, 1.0f / static_cast<float>(m_width),
+                    1.0f / static_cast<float>(m_height));
+        glUniform1i(m_styleLoc.style, m_style);
+        glUniform1f(m_styleLoc.under, underwater ? 1.0f : 0.0f);
+        bindTexture(3, m_black.color); // (0 until Sketch, which alone reads it)
+        glUniform1i(m_styleLoc.black, 3);
+        fullscreenQuad();
+    }
+    unbindTextures(4);
     glUseProgram(0);
 }
 
@@ -1450,7 +1754,10 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         }
     }
 
-    const bool post = (toggles.water || toggles.bloom || toggles.ssao) && effects.init();
+    // (a non-photorealistic style is drawn in the post pass too; not in the
+    // top view, which takes no style)
+    const bool styleOn = toggles.style != 0 && !frame.orthographic;
+    const bool post = (toggles.water || toggles.bloom || toggles.ssao || styleOn) && effects.init();
     if (!post)
     {
         PerfScope phase(PerfStage::Scene);
@@ -1467,6 +1774,9 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
 
     frame.hdr = true;
     effects.beginFrame(width, height);
+    // (not in the top view, which is for placing control points: there the
+    // ink outlined every ripple of the sea and every leaf into dark smears)
+    effects.setStyle(styleOn ? toggles.style : 0);
     const SkyState &sky = lighting.sky();
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
