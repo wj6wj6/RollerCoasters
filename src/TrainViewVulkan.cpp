@@ -18,8 +18,10 @@
                   works it out, TrainModel::parts carries it), the dirt
                   behind the title and the loading screen (Gui::backdrop).
                   Step 10i: the texture pack's pictures (setTexturePack()
-                  keeps the pack, VulkanScene is given it). Not yet: the
-                  graphics card's times on F3.
+                  keeps the pack, VulkanScene is given it).
+                  Step 10j: the graphics card's times on F3, each phase and
+                  part stamped by the pieces that draw it (VulkanRenderer::
+                  timeFrame, stageTimes), as PerfGpu stamps OpenGL's.
 
 *************************************************************************/
 #include "TrainView.H"
@@ -33,6 +35,7 @@
 #include "Utilities/Platform.H"
 #include "VulkanGame.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -65,7 +68,12 @@ bool TrainView::vulkanTrackChanged()
 //========================================================================
 void TrainView::drawVulkan(VulkanGame &game)
 {
-    perf.setGpuStamp(nullptr, nullptr); // (no timestamps on F3 yet: step 10h)
+    // F3: the card stamps this frame's phases itself (step 10j), no
+    // OpenGL queries; the times come back a few frames later.
+    perf.setGpuStamp(nullptr, nullptr);
+    VulkanRenderer &renderer = game.renderer();
+    perfGpuOn = perf.enabled() && renderer.canTime();
+    renderer.timeFrame(perfGpuOn ? perf.currentId() : 0);
     perf.begin(PerfStage::Setup, PerfStats::clock());
     if (glRenderer.empty())
     {
@@ -250,10 +258,17 @@ void TrainView::drawVulkan(VulkanGame &game)
     if (automation && automation->mode == AppControl::Mode::Screenshot && frameShowsScene &&
         automationFrames + 1 >= automation->frames)
         game.captureNext();
-    PerfScope scene(PerfStage::Scene);
     std::string error;
-    if (!game.draw(clear, world ? &frame : nullptr, m_gui, error))
-        tw->vulkanFailed(error);
+    {
+        PerfScope scene(PerfStage::Scene);
+        if (!game.draw(clear, world ? &frame : nullptr, m_gui, error))
+            tw->vulkanFailed(error);
+    }
+    // an earlier frame's card times, now the card is done with it
+    uint64_t timedId = 0;
+    std::array<double, PerfStats::kStages> times{};
+    if (renderer.stageTimes(timedId, times))
+        perf.gpuTimes(timedId, times);
 }
 
 //************************************************************************

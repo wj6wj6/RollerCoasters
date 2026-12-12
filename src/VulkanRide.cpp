@@ -590,6 +590,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     // TrackRenderer::draw.
     if (drawsTrack())
     {
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Track); // (F3, 10j)
         PartConstants still{};
         for (int k = 0; k < 16; ++k)
             still.model[k] = k % 5 == 0 ? 1.0f : 0.0f;
@@ -614,6 +615,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     // points the same way, their shape after the train's in its buffer.
     if ((!m_parts.empty() || !m_points.empty()) && m_trainVertices != VK_NULL_HANDLE)
     {
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Train);
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
         int bound = -2;
@@ -669,6 +671,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     PartConstants constants{};
     if (drawsTrack())
     {
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Track);
         std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
         vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
@@ -678,6 +681,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     }
     if (pass.train && !m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
     {
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Train);
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
         for (const TrainModel::Part &part : m_parts)

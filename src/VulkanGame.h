@@ -105,10 +105,18 @@ class VulkanGame
     {
         return m_renderer.info();
     }
+    // Step 10j: F3's card times (VulkanRenderer::timeFrame, stageTimes).
+    VulkanRenderer &renderer()
+    {
+        return m_renderer;
+    }
 
   private:
     VulkanRenderer m_renderer;
     VulkanGui m_gui;
+    // the interface timed for F3 as Interface (step 10j)
+    VulkanRenderer::Mark m_guiBegin{PerfStage::Interface, true};
+    VulkanRenderer::Mark m_guiEnd{PerfStage::Interface, false};
     std::unique_ptr<VulkanScene> m_scene; // while a world is played
     bool m_flat = false;                  // ... which island it has
     uint64_t m_generation = 0;

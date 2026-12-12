@@ -199,22 +199,77 @@ void PerfStats::gpuResults(uint64_t id, const std::vector<uint64_t> &nanoseconds
     Record *r = find(id);
     if (!r || r->frame.gpuDone || nanoseconds.size() != r->marks.size())
         return;
-    Frame &f = r->frame;
+    gpuTimes(id, gpuStageTimes(r->marks, nanoseconds));
+}
+
+std::array<double, PerfStats::kStages> PerfStats::gpuStageTimes(
+    const std::vector<Mark> &marks, const std::vector<uint64_t> &nanoseconds)
+{
+    std::array<double, kStages> ms{};
     std::array<uint64_t, kStages> began{};
-    for (size_t n = 0; n < r->marks.size(); ++n)
+    std::array<bool, kStages> open{};
+    for (size_t n = 0; n < marks.size() && n < nanoseconds.size(); ++n)
     {
-        const Mark &m = r->marks[n];
+        const Mark &m = marks[n];
+        if (m.stage < 0 || m.stage >= kStages)
+            continue;
         const size_t k = static_cast<size_t>(m.stage);
         if (m.begin)
+        {
             began[k] = nanoseconds[n];
-        else if (nanoseconds[n] >= began[k])
-            f.gpu[k] += static_cast<double>(nanoseconds[n] - began[k]) / 1.0e6;
+            open[k] = true;
+        }
+        else if (open[k])
+        {
+            if (nanoseconds[n] >= began[k])
+                ms[k] += static_cast<double>(nanoseconds[n] - began[k]) / 1.0e6;
+            open[k] = false;
+        }
     }
+    return ms;
+}
+
+void PerfStats::gpuTimes(uint64_t id, const std::array<double, kStages> &milliseconds)
+{
+    Record *r = find(id);
+    if (!r || r->frame.gpuDone)
+        return;
+    Frame &f = r->frame;
+    f.gpu = milliseconds;
     f.gpuWork = 0.0;
     for (int i = 0; i < kStages; ++i)
         if (onGpu(static_cast<PerfStage>(i)) && !isPart(static_cast<PerfStage>(i)))
             f.gpuWork += f.gpu[static_cast<size_t>(i)];
     f.gpuDone = true;
+}
+
+void PerfMarks::clear()
+{
+    m_marks.clear();
+    m_depth.fill(0);
+}
+
+bool PerfMarks::begin(PerfStage stage)
+{
+    const int i = static_cast<int>(stage);
+    if (i < 0 || i >= PerfStats::kStages || !PerfStats::onGpu(stage))
+        return false;
+    if (m_depth[static_cast<size_t>(i)]++ > 0)
+        return false;
+    m_marks.push_back({i, true});
+    return true;
+}
+
+bool PerfMarks::end(PerfStage stage)
+{
+    const int i = static_cast<int>(stage);
+    if (i < 0 || i >= PerfStats::kStages || !PerfStats::onGpu(stage))
+        return false;
+    int &depth = m_depth[static_cast<size_t>(i)];
+    if (depth == 0 || --depth > 0)
+        return false;
+    m_marks.push_back({i, false});
+    return true;
 }
 
 std::vector<const PerfStats::Frame *> PerfStats::frames() const

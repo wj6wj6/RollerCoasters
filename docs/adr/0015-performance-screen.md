@@ -12,7 +12,7 @@
 ## 決策
 
 - `PerfStats`（不需 OpenGL，`PerfStatsCheck` 測試）把一幀分成依序的**階段**（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的**景物**（Land、Ocean、Track、Supports、Train、Water & glass）；Update（列車前進與 timer）在幀之間，算進下一幀。程式碼用 `PerfScope` 標出範圍，透過全域的 `PerfStats::active()`，所以 `renderAdvancedFrame()` 這種自由函式不用多傳參數。
-- CPU 用 steady clock。GPU 用 `glQueryCounter(GL_TIMESTAMP)`（`PerfGpu`）：timestamp 可以任意巢狀（`GL_TIME_ELAPSED` 不行），每個範圍的開始與結束各一個；四組 query 輪流，三幀後結果已好才讀，沒好就放棄那一幀的 GPU 時間，不讓 CPU 等。結果依打點順序配對回該幀。
+- CPU 用 steady clock。GPU 用 `glQueryCounter(GL_TIMESTAMP)`（`PerfGpu`）：timestamp 可以任意巢狀（`GL_TIME_ELAPSED` 不行），每個範圍的開始與結束各一個；四組 query 輪流，三幀後結果已好才讀，沒好就放棄那一幀的 GPU 時間，不讓 CPU 等。結果依打點順序配對回該幀。Renderer 選 Vulkan 時由畫的部件自己在命令裡寫 timestamp（[ADR 0022](0022-vulkan-alongside-opengl.md) 步驟 10j），配對規則相同（`PerfMarks`、`gpuStageTimes()`）。
 - 一幀的**成本**是 CPU 工作（到 Swap 之前）與 GPU 階段總和中較慢的一個；`Swap / wait` 含等 vsync，不算成本。fps 是實際畫的幀數，另外顯示成本換算的可達 fps。
 - 只有 F3 開著或 `--benchmark` 時啟用，關閉時不做任何事。F3 開著時迴圈至少每 0.25 秒重畫，數字才會更新。
 - F3 是 `KeyBinds` 的 `Performance Screen`（`ui.performance`），與 F1 同在 `Interface` 組；開著時取代左上角按鍵提示，F1 連同它一起隱藏（同方塊遊戲）。

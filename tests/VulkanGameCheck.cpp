@@ -26,6 +26,7 @@
 #include "LandWorld.h"
 #include "Materials.h"
 #include "MatrixMath.h"
+#include "PerfStats.h"
 #include "SunLight.h"
 #include "TestPack.h"
 #include "Track.H"
@@ -38,6 +39,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -229,6 +231,51 @@ bool buildWorld(VulkanGame &game, VulkanScene &scene, const VulkanScene::Frame &
     return true;
 }
 
+// Step 10j: F3's card times for a few frames of `world`, asked for as
+// TrainView asks (timeFrame before each, stageTimes after); the last that
+// came back, false when none did.
+// (numbered from `first`: an earlier call's last frames still come back)
+bool timeFrames(VulkanGame &game, const float clear[4], const VulkanScene::Frame &world,
+                uint64_t first, std::array<double, PerfStats::kStages> &times, std::string &error)
+{
+    VulkanRenderer &renderer = game.renderer();
+    // (an interface with something in it: an empty one draws nothing, and
+    // a fast card stamps both ends of it in the same tick)
+    ui::Gui menu;
+    layOut(menu, true);
+    bool got = false;
+    for (uint64_t id = first; id < first + 3 * VulkanRenderer::kMaxFramesInFlight; ++id)
+    {
+        renderer.timeFrame(id);
+        if (!game.draw(clear, &world, menu, error))
+            return false;
+        uint64_t back = 0;
+        std::array<double, PerfStats::kStages> came{};
+        if (renderer.stageTimes(back, came))
+        {
+            expect(back <= id, "the times come back with their frame's number");
+            if (back >= first) // (this call's)
+            {
+                times = came;
+                got = true;
+            }
+        }
+    }
+    renderer.timeFrame(0);
+    return got;
+}
+
+void printTimes(const char *what, const std::array<double, PerfStats::kStages> &times,
+                uint32_t stamps)
+{
+    std::printf("%s (%u stamps):", what, stamps);
+    for (int stage = 0; stage < PerfStats::kStages; ++stage)
+        if (times[static_cast<size_t>(stage)] > 0.0)
+            std::printf(" %s %.3f", PerfStats::name(static_cast<PerfStage>(stage)),
+                        times[static_cast<size_t>(stage)]);
+    std::printf("\n");
+}
+
 struct Pictures
 {
     std::vector<unsigned char> title, loading, basic, noTrain, hidden, pointsOnly, post, edit, sun,
@@ -324,6 +371,61 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         if (!error.empty())
             break;
         expect(scene.post() && scene.seaShown(), "Lighting, Water, Bloom, SSAO: through the sea");
+
+        // Step 10j: F3's card times, each phase and part as OpenGL's are
+        // listed: through the sea's pictures, then Lighting off.
+        if (game.renderer().canTime())
+        {
+            using Stage = PerfStage;
+            auto at = [](const std::array<double, PerfStats::kStages> &times, Stage stage) {
+                return times[static_cast<size_t>(stage)];
+            };
+            std::array<double, PerfStats::kStages> times{};
+            const bool timed = timeFrames(game, sky, lit, 1, times, error);
+            if (!error.empty())
+                break;
+            printTimes("F3 with the sea", times, game.info().stageStamps);
+            expect(timed, "a timed frame's card times come back");
+            for (Stage stage :
+                 {Stage::Shadows, Stage::Reflection, Stage::Scene, Stage::Post, Stage::Interface,
+                  Stage::Land, Stage::Ocean, Stage::Track, Stage::Train, Stage::Water})
+                expect(at(times, stage) > 0.0,
+                       (std::string("with the sea: ") + PerfStats::name(stage) + " timed").c_str());
+            expect(at(times, Stage::Setup) == 0.0 && at(times, Stage::Swap) == 0.0 &&
+                       at(times, Stage::Supports) == 0.0,
+                   "with the sea: nothing the card does not draw (no trestles on the flat island)");
+            expect(at(times, Stage::Land) < at(times, Stage::Shadows) +
+                                                at(times, Stage::Reflection) +
+                                                at(times, Stage::Scene),
+                   "the island's part within the phases it is drawn in");
+            const bool basicTimed = timeFrames(game, kBasicBlue, frame, 100, times, error);
+            if (!error.empty())
+                break;
+            printTimes("F3 with Lighting off", times, game.info().stageStamps);
+            expect(basicTimed && at(times, Stage::Scene) > 0.0 && at(times, Stage::Land) > 0.0 &&
+                       at(times, Stage::Train) > 0.0 && at(times, Stage::Interface) > 0.0,
+                   "Lighting off: the scene, the island, the train and the interface timed");
+            expect(at(times, Stage::Reflection) == 0.0 && at(times, Stage::Post) == 0.0 &&
+                       at(times, Stage::Ocean) == 0.0,
+                   "Lighting off: no reflection, no post effects, no sea floor");
+            // frames not asked for stamp nothing (the timed ones still on
+            // the card come back first, read and let go of)
+            std::vector<unsigned char> untimed;
+            uint64_t late = 0;
+            for (int round = 0; round < 2 && error.empty(); ++round)
+            {
+                for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight + 1; ++i)
+                    if (!shoot(game, sky, &lit, none, untimed, error))
+                        break;
+                const bool came = game.renderer().stageTimes(late, times);
+                if (round == 1)
+                    expect(!came, "frames not asked for give no times");
+            }
+            if (!error.empty())
+                break;
+        }
+        else
+            std::printf("F3: this card's queue writes no timestamps, its times not checked\n");
 
         // Step 10g, Edit on: the control points in the sea's pictures with
         // the ride, the selected one's handles in the interface over all.

@@ -121,6 +121,13 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         m_stencil = floor ? VulkanResources::PipelineSetup::Stencil::Floor
                           : VulkanResources::PipelineSetup::Stencil::Object;
     }
+    // Step 10j: which part of F3's list its draws are timed as (PerfStage:
+    // Land unless told; the sea floor is Ocean, the trestles Supports). Its
+    // glass and water on land are Water whatever it is.
+    void setPart(PerfStage part)
+    {
+        m_part = part;
+    }
     // The island's blocks and plants onto the card, replacing any before.
     // Waits for the copy (and for the card to finish with the old ones).
     bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
@@ -281,6 +288,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
+    PerfStage m_part = PerfStage::Land; // (F3: setPart)
 
     std::vector<Texture> m_textures;
     std::vector<VkSampler *> m_samplers; // each texture's: one of the three below

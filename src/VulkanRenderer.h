@@ -51,6 +51,9 @@
 
 #include <volk.h>
 
+#include "PerfStats.h"
+
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -87,10 +90,13 @@ class VulkanRenderer
         int gpuClears = 0; // the extra clears in that frame (Workload)
         double fenceWaitMs = 0.0;
         double acquireWaitMs = 0.0;
+        // step 10j: the stage stamps the last timed frame wrote (timeFrame)
+        uint32_t stageStamps = 0;
     };
 
     static constexpr int kMaxFramesInFlight = 3;
     static constexpr uint32_t kQueriesPerFrame = 4; // timestamps: round prepare(), round the scene
+    static constexpr uint32_t kStageStamps = 160;   // step 10j: at most, a timed frame's stages
 
     VulkanRenderer() = default;
     ~VulkanRenderer();
@@ -154,6 +160,79 @@ class VulkanRenderer
     {
         return drawFrame(rgba, error, Workload());
     }
+
+    // Step 10j: the card's time on each phase and part of a frame, for F3
+    // (PerfStats::gpuTimes), as OpenGL's are timed (PerfGpu). timeFrame(id)
+    // before drawFrame() asks for that frame's (PerfStats' frame number; 0:
+    // not timed, only the four timestamps above). While it is recorded, the
+    // pieces mark their work with timeBegin() and timeEnd() (TimeScope),
+    // a timestamp each, by PerfStats' rules (PerfMarks); once the card is
+    // done with it (a few frames later), stageTimes() gives the times and
+    // the id once. A frame with more marks than kStageStamps gives none.
+    void timeFrame(uint64_t id)
+    {
+        m_timeFrame = id;
+    }
+    bool canTime() const // the queue writes timestamps
+    {
+        return m_timestamps != VK_NULL_HANDLE;
+    }
+    void timeBegin(VkCommandBuffer commands, PerfStage stage);
+    void timeEnd(VkCommandBuffer commands, PerfStage stage);
+    bool stageTimes(uint64_t &id, std::array<double, PerfStats::kStages> &milliseconds);
+    // Marks a stage from here to the end of the scope (no renderer: nothing).
+    class TimeScope
+    {
+      public:
+        TimeScope(VulkanRenderer *renderer, VkCommandBuffer commands, PerfStage stage)
+            : m_renderer(renderer), m_commands(commands), m_stage(stage)
+        {
+            if (m_renderer)
+                m_renderer->timeBegin(m_commands, m_stage);
+        }
+        ~TimeScope()
+        {
+            if (m_renderer)
+                m_renderer->timeEnd(m_commands, m_stage);
+        }
+        TimeScope(const TimeScope &) = delete;
+        TimeScope &operator=(const TimeScope &) = delete;
+
+      private:
+        VulkanRenderer *m_renderer;
+        VkCommandBuffer m_commands;
+        PerfStage m_stage;
+    };
+    // An overlay that only marks where a stage begins or ends among the
+    // others (VulkanScene: the scene drawn into the window, VulkanGame: the
+    // interface); marks nothing until it is given the renderer.
+    class Mark : public Overlay
+    {
+      public:
+        Mark(PerfStage stage, bool begin) : m_stage(stage), m_begin(begin)
+        {
+        }
+        void setRenderer(VulkanRenderer *renderer)
+        {
+            m_renderer = renderer;
+        }
+        void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override
+        {
+            (void)frame;
+            (void)extent;
+            if (!m_renderer)
+                return;
+            if (m_begin)
+                m_renderer->timeBegin(commands, m_stage);
+            else
+                m_renderer->timeEnd(commands, m_stage);
+        }
+
+      private:
+        VulkanRenderer *m_renderer = nullptr;
+        PerfStage m_stage;
+        bool m_begin;
+    };
 
     // Reads the next frame back (the checks compare it with OpenGL's):
     // after that drawFrame, captured() has it as RGBA, row 0 at the top.
@@ -261,8 +340,9 @@ class VulkanRenderer
     }
     void record(uint32_t image, const float rgba[4], int extraClears,
                 const std::vector<Overlay *> &overlays, bool capture);
-    void readCapture();             // after the capturing frame's fence
-    void readTimestamps(int frame); // the card's time for that frame, once done
+    void readCapture();                                // after the capturing frame's fence
+    void readTimestamps(int frame);                    // the card's time for that frame, once done
+    static uint32_t stageQuery(int frame, uint32_t n); // step 10j: frame's stage stamp n
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL onValidation(
         VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types,
@@ -278,6 +358,11 @@ class VulkanRenderer
         bool timed = false;                        // its timestamps were written
         bool prepared = false;                     // ... and some overlay's prepare() drew
         int extraClears = 0;                       // the made-up work it was given
+        // step 10j: its stage marks (timeFrame), and how many stamps
+        uint64_t timedId = 0; // PerfStats' frame number, 0: not timed
+        PerfMarks marks;
+        uint32_t stamps = 0;
+        bool overflow = false; // more marks than kStageStamps: no times
     };
 
     GLFWwindow *m_window = nullptr;
@@ -315,6 +400,13 @@ class VulkanRenderer
     // nanoseconds one tick is. No pool when the queue cannot write them.
     VkQueryPool m_timestamps = VK_NULL_HANDLE;
     double m_tickNanoseconds = 0.0;
+    // Step 10j: after the frames' four each, kStageStamps for each frame's
+    // stages; the frame being recorded asks for times (timeFrame), and the
+    // last times read back, waiting for stageTimes().
+    uint64_t m_timeFrame = 0;
+    bool m_recording = false;
+    std::array<double, PerfStats::kStages> m_stageTimes{};
+    uint64_t m_stageTimesId = 0;
 
     // Reading a frame back: the pictures may be copied from (the swapchain
     // was asked for that), the next frame should be, and where it goes.

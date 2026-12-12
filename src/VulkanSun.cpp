@@ -295,6 +295,8 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     const bool shadows = m_input.shadows;
     if (shadows)
     {
+        // (F3, step 10j: the card's time on them, as OpenGL's cascades)
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
         drawMap(commands, frame, 0);
         if (m_plan.farUsed && m_plan.farNeedsUpdate && m_farSize > 0)
         {
