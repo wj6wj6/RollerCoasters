@@ -23,7 +23,7 @@
 
 - F3 的 fps 是「實際畫了幾幀」，不是最快能跑幾幀：列車靜止又沒開 Light+ 時，畫面只有重畫提示時才畫，fps 很低是正常的。要看能力看 `Frame cost` 與 `could run`。
 - `Swap / wait` 包含等 vsync 的時間，不算成本；`--benchmark` 關掉 vsync。
-- GPU 時間要 OpenGL 3.3 的 timestamp query；沒有時 GPU 欄顯示 `-`，`Frame cost` 只剩 CPU。GPU 時間晚三幀才回來。
+- GPU 時間要 OpenGL 3.3 的 timestamp query；沒有時 GPU 欄顯示 `-`，`Frame cost` 只剩 CPU。GPU 時間晚三幀才回來。Renderer 選 Vulkan 時（步驟 10j 起）也有每個階段與景物的 GPU 時間，由 Vulkan 的 timestamp 量；Lighting 關時只有 Scene、Interface 與島、軌道、列車、水。
 - 景物時間（Land 等）巢狀在階段裡，加總會超過一幀，不要和階段相加。
 - Debug 組態的 CPU 時間比 Release 慢很多倍，量效能用 Release。
 - 有內顯與獨顯的筆電，exe 匯出 `NvOptimusEnablement`、`AmdPowerXpressRequestHighPerformance` 要求用獨顯（`src/main.cpp`）；看 F3 或報告的顯示卡行確認實際用哪張。Windows「圖形設定」對這支 exe 選了省電時仍可能用內顯。內顯（AMD 860M）在 Quit to Title 後不會把刪掉的 buffer 還給系統，量記憶體時要記下是哪張卡。

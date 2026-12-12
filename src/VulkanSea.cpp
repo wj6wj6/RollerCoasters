@@ -1061,8 +1061,13 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
 
     // 1. the reflection (OpenGL: beginReflection to endReflection), then
     // read by the sea (with Water off only cleared: the water on land's
-    // shader still names it)
-    drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
+    // shader still names it). F3 times each phase as OpenGL's drawAdvanced
+    // does (step 10j): the reflection only when it is drawn.
+    {
+        const VulkanRenderer::TimeScope timed(m_on && !m_underwater ? m_renderer : nullptr,
+                                              commands, PerfStage::Reflection);
+        drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
+    }
     imageBarrier(commands, m_reflection.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1070,12 +1075,17 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
     // 2. the scene (beginScene, drawSky, the ground and the objects)
-    drawScene(commands, frame, VulkanSun::kScenePass, m_scene);
+    {
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Scene);
+        drawScene(commands, frame, VulkanSun::kScenePass, m_scene);
+    }
 
     // 2b. the ambient occlusion multiplied into it (applySSAO), the wet
     // ground over it (applyWetGround), then under the water the specks
     // and bubbles (drawParticles; in a rendering of their own: the
-    // scene's draws into the materials' picture too, theirs not)
+    // scene's draws into the materials' picture too, theirs not). From
+    // here to the window (record()) F3's Post, as OpenGL's.
+    const VulkanRenderer::TimeScope post(m_renderer, commands, PerfStage::Post);
     drawAmbientOcclusion(commands, frame);
     drawWetGround(commands, frame);
     if (m_underwater)
@@ -1136,6 +1146,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_seaQuads = 0;
     if (m_on)
     {
+        const VulkanRenderer::TimeScope water(m_renderer, commands, PerfStage::Water);
         materialBarrier(commands);
         vkCmdBeginRendering(commands, &rendering);
         vkCmdSetViewport(commands, 0, 1, &viewport);
@@ -1158,6 +1169,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // (uIsland) and the depth tested less or equal
     if (landWater && m_landWater != VK_NULL_HANDLE)
     {
+        const VulkanRenderer::TimeScope water(m_renderer, commands, PerfStage::Water);
         copyScene(commands);
         depth.storeOp = m_underwater || raysRead || rain || m_traced
                             ? VK_ATTACHMENT_STORE_OP_STORE
@@ -1409,6 +1421,8 @@ void VulkanSea::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
     vkCmdSetViewport(commands, 0, 1, &viewport);
     const VkRect2D scissor{{0, 0}, extent};
     vkCmdSetScissor(commands, 0, 1, &scissor);
+    // (the last pass: still F3's Post, step 10j)
+    const VulkanRenderer::TimeScope post(m_renderer, commands, PerfStage::Post);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tonemap.pipeline);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tonemap.layout, 0, 1,
                             &m_tonemap.sets[static_cast<size_t>(frame)].set, 0, nullptr);
