@@ -27,9 +27,10 @@ int FramePacer::valid(int fps)
 
 void FramePacer::setLimit(int fps)
 {
+    fps = fps > 0 ? fps : 0;
     if (fps == m_fps)
         return;
-    m_fps = fps > 0 ? fps : 0;
+    m_fps = fps;
     m_next = 0.0;
 }
 

@@ -273,7 +273,7 @@ flowchart LR
 
 ## 事件與更新
 
-- 主迴圈 `TrainWindow::run()`：算出到下一個 timer 的時間，以 `glfwWaitEventsTimeout()` 等待事件（`Run` 或 `Light+` 開著、視窗沒有縮小時只等到下一幀可畫：`FramePacer` 依 Lighting > Max FPS（預設 60，存在 `data/options.txt`）讓幀與幀至少隔一個週期，選 `Display` 時不等待、每次螢幕能顯示就畫一幀，由 vsync 控制節奏；Windows 上 `timeBeginPeriod(1)` 讓等待準到 1 ms；自動模式（截圖、`--benchmark`）不設上限），執行到期的 `platform::` timer，需要時才重畫（`TrainView::needsDraw()`）並交換緩衝區。視窗被拖曳或縮放時 Windows 停在自己的迴圈裡，由 refresh callback 重畫。
+- 主迴圈 `TrainWindow::run()`：算出到下一個 timer 的時間，以 `glfwWaitEventsTimeout()` 等待事件（`Run` 或 `Light+` 開著、視窗沒有縮小時只等到下一幀可畫：`FramePacer` 依 Lighting > Max FPS（預設 60，存在 `data/options.txt`）讓幀與幀至少隔一個週期，選 `Display` 時不等待、每次螢幕能顯示就畫一幀，由 vsync 控制節奏；Windows 上 `timeBeginPeriod(1)` 讓等待準到 1 ms，`pumpEvents` 把等待向上取整到整毫秒，不會因截成 0 ms 而空轉；自動模式（截圖、`--benchmark`）不設上限），執行到期的 `platform::` timer，需要時才重畫（`TrainView::needsDraw()`）並交換緩衝區。視窗被拖曳或縮放時 Windows 停在自己的迴圈裡，由 refresh callback 重畫。
 - 介面是即時模式：`TrainView::draw()` 畫完場景後呼叫 `TrainWindow::drawInterface()`，`GameMenu::draw()` 在同一幀畫出並處理按鈕；滑鼠事件在幀之間以 `Gui::feed()` 送入，按下的動作在下一幀生效。選單或 callback 直接修改 `TrainWindow::settings` 與 `m_Track`，再呼叫 `damageMe()` 要求重畫。
 - `Run` 開啟時，主迴圈每幀以「距上一幀的秒數 × 30」步呼叫 `advanceTrain()`（速度設定是每 1/30 秒一步的距離，所以任何 fps 下速度相同；一幀最多算 0.25 秒）；`Step Back`／`Step Forward` 以正負方向呼叫同一函式。
 - `ArcLength` 開啟時，`advanceByArcLength()` 沿參數小步前進、累加歐氏距離，每次呼叫即時計算；關閉時直接改變 `trainU`，所以世界空間速度會隨區段長度變化。

@@ -228,8 +228,11 @@ void TrainWindow::close()
 //========================================================================
 void TrainWindow::pumpEvents(double seconds)
 {
+    // Windows waits in whole milliseconds and cuts the rest off: the last
+    // 0.4 ms before a capped frame would wait 0 ms, again and again, and
+    // spin the loop. Round up instead; FramePacer keeps the pace even.
     if (seconds > 0.0)
-        glfwWaitEventsTimeout(seconds);
+        glfwWaitEventsTimeout(std::ceil(seconds * 1000.0) / 1000.0);
     else
         glfwPollEvents();
 }
