@@ -1386,6 +1386,7 @@ fs::path makePack(std::string &error)
     fs::create_directories(textures / "entity" / "fish", ignored);
     fs::create_directories(textures / "entity" / "turtle", ignored);
     fs::create_directories(textures / "entity" / "squid", ignored);
+    fs::create_directories(textures / "entity" / "dolphin", ignored);
     fs::create_directories(textures / "block", ignored);
     std::ofstream(folder / "pack.mcmeta") << "{\"pack\": {\"pack_format\": 15, "
                                              "\"description\": \"SeaParityCheck\"}}\n";

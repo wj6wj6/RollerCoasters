@@ -77,7 +77,7 @@ void checkSizesAndNames()
                std::string(packName(TURTLE)) == "turtle/big_sea_turtle|turtle/turtle" &&
                std::string(packName(SQUID)) == "squid/squid|squid" &&
                std::string(packName(GLOW_SQUID)) == "squid/glow_squid" &&
-               std::string(packName(DOLPHIN)) == "dolphin" &&
+               std::string(packName(DOLPHIN)) == "dolphin/dolphin|dolphin" &&
                patternName(TROPICAL_A, 1) == "fish/tropical_a_pattern_1" &&
                patternName(TROPICAL_B, 6) == "fish/tropical_b_pattern_6",
            "the files under the pack's textures/entity/");
@@ -352,6 +352,7 @@ void checkPack()
     fs::create_directories(textures / "entity" / "fish");
     fs::create_directories(textures / "entity" / "turtle");
     fs::create_directories(textures / "entity" / "squid");
+    fs::create_directories(textures / "entity" / "dolphin");
     fs::create_directories(textures / "block");
     std::ofstream(folder / "pack.mcmeta") << "{\"pack\": {\"pack_format\": 15, "
                                              "\"description\": \"SeaCreaturesCheck\"}}\n";
@@ -366,10 +367,10 @@ void checkPack()
     writePicture(fish / "tropical_a.png", 32, 32, error, written);
     writePicture(fish / "tropical_a_pattern_1.png", 32, 32, error, written);
     writePicture(fish / "tropical_b.png", 32, 32, error, written); // no pattern of its own
-    // the squid where the newer games keep it, the dolphin twice the size,
-    // no glow squid
+    // the squid and the dolphin where the newer games keep them, the
+    // dolphin twice the size, no glow squid
     writePicture(textures / "entity" / "squid" / "squid.png", 64, 32, error, written);
-    writePicture(textures / "entity" / "dolphin.png", 128, 128, error, written);
+    writePicture(textures / "entity" / "dolphin" / "dolphin.png", 128, 128, error, written);
     writePicture(textures / "block" / "snow.png", 16, 16, error, written);
     if (!error.empty())
         std::printf("%s\n", error.c_str());

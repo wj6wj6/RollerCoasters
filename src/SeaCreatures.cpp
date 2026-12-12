@@ -102,7 +102,8 @@ const char *packName(int kind)
     case GLOW_SQUID:
         return "squid/glow_squid";
     case DOLPHIN:
-        return "dolphin";
+        // the newer games (26.1 on) keep it in a folder of its own
+        return "dolphin/dolphin|dolphin";
     default:
         // the newer games name it turtle/turtle
         return "turtle/big_sea_turtle|turtle/turtle";

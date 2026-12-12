@@ -5,7 +5,7 @@
                   texture pack has pictures of, built as a block game
                   builds them, so the pack's pictures
                   (assets/minecraft/textures/entity/fish/, entity/turtle/,
-                  entity/squid/ and entity/dolphin.png) fit them as they
+                  entity/squid/ and entity/dolphin/) fit them as they
                   are: cod, salmon, the puffed-up pufferfish, the two
                   shapes of tropical fish (their pattern laid over the
                   base, each tinted with a colour of the variety), the sea
