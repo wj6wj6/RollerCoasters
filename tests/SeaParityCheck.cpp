@@ -1136,6 +1136,37 @@ void checkSeaData()
                std::fabs(SeaPlan::pointScale(projection, 480) - projection[5] * 240.0f) < 1e-4f,
            "SeaPlan::particleColours() brighter by day, the bubbles than the specks; "
            "pointScale()");
+    // round sunset the picture darker and its colours deeper than at noon;
+    // under the water as before; not darker once the sun's square is down
+    // (the twilight) or under rain clouds, nor deeper in the rain; darker
+    // still looking into the low sun than away from it
+    SkyState noon, sunset, twilight, night, rain, lowSun;
+    noon.day = sunset.day = rain.day = lowSun.day = 1.0f;
+    sunset.dusk = twilight.dusk = rain.dusk = lowSun.dusk = 1.0f;
+    twilight.sunDir[1] = night.sunDir[1] = -0.05f;
+    rain.overcast = 1.0f;
+    lowSun.sunDir[0] = 0.0f;
+    lowSun.sunDir[1] = 0.05f;
+    lowSun.sunDir[2] = -0.9987f;
+    // the identity view looks along -z, at the low sun; the other turned
+    // half round, away from it
+    const float into[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const float away[16] = {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1};
+    const auto ex = [&](const SkyState &sky, bool under) {
+        return SeaPlan::exposure(sky, under, into);
+    };
+    expect(ex(sunset, false) < ex(noon, false) &&
+               SeaPlan::vibrance(sunset, false) > SeaPlan::vibrance(noon, false) &&
+               SeaPlan::vibrance(noon, false) == 1.0f && ex(sunset, true) == ex(noon, true) &&
+               SeaPlan::vibrance(sunset, true) == SeaPlan::vibrance(noon, true) &&
+               ex(twilight, false) == ex(night, false) && ex(rain, false) == ex(noon, false) &&
+               SeaPlan::vibrance(rain, false) == 1.0f &&
+               ex(lowSun, false) < 0.8f * SeaPlan::exposure(lowSun, false, away) &&
+               SeaPlan::exposure(lowSun, false, away) < ex(noon, false) &&
+               ex(lowSun, true) == SeaPlan::exposure(lowSun, true, away),
+           "SeaPlan::exposure() and vibrance(): darker and deeper round sunset, the same "
+           "under the water, after the sun is down and in the rain; darker looking into "
+           "the low sun");
 }
 } // namespace
 

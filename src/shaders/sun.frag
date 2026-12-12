@@ -137,31 +137,36 @@ vec3 horizonWarm(vec3 dir, vec3 sunDir)
     vec2 d = dir.xz / max(length(dir.xz), 1e-4);
     vec2 s = sunDir.xz / max(length(sunDir.xz), 1e-4);
     float toward = dot(d, s) * 0.5 + 0.5;
-    // (away from the sun a soft dusty rose, the Belt of Venus, not magenta)
-    return mix(vec3(0.30, 0.16, 0.24), vec3(1.25, 0.42, 0.09), toward * toward);
+    // (away from the sun a deep dusky red, the orange only close round the
+    // sun, as in the user's sunset reference: spread wider, the whole
+    // horizon glowed orange and the sea mirrored it from edge to edge)
+    return mix(vec3(0.36, 0.09, 0.11), vec3(1.25, 0.34, 0.08), pow(clamp(toward, 0.0, 1.0), 20.0));
 }
 
 // The sky between the horizon and the zenith, t from 0 at the horizon to 1
 // overhead. At dusk the horizon is orange and the zenith a deep blue, and
 // mixed straight across they made the whole middle of the sky magenta; the
-// evening sky passes instead through a pale gold to a soft blue-grey, so the
-// middle loses most of its colour as dusk deepens.
+// evening sky passes instead through a gold to a dusky rose, so the middle
+// loses some of its colour as dusk deepens.
 vec3 skyGradient(vec3 horizon, vec3 zenith, float t, float dusk)
 {
     vec3 col = mix(horizon, zenith, t);
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float mid = 4.0 * t * (1.0 - t) * dusk;
-    return mix(col, lum * mix(vec3(1.25, 1.0, 0.72), vec3(0.85, 0.92, 1.2), t), 0.75 * mid);
+    return mix(col, lum * mix(vec3(1.3, 0.62, 0.68), vec3(1.1, 0.62, 0.8), t), 0.25 * mid);
 }
 
 // The wide glow round the sun, stronger and warmer at dusk (sunColor is
-// zero while the sun is down).
+// zero while the sun is down). (At dusk a blazing core and a tighter
+// aureole: a glow as wide as at noon washed the whole sky orange.) (The
+// aureole redder than the core at dusk: an orange-red halo round a
+// yellow-white sun, as in the user's sunset reference, not a gold one.)
 vec3 sunGlow(vec3 dir, vec3 sunDir, vec3 sunColor, float dusk)
 {
     float cs = max(dot(dir, sunDir), 0.0);
-    float core = pow(cs, 24.0) * (0.28 + 0.52 * dusk);
-    float aureole = pow(cs, 4.5) * (0.06 + 0.28 * dusk);
-    return sunColor * (core + aureole);
+    float core = pow(cs, 24.0) * (0.28 + 1.8 * dusk);
+    float aureole = pow(cs, mix(4.5, 14.0, dusk)) * (0.06 + 0.65 * dusk);
+    return sunColor * (core + aureole * mix(vec3(1.0), vec3(1.0, 0.72, 0.6), dusk));
 }
 
 // The sky right at the horizon looking along dir: what the fog over the
@@ -235,7 +240,7 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
         float cirrus = skyFbm3(stretched + vec2(cWarp * 0.9, -cWarp * 0.5));
         float wisp = smoothstep(0.56, 0.84, cirrus) * (1.0 - overcast * 0.95);
         vec3 cirrusDay = sunColor * 0.85 + zenith * 0.95 + horizon * 0.35;
-        vec3 cirrusDusk = mix(vec3(0.42, 0.44, 0.62), vec3(1.55, 0.68, 0.36), toward * toward);
+        vec3 cirrusDusk = mix(vec3(0.5, 0.32, 0.55), vec3(0.95, 0.45, 0.32), toward * toward);
         vec3 cirrusCol = mix(cirrusDay, cirrusDusk, dusk * 0.85) + vec3(0.03, 0.04, 0.08) * night;
         float cirrusAlpha = wisp * 0.42 * smoothstep(0.02, 0.22, y);
         col = mix(col, cirrusCol, cirrusAlpha);
@@ -262,18 +267,21 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     float powder = 1.0 - 0.55 * exp(-cover * 2.6);
     float lightReach = mix(beer, beer * (0.65 + 0.55 * powder), 0.5);
 
-    // Sunlit cloud colour and cool shaded underside (keeping upper dusk sky
-    // blue-grey away from the sun, warm amber-gold toward it).
+    // Sunlit cloud colour and cool shaded underside (at dusk lavender and
+    // rose, as in the user's sunset reference, an orange-red only right by
+    // the sun: amber over the whole sun's side made the sky one orange
+    // sheet; and almost all dusk colour: the sun's gold in them turned the
+    // clouds brown).
     vec3 lit = sunColor * 0.80 + zenith * 0.72 + horizon * 0.30;
     vec3 shade = zenith * 0.76 + horizon * 0.34 + sunColor * 0.11;
-    vec3 away = vec3(0.36, 0.41, 0.58);
-    vec3 rose = vec3(0.95, 0.54, 0.48);
-    vec3 amber = vec3(1.85, 0.80, 0.30);
+    vec3 away = vec3(0.5, 0.32, 0.55);
+    vec3 rose = vec3(0.9, 0.48, 0.62);
+    vec3 amber = vec3(1.85, 0.6, 0.28);
     vec3 duskLit = mix(mix(away, rose, smoothstep(0.35, 0.72, toward)), amber,
-                       smoothstep(0.66, 0.95, toward));
-    vec3 duskShade = mix(vec3(0.12, 0.18, 0.36), vec3(0.46, 0.24, 0.24), toward * toward);
-    lit = mix(lit, duskLit, dusk * 0.78);
-    shade = mix(shade, duskShade, dusk * 0.75);
+                       smoothstep(0.95, 1.0, toward));
+    vec3 duskShade = mix(vec3(0.14, 0.08, 0.19), vec3(0.34, 0.12, 0.19), toward * toward);
+    lit = mix(lit, duskLit, dusk * 0.92);
+    shade = mix(shade, duskShade, dusk * 0.9);
 
     // Subtle moonlight silvering at night.
     lit += vec3(0.060, 0.080, 0.135) * night;
@@ -399,7 +407,7 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     float band = exp(-max(y, 0.0) * 3.0) *
                  (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
     col = mix(col, horizonWarm(dir, sunDir), band * dusk * dusk * 0.9);
-    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * dusk * 0.45);
+    col = mix(col, vec3(0.10, 0.03, 0.055), (1.0 - band) * dusk * dusk * 0.7);
     col += sunGlow(dir, sunDir, sunColor, dusk);
 
     float cm = max(dot(dir, moonDir), 0.0);
@@ -428,10 +436,12 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     float farVis = exp(-f * f);
 
     // Gentle low-altitude atmospheric mist (stronger near sea level / valleys
-    // and at golden hour or rain; subtle at noon so ridges separate cleanly).
+    // and in rain; subtle at noon so ridges separate cleanly). (Only a little
+    // more at golden hour: more laid a milky peach veil over the dark
+    // evening sea.)
     float alt = max(0.5 * (camPos.y + worldPos.y) - waterLevel, 0.0);
     float heightWeight = exp(-alt * 0.032);
-    float mistStrength = (0.00050 + 0.00105 * dusk + 0.0014 * rain) * heightWeight;
+    float mistStrength = (0.00050 + 0.00020 * dusk + 0.0014 * rain) * heightWeight;
     float mist = 1.0 - exp(-d * mistStrength);
     mist *= 1.0 - smoothstep(0.0, 0.35, viewDir.y) * 0.45;
 

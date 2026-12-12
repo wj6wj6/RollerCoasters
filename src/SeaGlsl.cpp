@@ -116,9 +116,9 @@ void main()
     // it, and an hour before sunset the whole sky looked milky)
     float golden = uDusk * uDusk;
     col = mix(col, horizonWarm(ray, uSunDir), band * golden * 0.9);
-    // higher up the golden-hour sky turns a dusky blue (not mauve: the
-    // warm band stays low, and the sky above it is blue in the references)
-    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * golden * 0.45);
+    // higher up the golden-hour sky turns a dark wine red (the user's
+    // sunset reference: the dusky blue before made a pastel evening)
+    col = mix(col, vec3(0.10, 0.03, 0.055), (1.0 - band) * golden * 0.7);
 
     // Sun: a square, as in a block game, with a glow round it that is wider
     // and warmer at dusk.
@@ -133,9 +133,11 @@ void main()
         // dimmer, or every channel clipped to white whatever its colour;
         // but not as dim as the light it sends, which fades with the day:
         // on the horizon the square was lost in the glow round it while the
-        // land was still lit by it)
+        // land was still lit by it) (at dusk brighter again, a blazing
+        // square in its glow as in the user's sunset reference: the light it
+        // sends is dim by then, and the square was a dull ember)
         vec3 disc = vec3(1.0, 0.85 + 0.15 * uDay, 0.5 + 0.5 * uDay) * mix(vec3(1.0), vec3(1.0, 0.62, 0.3), uDusk);
-        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 4.0, uDusk) *
+        col += uSunColor * disc * (1.0 - smoothstep(0.034, 0.037, max(q.x, q.y))) * mix(18.0, 30.0, uDusk) *
                max(1.0, 0.45 / max(uDay, 0.01));
     }
 

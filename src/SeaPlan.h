@@ -84,10 +84,12 @@ float fogDensity(bool orthographic, float sunHeight, float rain);
 // turquoise towards the surface, deep blue below, darker the deeper.
 void waterColours(float waterLevel, const float camera[3], const SkyState &sky, float shallow[3],
                   float deep[3]);
-// The last pass: how bright (a little brighter at night, as eyes adjust)
-// and how deep the colours (a little deeper under water).
-float exposure(const SkyState &sky, bool underwater);
-float vibrance(bool underwater);
+// The last pass: how bright (a little brighter at night, as eyes adjust;
+// darker round sunrise and sunset, and darker still looking into the low
+// sun; view: the camera's view matrix) and how deep the colours (a little
+// deeper under water and round sunrise and sunset).
+float exposure(const SkyState &sky, bool underwater, const float view[16]);
+float vibrance(const SkyState &sky, bool underwater);
 
 // ---------------------------------------------------------------------
 // Under the water (step 8d)
