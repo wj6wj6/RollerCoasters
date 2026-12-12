@@ -1197,9 +1197,10 @@ const char *const kWaterFragmentTail = R"GLSL(
         // (the finer chop, half a block across, only near the camera:
         // further off it is smaller than a pixel and would only flicker)
         vec2 fq = P.xz * 1.9;
+        float fine = 0.07 * (1.0 - smoothstep(40.0, 160.0, dist));
         micro += (noiseGrad(fq + vec2(uTime * 0.7, uTime * 0.4)) +
                   noiseGrad(mat2(0.6, -0.8, 0.8, 0.6) * fq * 1.6 - uTime * 0.9)) *
-                 0.07 * (1.0 - smoothstep(40.0, 160.0, dist));
+                 fine;
         vec3 Nd = normalize(vec3(N.x - micro.x, N.y, N.z - micro.y));
         float c = max(dot(Nd, H), 0.0);
         // How far the ripples' slope swings across this pixel: the pixel's
@@ -1207,17 +1208,34 @@ const char *const kWaterFragmentTail = R"GLSL(
         // exponent n spread by a variance v becomes n / (1 + n v), and as
         // much dimmer, so the light it sends stays the same).
         px *= 2.0 * exp2(-floor(lod));
-        float v = px * px * 3.0 + 0.3 * dot(dN, dN);
+        // (and a little for the finer chop's across the pixel's narrow
+        // side, so a glint thinner than a pixel does not come and go as the
+        // camera turns; counted in full, across the long side too, it
+        // spread the near flashes into soft, milky patches)
+        float fpx = fine * 1.9 * 2.6 * 0.3 * min(min(length(dPx), length(dPy)), 1.0);
+        float v = px * px * 3.0 + 0.3 * dot(dN, dN) + fpx * fpx;
         float nSoft = 1200.0 / (1.0 + 1200.0 * v);
-        float nSharp = 10000.0 / (1.0 + 10000.0 * v);
+        // (near the camera a sharper highlight still: there a pixel is a
+        // small piece of water, and each facet's flash is a point, not a
+        // spot)
+        float nMax = mix(40000.0, 10000.0, nearG);
+        float nSharp = nMax / (1.0 + nMax * v);
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(Nd, V), 0.0), 5.0);
         // (only faint under the moon; dimmer on sheltered water and on the
         // island's, and fading as the clouds close over the sun)
         float fade = (uIsland == 0 ? 1.0 - 0.5 * seaCalm : 0.3) * (1.0 - uOvercast);
         float onWave = pow(nh, 120.0);
-        float soft = pow(c, nSoft) * 0.05 * nSoft / 1200.0;
-        float sharp = pow(c, nSharp) * 600.0 * nSharp / 10000.0 * mix(0.5, 1.0, nearG);
-        col += glintColour * F * (soft + sharp) * mix(0.03, 1.0, isDay) * onWave * fade *
+        float soft = pow(c, nSoft) * 0.05 * nSoft / 1200.0 * mix(0.5, 1.0, nearG);
+        // (near the camera the flashes dimmer and the glow round them
+        // fainter, so only their cores are as bright as a light: at full
+        // strength the whole of every facet near the half vector went white
+        // and the flashes ran together into lumpy white clusters that, with
+        // the morning sun, looked like spray; and a little of the sun's
+        // warmth in them there, so a near flash is the sun, not a white
+        // fleck)
+        float sharp = pow(c, nSharp) * 600.0 * nSharp / 10000.0 * mix(0.3, 1.0, nearG);
+        vec3 flash = glintColour * mix(vec3(1.0, 0.9, 0.74), vec3(1.0), nearG);
+        col += flash * F * (soft + sharp) * mix(0.03, 1.0, isDay) * onWave * fade *
                smoothstep(0.86, 0.88, nh) * glitterOn;
     }
 
