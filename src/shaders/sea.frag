@@ -1612,10 +1612,14 @@ void glMain()
     // glitter reference: short bars, crescents and flakes along the ripples
     // that face the sun, many and merged toward the horizon, few and
     // scattered on dark water close by. Two layers of ripples (noise, so
-    // there is nothing to load) drift different ways and tilt the water;
-    // where a facet meets the half vector a soft, wide glint lights the
-    // ripple and, far fewer, a sharp highlight as bright as a light (HDR, so
-    // the bloom rings it), weighted by Fresnel. Only on the big waves'
+    // there is nothing to load) drift different ways and tilt the water,
+    // and near the camera a finer, faster chop tilts it once more, so a
+    // glint breaks into grains; where a facet meets the half vector it is a
+    // tiny, sharp highlight as bright as a light (HDR, so the bloom rings
+    // it) over a faint glow, weighted by Fresnel. (A wide, soft glint was
+    // half the light before: it lit whole ripples a matte white that, with
+    // the sun high, looked like patches of foam, not like the sun.) Only on
+    // the big waves'
     // slopes that face the sun (onWave), so they gather on the crests and
     // thin out fast away from the path, with the troughs between dark.
     // The ripples are long across the view and much longer along it: seen
@@ -1669,6 +1673,12 @@ void glMain()
         micro /= sqrt(alongX * alongX + (1.0 - alongX) * (1.0 - alongX));
         float nearG = smoothstep(10.0, 150.0, dist);
         micro *= mix(1.5, 1.0, nearG);
+        // (the finer chop, half a block across, only near the camera:
+        // further off it is smaller than a pixel and would only flicker)
+        vec2 fq = P.xz * 1.9;
+        micro += (noiseGrad(fq + vec2(uTime * 0.7, uTime * 0.4)) +
+                  noiseGrad(mat2(0.6, -0.8, 0.8, 0.6) * fq * 1.6 - uTime * 0.9)) *
+                 0.07 * (1.0 - smoothstep(40.0, 160.0, dist));
         vec3 Nd = normalize(vec3(N.x - micro.x, N.y, N.z - micro.y));
         float c = max(dot(Nd, H), 0.0);
         // How far the ripples' slope swings across this pixel: the pixel's
@@ -1677,15 +1687,15 @@ void glMain()
         // much dimmer, so the light it sends stays the same).
         px *= 2.0 * exp2(-floor(lod));
         float v = px * px * 3.0 + 0.3 * dot(dN, dN);
-        float nSoft = 400.0 / (1.0 + 400.0 * v);
-        float nSharp = 1500.0 / (1.0 + 1500.0 * v);
+        float nSoft = 1200.0 / (1.0 + 1200.0 * v);
+        float nSharp = 10000.0 / (1.0 + 10000.0 * v);
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(Nd, V), 0.0), 5.0);
         // (only faint under the moon; dimmer on sheltered water and on the
         // island's, and fading as the clouds close over the sun)
         float fade = (uIsland == 0 ? 1.0 - 0.5 * seaCalm : 0.3) * (1.0 - uOvercast);
         float onWave = pow(nh, 120.0);
-        float soft = pow(c, nSoft) * 0.6 * nSoft / 400.0;
-        float sharp = pow(c, nSharp) * 12.0 * nSharp / 1500.0 * mix(0.5, 1.0, nearG);
+        float soft = pow(c, nSoft) * 0.05 * nSoft / 1200.0;
+        float sharp = pow(c, nSharp) * 600.0 * nSharp / 10000.0 * mix(0.5, 1.0, nearG);
         col += glintColour * F * (soft + sharp) * mix(0.03, 1.0, isDay) * onWave * fade *
                smoothstep(0.86, 0.88, nh) * glitterOn;
     }
