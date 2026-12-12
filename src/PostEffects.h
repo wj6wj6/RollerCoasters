@@ -46,6 +46,9 @@
 struct EffectToggles
 {
     bool water = true;
+    // the water mirrors and shows through itself only the sky map (no
+    // reflection pass, no screen-space reflections, no scene behind it)
+    bool skyMapped = false;
     bool bloom = true; // bloom and god rays
     bool ssao = true;
 };
@@ -115,6 +118,11 @@ class PostEffects
     // in use stays bound.
     void drawSky(const SkyState &sky, float time, bool behind = false);
     void setUnderwaterCamera(const float cameraPos[3], const SkyState &sky);
+    // World > Reflect: the scene drawn in passes, or the sky map alone.
+    void setSkyMapped(bool skyMapped)
+    {
+        m_skyMapped = skyMapped;
+    }
     void applySSAO();
     // Between these two, the scene's second colour target takes what the
     // light shader writes for the special materials (MaterialOptics.h).
@@ -176,6 +184,7 @@ class PostEffects
 
     bool m_triedInit;
     bool m_ok;
+    bool m_skyMapped = false;
     int m_width;
     int m_height;
     int m_outputFbo;
@@ -256,6 +265,7 @@ class PostEffects
         int overcast = -1, waterLevel = -1, night = -1, fogDensity = -1, under = -1;
         int deepColor = -1, ssrOn = -1, rain = -1, island = -1, center = -1, waveReach = -1;
         int murk = -1;
+        int skyOnly = -1;
     } m_waterLoc;
     struct ParticleLocs
     {

@@ -31,8 +31,8 @@
   - 用 GPU Shader（Ping-Pong FBO）或 2D 網格數值求解波動方程式，並支援互動激起波浪（例如滑鼠點擊水面、雨滴落點，或列車進出海面處）。
 - [x] **Height maps 水面生成（P4 基準）**
   - 載入課程提供的 `HeightMap` 序列圖（或多層高度圖）做 Vertex 高度位移與法線計算。
-- [ ] **水面模型與反射／折射展示切換（P4 基準）**
-  - 在選單提供 `Water Model`（`Gerstner` / `Height Map` / `Wave Equation`，已完成：`World` > `Waves`、`V`）及反射／折射對照（純天空環境反射折射 vs Multi-pass 場景反射折射）即時切換；預設維持目前視覺最佳的設定。
+- [x] **水面模型與反射／折射展示切換（P4 基準）**
+  - `World` > `Waves`（`V`）切 `Gerstner` / `Height Map` / `Wave Equation`；`World` > `Reflect`（`--reflect`）切 `Scene`（Multi-pass 場景反射折射，預設）與 `Sky`（只用天空環境貼圖反射折射）。
 - [ ] **整合水下光學強化分支**
   - 檢查並整合 `claude/project-thread-4ey6fb` 的真實 Snell 窗、焦散圖與水下體積光柱進 `main`。
 - [ ] **雲霄飛車簡易物理（P3 基準加分項）**

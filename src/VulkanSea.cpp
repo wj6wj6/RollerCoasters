@@ -964,7 +964,10 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uFogDensity", SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
-        b.integer("uSsrOn", orthographic ? 0 : 1);
+        // (World > Reflect: Sky reads the sky map, not the scene, as
+        // OpenGL's useWaterProgram; record() then draws no reflection)
+        b.integer("uSsrOn", orthographic || m_skyMapped ? 0 : 1);
+        b.integer("uSkyOnly", m_skyMapped ? 1 : 0);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1338,8 +1341,9 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
     rendering.pColorAttachments = pictures;
     rendering.pDepthAttachment = &depth;
     vkCmdBeginRendering(commands, &rendering);
-    // (under the water OpenGL draws no reflection: 8c; nor with Water off)
-    if (!(reflection && (m_underwater || !m_on)))
+    // (under the water OpenGL draws no reflection: 8c; nor with Water off,
+    // nor with World > Reflect: Sky, whose water reads the sky map)
+    if (!(reflection && (m_underwater || !m_on || m_skyMapped)))
     {
         const VkViewport viewport{0.0f,
                                   0.0f,

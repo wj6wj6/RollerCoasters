@@ -187,6 +187,7 @@ const char *usage()
            "                      [--rain on|off] [--shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
+           "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
            "                      [--menu pause|ride|camera|track|lighting|world|controls\n"
            "                              |materials]\n"
@@ -238,10 +239,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track", "--pack",     "--camera",
-            "--scenery",    "--light",     "--water", "--rain",     "--shadows",
-            "--adaptive",   "--samples",   "--time",  "--u",        "--frames",
-            "--size",       "--menu",      "--waves", "--renderer", "--materials"};
+            "--screenshot", "--benchmark", "--track",  "--pack",    "--camera",   "--scenery",
+            "--light",      "--water",     "--rain",   "--shadows", "--adaptive", "--samples",
+            "--time",       "--u",         "--frames", "--size",    "--menu",     "--waves",
+            "--renderer",   "--materials", "--reflect"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -294,6 +295,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readWaves(value, options.waves);
         else if (arg == "--materials")
             ok = readMaterials(value, options.materials);
+        else if (arg == "--reflect")
+        {
+            const std::string name = value;
+            ok = name == "scene" || name == "sky";
+            options.reflect = name == "sky" ? 1 : 0;
+        }
         else if (arg == "--renderer")
         {
             const std::string name = value;

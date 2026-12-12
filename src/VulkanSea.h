@@ -224,6 +224,11 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_waves.setModel(model);
     }
+    // World > Reflect: Sky (the sky map, not the scene) or Scene.
+    void setSkyMapped(bool skyMapped)
+    {
+        m_skyMapped = skyMapped;
+    }
     void addDrop(const WaterWaves::Drop &drop)
     {
         m_waves.addDrop(drop);
@@ -579,6 +584,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     float m_waterLevel = -1.0f;
     float m_time = 0.0f;
     bool m_underwater = false;
+    bool m_skyMapped = false; // World > Reflect: Sky
     bool m_prepared[VulkanRenderer::kMaxFramesInFlight] = {};
     int m_sceneDraws = 0;
     int m_seaQuads = 0;

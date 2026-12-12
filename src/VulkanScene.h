@@ -72,6 +72,7 @@ class VulkanScene
         bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
         bool water = true;    // World > Water (with the sun)
         WaveModel waves = WaveModel::Gerstner;
+        bool skyMapped = false; // World > Reflect: Sky
         bool bloom = true;
         bool ssao = true;
         float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)

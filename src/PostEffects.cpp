@@ -398,6 +398,7 @@ bool PostEffects::init()
     m_waterLoc.under = loc(m_waterProgram, "uUnder");
     m_waterLoc.deepColor = loc(m_waterProgram, "uDeepColor");
     m_waterLoc.ssrOn = loc(m_waterProgram, "uSsrOn");
+    m_waterLoc.skyOnly = loc(m_waterProgram, "uSkyOnly");
     m_waterLoc.rain = loc(m_waterProgram, "uRain");
     m_waterLoc.island = loc(m_waterProgram, "uIsland");
     m_waterLoc.center = loc(m_waterProgram, "uCenter");
@@ -1050,7 +1051,8 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     glUniform1f(m_waterLoc.fogDensity, SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
     glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
     glUniform3fv(m_waterLoc.deepColor, 1, m_deepColor);
-    glUniform1i(m_waterLoc.ssrOn, orthographic ? 0 : 1);
+    glUniform1i(m_waterLoc.ssrOn, orthographic || m_skyMapped ? 0 : 1);
+    glUniform1i(m_waterLoc.skyOnly, m_skyMapped ? 1 : 0);
     glUniform1f(m_waterLoc.rain, rain);
     glUniform1i(m_waterLoc.island, island);
 }
@@ -1075,7 +1077,8 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     m_surface.simulate(time, cx, cz);
     // (the night glow's copy only when the shader will read it: above the
     // sea once the dusk has faded)
-    copyScene(SeaPlan::murkWanted(lighting.sky(), underwater));
+    copyScene(SeaPlan::murkWanted(lighting.sky(), underwater) &&
+              !m_skyMapped); // (the sky map reads no scene)
     SeaPlan::snapCentre(fine, cx, cz);
 
     useWaterProgram(lighting, time, orthographic, underwater, rain, 0);
@@ -1471,7 +1474,9 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
 
-    if (toggles.water && !underwater)
+    effects.setSkyMapped(toggles.skyMapped);
+    // (with the sky map alone there is no mirrored view to draw)
+    if (toggles.water && !underwater && !toggles.skyMapped)
     {
         PerfScope phase(PerfStage::Reflection);
         // Mirror the camera in the water plane: y -> 2h - y.

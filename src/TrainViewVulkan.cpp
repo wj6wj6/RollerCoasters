@@ -115,6 +115,7 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.sun = s.lighting;
         frame.water = s.water;
         frame.waves = WaterWaves::fromIndex(s.waves);
+        frame.skyMapped = s.reflect == 1; // (as TrainViewEffects' toggles)
         frame.bloom = s.bloom;
         frame.ssao = s.ssao;
         if (!scene.build(frame))

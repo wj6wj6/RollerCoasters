@@ -1185,10 +1185,12 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
         WaterWaves::name(WaveModel::Equation), WaterWaves::name(WaveModel::Blend)};
     if (gui.cycle(left(gui, 2), "Waves", waves, s.waves))
         tw.damageMe();
-    const std::string hint = WaterWaves::usesGrid(WaterWaves::fromIndex(s.waves))
-                                 ? tw.keys.keyText(KeyBinds::Action::DropStone) + " drops a stone"
-                                 : tw.keys.keyText(KeyBinds::Action::CycleWaves) + " anywhere";
-    gui.text(right(gui, 2).x + 4, right(gui, 2).y + 6, hint, ui::kGrey);
+    // what the water mirrors and shows through itself: the scene, drawn in
+    // passes (reflection pass, screen-space reflections, the scene behind
+    // it), or only the sky as an environment map, as the course's water
+    static const std::vector<std::string> reflects = {"Scene", "Sky"};
+    if (gui.cycle(right(gui, 2), "Reflect", reflects, s.reflect))
+        tw.damageMe();
 
     gui.text(wide(gui, 3).x, wide(gui, 3).y + 2, "Texture Pack", ui::kWhite);
     gui.text(wide(gui, 3).x + wide(gui, 3).w, wide(gui, 3).y + 2, tw.texturePackNote, ui::kGrey,

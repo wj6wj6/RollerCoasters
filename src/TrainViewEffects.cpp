@@ -192,6 +192,7 @@ void TrainView::drawAdvanced()
 
     EffectToggles toggles;
     toggles.water = tw->settings.water;
+    toggles.skyMapped = tw->settings.reflect == 1;
     toggles.bloom = tw->settings.bloom;
     toggles.ssao = tw->settings.ssao;
 

@@ -42,6 +42,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     vec3 uDeepColor;
     int uSsrOn;
     float uRain;
+    int uSkyOnly;
 };
 layout(set = 0, binding = 1) uniform sampler2D uCoastSdf;
 layout(set = 0, binding = 2) uniform sampler3D uHeightMaps;
@@ -890,6 +891,19 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
 }
 
 
+// The sky as an environment map (a sky box): the sky's gradient and the
+// sun's glow above the horizon, below it the box's dim floor (the sky's deep
+// blue darkened: the horizon's colour turned the sea brown at dusk), the two
+// blended over a narrow band so a ray down a fall crosses no seam. With
+// uSkyOnly the water mirrors and shows through itself only this, as the
+// course's sky-mapped water does, instead of the scene drawn in passes.
+vec3 skyEnv(vec3 d)
+{
+    vec3 above = skyGradient(uHorizon, uZenith, sqrt(max(d.y, 0.0)), uDusk) + sunGlow(d, uSunDir, uSunColor, uDusk);
+    vec3 below = uZenith * mix(0.55, 0.2, clamp(-d.y * 2.0, 0.0, 1.0));
+    return mix(below, above, smoothstep(-0.04, 0.04, d.y));
+}
+
 vec2 noiseSlope(vec2 p)
 {
     float e = 0.08;
@@ -1382,6 +1396,15 @@ void glMain()
         body += vec3(0.016, 0.115, 0.135) * uLightColor * sss * (0.35 + 0.65 * (1.0 - absorb.g));
         body *= 1.0 - 0.16 * max(-cH, 0.0) * shallowMask;
     }
+    // Sky mapping: what is seen through the water is the sky box along the
+    // refracted ray, not the scene drawn behind it, at a set depth.
+    bool skyMapped = uSkyOnly != 0 && uUnder == 0;
+    if (skyMapped) {
+        refr = skyEnv(refract(-V, N, 0.75));
+        absorb = exp(-(uIsland != 0 ? 1.5 : 5.0) * extinction);
+        body = refr * absorb + scatter * (1.0 - absorb);
+        thickness = 1.0;
+    }
     // A wave's trough can tip a grazing reflection just under the horizon,
     // where it would dive into the bed and punch a hole of bright sky in the
     // mirror: such a ray is bounced back up off the water (from #81).
@@ -1395,7 +1418,9 @@ void glMain()
     // streams on land, crisp full sky/cloud/aurora reflections under open sky
     // (or shaded canopy colour under trees) plus multi-ray soft SSR of banks.
     vec3 refl;
-    if (uIsland == 0) {
+    if (skyMapped) {
+        refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
+    } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
         // nearness to the edge, a frame of sky ran round the whole picture
@@ -1475,7 +1500,8 @@ void glMain()
     // the sea skips the lookups, and the sunset mirrored in it is not taken
     // for lamplight)
     float nightR = uNight * uNight;
-    if (uIsland == 0 && nightR > 0.0) {
+    // (both read the scene: the view under the water and the mirrored view)
+    if (uIsland == 0 && nightR > 0.0 && !skyMapped) {
         // At night the light of what is lit under the sea (the coral round
         // the sea pickles, crystals, lanterns) spreads in the water on its
         // way up: a faint, soft glow over the water round each lit patch,
