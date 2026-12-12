@@ -61,6 +61,10 @@ class TrainViewScene : public SceneCallbacks
     {
         m_view->drawLandWater();
     }
+    bool surfaceWaterInView() override
+    {
+        return m_view->landWaterInView();
+    }
     void drawTrainShadow() override
     {
         m_view->drawTrain(true);
@@ -170,6 +174,11 @@ void TrainView::drawLandWater()
 {
     PerfScope part(PerfStage::Water);
     m_land.drawWaterSurface(!sceneryOn());
+}
+
+bool TrainView::landWaterInView() const
+{
+    return m_land.waterInView(!sceneryOn());
 }
 
 //************************************************************************

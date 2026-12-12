@@ -268,6 +268,32 @@ int main()
                screenCounterClockwise(camera, topLens, top),
            "an ordinary ortho keeps it");
 
+    // bounds(): the water's own box, so the frame can skip copying the
+    // picture for water out of view (LandWorld::waterInView)
+    {
+        float lo[3] = {7.0f, 7.0f, 7.0f}, hi[3] = {7.0f, 7.0f, 7.0f};
+        BlockMesh::Batches noWater(3);
+        expect(!BlockMesh::bounds(noWater, 0.5f, lo, hi) && lo[0] == 7.0f && hi[2] == 7.0f,
+               "no vertices: no box, lo and hi untouched");
+        BlockMesh::Batches water(3);
+        BlockMesh::Vertex corner = {};
+        corner.pos[0] = 2.0f;
+        water[1].push_back(corner);
+        corner.pos[0] = -3.0f, corner.pos[1] = 4.0f, corner.pos[2] = 9.0f;
+        water[2].push_back(corner);
+        expect(BlockMesh::bounds(water, 0.5f, lo, hi) && lo[0] == -3.5f && hi[0] == 2.5f &&
+                   lo[1] == -0.5f && hi[1] == 4.5f && lo[2] == -0.5f && hi[2] == 9.5f,
+               "the box round every batch's vertices, widened by the margin");
+        std::vector<BlockMesh::PackedVertex> packed(2, BlockMesh::PackedVertex());
+        packed[0].pos[0] = 1.0f, packed[0].pos[1] = -2.0f, packed[0].pos[2] = 3.0f;
+        packed[1].pos[0] = 5.0f, packed[1].pos[1] = 6.0f, packed[1].pos[2] = -7.0f;
+        expect(BlockMesh::bounds(packed, 0.0f, lo, hi) && lo[0] == 1.0f && hi[0] == 5.0f &&
+                   lo[1] == -2.0f && hi[1] == 6.0f && lo[2] == -7.0f && hi[2] == 3.0f,
+               "the same for packed vertices (VulkanTerrain)");
+        expect(!BlockMesh::bounds(std::vector<BlockMesh::PackedVertex>(), 0.0f, lo, hi),
+               "no packed vertices: no box");
+    }
+
     std::printf(ok ? "BlockMeshCheck passed\n" : "BlockMeshCheck FAILED\n");
     return ok ? 0 : 1;
 }

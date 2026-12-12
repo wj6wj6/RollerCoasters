@@ -1114,6 +1114,10 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
 void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time, bool orthographic,
                                    float rain, SceneCallbacks &scene)
 {
+    // no pond, stream or fall in view: nothing to draw, and no copy of the
+    // whole picture for it (the passes after it copy what they read)
+    if (!scene.surfaceWaterInView())
+        return;
     PerfScope part(PerfStage::Water);
     // after the sea, so the water on land sees the sea through it too
     copyScene(false);

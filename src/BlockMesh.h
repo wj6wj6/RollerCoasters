@@ -137,6 +137,18 @@ Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures,
 // Bytes the vertices take.
 size_t bytes(const Mesh &mesh);
 
+// How far the water on land's vertex shader moves a vertex at most
+// (landWaterMotion, LandWaterMotion.h: it bobs up to 0.24 down and sways
+// 0.12 across), rounded up: the margin round the water's box below.
+const float kWaterMotion = 0.5f;
+
+// The box round the vertices, `margin` wider on every side (as far as a
+// vertex shader may move them, kWaterMotion for the water on land). False, and lo and hi untouched, when
+// there are none: the water's own box, so the frame can tell whether any
+// of it is in view (LandWorld::waterInView, VulkanTerrain::hasLandWater).
+bool bounds(const Batches &batches, float margin, float lo[3], float hi[3]);
+bool bounds(const std::vector<PackedVertex> &vertices, float margin, float lo[3], float hi[3]);
+
 // A chunk of a block world as packed meshes in memory, for a renderer
 // without OpenGL (VulkanTerrain): LandWorld::takePacked and, step 8c of the
 // move to Vulkan, OceanWorld::takePacked hand them over, a range's texture

@@ -39,4 +39,5 @@
 - `Mem` 與工作管理員的「記憶體」欄相近（工作集包含共用的 DLL，略大一些）。
 - 遠處列車蓋印在粗陰影上、雲影一幀算一次（[ADR 0030](../../../../../docs/adr/0030-far-train-stamp-and-cloud-map.md)）：Fly、World 的 Shadow maps GPU 應約 0.5 ms（改前約 1.6 ms）。外觀：Fly 遠看行駛中的列車，地上的車影跟著列車走、身後沒有殘影；Chase 開到細陰影外再回來，車影不會留在原處；晴天的雲影與改前一樣緩緩飄過島與海底，沒有方塊狀的邊。
 - 倒影四分之一、材質反射一條光線（[ADR 0031](../../../../../docs/adr/0031-quarter-reflection-one-material-ray.md)）：Reflection 的 GPU 應比改前少約三成、Post effects 少約 15–20%，`island-chase` 一幀約少 8%、Fly 約少 11%。外觀：Chase 在海邊看水裡的島與棧橋倒影，位置正確、只是稍軟，沒有方塊狀的鋸齒或閃爍；平坦島北邊展示台的金、鐵、冰映出旁邊的景物，沒有雜訊或顆粒；F3 記錄 Fly 的平均與 95% 幀時間。
+- 陸上的水只在畫面裡看得到時才複製畫面（`PostEffects::drawSurfaceWater()`、Vulkan 的步驟 5）：Fly 或 Chase 只看海與天空、看不到任何池塘、小溪、瀑布時，F3 的 `Water & glass` 應比改前少（改前每幀都複製一次整張畫面）；`--benchmark` 以 `--camera world` 對著天空比較前後。外觀：池塘、小溪、瀑布一進畫面邊緣就畫出來，沒有晚一幀才出現或在畫面邊緣閃爍；看得到水時與改前完全一樣。
 - 方塊背面剔除（[ADR 0029](../../../../../docs/adr/0029-cull-solid-backs.md)）：`island-chase` 的 Scene、Land GPU 應比改前低約 0.2–0.3 ms。外觀：Top 視角整座島都在（沒有只剩樹葉）、Chase 在海邊看倒影裡的島完整、樹葉的鏤空裡仍看得到後面的葉子、Light+ 關時雪山上沒有新的破洞。
