@@ -4651,6 +4651,13 @@ float waterHeight(const Grid &g, int bx, int j, int bz)
     const int level = g.level[Grid::index(bx, j, bz)];
     if (level == WaterFlow::FALLING || g.get(bx, j + 1, bz) == WATER)
         return 1.0f;
+    // water pouring over an edge runs at the height of the water feeding
+    // it, so the stream reaches the edge level and goes straight down the
+    // face of the fall (a ninth lower, a step down at the edge of every
+    // fall)
+    if (level > 0 && g.get(bx, j - 1, bz) == WATER &&
+        g.level[Grid::index(bx, j - 1, bz)] == WaterFlow::FALLING)
+        return 8.0f / 9.0f;
     return static_cast<float>(8 - level) / 9.0f;
 }
 
@@ -4684,25 +4691,34 @@ bool swayFree(const Grid &g, int gx, int gz, int layer, bool onLine)
 }
 
 // How far the open surface at the grid point (gx, gz) of layer j bends
-// down, in blocks, where the water pours over an edge: a cell whose water
-// falls on below it slopes down to its open side, so the surface curves
-// into the fall instead of meeting it at a right angle; the water just
-// behind it dips a little too. Every face with a corner there bends it the
-// same, so they stay joined.
+// down, in blocks, where the water pours over an edge: the stream runs
+// level up to the edge of a cell whose water falls on below it, and its
+// outer edge, where no water feeds it from behind, rounds over into the
+// face of the fall, which runs up to the surface. (Bent down half a block
+// at both sides, the cell stood as a flat lid on top of the falling
+// column, a step below the stream.) Every face with a corner there bends
+// it the same, so they stay joined.
 float lipDrop(const Grid &g, int gx, int gz, int j)
 {
-    bool pours = false, open = false;
+    bool pours = false, open = false, fed = false;
     for (int dx = -1; dx <= 0; ++dx)
         for (int dz = -1; dz <= 0; ++dz)
         {
             const int cx = gx + dx, cz = gz + dz;
-            if (g.get(cx, j, cz) == WATER && g.get(cx, j - 1, cz) == WATER &&
+            if (g.get(cx, j, cz) != WATER)
+            {
+                open = open || g.get(cx, j, cz) == AIR;
+                continue;
+            }
+            if (g.get(cx, j - 1, cz) == WATER &&
                 g.level[Grid::index(cx, j - 1, cz)] == WaterFlow::FALLING)
                 pours = true;
-            if (g.get(cx, j, cz) == AIR)
-                open = true;
+            else
+                fed = true;
         }
-    return pours ? (open ? 0.55f : 0.15f) : 0.0f;
+    if (!pours)
+        return 0.0f;
+    return open && !fed ? 0.35f : 0.08f;
 }
 
 // Which way the water pours over the edge at the grid point (gx, gz) of

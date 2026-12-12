@@ -667,9 +667,13 @@ void main()
         // (and strong) made big light and dark blotches that twisted the
         // column like glass
         // (only on the falls: the ponds' level tops skip its noise)
+        // (across the fall: the block axis it runs along, the same over
+        // the whole face; turned with the normal, which turns over the
+        // bend at the top, the world position along it swept through many
+        // streaks a pixel and the bend was speckled white)
+        vec3 across = abs(faceN.x) > abs(faceN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
         vec3 fallRipple = vec3(0.0);
         if (fall > 0.001) {
-            vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
             vec2 s = rippleSlope(vec2(dot(P, across) * 2.4, P.y * 0.18 + uTime * 1.6), uTime * 0.4);
             fallRipple = across * s.x * 1.1;
         }
@@ -1122,7 +1126,7 @@ const char *const kWaterFragmentTail = R"GLSL(
     float cascadeFoam = 0.0;
     if (uIsland != 0) {
         if (fall > 0.08) {
-            vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
+            vec3 across = abs(faceN.x) > abs(faceN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
             float uFall = dot(P, across);
             float streak1 = noise(vec2(uFall * 3.2, P.y * 0.08 + uTime * 1.4));
             float streak2 = noise(vec2(uFall * 7.0 + 5.1, P.y * 0.16 + uTime * 2.1));
