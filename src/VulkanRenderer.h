@@ -174,6 +174,19 @@ class VulkanRenderer
     {
         return m_depthFormat;
     }
+    // Step 10h: whether a format (the depth buffer's, by default) has a
+    // stencil beside the depth. Every pipeline drawn in the window names
+    // depthFormat() as its stencil's format too when it has
+    // (VulkanResources::makePipeline does).
+    static bool hasStencil(VkFormat format)
+    {
+        return format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT ||
+               format == VK_FORMAT_D16_UNORM_S8_UINT || format == VK_FORMAT_S8_UINT;
+    }
+    bool hasStencil() const
+    {
+        return hasStencil(m_depthFormat);
+    }
     // The swapchain's size (0 x 0 before it is made): what the next frame
     // is drawn at, for an overlay's own pictures (step 8a, VulkanSea).
     VkExtent2D extent() const
@@ -241,7 +254,11 @@ class VulkanRenderer
     // `skipped` is set when the window has no size (minimised).
     bool makeSwapchain(bool &skipped, std::string &error);
     void dropSwapchain(VkSwapchainKHR keep = VK_NULL_HANDLE);
-    bool makeDepth(std::string &error); // after the swapchain, its size
+    bool makeDepth(std::string &error);     // after the swapchain, its size
+    VkImageAspectFlags depthAspects() const // the depth's, and the stencil's (step 10h)
+    {
+        return VK_IMAGE_ASPECT_DEPTH_BIT | (hasStencil() ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+    }
     void record(uint32_t image, const float rgba[4], int extraClears,
                 const std::vector<Overlay *> &overlays, bool capture);
     void readCapture();             // after the capturing frame's fence

@@ -35,6 +35,7 @@
 #include "EditKeys.h"
 #include "PixelArt.h"
 #include "TrackInsert.h"
+#include "ClassicFrame.h"
 #include "ControlPointShape.h"
 #include "EditOverlay.h"
 #include "Utilities/Platform.H"
@@ -1505,7 +1506,6 @@ void TrainView::drawFrame()
         m_ocean.releaseResources();
         lighting.invalidate();
         effects.invalidate();
-        m_loadingTexture = 0;
         PixelArt::forgetUploads(); // which of the old names were solid
         m_guiRenderer.forget();
         perfGpu.forget();
@@ -1647,7 +1647,7 @@ void TrainView::drawFrame()
 
     {
         PerfScope scene(PerfStage::Scene);
-        if (tw->settings.camera == CameraView::Fly)
+        if (ClassicFrame::horizonWanted(advanced, tw->settings.camera == CameraView::Fly))
             drawFlyHorizon();
 
         // the island is lit like everything else: its cliffs need the shading
@@ -1664,8 +1664,10 @@ void TrainView::drawFrame()
     }
 
     // this time drawing is for shadows (except for top view). They are
-    // flattened onto y = 0, which is only right on the level editor island.
-    if (tw->settings.shadows && tw->settings.camera != CameraView::Top && !sceneryOn())
+    // flattened onto y = 0, which is only right on the level editor island
+    // (ClassicFrame.h: Vulkan draws them by the same rule).
+    if (ClassicFrame::shadowsWanted(advanced, tw->settings.shadows,
+                                    tw->settings.camera == CameraView::Top, sceneryOn()))
     {
         PerfScope shadows(PerfStage::Shadows);
         setupShadows();
@@ -1706,20 +1708,20 @@ Pnt3f TrainView::trainPosition() const
 void TrainView::drawFlyHorizon()
 //========================================================================
 {
-    const float extent = 1500.0f;
+    // (its size, colour and corners shared with Vulkan: ClassicFrame.h)
+    float corners[4][3];
+    ClassicFrame::horizonCorners(corners);
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_LIGHTING);
     glDisable(GL_STENCIL_TEST); // keep shadows on the checkered floor only
     // Drawn first without writing depth, so the floor and everything else simply
     // paint over it; a depth-tested plane this large would z-fight the floor.
     glDepthMask(GL_FALSE);
-    glColor3f(.22f, .32f, .2f);
+    glColor3fv(ClassicFrame::kHorizonColour);
     glBegin(GL_QUADS);
     glNormal3f(0, 1, 0);
-    glVertex3f(-extent, 0, -extent);
-    glVertex3f(-extent, 0, extent);
-    glVertex3f(extent, 0, extent);
-    glVertex3f(extent, 0, -extent);
+    for (const float (&corner)[3] : corners)
+        glVertex3fv(corner);
     glEnd();
     glPopAttrib();
 }

@@ -126,11 +126,15 @@ void barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImag
 
 // Step 5: the depth buffer's format. Every card must offer D16 and one of
 // X8_D24 or D32_SFLOAT for depth; 32-bit float first, as precise as
-// OpenGL's 24-bit depth buffer or more.
+// OpenGL's 24-bit depth buffer or more. Step 10h: with a stencil beside it
+// first (8 bits, as OpenGL's window has with GLFW's default
+// GLFW_STENCIL_BITS), for Lighting off's planar shadows; every card offers
+// D32_SFLOAT_S8_UINT or D24_UNORM_S8_UINT. Without one, they are left out.
 VkFormat chooseDepthFormat(VkPhysicalDevice gpu)
 {
     for (VkFormat format :
-         {VK_FORMAT_D32_SFLOAT, VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM})
+         {VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT,
+          VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM})
     {
         VkFormatProperties properties{};
         vkGetPhysicalDeviceFormatProperties(gpu, format, &properties);
@@ -633,7 +637,7 @@ bool VulkanRenderer::makeDepth(std::string &error)
         view.image = m_depth;
         view.viewType = VK_IMAGE_VIEW_TYPE_2D;
         view.format = m_depthFormat;
-        view.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        view.subresourceRange = {depthAspects(), 0, 1, 0, 1};
         result = vkCreateImageView(m_device, &view, nullptr, &m_depthView);
     }
     if (result != VK_SUCCESS)
@@ -764,23 +768,31 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     // with the colour. Its old contents do not matter either (UNDEFINED);
     // the barrier waits for the last frame's depth tests and writes
     // (write after write), so this frame's clear does not overtake them.
+    // Step 10h: the stencil in the same image, cleared to 0 with it
+    // (glClear's GL_STENCIL_BUFFER_BIT), the same barrier for both.
+    const bool stencil = hasStencil();
+    const VkImageLayout depthLayout = stencil ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                                              : VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
     barrier(
-        commands, m_depth, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        commands, m_depth, VK_IMAGE_LAYOUT_UNDEFINED, depthLayout,
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-        VK_IMAGE_ASPECT_DEPTH_BIT);
+        depthAspects());
     VkRenderingAttachmentInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     depth.imageView = m_depthView;
-    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.imageLayout = depthLayout;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // not needed after the frame
     depth.clearValue.depthStencil.depth = 1.0f;
+    depth.clearValue.depthStencil.stencil = 0;
     VkRenderingInfo scene = rendering;
     scene.pDepthAttachment = &depth;
+    if (stencil)
+        scene.pStencilAttachment = &depth; // (the same image and view, its other half)
     vkCmdBeginRendering(commands, &scene);
     // Steps 4 and 5: the terrain and the interface, drawn in this order
     // over the sky in the same rendering.

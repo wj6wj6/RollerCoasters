@@ -311,7 +311,6 @@ class TrainView final : public Viewport
     std::vector<TrainModel::Part> m_vulkanTrain;
     std::vector<TrainModel::Part> m_vulkanPoints; // the control points (step 10g)
     static void redrawSoon(void *view);
-    unsigned int m_loadingTexture = 0;     // the dirt behind the loading screen
     ui::Gui m_gui;                         // the block-game style interface (Ui/Gui.h)
     std::vector<ui::Vertex> m_editOverlay; // the editing aids, under it (layOutEditOverlay)
     ui::GuiRenderer m_guiRenderer;         // ... and its atlas in this GL context

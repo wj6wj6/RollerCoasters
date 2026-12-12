@@ -98,6 +98,7 @@ add_library(RollerCoastersCore STATIC
     src/BlockMesh.h src/BlockMesh.cpp
     src/CallBacks.H src/CallBacks.cpp
     src/ChaseRig.h src/ChaseRig.cpp
+    src/ClassicFrame.h
     src/ControlPoint.H src/ControlPoint.cpp
     src/ControlPointShape.h src/ControlPointShape.cpp
     src/EditKeys.h src/EditKeys.cpp

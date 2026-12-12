@@ -267,6 +267,28 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     depth.depthTestEnable = setup.depthTest ? VK_TRUE : VK_FALSE;
     depth.depthWriteEnable = setup.depthTest && setup.depthWrite ? VK_TRUE : VK_FALSE;
     depth.depthCompareOp = setup.depthCompare;
+    // Step 10h: the stencil, its first bit only (glStencilMask(0x1))
+    const bool stencil = VulkanRenderer::hasStencil(setup.depthFormat);
+    if (stencil && setup.stencil != PipelineSetup::Stencil::Off)
+    {
+        VkStencilOpState op{};
+        op.compareMask = op.writeMask = 1u;
+        if (setup.stencil == PipelineSetup::Stencil::Shadow)
+        {
+            op.compareOp = VK_COMPARE_OP_EQUAL;
+            op.reference = 1u;
+            op.failOp = VK_STENCIL_OP_KEEP;
+            op.passOp = op.depthFailOp = VK_STENCIL_OP_ZERO;
+        }
+        else
+        {
+            op.compareOp = VK_COMPARE_OP_ALWAYS;
+            op.reference = setup.stencil == PipelineSetup::Stencil::Floor ? 1u : 0u;
+            op.failOp = op.passOp = op.depthFailOp = VK_STENCIL_OP_REPLACE;
+        }
+        depth.stencilTestEnable = VK_TRUE;
+        depth.front = depth.back = op;
+    }
 
     // Opaque: no blending (holes are thrown away in the shaders); or, added
     // to what is there (glBlendFunc(GL_ONE, GL_ONE): light that glows).
@@ -320,6 +342,8 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     rendering.colorAttachmentCount = pictures;
     rendering.pColorAttachmentFormats = formats;
     rendering.depthAttachmentFormat = setup.depthFormat;
+    // (the window's depth buffer has its stencil in the same image: step 10h)
+    rendering.stencilAttachmentFormat = stencil ? setup.depthFormat : VK_FORMAT_UNDEFINED;
 
     VkGraphicsPipelineCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;

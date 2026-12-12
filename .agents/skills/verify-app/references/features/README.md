@@ -9,7 +9,7 @@
 | `TransformGizmo.*`、`EditKeys.*`、`TrackInsert.*`、`TrackHistory.*`、`ControlPoint.*`、`ControlPointShape.*`、`EditOverlay.*`、`TrainView.cpp` 的編輯 | [editing.md](editing.md) |
 | `Track.*`、`Folders.*`、`Utf8File.H`、`GameMenu.cpp` 的 Load Track／Save Track、`CallBacks.cpp` 的 `loadTrack`／`saveTrack` | [track-files.md](track-files.md) |
 | `TrainModel.*`、`TrackRenderer.*`、`TrackSampling.*` | [train-and-rails.md](train-and-rails.md) |
-| `AdvancedLighting.*`、`SunLight.*`、`PostEffects.*`、`SeaGlsl.*`、`SeaPlan.*`、`WaterSurface.*`、`WaterWaves.*`（海面波浪模式）、`TrainViewEffects.cpp`、`UnderwaterOptics.h`、`SkyHorizon.h`、`Headlight.h`（列車頭燈）、`MatrixMath.h`、`Materials.*`、`MaterialOptics.h`、`MaterialLighting.h`（特殊材質） | [lighting-and-weather.md](lighting-and-weather.md) |
+| `AdvancedLighting.*`、`SunLight.*`、`PostEffects.*`、`SeaGlsl.*`、`SeaPlan.*`、`WaterSurface.*`、`WaterWaves.*`（海面波浪模式）、`TrainViewEffects.cpp`、`UnderwaterOptics.h`、`SkyHorizon.h`、`Headlight.h`（列車頭燈）、`MatrixMath.h`、`Materials.*`、`MaterialOptics.h`、`MaterialLighting.h`（特殊材質）、`ClassicFrame.h`（Lighting 關的平面陰影與 Fly 地平線） | [lighting-and-weather.md](lighting-and-weather.md) |
 | `LandWorld.*`、`BlockMesh.*`、`LandTextures.*`、`PixelArt.*`、`WaterFlow.*`、`LandWaterMotion.h`、`Mobs.*`、`WorldShape.*`、`Frustum.*`、`CellQueue.h` | [island.md](island.md) |
 | `WorldSave.h`、`worldReady()`／載入畫面、`Ui/*`（自繪介面元件：載入畫面、Esc 選單、快捷欄） | [startup-and-panel.md](startup-and-panel.md) |
 | `OceanWorld.*`、`SeaCreatures.*`（材質包的魚與海龜另看 [texture-packs.md](texture-packs.md)） | [underwater.md](underwater.md) |
