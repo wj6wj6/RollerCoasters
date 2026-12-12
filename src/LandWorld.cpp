@@ -1826,7 +1826,20 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
                 bz += bz < laneZ ? 1 : -1;
         }
     };
+    // the windmill (built later) turns its sails in front of its tower, in
+    // block row millZ + 3, their tips about 4.6 blocks from the hub: a
+    // house's eaves there cut through them, so a house that would reach
+    // into them moves along the row, away from the mill
+    const int millX = vx(-22), millZ = vz(-20);
     auto house = [&](int x0, int z0, int w, int d, bool doorOnX) {
+        // (the eaves overhang the walls by a block)
+        if (z0 - 1 <= millZ + 4 && millZ + 2 <= z0 + d + 1)
+        {
+            if (x0 + w / 2 >= millX)
+                x0 = x0 > millX + 7 ? x0 : millX + 7;
+            else
+                x0 = x0 < millX - 7 - w ? x0 : millX - 7 - w;
+        }
         if (!roomForBuilding(clear, x0 - 2, x0 + w + 2, floor - 1, floor + 9, z0 - 2, z0 + d + 2))
             return;
         buildHouse(g, x0, z0, x0 + w, z0 + d, floor, doorOnX);
@@ -1851,14 +1864,14 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
     // bell; on the free plot of the green nearest its middle, clear of the
     // train
     // the field, the well and the windmill come later: the church keeps off
-    // them, and off the houses already built
-    const int fieldX = vx(-25), fieldZ = vz(-27), millX = vx(-22), millZ = vz(-20);
+    // them (and the windmill's sails), and off the houses already built
+    const int fieldX = vx(-25), fieldZ = vz(-27);
     auto overlaps = [](int a0, int a1, int b0, int b1) { return a0 <= b1 && b0 <= a1; };
     auto plotFree = [&](int x0, int x1, int z0, int z1) {
         if ((overlaps(x0, x1, fieldX - 2, fieldX + 10) &&
              overlaps(z0, z1, fieldZ - 2, fieldZ + 9)) ||
             (overlaps(x0, x1, laneX - 2, laneX + 2) && overlaps(z0, z1, laneZ - 2, laneZ + 2)) ||
-            (overlaps(x0, x1, millX - 3, millX + 3) && overlaps(z0, z1, millZ - 3, millZ + 8)))
+            (overlaps(x0, x1, millX - 6, millX + 6) && overlaps(z0, z1, millZ - 3, millZ + 8)))
             return false;
         for (int bx = x0; bx <= x1; ++bx)
             for (int bz = z0; bz <= z1; ++bz)
@@ -3675,9 +3688,10 @@ void plantTrees(Grid &g, const Clearance &clear, const Extras &extras)
             {
                 if (!clear.roomForTree(bx, top, bz))
                     continue;
-                // nothing tall where the windmill's sails turn
+                // nothing tall where the windmill's sails turn (their tips
+                // 11.4 from the hub, and a crown two blocks round its trunk)
                 const float millX = cx - millHub[0], millZ = cz - millHub[1];
-                if (millX * millX + millZ * millZ < 16.0f * 16.0f)
+                if (millX * millX + millZ * millZ < 20.0f * 20.0f)
                     continue;
                 const float gx = cx - extras.grove[0], gz = cz - extras.grove[2];
                 const bool grove =
