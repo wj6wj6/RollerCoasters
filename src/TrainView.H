@@ -255,6 +255,8 @@ class TrainView final : public Viewport
     // the island's see-through water, positions only, for the sea's shader;
     // while landWaterLater is set drawStuff() leaves it out
     void drawLandWater();
+    // Is any of that water in view (the current OpenGL matrices)?
+    bool landWaterInView() const;
     bool landWaterLater = false;
 
     // seconds since the program started: drives everything that moves by

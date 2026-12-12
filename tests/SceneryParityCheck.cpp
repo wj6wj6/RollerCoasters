@@ -287,6 +287,29 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
             shots[shot] = readBack();
         }
         skyLight(false);
+        if (ok)
+        {
+            // LandWorld::waterInView: the post effects copy the picture for
+            // the water on land only when some is in view. Looking down on
+            // the island its streams and falls are; looking up at the sky
+            // from above it none is.
+            float projection[16], view[16];
+            perspective(60.0f, 1.6f, 0.5f, 2000.0f, projection);
+            const float north[3] = {0.0f, 0.0f, -1.0f};
+            const float above[3] = {0.0f, 400.0f, 0.0f}, ground[3] = {0.0f, 0.0f, 0.0f};
+            const float sky[3] = {0.0f, 800.0f, 0.0f};
+            glMatrixMode(GL_PROJECTION);
+            glLoadMatrixf(projection);
+            glMatrixMode(GL_MODELVIEW);
+            lookAt(above, ground, north, view);
+            glLoadMatrixf(view);
+            const bool seenFromAbove = world.waterInView(false);
+            lookAt(above, sky, north, view);
+            glLoadMatrixf(view);
+            const bool seenLookingUp = world.waterInView(false);
+            expect(seenFromAbove && !seenLookingUp,
+                   "the water on land is in view looking down on the island, not looking up");
+        }
         TrainModel::setTexturePack(nullptr);
         glError = glGetError();
         rails.releaseResources();

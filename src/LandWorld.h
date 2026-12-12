@@ -108,6 +108,10 @@ class LandWorld
     // The same water's faces only (no textures, colour or blending), for a
     // caller that draws them with its own shader: the sea's (PostEffects).
     void drawWaterSurface(bool flat);
+    // Would drawWaterSurface() draw anything for the current OpenGL
+    // matrices: is some pond, stream or fall's box in view? The post
+    // effects copy the whole picture for that water only when it is.
+    bool waterInView(bool flat) const;
     // The see-through glass only, as drawWater() draws it, for when the
     // water is drawn with drawWaterSurface().
     void drawGlass(bool flat);

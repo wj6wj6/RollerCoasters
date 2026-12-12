@@ -468,6 +468,9 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
                 longest = (std::max)(longest, range.count);
             }
         }
+        // (a chunk with water has its vertices: the box is always found)
+        BlockMesh::bounds(packed.water.memory, BlockMesh::kWaterMotion, chunk.waterLo,
+                          chunk.waterHi);
         m_hasWater = m_hasWater || !chunk.water.empty();
         m_hasGlass = m_hasGlass || !chunk.glass.empty();
         if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty() ||
@@ -813,6 +816,17 @@ void VulkanTerrain::pushMaterial(VkCommandBuffer commands, float material, float
     pushed = material;
 }
 
+bool VulkanTerrain::hasLandWater(const float glClip[16]) const
+{
+    if (m_vertexBuffer == VK_NULL_HANDLE || !m_hasWater)
+        return false;
+    const Frustum view(glClip);
+    for (const Chunk &chunk : m_chunks)
+        if (!chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
+            return true;
+    return false;
+}
+
 // The water's faces of the chunks `glClip` sees (LandWorld::
 // drawWaterSurface), in BlockMesh::Arena::draw's order as drawChunks has
 // it. The sea's pipeline and set are bound: only the vertices here, the
@@ -824,7 +838,7 @@ int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[
     const Frustum view(glClip);
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
-        if (!chunk.water.empty() && view.sees(chunk.lo, chunk.hi))
+        if (!chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
             for (const Range &range : chunk.water)
                 m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {

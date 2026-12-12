@@ -149,10 +149,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // The blocks and plants into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // The water on land, with the sea's pipeline bound (step 8e).
-    bool hasLandWater() const override
-    {
-        return m_hasWater;
-    }
+    // (only when some chunk's water box is in view)
+    bool hasLandWater(const float glClip[16]) const override;
     int recordLandWater(VkCommandBuffer commands, const float glClip[16]) override;
     // The glass (and the water) blended over the picture (step 9c).
     int recordSeeThrough(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass,
@@ -270,6 +268,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     struct Chunk
     {
         float lo[3], hi[3];
+        // the water's own box (BlockMesh::bounds), when it has water
+        float waterLo[3] = {}, waterHi[3] = {};
         std::vector<Range> solid, plant, water, glass;
     };
     struct Draw

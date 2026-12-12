@@ -78,6 +78,12 @@ class SceneCallbacks
     virtual void drawSurfaceWater()
     {
     }
+    // Would drawSurfaceWater() draw anything with the current matrices? When
+    // not, drawSurfaceWater skips the copy of the whole picture it needs.
+    virtual bool surfaceWaterInView()
+    {
+        return true;
+    }
     bool waterLater = false;
     // While the mirrored picture for the water is drawn: the water's height.
     // That pass clips away everything below it (LightingFrame::clipBelowY),

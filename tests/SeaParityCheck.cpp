@@ -498,7 +498,11 @@ struct VulkanRun
     // the specks and bubbles drawn
     int underwaterPasses = 0, particles = 0;
     int seaQuads = 0;
-    int landWaterDraws = 0;   // step 8e: the pond's shot's (camera 3)
+    int landWaterDraws = 0; // step 8e: the pond's shot's (camera 3)
+    // every shot's draws of that water, and whether the picture was copied
+    // for it (only when some is in view)
+    int landWaterIn[kShots] = {};
+    bool landWaterCopied[kShots] = {};
     std::string uniformError; // VulkanSea::uniformError()
     std::string wavesError;   // VulkanWaves::error()
     int steps = 0;            // the wave equation's steps
@@ -660,6 +664,8 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.seaQuadsIn[shot] = sea.seaQuads();
                 if (s.camera == 3) // the pond's shot
                     run.landWaterDraws = sea.landWaterDraws();
+                run.landWaterIn[shot] = sea.landWaterDraws();
+                run.landWaterCopied[shot] = sea.landWaterCopied();
                 if (s.camera == 2)
                 {
                     run.underwaterPasses = sea.underwaterPasses();
@@ -1223,6 +1229,18 @@ int main(int argc, char **argv)
         expect(run.sceneDraws > 0 && run.seaQuads > 0, "the scene and the sea were drawn");
         std::printf("the water on land: %d draws\n", run.landWaterDraws);
         expect(run.landWaterDraws > 0, "the pond was drawn as the sea is");
+        int copies = 0, skipped = 0;
+        bool copiedWhenDrawn = true;
+        for (int shot = 0; shot < kShots; ++shot)
+        {
+            copiedWhenDrawn =
+                copiedWhenDrawn && run.landWaterCopied[shot] == (run.landWaterIn[shot] > 0);
+            (run.landWaterCopied[shot] ? copies : skipped) += 1;
+        }
+        std::printf("the picture copied for the water on land in %d shots, not in %d\n", copies,
+                    skipped);
+        expect(copiedWhenDrawn && copies > 0 && skipped > 0,
+               "the picture is copied for the water on land only when some is in view");
         if (!run.lifeError.empty())
             std::printf("sea life: %s\n", run.lifeError.c_str());
         expect(run.boxes > 1000 && run.lifeError.empty(),

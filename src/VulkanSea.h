@@ -141,9 +141,10 @@ class VulkanSea : public VulkanRenderer::Overlay
         virtual int recordScene(VkCommandBuffer commands, int frame, const ScenePass &pass) = 0;
         // Step 8e: water on land (ponds, streams, falls) to draw as the sea
         // is, after it. The sea copies the scene again only when a drawer
-        // has some.
-        virtual bool hasLandWater() const
+        // has some that `glClip` (OpenGL's, for Frustum) sees.
+        virtual bool hasLandWater(const float glClip[16]) const
         {
+            (void)glClip;
             return false;
         }
         // Inside the rendering into the scene's picture, the sea's land
@@ -285,6 +286,11 @@ class VulkanSea : public VulkanRenderer::Overlay
     int landWaterDraws() const
     {
         return m_landWaterDraws;
+    }
+    // the picture was copied for that water: only when some was in view
+    bool landWaterCopied() const
+    {
+        return m_landWaterCopied;
     }
     // The camera is below the water (no reflection drawn; the specks, the
     // light shafts and the fog drawn instead: step 8d).
@@ -583,6 +589,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     int m_sceneDraws = 0;
     int m_seaQuads = 0;
     int m_landWaterDraws = 0;
+    bool m_landWaterCopied = false;
     // the water on land: the sea's shaders, the blocks' vertices (step 8e)
     VkPipeline m_landWater = VK_NULL_HANDLE;
     int m_particlesDrawn = 0;
