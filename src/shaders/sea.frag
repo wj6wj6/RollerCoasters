@@ -747,16 +747,31 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
 }
 
 // How far the night sky is out, from the sun's height: the moon's square
-// and glow come in as the sun's square sinks (when its light takes over);
-// the stars and the aurora only once the twilight has faded, about 18:30 to
-// 19:20 (they showed in the pink sky round the setting sun).
+// and glow come in through the twilight, as the sun's square sinks and the
+// sky darkens, about 18:15 to 19:15 (the end is SunLight's kTwilightEnd,
+// -0.27: change the two together); the stars and the aurora only once the
+// twilight has faded, about 18:45 to 19:40 (they showed in the pink sky
+// round the setting sun).
 float skyMoonUp(vec3 sunDir)
 {
-    return 1.0 - smoothstep(-0.16, -0.035, sunDir.y);
+    return 1.0 - smoothstep(-0.27, -0.06, sunDir.y);
 }
 float skyStarsOut(vec3 sunDir)
 {
-    return 1.0 - smoothstep(-0.30, -0.10, sunDir.y);
+    return 1.0 - smoothstep(-0.36, -0.16, sunDir.y);
+}
+
+// How lively the aurora is, 0 to 1, by the clock (seconds from the start):
+// most of the time there is none; now and then it comes out for one to six
+// minutes and fades again, about a quarter of the time in all, and never
+// more than about a quarter of an hour apart. The first comes about six
+// minutes after the start (it was in every clear night's sky, and outshone
+// the village's lamps; with slower noise none came for the first ten
+// minutes, then a quarter of an hour of it).
+float skyAuroraActivity(float time)
+{
+    float a = skyNoise(vec2(time / 150.0, 4.7)) * 0.7 + skyNoise(vec2(time / 75.0, 9.1)) * 0.3;
+    return smoothstep(0.5, 0.75, a);
 }
 
 // Aurora curtains in clear night skies: one or two folded sheets of light
@@ -764,7 +779,8 @@ float skyStarsOut(vec3 sunDir)
 // sharp lower edge, fading through teal into violet tips. Each view ray
 // meets a sheet once: its rays depend only on where along the sheet that
 // is, so they hang straight down the sky, and it brightens where the sheet
-// is seen edge on, at its folds. A high moon washes it out. Drawn behind the
+// is seen edge on, at its folds. A high moon washes it out, and it comes
+// and goes (skyAuroraActivity()). Drawn behind the
 // clouds and shared by skyDomeColor(), so water and puddles mirror it.
 float skyAuroraSheet(vec3 dir, float y, float h, float dist, float seed, float time, out float v)
 {
@@ -807,9 +823,13 @@ float skyAuroraSheet(vec3 dir, float y, float h, float dist, float seed, float t
 vec3 skyAurora(vec3 dir, vec3 moonDir, float time, float clearNight)
 {
     float y = dir.y;
-    // (only once the sky is really dark)
+    // (only once the sky is really dark; the clock's noise only then, as
+    // skyDomeColor() asks for it by day too)
     clearNight = smoothstep(0.55, 0.92, clearNight);
     if (y <= 0.02 || clearNight <= 0.005)
+        return vec3(0.0);
+    clearNight *= skyAuroraActivity(time);
+    if (clearNight <= 0.005)
         return vec3(0.0);
     float h = max(length(dir.xz), 1e-3);
     vec3 accum = vec3(0.0);
@@ -824,7 +844,8 @@ vec3 skyAurora(vec3 dir, vec3 moonDir, float time, float clearNight)
     }
     // a bright moon high in the sky drowns the fainter light
     float moonUp = smoothstep(0.1, 0.8, moonDir.y);
-    return accum * (0.16 * clearNight * mix(1.0, 0.55, moonUp));
+    // (0.1: at 0.16 its green outshone the lamps on the pier)
+    return accum * (0.1 * clearNight * mix(1.0, 0.55, moonUp));
 }
 
 // Complete sky colour along reflection ray dir (gradient, golden-hour band,
