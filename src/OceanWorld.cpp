@@ -749,10 +749,12 @@ void buildTerrain(Grid &g)
                 if (islet)
                 {
                     // mostly sand: all of it near and above the sea, with
-                    // grass on the higher tops; rock only deep under water,
-                    // so no dark stone shows at or above the waterline
+                    // grass on the higher tops (all of them: one top in
+                    // seven left as sand speckled the grass); rock only
+                    // deep under water, so no dark stone shows at or above
+                    // the waterline
                     b = (j >= -3) ? SAND : CAVE_ROCK;
-                    if (j == top && top >= 2 && hash(bx, bz, 17u) % 7u != 0)
+                    if (j == top && top >= 2)
                         b = GRASS;
                 }
                 else if (j == top)
