@@ -218,7 +218,11 @@ std::vector<std::string> PerfOverlay::leftLines(const PerfStats::Summary &s, con
     std::vector<std::string> out;
     out.push_back(info.version);
     char buf[160];
-    std::snprintf(buf, sizeof buf, "%.0f fps (T: %s)", s.fps, info.vsync ? "vsync" : "no vsync");
+    const char *sync = info.vsync ? "vsync" : "no vsync";
+    if (info.maxFps > 0)
+        std::snprintf(buf, sizeof buf, "%.0f fps (T: %d max, %s)", s.fps, info.maxFps, sync);
+    else
+        std::snprintf(buf, sizeof buf, "%.0f fps (T: %s)", s.fps, sync);
     out.push_back(buf);
     if (s.frames > 0)
     {

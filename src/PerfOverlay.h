@@ -37,6 +37,7 @@ struct PerfInfo
     std::string glVersion;
     std::vector<std::string> lines; // more lines for the left column (sceneLines())
     bool vsync = true;
+    int maxFps = 0;        // Max FPS (FramePacer), 0 for none
     bool gpuTimer = false; // the graphics card's times are measured
     std::string memory;    // PerfStats::memoryLine(), or ""
 };

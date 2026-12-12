@@ -220,6 +220,11 @@ int main()
     expect(left.size() > 5 && left[1].find("fps") != std::string::npos &&
                left[2].find("Frame cost") == 0,
            "the left column starts with the frame rate and the frame cost");
+    info.maxFps = 60;
+    expect(PerfOverlay::leftLines(perf.summary(300 / 60.0, 1.0), info, 640, 480)[1].find(
+               "(T: 60 max, vsync)") != std::string::npos,
+           "the frame rate line says the cap (Max FPS)");
+    info.maxFps = 0;
 
     // the program's memory: read on this system, and shown on the F3 screen
     const PerfStats::Memory memory = PerfStats::memory();

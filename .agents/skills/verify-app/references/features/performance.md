@@ -7,6 +7,7 @@
   - 右上：每個階段（Update、Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap / wait）與每種景物（Land、Ocean、Track、Supports、Train、Water & glass，跨所有 pass 加總）的 CPU 與 GPU 毫秒，右邊比例條是佔一幀成本的比例。
   - 左下：最近幀的成本長條圖，白線是 60 與 30 FPS。
 - 開著時至少每 0.25 秒重畫一次，數字才會更新；關閉時不計時（零成本）。
+- 幀率上限：`Lighting` 的 `Max FPS`（30、60、90、120、144、`Display`，預設 60，立刻生效並存在 `data/options.txt` 的 `maxFps`）。`Run` 或 `Light+` 開著時，畫面不再跟著螢幕更新率一直畫，幀與幀至少隔一個週期；選 `Display` 回到改前（每次螢幕更新都畫）。F3 第二行顯示 `(T: 60 max, vsync)`。自動模式（`smoke`、截圖、`--benchmark`）不設上限。
 - `RollerCoasters.exe --benchmark <report.txt>`：列車行駛、不等 vsync，先畫 30 幀暖機，再量 300 幀（`--frames` 可改，最多 600），把報告寫到檔案並印出；可配合所有場景參數（`--camera`、`--light`、`--water`、`--size`…）。
 
 ## 怎麼到達
@@ -21,6 +22,7 @@
 
 ## 容易騙過檢查的假象
 
+- 上限比螢幕更新率低時，實際 fps 也受 vsync 影響：144 Hz 螢幕選 60 時，幀間隔在 2 與 3 次更新之間交替（平均 60），想要最平順就選螢幕的更新率或它的約數；60 Hz 螢幕選 120 或 144 等於 `Display`。
 - F3 的 fps 是「實際畫了幾幀」，不是最快能跑幾幀：列車靜止又沒開 Light+ 時，畫面只有重畫提示時才畫，fps 很低是正常的。要看能力看 `Frame cost` 與 `could run`。
 - `Swap / wait` 包含等 vsync 的時間，不算成本；`--benchmark` 關掉 vsync。
 - GPU 時間要 OpenGL 3.3 的 timestamp query；沒有時 GPU 欄顯示 `-`，`Frame cost` 只剩 CPU。GPU 時間晚三幀才回來。
@@ -30,6 +32,7 @@
 
 ## 手動檢查
 
+- 幀率上限：`Light+` 開著、列車停著，F3 的 fps 在 `Max FPS: 60` 時約 60（不是螢幕的 120／144）；依序改成 30、90、120、144，fps 跟著變（不超過螢幕更新率），`Display` 時回到螢幕更新率；工作管理員的 GPU 使用率在 60 時比 `Display` 低。關掉程式再開，`Max FPS` 仍是上次選的值。`Run` 開著時列車速度不受上限影響（30 時一樣快，只是比較不平順）。滑鼠拖曳視角時仍不超過上限。記錄螢幕更新率、各上限的 F3 fps 與 GPU 使用率。
 - 進入世界按 F3：左上、右上、左下三塊出現，不擋住快捷欄；再按 F3 消失，左上角按鍵提示回來；F1 隱藏全部。
 - 開 Light+、列車行駛：fps 接近 30 或更高，右上 Shadow maps、Scene、Post effects 有 CPU 與 GPU 數字；關 Light+：Shadow maps、Reflection、Post effects 變 0。
 - 拖曳視角時圖表長條變密；全螢幕（F11）後 `Window` 跟著變，成本變大。
