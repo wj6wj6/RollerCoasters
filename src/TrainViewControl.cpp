@@ -269,9 +269,13 @@ void TrainView::benchmarkFrame()
     about.push_back("graphics card: " + glRenderer +
                     (tw->vulkan ? std::string() : " / OpenGL " + glVersionText) +
                     (perfGpuOn ? "" : " (no timestamp queries: processor times only)"));
-    char size[96];
-    std::snprintf(size, sizeof size, "window %dx%d, vsync off, the world built in %.1f s", w(), h(),
-                  worldSeconds);
+    char size[128];
+    // (with Vulkan the present mode too: MAILBOX may still wait for the
+    // screen, step 10k)
+    const std::string presented =
+        tw->vulkan ? " (present " + tw->vulkan->info().presentMode + ")" : std::string();
+    std::snprintf(size, sizeof size, "window %dx%d, vsync off%s, the world built in %.1f s", w(),
+                  h(), presented.c_str(), worldSeconds);
     about.push_back(size);
     const std::string memory = PerfStats::memoryLine(PerfStats::memory());
     if (!memory.empty())

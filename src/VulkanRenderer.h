@@ -322,9 +322,12 @@ class VulkanRenderer
     // How many frames may be in flight, 1 to kMaxFramesInFlight. Waits for
     // the card to finish everything first.
     void setFramesInFlight(int count);
-    // Vsync on: FIFO, a picture for each refresh of the screen. Off: MAILBOX
-    // (the newest picture at each refresh) or else IMMEDIATE (at once, tearing),
-    // when the card offers them. The swapchain is made again.
+    // Vsync on: FIFO, a picture for each refresh of the screen. Off:
+    // IMMEDIATE (at once, tearing, as OpenGL's glfwSwapInterval(0)) or else
+    // MAILBOX (the newest picture at each refresh), when the card offers
+    // them. The swapchain is made again. (Step 10k: MAILBOX came first, but
+    // on Windows it held the frames to the screen's refresh, ~6 ms a frame
+    // on the laptop, so --benchmark was not the card's speed.)
     void setVsync(bool on);
     bool vsync() const
     {

@@ -514,8 +514,9 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     // FIFO: each picture waits for the screen's refresh, as
     // glfwSwapInterval(1) does. Every Vulkan driver must offer it. Without
-    // vsync, MAILBOX (the newest finished picture at each refresh, no
-    // tearing) or else IMMEDIATE (shown at once, tearing), if offered.
+    // vsync, IMMEDIATE (shown at once, tearing: glfwSwapInterval(0)) or
+    // else MAILBOX (the newest finished picture at each refresh), if
+    // offered: MAILBOX may still wait for the refresh (see setVsync).
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
     if (!m_vsync)
     {
@@ -527,10 +528,10 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
         const auto offered = [&](VkPresentModeKHR m) {
             return std::find(modes.begin(), modes.end(), m) != modes.end();
         };
-        if (offered(VK_PRESENT_MODE_MAILBOX_KHR))
-            mode = VK_PRESENT_MODE_MAILBOX_KHR;
-        else if (offered(VK_PRESENT_MODE_IMMEDIATE_KHR))
+        if (offered(VK_PRESENT_MODE_IMMEDIATE_KHR))
             mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+        else if (offered(VK_PRESENT_MODE_MAILBOX_KHR))
+            mode = VK_PRESENT_MODE_MAILBOX_KHR;
     }
     info.presentMode = mode;
     info.clipped = VK_TRUE;
