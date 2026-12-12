@@ -2917,7 +2917,8 @@ const PlainLook &plainDolphin()
 // A squid at `time` (Reef::squid), as the game's swims: it spreads its
 // tentacles slowly, closes them hard and shoots forward, then coasts and
 // drifts a while before the next stroke. No two strokes alike: each its
-// own length (0.6 to 1.4 times the squid's own pace), its own push and
+// own length (0.34 to 1.66 times the squid's own pace, most near it: each
+// end moves up to a third of a pace either way), its own push and
 // its own spread, so the squid never keep time with one another or with
 // themselves. Its way is a wandering path in its patch (wanderAt()), not
 // a ring; it turns along it, head first, tipped further over the faster
