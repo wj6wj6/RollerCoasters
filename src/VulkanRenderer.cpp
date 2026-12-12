@@ -514,8 +514,9 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     // FIFO: each picture waits for the screen's refresh, as
     // glfwSwapInterval(1) does. Every Vulkan driver must offer it. Without
-    // vsync, MAILBOX (the newest finished picture at each refresh, no
-    // tearing) or else IMMEDIATE (shown at once, tearing), if offered.
+    // vsync, IMMEDIATE (shown at once, tearing: glfwSwapInterval(0)) or
+    // else MAILBOX (the newest finished picture at each refresh), if
+    // offered: MAILBOX may still wait for the refresh (see setVsync).
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
     if (!m_vsync)
     {
@@ -527,10 +528,10 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
         const auto offered = [&](VkPresentModeKHR m) {
             return std::find(modes.begin(), modes.end(), m) != modes.end();
         };
-        if (offered(VK_PRESENT_MODE_MAILBOX_KHR))
-            mode = VK_PRESENT_MODE_MAILBOX_KHR;
-        else if (offered(VK_PRESENT_MODE_IMMEDIATE_KHR))
+        if (offered(VK_PRESENT_MODE_IMMEDIATE_KHR))
             mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+        else if (offered(VK_PRESENT_MODE_MAILBOX_KHR))
+            mode = VK_PRESENT_MODE_MAILBOX_KHR;
     }
     info.presentMode = mode;
     info.clipped = VK_TRUE;
@@ -974,8 +975,14 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    m_frameCount frames ago), so its command buffer, semaphore and
     //    timestamps can be used again. With 2 in flight, the card may
     //    still be drawing the frame before this one: that is the point.
+    //    (F3 counts the waits as Swap / wait, as glfwSwapBuffers' with
+    //    OpenGL, not as the processor's work: step 10k)
     Clock::time_point waitStart = Clock::now();
-    VkResult result = vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds);
+    VkResult result;
+    {
+        const PerfScope wait(PerfStage::Swap);
+        result = vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds);
+    }
     m_info.fenceWaitMs = millisecondsSince(waitStart);
     if (result != VK_SUCCESS)
     {
@@ -1028,8 +1035,11 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    really let go.
     uint32_t image = 0;
     waitStart = Clock::now();
-    result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, frame.acquired,
-                                   VK_NULL_HANDLE, &image);
+    {
+        const PerfScope wait(PerfStage::Swap);
+        result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, frame.acquired,
+                                       VK_NULL_HANDLE, &image);
+    }
     m_info.acquireWaitMs = millisecondsSince(waitStart);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
@@ -1110,7 +1120,10 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     present.swapchainCount = 1;
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &image;
-    result = vkQueuePresentKHR(m_queue, &present);
+    {
+        const PerfScope waiting(PerfStage::Swap); // (the driver may wait here)
+        result = vkQueuePresentKHR(m_queue, &present);
+    }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         m_resized = true;
     else if (result != VK_SUCCESS)

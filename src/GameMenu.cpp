@@ -108,9 +108,7 @@ std::string fit(const std::string &text, int width)
 // How many points the rails are built from (PerfOverlay::trackLine()).
 std::string trackSamplesText(const TrainWindow &tw)
 {
-    const TrackRenderer &track = tw.trainView->m_trackRenderer;
-    return PerfOverlay::trackLine(track.railSampleCount(), track.uniformSampleCount(),
-                                  TrackMesh::kUniformSamplesPerSegment, tw.settings.adaptiveTrack);
+    return tw.trainView->trackSamplesLine();
 }
 
 std::string hoursText(float hours)

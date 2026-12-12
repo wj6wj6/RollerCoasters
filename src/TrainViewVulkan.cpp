@@ -124,7 +124,11 @@ void TrainView::drawVulkan(VulkanGame &game)
         }
         const TrackSplineType spline = static_cast<TrackSplineType>(tw->settings.spline);
         if (vulkanTrackChanged())
+        {
             scene.setTrack(*m_pTrack, spline, tw->settings.adaptiveTrack);
+            m_vulkanRailSamples = scene.railSampleCount();
+            m_vulkanUniformSamples = scene.uniformSampleCount();
+        }
 
         // The settings, as drawFrame() and drawAdvanced() read them.
         const SceneSettings &s = tw->settings;
@@ -258,12 +262,11 @@ void TrainView::drawVulkan(VulkanGame &game)
     if (automation && automation->mode == AppControl::Mode::Screenshot && frameShowsScene &&
         automationFrames + 1 >= automation->frames)
         game.captureNext();
+    // (F3's processor times come from the pieces as they record, the waits
+    // for the card and the screen go to Swap / wait: step 10k)
     std::string error;
-    {
-        PerfScope scene(PerfStage::Scene);
-        if (!game.draw(clear, world ? &frame : nullptr, m_gui, error))
-            tw->vulkanFailed(error);
-    }
+    if (!game.draw(clear, world ? &frame : nullptr, m_gui, error))
+        tw->vulkanFailed(error);
     // an earlier frame's card times, now the card is done with it
     uint64_t timedId = 0;
     std::array<double, PerfStats::kStages> times{};
