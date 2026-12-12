@@ -2263,11 +2263,13 @@ struct ReefFish
 // above (the top of what is there, the train's room where the ride
 // passes, the highest of the column and its eight neighbours, so a fish
 // over the edge of a coral head does not clip it), and the fish.
-// A squid (seaLife()): it keeps alone to a ring of open water round (x, z),
-// `radius` across, at about height y, swimming round it a stroke at a time.
+// A squid (seaLife()): it keeps alone to a patch of open water round
+// (x, z), `radius` out, at about height y, wandering about in it a stroke
+// at a time.
 struct SquidSpot
 {
     float x, y, z, radius, phase;
+    int id;    // its own strokes (addSquid())
     bool glow; // a glow squid
 };
 
@@ -2806,14 +2808,14 @@ Reef findReef()
             if (unit(bx, bz, 683u) > (q.glow ? 0.4f : 0.2f))
                 continue;
             q.radius = 5.0f + 5.0f * unit(bx, bz, 684u);
-            // the highest reef round its ring, a squid length out, and no
-            // nearer the ride than 12 anywhere on it
+            // the highest reef in its patch, a squid length past it, and no
+            // nearer the ride than 12 anywhere in it
             float high = -1.0e9f;
             bool clear = true;
             for (int r = 0; r < 16 && clear; ++r)
             {
                 const float a = static_cast<float>(r) * 0.3927f;
-                for (float out : {q.radius - 4.0f, q.radius + 4.0f})
+                for (float out : {0.0f, q.radius * 0.5f, q.radius - 4.0f, q.radius + 4.0f})
                 {
                     const float px = q.x + cosf(a) * out, pz = q.z + sinf(a) * out;
                     const int pbx = blockOf(px), pbz = blockOf(pz);
@@ -2828,6 +2830,7 @@ Reef findReef()
             if (!clear || q.y < high + 7.0f)
                 continue;
             q.phase = unit(bx, bz, 686u) * 6.2832f;
+            q.id = static_cast<int>(reef.squid.size());
             reef.squid.push_back(q);
         }
     return reef;
@@ -2911,37 +2914,69 @@ const PlainLook &plainDolphin()
     return dolphin;
 }
 
-// A squid at `time` (Reef::squid): round its ring a stroke at a time. Its
-// tentacles spread slowly, then close hard, and it shoots forward and
-// coasts, its top first, tipped further over the faster it goes.
+// A squid at `time` (Reef::squid), as the game's swims: it spreads its
+// tentacles slowly, closes them hard and shoots forward, then coasts and
+// drifts a while before the next stroke. No two strokes alike: each its
+// own length (0.6 to 1.4 times the squid's own pace), its own push and
+// its own spread, so the squid never keep time with one another or with
+// themselves. Its way is a wandering path in its patch (wanderAt()), not
+// a ring; it turns along it, head first, tipped further over the faster
+// it goes.
 void addSquid(Life &life, const SquidSpot &q, float time,
               const std::vector<SeaCreatures::Picture> *pictures)
 {
-    const float period = 2.6f + 0.13f * q.phase; // seconds a stroke
-    const float t = time / period + q.phase;
-    const float stroke = floorf(t), f = t - stroke;
+    const float pace = 2.4f + 1.4f * (q.phase / 6.2832f); // seconds a stroke, on average
+    // a stroke's start: k paces in, moved up to a third of a pace either
+    // way, so the strokes are of every length but still in order
+    const auto start = [&](float k) {
+        return (k + 0.66f * (unit(static_cast<int>(k), q.id, 691u) - 0.5f)) * pace;
+    };
+    const float t = time + q.phase * pace;
+    float k = floorf(t / pace);
+    if (t < start(k))
+        k -= 1.0f;
+    else if (t >= start(k + 1.0f))
+        k += 1.0f;
+    const float t0 = start(k), t1 = start(k + 1.0f);
+    const float f = (t - t0) / (t1 - t0);
+    // how far it has come: 2.2 units a stroke on average, each stroke a
+    // little more or less (cumulative, but every stroke's own end stays
+    // within half a unit of 2.2 k)
+    const auto reach = [&](float n) {
+        return (n + 0.45f * (unit(static_cast<int>(n), q.id, 692u) - 0.5f)) * 2.2f;
+    };
+    const float d0 = reach(k), d1 = reach(k + 1.0f);
+    const float spread = 26.0f + 22.0f * unit(static_cast<int>(k), q.id, 693u);
+    const float rest = 0.35f + 0.25f * unit(static_cast<int>(k), q.id, 694u); // when it closes
     float flare = 0.0f, push = 0.0f, speed = 0.0f;
-    if (f < 0.55f)
+    if (f < rest)
     {
-        const float open = f / 0.55f;
-        flare = 40.0f * open * open * (3.0f - 2.0f * open);
+        // coasting to a stop, then spreading the tentacles slowly
+        const float open = f / rest;
+        flare = spread * open * open * (3.0f - 2.0f * open);
     }
     else
     {
-        const float g = (f - 0.55f) / 0.45f;
-        flare = 40.0f * fmaxf(1.0f - g * 4.0f, 0.0f);
+        const float g = (f - rest) / (1.0f - rest);
+        flare = spread * fmaxf(1.0f - g * 4.0f, 0.0f);
         push = 1.0f - (1.0f - g) * (1.0f - g) * (1.0f - g);
-        speed = (1.0f - g) * (1.0f - g);
+        // (eased in over the first eighth, so it tips over smoothly
+        // instead of snapping as the stroke starts)
+        speed = (1.0f - g) * (1.0f - g) * fminf(g * 8.0f, 1.0f) * (d1 - d0) / 2.2f;
     }
-    const float turn = q.phase < 3.1416f ? 1.0f : -1.0f; // which way round
-    const float a = (stroke + push) * 2.0f / q.radius * turn + q.phase;
+    const float along = (d0 + (d1 - d0) * push) / q.radius;
+    float here[3], ahead[3];
+    wanderAt(along * 0.5f, q.phase, false, here);
+    wanderAt(along * 0.5f + 0.02f, q.phase, false, ahead);
+    const float dx = ahead[0] - here[0], dz = ahead[2] - here[2];
     life.push();
-    life.translate(q.x + cosf(a) * q.radius, q.y + 0.8f * sinf(time * 0.3f + q.phase),
-                   q.z + sinf(a) * q.radius);
-    // the way round its ring: along (-sin a, cos a), turned
-    life.rotate(atan2f(-sinf(a) * turn, cosf(a) * turn) * 57.29578f, 0.0f, 1.0f, 0.0f);
-    life.rotate(50.0f + 30.0f * speed, 1.0f, 0.0f, 0.0f);
-    const float size = 1.8f + 0.4f * (q.phase / 6.2832f);
+    // (0.7 of the radius on each axis: within it all round)
+    life.translate(q.x + here[0] * 0.7f * q.radius,
+                   q.y + 1.2f * here[1] + 0.5f * sinf(time * 0.37f + q.phase),
+                   q.z + here[2] * 0.7f * q.radius);
+    life.rotate(atan2f(dx, dz) * 57.29578f, 0.0f, 1.0f, 0.0f);
+    life.rotate(45.0f + 8.0f * here[1] + 30.0f * fminf(speed, 1.2f), 1.0f, 0.0f, 0.0f);
+    const float size = 1.7f + 0.6f * unit(q.id, 0, 695u);
     life.scale(size, size, size);
     const int kind = q.glow ? SeaCreatures::GLOW_SQUID : SeaCreatures::SQUID;
     const int picture = q.glow ? GLOW_SQUID_PICTURE : SQUID_PICTURE;
