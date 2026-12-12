@@ -897,8 +897,14 @@ void VulkanRenderer::readTimestamps(int frame)
                                   stamps.size() * sizeof(uint64_t), stamps.data(), sizeof(uint64_t),
                                   VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
         {
+            // (counted from the first, in ticks, before turned to
+            // nanoseconds: a large counter loses its low bits as a double,
+            // as the four above subtract first too)
+            const uint64_t first = stamps.front();
             for (uint64_t &stamp : stamps)
-                stamp = static_cast<uint64_t>(static_cast<double>(stamp) * m_tickNanoseconds);
+                stamp = stamp >= first ? static_cast<uint64_t>(static_cast<double>(stamp - first) *
+                                                               m_tickNanoseconds)
+                                       : 0;
             m_stageTimes = PerfStats::gpuStageTimes(timed.marks.marks(), stamps);
             m_stageTimesId = timed.timedId;
             m_info.stageStamps = timed.stamps;
