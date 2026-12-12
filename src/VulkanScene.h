@@ -137,6 +137,16 @@ class VulkanScene
     // built) as the spline type draws it; rideStatus says why when it
     // cannot go onto the card.
     void setTrack(const CTrack &track, TrackSplineType spline, bool adaptive = true);
+    // ... and how many points its rails were built from, and how many the
+    // fixed sampling would take (F3's and --benchmark's Rails line)
+    int railSampleCount() const
+    {
+        return m_railSamples;
+    }
+    int uniformSampleCount() const
+    {
+        return m_uniformSamples;
+    }
 
     // Hands what is being built over to the card, a little each frame:
     // the island, and while the sea is shown the sea floor (its thread is
@@ -288,6 +298,7 @@ class VulkanScene
     VulkanRide m_ride;          // the track and the train (step 6)
     VulkanTerrain m_trestles;   // ... on its trestles, from the island's grid (step 10a)
     CTrack m_track;             // the track given, for its trestles
+    int m_railSamples = 0, m_uniformSamples = 0; // its rails' points (railSampleCount)
     TrackSplineType m_spline = TRACK_SPLINE_BSPLINE;
     std::string m_rideStatus;
     // what moves on the island (step 10b), given again each frame from what

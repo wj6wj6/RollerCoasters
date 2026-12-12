@@ -84,7 +84,12 @@ bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, con
     if (!world || !m_scene)
         return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(),
                                     {&m_guiBegin, &m_gui, &m_guiEnd});
-    std::vector<VulkanRenderer::Overlay *> overlays = m_scene->frame(*world, &m_gui);
+    std::vector<VulkanRenderer::Overlay *> overlays;
+    {
+        // (F3: the frame's numbers into every piece, the processor's setup)
+        const PerfScope setup(PerfStage::Setup);
+        overlays = m_scene->frame(*world, &m_gui);
+    }
     // (the interface is the scene's last overlay: F3's Interface round it)
     if (!overlays.empty() && overlays.back() == &m_gui)
     {

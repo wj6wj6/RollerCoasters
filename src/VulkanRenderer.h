@@ -180,13 +180,20 @@ class VulkanRenderer
     void timeBegin(VkCommandBuffer commands, PerfStage stage);
     void timeEnd(VkCommandBuffer commands, PerfStage stage);
     bool stageTimes(uint64_t &id, std::array<double, PerfStats::kStages> &milliseconds);
-    // Marks a stage from here to the end of the scope (no renderer: nothing).
+    // Marks a stage from here to the end of the scope (no renderer: nothing):
+    // on the card, and on the processor the time spent recording it, as a
+    // PerfScope round OpenGL's calls times them (F3's CPU column, 10k).
     class TimeScope
     {
       public:
         TimeScope(VulkanRenderer *renderer, VkCommandBuffer commands, PerfStage stage)
-            : m_renderer(renderer), m_commands(commands), m_stage(stage)
+            : m_renderer(renderer), m_commands(commands), m_stage(stage),
+              m_stats(renderer ? PerfStats::active() : nullptr)
         {
+            if (m_stats && !m_stats->enabled())
+                m_stats = nullptr;
+            if (m_stats)
+                m_stats->begin(m_stage, PerfStats::clock());
             if (m_renderer)
                 m_renderer->timeBegin(m_commands, m_stage);
         }
@@ -194,6 +201,8 @@ class VulkanRenderer
         {
             if (m_renderer)
                 m_renderer->timeEnd(m_commands, m_stage);
+            if (m_stats)
+                m_stats->end(m_stage, PerfStats::clock());
         }
         TimeScope(const TimeScope &) = delete;
         TimeScope &operator=(const TimeScope &) = delete;
@@ -202,6 +211,7 @@ class VulkanRenderer
         VulkanRenderer *m_renderer;
         VkCommandBuffer m_commands;
         PerfStage m_stage;
+        PerfStats *m_stats; // the processor's side, when F3 counts
     };
     // An overlay that only marks where a stage begins or ends among the
     // others (VulkanScene: the scene drawn into the window, VulkanGame: the
@@ -222,10 +232,21 @@ class VulkanRenderer
             (void)extent;
             if (!m_renderer)
                 return;
+            // (the processor's side too, as TimeScope)
+            PerfStats *const stats = PerfStats::active();
+            const bool counted = stats && stats->enabled();
             if (m_begin)
+            {
+                if (counted)
+                    stats->begin(m_stage, PerfStats::clock());
                 m_renderer->timeBegin(commands, m_stage);
+            }
             else
+            {
                 m_renderer->timeEnd(commands, m_stage);
+                if (counted)
+                    stats->end(m_stage, PerfStats::clock());
+            }
         }
 
       private:

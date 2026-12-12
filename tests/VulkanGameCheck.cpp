@@ -265,6 +265,30 @@ bool timeFrames(VulkanGame &game, const float clear[4], const VulkanScene::Frame
     return got;
 }
 
+// Step 10k: F3's processor times for one frame of `world`, with a
+// PerfStats active as TrainWindow makes it (the pieces time themselves
+// as they record, the waits go to Swap / wait).
+bool cpuTimes(VulkanGame &game, const float clear[4], const VulkanScene::Frame &world,
+              std::array<double, PerfStats::kStages> &cpu, double &work, std::string &error)
+{
+    const auto stats = std::make_unique<PerfStats>();
+    PerfStats *const before = PerfStats::active();
+    PerfStats::setActive(stats.get());
+    stats->setEnabled(true);
+    ui::Gui menu;
+    layOut(menu, true);
+    stats->beginFrame(PerfStats::clock());
+    const bool drew = game.draw(clear, &world, menu, error);
+    stats->endFrame(PerfStats::clock());
+    PerfStats::setActive(before);
+    const std::vector<const PerfStats::Frame *> frames = stats->frames();
+    if (!drew || frames.empty())
+        return false;
+    cpu = frames.back()->cpu;
+    work = frames.back()->cpuWork;
+    return true;
+}
+
 void printTimes(const char *what, const std::array<double, PerfStats::kStages> &times,
                 uint32_t stamps)
 {
@@ -371,6 +395,24 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         if (!error.empty())
             break;
         expect(scene.post() && scene.seaShown(), "Lighting, Water, Bloom, SSAO: through the sea");
+
+        // Step 10k: the processor's side of F3, timed as the pieces record
+        {
+            std::array<double, PerfStats::kStages> cpu{};
+            double work = 0.0;
+            const bool counted = cpuTimes(game, sky, lit, cpu, work, error);
+            if (!error.empty())
+                break;
+            printTimes("F3 processor", cpu, 0);
+            auto at = [&cpu](PerfStage stage) { return cpu[static_cast<size_t>(stage)]; };
+            expect(counted && at(PerfStage::Shadows) > 0.0 && at(PerfStage::Reflection) > 0.0 &&
+                       at(PerfStage::Scene) > 0.0 && at(PerfStage::Post) > 0.0 &&
+                       at(PerfStage::Setup) > 0.0 && at(PerfStage::Interface) > 0.0 &&
+                       at(PerfStage::Land) > 0.0 && at(PerfStage::Train) > 0.0,
+                   "F3's processor times: each phase and part as it is recorded");
+            expect(at(PerfStage::Swap) > 0.0 && work > 0.0,
+                   "the waits for the card and the screen are Swap / wait, not work");
+        }
 
         // Step 10j: F3's card times, each phase and part as OpenGL's are
         // listed: through the sea's pictures, then Lighting off.

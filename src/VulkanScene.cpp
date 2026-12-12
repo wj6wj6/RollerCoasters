@@ -157,6 +157,8 @@ void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool ada
     m_spline = spline;
     TrackMesh mesh;
     mesh.update(track, spline, adaptive);
+    m_railSamples = static_cast<int>(mesh.railSamples().size());
+    m_uniformSamples = mesh.uniformSampleCount();
     std::string error;
     m_rideStatus.clear();
     if (!m_ride.setTrack(mesh, error))

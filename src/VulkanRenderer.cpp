@@ -974,8 +974,14 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    m_frameCount frames ago), so its command buffer, semaphore and
     //    timestamps can be used again. With 2 in flight, the card may
     //    still be drawing the frame before this one: that is the point.
+    //    (F3 counts the waits as Swap / wait, as glfwSwapBuffers' with
+    //    OpenGL, not as the processor's work: step 10k)
     Clock::time_point waitStart = Clock::now();
-    VkResult result = vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds);
+    VkResult result;
+    {
+        const PerfScope wait(PerfStage::Swap);
+        result = vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds);
+    }
     m_info.fenceWaitMs = millisecondsSince(waitStart);
     if (result != VK_SUCCESS)
     {
@@ -1028,8 +1034,11 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    really let go.
     uint32_t image = 0;
     waitStart = Clock::now();
-    result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, frame.acquired,
-                                   VK_NULL_HANDLE, &image);
+    {
+        const PerfScope wait(PerfStage::Swap);
+        result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, frame.acquired,
+                                       VK_NULL_HANDLE, &image);
+    }
     m_info.acquireWaitMs = millisecondsSince(waitStart);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
@@ -1110,7 +1119,10 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     present.swapchainCount = 1;
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &image;
-    result = vkQueuePresentKHR(m_queue, &present);
+    {
+        const PerfScope waiting(PerfStage::Swap); // (the driver may wait here)
+        result = vkQueuePresentKHR(m_queue, &present);
+    }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         m_resized = true;
     else if (result != VK_SUCCESS)
