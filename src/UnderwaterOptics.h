@@ -12,9 +12,10 @@
                     entering the water (n = 1.333).
                   * oceanDetailSlope(): the shorter wind waves on the
                     swells, shared by the surface and the caustics.
-                  * causticsRgb(): sunlight focused by those same waves
-                    into a net of sharp lines, 1 / |det J| of the
-                    refraction map, coarser and softer with depth.
+                  * pondCaustic(): the moving net of light on the bed of
+                    still water, drawn by the ponds' water shader.
+                  * causticsRgb(): that net on the sea bed, where the
+                    sun's light came through the surface.
                   * waterShaftField(): distinct, swaying volumetric beam
                     modulation driven directly by the ocean swells overhead.
                   * sunThroughWater(): depth absorption along the refracted
@@ -137,16 +138,12 @@ void oceanWavesGradHessian(vec2 p, float t, float shortest, out vec2 grad, out v
 // Their slope falls off about x0.89 per wave: strong into the finest
 // ripples, the surface shattered the sun into white flecks.
 // dist fades the finest ones out far away (they would shimmer); waves
-// shorter than `shortest` are left out (the caustics deep down, which the
-// finest ones cannot focus). The water's surface and the caustics on the
-// sea bed both use these, so the light below comes from the waves above.
+// shorter than `shortest` are left out.
 // (The bends change over minutes: changing in half a minute, as the
 // swells' warp does, they carried every short wave sideways at up to a
-// unit a second, the whole caustic net with them.) Its four bends: how
+// unit a second.) Its four bends: how
 // fast each changes across the sea (along z, x - z, x and x + z) and in
-// time, and how far the first two and the last two reach;
-// oceanDetailSlopeChange() takes the warp's change along x and z from the
-// same numbers.
+// time, and how far the first two and the last two reach.
 const vec4 kWarpFreq = vec4(0.023, 0.017, 0.021, 0.019);
 const vec4 kWarpSpeed = vec4(0.021, -0.016, -0.019, 0.014);
 const vec2 kWarpReach = vec2(3.3, 2.4);
@@ -275,49 +272,26 @@ vec2 oceanDetailSlope(vec2 p, float t, float dist, float shortest)
     }
     return g;
 }
-
-// The same waves (close by, dist 0) at p, with how their slope changes
-// along x and z there, for the caustics' curvature: one pass over the
-// waves, the change carried along with each wave's push on the shorter
-// ones (dq: how the pushed point moves as p moves). gdx is the slope's x
-// part's change along x and z, gdz its z part's (the slope itself is not
-// needed: the caustics take it at s with oceanDetailSlope()). (worked out at p and at
-// two points e beside it the waves were summed three times, and far from
-// the origin, at x ~ 10^5, e was hardly more than a float's last bit)
-void oceanDetailSlopeChange(vec2 p, float t, float shortest, out vec2 gdx, out vec2 gdz)
+)GLSL"
+                                    R"GLSL(
+// Light focused by the ripples into a moving net on the bed of still water:
+// the island's ponds (SeaGlsl's water) and the sea bed (causticsRgb()),
+// about 0.15 on average, 1 at the brightest. (its own literal: MSVC takes
+// one of at most 16380 bytes, C2026)
+float pondCaustic(vec2 q, float t)
 {
-    // the warp (oceanDetailWarp()) and its change: qdx is how q.x changes
-    // along x and z, qdz how q.y does
-    vec4 w = oceanDetailBends(p, t);
-    vec4 fr = kWarpFreq * kWarpReach.xyxy;
-    vec2 q = oceanDetailWarp(p, t);
-    vec2 qdx = vec2(1.0 - sin(w.y) * fr.y, cos(w.x) * fr.x + sin(w.y) * fr.y);
-    vec2 qdz = vec2(cos(w.w) * fr.w - sin(w.z) * fr.z, 1.0 + cos(w.w) * fr.w);
-    gdx = vec2(0.0);
-    gdz = vec2(0.0);
-    for (int i = 0; i < 20; ++i) {
-        vec2 dir = kDetailWave[i].xy;
-        float freq = kDetailWave[i].z;
-        float len = 6.2831853 / freq;
-        float lod = clamp((len - shortest) / max(shortest, 1e-3), 0.0, 1.0);
-        if (lod <= 0.001)
-            break;
-        float x = dot(dir, q) * freq + kDetailPhase[i].x - t * kDetailWave[i].w;
-        float sx = sin(x);
-        float cx = cos(x);
-        float ex = exp(sx - 1.0);
-        float s1 = ex * cx;
-        // the slope's change along x and z: d(e^(sin x - 1) cos x)/dx times x's
-        vec2 ds = ex * (cx * cx - sx) * freq * (dir.x * qdx + dir.y * qdz);
-        float push = kDetailPush / freq;
-        q -= dir * (s1 * push);
-        qdx -= ds * (dir.x * push);
-        qdz -= ds * (dir.y * push);
-        // (the groups are a few hundred units long: taken as even here)
-        vec2 a = dir * (kDetailPhase[i].w * lod * oceanDetailGroup(p, dir, kDetailPhase[i].yz, t));
-        gdx += ds * a.x;
-        gdz += ds * a.y;
+    // (a tile of 2 pi, far from the origin, where the net is well formed;
+    // near it the terms blow up)
+    vec2 p = mod(q, 6.2831853) - 250.0;
+    vec2 i = p;
+    float c = 1.0;
+    for (int n = 0; n < 4; ++n) {
+        float tt = t * (1.0 - 3.5 / float(n + 1));
+        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
     }
+    c = 1.17 - pow(c / 4.0, 1.4);
+    return clamp(pow(abs(c), 7.0), 0.0, 1.0);
 }
 )GLSL";
 
@@ -365,155 +339,49 @@ float opticsValueNoise(vec2 p)
                mix(opticsHash12(i + vec2(0.0, 1.0)), opticsHash12(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
-// How fast the caustics play the waves, as a share of their own pace.
-const float kCausticPace = 0.32;
-
-// Coloured caustic multiplier for a point below the surface (mean about 1),
-// worked out from the same waves as the surface the camera sees: the
-// swells (oceanWaves) and the shorter waves on them (oceanDetailSlope).
-// Sunlight through the wavy surface is bent by its slope and lands bunched
-// up (bright) or spread out (dim); the brightness on the bed is how much a
-// little patch of surface is squeezed on its way down, 1 / |det J|, with
-// J = I + lever * curvature and the lever growing with the path the light
-// takes under water (Snell: about a quarter of it), softened along each of
-// J's two axes by the sun's size, so where two lines cross, J squeezed both
-// ways, the light gathers into a bright knot. Past the focus the light from
-// either side of a crest overlaps, so the band between its two edges is lit
-// as brightly as they are: one band, wider the further past the focus, not
-// two thin parallel lines with a dark gap. The light reaching a
-// point left the surface a little way off straight up its path, bent there
-// by the slope, so the curvature is taken there, one step back along the
-// slope, from the slope a little way either side. (with the lever two to
-// three times the real one the step jumped between folds past the focus
-// and drew jagged dark threads; at about the real one it stays short of
-// them.) The irregular waves give an irregular net of bright bands
-// round dimmer, rounded cells; deeper down only the longer waves still
-// focus (the shorter ones are left out), so the net grows coarser, and the
-// sun's own size softens it. soften > 0 blurs it further (the lines are
-// finer than a pixel far away).
+// Caustic multiplier for a point below the surface (mean about 1): the
+// island's ponds' net of light (pondCaustic(), a fine net over broad, slow
+// bands, as the water shader draws on a pond's bed), laid on the sea bed
+// where the sun's light that reaches the point came through the surface,
+// so it slides with the sun and breaks off in the shade. The blocks of the
+// sea are twice the island's, and so is the net: the same pattern a block.
+// (the sea had its own net worked out from the waves overhead, 1 / |det J|
+// of the refraction map, tuned many times; it still read as a net of
+// lines laid on the sand, and the ponds' soft bands of light were liked
+// better.) soften > 0 fades it out (its lines are finer than a pixel far
+// away), the fine net first.
 vec3 causticsRgb(vec3 p, vec3 lightDir, float waterLevel, float t, float soften)
 {
-    // The net plays the waves at kCausticPace of their pace. (at their own
-    // pace it re-formed several times a second, and bright and busy on the
-    // sand it drew the eye away from the scenery; at 0.4 it was calm, until
-    // the sharper bands and the longer lever where the chop is coarse made
-    // it change a quarter faster again. The surface seen from below keeps
-    // its own pace, but the two are never side by side.)
-    t *= kCausticPace;
     float down = max(waterLevel - p.y, 0.0);
     vec3 lr = refractedLightDir(lightDir);
     vec2 s = p.xz + lr.xz / lr.y * down;
-
-    vec2 swellGrad;
-    vec3 swellHess;
-    oceanWavesGradHessian(s, t, 0.0, swellGrad, swellHess);
-
-    // The sea overhead is not the same everywhere: in some stretches the
-    // chop is fine and the net is fine and sharp, in others only the longer
-    // waves focus, into a wider, looser net of softer bands. (one net, of
-    // one size and sharpness, over the whole bed read as a pattern laid on
-    // it)
-    float chop = smoothstep(0.2, 0.8, opticsValueNoise(s * 0.022 + vec2(t * 0.012, 7.1)));
-    float focus = smoothstep(0.15, 0.85, opticsValueNoise(s * 0.034 + vec2(-t * 0.016, 2.3)));
-    // Waves much shorter than the depth focus well above the bed and only
-    // blur it, so they are left out; in the shallows even the short ones
-    // focus, and draw a fine net. Where the chop is coarse only the longer
-    // waves are left, for cells two to three times as wide. (between 0.75
-    // and 1.4 times, every stretch of the bed had cells of much the same
-    // size: an even net, like a fishing net laid on the sand)
-    float shortest = (0.12 + down * 0.065) * mix(0.6, 2.0, chop);
-    // (about the real lever: at two to three times it, every wave folded
-    // over past its focus and the net turned into thin wrinkled threads,
-    // like crumpled cling film)
-    // (and a longer lever where the chop is coarse: the longer waves left
-    // there curve less, and with the same lever they hardly focused at all,
-    // so the sand round the camera was blank at noon, when the sun's light
-    // takes the shortest way down)
-    float lever = down / lr.y * 0.25 * mix(1.15, 1.5, focus) * mix(1.0, 1.5, chop);
-    // The light reaching p left the surface a little way from straight
-    // above it, bent there by the slope: step back to that point. (the
-    // curvature straight above drew the net's lines where the waves fold,
-    // not where their light lands: winding threads round dented cells,
-    // instead of bright lines round rounded ones)
-    vec2 src = s - lever * (oceanDetailSlope(s, t, 0.0, shortest) + swellGrad * 0.12);
-    vec2 gdx, gdz;
-    oceanDetailSlopeChange(src, t, shortest, gdx, gdz);
-    vec3 h = vec3(gdx.x, gdz.y, 0.5 * (gdx.y + gdz.x)) +
-             swellHess * 0.12; // (the swells' full curvature drew lone long streaks)
-
-    // (the sun's size: small enough that a band that comes to a focus is
-    // several times brighter than one that only nearly does, so the bands
-    // differ in brightness and, with the cut below, in width. At 0.2 to
-    // 0.45 every line came out equally bright and equally wide. Wider where
-    // the waves overhead focus less: there the bands are broad and soft.)
-    float soft = mix(0.08, 0.2, smoothstep(4.0, 40.0, down)) * mix(1.6, 0.7, focus) + soften;
-    // The same light, as if seen through frosted glass: softened over a
-    // stretch several times wider, so it shows how much light gathers round
-    // a point, not only at it (most where two bands cross, J squeezed both
-    // ways). It sets how strongly each band shows, below.
-    float wide = soft * 6.0 + 0.4;
-    // J's two stretches are 1 + l * (the curvature's two principal values)
-    float mid = 0.5 * (h.x + h.y);
-    float apart = sqrt(0.25 * (h.x - h.y) * (h.x - h.y) + h.z * h.z);
-    vec3 rgb;
-    for (int i = 0; i < 3; ++i) {
-        // (a little dispersion: red bends least, blue most)
-        float l = lever * (0.96 + 0.04 * float(i));
-        // (0 past the focus, where the light from both sides of the crest
-        // overlaps: with the stretch's size there, |1 + l k|, each band past
-        // its focus was drawn as two thin parallel lines round a dark core,
-        // like a pipe or a cable. Held under 1.6, where they stretch out.)
-        float a1 = clamp(1.0 + l * (mid + apart), 0.0, 1.6);
-        float a2 = clamp(1.0 + l * (mid - apart), 0.0, 1.6);
-        // (one softened 1 / |det J| for both axes, as before, gave a
-        // crossing no more light than a line: an even net of equal threads,
-        // like cracks in dry mud)
-        float core = (1.0 + soft) * (1.0 + soft) / ((a1 + soft) * (a2 + soft));
-        float halo = (1.0 + wide) * (1.0 + wide) / ((a1 + wide) * (a2 + wide));
-        // Only the light a band gathers above the even sand is scaled, by how
-        // much light gathers round it: more towards the crossings, so a band
-        // swells and brightens into each knot and thins out between them;
-        // the faint bands that only nearly focus fade to thin threads. The
-        // cells are left as they were. (with every band scaled alike every
-        // band came out as wide and as white as the next, the crossings no
-        // brighter: a net of even white seams, like the joints between
-        // paving stones, worst close up at noon)
-        rgb[i] = core + max(core - 1.0, 0.0) * (pow(halo / 1.75, 2.5) - 1.0);
-    }
-    // A soft dark floor with a few bright bands on it: the faint ripples
-    // under a quarter of the light are cut, so the cells are darker and
-    // only the bands that come near a focus show, the brighter ones wider
-    // (a band fades out further from its middle, the brighter it is), the
-    // mean kept at about 1 (the 0.75). The bands roll off early instead of
-    // clipping: soft glints, not white sparks. Only the knots rise on past
-    // it, slowly, and themselves stop at about twice a plain band (the
-    // second term, at most 4: with the roll-off alone every crossing
-    // stopped at the brightness of a plain band; with an endless tail a
-    // sharp knot in the shallows came out hundreds of times as bright as
-    // the sand, and the bloom, which reads the light before it is toned
-    // down, turned it into a white flare).
-    rgb = pow(max(rgb - 0.25, 0.0), vec3(1.2)) / 0.75;
-    rgb = rgb * 1.35 / (1.0 + rgb * 0.35) + rgb * 0.03 / (1.0 + rgb * 0.0075);
-    float strength = smoothstep(0.0, 1.5, down) * mix(1.0, 0.55, smoothstep(10.0, 60.0, down)) *
-                     (1.0 - smoothstep(0.6, 1.4, soften)) *
-                     // quieter farther off, under half by about 150 blocks:
-                     // there it is the scenery that should catch the eye
-                     mix(1.0, 0.45, smoothstep(0.0, 0.45, soften));
-    // (patchy, as real caustics are: where the waves overhead happen to
-    // line up they focus sharply, elsewhere the net is faint; an even net
-    // over the whole bed read as a texture laid on it)
+    // the ponds' net (bed.xz * 0.45 and 0.17 there, at their pace), each
+    // layer's mean taken off, so the bed is as light on average as without.
+    // (the fine net weighs more than on a pond, 6 to 3.5: here it is lit
+    // through the scene's lighting, not added over the water, and at the
+    // pond's weights the sea bed showed only a faint smudge)
+    float fine = (pondCaustic(s * 0.225, t * 0.45) - 0.15) * 6.0 *
+                 (1.0 - smoothstep(0.15, 0.6, soften));
+    float broad = (pondCaustic(s * 0.085 + vec2(3.1, -1.7), t * 0.3) - 0.16) * 3.0;
+    // (patchy, as real caustics are: some stretches of the bed are bright
+    // with it, others faint; with the same net everywhere the pond's
+    // pattern, which repeats every few blocks, showed as tiles)
     float patchiness = opticsValueNoise(s * 0.045 + vec2(t * 0.03, -t * 0.02)) * 0.65 +
-                  opticsValueNoise(s * 0.13 + vec2(-t * 0.05, t * 0.04) + 5.3) * 0.35;
-    // (faint stretches keep six tenths of it: at three quarters the whole
-    // bed was the same even net; at less it broke into separate bright
-    // patches)
-    strength *= mix(0.6, 1.0, smoothstep(0.25, 0.7, patchiness));
-    // (0.8 of the computed net: at 1.6 times it the net, bright and moving,
-    // was the first thing the eye went to under water, and the scenery
-    // behind it was lost; at 1, with one softening for both axes, the lines
-    // were a faint, even net like cracks. Never below 0.3, so the cells keep
-    // some light.)
-    return max(mix(vec3(1.0), rgb, strength * 0.8), vec3(0.3));
+                       opticsValueNoise(s * 0.13 + vec2(-t * 0.05, t * 0.04) + 5.3) * 0.35;
+    // About as bright as on a pond's bed a block or so down, and fainter
+    // but still there deep down, where the light has come a long way
+    // through the water; quieter farther off. (at 0.6 times the net it was
+    // a faint smudge on the sand)
+    float strength = 1.6 * smoothstep(0.0, 1.5, down) *
+                     mix(1.0, 0.5, smoothstep(5.0, 45.0, down)) *
+                     mix(0.55, 1.0, smoothstep(0.25, 0.7, patchiness)) *
+                     (1.0 - smoothstep(0.6, 1.4, soften)) *
+                     mix(1.0, 0.45, smoothstep(0.0, 0.45, soften));
+    float net = (fine + broad) * strength;
+    // (a touch of colour where it is bright: the sea's light through the
+    // water is a little greener than white; never below 0.3, so the dark
+    // between the bands keeps some light)
+    return max(vec3(1.0) + net * vec3(0.94, 1.03, 1.0), vec3(0.3));
 }
 )GLSL"
     R"GLSL(

@@ -526,23 +526,6 @@ vec2 pondWaveSlope(vec2 p, float t, float dist)
     return g;
 }
 
-// Light focused by the ripples into a moving net on the bed of still water.
-float pondCaustic(vec2 q, float t)
-{
-    // (a tile of 2 pi, far from the origin, where the net is well formed;
-    // near it the terms blow up)
-    vec2 p = mod(q, 6.2831853) - 250.0;
-    vec2 i = p;
-    float c = 1.0;
-    for (int n = 0; n < 4; ++n) {
-        float tt = t * (1.0 - 3.5 / float(n + 1));
-        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
-        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
-    }
-    c = 1.17 - pow(c / 4.0, 1.4);
-    return clamp(pow(abs(c), 7.0), 0.0, 1.0);
-}
-
 // The shadow map at a point (four taps), 1 in the light.
 float waterShadowAt(vec3 pos)
 {
