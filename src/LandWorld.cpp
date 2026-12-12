@@ -3702,9 +3702,19 @@ void plantTrees(Grid &g, const Clearance &clear, const Extras &extras)
                     villageX * villageX + villageZ * villageZ < kVillageRadius * kVillageRadius;
                 if (biome == ALPINE || ground == SNOWY_DIRT)
                 {
+                    // the spruces' height follows slow stands, old growth
+                    // tall and young growth short, a block or two either
+                    // way from tree to tree, and shorter again in the snow
+                    // near the tree line; one random height everywhere made
+                    // the forest rows of the same cone
                     if (h % 5u == 0 && !crowded(g, bx, base, bz, 1))
-                        spruce(blocks, bx, base, bz, 6 + static_cast<int>((h >> 8) % 4u),
-                               1 + static_cast<int>((h >> 12) % 2u));
+                    {
+                        const float stand = valueNoise(cx * 0.03f, cz * 0.03f, 87u);
+                        const int trunk = 5 + static_cast<int>(stand * 4.99f) +
+                                          static_cast<int>((h >> 8) % 3u) -
+                                          (ground == SNOWY_DIRT ? 1 : 0);
+                        spruce(blocks, bx, base, bz, trunk, 1 + static_cast<int>((h >> 12) % 2u));
+                    }
                 }
                 else if (biome == CRAG || biome == VOLCANO)
                 {
@@ -3728,7 +3738,11 @@ void plantTrees(Grid &g, const Clearance &clear, const Extras &extras)
                     if (h % rarity == 0 && !crowded(g, bx, base, bz, 2))
                     {
                         const unsigned int kind = (h >> 8) % 10u;
-                        const int trunk = 4 + static_cast<int>((h >> 12) % 3u);
+                        // deep in a wood the trees reach a block or two
+                        // higher for the light than those at its edge or
+                        // standing alone, so a wood rises to its middle
+                        const int deep = wood > 0.56f ? static_cast<int>((wood - 0.56f) * 6.0f) : 0;
+                        const int trunk = 4 + static_cast<int>((h >> 12) % 3u) + deep;
                         if (blossom && kind < 6u)
                             cherryTree(blocks, bx, base, bz, h >> 6);
                         else if (kind < 4u)

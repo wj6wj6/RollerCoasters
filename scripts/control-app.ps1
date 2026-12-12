@@ -65,6 +65,7 @@ $Scenarios = @(
     @{ Name = 'world-waves-blend'; Args = @('--waves', 'blend', '--u', '22', '--camera', 'chase', '--time', '15', '--rain', 'on', '--frames', '60'); Expect = 0; Shot = $true }
     @{ Name = 'world-flat'; Args = @('--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater'; Args = @('--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
+    @{ Name = 'world-reef-heights'; Args = @('--u', '4.5', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-close'; Args = @('--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-trestles-night'; Args = @('--u', '22', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'world-forest-night'; Args = @('--u', '56', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }

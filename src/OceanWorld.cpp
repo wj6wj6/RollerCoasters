@@ -700,6 +700,17 @@ int seaBedTop(float cx, float cz, float edge)
     return -static_cast<int>(floorf(depth + 0.5f)) - 1;
 }
 
+// How many blocks (0 to 2) under the scenery limit something tall stops
+// here: changing slowly from place to place, with a block's jitter now and
+// then, so the tops of what reaches the limit roll up and down instead of
+// ending in one flat plane.
+int underLimit(int bx, int bz, unsigned int seed)
+{
+    const float n = valueNoise(centerOf(bx) * 0.07f, centerOf(bz) * 0.07f, seed);
+    return (std::min)(2,
+                      static_cast<int>(n * 2.6f) + static_cast<int>(hash(bx, bz, seed) % 5u == 0));
+}
+
 // Sand and stone terraces that step down away from the island, rocky
 // outcrops on the deep bed, and the rocky islet (its tunnel is carved later).
 void buildTerrain(Grid &g)
@@ -742,7 +753,12 @@ void buildTerrain(Grid &g)
                 }
             }
 
-            const bool gravel = valueNoise(cx * 0.04f, cz * 0.04f, 13u) > 0.64f;
+            // On the reefs the bed is sand down through the terraces'
+            // steps, with no grey gravel, so the coral grows out of sand as
+            // on a block game's warm ocean floor, not out of grey stone (the
+            // steps' sides were dark rock under two blocks of sand)
+            const bool reef = inReef(cx, cz);
+            const bool gravel = !reef && valueNoise(cx * 0.04f, cz * 0.04f, 13u) > 0.64f;
             for (int j = kMinY; j <= top; ++j)
             {
                 int b = CAVE_ROCK;
@@ -757,7 +773,7 @@ void buildTerrain(Grid &g)
                 }
                 else if (j == top)
                     b = gravel ? STONE : SAND;
-                else if (j == top - 1)
+                else if (j == top - 1 || (reef && j >= top - 5))
                     b = SAND;
                 g.put(bx, j, bz, b);
             }
@@ -771,14 +787,19 @@ void buildTerrain(Grid &g)
             if (edge > 50.0f * kScale && rock > 0.62f && !keptFlat(cx, cz))
             {
                 int extra = 1 + static_cast<int>((rock - 0.62f) * 30.0f);
-                if (top + extra > kSceneryTop - 1)
-                    extra = kSceneryTop - 1 - top;
+                // Under the limit, lower in places (underLimit()), so a tall
+                // outcrop is not cut off into a flat table at one height.
+                const int cap = kSceneryTop - 1 - underLimit(bx, bz, 26u);
+                if (top + extra > cap)
+                    extra = cap - top;
                 for (int k = 1; k <= extra; ++k)
                     g.put(bx, top + k, bz,
                           (k == extra || hash(bx + k, bz, 24u) % 3u == 0) ? STONE : CAVE_ROCK);
             }
             else if (hash(bx, bz, 15u) % 53u == 0 && top < -3)
-                g.put(bx, top + 1, bz, STONE); // a lone boulder
+                // a lone boulder; on the reefs a lone coral block instead
+                g.put(bx, top + 1, bz,
+                      reef ? CORAL_PINK + static_cast<int>(hash(bx, bz, 16u) % 5u) : STONE);
         }
 }
 
@@ -807,8 +828,10 @@ void rockBlob(Grid &g, float cx, float cz, float radiusA, float radiusB, float a
             const float n = valueNoise(centerOf(bx) * 0.11f, centerOf(bz) * 0.11f, seed);
             const float height = (topY - baseY) * powf(1.0f - d2, 0.4f) + (n - 0.5f) * 7.0f;
             int top = base + static_cast<int>(floorf(height / kBlock + 0.5f));
-            if (top > kSceneryTop)
-                top = kSceneryTop;
+            // (rolling under the limit, as the outcrops)
+            const int cap = kSceneryTop - underLimit(bx, bz, seed + 7u);
+            if (top > cap)
+                top = cap;
             for (int j = base + 1; j <= top; ++j)
                 g.put(bx, j, bz,
                       (j == top || hash(bx * 5 + j, bz, seed) % 3u != 0) ? STONE : CAVE_ROCK);
@@ -902,6 +925,52 @@ void putCoral(Grid &g, int bx, int j, int bz, int coral)
         g.put(bx, j, bz, coral);
 }
 
+// The colour of the reef's coral at a column: mostly one colour to a mound,
+// from a slowly changing field, with patches of a second colour in it (a
+// finer field) and a block of another kind now and then, so the reef is
+// colourful but not a chequered carpet (a colour picked afresh for every
+// block made it one). h: the column's hash.
+int reefColour(int bx, int bz, unsigned int h)
+{
+    const float cx = centerOf(bx), cz = centerOf(bz);
+    const float pick = valueNoise(cx * 0.05f, cz * 0.05f, 19u);
+    int coral = CORAL_PINK + static_cast<int>(pick * 5.0f) % 5;
+    if (valueNoise(cx * 0.16f, cz * 0.16f, 23u) > 0.64f)
+        coral = CORAL_PINK + (coral - CORAL_PINK + 2) % 5;
+    if (h % 9u == 0)
+        coral = CORAL_PINK + (coral - CORAL_PINK + 1 + static_cast<int>((h >> 4) % 4u)) % 5;
+    return coral;
+}
+
+// On the reefs the rocks are reef rock: the faces of stone that the water
+// touches crusted over with coral in the reef's colours, a few blocks of
+// rock showing through on the sides, so the coral grows out of the rock and
+// the reef has no bare grey stone in it. Before the ride is carved, so the
+// tunnels through it keep their rock.
+void crustReefRocks(Grid &g)
+{
+    // (straight into the grid: a crusted block is no longer stone, but no
+    // block's test looks for stone round it, only for open water)
+    for (int bx = -kHalf + 1; bx < kHalf - 1; ++bx)
+        for (int bz = -kHalf + 1; bz < kHalf - 1; ++bz)
+        {
+            if (!inReef(centerOf(bx), centerOf(bz)))
+                continue;
+            for (int j = kMinY; j <= kSceneryTop; ++j)
+            {
+                const int b = g.get(bx, j, bz);
+                if (b != STONE && b != CAVE_ROCK)
+                    continue;
+                const bool top = g.get(bx, j + 1, bz) == AIR;
+                const bool side = g.get(bx + 1, j, bz) == AIR || g.get(bx - 1, j, bz) == AIR ||
+                                  g.get(bx, j, bz + 1) == AIR || g.get(bx, j, bz - 1) == AIR;
+                const unsigned int h = hash(bx * 3 + j, bz, 311u);
+                if (top || (side && h % 4u != 0))
+                    g.put(bx, j, bz, reefColour(bx, bz, hash(bx, bz, 301u)));
+            }
+        }
+}
+
 // Coral mounds and branching coral trees in five colours. Built before the
 // ride is carved, so none of it ends up on the rails.
 void buildReefs(Grid &g)
@@ -919,25 +988,31 @@ void buildReefs(Grid &g)
                 isCoral(g.get(bx, top, bz)))
                 continue;
             const unsigned int h = hash(bx, bz, 301u);
-            // One colour to a mound, from a slowly changing field, with a
-            // block of another kind only now and then: a colour picked
-            // afresh for every block made the reef a chequered carpet.
-            const float pick = valueNoise(cx * 0.035f, cz * 0.035f, 19u);
-            int coral = CORAL_PINK + static_cast<int>(pick * 5.0f) % 5;
-            if (h % 11u == 0)
-                coral = CORAL_PINK + (coral - CORAL_PINK + 1 + static_cast<int>((h >> 4) % 4u)) % 5;
+            const int coral = reefColour(bx, bz, h);
 
             const float mound = valueNoise(cx * 0.08f, cz * 0.08f, 17u);
-            if (mound > 0.6f)
+            // the room up to the limit coral keeps under (putCoral()); a
+            // block less now and then (underLimit() would take a block or
+            // two off most of it, and the reef was half the coral it had)
+            const int room = kSceneryTop - 1 - top - (underLimit(bx, bz, 61u) == 2 ? 1 : 0);
+            if (mound > 0.54f)
             {
+                // how tall the heads grow about here: low mounds in some
+                // places, heads up to the scenery limit in others
+                const float grow = valueNoise(cx * 0.025f, cz * 0.025f, 57u);
                 // Mounds rise steeply towards their middles, so they read as
                 // heads of coral and not as a flat floor of it; round their
                 // feet only every other block or so, the sand showing
-                // between.
-                int height =
-                    1 + static_cast<int>((mound - 0.6f) / 0.05f) + static_cast<int>(h % 3u == 0);
-                height = height > 4 ? 4 : height;
-                if (height == 1 && h % 2u == 0)
+                // between. Each head as tall as the reef grows there (a
+                // share of the room over it), a block more or less on each
+                // column, so the heads' tops are not one plane (most were
+                // one or two blocks high, or cut off at the limit).
+                const float peak = fmaxf(2.0f, (0.6f + 0.6f * grow) * static_cast<float>(room));
+                const float rise = fminf((mound - 0.54f) / 0.12f, 1.0f);
+                int height = 1 + static_cast<int>(rise * (peak - 1.0f) + 0.5f) +
+                             static_cast<int>(h % 3u) - 1;
+                height = (std::min)((std::max)(height, 1), room);
+                if (height == 1 && rise < 0.25f && h % 3u == 0)
                     continue;
                 for (int k = 1; k <= height; ++k)
                     putCoral(g, bx, top + k, bz, coral);
@@ -945,7 +1020,7 @@ void buildReefs(Grid &g)
             else if (h % 31u == 0)
             {
                 // A tree: a trunk with short arms, some of them turning up.
-                const int trunk = 2 + static_cast<int>((h >> 8) % 3u);
+                const int trunk = (std::min)(2 + static_cast<int>((h >> 8) % 5u), room - 1);
                 for (int k = 1; k <= trunk; ++k)
                 {
                     putCoral(g, bx, top + k, bz, coral);
@@ -1322,8 +1397,12 @@ void decorate(Grid &g, const Clearance &clear)
                             : r < 0.66f ? ANEMONE
                             : r < 0.71f ? GLOW_BUD // (their light shows the reef at night)
                                         : NO_PLANT;
-                else if (kelpForest && (rock || ground == SAND) && r < 0.36f)
-                    plant = KELP;
+                else if (kelpForest && (rock || ground == SAND) && r < 0.42f &&
+                         kSceneryTop - above >= 2)
+                    plant = KELP; // (not where only a block or two is left
+                                  // under the limit: the tops there all ended
+                                  // on it in one flat plane; sea grass grows
+                                  // on the shallows instead)
                 else if (ground == SAND)
                 {
                     const float grass = 0.04f + 0.42f * meadow;
@@ -1361,7 +1440,23 @@ void decorate(Grid &g, const Clearance &clear)
 
                 if (plant == KELP)
                 {
-                    const int height = 3 + static_cast<int>((h >> 10) % 5u);
+                    // As tall as a stalk grows, somewhere in the water over
+                    // it: groves of tall stalks, most of them reaching up
+                    // near the scenery limit, between meadows of short
+                    // young ones a block or two high (a slow field picks
+                    // which), each stalk its own height in them. (A height
+                    // of 3 to 7 blocks was cut off there for most stalks,
+                    // and the forest's top was one flat plane; a share
+                    // mixed evenly from the field and the stalk then left
+                    // most of them middling, still much alike.)
+                    const int room = kSceneryTop - above + 1;
+                    const float tall = valueNoise(cx * 0.05f, cz * 0.05f, 53u);
+                    const float grove = fmaxf(0.0f, fminf(1.0f, (tall - 0.35f) / 0.3f));
+                    const float own = static_cast<float>((h >> 10) % 1000u) / 1000.0f;
+                    const float share =
+                        fmaxf(0.1f, powf(own, 2.6f - 2.2f * grove * grove * (3.0f - 2.0f * grove)));
+                    const int height =
+                        (std::max)(1, static_cast<int>(share * static_cast<float>(room) + 0.5f));
                     for (int k = 0; k < height; ++k)
                     {
                         const int cell = above + k;
@@ -1538,6 +1633,7 @@ void buildWorld(Grid &g)
     buildTerrain(g);
     buildRocks(g);
     buildReefs(g);
+    crustReefRocks(g);
     buildShallowReef(g);
     buildCoralHeads(g);
     buildRuins(g);
