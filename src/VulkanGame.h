@@ -51,8 +51,11 @@ class VulkanGame
     // The world: the flat island or the scenery, started the first time
     // and again when the other island is asked for; let go of with
     // leaveWorld() (the title, Quit to Title). Null when it could not
-    // start: worldError() says why, and nothing of it is kept.
-    VulkanScene *enterWorld(bool flat);
+    // start: worldError() says why, and nothing of it is kept. Step 10i:
+    // a new world starts with `pack`'s pictures (nullptr: the built-in
+    // ones); VulkanScene::setTexturePack() changes them in a world that is
+    // already there.
+    VulkanScene *enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack = nullptr);
     void leaveWorld();
     bool inWorld() const
     {

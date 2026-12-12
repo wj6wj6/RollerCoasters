@@ -21,6 +21,7 @@
 
 #include "LandTextures.h"
 #include "TexturePack.h"
+#include "TrackRenderer.H"
 #include "ZipArchive.h"
 
 namespace fs = std::filesystem;
@@ -397,14 +398,15 @@ int main()
         folder / "Downloaded" / "Inner" / "assets" / "minecraft" / "textures" / "blocks";
     write(folder / "Downloaded" / "Inner" / "pack.mcmeta",
           reinterpret_cast<const unsigned char *>("{}"), 2);
-    for (const char *name : {"leaves_oak.png", "bamboo_block.png", "bamboo_large_leaves.png"})
+    for (const char *name :
+         {"leaves_oak.png", "bamboo_block.png", "bamboo_large_leaves.png", "iron_block.png"})
         write(blocks / name, kStripPng, sizeof kStripPng);
     {
         TexturePack::Pack pack;
         check(pack.open((folder / "Downloaded").u8string()), "a folder pack opens");
         // the oak leaves, and standing in: the cherry, autumn, mangrove and
-        // bamboo leaves; the bamboo stalk and top
-        check(pack.coverage() == 7, "the folder pack's pictures stand in where they can");
+        // bamboo leaves; the bamboo stalk and top; the iron block
+        check(pack.coverage() == 8, "the folder pack's pictures stand in where they can");
         PixelArt::Image image;
         // grey 200 tinted by the foliage colour (119, 171, 47); the hole
         // stays see-through (the leaves are cut out) but takes the leaves'
@@ -422,6 +424,17 @@ int main()
                   texelIs(image, 7, 12, 200, 200, 200, 255) && image[(12 * 16 + 2) * 4 + 3] == 0 &&
                   texelIs(image, 2, 2, 200, 200, 200, 255),
               "the bamboo top is laid out from the pack's bamboo pictures");
+        // step 10i: the track's pictures, the same for OpenGL and Vulkan:
+        // the pack's iron block for the rails (filled in: a solid block),
+        // the built-in wood where it has no planks
+        PixelArt::Image wood, iron;
+        trackPictures(&pack, wood, iron);
+        check(wood == trackWoodPixels() && PixelArt::sizeOf(iron) == 16 &&
+                  texelIs(iron, 7, 12, 200, 200, 200, 255) && iron[3] == 255,
+              "the track's rails are the pack's iron block, its sleepers still built in");
+        trackPictures(nullptr, wood, iron);
+        check(wood == trackWoodPixels() && iron == trackIronPixels(),
+              "without a pack the track's pictures are the built-in ones");
         TexturePack::Pack empty;
         check(!empty.open(folder.u8string()), "a folder that is no pack is refused");
     }

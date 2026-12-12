@@ -13,6 +13,9 @@
 // * the Scenery switch while playing: straight to the other island and back, each a new
 //   world (VulkanGame::worldGeneration, which TrainView gives the track again); the flat
 //   island's blocks kept for the Chase camera (VulkanScene::solidAt);
+// * step 10i, a texture pack chosen while playing (VulkanScene::setTexturePack, as TrainView
+//   gives it): every piece's pictures again, the sea floor's too; then none again; a new
+//   world started with a pack (VulkanGame::enterWorld) has it;
 // * Quit to Title lets the world go.
 // Each picture is read back (VulkanGame::captureNext, as --screenshot does) and checked to
 // differ from the others where it should, and the validation layer finds no mistakes.
@@ -24,6 +27,7 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "SunLight.h"
+#include "TestPack.h"
 #include "Track.H"
 #include "TrainModel.h"
 #include "TransformGizmo.h"
@@ -38,6 +42,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <filesystem>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -226,11 +232,12 @@ bool buildWorld(VulkanGame &game, VulkanScene &scene, const VulkanScene::Frame &
 struct Pictures
 {
     std::vector<unsigned char> title, loading, basic, noTrain, hidden, pointsOnly, post, edit, sun,
-        again;
+        again, packed, unpacked;
     float gizmo[2] = {}; // where the selected point's handles are centred, in pixels
 };
 
-bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::string &error)
+bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pack, Pictures &shots,
+         VulkanRenderer::Info &info, std::string &error)
 {
     VulkanGame game;
     if (!game.start(window, error))
@@ -350,12 +357,39 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
             break;
         expect(!scene.post() && scene.rideShown(), "the sun alone: straight into the window");
 
+        // Step 10i: a texture pack chosen while playing, as TrainView gives
+        // it (the train's pictures through TrainModel first), with the sea
+        // shown, so the sea floor's pictures change too; then none again.
+        if (pack)
+        {
+            TrainModel::setTexturePack(pack);
+            expect(scene.setTexturePack(pack, error) && scene.texturePack() == pack,
+                   "a texture pack goes onto the card while playing");
+            expect(scene.setTexturePack(pack, error), "the same pack again: nothing to do");
+            if (!error.empty())
+                break;
+            for (int i = 0; i < 2; ++i) // (the cached shadow map: the leaves' cut-outs)
+                if (!shoot(game, sky, &lit, none, shots.packed, error))
+                    break;
+            TrainModel::setTexturePack(nullptr);
+            expect(scene.setTexturePack(nullptr, error) && !scene.texturePack(),
+                   "back to the built-in pictures");
+            for (int i = 0; i < 2; ++i)
+                if (!shoot(game, sky, &lit, none, shots.unpacked, error))
+                    break;
+            if (!error.empty())
+                break;
+        }
+
         // The Scenery switch while playing: straight to the other island and
         // back, each a new world (a new number, whatever its address), which
         // TrainView gives the track again.
         const uint64_t flatOne = game.worldGeneration();
-        expect(game.enterWorld(false) != nullptr && game.worldGeneration() == flatOne + 1,
+        VulkanScene *const scenery = game.enterWorld(false, pack);
+        expect(scenery != nullptr && game.worldGeneration() == flatOne + 1,
                "the scenery island started, as a new world");
+        expect(scenery && scenery->texturePack() == pack,
+               "a new world starts with the texture pack it is given (step 10i)");
         expect(game.enterWorld(true) != nullptr && game.worldGeneration() == flatOne + 2,
                "back to the flat island: a new world again");
 
@@ -409,7 +443,15 @@ int main(int argc, char **argv)
 
     Pictures shots;
     VulkanRenderer::Info info;
-    const bool drew = run(window, shots, info, error);
+    // step 10i: the texture pack, written into a temporary folder
+    const std::filesystem::path packFolder =
+        std::filesystem::temp_directory_path() / "rollercoasters-vulkan-game-pack";
+    auto opened = std::make_shared<TexturePack::Pack>();
+    const bool packMade = TestPack::make(packFolder, *opened);
+    expect(packMade, "the test texture pack is written and opened");
+    const bool drew = run(window, packMade ? opened : nullptr, shots, info, error);
+    std::error_code removed;
+    std::filesystem::remove_all(packFolder, removed);
     glfwDestroyWindow(window);
     glfwTerminate();
     if (!drew)
@@ -458,6 +500,15 @@ int main(int argc, char **argv)
         const int edit = differing(shots.post, shots.edit);
         std::printf("Edit on: %d pixels (the control points and the handles)\n", edit);
         expect(edit > all / 200, "Edit on: the control points and the handles show");
+        if (!shots.packed.empty() && !shots.unpacked.empty())
+        {
+            const int packed = differing(shots.post, shots.packed);
+            const int back = differing(shots.post, shots.unpacked);
+            std::printf("the texture pack: %d pixels changed; none again: %d differ from before\n",
+                        packed, back);
+            expect(packed > all / 4, "the texture pack shows (a quarter of the picture or more)");
+            expect(back * 100 <= all, "without it again, the picture as before (1%)");
+        }
         // the handles' dot: white in the middle, over everything
         const size_t middle =
             (static_cast<size_t>(shots.gizmo[1]) * kWidth + static_cast<size_t>(shots.gizmo[0])) *
@@ -474,6 +525,8 @@ int main(int argc, char **argv)
         savePpm(save + "-post.ppm", shots.post);
         savePpm(save + "-edit.ppm", shots.edit);
         savePpm(save + "-sun.ppm", shots.sun);
+        if (!shots.packed.empty())
+            savePpm(save + "-packed.ppm", shots.packed);
     }
     std::printf("%s\n", failures == 0 ? "PASS" : "FAIL");
     return failures == 0 ? 0 : 1;

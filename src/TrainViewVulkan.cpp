@@ -17,8 +17,9 @@
                   (ClassicFrame.h), each car's sky light (fillLightingFrame
                   works it out, TrainModel::parts carries it), the dirt
                   behind the title and the loading screen (Gui::backdrop).
-                  Not yet: a texture pack's pictures, the graphics card's
-                  times on F3.
+                  Step 10i: the texture pack's pictures (setTexturePack()
+                  keeps the pack, VulkanScene is given it). Not yet: the
+                  graphics card's times on F3.
 
 *************************************************************************/
 #include "TrainView.H"
@@ -87,7 +88,7 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        VulkanScene *const played = game.enterWorld(!sceneryOn());
+        VulkanScene *const played = game.enterWorld(!sceneryOn(), m_texturePack);
         if (!played)
         {
             // the world could not go onto the card: as any failure while
@@ -97,6 +98,15 @@ void TrainView::drawVulkan(VulkanGame &game)
             return;
         }
         VulkanScene &scene = *played;
+        // step 10i: a texture pack chosen while playing (nothing done when
+        // it is the one the world already has)
+        std::string packError;
+        if (!scene.setTexturePack(m_texturePack, packError))
+        {
+            perf.end(PerfStage::Setup, PerfStats::clock());
+            tw->vulkanFailed(packError);
+            return;
+        }
         // a new world (or the other island, also straight from the other
         // one with the Scenery switch) is given the track again
         if (m_vulkanWorld != game.worldGeneration())

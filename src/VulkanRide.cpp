@@ -32,7 +32,8 @@ VulkanRide::~VulkanRide()
     stop();
 }
 
-bool VulkanRide::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun)
+bool VulkanRide::start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun,
+                       TrackPictures track)
 {
     stop();
     if (renderer.device() == VK_NULL_HANDLE)
@@ -46,7 +47,7 @@ bool VulkanRide::start(VulkanRenderer &renderer, std::string &error, VulkanSun *
     // A window that starts minimised has no swapchain yet, so no format:
     // record() makes the pipeline once there is one (as VulkanTerrain).
     const VkFormat format = renderer.colorFormat();
-    if (!makeTextures(error) || !makeLayouts(error) ||
+    if (!makeTextures(std::move(track), error) || !makeLayouts(error) ||
         (format != VK_FORMAT_UNDEFINED && !makePipeline(format, error)) ||
         (m_sun && !makeShadowPipeline(error)) || !makeTrain(error))
     {
@@ -60,14 +61,17 @@ bool VulkanRide::start(VulkanRenderer &renderer, std::string &error, VulkanSun *
 //
 // * The pictures: white, the track's two, the train's
 //========================================================================
-bool VulkanRide::makeTextures(std::string &error)
+bool VulkanRide::uploadPictures(TrackPictures track, std::string &error)
 {
     std::vector<Picture> pictures(kTrainPictures);
     pictures[kWhite].width = pictures[kWhite].height = 1;
     pictures[kWhite].levels = {{255, 255, 255, 255}};
     // TrackRenderer's: square, with PixelArt::mipmaps' levels (the same box
-    // filter its own upload uses)
-    const std::vector<unsigned char> wood = trackWoodPixels(), iron = trackIronPixels();
+    // filter its own upload uses); the built-in ones where none are given
+    const std::vector<unsigned char> wood =
+        track.wood.empty() ? trackWoodPixels() : std::move(track.wood);
+    const std::vector<unsigned char> iron =
+        track.iron.empty() ? trackIronPixels() : std::move(track.iron);
     for (int k : {kWood, kIron})
     {
         Picture &picture = pictures[static_cast<size_t>(k)];
@@ -88,7 +92,12 @@ bool VulkanRide::makeTextures(std::string &error)
     m_textures.resize(images.size());
     for (size_t t = 0; t < images.size(); ++t)
         m_textures[t].image = images[t];
-    if (!uploaded)
+    return uploaded;
+}
+
+bool VulkanRide::makeTextures(TrackPictures track, std::string &error)
+{
+    if (!uploadPictures(std::move(track), error))
         return false;
 
     // TrackRenderer: nearest up close, nearest within a level but blended
@@ -113,6 +122,54 @@ bool VulkanRide::makeTextures(std::string &error)
             return false;
         }
     }
+    return true;
+}
+
+// Points texture t's set at its image: the track's wrap and blend
+// between levels, the white one and the train's are clamped.
+void VulkanRide::writeTextureSet(size_t t)
+{
+    VkDescriptorImageInfo image{};
+    const int k = static_cast<int>(t);
+    image.sampler = k == kWood || k == kIron ? m_repeat : m_clamp;
+    image.imageView = m_textures[t].image.view;
+    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = m_textures[t].set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &image;
+    vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+}
+
+//************************************************************************
+//
+// * Step 10i: a texture pack's pictures for the track, and the train's
+//   again (TrainModel::setTexturePack() changed them), as
+//   VulkanTerrain::setPictures() does it
+//========================================================================
+bool VulkanRide::setPictures(TrackPictures track, std::string &error)
+{
+    if (m_descriptorPool == VK_NULL_HANDLE)
+    {
+        error = "VulkanRide::setPictures: not started";
+        return false;
+    }
+    const size_t count = static_cast<size_t>(kTrainPictures) + TrainModel::pictures().size();
+    if (count != m_textures.size())
+    {
+        error = "VulkanRide::setPictures: the train has a different number of pictures";
+        return false;
+    }
+    m_renderer->waitIdle(); // the frames in flight may still read the old ones
+    for (Texture &texture : m_textures)
+        destroyImage(m_device, texture.image);
+    if (!uploadPictures(std::move(track), error))
+        return false; // (the caller stops drawing with Vulkan: as any failure)
+    for (size_t t = 0; t < m_textures.size(); ++t)
+        writeTextureSet(t);
     return true;
 }
 
@@ -209,19 +266,7 @@ bool VulkanRide::makeLayouts(std::string &error)
             error = failed("vkAllocateDescriptorSets", result);
             return false;
         }
-        VkDescriptorImageInfo image{};
-        const int k = static_cast<int>(t);
-        image.sampler = k == kWood || k == kIron ? m_repeat : m_clamp;
-        image.imageView = picture.image.view;
-        image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        VkWriteDescriptorSet write{};
-        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = picture.set;
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = &image;
-        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+        writeTextureSet(t);
     }
 
     // The push constants: both shaders read them (the vertex shader the
