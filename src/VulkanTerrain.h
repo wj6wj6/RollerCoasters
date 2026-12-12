@@ -106,6 +106,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // also lit by it while it is on, and casting shadows into its maps.
     bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr,
                std::vector<Picture> pictures = {});
+    // Step 10i: other pictures, as many as start() was given (none: the
+    // built-in ones again), for a texture pack chosen while playing; the
+    // card finishes with the old ones first. False (and why) if they
+    // could not go onto the card: the caller stops drawing with it then.
+    bool setPictures(std::vector<Picture> pictures, std::string &error);
     // Step 10h, before start(): whether what it draws into the window is
     // the floor the planar shadows of Lighting off fall on (the island,
     // as TrainView's drawGround() draws it after setupFloor()), or one of
@@ -195,6 +200,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
 
   private:
     bool makeTextures(std::vector<Picture> pictures, std::string &error);
+    bool uploadPictures(std::vector<Picture> pictures, std::string &error);
+    void writeTextureSet(size_t t);
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
     bool makeShadowPipeline(std::string &error);

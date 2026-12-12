@@ -57,6 +57,10 @@ class VulkanScene
         // scenery's trestles from them, as TrainView's LandWorld keeps them).
         bool flat = false;
         bool keepWorld = false;
+        // Step 10i: the texture pack whose pictures the island, the
+        // trestles, what moves, the sea floor and the track are given
+        // (nullptr: the built-in ones); setTexturePack() changes it.
+        std::shared_ptr<const TexturePack::Pack> pack;
     };
 
     // This frame's camera and settings.
@@ -116,6 +120,18 @@ class VulkanScene
     bool start(VulkanRenderer &renderer, const Setup &setup, std::string &error);
     // Lets go of everything, before the renderer stops.
     void stop();
+
+    // Step 10i: another texture pack (nullptr: the built-in pictures)
+    // while playing: every piece's pictures again, the train's from
+    // TrainModel::pictures() (TrainModel::setTexturePack() first). The
+    // card finishes with the old ones first, so only when it changes
+    // (nothing done for the same pack). False and why if they could not
+    // go onto the card: the window stops drawing with Vulkan then.
+    bool setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, std::string &error);
+    const std::shared_ptr<const TexturePack::Pack> &texturePack() const
+    {
+        return m_pack;
+    }
 
     // The track (its mesh onto the card, its trestles once the island is
     // built) as the spline type draws it; rideStatus says why when it
@@ -257,8 +273,9 @@ class VulkanScene
     Setup m_setup;
     VulkanSun m_sun; // Lighting: Sun, and its shadow maps (step 7)
     std::string m_sunStatus;
-    VulkanTerrain m_terrain; // the island (step 5)
-    LandWorld m_world;       // builds it, without OpenGL (LandWorld::takePacked)
+    VulkanTerrain m_terrain;                         // the island (step 5)
+    std::shared_ptr<const TexturePack::Pack> m_pack; // step 10i: whose pictures
+    LandWorld m_world; // builds it, without OpenGL (LandWorld::takePacked)
     std::vector<LandWorld::PackedChunk> m_packed;
     bool m_islandDone = false;  // on the card, or given up on (islandStatus says why)
     std::string m_islandStatus; // "Building the island 40%", or why there is none

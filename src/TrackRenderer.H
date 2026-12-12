@@ -36,12 +36,22 @@ namespace EditOverlay
 {
 class Painter;
 }
+namespace TexturePack
+{
+class Pack;
+}
 
 // The built-in pictures of the sleepers' wood and the rails' iron: 16 x 16
 // RGBA, made the same way every time (TrackRenderer draws them unless a
 // texture pack gives its own). No OpenGL.
 std::vector<unsigned char> trackWoodPixels();
 std::vector<unsigned char> trackIronPixels();
+// Step 10i: the pictures with a texture pack (nullptr: none): its spruce
+// (or oak) planks for the sleepers and its iron block for the rails, as a
+// block game's rails are wood and iron; the built-in ones where it has
+// none. OpenGL's TrackRenderer and Vulkan's ride are given the same.
+void trackPictures(const TexturePack::Pack *pack, std::vector<unsigned char> &wood,
+                   std::vector<unsigned char> &iron);
 
 // Build an orthonormal frame (side, up) for a direction of travel.
 // The frame keeps "up" close to world +Y, so it is shared by the train,
