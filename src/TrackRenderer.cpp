@@ -20,6 +20,7 @@
 #include "TrackRenderer.H"
 #include "EditOverlay.h"
 #include "Materials.h"
+#include "TexturePack.h"
 
 namespace
 {
@@ -587,6 +588,17 @@ std::vector<unsigned char> trackWoodPixels()
 std::vector<unsigned char> trackIronPixels()
 {
     return makeIronPixels();
+}
+
+void trackPictures(const TexturePack::Pack *pack, std::vector<unsigned char> &wood,
+                   std::vector<unsigned char> &iron)
+{
+    using Use = TexturePack::Pack::Use;
+    if (!pack ||
+        !pack->standIn("spruce_planks|planks_spruce|oak_planks|planks_oak", Use::SOLID, wood))
+        wood = makeWoodPixels();
+    if (!pack || !pack->standIn("iron_block", Use::SOLID, iron))
+        iron = makeIronPixels();
 }
 
 void TrackMesh::triangles(std::vector<uint32_t> &indices, int &woodCount) const

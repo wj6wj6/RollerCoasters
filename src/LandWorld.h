@@ -158,6 +158,11 @@ class LandWorld
         bool crisp = false;
     };
     MovingPicture movingPicture(int texture) const;
+    // Step 10i: an island texture's picture (LandTextures number), as
+    // draw() uploads it: the texture pack's where it has one
+    // (setTexturePack), else the built-in one. Vulkan's island and
+    // trestles are given the same.
+    PixelArt::Image pictureOf(int texture) const;
 
     // How many chunks of the island the last draw() drew (the others were
     // out of view).
@@ -227,8 +232,6 @@ class LandWorld
     std::unique_ptr<Scene> m_flat;
     // drawWater() and drawGlass(): the glass, and the water as well
     void drawSeeThrough(bool flat, bool withWater);
-    // the pack's picture for a texture, or the built-in one
-    PixelArt::Image pictureOf(int texture) const;
 
     std::vector<unsigned int> m_textures;
     std::shared_ptr<const TexturePack::Pack> m_pack;
