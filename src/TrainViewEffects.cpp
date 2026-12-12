@@ -61,6 +61,10 @@ class TrainViewScene : public SceneCallbacks
     {
         m_view->drawLandWater();
     }
+    void drawTrainShadow() override
+    {
+        m_view->drawTrain(true);
+    }
     void drawUnderwater(bool shadowPass) override
     {
         if (!shadowPass)

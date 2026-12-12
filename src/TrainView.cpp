@@ -2038,14 +2038,10 @@ void TrainView::drawStuff(bool doingShadows)
 
     // draw the train: a locomotive and five carts with riders (TrainModel).
     // Left out of the cached coarse shadow map while the fine one holds the
-    // train's whole shadow, so the coarse map need not be redrawn as it moves.
-    if (tw->settings.camera != CameraView::Train && m_pTrack->points.size() >= 4 &&
-        !(doingShadows && lighting.inCoarseShadowPass() && !lighting.farShadowHasTrain()))
-    {
-        const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
-        PerfScope part(PerfStage::Train);
-        TrainModel::draw(*m_pTrack, splineType, doingShadows, animationTime());
-    }
+    // train's whole shadow, so the coarse map need not be redrawn as it moves
+    // (and always, while it is stamped on that map in a pass of its own).
+    if (!(doingShadows && lighting.inCoarseShadowPass() && !lighting.farShadowHasTrain()))
+        drawTrain(doingShadows);
 
     // the island's see-through water and glass last, blended over everything
     // behind them (only the glass when the sea's shader draws the water after
@@ -2060,6 +2056,15 @@ void TrainView::drawStuff(bool doingShadows)
             m_land.drawWater(!sceneryOn());
         lighting.setTranslucent(false);
     }
+}
+
+void TrainView::drawTrain(bool doingShadows)
+{
+    if (tw->settings.camera == CameraView::Train || m_pTrack->points.size() < 4)
+        return;
+    const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+    PerfScope part(PerfStage::Train);
+    TrainModel::draw(*m_pTrack, splineType, doingShadows, animationTime());
 }
 
 //
