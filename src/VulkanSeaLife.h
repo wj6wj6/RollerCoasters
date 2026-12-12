@@ -2,8 +2,8 @@
      File:        VulkanSeaLife.h
 
      Comment:     Step 8c of the move to Vulkan (docs/adr/0022): the sea
-                  life (the reef fish, sharks, turtles, rays, the whale,
-                  the glowing jellyfish) drawn with Vulkan into the sea's
+                  life (the reef fish, turtles, squid, the glowing glow
+                  squid, the dolphins) drawn with Vulkan into the sea's
                   pictures, from the same boxes OpenGL draws them from
                   (OceanWorld::seaLife), lit by the sun (sun.frag). What it
                   adds to the steps before:

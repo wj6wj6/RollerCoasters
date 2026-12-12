@@ -5,7 +5,8 @@
 // picture; a part turned on its parent; the tropical fish's two layers tinted. Then a made-up
 // pack (patterns drawn here, no picture of the game's) in a folder of its own under the
 // system's temporary folder: what it has is read, the cod at twice the size; a salmon of the
-// wrong size and a missing turtle are left out, and those creatures keep their plain boxes.
+// wrong size and a missing glow squid are left out, and those creatures keep their plain boxes;
+// the squid and the dolphin are read from where the newer games keep them.
 #include "AppControl.h"
 #include "OceanWorld.h"
 #include "SeaCreatures.h"
@@ -33,7 +34,8 @@ void expect(bool ok, const char *what)
 }
 
 const char *kNames[SeaCreatures::KIND_COUNT] = {
-    "cod", "salmon", "pufferfish", "tropical fish A", "tropical fish B", "turtle"};
+    "cod",    "salmon", "pufferfish", "tropical fish A", "tropical fish B",
+    "turtle", "squid",  "glow squid", "dolphin"};
 
 // Corner c of a box w x h x d in the game's pixels: its point, and its place
 // in the net from (0, 0) (SeaCreatures::kCube).
@@ -50,20 +52,32 @@ void checkSizesAndNames()
 {
     using namespace SeaCreatures;
     expect(layoutWidth(COD) == 32 && layoutHeight(COD) == 32 && layoutWidth(TROPICAL_B) == 32 &&
-               layoutWidth(TURTLE) == 128 && layoutHeight(TURTLE) == 64,
-           "the layouts: 32 x 32 for the fish, 128 x 64 for the turtle");
+               layoutWidth(TURTLE) == 128 && layoutHeight(TURTLE) == 64 &&
+               layoutWidth(SQUID) == 64 && layoutHeight(SQUID) == 32 &&
+               layoutWidth(GLOW_SQUID) == 64 && layoutHeight(GLOW_SQUID) == 32 &&
+               layoutWidth(DOLPHIN) == 64 && layoutHeight(DOLPHIN) == 64,
+           "the layouts: 32 x 32 for the fish, 128 x 64 for the turtle, 64 x 32 for the squid, "
+           "64 x 64 for the dolphin");
     expect(fitsFish(32, 32) && fitsFish(64, 64) && fitsFish(512, 512) && !fitsFish(16, 16) &&
                !fitsFish(32, 64) && !fitsFish(48, 48) && !fitsFish(0, 0),
            "a fish's picture: its layout times a whole number");
     expect(fitsTurtle(128, 64) && fitsTurtle(256, 128) && !fitsTurtle(64, 32) &&
                !fitsTurtle(128, 128) && !fitsTurtle(192, 96),
            "the turtle's picture: its layout times a whole number");
+    expect(fitsSquid(64, 32) && fitsSquid(128, 64) && !fitsSquid(32, 16) && !fitsSquid(64, 64) &&
+               fitsDolphin(64, 64) && fitsDolphin(128, 128) && !fitsDolphin(32, 32) &&
+               !fitsDolphin(64, 32) && fits(GLOW_SQUID, 64, 32) && !fits(GLOW_SQUID, 64, 64) &&
+               fits(DOLPHIN, 64, 64) && fits(TURTLE, 128, 64) && fits(COD, 32, 32),
+           "the squid's and the dolphin's pictures: their layouts times a whole number");
     expect(std::string(packName(COD)) == "fish/cod" &&
                std::string(packName(SALMON)) == "fish/salmon" &&
                std::string(packName(PUFFERFISH)) == "fish/pufferfish" &&
                std::string(packName(TROPICAL_A)) == "fish/tropical_a" &&
                std::string(packName(TROPICAL_B)) == "fish/tropical_b" &&
                std::string(packName(TURTLE)) == "turtle/big_sea_turtle|turtle/turtle" &&
+               std::string(packName(SQUID)) == "squid/squid|squid" &&
+               std::string(packName(GLOW_SQUID)) == "squid/glow_squid" &&
+               std::string(packName(DOLPHIN)) == "dolphin" &&
                patternName(TROPICAL_A, 1) == "fish/tropical_a_pattern_1" &&
                patternName(TROPICAL_B, 6) == "fish/tropical_b_pattern_6",
            "the files under the pack's textures/entity/");
@@ -146,7 +160,8 @@ void checkCube()
 // negative size, every face it shows inside its picture (of a fin's two
 // faces in one plane at least one: the game shows the other from behind,
 // and the pufferfish's back spines have it outside), its middle among its
-// boxes; the fish's fins with no depth.
+// boxes; the fish's fins with no depth (the turtle's flippers, the squid's
+// tentacles and the dolphin's fins have some).
 void checkModels()
 {
     for (int kind = 0; kind < SeaCreatures::KIND_COUNT; ++kind)
@@ -213,7 +228,7 @@ void checkModels()
         const std::string name = kNames[kind];
         expect(parts && sizes, (name + ": parts after their parents, boxes on them").c_str());
         expect(inside, (name + ": every face it shows inside its picture").c_str());
-        if (kind != SeaCreatures::TURTLE) // its flippers are a pixel thick
+        if (kind < SeaCreatures::TURTLE) // the fish
             expect(flat, (name + ": fins with no depth").c_str());
         expect(middle, (name + ": its middle among its boxes").c_str());
     }
@@ -322,9 +337,9 @@ void writePicture(const fs::path &file, int width, int height, std::string &erro
 
 void checkPack()
 {
-    expect(OceanWorld::lifePictures(nullptr).size() == 26,
-           "lifePictures(nullptr): one empty picture for each of the 26 (4 kinds, 22 varieties of "
-           "tropical fish)");
+    expect(OceanWorld::lifePictures(nullptr).size() == 29,
+           "lifePictures(nullptr): one empty picture for each of the 29 (4 kinds, 22 varieties of "
+           "tropical fish, then the squid, the glow squid and the dolphin)");
     bool empty = true;
     for (const SeaCreatures::Picture &p : OceanWorld::lifePictures(nullptr))
         empty = empty && p.width == 0 && p.rgba.empty();
@@ -336,6 +351,7 @@ void checkPack()
     const fs::path textures = folder / "assets" / "minecraft" / "textures";
     fs::create_directories(textures / "entity" / "fish");
     fs::create_directories(textures / "entity" / "turtle");
+    fs::create_directories(textures / "entity" / "squid");
     fs::create_directories(textures / "block");
     std::ofstream(folder / "pack.mcmeta") << "{\"pack\": {\"pack_format\": 15, "
                                              "\"description\": \"SeaCreaturesCheck\"}}\n";
@@ -350,6 +366,10 @@ void checkPack()
     writePicture(fish / "tropical_a.png", 32, 32, error, written);
     writePicture(fish / "tropical_a_pattern_1.png", 32, 32, error, written);
     writePicture(fish / "tropical_b.png", 32, 32, error, written); // no pattern of its own
+    // the squid where the newer games keep it, the dolphin twice the size,
+    // no glow squid
+    writePicture(textures / "entity" / "squid" / "squid.png", 64, 32, error, written);
+    writePicture(textures / "entity" / "dolphin.png", 128, 128, error, written);
     writePicture(textures / "block" / "snow.png", 16, 16, error, written);
     if (!error.empty())
         std::printf("%s\n", error.c_str());
@@ -363,12 +383,13 @@ void checkPack()
         return i < pictures.size() && pictures[i].width == width &&
                pictures[i].rgba.size() == static_cast<size_t>(width * pictures[i].height * 4);
     };
-    expect(pictures.size() == 26 && has(0, 64) && pictures[1].width == 0 && has(2, 32) &&
-               has(3, 256),
+    expect(pictures.size() == 29 && has(0, 64) && pictures[1].width == 0 && has(2, 32) &&
+               has(3, 256) && has(26, 64) && pictures[27].width == 0 && has(28, 128),
            "lifePictures(): the cod at twice the size, the pufferfish, the turtle under its newer "
-           "name; not the salmon of the wrong size");
+           "name, the squid, the dolphin at twice the size; not the salmon of the wrong size, nor "
+           "the glow squid the pack has not");
     bool varieties = true;
-    for (size_t i = 4; i < pictures.size(); ++i)
+    for (size_t i = 4; i < 26; ++i)
         varieties = varieties && has(i, 32);
     expect(varieties,
            "lifePictures(): every variety of tropical fish, with or without its pattern");
@@ -384,9 +405,10 @@ void checkPack()
     for (const OceanWorld::Box &b : boxes)
         if (b.picture >= 0 && static_cast<size_t>(b.picture) < worn.size())
             ++worn[static_cast<size_t>(b.picture)];
-    expect(worn[0] > 0 && worn[1] == 0 && worn[2] > 0 && worn[3] > 0 && worn[4] > 0,
-           "seaLife(): the cod, the pufferfish, the turtles and the tropical fish dressed, the "
-           "salmon plain");
+    expect(worn[0] > 0 && worn[1] == 0 && worn[2] > 0 && worn[3] > 0 && worn[4] > 0 &&
+               worn[26] > 0 && worn[27] == 0 && worn[28] > 0,
+           "seaLife(): the cod, the pufferfish, the turtles, the tropical fish, the squid and the "
+           "dolphins dressed, the salmon and the glow squid plain");
 
     // and with no pictures at all, nothing changes: the same boxes as before
     std::vector<OceanWorld::Box> none, plain;

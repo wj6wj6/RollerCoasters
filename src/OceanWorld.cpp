@@ -64,7 +64,7 @@ const int kSizeY = kMaxY - kMinY + 1;
 const int kDeepestTop = -9; // top layer of the deep sea bed (y = -40)
 
 // Nothing that grows or is built on the sea bed reaches above this layer
-// (y = -15), so the whale, the rays and the turtles can roam above it.
+// (y = -15), so the dolphins and the turtles can roam above it.
 const int kSceneryTop = -4;
 
 // Room kept free around the ride. Blocks are carved out of a tube around it;
@@ -150,7 +150,7 @@ bool isCoral(int block)
 // The demo ride, the "Grand Tour". The first 25 points are the underwater
 // part: it leaves the island to the east and dives through ring gates into
 // the reef, turns south through the kelp forest and a rock arch, runs west
-// through the ruins, past the jellyfish and the wreck, north through a
+// through the ruins, past the glow squid and the wreck, north through a
 // lamp-lit portal into the crystal tunnel, and climbs out through more rings
 // back onto the island. It stays a few units above the sea bed; everything in
 // its way is carved out, whichever spline type draws it.
@@ -655,7 +655,7 @@ struct Clearance
     }
 };
 
-// The ruins, the wreck and the jellyfish need level ground: no outcrops here.
+// The ruins, the wreck and the glow squid over them need level ground: no outcrops here.
 bool keptFlat(float cx, float cz)
 {
     cx /= kScale; // the first layout's units
@@ -1997,7 +1997,8 @@ struct Life
         out.push_back(b);
     }
     // A box of a block game's model (SeaCreatures.h) on a part whose matrix
-    // is `part`, wearing `picture`: white, so the picture shows as it is.
+    // is `part`, wearing `picture`: white, so the picture shows as it is;
+    // with none (-1), in the colour as it is now.
     void box(const float part[16], int kind, const SeaCreatures::Box &from, int picture)
     {
         OceanWorld::Box b;
@@ -2013,10 +2014,15 @@ struct Life
             const bool flat = from.size[k] == 0.0f;
             b.lo[k] = from.origin[k] - (flat ? hair : 0.0f);
             b.hi[k] = from.origin[k] + from.size[k] + (flat ? hair : 0.0f);
-            b.colour[k] = 255;
+            b.colour[k] = picture >= 0 ? 255 : current[k];
         }
-        b.glow = 0.0f;
+        b.glow = glow;
         b.picture = picture;
+        if (picture < 0)
+        {
+            out.push_back(b);
+            return;
+        }
         const float across = 1.0f / static_cast<float>(SeaCreatures::layoutWidth(kind));
         const float down = 1.0f / static_cast<float>(SeaCreatures::layoutHeight(kind));
         b.netU[0] = static_cast<float>(from.u) * across;
@@ -2039,7 +2045,8 @@ struct Life
 
 // The pictures seaLife() can put on its creatures (OceanWorld::lifePictures):
 // the cod, the salmon, the pufferfish and the turtle, then one for each
-// variety of tropical fish (kTropical).
+// variety of tropical fish (kTropical), then the squid, the glow squid and
+// the dolphin (after the fish, so the numbers the fish had stay theirs).
 enum LifePicture
 {
     COD_PICTURE,
@@ -2072,7 +2079,10 @@ const Tropical kTropical[] = {
     {0, 2, {200, 40, 45}, {250, 210, 70}},    {1, 3, {70, 150, 70}, {200, 230, 90}},
     {0, 6, {130, 70, 190}, {250, 250, 250}},  {1, 1, {90, 60, 40}, {240, 150, 50}}};
 const int kTropicalCount = static_cast<int>(sizeof(kTropical) / sizeof(kTropical[0]));
-const int kLifePictures = TROPICAL_PICTURES + kTropicalCount;
+const int SQUID_PICTURE = TROPICAL_PICTURES + kTropicalCount;
+const int GLOW_SQUID_PICTURE = SQUID_PICTURE + 1;
+const int DOLPHIN_PICTURE = SQUID_PICTURE + 2;
+const int kLifePictures = DOLPHIN_PICTURE + 1;
 int tropicalKind(int variety)
 {
     return kTropical[variety].shape == 0 ? SeaCreatures::TROPICAL_A : SeaCreatures::TROPICAL_B;
@@ -2129,8 +2139,15 @@ bool wears(const std::vector<SeaCreatures::Picture> *pictures, int n)
 
 // A block game's creature where the plain one would be (facing +z, its
 // middle at the origin), wearing `picture`. motion: degrees its tail wags
-// or its flippers beat.
-void addCreature(Life &life, int kind, int picture, float motion)
+// or its flippers beat. Without a picture (-1) its boxes are given
+// `plain`'s colours, one for each box (the last for the rest), and `eyes`,
+// a box on one of its parts, is drawn dark.
+struct PlainLook
+{
+    std::vector<std::array<unsigned char, 3>> colours;
+    SeaCreatures::Box eyes;
+};
+void addCreature(Life &life, int kind, int picture, float motion, const PlainLook *plain = nullptr)
 {
     const SeaCreatures::Model &model = SeaCreatures::model(kind);
     SeaCreatures::partMatrices(model, motion, life.parts);
@@ -2139,8 +2156,22 @@ void addCreature(Life &life, int kind, int picture, float motion)
     // round about x, to the sea's y up and head to +z
     life.scale(kGamePixel, -kGamePixel, -kGamePixel);
     life.translate(-model.centre[0], -model.centre[1], -model.centre[2]);
-    for (const SeaCreatures::Box &b : model.boxes)
+    for (size_t i = 0; i < model.boxes.size(); ++i)
+    {
+        const SeaCreatures::Box &b = model.boxes[i];
+        if (picture < 0 && plain && !plain->colours.empty())
+            life.colour(plain->colours[(std::min)(i, plain->colours.size() - 1)].data());
         life.box(&life.parts[static_cast<size_t>(b.part) * 16], kind, b, picture);
+    }
+    if (picture < 0 && plain)
+    {
+        // (dark, and not glowing with the rest)
+        const float glow = life.glow;
+        life.glow = 0.0f;
+        life.colour(16, 16, 20);
+        life.box(&life.parts[static_cast<size_t>(plain->eyes.part) * 16], kind, plain->eyes, -1);
+        life.glow = glow;
+    }
     life.pop();
 }
 
@@ -2232,10 +2263,19 @@ struct ReefFish
 // above (the top of what is there, the train's room where the ride
 // passes, the highest of the column and its eight neighbours, so a fish
 // over the edge of a coral head does not clip it), and the fish.
+// A squid (seaLife()): it keeps alone to a ring of open water round (x, z),
+// `radius` across, at about height y, swimming round it a stroke at a time.
+struct SquidSpot
+{
+    float x, y, z, radius, phase;
+    bool glow; // a glow squid
+};
+
 struct Reef
 {
     std::vector<float> floor;
     std::vector<ReefFish> fish;
+    std::vector<SquidSpot> squid;
     // every fish's path, one point after another: x, z, the height (y)
     // and how much room it has to sway there (0 .. 1)
     std::vector<std::array<float, 4>> path;
@@ -2618,11 +2658,12 @@ Reef findReef()
                 hoverLo = 1.2f;
                 hoverRange = 1.5f;
             }
-            else if (!reefy && roll < 0.025f * nearby && d > 12.0f)
+            else if (!reefy && roll < 0.14f * nearby && d > 8.0f)
             {
-                // cod and salmon over open sand, four to seven about here
+                // cod and salmon over the sand and the kelp, one to three
+                // about here, so no stretch of the ride is without a fish
                 kind.what = pick < 0.6f ? COD_FISH : SALMON_FISH;
-                count = 4 + static_cast<int>(unit(bx, bz, 656u) * 4.0f);
+                count = 1 + static_cast<int>(unit(bx, bz, 656u) * 2.999f);
                 reachX = 30.0f + stretchOf * 25.0f;
                 speedLo = 3.4f;
                 speedRange = 1.4f;
@@ -2744,6 +2785,51 @@ Reef findReef()
                 reef.fish.push_back(s);
             }
         }
+
+    // Squid, each alone in the open water beside the ride (16 to 50 units
+    // from it), well over the reef and the kelp and under the fish's
+    // ceiling, here and there; between the ruins and the wreck, where it is
+    // darkest, glow squid instead, a few more of them.
+    for (int bx = -kHalf + 4; bx < kHalf - 4; bx += 5)
+        for (int bz = -kHalf + 4; bz < kHalf - 4; bz += 5)
+        {
+            SquidSpot q{};
+            q.x = centerOf(bx) + (unit(bx, bz, 681u) - 0.5f) * kBlock * 4.0f;
+            q.z = centerOf(bz) + (unit(bx, bz, 682u) - 0.5f) * kBlock * 4.0f;
+            const int cbx = blockOf(q.x), cbz = blockOf(q.z);
+            const float d = away[Reef::at(cbx, cbz)];
+            if (d < 16.0f || d > 50.0f)
+                continue;
+            // the first layout's region of the ruins and the wreck, scaled out
+            q.glow = q.x > -122.0f * kScale && q.x < -34.0f * kScale && q.z > 168.0f * kScale &&
+                     q.z < 208.0f * kScale;
+            if (unit(bx, bz, 683u) > (q.glow ? 0.4f : 0.2f))
+                continue;
+            q.radius = 5.0f + 5.0f * unit(bx, bz, 684u);
+            // the highest reef round its ring, a squid length out, and no
+            // nearer the ride than 12 anywhere on it
+            float high = -1.0e9f;
+            bool clear = true;
+            for (int r = 0; r < 16 && clear; ++r)
+            {
+                const float a = static_cast<float>(r) * 0.3927f;
+                for (float out : {q.radius - 4.0f, q.radius + 4.0f})
+                {
+                    const float px = q.x + cosf(a) * out, pz = q.z + sinf(a) * out;
+                    const int pbx = blockOf(px), pbz = blockOf(pz);
+                    if (pbx < -kHalf || pbx >= kHalf || pbz < -kHalf || pbz >= kHalf ||
+                        away[Reef::at(pbx, pbz)] < 12.0f)
+                        clear = false;
+                    else
+                        high = fmaxf(high, reef.floorAt(px, pz));
+                }
+            }
+            q.y = fminf(high + 8.0f + 6.0f * unit(bx, bz, 685u), kFishCeiling - 3.0f);
+            if (!clear || q.y < high + 7.0f)
+                continue;
+            q.phase = unit(bx, bz, 686u) * 6.2832f;
+            reef.squid.push_back(q);
+        }
     return reef;
 }
 
@@ -2768,29 +2854,6 @@ void addFishShape(Life &life, const unsigned char body[3], const unsigned char f
     life.translate(0.0f, 0.0f, -0.55f);
     life.rotate(wag, 0.0f, 1.0f, 0.0f);
     life.box(-0.06f, -0.38f, -0.5f, 0.06f, 0.38f, 0.0f);
-    life.pop();
-}
-
-void addShark(Life &life, float time)
-{
-    life.colour(92, 108, 128);
-    life.box(-0.7f, -0.6f, -2.0f, 0.7f, 0.7f, 2.2f);
-    life.box(-0.5f, -0.45f, 2.2f, 0.5f, 0.4f, 3.6f);
-    life.colour(16, 16, 20);
-    life.box(-0.52f, 0.02f, 2.75f, 0.52f, 0.2f, 2.95f); // eyes
-    life.colour(214, 220, 226);
-    life.box(-0.6f, -0.75f, -1.6f, 0.6f, -0.6f, 3.2f); // pale belly
-    life.colour(74, 88, 108);
-    life.box(-0.08f, 0.7f, -0.6f, 0.08f, 1.7f, 0.5f); // dorsal fin
-    life.box(0.7f, -0.5f, 0.2f, 2.0f, -0.35f, 1.1f);  // pectoral fins
-    life.box(-2.0f, -0.5f, 0.2f, -0.7f, -0.35f, 1.1f);
-    life.push();
-    life.translate(0.0f, 0.0f, -2.0f);
-    life.rotate(sinf(time * 2.4f) * 18.0f, 0.0f, 1.0f, 0.0f);
-    life.box(-0.45f, -0.4f, -1.8f, 0.45f, 0.45f, 0.0f);
-    life.translate(0.0f, 0.0f, -1.8f);
-    life.rotate(sinf(time * 2.4f - 0.9f) * 22.0f, 0.0f, 1.0f, 0.0f);
-    life.box(-0.08f, -1.1f, -1.1f, 0.08f, 1.5f, 0.0f); // tail fin
     life.pop();
 }
 
@@ -2823,84 +2886,116 @@ void addTurtle(Life &life, float time)
     }
 }
 
-void addRay(Life &life, float time)
+// The squid and the dolphin without a pack's pictures: their models' boxes
+// in plain colours (one for each box, as SeaCreatures builds them) and
+// dark eyes.
+const PlainLook &plainSquid(bool glow)
 {
-    life.colour(52, 68, 96);
-    life.box(-1.2f, -0.1f, -1.2f, 1.2f, 0.25f, 1.4f);
-    life.box(-0.08f, -0.03f, -4.2f, 0.08f, 0.07f, -1.2f); // tail
-    life.box(-0.9f, -0.05f, 1.4f, -0.5f, 0.15f, 2.0f);    // head fins
-    life.box(0.5f, -0.05f, 1.4f, 0.9f, 0.15f, 2.0f);
-    life.colour(16, 16, 20);
-    life.box(-1.22f, 0.08f, 1.0f, 1.22f, 0.2f, 1.14f); // eyes
-    life.colour(214, 222, 230);
-    life.box(-1.1f, -0.2f, -1.0f, 1.1f, -0.1f, 1.2f); // white belly
-    for (int side = -1; side <= 1; side += 2)
-    {
-        const float s = static_cast<float>(side);
-        life.colour(52, 68, 96);
-        life.push();
-        life.translate(1.2f * s, 0.05f, 0.0f);
-        life.rotate(sinf(time * 1.6f) * 22.0f * s, 0.0f, 0.0f, 1.0f);
-        if (side > 0)
-            life.box(0.0f, -0.1f, -1.0f, 1.8f, 0.12f, 1.1f);
-        else
-            life.box(-1.8f, -0.1f, -1.0f, 0.0f, 0.12f, 1.1f);
-        life.translate(1.8f * s, 0.0f, 0.0f);
-        life.rotate(sinf(time * 1.6f - 0.8f) * 28.0f * s, 0.0f, 0.0f, 1.0f);
-        life.colour(44, 58, 84);
-        if (side > 0)
-            life.box(0.0f, -0.07f, -0.6f, 1.5f, 0.09f, 0.7f);
-        else
-            life.box(-1.5f, -0.07f, -0.6f, 0.0f, 0.09f, 0.7f);
-        life.pop();
-    }
+    static const PlainLook squid = {{{38, 58, 88}, {52, 76, 108}},
+                                    {0, {-6.1f, 2.0f, -1.0f}, {12.2f, 2.0f, 2.0f}, 0, 0}};
+    static const PlainLook glowing = {{{28, 112, 122}, {70, 180, 172}},
+                                      {0, {-6.1f, 2.0f, -1.0f}, {12.2f, 2.0f, 2.0f}, 0, 0}};
+    return glow ? glowing : squid;
+}
+const PlainLook &plainDolphin()
+{
+    static const PlainLook dolphin = {{{112, 124, 140},
+                                       {92, 104, 120},
+                                       {92, 104, 120},
+                                       {92, 104, 120},
+                                       {112, 124, 140},
+                                       {92, 104, 120},
+                                       {120, 132, 148},
+                                       {160, 168, 178}},
+                                      {6, {-4.1f, -1.0f, -1.0f}, {8.2f, 1.0f, 1.0f}, 0, 0}};
+    return dolphin;
 }
 
-void addWhale(Life &life, float time)
+// A squid at `time` (Reef::squid): round its ring a stroke at a time. Its
+// tentacles spread slowly, then close hard, and it shoots forward and
+// coasts, its top first, tipped further over the faster it goes.
+void addSquid(Life &life, const SquidSpot &q, float time,
+              const std::vector<SeaCreatures::Picture> *pictures)
 {
-    life.colour(58, 84, 120);
-    life.box(-2.0f, -1.6f, -5.0f, 2.0f, 2.0f, 5.0f);
-    life.box(-1.8f, -1.2f, 5.0f, 1.8f, 1.6f, 8.6f);
-    life.colour(16, 16, 20);
-    life.box(-1.83f, -0.5f, 6.0f, 1.83f, -0.1f, 6.4f); // eyes
-    life.colour(58, 84, 120);
-    life.box(-0.25f, 2.0f, -2.6f, 0.25f, 2.7f, -1.4f); // dorsal fin
-    life.colour(204, 214, 224);
-    life.box(-1.8f, -2.1f, -4.0f, 1.8f, -1.6f, 8.2f); // throat and belly
-    life.colour(46, 68, 100);
-    life.box(2.0f, -1.5f, 1.0f, 4.8f, -1.2f, 3.2f); // flippers
-    life.box(-4.8f, -1.5f, 1.0f, -2.0f, -1.2f, 3.2f);
-    const float beat = sinf(time * 0.9f);
+    const float period = 2.6f + 0.13f * q.phase; // seconds a stroke
+    const float t = time / period + q.phase;
+    const float stroke = floorf(t), f = t - stroke;
+    float flare = 0.0f, push = 0.0f, speed = 0.0f;
+    if (f < 0.55f)
+    {
+        const float open = f / 0.55f;
+        flare = 40.0f * open * open * (3.0f - 2.0f * open);
+    }
+    else
+    {
+        const float g = (f - 0.55f) / 0.45f;
+        flare = 40.0f * fmaxf(1.0f - g * 4.0f, 0.0f);
+        push = 1.0f - (1.0f - g) * (1.0f - g) * (1.0f - g);
+        speed = (1.0f - g) * (1.0f - g);
+    }
+    const float turn = q.phase < 3.1416f ? 1.0f : -1.0f; // which way round
+    const float a = (stroke + push) * 2.0f / q.radius * turn + q.phase;
     life.push();
-    life.translate(0.0f, 0.2f, -5.0f);
-    life.rotate(beat * 8.0f, 1.0f, 0.0f, 0.0f);
-    life.colour(58, 84, 120);
-    life.box(-1.4f, -1.2f, -4.5f, 1.4f, 1.3f, 0.0f);
-    life.translate(0.0f, 0.0f, -4.5f);
-    life.rotate(sinf(time * 0.9f - 0.7f) * 12.0f, 1.0f, 0.0f, 0.0f);
-    life.box(-0.8f, -0.6f, -3.4f, 0.8f, 0.7f, 0.0f);
-    life.colour(46, 68, 100);
-    life.box(-3.2f, -0.2f, -4.8f, 3.2f, 0.2f, -3.2f); // fluke
+    life.translate(q.x + cosf(a) * q.radius, q.y + 0.8f * sinf(time * 0.3f + q.phase),
+                   q.z + sinf(a) * q.radius);
+    // the way round its ring: along (-sin a, cos a), turned
+    life.rotate(atan2f(-sinf(a) * turn, cosf(a) * turn) * 57.29578f, 0.0f, 1.0f, 0.0f);
+    life.rotate(50.0f + 30.0f * speed, 1.0f, 0.0f, 0.0f);
+    const float size = 1.8f + 0.4f * (q.phase / 6.2832f);
+    life.scale(size, size, size);
+    const int kind = q.glow ? SeaCreatures::GLOW_SQUID : SeaCreatures::SQUID;
+    const int picture = q.glow ? GLOW_SQUID_PICTURE : SQUID_PICTURE;
+    // a glow squid glows, as the game's shines in the dark, dimly enough
+    // not to stand out from the reef's own lights
+    life.glow = q.glow ? 0.3f : 0.0f;
+    addCreature(life, kind, wears(pictures, picture) ? picture : -1, flare + 4.0f,
+                &plainSquid(q.glow));
+    life.glow = 0.0f;
     life.pop();
 }
 
-void addJellyfish(Life &life, float time, float seed, const unsigned char colour[3])
+// A pod of dolphins' patch of water (a Lap) and when each comes up to
+// breathe: they swim 4 to 11 under the surface, rising and sinking, and
+// every `kBreath` seconds leap clear of the water and dive back in.
+const float kBreath = 14.0f;
+void dolphinAt(const Lap &lap, float time, float leap, float out[3])
 {
-    const float pulse = sinf(time * 1.8f + seed * 9.0f);
-    life.colour(colour);
+    float w[3];
+    wanderAt(time * lap.speed / kScale + lap.phase, lap.phase, false, w);
+    const float cycle = time / kBreath + leap;
+    const float f = cycle - floorf(cycle);
+    float y = lap.y + 3.2f * sinf(f * 6.2832f);
+    // the leap, at the top of the rise: 2 seconds through the air
+    if (f > 0.18f && f < 0.32f)
+        y += 9.0f * sinf((f - 0.18f) / 0.14f * 3.1416f);
+    out[0] = lap.x * kScale + w[0] * lap.radiusX * kScale;
+    out[1] = y;
+    out[2] = lap.z * kScale + w[2] * lap.radiusZ * kScale;
+}
+
+// A dolphin of a pod: one after another on the pod's way, each a little
+// to its own side, leaping one after the other.
+void addDolphin(Life &life, const Lap &lap, int one, float time,
+                const std::vector<SeaCreatures::Picture> *pictures)
+{
+    const float own = time - 1.1f * static_cast<float>(one);
+    const float leap = 0.05f * static_cast<float>(one);
+    float here[3], next[3];
+    dolphinAt(lap, own, leap, here);
+    dolphinAt(lap, own + 0.05f, leap, next);
+    const float dx = next[0] - here[0], dy = next[1] - here[1], dz = next[2] - here[2];
+    const float flat = sqrtf(dx * dx + dz * dz) + 1.0e-5f;
+    const float side = one == 0 ? 0.0f : (one % 2 == 1 ? 2.5f : -2.5f);
+    const float pitch = fmaxf(-1.1f, fminf(1.1f, atan2f(dy, flat)));
     life.push();
-    life.scale(1.0f + 0.13f * pulse, 1.0f - 0.1f * pulse, 1.0f + 0.13f * pulse);
-    life.box(-0.8f, 0.0f, -0.8f, 0.8f, 0.9f, 0.8f);
-    life.box(-0.55f, 0.9f, -0.55f, 0.55f, 1.25f, 0.55f);
+    life.translate(here[0] + dz / flat * side, here[1], here[2] - dx / flat * side);
+    life.rotate(atan2f(dx, dz) * 57.29578f, 0.0f, 1.0f, 0.0f);
+    life.rotate(-pitch * 57.29578f, 1.0f, 0.0f, 0.0f);
+    life.scale(lap.scale, lap.scale, lap.scale);
+    addCreature(life, SeaCreatures::DOLPHIN,
+                wears(pictures, DOLPHIN_PICTURE) ? DOLPHIN_PICTURE : -1,
+                sinf(own * 6.0f + lap.phase) * 10.0f, &plainDolphin());
     life.pop();
-    for (int k = 0; k < 4; ++k)
-    {
-        const float x = (k % 2 == 0 ? -0.45f : 0.45f);
-        const float z = (k / 2 == 0 ? -0.45f : 0.45f);
-        const float sway = sinf(time * 1.3f + seed * 5.0f + static_cast<float>(k)) * 0.18f;
-        life.box(x - 0.07f, -1.2f, z - 0.07f, x + 0.07f, 0.0f, z + 0.07f);
-        life.box(x - 0.06f + sway, -2.4f, z - 0.06f, x + 0.06f + sway, -1.2f, z + 0.06f);
-    }
 }
 
 } // namespace
@@ -3678,8 +3773,8 @@ float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVe
 // some 6000 boxes each with its own glMultMatrixf and glBegin cost several
 // milliseconds of the processor's time a pass. Not into the shadow maps;
 // not at all in a pass that clips away everything below clipBelowY while
-// every box is under it (the mirrored picture, but for the few seconds an
-// hour the whale breaks the surface).
+// every box is under it (the mirrored picture, but for the seconds a
+// dolphin leaps clear of the water).
 void OceanWorld::drawSeaLife(float time, float clipBelowY)
 {
     if (m_lifeUploadStale || !m_lifeMesh)
@@ -3822,18 +3917,13 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         life.pop();
     }
 
+    // Squid in the open water beside the ride, each alone on its ring
+    // (theReef()), and glow squid between the ruins and the wreck.
+    for (const SquidSpot &q : reef.squid)
+        addSquid(life, q, time, pictures);
+
     // Everything large keeps above the scenery limit (y = -15) and roams its
     // own patch of open water.
-    const Lap sharks[] = {{238.0f, -10.5f, 60.0f, 40.0f, 110.0f, 0.075f, 0.0f, 1.4f},
-                          {244.0f, -9.0f, 90.0f, 36.0f, 100.0f, 0.06f, 3.3f, 1.2f},
-                          {40.0f, -10.0f, 246.0f, 150.0f, 30.0f, 0.055f, 1.2f, 1.5f}};
-    for (const Lap &lap : sharks)
-    {
-        enterLap(life, lap, time, 0.9f);
-        addShark(life, time + lap.phase);
-        life.pop();
-    }
-
     const Lap turtles[] = {{196.0f, -12.0f, -6.0f, 40.0f, 46.0f, 0.07f, 0.5f, 1.5f},
                            {-66.0f, -11.0f, 176.0f, 55.0f, 17.0f, 0.06f, 2.0f, 1.3f},
                            {-185.0f, -10.0f, -165.0f, 16.0f, 16.0f, 0.16f, 4.0f, 1.4f}};
@@ -3848,51 +3938,23 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         life.pop();
     }
 
-    const Lap rays[] = {{120.0f, -9.5f, 232.0f, 115.0f, 38.0f, 0.05f, 0.0f, 2.2f},
-                        {-40.0f, -8.5f, 256.0f, 85.0f, 26.0f, 0.055f, 2.6f, 2.0f}};
-    for (const Lap &lap : rays)
+    // Dolphins, two or one to a pod, over the reef, the kelp and the
+    // ruins: under the surface, over the ride, leaping now and then.
+    struct Pod
     {
-        enterLap(life, lap, time, 0.6f);
-        addRay(life, time + lap.phase);
-        life.pop();
-    }
-
-    const Lap whale = {214.0f, -7.5f, 112.0f, 58.0f, 118.0f, 0.03f, 0.4f, 2.2f};
-    enterLap(life, whale, time, 0.4f);
-    addWhale(life, time);
-    life.pop();
-
-    // Glowing jellyfish drifting between the ruins and the wreck, kept out
-    // of the way of the train.
-    const unsigned char jellyColours[3][3] = {{255, 150, 220}, {140, 230, 255}, {190, 150, 255}};
-    life.glow = 0.75f;
-    for (int i = 0; i < 60; ++i)
-    {
-        const float fx = static_cast<float>(hash(i, 1, 611u) % 1000u) * 0.001f;
-        const float fz = static_cast<float>(hash(i, 2, 611u) % 1000u) * 0.001f;
-        const float fy = static_cast<float>(hash(i, 3, 611u) % 1000u) * 0.001f;
-        const float seed = static_cast<float>(i) * 0.37f;
-        // the first layout's region, scaled out
-        const float x = (-122.0f + 88.0f * fx) * kScale;
-        float z = (168.0f + 40.0f * fz) * kScale;
-        const float y = -30.0f + 17.0f * fy;
-        // The ride runs through here at about z = 470 - 490, y = -34.
-        const float rideZ = (188.0f + (-12.0f - x / kScale) * (8.0f / 120.0f)) * kScale;
-        if (y < -21.0f && fabsf(z - rideZ) < 8.0f)
-            z = rideZ + (z < rideZ ? -9.0f : 9.0f);
-        life.push();
-        life.translate(x + sinf(time * 0.21f + seed * 4.0f) * 1.2f,
-                       y + sinf(time * 0.5f + seed * 7.0f) * 1.3f,
-                       z + cosf(time * 0.17f + seed * 3.0f) * 1.2f);
-        const float size = 1.0f + 0.6f * fy;
-        life.scale(size, size, size);
-        addJellyfish(life, time, seed, jellyColours[i % 3]);
-        life.pop();
-    }
+        Lap lap;
+        int count;
+    };
+    const Pod pods[] = {{{236.0f, -8.0f, 70.0f, 30.0f, 70.0f, 0.09f, 0.0f, 2.0f}, 2},
+                        {{100.0f, -8.0f, 200.0f, 100.0f, 20.0f, 0.08f, 2.6f, 2.0f}, 2},
+                        {{-150.0f, -8.0f, 170.0f, 40.0f, 25.0f, 0.1f, 1.2f, 1.9f}, 1}};
+    for (const Pod &pod : pods)
+        for (int one = 0; one < pod.count; ++one)
+            addDolphin(life, pod.lap, one, time, pictures);
 
     // One run of boxes for each picture, plain ones first (OpenGL binds each
     // picture once, Vulkan draws each run with its own set); among the plain
-    // ones the jellyfish, which glow, stay last, as they were.
+    // ones the glow squid, which glow, last.
     std::stable_sort(out.begin(), out.end(), [](const Box &a, const Box &b) {
         return a.picture != b.picture ? a.picture < b.picture : a.glow < b.glow;
     });
@@ -3916,6 +3978,12 @@ std::vector<SeaCreatures::Picture> OceanWorld::lifePictures(const TexturePack::P
          list[PUFFERFISH_PICTURE]);
     read(SeaCreatures::packName(SeaCreatures::TURTLE), SeaCreatures::fitsTurtle,
          list[TURTLE_PICTURE]);
+    read(SeaCreatures::packName(SeaCreatures::SQUID), SeaCreatures::fitsSquid,
+         list[static_cast<size_t>(SQUID_PICTURE)]);
+    read(SeaCreatures::packName(SeaCreatures::GLOW_SQUID), SeaCreatures::fitsSquid,
+         list[static_cast<size_t>(GLOW_SQUID_PICTURE)]);
+    read(SeaCreatures::packName(SeaCreatures::DOLPHIN), SeaCreatures::fitsDolphin,
+         list[static_cast<size_t>(DOLPHIN_PICTURE)]);
     Picture bases[2];
     for (int shape = 0; shape < 2; ++shape)
         read(SeaCreatures::packName(SeaCreatures::TROPICAL_A + shape), SeaCreatures::fitsFish,

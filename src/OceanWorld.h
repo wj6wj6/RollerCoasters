@@ -15,9 +15,9 @@
                   * a rocky islet with a long tunnel through it, lit only
                     by glowing crystals,
                   * ring gates where the ride dives and where it surfaces,
-                  * sea life: fish roaming the reefs, each alone on its
-                    own way, sharks, turtles, rays, a whale and glowing
-                    jellyfish.
+                  * sea life, all of it a block game's: fish roaming the
+                    reefs and the sand, each alone on its own way,
+                    turtles, squid, glow squid and leaping dolphins.
 
                   The world is a grid of 5 x 5 x 5 blocks. It is built once
                   into vertex buffers (BlockMesh), with Minecraft-like smooth lighting
@@ -87,7 +87,7 @@ class OceanWorld
     // height (the mirrored picture for the water, whose light shader clips
     // away everything under the water, LightingFrame::clipBelowY), so what
     // lies wholly below it is left out: most of the sea floor, and the sea
-    // life unless the whale breaks the surface.
+    // life unless a dolphin leaps clear of the water.
     void draw(bool shadowPass, float time, float clipBelowY = -1e9f);
 
     // Step 8c of the move to Vulkan (docs/adr/0022): what draw() draws, as
@@ -113,11 +113,11 @@ class OceanWorld
     };
     std::vector<Picture> pictures() const;
 
-    // The sea life at `time` (seconds): every fish, shark, turtle, ray, the
-    // whale and the jellyfish, each a few boxes. A box is the corners lo and
-    // hi in its own coordinates, which `model` takes to the world's (column
+    // The sea life at `time` (seconds): every fish, turtle, squid, glow
+    // squid and dolphin, each a few boxes. A box is the corners lo and hi in
+    // its own coordinates, which `model` takes to the world's (column
     // major, as glMultMatrixf), with one colour (white under a picture) and
-    // how much it glows by itself (the jellyfish). Its faces face out, each
+    // how much it glows by itself (the glow squid). Its faces face out, each
     // with its own normal, in SeaCreatures::kCube's order.
     //
     // With `pictures` (lifePictures()), the creatures a texture pack has a
@@ -126,7 +126,9 @@ class OceanWorld
     // u = netU[0] + du . (netU[1], netU[2], netU[3]) across and
     // v = netV[0] + dv . (netV[1], netV[2], netV[3]) down (0..1, du and dv
     // from SeaCreatures::kCube). The rest keep their plain boxes (picture
-    // -1, the nets 0). The boxes come sorted by picture, plain ones first,
+    // -1, the nets 0): the fish and the turtles a few boxes of their own,
+    // the squid and the dolphins their models' boxes in plain colours. The
+    // boxes come sorted by picture, plain ones first,
     // so each picture is one run of them.
     struct Box
     {
@@ -143,8 +145,9 @@ class OceanWorld
     // The pictures the sea life can wear, from a texture pack's entity
     // folder (nullptr: none): the cod, the salmon, the pufferfish and the
     // turtle as they are (pictures 0 to 3), then each variety of tropical
-    // fish (4 on) its shape's base with a pattern laid over, tinted with
-    // the variety's two colours. One for every picture number seaLife() gives;
+    // fish (4 to 25) its shape's base with a pattern laid over, tinted with
+    // the variety's two colours, then the squid, the glow squid and the
+    // dolphin as they are (26 to 28). One for every picture number seaLife() gives;
     // an empty one (width 0) where the pack has none, or has it in a size
     // its layout does not fit, and that creature keeps its plain boxes.
     static std::vector<SeaCreatures::Picture> lifePictures(const TexturePack::Pack *pack);

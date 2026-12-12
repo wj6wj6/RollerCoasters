@@ -1,13 +1,16 @@
 /************************************************************************
      File:        SeaCreatures.h
 
-     Comment:     The fish and the turtle a texture pack has pictures of,
-                  built as a block game builds them, so the pack's
-                  pictures (assets/minecraft/textures/entity/fish/ and
-                  entity/turtle/) fit them as they are: cod, salmon, the
-                  puffed-up pufferfish, the two shapes of tropical fish
-                  (their pattern laid over the base, each tinted with a
-                  colour of the variety) and the sea turtle.
+     Comment:     The fish, the turtle, the squid and the dolphin a
+                  texture pack has pictures of, built as a block game
+                  builds them, so the pack's pictures
+                  (assets/minecraft/textures/entity/fish/, entity/turtle/,
+                  entity/squid/ and entity/dolphin.png) fit them as they
+                  are: cod, salmon, the puffed-up pufferfish, the two
+                  shapes of tropical fish (their pattern laid over the
+                  base, each tinted with a colour of the variety), the sea
+                  turtle, the squid and the glow squid (one model, two
+                  pictures) and the dolphin.
 
                   A model is boxes measured in the game's pixels, in the
                   game's own model space: y grows downward (the ground is
@@ -45,17 +48,22 @@ enum Kind
     TROPICAL_A, // the small tropical fish
     TROPICAL_B, // the tall one
     TURTLE,
+    SQUID,
+    GLOW_SQUID, // the squid's model, its own picture
+    DOLPHIN,
     KIND_COUNT
 };
 
 // The size of a kind's picture in the game's pixels: 32 x 32, the turtle
-// 128 x 64. A pack's picture may be a whole number of times larger.
+// 128 x 64, the squid 64 x 32, the dolphin 64 x 64. A pack's picture may
+// be a whole number of times larger.
 int layoutWidth(int kind);
 int layoutHeight(int kind);
 
 // The pack file a kind is read from, under the pack's
 // assets/minecraft/textures/entity/ ("fish/cod"): names split by "|", the
-// first the pack has (the turtle has two, the older and the newer games').
+// first the pack has (the turtle and the squid have two, the older and the
+// newer games').
 const char *packName(int kind);
 // A tropical fish's pattern laid over its base, 1 to 6
 // ("fish/tropical_a_pattern_3").
@@ -65,6 +73,10 @@ std::string patternName(int kind, int pattern);
 // times a whole number)? For TexturePack::Pack::entityPicture().
 bool fitsFish(int width, int height);
 bool fitsTurtle(int width, int height);
+bool fitsSquid(int width, int height);
+bool fitsDolphin(int width, int height);
+// The one for `kind`.
+bool fits(int kind, int width, int height);
 
 // A picture as it comes from the pack: RGBA, row 0 at the top.
 struct Picture

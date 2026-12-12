@@ -13,6 +13,7 @@
 
 #include "MatrixMath.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace SeaCreatures
@@ -73,12 +74,12 @@ const Corner kCube[24] = {
 
 int layoutWidth(int kind)
 {
-    return kind == TURTLE ? 128 : 32;
+    return kind == TURTLE ? 128 : kind >= SQUID ? 64 : 32;
 }
 
 int layoutHeight(int kind)
 {
-    return kind == TURTLE ? 64 : 32;
+    return kind == TURTLE || kind == DOLPHIN ? 64 : 32;
 }
 
 const char *packName(int kind)
@@ -95,6 +96,13 @@ const char *packName(int kind)
         return "fish/tropical_a";
     case TROPICAL_B:
         return "fish/tropical_b";
+    case SQUID:
+        // the older games keep it beside the other creatures
+        return "squid/squid|squid";
+    case GLOW_SQUID:
+        return "squid/glow_squid";
+    case DOLPHIN:
+        return "dolphin";
     default:
         // the newer games name it turtle/turtle
         return "turtle/big_sea_turtle|turtle/turtle";
@@ -116,6 +124,32 @@ bool fitsFish(int width, int height)
 bool fitsTurtle(int width, int height)
 {
     return width >= 128 && width % 128 == 0 && height * 2 == width;
+}
+
+bool fitsSquid(int width, int height)
+{
+    return width >= 64 && width % 64 == 0 && height * 2 == width;
+}
+
+bool fitsDolphin(int width, int height)
+{
+    return width >= 64 && width % 64 == 0 && height == width;
+}
+
+bool fits(int kind, int width, int height)
+{
+    switch (kind)
+    {
+    case TURTLE:
+        return fitsTurtle(width, height);
+    case SQUID:
+    case GLOW_SQUID:
+        return fitsSquid(width, height);
+    case DOLPHIN:
+        return fitsDolphin(width, height);
+    default:
+        return fitsFish(width, height);
+    }
 }
 
 Picture tropical(const Picture &base, const Picture *pattern, const unsigned char body[3],
@@ -290,12 +324,61 @@ Model turtle()
     m.centre[2] = 4.0f;
     return m;
 }
+Model squid()
+{
+    // The body stands up, its top at y = 0; the eight tentacles hang from a
+    // ring under it, each turned to face out, so turning one about its own
+    // x spreads it outwards (how far: the motion, in degrees).
+    Model m;
+    m.parts = {part(-1, 0, 8, 0)}; // 0 body
+    m.boxes = {box(0, -6, -8, -6, 12, 16, 12, 0, 0)};
+    for (int k = 0; k < 8; ++k)
+    {
+        const float a = static_cast<float>(k) * 0.78539816f;
+        m.parts.push_back(part(-1, cosf(a) * 5.0f, 15, sinf(a) * 5.0f, 0,
+                               90.0f - 45.0f * static_cast<float>(k), 0, 1));
+        m.boxes.push_back(box(k + 1, -1, 0, -1, 2, 18, 2, 48, 0));
+    }
+    m.centre[0] = 0.0f;
+    m.centre[1] = 12.0f;
+    m.centre[2] = 0.0f;
+    return m;
+}
+
+Model dolphin()
+{
+    // Everything hangs on the body; the tail and its fin beat up and down
+    // (a dolphin's tail beats so, not from side to side). The game draws
+    // the left flipper's picture mirrored; here both flippers wear it the
+    // same way round.
+    Model m;
+    m.parts = {part(-1, 0, 22, -5),                   // 0 body
+               part(0, 0, 0, 0, 60),                  // 1 the fin on its back
+               part(0, 2, -2, 4, 60, 0, 120),         // 2 left flipper
+               part(0, -2, -2, 4, 60, 0, -120),       // 3 right flipper
+               part(0, 0, -2.5f, 11, -6, 0, 0, 0.6f), // 4 tail
+               part(4, 0, 0, 9, 0, 0, 0, 1),          // 5 its fin
+               part(0, 0, -4, -3)};                   // 6 head
+    m.boxes = {box(0, -4, -7, 0, 8, 7, 13, 22, 0),
+               box(1, -0.5f, 0, 8, 1, 4, 5, 51, 0),
+               box(2, -0.5f, -4, 0, 1, 4, 7, 48, 20),
+               box(3, -0.5f, -4, 0, 1, 4, 7, 48, 20),
+               box(4, -2, -2.5f, 0, 4, 5, 11, 0, 19),
+               box(5, -5, -0.5f, 0, 10, 1, 6, 19, 20),
+               box(6, -4, -3, -3, 8, 7, 6, 0, 0),
+               box(6, -1, 2, -7, 2, 2, 4, 0, 13)}; // the beak, on the head
+    m.centre[0] = 0.0f;
+    m.centre[1] = 18.5f;
+    m.centre[2] = 3.0f;
+    return m;
+}
 } // namespace
 
 const Model &model(int kind)
 {
     static const Model kModels[KIND_COUNT] = {cod(),       salmon(),    pufferfish(),
-                                              tropicalA(), tropicalB(), turtle()};
+                                              tropicalA(), tropicalB(), turtle(),
+                                              squid(),     squid(),     dolphin()};
     return kModels[kind >= 0 && kind < KIND_COUNT ? kind : COD];
 }
 

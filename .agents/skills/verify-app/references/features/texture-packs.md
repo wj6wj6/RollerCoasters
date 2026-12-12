@@ -34,7 +34,7 @@ Esc →`World`；材質包放在 exe 旁的 `texturepacks/` 或 `data/texturepac
 - 海底的沙、石頭、隧道岩壁、遺跡、海晶石閘門、珊瑚、海燈籠、海帶、海草與海鞘全部換成材質包的圖；軌道枕木是材質包的木板、鋼軌是鐵塊；風車帆布與熱氣球是材質包的羊毛。
 - 樓梯、半磚、活板門、花盆、門、睡蓮葉、甘蔗、黏土、灰化土與粗泥都換成材質包的圖；灰階的草地與樹葉染成綠色。
 - 島上的羊、豬、牛換成材質包 `entity` 資料夾的皮膚（Classic Faithful 32x 這種新版材質包與 Minecraft Classic Edition 這種舊版材質包都要換到），臉、眼睛與斑點落在正確的面上；切回 `Built-in` 時回到內建皮膚。
-- 海裡的鱈魚、鮭魚、河豚、熱帶魚與海龜換成材質包 `entity/fish/`、`entity/turtle/` 的圖（細節見 [underwater.md](underwater.md) 的手動檢查）；鯊魚、魟魚、鯨魚與水母不換。材質包沒有那張圖時那種生物維持純色方塊；切回 `Built-in` 時全部回到純色方塊。
+- 海裡的鱈魚、鮭魚、河豚、熱帶魚、海龜、魷魚、發光魷魚與海豚換成材質包 `entity/fish/`、`entity/turtle/`、`entity/squid/` 與 `entity/dolphin.png` 的圖（細節見 [underwater.md](underwater.md) 的手動檢查）。材質包沒有那張圖時那種生物維持純色；切回 `Built-in` 時全部回到純色。
 - 列車的乘客換成材質包 `entity/player/wide/` 的玩家外觀（或舊版的 `entity/steve.png`），礦車用 `entity/minecart`，熔爐礦車用材質包的熔爐方塊；臉、帽子與衣服落在正確的面上。
 - 切換時不重建島（不會卡頓數秒）；清單右上方顯示換了幾種貼圖；選回 `Built-in` 恢復原狀。
 - 把一個不是材質包的 zip 放進資料夾再點它：遊戲內顯示 `Not a texture pack`，按 OK 回到 `World`，清單回到原本的選擇；壞掉的圖片不會跳出任何系統視窗。

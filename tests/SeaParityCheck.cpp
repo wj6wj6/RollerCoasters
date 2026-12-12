@@ -177,7 +177,7 @@ struct Camera
 
 // Where the reef's fish (OceanWorld::seaLife()) are thickest at kSeconds,
 // 4 to 14 units under the surface: the middle of the most tropical fish
-// (pictures 4 on) within 10 units of one, and the fish nearest 20 units
+// (pictures 4 to 25) within 10 units of one, and the fish nearest 20 units
 // from there, a place in open water to look from. The fish go where the
 // reef leaves room, so the cameras follow them rather than a fixed spot.
 struct FishSpot
@@ -197,7 +197,8 @@ const FishSpot &fishSpot()
         OceanWorld::seaLife(kSeconds, boxes, &standIns);
         std::vector<std::array<float, 3>> fish;
         for (const OceanWorld::Box &box : boxes)
-            if (box.picture >= 4 && box.model[13] > -14.0f && box.model[13] < -4.0f)
+            if (box.picture >= 4 && box.picture < 26 && box.model[13] > -14.0f &&
+                box.model[13] < -4.0f)
                 fish.push_back({box.model[12], box.model[13], box.model[14]});
         FishSpot found = {{189.5f, -8.0f, 531.5f}, {189.5f, -6.0f, 510.0f}};
         size_t most = 0;
@@ -1187,7 +1188,7 @@ void checkSeaData()
         plain = plain && box.picture < 0;
     expect(boxes && glows && moved && plain,
            ("seaLife(): " + std::to_string(now.size()) +
-            " boxes, each lo < hi, some glowing (the jellyfish), moving with the time, none "
+            " boxes, each lo < hi, some glowing (the glow squid), moving with the time, none "
             "wearing a picture without a pack")
                .c_str());
 
@@ -1233,7 +1234,7 @@ void checkSeaData()
            "OceanWorld::lifeVertices(): a dressed box's corners where boxCorner() puts them, "
            "in the world and in its picture");
     std::vector<int> worn(standIns.size(), 0);
-    bool ordered = true, inside = true, flat = false, keepsTheRest = true;
+    bool ordered = true, inside = true, flat = false, stillGlow = true;
     int last = -1;
     for (const OceanWorld::Box &box : dressed)
     {
@@ -1278,18 +1279,18 @@ void checkSeaData()
                 inside = inside && (!seen[a] || faceInside[a]) && (!seen[b] || faceInside[b]);
         }
     }
-    // sharks, rays, the whale and the jellyfish stay plain boxes, as they were
-    size_t plainNow = 0, plainDressed = 0;
+    // the glow squid glow, in their picture as in their plain colours
+    size_t glowNow = 0, glowDressed = 0;
     for (const OceanWorld::Box &box : now)
-        plainNow += box.glow > 0.0f ? 1 : 0;
+        glowNow += box.glow > 0.0f ? 1 : 0;
     for (const OceanWorld::Box &box : dressed)
-        plainDressed += box.picture < 0 && box.glow > 0.0f ? 1 : 0;
-    keepsTheRest = plainNow > 0 && plainNow == plainDressed;
+        glowDressed += box.picture >= 0 && box.glow > 0.0f ? 1 : 0;
+    stillGlow = glowNow > 0 && glowNow == glowDressed;
     const bool everyOne = std::count(worn.begin(), worn.end(), 0) == 0;
-    expect(everyOne && ordered && inside && flat && keepsTheRest,
+    expect(everyOne && ordered && inside && flat && stillGlow,
            ("seaLife() with a pack's pictures: " + std::to_string(dressed.size()) +
             " boxes, every picture worn, each picture's boxes together, fins a hair thick, every "
-            "face inside its picture, the jellyfish as they were")
+            "face inside its picture, the glow squid glowing as they did")
                .c_str());
     const OceanWorld::Box *net = nullptr;
     for (const OceanWorld::Box &box : dressed)
@@ -1384,6 +1385,7 @@ fs::path makePack(std::string &error)
     const fs::path textures = folder / "assets" / "minecraft" / "textures";
     fs::create_directories(textures / "entity" / "fish", ignored);
     fs::create_directories(textures / "entity" / "turtle", ignored);
+    fs::create_directories(textures / "entity" / "squid", ignored);
     fs::create_directories(textures / "block", ignored);
     std::ofstream(folder / "pack.mcmeta") << "{\"pack\": {\"pack_format\": 15, "
                                              "\"description\": \"SeaParityCheck\"}}\n";
@@ -1409,9 +1411,9 @@ fs::path makePack(std::string &error)
             }
         ok = ok && AppControl::writePng(file.u8string(), rgba, width, height, error, 4);
     };
-    const unsigned char colours[SeaCreatures::KIND_COUNT][3] = {{150, 140, 120}, {200, 70, 60},
-                                                                {230, 200, 40},  {240, 240, 240},
-                                                                {220, 220, 220}, {70, 160, 80}};
+    const unsigned char colours[SeaCreatures::KIND_COUNT][3] = {
+        {150, 140, 120}, {200, 70, 60}, {230, 200, 40}, {240, 240, 240}, {220, 220, 220},
+        {70, 160, 80},   {40, 64, 96},  {30, 120, 128}, {110, 124, 142}};
     for (int kind = 0; kind < SeaCreatures::KIND_COUNT; ++kind)
     {
         const int scale = kind == SeaCreatures::COD ? 2 : 1;
