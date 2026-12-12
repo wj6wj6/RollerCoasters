@@ -737,6 +737,8 @@ void main()
         vec3 L = normalize(uLightDir);
         float cosView = max(dot(V, nUnder), 0.0);
         float directSun = max(dot(-V, L), 0.0);
+)GLSL"
+                                   R"GLSL(
         // Let the sun shine smoothly through the window even at lower angles.
         float window = max(smoothstep(0.24, 0.56, cosView), pow(directSun, 14.0) * 0.85);
         vec2 ruv = clamp(suv + N.xz * 0.026, vec2(0.002), vec2(0.998));
