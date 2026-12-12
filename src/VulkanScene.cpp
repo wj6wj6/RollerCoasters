@@ -18,8 +18,22 @@
 
 namespace
 {
+// Step 10i: the island's pictures (and the trestles'), by LandTextures'
+// numbers, as LandWorld::draw() uploads them: the texture pack's where it
+// has one (LandWorld::setTexturePack).
+std::vector<VulkanTerrain::Picture> islandPictures(const LandWorld &world)
+{
+    std::vector<VulkanTerrain::Picture> pictures(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+    {
+        pictures[static_cast<size_t>(t)].pixels = world.pictureOf(t);
+        pictures[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
+    }
+    return pictures;
+}
+
 // Step 10b: the moving things' pictures, by LandWorld::movingPicture's
-// numbers (the built-in ones: no texture pack yet).
+// numbers (step 10i: the texture pack's too, as for the island).
 std::vector<VulkanTerrain::Picture> movingPictures(const LandWorld &world)
 {
     std::vector<VulkanTerrain::Picture> pictures;
@@ -34,12 +48,34 @@ std::vector<VulkanTerrain::Picture> movingPictures(const LandWorld &world)
     }
     return pictures;
 }
+
+// The sea floor's (OceanWorld::pictures: the pack's too).
+std::vector<VulkanTerrain::Picture> seaFloorPictures(const OceanWorld &ocean)
+{
+    std::vector<VulkanTerrain::Picture> pictures;
+    for (OceanWorld::Picture &picture : ocean.pictures())
+        pictures.push_back({std::move(picture.pixels), picture.repeat});
+    return pictures;
+}
+
+// The track's (trackPictures: the pack's planks and iron).
+VulkanRide::TrackPictures trackPicturesOf(const TexturePack::Pack *pack)
+{
+    VulkanRide::TrackPictures track;
+    trackPictures(pack, track.wood, track.iron);
+    return track;
+}
 } // namespace
 
 bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::string &error)
 {
     m_renderer = &renderer;
     m_setup = setup;
+    // step 10i: the texture pack's pictures (none: the built-in ones), as
+    // TrainView::setTexturePack() gives them to OpenGL's worlds
+    m_pack = setup.pack;
+    m_world.setTexturePack(m_pack);
+    m_ocean.setTexturePack(m_pack);
     // The sun goes first: the terrain and the ride make pipelines with its
     // set and its maps' format. Without it they keep the fixed lights. The
     // sea after it, as it is lit by it (and without it there is none).
@@ -59,9 +95,10 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     // trestles are objects, as drawStuff() draws them
     m_terrain.setFloor(true);
     m_movers.setFloor(true);
-    if ((!setup.island || m_terrain.start(renderer, error, sun)) &&
-        (!setup.ride || m_ride.start(renderer, error, sun)) &&
-        (!scenery || !setup.ride || m_trestles.start(renderer, error, sun)) &&
+    if ((!setup.island || m_terrain.start(renderer, error, sun, islandPictures(m_world))) &&
+        (!setup.ride || m_ride.start(renderer, error, sun, trackPicturesOf(m_pack.get()))) &&
+        (!scenery || !setup.ride ||
+         m_trestles.start(renderer, error, sun, islandPictures(m_world))) &&
         (!scenery || m_movers.start(renderer, error, sun, movingPictures(m_world))))
         return true;
     stop(); // what did start, let go of again
@@ -79,6 +116,31 @@ void VulkanScene::stop()
     m_terrain.stop();
     m_sun.stop(); // after the ones that draw into its maps
     m_renderer = nullptr;
+}
+
+//************************************************************************
+//
+// * Step 10i: a texture pack chosen while playing (nullptr: the built-in
+//   pictures again), into every piece that has started, as
+//   TrainView::setTexturePack() gives it to OpenGL's worlds and track
+//========================================================================
+bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, std::string &error)
+{
+    if (pack == m_pack)
+        return true;
+    m_pack = std::move(pack);
+    m_world.setTexturePack(m_pack);
+    m_ocean.setTexturePack(m_pack);
+    const bool scenery = m_setup.island && !m_setup.flat;
+    std::string why;
+    bool ok = (!m_setup.island || m_terrain.setPictures(islandPictures(m_world), why)) &&
+              (!m_setup.ride || m_ride.setPictures(trackPicturesOf(m_pack.get()), why)) &&
+              (!scenery || !m_setup.ride || m_trestles.setPictures(islandPictures(m_world), why)) &&
+              (!scenery || m_movers.setPictures(movingPictures(m_world), why)) &&
+              (!m_seaFloorStarted || m_seaFloor.setPictures(seaFloorPictures(m_ocean), why));
+    if (!ok)
+        error = "The texture pack could not go onto the card: " + why;
+    return ok;
 }
 
 void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool adaptive)
@@ -132,11 +194,8 @@ bool VulkanScene::seaFloorWanted(const Frame &frame) const
 void VulkanScene::startSeaFloor()
 {
     m_seaFloorTried = true;
-    std::vector<VulkanTerrain::Picture> pictures;
-    for (OceanWorld::Picture &picture : m_ocean.pictures())
-        pictures.push_back({std::move(picture.pixels), picture.repeat});
     std::string error;
-    m_seaFloorStarted = m_seaFloor.start(*m_renderer, error, &m_sun, std::move(pictures)) &&
+    m_seaFloorStarted = m_seaFloor.start(*m_renderer, error, &m_sun, seaFloorPictures(m_ocean)) &&
                         m_life.start(*m_renderer, m_sun, error);
     if (!m_seaFloorStarted)
     {

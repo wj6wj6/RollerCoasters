@@ -450,6 +450,7 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
 void TrainView::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
 //========================================================================
 {
+    m_texturePack = pack; // (Vulkan's world is given it in drawVulkan())
     PixelArt::Image wood, iron;
     trackPictures(pack.get(), wood, iron);
     m_trackRenderer.setPictures(wood, iron);
