@@ -15,8 +15,8 @@
 #include "TrackRenderer.H"
 
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -109,11 +109,11 @@ inline bool writeFile(const std::filesystem::path &path, const std::vector<unsig
 {
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    FILE *file = std::fopen(path.string().c_str(), "wb");
-    if (!file)
-        return false;
-    const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    return std::fclose(file) == 0 && ok;
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(bytes.data()),
+               static_cast<std::streamsize>(bytes.size()));
+    file.close();
+    return !file.fail();
 }
 
 // Writes the pack into `folder` (made afresh) and opens it; false if it
