@@ -2965,9 +2965,15 @@ void dolphinAt(const Lap &lap, float time, float leap, float out[3])
     const float cycle = time / kBreath + leap;
     const float f = cycle - floorf(cycle);
     float y = lap.y + 3.2f * sinf(f * 6.2832f);
-    // the leap, at the top of the rise: 2 seconds through the air
-    if (f > 0.18f && f < 0.32f)
-        y += 9.0f * sinf((f - 0.18f) / 0.14f * 3.1416f);
+    // the leap, at the top of the rise: about a second and a half through
+    // the air, on an arch that starts and ends level (sin squared), so the
+    // dolphin's pitch, taken from its path, eases up and down instead of
+    // snapping at the take-off and the dive
+    if (f > 0.16f && f < 0.34f)
+    {
+        const float s = sinf((f - 0.16f) / 0.18f * 3.1416f);
+        y += 11.0f * s * s;
+    }
     out[0] = lap.x * kScale + w[0] * lap.radiusX * kScale;
     out[1] = y;
     out[2] = lap.z * kScale + w[2] * lap.radiusZ * kScale;
