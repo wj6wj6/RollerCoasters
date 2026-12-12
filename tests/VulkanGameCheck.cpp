@@ -239,13 +239,15 @@ bool timeFrames(VulkanGame &game, const float clear[4], const VulkanScene::Frame
                 uint64_t first, std::array<double, PerfStats::kStages> &times, std::string &error)
 {
     VulkanRenderer &renderer = game.renderer();
-    ui::Gui none;
-    none.beginFrame(kWidth, kHeight);
+    // (an interface with something in it: an empty one draws nothing, and
+    // a fast card stamps both ends of it in the same tick)
+    ui::Gui menu;
+    layOut(menu, true);
     bool got = false;
     for (uint64_t id = first; id < first + 3 * VulkanRenderer::kMaxFramesInFlight; ++id)
     {
         renderer.timeFrame(id);
-        if (!game.draw(clear, &world, none, error))
+        if (!game.draw(clear, &world, menu, error))
             return false;
         uint64_t back = 0;
         std::array<double, PerfStats::kStages> came{};
@@ -401,8 +403,8 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
                 break;
             printTimes("F3 with Lighting off", times, game.info().stageStamps);
             expect(basicTimed && at(times, Stage::Scene) > 0.0 && at(times, Stage::Land) > 0.0 &&
-                       at(times, Stage::Train) > 0.0,
-                   "Lighting off: the scene, the island and the train timed");
+                       at(times, Stage::Train) > 0.0 && at(times, Stage::Interface) > 0.0,
+                   "Lighting off: the scene, the island, the train and the interface timed");
             expect(at(times, Stage::Reflection) == 0.0 && at(times, Stage::Post) == 0.0 &&
                        at(times, Stage::Ocean) == 0.0,
                    "Lighting off: no reflection, no post effects, no sea floor");
