@@ -428,7 +428,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
         VkQueryPoolCreateInfo queries{};
         queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        queries.queryCount = kQueriesPerFrame * kMaxFramesInFlight;
+        // (step 10j: and each frame's stage stamps after them)
+        queries.queryCount = (kQueriesPerFrame + kStageStamps) * kMaxFramesInFlight;
         if (vkCreateQueryPool(m_device, &queries, nullptr, &m_timestamps) == VK_SUCCESS)
             m_tickNanoseconds = properties.limits.timestampPeriod;
     }
@@ -706,6 +707,16 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
         vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
                              firstQuery);
     }
+    // Step 10j: the stages' stamps, when this frame is timed (timeFrame),
+    // cleared in the batch that runs first.
+    Frame &timed = m_frames[m_frame];
+    timed.timedId = m_timestamps != VK_NULL_HANDLE ? m_timeFrame : 0;
+    timed.marks.clear();
+    timed.stamps = 0;
+    timed.overflow = false;
+    if (timed.timedId != 0)
+        vkCmdResetQueryPool(before, m_timestamps, stageQuery(m_frame, 0), kStageStamps);
+    m_recording = true;
 
     // Step 7: what the overlays draw before the scene (the shadow maps,
     // the sea's pictures), each in renderings of their own.
@@ -804,6 +815,7 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     if (m_timestamps != VK_NULL_HANDLE)
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                              m_timestamps, firstQuery + 3);
+    m_recording = false;
 
     // Then the layout the screen reads. Presenting waits on the "drawn"
     // semaphore, signalled once all commands are done (ALL_COMMANDS, which
@@ -874,6 +886,72 @@ void VulkanRenderer::readTimestamps(int frame)
         // the time is that frame's, m_frameCount frames ago: say what it did
         m_info.gpuClears = m_frames[frame].extraClears;
     }
+    // Step 10j: its stages, when it was timed (every stamp the marks asked
+    // for written, as the fence says the card is done)
+    Frame &timed = m_frames[frame];
+    if (timed.timedId != 0 && !timed.overflow && timed.stamps > 0 &&
+        timed.stamps == timed.marks.marks().size())
+    {
+        std::vector<uint64_t> stamps(timed.stamps);
+        if (vkGetQueryPoolResults(m_device, m_timestamps, stageQuery(frame, 0), timed.stamps,
+                                  stamps.size() * sizeof(uint64_t), stamps.data(), sizeof(uint64_t),
+                                  VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+        {
+            for (uint64_t &stamp : stamps)
+                stamp = static_cast<uint64_t>(static_cast<double>(stamp) * m_tickNanoseconds);
+            m_stageTimes = PerfStats::gpuStageTimes(timed.marks.marks(), stamps);
+            m_stageTimesId = timed.timedId;
+            m_info.stageStamps = timed.stamps;
+        }
+    }
+    timed.timedId = 0; // (read once)
+}
+
+// Step 10j: frame f's stamp n, after every frame's four.
+uint32_t VulkanRenderer::stageQuery(int frame, uint32_t n)
+{
+    return kQueriesPerFrame * kMaxFramesInFlight + kStageStamps * static_cast<uint32_t>(frame) + n;
+}
+
+// A timestamp when everything before it is done, at every stage (as the
+// four round prepare()), for a mark PerfMarks says is wanted; only while a
+// timed frame is recorded.
+void VulkanRenderer::timeBegin(VkCommandBuffer commands, PerfStage stage)
+{
+    Frame &frame = m_frames[m_frame];
+    if (!m_recording || frame.timedId == 0 || !frame.marks.begin(stage))
+        return;
+    if (frame.stamps >= kStageStamps)
+    {
+        frame.overflow = true;
+        return;
+    }
+    vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                         stageQuery(m_frame, frame.stamps++));
+}
+
+void VulkanRenderer::timeEnd(VkCommandBuffer commands, PerfStage stage)
+{
+    Frame &frame = m_frames[m_frame];
+    if (!m_recording || frame.timedId == 0 || !frame.marks.end(stage))
+        return;
+    if (frame.stamps >= kStageStamps)
+    {
+        frame.overflow = true;
+        return;
+    }
+    vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                         stageQuery(m_frame, frame.stamps++));
+}
+
+bool VulkanRenderer::stageTimes(uint64_t &id, std::array<double, PerfStats::kStages> &milliseconds)
+{
+    if (m_stageTimesId == 0)
+        return false;
+    id = m_stageTimesId;
+    milliseconds = m_stageTimes;
+    m_stageTimesId = 0;
+    return true;
 }
 
 bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work,

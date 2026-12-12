@@ -79,8 +79,17 @@ bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, con
                       std::string &error)
 {
     m_gui.set(gui);
+    m_guiBegin.setRenderer(&m_renderer);
+    m_guiEnd.setRenderer(&m_renderer);
     if (!world || !m_scene)
-        return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), {&m_gui});
-    const std::vector<VulkanRenderer::Overlay *> overlays = m_scene->frame(*world, &m_gui);
+        return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(),
+                                    {&m_guiBegin, &m_gui, &m_guiEnd});
+    std::vector<VulkanRenderer::Overlay *> overlays = m_scene->frame(*world, &m_gui);
+    // (the interface is the scene's last overlay: F3's Interface round it)
+    if (!overlays.empty() && overlays.back() == &m_gui)
+    {
+        overlays.insert(overlays.end() - 1, &m_guiBegin);
+        overlays.push_back(&m_guiEnd);
+    }
     return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), overlays);
 }

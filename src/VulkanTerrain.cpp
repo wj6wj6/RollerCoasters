@@ -681,6 +681,7 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     if (!begin(commands, frame, VulkanSun::kMainPass, sunLit ? m_sunPipeline : m_pipeline, sunLit,
                extent))
         return;
+    const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part); // (F3, step 10j)
     drawChunks(commands, m_glViewProjection);
 }
 
@@ -715,6 +716,7 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     const int before = m_drawCalls;
     if (!begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent))
         return 0;
+    const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part);
     drawChunks(commands, pass.glClip);
     return m_drawCalls - before;
 }
@@ -732,6 +734,7 @@ int VulkanTerrain::recordSeeThrough(VkCommandBuffer commands, int frame,
     if (!gatherSeeThrough(pass.glClip, withWater) ||
         !begin(commands, frame, pass.pass, m_seeDepthPipeline, true, pass.extent))
         return 0;
+    const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Water);
     const int draws = replaySeeThrough(commands);
     // (the same layout: the sets stay bound)
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_seeColourPipeline);
@@ -772,6 +775,7 @@ void VulkanTerrain::recordWindowSeeThrough(VkCommandBuffer commands, int frame, 
         colour == VK_NULL_HANDLE || !gatherSeeThrough(m_glViewProjection, true) ||
         !begin(commands, frame, VulkanSun::kMainPass, depth, m_windowSunLit, extent))
         return;
+    const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Water);
     m_windowSeeThroughDraws = replaySeeThrough(commands);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, colour);
     m_windowSeeThroughDraws += replaySeeThrough(commands);
@@ -922,6 +926,7 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
 {
     if (m_shadowPipeline == VK_NULL_HANDLE || !uploaded())
         return 0;
+    const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
     vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pass.clip),
                        pass.clip);

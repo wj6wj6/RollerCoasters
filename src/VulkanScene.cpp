@@ -71,6 +71,12 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
 {
     m_renderer = &renderer;
     m_setup = setup;
+    for (VulkanRenderer::Mark *mark : {&m_sceneBegin, &m_sceneEnd, &m_shadowsBegin, &m_shadowsEnd})
+        mark->setRenderer(&renderer);
+    // step 10j: F3 lists the sea floor as the ocean, the trestles as the
+    // supports (OpenGL's drawUnderwater, drawSupports)
+    m_seaFloor.setPart(PerfStage::Ocean);
+    m_trestles.setPart(PerfStage::Supports);
     // step 10i: the texture pack's pictures (none: the built-in ones), as
     // TrainView::setTexturePack() gives them to OpenGL's worlds
     m_pack = setup.pack;
@@ -115,6 +121,8 @@ void VulkanScene::stop()
     m_movers.stop();
     m_terrain.stop();
     m_sun.stop(); // after the ones that draw into its maps
+    for (VulkanRenderer::Mark *mark : {&m_sceneBegin, &m_sceneEnd, &m_shadowsBegin, &m_shadowsEnd})
+        mark->setRenderer(nullptr);
     m_renderer = nullptr;
 }
 
@@ -508,6 +516,12 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         basic && m_setup.ride && in.horizon ? &m_ride.horizon() : nullptr;
     VulkanRenderer::Overlay *shadows =
         basic && m_rideShown && in.planarShadows ? &m_ride.planarShadows() : nullptr;
-    return {&m_sun,  horizon, &m_terrain, movers, trestles, ride, &m_terrain.seeThrough(),
-            shadows, gui};
+    // (F3, step 10j: the phases as TrainView's drawFrame() times them)
+    return {&m_sun,      &m_sceneBegin,
+            horizon,     &m_terrain,
+            movers,      trestles,
+            ride,        &m_terrain.seeThrough(),
+            &m_sceneEnd, shadows ? &m_shadowsBegin : nullptr,
+            shadows,     shadows ? &m_shadowsEnd : nullptr,
+            gui};
 }

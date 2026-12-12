@@ -270,6 +270,12 @@ class VulkanScene
     void dropQueuedStone(const Frame &frame, const float viewProjection[16]);
 
     VulkanRenderer *m_renderer = nullptr;
+    // F3's phases in the window without the sea's pictures (step 10j): the
+    // scene, then Lighting off's planar shadows
+    VulkanRenderer::Mark m_sceneBegin{PerfStage::Scene, true};
+    VulkanRenderer::Mark m_sceneEnd{PerfStage::Scene, false};
+    VulkanRenderer::Mark m_shadowsBegin{PerfStage::Shadows, true};
+    VulkanRenderer::Mark m_shadowsEnd{PerfStage::Shadows, false};
     Setup m_setup;
     VulkanSun m_sun; // Lighting: Sun, and its shadow maps (step 7)
     std::string m_sunStatus;
