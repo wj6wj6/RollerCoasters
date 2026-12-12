@@ -8,6 +8,7 @@
 *************************************************************************/
 #include "VulkanRide.h"
 
+#include "ClassicFrame.h"
 #include "ControlPointShape.h"
 #include "Materials.h"
 #include "MatrixMath.h"
@@ -276,8 +277,34 @@ bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
+    // (step 10h: one of the objects, no planar shadow under it, as
+    // TrainView's drawStuff() draws it after setupObjects())
+    setup.stencil = PipelineSetup::Stencil::Object;
     if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error))
         return false;
+    // Step 10h: one colour, where the camera's clip matrix puts it, depth
+    // neither tested nor written: the horizon over the clear colour (the
+    // island and the rest drawn over it), and the planar shadows over the
+    // floor (blended, where the stencil is 1: OpenGL's setupShadows()).
+    PipelineSetup flat = modelVertices();
+    flat.attributes.resize(1);
+    flat.vertexCode = SpirV::shadowModelsVert;
+    flat.vertexBytes = sizeof(SpirV::shadowModelsVert);
+    flat.fragmentCode = SpirV::flatFrag;
+    flat.fragmentBytes = sizeof(SpirV::flatFrag);
+    flat.layout = m_layout;
+    flat.colorFormat = colorFormat;
+    flat.depthFormat = m_renderer->depthFormat();
+    flat.depthTest = false;
+    if (!VulkanResources::makePipeline(m_device, flat, m_horizonPipeline, error))
+        return false;
+    if (m_renderer->hasStencil())
+    {
+        flat.blend = PipelineSetup::Blend::Over;
+        flat.stencil = PipelineSetup::Stencil::Shadow;
+        if (!VulkanResources::makePipeline(m_device, flat, m_planarPipeline, error))
+            return false;
+    }
     if (!m_sun)
         return true;
     // Step 7: lit at each pixel by the sun
@@ -332,6 +359,18 @@ bool VulkanRide::makeTrain(std::string &error)
     m_pointsFirst = static_cast<int>(vertices.size());
     const std::vector<TrainModel::Vertex> &point = ControlPointShape::vertices();
     vertices.insert(vertices.end(), point.begin(), point.end());
+    // and the horizon's quad (step 10h), already in world coordinates
+    m_horizonFirst = static_cast<int>(vertices.size());
+    float corners[4][3];
+    ClassicFrame::horizonCorners(corners);
+    for (const float (&corner)[3] : corners)
+    {
+        TrainModel::Vertex v{};
+        for (int k = 0; k < 3; ++k)
+            v.position[k] = corner[k];
+        v.normal[1] = 1.0f;
+        vertices.push_back(v);
+    }
     // Quads to triangles, the terrain's way: the same numbers for every
     // part, each draw adding its own first vertex (vertexOffset).
     std::vector<uint32_t> indices;
@@ -405,22 +444,36 @@ void VulkanRide::setPoints(const std::vector<TrainModel::Part> &points)
 void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &lights)
 {
     m_next = frameData(glViewProjection, lights);
+    m_horizonDraws = m_planarDraws = 0; // (until their overlays draw this frame, if they do)
+}
+
+// The window's pipelines (the ride's, the sun's, the horizon's and the
+// planar shadows') for the window's colour format: made again when it
+// changes, or first made once there is one (a window that starts minimised
+// has none). Whichever of record(), recordHorizon() and recordPlanarShadows()
+// comes first in a frame makes them, as the horizon is drawn before the ride
+// and without it (Fly over an island with no track).
+void VulkanRide::windowPipelines()
+{
+    const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
+    if (format == VK_FORMAT_UNDEFINED || format == m_pipelineFormat || m_layout == VK_NULL_HANDLE)
+        return;
+    if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE ||
+        m_horizonPipeline != VK_NULL_HANDLE || m_planarPipeline != VK_NULL_HANDLE)
+        m_renderer->waitIdle();
+    destroyPipeline(m_device, m_pipeline);
+    destroyPipeline(m_device, m_sunPipeline);
+    destroyPipeline(m_device, m_horizonPipeline);
+    destroyPipeline(m_device, m_planarPipeline);
+    std::string error;
+    makePipeline(format, error); // none: nothing drawn until the format changes again
 }
 
 void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 {
     m_drawCalls = 0;
     m_materialDraws = 0;
-    const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
-    if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
-    {
-        if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
-            m_renderer->waitIdle();
-        destroyPipeline(m_device, m_pipeline);
-        destroyPipeline(m_device, m_sunPipeline);
-        std::string error;
-        makePipeline(format, error); // none: nothing drawn until the format changes again
-    }
+    windowPipelines();
     if (m_pipeline == VK_NULL_HANDLE || (!drawsTrack() && m_parts.empty() && m_points.empty()))
         return;
     // Lighting: Sun (step 7) or the fixed lights
@@ -496,6 +549,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
         for (int k = 0; k < 16; ++k)
             still.model[k] = k % 5 == 0 ? 1.0f : 0.0f;
         still.colour[0] = still.colour[1] = still.colour[2] = still.colour[3] = 1.0f;
+        still.light[0] = 1.0f; // (the open sky, as glow(0) leaves it)
         vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(still), &still);
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
@@ -543,6 +597,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
                 constants.options[1] = part.glow; // the sun's shader lets it shine
                 constants.options[2] = part.warm; // ... and lights it a little in the dark
                 constants.options[3] = Materials::tag(static_cast<Materials::Id>(part.material));
+                constants.light[0] = part.sky; // (step 10h: dim in a tunnel)
                 vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
                 vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0,
                                  part.first, 0);
@@ -595,6 +650,86 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     return draws;
 }
 
+// Step 10h: the horizon, a quad at y = 0 out to ClassicFrame::kHorizonExtent
+// (after the control point's in the train's vertex buffer), in its colour.
+void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent)
+{
+    m_horizonDraws = 0;
+    windowPipelines();
+    if (m_horizonPipeline == VK_NULL_HANDLE || m_trainVertices == VK_NULL_HANDLE)
+        return;
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_horizonPipeline);
+    VkViewport viewport{
+        0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
+        0.0f, 1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    VkRect2D scissor{{0, 0}, extent};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    PartConstants constants{};
+    std::memcpy(constants.model, m_next.viewProjection, sizeof(constants.model));
+    for (int k = 0; k < 3; ++k)
+        constants.colour[k] = ClassicFrame::kHorizonColour[k];
+    constants.colour[3] = 1.0f;
+    const VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
+    vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(commands, 6, 1, 0, m_horizonFirst, 0);
+    m_horizonDraws = 1;
+}
+
+// Step 10h: the track, and the train without its skins' see-through layer
+// (as recordShadow() and OpenGL's shadow pass draw them), each draw's matrix
+// the camera's times the squash onto y = 0 times its part's, half-see-
+// through black, where the stencil says the floor is.
+void VulkanRide::recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent)
+{
+    m_planarDraws = 0;
+    windowPipelines();
+    if (m_planarPipeline == VK_NULL_HANDLE)
+        return;
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_planarPipeline);
+    VkViewport viewport{
+        0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
+        0.0f, 1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    VkRect2D scissor{{0, 0}, extent};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    float flattened[16];
+    multiply(m_next.viewProjection, ClassicFrame::kSquish, flattened);
+    PartConstants constants{};
+    for (int k = 0; k < 4; ++k)
+        constants.colour[k] = ClassicFrame::kShadowColour[k];
+    const VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    const VkDeviceSize offset = 0;
+    if (drawsTrack())
+    {
+        std::memcpy(constants.model, flattened, sizeof(constants.model)); // world coordinates
+        vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
+        vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
+        vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
+        ++m_planarDraws;
+    }
+    if (!m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
+    {
+        vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
+        vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        for (const TrainModel::Part &part : m_parts)
+        {
+            if (part.cutout || part.first < 0 || part.count < 4 ||
+                part.first > m_longestPart - part.count)
+                continue;
+            multiply(flattened, part.model, constants.model);
+            vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
+            vkCmdDrawIndexed(commands, static_cast<uint32_t>(part.count / 4 * 6), 1, 0, part.first,
+                             0);
+            ++m_planarDraws;
+        }
+    }
+}
+
 void VulkanRide::stop()
 {
     if (m_device == VK_NULL_HANDLE)
@@ -607,6 +742,8 @@ void VulkanRide::stop()
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_shadowPipeline);
     destroyPipeline(m_device, m_hdrPipeline);
+    destroyPipeline(m_device, m_horizonPipeline);
+    destroyPipeline(m_device, m_planarPipeline);
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
@@ -629,7 +766,8 @@ void VulkanRide::stop()
     m_textures.clear();
     m_parts.clear();
     m_points.clear();
-    m_pointsFirst = 0;
+    m_pointsFirst = m_horizonFirst = 0;
+    m_horizonDraws = m_planarDraws = 0;
     m_trackShown = true;
     m_longestPart = 0;
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;

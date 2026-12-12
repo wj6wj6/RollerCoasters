@@ -86,6 +86,31 @@ class VulkanRide : public VulkanRenderer::Overlay,
     {
         return !m_points.empty();
     }
+    // Step 10h, Lighting off (ClassicFrame.h): two overlays of their own,
+    // each to give where TrainView draws it. horizon(): the Fly camera's
+    // green floor out to the horizon, first of all, before the island.
+    // planarShadows(): the track and the train squashed onto y = 0 in
+    // half-see-through black where the floor (VulkanTerrain::setFloor) was
+    // drawn last, after everything solid and see-through, before the
+    // interface. Both one colour (flat.frag), with this frame's camera
+    // (set()); the shadows need the window's stencil (else nothing).
+    VulkanRenderer::Overlay &horizon()
+    {
+        return m_horizonOverlay;
+    }
+    VulkanRenderer::Overlay &planarShadows()
+    {
+        return m_shadowOverlay;
+    }
+    // ... their draws in the last frame (none if not given since set())
+    int horizonDraws() const
+    {
+        return m_horizonDraws;
+    }
+    int planarShadowDraws() const
+    {
+        return m_planarDraws;
+    }
     // The next frame's camera, as OpenGL's matrices give it (projection x
     // view), and the lights.
     void set(const float glViewProjection[16], const BlockMesh::Lights &lights);
@@ -118,6 +143,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     bool makeTextures(std::string &error);
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
+    void windowPipelines(); // makePipeline() again when the window's format changes
     bool makeShadowPipeline(std::string &error);
     // the sun's pipeline again, for the sea's HDR pictures
     bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
@@ -126,8 +152,30 @@ class VulkanRide : public VulkanRenderer::Overlay,
               VkExtent2D extent);
     bool makeTrain(std::string &error);
     void dropTrack();
+    // Step 10h: horizon()'s and planarShadows()' drawing.
+    void recordHorizon(VkCommandBuffer commands, VkExtent2D extent);
+    void recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent);
+    class Flat : public VulkanRenderer::Overlay
+    {
+      public:
+        Flat(VulkanRide &ride, bool shadows) : m_ride(ride), m_shadows(shadows)
+        {
+        }
+        void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override
+        {
+            (void)frame;
+            if (m_shadows)
+                m_ride.recordPlanarShadows(commands, extent);
+            else
+                m_ride.recordHorizon(commands, extent);
+        }
 
-    // models.vert's push constants: 64 + 16 + 16 bytes, under the 128
+      private:
+        VulkanRide &m_ride;
+        bool m_shadows;
+    };
+
+    // models.vert's push constants: 64 + 16 + 16 + 16 bytes, under the 128
     // every Vulkan card takes.
     struct PartConstants
     {
@@ -135,6 +183,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
         float colour[4];
         float options[4]; // x: see-through layer; y: glow, z: warm light, w: material
                           // (Materials::tag(), step 10c) (the sun's shader)
+        float light[4];   // x: the sky light where its car is (Part::sky, step 10h)
     };
     struct FrameBuffer
     {
@@ -167,6 +216,9 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (modelsSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowModels.vert)
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;    // the sun's, into the sea's pictures
+    // step 10h, one colour into the window (shadowModels.vert, flat.frag):
+    VkPipeline m_horizonPipeline = VK_NULL_HANDLE; // no depth, nothing blended
+    VkPipeline m_planarPipeline = VK_NULL_HANDLE;  // no depth, blended, the stencil's 1s
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
     // for each frame in flight, one for each pass (VulkanSun::Pass)
@@ -186,7 +238,11 @@ class VulkanRide : public VulkanRenderer::Overlay,
     std::vector<TrainModel::Part> m_parts;
     std::vector<TrainModel::Part> m_points; // the control points (setPoints)
     int m_pointsFirst = 0;                  // where their shape starts in the train's vertex buffer
-    bool m_trackShown = true;               // showTrack()
+    int m_horizonFirst = 0;                 // ... and the horizon's quad (step 10h)
+    Flat m_horizonOverlay{*this, false};
+    Flat m_shadowOverlay{*this, true};
+    int m_horizonDraws = 0, m_planarDraws = 0;
+    bool m_trackShown = true; // showTrack()
     int m_drawCalls = 0;
     int m_materialDraws = 0;
 };

@@ -54,6 +54,11 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     VulkanSun *sun = m_sun.started() ? &m_sun : nullptr;
     // (the flat island has no trestles and nothing that moves)
     const bool scenery = setup.island && !setup.flat;
+    // step 10h: the island (and what moves on it, as LandWorld::draw()
+    // draws them together) is the floor the planar shadows fall on; the
+    // trestles are objects, as drawStuff() draws them
+    m_terrain.setFloor(true);
+    m_movers.setFloor(true);
     if ((!setup.island || m_terrain.start(renderer, error, sun)) &&
         (!setup.ride || m_ride.start(renderer, error, sun)) &&
         (!scenery || !setup.ride || m_trestles.start(renderer, error, sun)) &&
@@ -436,5 +441,14 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         return {&m_sun, &m_seaPiece, gui};
     // step 10e: the glass and the water on land last, blended over
     // everything solid (TrainView's order)
-    return {&m_sun, &m_terrain, movers, trestles, ride, &m_terrain.seeThrough(), gui};
+    // Step 10h, Lighting off (ClassicFrame.h): the Fly camera's horizon
+    // first, under everything; the planar shadows after everything, as
+    // drawFrame() draws them after drawStuff().
+    const bool basic = !m_sun.on();
+    VulkanRenderer::Overlay *horizon =
+        basic && m_setup.ride && in.horizon ? &m_ride.horizon() : nullptr;
+    VulkanRenderer::Overlay *shadows =
+        basic && m_rideShown && in.planarShadows ? &m_ride.planarShadows() : nullptr;
+    return {&m_sun,  horizon, &m_terrain, movers, trestles, ride, &m_terrain.seeThrough(),
+            shadows, gui};
 }

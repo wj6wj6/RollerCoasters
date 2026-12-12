@@ -24,6 +24,7 @@ layout(push_constant) uniform Part
     vec4 colour;  // glColor's, times the picture
     vec4 options; // .y: how much it glows by itself (the furnace's fire); .z: its warm light;
                   // .w: what it is made of (Materials::tag(), step 10c)
+    vec4 light;   // .x: how much of the sky its car sees (TrainModel::Part::sky, step 10h)
 } part;
 
 layout(location = 0) out vec3 worldPosition;
@@ -43,7 +44,8 @@ void main()
     uv = texCoord;
     colour = part.colour;
     // as OpenGL's texture unit 1 has it for these (TrainModel's glow()):
-    // the glow, the warm light (as minus it), no block light, full sky light
-    extra = vec4(part.options.y, -part.options.z, 0.0, 1.0);
+    // the glow, the warm light (as minus it), no block light, and the sky
+    // light where its car is (step 10h: in a tunnel, little)
+    extra = vec4(part.options.y, -part.options.z, 0.0, part.light.x);
     material = part.options.w;
 }

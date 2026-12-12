@@ -4,13 +4,19 @@
 // colour with OpenGL (GuiGl.h, read back with glReadPixels) and with Vulkan (VulkanGui.h, read
 // back with VulkanRenderer::captureNext), and compares the two pictures pixel by pixel. Both
 // draw the same vertices (ui::triangles) with the same matrix (Gui::projection), so the only
-// difference allowed is rounding in the blend (at most 2 of 255 in a channel).
+// difference allowed is rounding in the blend (at most 2 of 255 in a channel). Step 10h: a
+// second screen, the loading screen's dark dirt (Gui::backdrop) with its words, drawn the same
+// way by both; and OpenGL draws the dirt once more as it did before step 10h (a texture of its
+// own, repeated, glColor3f(0.25)), which the interface's dirt must match within 1 of 255 (the
+// interface's tint is a byte: 64 of 255, not a quarter).
 //
 // On Linux CI that is llvmpipe (OpenGL) and lavapipe (Vulkan) under Xvfb, with the validation
 // layer when it is installed. A computer without a Vulkan card, or without a screen, skips it
 // unless --require (tests/linux passes it); --require-validation also fails it when the
 // validation layer is missing (CI). --save <prefix> writes both pictures as
 // <prefix>-opengl.ppm and <prefix>-vulkan.ppm, to look at.
+#include "LandTextures.h"
+#include "PixelArt.h"
 #include "Ui/Gui.h"
 #include "Ui/GuiGl.h"
 #include "VulkanGui.h"
@@ -45,9 +51,19 @@ void expect(bool ok, const char *what)
         ++failures;
 }
 
-void layOut(ui::Gui &gui)
+const int kScreens = 2; // the widgets; the loading screen over the dirt
+
+void layOut(ui::Gui &gui, int screen)
 {
     gui.beginFrame(kWidth, kHeight);
+    if (screen == 1)
+    {
+        gui.backdrop();
+        gui.text(gui.width() / 2, gui.height() / 2 - 16, "Building terrain", ui::kWhite,
+                 ui::Align::Center);
+        gui.fill({gui.width() / 2 - 100, gui.height() / 2, 120, 3}, {128, 255, 128, 255});
+        return;
+    }
     gui.fill({0, 0, gui.width(), 14}, ui::kDim);
     gui.text(gui.width() / 2, 3, "Same picture, two renderers", ui::kWhite, ui::Align::Center);
     gui.panel({8, 20, 200, 150});
@@ -85,8 +101,57 @@ void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
         file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
 }
 
-// OpenGL: a window with a GL context, cleared and drawn as TrainView draws the menu.
-bool drawOpenGL(std::vector<unsigned char> &rgba, std::string &error)
+// The window's picture, top row first (glReadPixels reads from the bottom row up).
+std::vector<unsigned char> readBack()
+{
+    glFinish();
+    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
+    rgba.resize(upsideDown.size());
+    const size_t row = static_cast<size_t>(kWidth) * 4;
+    for (int y = 0; y < kHeight; ++y)
+        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
+    return rgba;
+}
+
+// The dirt as TrainView's loading screen drew it before step 10h: the dirt's own texture
+// (PixelArt::upload), repeated every 64 pixels from the bottom left, a quarter as bright.
+void oldDirt()
+{
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    const float width = static_cast<float>(kWidth), height = static_cast<float>(kHeight);
+    glOrtho(0.0, static_cast<double>(width), 0.0, static_cast<double>(height), -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    const unsigned int texture = PixelArt::upload(LandTextures::make(LandTextures::DIRT), true);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    const float tile = 64.0f;
+    glColor3f(0.25f, 0.25f, 0.25f);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0.0f, 0.0f);
+    glVertex2f(0.0f, 0.0f);
+    glTexCoord2f(width / tile, 0.0f);
+    glVertex2f(width, 0.0f);
+    glTexCoord2f(width / tile, height / tile);
+    glVertex2f(width, height);
+    glTexCoord2f(0.0f, height / tile);
+    glVertex2f(0.0f, height);
+    glEnd();
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_TEXTURE_2D);
+    GLuint name = texture;
+    glDeleteTextures(1, &name);
+}
+
+// OpenGL: a window with a GL context, cleared and each screen drawn as TrainView draws the
+// menu; then the dirt as it was drawn before (`before`).
+bool drawOpenGL(std::vector<unsigned char> (&rgba)[kScreens], std::vector<unsigned char> &before,
+                std::string &error)
 {
     glfwDefaultWindowHints();
     GLFWwindow *window =
@@ -112,23 +177,20 @@ bool drawOpenGL(std::vector<unsigned char> &rgba, std::string &error)
         glfwDestroyWindow(window);
         return false;
     }
-    ui::Gui gui;
-    layOut(gui);
     ui::GuiRenderer renderer;
     glViewport(0, 0, kWidth, kHeight);
-    glClearColor(kSky[0], kSky[1], kSky[2], kSky[3]);
+    for (int screen = 0; screen < kScreens; ++screen)
+    {
+        ui::Gui gui;
+        layOut(gui, screen);
+        glClearColor(kSky[0], kSky[1], kSky[2], kSky[3]);
+        glClear(GL_COLOR_BUFFER_BIT);
+        renderer.draw(gui);
+        rgba[screen] = readBack();
+    }
     glClear(GL_COLOR_BUFFER_BIT);
-    renderer.draw(gui);
-    glFinish();
-    // glReadPixels reads from the bottom row up; flip to top down.
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
+    oldDirt();
+    before = readBack();
     const GLenum glError = glGetError();
     renderer.forget();
     glfwMakeContextCurrent(nullptr);
@@ -141,8 +203,9 @@ bool drawOpenGL(std::vector<unsigned char> &rgba, std::string &error)
     return true;
 }
 
-// Vulkan: a window with no OpenGL, the renderer and VulkanGui, the frame read back.
-bool drawVulkan(std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, std::string &error)
+// Vulkan: a window with no OpenGL, the renderer and VulkanGui, each screen read back.
+bool drawVulkan(std::vector<unsigned char> (&rgba)[kScreens], VulkanRenderer::Info &info,
+                std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -157,22 +220,27 @@ bool drawVulkan(std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, st
     {
         VulkanRenderer renderer;
         VulkanGui gui;
-        ui::Gui screen;
-        layOut(screen);
         if (renderer.start(window, error) && gui.start(renderer, error))
         {
-            gui.set(screen);
-            if (!renderer.captureNext())
-                error = "the swapchain's pictures cannot be copied from";
-            else
+            ok = true;
+            for (int screen = 0; screen < kScreens && ok; ++screen)
             {
+                ui::Gui layout;
+                layOut(layout, screen);
+                gui.set(layout);
+                ok = false;
+                if (!renderer.captureNext())
+                {
+                    error = "the swapchain's pictures cannot be copied from";
+                    break;
+                }
                 uint32_t width = 0, height = 0;
                 // a resize or an out-of-date swapchain may skip a frame: a few tries
                 for (int i = 0; i < 5 && !ok; ++i)
                 {
                     if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), {&gui}))
                         break;
-                    ok = renderer.captured(rgba, width, height);
+                    ok = renderer.captured(rgba[screen], width, height);
                 }
                 if (ok && (width != static_cast<uint32_t>(kWidth) ||
                            height != static_cast<uint32_t>(kHeight)))
@@ -191,6 +259,29 @@ bool drawVulkan(std::vector<unsigned char> &rgba, VulkanRenderer::Info &info, st
     }
     glfwDestroyWindow(window);
     return ok;
+}
+
+// How many pixels differ by more than `tolerance` in a colour channel (alpha is not shown),
+// the most any differs, and where the first is.
+int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
+              int tolerance, int &worst, int &firstX, int &firstY)
+{
+    int different = 0;
+    worst = 0;
+    firstX = firstY = -1;
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
+    {
+        int most = 0;
+        for (size_t c = 0; c < 3; ++c)
+            most = (std::max)(most, std::abs(static_cast<int>(a[i + c]) - b[i + c]));
+        worst = (std::max)(worst, most);
+        if (most > tolerance && different++ == 0)
+        {
+            firstX = static_cast<int>(i / 4 % kWidth);
+            firstY = static_cast<int>(i / 4 / kWidth);
+        }
+    }
+    return different;
 }
 } // namespace
 
@@ -215,7 +306,7 @@ int main(int argc, char **argv)
     // The vertices both renderers draw: two triangles for each quad.
     {
         ui::Gui gui;
-        layOut(gui);
+        layOut(gui, 0);
         std::vector<ui::Vertex> vertices;
         ui::triangles(gui.quads(), vertices);
         expect(!gui.quads().empty() && vertices.size() == gui.quads().size() * 6,
@@ -228,6 +319,41 @@ int main(int argc, char **argv)
         const float right = m[0] * kWidth + m[12], bottom = m[5] * kHeight + m[13];
         expect(left == -1.0f && top == 1.0f && right == 1.0f && bottom == -1.0f,
                "the projection puts the window's corners on OpenGL's");
+
+        // Step 10h: the dirt covers the window once, in tiles from the bottom left, takes no
+        // input, and the atlas holds the island's dirt.
+        ui::Gui dirt;
+        dirt.beginFrame(kWidth, kHeight);
+        dirt.backdrop();
+        double area = 0.0;
+        bool bottomUp = !dirt.quads().empty();
+        for (const ui::Quad &q : dirt.quads())
+        {
+            area += (q.x1 - q.x0) * (q.y1 - q.y0);
+            const float rows = (q.y1 - q.y0) / ui::Gui::kBackdropTile * ui::UiAtlas::kDirtSize;
+            bottomUp = bottomUp && q.v1 * ui::UiAtlas::kSize == ui::UiAtlas::kDirtY &&
+                       (q.v0 - q.v1) * ui::UiAtlas::kSize == rows &&
+                       static_cast<int>(q.y1) % ui::Gui::kBackdropTile == kHeight % 64;
+        }
+        expect(area == static_cast<double>(kWidth) * kHeight,
+               "the dirt's tiles cover the window, none twice");
+        expect(bottomUp, "each tile shows the dirt from its first row at the bottom, the tiles "
+                         "counted from the window's bottom");
+        dirt.feed(InputEvent{});
+        expect(!dirt.covers(kWidth / 2, kHeight / 2), "the dirt takes no input");
+        const std::vector<unsigned char> atlas = ui::UiAtlas::build();
+        const PixelArt::Image island = LandTextures::make(LandTextures::DIRT);
+        bool same = PixelArt::sizeOf(island) == ui::UiAtlas::kDirtSize;
+        for (int y = 0; same && y < ui::UiAtlas::kDirtSize; ++y)
+            for (int x = 0; x < ui::UiAtlas::kDirtSize; ++x)
+                same =
+                    same &&
+                    std::memcmp(
+                        &atlas[(static_cast<size_t>(ui::UiAtlas::kDirtY + y) * ui::UiAtlas::kSize +
+                                ui::UiAtlas::kDirtX + x) *
+                               4],
+                        &island[(static_cast<size_t>(y) * ui::UiAtlas::kDirtSize + x) * 4], 4) == 0;
+        expect(same, "the atlas holds the island's dirt");
     }
 
     if (volkInitialize() != VK_SUCCESS)
@@ -240,9 +366,9 @@ int main(int argc, char **argv)
         return skip("no window system (GLFW)");
 
     std::string error;
-    std::vector<unsigned char> gl, vk;
+    std::vector<unsigned char> gl[kScreens], vk[kScreens], before;
     VulkanRenderer::Info info;
-    const bool glDrew = drawOpenGL(gl, error);
+    const bool glDrew = drawOpenGL(gl, before, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     error.clear();
@@ -250,8 +376,8 @@ int main(int argc, char **argv)
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
-    expect(glDrew, "OpenGL drew the screen");
-    expect(vkDrew, "Vulkan drew the screen");
+    expect(glDrew, "OpenGL drew the screens");
+    expect(vkDrew, "Vulkan drew the screens");
     std::printf("Vulkan on %s, %s, validation %s\n", info.gpu.c_str(), info.format.c_str(),
                 info.validation ? "on" : "not installed");
     if (requireValidation)
@@ -259,44 +385,65 @@ int main(int argc, char **argv)
     if (info.validation)
         expect(info.validationErrors == 0, "the validation layer found no errors");
 
-    if (!save.empty())
+    for (int screen = 0; screen < kScreens; ++screen)
     {
-        if (glDrew)
-            savePpm(save + "-opengl.ppm", gl);
-        if (vkDrew)
-            savePpm(save + "-vulkan.ppm", vk);
-    }
-    if (glDrew && vkDrew && gl.size() == vk.size())
-    {
-        int different = 0, worst = 0, firstX = -1, firstY = -1;
-        for (size_t i = 0; i < gl.size(); i += 4)
-        {
-            int most = 0;
-            for (size_t c = 0; c < 3; ++c) // alpha is not shown
-                most = (std::max)(most, std::abs(static_cast<int>(gl[i + c]) - vk[i + c]));
-            worst = (std::max)(worst, most);
-            if (most > 2 && different++ == 0)
-            {
-                firstX = static_cast<int>(i / 4 % kWidth);
-                firstY = static_cast<int>(i / 4 / kWidth);
-            }
-        }
-        std::printf("%d of %d pixels differ by more than 2 (the most %d)", different,
-                    kWidth * kHeight, worst);
+        const std::string n = std::to_string(screen);
+        if (!save.empty() && glDrew)
+            savePpm(save + "-opengl-" + n + ".ppm", gl[screen]);
+        if (!save.empty() && vkDrew)
+            savePpm(save + "-vulkan-" + n + ".ppm", vk[screen]);
+        if (!glDrew || !vkDrew || gl[screen].size() != vk[screen].size())
+            continue;
+        int worst = 0, firstX = -1, firstY = -1;
+        const int different = differing(gl[screen], vk[screen], 2, worst, firstX, firstY);
+        std::printf("screen %d: %d of %d pixels differ by more than 2 (the most %d)", screen,
+                    different, kWidth * kHeight, worst);
         if (different > 0)
         {
             const size_t i = (static_cast<size_t>(firstY) * kWidth + firstX) * 4;
-            std::printf(", first at %d,%d: OpenGL %d %d %d, Vulkan %d %d %d", firstX, firstY, gl[i],
-                        gl[i + 1], gl[i + 2], vk[i], vk[i + 1], vk[i + 2]);
+            const std::vector<unsigned char> &a = gl[screen], &b = vk[screen];
+            std::printf(", first at %d,%d: OpenGL %d %d %d, Vulkan %d %d %d", firstX, firstY, a[i],
+                        a[i + 1], a[i + 2], b[i], b[i + 1], b[i + 2]);
         }
         std::printf("\n");
-        expect(different == 0, "OpenGL and Vulkan drew the same picture");
+        char what[80];
+        std::snprintf(what, sizeof(what), "screen %d: OpenGL and Vulkan drew the same picture",
+                      screen);
+        expect(different == 0, what);
         // and something was drawn: the sky alone would match too
         int sky = 0;
-        for (size_t i = 0; i < vk.size(); i += 4)
-            sky += std::abs(vk[i + 2] - static_cast<int>(kSky[2] * 255.0f + 0.5f)) <= 1 &&
-                   std::abs(vk[i] - static_cast<int>(kSky[0] * 255.0f + 0.5f)) <= 1;
-        expect(sky < kWidth * kHeight * 9 / 10, "the interface covers part of the sky");
+        for (size_t i = 0; i < vk[screen].size(); i += 4)
+            sky += std::abs(vk[screen][i + 2] - static_cast<int>(kSky[2] * 255.0f + 0.5f)) <= 1 &&
+                   std::abs(vk[screen][i] - static_cast<int>(kSky[0] * 255.0f + 0.5f)) <= 1;
+        std::snprintf(what, sizeof(what), "screen %d: the interface covers part of the sky",
+                      screen);
+        expect(sky < kWidth * kHeight * 9 / 10, what);
+    }
+    if (glDrew)
+    {
+        if (!save.empty())
+            savePpm(save + "-opengl-before.ppm", before);
+        // the dirt as OpenGL drew it before, against the interface's, away from the words
+        const std::vector<unsigned char> &words = gl[1];
+        int worst = 0, different = 0, compared = 0;
+        for (int y = 0; y < kHeight; ++y)
+            for (int x = 0; x < kWidth; ++x)
+            {
+                if (y > kHeight / 2 - 40 && y < kHeight / 2 + 20)
+                    continue; // the stage and the bar
+                const size_t i = (static_cast<size_t>(y) * kWidth + x) * 4;
+                int most = 0;
+                for (size_t c = 0; c < 3; ++c)
+                    most =
+                        (std::max)(most, std::abs(static_cast<int>(before[i + c]) - words[i + c]));
+                worst = (std::max)(worst, most);
+                different += most > 1;
+                ++compared;
+            }
+        std::printf("dirt: %d of %d pixels differ from OpenGL's own by more than 1 (the most "
+                    "%d)\n",
+                    different, compared, worst);
+        expect(different == 0, "the interface's dirt is OpenGL's old loading screen's");
     }
 
     std::printf("%s\n", failures == 0 ? "GuiParityCheck passed" : "GuiParityCheck FAILED");

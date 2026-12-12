@@ -288,6 +288,7 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
+    setup.stencil = m_stencil; // (step 10h: the floor of the planar shadows, or not)
     if (!VulkanResources::makePipeline(m_device, setup, m_pipeline, error) ||
         !makeSeeThroughPipelines(setup, m_basicSeeDepth, m_basicSeeColour, error))
         return false;
@@ -302,6 +303,7 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
+    setup.stencil = m_stencil;
     return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error) &&
            makeSeeThroughPipelines(setup, m_windowSeeDepth, m_windowSeeColour, error);
 }
@@ -318,6 +320,9 @@ bool VulkanTerrain::makeSeeThroughPipelines(PipelineSetup setup, VkPipeline &dep
                                             VkPipeline &colour, std::string &error)
 {
     const bool basic = setup.fragmentCode == SpirV::blocksFrag;
+    // (drawn with the objects, not the floor, as TrainView's drawStuff()
+    // draws them: no planar shadow on the water, step 10h)
+    setup.stencil = PipelineSetup::Stencil::Object;
     setup.colorWrite = false;
     setup.fragmentFlag = basic;
     if (!VulkanResources::makePipeline(m_device, setup, depth, error))
