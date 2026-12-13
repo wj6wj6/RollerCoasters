@@ -1008,7 +1008,8 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
 int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
                                 const VulkanSun::ShadowPass &pass)
 {
-    if (m_shadowPipeline == VK_NULL_HANDLE || !uploaded())
+    // (step 10m: the stamp on the coarse map is the train alone)
+    if (m_shadowPipeline == VK_NULL_HANDLE || !uploaded() || pass.onlyTrain)
         return 0;
     const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);

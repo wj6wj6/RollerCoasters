@@ -669,7 +669,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     const VkDeviceSize offset = 0;
     int draws = 0;
     PartConstants constants{};
-    if (drawsTrack())
+    if (drawsTrack() && !pass.onlyTrain) // (step 10m: the stamp is the train alone)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Track);
         std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates

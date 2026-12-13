@@ -45,6 +45,15 @@
                   own (where the camera is, what is cut away below the
                   water, HDR out): set(frame, pass), filled by setPass().
 
+                  Step 10m (ADR 0030): a far train stamped on the coarse
+                  map instead of drawing the whole map again each frame it
+                  moves (setStampFarTrain): the map without the train is
+                  kept in an image of its own, and the one the shaders read
+                  is a copy of it (vkCmdCopyImage: all of it when it was
+                  drawn again, else only the rectangle the train was in)
+                  with the train drawn on under a scissor. When, and where,
+                  is SunLight::TrainStamp's, as for OpenGL.
+
 *************************************************************************/
 #pragma once
 
@@ -64,8 +73,10 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         int cascade = 0;   // 0 the fine map round the camera, 1 the coarse one
         bool train = true; // the train too (the coarse map: only while it is far)
-        float clip[16];    // world to the map's clip space, Vulkan's depth (0..1)
-        float glClip[16];  // the same as OpenGL has it, for Frustum
+        // step 10m: the train alone (stamped on the coarse map's copy)
+        bool onlyTrain = false;
+        float clip[16];   // world to the map's clip space, Vulkan's depth (0..1)
+        float glClip[16]; // the same as OpenGL has it, for Frustum
     };
     // Something that casts a shadow (VulkanTerrain, VulkanRide).
     class Caster
@@ -120,6 +131,16 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool started() const
     {
         return m_device != VK_NULL_HANDLE;
+    }
+    // Step 10m: the far train stamped on a copy of the coarse map kept
+    // without it (AdvancedLighting::setStampFarTrain, which the game turns
+    // on; off by default: the train drawn into the coarse map, which is
+    // drawn again as it moves). Where the card cannot copy its depth, or
+    // had no memory for the second map, it stays off.
+    void setStampFarTrain(bool on);
+    bool stamping() const
+    {
+        return m_stampTrain && m_farBase.image != VK_NULL_HANDLE;
     }
     // The next frame: the time of day, shadows on or off, the focus and
     // the casters' box (as TrainView fills them for OpenGL), and where the
@@ -183,6 +204,10 @@ class VulkanSun : public VulkanRenderer::Overlay
     int farMapsDrawn() const // the coarse map, since start()
     {
         return m_farDrawn;
+    }
+    int stampsDrawn() const // the train stamped on it (step 10m), since start()
+    {
+        return m_stampsDrawn;
     }
     bool hasCoarseMap() const // false when the card had no memory left for it
     {
@@ -265,6 +290,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool makeMaps(std::string &error);
     bool makeSets(std::string &error);
     void drawMap(VkCommandBuffer commands, int frame, int cascade);
+    void stampTrain(VkCommandBuffer commands, int frame); // step 10m
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -274,6 +300,11 @@ class VulkanSun : public VulkanRenderer::Overlay
     VkFormat m_format = VK_FORMAT_UNDEFINED;
     bool m_linear = false;
     VulkanResources::Image m_fine, m_far;
+    // step 10m: the coarse map without the train (none: no stamping)
+    VulkanResources::Image m_farBase;
+    bool m_stampTrain = false;
+    SunLight::TrainStamp m_stamp;
+    int m_stampsDrawn = 0;
     int m_fineSize = 2048;
     int m_farSize = 4096; // 0: no coarse map (the card could not make it)
     VkSampler m_sampler = VK_NULL_HANDLE;

@@ -107,6 +107,16 @@ bool VulkanSun::makeMaps(std::string &error)
     if (!makeImage(*m_renderer, m_format, kFarSize, kFarSize, 1, usage, VK_IMAGE_ASPECT_DEPTH_BIT,
                    m_far, farError))
         m_farSize = 0;
+    // Step 10m: the coarse map kept without the train, copied into the one
+    // the shaders read (where the card copies this depth format; else, or
+    // without the memory, the train is drawn into the coarse map itself).
+    const VkFormatFeatureFlags copies =
+        VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    if (m_farSize > 0 && (m_renderer->formatFeatures(m_format) & copies) == copies &&
+        !makeImage(*m_renderer, m_format, kFarSize, kFarSize, 1,
+                   VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                   VK_IMAGE_ASPECT_DEPTH_BIT, m_farBase, farError))
+        destroyImage(m_device, m_farBase); // (none: no stamping)
 
     // Both cleared to the far end (nothing casts a shadow yet) and left as
     // the fragment shader reads them: between their passes they stay so.
@@ -263,7 +273,22 @@ void VulkanSun::set(const LightingFrame &frame, const float camera[3])
     // straight into the window: nothing cut away (the water's height is
     // the frame's, very low unless the sea is drawn)
     setPass(kMainPass, camera, -1e9f);
-    SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan);
+    SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan, stamping());
+    // step 10m: whether the train's stamp is due, and where
+    if (stamping())
+        m_stamp.update(m_plan, frame, m_farSize);
+    else
+        m_stamp.needed = false;
+}
+
+void VulkanSun::setStampFarTrain(bool on)
+{
+    if (on == m_stampTrain)
+        return;
+    // the coarse map is drawn into the other image now: draw it again
+    m_stampTrain = on;
+    m_farState.valid = false;
+    m_stamp = SunLight::TrainStamp();
 }
 
 void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY, bool traceable)
@@ -305,6 +330,10 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
             m_plan.farNeedsUpdate = false;
             ++m_farDrawn;
         }
+        // step 10m: the train on a copy of it (the copy all of it after
+        // it was drawn again)
+        if (stamping() && m_plan.farUsed && m_stamp.needed && m_farState.valid && m_farSize > 0)
+            stampTrain(commands, frame);
     }
 
     // This frame in flight's uniform buffer: its fence was waited for.
@@ -373,15 +402,19 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
 // the casters' depth drawn, then back for this frame's scene to read.
 void VulkanSun::drawMap(VkCommandBuffer commands, int frame, int cascade)
 {
-    Image &map = cascade == 1 ? m_far : m_fine;
+    // (step 10m: while stamping, the coarse map without the train goes
+    // into its own image, which only copies read)
+    const bool base = cascade == 1 && stamping();
+    Image &map = base ? m_farBase : (cascade == 1 ? m_far : m_fine);
     const SunLight::Cascade &camera = cascade == 1 ? m_plan.coarse : m_plan.fine;
     const uint32_t size = static_cast<uint32_t>(cascade == 1 ? m_farSize : m_fineSize);
 
     // Write after read: an earlier frame's scene may still be reading the
-    // map. Its old contents do not matter (cleared), so from UNDEFINED.
+    // map (or a copy, the base). Its old contents do not matter (cleared),
+    // so from UNDEFINED.
     imageBarrier(
         commands, map.image, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+        base ? VK_PIPELINE_STAGE_2_COPY_BIT : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
@@ -410,14 +443,26 @@ void VulkanSun::drawMap(VkCommandBuffer commands, int frame, int cascade)
 
     ShadowPass pass;
     pass.cascade = cascade;
-    pass.train = cascade == 0 || m_plan.farTrain;
+    pass.train = cascade == 0 || (m_plan.farTrain && !base);
     multiply(camera.projection, camera.view, pass.glClip);
     depthZeroToOne(pass.glClip, pass.clip);
     for (Caster *caster : m_casters)
         if (caster)
             m_shadowDraws += caster->recordShadow(commands, frame, pass);
     vkCmdEndRendering(commands);
+    ++m_passes;
 
+    if (base)
+    {
+        // Read after write: the depth written, then copied (stampTrain)
+        imageBarrier(commands, map.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                         VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+                     VK_ACCESS_2_TRANSFER_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        return;
+    }
     // Read after write: the depth written, then sampled by the scene.
     imageBarrier(
         commands, map.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
@@ -425,6 +470,91 @@ void VulkanSun::drawMap(VkCommandBuffer commands, int frame, int cascade)
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+}
+
+// Step 10m (ADR 0030): the coarse map the shaders read made again from the
+// one kept without the train (all of it, or only where the train was),
+// then the train drawn on where it is now, under a scissor: so it leaves
+// nothing outside its rectangle that the next copy would not wipe off.
+// The map's rows are the matrix's texture rows in both renderers (drawn
+// without being turned over), so SunLight::sphereRect's rectangle is the
+// image's own.
+void VulkanSun::stampTrain(VkCommandBuffer commands, int frame)
+{
+    const uint32_t size = static_cast<uint32_t>(m_farSize);
+    // Write after read: earlier frames' scenes may still read it. Kept as
+    // it is (not UNDEFINED): only a rectangle may be copied.
+    imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
+    VkImageCopy region{};
+    region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+    region.dstSubresource = region.srcSubresource;
+    region.extent = {size, size, 1};
+    const int *old = m_stamp.rect;
+    bool copy = m_stamp.whole;
+    if (!copy && m_stamp.hasTrain && old[2] > old[0] && old[3] > old[1])
+    {
+        region.srcOffset = {old[0], old[1], 0};
+        region.dstOffset = region.srcOffset;
+        region.extent = {static_cast<uint32_t>(old[2] - old[0]),
+                         static_cast<uint32_t>(old[3] - old[1]), 1};
+        copy = true;
+    }
+    if (copy)
+        vkCmdCopyImage(commands, m_farBase.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_far.image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
+
+    const int *r = m_stamp.trainRect;
+    if (m_plan.farTrain && r[2] > r[0] && r[3] > r[1])
+    {
+        // the depth there kept (LOAD): the train drawn over the copy
+        VkRenderingAttachmentInfo depth{};
+        depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        depth.imageView = m_far.view;
+        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        const VkRect2D scissor{
+            {r[0], r[1]}, {static_cast<uint32_t>(r[2] - r[0]), static_cast<uint32_t>(r[3] - r[1])}};
+        VkRenderingInfo rendering{};
+        rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+        rendering.renderArea = scissor;
+        rendering.layerCount = 1;
+        rendering.pDepthAttachment = &depth;
+        vkCmdBeginRendering(commands, &rendering);
+        const VkViewport viewport{0.0f, 0.0f, static_cast<float>(size), static_cast<float>(size),
+                                  0.0f, 1.0f};
+        vkCmdSetViewport(commands, 0, 1, &viewport);
+        vkCmdSetScissor(commands, 0, 1, &scissor);
+        ShadowPass pass;
+        pass.cascade = 1;
+        pass.train = true;
+        pass.onlyTrain = true;
+        multiply(m_plan.coarse.projection, m_plan.coarse.view, pass.glClip);
+        depthZeroToOne(pass.glClip, pass.clip);
+        for (Caster *caster : m_casters)
+            if (caster)
+                m_shadowDraws += caster->recordShadow(commands, frame, pass);
+        vkCmdEndRendering(commands);
+    }
+    imageBarrier(
+        commands, m_far.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    m_stamp.drawn(m_plan.farTrain);
+    ++m_stampsDrawn;
     ++m_passes;
 }
 
@@ -446,6 +576,7 @@ void VulkanSun::stop()
     if (m_sampler != VK_NULL_HANDLE)
         vkDestroySampler(m_device, m_sampler, nullptr);
     destroyImage(m_device, m_far);
+    destroyImage(m_device, m_farBase);
     destroyImage(m_device, m_fine);
     m_pool = VK_NULL_HANDLE;
     m_layout = VK_NULL_HANDLE;
@@ -453,7 +584,8 @@ void VulkanSun::stop()
     m_format = VK_FORMAT_UNDEFINED;
     m_farState = FarShadowState();
     m_plan = SunLight::Plan();
-    m_passes = m_shadowDraws = m_farDrawn = 0;
+    m_passes = m_shadowDraws = m_farDrawn = m_stampsDrawn = 0;
+    m_stamp = SunLight::TrainStamp();
     m_device = VK_NULL_HANDLE;
     m_renderer = nullptr;
 }
