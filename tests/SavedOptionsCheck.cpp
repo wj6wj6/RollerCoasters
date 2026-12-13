@@ -30,15 +30,22 @@ int main()
     expect(options.save().find("\nrenderer:opengl\n") != std::string::npos,
            "as a block game's options.txt: renderer:opengl");
     options.renderer = Renderer::Vulkan;
-    back.load(options.save());
-    expect(back.renderer == Renderer::Vulkan, "... and Vulkan");
+    expect(options.save().find("\nrenderer:vulkan\n") != std::string::npos,
+           "... and renderer:vulkan");
+    // (Vulkan is the default too: read after an OpenGL line, so a
+    // "vulkan" that load() did not read would leave OpenGL)
+    back.load("renderer:opengl\nrenderer:vulkan\n");
+    expect(back.renderer == Renderer::Vulkan, "renderer:vulkan is read back");
 
-    back.load("renderer : vulkan \r\n");
-    expect(back.renderer == Renderer::Vulkan, "spaces and Windows line ends are allowed");
+    // (the values that are not the default, so a line not read shows)
+    back.load("renderer : opengl \r\n");
+    expect(back.renderer == Renderer::OpenGL, "spaces and Windows line ends are allowed");
     SavedOptions unknown;
+    unknown.renderer = Renderer::OpenGL;
     unknown.load("renderer:directx\n");
     expect(unknown.renderer == Renderer::Vulkan, "an unknown renderer leaves the default");
     SavedOptions empty;
+    empty.renderer = Renderer::OpenGL;
     empty.load("");
     expect(empty.renderer == Renderer::Vulkan, "an empty file leaves the default");
 
