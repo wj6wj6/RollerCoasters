@@ -3,9 +3,10 @@
 // counts once, Update timed between frames goes to the next frame, the graphics card's
 // timestamps are matched to the stamps in the order they were made (and a wrong count or a
 // frame too old is ignored), the summary's frames a second, averages, minimum, maximum and 95th
-// percentile, nothing is recorded while switched off, PerfScope reports to the active
-// PerfStats, the --benchmark report names the biggest cost, and the F3 screen lays out inside
-// the window at the smallest GUI size.
+// percentile, how often frames were shown (start to start), nothing is recorded while
+// switched off, PerfScope reports to the active PerfStats, the --benchmark report names the
+// biggest cost and says when frames were held back (a driver frame limit), and the F3 screen
+// lays out inside the window at the smallest GUI size.
 #include "PerfOverlay.h"
 #include "PerfStats.h"
 #include "Ui/Gui.h"
@@ -173,8 +174,32 @@ int main()
                same(s.p95Cost, 30.0),
            "average, minimum, maximum and 95th percentile");
     expect(same(s.cpu[static_cast<size_t>(S::Scene)], 20.0), "a stage's average a frame");
+    expect(same(s.avgShown, 250.0) && same(s.medianShown, 250.0),
+           "shown: from one frame's start to the next's");
     s = perf.summary(101.2, 0.8); // the frames are 1.2, 0.95 and 0.7 s old
     expect(s.frames == 1 && same(s.fps, 2.0), "only the frames inside the time asked for");
+    expect(same(s.avgShown, 0.0) && same(s.medianShown, 0.0), "one frame: no interval shown");
+
+    // Fast at first, then held at 60 fps (a driver frame limit): intervals
+    // 5, 5, 16.67, 16.67, 16.67 ms; the average is pulled down, the median
+    // is what most frames got.
+    {
+        auto held = std::make_unique<PerfStats>(); // (too big for the stack)
+        held->setEnabled(true);
+        const double gaps[] = {5.0, 5.0, 1000.0 / 60.0, 1000.0 / 60.0, 1000.0 / 60.0};
+        double start = 50.0;
+        for (int n = 0; n < 6; ++n)
+        {
+            if (n > 0)
+                start += ms(gaps[n - 1]);
+            held->beginFrame(start);
+            held->endFrame(start + ms(1.0));
+        }
+        const PerfStats::Summary h = held->summary(start + 0.1);
+        expect(h.frames == 6 && same(h.avgShown, (10.0 + 50.0) / 5.0) &&
+                   same(h.medianShown, 1000.0 / 60.0),
+               "shown: the average and the median of uneven intervals");
+    }
 
     // A frame long gone is not found any more.
     const uint64_t old = perf.frames().front()->id;
@@ -221,6 +246,25 @@ int main()
                text.find("graphics card") != std::string::npos,
            "the report names the biggest cost and where it is");
     expect(text.find("could run at 125 fps") != std::string::npos, "8 ms is 125 fps");
+    expect(text.find("shown:") == std::string::npos, "no shown line without two frames");
+    // Held at 60 fps by a frame limit (the Radeon 860M's Radeon Chill):
+    // the cost stays 8 ms, most frames come every 16.67, the report says
+    // so. The first frames were not held yet, so the average is shorter.
+    r.avgShown = 12.5;
+    r.medianShown = 1000.0 / 60.0;
+    const std::string held = PerfStats::report(r, {});
+    expect(held.find("shown: a frame every 12.50 ms on average (80 fps), median 16.67 ms (60 fps), "
+                     "held back") != std::string::npos,
+           "the report says when frames are held back, each time with its own fps");
+    // A short run (300 frames): the limit began late, so the median is
+    // still fast, but the average shows it.
+    r.avgShown = 12.2;
+    r.medianShown = 9.7;
+    expect(PerfStats::report(r, {}).find("held back") != std::string::npos,
+           "held back also when only the average is clearly longer");
+    r.avgShown = r.medianShown = 8.2;
+    expect(PerfStats::report(r, {}).find("held back") == std::string::npos,
+           "frames as fast as their cost are not held back");
 
     // The F3 screen at the smallest GUI (320 x 240 units) stays inside the window.
     perf.setEnabled(true);
