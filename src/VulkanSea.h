@@ -239,7 +239,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_bubbleSources = sources;
     }
-    // Lighting > Bloom: the bloom and the god rays (step 9a).
+    // Video Settings > Bloom: the bloom and the god rays (step 9a).
     void setBloom(bool on)
     {
         m_bloomOn = on;
@@ -248,7 +248,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_bloomOn;
     }
-    // Lighting > SSAO: the ambient occlusion (step 9b).
+    // Video Settings > SSAO: the ambient occlusion (step 9b).
     void setSsao(bool on)
     {
         m_ssaoOn = on;

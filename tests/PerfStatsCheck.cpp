@@ -237,10 +237,24 @@ int main()
     info.renderer = "A graphics card with a very long name that will not fit on one line at all";
     info.glVersion = "4.6";
     SceneSettings settings;
+    settings.water = true;
+    settings.rain = true;
     info.lines = PerfOverlay::sceneLines(settings);
     expect(info.lines.size() == 3 && info.lines[0] == "Camera: World" &&
+               info.lines[1] == settings.graphics.summary() &&
+               info.lines[1].rfind("Graphics: ", 0) == 0 &&
                info.lines[1].find("shadows") != std::string::npos,
-           "the scene's lines name the camera and the switches");
+           "the scene's lines name the camera and Video Settings' preset");
+    expect(info.lines[2].rfind("World: ", 0) == 0 &&
+               info.lines[2].find(", sea") != std::string::npos &&
+               info.lines[2].find(", rain") != std::string::npos,
+           "the world's line names the sea and the rain");
+    settings.water = false;
+    settings.rain = false;
+    expect(PerfOverlay::sceneLines(settings)[2].find(", sea") == std::string::npos &&
+               PerfOverlay::sceneLines(settings)[2].find(", rain") == std::string::npos,
+           "without the sea and the rain, the world's line leaves them out");
+    info.lines = PerfOverlay::sceneLines(settings);
     expect(PerfOverlay::trackLine(1665, 2977, 48, true) ==
                    "Rails: 1665 samples, adaptive (fixed: 2977)" &&
                PerfOverlay::trackLine(2977, 2977, 48, false) ==

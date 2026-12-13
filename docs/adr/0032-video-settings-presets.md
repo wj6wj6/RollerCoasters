@@ -1,0 +1,41 @@
+# ADR 0032：Video Settings：畫質預設檔與細項
+
+日期：2026-12-13
+狀態：採用（第 1 期）
+
+## 背景
+
+原本的 `Lighting` 畫面只有幾個開關，其中 `Light+` 不是「光影」開關，而是在兩條完全不同的繪製路徑之間切換：開著走 shader 路徑（`renderAdvancedFrame()`、Vulkan 的 `VulkanSun`／`VulkanSea`），關掉走課程原本的固定管線。海、海床、天空、雨、特殊材質、頭燈都只寫在 shader 路徑裡，所以關掉 `Light+` 連海都不見。畫面也沒有分級，想在內顯（AMD 860M）上跑快一點，只能一個個關掉效果；設定除了 Renderer 以外每次開啟都回到預設。
+
+## 決策
+
+照方塊遊戲的 Video Settings 改成「一個預設檔 + 細項」，分四期做（規劃見 2026-12-09 的「畫質選項拆分規劃」）。
+
+第 1 期（本次）只動設定層，渲染器照舊讀同樣的開關：
+
+- 新增 `GraphicsSettings`（`src/GraphicsSettings.*`），取代 `SceneSettings` 裡的 Lighting 區塊，成為 `SceneSettings::graphics`。最上面的 `Graphics` 循環 `Classic`／`Low`／`Medium`／`High`，`apply()` 一次設好細項；改了任何細項，`match()` 認不出是哪個預設檔時顯示 `Custom`（改回去就恢復）。`High` 等於加入預設檔前的畫面，所以既有的截圖與 parity 檢查不變。
+- 預設檔只決定畫得多精細，不決定世界裡有什麼：`Water`、`Rain`、`Scenery`、`Waves` 留在 `World`，`Time` 也搬到 `World`。`Headlight` 與 `Materials` 是 Bells & Whistles，任何預設檔都不改。
+- `Lighting` 細項是 `Shader` 或 `Classic`（原本的 `Light+`）；`Classic` 用不到的細項變灰並在說明寫「Needs Lighting: Shader」。滑鼠移到按鈕上時，按鈕下方兩行說明它做什麼，像方塊遊戲的提示。
+- 全部寫進 `data/options.txt`（和 renderer 同一個檔，`graphics:`、`lighting:`、`shadows:` … 一行一個），改了就存。第一次開啟（檔案裡還沒有 Video Settings）時，`main.cpp` 用 `VulkanProbe::probe()` 看 Vulkan 會選的卡：是內顯就用 `Medium`，否則 `High`，並寫入。自動檢查（`--screenshot`、`--benchmark`）不讀存的設定，從 `High` 開始，`--graphics` 選預設檔，`--light`、`--shadows`、`--materials` 再改細項。
+- F3 的第二行改成 `Graphics: High (shader, shadows, bloom, SSAO, screen reflections)`；海與雨移到 `World:` 那一行。
+- 選單：`Options`／Esc 的 `Lighting...` 改成 `Video Settings...`；`--menu video`（舊的 `--menu lighting` 照樣可用）。
+
+| 細項 | Classic | Low | Medium | High |
+| --- | --- | --- | --- | --- |
+| Lighting | Classic | Shader | Shader | Shader |
+| Shadows | On（平坦島的平面陰影） | Off | On | On |
+| Bloom | Off | Off | On | On |
+| SSAO | Off | Off | Off | On |
+| Block Reflections | Off | Off | Sky | Screen |
+
+後面三期：
+
+- 第 2 期拆耦合：Classic 也畫海與海床、shader 路徑一律有天空與色調映射、God Rays 從 Bloom 分出來、海床載入只看 Water、Classic 也有雨絲與頭燈。
+- 第 3 期分級：陰影、水面反射、SSAO、粒子、雲、水下的各級與 Render Scale，加上 `Ultra`（例如 [ADR 0031](0031-quarter-reflection-one-material-ray.md) 省掉的半解析度倒影與四條材質光線）。
+- 第 4 期在 AMD 860M、GTX 1650、RTX 上用 `--benchmark` 校正每一級的數字。
+
+## 取捨
+
+- 預設檔只有四級加 Custom，`Ultra` 等第 3 期真的有比 High 更精細的東西時再加；現在加只會和 High 一模一樣。
+- 選了預設檔再改細項會變成 `Custom`，就算剛好和另一個預設檔一樣也會顯示那個預設檔，而不是記住「使用者選過什麼」；設定檔裡的 `graphics:` 那一行只是方便看，讀回時顯示的預設檔以細項為準。
+- 內顯的判斷用 Vulkan 的卡別；沒有 Vulkan 的電腦第一次一律 `High`。
