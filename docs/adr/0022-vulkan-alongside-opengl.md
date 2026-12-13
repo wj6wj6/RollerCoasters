@@ -11,7 +11,7 @@
 
 ## 決策
 
-- **兩個 renderer 並存**：OpenGL 一直是預設，直到 Vulkan 的畫面追上；`--renderer opengl|vulkan` 選擇（`AppControl::Renderer`）。P3/P4 的功能隨時都能用 OpenGL 展示。
+- **兩個 renderer 並存**：OpenGL 原本是預設，直到 Vulkan 的畫面追上（步驟 10 結束時改成 Vulkan，見下面的「預設改成 Vulkan」）；`--renderer opengl|vulkan` 選擇（`AppControl::Renderer`）。P3/P4 的功能隨時都能用 OpenGL 展示。
 - **每一塊分兩拍搬**：先在 OpenGL 裡把那一塊改成自己算矩陣、頂點放 buffer、燈光寫在 shader（畫面不變），再讓 Vulkan 吃同一份頂點與矩陣。
 - **Vulkan 1.3**：核心就有 dynamic rendering 與 synchronization2，不需要 `VkRenderPass`／`VkFramebuffer`，barrier 也簡單些。筆電的 RTX、GTX 1650 與 Radeon 860M 都支援。
 - **第三方檔案**：
@@ -207,6 +207,10 @@
   - **雲影圖**：`VulkanSun` 每幀在畫陰影圖之前（F3 算在 Shadows）用 `cloudMap.frag` 畫一張 512² 的 `R16_SFLOAT`：一個三角形蓋滿，每個 texel 4 單位，左下角對齊 texel 格線、跟著焦點（或投影物體的中心），和 `AdvancedLighting::bakeCloudShadows()` 同樣的數字。`cloudMap.frag` 帶 `SkyHorizon.h` 的 GLSL 原文（`SunParityCheck` 檢查一字不差），推常數給位置、時間、太陽方向與陰天程度。`sun.frag` 的 `cloudShadowAt()` 在範圍內讀圖（set 2 的 binding 3，線性過濾），範圍外或沒烤時照舊逐像素算。`PipelineSetup` 沒有頂點屬性時也不宣告 vertex binding（這個三角形由 `gl_VertexIndex` 生）。`VulkanScene` 打開（`setBakeCloudShadows(true)`），預設關。
   - **天空後畫**：`VulkanSea::setDrawers(drawers, ground)` 的前 `ground` 個（島、會動的景物、海床、海中生物，對應 OpenGL 的 `drawGround()` 與 `drawUnderwater()`）先畫，天空接著畫，再畫木棧橋與列車。天空用另一條 pipeline：深度測試 `LESS_OR_EQUAL`、不寫深度，viewport 的深度範圍設成 1 到 1（OpenGL 的 `glDepthRange(1, 1)`），所以只落在沒被蓋住的像素。倒影照舊先畫天空。
   - **檢查**：`SunParityCheck` 兩邊都烤雲影圖；Vulkan 再畫一次 9:00 逐像素算雲，差超過 2 的像素不能多於千分之一、但不能完全相同（確實讀了圖），故意把圖的位置移開 300 單位時失敗。`SeaParityCheck` 第一張再畫一次天空先畫，要 0 個像素不同；故意把深度比較改成 `LESS` 時天空消失、這項與 GL 比對都失敗。
+- **預設改成 Vulkan**（步驟 10 的結論，2026-12-13）：10a–10j 補齊畫面、10k 起用 F3 比較、10l–10n 把 OpenGL 的效能 ADR 0028–0030 也搬過來之後，Release 1475×900 同一時段量：RTX 5060 Laptop 上 Vulkan 四個場景都比 OpenGL 快（島上跟車 5.37 對 5.75 ms、世界相機 5.40 對 6.08 ms，Lighting 關約 0.6–0.7 對 1.0 ms），CPU 的工作約是 OpenGL 的四成；對照檢查在 NVIDIA、AMD 與 lavapipe 上都過。所以 `SavedOptions` 沒有存檔（或存的值不認得）時用 Vulkan，選單旁的提示改成 `The default`。
+  - **OpenGL 保留**：Options > Lighting 仍可選 OpenGL；Vulkan 開不起來或畫到一半失敗時，照舊通知一次並把設定存回 OpenGL。已經存了 `renderer:opengl` 的電腦維持 OpenGL。
+  - **自動模式不變**：`--screenshot`、`--benchmark`、`--doctor` 沒給 `--renderer` 時仍用 OpenGL，檢查與跑分的結果才能和以前比。
+  - **還沒解的**：860M（AMD）上 F3 的 Swap 等待平均比整幀還長，是計時的問題，不影響畫面與幀時間。
 - **Shader 編譯：SPIR-V 先編好放進 repo**：GLSL 原始碼在 `src/shaders/`（`gui.vert`、`gui.frag`），`pwsh -File scripts/check.ps1 -Stage shaders` 用 `glslc` 或 `glslangValidator` 編成 SPIR-V，寫進 `src/shaders/SpirV.h`（`uint32_t` 陣列，旁邊記下每個原始碼的 SHA-256）。建置不需要 shader 編譯器（Windows 筆電沒裝 Vulkan SDK，`tools.json` 也就不加 `glslc`）；`-Stage quick` 的一致性檢查在原始碼改了而 `SpirV.h` 沒重產時失敗。改 shader 的人要有 `glslc`（Vulkan SDK）或 `glslangValidator`（Arch／Ubuntu 的 glslang 套件）；兩者都不開最佳化，換一個編譯器重產時才不會多出無關的差異。少數原始碼另外帶巨集再編一次（`$ShaderVariants`，例如 `sun.frag` 的 `SUN_WINDOW`），在 `SpirV.h` 裡是自己的陣列、記同一個 SHA-256。
 
 ## 驗證

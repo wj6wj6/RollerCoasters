@@ -23,9 +23,11 @@ struct SavedOptions
 {
     static constexpr const char *kFile = "data/options.txt";
 
-    // OpenGL, or Vulkan (the preview until it can draw the world). The
-    // command line's --renderer goes first (main.cpp).
-    AppControl::Renderer renderer = AppControl::Renderer::OpenGL;
+    // Vulkan (the default since step 10 of ADR 0022: it draws everything
+    // OpenGL does, faster), or OpenGL. The command line's --renderer goes
+    // first; a Vulkan that cannot start or stops drawing saves OpenGL
+    // (main.cpp).
+    AppControl::Renderer renderer = AppControl::Renderer::Vulkan;
 
     std::string save() const;
     void load(const std::string &text);

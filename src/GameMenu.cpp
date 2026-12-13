@@ -1092,7 +1092,7 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     }
     gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
              vulkan != drawing ? "Next start"
-             : vulkan          ? "A few effects later"
+             : vulkan          ? "The default"
                                : "Draws everything",
              ui::kGrey);
     // as a shader pack's settings: a screen of their own
