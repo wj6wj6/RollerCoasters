@@ -178,6 +178,28 @@ int main()
            "shown: from one frame's start to the next's");
     s = perf.summary(101.2, 0.8); // the frames are 1.2, 0.95 and 0.7 s old
     expect(s.frames == 1 && same(s.fps, 2.0), "only the frames inside the time asked for");
+    expect(same(s.avgShown, 0.0) && same(s.medianShown, 0.0), "one frame: no interval shown");
+
+    // Fast at first, then held at 60 fps (a driver frame limit): intervals
+    // 5, 5, 16.67, 16.67, 16.67 ms; the average is pulled down, the median
+    // is what most frames got.
+    {
+        auto held = std::make_unique<PerfStats>(); // (too big for the stack)
+        held->setEnabled(true);
+        const double gaps[] = {5.0, 5.0, 1000.0 / 60.0, 1000.0 / 60.0, 1000.0 / 60.0};
+        double start = 50.0;
+        for (int n = 0; n < 6; ++n)
+        {
+            if (n > 0)
+                start += ms(gaps[n - 1]);
+            held->beginFrame(start);
+            held->endFrame(start + ms(1.0));
+        }
+        const PerfStats::Summary h = held->summary(start + 0.1);
+        expect(h.frames == 6 && same(h.avgShown, (10.0 + 50.0) / 5.0) &&
+                   same(h.medianShown, 1000.0 / 60.0),
+               "shown: the average and the median of uneven intervals");
+    }
 
     // A frame long gone is not found any more.
     const uint64_t old = perf.frames().front()->id;
@@ -226,14 +248,20 @@ int main()
     expect(text.find("could run at 125 fps") != std::string::npos, "8 ms is 125 fps");
     expect(text.find("shown:") == std::string::npos, "no shown line without two frames");
     // Held at 60 fps by a frame limit (the Radeon 860M's Radeon Chill):
-    // the cost stays 8 ms, the frames come every 16.67, the report says so.
-    r.avgShown = 1000.0 / 60.0;
+    // the cost stays 8 ms, most frames come every 16.67, the report says
+    // so. The first frames were not held yet, so the average is shorter.
+    r.avgShown = 12.5;
     r.medianShown = 1000.0 / 60.0;
     const std::string held = PerfStats::report(r, {});
-    expect(
-        held.find("shown: a frame every 16.67 ms on average, median 16.67 (60 fps), held back") !=
-            std::string::npos,
-        "the report says when frames are held back");
+    expect(held.find("shown: a frame every 12.50 ms on average (80 fps), median 16.67 ms (60 fps), "
+                     "held back") != std::string::npos,
+           "the report says when frames are held back, each time with its own fps");
+    // A short run (300 frames): the limit began late, so the median is
+    // still fast, but the average shows it.
+    r.avgShown = 12.2;
+    r.medianShown = 9.7;
+    expect(PerfStats::report(r, {}).find("held back") != std::string::npos,
+           "held back also when only the average is clearly longer");
     r.avgShown = r.medianShown = 8.2;
     expect(PerfStats::report(r, {}).find("held back") == std::string::npos,
            "frames as fast as their cost are not held back");

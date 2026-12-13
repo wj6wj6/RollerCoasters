@@ -290,7 +290,8 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
     Summary s;
     std::vector<double> costs;
     std::vector<double> shown;
-    double lastStart = -1.0;
+    bool hasLast = false;
+    double lastStart = 0.0;
     for (const Frame *f : frames())
     {
         const double age = now - f->start;
@@ -299,8 +300,9 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
         if (age > seconds)
             continue;
         ++s.frames;
-        if (lastStart >= 0.0)
-            shown.push_back((f->start - lastStart) * 1000.0);
+        if (hasLast)
+            shown.push_back(std::max(0.0, (f->start - lastStart) * 1000.0));
+        hasLast = true;
         lastStart = f->start;
         for (int i = 0; i < kStages; ++i)
             s.cpu[static_cast<size_t>(i)] += f->cpu[static_cast<size_t>(i)];
@@ -378,13 +380,17 @@ std::string PerfStats::report(const Summary &s, const std::vector<std::string> &
     out += line;
     // what was really shown, waits included: when it is clearly slower
     // than the cost, the screen or the driver held the frames back, and
-    // the wait is in Swap / wait
+    // the wait is in Swap / wait. The average or the median: a limit that
+    // starts after a few seconds (Radeon Chill) holds most frames of a
+    // long run (the median) but only some of a short one (the average).
     if (s.avgShown > 0.0)
     {
         std::snprintf(line, sizeof line,
-                      "shown: a frame every %.2f ms on average, median %.2f (%.0f fps)%s\n",
-                      s.avgShown, s.medianShown, 1000.0 / s.avgShown,
-                      (s.medianShown > s.avgCost * 1.25 + 0.5)
+                      "shown: a frame every %.2f ms on average (%.0f fps), median %.2f ms (%.0f "
+                      "fps)%s\n",
+                      s.avgShown, 1000.0 / s.avgShown, s.medianShown,
+                      s.medianShown > 0.0 ? 1000.0 / s.medianShown : 0.0,
+                      (std::max(s.avgShown, s.medianShown) > s.avgCost * 1.25 + 0.5)
                           ? ", held back by the screen or the driver (Swap / wait)"
                           : "");
         out += line;
