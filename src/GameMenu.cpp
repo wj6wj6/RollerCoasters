@@ -1073,7 +1073,7 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
              tw.keys.keyText(KeyBinds::Action::Fullscreen) + " anywhere", ui::kGrey);
     // Renderer, as a block game's graphics mode: saved at once and drawn
     // with from the next start (step 10f: Vulkan draws the game itself;
-    // step 10g: the editing aids too; a few effects come later).
+    // step 10g: the editing aids too; the default since step 10's end).
     static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan"};
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
     const bool drawing = tw.vulkan != nullptr; // what draws this run
@@ -1092,7 +1092,7 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
     }
     gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
              vulkan != drawing ? "Next start"
-             : vulkan          ? "A few effects later"
+             : vulkan          ? "The default"
                                : "Draws everything",
              ui::kGrey);
     // as a shader pack's settings: a screen of their own
