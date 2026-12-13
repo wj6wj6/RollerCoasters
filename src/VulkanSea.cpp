@@ -229,7 +229,8 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
         deviceBuffer(renderer, kQuad, sizeof(kQuad), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_quad, m_quadMemory, error) &&
-        makePipeline(m_sky, skyShape(), kHdrFormat, m_depthFormat, false, error);
+        makePipeline(m_sky, skyShape(), kHdrFormat, m_depthFormat, false, error) &&
+        makeSkyBehind(error);
     if (ok)
     {
         // the sea: x, y, z a corner and its cell's width (OpenGL's
@@ -294,6 +295,21 @@ PipelineSetup VulkanSea::skyShape()
                                   sizeof(SpirV::skyFrag));
     sky.secondFormat = kMaterialFormat;
     return sky;
+}
+
+// Step 10n (ADR 0030): the scene's sky drawn last of the ground, where the
+// depth is still the clear's 1 (OpenGL's glDepthRange(1, 1) and GL_LEQUAL:
+// here the viewport's depth range, set when it is drawn), not written.
+bool VulkanSea::makeSkyBehind(std::string &error)
+{
+    PipelineSetup behind = skyShape();
+    behind.layout = m_sky.layout;
+    behind.colorFormat = kHdrFormat;
+    behind.depthFormat = m_depthFormat;
+    behind.depthTest = true;
+    behind.depthWrite = false;
+    behind.depthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+    return VulkanResources::makePipeline(m_device, behind, m_skyBehind, error);
 }
 
 PipelineSetup VulkanSea::quadShape(const uint32_t *vertex, size_t vertexBytes,
@@ -993,6 +1009,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_prepared[frame] = false;
     m_drew = false;
     m_sceneDraws = 0;
+    m_skyBehindDrawn = false;
     m_particlesDrawn = m_underwaterPasses = 0;
     m_landWaterDraws = 0;
     m_bloomPasses = m_murkPasses = 0;
@@ -1362,13 +1379,29 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
         vkCmdSetViewport(commands, 0, 1, &viewport);
         const VkRect2D scissor{{0, 0}, target.extent};
         vkCmdSetScissor(commands, 0, 1, &scissor);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sky.pipeline);
-        vkCmdBindDescriptorSets(
-            commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sky.layout, 0, 1,
-            &m_sky.sets[static_cast<size_t>(frame * 2 + (reflection ? 0 : 1))].set, 0, nullptr);
-        const VkDeviceSize offset = 0;
-        vkCmdBindVertexBuffers(commands, 0, 1, &m_quad, &offset);
-        vkCmdDraw(commands, 6, 1, 0, 0);
+        // Step 10n (ADR 0030): in the scene, the sky after the ground, so
+        // its shader no longer runs under the island; the reflection keeps
+        // it first (its ground clipped at the water: little to save)
+        const bool behind = !reflection && m_ground > 0 && m_skyBehind != VK_NULL_HANDLE;
+        auto drawSky = [&]() {
+            if (behind)
+            {
+                VkViewport far = viewport;
+                far.minDepth = 1.0f; // every corner at the far end
+                vkCmdSetViewport(commands, 0, 1, &far);
+                vkCmdSetScissor(commands, 0, 1, &scissor);
+            }
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              behind ? m_skyBehind : m_sky.pipeline);
+            vkCmdBindDescriptorSets(
+                commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sky.layout, 0, 1,
+                &m_sky.sets[static_cast<size_t>(frame * 2 + (reflection ? 0 : 1))].set, 0, nullptr);
+            const VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(commands, 0, 1, &m_quad, &offset);
+            vkCmdDraw(commands, 6, 1, 0, 0);
+        };
+        if (!behind)
+            drawSky();
 
         ScenePass scene;
         scene.pass = pass;
@@ -1379,9 +1412,21 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
         scene.depthFormat = m_depthFormat;
         scene.first = m_firstScene;
         m_firstScene = false;
-        for (Drawer *drawer : m_drawers)
-            if (drawer)
-                m_sceneDraws += drawer->recordScene(commands, frame, scene);
+        for (size_t i = 0; i < m_drawers.size(); ++i)
+        {
+            if (behind && i == m_ground)
+            {
+                drawSky();
+                m_skyBehindDrawn = true;
+            }
+            if (m_drawers[i])
+                m_sceneDraws += m_drawers[i]->recordScene(commands, frame, scene);
+        }
+        if (behind && m_ground == m_drawers.size())
+        {
+            drawSky();
+            m_skyBehindDrawn = true;
+        }
         // the glass after everything solid, and in the reflection the
         // water on land too (OpenGL's drawObjects: drawWater there, only
         // drawGlass in the scene, whose water the sea's shader draws)
@@ -1458,6 +1503,8 @@ void VulkanSea::stop()
         dropProgram(*program);
     destroyPipeline(m_device, m_landWater);
     destroyPipeline(m_device, m_rainLines);
+    destroyPipeline(m_device, m_skyBehind);
+    m_skyBehindDrawn = false;
     m_landWaterDraws = 0;
     m_rainWanted = m_rainDrawn = m_seeThroughDraws = 0;
     m_rainFirst = 0;
