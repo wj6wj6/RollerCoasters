@@ -13,6 +13,7 @@
 
 #include <cctype>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -1073,16 +1074,13 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     std::vector<std::string> presets;
     for (int i = 0; i < GraphicsSettings::kPresets; ++i)
         presets.push_back(GraphicsSettings::name(static_cast<GraphicsSettings::Preset>(i)));
-    const int was = static_cast<int>(g.preset);
-    int preset = was;
+    int preset = static_cast<int>(g.preset);
+    // Custom is listed only while the details are custom: a click steps
+    // off it to a preset (Classic or High), never onto it
     if (g.preset == GraphicsSettings::Preset::Custom)
         presets.push_back(GraphicsSettings::name(GraphicsSettings::Preset::Custom));
     if (gui.cycle(wide(gui, 0), "Graphics", presets, preset))
     {
-        // Custom is not picked, only passed: on from High to Classic, back
-        // from Classic to High
-        if (preset >= GraphicsSettings::kPresets)
-            preset = was == 0 ? GraphicsSettings::kPresets - 1 : 0;
         g.apply(static_cast<GraphicsSettings::Preset>(preset));
         repicked = true;
     }
@@ -1126,7 +1124,11 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     if (shader)
         changed |= gui.cycle(left(gui, 3), "Block Reflections", kReflections, g.blockReflections);
     else
-        gui.button(left(gui, 3), "Block Reflections: " + kReflections[g.blockReflections], false);
+        gui.button(
+            left(gui, 3),
+            "Block Reflections: " +
+                kReflections[static_cast<size_t>((std::min)((std::max)(g.blockReflections, 0), 2))],
+            false);
     explain(left(gui, 3), shader
                               ? std::vector<std::string>{"What gold, glass and the other special",
                                                          "blocks mirror: nothing, the sky, or "

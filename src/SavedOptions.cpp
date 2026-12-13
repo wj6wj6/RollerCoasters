@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include "Utilities/Utf8File.H"
 
@@ -40,6 +42,7 @@ std::string SavedOptions::save() const
 void SavedOptions::load(const std::string &text)
 {
     *this = SavedOptions();
+    std::vector<std::pair<std::string, std::string>> details; // Video Settings' lines
     size_t start = 0;
     while (start < text.size())
     {
@@ -58,13 +61,20 @@ void SavedOptions::load(const std::string &text)
                 value == "vulkan" ? AppControl::Renderer::Vulkan : AppControl::Renderer::OpenGL;
         else if (GraphicsSettings::isLine(name))
         {
-            graphics.readLine(name, value);
+            // the preset first, wherever its line is, then the details:
+            // a hand-edited file may put a detail above the preset
+            if (name == GraphicsSettings::presetLine())
+                graphics.readLine(name, value);
+            else
+                details.emplace_back(name, value);
             graphicsSaved = true;
         }
         else if (name != kRenderer)
             m_otherLines.push_back(line);
         // a renderer this version does not know: the default
     }
+    for (const std::pair<std::string, std::string> &detail : details)
+        graphics.readLine(detail.first, detail.second);
     graphics.detailChanged(); // the preset the details are, or Custom
 }
 

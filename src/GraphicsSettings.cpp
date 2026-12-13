@@ -107,6 +107,11 @@ std::vector<std::string> GraphicsSettings::lines() const
             std::string(kMaterials) + ":" + onOff(materials)};
 }
 
+const char *GraphicsSettings::presetLine()
+{
+    return kGraphics;
+}
+
 bool GraphicsSettings::isLine(const std::string &name)
 {
     for (const char *line :

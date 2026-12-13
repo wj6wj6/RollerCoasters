@@ -164,6 +164,11 @@ int main()
     presetThenDetail.load("graphics:low\nbloom:on\n");
     expect(presetThenDetail.graphics.bloom && presetThenDetail.graphics.preset == Preset::Custom,
            "a detail after the preset line changes it: Custom");
+    SavedOptions detailThenPreset;
+    detailThenPreset.load("shadows:off\ngraphics:high\n");
+    expect(!detailThenPreset.graphics.shadows && detailThenPreset.graphics.bloom &&
+               detailThenPreset.graphics.preset == Preset::Custom,
+           "a detail above the preset line (edited by hand) still counts");
     SavedOptions wrongPreset;
     wrongPreset.load("graphics:high\nlighting:classic\nshadows:on\n");
     expect(wrongPreset.graphics.preset == Preset::Classic,

@@ -87,6 +87,9 @@ struct GraphicsSettings
     bool readLine(const std::string &name, const std::string &value);
     // Is `name` one of the lines() above?
     static bool isLine(const std::string &name);
+    // The preset's line ("graphics"): read it before the details, as it
+    // sets them all
+    static const char *presetLine();
 
     // F3's line: "Graphics: High (shader, shadows, bloom, SSAO, screen
     // reflections)", what the details are after the preset's name.
