@@ -1728,8 +1728,7 @@ void TrainView::drawClassicSea()
 {
     PerfScope part(PerfStage::Water);
     float corners[4][3];
-    ClassicFrame::horizonCorners(corners);
-    const float level = OceanWorld::waterLevel();
+    ClassicFrame::seaCorners(OceanWorld::waterLevel(), corners);
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
                  GL_STENCIL_BUFFER_BIT);
     glUseProgram(0);
@@ -1745,7 +1744,7 @@ void TrainView::drawClassicSea()
     glColor4fv(ClassicFrame::kSeaColour);
     glBegin(GL_QUADS);
     for (const float (&corner)[3] : corners)
-        glVertex3f(corner[0], level, corner[2]);
+        glVertex3fv(corner);
     glEnd();
     glPopAttrib();
 }

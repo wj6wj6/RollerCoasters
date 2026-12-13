@@ -31,7 +31,7 @@
 
 第 2 期拆耦合，海是世界的東西、不是畫質的東西：
 
-- `Classic` 也畫海：`World > Water` 開著時，固定管線先畫海床（`OceanWorld::draw`，不畫魚，因為 Vulkan 的魚要太陽的資料），畫完島與軌道後蓋一層半透明的平面海（`ClassicFrame::kSeaColour`，在水位、到地平線，不寫深度）。海床與平面海都在平坦島地面（y = 0）之下：被島擋住的地方 stencil 保持地面的標記，平面陰影照畫，看得到海的地方才清掉（OpenGL `setupUnder()`，Vulkan `Stencil::Under`）。規則在 `ClassicFrame::seaWanted()`，OpenGL（`TrainView::drawClassicSea*`）與 Vulkan（`VulkanRide::classicSea()`、`VulkanScene` 的海床）照同一個規則畫；`ClassicParityCheck` 第 4 張比兩邊的平面海。海床載入只看 `Water`，不再要 Lighting。
+- `Classic` 也畫海：`World > Water` 開著時，固定管線先畫海床（`OceanWorld::draw`，不畫魚，因為 Vulkan 的魚要太陽的資料），畫完島與軌道後蓋一層半透明的平面海（`ClassicFrame::kSeaColour`，在水位、不寫深度，伸到地平線的三倍遠，蓋過海床 3500 外的遠沙，不會在海與天之間露出一條米色帶）。固定管線畫海床時和島一樣用 alpha test 切掉水草與珊瑚的透明處（`OceanWorld::draw()` 沒有 shader 時）。海床與平面海都在平坦島地面（y = 0）之下：被島擋住的地方 stencil 保持地面的標記，平面陰影照畫，看得到海的地方才清掉（OpenGL `setupUnder()`，Vulkan `Stencil::Under`）。規則在 `ClassicFrame::seaWanted()`，OpenGL（`TrainView::drawClassicSea*`）與 Vulkan（`VulkanRide::classicSea()`、`VulkanScene` 的海床）照同一個規則畫；`ClassicParityCheck` 第 4 張比兩邊的平面海。海床載入只看 `Water`，不再要 Lighting。
 - shader 路徑一律畫天空並做色調映射（`PostEffects::init()` 成功就走後製），不再要 Water、Bloom、SSAO 其中之一開著；以前三個都關時天空不見、畫面直接輸出 LDR。
 - `God Rays` 從 `Bloom` 分出來，有自己的細項（`godRays:` 一行）：Bloom 只管泛光，God Rays 只管太陽光束，合成時兩個分開加（`SeaGlsl` 的 composite、`VulkanSeaPost`）。只有 `High` 開 God Rays，`Medium` 的 Bloom 不再附帶光束。#147 存的設定檔沒有 `godRays:` 這一行：有預設檔名就照預設檔，`graphics:custom` 則跟著它的 `bloom:`（那時 Bloom 也畫光束）。色調映射只在光束有顏色時才讀光束圖。
 - `Classic` 的雨絲與頭燈還沒做，仍顯示「Needs Lighting: Shader」，留到第 3 期。

@@ -715,7 +715,8 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
 
 // Step 10h: the horizon, a quad at y = 0 out to ClassicFrame::kHorizonExtent
 // (after the control point's in the train's vertex buffer), in its colour.
-// ADR 0032: the same quad raised to the sea's height is the classic sea.
+// ADR 0032: the same quad raised to the sea's height and widened
+// (ClassicFrame::kSeaScale) is the classic sea.
 void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent, bool sea)
 {
     (sea ? m_seaDraws : m_horizonDraws) = 0;
@@ -739,6 +740,7 @@ void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent, bool
     {
         float raised[16];
         identity(raised);
+        raised[0] = raised[10] = ClassicFrame::kSeaScale; // (ClassicFrame::seaCorners())
         raised[13] = m_seaLevel;
         multiply(m_next.viewProjection, raised, constants.model);
         for (int k = 0; k < 4; ++k)

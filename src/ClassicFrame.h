@@ -57,6 +57,24 @@ inline bool horizonWanted(bool lighting, bool fly)
 
 // The classic sea's colour, laid over what is under it by its alpha.
 constexpr float kSeaColour[4] = {0.16f, 0.33f, 0.58f, 0.7f};
+// How many times the horizon's reach the classic sea's is: past the sea
+// floor's far sand (OceanWorld's, out to 3500), so none of it shows bare
+// between the sea and the sky. (A whole number: Vulkan scales the
+// horizon's quad by it, OpenGL draws the corners times it, alike.)
+constexpr float kSeaScale = 3.0f;
+
+// The classic sea's corners at the water's height `level`, in the
+// horizon's order.
+inline void seaCorners(float level, float corners[4][3])
+{
+    horizonCorners(corners);
+    for (int i = 0; i < 4; ++i)
+    {
+        corners[i][0] *= kSeaScale;
+        corners[i][1] = level;
+        corners[i][2] *= kSeaScale;
+    }
+}
 
 // Whether the classic sea is drawn: Lighting off (the sun's frame has its
 // own sea), Water on. World content: the presets never take it away.

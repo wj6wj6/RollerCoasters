@@ -2871,6 +2871,15 @@ void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life)
         uploadTextures(false);
     glEnable(GL_TEXTURE_2D);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    // the fixed pipeline (the classic sea floor, ADR 0032) cuts the plants
+    // out here, as LandWorld::draw() does; the shader does it itself
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if (program == 0)
+    {
+        glEnable(GL_ALPHA_TEST);
+        glAlphaFunc(GL_GREATER, 0.5f);
+    }
     // In view, and not wholly below what the pass clips away (a chunk's box
     // reaches 2 units over its highest block: the kelp sways sideways only).
     const Frustum view = Frustum::current();

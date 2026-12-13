@@ -13,7 +13,8 @@
 //   1. the same, Shadows off: the shadows must change part of the picture, alike in both,
 //   2. the Fly camera from above the island's edge, out to the horizon, Shadows on,
 //   3. the same with Water on (ADR 0032): the flat sea over the horizon, blended alike
-//      (ClassicFrame::seaWanted; the sea floor under it is SeaParityCheck's),
+//      (ClassicFrame::seaWanted) and the sea floor under it in the fixed lights, its plants
+//      cut out,
 //   4. and 5. shots 0 and 1 with Water on: the sea under the island must leave the floor's
 //      planar shadows as they were (setupUnder(), Stencil::Under).
 //
@@ -43,6 +44,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -50,6 +52,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -209,8 +212,7 @@ void flyHorizon()
 void classicSea()
 {
     float corners[4][3];
-    ClassicFrame::horizonCorners(corners);
-    const float level = OceanWorld::waterLevel();
+    ClassicFrame::seaCorners(OceanWorld::waterLevel(), corners);
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
                  GL_STENCIL_BUFFER_BIT);
     glDisable(GL_LIGHTING);
@@ -223,7 +225,7 @@ void classicSea()
     glColor4fv(ClassicFrame::kSeaColour);
     glBegin(GL_QUADS);
     for (const float (&corner)[3] : corners)
-        glVertex3f(corner[0], level, corner[2]);
+        glVertex3fv(corner);
     glEnd();
     glPopAttrib();
 }
@@ -267,6 +269,10 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
         while (!world.prepare(true, 1.0f))
         {
         }
+        OceanWorld ocean; // (ADR 0032: the sea floor under the classic sea)
+        while (!ocean.prepare())
+        {
+        }
         TrackRenderer rails;
         for (int shot = 0; shot < kShots; ++shot)
         {
@@ -286,6 +292,13 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
             setupFloor();
             world.draw(true, false, kSeconds);
             setupObjects();
+            if (ClassicFrame::seaWanted(false, kWater[shot]))
+            {
+                // TrainView::drawClassicSeaFloor(): no fish, the plants cut out
+                setupUnder();
+                ocean.draw(false, kSeconds, -1e9f, false);
+                setupObjects();
+            }
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kSeconds);
             world.drawWater(true);
@@ -303,6 +316,7 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
         }
         glError = glGetError();
         rails.releaseResources();
+        ocean.releaseResources();
         world.releaseResources();
     }
     TrainModel::releaseTextures();
@@ -347,7 +361,7 @@ bool drawVulkan(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
         VulkanScene &scene = *owned;
         VulkanScene::Setup setup;
         setup.flat = true;
-        setup.seaFloor = false;
+        setup.seaFloor = true; // (drawn in the shots with Water on, ADR 0032)
         std::vector<TrainModel::Part> parts;
         TrainModel::parts(track, kSpline, kSeconds, parts);
         if (renderer.start(window, error) && scene.start(renderer, setup, error))
@@ -378,8 +392,15 @@ bool drawVulkan(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
                 frame.planarShadows =
                     ClassicFrame::shadowsWanted(false, kShadows[shot], false, false);
                 // the island onto the card first
-                for (int tries = 0; tries < 100000 && !scene.build(frame); ++tries)
+                // (the sea floor's thread takes a while: up to two minutes)
+                for (int tries = 0; tries < 120000 && !scene.build(frame); ++tries)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                if (kWater[shot] &&
+                    (!scene.seaFloor().uploaded() || !scene.seaFloorError().empty()))
                 {
+                    error = "the sea floor did not go onto the card: " + scene.seaFloorError();
+                    ok = false;
+                    break;
                 }
                 if (!scene.islandDone() || !scene.islandStatus().empty())
                 {
