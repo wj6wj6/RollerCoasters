@@ -27,10 +27,10 @@ vec3 aces(vec3 x)
 void main()
 {
     vec3 c = texture(uScene, vUv).rgb;
-    if (uBloomOn != 0) {
+    if (uBloomOn != 0)
         c += texture(uBloom, vUv).rgb * 0.25;
-        c += texture(uRays, vUv).r * uRayColor;
-    }
+    // the god rays, on their own (no colour: none)
+    c += texture(uRays, vUv).r * uRayColor;
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);

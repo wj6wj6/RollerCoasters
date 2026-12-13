@@ -16,7 +16,7 @@
 ## 怎麼用 CLI 驅動
 
 - `pwsh -File scripts/control-app.ps1 benchmark`：預設情境（Train、Graphics: High）；`-AppArgs` 加場景參數，例如 `-AppArgs '--camera','world','--light','off'`。報告在 `out/verify/<Name>.txt`。
-- 固定情境（`control-app.ps1` 的 `$Benchmarks`，`list` 會列出）：`benchmark -Name island-chase` 是 Chase 相機跟著列車沿島東側往海邊下坡，Graphics: High（陰影、bloom、SSAO）加水面與倒影，15:00，1475×900。比較改前改後都用它，報告貼前五大成本與各階段、Land、Ocean 的 CPU／GPU。
+- 固定情境（`control-app.ps1` 的 `$Benchmarks`，`list` 會列出）：`benchmark -Name island-chase` 是 Chase 相機跟著列車沿島東側往海邊下坡，Graphics: High（陰影、bloom、god rays、SSAO）加水面與倒影，15:00，1475×900。比較改前改後都用它，報告貼前五大成本與各階段、Land、Ocean 的 CPU／GPU。
 - 比較前後時固定 `--size`，因為成本和像素數成正比。
 
 ## 容易騙過檢查的假象

@@ -138,6 +138,7 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.water = s.water;
         frame.waves = WaterWaves::fromIndex(s.waves);
         frame.bloom = s.graphics.bloom;
+        frame.godRays = s.graphics.godRays;
         frame.ssao = s.graphics.ssao;
         if (!scene.build(frame))
         {

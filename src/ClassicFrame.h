@@ -19,6 +19,14 @@
                                   pixel darkened once: right only on the
                                   level editor's flat island, so not on the
                                   scenery, nor seen from the Top camera
+                    the sea       (ADR 0032) with Water on: the sea floor
+                                  in the fixed lights, without its
+                                  fish, and over it the sea's surface,
+                                  a plane at the sea's height out to the
+                                  horizon in half-see-through blue,
+                                  drawn after everything solid and
+                                  see-through, depth tested, not
+                                  written; no planar shadow on it
 
 *************************************************************************/
 #pragma once
@@ -45,6 +53,16 @@ inline void horizonCorners(float corners[4][3])
 inline bool horizonWanted(bool lighting, bool fly)
 {
     return !lighting && fly;
+}
+
+// The classic sea's colour, laid over what is under it by its alpha.
+constexpr float kSeaColour[4] = {0.16f, 0.33f, 0.58f, 0.7f};
+
+// Whether the classic sea is drawn: Lighting off (the sun's frame has its
+// own sea), Water on. World content: the presets never take it away.
+inline bool seaWanted(bool lighting, bool water)
+{
+    return !lighting && water;
 }
 
 // The matrix that squashes the world onto y = 0 (column major, as

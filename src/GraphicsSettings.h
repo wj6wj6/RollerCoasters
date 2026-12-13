@@ -47,7 +47,8 @@ struct GraphicsSettings
     // fixed-function lights (Classic).
     bool lighting = true;
     bool shadows = true; // the sun's shadow maps (Classic: the flat island's planar shadows)
-    bool bloom = true;   // bloom and god rays
+    bool bloom = true;   // bright light glows
+    bool godRays = true; // the sun shines through gaps in rays
     bool ssao = true;    // screen space ambient occlusion
     // how the special materials' blocks mirror: Materials::Reflections,
     // 0 off, 1 the sky only, 2 traced on screen

@@ -1347,7 +1347,7 @@ void PostEffects::bilateralBlur(Target &src, Target &tmp, unsigned int depthTex,
     unbindTextures(2);
 }
 
-void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
+void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool underwater)
 {
     SeaPlan::GodRays rays; // (none: no colour)
 
@@ -1364,21 +1364,23 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
         fullscreenQuad();
         for (float radius : SeaPlan::kBloomRadii)
             blur(m_halfA, m_halfB, radius);
+    }
 
-        // God rays: only when the sun is up and in front of the camera.
+    // God rays (Video Settings, on their own since ADR 0032): only when the
+    // sun is up and in front of the camera.
+    if (godRays)
         rays = SeaPlan::godRays(sky, m_proj, m_view, underwater, m_width, m_height);
-        if (rays.drawn)
-        {
-            bindTarget(m_rays);
-            glUseProgram(m_raysProgram);
-            bindTexture(0, m_scene.depth);
-            bindTexture(1, m_scene.color);
-            glUniform1i(m_raysLoc.depth, 0);
-            glUniform1i(m_raysLoc.scene, 1);
-            glUniform2fv(m_raysLoc.sunUV, 1, rays.sunUv);
-            glUniform1f(m_raysLoc.aspect, rays.aspect);
-            fullscreenQuad();
-        }
+    if (rays.drawn)
+    {
+        bindTarget(m_rays);
+        glUseProgram(m_raysProgram);
+        bindTexture(0, m_scene.depth);
+        bindTexture(1, m_scene.color);
+        glUniform1i(m_raysLoc.depth, 0);
+        glUniform1i(m_raysLoc.scene, 1);
+        glUniform2fv(m_raysLoc.sunUV, 1, rays.sunUv);
+        glUniform1f(m_raysLoc.aspect, rays.aspect);
+        fullscreenQuad();
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
@@ -1450,7 +1452,10 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         }
     }
 
-    const bool post = (toggles.water || toggles.bloom || toggles.ssao) && effects.init();
+    // The sky, the HDR picture and its tone map whatever else is on (ADR
+    // 0032: they waited for Water, Bloom or SSAO before); the fixed lights'
+    // look only when the effects cannot start on this card.
+    const bool post = effects.init();
     if (!post)
     {
         PerfScope phase(PerfStage::Scene);
@@ -1543,5 +1548,5 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         effects.drawRain(sky, frame.time, frame.rain);
     if (underwater)
         effects.applyUnderwater(lighting, frame.time);
-    effects.finish(sky, toggles.bloom, underwater);
+    effects.finish(sky, toggles.bloom, toggles.godRays, underwater);
 }

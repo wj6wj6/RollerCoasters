@@ -203,10 +203,10 @@ bool VulkanScene::loadingSave() const
 
 // Step 8c: the sea floor goes with the sea, so it is started (its pictures,
 // its life) and built only once the sea is first shown: not at all with the
-// water off or Lighting: Basic.
+// water off. (ADR 0032: Lighting: Basic draws it too, in the fixed lights.)
 bool VulkanScene::seaFloorWanted(const Frame &frame) const
 {
-    return m_setup.seaFloor && m_seaPiece.started() && frame.water && frame.sun;
+    return m_setup.seaFloor && m_seaPiece.started() && frame.water;
 }
 
 void VulkanScene::startSeaFloor()
@@ -450,6 +450,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     m_sun.setOn(in.sun);
     m_seaPiece.setOn(in.water);
     m_seaPiece.setBloom(in.bloom);
+    m_seaPiece.setGodRays(in.godRays);
     m_seaPiece.setSsao(in.ssao);
     m_seaPiece.setWaves(in.waves);
     // the sea's pictures (with Water, Bloom or SSAO: step 9b), and the sea
@@ -530,12 +531,28 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         basic && m_setup.ride && in.horizon ? &m_ride.horizon() : nullptr;
     VulkanRenderer::Overlay *shadows =
         basic && m_rideShown && in.planarShadows ? &m_ride.planarShadows() : nullptr;
+    // ADR 0032 (ClassicFrame::seaWanted): with Water, the sea floor in the
+    // fixed lights after the island (its fish need the sun), and the sea's
+    // plane after everything see-through, as drawFrame() draws them
+    const bool classicSea = basic && in.water && m_setup.ride;
+    VulkanTerrain *seaFloor =
+        classicSea && m_seaFloorStarted && m_seaFloor.uploaded() ? &m_seaFloor : nullptr;
+    VulkanRenderer::Overlay *seaPlane =
+        classicSea ? &m_ride.classicSea(OceanWorld::waterLevel()) : nullptr;
     // (F3, step 10j: the phases as TrainView's drawFrame() times them)
-    return {&m_sun,      &m_sceneBegin,
-            horizon,     &m_terrain,
-            movers,      trestles,
-            ride,        &m_terrain.seeThrough(),
-            &m_sceneEnd, shadows ? &m_shadowsBegin : nullptr,
-            shadows,     shadows ? &m_shadowsEnd : nullptr,
+    return {&m_sun,
+            &m_sceneBegin,
+            horizon,
+            &m_terrain,
+            movers,
+            seaFloor,
+            trestles,
+            ride,
+            &m_terrain.seeThrough(),
+            seaPlane,
+            &m_sceneEnd,
+            shadows ? &m_shadowsBegin : nullptr,
+            shadows,
+            shadows ? &m_shadowsEnd : nullptr,
             gui};
 }

@@ -2862,7 +2862,7 @@ float OceanWorld::progress() const
     return m_build ? static_cast<float>(m_build->permille.load()) / 1000.0f : 0.0f;
 }
 
-void OceanWorld::draw(bool shadowPass, float time, float clipBelowY)
+void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life)
 {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
     while (!prepare())
@@ -2895,7 +2895,8 @@ void OceanWorld::draw(bool shadowPass, float time, float clipBelowY)
         m_arena.draw(m_visible, BlockMesh::drawWindow());
         glBindTexture(GL_TEXTURE_2D, 0);
         glDisable(GL_TEXTURE_2D);
-        drawSeaLife(time, clipBelowY);
+        if (life)
+            drawSeaLife(time, clipBelowY);
     }
     glPopAttrib();
 }

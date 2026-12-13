@@ -5,9 +5,11 @@
 // * Play: the flat island entered (the level editor's island, Scenery off), a small loop of
 //   track given, the loading screen drawn until the world is built;
 // * Lighting off (Basic): the island, the track and the train; the same without the train;
+//   ADR 0032: with Water on, the flat sea and the sea floor under it (ClassicFrame::seaWanted);
 // * Lighting on with TrainView's sun frame (fillLightingFrame: the casters' box, the train for
 //   the headlight, the materials), Water, Bloom and SSAO on: drawn through the sea's pictures;
-//   then the sun alone (Water, Bloom, SSAO off), drawn straight into the window;
+//   then the sun alone (Water, Bloom, SSAO off): through the sea's pictures still (the sky and
+//   the tone map always run, ADR 0032), without the sea;
 // * step 10g, Edit on: the control points with the ride (ControlPointShape::parts) and the
 //   selected one's handles in the interface (EditOverlay, Gui::shapes), over everything;
 // * the Scenery switch while playing: straight to the other island and back, each a new
@@ -302,8 +304,8 @@ void printTimes(const char *what, const std::array<double, PerfStats::kStages> &
 
 struct Pictures
 {
-    std::vector<unsigned char> title, loading, basic, noTrain, hidden, pointsOnly, post, edit, sun,
-        again, packed, unpacked;
+    std::vector<unsigned char> title, loading, basic, classicDry, classicSea, noTrain, hidden,
+        pointsOnly, post, edit, sun, again, packed, unpacked;
     float gizmo[2] = {}; // where the selected point's handles are centred, in pixels
 };
 
@@ -362,6 +364,31 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         if (!shoot(game, kBasicBlue, &frame, none, shots.basic, error))
             break;
         expect(!scene.post() && scene.rideShown(), "Lighting off: no post, the ride shown");
+        expect(scene.ride().classicSeaDraws() == 0, "Lighting off, Water off: no flat sea");
+        // ADR 0032: Water on with Lighting off, the flat sea over the sea
+        // floor, from above the island's south edge out over the sea (dry
+        // first, from the same place)
+        VulkanScene::Frame dry = frame;
+        {
+            const float eye[3] = {20.0f, 40.0f, 150.0f}, out[3] = {30.0f, 0.0f, 400.0f},
+                        up[3] = {0.0f, 1.0f, 0.0f};
+            for (int k = 0; k < 3; ++k)
+            {
+                dry.eye[k] = eye[k];
+                dry.look[k] = out[k] - eye[k];
+            }
+            lookAt(dry.eye, out, up, dry.view);
+        }
+        if (!shoot(game, kBasicBlue, &dry, none, shots.classicDry, error))
+            break;
+        VulkanScene::Frame wet = dry;
+        wet.water = true;
+        if (!buildWorld(game, scene, wet, error)) // (the sea floor, now the sea is shown)
+            break;
+        if (!shoot(game, kBasicBlue, &wet, none, shots.classicSea, error))
+            break;
+        expect(!scene.post() && scene.ride().classicSeaDraws() == 1 && scene.seaFloor().uploaded(),
+               "Lighting off, Water on: the flat sea and the sea floor, no post");
         VulkanScene::Frame bare = frame;
         bare.train = &noTrain;
         if (!shoot(game, kBasicBlue, &bare, none, shots.noTrain, error))
@@ -499,7 +526,8 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         sunOnly.water = sunOnly.bloom = sunOnly.ssao = false;
         if (!shoot(game, sky, &sunOnly, none, shots.sun, error))
             break;
-        expect(!scene.post() && scene.rideShown(), "the sun alone: straight into the window");
+        expect(scene.post() && !scene.seaShown() && scene.rideShown(),
+               "the sun alone: the sky and the tone map, no sea");
 
         // Step 10i: a texture pack chosen while playing, as TrainView gives
         // it (the train's pictures through TrainModel first), with the sea
@@ -622,6 +650,9 @@ int main(int argc, char **argv)
         const int basicUnlike = unlike(shots.basic, kBasicBlue);
         std::printf("Lighting off: %d pixels not the clear colour\n", basicUnlike);
         expect(basicUnlike > all / 3, "Lighting off: the island fills much of the picture");
+        const int sea = differing(shots.classicDry, shots.classicSea);
+        std::printf("Lighting off, Water on: %d pixels changed (the flat sea)\n", sea);
+        expect(sea > all / 50, "Lighting off, Water on: the sea shows past the island");
         const int train = differing(shots.basic, shots.noTrain);
         std::printf("the train: %d pixels\n", train);
         expect(train > all / 400, "the train is drawn when it is given");
@@ -666,6 +697,8 @@ int main(int argc, char **argv)
         savePpm(save + "-title.ppm", shots.title);
         savePpm(save + "-loading.ppm", shots.loading);
         savePpm(save + "-basic.ppm", shots.basic);
+        savePpm(save + "-classic-dry.ppm", shots.classicDry);
+        savePpm(save + "-classic-sea.ppm", shots.classicSea);
         savePpm(save + "-post.ppm", shots.post);
         savePpm(save + "-edit.ppm", shots.edit);
         savePpm(save + "-sun.ppm", shots.sun);
