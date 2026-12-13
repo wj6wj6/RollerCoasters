@@ -11,7 +11,12 @@
 // and the two are compared pixel by pixel:
 //   0. from beside the loop, Shadows on,
 //   1. the same, Shadows off: the shadows must change part of the picture, alike in both,
-//   2. the Fly camera from above the island's edge, out to the horizon, Shadows on.
+//   2. the Fly camera from above the island's edge, out to the horizon, Shadows on,
+//   3. the same with Water on (ADR 0032): the flat sea over the horizon, blended alike
+//      (ClassicFrame::seaWanted) and the sea floor under it in the fixed lights, its plants
+//      cut out,
+//   4. and 5. shots 0 and 1 with Water on: the sea under the island must leave the floor's
+//      planar shadows as they were (setupUnder(), Stencil::Under).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -23,6 +28,7 @@
 #include "ClassicFrame.h"
 #include "LandWorld.h"
 #include "MatrixMath.h"
+#include "OceanWorld.h"
 #include "Track.H"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
@@ -38,6 +44,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +52,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -53,9 +61,10 @@ const int kWidth = 640, kHeight = 480;
 const float kClear[4] = {0.0f, 0.0f, 0.3f, 1.0f}; // TrainView's, Lighting off
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const float kSeconds = 2.5f; // the riders' animation
-const int kShots = 3;
-const bool kShadows[kShots] = {true, false, true};
-const bool kFly[kShots] = {false, false, true};
+const int kShots = 6;
+const bool kShadows[kShots] = {true, false, true, true, true, false};
+const bool kFly[kShots] = {false, false, true, true, false, false};
+const bool kWater[kShots] = {false, false, false, true, true, true};
 // beside the loop, looking down at the train and its shadow; then from above the island's
 // south edge, out over the sea to the horizon
 const float kEyes[2][3] = {{58.0f, 30.0f, 62.0f}, {20.0f, 70.0f, 150.0f}};
@@ -199,6 +208,28 @@ void flyHorizon()
     glPopAttrib();
 }
 
+// TrainView::drawClassicSea(): the flat sea at the water's level, blended.
+void classicSea()
+{
+    float corners[4][3];
+    ClassicFrame::seaCorners(OceanWorld::waterLevel(), corners);
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
+                 GL_STENCIL_BUFFER_BIT);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    setupUnder(); // (the floor's mark kept under the island, for its shadows)
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glColor4fv(ClassicFrame::kSeaColour);
+    glBegin(GL_QUADS);
+    for (const float (&corner)[3] : corners)
+        glVertex3fv(corner);
+    glEnd();
+    glPopAttrib();
+}
+
 // OpenGL: each shot as TrainView::drawFrame() draws it with Lighting off.
 bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots],
                 std::string &renderer, std::string &error)
@@ -238,6 +269,10 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
         while (!world.prepare(true, 1.0f))
         {
         }
+        OceanWorld ocean; // (ADR 0032: the sea floor under the classic sea)
+        while (!ocean.prepare())
+        {
+        }
         TrackRenderer rails;
         for (int shot = 0; shot < kShots; ++shot)
         {
@@ -257,9 +292,18 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
             setupFloor();
             world.draw(true, false, kSeconds);
             setupObjects();
+            if (ClassicFrame::seaWanted(false, kWater[shot]))
+            {
+                // TrainView::drawClassicSeaFloor(): no fish, the plants cut out
+                setupUnder();
+                ocean.draw(false, kSeconds, -1e9f, false);
+                setupObjects();
+            }
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kSeconds);
             world.drawWater(true);
+            if (ClassicFrame::seaWanted(false, kWater[shot]))
+                classicSea();
             if (ClassicFrame::shadowsWanted(false, kShadows[shot], false, false))
             {
                 setupShadows();
@@ -272,6 +316,7 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
         }
         glError = glGetError();
         rails.releaseResources();
+        ocean.releaseResources();
         world.releaseResources();
     }
     TrainModel::releaseTextures();
@@ -291,6 +336,7 @@ struct VulkanRun
     VkFormat depth = VK_FORMAT_UNDEFINED;
     int shadowDraws[kShots] = {};
     int horizonDraws[kShots] = {};
+    int seaDraws[kShots] = {};
 };
 
 // Vulkan: VulkanScene as the game window has it (the flat island, the ride, Lighting off),
@@ -315,7 +361,7 @@ bool drawVulkan(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
         VulkanScene &scene = *owned;
         VulkanScene::Setup setup;
         setup.flat = true;
-        setup.seaFloor = false;
+        setup.seaFloor = true; // (drawn in the shots with Water on, ADR 0032)
         std::vector<TrainModel::Part> parts;
         TrainModel::parts(track, kSpline, kSeconds, parts);
         if (renderer.start(window, error) && scene.start(renderer, setup, error))
@@ -337,7 +383,8 @@ bool drawVulkan(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
                 frame.pixelHeight = kHeight;
                 frame.seconds = kSeconds;
                 frame.sun = false; // Lighting off
-                frame.water = frame.bloom = frame.ssao = false;
+                frame.water = kWater[shot];
+                frame.bloom = frame.ssao = false;
                 frame.track = &track;
                 frame.train = &parts;
                 frame.trestles = false;
@@ -345,8 +392,15 @@ bool drawVulkan(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
                 frame.planarShadows =
                     ClassicFrame::shadowsWanted(false, kShadows[shot], false, false);
                 // the island onto the card first
-                for (int tries = 0; tries < 100000 && !scene.build(frame); ++tries)
+                // (the sea floor's thread takes a while: up to two minutes)
+                for (int tries = 0; tries < 120000 && !scene.build(frame); ++tries)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                if (kWater[shot] &&
+                    (!scene.seaFloor().uploaded() || !scene.seaFloorError().empty()))
                 {
+                    error = "the sea floor did not go onto the card: " + scene.seaFloorError();
+                    ok = false;
+                    break;
                 }
                 if (!scene.islandDone() || !scene.islandStatus().empty())
                 {
@@ -381,6 +435,7 @@ bool drawVulkan(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
                 ok = got;
                 run.shadowDraws[shot] = scene.ride().planarShadowDraws();
                 run.horizonDraws[shot] = scene.ride().horizonDraws();
+                run.seaDraws[shot] = scene.ride().classicSeaDraws();
             }
         }
         scene.stop();
@@ -467,6 +522,8 @@ int main(int argc, char **argv)
                "the planar shadows are drawn with Shadows on, not off");
         expect(run.horizonDraws[2] == 1 && run.horizonDraws[0] == 0,
                "the horizon is drawn for the Fly camera alone");
+        expect(run.seaDraws[3] == 1 && run.seaDraws[4] == 1 && run.seaDraws[2] == 0,
+               "the flat sea is drawn with Water on alone");
     }
 
     const int total = kWidth * kHeight;
@@ -474,7 +531,8 @@ int main(int argc, char **argv)
     // parity checks allow
     const bool twoCards = glDrew && vkDrew && cardMaker(glRenderer) != cardMaker(run.info.gpu);
     const int percent = twoCards ? 2 : 1;
-    const char *names[kShots] = {"Shadows on", "Shadows off", "Fly, to the horizon"};
+    const char *names[kShots] = {"Shadows on",    "Shadows off",          "Fly, to the horizon",
+                                 "Fly, Water on", "Shadows on, Water on", "Shadows off, Water on"};
     for (int shot = 0; shot < kShots; ++shot)
     {
         const std::string n = std::to_string(shot);
@@ -508,6 +566,20 @@ int main(int argc, char **argv)
                     vkGreen);
         expect(glGreen * 20 >= total && vkGreen * 20 >= total,
                "the horizon shows past the island (a twentieth of the picture or more), in both");
+        const int glSea = differing(opengl[2], opengl[3], 2, most);
+        const int vkSea = differing(vk[2], vk[3], 2, most);
+        std::printf("the flat sea: %d pixels changed in OpenGL, %d in Vulkan\n", glSea, vkSea);
+        expect(glSea * 20 >= total && vkSea * 20 >= total,
+               "the sea shows past the island (a twentieth of the picture or more), in both");
+        expect(horizonPixels(opengl[3]) * 100 < total && horizonPixels(vk[3]) * 100 < total,
+               "... over the horizon's green, in both");
+        const int glWetShadow = differing(opengl[4], opengl[5], 2, most);
+        const int vkWetShadow = differing(vk[4], vk[5], 2, most);
+        std::printf("the planar shadows with Water on: %d pixels in OpenGL, %d in Vulkan\n",
+                    glWetShadow, vkWetShadow);
+        expect(std::abs(glWetShadow - glShadow) * 20 <= glShadow &&
+                   std::abs(vkWetShadow - vkShadow) * 20 <= vkShadow,
+               "the sea under the island leaves its planar shadows (within a twentieth), in both");
     }
 
     std::printf("%s\n", failures == 0 ? "ClassicParityCheck passed" : "ClassicParityCheck FAILED");

@@ -294,6 +294,10 @@ class TrainView final : public Viewport
     // Orientation aid for the observer camera: ground out to the horizon (its
     // crosshair is in layOutEditOverlay()).
     void drawFlyHorizon();
+    // ADR 0032, Lighting: Classic with Water (ClassicFrame::seaWanted): the
+    // sea floor in the fixed lights, and later the sea's plane over it
+    void drawClassicSeaFloor();
+    void drawClassicSea();
 
     // While the island and the sea floor are built (at start, and when
     // Scenery is switched): false, after drawing a loading screen with how

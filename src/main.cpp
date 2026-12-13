@@ -7,7 +7,7 @@
                   Yu-Chi Lai, yu-chi@cs.wisc.edu
      
      Comment:     The entry point: reads the command line, picks the
-                  renderer (--renderer, else Options > Lighting > Renderer
+                  renderer (--renderer, else Options > Video Settings > Renderer
                   as saved in data/options.txt), opens the window
                   (TrainWindow, drawn with OpenGL or Vulkan; the Vulkan
                   doctor still opens VulkanPreview) and
@@ -401,6 +401,7 @@ int main(int argc, char **argv)
     const auto backToOpenGL = [&]() {
         if (!options.rendererGiven)
         {
+            saved.loadFile(); // with what this run changed in Options
             saved.renderer = AppControl::Renderer::OpenGL;
             saved.saveFile();
         }
@@ -414,12 +415,26 @@ int main(int argc, char **argv)
     tw.automated = automated;
     if (automated)
         tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
+    else
+    {
+        // Video Settings as saved; the first time, Medium on a processor's
+        // own graphics (the card Vulkan would choose: a discrete one when
+        // there is one, as the driver hands OpenGL)
+        bool integrated = false;
+        if (!tw.savedOptions.graphicsSaved)
+        {
+            const VulkanProbe::Report cards = VulkanProbe::probe();
+            integrated = cards.chosen >= 0 && cards.gpus[static_cast<size_t>(cards.chosen)].kind ==
+                                                  VulkanProbe::Kind::Integrated;
+        }
+        tw.useSavedGraphics(integrated);
+    }
     bool opened = tw.open(error, renderer == AppControl::Renderer::Vulkan);
     if (!opened && renderer == AppControl::Renderer::Vulkan && !automated)
     {
         rendererNote = "Vulkan could not start:\n" + error + "\n\nRenderer is set back to OpenGL.";
         backToOpenGL();
-        // (the window read the choice when it was made: Options > Lighting
+        // (the window read the choice when it was made: Options > Video Settings
         // shows OpenGL too)
         if (!options.rendererGiven)
             tw.savedOptions.renderer = AppControl::Renderer::OpenGL;
@@ -451,7 +466,7 @@ int main(int argc, char **argv)
     {
         static const GameMenu::Screen kScreens[] = {
             GameMenu::Screen::None,   GameMenu::Screen::Pause,    GameMenu::Screen::Ride,
-            GameMenu::Screen::Camera, GameMenu::Screen::Track,    GameMenu::Screen::Lighting,
+            GameMenu::Screen::Camera, GameMenu::Screen::Track,    GameMenu::Screen::Video,
             GameMenu::Screen::World,  GameMenu::Screen::Controls, GameMenu::Screen::Materials};
         tw.menu.show(tw, GameMenu::Screen::None); // riding: Back leads to the game menu
         tw.menu.show(tw, kScreens[static_cast<int>(options.menu)]);

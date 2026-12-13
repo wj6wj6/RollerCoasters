@@ -125,7 +125,10 @@ struct PipelineSetup
         Off,
         Floor,
         Object,
-        Shadow
+        Shadow,
+        // ADR 0032: under the floor (the classic sea and its floor): the
+        // mark cleared where it shows, kept where the floor hides it
+        Under
     };
     Stencil stencil = Stencil::Off;
     // Step 10l (ADR 0029): the triangles facing away from the eye left

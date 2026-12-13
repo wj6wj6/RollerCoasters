@@ -74,9 +74,10 @@ class VulkanScene
         float hour = 12.0f;   // the time of day
         float seconds = 0.0f; // the run's clock: the waves, the clouds, what moves
         bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
-        bool water = true;    // World > Water (with the sun)
+        bool water = true;    // World > Water (ADR 0032: with the fixed lights too, plainer)
         WaveModel waves = WaveModel::Gerstner;
         bool bloom = true;
+        bool godRays = true; // Video Settings > God Rays (ADR 0032)
         bool ssao = true;
         float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
         float wetness = 0.0f; // how wet the ground is, 0 to 1

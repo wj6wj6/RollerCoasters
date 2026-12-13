@@ -343,6 +343,17 @@ bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
     flat.depthTest = false;
     if (!VulkanResources::makePipeline(m_device, flat, m_horizonPipeline, error))
         return false;
+    // ADR 0032: the classic sea, blended over what is under it, behind
+    // what stands over it, and (with a stencil) no planar shadow on it, the
+    // island's floor above it keeping its own (setupUnder())
+    PipelineSetup sea = flat;
+    sea.depthTest = true;
+    sea.depthWrite = false;
+    sea.blend = PipelineSetup::Blend::Over;
+    if (m_renderer->hasStencil())
+        sea.stencil = PipelineSetup::Stencil::Under;
+    if (!VulkanResources::makePipeline(m_device, sea, m_seaPipeline, error))
+        return false;
     if (m_renderer->hasStencil())
     {
         flat.blend = PipelineSetup::Blend::Over;
@@ -489,7 +500,8 @@ void VulkanRide::setPoints(const std::vector<TrainModel::Part> &points)
 void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &lights)
 {
     m_next = frameData(glViewProjection, lights);
-    m_horizonDraws = m_planarDraws = 0; // (until their overlays draw this frame, if they do)
+    // (until their overlays draw this frame, if they do)
+    m_horizonDraws = m_planarDraws = m_seaDraws = 0;
 }
 
 // The window's pipelines (the ride's, the sun's, the horizon's and the
@@ -504,12 +516,14 @@ void VulkanRide::windowPipelines()
     if (format == VK_FORMAT_UNDEFINED || format == m_pipelineFormat || m_layout == VK_NULL_HANDLE)
         return;
     if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE ||
-        m_horizonPipeline != VK_NULL_HANDLE || m_planarPipeline != VK_NULL_HANDLE)
+        m_horizonPipeline != VK_NULL_HANDLE || m_planarPipeline != VK_NULL_HANDLE ||
+        m_seaPipeline != VK_NULL_HANDLE)
         m_renderer->waitIdle();
     destroyPipeline(m_device, m_pipeline);
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_horizonPipeline);
     destroyPipeline(m_device, m_planarPipeline);
+    destroyPipeline(m_device, m_seaPipeline);
     std::string error;
     makePipeline(format, error); // none: nothing drawn until the format changes again
 }
@@ -701,13 +715,16 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
 
 // Step 10h: the horizon, a quad at y = 0 out to ClassicFrame::kHorizonExtent
 // (after the control point's in the train's vertex buffer), in its colour.
-void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent)
+// ADR 0032: the same quad raised to the sea's height and widened
+// (ClassicFrame::kSeaScale) is the classic sea.
+void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent, bool sea)
 {
-    m_horizonDraws = 0;
+    (sea ? m_seaDraws : m_horizonDraws) = 0;
     windowPipelines();
-    if (m_horizonPipeline == VK_NULL_HANDLE || m_trainVertices == VK_NULL_HANDLE)
+    const VkPipeline pipeline = sea ? m_seaPipeline : m_horizonPipeline;
+    if (pipeline == VK_NULL_HANDLE || m_trainVertices == VK_NULL_HANDLE)
         return;
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_horizonPipeline);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
         0.0f, 1.0f};
@@ -719,13 +736,23 @@ void VulkanRide::recordHorizon(VkCommandBuffer commands, VkExtent2D extent)
     for (int k = 0; k < 3; ++k)
         constants.colour[k] = ClassicFrame::kHorizonColour[k];
     constants.colour[3] = 1.0f;
+    if (sea)
+    {
+        float raised[16];
+        identity(raised);
+        raised[0] = raised[10] = ClassicFrame::kSeaScale; // (ClassicFrame::seaCorners())
+        raised[13] = m_seaLevel;
+        multiply(m_next.viewProjection, raised, constants.model);
+        for (int k = 0; k < 4; ++k)
+            constants.colour[k] = ClassicFrame::kSeaColour[k];
+    }
     const VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
     const VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
     vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(commands, 6, 1, 0, m_horizonFirst, 0);
-    m_horizonDraws = 1;
+    (sea ? m_seaDraws : m_horizonDraws) = 1;
 }
 
 // Step 10h: the track, and the train without its skins' see-through layer
@@ -793,6 +820,7 @@ void VulkanRide::stop()
     destroyPipeline(m_device, m_hdrPipeline);
     destroyPipeline(m_device, m_horizonPipeline);
     destroyPipeline(m_device, m_planarPipeline);
+    destroyPipeline(m_device, m_seaPipeline);
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
@@ -816,7 +844,7 @@ void VulkanRide::stop()
     m_parts.clear();
     m_points.clear();
     m_pointsFirst = m_horizonFirst = 0;
-    m_horizonDraws = m_planarDraws = 0;
+    m_horizonDraws = m_planarDraws = m_seaDraws = 0;
     m_trackShown = true;
     m_longestPart = 0;
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;

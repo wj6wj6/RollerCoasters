@@ -209,11 +209,12 @@ class VulkanSea : public VulkanRenderer::Overlay
         m_on = on;
     }
     // Draws the frame (into its HDR pictures, then the last pass): with
-    // Lighting on (the sun lights the pictures) and Water, Bloom or SSAO
-    // on, as OpenGL's renderAdvancedFrame (step 9b; before it, Water only).
+    // Lighting: Shader (the sun lights the pictures), whatever else is on,
+    // as OpenGL's renderAdvancedFrame (ADR 0032: the sky and the tone map
+    // no longer wait for Water, Bloom or SSAO).
     bool on() const
     {
-        return (m_on || m_bloomOn || m_ssaoOn) && started() && m_sun && m_sun->on();
+        return started() && m_sun && m_sun->on();
     }
     // ... and with the sea in it.
     bool water() const
@@ -239,7 +240,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_bubbleSources = sources;
     }
-    // Lighting > Bloom: the bloom and the god rays (step 9a).
+    // Video Settings > Bloom (step 9a), and God Rays (its own since ADR 0032).
     void setBloom(bool on)
     {
         m_bloomOn = on;
@@ -248,7 +249,15 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_bloomOn;
     }
-    // Lighting > SSAO: the ambient occlusion (step 9b).
+    void setGodRays(bool on)
+    {
+        m_godRaysOn = on;
+    }
+    bool godRays() const
+    {
+        return m_godRaysOn;
+    }
+    // Video Settings > SSAO: the ambient occlusion (step 9b).
     void setSsao(bool on)
     {
         m_ssaoOn = on;
@@ -547,6 +556,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // (the god rays go into m_rays, as OpenGL's: under the water, where the
     // shafts use it, there are none)
     bool m_bloomOn = true;
+    bool m_godRaysOn = true;
     SeaPlan::GodRays m_rayPlan; // this frame's
     bool m_murkWanted = false;
     int m_bloomPasses = 0, m_murkPasses = 0;

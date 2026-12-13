@@ -134,11 +134,12 @@ void TrainView::drawVulkan(VulkanGame &game)
         const SceneSettings &s = tw->settings;
         frame.hour = s.timeOfDay;
         frame.seconds = animationTime();
-        frame.sun = s.lighting;
+        frame.sun = s.graphics.lighting;
         frame.water = s.water;
         frame.waves = WaterWaves::fromIndex(s.waves);
-        frame.bloom = s.bloom;
-        frame.ssao = s.ssao;
+        frame.bloom = s.graphics.bloom;
+        frame.godRays = s.graphics.godRays;
+        frame.ssao = s.graphics.ssao;
         if (!scene.build(frame))
         {
             // the loading screen, as worldReady() shows it
@@ -159,7 +160,7 @@ void TrainView::drawVulkan(VulkanGame &game)
             // loading, each car's sky light found few or no blocks and eased
             // from the open sky into the tunnel over the loading frames, a
             // different light in each run.
-            if (s.lighting)
+            if (s.graphics.lighting)
             {
                 // the casters, the train, the weather and the materials as
                 // OpenGL's sun has them
@@ -181,9 +182,10 @@ void TrainView::drawVulkan(VulkanGame &game)
             }
             frame.trestles = sceneryOn();
             // step 10h: with Lighting off, what drawFrame() adds (the same rules)
-            frame.horizon = ClassicFrame::horizonWanted(s.lighting, s.camera == CameraView::Fly);
+            frame.horizon =
+                ClassicFrame::horizonWanted(s.graphics.lighting, s.camera == CameraView::Fly);
             frame.planarShadows = ClassicFrame::shadowsWanted(
-                s.lighting, s.shadows, s.camera == CameraView::Top, sceneryOn());
+                s.graphics.lighting, s.graphics.shadows, s.camera == CameraView::Top, sceneryOn());
             // step 10g: the control points while Edit shows them, as drawStuff()
             if (canEdit())
             {
@@ -236,7 +238,7 @@ void TrainView::drawVulkan(VulkanGame &game)
             frameShowsScene = true;
             // the sky's colour with the sun (the sea's sky covers it when
             // drawn), else TrainView's blue
-            if (s.lighting)
+            if (s.graphics.lighting)
                 AdvancedLighting::skyColor(s.timeOfDay, clear);
             else
             {

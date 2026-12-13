@@ -139,12 +139,12 @@ void TrainView::finishAutomatedFrame()
              glString(GL_VENDOR) + " / " + glString(GL_RENDERER) + " / " + glString(GL_VERSION)});
         const std::string glsl = glString(GL_SHADING_LANGUAGE_VERSION);
         checks.push_back({"glsl", !glsl.empty(), glsl.empty() ? "no shading language" : glsl});
-        // Light+ quietly falls back to the fixed pipeline when these fail,
+        // Lighting: Shader quietly falls back to the fixed pipeline when these fail,
         // which looks like a working program with plainer pictures.
         const bool lit = lighting.init();
         checks.push_back({"shader lighting", lit,
                           lit ? "shadow maps and per-pixel lighting ready"
-                              : "Light+ would fall back to the fixed pipeline"});
+                              : "Lighting: Shader would fall back to the fixed pipeline"});
         const bool post = effects.init();
         checks.push_back({"post effects", post,
                           post ? "frame buffers and effect shaders ready"
@@ -232,9 +232,9 @@ void TrainView::finishAutomatedFrame()
     if (tw->vulkan)
         checks.push_back({"renderer", true, glRenderer});
     else
-        checks.push_back({"shader lighting", !tw->settings.lighting || lighting.init(),
-                          tw->settings.lighting
-                              ? (lighting.init() ? "on" : "Light+ is on but fell back")
+        checks.push_back({"shader lighting", !tw->settings.graphics.lighting || lighting.init(),
+                          tw->settings.graphics.lighting
+                              ? (lighting.init() ? "on" : "Lighting is Shader but fell back")
                               : "off"});
     finishAutomation(AppControl::report(checks, stdout));
 }
