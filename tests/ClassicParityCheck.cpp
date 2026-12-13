@@ -13,7 +13,9 @@
 //   1. the same, Shadows off: the shadows must change part of the picture, alike in both,
 //   2. the Fly camera from above the island's edge, out to the horizon, Shadows on,
 //   3. the same with Water on (ADR 0032): the flat sea over the horizon, blended alike
-//      (ClassicFrame::seaWanted; the sea floor under it is SeaParityCheck's).
+//      (ClassicFrame::seaWanted; the sea floor under it is SeaParityCheck's),
+//   4. and 5. shots 0 and 1 with Water on: the sea under the island must leave the floor's
+//      planar shadows as they were (setupUnder(), Stencil::Under).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -56,10 +58,10 @@ const int kWidth = 640, kHeight = 480;
 const float kClear[4] = {0.0f, 0.0f, 0.3f, 1.0f}; // TrainView's, Lighting off
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const float kSeconds = 2.5f; // the riders' animation
-const int kShots = 4;
-const bool kShadows[kShots] = {true, false, true, true};
-const bool kFly[kShots] = {false, false, true, true};
-const bool kWater[kShots] = {false, false, false, true};
+const int kShots = 6;
+const bool kShadows[kShots] = {true, false, true, true, true, false};
+const bool kFly[kShots] = {false, false, true, true, false, false};
+const bool kWater[kShots] = {false, false, false, true, true, true};
 // beside the loop, looking down at the train and its shadow; then from above the island's
 // south edge, out over the sea to the horizon
 const float kEyes[2][3] = {{58.0f, 30.0f, 62.0f}, {20.0f, 70.0f, 150.0f}};
@@ -209,11 +211,12 @@ void classicSea()
     float corners[4][3];
     ClassicFrame::horizonCorners(corners);
     const float level = OceanWorld::waterLevel();
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
+                 GL_STENCIL_BUFFER_BIT);
     glDisable(GL_LIGHTING);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
-    setupObjects();
+    setupUnder(); // (the floor's mark kept under the island, for its shadows)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
@@ -498,7 +501,7 @@ int main(int argc, char **argv)
                "the planar shadows are drawn with Shadows on, not off");
         expect(run.horizonDraws[2] == 1 && run.horizonDraws[0] == 0,
                "the horizon is drawn for the Fly camera alone");
-        expect(run.seaDraws[3] == 1 && run.seaDraws[2] == 0,
+        expect(run.seaDraws[3] == 1 && run.seaDraws[4] == 1 && run.seaDraws[2] == 0,
                "the flat sea is drawn with Water on alone");
     }
 
@@ -507,8 +510,8 @@ int main(int argc, char **argv)
     // parity checks allow
     const bool twoCards = glDrew && vkDrew && cardMaker(glRenderer) != cardMaker(run.info.gpu);
     const int percent = twoCards ? 2 : 1;
-    const char *names[kShots] = {"Shadows on", "Shadows off", "Fly, to the horizon",
-                                 "Fly, Water on"};
+    const char *names[kShots] = {"Shadows on",    "Shadows off",          "Fly, to the horizon",
+                                 "Fly, Water on", "Shadows on, Water on", "Shadows off, Water on"};
     for (int shot = 0; shot < kShots; ++shot)
     {
         const std::string n = std::to_string(shot);
@@ -549,6 +552,13 @@ int main(int argc, char **argv)
                "the sea shows past the island (a twentieth of the picture or more), in both");
         expect(horizonPixels(opengl[3]) * 100 < total && horizonPixels(vk[3]) * 100 < total,
                "... over the horizon's green, in both");
+        const int glWetShadow = differing(opengl[4], opengl[5], 2, most);
+        const int vkWetShadow = differing(vk[4], vk[5], 2, most);
+        std::printf("the planar shadows with Water on: %d pixels in OpenGL, %d in Vulkan\n",
+                    glWetShadow, vkWetShadow);
+        expect(std::abs(glWetShadow - glShadow) * 20 <= glShadow &&
+                   std::abs(vkWetShadow - vkShadow) * 20 <= vkShadow,
+               "the sea under the island leaves its planar shadows (within a twentieth), in both");
     }
 
     std::printf("%s\n", failures == 0 ? "ClassicParityCheck passed" : "ClassicParityCheck FAILED");

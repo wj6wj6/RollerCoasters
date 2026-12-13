@@ -116,6 +116,11 @@ const char *GraphicsSettings::presetLine()
     return kGraphics;
 }
 
+const char *GraphicsSettings::godRaysLine()
+{
+    return kGodRays;
+}
+
 bool GraphicsSettings::isLine(const std::string &name)
 {
     for (const char *line : {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao,

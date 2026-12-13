@@ -637,6 +637,9 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_halfA, halfWidth, halfHeight, false, false);
         createTarget(m_halfB, halfWidth, halfHeight, false, false);
         createTarget(m_rays, halfWidth, halfHeight, false, false);
+        // (no rays until they are drawn: never what the card had there)
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
         createTarget(m_murk, quarterWidth, quarterHeight, false, false);
         createTarget(m_murkTmp, quarterWidth, quarterHeight, false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));

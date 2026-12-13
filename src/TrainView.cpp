@@ -1717,8 +1717,11 @@ Pnt3f TrainView::trainPosition() const
 void TrainView::drawClassicSeaFloor()
 {
     PerfScope part(PerfStage::Ocean);
-    setupObjects(); // (no planar shadow on it, as Vulkan's sea floor)
+    // (no planar shadow on it, as Vulkan's sea floor; under the island the
+    // floor's mark kept for its shadows)
+    setupUnder();
     m_ocean.draw(false, animationTime(), -1e9f, false);
+    setupObjects();
 }
 
 void TrainView::drawClassicSea()
@@ -1727,12 +1730,15 @@ void TrainView::drawClassicSea()
     float corners[4][3];
     ClassicFrame::horizonCorners(corners);
     const float level = OceanWorld::waterLevel();
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
+                 GL_STENCIL_BUFFER_BIT);
     glUseProgram(0);
     glDisable(GL_LIGHTING);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
-    setupObjects();
+    // under the island the sea fails the depth test: the floor's mark (its
+    // planar shadows) kept there; where the sea shows, no shadow on it
+    setupUnder();
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);

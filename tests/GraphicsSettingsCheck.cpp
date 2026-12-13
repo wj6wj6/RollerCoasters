@@ -172,6 +172,19 @@ int main()
     expect(!detailThenPreset.graphics.shadows && detailThenPreset.graphics.bloom &&
                detailThenPreset.graphics.preset == Preset::Custom,
            "a detail above the preset line (edited by hand) still counts");
+    // saved by #147, before God Rays had a line: a preset gives it; Custom
+    // takes the Bloom's, which drew the rays then
+    SavedOptions oldMedium, oldCustomOff, oldCustomOn;
+    oldMedium.load("graphics:medium\nlighting:shader\nshadows:on\nbloom:on\nssao:off\n"
+                   "blockReflections:sky\n");
+    oldCustomOff.load("graphics:custom\nlighting:shader\nshadows:on\nbloom:off\nssao:on\n"
+                      "blockReflections:screen\n");
+    oldCustomOn.load("graphics:custom\nlighting:shader\nshadows:off\nbloom:on\nssao:on\n"
+                     "blockReflections:screen\n");
+    expect(oldMedium.graphics.preset == Preset::Medium && !oldMedium.graphics.godRays,
+           "a file from before God Rays with a preset: the preset's");
+    expect(!oldCustomOff.graphics.godRays && oldCustomOn.graphics.godRays,
+           "... Custom: as its Bloom, which drew the rays then");
     SavedOptions wrongPreset;
     wrongPreset.load("graphics:high\nlighting:classic\nshadows:on\n");
     expect(wrongPreset.graphics.preset == Preset::Classic,

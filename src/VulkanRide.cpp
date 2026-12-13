@@ -344,13 +344,14 @@ bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
     if (!VulkanResources::makePipeline(m_device, flat, m_horizonPipeline, error))
         return false;
     // ADR 0032: the classic sea, blended over what is under it, behind
-    // what stands over it, and (with a stencil) no planar shadow on it
+    // what stands over it, and (with a stencil) no planar shadow on it, the
+    // island's floor above it keeping its own (setupUnder())
     PipelineSetup sea = flat;
     sea.depthTest = true;
     sea.depthWrite = false;
     sea.blend = PipelineSetup::Blend::Over;
     if (m_renderer->hasStencil())
-        sea.stencil = PipelineSetup::Stencil::Object;
+        sea.stencil = PipelineSetup::Stencil::Under;
     if (!VulkanResources::makePipeline(m_device, sea, m_seaPipeline, error))
         return false;
     if (m_renderer->hasStencil())

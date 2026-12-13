@@ -1062,9 +1062,13 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     title(gui, "Video Settings");
     std::vector<std::string> hint = {"Graphics sets every detail below at once;",
                                      "change one and it says Custom."};
-    const auto explain = [&gui, &hint](const Rect &r, std::vector<std::string> lines) {
+    bool hovered = false; // a button explained: its lines, not the default ones
+    const auto explain = [&gui, &hint, &hovered](const Rect &r, std::vector<std::string> lines) {
         if (gui.isHovered(r))
+        {
             hint = std::move(lines);
+            hovered = true;
+        }
     };
     bool changed = false;  // a detail: Graphics shows Custom
     bool repicked = false; // Graphics: every detail
@@ -1170,8 +1174,6 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                         w.close();
                     });
     }
-    if (vulkan != drawing)
-        hint = {"Renderer: " + kRenderers[renderer] + " from the next start."};
     explain(left(gui, 5), {"Vulkan (the default) or OpenGL: both draw",
                            "the same picture. Changed at the next start."});
     // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
@@ -1185,6 +1187,10 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         g.detailChanged();
     if (changed || repicked)
         tw.graphicsChanged();
+    // with nothing explained: a renderer picked for the next start says so
+    // (as picked this frame, the click's too)
+    if (!hovered && (renderer == 1) != drawing)
+        hint = {"Renderer: " + kRenderers[renderer] + " from the next start."};
     for (size_t i = 0; i < hint.size() && i < 2; ++i)
         gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 2 + static_cast<int>(i) * 11, hint[i],
                  ui::kGrey, ui::Align::Center);

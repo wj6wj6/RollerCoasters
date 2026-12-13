@@ -105,6 +105,7 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     // trestles are objects, as drawStuff() draws them
     m_terrain.setFloor(true);
     m_movers.setFloor(true);
+    m_seaFloor.setUnderFloor(); // (ADR 0032: with Lighting off, under the island)
     // step 10l (ADR 0029): the island's and the sea floor's solid blocks
     // drawn without their backs, as LandWorld::draw() and OceanWorld::draw()
     m_terrain.setCullSolidBacks(true);

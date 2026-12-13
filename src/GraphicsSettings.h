@@ -91,6 +91,9 @@ struct GraphicsSettings
     // The preset's line ("graphics"): read it before the details, as it
     // sets them all
     static const char *presetLine();
+    // God Rays' line ("godRays"): a file from before it (#147) has none,
+    // and its Bloom drew the rays too
+    static const char *godRaysLine();
 
     // F3's line: "Graphics: High (shader, shadows, bloom, SSAO, screen
     // reflections)", what the details are after the preset's name.

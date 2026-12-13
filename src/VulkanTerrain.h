@@ -121,6 +121,12 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         m_stencil = floor ? VulkanResources::PipelineSetup::Stencil::Floor
                           : VulkanResources::PipelineSetup::Stencil::Object;
     }
+    // ADR 0032: or under the floor (the sea floor, drawn with Lighting off
+    // after the island): its mark kept where the island hides it
+    void setUnderFloor()
+    {
+        m_stencil = VulkanResources::PipelineSetup::Stencil::Under;
+    }
     // Step 10j: which part of F3's list its draws are timed as (PerfStage:
     // Land unless told; the sea floor is Ocean, the trestles Supports). Its
     // glass and water on land are Water whatever it is.
