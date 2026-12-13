@@ -325,33 +325,33 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     m_cloudArea[3] = 0.0f;
     if (!on())
         return false;
-    // step 10n: the clouds' shadow, once for every pass (shadows on or off:
-    // the clouds shade the sun either way)
-    if (m_bakeClouds && m_cloudPipeline != VK_NULL_HANDLE)
-    {
-        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
-        bakeClouds(commands);
-    }
-
     // The fine map every frame; the coarse one when SunLight says it moved
-    // (the camera drifted far, the sun turned, the scenery changed).
+    // (the camera drifted far, the sun turned, the scenery changed). Step
+    // 10n: before them the clouds' shadow, once for every pass (shadows on
+    // or off: the clouds shade the sun either way). (F3, step 10j: the
+    // card's time on them, as OpenGL's cascades: one span for both)
     const bool shadows = m_input.shadows;
-    if (shadows)
+    const bool clouds = m_bakeClouds && m_cloudPipeline != VK_NULL_HANDLE;
+    if (shadows || clouds)
     {
-        // (F3, step 10j: the card's time on them, as OpenGL's cascades)
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
-        drawMap(commands, frame, 0);
-        if (m_plan.farUsed && m_plan.farNeedsUpdate && m_farSize > 0)
+        if (clouds)
+            bakeClouds(commands);
+        if (shadows)
         {
-            drawMap(commands, frame, 1);
-            m_farState.valid = true; // drawn before any later frame reads it
-            m_plan.farNeedsUpdate = false;
-            ++m_farDrawn;
+            drawMap(commands, frame, 0);
+            if (m_plan.farUsed && m_plan.farNeedsUpdate && m_farSize > 0)
+            {
+                drawMap(commands, frame, 1);
+                m_farState.valid = true; // drawn before any later frame reads it
+                m_plan.farNeedsUpdate = false;
+                ++m_farDrawn;
+            }
+            // step 10m: the train on a copy of it (the copy all of it after
+            // it was drawn again)
+            if (stamping() && m_plan.farUsed && m_stamp.needed && m_farState.valid && m_farSize > 0)
+                stampTrain(commands, frame);
         }
-        // step 10m: the train on a copy of it (the copy all of it after
-        // it was drawn again)
-        if (stamping() && m_plan.farUsed && m_stamp.needed && m_farState.valid && m_farSize > 0)
-            stampTrain(commands, frame);
     }
 
     // This frame in flight's uniform buffer: its fence was waited for.
@@ -414,7 +414,8 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
         std::memcpy(data.scene, scene, sizeof(scene));
         std::memcpy(m_frames[frame][pass].mapped, &data, sizeof(data));
     }
-    return m_passes > 0;
+    // (the clouds' map alone, Shadows off, is recorded commands too)
+    return m_passes > 0 || m_cloudArea[3] > 0.0f;
 }
 
 // One map: from what the fragment shader read last to a depth attachment,
