@@ -292,6 +292,8 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
             op.compareOp = VK_COMPARE_OP_ALWAYS;
             op.reference = setup.stencil == PipelineSetup::Stencil::Floor ? 1u : 0u;
             op.failOp = op.passOp = op.depthFailOp = VK_STENCIL_OP_REPLACE;
+            if (setup.stencil == PipelineSetup::Stencil::Under) // (setupUnder())
+                op.depthFailOp = VK_STENCIL_OP_KEEP;
         }
         depth.stencilTestEnable = VK_TRUE;
         depth.front = depth.back = op;

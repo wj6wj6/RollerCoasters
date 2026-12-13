@@ -554,6 +554,7 @@ Result run(const Settings &settings)
             shot.water = window.water;
             shot.waves = window.waves;
             shot.bloom = window.bloom;
+            shot.godRays = window.bloom; // (the preview's O: both, as before ADR 0032)
             shot.ssao = window.ssao;
             shot.rain = window.weather.rain;
             shot.wetness = window.weather.wetness;

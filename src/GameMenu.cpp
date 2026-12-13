@@ -1062,9 +1062,13 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     title(gui, "Video Settings");
     std::vector<std::string> hint = {"Graphics sets every detail below at once;",
                                      "change one and it says Custom."};
-    const auto explain = [&gui, &hint](const Rect &r, std::vector<std::string> lines) {
+    bool hovered = false; // a button explained: its lines, not the default ones
+    const auto explain = [&gui, &hint, &hovered](const Rect &r, std::vector<std::string> lines) {
         if (gui.isHovered(r))
+        {
             hint = std::move(lines);
+            hovered = true;
+        }
     };
     bool changed = false;  // a detail: Graphics shows Custom
     bool repicked = false; // Graphics: every detail
@@ -1111,48 +1115,46 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     };
     const std::vector<std::string> needsShader = {"Needs Lighting: Shader."};
     changed |= shaderToggle(left(gui, 2), "Bloom", g.bloom);
-    explain(left(gui, 2), shader ? std::vector<std::string>{"Bright light glows, and the sun",
-                                                            "shines through gaps in rays."}
+    explain(left(gui, 2), shader ? std::vector<std::string>{"Bright light glows: the sun, its",
+                                                            "glints on the water, lamps at night."}
                                  : needsShader);
-    changed |= shaderToggle(right(gui, 2), "SSAO", g.ssao);
-    explain(right(gui, 2), shader ? std::vector<std::string>{"Corners and creases are darker,",
-                                                             "as the sky reaches them less."}
+    changed |= shaderToggle(right(gui, 2), "God Rays", g.godRays);
+    explain(right(gui, 2), shader ? std::vector<std::string>{"The sun shines in rays through",
+                                                             "the leaves and round the hills."}
                                   : needsShader);
+    changed |= shaderToggle(left(gui, 3), "SSAO", g.ssao);
+    explain(left(gui, 3), shader ? std::vector<std::string>{"Corners and creases are darker,",
+                                                            "as the sky reaches them less."}
+                                 : needsShader);
     static const std::vector<std::string> kReflections = {
         Materials::name(Materials::Reflections::Off), Materials::name(Materials::Reflections::Sky),
         Materials::name(Materials::Reflections::Screen)};
     if (shader)
-        changed |= gui.cycle(left(gui, 3), "Block Reflections", kReflections, g.blockReflections);
+        changed |= gui.cycle(right(gui, 3), "Block Reflections", kReflections, g.blockReflections);
     else
         gui.button(
-            left(gui, 3),
+            right(gui, 3),
             "Block Reflections: " +
                 kReflections[static_cast<size_t>((std::min)((std::max)(g.blockReflections, 0), 2))],
             false);
-    explain(left(gui, 3), shader
-                              ? std::vector<std::string>{"What gold, glass and the other special",
-                                                         "blocks mirror: nothing, the sky, or "
-                                                         "the scene."}
-                              : needsShader);
+    explain(right(gui, 3), shader
+                               ? std::vector<std::string>{"What gold, glass and the other special",
+                                                          "blocks mirror: nothing, the sky, or "
+                                                          "the scene."}
+                               : needsShader);
     // not set by the presets, as a block game's Bells & Whistles
-    if (shaderToggle(right(gui, 3), "Headlight", g.headlight))
+    if (shaderToggle(left(gui, 4), "Headlight", g.headlight))
         tw.graphicsChanged();
-    explain(right(gui, 3), shader ? std::vector<std::string>{"A spotlight on the train's nose.",
-                                                             "Graphics leaves it as it is."}
+    explain(left(gui, 4), shader ? std::vector<std::string>{"A spotlight on the train's nose.",
+                                                            "Graphics leaves it as it is."}
+                                 : needsShader);
+    // as a shader pack's settings: a screen of their own
+    if (gui.button(right(gui, 4), "Materials...", shader))
+        show(tw, Screen::Materials);
+    explain(right(gui, 4), shader ? std::vector<std::string>{"How each special material is lit:",
+                                                             "its roughness, metalness and more."}
                                   : needsShader);
 
-    // as a shader pack's settings: a screen of their own
-    if (gui.button(left(gui, 4), "Materials...", shader))
-        show(tw, Screen::Materials);
-    explain(left(gui, 4), shader ? std::vector<std::string>{"How each special material is lit:",
-                                                            "its roughness, metalness and more."}
-                                 : needsShader);
-    // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
-    bool fullscreen = tw.fullscreen();
-    if (gui.toggle(right(gui, 4), "Fullscreen", fullscreen))
-        tw.setFullscreen(fullscreen);
-    explain(right(gui, 4),
-            {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
     // Renderer, as a block game's graphics mode: saved at once and drawn
     // with from the next start (step 10f: Vulkan draws the game itself;
     // step 10g: the editing aids too; the default since step 10's end).
@@ -1172,18 +1174,23 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                         w.close();
                     });
     }
-    gui.text(right(gui, 5).x + 4, right(gui, 5).y + 6,
-             vulkan != drawing ? "Next start"
-             : vulkan          ? "The default"
-                               : "Draws everything",
-             ui::kGrey);
-    explain(left(gui, 5),
-            {"Vulkan or OpenGL: both draw the same picture.", "Changed at the next start."});
+    explain(left(gui, 5), {"Vulkan (the default) or OpenGL: both draw",
+                           "the same picture. Changed at the next start."});
+    // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
+    bool fullscreen = tw.fullscreen();
+    if (gui.toggle(right(gui, 5), "Fullscreen", fullscreen))
+        tw.setFullscreen(fullscreen);
+    explain(right(gui, 5),
+            {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
 
     if (changed)
         g.detailChanged();
     if (changed || repicked)
         tw.graphicsChanged();
+    // with nothing explained: a renderer picked for the next start says so
+    // (as picked this frame, the click's too)
+    if (!hovered && (renderer == 1) != drawing)
+        hint = {"Renderer: " + kRenderers[renderer] + " from the next start."};
     for (size_t i = 0; i < hint.size() && i < 2; ++i)
         gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 2 + static_cast<int>(i) * 11, hint[i],
                  ui::kGrey, ui::Align::Center);

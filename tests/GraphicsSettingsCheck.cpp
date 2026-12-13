@@ -67,11 +67,12 @@ int main()
            "Classic: the fixed-function lights, with the flat island's planar shadows");
     GraphicsSettings low;
     low.apply(Preset::Low);
-    expect(low.lighting && !low.shadows && !low.bloom && !low.ssao && low.blockReflections == 0,
+    expect(low.lighting && !low.shadows && !low.bloom && !low.godRays && !low.ssao &&
+               low.blockReflections == 0,
            "Low: per-pixel light without shadows or effects");
     GraphicsSettings medium;
     medium.apply(Preset::Medium);
-    expect(medium.lighting && medium.shadows && medium.bloom && !medium.ssao &&
+    expect(medium.lighting && medium.shadows && medium.bloom && !medium.godRays && !medium.ssao &&
                medium.blockReflections == 1,
            "Medium: shadows and bloom, blocks mirror the sky");
 
@@ -85,11 +86,13 @@ int main()
     expect(s.preset == Preset::High, "... and the preset again once changed back");
     s.apply(Preset::Medium);
     s.ssao = true;
+    s.godRays = true;
     s.blockReflections = 2;
     s.detailChanged();
     expect(s.preset == Preset::High, "details changed into another preset's show that one");
     GraphicsSettings classicBloom = classic;
     classicBloom.bloom = true;
+    classicBloom.godRays = true;
     classicBloom.detailChanged();
     expect(classicBloom.preset == Preset::Classic,
            "Classic does not care what only the shader path draws");
@@ -169,6 +172,19 @@ int main()
     expect(!detailThenPreset.graphics.shadows && detailThenPreset.graphics.bloom &&
                detailThenPreset.graphics.preset == Preset::Custom,
            "a detail above the preset line (edited by hand) still counts");
+    // saved by #147, before God Rays had a line: a preset gives it; Custom
+    // takes the Bloom's, which drew the rays then
+    SavedOptions oldMedium, oldCustomOff, oldCustomOn;
+    oldMedium.load("graphics:medium\nlighting:shader\nshadows:on\nbloom:on\nssao:off\n"
+                   "blockReflections:sky\n");
+    oldCustomOff.load("graphics:custom\nlighting:shader\nshadows:on\nbloom:off\nssao:on\n"
+                      "blockReflections:screen\n");
+    oldCustomOn.load("graphics:custom\nlighting:shader\nshadows:off\nbloom:on\nssao:on\n"
+                     "blockReflections:screen\n");
+    expect(oldMedium.graphics.preset == Preset::Medium && !oldMedium.graphics.godRays,
+           "a file from before God Rays with a preset: the preset's");
+    expect(!oldCustomOff.graphics.godRays && oldCustomOn.graphics.godRays,
+           "... Custom: as its Bloom, which drew the rays then");
     SavedOptions wrongPreset;
     wrongPreset.load("graphics:high\nlighting:classic\nshadows:on\n");
     expect(wrongPreset.graphics.preset == Preset::Classic,
@@ -190,7 +206,7 @@ int main()
            "the first run: High, Medium on a processor's own graphics");
 
     // F3's line
-    expect(high.summary().rfind("Graphics: High (shader, shadows, bloom, SSAO", 0) == 0,
+    expect(high.summary().rfind("Graphics: High (shader, shadows, bloom, god rays, SSAO", 0) == 0,
            "F3: the preset and its details");
     expect(classic.summary() == "Graphics: Classic (classic, shadows)",
            "F3 with Classic: only what it draws");

@@ -51,6 +51,8 @@ $Scenarios = @(
     @{ Name = 'light-graphics-low'; Args = @('--graphics', 'low', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-medium'; Args = @('--graphics', 'medium', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-classic'; Args = @('--graphics', 'classic', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-classic-dry'; Args = @('--graphics', 'classic', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-low-dry'; Args = @('--graphics', 'low', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }

@@ -43,6 +43,7 @@ void SavedOptions::load(const std::string &text)
 {
     *this = SavedOptions();
     std::vector<std::pair<std::string, std::string>> details; // Video Settings' lines
+    bool presetNamed = false, godRaysRead = false;
     size_t start = 0;
     while (start < text.size())
     {
@@ -64,9 +65,14 @@ void SavedOptions::load(const std::string &text)
             // the preset first, wherever its line is, then the details:
             // a hand-edited file may put a detail above the preset
             if (name == GraphicsSettings::presetLine())
+            {
+                GraphicsSettings::Preset named = GraphicsSettings::Preset::Custom;
+                presetNamed = GraphicsSettings::presetFromName(value, named);
                 graphics.readLine(name, value);
+            }
             else
                 details.emplace_back(name, value);
+            godRaysRead = godRaysRead || name == GraphicsSettings::godRaysLine();
             graphicsSaved = true;
         }
         else if (name != kRenderer)
@@ -75,6 +81,10 @@ void SavedOptions::load(const std::string &text)
     }
     for (const std::pair<std::string, std::string> &detail : details)
         graphics.readLine(detail.first, detail.second);
+    // saved before God Rays had a line of its own (ADR 0032 phase 2) and
+    // with no preset to give it: as the Bloom, which drew them then
+    if (graphicsSaved && !godRaysRead && !presetNamed)
+        graphics.godRays = graphics.bloom;
     graphics.detailChanged(); // the preset the details are, or Custom
 }
 

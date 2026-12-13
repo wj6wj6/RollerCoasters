@@ -193,6 +193,7 @@ void TrainView::drawAdvanced()
     EffectToggles toggles;
     toggles.water = tw->settings.water;
     toggles.bloom = tw->settings.graphics.bloom;
+    toggles.godRays = tw->settings.graphics.godRays;
     toggles.ssao = tw->settings.graphics.ssao;
 
     if (effects.bubbleSources.empty())
@@ -486,7 +487,8 @@ bool TrainView::worldReady()
     // The sea floor builds alongside the island, so it is there when Water
     // is turned on; it is waited for only when it is drawn.
     const bool oceanReady = m_ocean.prepare();
-    const bool needOcean = tw->settings.water && tw->settings.graphics.lighting;
+    // (ADR 0032: whatever the lighting, Classic draws the sea floor too)
+    const bool needOcean = tw->settings.water;
     // about two frames' worth of display lists at a time, so the bar moves
     const bool landReady = m_land.prepare(flat, 0.03f);
     if (landReady && (oceanReady || !needOcean))
