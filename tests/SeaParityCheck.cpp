@@ -522,6 +522,10 @@ struct VulkanRun
     // passes, and the pixels it changes
     int materialPasses[kShots] = {};
     int skyPasses = -1, skyChanged = -1;
+    // step 10n: the scene's sky drawn after the ground in the first shot;
+    // that shot again with the sky first, the pixels that changed
+    bool skyBehind = false;
+    int skyFirstChanged = -1;
     std::string lifeError; // VulkanSeaLife::error()
     // step 10l, the first shot (the reflection and the scene): the island's
     // block draws, and of them with no cut-out; whether the card clips
@@ -595,8 +599,10 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             ok = true;
             // in OpenGL's order: drawObjects(true), then drawUnderwater(true);
             // drawGround(), drawUnderwater(false), then drawObjects(false)
+            // (step 10n: the sky between the sea floor's life and the ride)
             sun.setCasters({&terrain, &ride, &seaFloor});
-            sea.setDrawers({&terrain, &seaFloor, &life, &ride});
+            sun.setBakeCloudShadows(true); // step 10n: as renderAdvancedFrame()
+            sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
             std::vector<TrainModel::Part> parts;
             TrainModel::parts(track, kSpline, kSeconds, parts);
             ride.setTrain(parts);
@@ -616,7 +622,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 sea.setOn(s.water);
                 sun.setCasters({&terrain, &ride, s.water ? &seaFloor : nullptr});
                 sea.setDrawers(
-                    {&terrain, s.water ? &seaFloor : nullptr, s.water ? &life : nullptr, &ride});
+                    {&terrain, s.water ? &seaFloor : nullptr, s.water ? &life : nullptr, &ride}, 3);
                 // the same frames as OpenGL's: the wave equation's run, its
                 // stones in the first (a frame drawn again at the same time
                 // takes no steps, so capture()'s tries change nothing)
@@ -671,6 +677,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.blockDraws = terrain.drawCalls();
                     run.solidDraws = terrain.solidDraws();
                     run.clipDistance = renderer.clipDistance();
+                    run.skyBehind = sea.skyBehind();
                 }
                 if (s.camera == 3) // the pond's shot
                     run.landWaterDraws = sea.landWaterDraws();
@@ -687,7 +694,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             {
                 sea.setOn(true);
                 sun.setCasters({&terrain, &ride, &seaFloor});
-                sea.setDrawers({&terrain, &seaFloor, &life, &ride});
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
                 sea.setBloom(false);
                 const Shot &s = kShotList[1];
                 const Camera cam = camera(s.camera);
@@ -755,6 +762,35 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 int most = 0;
                 if (ok)
                     run.skyChanged = differing(sky, shots[0], 2, most);
+            }
+            // Step 10n: the first shot again, the sky drawn first (no
+            // ground before it): the same picture to the last bit, the sky
+            // behind only skipped the pixels the ground covers
+            if (ok)
+            {
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 0);
+                const Shot &s = kShotList[0];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain);
+                frame.waterLevel = level;
+                frame.hdr = true;
+                float invView[16];
+                invert(cam.view, invView);
+                frame.hasFocus = true;
+                for (int k = 0; k < 3; ++k)
+                    frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                sun.set(frame, cam.eye);
+                sea.set(cam.projection, cam.view, level, frame.time);
+                std::vector<unsigned char> first;
+                ok = capture(renderer, {&sun, &sea}, first, error);
+                int most = 0;
+                if (ok)
+                    run.skyFirstChanged = differing(first, shots[0], 0, most);
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
             }
             run.sceneDraws = sea.sceneDraws();
             run.lifeError = life.error();
@@ -1304,6 +1340,11 @@ int main(int argc, char **argv)
                        "the Top camera's");
         expect(run.skyPasses == 0 && run.skyChanged > 0,
                "with Reflections Sky none were traced, and the picture changed");
+        // step 10n (ADR 0030): the sky after the island and the sea floor
+        std::printf("the sky after the ground: %s; drawn first instead, %d pixels changed\n",
+                    run.skyBehind ? "yes" : "no", run.skyFirstChanged);
+        expect(run.skyBehind, "the scene's sky was drawn after the ground");
+        expect(run.skyFirstChanged == 0, "... the same picture as the sky drawn first");
         // step 10l (ADR 0028, 0029): in the sea's pictures too, the solid
         // textures' blocks with no discard (the reflection cut below the
         // water by the card's clipping) and their backs culled

@@ -512,8 +512,12 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     m_under = m_sea && m_seaFloorStarted;
     m_sun.setCasters(
         {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
-    m_seaPiece.setDrawers({&m_terrain, movers, trestles, m_under ? &m_seaFloor : nullptr,
-                           m_under ? &m_life : nullptr, ride ? &m_ride : nullptr});
+    // OpenGL's order: drawGround() (the island, what moves on it),
+    // drawUnderwater() (the sea floor, its life), the sky (step 10n: only
+    // where these four left the far depth), then drawObjects()
+    m_seaPiece.setDrawers({&m_terrain, movers, m_under ? &m_seaFloor : nullptr,
+                           m_under ? &m_life : nullptr, trestles, ride ? &m_ride : nullptr},
+                          4);
     if (m_post)
         return {&m_sun, &m_seaPiece, gui};
     // step 10e: the glass and the water on land last, blended over

@@ -194,9 +194,14 @@ class VulkanSea : public VulkanRenderer::Overlay
     // The shaders, the coast's distance field, the samplers, layouts and
     // pipelines; the pictures are made by the first frame, at its size.
     bool start(VulkanRenderer &renderer, VulkanSun &sun, std::string &error);
-    void setDrawers(const std::vector<Drawer *> &drawers)
+    // Step 10n (ADR 0030): the first `ground` of them (the island and the
+    // sea floor) drawn before the sky in the scene's picture, the sky then
+    // only where they left the far depth (renderAdvancedFrame's drawSky
+    // behind); 0: the sky first, as in the reflection.
+    void setDrawers(const std::vector<Drawer *> &drawers, size_t ground = 0)
     {
         m_drawers = drawers;
+        m_ground = ground < drawers.size() ? ground : drawers.size();
     }
     // World > Water: the sea, its reflection and what is under it.
     void setOn(bool on)
@@ -276,6 +281,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     int sceneDraws() const // the drawers' draw calls in both pictures
     {
         return m_sceneDraws;
+    }
+    bool skyBehind() const // step 10n: the scene's sky drawn after the ground
+    {
+        return m_skyBehindDrawn;
     }
     int seaQuads() const
     {
@@ -444,6 +453,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // The sky's pipeline shape (the materials' picture named too: the sky
     // writes 0 there, SeaGlsl::port()).
     static VulkanResources::PipelineSetup skyShape();
+    bool makeSkyBehind(std::string &error);
     // A full screen quad's pipeline: OpenGL's corners, these shaders.
     static VulkanResources::PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes,
                                                     const uint32_t *fragment, size_t fragmentBytes);
@@ -504,10 +514,15 @@ class VulkanSea : public VulkanRenderer::Overlay
     VkDevice m_device = VK_NULL_HANDLE;
     VulkanSun *m_sun = nullptr;
     std::vector<Drawer *> m_drawers;
+    size_t m_ground = 0; // step 10n: drawers before the sky (setDrawers)
     bool m_on = true;
 
     VkFormat m_depthFormat = VK_FORMAT_UNDEFINED;
     Program m_sky, m_water, m_tonemap;
+    // step 10n: the sky at the far end, after the ground: the depth tested
+    // (equal passes), not written; m_sky's layout and sets
+    VkPipeline m_skyBehind = VK_NULL_HANDLE;
+    bool m_skyBehindDrawn = false;
     VkSampler m_linear = VK_NULL_HANDLE;         // clamped, blended: OpenGL's GL_LINEAR
     VkSampler m_nearest = VK_NULL_HANDLE;        // clamped: the depth (GL_NEAREST)
     VulkanResources::Image m_coast;              // SeaPlan::coastField, RGBA16F
