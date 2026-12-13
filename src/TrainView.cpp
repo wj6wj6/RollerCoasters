@@ -1666,7 +1666,7 @@ void TrainView::drawFrame()
     // this time drawing is for shadows (except for top view). They are
     // flattened onto y = 0, which is only right on the level editor island
     // (ClassicFrame.h: Vulkan draws them by the same rule).
-    if (ClassicFrame::shadowsWanted(advanced, tw->settings.shadows,
+    if (ClassicFrame::shadowsWanted(advanced, tw->settings.graphics.shadows,
                                     tw->settings.camera == CameraView::Top, sceneryOn()))
     {
         PerfScope shadows(PerfStage::Shadows);

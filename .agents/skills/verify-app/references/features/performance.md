@@ -3,7 +3,7 @@
 ## 有什麼
 
 - F3（`Controls` 的 `Performance Screen`，可改鍵）切換效能畫面，像方塊遊戲的 F3 除錯畫面，灰底白字蓋在場景上，取代左上角按鍵提示：
-  - 左上：版本、最近一秒畫了幾幀（`T: vsync`：`Run` 或 `Light+` 開著時每次螢幕更新都畫一幀，其他時候只在需要時重畫，所以完全靜止時這個數字很低；顯示卡能跑多快看 `Frame cost` 的可達 fps）、`Frame cost`（CPU 與 GPU 較慢者，不含等螢幕；60 fps 內綠、30 fps 內黃、更慢紅）與可達 fps、CPU／GPU 毫秒、最小／平均／最大、視窗大小、記憶體（`Mem:` 工作集，括號內是 committed，Windows 的 private bytes；`--benchmark` 報告也有）、相機、Light+ 與開著的效果、世界與列車狀態、顯示卡與 OpenGL 版本。
+  - 左上：版本、最近一秒畫了幾幀（`T: vsync`：`Run` 或 Lighting 是 `Shader` 時每次螢幕更新都畫一幀，其他時候只在需要時重畫，所以完全靜止時這個數字很低；顯示卡能跑多快看 `Frame cost` 的可達 fps）、`Frame cost`（CPU 與 GPU 較慢者，不含等螢幕；60 fps 內綠、30 fps 內黃、更慢紅）與可達 fps、CPU／GPU 毫秒、最小／平均／最大、視窗大小、記憶體（`Mem:` 工作集，括號內是 committed，Windows 的 private bytes；`--benchmark` 報告也有）、相機、Graphics 預設檔與細項、世界（海、雨）與列車狀態、顯示卡與 OpenGL 版本。
   - 右上：每個階段（Update、Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap / wait）與每種景物（Land、Ocean、Track、Supports、Train、Water & glass，跨所有 pass 加總）的 CPU 與 GPU 毫秒，右邊比例條是佔一幀成本的比例。
   - 左下：最近幀的成本長條圖，白線是 60 與 30 FPS。
 - 開著時至少每 0.25 秒重畫一次，數字才會更新；關閉時不計時（零成本）。
@@ -15,13 +15,13 @@
 
 ## 怎麼用 CLI 驅動
 
-- `pwsh -File scripts/control-app.ps1 benchmark`：預設情境（Train、Light+ 全開）；`-AppArgs` 加場景參數，例如 `-AppArgs '--camera','world','--light','off'`。報告在 `out/verify/<Name>.txt`。
-- 固定情境（`control-app.ps1` 的 `$Benchmarks`，`list` 會列出）：`benchmark -Name island-chase` 是 Chase 相機跟著列車沿島東側往海邊下坡，Light+ 全開（陰影、水面與倒影、bloom、SSAO），15:00，1475×900。比較改前改後都用它，報告貼前五大成本與各階段、Land、Ocean 的 CPU／GPU。
+- `pwsh -File scripts/control-app.ps1 benchmark`：預設情境（Train、Graphics: High）；`-AppArgs` 加場景參數，例如 `-AppArgs '--camera','world','--light','off'`。報告在 `out/verify/<Name>.txt`。
+- 固定情境（`control-app.ps1` 的 `$Benchmarks`，`list` 會列出）：`benchmark -Name island-chase` 是 Chase 相機跟著列車沿島東側往海邊下坡，Graphics: High（陰影、bloom、SSAO）加水面與倒影，15:00，1475×900。比較改前改後都用它，報告貼前五大成本與各階段、Land、Ocean 的 CPU／GPU。
 - 比較前後時固定 `--size`，因為成本和像素數成正比。
 
 ## 容易騙過檢查的假象
 
-- F3 的 fps 是「實際畫了幾幀」，不是最快能跑幾幀：列車靜止又沒開 Light+ 時，畫面只有重畫提示時才畫，fps 很低是正常的。要看能力看 `Frame cost` 與 `could run`。
+- F3 的 fps 是「實際畫了幾幀」，不是最快能跑幾幀：列車靜止又Lighting 是 Classic 時，畫面只有重畫提示時才畫，fps 很低是正常的。要看能力看 `Frame cost` 與 `could run`。
 - `Swap / wait` 包含等 vsync 的時間，不算成本；`--benchmark` 關掉 vsync。
 - GPU 時間要 OpenGL 3.3 的 timestamp query；沒有時 GPU 欄顯示 `-`，`Frame cost` 只剩 CPU。GPU 時間晚三幀才回來。Renderer 選 Vulkan 時（步驟 10j 起）也有每個階段與景物的 GPU 時間，由 Vulkan 的 timestamp 量；Lighting 關時只有 Scene、Interface 與島、軌道、列車、水。Vulkan 的 CPU 欄是錄命令的時間，等顯卡與畫面的時間在 Swap / wait（步驟 10k 起），所以 CPU 欄的各段可以和 OpenGL 對照。
 - 景物時間（Land 等）巢狀在階段裡，加總會超過一幀，不要和階段相加。
@@ -31,7 +31,7 @@
 ## 手動檢查
 
 - 進入世界按 F3：左上、右上、左下三塊出現，不擋住快捷欄；再按 F3 消失，左上角按鍵提示回來；F1 隱藏全部。
-- 開 Light+、列車行駛：fps 接近 30 或更高，右上 Shadow maps、Scene、Post effects 有 CPU 與 GPU 數字；關 Light+：Shadow maps、Reflection、Post effects 變 0。
+- Lighting 是 Shader、列車行駛：fps 接近 30 或更高，右上 Shadow maps、Scene、Post effects 有 CPU 與 GPU 數字；Lighting 是 Classic：Shadow maps、Reflection、Post effects 變 0。
 - 拖曳視角時圖表長條變密；全螢幕（F11）後 `Window` 跟著變，成本變大。
 - 在 `Controls` 把 `Performance Screen` 改成別的鍵，新鍵有效、F3 失效。
 - 記錄顯示卡、驅動、視窗大小，以及 `benchmark` 報告中的前五大成本與 `Mem`。
@@ -39,4 +39,4 @@
 - `Mem` 與工作管理員的「記憶體」欄相近（工作集包含共用的 DLL，略大一些）。
 - 遠處列車蓋印在粗陰影上、雲影一幀算一次（[ADR 0030](../../../../../docs/adr/0030-far-train-stamp-and-cloud-map.md)）：Fly、World 的 Shadow maps GPU 應約 0.5 ms（改前約 1.6 ms）。外觀：Fly 遠看行駛中的列車，地上的車影跟著列車走、身後沒有殘影；Chase 開到細陰影外再回來，車影不會留在原處；晴天的雲影與改前一樣緩緩飄過島與海底，沒有方塊狀的邊。
 - 倒影四分之一、材質反射一條光線（[ADR 0031](../../../../../docs/adr/0031-quarter-reflection-one-material-ray.md)）：Reflection 的 GPU 應比改前少約三成、Post effects 少約 15–20%，`island-chase` 一幀約少 8%、Fly 約少 11%。外觀：Chase 在海邊看水裡的島與棧橋倒影，位置正確、只是稍軟，沒有方塊狀的鋸齒或閃爍；平坦島北邊展示台的金、鐵、冰映出旁邊的景物，沒有雜訊或顆粒；F3 記錄 Fly 的平均與 95% 幀時間。
-- 方塊背面剔除（[ADR 0029](../../../../../docs/adr/0029-cull-solid-backs.md)）：`island-chase` 的 Scene、Land GPU 應比改前低約 0.2–0.3 ms。外觀：Top 視角整座島都在（沒有只剩樹葉）、Chase 在海邊看倒影裡的島完整、樹葉的鏤空裡仍看得到後面的葉子、Light+ 關時雪山上沒有新的破洞。
+- 方塊背面剔除（[ADR 0029](../../../../../docs/adr/0029-cull-solid-backs.md)）：`island-chase` 的 Scene、Land GPU 應比改前低約 0.2–0.3 ms。外觀：Top 視角整座島都在（沒有只剩樹葉）、Chase 在海邊看倒影裡的島完整、樹葉的鏤空裡仍看得到後面的葉子、Lighting 是 Classic 時雪山上沒有新的破洞。

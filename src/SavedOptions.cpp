@@ -30,6 +30,8 @@ std::string SavedOptions::save() const
     std::string text = "# RollerCoasters settings, set in Options. name:value\n";
     text += std::string(kRenderer) + ":" +
             (renderer == AppControl::Renderer::Vulkan ? "vulkan" : "opengl") + "\n";
+    for (const std::string &line : graphics.lines())
+        text += line + "\n";
     for (const std::string &line : m_otherLines)
         text += line + "\n";
     return text;
@@ -54,10 +56,16 @@ void SavedOptions::load(const std::string &text)
         if (name == kRenderer && (value == "opengl" || value == "vulkan"))
             renderer =
                 value == "vulkan" ? AppControl::Renderer::Vulkan : AppControl::Renderer::OpenGL;
+        else if (GraphicsSettings::isLine(name))
+        {
+            graphics.readLine(name, value);
+            graphicsSaved = true;
+        }
         else if (name != kRenderer)
             m_otherLines.push_back(line);
         // a renderer this version does not know: the default
     }
+    graphics.detailChanged(); // the preset the details are, or Custom
 }
 
 bool SavedOptions::loadFile(const std::string &path)

@@ -24,7 +24,7 @@
 - 雨絲與玻璃（步驟 9c）：`K` 下雨後鏡頭周圍有淡淡的斜雨絲（水下與俯視沒有）；島上的玻璃窗與溫室是半透明的，看得到後面的東西，海面倒影裡的玻璃與池塘也是半透明的。`water on land:` 那行多 `glass N draws; rain N streaks`。
 - 頭燈與木棧橋（步驟 10a）：軌道懸空的地方站在木棧橋上（柱子、橫樑、燈籠、藤蔓），和 OpenGL 同一段路一樣；夜裡列車前方被頭燈照出一圈光。`--doctor` 多一項 `vulkan trestles`。
 - 會動的景物（步驟 10b）：風車的扇葉在轉、羊豬牛在草地上走、三顆熱氣球上下飄、櫻花林有花瓣落下，和 OpenGL 一樣；`--doctor` 多一項 `vulkan moving scenery`。
-- 特殊材質（步驟 10c）：鋼軌與礦車的金屬反光、金塊、鑽石與水晶的閃光、冰的鏡面，映出天空，和 OpenGL 的 Lighting > Materials 設為 Sky 時一樣；步驟 10d 起照 TrainView 的預設 Screen，有海的圖（Water、Bloom 或 SSAO 開）時另外在畫面上追蹤，軌道映出旁邊的島、海與列車。互動時讀 `data/materials.txt`。`--doctor` 多一項 `vulkan materials`（10d 起也要求追蹤 pass 畫了）。
+- 特殊材質（步驟 10c）：鋼軌與礦車的金屬反光、金塊、鑽石與水晶的閃光、冰的鏡面，映出天空，和 OpenGL 的 Video Settings > Materials 設為 Sky 時一樣；步驟 10d 起照 TrainView 的預設 Screen，有海的圖（Water、Bloom 或 SSAO 開）時另外在畫面上追蹤，軌道映出旁邊的島、海與列車。互動時讀 `data/materials.txt`。`--doctor` 多一項 `vulkan materials`（10d 起也要求追蹤 pass 畫了）。
 - `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。步驟 10f 起 `--renderer vulkan` 也可以配 `--screenshot`／`--benchmark`（之前被拒絕）。
 - 遊戲用 Vulkan 畫（步驟 10f）：Renderer 選 Vulkan 重開後是同一個遊戲視窗：標題畫面、`Play` 選島、載入畫面、選單、快捷欄、五種相機、`Run`、軌道載入與存檔都和 OpenGL 一樣，只是由 Vulkan 畫（F3 的顯卡行寫 `<顯卡> / Vulkan`）。步驟 10g 起也能編輯（控制點、移動把手、點選、新增點、Track > Samples、Fly 的準心與建造，見 [editing.md](editing.md)）。步驟 10h 起也有 Lighting 關時 Fly 的綠色地平線、平坦島上軌道與列車的平面陰影（Shadows 開、不是 Top）、隧道裡每節車變暗的天光，標題與載入畫面是和 OpenGL 一樣的暗泥土方塊（由介面畫，兩邊相同）。還沒有的：F3 的 GPU 時間、材質包。Chase 相機進隧道會壓低、拖曳環繞不穿進方塊，和 OpenGL 一樣。Vulkan 開不起來時改開 OpenGL，標題畫面說明原因（Options > Lighting 也顯示 OpenGL）；畫到一半出錯或世界放不上顯卡就關窗、跳訊息，下次用 OpenGL。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
@@ -68,14 +68,14 @@
 - Vulkan 海床（步驟 8c）：繞島時看得到島周圍的淺灘與礁石，和 OpenGL 開 Water 時從上面看的一樣；跟車鏡頭在水下路段看得到珊瑚、海草、魚群（魚頭朝游的方向、尾巴擺動）、水母；`vulkan sea floor` 與 `vulkan validation` PASS。OpenGL 這邊海床與魚看起來和改之前一樣（海床改吃 `OceanWorld::takePacked` 的資料，魚改成 `seaLife()` 的方塊清單）。
 - Vulkan 水下（步驟 8d）：跟車鏡頭進水後，霧色、光柱的位置與晃動、氣泡與 OpenGL 版同一段路相近；從水下看海面（Snell 視窗、亮的太陽）沒有一塊塊不同的顏色；出入水面時不閃、不當掉；`vulkan validation` PASS。OpenGL 這邊雲、水下光柱、海床焦散的花紋換了一組（雜湊最後的 `fract()` 折回來，見 ADR 0022 步驟 8d），疏密與亮度和以前相近。
 - Vulkan 陸上的水（步驟 8e）：瀑布、小溪、池塘和 OpenGL 開 Water 時看起來相近（瀑布是白綠的流水面、池面映著天空），水後面的海透得過來；開 `Rain` 時海面有雨滴圈，`Wave Equation` 時跟車經過海水的地方有一圈圈水花；`vulkan land water`、`vulkan waves`、`vulkan validation` PASS。OpenGL 這邊畫面不變（攪動網格的計算搬進 `WaterWaves::Stir`）。
-- Vulkan 泛光與 god rays（步驟 9a）：和 OpenGL 開 Lighting > Bloom 時看起來相近（傍晚對著太陽時樹的輪廓透出光束，強光邊緣有一圈霧霧的亮）；夜裡從海面往下看時，海床的發光物在水裡暈開；`vulkan bloom`、`vulkan validation` PASS。OpenGL 畫面不變。
-- Vulkan SSAO 與濕地面（步驟 9b）：和 OpenGL 開 Lighting > SSAO、World > Rain 時看起來相近（角落的陰暗、濕地面的反光與水窪）；SSAO 開開關關、Water 關、下雨停雨時不閃、不當掉；`vulkan ssao`、`vulkan validation` PASS。OpenGL 這邊雨滴圈的位置與時間換了一組（hash），SSAO 往右上挪了半個像素，其餘不變。
+- Vulkan 泛光與 god rays（步驟 9a）：和 OpenGL 開 Video Settings > Bloom 時看起來相近（傍晚對著太陽時樹的輪廓透出光束，強光邊緣有一圈霧霧的亮）；夜裡從海面往下看時，海床的發光物在水裡暈開；`vulkan bloom`、`vulkan validation` PASS。OpenGL 畫面不變。
+- Vulkan SSAO 與濕地面（步驟 9b）：和 OpenGL 開 Video Settings > SSAO、World > Rain 時看起來相近（角落的陰暗、濕地面的反光與水窪）；SSAO 開開關關、Water 關、下雨停雨時不閃、不當掉；`vulkan ssao`、`vulkan validation` PASS。OpenGL 這邊雨滴圈的位置與時間換了一組（hash），SSAO 往右上挪了半個像素，其餘不變。
 - Vulkan 雨絲與玻璃（步驟 9c）：和 OpenGL 開 World > Rain 時的雨絲相近；玻璃窗、倒影裡的玻璃與池塘和 OpenGL 一樣半透明；`vulkan waves`（含雨絲條數）、`vulkan land water`（含玻璃）、`vulkan validation` PASS。OpenGL 的畫面不變。
 - Vulkan 頭燈與木棧橋（步驟 10a）：跟車鏡頭在夜裡（或隧道裡）時前方的光圈和 OpenGL 同一處相近；繞島時木棧橋的位置、高度、藤蔓與燈籠和 OpenGL 一樣，影子落在地上；`vulkan trestles`、`vulkan validation` PASS。OpenGL 畫面不變。
 - Vulkan 會動的景物（步驟 10b）：繞島時看得到風車扇葉轉、動物走動、熱氣球飄、花瓣落下，海面倒影裡也有；`vulkan moving scenery` PASS。OpenGL 這邊風車與動物不再跟著樹葉隨風搖（舊的畫法意外繼承了最後一個植物頂點的擺動），其他畫面不變。
-- Vulkan 特殊材質（步驟 10c）：跟車鏡頭與繞島時，鋼軌、礦車、金塊、冰的反光和 OpenGL（Lighting > Materials 設 Sky）並排看相近；平坦島北邊（Reset Track 後往北看）的展示台八種材質各有自己的高光與反射；`vulkan materials`、`vulkan validation` PASS。OpenGL 這邊只有金、寶石的閃光換了位置（雜湊不用 `sin()`），其他畫面不變。
-- Vulkan 螢幕空間材質反射（步驟 10d）：OpenGL 的 Lighting > Materials 設 Screen（預設），Vulkan 預覽開 Water；跟車鏡頭看鋼軌與展示台，軌道與金屬映出的島、海、列車和 OpenGL 並排看相近，水面上沒有追蹤的痕跡；`vulkan materials` 說「reflections traced on screen」、`vulkan validation` PASS。OpenGL 這邊畫面不變。
-- Vulkan 畫的遊戲（步驟 10f）：Lighting > Renderer 選 Vulkan → Yes：程式重開，標題畫面、選單與快捷欄和 OpenGL 一樣清楚；`Play` 兩座島各進一次（載入畫面進度條前進、建好後和 OpenGL 同一個相機並排看相近），切五種相機、`Run`、Lighting 開關、Water／Bloom／SSAO、時間、`Quit to Title` 再 `Play`、F11 全螢幕、縮放視窗，都不閃退、不黑屏；F3 顯示 `/ Vulkan`；選單切回 OpenGL → Yes 回 OpenGL。
+- Vulkan 特殊材質（步驟 10c）：跟車鏡頭與繞島時，鋼軌、礦車、金塊、冰的反光和 OpenGL（Video Settings > Materials 設 Sky）並排看相近；平坦島北邊（Reset Track 後往北看）的展示台八種材質各有自己的高光與反射；`vulkan materials`、`vulkan validation` PASS。OpenGL 這邊只有金、寶石的閃光換了位置（雜湊不用 `sin()`），其他畫面不變。
+- Vulkan 螢幕空間材質反射（步驟 10d）：OpenGL 的 Video Settings > Materials 設 Screen（預設），Vulkan 預覽開 Water；跟車鏡頭看鋼軌與展示台，軌道與金屬映出的島、海、列車和 OpenGL 並排看相近，水面上沒有追蹤的痕跡；`vulkan materials` 說「reflections traced on screen」、`vulkan validation` PASS。OpenGL 這邊畫面不變。
+- Vulkan 畫的遊戲（步驟 10f）：Video Settings > Renderer 選 Vulkan → Yes：程式重開，標題畫面、選單與快捷欄和 OpenGL 一樣清楚；`Play` 兩座島各進一次（載入畫面進度條前進、建好後和 OpenGL 同一個相機並排看相近），切五種相機、`Run`、Lighting 開關、Water／Bloom／SSAO、時間、`Quit to Title` 再 `Play`、F11 全螢幕、縮放視窗，都不閃退、不黑屏；F3 顯示 `/ Vulkan`；選單切回 OpenGL → Yes 回 OpenGL。
 - Vulkan 不走後製時的水與玻璃（步驟 10e）：Vulkan 預覽關掉 Water、Bloom、SSAO（或 Lighting 設 Basic），看平坦島上的池塘與玻璃；陸上的水和玻璃要畫出來、透得到後面，和 OpenGL 並排看相近，玻璃不會蓋住後面的列車；`vulkan validation` PASS。
 - 多幀在跑（步驟 3）：預覽裡按 `V` 關 vsync、`C` 開 CPU 負載、`G` 按到 8 ms（與 CPU 差不多），`1` 與 `2` 來回切：2 幀時 fps 明顯較高、標題的 fence 等待變小；開著 vsync 時兩者都停在螢幕更新率。`--doctor` 的 `vulkan frames in flight` 一行記錄兩個 fps。
 - 按 `P` 列車開始與停止，提示行跟著變成 `Stop the train`／`Run the train`；`[`、`]` 每次改 0.5，停在 0 與 10。
