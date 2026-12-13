@@ -342,7 +342,8 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
         s.avgShown = total / static_cast<double>(shown.size());
         std::sort(shown.begin(), shown.end());
         const size_t half = shown.size() / 2;
-        s.medianShown = shown.size() % 2 ? shown[half] : (shown[half - 1] + shown[half]) / 2.0;
+        s.medianShown =
+            (shown.size() % 2 != 0) ? shown[half] : (shown[half - 1] + shown[half]) / 2.0;
     }
     return s;
 }
@@ -383,7 +384,7 @@ std::string PerfStats::report(const Summary &s, const std::vector<std::string> &
         std::snprintf(line, sizeof line,
                       "shown: a frame every %.2f ms on average, median %.2f (%.0f fps)%s\n",
                       s.avgShown, s.medianShown, 1000.0 / s.avgShown,
-                      s.medianShown > s.avgCost * 1.25 + 0.5
+                      (s.medianShown > s.avgCost * 1.25 + 0.5)
                           ? ", held back by the screen or the driver (Swap / wait)"
                           : "");
         out += line;
