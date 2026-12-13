@@ -54,6 +54,12 @@
                   with the train drawn on under a scissor. When, and where,
                   is SunLight::TrainStamp's, as for OpenGL.
 
+                  Step 10n (ADR 0030): the clouds' shadow on the ground
+                  worked out once a frame into a 512 x 512 map round the
+                  focus (setBakeCloudShadows, cloudMap.frag), which
+                  sun.frag reads (set 2's binding 3) instead of working it
+                  out at every pixel of every pass.
+
 *************************************************************************/
 #pragma once
 
@@ -142,6 +148,13 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return m_stampTrain && m_farBase.image != VK_NULL_HANDLE;
     }
+    // Step 10n: the clouds' shadow worked out once a frame into a map
+    // (AdvancedLighting::setBakeCloudShadows, which the game turns on; off
+    // by default: sun.frag works it out at each pixel).
+    void setBakeCloudShadows(bool on)
+    {
+        m_bakeClouds = on;
+    }
     // The next frame: the time of day, shadows on or off, the focus and
     // the casters' box (as TrainView fills them for OpenGL), and where the
     // camera is. Works out SunLight::plan().
@@ -193,7 +206,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return m_input;
     }
-    int shadowPasses() const // drawn by the last prepare(): 0, 1 or 2
+    int shadowPasses() const // drawn by the last prepare(): 0 to 3 (the stamp, step 10m)
     {
         return m_passes;
     }
@@ -208,6 +221,10 @@ class VulkanSun : public VulkanRenderer::Overlay
     int stampsDrawn() const // the train stamped on it (step 10m), since start()
     {
         return m_stampsDrawn;
+    }
+    int cloudMapsDrawn() const // the clouds' shadow map (step 10n), since start()
+    {
+        return m_cloudsDrawn;
     }
     bool hasCoarseMap() const // false when the card had no memory left for it
     {
@@ -270,6 +287,9 @@ class VulkanSun : public VulkanRenderer::Overlay
         float horizon[4]; // w: Materials::Reflections, Screen drawn as Sky (step 10d's)
         float materialA[Materials::Count][4];
         float materialB[Materials::Count][4];
+        // Step 10n: the clouds' map: x and z of its corner, 1 / its reach;
+        // w: 1 while it holds this frame's
+        float cloudArea[4];
     };
     // What differs between the passes.
     struct PassInput
@@ -291,6 +311,8 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool makeSets(std::string &error);
     void drawMap(VkCommandBuffer commands, int frame, int cascade);
     void stampTrain(VkCommandBuffer commands, int frame); // step 10m
+    bool makeCloudMap(std::string &error);                // step 10n
+    void bakeClouds(VkCommandBuffer commands);
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -305,6 +327,14 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool m_stampTrain = false;
     SunLight::TrainStamp m_stamp;
     int m_stampsDrawn = 0;
+    // step 10n: the clouds' shadow map, its sampler and the pass that bakes it
+    VulkanResources::Image m_cloud;
+    VkSampler m_cloudSampler = VK_NULL_HANDLE;
+    VkPipelineLayout m_cloudLayout = VK_NULL_HANDLE;
+    VkPipeline m_cloudPipeline = VK_NULL_HANDLE;
+    bool m_bakeClouds = false;
+    float m_cloudArea[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    int m_cloudsDrawn = 0;
     int m_fineSize = 2048;
     int m_farSize = 4096; // 0: no coarse map (the card could not make it)
     VkSampler m_sampler = VK_NULL_HANDLE;

@@ -91,6 +91,7 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     // step 10m (ADR 0030): a far train stamped on the cached coarse map, as
     // renderAdvancedFrame() has AdvancedLighting do
     m_sun.setStampFarTrain(true);
+    m_sun.setBakeCloudShadows(true); // step 10n (ADR 0030), as OpenGL
     why.clear();
     // step 8d: the bubbles rise from the sea floor's vents (as OpenGL's)
     m_seaPiece.setBubbleSources(OceanWorld::bubbleSources());

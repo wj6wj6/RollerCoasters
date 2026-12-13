@@ -42,12 +42,18 @@ layout(set = 2, binding = 0) uniform Sun
                   // and, traced by the sea's post pass (step 10d), what is on screen
     vec4 materialA[10]; // roughness, metallic, F0, clear coat (Materials::Count of them)
     vec4 materialB[10]; // sparkle, iridescence, emissive
+    // Step 10n: the cloud shadows' map (VulkanSun::setBakeCloudShadows): x
+    // and z of its corner, 1 / how far it reaches; .w: 1 while it holds
+    // this frame's
+    vec4 cloudArea;
 } sun;
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
 // blended between the four texels round uv.
 layout(set = 2, binding = 1) uniform sampler2DShadow fineMap;
 layout(set = 2, binding = 2) uniform sampler2DShadow farMap;
+// step 10n: the clouds' shadow, worked out once a frame (cloudMap.frag)
+layout(set = 2, binding = 3) uniform sampler2D cloudMap;
 
 layout(location = 0) in vec3 worldPosition;
 layout(location = 1) in vec3 worldNormal;
@@ -1270,6 +1276,16 @@ float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
     return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
 }
 
+// The cloud shadows from their map where it reaches (AdvancedLighting's
+// cloudShadowAt(), ADR 0030; Vulkan step 10n), else worked out here.
+float cloudShadowAt(vec3 p, float seconds, float overcast)
+{
+    vec2 at = (p.xz - sun.cloudArea.xy) * sun.cloudArea.z;
+    if (sun.cloudArea.w > 0.0 && all(greaterThan(at, vec2(0.001))) && all(lessThan(at, vec2(0.999))))
+        return texture(cloudMap, at).r;
+    return skyCloudShadow(p, sun.sunDirection.xyz, seconds, overcast);
+}
+
 void main()
 {
 #ifndef SUN_OPAQUE
@@ -1348,9 +1364,7 @@ void main()
         shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
     // Clouds drifting over the sun (not worked out where the sun does not
     // reach anyway: it costs five noise lookups a pixel)
-    float cloudShadow =
-        shadow > 0.001 ? skyCloudShadow(worldPosition, sun.sunDirection.xyz, seconds, overcast)
-                       : 1.0;
+    float cloudShadow = shadow > 0.001 ? cloudShadowAt(worldPosition, seconds, overcast) : 1.0;
 
     vec3 lightVec = l;
     shadow *= mix(cloudShadow, 1.0, submerge * 0.5);

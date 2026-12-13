@@ -11,7 +11,9 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "SeaPlan.h"
+#include "shaders/SpirV.h"
 
+#include <cmath>
 #include <cstring>
 
 using namespace VulkanResources;
@@ -20,6 +22,11 @@ namespace
 {
 const int kFineSize = 2048; // as AdvancedLighting's
 const int kFarSize = 4096;
+// The clouds' shadow map (step 10n), as AdvancedLighting's: 512 x 512
+// texels of 4 units, 2048 units across round the focus
+const int kCloudMapSize = 512;
+const float kCloudTexel = 4.0f;
+const VkFormat kCloudFormat = VK_FORMAT_R16_SFLOAT; // GL_R16F
 
 void copy3(const float from[3], float to[4], float w)
 {
@@ -45,7 +52,7 @@ bool VulkanSun::start(VulkanRenderer &renderer, std::string &error)
     }
     m_renderer = &renderer;
     m_device = renderer.device();
-    if (!chooseFormat(error) || !makeMaps(error) || !makeSets(error))
+    if (!chooseFormat(error) || !makeMaps(error) || !makeCloudMap(error) || !makeSets(error))
     {
         stop();
         return false;
@@ -175,13 +182,14 @@ bool VulkanSun::makeMaps(std::string &error)
 //========================================================================
 bool VulkanSun::makeSets(std::string &error)
 {
-    VkDescriptorSetLayoutBinding bindings[3]{};
+    // (step 10n: binding 3, the clouds' shadow map)
+    VkDescriptorSetLayoutBinding bindings[4]{};
     bindings[0].binding = 0;
     bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[0].descriptorCount = 1;
     // (the vertex shaders read the time, to sway the plants)
     bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-    for (uint32_t b = 1; b < 3; ++b)
+    for (uint32_t b = 1; b < 4; ++b)
     {
         bindings[b].binding = b;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -190,7 +198,7 @@ bool VulkanSun::makeSets(std::string &error)
     }
     VkDescriptorSetLayoutCreateInfo layout{};
     layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layout.bindingCount = 3;
+    layout.bindingCount = 4;
     layout.pBindings = bindings;
     VkResult result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_layout);
     if (result != VK_SUCCESS)
@@ -201,7 +209,7 @@ bool VulkanSun::makeSets(std::string &error)
 
     const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * kPasses;
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
-                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * frames}};
+                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * frames}};
     VkDescriptorPoolCreateInfo pool{};
     pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pool.maxSets = frames;
@@ -241,13 +249,14 @@ bool VulkanSun::makeSets(std::string &error)
         }
         std::memset(buffer.mapped, 0, sizeof(SunData));
         VkDescriptorBufferInfo data{buffer.buffer, 0, sizeof(SunData)};
-        VkDescriptorImageInfo maps[2]{};
+        VkDescriptorImageInfo maps[3]{};
         maps[0] = {m_sampler, m_fine.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         // (no coarse map: the fine one stands in, and is never read there)
         maps[1] = {m_sampler, m_farSize > 0 ? m_far.view : m_fine.view,
                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet writes[3]{};
-        for (uint32_t b = 0; b < 3; ++b)
+        maps[2] = {m_cloudSampler, m_cloud.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[4]{};
+        for (uint32_t b = 0; b < 4; ++b)
         {
             writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[b].dstSet = buffer.set;
@@ -258,7 +267,8 @@ bool VulkanSun::makeSets(std::string &error)
         writes[0].pBufferInfo = &data;
         writes[1].pImageInfo = &maps[0];
         writes[2].pImageInfo = &maps[1];
-        vkUpdateDescriptorSets(m_device, 3, writes, 0, nullptr);
+        writes[3].pImageInfo = &maps[2];
+        vkUpdateDescriptorSets(m_device, 4, writes, 0, nullptr);
     }
     return true;
 }
@@ -312,8 +322,16 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
 {
     m_passes = 0;
     m_shadowDraws = 0;
+    m_cloudArea[3] = 0.0f;
     if (!on())
         return false;
+    // step 10n: the clouds' shadow, once for every pass (shadows on or off:
+    // the clouds shade the sun either way)
+    if (m_bakeClouds && m_cloudPipeline != VK_NULL_HANDLE)
+    {
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
+        bakeClouds(commands);
+    }
 
     // The fine map every frame; the coarse one when SunLight says it moved
     // (the camera drifted far, the sun turned, the scenery changed).
@@ -373,6 +391,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
         m_input.materials->uniforms(&data.materialA[0][0], &data.materialB[0][0]);
     std::memcpy(data.fine, fine, sizeof(fine));
     std::memcpy(data.coarse, coarse, sizeof(coarse));
+    std::memcpy(data.cloudArea, m_cloudArea, sizeof(m_cloudArea));
     const float crystal[3] = {0.12f, 0.55f, 0.75f}; // as AdvancedLighting::begin
     // then each pass's own. blockLight.w: the picture's height, for the
     // main pass, which draws into the window: sun.frag turns gl_FragCoord,
@@ -482,12 +501,8 @@ void VulkanSun::drawMap(VkCommandBuffer commands, int frame, int cascade)
 void VulkanSun::stampTrain(VkCommandBuffer commands, int frame)
 {
     const uint32_t size = static_cast<uint32_t>(m_farSize);
-    // Write after read: earlier frames' scenes may still read it. Kept as
-    // it is (not UNDEFINED): only a rectangle may be copied.
-    imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
-                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                 VK_IMAGE_ASPECT_DEPTH_BIT);
+    // What to copy back (all of it after it was drawn again, else where the
+    // train was), and where to draw the train now; each may be nothing.
     VkImageCopy region{};
     region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
     region.dstSubresource = region.srcSubresource;
@@ -502,20 +517,48 @@ void VulkanSun::stampTrain(VkCommandBuffer commands, int frame)
                          static_cast<uint32_t>(old[3] - old[1]), 1};
         copy = true;
     }
+    const int *r = m_stamp.trainRect;
+    const bool drawTrain = m_plan.farTrain && r[2] > r[0] && r[3] > r[1];
+    if (!copy && !drawTrain)
+    {
+        m_stamp.drawn(m_plan.farTrain); // (both rectangles off the map: nothing to do)
+        return;
+    }
+
+    // Only the changes of use the work needs: copied then read, drawn on
+    // then read, or both. Write after read first: earlier frames' scenes
+    // may still read it. Kept as it is (not UNDEFINED): only a rectangle
+    // may be copied, or the train drawn over it.
+    const VkPipelineStageFlags2 depthTests =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    const VkAccessFlags2 depthUse = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     if (copy)
+    {
+        imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                     0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                     VK_IMAGE_ASPECT_DEPTH_BIT);
         vkCmdCopyImage(commands, m_farBase.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_far.image,
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
-                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                 VK_IMAGE_ASPECT_DEPTH_BIT);
+        if (drawTrain)
+            imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                         VK_ACCESS_2_TRANSFER_WRITE_BIT, depthTests, depthUse,
+                         VK_IMAGE_ASPECT_DEPTH_BIT);
+        else
+            imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                         VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    }
+    else
+        imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, depthTests, depthUse,
+                     VK_IMAGE_ASPECT_DEPTH_BIT);
 
-    const int *r = m_stamp.trainRect;
-    if (m_plan.farTrain && r[2] > r[0] && r[3] > r[1])
+    if (drawTrain)
     {
         // the depth there kept (LOAD): the train drawn over the copy
         VkRenderingAttachmentInfo depth{};
@@ -546,16 +589,144 @@ void VulkanSun::stampTrain(VkCommandBuffer commands, int frame)
             if (caster)
                 m_shadowDraws += caster->recordShadow(commands, frame, pass);
         vkCmdEndRendering(commands);
+        imageBarrier(commands, m_far.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, depthTests,
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                     VK_IMAGE_ASPECT_DEPTH_BIT);
     }
-    imageBarrier(
-        commands, m_far.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
     m_stamp.drawn(m_plan.farTrain);
     ++m_stampsDrawn;
     ++m_passes;
+}
+
+//************************************************************************
+//
+// * Step 10n: the clouds' shadow map (ADR 0030)
+//========================================================================
+// The image (cleared to 1: no cloud, until the first bake), its sampler
+// (blended, clamped), and the pass that bakes it: cloudMap.frag over one
+// triangle, its numbers in push constants.
+bool VulkanSun::makeCloudMap(std::string &error)
+{
+    const uint32_t size = static_cast<uint32_t>(kCloudMapSize);
+    if (!makeImage(*m_renderer, kCloudFormat, size, size, 1,
+                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                       VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                   VK_IMAGE_ASPECT_COLOR_BIT, m_cloud, error))
+        return false;
+    const bool cleared = m_renderer->runNow(
+        [&](VkCommandBuffer commands) {
+            imageBarrier(commands, m_cloud.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
+                         VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            const VkClearColorValue clear{{1.0f, 1.0f, 1.0f, 1.0f}};
+            const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            vkCmdClearColorImage(commands, m_cloud.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 &clear, 1, &range);
+            imageBarrier(commands, m_cloud.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                         VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        },
+        error);
+    if (!cleared)
+        return false;
+
+    VkSamplerCreateInfo sampler{};
+    sampler.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR; // GL_LINEAR, as OpenGL's
+    sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sampler.addressModeU = sampler.addressModeV = sampler.addressModeW =
+        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler.maxLod = 0.0f;
+    VkResult result = vkCreateSampler(m_device, &sampler, nullptr, &m_cloudSampler);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreateSampler", result);
+        return false;
+    }
+
+    VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8 * sizeof(float)};
+    VkPipelineLayoutCreateInfo layout{};
+    layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layout.pushConstantRangeCount = 1;
+    layout.pPushConstantRanges = &push;
+    result = vkCreatePipelineLayout(m_device, &layout, nullptr, &m_cloudLayout);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkCreatePipelineLayout", result);
+        return false;
+    }
+    PipelineSetup setup;
+    setup.vertexCode = SpirV::cloudMapVert;
+    setup.vertexBytes = sizeof(SpirV::cloudMapVert);
+    setup.fragmentCode = SpirV::cloudMapFrag;
+    setup.fragmentBytes = sizeof(SpirV::cloudMapFrag);
+    setup.layout = m_cloudLayout;
+    setup.colorFormat = kCloudFormat;
+    setup.depthTest = false;
+    setup.depthWrite = false;
+    return VulkanResources::makePipeline(m_device, setup, m_cloudPipeline, error);
+}
+
+// As AdvancedLighting::bakeCloudShadows: round the focus (or the shadow
+// casters' middle), its corner on the texel grid, so a texel stays on the
+// same ground as the camera moves.
+void VulkanSun::bakeClouds(VkCommandBuffer commands)
+{
+    float middle[3];
+    for (int i = 0; i < 3; ++i)
+        middle[i] = m_input.hasFocus ? m_input.focus[i]
+                                     : 0.5f * (m_input.casterMin[i] + m_input.casterMax[i]);
+    const float reach = kCloudTexel * static_cast<float>(kCloudMapSize);
+    const float x0 = std::floor((middle[0] - reach * 0.5f) / kCloudTexel) * kCloudTexel;
+    const float z0 = std::floor((middle[2] - reach * 0.5f) / kCloudTexel) * kCloudTexel;
+    const uint32_t size = static_cast<uint32_t>(kCloudMapSize);
+
+    // Write after read (earlier frames' passes); all of it written, so
+    // from UNDEFINED.
+    imageBarrier(commands, m_cloud.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = m_cloud.view;
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea = {{0, 0}, {size, size}};
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &colour;
+    vkCmdBeginRendering(commands, &rendering);
+    const VkViewport viewport{0.0f, 0.0f, static_cast<float>(size), static_cast<float>(size),
+                              0.0f, 1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, {size, size}};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_cloudPipeline);
+    const SkyState &sky = m_plan.sky;
+    const float numbers[8] = {
+        x0,          z0, kCloudTexel, m_input.time, sky.sunDir[0], sky.sunDir[1], sky.sunDir[2],
+        sky.overcast};
+    vkCmdPushConstants(commands, m_cloudLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(numbers),
+                       numbers);
+    vkCmdDraw(commands, 3, 1, 0, 0);
+    vkCmdEndRendering(commands);
+    imageBarrier(commands, m_cloud.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    m_cloudArea[0] = x0;
+    m_cloudArea[1] = z0;
+    m_cloudArea[2] = 1.0f / reach;
+    m_cloudArea[3] = 1.0f;
+    ++m_cloudsDrawn;
 }
 
 void VulkanSun::stop()
@@ -578,6 +749,16 @@ void VulkanSun::stop()
     destroyImage(m_device, m_far);
     destroyImage(m_device, m_farBase);
     destroyImage(m_device, m_fine);
+    destroyImage(m_device, m_cloud);
+    destroyPipeline(m_device, m_cloudPipeline);
+    if (m_cloudLayout != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(m_device, m_cloudLayout, nullptr);
+    if (m_cloudSampler != VK_NULL_HANDLE)
+        vkDestroySampler(m_device, m_cloudSampler, nullptr);
+    m_cloudLayout = VK_NULL_HANDLE;
+    m_cloudSampler = VK_NULL_HANDLE;
+    m_cloudArea[3] = 0.0f;
+    m_cloudsDrawn = 0;
     m_pool = VK_NULL_HANDLE;
     m_layout = VK_NULL_HANDLE;
     m_sampler = VK_NULL_HANDLE;
