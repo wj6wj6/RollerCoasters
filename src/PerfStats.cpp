@@ -289,6 +289,8 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
 {
     Summary s;
     std::vector<double> costs;
+    std::vector<double> shown;
+    double lastStart = -1.0;
     for (const Frame *f : frames())
     {
         const double age = now - f->start;
@@ -297,6 +299,9 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
         if (age > seconds)
             continue;
         ++s.frames;
+        if (lastStart >= 0.0)
+            shown.push_back((f->start - lastStart) * 1000.0);
+        lastStart = f->start;
         for (int i = 0; i < kStages; ++i)
             s.cpu[static_cast<size_t>(i)] += f->cpu[static_cast<size_t>(i)];
         s.avgCpu += f->cpuWork;
@@ -329,6 +334,16 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
     s.avgCost = sum / static_cast<double>(costs.size());
     const size_t p95 = (costs.size() * 95 + 99) / 100;
     s.p95Cost = costs[std::min(costs.size() - 1, p95 > 0 ? p95 - 1 : 0)];
+    if (!shown.empty())
+    {
+        double total = 0.0;
+        for (double t : shown)
+            total += t;
+        s.avgShown = total / static_cast<double>(shown.size());
+        std::sort(shown.begin(), shown.end());
+        const size_t half = shown.size() / 2;
+        s.medianShown = shown.size() % 2 ? shown[half] : (shown[half - 1] + shown[half]) / 2.0;
+    }
     return s;
 }
 
@@ -360,6 +375,19 @@ std::string PerfStats::report(const Summary &s, const std::vector<std::string> &
     std::snprintf(line, sizeof line, "processor %.2f ms, graphics card %.2f ms a frame\n", s.avgCpu,
                   s.avgGpu);
     out += line;
+    // what was really shown, waits included: when it is clearly slower
+    // than the cost, the screen or the driver held the frames back, and
+    // the wait is in Swap / wait
+    if (s.avgShown > 0.0)
+    {
+        std::snprintf(line, sizeof line,
+                      "shown: a frame every %.2f ms on average, median %.2f (%.0f fps)%s\n",
+                      s.avgShown, s.medianShown, 1000.0 / s.avgShown,
+                      s.medianShown > s.avgCost * 1.25 + 0.5
+                          ? ", held back by the screen or the driver (Swap / wait)"
+                          : "");
+        out += line;
+    }
     out += "\nstage                 cpu ms   gpu ms\n";
     for (int i = 0; i < kStages; ++i)
     {

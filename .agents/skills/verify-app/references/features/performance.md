@@ -22,7 +22,7 @@
 ## 容易騙過檢查的假象
 
 - F3 的 fps 是「實際畫了幾幀」，不是最快能跑幾幀：列車靜止又沒開 Light+ 時，畫面只有重畫提示時才畫，fps 很低是正常的。要看能力看 `Frame cost` 與 `could run`。
-- `Swap / wait` 包含等 vsync 的時間，不算成本；`--benchmark` 關掉 vsync。
+- `Swap / wait` 包含等 vsync 的時間，不算成本；`--benchmark` 關掉 vsync。驅動的幀率上限也算在這裡：筆電的 Radeon 860M 開著 Radeon Chill（AMD Software 的 60 fps 上限）時，Vulkan 跑幾秒後每幀在 present 睡到 16.67 ms，Swap / wait 就比 `Frame cost` 長。`--benchmark` 報告的 `shown:` 一行是實際的幀間隔，被卡住時寫「held back by the screen or the driver」；比較顯示卡時先關掉 Radeon Chill，或只看成本。
 - GPU 時間要 OpenGL 3.3 的 timestamp query；沒有時 GPU 欄顯示 `-`，`Frame cost` 只剩 CPU。GPU 時間晚三幀才回來。Renderer 選 Vulkan 時（步驟 10j 起）也有每個階段與景物的 GPU 時間，由 Vulkan 的 timestamp 量；Lighting 關時只有 Scene、Interface 與島、軌道、列車、水。Vulkan 的 CPU 欄是錄命令的時間，等顯卡與畫面的時間在 Swap / wait（步驟 10k 起），所以 CPU 欄的各段可以和 OpenGL 對照。
 - 景物時間（Land 等）巢狀在階段裡，加總會超過一幀，不要和階段相加。
 - Debug 組態的 CPU 時間比 Release 慢很多倍，量效能用 Release。

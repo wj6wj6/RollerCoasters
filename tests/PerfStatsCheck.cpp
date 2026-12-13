@@ -3,9 +3,10 @@
 // counts once, Update timed between frames goes to the next frame, the graphics card's
 // timestamps are matched to the stamps in the order they were made (and a wrong count or a
 // frame too old is ignored), the summary's frames a second, averages, minimum, maximum and 95th
-// percentile, nothing is recorded while switched off, PerfScope reports to the active
-// PerfStats, the --benchmark report names the biggest cost, and the F3 screen lays out inside
-// the window at the smallest GUI size.
+// percentile, how often frames were shown (start to start), nothing is recorded while
+// switched off, PerfScope reports to the active PerfStats, the --benchmark report names the
+// biggest cost and says when frames were held back (a driver frame limit), and the F3 screen
+// lays out inside the window at the smallest GUI size.
 #include "PerfOverlay.h"
 #include "PerfStats.h"
 #include "Ui/Gui.h"
@@ -173,6 +174,8 @@ int main()
                same(s.p95Cost, 30.0),
            "average, minimum, maximum and 95th percentile");
     expect(same(s.cpu[static_cast<size_t>(S::Scene)], 20.0), "a stage's average a frame");
+    expect(same(s.avgShown, 250.0) && same(s.medianShown, 250.0),
+           "shown: from one frame's start to the next's");
     s = perf.summary(101.2, 0.8); // the frames are 1.2, 0.95 and 0.7 s old
     expect(s.frames == 1 && same(s.fps, 2.0), "only the frames inside the time asked for");
 
@@ -221,6 +224,19 @@ int main()
                text.find("graphics card") != std::string::npos,
            "the report names the biggest cost and where it is");
     expect(text.find("could run at 125 fps") != std::string::npos, "8 ms is 125 fps");
+    expect(text.find("shown:") == std::string::npos, "no shown line without two frames");
+    // Held at 60 fps by a frame limit (the Radeon 860M's Radeon Chill):
+    // the cost stays 8 ms, the frames come every 16.67, the report says so.
+    r.avgShown = 1000.0 / 60.0;
+    r.medianShown = 1000.0 / 60.0;
+    const std::string held = PerfStats::report(r, {});
+    expect(
+        held.find("shown: a frame every 16.67 ms on average, median 16.67 (60 fps), held back") !=
+            std::string::npos,
+        "the report says when frames are held back");
+    r.avgShown = r.medianShown = 8.2;
+    expect(PerfStats::report(r, {}).find("held back") == std::string::npos,
+           "frames as fast as their cost are not held back");
 
     // The F3 screen at the smallest GUI (320 x 240 units) stays inside the window.
     perf.setEnabled(true);

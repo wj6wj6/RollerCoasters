@@ -102,6 +102,12 @@ class PerfStats
         std::array<double, kStages> cpu{};                                 // ms per frame
         std::array<double, kStages> gpu{};                                 // ms per frame
         int gpuFrames = 0; // frames whose graphics card times came back
+        // From one frame's start to the next's: how often a frame was really
+        // shown (ms), with every wait in it. Longer than the cost when
+        // something else holds the frames back: vsync, or a frame limit
+        // in the driver (the Radeon 860M's Radeon Chill held Vulkan at
+        // 60 fps); the frame then waits in Swap / wait.
+        double avgShown = 0.0, medianShown = 0.0;
     };
 
     // Off: begin() and end() do nothing, and no frame is recorded.
