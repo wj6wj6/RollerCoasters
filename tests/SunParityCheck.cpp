@@ -19,12 +19,15 @@
 // map drawn again only when the sun turns or the scenery changes) and that sun.frag carries
 // SkyHorizon.h's, Headlight.h's, MaterialOptics.h's and MaterialLighting.h's GLSL as they are
 // (it runs from the repository root to read it).
+// Phase 3a of Video Settings (ADR 0032): both draw the 9:00 shot again at Shadows Low (one
+// 1024 map) and Ultra (two 4096 maps), the maps made again at those sizes while running
+// (AdvancedLighting / VulkanSun::setShadowSizes); the two must match, and differ from High's.
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
 // --require (tests/linux passes it); --require-validation also fails it without the layer.
 // --save <prefix> writes <prefix>-opengl-<n>.ppm, -vulkan-<n>.ppm, -noshadow.ppm, -nolamp.ppm
-// and -nomaterials.ppm.
+// -nomaterials.ppm, and -opengl-Low.ppm, -vulkan-Ultra.ppm and so on.
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
 #include "CardMaker.h"
@@ -34,7 +37,9 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "RenderPlan.h"
 #include "SeaGlsl.h"
+#include "GraphicsSettings.h"
 #include "Headlight.h"
 #include "MaterialLighting.h"
 #include "MaterialOptics.h"
@@ -79,7 +84,11 @@ const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const int kShots = 4;
 const float kHours[kShots] = {15.0f, 9.0f, 17.0f, 12.0f};
 const int kViews[kShots] = {1, 0, 0, 2}; // camera(): the display, the ride, the see-through
-const int kLampShot = 2;     // the last hour with the ride: drawn again without the lamp
+const int kLampShot = 2; // the last hour with the ride: drawn again without the lamp
+// Phase 3a (ADR 0032): the morning's shot again at two Shadows levels
+const int kLevels = 2;
+const int kLevelOf[kLevels] = {GraphicsSettings::ShadowsLow, GraphicsSettings::ShadowsUltra};
+const int kLevelShot = 1;
 const float kSeconds = 3.0f; // the plants' sway and the riders' animation
 int failures = 0;
 
@@ -229,8 +238,9 @@ std::vector<unsigned char> readBack()
 // OpenGL: TrainView's Lighting on, at each hour.
 
 bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
-                std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
-                std::string &error)
+                std::vector<unsigned char> (&shots)[kShots],
+                std::vector<unsigned char> (&levels)[kLevels], int (&levelSizes)[kLevels][2],
+                std::string &renderer, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -292,8 +302,7 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
         }
         // the clouds' shadow from its map, as the game draws it (step 10n)
         lighting.setBakeCloudShadows(true);
-        for (int shot = 0; shot < kShots && ok; ++shot)
-        {
+        const auto drawShot = [&](int shot, std::vector<unsigned char> &into) {
             const Camera cam = camera(track, kViews[shot]);
             const LightingFrame frame = lightingFrame(track, cam, kHours[shot], true);
             lighting.prepare(frame);
@@ -340,8 +349,20 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             arena.drawSeeThrough(seeThrough, 0);
             lighting.setTranslucent(false);
             lighting.end();
-            shots[shot] = readBack();
+            into = readBack();
+        };
+        for (int shot = 0; shot < kShots && ok; ++shot)
+            drawShot(shot, shots[shot]);
+        // phase 3a: the 9:00 shot at Shadows Low and Ultra, then High again
+        for (int level = 0; level < kLevels && ok; ++level)
+        {
+            const RenderPlan::Shadows sizes = RenderPlan::shadows(kLevelOf[level]);
+            lighting.setShadowSizes(sizes.fineSize, sizes.farSize);
+            levelSizes[level][0] = lighting.fineShadowSize();
+            levelSizes[level][1] = lighting.farShadowSize();
+            drawShot(kLevelShot, levels[level]);
         }
+        lighting.setShadowSizes(2048, 4096);
         glError = glGetError();
         rails.releaseResources();
         arena.release();
@@ -380,6 +401,10 @@ struct VulkanRun
     // shot's pixels that change when the clouds are worked out per pixel
     // instead, by more than 2 and at all
     int cloudMaps = 0, cloudDiffer = -1, cloudTouched = -1;
+    // phase 3a: the maps' sizes at each Shadows level tried, and how many
+    // times they were made again for it (the last: back to High, twice)
+    int levelSizes[kLevels][2] = {};
+    int levelRemade[kLevels + 1] = {};
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -413,7 +438,8 @@ bool capture(VulkanRenderer &renderer, const float sky[4],
 // read back, the display once more without the materials, the last hour once
 // more without the headlight and the morning once more without shadows.
 bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
-                std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &noShadow,
+                std::vector<unsigned char> (&shots)[kShots],
+                std::vector<unsigned char> (&levels)[kLevels], std::vector<unsigned char> &noShadow,
                 std::vector<unsigned char> &noLamp, std::vector<unsigned char> &noMaterials,
                 std::vector<unsigned char> &noSeeThrough, VulkanRun &run, std::string &error)
 {
@@ -517,6 +543,33 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                     run.cloudDiffer = differing(shots[1], exact, 2, most);
                     run.cloudTouched = differing(shots[1], exact, 0, most);
                 }
+            }
+
+            // Phase 3a: the 9:00 shot at Shadows Low and Ultra, the maps
+            // made again at their sizes, then High again
+            for (int level = 0; level < kLevels && ok; ++level)
+            {
+                const RenderPlan::Shadows sizes = RenderPlan::shadows(kLevelOf[level]);
+                const int made = sun.mapsMade();
+                sun.setShadowSizes(sizes.fineSize, sizes.farSize);
+                run.levelRemade[level] = sun.mapsMade() - made;
+                run.levelSizes[level][0] = sun.fineSize();
+                run.levelSizes[level][1] = sun.farSize();
+                const Camera cam = camera(track, kViews[kLevelShot]);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sun.set(lightingFrame(track, cam, kHours[kLevelShot], true), cam.eye);
+                float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                SunLight::skyColor(kHours[kLevelShot], sky);
+                ok = capture(renderer, sky, {&sun, &terrain, &ride, &terrain.seeThrough()},
+                             levels[level], error);
+            }
+            if (ok)
+            {
+                const int made = sun.mapsMade();
+                sun.setShadowSizes(2048, 4096);
+                sun.setShadowSizes(2048, 4096); // (the same again: nothing made)
+                run.levelRemade[kLevels] = sun.mapsMade() - made;
             }
 
             // Step 10m: the far train stamped on the coarse map. The 9:00
@@ -942,16 +995,18 @@ int main(int argc, char **argv)
     chunks.push_back(tank());
 
     std::vector<unsigned char> opengl[kShots], vk[kShots], noShadow, noLamp, noMaterials,
-        noSeeThrough;
+        noSeeThrough, glLevels[kLevels], vkLevels[kLevels];
+    int glLevelSizes[kLevels][2] = {};
     std::string error;
     std::string glRenderer;
-    const bool glDrew = drawOpenGL(track, chunks, opengl, glRenderer, error);
+    const bool glDrew =
+        drawOpenGL(track, chunks, opengl, glLevels, glLevelSizes, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
-    const bool vkDrew =
-        drawVulkan(track, chunks, vk, noShadow, noLamp, noMaterials, noSeeThrough, run, error);
+    const bool vkDrew = drawVulkan(track, chunks, vk, vkLevels, noShadow, noLamp, noMaterials,
+                                   noSeeThrough, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -1006,6 +1061,52 @@ int main(int argc, char **argv)
                       kHours[shot]);
         expect(different * 100 <= total * percent, what);
     }
+    // phase 3a: Shadows Low and Ultra, the same in both, and not High's picture
+    for (int level = 0; level < kLevels; ++level)
+    {
+        const char *name = GraphicsSettings::shadowName(kLevelOf[level]);
+        if (!save.empty() && !glLevels[level].empty())
+            savePpm(save + "-opengl-" + name + ".ppm", glLevels[level]);
+        if (!save.empty() && !vkLevels[level].empty())
+            savePpm(save + "-vulkan-" + name + ".ppm", vkLevels[level]);
+        const RenderPlan::Shadows sizes = RenderPlan::shadows(kLevelOf[level]);
+        char what[128];
+        if (glDrew)
+        {
+            std::snprintf(what, sizeof(what), "Shadows %s: OpenGL made the maps %dx%d and %dx%d",
+                          name, glLevelSizes[level][0], glLevelSizes[level][0],
+                          glLevelSizes[level][1], glLevelSizes[level][1]);
+            expect(glLevelSizes[level][0] == sizes.fineSize &&
+                       glLevelSizes[level][1] == sizes.farSize,
+                   what);
+        }
+        if (vkDrew)
+        {
+            std::snprintf(what, sizeof(what),
+                          "Shadows %s: Vulkan made the maps %dx%d and %dx%d (once)", name,
+                          run.levelSizes[level][0], run.levelSizes[level][0],
+                          run.levelSizes[level][1], run.levelSizes[level][1]);
+            expect(run.levelSizes[level][0] == sizes.fineSize &&
+                       run.levelSizes[level][1] == sizes.farSize && run.levelRemade[level] == 1,
+                   what);
+        }
+        if (!glDrew || !vkDrew)
+            continue;
+        int most = 0;
+        const int different = differing(glLevels[level], vkLevels[level], 2, most);
+        const int fromHigh = differing(vk[kLevelShot], vkLevels[level], 2, most);
+        std::printf("Shadows %s at %.0f:00: OpenGL vs Vulkan %d pixels differ by more than 2; "
+                    "%d differ from High's\n",
+                    name, kHours[kLevelShot], different, fromHigh);
+        std::snprintf(what, sizeof(what), "Shadows %s: OpenGL and Vulkan drew the same shadows",
+                      name);
+        expect(different * 100 <= total * percent, what);
+        std::snprintf(what, sizeof(what), "Shadows %s: not High's picture (the maps' sizes show)",
+                      name);
+        expect(fromHigh > 0, what);
+    }
+    if (vkDrew)
+        expect(run.levelRemade[kLevels] == 1, "back to High: made again once, not for the same");
     if (!save.empty() && !noShadow.empty())
         savePpm(save + "-noshadow.ppm", noShadow);
     if (!save.empty() && !noLamp.empty())
