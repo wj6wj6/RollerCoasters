@@ -175,6 +175,41 @@ struct Plan
 void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState &farState,
           Plan &plan, bool trainApart = false);
 
+// The texels of a size x size shadow map (matrix: Cascade::matrix) a sphere
+// can cast its shadow on, with 2 texels to spare round them: x0, y0, x1, y1.
+// Rows as the matrix's texture coordinates count them (the same image rows
+// in OpenGL and in Vulkan, whose maps are drawn without being turned over).
+void sphereRect(const float matrix[16], int size, const float centre[3], float radius, int rect[4]);
+
+// Stamping the train on the coarse map (ADR 0030; Vulkan since step 10m):
+// the map without the train is cached (plan() with trainApart), and the
+// map the shaders read is a copy of it with the train drawn on. When it is
+// due, and what to copy back and where to draw: the rules both renderers
+// follow, without either. Rectangles as sphereRect() gives them.
+struct TrainStamp
+{
+    // What the copy the shaders read holds, kept between frames: the train
+    // (its key, LightingFrame::trainKey), and round where.
+    bool hasTrain = false;
+    uint64_t key = 0;
+    int rect[4] = {0, 0, 0, 0};
+    // This frame's, from update(): due (the cached map drawn again, or the
+    // train moved in the map or left it), the whole map copied (it was
+    // drawn again: else only `rect`, the old train, is copied back), and
+    // the train's key and rectangle now.
+    bool needed = false;
+    bool whole = false;
+    uint64_t trainKey = 0;
+    int trainRect[4] = {0, 0, 0, 0};
+
+    // After plan(..., trainApart = true) for this frame, with the coarse
+    // map's size in texels.
+    void update(const Plan &plan, const LightingFrame &frame, int farSize);
+    // After the stamp is drawn: the copy holds this frame's train (farTrain:
+    // the plan's), or none.
+    void drawn(bool farTrain);
+};
+
 // The fog's density for this frame (Plan::fogDensity): none in the top
 // view or under water. AdvancedLighting::begin() asks again, as the frame
 // it is given may differ from prepare()'s (PostEffects without its

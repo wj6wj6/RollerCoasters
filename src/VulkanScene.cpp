@@ -18,8 +18,22 @@
 
 namespace
 {
+// Step 10i: the island's pictures (and the trestles'), by LandTextures'
+// numbers, as LandWorld::draw() uploads them: the texture pack's where it
+// has one (LandWorld::setTexturePack).
+std::vector<VulkanTerrain::Picture> islandPictures(const LandWorld &world)
+{
+    std::vector<VulkanTerrain::Picture> pictures(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+    {
+        pictures[static_cast<size_t>(t)].pixels = world.pictureOf(t);
+        pictures[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
+    }
+    return pictures;
+}
+
 // Step 10b: the moving things' pictures, by LandWorld::movingPicture's
-// numbers (the built-in ones: no texture pack yet).
+// numbers (step 10i: the texture pack's too, as for the island).
 std::vector<VulkanTerrain::Picture> movingPictures(const LandWorld &world)
 {
     std::vector<VulkanTerrain::Picture> pictures;
@@ -34,18 +48,50 @@ std::vector<VulkanTerrain::Picture> movingPictures(const LandWorld &world)
     }
     return pictures;
 }
+
+// The sea floor's (OceanWorld::pictures: the pack's too).
+std::vector<VulkanTerrain::Picture> seaFloorPictures(const OceanWorld &ocean)
+{
+    std::vector<VulkanTerrain::Picture> pictures;
+    for (OceanWorld::Picture &picture : ocean.pictures())
+        pictures.push_back({std::move(picture.pixels), picture.repeat});
+    return pictures;
+}
+
+// The track's (trackPictures: the pack's planks and iron).
+VulkanRide::TrackPictures trackPicturesOf(const TexturePack::Pack *pack)
+{
+    VulkanRide::TrackPictures track;
+    trackPictures(pack, track.wood, track.iron);
+    return track;
+}
 } // namespace
 
 bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::string &error)
 {
     m_renderer = &renderer;
     m_setup = setup;
+    for (VulkanRenderer::Mark *mark : {&m_sceneBegin, &m_sceneEnd, &m_shadowsBegin, &m_shadowsEnd})
+        mark->setRenderer(&renderer);
+    // step 10j: F3 lists the sea floor as the ocean, the trestles as the
+    // supports (OpenGL's drawUnderwater, drawSupports)
+    m_seaFloor.setPart(PerfStage::Ocean);
+    m_trestles.setPart(PerfStage::Supports);
+    // step 10i: the texture pack's pictures (none: the built-in ones), as
+    // TrainView::setTexturePack() gives them to OpenGL's worlds
+    m_pack = setup.pack;
+    m_world.setTexturePack(m_pack);
+    m_ocean.setTexturePack(m_pack);
     // The sun goes first: the terrain and the ride make pipelines with its
     // set and its maps' format. Without it they keep the fixed lights. The
     // sea after it, as it is lit by it (and without it there is none).
     std::string why;
     if ((setup.island || setup.ride) && !m_sun.start(renderer, why))
         m_sunStatus = "No sun: " + why;
+    // step 10m (ADR 0030): a far train stamped on the cached coarse map, as
+    // renderAdvancedFrame() has AdvancedLighting do
+    m_sun.setStampFarTrain(true);
+    m_sun.setBakeCloudShadows(true); // step 10n (ADR 0030), as OpenGL
     why.clear();
     // step 8d: the bubbles rise from the sea floor's vents (as OpenGL's)
     m_seaPiece.setBubbleSources(OceanWorld::bubbleSources());
@@ -54,9 +100,20 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     VulkanSun *sun = m_sun.started() ? &m_sun : nullptr;
     // (the flat island has no trestles and nothing that moves)
     const bool scenery = setup.island && !setup.flat;
-    if ((!setup.island || m_terrain.start(renderer, error, sun)) &&
-        (!setup.ride || m_ride.start(renderer, error, sun)) &&
-        (!scenery || !setup.ride || m_trestles.start(renderer, error, sun)) &&
+    // step 10h: the island (and what moves on it, as LandWorld::draw()
+    // draws them together) is the floor the planar shadows fall on; the
+    // trestles are objects, as drawStuff() draws them
+    m_terrain.setFloor(true);
+    m_movers.setFloor(true);
+    m_seaFloor.setUnderFloor(); // (ADR 0032: with Lighting off, under the island)
+    // step 10l (ADR 0029): the island's and the sea floor's solid blocks
+    // drawn without their backs, as LandWorld::draw() and OceanWorld::draw()
+    m_terrain.setCullSolidBacks(true);
+    m_seaFloor.setCullSolidBacks(true);
+    if ((!setup.island || m_terrain.start(renderer, error, sun, islandPictures(m_world))) &&
+        (!setup.ride || m_ride.start(renderer, error, sun, trackPicturesOf(m_pack.get()))) &&
+        (!scenery || !setup.ride ||
+         m_trestles.start(renderer, error, sun, islandPictures(m_world))) &&
         (!scenery || m_movers.start(renderer, error, sun, movingPictures(m_world))))
         return true;
     stop(); // what did start, let go of again
@@ -73,7 +130,34 @@ void VulkanScene::stop()
     m_movers.stop();
     m_terrain.stop();
     m_sun.stop(); // after the ones that draw into its maps
+    for (VulkanRenderer::Mark *mark : {&m_sceneBegin, &m_sceneEnd, &m_shadowsBegin, &m_shadowsEnd})
+        mark->setRenderer(nullptr);
     m_renderer = nullptr;
+}
+
+//************************************************************************
+//
+// * Step 10i: a texture pack chosen while playing (nullptr: the built-in
+//   pictures again), into every piece that has started, as
+//   TrainView::setTexturePack() gives it to OpenGL's worlds and track
+//========================================================================
+bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, std::string &error)
+{
+    if (pack == m_pack)
+        return true;
+    m_pack = std::move(pack);
+    m_world.setTexturePack(m_pack);
+    m_ocean.setTexturePack(m_pack);
+    const bool scenery = m_setup.island && !m_setup.flat;
+    std::string why;
+    bool ok = (!m_setup.island || m_terrain.setPictures(islandPictures(m_world), why)) &&
+              (!m_setup.ride || m_ride.setPictures(trackPicturesOf(m_pack.get()), why)) &&
+              (!scenery || !m_setup.ride || m_trestles.setPictures(islandPictures(m_world), why)) &&
+              (!scenery || m_movers.setPictures(movingPictures(m_world), why)) &&
+              (!m_seaFloorStarted || m_seaFloor.setPictures(seaFloorPictures(m_ocean), why));
+    if (!ok)
+        error = "The texture pack could not go onto the card: " + why;
+    return ok;
 }
 
 void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool adaptive)
@@ -82,6 +166,8 @@ void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool ada
     m_spline = spline;
     TrackMesh mesh;
     mesh.update(track, spline, adaptive);
+    m_railSamples = static_cast<int>(mesh.railSamples().size());
+    m_uniformSamples = mesh.uniformSampleCount();
     std::string error;
     m_rideStatus.clear();
     if (!m_ride.setTrack(mesh, error))
@@ -118,20 +204,17 @@ bool VulkanScene::loadingSave() const
 
 // Step 8c: the sea floor goes with the sea, so it is started (its pictures,
 // its life) and built only once the sea is first shown: not at all with the
-// water off or Lighting: Basic.
+// water off. (ADR 0032: Lighting: Basic draws it too, in the fixed lights.)
 bool VulkanScene::seaFloorWanted(const Frame &frame) const
 {
-    return m_setup.seaFloor && m_seaPiece.started() && frame.water && frame.sun;
+    return m_setup.seaFloor && m_seaPiece.started() && frame.water;
 }
 
 void VulkanScene::startSeaFloor()
 {
     m_seaFloorTried = true;
-    std::vector<VulkanTerrain::Picture> pictures;
-    for (OceanWorld::Picture &picture : m_ocean.pictures())
-        pictures.push_back({std::move(picture.pixels), picture.repeat});
     std::string error;
-    m_seaFloorStarted = m_seaFloor.start(*m_renderer, error, &m_sun, std::move(pictures)) &&
+    m_seaFloorStarted = m_seaFloor.start(*m_renderer, error, &m_sun, seaFloorPictures(m_ocean)) &&
                         m_life.start(*m_renderer, m_sun, error);
     if (!m_seaFloorStarted)
     {
@@ -368,6 +451,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     m_sun.setOn(in.sun);
     m_seaPiece.setOn(in.water);
     m_seaPiece.setBloom(in.bloom);
+    m_seaPiece.setGodRays(in.godRays);
     m_seaPiece.setSsao(in.ssao);
     m_seaPiece.setWaves(in.waves);
     m_seaPiece.setSkyMapped(in.skyMapped);
@@ -431,11 +515,46 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     m_under = m_sea && m_seaFloorStarted;
     m_sun.setCasters(
         {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
-    m_seaPiece.setDrawers({&m_terrain, movers, trestles, m_under ? &m_seaFloor : nullptr,
-                           m_under ? &m_life : nullptr, ride ? &m_ride : nullptr});
+    // OpenGL's order: drawGround() (the island, what moves on it),
+    // drawUnderwater() (the sea floor, its life), the sky (step 10n: only
+    // where these four left the far depth), then drawObjects()
+    m_seaPiece.setDrawers({&m_terrain, movers, m_under ? &m_seaFloor : nullptr,
+                           m_under ? &m_life : nullptr, trestles, ride ? &m_ride : nullptr},
+                          4);
     if (m_post)
         return {&m_sun, &m_seaPiece, gui};
     // step 10e: the glass and the water on land last, blended over
     // everything solid (TrainView's order)
-    return {&m_sun, &m_terrain, movers, trestles, ride, &m_terrain.seeThrough(), gui};
+    // Step 10h, Lighting off (ClassicFrame.h): the Fly camera's horizon
+    // first, under everything; the planar shadows after everything, as
+    // drawFrame() draws them after drawStuff().
+    const bool basic = !m_sun.on();
+    VulkanRenderer::Overlay *horizon =
+        basic && m_setup.ride && in.horizon ? &m_ride.horizon() : nullptr;
+    VulkanRenderer::Overlay *shadows =
+        basic && m_rideShown && in.planarShadows ? &m_ride.planarShadows() : nullptr;
+    // ADR 0032 (ClassicFrame::seaWanted): with Water, the sea floor in the
+    // fixed lights after the island (its fish need the sun), and the sea's
+    // plane after everything see-through, as drawFrame() draws them
+    const bool classicSea = basic && in.water && m_setup.ride;
+    VulkanTerrain *seaFloor =
+        classicSea && m_seaFloorStarted && m_seaFloor.uploaded() ? &m_seaFloor : nullptr;
+    VulkanRenderer::Overlay *seaPlane =
+        classicSea ? &m_ride.classicSea(OceanWorld::waterLevel()) : nullptr;
+    // (F3, step 10j: the phases as TrainView's drawFrame() times them)
+    return {&m_sun,
+            &m_sceneBegin,
+            horizon,
+            &m_terrain,
+            movers,
+            seaFloor,
+            trestles,
+            ride,
+            &m_terrain.seeThrough(),
+            seaPlane,
+            &m_sceneEnd,
+            shadows ? &m_shadowsBegin : nullptr,
+            shadows,
+            shadows ? &m_shadowsEnd : nullptr,
+            gui};
 }

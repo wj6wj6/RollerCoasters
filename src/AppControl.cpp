@@ -7,6 +7,7 @@
 
 #include "AppControl.h"
 
+#include "GraphicsSettings.h"
 #include "TexturePack.h"
 #include "Utilities/Utf8File.H"
 
@@ -93,10 +94,10 @@ bool readMenu(const char *text, Menu &value)
     {
         const char *name;
         Menu menu;
-    } kMenus[] = {{"pause", Menu::Pause},       {"ride", Menu::Ride},
-                  {"camera", Menu::Camera},     {"track", Menu::Track},
-                  {"lighting", Menu::Lighting}, {"world", Menu::World},
-                  {"controls", Menu::Controls}, {"materials", Menu::Materials}};
+    } kMenus[] = {
+        {"pause", Menu::Pause}, {"ride", Menu::Ride},         {"camera", Menu::Camera},
+        {"track", Menu::Track}, {"video", Menu::Video},       {"lighting", Menu::Video},
+        {"world", Menu::World}, {"controls", Menu::Controls}, {"materials", Menu::Materials}};
     for (const auto &m : kMenus)
         if (std::strcmp(text, m.name) == 0)
         {
@@ -189,7 +190,8 @@ const char *usage()
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
-           "                      [--menu pause|ride|camera|track|lighting|world|controls\n"
+           "                      [--graphics classic|low|medium|high]\n"
+           "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
            "                      [--time <0-24>] [--u <train position>]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
@@ -239,10 +241,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track",  "--pack",    "--camera",   "--scenery",
-            "--light",      "--water",     "--rain",   "--shadows", "--adaptive", "--samples",
-            "--time",       "--u",         "--frames", "--size",    "--menu",     "--waves",
-            "--renderer",   "--materials", "--reflect"};
+            "--screenshot", "--benchmark", "--track",    "--pack",    "--camera",   "--scenery",
+            "--light",      "--water",     "--rain",     "--shadows", "--adaptive", "--samples",
+            "--time",       "--u",         "--frames",   "--size",    "--menu",     "--waves",
+            "--renderer",   "--materials", "--graphics", "--reflect"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -300,6 +302,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             const std::string name = value;
             ok = name == "scene" || name == "sky";
             options.reflect = name == "sky" ? 1 : 0;
+        }
+        else if (arg == "--graphics")
+        {
+            GraphicsSettings::Preset preset = GraphicsSettings::Preset::High;
+            ok = GraphicsSettings::presetFromName(value, preset);
+            options.graphics = static_cast<int>(preset);
         }
         else if (arg == "--renderer")
         {

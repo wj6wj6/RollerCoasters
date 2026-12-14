@@ -38,6 +38,7 @@ layout(set = 2, binding = 0) uniform Sun
     vec4 fine;
     vec4 coarse;
     vec4 blockLight;
+    vec4 scene; // .x: below this height cut away (the mirrored picture)
 } sun;
 
 layout(location = 0) out vec3 worldPosition;
@@ -103,6 +104,12 @@ void main()
             uv.x += sun.camera.w * 0.02;
     }
     gl_Position = frame.viewProjection * vec4(world, 1.0);
+#ifdef CLIP_BELOW
+    // Step 10l (ADR 0028): the mirrored picture's cut below the water done
+    // by the card's clipping, as OpenGL's gl_ClipVertex and clip plane, so
+    // sun.frag built with SUN_OPAQUE needs no discard for it
+    gl_ClipDistance[0] = world.y - sun.scene.x;
+#endif
     worldPosition = world;
     worldNormal = normal;
     colour = color;

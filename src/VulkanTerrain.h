@@ -106,6 +106,44 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // also lit by it while it is on, and casting shadows into its maps.
     bool start(VulkanRenderer &renderer, std::string &error, VulkanSun *sun = nullptr,
                std::vector<Picture> pictures = {});
+    // Step 10i: other pictures, as many as start() was given (none: the
+    // built-in ones again), for a texture pack chosen while playing; the
+    // card finishes with the old ones first. False (and why) if they
+    // could not go onto the card: the caller stops drawing with it then.
+    bool setPictures(std::vector<Picture> pictures, std::string &error);
+    // Step 10h, before start(): whether what it draws into the window is
+    // the floor the planar shadows of Lighting off fall on (the island,
+    // as TrainView's drawGround() draws it after setupFloor()), or one of
+    // the objects (the default: the trestles, as drawStuff() draws them).
+    // Its glass and water are objects either way.
+    void setFloor(bool floor)
+    {
+        m_stencil = floor ? VulkanResources::PipelineSetup::Stencil::Floor
+                          : VulkanResources::PipelineSetup::Stencil::Object;
+    }
+    // ADR 0032: or under the floor (the sea floor, drawn with Lighting off
+    // after the island): its mark kept where the island hides it
+    void setUnderFloor()
+    {
+        m_stencil = VulkanResources::PipelineSetup::Stencil::Under;
+    }
+    // Step 10j: which part of F3's list its draws are timed as (PerfStage:
+    // Land unless told; the sea floor is Ocean, the trestles Supports). Its
+    // glass and water on land are Water whatever it is.
+    void setPart(PerfStage part)
+    {
+        m_part = part;
+    }
+    // Step 10l (ADR 0029), before start(): the blocks' faces seen from
+    // behind left out where their texture has no cut-out (the island and
+    // the sea floor, as LandWorld::draw() and OceanWorld::draw() pass
+    // BlockMesh::Faces::CullSolidBacks); the default draws both sides
+    // (the trestles, what moves). The plants and the shadow maps always
+    // draw both.
+    void setCullSolidBacks(bool cull)
+    {
+        m_cullSolidBacks = cull;
+    }
     // The island's blocks and plants onto the card, replacing any before.
     // Waits for the copy (and for the card to finish with the old ones).
     bool upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error);
@@ -178,6 +216,12 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         return m_materialDraws;
     }
+    // ... of them with the solid pipeline (step 10l: no cut-out, backs
+    // culled where asked)
+    int solidDraws() const
+    {
+        return m_solidDraws;
+    }
     size_t vertexBytes() const
     {
         return m_vertexBytes;
@@ -185,6 +229,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
 
   private:
     bool makeTextures(std::vector<Picture> pictures, std::string &error);
+    bool uploadPictures(std::vector<Picture> pictures, std::string &error);
+    void writeTextureSet(size_t t);
     bool makeLayouts(std::string &error);
     bool makePipeline(VkFormat colorFormat, std::string &error); // and the sun's
     bool makeShadowPipeline(std::string &error);
@@ -198,8 +244,6 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // false, with nothing bound, when there are none.
     bool begin(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
                VkExtent2D extent);
-    // The chunks `glClip` sees, the blocks and then the plants.
-    void drawChunks(VkCommandBuffer commands, const float glClip[16]);
     // The see-through draws `glClip` sees (the glass, and with `withWater`
     // the water) into m_draws, sorted as drawChunks' are; false if none.
     bool gatherSeeThrough(const float glClip[16], bool withWater);
@@ -222,6 +266,20 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         VulkanTerrain &m_terrain;
     };
     void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
+    // Step 10l: the pipelines drawChunks() changes between, and which way
+    // round the front of a face is for the pass's Vulkan clip space.
+    struct Pipelines
+    {
+        VkPipeline cutout = VK_NULL_HANDLE; // bound by begin(): with the discards
+        VkPipeline solid = VK_NULL_HANDLE;  // none: the cut-out one for all
+        VkFrontFace front = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    };
+    static VkFrontFace frontOf(const float clip[16]);
+    // The chunks `glClip` sees, the blocks and then the plants; the
+    // blocks of a solid texture with `pipelines.solid` (step 10l).
+    void drawChunks(VkCommandBuffer commands, const float glClip[16], const Pipelines &pipelines);
+    VulkanResources::PipelineSetup::Stencil m_stencil =
+        VulkanResources::PipelineSetup::Stencil::Object; // setFloor()
     // the vertex buffer a frame in flight reads (step 10b: the moving
     // things', written for it first); VK_NULL_HANDLE for none
     VkBuffer vertexBuffer(int frame);
@@ -262,6 +320,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
+    PerfStage m_part = PerfStage::Land; // (F3: setPart)
 
     std::vector<Texture> m_textures;
     std::vector<VkSampler *> m_samplers; // each texture's: one of the three below
@@ -277,6 +336,13 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (blocksSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowBlocks.*)
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;    // the sun's, into the sea's pictures
+    // Step 10l: the same three for the textures with no cut-out (ADR 0028:
+    // no discard, ADR 0029: backs culled with m_cullSolidBacks); none
+    // where they would be the same as the ones above
+    VkPipeline m_solidPipeline = VK_NULL_HANDLE, m_sunSolidPipeline = VK_NULL_HANDLE;
+    VkPipeline m_hdrSolidPipeline = VK_NULL_HANDLE;
+    bool m_cullSolidBacks = false;
+    std::vector<bool> m_solid; // each texture's: PixelArt::solid()
     // step 9c: the see-through blocks' depth, then their colour blended
     VkPipeline m_seeDepthPipeline = VK_NULL_HANDLE;
     VkPipeline m_seeColourPipeline = VK_NULL_HANDLE;
@@ -312,6 +378,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     int m_chunksDrawn = 0;
     int m_drawCalls = 0;
     int m_materialDraws = 0;
+    int m_solidDraws = 0;
 
     // Step 10b: the moving things, in place of an island
     struct MovingBuffer

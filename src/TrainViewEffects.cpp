@@ -178,7 +178,7 @@ void TrainView::drawLandWater()
 //========================================================================
 bool TrainView::advancedLightingOn()
 {
-    return tw->settings.lighting && lighting.init();
+    return tw->settings.graphics.lighting && lighting.init();
 }
 
 //************************************************************************
@@ -193,8 +193,9 @@ void TrainView::drawAdvanced()
     EffectToggles toggles;
     toggles.water = tw->settings.water;
     toggles.skyMapped = tw->settings.reflect == 1;
-    toggles.bloom = tw->settings.bloom;
-    toggles.ssao = tw->settings.ssao;
+    toggles.bloom = tw->settings.graphics.bloom;
+    toggles.godRays = tw->settings.graphics.godRays;
+    toggles.ssao = tw->settings.graphics.ssao;
 
     if (effects.bubbleSources.empty())
         effects.bubbleSources = OceanWorld::bubbleSources();
@@ -344,10 +345,10 @@ void TrainView::updateTrainSky(const std::vector<float> &cars, float elapsed)
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
-    frame.shadows = tw->settings.shadows;
-    frame.headlight = tw->settings.headlight;
-    frame.materials = tw->settings.materials ? &tw->materials : nullptr;
-    frame.materialReflections = tw->settings.materialReflections;
+    frame.shadows = tw->settings.graphics.shadows;
+    frame.headlight = tw->settings.graphics.headlight;
+    frame.materials = tw->settings.graphics.materials ? &tw->materials : nullptr;
+    frame.materialReflections = tw->settings.graphics.blockReflections;
     frame.orthographic = tw->settings.camera == CameraView::Top;
     frame.time = secondsSinceStart();
 
@@ -451,15 +452,9 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
 void TrainView::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
 //========================================================================
 {
+    m_texturePack = pack; // (Vulkan's world is given it in drawVulkan())
     PixelArt::Image wood, iron;
-    if (pack)
-    {
-        using Use = TexturePack::Pack::Use;
-        if (!pack->standIn("spruce_planks|planks_spruce|oak_planks|planks_oak", Use::SOLID, wood))
-            wood.clear();
-        if (!pack->standIn("iron_block", Use::SOLID, iron))
-            iron.clear();
-    }
+    trackPictures(pack.get(), wood, iron);
     m_trackRenderer.setPictures(wood, iron);
     TrainModel::setTexturePack(pack);
     m_ocean.setTexturePack(pack);
@@ -493,7 +488,8 @@ bool TrainView::worldReady()
     // The sea floor builds alongside the island, so it is there when Water
     // is turned on; it is waited for only when it is drawn.
     const bool oceanReady = m_ocean.prepare();
-    const bool needOcean = tw->settings.water && tw->settings.lighting;
+    // (ADR 0032: whatever the lighting, Classic draws the sea floor too)
+    const bool needOcean = tw->settings.water;
     // about two frames' worth of display lists at a time, so the bar moves
     const bool landReady = m_land.prepare(flat, 0.03f);
     if (landReady && (oceanReady || !needOcean))
@@ -533,54 +529,14 @@ void TrainView::drawLoadingScreen(float done, const char *stage)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
-    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    const float width = static_cast<float>(w()), height = static_cast<float>(h());
-    glOrtho(0.0, static_cast<double>(width), 0.0, static_cast<double>(height), -1.0, 1.0);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    // the dirt, darkened, in tiles of 64 pixels
-    if (m_loadingTexture == 0)
-        m_loadingTexture = PixelArt::upload(LandTextures::make(LandTextures::DIRT), true);
-    glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, m_loadingTexture);
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-    const float tile = 64.0f;
-    glColor3f(0.25f, 0.25f, 0.25f);
-    glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 0.0f);
-    glVertex2f(0.0f, 0.0f);
-    glTexCoord2f(width / tile, 0.0f);
-    glVertex2f(width, 0.0f);
-    glTexCoord2f(width / tile, height / tile);
-    glVertex2f(width, height);
-    glTexCoord2f(0.0f, height / tile);
-    glVertex2f(0.0f, height);
-    glEnd();
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glDisable(GL_TEXTURE_2D);
-
-    glPopMatrix();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopAttrib();
-
-    // Without a stage only the dirt: the title and its screens draw over it.
+    // Without a stage nothing more: the title and its screens draw the
+    // dirt under themselves (TrainWindow::layOutInterface).
     if (stage == nullptr)
         return;
 
-    // The stage in the pixel font over a grey bar that fills with green, and
-    // the percentage under it (Ui/Gui.h; TrainViewVulkan.cpp lays it out
-    // for Vulkan too).
+    // The dirt, then the stage in the pixel font over a grey bar that fills
+    // with green, and the percentage under it (Ui/Gui.h; TrainViewVulkan.cpp
+    // lays it out for Vulkan too).
     layOutLoading(done, stage);
     m_guiRenderer.draw(m_gui);
 }

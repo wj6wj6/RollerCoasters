@@ -49,7 +49,8 @@ struct EffectToggles
     // the water mirrors and shows through itself only the sky map (no
     // reflection pass, no screen-space reflections, no scene behind it)
     bool skyMapped = false;
-    bool bloom = true; // bloom and god rays
+    bool bloom = true;
+    bool godRays = true;
     bool ssao = true;
 };
 
@@ -152,7 +153,9 @@ class PostEffects
                           float rain, SceneCallbacks &scene);
     void drawRain(const SkyState &sky, float time, float rain);
     void applyUnderwater(const AdvancedLighting &lighting, float time);
-    void finish(const SkyState &sky, bool bloom, bool underwater);
+    // The bloom (bloom), the god rays (godRays) and the tone map into the
+    // output.
+    void finish(const SkyState &sky, bool bloom, bool godRays, bool underwater);
 
   private:
     struct Target
