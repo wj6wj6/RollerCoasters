@@ -63,18 +63,18 @@ int main()
 
     GraphicsSettings classic;
     classic.apply(Preset::Classic);
-    expect(!classic.lighting && classic.shadows,
+    expect(!classic.lighting && classic.shadowsOn(),
            "Classic: the fixed-function lights, with the flat island's planar shadows");
     GraphicsSettings low;
     low.apply(Preset::Low);
-    expect(low.lighting && !low.shadows && !low.bloom && !low.godRays && !low.ssao &&
+    expect(low.lighting && !low.shadowsOn() && !low.bloom && !low.godRays && !low.ssao &&
                low.blockReflections == 0,
            "Low: per-pixel light without shadows or effects");
     GraphicsSettings medium;
     medium.apply(Preset::Medium);
-    expect(medium.lighting && medium.shadows && medium.bloom && !medium.godRays && !medium.ssao &&
-               medium.blockReflections == 1,
-           "Medium: shadows and bloom, blocks mirror the sky");
+    expect(medium.lighting && medium.shadows == GraphicsSettings::ShadowsMedium && medium.bloom &&
+               !medium.godRays && !medium.ssao && medium.blockReflections == 1,
+           "Medium: Medium shadows and bloom, blocks mirror the sky");
 
     // a detail changed: Custom, and the preset again once changed back
     GraphicsSettings s;
@@ -88,6 +88,7 @@ int main()
     s.ssao = true;
     s.godRays = true;
     s.blockReflections = 2;
+    s.shadows = GraphicsSettings::ShadowsHigh;
     s.detailChanged();
     expect(s.preset == Preset::High, "details changed into another preset's show that one");
     GraphicsSettings classicBloom = classic;
@@ -96,7 +97,11 @@ int main()
     classicBloom.detailChanged();
     expect(classicBloom.preset == Preset::Classic,
            "Classic does not care what only the shader path draws");
-    classicBloom.shadows = false;
+    classicBloom.shadows = GraphicsSettings::ShadowsLow;
+    classicBloom.detailChanged();
+    expect(classicBloom.preset == Preset::Classic,
+           "... nor what level its shadows are: only on or off");
+    classicBloom.shadows = GraphicsSettings::ShadowsOff;
     classicBloom.detailChanged();
     expect(classicBloom.preset == Preset::Custom, "... but its shadows count");
 
@@ -169,7 +174,7 @@ int main()
            "a detail after the preset line changes it: Custom");
     SavedOptions detailThenPreset;
     detailThenPreset.load("shadows:off\ngraphics:high\n");
-    expect(!detailThenPreset.graphics.shadows && detailThenPreset.graphics.bloom &&
+    expect(!detailThenPreset.graphics.shadowsOn() && detailThenPreset.graphics.bloom &&
                detailThenPreset.graphics.preset == Preset::Custom,
            "a detail above the preset line (edited by hand) still counts");
     // saved by #147, before God Rays had a line: a preset gives it; Custom
@@ -206,7 +211,8 @@ int main()
            "the first run: High, Medium on a processor's own graphics");
 
     // F3's line
-    expect(high.summary().rfind("Graphics: High (shader, shadows, bloom, god rays, SSAO", 0) == 0,
+    expect(high.summary().rfind("Graphics: High (shader, high shadows, bloom, god rays, SSAO", 0) ==
+               0,
            "F3: the preset and its details");
     expect(classic.summary() == "Graphics: Classic (classic, shadows)",
            "F3 with Classic: only what it draws");
