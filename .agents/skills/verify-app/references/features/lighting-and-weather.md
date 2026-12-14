@@ -2,7 +2,7 @@
 
 ## 有什麼
 
-- `Video Settings`（[ADR 0032](../../../../../docs/adr/0032-video-settings-presets.md)）：`Graphics` 預設檔 `Classic`／`Low`／`Medium`／`High`（預設；只有內顯時第一次是 `Medium`），一次設好下面的細項；改了細項顯示 `Custom`，改回去恢復。細項：`Lighting`（`Shader`：shader 逐像素光照、跟著鏡頭的 shadow map；`Classic`：固定管線）、`Shadows`、`Bloom`、`God Rays`（太陽光束，第 2 期從 Bloom 分出來，只有 `High` 開）、`SSAO`、`Block Reflections`（同 `Materials...` 的 `Reflections`），以及不受預設檔影響的 `Headlight`。`Classic` 用不到的細項變灰。全部存在 `data/options.txt`，重開沿用。
+- `Video Settings`（[ADR 0032](../../../../../docs/adr/0032-video-settings-presets.md)）：`Graphics` 預設檔 `Classic`／`Low`／`Medium`／`High`（預設；只有內顯時第一次是 `Medium`），一次設好下面的細項；改了細項顯示 `Custom`，改回去恢復。細項：`Lighting`（`Shader`：shader 逐像素光照、跟著鏡頭的 shadow map；`Classic`：固定管線）、`Shadows`（`Off`／`Low`／`Medium`／`High`／`Ultra`，第 3 期；`Classic` 只有開關）、`Bloom`、`God Rays`（太陽光束，第 2 期從 Bloom 分出來，只有 `High` 開）、`SSAO`、`Block Reflections`（同 `Materials...` 的 `Reflections`），以及不受預設檔影響的 `Headlight`。`Classic` 用不到的細項變灰。全部存在 `data/options.txt`，重開沿用。
 - `Water`（海面波浪、反射與折射）在 `World`，不是畫質：Lighting 是 `Classic` 時也有海（海床加一層半透明的平面海，不畫魚）。`Shader` 時不管 Water、Bloom、SSAO 開哪些都有天空與色調映射。
 - Lighting 是 `Classic` 時（固定管線）平坦島上的 `Shadows` 是把軌道與列車壓扁到地面的半透明黑影（平面陰影，Top 與大島不畫）；Fly 相機在島外看得到一片暗綠的地平線。兩者的數字與規則在 `ClassicFrame.h`，OpenGL 與 Vulkan 相同（步驟 10h）。
 - `Time`（`World` 畫面，0–24 時）控制太陽、月亮與天空；光源白天像裝飾，夜晚與暗處才照亮四周。
@@ -21,7 +21,7 @@
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
 - 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`、`world-waves-gerstner`、`world-waves-blend`），或 `--waves gerstner|heightmap|equation|blend`。`world-waves-blend` 在雨中，和 `world-waves-gerstner` 同一個位置，比較兩者：Blend 的長浪上有細碎的風浪與雨滴漣漪。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
 - 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。自動執行（`--screenshot`、`--benchmark`、`smoke`）一律用預設的材質數值，不讀本機的 `data/materials.txt`，所以截圖與量測不受手動拖過的滑桿影響。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
-- 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`God Rays`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。`smoke -Only light-graphics-classic` 是 Classic 加海，`light-graphics-classic-dry` 同一個位置不開 Water（比較兩張：海與海床只在前者）；`light-graphics-low-dry` 是 Low 不開 Water，沒有任何後製也要有天空。
+- 個別效果：`--shadows off|low|medium|high|ultra`（`on` 是 High）、`--water on|off`；`Bloom`、`God Rays`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。`smoke -Only light-graphics-classic` 是 Classic 加海，`light-graphics-classic-dry` 同一個位置不開 Water（比較兩張：海與海床只在前者）；`light-graphics-low-dry` 是 Low 不開 Water，沒有任何後製也要有天空。
 
 ## 容易騙過檢查的假象
 
@@ -40,6 +40,7 @@
 - `Shadows`、`Headlight`、`Water`、`Bloom`、`God Rays`、`SSAO` 逐一開關，三種相機下都沒有黑畫面或閃爍；Water、Bloom、God Rays、SSAO 全關時仍有天空（不是一片深藍）。`Bloom` 關、`God Rays` 開時，朝太陽看仍有光束但亮處沒有泛光；反過來則有泛光沒有光束。
 - Lighting 是 `Classic`、`Water` 開（`smoke -Only light-graphics-classic`，或 Fly 飛到島外）：島外是一片半透明的藍色平面海，透出底下的海床，一直延伸到地平線；關掉 `Water` 海與海床都消失。平坦島（`--scenery off`）開著 Water 時，軌道與列車的平面陰影照樣在（海在島的下面，不會蓋掉）。`--renderer vulkan` 時看起來和 OpenGL 一樣。
 - Lighting 是 `Classic`、平坦島（`--scenery off --light off`）：World 相機下軌道與列車在草地上有半透明黑影，`Shadows` 關掉就消失，Top 相機沒有；影子只在島的地面上，不會畫到島外的天空或海，重疊處不會更黑。Fly 飛到島外，地平線是一片暗綠，島與列車畫在它上面。`--renderer vulkan` 時兩者看起來和 OpenGL 一樣；Lighting 開、Grand Tour 經過隧道時（`--u 60`）Vulkan 的列車也和 OpenGL 一樣變暗。
+- `Shadows` 分級（`smoke -Only light-shadows-low`、`light-shadows-ultra`，或在 Video Settings 逐級切換）：`Low` 近處影子邊緣明顯較糊、遠處的山與房子沒有影子（淡出）；`Medium` 遠處有影子但比 `High` 糊；`Ultra` 近處的枕木與乘客影子比 `High` 清楚。切換的那一格不會黑畫面或當掉（可能一兩格沒有影子），`--renderer vulkan` 時和 OpenGL 一樣；`Graphics` 選 `Medium` 時 Shadows 顯示 `Medium`，`Classic` 下 Shadows 只有 ON／OFF。F3 第二行寫 `high shadows` 之類的級數；切到 `Ultra` 記錄幀率與 F3 的 Shadows 時間（內顯上應明顯較慢）。
 - 用 Fly 在島上與海上飛一圈、快速轉頭：陰影跟著鏡頭，移動時邊緣不閃爍；從海上遠看整座島（例如 `Time` 16:30），遠處的山、樹與房子仍有影子，近處細影與遠處粗影的交界看不出一條線，只有島外很遠處才淡出；記錄幀率。
 - 水面近看有起伏的波浪與細碎漣漪，島、樹與軌道的倒影位置正確，靠近畫面邊緣時倒影平順淡出；網格與遠處平面的交界沒有裂縫。
 - 日出與黃昏的地平線（`Time` 6.6、17.75、18.5，`World` 相機，以及 Chase `--u 48` `--time 18`）：遠處的海與島淡進同一方向的天空，地平線是深紅、橘紅只在太陽附近，天空與海之間沒有一條筆直的硬邊或一整片顏色不同的「牆」；天空往上轉成暗酒紅（偏紫紅，不是褐色），不是灰藍，也不是整片粉紫；雲緊鄰太陽處帶一點橘紅，其餘是淡紫與玫瑰色；17:20–17:45 朝西看，快落下的太陽是暖金色、融在光暈裡的方塊，不是刺眼的白色方塊（18 時後太陽已在地平線下，對面升起的白色方塊是月亮）；正午看起來和以前一樣。

@@ -57,6 +57,10 @@ class VulkanScene
         // scenery's trestles from them, as TrainView's LandWorld keeps them).
         bool flat = false;
         bool keepWorld = false;
+        // Video Settings > Shadows (RenderPlan::shadows): the sun's maps'
+        // sizes to start with (Frame's change them later)
+        int shadowFineSize = 2048;
+        int shadowFarSize = 4096;
         // Step 10i: the texture pack whose pictures the island, the
         // trestles, what moves, the sea floor and the track are given
         // (nullptr: the built-in ones); setTexturePack() changes it.
@@ -79,6 +83,11 @@ class VulkanScene
         bool bloom = true;
         bool godRays = true; // Video Settings > God Rays (ADR 0032)
         bool ssao = true;
+        // Video Settings > Shadows (RenderPlan::shadows): the sun's maps'
+        // sizes, the coarse one 0 for none; 0 for the fine one keeps them
+        // (Shadows Off: the lighting frame's shadows are off).
+        int shadowFineSize = 2048;
+        int shadowFarSize = 4096;
         float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
         float wetness = 0.0f; // how wet the ground is, 0 to 1
         // The track and the train on it (trainU where the train is), shown
