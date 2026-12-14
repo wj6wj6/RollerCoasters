@@ -42,12 +42,18 @@ layout(set = 2, binding = 0) uniform Sun
                   // and, traced by the sea's post pass (step 10d), what is on screen
     vec4 materialA[10]; // roughness, metallic, F0, clear coat (Materials::Count of them)
     vec4 materialB[10]; // sparkle, iridescence, emissive
+    // Step 10n: the cloud shadows' map (VulkanSun::setBakeCloudShadows): x
+    // and z of its corner, 1 / how far it reaches; .w: 1 while it holds
+    // this frame's
+    vec4 cloudArea;
 } sun;
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
 // blended between the four texels round uv.
 layout(set = 2, binding = 1) uniform sampler2DShadow fineMap;
 layout(set = 2, binding = 2) uniform sampler2DShadow farMap;
+// step 10n: the clouds' shadow, worked out once a frame (cloudMap.frag)
+layout(set = 2, binding = 3) uniform sampler2D cloudMap;
 
 layout(location = 0) in vec3 worldPosition;
 layout(location = 1) in vec3 worldNormal;
@@ -65,6 +71,15 @@ layout(location = 0) out vec4 outColor;
 // second picture: check.ps1 builds this file again with SUN_WINDOW for them
 // (SpirV::sunWindowFrag), with no output there, the writes kept in a variable
 // nothing reads.
+// Step 10l (ADR 0028): built once more for the pictures with no cut-out
+// (SUN_OPAQUE, SpirV::sunOpaqueFrag; the window's SUN_WINDOW_OPAQUE both):
+// no discard at all, so the card tests the depth before the lighting. The
+// mirrored picture's cut below the water is then the vertex shader's clip
+// distance (blocksSun.vert built with CLIP_BELOW).
+#ifdef SUN_WINDOW_OPAQUE
+#define SUN_WINDOW
+#define SUN_OPAQUE
+#endif
 #ifdef SUN_WINDOW
 vec4 outMaterial;
 #else
@@ -1127,10 +1142,22 @@ float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
     return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
 }
 
+// The cloud shadows from their map where it reaches (AdvancedLighting's
+// cloudShadowAt(), ADR 0030; Vulkan step 10n), else worked out here.
+float cloudShadowAt(vec3 p, float seconds, float overcast)
+{
+    vec2 at = (p.xz - sun.cloudArea.xy) * sun.cloudArea.z;
+    if (sun.cloudArea.w > 0.0 && all(greaterThan(at, vec2(0.001))) && all(lessThan(at, vec2(0.999))))
+        return texture(cloudMap, at).r;
+    return skyCloudShadow(p, sun.sunDirection.xyz, seconds, overcast);
+}
+
 void main()
 {
+#ifndef SUN_OPAQUE
     if (worldPosition.y < sun.scene.x)
         discard; // the mirrored picture: nothing below the water
+#endif
     vec3 n = normalize(worldNormal);
     if (extra.x < -0.25 && n.y > 0.5)
     {
@@ -1143,8 +1170,10 @@ void main()
         n = normalize(vec3(-slope.x * 0.12, 1.0, -slope.y * 0.12));
     }
     vec4 texel = texture(picture, uv);
+#ifndef SUN_OPAQUE
     if (texel.a < 0.5)
         discard; // cut-out plants, the skins' see-through layer
+#endif
     // leaves and plants: their colour's alpha is one step under full
     bool foliage = colour.a > 0.99 && colour.a < 0.999;
     vec4 base = vec4(colour.rgb, foliage ? 1.0 : colour.a) * texel;
@@ -1201,9 +1230,7 @@ void main()
         shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
     // Clouds drifting over the sun (not worked out where the sun does not
     // reach anyway: it costs five noise lookups a pixel)
-    float cloudShadow =
-        shadow > 0.001 ? skyCloudShadow(worldPosition, sun.sunDirection.xyz, seconds, overcast)
-                       : 1.0;
+    float cloudShadow = shadow > 0.001 ? cloudShadowAt(worldPosition, seconds, overcast) : 1.0;
 
     vec3 lightVec = l;
     shadow *= mix(cloudShadow, 1.0, submerge * 0.5);

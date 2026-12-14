@@ -90,9 +90,17 @@ class TrainWindow
     // keys and they are kept in data/keybinds.txt for the next run.
     void keysChanged();
 
-    // Options > Lighting > Renderer: kept in data/options.txt, drawn with
+    // Options > Video Settings > Renderer: kept in data/options.txt, drawn with
     // from the next start (main.cpp restarts the program when restartAsked).
     void setRenderer(AppControl::Renderer renderer);
+
+    // After Video Settings changed settings.graphics: redrawn, and kept in
+    // data/options.txt for the next run (not by the checks).
+    void graphicsChanged();
+    // At the start of a run a person plays (not the checks): Video Settings
+    // as saved, or on the first run the preset for this computer
+    // (GraphicsSettings::firstPreset), saved then.
+    void useSavedGraphics(bool integratedGpu);
 
     // After Materials changed a material's numbers: kept in
     // data/materials.txt for the next run.
@@ -128,7 +136,7 @@ class TrainWindow
     KeyBinds keys;
     // The settings in data/options.txt (the renderer).
     SavedOptions savedOptions;
-    // What the special materials are like (Options > Lighting > Materials);
+    // What the special materials are like (Options > Video Settings > Materials);
     // read from data/materials.txt.
     Materials::Table materials;
     // Restart Now after choosing another renderer: main.cpp starts the

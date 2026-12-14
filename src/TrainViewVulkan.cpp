@@ -17,8 +17,11 @@
                   (ClassicFrame.h), each car's sky light (fillLightingFrame
                   works it out, TrainModel::parts carries it), the dirt
                   behind the title and the loading screen (Gui::backdrop).
-                  Not yet: a texture pack's pictures, the graphics card's
-                  times on F3.
+                  Step 10i: the texture pack's pictures (setTexturePack()
+                  keeps the pack, VulkanScene is given it).
+                  Step 10j: the graphics card's times on F3, each phase and
+                  part stamped by the pieces that draw it (VulkanRenderer::
+                  timeFrame, stageTimes), as PerfGpu stamps OpenGL's.
 
 *************************************************************************/
 #include "TrainView.H"
@@ -32,6 +35,7 @@
 #include "Utilities/Platform.H"
 #include "VulkanGame.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -64,7 +68,12 @@ bool TrainView::vulkanTrackChanged()
 //========================================================================
 void TrainView::drawVulkan(VulkanGame &game)
 {
-    perf.setGpuStamp(nullptr, nullptr); // (no timestamps on F3 yet: step 10h)
+    // F3: the card stamps this frame's phases itself (step 10j), no
+    // OpenGL queries; the times come back a few frames later.
+    perf.setGpuStamp(nullptr, nullptr);
+    VulkanRenderer &renderer = game.renderer();
+    perfGpuOn = perf.enabled() && renderer.canTime();
+    renderer.timeFrame(perfGpuOn ? perf.currentId() : 0);
     perf.begin(PerfStage::Setup, PerfStats::clock());
     if (glRenderer.empty())
     {
@@ -87,7 +96,7 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        VulkanScene *const played = game.enterWorld(!sceneryOn());
+        VulkanScene *const played = game.enterWorld(!sceneryOn(), m_texturePack);
         if (!played)
         {
             // the world could not go onto the card: as any failure while
@@ -97,6 +106,15 @@ void TrainView::drawVulkan(VulkanGame &game)
             return;
         }
         VulkanScene &scene = *played;
+        // step 10i: a texture pack chosen while playing (nothing done when
+        // it is the one the world already has)
+        std::string packError;
+        if (!scene.setTexturePack(m_texturePack, packError))
+        {
+            perf.end(PerfStage::Setup, PerfStats::clock());
+            tw->vulkanFailed(packError);
+            return;
+        }
         // a new world (or the other island, also straight from the other
         // one with the Scenery switch) is given the track again
         if (m_vulkanWorld != game.worldGeneration())
@@ -106,17 +124,22 @@ void TrainView::drawVulkan(VulkanGame &game)
         }
         const TrackSplineType spline = static_cast<TrackSplineType>(tw->settings.spline);
         if (vulkanTrackChanged())
+        {
             scene.setTrack(*m_pTrack, spline, tw->settings.adaptiveTrack);
+            m_vulkanRailSamples = scene.railSampleCount();
+            m_vulkanUniformSamples = scene.uniformSampleCount();
+        }
 
         // The settings, as drawFrame() and drawAdvanced() read them.
         const SceneSettings &s = tw->settings;
         frame.hour = s.timeOfDay;
         frame.seconds = animationTime();
-        frame.sun = s.lighting;
+        frame.sun = s.graphics.lighting;
         frame.water = s.water;
         frame.waves = WaterWaves::fromIndex(s.waves);
-        frame.bloom = s.bloom;
-        frame.ssao = s.ssao;
+        frame.bloom = s.graphics.bloom;
+        frame.godRays = s.graphics.godRays;
+        frame.ssao = s.graphics.ssao;
         if (!scene.build(frame))
         {
             // the loading screen, as worldReady() shows it
@@ -137,7 +160,7 @@ void TrainView::drawVulkan(VulkanGame &game)
             // loading, each car's sky light found few or no blocks and eased
             // from the open sky into the tunnel over the loading frames, a
             // different light in each run.
-            if (s.lighting)
+            if (s.graphics.lighting)
             {
                 // the casters, the train, the weather and the materials as
                 // OpenGL's sun has them
@@ -159,9 +182,10 @@ void TrainView::drawVulkan(VulkanGame &game)
             }
             frame.trestles = sceneryOn();
             // step 10h: with Lighting off, what drawFrame() adds (the same rules)
-            frame.horizon = ClassicFrame::horizonWanted(s.lighting, s.camera == CameraView::Fly);
+            frame.horizon =
+                ClassicFrame::horizonWanted(s.graphics.lighting, s.camera == CameraView::Fly);
             frame.planarShadows = ClassicFrame::shadowsWanted(
-                s.lighting, s.shadows, s.camera == CameraView::Top, sceneryOn());
+                s.graphics.lighting, s.graphics.shadows, s.camera == CameraView::Top, sceneryOn());
             // step 10g: the control points while Edit shows them, as drawStuff()
             if (canEdit())
             {
@@ -214,7 +238,7 @@ void TrainView::drawVulkan(VulkanGame &game)
             frameShowsScene = true;
             // the sky's colour with the sun (the sea's sky covers it when
             // drawn), else TrainView's blue
-            if (s.lighting)
+            if (s.graphics.lighting)
                 AdvancedLighting::skyColor(s.timeOfDay, clear);
             else
             {
@@ -240,10 +264,16 @@ void TrainView::drawVulkan(VulkanGame &game)
     if (automation && automation->mode == AppControl::Mode::Screenshot && frameShowsScene &&
         automationFrames + 1 >= automation->frames)
         game.captureNext();
-    PerfScope scene(PerfStage::Scene);
+    // (F3's processor times come from the pieces as they record, the waits
+    // for the card and the screen go to Swap / wait: step 10k)
     std::string error;
     if (!game.draw(clear, world ? &frame : nullptr, m_gui, error))
         tw->vulkanFailed(error);
+    // an earlier frame's card times, now the card is done with it
+    uint64_t timedId = 0;
+    std::array<double, PerfStats::kStages> times{};
+    if (renderer.stageTimes(timedId, times))
+        perf.gpuTimes(timedId, times);
 }
 
 //************************************************************************
