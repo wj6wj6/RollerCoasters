@@ -107,8 +107,8 @@ bool readMenu(const char *text, Menu &value)
     return false;
 }
 
-// Five numbers apart by commas: x, y, z (within the Fly camera's bounds,
-// which it keeps to anyway), yaw (any) and pitch (-89 to 89 degrees).
+// Five numbers apart by commas: x, y, z (the Fly camera keeps itself within
+// its bounds), yaw (-360 to 360 degrees) and pitch (-89 to 89 degrees).
 bool readFly(const char *text, float fly[5])
 {
     const float lo[5] = {-100000.0f, -100000.0f, -100000.0f, -360.0f, -89.0f};

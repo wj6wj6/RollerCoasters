@@ -101,6 +101,12 @@ void main()
     vec4 farP = uInvViewProj * vec4(ndc, 1.0, 1.0);
     vec3 ray = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
     float y = ray.y;
+    // Below the horizon: the haze the sea fades into before it ends
+    // (aerialFog()), so seen from high up there is no edge where it stops.
+    if (y < 0.0) {
+        gl_FragColor = vec4(hazeColour(ray, uHorizon, uSunDir, uSunColor, uDusk, uOvercast), 1.0);
+        return;
+    }
 
     vec3 col = skyGradient(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5), uDusk);
 
@@ -198,11 +204,6 @@ void main()
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
     col = skyClouds(ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon, uDay, uDusk, uTime,
                     uOvercast, 1);
-
-    // Below the horizon: the haze the sea fades into before it ends
-    // (aerialFog()), so seen from high up there is no edge where it stops.
-    if (y < 0.0)
-        col = hazeColour(ray, uHorizon, uSunDir, uSunColor, uDusk, uOvercast);
 
     gl_FragColor = vec4(col, 1.0);
 }

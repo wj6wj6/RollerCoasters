@@ -67,6 +67,8 @@ $Scenarios = @(
     @{ Name = 'light-sky-aerial-down'; Args = @('--fly', '-700,600,500,240,-89', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-aerial-glint'; Args = @('--fly', '-700,600,500,240,-38', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-aerial-horizon'; Args = @('--fly', '-700,600,500,240,-10', '--time', '15'); Expect = 0; Shot = $true }
+    # Water off, from far out across the island: the haze still there.
+    @{ Name = 'light-sky-aerial-dry'; Args = @('--fly', '-900,120,900,45,-6', '--time', '15', '--water', 'off'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-sky'; Args = @('--materials', 'sky', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-off'; Args = @('--materials', 'off', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-tunnel'; Args = @('--u', '60', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }

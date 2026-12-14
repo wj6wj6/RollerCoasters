@@ -406,9 +406,10 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
 vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, float rain)
 {
     vec3 v = normalize(dir);
-    vec3 level = normalize(vec3(v.x, 0.0, v.z) + vec3(1e-4, 0.0, 0.0));
     float across = dot(v.xz, v.xz); // the level part, squared
-    vec3 col = mix(horizon, horizonWarm(level, sunDir), dusk * dusk * 0.9 * across * across) +
+    // (horizonWarm() takes only the bearing, safely: no level vector here,
+    // which came out zero, and NaN, for one direction just off straight down)
+    vec3 col = mix(horizon, horizonWarm(v, sunDir), dusk * dusk * 0.9 * across * across) +
                sunGlow(v, sunDir, sunColor, dusk);
     // Forward Mie sun in-scattering through atmospheric haze (golden backlit
     // silhouettes when looking towards a low sun).
@@ -441,9 +442,12 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     // Base horizon fog. The haze thins with height: the way through it
     // counts as long as its density at the water times the mean of
     // exp(-height / kHazeHeight) between the two ends, so near the water
-    // nothing changes and from high up the sea below stays clear.
-    float a0 = max(camPos.y - waterLevel, 0.0) / kHazeHeight;
-    float a1 = max(worldPos.y - waterLevel, 0.0) / kHazeHeight;
+    // nothing changes and from high up the sea below stays clear. (Without
+    // water the level is -1e9 (SunLight.h): the heights then count from
+    // y = 0, about where the sea would be, or the haze was all gone.)
+    float base = waterLevel < -1e6 ? 0.0 : waterLevel;
+    float a0 = max(camPos.y - base, 0.0) / kHazeHeight;
+    float a1 = max(worldPos.y - base, 0.0) / kHazeHeight;
     float thin = abs(a1 - a0) > 1e-3 ? (exp(-a0) - exp(-a1)) / (a1 - a0) : exp(-0.5 * (a0 + a1));
     float f = d * density * thin;
     float farVis = exp(-f * f) * (1.0 - smoothstep(kHazeFade, kHazeEnd, d));
