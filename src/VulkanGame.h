@@ -55,7 +55,8 @@ class VulkanGame
     // a new world starts with `pack`'s pictures (nullptr: the built-in
     // ones); VulkanScene::setTexturePack() changes them in a world that is
     // already there.
-    VulkanScene *enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack = nullptr);
+    VulkanScene *enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack = nullptr,
+                            int shadowFineSize = 2048, int shadowFarSize = 4096);
     void leaveWorld();
     bool inWorld() const
     {
