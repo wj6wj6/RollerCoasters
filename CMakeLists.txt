@@ -123,6 +123,7 @@ add_library(RollerCoastersCore STATIC
     src/PerfStats.h src/PerfStats.cpp
     src/PixelArt.h src/PixelArt.cpp
     src/PostEffects.h src/PostEffects.cpp
+    src/RenderPlan.h src/RenderPlan.cpp
     src/SeaGlsl.h src/SeaGlsl.cpp
     src/SeaPlan.h src/SeaPlan.cpp
     src/SavedOptions.h src/SavedOptions.cpp

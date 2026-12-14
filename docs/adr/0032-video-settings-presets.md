@@ -1,7 +1,7 @@
 # ADR 0032：Video Settings：畫質預設檔與細項
 
 日期：2026-12-13
-狀態：採用（第 1、2 期）
+狀態：採用（第 1、2 期，第 3 期進行中）
 
 ## 背景
 
@@ -36,9 +36,13 @@
 - `God Rays` 從 `Bloom` 分出來，有自己的細項（`godRays:` 一行）：Bloom 只管泛光，God Rays 只管太陽光束，合成時兩個分開加（`SeaGlsl` 的 composite、`VulkanSeaPost`）。只有 `High` 開 God Rays，`Medium` 的 Bloom 不再附帶光束。#147 存的設定檔沒有 `godRays:` 這一行：有預設檔名就照預設檔，`graphics:custom` 則跟著它的 `bloom:`（那時 Bloom 也畫光束）。色調映射只在光束有顏色時才讀光束圖。
 - `Classic` 的雨絲與頭燈還沒做，仍顯示「Needs Lighting: Shader」，留到第 3 期。
 
-後面兩期：
+第 3 期分級，一項一個 PR。各級畫多少由共用的 `RenderPlan`（`src/RenderPlan.*`，像 `SeaPlan`）算一次，OpenGL 與 Vulkan 只照著做出那個大小的圖：
 
-- 第 3 期分級：陰影、水面反射、SSAO、粒子、雲、水下的各級與 Render Scale，加上 `Ultra`（例如 [ADR 0031](0031-quarter-reflection-one-material-ray.md) 省掉的半解析度倒影與四條材質光線）。
+- 3a 陰影：`Shadows` 從開關變成 `Off`／`Low`／`Medium`／`High`／`Ultra`（`GraphicsSettings::Shadows`，`shadows:` 一行寫 `off`…`ultra`）。`RenderPlan::shadows()` 給兩張陰影圖的邊長：Low 只有鏡頭附近一張 1024（沒有遠處的粗圖，陰影過了細圖就淡出，和顯卡做不出粗圖時一樣）、Medium 2048＋2048、High 2048＋4096（加入分級前的大小，畫面不變）、Ultra 4096＋4096；不認得的級數照 High。`Medium` 預設檔的陰影改成 Medium，`Low` 仍是 Off。切換時 `AdvancedLighting::setShadowSizes()`、`VulkanSun::setShadowSizes()` 重做陰影圖（Vulkan 先等顯卡做完手上的幀，再把每個 descriptor set 指到新圖，海的 set 也跟著重寫一次；水面陰影的 PCF 也照細圖的 texel），新圖在下一次陰影 pass 前是空的；做不出來（記憶體不夠）就退回 High 的大小，且同樣的級數不再每幀重試。啟動時就照存的級數做圖（`VulkanScene::Setup`、`init()` 之前的 `setShadowSizes()`），不先做 High 再重做。`Classic` 的平面陰影沒有圖，所以只有開關：任何一級都算開，`Classic` 預設檔不因級數變成 Custom。舊的 `shadows:on` 保留預設檔那一行給的級數（Medium 存的檔讀回仍是 Medium），沒有預設檔時是 High；`--shadows on` 也是 High。
+- 3b 起：水面反射、SSAO、粒子、雲、水下的各級與 Render Scale，加上 `Ultra`（例如 [ADR 0031](0031-quarter-reflection-one-material-ray.md) 省掉的半解析度倒影與四條材質光線），`Classic` 的雨絲與頭燈。
+
+最後一期：
+
 - 第 4 期在 AMD 860M、GTX 1650、RTX 上用 `--benchmark` 校正每一級的數字。
 
 ## 取捨
@@ -46,3 +50,5 @@
 - 預設檔只有四級加 Custom，`Ultra` 等第 3 期真的有比 High 更精細的東西時再加；現在加只會和 High 一模一樣。
 - 選了預設檔再改細項會變成 `Custom`，就算剛好和另一個預設檔一樣也會顯示那個預設檔，而不是記住「使用者選過什麼」；設定檔裡的 `graphics:` 那一行只是方便看，讀回時顯示的預設檔以細項為準。
 - 內顯的判斷用 Vulkan 的卡別；沒有 Vulkan 的電腦第一次一律 `High`。
+- `Shadows Off` 只是不畫陰影 pass，陰影圖留著，不釋放顯示記憶體：切回來不用重做，也不用處理「沒有圖」時 shader 讀什麼。要省記憶體的是 `Low`（只有一張 1024）。
+- 陰影的級數只換圖的大小，不換細圖涵蓋的範圍與層數（`SunLight::plan()` 照大小算每個 texel 多大、偏移多少），所以低級數是同樣範圍內較模糊的影子，不是較近就消失的影子；要不要依級數縮放範圍留給第 4 期量過再說。
