@@ -837,9 +837,11 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             }
             // ADR 0032 phase 3b: Water Reflections Off, Low and Ultra,
             // Underwater Fast, as OpenGL's above (the mirrored picture made
-            // again at its new size in the first frame); then High and Fancy
-            for (int d = 0; d < kDetails && ok; ++d)
-            {
+            // again at its new size in the first frame); then High and Fancy.
+            // (a lambda: its camera and frames on its own stack, which
+            // /analyze counts apart from this function's)
+            auto drawDetail = [&](int d) {
+                bool drew = true;
                 const Shot &s = kShotList[kDetailList[d].shot];
                 const Camera cam = camera(s.camera);
                 sea.setOn(s.water);
@@ -851,7 +853,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
                 seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
                 ride.set(cam.viewProjection, BlockMesh::basicLights(false));
-                for (int f = 0; f < 2 && ok; ++f)
+                for (int f = 0; f < 2 && drew; ++f)
                 {
                     LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
                     frame.orthographic = cam.orthographic;
@@ -866,15 +868,18 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     sun.set(frame, cam.eye);
                     sea.set(cam.projection, cam.view, level, frame.time);
                     if (f == 0)
-                        ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(),
-                                                {&sun, &sea});
+                        drew = renderer.drawFrame(black, error, VulkanRenderer::Workload(),
+                                                  {&sun, &sea});
                     else
-                        ok = capture(renderer, {&sun, &sea}, details[d], error);
+                        drew = capture(renderer, {&sun, &sea}, details[d], error);
                 }
                 run.detailMirrorWidth[d] = static_cast<int>(sea.reflectionExtent().width);
                 run.detailMirrorDrawn[d] = sea.reflectionDrawn();
                 run.detailUnderwaterPasses[d] = sea.underwaterPasses();
-            }
+                return drew;
+            };
+            for (int d = 0; d < kDetails && ok; ++d)
+                ok = drawDetail(d);
             sea.setWaterDetail(RenderPlan::WaterReflections(), RenderPlan::Underwater());
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
             // bloom passes but the god rays, which have their own switch;
