@@ -132,7 +132,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     }
     bool on() const
     {
-        return m_on && started();
+        return m_on && started() && !m_lost;
     }
     bool started() const
     {
@@ -144,6 +144,30 @@ class VulkanSun : public VulkanRenderer::Overlay
     // drawn again as it moves). Where the card cannot copy its depth, or
     // had no memory for the second map, it stays off.
     void setStampFarTrain(bool on);
+
+    // Video Settings > Shadows (RenderPlan::shadows): the fine and the
+    // coarse maps' sizes in texels a side, farSize 0 for no coarse map;
+    // 2048 and 4096 until told. A change waits for the card to finish
+    // every frame in flight, makes both maps again (empty until their next
+    // passes) and points every set at them; true then, and mapsMade()
+    // counts it, for the sea's sets that read them too (VulkanSea). Sizes
+    // the card cannot make fall back to 2048 and 4096, and are not tried
+    // again until other sizes are asked for. Before start(): the sizes it
+    // makes. Nothing for fineSize 0 (Shadows Off: the frame draws no
+    // passes). Before set() and before the sea's set().
+    bool setShadowSizes(int fineSize, int farSize);
+    int mapsMade() const
+    {
+        return m_mapsMade;
+    }
+    int fineSize() const
+    {
+        return m_fineSize;
+    }
+    int farSize() const // 0: no coarse map
+    {
+        return m_farSize;
+    }
     bool stamping() const
     {
         return m_stampTrain && m_farBase.image != VK_NULL_HANDLE;
@@ -307,8 +331,11 @@ class VulkanSun : public VulkanRenderer::Overlay
     };
 
     bool chooseFormat(std::string &error);
-    bool makeMaps(std::string &error);
+    bool makeMaps(int fineSize, int farSize, std::string &error);
+    bool makeMapsOrHigh(std::string &error);
     bool makeSets(std::string &error);
+    void writeMapSets();
+    void dropMaps();
     void drawMap(VkCommandBuffer commands, int frame, int cascade);
     void stampTrain(VkCommandBuffer commands, int frame); // step 10m
     bool makeCloudMap(std::string &error);                // step 10n
@@ -337,6 +364,9 @@ class VulkanSun : public VulkanRenderer::Overlay
     int m_cloudsDrawn = 0;
     int m_fineSize = 2048;
     int m_farSize = 4096; // 0: no coarse map (the card could not make it)
+    int m_wantFineSize = 2048, m_wantFarSize = 4096; // (setShadowSizes)
+    int m_mapsMade = 0;
+    bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;
 
     VkDescriptorSetLayout m_layout = VK_NULL_HANDLE;

@@ -1118,9 +1118,32 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     }
     explain(left(gui, 1), {"Shader: per-pixel light, the sky, fog and the effects.",
                            "Classic: the course's fixed-function lights."});
-    changed |= gui.toggle(right(gui, 1), "Shadows", g.shadows);
-    explain(right(gui, 1), {"Shader: the sun's shadow maps. Classic: the track's",
-                            "and the train's shadows on the flat island."});
+    // Shadows: levels with Shader (the sun's maps' sizes, RenderPlan::
+    // shadows); Classic's planar shadows are only on or off (any level is on)
+    if (g.lighting)
+    {
+        std::vector<std::string> levels;
+        for (int i = 0; i < GraphicsSettings::kShadowLevels; ++i)
+            levels.push_back(GraphicsSettings::shadowName(i));
+        int level = (std::min)((std::max)(g.shadows, 0), GraphicsSettings::kShadowLevels - 1);
+        if (gui.cycle(right(gui, 1), "Shadows", levels, level))
+        {
+            g.shadows = level;
+            changed = true;
+        }
+        explain(right(gui, 1), {"The sun's shadows: Low only near the camera, Medium",
+                                "far too, High sharper far off, Ultra sharper near."});
+    }
+    else
+    {
+        bool on = g.shadowsOn();
+        if (gui.toggle(right(gui, 1), "Shadows", on))
+        {
+            g.shadows = on ? GraphicsSettings::ShadowsHigh : GraphicsSettings::ShadowsOff;
+            changed = true;
+        }
+        explain(right(gui, 1), {"The track's and the train's shadows", "on the flat island."});
+    }
 
     // what only the shader path draws: grey with Classic
     const bool shader = g.lighting;

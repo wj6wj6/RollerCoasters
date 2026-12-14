@@ -116,13 +116,13 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   | 細項 | Classic | Low | Medium | High（預設） |
   | --- | --- | --- | --- | --- |
   | Lighting | Classic（課程原本的固定管線） | Shader | Shader | Shader |
-  | Shadows | 平坦島的平面陰影 | Off | On | On |
+  | Shadows | 平坦島的平面陰影 | Off | Medium | High |
   | Bloom（泛光） | － | Off | On | On |
   | God Rays（太陽光束） | － | Off | Off | On |
   | SSAO | － | Off | Off | On |
   | Block Reflections | － | Off | Sky | Screen |
 
-  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）。`Shader` 不管後製開哪些都有天空。`Max FPS`、`Headlight`（列車頭燈）與 `Materials` 不受預設檔影響。命令列 `--graphics classic|low|medium|high` 選預設檔，之後的 `--light`、`--shadows`、`--materials` 再改細項。
+  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）。`Shader` 不管後製開哪些都有天空。`Max FPS`、`Headlight`（列車頭燈）與 `Materials` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 2048 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096；`Classic` 的平面陰影只有開關。命令列 `--graphics classic|low|medium|high` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--materials` 再改細項。
 - 光影：Lighting 是 `Shader` 時用 shader 逐像素光照與 shadow map 陰影，`Classic` 回到原本固定管線畫面。
   `Water`（島外海面波浪、反射與折射，在 `World`）；
   `World` 的 `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，地平線朝太陽一側是橘金、另一側是淡淡的玫瑰色，往上經過淡金到灰藍，不會整片紫紅，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
