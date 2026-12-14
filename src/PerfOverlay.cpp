@@ -174,26 +174,15 @@ std::vector<std::string> PerfOverlay::sceneLines(const SceneSettings &s)
     const int camera = static_cast<int>(s.camera);
     std::vector<std::string> out;
     out.push_back(std::string("Camera: ") + (camera >= 0 && camera < 5 ? kCameras[camera] : "?"));
-    std::string light = "Light+: off";
-    if (s.lighting)
-    {
-        light = "Light+: on";
-        std::string with;
-        auto add = [&with](bool on, const char *name) {
-            if (on)
-                with += (with.empty() ? "" : ", ") + std::string(name);
-        };
-        add(s.shadows, "shadows");
-        add(s.water, "water");
-        add(s.bloom, "bloom");
-        add(s.ssao, "SSAO");
-        add(s.rain, "rain");
-        if (!with.empty())
-            light += " (" + with + ")";
-    }
-    out.push_back(light);
-    out.push_back(std::string("World: ") + (s.scenery ? "island" : "flat grass") +
-                  (s.run ? ", train running" : ", train stopped"));
+    // Video Settings' preset (its details when Custom), then what the
+    // world has
+    out.push_back(s.graphics.summary());
+    std::string world = std::string("World: ") + (s.scenery ? "island" : "flat grass");
+    if (s.water)
+        world += ", sea";
+    if (s.rain)
+        world += ", rain";
+    out.push_back(world + (s.run ? ", train running" : ", train stopped"));
     return out;
 }
 

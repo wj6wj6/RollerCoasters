@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include "Utilities/Utf8File.H"
 
@@ -32,6 +34,8 @@ std::string SavedOptions::save() const
     text += std::string(kRenderer) + ":" +
             (renderer == AppControl::Renderer::Vulkan ? "vulkan" : "opengl") + "\n";
     text += std::string(kMaxFps) + ":" + (maxFps > 0 ? std::to_string(maxFps) : "display") + "\n";
+    for (const std::string &line : graphics.lines())
+        text += line + "\n";
     for (const std::string &line : m_otherLines)
         text += line + "\n";
     return text;
@@ -40,6 +44,8 @@ std::string SavedOptions::save() const
 void SavedOptions::load(const std::string &text)
 {
     *this = SavedOptions();
+    std::vector<std::pair<std::string, std::string>> details; // Video Settings' lines
+    bool presetNamed = false, godRaysRead = false;
     size_t start = 0;
     while (start < text.size())
     {
@@ -65,10 +71,32 @@ void SavedOptions::load(const std::string &text)
                      value.size() <= 4)
                 maxFps = FramePacer::valid(std::stoi(value));
         }
+        else if (GraphicsSettings::isLine(name))
+        {
+            // the preset first, wherever its line is, then the details:
+            // a hand-edited file may put a detail above the preset
+            if (name == GraphicsSettings::presetLine())
+            {
+                GraphicsSettings::Preset named = GraphicsSettings::Preset::Custom;
+                presetNamed = GraphicsSettings::presetFromName(value, named);
+                graphics.readLine(name, value);
+            }
+            else
+                details.emplace_back(name, value);
+            godRaysRead = godRaysRead || name == GraphicsSettings::godRaysLine();
+            graphicsSaved = true;
+        }
         else if (name != kRenderer)
             m_otherLines.push_back(line);
         // a renderer this version does not know: the default
     }
+    for (const std::pair<std::string, std::string> &detail : details)
+        graphics.readLine(detail.first, detail.second);
+    // saved before God Rays had a line of its own (ADR 0032 phase 2) and
+    // with no preset to give it: as the Bloom, which drew them then
+    if (graphicsSaved && !godRaysRead && !presetNamed)
+        graphics.godRays = graphics.bloom;
+    graphics.detailChanged(); // the preset the details are, or Custom
 }
 
 bool SavedOptions::loadFile(const std::string &path)

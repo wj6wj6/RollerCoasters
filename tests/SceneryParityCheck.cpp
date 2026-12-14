@@ -362,6 +362,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain, supports, movers;
+        terrain.setCullSolidBacks(true); // as LandWorld::draw() (step 10l)
         VulkanRide ride;
         TrackMesh mesh;
         mesh.update(track, kSpline);

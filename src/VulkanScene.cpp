@@ -71,6 +71,12 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
 {
     m_renderer = &renderer;
     m_setup = setup;
+    for (VulkanRenderer::Mark *mark : {&m_sceneBegin, &m_sceneEnd, &m_shadowsBegin, &m_shadowsEnd})
+        mark->setRenderer(&renderer);
+    // step 10j: F3 lists the sea floor as the ocean, the trestles as the
+    // supports (OpenGL's drawUnderwater, drawSupports)
+    m_seaFloor.setPart(PerfStage::Ocean);
+    m_trestles.setPart(PerfStage::Supports);
     // step 10i: the texture pack's pictures (none: the built-in ones), as
     // TrainView::setTexturePack() gives them to OpenGL's worlds
     m_pack = setup.pack;
@@ -82,6 +88,10 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     std::string why;
     if ((setup.island || setup.ride) && !m_sun.start(renderer, why))
         m_sunStatus = "No sun: " + why;
+    // step 10m (ADR 0030): a far train stamped on the cached coarse map, as
+    // renderAdvancedFrame() has AdvancedLighting do
+    m_sun.setStampFarTrain(true);
+    m_sun.setBakeCloudShadows(true); // step 10n (ADR 0030), as OpenGL
     why.clear();
     // step 8d: the bubbles rise from the sea floor's vents (as OpenGL's)
     m_seaPiece.setBubbleSources(OceanWorld::bubbleSources());
@@ -95,6 +105,11 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     // trestles are objects, as drawStuff() draws them
     m_terrain.setFloor(true);
     m_movers.setFloor(true);
+    m_seaFloor.setUnderFloor(); // (ADR 0032: with Lighting off, under the island)
+    // step 10l (ADR 0029): the island's and the sea floor's solid blocks
+    // drawn without their backs, as LandWorld::draw() and OceanWorld::draw()
+    m_terrain.setCullSolidBacks(true);
+    m_seaFloor.setCullSolidBacks(true);
     if ((!setup.island || m_terrain.start(renderer, error, sun, islandPictures(m_world))) &&
         (!setup.ride || m_ride.start(renderer, error, sun, trackPicturesOf(m_pack.get()))) &&
         (!scenery || !setup.ride ||
@@ -115,6 +130,8 @@ void VulkanScene::stop()
     m_movers.stop();
     m_terrain.stop();
     m_sun.stop(); // after the ones that draw into its maps
+    for (VulkanRenderer::Mark *mark : {&m_sceneBegin, &m_sceneEnd, &m_shadowsBegin, &m_shadowsEnd})
+        mark->setRenderer(nullptr);
     m_renderer = nullptr;
 }
 
@@ -149,6 +166,8 @@ void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool ada
     m_spline = spline;
     TrackMesh mesh;
     mesh.update(track, spline, adaptive);
+    m_railSamples = static_cast<int>(mesh.railSamples().size());
+    m_uniformSamples = mesh.uniformSampleCount();
     std::string error;
     m_rideStatus.clear();
     if (!m_ride.setTrack(mesh, error))
@@ -185,10 +204,10 @@ bool VulkanScene::loadingSave() const
 
 // Step 8c: the sea floor goes with the sea, so it is started (its pictures,
 // its life) and built only once the sea is first shown: not at all with the
-// water off or Lighting: Basic.
+// water off. (ADR 0032: Lighting: Basic draws it too, in the fixed lights.)
 bool VulkanScene::seaFloorWanted(const Frame &frame) const
 {
-    return m_setup.seaFloor && m_seaPiece.started() && frame.water && frame.sun;
+    return m_setup.seaFloor && m_seaPiece.started() && frame.water;
 }
 
 void VulkanScene::startSeaFloor()
@@ -432,6 +451,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     m_sun.setOn(in.sun);
     m_seaPiece.setOn(in.water);
     m_seaPiece.setBloom(in.bloom);
+    m_seaPiece.setGodRays(in.godRays);
     m_seaPiece.setSsao(in.ssao);
     m_seaPiece.setWaves(in.waves);
     // the sea's pictures (with Water, Bloom or SSAO: step 9b), and the sea
@@ -494,8 +514,12 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     m_under = m_sea && m_seaFloorStarted;
     m_sun.setCasters(
         {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
-    m_seaPiece.setDrawers({&m_terrain, movers, trestles, m_under ? &m_seaFloor : nullptr,
-                           m_under ? &m_life : nullptr, ride ? &m_ride : nullptr});
+    // OpenGL's order: drawGround() (the island, what moves on it),
+    // drawUnderwater() (the sea floor, its life), the sky (step 10n: only
+    // where these four left the far depth), then drawObjects()
+    m_seaPiece.setDrawers({&m_terrain, movers, m_under ? &m_seaFloor : nullptr,
+                           m_under ? &m_life : nullptr, trestles, ride ? &m_ride : nullptr},
+                          4);
     if (m_post)
         return {&m_sun, &m_seaPiece, gui};
     // step 10e: the glass and the water on land last, blended over
@@ -508,6 +532,28 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         basic && m_setup.ride && in.horizon ? &m_ride.horizon() : nullptr;
     VulkanRenderer::Overlay *shadows =
         basic && m_rideShown && in.planarShadows ? &m_ride.planarShadows() : nullptr;
-    return {&m_sun,  horizon, &m_terrain, movers, trestles, ride, &m_terrain.seeThrough(),
-            shadows, gui};
+    // ADR 0032 (ClassicFrame::seaWanted): with Water, the sea floor in the
+    // fixed lights after the island (its fish need the sun), and the sea's
+    // plane after everything see-through, as drawFrame() draws them
+    const bool classicSea = basic && in.water && m_setup.ride;
+    VulkanTerrain *seaFloor =
+        classicSea && m_seaFloorStarted && m_seaFloor.uploaded() ? &m_seaFloor : nullptr;
+    VulkanRenderer::Overlay *seaPlane =
+        classicSea ? &m_ride.classicSea(OceanWorld::waterLevel()) : nullptr;
+    // (F3, step 10j: the phases as TrainView's drawFrame() times them)
+    return {&m_sun,
+            &m_sceneBegin,
+            horizon,
+            &m_terrain,
+            movers,
+            seaFloor,
+            trestles,
+            ride,
+            &m_terrain.seeThrough(),
+            seaPlane,
+            &m_sceneEnd,
+            shadows ? &m_shadowsBegin : nullptr,
+            shadows,
+            shadows ? &m_shadowsEnd : nullptr,
+            gui};
 }

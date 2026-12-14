@@ -45,7 +45,8 @@ struct PerfInfo
 namespace PerfOverlay
 {
 // The camera and the switches that change the cost of a frame most, as
-// lines: "Camera: Train", "Light+: on (shadows, water, bloom, SSAO)", ...
+// lines: "Camera: Train", "Graphics: High (shader, shadows, bloom, ...)",
+// "World: island, sea, train running".
 std::vector<std::string> sceneLines(const SceneSettings &s);
 // How many points the rails are built from (TrackRenderer):
 // "Rails: 1665 samples, adaptive (fixed: 2977)", or "" when none yet.

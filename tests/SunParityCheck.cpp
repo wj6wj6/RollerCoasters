@@ -290,6 +290,8 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             error = "AdvancedLighting could not start (OpenGL 3.0)";
             ok = false;
         }
+        // the clouds' shadow from its map, as the game draws it (step 10n)
+        lighting.setBakeCloudShadows(true);
         for (int shot = 0; shot < kShots && ok; ++shot)
         {
             const Camera cam = camera(track, kViews[shot]);
@@ -325,7 +327,9 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             glEnable(GL_DEPTH_TEST);
             lighting.begin(frame);
             glEnable(GL_TEXTURE_2D);
-            arena.draw(allSolids, 0);
+            // the solid faces' backs culled, as LandWorld::draw() (ADR 0029;
+            // Vulkan: setCullSolidBacks, step 10l)
+            arena.draw(allSolids, 0, BlockMesh::Faces::CullSolidBacks);
             arena.draw(allPlants, 0);
             glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
             rails.draw(track, kSpline, false);
@@ -361,6 +365,21 @@ struct VulkanRun
     int farMaps = 0;         // the coarse map, over the whole run
     bool filtered = false;
     int seeThroughDraws[kShots] = {}; // step 10e: the water's and glass's draws in each shot
+    // step 10l: the first shot's block draws, and of them with no cut-out
+    int blockDraws = 0, solidDraws = 0;
+    // step 10m: a far train in the coarse map, at two places, drawn into it
+    // and stamped on it (VulkanSun::setStampFarTrain): found far, the
+    // pictures' differences at each place, the coarse map's redraws when
+    // the train moved either way, the stamps then, and the pixels the
+    // stamped train's shadow darkens
+    bool stampFar = false;
+    bool stamping = false; // the card keeps the second map (VulkanSun::stamping())
+    int stampDiffer[2] = {-1, -1};
+    int plainRedraws = -1, stampRedraws = -1, stampsMoved = -1, stampShadow = -1;
+    // step 10n: the clouds' shadow map: drawn how many times, and the 9:00
+    // shot's pixels that change when the clouds are worked out per pixel
+    // instead, by more than 2 and at all
+    int cloudMaps = 0, cloudDiffer = -1, cloudTouched = -1;
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -412,6 +431,7 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain;
+        terrain.setCullSolidBacks(true);
         VulkanRide ride;
         TrackMesh mesh;
         mesh.update(track, kSpline);
@@ -422,6 +442,7 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             ok = true;
             run.filtered = sun.filtered();
             sun.setCasters({&terrain, &ride});
+            sun.setBakeCloudShadows(true); // step 10n: as the game, and OpenGL above
             std::vector<TrainModel::Part> parts;
             TrainModel::parts(track, kSpline, kSeconds, parts);
             ride.setTrain(parts);
@@ -461,12 +482,108 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                     break;
                 if (f.into == &shots[f.shot])
                     run.seeThroughDraws[f.shot] = terrain.windowSeeThroughDraws();
+                if (f.into == &shots[0])
+                {
+                    run.blockDraws = terrain.drawCalls();
+                    run.solidDraws = terrain.solidDraws();
+                }
                 if (f.into == &shots[f.shot])
                     run.passes[f.shot] = sun.shadowPasses();
                 if (f.into == &shots[1])
                     run.shadowDraws = sun.shadowDraws();
             }
             run.farMaps = sun.farMapsDrawn();
+
+            // Step 10n: the 9:00 shot again, its clouds' shadow worked out
+            // per pixel (no map): nearly the same picture, and changed (the
+            // map was read)
+            run.cloudMaps = sun.cloudMapsDrawn();
+            if (ok)
+            {
+                const Camera cam = camera(track, kViews[1]);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sun.setBakeCloudShadows(false);
+                sun.set(lightingFrame(track, cam, kHours[1], true), cam.eye);
+                float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                SunLight::skyColor(kHours[1], sky);
+                std::vector<unsigned char> exact;
+                ok = capture(renderer, sky, {&sun, &terrain, &ride, &terrain.seeThrough()}, exact,
+                             error);
+                sun.setBakeCloudShadows(true);
+                int most = 0;
+                if (ok)
+                {
+                    run.cloudDiffer = differing(shots[1], exact, 2, most);
+                    run.cloudTouched = differing(shots[1], exact, 0, most);
+                }
+            }
+
+            // Step 10m: the far train stamped on the coarse map. The 9:00
+            // shot's camera, but the shadows' focus moved away until the
+            // train is past the fine map: its shadow comes from the coarse
+            // map. The same pictures, the train at two places, drawn into
+            // the coarse map (the map drawn again as it moves) and stamped
+            // on a copy of it kept without the train (not drawn again): the
+            // pictures must be the same, so the old shadow was wiped off.
+            const Camera cam = camera(track, kViews[1]);
+            const float startU = track.trainU;
+            const float us[2] = {startU, startU + 0.15f};
+            float shift[3] = {0.0f, 0.0f, 0.0f};
+            const float offsets[4][2] = {
+                {250.0f, 0.0f}, {0.0f, 250.0f}, {180.0f, 180.0f}, {180.0f, -180.0f}};
+            for (int i = 0; i < 4 && ok && !run.stampFar; ++i)
+            {
+                LightingFrame f = lightingFrame(track, cam, kHours[1], true, false);
+                f.focus[0] += offsets[i][0];
+                f.focus[2] += offsets[i][1];
+                FarShadowState scratch;
+                SunLight::Plan p;
+                SunLight::plan(f, 2048, 4096, scratch, p, true);
+                run.stampFar = p.farTrain;
+                shift[0] = offsets[i][0];
+                shift[2] = offsets[i][1];
+            }
+            std::vector<unsigned char> pictures[2][2], noTrain;
+            auto draw = [&](float u, bool withTrain, std::vector<unsigned char> &into) {
+                track.trainU = u;
+                std::vector<TrainModel::Part> moved;
+                TrainModel::parts(track, kSpline, kSeconds, moved);
+                ride.setTrain(moved);
+                LightingFrame f = lightingFrame(track, cam, kHours[1], true, false);
+                f.hasTrain = f.hasTrain && withTrain;
+                for (int k = 0; k < 3; ++k)
+                    f.focus[k] += shift[k];
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sun.set(f, cam.eye);
+                float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                SunLight::skyColor(kHours[1], sky);
+                return capture(renderer, sky, {&sun, &terrain, &ride}, into, error);
+            };
+            for (int stamped = 0; stamped < 2 && ok && run.stampFar; ++stamped)
+            {
+                sun.setStampFarTrain(stamped == 1);
+                if (stamped)
+                    run.stamping = sun.stamping();
+                ok = draw(us[0], true, pictures[stamped][0]);
+                const int maps = sun.farMapsDrawn(), stamps = sun.stampsDrawn();
+                ok = ok && draw(us[1], true, pictures[stamped][1]);
+                (stamped ? run.stampRedraws : run.plainRedraws) = sun.farMapsDrawn() - maps;
+                if (stamped)
+                    run.stampsMoved = sun.stampsDrawn() - stamps;
+            }
+            if (ok && run.stampFar)
+            {
+                int most = 0;
+                for (int i = 0; i < 2; ++i)
+                    run.stampDiffer[i] = differing(pictures[0][i], pictures[1][i], 2, most);
+                ok = draw(us[1], false, noTrain);
+                run.stampShadow = darker(pictures[1][1], noTrain);
+            }
+            sun.setStampFarTrain(false);
+            track.trainU = startU;
+            ride.setTrain(parts);
         }
         ride.stop();
         terrain.stop();
@@ -534,6 +651,52 @@ void checkPlan(const CTrack &track)
     SunLight::plan(frame, 2048, 4096, farState, plan, true);
     expect(plan.farTrain && !plan.farNeedsUpdate,
            "... stamped apart, its moving does not draw the coarse map again");
+    // Step 10m: the stamp's own rules (SunLight::TrainStamp, which both
+    // OpenGL and Vulkan follow): due, whole, when the cached map is drawn
+    // again; then only when the train moves in the map or leaves it, the
+    // old rectangle copied back; its rectangle round the train.
+    {
+        SunLight::TrainStamp stamp;
+        farState.valid = false;
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        const float *coarse = plan.coarse.matrix;
+        const float *at = frame.trainCenter;
+        bool inside = true;
+        for (int axis = 0; axis < 2; ++axis)
+        {
+            const float texel = (coarse[axis] * at[0] + coarse[4 + axis] * at[1] +
+                                 coarse[8 + axis] * at[2] + coarse[12 + axis]) *
+                                4096;
+            inside = inside && texel > static_cast<float>(stamp.trainRect[axis]) &&
+                     texel < static_cast<float>(stamp.trainRect[2 + axis]);
+        }
+        bool rules = plan.farNeedsUpdate && stamp.needed && stamp.whole && inside;
+        farState.valid = true;
+        stamp.drawn(plan.farTrain);
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && !stamp.needed; // nothing moved
+        frame.trainKey = 7;
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && stamp.needed && !stamp.whole && stamp.hasTrain;
+        stamp.drawn(plan.farTrain);
+        const float away[3] = {at[0], at[1], at[2]};
+        for (int k = 0; k < 3; ++k)
+            frame.trainCenter[k] = frame.focus[k]; // back near: in the fine map only
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && !plan.farTrain && stamp.needed && !stamp.whole;
+        stamp.drawn(plan.farTrain);
+        SunLight::plan(frame, 2048, 4096, farState, plan, true);
+        stamp.update(plan, frame, 4096);
+        rules = rules && !stamp.needed && !stamp.hasTrain;
+        for (int k = 0; k < 3; ++k)
+            frame.trainCenter[k] = away[k];
+        expect(rules, "the train's stamp is due when the coarse map is drawn again (all of it), "
+                      "when the train moves in it or leaves it, and only then");
+    }
     SunLight::plan(frame, 2048, 4096, farState, plan, false);
     farState.valid = true;
     frame.trainKey = 3;
@@ -634,19 +797,25 @@ void checkSunset(const CTrack &track)
     expect(rgb[0] > rgb[2], "... and orange at 18:00");
 }
 
-// sun.frag (read from the repository root) carries SkyHorizon.h's GLSL as it
-// is, its hash made precise as SeaGlsl::port() makes the sea's.
+// sun.frag and cloudMap.frag (read from the repository root) carry
+// SkyHorizon.h's GLSL as it is, its hash made precise as SeaGlsl::port()
+// makes the sea's.
 void checkSkyHorizon()
 {
-    std::ifstream file("src/shaders/sun.frag", std::ios::binary);
-    std::stringstream text;
-    text << file.rdbuf();
-    std::string frag = text.str(), sky = SeaGlsl::precise(kSkyHorizonGlsl);
-    frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
-    sky.erase(0, sky.find_first_not_of('\n'));
-    std::printf("sun.frag: %zu bytes; SkyHorizon.h's GLSL: %zu bytes\n", frag.size(), sky.size());
-    expect(!frag.empty() && frag.find(sky) != std::string::npos,
-           "sun.frag has SkyHorizon.h's GLSL as it is (copy it again if that changed)");
+    for (const char *path : {"src/shaders/sun.frag", "src/shaders/cloudMap.frag"})
+    {
+        std::ifstream file(path, std::ios::binary);
+        std::stringstream text;
+        text << file.rdbuf();
+        std::string frag = text.str(), sky = SeaGlsl::precise(kSkyHorizonGlsl);
+        frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
+        sky.erase(0, sky.find_first_not_of('\n'));
+        std::printf("%s: %zu bytes; SkyHorizon.h's GLSL: %zu bytes\n", path, frag.size(),
+                    sky.size());
+        const std::string what =
+            std::string(path) + " has SkyHorizon.h's GLSL as it is (copy it again if that changed)";
+        expect(!frag.empty() && frag.find(sky) != std::string::npos, what.c_str());
+    }
 }
 
 // sun.frag carries MaterialOptics.h's and MaterialLighting.h's GLSL as they
@@ -864,6 +1033,36 @@ int main(int argc, char **argv)
                     kHours[3], run.seeThroughDraws[3], seen);
         expect(run.seeThroughDraws[3] > 0 && seen * 100 >= total,
                "the water and the glass show (a hundredth of the picture or more)");
+        // step 10l (ADR 0028, 0029): the solid textures' blocks drawn with
+        // no discard and their backs culled, the leaves still cut out
+        std::printf("%.0f:00: %d of %d block draws with no cut-out\n", kHours[0], run.solidDraws,
+                    run.blockDraws);
+        expect(run.solidDraws > 0 && run.solidDraws < run.blockDraws,
+               "the solid textures drew with no cut-out, the others with it");
+        // step 10m: the far train stamped on the coarse map (ADR 0030)
+        std::printf("the far train: drawn into the coarse map vs stamped on it: %d and %d pixels "
+                    "differ; moving it drew the map %d time(s) drawn in, %d stamped (%d "
+                    "stamp(s)); its stamped shadow darkens %d pixels\n",
+                    run.stampDiffer[0], run.stampDiffer[1], run.plainRedraws, run.stampRedraws,
+                    run.stampsMoved, run.stampShadow);
+        expect(run.stampFar, "the train was found in the coarse map, the focus moved away");
+        // (no second map: no memory for it, or the card cannot copy the
+        // depth format; the train is then drawn into the coarse map)
+        expect(run.stamping, "the card keeps the coarse map without the train (stamping on)");
+        expect(run.stampDiffer[0] == 0 && run.stampDiffer[1] == 0,
+               "stamped or drawn in, the same pictures (the old shadow wiped off)");
+        expect(run.plainRedraws > 0 && run.stampRedraws == 0 && run.stampsMoved > 0,
+               "stamped, the train's moving draws only the stamp, not the coarse map");
+        expect(run.stampShadow * 1000 >= total,
+               "the stamped train's shadow shows (a thousandth of the picture or more)");
+        // step 10n: the clouds' shadow from its map (ADR 0030)
+        std::printf("the clouds' shadow map: drawn %d time(s); %.0f:00 with it vs per pixel: %d "
+                    "pixels differ by more than 2, %d at all\n",
+                    run.cloudMaps, kHours[1], run.cloudDiffer, run.cloudTouched);
+        expect(run.cloudMaps > 0, "the clouds' shadow map was drawn");
+        expect(run.cloudDiffer >= 0 && run.cloudDiffer * 1000 <= total,
+               "from the map, nearly the clouds per pixel (a thousandth of the picture or less)");
+        expect(run.cloudTouched > 0, "... but not exactly: the map was read");
     }
 
     std::printf("%s\n", failures == 0 ? "SunParityCheck passed" : "SunParityCheck FAILED");

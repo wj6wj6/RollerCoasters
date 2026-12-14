@@ -1,6 +1,6 @@
 // data/options.txt (SavedOptions.h): the renderer is read and written as "renderer:opengl" or
-// "renderer:vulkan", a missing or unknown value leaves OpenGL, and lines another version wrote
-// come back out unchanged; the frame-rate cap is "maxFps:<n>" or "maxFps:display".
+// "renderer:vulkan", a missing or unknown value leaves Vulkan (the default), and lines another
+// version wrote come back out unchanged; the frame-rate cap is "maxFps:<n>" or "maxFps:display".
 #include "SavedOptions.h"
 
 #include <cstdio>
@@ -21,21 +21,33 @@ int main()
 {
     using AppControl::Renderer;
     SavedOptions options;
-    expect(options.renderer == Renderer::OpenGL, "OpenGL until something else is chosen");
+    expect(options.renderer == Renderer::Vulkan, "Vulkan until something else is chosen");
 
-    options.renderer = Renderer::Vulkan;
+    options.renderer = Renderer::OpenGL;
     SavedOptions back;
     back.load(options.save());
-    expect(back.renderer == Renderer::Vulkan, "Vulkan is saved and read back");
+    expect(back.renderer == Renderer::OpenGL, "OpenGL is saved and read back");
+    expect(options.save().find("\nrenderer:opengl\n") != std::string::npos,
+           "as a block game's options.txt: renderer:opengl");
+    options.renderer = Renderer::Vulkan;
     expect(options.save().find("\nrenderer:vulkan\n") != std::string::npos,
-           "as a block game's options.txt: renderer:vulkan");
+           "... and renderer:vulkan");
+    // (Vulkan is the default too: read after an OpenGL line, so a
+    // "vulkan" that load() did not read would leave OpenGL)
+    back.load("renderer:opengl\nrenderer:vulkan\n");
+    expect(back.renderer == Renderer::Vulkan, "renderer:vulkan is read back");
 
-    back.load("renderer : vulkan \r\n");
-    expect(back.renderer == Renderer::Vulkan, "spaces and Windows line ends are allowed");
-    back.load("renderer:directx\n");
-    expect(back.renderer == Renderer::OpenGL, "an unknown renderer leaves OpenGL");
-    back.load("");
-    expect(back.renderer == Renderer::OpenGL, "an empty file leaves OpenGL");
+    // (the values that are not the default, so a line not read shows)
+    back.load("renderer : opengl \r\n");
+    expect(back.renderer == Renderer::OpenGL, "spaces and Windows line ends are allowed");
+    SavedOptions unknown;
+    unknown.renderer = Renderer::OpenGL;
+    unknown.load("renderer:directx\n");
+    expect(unknown.renderer == Renderer::Vulkan, "an unknown renderer leaves the default");
+    SavedOptions empty;
+    empty.renderer = Renderer::OpenGL;
+    empty.load("");
+    expect(empty.renderer == Renderer::Vulkan, "an empty file leaves the default");
 
     back.load("fov:90\nrenderer:vulkan\nguiScale:3\n");
     const std::string text = back.save();

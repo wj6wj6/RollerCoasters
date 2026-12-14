@@ -3,9 +3,10 @@
 // counts once, Update timed between frames goes to the next frame, the graphics card's
 // timestamps are matched to the stamps in the order they were made (and a wrong count or a
 // frame too old is ignored), the summary's frames a second, averages, minimum, maximum and 95th
-// percentile, nothing is recorded while switched off, PerfScope reports to the active
-// PerfStats, the --benchmark report names the biggest cost, and the F3 screen lays out inside
-// the window at the smallest GUI size.
+// percentile, how often frames were shown (start to start), nothing is recorded while
+// switched off, PerfScope reports to the active PerfStats, the --benchmark report names the
+// biggest cost and says when frames were held back (a driver frame limit), and the F3 screen
+// lays out inside the window at the smallest GUI size.
 #include "PerfOverlay.h"
 #include "PerfStats.h"
 #include "Ui/Gui.h"
@@ -117,6 +118,46 @@ int main()
     expect(same(g.gpuWork, 20.0) && same(g.cost(), 20.0),
            "the card's work is its phases, and the slower side is the cost");
 
+    // Step 10j: a renderer that times the card itself (Vulkan) keeps its
+    // marks with PerfMarks, by the same rules, and hands the times over.
+    {
+        PerfMarks marks;
+        expect(marks.begin(S::Shadows) && marks.begin(S::Land) && marks.end(S::Land) &&
+                   marks.end(S::Shadows),
+               "PerfMarks: a timestamp at each begin and end");
+        expect(marks.begin(S::Scene) && !marks.begin(S::Scene) && marks.begin(S::Land) &&
+                   marks.end(S::Land) && !marks.end(S::Scene) && marks.end(S::Scene),
+               "PerfMarks: a stage begun inside itself is marked once");
+        expect(!marks.begin(S::Swap) && !marks.end(S::Swap) && !marks.end(S::Post),
+               "PerfMarks: no mark for what the card does not draw, nor for an end alone");
+        expect(marks.marks().size() == 8, "PerfMarks: eight marks");
+        const std::vector<uint64_t> at = {0,         1'000'000,  // Shadows, Land begin
+                                          3'000'000, 4'000'000,  // Land 2 ms, Shadows 4 ms
+                                          4'000'000, 5'000'000,  // Scene, Land begin
+                                          5'500'000, 9'000'000}; // Land 0.5 ms, Scene 5 ms
+        const std::array<double, PerfStats::kStages> times =
+            PerfStats::gpuStageTimes(marks.marks(), at);
+        expect(same(times[static_cast<size_t>(S::Shadows)], 4.0) &&
+                   same(times[static_cast<size_t>(S::Land)], 2.5) &&
+                   same(times[static_cast<size_t>(S::Scene)], 5.0),
+               "gpuStageTimes: a stage's begin to end, a part added up");
+        const auto second = std::make_unique<PerfStats>(); // (big: its history)
+        PerfStats &other = *second;
+        other.setEnabled(true);
+        const uint64_t frame = other.beginFrame(50.0);
+        other.endFrame(50.01);
+        other.gpuTimes(frame, times);
+        const PerfStats::Frame &h = *other.frames().front();
+        expect(h.gpuDone && same(h.gpuWork, 9.0) && same(h.gpu[static_cast<size_t>(S::Land)], 2.5),
+               "gpuTimes: the frame's card times, its work the phases added up");
+        std::array<double, PerfStats::kStages> again{};
+        again[static_cast<size_t>(S::Scene)] = 1.0;
+        other.gpuTimes(frame, again);
+        expect(same(other.frames().front()->gpuWork, 9.0), "gpuTimes: a frame's times come once");
+        marks.clear();
+        expect(marks.marks().empty() && marks.begin(S::Scene), "PerfMarks: cleared for a frame");
+    }
+
     // More frames for the summary: costs 10, 20, 30 ms, a frame every 0.25 s.
     perf.clear();
     for (int n = 0; n < 3; ++n)
@@ -133,8 +174,32 @@ int main()
                same(s.p95Cost, 30.0),
            "average, minimum, maximum and 95th percentile");
     expect(same(s.cpu[static_cast<size_t>(S::Scene)], 20.0), "a stage's average a frame");
+    expect(same(s.avgShown, 250.0) && same(s.medianShown, 250.0),
+           "shown: from one frame's start to the next's");
     s = perf.summary(101.2, 0.8); // the frames are 1.2, 0.95 and 0.7 s old
     expect(s.frames == 1 && same(s.fps, 2.0), "only the frames inside the time asked for");
+    expect(same(s.avgShown, 0.0) && same(s.medianShown, 0.0), "one frame: no interval shown");
+
+    // Fast at first, then held at 60 fps (a driver frame limit): intervals
+    // 5, 5, 16.67, 16.67, 16.67 ms; the average is pulled down, the median
+    // is what most frames got.
+    {
+        auto held = std::make_unique<PerfStats>(); // (too big for the stack)
+        held->setEnabled(true);
+        const double gaps[] = {5.0, 5.0, 1000.0 / 60.0, 1000.0 / 60.0, 1000.0 / 60.0};
+        double start = 50.0;
+        for (int n = 0; n < 6; ++n)
+        {
+            if (n > 0)
+                start += ms(gaps[n - 1]);
+            held->beginFrame(start);
+            held->endFrame(start + ms(1.0));
+        }
+        const PerfStats::Summary h = held->summary(start + 0.1);
+        expect(h.frames == 6 && same(h.avgShown, (10.0 + 50.0) / 5.0) &&
+                   same(h.medianShown, 1000.0 / 60.0),
+               "shown: the average and the median of uneven intervals");
+    }
 
     // A frame long gone is not found any more.
     const uint64_t old = perf.frames().front()->id;
@@ -181,6 +246,25 @@ int main()
                text.find("graphics card") != std::string::npos,
            "the report names the biggest cost and where it is");
     expect(text.find("could run at 125 fps") != std::string::npos, "8 ms is 125 fps");
+    expect(text.find("shown:") == std::string::npos, "no shown line without two frames");
+    // Held at 60 fps by a frame limit (the Radeon 860M's Radeon Chill):
+    // the cost stays 8 ms, most frames come every 16.67, the report says
+    // so. The first frames were not held yet, so the average is shorter.
+    r.avgShown = 12.5;
+    r.medianShown = 1000.0 / 60.0;
+    const std::string held = PerfStats::report(r, {});
+    expect(held.find("shown: a frame every 12.50 ms on average (80 fps), median 16.67 ms (60 fps), "
+                     "held back") != std::string::npos,
+           "the report says when frames are held back, each time with its own fps");
+    // A short run (300 frames): the limit began late, so the median is
+    // still fast, but the average shows it.
+    r.avgShown = 12.2;
+    r.medianShown = 9.7;
+    expect(PerfStats::report(r, {}).find("held back") != std::string::npos,
+           "held back also when only the average is clearly longer");
+    r.avgShown = r.medianShown = 8.2;
+    expect(PerfStats::report(r, {}).find("held back") == std::string::npos,
+           "frames as fast as their cost are not held back");
 
     // The F3 screen at the smallest GUI (320 x 240 units) stays inside the window.
     perf.setEnabled(true);
@@ -197,10 +281,24 @@ int main()
     info.renderer = "A graphics card with a very long name that will not fit on one line at all";
     info.glVersion = "4.6";
     SceneSettings settings;
+    settings.water = true;
+    settings.rain = true;
     info.lines = PerfOverlay::sceneLines(settings);
     expect(info.lines.size() == 3 && info.lines[0] == "Camera: World" &&
+               info.lines[1] == settings.graphics.summary() &&
+               info.lines[1].rfind("Graphics: ", 0) == 0 &&
                info.lines[1].find("shadows") != std::string::npos,
-           "the scene's lines name the camera and the switches");
+           "the scene's lines name the camera and Video Settings' preset");
+    expect(info.lines[2].rfind("World: ", 0) == 0 &&
+               info.lines[2].find(", sea") != std::string::npos &&
+               info.lines[2].find(", rain") != std::string::npos,
+           "the world's line names the sea and the rain");
+    settings.water = false;
+    settings.rain = false;
+    expect(PerfOverlay::sceneLines(settings)[2].find(", sea") == std::string::npos &&
+               PerfOverlay::sceneLines(settings)[2].find(", rain") == std::string::npos,
+           "without the sea and the rain, the world's line leaves them out");
+    info.lines = PerfOverlay::sceneLines(settings);
     expect(PerfOverlay::trackLine(1665, 2977, 48, true) ==
                    "Rails: 1665 samples, adaptive (fixed: 2977)" &&
                PerfOverlay::trackLine(2977, 2977, 48, false) ==

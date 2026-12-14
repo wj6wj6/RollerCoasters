@@ -252,7 +252,7 @@ void TrainWindow::run()
     {
         double now = glfwGetTime();
         // sleep until something is due: a timer, a frame already asked for;
-        // while the train runs or the water, clouds and plants move (Light+),
+        // while the train runs or the water, clouds and plants move (Lighting: Shader),
         // a frame every time the screen can show one (vsync sets the pace),
         // or as often as Max FPS lets
         double wait = 0.25;
@@ -262,7 +262,7 @@ void TrainWindow::run()
         const double frameDue = m_pacer.wait(now);
         // (not while minimised: nothing shows, and the swap may not wait)
         const bool shown = glfwGetWindowAttrib(window, GLFW_ICONIFIED) == 0;
-        if ((settings.run || settings.lighting) && shown)
+        if ((settings.run || settings.graphics.lighting) && shown)
             wait = std::min(wait, frameDue);
         // the performance screen's numbers change even when nothing moves
         const bool perfShown = menu.perfShown && !automated;
@@ -301,7 +301,7 @@ void TrainWindow::run()
         if (perfShown && now - m_lastDraw >= kPerfRefreshSeconds)
             trainView->damage(1);
         // keep the water, clouds and plants moving even when the train is stopped
-        if (settings.lighting && shown)
+        if (settings.graphics.lighting && shown)
             trainView->damage(1);
         // a frame asked for waits for its turn (Max FPS); the train has
         // moved meanwhile, as far as the time took it
@@ -498,6 +498,30 @@ void TrainWindow::setMaxFps(int fps)
     damageMe();
     if (!automated && !savedOptions.saveFile())
         std::fprintf(stderr, "Could not save the settings in %s\n", SavedOptions::kFile);
+}
+
+void TrainWindow::graphicsChanged()
+{
+    damageMe();
+    savedOptions.graphics = settings.graphics;
+    savedOptions.graphicsSaved = true;
+    if (!automated && !savedOptions.saveFile())
+        std::fprintf(stderr, "Could not save the settings in %s\n", SavedOptions::kFile);
+}
+
+void TrainWindow::useSavedGraphics(bool integratedGpu)
+{
+    // The first run (or the first with Video Settings): High, as the
+    // picture was before them, or Medium on a processor's own graphics,
+    // kept from then on.
+    if (!savedOptions.graphicsSaved)
+    {
+        savedOptions.graphics.apply(GraphicsSettings::firstPreset(integratedGpu));
+        settings.graphics = savedOptions.graphics;
+        graphicsChanged();
+        return;
+    }
+    settings.graphics = savedOptions.graphics;
 }
 
 void TrainWindow::materialsChanged()
@@ -741,22 +765,26 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         if (value != AppControl::Switch::Keep)
             setting = value == AppControl::Switch::On;
     };
+    // a preset first, then the switches change its details
+    if (options.graphics >= 0)
+        settings.graphics.apply(static_cast<GraphicsSettings::Preset>(options.graphics));
     set(settings.scenery, options.scenery);
-    set(settings.lighting, options.light);
+    set(settings.graphics.lighting, options.light);
     set(settings.water, options.water);
     set(settings.rain, options.rain);
-    set(settings.shadows, options.shadows);
+    set(settings.graphics.shadows, options.shadows);
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
     if (options.waves >= 0)
         settings.waves = options.waves;
     if (options.materials == 0)
-        settings.materials = false;
+        settings.graphics.materials = false;
     else if (options.materials > 0)
     {
-        settings.materials = true;
-        settings.materialReflections = options.materials;
+        settings.graphics.materials = true;
+        settings.graphics.blockReflections = options.materials;
     }
+    settings.graphics.detailChanged(); // Graphics: the preset they are, or Custom
     if (options.time >= 0)
         settings.timeOfDay = options.time;
     if (options.trainU >= 0)

@@ -1660,13 +1660,19 @@ void TrainView::drawFrame()
         //*********************************************************************
         setupObjects();
 
+        // ADR 0032: the sea is the world's, not the picture's
+        const bool sea = ClassicFrame::seaWanted(advanced, tw->settings.water);
+        if (sea)
+            drawClassicSeaFloor();
         drawStuff();
+        if (sea)
+            drawClassicSea();
     }
 
     // this time drawing is for shadows (except for top view). They are
     // flattened onto y = 0, which is only right on the level editor island
     // (ClassicFrame.h: Vulkan draws them by the same rule).
-    if (ClassicFrame::shadowsWanted(advanced, tw->settings.shadows,
+    if (ClassicFrame::shadowsWanted(advanced, tw->settings.graphics.shadows,
                                     tw->settings.camera == CameraView::Top, sceneryOn()))
     {
         PerfScope shadows(PerfStage::Shadows);
@@ -1697,6 +1703,50 @@ Pnt3f TrainView::trainPosition() const
         return Pnt3f(0, 0, 0);
     const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
     return m_pTrack->evaluatePosition(m_pTrack->trainU, splineType);
+}
+
+//************************************************************************
+//
+// * ADR 0032: the sea with Lighting: Classic. Its floor with the fixed
+//   lights (BlockMesh's shader for them), without the fish (Vulkan's fixed
+//   lights have none); then, after everything else, the sea's plane at its
+//   height out to the horizon, half see-through, depth tested, not
+//   written, with no planar shadow on it (ClassicFrame.h: Vulkan draws it
+//   by the same numbers).
+//========================================================================
+void TrainView::drawClassicSeaFloor()
+{
+    PerfScope part(PerfStage::Ocean);
+    // (no planar shadow on it, as Vulkan's sea floor; under the island the
+    // floor's mark kept for its shadows)
+    setupUnder();
+    m_ocean.draw(false, animationTime(), -1e9f, false);
+    setupObjects();
+}
+
+void TrainView::drawClassicSea()
+{
+    PerfScope part(PerfStage::Water);
+    float corners[4][3];
+    ClassicFrame::seaCorners(OceanWorld::waterLevel(), corners);
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
+                 GL_STENCIL_BUFFER_BIT);
+    glUseProgram(0);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    // under the island the sea fails the depth test: the floor's mark (its
+    // planar shadows) kept there; where the sea shows, no shadow on it
+    setupUnder();
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glColor4fv(ClassicFrame::kSeaColour);
+    glBegin(GL_QUADS);
+    for (const float (&corner)[3] : corners)
+        glVertex3fv(corner);
+    glEnd();
+    glPopAttrib();
 }
 
 //************************************************************************

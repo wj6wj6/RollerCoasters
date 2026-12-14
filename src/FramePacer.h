@@ -1,9 +1,10 @@
 /************************************************************************
      File:        FramePacer.h
 
-     Comment:     The frame-rate cap (Options > Lighting > Max FPS, saved
-                  in data/options.txt as maxFps). While the train runs or
-                  Light+ keeps the water, clouds and plants moving, the
+     Comment:     The frame-rate cap (Options > Video Settings > Max FPS,
+                  saved in data/options.txt as maxFps). While the train
+                  runs or Lighting: Shader keeps the water, clouds and
+                  plants moving, the
                   loop (TrainWindow::run) would otherwise draw a frame
                   every time the screen can show one; with a cap it waits
                   until the next frame is due. 0 is no cap: the screen's

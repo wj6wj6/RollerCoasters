@@ -58,7 +58,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 上表與下面各相機、編輯的按鍵都是預設值，可以在 Esc →`Controls...`（或標題的 `Options...`→`Controls...`）改，照方塊遊戲的 `Controls`→`Key Binds`：每個指令一列，有主要按鍵與第二個按鍵；點按鍵後按新的鍵（可以加 Ctrl／Shift／Alt，例如 `Ctrl+Z`；只按 Ctrl 等修飾鍵再放開就是那個鍵本身），按 Esc 清成 `None`，點別處取消。同一個相機下兩個指令用到同一個鍵時顯示成紅字（例如 Train 相機的 `Look Ahead Again` 和編輯的 `Tilt Point` 都是 R，但不會同時能用，所以不算衝突）。每列的 `Reset` 回到預設，`Reset All` 全部回到預設。設定存在 exe 旁的 `data/keybinds.txt`，下次開啟沿用；左上角提示、快捷欄格子角落與 `Camera` 畫面的說明會顯示改過的鍵。Esc 本身不能改。Fly 相機的移動鍵按住時不管修飾鍵（按 Ctrl 加速時 W 照樣前進）；Fly 上升／下降原本還有 Page Up／Page Down，現在每個指令最多兩個鍵，預設保留 Space／E 與 Shift／Q。
 
-選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Lighting`（Light+、Shadows、Headlight、Bloom、SSAO、Time、Fullscreen、Max FPS：`Run` 或 `Light+` 讓畫面一直動時每秒最多畫幾幀，預設 60，`Display` 跟著螢幕更新率，存在 `data/options.txt`；Renderer：OpenGL 或 Vulkan，存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），少數效果之後才有（`A few effects later`），開不起來時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Rain、Scenery、Grand Tour、Waves 海面波浪模式、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
+選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Video Settings`（畫質預設檔與細項，見下方「畫質」；Max FPS：`Run` 或 Lighting 是 `Shader` 讓畫面一直動時每秒最多畫幾幀，預設 60，`Display` 跟著螢幕更新率，存在 `data/options.txt`；Fullscreen、Renderer：OpenGL 或 Vulkan，也存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），預設是 Vulkan（旁邊顯示 `The default`），開不起來或畫到一半失敗時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Rain、Scenery、Grand Tour、Waves 海面波浪模式、Time 時間、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
 
 - `Grand Tour` 是一條 62 個控制點的長路線（每個轉彎的夾角都不小於 90 度，沒有銳角的急彎或髮夾彎），繞行整座方塊風島嶼與東北新大陸後潛入海底再回來：
   從海上飛向村莊（風車、小屋、麥田、路燈）→ 沿雪山岩壁螺旋爬升，跨過從山上一路跌進海裡的溪流瀑布 →
@@ -110,14 +110,27 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
     按 `G`／`R` 開始編輯時相機會停住、滑鼠鎖定解除，讓控制點跟著滑鼠走，`Shift` + `X`／`Y`／`Z` 也能鎖定平面；結束後仍按著的飛行鍵會繼續飛。
   - 數字鍵盤 `1`／`7`／`0` 切換 World／Top／Train 相機。快捷欄上方會顯示目前相機、選取的控制點與操作中的數值。
   - 控制點是編輯輔助，不投射陰影。
-- 光影：`Light+` 開啟 shader 逐像素光照與 shadow map 陰影，關閉即回到原本固定管線畫面。
-  `Shadows`、`Headlight`（列車頭燈）、`Water`（島外海面波浪、反射與折射）、`Bloom`（泛光與 god rays）、`SSAO` 可個別開關；
-  `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，地平線朝太陽一側是橘金、另一側是淡淡的玫瑰色，往上經過淡金到灰藍，不會整片紫紅，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
-- 特殊材質（`Lighting` →`Materials...`，需要 `Light+`）：各種材質用自己的參數決定反光，照物理的 GGX 高光與 Fresnel 反射：
+- 畫質（`Video Settings`，照方塊遊戲的 Video Settings）：最上面 `Graphics` 選預設檔，一次設好下面全部細項，之後改任何細項就顯示 `Custom`。預設檔決定畫得多精細，不決定世界裡有什麼（海、雨、景物在 `World`）。
+  滑鼠移到按鈕上時下方說明它做什麼，`Classic` 用不到的項目變灰。全部存在 `data/options.txt`，下次開啟沿用；第一次開啟是 `High`，只有內顯時是 `Medium`。
+
+  | 細項 | Classic | Low | Medium | High（預設） |
+  | --- | --- | --- | --- | --- |
+  | Lighting | Classic（課程原本的固定管線） | Shader | Shader | Shader |
+  | Shadows | 平坦島的平面陰影 | Off | On | On |
+  | Bloom（泛光） | － | Off | On | On |
+  | God Rays（太陽光束） | － | Off | Off | On |
+  | SSAO | － | Off | Off | On |
+  | Block Reflections | － | Off | Sky | Screen |
+
+  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）。`Shader` 不管後製開哪些都有天空。`Max FPS`、`Headlight`（列車頭燈）與 `Materials` 不受預設檔影響。命令列 `--graphics classic|low|medium|high` 選預設檔，之後的 `--light`、`--shadows`、`--materials` 再改細項。
+- 光影：Lighting 是 `Shader` 時用 shader 逐像素光照與 shadow map 陰影，`Classic` 回到原本固定管線畫面。
+  `Water`（島外海面波浪、反射與折射，在 `World`）；
+  `World` 的 `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，地平線朝太陽一側是橘金、另一側是淡淡的玫瑰色，往上經過淡金到灰藍，不會整片紫紅，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
+- 特殊材質（`Video Settings` →`Materials...`，需要 Lighting: `Shader`）：各種材質用自己的參數決定反光，照物理的 GGX 高光與 Fresnel 反射：
   - 鋼軌與墊板是磨亮的鋼、礦車與燈籠框是鐵、金塊與金礦裡的金點是黃金：金屬沒有自己的漫射色，用自己的顏色映出天空與景物（金塊映出金色的天空）。
   - 水晶與鑽石：低粗糙度，表面有一格格小切面在太陽方向閃光，閃光帶彩色的「火光」；玻璃與海燈籠：Fresnel 反射，斜看比正看亮；冰：上面一層水膜（clear coat）；雪：霧面但會細細閃爍；海晶石：隨角度變色的薄膜；熔岩與岩漿塊：光的強度。礦石只有彩色的礦點有材質，周圍的石頭不變；雪土只有雪的部分。
   - 每種材質都有 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 七個滑桿，拖動立即生效，`Reset` 回預設；數值存在 exe 旁的 `data/materials.txt`。
-  - `Reflections`：`Off` 只有太陽高光，`Sky` 只映天空，`Screen`（預設）再加上螢幕空間追蹤（SSR）映出畫面上的景物，粗糙的材質多追幾條抖動的光線讓倒影變模糊，沒打中的光線退回天空。螢幕外與鏡頭後面的東西映不出來（同水面 SSR）。
+  - `Reflections`（就是 `Video Settings` 的 `Block Reflections`）：`Off` 只有太陽高光，`Sky` 只映天空，`Screen`（預設）再加上螢幕空間追蹤（SSR）映出畫面上的景物，粗糙的材質多追幾條抖動的光線讓倒影變模糊，沒打中的光線退回天空。螢幕外與鏡頭後面的東西映不出來（同水面 SSR）。
   - 平坦編輯島（`Scenery` 關）北邊有一排展示台：金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿，站在冰地板上。
   - `--materials sky|screen` 從命令列開啟材質並選反射方式，`--materials off` 整個關掉特殊材質（`Reflections: Off` 只能從選單選），`--menu materials` 直接打開設定畫面。
 - 列車：方塊遊戲的礦車列車：最前面是燃燒中的熔爐礦車（爐口發光），後面五節礦車，每節各自沿軌道轉向；每節坐一位方塊遊戲玩家，大小、比例與坐姿都和遊戲裡坐在礦車上一樣（雙腳往前），動作跟著軌道：爬坡時雙手向前扶著車緣、往上看，下坡時大多高舉雙手、身體後仰（約三分之一的人仍扶著車緣），彎道時身體往外側傾，平路時轉頭張望、偶爾揮手。套用材質包時，乘客換成材質包裡的玩家外觀（steve、alex 等，每人不同），礦車與熔爐也用材質包的圖。
