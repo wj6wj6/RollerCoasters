@@ -323,7 +323,9 @@ class Scene : public SceneCallbacks
     void drawGround() override
     {
         glEnable(GL_TEXTURE_2D);
-        m_arena.draw(m_solids, 0);
+        // the solid faces' backs culled, as LandWorld::draw() (ADR 0029;
+        // Vulkan: setCullSolidBacks, step 10l), in the mirrored picture too
+        m_arena.draw(m_solids, 0, BlockMesh::Faces::CullSolidBacks);
         m_arena.draw(m_plants, 0);
         glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
     }
@@ -508,7 +510,9 @@ struct VulkanRun
     int bloomPasses[kShots] = {}, murkPasses[kShots] = {};
     bool godRays[kShots] = {};
     int bloomOffPasses = -1; // ... and in a frame with Bloom off
-    bool bloomOffRays = true;
+    bool bloomOffRays = false;
+    int raysOffPasses = -1; // ... and with God Rays off as well
+    bool raysOffRays = true;
     // step 9b, in each shot: the SSAO's passes, the wet ground, the sea's quads
     int aoPasses[kShots] = {}, seaQuadsIn[kShots] = {};
     bool wetDrawn[kShots] = {};
@@ -520,7 +524,15 @@ struct VulkanRun
     // passes, and the pixels it changes
     int materialPasses[kShots] = {};
     int skyPasses = -1, skyChanged = -1;
+    // step 10n: the scene's sky drawn after the ground in the first shot;
+    // that shot again with the sky first, the pixels that changed
+    bool skyBehind = false;
+    int skyFirstChanged = -1;
     std::string lifeError; // VulkanSeaLife::error()
+    // step 10l, the first shot (the reflection and the scene): the island's
+    // block draws, and of them with no cut-out; whether the card clips
+    int blockDraws = 0, solidDraws = 0;
+    bool clipDistance = false;
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -571,7 +583,9 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain;
-        VulkanTerrain seaFloor; // step 8c: the same class, the sea's pictures and chunks
+        VulkanTerrain seaFloor;          // step 8c: the same class, the sea's pictures and chunks
+        terrain.setCullSolidBacks(true); // (as OpenGL's, step 10l; OceanWorld::draw() culls)
+        seaFloor.setCullSolidBacks(true);
         VulkanSeaLife life;
         VulkanRide ride;
         VulkanSea sea;
@@ -587,8 +601,10 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             ok = true;
             // in OpenGL's order: drawObjects(true), then drawUnderwater(true);
             // drawGround(), drawUnderwater(false), then drawObjects(false)
+            // (step 10n: the sky between the sea floor's life and the ride)
             sun.setCasters({&terrain, &ride, &seaFloor});
-            sea.setDrawers({&terrain, &seaFloor, &life, &ride});
+            sun.setBakeCloudShadows(true); // step 10n: as renderAdvancedFrame()
+            sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
             std::vector<TrainModel::Part> parts;
             TrainModel::parts(track, kSpline, kSeconds, parts);
             ride.setTrain(parts);
@@ -608,7 +624,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 sea.setOn(s.water);
                 sun.setCasters({&terrain, &ride, s.water ? &seaFloor : nullptr});
                 sea.setDrawers(
-                    {&terrain, s.water ? &seaFloor : nullptr, s.water ? &life : nullptr, &ride});
+                    {&terrain, s.water ? &seaFloor : nullptr, s.water ? &life : nullptr, &ride}, 3);
                 // the same frames as OpenGL's: the wave equation's run, its
                 // stones in the first (a frame drawn again at the same time
                 // takes no steps, so capture()'s tries change nothing)
@@ -658,6 +674,13 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.seeThroughDraws[shot] = sea.seeThroughDraws();
                 run.materialPasses[shot] = sea.materialPasses();
                 run.seaQuadsIn[shot] = sea.seaQuads();
+                if (shot == 0)
+                {
+                    run.blockDraws = terrain.drawCalls();
+                    run.solidDraws = terrain.solidDraws();
+                    run.clipDistance = renderer.clipDistance();
+                    run.skyBehind = sea.skyBehind();
+                }
                 if (s.camera == 3) // the pond's shot
                     run.landWaterDraws = sea.landWaterDraws();
                 if (s.camera == 2)
@@ -668,12 +691,13 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 }
             }
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
-            // bloom passes and no god rays (the validation layer watches it)
+            // bloom passes but the god rays, which have their own switch;
+            // then God Rays off as well (the validation layer watches it)
             if (ok)
             {
                 sea.setOn(true);
                 sun.setCasters({&terrain, &ride, &seaFloor});
-                sea.setDrawers({&terrain, &seaFloor, &life, &ride});
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
                 sea.setBloom(false);
                 const Shot &s = kShotList[1];
                 const Camera cam = camera(s.camera);
@@ -689,6 +713,13 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(), {&sun, &sea});
                 run.bloomOffPasses = sea.bloomPasses();
                 run.bloomOffRays = sea.godRaysDrawn();
+                // God Rays off too (Video Settings): no rays either
+                sea.setGodRays(false);
+                if (ok)
+                    ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(), {&sun, &sea});
+                run.raysOffPasses = sea.bloomPasses();
+                run.raysOffRays = sea.godRaysDrawn();
+                sea.setGodRays(true);
                 sea.setBloom(true);
             }
             // SSAO off (step 9b): one more frame of the shot under the water,
@@ -741,6 +772,35 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 int most = 0;
                 if (ok)
                     run.skyChanged = differing(sky, shots[0], 2, most);
+            }
+            // Step 10n: the first shot again, the sky drawn first (no
+            // ground before it): the same picture to the last bit, the sky
+            // behind only skipped the pixels the ground covers
+            if (ok)
+            {
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 0);
+                const Shot &s = kShotList[0];
+                const Camera cam = camera(s.camera);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                sea.setWaves(s.waves);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain);
+                frame.waterLevel = level;
+                frame.hdr = true;
+                float invView[16];
+                invert(cam.view, invView);
+                frame.hasFocus = true;
+                for (int k = 0; k < 3; ++k)
+                    frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                sun.set(frame, cam.eye);
+                sea.set(cam.projection, cam.view, level, frame.time);
+                std::vector<unsigned char> first;
+                ok = capture(renderer, {&sun, &sea}, first, error);
+                int most = 0;
+                if (ok)
+                    run.skyFirstChanged = differing(first, shots[0], 0, most);
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
             }
             run.sceneDraws = sea.sceneDraws();
             run.lifeError = life.error();
@@ -1274,8 +1334,9 @@ int main(int argc, char **argv)
             bloom = bloom && run.bloomPasses[shot] == 1 + 2 * SeaPlan::kBloomBlurs;
         expect(bloom, "the bloom's seven passes were drawn in every shot");
         expect(run.godRays[1] && !run.godRays[5], "the god rays: towards the sun, not under water");
-        expect(run.bloomOffPasses == 0 && !run.bloomOffRays,
-               "with Bloom off, no bloom passes and no god rays");
+        expect(run.bloomOffPasses == 0 && run.bloomOffRays,
+               "with Bloom off, no bloom passes, but the god rays still");
+        expect(run.raysOffPasses == 0 && !run.raysOffRays, "with God Rays off as well, neither");
         std::printf("the night glow: %d passes at 22:00, %d at 9:00\n", run.murkPasses[7],
                     run.murkPasses[0]);
         expect(run.murkPasses[7] == 1 + 2 * SeaPlan::kMurkBlurs && run.murkPasses[0] == 0,
@@ -1321,6 +1382,18 @@ int main(int argc, char **argv)
                        "the Top camera's");
         expect(run.skyPasses == 0 && run.skyChanged > 0,
                "with Reflections Sky none were traced, and the picture changed");
+        // step 10n (ADR 0030): the sky after the island and the sea floor
+        std::printf("the sky after the ground: %s; drawn first instead, %d pixels changed\n",
+                    run.skyBehind ? "yes" : "no", run.skyFirstChanged);
+        expect(run.skyBehind, "the scene's sky was drawn after the ground");
+        expect(run.skyFirstChanged == 0, "... the same picture as the sky drawn first");
+        // step 10l (ADR 0028, 0029): in the sea's pictures too, the solid
+        // textures' blocks with no discard (the reflection cut below the
+        // water by the card's clipping) and their backs culled
+        std::printf("the first shot: %d of %d block draws with no cut-out (clip distance %s)\n",
+                    run.solidDraws, run.blockDraws, run.clipDistance ? "on" : "off");
+        expect(run.solidDraws > 0 && run.solidDraws < run.blockDraws,
+               "the solid textures drew with no cut-out, the others with it");
         if (!run.uniformError.empty())
             std::printf("uniform: %s\n", run.uniformError.c_str());
         expect(run.uniformError.empty(),

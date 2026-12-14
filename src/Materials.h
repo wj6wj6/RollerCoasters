@@ -30,7 +30,7 @@
                   ore, so the stone round it stays matte) or only the
                   bright ones (the snow on a snowy dirt block).
 
-                  The numbers can be changed in Options > Lighting >
+                  The numbers can be changed in Options > Video Settings >
                   Materials and are kept in data/materials.txt.
 
 *************************************************************************/
@@ -106,7 +106,7 @@ inline float tag(Id id, Mask mask = Mask::Whole)
 Id idOf(float tag);
 Mask maskOf(float tag);
 
-// How reflections are drawn (Options > Lighting > Materials).
+// How reflections are drawn (Options > Video Settings > Materials).
 enum class Reflections
 {
     Off,   // only the sun's highlight
