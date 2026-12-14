@@ -1,4 +1,4 @@
-// The frame-rate cap (FramePacer.h, Options > Lighting > Max FPS): no cap
+// The frame-rate cap (FramePacer.h, Options > Video Settings > Max FPS): no cap
 // never waits; a cap paces frames a period apart on the clock, keeps an
 // even pace when a frame is drawn a little late, does not burst to catch up
 // after a long frame, and starts afresh when the cap changes. The menu's
