@@ -35,6 +35,7 @@
 #include "EditKeys.h"
 #include "PixelArt.h"
 #include "TrackInsert.h"
+#include "ClassicFrame.h"
 #include "ControlPointShape.h"
 #include "EditOverlay.h"
 #include "Utilities/Platform.H"
@@ -1505,7 +1506,6 @@ void TrainView::drawFrame()
         m_ocean.releaseResources();
         lighting.invalidate();
         effects.invalidate();
-        m_loadingTexture = 0;
         PixelArt::forgetUploads(); // which of the old names were solid
         m_guiRenderer.forget();
         perfGpu.forget();
@@ -1647,7 +1647,7 @@ void TrainView::drawFrame()
 
     {
         PerfScope scene(PerfStage::Scene);
-        if (tw->settings.camera == CameraView::Fly)
+        if (ClassicFrame::horizonWanted(advanced, tw->settings.camera == CameraView::Fly))
             drawFlyHorizon();
 
         // the island is lit like everything else: its cliffs need the shading
@@ -1660,12 +1660,20 @@ void TrainView::drawFrame()
         //*********************************************************************
         setupObjects();
 
+        // ADR 0032: the sea is the world's, not the picture's
+        const bool sea = ClassicFrame::seaWanted(advanced, tw->settings.water);
+        if (sea)
+            drawClassicSeaFloor();
         drawStuff();
+        if (sea)
+            drawClassicSea();
     }
 
     // this time drawing is for shadows (except for top view). They are
-    // flattened onto y = 0, which is only right on the level editor island.
-    if (tw->settings.shadows && tw->settings.camera != CameraView::Top && !sceneryOn())
+    // flattened onto y = 0, which is only right on the level editor island
+    // (ClassicFrame.h: Vulkan draws them by the same rule).
+    if (ClassicFrame::shadowsWanted(advanced, tw->settings.graphics.shadows,
+                                    tw->settings.camera == CameraView::Top, sceneryOn()))
     {
         PerfScope shadows(PerfStage::Shadows);
         setupShadows();
@@ -1699,6 +1707,50 @@ Pnt3f TrainView::trainPosition() const
 
 //************************************************************************
 //
+// * ADR 0032: the sea with Lighting: Classic. Its floor with the fixed
+//   lights (BlockMesh's shader for them), without the fish (Vulkan's fixed
+//   lights have none); then, after everything else, the sea's plane at its
+//   height out to the horizon, half see-through, depth tested, not
+//   written, with no planar shadow on it (ClassicFrame.h: Vulkan draws it
+//   by the same numbers).
+//========================================================================
+void TrainView::drawClassicSeaFloor()
+{
+    PerfScope part(PerfStage::Ocean);
+    // (no planar shadow on it, as Vulkan's sea floor; under the island the
+    // floor's mark kept for its shadows)
+    setupUnder();
+    m_ocean.draw(false, animationTime(), -1e9f, false);
+    setupObjects();
+}
+
+void TrainView::drawClassicSea()
+{
+    PerfScope part(PerfStage::Water);
+    float corners[4][3];
+    ClassicFrame::seaCorners(OceanWorld::waterLevel(), corners);
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
+                 GL_STENCIL_BUFFER_BIT);
+    glUseProgram(0);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    // under the island the sea fails the depth test: the floor's mark (its
+    // planar shadows) kept there; where the sea shows, no shadow on it
+    setupUnder();
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glColor4fv(ClassicFrame::kSeaColour);
+    glBegin(GL_QUADS);
+    for (const float (&corner)[3] : corners)
+        glVertex3fv(corner);
+    glEnd();
+    glPopAttrib();
+}
+
+//************************************************************************
+//
 // * Ground out to the horizon for the observer camera. The checkered floor
 //   ends at 100 units; past it the sky colour would fill the whole view, so
 //   flying out or looking down far would lose any sense of up and down.
@@ -1706,20 +1758,20 @@ Pnt3f TrainView::trainPosition() const
 void TrainView::drawFlyHorizon()
 //========================================================================
 {
-    const float extent = 1500.0f;
+    // (its size, colour and corners shared with Vulkan: ClassicFrame.h)
+    float corners[4][3];
+    ClassicFrame::horizonCorners(corners);
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_LIGHTING);
     glDisable(GL_STENCIL_TEST); // keep shadows on the checkered floor only
     // Drawn first without writing depth, so the floor and everything else simply
     // paint over it; a depth-tested plane this large would z-fight the floor.
     glDepthMask(GL_FALSE);
-    glColor3f(.22f, .32f, .2f);
+    glColor3fv(ClassicFrame::kHorizonColour);
     glBegin(GL_QUADS);
     glNormal3f(0, 1, 0);
-    glVertex3f(-extent, 0, -extent);
-    glVertex3f(-extent, 0, extent);
-    glVertex3f(extent, 0, extent);
-    glVertex3f(extent, 0, -extent);
+    for (const float (&corner)[3] : corners)
+        glVertex3fv(corner);
     glEnd();
     glPopAttrib();
 }

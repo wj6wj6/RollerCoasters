@@ -1138,7 +1138,10 @@ void TrainModel::parts(const CTrack &track, TrackSplineType splineType, float ti
         const size_t first = out.size();
         addVehicle(out, car, gPlacement.cars[car], time);
         for (size_t k = first; k < out.size(); ++k)
+        {
             out[k].vehicle = car;
+            out[k].sky = gSkyLight[car];
+        }
     }
 }
 
@@ -1166,7 +1169,7 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
     {
         for (const Part &part : list)
         {
-            gCarSky = gSkyLight[part.vehicle];
+            gCarSky = part.sky;
             bind(part.picture < 0 ? 0 : gTextures.ids[part.picture]);
             colour(part.colour[0], part.colour[1], part.colour[2]);
             glow(part.glow, part.warm);

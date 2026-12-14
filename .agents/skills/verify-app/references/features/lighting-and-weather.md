@@ -2,11 +2,12 @@
 
 ## 有什麼
 
-- `Light+`：shader 逐像素光照、跟著鏡頭的 shadow map；關閉時回到固定管線。
-- `Shadows`、`Headlight`、`Water`（海面波浪、反射與折射）、`Bloom`（含 god rays）、`SSAO` 可以個別開關。
-- `Time`（0–24 時）控制太陽、月亮與天空；光源白天像裝飾，夜晚與暗處才照亮四周。
+- `Video Settings`（[ADR 0032](../../../../../docs/adr/0032-video-settings-presets.md)）：`Graphics` 預設檔 `Classic`／`Low`／`Medium`／`High`（預設；只有內顯時第一次是 `Medium`），一次設好下面的細項；改了細項顯示 `Custom`，改回去恢復。細項：`Lighting`（`Shader`：shader 逐像素光照、跟著鏡頭的 shadow map；`Classic`：固定管線）、`Shadows`、`Bloom`、`God Rays`（太陽光束，第 2 期從 Bloom 分出來，只有 `High` 開）、`SSAO`、`Block Reflections`（同 `Materials...` 的 `Reflections`），以及不受預設檔影響的 `Headlight`。`Classic` 用不到的細項變灰。全部存在 `data/options.txt`，重開沿用。
+- `Water`（海面波浪、反射與折射）在 `World`，不是畫質：Lighting 是 `Classic` 時也有海（海床加一層半透明的平面海，不畫魚）。`Shader` 時不管 Water、Bloom、SSAO 開哪些都有天空與色調映射。
+- Lighting 是 `Classic` 時（固定管線）平坦島上的 `Shadows` 是把軌道與列車壓扁到地面的半透明黑影（平面陰影，Top 與大島不畫）；Fly 相機在島外看得到一片暗綠的地平線。兩者的數字與規則在 `ClassicFrame.h`，OpenGL 與 Vulkan 相同（步驟 10h）。
+- `Time`（`World` 畫面，0–24 時）控制太陽、月亮與天空；光源白天像裝飾，夜晚與暗處才照亮四周。
 - `Rain`：天空轉陰、雨絲、水面漣漪，地面逐漸變濕並出現會反光的水窪。
-- `Materials`（`Lighting` →`Materials...`）：特殊材質各有自己的反光：鋼軌與礦車是金屬、金塊與礦石裡的金點像黃金、水晶與鑽石有閃光與彩色火光、玻璃與冰有 Fresnel 反射（冰上還有一層水膜）、雪會閃爍、海晶石有隨角度變色的薄膜、熔岩的光可調。每種材質的 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 都有滑桿，存在 `data/materials.txt`；`Reflections` 可選 `Off`（只有太陽的高光）、`Sky`（只映天空）、`Screen`（預設，螢幕空間追蹤映出場景）。平坦編輯島北邊有一排展示台（金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿），站在冰地板上。
+- `Materials`（`Video Settings` →`Materials...`）：特殊材質各有自己的反光：鋼軌與礦車是金屬、金塊與礦石裡的金點像黃金、水晶與鑽石有閃光與彩色火光、玻璃與冰有 Fresnel 反射（冰上還有一層水膜）、雪會閃爍、海晶石有隨角度變色的薄膜、熔岩的光可調。每種材質的 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 都有滑桿，存在 `data/materials.txt`；`Reflections` 可選 `Off`（只有太陽的高光）、`Sky`（只映天空）、`Screen`（預設，螢幕空間追蹤映出場景）。平坦編輯島北邊有一排展示台（金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿），站在冰地板上。
 - `Waves`（`World` 畫面，或 `V`）：海面的 `Blend`（預設，下面三種合一：Gerstner 長浪、高度圖兩層細浪、波動方程的漣漪）、`Gerstner`、`Height Map`（課程高度圖序列三層疊加）、`Wave Equation`（GPU 解波動方程；`B`、Fly 關 `Edit` 時右鍵丟石頭，列車穿過海面、下雨都會激起漣漪）。
 
 ## 怎麼到達
@@ -20,7 +21,7 @@
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
 - 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`、`world-waves-gerstner`、`world-waves-blend`），或 `--waves gerstner|heightmap|equation|blend`。`world-waves-blend` 在雨中，和 `world-waves-gerstner` 同一個位置，比較兩者：Blend 的長浪上有細碎的風浪與雨滴漣漪。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
 - 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。自動執行（`--screenshot`、`--benchmark`、`smoke`）一律用預設的材質數值，不讀本機的 `data/materials.txt`，所以截圖與量測不受手動拖過的滑桿影響。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
-- 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。
+- 個別效果：`--shadows on|off`、`--water on|off`；`Bloom`、`God Rays`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。`smoke -Only light-graphics-classic` 是 Classic 加海，`light-graphics-classic-dry` 同一個位置不開 Water（比較兩張：海與海床只在前者）；`light-graphics-low-dry` 是 Low 不開 Water，沒有任何後製也要有天空。
 
 ## 容易騙過檢查的假象
 
@@ -33,9 +34,12 @@
 
 - 特殊材質：平坦島（`--scenery off`）用 Fly 飛到北邊的展示台，繞著看：金塊是金色（不是橄欖綠），映出旁邊的草與天空；鐵塊是銀白、映出天空；鑽石與水晶頂面在太陽方向閃出細小、會隨視角移動的彩色亮點；雪面有細碎閃光；低角度看冰地板時映出展示台與樹。`Materials` 關掉時這些方塊回到原本的樣子，其他畫面完全一樣。`Materials...` 選一種材質拖動滑桿，畫面立即改變；`Reset` 回到預設；離開畫面後重開程式，數值仍在（`data/materials.txt`）；在 `Materials...` 畫面直接關視窗也一樣會存。下雨時淋濕的金屬只映一次景物（不會比晴天亮一倍）；鋼軌經過水面下或島上池塘後方時，水面上沒有多出來的倒影。Grand Tour 的鋼軌與礦車帶天空的金屬光澤，不是一片黑；正午 Grand Tour 經過岩山的岩棚與隧道（`smoke -Only light-materials-tunnel`：Chase `--u 60`；另看 `--u 59.3`）時，最後一節礦車像陰影裡的鐵，不會映出整片天空而淡成灰白色，乘客也跟著暗下來；出隧道時大約三分之一秒內漸漸亮回來，不是一格就跳亮；空曠處（`--u 22`）的列車和之前一樣；`Reflections` 切 `Sky` 時只映天空、切 `Off` 時只剩太陽高光；F3 記錄 `Screen` 的幀率差。
 
-- `Light+` 開關切換時畫面正常；`Time` 從 0 拖到 24，太陽、陰影、天空與夜晚星空連續變化。
+- `Video Settings`：`Graphics` 從 `High` 依序切到 `Classic` 再回來，每一級畫面正常、F3 第二行跟著變（`Graphics: Low (shader)` 等）；把 `SSAO` 關掉顯示 `Custom`，再打開回到 `High`；滑鼠移到各按鈕上，下方兩行說明跟著換；`Lighting: Classic` 時 Bloom、God Rays、SSAO、Block Reflections、Headlight、`Materials...` 是灰的、點了沒反應；選 `Low` 後關掉程式再開，仍是 `Low`（`data/options.txt` 有 `graphics:low`）；刪掉 `data/options.txt` 後第一次開啟，RTX／GTX 是 `High`，只有內顯的電腦是 `Medium`。`--graphics low|medium|classic` 截圖與選單選同一級一樣；`--menu video` 截到這個畫面。
+- Lighting 在 `Shader` 與 `Classic` 間切換時畫面正常；`World` 的 `Time` 從 0 拖到 24，太陽、陰影、天空與夜晚星空連續變化。
 - 約 6–7 時與 17–18 時，陽光與地平線呈金橘色（背向太陽一側是淡淡的玫瑰色），太陽與月亮是方形；21 時到 3 時看得到方形月亮與光暈，場景被偏藍的月光照亮、不會全黑。
-- `Shadows`、`Headlight`、`Water`、`Bloom`、`SSAO` 逐一開關，三種相機下都沒有黑畫面或閃爍。
+- `Shadows`、`Headlight`、`Water`、`Bloom`、`God Rays`、`SSAO` 逐一開關，三種相機下都沒有黑畫面或閃爍；Water、Bloom、God Rays、SSAO 全關時仍有天空（不是一片深藍）。`Bloom` 關、`God Rays` 開時，朝太陽看仍有光束但亮處沒有泛光；反過來則有泛光沒有光束。
+- Lighting 是 `Classic`、`Water` 開（`smoke -Only light-graphics-classic`，或 Fly 飛到島外）：島外是一片半透明的藍色平面海，透出底下的海床，一直延伸到地平線；關掉 `Water` 海與海床都消失。平坦島（`--scenery off`）開著 Water 時，軌道與列車的平面陰影照樣在（海在島的下面，不會蓋掉）。`--renderer vulkan` 時看起來和 OpenGL 一樣。
+- Lighting 是 `Classic`、平坦島（`--scenery off --light off`）：World 相機下軌道與列車在草地上有半透明黑影，`Shadows` 關掉就消失，Top 相機沒有；影子只在島的地面上，不會畫到島外的天空或海，重疊處不會更黑。Fly 飛到島外，地平線是一片暗綠，島與列車畫在它上面。`--renderer vulkan` 時兩者看起來和 OpenGL 一樣；Lighting 開、Grand Tour 經過隧道時（`--u 60`）Vulkan 的列車也和 OpenGL 一樣變暗。
 - 用 Fly 在島上與海上飛一圈、快速轉頭：陰影跟著鏡頭，移動時邊緣不閃爍；從海上遠看整座島（例如 `Time` 16:30），遠處的山、樹與房子仍有影子，近處細影與遠處粗影的交界看不出一條線，只有島外很遠處才淡出；記錄幀率。
 - 水面近看有起伏的波浪與細碎漣漪，島、樹與軌道的倒影位置正確，靠近畫面邊緣時倒影平順淡出；網格與遠處平面的交界沒有裂縫。
 - 日出與黃昏的地平線（`Time` 6.6、17.75、18.5，`World` 相機，以及 Chase `--u 48` `--time 18`）：遠處的海與島淡進同一方向的天空，朝太陽是橘金、背對太陽是淡淡的玫瑰色，天空與海之間沒有一條筆直的硬邊或一整片顏色不同的「牆」；天空中段從淡金過渡到灰藍，不會整片紫紅或粉紫；雲朝太陽一側是琥珀金、中間淡玫瑰、頭頂與背對太陽是灰藍，上方天空不會整片粉紅；17:20–17:45 朝西看，快落下的太陽是暖金色、融在光暈裡的方塊，不是刺眼的白色方塊（18 時後太陽已在地平線下，對面升起的白色方塊是月亮）；正午看起來和以前一樣。
@@ -52,8 +56,8 @@
 - `Rain` 開啟約 6 秒內天空轉陰，出現雨絲與水面漣漪，草地出現會反光的水窪，水窪裡有雨滴漣漪；牆面與方塊側面斜看時有柔和的濕潤光澤與往下流的水痕，不是只有頂面反光。
 - 濕的表面（下雨時被淋到的牆與地面、水面上方一兩格的岸邊岩石與棧橋柱子）斜看時映出一點天空的光，像有一層水膜；草、花、藤蔓這類會搖動的植物不會。
 - 屋簷下與樹下較乾，岩山隧道與屋內地面不濕也不反光；草與花不會蒙上灰藍的水膜；關閉 `Rain` 後約半分鐘變乾。
-- 關閉 `Light+` 時草與花仍正常顯示（沒有被 alpha test 吃掉），`Rain` 不影響原本的畫面。
-- 光影的質感（對照使用者給的光影包參考圖）：正午與下午陽光清澈明亮，與偏天藍的柔和陰影拉開立體對比；日出朝太陽看（`--time 6.4`），雪山背光面仍有明暗、方塊稜角清楚，整張不泛奶白；逆光看樹冠與草，被太陽照到的葉子背光面透出暖黃綠光、在別的樹冠陰影裡不發亮；草地與樹葉在陽光下不是螢光綠，淺海的青色不刺眼，整體色調協調（需開任一後製）；`Bloom` 開啟、早上在竹林或樹林裡朝太陽看，看得到從樹葉間隙落到地面的柔和光束（白天也有、黃昏更明顯）；夜晚淺海與海底沒有晃動的焦散亮紋，不會像白天一樣發亮；只有海鞘附近的珊瑚與海水帶一圈冷白轉青綠、往外漸淡的微光（見 `underwater.md`）。
+- Lighting 是 `Classic` 時草與花仍正常顯示（沒有被 alpha test 吃掉），`Rain` 不影響原本的畫面。
+- 光影的質感（對照使用者給的光影包參考圖）：正午與下午陽光清澈明亮，與偏天藍的柔和陰影拉開立體對比；日出朝太陽看（`--time 6.4`），雪山背光面仍有明暗、方塊稜角清楚，整張不泛奶白；逆光看樹冠與草，被太陽照到的葉子背光面透出暖黃綠光、在別的樹冠陰影裡不發亮；草地與樹葉在陽光下不是螢光綠，淺海的青色不刺眼，整體色調協調；`God Rays` 開啟、早上在竹林或樹林裡朝太陽看，看得到從樹葉間隙落到地面的柔和光束（白天也有、黃昏更明顯）；夜晚淺海與海底沒有晃動的焦散亮紋，不會像白天一樣發亮；只有海鞘附近的珊瑚與海水帶一圈冷白轉青綠、往外漸淡的微光（見 `underwater.md`）。
 - 雲層、雲影與夜空細節：晴天抬頭可見具立體明暗與朝太陽銀邊的積雲及高空薄卷雲，陸地與海面有柔和移動的雲影（黃昏低角時平滑不閃爍、雨天淡出）；下雨時雲層蓋滿天空但仍有厚薄不均、較暗的雨雲腹部，不是一整片平的灰，海面轉成暗沉的灰藍綠，不是晴天的寶藍；晴朗夜晚可見帶微弱冷暖色溫的雙層星空、斜貫天頂的柔和銀河微光，以及雲層後方的極光：背對月亮那側天空一兩道彎折的光幕，下緣清楚、往上由青綠淡成藍紫，光束筆直下垂（不會從天頂放射、沒有一層層橫條格紋，月亮周圍與頭頂沒有；月亮高掛時變淡；雨天、白天與日落後的粉紅暮光裡都不出現，天完全黑了才有）。極光不是每晚都有：大部分時間沒有，偶爾出現一到六分鐘再淡去（看動畫時鐘：開程式後約 6 分鐘第一次出現、約 12 分鐘淡去，之後相隔最多約 15 分鐘；剛開程式與 `--screenshot` 的前幾分鐘沒有），出現時也比村莊與棧橋的燈光暗，不會搶過燈光；天空與夕陽漸層無明顯 8-bit 色帶；遠山與海面在低空帶有柔和的大氣透視微霧與逆光散射。
 - 水面與濕地反射細節：島上池塘、溪流是偏暗、不太看得進去的青綠色（只有最淺的岸邊看得到水底），倒影是柔和的灰青色而不是飽和的藍天，斜看映出飄動雲層、黃昏霞光與夜晚極光；樹冠下的水映出暗綠樹影；瀑布落水面帶有柔和流動白沫絲與落水池浪花；海面平面反射在畫面邊緣自然融進天空反射不拉扯，SSR 倒影平滑無水平斷層且不把明亮天空漏暈到暗樹幹邊緣；夜晚海面月亮倒映呈柔和的銀藍色波光（非橘色），夜晚燈籠、熔岩與極光在水面保有自然倒影；雨天水窪同步倒映天空、雲層、極光與柔和反光，樹幹與鐵軌邊緣沒有 SSAO 暗暈。
 - 光源：`Time` 調到正午時路燈只有燈籠本身微亮，周圍地面不偏橘；19 時後與夜晚，燈籠在地面與牆上灑出由暖金過渡到暖橘的柔和微閃暖光；岩山隧道裡白天也看得到燈籠壁龕的光；熔岩在夜晚照亮周圍；軌道旁樹林裡吊在樹冠下的燈籠，夜晚照亮周圍的樹葉與樹幹，棧橋的燈籠照亮自己那座的托梁與柱子上部。

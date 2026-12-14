@@ -88,6 +88,16 @@ void giveUpCB(void *view)
 //
 // * Start counting frames and make sure the run ends
 //========================================================================
+// The rails' points, counted by whichever renderer built them last.
+std::string TrainView::trackSamplesLine() const
+{
+    const bool vulkan = tw->vulkan != nullptr;
+    return PerfOverlay::trackLine(vulkan ? m_vulkanRailSamples : m_trackRenderer.railSampleCount(),
+                                  vulkan ? m_vulkanUniformSamples
+                                         : m_trackRenderer.uniformSampleCount(),
+                                  TrackMesh::kUniformSamplesPerSegment, tw->settings.adaptiveTrack);
+}
+
 void TrainView::startAutomation(const AppControl::Options *options)
 {
     automation = options;
@@ -129,12 +139,12 @@ void TrainView::finishAutomatedFrame()
              glString(GL_VENDOR) + " / " + glString(GL_RENDERER) + " / " + glString(GL_VERSION)});
         const std::string glsl = glString(GL_SHADING_LANGUAGE_VERSION);
         checks.push_back({"glsl", !glsl.empty(), glsl.empty() ? "no shading language" : glsl});
-        // Light+ quietly falls back to the fixed pipeline when these fail,
+        // Lighting: Shader quietly falls back to the fixed pipeline when these fail,
         // which looks like a working program with plainer pictures.
         const bool lit = lighting.init();
         checks.push_back({"shader lighting", lit,
                           lit ? "shadow maps and per-pixel lighting ready"
-                              : "Light+ would fall back to the fixed pipeline"});
+                              : "Lighting: Shader would fall back to the fixed pipeline"});
         const bool post = effects.init();
         checks.push_back({"post effects", post,
                           post ? "frame buffers and effect shaders ready"
@@ -222,9 +232,9 @@ void TrainView::finishAutomatedFrame()
     if (tw->vulkan)
         checks.push_back({"renderer", true, glRenderer});
     else
-        checks.push_back({"shader lighting", !tw->settings.lighting || lighting.init(),
-                          tw->settings.lighting
-                              ? (lighting.init() ? "on" : "Light+ is on but fell back")
+        checks.push_back({"shader lighting", !tw->settings.graphics.lighting || lighting.init(),
+                          tw->settings.graphics.lighting
+                              ? (lighting.init() ? "on" : "Lighting is Shader but fell back")
                               : "off"});
     finishAutomation(AppControl::report(checks, stdout));
 }
@@ -259,18 +269,20 @@ void TrainView::benchmarkFrame()
     about.push_back("graphics card: " + glRenderer +
                     (tw->vulkan ? std::string() : " / OpenGL " + glVersionText) +
                     (perfGpuOn ? "" : " (no timestamp queries: processor times only)"));
-    char size[96];
-    std::snprintf(size, sizeof size, "window %dx%d, vsync off, the world built in %.1f s", w(), h(),
-                  worldSeconds);
+    char size[128];
+    // (with Vulkan the present mode too: MAILBOX may still wait for the
+    // screen, step 10k)
+    const std::string presented =
+        tw->vulkan ? " (present " + tw->vulkan->info().presentMode + ")" : std::string();
+    std::snprintf(size, sizeof size, "window %dx%d, vsync off%s, the world built in %.1f s", w(),
+                  h(), presented.c_str(), worldSeconds);
     about.push_back(size);
     const std::string memory = PerfStats::memoryLine(PerfStats::memory());
     if (!memory.empty())
         about.push_back(memory);
     for (const std::string &line : PerfOverlay::sceneLines(tw->settings))
         about.push_back(line);
-    about.push_back(PerfOverlay::trackLine(
-        m_trackRenderer.railSampleCount(), m_trackRenderer.uniformSampleCount(),
-        TrackMesh::kUniformSamplesPerSegment, tw->settings.adaptiveTrack));
+    about.push_back(trackSamplesLine());
     about.push_back("");
     const std::string text = PerfStats::report(summary, about);
     std::fputs(text.c_str(), stdout);

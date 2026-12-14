@@ -183,6 +183,50 @@ void skyColor(float timeOfDay, float rgb[3])
     mix3(base, sunset, dusk * dusk * 0.85f, rgb);
 }
 
+void sphereRect(const float matrix[16], int size, const float centre[3], float radius, int rect[4])
+{
+    // the light is orthographic: the sphere covers a disc, as wide across
+    // the map as the matrix scales a world unit
+    const float scale =
+        sqrtf(matrix[0] * matrix[0] + matrix[4] * matrix[4] + matrix[8] * matrix[8]);
+    const float extent = (radius * scale) * static_cast<float>(size) + 2.0f;
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        const float c = (matrix[axis] * centre[0] + matrix[4 + axis] * centre[1] +
+                         matrix[8 + axis] * centre[2] + matrix[12 + axis]) *
+                        static_cast<float>(size);
+        const float low = floorf(c - extent);
+        const float high = ceilf(c + extent);
+        rect[axis] = static_cast<int>(fminf(fmaxf(low, 0.0f), static_cast<float>(size)));
+        rect[2 + axis] = static_cast<int>(fminf(fmaxf(high, 0.0f), static_cast<float>(size)));
+    }
+}
+
+void TrainStamp::update(const Plan &plan, const LightingFrame &frame, int farSize)
+{
+    needed = false;
+    whole = false;
+    trainKey = frame.trainKey;
+    if (!plan.farUsed)
+        return;
+    // Again when the map under it is drawn again, or the train moves in
+    // it, or comes out of it (its shadow wiped off).
+    whole = plan.farNeedsUpdate;
+    needed = whole || (plan.farTrain ? (!hasTrain || key != trainKey) : hasTrain);
+    if (plan.farTrain)
+        sphereRect(plan.coarse.matrix, farSize, frame.trainCenter, frame.trainRadius, trainRect);
+}
+
+void TrainStamp::drawn(bool farTrain)
+{
+    needed = false;
+    whole = false;
+    hasTrain = farTrain;
+    key = trainKey;
+    for (int i = 0; i < 4; ++i)
+        rect[i] = trainRect[i];
+}
+
 bool reachesPastFineShadow(const float lightDir[3], const float fineCenter[3],
                            const float centre[3], float radius)
 {
