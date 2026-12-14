@@ -87,6 +87,20 @@ class AdvancedLighting
     // world drawn into the coarse map again. Call it before prepare().
     void setStampFarTrain(bool on);
 
+    // Video Settings > Shadows (RenderPlan::shadows): the fine and the
+    // coarse maps' sizes in texels a side, farSize 0 for no coarse map.
+    // 2048 and 4096 until told. A change makes them again (empty until
+    // their next passes). Call it before prepare().
+    void setShadowSizes(int fineSize, int farSize);
+    int fineShadowSize() const
+    {
+        return m_shadowSize;
+    }
+    int farShadowSize() const // 0: no coarse map
+    {
+        return m_farTexture ? m_farSize : 0;
+    }
+
     // Off by default. While on (renderAdvancedFrame), prepare() works the
     // cloud shadows (skyCloudShadow, five noise lookups) out once a frame
     // into a map round the focus, which the light shader reads instead of
@@ -204,6 +218,10 @@ class AdvancedLighting
 
   private:
     void releaseFramebuffer();
+    // the fine and coarse shadow maps (and the coarse one's train-free copy)
+    // at m_shadowSize and m_farSize; false if the fine one cannot be made
+    bool makeShadowMaps();
+    void releaseShadowMaps();
 
     bool m_triedInit;
     bool m_ok;
@@ -252,6 +270,10 @@ class AdvancedLighting
     unsigned int m_farBaseFbo;
     unsigned int m_farBaseTexture;
     int m_farSize;
+    // the sizes Video Settings asks for (setShadowSizes), kept through
+    // invalidate(); the coarse 4096 over kFarShadowReach gives texels of about
+    // a third of a unit
+    int m_wantShadowSize = 2048, m_wantFarSize = 4096;
     int m_previousFbo;
 
     // Where each uniform is in one of the two programs (compiled apart, the

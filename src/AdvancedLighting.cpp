@@ -29,8 +29,6 @@
 namespace
 {
 
-const int kShadowMapSize = 2048;
-const int kFarShadowMapSize = 4096; // over kFarShadowReach: texels of about a third of a unit
 // The cloud shadows' map (setBakeCloudShadows): 512 x 512 texels of 4 units,
 // 2048 units across. The clouds' smallest noise cells are some 90 units
 // across, smooth (cubic) within: read back bilinearly they differ from
@@ -770,7 +768,7 @@ void AdvancedLighting::invalidate()
     m_clipping = false;
     m_shadowFbo = 0;
     m_shadowTexture = 0;
-    m_shadowSize = kShadowMapSize;
+    m_shadowSize = m_wantShadowSize;
     m_inShadowPass = false;
     m_cascade = 0;
     m_farState = FarShadowState();
@@ -782,7 +780,7 @@ void AdvancedLighting::invalidate()
     m_cloudFbo = 0;
     m_cloudTexture = 0;
     m_cloudArea[3] = 0.0f;
-    m_farSize = kFarShadowMapSize;
+    m_farSize = m_wantFarSize;
     m_stamp = SunLight::TrainStamp();
     m_previousFbo = 0;
     m_headOn = false;
@@ -909,6 +907,87 @@ void AdvancedLighting::deletePrograms()
         }
 }
 
+bool AdvancedLighting::makeShadowMaps()
+{
+    if (!makeShadowTarget(m_shadowSize, m_shadowTexture, m_shadowFbo))
+        return false;
+    // (none at a Shadows level without it: RenderPlan::shadows)
+    if (m_farSize <= 0 || !makeShadowTarget(m_farSize, m_farTexture, m_farFbo))
+    {
+        if (m_farFbo)
+            glDeleteFramebuffers(1, &m_farFbo);
+        if (m_farTexture)
+            glDeleteTextures(1, &m_farTexture);
+        m_farFbo = m_farTexture = 0;
+    }
+    // The coarse map without the train, for stamping it (setStampFarTrain);
+    // without it, or without glCopyImageSubData (OpenGL 4.3) to copy it,
+    // the train is drawn into the coarse map with the rest.
+    if (m_farTexture && glCopyImageSubData &&
+        !makeShadowTarget(m_farSize, m_farBaseTexture, m_farBaseFbo))
+    {
+        if (m_farBaseFbo)
+            glDeleteFramebuffers(1, &m_farBaseFbo);
+        if (m_farBaseTexture)
+            glDeleteTextures(1, &m_farBaseTexture);
+        m_farBaseFbo = m_farBaseTexture = 0;
+    }
+    return true;
+}
+
+void AdvancedLighting::releaseShadowMaps()
+{
+    for (unsigned int *fbo : {&m_shadowFbo, &m_farFbo, &m_farBaseFbo})
+        if (*fbo)
+        {
+            glDeleteFramebuffers(1, fbo);
+            *fbo = 0;
+        }
+    for (unsigned int *texture : {&m_shadowTexture, &m_farTexture, &m_farBaseTexture})
+        if (*texture)
+        {
+            glDeleteTextures(1, texture);
+            *texture = 0;
+        }
+}
+
+void AdvancedLighting::setShadowSizes(int fineSize, int farSize)
+{
+    // Shadows Off draws no passes (frame.shadows): the maps stay as they are
+    if (fineSize <= 0)
+        return;
+    farSize = farSize > 0 ? farSize : 0;
+    m_wantShadowSize = fineSize;
+    m_wantFarSize = farSize;
+    if (!m_triedInit || !m_ok)
+    {
+        // (made at these sizes by init())
+        m_shadowSize = fineSize;
+        m_farSize = farSize;
+        return;
+    }
+    if (fineSize == m_shadowSize && farSize == m_farSize)
+        return;
+    // made again: nothing is in them until their next passes
+    releaseShadowMaps();
+    m_shadowMapValid = false;
+    invalidateFarShadow();
+    m_stamp = SunLight::TrainStamp();
+    m_shadowSize = fineSize;
+    m_farSize = farSize;
+    if (makeShadowMaps())
+        return;
+    // too big for this card: back to the sizes it started with (High)
+    releaseShadowMaps();
+    m_shadowSize = m_wantShadowSize = 2048;
+    m_farSize = m_wantFarSize = 4096;
+    if (!makeShadowMaps())
+    {
+        releaseShadowMaps();
+        m_ok = false; // the fixed pipeline from now on, as on a card that cannot
+    }
+}
+
 bool AdvancedLighting::init()
 {
     if (m_triedInit)
@@ -965,31 +1044,11 @@ bool AdvancedLighting::init()
 
     // The fine shadow map, and the coarse one round it; without the coarse
     // one (a GPU that cannot make it) the shadows fade out past the fine one.
-    if (!makeShadowTarget(m_shadowSize, m_shadowTexture, m_shadowFbo))
+    if (!makeShadowMaps())
     {
         releaseFramebuffer();
         deletePrograms();
         return false;
-    }
-    if (!makeShadowTarget(m_farSize, m_farTexture, m_farFbo))
-    {
-        if (m_farFbo)
-            glDeleteFramebuffers(1, &m_farFbo);
-        if (m_farTexture)
-            glDeleteTextures(1, &m_farTexture);
-        m_farFbo = m_farTexture = 0;
-    }
-    // The coarse map without the train, for stamping it (setStampFarTrain);
-    // without it, or without glCopyImageSubData (OpenGL 4.3) to copy it,
-    // the train is drawn into the coarse map with the rest.
-    if (m_farTexture && glCopyImageSubData &&
-        !makeShadowTarget(m_farSize, m_farBaseTexture, m_farBaseFbo))
-    {
-        if (m_farBaseFbo)
-            glDeleteFramebuffers(1, &m_farBaseFbo);
-        if (m_farBaseTexture)
-            glDeleteTextures(1, &m_farBaseTexture);
-        m_farBaseFbo = m_farBaseTexture = 0;
     }
 
     // The cloud shadows' map and the program that fills it; without them

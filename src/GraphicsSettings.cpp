@@ -14,15 +14,21 @@ namespace
 // reflections.
 struct PresetDetails
 {
-    bool lighting, shadows, bloom, godRays, ssao;
+    bool lighting;
+    int shadows;
+    bool bloom, godRays, ssao;
     int blockReflections;
 };
+using G = GraphicsSettings;
 const PresetDetails kPresetDetails[GraphicsSettings::kPresets] = {
-    {false, true, false, false, false, 0}, // Classic: the planar shadows on the flat island
-    {true, false, false, false, false, 0}, // Low
-    {true, true, true, false, false, 1},   // Medium
-    {true, true, true, true, true, 2},     // High
+    // Classic: the planar shadows on the flat island
+    {false, G::ShadowsHigh, false, false, false, 0},
+    {true, G::ShadowsOff, false, false, false, 0},   // Low
+    {true, G::ShadowsMedium, true, false, false, 1}, // Medium
+    {true, G::ShadowsHigh, true, true, true, 2},     // High
 };
+const char *const kShadowNames[G::kShadowLevels] = {"Off", "Low", "Medium", "High", "Ultra"};
+const char *const kShadowLowerNames[G::kShadowLevels] = {"off", "low", "medium", "high", "ultra"};
 
 const char *const kNames[] = {"Classic", "Low", "Medium", "High", "Custom"};
 const char *const kLowerNames[] = {"classic", "low", "medium", "high", "custom"};
@@ -65,7 +71,8 @@ GraphicsSettings::Preset GraphicsSettings::match() const
     {
         const PresetDetails &d = kPresetDetails[i];
         // (Classic: what the shader path alone uses does not tell it apart)
-        if (!d.lighting && !lighting && shadows == d.shadows)
+        // (and of the shadows only whether they are on)
+        if (!d.lighting && !lighting && shadowsOn() == (d.shadows != ShadowsOff))
             return static_cast<Preset>(i);
         if (d.lighting && lighting && shadows == d.shadows && bloom == d.bloom &&
             godRays == d.godRays && ssao == d.ssao && blockReflections == d.blockReflections)
@@ -86,6 +93,27 @@ std::string GraphicsSettings::lowerName(Preset preset)
     return index >= 0 && index <= kPresets ? kLowerNames[index] : "?";
 }
 
+const char *GraphicsSettings::shadowName(int level)
+{
+    return level >= 0 && level < kShadowLevels ? kShadowNames[level] : "?";
+}
+
+bool GraphicsSettings::shadowsFromName(const std::string &name, int &level)
+{
+    if (name == "on") // (the switch before the levels)
+    {
+        level = ShadowsHigh;
+        return true;
+    }
+    for (int i = 0; i < kShadowLevels; ++i)
+        if (name == kShadowLowerNames[i])
+        {
+            level = i;
+            return true;
+        }
+    return false;
+}
+
 bool GraphicsSettings::presetFromName(const std::string &name, Preset &preset)
 {
     for (int i = 0; i < kPresets; ++i)
@@ -102,7 +130,8 @@ std::vector<std::string> GraphicsSettings::lines() const
     const int reflections = blockReflections >= 0 && blockReflections <= 2 ? blockReflections : 2;
     return {std::string(kGraphics) + ":" + lowerName(preset),
             std::string(kLighting) + ":" + (lighting ? "shader" : "classic"),
-            std::string(kShadows) + ":" + onOff(shadows),
+            std::string(kShadows) + ":" +
+                kShadowLowerNames[shadows >= 0 && shadows < kShadowLevels ? shadows : ShadowsHigh],
             std::string(kBloom) + ":" + onOff(bloom),
             std::string(kGodRays) + ":" + onOff(godRays),
             std::string(kSsao) + ":" + onOff(ssao),
@@ -149,6 +178,15 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
             lighting = value == "shader";
         return true;
     }
+    if (name == kShadows)
+    {
+        // "on" (saved before the levels) keeps the level the preset line
+        // above gave, so a file saved at Medium still reads as Medium
+        if (value == "on" && shadowsOn())
+            return true;
+        shadowsFromName(value, shadows);
+        return true;
+    }
     if (name == kBlockReflections)
     {
         for (int i = 0; i < 3; ++i)
@@ -157,9 +195,11 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
         return true;
     }
     // the switches: a value other than on or off leaves them
-    const std::pair<const char *, bool *> switches[] = {
-        {kShadows, &shadows}, {kBloom, &bloom},         {kGodRays, &godRays},
-        {kSsao, &ssao},       {kHeadlight, &headlight}, {kMaterials, &materials}};
+    const std::pair<const char *, bool *> switches[] = {{kBloom, &bloom},
+                                                        {kGodRays, &godRays},
+                                                        {kSsao, &ssao},
+                                                        {kHeadlight, &headlight},
+                                                        {kMaterials, &materials}};
     for (const auto &line : switches)
         if (name == line.first)
         {
@@ -174,11 +214,16 @@ std::string GraphicsSettings::summary() const
 {
     const std::string text = std::string("Graphics: ") + name(preset);
     std::string with = lighting ? "shader" : "classic";
-    auto add = [&with](bool on, const char *what) {
+    auto add = [&with](bool on, const std::string &what) {
         if (on)
             with += std::string(", ") + what;
     };
-    add(shadows, "shadows");
+    if (lighting)
+        add(shadowsOn(),
+            std::string(kShadowLowerNames[shadows >= 0 && shadows < kShadowLevels ? shadows : 0]) +
+                " shadows");
+    else
+        add(shadowsOn(), "shadows");
     if (lighting)
     {
         add(bloom, "bloom");

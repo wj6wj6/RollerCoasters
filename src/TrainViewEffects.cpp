@@ -21,6 +21,7 @@
 #include "LandTextures.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "RenderPlan.h"
 #include "TrainView.H"
 #include "TrackSampling.h"
 #include "TrainModel.h"
@@ -189,6 +190,9 @@ void TrainView::drawAdvanced()
 {
     LightingFrame frame;
     fillLightingFrame(frame);
+    // Video Settings > Shadows: the maps' sizes (nothing for Off)
+    const RenderPlan::Shadows shadows = RenderPlan::shadows(tw->settings.graphics.shadows);
+    lighting.setShadowSizes(shadows.fineSize, shadows.farSize);
 
     EffectToggles toggles;
     toggles.water = tw->settings.water;
@@ -344,7 +348,7 @@ void TrainView::updateTrainSky(const std::vector<float> &cars, float elapsed)
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
-    frame.shadows = tw->settings.graphics.shadows;
+    frame.shadows = tw->settings.graphics.shadowsOn();
     frame.headlight = tw->settings.graphics.headlight;
     frame.materials = tw->settings.graphics.materials ? &tw->materials : nullptr;
     frame.materialReflections = tw->settings.graphics.blockReflections;

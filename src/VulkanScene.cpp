@@ -476,6 +476,8 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
             m_seaPiece.addDrop(drop);
         m_drops += static_cast<int>(drops.size());
     }
+    if (m_sun.started())
+        m_sun.setShadowSizes(in.shadowFineSize, in.shadowFarSize);
     if (m_sun.on())
         m_sun.set(sunFrame(in, riding, m_sea), in.eye);
     if (m_post)

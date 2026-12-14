@@ -79,6 +79,11 @@ class VulkanScene
         bool bloom = true;
         bool godRays = true; // Video Settings > God Rays (ADR 0032)
         bool ssao = true;
+        // Video Settings > Shadows (RenderPlan::shadows): the sun's maps'
+        // sizes, the coarse one 0 for none; 0 for the fine one keeps them
+        // (Shadows Off: the lighting frame's shadows are off).
+        int shadowFineSize = 2048;
+        int shadowFarSize = 4096;
         float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
         float wetness = 0.0f; // how wet the ground is, 0 to 1
         // The track and the train on it (trainU where the train is), shown

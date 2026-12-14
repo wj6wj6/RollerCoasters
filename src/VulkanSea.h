@@ -522,6 +522,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
     VulkanSun *m_sun = nullptr;
+    int m_sunMaps = 0; // its mapsMade() when the sets were last written
     std::vector<Drawer *> m_drawers;
     size_t m_ground = 0; // step 10n: drawers before the sky (setDrawers)
     bool m_on = true;

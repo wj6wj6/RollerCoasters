@@ -596,6 +596,7 @@ bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
         !makeUnderwaterPictures(half, error) || !makePostPictures(half, quarter, error))
         return false;
     writeSets();
+    m_sunMaps = m_sun->mapsMade();
     m_freshPictures = true;
     return true;
 }
@@ -1037,6 +1038,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
             return false;
         }
     }
+    else if (m_sunMaps != m_sun->mapsMade())
+        writeSets(); // the sun's maps made again (Shadows, VulkanSun::setShadowSizes)
     if (!m_hasMesh || m_meshLevel != m_waterLevel)
     {
         m_renderer->waitIdle();
