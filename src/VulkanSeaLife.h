@@ -88,6 +88,12 @@ class VulkanSeaLife : public VulkanSea::Drawer
     {
         return m_draws;
     }
+    // the creatures dressed in a texture pack's picture (setPictures()):
+    // none with the built-in look
+    int picturesWorn() const
+    {
+        return static_cast<int>(m_pictureImages.size());
+    }
     const std::string &error() const
     {
         return m_error;

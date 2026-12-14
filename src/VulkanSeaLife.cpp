@@ -8,6 +8,7 @@
 *************************************************************************/
 #include "VulkanSeaLife.h"
 
+#include "PerfStats.h"
 #include "shaders/SpirV.h"
 
 #include <algorithm>
@@ -421,6 +422,9 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
     InstanceBuffer &boxes = m_instances[frame];
     if (pass.first)
     {
+        // (the processor's part counted as OpenGL's, under Ocean; the
+        // card's time is the TimeScope's below)
+        const PerfScope cpu(PerfStage::Ocean);
         OceanWorld::seaLife(m_seconds, m_boxes, &m_pictures);
         boxes.count = 0;
         boxes.runs.clear();
