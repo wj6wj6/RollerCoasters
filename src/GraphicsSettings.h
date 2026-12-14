@@ -46,7 +46,22 @@ struct GraphicsSettings
     // and the effects after the scene (Shader), or the course's
     // fixed-function lights (Classic).
     bool lighting = true;
-    bool shadows = true; // the sun's shadow maps (Classic: the flat island's planar shadows)
+    // the sun's shadow maps, how fine (RenderPlan::shadows: their sizes);
+    // Classic: the flat island's planar shadows, on whatever the level
+    enum Shadows : int
+    {
+        ShadowsOff,
+        ShadowsLow,
+        ShadowsMedium,
+        ShadowsHigh,
+        ShadowsUltra
+    };
+    static constexpr int kShadowLevels = 5;
+    int shadows = ShadowsHigh;
+    bool shadowsOn() const
+    {
+        return shadows != ShadowsOff;
+    }
     bool bloom = true;   // bright light glows
     bool godRays = true; // the sun shines through gaps in rays
     bool ssao = true;    // screen space ambient occlusion
@@ -80,6 +95,11 @@ struct GraphicsSettings
     // it; false for a name that is none of them (Custom is not one).
     static bool presetFromName(const std::string &name, Preset &preset);
     static std::string lowerName(Preset preset);
+    // "Off", "Low", "Medium", "High", "Ultra"; and lower case, as
+    // data/options.txt and --shadows write them (false: none of them; "on"
+    // reads as High, as the switch was before the levels)
+    static const char *shadowName(int level);
+    static bool shadowsFromName(const std::string &name, int &level);
 
     // The details as data/options.txt lines ("graphics:high", "shadows:on",
     // ...), and one of them read back: false when the line is not one of
@@ -95,8 +115,9 @@ struct GraphicsSettings
     // and its Bloom drew the rays too
     static const char *godRaysLine();
 
-    // F3's line: "Graphics: High (shader, shadows, bloom, SSAO, screen
-    // reflections)", what the details are after the preset's name.
+    // F3's line: "Graphics: High (shader, high shadows, bloom, god rays,
+    // SSAO, screen reflections)", what the details are after the preset's
+    // name.
     std::string summary() const;
 
     bool operator==(const GraphicsSettings &other) const;
