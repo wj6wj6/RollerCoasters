@@ -10,7 +10,9 @@
 //      and another for the trestles, from LandWorld::supportsPacked; VulkanRide; all lit by
 //      sun.frag and read back with VulkanRenderer::captureNext),
 // and the two are compared pixel by pixel. Vulkan draws the morning once more without the
-// trestles, which must change a good part of the picture: they are really there.
+// trestles, which must change a good part of the picture: they are really there. Step 10h:
+// both draw the morning again with every car seeing a tenth of the sky, as in a tunnel
+// (TrainModel::setSkyLight): the train darker, in both alike.
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -25,6 +27,7 @@
 #include "OceanWorld.h"
 #include "SunLight.h"
 #include "Track.H"
+#include "TestPack.h"
 #include "TrackRenderer.H"
 #include "TrackSampling.h"
 #include "TrainModel.h"
@@ -46,6 +49,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -55,10 +59,18 @@ namespace
 {
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
-const int kShots = 3;
-const float kHours[kShots] = {9.0f, 22.0f, 9.0f};
-const int kViews[kShots] = {0, 0, 1}; // which camera below
-const float kSeconds = 3.0f;          // the plants' sway and the riders' animation
+const int kShots = 5;
+const float kHours[kShots] = {9.0f, 22.0f, 9.0f, 9.0f, 9.0f};
+const int kViews[kShots] = {0, 0, 1, 0, 0}; // which camera below
+// Step 10h: the morning again with every car seeing little of the sky, as in a tunnel
+// (TrainModel::setSkyLight): the train darker, the same in both.
+const int kTunnelShot = 3;
+const float kTunnelSky = 0.1f;
+// Step 10i: the morning again with a texture pack (TestPack.h), given to
+// both while they draw (LandWorld::setTexturePack and the track's pictures;
+// VulkanTerrain::setPictures and VulkanRide::setPictures): the last shot.
+const int kPackShot = 4;
+const float kSeconds = 3.0f; // the plants' sway and the riders' animation
 // From the beach east of the jungle, over the trees: the track up on its
 // tallest trestles there, the train coming down it from the mountain.
 const float kTrainU = 44.0f;
@@ -73,6 +85,15 @@ void expect(bool ok, const char *what)
     std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
     if (!ok)
         ++failures;
+}
+
+// Every car under the open sky, or seeing kTunnelSky of it (step 10h).
+void skyLight(bool tunnel)
+{
+    float sky[TrainModel::PlacementCache::kVehicleCount];
+    for (float &car : sky)
+        car = tunnel ? kTunnelSky : 1.0f;
+    TrainModel::setSkyLight(sky);
 }
 
 // The demo ride, the train where the camera sees it.
@@ -181,6 +202,7 @@ std::vector<unsigned char> readBack()
 
 // OpenGL: TrainView's Lighting on, Water off, at each hour.
 bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
+                const std::shared_ptr<const TexturePack::Pack> &pack,
                 std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
                 std::string &error)
 {
@@ -219,6 +241,16 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
         }
         for (int shot = 0; shot < kShots && ok; ++shot)
         {
+            if (shot == kPackShot)
+            {
+                // as TrainView::setTexturePack()
+                std::vector<unsigned char> wood, iron;
+                trackPictures(pack.get(), wood, iron);
+                rails.setPictures(wood, iron);
+                TrainModel::setTexturePack(pack);
+                world.setTexturePack(pack);
+            }
+            skyLight(shot == kTunnelShot);
             const Camera cam = camera(kViews[shot]);
             const LightingFrame frame = lightingFrame(track, cam, kHours[shot]);
             lighting.prepare(frame);
@@ -254,6 +286,8 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
             lighting.end();
             shots[shot] = readBack();
         }
+        skyLight(false);
+        TrainModel::setTexturePack(nullptr);
         glError = glGetError();
         rails.releaseResources();
         world.releaseResources();
@@ -299,8 +333,9 @@ bool capture(VulkanRenderer &renderer, const float sky[4],
 struct VulkanRun
 {
     VulkanRenderer::Info info;
-    int trestleDraws = 0; // the trestles' draws in the first shot
-    int movingDraws = 0;  // the moving things' in the meadow's
+    int trestleDraws = 0;    // the trestles' draws in the first shot
+    int movingDraws = 0;     // the moving things' in the meadow's
+    bool repictured = false; // the pack's pictures went onto the card
 };
 
 // Vulkan: the island, what moves on it, the trestles and the ride lit by
@@ -309,6 +344,7 @@ struct VulkanRun
 bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
                 const LandWorld::PackedChunk &trestles, const LandWorld::PackedChunk &moving,
                 std::vector<VulkanTerrain::Picture> movingPictures,
+                const std::shared_ptr<const TexturePack::Pack> &pack,
                 std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &noTrestles,
                 std::vector<unsigned char> &standingStill, VulkanRun &run, std::string &error)
 {
@@ -326,6 +362,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain, supports, movers;
+        terrain.setCullSolidBacks(true); // as LandWorld::draw() (step 10l)
         VulkanRide ride;
         TrackMesh mesh;
         mesh.update(track, kSpline);
@@ -337,16 +374,40 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         {
             ok = true;
             std::vector<TrainModel::Part> parts;
-            TrainModel::parts(track, kSpline, kSeconds, parts);
-            ride.setTrain(parts);
             movers.setMoving(moving); // where they are at kSeconds, as OpenGL draws them
-            // the shots, then the morning without the trestles, then the
-            // meadow without what moves
-            for (int shot = 0; shot <= kShots + 1 && ok; ++shot)
+            // the shots before the pack's, the morning without the
+            // trestles, the meadow without what moves, then the pack's
+            for (int step = 0; step <= kShots + 1 && ok; ++step)
             {
-                const bool last = shot == kShots;
-                const bool still = shot == kShots + 1;
+                const bool last = step == kPackShot;
+                const bool still = step == kPackShot + 1;
+                const int shot = step < kPackShot ? step : (step == kShots + 1 ? kPackShot : -1);
                 const int hour = last ? 0 : (still ? 2 : shot);
+                if (shot == kPackShot)
+                {
+                    // as VulkanScene::setTexturePack(): the pictures
+                    // again, in place of start()'s
+                    TrainModel::setTexturePack(pack);
+                    LandWorld packed;
+                    packed.setTexturePack(pack);
+                    std::vector<VulkanTerrain::Picture> island(LandTextures::TEXTURE_COUNT);
+                    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+                    {
+                        island[static_cast<size_t>(t)].pixels = packed.pictureOf(t);
+                        island[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
+                    }
+                    VulkanRide::TrackPictures rails;
+                    trackPictures(pack.get(), rails.wood, rails.iron);
+                    ok = terrain.setPictures(island, error) &&
+                         supports.setPictures(island, error) && ride.setPictures(rails, error);
+                    run.repictured = ok;
+                    if (!ok)
+                        break;
+                }
+                // (each part carries its car's sky light: step 10h)
+                skyLight(shot == kTunnelShot);
+                TrainModel::parts(track, kSpline, kSeconds, parts);
+                ride.setTrain(parts);
                 const Camera cam = camera(kViews[hour]);
                 for (VulkanTerrain *t : {&terrain, &supports, &movers})
                     t->set(cam.viewProjection, BlockMesh::basicLights(false));
@@ -368,6 +429,8 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.movingDraws = movers.drawCalls();
             }
         }
+        skyLight(false);
+        TrainModel::setTexturePack(nullptr);
         ride.stop();
         movers.stop();
         supports.stop();
@@ -458,16 +521,30 @@ int main(int argc, char **argv)
     if (!glfwInit())
         return skip("no window system (GLFW)");
 
+    // step 10i: the texture pack, written into a temporary folder
+    const std::filesystem::path packFolder =
+        std::filesystem::temp_directory_path() / "rollercoasters-scenery-parity-pack";
+    auto opened = std::make_shared<TexturePack::Pack>();
+    const bool packMade = TestPack::make(packFolder, *opened);
+    int provided = 0;
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        provided += opened->provides(t) ? 1 : 0;
+    std::printf("the test pack: %d of %d island textures\n", provided,
+                static_cast<int>(LandTextures::TEXTURE_COUNT));
+    expect(packMade && provided == LandTextures::TEXTURE_COUNT,
+           "the test pack is written and opened, every island texture in it");
+    const std::shared_ptr<const TexturePack::Pack> pack = opened;
+
     std::vector<unsigned char> opengl[kShots], vk[kShots], noTrestles, standingStill;
     std::string error;
     std::string glRenderer;
-    const bool glDrew = drawOpenGL(track, path, opengl, glRenderer, error);
+    const bool glDrew = drawOpenGL(track, path, pack, opengl, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
-    const bool vkDrew = drawVulkan(track, chunks, trestles, moving, std::move(movingPictures), vk,
-                                   noTrestles, standingStill, run, error);
+    const bool vkDrew = drawVulkan(track, chunks, trestles, moving, std::move(movingPictures), pack,
+                                   vk, noTrestles, standingStill, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -508,12 +585,15 @@ int main(int argc, char **argv)
             continue;
         int most = 0;
         const int different = differing(opengl[shot], vk[shot], 2, most);
-        std::printf("%.0f:00: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the most "
-                    "%d)\n",
-                    kHours[shot], different, total, most);
-        char what[96];
-        std::snprintf(what, sizeof(what), "%.0f:00: OpenGL and Vulkan drew the same scenery",
-                      kHours[shot]);
+        const char *tunnel = shot == kTunnelShot ? ", the cars in a tunnel's light"
+                             : shot == kPackShot ? ", with the texture pack"
+                                                 : "";
+        std::printf("%.0f:00%s: OpenGL vs Vulkan: %d of %d pixels differ by more than 2 (the "
+                    "most %d)\n",
+                    kHours[shot], tunnel, different, total, most);
+        char what[128];
+        std::snprintf(what, sizeof(what), "%.0f:00%s: OpenGL and Vulkan drew the same scenery",
+                      kHours[shot], tunnel);
         expect(different * 100 <= total * percent, what);
     }
     if (!save.empty() && !noTrestles.empty())
@@ -524,6 +604,28 @@ int main(int argc, char **argv)
         const int changed = differing(vk[0], noTrestles, 2, most);
         std::printf("%.0f:00 without the trestles: %d pixels changed\n", kHours[0], changed);
         expect(changed * 50 >= total, "the trestles show (a fiftieth of the picture or more)");
+        // step 10h: the train darker with little sky, in both (the same amount, as the
+        // pictures match)
+        if (glDrew)
+        {
+            const int glDarker = differing(opengl[0], opengl[kTunnelShot], 2, most);
+            const int vkDarker = differing(vk[0], vk[kTunnelShot], 2, most);
+            std::printf("the cars in a tunnel's light: %d pixels changed in OpenGL, %d in "
+                        "Vulkan\n",
+                        glDarker, vkDarker);
+            expect(glDarker > 300 && vkDarker > 300,
+                   "the train's sky light shows in both (Vulkan reads each car's)");
+        }
+        // step 10i: the pack's pictures everywhere, in both
+        if (glDrew)
+        {
+            const int glPacked = differing(opengl[0], opengl[kPackShot], 2, most);
+            const int vkPacked = differing(vk[0], vk[kPackShot], 2, most);
+            std::printf("with the texture pack: %d pixels changed in OpenGL, %d in Vulkan\n",
+                        glPacked, vkPacked);
+            expect(run.repictured && glPacked * 2 >= total && vkPacked * 2 >= total,
+                   "the texture pack shows in both (half the picture or more changed)");
+        }
         const int moved = differing(vk[2], standingStill, 2, most);
         std::printf("the meadow without what moves: %d pixels changed\n", moved);
         expect(moved * 200 >= total,
@@ -532,6 +634,8 @@ int main(int argc, char **argv)
     if (!save.empty() && !standingStill.empty())
         savePpm(save + "-still.ppm", standingStill);
 
+    std::error_code removed;
+    std::filesystem::remove_all(packFolder, removed);
     std::printf("%s\n", failures == 0 ? "SceneryParityCheck passed" : "SceneryParityCheck FAILED");
     return failures == 0 ? 0 : 1;
 }
