@@ -41,7 +41,8 @@ class FramePacer
     double wait(double now) const;
     // A frame was drawn at `now`: the next is due a period after the one
     // before (an even pace), or a period after now when it fell behind
-    // by more than a period (no burst to catch up).
+    // by more than a period (no burst to catch up) or was drawn before it
+    // was due (a redraw while the window is dragged: no pushing it off).
     void drew(double now);
 
   private:

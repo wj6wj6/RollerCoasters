@@ -46,6 +46,11 @@ void FramePacer::drew(double now)
     if (m_fps <= 0)
         return;
     const double period = 1.0 / m_fps;
+    // Due and drawn within a period: keep the even pace. Otherwise (the
+    // first frame, a long one, or one drawn before it was due, as Windows'
+    // WM_PAINT does while the window is dragged) a period from now, so
+    // early frames never push the next one further off.
     const double next = m_next + period;
-    m_next = next < now ? now + period : next;
+    const bool onPace = m_next > 0.0 && m_next <= now && now < next;
+    m_next = onPace ? next : now + period;
 }

@@ -264,7 +264,7 @@ flowchart LR
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
 | `src/Frustum.h/.cpp` | 從目前矩陣取出視錐平面，做分塊剔除。 |
-| `src/FramePacer.h/.cpp` | 幀率上限（Video Settings > Max FPS：30、60、90、120、144、Display）：`wait(now)` 是離下一幀可畫還有幾秒，`drew(now)` 把下一幀排在上一個排定時間的一個週期後（晚一點畫也維持均勻節奏），落後超過一個週期時從現在算起（不連畫補幀）。只算時間，`FramePacerCheck` 直接測；見 [ADR 0033](adr/0033-frame-rate-cap.md)。 |
+| `src/FramePacer.h/.cpp` | 幀率上限（Video Settings > Max FPS：30、60、90、120、144、Display）：`wait(now)` 是離下一幀可畫還有幾秒，`drew(now)` 把下一幀排在上一個排定時間的一個週期後（晚一點畫也維持均勻節奏），落後超過一個週期或提前畫（拖曳視窗時的 `WM_PAINT`）時從現在算起（不連畫補幀，也不越推越遠）。只算時間，`FramePacerCheck` 直接測；見 [ADR 0033](adr/0033-frame-rate-cap.md)。 |
 | `src/PixelArt.h/.cpp` | 程序貼圖的雜湊、繪圖與上傳輔助函式。上傳時記下哪些貼圖沒有半透明以下的 texel（`solid()`、`uploadedSolid()`；換 context 時 `forgetUploads()` 清掉），給 `BlockMesh` 選光照 program。 |
 | `src/TexturePack.h/.cpp` | 找出並開啟材質包，對照方塊名稱、染色並交出貼圖；PNG 以 stb_image 解碼。 |
 | `src/ZipArchive.h/.cpp` | 讀取 zip 目錄，以自己的 DEFLATE 解碼器解壓。 |

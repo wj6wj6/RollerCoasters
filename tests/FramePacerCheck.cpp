@@ -1,7 +1,9 @@
 // The frame-rate cap (FramePacer.h, Options > Video Settings > Max FPS): no cap
 // never waits; a cap paces frames a period apart on the clock, keeps an
 // even pace when a frame is drawn a little late, does not burst to catch up
-// after a long frame, and starts afresh when the cap changes. The menu's
+// after a long frame, does not push the next frame further off when frames are
+// drawn early (Windows' WM_PAINT while the window is dragged or resized draws
+// at once), and starts afresh when the cap changes. The menu's
 // choices and the values read from data/options.txt.
 #include "FramePacer.h"
 
@@ -47,6 +49,22 @@ int main()
     // a long frame (half a second): no run of frames to catch up
     pacer.drew(10.6);
     expect(near(pacer.wait(10.6), 0.02), "after a long frame, a period from then");
+
+    // drawn early, sixty times in half a second (the window dragged or
+    // resized: TrainWindow::refreshCallback draws at once, past the cap):
+    // the next frame is never more than a period off, so the loop draws
+    // again a period after the drag ends, not seconds later
+    pacer.setLimit(30); // a period of 1/30 s
+    pacer.drew(30.0);
+    bool held = true;
+    for (int i = 1; i <= 60; ++i)
+    {
+        const double t = 30.0 + i * (0.5 / 60.0);
+        pacer.drew(t);
+        held = held && pacer.wait(t) <= 1.0 / 30.0 + 1e-9;
+    }
+    expect(held, "frames drawn early do not push the next one further off");
+    expect(pacer.wait(30.5 + 1.0 / 30.0) == 0.0, "a period after the drag, the loop draws again");
 
     // a hundred frames drawn as soon as each is due: a hundred periods
     double now = 20.0;
