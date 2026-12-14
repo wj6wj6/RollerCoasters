@@ -5,14 +5,19 @@
 // * Play: the flat island entered (the level editor's island, Scenery off), a small loop of
 //   track given, the loading screen drawn until the world is built;
 // * Lighting off (Basic): the island, the track and the train; the same without the train;
+//   ADR 0032: with Water on, the flat sea and the sea floor under it (ClassicFrame::seaWanted);
 // * Lighting on with TrainView's sun frame (fillLightingFrame: the casters' box, the train for
 //   the headlight, the materials), Water, Bloom and SSAO on: drawn through the sea's pictures;
-//   then the sun alone (Water, Bloom, SSAO off), drawn straight into the window;
+//   then the sun alone (Water, Bloom, SSAO off): through the sea's pictures still (the sky and
+//   the tone map always run, ADR 0032), without the sea;
 // * step 10g, Edit on: the control points with the ride (ControlPointShape::parts) and the
 //   selected one's handles in the interface (EditOverlay, Gui::shapes), over everything;
 // * the Scenery switch while playing: straight to the other island and back, each a new
 //   world (VulkanGame::worldGeneration, which TrainView gives the track again); the flat
 //   island's blocks kept for the Chase camera (VulkanScene::solidAt);
+// * step 10i, a texture pack chosen while playing (VulkanScene::setTexturePack, as TrainView
+//   gives it): every piece's pictures again, the sea floor's too; then none again; a new
+//   world started with a pack (VulkanGame::enterWorld) has it;
 // * Quit to Title lets the world go.
 // Each picture is read back (VulkanGame::captureNext, as --screenshot does) and checked to
 // differ from the others where it should, and the validation layer finds no mistakes.
@@ -23,7 +28,9 @@
 #include "LandWorld.h"
 #include "Materials.h"
 #include "MatrixMath.h"
+#include "PerfStats.h"
 #include "SunLight.h"
+#include "TestPack.h"
 #include "Track.H"
 #include "TrainModel.h"
 #include "TransformGizmo.h"
@@ -34,10 +41,13 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <filesystem>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -223,14 +233,84 @@ bool buildWorld(VulkanGame &game, VulkanScene &scene, const VulkanScene::Frame &
     return true;
 }
 
+// Step 10j: F3's card times for a few frames of `world`, asked for as
+// TrainView asks (timeFrame before each, stageTimes after); the last that
+// came back, false when none did.
+// (numbered from `first`: an earlier call's last frames still come back)
+bool timeFrames(VulkanGame &game, const float clear[4], const VulkanScene::Frame &world,
+                uint64_t first, std::array<double, PerfStats::kStages> &times, std::string &error)
+{
+    VulkanRenderer &renderer = game.renderer();
+    // (an interface with something in it: an empty one draws nothing, and
+    // a fast card stamps both ends of it in the same tick)
+    ui::Gui menu;
+    layOut(menu, true);
+    bool got = false;
+    for (uint64_t id = first; id < first + 3 * VulkanRenderer::kMaxFramesInFlight; ++id)
+    {
+        renderer.timeFrame(id);
+        if (!game.draw(clear, &world, menu, error))
+            return false;
+        uint64_t back = 0;
+        std::array<double, PerfStats::kStages> came{};
+        if (renderer.stageTimes(back, came))
+        {
+            expect(back <= id, "the times come back with their frame's number");
+            if (back >= first) // (this call's)
+            {
+                times = came;
+                got = true;
+            }
+        }
+    }
+    renderer.timeFrame(0);
+    return got;
+}
+
+// Step 10k: F3's processor times for one frame of `world`, with a
+// PerfStats active as TrainWindow makes it (the pieces time themselves
+// as they record, the waits go to Swap / wait).
+bool cpuTimes(VulkanGame &game, const float clear[4], const VulkanScene::Frame &world,
+              std::array<double, PerfStats::kStages> &cpu, double &work, std::string &error)
+{
+    const auto stats = std::make_unique<PerfStats>();
+    PerfStats *const before = PerfStats::active();
+    PerfStats::setActive(stats.get());
+    stats->setEnabled(true);
+    ui::Gui menu;
+    layOut(menu, true);
+    stats->beginFrame(PerfStats::clock());
+    const bool drew = game.draw(clear, &world, menu, error);
+    stats->endFrame(PerfStats::clock());
+    PerfStats::setActive(before);
+    const std::vector<const PerfStats::Frame *> frames = stats->frames();
+    if (!drew || frames.empty())
+        return false;
+    cpu = frames.back()->cpu;
+    work = frames.back()->cpuWork;
+    return true;
+}
+
+void printTimes(const char *what, const std::array<double, PerfStats::kStages> &times,
+                uint32_t stamps)
+{
+    std::printf("%s (%u stamps):", what, stamps);
+    for (int stage = 0; stage < PerfStats::kStages; ++stage)
+        if (times[static_cast<size_t>(stage)] > 0.0)
+            std::printf(" %s %.3f", PerfStats::name(static_cast<PerfStage>(stage)),
+                        times[static_cast<size_t>(stage)]);
+    std::printf("\n");
+}
+
 struct Pictures
 {
-    std::vector<unsigned char> title, loading, basic, noTrain, hidden, pointsOnly, post, edit, sun,
-        again;
+    std::vector<unsigned char> title, loading, basic, classicDry, classicSea, noTrain, hidden,
+        pointsOnly, post, edit, sun, again, packed, unpacked;
     float gizmo[2] = {}; // where the selected point's handles are centred, in pixels
 };
 
-bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::string &error)
+bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pack, Pictures &shots,
+         VulkanRenderer::Info &info, std::string &error)
 {
     VulkanGame game;
     if (!game.start(window, error))
@@ -284,6 +364,31 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
         if (!shoot(game, kBasicBlue, &frame, none, shots.basic, error))
             break;
         expect(!scene.post() && scene.rideShown(), "Lighting off: no post, the ride shown");
+        expect(scene.ride().classicSeaDraws() == 0, "Lighting off, Water off: no flat sea");
+        // ADR 0032: Water on with Lighting off, the flat sea over the sea
+        // floor, from above the island's south edge out over the sea (dry
+        // first, from the same place)
+        VulkanScene::Frame dry = frame;
+        {
+            const float eye[3] = {20.0f, 40.0f, 150.0f}, out[3] = {30.0f, 0.0f, 400.0f},
+                        up[3] = {0.0f, 1.0f, 0.0f};
+            for (int k = 0; k < 3; ++k)
+            {
+                dry.eye[k] = eye[k];
+                dry.look[k] = out[k] - eye[k];
+            }
+            lookAt(dry.eye, out, up, dry.view);
+        }
+        if (!shoot(game, kBasicBlue, &dry, none, shots.classicDry, error))
+            break;
+        VulkanScene::Frame wet = dry;
+        wet.water = true;
+        if (!buildWorld(game, scene, wet, error)) // (the sea floor, now the sea is shown)
+            break;
+        if (!shoot(game, kBasicBlue, &wet, none, shots.classicSea, error))
+            break;
+        expect(!scene.post() && scene.ride().classicSeaDraws() == 1 && scene.seaFloor().uploaded(),
+               "Lighting off, Water on: the flat sea and the sea floor, no post");
         VulkanScene::Frame bare = frame;
         bare.train = &noTrain;
         if (!shoot(game, kBasicBlue, &bare, none, shots.noTrain, error))
@@ -318,6 +423,79 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
             break;
         expect(scene.post() && scene.seaShown(), "Lighting, Water, Bloom, SSAO: through the sea");
 
+        // Step 10k: the processor's side of F3, timed as the pieces record
+        {
+            std::array<double, PerfStats::kStages> cpu{};
+            double work = 0.0;
+            const bool counted = cpuTimes(game, sky, lit, cpu, work, error);
+            if (!error.empty())
+                break;
+            printTimes("F3 processor", cpu, 0);
+            auto at = [&cpu](PerfStage stage) { return cpu[static_cast<size_t>(stage)]; };
+            expect(counted && at(PerfStage::Shadows) > 0.0 && at(PerfStage::Reflection) > 0.0 &&
+                       at(PerfStage::Scene) > 0.0 && at(PerfStage::Post) > 0.0 &&
+                       at(PerfStage::Setup) > 0.0 && at(PerfStage::Interface) > 0.0 &&
+                       at(PerfStage::Land) > 0.0 && at(PerfStage::Train) > 0.0,
+                   "F3's processor times: each phase and part as it is recorded");
+            expect(at(PerfStage::Swap) > 0.0 && work > 0.0,
+                   "the waits for the card and the screen are Swap / wait, not work");
+        }
+
+        // Step 10j: F3's card times, each phase and part as OpenGL's are
+        // listed: through the sea's pictures, then Lighting off.
+        if (game.renderer().canTime())
+        {
+            using Stage = PerfStage;
+            auto at = [](const std::array<double, PerfStats::kStages> &times, Stage stage) {
+                return times[static_cast<size_t>(stage)];
+            };
+            std::array<double, PerfStats::kStages> times{};
+            const bool timed = timeFrames(game, sky, lit, 1, times, error);
+            if (!error.empty())
+                break;
+            printTimes("F3 with the sea", times, game.info().stageStamps);
+            expect(timed, "a timed frame's card times come back");
+            for (Stage stage :
+                 {Stage::Shadows, Stage::Reflection, Stage::Scene, Stage::Post, Stage::Interface,
+                  Stage::Land, Stage::Ocean, Stage::Track, Stage::Train, Stage::Water})
+                expect(at(times, stage) > 0.0,
+                       (std::string("with the sea: ") + PerfStats::name(stage) + " timed").c_str());
+            expect(at(times, Stage::Setup) == 0.0 && at(times, Stage::Swap) == 0.0 &&
+                       at(times, Stage::Supports) == 0.0,
+                   "with the sea: nothing the card does not draw (no trestles on the flat island)");
+            expect(at(times, Stage::Land) < at(times, Stage::Shadows) +
+                                                at(times, Stage::Reflection) +
+                                                at(times, Stage::Scene),
+                   "the island's part within the phases it is drawn in");
+            const bool basicTimed = timeFrames(game, kBasicBlue, frame, 100, times, error);
+            if (!error.empty())
+                break;
+            printTimes("F3 with Lighting off", times, game.info().stageStamps);
+            expect(basicTimed && at(times, Stage::Scene) > 0.0 && at(times, Stage::Land) > 0.0 &&
+                       at(times, Stage::Train) > 0.0 && at(times, Stage::Interface) > 0.0,
+                   "Lighting off: the scene, the island, the train and the interface timed");
+            expect(at(times, Stage::Reflection) == 0.0 && at(times, Stage::Post) == 0.0 &&
+                       at(times, Stage::Ocean) == 0.0,
+                   "Lighting off: no reflection, no post effects, no sea floor");
+            // frames not asked for stamp nothing (the timed ones still on
+            // the card come back first, read and let go of)
+            std::vector<unsigned char> untimed;
+            uint64_t late = 0;
+            for (int round = 0; round < 2 && error.empty(); ++round)
+            {
+                for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight + 1; ++i)
+                    if (!shoot(game, sky, &lit, none, untimed, error))
+                        break;
+                const bool came = game.renderer().stageTimes(late, times);
+                if (round == 1)
+                    expect(!came, "frames not asked for give no times");
+            }
+            if (!error.empty())
+                break;
+        }
+        else
+            std::printf("F3: this card's queue writes no timestamps, its times not checked\n");
+
         // Step 10g, Edit on: the control points in the sea's pictures with
         // the ride, the selected one's handles in the interface over all.
         std::vector<TrainModel::Part> points;
@@ -348,14 +526,42 @@ bool run(GLFWwindow *window, Pictures &shots, VulkanRenderer::Info &info, std::s
         sunOnly.water = sunOnly.bloom = sunOnly.ssao = false;
         if (!shoot(game, sky, &sunOnly, none, shots.sun, error))
             break;
-        expect(!scene.post() && scene.rideShown(), "the sun alone: straight into the window");
+        expect(scene.post() && !scene.seaShown() && scene.rideShown(),
+               "the sun alone: the sky and the tone map, no sea");
+
+        // Step 10i: a texture pack chosen while playing, as TrainView gives
+        // it (the train's pictures through TrainModel first), with the sea
+        // shown, so the sea floor's pictures change too; then none again.
+        if (pack)
+        {
+            TrainModel::setTexturePack(pack);
+            expect(scene.setTexturePack(pack, error) && scene.texturePack() == pack,
+                   "a texture pack goes onto the card while playing");
+            expect(scene.setTexturePack(pack, error), "the same pack again: nothing to do");
+            if (!error.empty())
+                break;
+            for (int i = 0; i < 2; ++i) // (the cached shadow map: the leaves' cut-outs)
+                if (!shoot(game, sky, &lit, none, shots.packed, error))
+                    break;
+            TrainModel::setTexturePack(nullptr);
+            expect(scene.setTexturePack(nullptr, error) && !scene.texturePack(),
+                   "back to the built-in pictures");
+            for (int i = 0; i < 2; ++i)
+                if (!shoot(game, sky, &lit, none, shots.unpacked, error))
+                    break;
+            if (!error.empty())
+                break;
+        }
 
         // The Scenery switch while playing: straight to the other island and
         // back, each a new world (a new number, whatever its address), which
         // TrainView gives the track again.
         const uint64_t flatOne = game.worldGeneration();
-        expect(game.enterWorld(false) != nullptr && game.worldGeneration() == flatOne + 1,
+        VulkanScene *const scenery = game.enterWorld(false, pack);
+        expect(scenery != nullptr && game.worldGeneration() == flatOne + 1,
                "the scenery island started, as a new world");
+        expect(scenery && scenery->texturePack() == pack,
+               "a new world starts with the texture pack it is given (step 10i)");
         expect(game.enterWorld(true) != nullptr && game.worldGeneration() == flatOne + 2,
                "back to the flat island: a new world again");
 
@@ -409,7 +615,15 @@ int main(int argc, char **argv)
 
     Pictures shots;
     VulkanRenderer::Info info;
-    const bool drew = run(window, shots, info, error);
+    // step 10i: the texture pack, written into a temporary folder
+    const std::filesystem::path packFolder =
+        std::filesystem::temp_directory_path() / "rollercoasters-vulkan-game-pack";
+    auto opened = std::make_shared<TexturePack::Pack>();
+    const bool packMade = TestPack::make(packFolder, *opened);
+    expect(packMade, "the test texture pack is written and opened");
+    const bool drew = run(window, packMade ? opened : nullptr, shots, info, error);
+    std::error_code removed;
+    std::filesystem::remove_all(packFolder, removed);
     glfwDestroyWindow(window);
     glfwTerminate();
     if (!drew)
@@ -436,6 +650,9 @@ int main(int argc, char **argv)
         const int basicUnlike = unlike(shots.basic, kBasicBlue);
         std::printf("Lighting off: %d pixels not the clear colour\n", basicUnlike);
         expect(basicUnlike > all / 3, "Lighting off: the island fills much of the picture");
+        const int sea = differing(shots.classicDry, shots.classicSea);
+        std::printf("Lighting off, Water on: %d pixels changed (the flat sea)\n", sea);
+        expect(sea > all / 50, "Lighting off, Water on: the sea shows past the island");
         const int train = differing(shots.basic, shots.noTrain);
         std::printf("the train: %d pixels\n", train);
         expect(train > all / 400, "the train is drawn when it is given");
@@ -458,6 +675,15 @@ int main(int argc, char **argv)
         const int edit = differing(shots.post, shots.edit);
         std::printf("Edit on: %d pixels (the control points and the handles)\n", edit);
         expect(edit > all / 200, "Edit on: the control points and the handles show");
+        if (!shots.packed.empty() && !shots.unpacked.empty())
+        {
+            const int packed = differing(shots.post, shots.packed);
+            const int back = differing(shots.post, shots.unpacked);
+            std::printf("the texture pack: %d pixels changed; none again: %d differ from before\n",
+                        packed, back);
+            expect(packed > all / 4, "the texture pack shows (a quarter of the picture or more)");
+            expect(back * 100 <= all, "without it again, the picture as before (1%)");
+        }
         // the handles' dot: white in the middle, over everything
         const size_t middle =
             (static_cast<size_t>(shots.gizmo[1]) * kWidth + static_cast<size_t>(shots.gizmo[0])) *
@@ -471,9 +697,13 @@ int main(int argc, char **argv)
         savePpm(save + "-title.ppm", shots.title);
         savePpm(save + "-loading.ppm", shots.loading);
         savePpm(save + "-basic.ppm", shots.basic);
+        savePpm(save + "-classic-dry.ppm", shots.classicDry);
+        savePpm(save + "-classic-sea.ppm", shots.classicSea);
         savePpm(save + "-post.ppm", shots.post);
         savePpm(save + "-edit.ppm", shots.edit);
         savePpm(save + "-sun.ppm", shots.sun);
+        if (!shots.packed.empty())
+            savePpm(save + "-packed.ppm", shots.packed);
     }
     std::printf("%s\n", failures == 0 ? "PASS" : "FAIL");
     return failures == 0 ? 0 : 1;

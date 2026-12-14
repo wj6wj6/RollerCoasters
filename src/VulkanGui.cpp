@@ -377,6 +377,9 @@ bool VulkanGui::makePipeline(VkFormat colorFormat, std::string &error)
     // pipeline names its format; the interface neither tests nor writes
     // it (glDisable(GL_DEPTH_TEST)), it is simply drawn over the terrain.
     rendering.depthAttachmentFormat = m_renderer->depthFormat();
+    // (and its stencil, step 10h, in the same image: neither tested nor written)
+    if (m_renderer->hasStencil())
+        rendering.stencilAttachmentFormat = m_renderer->depthFormat();
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth.depthTestEnable = VK_FALSE;

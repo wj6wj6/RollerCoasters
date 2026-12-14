@@ -35,6 +35,7 @@
 #include <GL/GLU.h>
 
 #include "3DUtils.h"
+#include "../ClassicFrame.h" // (header only: the numbers Vulkan shares)
 
 #include <vector>
 using std::vector;
@@ -175,6 +176,22 @@ void setupObjects(void)
 
 //*************************************************************************
 //
+// * ADR 0032: what lies under the floor (the classic sea and its floor)
+//   clears the mark only where it shows; where the floor hides it (the
+//   depth test fails) the mark stays
+//===============================================================================
+void setupUnder(void)
+//===============================================================================
+{
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_ALWAYS, 0x0, 0x0);
+    glStencilOp(GL_REPLACE, GL_KEEP, GL_REPLACE);
+    glStencilMask(0x1); // only deal with the 1st bit
+}
+
+//*************************************************************************
+//
 // These are cheap "hack" shadows - basically just squish the objects onto the floor.
 //
 // * We'll use a projection matrix to do the squishing (basically set the
@@ -203,11 +220,11 @@ void setupShadows(void)
     glStencilMask(0x1); // only deal with the 1st bit
 
     glPushMatrix();
-    // a matrix that squishes things onto the floor
-    float sm[16] = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    glMultMatrixf(sm);
+    // a matrix that squishes things onto the floor (shared with Vulkan:
+    // ClassicFrame.h, step 10h)
+    glMultMatrixf(ClassicFrame::kSquish);
     // draw in transparent black (to dim the floor)
-    glColor4f(0, 0, 0, .5);
+    glColor4fv(ClassicFrame::kShadowColour);
 }
 
 //*************************************************************************

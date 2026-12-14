@@ -253,7 +253,9 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
         glEnable(GL_ALPHA_TEST); // as LandWorld::draw does without a shader
         glAlphaFunc(GL_GREATER, 0.5f);
         BlockMesh::useShader(pass == 1);
-        arena.draw(visibleSolids, 0);
+        // the solid faces' backs culled, as LandWorld::draw() (ADR 0029;
+        // Vulkan: setCullSolidBacks, step 10l)
+        arena.draw(visibleSolids, 0, BlockMesh::Faces::CullSolidBacks);
         arena.draw(visiblePlants, 0);
         glDisable(GL_ALPHA_TEST);
         if (pass == 1)
@@ -304,6 +306,7 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
             pictures[static_cast<size_t>(t)].pixels = texture(t);
             pictures[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
         }
+        terrain.setCullSolidBacks(true);
         if (renderer.start(window, error) &&
             terrain.start(renderer, error, nullptr, std::move(pictures)) &&
             terrain.upload(chunks, error))

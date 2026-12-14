@@ -207,7 +207,7 @@ void Table::uniforms(float a[Count * 4], float b[Count * 4]) const
 
 std::string Table::save() const
 {
-    std::string text = "# RollerCoasters materials, set in Options > Lighting > Materials.\n"
+    std::string text = "# RollerCoasters materials, set in Options > Video Settings > Materials.\n"
                        "# material.field:value\n";
     for (int i = 1; i < Count; ++i)
         for (int f = 0; f < static_cast<int>(Field::Count); ++f)

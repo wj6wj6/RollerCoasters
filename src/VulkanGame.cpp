@@ -42,7 +42,7 @@ void VulkanGame::stop()
     m_renderer.stop();
 }
 
-VulkanScene *VulkanGame::enterWorld(bool flat)
+VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack)
 {
     if (m_scene && m_flat == flat)
         return m_scene.get();
@@ -57,6 +57,7 @@ VulkanScene *VulkanGame::enterWorld(bool flat)
     // a new track stands on the scenery's trestles, and the Chase camera
     // asks where the blocks are (VulkanScene::solidAt)
     setup.keepWorld = true;
+    setup.pack = std::move(pack);
     std::string error;
     if (!m_scene->start(m_renderer, setup, error))
     {
@@ -78,8 +79,22 @@ bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, con
                       std::string &error)
 {
     m_gui.set(gui);
+    m_guiBegin.setRenderer(&m_renderer);
+    m_guiEnd.setRenderer(&m_renderer);
     if (!world || !m_scene)
-        return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), {&m_gui});
-    const std::vector<VulkanRenderer::Overlay *> overlays = m_scene->frame(*world, &m_gui);
+        return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(),
+                                    {&m_guiBegin, &m_gui, &m_guiEnd});
+    std::vector<VulkanRenderer::Overlay *> overlays;
+    {
+        // (F3: the frame's numbers into every piece, the processor's setup)
+        const PerfScope setup(PerfStage::Setup);
+        overlays = m_scene->frame(*world, &m_gui);
+    }
+    // (the interface is the scene's last overlay: F3's Interface round it)
+    if (!overlays.empty() && overlays.back() == &m_gui)
+    {
+        overlays.insert(overlays.end() - 1, &m_guiBegin);
+        overlays.push_back(&m_guiEnd);
+    }
     return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(), overlays);
 }

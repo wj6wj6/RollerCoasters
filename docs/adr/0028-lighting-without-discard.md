@@ -42,4 +42,4 @@ Light+ 全開時 OpenGL 版受 GPU 限制。`island-chase`（1475×900）一幀�
 - 每次 `begin()` 要設兩支 program 的 uniform，一幀約多 90 次 `glUniform*`（倒影與主場景各一次 `begin()`），CPU 時間量不出差別。
 - `gl_ClipVertex` 是相容 profile 的功能（GLSL 1.20）。若以後把光照 shader 改成 core profile，要改用 `gl_ClipDistance`。
 - 經過光照 shader、但不走 `Arena::draw()` 的東西（列車、動物與風車等會動的景物）仍用 `kCutout`，結果正確但沒有省到。
-- Vulkan 的 `sun.frag` 有同樣的兩個 `discard`，這次沒有改：這台機器沒有 `glslc`／`glslangValidator` 能重產 `SpirV.h`，Vulkan 預覽也還沒有 `--benchmark` 可以量。
+- Vulkan 的 `sun.frag` 有同樣的兩個 `discard`，這次沒有改：這台機器沒有 `glslc`／`glslangValidator` 能重產 `SpirV.h`，Vulkan 預覽也還沒有 `--benchmark` 可以量。（Vulkan 搬遷步驟 10l 補上：`sun.frag` 另編沒有 `discard` 的變體，倒影的水下部分改由 `blocksSun.vert` 的 `gl_ClipDistance` 切掉，見 [ADR 0022](0022-vulkan-alongside-opengl.md)。）

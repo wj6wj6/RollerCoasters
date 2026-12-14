@@ -65,6 +65,11 @@ enum IconId
 constexpr int kIconSize = 16;
 void iconCell(IconId id, int &x, int &y);
 
+// Step 10h: the island's dirt (LandTextures' DIRT), kDirtSize square,
+// top left at (kDirtX, kDirtY): the backdrop behind the title and the
+// loading screen (Gui::backdrop), the same for OpenGL and Vulkan.
+constexpr int kDirtX = 0, kDirtY = 128, kDirtSize = 32;
+
 // The atlas as RGBA, row 0 at the top, kSize x kSize.
 std::vector<unsigned char> build();
 } // namespace UiAtlas

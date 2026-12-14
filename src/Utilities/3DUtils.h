@@ -90,6 +90,11 @@ void setupFloor(void);
 // once you're done drawing the floor, setup to draw the objects regularly
 void setupObjects(void);
 
+// ADR 0032: for what lies under the floor (the classic sea and its floor):
+// where it shows it is no floor, where the floor hides it the floor's mark
+// stays (its planar shadows)
+void setupUnder(void);
+
 // Set up the projection matrix to project the shadow onto the floor.
 void setupShadows(void);
 
