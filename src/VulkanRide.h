@@ -114,10 +114,23 @@ class VulkanRide : public VulkanRenderer::Overlay,
     {
         return m_shadowOverlay;
     }
+    // ADR 0032, Lighting: Classic with Water: the sea's surface, a see-
+    // through plane at `level` out to the horizon in ClassicFrame's colour,
+    // after everything solid and see-through (depth tested, not written;
+    // no planar shadow on it), over the sea floor drawn with the fixed lights.
+    VulkanRenderer::Overlay &classicSea(float level)
+    {
+        m_seaLevel = level;
+        return m_seaOverlay;
+    }
     // ... their draws in the last frame (none if not given since set())
     int horizonDraws() const
     {
         return m_horizonDraws;
+    }
+    int classicSeaDraws() const
+    {
+        return m_seaDraws;
     }
     int planarShadowDraws() const
     {
@@ -166,27 +179,33 @@ class VulkanRide : public VulkanRenderer::Overlay,
               VkExtent2D extent);
     bool makeTrain(std::string &error);
     void dropTrack();
-    // Step 10h: horizon()'s and planarShadows()' drawing.
-    void recordHorizon(VkCommandBuffer commands, VkExtent2D extent);
+    // Step 10h: horizon()'s and planarShadows()' drawing; ADR 0032 classicSea()'s.
+    void recordHorizon(VkCommandBuffer commands, VkExtent2D extent, bool sea = false);
     void recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent);
     class Flat : public VulkanRenderer::Overlay
     {
       public:
-        Flat(VulkanRide &ride, bool shadows) : m_ride(ride), m_shadows(shadows)
+        enum class Kind
+        {
+            Horizon,
+            Shadows,
+            Sea
+        };
+        Flat(VulkanRide &ride, Kind kind) : m_ride(ride), m_kind(kind)
         {
         }
         void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override
         {
             (void)frame;
-            if (m_shadows)
+            if (m_kind == Kind::Shadows)
                 m_ride.recordPlanarShadows(commands, extent);
             else
-                m_ride.recordHorizon(commands, extent);
+                m_ride.recordHorizon(commands, extent, m_kind == Kind::Sea);
         }
 
       private:
         VulkanRide &m_ride;
-        bool m_shadows;
+        Kind m_kind;
     };
 
     // models.vert's push constants: 64 + 16 + 16 + 16 bytes, under the 128
@@ -233,6 +252,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // step 10h, one colour into the window (shadowModels.vert, flat.frag):
     VkPipeline m_horizonPipeline = VK_NULL_HANDLE; // no depth, nothing blended
     VkPipeline m_planarPipeline = VK_NULL_HANDLE;  // no depth, blended, the stencil's 1s
+    VkPipeline m_seaPipeline = VK_NULL_HANDLE;     // depth tested not written, blended (ADR 0032)
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
     // for each frame in flight, one for each pass (VulkanSun::Pass)
@@ -253,9 +273,11 @@ class VulkanRide : public VulkanRenderer::Overlay,
     std::vector<TrainModel::Part> m_points; // the control points (setPoints)
     int m_pointsFirst = 0;                  // where their shape starts in the train's vertex buffer
     int m_horizonFirst = 0;                 // ... and the horizon's quad (step 10h)
-    Flat m_horizonOverlay{*this, false};
-    Flat m_shadowOverlay{*this, true};
-    int m_horizonDraws = 0, m_planarDraws = 0;
+    Flat m_horizonOverlay{*this, Flat::Kind::Horizon};
+    Flat m_shadowOverlay{*this, Flat::Kind::Shadows};
+    Flat m_seaOverlay{*this, Flat::Kind::Sea};
+    float m_seaLevel = 0.0f; // classicSea()'s
+    int m_horizonDraws = 0, m_planarDraws = 0, m_seaDraws = 0;
     bool m_trackShown = true; // showTrack()
     int m_drawCalls = 0;
     int m_materialDraws = 0;

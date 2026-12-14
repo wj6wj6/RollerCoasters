@@ -168,7 +168,7 @@ class AdvancedLighting
     bool cascadeNeedsUpdate(int cascade) const
     {
         if (cascade == 2)
-            return m_plan.farUsed && m_stampNeeded;
+            return m_plan.farUsed && m_stamp.needed;
         return cascade == 1 ? (m_plan.farUsed && m_plan.farNeedsUpdate) : true;
     }
     // Does this frame's coarse map draw the train? Only while the train's
@@ -204,8 +204,6 @@ class AdvancedLighting
 
   private:
     void releaseFramebuffer();
-    static void sphereRect(const float matrix[16], int size, const float centre[3], float radius,
-                           int rect[4]);
 
     bool m_triedInit;
     bool m_ok;
@@ -216,9 +214,7 @@ class AdvancedLighting
     FarShadowState m_farState;
 
     // The train stamped on the coarse map (setStampFarTrain): asked for,
-    // due this frame, the whole map to be copied (drawn again under it), on
-    // the copy now, and where it was when stamped. Rectangles in the map's
-    // texels: x0, y0, x1, y1, round the train's shadow sphere.
+    // and when and where (SunLight::TrainStamp, shared with Vulkan).
     bool stamping() const
     {
         return m_stampTrain && m_farBaseTexture;
@@ -233,13 +229,7 @@ class AdvancedLighting
     unsigned int m_cloudTexture = 0;
 
     bool m_stampTrain = false;
-    bool m_stampNeeded = false;
-    bool m_stampWhole = false;
-    bool m_stampHasTrain = false;
-    uint64_t m_stampKey = 0;
-    int m_stampRect[4] = {0, 0, 0, 0};
-    uint64_t m_trainKey = 0; // this frame's (LightingFrame::trainKey)
-    int m_trainRect[4] = {0, 0, 0, 0};
+    SunLight::TrainStamp m_stamp;
 
     // The same lighting shader twice: kCutout throws away the texels a
     // cut-out texture leaves open (plants, leaves); kOpaque has no discard at

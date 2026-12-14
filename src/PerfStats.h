@@ -22,6 +22,11 @@
                   timestamps back as numbers (gpuResults), so
                   tests/PerfStatsCheck.cpp checks it on its own.
 
+                  Step 10j: Vulkan times its own command buffers
+                  (VulkanRenderer): it keeps its marks with PerfMarks, works
+                  the times out with gpuStageTimes(), the same rule, and
+                  hands them over with gpuTimes().
+
                   PerfScope times one phase or part of the frame being
                   drawn, through PerfStats::active(). With no active
                   PerfStats, or one switched off, it does nothing.
@@ -97,6 +102,12 @@ class PerfStats
         std::array<double, kStages> cpu{};                                 // ms per frame
         std::array<double, kStages> gpu{};                                 // ms per frame
         int gpuFrames = 0; // frames whose graphics card times came back
+        // From one frame's start to the next's: how often a frame was really
+        // shown (ms), with every wait in it. Longer than the cost when
+        // something else holds the frames back: vsync, or a frame limit
+        // in the driver (the Radeon 860M's Radeon Chill held Vulkan at
+        // 60 fps); the frame then waits in Swap / wait.
+        double avgShown = 0.0, medianShown = 0.0;
     };
 
     // Off: begin() and end() do nothing, and no frame is recorded.
@@ -133,6 +144,23 @@ class PerfStats
     // each stamp the frame made, in order. Too old a frame is ignored.
     void gpuResults(uint64_t id, const std::vector<uint64_t> &nanoseconds);
 
+    // A stage's begin or end, in the order the frame's timestamps were made.
+    struct Mark
+    {
+        int stage;
+        bool begin;
+    };
+    // The card's milliseconds for each stage, from one timestamp
+    // (nanoseconds) for each mark: from a stage's begin to its end, added
+    // up over the frame (a part drawn in several phases). An end before
+    // its begin's time, or with no begin, adds nothing.
+    static std::array<double, kStages> gpuStageTimes(const std::vector<Mark> &marks,
+                                                     const std::vector<uint64_t> &nanoseconds);
+    // Step 10j: frame `id`'s card times, worked out by the renderer itself
+    // (Vulkan: VulkanRenderer::stageTimes). Too old a frame, or one that
+    // has its times already, is ignored.
+    void gpuTimes(uint64_t id, const std::array<double, kStages> &milliseconds);
+
     // The recorded frames, oldest first.
     std::vector<const Frame *> frames() const;
     Summary summary(double now, double seconds = 1e9) const;
@@ -156,11 +184,6 @@ class PerfStats
     static std::string memoryLine(const Memory &m);
 
   private:
-    struct Mark
-    {
-        int stage;
-        bool begin;
-    };
     struct Record
     {
         Frame frame;
@@ -180,6 +203,28 @@ class PerfStats
     std::array<int, kStages> m_depth{};
     std::array<double, kStages> m_began{};
     std::array<double, kStages> m_between{}; // ms timed outside a frame
+};
+
+// Step 10j: the marks of a frame timed outside PerfStats (Vulkan records
+// its timestamps into command buffers itself), with PerfStats' rules: a
+// stage begun again before it ended is counted once (no timestamp then),
+// and only stages with a time on the card are marked. gpuStageTimes()
+// turns the marks and their timestamps into times.
+class PerfMarks
+{
+  public:
+    void clear();
+    // True when a timestamp is to be written now for this begin or end.
+    bool begin(PerfStage stage);
+    bool end(PerfStage stage);
+    const std::vector<PerfStats::Mark> &marks() const
+    {
+        return m_marks;
+    }
+
+  private:
+    std::vector<PerfStats::Mark> m_marks;
+    std::array<int, PerfStats::kStages> m_depth{};
 };
 
 // Times one phase or part of a frame, while it is in scope.

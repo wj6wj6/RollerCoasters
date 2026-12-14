@@ -167,8 +167,9 @@ void VulkanSea::fillPost(int frame)
         b.integer("uMode", 2);
         b.floats("uColor", colour, 3);
     }
-    m_rayPlan = m_bloomOn ? SeaPlan::godRays(sky, m_projection, m_view, m_underwater, width, height)
-                          : SeaPlan::GodRays();
+    m_rayPlan = m_godRaysOn
+                    ? SeaPlan::godRays(sky, m_projection, m_view, m_underwater, width, height)
+                    : SeaPlan::GodRays();
     const auto set = [frame](Program &program, int copy) {
         return program.sets[static_cast<size_t>(frame * program.copies + copy)].mapped;
     };
@@ -335,14 +336,16 @@ void VulkanSea::drawMurk(VkCommandBuffer commands, int frame)
 // finish(), before the last pass).
 void VulkanSea::drawBloom(VkCommandBuffer commands, int frame)
 {
-    if (!m_bloomOn)
-        return;
-    quadPass(commands, frame, m_bright, 0, m_bloom, m_bloomPasses);
-    for (int i = 0; i < SeaPlan::kBloomBlurs; ++i)
+    if (m_bloomOn)
     {
-        quadPass(commands, frame, m_blur, 2 * i, m_bloomAcross, m_bloomPasses);
-        quadPass(commands, frame, m_blur, 2 * i + 1, m_bloom, m_bloomPasses);
+        quadPass(commands, frame, m_bright, 0, m_bloom, m_bloomPasses);
+        for (int i = 0; i < SeaPlan::kBloomBlurs; ++i)
+        {
+            quadPass(commands, frame, m_blur, 2 * i, m_bloomAcross, m_bloomPasses);
+            quadPass(commands, frame, m_blur, 2 * i + 1, m_bloom, m_bloomPasses);
+        }
     }
+    // Video Settings > God Rays, on its own since ADR 0032
     if (m_rayPlan.drawn)
     {
         int rays = 0;
