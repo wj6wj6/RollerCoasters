@@ -30,6 +30,7 @@
 #include "ClassicFrame.h"
 #include "ControlPointShape.h"
 #include "MatrixMath.h"
+#include "RenderPlan.h"
 #include "TrainModel.h"
 #include "TrainWindow.H"
 #include "Utilities/Platform.H"
@@ -96,7 +97,9 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        VulkanScene *const played = game.enterWorld(!sceneryOn(), m_texturePack);
+        const RenderPlan::Shadows maps = RenderPlan::shadows(tw->settings.graphics.shadows);
+        VulkanScene *const played =
+            game.enterWorld(!sceneryOn(), m_texturePack, maps.fineSize, maps.farSize);
         if (!played)
         {
             // the world could not go onto the card: as any failure while
@@ -141,6 +144,9 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.bloom = s.graphics.bloom;
         frame.godRays = s.graphics.godRays;
         frame.ssao = s.graphics.ssao;
+        const RenderPlan::Shadows shadows = RenderPlan::shadows(s.graphics.shadows);
+        frame.shadowFineSize = shadows.fineSize;
+        frame.shadowFarSize = shadows.farSize;
         if (!scene.build(frame))
         {
             // the loading screen, as worldReady() shows it
@@ -185,8 +191,9 @@ void TrainView::drawVulkan(VulkanGame &game)
             // step 10h: with Lighting off, what drawFrame() adds (the same rules)
             frame.horizon =
                 ClassicFrame::horizonWanted(s.graphics.lighting, s.camera == CameraView::Fly);
-            frame.planarShadows = ClassicFrame::shadowsWanted(
-                s.graphics.lighting, s.graphics.shadows, s.camera == CameraView::Top, sceneryOn());
+            frame.planarShadows =
+                ClassicFrame::shadowsWanted(s.graphics.lighting, s.graphics.shadowsOn(),
+                                            s.camera == CameraView::Top, sceneryOn());
             // step 10g: the control points while Edit shows them, as drawStuff()
             if (canEdit())
             {

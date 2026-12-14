@@ -20,7 +20,8 @@ using namespace VulkanResources;
 
 namespace
 {
-const int kFineSize = 2048; // as AdvancedLighting's
+// the maps' sizes until setShadowSizes (Shadows High), as AdvancedLighting's
+const int kFineSize = 2048;
 const int kFarSize = 4096;
 // The clouds' shadow map (step 10n), as AdvancedLighting's: 512 x 512
 // texels of 4 units, 2048 units across round the focus
@@ -52,7 +53,7 @@ bool VulkanSun::start(VulkanRenderer &renderer, std::string &error)
     }
     m_renderer = &renderer;
     m_device = renderer.device();
-    if (!chooseFormat(error) || !makeMaps(error) || !makeCloudMap(error) || !makeSets(error))
+    if (!chooseFormat(error) || !makeMapsOrHigh(error) || !makeCloudMap(error) || !makeSets(error))
     {
         stop();
         return false;
@@ -99,20 +100,23 @@ bool VulkanSun::chooseFormat(std::string &error)
 //
 // * The two maps and the sampler that compares with them
 //========================================================================
-bool VulkanSun::makeMaps(std::string &error)
+bool VulkanSun::makeMaps(int fineSize, int farSize, std::string &error)
 {
     const VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    m_fineSize = kFineSize;
-    m_farSize = kFarSize;
-    if (!makeImage(*m_renderer, m_format, kFineSize, kFineSize, 1, usage, VK_IMAGE_ASPECT_DEPTH_BIT,
-                   m_fine, error))
+    m_fineSize = fineSize;
+    m_farSize = farSize;
+    const uint32_t fine = static_cast<uint32_t>(m_fineSize);
+    const uint32_t far = static_cast<uint32_t>(m_farSize);
+    if (!makeImage(*m_renderer, m_format, fine, fine, 1, usage, VK_IMAGE_ASPECT_DEPTH_BIT, m_fine,
+                   error))
         return false;
-    // Without the coarse one (a card short of memory) the shadows fade out
-    // past the fine one, as OpenGL's do.
+    // Without the coarse one (a card short of memory, or a Shadows level
+    // without it: RenderPlan::shadows) the shadows fade out past the fine
+    // one, as OpenGL's do.
     std::string farError;
-    if (!makeImage(*m_renderer, m_format, kFarSize, kFarSize, 1, usage, VK_IMAGE_ASPECT_DEPTH_BIT,
-                   m_far, farError))
+    if (m_farSize > 0 && !makeImage(*m_renderer, m_format, far, far, 1, usage,
+                                    VK_IMAGE_ASPECT_DEPTH_BIT, m_far, farError))
         m_farSize = 0;
     // Step 10m: the coarse map kept without the train, copied into the one
     // the shaders read (where the card copies this depth format; else, or
@@ -120,7 +124,7 @@ bool VulkanSun::makeMaps(std::string &error)
     const VkFormatFeatureFlags copies =
         VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     if (m_farSize > 0 && (m_renderer->formatFeatures(m_format) & copies) == copies &&
-        !makeImage(*m_renderer, m_format, kFarSize, kFarSize, 1,
+        !makeImage(*m_renderer, m_format, far, far, 1,
                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                    VK_IMAGE_ASPECT_DEPTH_BIT, m_farBase, farError))
         destroyImage(m_device, m_farBase); // (none: no stamping)
@@ -249,28 +253,108 @@ bool VulkanSun::makeSets(std::string &error)
         }
         std::memset(buffer.mapped, 0, sizeof(SunData));
         VkDescriptorBufferInfo data{buffer.buffer, 0, sizeof(SunData)};
-        VkDescriptorImageInfo maps[3]{};
-        maps[0] = {m_sampler, m_fine.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        // (no coarse map: the fine one stands in, and is never read there)
-        maps[1] = {m_sampler, m_farSize > 0 ? m_far.view : m_fine.view,
-                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        maps[2] = {m_cloudSampler, m_cloud.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet writes[4]{};
-        for (uint32_t b = 0; b < 4; ++b)
+        VkDescriptorImageInfo cloud{m_cloudSampler, m_cloud.view,
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[2]{};
+        for (VkWriteDescriptorSet &write : writes)
+        {
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = buffer.set;
+            write.descriptorCount = 1;
+        }
+        writes[0].dstBinding = 0;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[0].pBufferInfo = &data;
+        writes[1].dstBinding = 3;
+        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[1].pImageInfo = &cloud;
+        vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
+    }
+    writeMapSets();
+    return true;
+}
+
+// Bindings 1 and 2 of every set: the two maps as they now are (after
+// setShadowSizes made them again).
+void VulkanSun::writeMapSets()
+{
+    VkDescriptorImageInfo maps[2]{};
+    maps[0] = {m_sampler, m_fine.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    // (no coarse map: the fine one stands in, and is never read there)
+    maps[1] = {m_sampler, m_farSize > 0 ? m_far.view : m_fine.view,
+               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * kPasses; ++i)
+    {
+        VkWriteDescriptorSet writes[2]{};
+        for (uint32_t b = 0; b < 2; ++b)
         {
             writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writes[b].dstSet = buffer.set;
-            writes[b].dstBinding = b;
+            writes[b].dstSet = m_frames[i / kPasses][i % kPasses].set;
+            writes[b].dstBinding = b + 1;
             writes[b].descriptorCount = 1;
-            writes[b].descriptorType = bindings[b].descriptorType;
+            writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[b].pImageInfo = &maps[b];
         }
-        writes[0].pBufferInfo = &data;
-        writes[1].pImageInfo = &maps[0];
-        writes[2].pImageInfo = &maps[1];
-        writes[3].pImageInfo = &maps[2];
-        vkUpdateDescriptorSets(m_device, 4, writes, 0, nullptr);
+        vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
     }
+}
+
+// Video Settings > Shadows: the maps made again at their new sizes, once
+// the card is done with every frame that reads the old ones.
+bool VulkanSun::setShadowSizes(int fineSize, int farSize)
+{
+    // Shadows Off draws no passes (the frame's shadows): the maps stay
+    if (fineSize <= 0)
+        return false;
+    farSize = farSize > 0 ? farSize : 0;
+    // asked for before: made, or fallen back to High (not tried again
+    // every frame; only another size tries again)
+    if (fineSize == m_wantFineSize && farSize == m_wantFarSize)
+        return false;
+    m_wantFineSize = fineSize;
+    m_wantFarSize = farSize;
+    // (before start(): made at these sizes then; already these sizes: kept)
+    if (m_renderer == nullptr || m_device == VK_NULL_HANDLE ||
+        (!m_lost && fineSize == m_fineSize && farSize == m_farSize))
+        return false;
+    m_renderer->waitIdle();
+    dropMaps();
+    std::string error;
+    if (!makeMapsOrHigh(error))
+    {
+        // nothing to read: off until another size can be made
+        dropMaps();
+        m_lost = true;
+        ++m_mapsMade;
+        return true;
+    }
+    m_lost = false;
+    writeMapSets();
+    // nothing is in them until their next passes
+    m_farState = FarShadowState();
+    m_stamp = SunLight::TrainStamp();
+    ++m_mapsMade;
     return true;
+}
+
+// The maps at the sizes asked for, or if the card cannot (memory), at
+// High's, which it started with before the levels.
+bool VulkanSun::makeMapsOrHigh(std::string &error)
+{
+    if (makeMaps(m_wantFineSize, m_wantFarSize, error))
+        return true;
+    dropMaps();
+    return makeMaps(kFineSize, kFarSize, error);
+}
+
+void VulkanSun::dropMaps()
+{
+    if (m_sampler != VK_NULL_HANDLE)
+        vkDestroySampler(m_device, m_sampler, nullptr);
+    m_sampler = VK_NULL_HANDLE;
+    destroyImage(m_device, m_far);
+    destroyImage(m_device, m_farBase);
+    destroyImage(m_device, m_fine);
 }
 
 //************************************************************************
@@ -745,11 +829,7 @@ void VulkanSun::stop()
         vkDestroyDescriptorPool(m_device, m_pool, nullptr); // and its sets
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(m_device, m_layout, nullptr);
-    if (m_sampler != VK_NULL_HANDLE)
-        vkDestroySampler(m_device, m_sampler, nullptr);
-    destroyImage(m_device, m_far);
-    destroyImage(m_device, m_farBase);
-    destroyImage(m_device, m_fine);
+    dropMaps();
     destroyImage(m_device, m_cloud);
     destroyPipeline(m_device, m_cloudPipeline);
     if (m_cloudLayout != VK_NULL_HANDLE)
@@ -762,8 +842,8 @@ void VulkanSun::stop()
     m_cloudsDrawn = 0;
     m_pool = VK_NULL_HANDLE;
     m_layout = VK_NULL_HANDLE;
-    m_sampler = VK_NULL_HANDLE;
     m_format = VK_FORMAT_UNDEFINED;
+    m_lost = false;
     m_farState = FarShadowState();
     m_plan = SunLight::Plan();
     m_passes = m_shadowDraws = m_farDrawn = m_stampsDrawn = 0;

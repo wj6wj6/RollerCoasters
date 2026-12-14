@@ -185,7 +185,8 @@ const char *usage()
            "                      [--track <file>] [--pack <zip or folder>]\n"
            "                      [--camera world|train|chase|top|fly]\n"
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
-           "                      [--rain on|off] [--shadows on|off]\n"
+           "                      [--rain on|off]\n"
+           "                      [--shadows off|on|low|medium|high|ultra]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--reflect scene|sky]\n"
@@ -286,7 +287,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         else if (arg == "--rain")
             ok = readSwitch(value, options.rain);
         else if (arg == "--shadows")
-            ok = readSwitch(value, options.shadows);
+            ok = GraphicsSettings::shadowsFromName(value, options.shadows);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")
