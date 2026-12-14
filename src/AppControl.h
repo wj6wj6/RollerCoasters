@@ -108,7 +108,9 @@ struct Options
     Switch light = Switch::Keep; // Video Settings > Lighting: shader (on) or classic (off)
     Switch water = Switch::Keep;
     Switch rain = Switch::Keep;
-    Switch shadows = Switch::Keep;
+    // --shadows: Video Settings > Shadows (GraphicsSettings::Shadows: off,
+    // low, medium, high, ultra; on is high), negative keeps it
+    int shadows = -1;
     Switch adaptive = Switch::Keep; // Track > Adaptive
     Switch samples = Switch::Keep;  // Track > Samples
     Menu menu = Menu::None;         // --menu: a game menu screen left open
