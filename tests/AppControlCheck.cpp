@@ -154,7 +154,7 @@ int main()
     check(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
     check(parses({"--screenshot", "a.png", "--style", "sketch"}, options, error) &&
               options.style == 2,
-          "--style picks Lighting > Style");
+          "--style picks Video Settings > Style");
     check(parses({"--screenshot", "a.png", "--style", "painterly"}, options, error) &&
               options.style == 3,
           "--style painterly is the last style");

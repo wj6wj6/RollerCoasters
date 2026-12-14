@@ -46,9 +46,10 @@
 struct EffectToggles
 {
     bool water = true;
-    bool bloom = true; // bloom and god rays
+    bool bloom = true;
+    bool godRays = true;
     bool ssao = true;
-    int style = 0; // Lighting > Style: 0 none, 1 toon, 2 sketch, 3 painterly
+    int style = 0; // Video Settings > Style: 0 none, 1 toon, 2 sketch, 3 painterly
 };
 
 // What renderAdvancedFrame() needs to draw the scene.
@@ -116,7 +117,7 @@ class PostEffects
     // in use stays bound.
     void drawSky(const SkyState &sky, float time, bool behind = false);
     void setUnderwaterCamera(const float cameraPos[3], const SkyState &sky);
-    // Lighting > Style (EffectToggles::style), drawn by finish().
+    // Video Settings > Style (EffectToggles::style), drawn by finish().
     void setStyle(int style)
     {
         m_style = style;
@@ -150,7 +151,9 @@ class PostEffects
                           float rain, SceneCallbacks &scene);
     void drawRain(const SkyState &sky, float time, float rain);
     void applyUnderwater(const AdvancedLighting &lighting, float time);
-    void finish(const SkyState &sky, bool bloom, bool underwater);
+    // The bloom (bloom), the god rays (godRays) and the tone map into the
+    // output.
+    void finish(const SkyState &sky, bool bloom, bool godRays, bool underwater);
 
   private:
     struct Target
@@ -200,8 +203,8 @@ class PostEffects
     Target m_rays;                 // god rays, or the light shafts under water
     Target m_murk;                 // m_copy blurred at a quarter size: light spread in the sea
     Target m_murkTmp;              // its blur temporary
-    Target m_styled;    // the composite's picture, for Lighting > Style (made when first used)
-    Target m_black;     // Sketch's black point, one texel (made when first used)
+    Target m_styled; // the composite's picture, for Video Settings > Style (made when first used)
+    Target m_black;  // Sketch's black point, one texel (made when first used)
     Target m_shaftNear; // the shaft map round the camera, 4 depths each ...
     Target m_shaftFar;  // ... see kShaftMapFragment
 

@@ -63,7 +63,7 @@ using SeaGlsl::kWetFragment;
 // The ocean's eight Gerstner waves live in UnderwaterOptics.h (kOceanWavesGlsl)
 // so the water surface and underwater caustics/light shafts stay in lockstep.
 
-// Non-photorealistic styles (Lighting > Style), OpenGL only: a pass after
+// Non-photorealistic styles (Video Settings > Style), OpenGL only: a pass after
 // the composite (SeaGlsl, shared with Vulkan), on the picture it drew.
 // 1 toon (cel bands and ink outlines), 2 sketch (pencil hatching on paper),
 // 3 painterly (a Kuwahara filter: flat strokes of paint that keep the edges).
@@ -277,7 +277,7 @@ void main()
 }
 )GLSL";
 
-// Sketch's black point (Lighting > Style), once a frame into one texel:
+// Sketch's black point (Video Settings > Style), once a frame into one texel:
 // where the darkest of the picture is, a soft minimum over a 4 x 4 grid of
 // it, each point the mean of 16 round it (about a twentieth of the picture
 // across), so a thin dark thing passing one does not flick the whole page's
@@ -896,6 +896,9 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_halfA, halfWidth, halfHeight, false, false);
         createTarget(m_halfB, halfWidth, halfHeight, false, false);
         createTarget(m_rays, halfWidth, halfHeight, false, false);
+        // (no rays until they are drawn: never what the card had there)
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
         createTarget(m_murk, quarterWidth, quarterHeight, false, false);
         createTarget(m_murkTmp, quarterWidth, quarterHeight, false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
@@ -1606,7 +1609,7 @@ void PostEffects::bilateralBlur(Target &src, Target &tmp, unsigned int depthTex,
     unbindTextures(2);
 }
 
-void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
+void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool underwater)
 {
     SeaPlan::GodRays rays; // (none: no colour)
 
@@ -1623,21 +1626,23 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
         fullscreenQuad();
         for (float radius : SeaPlan::kBloomRadii)
             blur(m_halfA, m_halfB, radius);
+    }
 
-        // God rays: only when the sun is up and in front of the camera.
+    // God rays (Video Settings, on their own since ADR 0032): only when the
+    // sun is up and in front of the camera.
+    if (godRays)
         rays = SeaPlan::godRays(sky, m_proj, m_view, underwater, m_width, m_height);
-        if (rays.drawn)
-        {
-            bindTarget(m_rays);
-            glUseProgram(m_raysProgram);
-            bindTexture(0, m_scene.depth);
-            bindTexture(1, m_scene.color);
-            glUniform1i(m_raysLoc.depth, 0);
-            glUniform1i(m_raysLoc.scene, 1);
-            glUniform2fv(m_raysLoc.sunUV, 1, rays.sunUv);
-            glUniform1f(m_raysLoc.aspect, rays.aspect);
-            fullscreenQuad();
-        }
+    if (rays.drawn)
+    {
+        bindTarget(m_rays);
+        glUseProgram(m_raysProgram);
+        bindTexture(0, m_scene.depth);
+        bindTexture(1, m_scene.color);
+        glUniform1i(m_raysLoc.depth, 0);
+        glUniform1i(m_raysLoc.scene, 1);
+        glUniform2fv(m_raysLoc.sunUV, 1, rays.sunUv);
+        glUniform1f(m_raysLoc.aspect, rays.aspect);
+        fullscreenQuad();
     }
 
     // (with a style, into a picture of its own for the style pass below)
@@ -1680,7 +1685,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool underwater)
             glUniform1i(m_blackLoc, 0);
             fullscreenQuad();
         }
-        // Lighting > Style on the picture just drawn (kStyleFragment)
+        // Video Settings > Style on the picture just drawn (kStyleFragment)
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
         glViewport(m_outputViewport[0], m_outputViewport[1], m_outputViewport[2],
                    m_outputViewport[3]);
@@ -1754,10 +1759,13 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         }
     }
 
-    // (a non-photorealistic style is drawn in the post pass too; not in the
-    // top view, which takes no style)
+    // The sky, the HDR picture and its tone map whatever else is on (ADR
+    // 0032: they waited for Water, Bloom or SSAO before); the fixed lights'
+    // look only when the effects cannot start on this card. (A
+    // non-photorealistic style is drawn in the post pass too; not in the
+    // top view, which takes no style.)
     const bool styleOn = toggles.style != 0 && !frame.orthographic;
-    const bool post = (toggles.water || toggles.bloom || toggles.ssao || styleOn) && effects.init();
+    const bool post = effects.init();
     if (!post)
     {
         PerfScope phase(PerfStage::Scene);
@@ -1853,5 +1861,5 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         effects.drawRain(sky, frame.time, frame.rain);
     if (underwater)
         effects.applyUnderwater(lighting, frame.time);
-    effects.finish(sky, toggles.bloom, underwater);
+    effects.finish(sky, toggles.bloom, toggles.godRays, underwater);
 }

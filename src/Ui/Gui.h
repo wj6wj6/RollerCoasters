@@ -141,6 +141,17 @@ class Gui
     void text(int x, int y, const std::string &s, Color c = kWhite, Align align = Align::Left,
               bool shadow = true);
 
+    // Step 10h: the whole window in the island's dirt, darkened, in tiles
+    // of 64 pixels: what a block game shows behind its title and its
+    // loading screen. Laid out first, under everything; with both
+    // renderers the same (OpenGL drew it with a texture of its own).
+    // The tiles start at the window's bottom left and each shows the dirt
+    // with its first row at the bottom, as OpenGL's texture coordinates
+    // had it (y up from the bottom).
+    void backdrop();
+    static constexpr int kBackdropTile = 64;                  // pixels
+    static constexpr Color kBackdropTint = {64, 64, 64, 255}; // a quarter as bright
+
     // Widgets: true when used this frame.
     bool button(const Rect &r, const std::string &label, bool enabled = true);
     // A button whose label keeps one colour, hovered or not (a key bind

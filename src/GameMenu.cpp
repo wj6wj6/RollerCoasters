@@ -13,6 +13,7 @@
 
 #include <cctype>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -108,9 +109,7 @@ std::string fit(const std::string &text, int width)
 // How many points the rails are built from (PerfOverlay::trackLine()).
 std::string trackSamplesText(const TrainWindow &tw)
 {
-    const TrackRenderer &track = tw.trainView->m_trackRenderer;
-    return PerfOverlay::trackLine(track.railSampleCount(), track.uniformSampleCount(),
-                                  TrackMesh::kUniformSamplesPerSegment, tw.settings.adaptiveTrack);
+    return tw.trainView->trackSamplesLine();
 }
 
 std::string hoursText(float hours)
@@ -197,7 +196,7 @@ void GameMenu::back(TrainWindow &tw)
         show(tw, m_return);
         break;
     case Screen::Materials:
-        show(tw, Screen::Lighting);
+        show(tw, Screen::Video);
         break;
     default:
         show(tw, m_riding ? Screen::Pause : Screen::Options);
@@ -536,8 +535,8 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
         case Screen::Track:
             drawTrack(tw, gui);
             break;
-        case Screen::Lighting:
-            drawLighting(tw, gui);
+        case Screen::Video:
+            drawVideo(tw, gui);
             break;
         case Screen::Materials:
             drawMaterials(tw, gui);
@@ -853,8 +852,8 @@ void GameMenu::drawOptions(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::Ride);
     if (gui.button(right(gui, 0), "Camera..."))
         show(tw, Screen::Camera);
-    if (gui.button(left(gui, 1), "Lighting..."))
-        show(tw, Screen::Lighting);
+    if (gui.button(left(gui, 1), "Video Settings..."))
+        show(tw, Screen::Video);
     if (gui.button(right(gui, 1), "World..."))
         show(tw, Screen::World);
     if (gui.button(wide(gui, 2), "Controls..."))
@@ -875,8 +874,8 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::Camera);
     if (gui.button({cx - 102, y + 48, 98, kButtonH}, "Track..."))
         show(tw, Screen::Track);
-    if (gui.button({cx + 4, y + 48, 98, kButtonH}, "Lighting..."))
-        show(tw, Screen::Lighting);
+    if (gui.button({cx + 4, y + 48, 98, kButtonH}, "Video Settings..."))
+        show(tw, Screen::Video);
     if (gui.button({cx - 102, y + 72, 98, kButtonH}, "World..."))
         show(tw, Screen::World);
     if (gui.button({cx + 4, y + 72, 98, kButtonH}, "Controls..."))
@@ -1052,41 +1051,135 @@ void GameMenu::drawTrack(TrainWindow &tw, ui::Gui &gui)
     done(tw, gui, 7);
 }
 
-void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
+// Video Settings, as a block game's: the preset (Graphics) at the top sets
+// every detail under it; a detail changed afterwards shows Custom
+// (GraphicsSettings.h). What the mouse is over is explained under the
+// buttons, as a block game's tooltips; what needs Lighting: Shader is grey
+// with Classic.
+void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
 {
-    SceneSettings &s = tw.settings;
-    title(gui, "Lighting");
-    bool changed = gui.toggle(left(gui, 0), "Light+", s.lighting);
-    changed |= gui.toggle(right(gui, 0), "Shadows", s.shadows);
-    changed |= gui.toggle(left(gui, 1), "Headlight", s.headlight);
-    changed |= gui.toggle(right(gui, 1), "Bloom", s.bloom);
-    changed |= gui.toggle(left(gui, 2), "SSAO", s.ssao);
-    float hours = s.timeOfDay;
-    if (gui.slider(right(gui, 2), "Time: " + hoursText(hours), hours, 0.0f, 24.0f, -1))
+    GraphicsSettings &g = tw.settings.graphics;
+    title(gui, "Video Settings");
+    std::vector<std::string> hint = {"Graphics sets every detail below at once;",
+                                     "change one and it says Custom."};
+    bool hovered = false; // a button explained: its lines, not the default ones
+    const auto explain = [&gui, &hint, &hovered](const Rect &r, std::vector<std::string> lines) {
+        if (gui.isHovered(r))
+        {
+            hint = std::move(lines);
+            hovered = true;
+        }
+    };
+    bool changed = false;  // a detail: Graphics shows Custom
+    bool repicked = false; // Graphics: every detail
+
+    // Graphics: Classic, Low, Medium, High (and Custom while the details
+    // are none of them, left by the next click)
+    std::vector<std::string> presets;
+    for (int i = 0; i < GraphicsSettings::kPresets; ++i)
+        presets.push_back(GraphicsSettings::name(static_cast<GraphicsSettings::Preset>(i)));
+    int preset = static_cast<int>(g.preset);
+    // Custom is listed only while the details are custom: a click steps
+    // off it to a preset (Classic or High), never onto it
+    if (g.preset == GraphicsSettings::Preset::Custom)
+        presets.push_back(GraphicsSettings::name(GraphicsSettings::Preset::Custom));
+    if (gui.cycle(left(gui, 0), "Graphics", presets, preset))
     {
-        s.timeOfDay = static_cast<float>(static_cast<int>(hours * 4.0f + 0.5f)) / 4.0f;
-        changed = true;
+        g.apply(static_cast<GraphicsSettings::Preset>(preset));
+        repicked = true;
     }
-    // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
-    bool fullscreen = tw.fullscreen();
-    if (gui.toggle(left(gui, 3), "Fullscreen", fullscreen))
-        tw.setFullscreen(fullscreen);
-    // the picture's style: as it is, or non-photorealistic (drawn in the
-    // post pass: a toon's cel bands and ink, pencil sketch, oil paint)
-    // (Vulkan has no style pass yet: shown greyed out)
+    explain(left(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
+                           "Medium adds shadows and bloom; High everything."});
+    // the picture's style, beside Graphics and not set by it: as it is, or
+    // non-photorealistic (drawn in the post pass: a toon's cel bands and
+    // ink, pencil sketch, oil paint); Vulkan has no style pass yet and
+    // Classic no post pass: shown greyed out
     static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
     const bool drawing = tw.vulkan != nullptr; // what draws this run
     if (drawing)
-        gui.button(right(gui, 3), "Style: OpenGL only", false);
-    else if (gui.cycle(right(gui, 3), "Style", kStyles, s.style))
+        gui.button(right(gui, 0), "Style: OpenGL only", false);
+    else if (!g.lighting)
+        gui.button(right(gui, 0), "Style: " + kStyles[static_cast<size_t>(tw.settings.style)],
+                   false);
+    else if (gui.cycle(right(gui, 0), "Style", kStyles, tw.settings.style))
+        tw.damageMe();
+    explain(right(gui, 0), drawing ? std::vector<std::string>{"Toon, Sketch and Painterly:",
+                                                              "OpenGL only for now (Renderer)."}
+                           : g.lighting ? std::vector<std::string>{"Natural, or drawn as a toon,",
+                                                                   "a pencil sketch or oil paint."}
+                                        : std::vector<std::string>{"Needs Lighting: Shader."});
+
+    // Lighting: the shader path, or the course's fixed-function lights
+    static const std::vector<std::string> kLightings = {"Classic", "Shader"};
+    int lighting = g.lighting ? 1 : 0;
+    if (gui.cycle(left(gui, 1), "Lighting", kLightings, lighting))
+    {
+        g.lighting = lighting == 1;
         changed = true;
+    }
+    explain(left(gui, 1), {"Shader: per-pixel light, the sky, fog and the effects.",
+                           "Classic: the course's fixed-function lights."});
+    changed |= gui.toggle(right(gui, 1), "Shadows", g.shadows);
+    explain(right(gui, 1), {"Shader: the sun's shadow maps. Classic: the track's",
+                            "and the train's shadows on the flat island."});
+
+    // what only the shader path draws: grey with Classic
+    const bool shader = g.lighting;
+    const auto shaderToggle = [&](const Rect &r, const char *label, bool &value) {
+        if (shader)
+            return gui.toggle(r, label, value);
+        gui.button(r, std::string(label) + (value ? ": ON" : ": OFF"), false);
+        return false;
+    };
+    const std::vector<std::string> needsShader = {"Needs Lighting: Shader."};
+    changed |= shaderToggle(left(gui, 2), "Bloom", g.bloom);
+    explain(left(gui, 2), shader ? std::vector<std::string>{"Bright light glows: the sun, its",
+                                                            "glints on the water, lamps at night."}
+                                 : needsShader);
+    changed |= shaderToggle(right(gui, 2), "God Rays", g.godRays);
+    explain(right(gui, 2), shader ? std::vector<std::string>{"The sun shines in rays through",
+                                                             "the leaves and round the hills."}
+                                  : needsShader);
+    changed |= shaderToggle(left(gui, 3), "SSAO", g.ssao);
+    explain(left(gui, 3), shader ? std::vector<std::string>{"Corners and creases are darker,",
+                                                            "as the sky reaches them less."}
+                                 : needsShader);
+    static const std::vector<std::string> kReflections = {
+        Materials::name(Materials::Reflections::Off), Materials::name(Materials::Reflections::Sky),
+        Materials::name(Materials::Reflections::Screen)};
+    if (shader)
+        changed |= gui.cycle(right(gui, 3), "Block Reflections", kReflections, g.blockReflections);
+    else
+        gui.button(
+            right(gui, 3),
+            "Block Reflections: " +
+                kReflections[static_cast<size_t>((std::min)((std::max)(g.blockReflections, 0), 2))],
+            false);
+    explain(right(gui, 3), shader
+                               ? std::vector<std::string>{"What gold, glass and the other special",
+                                                          "blocks mirror: nothing, the sky, or "
+                                                          "the scene."}
+                               : needsShader);
+    // not set by the presets, as a block game's Bells & Whistles
+    if (shaderToggle(left(gui, 4), "Headlight", g.headlight))
+        tw.graphicsChanged();
+    explain(left(gui, 4), shader ? std::vector<std::string>{"A spotlight on the train's nose.",
+                                                            "Graphics leaves it as it is."}
+                                 : needsShader);
+    // as a shader pack's settings: a screen of their own
+    if (gui.button(right(gui, 4), "Materials...", shader))
+        show(tw, Screen::Materials);
+    explain(right(gui, 4), shader ? std::vector<std::string>{"How each special material is lit:",
+                                                             "its roughness, metalness and more."}
+                                  : needsShader);
+
     // Renderer, as a block game's graphics mode: saved at once and drawn
     // with from the next start (step 10f: Vulkan draws the game itself;
-    // step 10g: the editing aids too; a few effects come later).
+    // step 10g: the editing aids too; the default since step 10's end).
     static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan"};
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
     int renderer = vulkan ? 1 : 0;
-    if (gui.cycle(left(gui, 4), "Renderer", kRenderers, renderer))
+    if (gui.cycle(left(gui, 5), "Renderer", kRenderers, renderer))
     {
         tw.setRenderer(renderer == 1 ? AppControl::Renderer::Vulkan : AppControl::Renderer::OpenGL);
         if ((renderer == 1) != drawing)
@@ -1098,22 +1191,26 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
                         w.close();
                     });
     }
-    gui.text(right(gui, 4).x + 4, right(gui, 4).y + 6,
-             vulkan != drawing ? "Next start"
-             : vulkan          ? "A few effects later"
-                               : "Draws everything",
-             ui::kGrey);
-    // as a shader pack's settings: a screen of their own
-    if (gui.button(wide(gui, 5), "Materials..."))
-        show(tw, Screen::Materials);
-    gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 6,
-             "Light+ is per-pixel lighting with shadow maps, sky and fog;", ui::kGrey,
-             ui::Align::Center);
-    gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 17,
-             "the other effects need it. Off: the original fixed-function lighting.", ui::kGrey,
-             ui::Align::Center);
+    explain(left(gui, 5), {"Vulkan (the default) or OpenGL: both draw",
+                           "the same picture. Changed at the next start."});
+    // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
+    bool fullscreen = tw.fullscreen();
+    if (gui.toggle(right(gui, 5), "Fullscreen", fullscreen))
+        tw.setFullscreen(fullscreen);
+    explain(right(gui, 5),
+            {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
+
     if (changed)
-        tw.damageMe();
+        g.detailChanged();
+    if (changed || repicked)
+        tw.graphicsChanged();
+    // with nothing explained: a renderer picked for the next start says so
+    // (as picked this frame, the click's too)
+    if (!hovered && (renderer == 1) != drawing)
+        hint = {"Renderer: " + kRenderers[renderer] + " from the next start."};
+    for (size_t i = 0; i < hint.size() && i < 2; ++i)
+        gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 2 + static_cast<int>(i) * 11, hint[i],
+                 ui::kGrey, ui::Align::Center);
     done(tw, gui, 7);
 }
 
@@ -1121,13 +1218,24 @@ void GameMenu::drawLighting(TrainWindow &tw, ui::Gui &gui)
 // pick a material, move its sliders and see it change in the world behind.
 void GameMenu::drawMaterials(TrainWindow &tw, ui::Gui &gui)
 {
-    SceneSettings &s = tw.settings;
+    GraphicsSettings &g = tw.settings.graphics;
     title(gui, "Materials");
-    bool changed = gui.toggle(left(gui, 0), "Materials", s.materials);
+    bool changed = false;
+    // (both kept with Video Settings; Reflections is its Block Reflections)
+    if (gui.toggle(left(gui, 0), "Materials", g.materials))
+    {
+        tw.graphicsChanged();
+        changed = true;
+    }
     static const std::vector<std::string> kReflections = {
         Materials::name(Materials::Reflections::Off), Materials::name(Materials::Reflections::Sky),
         Materials::name(Materials::Reflections::Screen)};
-    changed |= gui.cycle(right(gui, 0), "Reflections", kReflections, s.materialReflections);
+    if (gui.cycle(right(gui, 0), "Reflections", kReflections, g.blockReflections))
+    {
+        g.detailChanged();
+        tw.graphicsChanged();
+        changed = true;
+    }
 
     std::vector<std::string> names;
     for (int i = 1; i < Materials::Count; ++i)
@@ -1139,8 +1247,8 @@ void GameMenu::drawMaterials(TrainWindow &tw, ui::Gui &gui)
         m_material = picked + 1;
     const Materials::Id id = static_cast<Materials::Id>(m_material);
     gui.text(gui.width() / 2, top(gui) + 2 * kRowStep + 4,
-             tw.settings.lighting ? std::string("On ") + Materials::usedOn(id)
-                                  : std::string("Light+ is off: turn it on to see them"),
+             g.lighting ? std::string("On ") + Materials::usedOn(id)
+                        : std::string("Lighting is Classic: set it to Shader to see them"),
              ui::kGrey, ui::Align::Center);
 
     Materials::Params &p = tw.materials[id];
@@ -1177,6 +1285,13 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
     changed |= gui.toggle(left(gui, 1), "Scenery", s.scenery);
     if (changed)
         tw.damageMe();
+    // the time of day is the world's, not the picture's (Video Settings)
+    float hours = s.timeOfDay;
+    if (gui.slider(right(gui, 2), "Time: " + hoursText(hours), hours, 0.0f, 24.0f, -1))
+    {
+        s.timeOfDay = static_cast<float>(static_cast<int>(hours * 4.0f + 0.5f)) / 4.0f;
+        tw.damageMe();
+    }
     if (gui.button(right(gui, 1), "Grand Tour"))
     {
         grandTourCB(&tw);
@@ -1191,10 +1306,13 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
         WaterWaves::name(WaveModel::Equation), WaterWaves::name(WaveModel::Blend)};
     if (gui.cycle(left(gui, 2), "Waves", waves, s.waves))
         tw.damageMe();
-    const std::string hint = WaterWaves::usesGrid(WaterWaves::fromIndex(s.waves))
-                                 ? tw.keys.keyText(KeyBinds::Action::DropStone) + " drops a stone"
-                                 : tw.keys.keyText(KeyBinds::Action::CycleWaves) + " anywhere";
-    gui.text(right(gui, 2).x + 4, right(gui, 2).y + 6, hint, ui::kGrey);
+    // (its keys in the line at the bottom)
+    const std::string hint =
+        tw.keys.keyText(KeyBinds::Action::CycleWaves) + " changes the waves" +
+        (WaterWaves::usesGrid(WaterWaves::fromIndex(s.waves))
+             ? ", " + tw.keys.keyText(KeyBinds::Action::DropStone) + " drops a stone"
+             : std::string()) +
+        "; drop texture packs here";
 
     gui.text(wide(gui, 3).x, wide(gui, 3).y + 2, "Texture Pack", ui::kWhite);
     gui.text(wide(gui, 3).x + wide(gui, 3).w, wide(gui, 3).y + 2, tw.texturePackNote, ui::kGrey,
@@ -1209,8 +1327,7 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
     if (gui.button(wide(gui, 5), "Open Pack Folder"))
         openTexturePackFolder(&tw);
     gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 1,
-             fit(m_dropNote.empty() ? "Drop texture packs on this window to add them" : m_dropNote,
-                 gui.width() - 20),
+             fit(m_dropNote.empty() ? hint : m_dropNote, gui.width() - 20),
              m_dropNote.empty() ? ui::kGrey : ui::kWhite, ui::Align::Center);
     done(tw, gui, 7);
 }

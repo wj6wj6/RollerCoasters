@@ -48,6 +48,12 @@ $Scenarios = @(
     @{ Name = 'cameras-top'; Args = @('--camera', 'top'); Expect = 0; Shot = $true }
     @{ Name = 'cameras-fly'; Args = @('--camera', 'fly'); Expect = 0; Shot = $true }
     @{ Name = 'light-off'; Args = @('--light', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-low'; Args = @('--graphics', 'low', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-medium'; Args = @('--graphics', 'medium', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-classic'; Args = @('--graphics', 'classic', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-classic-dry'; Args = @('--graphics', 'classic', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-low-dry'; Args = @('--graphics', 'low', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-afternoon'; Args = @('--time', '16.8', '--camera', 'world'); Expect = 0; Shot = $true }
@@ -59,9 +65,9 @@ $Scenarios = @(
     @{ Name = 'light-materials-sky'; Args = @('--materials', 'sky', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-off'; Args = @('--materials', 'off', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-tunnel'; Args = @('--u', '60', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
-    @{ Name = 'light-style-toon'; Args = @('--style', 'toon', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
-    @{ Name = 'light-style-sketch'; Args = @('--style', 'sketch', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
-    @{ Name = 'light-style-painterly'; Args = @('--style', 'painterly', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-toon'; Args = @('--renderer', 'opengl', '--style', 'toon', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-sketch'; Args = @('--renderer', 'opengl', '--style', 'sketch', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-painterly'; Args = @('--renderer', 'opengl', '--style', 'painterly', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-heightmap'; Args = @('--waves', 'heightmap', '--u', '2', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-equation'; Args = @('--waves', 'equation', '--u', '2.2', '--camera', 'chase', '--frames', '30'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-gerstner'; Args = @('--waves', 'gerstner', '--u', '22', '--camera', 'chase', '--time', '15'); Expect = 0; Shot = $true }
@@ -83,11 +89,11 @@ $Scenarios = @(
 # Fixed scenes for `benchmark -Name <name>`, so the numbers before and after a
 # change are measured the same way (more -AppArgs go after these).
 # island-chase: the Chase camera behind the train running down the island's
-# east side towards the sea, Light+ with all of it on (shadows, the water and
-# its reflection; bloom and SSAO are on by default), 15:00, 1475 x 900.
+# east side towards the sea, Graphics: High (shadows, bloom, SSAO) with the
+# water and its reflection, 15:00, 1475 x 900.
 $Benchmarks = @{
     'island-chase' = @('--camera', 'chase', '--u', '44', '--time', '15', '--size', '1475x900',
-        '--light', 'on', '--water', 'on', '--shadows', 'on', '--rain', 'off', '--waves', 'gerstner')
+        '--graphics', 'high', '--water', 'on', '--rain', 'off', '--waves', 'gerstner')
 }
 
 function Find-Program {

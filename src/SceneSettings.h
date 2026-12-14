@@ -2,12 +2,14 @@
      File:        SceneSettings.h
 
      Comment:     What the controls are set to: the ride, the camera, the
-                  track's spline, editing, lighting and the world. The
-                  view, the callbacks and the menu (GameMenu) read and
-                  change these.
+                  track's spline, editing, how finely the picture is drawn
+                  (GraphicsSettings) and the world. The view, the
+                  callbacks and the menu (GameMenu) read and change these.
 
 *************************************************************************/
 #pragma once
+
+#include "GraphicsSettings.h"
 
 enum class CameraView
 {
@@ -35,21 +37,17 @@ struct SceneSettings
     bool adaptiveTrack = true;
     bool showSamples = false; // draw the rails' sample points over the scene
 
-    // Lighting
-    bool lighting = true; // shader lighting, shadow maps, sky and fog
-    bool shadows = true;
-    bool headlight = true;   // spotlight on the train's nose
-    bool bloom = true;       // bloom and god rays
-    bool ssao = true;        // screen space ambient occlusion
-    float timeOfDay = 15.0f; // hours, 0 to 24
-    int style = 0;           // Lighting > Style: 0 none, 1 toon, 2 sketch, 3 painterly
-    // special materials (Materials.h): each lit and mirroring its own way
-    bool materials = true;
-    int materialReflections = 2; // Materials::Reflections: 0 off, 1 sky, 2 screen
+    // How finely the picture is drawn: Options > Video Settings (the
+    // preset and its details, kept in data/options.txt)
+    GraphicsSettings graphics;
+    // the picture's style (Video Settings > Style, not set by the presets):
+    // 0 none, 1 toon, 2 sketch, 3 painterly
+    int style = 0;
 
     // World
-    bool water = true;   // reflective ocean
-    int waves = 3;       // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
-    bool rain = false;   // wet ground, streaks and ripples
-    bool scenery = true; // the island's scenery, or level grass
+    bool water = true;       // reflective ocean
+    int waves = 3;           // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
+    bool rain = false;       // wet ground, streaks and ripples
+    bool scenery = true;     // the island's scenery, or level grass
+    float timeOfDay = 15.0f; // hours, 0 to 24
 };

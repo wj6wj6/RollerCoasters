@@ -220,7 +220,10 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     VkPipelineVertexInputStateCreateInfo vertexInput{};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     const VkVertexInputBindingDescription bindings[2] = {setup.binding, setup.instances};
-    vertexInput.vertexBindingDescriptionCount = setup.instances.stride > 0 ? 2 : 1;
+    // (no attributes: no buffer either, the vertices made from
+    // gl_VertexIndex, as cloudMap.vert's triangle, step 10n)
+    vertexInput.vertexBindingDescriptionCount =
+        setup.attributes.empty() ? 0 : (setup.instances.stride > 0 ? 2 : 1);
     vertexInput.pVertexBindingDescriptions = bindings;
     vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(setup.attributes.size());
     vertexInput.pVertexAttributeDescriptions = setup.attributes.data();
@@ -237,16 +240,20 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
     viewport.viewportCount = 1;
     viewport.scissorCount = 1;
-    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    // Step 10l: and with backs culled, which way round is the front
+    // (core since Vulkan 1.3, as dynamic rendering).
+    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
+                                            VK_DYNAMIC_STATE_FRONT_FACE};
     VkPipelineDynamicStateCreateInfo dynamic{};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamic.dynamicStateCount = 2;
+    dynamic.dynamicStateCount = setup.cullBacks ? 3 : 2;
     dynamic.pDynamicStates = dynamicStates;
 
     VkPipelineRasterizationStateCreateInfo raster{};
     raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     raster.polygonMode = VK_POLYGON_MODE_FILL;
-    raster.cullMode = VK_CULL_MODE_NONE; // OpenGL draws them without culling too
+    // OpenGL draws them without culling too, but the solid blocks (step 10l)
+    raster.cullMode = setup.cullBacks ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
     raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.0f;
     // glPolygonOffset(slope, constant): each fragment's depth pushed back
@@ -267,6 +274,30 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     depth.depthTestEnable = setup.depthTest ? VK_TRUE : VK_FALSE;
     depth.depthWriteEnable = setup.depthTest && setup.depthWrite ? VK_TRUE : VK_FALSE;
     depth.depthCompareOp = setup.depthCompare;
+    // Step 10h: the stencil, its first bit only (glStencilMask(0x1))
+    const bool stencil = VulkanRenderer::hasStencil(setup.depthFormat);
+    if (stencil && setup.stencil != PipelineSetup::Stencil::Off)
+    {
+        VkStencilOpState op{};
+        op.compareMask = op.writeMask = 1u;
+        if (setup.stencil == PipelineSetup::Stencil::Shadow)
+        {
+            op.compareOp = VK_COMPARE_OP_EQUAL;
+            op.reference = 1u;
+            op.failOp = VK_STENCIL_OP_KEEP;
+            op.passOp = op.depthFailOp = VK_STENCIL_OP_ZERO;
+        }
+        else
+        {
+            op.compareOp = VK_COMPARE_OP_ALWAYS;
+            op.reference = setup.stencil == PipelineSetup::Stencil::Floor ? 1u : 0u;
+            op.failOp = op.passOp = op.depthFailOp = VK_STENCIL_OP_REPLACE;
+            if (setup.stencil == PipelineSetup::Stencil::Under) // (setupUnder())
+                op.depthFailOp = VK_STENCIL_OP_KEEP;
+        }
+        depth.stencilTestEnable = VK_TRUE;
+        depth.front = depth.back = op;
+    }
 
     // Opaque: no blending (holes are thrown away in the shaders); or, added
     // to what is there (glBlendFunc(GL_ONE, GL_ONE): light that glows).
@@ -320,6 +351,8 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     rendering.colorAttachmentCount = pictures;
     rendering.pColorAttachmentFormats = formats;
     rendering.depthAttachmentFormat = setup.depthFormat;
+    // (the window's depth buffer has its stencil in the same image: step 10h)
+    rendering.stencilAttachmentFormat = stencil ? setup.depthFormat : VK_FORMAT_UNDEFINED;
 
     VkGraphicsPipelineCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;

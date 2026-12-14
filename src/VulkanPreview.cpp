@@ -82,8 +82,8 @@ struct Window
     WaveModel waves = WaveModel::Gerstner; // N: World > Waves
     bool stone = false;                    // B: a stone, next frame
     bool rain = false;                     // K: it rains (Settings::rain)
-    bool bloom = true;                     // O: Lighting > Bloom, with the god rays (step 9a)
-    bool ssao = true;                      // A: Lighting > SSAO (step 9b)
+    bool bloom = true;                     // O: Video Settings > Bloom, with the god rays (step 9a)
+    bool ssao = true;                      // A: Video Settings > SSAO (step 9b)
     // how hard it rains and how wet the ground is, eased on the run's
     // clock as TrainView's (SunLight::Weather)
     SunLight::Weather weather;
@@ -554,6 +554,7 @@ Result run(const Settings &settings)
             shot.water = window.water;
             shot.waves = window.waves;
             shot.bloom = window.bloom;
+            shot.godRays = window.bloom; // (the preview's O: both, as before ADR 0032)
             shot.ssao = window.ssao;
             shot.rain = window.weather.rain;
             shot.wetness = window.weather.wetness;
