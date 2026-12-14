@@ -97,7 +97,9 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        VulkanScene *const played = game.enterWorld(!sceneryOn(), m_texturePack);
+        const RenderPlan::Shadows maps = RenderPlan::shadows(tw->settings.graphics.shadows);
+        VulkanScene *const played =
+            game.enterWorld(!sceneryOn(), m_texturePack, maps.fineSize, maps.farSize);
         if (!played)
         {
             // the world could not go onto the card: as any failure while

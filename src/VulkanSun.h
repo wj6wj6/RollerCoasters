@@ -151,8 +151,10 @@ class VulkanSun : public VulkanRenderer::Overlay
     // every frame in flight, makes both maps again (empty until their next
     // passes) and points every set at them; true then, and mapsMade()
     // counts it, for the sea's sets that read them too (VulkanSea). Sizes
-    // the card cannot make fall back to 2048 and 4096. Nothing for
-    // fineSize 0 (Shadows Off: the frame draws no passes). Before set().
+    // the card cannot make fall back to 2048 and 4096, and are not tried
+    // again until other sizes are asked for. Before start(): the sizes it
+    // makes. Nothing for fineSize 0 (Shadows Off: the frame draws no
+    // passes). Before set() and before the sea's set().
     bool setShadowSizes(int fineSize, int farSize);
     int mapsMade() const
     {
@@ -329,7 +331,8 @@ class VulkanSun : public VulkanRenderer::Overlay
     };
 
     bool chooseFormat(std::string &error);
-    bool makeMaps(std::string &error);
+    bool makeMaps(int fineSize, int farSize, std::string &error);
+    bool makeMapsOrHigh(std::string &error);
     bool makeSets(std::string &error);
     void writeMapSets();
     void dropMaps();

@@ -179,7 +179,13 @@ void TrainView::drawLandWater()
 //========================================================================
 bool TrainView::advancedLightingOn()
 {
-    return tw->settings.graphics.lighting && lighting.init();
+    if (!tw->settings.graphics.lighting)
+        return false;
+    // the Shadows level's maps' sizes before init() makes them (and when
+    // they change, made again: AdvancedLighting::setShadowSizes)
+    const RenderPlan::Shadows shadows = RenderPlan::shadows(tw->settings.graphics.shadows);
+    lighting.setShadowSizes(shadows.fineSize, shadows.farSize);
+    return lighting.init();
 }
 
 //************************************************************************
@@ -190,9 +196,6 @@ void TrainView::drawAdvanced()
 {
     LightingFrame frame;
     fillLightingFrame(frame);
-    // Video Settings > Shadows: the maps' sizes (nothing for Off)
-    const RenderPlan::Shadows shadows = RenderPlan::shadows(tw->settings.graphics.shadows);
-    lighting.setShadowSizes(shadows.fineSize, shadows.farSize);
 
     EffectToggles toggles;
     toggles.water = tw->settings.water;

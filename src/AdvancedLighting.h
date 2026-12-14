@@ -89,8 +89,10 @@ class AdvancedLighting
 
     // Video Settings > Shadows (RenderPlan::shadows): the fine and the
     // coarse maps' sizes in texels a side, farSize 0 for no coarse map.
-    // 2048 and 4096 until told. A change makes them again (empty until
-    // their next passes). Call it before prepare().
+    // 2048 and 4096 until told; before init(), the sizes it makes. A
+    // change makes them again (empty until their next passes). Sizes the
+    // card cannot make fall back to 2048 and 4096, not tried again until
+    // other sizes are asked for. Call it before prepare().
     void setShadowSizes(int fineSize, int farSize);
     int fineShadowSize() const
     {
@@ -221,6 +223,7 @@ class AdvancedLighting
     // the fine and coarse shadow maps (and the coarse one's train-free copy)
     // at m_shadowSize and m_farSize; false if the fine one cannot be made
     bool makeShadowMaps();
+    bool makeShadowMapsOrHigh();
     void releaseShadowMaps();
 
     bool m_triedInit;

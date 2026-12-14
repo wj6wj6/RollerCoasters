@@ -957,6 +957,10 @@ void AdvancedLighting::setShadowSizes(int fineSize, int farSize)
     if (fineSize <= 0)
         return;
     farSize = farSize > 0 ? farSize : 0;
+    // asked for before: made, or fallen back to High (not tried again
+    // every frame; only another size tries again)
+    if (fineSize == m_wantShadowSize && farSize == m_wantFarSize)
+        return;
     m_wantShadowSize = fineSize;
     m_wantFarSize = farSize;
     if (!m_triedInit || !m_ok)
@@ -966,26 +970,32 @@ void AdvancedLighting::setShadowSizes(int fineSize, int farSize)
         m_farSize = farSize;
         return;
     }
-    if (fineSize == m_shadowSize && farSize == m_farSize)
+    if (fineSize == m_shadowSize && farSize == farShadowSize())
         return;
     // made again: nothing is in them until their next passes
     releaseShadowMaps();
     m_shadowMapValid = false;
     invalidateFarShadow();
     m_stamp = SunLight::TrainStamp();
-    m_shadowSize = fineSize;
-    m_farSize = farSize;
-    if (makeShadowMaps())
-        return;
-    // too big for this card: back to the sizes it started with (High)
-    releaseShadowMaps();
-    m_shadowSize = m_wantShadowSize = 2048;
-    m_farSize = m_wantFarSize = 4096;
-    if (!makeShadowMaps())
+    if (!makeShadowMapsOrHigh())
     {
         releaseShadowMaps();
         m_ok = false; // the fixed pipeline from now on, as on a card that cannot
     }
+}
+
+// The maps at the sizes asked for, or if the card cannot (memory), at
+// High's, which it made before the levels.
+bool AdvancedLighting::makeShadowMapsOrHigh()
+{
+    m_shadowSize = m_wantShadowSize;
+    m_farSize = m_wantFarSize;
+    if (makeShadowMaps())
+        return true;
+    releaseShadowMaps();
+    m_shadowSize = 2048;
+    m_farSize = 4096;
+    return makeShadowMaps();
 }
 
 bool AdvancedLighting::init()
@@ -1044,7 +1054,7 @@ bool AdvancedLighting::init()
 
     // The fine shadow map, and the coarse one round it; without the coarse
     // one (a GPU that cannot make it) the shadows fade out past the fine one.
-    if (!makeShadowMaps())
+    if (!makeShadowMapsOrHigh())
     {
         releaseFramebuffer();
         deletePrograms();

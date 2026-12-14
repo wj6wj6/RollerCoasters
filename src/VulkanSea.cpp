@@ -596,7 +596,6 @@ bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
         !makeUnderwaterPictures(half, error) || !makePostPictures(half, quarter, error))
         return false;
     writeSets();
-    m_sunMaps = m_sun->mapsMade();
     m_freshPictures = true;
     return true;
 }
@@ -618,6 +617,8 @@ void VulkanSea::dropPictures()
 // barriers in prepare() leave them so before they are read.
 void VulkanSea::writeSets()
 {
+    m_sunMaps = m_sun->mapsMade(); // (the sun's maps as they are now)
+    ++m_setWrites;
     for (Program *program :
          {&m_sky, &m_water, &m_tonemap, &m_shaftMap, &m_shafts, &m_shaftBlur, &m_fog, &m_particles,
           &m_bright, &m_blur, &m_murkCopy, &m_godRays, &m_ssao, &m_aoApply, &m_wet, &m_materials})
@@ -1039,7 +1040,13 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         }
     }
     else if (m_sunMaps != m_sun->mapsMade())
-        writeSets(); // the sun's maps made again (Shadows, VulkanSun::setShadowSizes)
+    {
+        // the sun's maps made again (Shadows, VulkanSun::setShadowSizes),
+        // maybe in a frame this skipped: frames in flight may still read
+        // the sets
+        m_renderer->waitIdle();
+        writeSets();
+    }
     if (!m_hasMesh || m_meshLevel != m_waterLevel)
     {
         m_renderer->waitIdle();

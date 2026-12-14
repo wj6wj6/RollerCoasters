@@ -57,6 +57,10 @@ class VulkanScene
         // scenery's trestles from them, as TrainView's LandWorld keeps them).
         bool flat = false;
         bool keepWorld = false;
+        // Video Settings > Shadows (RenderPlan::shadows): the sun's maps'
+        // sizes to start with (Frame's change them later)
+        int shadowFineSize = 2048;
+        int shadowFarSize = 4096;
         // Step 10i: the texture pack whose pictures the island, the
         // trestles, what moves, the sea floor and the track are given
         // (nullptr: the built-in ones); setTexturePack() changes it.

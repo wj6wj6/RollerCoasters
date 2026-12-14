@@ -42,7 +42,8 @@ void VulkanGame::stop()
     m_renderer.stop();
 }
 
-VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack)
+VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack,
+                                    int shadowFineSize, int shadowFarSize)
 {
     if (m_scene && m_flat == flat)
         return m_scene.get();
@@ -58,6 +59,8 @@ VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack
     // asks where the blocks are (VulkanScene::solidAt)
     setup.keepWorld = true;
     setup.pack = std::move(pack);
+    setup.shadowFineSize = shadowFineSize;
+    setup.shadowFarSize = shadowFarSize;
     std::string error;
     if (!m_scene->start(m_renderer, setup, error))
     {

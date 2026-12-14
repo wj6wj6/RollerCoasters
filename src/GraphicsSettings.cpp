@@ -220,7 +220,8 @@ std::string GraphicsSettings::summary() const
     };
     if (lighting)
         add(shadowsOn(),
-            std::string(kShadowLowerNames[shadows >= 0 && shadows < kShadowLevels ? shadows : 0]) +
+            std::string(kShadowLowerNames[shadows >= 0 && shadows < kShadowLevels ? shadows
+                                                                                  : ShadowsHigh]) +
                 " shadows");
     else
         add(shadowsOn(), "shadows");

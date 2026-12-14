@@ -299,6 +299,12 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_seaQuads;
     }
+    // How many times every set's pictures were written: for a new window
+    // size, or the sun's maps made again (VulkanSun::setShadowSizes)
+    int setWrites() const
+    {
+        return m_setWrites;
+    }
     // the drawers' draw calls for the water on land (0: none to draw)
     int landWaterDraws() const
     {
@@ -522,7 +528,8 @@ class VulkanSea : public VulkanRenderer::Overlay
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
     VulkanSun *m_sun = nullptr;
-    int m_sunMaps = 0; // its mapsMade() when the sets were last written
+    int m_sunMaps = 0;   // its mapsMade() when the sets were last written
+    int m_setWrites = 0; // (setWrites())
     std::vector<Drawer *> m_drawers;
     size_t m_ground = 0; // step 10n: drawers before the sky (setDrawers)
     bool m_on = true;

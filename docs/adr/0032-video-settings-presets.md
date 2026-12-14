@@ -38,7 +38,7 @@
 
 第 3 期分級，一項一個 PR。各級畫多少由共用的 `RenderPlan`（`src/RenderPlan.*`，像 `SeaPlan`）算一次，OpenGL 與 Vulkan 只照著做出那個大小的圖：
 
-- 3a 陰影：`Shadows` 從開關變成 `Off`／`Low`／`Medium`／`High`／`Ultra`（`GraphicsSettings::Shadows`，`shadows:` 一行寫 `off`…`ultra`）。`RenderPlan::shadows()` 給兩張陰影圖的邊長：Low 只有鏡頭附近一張 1024（沒有遠處的粗圖，陰影過了細圖就淡出，和顯卡做不出粗圖時一樣）、Medium 2048＋2048、High 2048＋4096（加入分級前的大小，畫面不變）、Ultra 4096＋4096；不認得的級數照 High。`Medium` 預設檔的陰影改成 Medium，`Low` 仍是 Off。切換時 `AdvancedLighting::setShadowSizes()`、`VulkanSun::setShadowSizes()` 重做陰影圖（Vulkan 先等顯卡做完手上的幀，再把每個 descriptor set 指到新圖，海的 set 也跟著重寫），新圖在下一次陰影 pass 前是空的；做不出來（記憶體不夠）就退回 High 的大小。`Classic` 的平面陰影沒有圖，所以只有開關：任何一級都算開，`Classic` 預設檔不因級數變成 Custom。舊的 `shadows:on` 保留預設檔那一行給的級數（Medium 存的檔讀回仍是 Medium），沒有預設檔時是 High；`--shadows on` 也是 High。
+- 3a 陰影：`Shadows` 從開關變成 `Off`／`Low`／`Medium`／`High`／`Ultra`（`GraphicsSettings::Shadows`，`shadows:` 一行寫 `off`…`ultra`）。`RenderPlan::shadows()` 給兩張陰影圖的邊長：Low 只有鏡頭附近一張 1024（沒有遠處的粗圖，陰影過了細圖就淡出，和顯卡做不出粗圖時一樣）、Medium 2048＋2048、High 2048＋4096（加入分級前的大小，畫面不變）、Ultra 4096＋4096；不認得的級數照 High。`Medium` 預設檔的陰影改成 Medium，`Low` 仍是 Off。切換時 `AdvancedLighting::setShadowSizes()`、`VulkanSun::setShadowSizes()` 重做陰影圖（Vulkan 先等顯卡做完手上的幀，再把每個 descriptor set 指到新圖，海的 set 也跟著重寫一次；水面陰影的 PCF 也照細圖的 texel），新圖在下一次陰影 pass 前是空的；做不出來（記憶體不夠）就退回 High 的大小，且同樣的級數不再每幀重試。啟動時就照存的級數做圖（`VulkanScene::Setup`、`init()` 之前的 `setShadowSizes()`），不先做 High 再重做。`Classic` 的平面陰影沒有圖，所以只有開關：任何一級都算開，`Classic` 預設檔不因級數變成 Custom。舊的 `shadows:on` 保留預設檔那一行給的級數（Medium 存的檔讀回仍是 Medium），沒有預設檔時是 High；`--shadows on` 也是 High。
 - 3b 起：水面反射、SSAO、粒子、雲、水下的各級與 Render Scale，加上 `Ultra`（例如 [ADR 0031](0031-quarter-reflection-one-material-ray.md) 省掉的半解析度倒影與四條材質光線），`Classic` 的雨絲與頭燈。
 
 最後一期：

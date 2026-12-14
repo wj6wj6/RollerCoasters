@@ -53,7 +53,7 @@ bool VulkanSun::start(VulkanRenderer &renderer, std::string &error)
     }
     m_renderer = &renderer;
     m_device = renderer.device();
-    if (!chooseFormat(error) || !makeMaps(error) || !makeCloudMap(error) || !makeSets(error))
+    if (!chooseFormat(error) || !makeMapsOrHigh(error) || !makeCloudMap(error) || !makeSets(error))
     {
         stop();
         return false;
@@ -100,12 +100,12 @@ bool VulkanSun::chooseFormat(std::string &error)
 //
 // * The two maps and the sampler that compares with them
 //========================================================================
-bool VulkanSun::makeMaps(std::string &error)
+bool VulkanSun::makeMaps(int fineSize, int farSize, std::string &error)
 {
     const VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    m_fineSize = m_wantFineSize;
-    m_farSize = m_wantFarSize;
+    m_fineSize = fineSize;
+    m_farSize = farSize;
     const uint32_t fine = static_cast<uint32_t>(m_fineSize);
     const uint32_t far = static_cast<uint32_t>(m_farSize);
     if (!makeImage(*m_renderer, m_format, fine, fine, 1, usage, VK_IMAGE_ASPECT_DEPTH_BIT, m_fine,
@@ -307,41 +307,44 @@ bool VulkanSun::setShadowSizes(int fineSize, int farSize)
     if (fineSize <= 0)
         return false;
     farSize = farSize > 0 ? farSize : 0;
-    if (m_renderer == nullptr || m_device == VK_NULL_HANDLE)
-    {
-        // (made at these sizes by start())
-        m_wantFineSize = fineSize;
-        m_wantFarSize = farSize;
-        return false;
-    }
+    // asked for before: made, or fallen back to High (not tried again
+    // every frame; only another size tries again)
     if (fineSize == m_wantFineSize && farSize == m_wantFarSize)
         return false;
     m_wantFineSize = fineSize;
     m_wantFarSize = farSize;
+    // (before start(): made at these sizes then; already these sizes: kept)
+    if (m_renderer == nullptr || m_device == VK_NULL_HANDLE ||
+        (!m_lost && fineSize == m_fineSize && farSize == m_farSize))
+        return false;
     m_renderer->waitIdle();
     dropMaps();
     std::string error;
-    if (!makeMaps(error))
+    if (!makeMapsOrHigh(error))
     {
-        // too big for this card: back to the sizes it started with (High)
+        // nothing to read: off until another size can be made
         dropMaps();
-        m_wantFineSize = kFineSize;
-        m_wantFarSize = kFarSize;
-        if (!makeMaps(error))
-        {
-            // nothing to read: off until started again
-            dropMaps();
-            m_lost = true;
-            ++m_mapsMade;
-            return true;
-        }
+        m_lost = true;
+        ++m_mapsMade;
+        return true;
     }
+    m_lost = false;
     writeMapSets();
     // nothing is in them until their next passes
     m_farState = FarShadowState();
     m_stamp = SunLight::TrainStamp();
     ++m_mapsMade;
     return true;
+}
+
+// The maps at the sizes asked for, or if the card cannot (memory), at
+// High's, which it started with before the levels.
+bool VulkanSun::makeMapsOrHigh(std::string &error)
+{
+    if (makeMaps(m_wantFineSize, m_wantFarSize, error))
+        return true;
+    dropMaps();
+    return makeMaps(kFineSize, kFarSize, error);
 }
 
 void VulkanSun::dropMaps()
