@@ -1082,9 +1082,11 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // 1. the reflection (OpenGL: beginReflection to endReflection), then
     // read by the sea (with Water off only cleared: the water on land's
     // shader still names it). F3 times each phase as OpenGL's drawAdvanced
-    // does (step 10j): the reflection only when it is drawn.
+    // does (step 10j): the reflection only when it is drawn (not under
+    // the water, nor with Reflect: Sky, which only clears it).
     {
-        const VulkanRenderer::TimeScope timed(m_on && !m_underwater ? m_renderer : nullptr,
+        const VulkanRenderer::TimeScope timed(m_on && !m_underwater && !m_skyMapped ? m_renderer
+                                                                                    : nullptr,
                                               commands, PerfStage::Reflection);
         drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
     }
