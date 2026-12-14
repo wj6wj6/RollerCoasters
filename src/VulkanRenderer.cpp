@@ -339,6 +339,10 @@ bool VulkanRenderer::makeDevice(std::string &error)
     vkGetPhysicalDeviceFeatures(m_gpu, &has);
     features.features.largePoints = has.largePoints;
     m_largePoints = has.largePoints == VK_TRUE;
+    // Step 10l (ADR 0028): a vertex shader's gl_ClipDistance, the mirrored
+    // picture's cut below the water without a discard, where it can
+    features.features.shaderClipDistance = has.shaderClipDistance;
+    m_clipDistance = has.shaderClipDistance == VK_TRUE;
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queue{};
@@ -428,7 +432,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
         VkQueryPoolCreateInfo queries{};
         queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        queries.queryCount = kQueriesPerFrame * kMaxFramesInFlight;
+        // (step 10j: and each frame's stage stamps after them)
+        queries.queryCount = (kQueriesPerFrame + kStageStamps) * kMaxFramesInFlight;
         if (vkCreateQueryPool(m_device, &queries, nullptr, &m_timestamps) == VK_SUCCESS)
             m_tickNanoseconds = properties.limits.timestampPeriod;
     }
@@ -513,8 +518,9 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     // FIFO: each picture waits for the screen's refresh, as
     // glfwSwapInterval(1) does. Every Vulkan driver must offer it. Without
-    // vsync, MAILBOX (the newest finished picture at each refresh, no
-    // tearing) or else IMMEDIATE (shown at once, tearing), if offered.
+    // vsync, IMMEDIATE (shown at once, tearing: glfwSwapInterval(0)) or
+    // else MAILBOX (the newest finished picture at each refresh), if
+    // offered: MAILBOX may still wait for the refresh (see setVsync).
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
     if (!m_vsync)
     {
@@ -526,10 +532,10 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
         const auto offered = [&](VkPresentModeKHR m) {
             return std::find(modes.begin(), modes.end(), m) != modes.end();
         };
-        if (offered(VK_PRESENT_MODE_MAILBOX_KHR))
-            mode = VK_PRESENT_MODE_MAILBOX_KHR;
-        else if (offered(VK_PRESENT_MODE_IMMEDIATE_KHR))
+        if (offered(VK_PRESENT_MODE_IMMEDIATE_KHR))
             mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+        else if (offered(VK_PRESENT_MODE_MAILBOX_KHR))
+            mode = VK_PRESENT_MODE_MAILBOX_KHR;
     }
     info.presentMode = mode;
     info.clipped = VK_TRUE;
@@ -706,6 +712,16 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
         vkCmdWriteTimestamp2(before, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
                              firstQuery);
     }
+    // Step 10j: the stages' stamps, when this frame is timed (timeFrame),
+    // cleared in the batch that runs first.
+    Frame &timed = m_frames[m_frame];
+    timed.timedId = m_timestamps != VK_NULL_HANDLE ? m_timeFrame : 0;
+    timed.marks.clear();
+    timed.stamps = 0;
+    timed.overflow = false;
+    if (timed.timedId != 0)
+        vkCmdResetQueryPool(before, m_timestamps, stageQuery(m_frame, 0), kStageStamps);
+    m_recording = true;
 
     // Step 7: what the overlays draw before the scene (the shadow maps,
     // the sea's pictures), each in renderings of their own.
@@ -804,6 +820,7 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     if (m_timestamps != VK_NULL_HANDLE)
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                              m_timestamps, firstQuery + 3);
+    m_recording = false;
 
     // Then the layout the screen reads. Presenting waits on the "drawn"
     // semaphore, signalled once all commands are done (ALL_COMMANDS, which
@@ -874,6 +891,78 @@ void VulkanRenderer::readTimestamps(int frame)
         // the time is that frame's, m_frameCount frames ago: say what it did
         m_info.gpuClears = m_frames[frame].extraClears;
     }
+    // Step 10j: its stages, when it was timed (every stamp the marks asked
+    // for written, as the fence says the card is done)
+    Frame &timed = m_frames[frame];
+    if (timed.timedId != 0 && !timed.overflow && timed.stamps > 0 &&
+        timed.stamps == timed.marks.marks().size())
+    {
+        std::vector<uint64_t> stamps(timed.stamps);
+        if (vkGetQueryPoolResults(m_device, m_timestamps, stageQuery(frame, 0), timed.stamps,
+                                  stamps.size() * sizeof(uint64_t), stamps.data(), sizeof(uint64_t),
+                                  VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+        {
+            // (counted from the first, in ticks, before turned to
+            // nanoseconds: a large counter loses its low bits as a double,
+            // as the four above subtract first too)
+            const uint64_t first = stamps.front();
+            for (uint64_t &stamp : stamps)
+                stamp = stamp >= first ? static_cast<uint64_t>(static_cast<double>(stamp - first) *
+                                                               m_tickNanoseconds)
+                                       : 0;
+            m_stageTimes = PerfStats::gpuStageTimes(timed.marks.marks(), stamps);
+            m_stageTimesId = timed.timedId;
+            m_info.stageStamps = timed.stamps;
+        }
+    }
+    timed.timedId = 0; // (read once)
+}
+
+// Step 10j: frame f's stamp n, after every frame's four.
+uint32_t VulkanRenderer::stageQuery(int frame, uint32_t n)
+{
+    return kQueriesPerFrame * kMaxFramesInFlight + kStageStamps * static_cast<uint32_t>(frame) + n;
+}
+
+// A timestamp when everything before it is done, at every stage (as the
+// four round prepare()), for a mark PerfMarks says is wanted; only while a
+// timed frame is recorded.
+void VulkanRenderer::timeBegin(VkCommandBuffer commands, PerfStage stage)
+{
+    Frame &frame = m_frames[m_frame];
+    if (!m_recording || frame.timedId == 0 || !frame.marks.begin(stage))
+        return;
+    if (frame.stamps >= kStageStamps)
+    {
+        frame.overflow = true;
+        return;
+    }
+    vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                         stageQuery(m_frame, frame.stamps++));
+}
+
+void VulkanRenderer::timeEnd(VkCommandBuffer commands, PerfStage stage)
+{
+    Frame &frame = m_frames[m_frame];
+    if (!m_recording || frame.timedId == 0 || !frame.marks.end(stage))
+        return;
+    if (frame.stamps >= kStageStamps)
+    {
+        frame.overflow = true;
+        return;
+    }
+    vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestamps,
+                         stageQuery(m_frame, frame.stamps++));
+}
+
+bool VulkanRenderer::stageTimes(uint64_t &id, std::array<double, PerfStats::kStages> &milliseconds)
+{
+    if (m_stageTimesId == 0)
+        return false;
+    id = m_stageTimesId;
+    milliseconds = m_stageTimes;
+    m_stageTimesId = 0;
+    return true;
 }
 
 bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Workload &work,
@@ -890,8 +979,14 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    m_frameCount frames ago), so its command buffer, semaphore and
     //    timestamps can be used again. With 2 in flight, the card may
     //    still be drawing the frame before this one: that is the point.
+    //    (F3 counts the waits as Swap / wait, as glfwSwapBuffers' with
+    //    OpenGL, not as the processor's work: step 10k)
     Clock::time_point waitStart = Clock::now();
-    VkResult result = vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds);
+    VkResult result;
+    {
+        const PerfScope wait(PerfStage::Swap);
+        result = vkWaitForFences(m_device, 1, &frame.done, VK_TRUE, kWaitNanoseconds);
+    }
     m_info.fenceWaitMs = millisecondsSince(waitStart);
     if (result != VK_SUCCESS)
     {
@@ -944,8 +1039,11 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     //    really let go.
     uint32_t image = 0;
     waitStart = Clock::now();
-    result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, frame.acquired,
-                                   VK_NULL_HANDLE, &image);
+    {
+        const PerfScope wait(PerfStage::Swap);
+        result = vkAcquireNextImageKHR(m_device, m_swapchain, kWaitNanoseconds, frame.acquired,
+                                       VK_NULL_HANDLE, &image);
+    }
     m_info.acquireWaitMs = millisecondsSince(waitStart);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
@@ -1026,7 +1124,10 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     present.swapchainCount = 1;
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &image;
-    result = vkQueuePresentKHR(m_queue, &present);
+    {
+        const PerfScope waiting(PerfStage::Swap); // (the driver may wait here)
+        result = vkQueuePresentKHR(m_queue, &present);
+    }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         m_resized = true;
     else if (result != VK_SUCCESS)

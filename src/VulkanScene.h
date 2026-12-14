@@ -74,9 +74,10 @@ class VulkanScene
         float hour = 12.0f;   // the time of day
         float seconds = 0.0f; // the run's clock: the waves, the clouds, what moves
         bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
-        bool water = true;    // World > Water (with the sun)
+        bool water = true;    // World > Water (ADR 0032: with the fixed lights too, plainer)
         WaveModel waves = WaveModel::Gerstner;
         bool bloom = true;
+        bool godRays = true; // Video Settings > God Rays (ADR 0032)
         bool ssao = true;
         float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
         float wetness = 0.0f; // how wet the ground is, 0 to 1
@@ -137,6 +138,16 @@ class VulkanScene
     // built) as the spline type draws it; rideStatus says why when it
     // cannot go onto the card.
     void setTrack(const CTrack &track, TrackSplineType spline, bool adaptive = true);
+    // ... and how many points its rails were built from, and how many the
+    // fixed sampling would take (F3's and --benchmark's Rails line)
+    int railSampleCount() const
+    {
+        return m_railSamples;
+    }
+    int uniformSampleCount() const
+    {
+        return m_uniformSamples;
+    }
 
     // Hands what is being built over to the card, a little each frame:
     // the island, and while the sea is shown the sea floor (its thread is
@@ -270,6 +281,12 @@ class VulkanScene
     void dropQueuedStone(const Frame &frame, const float viewProjection[16]);
 
     VulkanRenderer *m_renderer = nullptr;
+    // F3's phases in the window without the sea's pictures (step 10j): the
+    // scene, then Lighting off's planar shadows
+    VulkanRenderer::Mark m_sceneBegin{PerfStage::Scene, true};
+    VulkanRenderer::Mark m_sceneEnd{PerfStage::Scene, false};
+    VulkanRenderer::Mark m_shadowsBegin{PerfStage::Shadows, true};
+    VulkanRenderer::Mark m_shadowsEnd{PerfStage::Shadows, false};
     Setup m_setup;
     VulkanSun m_sun; // Lighting: Sun, and its shadow maps (step 7)
     std::string m_sunStatus;
@@ -282,6 +299,7 @@ class VulkanScene
     VulkanRide m_ride;          // the track and the train (step 6)
     VulkanTerrain m_trestles;   // ... on its trestles, from the island's grid (step 10a)
     CTrack m_track;             // the track given, for its trestles
+    int m_railSamples = 0, m_uniformSamples = 0; // its rails' points (railSampleCount)
     TrackSplineType m_spline = TRACK_SPLINE_BSPLINE;
     std::string m_rideStatus;
     // what moves on the island (step 10b), given again each frame from what

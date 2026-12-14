@@ -87,8 +87,9 @@ class OceanWorld
     // height (the mirrored picture for the water, whose light shader clips
     // away everything under the water, LightingFrame::clipBelowY), so what
     // lies wholly below it is left out: most of the sea floor, and the sea
-    // life unless a dolphin leaps clear of the water.
-    void draw(bool shadowPass, float time, float clipBelowY = -1e9f);
+    // life unless a dolphin leaps clear of the water. life false: without
+    // the fish (Lighting: Classic, ADR 0032, as Vulkan's fixed lights have none).
+    void draw(bool shadowPass, float time, float clipBelowY = -1e9f, bool life = true);
 
     // Step 8c of the move to Vulkan (docs/adr/0022): what draw() draws, as
     // data without OpenGL, for VulkanTerrain and VulkanSeaLife. OpenGL

@@ -45,7 +45,12 @@ $ShaderHeader = 'src/shaders/SpirV.h'
 # for the window, where its pipelines have no second picture (step 10d), so
 # it declares no output for one (the validation layer warns of an output no
 # picture takes).
-$ShaderVariants = @{ 'sun.frag' = @(@{ Name = 'sunWindowFrag'; Define = 'SUN_WINDOW' }) }
+$ShaderVariants = @{
+    'sun.frag'        = @(@{ Name = 'sunWindowFrag'; Define = 'SUN_WINDOW' },
+        @{ Name = 'sunOpaqueFrag'; Define = 'SUN_OPAQUE' },
+        @{ Name = 'sunWindowOpaqueFrag'; Define = 'SUN_WINDOW_OPAQUE' })
+    'blocksSun.vert'  = @(@{ Name = 'blocksSunClipVert'; Define = 'CLIP_BELOW' })
+}
 
 function Get-ShaderSources {
     @(Get-ChildItem -Path src/shaders -File | Where-Object { $_.Extension -in @('.vert', '.frag', '.comp') } |

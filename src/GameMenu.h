@@ -17,9 +17,13 @@
                     (PerfOverlay.h), in place of the key hints, as a block
                     game's debug screen;
                   - Esc opens the game menu, whose screens (Ride, Camera,
-                    Track, Lighting, World) hold every control the old side
-                    panel had. Esc goes back a screen;
-                  - Lighting > Materials... sets what the special
+                    Track, Video Settings, World) hold every control the
+                    old side panel had. Esc goes back a screen;
+                  - Video Settings, as a block game's: Graphics picks a
+                    preset (Classic to High) that sets every detail under
+                    it, a detail changed shows Custom (GraphicsSettings.h);
+                    kept in data/options.txt with the renderer;
+                  - Video Settings > Materials... sets what the special
                     materials are like (Materials.h), as a shader pack's
                     settings: one material at a time, its roughness,
                     metalness and the rest on sliders, seen at once in the
@@ -71,8 +75,8 @@ class GameMenu
         Ride,
         Camera,
         Track,
-        Lighting,
-        Materials, // from Lighting: the special materials' numbers
+        Video,     // Video Settings: the preset and its details
+        Materials, // from Video Settings: the special materials' numbers
         World,
         Controls, // the key binds, from Options and the game menu
         LoadTrack,
@@ -145,7 +149,7 @@ class GameMenu
     void drawRide(TrainWindow &tw, ui::Gui &gui);
     void drawCamera(TrainWindow &tw, ui::Gui &gui);
     void drawTrack(TrainWindow &tw, ui::Gui &gui);
-    void drawLighting(TrainWindow &tw, ui::Gui &gui);
+    void drawVideo(TrainWindow &tw, ui::Gui &gui);
     void drawMaterials(TrainWindow &tw, ui::Gui &gui);
     void drawWorld(TrainWindow &tw, ui::Gui &gui);
     void drawControls(TrainWindow &tw, ui::Gui &gui);

@@ -3,9 +3,10 @@
 
      Comment:     The settings kept from one run to the next in
                   data/options.txt, one "name:value" a line as a block
-                  game's options.txt. For now only which renderer draws
-                  (Options > Lighting > Renderer); the keys have their own
-                  file (KeyBinds.h).
+                  game's options.txt: which renderer draws and the Video
+                  Settings (GraphicsSettings: the preset and its details).
+                  The keys have their own file (KeyBinds.h), the special
+                  materials' numbers too (Materials.h).
 
                   Lines this version does not know are kept as they are,
                   so a newer version's settings survive a run of an older
@@ -18,14 +19,23 @@
 #include <vector>
 
 #include "AppControl.h"
+#include "GraphicsSettings.h"
 
 struct SavedOptions
 {
     static constexpr const char *kFile = "data/options.txt";
 
-    // OpenGL, or Vulkan (the preview until it can draw the world). The
-    // command line's --renderer goes first (main.cpp).
-    AppControl::Renderer renderer = AppControl::Renderer::OpenGL;
+    // Vulkan (the default since step 10 of ADR 0022: it draws everything
+    // OpenGL does, faster), or OpenGL. The command line's --renderer goes
+    // first; a Vulkan that cannot start or stops drawing saves OpenGL
+    // (main.cpp).
+    AppControl::Renderer renderer = AppControl::Renderer::Vulkan;
+    // Options > Video Settings. The checks (--screenshot, --benchmark) do
+    // not use them: they start from the defaults (High) unless told.
+    GraphicsSettings graphics;
+    // the file had the Video Settings: false on the first run, and when
+    // only a version before them wrote it (main picks the preset then)
+    bool graphicsSaved = false;
 
     std::string save() const;
     void load(const std::string &text);
