@@ -86,6 +86,8 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     // set and its maps' format. Without it they keep the fixed lights. The
     // sea after it, as it is lit by it (and without it there is none).
     std::string why;
+    // (its maps at the Shadows level's sizes from the start)
+    m_sun.setShadowSizes(setup.shadowFineSize, setup.shadowFarSize);
     if ((setup.island || setup.ride) && !m_sun.start(renderer, why))
         m_sunStatus = "No sun: " + why;
     // step 10m (ADR 0030): a far train stamped on the cached coarse map, as
@@ -452,6 +454,10 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         m_trestles.set(viewProjection, lights);
     m_ride.set(viewProjection, lights);
     m_sun.setOn(in.sun);
+    // Video Settings > Shadows: the maps made again at another level's
+    // sizes, before the sea is asked whether it draws (it needs the sun)
+    if (m_sun.started())
+        m_sun.setShadowSizes(in.shadowFineSize, in.shadowFarSize);
     m_seaPiece.setOn(in.water);
     m_seaPiece.setBloom(in.bloom);
     m_seaPiece.setGodRays(in.godRays);

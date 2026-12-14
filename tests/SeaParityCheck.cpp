@@ -21,7 +21,8 @@
 // 10f an eleventh from the Top camera; a twelfth close by the reef's fish with a made-up texture
 // pack (makePack(): patterns drawn here, no picture of the game's), the fish dressed in its
 // pictures (OceanWorld::lifePictures, VulkanSeaLife::setPictures), and a thirteenth the same
-// without them.
+// without them. ADR 0032 phase 3a draws the first shot again at Shadows Low, the shadow maps
+// made again while running, in both: the same, the sea's sets written again only once.
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
 // OpenGL's GLSL today, that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
@@ -121,6 +122,7 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true},
                                 {11.0f, WaveModel::Gerstner, 4}};
 const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
+const int kLowShot = 0;    // (ADR 0032 phase 3a: drawn again at Shadows Low)
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -469,8 +471,8 @@ class Scene : public SceneCallbacks
 // OpenGL: TrainView's Lighting, Water, Bloom and SSAO on (Water off in the last shot).
 bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
                 const std::shared_ptr<const TexturePack::Pack> &pack,
-                std::vector<unsigned char> (&shots)[kShots], std::vector<float> &grid,
-                std::string &renderer, std::string &error)
+                std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &lowShot,
+                std::vector<float> &grid, std::string &renderer, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -582,6 +584,32 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             if (run)
                 effects.surface().readGrid(grid);
         }
+        // ADR 0032 phase 3a: the first shot at Shadows Low (one 1024 map),
+        // its maps made again while running, a few frames; then High again
+        if (ok)
+        {
+            const Shot &s = kShotList[kLowShot];
+            const Camera cam = camera(s.camera);
+            effects.surface().setModel(s.waves);
+            toggles.water = s.water;
+            lighting.setShadowSizes(1024, 0);
+            for (int f = 0; f < 3; ++f)
+            {
+                glViewport(0, 0, kWidth, kHeight);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+                glMatrixMode(GL_PROJECTION);
+                glLoadMatrixf(cam.projection);
+                glMatrixMode(GL_MODELVIEW);
+                glLoadMatrixf(cam.view);
+                glEnable(GL_DEPTH_TEST);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                frame.orthographic = cam.orthographic;
+                renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
+            }
+            lowShot = readBack();
+            lighting.setShadowSizes(2048, 4096);
+        }
         glError = glGetError();
         rails.releaseResources();
         ocean.unload();
@@ -640,6 +668,12 @@ struct VulkanRun
     // block draws, and of them with no cut-out; whether the card clips
     int blockDraws = 0, solidDraws = 0;
     bool clipDistance = false;
+    // ADR 0032 phase 3a, the first shot at Shadows Low: the sun's maps made
+    // again (once: asked for every frame), their sizes, and how many times
+    // the sea wrote its sets again over its frames
+    bool lowRemade = false;
+    int lowSizes[2] = {};
+    int lowSetWrites = -1;
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -675,7 +709,8 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 const std::vector<BlockMesh::PackedChunk> &seaChunks,
                 const std::vector<VulkanTerrain::Picture> &seaPictures,
                 const std::vector<SeaCreatures::Picture> &lifePictures,
-                std::vector<unsigned char> (&shots)[kShots], VulkanRun &run, std::string &error)
+                std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &lowShot,
+                VulkanRun &run, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -809,6 +844,50 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     run.packBoxes = life.boxesDrawn();
                     run.lifeDraws = life.draws();
                 }
+            }
+            // ADR 0032 phase 3a: the first shot at Shadows Low, the sun's
+            // maps made again while running (VulkanSun::setShadowSizes) and
+            // the sea's sets with them, once (the validation layer watches
+            // the frames after it); then High again
+            if (ok)
+            {
+                const Shot &s = kShotList[kLowShot];
+                const Camera cam = camera(s.camera);
+                sea.setOn(s.water);
+                sun.setCasters({&terrain, &ride, &seaFloor});
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
+                sea.setWaves(s.waves);
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                const int writes = sea.setWrites();
+                run.lowRemade = sun.setShadowSizes(1024, 0);
+                for (int f = 0; f < 3 && ok; ++f)
+                {
+                    LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                    frame.orthographic = cam.orthographic;
+                    frame.waterLevel = level;
+                    frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
+                    frame.hdr = true;
+                    float invView[16];
+                    invert(cam.view, invView);
+                    frame.hasFocus = true;
+                    for (int k = 0; k < 3; ++k)
+                        frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                    // (asked for every frame, as VulkanScene does: made once)
+                    run.lowRemade = sun.setShadowSizes(1024, 0) ? false : run.lowRemade;
+                    sun.set(frame, cam.eye);
+                    sea.set(cam.projection, cam.view, level, frame.time);
+                    if (f < 2)
+                        ok = renderer.drawFrame(black, error, VulkanRenderer::Workload(),
+                                                {&sun, &sea});
+                    else
+                        ok = capture(renderer, {&sun, &sea}, lowShot, error);
+                }
+                run.lowSetWrites = sea.setWrites() - writes;
+                run.lowSizes[0] = sun.fineSize();
+                run.lowSizes[1] = sun.farSize();
+                sun.setShadowSizes(2048, 4096);
             }
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
             // bloom passes but the god rays, which have their own switch;
@@ -1565,17 +1644,17 @@ int main(int argc, char **argv)
         std::printf("pack: %s\n", error.c_str());
     expect(read, "a made-up texture pack's sea life pictures are read, one for each creature");
 
-    std::vector<unsigned char> opengl[kShots], vk[kShots];
+    std::vector<unsigned char> opengl[kShots], vk[kShots], glLow, vkLow;
     std::vector<float> glGrid;
     error.clear();
     std::string glRenderer;
-    const bool glDrew = drawOpenGL(track, chunks, pack, opengl, glGrid, glRenderer, error);
+    const bool glDrew = drawOpenGL(track, chunks, pack, opengl, glLow, glGrid, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
     const bool vkDrew =
-        drawVulkan(track, chunks, seaChunks, seaPictures, lifePictures, vk, run, error);
+        drawVulkan(track, chunks, seaChunks, seaPictures, lifePictures, vk, vkLow, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -1724,6 +1803,34 @@ int main(int argc, char **argv)
     if (twoCards)
         std::printf("OpenGL drew on %s, Vulkan on %s: two cards, up to %d%% may differ\n",
                     glRenderer.c_str(), run.info.gpu.c_str(), percent);
+    // ADR 0032 phase 3a: the first shot at Shadows Low, the same in both
+    // (the water's shadow filtered by the fine map's texel too), not High's
+    if (!save.empty() && !glLow.empty())
+        savePpm(save + "-opengl-low.ppm", glLow);
+    if (!save.empty() && !vkLow.empty())
+        savePpm(save + "-vulkan-low.ppm", vkLow);
+    if (vkDrew)
+    {
+        std::printf("Shadows Low: the sun's maps %dx%d and %dx%d, the sea's sets written %d "
+                    "time(s) over 3 frames\n",
+                    run.lowSizes[0], run.lowSizes[0], run.lowSizes[1], run.lowSizes[1],
+                    run.lowSetWrites);
+        expect(run.lowRemade && run.lowSizes[0] == 1024 && run.lowSizes[1] == 0,
+               "Shadows Low: the sun's maps made again once, 1024 and no coarse one");
+        expect(run.lowSetWrites == 1, "... and the sea's sets written again once, not each frame");
+    }
+    if (glDrew && vkDrew && !glLow.empty() && !vkLow.empty())
+    {
+        int most = 0;
+        const int different = differing(glLow, vkLow, 2, most);
+        const int fromHigh = differing(vk[kLowShot], vkLow, 2, most);
+        std::printf("Shadows Low: OpenGL vs Vulkan: %d pixels differ by more than 2; %d differ "
+                    "from High's\n",
+                    different, fromHigh);
+        expect(different * 100 <= total * percent,
+               "Shadows Low: OpenGL and Vulkan drew the same sea and shadows");
+        expect(fromHigh > 0, "Shadows Low: not High's picture");
+    }
     for (int shot = 0; shot < kShots; ++shot)
     {
         const std::string n = std::to_string(shot);
