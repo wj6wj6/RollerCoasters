@@ -104,6 +104,7 @@
 *************************************************************************/
 #pragma once
 
+#include "RenderPlan.h"
 #include "SeaGlsl.h"
 #include "SeaPlan.h"
 #include "VulkanRenderer.h"
@@ -265,6 +266,24 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool ssao() const
     {
         return m_ssaoOn;
+    }
+    // Video Settings > Water Reflections and Underwater (RenderPlan, ADR
+    // 0032 phase 3): the mirrored picture drawn or not, its share of the
+    // window (made again at the next prepare()), the traced reflections;
+    // the light shafts under the water or not.
+    void setWaterDetail(const RenderPlan::WaterReflections &reflections,
+                        const RenderPlan::Underwater &underwater)
+    {
+        m_reflectionsPlan = reflections;
+        m_underwaterPlan = underwater;
+    }
+    VkExtent2D reflectionExtent() const // (the mirrored picture as made)
+    {
+        return m_reflection.extent;
+    }
+    bool reflectionDrawn() const // this frame's: the scene drawn mirrored
+    {
+        return m_mirrorDrawn;
     }
     VulkanWaves &waves()
     {
@@ -574,6 +593,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     // multiply into the scene, and the wet ground over it
     Program m_ssao, m_aoApply, m_wet;
     bool m_ssaoOn = true;
+    RenderPlan::WaterReflections m_reflectionsPlan;
+    RenderPlan::Underwater m_underwaterPlan;
+    int m_mirrorDivisor = 4; // the mirrored picture's, as made
+    bool m_mirrorDrawn = false;
     bool m_wetWanted = false; // this frame's
     int m_aoPasses = 0;
     bool m_wetDrawn = false;

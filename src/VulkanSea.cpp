@@ -572,9 +572,11 @@ bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
         static_cast<uint32_t>(SeaPlan::quarterSize(static_cast<int>(extent.width))),
         static_cast<uint32_t>(SeaPlan::quarterSize(static_cast<int>(extent.height)))};
     // (the reflection: SeaPlan::reflectionSize, as OpenGL's)
-    const VkExtent2D mirror{
-        static_cast<uint32_t>(SeaPlan::reflectionSize(static_cast<int>(extent.width))),
-        static_cast<uint32_t>(SeaPlan::reflectionSize(static_cast<int>(extent.height)))};
+    m_mirrorDivisor = m_reflectionsPlan.divisor; // (Water Reflections)
+    const VkExtent2D mirror{static_cast<uint32_t>(SeaPlan::reflectionSize(
+                                static_cast<int>(extent.width), m_mirrorDivisor)),
+                            static_cast<uint32_t>(SeaPlan::reflectionSize(
+                                static_cast<int>(extent.height), m_mirrorDivisor))};
     m_reflection.extent = mirror;
     m_scene.extent = m_copy.extent = m_material.extent = extent;
     if (!makeImage(*m_renderer, kHdrFormat, mirror.width, mirror.height, 1, drawn | read, c,
@@ -982,7 +984,8 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uFogDensity", SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
-        b.integer("uSsrOn", orthographic ? 0 : 1);
+        b.integer("uSsrOn", !orthographic && m_reflectionsPlan.screenSpace ? 1 : 0);
+        b.integer("uPlanarOn", m_reflectionsPlan.mirror ? 1 : 0);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1016,6 +1019,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_landWaterDraws = 0;
     m_bloomPasses = m_murkPasses = 0;
     m_godRaysDrawn = false;
+    m_mirrorDrawn = false;
     m_aoPasses = 0;
     m_wetDrawn = false;
     m_rainDrawn = m_seeThroughDraws = 0;
@@ -1027,9 +1031,11 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     if (extent.width == 0 || extent.height == 0)
         return false;
     std::string error;
-    if (extent.width != m_scene.extent.width || extent.height != m_scene.extent.height)
+    if (extent.width != m_scene.extent.width || extent.height != m_scene.extent.height ||
+        m_mirrorDivisor != m_reflectionsPlan.divisor)
     {
-        // a new size: the old pictures may still be read by frames in flight
+        // a new size (or the mirrored picture's share, Water Reflections):
+        // the old pictures may still be read by frames in flight
         m_renderer->waitIdle();
         dropPictures();
         if (!makePictures(extent, error))
@@ -1091,8 +1097,9 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // shader still names it). F3 times each phase as OpenGL's drawAdvanced
     // does (step 10j): the reflection only when it is drawn.
     {
-        const VulkanRenderer::TimeScope timed(m_on && !m_underwater ? m_renderer : nullptr,
-                                              commands, PerfStage::Reflection);
+        m_mirrorDrawn = m_on && !m_underwater && m_reflectionsPlan.mirror;
+        const VulkanRenderer::TimeScope timed(m_mirrorDrawn ? m_renderer : nullptr, commands,
+                                              PerfStage::Reflection);
         drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
     }
     imageBarrier(commands, m_reflection.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -1377,8 +1384,9 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
     rendering.pColorAttachments = pictures;
     rendering.pDepthAttachment = &depth;
     vkCmdBeginRendering(commands, &rendering);
-    // (under the water OpenGL draws no reflection: 8c; nor with Water off)
-    if (!(reflection && (m_underwater || !m_on)))
+    // (under the water OpenGL draws no reflection: 8c; nor with Water off,
+    // nor at Water Reflections Off: only cleared)
+    if (!(reflection && !m_mirrorDrawn))
     {
         const VkViewport viewport{0.0f,
                                   0.0f,

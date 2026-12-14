@@ -46,22 +46,38 @@ struct GraphicsSettings
     // and the effects after the scene (Shader), or the course's
     // fixed-function lights (Classic).
     bool lighting = true;
+    // The details with levels (phase 3 of ADR 0032): Off to Ultra.
+    enum Level : int
+    {
+        LevelOff,
+        LevelLow,
+        LevelMedium,
+        LevelHigh,
+        LevelUltra
+    };
+    static constexpr int kLevels = 5;
     // the sun's shadow maps, how fine (RenderPlan::shadows: their sizes);
     // Classic: the flat island's planar shadows, on whatever the level
     enum Shadows : int
     {
-        ShadowsOff,
-        ShadowsLow,
-        ShadowsMedium,
-        ShadowsHigh,
-        ShadowsUltra
+        ShadowsOff = LevelOff,
+        ShadowsLow = LevelLow,
+        ShadowsMedium = LevelMedium,
+        ShadowsHigh = LevelHigh,
+        ShadowsUltra = LevelUltra
     };
-    static constexpr int kShadowLevels = 5;
+    static constexpr int kShadowLevels = kLevels;
     int shadows = ShadowsHigh;
     bool shadowsOn() const
     {
         return shadows != ShadowsOff;
     }
+    // what the sea mirrors, how finely (RenderPlan::waterReflections: the
+    // mirrored picture's size, the traced reflections); a Level
+    int waterReflections = LevelHigh;
+    // under the water: Fancy with the light shafts, Fast without
+    // (RenderPlan::underwater)
+    bool underwaterFancy = true;
     bool bloom = true;   // bright light glows
     bool godRays = true; // the sun shines through gaps in rays
     bool ssao = true;    // screen space ambient occlusion
@@ -100,6 +116,9 @@ struct GraphicsSettings
     // reads as High, as the switch was before the levels)
     static const char *shadowName(int level);
     static bool shadowsFromName(const std::string &name, int &level);
+    // the same for any Level ("on" is not one)
+    static const char *levelName(int level);
+    static bool levelFromName(const std::string &name, int &level);
 
     // The details as data/options.txt lines ("graphics:high", "shadows:on",
     // ...), and one of them read back: false when the line is not one of
@@ -116,8 +135,8 @@ struct GraphicsSettings
     static const char *godRaysLine();
 
     // F3's line: "Graphics: High (shader, high shadows, bloom, god rays,
-    // SSAO, screen reflections)", what the details are after the preset's
-    // name.
+    // SSAO, screen reflections, high water reflections)", what the details
+    // are after the preset's name.
     std::string summary() const;
 
     bool operator==(const GraphicsSettings &other) const;
