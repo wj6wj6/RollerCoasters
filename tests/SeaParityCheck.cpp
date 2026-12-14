@@ -79,6 +79,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -682,16 +683,30 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
     }
     bool ok = false;
     {
-        VulkanRenderer renderer;
-        VulkanSun sun;
-        VulkanTerrain terrain;
-        VulkanTerrain seaFloor;          // step 8c: the same class, the sea's pictures and chunks
+        // The pieces on the heap: on the stack they passed /analyze's 16 KB
+        // (C6262) as VulkanSea grew. Made and dropped in the same order.
+        struct Pieces
+        {
+            VulkanRenderer renderer;
+            VulkanSun sun;
+            VulkanTerrain terrain;
+            VulkanTerrain seaFloor; // step 8c: the same class, the sea's pictures and chunks
+            VulkanSeaLife life;
+            VulkanRide ride;
+            VulkanSea sea;
+            TrackMesh mesh;
+        };
+        const std::unique_ptr<Pieces> pieces = std::make_unique<Pieces>();
+        VulkanRenderer &renderer = pieces->renderer;
+        VulkanSun &sun = pieces->sun;
+        VulkanTerrain &terrain = pieces->terrain;
+        VulkanTerrain &seaFloor = pieces->seaFloor;
         terrain.setCullSolidBacks(true); // (as OpenGL's, step 10l; OceanWorld::draw() culls)
         seaFloor.setCullSolidBacks(true);
-        VulkanSeaLife life;
-        VulkanRide ride;
-        VulkanSea sea;
-        TrackMesh mesh;
+        VulkanSeaLife &life = pieces->life;
+        VulkanRide &ride = pieces->ride;
+        VulkanSea &sea = pieces->sea;
+        TrackMesh &mesh = pieces->mesh;
         mesh.update(track, kSpline);
         sea.setBubbleSources(OceanWorld::bubbleSources()); // as OpenGL's
         if (renderer.start(window, error) && sun.start(renderer, error) &&
@@ -838,9 +853,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             }
             // ADR 0032 phase 3b: Water Reflections Off, Low and Ultra,
             // Underwater Fast, as OpenGL's above (the mirrored picture made
-            // again at its new size in the first frame); then High and Fancy.
-            // (a lambda: its camera and frames on its own stack, which
-            // /analyze counts apart from this function's)
+            // again at its new size in the first frame); then High and Fancy
             auto drawDetail = [&](int d) {
                 bool drew = true;
                 const Shot &s = kShotList[kDetailList[d].shot];
