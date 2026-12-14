@@ -296,6 +296,10 @@ class TrainView final : public Viewport
     // Orientation aid for the observer camera: ground out to the horizon (its
     // crosshair is in layOutEditOverlay()).
     void drawFlyHorizon();
+    // ADR 0032, Lighting: Classic with Water (ClassicFrame::seaWanted): the
+    // sea floor in the fixed lights, and later the sea's plane over it
+    void drawClassicSeaFloor();
+    void drawClassicSea();
 
     // While the island and the sea floor are built (at start, and when
     // Scenery is switched): false, after drawing a loading screen with how
@@ -310,6 +314,7 @@ class TrainView final : public Viewport
     bool vulkanTrackChanged();
     std::vector<float> m_vulkanTrackKey;
     uint64_t m_vulkanWorld = 0; // VulkanGame::worldGeneration() the track was given to
+    int m_vulkanRailSamples = 0, m_vulkanUniformSamples = 0; // (trackSamplesLine)
     std::vector<TrainModel::Part> m_vulkanTrain;
     std::vector<TrainModel::Part> m_vulkanPoints; // the control points (step 10g)
     static void redrawSoon(void *view);
@@ -358,7 +363,10 @@ class TrainView final : public Viewport
     TrainWindow *tw;               // The parent of this display window
     CTrack *m_pTrack;              // The track of the entire scene
     TrackRenderer m_trackRenderer; // Draws the rails and sleepers
-    TouchpadGestures touchpad;     // Orbit and pinch zoom in one gesture
+    // F3's and --benchmark's "Rails:" line, from the renderer that built
+    // the rails (with Vulkan its world's TrackMesh, not m_trackRenderer)
+    std::string trackSamplesLine() const;
+    TouchpadGestures touchpad; // Orbit and pinch zoom in one gesture
 
     AdvancedLighting lighting; // shadow maps, per-pixel light, headlight
     PostEffects effects;       // sky, water, SSAO, bloom, god rays

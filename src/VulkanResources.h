@@ -125,9 +125,17 @@ struct PipelineSetup
         Off,
         Floor,
         Object,
-        Shadow
+        Shadow,
+        // ADR 0032: under the floor (the classic sea and its floor): the
+        // mark cleared where it shows, kept where the floor hides it
+        Under
     };
     Stencil stencil = Stencil::Off;
+    // Step 10l (ADR 0029): the triangles facing away from the eye left
+    // out (glEnable(GL_CULL_FACE)), the solid blocks'. Which way round is
+    // the front is set while recording (vkCmdSetFrontFace, as glFrontFace):
+    // a mirrored camera turns it over.
+    bool cullBacks = false;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,

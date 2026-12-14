@@ -783,8 +783,7 @@ void AdvancedLighting::invalidate()
     m_cloudTexture = 0;
     m_cloudArea[3] = 0.0f;
     m_farSize = kFarShadowMapSize;
-    m_stampNeeded = false;
-    m_stampHasTrain = false;
+    m_stamp = SunLight::TrainStamp();
     m_previousFbo = 0;
     m_headOn = false;
     m_plan = SunLight::Plan();
@@ -1046,7 +1045,7 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     m_plan.farUsed = false;
     m_plan.farNeedsUpdate = false;
     m_plan.farTrain = false;
-    m_stampNeeded = false;
+    m_stamp.needed = false;
     m_cloudArea[3] = 0.0f;
     if (!m_ok)
         return;
@@ -1054,17 +1053,8 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
                    stamping());
     // The stamp again when the coarse map under it is drawn again, or the
     // train moves in it, or comes out of it (its shadow wiped off).
-    m_trainKey = frame.trainKey;
-    if (stamping() && m_plan.farUsed)
-    {
-        m_stampWhole = m_plan.farNeedsUpdate;
-        m_stampNeeded =
-            m_plan.farNeedsUpdate ||
-            (m_plan.farTrain ? (!m_stampHasTrain || m_stampKey != m_trainKey) : m_stampHasTrain);
-        if (m_plan.farTrain)
-            sphereRect(m_plan.coarse.matrix, m_farSize, frame.trainCenter, frame.trainRadius,
-                       m_trainRect);
-    }
+    if (stamping())
+        m_stamp.update(m_plan, frame, m_farSize);
     if (m_bakeClouds && m_cloudProgram)
         bakeCloudShadows(frame);
 }
@@ -1117,28 +1107,6 @@ void AdvancedLighting::bakeCloudShadows(const LightingFrame &frame)
     m_cloudArea[3] = 1.0f;
 }
 
-// The texels of a size x size shadow map (matrix: Cascade::matrix) a sphere
-// can cast its shadow on, with a texel to spare round them: x0, y0, x1, y1.
-void AdvancedLighting::sphereRect(const float matrix[16], int size, const float centre[3],
-                                  float radius, int rect[4])
-{
-    // the light is orthographic: the sphere covers a disc, as wide across
-    // the map as the matrix scales a world unit
-    const float scale =
-        sqrtf(matrix[0] * matrix[0] + matrix[4] * matrix[4] + matrix[8] * matrix[8]);
-    const float extent = (radius * scale) * static_cast<float>(size) + 2.0f;
-    for (int axis = 0; axis < 2; ++axis)
-    {
-        const float c = (matrix[axis] * centre[0] + matrix[4 + axis] * centre[1] +
-                         matrix[8 + axis] * centre[2] + matrix[12 + axis]) *
-                        static_cast<float>(size);
-        const float low = floorf(c - extent);
-        const float high = ceilf(c + extent);
-        rect[axis] = static_cast<int>(fminf(fmaxf(low, 0.0f), static_cast<float>(size)));
-        rect[2 + axis] = static_cast<int>(fminf(fmaxf(high, 0.0f), static_cast<float>(size)));
-    }
-}
-
 void AdvancedLighting::setStampFarTrain(bool on)
 {
     if (on == m_stampTrain)
@@ -1146,7 +1114,7 @@ void AdvancedLighting::setStampFarTrain(bool on)
     // the coarse map is drawn into another texture now: draw it again
     m_stampTrain = on;
     m_farState.valid = false;
-    m_stampHasTrain = false;
+    m_stamp.hasTrain = false;
 }
 
 void AdvancedLighting::beginShadowPass(int cascade)
@@ -1175,18 +1143,18 @@ void AdvancedLighting::beginShadowPass(int cascade)
         glDepthMask(GL_TRUE);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, m_farBaseFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_farFbo);
-        if (m_stampWhole)
+        if (m_stamp.whole)
             glBlitFramebuffer(0, 0, m_farSize, m_farSize, 0, 0, m_farSize, m_farSize,
                               GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-        else if (m_stampHasTrain)
+        else if (m_stamp.hasTrain)
         {
-            const int *r = m_stampRect;
+            const int *r = m_stamp.rect;
             glCopyImageSubData(m_farBaseTexture, GL_TEXTURE_2D, 0, r[0], r[1], 0, m_farTexture,
                                GL_TEXTURE_2D, 0, r[0], r[1], 0, r[2] - r[0], r[3] - r[1], 1);
         }
         if (m_plan.farTrain)
         {
-            const int *r = m_trainRect;
+            const int *r = m_stamp.trainRect;
             glEnable(GL_SCISSOR_TEST);
             glScissor(r[0], r[1], r[2] - r[0], r[3] - r[1]);
         }
@@ -1227,12 +1195,7 @@ void AdvancedLighting::endShadowPass()
     glPopAttrib();
     if (m_cascade == 2)
     {
-        m_stampNeeded = false;
-        m_stampWhole = false;
-        m_stampHasTrain = m_plan.farTrain;
-        m_stampKey = m_trainKey;
-        for (int i = 0; i < 4; ++i)
-            m_stampRect[i] = m_trainRect[i];
+        m_stamp.drawn(m_plan.farTrain);
     }
     else if (m_cascade == 1)
     {

@@ -187,7 +187,7 @@ bool TrainView::landWaterInView() const
 //========================================================================
 bool TrainView::advancedLightingOn()
 {
-    return tw->settings.lighting && lighting.init();
+    return tw->settings.graphics.lighting && lighting.init();
 }
 
 //************************************************************************
@@ -201,8 +201,9 @@ void TrainView::drawAdvanced()
 
     EffectToggles toggles;
     toggles.water = tw->settings.water;
-    toggles.bloom = tw->settings.bloom;
-    toggles.ssao = tw->settings.ssao;
+    toggles.bloom = tw->settings.graphics.bloom;
+    toggles.godRays = tw->settings.graphics.godRays;
+    toggles.ssao = tw->settings.graphics.ssao;
 
     if (effects.bubbleSources.empty())
         effects.bubbleSources = OceanWorld::bubbleSources();
@@ -352,10 +353,10 @@ void TrainView::updateTrainSky(const std::vector<float> &cars, float elapsed)
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
-    frame.shadows = tw->settings.shadows;
-    frame.headlight = tw->settings.headlight;
-    frame.materials = tw->settings.materials ? &tw->materials : nullptr;
-    frame.materialReflections = tw->settings.materialReflections;
+    frame.shadows = tw->settings.graphics.shadows;
+    frame.headlight = tw->settings.graphics.headlight;
+    frame.materials = tw->settings.graphics.materials ? &tw->materials : nullptr;
+    frame.materialReflections = tw->settings.graphics.blockReflections;
     frame.orthographic = tw->settings.camera == CameraView::Top;
     frame.time = secondsSinceStart();
 
@@ -495,7 +496,8 @@ bool TrainView::worldReady()
     // The sea floor builds alongside the island, so it is there when Water
     // is turned on; it is waited for only when it is drawn.
     const bool oceanReady = m_ocean.prepare();
-    const bool needOcean = tw->settings.water && tw->settings.lighting;
+    // (ADR 0032: whatever the lighting, Classic draws the sea floor too)
+    const bool needOcean = tw->settings.water;
     // about two frames' worth of display lists at a time, so the bar moves
     const bool landReady = m_land.prepare(flat, 0.03f);
     if (landReady && (oceanReady || !needOcean))

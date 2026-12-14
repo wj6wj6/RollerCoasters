@@ -366,6 +366,8 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
     std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
     std::memcpy(m_frames[frame][pass.pass].mapped, &data, sizeof(data));
 
+    // (F3, step 10j: OpenGL draws the sea life in drawUnderwater, Ocean)
+    const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Ocean);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
     VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(pass.extent.width), static_cast<float>(pass.extent.height),
