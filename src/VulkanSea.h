@@ -270,7 +270,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // Video Settings > Water Reflections and Underwater (RenderPlan, ADR
     // 0032 phase 3): the mirrored picture drawn or not, its share of the
     // window (made again at the next prepare()), the traced reflections;
-    // the light shafts under the water or not.
+    // the light shafts' steps under the water.
     void setWaterDetail(const RenderPlan::WaterReflections &reflections,
                         const RenderPlan::Underwater &underwater)
     {
@@ -469,6 +469,8 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool makePipeline(Program &program, VulkanResources::PipelineSetup shape, VkFormat colour,
                       VkFormat depth, bool depthTest, std::string &error);
     bool makePictures(VkExtent2D extent, std::string &error);
+    bool makeMirror(VkExtent2D extent, std::string &error);
+    void dropPicture(Picture &picture);
     void dropPictures();
     void writeSets();             // every set's samplers: the pictures as they now are
     void writeWaveSet(int frame); // ... the waves' in this frame's sets for the sea

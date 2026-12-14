@@ -687,7 +687,8 @@ void main()
     vec3 lr = refractedLightDir(L);
     // (a constant loop bound, left early, for drivers that want one)
     const int kMaxSteps = 40;
-    int steps = clamp(uSteps, 1, kMaxSteps);
+    // (no clamp(): GLSL 1.20 has none for int, and AMD's compiler says so)
+    int steps = uSteps < 1 ? 1 : (uSteps > kMaxSteps ? kMaxSteps : uSteps);
     float maxDist = min(wdist, 145.0);
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));

@@ -1502,8 +1502,10 @@ void glMain()
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
         // (only the warm part: the moonlit sky would turn the sea to glow)
+        // (none with Water Reflections Off: nothing mirrored, and the
+        // mirrored picture neither drawn nor read)
         vec3 streak = vec3(0.0);
-        for (int k = 1; k <= 6; ++k) {
+        for (int k = 1; k <= 6 && uPlanarOn != 0; ++k) {
             float fk = float(k);
             vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
             vec3 rc = texture(uReflection, clamp(su, 0.002, 0.998)).rgb;

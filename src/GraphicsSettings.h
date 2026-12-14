@@ -75,8 +75,8 @@ struct GraphicsSettings
     // what the sea mirrors, how finely (RenderPlan::waterReflections: the
     // mirrored picture's size, the traced reflections); a Level
     int waterReflections = LevelHigh;
-    // under the water: Fancy with the light shafts, Fast without
-    // (RenderPlan::underwater)
+    // under the water: the light shafts marched finely (Fancy) or in fewer
+    // steps (Fast), RenderPlan::underwater
     bool underwaterFancy = true;
     bool bloom = true;   // bright light glows
     bool godRays = true; // the sun shines through gaps in rays

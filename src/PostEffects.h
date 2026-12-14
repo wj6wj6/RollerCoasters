@@ -170,7 +170,8 @@ class PostEffects
 
     void createTarget(Target &t, int width, int height, bool withDepth, bool depthRenderbuffer);
     void releaseTarget(Target &t);
-    // applyUnderwater()'s steps: the light shafts (Fancy), then the fog
+    // applyUnderwater()'s steps: the light shafts (their steps as
+    // Underwater says, RenderPlan::underwater), then the fog
     void drawShafts(const AdvancedLighting &lighting, const float invViewProj[16], float time);
     void fogUnderwater(const AdvancedLighting &lighting, const float invViewProj[16]);
     void releaseTargets();

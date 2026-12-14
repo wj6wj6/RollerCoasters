@@ -77,6 +77,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -1057,6 +1058,58 @@ void checkOptics()
     expect(true, "sun.frag has UnderwaterOptics.h's GLSL as it is");
 }
 
+// OpenGL's own GLSL 1.20 for each program, as PostEffects compiles it,
+// through glslangValidator when there is one: a strict compiler, as AMD's
+// is (an int clamp(), which 1.20 does not have, passed NVIDIA's and Mesa's
+// and stopped every effect on the 860M). Without glslangValidator: skipped.
+void checkOpenGlGlsl()
+{
+#ifdef _WIN32
+    const char *const quiet = " >nul 2>&1";
+#else
+    const char *const quiet = " >/dev/null 2>&1";
+#endif
+    if (std::system((std::string("glslangValidator --version") + quiet).c_str()) != 0)
+    {
+        std::printf("skipped: OpenGL's GLSL 1.20 checked (no glslangValidator)\n");
+        return;
+    }
+    std::error_code ignored;
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path(ignored) / "SeaParityCheck-glsl";
+    std::filesystem::create_directories(folder, ignored);
+    for (int i = 0; i <= static_cast<int>(SeaGlsl::Program::Materials); ++i)
+    {
+        const SeaGlsl::Port port = SeaGlsl::port(static_cast<SeaGlsl::Program>(i));
+        bool ok = true;
+        for (const char *stage : {"vert", "frag"})
+        {
+            const std::filesystem::path file =
+                folder / ("program" + std::to_string(i) + "." + stage);
+            std::string text =
+                std::strcmp(stage, "vert") == 0 ? port.openGlVertex : port.openGlFragment;
+            // (glslang asks for this extension for texture3DLod() in a
+            // vertex shader, which GLSL 1.20 has there without it: only for
+            // the check, after the #version line)
+            if (std::strcmp(stage, "vert") == 0)
+                text.insert(text.find('\n') + 1, "#extension GL_ARB_shader_texture_lod : enable\n");
+            std::ofstream(file, std::ios::binary) << text;
+            const std::string command = "glslangValidator \"" + file.string() + "\"";
+            if (std::system((command + quiet).c_str()) != 0)
+            {
+                ok = false;
+                std::printf("%s:\n", file.string().c_str());
+                std::fflush(stdout);
+                (void)std::system(command.c_str()); // its errors
+            }
+        }
+        expect(ok, ("OpenGL's GLSL 1.20 for program " + std::to_string(i) +
+                    " compiles with glslangValidator")
+                       .c_str());
+    }
+    std::filesystem::remove_all(folder, ignored);
+}
+
 // The numbers in kDetailWave and kDetailPhase (UnderwaterOptics.h) are the
 // twenty waves its rules give, worked out again here in float, as the
 // shaders worked them out before they were written down. No card needed.
@@ -1412,6 +1465,7 @@ int main(int argc, char **argv)
 
     checkShaders(writeShaders);
     checkOptics();
+    checkOpenGlGlsl();
     checkDetailWaves();
     checkLayout();
     checkSeaData();

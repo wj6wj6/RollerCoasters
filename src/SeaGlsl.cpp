@@ -1022,8 +1022,10 @@ const char *const kWaterFragmentTail = R"GLSL(
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
         // (only the warm part: the moonlit sky would turn the sea to glow)
+        // (none with Water Reflections Off: nothing mirrored, and the
+        // mirrored picture neither drawn nor read)
         vec3 streak = vec3(0.0);
-        for (int k = 1; k <= 6; ++k) {
+        for (int k = 1; k <= 6 && uPlanarOn != 0; ++k) {
             float fk = float(k);
             vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
             vec3 rc = texture2D(uReflection, clamp(su, 0.002, 0.998)).rgb;
@@ -1367,7 +1369,8 @@ void main()
     vec3 lr = refractedLightDir(L);
     // (a constant loop bound, left early, for drivers that want one)
     const int kMaxSteps = 40;
-    int steps = clamp(uSteps, 1, kMaxSteps);
+    // (no clamp(): GLSL 1.20 has none for int, and AMD's compiler says so)
+    int steps = uSteps < 1 ? 1 : (uSteps > kMaxSteps ? kMaxSteps : uSteps);
     float maxDist = min(wdist, 145.0);
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -2249,6 +2252,8 @@ Port port(Program program)
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
+    result.openGlVertex = "#version 120\n" + vertex;
+    result.openGlFragment = "#version 120\n" + fragment;
     std::vector<Declared> uniforms, varyings;
     if (!takeOut(vertex, "uniform", uniforms, result.error) ||
         !takeOut(fragment, "uniform", uniforms, result.error) ||

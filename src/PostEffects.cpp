@@ -647,9 +647,10 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_murkTmp, quarterWidth, quarterHeight, false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
     }
-    else if (m_mirrorDivisor != m_reflectionsPlan.divisor)
+    else if (m_reflectionsPlan.mirror && m_mirrorDivisor != m_reflectionsPlan.divisor)
     {
-        // Water Reflections at another level: the mirrored picture alone again
+        // Water Reflections at another level: the mirrored picture alone
+        // again (with Off it is not drawn and keeps its size)
         releaseTarget(m_reflection);
         m_mirrorDivisor = m_reflectionsPlan.divisor;
         createTarget(m_reflection, SeaPlan::reflectionSize(width, m_mirrorDivisor),
@@ -1515,14 +1516,9 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
 
-    // (Water Reflections Off: the mirrored picture only cleared, as the
-    // sea's night streaks still read it)
-    if (toggles.water && !underwater && !toggles.reflections.mirror)
-    {
-        effects.beginReflection();
-        effects.endReflection();
-    }
-    else if (toggles.water && !underwater)
+    // (Water Reflections Off: the mirrored picture neither drawn nor read,
+    // uPlanarOn)
+    if (toggles.water && !underwater && toggles.reflections.mirror)
     {
         PerfScope phase(PerfStage::Reflection);
         // Mirror the camera in the water plane: y -> 2h - y.
