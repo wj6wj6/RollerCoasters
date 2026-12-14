@@ -1286,7 +1286,8 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     glUniform1i(m_waterLoc.murk, kMurkUnit);
     glUniformMatrix4fv(m_waterLoc.lightMatrix, 1, GL_FALSE, lighting.lightMatrix());
     glUniform1i(m_waterLoc.shadowsOn, lighting.shadowMapValid() ? 1 : 0);
-    glUniform1f(m_waterLoc.shadowTexel, 1.0f / 2048.0f);
+    // (the fine map's texel at this Shadows level, as VulkanSea's plan.fine.texel)
+    glUniform1f(m_waterLoc.shadowTexel, 1.0f / static_cast<float>(lighting.fineShadowSize()));
     glUniformMatrix4fv(m_waterLoc.proj, 1, GL_FALSE, m_proj);
     glUniformMatrix4fv(m_waterLoc.invProj, 1, GL_FALSE, m_invProj);
     glUniformMatrix4fv(m_waterLoc.view, 1, GL_FALSE, m_view);
