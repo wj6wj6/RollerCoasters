@@ -54,7 +54,7 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 | `start -AppArgs ...`／`stop` | 以指定場景開啟視窗做手動檢查，之後關閉。 |
 | `clean` | 關閉 `start` 開的程式並刪除 `out/verify/`。 |
 
-程式本身的結束碼：0 通過、1 檢查失敗、2 命令列錯誤。場景參數見 `RollerCoasters.exe --help`。
+程式本身的結束碼：0 通過、1 檢查失敗、2 命令列錯誤。場景參數見 `RollerCoasters.exe --help`；`--fly <x>,<y>,<z>,<yaw>,<pitch>` 把 Fly 相機放在指定位置與朝向（同時選 Fly 相機，與其他 `--camera` 衝突），用來拍高空俯瞰海面這類其他相機到不了的視角。
 限制：截圖只能證明畫面不是空白、OpenGL 路徑正確，不能判斷景物是否擺對；這部分仍要看截圖或手動檢查。CI 的 Windows runner 沒有 GPU（只有 OpenGL 1.1），所以 `smoke` 目前不在 CI 執行，需要在有顯示卡的 Windows 電腦上跑。
 
 ## GUI 驗證

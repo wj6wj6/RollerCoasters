@@ -118,6 +118,11 @@ struct Options
     int materials = -1;
     float time = -1.0f;   // --time: hour of the day, 0..24; negative keeps it
     float trainU = -1.0f; // --u: where the train is; negative keeps it
+    // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put
+    // there, turned by yaw and pitch in degrees (FlyCam::setPose()), to see
+    // the world from a given place, high over the sea for one
+    bool flyPose = false;
+    float fly[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     int frames = 5; // frames drawn before the screenshot is taken; --benchmark: measured (300)
     int width = 0;  // --size: the window, 0 keeps it
     int height = 0;

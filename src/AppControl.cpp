@@ -107,6 +107,27 @@ bool readMenu(const char *text, Menu &value)
     return false;
 }
 
+// Five numbers apart by commas: x, y, z (within the Fly camera's bounds,
+// which it keeps to anyway), yaw (any) and pitch (-89 to 89 degrees).
+bool readFly(const char *text, float fly[5])
+{
+    const float lo[5] = {-100000.0f, -100000.0f, -100000.0f, -360.0f, -89.0f};
+    const float hi[5] = {100000.0f, 100000.0f, 100000.0f, 360.0f, 89.0f};
+    const char *at = text;
+    for (int i = 0; i < 5; ++i)
+    {
+        char *end = nullptr;
+        const double read = std::strtod(at, &end);
+        if (end == at || !(read >= lo[i] && read <= hi[i]))
+            return false;
+        fly[i] = static_cast<float>(read);
+        if (*end != (i < 4 ? ',' : '\0'))
+            return false;
+        at = end + 1;
+    }
+    return true;
+}
+
 bool readSize(const char *text, int &width, int &height)
 {
     char *end = nullptr;
@@ -184,6 +205,7 @@ const char *usage()
            "                      [--renderer opengl|vulkan]\n"
            "                      [--track <file>] [--pack <zip or folder>]\n"
            "                      [--camera world|train|chase|top|fly]\n"
+           "                      [--fly <x>,<y>,<z>,<yaw>,<pitch>]\n"
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
            "                      [--rain on|off] [--shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
@@ -240,10 +262,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track",   "--pack",    "--camera",   "--scenery",
-            "--light",      "--water",     "--rain",    "--shadows", "--adaptive", "--samples",
-            "--time",       "--u",         "--frames",  "--size",    "--menu",     "--waves",
-            "--renderer",   "--materials", "--graphics"};
+            "--screenshot", "--benchmark", "--track",    "--pack",    "--camera",   "--scenery",
+            "--light",      "--water",     "--rain",     "--shadows", "--adaptive", "--samples",
+            "--time",       "--u",         "--frames",   "--size",    "--menu",     "--waves",
+            "--renderer",   "--materials", "--graphics", "--fly"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -313,6 +335,11 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readNumber(value, 0.0f, 24.0f, options.time);
         else if (arg == "--u")
             ok = readNumber(value, 0.0f, 65535.0f, options.trainU);
+        else if (arg == "--fly")
+        {
+            ok = readFly(value, options.fly);
+            options.flyPose = ok;
+        }
         else if (arg == "--frames")
         {
             float frames = 0;
@@ -330,6 +357,15 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         if (arg != "--screenshot" && arg != "--benchmark")
             sceneOptions = true;
+    }
+    if (options.flyPose)
+    {
+        if (options.camera != Camera::Keep && options.camera != Camera::Fly)
+        {
+            error = "--fly places the Fly camera: not with another --camera";
+            return false;
+        }
+        options.camera = Camera::Fly;
     }
     if (options.mode == Mode::Benchmark && !framesGiven)
         options.frames = kBenchmarkFrames;

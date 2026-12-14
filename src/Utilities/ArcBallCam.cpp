@@ -306,7 +306,10 @@ void ArcBallCam::matrices(CameraMatrices &out) const
     // plane moves out with it to keep the depth buffer precise.
     const float distance = eyeZ > 1.0f ? eyeZ : 1.0f;
     const float nearPlane = distance * 0.005f > 0.1f ? distance * 0.005f : 0.1f;
-    perspective(fieldOfView, aspect, nearPlane, distance + 2000.0f, out.projection);
+    // (at least the 3000 every other camera has: the haze closes in fully
+    // before that (SkyHorizon.h's kHazeEnd), so the sea's end never shows)
+    const float farPlane = distance + 2000.0f > 3000.0f ? distance + 2000.0f : 3000.0f;
+    perspective(fieldOfView, aspect, nearPlane, farPlane, out.projection);
 
     // The view: first the ball's turn (round the point it orbits), then back
     // off to the eye: view = move(-eye) * turn.
