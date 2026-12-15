@@ -19,7 +19,10 @@
 // and a ninth shot with Water off (the pictures drawn for the bloom and the SSAO alone); a tenth
 // in Blend (the Gerstner waves with the height maps' chop; its grid asleep, nothing stirs it).
 // ADR 0032 phase 3a draws the first shot again at Shadows Low, the shadow maps made again
-// while running, in both: the same, the sea's sets written again only once.
+// while running, in both: the same, the sea's sets written again only once. Phase 3b draws the
+// first shot at Water Reflections Off, Low and Ultra and the shot under the water with
+// Underwater Fast: the same in both, the mirrored picture as the level says, Fast about as
+// bright as Fancy (fewer shaft steps, not none).
 // Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
 // OpenGL's GLSL today, that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
@@ -37,10 +40,12 @@
 #include "SeeThroughBlocks.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
+#include "GraphicsSettings.h"
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
+#include "RenderPlan.h"
 #include "PostEffects.h"
 #include "SeaGlsl.h"
 #include "SeaPlan.h"
@@ -72,7 +77,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -107,8 +114,23 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
                                 {9.0f, WaveModel::Blend, 0},
                                 {11.0f, WaveModel::Gerstner, 4}};
-const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
-const int kLowShot = 0;    // (ADR 0032 phase 3a: drawn again at Shadows Low)
+const int kTopShot = 10; // (step 10f: the Top camera, orthographic)
+const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
+// ADR 0032 phase 3b: shots drawn again at another Water Reflections level
+// or with Underwater Fast (the shot under the water)
+struct DetailShot
+{
+    const char *name;
+    int shot;
+    int reflections; // GraphicsSettings::Level
+    bool fancy;      // Underwater
+};
+const int kDetails = 4;
+const DetailShot kDetailList[kDetails] = {
+    {"Water Reflections Off", 0, GraphicsSettings::LevelOff, true},
+    {"Water Reflections Low", 0, GraphicsSettings::LevelLow, true},
+    {"Water Reflections Ultra", 0, GraphicsSettings::LevelUltra, true},
+    {"Underwater Fast", 5, GraphicsSettings::LevelHigh, false}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -272,6 +294,16 @@ int differing(const std::vector<unsigned char> &a, const std::vector<unsigned ch
     return count;
 }
 
+// The picture's mean brightness, 0..255 (red, green and blue averaged).
+double brightness(const std::vector<unsigned char> &rgba)
+{
+    double sum = 0.0;
+    size_t pixels = 0;
+    for (size_t i = 0; i + 3 < rgba.size(); i += 4, ++pixels)
+        sum += (rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3.0;
+    return pixels ? sum / static_cast<double>(pixels) : 0.0;
+}
+
 std::string readFile(const std::string &path)
 {
     std::ifstream file(path, std::ios::binary);
@@ -376,7 +408,8 @@ class Scene : public SceneCallbacks
 // OpenGL: TrainView's Lighting, Water, Bloom and SSAO on (Water off in the last shot).
 bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
                 std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &lowShot,
-                std::vector<float> &grid, std::string &renderer, std::string &error)
+                std::vector<unsigned char> (&details)[kDetails], std::vector<float> &grid,
+                std::string &renderer, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
@@ -506,6 +539,35 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             lowShot = readBack();
             lighting.setShadowSizes(2048, 4096);
         }
+        // ADR 0032 phase 3b: Water Reflections Off, Low and Ultra, Underwater
+        // Fast, two frames each (the mirrored picture made again in the
+        // first); then High and Fancy again
+        for (int d = 0; d < kDetails && ok; ++d)
+        {
+            const Shot &s = kShotList[kDetailList[d].shot];
+            const Camera cam = camera(s.camera);
+            effects.surface().setModel(s.waves);
+            toggles.water = s.water;
+            toggles.reflections = RenderPlan::waterReflections(kDetailList[d].reflections);
+            toggles.underwater = RenderPlan::underwater(kDetailList[d].fancy);
+            for (int f = 0; f < 2; ++f)
+            {
+                glViewport(0, 0, kWidth, kHeight);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+                glMatrixMode(GL_PROJECTION);
+                glLoadMatrixf(cam.projection);
+                glMatrixMode(GL_MODELVIEW);
+                glLoadMatrixf(cam.view);
+                glEnable(GL_DEPTH_TEST);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                frame.orthographic = cam.orthographic;
+                renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
+            }
+            details[d] = readBack();
+        }
+        toggles.reflections = RenderPlan::WaterReflections();
+        toggles.underwater = RenderPlan::Underwater();
         glError = glGetError();
         rails.releaseResources();
         ocean.unload();
@@ -572,6 +634,11 @@ struct VulkanRun
     bool lowRemade = false;
     int lowSizes[2] = {};
     int lowSetWrites = -1;
+    // ADR 0032 phase 3b, each detail shot: the mirrored picture's width,
+    // whether the scene was drawn into it, the passes under the water
+    int detailMirrorWidth[kDetails] = {};
+    bool detailMirrorDrawn[kDetails] = {};
+    int detailUnderwaterPasses[kDetails] = {};
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -607,7 +674,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 const std::vector<BlockMesh::PackedChunk> &seaChunks,
                 const std::vector<VulkanTerrain::Picture> &seaPictures,
                 std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &lowShot,
-                VulkanRun &run, std::string &error)
+                std::vector<unsigned char> (&details)[kDetails], VulkanRun &run, std::string &error)
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -620,16 +687,30 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
     }
     bool ok = false;
     {
-        VulkanRenderer renderer;
-        VulkanSun sun;
-        VulkanTerrain terrain;
-        VulkanTerrain seaFloor;          // step 8c: the same class, the sea's pictures and chunks
+        // The pieces on the heap: on the stack they passed /analyze's 16 KB
+        // (C6262) as VulkanSea grew. Made and dropped in the same order.
+        struct Pieces
+        {
+            VulkanRenderer renderer;
+            VulkanSun sun;
+            VulkanTerrain terrain;
+            VulkanTerrain seaFloor; // step 8c: the same class, the sea's pictures and chunks
+            VulkanSeaLife life;
+            VulkanRide ride;
+            VulkanSea sea;
+            TrackMesh mesh;
+        };
+        const std::unique_ptr<Pieces> pieces = std::make_unique<Pieces>();
+        VulkanRenderer &renderer = pieces->renderer;
+        VulkanSun &sun = pieces->sun;
+        VulkanTerrain &terrain = pieces->terrain;
+        VulkanTerrain &seaFloor = pieces->seaFloor;
         terrain.setCullSolidBacks(true); // (as OpenGL's, step 10l; OceanWorld::draw() culls)
         seaFloor.setCullSolidBacks(true);
-        VulkanSeaLife life;
-        VulkanRide ride;
-        VulkanSea sea;
-        TrackMesh mesh;
+        VulkanSeaLife &life = pieces->life;
+        VulkanRide &ride = pieces->ride;
+        VulkanSea &sea = pieces->sea;
+        TrackMesh &mesh = pieces->mesh;
         mesh.update(track, kSpline);
         sea.setBubbleSources(OceanWorld::bubbleSources()); // as OpenGL's
         if (renderer.start(window, error) && sun.start(renderer, error) &&
@@ -776,6 +857,50 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.lowSizes[1] = sun.farSize();
                 sun.setShadowSizes(2048, 4096);
             }
+            // ADR 0032 phase 3b: Water Reflections Off, Low and Ultra,
+            // Underwater Fast, as OpenGL's above (the mirrored picture made
+            // again at its new size in the first frame); then High and Fancy
+            auto drawDetail = [&](int d) {
+                bool drew = true;
+                const Shot &s = kShotList[kDetailList[d].shot];
+                const Camera cam = camera(s.camera);
+                sea.setOn(s.water);
+                sun.setCasters({&terrain, &ride, &seaFloor});
+                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
+                sea.setWaves(s.waves);
+                sea.setWaterDetail(RenderPlan::waterReflections(kDetailList[d].reflections),
+                                   RenderPlan::underwater(kDetailList[d].fancy));
+                terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+                seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
+                ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                for (int f = 0; f < 2 && drew; ++f)
+                {
+                    LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                    frame.orthographic = cam.orthographic;
+                    frame.waterLevel = level;
+                    frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
+                    frame.hdr = true;
+                    float invView[16];
+                    invert(cam.view, invView);
+                    frame.hasFocus = true;
+                    for (int k = 0; k < 3; ++k)
+                        frame.focus[k] = cam.eye[k] - invView[8 + k] * kShadowReach * 0.55f;
+                    sun.set(frame, cam.eye);
+                    sea.set(cam.projection, cam.view, level, frame.time);
+                    if (f == 0)
+                        drew = renderer.drawFrame(black, error, VulkanRenderer::Workload(),
+                                                  {&sun, &sea});
+                    else
+                        drew = capture(renderer, {&sun, &sea}, details[d], error);
+                }
+                run.detailMirrorWidth[d] = static_cast<int>(sea.reflectionExtent().width);
+                run.detailMirrorDrawn[d] = sea.reflectionDrawn();
+                run.detailUnderwaterPasses[d] = sea.underwaterPasses();
+                return drew;
+            };
+            for (int d = 0; d < kDetails && ok; ++d)
+                ok = drawDetail(d);
+            sea.setWaterDetail(RenderPlan::WaterReflections(), RenderPlan::Underwater());
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
             // bloom passes but the god rays, which have their own switch;
             // then God Rays off as well (the validation layer watches it)
@@ -950,6 +1075,58 @@ void checkOptics()
         }
     }
     expect(true, "sun.frag has UnderwaterOptics.h's GLSL as it is");
+}
+
+// OpenGL's own GLSL 1.20 for each program, as PostEffects compiles it,
+// through glslangValidator when there is one: a strict compiler, as AMD's
+// is (an int clamp(), which 1.20 does not have, passed NVIDIA's and Mesa's
+// and stopped every effect on the 860M). Without glslangValidator: skipped.
+void checkOpenGlGlsl()
+{
+#ifdef _WIN32
+    const char *const quiet = " >nul 2>&1";
+#else
+    const char *const quiet = " >/dev/null 2>&1";
+#endif
+    if (std::system((std::string("glslangValidator --version") + quiet).c_str()) != 0)
+    {
+        std::printf("skipped: OpenGL's GLSL 1.20 checked (no glslangValidator)\n");
+        return;
+    }
+    std::error_code ignored;
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path(ignored) / "SeaParityCheck-glsl";
+    std::filesystem::create_directories(folder, ignored);
+    for (int i = 0; i <= static_cast<int>(SeaGlsl::Program::Materials); ++i)
+    {
+        const SeaGlsl::Port port = SeaGlsl::port(static_cast<SeaGlsl::Program>(i));
+        bool ok = true;
+        for (const char *stage : {"vert", "frag"})
+        {
+            const std::filesystem::path file =
+                folder / ("program" + std::to_string(i) + "." + stage);
+            std::string text =
+                std::strcmp(stage, "vert") == 0 ? port.openGlVertex : port.openGlFragment;
+            // (glslang asks for this extension for texture3DLod() in a
+            // vertex shader, which GLSL 1.20 has there without it: only for
+            // the check, after the #version line)
+            if (std::strcmp(stage, "vert") == 0)
+                text.insert(text.find('\n') + 1, "#extension GL_ARB_shader_texture_lod : enable\n");
+            std::ofstream(file, std::ios::binary) << text;
+            const std::string command = "glslangValidator \"" + file.string() + "\"";
+            if (std::system((command + quiet).c_str()) != 0)
+            {
+                ok = false;
+                std::printf("%s:\n", file.string().c_str());
+                std::fflush(stdout);
+                (void)std::system(command.c_str()); // its errors
+            }
+        }
+        expect(ok, ("OpenGL's GLSL 1.20 for program " + std::to_string(i) +
+                    " compiles with glslangValidator")
+                       .c_str());
+    }
+    std::filesystem::remove_all(folder, ignored);
 }
 
 // The numbers in kDetailWave and kDetailPhase (UnderwaterOptics.h) are the
@@ -1307,6 +1484,7 @@ int main(int argc, char **argv)
 
     checkShaders(writeShaders);
     checkOptics();
+    checkOpenGlGlsl();
     checkDetailWaves();
     checkLayout();
     checkSeaData();
@@ -1341,16 +1519,19 @@ int main(int argc, char **argv)
             seaPictures.push_back({std::move(picture.pixels), picture.repeat});
     }
 
-    std::vector<unsigned char> opengl[kShots], vk[kShots], glLow, vkLow;
+    std::vector<unsigned char> opengl[kShots], vk[kShots], glLow, vkLow, glDetails[kDetails],
+        vkDetails[kDetails];
     std::vector<float> glGrid;
     std::string error;
     std::string glRenderer;
-    const bool glDrew = drawOpenGL(track, chunks, opengl, glLow, glGrid, glRenderer, error);
+    const bool glDrew =
+        drawOpenGL(track, chunks, opengl, glLow, glDetails, glGrid, glRenderer, error);
     if (!glDrew)
         std::printf("OpenGL: %s\n", error.c_str());
     VulkanRun run;
     error.clear();
-    const bool vkDrew = drawVulkan(track, chunks, seaChunks, seaPictures, vk, vkLow, run, error);
+    const bool vkDrew =
+        drawVulkan(track, chunks, seaChunks, seaPictures, vk, vkLow, vkDetails, run, error);
     if (!vkDrew)
         std::printf("Vulkan: %s\n", error.c_str());
     glfwTerminate();
@@ -1527,6 +1708,57 @@ int main(int argc, char **argv)
         expect(different * 100 <= total * percent,
                "Shadows Low: OpenGL and Vulkan drew the same sea and shadows");
         expect(fromHigh > 0, "Shadows Low: not High's picture");
+    }
+    // ADR 0032 phase 3b: Water Reflections and Underwater, the same in both
+    // and not High's / Fancy's picture
+    for (int d = 0; d < kDetails; ++d)
+    {
+        const DetailShot &detail = kDetailList[d];
+        const std::string n = "detail-" + std::to_string(d);
+        if (!save.empty() && !glDetails[d].empty())
+            savePpm(save + "-opengl-" + n + ".ppm", glDetails[d]);
+        if (!save.empty() && !vkDetails[d].empty())
+            savePpm(save + "-vulkan-" + n + ".ppm", vkDetails[d]);
+        if (vkDrew)
+        {
+            const RenderPlan::WaterReflections plan =
+                RenderPlan::waterReflections(detail.reflections);
+            const bool under = kShotList[detail.shot].camera == 2;
+            const int wanted = SeaPlan::reflectionSize(kWidth, plan.divisor);
+            std::printf("%s: the mirrored picture %d wide, %s; %d passes under the water\n",
+                        detail.name, run.detailMirrorWidth[d],
+                        run.detailMirrorDrawn[d] ? "drawn" : "not drawn",
+                        run.detailUnderwaterPasses[d]);
+            expect(run.detailMirrorWidth[d] == wanted &&
+                       run.detailMirrorDrawn[d] == (plan.mirror && !under),
+                   (std::string(detail.name) + ": the mirrored picture as its level says").c_str());
+            if (under)
+                expect(run.detailUnderwaterPasses[d] == 6,
+                       (std::string(detail.name) +
+                        ": the shafts (fewer steps) and the fog under the water")
+                           .c_str());
+        }
+        if (!glDrew || !vkDrew || glDetails[d].empty() || vkDetails[d].empty())
+            continue;
+        int most = 0;
+        const int different = differing(glDetails[d], vkDetails[d], 2, most);
+        const int fromDefault = differing(vk[detail.shot], vkDetails[d], 2, most);
+        std::printf("%s: OpenGL vs Vulkan: %d pixels differ by more than 2; %d differ from the "
+                    "shot at High and Fancy\n",
+                    detail.name, different, fromDefault);
+        expect(different * 100 <= total * percent,
+               (std::string(detail.name) + ": OpenGL and Vulkan drew the same").c_str());
+        expect(fromDefault > 0, (std::string(detail.name) + ": not High's picture").c_str());
+        if (kShotList[detail.shot].camera == 2)
+        {
+            // Fast keeps the water's glow: the shafts carry all the light
+            // scattered in it, and with none the view went dark
+            const double fast = brightness(vkDetails[d]);
+            const double fancy = brightness(vk[detail.shot]);
+            std::printf("%s: mean brightness %.1f, Fancy %.1f\n", detail.name, fast, fancy);
+            expect(fast > fancy * 0.85 && fast < fancy * 1.15,
+                   (std::string(detail.name) + ": about as bright as Fancy").c_str());
+        }
     }
     for (int shot = 0; shot < kShots; ++shot)
     {

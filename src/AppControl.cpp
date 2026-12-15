@@ -187,6 +187,8 @@ const char *usage()
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
            "                      [--rain on|off]\n"
            "                      [--shadows off|on|low|medium|high|ultra]\n"
+           "                      [--water-reflections off|low|medium|high|ultra]\n"
+           "                      [--underwater fast|fancy]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--materials off|sky|screen]\n"
@@ -240,11 +242,18 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                 return false;
             continue;
         }
-        static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track",   "--pack",    "--camera",   "--scenery",
-            "--light",      "--water",     "--rain",    "--shadows", "--adaptive", "--samples",
-            "--time",       "--u",         "--frames",  "--size",    "--menu",     "--waves",
-            "--renderer",   "--materials", "--graphics"};
+        static const char *const kValueOptions[] = {"--screenshot", "--benchmark",
+                                                    "--track",      "--pack",
+                                                    "--camera",     "--scenery",
+                                                    "--light",      "--water",
+                                                    "--rain",       "--shadows",
+                                                    "--adaptive",   "--samples",
+                                                    "--time",       "--u",
+                                                    "--frames",     "--size",
+                                                    "--menu",       "--waves",
+                                                    "--renderer",   "--materials",
+                                                    "--graphics",   "--water-reflections",
+                                                    "--underwater"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -287,6 +296,14 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readSwitch(value, options.rain);
         else if (arg == "--shadows")
             ok = GraphicsSettings::shadowsFromName(value, options.shadows);
+        else if (arg == "--water-reflections")
+            ok = GraphicsSettings::levelFromName(value, options.waterReflections);
+        else if (arg == "--underwater")
+        {
+            const std::string name = value;
+            ok = name == "fast" || name == "fancy";
+            options.underwater = name == "fancy" ? 1 : 0;
+        }
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")

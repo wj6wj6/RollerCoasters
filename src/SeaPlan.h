@@ -141,10 +141,14 @@ inline int quarterSize(int size)
     return (size + 3) / 4;
 }
 // The water's reflection, drawn a second time from under the surface: at a
-// quarter of the window a side (ADR 0030), as the waves blur it anyway.
-inline int reflectionSize(int size)
+// quarter of the window a side (ADR 0031), as the waves blur it anyway;
+// Video Settings > Water Reflections picks another share of it
+// (RenderPlan::waterReflections: 8 for Low, 2 for Ultra). At least 1.
+inline int reflectionSize(int size, int divisor = 4)
 {
-    return quarterSize(size);
+    divisor = divisor > 0 ? divisor : 4;
+    const int mirrored = (size + divisor - 1) / divisor;
+    return mirrored > 0 ? mirrored : 1;
 }
 // The bloom: the bright part blurred three times, each wider (in the half
 // size picture's texels), for a soft, wide halo round the sun, the water's

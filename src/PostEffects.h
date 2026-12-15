@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "AdvancedLighting.h"
+#include "RenderPlan.h"
 #include "WaterSurface.h"
 
 struct EffectToggles
@@ -49,6 +50,9 @@ struct EffectToggles
     bool bloom = true;
     bool godRays = true;
     bool ssao = true;
+    // Video Settings > Water Reflections and Underwater (ADR 0032 phase 3)
+    RenderPlan::WaterReflections reflections;
+    RenderPlan::Underwater underwater;
 };
 
 // What renderAdvancedFrame() needs to draw the scene.
@@ -112,6 +116,10 @@ class PostEffects
     std::vector<float> bubbleSources;
 
     // --- steps used by renderAdvancedFrame(), in order ---
+    // Water Reflections and Underwater (RenderPlan): before beginFrame(),
+    // which makes the mirrored picture again at another size
+    void setWaterDetail(const RenderPlan::WaterReflections &reflections,
+                        const RenderPlan::Underwater &underwater);
     void beginFrame(int width, int height);
     void beginReflection();
     void endReflection();
@@ -168,6 +176,10 @@ class PostEffects
 
     void createTarget(Target &t, int width, int height, bool withDepth, bool depthRenderbuffer);
     void releaseTarget(Target &t);
+    // applyUnderwater()'s steps: the light shafts (their steps as
+    // Underwater says, RenderPlan::underwater), then the fog
+    void drawShafts(const AdvancedLighting &lighting, const float invViewProj[16], float time);
+    void fogUnderwater(const AdvancedLighting &lighting, const float invViewProj[16]);
     void releaseTargets();
     void bindTarget(const Target &t);
     void fullscreenQuad();
@@ -196,14 +208,17 @@ class PostEffects
     bool m_materialsPending;       // written this frame, not yet traced
     void coverMaterials(bool on);  // the water draws into both
     Target m_copy;                 // copy of m_scene before the water (refraction)
-    Target m_reflection;           // mirrored view, half size
-    Target m_halfA;                // AO, then bloom
-    Target m_halfB;                // blur temporary
-    Target m_rays;                 // god rays, or the light shafts under water
-    Target m_murk;                 // m_copy blurred at a quarter size: light spread in the sea
-    Target m_murkTmp;              // its blur temporary
-    Target m_shaftNear;            // the shaft map round the camera, 4 depths each ...
-    Target m_shaftFar;             // ... see kShaftMapFragment
+    Target m_reflection;           // mirrored view, a share of the size (m_mirrorDivisor)
+    int m_mirrorDivisor = 4;       // ... the one it was made with
+    RenderPlan::WaterReflections m_reflectionsPlan;
+    RenderPlan::Underwater m_underwaterPlan;
+    Target m_halfA;     // AO, then bloom
+    Target m_halfB;     // blur temporary
+    Target m_rays;      // god rays, or the light shafts under water
+    Target m_murk;      // m_copy blurred at a quarter size: light spread in the sea
+    Target m_murkTmp;   // its blur temporary
+    Target m_shaftNear; // the shaft map round the camera, 4 depths each ...
+    Target m_shaftFar;  // ... see kShaftMapFragment
 
     unsigned int m_skyProgram;
     unsigned int m_waterProgram;
@@ -263,7 +278,8 @@ class PostEffects
         int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
         int horizon = -1, sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1;
         int overcast = -1, waterLevel = -1, night = -1, fogDensity = -1, under = -1;
-        int deepColor = -1, ssrOn = -1, rain = -1, island = -1, center = -1, waveReach = -1;
+        int deepColor = -1, ssrOn = -1, planarOn = -1, rain = -1, island = -1, center = -1,
+            waveReach = -1;
         int murk = -1;
     } m_waterLoc;
     struct ParticleLocs
@@ -280,7 +296,7 @@ class PostEffects
         int shaftNear = -1, shaftFar = -1, mapCenter = -1, mapSize = -1, depth = -1, shadowMap = -1;
         int lightMatrix = -1, shadowsOn = -1, farShadowMap = -1, farMatrix = -1, farOn = -1;
         int invViewProj = -1, camPos = -1, lightDir = -1, lightColor = -1, waterLevel = -1;
-        int time = -1, headOn = -1, headPos = -1, headDir = -1;
+        int time = -1, headOn = -1, headPos = -1, headDir = -1, steps = -1;
     } m_shaftsLoc;
     struct UnderwaterLocs
     {

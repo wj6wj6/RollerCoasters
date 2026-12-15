@@ -774,6 +774,10 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     set(settings.rain, options.rain);
     if (options.shadows >= 0)
         settings.graphics.shadows = options.shadows;
+    if (options.waterReflections >= 0)
+        settings.graphics.waterReflections = options.waterReflections;
+    if (options.underwater >= 0)
+        settings.graphics.underwaterFancy = options.underwater == 1;
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
     if (options.waves >= 0)
