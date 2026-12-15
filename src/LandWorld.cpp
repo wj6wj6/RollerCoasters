@@ -5546,6 +5546,9 @@ struct LandChunk
     BlockMesh::Mesh water; // see-through, drawn last (drawWater)
     BlockMesh::Mesh glass; // the same, kept apart so the water can be drawn as the sea is
     float lo[3], hi[3];
+    // the water's own box (hasWater): whether any is in view (waterInView)
+    bool hasWater = false;
+    float waterLo[3] = {}, waterHi[3] = {};
 };
 
 namespace
@@ -5555,6 +5558,8 @@ struct MeshedChunk
 {
     Batches solids, plants, water, glass;
     float lo[3], hi[3];
+    bool hasWater = false;
+    float waterLo[3] = {}, waterHi[3] = {};
 };
 } // namespace
 
@@ -5950,6 +5955,8 @@ void LandWorld::buildScene(Scene &s, bool flat)
             chunk.hi[0] = static_cast<float>(cx + kChunk) * kBlock;
             chunk.hi[1] = static_cast<float>(high + 1) * kBlock + 1.0f; // plants sway a little
             chunk.hi[2] = static_cast<float>(cz + kChunk) * kBlock;
+            chunk.hasWater = BlockMesh::bounds(chunk.water, BlockMesh::kWaterMotion, chunk.waterLo,
+                                               chunk.waterHi);
             std::lock_guard<std::mutex> hold(s.lock);
             s.meshed.push_back(std::move(chunk));
         }
@@ -6064,7 +6071,10 @@ bool LandWorld::prepare(bool flat, float seconds)
             {
                 chunk.lo[k] = ready[i].lo[k];
                 chunk.hi[k] = ready[i].hi[k];
+                chunk.waterLo[k] = ready[i].waterLo[k];
+                chunk.waterHi[k] = ready[i].waterHi[k];
             }
+            chunk.hasWater = ready[i].hasWater;
             chunk.solid = s.arena.compile(ready[i].solids, m_textures, landMaterials());
             chunk.plant = s.arena.compile(ready[i].plants, m_textures, landMaterials());
             chunk.water = s.arena.compile(ready[i].water, m_textures, landMaterials());
@@ -6272,9 +6282,21 @@ void LandWorld::drawWaterSurface(bool flat)
     const Frustum view = Frustum::current();
     m_visible.clear();
     for (const LandChunk &c : s.chunks)
-        if (view.sees(c.lo, c.hi))
+        if (c.hasWater && view.sees(c.waterLo, c.waterHi))
             m_visible.push_back(&c.water);
     s.arena.draw(m_visible, BlockMesh::drawWindow());
+}
+
+bool LandWorld::waterInView(bool flat) const
+{
+    if (!(flat ? m_flat : m_scenery) || !(flat ? m_flat : m_scenery)->built)
+        return false;
+    const Scene &s = flat ? *m_flat : *m_scenery;
+    const Frustum view = Frustum::current();
+    for (const LandChunk &c : s.chunks)
+        if (c.hasWater && view.sees(c.waterLo, c.waterHi))
+            return true;
+    return false;
 }
 
 // ---------------------------------------------------------------------
