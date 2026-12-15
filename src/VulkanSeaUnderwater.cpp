@@ -173,6 +173,7 @@ void VulkanSea::fillUnderwater(int frame)
         b.integer("uHeadOn", plan.headlightOn ? 1 : 0);
         b.floats("uHeadPos", plan.headPos, 3);
         b.floats("uHeadDir", plan.headDir, 3);
+        b.integer("uSteps", m_underwaterPlan.shaftSteps);
     }
     for (int copy = 0; copy < 2; ++copy) // across, then down
     {

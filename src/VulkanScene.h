@@ -24,6 +24,7 @@
 *************************************************************************/
 #pragma once
 
+#include "RenderPlan.h"
 #include "LandWorld.h"
 #include "Materials.h"
 #include "OceanWorld.h"
@@ -88,6 +89,9 @@ class VulkanScene
         // (Shadows Off: the lighting frame's shadows are off).
         int shadowFineSize = 2048;
         int shadowFarSize = 4096;
+        // Video Settings > Water Reflections and Underwater (RenderPlan)
+        RenderPlan::WaterReflections reflections;
+        RenderPlan::Underwater underwater;
         float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
         float wetness = 0.0f; // how wet the ground is, 0 to 1
         // The track and the train on it (trainU where the train is), shown

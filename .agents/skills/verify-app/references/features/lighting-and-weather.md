@@ -21,7 +21,7 @@
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
 - 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`、`world-waves-gerstner`、`world-waves-blend`），或 `--waves gerstner|heightmap|equation|blend`。`world-waves-blend` 在雨中，和 `world-waves-gerstner` 同一個位置，比較兩者：Blend 的長浪上有細碎的風浪與雨滴漣漪。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
 - 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。自動執行（`--screenshot`、`--benchmark`、`smoke`）一律用預設的材質數值，不讀本機的 `data/materials.txt`，所以截圖與量測不受手動拖過的滑桿影響。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
-- 個別效果：`--shadows off|low|medium|high|ultra`（`on` 是 High）、`--water on|off`；`Bloom`、`God Rays`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。`smoke -Only light-graphics-classic` 是 Classic 加海，`light-graphics-classic-dry` 同一個位置不開 Water（比較兩張：海與海床只在前者）；`light-graphics-low-dry` 是 Low 不開 Water，沒有任何後製也要有天空。
+- 個別效果：`--shadows off|low|medium|high|ultra`（`on` 是 High）、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--water on|off`；`Bloom`、`God Rays`、`SSAO`、`Headlight` 沒有 CLI 參數，要手動切換。`smoke -Only light-graphics-classic` 是 Classic 加海，`light-graphics-classic-dry` 同一個位置不開 Water（比較兩張：海與海床只在前者）；`light-graphics-low-dry` 是 Low 不開 Water，沒有任何後製也要有天空。
 
 ## 容易騙過檢查的假象
 
@@ -65,3 +65,4 @@
 - 水面與濕地反射細節：島上池塘、溪流是偏暗、不太看得進去的青綠色（只有最淺的岸邊看得到水底），倒影是柔和的灰青色而不是飽和的藍天，斜看映出飄動雲層、黃昏霞光與夜晚極光；樹冠下的水映出暗綠樹影；瀑布落水面帶有柔和流動白沫絲與落水池浪花；海面平面反射在畫面邊緣自然融進天空反射不拉扯，SSR 倒影平滑無水平斷層且不把明亮天空漏暈到暗樹幹邊緣；夜晚海面月亮倒映呈柔和的銀藍色波光（非橘色），夜晚燈籠、熔岩與極光在水面保有自然倒影；雨天水窪同步倒映天空、雲層、極光與柔和反光，樹幹與鐵軌邊緣沒有 SSAO 暗暈。
 - 光源：`Time` 調到正午時路燈只有燈籠本身微亮，周圍地面不偏橘；19 時後與夜晚，燈籠在地面與牆上灑出由暖金過渡到暖橘的柔和微閃暖光；岩山隧道裡白天也看得到燈籠壁龕的光；熔岩在夜晚照亮周圍；軌道旁樹林裡吊在樹冠下的燈籠，夜晚照亮周圍的樹葉與樹幹，棧橋的燈籠照亮自己那座的托梁與柱子上部。
 - `Blend`：靠近看長浪上有細碎、方向交錯的風浪，不會排成格子或條紋；`B` 丟石頭、下雨、列車入水時出現漣漪且不切換模式；停止擾動十幾秒後漣漪已經平靜，海面不跳動。F3 的 `Ocean`／海面成本和 `Gerstner` 相近（比 `Height Map`、`Wave Equation` 低）。
+- Water Reflections（ADR 0032 第 3b 期）：`smoke -Only light-water-reflections-off` 水面只映天空（沒有島、棧橋、列車的倒影），`light-water-reflections-ultra` 倒影比預設的 High 清楚（半解析度），兩張都不能黑掉或出現一塊塊破洞；Video Settings 裡 Water Reflections 循環 Off→Low→Medium→High→Ultra 時畫面即時跟著變、不閃黑、不當掉，Low 的倒影較糊、Medium 沒有近處畫面反射（SSR）。F3 的 Graphics 行寫出 `<level> water reflections`（Off 時不寫）。Video Settings 在 `--size 1180x720`（100% DPI）時 `Done` 完整在畫面內，Lighting 到 Fullscreen 的清單用滾輪捲動、右邊有捲軸；視窗夠高時全部列出、沒有捲軸。OpenGL 與 Vulkan 同一級看起來一樣。
