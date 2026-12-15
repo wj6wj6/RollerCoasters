@@ -664,10 +664,21 @@ void main()
         if (uRain > 0.0)
             g += rainSlope(vBase, uTime) * uRain;
         vec3 flatRipple = vec3(-g.x, 0.0, -g.y);
-        // on a fall the same ripples run down it
-        vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
-        vec2 s = rippleSlope(vec2(dot(P, across), P.y + uTime * 3.0), uTime) * 2.5;
-        vec3 fallRipple = across * s.x + vec3(0.0, s.y, 0.0);
+        // on a fall long, thin streaks running down it, as falling water
+        // in a block game: the pond's round ripples on an upright face
+        // (and strong) made big light and dark blotches that twisted the
+        // column like glass
+        // (only on the falls: the ponds' level tops skip its noise)
+        vec3 fallRipple = vec3(0.0);
+        if (fall > 0.001) {
+            // (across the fall: the block axis it runs along, the same over
+            // the whole face; turned with the normal, which turns over the
+            // bend at the top, the world position along it swept through many
+            // streaks a pixel and the bend was speckled white)
+            vec3 across = abs(faceN.x) > abs(faceN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+            vec2 s = rippleSlope(vec2(dot(P, across) * 2.4, P.y * 0.18 + uTime * 1.6), uTime * 0.4);
+            fallRipple = across * s.x * 1.1;
+        }
         N = normalize(faceN + mix(flatRipple, fallRipple, fall));
     } else {
         // the fine detail is a little weaker over the height maps, which
@@ -732,6 +743,8 @@ void main()
         vec3 L = normalize(uLightDir);
         float cosView = max(dot(V, nUnder), 0.0);
         float directSun = max(dot(-V, L), 0.0);
+)GLSL"
+                                   R"GLSL(
         // Let the sun shine smoothly through the window even at lower angles.
         float window = max(smoothstep(0.24, 0.56, cosView), pow(directSun, 14.0) * 0.85);
         vec2 ruv = clamp(suv + N.xz * 0.026, vec2(0.002), vec2(0.998));
@@ -788,7 +801,9 @@ void main()
     vec2 ruv = suv + distort;
     if (uIsland != 0) {
         float straight = max(0.0, dot(waterView - viewPos(suv, texture2D(uDepth, suv).r), upView));
-        ruv = suv + distort * mix(1.2, 2.6, smoothstep(0.3, 3.0, straight)) * (1.0 - fall);
+        // (on a fall its streaks waver what is behind it a little, as
+        // water does, not as glass)
+        ruv = suv + distort * mix(mix(1.2, 2.6, smoothstep(0.3, 3.0, straight)), 0.8, fall);
     }
     float sceneDepth = texture2D(uDepth, ruv).r;
     if (sceneDepth < gl_FragCoord.z) {
@@ -867,7 +882,12 @@ void main()
     // (still water dark and hard to see into, as the user asked: its bed
     // shows only in the shallowest edge, and a block or two down it is a
     // deep, dark teal)
-    float looksDeep = uIsland != 0 ? thickness * mix(1.6, 3.2, smoothstep(1.0, 4.0, thickness)) + mix(1.0, 3.0, fall)
+    // (a fall is a sheet about a block thick, whatever lies behind it: with
+    // the sky or a far hill behind, it was taken as tens of blocks of water
+    // and stood as a dark, solid pillar; now it lets what is behind it
+    // through, tinted, as falling water does)
+    float seenThrough = mix(thickness, min(thickness, 1.8), fall);
+    float looksDeep = uIsland != 0 ? seenThrough * mix(1.6, 3.2, smoothstep(1.0, 4.0, seenThrough)) + mix(1.0, 2.0, fall)
                                    : mix(thickness, max(0.0, smoothPath + coastNoise * 0.55), 0.72);
     // (the water on land a clear teal-green: the green of its bed shows
     // through it, the blue goes first after the red)
@@ -1102,22 +1122,9 @@ const char *const kWaterFragmentTail = R"GLSL(
                      smoothstep(0.36, 0.78, lace) * (0.52 + 0.46 * swash);
     float edge = max(shoreLip, shoreWeb) * edgeFoam;
 
-    // Waterfall rushing foam streaks and frothy plunge-pool splash on island water.
-    float cascadeFoam = 0.0;
-    if (uIsland != 0) {
-        if (fall > 0.08) {
-            vec3 across = normalize(vec3(-faceN.z, 0.0, faceN.x) + vec3(1e-4, 0.0, 0.0));
-            float uFall = dot(P, across);
-            float streak1 = noise(vec2(uFall * 2.2, P.y * 0.45 + uTime * 3.8));
-            float streak2 = noise(vec2(uFall * 4.8 + 5.1, P.y * 0.95 + uTime * 6.2));
-            cascadeFoam = fall * smoothstep(0.44, 0.85, streak1 * 0.65 + streak2 * 0.35) * 0.48;
-        }
-        if (vStirred > 0.02) {
-            float churn = foamLace(P.xz * 1.9 + vec2(uTime * 0.5, -uTime * 0.4), uTime);
-            cascadeFoam = max(cascadeFoam,
-                              smoothstep(0.04, 0.30, vStirred) * smoothstep(0.30, 0.74, churn) * 0.54);
-        }
-    }
+    // (no white on the water on land: the falls' threads of foam and the
+    // froth where they land looked painted on, so the user had them taken
+    // off; the water where a fall lands only ripples harder and faster)
 
     // Breaking coastal rollers: build smoothly from offshore swells into foamy
     // breakers and carry all the way into the shore impact swash without fading out.
@@ -1163,7 +1170,7 @@ const char *const kWaterFragmentTail = R"GLSL(
         float bits = smoothstep(0.3, 0.7, foamLace(P.xz * 2.3 + vec2(uTime * 0.4, -uTime * 0.3), uTime));
         contact = lap * bits * 0.32 * (1.0 - smoothstep(60.0, 140.0, dist));
     }
-    float foam = clamp(max(max(max(max(edge, surf), crest), contact), cascadeFoam), 0.0, 0.94);
+    float foam = clamp(max(max(max(edge, surf), crest), contact), 0.0, 0.94);
     // (kept under the bloom's threshold: white foam is not a light, and in
     // the midday sun it bled a glow over the sleepers above it)
     vec3 foamLight =
