@@ -98,12 +98,14 @@ add_library(RollerCoastersCore STATIC
     src/BlockMesh.h src/BlockMesh.cpp
     src/CallBacks.H src/CallBacks.cpp
     src/ChaseRig.h src/ChaseRig.cpp
+    src/ClassicFrame.h
     src/ControlPoint.H src/ControlPoint.cpp
     src/ControlPointShape.h src/ControlPointShape.cpp
     src/EditKeys.h src/EditKeys.cpp
     src/EditOverlay.h src/EditOverlay.cpp
     src/Folders.h src/Folders.cpp
     src/Frustum.h src/Frustum.cpp
+    src/GraphicsSettings.h src/GraphicsSettings.cpp
     src/GameMenu.h src/GameMenu.cpp
     src/Headlight.h
     src/KeyBinds.h src/KeyBinds.cpp
@@ -121,6 +123,7 @@ add_library(RollerCoastersCore STATIC
     src/PerfStats.h src/PerfStats.cpp
     src/PixelArt.h src/PixelArt.cpp
     src/PostEffects.h src/PostEffects.cpp
+    src/RenderPlan.h src/RenderPlan.cpp
     src/SeaGlsl.h src/SeaGlsl.cpp
     src/SeaPlan.h src/SeaPlan.cpp
     src/SavedOptions.h src/SavedOptions.cpp

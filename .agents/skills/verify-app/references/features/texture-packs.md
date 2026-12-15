@@ -5,6 +5,7 @@
 - 選單 `World` 的 `Texture Pack` 清單：`Built-in` 與 `texturepacks/` 中找到的材質包，清單右上方是目前材質包換了幾種貼圖；下方 `Open Pack Folder`。把材質包（zip 或資料夾）拖進遊戲視窗會複製進 `texturepacks/` 並列在清單裡，點它才套用；放在其他地方的材質包也可用 `--pack` 啟動時套用。
 - 支援兩種格式：方塊遊戲的資源包（Java 版）與本程式的 `textures/<名稱>.png`；zip 或資料夾都可以。
 - 套用後換掉島上、海底、枕木、鋼軌、風車帆布與熱氣球的貼圖，不重建島嶼。
+- Renderer 選 Vulkan 時一樣（Vulkan 搬遷步驟 10i，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：遊戲中換材質包時顯卡等舊的圖用完再換成新的，`--renderer vulkan --pack <zip 或資料夾>` 的截圖也是材質包的圖。
 
 ## 怎麼到達
 
@@ -38,4 +39,5 @@ Esc →`World`；材質包放在 exe 旁的 `texturepacks/` 或 `data/texturepac
 - 切換時不重建島（不會卡頓數秒）；清單右上方顯示換了幾種貼圖；選回 `Built-in` 恢復原狀。
 - 把一個不是材質包的 zip 放進資料夾再點它：遊戲內顯示 `Not a texture pack`，按 OK 回到 `World`，清單回到原本的選擇；壞掉的圖片不會跳出任何系統視窗。
 - 目前用的材質包在清單裡是選取的那一列；材質包多於兩個時滾輪可捲動清單，捲到底就停。
+- Renderer 選 Vulkan 再做一次上面的切換：島、海底、軌道、乘客與礦車都換掉，選回 `Built-in` 恢復原狀；和 OpenGL 同一個材質包的截圖構圖與顏色相同。
 - 記錄使用的材質包名稱（不提交材質包本身）。

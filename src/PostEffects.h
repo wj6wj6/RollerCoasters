@@ -46,7 +46,8 @@
 struct EffectToggles
 {
     bool water = true;
-    bool bloom = true; // bloom and god rays
+    bool bloom = true;
+    bool godRays = true;
     bool ssao = true;
 };
 
@@ -61,6 +62,11 @@ class SceneCallbacks
     virtual void drawGround() = 0;
     // Everything on the ground. shadowPass: draw without setting colours.
     virtual void drawObjects(bool shadowPass) = 0;
+    // The train alone, for the shadow pass that stamps it on the coarse map
+    // (AdvancedLighting::setStampFarTrain).
+    virtual void drawTrainShadow()
+    {
+    }
     // The sea floor and what lies on it; only called while the water is on.
     virtual void drawUnderwater(bool shadowPass)
     {
@@ -72,6 +78,12 @@ class SceneCallbacks
     // leaves that water out.
     virtual void drawSurfaceWater()
     {
+    }
+    // Would drawSurfaceWater() draw anything with the current matrices? When
+    // not, drawSurfaceWater skips the copy of the whole picture it needs.
+    virtual bool surfaceWaterInView()
+    {
+        return true;
     }
     bool waterLater = false;
     // While the mirrored picture for the water is drawn: the water's height.
@@ -104,7 +116,11 @@ class PostEffects
     void beginReflection();
     void endReflection();
     void beginScene();
-    void drawSky(const SkyState &sky, float time);
+    // behind: only where nothing is drawn yet (the depth still cleared), as
+    // the far plane, after the ground: the sky's shader then runs only
+    // where the sky shows. Only into the scene's colour, and the program
+    // in use stays bound.
+    void drawSky(const SkyState &sky, float time, bool behind = false);
     void setUnderwaterCamera(const float cameraPos[3], const SkyState &sky);
     void applySSAO();
     // Between these two, the scene's second colour target takes what the
@@ -135,7 +151,9 @@ class PostEffects
                           float rain, SceneCallbacks &scene);
     void drawRain(const SkyState &sky, float time, float rain);
     void applyUnderwater(const AdvancedLighting &lighting, float time);
-    void finish(const SkyState &sky, bool bloom, bool underwater);
+    // The bloom (bloom), the god rays (godRays) and the tone map into the
+    // output.
+    void finish(const SkyState &sky, bool bloom, bool godRays, bool underwater);
 
   private:
     struct Target

@@ -137,6 +137,18 @@ Mesh pack(const Batches &batches, const std::vector<unsigned int> &textures,
 // Bytes the vertices take.
 size_t bytes(const Mesh &mesh);
 
+// How far the water on land's vertex shader moves a vertex at most
+// (landWaterMotion, LandWaterMotion.h: it bobs up to 0.24 down and sways
+// 0.12 across), rounded up: the margin round the water's box below.
+const float kWaterMotion = 0.5f;
+
+// The box round the vertices, `margin` wider on every side (as far as a
+// vertex shader may move them, kWaterMotion for the water on land). False, and lo and hi untouched, when
+// there are none: the water's own box, so the frame can tell whether any
+// of it is in view (LandWorld::waterInView, VulkanTerrain::hasLandWater).
+bool bounds(const Batches &batches, float margin, float lo[3], float hi[3]);
+bool bounds(const std::vector<PackedVertex> &vertices, float margin, float lo[3], float hi[3]);
+
 // A chunk of a block world as packed meshes in memory, for a renderer
 // without OpenGL (VulkanTerrain): LandWorld::takePacked and, step 8c of the
 // move to Vulkan, OceanWorld::takePacked hand them over, a range's texture
@@ -158,6 +170,25 @@ struct PackedChunk
 int drawWindow();
 // The rule itself, for tests.
 int windowFor(const char *vendor);
+
+// Which faces Arena::draw() draws. A block world's faces are wound
+// counter-clockwise seen from the side they face (their normal), so where a
+// face's texture has no holes (PixelArt::uploadedSolid) its back can be
+// culled: from behind it is always inside or under something that hides it.
+// A texture with holes (leaves, flowers) keeps both sides, since through
+// its holes the backs of the faces behind show. ADR 0029.
+enum class Faces
+{
+    Both,
+    CullSolidBacks,
+};
+
+// Whether a face wound counter-clockwise in object space is wound
+// counter-clockwise on the screen under these matrices (column-major, as
+// OpenGL keeps them): yes for an ordinary camera; no when one of them mirrors
+// the picture, as the water's reflection (a mirrored modelview) and the Top
+// view (a projection whose near plane is behind its far one) do.
+bool counterClockwiseFront(const float modelview[16], const float projection[16]);
 
 class Arena
 {
@@ -196,8 +227,12 @@ class Arena
     // how many to take. Leaves the last texture bound and the current values
     // as the last non-empty mesh's last vertex. With no shader bound, the
     // blocks shader (Lights, fixedLights()) lights them in place of the
-    // fixed pipeline, and is unbound after.
-    void draw(const std::vector<const Mesh *> &meshes, int window = 0) const;
+    // fixed pipeline, and is unbound after. With Faces::CullSolidBacks the
+    // backs of the faces with a solid texture are culled (the front face
+    // picked by counterClockwiseFront() from the current matrices); the
+    // culling state is as it was after.
+    void draw(const std::vector<const Mesh *> &meshes, int window = 0,
+              Faces faces = Faces::Both) const;
     // The see-through faces (water, glass) drawn by draw() twice: first
     // only their depth, then their colour where it is the nearest
     // (GL_LEQUAL, the depth not written again), laid over the picture by

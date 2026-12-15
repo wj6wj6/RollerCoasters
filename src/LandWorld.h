@@ -41,6 +41,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "BlockMesh.h"
@@ -108,6 +109,10 @@ class LandWorld
     // The same water's faces only (no textures, colour or blending), for a
     // caller that draws them with its own shader: the sea's (PostEffects).
     void drawWaterSurface(bool flat);
+    // Would drawWaterSurface() draw anything for the current OpenGL
+    // matrices: is some pond, stream or fall's box in view? The post
+    // effects copy the whole picture for that water only when it is.
+    bool waterInView(bool flat) const;
     // The see-through glass only, as drawWater() draws it, for when the
     // water is drawn with drawWaterSurface().
     void drawGlass(bool flat);
@@ -157,6 +162,11 @@ class LandWorld
         bool crisp = false;
     };
     MovingPicture movingPicture(int texture) const;
+    // Step 10i: an island texture's picture (LandTextures number), as
+    // draw() uploads it: the texture pack's where it has one
+    // (setTexturePack), else the built-in one. Vulkan's island and
+    // trestles are given the same.
+    PixelArt::Image pictureOf(int texture) const;
 
     // How many chunks of the island the last draw() drew (the others were
     // out of view).
@@ -187,6 +197,12 @@ class LandWorld
     // each point): within 6 units sideways, from 6 below to 10 above, so
     // beside, under or over the track. The demo ride gives 0.
     static int waterNearRide(const std::vector<float> &path);
+
+    // For tests: the scenery's landmarks as they were built, one name each
+    // ("house" for each of the village's houses; "camp", "church",
+    // "windmill", ...). A landmark left out for want of room (a building
+    // moved onto the ground another needed) is missing from it.
+    static std::vector<std::string> landmarks();
 
   private:
     struct Trestle
@@ -220,8 +236,6 @@ class LandWorld
     std::unique_ptr<Scene> m_flat;
     // drawWater() and drawGlass(): the glass, and the water as well
     void drawSeeThrough(bool flat, bool withWater);
-    // the pack's picture for a texture, or the built-in one
-    PixelArt::Image pictureOf(int texture) const;
 
     std::vector<unsigned int> m_textures;
     std::shared_ptr<const TexturePack::Pack> m_pack;

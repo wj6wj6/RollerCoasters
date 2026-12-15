@@ -142,7 +142,6 @@ void grandTourCB(TrainWindow *tw)
         tw->m_Track.points.push_back(ControlPoint(Pnt3f(xyz[i], xyz[i + 1], xyz[i + 2])));
     tw->m_Track.trainU = static_cast<float>(OceanWorld::landStart()) - 1.3f;
     tw->trainView->selectedCube = -1;
-    tw->settings.lighting = true;
     tw->settings.water = true;
     tw->settings.scenery = true;
     tw->settings.edit = false;

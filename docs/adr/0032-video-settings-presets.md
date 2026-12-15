@@ -1,0 +1,54 @@
+# ADR 0032：Video Settings：畫質預設檔與細項
+
+日期：2026-12-13
+狀態：採用（第 1、2 期，第 3 期進行中）
+
+## 背景
+
+原本的 `Lighting` 畫面只有幾個開關，其中 `Light+` 不是「光影」開關，而是在兩條完全不同的繪製路徑之間切換：開著走 shader 路徑（`renderAdvancedFrame()`、Vulkan 的 `VulkanSun`／`VulkanSea`），關掉走課程原本的固定管線。海、海床、天空、雨、特殊材質、頭燈都只寫在 shader 路徑裡，所以關掉 `Light+` 連海都不見。畫面也沒有分級，想在內顯（AMD 860M）上跑快一點，只能一個個關掉效果；設定除了 Renderer 以外每次開啟都回到預設。
+
+## 決策
+
+照方塊遊戲的 Video Settings 改成「一個預設檔 + 細項」，分四期做（規劃見 2026-12-09 的「畫質選項拆分規劃」）。
+
+第 1 期（本次）只動設定層，渲染器照舊讀同樣的開關：
+
+- 新增 `GraphicsSettings`（`src/GraphicsSettings.*`），取代 `SceneSettings` 裡的 Lighting 區塊，成為 `SceneSettings::graphics`。最上面的 `Graphics` 循環 `Classic`／`Low`／`Medium`／`High`，`apply()` 一次設好細項；改了任何細項，`match()` 認不出是哪個預設檔時顯示 `Custom`（改回去就恢復）。`High` 等於加入預設檔前的畫面，所以既有的截圖與 parity 檢查不變。
+- 預設檔只決定畫得多精細，不決定世界裡有什麼：`Water`、`Rain`、`Scenery`、`Waves` 留在 `World`，`Time` 也搬到 `World`。`Headlight` 與 `Materials` 是 Bells & Whistles，任何預設檔都不改。
+- `Lighting` 細項是 `Shader` 或 `Classic`（原本的 `Light+`）；`Classic` 用不到的細項變灰並在說明寫「Needs Lighting: Shader」。滑鼠移到按鈕上時，按鈕下方兩行說明它做什麼，像方塊遊戲的提示。
+- 全部寫進 `data/options.txt`（和 renderer 同一個檔，`graphics:`、`lighting:`、`shadows:` … 一行一個），改了就存。第一次開啟（檔案裡還沒有 Video Settings）時，`main.cpp` 用 `VulkanProbe::probe()` 看 Vulkan 會選的卡：是內顯就用 `Medium`，否則 `High`，並寫入。自動檢查（`--screenshot`、`--benchmark`）不讀存的設定，從 `High` 開始，`--graphics` 選預設檔，`--light`、`--shadows`、`--materials` 再改細項。
+- F3 的第二行改成 `Graphics: High (shader, shadows, bloom, SSAO, screen reflections)`；海與雨移到 `World:` 那一行。
+- 選單：`Options`／Esc 的 `Lighting...` 改成 `Video Settings...`；`--menu video`（舊的 `--menu lighting` 照樣可用）。
+
+| 細項 | Classic | Low | Medium | High |
+| --- | --- | --- | --- | --- |
+| Lighting | Classic | Shader | Shader | Shader |
+| Shadows | On（平坦島的平面陰影） | Off | On | On |
+| Bloom | Off | Off | On | On |
+| God Rays（第 2 期） | Off | Off | Off | On |
+| SSAO | Off | Off | Off | On |
+| Block Reflections | Off | Off | Sky | Screen |
+
+第 2 期拆耦合，海是世界的東西、不是畫質的東西：
+
+- `Classic` 也畫海：`World > Water` 開著時，固定管線先畫海床（`OceanWorld::draw`，不畫魚，因為 Vulkan 的魚要太陽的資料），畫完島與軌道後蓋一層半透明的平面海（`ClassicFrame::kSeaColour`，在水位、不寫深度，伸到地平線的三倍遠，蓋過海床 3500 外的遠沙，不會在海與天之間露出一條米色帶）。固定管線畫海床時和島一樣用 alpha test 切掉水草與珊瑚的透明處（`OceanWorld::draw()` 沒有 shader 時）。海床與平面海都在平坦島地面（y = 0）之下：被島擋住的地方 stencil 保持地面的標記，平面陰影照畫，看得到海的地方才清掉（OpenGL `setupUnder()`，Vulkan `Stencil::Under`）。規則在 `ClassicFrame::seaWanted()`，OpenGL（`TrainView::drawClassicSea*`）與 Vulkan（`VulkanRide::classicSea()`、`VulkanScene` 的海床）照同一個規則畫；`ClassicParityCheck` 第 4 張比兩邊的平面海。海床載入只看 `Water`，不再要 Lighting。
+- shader 路徑一律畫天空並做色調映射（`PostEffects::init()` 成功就走後製），不再要 Water、Bloom、SSAO 其中之一開著；以前三個都關時天空不見、畫面直接輸出 LDR。
+- `God Rays` 從 `Bloom` 分出來，有自己的細項（`godRays:` 一行）：Bloom 只管泛光，God Rays 只管太陽光束，合成時兩個分開加（`SeaGlsl` 的 composite、`VulkanSeaPost`）。只有 `High` 開 God Rays，`Medium` 的 Bloom 不再附帶光束。#147 存的設定檔沒有 `godRays:` 這一行：有預設檔名就照預設檔，`graphics:custom` 則跟著它的 `bloom:`（那時 Bloom 也畫光束）。色調映射只在光束有顏色時才讀光束圖。
+- `Classic` 的雨絲與頭燈還沒做，仍顯示「Needs Lighting: Shader」，留到第 3 期。
+
+第 3 期分級，一項一個 PR。各級畫多少由共用的 `RenderPlan`（`src/RenderPlan.*`，像 `SeaPlan`）算一次，OpenGL 與 Vulkan 只照著做出那個大小的圖：
+
+- 3a 陰影：`Shadows` 從開關變成 `Off`／`Low`／`Medium`／`High`／`Ultra`（`GraphicsSettings::Shadows`，`shadows:` 一行寫 `off`…`ultra`）。`RenderPlan::shadows()` 給兩張陰影圖的邊長：Low 只有鏡頭附近一張 1024（沒有遠處的粗圖，陰影過了細圖就淡出，和顯卡做不出粗圖時一樣）、Medium 2048＋2048、High 2048＋4096（加入分級前的大小，畫面不變）、Ultra 4096＋4096；不認得的級數照 High。`Medium` 預設檔的陰影改成 Medium，`Low` 仍是 Off。切換時 `AdvancedLighting::setShadowSizes()`、`VulkanSun::setShadowSizes()` 重做陰影圖（Vulkan 先等顯卡做完手上的幀，再把每個 descriptor set 指到新圖，海的 set 也跟著重寫一次；水面陰影的 PCF 也照細圖的 texel），新圖在下一次陰影 pass 前是空的；做不出來（記憶體不夠）就退回 High 的大小，且同樣的級數不再每幀重試。啟動時就照存的級數做圖（`VulkanScene::Setup`、`init()` 之前的 `setShadowSizes()`），不先做 High 再重做。`Classic` 的平面陰影沒有圖，所以只有開關：任何一級都算開，`Classic` 預設檔不因級數變成 Custom。舊的 `shadows:on` 保留預設檔那一行給的級數（Medium 存的檔讀回仍是 Medium），沒有預設檔時是 High；`--shadows on` 也是 High。
+- 3b 起：水面反射、SSAO、粒子、雲、水下的各級與 Render Scale，加上 `Ultra`（例如 [ADR 0031](0031-quarter-reflection-one-material-ray.md) 省掉的半解析度倒影與四條材質光線），`Classic` 的雨絲與頭燈。
+
+最後一期：
+
+- 第 4 期在 AMD 860M、GTX 1650、RTX 上用 `--benchmark` 校正每一級的數字。
+
+## 取捨
+
+- 預設檔只有四級加 Custom，`Ultra` 等第 3 期真的有比 High 更精細的東西時再加；現在加只會和 High 一模一樣。
+- 選了預設檔再改細項會變成 `Custom`，就算剛好和另一個預設檔一樣也會顯示那個預設檔，而不是記住「使用者選過什麼」；設定檔裡的 `graphics:` 那一行只是方便看，讀回時顯示的預設檔以細項為準。
+- 內顯的判斷用 Vulkan 的卡別；沒有 Vulkan 的電腦第一次一律 `High`。
+- `Shadows Off` 只是不畫陰影 pass，陰影圖留著，不釋放顯示記憶體：切回來不用重做，也不用處理「沒有圖」時 shader 讀什麼。要省記憶體的是 `Low`（只有一張 1024）。
+- 陰影的級數只換圖的大小，不換細圖涵蓋的範圍與層數（`SunLight::plan()` 照大小算每個 texel 多大、偏移多少），所以低級數是同樣範圍內較模糊的影子，不是較近就消失的影子；要不要依級數縮放範圍留給第 4 期量過再說。

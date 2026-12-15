@@ -51,8 +51,12 @@ class VulkanGame
     // The world: the flat island or the scenery, started the first time
     // and again when the other island is asked for; let go of with
     // leaveWorld() (the title, Quit to Title). Null when it could not
-    // start: worldError() says why, and nothing of it is kept.
-    VulkanScene *enterWorld(bool flat);
+    // start: worldError() says why, and nothing of it is kept. Step 10i:
+    // a new world starts with `pack`'s pictures (nullptr: the built-in
+    // ones); VulkanScene::setTexturePack() changes them in a world that is
+    // already there.
+    VulkanScene *enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack = nullptr,
+                            int shadowFineSize = 2048, int shadowFarSize = 4096);
     void leaveWorld();
     bool inWorld() const
     {
@@ -102,10 +106,18 @@ class VulkanGame
     {
         return m_renderer.info();
     }
+    // Step 10j: F3's card times (VulkanRenderer::timeFrame, stageTimes).
+    VulkanRenderer &renderer()
+    {
+        return m_renderer;
+    }
 
   private:
     VulkanRenderer m_renderer;
     VulkanGui m_gui;
+    // the interface timed for F3 as Interface (step 10j)
+    VulkanRenderer::Mark m_guiBegin{PerfStage::Interface, true};
+    VulkanRenderer::Mark m_guiEnd{PerfStage::Interface, false};
     std::unique_ptr<VulkanScene> m_scene; // while a world is played
     bool m_flat = false;                  // ... which island it has
     uint64_t m_generation = 0;

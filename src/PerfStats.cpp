@@ -199,22 +199,77 @@ void PerfStats::gpuResults(uint64_t id, const std::vector<uint64_t> &nanoseconds
     Record *r = find(id);
     if (!r || r->frame.gpuDone || nanoseconds.size() != r->marks.size())
         return;
-    Frame &f = r->frame;
+    gpuTimes(id, gpuStageTimes(r->marks, nanoseconds));
+}
+
+std::array<double, PerfStats::kStages> PerfStats::gpuStageTimes(
+    const std::vector<Mark> &marks, const std::vector<uint64_t> &nanoseconds)
+{
+    std::array<double, kStages> ms{};
     std::array<uint64_t, kStages> began{};
-    for (size_t n = 0; n < r->marks.size(); ++n)
+    std::array<bool, kStages> open{};
+    for (size_t n = 0; n < marks.size() && n < nanoseconds.size(); ++n)
     {
-        const Mark &m = r->marks[n];
+        const Mark &m = marks[n];
+        if (m.stage < 0 || m.stage >= kStages)
+            continue;
         const size_t k = static_cast<size_t>(m.stage);
         if (m.begin)
+        {
             began[k] = nanoseconds[n];
-        else if (nanoseconds[n] >= began[k])
-            f.gpu[k] += static_cast<double>(nanoseconds[n] - began[k]) / 1.0e6;
+            open[k] = true;
+        }
+        else if (open[k])
+        {
+            if (nanoseconds[n] >= began[k])
+                ms[k] += static_cast<double>(nanoseconds[n] - began[k]) / 1.0e6;
+            open[k] = false;
+        }
     }
+    return ms;
+}
+
+void PerfStats::gpuTimes(uint64_t id, const std::array<double, kStages> &milliseconds)
+{
+    Record *r = find(id);
+    if (!r || r->frame.gpuDone)
+        return;
+    Frame &f = r->frame;
+    f.gpu = milliseconds;
     f.gpuWork = 0.0;
     for (int i = 0; i < kStages; ++i)
         if (onGpu(static_cast<PerfStage>(i)) && !isPart(static_cast<PerfStage>(i)))
             f.gpuWork += f.gpu[static_cast<size_t>(i)];
     f.gpuDone = true;
+}
+
+void PerfMarks::clear()
+{
+    m_marks.clear();
+    m_depth.fill(0);
+}
+
+bool PerfMarks::begin(PerfStage stage)
+{
+    const int i = static_cast<int>(stage);
+    if (i < 0 || i >= PerfStats::kStages || !PerfStats::onGpu(stage))
+        return false;
+    if (m_depth[static_cast<size_t>(i)]++ > 0)
+        return false;
+    m_marks.push_back({i, true});
+    return true;
+}
+
+bool PerfMarks::end(PerfStage stage)
+{
+    const int i = static_cast<int>(stage);
+    if (i < 0 || i >= PerfStats::kStages || !PerfStats::onGpu(stage))
+        return false;
+    int &depth = m_depth[static_cast<size_t>(i)];
+    if (depth == 0 || --depth > 0)
+        return false;
+    m_marks.push_back({i, false});
+    return true;
 }
 
 std::vector<const PerfStats::Frame *> PerfStats::frames() const
@@ -234,6 +289,9 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
 {
     Summary s;
     std::vector<double> costs;
+    std::vector<double> shown;
+    bool hasLast = false;
+    double lastStart = 0.0;
     for (const Frame *f : frames())
     {
         const double age = now - f->start;
@@ -242,6 +300,10 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
         if (age > seconds)
             continue;
         ++s.frames;
+        if (hasLast)
+            shown.push_back(std::max(0.0, (f->start - lastStart) * 1000.0));
+        hasLast = true;
+        lastStart = f->start;
         for (int i = 0; i < kStages; ++i)
             s.cpu[static_cast<size_t>(i)] += f->cpu[static_cast<size_t>(i)];
         s.avgCpu += f->cpuWork;
@@ -274,6 +336,17 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
     s.avgCost = sum / static_cast<double>(costs.size());
     const size_t p95 = (costs.size() * 95 + 99) / 100;
     s.p95Cost = costs[std::min(costs.size() - 1, p95 > 0 ? p95 - 1 : 0)];
+    if (!shown.empty())
+    {
+        double total = 0.0;
+        for (double t : shown)
+            total += t;
+        s.avgShown = total / static_cast<double>(shown.size());
+        std::sort(shown.begin(), shown.end());
+        const size_t half = shown.size() / 2;
+        s.medianShown =
+            (shown.size() % 2 != 0) ? shown[half] : (shown[half - 1] + shown[half]) / 2.0;
+    }
     return s;
 }
 
@@ -305,6 +378,23 @@ std::string PerfStats::report(const Summary &s, const std::vector<std::string> &
     std::snprintf(line, sizeof line, "processor %.2f ms, graphics card %.2f ms a frame\n", s.avgCpu,
                   s.avgGpu);
     out += line;
+    // what was really shown, waits included: when it is clearly slower
+    // than the cost, the screen or the driver held the frames back, and
+    // the wait is in Swap / wait. The average or the median: a limit that
+    // starts after a few seconds (Radeon Chill) holds most frames of a
+    // long run (the median) but only some of a short one (the average).
+    if (s.avgShown > 0.0)
+    {
+        std::snprintf(line, sizeof line,
+                      "shown: a frame every %.2f ms on average (%.0f fps), median %.2f ms (%.0f "
+                      "fps)%s\n",
+                      s.avgShown, 1000.0 / s.avgShown, s.medianShown,
+                      s.medianShown > 0.0 ? 1000.0 / s.medianShown : 0.0,
+                      (std::max(s.avgShown, s.medianShown) > s.avgCost * 1.25 + 0.5)
+                          ? ", held back by the screen or the driver (Swap / wait)"
+                          : "");
+        out += line;
+    }
     out += "\nstage                 cpu ms   gpu ms\n";
     for (int i = 0; i < kStages; ++i)
     {

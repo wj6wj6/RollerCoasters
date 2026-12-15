@@ -337,6 +337,50 @@ size_t bytes(const Mesh &mesh)
     return count * sizeof(PackedVertex);
 }
 
+namespace
+{
+template <typename V> void grow(const V &v, bool &any, float lo[3], float hi[3])
+{
+    for (int k = 0; k < 3; ++k)
+    {
+        lo[k] = any ? (std::min)(lo[k], v.pos[k]) : v.pos[k];
+        hi[k] = any ? (std::max)(hi[k], v.pos[k]) : v.pos[k];
+    }
+    any = true;
+}
+
+bool widen(bool any, float margin, float box[2][3], float lo[3], float hi[3])
+{
+    if (!any)
+        return false;
+    for (int k = 0; k < 3; ++k)
+    {
+        lo[k] = box[0][k] - margin;
+        hi[k] = box[1][k] + margin;
+    }
+    return true;
+}
+} // namespace
+
+bool bounds(const Batches &batches, float margin, float lo[3], float hi[3])
+{
+    bool any = false;
+    float box[2][3];
+    for (const std::vector<Vertex> &batch : batches)
+        for (const Vertex &v : batch)
+            grow(v, any, box[0], box[1]);
+    return widen(any, margin, box, lo, hi);
+}
+
+bool bounds(const std::vector<PackedVertex> &vertices, float margin, float lo[3], float hi[3])
+{
+    bool any = false;
+    float box[2][3];
+    for (const PackedVertex &v : vertices)
+        grow(v, any, box[0], box[1]);
+    return widen(any, margin, box, lo, hi);
+}
+
 int windowFor(const char *vendor)
 {
     return vendor && strstr(vendor, "NVIDIA") ? 0 : 1;
@@ -348,6 +392,40 @@ int drawWindow()
     if (window < 0)
         window = windowFor(reinterpret_cast<const char *>(glGetString(GL_VENDOR)));
     return window;
+}
+
+namespace
+{
+// The determinant of a 4 x 4 matrix (its layout does not change it).
+double determinant(const float m[16])
+{
+    double d = 0.0;
+    for (int c = 0; c < 4; ++c)
+    {
+        // the 3 x 3 minor without row 0 and column c
+        double minor[9];
+        int k = 0;
+        for (int col = 0; col < 4; ++col)
+            if (col != c)
+                for (int row = 1; row < 4; ++row)
+                    minor[k++] = m[col * 4 + row];
+        const double m3 = minor[0] * (minor[4] * minor[8] - minor[7] * minor[5]) -
+                          minor[3] * (minor[1] * minor[8] - minor[7] * minor[2]) +
+                          minor[6] * (minor[1] * minor[5] - minor[4] * minor[2]);
+        d += ((c & 1) ? -1.0 : 1.0) * m[c * 4] * m3;
+    }
+    return d;
+}
+} // namespace
+
+bool counterClockwiseFront(const float modelview[16], const float projection[16])
+{
+    // Where w > 0 the projection's divide keeps the turn of what the whole
+    // transform makes of a face, so the sign of its determinant decides.
+    // OpenGL's own projections (glFrustum, gluPerspective, glOrtho with
+    // near < far) have a negative one, and a camera's modelview (turns and
+    // moves) a positive one: together negative, the winding kept.
+    return determinant(modelview) * determinant(projection) < 0.0;
 }
 
 Arena::Arena(int pageVertices) : m_pageVertices(pageVertices > 0 ? pageVertices : 1)
@@ -506,12 +584,29 @@ std::vector<Arena::Call> Arena::plan(const std::vector<const Mesh *> &meshes, in
     return calls;
 }
 
-void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
+void Arena::draw(const std::vector<const Mesh *> &meshes, int window, Faces faces) const
 {
     const Mesh *last = gather(meshes, window);
     if (!last)
         return;
     const GLsizei stride = static_cast<GLsizei>(sizeof(PackedVertex));
+
+    // The backs of the solid faces culled (Faces): the front picked for the
+    // matrices of now, the state put back after.
+    const bool cullSolid = faces == Faces::CullSolidBacks;
+    const GLboolean wasCulling = cullSolid ? glIsEnabled(GL_CULL_FACE) : GL_FALSE;
+    GLint oldFront = GL_CCW, oldCullMode = GL_BACK;
+    if (cullSolid)
+    {
+        glGetIntegerv(GL_FRONT_FACE, &oldFront);
+        glGetIntegerv(GL_CULL_FACE_MODE, &oldCullMode);
+        float modelview[16], projection[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, modelview);
+        glGetFloatv(GL_PROJECTION_MATRIX, projection);
+        glFrontFace(counterClockwiseFront(modelview, projection) ? GL_CCW : GL_CW);
+        glCullFace(GL_BACK);
+    }
+    bool culling = wasCulling == GL_TRUE;
 
     // No shader bound (Lighting off): the blocks shader in place of the
     // fixed lights, given the lights OpenGL has now.
@@ -596,6 +691,14 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
                 material = itemMaterial;
                 glMultiTexCoord1f(GL_TEXTURE2, material);
             }
+            if (cullSolid && PixelArt::uploadedSolid(texture) != culling)
+            {
+                culling = !culling;
+                if (culling)
+                    glEnable(GL_CULL_FACE);
+                else
+                    glDisable(GL_CULL_FACE);
+            }
             if (m_first.size() == 1 || !GLAD_GL_VERSION_1_4)
                 for (size_t k = 0; k < m_first.size(); ++k)
                     glDrawArrays(GL_QUADS, m_first[k], m_count[k]);
@@ -614,6 +717,18 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window) const
         glUseProgram(0);
     if (pickProgram && boundProgram != g_cutoutProgram)
         glUseProgram(g_cutoutProgram);
+    if (cullSolid)
+    {
+        if (culling != (wasCulling == GL_TRUE))
+        {
+            if (wasCulling)
+                glEnable(GL_CULL_FACE);
+            else
+                glDisable(GL_CULL_FACE);
+        }
+        glFrontFace(static_cast<GLenum>(oldFront));
+        glCullFace(static_cast<GLenum>(oldCullMode));
+    }
 
     // Drawing from arrays leaves these undefined; a display list left the
     // last vertex's, and what is drawn next may rely on that.

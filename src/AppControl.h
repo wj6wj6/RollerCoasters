@@ -70,13 +70,13 @@ enum class Menu
     Ride,
     Camera,
     Track,
-    Lighting,
+    Video, // Video Settings ("video", or "lighting" as before it)
     World,
     Controls,
-    Materials // Lighting > Materials...
+    Materials // Video Settings > Materials...
 };
 
-// Which graphics API draws (--renderer, or Options > Lighting > Renderer).
+// Which graphics API draws (--renderer, or Options > Video Settings > Renderer).
 // OpenGL until Vulkan catches up (docs/adr/0022); Vulkan shows the preview.
 enum class Renderer
 {
@@ -102,10 +102,15 @@ struct Options
     std::string texturePack;    // --pack: a texture pack (.zip or folder)
     Camera camera = Camera::Keep;
     Switch scenery = Switch::Keep;
-    Switch light = Switch::Keep; // Light+
+    // --graphics: Video Settings' preset (GraphicsSettings::Preset, not
+    // Custom), set before the switches below; negative keeps it
+    int graphics = -1;
+    Switch light = Switch::Keep; // Video Settings > Lighting: shader (on) or classic (off)
     Switch water = Switch::Keep;
     Switch rain = Switch::Keep;
-    Switch shadows = Switch::Keep;
+    // --shadows: Video Settings > Shadows (GraphicsSettings::Shadows: off,
+    // low, medium, high, ultra; on is high), negative keeps it
+    int shadows = -1;
     Switch adaptive = Switch::Keep; // Track > Adaptive
     Switch samples = Switch::Keep;  // Track > Samples
     Menu menu = Menu::None;         // --menu: a game menu screen left open

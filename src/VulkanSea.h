@@ -141,9 +141,10 @@ class VulkanSea : public VulkanRenderer::Overlay
         virtual int recordScene(VkCommandBuffer commands, int frame, const ScenePass &pass) = 0;
         // Step 8e: water on land (ponds, streams, falls) to draw as the sea
         // is, after it. The sea copies the scene again only when a drawer
-        // has some.
-        virtual bool hasLandWater() const
+        // has some that `glClip` (OpenGL's, for Frustum) sees.
+        virtual bool hasLandWater(const float glClip[16]) const
         {
+            (void)glClip;
             return false;
         }
         // Inside the rendering into the scene's picture, the sea's land
@@ -194,9 +195,14 @@ class VulkanSea : public VulkanRenderer::Overlay
     // The shaders, the coast's distance field, the samplers, layouts and
     // pipelines; the pictures are made by the first frame, at its size.
     bool start(VulkanRenderer &renderer, VulkanSun &sun, std::string &error);
-    void setDrawers(const std::vector<Drawer *> &drawers)
+    // Step 10n (ADR 0030): the first `ground` of them (the island and the
+    // sea floor) drawn before the sky in the scene's picture, the sky then
+    // only where they left the far depth (renderAdvancedFrame's drawSky
+    // behind); 0: the sky first, as in the reflection.
+    void setDrawers(const std::vector<Drawer *> &drawers, size_t ground = 0)
     {
         m_drawers = drawers;
+        m_ground = ground < drawers.size() ? ground : drawers.size();
     }
     // World > Water: the sea, its reflection and what is under it.
     void setOn(bool on)
@@ -204,11 +210,12 @@ class VulkanSea : public VulkanRenderer::Overlay
         m_on = on;
     }
     // Draws the frame (into its HDR pictures, then the last pass): with
-    // Lighting on (the sun lights the pictures) and Water, Bloom or SSAO
-    // on, as OpenGL's renderAdvancedFrame (step 9b; before it, Water only).
+    // Lighting: Shader (the sun lights the pictures), whatever else is on,
+    // as OpenGL's renderAdvancedFrame (ADR 0032: the sky and the tone map
+    // no longer wait for Water, Bloom or SSAO).
     bool on() const
     {
-        return (m_on || m_bloomOn || m_ssaoOn) && started() && m_sun && m_sun->on();
+        return started() && m_sun && m_sun->on();
     }
     // ... and with the sea in it.
     bool water() const
@@ -234,7 +241,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_bubbleSources = sources;
     }
-    // Lighting > Bloom: the bloom and the god rays (step 9a).
+    // Video Settings > Bloom (step 9a), and God Rays (its own since ADR 0032).
     void setBloom(bool on)
     {
         m_bloomOn = on;
@@ -243,7 +250,15 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_bloomOn;
     }
-    // Lighting > SSAO: the ambient occlusion (step 9b).
+    void setGodRays(bool on)
+    {
+        m_godRaysOn = on;
+    }
+    bool godRays() const
+    {
+        return m_godRaysOn;
+    }
+    // Video Settings > SSAO: the ambient occlusion (step 9b).
     void setSsao(bool on)
     {
         m_ssaoOn = on;
@@ -277,14 +292,29 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         return m_sceneDraws;
     }
+    bool skyBehind() const // step 10n: the scene's sky drawn after the ground
+    {
+        return m_skyBehindDrawn;
+    }
     int seaQuads() const
     {
         return m_seaQuads;
+    }
+    // How many times every set's pictures were written: for a new window
+    // size, or the sun's maps made again (VulkanSun::setShadowSizes)
+    int setWrites() const
+    {
+        return m_setWrites;
     }
     // the drawers' draw calls for the water on land (0: none to draw)
     int landWaterDraws() const
     {
         return m_landWaterDraws;
+    }
+    // the picture was copied for that water: only when some was in view
+    bool landWaterCopied() const
+    {
+        return m_landWaterCopied;
     }
     // The camera is below the water (no reflection drawn; the specks, the
     // light shafts and the fog drawn instead: step 8d).
@@ -444,6 +474,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // The sky's pipeline shape (the materials' picture named too: the sky
     // writes 0 there, SeaGlsl::port()).
     static VulkanResources::PipelineSetup skyShape();
+    bool makeSkyBehind(std::string &error);
     // A full screen quad's pipeline: OpenGL's corners, these shaders.
     static VulkanResources::PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes,
                                                     const uint32_t *fragment, size_t fragmentBytes);
@@ -503,11 +534,18 @@ class VulkanSea : public VulkanRenderer::Overlay
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
     VulkanSun *m_sun = nullptr;
+    int m_sunMaps = 0;   // its mapsMade() when the sets were last written
+    int m_setWrites = 0; // (setWrites())
     std::vector<Drawer *> m_drawers;
+    size_t m_ground = 0; // step 10n: drawers before the sky (setDrawers)
     bool m_on = true;
 
     VkFormat m_depthFormat = VK_FORMAT_UNDEFINED;
     Program m_sky, m_water, m_tonemap;
+    // step 10n: the sky at the far end, after the ground: the depth tested
+    // (equal passes), not written; m_sky's layout and sets
+    VkPipeline m_skyBehind = VK_NULL_HANDLE;
+    bool m_skyBehindDrawn = false;
     VkSampler m_linear = VK_NULL_HANDLE;         // clamped, blended: OpenGL's GL_LINEAR
     VkSampler m_nearest = VK_NULL_HANDLE;        // clamped: the depth (GL_NEAREST)
     VulkanResources::Image m_coast;              // SeaPlan::coastField, RGBA16F
@@ -532,6 +570,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // (the god rays go into m_rays, as OpenGL's: under the water, where the
     // shafts use it, there are none)
     bool m_bloomOn = true;
+    bool m_godRaysOn = true;
     SeaPlan::GodRays m_rayPlan; // this frame's
     bool m_murkWanted = false;
     int m_bloomPasses = 0, m_murkPasses = 0;
@@ -583,6 +622,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     int m_sceneDraws = 0;
     int m_seaQuads = 0;
     int m_landWaterDraws = 0;
+    bool m_landWaterCopied = false;
     // the water on land: the sea's shaders, the blocks' vertices (step 8e)
     VkPipeline m_landWater = VK_NULL_HANDLE;
     int m_particlesDrawn = 0;

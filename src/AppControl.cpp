@@ -7,6 +7,7 @@
 
 #include "AppControl.h"
 
+#include "GraphicsSettings.h"
 #include "TexturePack.h"
 #include "Utilities/Utf8File.H"
 
@@ -93,10 +94,10 @@ bool readMenu(const char *text, Menu &value)
     {
         const char *name;
         Menu menu;
-    } kMenus[] = {{"pause", Menu::Pause},       {"ride", Menu::Ride},
-                  {"camera", Menu::Camera},     {"track", Menu::Track},
-                  {"lighting", Menu::Lighting}, {"world", Menu::World},
-                  {"controls", Menu::Controls}, {"materials", Menu::Materials}};
+    } kMenus[] = {
+        {"pause", Menu::Pause}, {"ride", Menu::Ride},         {"camera", Menu::Camera},
+        {"track", Menu::Track}, {"video", Menu::Video},       {"lighting", Menu::Video},
+        {"world", Menu::World}, {"controls", Menu::Controls}, {"materials", Menu::Materials}};
     for (const auto &m : kMenus)
         if (std::strcmp(text, m.name) == 0)
         {
@@ -184,11 +185,13 @@ const char *usage()
            "                      [--track <file>] [--pack <zip or folder>]\n"
            "                      [--camera world|train|chase|top|fly]\n"
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
-           "                      [--rain on|off] [--shadows on|off]\n"
+           "                      [--rain on|off]\n"
+           "                      [--shadows off|on|low|medium|high|ultra]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--materials off|sky|screen]\n"
-           "                      [--menu pause|ride|camera|track|lighting|world|controls\n"
+           "                      [--graphics classic|low|medium|high]\n"
+           "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
            "                      [--time <0-24>] [--u <train position>]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
@@ -238,10 +241,10 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             continue;
         }
         static const char *const kValueOptions[] = {
-            "--screenshot", "--benchmark", "--track", "--pack",     "--camera",
-            "--scenery",    "--light",     "--water", "--rain",     "--shadows",
-            "--adaptive",   "--samples",   "--time",  "--u",        "--frames",
-            "--size",       "--menu",      "--waves", "--renderer", "--materials"};
+            "--screenshot", "--benchmark", "--track",   "--pack",    "--camera",   "--scenery",
+            "--light",      "--water",     "--rain",    "--shadows", "--adaptive", "--samples",
+            "--time",       "--u",         "--frames",  "--size",    "--menu",     "--waves",
+            "--renderer",   "--materials", "--graphics"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -283,7 +286,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         else if (arg == "--rain")
             ok = readSwitch(value, options.rain);
         else if (arg == "--shadows")
-            ok = readSwitch(value, options.shadows);
+            ok = GraphicsSettings::shadowsFromName(value, options.shadows);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")
@@ -294,6 +297,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readWaves(value, options.waves);
         else if (arg == "--materials")
             ok = readMaterials(value, options.materials);
+        else if (arg == "--graphics")
+        {
+            GraphicsSettings::Preset preset = GraphicsSettings::Preset::High;
+            ok = GraphicsSettings::presetFromName(value, preset);
+            options.graphics = static_cast<int>(preset);
+        }
         else if (arg == "--renderer")
         {
             const std::string name = value;
