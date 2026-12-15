@@ -41,6 +41,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uUnder;
     vec3 uDeepColor;
     int uSsrOn;
+    int uPlanarOn;
     float uRain;
 };
 layout(set = 0, binding = 1) uniform sampler2D uCoastSdf;
@@ -1450,7 +1451,11 @@ void glMain()
     // streams on land, crisp full sky/cloud/aurora reflections under open sky
     // (or shaded canopy colour under trees) plus multi-ray soft SSR of banks.
     vec3 refl;
-    if (uIsland == 0) {
+    if (uIsland == 0 && uPlanarOn == 0) {
+        // (Water Reflections Off: nothing mirrored, the sky alone)
+        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
+                            uTime, uOvercast, 0);
+    } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
         // nearness to the edge, a frame of sky ran round the whole picture
@@ -1552,8 +1557,10 @@ void glMain()
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
         // (only the warm part: the moonlit sky would turn the sea to glow)
+        // (none with Water Reflections Off: nothing mirrored, and the
+        // mirrored picture neither drawn nor read)
         vec3 streak = vec3(0.0);
-        for (int k = 1; k <= 6; ++k) {
+        for (int k = 1; k <= 6 && uPlanarOn != 0; ++k) {
             float fk = float(k);
             vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
             vec3 rc = texture(uReflection, clamp(su, 0.002, 0.998)).rgb;
