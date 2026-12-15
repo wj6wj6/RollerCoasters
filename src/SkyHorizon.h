@@ -250,7 +250,8 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     float alpha = cover * horizonFade * mix(0.92, 0.99, overcast);
     return mix(col, cloudCol, alpha);
 }
-
+)GLSL" // (two pieces: MSVC refuses one string literal over 16380 bytes, C2026)
+                                    R"GLSL(
 // How far the night sky is out, from the sun's height: the moon's square
 // and glow come in as the sun's square sinks (when its light takes over);
 // the stars and the aurora only once the twilight has faded, about 18:30 to
