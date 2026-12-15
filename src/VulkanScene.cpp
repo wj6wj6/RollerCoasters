@@ -459,6 +459,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     m_seaPiece.setBloom(in.bloom);
     m_seaPiece.setGodRays(in.godRays);
     m_seaPiece.setSsao(in.ssao);
+    m_seaPiece.setWaterDetail(in.reflections, in.underwater);
     m_seaPiece.setWaves(in.waves);
     m_seaPiece.setSkyMapped(in.skyMapped);
     // the sea's pictures (with Water, Bloom or SSAO: step 9b), and the sea

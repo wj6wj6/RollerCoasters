@@ -571,16 +571,8 @@ bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
     const VkExtent2D quarter{
         static_cast<uint32_t>(SeaPlan::quarterSize(static_cast<int>(extent.width))),
         static_cast<uint32_t>(SeaPlan::quarterSize(static_cast<int>(extent.height)))};
-    // (the reflection: SeaPlan::reflectionSize, as OpenGL's)
-    const VkExtent2D mirror{
-        static_cast<uint32_t>(SeaPlan::reflectionSize(static_cast<int>(extent.width))),
-        static_cast<uint32_t>(SeaPlan::reflectionSize(static_cast<int>(extent.height)))};
-    m_reflection.extent = mirror;
     m_scene.extent = m_copy.extent = m_material.extent = extent;
-    if (!makeImage(*m_renderer, kHdrFormat, mirror.width, mirror.height, 1, drawn | read, c,
-                   m_reflection.colour, error) ||
-        !makeImage(*m_renderer, m_depthFormat, mirror.width, mirror.height, 1, depth, d,
-                   m_reflection.depth, error) ||
+    if (!makeMirror(extent, error) ||
         !makeImage(*m_renderer, kHdrFormat, extent.width, extent.height, 1, drawn | read | from, c,
                    m_scene.colour, error) ||
         // (read by the god rays, step 9a)
@@ -600,15 +592,39 @@ bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
     return true;
 }
 
+// The mirrored picture alone, its share of the window as Water Reflections
+// says (SeaPlan::reflectionSize, as OpenGL's): made again by itself when
+// only the level changes.
+bool VulkanSea::makeMirror(VkExtent2D extent, std::string &error)
+{
+    m_mirrorDivisor = m_reflectionsPlan.divisor;
+    const VkExtent2D mirror{static_cast<uint32_t>(SeaPlan::reflectionSize(
+                                static_cast<int>(extent.width), m_mirrorDivisor)),
+                            static_cast<uint32_t>(SeaPlan::reflectionSize(
+                                static_cast<int>(extent.height), m_mirrorDivisor))};
+    m_reflection.extent = mirror;
+    return makeImage(*m_renderer, kHdrFormat, mirror.width, mirror.height, 1,
+                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                     VK_IMAGE_ASPECT_COLOR_BIT, m_reflection.colour, error) &&
+           makeImage(*m_renderer, m_depthFormat, mirror.width, mirror.height, 1,
+                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+                     m_reflection.depth, error);
+}
+
+void VulkanSea::dropPicture(Picture &picture)
+{
+    destroyImage(m_device, picture.colour);
+    destroyImage(m_device, picture.depth);
+    picture.extent = VkExtent2D{};
+}
+
 void VulkanSea::dropPictures()
 {
     for (Picture *picture :
          {&m_reflection, &m_scene, &m_copy, &m_shaftNear, &m_shaftFar, &m_rays, &m_raysAcross,
           &m_bloom, &m_bloomAcross, &m_murk, &m_murkAcross, &m_material})
     {
-        destroyImage(m_device, picture->colour);
-        destroyImage(m_device, picture->depth);
-        picture->extent = VkExtent2D{};
+        dropPicture(*picture);
     }
 }
 
@@ -983,9 +999,11 @@ void VulkanSea::fillUniforms(int frame)
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
         // (World > Reflect: Sky reads the sky map, not the scene, as
-        // OpenGL's useWaterProgram; record() then draws no reflection)
-        b.integer("uSsrOn", orthographic || m_skyMapped ? 0 : 1);
+        // OpenGL's useWaterProgram, and wins over Water Reflections:
+        // record() then draws no reflection)
+        b.integer("uSsrOn", !orthographic && !m_skyMapped && m_reflectionsPlan.screenSpace ? 1 : 0);
         b.integer("uSkyOnly", m_skyMapped ? 1 : 0);
+        b.integer("uPlanarOn", m_reflectionsPlan.mirror && !m_skyMapped ? 1 : 0);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1020,6 +1038,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_landWaterCopied = false;
     m_bloomPasses = m_murkPasses = 0;
     m_godRaysDrawn = false;
+    m_mirrorDrawn = false;
     m_aoPasses = 0;
     m_wetDrawn = false;
     m_rainDrawn = m_seeThroughDraws = 0;
@@ -1042,6 +1061,21 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
             m_error = "No sea pictures: " + error;
             return false;
         }
+    }
+    else if (m_reflectionsPlan.mirror && m_mirrorDivisor != m_reflectionsPlan.divisor)
+    {
+        // the mirrored picture's share (Water Reflections): that picture
+        // alone made again (with Off it is not drawn and keeps its size),
+        // the sets that read it written again
+        m_renderer->waitIdle();
+        dropPicture(m_reflection);
+        if (!makeMirror(extent, error))
+        {
+            dropPictures();
+            m_error = "No sea pictures: " + error;
+            return false;
+        }
+        writeSets();
     }
     else if (m_sunMaps != m_sun->mapsMade())
     {
@@ -1096,9 +1130,9 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // does (step 10j): the reflection only when it is drawn (not under
     // the water, nor with Reflect: Sky, which only clears it).
     {
-        const VulkanRenderer::TimeScope timed(m_on && !m_underwater && !m_skyMapped ? m_renderer
-                                                                                    : nullptr,
-                                              commands, PerfStage::Reflection);
+        m_mirrorDrawn = m_on && !m_underwater && m_reflectionsPlan.mirror && !m_skyMapped;
+        const VulkanRenderer::TimeScope timed(m_mirrorDrawn ? m_renderer : nullptr, commands,
+                                              PerfStage::Reflection);
         drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
     }
     imageBarrier(commands, m_reflection.colour.image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -1387,8 +1421,9 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
     rendering.pDepthAttachment = &depth;
     vkCmdBeginRendering(commands, &rendering);
     // (under the water OpenGL draws no reflection: 8c; nor with Water off,
-    // nor with World > Reflect: Sky, whose water reads the sky map)
-    if (!(reflection && (m_underwater || !m_on || m_skyMapped)))
+    // nor at Water Reflections Off or with World > Reflect: Sky, whose
+    // water reads the sky map: only cleared)
+    if (!(reflection && !m_mirrorDrawn))
     {
         const VkViewport viewport{0.0f,
                                   0.0f,

@@ -469,6 +469,7 @@ uniform float uFogDensity;
 uniform int uUnder;        // the camera is below the surface
 uniform vec3 uDeepColor;   // colour of the water around the camera
 uniform int uSsrOn;        // screen space reflections (not in the top view)
+uniform int uPlanarOn;     // the mirrored picture drawn (Water Reflections: not at Off)
 uniform float uRain;
 uniform int uSkyOnly;      // World > Reflect: Sky, the sky map alone (no scene passes)
 
@@ -974,6 +975,10 @@ const char *const kWaterFragmentTail = R"GLSL(
     vec3 refl;
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
+    } else if (uIsland == 0 && uPlanarOn == 0) {
+        // (Water Reflections Off: nothing mirrored, the sky alone)
+        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
+                            uTime, uOvercast, 0);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
@@ -1078,8 +1083,10 @@ const char *const kWaterFragmentTail = R"GLSL(
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
         // (only the warm part: the moonlit sky would turn the sea to glow)
+        // (none with Water Reflections Off: nothing mirrored, and the
+        // mirrored picture neither drawn nor read)
         vec3 streak = vec3(0.0);
-        for (int k = 1; k <= 6; ++k) {
+        for (int k = 1; k <= 6 && uPlanarOn != 0; ++k) {
             float fk = float(k);
             vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
             vec3 rc = texture2D(uReflection, clamp(su, 0.002, 0.998)).rgb;
@@ -1498,6 +1505,7 @@ uniform float uTime;
 uniform int uHeadOn;       // the train headlight throws a beam too
 uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
+uniform int uSteps;        // march steps, 40 Fancy, fewer Fast (RenderPlan::underwater)
 
 float sunAt(vec3 p)
 {
@@ -1556,13 +1564,18 @@ void main()
 
     vec3 L = normalize(uLightDir);
     vec3 lr = refractedLightDir(L);
-    const int steps = 40;
+    // (a constant loop bound, left early, for drivers that want one)
+    const int kMaxSteps = 40;
+    // (no clamp(): GLSL 1.20 has none for int, and AMD's compiler says so)
+    int steps = uSteps < 1 ? 1 : (uSteps > kMaxSteps ? kMaxSteps : uSteps);
     float maxDist = min(wdist, 145.0);
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 shafts = vec3(0.0);
     vec3 lamp = vec3(0.0);
-    for (int i = 0; i < steps; ++i) {
+    for (int i = 0; i < kMaxSteps; ++i) {
+        if (i >= steps)
+            break;
         float u = (float(i) + jitter) / float(steps);
         float t = maxDist * mix(u, u * u, 0.55);
         float dt = maxDist * mix(1.0, 2.0 * u, 0.55) / float(steps);
@@ -2440,6 +2453,8 @@ Port port(Program program)
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
+    result.openGlVertex = "#version 120\n" + vertex;
+    result.openGlFragment = "#version 120\n" + fragment;
     std::vector<Declared> uniforms, varyings;
     if (!takeOut(vertex, "uniform", uniforms, result.error) ||
         !takeOut(fragment, "uniform", uniforms, result.error) ||

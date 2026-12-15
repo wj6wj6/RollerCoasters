@@ -41,6 +41,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uUnder;
     vec3 uDeepColor;
     int uSsrOn;
+    int uPlanarOn;
     float uRain;
     int uSkyOnly;
 };
@@ -1454,6 +1455,10 @@ void glMain()
     vec3 refl;
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
+    } else if (uIsland == 0 && uPlanarOn == 0) {
+        // (Water Reflections Off: nothing mirrored, the sky alone)
+        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
+                            uTime, uOvercast, 0);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
@@ -1557,8 +1562,10 @@ void glMain()
         // water, as lamps are mirrored in a sea that moves: the warm part of
         // the mirrored view a little way up the screen, swayed by the waves
         // (only the warm part: the moonlit sky would turn the sea to glow)
+        // (none with Water Reflections Off: nothing mirrored, and the
+        // mirrored picture neither drawn nor read)
         vec3 streak = vec3(0.0);
-        for (int k = 1; k <= 6; ++k) {
+        for (int k = 1; k <= 6 && uPlanarOn != 0; ++k) {
             float fk = float(k);
             vec2 su = suv + vec2(distort.x * (1.5 + fk * 0.7), fk * 0.012);
             vec3 rc = texture(uReflection, clamp(su, 0.002, 0.998)).rgb;

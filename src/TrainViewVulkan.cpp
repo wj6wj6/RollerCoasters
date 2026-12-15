@@ -147,6 +147,8 @@ void TrainView::drawVulkan(VulkanGame &game)
         const RenderPlan::Shadows shadows = RenderPlan::shadows(s.graphics.shadows);
         frame.shadowFineSize = shadows.fineSize;
         frame.shadowFarSize = shadows.farSize;
+        frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
+        frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
         if (!scene.build(frame))
         {
             // the loading screen, as worldReady() shows it

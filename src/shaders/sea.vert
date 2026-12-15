@@ -41,6 +41,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uUnder;
     vec3 uDeepColor;
     int uSsrOn;
+    int uPlanarOn;
     float uRain;
     int uSkyOnly;
 };
