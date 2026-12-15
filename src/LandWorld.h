@@ -41,6 +41,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "BlockMesh.h"
@@ -108,6 +109,10 @@ class LandWorld
     // The same water's faces only (no textures, colour or blending), for a
     // caller that draws them with its own shader: the sea's (PostEffects).
     void drawWaterSurface(bool flat);
+    // Would drawWaterSurface() draw anything for the current OpenGL
+    // matrices: is some pond, stream or fall's box in view? The post
+    // effects copy the whole picture for that water only when it is.
+    bool waterInView(bool flat) const;
     // The see-through glass only, as drawWater() draws it, for when the
     // water is drawn with drawWaterSurface().
     void drawGlass(bool flat);
@@ -192,6 +197,12 @@ class LandWorld
     // each point): within 6 units sideways, from 6 below to 10 above, so
     // beside, under or over the track. The demo ride gives 0.
     static int waterNearRide(const std::vector<float> &path);
+
+    // For tests: the scenery's landmarks as they were built, one name each
+    // ("house" for each of the village's houses; "camp", "church",
+    // "windmill", ...). A landmark left out for want of room (a building
+    // moved onto the ground another needed) is missing from it.
+    static std::vector<std::string> landmarks();
 
   private:
     struct Trestle
