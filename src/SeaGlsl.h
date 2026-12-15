@@ -138,6 +138,10 @@ struct Member
 struct Port
 {
     std::string vertex, fragment; // GLSL 4.50, ready for glslangValidator
+    // OpenGL's own, as PostEffects compiles them (GLSL 1.20): for a strict
+    // compiler to check (AMD's refuses what NVIDIA's lets by, such as
+    // clamp() on ints)
+    std::string openGlVertex, openGlFragment;
     // Set 0, binding 0, std140: every uniform that is not a sampler, both
     // stages' in one block (OpenGL's gl_ProjectionMatrix and
     // gl_ModelViewMatrix as glProjectionMatrix and glModelViewMatrix).

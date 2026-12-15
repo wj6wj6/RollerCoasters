@@ -179,6 +179,7 @@ class GameMenu
     // second key) waiting for a new key, -1 when none; a modifier held
     // meanwhile, to be the key itself if it is let go alone.
     int m_keyScroll = 0;
+    int m_videoScroll = 0; // Video Settings: the first of its list rows in view
     int m_pickAction = -1;
     int m_pickSlot = 0;
     int m_pickModifier = 0;

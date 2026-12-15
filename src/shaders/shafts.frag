@@ -19,6 +19,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uHeadOn;
     vec3 uHeadPos;
     vec3 uHeadDir;
+    int uSteps;
 };
 layout(set = 0, binding = 1) uniform sampler2D uDepth;
 layout(set = 0, binding = 2) uniform sampler2D uShaftNear;
@@ -550,13 +551,18 @@ void main()
 
     vec3 L = normalize(uLightDir);
     vec3 lr = refractedLightDir(L);
-    const int steps = 40;
+    // (a constant loop bound, left early, for drivers that want one)
+    const int kMaxSteps = 40;
+    // (no clamp(): GLSL 1.20 has none for int, and AMD's compiler says so)
+    int steps = uSteps < 1 ? 1 : (uSteps > kMaxSteps ? kMaxSteps : uSteps);
     float maxDist = min(wdist, 145.0);
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 shafts = vec3(0.0);
     vec3 lamp = vec3(0.0);
-    for (int i = 0; i < steps; ++i) {
+    for (int i = 0; i < kMaxSteps; ++i) {
+        if (i >= steps)
+            break;
         float u = (float(i) + jitter) / float(steps);
         float t = maxDist * mix(u, u * u, 0.55);
         float dt = maxDist * mix(1.0, 2.0 * u, 0.55) / float(steps);
