@@ -61,6 +61,7 @@ $Scenarios = @(
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-afternoon'; Args = @('--time', '16.8', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-sea-glitter'; Args = @('--time', '6.8', '--u', '22', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-sunset'; Args = @('--time', '18.02', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-dusk'; Args = @('--time', '18.5', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-twilight'; Args = @('--time', '18.7', '--camera', 'world'); Expect = 0; Shot = $true }
@@ -76,6 +77,7 @@ $Scenarios = @(
     @{ Name = 'world-flat'; Args = @('--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater'; Args = @('--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater-fast'; Args = @('--underwater', 'fast', '--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
+    @{ Name = 'world-reef-heights'; Args = @('--u', '4.5', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-close'; Args = @('--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-trestles-night'; Args = @('--u', '22', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'world-forest-night'; Args = @('--u', '56', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }

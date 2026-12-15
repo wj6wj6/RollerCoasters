@@ -337,6 +337,50 @@ size_t bytes(const Mesh &mesh)
     return count * sizeof(PackedVertex);
 }
 
+namespace
+{
+template <typename V> void grow(const V &v, bool &any, float lo[3], float hi[3])
+{
+    for (int k = 0; k < 3; ++k)
+    {
+        lo[k] = any ? (std::min)(lo[k], v.pos[k]) : v.pos[k];
+        hi[k] = any ? (std::max)(hi[k], v.pos[k]) : v.pos[k];
+    }
+    any = true;
+}
+
+bool widen(bool any, float margin, float box[2][3], float lo[3], float hi[3])
+{
+    if (!any)
+        return false;
+    for (int k = 0; k < 3; ++k)
+    {
+        lo[k] = box[0][k] - margin;
+        hi[k] = box[1][k] + margin;
+    }
+    return true;
+}
+} // namespace
+
+bool bounds(const Batches &batches, float margin, float lo[3], float hi[3])
+{
+    bool any = false;
+    float box[2][3];
+    for (const std::vector<Vertex> &batch : batches)
+        for (const Vertex &v : batch)
+            grow(v, any, box[0], box[1]);
+    return widen(any, margin, box, lo, hi);
+}
+
+bool bounds(const std::vector<PackedVertex> &vertices, float margin, float lo[3], float hi[3])
+{
+    bool any = false;
+    float box[2][3];
+    for (const PackedVertex &v : vertices)
+        grow(v, any, box[0], box[1]);
+    return widen(any, margin, box, lo, hi);
+}
+
 int windowFor(const char *vendor)
 {
     return vendor && strstr(vendor, "NVIDIA") ? 0 : 1;
