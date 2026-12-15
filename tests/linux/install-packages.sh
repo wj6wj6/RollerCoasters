@@ -9,7 +9,7 @@
 #   tests/linux/install-packages.sh [--only core|mingw|format] [deb-directory]
 #
 # --only core: what the build, the CTest checks and check.ps1 need (no
-# MinGW); --only mingw: just MinGW-w64, for win32-syntax.sh; --only format:
+# MinGW; glslang-tools for SeaParityCheck's strict GLSL 1.20 check); --only mingw: just MinGW-w64, for win32-syntax.sh; --only format:
 # just clang-format and PowerShell, for check.ps1 -Stage quick (a PR that
 # changes only documentation). Without it, everything. CI installs them in
 # separate jobs, so the main checks do not wait for MinGW (most of the
@@ -21,7 +21,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 CORE="clang ninja-build libglu1-mesa-dev xvfb xauth libvulkan1 mesa-vulkan-drivers
-vulkan-validationlayers libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev"
+vulkan-validationlayers libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+glslang-tools"
 MINGW="g++-mingw-w64-x86-64-posix"
 ONLY=
 if [ "${1:-}" = "--only" ]; then

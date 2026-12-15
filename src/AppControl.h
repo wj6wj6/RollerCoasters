@@ -111,6 +111,11 @@ struct Options
     // --shadows: Video Settings > Shadows (GraphicsSettings::Shadows: off,
     // low, medium, high, ultra; on is high), negative keeps it
     int shadows = -1;
+    // --water-reflections: Video Settings > Water Reflections (a
+    // GraphicsSettings::Level), negative keeps it
+    int waterReflections = -1;
+    int underwater =
+        -1; // --underwater: Video Settings > Underwater, 0 Fast, 1 Fancy, negative keeps it
     Switch adaptive = Switch::Keep; // Track > Adaptive
     Switch samples = Switch::Keep;  // Track > Samples
     Menu menu = Menu::None;         // --menu: a game menu screen left open

@@ -89,6 +89,7 @@ int main()
     s.godRays = true;
     s.blockReflections = 2;
     s.shadows = GraphicsSettings::ShadowsHigh;
+    s.waterReflections = GraphicsSettings::LevelHigh;
     s.detailChanged();
     expect(s.preset == Preset::High, "details changed into another preset's show that one");
     GraphicsSettings classicBloom = classic;
