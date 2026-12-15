@@ -212,6 +212,8 @@ void TrainView::drawAdvanced()
     toggles.godRays = tw->settings.graphics.godRays;
     toggles.ssao = tw->settings.graphics.ssao;
     toggles.style = tw->settings.style;
+    toggles.reflections = RenderPlan::waterReflections(tw->settings.graphics.waterReflections);
+    toggles.underwater = RenderPlan::underwater(tw->settings.graphics.underwaterFancy);
 
     if (effects.bubbleSources.empty())
         effects.bubbleSources = OceanWorld::bubbleSources();

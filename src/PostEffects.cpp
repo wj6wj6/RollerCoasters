@@ -646,6 +646,7 @@ bool PostEffects::init()
     m_waterLoc.under = loc(m_waterProgram, "uUnder");
     m_waterLoc.deepColor = loc(m_waterProgram, "uDeepColor");
     m_waterLoc.ssrOn = loc(m_waterProgram, "uSsrOn");
+    m_waterLoc.planarOn = loc(m_waterProgram, "uPlanarOn");
     m_waterLoc.rain = loc(m_waterProgram, "uRain");
     m_waterLoc.island = loc(m_waterProgram, "uIsland");
     m_waterLoc.center = loc(m_waterProgram, "uCenter");
@@ -684,6 +685,7 @@ bool PostEffects::init()
     m_shaftsLoc.headOn = loc(m_shaftsProgram, "uHeadOn");
     m_shaftsLoc.headPos = loc(m_shaftsProgram, "uHeadPos");
     m_shaftsLoc.headDir = loc(m_shaftsProgram, "uHeadDir");
+    m_shaftsLoc.steps = loc(m_shaftsProgram, "uSteps");
 
     m_underwaterLoc.scene = loc(m_underwaterProgram, "uScene");
     m_underwaterLoc.depth = loc(m_underwaterProgram, "uDepth");
@@ -888,8 +890,9 @@ void PostEffects::beginFrame(int width, int height)
             }
         }
         createTarget(m_copy, width, height, true, false);
-        createTarget(m_reflection, SeaPlan::reflectionSize(width), SeaPlan::reflectionSize(height),
-                     true, true);
+        m_mirrorDivisor = m_reflectionsPlan.divisor;
+        createTarget(m_reflection, SeaPlan::reflectionSize(width, m_mirrorDivisor),
+                     SeaPlan::reflectionSize(height, m_mirrorDivisor), true, true);
         const int halfWidth = SeaPlan::halfSize(width), halfHeight = SeaPlan::halfSize(height);
         const int quarterWidth = SeaPlan::quarterSize(width);
         const int quarterHeight = SeaPlan::quarterSize(height);
@@ -903,6 +906,23 @@ void PostEffects::beginFrame(int width, int height)
         createTarget(m_murkTmp, quarterWidth, quarterHeight, false, false);
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
     }
+    else if (m_reflectionsPlan.mirror && m_mirrorDivisor != m_reflectionsPlan.divisor)
+    {
+        // Water Reflections at another level: the mirrored picture alone
+        // again (with Off it is not drawn and keeps its size)
+        releaseTarget(m_reflection);
+        m_mirrorDivisor = m_reflectionsPlan.divisor;
+        createTarget(m_reflection, SeaPlan::reflectionSize(width, m_mirrorDivisor),
+                     SeaPlan::reflectionSize(height, m_mirrorDivisor), true, true);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
+    }
+}
+
+void PostEffects::setWaterDetail(const RenderPlan::WaterReflections &reflections,
+                                 const RenderPlan::Underwater &underwater)
+{
+    m_reflectionsPlan = reflections;
+    m_underwaterPlan = underwater;
 }
 
 void PostEffects::beginReflection()
@@ -1313,7 +1333,8 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
     glUniform1f(m_waterLoc.fogDensity, SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
     glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
     glUniform3fv(m_waterLoc.deepColor, 1, m_deepColor);
-    glUniform1i(m_waterLoc.ssrOn, orthographic ? 0 : 1);
+    glUniform1i(m_waterLoc.ssrOn, !orthographic && m_reflectionsPlan.screenSpace ? 1 : 0);
+    glUniform1i(m_waterLoc.planarOn, m_reflectionsPlan.mirror ? 1 : 0);
     glUniform1f(m_waterLoc.rain, rain);
     glUniform1i(m_waterLoc.island, island);
 }
@@ -1503,8 +1524,18 @@ void PostEffects::applyUnderwater(const AdvancedLighting &lighting, float time)
     multiply(m_proj, m_view, viewProj);
     if (!invert(viewProj, invViewProj))
         identity(invViewProj);
-    const SkyState &sky = lighting.sky();
 
+    drawShafts(lighting, invViewProj, time);
+
+    // Fog the scene and add the shafts.
+    fogUnderwater(lighting, invViewProj);
+}
+
+// The shafts into m_rays at half size: the shaft map, then the rays.
+void PostEffects::drawShafts(const AdvancedLighting &lighting, const float invViewProj[16],
+                             float time)
+{
+    const SkyState &sky = lighting.sky();
     // The shaft map: a square round the camera (SeaPlan::shaftMap).
     const SeaPlan::ShaftMap map = SeaPlan::shaftMap(sky.lightDir, m_camera, waterLevel);
     if (m_shaftNear.fbo == 0)
@@ -1553,11 +1584,15 @@ void PostEffects::applyUnderwater(const AdvancedLighting &lighting, float time)
     glUniform1i(m_shaftsLoc.headOn, lighting.headlightOn() ? 1 : 0);
     glUniform3fv(m_shaftsLoc.headPos, 1, lighting.headlightPosition());
     glUniform3fv(m_shaftsLoc.headDir, 1, lighting.headlightDirection());
+    glUniform1i(m_shaftsLoc.steps, m_underwaterPlan.shaftSteps);
     fullscreenQuad();
     unbindTextures(5);
     bilateralBlur(m_rays, m_halfB, m_copy.depth, SeaPlan::kShaftBlurRadius);
+}
 
-    // Fog the scene and add the shafts.
+void PostEffects::fogUnderwater(const AdvancedLighting &lighting, const float invViewProj[16])
+{
+    const SkyState &sky = lighting.sky();
     bindTarget(m_scene);
     glUseProgram(m_underwaterProgram);
     bindTexture(0, m_copy.color);
@@ -1786,6 +1821,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     }
 
     frame.hdr = true;
+    effects.setWaterDetail(toggles.reflections, toggles.underwater);
     effects.beginFrame(width, height);
     // (not in the top view, which is for placing control points: there the
     // ink outlined every ripple of the sea and every leaf into dark smears)
@@ -1794,7 +1830,9 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     if (underwater)
         effects.setUnderwaterCamera(camera, sky);
 
-    if (toggles.water && !underwater)
+    // (Water Reflections Off: the mirrored picture neither drawn nor read,
+    // uPlanarOn)
+    if (toggles.water && !underwater && toggles.reflections.mirror)
     {
         PerfScope phase(PerfStage::Reflection);
         // Mirror the camera in the water plane: y -> 2h - y.
