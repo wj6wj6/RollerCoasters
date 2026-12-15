@@ -46,3 +46,4 @@
 - 夜晚從海面上看珊瑚礁（`smoke -Only world-reef-night`：`Chase` 在海面上，`Time` 22）：海鞘在水面下是清楚的發光小芽，光在水裡散開，周圍的水與珊瑚帶一圈柔和、往外漸淡的微光，看得出是光源；沒有方形或一圈圈重影的光斑，遠處的海鞘不會變成白色亮點，被照亮的珊瑚不會在水面上透出紅色或白色的大色塊；海水本身仍是暗的，只被月光照到的淺沙不會變亮，棧橋柱子周圍沒有光斑；白天與黃昏的海面不受影響。
 - 海鞘是立體的小方塊模型：一格 1–4 顆（4 顆時排成方塊遊戲的位置，不排成一列），頂上有兩片交叉的發光小芽；套材質包時用材質包的 `sea_pickle` 圖，側面、頂面與小芽各取對的區塊。
 - Underwater Fast（ADR 0032 第 3b 期，`smoke -Only world-underwater-fast`，Low 預設檔也是 Fast）：和 `world-underwater` 同一個位置，亮度與色調幾乎一樣（不會整片變暗），光柱仍在，只是邊緣較糊；F3 的 Graphics 行多 `fast underwater`，sea 那一行的水下 passes 仍是 6。
+- Particles Minimal（ADR 0032 第 3c 期，`smoke -Only world-underwater-particles-minimal`）：和 `world-underwater` 同一個位置，浮游微粒與氣泡約四分之一，原本冒氣泡的每個地方都還有氣泡往上冒（每串變稀，不是整串消失）；F3 的 Graphics 行多 `minimal particles`。

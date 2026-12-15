@@ -53,6 +53,10 @@ struct EffectToggles
     // Video Settings > Water Reflections and Underwater (ADR 0032 phase 3)
     RenderPlan::WaterReflections reflections;
     RenderPlan::Underwater underwater;
+    // ... and SSAO's points, Particles and Clouds (phase 3c)
+    RenderPlan::Ssao ssaoPlan;
+    RenderPlan::Particles particles;
+    RenderPlan::Clouds clouds;
 };
 
 // What renderAdvancedFrame() needs to draw the scene.
@@ -120,6 +124,9 @@ class PostEffects
     // which makes the mirrored picture again at another size
     void setWaterDetail(const RenderPlan::WaterReflections &reflections,
                         const RenderPlan::Underwater &underwater);
+    // SSAO's points, Particles and Clouds (RenderPlan, phase 3c)
+    void setEffectDetail(const RenderPlan::Ssao &ssao, const RenderPlan::Particles &particles,
+                         const RenderPlan::Clouds &clouds);
     void beginFrame(int width, int height);
     void beginReflection();
     void endReflection();
@@ -212,6 +219,9 @@ class PostEffects
     int m_mirrorDivisor = 4;       // ... the one it was made with
     RenderPlan::WaterReflections m_reflectionsPlan;
     RenderPlan::Underwater m_underwaterPlan;
+    RenderPlan::Ssao m_ssaoPlan;
+    RenderPlan::Particles m_particlesPlan;
+    RenderPlan::Clouds m_cloudsPlan;
     Target m_halfA;     // AO, then bloom
     Target m_halfB;     // blur temporary
     Target m_rays;      // god rays, or the light shafts under water
@@ -244,11 +254,11 @@ class PostEffects
     struct SkyLocs
     {
         int invViewProj = -1, sunDir = -1, moonDir = -1, sunColor = -1, zenith = -1, horizon = -1;
-        int day = -1, dusk = -1, time = -1, overcast = -1;
+        int day = -1, dusk = -1, time = -1, overcast = -1, cloudQuality = -1;
     } m_skyLoc;
     struct SsaoLocs
     {
-        int depth = -1, proj = -1, invProj = -1, texel = -1, radius = -1;
+        int depth = -1, proj = -1, invProj = -1, texel = -1, radius = -1, samples = -1;
     } m_ssaoLoc;
     struct AoApplyLocs
     {
@@ -259,7 +269,7 @@ class PostEffects
         int refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1, texel = -1;
         int wetness = -1, rain = -1, time = -1, waterLevel = -1, zenith = -1, horizon = -1;
         int sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1, overcast = -1;
-        int lightDir = -1, lightColor = -1;
+        int lightDir = -1, lightColor = -1, cloudQuality = -1;
     } m_wetLoc;
     struct MaterialLocs
     {
@@ -278,6 +288,7 @@ class PostEffects
         int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
         int horizon = -1, sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1;
         int overcast = -1, waterLevel = -1, night = -1, fogDensity = -1, under = -1;
+        int cloudQuality = -1;
         int deepColor = -1, ssrOn = -1, planarOn = -1, rain = -1, island = -1, center = -1,
             waveReach = -1;
         int murk = -1;

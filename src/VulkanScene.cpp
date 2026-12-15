@@ -455,11 +455,13 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // sizes, before the sea is asked whether it draws (it needs the sun)
     if (m_sun.started())
         m_sun.setShadowSizes(in.shadowFineSize, in.shadowFarSize);
+    m_sun.setCloudShadows(in.clouds.drawn); // Clouds Off: no cloud shadows
     m_seaPiece.setOn(in.water);
     m_seaPiece.setBloom(in.bloom);
     m_seaPiece.setGodRays(in.godRays);
     m_seaPiece.setSsao(in.ssao);
     m_seaPiece.setWaterDetail(in.reflections, in.underwater);
+    m_seaPiece.setEffectDetail(in.ssaoPlan, in.particles, in.clouds);
     m_seaPiece.setWaves(in.waves);
     // the sea's pictures (with Water, Bloom or SSAO: step 9b), and the sea
     // in them; both need the sun

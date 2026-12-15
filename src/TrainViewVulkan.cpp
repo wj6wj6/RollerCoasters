@@ -142,7 +142,10 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.waves = WaterWaves::fromIndex(s.waves);
         frame.bloom = s.graphics.bloom;
         frame.godRays = s.graphics.godRays;
-        frame.ssao = s.graphics.ssao;
+        frame.ssao = s.graphics.ssaoOn();
+        frame.ssaoPlan = RenderPlan::ssao(s.graphics.ssao);
+        frame.particles = RenderPlan::particles(s.graphics.particles);
+        frame.clouds = RenderPlan::clouds(s.graphics.clouds);
         const RenderPlan::Shadows shadows = RenderPlan::shadows(s.graphics.shadows);
         frame.shadowFineSize = shadows.fineSize;
         frame.shadowFarSize = shadows.farSize;
