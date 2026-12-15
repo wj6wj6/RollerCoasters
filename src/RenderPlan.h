@@ -73,11 +73,13 @@ Particles particles(int level);
 int particleCount(int count, const Particles &plan);
 
 // The clouds at a Clouds level (GraphicsSettings::Clouds): drawn in the
-// sky (and mirrored), finely (the sky's 5 octaves and 3 steps towards the
-// light: Fancy, the picture before the levels) or plainly (3 octaves and
-// one step, as the reflections always drew them); their shadows on the
-// ground and the sea with them. The sky shaders' cloud quality
-// (skyClouds()): -1 none, 0 plain, 1 fine.
+// sky (and in the mirrored picture, which draws the sky again), finely
+// (5 octaves and 3 steps towards the light: Fancy, the picture before the
+// levels) or plainly (3 octaves and one step); their shadows on the ground
+// and the sea with them. The sky the water and the wet ground work out
+// themselves (past the mirrored picture's edge, in puddles) was always
+// plain and stays so. The shaders' cloud quality (skyClouds()): -1 none,
+// 0 plain, 1 fine.
 struct Clouds
 {
     bool drawn = true;
@@ -86,7 +88,7 @@ struct Clouds
     {
         return drawn ? (fine ? 1 : 0) : -1;
     }
-    int mirroredQuality() const // (the reflections are always plain)
+    int workedOutQuality() const // the water's and wet ground's own sky: plain
     {
         return drawn ? 0 : -1;
     }

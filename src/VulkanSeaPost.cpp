@@ -276,7 +276,7 @@ void VulkanSea::fillPost(int frame)
         b.number("uDay", sky.day);
         b.number("uDusk", sky.dusk);
         b.number("uOvercast", sky.overcast);
-        b.integer("uCloudQuality", m_cloudsPlan.mirroredQuality()); // (Clouds)
+        b.integer("uCloudQuality", m_cloudsPlan.workedOutQuality()); // (Clouds)
         b.floats("uLightDir", sky.lightDir, 3);
         b.floats("uLightColor", sky.lightColor, 3);
     }
@@ -407,7 +407,7 @@ void VulkanSea::overScene(VkCommandBuffer commands, int frame, Program &program,
 // the scene.
 void VulkanSea::drawAmbientOcclusion(VkCommandBuffer commands, int frame)
 {
-    if (!m_ssaoOn)
+    if (!m_ssaoOn || !m_ssaoPlan.on) // (SSAO Off: no passes)
         return;
     const VkPipelineStageFlags2 tests =
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;

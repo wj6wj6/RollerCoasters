@@ -995,7 +995,7 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uDusk", sky.dusk);
         b.number("uNight", sky.night);
         b.number("uOvercast", sky.overcast);
-        b.integer("uCloudQuality", m_cloudsPlan.mirroredQuality()); // (Clouds)
+        b.integer("uCloudQuality", m_cloudsPlan.workedOutQuality()); // (Clouds)
         b.number("uWaterLevel", m_waterLevel);
         b.number("uFogDensity", SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);

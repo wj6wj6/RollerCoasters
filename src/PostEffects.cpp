@@ -842,7 +842,7 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
     glUniform1f(m_wetLoc.day, sky.day);
     glUniform1f(m_wetLoc.dusk, sky.dusk);
     glUniform1f(m_wetLoc.overcast, sky.overcast);
-    glUniform1i(m_wetLoc.cloudQuality, m_cloudsPlan.mirroredQuality()); // (Clouds)
+    glUniform1i(m_wetLoc.cloudQuality, m_cloudsPlan.workedOutQuality()); // (Clouds)
     glUniform3fv(m_wetLoc.lightDir, 1, sky.lightDir);
     glUniform3fv(m_wetLoc.lightColor, 1, sky.lightColor);
     glPushAttrib(GL_COLOR_BUFFER_BIT);
@@ -1085,7 +1085,7 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
         glUniform1f(m_waterLoc.dusk, sky.dusk);
         glUniform1f(m_waterLoc.night, sky.night);
         glUniform1f(m_waterLoc.overcast, sky.overcast);
-        glUniform1i(m_waterLoc.cloudQuality, m_cloudsPlan.mirroredQuality()); // (Clouds)
+        glUniform1i(m_waterLoc.cloudQuality, m_cloudsPlan.workedOutQuality()); // (Clouds)
         glUniform1f(m_waterLoc.waterLevel, waterLevel);
     }
     glUniform1f(m_waterLoc.fogDensity, SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
@@ -1603,7 +1603,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     }
 
     PerfScope phase(PerfStage::Post);
-    if (toggles.ssao)
+    if (toggles.ssao && toggles.ssaoPlan.on) // (SSAO Off: no passes)
         effects.applySSAO();
     if (SeaPlan::wetWanted(frame.wetness, underwater, frame.orthographic))
         effects.applyWetGround(lighting, frame.wetness, frame.rain, frame.time);

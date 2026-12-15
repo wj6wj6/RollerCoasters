@@ -258,12 +258,12 @@ int main()
                              cloudsFast = RenderPlan::clouds(G::CloudsFast),
                              cloudsFancy = RenderPlan::clouds(G::CloudsFancy),
                              cloudsUnknown = RenderPlan::clouds(5);
-    expect(!cloudsOff.drawn && cloudsOff.skyQuality() == -1 && cloudsOff.mirroredQuality() == -1 &&
-               cloudsFast.skyQuality() == 0 && cloudsFast.mirroredQuality() == 0 &&
-               cloudsFancy.skyQuality() == 1 && cloudsFancy.mirroredQuality() == 0 &&
+    expect(!cloudsOff.drawn && cloudsOff.skyQuality() == -1 && cloudsOff.workedOutQuality() == -1 &&
+               cloudsFast.skyQuality() == 0 && cloudsFast.workedOutQuality() == 0 &&
+               cloudsFancy.skyQuality() == 1 && cloudsFancy.workedOutQuality() == 0 &&
                cloudsUnknown.skyQuality() == 1,
            "Clouds: Off none (nor their shadows), Fast plain, Fancy fine in the sky; "
-           "the reflections plain");
+           "the water's own sky plain");
     expect(!low.ssaoOn() && low.particles == G::ParticlesDecreased && low.clouds == G::CloudsFast &&
                !medium.ssaoOn() && medium.particles == G::ParticlesAll &&
                medium.clouds == G::CloudsFancy && high.ssao == G::LevelHigh &&

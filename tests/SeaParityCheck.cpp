@@ -119,6 +119,7 @@ const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // ADR 0032 phase 3b: shots drawn again at another Water Reflections level
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
+// and in the rain
 struct DetailShot
 {
     const char *name;
@@ -129,12 +130,13 @@ struct DetailShot
     int particles = GraphicsSettings::ParticlesAll;
     int clouds = GraphicsSettings::CloudsFancy;
 };
-const int kDetails = 9;
+const int kDetails = 11;
 const DetailShot kDetailList[kDetails] = {
     {"Water Reflections Off", 0, GraphicsSettings::LevelOff, true},
     {"Water Reflections Low", 0, GraphicsSettings::LevelLow, true},
     {"Water Reflections Ultra", 0, GraphicsSettings::LevelUltra, true},
     {"Underwater Fast", 5, GraphicsSettings::LevelHigh, false},
+    {"SSAO Off", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelOff},
     {"SSAO Low", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelLow},
     {"SSAO Ultra", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelUltra},
     {"Clouds Off", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
@@ -142,6 +144,8 @@ const DetailShot kDetailList[kDetails] = {
     {"Clouds Fast", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
      GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFast},
     {"Particles Minimal", 5, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
+     GraphicsSettings::ParticlesMinimal},
+    {"Particles Minimal (rain)", 6, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
      GraphicsSettings::ParticlesMinimal}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
@@ -657,7 +661,12 @@ struct VulkanRun
     int detailMirrorWidth[kDetails] = {};
     bool detailMirrorDrawn[kDetails] = {};
     int detailUnderwaterPasses[kDetails] = {};
-    int detailParticles[kDetails] = {}; // (phase 3c: specks and bubbles drawn)
+    // phase 3c: the specks and bubbles, the rain's streaks, the SSAO's
+    // passes and the cloud shadow maps baked over the two frames
+    int detailParticles[kDetails] = {};
+    int detailRain[kDetails] = {};
+    int detailAoPasses[kDetails] = {};
+    int detailCloudMaps[kDetails] = {};
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -896,6 +905,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
                 seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
                 ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                const int cloudMaps = sun.cloudMapsDrawn();
                 for (int f = 0; f < 2 && drew; ++f)
                 {
                     LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
@@ -920,6 +930,9 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.detailMirrorDrawn[d] = sea.reflectionDrawn();
                 run.detailUnderwaterPasses[d] = sea.underwaterPasses();
                 run.detailParticles[d] = sea.particlesDrawn();
+                run.detailRain[d] = sea.rainStreaksDrawn();
+                run.detailAoPasses[d] = sea.aoPasses();
+                run.detailCloudMaps[d] = sun.cloudMapsDrawn() - cloudMaps;
                 return drew;
             };
             for (int d = 0; d < kDetails && ok; ++d)
@@ -1760,7 +1773,34 @@ int main(int argc, char **argv)
             expect(run.detailMirrorWidth[d] == wanted &&
                        run.detailMirrorDrawn[d] == (plan.mirror && !under),
                    (std::string(detail.name) + ": the mirrored picture as its level says").c_str());
-            if (detail.particles != GraphicsSettings::ParticlesAll)
+            if (detail.ssao != GraphicsSettings::LevelHigh)
+            {
+                std::printf("%s: %d SSAO passes\n", detail.name, run.detailAoPasses[d]);
+                expect(
+                    run.detailAoPasses[d] == (RenderPlan::ssao(detail.ssao).on ? 4 : 0),
+                    (std::string(detail.name) + ": the SSAO's passes as its level says").c_str());
+            }
+            if (detail.clouds != GraphicsSettings::CloudsFancy)
+            {
+                std::printf("%s: %d cloud shadow maps baked\n", detail.name,
+                            run.detailCloudMaps[d]);
+                expect(RenderPlan::clouds(detail.clouds).drawn ? run.detailCloudMaps[d] > 0
+                                                               : run.detailCloudMaps[d] == 0,
+                       (std::string(detail.name) + ": the cloud shadows baked or not").c_str());
+            }
+            if (detail.particles != GraphicsSettings::ParticlesAll &&
+                kShotList[detail.shot].rain > 0.0f)
+            {
+                const int wantedRain =
+                    RenderPlan::particleCount(SeaPlan::rainStreaks(kShotList[detail.shot].rain),
+                                              RenderPlan::particles(detail.particles));
+                std::printf("%s: %d rain streaks drawn, %d wanted of %d\n", detail.name,
+                            run.detailRain[d], wantedRain,
+                            SeaPlan::rainStreaks(kShotList[detail.shot].rain));
+                expect(run.detailRain[d] == wantedRain,
+                       (std::string(detail.name) + ": its share of the rain's streaks").c_str());
+            }
+            else if (detail.particles != GraphicsSettings::ParticlesAll)
             {
                 const RenderPlan::Particles share = RenderPlan::particles(detail.particles);
                 const int wantedParticles =
@@ -1786,7 +1826,9 @@ int main(int argc, char **argv)
         std::printf("%s: OpenGL vs Vulkan: %d pixels differ by more than 2; %d differ from the "
                     "shot at High and Fancy\n",
                     detail.name, different, fromDefault);
-        expect(different * 100 <= total * percent,
+        // (the wet ground in the rain: twice as much, as its shot below)
+        const int allowed = kShotList[detail.shot].rain > 0.0f ? 2 * percent : percent;
+        expect(different * 100 <= total * allowed,
                (std::string(detail.name) + ": OpenGL and Vulkan drew the same").c_str());
         expect(fromDefault > 0, (std::string(detail.name) + ": not High's picture").c_str());
         if (kShotList[detail.shot].camera == 2 && !detail.fancy)
