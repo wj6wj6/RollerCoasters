@@ -1626,13 +1626,11 @@ float plantGlow(int plant)
     }
 }
 
-// Builds the whole world into the grid: no OpenGL here, so tests can use it.
-void buildWorld(Grid &g)
+// The solid sea bed, its reefs, ruins and gates, the ride carved through:
+// what buildWorld() and findReef() both start from, so the reef the fish
+// are placed on is the one drawn.
+void buildSeaBed(Grid &g, const std::vector<float> &ride)
 {
-    const std::vector<float> ride = sampleRide();
-    Clearance clear;
-    clear.add(ride);
-
     buildTerrain(g);
     buildRocks(g);
     buildReefs(g);
@@ -1647,6 +1645,16 @@ void buildWorld(Grid &g)
         buildGate(g, u, false);
     buildGate(g, kPortalGate, true);
     carveRide(g, ride);
+}
+
+// Builds the whole world into the grid: no OpenGL here, so tests can use it.
+void buildWorld(Grid &g)
+{
+    const std::vector<float> ride = sampleRide();
+    Clearance clear;
+    clear.add(ride);
+
+    buildSeaBed(g, ride);
     embedCrystals(g);
     spreadSky(g);
     decorate(g, clear);
@@ -2632,19 +2640,7 @@ std::vector<std::array<float, 4>> fishPath(const Reef &reef, const ReefFish &fis
 Reef findReef()
 {
     Grid g;
-    buildTerrain(g);
-    buildRocks(g);
-    buildReefs(g);
-    buildShallowReef(g);
-    buildCoralHeads(g);
-    buildRuins(g);
-    buildWreck(g);
-    for (float u : kDiveGates)
-        buildGate(g, u, false);
-    for (float u : kExitGates)
-        buildGate(g, u, false);
-    buildGate(g, kPortalGate, true);
-    carveRide(g, sampleRide());
+    buildSeaBed(g, sampleRide());
 
     // For every column: how far it is from the underwater ride (across),
     // and the top of the room the train needs near it.
