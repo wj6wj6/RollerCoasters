@@ -1014,6 +1014,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_skyBehindDrawn = false;
     m_particlesDrawn = m_underwaterPasses = 0;
     m_landWaterDraws = 0;
+    m_landWaterCopied = false;
     m_bloomPasses = m_murkPasses = 0;
     m_godRaysDrawn = false;
     m_aoPasses = 0;
@@ -1147,9 +1148,13 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     VkRenderingAttachmentInfo depth = colour;
     depth.imageView = m_scene.depth.view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    // only when some pond, stream or fall is in view: else neither the
+    // copy of the picture for it nor the depth kept for that copy
+    float glClip[16];
+    multiply(m_projection, m_view, glClip);
     bool landWater = false;
     for (Drawer *drawer : m_drawers)
-        landWater = landWater || (drawer && drawer->hasLandWater());
+        landWater = landWater || (drawer && drawer->hasLandWater(glClip));
     // (read after the sea only when copied again: for the water on land,
     // and under the water for the fog, and for the materials' traced
     // reflections, 10d; or by the god rays, step 9a; or tested by the
@@ -1198,6 +1203,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     {
         const VulkanRenderer::TimeScope water(m_renderer, commands, PerfStage::Water);
         copyScene(commands);
+        m_landWaterCopied = true;
         depth.storeOp = m_underwater || raysRead || rain || m_traced
                             ? VK_ATTACHMENT_STORE_OP_STORE
                             : VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -1208,10 +1214,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_landWater);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.layout, 0, 1,
                                 &m_water.sets[static_cast<size_t>(frame * 2 + 1)].set, 0, nullptr);
-        float glClip[16];
-        multiply(m_projection, m_view, glClip);
         for (Drawer *drawer : m_drawers)
-            if (drawer && drawer->hasLandWater())
+            if (drawer && drawer->hasLandWater(glClip))
                 m_landWaterDraws += drawer->recordLandWater(commands, glClip);
         vkCmdEndRendering(commands);
     }
@@ -1516,6 +1520,7 @@ void VulkanSea::stop()
     destroyPipeline(m_device, m_skyBehind);
     m_skyBehindDrawn = false;
     m_landWaterDraws = 0;
+    m_landWaterCopied = false;
     m_rainWanted = m_rainDrawn = m_seeThroughDraws = 0;
     m_rainFirst = 0;
     destroyBuffer(m_device, m_quad, m_quadMemory);
