@@ -4,11 +4,15 @@
 // this version does not know draws as High; the shared plan (SunLight::
 // plan) works with every level's sizes; the levels' names, how
 // data/options.txt and --shadows read them ("on", from before the levels,
-// keeps the preset's level), and what the presets give.
+// keeps the preset's level), and what the presets give. Phase 3b: Water
+// Reflections at each level (the mirrored picture drawn or not, its share of
+// the window, traced or not), Underwater Fast and Fancy (shaft steps), their
+// lines and --water-reflections / --underwater.
 #include "AppControl.h"
 #include "GraphicsSettings.h"
 #include "RenderPlan.h"
 #include "SavedOptions.h"
+#include "SeaPlan.h"
 #include "SunLight.h"
 
 #include <cstdio>
@@ -60,6 +64,33 @@ int main()
                same(RenderPlan::shadows(G::kShadowLevels), true, 2048, 4096),
            "a level this version does not know draws as High");
 
+    // Water Reflections (phase 3b)
+    const RenderPlan::WaterReflections off = RenderPlan::waterReflections(G::LevelOff),
+                                       lowR = RenderPlan::waterReflections(G::LevelLow),
+                                       mediumR = RenderPlan::waterReflections(G::LevelMedium),
+                                       highR = RenderPlan::waterReflections(G::LevelHigh),
+                                       ultraR = RenderPlan::waterReflections(G::LevelUltra);
+    expect(!off.mirror && !off.screenSpace, "Water Reflections Off: the sky alone");
+    expect(lowR.mirror && lowR.divisor == 8 && !lowR.screenSpace,
+           "Low: the world mirrored at an eighth of the window, nothing traced");
+    expect(mediumR.mirror && mediumR.divisor == 4 && !mediumR.screenSpace,
+           "Medium: a quarter, nothing traced");
+    expect(highR.mirror && highR.divisor == 4 && highR.screenSpace,
+           "High: a quarter and traced on screen (the picture before the levels)");
+    expect(ultraR.mirror && ultraR.divisor == 2 && ultraR.screenSpace,
+           "Ultra: half the window (as before ADR 0031) and traced");
+    const RenderPlan::WaterReflections unknownR = RenderPlan::waterReflections(7);
+    expect(unknownR.mirror && unknownR.divisor == 4 && unknownR.screenSpace,
+           "a Water Reflections level this version does not know draws as High");
+    expect(SeaPlan::reflectionSize(1475) == SeaPlan::quarterSize(1475) &&
+               SeaPlan::reflectionSize(1475, 4) == 369 && SeaPlan::reflectionSize(1475, 8) == 185 &&
+               SeaPlan::reflectionSize(1475, 2) == 738 && SeaPlan::reflectionSize(1, 8) == 1 &&
+               SeaPlan::reflectionSize(900, 0) == 225,
+           "the mirrored picture's size: a share of the window, rounded up, at least 1");
+    expect(RenderPlan::underwater(true).shaftSteps == 40 &&
+               RenderPlan::underwater(false).shaftSteps == 16,
+           "Underwater: Fancy marches the light shafts 40 steps, Fast 16");
+
     // the shared plan at each level's sizes: a coarse map only where there is one
     bool planned = true;
     for (int level = G::ShadowsLow; level < G::kShadowLevels; ++level)
@@ -110,6 +141,19 @@ int main()
     ultraShadows.shadows = G::ShadowsUltra;
     ultraShadows.detailChanged();
     expect(ultraShadows.preset == Preset::Custom, "Ultra shadows on High: Custom");
+    expect(low.waterReflections == G::LevelLow && !low.underwaterFancy &&
+               medium.waterReflections == G::LevelMedium && medium.underwaterFancy &&
+               high.waterReflections == G::LevelHigh && high.underwaterFancy,
+           "presets: Water Reflections Low, Medium, High; Underwater Fast on Low only");
+    G fastHigh = high;
+    fastHigh.underwaterFancy = false;
+    fastHigh.detailChanged();
+    G classicWater = classic;
+    classicWater.waterReflections = G::LevelOff;
+    classicWater.underwaterFancy = false;
+    classicWater.detailChanged();
+    expect(fastHigh.preset == Preset::Custom && classicWater.preset == Preset::Classic,
+           "Underwater Fast on High: Custom; Classic does not draw the sea's reflections");
     G classicLow = classic;
     classicLow.shadows = G::ShadowsLow;
     classicLow.detailChanged();
@@ -132,6 +176,24 @@ int main()
     expect(oldHigh.graphics.shadows == G::ShadowsHigh && oldOff.graphics.shadows == G::ShadowsHigh,
            "... and is High where the preset gave none");
 
+    SavedOptions water;
+    water.load("graphics:high\nwaterReflections:ultra\nunderwater:fast\n");
+    SavedOptions badWater;
+    badWater.load("graphics:medium\nwaterReflections:mirror\nunderwater:slow\n");
+    expect(water.graphics.waterReflections == G::LevelUltra && !water.graphics.underwaterFancy &&
+               water.graphics.preset == Preset::Custom &&
+               water.save().find("waterReflections:ultra\n") != std::string::npos &&
+               water.save().find("underwater:fast\n") != std::string::npos,
+           "waterReflections: and underwater: saved and read back");
+    expect(badWater.graphics.waterReflections == G::LevelMedium &&
+               badWater.graphics.underwaterFancy && badWater.graphics.preset == Preset::Medium,
+           "values this version does not know leave the preset's");
+    const std::string f3 = fastHigh.summary();
+    expect(f3.find("high water reflections") != std::string::npos &&
+               f3.find("fast underwater") != std::string::npos &&
+               high.summary().find("underwater") == std::string::npos,
+           "F3: the water reflections' level, and Fast underwater when it is");
+
     // --shadows
     AppControl::Options options;
     std::string error;
@@ -147,6 +209,23 @@ int main()
     expect(AppControl::parse(3, noArgs, noOptions, error) && noOptions.shadows < 0 &&
                !AppControl::parse(5, badArgs, badOptions, error),
            "without --shadows the level is kept; an unknown one is refused");
+
+    // --water-reflections and --underwater
+    const char *const waterArgs[] = {
+        "RollerCoasters", "--screenshot",        "a.png", "--underwater",
+        "fast",           "--water-reflections", "off"};
+    const char *const badWaterArgs[] = {"RollerCoasters", "--screenshot", "a.png",
+                                        "--water-reflections", "on"};
+    const char *const badUnderArgs[] = {"RollerCoasters", "--screenshot", "a.png", "--underwater",
+                                        "slow"};
+    AppControl::Options waterOptions, badWaterOptions, badUnderOptions;
+    expect(AppControl::parse(7, waterArgs, waterOptions, error) &&
+               waterOptions.waterReflections == G::LevelOff && waterOptions.underwater == 0 &&
+               noOptions.waterReflections < 0 && noOptions.underwater < 0,
+           "--water-reflections off and --underwater fast; without them both are kept");
+    expect(!AppControl::parse(5, badWaterArgs, badWaterOptions, error) &&
+               !AppControl::parse(5, badUnderArgs, badUnderOptions, error),
+           "--water-reflections on and --underwater slow are refused");
 
     std::printf("%s\n", failures == 0 ? "RenderPlanCheck passed" : "RenderPlanCheck FAILED");
     return failures == 0 ? 0 : 1;
