@@ -48,6 +48,10 @@ void main()
         vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
         open += texture(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;
     }
-    light *= mix(1.0, 0.25, smoothstep(0.55, 0.95, open / 12.0));
+    // (and over the land and sea under an open sky, an eighth of that
+    // again: the veil turned the dark sea round the sun's path a muddy,
+    // milky brown, and there is nothing there for a shaft to come through)
+    float hereSky = texture(uDepth, vUv).r >= 0.99999 ? 1.0 : 0.0;
+    light *= mix(1.0, mix(0.03, 0.25, hereSky), smoothstep(0.55, 0.95, open / 12.0));
     glFragColor = vec4(vec3(light / float(steps)), 1.0);
 }
