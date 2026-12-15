@@ -21,4 +21,24 @@ Shadows shadows(int level)
         level = GraphicsSettings::ShadowsHigh;
     return kLevels[level];
 }
+
+WaterReflections waterReflections(int level)
+{
+    // Off: the sky alone; Low: the scene mirrored at an eighth of the
+    // window a side; Medium: a quarter; High: a quarter and traced on
+    // screen too (the picture before the levels, ADR 0031); Ultra: half (as
+    // before ADR 0031) and traced.
+    static const WaterReflections kLevels[GraphicsSettings::kLevels] = {
+        {false, 4, false}, {true, 8, false}, {true, 4, false}, {true, 4, true}, {true, 2, true}};
+    if (level < 0 || level >= GraphicsSettings::kLevels)
+        level = GraphicsSettings::LevelHigh;
+    return kLevels[level];
+}
+
+Underwater underwater(bool fancy)
+{
+    Underwater plan;
+    plan.shaftSteps = fancy ? 40 : 16;
+    return plan;
+}
 } // namespace RenderPlan
