@@ -1105,6 +1105,8 @@ float lavaHeight(const Grid &g, int bx, int j, int bz)
     return level == 0 ? 1.0f : static_cast<float>(level) / kLavaLevels;
 }
 
+float lavaCorner(const Grid &g, int gx, int gz, float own); // (with the meshing)
+
 bool inCrater(int bx, int bz)
 {
     const float dx = centerOf(bx) / kScale - kVolcanoX;
@@ -1237,19 +1239,29 @@ void traceLava(Grid &g, const float *points, int count, bool wide)
             river.push_back(bz);
             river.push_back(here);
         }
-    // Lava under the river, not rock, wherever the rock beside it hides
-    // it: where the river steps down, its sloping surface runs below the
-    // floor of the cell above the step, and the rock there showed through
-    // it as dark wedges.
+    // Lava under the river, not rock, where its surface dips below the
+    // floor of a cell (where the river steps down, the sloping surface runs
+    // below the floor of the cell above the step, and the rock there showed
+    // through it as dark wedges): one or two cells, with rock under them.
     for (size_t i = 0; i + 2 < river.size(); i += 3)
     {
-        const int bx = river[i], bz = river[i + 1], under = river[i + 2] - 1;
-        if (inCrater(bx, bz) || g.get(bx, under, bz) == LAVA || !g.opaque(bx, under, bz) ||
-            !g.opaque(bx, under - 1, bz))
+        const int bx = river[i], bz = river[i + 1], layer = river[i + 2];
+        if (inCrater(bx, bz) || g.get(bx, layer, bz) != LAVA || g.get(bx, layer + 1, bz) != AIR)
             continue;
-        if (g.opaque(bx + 1, under, bz) && g.opaque(bx - 1, under, bz) &&
-            g.opaque(bx, under, bz + 1) && g.opaque(bx, under, bz - 1))
-            g.put(bx, under, bz, LAVA);
+        const float own = static_cast<float>(layer) + lavaHeight(g, bx, layer, bz);
+        float lowest = own;
+        for (int c = 0; c < 4; ++c)
+        {
+            const float y = lavaCorner(g, bx + (c & 1), bz + (c >> 1), own);
+            lowest = y < lowest ? y : lowest;
+        }
+        // (with room for an edge to bend down more once the world is done)
+        for (int d = 1; d <= 2 && lowest < static_cast<float>(layer - d + 1) + 0.35f; ++d)
+        {
+            g.put(bx, layer - d, bz, LAVA);
+            if (g.get(bx, layer - d - 1, bz) == AIR)
+                g.put(bx, layer - d - 1, bz, STONE);
+        }
     }
 }
 
@@ -4657,9 +4669,10 @@ const Face kFaces[6] = {
     {{0, 0, -1}, {{1, 0, 0}, {0, 0, 0}, {0, 1, 0}, {1, 1, 0}}, {{0, 1}, {1, 1}, {1, 0}, {0, 0}}}};
 
 // The surface of the lava in the column (cx, cz) nearest the height
-// around (in blocks), within three layers of it; false if there is none.
+// around (in blocks), within three layers of it, and the layer of its top
+// cell; false if there is none.
 // (not "near": windows.h defines it as nothing)
-bool lavaSurface(const Grid &g, int cx, int cz, float around, float &surface)
+bool lavaSurface(const Grid &g, int cx, int cz, float around, float &surface, int &layer)
 {
     const int base = static_cast<int>(floorf(around));
     bool found = false;
@@ -4668,23 +4681,30 @@ bool lavaSurface(const Grid &g, int cx, int cz, float around, float &surface)
         {
             const float s = static_cast<float>(l) + lavaHeight(g, cx, l, cz);
             if (!found || fabsf(s - around) < fabsf(surface - around))
+            {
                 surface = s;
+                layer = l;
+            }
             found = true;
         }
     return found;
 }
 
-// How high the lava's surface stands at the grid point (gx, gz), for the
-// cell whose surface is own (in blocks): the mean of the surfaces round
-// it that run on from it, those within a block and a quarter of each
-// other, so a river's cells join in one sloping surface down its steps.
-// Where the lava beside it is much lower, or open air (it pours over an
-// edge), the surface bends down a little at the edge, as water does
-// (lipDrop()). The same for every cell that shares the point, so their
-// faces stay joined.
+// How high the lava's surface stands at the grid point (gx, gz) (in
+// blocks, from the bottom of the world), for the cell whose surface is
+// own: the mean of the surfaces round it that run on from it (those
+// within two and a half blocks of each other, so the cells of a river
+// join in one surface even where it steps down diagonally). Where the lava
+// beside it is much lower, or open air (it pours over an edge), the
+// surface bends down a little, as water does (lipDrop()). It never dips
+// more than two blocks below the floor of the highest of those cells
+// (slopeLava() puts lava under the river where it dips) nor rises more
+// than two above the lowest. Worked out the same for every cell that
+// shares the point, to the last bit, so their faces meet without a crack.
 float lavaCorner(const Grid &g, int gx, int gz, float own)
 {
     float s[4];
+    int layers[4];
     int n = 0;
     int empty[4][2];
     int holes = 0;
@@ -4692,58 +4712,169 @@ float lavaCorner(const Grid &g, int gx, int gz, float own)
         for (int dz = -1; dz <= 0; ++dz)
         {
             float v = 0.0f;
-            if (lavaSurface(g, gx + dx, gz + dz, own, v))
-                s[n++] = v;
+            int l = 0;
+            if (lavaSurface(g, gx + dx, gz + dz, own, v, l))
+            {
+                // in order of height (insertion: at most four)
+                int i = n++;
+                for (; i > 0 && s[i - 1] > v; --i)
+                {
+                    s[i] = s[i - 1];
+                    layers[i] = layers[i - 1];
+                }
+                s[i] = v;
+                layers[i] = l;
+            }
             else
             {
                 empty[holes][0] = gx + dx;
                 empty[holes++][1] = gz + dz;
             }
         }
-    std::sort(s, s + n);
+    if (n == 0)
+        return own;
     int at = 0;
     for (int i = 1; i < n; ++i)
         if (fabsf(s[i] - own) < fabsf(s[at] - own))
             at = i;
     int lo = at, hi = at;
-    while (lo > 0 && s[lo] - s[lo - 1] <= 1.25f)
+    while (lo > 0 && s[lo] - s[lo - 1] <= 2.5f)
         --lo;
-    while (hi + 1 < n && s[hi + 1] - s[hi] <= 1.25f)
+    while (hi + 1 < n && s[hi + 1] - s[hi] <= 2.5f)
         ++hi;
     float sum = 0.0f;
+    int lowest = layers[lo], highest = layers[lo];
     for (int i = lo; i <= hi; ++i)
+    {
         sum += s[i];
-    const float mean = sum / static_cast<float>(hi - lo + 1);
+        lowest = layers[i] < lowest ? layers[i] : lowest;
+        highest = layers[i] > highest ? layers[i] : highest;
+    }
     bool edge = lo > 0; // lava much lower beside it
     const int layer = static_cast<int>(floorf(s[lo] - 0.01f));
     for (int i = 0; i < holes; ++i)
         edge = edge || !g.opaque(empty[i][0], layer, empty[i][1]);
-    return mean - (edge ? 0.3f : 0.0f);
-}
-
-// The height of the lava's surface at the grid point (gx, gz) over the
-// lava cell (bx, j, bz), in that cell: where its surface meets whatever
-// is beside it. (It may dip into the cell below where that is lava too.)
-float lavaTop(const Grid &g, int bx, int j, int bz, int gx, int gz)
-{
-    if (g.get(bx, j + 1, bz) != AIR)
-        return 1.0f;
-    const float y = lavaCorner(g, gx, gz, static_cast<float>(j) + lavaHeight(g, bx, j, bz)) -
-                    static_cast<float>(j);
-    const float lowest = g.get(bx, j - 1, bz) == LAVA ? -0.98f : 0.02f;
-    return y < lowest ? lowest : (y > 1.3f ? 1.3f : y);
+    const float h = sum / static_cast<float>(hi - lo + 1) - (edge ? 0.3f : 0.0f);
+    const float deepest = static_cast<float>(highest) - 1.98f;
+    const float tallest = static_cast<float>(lowest) + 2.0f;
+    return h < deepest ? deepest : (h > tallest ? tallest : h);
 }
 
 // How high the lava in the column of the lava cell (bx, j, bz) stands at
-// the grid point (gx, gz), measured from the bottom of that cell (2 or
-// more: it stands well above it).
-float lavaLevelAt(const Grid &g, int bx, int j, int bz, int gx, int gz)
+// the grid point (gx, gz), in blocks from the bottom of the world: its
+// surface there (lavaCorner()), or the top of its top cell under water or
+// a block.
+float lavaFill(const Grid &g, int bx, int j, int bz, int gx, int gz)
 {
-    if (g.get(bx, j + 1, bz) != LAVA)
-        return lavaTop(g, bx, j, bz, gx, gz);
-    if (g.get(bx, j + 2, bz) == LAVA)
-        return 2.0f;
-    return 1.0f + lavaTop(g, bx, j + 1, bz, gx, gz);
+    int top = j;
+    while (top < j + 4 && g.get(bx, top + 1, bz) == LAVA)
+        ++top;
+    if (g.get(bx, top + 1, bz) != AIR)
+        return static_cast<float>(top + 1);
+    return lavaCorner(g, gx, gz, static_cast<float>(top) + lavaHeight(g, bx, top, bz));
+}
+
+// How far up the layer m of the column (cx, cz) is filled at the grid
+// point (gx, gz), as seen from the side: by its lava, by a block (all of
+// it), or by lava rising into it from below; the bottom of the layer if
+// nothing.
+float filledTo(const Grid &g, int cx, int m, int cz, int gx, int gz)
+{
+    const int b = g.get(cx, m, cz);
+    const float bottom = static_cast<float>(m);
+    if (b == LAVA)
+        return lavaFill(g, cx, m, cz, gx, gz);
+    if (g.opaque(cx, m, cz))
+        return bottom + 1.0f;
+    if (g.get(cx, m - 1, cz) == LAVA)
+    {
+        const float y = lavaFill(g, cx, m - 1, cz, gx, gz);
+        return y > bottom ? y : bottom;
+    }
+    return bottom;
+}
+
+// How far under the lava's surface the faces that meet it reach, in
+// blocks: the lava hides that much of them, and with it any pixel a crack
+// along the seam could let through.
+constexpr float kLavaSkirt = 0.04f;
+
+// a + (b - a) * t, giving a and b themselves (to the last bit) at t 0 and
+// 1, and a when both are the same
+float between(float a, float b, float t)
+{
+    return a == b ? a : (1.0f - t) * a + t * b;
+}
+
+// A point on a side face, from its four corners as kFaces orders them
+// (bottom and top at t 0: 0 and 3; at t 1: 1 and 2): t of the way across
+// and at the height y from the bottom of the world (in blocks; its cell's
+// floor at floorY). Everything else is taken between the corners, the
+// picture no further than the top of the cell.
+Vertex sidePoint(const Vertex corners[4], float t, float y, float floorY)
+{
+    float up = y - floorY;
+    up = up < 0.0f ? 0.0f : (up > 1.0f ? 1.0f : up);
+    Vertex v = corners[0];
+    auto mix = [&](const float *b0, const float *b1, const float *t1, const float *t0, float *out,
+                   int n) {
+        for (int k = 0; k < n; ++k)
+            out[k] = between(between(b0[k], b1[k], t), between(t0[k], t1[k], t), up);
+    };
+    mix(corners[0].pos, corners[1].pos, corners[2].pos, corners[3].pos, v.pos, 3);
+    mix(corners[0].normal, corners[1].normal, corners[2].normal, corners[3].normal, v.normal, 3);
+    mix(corners[0].uv, corners[1].uv, corners[2].uv, corners[3].uv, v.uv, 2);
+    mix(corners[0].color, corners[1].color, corners[2].color, corners[3].color, v.color, 3);
+    mix(corners[0].extra, corners[1].extra, corners[2].extra, corners[3].extra, v.extra, 4);
+    v.pos[1] = y * kBlock;
+    return v;
+}
+
+// Puts on out the part of a side face (its corners as for sidePoint())
+// between the lines low and high across it (their heights at t 0 and 1,
+// from the bottom of the world, in blocks) and within floorY..ceilY. It is
+// cut where a line crosses the floor, the ceiling or the other line, so
+// each piece is exactly that shape and its edges lie on the lines; a piece
+// that comes to a point there has a corner twice (a triangle).
+void addSidePart(const Vertex corners[4], float floorY, float ceilY, const float low[2],
+                 const float high[2], std::vector<Vertex> &out)
+{
+    float cuts[8] = {0.0f, 1.0f};
+    int n = 2;
+    auto cross = [&](float a0, float a1, float level) {
+        if ((a0 - level) * (a1 - level) < 0.0f)
+            cuts[n++] = (level - a0) / (a1 - a0);
+    };
+    cross(low[0], low[1], floorY);
+    cross(low[0], low[1], ceilY);
+    cross(high[0], high[1], floorY);
+    cross(high[0], high[1], ceilY);
+    const float d0 = high[0] - low[0], d1 = high[1] - low[1];
+    if (d0 * d1 < 0.0f)
+        cuts[n++] = d0 / (d0 - d1);
+    std::sort(cuts, cuts + n);
+    auto clampY = [&](float y) { return y < floorY ? floorY : (y > ceilY ? ceilY : y); };
+    for (int i = 0; i + 1 < n; ++i)
+    {
+        const float ta = cuts[i], tb = cuts[i + 1];
+        if (tb - ta < 1e-5f)
+            continue;
+        const float tm = 0.5f * (ta + tb);
+        if (clampY(between(high[0], high[1], tm)) - clampY(between(low[0], low[1], tm)) < 1e-4f)
+            continue; // nothing between them here
+        const float ts[2] = {ta, tb};
+        float lo[2], hi[2];
+        for (int e = 0; e < 2; ++e)
+        {
+            lo[e] = clampY(between(low[0], low[1], ts[e]));
+            hi[e] = clampY(between(high[0], high[1], ts[e]));
+            hi[e] = hi[e] < lo[e] ? lo[e] : hi[e];
+        }
+        out.push_back(sidePoint(corners, ta, lo[0], floorY));
+        out.push_back(sidePoint(corners, tb, lo[1], floorY));
+        out.push_back(sidePoint(corners, tb, hi[1], floorY));
+        out.push_back(sidePoint(corners, ta, hi[0], floorY));
+    }
 }
 
 void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
@@ -4757,19 +4888,22 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
         // shows its face behind them.
         const int beside = g.get(ox, oy, oz);
         // lava whose surface runs below the top of the cell beside it shows
-        // the side of the block there above it (from its surface up)
-        float low[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        // the side of the block there above it: from its surface (a little
+        // under it, where the lava hides the seam) up, cut at exactly the
+        // line the lava's faces meet it along
         bool lowLava = false;
+        float lavaLine[2] = {0.0f, 0.0f}; // at corners 0 and 1's upright edges
         if (beside == LAVA && f.normal[1] == 0)
-            for (int c = 0; c < 4; ++c)
-            {
-                const float y =
-                    lavaLevelAt(g, ox, oy, oz, bx + f.corner[c][0], bz + f.corner[c][2]);
-                // (never quite the top: a face of no height at one end has
-                // a triangle of no area, which counts as wound backwards)
-                low[c] = y < 0.0f ? 0.0f : (y > 0.998f ? 0.998f : y);
-                lowLava = lowLava || low[c] < 0.997f;
-            }
+        {
+            for (int e = 0; e < 2; ++e)
+                lavaLine[e] = lavaFill(g, ox, oy, oz, bx + f.corner[e][0], bz + f.corner[e][2]);
+            const float top = static_cast<float>(j + 1);
+            if (lavaLine[0] >= top && lavaLine[1] >= top)
+                continue; // all under the lava
+            lowLava = true;
+            for (float &y : lavaLine)
+                y -= kLavaSkirt;
+        }
         if (g.opaque(ox, oy, oz) && !isLeafBlock(beside) && !lowLava)
             continue;
         // between two leaf blocks one face does for both sides (faces are
@@ -4795,6 +4929,7 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             axisB = 1;
         }
         const int texture = textureOf(b, f.normal[1] > 0 ? 0 : (f.normal[1] < 0 ? 1 : 2));
+        Vertex corners[4];
         for (int c = 0; c < 4; ++c)
         {
             int da[3] = {0, 0, 0};
@@ -4834,24 +4969,31 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
             // second extra, which a block never uses to sway).
             const float heat = glowFactor(warm / count);
 
-            Vertex v;
+            Vertex &v = corners[c];
             v.pos[0] = static_cast<float>(bx + f.corner[c][0]) * kBlock;
-            const float y = f.corner[c][1] == 1 ? 1.0f : low[c];
-            v.pos[1] = (static_cast<float>(j) + y) * kBlock;
+            v.pos[1] = static_cast<float>(j + f.corner[c][1]) * kBlock;
             v.pos[2] = static_cast<float>(bz + f.corner[c][2]) * kBlock;
             for (int k = 0; k < 3; ++k)
                 v.normal[k] = static_cast<float>(f.normal[k]);
             const float self = blockGlow(b);
             v.color[0] = v.color[1] = v.color[2] = tint;
             v.uv[0] = f.uv[c][0];
-            v.uv[1] = f.normal[1] != 0 ? f.uv[c][1] : 1.0f - y;
+            v.uv[1] = f.uv[c][1];
             v.extra[0] = self;
             v.extra[1] = self > 0.0f ? 0.0f : -heat;
             v.extra[2] = glowFactor(cool / count);
             v.extra[3] = skyFactor(sky / count) * ao[open];
             v.foliage = isLeafBlock(b) ? 1.0f : 0.0f;
-            batches[static_cast<size_t>(texture)].push_back(v);
         }
+        std::vector<Vertex> &out = batches[static_cast<size_t>(texture)];
+        if (lowLava)
+        {
+            const float top[2] = {static_cast<float>(j + 1), static_cast<float>(j + 1)};
+            addSidePart(corners, static_cast<float>(j), static_cast<float>(j + 1), lavaLine, top,
+                        out);
+        }
+        else
+            out.insert(out.end(), corners, corners + 4);
     }
 }
 
@@ -5070,116 +5212,118 @@ void addWaterFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
     }
 }
 
-// The faces of a lava block, in the solid batches: its surface, which
-// slopes and joins the lava round it (lavaCorner()), and its sides and
-// underside where they show. It shines by itself, every face alike, lit
-// by the sky above the lava rather than the light each face looks into,
-// so a side facing away from the sun is no darker than the surface.
+// The faces of a lava block, in the solid batches: the surface of its
+// column if it is the top cell, which slopes and joins the lava round it
+// (lavaCorner()), and its sides and underside where they show. Every
+// height is worked out from the bottom of the world in the same way for
+// every face that shares it, so faces meet to the last bit and no crack
+// shows between them: a side shows, layer by layer, from what fills the
+// column beside it (filledTo(): the same for the two sides that meet at an
+// upright edge) up to this column's lava there. It shines by itself,
+// every face alike, lit by the sky above the lava rather than the light
+// each face looks into, so a side facing away from the sun is no darker
+// than the surface.
 void addLavaFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
 {
-    // How high the lava in this column stands at the corners (x, z), in
-    // this cell: its surface if it is the top cell (which may rise a little
-    // above it, or dip into lava below), otherwise full up to the next;
-    // and how much of the cell that fills, for its sides.
-    float surface[2][2], top[2][2];
+    const bool open = g.get(bx, j + 1, bz) == AIR; // its top is the surface
+    float fill[2][2];                              // the column's lava at the corners (x, z)
     for (int cx = 0; cx < 2; ++cx)
         for (int cz = 0; cz < 2; ++cz)
-        {
-            const float y = lavaLevelAt(g, bx, j, bz, bx + cx, bz + cz);
-            const float highest = g.get(bx, j + 1, bz) == AIR ? 1.3f : 1.0f;
-            surface[cx][cz] = y;
-            top[cx][cz] = y < 0.0f ? 0.0f : (y > highest ? highest : y);
-        }
+            fill[cx][cz] = lavaFill(g, bx, j, bz, bx + cx, bz + cz);
+    // the layers its sides take up: its own, and the next where the
+    // surface rises into it
+    int layers = 1;
+    for (int cx = 0; cx < 2; ++cx)
+        for (int cz = 0; cz < 2; ++cz)
+            layers = open && fill[cx][cz] > static_cast<float>(j + 1) ? 2 : layers;
     const float tint = 0.9f + 0.1f * static_cast<float>(hash(bx * 7 + j, bz, 401u) % 100u) / 100.0f;
     int above = j + 1; // the cell over the column's surface
     while (above < j + 4 && g.get(bx, above, bz) == LAVA)
         ++above;
-    const float sky = skyFactor(static_cast<float>(g.skyAt(bx, above, bz)));
+    Vertex v;
+    v.color[0] = v.color[1] = v.color[2] = tint;
+    v.extra[0] = blockGlow(LAVA);
+    v.extra[1] = 0.0f;
+    v.extra[2] = glowFactor(static_cast<float>(g.coolAt(bx, above, bz)));
+    v.extra[3] = skyFactor(static_cast<float>(g.skyAt(bx, above, bz)));
+    v.foliage = 0.0f;
     for (const Face &f : kFaces)
     {
         const int ox = bx + f.normal[0], oy = j + f.normal[1], oz = bz + f.normal[2];
         const int beside = g.get(ox, oy, oz);
-        if (oy < kMinY || (f.normal[1] != 0 && beside == LAVA))
-            continue;
-        if (f.normal[1] > 0 && g.opaque(ox, oy, oz) && !isLeafBlock(beside))
-            continue;
-        if (f.normal[1] < 0 && g.opaque(ox, oy, oz))
-            continue;
-        // A side shows from whatever fills the cell beside it up to the
-        // lava's surface here: from the lava there (which may stand lower,
-        // where the river steps down), from the top of a block (nothing,
-        // unless the surface rises above it), or from the bottom.
-        float low[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        if (f.normal[1] == 0)
-        {
-            if (beside != LAVA && g.opaque(ox, oy, oz) && g.opaque(ox, oy + 1, oz))
-                continue;
-            for (int c = 0; c < 4; ++c)
-            {
-                const int gx = bx + f.corner[c][0], gz = bz + f.corner[c][2];
-                float y = 0.0f;
-                if (beside == LAVA)
-                    y = lavaLevelAt(g, ox, j, oz, gx, gz);
-                else if (g.opaque(ox, oy, oz))
-                    y = 1.0f;
-                else if (g.get(ox, j - 1, oz) == LAVA)
-                    y = lavaLevelAt(g, ox, j - 1, oz, gx, gz) - 1.0f;
-                low[c] = y < 0.0f ? 0.0f : y;
-            }
-        }
-        float y[4];
-        bool shows = f.normal[1] != 0;
-        for (int c = 0; c < 4; ++c)
-        {
-            const float high = top[f.corner[c][0]][f.corner[c][2]];
-            if (f.normal[1] > 0)
-                y[c] = surface[f.corner[c][0]][f.corner[c][2]];
-            else if (f.normal[1] < 0)
-                y[c] = 0.0f;
-            else
-            {
-                // (never of no height at one end: a triangle of no area
-                // counts as wound backwards)
-                y[c] =
-                    f.corner[c][1] == 1 ? high : (low[c] < high - 0.002f ? low[c] : high - 0.002f);
-                shows = shows || high > low[c] + 0.001f;
-            }
-        }
-        if (!shows)
-            continue;
-
-        Vertex v;
-        for (int k = 0; k < 3; ++k)
-            v.normal[k] = static_cast<float>(f.normal[k]);
-        if (f.normal[1] > 0)
-        {
-            // the sloping surface's own normal
-            const float slopeX =
-                0.5f * (surface[1][0] + surface[1][1] - surface[0][0] - surface[0][1]);
-            const float slopeZ =
-                0.5f * (surface[0][1] + surface[1][1] - surface[0][0] - surface[1][0]);
-            const float length = sqrtf(slopeX * slopeX + 1.0f + slopeZ * slopeZ);
-            v.normal[0] = -slopeX / length;
-            v.normal[1] = 1.0f / length;
-            v.normal[2] = -slopeZ / length;
-        }
-        v.color[0] = v.color[1] = v.color[2] = tint;
-        v.extra[0] = blockGlow(LAVA);
-        v.extra[1] = 0.0f;
-        v.extra[2] = glowFactor(static_cast<float>(g.coolAt(bx, above, bz)));
-        v.extra[3] = sky;
-        v.foliage = 0.0f;
         const int texture = textureOf(LAVA, f.normal[1] > 0 ? 0 : (f.normal[1] < 0 ? 1 : 2));
         std::vector<Vertex> &out = batches[static_cast<size_t>(texture)];
-        for (int c = 0; c < 4; ++c)
+        if (f.normal[1] != 0)
         {
-            v.pos[0] = static_cast<float>(bx + f.corner[c][0]) * kBlock;
-            v.pos[1] = (static_cast<float>(j) + y[c]) * kBlock;
-            v.pos[2] = static_cast<float>(bz + f.corner[c][2]) * kBlock;
-            v.uv[0] = f.uv[c][0];
-            // sides show as much of the texture as they are tall
-            v.uv[1] = f.normal[1] != 0 ? f.uv[c][1] : 1.0f - (y[c] < 1.0f ? y[c] : 1.0f);
-            out.push_back(v);
+            if (oy < kMinY || beside == LAVA || (g.opaque(ox, oy, oz) && !isLeafBlock(beside)))
+                continue;
+            for (int k = 0; k < 3; ++k)
+                v.normal[k] = static_cast<float>(f.normal[k]);
+            if (f.normal[1] > 0 && open)
+            {
+                // the sloping surface's own normal
+                const float slopeX = 0.5f * (fill[1][0] + fill[1][1] - fill[0][0] - fill[0][1]);
+                const float slopeZ = 0.5f * (fill[0][1] + fill[1][1] - fill[0][0] - fill[1][0]);
+                const float length = sqrtf(slopeX * slopeX + 1.0f + slopeZ * slopeZ);
+                v.normal[0] = -slopeX / length;
+                v.normal[1] = 1.0f / length;
+                v.normal[2] = -slopeZ / length;
+            }
+            for (int c = 0; c < 4; ++c)
+            {
+                const float y = f.normal[1] < 0 ? static_cast<float>(j)
+                                                : (open ? fill[f.corner[c][0]][f.corner[c][2]]
+                                                        : static_cast<float>(j + 1));
+                v.pos[0] = static_cast<float>(bx + f.corner[c][0]) * kBlock;
+                v.pos[1] = y * kBlock;
+                v.pos[2] = static_cast<float>(bz + f.corner[c][2]) * kBlock;
+                v.uv[0] = f.uv[c][0];
+                v.uv[1] = f.uv[c][1];
+                out.push_back(v);
+            }
+            continue;
+        }
+        for (int k = 0; k < 3; ++k)
+            v.normal[k] = static_cast<float>(f.normal[k]);
+        for (int m = j; m < j + layers; ++m)
+        {
+            const float floorY = static_cast<float>(m);
+            // the top cell reaches as high as its surface
+            const float ceilY = open && m == j + layers - 1 ? 1e9f : floorY + 1.0f;
+            Vertex corners[4];
+            for (int c = 0; c < 4; ++c)
+            {
+                corners[c] = v;
+                corners[c].pos[0] = static_cast<float>(bx + f.corner[c][0]) * kBlock;
+                corners[c].pos[1] = static_cast<float>(m + f.corner[c][1]) * kBlock;
+                corners[c].pos[2] = static_cast<float>(bz + f.corner[c][2]) * kBlock;
+                corners[c].uv[0] = f.uv[c][0];
+                corners[c].uv[1] = f.uv[c][1];
+            }
+            // at the upright edges of corners 0 and 1: up to the lava here,
+            // from what fills the columns beside the edge (the one this side
+            // faces and the one next to it)
+            float low[2], high[2];
+            bool shows = false;
+            for (int e = 0; e < 2; ++e)
+            {
+                const int gx = bx + f.corner[e][0], gz = bz + f.corner[e][2];
+                const int ax = f.normal[0] != 0 ? ox : gx - 1, az = f.normal[0] != 0 ? gz - 1 : oz;
+                const int cx = f.normal[0] != 0 ? ox : gx, cz = f.normal[0] != 0 ? gz : oz;
+                const float a = filledTo(g, ax, m, az, gx, gz);
+                const float b = filledTo(g, cx, m, cz, gx, gz);
+                low[e] = a < b ? a : b;
+                high[e] = fill[f.corner[e][0]][f.corner[e][2]];
+                const float lo = low[e] < floorY ? floorY : (low[e] > ceilY ? ceilY : low[e]);
+                const float hi = high[e] < floorY ? floorY : (high[e] > ceilY ? ceilY : high[e]);
+                shows = shows || hi - lo > 1e-3f;
+            }
+            if (!shows)
+                continue;
+            // (a little under what is beside it, which hides the seam)
+            for (float &y : low)
+                y -= kLavaSkirt;
+            addSidePart(corners, floorY, ceilY, low, high, out);
         }
     }
 }
@@ -6308,7 +6452,9 @@ void LandWorld::buildScene(Scene &s, bool flat)
                         if (b == AIR && s.grid.plant[cell] == NO_PLANT)
                             continue;
                         low = j < low ? j : low;
-                        high = j > high ? j : high;
+                        // (a lava surface may rise into the cell above)
+                        const int reach = b == LAVA ? j + 1 : j;
+                        high = reach > high ? reach : high;
                         if (b == WATER)
                         {
                             addWaterFaces(s.grid, bx, j, bz, chunk.water);
