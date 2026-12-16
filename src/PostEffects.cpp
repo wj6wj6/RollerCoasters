@@ -563,12 +563,14 @@ bool PostEffects::init()
     m_skyLoc.dusk = loc(m_skyProgram, "uDusk");
     m_skyLoc.time = loc(m_skyProgram, "uTime");
     m_skyLoc.overcast = loc(m_skyProgram, "uOvercast");
+    m_skyLoc.cloudQuality = loc(m_skyProgram, "uCloudQuality");
 
     m_ssaoLoc.depth = loc(m_ssaoProgram, "uDepth");
     m_ssaoLoc.proj = loc(m_ssaoProgram, "uProj");
     m_ssaoLoc.invProj = loc(m_ssaoProgram, "uInvProj");
     m_ssaoLoc.texel = loc(m_ssaoProgram, "uTexel");
     m_ssaoLoc.radius = loc(m_ssaoProgram, "uRadius");
+    m_ssaoLoc.samples = loc(m_ssaoProgram, "uSamples");
 
     m_aoApplyLoc.ao = loc(m_aoApplyProgram, "uAO");
     m_aoApplyLoc.texel = loc(m_aoApplyProgram, "uTexel");
@@ -598,6 +600,7 @@ bool PostEffects::init()
     m_wetLoc.day = loc(m_wetProgram, "uDay");
     m_wetLoc.dusk = loc(m_wetProgram, "uDusk");
     m_wetLoc.overcast = loc(m_wetProgram, "uOvercast");
+    m_wetLoc.cloudQuality = loc(m_wetProgram, "uCloudQuality");
     m_wetLoc.lightDir = loc(m_wetProgram, "uLightDir");
     m_wetLoc.lightColor = loc(m_wetProgram, "uLightColor");
     m_materialLoc.material = loc(m_materialProgram, "uMaterial");
@@ -641,6 +644,7 @@ bool PostEffects::init()
     m_waterLoc.dusk = loc(m_waterProgram, "uDusk");
     m_waterLoc.night = loc(m_waterProgram, "uNight");
     m_waterLoc.overcast = loc(m_waterProgram, "uOvercast");
+    m_waterLoc.cloudQuality = loc(m_waterProgram, "uCloudQuality");
     m_waterLoc.waterLevel = loc(m_waterProgram, "uWaterLevel");
     m_waterLoc.fogDensity = loc(m_waterProgram, "uFogDensity");
     m_waterLoc.under = loc(m_waterProgram, "uUnder");
@@ -926,6 +930,15 @@ void PostEffects::setWaterDetail(const RenderPlan::WaterReflections &reflections
     m_underwaterPlan = underwater;
 }
 
+void PostEffects::setEffectDetail(const RenderPlan::Ssao &ssao,
+                                  const RenderPlan::Particles &particles,
+                                  const RenderPlan::Clouds &clouds)
+{
+    m_ssaoPlan = ssao;
+    m_particlesPlan = particles;
+    m_cloudsPlan = clouds;
+}
+
 void PostEffects::beginReflection()
 {
     bindTarget(m_reflection);
@@ -980,6 +993,7 @@ void PostEffects::drawSky(const SkyState &sky, float time, bool behind)
     glUniform1f(m_skyLoc.dusk, sky.dusk);
     glUniform1f(m_skyLoc.time, time);
     glUniform1f(m_skyLoc.overcast, sky.overcast);
+    glUniform1i(m_skyLoc.cloudQuality, m_cloudsPlan.skyQuality()); // (Clouds)
     if (!behind)
     {
         fullscreenQuad();
@@ -1023,6 +1037,7 @@ void PostEffects::applySSAO()
     glUniform2f(m_ssaoLoc.texel, 2.0f / static_cast<float>(m_width),
                 2.0f / static_cast<float>(m_height));
     glUniform1f(m_ssaoLoc.radius, SeaPlan::kSsaoRadius);
+    glUniform1i(m_ssaoLoc.samples, m_ssaoPlan.samples);
     fullscreenQuad();
     unbindTextures(1);
 
@@ -1087,6 +1102,7 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
     glUniform1f(m_wetLoc.day, sky.day);
     glUniform1f(m_wetLoc.dusk, sky.dusk);
     glUniform1f(m_wetLoc.overcast, sky.overcast);
+    glUniform1i(m_wetLoc.cloudQuality, m_cloudsPlan.workedOutQuality()); // (Clouds)
     glUniform3fv(m_wetLoc.lightDir, 1, sky.lightDir);
     glUniform3fv(m_wetLoc.lightColor, 1, sky.lightColor);
     glPushAttrib(GL_COLOR_BUFFER_BIT);
@@ -1329,6 +1345,7 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, 
         glUniform1f(m_waterLoc.dusk, sky.dusk);
         glUniform1f(m_waterLoc.night, sky.night);
         glUniform1f(m_waterLoc.overcast, sky.overcast);
+        glUniform1i(m_waterLoc.cloudQuality, m_cloudsPlan.workedOutQuality()); // (Clouds)
         glUniform1f(m_waterLoc.waterLevel, waterLevel);
     }
     glUniform1f(m_waterLoc.fogDensity, SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
@@ -1449,7 +1466,8 @@ void PostEffects::drawRain(const SkyState &sky, float time, float rain)
         identity(invView);
     if (m_rainSeeds.empty())
         m_rainSeeds = SeaPlan::rainSeeds();
-    const int streaks = SeaPlan::rainStreaks(rain);
+    // (Particles: a share of them, RenderPlan::particles)
+    const int streaks = RenderPlan::particleCount(SeaPlan::rainStreaks(rain), m_particlesPlan);
     float colour[3];
     SeaPlan::rainColour(sky.day, colour);
 
@@ -1501,15 +1519,21 @@ void PostEffects::drawParticles(const SkyState &sky, float time)
 
     glUniform1i(m_particleLoc.mode, 0);
     glUniform3fv(m_particleLoc.color, 1, speckColour);
+    // (Particles: the first of them, RenderPlan::particles; the bubbles
+    // from every source, SeaPlan::bubbles)
+    const size_t specks = static_cast<size_t>(
+        RenderPlan::particleCount(static_cast<int>(m_specks.size() / 3), m_particlesPlan));
+    const size_t bubbleCount = static_cast<size_t>(
+        RenderPlan::particleCount(static_cast<int>(bubbles.size() / 4), m_particlesPlan));
     glBegin(GL_POINTS);
-    for (size_t i = 0; i + 2 < m_specks.size(); i += 3)
+    for (size_t i = 0; i + 2 < m_specks.size() && i < 3 * specks; i += 3)
         glVertex3f(m_specks[i], m_specks[i + 1], m_specks[i + 2]);
     glEnd();
 
     glUniform1i(m_particleLoc.mode, 1);
     glUniform3fv(m_particleLoc.color, 1, bubbleColour);
     glBegin(GL_POINTS);
-    for (size_t i = 0; i + 3 < bubbles.size(); i += 4)
+    for (size_t i = 0; i + 3 < bubbles.size() && i < 4 * bubbleCount; i += 4)
         glVertex4f(bubbles[i], bubbles[i + 1], bubbles[i + 2], bubbles[i + 3]);
     glEnd();
 
@@ -1781,6 +1805,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     // (and the cloud shadows worked out once into a map, not again for
     // every pixel of every pass)
     lighting.setBakeCloudShadows(true);
+    lighting.setCloudShadows(toggles.clouds.drawn); // (Clouds Off: none)
     lighting.prepare(frame);
     if (frame.shadows)
     {
@@ -1828,6 +1853,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
 
     frame.hdr = true;
     effects.setWaterDetail(toggles.reflections, toggles.underwater);
+    effects.setEffectDetail(toggles.ssaoPlan, toggles.particles, toggles.clouds);
     effects.beginFrame(width, height);
     // (not in the top view, which is for placing control points: there the
     // ink outlined every ripple of the sea and every leaf into dark smears)
@@ -1894,7 +1920,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     }
 
     PerfScope phase(PerfStage::Post);
-    if (toggles.ssao)
+    if (toggles.ssao && toggles.ssaoPlan.on) // (SSAO Off: no passes)
         effects.applySSAO();
     if (SeaPlan::wetWanted(frame.wetness, underwater, frame.orthographic))
         effects.applyWetGround(lighting, frame.wetness, frame.rain, frame.time);

@@ -80,7 +80,33 @@ struct GraphicsSettings
     bool underwaterFancy = true;
     bool bloom = true;   // bright light glows
     bool godRays = true; // the sun shines through gaps in rays
-    bool ssao = true;    // screen space ambient occlusion
+    // screen space ambient occlusion: how many points each pixel probes
+    // (RenderPlan::ssao); a Level, Off none
+    int ssao = LevelHigh;
+    bool ssaoOn() const
+    {
+        return ssao != LevelOff;
+    }
+    // the rain's streaks and the specks and bubbles under the water, how
+    // many of them (RenderPlan::particles), as a block game's Particles
+    enum Particles : int
+    {
+        ParticlesMinimal,
+        ParticlesDecreased,
+        ParticlesAll
+    };
+    static constexpr int kParticleLevels = 3;
+    int particles = ParticlesAll;
+    // the sky's clouds and their shadows (RenderPlan::clouds), as a block
+    // game's Clouds: none, plainer (Fast) or the finest (Fancy)
+    enum Clouds : int
+    {
+        CloudsOff,
+        CloudsFast,
+        CloudsFancy
+    };
+    static constexpr int kCloudLevels = 3;
+    int clouds = CloudsFancy;
     // how the special materials' blocks mirror: Materials::Reflections,
     // 0 off, 1 the sky only, 2 traced on screen
     int blockReflections = 2;
@@ -119,6 +145,12 @@ struct GraphicsSettings
     // the same for any Level ("on" is not one)
     static const char *levelName(int level);
     static bool levelFromName(const std::string &name, int &level);
+    // "Minimal", "Decreased", "All" (lower case in data/options.txt and
+    // --particles); "Off", "Fast", "Fancy" for the clouds
+    static const char *particlesName(int level);
+    static bool particlesFromName(const std::string &name, int &level);
+    static const char *cloudsName(int level);
+    static bool cloudsFromName(const std::string &name, int &level);
 
     // The details as data/options.txt lines ("graphics:high", "shadows:on",
     // ...), and one of them read back: false when the line is not one of
@@ -135,8 +167,9 @@ struct GraphicsSettings
     static const char *godRaysLine();
 
     // F3's line: "Graphics: High (shader, high shadows, bloom, god rays,
-    // SSAO, screen reflections, high water reflections)", what the details
-    // are after the preset's name.
+    // high SSAO, screen reflections, high water reflections)", what the
+    // details are after the preset's name (fewer particles and plainer or
+    // no clouds when they are).
     std::string summary() const;
 
     bool operator==(const GraphicsSettings &other) const;

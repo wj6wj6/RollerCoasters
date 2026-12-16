@@ -84,6 +84,7 @@ float fbm(vec2 p)
 const char *const kSkyFragment = R"GLSL(
 varying vec2 vUv;
 uniform mat4 uInvViewProj;
+uniform int uCloudQuality; // Clouds: -1 none, 0 plain, 1 fine (RenderPlan::clouds)
 uniform vec3 uSunDir;
 uniform vec3 uMoonDir;
 uniform vec3 uSunColor;    // zero while the sun is down
@@ -199,7 +200,7 @@ void main()
 
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
     col = skyClouds(ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon, uDay, uDusk, uTime,
-                    uOvercast, 1);
+                    uOvercast, uCloudQuality);
 
     gl_FragColor = vec4(col, 1.0);
 }
@@ -638,6 +639,9 @@ vec2 rainSlope(vec2 p, float t)
 )GLSL";
 
 const char *const kWaterFragment = R"GLSL(
+// Clouds (RenderPlan::clouds): the mirrored sky's, -1 none (and no cloud
+// shadows on the water), else 0 (always plain in the reflections)
+uniform int uCloudQuality;
 void main()
 {
     vec3 P = vWorld;
@@ -890,7 +894,8 @@ void main()
                        (noise(P.xz * 0.36 + vec2(-2.3, 4.9)) - 0.5) * 0.5;
     float smoothShore = max(0.0, smoothVert + coastNoise * 0.55);
 
-    float shadow = waterShadowAt(P) * skyCloudShadow(P, uSunDir, uTime, uOvercast);
+    float shadow = waterShadowAt(P) *
+                   (uCloudQuality >= 0 ? skyCloudShadow(P, uSunDir, uTime, uOvercast) : 1.0);
 
     // Sea water both absorbs light, red first, and scatters it off what
     // floats in it: the further the view goes into it, the more of what is
@@ -978,7 +983,7 @@ const char *const kWaterFragmentTail = R"GLSL(
     } else if (uIsland == 0 && uPlanarOn == 0) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
         refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, 0);
+                            uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
@@ -997,11 +1002,11 @@ const char *const kWaterFragmentTail = R"GLSL(
         refl = planar;
         if (planarOk < 0.999)
             refl = mix(skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
-                                    uDusk, uTime, uOvercast, 0),
+                                    uDusk, uTime, uOvercast, uCloudQuality),
                        planar, planarOk);
     } else {
         refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, 0);
+                            uTime, uOvercast, uCloudQuality);
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
         refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
@@ -1913,8 +1918,9 @@ void main()
 // Ambient occlusion and wet ground (step 9b)
 // ---------------------------------------------------------------------
 
-// How much of the sky each pixel sees (at half size): 16 points probed in
-// the hemisphere over the surface, from the depth alone.
+// How much of the sky each pixel sees (at half size): uSamples points (16
+// at High, RenderPlan::ssao) probed in the hemisphere over the surface,
+// from the depth alone.
 const char *const kSsaoFragment = R"GLSL(
 varying vec2 vUv;
 uniform sampler2D uDepth;
@@ -1922,6 +1928,7 @@ uniform mat4 uProj;
 uniform mat4 uInvProj;
 uniform vec2 uTexel;
 uniform float uRadius;
+uniform int uSamples; // 8 to 24 (RenderPlan::kMostSsaoSamples)
 
 vec3 unproject(vec2 uv, float d)
 {
@@ -1962,20 +1969,27 @@ void main()
     if (dot(N, toCamera) < 0.0)
         N = -N;
 
-    // Probe 16 points in the hemisphere above the surface and count how many
-    // end up behind other geometry; IGN rotation keeps half-res AO clean.
+    // Probe the points in the hemisphere above the surface and count how
+    // many end up behind other geometry; IGN rotation keeps half-res AO clean.
+    // (a constant loop bound, left early, for drivers that want one; no
+    // clamp() on ints in GLSL 1.20)
+    const int kMostSamples = 24;
+    int samples = uSamples < 1 ? 1 : (uSamples > kMostSamples ? kMostSamples : uSamples);
+    float n = float(samples);
     float rnd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) *
                 6.2831853;
     float occlusion = 0.0;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < kMostSamples; ++i) {
+        if (i >= samples)
+            break;
         float fi = float(i);
-        float z = 1.0 - (fi + 0.5) / 8.0;
+        float z = 1.0 - (fi + 0.5) / (n * 0.5);
         float r = sqrt(max(1.0 - z * z, 0.0));
         float a = fi * 2.39996 + rnd;
         vec3 dir = vec3(r * cos(a), r * sin(a), z);
         if (dot(dir, N) < 0.0)
             dir = -dir;
-        float scale = mix(0.15, 1.0, (fi + 1.0) / 16.0);
+        float scale = mix(0.15, 1.0, (fi + 1.0) / n);
         vec3 S = P + dir * (uRadius * scale * scale) + N * 0.02;
         vec4 c = uProj * vec4(S, 1.0);
         vec3 ndc = c.xyz / c.w;
@@ -1987,7 +2001,7 @@ void main()
         float range = smoothstep(0.0, 1.0, uRadius / max(length(unproject(suv, sceneDepth) - P), 0.0001));
         occlusion += (sceneDepth < sampleDepth - 0.00002 ? 1.0 : 0.0) * range;
     }
-    float ao = 1.0 - occlusion / 16.0;
+    float ao = 1.0 - occlusion / n;
     gl_FragColor = vec4(ao, ao, ao, 1.0);
 }
 )GLSL";
@@ -2084,6 +2098,7 @@ void main()
 // mirrors softly (its normal broken up a little), not like glass.
 const char *const kWetFragment = R"GLSL(
 varying vec2 vUv;
+uniform int uCloudQuality; // the mirrored sky's clouds: -1 none, else 0 (RenderPlan::clouds)
 uniform mat4 uInvView;
 uniform vec2 uTexel;
 uniform float uWetness;
@@ -2177,7 +2192,7 @@ void main()
     vec4 hit = traceReflection(P + N * 0.05, R, N);
     vec3 worldR = invRot * R;
     vec3 sky = skyDomeColor(worldR, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, 0);
+                            uTime, uOvercast, uCloudQuality);
     // Subtle sun/moon gleam on puddles and wet stone streaks.
     vec3 worldV = invRot * toEye;
     vec3 L = normalize(uLightDir);
