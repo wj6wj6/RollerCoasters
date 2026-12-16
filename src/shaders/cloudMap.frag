@@ -154,7 +154,7 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
                vec3 horizon, float day, float dusk, float time, float overcast, int quality)
 {
     float y = dir.y;
-    if (y <= 0.01)
+    if (y <= 0.01 || quality < 0) // (quality -1: Clouds Off, RenderPlan::clouds)
         return baseCol;
 
     vec2 dirXZ = dir.xz / max(length(dir.xz), 1e-4);

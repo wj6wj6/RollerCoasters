@@ -129,20 +129,36 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
 const int kTopShot = 10; // (step 10f: the Top camera, orthographic)
 const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // ADR 0032 phase 3b: shots drawn again at another Water Reflections level
-// or with Underwater Fast (the shot under the water)
+// or with Underwater Fast (the shot under the water); phase 3c: at another
+// SSAO level, Clouds Off and Fast, and Particles Minimal under the water
+// and in the rain
 struct DetailShot
 {
     const char *name;
     int shot;
     int reflections; // GraphicsSettings::Level
     bool fancy;      // Underwater
+    int ssao = GraphicsSettings::LevelHigh;
+    int particles = GraphicsSettings::ParticlesAll;
+    int clouds = GraphicsSettings::CloudsFancy;
 };
-const int kDetails = 4;
+const int kDetails = 11;
 const DetailShot kDetailList[kDetails] = {
     {"Water Reflections Off", 0, GraphicsSettings::LevelOff, true},
     {"Water Reflections Low", 0, GraphicsSettings::LevelLow, true},
     {"Water Reflections Ultra", 0, GraphicsSettings::LevelUltra, true},
-    {"Underwater Fast", 5, GraphicsSettings::LevelHigh, false}};
+    {"Underwater Fast", 5, GraphicsSettings::LevelHigh, false},
+    {"SSAO Off", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelOff},
+    {"SSAO Low", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelLow},
+    {"SSAO Ultra", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelUltra},
+    {"Clouds Off", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
+     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsOff},
+    {"Clouds Fast", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
+     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFast},
+    {"Particles Minimal", 5, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
+     GraphicsSettings::ParticlesMinimal},
+    {"Particles Minimal (rain)", 6, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
+     GraphicsSettings::ParticlesMinimal}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -652,6 +668,9 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             toggles.water = s.water;
             toggles.reflections = RenderPlan::waterReflections(kDetailList[d].reflections);
             toggles.underwater = RenderPlan::underwater(kDetailList[d].fancy);
+            toggles.ssaoPlan = RenderPlan::ssao(kDetailList[d].ssao);
+            toggles.particles = RenderPlan::particles(kDetailList[d].particles);
+            toggles.clouds = RenderPlan::clouds(kDetailList[d].clouds);
             for (int f = 0; f < 2; ++f)
             {
                 glViewport(0, 0, kWidth, kHeight);
@@ -670,6 +689,9 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         }
         toggles.reflections = RenderPlan::WaterReflections();
         toggles.underwater = RenderPlan::Underwater();
+        toggles.ssaoPlan = RenderPlan::Ssao();
+        toggles.particles = RenderPlan::Particles();
+        toggles.clouds = RenderPlan::Clouds();
         glError = glGetError();
         rails.releaseResources();
         ocean.unload();
@@ -743,6 +765,12 @@ struct VulkanRun
     int detailMirrorWidth[kDetails] = {};
     bool detailMirrorDrawn[kDetails] = {};
     int detailUnderwaterPasses[kDetails] = {};
+    // phase 3c: the specks and bubbles, the rain's streaks, the SSAO's
+    // passes and the cloud shadow maps baked over the two frames
+    int detailParticles[kDetails] = {};
+    int detailRain[kDetails] = {};
+    int detailAoPasses[kDetails] = {};
+    int detailCloudMaps[kDetails] = {};
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -987,9 +1015,14 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 sea.setWaves(s.waves);
                 sea.setWaterDetail(RenderPlan::waterReflections(kDetailList[d].reflections),
                                    RenderPlan::underwater(kDetailList[d].fancy));
+                const RenderPlan::Clouds clouds = RenderPlan::clouds(kDetailList[d].clouds);
+                sea.setEffectDetail(RenderPlan::ssao(kDetailList[d].ssao),
+                                    RenderPlan::particles(kDetailList[d].particles), clouds);
+                sun.setCloudShadows(clouds.drawn);
                 terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
                 seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
                 ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+                const int cloudMaps = sun.cloudMapsDrawn();
                 for (int f = 0; f < 2 && drew; ++f)
                 {
                     LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
@@ -1013,11 +1046,17 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.detailMirrorWidth[d] = static_cast<int>(sea.reflectionExtent().width);
                 run.detailMirrorDrawn[d] = sea.reflectionDrawn();
                 run.detailUnderwaterPasses[d] = sea.underwaterPasses();
+                run.detailParticles[d] = sea.particlesDrawn();
+                run.detailRain[d] = sea.rainStreaksDrawn();
+                run.detailAoPasses[d] = sea.aoPasses();
+                run.detailCloudMaps[d] = sun.cloudMapsDrawn() - cloudMaps;
                 return drew;
             };
             for (int d = 0; d < kDetails && ok; ++d)
                 ok = drawDetail(d);
             sea.setWaterDetail(RenderPlan::WaterReflections(), RenderPlan::Underwater());
+            sea.setEffectDetail(RenderPlan::Ssao(), RenderPlan::Particles(), RenderPlan::Clouds());
+            sun.setCloudShadows(true);
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
             // bloom passes but the god rays, which have their own switch;
             // then God Rays off as well (the validation layer watches it)
@@ -1336,8 +1375,8 @@ void checkLayout()
         SeaGlsl::Program::Ssao,       SeaGlsl::Program::AoApply,   SeaGlsl::Program::Wet,
         SeaGlsl::Program::Materials};
     // the blocks' sizes as the shaders have them
-    const uint32_t sizes[] = {160, 832, 48, 32, 336, 80, 144, 176,
-                              16,  16,  96, 16, 144, 16, 352, 304};
+    const uint32_t sizes[] = {176, 832, 48, 32, 336, 80, 144, 176,
+                              16,  16,  96, 16, 144, 16, 368, 304};
     static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
                   "a size for each program");
     bool vec3ThenFloat = false, array = false;
@@ -1666,7 +1705,9 @@ void checkSeaData()
     bool atSource = bubbles.size() == 2u * SeaPlan::kBubblesPerSource * 4u;
     for (size_t i = 0; atSource && i < bubbles.size(); i += 4)
     {
-        const size_t at = i / 4 / SeaPlan::kBubblesPerSource * 3;
+        // (each source's first bubble, then each one's second: a share of
+        // them from the front, as Particles draws, rises from every source)
+        const size_t at = i / 4 % (sources.size() / 3) * 3;
         atSource = bubbles[i] == sources[at] && bubbles[i + 1] == sources[at + 1] &&
                    bubbles[i + 2] == sources[at + 2] && bubbles[i + 3] >= 0.0f &&
                    bubbles[i + 3] < 1.0f;
@@ -2081,6 +2122,45 @@ int main(int argc, char **argv)
             expect(run.detailMirrorWidth[d] == wanted &&
                        run.detailMirrorDrawn[d] == (plan.mirror && !under),
                    (std::string(detail.name) + ": the mirrored picture as its level says").c_str());
+            if (detail.ssao != GraphicsSettings::LevelHigh)
+            {
+                std::printf("%s: %d SSAO passes\n", detail.name, run.detailAoPasses[d]);
+                expect(
+                    run.detailAoPasses[d] == (RenderPlan::ssao(detail.ssao).on ? 4 : 0),
+                    (std::string(detail.name) + ": the SSAO's passes as its level says").c_str());
+            }
+            if (detail.clouds != GraphicsSettings::CloudsFancy)
+            {
+                std::printf("%s: %d cloud shadow maps baked\n", detail.name,
+                            run.detailCloudMaps[d]);
+                expect(RenderPlan::clouds(detail.clouds).drawn ? run.detailCloudMaps[d] > 0
+                                                               : run.detailCloudMaps[d] == 0,
+                       (std::string(detail.name) + ": the cloud shadows baked or not").c_str());
+            }
+            if (detail.particles != GraphicsSettings::ParticlesAll &&
+                kShotList[detail.shot].rain > 0.0f)
+            {
+                const int wantedRain =
+                    RenderPlan::particleCount(SeaPlan::rainStreaks(kShotList[detail.shot].rain),
+                                              RenderPlan::particles(detail.particles));
+                std::printf("%s: %d rain streaks drawn, %d wanted of %d\n", detail.name,
+                            run.detailRain[d], wantedRain,
+                            SeaPlan::rainStreaks(kShotList[detail.shot].rain));
+                expect(run.detailRain[d] == wantedRain,
+                       (std::string(detail.name) + ": its share of the rain's streaks").c_str());
+            }
+            else if (detail.particles != GraphicsSettings::ParticlesAll)
+            {
+                const RenderPlan::Particles share = RenderPlan::particles(detail.particles);
+                const int wantedParticles =
+                    RenderPlan::particleCount(SeaPlan::kSpecks, share) +
+                    RenderPlan::particleCount(run.ssaoOffParticles - SeaPlan::kSpecks, share);
+                std::printf("%s: %d specks and bubbles drawn of %d\n", detail.name,
+                            run.detailParticles[d], run.ssaoOffParticles);
+                expect(
+                    run.detailParticles[d] == wantedParticles,
+                    (std::string(detail.name) + ": its share of the specks and bubbles").c_str());
+            }
             if (under)
                 expect(run.detailUnderwaterPasses[d] == 6,
                        (std::string(detail.name) +
@@ -2095,10 +2175,12 @@ int main(int argc, char **argv)
         std::printf("%s: OpenGL vs Vulkan: %d pixels differ by more than 2; %d differ from the "
                     "shot at High and Fancy\n",
                     detail.name, different, fromDefault);
-        expect(different * 100 <= total * percent,
+        // (the wet ground in the rain: twice as much, as its shot below)
+        const int allowed = kShotList[detail.shot].rain > 0.0f ? 2 * percent : percent;
+        expect(different * 100 <= total * allowed,
                (std::string(detail.name) + ": OpenGL and Vulkan drew the same").c_str());
         expect(fromDefault > 0, (std::string(detail.name) + ": not High's picture").c_str());
-        if (kShotList[detail.shot].camera == 2)
+        if (kShotList[detail.shot].camera == 2 && !detail.fancy)
         {
             // Fast keeps the water's glow: the shafts carry all the light
             // scattered in it, and with none the view went dark

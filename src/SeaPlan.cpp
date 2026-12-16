@@ -311,9 +311,12 @@ std::vector<float> specks()
 
 std::vector<float> bubbles(const std::vector<float> &sources)
 {
+    // (each source's first bubble, then each one's second, ...: the first
+    // of them, as many as Particles draws, rise from every source; drawn
+    // added up, their order changes nothing else)
     std::vector<float> out;
-    for (size_t s = 0; s + 2 < sources.size(); s += 3)
-        for (int i = 0; i < kBubblesPerSource; ++i)
+    for (int i = 0; i < kBubblesPerSource; ++i)
+        for (size_t s = 0; s + 2 < sources.size(); s += 3)
         {
             const float seed =
                 static_cast<float>((s / 3) * kBubblesPerSource + static_cast<size_t>(i)) * 0.137f;

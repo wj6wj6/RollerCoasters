@@ -121,10 +121,13 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   | Underwater（水下光柱） | － | Fast | Fancy | Fancy |
   | Bloom（泛光） | － | Off | On | On |
   | God Rays（太陽光束） | － | Off | Off | On |
-  | SSAO | － | Off | Off | On |
+  | SSAO | － | Off | Off | High |
+  | Particles（雨絲、水下微粒與氣泡） | － | Decreased | All | All |
+  | Clouds（雲與雲影） | － | Fast | Fancy | Fancy |
   | Block Reflections | － | Off | Sky | Screen |
 
-  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）。`Shader` 不管後製開哪些都有天空。`Headlight`（列車頭燈）與 `Materials` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 2048 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。命令列 `--graphics classic|low|medium|high` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--materials` 再改細項。
+  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）。`Shader` 不管後製開哪些都有天空。`Headlight`（列車頭燈）與 `Materials` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 2048 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。
+  `SSAO` 也有 `Off`…`Ultra` 五級（每個像素探 8、12、16、24 個點，越高角落的陰影越平滑）；`Particles` 的 `Decreased` 畫一半的雨絲與水下微粒、氣泡，`Minimal` 四分之一；`Clouds` 的 `Fast` 雲層較平、細節較少，`Off` 不畫雲也沒有雲影。命令列 `--graphics classic|low|medium|high` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--materials` 再改細項。
 - 光影：Lighting 是 `Shader` 時用 shader 逐像素光照與 shadow map 陰影，`Classic` 回到原本固定管線畫面。
   `Water`（島外海面波浪、反射與折射，在 `World`）；
   `World` 的 `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，天空是深紅色、往上轉成暗酒紅，太陽周圍是一團明顯的橘紅色光暈，朝太陽看時畫面像對著太陽測光一樣變暗，只剩這團光暈和海上的光帶最亮，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
