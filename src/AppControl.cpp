@@ -194,6 +194,7 @@ const char *usage()
            "                      [--clouds off|fast|fancy]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
+           "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
            "                      [--graphics classic|low|medium|high]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
@@ -257,7 +258,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--renderer",   "--materials",
                                                     "--graphics",   "--water-reflections",
                                                     "--underwater", "--ssao",
-                                                    "--particles",  "--clouds"};
+                                                    "--particles",  "--clouds",
+                                                    "--reflect"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -324,6 +326,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readWaves(value, options.waves);
         else if (arg == "--materials")
             ok = readMaterials(value, options.materials);
+        else if (arg == "--reflect")
+        {
+            const std::string name = value;
+            ok = name == "scene" || name == "sky";
+            options.reflect = name == "sky" ? 1 : 0;
+        }
         else if (arg == "--graphics")
         {
             GraphicsSettings::Preset preset = GraphicsSettings::Preset::High;
@@ -511,9 +519,9 @@ std::string describe(const ImageStats &stats)
 }
 
 bool writePng(const std::string &path, const std::vector<unsigned char> &rgb, int width, int height,
-              std::string &error)
+              std::string &error, int channels)
 {
-    const size_t row = static_cast<size_t>(width) * 3;
+    const size_t row = static_cast<size_t>(width) * (channels == 4 ? 4 : 3);
     if (width <= 0 || height <= 0 || rgb.size() < row * static_cast<size_t>(height))
     {
         error = "no picture to write";
@@ -556,7 +564,8 @@ bool writePng(const std::string &path, const std::vector<unsigned char> &rgb, in
     std::vector<unsigned char> header;
     put32(header, static_cast<uint32_t>(width));
     put32(header, static_cast<uint32_t>(height));
-    header.insert(header.end(), {8, 2, 0, 0, 0}); // 8 bits, RGB, deflate, no filter, no interlace
+    // 8 bits, RGB (2) or RGBA (6), deflate, no filter, no interlace
+    header.insert(header.end(), {8, static_cast<unsigned char>(channels == 4 ? 6 : 2), 0, 0, 0});
     putChunk(png, "IHDR", header);
     putChunk(png, "IDAT", zlib);
     putChunk(png, "IEND", {});

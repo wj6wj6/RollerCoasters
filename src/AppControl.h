@@ -128,6 +128,7 @@ struct Options
     // --materials: the special materials off, or their reflections from the
     // sky only or traced on screen (Materials::Reflections); negative keeps it
     int materials = -1;
+    int reflect = -1;     // --reflect: World > Reflect (0 scene, 1 sky), negative keeps it
     float time = -1.0f;   // --time: hour of the day, 0..24; negative keeps it
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     int frames = 5; // frames drawn before the screenshot is taken; --benchmark: measured (300)
@@ -184,7 +185,8 @@ ImageStats measure(const std::vector<unsigned char> &rgb, int width, int height)
 bool looksDrawn(const ImageStats &stats);
 std::string describe(const ImageStats &stats);
 
-// Writes rgb (3 bytes a pixel, rows top first) as an uncompressed PNG.
+// Writes rgb (3 bytes a pixel, rows top first) as an uncompressed PNG;
+// channels 4: RGBA (the checks' made-up texture packs).
 bool writePng(const std::string &path, const std::vector<unsigned char> &rgb, int width, int height,
-              std::string &error);
+              std::string &error, int channels = 3);
 } // namespace AppControl

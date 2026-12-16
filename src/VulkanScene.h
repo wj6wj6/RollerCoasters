@@ -81,6 +81,7 @@ class VulkanScene
         bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
         bool water = true;    // World > Water (ADR 0032: with the fixed lights too, plainer)
         WaveModel waves = WaveModel::Gerstner;
+        bool skyMapped = false; // World > Reflect: Sky
         bool bloom = true;
         bool godRays = true; // Video Settings > God Rays (ADR 0032)
         bool ssao = true;
@@ -149,6 +150,11 @@ class VulkanScene
     const std::shared_ptr<const TexturePack::Pack> &texturePack() const
     {
         return m_pack;
+    }
+    // the sea life's pictures from the pack (0 before the sea floor starts)
+    int lifePicturesWorn() const
+    {
+        return m_seaFloorStarted ? m_life.picturesWorn() : 0;
     }
 
     // The track (its mesh onto the card, its trestles once the island is

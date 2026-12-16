@@ -43,6 +43,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uSsrOn;
     int uPlanarOn;
     float uRain;
+    int uSkyOnly;
     int uCloudQuality;
 };
 layout(set = 0, binding = 1) uniform sampler2D uCoastSdf;

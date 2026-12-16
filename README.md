@@ -58,7 +58,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 上表與下面各相機、編輯的按鍵都是預設值，可以在 Esc →`Controls...`（或標題的 `Options...`→`Controls...`）改，照方塊遊戲的 `Controls`→`Key Binds`：每個指令一列，有主要按鍵與第二個按鍵；點按鍵後按新的鍵（可以加 Ctrl／Shift／Alt，例如 `Ctrl+Z`；只按 Ctrl 等修飾鍵再放開就是那個鍵本身），按 Esc 清成 `None`，點別處取消。同一個相機下兩個指令用到同一個鍵時顯示成紅字（例如 Train 相機的 `Look Ahead Again` 和編輯的 `Tilt Point` 都是 R，但不會同時能用，所以不算衝突）。每列的 `Reset` 回到預設，`Reset All` 全部回到預設。設定存在 exe 旁的 `data/keybinds.txt`，下次開啟沿用；左上角提示、快捷欄格子角落與 `Camera` 畫面的說明會顯示改過的鍵。Esc 本身不能改。Fly 相機的移動鍵按住時不管修飾鍵（按 Ctrl 加速時 W 照樣前進）；Fly 上升／下降原本還有 Page Up／Page Down，現在每個指令最多兩個鍵，預設保留 Space／E 與 Shift／Q。
 
-選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Video Settings`（畫質預設檔與細項，見下方「畫質」；Fullscreen、Renderer：OpenGL 或 Vulkan，也存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），預設是 Vulkan（旁邊顯示 `The default`），開不起來或畫到一半失敗時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Rain、Scenery、Grand Tour、Waves 海面波浪模式、Time 時間、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
+選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Video Settings`（畫質預設檔與細項，見下方「畫質」；Fullscreen、Renderer：OpenGL 或 Vulkan，也存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），預設是 Vulkan（旁邊顯示 `The default`），開不起來或畫到一半失敗時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Reflect 水面光學：`Scene` 多 pass 場景反射折射或 `Sky` 只用天空環境貼圖、Rain、Scenery、Grand Tour、Waves 海面波浪模式、Time 時間、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
 
 - `Grand Tour` 是一條 62 個控制點的長路線（每個轉彎的夾角都不小於 90 度，沒有銳角的急彎或髮夾彎），繞行整座方塊風島嶼與東北新大陸後潛入海底再回來：
   從海上飛向村莊（風車、小屋、麥田、路燈）→ 沿雪山岩壁螺旋爬升，跨過從山上一路跌進海裡的溪流瀑布 →
@@ -147,7 +147,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   - 軌道周圍會挖空並鋪碎石，三種 spline 下方塊、植物與水都不會碰到列車。
   - 鋼軌照真的鐵軌做出軌頭、軌腰與較寬的軌底，只有車輪磨亮的軌頭頂面是亮的；每塊枕木上，鋼軌底下有鐵墊板與兩顆道釘。
 - `Scenery` 關閉時是原本的平坦草地島，用來編輯自己的軌道。
-- `Grand Tour` 的海底段：環形閘門、珊瑚礁、海藻林、岩拱、遺跡、沉船與水晶隧道；海裡有魚群、鯊魚、海龜、魟魚、鯨魚與水母。鏡頭在水下時有 caustics、光束、頭燈光錐、微粒與氣泡，抬頭看得到水面的 Snell 窗。
+- `Grand Tour` 的海底段：環形閘門、珊瑚礁、海藻林、岩拱、遺跡、沉船與水晶隧道；珊瑚礁間有各式各樣的魚各自游動（每隻走自己的路線，不成群），沙地與海藻林上有零散的鱈魚與鮭魚，水中層有魷魚，遺跡與沉船之間有發光魷魚，海面下有海龜與成對的海豚（不時躍出水面）；全是方塊遊戲裡有的生物。鏡頭在水下時有 caustics、光束、頭燈光錐、微粒與氣泡，抬頭看得到水面的 Snell 窗。
 - 水面：Gerstner 波加上捲動噪點，白浪只在部分區域出現；岸邊的捲浪只在面向外海的海岸、最靠岸的一兩道，峽谷與內灣的水較平靜，正午也不會整條反白；倒影先做螢幕空間反射，沒打中時退回平面反射，隨柔和的長波紋輕輕彎曲，看得出倒映的東西。開闊的海是深藍色，看幾格就看不到海底，岸邊淺沙與珊瑚礁仍是清澈的青綠色；太陽反光是一個溫和偏暖的亮點加寬的柔和光暈，倒映的白雲也不會變成一塊塊死白；夕陽時是一片被波浪打碎、從亮金漸層到暖橘的寬光帶，不是筆直的白色光柱。太陽反光裡波光粼粼：朝太陽看時光帶兩側的海暗成深藍，光帶由浪上朝太陽那面的小波紋閃光組成，是橫向的短條、月牙與碎片（不是圓點），一層柔和的閃光加上少數更亮、帶 bloom 光暈的尖峰；越靠近地平線越密、在海平線融成最亮的一道，近處只剩零星幾片、之間是深藍的海；閃光邊緣隨畫面上的波紋變化放寬一點（specular anti-aliasing），放大看也不是一格格的白色鋸齒；陰影裡、雨天沒有，夜晚很淡。池塘與河是偏暗、不容易見底的灰青綠色（不是飽和的藍，只有岸邊最淺處隱約看得到水底），倒影柔和模糊、邊緣漸淡，順著風向的長波紋有緩慢明顯的起伏，倒影被拉成彎曲的光帶，水底隨波紋折射晃動，晴天淺處水底有焦散光紋。
 - 海面波浪模式（P4 的 Water surface 三項，加上三者合一的 `Blend`；`World` →`Waves` 或 `V` 切換，`--waves gerstner|heightmap|equation|blend` 也可以指定）：
   - `Blend`（預設）：三種合在一起，比單一種自然。Gerstner 波是長浪的骨架（推動網格）；高度圖的中間一層減半高度也推動網格，最小一層與中間一層只拿來算每個像素的法線，成為長浪上細碎的風浪；波動方程的漣漪（石頭、列車、雨）疊在最上面。效能：用 Gerstner 的網格（不是高度圖與波動方程用的細網格）；高度圖只取兩層；沒有任何擾動 12 秒後波動方程停止計算、shader 也不讀它，下一個擾動時從平靜的水面重新開始。
@@ -165,8 +165,9 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 - 讀得懂兩種格式：
   - 方塊遊戲的資源包（Java 版格式）：`assets/minecraft/textures/block/*.png`，較舊的資源包是 `textures/blocks/`；包在 zip 裡多一層資料夾也可以。依方塊名稱對應到島上的方塊（草地、泥土、石頭、圓石、沙、礫石、雪、原木與樹葉、木板、陶土、礦石、花草等），灰階的草地、樹葉、蕨類和藤蔓會照方塊遊戲的方式染成綠色；動畫材質（熔岩等）取第一格；16×、32×、64× 等解析度都可以，最大用到 256×256。
   - 本程式自己的格式：`textures/<名稱>.png`，名稱見 `src/TexturePack.cpp` 的對照表（例如 `grass_top`、`stone`、`leaves_oak`），每一種貼圖都能換，包含方塊遊戲沒有對應的（窗戶、門、水晶、秋色樹葉、竹子）。
-- 島上、海底、軌道（枕木與鋼軌）、風車與熱氣球都會換成材質包的圖；只有海裡的生物（魚、水母等）、列車、雲與天空不換。
+- 島上、海底、軌道（枕木與鋼軌）、風車與熱氣球、列車，以及海裡的魚、海龜、魷魚、發光魷魚與海豚都會換成材質包的圖；雲與天空不換。
 - 島上的羊、豬、牛是照方塊遊戲比例做的方塊模型，皮膚用材質包 `entity` 資料夾裡的圖（新版的 `pig_temperate`、`cow_temperate`、`sheep_wool` 與舊版的 `pig`、`cow`、`sheep_fur` 都認得），沒有時用同樣配置的內建皮膚；少數羊的羊毛是灰、黑或棕色。
+- 海裡的魚、海龜、魷魚與海豚：材質包有 `entity/fish/` 的 `cod`、`salmon`、`pufferfish`、`tropical_a`、`tropical_b`（與花紋 `tropical_a_pattern_1`～`6`、`tropical_b_pattern_1`～`6`）、`entity/turtle/big_sea_turtle`（新版叫 `entity/turtle/turtle`）、`entity/squid/squid`、`entity/squid/glow_squid` 或海豚（新版 26.1 起是 `entity/dolphin/dolphin`，舊版是 `entity/dolphin`）時，那種生物換成照方塊遊戲做的模型、貼上材質包的圖：珊瑚礁上的熱帶魚有 22 個品種（兩種體型 × 六種花紋，底色與花紋各染一種顏色），礁石間還有河豚（鼓起的樣子），開闊的沙地上有鱈魚與鮭魚，礁石與海藻上方有魷魚（西邊的晶洞一帶是會微微發光的發光魷魚），開闊海域有成群游過、偶爾躍出水面的海豚。材質包沒有那張圖（或尺寸不是 32×32、海龜 128×64、魷魚 64×32、海豚 64×64 的整數倍）時，那種生物維持原本的純色方塊；沒有材質包時全部是純色方塊，和以前一樣。程式只讀材質包裡的圖，本身不含任何遊戲原版的圖。
 - 材質包缺某種方塊時，改用最接近的方塊代替（例如秋色樹改用染橘的橡樹葉、窗戶用玻璃），所以用完整的材質包時不會留下內建畫風的方塊；材質包真的沒有的貼圖（例如有些材質包沒有水）才維持內建。替代規則見 [ADR 0005](docs/adr/0005-texture-packs.md)。
 - 清單右上方顯示目前的材質包換了幾種貼圖。讀不到任何可用貼圖的材質包會顯示 `Not a texture pack`，清單回到原本的選擇。材質包的 PNG 以 stb_image 2.30（public domain，`include/stb-2.30/`）解碼。
 - 材質包是使用者自己的檔案，不納入版控，也不隨程式散布；請遵守各材質包的授權。

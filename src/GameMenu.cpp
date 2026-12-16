@@ -1388,8 +1388,14 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
 {
     SceneSettings &s = tw.settings;
     title(gui, "World");
-    bool changed = gui.toggle(left(gui, 0), "Water", s.water);
-    changed |= gui.toggle(right(gui, 0), "Rain", s.rain);
+    // (Reflect between Water and Rain: what the water mirrors and shows
+    // through itself, the scene drawn in passes (reflection pass,
+    // screen-space reflections, the scene behind it), or only the sky as
+    // an environment map, as the course's water)
+    static const std::vector<std::string> reflects = {"Scene", "Sky"};
+    bool changed = gui.toggle(part(gui, 0, 3, 0), "Water", s.water);
+    changed |= gui.cycle(part(gui, 0, 3, 1), "Reflect", reflects, s.reflect);
+    changed |= gui.toggle(part(gui, 0, 3, 2), "Rain", s.rain);
     changed |= gui.toggle(left(gui, 1), "Scenery", s.scenery);
     if (changed)
         tw.damageMe();

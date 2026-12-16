@@ -1000,8 +1000,12 @@ void VulkanSea::fillUniforms(int frame)
         b.number("uFogDensity", SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
         b.integer("uUnder", m_underwater ? 1 : 0);
         b.floats("uDeepColor", deep, 3);
-        b.integer("uSsrOn", !orthographic && m_reflectionsPlan.screenSpace ? 1 : 0);
-        b.integer("uPlanarOn", m_reflectionsPlan.mirror ? 1 : 0);
+        // (World > Reflect: Sky reads the sky map, not the scene, as
+        // OpenGL's useWaterProgram, and wins over Water Reflections:
+        // record() then draws no reflection)
+        b.integer("uSsrOn", !orthographic && !m_skyMapped && m_reflectionsPlan.screenSpace ? 1 : 0);
+        b.integer("uSkyOnly", m_skyMapped ? 1 : 0);
+        b.integer("uPlanarOn", m_reflectionsPlan.mirror && !m_skyMapped ? 1 : 0);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1125,9 +1129,10 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // 1. the reflection (OpenGL: beginReflection to endReflection), then
     // read by the sea (with Water off only cleared: the water on land's
     // shader still names it). F3 times each phase as OpenGL's drawAdvanced
-    // does (step 10j): the reflection only when it is drawn.
+    // does (step 10j): the reflection only when it is drawn (not under
+    // the water, nor with Reflect: Sky, which only clears it).
     {
-        m_mirrorDrawn = m_on && !m_underwater && m_reflectionsPlan.mirror;
+        m_mirrorDrawn = m_on && !m_underwater && m_reflectionsPlan.mirror && !m_skyMapped;
         const VulkanRenderer::TimeScope timed(m_mirrorDrawn ? m_renderer : nullptr, commands,
                                               PerfStage::Reflection);
         drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
@@ -1418,7 +1423,8 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
     rendering.pDepthAttachment = &depth;
     vkCmdBeginRendering(commands, &rendering);
     // (under the water OpenGL draws no reflection: 8c; nor with Water off,
-    // nor at Water Reflections Off: only cleared)
+    // nor at Water Reflections Off or with World > Reflect: Sky, whose
+    // water reads the sky map: only cleared)
     if (!(reflection && !m_mirrorDrawn))
     {
         const VkViewport viewport{0.0f,
