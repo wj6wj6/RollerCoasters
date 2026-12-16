@@ -1370,6 +1370,10 @@ void main()
     shadow *= mix(cloudShadow, 1.0, submerge * 0.5);
 
     vec3 light = sun.lightColour.rgb * shadow;
+    // lava (and a crystal) is lit from within: the sun adds little to it,
+    // so its sides are as bright as its surface whichever way they face
+    float selfLit = smoothstep(0.9, 1.0, extra.x);
+    light *= 1.0 - 0.75 * selfLit;
     // how open to the sky the surface is (its sky light) dims both
     vec3 skyAmbient = sun.skyAmbient.rgb * extra.w;
     vec3 groundAmbient = sun.groundAmbient.rgb * extra.w;
@@ -1550,7 +1554,7 @@ void main()
     // it falls; their own glow stays stronger.
     float dark = 1.0 - daylight * extra.w;
     float spill = mix(0.1, 1.0, dark);
-    float own = mix(0.45, 1.0, dark);
+    float own = mix(mix(0.45, 1.0, dark), mix(0.75, 1.0, dark), selfLit);
     float warm = max(-extra.y, 0.0);
     float flicker = 0.96 + 0.04 * sin(seconds * 4.7 + worldPosition.x * 0.7) *
                                cos(seconds * 3.1 + worldPosition.z * 0.9);
