@@ -62,6 +62,8 @@ flowchart LR
     Menu --> Gui
     Glfw[GLFW 視窗事件 / 鍵盤、滑鼠、焦點] -->|GlfwInput| Input
     Window -->|每輪：等事件或下一個 timer| Loop[PlatformLoop / platform:: timer 與事件迴圈]
+    Window -->|下一幀何時可畫：Max FPS| Pacer[FramePacer / 幀率上限]
+    Menu -->|Video Settings > Max FPS：setMaxFps| Pacer
     Window --> Callbacks[CallBacks / UI 動作]
     Window --> Settings[SceneSettings / 控制項的值]
     Settings --> Graphics[GraphicsSettings / Video Settings 的預設檔與細項]
@@ -215,7 +217,7 @@ flowchart LR
 | `src/VulkanGame.h/.cpp` | Vulkan 搬遷的步驟 10f：Renderer 選 Vulkan 時，遊戲視窗本身（`TrainWindow` 以 `GLFW_NO_API` 開，沒有 OpenGL context）用的 Vulkan：`VulkanRenderer`、`VulkanGui` 與玩的那座島的 `VulkanScene`。`load()` 在 `glfwInit()` 之前找 Vulkan loader，`start()` 接上視窗；`enterWorld(flat)` 第一次與換島時啟動世界（平坦島或大島，`keepWorld`：換軌道時木棧橋重新站在島上、Chase 相機問 `solidAt()`；放不上顯卡時傳回空的），`worldGeneration()` 每個新世界加一，`leaveWorld()` 在回標題時等顯卡做完再放掉；`draw()` 把 `TrainView` 這幀的 `VulkanScene::Frame` 與介面畫進視窗（沒有世界時只有清除色與介面）；`captureNext()`／`captured()` 給 `--screenshot`。沒有 Windows 程式碼，`VulkanGameCheck` 在 Xvfb + lavapipe 上跑。步驟 10i：`enterWorld(flat, pack)`，`TrainView` 每幀把目前的材質包交給世界。 |
 | `src/TrainViewVulkan.cpp` | 步驟 10f：`TrainView::drawVulkan()`，Vulkan 時取代 `drawFrame()`：標題畫面放掉世界；遊戲中進入這座島，軌道改了（點、方向、曲線、細分）才 `setTrack()`，用 `cameraMatrices()` 算這幀的相機（也留給編輯、丟石頭與 Fly 接手），照 `SceneSettings` 與 `fillLightingFrame()` 填 `VulkanScene::Frame`；島還沒建好時是載入畫面（`layOutLoading()`，和 OpenGL 共用版面），建好後清成天空色（Lighting 關時 TrainView 的深藍），再排介面、畫進視窗。Vulkan 出錯時 `TrainWindow::vulkanFailed()` 關窗，`main` 改回 OpenGL。 |
 | `src/VulkanPreview.h/.cpp` | Vulkan 的預覽視窗（`GLFW_NO_API`；步驟 2–10e 時是 Renderer 選 Vulkan 開的視窗，10f 起只給 `--renderer vulkan --doctor`）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幀數、GPU 與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 與 GPU 負載、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起畫 `VulkanTerrain` 的島（相機繞島轉），6 起有軌道與列車（`VulkanRide`，T 跟車、R 隱藏），7 起預設 Lighting: Sun（`VulkanSun`，L、P），8a 起預設 Water 開（`VulkanSea`，W），8b 起 N 切海浪、B 丟石頭（`VulkanWaves`），8c–8e 有海床、水下、陸上的水與 K／`Rain`，9 有泛光、SSAO、雨絲與玻璃，10a 起軌道站在木棧橋上（另一個 `VulkanTerrain`，`LandWorld::supportsPacked()`）、列車開頭燈，10b 起有風車、動物、熱氣球與花瓣（`LandWorld::movingPacked()`）；10f 起世界交給 `VulkanScene`，這裡只剩視窗、按鍵、相機與數字。`VulkanPreviewCheck` 在 Xvfb + lavapipe + validation layer 上真的跑（按鍵與各步驟另見 ADR 0022）。 |
-| `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），有 `renderer:opengl|vulkan`（沒有時 Vulkan，ADR 0022 步驟 10 的結論）與 Video Settings 的 `graphics:`、`lighting:` 等行（`GraphicsSettings::lines()`）；不認得的行原樣保留。`TrainWindow` 建立時讀，`main.cpp` 把 Video Settings 交給 `TrainWindow::useSavedGraphics()`（沒有時依顯卡選預設檔並寫入；自動檢查不用存的設定），Renderer 改了就寫（`TrainWindow::setRenderer()`），Video Settings 改了也寫（`TrainWindow::graphicsChanged()`）。 |
+| `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），有 `renderer:opengl|vulkan`（沒有時 Vulkan，ADR 0022 步驟 10 的結論）、`maxFps:<n>|display`（幀率上限，不是選單上的值就用預設 60）與 Video Settings 的 `graphics:`、`lighting:` 等行（`GraphicsSettings::lines()`）；不認得的行原樣保留。`TrainWindow` 建立時讀，`main.cpp` 把 Video Settings 交給 `TrainWindow::useSavedGraphics()`（沒有時依顯卡選預設檔並寫入；自動檢查不用存的設定），Renderer、Max FPS 改了就寫（`TrainWindow::setRenderer()`、`setMaxFps()`），Video Settings 改了也寫（`TrainWindow::graphicsChanged()`）。 |
 | `src/GraphicsSettings.h/.cpp` | Video Settings（ADR 0032）：預設檔 Classic／Low／Medium／High 與 Custom、每個預設檔的細項（`apply()`）、從細項認出預設檔（`match()`）、`data/options.txt` 的行、F3 那一行；`Shadows` 是 Off／Low／Medium／High／Ultra 五級（第 3 期）；不碰 OpenGL 或 Vulkan，兩個渲染器讀同一份 `SceneSettings::graphics`。 |
 | `src/RenderPlan.h/.cpp` | Video Settings 每一級畫多少（ADR 0032 第 3 期），不碰 OpenGL 或 Vulkan：`shadows()` 給 `Shadows` 每一級兩張陰影圖的邊長（Low 1024 細圖沒有粗圖，到 Ultra 4096＋4096）。`TrainView::drawAdvanced()` 交給 `AdvancedLighting::setShadowSizes()`，`TrainViewVulkan` 經 `VulkanScene::Frame` 交給 `VulkanSun::setShadowSizes()`；兩邊只照大小重做圖（Vulkan 等顯卡做完手上的幀、重寫每個 set，`mapsMade()` 讓 `VulkanSea` 也重寫讀細圖的 set）。`waterReflections()` 給水面倒影畫不畫、佔視窗幾分之一、追不追畫面反射，`underwater()` 給水下光柱的步數，經 `PostEffects::setWaterDetail()`、`VulkanSea::setWaterDetail()` 用上。`ssao()`、`particles()`／`particleCount()`、`clouds()` 給 SSAO 的點數、雨與水下粒子畫幾成、雲畫不畫與多細，經 `setEffectDetail()` 用上，雲影另由 `setCloudShadows()` 交給 `AdvancedLighting`、`VulkanSun`。`RenderPlanCheck` 檢查。 |
 | `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer（Vulkan 時從 `VulkanGame::captured()`）讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
@@ -271,6 +273,7 @@ flowchart LR
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
 | `src/Frustum.h/.cpp` | 從目前矩陣取出視錐平面，做分塊剔除。 |
+| `src/FramePacer.h/.cpp` | 幀率上限（Video Settings > Max FPS：30、60、90、120、144、Display）：`wait(now)` 是離下一幀可畫還有幾秒，`drew(now)` 把下一幀排在上一個排定時間的一個週期後（晚一點畫也維持均勻節奏），落後超過一個週期或提前畫（拖曳視窗時的 `WM_PAINT`）時從現在算起（不連畫補幀，也不越推越遠）。只算時間，`FramePacerCheck` 直接測；見 [ADR 0033](adr/0033-frame-rate-cap.md)。 |
 | `src/PixelArt.h/.cpp` | 程序貼圖的雜湊、繪圖與上傳輔助函式。上傳時記下哪些貼圖沒有半透明以下的 texel（`solid()`、`uploadedSolid()`；換 context 時 `forgetUploads()` 清掉），給 `BlockMesh` 選光照 program。 |
 | `src/TexturePack.h/.cpp` | 找出並開啟材質包，對照方塊名稱、染色並交出貼圖；`entityPicture()` 交出 `entity/` 資料夾裡的動物（`Mobs`）與魚、海龜（`OceanWorld::lifePictures`）的圖；PNG 以 stb_image 解碼。 |
 | `src/ZipArchive.h/.cpp` | 讀取 zip 目錄，以自己的 DEFLATE 解碼器解壓。 |
@@ -287,7 +290,7 @@ flowchart LR
 
 ## 事件與更新
 
-- 主迴圈 `TrainWindow::run()`：算出到下一個 timer 的時間，以 `glfwWaitEventsTimeout()` 等待事件（`Run` 開著或 Lighting 是 `Shader`、視窗沒有縮小時不等待，每次螢幕能顯示就畫一幀，由 vsync 控制節奏），執行到期的 `platform::` timer，需要時才重畫（`TrainView::needsDraw()`）並交換緩衝區。視窗被拖曳或縮放時 Windows 停在自己的迴圈裡，由 refresh callback 重畫。
+- 主迴圈 `TrainWindow::run()`：算出到下一個 timer 的時間，以 `glfwWaitEventsTimeout()` 等待事件（`Run` 開著或 Lighting 是 `Shader`、視窗沒有縮小時只等到下一幀可畫：`FramePacer` 依 Video Settings > Max FPS（預設 60，存在 `data/options.txt`）讓幀與幀至少隔一個週期，選 `Display` 時不等待、每次螢幕能顯示就畫一幀，由 vsync 控制節奏；Windows 上 `timeBeginPeriod(1)` 讓等待準到 1 ms，`pumpEvents` 把等待向上取整到整毫秒，不會因截成 0 ms 而空轉；自動模式（截圖、`--benchmark`）不設上限），執行到期的 `platform::` timer，需要時才重畫（`TrainView::needsDraw()`）並交換緩衝區。視窗被拖曳或縮放時 Windows 停在自己的迴圈裡，由 refresh callback 重畫。
 - 介面是即時模式：`TrainView::draw()` 畫完場景後呼叫 `TrainWindow::drawInterface()`，`GameMenu::draw()` 在同一幀畫出並處理按鈕；滑鼠事件在幀之間以 `Gui::feed()` 送入，按下的動作在下一幀生效。選單或 callback 直接修改 `TrainWindow::settings` 與 `m_Track`，再呼叫 `damageMe()` 要求重畫。
 - `Run` 開啟時，主迴圈每幀以「距上一幀的秒數 × 30」步呼叫 `advanceTrain()`（速度設定是每 1/30 秒一步的距離，所以任何 fps 下速度相同；一幀最多算 0.25 秒）；`Step Back`／`Step Forward` 以正負方向呼叫同一函式。
 - `ArcLength` 開啟時，`advanceByArcLength()` 沿參數小步前進、累加歐氏距離，每次呼叫即時計算；關閉時直接改變 `trainU`，所以世界空間速度會隨區段長度變化。

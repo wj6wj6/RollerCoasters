@@ -7,6 +7,7 @@
   - 右上：每個階段（Update、Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap / wait）與每種景物（Land、Ocean、Track、Supports、Train、Water & glass，跨所有 pass 加總）的 CPU 與 GPU 毫秒，右邊比例條是佔一幀成本的比例。
   - 左下：最近幀的成本長條圖，白線是 60 與 30 FPS。
 - 開著時至少每 0.25 秒重畫一次，數字才會更新；關閉時不計時（零成本）。
+- 幀率上限：`Video Settings` 的 `Max FPS`（在 `Graphics` 旁，不受預設檔影響）（30、60、90、120、144、`Display`，預設 60，立刻生效並存在 `data/options.txt` 的 `maxFps`）。`Run` 開著或 Lighting 是 `Shader` 時，畫面不再跟著螢幕更新率一直畫，幀與幀至少隔一個週期；選 `Display` 回到改前（每次螢幕更新都畫）。F3 第二行顯示 `(T: 60 max, vsync)`。自動模式（`smoke`、截圖、`--benchmark`）不設上限。
 - `RollerCoasters.exe --benchmark <report.txt>`：列車行駛、不等 vsync，先畫 30 幀暖機，再量 300 幀（`--frames` 可改，最多 600），把報告寫到檔案並印出；可配合所有場景參數（`--camera`、`--light`、`--water`、`--size`…）。
 
 ## 怎麼到達
@@ -21,6 +22,7 @@
 
 ## 容易騙過檢查的假象
 
+- 上限比螢幕更新率低時，實際 fps 也受 vsync 影響：144 Hz 螢幕選 60 時，幀間隔在 2 與 3 次更新之間交替（平均 60），想要最平順就選螢幕的更新率或它的約數；60 Hz 螢幕選 120 或 144 等於 `Display`。
 - F3 的 fps 是「實際畫了幾幀」，不是最快能跑幾幀：列車靜止又Lighting 是 Classic 時，畫面只有重畫提示時才畫，fps 很低是正常的。要看能力看 `Frame cost` 與 `could run`。
 - `Swap / wait` 包含等 vsync 的時間，不算成本；`--benchmark` 關掉 vsync。驅動的幀率上限也算在這裡：筆電的 Radeon 860M 開著 Radeon Chill（AMD Software 的 60 fps 上限）時，Vulkan 跑幾秒後每幀在 present 睡到 16.67 ms，Swap / wait 就比 `Frame cost` 長。`--benchmark` 報告的 `shown:` 一行是實際的幀間隔，被卡住時寫「held back by the screen or the driver」；比較顯示卡時先關掉 Radeon Chill，或只看成本。
 - GPU 時間要 OpenGL 3.3 的 timestamp query；沒有時 GPU 欄顯示 `-`，`Frame cost` 只剩 CPU。GPU 時間晚三幀才回來。Renderer 選 Vulkan 時（步驟 10j 起）也有每個階段與景物的 GPU 時間，由 Vulkan 的 timestamp 量；Lighting 關時只有 Scene、Interface 與島、軌道、列車、水。Vulkan 的 CPU 欄是錄命令的時間，等顯卡與畫面的時間在 Swap / wait（步驟 10k 起），所以 CPU 欄的各段可以和 OpenGL 對照。
@@ -30,6 +32,7 @@
 
 ## 手動檢查
 
+- 幀率上限：Lighting 是 `Shader`、列車停著，F3 的 fps 在 `Max FPS: 60` 時約 60（不是螢幕的 120／144）；依序改成 30、90、120、144，fps 跟著變（不超過螢幕更新率），`Display` 時回到螢幕更新率；工作管理員的 GPU 使用率在 60 時比 `Display` 低。關掉程式再開，`Max FPS` 仍是上次選的值。`Run` 開著時列車速度不受上限影響（30 時一樣快，只是比較不平順）。滑鼠拖曳視角時仍不超過上限。`Max FPS: 30` 時拖曳視窗邊緣縮放幾秒再放開，畫面要立刻繼續動，不會停一兩秒。記錄螢幕更新率、各上限的 F3 fps 與 GPU 使用率。
 - 進入世界按 F3：左上、右上、左下三塊出現，不擋住快捷欄；再按 F3 消失，左上角按鍵提示回來；F1 隱藏全部。
 - Lighting 是 Shader、列車行駛：fps 接近 30 或更高，右上 Shadow maps、Scene、Post effects 有 CPU 與 GPU 數字；Lighting 是 Classic：Shadow maps、Reflection、Post effects 變 0。
 - 拖曳視角時圖表長條變密；全螢幕（F11）後 `Window` 跟著變，成本變大。
