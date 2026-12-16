@@ -543,9 +543,12 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
             for (int i = 0; i < 2; ++i) // (the cached shadow map: the leaves' cut-outs)
                 if (!shoot(game, sky, &lit, none, shots.packed, error))
                     break;
+            std::printf("the sea life's pictures from the pack: %d\n", scene.lifePicturesWorn());
+            expect(scene.lifePicturesWorn() > 0, "the sea life wears the pack's cod too");
             TrainModel::setTexturePack(nullptr);
             expect(scene.setTexturePack(nullptr, error) && !scene.texturePack(),
                    "back to the built-in pictures");
+            expect(scene.lifePicturesWorn() == 0, "... and the sea life its own colours again");
             for (int i = 0; i < 2; ++i)
                 if (!shoot(game, sky, &lit, none, shots.unpacked, error))
                     break;

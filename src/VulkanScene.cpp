@@ -156,7 +156,8 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
               (!m_setup.ride || m_ride.setPictures(trackPicturesOf(m_pack.get()), why)) &&
               (!scenery || !m_setup.ride || m_trestles.setPictures(islandPictures(m_world), why)) &&
               (!scenery || m_movers.setPictures(movingPictures(m_world), why)) &&
-              (!m_seaFloorStarted || m_seaFloor.setPictures(seaFloorPictures(m_ocean), why));
+              (!m_seaFloorStarted || m_seaFloor.setPictures(seaFloorPictures(m_ocean), why)) &&
+              (!m_seaFloorStarted || m_life.setPictures(m_ocean.lifePictures(), why));
     if (!ok)
         error = "The texture pack could not go onto the card: " + why;
     return ok;
@@ -216,8 +217,10 @@ void VulkanScene::startSeaFloor()
 {
     m_seaFloorTried = true;
     std::string error;
+    // (the creatures wear the texture pack's pictures, as OceanWorld's do)
     m_seaFloorStarted = m_seaFloor.start(*m_renderer, error, &m_sun, seaFloorPictures(m_ocean)) &&
-                        m_life.start(*m_renderer, m_sun, error);
+                        m_life.start(*m_renderer, m_sun, error) &&
+                        m_life.setPictures(m_ocean.lifePictures(), error);
     if (!m_seaFloorStarted)
     {
         m_seaFloor.stop(); // what did start, let go of again
