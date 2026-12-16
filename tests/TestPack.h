@@ -5,7 +5,7 @@
 // so every block looks plainly other than without a pack; and, in the
 // block game's layout, the spruce planks and the iron block the track takes
 // and the furnace's faces the engine takes, the built-in track's and engine's
-// colours turned round too. No pack's files are part of this program: the
+// colours turned round too, and a cod for the sea life. No pack's files are part of this program: the
 // PNG files are made here, uncompressed (stored DEFLATE blocks).
 #pragma once
 
@@ -138,6 +138,18 @@ inline bool make(const std::filesystem::path &folder, TexturePack::Pack &pack)
     const PixelArt::Image stone = turned(turned(LandTextures::make(LandTextures::STONE)));
     for (const char *face : {"furnace_front.png", "furnace_side.png", "furnace_top.png"})
         ok = ok && writeFile(blocks / face, png(stone));
+    // a cod in the block game's layout (32 x 32, its own folder under
+    // entity/), so the sea life's pictures change with the pack too
+    PixelArt::Image cod(32 * 32 * 4, 255);
+    for (size_t i = 0; i + 3 < cod.size(); i += 4)
+    {
+        cod[i] = static_cast<unsigned char>(40 + (i / 4) % 32 * 6);
+        cod[i + 1] = 90;
+        cod[i + 2] = 200;
+    }
+    ok = ok &&
+         writeFile(folder / "assets" / "minecraft" / "textures" / "entity" / "fish" / "cod.png",
+                   png(cod));
     return ok && pack.open(folder.string());
 }
 } // namespace TestPack

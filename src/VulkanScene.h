@@ -146,6 +146,11 @@ class VulkanScene
     {
         return m_pack;
     }
+    // the sea life's pictures from the pack (0 before the sea floor starts)
+    int lifePicturesWorn() const
+    {
+        return m_seaFloorStarted ? m_life.picturesWorn() : 0;
+    }
 
     // The track (its mesh onto the card, its trestles once the island is
     // built) as the spline type draws it; rideStatus says why when it
