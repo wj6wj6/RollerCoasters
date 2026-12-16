@@ -123,6 +123,7 @@ struct Options
     // --materials: the special materials off, or their reflections from the
     // sky only or traced on screen (Materials::Reflections); negative keeps it
     int materials = -1;
+    int reflect = -1;     // --reflect: World > Reflect (0 scene, 1 sky), negative keeps it
     float time = -1.0f;   // --time: hour of the day, 0..24; negative keeps it
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put

@@ -213,6 +213,7 @@ const char *usage()
            "                      [--underwater fast|fancy]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
+           "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
            "                      [--graphics classic|low|medium|high]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
@@ -275,7 +276,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--menu",       "--waves",
                                                     "--renderer",   "--materials",
                                                     "--graphics",   "--water-reflections",
-                                                    "--underwater", "--fly"};
+                                                    "--underwater", "--reflect",
+                                                    "--fly"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -336,6 +338,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readWaves(value, options.waves);
         else if (arg == "--materials")
             ok = readMaterials(value, options.materials);
+        else if (arg == "--reflect")
+        {
+            const std::string name = value;
+            ok = name == "scene" || name == "sky";
+            options.reflect = name == "sky" ? 1 : 0;
+        }
         else if (arg == "--graphics")
         {
             GraphicsSettings::Preset preset = GraphicsSettings::Preset::High;

@@ -753,6 +753,8 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     set(settings.showSamples, options.samples);
     if (options.waves >= 0)
         settings.waves = options.waves;
+    if (options.reflect >= 0)
+        settings.reflect = options.reflect;
     if (options.materials == 0)
         settings.graphics.materials = false;
     else if (options.materials > 0)
