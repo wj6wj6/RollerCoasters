@@ -221,11 +221,14 @@ float shadowIn(sampler2DShadow map, mat4 m, vec3 p, vec3 n, vec3 l, float offset
 
 // The cloud shadows from their map (AdvancedLighting::setBakeCloudShadows)
 // where it reaches and holds this frame's: uCloudArea's x and z its corner,
-// z 1 / how far it reaches, w 1 while it is on. Elsewhere worked out.
+// z 1 / how far it reaches, w 1 while it is on. Elsewhere worked out; w
+// below 0: no cloud shadows (Clouds Off).
 uniform sampler2D uCloudMap;
 uniform vec4 uCloudArea;
 float cloudShadowAt(vec3 p)
 {
+    if (uCloudArea.w < 0.0)
+        return 1.0;
     vec2 uv = (p.xz - uCloudArea.xy) * uCloudArea.z;
     if (uCloudArea.w > 0.0 && all(greaterThan(uv, vec2(0.001))) && all(lessThan(uv, vec2(0.999))))
         return texture2D(uCloudMap, uv).r;
@@ -1121,7 +1124,7 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     m_plan.farNeedsUpdate = false;
     m_plan.farTrain = false;
     m_stamp.needed = false;
-    m_cloudArea[3] = 0.0f;
+    m_cloudArea[3] = m_cloudShadows ? 0.0f : -1.0f; // (-1: Clouds Off, none)
     if (!m_ok)
         return;
     SunLight::plan(frame, m_shadowSize, m_farTexture ? m_farSize : 0, m_farState, m_plan,
@@ -1130,7 +1133,7 @@ void AdvancedLighting::prepare(const LightingFrame &frame)
     // train moves in it, or comes out of it (its shadow wiped off).
     if (stamping())
         m_stamp.update(m_plan, frame, m_farSize);
-    if (m_bakeClouds && m_cloudProgram)
+    if (m_bakeClouds && m_cloudShadows && m_cloudProgram)
         bakeCloudShadows(frame);
 }
 

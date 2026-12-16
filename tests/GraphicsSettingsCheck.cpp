@@ -67,25 +67,25 @@ int main()
            "Classic: the fixed-function lights, with the flat island's planar shadows");
     GraphicsSettings low;
     low.apply(Preset::Low);
-    expect(low.lighting && !low.shadowsOn() && !low.bloom && !low.godRays && !low.ssao &&
+    expect(low.lighting && !low.shadowsOn() && !low.bloom && !low.godRays && !low.ssaoOn() &&
                low.blockReflections == 0,
            "Low: per-pixel light without shadows or effects");
     GraphicsSettings medium;
     medium.apply(Preset::Medium);
     expect(medium.lighting && medium.shadows == GraphicsSettings::ShadowsMedium && medium.bloom &&
-               !medium.godRays && !medium.ssao && medium.blockReflections == 1,
+               !medium.godRays && !medium.ssaoOn() && medium.blockReflections == 1,
            "Medium: Medium shadows and bloom, blocks mirror the sky");
 
     // a detail changed: Custom, and the preset again once changed back
     GraphicsSettings s;
-    s.ssao = false;
+    s.ssao = GraphicsSettings::LevelOff;
     s.detailChanged();
     expect(s.preset == Preset::Custom, "a detail changed shows Custom");
-    s.ssao = true;
+    s.ssao = GraphicsSettings::LevelHigh;
     s.detailChanged();
     expect(s.preset == Preset::High, "... and the preset again once changed back");
     s.apply(Preset::Medium);
-    s.ssao = true;
+    s.ssao = GraphicsSettings::LevelHigh;
     s.godRays = true;
     s.blockReflections = 2;
     s.shadows = GraphicsSettings::ShadowsHigh;
@@ -139,7 +139,7 @@ int main()
     // data/options.txt
     GraphicsSettings custom;
     custom.apply(Preset::Medium);
-    custom.ssao = true;
+    custom.ssao = GraphicsSettings::LevelLow;
     custom.headlight = false;
     custom.detailChanged();
     SavedOptions saved;
@@ -212,8 +212,8 @@ int main()
            "the first run: High, Medium on a processor's own graphics");
 
     // F3's line
-    expect(high.summary().rfind("Graphics: High (shader, high shadows, bloom, god rays, SSAO", 0) ==
-               0,
+    expect(high.summary().rfind("Graphics: High (shader, high shadows, bloom, god rays, high SSAO",
+                                0) == 0,
            "F3: the preset and its details");
     expect(classic.summary() == "Graphics: Classic (classic, shadows)",
            "F3 with Classic: only what it draws");

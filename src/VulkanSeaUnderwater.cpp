@@ -231,10 +231,15 @@ void VulkanSea::recordParticles(VkCommandBuffer commands, int frame)
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_particles.pipeline);
     const VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &m_points, &offset);
-    const uint32_t specks = static_cast<uint32_t>(SeaPlan::kSpecks);
+    const uint32_t specks = static_cast<uint32_t>(SeaPlan::kSpecks); // (where the bubbles start)
+    // (Particles: the first of each, RenderPlan::particles, as OpenGL's)
+    const uint32_t specksDrawn =
+        static_cast<uint32_t>(RenderPlan::particleCount(SeaPlan::kSpecks, m_particlesPlan));
+    const uint32_t bubblesDrawn = static_cast<uint32_t>(
+        RenderPlan::particleCount(static_cast<int>(m_bubbles), m_particlesPlan));
     for (int copy = 0; copy < 2; ++copy)
     {
-        const uint32_t count = copy == 0 ? specks : m_bubbles;
+        const uint32_t count = copy == 0 ? specksDrawn : bubblesDrawn;
         if (count == 0)
             continue;
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_particles.layout, 0, 1,
@@ -242,7 +247,7 @@ void VulkanSea::recordParticles(VkCommandBuffer commands, int frame)
                                 nullptr);
         vkCmdDraw(commands, count, 1, copy == 0 ? 0 : specks, 0);
     }
-    m_particlesDrawn = static_cast<int>(specks + m_bubbles);
+    m_particlesDrawn = static_cast<int>(specksDrawn + bubblesDrawn);
 }
 
 void VulkanSea::drawParticlesOver(VkCommandBuffer commands, int frame)
