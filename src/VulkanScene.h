@@ -81,6 +81,7 @@ class VulkanScene
         bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
         bool water = true;    // World > Water (ADR 0032: with the fixed lights too, plainer)
         WaveModel waves = WaveModel::Gerstner;
+        bool skyMapped = false; // World > Reflect: Sky
         bool bloom = true;
         bool godRays = true; // Video Settings > God Rays (ADR 0032)
         bool ssao = true;
