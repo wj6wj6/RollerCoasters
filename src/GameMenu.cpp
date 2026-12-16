@@ -1083,13 +1083,31 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     // off it to a preset (Classic or High), never onto it
     if (g.preset == GraphicsSettings::Preset::Custom)
         presets.push_back(GraphicsSettings::name(GraphicsSettings::Preset::Custom));
-    if (gui.cycle(wide(gui, 0), "Graphics", presets, preset))
+    if (gui.cycle(left(gui, 0), "Graphics", presets, preset))
     {
         g.apply(static_cast<GraphicsSettings::Preset>(preset));
         repicked = true;
     }
-    explain(wide(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
+    explain(left(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
                            "Medium adds shadows and bloom; High everything."});
+    // the picture's style, beside Graphics and not set by it: as it is, or
+    // non-photorealistic (drawn in the post pass: a toon's cel bands and
+    // ink, pencil sketch, oil paint); Vulkan has no style pass yet and
+    // Classic no post pass: shown greyed out
+    static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
+    const bool drawing = tw.vulkan != nullptr; // what draws this run
+    if (drawing)
+        gui.button(right(gui, 0), "Style: OpenGL only", false);
+    else if (!g.lighting)
+        gui.button(right(gui, 0), "Style: " + kStyles[static_cast<size_t>(tw.settings.style)],
+                   false);
+    else if (gui.cycle(right(gui, 0), "Style", kStyles, tw.settings.style))
+        tw.damageMe();
+    explain(right(gui, 0), drawing ? std::vector<std::string>{"Toon, Sketch and Painterly:",
+                                                              "OpenGL only for now (Renderer)."}
+                           : g.lighting ? std::vector<std::string>{"Natural, or drawn as a toon,",
+                                                                   "a pencil sketch or oil paint."}
+                                        : std::vector<std::string>{"Needs Lighting: Shader."});
 
     // Rows 1 to kVideoRows: a list between Graphics and the hints, scrolled
     // by the wheel where the window is too short for all of them (a block
@@ -1281,7 +1299,6 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     // step 10g: the editing aids too; the default since step 10's end).
     static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan"};
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
-    const bool drawing = tw.vulkan != nullptr; // what draws this run
     int renderer = vulkan ? 1 : 0;
     if (shown(7))
     {
