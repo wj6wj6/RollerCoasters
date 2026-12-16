@@ -241,6 +241,19 @@ int main()
     }
     check(!AppControl::writePng((folder / "none" / "x.png").u8string(), rgb, width, height, error),
           "a PNG that cannot be written fails");
+    {
+        // RGBA (SeaParityCheck's made-up texture pack): the alpha kept
+        std::vector<unsigned char> four(static_cast<size_t>(width * height * 4));
+        for (size_t i = 0; i < four.size(); ++i)
+            four[i] = static_cast<unsigned char>(i * 7 % 251);
+        const fs::path alpha = folder / "alpha.png";
+        int w = 0, h = 0;
+        std::vector<unsigned char> rgba;
+        const bool written = AppControl::writePng(alpha.u8string(), four, width, height, error, 4);
+        check(written && TexturePack::decodePng(readFile(alpha), w, h, rgba) && w == width &&
+                  h == height && rgba == four,
+              "an RGBA PNG decodes to the same pixels and alpha");
+    }
 
     // the drawn-frame test
     const std::vector<unsigned char> cleared(static_cast<size_t>(width * height * 3), 77);
