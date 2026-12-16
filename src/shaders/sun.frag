@@ -227,7 +227,7 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
                vec3 horizon, float day, float dusk, float time, float overcast, int quality)
 {
     float y = dir.y;
-    if (y <= 0.01)
+    if (y <= 0.01 || quality < 0) // (quality -1: Clouds Off, RenderPlan::clouds)
         return baseCol;
 
     vec2 dirXZ = dir.xz / max(length(dir.xz), 1e-4);
@@ -1280,6 +1280,8 @@ float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
 // cloudShadowAt(), ADR 0030; Vulkan step 10n), else worked out here.
 float cloudShadowAt(vec3 p, float seconds, float overcast)
 {
+    if (sun.cloudArea.w < 0.0) // (Clouds Off)
+        return 1.0;
     vec2 at = (p.xz - sun.cloudArea.xy) * sun.cloudArea.z;
     if (sun.cloudArea.w > 0.0 && all(greaterThan(at, vec2(0.001))) && all(lessThan(at, vec2(0.999))))
         return texture(cloudMap, at).r;

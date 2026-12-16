@@ -8,6 +8,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     mat4 uInvProj;
     vec2 uTexel;
     float uRadius;
+    int uSamples;
 };
 layout(set = 0, binding = 1) uniform sampler2D uDepth;
 layout(location = 0) in vec2 vUv;
@@ -85,20 +86,27 @@ void main()
     if (dot(N, toCamera) < 0.0)
         N = -N;
 
-    // Probe 16 points in the hemisphere above the surface and count how many
-    // end up behind other geometry; IGN rotation keeps half-res AO clean.
+    // Probe the points in the hemisphere above the surface and count how
+    // many end up behind other geometry; IGN rotation keeps half-res AO clean.
+    // (a constant loop bound, left early, for drivers that want one; no
+    // clamp() on ints in GLSL 1.20)
+    const int kMostSamples = 24;
+    int samples = uSamples < 1 ? 1 : (uSamples > kMostSamples ? kMostSamples : uSamples);
+    float n = float(samples);
     float rnd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) *
                 6.2831853;
     float occlusion = 0.0;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < kMostSamples; ++i) {
+        if (i >= samples)
+            break;
         float fi = float(i);
-        float z = 1.0 - (fi + 0.5) / 8.0;
+        float z = 1.0 - (fi + 0.5) / (n * 0.5);
         float r = sqrt(max(1.0 - z * z, 0.0));
         float a = fi * 2.39996 + rnd;
         vec3 dir = vec3(r * cos(a), r * sin(a), z);
         if (dot(dir, N) < 0.0)
             dir = -dir;
-        float scale = mix(0.15, 1.0, (fi + 1.0) / 16.0);
+        float scale = mix(0.15, 1.0, (fi + 1.0) / n);
         vec3 S = P + dir * (uRadius * scale * scale) + N * 0.02;
         vec4 c = uProj * vec4(S, 1.0);
         vec3 ndc = c.xyz / c.w;
@@ -110,6 +118,6 @@ void main()
         float range = smoothstep(0.0, 1.0, uRadius / max(length(unproject(suv, sceneDepth) - P), 0.0001));
         occlusion += (sceneDepth < sampleDepth - 0.00002 ? 1.0 : 0.0) * range;
     }
-    float ao = 1.0 - occlusion / 16.0;
+    float ao = 1.0 - occlusion / n;
     glFragColor = vec4(ao, ao, ao, 1.0);
 }
