@@ -44,6 +44,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uPlanarOn;
     float uRain;
     int uSkyOnly;
+    int uCloudQuality;
 };
 layout(set = 0, binding = 1) uniform sampler2D uCoastSdf;
 layout(set = 0, binding = 2) uniform sampler3D uHeightMaps;
@@ -655,7 +656,7 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
                vec3 horizon, float day, float dusk, float time, float overcast, int quality)
 {
     float y = dir.y;
-    if (y <= 0.01)
+    if (y <= 0.01 || quality < 0) // (quality -1: Clouds Off, RenderPlan::clouds)
         return baseCol;
 
     vec2 dirXZ = dir.xz / max(length(dir.xz), 1e-4);
@@ -1122,6 +1123,8 @@ vec3 waveNormal(vec2 p, float t, out float h)
     return normalize(vec3(l - r, 2.0 * uWaveGrid.w, d - u));
 }
 
+// Clouds (RenderPlan::clouds): the mirrored sky's, -1 none (and no cloud
+// shadows on the water), else 0 (always plain in the reflections)
 void glMain()
 {
     vec3 P = vWorld;
@@ -1373,7 +1376,8 @@ void glMain()
                        (noise(P.xz * 0.36 + vec2(-2.3, 4.9)) - 0.5) * 0.5;
     float smoothShore = max(0.0, smoothVert + coastNoise * 0.55);
 
-    float shadow = waterShadowAt(P) * skyCloudShadow(P, uSunDir, uTime, uOvercast);
+    float shadow = waterShadowAt(P) *
+                   (uCloudQuality >= 0 ? skyCloudShadow(P, uSunDir, uTime, uOvercast) : 1.0);
 
     // Sea water both absorbs light, red first, and scatters it off what
     // floats in it: the further the view goes into it, the more of what is
@@ -1458,7 +1462,7 @@ void glMain()
     } else if (uIsland == 0 && uPlanarOn == 0) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
         refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, 0);
+                            uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
@@ -1477,11 +1481,11 @@ void glMain()
         refl = planar;
         if (planarOk < 0.999)
             refl = mix(skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
-                                    uDusk, uTime, uOvercast, 0),
+                                    uDusk, uTime, uOvercast, uCloudQuality),
                        planar, planarOk);
     } else {
         refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, 0);
+                            uTime, uOvercast, uCloudQuality);
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
         refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +

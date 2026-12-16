@@ -406,7 +406,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
 {
     m_passes = 0;
     m_shadowDraws = 0;
-    m_cloudArea[3] = 0.0f;
+    m_cloudArea[3] = m_cloudShadows ? 0.0f : -1.0f; // (-1: Clouds Off, none)
     if (!on())
         return false;
     // The fine map every frame; the coarse one when SunLight says it moved
@@ -415,7 +415,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     // or off: the clouds shade the sun either way). (F3, step 10j: the
     // card's time on them, as OpenGL's cascades: one span for both)
     const bool shadows = m_input.shadows;
-    const bool clouds = m_bakeClouds && m_cloudPipeline != VK_NULL_HANDLE;
+    const bool clouds = m_bakeClouds && m_cloudShadows && m_cloudPipeline != VK_NULL_HANDLE;
     if (shadows || clouds)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
