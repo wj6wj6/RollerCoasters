@@ -208,6 +208,7 @@ void TrainView::drawAdvanced()
 
     EffectToggles toggles;
     toggles.water = tw->settings.water;
+    toggles.skyMapped = tw->settings.reflect == 1;
     toggles.bloom = tw->settings.graphics.bloom;
     toggles.godRays = tw->settings.graphics.godRays;
     toggles.ssao = tw->settings.graphics.ssao;
