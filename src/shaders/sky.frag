@@ -5,6 +5,7 @@
 layout(set = 0, binding = 0, std140) uniform SeaData
 {
     mat4 uInvViewProj;
+    int uCloudQuality;
     vec3 uSunDir;
     vec3 uMoonDir;
     vec3 uSunColor;
@@ -186,7 +187,7 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
                vec3 horizon, float day, float dusk, float time, float overcast, int quality)
 {
     float y = dir.y;
-    if (y <= 0.01)
+    if (y <= 0.01 || quality < 0) // (quality -1: Clouds Off, RenderPlan::clouds)
         return baseCol;
 
     vec2 dirXZ = dir.xz / max(length(dir.xz), 1e-4);
@@ -549,7 +550,7 @@ void glMain()
 
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
     col = skyClouds(ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon, uDay, uDusk, uTime,
-                    uOvercast, 1);
+                    uOvercast, uCloudQuality);
 
     glFragColor = vec4(col, 1.0);
 }

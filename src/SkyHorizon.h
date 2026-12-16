@@ -160,7 +160,7 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
                vec3 horizon, float day, float dusk, float time, float overcast, int quality)
 {
     float y = dir.y;
-    if (y <= 0.01)
+    if (y <= 0.01 || quality < 0) // (quality -1: Clouds Off, RenderPlan::clouds)
         return baseCol;
 
     vec2 dirXZ = dir.xz / max(length(dir.xz), 1e-4);
@@ -252,9 +252,9 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     float alpha = cover * horizonFade * mix(0.92, 0.99, overcast);
     return mix(col, cloudCol, alpha);
 }
-
-)GLSL"
-    R"GLSL(// How far the night sky is out, from the sun's height: the moon's square
+)GLSL" // (two pieces: MSVC refuses one string literal over 16380 bytes, C2026)
+    R"GLSL(
+// How far the night sky is out, from the sun's height: the moon's square
 // and glow come in through the twilight, as the sun's square sinks and the
 // sky darkens, about 18:15 to 19:15 (the end is SunLight's kTwilightEnd,
 // -0.27: change the two together); the stars and the aurora only once the

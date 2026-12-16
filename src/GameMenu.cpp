@@ -1094,7 +1094,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     // Rows 1 to kVideoRows: a list between Graphics and the hints, scrolled
     // by the wheel where the window is too short for all of them (a block
     // game's Video Settings list; Done stays on screen at 240 units high)
-    constexpr int kVideoRows = 6;
+    constexpr int kVideoRows = 7;
     const int listTop = top(gui) + kRowStep;
     const int hintY = (std::min)(listTop + kVideoRows * kRowStep + 2, gui.height() - 51);
     const int visible = (std::max)(1, (hintY - 2 - listTop + kRowStep - kButtonH) / kRowStep);
@@ -1172,6 +1172,23 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         return false;
     };
     const std::vector<std::string> needsShader = {"Needs Lighting: Shader."};
+    // a detail's levels, the same way (Off to Ultra, Minimal to All, ...)
+    const auto shaderCycle = [&](const Rect &r, const char *label,
+                                 const std::vector<std::string> &names, int &value) {
+        int picked = (std::min)((std::max)(value, 0), static_cast<int>(names.size()) - 1);
+        if (!shader)
+        {
+            gui.button(r, std::string(label) + ": " + names[static_cast<size_t>(picked)], false);
+            return false;
+        }
+        if (!gui.cycle(r, label, names, picked))
+            return false;
+        value = picked;
+        return true;
+    };
+    std::vector<std::string> levels; // Off to Ultra
+    for (int i = 0; i < GraphicsSettings::kLevels; ++i)
+        levels.push_back(GraphicsSettings::levelName(i));
     if (shown(2))
     {
         changed |= shaderToggle(L(2), "Bloom", g.bloom);
@@ -1188,9 +1205,9 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         Materials::name(Materials::Reflections::Screen)};
     if (shown(3))
     {
-        changed |= shaderToggle(L(3), "SSAO", g.ssao);
-        explain(L(3), shader ? std::vector<std::string>{"Corners and creases are darker,",
-                                                        "as the sky reaches them less."}
+        changed |= shaderCycle(L(3), "SSAO", levels, g.ssao);
+        explain(L(3), shader ? std::vector<std::string>{"Corners and creases are darker, as the",
+                                                        "sky reaches them less: finer each level."}
                              : needsShader);
         if (shader)
             changed |= gui.cycle(R(3), "Block Reflections", kReflections, g.blockReflections);
@@ -1209,54 +1226,52 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     {
         // Water Reflections (RenderPlan::waterReflections) and Underwater
         // (RenderPlan::underwater): the sea's, so the shader path's
-        std::vector<std::string> levels;
-        for (int i = 0; i < GraphicsSettings::kLevels; ++i)
-            levels.push_back(GraphicsSettings::levelName(i));
-        int waterLevel =
-            (std::min)((std::max)(g.waterReflections, 0), GraphicsSettings::kLevels - 1);
-        if (shader)
-        {
-            if (gui.cycle(L(4), "Water Reflections", levels, waterLevel))
-            {
-                g.waterReflections = waterLevel;
-                changed = true;
-            }
-        }
-        else
-            gui.button(L(4), "Water Reflections: " + levels[static_cast<size_t>(waterLevel)],
-                       false);
+        changed |= shaderCycle(L(4), "Water Reflections", levels, g.waterReflections);
         explain(L(4), shader ? std::vector<std::string>{"What the sea mirrors: Off the sky alone,",
                                                         "Low to Ultra the world, sharper each."}
                              : needsShader);
         static const std::vector<std::string> kUnderwater = {"Fast", "Fancy"};
         int underwater = g.underwaterFancy ? 1 : 0;
-        if (shader)
+        if (shaderCycle(R(4), "Underwater", kUnderwater, underwater))
         {
-            if (gui.cycle(R(4), "Underwater", kUnderwater, underwater))
-            {
-                g.underwaterFancy = underwater == 1;
-                changed = true;
-            }
+            g.underwaterFancy = underwater == 1;
+            changed = true;
         }
-        else
-            gui.button(R(4), "Underwater: " + kUnderwater[static_cast<size_t>(underwater)], false);
         explain(R(4), shader ? std::vector<std::string>{"Beams of light under the sea: Fancy",
                                                         "sharp, Fast softer and cheaper."}
                              : needsShader);
     }
-
     if (shown(5))
     {
+        // Particles (RenderPlan::particles) and Clouds (RenderPlan::clouds),
+        // as a block game's
+        std::vector<std::string> particles, clouds;
+        for (int i = 0; i < GraphicsSettings::kParticleLevels; ++i)
+            particles.push_back(GraphicsSettings::particlesName(i));
+        for (int i = 0; i < GraphicsSettings::kCloudLevels; ++i)
+            clouds.push_back(GraphicsSettings::cloudsName(i));
+        changed |= shaderCycle(L(5), "Particles", particles, g.particles);
+        explain(L(5), shader ? std::vector<std::string>{"How much rain falls past the camera,",
+                                                        "and the specks and bubbles in the sea."}
+                             : needsShader);
+        changed |= shaderCycle(R(5), "Clouds", clouds, g.clouds);
+        explain(R(5), shader ? std::vector<std::string>{"The clouds and their shadows: Off none,",
+                                                        "Fast plainer, Fancy the finest."}
+                             : needsShader);
+    }
+
+    if (shown(6))
+    {
         // not set by the presets, as a block game's Bells & Whistles
-        if (shaderToggle(L(5), "Headlight", g.headlight))
+        if (shaderToggle(L(6), "Headlight", g.headlight))
             tw.graphicsChanged();
-        explain(L(5), shader ? std::vector<std::string>{"A spotlight on the train's nose.",
+        explain(L(6), shader ? std::vector<std::string>{"A spotlight on the train's nose.",
                                                         "Graphics leaves it as it is."}
                              : needsShader);
         // as a shader pack's settings: a screen of their own
-        if (gui.button(R(5), "Materials...", shader))
+        if (gui.button(R(6), "Materials...", shader))
             show(tw, Screen::Materials);
-        explain(R(5), shader ? std::vector<std::string>{"How each special material is lit:",
+        explain(R(6), shader ? std::vector<std::string>{"How each special material is lit:",
                                                         "its roughness, metalness and more."}
                              : needsShader);
     }
@@ -1268,9 +1283,9 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
     const bool drawing = tw.vulkan != nullptr; // what draws this run
     int renderer = vulkan ? 1 : 0;
-    if (shown(6))
+    if (shown(7))
     {
-        if (gui.cycle(L(6), "Renderer", kRenderers, renderer))
+        if (gui.cycle(L(7), "Renderer", kRenderers, renderer))
         {
             tw.setRenderer(renderer == 1 ? AppControl::Renderer::Vulkan
                                          : AppControl::Renderer::OpenGL);
@@ -1283,13 +1298,13 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                             w.close();
                         });
         }
-        explain(L(6), {"Vulkan (the default) or OpenGL: both draw",
+        explain(L(7), {"Vulkan (the default) or OpenGL: both draw",
                        "the same picture. Changed at the next start."});
         // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
         bool fullscreen = tw.fullscreen();
-        if (gui.toggle(R(6), "Fullscreen", fullscreen))
+        if (gui.toggle(R(7), "Fullscreen", fullscreen))
             tw.setFullscreen(fullscreen);
-        explain(R(6), {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
+        explain(R(7), {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
     }
 
     if (changed)

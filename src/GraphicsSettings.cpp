@@ -11,24 +11,33 @@
 namespace
 {
 // What each preset sets: lighting, shadows, bloom, god rays, SSAO, block
-// reflections, water reflections, underwater Fancy.
+// reflections, water reflections, underwater Fancy, particles, clouds.
 struct PresetDetails
 {
     bool lighting;
     int shadows;
-    bool bloom, godRays, ssao;
+    bool bloom, godRays;
+    int ssao;
     int blockReflections;
     int waterReflections;
     bool underwaterFancy;
+    int particles, clouds;
 };
 using G = GraphicsSettings;
 const PresetDetails kPresetDetails[GraphicsSettings::kPresets] = {
     // Classic: the planar shadows on the flat island (the rest is the
     // shader path's: not looked at, as High's)
-    {false, G::ShadowsHigh, false, false, false, 0, G::LevelHigh, true},
-    {true, G::ShadowsOff, false, false, false, 0, G::LevelLow, false},     // Low
-    {true, G::ShadowsMedium, true, false, false, 1, G::LevelMedium, true}, // Medium
-    {true, G::ShadowsHigh, true, true, true, 2, G::LevelHigh, true},       // High
+    {false, G::ShadowsHigh, false, false, G::LevelOff, 0, G::LevelHigh, true, G::ParticlesAll,
+     G::CloudsFancy},
+    // Low
+    {true, G::ShadowsOff, false, false, G::LevelOff, 0, G::LevelLow, false, G::ParticlesDecreased,
+     G::CloudsFast},
+    // Medium
+    {true, G::ShadowsMedium, true, false, G::LevelOff, 1, G::LevelMedium, true, G::ParticlesAll,
+     G::CloudsFancy},
+    // High
+    {true, G::ShadowsHigh, true, true, G::LevelHigh, 2, G::LevelHigh, true, G::ParticlesAll,
+     G::CloudsFancy},
 };
 const char *const kShadowNames[G::kLevels] = {"Off", "Low", "Medium", "High", "Ultra"};
 const char *const kShadowLowerNames[G::kLevels] = {"off", "low", "medium", "high", "ultra"};
@@ -37,6 +46,11 @@ int levelOr(int level, int otherwise)
 {
     return level >= 0 && level < G::kLevels ? level : otherwise;
 }
+
+const char *const kParticleNames[G::kParticleLevels] = {"Minimal", "Decreased", "All"};
+const char *const kParticleLowerNames[G::kParticleLevels] = {"minimal", "decreased", "all"};
+const char *const kCloudNames[G::kCloudLevels] = {"Off", "Fast", "Fancy"};
+const char *const kCloudLowerNames[G::kCloudLevels] = {"off", "fast", "fancy"};
 
 const char *const kNames[] = {"Classic", "Low", "Medium", "High", "Custom"};
 const char *const kLowerNames[] = {"classic", "low", "medium", "high", "custom"};
@@ -52,6 +66,8 @@ const char kHeadlight[] = "headlight";
 const char kMaterials[] = "materials";
 const char kWaterReflections[] = "waterReflections";
 const char kUnderwater[] = "underwater";
+const char kParticles[] = "particles";
+const char kClouds[] = "clouds";
 const char *const kReflectionNames[] = {"off", "sky", "screen"};
 
 std::string onOff(bool on)
@@ -74,6 +90,8 @@ void GraphicsSettings::apply(Preset to)
     blockReflections = d.blockReflections;
     waterReflections = d.waterReflections;
     underwaterFancy = d.underwaterFancy;
+    particles = d.particles;
+    clouds = d.clouds;
     preset = to;
 }
 
@@ -88,7 +106,8 @@ GraphicsSettings::Preset GraphicsSettings::match() const
             return static_cast<Preset>(i);
         if (d.lighting && lighting && shadows == d.shadows && bloom == d.bloom &&
             godRays == d.godRays && ssao == d.ssao && blockReflections == d.blockReflections &&
-            waterReflections == d.waterReflections && underwaterFancy == d.underwaterFancy)
+            waterReflections == d.waterReflections && underwaterFancy == d.underwaterFancy &&
+            particles == d.particles && clouds == d.clouds)
             return static_cast<Preset>(i);
     }
     return Preset::Custom;
@@ -115,6 +134,38 @@ bool GraphicsSettings::levelFromName(const std::string &name, int &level)
 {
     for (int i = 0; i < kLevels; ++i)
         if (name == kShadowLowerNames[i])
+        {
+            level = i;
+            return true;
+        }
+    return false;
+}
+
+const char *GraphicsSettings::particlesName(int level)
+{
+    return level >= 0 && level < kParticleLevels ? kParticleNames[level] : "?";
+}
+
+bool GraphicsSettings::particlesFromName(const std::string &name, int &level)
+{
+    for (int i = 0; i < kParticleLevels; ++i)
+        if (name == kParticleLowerNames[i])
+        {
+            level = i;
+            return true;
+        }
+    return false;
+}
+
+const char *GraphicsSettings::cloudsName(int level)
+{
+    return level >= 0 && level < kCloudLevels ? kCloudNames[level] : "?";
+}
+
+bool GraphicsSettings::cloudsFromName(const std::string &name, int &level)
+{
+    for (int i = 0; i < kCloudLevels; ++i)
+        if (name == kCloudLowerNames[i])
         {
             level = i;
             return true;
@@ -156,11 +207,16 @@ std::vector<std::string> GraphicsSettings::lines() const
             std::string(kShadows) + ":" + kShadowLowerNames[levelOr(shadows, ShadowsHigh)],
             std::string(kBloom) + ":" + onOff(bloom),
             std::string(kGodRays) + ":" + onOff(godRays),
-            std::string(kSsao) + ":" + onOff(ssao),
+            std::string(kSsao) + ":" + kShadowLowerNames[levelOr(ssao, LevelHigh)],
             std::string(kBlockReflections) + ":" + kReflectionNames[reflections],
             std::string(kWaterReflections) + ":" +
                 kShadowLowerNames[levelOr(waterReflections, LevelHigh)],
             std::string(kUnderwater) + ":" + (underwaterFancy ? "fancy" : "fast"),
+            std::string(kParticles) + ":" +
+                kParticleLowerNames[particles >= 0 && particles < kParticleLevels ? particles
+                                                                                  : ParticlesAll],
+            std::string(kClouds) + ":" +
+                kCloudLowerNames[clouds >= 0 && clouds < kCloudLevels ? clouds : CloudsFancy],
             std::string(kHeadlight) + ":" + onOff(headlight),
             std::string(kMaterials) + ":" + onOff(materials)};
 }
@@ -179,7 +235,7 @@ bool GraphicsSettings::isLine(const std::string &name)
 {
     for (const char *line :
          {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao, kBlockReflections,
-          kWaterReflections, kUnderwater, kHeadlight, kMaterials})
+          kWaterReflections, kUnderwater, kParticles, kClouds, kHeadlight, kMaterials})
         if (name == line)
             return true;
     return false;
@@ -213,6 +269,26 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
         shadowsFromName(value, shadows);
         return true;
     }
+    if (name == kSsao)
+    {
+        // "on" (saved before the levels) keeps the preset line's level if
+        // it has one, else High; "off" is Off, as the levels say
+        if (value == "on")
+            ssao = ssaoOn() ? ssao : LevelHigh;
+        else
+            levelFromName(value, ssao);
+        return true;
+    }
+    if (name == kParticles)
+    {
+        particlesFromName(value, particles);
+        return true;
+    }
+    if (name == kClouds)
+    {
+        cloudsFromName(value, clouds);
+        return true;
+    }
     if (name == kWaterReflections)
     {
         levelFromName(value, waterReflections);
@@ -232,11 +308,8 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
         return true;
     }
     // the switches: a value other than on or off leaves them
-    const std::pair<const char *, bool *> switches[] = {{kBloom, &bloom},
-                                                        {kGodRays, &godRays},
-                                                        {kSsao, &ssao},
-                                                        {kHeadlight, &headlight},
-                                                        {kMaterials, &materials}};
+    const std::pair<const char *, bool *> switches[] = {
+        {kBloom, &bloom}, {kGodRays, &godRays}, {kHeadlight, &headlight}, {kMaterials, &materials}};
     for (const auto &line : switches)
         if (name == line.first)
         {
@@ -264,13 +337,17 @@ std::string GraphicsSettings::summary() const
     {
         add(bloom, "bloom");
         add(godRays, "god rays");
-        add(ssao, "SSAO");
+        add(ssaoOn(), std::string(kShadowLowerNames[levelOr(ssao, LevelHigh)]) + " SSAO");
         add(blockReflections == 1, "sky reflections");
         add(blockReflections == 2, "screen reflections");
         add(waterReflections != LevelOff,
             std::string(kShadowLowerNames[levelOr(waterReflections, LevelHigh)]) +
                 " water reflections");
         add(!underwaterFancy, "fast underwater");
+        add(particles == ParticlesDecreased, "decreased particles");
+        add(particles == ParticlesMinimal, "minimal particles");
+        add(clouds == CloudsFast, "fast clouds");
+        add(clouds == CloudsOff, "no clouds");
     }
     return text + " (" + with + ")";
 }
@@ -280,6 +357,6 @@ bool GraphicsSettings::operator==(const GraphicsSettings &o) const
     return preset == o.preset && lighting == o.lighting && shadows == o.shadows &&
            bloom == o.bloom && godRays == o.godRays && ssao == o.ssao &&
            blockReflections == o.blockReflections && waterReflections == o.waterReflections &&
-           underwaterFancy == o.underwaterFancy && headlight == o.headlight &&
-           materials == o.materials;
+           underwaterFancy == o.underwaterFancy && particles == o.particles && clouds == o.clouds &&
+           headlight == o.headlight && materials == o.materials;
 }

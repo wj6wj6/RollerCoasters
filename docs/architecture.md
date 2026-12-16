@@ -65,11 +65,13 @@ flowchart LR
     Window --> Callbacks[CallBacks / UI 動作]
     Window --> Settings[SceneSettings / 控制項的值]
     Settings --> Graphics[GraphicsSettings / Video Settings 的預設檔與細項]
-    Graphics -->|級數| RenderPlan[RenderPlan / 每一級畫多大的圖：陰影圖的邊長、水面倒影、水下光柱步數]
+    Graphics -->|級數| RenderPlan[RenderPlan / 每一級畫多少：陰影圖的邊長、水面倒影、水下光柱步數、SSAO 點數、粒子比例、雲]
     View -->|setShadowSizes| RenderPlan
     VkScene -->|setShadowSizes| RenderPlan
     View -->|setWaterDetail| RenderPlan
     VkScene -->|setWaterDetail| RenderPlan
+    View -->|setEffectDetail| RenderPlan
+    VkScene -->|setEffectDetail| RenderPlan
     Saved --> Graphics
     Callbacks --> Settings
     View --> Settings
@@ -215,7 +217,7 @@ flowchart LR
 | `src/VulkanPreview.h/.cpp` | Vulkan 的預覽視窗（`GLFW_NO_API`；步驟 2–10e 時是 Renderer 選 Vulkan 開的視窗，10f 起只給 `--renderer vulkan --doctor`）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幀數、GPU 與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 與 GPU 負載、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起畫 `VulkanTerrain` 的島（相機繞島轉），6 起有軌道與列車（`VulkanRide`，T 跟車、R 隱藏），7 起預設 Lighting: Sun（`VulkanSun`，L、P），8a 起預設 Water 開（`VulkanSea`，W），8b 起 N 切海浪、B 丟石頭（`VulkanWaves`），8c–8e 有海床、水下、陸上的水與 K／`Rain`，9 有泛光、SSAO、雨絲與玻璃，10a 起軌道站在木棧橋上（另一個 `VulkanTerrain`，`LandWorld::supportsPacked()`）、列車開頭燈，10b 起有風車、動物、熱氣球與花瓣（`LandWorld::movingPacked()`）；10f 起世界交給 `VulkanScene`，這裡只剩視窗、按鍵、相機與數字。`VulkanPreviewCheck` 在 Xvfb + lavapipe + validation layer 上真的跑（按鍵與各步驟另見 ADR 0022）。 |
 | `src/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），有 `renderer:opengl|vulkan`（沒有時 Vulkan，ADR 0022 步驟 10 的結論）與 Video Settings 的 `graphics:`、`lighting:` 等行（`GraphicsSettings::lines()`）；不認得的行原樣保留。`TrainWindow` 建立時讀，`main.cpp` 把 Video Settings 交給 `TrainWindow::useSavedGraphics()`（沒有時依顯卡選預設檔並寫入；自動檢查不用存的設定），Renderer 改了就寫（`TrainWindow::setRenderer()`），Video Settings 改了也寫（`TrainWindow::graphicsChanged()`）。 |
 | `src/GraphicsSettings.h/.cpp` | Video Settings（ADR 0032）：預設檔 Classic／Low／Medium／High 與 Custom、每個預設檔的細項（`apply()`）、從細項認出預設檔（`match()`）、`data/options.txt` 的行、F3 那一行；`Shadows` 是 Off／Low／Medium／High／Ultra 五級（第 3 期）；不碰 OpenGL 或 Vulkan，兩個渲染器讀同一份 `SceneSettings::graphics`。 |
-| `src/RenderPlan.h/.cpp` | Video Settings 每一級畫多少（ADR 0032 第 3 期），不碰 OpenGL 或 Vulkan：`shadows()` 給 `Shadows` 每一級兩張陰影圖的邊長（Low 1024 細圖沒有粗圖，到 Ultra 4096＋4096）。`TrainView::drawAdvanced()` 交給 `AdvancedLighting::setShadowSizes()`，`TrainViewVulkan` 經 `VulkanScene::Frame` 交給 `VulkanSun::setShadowSizes()`；兩邊只照大小重做圖（Vulkan 等顯卡做完手上的幀、重寫每個 set，`mapsMade()` 讓 `VulkanSea` 也重寫讀細圖的 set）。`waterReflections()` 給水面倒影畫不畫、佔視窗幾分之一、追不追畫面反射，`underwater()` 給水下光柱的步數，經 `PostEffects::setWaterDetail()`、`VulkanSea::setWaterDetail()` 用上。`RenderPlanCheck` 檢查。 |
+| `src/RenderPlan.h/.cpp` | Video Settings 每一級畫多少（ADR 0032 第 3 期），不碰 OpenGL 或 Vulkan：`shadows()` 給 `Shadows` 每一級兩張陰影圖的邊長（Low 1024 細圖沒有粗圖，到 Ultra 4096＋4096）。`TrainView::drawAdvanced()` 交給 `AdvancedLighting::setShadowSizes()`，`TrainViewVulkan` 經 `VulkanScene::Frame` 交給 `VulkanSun::setShadowSizes()`；兩邊只照大小重做圖（Vulkan 等顯卡做完手上的幀、重寫每個 set，`mapsMade()` 讓 `VulkanSea` 也重寫讀細圖的 set）。`waterReflections()` 給水面倒影畫不畫、佔視窗幾分之一、追不追畫面反射，`underwater()` 給水下光柱的步數，經 `PostEffects::setWaterDetail()`、`VulkanSea::setWaterDetail()` 用上。`ssao()`、`particles()`／`particleCount()`、`clouds()` 給 SSAO 的點數、雨與水下粒子畫幾成、雲畫不畫與多細，經 `setEffectDetail()` 用上，雲影另由 `setCloudShadows()` 交給 `AdvancedLighting`、`VulkanSun`。`RenderPlanCheck` 檢查。 |
 | `src/TrainViewControl.cpp` | 自動模式下每幀結束時：`--doctor` 回報 OpenGL 與 shader 路徑，`--screenshot` 從 back buffer（Vulkan 時從 `VulkanGame::captured()`）讀回畫面、存檔並判斷是否真的畫出東西，`--benchmark` 連續畫幀（列車行駛、不等 vsync），最後寫出 `PerfStats::report()`，然後關閉視窗。 |
 | `src/PerfStats.h/.cpp` | 每幀時間分配：依序的階段（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的景物（Land、Ocean、Track、Supports、Train、Water & glass），CPU 用 steady clock，GPU 用 `PerfGpu` 傳回的 timestamp 依打點順序配對（`PerfMarks`、`gpuStageTimes()`，Vulkan 也用同一套規則，`gpuTimes()` 收它算好的毫秒）；最近 600 幀的歷史、摘要（fps、平均／最小／最大／95%）與 `--benchmark` 報告。只有 F3 開著或 `--benchmark` 時啟用，關閉時 `PerfScope` 什麼都不做。不需 OpenGL，由 `PerfStatsCheck` 測試。見 [ADR 0015](adr/0015-performance-screen.md)。 |
 | `src/PerfGpu.h/.cpp` | `PerfStats` 的 GPU 端：每個打點一個 `glQueryCounter(GL_TIMESTAMP)`，四組輪流使用，三幀後結果已好才讀，不讓 CPU 等 GPU；context 重建時 `forget()`。 |

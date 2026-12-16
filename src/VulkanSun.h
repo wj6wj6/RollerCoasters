@@ -179,6 +179,12 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         m_bakeClouds = on;
     }
+    // Clouds Off (RenderPlan::clouds): no cloud shadows, nothing baked
+    // (AdvancedLighting::setCloudShadows). On by default.
+    void setCloudShadows(bool on)
+    {
+        m_cloudShadows = on;
+    }
     // The next frame: the time of day, shadows on or off, the focus and
     // the casters' box (as TrainView fills them for OpenGL), and where the
     // camera is. Works out SunLight::plan().
@@ -360,6 +366,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     VkPipelineLayout m_cloudLayout = VK_NULL_HANDLE;
     VkPipeline m_cloudPipeline = VK_NULL_HANDLE;
     bool m_bakeClouds = false;
+    bool m_cloudShadows = true;
     float m_cloudArea[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     int m_cloudsDrawn = 0;
     int m_fineSize = 2048;

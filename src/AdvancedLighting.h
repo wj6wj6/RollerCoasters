@@ -112,6 +112,12 @@ class AdvancedLighting
     {
         m_bakeClouds = on;
     }
+    // Clouds Off (RenderPlan::clouds): no cloud shadows at all, nothing
+    // baked (the shader reads uCloudArea.w < 0 as none). On by default.
+    void setCloudShadows(bool on)
+    {
+        m_cloudShadows = on;
+    }
 
     const SkyState &sky() const
     {
@@ -244,6 +250,7 @@ class AdvancedLighting
     // 1 / how far it reaches, and 1 while it holds this frame's.
     void bakeCloudShadows(const LightingFrame &frame);
     bool m_bakeClouds = false;
+    bool m_cloudShadows = true;
     float m_cloudArea[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     unsigned int m_cloudProgram = 0;
     unsigned int m_cloudFbo = 0;
