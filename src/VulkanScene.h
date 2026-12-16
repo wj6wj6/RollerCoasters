@@ -93,6 +93,10 @@ class VulkanScene
         // Video Settings > Water Reflections and Underwater (RenderPlan)
         RenderPlan::WaterReflections reflections;
         RenderPlan::Underwater underwater;
+        // ... SSAO's points, Particles and Clouds (phase 3c)
+        RenderPlan::Ssao ssaoPlan;
+        RenderPlan::Particles particles;
+        RenderPlan::Clouds clouds;
         float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
         float wetness = 0.0f; // how wet the ground is, 0 to 1
         // The track and the train on it (trainU where the train is), shown

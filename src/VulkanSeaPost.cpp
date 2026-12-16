@@ -146,7 +146,7 @@ void VulkanSea::fillPost(int frame)
     // the rain's streaks (step 9c; drawRain), drawn after the water on land
     m_rainWanted =
         SeaPlan::rainWanted(weather.rain, m_underwater, SeaPlan::orthographic(m_projection))
-            ? SeaPlan::rainStreaks(weather.rain)
+            ? RenderPlan::particleCount(SeaPlan::rainStreaks(weather.rain), m_particlesPlan)
             : 0;
     if (m_rainWanted > 0)
     {
@@ -241,6 +241,7 @@ void VulkanSea::fillPost(int frame)
         b.floats("uInvProj", invProjection, 16);
         b.floats("uTexel", twice, 2);
         b.number("uRadius", SeaPlan::kSsaoRadius);
+        b.integer("uSamples", m_ssaoPlan.samples);
     }
     for (int copy = 2; copy < 4; ++copy) // the occlusion's blur: across, then down
     {
@@ -276,6 +277,7 @@ void VulkanSea::fillPost(int frame)
         b.number("uDay", sky.day);
         b.number("uDusk", sky.dusk);
         b.number("uOvercast", sky.overcast);
+        b.integer("uCloudQuality", m_cloudsPlan.workedOutQuality()); // (Clouds)
         b.floats("uLightDir", sky.lightDir, 3);
         b.floats("uLightColor", sky.lightColor, 3);
     }
@@ -406,7 +408,7 @@ void VulkanSea::overScene(VkCommandBuffer commands, int frame, Program &program,
 // the scene.
 void VulkanSea::drawAmbientOcclusion(VkCommandBuffer commands, int frame)
 {
-    if (!m_ssaoOn)
+    if (!m_ssaoOn || !m_ssaoPlan.on) // (SSAO Off: no passes)
         return;
     const VkPipelineStageFlags2 tests =
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;

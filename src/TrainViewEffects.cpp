@@ -211,7 +211,10 @@ void TrainView::drawAdvanced()
     toggles.skyMapped = tw->settings.reflect == 1;
     toggles.bloom = tw->settings.graphics.bloom;
     toggles.godRays = tw->settings.graphics.godRays;
-    toggles.ssao = tw->settings.graphics.ssao;
+    toggles.ssao = tw->settings.graphics.ssaoOn();
+    toggles.ssaoPlan = RenderPlan::ssao(tw->settings.graphics.ssao);
+    toggles.particles = RenderPlan::particles(tw->settings.graphics.particles);
+    toggles.clouds = RenderPlan::clouds(tw->settings.graphics.clouds);
     toggles.reflections = RenderPlan::waterReflections(tw->settings.graphics.waterReflections);
     toggles.underwater = RenderPlan::underwater(tw->settings.graphics.underwaterFancy);
 

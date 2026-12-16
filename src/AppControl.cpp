@@ -211,6 +211,9 @@ const char *usage()
            "                      [--shadows off|on|low|medium|high|ultra]\n"
            "                      [--water-reflections off|low|medium|high|ultra]\n"
            "                      [--underwater fast|fancy]\n"
+           "                      [--ssao off|low|medium|high|ultra]\n"
+           "                      [--particles minimal|decreased|all]\n"
+           "                      [--clouds off|fast|fancy]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--reflect scene|sky]\n"
@@ -276,8 +279,9 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--menu",       "--waves",
                                                     "--renderer",   "--materials",
                                                     "--graphics",   "--water-reflections",
-                                                    "--underwater", "--reflect",
-                                                    "--fly"};
+                                                    "--underwater", "--ssao",
+                                                    "--particles",  "--clouds",
+                                                    "--reflect",    "--fly"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -328,6 +332,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = name == "fast" || name == "fancy";
             options.underwater = name == "fancy" ? 1 : 0;
         }
+        else if (arg == "--ssao")
+            ok = GraphicsSettings::levelFromName(value, options.ssao);
+        else if (arg == "--particles")
+            ok = GraphicsSettings::particlesFromName(value, options.particles);
+        else if (arg == "--clouds")
+            ok = GraphicsSettings::cloudsFromName(value, options.clouds);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")

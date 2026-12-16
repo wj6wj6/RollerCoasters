@@ -115,7 +115,12 @@ struct Options
     // GraphicsSettings::Level), negative keeps it
     int waterReflections = -1;
     int underwater =
-        -1; // --underwater: Video Settings > Underwater, 0 Fast, 1 Fancy, negative keeps it
+        -1;        // --underwater: Video Settings > Underwater, 0 Fast, 1 Fancy, negative keeps it
+    int ssao = -1; // --ssao: Video Settings > SSAO (a GraphicsSettings::Level), negative keeps it
+    // --particles and --clouds: Video Settings > Particles and Clouds
+    // (GraphicsSettings::Particles, ::Clouds), negative keeps them
+    int particles = -1;
+    int clouds = -1;
     Switch adaptive = Switch::Keep; // Track > Adaptive
     Switch samples = Switch::Keep;  // Track > Samples
     Menu menu = Menu::None;         // --menu: a game menu screen left open
