@@ -140,6 +140,7 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.sun = s.graphics.lighting;
         frame.water = s.water;
         frame.waves = WaterWaves::fromIndex(s.waves);
+        frame.skyMapped = s.reflect == 1; // (as TrainViewEffects' toggles)
         frame.bloom = s.graphics.bloom;
         frame.godRays = s.graphics.godRays;
         frame.ssao = s.graphics.ssao;
