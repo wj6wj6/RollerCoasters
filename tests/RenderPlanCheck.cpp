@@ -7,7 +7,11 @@
 // keeps the preset's level), and what the presets give. Phase 3b: Water
 // Reflections at each level (the mirrored picture drawn or not, its share of
 // the window, traced or not), Underwater Fast and Fancy (shaft steps), their
-// lines and --water-reflections / --underwater.
+// lines and --water-reflections / --underwater. Phase 3c: SSAO at each level
+// (points probed), Particles (the share drawn, counts rounded and never 0)
+// and Clouds (drawn, fine or plain, in the sky and in the reflections), their
+// presets, lines (ssao:on from before the levels) and --ssao / --particles /
+// --clouds.
 #include "AppControl.h"
 #include "GraphicsSettings.h"
 #include "RenderPlan.h"
@@ -226,6 +230,96 @@ int main()
     expect(!AppControl::parse(5, badWaterArgs, badWaterOptions, error) &&
                !AppControl::parse(5, badUnderArgs, badUnderOptions, error),
            "--water-reflections on and --underwater slow are refused");
+
+    // Phase 3c: SSAO, Particles and Clouds
+    const RenderPlan::Ssao ssaoOff = RenderPlan::ssao(G::LevelOff),
+                           ssaoLow = RenderPlan::ssao(G::LevelLow),
+                           ssaoMedium = RenderPlan::ssao(G::LevelMedium),
+                           ssaoHigh = RenderPlan::ssao(G::LevelHigh),
+                           ssaoUltra = RenderPlan::ssao(G::LevelUltra),
+                           ssaoUnknown = RenderPlan::ssao(9);
+    expect(!ssaoOff.on && ssaoLow.on && ssaoLow.samples == 8 && ssaoMedium.samples == 12 &&
+               ssaoHigh.samples == 16 && ssaoUltra.samples == RenderPlan::kMostSsaoSamples &&
+               ssaoUnknown.on && ssaoUnknown.samples == 16,
+           "SSAO: Off none; Low 8 points, Medium 12, High 16 (as before), Ultra 24; unknown High");
+    const RenderPlan::Particles minimal = RenderPlan::particles(G::ParticlesMinimal),
+                                decreased = RenderPlan::particles(G::ParticlesDecreased),
+                                all = RenderPlan::particles(G::ParticlesAll),
+                                unknownP = RenderPlan::particles(-3);
+    expect(RenderPlan::particleCount(600, all) == 600 &&
+               RenderPlan::particleCount(600, decreased) == 300 &&
+               RenderPlan::particleCount(600, minimal) == 150 &&
+               RenderPlan::particleCount(600, unknownP) == 600,
+           "Particles: All every one, Decreased half, Minimal a quarter; unknown All");
+    expect(RenderPlan::particleCount(1, minimal) == 1 && RenderPlan::particleCount(0, all) == 0 &&
+               RenderPlan::particleCount(7, decreased) == 4,
+           "... rounded, at least 1 of some, none of none");
+    const RenderPlan::Clouds cloudsOff = RenderPlan::clouds(G::CloudsOff),
+                             cloudsFast = RenderPlan::clouds(G::CloudsFast),
+                             cloudsFancy = RenderPlan::clouds(G::CloudsFancy),
+                             cloudsUnknown = RenderPlan::clouds(5);
+    expect(!cloudsOff.drawn && cloudsOff.skyQuality() == -1 && cloudsOff.workedOutQuality() == -1 &&
+               cloudsFast.skyQuality() == 0 && cloudsFast.workedOutQuality() == 0 &&
+               cloudsFancy.skyQuality() == 1 && cloudsFancy.workedOutQuality() == 0 &&
+               cloudsUnknown.skyQuality() == 1,
+           "Clouds: Off none (nor their shadows), Fast plain, Fancy fine in the sky; "
+           "the water's own sky plain");
+    expect(!low.ssaoOn() && low.particles == G::ParticlesDecreased && low.clouds == G::CloudsFast &&
+               !medium.ssaoOn() && medium.particles == G::ParticlesAll &&
+               medium.clouds == G::CloudsFancy && high.ssao == G::LevelHigh &&
+               high.particles == G::ParticlesAll && high.clouds == G::CloudsFancy,
+           "presets: Low no SSAO, Decreased, Fast; Medium no SSAO, All, Fancy; High High SSAO");
+    G classicDetails = classic;
+    classicDetails.ssao = G::LevelUltra;
+    classicDetails.particles = G::ParticlesMinimal;
+    classicDetails.clouds = G::CloudsOff;
+    classicDetails.detailChanged();
+    G ultraSsao = high;
+    ultraSsao.ssao = G::LevelUltra;
+    ultraSsao.detailChanged();
+    expect(classicDetails.preset == Preset::Classic && ultraSsao.preset == Preset::Custom,
+           "Classic does not draw them; Ultra SSAO on High: Custom");
+    SavedOptions effects, oldSsaoOn, oldSsaoOnLow, badEffects;
+    effects.load("graphics:high\nssao:ultra\nparticles:minimal\nclouds:off\n");
+    oldSsaoOn.load("graphics:custom\nlighting:shader\nssao:on\n");
+    oldSsaoOnLow.load("graphics:low\nssao:on\n");
+    badEffects.load("graphics:medium\nssao:maybe\nparticles:lots\nclouds:thick\n");
+    expect(effects.graphics.ssao == G::LevelUltra &&
+               effects.graphics.particles == G::ParticlesMinimal &&
+               effects.graphics.clouds == G::CloudsOff &&
+               effects.save().find("ssao:ultra\n") != std::string::npos &&
+               effects.save().find("particles:minimal\n") != std::string::npos &&
+               effects.save().find("clouds:off\n") != std::string::npos,
+           "ssao:, particles: and clouds: saved and read back");
+    expect(oldSsaoOn.graphics.ssao == G::LevelHigh && oldSsaoOnLow.graphics.ssao == G::LevelHigh &&
+               oldMedium.graphics.ssao == G::LevelOff,
+           "ssao:on and ssao:off from before the levels: High (as it drew) and Off");
+    expect(badEffects.graphics == medium, "values this version does not know leave the preset's");
+    const std::string effectsF3 = effects.graphics.summary();
+    expect(effectsF3.find("ultra SSAO") != std::string::npos &&
+               effectsF3.find("minimal particles") != std::string::npos &&
+               effectsF3.find("no clouds") != std::string::npos &&
+               high.summary().find("particles") == std::string::npos &&
+               high.summary().find("clouds") == std::string::npos,
+           "F3: the SSAO's level, and Particles and Clouds when below the most");
+    const char *const effectArgs[] = {"RollerCoasters", "--screenshot", "a.png",    "--ssao", "low",
+                                      "--particles",    "decreased",    "--clouds", "fast"};
+    const char *const badSsaoArgs[] = {"RollerCoasters", "--screenshot", "a.png", "--ssao", "on"};
+    const char *const badParticleArgs[] = {"RollerCoasters", "--screenshot", "a.png", "--particles",
+                                           "some"};
+    const char *const badCloudArgs[] = {"RollerCoasters", "--screenshot", "a.png", "--clouds",
+                                        "on"};
+    AppControl::Options effectOptions, badSsao, badParticles, badClouds;
+    expect(AppControl::parse(9, effectArgs, effectOptions, error) &&
+               effectOptions.ssao == G::LevelLow &&
+               effectOptions.particles == G::ParticlesDecreased &&
+               effectOptions.clouds == G::CloudsFast && noOptions.ssao < 0 &&
+               noOptions.particles < 0 && noOptions.clouds < 0,
+           "--ssao low --particles decreased --clouds fast; without them all are kept");
+    expect(!AppControl::parse(5, badSsaoArgs, badSsao, error) &&
+               !AppControl::parse(5, badParticleArgs, badParticles, error) &&
+               !AppControl::parse(5, badCloudArgs, badClouds, error),
+           "--ssao on, --particles some and --clouds on are refused");
 
     std::printf("%s\n", failures == 0 ? "RenderPlanCheck passed" : "RenderPlanCheck FAILED");
     return failures == 0 ? 0 : 1;

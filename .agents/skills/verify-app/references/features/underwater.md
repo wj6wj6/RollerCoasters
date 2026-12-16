@@ -53,3 +53,4 @@
 - 從海面上看有魚群的海面：海面的反射與改動前一樣（水面以下的魚本來就看不到）。
 - 海鞘是立體的小方塊模型：一格 1–4 顆（4 顆時排成方塊遊戲的位置，不排成一列），頂上有兩片交叉的發光小芽；套材質包時用材質包的 `sea_pickle` 圖，側面、頂面與小芽各取對的區塊。
 - Underwater Fast（ADR 0032 第 3b 期，`smoke -Only world-underwater-fast`，Low 預設檔也是 Fast）：和 `world-underwater` 同一個位置，亮度與色調幾乎一樣（不會整片變暗），光柱仍在，只是邊緣較糊；F3 的 Graphics 行多 `fast underwater`，sea 那一行的水下 passes 仍是 6。
+- Particles Minimal（ADR 0032 第 3c 期，`smoke -Only world-underwater-particles-minimal`）：和 `world-underwater` 同一個位置，浮游微粒與氣泡約四分之一，原本冒氣泡的每個地方都還有氣泡往上冒（每串變稀，不是整串消失）；F3 的 Graphics 行多 `minimal particles`。

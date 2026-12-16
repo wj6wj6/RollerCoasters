@@ -283,6 +283,14 @@ class VulkanSea : public VulkanRenderer::Overlay
         m_reflectionsPlan = reflections;
         m_underwaterPlan = underwater;
     }
+    // ... and SSAO's points, Particles and Clouds (phase 3c)
+    void setEffectDetail(const RenderPlan::Ssao &ssao, const RenderPlan::Particles &particles,
+                         const RenderPlan::Clouds &clouds)
+    {
+        m_ssaoPlan = ssao;
+        m_particlesPlan = particles;
+        m_cloudsPlan = clouds;
+    }
     VkExtent2D reflectionExtent() const // (the mirrored picture as made)
     {
         return m_reflection.extent;
@@ -608,6 +616,9 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_ssaoOn = true;
     RenderPlan::WaterReflections m_reflectionsPlan;
     RenderPlan::Underwater m_underwaterPlan;
+    RenderPlan::Ssao m_ssaoPlan;
+    RenderPlan::Particles m_particlesPlan;
+    RenderPlan::Clouds m_cloudsPlan;
     int m_mirrorDivisor = 4; // the mirrored picture's, as made
     bool m_mirrorDrawn = false;
     bool m_wetWanted = false; // this frame's

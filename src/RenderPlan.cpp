@@ -41,4 +41,44 @@ Underwater underwater(bool fancy)
     plan.shaftSteps = fancy ? 40 : 16;
     return plan;
 }
+
+Ssao ssao(int level)
+{
+    // Off; Low 8 points; Medium 12; High 16 (before the levels); Ultra 24
+    static const Ssao kLevels[GraphicsSettings::kLevels] = {
+        {false, 0}, {true, 8}, {true, 12}, {true, 16}, {true, kMostSsaoSamples}};
+    if (level < 0 || level >= GraphicsSettings::kLevels)
+        level = GraphicsSettings::LevelHigh;
+    return kLevels[level];
+}
+
+Particles particles(int level)
+{
+    // Minimal a quarter, Decreased half, All every one
+    static const float kShares[GraphicsSettings::kParticleLevels] = {0.25f, 0.5f, 1.0f};
+    if (level < 0 || level >= GraphicsSettings::kParticleLevels)
+        level = GraphicsSettings::ParticlesAll;
+    Particles plan;
+    plan.share = kShares[level];
+    return plan;
+}
+
+int particleCount(int count, const Particles &plan)
+{
+    if (count <= 0)
+        return 0;
+    const float share = plan.share > 0.0f ? (plan.share < 1.0f ? plan.share : 1.0f) : 0.0f;
+    const int some = static_cast<int>(static_cast<float>(count) * share + 0.5f);
+    return some > 0 ? some : 1;
+}
+
+Clouds clouds(int level)
+{
+    if (level < 0 || level >= GraphicsSettings::kCloudLevels)
+        level = GraphicsSettings::CloudsFancy;
+    Clouds plan;
+    plan.drawn = level != GraphicsSettings::CloudsOff;
+    plan.fine = level == GraphicsSettings::CloudsFancy;
+    return plan;
+}
 } // namespace RenderPlan
