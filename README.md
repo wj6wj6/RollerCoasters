@@ -130,7 +130,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   `SSAO` 也有 `Off`…`Ultra` 五級（每個像素探 8、12、16、24 個點，越高角落的陰影越平滑）；`Particles` 的 `Decreased` 畫一半的雨絲與水下微粒、氣泡，`Minimal` 四分之一；`Clouds` 的 `Fast` 雲層較平、細節較少，`Off` 不畫雲也沒有雲影。`Render Scale`（50%–100%）把 3D 畫面畫小一點再拉滿視窗，較快但較糊，介面文字仍然清楚。命令列 `--graphics classic|low|medium|high|ultra` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--render-scale 50|60|70|80|90|100`、`--materials` 再改細項。
 - 光影：Lighting 是 `Shader` 時用 shader 逐像素光照與 shadow map 陰影，`Classic` 回到原本固定管線畫面。
   `Water`（島外海面波浪、反射與折射，在 `World`）；
-  `World` 的 `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，地平線朝太陽一側是橘金、另一側是淡淡的玫瑰色，往上經過淡金到灰藍，不會整片紫紅，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
+  `World` 的 `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，天空是深紅色、往上轉成暗酒紅，太陽周圍是一團明顯的橘紅色光暈，朝太陽看時畫面像對著太陽測光一樣變暗，只剩這團光暈和海上的光帶最亮，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
 - 特殊材質（`Video Settings` →`Materials...`，需要 Lighting: `Shader`）：各種材質用自己的參數決定反光，照物理的 GGX 高光與 Fresnel 反射：
   - 鋼軌與墊板是磨亮的鋼、礦車與燈籠框是鐵、金塊與金礦裡的金點是黃金：金屬沒有自己的漫射色，用自己的顏色映出天空與景物（金塊映出金色的天空）。
   - 水晶與鑽石：低粗糙度，表面有一格格小切面在太陽方向閃光，閃光帶彩色的「火光」；玻璃與海燈籠：Fresnel 反射，斜看比正看亮；冰：上面一層水膜（clear coat）；雪：霧面但會細細閃爍；海晶石：隨角度變色的薄膜；熔岩與岩漿塊：光的強度。礦石只有彩色的礦點有材質，周圍的石頭不變；雪土只有雪的部分。
