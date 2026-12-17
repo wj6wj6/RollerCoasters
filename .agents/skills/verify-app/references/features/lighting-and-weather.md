@@ -20,11 +20,14 @@
 - shader 路徑是否可用：`doctor`。`shader lighting` 或 `post effects` 出現 `FAIL` 時，其他截圖都不能當成光影的證據。
 - 成功：`smoke -Only light`（`light-off`、`light-night`、`light-rain`，以及天空的 `light-sky-afternoon`、`light-sky-sunset`、`light-sky-dusk`、`light-sky-twilight`、`light-sky-night`、`light-sky-rain-night`，以及海面閃光的 `light-sea-glitter`）。
 - 黃昏：`screenshot -Name dusk -AppArgs '--time','17.75','--camera','world'`。
+- 高空俯瞰海面：`smoke -Only light-sky-aerial`（`light-sky-aerial-down`、`light-sky-aerial-glint`、`light-sky-aerial-horizon`：15:00 在島西邊海上 600 高，分別垂直往下、朝太陽反光、朝地平線看；`light-sky-aerial-dry` 關掉 Water 從遠處看島，遠處的山與島仍淡進霧裡）；其他位置用 `--fly <x>,<y>,<z>,<yaw>,<pitch>`。
 - 海面波浪模式：`smoke -Only world-waves`（`world-waves-heightmap`、`world-waves-equation`、`world-waves-gerstner`、`world-waves-blend`），或 `--waves gerstner|heightmap|equation|blend`。`world-waves-blend` 在雨中，和 `world-waves-gerstner` 同一個位置，比較兩者：Blend 的長浪上有細碎的風浪與雨滴漣漪。截圖時列車不動，`Wave Equation` 只會是平靜的海面：漣漪要手動看。
 - 特殊材質：`--materials sky|screen` 開啟材質並選 `Reflections`，`--materials off` 整個關掉特殊材質（同 `Materials` 開關關閉，用來和原本的畫面對照；`Reflections: Off` 只能從選單選），設定畫面 `--menu materials`。自動執行（`--screenshot`、`--benchmark`、`smoke`）一律用預設的材質數值，不讀本機的 `data/materials.txt`，所以截圖與量測不受手動拖過的滑桿影響。鋼軌與礦車同一個位置的對照：`smoke -Only track-rails-close`（預設 `Screen`）與 `smoke -Only light-materials`（`Sky`，以及關掉材質）。對照：`screenshot -Name mat-on -AppArgs '--scenery','off','--camera','world'` 與加上 `'--materials','off'` 的同一張；展示台在平坦島北邊（z 約 -74）。
 - 個別效果：`--shadows off|low|medium|high|ultra`（`on` 是 High）、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--render-scale 50|60|70|80|90|100`、`--graphics ultra`、`--water on|off`；`Bloom`、`God Rays`、`Headlight` 沒有 CLI 參數，要手動切換。`smoke -Only light-graphics-classic` 是 Classic 加海，`light-graphics-classic-dry` 同一個位置不開 Water（比較兩張：海與海床只在前者）；`light-graphics-low-dry` 是 Low 不開 Water，沒有任何後製也要有天空。
 
 ## 容易騙過檢查的假象
+
+- 高空的霧與海面遠端：單張截圖看得出光束、硬邊與反光，但從高空往下飛、轉頭時才看得出淡出是否平順，要手動飛一次。
 
 - shader 或 frame buffer 建立失敗時，程式會靜默退回固定管線：畫面照樣有東西，只是比較平淡。所以 `--screenshot` 另外回報 `shader lighting` 那一行。
 - 雨會在幾秒內慢慢變濕；只畫 5 幀時還看不出效果，所以 `light-rain` 畫 20 幀。截圖仍無法代表完全濕透的樣子，要手動看。
@@ -41,6 +44,7 @@
 - `Shadows`、`Headlight`、`Water`、`Bloom`、`God Rays`、`SSAO` 逐一開關，三種相機下都沒有黑畫面或閃爍；Water、Bloom、God Rays、SSAO 全關時仍有天空（不是一片深藍）。`Bloom` 關、`God Rays` 開時，朝太陽看仍有光束但亮處沒有泛光；反過來則有泛光沒有光束。
 - Lighting 是 `Classic`、`Water` 開（`smoke -Only light-graphics-classic`，或 Fly 飛到島外）：島外是一片半透明的藍色平面海，透出底下的海床，一直延伸到地平線；關掉 `Water` 海與海床都消失。平坦島（`--scenery off`）開著 Water 時，軌道與列車的平面陰影照樣在（海在島的下面，不會蓋掉）。`--renderer vulkan` 時看起來和 OpenGL 一樣。
 - Lighting 是 `Classic`、平坦島（`--scenery off --light off`）：World 相機下軌道與列車在草地上有半透明黑影，`Shadows` 關掉就消失，Top 相機沒有；影子只在島的地面上，不會畫到島外的天空或海，重疊處不會更黑。Fly 飛到島外，地平線是一片暗綠，島與列車畫在它上面。`--renderer vulkan` 時兩者看起來和 OpenGL 一樣；Lighting 開、Grand Tour 經過隧道時（`--u 60`）Vulkan 的列車也和 OpenGL 一樣變暗。
+- 從高空看海（Fly 飛到最高 600，或 `smoke -Only light-sky-aerial`，正午與 15:00 各看一次）：垂直往下看時畫面中心沒有往太陽方向張開的錐形亮光束；朝地平線看，海面一路淡進霧裡，沒有一條筆直或折角的硬邊、邊外也沒有一圈顏色不同的帶子；底下的海與島清楚、不會整片泛白；朝太陽、往下約等於太陽仰角處，海面有一大片柔和明亮的太陽反光（不是一個小亮點，也不是看不到）。降到海面附近時，反光收成原本的反光路徑與細碎閃光，變化連續。
 - `Shadows` 分級（`smoke -Only light-shadows-low`、`light-shadows-ultra`，或在 Video Settings 逐級切換）：`Low` 近處影子邊緣明顯較糊、遠處的山與房子沒有影子（淡出）；`Medium` 遠處有影子但比 `High` 糊；`Ultra` 近處的枕木與乘客影子比 `High` 清楚。切換的那一格不會黑畫面或當掉（可能一兩格沒有影子），`--renderer vulkan` 時和 OpenGL 一樣；`Graphics` 選 `Medium` 時 Shadows 顯示 `Medium`，`Classic` 下 Shadows 只有 ON／OFF。F3 第二行寫 `high shadows` 之類的級數；切到 `Ultra` 記錄幀率與 F3 的 Shadows 時間（內顯上應明顯較慢）。
 - 用 Fly 在島上與海上飛一圈、快速轉頭：陰影跟著鏡頭，移動時邊緣不閃爍；從海上遠看整座島（例如 `Time` 16:30），遠處的山、樹與房子仍有影子，近處細影與遠處粗影的交界看不出一條線，只有島外很遠處才淡出；記錄幀率。
 - 水面近看有起伏的波浪與細碎漣漪，島、樹與軌道的倒影位置正確，靠近畫面邊緣時倒影平順淡出；網格與遠處平面的交界沒有裂縫。
