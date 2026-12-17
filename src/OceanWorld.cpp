@@ -2176,8 +2176,8 @@ void fireDragon(Life &life, float age)
         for (int leg : {0, 1})
         {
             life.push();
-            life.translate(2, 0, leg ? 4 : -2);
-            life.rotate(leg ? -30 : 24, 1, 0, 0);
+            life.translate(2, 0, leg ? 4.0f : -2.0f);
+            life.rotate(leg ? -30.0f : 24.0f, 1, 0, 0);
             life.colour(154, 38, 21);
             life.box(-0.6f, -3, -1, 1, 0.6f, 1);
             life.box(-0.4f, -4, -1.6f, 0.9f, -2.8f, 0.4f);
