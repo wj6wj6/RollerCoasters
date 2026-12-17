@@ -1974,6 +1974,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
         const Pnt3f target =
             eye + forward * 15.0f +
             up * (-3.6f + 6 * TourShow::fade(story, 103, 109) +
+                  5 * (TourShow::fade(story, 39.6f, 41.4f) - TourShow::fade(story, 41.55f, 42.9f)) +
                   5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));
         const float from[3] = {eye.x, eye.y, eye.z};
         const float at[3] = {target.x, target.y, target.z};
