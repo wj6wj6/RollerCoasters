@@ -221,19 +221,52 @@ void waterColours(float waterLevel, const float camera[3], const SkyState &sky, 
     }
 }
 
-float exposure(const SkyState &sky, bool underwater)
+namespace
+{
+// 1 round sunrise and sunset with the sun's square up in a clear sky; 0 by
+// day, once the square (half height 0.035, as in SunLight.cpp) is under
+// the horizon, and in the rain
+float lowSunGlare(const SkyState &sky)
+{
+    const float t = fminf(fmaxf((sky.sunDir[1] + 0.035f) / 0.07f, 0.0f), 1.0f);
+    return sky.dusk * t * t * (3.0f - 2.0f * t) * (1.0f - sky.overcast);
+}
+} // namespace
+
+float exposure(const SkyState &sky, bool underwater, const float view[16])
 {
     // a little brighter at night, as eyes adjust to the moonlight
     // (under water brighter by day only: at night the boost on top made
     // the sea bed glow as if lit) (and only a little: a quarter brighter,
     // the sand and the water round it washed out to a milky pale
     // turquoise)
-    return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day));
+    // (and above it darker round sunrise and sunset, as a camera stopped
+    // down for the low sun: the whole picture was a pale, milky peach, the
+    // sea as light as the sky, where a sunset is deep orange over a dark
+    // sea with one bright road of light on it) (only while the sun's square
+    // shows, fading out as it sinks, and not under rain clouds: the
+    // twilight after it, and a grey evening, have no low sun to stop down
+    // for, and went dark too soon)
+    // (and twice as far looking into the sun, as a camera metering on it:
+    // the user's sunset reference is a dark red sky and a dark sea round
+    // one blazing glow; the whole picture that dark looking away from the
+    // sun was a muddy brown) (the view looks along -z: view[2], [6], [10]
+    // are the third row, the camera's back)
+    const float facing =
+        -(view[2] * sky.sunDir[0] + view[6] * sky.sunDir[1] + view[10] * sky.sunDir[2]);
+    const float f = fminf(fmaxf((facing - 0.55f) / 0.37f, 0.0f), 1.0f);
+    const float intoSun = f * f * (3.0f - 2.0f * f);
+    const float lowSun = underwater ? 1.0f : 1.0f - (0.4f + 0.4f * intoSun) * lowSunGlare(sky);
+    return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)) *
+           lowSun;
 }
 
-float vibrance(bool underwater)
+float vibrance(const SkyState &sky, bool underwater)
 {
-    return underwater ? 1.18f : 1.0f;
+    // (round sunrise and sunset the colours a third deeper: the golden
+    // hour's orange and rose, not a pastel) (the afterglow too, but not a
+    // grey rain sky)
+    return underwater ? 1.18f : 1.0f + 0.3f * sky.dusk * (1.0f - sky.overcast);
 }
 
 ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel)

@@ -124,6 +124,21 @@ int main()
     check(parses({"--track", "t.txt"}, options, error) && options.adaptive == Switch::Keep &&
               options.samples == Switch::Keep,
           "the track's subdivision is left alone unless told");
+    check(parses({"--screenshot", "a.png", "--fly", "-120,450.5,80,270,-40"}, options, error) &&
+              options.flyPose && options.camera == Camera::Fly && options.fly[0] == -120.0f &&
+              options.fly[1] == 450.5f && options.fly[2] == 80.0f && options.fly[3] == 270.0f &&
+              options.fly[4] == -40.0f,
+          "--fly places the Fly camera and picks it");
+    check(parses({"--camera", "fly", "--fly", "0,100,0,0,0"}, options, error) && options.flyPose,
+          "--fly goes with --camera fly");
+    check(parses({"--track", "t.txt"}, options, error) && !options.flyPose,
+          "the Fly camera is left where it is unless told");
+    check(refused({"--camera", "world", "--fly", "0,100,0,0,0"}), "--fly with another camera");
+    check(refused({"--fly", "0,100,0,0"}), "--fly needs five numbers");
+    check(refused({"--fly", "0,100,0,0,0,1"}), "... no more");
+    check(refused({"--fly", "0,100,0,0,95"}), "... and a pitch within 89 degrees");
+    check(refused({"--fly", "0,100,0,400,0"}), "... and a yaw within a turn either way");
+    check(refused({"--fly", "0,,0,0,0"}), "... each one a number");
     check(parses({"--screenshot", "a.png", "--menu", "track"}, options, error) &&
               options.menu == AppControl::Menu::Track,
           "--menu opens a game menu screen for the screenshot");

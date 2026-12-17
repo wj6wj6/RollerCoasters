@@ -107,6 +107,27 @@ bool readMenu(const char *text, Menu &value)
     return false;
 }
 
+// Five numbers apart by commas: x, y, z (the Fly camera keeps itself within
+// its bounds), yaw (-360 to 360 degrees) and pitch (-89 to 89 degrees).
+bool readFly(const char *text, float fly[5])
+{
+    const float lo[5] = {-100000.0f, -100000.0f, -100000.0f, -360.0f, -89.0f};
+    const float hi[5] = {100000.0f, 100000.0f, 100000.0f, 360.0f, 89.0f};
+    const char *at = text;
+    for (int i = 0; i < 5; ++i)
+    {
+        char *end = nullptr;
+        const double read = std::strtod(at, &end);
+        if (end == at || !(read >= lo[i] && read <= hi[i]))
+            return false;
+        fly[i] = static_cast<float>(read);
+        if (*end != (i < 4 ? ',' : '\0'))
+            return false;
+        at = end + 1;
+    }
+    return true;
+}
+
 bool readSize(const char *text, int &width, int &height)
 {
     char *end = nullptr;
@@ -184,6 +205,7 @@ const char *usage()
            "                      [--renderer opengl|vulkan]\n"
            "                      [--track <file>] [--pack <zip or folder>]\n"
            "                      [--camera world|train|chase|top|fly]\n"
+           "                      [--fly <x>,<y>,<z>,<yaw>,<pitch>]\n"
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
            "                      [--rain on|off]\n"
            "                      [--shadows off|on|low|medium|high|ultra]\n"
@@ -192,11 +214,12 @@ const char *usage()
            "                      [--ssao off|low|medium|high|ultra]\n"
            "                      [--particles minimal|decreased|all]\n"
            "                      [--clouds off|fast|fancy]\n"
+           "                      [--render-scale 50|60|70|80|90|100]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
-           "                      [--graphics classic|low|medium|high]\n"
+           "                      [--graphics classic|low|medium|high|ultra]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
            "                      [--time <0-24>] [--u <train position>]\n"
@@ -246,20 +269,21 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                 return false;
             continue;
         }
-        static const char *const kValueOptions[] = {"--screenshot", "--benchmark",
-                                                    "--track",      "--pack",
-                                                    "--camera",     "--scenery",
-                                                    "--light",      "--water",
-                                                    "--rain",       "--shadows",
-                                                    "--adaptive",   "--samples",
-                                                    "--time",       "--u",
-                                                    "--frames",     "--size",
-                                                    "--menu",       "--waves",
-                                                    "--renderer",   "--materials",
-                                                    "--graphics",   "--water-reflections",
-                                                    "--underwater", "--ssao",
-                                                    "--particles",  "--clouds",
-                                                    "--reflect"};
+        static const char *const kValueOptions[] = {"--screenshot",  "--benchmark",
+                                                    "--track",       "--pack",
+                                                    "--camera",      "--scenery",
+                                                    "--light",       "--water",
+                                                    "--rain",        "--shadows",
+                                                    "--adaptive",    "--samples",
+                                                    "--time",        "--u",
+                                                    "--frames",      "--size",
+                                                    "--menu",        "--waves",
+                                                    "--renderer",    "--materials",
+                                                    "--graphics",    "--water-reflections",
+                                                    "--underwater",  "--ssao",
+                                                    "--particles",   "--clouds",
+                                                    "--reflect",     "--fly",
+                                                    "--render-scale"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -316,6 +340,15 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = GraphicsSettings::particlesFromName(value, options.particles);
         else if (arg == "--clouds")
             ok = GraphicsSettings::cloudsFromName(value, options.clouds);
+        else if (arg == "--render-scale")
+        {
+            const std::string percent = value;
+            ok = !percent.empty() && percent.size() <= 3 &&
+                 percent.find_first_not_of("0123456789") == std::string::npos &&
+                 GraphicsSettings::renderScaleKnown(std::stoi(percent));
+            if (ok)
+                options.renderScale = std::stoi(percent);
+        }
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")
@@ -349,6 +382,11 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readNumber(value, 0.0f, 24.0f, options.time);
         else if (arg == "--u")
             ok = readNumber(value, 0.0f, 65535.0f, options.trainU);
+        else if (arg == "--fly")
+        {
+            ok = readFly(value, options.fly);
+            options.flyPose = ok;
+        }
         else if (arg == "--frames")
         {
             float frames = 0;
@@ -366,6 +404,15 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         if (arg != "--screenshot" && arg != "--benchmark")
             sceneOptions = true;
+    }
+    if (options.flyPose)
+    {
+        if (options.camera != Camera::Keep && options.camera != Camera::Fly)
+        {
+            error = "--fly places the Fly camera: not with another --camera";
+            return false;
+        }
+        options.camera = Camera::Fly;
     }
     if (options.mode == Mode::Benchmark && !framesGiven)
         options.frames = kBenchmarkFrames;

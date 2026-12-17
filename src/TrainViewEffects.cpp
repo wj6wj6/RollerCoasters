@@ -226,7 +226,11 @@ void TrainView::drawAdvanced()
         stirWater(frame);
 
     TrainViewScene scene(this, frame.time);
-    renderAdvancedFrame(lighting, effects, frame, toggles, w(), h(), scene);
+    // (Render Scale: the 3D picture smaller than the window, the tone map
+    // stretching it over the window's viewport)
+    const int percent = tw->settings.graphics.renderScale;
+    renderAdvancedFrame(lighting, effects, frame, toggles, RenderPlan::renderSize(w(), percent),
+                        RenderPlan::renderSize(h(), percent), scene);
 }
 
 //************************************************************************

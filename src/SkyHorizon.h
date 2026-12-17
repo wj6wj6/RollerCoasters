@@ -16,13 +16,16 @@
                     multi-step sun transmittance and Mie silver lining) plus
                     high wispy cirrus, shared by the sky pass, island water
                     reflections, ocean planar-edge fallback and rain puddles.
-                  * aerialFog(): distance fog matched to horizonSky() with
-                    gentle low-altitude valley mist and sun in-scattering.
+                  * hazeColour() / aerialFog(): distance fog thinning with
+                    height and fading fully into the haze short of the far
+                    plane, matched to the sky at the horizon, with gentle
+                    low-altitude valley mist and sun in-scattering; the sky
+                    pass draws the same haze below the horizon.
 
 *************************************************************************/
 #pragma once
 
-// (in two string literals: MSVC takes one of at most 16380 bytes, C2026)
+// Split literals to keep each within the MSVC length limit.
 const char *const kSkyHorizonGlsl =
     R"GLSL(
 // Interleaved gradient noise in [0, 1): low-discrepancy screen-space dither
@@ -85,31 +88,36 @@ vec3 horizonWarm(vec3 dir, vec3 sunDir)
     vec2 d = dir.xz / max(length(dir.xz), 1e-4);
     vec2 s = sunDir.xz / max(length(sunDir.xz), 1e-4);
     float toward = dot(d, s) * 0.5 + 0.5;
-    // (away from the sun a soft dusty rose, the Belt of Venus, not magenta)
-    return mix(vec3(0.30, 0.16, 0.24), vec3(1.25, 0.42, 0.09), toward * toward);
+    // (away from the sun a deep dusky red, the orange only close round the
+    // sun, as in the user's sunset reference: spread wider, the whole
+    // horizon glowed orange and the sea mirrored it from edge to edge)
+    return mix(vec3(0.36, 0.09, 0.11), vec3(1.25, 0.34, 0.08), pow(clamp(toward, 0.0, 1.0), 20.0));
 }
 
 // The sky between the horizon and the zenith, t from 0 at the horizon to 1
 // overhead. At dusk the horizon is orange and the zenith a deep blue, and
 // mixed straight across they made the whole middle of the sky magenta; the
-// evening sky passes instead through a pale gold to a soft blue-grey, so the
-// middle loses most of its colour as dusk deepens.
+// evening sky passes instead through a gold to a dusky rose, so the middle
+// loses some of its colour as dusk deepens.
 vec3 skyGradient(vec3 horizon, vec3 zenith, float t, float dusk)
 {
     vec3 col = mix(horizon, zenith, t);
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float mid = 4.0 * t * (1.0 - t) * dusk;
-    return mix(col, lum * mix(vec3(1.25, 1.0, 0.72), vec3(0.85, 0.92, 1.2), t), 0.75 * mid);
+    return mix(col, lum * mix(vec3(1.3, 0.62, 0.68), vec3(1.1, 0.62, 0.8), t), 0.25 * mid);
 }
 
 // The wide glow round the sun, stronger and warmer at dusk (sunColor is
-// zero while the sun is down).
+// zero while the sun is down). (At dusk a blazing core and a tighter
+// aureole: a glow as wide as at noon washed the whole sky orange.) (The
+// aureole redder than the core at dusk: an orange-red halo round a
+// yellow-white sun, as in the user's sunset reference, not a gold one.)
 vec3 sunGlow(vec3 dir, vec3 sunDir, vec3 sunColor, float dusk)
 {
     float cs = max(dot(dir, sunDir), 0.0);
-    float core = pow(cs, 24.0) * (0.28 + 0.52 * dusk);
-    float aureole = pow(cs, 4.5) * (0.06 + 0.28 * dusk);
-    return sunColor * (core + aureole);
+    float core = pow(cs, 24.0) * (0.28 + 1.8 * dusk);
+    float aureole = pow(cs, mix(4.5, 14.0, dusk)) * (0.06 + 0.65 * dusk);
+    return sunColor * (core + aureole * mix(vec3(1.0), vec3(1.0, 0.72, 0.6), dusk));
 }
 
 // The sky right at the horizon looking along dir: what the fog over the
@@ -183,7 +191,7 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
         float cirrus = skyFbm3(stretched + vec2(cWarp * 0.9, -cWarp * 0.5));
         float wisp = smoothstep(0.56, 0.84, cirrus) * (1.0 - overcast * 0.95);
         vec3 cirrusDay = sunColor * 0.85 + zenith * 0.95 + horizon * 0.35;
-        vec3 cirrusDusk = mix(vec3(0.42, 0.44, 0.62), vec3(1.55, 0.68, 0.36), toward * toward);
+        vec3 cirrusDusk = mix(vec3(0.5, 0.32, 0.55), vec3(0.95, 0.45, 0.32), toward * toward);
         vec3 cirrusCol = mix(cirrusDay, cirrusDusk, dusk * 0.85) + vec3(0.03, 0.04, 0.08) * night;
         float cirrusAlpha = wisp * 0.42 * smoothstep(0.02, 0.22, y);
         col = mix(col, cirrusCol, cirrusAlpha);
@@ -210,18 +218,21 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     float powder = 1.0 - 0.55 * exp(-cover * 2.6);
     float lightReach = mix(beer, beer * (0.65 + 0.55 * powder), 0.5);
 
-    // Sunlit cloud colour and cool shaded underside (keeping upper dusk sky
-    // blue-grey away from the sun, warm amber-gold toward it).
+    // Sunlit cloud colour and cool shaded underside (at dusk lavender and
+    // rose, as in the user's sunset reference, an orange-red only right by
+    // the sun: amber over the whole sun's side made the sky one orange
+    // sheet; and almost all dusk colour: the sun's gold in them turned the
+    // clouds brown).
     vec3 lit = sunColor * 0.80 + zenith * 0.72 + horizon * 0.30;
     vec3 shade = zenith * 0.76 + horizon * 0.34 + sunColor * 0.11;
-    vec3 away = vec3(0.36, 0.41, 0.58);
-    vec3 rose = vec3(0.95, 0.54, 0.48);
-    vec3 amber = vec3(1.85, 0.80, 0.30);
+    vec3 away = vec3(0.5, 0.32, 0.55);
+    vec3 rose = vec3(0.9, 0.48, 0.62);
+    vec3 amber = vec3(1.85, 0.6, 0.28);
     vec3 duskLit = mix(mix(away, rose, smoothstep(0.35, 0.72, toward)), amber,
-                       smoothstep(0.66, 0.95, toward));
-    vec3 duskShade = mix(vec3(0.12, 0.18, 0.36), vec3(0.46, 0.24, 0.24), toward * toward);
-    lit = mix(lit, duskLit, dusk * 0.78);
-    shade = mix(shade, duskShade, dusk * 0.75);
+                       smoothstep(0.95, 1.0, toward));
+    vec3 duskShade = mix(vec3(0.14, 0.08, 0.19), vec3(0.34, 0.12, 0.19), toward * toward);
+    lit = mix(lit, duskLit, dusk * 0.92);
+    shade = mix(shade, duskShade, dusk * 0.9);
 
     // Subtle moonlight silvering at night.
     lit += vec3(0.060, 0.080, 0.135) * night;
@@ -369,7 +380,7 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     float band = exp(-max(y, 0.0) * 3.0) *
                  (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
     col = mix(col, horizonWarm(dir, sunDir), band * dusk * dusk * 0.9);
-    col = mix(col, vec3(0.05, 0.09, 0.24), (1.0 - band) * dusk * dusk * 0.45);
+    col = mix(col, vec3(0.10, 0.03, 0.055), (1.0 - band) * dusk * dusk * 0.7);
     col += sunGlow(dir, sunDir, sunColor, dusk);
 
     float cm = max(dot(dir, moonDir), 0.0);
@@ -382,8 +393,44 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     return col;
 }
 
-// Aerial perspective: distance fog matched to horizonSky() plus gentle
-// low-altitude shore/valley mist and warm forward sun in-scattering.
+)GLSL"
+    // (a second literal: MSVC takes one of at most 16380 bytes, and the two
+    // together are still one string)
+    R"GLSL(
+// The haze's colour looking along dir: what the fog over the water and the
+// land fades into, and what the sky pass draws below the horizon (the sea
+// out past its end). Looking level it is horizonSky(); the golden band
+// fades out looking down and the glow round the sun is the one along dir,
+// as the Mie in-scattering is (horizonSky()'s, which keeps only dir's
+// bearing, made a bright wedge from the point under the camera towards
+// the sun when looking down from high up).
+vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, float rain)
+{
+    vec3 v = normalize(dir);
+    float across = dot(v.xz, v.xz); // the level part, squared
+    // (horizonWarm() takes only the bearing, safely: no level vector here,
+    // which came out zero, and NaN, for one direction just off straight down)
+    vec3 col = mix(horizon, horizonWarm(v, sunDir), dusk * dusk * 0.9 * across * across) +
+               sunGlow(v, sunDir, sunColor, dusk);
+    // Forward Mie sun in-scattering through atmospheric haze (golden backlit
+    // silhouettes when looking towards a low sun).
+    float cs = max(dot(v, sunDir), 0.0);
+    return col + sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
+                     (1.0 - 0.65 * rain);
+}
+
+// How far the haze reaches up: its density falls by e every this many
+// units above the water.
+const float kHazeHeight = 300.0;
+// From here out to kHazeEnd everything fades all the way into the haze,
+// short of every camera's far plane (3000) and the sea's edge (SeaPlan's
+// kHorizon), so neither shows as a line from high up.
+const float kHazeFade = 2300.0;
+const float kHazeEnd = 2900.0;
+
+// Aerial perspective: distance fog thinning with height, matched to the
+// sky at the horizon (hazeColour()), plus gentle low-altitude shore/valley
+// mist.
 vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float density,
                vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, float rain)
 {
@@ -393,28 +440,30 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     float d = length(toFrag);
     vec3 viewDir = toFrag / max(d, 1e-4);
 
-    // Base horizon fog (matches horizonSky seamlessly at the horizon).
-    float f = d * density;
-    float farVis = exp(-f * f);
+    // Base horizon fog. The haze thins with height: the way through it
+    // counts as long as its density at the water times the mean of
+    // exp(-height / kHazeHeight) between the two ends, so near the water
+    // nothing changes and from high up the sea below stays clear. (Without
+    // water the level is -1e9 (SunLight.h): the heights then count from
+    // y = 0, about where the sea would be, or the haze was all gone.)
+    float base = waterLevel < -1e6 ? 0.0 : waterLevel;
+    float a0 = max(camPos.y - base, 0.0) / kHazeHeight;
+    float a1 = max(worldPos.y - base, 0.0) / kHazeHeight;
+    float thin = abs(a1 - a0) > 1e-3 ? (exp(-a0) - exp(-a1)) / (a1 - a0) : exp(-0.5 * (a0 + a1));
+    float f = d * density * thin;
+    float farVis = exp(-f * f) * (1.0 - smoothstep(kHazeFade, kHazeEnd, d));
 
     // Gentle low-altitude atmospheric mist (stronger near sea level / valleys
-    // and at golden hour or rain; subtle at noon so ridges separate cleanly).
+    // and in rain; subtle at noon so ridges separate cleanly). (Only a little
+    // more at golden hour: more laid a milky peach veil over the dark
+    // evening sea.)
     float alt = max(0.5 * (camPos.y + worldPos.y) - waterLevel, 0.0);
     float heightWeight = exp(-alt * 0.032);
-    float mistStrength = (0.00050 + 0.00105 * dusk + 0.0014 * rain) * heightWeight;
+    float mistStrength = (0.00050 + 0.00020 * dusk + 0.0014 * rain) * heightWeight;
     float mist = 1.0 - exp(-d * mistStrength);
     mist *= 1.0 - smoothstep(0.0, 0.35, viewDir.y) * 0.45;
 
     float fogAmount = clamp(1.0 - farVis * (1.0 - mist * 0.42), 0.0, 1.0);
-    vec3 fogCol = horizonSky(toFrag, horizon, sunDir, sunColor, dusk);
-
-    // Forward Mie sun in-scattering through atmospheric haze (golden backlit
-    // silhouettes when looking towards a low sun).
-    float cs = max(dot(viewDir, sunDir), 0.0);
-    vec3 mie = sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
-               (1.0 - 0.65 * rain);
-    fogCol += mie;
-
-    return mix(color, fogCol, fogAmount);
+    return mix(color, hazeColour(viewDir, horizon, sunDir, sunColor, dusk, rain), fogAmount);
 }
 )GLSL";
