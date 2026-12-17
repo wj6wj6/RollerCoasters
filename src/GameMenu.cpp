@@ -564,7 +564,7 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
         }
         return;
     }
-    if (!hudHidden)
+    if (!hudHidden && tw.showClock < 0)
         drawHud(tw, gui, seconds);
 }
 
@@ -742,11 +742,18 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::SelectWorld);
         return;
     }
-    if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Load Track..."))
+    if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Cinematic Ride (2 min)", onGrandTour(tw),
+                   ui::kYellow))
+    {
+        show(tw, Screen::None);
+        tw.beginShow();
+        return;
+    }
+    if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Load Track..."))
         show(tw, Screen::LoadTrack);
-    if (gui.button({cx - 100, y + 60, 98, kButtonH}, "Options..."))
+    if (gui.button({cx - 100, y + 76, 98, kButtonH}, "Options..."))
         show(tw, Screen::Options);
-    if (gui.button({cx + 2, y + 60, 98, kButtonH}, "Quit"))
+    if (gui.button({cx + 2, y + 76, 98, kButtonH}, "Quit"))
         tw.close();
 
     gui.text(2, gui.height() - 10, std::string("RollerCoasters ") + ROLLERCOASTERS_VERSION,
@@ -880,7 +887,13 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::World);
     if (gui.button({cx + 4, y + 72, 98, kButtonH}, "Controls..."))
         show(tw, Screen::Controls);
-    if (gui.button({cx - 102, y + 96, 204, kButtonH}, "Grand Tour"))
+    if (gui.button({cx - 102, y + 96, 98, kButtonH}, "Cinematic", onGrandTour(tw)))
+    {
+        show(tw, Screen::None);
+        tw.beginShow();
+        return;
+    }
+    if (gui.button({cx + 4, y + 96, 98, kButtonH}, "Grand Tour"))
     {
         grandTourCB(&tw);
         show(tw, Screen::None);

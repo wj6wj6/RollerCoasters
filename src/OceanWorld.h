@@ -89,7 +89,8 @@ class OceanWorld
     // lies wholly below it is left out: most of the sea floor, and the sea
     // life unless a dolphin leaps clear of the water. life false: without
     // the fish (Lighting: Classic, ADR 0032, as Vulkan's fixed lights have none).
-    void draw(bool shadowPass, float time, float clipBelowY = -1e9f, bool life = true);
+    void draw(bool shadowPass, float time, float clipBelowY = -1e9f, bool life = true,
+              float show = -1);
 
     // Step 8c of the move to Vulkan (docs/adr/0022): what draw() draws, as
     // data without OpenGL, for VulkanTerrain and VulkanSeaLife. OpenGL
@@ -141,7 +142,8 @@ class OceanWorld
         float netU[4] = {0, 0, 0, 0}, netV[4] = {0, 0, 0, 0};
     };
     static void seaLife(float time, std::vector<Box> &out,
-                        const std::vector<SeaCreatures::Picture> *pictures = nullptr);
+                        const std::vector<SeaCreatures::Picture> *pictures = nullptr,
+                        float show = -1);
 
     // The pictures the sea life can wear, from a texture pack's entity
     // folder (nullptr: none): the cod, the salmon, the pufferfish and the
@@ -228,7 +230,7 @@ class OceanWorld
     // The sea life at `time`: worked out and put into a vertex buffer once
     // for each time, drawn with one call for each picture (none while all
     // of it is below clipBelowY).
-    void drawSeaLife(float time, float clipBelowY);
+    void drawSeaLife(float time, float clipBelowY, float show);
     void uploadLifePictures();
     // The finished build's meshes, packed: each chunk's, the sea bed's
     // beyond the grid first (takePacked, prepare).

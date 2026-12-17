@@ -84,3 +84,7 @@ Get-FileHash -Algorithm SHA256 backups/my-track-before-change.txt, data/my-track
 保留前一版可用的發布目錄；新版本異常時關閉程式，使用前一版 executable 與已驗證的軌道備份。
 建置失敗先確認使用 x64 MSVC／clang-cl 與 `tools.json` 指定的原生工具版本。第三方程式庫都從原始碼編譯，不需要特定版本的 Visual Studio。Clang 模式先執行 `scripts/setup-tools.ps1 -WithClang`。不要混用 MinGW 或其他架構的 libraries。
 CI 失敗保留 test-results artifact；日誌與 issue 附件避免包含使用者私密路徑與軌道內容。
+
+## 重現展示片段
+
+`--tour-at` 接 0 到 120 秒，搭配 `--screenshot` 固定演出時間，互動模式則從該時刻開始。與自訂軌道、手動車位、手動時間及 benchmark 互斥。用 `pwsh -File scripts/control-app.ps1 smoke -Only show` 擷取五個場景。

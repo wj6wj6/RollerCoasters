@@ -189,6 +189,11 @@ bool isStarterTrack(const CTrack &track)
 }
 } // namespace
 
+bool onGrandTour(const TrainWindow &tw)
+{
+    return isGrandTourTrack(tw.m_Track);
+}
+
 void playIsland(TrainWindow *tw)
 {
     if (isStarterTrack(tw->m_Track))

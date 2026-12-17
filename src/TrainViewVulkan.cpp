@@ -137,6 +137,7 @@ void TrainView::drawVulkan(VulkanGame &game)
         const SceneSettings &s = tw->settings;
         frame.hour = s.timeOfDay;
         frame.seconds = animationTime();
+        frame.show = static_cast<float>(tw->showClock);
         frame.sun = s.graphics.lighting;
         frame.water = s.water;
         frame.waves = WaterWaves::fromIndex(s.waves);

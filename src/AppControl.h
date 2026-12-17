@@ -133,6 +133,7 @@ struct Options
     int materials = -1;
     int reflect = -1;     // --reflect: World > Reflect (0 scene, 1 sky), negative keeps it
     float time = -1.0f;   // --time: hour of the day, 0..24; negative keeps it
+    float tourAt = -1.0f; // preview time on the two-minute show
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put
     // there, turned by yaw and pitch in degrees (FlyCam::setPose()), to see

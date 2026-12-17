@@ -496,7 +496,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         m_seaPiece.set(in.projection, in.view, OceanWorld::waterLevel(), in.seconds);
     if (m_seaFloor.uploaded())
         m_seaFloor.set(viewProjection, lights);
-    m_life.set(in.seconds);
+    m_life.set(in.seconds, in.show);
     // Step 10b: where the moving things are now, on the run's clock, as
     // LandWorld::draw is given it
     if (m_moving)

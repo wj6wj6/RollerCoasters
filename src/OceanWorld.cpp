@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "OceanWorld.h"
+#include "TourShow.h"
 
 #include "CellQueue.h"
 #include "Frustum.h"
@@ -2149,6 +2150,185 @@ struct Life
     std::vector<float> parts; // a model's part matrices, kept with their memory
 };
 
+// The show uses the same instanced, depth-tested boxes as the sea life.
+// Times are local to the show, never the wall clock or the frame number.
+void tourWhale(Life &life, float t)
+{
+    if (t < 74 || t > 86)
+        return;
+    life.push();
+    life.translate(-152, -17 + 1.1f * sinf(t * 1.5f), 476 + (t - 81.2f) * 15);
+    life.rotate(5 * cosf(t * 1.5f), 1, 0, 0);
+    life.colour(29, 63, 92);
+    life.box(-6, -3, -9, 6, 4, 11);
+    life.box(-5, -2, 11, 5, 3, 16);
+    life.box(-4, 4, -6, 4, 5, 9);
+    life.box(-1, 4, -8, 1, 7, -5);
+    life.colour(165, 213, 215);
+    life.box(-5, -4, -7, 5, -3, 11);
+    life.box(-4, -3, 11, 4, -2, 16);
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.colour(9, 22, 41);
+        life.box(5.9f, -1, 7, 6.2f, 0.3f, 8.5f);
+        life.colour(225, 255, 255);
+        life.box(6.2f, -0.3f, 7.8f, 6.3f, 0.2f, 8.3f);
+        life.translate(5, -1, 3);
+        life.rotate(-16 + 12 * sinf(t * 2), 0, 0, 1);
+        life.rotate(31, 0, 1, 0);
+        life.colour(44, 94, 128);
+        life.box(0, -0.7f, -2, 10, 0.7f, 2);
+        life.box(10, -0.4f, -1.7f, 14, 0.4f, 0.8f);
+        life.pop();
+    }
+    life.translate(0, 0, -8);
+    for (int j = 0; j < 4; ++j)
+    {
+        float f = static_cast<float>(j);
+        life.rotate(9 * sinf(t * 2.5f - f * 0.6f), 1, 0, 0);
+        life.colour(36, 77, 111);
+        float r = 4.5f - f;
+        life.box(-r, -r * 0.6f, -5, r, r * 0.6f, 0.5f);
+        life.translate(0, 0, -4.5f);
+    }
+    life.box(-9, -0.6f, -3, 9, 0.6f, 1);
+    life.box(-11, -0.4f, -5, -5, 0.4f, -2);
+    life.box(5, -0.4f, -5, 11, 0.4f, -2);
+    life.pop();
+}
+
+// Place the luminous chevrons relative to the actual B-spline.
+// The clear corridor is 8.5 wide on either side of its centre line.
+void tourTunnel(Life &life, float t)
+{
+    if (t < 89 || t > 102)
+        return;
+    float u = TourShow::position(t);
+    for (int i = 0; i < 30; ++i)
+    {
+        float v = 16.95f + 0.071f * static_cast<float>(i);
+        float power = TourShow::fade(u - v, -0.55f, -0.18f);
+        if (power <= 0 || u > v + 0.18f)
+            continue;
+        float a[3], b[3];
+        ridePoint(v, 3, a);
+        ridePoint(v + 0.01f, 3, b);
+        life.push();
+        life.translate(a[0], a[1], a[2]);
+        life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
+        life.glow = 1.3f * power;
+        life.colour(32 + 7 * i, 202 - 5 * i, 255);
+        for (int side : {-1, 1})
+        {
+            float x = static_cast<float>(side) * 4.7f;
+            for (int j = 0; j < 3; ++j)
+            {
+                float y = 1.4f + static_cast<float>(j) * 1.3f;
+                float z = j == 1 ? 0.8f : 0;
+                life.box(x - 0.24f, y, z - 0.35f, x + 0.24f, y + 1, z + 0.35f);
+            }
+        }
+        life.pop();
+    }
+    life.glow = 0;
+}
+
+// White spray thrown out from both rails and bubbles left behind below
+// the surface. Each droplet has its own launch time in world space.
+void tourSpray(Life &life, float t)
+{
+    if (t < 61 || t > 65)
+        return;
+    for (int i = 0; i < 240; ++i)
+    {
+        float launch = 61.45f + static_cast<float>(i % 60) * 0.017f;
+        float age = t - launch;
+        if (age < 0 || age > 0.6f)
+            continue;
+        float p[3];
+        ridePoint(TourShow::position(launch), 3, p);
+        float a = static_cast<float>(i) * 2.4f;
+        float front[3];
+        ridePoint(TourShow::position(launch + 0.05f), 3, front);
+        const float yaw = atan2f(front[2] - p[2], front[0] - p[0]);
+        const float along = 9 + age * (98 + 10 * cosf(a));
+        const float across = (i % 2 ? 1.0f : -1.0f) * (2.6f + age * (12 + 7 * sinf(a)));
+        float x = p[0] + along * cosf(yaw) - across * sinf(yaw);
+        float z = p[2] + along * sinf(yaw) + across * cosf(yaw);
+        float y = p[1] + age * (14 + 8 * cosf(2 * a) - 18 * age);
+        if (p[1] < -2)
+            y = p[1] + age * (6 + 3 * sinf(a));
+        float r = (0.035f + 0.012f * static_cast<float>(i % 6)) * (1 - age / 0.6f);
+        life.colour(144 + i % 112, 230, 255);
+        life.glow = 0.18f;
+        life.box(x - r, y - r, z - r, x + r, y + 2 * r, z + r);
+    }
+    life.glow = 0;
+}
+
+void tourSparks(Life &life, float t)
+{
+    if (t >= 29 && t < 37)
+    {
+        for (int i = 0; i < 150; ++i)
+        {
+            float a = static_cast<float>(i) * 2.4f;
+            float age = t - 29 - static_cast<float>(i % 50) * 0.08f;
+            if (age < 0 || age > 3)
+                continue;
+            float v = 8 + static_cast<float>(i % 15);
+            float x = 136 + cosf(a) * v * age;
+            float z = 146 + sinf(a) * v * age;
+            float y = 72 + age * (39 + static_cast<float>(i % 18) - 18 * age);
+            if (y < 72 || (x > 141 && x < 166 && z > 134 && z < 164 && y < 96))
+                continue;
+            float r = (1 - age / 3) * 0.46f;
+            life.colour(255, 28 + i % 110, 7);
+            life.glow = 1.8f;
+            life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+        }
+    }
+    if (t >= 105)
+    {
+        for (int k = 0; k < 16; ++k)
+        {
+            float age = t - (k < 10 ? 105.7f + 1.19f * static_cast<float>(k)
+                                    : 116.45f + 0.23f * static_cast<float>(k - 10));
+            if (age < 0 || age > 2.4f)
+                continue;
+            float cx = k < 10 ? -114 + static_cast<float>((k * 67) % 160)
+                              : -185 + static_cast<float>(k - 10) * 42;
+            float cz = -195 + static_cast<float>(k % 3) * 19;
+            float cy = 69 + static_cast<float>((k * 17) % 44);
+            constexpr int colors[][3] = {
+                {255, 151, 38}, {47, 232, 255}, {255, 52, 139}, {166, 101, 255}};
+            const auto &c = colors[k % 4];
+            for (int i = 0; i < 96; ++i)
+            {
+                float a = static_cast<float>(i) * 2.39996f;
+                float h = static_cast<float>(i) / 48 - 1;
+                float d = sqrtf(1 - h * h);
+                for (int j = 0; j < 3; ++j)
+                {
+                    float u = age - 0.082f * static_cast<float>(j);
+                    if (u < 0)
+                        continue;
+                    float s = 30 * (1 - expf(-1.65f * u));
+                    float x = cx + cosf(a) * s * d, z = cz + sinf(a) * s * d;
+                    float y = cy + h * s - 5 * u * u;
+                    float r = (1 - age / 2.4f) * (1.35f - 0.32f * static_cast<float>(j));
+                    life.colour(c[0], c[1], c[2]);
+                    life.glow = 3.0f * r;
+                    life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+                }
+            }
+        }
+    }
+    life.glow = 0;
+}
+
 // The pictures seaLife() can put on its creatures (OceanWorld::lifePictures):
 // the cod, the salmon, the pufferfish and the turtle, then one for each
 // variety of tropical fish (kTropical), then the squid, the glow squid and
@@ -3173,9 +3353,10 @@ struct OceanWorld::LifeMesh
     GLuint buffer = 0;
     size_t capacity = 0;          // bytes the buffer holds
     std::vector<GLuint> textures; // one for each life picture, 0 for none
-    float time = 0.0f;            // when the vertices were made
-    bool fresh = false;           // they are, for `time` and the pictures
-    bool uploaded = false;        // ... and in `buffer`
+    float show = -1;
+    float time = 0.0f;     // when the vertices were made
+    bool fresh = false;    // they are, for `time` and the pictures
+    bool uploaded = false; // ... and in `buffer`
     void forget()
     {
         buffer = 0;
@@ -3819,7 +4000,7 @@ float OceanWorld::progress() const
     return m_build ? static_cast<float>(m_build->permille.load()) / 1000.0f : 0.0f;
 }
 
-void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life)
+void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life, float show)
 {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
     while (!prepare())
@@ -3862,7 +4043,7 @@ void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life)
         glBindTexture(GL_TEXTURE_2D, 0);
         glDisable(GL_TEXTURE_2D);
         if (life)
-            drawSeaLife(time, clipBelowY);
+            drawSeaLife(time, clipBelowY, show);
     }
     glPopAttrib();
 }
@@ -3921,14 +4102,15 @@ float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVe
 // not at all in a pass that clips away everything below clipBelowY while
 // every box is under it (the mirrored picture, but for the seconds a
 // dolphin leaps clear of the water).
-void OceanWorld::drawSeaLife(float time, float clipBelowY)
+void OceanWorld::drawSeaLife(float time, float clipBelowY, float show)
 {
     if (m_lifeUploadStale || !m_lifeMesh)
         uploadLifePictures();
     LifeMesh &mesh = *m_lifeMesh;
-    if (!mesh.fresh || mesh.time != time)
+    if (!mesh.fresh || mesh.time != time || mesh.show != show)
     {
-        seaLife(time, m_life, &m_lifePictures);
+        mesh.show = show;
+        seaLife(time, m_life, &m_lifePictures, show);
         mesh.top = lifeVertices(m_life, mesh.vertices);
         mesh.runs.clear();
         for (size_t i = 0; i < m_life.size(); ++i)
@@ -4017,7 +4199,7 @@ void OceanWorld::drawSeaLife(float time, float clipBelowY)
 }
 
 void OceanWorld::seaLife(float time, std::vector<Box> &out,
-                         const std::vector<SeaCreatures::Picture> *pictures)
+                         const std::vector<SeaCreatures::Picture> *pictures, float show)
 {
     out.clear();
     Life life(out);
@@ -4098,6 +4280,14 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         for (int one = 0; one < pod.count; ++one)
             addDolphin(life, pod.lap, one, time, pictures);
 
+    if (show >= 0)
+    {
+        Life effects(out);
+        tourWhale(effects, show);
+        tourSparks(effects, show);
+        tourSpray(effects, show);
+        tourTunnel(effects, show);
+    }
     // One run of boxes for each picture, plain ones first (OpenGL binds each
     // picture once, Vulkan draws each run with its own set); among the plain
     // ones the glow squid, which glow, last.

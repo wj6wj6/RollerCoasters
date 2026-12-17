@@ -135,6 +135,7 @@ add_library(RollerCoastersCore STATIC
     src/TrackInsert.h src/TrackInsert.cpp
     src/TrackRenderer.H src/TrackRenderer.cpp
     src/TrackSampling.h src/TrackSampling.cpp
+    src/TourShow.h
     src/TrainModel.h src/TrainModel.cpp
     src/TrainViewControl.cpp
     src/TrainViewEffects.cpp

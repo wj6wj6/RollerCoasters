@@ -38,6 +38,11 @@ $PidFile = Join-Path $VerifyDir 'app.pid'
 # name, arguments, the exit code expected. Screenshots are named after the scenario.
 $Scenarios = @(
     @{ Name = 'doctor'; Args = @('--doctor'); Expect = 0 }
+    @{ Name = 'show-crater'; Args = @('--tour-at', '33', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-spray'; Args = @('--tour-at', '61.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-tunnel'; Args = @('--tour-at', '95'); Expect = 0; Shot = $true }
+    @{ Name = 'show-reef'; Args = @('--tour-at', '81.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-finale'; Args = @('--tour-at', '118', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'tour-train'; Args = @('--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'cameras-world'; Args = @('--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'cameras-chase'; Args = @('--camera', 'chase'); Expect = 0; Shot = $true }

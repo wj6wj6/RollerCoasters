@@ -36,6 +36,13 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 只編譯可將 `-Stage all` 改為 `-Stage build`。MSVC 與 Clang 使用獨立的建置目錄。
 
+## 兩分鐘展示
+
+在標題畫面按 **Cinematic Ride (2 min)**，或在原版 Grand Tour 的 Esc 選單按 **Cinematic**。等世界載入完成後自動出發。山頂收速再俯衝，越過火山、潛入海底、跟巨鯨擦身而過，穿過發光隧道後看海灣煙火。展示用預排的速度曲線，不模擬重力。
+
+- 預設 P 暫停或繼續演出，終點停在暮色海灣，再按 P 重播。Esc 結束，回到起點並恢復原來的相機與畫質設定，列車停車。水和一般生物仍會動。
+- 只在原版 Grand Tour 開放，避免覆寫自己的軌道。一般 Play 和 Grand Tour 操作照舊。可用 `--tour-at 0` 直接進入，或用秒數從中途開始。
+
 ## 操作
 
 程式一開啟就是展示模式：自動載入 `Grand Tour` 路線並切到 `Train` 相機，列車停在上岸處，按 `P` 開始行駛（`Run` 預設不開）。

@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "TrainWindow.H"
+#include "TourShow.h"
 #include "TrainView.H"
 #include "VulkanGame.h"
 #include "AppControl.h"
@@ -279,7 +280,20 @@ void TrainWindow::run()
                 m_lastAdvance = now;
             const double seconds = std::min(now - m_lastAdvance, kLongestStep);
             m_lastAdvance = now;
-            if (seconds > 0.0)
+            if (showClock >= 0)
+            {
+                if (trainView->frameShowsScene && shown)
+                {
+                    if (showClock + seconds >= TourShow::duration)
+                    {
+                        seekShow(TourShow::duration);
+                        settings.run = false;
+                    }
+                    else
+                        seekShow(showClock + seconds);
+                }
+            }
+            else if (seconds > 0.0)
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
             damageMe();
         }
@@ -418,7 +432,7 @@ void TrainWindow::layOutInterface()
     if (!menu.inWorld())
         gui.backdrop();
     // the editing aids under the menus (TrainView::layOutEditOverlay)
-    if (trainView->frameShowsScene)
+    if (trainView->frameShowsScene && showClock < 0)
         gui.shapes(trainView->m_editOverlay);
     // A check's pictures show only the scene, unless --menu opened a screen
     // (main.cpp) to see it; that screen takes no input.
@@ -435,10 +449,63 @@ void TrainWindow::vulkanFailed(const std::string &error)
 
 //************************************************************************
 //
-// * Input: the interface first, then the view
+// * Timed Grand Tour. The normal ride never reads the show clock.
 //========================================================================
+void TrainWindow::seekShow(double seconds)
+{
+    showClock = seconds;
+    float t = static_cast<float>(seconds);
+    settings.timeOfDay = TourShow::hour(t);
+    m_Track.trainU = TourShow::position(t);
+}
+
+void TrainWindow::beginShow(float at)
+{
+    m_beforeShow = settings;
+    settings.run = !automated;
+    settings.edit = false;
+    settings.showSamples = false;
+    settings.water = true;
+    settings.scenery = true;
+    settings.rain = false;
+    settings.reflect = 0;
+    settings.graphics.lighting = true;
+    settings.spline = TRACK_SPLINE_BSPLINE;
+    setCamera(CameraView::Train);
+    trainView->headLook.reset();
+    seekShow(at);
+    m_running = false;
+}
+
+void TrainWindow::stopShow()
+{
+    if (showClock < 0)
+        return;
+    settings = m_beforeShow;
+    settings.run = false;
+    showClock = -1;
+    m_Track.trainU = TourShow::position(0);
+    setCamera(settings.camera);
+}
+
 void TrainWindow::input(const InputEvent &e)
 {
+    if (showClock >= 0)
+    {
+        if (e.type == InputType::KeyDown)
+        {
+            if (e.key == Key::Escape)
+                stopShow();
+            else if (keys.matches(KeyBinds::Action::Run, e))
+            {
+                if (showClock >= TourShow::duration)
+                    seekShow(0);
+                settings.run = !settings.run;
+            }
+            damageMe();
+        }
+        return;
+    }
     if (e.type == InputType::None)
         return;
     // While the loading screen shows there is no interface to take anything;
@@ -517,6 +584,8 @@ void TrainWindow::keyCallback(GLFWwindow *w, int key, int, int action, int mods)
             tw->setFullscreen(!tw->fullscreen());
         return;
     }
+    if (tw->showClock >= 0 && action == GLFW_REPEAT)
+        return;
     tw->input(e);
 }
 
@@ -574,6 +643,7 @@ void TrainWindow::dropCallback(GLFWwindow *w, int count, const char **paths)
     TrainWindow *tw = windowOf(w);
     if (tw->automated || !tw->trainView->frameShowsScene)
         return; // no interface yet to show what was added
+    tw->stopShow();
     tw->menu.dropped(*tw, std::vector<std::string>(paths, paths + count));
 }
 
@@ -813,6 +883,8 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     }
     if (cameraSet)
         setCamera(settings.camera);
+    if (options.tourAt >= 0)
+        beginShow(options.tourAt);
     if (options.flyPose)
         trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
                                   options.fly[4]);
