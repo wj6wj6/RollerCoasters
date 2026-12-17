@@ -36,5 +36,15 @@ int main()
         if (boxes.size() <= baseline)
             return 1;
     }
+    for (float t : {95.7f, 95.9f, 96.6f, -1.0f})
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        int crystals = 0;
+        for (const auto &box : boxes)
+            if (box.colour[0] == 22 && box.colour[1] == 235 && box.colour[2] == 201 && box.glow > 1)
+                ++crystals;
+        if ((crystals > 0) != (t >= 95 && t < 96))
+            return 1;
+    }
     return 0;
 }

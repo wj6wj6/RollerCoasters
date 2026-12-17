@@ -2199,12 +2199,55 @@ void tourWhale(Life &life, float t)
     life.pop();
 }
 
+// The front car mines one seam. Each chunk carries its own crystal fleck.
+void tourOre(Life &life, float t)
+{
+    if (t <= 90 || t >= 96.6f)
+        return;
+    float a[3], b[3];
+    constexpr float seam = 18.04f;
+    ridePoint(seam, 3, a);
+    ridePoint(seam + 0.01f, 3, b);
+    life.push();
+    life.translate(a[0], a[1] + 3, a[2]);
+    life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
+    for (int i = 0; i < 36; ++i)
+    {
+        float x = static_cast<float>(i % 6) - 2.5f;
+        float y = static_cast<float>(i / 6) - 2.5f;
+        float age = fmaxf(0, t - 95.72f - 0.022f * (fabsf(x) + fabsf(y)));
+        float size = TourShow::fade(t, 90, 91) * (1 - TourShow::fade(age, 0.08f, 0.7f));
+        if (size <= 0)
+            continue;
+        life.push();
+        life.translate(x * 0.86f + copysignf(age * 10, x), y * 0.86f + age * (5 + y * 2 - 10 * age),
+                       age * static_cast<float>(i % 5 - 2));
+        life.rotate(170 * age, x, y, 1);
+        life.scale(size, size, size);
+        int shade = 60 + ((17 * i) % 47);
+        life.glow = 0.2f;
+        life.colour(shade, shade + 8, shade + 19);
+        life.box(-0.43f, -0.43f, -0.43f, 0.43f, 0.43f, 0.43f);
+        if ((i * i + 3 * i) % 11 < 3)
+        {
+            life.glow = 1 + TourShow::fade(t, 95.1f, 95.72f);
+            life.colour(22, 235, 201);
+            life.box(-0.34f, -0.21f, -0.46f, 0.06f, 0.12f, -0.42f);
+            life.box(0.06f, 0.12f, -0.46f, 0.32f, 0.36f, -0.42f);
+        }
+        life.pop();
+    }
+    life.glow = 0;
+    life.pop();
+}
+
 // Place the luminous chevrons relative to the actual B-spline.
 // The clear corridor is 8.5 wide on either side of its centre line.
 void tourTunnel(Life &life, float t)
 {
     if (t < 89 || t > 102)
         return;
+    tourOre(life, t);
     float u = TourShow::position(t);
     for (int i = 0; i < 30; ++i)
     {
