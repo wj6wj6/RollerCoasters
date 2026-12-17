@@ -2156,17 +2156,23 @@ struct Life
 void fireDragon(Life &life, float age)
 {
     const float approach = 1 - TourShow::fade(age, -1.45f, 0);
-    const float bank = TourShow::fade(age, 0.1f, 0.92f);
+    const float bank = TourShow::fade(age, 0.12f, 0.76f);
     const float breath =
         TourShow::fade(age, -0.38f, -0.04f) * (1 - TourShow::fade(age, 0.17f, 0.46f));
     life.push();
-    life.translate(75 * approach - 6 * bank,
-                   11 + 4 * fabsf(age) + 15 * (1 - TourShow::fade(age, -0.78f, 0)), 9 - age * 23);
-    life.rotate(88 * approach + 32 * bank, 0, 1, 0);
-    life.rotate(-16 * approach + 9 * bank, 0, 0, 1);
-    life.colour(128, 27, 22);
+    life.translate(75 * approach + 2 * bank,
+                   10 + 4 * fabsf(age) + 15 * (1 - TourShow::fade(age, -0.78f, 0)), 9 - age * 23);
+    life.rotate(110 * approach + 78 * bank, 0, 1, 0);
+    life.rotate(-32 * approach + 27 * bank, 0, 0, 1);
+    life.colour(101, 9, 15);
     life.box(-2.4f, -2, -3, 2.4f, 2.4f, 5);
-    life.colour(227, 129, 50);
+    for (int i = 0; i < 5; ++i)
+    {
+        float z = static_cast<float>(i) * 1.5f - 2.8f;
+        life.colour(204, 174, 143);
+        life.box(-0.35f, 2.4f, z, 0.35f, 3.5f, z + 0.72f);
+    }
+    life.colour(82, 12, 16);
     life.box(-1.7f, -2.3f, -3, 1.7f, -1.9f, 5);
     for (int side : {-1, 1})
     {
@@ -2177,8 +2183,8 @@ void fireDragon(Life &life, float age)
         {
             life.push();
             life.translate(2, 0, leg ? 4.0f : -2.0f);
-            life.rotate(leg ? -30.0f : 24.0f, 1, 0, 0);
-            life.colour(154, 38, 21);
+            life.rotate(leg ? -82.0f : -59.0f, 1, 0, 0);
+            life.colour(89, 12, 19);
             life.box(-0.6f, -3, -1, 1, 0.6f, 1);
             life.box(-0.4f, -4, -1.6f, 0.9f, -2.8f, 0.4f);
             life.colour(255, 224, 156);
@@ -2190,22 +2196,39 @@ void fireDragon(Life &life, float age)
             life.pop();
         }
         life.translate(1.8f, 1, -2);
-        life.rotate(19, 1, 0, 0);
-        life.rotate(32 + 30 * sinf(5 * age), 0, 0, 1);
-        for (int i = 0; i < 10; ++i)
+        life.rotate(28, 1, 0, 0);
+        life.rotate(16 + 38 * sinf(5 * age), 0, 0, 1);
+        life.colour(88, 7, 14);
+        life.box(0, -0.55f, -0.6f, 9, 0.55f, 0.6f);
+        life.colour(125, 5, 14);
+        life.box(0, -0.12f, 0, 9, 0.12f, 8);
+        life.translate(9, 0, 0);
+        life.rotate(-21 + 19 * sinf(5 * age - 1), 0, 0, 1);
+        // Fill the membrane between successive fingertips in the wrist plane.
+        constexpr float edges[] = {8, 13, 11, 7, 0};
+        for (int i = 0; i < 40; ++i)
         {
-            float k = static_cast<float>(i);
-            if (i == 4)
-                life.rotate(-54 + 18 * sinf(5 * age - 1), 0, 0, 1);
-            float span = 10 - 0.82f * k + (i % 3 == 0 ? 1.6f : 0);
-            life.colour(193, 50 + 5 * i, 20);
-            life.box(-0.1f, -0.18f, 0, 2.1f, 0.18f, span);
-            life.colour(82, 21, 23);
-            life.box(-0.2f, -0.51f, -0.55f, 2.1f, 0.51f, 0.5f);
-            if (i % 3 == 0)
-                life.box(0, -0.32f, 0, 0.35f, 0.32f, span);
-            life.translate(2, 0, i < 4 ? -0.45f : 1.05f);
+            int panel = i / 10;
+            float f = static_cast<float>(i % 10) * 0.1f;
+            float z = edges[panel] * (1 - f) + edges[panel + 1] * f - 3 * f * (1 - f);
+            float x = 0.4f * static_cast<float>(i);
+            life.colour(118 + panel * 7, 5, 14);
+            life.box(x, -0.11f, 0, x + 0.4f, 0.11f, z);
         }
+        for (int i = 1; i <= 4; ++i)
+        {
+            float x = 4 * static_cast<float>(i), z = edges[i];
+            life.push();
+            life.rotate(-57.29578f * atan2f(z, x), 0, 1, 0);
+            float length = sqrtf(x * x + z * z);
+            life.colour(74, 6, 13);
+            life.box(0, -0.33f, -0.38f, length, 0.33f, 0.38f);
+            life.colour(206, 183, 150);
+            life.box(length, -0.22f, -0.25f, length + 0.7f, 0.22f, 0.25f);
+            life.pop();
+        }
+        life.colour(221, 198, 165);
+        life.box(-0.42f, -0.36f, -2, 0.42f, 0.36f, 0);
         life.pop();
     }
     life.push();
@@ -2215,9 +2238,9 @@ void fireDragon(Life &life, float age)
         float k = static_cast<float>(i);
         float r = 1.6f - 0.12f * k;
         life.rotate(11 * sinf(4 * age - k * 0.43f), 0, 1, 0);
-        life.colour(141, 29, 20);
+        life.colour(105, 8, 14);
         life.box(-r, -r, -0.25f, r, r, 2.2f);
-        life.colour(245, 134, 41);
+        life.colour(203, 175, 144);
         life.box(-0.27f, r, 0, 0.27f, r * 1.8f, 1);
         life.translate(0, 0, 2);
     }
@@ -2226,44 +2249,67 @@ void fireDragon(Life &life, float age)
     {
         life.translate(0, 0, -2);
         life.rotate(-3 + 4 * sinf(4 * age + static_cast<float>(i)), 1, 0, 0);
-        life.colour(160, 35, 18);
+        life.colour(136, 13, 21);
         life.box(-1.3f, -1.3f, -1.2f, 1.3f, 1.5f, 1.2f);
-        life.colour(241, 149, 59);
+        for (int j = 0; j < 5; ++j)
+        {
+            float z = static_cast<float>(j) * 0.43f - 1.09f;
+            life.colour(133 + ((i * 7 + j * 13) % 4) * 7, 16, 22);
+            life.box(-1.32f, -0.85f, z, 1.32f, 0.1f, z + 0.42f);
+        }
+        life.colour(105, 12, 20);
         life.box(-1, -1.55f, -1.1f, 1, -1.3f, 1.1f);
+        life.colour(210, 191, 157);
         life.box(-0.3f, 1.5f, 0, 0.3f, 2.5f, 0.8f);
     }
-    life.colour(166, 39, 18);
-    life.box(-2, -0.8f, -2, 2, 2, 1);
-    life.box(-1.45f, -0.6f, -4, 1.45f, 0.55f, -2);
+    life.rotate(-9 * bank, 0, 1, 0);
+    life.colour(119, 8, 15);
+    life.box(-1.7f, -0.7f, -2, 1.7f, 1.55f, 1);
+    life.box(-1.31f, -0.55f, -6, 1.31f, 0.68f, -1.9f);
+    for (int i = 0; i < 9; ++i)
+    {
+        float z = -6 + static_cast<float>(i) * 0.44f;
+        life.colour(124 + (i * 5 % 3) * 9, 10, 16);
+        life.box(-1.32f, -0.48f, z, 1.32f, 0.14f, z + 0.43f);
+    }
     for (int side : {-1, 1})
     {
         life.push();
         life.scale(static_cast<float>(side), 1, 1);
-        life.colour(255, 186, 37);
-        life.glow = 1.6f;
-        life.box(0.85f, 0.5f, -2.1f, 2.05f, 1.25f, -1.2f);
+        life.colour(255, 165, 25);
+        life.glow = 1.15f;
+        life.box(1.21f, 0.38f, -2.07f, 1.74f, 0.82f, -0.88f);
         life.glow = 0;
-        life.colour(67, 15, 18);
-        life.box(0.65f, -0.1f, -4.1f, 1.1f, 0.3f, -4);
-        life.rotate(20, 0, 0, 1);
-        life.box(1, 0.6f, -2.25f, 2.5f, 1.1f, 0);
-        life.pop();
-        life.push();
-        life.scale(static_cast<float>(side), 1, 1);
-        life.colour(255, 225, 167);
-        life.box(0.95f, -1.45f, -3.8f, 1.35f, -0.5f, -3.4f);
-        life.translate(1.4f, 1.8f, 0);
-        life.rotate(-29, 0, 0, 1);
-        life.rotate(40, 1, 0, 0);
-        life.box(-0.5f, -0.4f, -0.5f, 0.5f, 2, 0.5f);
-        life.box(-0.26f, 2, -0.26f, 0.26f, 3.8f, 0.26f);
+        life.colour(43, 4, 9);
+        life.box(0.64f, -0.12f, -6.04f, 1, 0.33f, -5.85f);
+        life.box(0.68f, 0.68f, -5.8f, 1.06f, 0.72f, -5.3f);
+        life.colour(87, 6, 12);
+        life.box(1, 0.82f, -2.3f, 1.85f, 1.36f, 0);
+        life.colour(248, 222, 187);
+        for (int i = 0; i < 7; ++i)
+        {
+            float z = -5.92f + 0.56f * static_cast<float>(i);
+            life.box(1, -0.94f, -0.03f + z, 1.28f, -0.54f, z + 0.27f);
+        }
+        life.translate(1.12f, 1.32f, 0);
+        life.rotate(-18, 0, 0, 1);
+        life.rotate(47, 1, 0, 0);
+        life.colour(146, 111, 95);
+        life.box(-0.47f, -0.4f, -0.47f, 0.47f, 0.92f, 0.47f);
+        life.colour(215, 190, 157);
+        life.box(-0.37f, 0.9f, -0.37f, 0.37f, 2, 0.37f);
+        life.translate(0, 2, 0);
+        life.rotate(-18, 1, 0, 0);
+        life.box(-0.22f, -0.15f, -0.22f, 0.22f, 1.65f, 0.22f);
         life.pop();
     }
     life.push();
-    life.translate(0, -0.8f, -1);
-    life.rotate(-10 - 24 * breath, 1, 0, 0);
-    life.colour(113, 19, 16);
-    life.box(-1.32f, -0.7f, -3, 1.32f, 0, 0);
+    life.translate(0, -0.78f, -1);
+    life.rotate(-8 - 33 * breath, 1, 0, 0);
+    life.colour(111, 9, 15);
+    life.box(-1.22f, -0.6f, -4.95f, 1.22f, 0, 0);
+    life.colour(238, 103, 16);
+    life.box(-1, 0, -4.88f, 1, 0.08f, -0.1f);
     life.pop();
     if (breath > 0)
     {
@@ -2275,7 +2321,7 @@ void fireDragon(Life &life, float age)
             float phase = k * 2.4f + age * 22;
             float x = d * (1.5f * sinf(phase) + 5 * breath);
             float y = -1.2f + d * (1.4f * cosf(phase) - 7 * breath);
-            float z = -3 - d * 12 * breath;
+            float z = -5 - d * 12 * breath;
             float r = breath * (0.39f + d * 0.55f);
             life.colour(255, 235 - i * 3, 12);
             life.box(x - r, y - r, z - r, x + r, y + r, z + r);
