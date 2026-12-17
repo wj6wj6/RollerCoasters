@@ -46,5 +46,16 @@ int main()
         if ((crystals > 0) != (t >= 95 && t < 96))
             return 1;
     }
+    // The impact adds a short shower of sparks, even when seeking backwards.
+    for (float t : {42.2f, 41.6f, 40.4f, 41.6f, 46.0f, -1.0f})
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        int sparks = 0;
+        for (const auto &box : boxes)
+            if (box.glow > 1.7f && box.colour[2] == 26)
+                ++sparks;
+        if (sparks != (t == 41.6f ? 64 : 0) || (boxes.size() > baseline) != (t >= 35 && t <= 45))
+            return 1;
+    }
     return 0;
 }

@@ -2152,6 +2152,133 @@ struct Life
 
 // The show uses the same instanced, depth-tested boxes as the sea life.
 // Times are local to the show, never the wall clock or the frame number.
+// Local -Z faces the train. The bend travels from wing roots to tips.
+void emberRay(Life &life, float age)
+{
+    life.push();
+    life.translate(75 * (1 - TourShow::fade(age, -1.45f, 0)),
+                   10 + sqrtf(age * age + 0.02f) * 4 + 12 * (1 - TourShow::fade(age, -0.78f, 0)),
+                   -age * 23);
+    life.rotate(12 * sinf(3 * age), 0, 0, 1);
+    life.colour(45, 24, 54);
+    life.box(-3, -1.4f, -3, 3, 1.6f, 4);
+    life.box(-2, -1, 4, 2, 1, 7);
+    life.colour(234, 99, 40);
+    life.box(-2.5f, -1.6f, -2.7f, 2.5f, -1.3f, 3);
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.colour(73, 31, 63);
+        life.box(1, 0, -4, 3.5f, 2, 0);
+        life.box(2, 1, -3, 3, 3, -1);
+        life.colour(254, 206, 97);
+        life.box(2, 2.7f, -2, 3, 4, -0.5f);
+        life.glow = 1.6f;
+        life.box(1.4f, 0.3f, -4.1f, 3, 1.1f, -4);
+        life.glow = 0;
+        life.translate(2.9f, 0, 0);
+        for (int j = 0; j < 7; ++j)
+        {
+            float k = static_cast<float>(j);
+            life.rotate((j == 0 ? 24 : 9) * sinf(5 * age - 0.52f * k), 0, 0, 1);
+            life.colour(54, 24, 56);
+            life.box(-0.2f, -0.55f, -2, 2.1f, 0.65f, 0);
+            life.colour(194, 45 + 10 * j, 34);
+            life.box(-0.1f, -0.3f, 0, 2.1f, 0.4f, 6 - k * 0.75f);
+            life.glow = 0.85f;
+            life.colour(255, 141, 23);
+            life.box(0, -0.65f, -2.1f, 1.8f, -0.22f, 0.5f);
+            life.glow = 0;
+            life.translate(2, 0, 0.65f);
+        }
+        life.pop();
+    }
+    life.translate(0, 0, 7);
+    for (int i = 0; i < 9; ++i)
+    {
+        life.rotate(12 * sinf(4 * age - 0.55f * static_cast<float>(i)), 1, 0, 0);
+        life.colour(113, 33, 48);
+        life.box(-0.55f, -0.45f, -0.18f, 0.55f, 0.45f, 2);
+        life.translate(0, 0, 2);
+    }
+    life.glow = 1;
+    life.colour(255, 115, 22);
+    life.box(-1, -0.6f, 0, 1, 0.6f, 2);
+    life.glow = 0;
+    life.pop();
+}
+
+void tourArch(Life &life, float t)
+{
+    if (t < 35 || t > 45)
+        return;
+    float a[3], b[3];
+    float u = TourShow::position(42.3f);
+    ridePoint(u, 3, a);
+    ridePoint(u + 0.01f, 3, b);
+    life.push();
+    life.translate(a[0], a[1], a[2]);
+    life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
+    float age = t - 41.1f;
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        for (int j = 0; j < 5; ++j)
+        {
+            float k = static_cast<float>(j);
+
+            float top = 11 - k * k * 0.65f;
+            for (int h = 0; h < 9; ++h)
+            {
+                float y = top - 3 * static_cast<float>(h);
+                float r = sinf(k * 44 + y * 5) * 0.55f;
+                life.colour(60 + 5 * j + 2 * h, 52 + 5 * j + 2 * h, 57 + 4 * j + 2 * h);
+                life.box(7 + 2 * k, h == 8 ? -80 : y - 3, -3 + r, 9 + 2 * k, y, 2 + k * 0.65f);
+                if (h == 0)
+                {
+                    life.colour(81, 126 + 9 * j, 39);
+                    life.box(6.9f + 2 * k, y, -3.1f + r, 9.1f + 2 * k, y + 0.5f, 2.1f + k * 0.65f);
+                }
+            }
+        }
+        for (int i = 0; i < 16; ++i)
+        {
+            float x = static_cast<float>(i % 4);
+            float y = static_cast<float>(i / 4);
+            float dt = fmaxf(0, age - 0.035f * x);
+            if (dt > 2.3f)
+                continue;
+            life.push();
+            life.translate(0.875f + 1.75f * x + dt * (9 + 2 * y + 1.5f * sinf(x * 8 + y)),
+                           8 + y * 1.75f + dt * (2 + 3 * y - 18 * dt), -dt * (3 + 2 * x));
+            life.rotate(dt * (83 + 29 * x + 21 * y), 1, x, y);
+            life.colour(69 + i % 5 * 9, 56 + i % 5 * 8, 67 + i % 5 * 7);
+            life.box(-0.875f, -0.875f, -2, 0.875f, 0.875f, 2);
+            life.pop();
+        }
+        life.pop();
+    }
+    if (age > 0 && age < 0.85f)
+    {
+        life.glow = 1.8f;
+        for (int j = 0; j < 64; ++j)
+        {
+            float k = static_cast<float>(j);
+            float x = age * 27 * sinf(k * 8);
+            float y = 10 + age * (18 * cosf(k * 8) - 16 * age);
+            float z = -3 - age * (5 + static_cast<float>(j % 15));
+            float r = (0.85f - age) * 0.27f;
+            life.colour(255, 75 + j % 16 * 10, 26);
+            life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+        }
+        life.glow = 0;
+    }
+    emberRay(life, age);
+    life.pop();
+}
+
 void tourWhale(Life &life, float t)
 {
     if (t < 74 || t > 86)
@@ -4326,6 +4453,7 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
     if (show >= 0)
     {
         Life effects(out);
+        tourArch(effects, show);
         tourWhale(effects, show);
         tourSparks(effects, show);
         tourSpray(effects, show);
