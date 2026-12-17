@@ -26,6 +26,7 @@
 
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "TourShow.h"
 #include "VulkanGame.h"
 #include "Utilities/3DUtils.h"
 #include "TrackRenderer.H"
@@ -1965,10 +1966,15 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             up = viewUp;
         }
 
-        perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, result.projection);
+        const float story = static_cast<float>(tw->showClock);
+        perspective(story < 0 ? m_fieldOfView : TourShow::fov(story), aspect, 0.5f, 3000.0f,
+                    result.projection);
         // tipped down a little: on a climb the rider still sees the land
         // below and not only the sky
-        const Pnt3f target = eye + forward * 15.0f + up * -3.6f;
+        const Pnt3f target =
+            eye + forward * 15.0f +
+            up * (-3.6f + 6 * TourShow::fade(story, 103, 109) +
+                  5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));
         const float from[3] = {eye.x, eye.y, eye.z};
         const float at[3] = {target.x, target.y, target.z};
         const float riderUp[3] = {up.x, up.y, up.z};

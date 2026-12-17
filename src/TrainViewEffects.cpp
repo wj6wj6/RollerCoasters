@@ -168,7 +168,7 @@ float TrainView::animationTime() const
 void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
 {
     PerfScope part(PerfStage::Ocean);
-    m_ocean.draw(shadowPass, seconds, clipBelowY);
+    m_ocean.draw(shadowPass, seconds, clipBelowY, true, static_cast<float>(tw->showClock));
 }
 
 void TrainView::drawLandWater()

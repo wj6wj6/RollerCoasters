@@ -132,6 +132,9 @@ class TrainWindow
     TrackHistory m_history; // undo and redo for the control points
     // What the controls are set to; the view and the menu read and change it.
     SceneSettings settings;
+    double showClock = -1;
+    void beginShow(float at = 0);
+    void stopShow();
     // Which key does what (Options > Controls); read from data/keybinds.txt.
     KeyBinds keys;
     // The settings in data/options.txt (the renderer).
@@ -183,6 +186,8 @@ class TrainWindow
 
     GlfwInput m_input;
     double m_lastAdvance = 0.0; // when the train last moved
+    SceneSettings m_beforeShow;
+    void seekShow(double seconds);
     bool m_running = false;     // the train was running at the last frame
     double m_lastDraw = 0.0;    // when the last frame was drawn (F3 refreshes)
     int m_fullscreenAsked = -1; // 1 or 0 until the loop switches; -1 nothing asked

@@ -391,8 +391,9 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
 //
 // * Each frame
 //========================================================================
-void VulkanSeaLife::set(float seconds)
+void VulkanSeaLife::set(float seconds, float show)
 {
+    m_show = show;
     m_seconds = seconds;
 }
 
@@ -425,7 +426,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         // (the processor's part counted as OpenGL's, under Ocean; the
         // card's time is the TimeScope's below)
         const PerfScope cpu(PerfStage::Ocean);
-        OceanWorld::seaLife(m_seconds, m_boxes, &m_pictures);
+        OceanWorld::seaLife(m_seconds, m_boxes, &m_pictures, m_show);
         boxes.count = 0;
         boxes.runs.clear();
         if (m_boxes.size() > boxes.capacity && !makeInstances(frame, m_boxes.size() * 2, m_error))

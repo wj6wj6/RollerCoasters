@@ -222,7 +222,7 @@ const char *usage()
            "                      [--graphics classic|low|medium|high|ultra]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
-           "                      [--time <0-24>] [--u <train position>]\n"
+           "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120>]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
            "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
 }
@@ -269,21 +269,21 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                 return false;
             continue;
         }
-        static const char *const kValueOptions[] = {"--screenshot",  "--benchmark",
-                                                    "--track",       "--pack",
-                                                    "--camera",      "--scenery",
-                                                    "--light",       "--water",
-                                                    "--rain",        "--shadows",
-                                                    "--adaptive",    "--samples",
-                                                    "--time",        "--u",
-                                                    "--frames",      "--size",
-                                                    "--menu",        "--waves",
-                                                    "--renderer",    "--materials",
-                                                    "--graphics",    "--water-reflections",
-                                                    "--underwater",  "--ssao",
-                                                    "--particles",   "--clouds",
-                                                    "--reflect",     "--fly",
-                                                    "--render-scale"};
+        static const char *const kValueOptions[] = {"--screenshot",   "--benchmark",
+                                                    "--track",        "--pack",
+                                                    "--camera",       "--scenery",
+                                                    "--light",        "--water",
+                                                    "--rain",         "--shadows",
+                                                    "--adaptive",     "--samples",
+                                                    "--time",         "--u",
+                                                    "--frames",       "--size",
+                                                    "--menu",         "--waves",
+                                                    "--renderer",     "--materials",
+                                                    "--graphics",     "--water-reflections",
+                                                    "--underwater",   "--ssao",
+                                                    "--particles",    "--clouds",
+                                                    "--reflect",      "--fly",
+                                                    "--render-scale", "--tour-at"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -380,6 +380,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         else if (arg == "--time")
             ok = readNumber(value, 0.0f, 24.0f, options.time);
+        else if (arg == "--tour-at")
+            ok = readNumber(value, 0.0f, 120.0f, options.tourAt);
         else if (arg == "--u")
             ok = readNumber(value, 0.0f, 65535.0f, options.trainU);
         else if (arg == "--fly")
@@ -413,6 +415,17 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             return false;
         }
         options.camera = Camera::Fly;
+    }
+    if (options.tourAt >= 0 && (options.menu != Menu::None || options.flyPose))
+    {
+        error = "--tour-at needs an unobstructed train camera";
+        return false;
+    }
+    if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
+                                options.trainU >= 0 || options.time >= 0))
+    {
+        error = "--tour-at uses the Grand Tour clock and track";
+        return false;
     }
     if (options.mode == Mode::Benchmark && !framesGiven)
         options.frames = kBenchmarkFrames;

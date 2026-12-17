@@ -76,7 +76,8 @@ class VulkanScene
         float eye[3];  // where the camera is
         float look[3]; // ... and which way it looks
         int pixelWidth = 0, pixelHeight = 0;
-        float hour = 12.0f;   // the time of day
+        float hour = 12.0f; // the time of day
+        float show = -1;
         float seconds = 0.0f; // the run's clock: the waves, the clouds, what moves
         bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
         bool water = true;    // World > Water (ADR 0032: with the fixed lights too, plainer)

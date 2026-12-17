@@ -456,7 +456,7 @@ int main(int argc, char **argv)
     tw.trainView->startAutomation(automated ? &options : nullptr);
     // A person starts on the title screen; a check goes straight to the ride,
     // with a game menu screen open over it when --menu asks for one.
-    if (!automated)
+    if (!automated && options.tourAt < 0)
     {
         tw.menu.show(tw, GameMenu::Screen::Title);
         if (!rendererNote.empty())

@@ -74,3 +74,7 @@
 - Water Reflections（ADR 0032 第 3b 期）：`smoke -Only light-water-reflections-off` 水面只映天空（沒有島、棧橋、列車的倒影），`light-water-reflections-ultra` 倒影比預設的 High 清楚（半解析度），兩張都不能黑掉或出現一塊塊破洞；Video Settings 裡 Water Reflections 循環 Off→Low→Medium→High→Ultra 時畫面即時跟著變、不閃黑、不當掉，Low 的倒影較糊、Medium 沒有近處畫面反射（SSR）。F3 的 Graphics 行寫出 `<level> water reflections`（Off 時不寫）。Video Settings 在 `--size 1180x720`（100% DPI）時 `Done` 完整在畫面內，Lighting 到 Fullscreen 的清單用滾輪捲動、右邊有捲軸；視窗夠高時全部列出、沒有捲軸。OpenGL 與 Vulkan 同一級看起來一樣。
 - SSAO、Particles、Clouds（ADR 0032 第 3c 期）：`smoke -Only light-clouds-off` 天空沒有雲、地面與海面沒有雲影（天空仍有漸層、太陽與光暈），`light-clouds-fast` 雲還在但較平、細節較少，`light-ssao-ultra` 和預設的 High 幾乎一樣（角落與方塊接縫的陰影較平滑、不更黑），`light-rain-particles-minimal` 雨絲明顯比 `light-rain` 少但仍均勻分布（不是只剩一角）。Video Settings 裡 SSAO 循環 Off→…→Ultra、Particles 與 Clouds 循環時畫面即時跟著變、不閃黑；F3 的 Graphics 行寫出 `<level> SSAO`、`decreased particles`／`minimal particles`、`fast clouds`／`no clouds`。OpenGL 與 Vulkan 同一級看起來一樣。
 - Ultra 與 Render Scale（ADR 0032 第 3d 期）：`smoke -Only light-graphics-ultra` 和預設 High 同一個位置，陰影、水面倒影更清楚，不能黑掉或破洞；`light-render-scale-50` 整個 3D 畫面變軟（像放大的圖），但沒有偏移、沒有只畫在左下角一塊、邊緣沒有黑邊，F3 與選單文字仍然銳利。Video Settings 的 Graphics 循環到 Ultra，F3 的 Graphics 行開頭是 `Graphics: Ultra`；Render Scale 循環 50%→…→100% 時畫面即時跟著變、不閃黑、不當掉，切 Graphics 預設檔不會改到它，Classic 時變灰；F3 寫出 `<n>% render scale`（100% 時不寫）。視窗拉大縮小、切全螢幕（F11）時仍然填滿。OpenGL 與 Vulkan 看起來一樣。
+
+## Cinematic Ride
+
+比較 `show-crater`、`show-reef` 和 `show-finale`。白天海底保持明亮，穿過水晶隧道後才進入暮色，煙火可在海灣中反射。Esc 應恢復先前的時間和天氣。完整操作見 [啟動與選單](startup-and-panel.md)。

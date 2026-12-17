@@ -195,6 +195,10 @@ int main()
     check(refused({"--frobnicate"}), "an unknown option is refused");
     check(refused({"stray"}), "a stray argument is refused");
     check(refused({"--screenshot"}), "an option without its value is refused");
+    check(parses({"--tour-at", "84.5"}, options, error) && options.tourAt == 84.5f,
+          "cinematic preview");
+    check(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
+          "reject unknown or conflicting tour positions");
     check(refused({"--camera", "side"}), "an unknown camera is refused");
     check(refused({"--scenery", "yes"}), "a switch takes on or off");
     check(refused({"--time", "25"}) && refused({"--time", "noon"}), "the hour is 0 to 24");
