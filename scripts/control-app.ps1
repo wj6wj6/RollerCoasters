@@ -40,6 +40,7 @@ $Scenarios = @(
     @{ Name = 'doctor'; Args = @('--doctor'); Expect = 0 }
     @{ Name = 'show-arch'; Args = @('--tour-at', '40.4', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-breath'; Args = @('--tour-at', '41.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wings'; Args = @('--tour-at', '41.55', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-dragon'; Args = @('--tour-at', '41.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
     @{ Name = 'show-crater'; Args = @('--tour-at', '33', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
