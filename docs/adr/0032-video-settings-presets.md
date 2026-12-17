@@ -43,7 +43,8 @@
   光柱的步數上限用三元運算子夾住：GLSL 1.20 沒有整數的 `clamp()`，AMD 的編譯器拒收，`SeaParityCheck` 因此用 `glslangValidator` 嚴格編譯每個 OpenGL program。`Video Settings` 多了一列後，在 240 單位高的視窗（1180×720、100% DPI）放不下，Lighting 到 Fullscreen 這幾列改成可用滾輪捲動的清單（方塊遊戲的 Video Settings 也是清單），`Done` 一直在畫面內。預設檔：Low 是 Low＋Fast、Medium 是 Medium＋Fancy、High 是 High＋Fancy；`Classic` 沒有這兩項。`--water-reflections`、`--underwater` 可從命令列改。
 - 3c SSAO、粒子、雲：`SSAO` 從開關變成 `Off`…`Ultra`（`ssao:` 一行寫級數），`RenderPlan::ssao()` 給每個像素在上方半球探幾個點：Low 8、Medium 12、High 16（加入分級前的畫面）、Ultra 24，shader 的迴圈上限是 24、照 `uSamples` 提早停。舊檔的 `ssao:on` 讀成預設檔那一行給的級數，沒有時是 High；`ssao:off` 是 Off。新增 `Particles`（`Minimal`／`Decreased`／`All`，`particles:` 一行）與 `Clouds`（`Off`／`Fast`／`Fancy`，`clouds:` 一行）。`RenderPlan::particles()` 給雨絲與水下浮游微粒、氣泡畫幾成：All 全部、Decreased 一半、Minimal 四分之一（`particleCount()` 四捨五入、有就至少 1）；氣泡改成先排每個來源的第一顆，再排第二顆，取前面幾成時每個來源都還有氣泡。
   `RenderPlan::clouds()`：Fancy 天空的雲照舊（5 層雜訊、往光走 3 步），Fast 用倒影一直以來的簡化畫法（3 層、1 步），Off 不畫雲也不畫雲影（不烤雲影圖，`uCloudArea.w` 設成 -1 讓 shader 直接回 1）；鏡像倒影圖裡再畫一次的天空和天空同一級；水面與濕地自己算的天空（倒影圖照不到的遠處、水窪）本來就一直用簡化的雲，維持不變，Off 時也沒有。SSAO Off 時兩個 renderer 都不跑 SSAO 那幾趟（`Ssao::on`）。預設檔：Low 是 SSAO Off＋Decreased＋Fast、Medium 是 Off＋All＋Fancy、High 是 High＋All＋Fancy；`Classic` 沒有這三項。`--ssao`、`--particles`、`--clouds` 可從命令列改。`Video Settings` 多一列 Particles／Clouds。
-- 3d 起：Render Scale、`Ultra` 預設檔（例如 ADR 0031 省掉的四條材質光線），`Classic` 的雨絲與頭燈。
+- 3d Ultra 與 Render Scale：新增 `Ultra` 預設檔（`graphics:ultra`）：High 再把 Shadows、Water Reflections、SSAO 都調到 Ultra，其他和 High 一樣。ADR 0031 省掉的四條材質光線沒有放進來：那要多一個細項，留給第 4 期看量測再決定。新增 `Render Scale`（50%、60%…100%，`renderScale:` 一行，`--render-scale`），和 Headlight、Materials 一樣不受預設檔影響：shader 路徑的 3D 畫面（場景、倒影、後製的每張圖）照 `RenderPlan::renderSize()` 縮小畫，色調映射時用線性取樣拉滿整個視窗，介面、F3 與編輯把手仍是視窗原本的大小。OpenGL 是 `TrainView::drawAdvanced()` 把縮小後的寬高交給 `renderAdvancedFrame()`（輸出的 viewport 仍是整個視窗）；Vulkan 是 `VulkanSea::setRenderScale()`，`prepare()` 照比例做圖，大小變了就重做（先等手上的幀做完）。`Classic` 直接畫進視窗，沒有這項（變灰）。
+- 3e 起：`Classic` 的雨絲與頭燈。
 
 最後一期：
 

@@ -1048,9 +1048,15 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
         return false;
-    const VkExtent2D extent = m_renderer->extent();
-    if (extent.width == 0 || extent.height == 0)
+    const VkExtent2D window = m_renderer->extent();
+    if (window.width == 0 || window.height == 0)
         return false;
+    // (Render Scale: the pictures smaller than the window, record()'s tone
+    // map stretching the scene's over it through the linear sampler)
+    const VkExtent2D extent{static_cast<uint32_t>(RenderPlan::renderSize(
+                                static_cast<int>(window.width), m_renderScale)),
+                            static_cast<uint32_t>(RenderPlan::renderSize(
+                                static_cast<int>(window.height), m_renderScale))};
     std::string error;
     if (extent.width != m_scene.extent.width || extent.height != m_scene.extent.height)
     {

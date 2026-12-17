@@ -11,7 +11,9 @@
 // (points probed), Particles (the share drawn, counts rounded and never 0)
 // and Clouds (drawn, fine or plain, in the sky and in the reflections), their
 // presets, lines (ssao:on from before the levels) and --ssao / --particles /
-// --clouds.
+// --clouds. Phase 3d: the Ultra preset (every level at its finest), the
+// Render Scale's sizes, its line, F3 and --render-scale; the presets leave
+// it as it is.
 #include "AppControl.h"
 #include "GraphicsSettings.h"
 #include "RenderPlan.h"
@@ -320,6 +322,60 @@ int main()
                !AppControl::parse(5, badParticleArgs, badParticles, error) &&
                !AppControl::parse(5, badCloudArgs, badClouds, error),
            "--ssao on, --particles some and --clouds on are refused");
+
+    // Phase 3d: Ultra and the Render Scale
+    G ultraPreset;
+    ultraPreset.apply(Preset::Ultra);
+    expect(ultraPreset.lighting && ultraPreset.shadows == G::ShadowsUltra &&
+               ultraPreset.waterReflections == G::LevelUltra && ultraPreset.ssao == G::LevelUltra &&
+               ultraPreset.bloom && ultraPreset.godRays && ultraPreset.blockReflections == 2 &&
+               ultraPreset.underwaterFancy && ultraPreset.particles == G::ParticlesAll &&
+               ultraPreset.clouds == G::CloudsFancy && ultraPreset.match() == Preset::Ultra,
+           "Ultra: High with Shadows, Water Reflections and SSAO at Ultra");
+    G highUltra = high;
+    highUltra.shadows = highUltra.waterReflections = highUltra.ssao = G::LevelUltra;
+    highUltra.detailChanged();
+    expect(highUltra.preset == Preset::Ultra, "... High with those three at Ultra is Ultra");
+    expect(RenderPlan::renderSize(1475, 100) == 1475 && RenderPlan::renderSize(1475, 50) == 738 &&
+               RenderPlan::renderSize(900, 90) == 810 && RenderPlan::renderSize(1, 50) == 1 &&
+               RenderPlan::renderSize(900, 0) == 900 && RenderPlan::renderSize(900, 150) == 900 &&
+               RenderPlan::renderSize(0, 50) == 1,
+           "Render Scale: the window's side at that share, rounded, at least 1; "
+           "outside 1..99 the window's");
+    G scaled = high;
+    scaled.renderScale = 70;
+    bool kept = true;
+    for (int i = 0; i < G::kPresets; ++i)
+    {
+        scaled.apply(static_cast<Preset>(i));
+        kept = kept && scaled.renderScale == 70 && scaled.match() == static_cast<Preset>(i);
+    }
+    expect(kept, "the presets leave the Render Scale as it is");
+    SavedOptions scaledFile, oddScale;
+    scaledFile.load("graphics:ultra\nrenderScale:60\n");
+    oddScale.load("graphics:high\nrenderScale:55\n");
+    expect(scaledFile.graphics.preset == Preset::Ultra && scaledFile.graphics.renderScale == 60 &&
+               scaledFile.save().find("renderScale:60\n") != std::string::npos &&
+               scaledFile.save().find("graphics:ultra\n") != std::string::npos &&
+               oddScale.graphics.renderScale == 100,
+           "graphics:ultra and renderScale: saved and read back; 55% is not a step");
+    expect(scaledFile.graphics.summary().find("60% render scale") != std::string::npos &&
+               high.summary().find("render scale") == std::string::npos,
+           "F3: the Render Scale when below 100%");
+    const char *const scaleArgs[] = {
+        "RollerCoasters", "--screenshot", "a.png", "--render-scale", "80", "--graphics", "ultra"};
+    const char *const badScaleArgs[] = {"RollerCoasters", "--screenshot", "a.png", "--render-scale",
+                                        "45"};
+    const char *const wordScaleArgs[] = {"RollerCoasters", "--screenshot", "a.png",
+                                         "--render-scale", "half"};
+    AppControl::Options scaleOptions, badScale, wordScale;
+    expect(AppControl::parse(7, scaleArgs, scaleOptions, error) && scaleOptions.renderScale == 80 &&
+               scaleOptions.graphics == static_cast<int>(Preset::Ultra) &&
+               noOptions.renderScale < 0,
+           "--render-scale 80 and --graphics ultra; without it the scale is kept");
+    expect(!AppControl::parse(5, badScaleArgs, badScale, error) &&
+               !AppControl::parse(5, wordScaleArgs, wordScale, error),
+           "--render-scale 45 and half are refused");
 
     std::printf("%s\n", failures == 0 ? "RenderPlanCheck passed" : "RenderPlanCheck FAILED");
     return failures == 0 ? 0 : 1;

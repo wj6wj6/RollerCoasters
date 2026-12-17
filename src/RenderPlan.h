@@ -94,4 +94,10 @@ struct Clouds
     }
 };
 Clouds clouds(int level);
+
+// Render Scale (GraphicsSettings::renderScale): the side of the shader
+// path's 3D picture for a window side `size`, at `percent` of it (rounded,
+// at least 1; a percent outside 1..100 draws the window's size). The tone
+// map stretches it over the window; the interface is drawn at full size.
+int renderSize(int size, int percent);
 } // namespace RenderPlan

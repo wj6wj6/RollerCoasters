@@ -1073,14 +1073,14 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     bool changed = false;  // a detail: Graphics shows Custom
     bool repicked = false; // Graphics: every detail
 
-    // Graphics: Classic, Low, Medium, High (and Custom while the details
+    // Graphics: Classic, Low, Medium, High, Ultra (and Custom while the details
     // are none of them, left by the next click)
     std::vector<std::string> presets;
     for (int i = 0; i < GraphicsSettings::kPresets; ++i)
         presets.push_back(GraphicsSettings::name(static_cast<GraphicsSettings::Preset>(i)));
     int preset = static_cast<int>(g.preset);
     // Custom is listed only while the details are custom: a click steps
-    // off it to a preset (Classic or High), never onto it
+    // off it to a preset (Classic or Ultra), never onto it
     if (g.preset == GraphicsSettings::Preset::Custom)
         presets.push_back(GraphicsSettings::name(GraphicsSettings::Preset::Custom));
     if (gui.cycle(wide(gui, 0), "Graphics", presets, preset))
@@ -1089,12 +1089,12 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         repicked = true;
     }
     explain(wide(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
-                           "Medium adds shadows and bloom; High everything."});
+                           "Medium: shadows, bloom. High: everything. Ultra: finest."});
 
     // Rows 1 to kVideoRows: a list between Graphics and the hints, scrolled
     // by the wheel where the window is too short for all of them (a block
     // game's Video Settings list; Done stays on screen at 240 units high)
-    constexpr int kVideoRows = 7;
+    constexpr int kVideoRows = 8;
     const int listTop = top(gui) + kRowStep;
     const int hintY = (std::min)(listTop + kVideoRows * kRowStep + 2, gui.height() - 51);
     const int visible = (std::max)(1, (hintY - 2 - listTop + kRowStep - kButtonH) / kRowStep);
@@ -1285,7 +1285,33 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     int renderer = vulkan ? 1 : 0;
     if (shown(7))
     {
-        if (gui.cycle(L(7), "Renderer", kRenderers, renderer))
+        // Render Scale (phase 3d), not set by the presets: the 3D picture
+        // drawn smaller and stretched, the interface sharp
+        std::vector<std::string> scales;
+        int scale = GraphicsSettings::kRenderScaleSteps - 1;
+        for (int i = 0; i < GraphicsSettings::kRenderScaleSteps; ++i)
+        {
+            scales.push_back(std::to_string(GraphicsSettings::kRenderScales[i]) + "%");
+            if (GraphicsSettings::kRenderScales[i] == g.renderScale)
+                scale = i;
+        }
+        if (shaderCycle(L(7), "Render Scale", scales, scale))
+        {
+            g.renderScale = GraphicsSettings::kRenderScales[scale];
+            tw.graphicsChanged();
+        }
+        explain(L(7), shader ? std::vector<std::string>{"The world drawn smaller and stretched:",
+                                                        "faster, softer. Graphics leaves it."}
+                             : needsShader);
+        // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
+        bool fullscreen = tw.fullscreen();
+        if (gui.toggle(R(7), "Fullscreen", fullscreen))
+            tw.setFullscreen(fullscreen);
+        explain(R(7), {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
+    }
+    if (shown(8))
+    {
+        if (gui.cycle(L(8), "Renderer", kRenderers, renderer))
         {
             tw.setRenderer(renderer == 1 ? AppControl::Renderer::Vulkan
                                          : AppControl::Renderer::OpenGL);
@@ -1298,13 +1324,8 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                             w.close();
                         });
         }
-        explain(L(7), {"Vulkan (the default) or OpenGL: both draw",
+        explain(L(8), {"Vulkan (the default) or OpenGL: both draw",
                        "the same picture. Changed at the next start."});
-        // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
-        bool fullscreen = tw.fullscreen();
-        if (gui.toggle(R(7), "Fullscreen", fullscreen))
-            tw.setFullscreen(fullscreen);
-        explain(R(7), {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
     }
 
     if (changed)

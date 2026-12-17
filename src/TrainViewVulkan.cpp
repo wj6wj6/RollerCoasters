@@ -147,6 +147,7 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.ssaoPlan = RenderPlan::ssao(s.graphics.ssao);
         frame.particles = RenderPlan::particles(s.graphics.particles);
         frame.clouds = RenderPlan::clouds(s.graphics.clouds);
+        frame.renderScale = s.graphics.renderScale;
         const RenderPlan::Shadows shadows = RenderPlan::shadows(s.graphics.shadows);
         frame.shadowFineSize = shadows.fineSize;
         frame.shadowFarSize = shadows.farSize;

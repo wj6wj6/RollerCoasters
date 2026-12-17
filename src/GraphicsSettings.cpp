@@ -38,6 +38,9 @@ const PresetDetails kPresetDetails[GraphicsSettings::kPresets] = {
     // High
     {true, G::ShadowsHigh, true, true, G::LevelHigh, 2, G::LevelHigh, true, G::ParticlesAll,
      G::CloudsFancy},
+    // Ultra: High with every level at its finest
+    {true, G::ShadowsUltra, true, true, G::LevelUltra, 2, G::LevelUltra, true, G::ParticlesAll,
+     G::CloudsFancy},
 };
 const char *const kShadowNames[G::kLevels] = {"Off", "Low", "Medium", "High", "Ultra"};
 const char *const kShadowLowerNames[G::kLevels] = {"off", "low", "medium", "high", "ultra"};
@@ -52,8 +55,8 @@ const char *const kParticleLowerNames[G::kParticleLevels] = {"minimal", "decreas
 const char *const kCloudNames[G::kCloudLevels] = {"Off", "Fast", "Fancy"};
 const char *const kCloudLowerNames[G::kCloudLevels] = {"off", "fast", "fancy"};
 
-const char *const kNames[] = {"Classic", "Low", "Medium", "High", "Custom"};
-const char *const kLowerNames[] = {"classic", "low", "medium", "high", "custom"};
+const char *const kNames[] = {"Classic", "Low", "Medium", "High", "Ultra", "Custom"};
+const char *const kLowerNames[] = {"classic", "low", "medium", "high", "ultra", "custom"};
 
 const char kGraphics[] = "graphics";
 const char kLighting[] = "lighting";
@@ -68,6 +71,7 @@ const char kWaterReflections[] = "waterReflections";
 const char kUnderwater[] = "underwater";
 const char kParticles[] = "particles";
 const char kClouds[] = "clouds";
+const char kRenderScale[] = "renderScale";
 const char *const kReflectionNames[] = {"off", "sky", "screen"};
 
 std::string onOff(bool on)
@@ -218,7 +222,9 @@ std::vector<std::string> GraphicsSettings::lines() const
             std::string(kClouds) + ":" +
                 kCloudLowerNames[clouds >= 0 && clouds < kCloudLevels ? clouds : CloudsFancy],
             std::string(kHeadlight) + ":" + onOff(headlight),
-            std::string(kMaterials) + ":" + onOff(materials)};
+            std::string(kMaterials) + ":" + onOff(materials),
+            std::string(kRenderScale) + ":" +
+                std::to_string(renderScaleKnown(renderScale) ? renderScale : 100)};
 }
 
 const char *GraphicsSettings::presetLine()
@@ -233,9 +239,9 @@ const char *GraphicsSettings::godRaysLine()
 
 bool GraphicsSettings::isLine(const std::string &name)
 {
-    for (const char *line :
-         {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao, kBlockReflections,
-          kWaterReflections, kUnderwater, kParticles, kClouds, kHeadlight, kMaterials})
+    for (const char *line : {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao,
+                             kBlockReflections, kWaterReflections, kUnderwater, kParticles, kClouds,
+                             kHeadlight, kMaterials, kRenderScale})
         if (name == line)
             return true;
     return false;
@@ -287,6 +293,15 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
     if (name == kClouds)
     {
         cloudsFromName(value, clouds);
+        return true;
+    }
+    if (name == kRenderScale)
+    {
+        // a percent of kRenderScales; anything else leaves it
+        if (!value.empty() && value.size() <= 3 &&
+            value.find_first_not_of("0123456789") == std::string::npos &&
+            renderScaleKnown(std::stoi(value)))
+            renderScale = std::stoi(value);
         return true;
     }
     if (name == kWaterReflections)
@@ -348,6 +363,8 @@ std::string GraphicsSettings::summary() const
         add(particles == ParticlesMinimal, "minimal particles");
         add(clouds == CloudsFast, "fast clouds");
         add(clouds == CloudsOff, "no clouds");
+        add(renderScaleKnown(renderScale) && renderScale < 100,
+            std::to_string(renderScale) + "% render scale");
     }
     return text + " (" + with + ")";
 }
@@ -358,5 +375,13 @@ bool GraphicsSettings::operator==(const GraphicsSettings &o) const
            bloom == o.bloom && godRays == o.godRays && ssao == o.ssao &&
            blockReflections == o.blockReflections && waterReflections == o.waterReflections &&
            underwaterFancy == o.underwaterFancy && particles == o.particles && clouds == o.clouds &&
-           headlight == o.headlight && materials == o.materials;
+           headlight == o.headlight && materials == o.materials && renderScale == o.renderScale;
+}
+
+bool GraphicsSettings::renderScaleKnown(int percent)
+{
+    for (int step : kRenderScales)
+        if (percent == step)
+            return true;
+    return false;
 }

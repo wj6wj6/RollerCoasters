@@ -72,6 +72,16 @@ int particleCount(int count, const Particles &plan)
     return some > 0 ? some : 1;
 }
 
+int renderSize(int size, int percent)
+{
+    if (size <= 0)
+        return 1;
+    if (percent <= 0 || percent >= 100)
+        return size;
+    const int scaled = (size * percent + 50) / 100;
+    return scaled > 0 ? scaled : 1;
+}
+
 Clouds clouds(int level)
 {
     if (level < 0 || level >= GraphicsSettings::kCloudLevels)
