@@ -2254,7 +2254,7 @@ void tourSpray(Life &life, float t)
         ridePoint(TourShow::position(launch + 0.05f), 3, front);
         const float yaw = atan2f(front[2] - p[2], front[0] - p[0]);
         const float along = 9 + age * (98 + 10 * cosf(a));
-        const float across = (i % 2 ? 1.0f : -1.0f) * (2.6f + age * (12 + 7 * sinf(a)));
+        const float across = ((i % 2) != 0 ? 1.0f : -1.0f) * (2.6f + age * (12 + 7 * sinf(a)));
         float x = p[0] + along * cosf(yaw) - across * sinf(yaw);
         float z = p[2] + along * sinf(yaw) + across * cosf(yaw);
         float y = p[1] + age * (14 + 8 * cosf(2 * a) - 18 * age);
