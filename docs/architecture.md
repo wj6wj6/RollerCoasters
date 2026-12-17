@@ -55,7 +55,7 @@ flowchart LR
     Window -->|世界顯示後累計秒數| Show[TourShow / 單調三次曲線、日照與視角]
     Show -->|trainU| Track
     Show -->|timeOfDay| Settings
-    Show -->|FOV、焰翼魟與巨鯨等抬頭時機| View
+    Show -->|FOV、赤焰火龍與巨鯨等抬頭時機| View
     Window -->|showClock| Ocean
     Window -->|Frame.show| VkScene
     VkScene -->|演出時間| VkLife
@@ -202,7 +202,7 @@ flowchart LR
 
 | 路徑 | 職責 |
 |---|---|
-| `src/TourShow.h` | Grand Tour 的 120 秒時間表。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、焰翼魟與石拱碎片、水花、巨鯨、碎裂晶礦、隧道燈和煙火，共用深度與倒影。 |
+| `src/TourShow.h` | Grand Tour 的 120 秒時間表。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、赤焰火龍、龍息與石拱碎片、水花、巨鯨、碎裂晶礦、隧道燈和煙火，共用深度與倒影。 |
 | `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入（RGB，或測試用合成材質包的 RGBA）；不需要視窗，由 `AppControlCheck` 測試。 |
 | `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
