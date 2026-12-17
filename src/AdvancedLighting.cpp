@@ -374,6 +374,12 @@ void main()
     shadow *= mix(cloudSh, 1.0, submerge * 0.5);
 
     vec3 sun = uLightColor * shadow;
+    // Lava (and a crystal, which shines as brightly by itself) is lit from
+    // within: the sun adds little to it, so a side turned from the sun is
+    // as bright as one facing it (at dusk the sides of the lava's steps
+    // stood out as dark bands).
+    float selfLit = smoothstep(0.9, 1.0, vExtra.x);
+    sun *= 1.0 - 0.75 * selfLit;
     vec3 skyAmbient = uSkyAmbient * vExtra.w;
     vec3 groundAmbient = uGroundAmbient * vExtra.w;
     vec3 waterFill = vec3(0.0);
@@ -605,7 +611,7 @@ void main()
     // lit still looks lit in the sun, only less so.
     float dark = 1.0 - uDaylight * vExtra.w;
     float spill = mix(0.1, 1.0, dark);
-    float own = mix(0.45, 1.0, dark);
+    float own = mix(mix(0.45, 1.0, dark), mix(0.75, 1.0, dark), selfLit);
     float warm = max(-vExtra.y, 0.0);
     float flicker = 0.96 + 0.04 * sin(uTime * 4.7 + vWorldPos.x * 0.7) *
                                   cos(uTime * 3.1 + vWorldPos.z * 0.9);

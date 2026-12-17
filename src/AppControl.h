@@ -121,6 +121,9 @@ struct Options
     // (GraphicsSettings::Particles, ::Clouds), negative keeps them
     int particles = -1;
     int clouds = -1;
+    // --render-scale: Video Settings > Render Scale, a percent of
+    // GraphicsSettings::kRenderScales (50 to 100); negative keeps it
+    int renderScale = -1;
     Switch adaptive = Switch::Keep; // Track > Adaptive
     Switch samples = Switch::Keep;  // Track > Samples
     Menu menu = Menu::None;         // --menu: a game menu screen left open

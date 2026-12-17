@@ -52,8 +52,12 @@ void checkMesh(const char *name, const BlockMesh::Mesh &mesh, const std::vector<
                                      static_cast<float>(v[0].normal[1]),
                                      static_cast<float>(v[0].normal[2])};
             ++count.faces;
-            // both of the triangles OpenGL makes of the quad
-            if (!(turn(v[0], v[1], v[2], normal) > 0.0f && turn(v[0], v[2], v[3], normal) > 0.0f))
+            // both of the triangles OpenGL makes of the quad; a face cut to
+            // a triangle (the lava's, LandWorld.cpp addSidePart()) has a
+            // corner twice, and one of no area, which shows from neither side
+            const float first = turn(v[0], v[1], v[2], normal);
+            const float second = turn(v[0], v[2], v[3], normal);
+            if (!(first >= 0.0f && second >= 0.0f && first + second > 0.0f))
             {
                 if (count.backwards < 5)
                     std::printf("  %s, texture %u: a face at (%.2f, %.2f, %.2f) wound backwards\n",

@@ -214,11 +214,12 @@ const char *usage()
            "                      [--ssao off|low|medium|high|ultra]\n"
            "                      [--particles minimal|decreased|all]\n"
            "                      [--clouds off|fast|fancy]\n"
+           "                      [--render-scale 50|60|70|80|90|100]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
-           "                      [--graphics classic|low|medium|high]\n"
+           "                      [--graphics classic|low|medium|high|ultra]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
            "                      [--time <0-24>] [--u <train position>]\n"
@@ -268,20 +269,21 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                 return false;
             continue;
         }
-        static const char *const kValueOptions[] = {"--screenshot", "--benchmark",
-                                                    "--track",      "--pack",
-                                                    "--camera",     "--scenery",
-                                                    "--light",      "--water",
-                                                    "--rain",       "--shadows",
-                                                    "--adaptive",   "--samples",
-                                                    "--time",       "--u",
-                                                    "--frames",     "--size",
-                                                    "--menu",       "--waves",
-                                                    "--renderer",   "--materials",
-                                                    "--graphics",   "--water-reflections",
-                                                    "--underwater", "--ssao",
-                                                    "--particles",  "--clouds",
-                                                    "--reflect",    "--fly"};
+        static const char *const kValueOptions[] = {"--screenshot",  "--benchmark",
+                                                    "--track",       "--pack",
+                                                    "--camera",      "--scenery",
+                                                    "--light",       "--water",
+                                                    "--rain",        "--shadows",
+                                                    "--adaptive",    "--samples",
+                                                    "--time",        "--u",
+                                                    "--frames",      "--size",
+                                                    "--menu",        "--waves",
+                                                    "--renderer",    "--materials",
+                                                    "--graphics",    "--water-reflections",
+                                                    "--underwater",  "--ssao",
+                                                    "--particles",   "--clouds",
+                                                    "--reflect",     "--fly",
+                                                    "--render-scale"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -338,6 +340,15 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = GraphicsSettings::particlesFromName(value, options.particles);
         else if (arg == "--clouds")
             ok = GraphicsSettings::cloudsFromName(value, options.clouds);
+        else if (arg == "--render-scale")
+        {
+            const std::string percent = value;
+            ok = !percent.empty() && percent.size() <= 3 &&
+                 percent.find_first_not_of("0123456789") == std::string::npos &&
+                 GraphicsSettings::renderScaleKnown(std::stoi(percent));
+            if (ok)
+                options.renderScale = std::stoi(percent);
+        }
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")

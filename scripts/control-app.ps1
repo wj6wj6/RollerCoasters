@@ -60,6 +60,8 @@ $Scenarios = @(
     @{ Name = 'light-ssao-ultra'; Args = @('--ssao', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-clouds-off'; Args = @('--clouds', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-clouds-fast'; Args = @('--clouds', 'fast', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-ultra'; Args = @('--graphics', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'light-render-scale-50'; Args = @('--render-scale', '50', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }
