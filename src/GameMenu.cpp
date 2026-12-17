@@ -745,7 +745,6 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
     if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Cinematic Ride (2 min)", onGrandTour(tw),
                    ui::kYellow))
     {
-        show(tw, Screen::None);
         tw.beginShow();
         return;
     }
@@ -889,7 +888,6 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::Controls);
     if (gui.button({cx - 102, y + 96, 98, kButtonH}, "Cinematic", onGrandTour(tw)))
     {
-        show(tw, Screen::None);
         tw.beginShow();
         return;
     }

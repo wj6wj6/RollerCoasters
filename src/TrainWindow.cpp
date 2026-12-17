@@ -461,6 +461,8 @@ void TrainWindow::seekShow(double seconds)
 
 void TrainWindow::beginShow(float at)
 {
+    // Enter the world on a direct --tour-at launch too, so Esc keeps it loaded.
+    menu.show(*this, GameMenu::Screen::None);
     m_beforeShow = settings;
     settings.run = !automated;
     settings.edit = false;
