@@ -131,7 +131,8 @@ const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // ADR 0032 phase 3b: shots drawn again at another Water Reflections level
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
-// and in the rain
+// and in the rain; phase 3d: at Render Scale 50% (the scene's pictures half
+// the window's size each way, stretched over it)
 struct DetailShot
 {
     const char *name;
@@ -141,8 +142,9 @@ struct DetailShot
     int ssao = GraphicsSettings::LevelHigh;
     int particles = GraphicsSettings::ParticlesAll;
     int clouds = GraphicsSettings::CloudsFancy;
+    int renderScale = 100;
 };
-const int kDetails = 11;
+const int kDetails = 12;
 const DetailShot kDetailList[kDetails] = {
     {"Water Reflections Off", 0, GraphicsSettings::LevelOff, true},
     {"Water Reflections Low", 0, GraphicsSettings::LevelLow, true},
@@ -158,7 +160,9 @@ const DetailShot kDetailList[kDetails] = {
     {"Particles Minimal", 5, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
      GraphicsSettings::ParticlesMinimal},
     {"Particles Minimal (rain)", 6, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
-     GraphicsSettings::ParticlesMinimal}};
+     GraphicsSettings::ParticlesMinimal},
+    {"Render Scale 50%", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
+     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy, 50}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -683,7 +687,11 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glEnable(GL_DEPTH_TEST);
                 LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
                 frame.orthographic = cam.orthographic;
-                renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
+                // (Render Scale: TrainView::drawAdvanced's sizes)
+                const int scale = kDetailList[d].renderScale;
+                renderAdvancedFrame(lighting, effects, frame, toggles,
+                                    RenderPlan::renderSize(kWidth, scale),
+                                    RenderPlan::renderSize(kHeight, scale), scene);
             }
             details[d] = readBack();
         }
@@ -771,6 +779,7 @@ struct VulkanRun
     int detailRain[kDetails] = {};
     int detailAoPasses[kDetails] = {};
     int detailCloudMaps[kDetails] = {};
+    int detailSceneSize[kDetails][2] = {}; // (phase 3d: the scene's picture)
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -1019,6 +1028,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 sea.setEffectDetail(RenderPlan::ssao(kDetailList[d].ssao),
                                     RenderPlan::particles(kDetailList[d].particles), clouds);
                 sun.setCloudShadows(clouds.drawn);
+                sea.setRenderScale(kDetailList[d].renderScale);
                 terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
                 seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
                 ride.set(cam.viewProjection, BlockMesh::basicLights(false));
@@ -1050,6 +1060,8 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.detailRain[d] = sea.rainStreaksDrawn();
                 run.detailAoPasses[d] = sea.aoPasses();
                 run.detailCloudMaps[d] = sun.cloudMapsDrawn() - cloudMaps;
+                run.detailSceneSize[d][0] = static_cast<int>(sea.sceneExtent().width);
+                run.detailSceneSize[d][1] = static_cast<int>(sea.sceneExtent().height);
                 return drew;
             };
             for (int d = 0; d < kDetails && ok; ++d)
@@ -1057,6 +1069,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             sea.setWaterDetail(RenderPlan::WaterReflections(), RenderPlan::Underwater());
             sea.setEffectDetail(RenderPlan::Ssao(), RenderPlan::Particles(), RenderPlan::Clouds());
             sun.setCloudShadows(true);
+            sea.setRenderScale(100);
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
             // bloom passes but the god rays, which have their own switch;
             // then God Rays off as well (the validation layer watches it)
@@ -2114,7 +2127,8 @@ int main(int argc, char **argv)
             const RenderPlan::WaterReflections plan =
                 RenderPlan::waterReflections(detail.reflections);
             const bool under = kShotList[detail.shot].camera == 2;
-            const int wanted = SeaPlan::reflectionSize(kWidth, plan.divisor);
+            const int wanted = SeaPlan::reflectionSize(
+                RenderPlan::renderSize(kWidth, detail.renderScale), plan.divisor);
             std::printf("%s: the mirrored picture %d wide, %s; %d passes under the water\n",
                         detail.name, run.detailMirrorWidth[d],
                         run.detailMirrorDrawn[d] ? "drawn" : "not drawn",
@@ -2122,6 +2136,17 @@ int main(int argc, char **argv)
             expect(run.detailMirrorWidth[d] == wanted &&
                        run.detailMirrorDrawn[d] == (plan.mirror && !under),
                    (std::string(detail.name) + ": the mirrored picture as its level says").c_str());
+            if (detail.renderScale != 100)
+            {
+                const int sceneWanted[2] = {RenderPlan::renderSize(kWidth, detail.renderScale),
+                                            RenderPlan::renderSize(kHeight, detail.renderScale)};
+                std::printf("%s: the scene's picture %d x %d (%d x %d wanted)\n", detail.name,
+                            run.detailSceneSize[d][0], run.detailSceneSize[d][1], sceneWanted[0],
+                            sceneWanted[1]);
+                expect(run.detailSceneSize[d][0] == sceneWanted[0] &&
+                           run.detailSceneSize[d][1] == sceneWanted[1],
+                       (std::string(detail.name) + ": the scene drawn at its share").c_str());
+            }
             if (detail.ssao != GraphicsSettings::LevelHigh)
             {
                 std::printf("%s: %d SSAO passes\n", detail.name, run.detailAoPasses[d]);

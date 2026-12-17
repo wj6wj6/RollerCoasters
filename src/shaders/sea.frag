@@ -864,8 +864,41 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     return col;
 }
 
-// Aerial perspective: distance fog matched to horizonSky() plus gentle
-// low-altitude shore/valley mist and warm forward sun in-scattering.
+
+// The haze's colour looking along dir: what the fog over the water and the
+// land fades into, and what the sky pass draws below the horizon (the sea
+// out past its end). Looking level it is horizonSky(); the golden band
+// fades out looking down and the glow round the sun is the one along dir,
+// as the Mie in-scattering is (horizonSky()'s, which keeps only dir's
+// bearing, made a bright wedge from the point under the camera towards
+// the sun when looking down from high up).
+vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, float rain)
+{
+    vec3 v = normalize(dir);
+    float across = dot(v.xz, v.xz); // the level part, squared
+    // (horizonWarm() takes only the bearing, safely: no level vector here,
+    // which came out zero, and NaN, for one direction just off straight down)
+    vec3 col = mix(horizon, horizonWarm(v, sunDir), dusk * dusk * 0.9 * across * across) +
+               sunGlow(v, sunDir, sunColor, dusk);
+    // Forward Mie sun in-scattering through atmospheric haze (golden backlit
+    // silhouettes when looking towards a low sun).
+    float cs = max(dot(v, sunDir), 0.0);
+    return col + sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
+                     (1.0 - 0.65 * rain);
+}
+
+// How far the haze reaches up: its density falls by e every this many
+// units above the water.
+const float kHazeHeight = 300.0;
+// From here out to kHazeEnd everything fades all the way into the haze,
+// short of every camera's far plane (3000) and the sea's edge (SeaPlan's
+// kHorizon), so neither shows as a line from high up.
+const float kHazeFade = 2300.0;
+const float kHazeEnd = 2900.0;
+
+// Aerial perspective: distance fog thinning with height, matched to the
+// sky at the horizon (hazeColour()), plus gentle low-altitude shore/valley
+// mist.
 vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float density,
                vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, float rain)
 {
@@ -875,9 +908,18 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     float d = length(toFrag);
     vec3 viewDir = toFrag / max(d, 1e-4);
 
-    // Base horizon fog (matches horizonSky seamlessly at the horizon).
-    float f = d * density;
-    float farVis = exp(-f * f);
+    // Base horizon fog. The haze thins with height: the way through it
+    // counts as long as its density at the water times the mean of
+    // exp(-height / kHazeHeight) between the two ends, so near the water
+    // nothing changes and from high up the sea below stays clear. (Without
+    // water the level is -1e9 (SunLight.h): the heights then count from
+    // y = 0, about where the sea would be, or the haze was all gone.)
+    float base = waterLevel < -1e6 ? 0.0 : waterLevel;
+    float a0 = max(camPos.y - base, 0.0) / kHazeHeight;
+    float a1 = max(worldPos.y - base, 0.0) / kHazeHeight;
+    float thin = abs(a1 - a0) > 1e-3 ? (exp(-a0) - exp(-a1)) / (a1 - a0) : exp(-0.5 * (a0 + a1));
+    float f = d * density * thin;
+    float farVis = exp(-f * f) * (1.0 - smoothstep(kHazeFade, kHazeEnd, d));
 
     // Gentle low-altitude atmospheric mist (stronger near sea level / valleys
     // and in rain; subtle at noon so ridges separate cleanly). (Only a little
@@ -890,16 +932,7 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     mist *= 1.0 - smoothstep(0.0, 0.35, viewDir.y) * 0.45;
 
     float fogAmount = clamp(1.0 - farVis * (1.0 - mist * 0.42), 0.0, 1.0);
-    vec3 fogCol = horizonSky(toFrag, horizon, sunDir, sunColor, dusk);
-
-    // Forward Mie sun in-scattering through atmospheric haze (golden backlit
-    // silhouettes when looking towards a low sun).
-    float cs = max(dot(viewDir, sunDir), 0.0);
-    vec3 mie = sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
-               (1.0 - 0.65 * rain);
-    fogCol += mie;
-
-    return mix(color, fogCol, fogAmount);
+    return mix(color, hazeColour(viewDir, horizon, sunDir, sunColor, dusk, rain), fogAmount);
 }
 
 
@@ -1253,8 +1286,10 @@ void glMain()
             g += rainSlope(vBase, uTime) * uRain * fine;
         N = normalize(vec3(N.x - g.x, N.y, N.z - g.y));
     }
-    // Calm the waves far away so they do not shimmer.
-    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(dist / 500.0, 0.0, 0.85)));
+    // Calm the waves far away so they do not shimmer (their slopes go into
+    // the sea's roughness instead: farCalm).
+    float farCalm = clamp(dist / 500.0, 0.0, 0.85);
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), farCalm));
     // (still water a few blocks off smooths out much sooner, so far away it
     // mirrors the bank in one piece, not torn into pale strips of sky)
     if (uIsland != 0)
@@ -1614,6 +1649,12 @@ void glMain()
     // as in the user's glitter reference, that breaks into flashes nearer
     // in. (On each wave's own slope it was a broken strip of bars.)
     float farSea = (1.0 - smoothstep(0.0, 0.15, V.y)) * isDay * (uIsland == 0 ? 1.0 : 0.0);
+    // The waves calmed far away still tilt the sea within each pixel: what
+    // their slopes lost goes into the roughness, so seen from high up the far
+    // sea is no flat mirror with the sun a speck in it but has a wide glint.
+    // (not for the column toward the horizon, which keeps its own width)
+    if (uIsland == 0)
+        rough = sqrt(rough * rough + 0.26 * farCalm * farCalm * (1.0 - farSea));
     float nhG = max(dot(normalize(mix(N, vec3(0.0, 1.0, 0.0), farSea)), H), 0.0);
     float spec = (waterGgx(nhG, rough) * mix(0.045, 0.11, isDay) +
                   pow(nhG, mix(68.0, 38.0, low)) * mix(0.12, 0.2, isDay)) * nl;

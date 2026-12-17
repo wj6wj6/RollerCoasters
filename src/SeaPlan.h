@@ -22,7 +22,9 @@
 namespace SeaPlan
 {
 // The fine part of the surface, round the camera: this many cells of this
-// size; beyond it four flat quads (the skirts) out to kHorizon.
+// size; beyond it four flat quads (the skirts) out to kHorizon, past the
+// distance at which the haze has hidden everything (SkyHorizon.h's
+// kHazeEnd), so its square edge never shows.
 const int kGridCells = 160;
 const float kGridCell = 3.0f;
 const float kHorizon = 3500.0f;

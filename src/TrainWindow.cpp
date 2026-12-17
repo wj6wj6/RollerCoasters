@@ -755,6 +755,8 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         settings.graphics.particles = options.particles;
     if (options.clouds >= 0)
         settings.graphics.clouds = options.clouds;
+    if (options.renderScale > 0)
+        settings.graphics.renderScale = options.renderScale;
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
     if (options.waves >= 0)
@@ -811,6 +813,9 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     }
     if (cameraSet)
         setCamera(settings.camera);
+    if (options.flyPose)
+        trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
+                                  options.fly[4]);
     damageMe();
     return true;
 }

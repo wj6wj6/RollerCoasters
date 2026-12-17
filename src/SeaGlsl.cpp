@@ -102,16 +102,20 @@ void main()
     vec4 farP = uInvViewProj * vec4(ndc, 1.0, 1.0);
     vec3 ray = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
     float y = ray.y;
+    // Below the horizon: the haze the sea fades into before it ends
+    // (aerialFog()), so seen from high up there is no edge where it stops.
+    if (y < 0.0) {
+        gl_FragColor = vec4(hazeColour(ray, uHorizon, uSunDir, uSunColor, uDusk, uOvercast), 1.0);
+        return;
+    }
 
     vec3 col = skyGradient(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5), uDusk);
-    if (y < 0.0)
-        col = uHorizon * mix(1.0, 0.5, clamp(-y * 3.0, 0.0, 1.0));
 
     // The golden hour: the band of sky along the horizon glows orange on
     // the sun's side and rose to violet on the other (SkyHorizon.h: the fog
     // over the sea and the land takes the same colour at the horizon), and
     // fades upwards over a wide band.
-    float band = exp(-max(y, 0.0) * 3.0) * (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
+    float band = exp(-max(y, 0.0) * 3.0);
     // (both with the dusk squared, as the horizon's colour is (SunLight's
     // skyColor()): the orange and violet laid half over the blue sky greyed
     // it, and an hour before sunset the whole sky looked milky)
@@ -762,8 +766,10 @@ void main()
             g += rainSlope(vBase, uTime) * uRain * fine;
         N = normalize(vec3(N.x - g.x, N.y, N.z - g.y));
     }
-    // Calm the waves far away so they do not shimmer.
-    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(dist / 500.0, 0.0, 0.85)));
+    // Calm the waves far away so they do not shimmer (their slopes go into
+    // the sea's roughness instead: farCalm).
+    float farCalm = clamp(dist / 500.0, 0.0, 0.85);
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), farCalm));
     // (still water a few blocks off smooths out much sooner, so far away it
     // mirrors the bank in one piece, not torn into pale strips of sky)
     if (uIsland != 0)
@@ -1128,6 +1134,12 @@ const char *const kWaterFragmentTail = R"GLSL(
     // as in the user's glitter reference, that breaks into flashes nearer
     // in. (On each wave's own slope it was a broken strip of bars.)
     float farSea = (1.0 - smoothstep(0.0, 0.15, V.y)) * isDay * (uIsland == 0 ? 1.0 : 0.0);
+    // The waves calmed far away still tilt the sea within each pixel: what
+    // their slopes lost goes into the roughness, so seen from high up the far
+    // sea is no flat mirror with the sun a speck in it but has a wide glint.
+    // (not for the column toward the horizon, which keeps its own width)
+    if (uIsland == 0)
+        rough = sqrt(rough * rough + 0.26 * farCalm * farCalm * (1.0 - farSea));
     float nhG = max(dot(normalize(mix(N, vec3(0.0, 1.0, 0.0), farSea)), H), 0.0);
     float spec = (waterGgx(nhG, rough) * mix(0.045, 0.11, isDay) +
                   pow(nhG, mix(68.0, 38.0, low)) * mix(0.12, 0.2, isDay)) * nl;
