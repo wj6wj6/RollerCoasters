@@ -57,5 +57,16 @@ int main()
         if (sparks != (t == 41.6f ? 64 : 0) || (boxes.size() > baseline) != (t >= 35 && t <= 45))
             return 1;
     }
+    // The dragon exhales before the rider passes underneath, including on replay.
+    for (float t : {40.4f, 41.2f, 41.7f, 41.2f, -1.0f})
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        bool flame = false;
+        for (const auto &box : boxes)
+            if (box.glow > 1.8f && box.colour[0] == 255 && box.colour[2] == 12)
+                flame = true;
+        if (flame != (t == 41.2f))
+            return 1;
+    }
     return 0;
 }
