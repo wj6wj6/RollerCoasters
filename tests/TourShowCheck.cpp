@@ -104,5 +104,68 @@ int main()
             return 1;
         }
     }
+    OceanWorld world;
+    const auto &pictures = world.lifePictures();
+    const int atlas = static_cast<int>(pictures.size()) - 1;
+    if (atlas < 0 || pictures.back().rgba.size() != 64 * 128 * 4)
+        return 1;
+    for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
+    {
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        int mapped = 0, jaws = 0;
+        bool whale = false, geode = false;
+        for (const auto &box : boxes)
+        {
+            if (box.picture != atlas)
+                continue;
+            ++mapped;
+            if (box.netV[0] == 0.5f && box.lo[0] == -6 && box.hi[2] == 11)
+                whale = true;
+            if (box.netV[0] == 0.25f && box.glow > 0 && box.glow < 1)
+                geode = true;
+            if (box.netV[0] == 0.75f)
+                ++jaws;
+            for (int c = 0; c < 24; ++c)
+            {
+                float xyz[3], uv[2];
+                OceanWorld::boxCorner(box, c, xyz, uv);
+                if (!(uv[0] >= 0 && uv[0] <= 1 && uv[1] >= box.netV[0] &&
+                      uv[1] < box.netV[0] + 0.25f))
+                    return 1;
+            }
+        }
+        if (whale != (t == 81.2f) || geode != (t == 95.7f))
+            return 1;
+        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 1 : 0))
+            return 1;
+    }
+    auto packed = pictures;
+    packed[0].width = packed[0].height = 32;
+    packed[0].rgba.assign(32 * 32 * 4, 255);
+    OceanWorld::seaLife(0, boxes, &packed, 81.2f);
+    bool cod = false;
+    for (const auto &box : boxes)
+        if (box.picture == 0)
+            cod = true;
+    if (!cod)
+        return 1;
+
+    // The first launch, its flash, then the sixth-indexed star's 80 crossed sparks.
+    for (float t : {105.3f, 105.75f, 113.5f})
+    {
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        int hits = 0;
+        for (const auto &box : boxes)
+        {
+            if (box.glow <= 0 || box.colour[0] != 255)
+                continue;
+            if ((t == 105.3f && box.colour[1] == 215 && box.colour[2] == 135) ||
+                (t == 105.75f && box.colour[1] == 246 && box.colour[2] == 209) ||
+                (t == 113.5f && box.colour[1] == 52 && box.colour[2] == 139))
+                ++hits;
+        }
+        if (hits != (t == 105.3f ? 14 : (t == 105.75f ? 1 : 160)))
+            return 1;
+    }
     return 0;
 }

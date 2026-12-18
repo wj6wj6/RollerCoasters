@@ -92,7 +92,12 @@ class VulkanSeaLife : public VulkanSea::Drawer
     // none with the built-in look
     int picturesWorn() const
     {
-        return static_cast<int>(m_pictureImages.size());
+        // The final descriptor holds the built-in tour atlas, not a pack skin.
+        int worn = 0;
+        for (size_t i = 0; i + OceanWorld::builtInLifePictures < m_pictures.size(); ++i)
+            if (m_pictures[i].width > 0)
+                ++worn;
+        return worn;
     }
     const std::string &error() const
     {

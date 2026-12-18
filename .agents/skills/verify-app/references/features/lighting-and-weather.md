@@ -77,4 +77,4 @@
 
 ## Cinematic Ride
 
-比較 `show-crater`、`show-reef` 和 `show-finale`。白天海底保持明亮，穿過水晶隧道後才進入暮色，煙火可在海灣中反射。Esc 應恢復先前的時間和天氣。完整操作見 [啟動與選單](startup-and-panel.md)。
+比較 `show-crater`、`show-reef` 和 `show-finale`。白天海底保持明亮，穿過水晶隧道後才進入暮色，火箭升空後有短暫爆閃、拖尾和閃爍，113.5 秒看五角星，118 秒多發煙火可在海灣中反射。Esc 應恢復先前的時間和天氣。完整操作見 [啟動與選單](startup-and-panel.md)。
