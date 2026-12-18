@@ -6682,8 +6682,8 @@ void LandWorld::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
 Mobs::Picture LandWorld::skinPicture(int skin) const
 {
     Mobs::Picture picture;
-    if (!m_pack || !m_pack->entityPicture(Mobs::packNames(skin), Mobs::fits, picture.width,
-                                          picture.height, picture.rgba))
+    if (!m_pack || !m_pack->entityPicture(Mobs::packNames(skin), Mobs::validator(skin),
+                                          picture.width, picture.height, picture.rgba))
         picture = Mobs::builtin(skin);
     return picture;
 }
@@ -6852,6 +6852,12 @@ struct LandWorld::Moving
         std::vector<float> ground;
     };
     std::vector<Grazer> animals;
+    struct Forager
+    {
+        float x, y, z, phase;
+        int kind;
+    };
+    std::vector<Forager> foragers;
 };
 
 namespace
@@ -6897,6 +6903,41 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
                                        : NAN);
             }
         out->animals.push_back(std::move(m));
+    }
+    // Choose solid footing once, including when the world came from the disk cache.
+    // Short steps keep these animals on the same block and off the rail bed.
+    auto forage = [&](int kind, float x, float z) {
+        int bx = blockOf(x), bz = blockOf(z);
+        for (int radius = 0; radius <= 3; ++radius)
+            for (int i = bx - radius; i <= bx + radius; ++i)
+                for (int j = bz - radius; j <= bz + radius; ++j)
+                {
+                    if (!Grid::insideColumn(i, j))
+                        continue;
+                    const int top = g.top(i, j);
+                    const int floor = g.get(i, top, j);
+                    if (floor != GRASS && floor != SNOW && floor != SNOWY_DIRT)
+                        continue;
+                    bool taken = false;
+                    for (const auto &a : out->foragers)
+                        if (fabsf(a.x - centerOf(i)) < 4 && fabsf(a.z - centerOf(j)) < 4)
+                            taken = true;
+                    if (taken)
+                        continue;
+                    out->foragers.push_back(
+                        {centerOf(i), static_cast<float>(top + 1) * kBlock, centerOf(j),
+                         static_cast<float>(out->foragers.size()) * 2.4f, kind});
+                    return;
+                }
+    };
+    for (int i = 0; i < 5; ++i)
+    {
+        const float offset = static_cast<float>(i) * 5;
+        forage(Mobs::CHICKEN, -73 + offset * 0.6f, -208 + offset);
+        forage(i % 2 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
+        forage(Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
+        forage(Mobs::CHICKEN, 345 + offset, i % 2 ? -451 : -455);
+        forage(i % 2 ? Mobs::COW : Mobs::SHEEP, 90 + offset, 237);
     }
     m_moving = out;
     return m_moving;
@@ -6945,6 +6986,47 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
         Mobs::quads(a.kind, sinf(time * 5.0f + a.phase), woolColour(a.phase), model, kMovingSkins,
                     batches);
     }
+
+    for (const auto &a : m.foragers)
+    {
+        const float t = time * 0.8f + a.phase;
+        translation(a.x + 0.35f * sinf(t), a.y, a.z + 0.35f * cosf(t), model);
+        rotate(model, 90.0f + t * 57.29578f, 0, 1, 0);
+        const float size = a.kind == Mobs::CHICKEN ? 0.19f : kBlock / 16;
+        scale(model, size, size, size);
+        Mobs::quads(a.kind, 0.3f * sinf(5 * time + a.phase), woolColour(a.phase), model,
+                    kMovingSkins, batches);
+    }
+
+    // Stagger each flock along the open parts of the orchard and bamboo trail.
+    // Wings beat independently while the body follows the tangent of its orbit.
+    auto flock = [&](float x, float y, float z, bool bees, int count, float slope) {
+        for (int i = 0; i < count; ++i)
+        {
+            const float n = static_cast<float>(i);
+            const float phase = n * 2.4f + x;
+            const float t = time * (bees ? 1.4f : 1.1f) + phase;
+            const float side = i % 2 ? 1.f : -1.f;
+            const float radius = bees ? 1.45f : 2.1f;
+            const float offset = n * 4.6f;
+            // Follow the bend of the opening, with space for the wings on either side.
+            const float px = x + (bees ? side * 5.8f + offset * slope : offset);
+            const float pz = z + (bees ? offset : side * 5.6f + offset * slope);
+            translation(px + radius * sinf(t), y + 0.8f * sinf(t * 1.8f) + 1.1f * cosf(phase),
+                        pz + radius * cosf(t), model);
+            rotate(model, 90.f + t * 57.29578f, 0, 1, 0);
+            rotate(model, bees ? 0.f : 28.f, 1, 0, 0);
+            const float size = bees ? 0.16f : 0.24f;
+            scale(model, size, size, size);
+            Mobs::quads(bees ? Mobs::BEE : Mobs::RED_PARROT + i % 3,
+                        sinf(time * (bees ? 34.f : 17.f) + phase), woolColour(phase), model,
+                        kMovingSkins, batches);
+        }
+    };
+    flock(-48, 17, -178, true, 8, 0.29f);
+    flock(-39, 19, -138, true, 5, -0.12f);
+    flock(333, 32, -461, false, 7, -0.055f);
+    flock(374, 35, -461, false, 8, 0.4f);
 
     // hot-air balloons, bobbing where the ride gets a good look at them
     const float spots[3][3] = {

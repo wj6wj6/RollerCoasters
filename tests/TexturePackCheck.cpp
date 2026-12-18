@@ -19,6 +19,7 @@
 #include <fstream>
 #include <string>
 
+#include "AppControl.h"
 #include "LandTextures.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
@@ -442,6 +443,19 @@ int main()
     const std::vector<TexturePack::Found> found = TexturePack::findIn(folder.u8string());
     check(found.size() == 2 && found[0].name == "Downloaded" && found[1].name == "pack",
           "the folder's packs are listed by name");
+    {
+        const auto root = folder / "Birds";
+        const auto file = root / "assets/minecraft/textures/entity/parrot/parrot_red_blue.png";
+        write(file, kStripPng, sizeof kStripPng);
+        TexturePack::Pack birds;
+        check(!birds.open(root.u8string()),
+              "invalid parrot dimensions alone cannot qualify a pack");
+        std::string error;
+        const std::vector<unsigned char> pixels(32 * 32 * 4, 255);
+        check(AppControl::writePng(file.u8string(), pixels, 32, 32, error, 4) &&
+                  birds.open(root.u8string()) && birds.coverage() == 0,
+              "a parrot-only pack works without block textures");
+    }
     check(std::string(TexturePack::nativeName(Texture::GRASS_TOP)) == "grass_top",
           "the island's textures have names in the pack layout");
 

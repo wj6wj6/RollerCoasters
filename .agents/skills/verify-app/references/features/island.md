@@ -14,6 +14,8 @@
 
 ## 怎麼用 CLI 驅動
 
+用 `smoke -Only wildlife` 檢查 `wildlife-orchard` 的櫻花林蜜蜂、`wildlife-snow` 的坡地羊群及 `wildlife-bamboo`、`wildlife-parrots` 的竹林雞群與三色鸚鵡。Auto Ride 4–6 秒與 45–48 秒看兩側拍翅動作，固定秒數不固定翅膀相位。關閉 Scenery 時沒有這些動物。
+
 - 成功：`smoke -Only tour-train`、`smoke -Only cameras-world`、`smoke -Only cameras-top`（整座島）。
 - 空狀態：`smoke -Only world-flat`（`--scenery off`）。
 - 棧橋與夜晚的燈籠：`smoke -Only world-trestles-night`（跨海的棧橋，`Time` 21）；森林裡的燈籠：`smoke -Only world-forest-night`（紅樹林，`Time` 21）；近看要用 Fly 飛到棧橋旁。
