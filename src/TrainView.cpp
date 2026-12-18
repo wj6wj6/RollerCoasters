@@ -1962,7 +1962,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                             }
                     }
                 }
-                perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, result.projection);
+                perspective(fovY, aspect, 0.5f, 3000.0f, result.projection);
                 const float from[3] = {eye.x, eye.y, eye.z};
                 const float at[3] = {look.x, look.y, look.z};
                 const float skyUp[3] = {0.0f, 1.0f, 0.0f};

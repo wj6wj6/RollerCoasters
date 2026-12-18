@@ -200,6 +200,10 @@ int main()
     check(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
               options.camera == Camera::Chase && options.tourAt == 81.8f,
           "cinematic chase preview");
+    check(refused({"--tour-at", "0", "--camera", "world"}) &&
+              refused({"--camera", "fly", "--tour-at", "0"}) &&
+              refused({"--tour-at", "0", "--camera", "top"}),
+          "cinematic mode rejects non-ride cameras");
     check(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
           "reject unknown or conflicting tour positions");
     check(refused({"--camera", "side"}), "an unknown camera is refused");
