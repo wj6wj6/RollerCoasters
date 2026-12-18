@@ -280,6 +280,71 @@ Picture builtin(int skin)
 {
     switch (skin)
     {
+    case PANDA_SKIN:
+    case GOAT_SKIN:
+    case FROG_SKIN:
+    case STRIDER_SKIN: {
+        Picture p;
+        p.width = skin == FROG_SKIN ? 48 : 64;
+        p.height = skin == STRIDER_SKIN ? 128 : p.width;
+        p.rgba.resize(static_cast<size_t>(p.width) * p.height * 4);
+        const Colour coal{32, 29, 38}, cream{249, 240, 212}, ginger{231, 120, 51};
+        if (skin == PANDA_SKIN)
+        {
+            fillNet(p, 0, 25, 19, 26, 13, cream, 9, 71);
+            fill(p, 0, 38, 64, 9, coal, 7, 72);
+            fillNet(p, 40, 0, 6, 9, 6, coal, 8, 73);
+            fillNet(p, 52, 25, 5, 4, 1, coal, 6, 74);
+            fillNet(p, 0, 6, 13, 10, 9, cream, 7, 75);
+            for (int x : {10, 17})
+            {
+                fill(p, x, 18, 4, 4, coal, 5, 76);
+                put(p, x + 1, 19, 255, 255, 255);
+            }
+            fillNet(p, 45, 16, 7, 5, 2, {228, 214, 192}, 5, 77);
+            fill(p, 49, 18, 3, 2, coal, 2, 78);
+        }
+        else if (skin == GOAT_SKIN)
+        {
+            fillNet(p, 0, 28, 11, 14, 11, cream, 12, 80);
+            fillNet(p, 1, 1, 9, 11, 16, {203, 182, 158}, 12, 81);
+            fillNet(p, 34, 46, 5, 7, 10, cream, 11, 82);
+            fillNet(p, 12, 55, 2, 7, 2, {84, 67, 63}, 10, 83);
+            fillNet(p, 2, 61, 3, 2, 1, {184, 144, 120}, 6, 84);
+            fillNet(p, 49, 2, 3, 10, 3, cream, 11, 85);
+            fillNet(p, 49, 29, 3, 6, 3, cream, 11, 86);
+            fill(p, 49, 13, 12, 2, coal, 6, 87);
+            fill(p, 49, 36, 12, 2, coal, 6, 88);
+            fill(p, 44, 60, 5, 3, {175, 134, 112}, 6, 89);
+            for (int x : {42, 44, 48, 50})
+                put(p, x, 58, 40, 28, 20);
+        }
+        else if (skin == FROG_SKIN)
+        {
+            fillNet(p, 3, 1, 7, 3, 9, cream, 8, 90);
+            fillNet(p, 0, 13, 7, 3, 9, ginger, 12, 91);
+            fillNet(p, 0, 0, 3, 2, 3, ginger, 7, 92);
+            fillNet(p, 0, 5, 3, 2, 3, ginger, 7, 93);
+            for (int y : {3, 8})
+                fill(p, 3, y, 3, 2, coal, 3, 94);
+            fillNet(p, 0, 32, 2, 3, 3, ginger, 7, 95);
+            fillNet(p, 0, 25, 3, 3, 4, ginger, 9, 96);
+        }
+        else
+        {
+            fillNet(p, 0, 0, 16, 14, 16, {191, 49, 44}, 23, 100);
+            fillNet(p, 0, 32, 4, 16, 4, {87, 48, 43}, 16, 101);
+            fillNet(p, 0, 55, 4, 16, 4, {87, 48, 43}, 16, 102);
+            for (int x : {17, 27})
+            {
+                fill(p, x, 21, 4, 3, cream, 2, 103);
+                fill(p, x + 1, 21, 2, 3, coal, 3, 104);
+            }
+            fill(p, 20, 26, 8, 1, coal, 4, 105);
+            fill(p, 16, 27, 16, 3, {98, 46, 46}, 15, 106);
+        }
+        return p;
+    }
     case SHEEP_SKIN:
         return sheepSkin();
     case SHEEP_WOOL:
@@ -362,6 +427,14 @@ const char *packNames(int skin)
         return "parrot/parrot_blue";
     case GREEN_SKIN:
         return "parrot/parrot_green";
+    case PANDA_SKIN:
+        return "panda/panda|panda/playful_panda|panda/brown_panda";
+    case GOAT_SKIN:
+        return "goat/goat";
+    case FROG_SKIN:
+        return "frog/warm_frog|frog/temperate_frog|frog/cold_frog";
+    case STRIDER_SKIN:
+        return "strider/strider";
     default:
         return "cow/cow_temperate|cow/cow|cow";
     }
@@ -382,6 +455,47 @@ std::vector<Box> model(int kind)
     // In the game's pixels, from its models: the heads stick out in front
     // of the bodies, which lie on the legs.
     std::vector<Box> out;
+    if (kind == PANDA)
+    {
+        out = {{-9.5f, 9, -13, 9.5f, 22, 13, 0, 25, 19, 26, 13, true, PANDA_SKIN, 0},
+               {-6.5f, 12, 13, 6.5f, 22, 22, 0, 6, 13, 10, 9, false, PANDA_SKIN, 0},
+               {-3.5f, 12, 22, 3.5f, 17, 24, 45, 16, 7, 5, 2, false, PANDA_SKIN, 0},
+               {-8, 21, 16, -3, 25, 17, 52, 25, 5, 4, 1, false, PANDA_SKIN, 0},
+               {3, 21, 16, 8, 25, 17, 52, 25, 5, 4, 1, false, PANDA_SKIN, 0}};
+        addLegs(out, PANDA_SKIN, 6, 9, -9, 9, 40, 0, 6, 9);
+        return out;
+    }
+    if (kind == GOAT)
+    {
+        return {{-5.5f, 9, -6, 5.5f, 20, 8, 0, 28, 11, 14, 11, true, GOAT_SKIN, 0},
+                {-4.5f, 6, -10, 4.5f, 17, 6, 1, 1, 9, 11, 16, false, GOAT_SKIN, 0},
+                {-2.5f, 15, 8, 2.5f, 22, 18, 34, 46, 5, 7, 10, false, GOAT_SKIN, 0},
+                {-2.5f, 22, 9, -0.5f, 29, 11, 12, 55, 2, 7, 2, false, GOAT_SKIN, 0},
+                {0.5f, 22, 9, 2.5f, 29, 11, 12, 55, 2, 7, 2, false, GOAT_SKIN, 0},
+                {-5.5f, 19, 11, -2.5f, 21, 12, 2, 61, 3, 2, 1, false, GOAT_SKIN, 0},
+                {2.5f, 19, 11, 5.5f, 21, 12, 2, 61, 3, 2, 1, false, GOAT_SKIN, 0},
+                {-4, 0, 4, -1, 10, 7, 49, 2, 3, 10, 3, false, GOAT_SKIN, 1},
+                {1, 0, 4, 4, 10, 7, 49, 2, 3, 10, 3, false, GOAT_SKIN, 2},
+                {-4, 0, -9, -1, 6, -6, 49, 29, 3, 6, 3, false, GOAT_SKIN, 3},
+                {1, 0, -9, 4, 6, -6, 49, 29, 3, 6, 3, false, GOAT_SKIN, 4}};
+    }
+    if (kind == FROG)
+    {
+        return {{-3.5f, 1, -4.5f, 3.5f, 4, 4.5f, 3, 1, 7, 3, 9, false, FROG_SKIN, 0},
+                {-3.5f, 4, -4, 3.5f, 7, 5, 0, 13, 7, 3, 9, false, FROG_SKIN, 0},
+                {-3.5f, 7, 1, -0.5f, 9, 4, 0, 0, 3, 2, 3, false, FROG_SKIN, 0},
+                {0.5f, 7, 1, 3.5f, 9, 4, 0, 5, 3, 2, 3, false, FROG_SKIN, 0},
+                {-5.5f, 0, 1, -3.5f, 3, 4, 0, 32, 2, 3, 3, false, FROG_SKIN, 1},
+                {3.5f, 0, 1, 5.5f, 3, 4, 0, 32, 2, 3, 3, false, FROG_SKIN, 2},
+                {-6.5f, 0, -4, -3.5f, 3, 0, 0, 25, 3, 3, 4, false, FROG_SKIN, 3},
+                {3.5f, 0, -4, 6.5f, 3, 0, 0, 25, 3, 3, 4, false, FROG_SKIN, 4}};
+    }
+    if (kind == STRIDER)
+    {
+        return {{-8, 16, -8, 8, 30, 8, 0, 0, 16, 14, 16, false, STRIDER_SKIN, 0},
+                {-6, 0, -2, -2, 16, 2, 0, 32, 4, 16, 4, false, STRIDER_SKIN, 1},
+                {2, 0, -2, 6, 16, 2, 0, 55, 4, 16, 4, false, STRIDER_SKIN, 2}};
+    }
     if (kind >= RED_PARROT && kind <= GREEN_PARROT)
     {
         const int skin = RED_SKIN + (kind - RED_PARROT);
@@ -443,19 +557,45 @@ std::vector<Box> model(int kind)
     return out;
 }
 
-Picture square(Picture picture)
+Picture square(Picture picture, int skin)
 {
     if (picture.width > 0 && picture.height * 2 == picture.width)
     {
         picture.rgba.resize(static_cast<size_t>(picture.width) * picture.width * 4, 0);
         picture.height = picture.width;
     }
-    return picture;
+    // The strider uses the full height of a portrait atlas. The terrain
+    // uploader expects power-of-two squares, including for 48px frogs.
+    const int extent = picture.height;
+    if (extent <= 0)
+        return picture;
+    int side = 1;
+    while (side < extent)
+        side *= 2;
+    // Keep UV edges on integral texels. A frog occupies 48/64 of each
+    // axis, including for HD variants that need a larger power-of-two atlas.
+    const int span = skin == FROG_SKIN ? side / 4 * 3 : side;
+    if (span == side && picture.width == side && extent == side)
+        return picture;
+    Picture padded{side, side, {}};
+    padded.rgba.resize(static_cast<size_t>(side) * side * 4);
+    for (int y = 0; y < span; ++y)
+        for (int x = 0; x < span; ++x)
+        {
+            const int u = static_cast<int>((2LL * x + 1) * extent / (2 * span));
+            const int v = static_cast<int>((2LL * y + 1) * extent / (2 * span));
+            if (u >= picture.width)
+                continue;
+            for (int k = 0; k < 4; ++k)
+                padded.rgba[(static_cast<size_t>(y) * side + x) * 4 + k] =
+                    picture.rgba[(static_cast<size_t>(v) * picture.width + u) * 4 + k];
+        }
+    return padded;
 }
 
 void upload(Skins &skins, int skin, const Picture &picture)
 {
-    const Picture laid = square(picture);
+    const Picture laid = square(picture, skin);
     unsigned int &texture = skins.texture[skin];
     if (texture == 0)
         glGenTextures(1, &texture);
@@ -475,13 +615,16 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
 {
     static const std::vector<Box> kModels[KIND_COUNT] = {
         model(SHEEP), model(PIG),        model(COW),         model(CHICKEN),
-        model(BEE),   model(RED_PARROT), model(BLUE_PARROT), model(GREEN_PARROT)};
+        model(BEE),   model(RED_PARROT), model(BLUE_PARROT), model(GREEN_PARROT),
+        model(PANDA), model(GOAT),       model(FROG),        model(STRIDER)};
     const int idx = (kind >= 0 && kind < KIND_COUNT) ? kind : COW;
     if (out.size() < static_cast<size_t>(firstSkin + SKIN_COUNT))
         out.resize(static_cast<size_t>(firstSkin + SKIN_COUNT));
     // The legs swing about their tops in pairs, front left with back right.
-    const float hip = kind == CHICKEN ? 5.0f : (kind == PIG ? 6.0f : 12.0f);
-    const float atlas = idx >= RED_PARROT ? 32.0f : 64.0f;
+
+    const float atlas = idx >= RED_PARROT && idx <= GREEN_PARROT ? 32.0f
+                        : idx == STRIDER                         ? 128.0f
+                                                                 : 64.0f;
     const float swing = stride * 30.0f;
     static const float kWhite[3] = {1.0f, 1.0f, 1.0f};
     for (const Box &b : kModels[idx])
@@ -497,7 +640,7 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
         float leg[16];
         for (int k = 0; k < 16; ++k)
             leg[k] = where[k];
-        if (idx >= BEE)
+        if (idx >= BEE && idx <= GREEN_PARROT)
         {
             const float side = b.leg == 1 ? -1.0f : 1.0f;
             const float joint = idx == BEE ? 8.0f : 9.0f;
@@ -507,6 +650,7 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
             boxQuads(b, Out{out, firstSkin + b.skin, leg, colour, atlas});
             continue;
         }
+        const float hip = b.skin == SHEEP_WOOL ? 12.0f : b.y1;
         translate(leg, cx, hip, cz);
         rotate(leg, b.leg == 1 || b.leg == 4 ? swing : -swing, 1.0f, 0.0f, 0.0f);
         translate(leg, -cx, -hip, -cz);

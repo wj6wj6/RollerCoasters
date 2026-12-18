@@ -38,6 +38,11 @@ $PidFile = Join-Path $VerifyDir 'app.pid'
 # name, arguments, the exit code expected. Screenshots are named after the scenario.
 $Scenarios = @(
     @{ Name = 'doctor'; Args = @('--doctor'); Expect = 0 }
+    @{ Name = 'biome-goat'; Args = @('--tour-at', '14.85', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'biome-strider-vulkan'; Args = @('--tour-at', '32.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'biome-strider'; Args = @('--tour-at', '32.1', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'biome-panda'; Args = @('--tour-at', '46.27', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'biome-frog'; Args = @('--tour-at', '51.15', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-orchard'; Args = @('--tour-at', '4.55', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-snow'; Args = @('--tour-at', '14.6', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-bamboo'; Args = @('--tour-at', '46.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

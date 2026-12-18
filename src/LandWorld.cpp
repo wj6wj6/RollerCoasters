@@ -905,10 +905,25 @@ struct Forager
     int kind;
 };
 
+float lavaHeight(const Grid &g, int bx, int j, int bz);
+
 // Derive the small list before publishing gridReady. Scene::trim frees the plant layer.
 void placeForagers(const Grid &g, std::vector<Forager> &foragers)
 {
     foragers.clear();
+    // The carved mask only marks terrain cuts, not open bridges. Check the
+    // original ride in plan view too, allowing room for the moving head.
+    const auto route = OceanWorld::rideSamples();
+    auto nearRail = [&](int kind, float x, float z) {
+        const float radius = kind == Mobs::PANDA ? 5.9f : kind == Mobs::STRIDER ? 6.f : 5.f;
+        for (size_t k = 0; k + 2 < route.size(); k += 3)
+        {
+            const float dx = route[k] - x, dz = route[k + 2] - z;
+            if (dx * dx + dz * dz < radius * radius)
+                return true;
+        }
+        return false;
+    };
     // Choose solid footing once, including when the world came from the disk cache.
     // Short steps keep these animals on the same block and off the rail bed.
     auto forage = [&](int kind, float x, float z) {
@@ -921,13 +936,26 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
                         continue;
                     const int top = g.top(i, j);
                     const int floor = g.get(i, top, j);
-                    if (floor != GRASS && floor != SNOW && floor != SNOWY_DIRT)
+                    const bool suitable =
+                        kind == Mobs::STRIDER ? floor == LAVA
+                        : kind == Mobs::FROG  ? floor == MUD
+                        : kind == Mobs::GOAT  ? (floor == SNOW || floor == SNOWY_DIRT)
+                        : kind == Mobs::PANDA
+                            ? floor == GRASS
+                            : (floor == GRASS || floor == SNOW || floor == SNOWY_DIRT);
+                    if (!suitable)
                         continue;
                     // top() skips tree growth. Reserve both body and head space,
                     // including the separate decoration grid (bamboo, fences, snow).
+                    if (kind == Mobs::STRIDER &&
+                        (!Grid::inside(i, top + 3, j) || g.solid(i, top + 3, j) ||
+                         g.plant[Grid::index(i, top + 3, j)] != NO_PLANT))
+                        continue;
                     if (!Grid::inside(i, top + 2, j) || g.solid(i, top + 1, j) ||
                         g.solid(i, top + 2, j) || g.plant[Grid::index(i, top + 1, j)] != NO_PLANT ||
                         g.plant[Grid::index(i, top + 2, j)] != NO_PLANT)
+                        continue;
+                    if (kind >= Mobs::PANDA && nearRail(kind, centerOf(i), centerOf(j)))
                         continue;
                     bool taken = false;
                     for (const auto &a : foragers)
@@ -935,18 +963,28 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
                             taken = true;
                     if (taken)
                         continue;
-                    foragers.push_back({centerOf(i), static_cast<float>(top + 1) * kBlock,
-                                        centerOf(j), static_cast<float>(foragers.size()) * 2.4f,
-                                        kind});
+                    const float surface =
+                        static_cast<float>(top) + (floor == LAVA ? lavaHeight(g, i, top, j) : 1.f);
+                    foragers.push_back({centerOf(i), surface * kBlock, centerOf(j),
+                                        static_cast<float>(foragers.size()) * 2.4f, kind});
                     return;
                 }
     };
+    // Keep the narrow bridge clear in the rider's view, with one on each bank.
+    forage(Mobs::STRIDER, 158.75f, 136.25f);
+    forage(Mobs::STRIDER, 153.75f, 161.25f);
+    // Stagger the two pairs along the mangrove channel.
+    forage(Mobs::FROG, 397, -269);
+    forage(Mobs::FROG, 372, -272);
+    forage(Mobs::FROG, 357, -253);
+    forage(Mobs::FROG, 332, -267);
     for (int i = 0; i < 5; ++i)
     {
         const float offset = static_cast<float>(i) * 5;
+        forage(Mobs::PANDA, 342 + offset * 1.45f, -470 + offset * 0.08f);
         forage(Mobs::CHICKEN, -73 + offset * 0.6f, -208 + offset);
         forage(i % 2 != 0 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
-        forage(Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
+        forage(i % 2 == 0 ? Mobs::GOAT : Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
         forage(Mobs::CHICKEN, 345 + offset, i % 2 != 0 ? -451.0f : -455.0f);
         forage(i % 2 != 0 ? Mobs::COW : Mobs::SHEEP, 90 + offset, 237);
     }
@@ -6763,7 +6801,8 @@ LandWorld::MovingPicture LandWorld::movingPicture(int texture) const
     }
     else if (texture >= kMovingSkins && texture < kMovingWhite)
     {
-        picture.pixels = Mobs::square(skinPicture(texture - kMovingSkins)).rgba;
+        const int skin = texture - kMovingSkins;
+        picture.pixels = Mobs::square(skinPicture(skin), skin).rgba;
         picture.crisp = true;
     }
     else
@@ -7009,9 +7048,31 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
     for (const auto &a : m.foragers)
     {
         const float t = time * 0.8f + a.phase;
-        translation(a.x + 0.35f * sinf(t), a.y, a.z + 0.35f * cosf(t), model);
-        rotate(model, 90.0f + t * 57.29578f, 0, 1, 0);
-        const float size = a.kind == Mobs::CHICKEN ? 0.19f : kBlock / 16;
+        float size = a.kind == Mobs::CHICKEN ? 0.19f : kBlock / 16;
+        float yaw = 90.f + t * 57.29578f;
+        float hop = 0;
+        if (a.kind >= Mobs::PANDA)
+        {
+            yaw = 22 * sinf(t) + (a.kind == Mobs::PANDA  ? -37.f
+                                  : a.kind == Mobs::GOAT ? -133.f
+                                  : a.kind == Mobs::FROG ? 98.f
+                                                         : 65.f);
+            if (a.kind == Mobs::FROG)
+            {
+                size = 0.24f;
+                const float cycle = time * 0.58f + a.phase;
+                const float flight = fminf(1.f, (cycle - floorf(cycle)) * 2.f);
+                hop = 8.f * flight * (1.f - flight);
+            }
+            if (a.kind == Mobs::PANDA)
+                size = 0.135f;
+            if (a.kind == Mobs::GOAT)
+                size = 0.18f;
+            if (a.kind == Mobs::STRIDER)
+                size = 0.22f;
+        }
+        translation(a.x + 0.35f * sinf(t), a.y + hop, a.z + 0.35f * cosf(t), model);
+        rotate(model, yaw, 0, 1, 0);
         scale(model, size, size, size);
         Mobs::quads(a.kind, 0.3f * sinf(5 * time + a.phase), woolColour(a.phase), model,
                     kMovingSkins, batches);
