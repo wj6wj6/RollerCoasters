@@ -85,8 +85,9 @@ int main()
                 foundArch = true;
                 rail = box.model[13];
             }
-            if (box.lo[1] != -0.11f || box.hi[1] != 0.11f || box.colour[1] != 5 ||
-                box.colour[2] != 14)
+            const bool inner = box.lo[1] == -0.12f && box.hi[1] == 0.12f;
+            const bool outer = box.lo[1] == -0.11f && box.hi[1] == 0.11f;
+            if (!(inner || outer) || box.colour[1] != 5 || box.colour[2] != 14)
                 continue;
             ++panels;
             float y = box.model[13];
@@ -97,7 +98,7 @@ int main()
             }
             bottom = std::fmin(bottom, y);
         }
-        if (!foundArch || panels != 80 || !(bottom > rail + 5))
+        if (!foundArch || panels != 82 || !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
             return 1;

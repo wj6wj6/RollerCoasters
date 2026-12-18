@@ -2155,7 +2155,8 @@ struct Life
 // Local -Z faces the train. The head leads the dive, then banks past the rider.
 void fireDragon(Life &life, float age)
 {
-    const float approach = 1 - TourShow::fade(age, -1.45f, 0);
+    // Negative local X is the forest on the rider's right. Climb through the canopy.
+    const float approach = 1 - TourShow::fade(age, -0.97f, -0.05f);
     const float bank = TourShow::fade(age, 0.12f, 0.76f);
     const float breath =
         TourShow::fade(age, -0.12f, 0.1f) * (1 - TourShow::fade(age, 0.17f, 0.46f));
@@ -2163,11 +2164,11 @@ void fireDragon(Life &life, float age)
     // Stay above the lintel until the fire opens it, then climb into a glide.
     const float glide = TourShow::fade(age, 0.46f, 0.88f);
     const float lift = 8 * (1 - TourShow::fade(age, 0.10f, 0.55f)) + 9 * glide;
-    life.translate(75 * approach + 2 * bank,
-                   10 + lift + 4 * fabsf(age) + 7 * (1 - TourShow::fade(age, -0.78f, 0)),
-                   9 - age * 23);
-    life.rotate(110 * approach + 78 * bank, 0, 1, 0);
-    life.rotate(-32 * approach + 27 * bank * (1 - glide), 0, 0, 1);
+    life.translate(-54 * approach + 2 * bank,
+                   10 + lift + 4 * fabsf(age) - 17 * (1 - TourShow::fade(age, -0.72f, -0.18f)),
+                   9 - age * 23 + 22 * approach);
+    life.rotate(-69 * approach + 78 * bank, 0, 1, 0);
+    life.rotate(21 * approach + 27 * bank * (1 - glide), 0, 0, 1);
     life.colour(101, 9, 15);
     life.box(-2.4f, -2, -3, 2.4f, 2.4f, 5);
     for (int i = 0; i < 5; ++i)
@@ -2207,7 +2208,7 @@ void fireDragon(Life &life, float age)
         life.colour(125, 5, 14);
         life.box(0, -0.12f, 0, 9, 0.12f, 8);
         life.translate(9, 0, 0);
-        life.rotate(-21 + 19 * sinf(5 * age - 1), 0, 0, 1);
+        life.rotate(-21 + 19 * sinf(5 * age - 1) * (1 - glide), 0, 0, 1);
         // Fill the membrane between successive fingertips in the wrist plane.
         constexpr float edges[] = {8, 13, 11, 7, 0};
         for (int i = 0; i < 40; ++i)
@@ -2400,6 +2401,26 @@ void tourArch(Life &life, float t)
             life.box(x - r, y - r, z - r, x + r, y + r, z + r);
         }
         life.glow = 0;
+    }
+    // The first downstroke kicks leaves off the forest edge, in arch coordinates.
+    if (age > -0.46f && age < 0.7f)
+    {
+        for (int i = 0; i < 48; ++i)
+        {
+            float k = static_cast<float>(i);
+            float dt = age + 0.46f - 0.012f * static_cast<float>(i % 12);
+            if (dt <= 0 || dt >= 1)
+                continue;
+            float r = 0.56f * (1 - TourShow::fade(dt, 0.52f, 1));
+            life.push();
+            life.translate(-21 + 7 * sinf(k * 4) + dt * (6 + 8 * cosf(k)),
+                           15 + 3 * cosf(k * 7) + dt * (12 + 7 * sinf(k) - 21 * dt),
+                           20 + 6 * cosf(k * 3) - dt * 14);
+            life.rotate(71 * k + 330 * dt, 1, 1, 0);
+            life.colour(94 + i % 5 * 24, 154 + i % 4 * 22, 39);
+            life.box(-r, -0.08f * r, -0.6f * r, r, 0.08f * r, 0.6f * r);
+            life.pop();
+        }
     }
     fireDragon(life, age);
     life.pop();
