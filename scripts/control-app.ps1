@@ -91,6 +91,9 @@ $Scenarios = @(
     @{ Name = 'light-graphics-medium'; Args = @('--graphics', 'medium', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-classic'; Args = @('--graphics', 'classic', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-classic-dry'; Args = @('--graphics', 'classic', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-classic-rain'; Args = @('--graphics', 'classic', '--rain', 'on', '--frames', '20', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-classic-headlight'; Args = @('--graphics', 'classic', '--camera', 'train', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-graphics-classic-no-headlight'; Args = @('--graphics', 'classic', '--headlight', 'off', '--camera', 'train', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-low-dry'; Args = @('--graphics', 'low', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-shadows-low'; Args = @('--shadows', 'low', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-shadows-ultra'; Args = @('--shadows', 'ultra', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }

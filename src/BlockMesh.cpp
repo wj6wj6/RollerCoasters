@@ -49,18 +49,39 @@ uniform bool lit;
 uniform vec3 ambient;
 uniform vec3 lightDirection[3];
 uniform vec3 lightDiffuse[3];
+// the lamp (Spot, phase 3e): position (w: 1 on), direction (w: cos of the
+// cutoff), diffuse (w: the exponent), attenuation
+uniform vec4 spotPosition;
+uniform vec4 spotDirection;
+uniform vec4 spotDiffuse;
+uniform vec3 spotAttenuation;
 varying vec2 uv;
 varying vec4 color;
+varying vec3 glow; // the lamp's light, added after the clamp
 void main()
 {
     gl_Position = ftransform();
     uv = gl_MultiTexCoord0.xy;
     vec4 c = gl_Color;
+    glow = vec3(0.0);
     if (lit)
     {
         vec3 light = ambient;
         for (int i = 0; i < 3; ++i)
             light += lightDiffuse[i] * max(dot(gl_Normal, lightDirection[i]), 0.0);
+        if (spotPosition.w > 0.5)
+        {
+            vec3 toLamp = spotPosition.xyz - gl_Vertex.xyz;
+            float d = length(toLamp);
+            toLamp /= max(d, 0.0001);
+            float facing = dot(-toLamp, spotDirection.xyz);
+            float spot = spotDirection.w <= -1.0
+                             ? 1.0
+                             : (facing >= spotDirection.w ? pow(max(facing, 0.0), spotDiffuse.w) : 0.0);
+            float reach = spot / (spotAttenuation.x + spotAttenuation.y * d +
+                                  spotAttenuation.z * d * d);
+            glow = c.rgb * spotDiffuse.rgb * (reach * max(dot(gl_Normal, toLamp), 0.0));
+        }
         c.rgb = min(c.rgb * light, 1.0);
     }
     color = c;
@@ -72,9 +93,10 @@ uniform sampler2D blockTexture;
 uniform bool textured;
 varying vec2 uv;
 varying vec4 color;
+varying vec3 glow;
 void main()
 {
-    vec4 c = color;
+    vec4 c = vec4(color.rgb + glow, color.a);
     if (textured)
         c *= texture2D(blockTexture, uv); // GL_MODULATE
     gl_FragColor = c;
@@ -86,6 +108,7 @@ struct Shader
     GLuint program = 0;
     bool failed = false; // did not build: said once, the fixed pipeline draws
     GLint lit = -1, ambient = -1, direction = -1, diffuse = -1, textured = -1;
+    GLint spotPosition = -1, spotDirection = -1, spotDiffuse = -1, spotAttenuation = -1;
 };
 Shader g_shader;
 bool g_useShader = true;
@@ -150,6 +173,10 @@ bool makeShader()
     g_shader.direction = glGetUniformLocation(program, "lightDirection");
     g_shader.diffuse = glGetUniformLocation(program, "lightDiffuse");
     g_shader.textured = glGetUniformLocation(program, "textured");
+    g_shader.spotPosition = glGetUniformLocation(program, "spotPosition");
+    g_shader.spotDirection = glGetUniformLocation(program, "spotDirection");
+    g_shader.spotDiffuse = glGetUniformLocation(program, "spotDiffuse");
+    g_shader.spotAttenuation = glGetUniformLocation(program, "spotAttenuation");
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "blockTexture"), 0); // texture unit 0
     glUseProgram(0);
@@ -245,14 +272,50 @@ bool fixedLights(Lights &lights)
         const GLenum light = static_cast<GLenum>(GL_LIGHT0 + i);
         if (!glIsEnabled(light))
             continue;
-        if (used == 3)
-            return false;
         float position[4], ambient[4], diffuse[4];
         glGetLightfv(light, GL_POSITION, position);
         glGetLightfv(light, GL_AMBIENT, ambient);
         glGetLightfv(light, GL_DIFFUSE, diffuse);
         if (position[3] != 0.0f)
-            return false; // a lamp at a point, not the sun
+        {
+            // a lamp at a point (phase 3e: the headlight): one, with no
+            // ambient colour of its own
+            if (lights.spot.on || position[3] != 1.0f || ambient[0] != 0.0f || ambient[1] != 0.0f ||
+                ambient[2] != 0.0f)
+                return false;
+            Spot &spot = lights.spot;
+            spot.on = true;
+            float direction[3];
+            glGetLightfv(light, GL_SPOT_DIRECTION, direction);
+            glGetLightfv(light, GL_SPOT_CUTOFF, &spot.cutoff);
+            glGetLightfv(light, GL_SPOT_EXPONENT, &spot.exponent);
+            glGetLightfv(light, GL_CONSTANT_ATTENUATION, &spot.attenuation[0]);
+            glGetLightfv(light, GL_LINEAR_ATTENUATION, &spot.attenuation[1]);
+            glGetLightfv(light, GL_QUADRATIC_ATTENUATION, &spot.attenuation[2]);
+            // back through the modelview matrix: the point less the
+            // matrix's move, then turned back; the way only turned back
+            const float moved[3] = {position[0] - modelview[12], position[1] - modelview[13],
+                                    position[2] - modelview[14]};
+            float length = 0.0f;
+            for (int k = 0; k < 3; ++k)
+            {
+                spot.position[k] = inverse[0 * 3 + k] * moved[0] + inverse[1 * 3 + k] * moved[1] +
+                                   inverse[2 * 3 + k] * moved[2];
+                spot.direction[k] = inverse[0 * 3 + k] * direction[0] +
+                                    inverse[1 * 3 + k] * direction[1] +
+                                    inverse[2 * 3 + k] * direction[2];
+                spot.diffuse[k] = diffuse[k];
+                length += spot.direction[k] * spot.direction[k];
+            }
+            length = sqrtf(length);
+            if (length <= 0.0f)
+                return false;
+            for (float &k : spot.direction)
+                k /= length;
+            continue;
+        }
+        if (used == 3)
+            return false;
         const float length = sqrtf(position[0] * position[0] + position[1] * position[1] +
                                    position[2] * position[2]);
         if (length <= 0.0f)
@@ -269,6 +332,35 @@ bool fixedLights(Lights &lights)
         ++used;
     }
     return true;
+}
+
+float cosCutoff(const Spot &spot)
+{
+    return spot.cutoff >= 180.0f ? -1.0f : cosf(spot.cutoff * 3.14159265f / 180.0f);
+}
+
+void setSpotLight(const Spot &spot)
+{
+    const GLenum light = static_cast<GLenum>(GL_LIGHT0 + kSpotLight);
+    if (!spot.on)
+    {
+        glDisable(light);
+        return;
+    }
+    const GLfloat position[4] = {spot.position[0], spot.position[1], spot.position[2], 1.0f};
+    const GLfloat diffuse[4] = {spot.diffuse[0], spot.diffuse[1], spot.diffuse[2], 1.0f};
+    const GLfloat none[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    glLightfv(light, GL_POSITION, position);
+    glLightfv(light, GL_SPOT_DIRECTION, spot.direction);
+    glLightf(light, GL_SPOT_CUTOFF, spot.cutoff);
+    glLightf(light, GL_SPOT_EXPONENT, spot.exponent);
+    glLightf(light, GL_CONSTANT_ATTENUATION, spot.attenuation[0]);
+    glLightf(light, GL_LINEAR_ATTENUATION, spot.attenuation[1]);
+    glLightf(light, GL_QUADRATIC_ATTENUATION, spot.attenuation[2]);
+    glLightfv(light, GL_DIFFUSE, diffuse);
+    glLightfv(light, GL_AMBIENT, none);
+    glLightfv(light, GL_SPECULAR, none);
+    glEnable(light);
 }
 
 void forgetShader()
@@ -624,6 +716,14 @@ void Arena::draw(const std::vector<const Mesh *> &meshes, int window, Faces face
             glUniform3fv(g_shader.direction, 3, &lights.direction[0][0]);
             glUniform3fv(g_shader.diffuse, 3, &lights.diffuse[0][0]);
             glUniform1i(g_shader.textured, glIsEnabled(GL_TEXTURE_2D) ? 1 : 0);
+            const Spot &spot = lights.spot;
+            glUniform4f(g_shader.spotPosition, spot.position[0], spot.position[1], spot.position[2],
+                        spot.on ? 1.0f : 0.0f);
+            glUniform4f(g_shader.spotDirection, spot.direction[0], spot.direction[1],
+                        spot.direction[2], cosCutoff(spot));
+            glUniform4f(g_shader.spotDiffuse, spot.diffuse[0], spot.diffuse[1], spot.diffuse[2],
+                        spot.exponent);
+            glUniform3fv(g_shader.spotAttenuation, 1, spot.attenuation);
             shaded = true;
         }
     }

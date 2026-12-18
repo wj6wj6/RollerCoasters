@@ -146,6 +146,10 @@ int main()
     check(parses({"--screenshot", "a.png", "--menu", "materials"}, options, error) &&
               options.menu == AppControl::Menu::Materials,
           "--menu materials opens Lighting > Materials");
+    check(parses({"--screenshot", "a.png", "--headlight", "off"}, options, error) &&
+              options.headlight == Switch::Off,
+          "--headlight off: Video Settings > Headlight");
+    check(refused({"--headlight", "bright"}), "... on or off only");
     check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
               options.materials == 1,
           "--materials sky: reflections of the sky only");

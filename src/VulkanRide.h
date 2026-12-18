@@ -123,6 +123,20 @@ class VulkanRide : public VulkanRenderer::Overlay,
         m_seaLevel = level;
         return m_seaOverlay;
     }
+    // Phase 3e of the Video Settings, Lighting: Classic: the rain's
+    // streaks (ClassicFrame::rainLines(), two points each, world
+    // coordinates) as lines a pixel wide in ClassicFrame's colour,
+    // blended, depth tested and not written, last of all.
+    VulkanRenderer::Overlay &classicRain(const std::vector<float> &lines)
+    {
+        m_rainLines = &lines;
+        return m_rainOverlay;
+    }
+    // ... the streaks it drew in the last frame
+    int classicRainDrawn() const
+    {
+        return m_rainDrawn;
+    }
     // ... their draws in the last frame (none if not given since set())
     int horizonDraws() const
     {
@@ -182,6 +196,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // Step 10h: horizon()'s and planarShadows()' drawing; ADR 0032 classicSea()'s.
     void recordHorizon(VkCommandBuffer commands, VkExtent2D extent, bool sea = false);
     void recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent);
+    void recordRain(VkCommandBuffer commands, int frame, VkExtent2D extent); // phase 3e
     class Flat : public VulkanRenderer::Overlay
     {
       public:
@@ -189,16 +204,18 @@ class VulkanRide : public VulkanRenderer::Overlay,
         {
             Horizon,
             Shadows,
-            Sea
+            Sea,
+            Rain
         };
         Flat(VulkanRide &ride, Kind kind) : m_ride(ride), m_kind(kind)
         {
         }
         void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override
         {
-            (void)frame;
             if (m_kind == Kind::Shadows)
                 m_ride.recordPlanarShadows(commands, extent);
+            else if (m_kind == Kind::Rain)
+                m_ride.recordRain(commands, frame, extent);
             else
                 m_ride.recordHorizon(commands, extent, m_kind == Kind::Sea);
         }
@@ -253,6 +270,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VkPipeline m_horizonPipeline = VK_NULL_HANDLE; // no depth, nothing blended
     VkPipeline m_planarPipeline = VK_NULL_HANDLE;  // no depth, blended, the stencil's 1s
     VkPipeline m_seaPipeline = VK_NULL_HANDLE;     // depth tested not written, blended (ADR 0032)
+    VkPipeline m_rainPipeline = VK_NULL_HANDLE;    // ... as lines (phase 3e)
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
     // for each frame in flight, one for each pass (VulkanSun::Pass)
@@ -276,6 +294,12 @@ class VulkanRide : public VulkanRenderer::Overlay,
     Flat m_horizonOverlay{*this, Flat::Kind::Horizon};
     Flat m_shadowOverlay{*this, Flat::Kind::Shadows};
     Flat m_seaOverlay{*this, Flat::Kind::Sea};
+    Flat m_rainOverlay{*this, Flat::Kind::Rain};
+    // phase 3e: classicRain()'s lines, and for each frame in flight a
+    // buffer they are copied into (kept mapped, SeaPlan::kRainStreaks lines)
+    const std::vector<float> *m_rainLines = nullptr;
+    FrameBuffer m_rainBuffers[VulkanRenderer::kMaxFramesInFlight];
+    int m_rainDrawn = 0;
     float m_seaLevel = 0.0f; // classicSea()'s
     int m_horizonDraws = 0, m_planarDraws = 0, m_seaDraws = 0;
     bool m_trackShown = true; // showTrack()

@@ -34,7 +34,7 @@
 - `Classic` 也畫海：`World > Water` 開著時，固定管線先畫海床（`OceanWorld::draw`，不畫魚，因為 Vulkan 的魚要太陽的資料），畫完島與軌道後蓋一層半透明的平面海（`ClassicFrame::kSeaColour`，在水位、不寫深度，伸到地平線的三倍遠，蓋過海床 3500 外的遠沙，不會在海與天之間露出一條米色帶）。固定管線畫海床時和島一樣用 alpha test 切掉水草與珊瑚的透明處（`OceanWorld::draw()` 沒有 shader 時）。海床與平面海都在平坦島地面（y = 0）之下：被島擋住的地方 stencil 保持地面的標記，平面陰影照畫，看得到海的地方才清掉（OpenGL `setupUnder()`，Vulkan `Stencil::Under`）。規則在 `ClassicFrame::seaWanted()`，OpenGL（`TrainView::drawClassicSea*`）與 Vulkan（`VulkanRide::classicSea()`、`VulkanScene` 的海床）照同一個規則畫；`ClassicParityCheck` 第 4 張比兩邊的平面海。海床載入只看 `Water`，不再要 Lighting。
 - shader 路徑一律畫天空並做色調映射（`PostEffects::init()` 成功就走後製），不再要 Water、Bloom、SSAO 其中之一開著；以前三個都關時天空不見、畫面直接輸出 LDR。
 - `God Rays` 從 `Bloom` 分出來，有自己的細項（`godRays:` 一行）：Bloom 只管泛光，God Rays 只管太陽光束，合成時兩個分開加（`SeaGlsl` 的 composite、`VulkanSeaPost`）。只有 `High` 開 God Rays，`Medium` 的 Bloom 不再附帶光束。#147 存的設定檔沒有 `godRays:` 這一行：有預設檔名就照預設檔，`graphics:custom` 則跟著它的 `bloom:`（那時 Bloom 也畫光束）。色調映射只在光束有顏色時才讀光束圖。
-- `Classic` 的雨絲與頭燈還沒做，仍顯示「Needs Lighting: Shader」，留到第 3 期。
+- `Classic` 的雨絲與頭燈當時還沒做，仍顯示「Needs Lighting: Shader」；第 3e 期補上。
 
 第 3 期分級，一項一個 PR。各級畫多少由共用的 `RenderPlan`（`src/RenderPlan.*`，像 `SeaPlan`）算一次，OpenGL 與 Vulkan 只照著做出那個大小的圖：
 
@@ -44,7 +44,8 @@
 - 3c SSAO、粒子、雲：`SSAO` 從開關變成 `Off`…`Ultra`（`ssao:` 一行寫級數），`RenderPlan::ssao()` 給每個像素在上方半球探幾個點：Low 8、Medium 12、High 16（加入分級前的畫面）、Ultra 24，shader 的迴圈上限是 24、照 `uSamples` 提早停。舊檔的 `ssao:on` 讀成預設檔那一行給的級數，沒有時是 High；`ssao:off` 是 Off。新增 `Particles`（`Minimal`／`Decreased`／`All`，`particles:` 一行）與 `Clouds`（`Off`／`Fast`／`Fancy`，`clouds:` 一行）。`RenderPlan::particles()` 給雨絲與水下浮游微粒、氣泡畫幾成：All 全部、Decreased 一半、Minimal 四分之一（`particleCount()` 四捨五入、有就至少 1）；氣泡改成先排每個來源的第一顆，再排第二顆，取前面幾成時每個來源都還有氣泡。
   `RenderPlan::clouds()`：Fancy 天空的雲照舊（5 層雜訊、往光走 3 步），Fast 用倒影一直以來的簡化畫法（3 層、1 步），Off 不畫雲也不畫雲影（不烤雲影圖，`uCloudArea.w` 設成 -1 讓 shader 直接回 1）；鏡像倒影圖裡再畫一次的天空和天空同一級；水面與濕地自己算的天空（倒影圖照不到的遠處、水窪）本來就一直用簡化的雲，維持不變，Off 時也沒有。SSAO Off 時兩個 renderer 都不跑 SSAO 那幾趟（`Ssao::on`）。預設檔：Low 是 SSAO Off＋Decreased＋Fast、Medium 是 Off＋All＋Fancy、High 是 High＋All＋Fancy；`Classic` 沒有這三項。`--ssao`、`--particles`、`--clouds` 可從命令列改。`Video Settings` 多一列 Particles／Clouds。
 - 3d Ultra 與 Render Scale：新增 `Ultra` 預設檔（`graphics:ultra`）：High 再把 Shadows、Water Reflections、SSAO 都調到 Ultra，其他和 High 一樣。ADR 0031 省掉的四條材質光線沒有放進來：那要多一個細項，留給第 4 期看量測再決定。新增 `Render Scale`（50%、60%…100%，`renderScale:` 一行，`--render-scale`），和 Headlight、Materials 一樣不受預設檔影響：shader 路徑的 3D 畫面（場景、倒影、後製的每張圖）照 `RenderPlan::renderSize()` 縮小畫，色調映射時用線性取樣拉滿整個視窗，介面、F3 與編輯把手仍是視窗原本的大小。OpenGL 是 `TrainView::drawAdvanced()` 把縮小後的寬高交給 `renderAdvancedFrame()`（輸出的 viewport 仍是整個視窗）；Vulkan 是 `VulkanSea::setRenderScale()`，`prepare()` 照比例做圖，大小變了就重做（先等手上的幀做完）。`Classic` 直接畫進視窗，沒有這項（變灰）。
-- 3e 起：`Classic` 的雨絲與頭燈。
+- 3e `Classic` 的頭燈與雨：頭燈是固定光源多一盞聚光燈（`BlockMesh::Spot`，OpenGL 的 `GL_LIGHT3`），位置與方向和 shader 路徑同一個算法（`headlightPose()`），錐角 31°、指數 16、照距離平方衰減，每個頂點算一次（Classic 本來就是逐頂點光）。Classic 一直是白天，三盞固定光加起來在朝上的面已經到 1，頭燈若照固定管線一起相加再截斷就幾乎看不見，所以方塊（OpenGL 的 `BlockMesh` shader、Vulkan 的 `blocks.vert`）把頭燈的光放在截斷之後另外加上（`glow`），地上與前方方塊才看得到一圈暖光；軌道、列車這些 OpenGL 用固定管線畫的東西照固定管線的算法（Vulkan 的 `models.vert` 跟著），只有背光面看得出來。`fixedLights()` 讀得回這盞聚光燈，Vulkan 的 `FrameData` 後面多四個 vec4。
+  雨用 shader 路徑同一組種子與落下算式（`SeaPlan::rainSeeds()`、`particles.vert` 模式 2），在處理器上算出每條雨絲的兩端（`ClassicFrame::rainLines()`），數量一樣看 `Particles`，兩個 renderer 都畫成一像素寬、半透明的線（`kRainColour`），測深度不寫深度，最後才畫（蓋在平面陰影上）；一種顏色沒辦法淡出，所以離鏡頭超過雨箱 0.4 倍的雨絲不畫（shader 路徑在 0.3 到 0.5 倍之間淡出），腳在水面下的不畫，鏡頭在水下或 Top 不下雨。雨量照 shader 路徑一樣慢慢變（`SunLight::Weather`）。`Video Settings` 在 Classic 不再把 `Headlight` 與 `Particles` 變灰，Classic 的預設檔也看 Particles（改了是 Custom）。順便修了清單捲動：滾輪一格捲一列，一次轉很多格就捲很多列，觸控板的小數累積成一列才捲（`ui::Gui::wheelRows()`，`Video Settings`、按鍵設定、材質包與軌道清單都用它），以前不管轉幾格每一幀只捲一列。
 
 最後一期：
 

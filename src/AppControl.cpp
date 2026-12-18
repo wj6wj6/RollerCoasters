@@ -214,7 +214,7 @@ const char *usage()
            "                      [--ssao off|low|medium|high|ultra]\n"
            "                      [--particles minimal|decreased|all]\n"
            "                      [--clouds off|fast|fancy]\n"
-           "                      [--render-scale 50|60|70|80|90|100]\n"
+           "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--reflect scene|sky]\n"
@@ -290,7 +290,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--underwater",   "--ssao",
                                                     "--particles",    "--clouds",
                                                     "--reflect",      "--fly",
-                                                    "--render-scale", "--tour-at"};
+                                                    "--render-scale", "--tour-at",
+                                                    "--headlight"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -356,6 +357,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             if (ok)
                 options.renderScale = std::stoi(percent);
         }
+        else if (arg == "--headlight")
+            ok = readSwitch(value, options.headlight);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")

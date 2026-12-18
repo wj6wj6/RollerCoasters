@@ -447,7 +447,10 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     float viewProjection[16];
     multiply(in.projection, in.view, viewProjection);
     // (the Top camera has the one light, as TrainView's drawFrame() sets it)
-    const BlockMesh::Lights lights = BlockMesh::basicLights(SeaPlan::orthographic(in.projection));
+    BlockMesh::Lights lights = BlockMesh::basicLights(SeaPlan::orthographic(in.projection));
+    // (phase 3e: and the headlight with them, without the sun)
+    if (!in.sun)
+        lights.spot = in.headlight;
     if (m_terrain.uploaded())
         m_terrain.set(viewProjection, lights);
     if (m_trestles.uploaded())
@@ -554,6 +557,10 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         classicSea && m_seaFloorStarted && m_seaFloor.uploaded() ? &m_seaFloor : nullptr;
     VulkanRenderer::Overlay *seaPlane =
         classicSea ? &m_ride.classicSea(OceanWorld::waterLevel()) : nullptr;
+    // phase 3e: the rain last of all, over the planar shadows, as drawFrame()
+    VulkanRenderer::Overlay *rain = basic && m_setup.ride && in.rainLines && !in.rainLines->empty()
+                                        ? &m_ride.classicRain(*in.rainLines)
+                                        : nullptr;
     // (F3, step 10j: the phases as TrainView's drawFrame() times them)
     return {&m_sun,
             &m_sceneBegin,
@@ -569,5 +576,6 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
             shadows ? &m_shadowsBegin : nullptr,
             shadows,
             shadows ? &m_shadowsEnd : nullptr,
+            rain,
             gui};
 }
