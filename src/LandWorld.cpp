@@ -6934,10 +6934,10 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     {
         const float offset = static_cast<float>(i) * 5;
         forage(Mobs::CHICKEN, -73 + offset * 0.6f, -208 + offset);
-        forage(i % 2 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
+        forage(i % 2 != 0 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
         forage(Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
-        forage(Mobs::CHICKEN, 345 + offset, i % 2 ? -451.0f : -455.0f);
-        forage(i % 2 ? Mobs::COW : Mobs::SHEEP, 90 + offset, 237);
+        forage(Mobs::CHICKEN, 345 + offset, i % 2 != 0 ? -451.0f : -455.0f);
+        forage(i % 2 != 0 ? Mobs::COW : Mobs::SHEEP, 90 + offset, 237);
     }
     m_moving = out;
     return m_moving;
@@ -7006,7 +7006,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
             const float n = static_cast<float>(i);
             const float phase = n * 2.4f + x;
             const float t = time * (bees ? 1.4f : 1.1f) + phase;
-            const float side = i % 2 ? 1.f : -1.f;
+            const float side = i % 2 != 0 ? 1.f : -1.f;
             const float radius = bees ? 1.45f : 2.1f;
             const float offset = n * 4.6f;
             // Follow the bend of the opening, with space for the wings on either side.
