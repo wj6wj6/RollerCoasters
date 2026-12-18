@@ -174,6 +174,15 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   - 本程式自己的格式：`textures/<名稱>.png`，名稱見 `src/TexturePack.cpp` 的對照表（例如 `grass_top`、`stone`、`leaves_oak`），每一種貼圖都能換，包含方塊遊戲沒有對應的（窗戶、門、水晶、秋色樹葉、竹子）。
 - 島上、海底、軌道（枕木與鋼軌）、風車與熱氣球、列車，以及海裡的魚、海龜、魷魚、發光魷魚與海豚都會換成材質包的圖；雲與天空不換。
 - 只含陸地動物的 Java 材質包也能使用。ZIP 或資料夾內從 `assets/minecraft/textures/entity/` 起算，鸚鵡用 `parrot/parrot_red_blue.png`、`parrot/parrot_blue.png`、`parrot/parrot_green.png`（32×32 的整數倍），蜜蜂用 `bee/bee.png`，雞用 `chicken/chicken_temperate.png`、`chicken/chicken.png` 或 `chicken.png`（64×32 或 64×64 的整數倍）。缺圖或尺寸錯誤的種類會保留內建外觀。支援 PNG 貼圖，不載入自訂模型或動畫腳本。
+- Auto Ride 約 15 秒看右側雪坡山羊，32 秒看火山熔岩行者，46 秒看左側竹林熊貓，51 秒看紅樹林泥岸跳蛙。以下路徑相對於 `assets/minecraft/textures/entity/`，尺寸可用整數倍數。依列出順序取第一張尺寸合適的 PNG。
+
+  | 生物 | PNG 路徑 | 基準尺寸 |
+  |---|---|---|
+  | 熊貓 | `panda/panda.png`、`panda/playful_panda.png`、`panda/brown_panda.png` | 64×64 |
+  | 山羊 | `goat/goat.png` | 64×64 |
+  | 青蛙 | `frog/warm_frog.png`、`frog/temperate_frog.png`、`frog/cold_frog.png` | 48×48 |
+  | 熔岩行者 | `strider/strider.png` | 64×128 |
+
 - 島上的羊、豬、牛、雞、蜜蜂與三色鸚鵡是照方塊遊戲比例做的方塊模型，皮膚用材質包 `entity` 資料夾裡的圖（新版的 `pig_temperate`、`cow_temperate`、`sheep_wool` 與舊版的 `pig`、`cow`、`sheep_fur` 都認得），沒有時用同樣配置的內建皮膚；少數羊的羊毛是灰、黑或棕色。
 - 海裡的魚、海龜、魷魚與海豚：材質包有 `entity/fish/` 的 `cod`、`salmon`、`pufferfish`、`tropical_a`、`tropical_b`（與花紋 `tropical_a_pattern_1`～`6`、`tropical_b_pattern_1`～`6`）、`entity/turtle/big_sea_turtle`（新版叫 `entity/turtle/turtle`）、`entity/squid/squid`、`entity/squid/glow_squid` 或海豚（新版 26.1 起是 `entity/dolphin/dolphin`，舊版是 `entity/dolphin`）時，那種生物換成照方塊遊戲做的模型、貼上材質包的圖：珊瑚礁上的熱帶魚有 22 個品種（兩種體型 × 六種花紋，底色與花紋各染一種顏色），礁石間還有河豚（鼓起的樣子），開闊的沙地上有鱈魚與鮭魚，礁石與海藻上方有魷魚（西邊的晶洞一帶是會微微發光的發光魷魚），開闊海域有成群游過、偶爾躍出水面的海豚。材質包沒有那張圖（或尺寸不是 32×32、海龜 128×64、魷魚 64×32、海豚 64×64 的整數倍）時，那種生物維持原本的純色方塊；沒有材質包時全部是純色方塊，和以前一樣。程式只讀材質包裡的圖，本身不含任何遊戲原版的圖。
 - 材質包缺某種方塊時，改用最接近的方塊代替（例如秋色樹改用染橘的橡樹葉、窗戶用玻璃），所以用完整的材質包時不會留下內建畫風的方塊；材質包真的沒有的貼圖（例如有些材質包沒有水）才維持內建。替代規則見 [ADR 0005](docs/adr/0005-texture-packs.md)。

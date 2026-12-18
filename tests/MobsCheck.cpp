@@ -1,10 +1,10 @@
 // Checks the animals' models against their pictures (Mobs.h): every face of every box of the
-// sheep, the pig and the cow falls on painted texels of its built-in picture, within the
+// land animals falls on painted texels of its built-in picture, within the
 // picture, so a texture pack's pictures, laid out the same way, fit them too; and only the
 // picture sizes the layout allows are taken from a pack. Step 10b of the move to Vulkan: a
 // picture is laid out on a square as both renderers take it, and the quads (Mobs::quads, no
 // OpenGL) are the boxes' faces, placed by the matrix given, their texture coordinates in the
-// square's upper half, the limbs swinging with the stride.
+// square atlas, the limbs swinging with the stride.
 #include "MatrixMath.h"
 #include "Mobs.h"
 
@@ -40,7 +40,8 @@ bool opaque(const Mobs::Picture &p, int x0, int y0, int w, int h)
 int main()
 {
     const char *names[Mobs::KIND_COUNT] = {"sheep", "pig",        "cow",         "chicken",
-                                           "bee",   "red parrot", "blue parrot", "green parrot"};
+                                           "bee",   "red parrot", "blue parrot", "green parrot",
+                                           "panda", "goat",       "frog",        "strider"};
     for (int kind = 0; kind < Mobs::KIND_COUNT; ++kind)
     {
         bool painted = true, legs = true;
@@ -73,7 +74,7 @@ int main()
     for (int skin = 0; skin < Mobs::SKIN_COUNT; ++skin)
     {
         const Mobs::Picture p = Mobs::builtin(skin);
-        expect(p.width == (skin >= Mobs::RED_SKIN ? 32 : 64) && p.height == 32 &&
+        expect(Mobs::validator(skin)(p.width, p.height) &&
                    p.rgba.size() == static_cast<size_t>(p.width * p.height * 4),
                "built-in dimensions match the skin");
     }
@@ -97,6 +98,19 @@ int main()
 
     expect(Mobs::fitsParrot(32, 32) && Mobs::fitsParrot(128, 128) && !Mobs::fitsParrot(64, 32),
            "parrots require a square atlas");
+    expect(Mobs::validator(Mobs::FROG_SKIN)(96, 96) && !Mobs::validator(Mobs::FROG_SKIN)(64, 64) &&
+               Mobs::validator(Mobs::STRIDER_SKIN)(128, 256) &&
+               !Mobs::validator(Mobs::STRIDER_SKIN)(64, 64) &&
+               !Mobs::validator(Mobs::GOAT_SKIN)(64, 32) &&
+               !Mobs::validator(Mobs::PANDA_SKIN)(32, 32),
+           "biome skin aspect ratios and HD multiples");
+    const auto frog = Mobs::square(Mobs::builtin(Mobs::FROG_SKIN));
+    const auto strider = Mobs::square(Mobs::builtin(Mobs::STRIDER_SKIN));
+    expect(frog.width == 64 && frog.height == 64 && opaque(frog, 13, 30, 4, 2),
+           "48px frog face survives square upload");
+    expect(strider.width == 128 && strider.height == 128 && opaque(strider, 0, 65, 16, 4) &&
+               !opaque(strider, 64, 65, 1, 1),
+           "portrait strider keeps both legs and transparent padding");
     // square(): rows of nothing under a picture half as tall as wide, none for a square one
     {
         const Mobs::Picture p = Mobs::builtin(Mobs::SHEEP_WOOL);
@@ -157,8 +171,10 @@ int main()
             {
                 const BlockMesh::Vertex &v = still[b][i];
                 placed = placed &&
-                         std::fabs(v.pos[0] - 100.0f) < (kind == Mobs::BEE ? 12.0f : 8.0f) &&
-                         v.pos[1] >= 5.0f - 1e-3f && std::fabs(v.pos[2] + 40.0f) < 16.0f;
+                         std::fabs(v.pos[0] - 100.0f) <
+                             (kind == Mobs::BEE || kind >= Mobs::PANDA ? 12.0f : 8.0f) &&
+                         v.pos[1] >= 5.0f - 1e-3f &&
+                         std::fabs(v.pos[2] + 40.0f) < (kind >= Mobs::PANDA ? 25.0f : 16.0f);
                 const float length =
                     std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] +
                               v.normal[2] * v.normal[2]);

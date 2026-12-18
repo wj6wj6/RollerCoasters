@@ -32,6 +32,10 @@ enum Kind
     RED_PARROT,
     BLUE_PARROT,
     GREEN_PARROT,
+    PANDA,
+    GOAT,
+    FROG,
+    STRIDER,
     KIND_COUNT
 };
 
@@ -47,12 +51,14 @@ enum Skin
     RED_SKIN,
     BLUE_SKIN,
     GREEN_SKIN,
+    PANDA_SKIN,
+    GOAT_SKIN,
+    FROG_SKIN,
+    STRIDER_SKIN,
     SKIN_COUNT
 };
 
-// A picture as it comes (32 x 32 for parrots, otherwise 64 x 32, or a multiple;
-// some packs make it 64 x 64 with the same layout in its upper half), RGBA,
-// row 0 at the top.
+// Native PNG dimensions, RGBA, row zero at the top.
 struct Picture
 {
     int width = 0, height = 0;
@@ -73,6 +79,12 @@ bool fits(int width, int height);
 bool fitsParrot(int width, int height);
 inline auto validator(int skin)
 {
+    if (skin == FROG_SKIN)
+        return +[](int w, int h) { return w == h && w >= 48 && w % 48 == 0; };
+    if (skin == STRIDER_SKIN)
+        return +[](int w, int h) { return w >= 64 && w % 64 == 0 && h == w * 2; };
+    if (skin == PANDA_SKIN || skin == GOAT_SKIN)
+        return +[](int w, int h) { return w == h && w >= 64 && w % 64 == 0; };
     return skin >= RED_SKIN ? fitsParrot : fits;
 }
 
@@ -93,12 +105,8 @@ struct Box
 // The boxes of an animal (with its wool, for the sheep).
 std::vector<Box> model(int kind);
 
-// A picture laid out on a square, the way both renderers take the skins
-// (step 10b): one half as tall as it is wide gets as many see-through rows
-// under it (64 x 32 -> 64 x 64), so its layout fills the upper half, as a
-// 64 x 64 pack picture's does. A face is then at v / 64 of the height,
-// whichever the picture was, and Vulkan (whose block pictures are square)
-// can take it as it is. With nearest texels the same ones are read.
+// Pad to a square before upload. Frog UVs use 48 columns, strider UVs use
+// the left half of a 128-column square, including its lower rows.
 Picture square(Picture picture);
 
 // The skins as uploaded: a texture name for each.
