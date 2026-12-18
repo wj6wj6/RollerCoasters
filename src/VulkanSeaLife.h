@@ -94,7 +94,7 @@ class VulkanSeaLife : public VulkanSea::Drawer
     {
         // The final descriptor holds the built-in tour atlas, not a pack skin.
         int worn = 0;
-        for (size_t i = 0; i + 1 < m_pictures.size(); ++i)
+        for (size_t i = 0; i + OceanWorld::builtInLifePictures < m_pictures.size(); ++i)
             if (m_pictures[i].width > 0)
                 ++worn;
         return worn;
