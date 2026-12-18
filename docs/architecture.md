@@ -51,11 +51,12 @@ flowchart LR
     Menu --> Saved
     Script[scripts/control-app.ps1] -->|--doctor / --screenshot| Main
     Main -->|applyOptions| Window
-    Menu -->|Cinematic| Window
+    Menu -->|Cinematic Ride 或 Chase Ride| Window
     Window -->|世界顯示後累計秒數| Show[TourShow / 單調三次曲線、日照與視角]
     Show -->|trainU| Track
     Show -->|timeOfDay| Settings
-    Show -->|FOV、林間轉頭與抬頭時機| View
+    Show -->|車頭與追車的 FOV、取景時機| View
+    Window -->|演出中 F5 切換 Train 與 Chase| View
     Window -->|showClock| Ocean
     Window -->|Frame.show| VkScene
     VkScene -->|演出時間| VkLife

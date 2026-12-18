@@ -133,7 +133,7 @@ class TrainWindow
     // What the controls are set to; the view and the menu read and change it.
     SceneSettings settings;
     double showClock = -1;
-    void beginShow(float at = 0);
+    void beginShow(float at = 0, bool chase = false);
     void stopShow();
     // Which key does what (Options > Controls); read from data/keybinds.txt.
     KeyBinds keys;

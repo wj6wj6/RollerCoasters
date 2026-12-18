@@ -742,10 +742,15 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::SelectWorld);
         return;
     }
-    if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Cinematic Ride (2 min)", onGrandTour(tw),
+    if (gui.button({cx - 100, y + 24, 110, kButtonH}, "Cinematic Ride", onGrandTour(tw),
                    ui::kYellow))
     {
         tw.beginShow();
+        return;
+    }
+    if (gui.button({cx + 14, y + 24, 86, kButtonH}, "Chase Ride", onGrandTour(tw), ui::kYellow))
+    {
+        tw.beginShow(0, true);
         return;
     }
     if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Load Track..."))
@@ -888,7 +893,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::Controls);
     if (gui.button({cx - 102, y + 96, 98, kButtonH}, "Cinematic", onGrandTour(tw)))
     {
-        tw.beginShow();
+        tw.beginShow(0, tw.settings.camera == CameraView::Chase);
         return;
     }
     if (gui.button({cx + 4, y + 96, 98, kButtonH}, "Grand Tour"))

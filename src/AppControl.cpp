@@ -416,9 +416,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         options.camera = Camera::Fly;
     }
-    if (options.tourAt >= 0 && (options.menu != Menu::None || options.flyPose))
+    if (options.tourAt >= 0 &&
+        (options.menu != Menu::None || options.flyPose ||
+         (options.camera != Camera::Keep && options.camera != Camera::Train &&
+          options.camera != Camera::Chase)))
     {
-        error = "--tour-at needs an unobstructed train camera";
+        error = "--tour-at requires train or chase camera and no menu";
         return false;
     }
     if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
