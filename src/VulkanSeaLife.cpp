@@ -65,7 +65,7 @@ bool VulkanSeaLife::start(VulkanRenderer &renderer, VulkanSun &sun, std::string 
     m_error.clear();
     // a set for every picture a creature may wear, each the white one
     // until setPictures()
-    m_pictureSets.assign(OceanWorld::lifePictures(nullptr).size(), VK_NULL_HANDLE);
+    m_pictureSets.assign(OceanWorld::lifePictures(nullptr).size() + 1, VK_NULL_HANDLE);
     m_pictures.clear();
     if (!makeTexture(error) || !makeLayouts(error) || !makeCube(error))
     {

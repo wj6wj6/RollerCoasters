@@ -104,5 +104,33 @@ int main()
             return 1;
         }
     }
+    OceanWorld world;
+    const auto &pictures = world.lifePictures();
+    const int atlas = static_cast<int>(pictures.size()) - 1;
+    if (atlas < 0 || pictures.back().rgba.size() != 64 * 128 * 4)
+        return 1;
+    for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
+    {
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        int mapped = 0, jaws = 0;
+        for (const auto &box : boxes)
+        {
+            if (box.picture != atlas)
+                continue;
+            ++mapped;
+            if (box.netV[0] == 0.75f)
+                ++jaws;
+            for (int c = 0; c < 24; ++c)
+            {
+                float xyz[3], uv[2];
+                OceanWorld::boxCorner(box, c, xyz, uv);
+                if (!(uv[0] >= 0 && uv[0] <= 1 && uv[1] >= box.netV[0] &&
+                      uv[1] <= box.netV[0] + 0.25f))
+                    return 1;
+            }
+        }
+        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 1 : 0))
+            return 1;
+    }
     return 0;
 }

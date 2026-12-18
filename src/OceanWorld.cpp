@@ -2045,6 +2045,71 @@ void setGlow(float glow)
     glMultiTexCoord4f(GL_TEXTURE1, glow, 0.0f, 0.0f, 1.0f);
 }
 
+// Four 64x32 unfolded cube nets. The first three modulate the original
+// colour. The muzzle has its own palette, with teeth along both lower edges.
+enum class Surface
+{
+    Scales,
+    Stone,
+    Skin,
+    Muzzle,
+    Crystal
+};
+
+SeaCreatures::Picture tourAtlas()
+{
+    SeaCreatures::Picture pic;
+    pic.width = 64;
+    pic.height = 128;
+    pic.rgba.reserve(64 * 128 * 4);
+    for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 64; ++x)
+        {
+            int row = y % 32;
+            int noise = (x * 47 + y * 73 + x * y * 17) % 29;
+            int value = 255 - noise;
+            if (y < 32)
+            {
+                int stagger = (x + ((row / 4) % 2) * 2) % 4;
+                if (row % 4 == (stagger == 0 ? 2 : 3))
+                    value -= 44;
+            }
+            else if (y < 64)
+            {
+                value -= ((x / 3 + y / 3 * 5) % 4) * 12;
+            }
+            else if (y < 96)
+            {
+                value = 255 - noise / 2 - ((x / 4 + y / 3) % 3) * 9;
+            }
+            int r = value, g = value, b = value;
+            if (y >= 96)
+            {
+                // Each cheek occupies a 16-pixel side of the net. Local +Y is up.
+                bool side = x < 16 || (x >= 32 && x < 48);
+                bool tooth = side && row >= 16 && row < 20 && x % 3 == 1;
+                r = tooth ? 246 : 112 + noise;
+                g = tooth ? 222 : 8 + noise / 4;
+                b = tooth ? 183 : 14 + noise / 3;
+            }
+            for (int channel : {r, g, b, 255})
+                pic.rgba.push_back(static_cast<unsigned char>(channel));
+        }
+    return pic;
+}
+
+void mapSurface(OceanWorld::Box &box, int atlas, Surface surface)
+{
+    box.picture = atlas;
+    box.netV[0] =
+        static_cast<float>(surface == Surface::Crystal ? Surface::Stone : surface) * 0.25f;
+    for (int axis = 1; axis <= 3; ++axis)
+    {
+        box.netU[axis] = 0.25f;
+        box.netV[axis] = 0.125f;
+    }
+}
+
 // The sea life as boxes (OceanWorld::seaLife), with OpenGL's matrix stack,
 // current colour and glow kept by hand: each call does to `matrix` what the
 // OpenGL call of the same name did to the top of the stack (MatrixMath.h's
@@ -2101,6 +2166,8 @@ struct Life
         for (int k = 0; k < 3; ++k)
             b.colour[k] = current[k];
         b.glow = glow;
+        if (atlas >= 0 && (glow == 0 || surface == Surface::Crystal))
+            mapSurface(b, atlas, surface);
         out.push_back(b);
     }
     // A box of a block game's model (SeaCreatures.h) on a part whose matrix
@@ -2143,6 +2210,8 @@ struct Life
     }
 
     std::vector<OceanWorld::Box> &out;
+    int atlas = -1;
+    Surface surface = Surface::Stone;
     float matrix[16];
     std::vector<std::array<float, 16>> saved;
     unsigned char current[3] = {255, 255, 255};
@@ -2256,12 +2325,6 @@ void fireDragon(Life &life, float age)
         life.rotate(-3 + 4 * sinf(4 * age + static_cast<float>(i)), 1, 0, 0);
         life.colour(136, 13, 21);
         life.box(-1.3f, -1.3f, -1.2f, 1.3f, 1.5f, 1.2f);
-        for (int j = 0; j < 5; ++j)
-        {
-            float z = static_cast<float>(j) * 0.43f - 1.09f;
-            life.colour(133 + ((i * 7 + j * 13) % 4) * 7, 16, 22);
-            life.box(-1.32f, -0.85f, z, 1.32f, 0.1f, z + 0.42f);
-        }
         life.colour(105, 12, 20);
         life.box(-1, -1.55f, -1.1f, 1, -1.3f, 1.1f);
         life.colour(210, 191, 157);
@@ -2270,13 +2333,11 @@ void fireDragon(Life &life, float age)
     life.rotate(-9 * bank, 0, 1, 0);
     life.colour(119, 8, 15);
     life.box(-1.7f, -0.7f, -2, 1.7f, 1.55f, 1);
-    life.box(-1.31f, -0.55f, -6, 1.31f, 0.68f, -1.9f);
-    for (int i = 0; i < 9; ++i)
-    {
-        float z = -6 + static_cast<float>(i) * 0.44f;
-        life.colour(124 + (i * 5 % 3) * 9, 10, 16);
-        life.box(-1.32f, -0.48f, z, 1.32f, 0.14f, z + 0.43f);
-    }
+    if (life.atlas >= 0)
+        life.colour(255, 255, 255);
+    life.surface = Surface::Muzzle;
+    life.box(-1.31f, -0.76f, -6, 1.31f, 0.68f, -1.9f);
+    life.surface = Surface::Scales;
     for (int side : {-1, 1})
     {
         life.push();
@@ -2290,12 +2351,6 @@ void fireDragon(Life &life, float age)
         life.box(0.68f, 0.68f, -5.8f, 1.06f, 0.72f, -5.3f);
         life.colour(87, 6, 12);
         life.box(1, 0.82f, -2.3f, 1.85f, 1.36f, 0);
-        life.colour(248, 222, 187);
-        for (int i = 0; i < 7; ++i)
-        {
-            float z = -5.92f + 0.56f * static_cast<float>(i);
-            life.box(1, -0.94f, -0.03f + z, 1.28f, -0.54f, z + 0.27f);
-        }
         life.translate(1.12f, 1.32f, 0);
         life.rotate(-18, 0, 0, 1);
         life.rotate(47, 1, 0, 0);
@@ -2422,6 +2477,7 @@ void tourArch(Life &life, float t)
             life.pop();
         }
     }
+    life.surface = Surface::Scales;
     fireDragon(life, age);
     life.pop();
 }
@@ -2515,17 +2571,17 @@ void tourOre(Life &life, float t)
     life.pop();
 }
 
-// Place the luminous chevrons relative to the actual B-spline.
-// The clear corridor is 8.5 wide on either side of its centre line.
+// Asymmetric geodes along the tunnel walls lead into the breakable seam.
 void tourTunnel(Life &life, float t)
 {
     if (t < 89 || t > 102)
         return;
     tourOre(life, t);
+    life.surface = Surface::Crystal;
     float u = TourShow::position(t);
-    for (int i = 0; i < 30; ++i)
+    for (int i = 0; i < 14; ++i)
     {
-        float v = 16.95f + 0.071f * static_cast<float>(i);
+        float v = 16.95f + 0.155f * static_cast<float>(i);
         float power = TourShow::fade(u - v, -0.55f, -0.18f);
         if (power <= 0 || u > v + 0.18f)
             continue;
@@ -2535,17 +2591,29 @@ void tourTunnel(Life &life, float t)
         life.push();
         life.translate(a[0], a[1], a[2]);
         life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
-        life.glow = 1.3f * power;
-        life.colour(32 + 7 * i, 202 - 5 * i, 255);
-        for (int side : {-1, 1})
+        life.scale(i % 2 == 0 ? 1.0f : -1.0f, 1, 1);
+        life.translate(5.6f, 0.15f + static_cast<float>(i % 3) * 0.4f, 0);
+        life.glow = 0;
+        life.colour(60, 80, 100);
+        life.box(-0.65f, -3, -1.15f, 2, 0.12f, 1.15f);
+        life.colour(47, 67, 91);
+        life.box(-1.35f, -3, -1.9f, 2, -0.65f, 1.9f);
+        for (int j = 0; j < 5; ++j)
         {
-            float x = static_cast<float>(side) * 4.7f;
-            for (int j = 0; j < 3; ++j)
-            {
-                float y = 1.4f + static_cast<float>(j) * 1.3f;
-                float z = j == 1 ? 0.8f : 0;
-                life.box(x - 0.24f, y, z - 0.35f, x + 0.24f, y + 1, z + 0.35f);
-            }
+            life.push();
+            float f = static_cast<float>(j);
+            life.translate(-0.76f + 0.22f * f, 0, 0.64f * (f - 2));
+            life.rotate(9 + f * 6, 0, 0, 1);
+            life.rotate((f - 2) * 17, 1, 0, 0);
+            float h = 1.35f + 0.45f * static_cast<float>((i * 7 + j * 3) % 5);
+            int red = (i % 3 == 0 ? 133 : 20) + j * 7;
+            life.glow = 0.42f * power;
+            life.colour(red, 116 + 13 * j, 218);
+            life.box(-0.28f, -1.25f, -0.28f, 0.28f, h, 0.28f);
+            life.glow = 0.85f * power;
+            life.colour(red + 48, 195, 255);
+            life.box(-0.21f, h, -0.21f, 0.21f, h + 0.36f, 0.21f);
+            life.pop();
         }
         life.pop();
     }
@@ -2607,13 +2675,13 @@ void tourSparks(Life &life, float t)
             life.box(x - r, y - r, z - r, x + r, y + r, z + r);
         }
     }
-    if (t >= 105)
+    if (t >= 104)
     {
         for (int k = 0; k < 16; ++k)
         {
             float age = t - (k < 10 ? 105.7f + 1.19f * static_cast<float>(k)
                                     : 116.45f + 0.23f * static_cast<float>(k - 10));
-            if (age < 0 || age > 2.4f)
+            if (age < -1 || age >= 2.4f)
                 continue;
             float cx = k < 10 ? -114 + static_cast<float>((k * 67) % 160)
                               : -185 + static_cast<float>(k - 10) * 42;
@@ -2622,23 +2690,75 @@ void tourSparks(Life &life, float t)
             constexpr int colors[][3] = {
                 {255, 151, 38}, {47, 232, 255}, {255, 52, 139}, {166, 101, 255}};
             const auto &c = colors[k % 4];
-            for (int i = 0; i < 96; ++i)
+            if (age < 0)
+            {
+                life.colour(255, 215, 135);
+                for (int j = 0; j < 14; ++j)
+                {
+                    float u = age + 1 - 0.023f * static_cast<float>(j);
+                    if (u < 0)
+                        continue;
+                    float y = 6 + (cy - 6) * u * (1.45f - 0.45f * u);
+                    float r = 0.65f - 0.037f * static_cast<float>(j);
+                    life.glow = 3 * r;
+                    life.box(cx - r, y - r, cz - r, cx + r, y + r, cz + r);
+                }
+                continue;
+            }
+            if (age < 0.13f)
+            {
+                float r = 4 * (1 - age / 0.13f);
+                life.glow = 3;
+                life.colour(255, 246, 209);
+                life.box(cx - r, cy - r, cz - r, cx + r, cy + r, cz + r);
+            }
+            // Alternate spherical shells and five-point stars. Sample the same
+            // ballistic path at earlier times for the trails, including on seek.
+            bool star = k % 4 == 2;
+            int count = star ? 80 : 96;
+            for (int i = 0; i < count; ++i)
             {
                 float a = static_cast<float>(i) * 2.39996f;
                 float h = static_cast<float>(i) / 48 - 1;
                 float d = sqrtf(1 - h * h);
-                for (int j = 0; j < 3; ++j)
+                float dx = cosf(a) * d, dz = sinf(a) * d;
+                if (star)
                 {
-                    float u = age - 0.082f * static_cast<float>(j);
+                    int edge = i / 8;
+                    float f = static_cast<float>(i % 8) / 8;
+                    float angle = 0.62831853f * static_cast<float>(edge);
+                    float r = edge % 2 == 0 ? 1.0f : 0.44f;
+                    float next = angle + 0.62831853f;
+                    dx = (1 - f) * r * sinf(angle) + f * (1.44f - r) * sinf(next);
+                    h = (1 - f) * r * cosf(angle) + f * (1.44f - r) * cosf(next);
+                    dz = 0;
+                }
+                if (age > 1.15f && (static_cast<int>(age * 14) + i * 7) % 5 < 2)
+                    continue;
+                for (int j = 0; j < (star ? 1 : 3); ++j)
+                {
+                    float u = age - 0.072f * static_cast<float>(j);
                     if (u < 0)
                         continue;
-                    float s = 30 * (1 - expf(-1.65f * u));
-                    float x = cx + cosf(a) * s * d, z = cz + sinf(a) * s * d;
-                    float y = cy + h * s - 5 * u * u;
-                    float r = (1 - age / 2.4f) * (1.35f - 0.32f * static_cast<float>(j));
-                    life.colour(c[0], c[1], c[2]);
-                    life.glow = 3.0f * r;
-                    life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+                    float s = (k % 3 == 0 ? 23.0f : 32.0f) * (1 - expf(-3.5f * u));
+                    float x = cx + dx * s, z = cz + dz * s, y = cy + h * s - 4 * u * u;
+                    float r = (1 - TourShow::fade(age, 1, 2.4f)) *
+                              (0.89f - 0.21f * static_cast<float>(j));
+                    float fade = TourShow::fade(age, 0.7f, 1.85f);
+                    life.colour(c[0] + static_cast<int>((255 - c[0]) * fade),
+                                c[1] + static_cast<int>((205 - c[1]) * fade),
+                                c[2] + static_cast<int>((99 - c[2]) * fade));
+                    life.glow = 1.7f * r;
+                    if (j == 0 && (star || i % 5 == 0))
+                    {
+                        float arm = 1.6f * r;
+                        life.box(x - arm, y - r * 0.45f, z - r * 0.45f, x + arm, y + r * 0.45f,
+                                 z + r * 0.45f);
+                        life.box(x - r * 0.45f, y - arm, z - r * 0.45f, x + r * 0.45f, y + arm,
+                                 z + r * 0.45f);
+                    }
+                    else
+                        life.box(x - r, y - r, z - r, x + r, y + r, z + r);
                 }
             }
         }
@@ -4600,8 +4720,19 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
     if (show >= 0)
     {
         Life effects(out);
+        if (pictures && pictures->size() > static_cast<size_t>(kLifePictures) &&
+            (*pictures)[kLifePictures].width == 64 && (*pictures)[kLifePictures].height == 128)
+        {
+            effects.atlas = kLifePictures;
+            // Keep pack-provided fish skins and their UVs intact.
+            for (auto &box : out)
+                if (box.picture < 0 && box.glow == 0)
+                    mapSurface(box, kLifePictures, Surface::Skin);
+        }
         tourArch(effects, show);
+        effects.surface = Surface::Skin;
         tourWhale(effects, show);
+        effects.surface = Surface::Stone;
         tourSparks(effects, show);
         tourSpray(effects, show);
         tourTunnel(effects, show);
@@ -4663,6 +4794,7 @@ const std::vector<SeaCreatures::Picture> &OceanWorld::lifePictures()
     if (m_lifeStale)
     {
         m_lifePictures = lifePictures(m_pack.get());
+        m_lifePictures.push_back(tourAtlas());
         m_lifeStale = false;
     }
     return m_lifePictures;

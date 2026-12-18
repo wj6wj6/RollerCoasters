@@ -53,6 +53,8 @@ $Scenarios = @(
     @{ Name = 'show-spray'; Args = @('--tour-at', '61.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-ore'; Args = @('--tour-at', '95.7', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-break'; Args = @('--tour-at', '95.9', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-geode'; Args = @('--tour-at', '95.25', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-star'; Args = @('--tour-at', '113.5', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-tunnel'; Args = @('--tour-at', '95'); Expect = 0; Shot = $true }
     @{ Name = 'show-reef'; Args = @('--tour-at', '81.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-finale'; Args = @('--tour-at', '118', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

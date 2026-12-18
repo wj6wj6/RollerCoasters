@@ -154,7 +154,7 @@ class OceanWorld
     // an empty one (width 0) where the pack has none, or has it in a size
     // its layout does not fit, and that creature keeps its plain boxes.
     static std::vector<SeaCreatures::Picture> lifePictures(const TexturePack::Pack *pack);
-    // This world's, from the pack setTexturePack() gave.
+    // Pack slots followed by the built-in cinematic atlas shared by GL and Vulkan.
     const std::vector<SeaCreatures::Picture> &lifePictures();
     // A point of the corner of a box, and where it lies in its picture
     // (u, v), as seaLife()'s nets give it: corner c (0..23) of SeaCreatures::kCube.
