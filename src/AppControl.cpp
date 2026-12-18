@@ -222,7 +222,8 @@ const char *usage()
            "                      [--graphics classic|low|medium|high|ultra]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
-           "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120>]\n"
+           "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> "
+           "[--director]]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
            "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
 }
@@ -261,6 +262,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         {
             if (!setMode(Mode::Help))
                 return false;
+            continue;
+        }
+        if (arg == "--director")
+        {
+            options.director = true;
+            sceneOptions = true;
             continue;
         }
         if (arg == "--doctor")
@@ -415,6 +422,11 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             return false;
         }
         options.camera = Camera::Fly;
+    }
+    if (options.director && (options.tourAt < 0 || options.camera != Camera::Keep))
+    {
+        error = "--director requires --tour-at without --camera";
+        return false;
     }
     if (options.tourAt >= 0 &&
         (options.menu != Menu::None || options.flyPose ||

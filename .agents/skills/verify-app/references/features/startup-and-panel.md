@@ -101,6 +101,6 @@
 
 ## Cinematic Ride
 
-標題點 Cinematic Ride（車頭）或 Chase Ride（追車）。原版 Grand Tour 從 Chase 按 Esc → Cinematic 應沿用追車，其他相機由車頭開始。用 `smoke -Only show` 比較火山、石拱崩落、水花、巨鯨、隧道與海灣煙火，另以 `--tour-at 81.2 --renderer vulkan` 看遺跡上方的巨鯨。一般遊玩維持原本生物與光照。
+標題點 Auto Ride（自動運鏡）、Train（車頭）或 Chase（追車）。原版 Grand Tour 從 Chase 按 Esc → Cinematic 應沿用追車，其他相機由車頭開始。用 `smoke -Only show` 比較火山、石拱崩落、水花、巨鯨、隧道與海灣煙火，另以 `--tour-at 81.2 --renderer vulkan` 看遺跡上方的巨鯨。一般遊玩維持原本生物與光照。
 
 手動看完整一圈，確認載入不偷跑、山頂減速、俯衝後視野復原、入水後光線仍亮、煙火在前方。P 暫停與續播，終點停車再按 P 重播，Esc 回普通模式。改一個控制點確認展示按鈕停用，Undo 後可用。

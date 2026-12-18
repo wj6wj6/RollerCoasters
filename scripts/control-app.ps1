@@ -38,6 +38,12 @@ $PidFile = Join-Path $VerifyDir 'app.pid'
 # name, arguments, the exit code expected. Screenshots are named after the scenario.
 $Scenarios = @(
     @{ Name = 'doctor'; Args = @('--doctor'); Expect = 0 }
+    @{ Name = 'show-auto-pull'; Args = @('--tour-at', '40.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-return'; Args = @('--tour-at', '43.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-reef'; Args = @('--tour-at', '81.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-bay'; Args = @('--tour-at', '111.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-finale'; Args = @('--tour-at', '118', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-chase-arch'; Args = @('--tour-at', '41.7', '--camera', 'chase', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-chase-reef'; Args = @('--tour-at', '81.8', '--camera', 'chase', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-chase-tunnel'; Args = @('--tour-at', '95.9', '--camera', 'chase', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

@@ -48,6 +48,11 @@ inline float fade(float t, float a, float b)
     float x = (t - a) / (b - a);
     return x * x * (3 - 2 * x);
 }
+// Zero rides at the front, one follows the last car. Ease only in open sky.
+inline float chaseWeight(float t)
+{
+    return fade(t, 39.3f, 40.9f) - fade(t, 42.55f, 44.25f) + fade(t, 109, 114);
+}
 inline float hour(float t)
 {
     // Daylight on the reef. The sun sets while the rider is in the tunnel.

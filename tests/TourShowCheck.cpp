@@ -7,11 +7,18 @@ int main()
 {
     if (OceanWorld::demoTrack().size() != 62 * 3 || OceanWorld::landStart() != 24)
         return 1;
+    if (TourShow::chaseWeight(21) != 0 || TourShow::chaseWeight(41) != 1 ||
+        TourShow::chaseWeight(81) != 0 || TourShow::chaseWeight(95) != 0 ||
+        TourShow::chaseWeight(118) != 1)
+        return 1;
     float last = TourShow::position(0);
     int wraps = 0;
     for (int frame = 1; frame <= 7200; ++frame)
     {
         float t = static_cast<float>(frame) / 60;
+        float w = TourShow::chaseWeight(t);
+        if (!(w >= 0 && w <= 1 && std::fabs(w - TourShow::chaseWeight(t - 1.0f / 60)) < 0.016f))
+            return 1;
         float u = TourShow::position(t);
         if (u < last - 31)
             ++wraps;
