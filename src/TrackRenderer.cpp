@@ -88,85 +88,47 @@ void setTexel(std::vector<unsigned char> &pixels, int x, int y, int r, int g, in
     pixels[index + 3] = 255;
 }
 
-// Oak-like planks. x runs along the sleeper; every 4 rows is one plank band and
-// each sleeper shows a different band, starting with its darker seam row.
+// Weathered sleepers. Keep the warm highlights sparse so the grain
+// still reads as brown in full sun. Each sleeper uses one four-row band.
 std::vector<unsigned char> makeWoodPixels()
 {
     std::vector<unsigned char> pixels(static_cast<size_t>(kTextureSize) * kTextureSize * 4);
     for (int y = 0; y < kTextureSize; ++y)
     {
-        const int rowInBand = y % 4;
-        const int rowShade = static_cast<int>(hash2(0, y, 11u) % 3) * 8 - 8;
+        const int row = y % 4;
         for (int x = 0; x < kTextureSize; ++x)
         {
             const unsigned int h = hash2(x, y, 7u);
-            const int noise = static_cast<int>(h % 9) - 4;
-            int r = 150, g = 107, b = 62; // light oak
-            if (rowInBand == 0 || x == 0 || x == kTextureSize - 1)
-            {
-                r = 92;
-                g = 62;
-                b = 34; // dark seam and end grain
-            }
-            else if (rowInBand == 3)
-            {
-                r = 124;
-                g = 87;
-                b = 50; // shaded lower edge of the plank
-            }
-            else if ((x + y * 5) % 7 == 0 || h % 11 == 0)
-            {
-                r = 112;
-                g = 78;
-                b = 44; // grain streaks
-            }
-            r += rowShade;
-            g += rowShade;
-            b += rowShade;
-            setTexel(pixels, x, y, r, g, b, noise);
+            const int noise = static_cast<int>(h % 7) - 3;
+            if (row == 0 || x == 0 || x == kTextureSize - 1)
+                setTexel(pixels, x, y, 81, 61, 36, noise);
+            else if (row == 3 || (x + y * 5) % 7 == 0 || h % 11 == 0)
+                setTexel(pixels, x, y, 103, 80, 44, noise);
+            else if (h % 8 == 0)
+                setTexel(pixels, x, y, 150, 116, 65, noise);
+            else
+                setTexel(pixels, x, y, 126, 98, 55, noise);
         }
     }
     return pixels;
 }
 
-// Iron bar. x runs along the rail; each face reads as dark edge, bright centre, dark edge,
-// with a darker joint every 16 texels and a few speckles.
+// Neutral grey running surface with darker sides. Leave glints to the lighting.
 std::vector<unsigned char> makeIronPixels()
 {
     std::vector<unsigned char> pixels(static_cast<size_t>(kTextureSize) * kTextureSize * 4);
     for (int y = 0; y < kTextureSize; ++y)
     {
-        const int band = y < 5 ? 0 : (y < 11 ? 1 : 2);
+        const bool worn = y >= 5 && y < 11;
         for (int x = 0; x < kTextureSize; ++x)
         {
             const unsigned int h = hash2(x, y, 3u);
-            const int noise = static_cast<int>(h % 7) - 3;
-            int r = 112, g = 115, b = 124; // edge grey
-            if (band == 1)
-            {
-                r = 182;
-                g = 185;
-                b = 192; // polished centre
-                if (h % 13 == 0)
-                {
-                    r = 206;
-                    g = 209;
-                    b = 215; // glint
-                }
-            }
-            else if (h % 9 == 0)
-            {
-                r = 88;
-                g = 90;
-                b = 98; // speckle
-            }
+            int grey = worn ? 156 : 104;
+            if (h % 9 == 0)
+                grey = worn ? 171 : 92;
             if (x == 0)
-            {
-                r = 64;
-                g = 66;
-                b = 74; // rail joint
-            }
-            setTexel(pixels, x, y, r, g, b, noise);
+                grey = 72;
+            setTexel(pixels, x, y, grey, grey, grey, static_cast<int>(h % 5) - 2);
         }
     }
     return pixels;
@@ -593,6 +555,8 @@ std::vector<unsigned char> trackIronPixels()
 void trackPictures(const TexturePack::Pack *pack, std::vector<unsigned char> &wood,
                    std::vector<unsigned char> &iron)
 {
+    if (pack && pack->railPictures(wood, iron))
+        return;
     using Use = TexturePack::Pack::Use;
     if (!pack ||
         !pack->standIn("spruce_planks|planks_spruce|oak_planks|planks_oak", Use::SOLID, wood))
@@ -735,7 +699,7 @@ void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool d
         if (!doingShadows)
         {
             glBindTexture(GL_TEXTURE_2D, m_ironTexture);
-            // polished steel, for the light shader (put back by glPopAttrib)
+            // brushed steel, for the light shader (put back by glPopAttrib)
             glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(Materials::Steel));
         }
         glDrawArrays(GL_QUADS, m_mesh.sleeperVertexCount(), m_mesh.plateVertexCount());

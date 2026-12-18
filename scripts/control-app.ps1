@@ -28,7 +28,9 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string] $Config = 'Release',
     # The program to drive; found under out/ when not given.
-    [string] $Exe = ''
+    [string] $Exe = '',
+    [string] $ReviewPack = '',
+    [switch] $BuiltIn
 )
 . "$PSScriptRoot/common.ps1"
 
@@ -132,6 +134,10 @@ $Scenarios = @(
     @{ Name = 'world-underwater-fast'; Args = @('--underwater', 'fast', '--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater-particles-minimal'; Args = @('--particles', 'minimal', '--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-reef-heights'; Args = @('--u', '4.5', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'track-rails-day'; Args = @('--tour-at', '4.55', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'track-rails-glare'; Args = @('--tour-at', '51.15', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'track-rails-glare-vulkan'; Args = @('--tour-at', '51.15', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'track-rails-sunset'; Args = @('--tour-at', '107', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-close'; Args = @('--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-trestles-night'; Args = @('--u', '22', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'world-forest-night'; Args = @('--u', '56', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
@@ -194,9 +200,25 @@ function Expand-Arguments([string[]] $arguments, [hashtable] $fixtures) {
         })
 }
 
+# Apply the local review pack only to screenshots. Explicit pack tests win.
+function Find-ReviewPack([string] $program) {
+    if ($BuiltIn) { return '' }
+    if ($ReviewPack) { return (Resolve-Path -LiteralPath $ReviewPack -ErrorAction Stop).Path }
+    $file = 'texturepacks/Classic Faithful 32x - java-snapshot.zip'
+    foreach ($root in @((Split-Path -Parent $program), "$ProjectRoot/data", "$ProjectRoot/out/build/vs/Debug")) {
+        $candidate = Join-Path $root $file
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return ''
+}
+
 # Runs the program once; returns the exit code and keeps its output in a log.
 function Invoke-Program([string] $program, [string[]] $arguments, [string] $logName) {
     New-Item -ItemType Directory -Force -Path $VerifyDir | Out-Null
+    if ($arguments -contains '--screenshot' -and $arguments -notcontains '--pack') {
+        $packPath = Find-ReviewPack $program
+        if ($packPath) { $arguments += @('--pack', $packPath) }
+    }
     $log = Join-Path $VerifyDir "$logName.log"
     Write-Host "+ $program $($arguments -join ' ')"
     & $program @arguments *> $log
