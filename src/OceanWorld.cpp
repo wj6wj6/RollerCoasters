@@ -2106,7 +2106,8 @@ void mapSurface(OceanWorld::Box &box, int atlas, Surface surface)
     for (int axis = 1; axis <= 3; ++axis)
     {
         box.netU[axis] = 0.25f;
-        box.netV[axis] = 0.125f;
+        // Keep the top and bottom texel centres inside this band without moving V1.
+        box.netV[axis] = 0.125f - (axis == 2 ? 0.5f / 128 : 0.0f);
     }
 }
 
@@ -2583,8 +2584,7 @@ void tourTunnel(Life &life, float t)
     {
         float v = 16.95f + 0.155f * static_cast<float>(i);
         float power = TourShow::fade(u - v, -0.55f, -0.18f);
-        if (power <= 0 || u > v + 0.18f)
-            continue;
+        // Keep the rock and crystals present throughout the tunnel; only light varies.
         float a[3], b[3];
         ridePoint(v, 3, a);
         ridePoint(v + 0.01f, 3, b);
@@ -2718,10 +2718,9 @@ void tourSparks(Life &life, float t)
             int count = star ? 80 : 96;
             for (int i = 0; i < count; ++i)
             {
-                float a = static_cast<float>(i) * 2.39996f;
-                float h = static_cast<float>(i) / 48 - 1;
-                float d = sqrtf(1 - h * h);
-                float dx = cosf(a) * d, dz = sinf(a) * d;
+                if (age > 1.15f && (static_cast<int>(age * 14) + i * 7) % 5 < 2)
+                    continue;
+                float h, dx, dz;
                 if (star)
                 {
                     int edge = i / 8;
@@ -2733,8 +2732,14 @@ void tourSparks(Life &life, float t)
                     h = (1 - f) * r * cosf(angle) + f * (1.44f - r) * cosf(next);
                     dz = 0;
                 }
-                if (age > 1.15f && (static_cast<int>(age * 14) + i * 7) % 5 < 2)
-                    continue;
+                else
+                {
+                    float a = static_cast<float>(i) * 2.39996f;
+                    h = static_cast<float>(i) / 48 - 1;
+                    float d = sqrtf(1 - h * h);
+                    dx = cosf(a) * d;
+                    dz = sinf(a) * d;
+                }
                 for (int j = 0; j < (star ? 1 : 3); ++j)
                 {
                     float u = age - 0.072f * static_cast<float>(j);
