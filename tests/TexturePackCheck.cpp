@@ -450,9 +450,9 @@ int main()
         TexturePack::Pack birds;
         check(!birds.open(root.u8string()),
               "invalid parrot dimensions alone cannot qualify a pack");
-        std::string error;
+        std::string pngError;
         const std::vector<unsigned char> pixels(32 * 32 * 4, 255);
-        check(AppControl::writePng(file.u8string(), pixels, 32, 32, error, 4) &&
+        check(AppControl::writePng(file.u8string(), pixels, 32, 32, pngError, 4) &&
                   birds.open(root.u8string()) && birds.coverage() == 0,
               "a parrot-only pack works without block textures");
     }
