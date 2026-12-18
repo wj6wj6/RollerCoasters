@@ -6936,7 +6936,7 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
         forage(Mobs::CHICKEN, -73 + offset * 0.6f, -208 + offset);
         forage(i % 2 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
         forage(Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
-        forage(Mobs::CHICKEN, 345 + offset, i % 2 ? -451 : -455);
+        forage(Mobs::CHICKEN, 345 + offset, i % 2 ? -451.0f : -455.0f);
         forage(i % 2 ? Mobs::COW : Mobs::SHEEP, 90 + offset, 237);
     }
     m_moving = out;
