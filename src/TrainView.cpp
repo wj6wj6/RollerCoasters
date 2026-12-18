@@ -1808,6 +1808,18 @@ void TrainView::setProjection()
 //
 // * The selected camera's projection and view matrices
 //========================================================================
+static float showGlance(float story)
+{
+    return 5.5f * (TourShow::fade(story, 39.6f, 40.6f) - TourShow::fade(story, 40.72f, 41.6f));
+}
+
+static float showPitch(float story)
+{
+    return (-3.6f + 6 * TourShow::fade(story, 103, 109) +
+            5 * (TourShow::fade(story, 39.6f, 41.4f) - TourShow::fade(story, 41.55f, 42.9f)) +
+            5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));
+}
+
 void TrainView::cameraMatrices(CameraMatrices &result)
 //========================================================================
 {
@@ -1922,6 +1934,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                     m_chaseTrack,
                     [this](const ChaseRig::Point &p) { return chaseBlocked(Pnt3f(p.x, p.y, p.z)); },
                     train, fovY, dt, {lastHead.x, lastHead.y, lastHead.z}, m_chaseSpeed);
+                const Pnt3f frontEye = eye;
                 eye = Pnt3f(follow.eye.x, follow.eye.y, follow.eye.z);
                 Pnt3f ahead = forward;
                 ahead.normalize();
@@ -1962,10 +1975,27 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                             }
                     }
                 }
-                perspective(fovY, aspect, 0.5f, 3000.0f, result.projection);
+                // Carry the glance through the pull-back so the dragon enters in frame.
+                if (tw->autoShot())
+                    look = look + (forward * up) * (1.35f * showGlance(t));
+                const float blend = t < 0 ? 1.0f : tw->chaseBlend;
+                Pnt3f cameraUp(0, 1, 0);
+                float fov = fovY;
+                if (blend < 1)
+                {
+                    // Arc over the passengers instead of cutting through the cars.
+                    const float front = 1 - blend;
+                    const Pnt3f frontLook = frontEye + forward * 15.0f +
+                                            (forward * up) * showGlance(t) + up * showPitch(t);
+                    eye = frontEye * front + eye * blend + up * (20 * front * blend);
+                    look = frontLook * front + look * blend;
+                    cameraUp = up * front + cameraUp * blend;
+                    fov = TourShow::fov(t) * front + fovY * blend;
+                }
+                perspective(fov, aspect, 0.5f, 3000.0f, result.projection);
                 const float from[3] = {eye.x, eye.y, eye.z};
                 const float at[3] = {look.x, look.y, look.z};
-                const float skyUp[3] = {0.0f, 1.0f, 0.0f};
+                const float skyUp[3] = {cameraUp.x, cameraUp.y, cameraUp.z};
                 lookAt(from, at, skyUp, result.view);
                 return;
             }
@@ -1985,13 +2015,8 @@ void TrainView::cameraMatrices(CameraMatrices &result)
         // tipped down a little: on a climb the rider still sees the land
         // below and not only the sky
         // Lead the bend just enough to frame the trees before the dragon breaks cover.
-        const float glance =
-            TourShow::fade(story, 39.6f, 40.6f) - TourShow::fade(story, 40.72f, 41.6f);
         const Pnt3f target =
-            eye + forward * 15.0f + (forward * up) * (5.5f * glance) +
-            up * (-3.6f + 6 * TourShow::fade(story, 103, 109) +
-                  5 * (TourShow::fade(story, 39.6f, 41.4f) - TourShow::fade(story, 41.55f, 42.9f)) +
-                  5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));
+            eye + forward * 15.0f + (forward * up) * showGlance(story) + up * showPitch(story);
         const float from[3] = {eye.x, eye.y, eye.z};
         const float at[3] = {target.x, target.y, target.z};
         const float riderUp[3] = {up.x, up.y, up.z};

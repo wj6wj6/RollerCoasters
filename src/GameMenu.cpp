@@ -742,15 +742,19 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::SelectWorld);
         return;
     }
-    if (gui.button({cx - 100, y + 24, 110, kButtonH}, "Cinematic Ride", onGrandTour(tw),
-                   ui::kYellow))
+    if (gui.button({cx - 100, y + 24, 80, kButtonH}, "Auto Ride", onGrandTour(tw), ui::kYellow))
+    {
+        tw.beginShow(0, TrainWindow::RideShot::Auto);
+        return;
+    }
+    if (gui.button({cx - 16, y + 24, 56, kButtonH}, "Train", onGrandTour(tw)))
     {
         tw.beginShow();
         return;
     }
-    if (gui.button({cx + 14, y + 24, 86, kButtonH}, "Chase Ride", onGrandTour(tw), ui::kYellow))
+    if (gui.button({cx + 44, y + 24, 56, kButtonH}, "Chase", onGrandTour(tw)))
     {
-        tw.beginShow(0, true);
+        tw.beginShow(0, TrainWindow::RideShot::Chase);
         return;
     }
     if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Load Track..."))
@@ -893,7 +897,8 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::Controls);
     if (gui.button({cx - 102, y + 96, 98, kButtonH}, "Cinematic", onGrandTour(tw)))
     {
-        tw.beginShow(0, tw.settings.camera == CameraView::Chase);
+        tw.beginShow(0, tw.settings.camera == CameraView::Chase ? TrainWindow::RideShot::Chase
+                                                                : TrainWindow::RideShot::Front);
         return;
     }
     if (gui.button({cx + 4, y + 96, 98, kButtonH}, "Grand Tour"))

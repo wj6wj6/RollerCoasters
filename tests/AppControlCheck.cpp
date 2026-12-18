@@ -197,6 +197,12 @@ int main()
     check(refused({"--screenshot"}), "an option without its value is refused");
     check(parses({"--tour-at", "84.5"}, options, error) && options.tourAt == 84.5f,
           "cinematic preview");
+    check(parses({"--director", "--tour-at", "0"}, options, error) && options.director,
+          "auto camera");
+    check(refused({"--director"}) &&
+              refused({"--director", "--tour-at", "0", "--camera", "train"}) &&
+              refused({"--director", "--tour-at", "0", "--camera", "chase"}),
+          "reject conflicting director options");
     check(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
               options.camera == Camera::Chase && options.tourAt == 81.8f,
           "cinematic chase preview");

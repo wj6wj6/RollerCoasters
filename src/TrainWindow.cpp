@@ -297,7 +297,9 @@ void TrainWindow::run()
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
             damageMe();
         }
-        m_running = settings.run;
+        // Start the show clock only after the first scene frame is on screen.
+        // Otherwise its load time becomes a jump on the very next frame.
+        m_running = settings.run && (showClock < 0 || (trainView->frameShowsScene && shown));
         if (perfShown && now - m_lastDraw >= kPerfRefreshSeconds)
             trainView->damage(1);
         // keep the water, clouds and plants moving even when the train is stopped
@@ -455,11 +457,16 @@ void TrainWindow::seekShow(double seconds)
 {
     showClock = seconds;
     float t = static_cast<float>(seconds);
+    chaseBlend = m_shot == RideShot::Auto ? TourShow::chaseWeight(t)
+                                          : (m_shot == RideShot::Chase ? 1.0f : 0.0f);
+    CameraView camera = chaseBlend > 0 ? CameraView::Chase : CameraView::Train;
+    if (settings.camera != camera)
+        setCamera(camera);
     settings.timeOfDay = TourShow::hour(t);
     m_Track.trainU = TourShow::position(t);
 }
 
-void TrainWindow::beginShow(float at, bool chase)
+void TrainWindow::beginShow(float at, RideShot shot)
 {
     // Enter the world on a direct --tour-at launch too, so Esc keeps it loaded.
     menu.show(*this, GameMenu::Screen::None);
@@ -473,8 +480,9 @@ void TrainWindow::beginShow(float at, bool chase)
     settings.reflect = 0;
     settings.graphics.lighting = true;
     settings.spline = TRACK_SPLINE_BSPLINE;
-    setCamera(chase ? CameraView::Chase : CameraView::Train);
+    m_shot = shot;
     seekShow(at);
+    trainView->cameraChanged();
     m_running = false;
 }
 
@@ -506,9 +514,13 @@ void TrainWindow::input(const InputEvent &e)
                 }
                 settings.run = !settings.run;
             }
-            else if (e.key == Key::F + 5)
-                setCamera(settings.camera == CameraView::Train ? CameraView::Chase
-                                                               : CameraView::Train);
+            else if (e.key == Key::F + 5 || e.key == Key::F + 6)
+            {
+                m_shot = e.key == Key::F + 6
+                             ? RideShot::Auto
+                             : (chaseBlend < 0.5f ? RideShot::Chase : RideShot::Front);
+                seekShow(showClock);
+            }
             damageMe();
         }
         return;
@@ -891,7 +903,10 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (cameraSet)
         setCamera(settings.camera);
     if (options.tourAt >= 0)
-        beginShow(options.tourAt, options.camera == AppControl::Camera::Chase);
+        beginShow(options.tourAt, options.director ? RideShot::Auto
+                                                   : (options.camera == AppControl::Camera::Chase
+                                                          ? RideShot::Chase
+                                                          : RideShot::Front));
     if (options.flyPose)
         trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
                                   options.fly[4]);

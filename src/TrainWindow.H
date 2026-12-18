@@ -133,7 +133,18 @@ class TrainWindow
     // What the controls are set to; the view and the menu read and change it.
     SceneSettings settings;
     double showClock = -1;
-    void beginShow(float at = 0, bool chase = false);
+    enum class RideShot
+    {
+        Front,
+        Chase,
+        Auto
+    };
+    void beginShow(float at = 0, RideShot shot = RideShot::Front);
+    float chaseBlend = 0;
+    bool autoShot() const
+    {
+        return showClock >= 0 && m_shot == RideShot::Auto;
+    }
     void stopShow();
     // Which key does what (Options > Controls); read from data/keybinds.txt.
     KeyBinds keys;
@@ -186,6 +197,7 @@ class TrainWindow
 
     GlfwInput m_input;
     double m_lastAdvance = 0.0; // when the train last moved
+    RideShot m_shot = RideShot::Front;
     SceneSettings m_beforeShow;
     void seekShow(double seconds);
     bool m_running = false;     // the train was running at the last frame
