@@ -288,12 +288,15 @@ Picture builtin(int skin)
         return pigSkin();
     case CHICKEN_SKIN: {
         Picture p = blankPicture();
-        fill(p, 0, 0, 64, 32, {242, 239, 225}, 10, 31);
+        const Colour ivory{242, 239, 225};
+        fillNet(p, 0, 0, 4, 6, 3, ivory, 10, 31);
+        fillNet(p, 0, 9, 6, 8, 6, ivory, 10, 31);
+        fillNet(p, 24, 13, 1, 4, 6, ivory, 10, 31);
         fillNet(p, 14, 0, 4, 2, 2, {252, 175, 42}, 12, 32);
         fillNet(p, 14, 4, 2, 2, 2, {202, 38, 30}, 8, 33);
         fillNet(p, 26, 0, 3, 5, 3, {235, 154, 38}, 8, 34);
-        put(p, 4, 6, 30, 20, 13);
-        put(p, 7, 6, 30, 20, 13);
+        put(p, 3, 5, 30, 20, 13);
+        put(p, 6, 5, 30, 20, 13);
         return p;
     }
     case BEE_SKIN: {
@@ -320,14 +323,16 @@ Picture builtin(int skin)
         const Colour plumage = skin == RED_SKIN    ? Colour{228, 34, 32}
                                : skin == BLUE_SKIN ? Colour{31, 137, 241}
                                                    : Colour{98, 201, 44};
-        fill(p, 0, 0, 32, 32, plumage, 12, 39);
+        fillNet(p, 2, 2, 2, 3, 2, plumage, 10, 39);
+        fillNet(p, 2, 8, 3, 6, 3, plumage, 12, 39);
+        fillNet(p, 19, 8, 1, 5, 3, plumage, 12, 39);
         fill(p, 19, 12, 8, 2, {255, 201, 32}, 9, 40);
         fill(p, 19, 14, 8, 2, {26, 71, 180}, 10, 41);
-        fill(p, 22, 5, 8, 3, {25, 66, 163}, 10, 42);
-        fill(p, 10, 0, 6, 4, {255, 168, 34}, 6, 43);
-        for (int x : {3, 6, 8, 11})
+        fillNet(p, 22, 1, 3, 4, 1, {25, 66, 163}, 10, 42);
+        fillNet(p, 10, 0, 1, 2, 1, {255, 168, 34}, 6, 43);
+        for (int x : {2, 6})
         {
-            fill(p, x, 5, 2, 2, {252, 241, 214}, 4, 44);
+            fill(p, x, 4, 2, 2, {252, 241, 214}, 4, 44);
             put(p, x, 5, 22, 17, 32);
         }
         return p;
@@ -381,14 +386,11 @@ std::vector<Box> model(int kind)
     {
         const int skin = RED_SKIN + (kind - RED_PARROT);
         return {{-1.5f, 4, -2, 1.5f, 10, 1, 2, 8, 3, 6, 3, false, skin, 0},
-                {-1, 4, -4, 1, 8, -2, 22, 1, 2, 4, 2, false, skin, 0},
-                {-1, 2, -4, 1, 6, -3, 22, 1, 2, 4, 1, false, skin, 0},
-                {-1, 10, 0, 1, 11, 2, 10, 0, 2, 1, 2, false, skin, 0},
-                {-1, 9, 2, 1, 10, 4, 10, 0, 2, 1, 2, false, skin, 0},
-                {-1, 8, 2, 1, 9, 3, 10, 0, 2, 1, 1, false, skin, 0},
+                {-1.5f, 1, -3, 1.5f, 5, -2, 22, 1, 3, 4, 1, false, skin, 0},
+                {-1, 9, 0, 1, 12, 2, 2, 2, 2, 3, 2, false, skin, 0},
+                {-0.5f, 9.5f, 2, 0.5f, 11.5f, 3, 10, 0, 1, 2, 1, false, skin, 0},
                 {-2, 4, -2, -1, 9, 1, 19, 8, 1, 5, 3, false, skin, 1},
-                {1, 4, -2, 2, 9, 1, 19, 8, 1, 5, 3, false, skin, 2},
-                {-1.5f, 8, 0, 1.5f, 11, 3, 2, 2, 3, 3, 3, false, skin, 0}};
+                {1, 4, -2, 2, 9, 1, 19, 8, 1, 5, 3, false, skin, 2}};
     }
     if (kind == BEE)
     {
@@ -398,7 +400,7 @@ std::vector<Box> model(int kind)
     }
     if (kind == CHICKEN)
     {
-        return {{-2, 9, 2, 2, 15, 6, 0, 0, 4, 6, 4, false, CHICKEN_SKIN, 0},
+        return {{-2, 9, 3, 2, 15, 6, 0, 0, 4, 6, 3, false, CHICKEN_SKIN, 0},
                 {-2, 10, 6, 2, 12, 8, 14, 0, 4, 2, 2, false, CHICKEN_SKIN, 0},
                 {-1, 8, 6, 1, 10, 8, 14, 4, 2, 2, 2, false, CHICKEN_SKIN, 0},
                 {-3, 5, -4, 3, 11, 4, 0, 9, 6, 8, 6, true, CHICKEN_SKIN, 0},

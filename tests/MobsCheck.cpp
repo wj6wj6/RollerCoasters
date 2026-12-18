@@ -77,6 +77,14 @@ int main()
                    p.rgba.size() == static_cast<size_t>(p.width * p.height * 4),
                "built-in dimensions match the skin");
     }
+    for (int skin : {Mobs::CHICKEN_SKIN, Mobs::RED_SKIN, Mobs::BLUE_SKIN, Mobs::GREEN_SKIN})
+    {
+        const auto p = Mobs::builtin(skin);
+        expect(p.rgba[3] == 0 && p.rgba.back() == 0, "unused skin corners stay transparent");
+    }
+    const auto chicken = Mobs::model(Mobs::CHICKEN);
+    expect(chicken.front().d == 3 && chicken.front().h == 6,
+           "chicken head stops before the body UV row");
     expect(Mobs::fits(64, 32) && Mobs::fits(128, 64) && Mobs::fits(128, 128),
            "pictures of the game's sizes fit");
     expect(!Mobs::fits(16, 16) && !Mobs::fits(64, 48) && !Mobs::fits(96, 48), "other sizes do not");

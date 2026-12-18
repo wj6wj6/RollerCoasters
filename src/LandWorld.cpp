@@ -6918,6 +6918,12 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
                     const int floor = g.get(i, top, j);
                     if (floor != GRASS && floor != SNOW && floor != SNOWY_DIRT)
                         continue;
+                    // top() skips tree growth. Reserve both body and head space,
+                    // including the separate decoration grid (bamboo, fences, snow).
+                    if (!Grid::inside(i, top + 2, j) || g.solid(i, top + 1, j) ||
+                        g.solid(i, top + 2, j) || g.plant[Grid::index(i, top + 1, j)] != NO_PLANT ||
+                        g.plant[Grid::index(i, top + 2, j)] != NO_PLANT)
+                        continue;
                     bool taken = false;
                     for (const auto &a : out->foragers)
                         if (fabsf(a.x - centerOf(i)) < 4 && fabsf(a.z - centerOf(j)) < 4)
