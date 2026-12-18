@@ -1,7 +1,7 @@
 /************************************************************************
      File:        Mobs.h
 
-     Comment:     The island's grazing animals, a sheep, a pig and a cow,
+     Comment:     The island's grazing animals, chickens and flying wildlife,
                   built as a block game builds them: boxes measured in the
                   game's pixels (16 to a block), each box's faces cut from
                   one picture laid out the game's way (a box w wide, h tall
@@ -27,6 +27,11 @@ enum Kind
     SHEEP,
     PIG,
     COW,
+    CHICKEN,
+    BEE,
+    RED_PARROT,
+    BLUE_PARROT,
+    GREEN_PARROT,
     KIND_COUNT
 };
 
@@ -37,10 +42,15 @@ enum Skin
     SHEEP_WOOL, // the wool over them, see-through where there is none
     PIG_SKIN,
     COW_SKIN,
+    CHICKEN_SKIN,
+    BEE_SKIN,
+    RED_SKIN,
+    BLUE_SKIN,
+    GREEN_SKIN,
     SKIN_COUNT
 };
 
-// A picture as it comes (64 x 32 in the game's own size, or a multiple;
+// A picture as it comes (32 x 32 for parrots, otherwise 64 x 32, or a multiple;
 // some packs make it 64 x 64 with the same layout in its upper half), RGBA,
 // row 0 at the top.
 struct Picture
@@ -49,7 +59,7 @@ struct Picture
     std::vector<unsigned char> rgba;
 };
 
-// The built-in picture of a skin, 64 x 32.
+// The built-in picture of a skin in its native layout.
 Picture builtin(int skin);
 
 // The pack files a skin is read from, under the pack's
@@ -60,6 +70,11 @@ const char *packNames(int skin);
 // Can a picture of this size be laid out as the skins are (at least 64
 // wide, a multiple of 64, and half as tall or as tall)?
 bool fits(int width, int height);
+bool fitsParrot(int width, int height);
+inline auto validator(int skin)
+{
+    return skin >= RED_SKIN ? fitsParrot : fits;
+}
 
 // One box of a model: where it is, in the game's pixels with y up from
 // the ground and the animal facing +z, and where its faces are in the
@@ -72,7 +87,7 @@ struct Box
     int u, v, w, h, d;
     bool lying;
     int skin;
-    int leg; // 0 for none, else which leg (1-4) it is or is wool round
+    int leg; // 0 fixed, 1-4 walking legs or 1-2 beating wings
 };
 
 // The boxes of an animal (with its wool, for the sheep).

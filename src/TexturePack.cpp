@@ -19,6 +19,7 @@
 #include <fstream>
 
 #include "LandTextures.h"
+#include "Mobs.h"
 #include "TexturePack.h"
 
 namespace fs = std::filesystem;
@@ -428,7 +429,15 @@ bool Pack::open(const std::string &path)
     for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
         if (provides(t))
             ++m_coverage;
-    return m_coverage > 0;
+    if (m_coverage > 0)
+        return true;
+    // Entity-only packs have no block coverage. Require a decodable, usable skin.
+    int width = 0, height = 0;
+    std::vector<unsigned char> pixels;
+    for (int skin = 0; skin < Mobs::SKIN_COUNT; ++skin)
+        if (entityPicture(Mobs::packNames(skin), Mobs::validator(skin), width, height, pixels))
+            return true;
+    return false;
 }
 
 bool Pack::provides(int texture) const

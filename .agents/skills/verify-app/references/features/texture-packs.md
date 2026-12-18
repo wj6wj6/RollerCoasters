@@ -7,6 +7,8 @@
 - 套用後換掉島上、海底、枕木、鋼軌、風車帆布與熱氣球的貼圖，不重建島嶼；島上的羊、豬、牛，列車的乘客與礦車，以及海裡的鱈魚、鮭魚、河豚、熱帶魚、海龜、魷魚、發光魷魚與海豚用材質包 `entity/` 資料夾的圖。
 - Renderer 選 Vulkan 時一樣（Vulkan 搬遷步驟 10i，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：遊戲中換材質包時顯卡等舊的圖用完再換成新的，`--renderer vulkan --pack <zip 或資料夾>` 的截圖也是材質包的圖。
 
+只提供陸地動物的材質包也能套用。用 `--tour-at 46.1 --director --pack <路徑>` 比較 OpenGL 和 Vulkan，僅替換紅藍鸚鵡時，其他色與雞仍使用內建外觀。試用 32×32、64×64 的鸚鵡 PNG，64×32 應回退。若整包沒有任何可用圖片，預期載入失敗。
+
 ## 怎麼到達
 
 Esc →`World`；材質包放在 exe 旁的 `texturepacks/` 或 `data/texturepacks/`。
