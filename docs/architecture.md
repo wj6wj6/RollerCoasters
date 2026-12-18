@@ -180,6 +180,8 @@ flowchart LR
     OceanWorker <-->|讀／寫| Save
     Land --> LandTex[LandTextures / 島嶼方塊與植物貼圖]
     Land -->|movingPacked 地面覓食與飛行群| Mobs[Mobs / 陸地動物模型與皮膚]
+    LandWorker -->|釋放植物圖層前選定覓食位置| Wildlife[Extras.foragers]
+    Wildlife --> Mobs
     Mobs -->|共用頂點與貼圖批次| BlockMesh
     Land --> Cull[Frustum / 分塊視錐剔除]
     Land --> Shape[WorldShape / 世界尺寸與海岸線]

@@ -899,8 +899,62 @@ struct Animal
     float phase;
 };
 
+struct Forager
+{
+    float x, y, z, phase;
+    int kind;
+};
+
+// Derive the small list before publishing gridReady. Scene::trim frees the plant layer.
+void placeForagers(const Grid &g, std::vector<Forager> &foragers)
+{
+    foragers.clear();
+    // Choose solid footing once, including when the world came from the disk cache.
+    // Short steps keep these animals on the same block and off the rail bed.
+    auto forage = [&](int kind, float x, float z) {
+        int bx = blockOf(x), bz = blockOf(z);
+        for (int radius = 0; radius <= 3; ++radius)
+            for (int i = bx - radius; i <= bx + radius; ++i)
+                for (int j = bz - radius; j <= bz + radius; ++j)
+                {
+                    if (!Grid::insideColumn(i, j))
+                        continue;
+                    const int top = g.top(i, j);
+                    const int floor = g.get(i, top, j);
+                    if (floor != GRASS && floor != SNOW && floor != SNOWY_DIRT)
+                        continue;
+                    // top() skips tree growth. Reserve both body and head space,
+                    // including the separate decoration grid (bamboo, fences, snow).
+                    if (!Grid::inside(i, top + 2, j) || g.solid(i, top + 1, j) ||
+                        g.solid(i, top + 2, j) || g.plant[Grid::index(i, top + 1, j)] != NO_PLANT ||
+                        g.plant[Grid::index(i, top + 2, j)] != NO_PLANT)
+                        continue;
+                    bool taken = false;
+                    for (const auto &a : foragers)
+                        if (fabsf(a.x - centerOf(i)) < 4 && fabsf(a.z - centerOf(j)) < 4)
+                            taken = true;
+                    if (taken)
+                        continue;
+                    foragers.push_back({centerOf(i), static_cast<float>(top + 1) * kBlock,
+                                        centerOf(j), static_cast<float>(foragers.size()) * 2.4f,
+                                        kind});
+                    return;
+                }
+    };
+    for (int i = 0; i < 5; ++i)
+    {
+        const float offset = static_cast<float>(i) * 5;
+        forage(Mobs::CHICKEN, -73 + offset * 0.6f, -208 + offset);
+        forage(i % 2 != 0 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
+        forage(Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
+        forage(Mobs::CHICKEN, 345 + offset, i % 2 != 0 ? -451.0f : -455.0f);
+        forage(i % 2 != 0 ? Mobs::COW : Mobs::SHEEP, 90 + offset, 237);
+    }
+}
+
 struct Extras
 {
+    std::vector<Forager> foragers; // derived on load, not serialized
     std::vector<Animal> animals;
     float mill[3] = {0.0f, 0.0f, 0.0f}; // hub of the windmill's sails
     bool hasMill = false;
@@ -6407,6 +6461,8 @@ void LandWorld::buildScene(Scene &s, bool flat)
         s.fromSave = true;
         if (loadGrid(s.grid, s.extras, flat))
         {
+            if (!flat)
+                placeForagers(s.grid, s.extras.foragers);
             s.gridPermille = 1000;
             s.gridReady = true;
         }
@@ -6428,6 +6484,8 @@ void LandWorld::buildScene(Scene &s, bool flat)
         if (s.cancel)
             return; // half built: made again from the start next time
         saveGrid(s.grid, s.extras, flat);
+        if (!flat)
+            placeForagers(s.grid, s.extras.foragers);
         s.gridPermille = 1000;
         s.gridReady = true;
     }
@@ -6852,11 +6910,6 @@ struct LandWorld::Moving
         std::vector<float> ground;
     };
     std::vector<Grazer> animals;
-    struct Forager
-    {
-        float x, y, z, phase;
-        int kind;
-    };
     std::vector<Forager> foragers;
 };
 
@@ -6904,47 +6957,7 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
             }
         out->animals.push_back(std::move(m));
     }
-    // Choose solid footing once, including when the world came from the disk cache.
-    // Short steps keep these animals on the same block and off the rail bed.
-    auto forage = [&](int kind, float x, float z) {
-        int bx = blockOf(x), bz = blockOf(z);
-        for (int radius = 0; radius <= 3; ++radius)
-            for (int i = bx - radius; i <= bx + radius; ++i)
-                for (int j = bz - radius; j <= bz + radius; ++j)
-                {
-                    if (!Grid::insideColumn(i, j))
-                        continue;
-                    const int top = g.top(i, j);
-                    const int floor = g.get(i, top, j);
-                    if (floor != GRASS && floor != SNOW && floor != SNOWY_DIRT)
-                        continue;
-                    // top() skips tree growth. Reserve both body and head space,
-                    // including the separate decoration grid (bamboo, fences, snow).
-                    if (!Grid::inside(i, top + 2, j) || g.solid(i, top + 1, j) ||
-                        g.solid(i, top + 2, j) || g.plant[Grid::index(i, top + 1, j)] != NO_PLANT ||
-                        g.plant[Grid::index(i, top + 2, j)] != NO_PLANT)
-                        continue;
-                    bool taken = false;
-                    for (const auto &a : out->foragers)
-                        if (fabsf(a.x - centerOf(i)) < 4 && fabsf(a.z - centerOf(j)) < 4)
-                            taken = true;
-                    if (taken)
-                        continue;
-                    out->foragers.push_back(
-                        {centerOf(i), static_cast<float>(top + 1) * kBlock, centerOf(j),
-                         static_cast<float>(out->foragers.size()) * 2.4f, kind});
-                    return;
-                }
-    };
-    for (int i = 0; i < 5; ++i)
-    {
-        const float offset = static_cast<float>(i) * 5;
-        forage(Mobs::CHICKEN, -73 + offset * 0.6f, -208 + offset);
-        forage(i % 2 != 0 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
-        forage(Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
-        forage(Mobs::CHICKEN, 345 + offset, i % 2 != 0 ? -451.0f : -455.0f);
-        forage(i % 2 != 0 ? Mobs::COW : Mobs::SHEEP, 90 + offset, 237);
-    }
+    out->foragers = e.foragers;
     m_moving = out;
     return m_moving;
 }
