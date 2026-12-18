@@ -58,7 +58,7 @@ int main()
             return 1;
     }
     // The dragon exhales before the rider passes underneath, including on replay.
-    for (float t : {40.4f, 41.2f, 41.7f, 41.2f, -1.0f})
+    for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
         bool flame = false;
@@ -67,6 +67,41 @@ int main()
                 flame = true;
         if (flame != (t == 41.2f))
             return 1;
+    }
+    // Check the low edge of both wing membranes at 60 Hz through the flyby.
+    // The arch pillars share the track-height origin at the crossing.
+    for (int frame = 0; frame <= 24; ++frame)
+    {
+        float t = 41.8f + static_cast<float>(frame) / 60;
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        float rail = 0;
+        bool foundArch = false;
+        int panels = 0;
+        float bottom = 1e6f;
+        for (const auto &box : boxes)
+        {
+            if (box.lo[0] == 7 && box.lo[1] == -80 && box.hi[0] == 9)
+            {
+                foundArch = true;
+                rail = box.model[13];
+            }
+            if (box.lo[1] != -0.11f || box.hi[1] != 0.11f || box.colour[1] != 5 ||
+                box.colour[2] != 14)
+                continue;
+            ++panels;
+            float y = box.model[13];
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                float scale = box.model[4 * axis + 1];
+                y += scale * (scale < 0 ? box.hi[axis] : box.lo[axis]);
+            }
+            bottom = std::fmin(bottom, y);
+        }
+        if (!foundArch || panels != 80 || !(bottom > rail + 5))
+        {
+            std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
+            return 1;
+        }
     }
     return 0;
 }

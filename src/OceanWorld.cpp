@@ -2158,12 +2158,16 @@ void fireDragon(Life &life, float age)
     const float approach = 1 - TourShow::fade(age, -1.45f, 0);
     const float bank = TourShow::fade(age, 0.12f, 0.76f);
     const float breath =
-        TourShow::fade(age, -0.38f, -0.04f) * (1 - TourShow::fade(age, 0.17f, 0.46f));
+        TourShow::fade(age, -0.12f, 0.1f) * (1 - TourShow::fade(age, 0.17f, 0.46f));
     life.push();
+    // Stay above the lintel until the fire opens it, then climb into a glide.
+    const float glide = TourShow::fade(age, 0.46f, 0.88f);
+    const float lift = 8 * (1 - TourShow::fade(age, 0.10f, 0.55f)) + 9 * glide;
     life.translate(75 * approach + 2 * bank,
-                   10 + 4 * fabsf(age) + 15 * (1 - TourShow::fade(age, -0.78f, 0)), 9 - age * 23);
+                   10 + lift + 4 * fabsf(age) + 7 * (1 - TourShow::fade(age, -0.78f, 0)),
+                   9 - age * 23);
     life.rotate(110 * approach + 78 * bank, 0, 1, 0);
-    life.rotate(-32 * approach + 27 * bank, 0, 0, 1);
+    life.rotate(-32 * approach + 27 * bank * (1 - glide), 0, 0, 1);
     life.colour(101, 9, 15);
     life.box(-2.4f, -2, -3, 2.4f, 2.4f, 5);
     for (int i = 0; i < 5; ++i)
@@ -2197,7 +2201,7 @@ void fireDragon(Life &life, float age)
         }
         life.translate(1.8f, 1, -2);
         life.rotate(28, 1, 0, 0);
-        life.rotate(16 + 38 * sinf(5 * age), 0, 0, 1);
+        life.rotate(16 + 38 * sinf(5 * age) * (1 - glide) + 18 * glide, 0, 0, 1);
         life.colour(88, 7, 14);
         life.box(0, -0.55f, -0.6f, 9, 0.55f, 0.6f);
         life.colour(125, 5, 14);
