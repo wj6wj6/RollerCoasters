@@ -459,7 +459,7 @@ void TrainWindow::seekShow(double seconds)
     m_Track.trainU = TourShow::position(t);
 }
 
-void TrainWindow::beginShow(float at)
+void TrainWindow::beginShow(float at, bool chase)
 {
     // Enter the world on a direct --tour-at launch too, so Esc keeps it loaded.
     menu.show(*this, GameMenu::Screen::None);
@@ -473,8 +473,7 @@ void TrainWindow::beginShow(float at)
     settings.reflect = 0;
     settings.graphics.lighting = true;
     settings.spline = TRACK_SPLINE_BSPLINE;
-    setCamera(CameraView::Train);
-    trainView->headLook.reset();
+    setCamera(chase ? CameraView::Chase : CameraView::Train);
     seekShow(at);
     m_running = false;
 }
@@ -501,9 +500,15 @@ void TrainWindow::input(const InputEvent &e)
             else if (keys.matches(KeyBinds::Action::Run, e))
             {
                 if (showClock >= TourShow::duration)
+                {
                     seekShow(0);
+                    trainView->cameraChanged();
+                }
                 settings.run = !settings.run;
             }
+            else if (e.key == Key::F + 5)
+                setCamera(settings.camera == CameraView::Train ? CameraView::Chase
+                                                               : CameraView::Train);
             damageMe();
         }
         return;
@@ -886,7 +891,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (cameraSet)
         setCamera(settings.camera);
     if (options.tourAt >= 0)
-        beginShow(options.tourAt);
+        beginShow(options.tourAt, options.camera == AppControl::Camera::Chase);
     if (options.flyPose)
         trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
                                   options.fly[4]);

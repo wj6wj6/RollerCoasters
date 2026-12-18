@@ -367,6 +367,12 @@ void TrainView::cameraChanged()
     headDragging = false;
     headLook.reset();
     chaseLook.reset();
+    if (tw->settings.camera == CameraView::Chase)
+    {
+        m_chase.reset();
+        m_chaseFrontKnown = false;
+        m_chaseSpeed = 0;
+    }
     if (tw->settings.camera != CameraView::Fly)
     {
         setMouseCaptured(false);
@@ -1874,7 +1880,14 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             if (tw->settings.camera == CameraView::Chase)
             {
                 const ChaseRig::Train train = {TrainModel::length(), TrainModel::riderTop()};
-                const float fovY = m_fieldOfView;
+                // The trailing camera reaches the arch and the whale after the front car.
+                const float t = static_cast<float>(tw->showClock);
+                const float reef = TourShow::fade(t, 79, 81) - TourShow::fade(t, 82.6f, 84.5f);
+                const float finale = TourShow::fade(t, 104, 109);
+                const float arch =
+                    TourShow::fade(t, 40.4f, 41.8f) - TourShow::fade(t, 42.3f, 43.6f);
+                const float fovY =
+                    t < 0 ? m_fieldOfView : TourShow::fov(t) + 8 * (reef + finale + arch);
                 const ChaseRig::Placement open = ChaseRig::plan(train, fovY);
                 const float uLast = TrainModel::parameterBehind(*m_pTrack, m_pTrack->trainU,
                                                                 train.length, splineType);
@@ -1912,8 +1925,8 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                 eye = Pnt3f(follow.eye.x, follow.eye.y, follow.eye.z);
                 Pnt3f ahead = forward;
                 ahead.normalize();
-                Pnt3f look =
-                    position + ahead * (open.lookAhead - train.length) + up * open.lookHeight;
+                Pnt3f look = position + ahead * (open.lookAhead - train.length) +
+                             up * (open.lookHeight + 4 * reef + 3 * finale + 2 * arch);
                 // Dragged round: the view swings round the middle of the
                 // train, and where blocks stand between the train and the
                 // camera it comes in front of them, as a block game's third

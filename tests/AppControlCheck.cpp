@@ -197,6 +197,9 @@ int main()
     check(refused({"--screenshot"}), "an option without its value is refused");
     check(parses({"--tour-at", "84.5"}, options, error) && options.tourAt == 84.5f,
           "cinematic preview");
+    check(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
+              options.camera == Camera::Chase && options.tourAt == 81.8f,
+          "cinematic chase preview");
     check(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
           "reject unknown or conflicting tour positions");
     check(refused({"--camera", "side"}), "an unknown camera is refused");
