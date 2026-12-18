@@ -234,6 +234,28 @@ int main()
     gui.feed(mouse(InputType::Move, px(500), px(300)));
     gui.beginFrame(640, 480, 2);
     expect(gui.wheel(keyList) == 0.0f, "no wheel for the list when the mouse is elsewhere");
+    // Whole rows: three notches in one frame (a fast spin) scroll three rows; a touchpad's
+    // half notches one row for every two; the other way back.
+    gui.feed(mouse(InputType::Move, px(310), px(60)));
+    InputEvent spin = keyWheel;
+    spin.dy = 3;
+    gui.feed(spin);
+    gui.beginFrame(640, 480, 2);
+    expect(gui.wheelRows(keyList) == 3, "three notches at once scroll three rows");
+    InputEvent half = keyWheel;
+    half.dy = 0.5;
+    gui.feed(half);
+    gui.beginFrame(640, 480, 2);
+    const int firstHalf = gui.wheelRows(keyList);
+    gui.feed(half);
+    gui.beginFrame(640, 480, 2);
+    const int secondHalf = gui.wheelRows(keyList);
+    expect(firstHalf == 0 && secondHalf == 1, "two half notches make one row");
+    InputEvent back = keyWheel;
+    back.dy = -1;
+    gui.feed(back);
+    gui.beginFrame(640, 480, 2);
+    expect(gui.wheelRows(keyList) == -1, "a notch the other way scrolls back a row");
 
     // Text field: printable characters and Backspace typed since the last frame, up to the limit.
     std::string name = "ab";

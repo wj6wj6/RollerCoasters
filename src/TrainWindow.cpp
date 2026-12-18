@@ -829,6 +829,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         settings.graphics.clouds = options.clouds;
     if (options.renderScale > 0)
         settings.graphics.renderScale = options.renderScale;
+    set(settings.graphics.headlight, options.headlight);
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
     if (options.waves >= 0)

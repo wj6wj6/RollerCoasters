@@ -37,6 +37,7 @@
 #include "PixelArt.h"
 #include "TrackInsert.h"
 #include "ClassicFrame.h"
+#include "MatrixMath.h"
 #include "ControlPointShape.h"
 #include "EditOverlay.h"
 #include "Utilities/Platform.H"
@@ -1631,6 +1632,11 @@ void TrainView::drawFrame()
     glLightfv(GL_LIGHT2, GL_POSITION, lightPosition3);
     glLightfv(GL_LIGHT2, GL_DIFFUSE, blueLight);
 
+    // Phase 3e of the Video Settings: with Lighting: Classic, the train's
+    // headlight, one more fixed light (GL_LIGHT3, a spotlight: ClassicFrame.h);
+    // the shader path lights it itself, so off there
+    BlockMesh::setSpotLight(classicHeadlight(advanced));
+
     //*********************************************************************
     // now draw the ground plane
     //*********************************************************************
@@ -1680,6 +1686,19 @@ void TrainView::drawFrame()
         setupShadows();
         drawStuff(true);
         unsetupShadows();
+    }
+
+    // Phase 3e: the rain last, over the planar shadows too (ClassicFrame.h)
+    {
+        float inverse[16], view[16];
+        for (int i = 0; i < 16; ++i)
+            view[i] = static_cast<float>(m_editCamera.view[i]);
+        if (!invert(view, inverse))
+            identity(inverse);
+        const float eye[3] = {inverse[12], inverse[13], inverse[14]};
+        classicRain(advanced, eye, m_rainLines);
+        if (!m_rainLines.empty())
+            drawClassicRain(m_rainLines);
     }
     finishGlFrame();
 }

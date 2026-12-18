@@ -65,12 +65,33 @@ typedef std::vector<std::vector<Vertex>> Batches; // one batch per texture
 //
 // each channel at most 1; the alpha is the vertex's. n is the vertex's
 // normal in world space (the blocks are drawn without a model transform).
+//
+// Phase 3e of the Video Settings (docs/adr/0032): plus at most one lamp at
+// a point (Spot, the train's headlight with Lighting: Classic), as OpenGL's
+// fixed pipeline works out a spotlight, p being the vertex in world space:
+//
+//   l = (position - p) / |position - p|, d = |position - p|
+//   reach = (l . -direction >= cos(cutoff) ? max(0, l . -direction)^exponent : 0)
+//           / (attenuation[0] + attenuation[1] d + attenuation[2] d^2)
+//   colour += vertex colour x diffuse x reach x max(0, n . l)   (before the clamp)
+struct Spot
+{
+    bool on = false;
+    float position[3] = {};           // world space
+    float direction[3] = {0, 0, -1};  // where it points, unit length
+    float diffuse[3] = {};            // its colour
+    float cutoff = 180.0f;            // GL_SPOT_CUTOFF, degrees; 180: all round
+    float exponent = 0.0f;            // GL_SPOT_EXPONENT
+    float attenuation[3] = {1, 0, 0}; // constant, linear, quadratic
+};
+
 struct Lights
 {
     bool on = true;             // false: the vertex colour as it is (GL_LIGHTING off)
     float ambient[3] = {};      // the light model's plus every light's ambient
     float direction[3][3] = {}; // towards each light, world space
     float diffuse[3][3] = {};   // 0 for a light that is off
+    Spot spot;                  // the lamp (off: none)
 };
 
 // The lights TrainView::drawFrame() gives OpenGL when Lighting is off
@@ -80,10 +101,20 @@ Lights basicLights(bool topView);
 
 // The fixed lights OpenGL has now, as Lights: the directions taken back to
 // world space through the current modelview matrix. False when they are
-// something the shader does not do (a positional light, more than three,
-// no GL_COLOR_MATERIAL, a specular or emissive material, two-sided
+// something the shader does not do (more than three far lights, more than
+// one lamp at a point or one with an ambient colour, no
+// GL_COLOR_MATERIAL, a specular or emissive material, two-sided
 // lighting); the blocks are then drawn by the fixed pipeline, as before.
 bool fixedLights(Lights &lights);
+
+// The lamp (Spot) as OpenGL's fixed light kSpotLight (GL_LIGHT0 + 3),
+// given in world space: call it with the camera's modelview matrix
+// current, as the other lights are given. Off: that light switched off.
+constexpr int kSpotLight = 3;
+void setSpotLight(const Spot &spot);
+// cos(cutoff) as the shaders take it (-1 for 180: all round), worked out
+// once on the processor, for OpenGL's shader and Vulkan's alike.
+float cosCutoff(const Spot &spot);
 
 // The OpenGL context is gone: the shader's name is dropped, and the next
 // draw makes it again (LandWorld/OceanWorld::releaseResources); so are

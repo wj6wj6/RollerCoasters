@@ -90,7 +90,8 @@ struct GraphicsSettings
         return ssao != LevelOff;
     }
     // the rain's streaks and the specks and bubbles under the water, how
-    // many of them (RenderPlan::particles), as a block game's Particles
+    // many of them (RenderPlan::particles), as a block game's Particles;
+    // Classic's rain too (phase 3e), so Classic tells them apart
     enum Particles : int
     {
         ParticlesMinimal,
@@ -113,7 +114,7 @@ struct GraphicsSettings
     // 0 off, 1 the sky only, 2 traced on screen
     int blockReflections = 2;
     // Not set by the presets.
-    bool headlight = true; // the spotlight on the train's nose
+    bool headlight = true; // the spotlight on the train's nose (Classic's too, phase 3e)
     bool materials = true; // the special materials (Materials.h): each lit its own way
     // Render Scale: the shader path's 3D picture drawn at this share of the
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);

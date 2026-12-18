@@ -6,6 +6,7 @@
 *************************************************************************/
 #include "SunLight.h"
 
+#include "Headlight.h"
 #include "MatrixMath.h"
 
 #include <math.h>
@@ -437,13 +438,8 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     out.headlightOn = frame.headlight && frame.hasTrain;
     if (out.headlightOn)
     {
-        for (int i = 0; i < 3; ++i)
-        {
-            out.headPos[i] =
-                frame.trainPosition[i] + frame.trainUp[i] * 1.4f + frame.trainForward[i] * 3.0f;
-            out.headDir[i] = frame.trainForward[i] - frame.trainUp[i] * 0.3f;
-        }
-        normalize3(out.headDir);
+        headlightPose(frame.trainPosition, frame.trainForward, frame.trainUp, out.headPos,
+                      out.headDir);
         const float lampColor[3] = {3.2f, 2.9f, 2.3f};
         for (int i = 0; i < 3; ++i)
             out.headColor[i] = lampColor[i];

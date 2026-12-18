@@ -1111,9 +1111,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     const int visible = (std::max)(1, (hintY - 2 - listTop + kRowStep - kButtonH) / kRowStep);
     const int most = (std::max)(0, kVideoRows - visible);
     const Rect area = {gui.width() / 2 - 157, listTop - 2, 318, visible * kRowStep};
-    const float wheel = gui.wheel(area);
-    if (wheel != 0.0f)
-        m_videoScroll += wheel > 0.0f ? 1 : -1;
+    m_videoScroll += gui.wheelRows(area); // (a notch a row)
     m_videoScroll = (std::min)((std::max)(m_videoScroll, 0), most);
     const auto shown = [&](int row) {
         return row - 1 - m_videoScroll >= 0 && row - 1 - m_videoScroll < visible;
@@ -1261,10 +1259,17 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
             particles.push_back(GraphicsSettings::particlesName(i));
         for (int i = 0; i < GraphicsSettings::kCloudLevels; ++i)
             clouds.push_back(GraphicsSettings::cloudsName(i));
-        changed |= shaderCycle(L(5), "Particles", particles, g.particles);
+        // (phase 3e: Classic's rain too, ClassicFrame.h)
+        int particle =
+            (std::min)((std::max)(g.particles, 0), GraphicsSettings::kParticleLevels - 1);
+        if (gui.cycle(L(5), "Particles", particles, particle))
+        {
+            g.particles = particle;
+            changed = true;
+        }
         explain(L(5), shader ? std::vector<std::string>{"How much rain falls past the camera,",
                                                         "and the specks and bubbles in the sea."}
-                             : needsShader);
+                             : std::vector<std::string>{"How much rain falls past the camera."});
         changed |= shaderCycle(R(5), "Clouds", clouds, g.clouds);
         explain(R(5), shader ? std::vector<std::string>{"The clouds and their shadows: Off none,",
                                                         "Fast plainer, Fancy the finest."}
@@ -1274,11 +1279,13 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     if (shown(6))
     {
         // not set by the presets, as a block game's Bells & Whistles
-        if (shaderToggle(L(6), "Headlight", g.headlight))
+        // (phase 3e: Classic's too, one more fixed light, ClassicFrame.h)
+        if (gui.toggle(L(6), "Headlight", g.headlight))
             tw.graphicsChanged();
         explain(L(6), shader ? std::vector<std::string>{"A spotlight on the train's nose.",
                                                         "Graphics leaves it as it is."}
-                             : needsShader);
+                             : std::vector<std::string>{"A lamp on the train's nose: warm light",
+                                                        "on the ground and the blocks ahead."});
         // as a shader pack's settings: a screen of their own
         if (gui.button(R(6), "Materials...", shader))
             show(tw, Screen::Materials);
@@ -1562,9 +1569,7 @@ void GameMenu::drawControls(TrainWindow &tw, ui::Gui &gui)
     const int count = static_cast<int>(rows.size());
     const int visible =
         (listBottom - listTop) / kKeyRowStep > 0 ? (listBottom - listTop) / kKeyRowStep : 1;
-    const float wheel = gui.wheel(area);
-    if (wheel != 0.0f)
-        m_keyScroll += wheel > 0.0f ? 1 : -1;
+    m_keyScroll += gui.wheelRows(area); // (a notch a row)
     const int most = count > visible ? count - visible : 0;
     m_keyScroll = m_keyScroll < 0 ? 0 : (m_keyScroll > most ? most : m_keyScroll);
     gui.fill(area, {0, 0, 0, 90});

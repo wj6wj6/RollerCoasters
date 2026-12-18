@@ -115,6 +115,13 @@ class VulkanScene
         // the track's and the train's planar shadows on the flat island.
         bool horizon = false;
         bool planarShadows = false;
+        // Phase 3e of the Video Settings (ClassicFrame.h), with Lighting off:
+        // the train's headlight, one more fixed light (TrainView::
+        // classicHeadlight(); off: none), and the rain's streaks, two points
+        // each (TrainView::classicRain(); none or empty: no rain), drawn
+        // last, over the planar shadows.
+        BlockMesh::Spot headlight;
+        const std::vector<float> *rainLines = nullptr;
         // The sun's frame as TrainView fills it for OpenGL (fillLightingFrame:
         // the casters' box, the train, the weather, the materials, Top's
         // orthographic camera); the scene adds what renderAdvancedFrame()

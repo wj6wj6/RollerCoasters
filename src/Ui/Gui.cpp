@@ -281,6 +281,20 @@ float ui::Gui::wheel(const Rect &r)
     return notches;
 }
 
+int ui::Gui::wheelRows(const Rect &r)
+{
+    const float notches = wheel(r);
+    if (notches == 0.0f)
+        return 0;
+    // (turning the other way starts afresh)
+    if ((notches > 0.0f) != (m_wheelRest > 0.0f))
+        m_wheelRest = 0.0f;
+    m_wheelRest += notches;
+    const int rows = static_cast<int>(m_wheelRest); // towards 0: whole rows only
+    m_wheelRest -= static_cast<float>(rows);
+    return rows;
+}
+
 bool ui::Gui::toggle(const Rect &r, const std::string &label, bool &value)
 {
     const bool used = button(r, label + (value ? ": ON" : ": OFF"));
@@ -373,11 +387,7 @@ bool ui::Gui::list(const Rect &r, const std::vector<std::string> &items, int &se
     panel(r);
     const int count = static_cast<int>(items.size());
     const int rows = (r.h - 4) / kRowHeight > 0 ? (r.h - 4) / kRowHeight : 1;
-    if (m_wheel != 0.0f && hovered(r))
-    {
-        scroll += m_wheel > 0.0f ? 1 : -1;
-        m_wheel = 0.0f;
-    }
+    scroll += wheelRows(r);
     const int most = count > rows ? count - rows : 0;
     scroll = scroll < 0 ? 0 : (scroll > most ? most : scroll);
 

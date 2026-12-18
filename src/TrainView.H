@@ -29,6 +29,7 @@ class CTrack;
 #include "Utilities/ArcBallCam.H"
 #include "AdvancedLighting.h"
 #include "AppControl.h"
+#include "BlockMesh.h"
 #include "ChaseRig.h"
 #include "PostEffects.h"
 #include <memory>
@@ -300,6 +301,14 @@ class TrainView final : public Viewport
     // sea floor in the fixed lights, and later the sea's plane over it
     void drawClassicSeaFloor();
     void drawClassicSea();
+    // Phase 3e of the Video Settings (ClassicFrame.h), for OpenGL and
+    // Vulkan alike: with Lighting: Classic (`shaderPath` false) and
+    // Headlight on, the lamp on the train (else off); the rain's streaks
+    // round `eye` this frame (the weather eased as the sun's frame eases
+    // it: call once a frame), and OpenGL drawing them.
+    BlockMesh::Spot classicHeadlight(bool shaderPath) const;
+    void classicRain(bool shaderPath, const float eye[3], std::vector<float> &lines);
+    void drawClassicRain(const std::vector<float> &lines);
 
     // While the island and the sea floor are built (at start, and when
     // Scenery is switched): false, after drawing a loading screen with how
@@ -407,6 +416,7 @@ class TrainView final : public Viewport
 
     // Weather, eased towards the Rain button (TrainViewEffects.cpp).
     SunLight::Weather m_weather;
+    std::vector<float> m_rainSeeds, m_rainLines; // classicRain()'s: SeaPlan::rainSeeds(), the lines
     // How much of the sky each car of the train sees (0..1, -1 not yet
     // known), eased as it goes into and out of tunnels (fillLightingFrame())
     float m_trainSky[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};

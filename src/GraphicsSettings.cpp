@@ -105,8 +105,10 @@ GraphicsSettings::Preset GraphicsSettings::match() const
     {
         const PresetDetails &d = kPresetDetails[i];
         // (Classic: what the shader path alone uses does not tell it apart)
-        // (and of the shadows only whether they are on)
-        if (!d.lighting && !lighting && shadowsOn() == (d.shadows != ShadowsOff))
+        // (and of the shadows only whether they are on; phase 3e: the
+        // particles, its rain's, do)
+        if (!d.lighting && !lighting && shadowsOn() == (d.shadows != ShadowsOff) &&
+            particles == d.particles)
             return static_cast<Preset>(i);
         if (d.lighting && lighting && shadows == d.shadows && bloom == d.bloom &&
             godRays == d.godRays && ssao == d.ssao && blockReflections == d.blockReflections &&
@@ -359,8 +361,12 @@ std::string GraphicsSettings::summary() const
             std::string(kShadowLowerNames[levelOr(waterReflections, LevelHigh)]) +
                 " water reflections");
         add(!underwaterFancy, "fast underwater");
-        add(particles == ParticlesDecreased, "decreased particles");
-        add(particles == ParticlesMinimal, "minimal particles");
+    }
+    // (phase 3e: Classic's rain too)
+    add(particles == ParticlesDecreased, "decreased particles");
+    add(particles == ParticlesMinimal, "minimal particles");
+    if (lighting)
+    {
         add(clouds == CloudsFast, "fast clouds");
         add(clouds == CloudsOff, "no clouds");
         add(renderScaleKnown(renderScale) && renderScale < 100,

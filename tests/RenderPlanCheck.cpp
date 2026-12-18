@@ -273,14 +273,18 @@ int main()
            "presets: Low no SSAO, Decreased, Fast; Medium no SSAO, All, Fancy; High High SSAO");
     G classicDetails = classic;
     classicDetails.ssao = G::LevelUltra;
-    classicDetails.particles = G::ParticlesMinimal;
     classicDetails.clouds = G::CloudsOff;
     classicDetails.detailChanged();
+    G classicRain = classic; // (phase 3e: Classic's rain is as many streaks as Particles leaves)
+    classicRain.particles = G::ParticlesMinimal;
+    classicRain.detailChanged();
     G ultraSsao = high;
     ultraSsao.ssao = G::LevelUltra;
     ultraSsao.detailChanged();
-    expect(classicDetails.preset == Preset::Classic && ultraSsao.preset == Preset::Custom,
-           "Classic does not draw them; Ultra SSAO on High: Custom");
+    expect(classicDetails.preset == Preset::Classic && classicRain.preset == Preset::Custom &&
+               ultraSsao.preset == Preset::Custom,
+           "Classic draws no SSAO or clouds, but its rain's particles count; Ultra SSAO on "
+           "High: Custom");
     SavedOptions effects, oldSsaoOn, oldSsaoOnLow, badEffects;
     effects.load("graphics:high\nssao:ultra\nparticles:minimal\nclouds:off\n");
     oldSsaoOn.load("graphics:custom\nlighting:shader\nssao:on\n");

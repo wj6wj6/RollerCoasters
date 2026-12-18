@@ -13,8 +13,10 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "SeaPlan.h"
 #include "shaders/SpirV.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
@@ -252,6 +254,24 @@ bool VulkanRide::makeLayouts(std::string &error)
         vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
     }
 
+    // Phase 3e: a buffer for each frame in flight the classic rain's lines
+    // are copied into (three floats a point), kept mapped.
+    for (FrameBuffer &rain : m_rainBuffers)
+    {
+        if (!m_renderer->makeBuffer(
+                static_cast<VkDeviceSize>(SeaPlan::kRainStreaks) * 6 * sizeof(float),
+                VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                rain.buffer, rain.memory, error))
+            return false;
+        result = vkMapMemory(m_device, rain.memory, 0, VK_WHOLE_SIZE, 0, &rain.mapped);
+        if (result != VK_SUCCESS)
+        {
+            error = failed("vkMapMemory", result);
+            return false;
+        }
+    }
+
     for (size_t t = 0; t < m_textures.size(); ++t)
     {
         Texture &picture = m_textures[t];
@@ -353,6 +373,16 @@ bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
     if (m_renderer->hasStencil())
         sea.stencil = PipelineSetup::Stencil::Under;
     if (!VulkanResources::makePipeline(m_device, sea, m_seaPipeline, error))
+        return false;
+    // Phase 3e: the classic rain, as the sea blended, behind what stands in
+    // front, as lines (OpenGL's GL_LINES, a pixel wide), from points of
+    // three floats, wherever the stencil says
+    PipelineSetup rain = sea;
+    rain.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    rain.binding.stride = 3 * sizeof(float);
+    rain.attributes[0].offset = 0;
+    rain.stencil = PipelineSetup::Stencil::Off;
+    if (!VulkanResources::makePipeline(m_device, rain, m_rainPipeline, error))
         return false;
     if (m_renderer->hasStencil())
     {
@@ -501,7 +531,7 @@ void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &
 {
     m_next = frameData(glViewProjection, lights);
     // (until their overlays draw this frame, if they do)
-    m_horizonDraws = m_planarDraws = m_seaDraws = 0;
+    m_horizonDraws = m_planarDraws = m_seaDraws = m_rainDrawn = 0;
 }
 
 // The window's pipelines (the ride's, the sun's, the horizon's and the
@@ -517,13 +547,14 @@ void VulkanRide::windowPipelines()
         return;
     if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE ||
         m_horizonPipeline != VK_NULL_HANDLE || m_planarPipeline != VK_NULL_HANDLE ||
-        m_seaPipeline != VK_NULL_HANDLE)
+        m_seaPipeline != VK_NULL_HANDLE || m_rainPipeline != VK_NULL_HANDLE)
         m_renderer->waitIdle();
     destroyPipeline(m_device, m_pipeline);
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_horizonPipeline);
     destroyPipeline(m_device, m_planarPipeline);
     destroyPipeline(m_device, m_seaPipeline);
+    destroyPipeline(m_device, m_rainPipeline);
     std::string error;
     makePipeline(format, error); // none: nothing drawn until the format changes again
 }
@@ -806,6 +837,40 @@ void VulkanRide::recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent
     }
 }
 
+// Phase 3e: the classic rain's lines copied into this frame in flight's
+// buffer (its fence was waited for), drawn in ClassicFrame's colour with
+// the camera's clip matrix (they are in world coordinates).
+void VulkanRide::recordRain(VkCommandBuffer commands, int frame, VkExtent2D extent)
+{
+    m_rainDrawn = 0;
+    windowPipelines();
+    FrameBuffer &buffer = m_rainBuffers[frame];
+    if (m_rainPipeline == VK_NULL_HANDLE || buffer.mapped == nullptr || m_rainLines == nullptr)
+        return;
+    const size_t most = static_cast<size_t>(SeaPlan::kRainStreaks) * 6;
+    const size_t floats = (std::min)(m_rainLines->size() / 6 * 6, most);
+    if (floats == 0)
+        return;
+    std::memcpy(buffer.mapped, m_rainLines->data(), floats * sizeof(float));
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_rainPipeline);
+    VkViewport viewport{
+        0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
+        0.0f, 1.0f};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    VkRect2D scissor{{0, 0}, extent};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    PartConstants constants{};
+    std::memcpy(constants.model, m_next.viewProjection, sizeof(constants.model));
+    for (int k = 0; k < 4; ++k)
+        constants.colour[k] = ClassicFrame::kRainColour[k];
+    const VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    vkCmdPushConstants(commands, m_layout, stages, 0, sizeof(constants), &constants);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &buffer.buffer, &offset);
+    vkCmdDraw(commands, static_cast<uint32_t>(floats / 3), 1, 0, 0);
+    m_rainDrawn = static_cast<int>(floats / 6);
+}
+
 void VulkanRide::stop()
 {
     if (m_device == VK_NULL_HANDLE)
@@ -821,6 +886,14 @@ void VulkanRide::stop()
     destroyPipeline(m_device, m_horizonPipeline);
     destroyPipeline(m_device, m_planarPipeline);
     destroyPipeline(m_device, m_seaPipeline);
+    destroyPipeline(m_device, m_rainPipeline);
+    for (FrameBuffer &rain : m_rainBuffers)
+    {
+        destroyBuffer(m_device, rain.buffer, rain.memory); // (unmapped with its memory)
+        rain = FrameBuffer();
+    }
+    m_rainLines = nullptr;
+    m_rainDrawn = 0;
     if (m_layout != VK_NULL_HANDLE)
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)

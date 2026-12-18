@@ -246,6 +246,11 @@ void TrainView::drawVulkan(VulkanGame &game)
                 frame.eye[k] = inverse[12 + k];
                 frame.look[k] = -inverse[8 + k];
             }
+            // phase 3e: with Lighting: Classic, the headlight and the rain,
+            // as drawFrame() has them
+            frame.headlight = classicHeadlight(s.graphics.lighting);
+            classicRain(s.graphics.lighting, frame.eye, m_rainLines);
+            frame.rainLines = &m_rainLines;
             frame.pixelWidth = w();
             frame.pixelHeight = h();
 
