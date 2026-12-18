@@ -1971,8 +1971,11 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                     result.projection);
         // tipped down a little: on a climb the rider still sees the land
         // below and not only the sky
+        // Lead the bend just enough to frame the trees before the dragon breaks cover.
+        const float glance =
+            TourShow::fade(story, 39.6f, 40.6f) - TourShow::fade(story, 40.72f, 41.6f);
         const Pnt3f target =
-            eye + forward * 15.0f +
+            eye + forward * 15.0f + (forward * up) * (5.5f * glance) +
             up * (-3.6f + 6 * TourShow::fade(story, 103, 109) +
                   5 * (TourShow::fade(story, 39.6f, 41.4f) - TourShow::fade(story, 41.55f, 42.9f)) +
                   5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));

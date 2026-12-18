@@ -38,10 +38,16 @@ $PidFile = Join-Path $VerifyDir 'app.pid'
 # name, arguments, the exit code expected. Screenshots are named after the scenario.
 $Scenarios = @(
     @{ Name = 'doctor'; Args = @('--doctor'); Expect = 0 }
+    @{ Name = 'show-forest'; Args = @('--tour-at', '40.25', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-emerge'; Args = @('--tour-at', '40.65', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-leaves'; Args = @('--tour-at', '40.85', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-arch'; Args = @('--tour-at', '40.4', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-breath'; Args = @('--tour-at', '41.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-wings'; Args = @('--tour-at', '41.55', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-dragon'; Args = @('--tour-at', '41.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-reveal'; Args = @('--tour-at', '40.95', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-glide'; Args = @('--tour-at', '42.05', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-overhead'; Args = @('--tour-at', '42.1', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
     @{ Name = 'show-crater'; Args = @('--tour-at', '33', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-spray'; Args = @('--tour-at', '61.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
