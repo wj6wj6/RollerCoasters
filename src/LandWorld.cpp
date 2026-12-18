@@ -970,15 +970,18 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
                     return;
                 }
     };
+    // Keep the narrow bridge clear in the rider's view, with one on each bank.
+    forage(Mobs::STRIDER, 158.75f, 136.25f);
+    forage(Mobs::STRIDER, 153.75f, 161.25f);
+    // Stagger the two pairs along the mangrove channel.
+    forage(Mobs::FROG, 397, -269);
+    forage(Mobs::FROG, 372, -272);
+    forage(Mobs::FROG, 357, -253);
+    forage(Mobs::FROG, 332, -267);
     for (int i = 0; i < 5; ++i)
     {
         const float offset = static_cast<float>(i) * 5;
         forage(Mobs::PANDA, 342 + offset * 1.45f, -470 + offset * 0.08f);
-
-        forage(Mobs::STRIDER, 137 + offset * 1.45f, 146 - offset * 0.7f);
-        forage(Mobs::STRIDER, 155 + offset, 159);
-        forage(Mobs::FROG, 397 - offset * 2, -269 + offset * 0.8f);
-        forage(Mobs::FROG, 372 - offset * 2, -272 + offset * 0.25f);
         forage(Mobs::CHICKEN, -73 + offset * 0.6f, -208 + offset);
         forage(i % 2 != 0 ? Mobs::PIG : Mobs::COW, -34, -162 + offset);
         forage(i % 2 == 0 ? Mobs::GOAT : Mobs::SHEEP, -141 + offset, 123 - offset * 0.3f);
@@ -6798,7 +6801,8 @@ LandWorld::MovingPicture LandWorld::movingPicture(int texture) const
     }
     else if (texture >= kMovingSkins && texture < kMovingWhite)
     {
-        picture.pixels = Mobs::square(skinPicture(texture - kMovingSkins)).rgba;
+        const int skin = texture - kMovingSkins;
+        picture.pixels = Mobs::square(skinPicture(skin), skin).rgba;
         picture.crisp = true;
     }
     else

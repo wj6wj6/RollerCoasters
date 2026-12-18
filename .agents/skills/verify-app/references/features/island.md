@@ -14,7 +14,7 @@
 
 ## 怎麼用 CLI 驅動
 
-用 `smoke -Only biome` 查看 `biome-goat` 右側雪坡雙角山羊、`biome-strider` 火山橋旁的紅色長腿熔岩行者、`biome-panda` 左側竹林黑白熊貓與 `biome-frog` 紅樹林泥岸青蛙。青蛙跳躍相位隨世界動畫時間變動，確認沒有站在軌道上。
+用 `smoke -Only biome` 查看 `biome-goat` 右側雪坡雙角山羊、`biome-strider` 與 `biome-strider-vulkan` 火山橋兩側各一隻熔岩行者、`biome-panda` 左側竹林黑白熊貓與 `biome-frog` 紅樹林泥岸青蛙。紅樹林兩岸共四個錯開的青蛙候選點，不要求同時入鏡。青蛙跳躍相位隨世界動畫時間變動，確認沒有站在軌道上。
 
 用 `smoke -Only wildlife` 檢查 `wildlife-orchard` 的櫻花林蜜蜂、`wildlife-snow` 的坡地羊群及 `wildlife-bamboo`、`wildlife-parrots` 的竹林雞群與三色鸚鵡。Auto Ride 4–6 秒與 45–48 秒看兩側拍翅動作，固定秒數不固定翅膀相位。關閉 Scenery 時沒有這些動物。
 

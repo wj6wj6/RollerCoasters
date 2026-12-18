@@ -104,17 +104,30 @@ int main()
                !Mobs::validator(Mobs::GOAT_SKIN)(64, 32) &&
                !Mobs::validator(Mobs::PANDA_SKIN)(32, 32),
            "biome skin aspect ratios and HD multiples");
-    const auto frog = Mobs::square(Mobs::builtin(Mobs::FROG_SKIN));
-    const auto strider = Mobs::square(Mobs::builtin(Mobs::STRIDER_SKIN));
-    expect(frog.width == 64 && frog.height == 64 && opaque(frog, 13, 30, 4, 2),
-           "48px frog face survives square upload");
+    const auto frog = Mobs::square(Mobs::builtin(Mobs::FROG_SKIN), Mobs::FROG_SKIN);
+    const auto strider = Mobs::square(Mobs::builtin(Mobs::STRIDER_SKIN), Mobs::STRIDER_SKIN);
+    const auto nativeFrog = Mobs::builtin(Mobs::FROG_SKIN);
+    bool exact = frog.width == 64 && frog.height == 64;
+    for (int y = 0; y < 64 && exact; ++y)
+        for (int x = 0; x < 64 && exact; ++x)
+            for (int k = 0; k < 4; ++k)
+            {
+                const int value = x < 48 && y < 48 ? nativeFrog.rgba[(y * 48 + x) * 4 + k] : 0;
+                if (frog.rgba[(y * 64 + x) * 4 + k] != value)
+                    exact = false;
+            }
+    expect(exact, "frog texels are copied 1:1 with transparent right and bottom borders");
+    const auto goat = Mobs::model(Mobs::GOAT);
+    expect(goat[0].u == 0 && goat[0].v == 28 && goat[1].u == 1 && goat[1].v == 1 &&
+               goat[0].u + 2 * (goat[0].d + goat[0].w) <= goat[2].u + goat[2].d,
+           "goat coat ends before the head UV");
     expect(strider.width == 128 && strider.height == 128 && opaque(strider, 0, 65, 16, 4) &&
                !opaque(strider, 64, 65, 1, 1),
            "portrait strider keeps both legs and transparent padding");
     // square(): rows of nothing under a picture half as tall as wide, none for a square one
     {
         const Mobs::Picture p = Mobs::builtin(Mobs::SHEEP_WOOL);
-        const Mobs::Picture laid = Mobs::square(p);
+        const Mobs::Picture laid = Mobs::square(p, Mobs::SHEEP_WOOL);
         bool same = laid.width == 64 && laid.height == 64 && laid.rgba.size() == 64u * 64u * 4u;
         for (size_t i = 0; same && i < p.rgba.size(); ++i)
             same = laid.rgba[i] == p.rgba[i];
@@ -125,7 +138,7 @@ int main()
         Mobs::Picture big;
         big.width = big.height = 128;
         big.rgba.assign(128u * 128u * 4u, 7);
-        const Mobs::Picture kept = Mobs::square(big);
+        const Mobs::Picture kept = Mobs::square(big, Mobs::COW_SKIN);
         expect(kept.width == 128 && kept.height == 128 && kept.rgba == big.rgba,
                "a square picture stays as it is");
     }

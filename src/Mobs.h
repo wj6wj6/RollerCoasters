@@ -105,9 +105,9 @@ struct Box
 // The boxes of an animal (with its wool, for the sheep).
 std::vector<Box> model(int kind);
 
-// Pad to a square before upload. Frog UVs use 48 columns, strider UVs use
+// Pad to a square before upload. Frog UVs use 48 of 64 columns, strider UVs use
 // the left half of a 128-column square, including its lower rows.
-Picture square(Picture picture);
+Picture square(Picture picture, int skin);
 
 // The skins as uploaded: a texture name for each.
 struct Skins

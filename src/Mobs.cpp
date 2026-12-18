@@ -306,8 +306,8 @@ Picture builtin(int skin)
         }
         else if (skin == GOAT_SKIN)
         {
-            fillNet(p, 1, 1, 11, 14, 11, cream, 12, 80);
-            fillNet(p, 0, 28, 9, 11, 16, {203, 182, 158}, 12, 81);
+            fillNet(p, 0, 28, 11, 14, 11, cream, 12, 80);
+            fillNet(p, 1, 1, 9, 11, 16, {203, 182, 158}, 12, 81);
             fillNet(p, 34, 46, 5, 7, 10, cream, 11, 82);
             fillNet(p, 12, 55, 2, 7, 2, {84, 67, 63}, 10, 83);
             fillNet(p, 2, 61, 3, 2, 1, {184, 144, 120}, 6, 84);
@@ -467,8 +467,8 @@ std::vector<Box> model(int kind)
     }
     if (kind == GOAT)
     {
-        return {{-5.5f, 9, -6, 5.5f, 20, 8, 1, 1, 11, 14, 11, true, GOAT_SKIN, 0},
-                {-4.5f, 6, -10, 4.5f, 17, 6, 0, 28, 9, 11, 16, false, GOAT_SKIN, 0},
+        return {{-5.5f, 9, -6, 5.5f, 20, 8, 0, 28, 11, 14, 11, true, GOAT_SKIN, 0},
+                {-4.5f, 6, -10, 4.5f, 17, 6, 1, 1, 9, 11, 16, false, GOAT_SKIN, 0},
                 {-2.5f, 15, 8, 2.5f, 22, 18, 34, 46, 5, 7, 10, false, GOAT_SKIN, 0},
                 {-2.5f, 22, 9, -0.5f, 29, 11, 12, 55, 2, 7, 2, false, GOAT_SKIN, 0},
                 {0.5f, 22, 9, 2.5f, 29, 11, 12, 55, 2, 7, 2, false, GOAT_SKIN, 0},
@@ -557,7 +557,7 @@ std::vector<Box> model(int kind)
     return out;
 }
 
-Picture square(Picture picture)
+Picture square(Picture picture, int skin)
 {
     if (picture.width > 0 && picture.height * 2 == picture.width)
     {
@@ -572,15 +572,18 @@ Picture square(Picture picture)
     int side = 1;
     while (side < extent)
         side *= 2;
-    if (picture.width == side && extent == side)
+    // Keep UV edges on integral texels. A frog occupies 48/64 of each
+    // axis, including for HD variants that need a larger power-of-two atlas.
+    const int span = skin == FROG_SKIN ? side / 4 * 3 : side;
+    if (span == side && picture.width == side && extent == side)
         return picture;
     Picture padded{side, side, {}};
     padded.rgba.resize(static_cast<size_t>(side) * side * 4);
-    for (int y = 0; y < side; ++y)
-        for (int x = 0; x < side; ++x)
+    for (int y = 0; y < span; ++y)
+        for (int x = 0; x < span; ++x)
         {
-            const int u = static_cast<int>((2LL * x + 1) * extent / (2 * side));
-            const int v = static_cast<int>((2LL * y + 1) * extent / (2 * side));
+            const int u = static_cast<int>((2LL * x + 1) * extent / (2 * span));
+            const int v = static_cast<int>((2LL * y + 1) * extent / (2 * span));
             if (u >= picture.width)
                 continue;
             for (int k = 0; k < 4; ++k)
@@ -592,7 +595,7 @@ Picture square(Picture picture)
 
 void upload(Skins &skins, int skin, const Picture &picture)
 {
-    const Picture laid = square(picture);
+    const Picture laid = square(picture, skin);
     unsigned int &texture = skins.texture[skin];
     if (texture == 0)
         glGenTextures(1, &texture);
@@ -620,7 +623,6 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
     // The legs swing about their tops in pairs, front left with back right.
 
     const float atlas = idx >= RED_PARROT && idx <= GREEN_PARROT ? 32.0f
-                        : idx == FROG                            ? 48.0f
                         : idx == STRIDER                         ? 128.0f
                                                                  : 64.0f;
     const float swing = stride * 30.0f;
