@@ -752,7 +752,7 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         tw.beginShow();
         return;
     }
-    if (gui.button({cx + 44, y + 24, 56, kButtonH}, "Chase", onGrandTour(tw), ui::kYellow))
+    if (gui.button({cx + 44, y + 24, 56, kButtonH}, "Chase", onGrandTour(tw)))
     {
         tw.beginShow(0, TrainWindow::RideShot::Chase);
         return;

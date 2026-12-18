@@ -199,7 +199,9 @@ int main()
           "cinematic preview");
     check(parses({"--director", "--tour-at", "0"}, options, error) && options.director,
           "auto camera");
-    check(refused({"--director"}) && refused({"--director", "--tour-at", "0", "--camera", "train"}),
+    check(refused({"--director"}) &&
+              refused({"--director", "--tour-at", "0", "--camera", "train"}) &&
+              refused({"--director", "--tour-at", "0", "--camera", "chase"}),
           "reject conflicting director options");
     check(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
               options.camera == Camera::Chase && options.tourAt == 81.8f,

@@ -297,7 +297,9 @@ void TrainWindow::run()
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
             damageMe();
         }
-        m_running = settings.run;
+        // Start the show clock only after the first scene frame is on screen.
+        // Otherwise its load time becomes a jump on the very next frame.
+        m_running = settings.run && (showClock < 0 || (trainView->frameShowsScene && shown));
         if (perfShown && now - m_lastDraw >= kPerfRefreshSeconds)
             trainView->damage(1);
         // keep the water, clouds and plants moving even when the train is stopped
