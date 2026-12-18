@@ -124,10 +124,11 @@ inline bool shadowsWanted(bool lighting, bool shadows, bool top, bool scenery)
 // the same angle, Headlight.h) and how fast it dims towards that edge.
 constexpr float kHeadlightCutoff = 31.0f; // degrees
 constexpr float kHeadlightExponent = 16.0f;
-// How it fades with distance (1 / (1 + 0.006 d^2), as Headlight.h's).
+// How it fades with distance: 1 / (1 + 0.004 d^2), a little further than
+// Headlight.h's 0.006 (the track runs high over the flat island).
 constexpr float kHeadlightAttenuation[3] = {1.0f, 0.0f, 0.004f};
-// Its colour: the shader path's lamp, warm white, at half (the fixed
-// lights add up to at most 1).
+// Its colour: the shader path's lamp (SunLight::plan()), warm white, at
+// full: added after the daylight's clamp on the blocks, it has to show.
 constexpr float kHeadlightColour[3] = {3.2f, 2.9f, 2.3f};
 
 // Whether it is lit: Lighting off (the sun's frame has its own),

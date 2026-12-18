@@ -532,6 +532,7 @@ void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &
     m_next = frameData(glViewProjection, lights);
     // (until their overlays draw this frame, if they do)
     m_horizonDraws = m_planarDraws = m_seaDraws = m_rainDrawn = 0;
+    m_rainLines = nullptr; // (classicRain() gives this frame's, if it rains)
 }
 
 // The window's pipelines (the ride's, the sun's, the horizon's and the

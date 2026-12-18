@@ -256,6 +256,14 @@ int main()
     gui.feed(back);
     gui.beginFrame(640, 480, 2);
     expect(gui.wheelRows(keyList) == -1, "a notch the other way scrolls back a row");
+    // half a notch kept, then a notch the other way: the half is dropped, not taken off it
+    gui.feed(half);
+    gui.beginFrame(640, 480, 2);
+    const int kept = gui.wheelRows(keyList);
+    gui.feed(back);
+    gui.beginFrame(640, 480, 2);
+    expect(kept == 0 && gui.wheelRows(keyList) == -1,
+           "turning the other way drops the half notch kept, and scrolls back a row at once");
 
     // Text field: printable characters and Backspace typed since the last frame, up to the limit.
     std::string name = "ab";

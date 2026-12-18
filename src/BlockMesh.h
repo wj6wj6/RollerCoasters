@@ -73,7 +73,13 @@ typedef std::vector<std::vector<Vertex>> Batches; // one batch per texture
 //   l = (position - p) / |position - p|, d = |position - p|
 //   reach = (l . -direction >= cos(cutoff) ? max(0, l . -direction)^exponent : 0)
 //           / (attenuation[0] + attenuation[1] d + attenuation[2] d^2)
-//   colour += vertex colour x diffuse x reach x max(0, n . l)   (before the clamp)
+//   lamp = vertex colour x diffuse x reach x max(0, n . l)
+//
+// OpenGL's fixed pipeline adds the lamp to the colour before the clamp
+// (the track and the train; Vulkan's models.vert alike). The blocks'
+// shaders (kVertexShader, blocks.vert) add it after the clamp (`glow`):
+// Classic's daylight already takes the faces facing up to 1, so before
+// it the lamp would hardly show.
 struct Spot
 {
     bool on = false;
