@@ -82,6 +82,12 @@ int main()
         const auto p = Mobs::builtin(skin);
         expect(p.rgba[3] == 0 && p.rgba.back() == 0, "unused skin corners stay transparent");
     }
+    for (int skin : {Mobs::RED_SKIN, Mobs::BLUE_SKIN, Mobs::GREEN_SKIN})
+    {
+        const auto p = Mobs::builtin(skin);
+        expect(opaque(p, 11, 8, 4, 2) && !opaque(p, 10, 1, 1, 1) && !opaque(p, 28, 2, 1, 1),
+               "Java parrot beak and two-pixel tail avoid transparent corners");
+    }
     const auto chicken = Mobs::model(Mobs::CHICKEN);
     expect(chicken.front().d == 3 && chicken.front().h == 6,
            "chicken head stops before the body UV row");
