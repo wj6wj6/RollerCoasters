@@ -1,3 +1,4 @@
+#include "Track.H"
 #include "TourShow.h"
 #include "OceanWorld.h"
 #include <cmath>
@@ -34,6 +35,27 @@ int main()
     if (wraps != 1 || last != TourShow::position(0) || TourShow::hour(80) > 16 ||
         TourShow::hour(110) < 18)
         return 1;
+    // Compare one-second travel along the fixed B-spline in world units.
+    const auto route = OceanWorld::demoTrack();
+    CTrack track;
+    track.points.clear();
+    for (size_t i = 0; i < route.size(); i += 3)
+        track.points.emplace_back(Pnt3f(route[i], route[i + 1], route[i + 2]));
+    const auto travel = [&](float t) {
+        auto prev = track.evaluatePosition(TourShow::position(t));
+        float length = 0;
+        for (int i = 1; i <= 60; ++i)
+        {
+            auto cur = track.evaluatePosition(TourShow::position(t + static_cast<float>(i) / 60));
+            length += std::hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z);
+            prev = cur;
+        }
+        return length;
+    };
+    if (travel(20) < 30 || travel(22) <= travel(20) || travel(20) <= travel(16) ||
+        travel(63) >= travel(62) || travel(65) >= travel(63) || travel(65) > 50 ||
+        travel(81) >= travel(78))
+        return 1;
     std::vector<OceanWorld::Box> boxes;
     OceanWorld::seaLife(0, boxes);
     auto baseline = boxes.size();
@@ -64,7 +86,7 @@ int main()
         if (sparks != (t == 41.6f ? 64 : 0) || (boxes.size() > baseline) != (t >= 35 && t <= 45))
             return 1;
     }
-    // The dragon exhales before the rider passes underneath, including on replay.
+    // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
@@ -72,21 +94,40 @@ int main()
         for (const auto &box : boxes)
             if (box.glow > 1.8f && box.colour[0] == 255 && box.colour[2] == 12)
                 flame = true;
-        if (flame != (t == 41.2f))
+        if (flame)
             return 1;
     }
     // Check the low edge of both wing membranes at 60 Hz through the flyby.
     // The arch pillars share the track-height origin at the crossing.
-    for (int frame = 0; frame <= 24; ++frame)
+    float startX = 0, startZ = 0;
+    for (int frame = 0; frame <= 42; ++frame)
     {
         float t = 41.8f + static_cast<float>(frame) / 60;
         OceanWorld::seaLife(0, boxes, nullptr, t);
         float rail = 0;
         bool foundArch = false;
+        bool foundChest = false;
         int panels = 0;
         float bottom = 1e6f;
         for (const auto &box : boxes)
         {
+            // Over the half-second above the train, the torso should travel
+            // seven to eight units horizontally, including the banking drift.
+            if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
+            {
+                foundChest = true;
+                if (frame == 0)
+                {
+                    startX = box.model[12];
+                    startZ = box.model[14];
+                }
+                if (frame == 30)
+                {
+                    float distance = std::hypot(box.model[12] - startX, box.model[14] - startZ);
+                    if (!(distance > 7 && distance < 8))
+                        return 1;
+                }
+            }
             if (box.lo[0] == 7 && box.lo[1] == -80 && box.hi[0] == 9)
             {
                 foundArch = true;
@@ -105,7 +146,7 @@ int main()
             }
             bottom = std::fmin(bottom, y);
         }
-        if (!foundArch || panels != 82 || !(bottom > rail + 5))
+        if (!foundArch || !foundChest || panels != 82 || !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
             return 1;
