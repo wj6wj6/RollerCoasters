@@ -31,7 +31,8 @@ Shadows shadows(int level);
 // drawn mirrored (else the sea mirrors the sky alone, worked out per pixel),
 // at what share of the window a side (SeaPlan::reflectionSize), and whether
 // the water traces what is on screen in it too (screen space reflections:
-// the sea's near-field, the ponds' banks).
+// the sea's near-field, the ponds' banks; and the rain's puddles and wet
+// walls, which without it mirror the sky alone).
 struct WaterReflections
 {
     bool mirror = true;

@@ -136,7 +136,8 @@ const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
 // and in the rain; phase 3d: at Render Scale 50% (the scene's pictures half
-// the window's size each way, stretched over it)
+// the window's size each way, stretched over it); phase 4: Water
+// Reflections Off in the rain (the puddles mirror the sky, nothing traced)
 struct DetailShot
 {
     const char *name;
@@ -148,7 +149,7 @@ struct DetailShot
     int clouds = GraphicsSettings::CloudsFancy;
     int renderScale = 100;
 };
-const int kDetails = 12;
+const int kDetails = 13;
 const DetailShot kDetailList[kDetails] = {
     {"Water Reflections Off", 0, GraphicsSettings::LevelOff, true},
     {"Water Reflections Low", 0, GraphicsSettings::LevelLow, true},
@@ -166,7 +167,8 @@ const DetailShot kDetailList[kDetails] = {
     {"Particles Minimal (rain)", 6, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
      GraphicsSettings::ParticlesMinimal},
     {"Render Scale 50%", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
-     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy, 50}};
+     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy, 50},
+    {"Water Reflections Off (rain)", 6, GraphicsSettings::LevelOff, true}};
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {

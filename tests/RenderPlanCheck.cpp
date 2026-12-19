@@ -47,17 +47,19 @@ bool same(const RenderPlan::Shadows &a, bool on, int fine, int far)
 int main()
 {
     // the table
-    expect(same(RenderPlan::shadows(G::ShadowsOff), false, 0, 0), "Off: no maps drawn");
+    expect(same(RenderPlan::shadows(G::ShadowsOff), false, 1024, 0),
+           "Off: no maps drawn, and the maps kept as small as Low's (phase 4: High's took "
+           "some 90 MB)");
     expect(same(RenderPlan::shadows(G::ShadowsLow), true, 1024, 0),
            "Low: a 1024 fine map, no coarse one (shadows fade out past it)");
-    expect(same(RenderPlan::shadows(G::ShadowsMedium), true, 2048, 2048),
-           "Medium: 2048 fine, 2048 coarse");
+    expect(same(RenderPlan::shadows(G::ShadowsMedium), true, 1024, 2048),
+           "Medium: 1024 fine (the map drawn every frame), 2048 coarse (phase 4)");
     expect(same(RenderPlan::shadows(G::ShadowsHigh), true, 2048, 4096),
            "High: 2048 fine, 4096 coarse (the sizes before the levels)");
     expect(same(RenderPlan::shadows(G::ShadowsUltra), true, 4096, 4096),
            "Ultra: 4096 fine, 4096 coarse");
     bool rising = true;
-    for (int level = 1; level < G::kShadowLevels; ++level)
+    for (int level = G::ShadowsMedium; level < G::kShadowLevels; ++level)
     {
         const RenderPlan::Shadows below = RenderPlan::shadows(level - 1);
         const RenderPlan::Shadows here = RenderPlan::shadows(level);
@@ -65,7 +67,8 @@ int main()
                  here.fineSize * here.fineSize + here.farSize * here.farSize >
                      below.fineSize * below.fineSize + below.farSize * below.farSize;
     }
-    expect(rising, "each level draws more texels than the one below, never fewer in a map");
+    expect(rising, "from Low up, each level draws more texels than the one below, never "
+                   "fewer in a map");
     expect(same(RenderPlan::shadows(-1), true, 2048, 4096) &&
                same(RenderPlan::shadows(G::kShadowLevels), true, 2048, 4096),
            "a level this version does not know draws as High");
@@ -147,10 +150,10 @@ int main()
     ultraShadows.shadows = G::ShadowsUltra;
     ultraShadows.detailChanged();
     expect(ultraShadows.preset == Preset::Custom, "Ultra shadows on High: Custom");
-    expect(low.waterReflections == G::LevelLow && !low.underwaterFancy &&
+    expect(low.waterReflections == G::LevelOff && !low.underwaterFancy &&
                medium.waterReflections == G::LevelMedium && medium.underwaterFancy &&
                high.waterReflections == G::LevelHigh && high.underwaterFancy,
-           "presets: Water Reflections Low, Medium, High; Underwater Fast on Low only");
+           "presets: Water Reflections Off (phase 4), Medium, High; Underwater Fast on Low only");
     G fastHigh = high;
     fastHigh.underwaterFancy = false;
     fastHigh.detailChanged();

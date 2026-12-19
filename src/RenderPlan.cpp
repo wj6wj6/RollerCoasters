@@ -12,11 +12,18 @@ namespace RenderPlan
 {
 Shadows shadows(int level)
 {
-    // Off; Low: one small map, near the camera only; Medium: both, the
-    // coarse one as fine as the near one; High: the coarse one twice as
-    // fine (the picture before the levels); Ultra: the near one too.
-    static const Shadows kLevels[GraphicsSettings::kShadowLevels] = {
-        {false, 0, 0}, {true, 1024, 0}, {true, 2048, 2048}, {true, 2048, 4096}, {true, 4096, 4096}};
+    // Off: no passes, and the maps as small as Low's (not High's, which
+    // would take some 90 MB to draw nothing into); Low: one small map,
+    // near the camera only; Medium: Low's near map and a coarse one round
+    // it (the near map is the one drawn every frame: at 2048 Medium cost as
+    // much as High, phase 4's measurements); High: the near one 2048 and
+    // the coarse one 4096 (the picture before the levels); Ultra: the near
+    // one 4096 too.
+    static const Shadows kLevels[GraphicsSettings::kShadowLevels] = {{false, 1024, 0},
+                                                                     {true, 1024, 0},
+                                                                     {true, 1024, 2048},
+                                                                     {true, 2048, 4096},
+                                                                     {true, 4096, 4096}};
     if (level < 0 || level >= GraphicsSettings::kShadowLevels)
         level = GraphicsSettings::ShadowsHigh;
     return kLevels[level];

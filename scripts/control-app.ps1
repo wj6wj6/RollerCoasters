@@ -120,6 +120,7 @@ $Scenarios = @(
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain-particles-minimal'; Args = @('--rain', 'on', '--frames', '20', '--particles', 'minimal'); Expect = 0; Shot = $true }
+    @{ Name = 'light-rain-reflections-medium'; Args = @('--rain', 'on', '--frames', '20', '--water-reflections', 'medium'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-afternoon'; Args = @('--time', '16.8', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-sea-glitter'; Args = @('--time', '6.8', '--u', '22', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-sunset'; Args = @('--time', '18.02', '--camera', 'world'); Expect = 0; Shot = $true }

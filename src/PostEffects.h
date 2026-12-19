@@ -164,6 +164,8 @@ class PostEffects
     void drawParticles(const SkyState &sky, float time);
     // Reflections on rain-soaked ground and walls (wetness 0..1), only where
     // the scene's alpha says the rain reaches; rain 0..1 rings the puddles.
+    // What is on screen is traced in them only at Water Reflections High and
+    // up (RenderPlan::WaterReflections::screenSpace), else they mirror the sky.
     void applyWetGround(const AdvancedLighting &lighting, float wetness, float rain, float time);
     // rain 0..1 adds drop rings to the surface.
     void drawWater(const AdvancedLighting &lighting, float time, bool orthographic, bool underwater,
@@ -276,7 +278,8 @@ class PostEffects
     struct WetLocs
     {
         int refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1, texel = -1;
-        int wetness = -1, rain = -1, time = -1, waterLevel = -1, zenith = -1, horizon = -1;
+        int wetness = -1, rain = -1, ssrOn = -1, time = -1, waterLevel = -1, zenith = -1,
+            horizon = -1;
         int sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1, overcast = -1;
         int lightDir = -1, lightColor = -1, cloudQuality = -1;
     } m_wetLoc;
