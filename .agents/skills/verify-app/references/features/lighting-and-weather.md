@@ -78,7 +78,7 @@
 
 ## Cinematic Ride
 
-用 Classic Faithful 32x 連看 Auto Ride 30–34 秒。`show-vent`（31.5 秒）左側先噴出小股熔岩，`biome-strider`（32.1 秒）應看得見兩隻熔岩行者。`show-eruption`（32.55 秒）主噴流向外分岔、火山灰上飄，`show-crater`（33 秒）右彎仍清楚。兩波噴發只在自動演出出現，直接跳到對應秒數和連續播放的軌跡應一致。
+用 Classic Faithful 32x 連看 Auto Ride 30–34 秒。`show-vent`（31.5 秒）左側先噴出小股熔岩，`biome-strider`（32.1 秒）應看得見兩隻熔岩行者。`show-eruption`（32.55 秒）熔岩分批向上拋，越高越細，不能出現直柱和懸空黑塊。看 `show-spatter`（33.15 秒）落回湖面的熔滴轉為暗紅、濺起小火點，`show-crater`（33 秒）右彎仍清楚。兩波噴發只在自動演出出現，直接跳到對應秒數和連續播放的軌跡應一致。
 
 用 Classic Faithful 32x 跑 `smoke -Only show-finale`。118 秒左右兩側扇形煙火展開，`show-finale-pair`（118.95 秒）粉紅與青色雙球的倒影應分開，`show-finale-hold`（120 秒）停車時中央金色大球內仍看得見白星。用 Auto Ride 連看 116–120 秒，確認火花逐漸下墜、變色並交錯閃爍，最後定格不清空。比較 OpenGL 和 Vulkan 時使用相同的 `--director` 與 `--tour-at`。
 

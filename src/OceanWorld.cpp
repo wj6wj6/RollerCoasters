@@ -2786,94 +2786,66 @@ void tourSpray(Life &life, float t)
     life.glow = 0;
 }
 
-// A short pressure pulse, followed by a taller fountain on the other side
-// of the lake. Both vents throw ejecta away from the east rim trestle.
+// World-space droplets, sampled from launch time so a seek reproduces
+// the same plume. Keep the large clots on the lake side of the trestle.
 void craterBurst(Life &life, float age, float x, float z, float strength)
 {
     if (age <= 0 || age >= 4)
         return;
     constexpr float lake = 72.5f;
+    constexpr float gravity = 44;
     life.surface = Surface::Crystal;
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 340; ++i)
     {
-        const float a = static_cast<float>(i) * 2.4f;
-        float u = (age - 0.052f * static_cast<float>(i)) / (1.35f * strength);
-        if (u <= 0 || u >= 1)
+        auto noise = [i](int channel) {
+            return static_cast<float>(hash(i, channel, 837u) & 65535u) / 65535;
+        };
+        // The first low boil breaks into a short jet, then dwindles.
+        float launch = 1.46f * noise(0);
+        float t = age - launch;
+        if (t <= 0)
             continue;
-        float pulse = 4 * u * (1 - u);
-        float height = strength * pulse * (38 - 2 * static_cast<float>(i));
-        float r = 1.32f * pulse;
-        life.push();
-        life.translate(x + 3 * cosf(a), lake - 0.35f, z + 3 * sinf(a));
-        life.rotate(a * 57.29578f, 0, 1, 0);
-        life.rotate(4 + 1.5f * static_cast<float>(i), 1, 0, 0);
-        for (int j = 0; j < 4; ++j)
+        float pressure =
+            TourShow::fade(launch, 0, 0.32f) * (1 - TourShow::fade(launch, 0.45f, 1.46f));
+        float a = 6.2831853f * noise(1);
+        float spread = 2 + 9 * noise(2);
+        float vx = 0.6f * spread * cosf(a) - 4, vz = spread * sinf(a);
+        float vy = strength * (6 + pressure * (14 + 24 * noise(3)));
+        float flight = 2 * vy / gravity;
+        float r = (0.13f + 0.78f * noise(4) * noise(4)) * strength;
+        float baseX = x + 5 * noise(5) - 2.5f, baseZ = z + 6 * noise(6) - 3;
+        float px = baseX + vx * t, pz = baseZ + vz * t;
+        if (t >= flight)
         {
-            float segment = height * 0.25f;
-            life.glow = 0.9f;
-            life.colour(252, 122 + i * 6 - j * 30, 6);
-            life.box(-r, -0.1f * r, -r, r, segment, r);
-            life.translate(0, segment, 0);
-            life.rotate(4 + 3 * sinf(11 * age + a), 1, 0, 0);
-            r *= 0.78f;
-        }
-        life.glow = 1.2f;
-        life.colour(255, 176, 25);
-        life.box(-r, r, -r, r, 3 * r, r);
-        life.pop();
-    }
-    // Ballistic spatter with cooling trails. Use the same trajectory for
-    // every sample so a seek and a live ride show the same arc.
-    for (int i = 0; i < 24; ++i)
-    {
-        float a = static_cast<float>(i) * 2.4f;
-        float speed = 6 + static_cast<float>(i % 7);
-        float vy = (39 + static_cast<float>((i * 7) % 20)) * strength;
-        float flight = age - 0.031f * static_cast<float>(i);
-        for (int j = 0; j < 5; ++j)
-        {
-            float s = flight - 0.043f * static_cast<float>(j);
-            if (s <= 0 || s >= vy / 18)
+            // A small secondary splash only where a heavy drop hits lava.
+            float dt = t - flight;
+            float hitX = baseX + vx * flight, hitZ = baseZ + vz * flight;
+            if (dt >= 0.32f || r < 0.48f ||
+                (hitX - 145) * (hitX - 145) + (hitZ - 145) * (hitZ - 145) > 400)
                 continue;
-            float r = (0.86f - 0.14f * static_cast<float>(j)) * strength;
-            life.push();
-            life.translate(x - (0.5f + 0.5f * cosf(a)) * speed * s, lake + s * (vy - 18 * s),
-                           z + speed * s * sinf(a));
-            life.rotate(217 * s + a, 1, 0, 0);
-            life.rotate(159 * s, 0, 1, 0);
-            if (j == 0 && i % 3 == 0)
-            {
-                life.glow = 0;
-                life.colour(71, 47, 45);
-            }
-            else
-            {
-                life.glow = 1.1f;
-                life.colour(255, 183 - 36 * j, 10);
-            }
-            life.box(-r, -r, -r, r, r, r);
-            life.pop();
-        }
-    }
-    // Hot ash expands above the vent and drifts west as it disperses.
-    life.glow = 0;
-    for (int i = 0; i < 20; ++i)
-    {
-        float s = age - 0.4f - 0.055f * static_cast<float>(i);
-        if (s <= 0 || s >= 2.5f)
+            r *= 0.45f * (1 - dt / 0.32f);
+            life.glow = 0.85f;
+            life.colour(255, 146, 17);
+            float y = lake + 22 * dt * (0.32f - dt);
+            life.box(px - r, y - r, pz - r, px + r, y + r, pz + r);
             continue;
-        float a = static_cast<float>(i) * 2.4f;
-        float r = strength * (1.2f + 1.1f * s) * TourShow::fade(s, 0, 0.55f) *
-                  (1 - TourShow::fade(s, 1.45f, 2.5f));
+        }
+        float y = lake + t * (vy - 0.5f * gravity * t);
+        float heat = 1 - TourShow::fade(t / flight, 0.28f, 1);
+        r *= 1.0f - 0.48f * TourShow::fade(y - lake, 3, 18);
+        float stretch = 1 + fabsf(vy - gravity * t) * 0.023f;
+        // Short hot cores separate into tumbling, darker crusts at the apex.
         life.push();
-        life.translate(x - 7 * s + (3 + 4 * s) * cosf(a),
-                       lake + strength * (19 + 17 * s) + 4 * cosf(a), z + (4 + 5 * s) * sinf(a));
-        life.rotate(29 * s + a * 50, 0, 1, 0);
-        life.rotate(17 * s, 1, 0, 0);
-        life.colour(106 + i % 5 * 12, 93 + i % 5 * 11, 94 + i % 5 * 10);
-        life.box(-r, -r, -r, r, r, r);
+        life.translate(px, y, pz);
+        life.rotate(360 * noise(7) + 90 * t, 0, 1, 0);
+        life.rotate(heat * 12 * sinf(a) + (1 - heat) * t * 92, 1, 0, 0);
+        life.glow = 0.22f + 0.65f * heat;
+        life.colour(163 + static_cast<int>(92 * heat),
+                    26 + static_cast<int>((65 + 97 * noise(8)) * heat), 8);
+        life.box(-r, -stretch * r, -r, r, stretch * r, r);
         life.pop();
     }
+    life.glow = 0;
     life.surface = Surface::Stone;
 }
 
@@ -2909,9 +2881,9 @@ void tourSparks(Life &life, float t)
 {
     if (t >= 29 && t < 37)
     {
-        craterBurst(life, t - 30.45f, 137, 157, 0.65f);
-        craterBurst(life, t - 31.85f, 131, 138, 1.0f);
-        for (int i = 0; i < 150; ++i)
+        craterBurst(life, t - 30.26f, 135, 155, 0.78f);
+        craterBurst(life, t - 31.55f, 132, 139, 1.0f);
+        for (int i = 0; i < 85; ++i)
         {
             float a = static_cast<float>(i) * 2.4f;
             float age = t - 29 - static_cast<float>(i % 50) * 0.08f;
@@ -2923,7 +2895,7 @@ void tourSparks(Life &life, float t)
             float y = 72 + age * (39 + static_cast<float>(i % 18) - 18 * age);
             if (y < 72 || (x > 141 && x < 166 && z > 134 && z < 164 && y < 96))
                 continue;
-            float r = (1 - age / 3) * 0.46f;
+            float r = (1 - age / 3) * 0.22f;
             life.colour(255, 28 + i % 110, 7);
             life.glow = 1.8f;
             life.box(x - r, y - r, z - r, x + r, y + r, z + r);
