@@ -174,5 +174,31 @@ int main()
         if (hits != (t == 105.3f ? 14 : (t == 105.75f ? 1 : 160)))
             return 1;
     }
+    // The inner star should still be fully lit when the show clock stops.
+    // Seeking back through the paired fans must give the same final frame.
+    const auto finalStar = [&]() {
+        OceanWorld::seaLife(0, boxes, &pictures, TourShow::duration);
+        int sparks = 0;
+        for (const auto &box : boxes)
+            if (box.glow > 1 && box.colour[0] == 255 && box.colour[1] == 250 &&
+                box.colour[2] == 211)
+                ++sparks;
+        return sparks;
+    };
+    if (finalStar() != 80 * 3)
+        return 1;
+    OceanWorld::seaLife(0, boxes, &pictures, 118.1f);
+    bool left = false, right = false;
+    for (const auto &box : boxes)
+    {
+        if (box.glow <= 1)
+            continue;
+        if (box.lo[0] > -15 && box.colour[0] == 166 && box.colour[2] == 255)
+            left = true;
+        if (box.hi[0] < -65 && box.colour[0] == 255 && box.colour[2] == 38)
+            right = true;
+    }
+    if (!left || !right || finalStar() != 80 * 3)
+        return 1;
     return 0;
 }

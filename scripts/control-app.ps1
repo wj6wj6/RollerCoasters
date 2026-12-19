@@ -83,6 +83,8 @@ $Scenarios = @(
     @{ Name = 'show-tunnel'; Args = @('--tour-at', '95'); Expect = 0; Shot = $true }
     @{ Name = 'show-reef'; Args = @('--tour-at', '81.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-finale'; Args = @('--tour-at', '118', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-finale-pair'; Args = @('--tour-at', '118.95', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-finale-hold'; Args = @('--tour-at', '120', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'tour-train'; Args = @('--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'cameras-world'; Args = @('--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'cameras-chase'; Args = @('--camera', 'chase'); Expect = 0; Shot = $true }
