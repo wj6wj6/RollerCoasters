@@ -80,4 +80,6 @@
 
 用 Classic Faithful 32x 連看 Auto Ride 30–34 秒。`show-vent`（31.5 秒）左側先噴出小股熔岩，`biome-strider`（32.1 秒）應看得見兩隻熔岩行者。`show-eruption`（32.55 秒）主噴流向外分岔、火山灰上飄，`show-crater`（33 秒）右彎仍清楚。兩波噴發只在自動演出出現，直接跳到對應秒數和連續播放的軌跡應一致。
 
+用 Classic Faithful 32x 跑 `smoke -Only show-finale`。118 秒左右兩側扇形煙火展開，`show-finale-pair`（118.95 秒）粉紅與青色雙球的倒影應分開，`show-finale-hold`（120 秒）停車時中央金色大球內仍看得見白星。用 Auto Ride 連看 116–120 秒，確認火花逐漸下墜、變色並交錯閃爍，最後定格不清空。比較 OpenGL 和 Vulkan 時使用相同的 `--director` 與 `--tour-at`。
+
 比較 `show-crater`、`show-reef` 和 `show-finale`。白天海底保持明亮，穿過水晶隧道後才進入暮色，火箭升空後有短暫爆閃、拖尾和閃爍，113.5 秒看五角星，118 秒多發煙火可在海灣中反射。Esc 應恢復先前的時間和天氣。完整操作見 [啟動與選單](startup-and-panel.md)。

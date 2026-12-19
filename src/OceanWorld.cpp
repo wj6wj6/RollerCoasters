@@ -2877,6 +2877,34 @@ void craterBurst(Life &life, float age, float x, float z, float strength)
     life.surface = Surface::Stone;
 }
 
+enum class BurstShape
+{
+    Ball,
+    Star,
+    Fan
+};
+
+// World-space cues keep the reflections and the passenger view in sync.
+// The last two pairs frame the train in the final chase shot.
+struct Shell
+{
+    float time, x, y, z, radius;
+    int colour;
+    BurstShape shape;
+};
+
+constexpr Shell finale[] = {
+    {116.45f, 17, 71, -261, 24, 1, BurstShape::Ball},
+    {116.68f, -80, 70, -132, 24, 2, BurstShape::Ball},
+    {117.12f, -20, 78, -180, 32, 0, BurstShape::Star},
+    {117.71f, 15, 53, -263, 30, 3, BurstShape::Fan},
+    {117.79f, -95, 53, -141, 30, 0, BurstShape::Fan},
+    {118.49f, 10, 72, -249, 29, 2, BurstShape::Ball},
+    {118.62f, -83, 72, -149, 29, 1, BurstShape::Ball},
+    {119.16f, -17, 76, -186, 41, 0, BurstShape::Ball},
+    {119.32f, -17, 76, -186, 21, 4, BurstShape::Star},
+};
+
 void tourSparks(Life &life, float t)
 {
     if (t >= 29 && t < 37)
@@ -2903,19 +2931,25 @@ void tourSparks(Life &life, float t)
     }
     if (t >= 104)
     {
-        for (int k = 0; k < 16; ++k)
+        const int lead = 10;
+        const int total = lead + static_cast<int>(sizeof(finale) / sizeof(finale[0]));
+        for (int k = 0; k < total; ++k)
         {
-            float age = t - (k < 10 ? 105.7f + 1.19f * static_cast<float>(k)
-                                    : 116.45f + 0.23f * static_cast<float>(k - 10));
+            const Shell shell = k < lead ? Shell{105.7f + 1.19f * static_cast<float>(k),
+                                                 -114 + static_cast<float>((k * 67) % 160),
+                                                 69 + static_cast<float>((k * 17) % 44),
+                                                 -195 + static_cast<float>(k % 3) * 19,
+                                                 k % 3 == 0 ? 23.0f : 32.0f,
+                                                 k % 4,
+                                                 k % 4 == 2 ? BurstShape::Star : BurstShape::Ball}
+                                         : finale[k - lead];
+            float age = t - shell.time;
             if (age < -1 || age >= 2.4f)
                 continue;
-            float cx = k < 10 ? -114 + static_cast<float>((k * 67) % 160)
-                              : -185 + static_cast<float>(k - 10) * 42;
-            float cz = -195 + static_cast<float>(k % 3) * 19;
-            float cy = 69 + static_cast<float>((k * 17) % 44);
+            float cx = shell.x, cy = shell.y, cz = shell.z;
             constexpr int colors[][3] = {
-                {255, 151, 38}, {47, 232, 255}, {255, 52, 139}, {166, 101, 255}};
-            const auto &c = colors[k % 4];
+                {255, 151, 38}, {47, 232, 255}, {255, 52, 139}, {166, 101, 255}, {255, 250, 211}};
+            const auto &c = colors[shell.colour];
             if (age < 0)
             {
                 life.colour(255, 215, 135);
@@ -2938,16 +2972,27 @@ void tourSparks(Life &life, float t)
                 life.colour(255, 246, 209);
                 life.box(cx - r, cy - r, cz - r, cx + r, cy + r, cz + r);
             }
-            // Alternate spherical shells and five-point stars. Sample the same
-            // ballistic path at earlier times for the trails, including on seek.
-            bool star = k % 4 == 2;
-            int count = star ? 80 : 96;
+            // Stable per-spark lifetimes avoid synchronized blinking on seek.
+            bool star = shell.shape == BurstShape::Star;
+            bool fan = shell.shape == BurstShape::Fan;
+            int count = star ? 80 : (fan ? 54 : (shell.radius > 35 ? 156 : 96));
             for (int i = 0; i < count; ++i)
             {
-                if (age > 1.15f && (static_cast<int>(age * 14) + i * 7) % 5 < 2)
+                unsigned seed = hash(k, i, 553u);
+                float lifetime = 1.75f + 0.01f * static_cast<float>(seed % 66u);
+                if (age >= lifetime ||
+                    (age > lifetime * 0.55f && (static_cast<unsigned>(age * 20) + seed) % 4u < 2u))
                     continue;
                 float h, dx, dz;
-                if (star)
+                if (fan)
+                {
+                    float a = static_cast<float>(i % 9 - 4) * 0.30f;
+                    float speed = 1 - 0.095f * static_cast<float>(i / 9);
+                    dx = sinf(a) * speed;
+                    h = cosf(a) * speed;
+                    dz = 0;
+                }
+                else if (star)
                 {
                     int edge = i / 8;
                     float f = static_cast<float>(i % 8) / 8;
@@ -2961,30 +3006,47 @@ void tourSparks(Life &life, float t)
                 else
                 {
                     float a = static_cast<float>(i) * 2.39996f;
-                    h = static_cast<float>(i) / 48 - 1;
+                    h = (2 * static_cast<float>(i) + 1) / static_cast<float>(count) - 1;
                     float d = sqrtf(1 - h * h);
                     dx = cosf(a) * d;
                     dz = sinf(a) * d;
                 }
-                for (int j = 0; j < (star ? 1 : 3); ++j)
+                // Turn the flat patterns towards the diagonal bay approach.
+                if ((star || fan) && k >= lead)
                 {
-                    float u = age - 0.072f * static_cast<float>(j);
+                    dx *= 0.70710678f;
+                    dz = -dx;
+                }
+                const int samples = star ? 1 : (k >= lead ? 5 : 3);
+                for (int j = 0; j < samples; ++j)
+                {
+                    float u = age - 0.066f * static_cast<float>(j);
                     if (u < 0)
                         continue;
-                    float s = (k % 3 == 0 ? 23.0f : 32.0f) * (1 - expf(-3.5f * u));
+                    float s = shell.radius * (1 - expf(-3.5f * u));
                     float x = cx + dx * s, z = cz + dz * s, y = cy + h * s - 4 * u * u;
-                    float r = (1 - TourShow::fade(age, 1, 2.4f)) *
-                              (0.89f - 0.21f * static_cast<float>(j));
-                    float fade = TourShow::fade(age, 0.7f, 1.85f);
-                    life.colour(c[0] + static_cast<int>((255 - c[0]) * fade),
-                                c[1] + static_cast<int>((205 - c[1]) * fade),
-                                c[2] + static_cast<int>((99 - c[2]) * fade));
+                    float r = (1 - TourShow::fade(age, 0.95f, lifetime)) *
+                              (0.93f - 0.15f * static_cast<float>(j));
+                    // Keep the two flanking colours distinct even in the stopped frame.
+                    constexpr int fades[][3] = {{255, 215, 113},
+                                                {50, 120, 255},
+                                                {214, 62, 247},
+                                                {255, 116, 204},
+                                                {255, 226, 152}};
+                    const auto &end = fades[shell.colour];
+                    float fade = TourShow::fade(age, 0.7f, lifetime * 0.85f);
+                    life.colour(c[0] + static_cast<int>((end[0] - c[0]) * fade),
+                                c[1] + static_cast<int>((end[1] - c[1]) * fade),
+                                c[2] + static_cast<int>((end[2] - c[2]) * fade));
                     life.glow = 1.7f * r;
                     if (j == 0 && (star || i % 5 == 0))
                     {
                         float arm = 1.6f * r;
                         life.box(x - arm, y - r * 0.45f, z - r * 0.45f, x + arm, y + r * 0.45f,
                                  z + r * 0.45f);
+                        if (k >= lead)
+                            life.box(x - r * 0.45f, y - r * 0.45f, z - arm, x + r * 0.45f,
+                                     y + r * 0.45f, z + arm);
                         life.box(x - r * 0.45f, y - arm, z - r * 0.45f, x + r * 0.45f, y + arm,
                                  z + r * 0.45f);
                     }
