@@ -77,16 +77,35 @@ int main()
     }
     // Check the low edge of both wing membranes at 60 Hz through the flyby.
     // The arch pillars share the track-height origin at the crossing.
-    for (int frame = 0; frame <= 24; ++frame)
+    float startX = 0, startZ = 0;
+    for (int frame = 0; frame <= 42; ++frame)
     {
         float t = 41.8f + static_cast<float>(frame) / 60;
         OceanWorld::seaLife(0, boxes, nullptr, t);
         float rail = 0;
         bool foundArch = false;
+        bool foundChest = false;
         int panels = 0;
         float bottom = 1e6f;
         for (const auto &box : boxes)
         {
+            // Over the half-second above the train, the torso should travel
+            // seven to eight units horizontally, including the banking drift.
+            if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
+            {
+                foundChest = true;
+                if (frame == 0)
+                {
+                    startX = box.model[12];
+                    startZ = box.model[14];
+                }
+                if (frame == 30)
+                {
+                    float distance = std::hypot(box.model[12] - startX, box.model[14] - startZ);
+                    if (!(distance > 7 && distance < 8))
+                        return 1;
+                }
+            }
             if (box.lo[0] == 7 && box.lo[1] == -80 && box.hi[0] == 9)
             {
                 foundArch = true;
@@ -105,7 +124,7 @@ int main()
             }
             bottom = std::fmin(bottom, y);
         }
-        if (!foundArch || panels != 82 || !(bottom > rail + 5))
+        if (!foundArch || !foundChest || panels != 82 || !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
             return 1;
