@@ -154,6 +154,8 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
         glfwWindowHint(GLFW_ALPHA_BITS, 8);
     }
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    if (automated)
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
     // The start size grows with the display's scaling (150 % makes it half
     // as big again); the interface's GUI scale follows the window.
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
@@ -237,8 +239,13 @@ void TrainWindow::pumpEvents(double seconds)
 void TrainWindow::run()
 {
     platform::setEventPump(pumpEvents);
-    glfwShowWindow(window);
-    glfwFocusWindow(window);
+    // Automated runs (--doctor, --screenshot, --benchmark) stay in the hidden
+    // window created in open() so smoke tests do not pop up or steal focus.
+    if (!automated)
+    {
+        glfwShowWindow(window);
+        glfwFocusWindow(window);
+    }
     while (!glfwWindowShouldClose(window))
     {
         double now = glfwGetTime();
@@ -867,7 +874,13 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         m_Track.trainU =
             wrapTrackParameter(options.trainU, static_cast<float>(m_Track.points.size()));
     if (options.width > 0 && window)
+    {
         glfwSetWindowSize(window, options.width, options.height);
+        int width = 0, height = 0;
+        glfwGetFramebufferSize(window, &width, &height);
+        if (width > 0 && height > 0)
+            resized(width, height);
+    }
     // --benchmark: the train rides and frames come as fast as they can,
     // not held to the screen's refresh
     if (options.mode == AppControl::Mode::Benchmark)
