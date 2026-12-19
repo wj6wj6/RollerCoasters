@@ -2622,13 +2622,13 @@ void tourJelly(Life &life, float phase, bool violet)
     {
         float f = static_cast<float>(k);
         life.push();
-        life.translate((f - 2) * 0.48f, -0.16f, k % 2 ? 0.55f : -0.55f);
+        life.translate((f - 2) * 0.48f, -0.16f, k % 2 != 0 ? 0.55f : -0.55f);
         life.colour(violet ? 201 : 74, violet ? 119 : 214, 255);
         for (int j = 0; j < 3; ++j)
         {
             life.rotate(14 * sinf(phase + f - 0.8f * static_cast<float>(j)), 0, 0, 1);
             life.glow = j == 2 ? 0.85f : 0.38f;
-            float h = k % 2 ? 1.2f : 0.84f;
+            float h = k % 2 != 0 ? 1.2f : 0.84f;
             life.box(-0.09f, -h, -0.09f, 0.09f, 0, 0.09f);
             life.translate(0, -h, 0);
         }
@@ -2694,7 +2694,7 @@ void tourHall(Life &life, float t)
     for (int i = 0; i < 12; ++i)
     {
         float f = static_cast<float>(i), phase = t * 2.5f + f * 4.7f;
-        float side = i % 2 ? 1.0f : -1.0f;
+        float side = i % 2 != 0 ? 1.0f : -1.0f;
         life.push();
         life.translate(hallX + side * (12 + 2 * cosf(f * 3.8f)) + sinf(phase * 0.5f),
                        -29 + 1.8f * sinf(f * 2.3f) + 0.75f * sinf(phase), hallZ + 61 - f * 11);
