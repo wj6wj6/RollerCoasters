@@ -2258,19 +2258,22 @@ struct Life
 void fireDragon(Life &life, float age)
 {
     // Negative local X is the forest on the rider's right. Climb through the canopy.
-    const float approach = 1 - TourShow::fade(age, -0.97f, -0.05f);
-    const float bank = TourShow::fade(age, 0.12f, 0.76f);
-    const float breath =
-        TourShow::fade(age, -0.12f, 0.1f) * (1 - TourShow::fade(age, 0.17f, 0.46f));
+    const float approach = 1 - TourShow::fade(age, -1.12f, -0.05f);
+    const float bank = TourShow::fade(age, 0.12f, 1.06f);
     life.push();
-    // Stay above the lintel until the fire opens it, then climb into a glide.
-    const float glide = TourShow::fade(age, 0.46f, 0.88f);
-    const float lift = 8 * (1 - TourShow::fade(age, 0.10f, 0.55f)) + 9 * glide;
+    // The snout meets the lintel at age zero. The chest sinks under the raised
+    // wings, then gains height a little after the shoulders drive down.
+    const float stroke = 3.25f * age + 0.16f;
+    const float glide = TourShow::fade(age, 0.62f, 1.18f);
+    const float lift = 4 + 6 * (1 - TourShow::fade(age, -0.46f, 0.02f)) + 8 * glide;
+    // Round the vertical reversal at the arch instead of snapping from descent to climb.
+    const float rise = 3 * (sqrtf(age * age + 0.04f) - 0.2f);
     life.translate(-54 * approach + 2 * bank,
-                   10 + lift + 4 * fabsf(age) - 17 * (1 - TourShow::fade(age, -0.72f, -0.18f)),
-                   9 - age * 23 + 22 * approach);
+                   10 + lift + rise - 17 * (1 - TourShow::fade(age, -0.82f, -0.20f)),
+                   18 - age * 14.5f + 22 * approach);
     life.rotate(-69 * approach + 78 * bank, 0, 1, 0);
-    life.rotate(21 * approach + 27 * bank * (1 - glide), 0, 0, 1);
+    life.rotate(21 * approach + 21 * bank * (1 - glide), 0, 0, 1);
+    life.scale(1.28f, 1.28f, 1.28f);
     life.colour(101, 9, 15);
     life.box(-2.4f, -2, -3, 2.4f, 2.4f, 5);
     for (int i = 0; i < 5; ++i)
@@ -2304,13 +2307,13 @@ void fireDragon(Life &life, float age)
         }
         life.translate(1.8f, 1, -2);
         life.rotate(28, 1, 0, 0);
-        life.rotate(16 + 38 * sinf(5 * age) * (1 - glide) + 18 * glide, 0, 0, 1);
+        life.rotate(16 + 38 * sinf(stroke) * (1 - glide) + 18 * glide, 0, 0, 1);
         life.colour(88, 7, 14);
         life.box(0, -0.55f, -0.6f, 9, 0.55f, 0.6f);
         life.colour(125, 5, 14);
         life.box(0, -0.12f, 0, 9, 0.12f, 8);
         life.translate(9, 0, 0);
-        life.rotate(-21 + 19 * sinf(5 * age - 1) * (1 - glide), 0, 0, 1);
+        life.rotate(-21 + 19 * sinf(stroke - 0.85f) * (1 - glide), 0, 0, 1);
         // Fill the membrane between successive fingertips in the wrist plane.
         constexpr float edges[] = {8, 13, 11, 7, 0};
         for (int i = 0; i < 40; ++i)
@@ -2344,7 +2347,7 @@ void fireDragon(Life &life, float age)
     {
         float k = static_cast<float>(i);
         float r = 1.6f - 0.12f * k;
-        life.rotate(11 * sinf(4 * age - k * 0.43f), 0, 1, 0);
+        life.rotate(11 * sinf(2.65f * age - k * 0.43f), 0, 1, 0);
         life.colour(105, 8, 14);
         life.box(-r, -r, -0.25f, r, r, 2.2f);
         life.colour(203, 175, 144);
@@ -2352,10 +2355,14 @@ void fireDragon(Life &life, float age)
         life.translate(0, 0, 2);
     }
     life.pop();
+    // The reference silhouette has about one head in five body lengths.
+    // Redistribute the 14 units to the nose so the ram still hits on cue.
+    constexpr float headScale = 1.2f;
+    constexpr float neckStep = (14 - 6 * headScale) / 4;
     for (int i = 0; i < 4; ++i)
     {
-        life.translate(0, 0, -2);
-        life.rotate(-3 + 4 * sinf(4 * age + static_cast<float>(i)), 1, 0, 0);
+        life.translate(0, 0, -neckStep);
+        life.rotate(-3 + 4 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
         life.colour(136, 13, 21);
         life.box(-1.3f, -1.3f, -1.2f, 1.3f, 1.5f, 1.2f);
         life.colour(105, 12, 20);
@@ -2364,6 +2371,7 @@ void fireDragon(Life &life, float age)
         life.box(-0.3f, 1.5f, 0, 0.3f, 2.5f, 0.8f);
     }
     life.rotate(-9 * bank, 0, 1, 0);
+    life.scale(headScale, headScale, headScale);
     life.colour(119, 8, 15);
     life.box(-1.7f, -0.7f, -2, 1.7f, 1.55f, 1);
     if (life.atlas >= 0)
@@ -2398,29 +2406,12 @@ void fireDragon(Life &life, float age)
     }
     life.push();
     life.translate(0, -0.78f, -1);
-    life.rotate(-8 - 33 * breath, 1, 0, 0);
+    life.rotate(-6, 1, 0, 0);
     life.colour(111, 9, 15);
     life.box(-1.22f, -0.6f, -4.95f, 1.22f, 0, 0);
     life.colour(238, 103, 16);
     life.box(-1, 0, -4.88f, 1, 0.08f, -0.1f);
     life.pop();
-    if (breath > 0)
-    {
-        life.glow = 1.9f;
-        for (int i = 0; i < 63; ++i)
-        {
-            float k = static_cast<float>(i);
-            float d = k / 63;
-            float phase = k * 2.4f + age * 22;
-            float x = d * (1.5f * sinf(phase) + 5 * breath);
-            float y = -1.2f + d * (1.4f * cosf(phase) - 7 * breath);
-            float z = -5 - d * 12 * breath;
-            float r = breath * (0.39f + d * 0.55f);
-            life.colour(255, 235 - i * 3, 12);
-            life.box(x - r, y - r, z - r, x + r, y + r, z + r);
-        }
-        life.glow = 0;
-    }
     life.pop();
 }
 
@@ -2644,6 +2635,7 @@ void tourManta(Life &life, float t)
     float beat = (t - 92) * 2.8f;
     life.translate(hallX + 2 * sinf(beat * 0.4f), -21.5f + 0.6f * sinf(beat),
                    hallZ + 48 * tanhf((t - 92.3f) * 0.55f));
+    life.scale(1, 0.58f, 1);
     life.colour(17, 35, 61);
     life.box(-3, -0.9f, -4, 3, 1, 4);
     life.colour(122, 177, 189);
@@ -4141,6 +4133,66 @@ void OceanWorld::unload()
         m_lifeMesh->release();
     m_lifeMesh.reset();
     std::vector<Box>().swap(m_life); // give the memory back, not only the size
+}
+
+// Integrate travel time along the actual B-spline once. Speed relaxes over
+// distance so momentum carries out of dips even when seeking backwards.
+float TourShow::position(float t)
+{
+    constexpr Cue cues[] = {{0, 22.7f},      {5, 24},     {12, 28},  {25, 37},    {32, 41.5f},
+                            {41, 48},        {48, 53},    {58, 61},  {61, 63.5f}, {64, 66.55f},
+                            {66.5f, 67.65f}, {73, 70.6f}, {80, 74},  {84, 75.4f}, {89, 78},
+                            {96, 80},        {102, 82},   {105, 83}, {112, 84},   {120, 84.7f}};
+    if (!(t > 0 && t < duration))
+        return cues[0].u;
+    constexpr int count = static_cast<int>(sizeof(cues) / sizeof(cues[0]));
+    static constexpr int resolution = 100;
+    static const auto cost = [] {
+        std::vector<float> table(85 * resolution + 1);
+        float prev[3];
+        ridePoint(0, 3, prev);
+        float speed = 1;
+        for (int j = 1; j <= 85 * resolution; ++j)
+        {
+            float p[3];
+            float u = static_cast<float>(j) / resolution;
+            ridePoint(u, 3, p);
+            float ds = std::hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+            float grade = (p[1] - prev[1]) / fmaxf(ds, 0.001f);
+            float drag = fade(u, 63.8f, 65.7f) * (1 - fade(u, 67.5f, 69.5f));
+            float target = expf(-1.15f * grade) * (1 - 0.32f * drag);
+            speed += (target - speed) * (1 - expf(-ds / 27));
+            table[j] = table[j - 1] + ds / speed;
+            for (int axis = 0; axis < 3; ++axis)
+                prev[axis] = p[axis];
+        }
+        return table;
+    }();
+    Cue keys[count];
+    for (int j = 0; j < count; ++j)
+        keys[j] = {cues[j].seconds, cost[static_cast<size_t>(lroundf(cues[j].u * resolution))]};
+    const auto slope = [&](int i) {
+        return (keys[i + 1].u - keys[i].u) / (keys[i + 1].seconds - keys[i].seconds);
+    };
+    // Harmonic mean tangents keep the climb, crest and braking monotone.
+    const auto tangent = [&](int i) {
+        if (i == 0 || i == count - 1)
+            return 0.0f;
+        return 2.0f / (1.0f / slope(i - 1) + 1.0f / slope(i));
+    };
+    int i = 0;
+    while (i < count - 2 && keys[i + 1].seconds < t)
+        ++i;
+    float h = keys[i + 1].seconds - keys[i].seconds;
+    float x = (t - keys[i].seconds) / h;
+    float y = 1 - x;
+    float travel = keys[i].u + (keys[i + 1].u - keys[i].u) * x * x * (3 - 2 * x) +
+                   h * x * y * (y * tangent(i) - x * tangent(i + 1));
+    auto hi = std::lower_bound(cost.begin(), cost.end(), travel);
+    float u =
+        (static_cast<float>(hi - cost.begin() - 1) + (travel - *(hi - 1)) / (*hi - *(hi - 1))) /
+        resolution;
+    return u >= 62 ? u - 62 : u;
 }
 
 std::vector<float> OceanWorld::demoTrack()
