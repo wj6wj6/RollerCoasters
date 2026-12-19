@@ -63,7 +63,7 @@ $Scenarios = @(
     @{ Name = 'show-emerge'; Args = @('--tour-at', '40.65', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-leaves'; Args = @('--tour-at', '40.85', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-arch'; Args = @('--tour-at', '40.4', '--renderer', 'opengl'); Expect = 0; Shot = $true }
-    @{ Name = 'show-breath'; Args = @('--tour-at', '41.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-impact'; Args = @('--tour-at', '41.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-wings'; Args = @('--tour-at', '41.55', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-dragon'; Args = @('--tour-at', '41.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-reveal'; Args = @('--tour-at', '40.95', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
@@ -71,10 +71,12 @@ $Scenarios = @(
     @{ Name = 'show-overhead'; Args = @('--tour-at', '42.1', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
     @{ Name = 'show-heavy-glide'; Args = @('--tour-at', '42.3', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'show-glide-exit'; Args = @('--tour-at', '42.65', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-glide-exit'; Args = @('--tour-at', '42.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-vent'; Args = @('--tour-at', '31.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-eruption'; Args = @('--tour-at', '32.55', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-crater'; Args = @('--tour-at', '33', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-crest'; Args = @('--tour-at', '20.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-school'; Args = @('--tour-at', '64.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-spray'; Args = @('--tour-at', '61.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-hall'; Args = @('--tour-at', '90.5', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-manta'; Args = @('--tour-at', '91.8', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
