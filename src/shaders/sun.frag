@@ -1391,6 +1391,9 @@ void main()
         mA = sun.materialA[mat];
         mB = sun.materialB[mat];
         matMask = materialMask(int(floor((matTag - float(mat)) * 4.0 + 0.5)), base.rgb);
+        // Materials::Steel: worn rails show their painted grey through a soft reflection.
+        if (mat == 1)
+            matMask *= 0.18;
     }
 
     float seconds = sun.camera.w;

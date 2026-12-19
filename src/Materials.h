@@ -2,7 +2,7 @@
      File:        Materials.h
 
      Comment:     What special surfaces are made of, so each catches the
-                  light its own way: polished steel rails, the iron of the
+                  light its own way: brushed steel rails, the iron of the
                   minecarts and lanterns, gold, gems, glass, ice, snow,
                   prismarine and lava.
 

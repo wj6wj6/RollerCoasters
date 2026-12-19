@@ -45,6 +45,8 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 
 ## 自動驗證（control-app）
 
+`screenshot` 與 `smoke` 的截圖優先採用指定的 `--pack`，其次為 `-ReviewPack <路徑>`，否則依序在執行檔旁、專案的 `data/` 和 `out/build/vs/Debug/` 下找 `texturepacks/Classic Faithful 32x - java-snapshot.zip`。找不到時使用內建貼圖。`-BuiltIn` 可停用自動選包和 `-ReviewPack`，不影響場景指定的 `--pack`。一般遊戲啟動與效能量測不變。
+
 `scripts/control-app.ps1` 驅動已建置的程式（預設找 `out/` 下最新的 Release 建置，`-Exe` 可指定），證據寫到 `out/verify/`（不納入版控）：
 
 | 指令 | 作用 |

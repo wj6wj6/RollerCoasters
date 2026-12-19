@@ -99,6 +99,8 @@ class Pack
     // '@' ("horn_coral_block@autumn"), as in TexturePack.cpp's table.
     // False when it has none of them.
     bool standIn(const std::string &blocks, Use use, PixelArt::Image &out) const;
+    // Unwrap a Java straight rail into opaque sleeper and steel textures.
+    bool railPictures(PixelArt::Image &wood, PixelArt::Image &iron) const;
     // Does the pack have any of `blocks` (without reading them)?
     bool hasAny(const std::string &blocks) const;
 

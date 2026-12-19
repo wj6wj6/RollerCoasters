@@ -318,7 +318,7 @@ static void usePackAt(TrainWindow *tw, const std::string &path)
     tw->listTexturePacks(path);
     // how much of the island the pack covers
     if (pack && !pack->coverage())
-        tw->texturePackNote = "Animal skins only";
+        tw->texturePackNote = "Custom textures (no terrain)";
     else if (pack)
         tw->texturePackNote = std::to_string(pack->coverage()) + " of " +
                               std::to_string(LandTextures::TEXTURE_COUNT) +

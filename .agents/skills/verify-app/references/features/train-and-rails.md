@@ -12,6 +12,8 @@
 
 ## 怎麼用 CLI 驅動
 
+用 `smoke -Only track-rails` 驗證日照、紅樹林逆光（OpenGL 與 Vulkan）、黃昏與近景。在 Classic Faithful 32x - java-snapshot 下確認深棕木條與中性灰鋼軌，反光不應抹掉軌頭和側邊的明暗差。另用 `-BuiltIn` 測回退。
+
 - 成功：`smoke -Only cameras-chase`；看列車細節可用 `screenshot -Name train-close -AppArgs '--camera','chase','--u','30'`；鋼軌、墊板與道釘近看：`smoke -Only track-rails-close`。
 - 夜晚的車燈：`screenshot -Name train-night -AppArgs '--camera','chase','--time','22'`。
 - 枕木間距與快取網格由 `TrackSpacingCheck` 測試；樣條沒有 CLI 參數，要在選單 `Track` 的 `Spline` 切換。
