@@ -4169,7 +4169,7 @@ float TourShow::position(float t)
     if (!(t > 0 && t < duration))
         return cues[0].u;
     constexpr int count = static_cast<int>(sizeof(cues) / sizeof(cues[0]));
-    constexpr int resolution = 100;
+    static constexpr int resolution = 100;
     static const auto cost = [] {
         std::vector<float> table(85 * resolution + 1);
         float prev[3];
