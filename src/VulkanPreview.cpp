@@ -387,8 +387,18 @@ Result run(const Settings &settings)
         return result;
     }
     // No OpenGL context: Vulkan draws into the window through a surface.
+    glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    if (settings.frames > 0)
+    {
+#ifdef _WIN32
+        // Keep fixed-frame checks hidden on Windows so they do not steal focus;
+        // X11/Xvfb keeps the window mapped so mid-run resizes reach the swapchain.
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+#endif
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
     GLFWwindow *glfwWindow = glfwCreateWindow(
         kStartWidth, kStartHeight, "Train and Roller Coaster (Vulkan preview)", nullptr, nullptr);
     if (!glfwWindow)

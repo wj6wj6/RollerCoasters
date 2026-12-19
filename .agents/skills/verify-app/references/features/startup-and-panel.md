@@ -40,7 +40,7 @@
 - 視窗大小：`screenshot -Name narrow -AppArgs '--size','800x600'`。
 - Vulkan：直接執行 `RollerCoasters --renderer vulkan --doctor`（不經 `control-app.ps1`，沒有截圖）。
 - Vulkan 畫的遊戲（步驟 10f）：`screenshot -Name vk-tour -AppArgs '--renderer','vulkan'`，與不帶 `--renderer` 的同名截圖並排比；`--scenery off`、`--light off`、`--camera world|chase|top` 各一張。
-- 快捷欄與 `Run`、`Reset Track` 沒有 CLI，需要手動檢查；自動模式（`--doctor`、`--screenshot`）不畫快捷欄與按鍵提示，截圖只有場景。
+- 快捷欄與 `Run`、`Reset Track` 沒有 CLI，需要手動檢查；自動模式（`--doctor`、`--screenshot`、`--benchmark`，包含 `smoke`）不畫快捷欄與按鍵提示，且維持隱藏視窗於背景繪製、不搶工作視窗焦點（`control-app.ps1 start` 與一般互動啟動仍正常顯示並聚焦）。
 - 選單畫面的排版：`screenshot -Name menu-track -AppArgs '--menu','track'`（`pause`、`ride`、`camera`、`track`、`lighting`、`world`、`controls`），在場景上打開該畫面再截圖；自動模式不收輸入，按鈕只能看、不能點。
 
 ## 容易騙過檢查的假象
