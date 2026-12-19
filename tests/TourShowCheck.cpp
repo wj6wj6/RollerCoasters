@@ -56,6 +56,18 @@ int main()
         travel(63) >= travel(62) || travel(65) >= travel(63) || travel(65) > 50 ||
         travel(81) >= travel(78))
         return 1;
+    // Bound changes in world speed even at the dive, where segments lengthen.
+    float previousSpeed = 0;
+    for (int second = 0; second < 120; ++second)
+    {
+        float speed = travel(static_cast<float>(second));
+        if (speed > 86 || std::fabs(speed - previousSpeed) > 24)
+        {
+            std::printf("abrupt pace at %d: %.2f -> %.2f\n", second, previousSpeed, speed);
+            return 1;
+        }
+        previousSpeed = speed;
+    }
     std::vector<OceanWorld::Box> boxes;
     OceanWorld::seaLife(0, boxes);
     auto baseline = boxes.size();
