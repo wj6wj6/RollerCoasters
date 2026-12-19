@@ -70,6 +70,8 @@ $Scenarios = @(
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
     @{ Name = 'show-crater'; Args = @('--tour-at', '33', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-spray'; Args = @('--tour-at', '61.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-hall'; Args = @('--tour-at', '90.5', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-manta'; Args = @('--tour-at', '91.8', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-ore'; Args = @('--tour-at', '95.7', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-break'; Args = @('--tour-at', '95.9', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-geode'; Args = @('--tour-at', '95.25', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

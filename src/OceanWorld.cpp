@@ -1335,6 +1335,37 @@ void carveRide(Grid &g, const std::vector<float> &ride)
     }
 }
 
+// A flooded hall midway down the northbound bore. Leave the roof and
+// foundation intact, and run the normal clearance pass after the masonry.
+constexpr float hallX = -517.5f, hallZ = 127.5f;
+void buildSunkenHall(Grid &g)
+{
+    for (int x = -8; x <= 8; ++x)
+        for (int z = -18; z <= 18; ++z)
+        {
+            const int bx = blockOf(hallX) + x, bz = blockOf(hallZ) + z;
+            const int radius = x * x * 5 + z * z;
+            if (radius > 310)
+                continue;
+            const int ceiling = radius < 210 ? -3 : -4;
+            for (int y = -8; y <= ceiling; ++y)
+            {
+                const int block = g.get(bx, y, bz);
+                if (block == CAVE_ROCK || block == STONE || (block == SAND && y < g.top(bx, bz)))
+                    g.put(bx, y, bz, AIR);
+            }
+            if (std::abs(x) != 4 || (z + (x > 0 ? 2 : 0)) % 6 != 0)
+                continue;
+            const int height =
+                (std::min)(ceiling + 8, 2 + static_cast<int>(hash(bx, bz, 391u) % 4u));
+            for (int j = 0; j < height; ++j)
+                g.put(bx, -8 + j, bz, j == 0 ? DARK_PRISMARINE : PILLAR);
+            g.put(bx, -8 + height, bz, height == 5 ? LANTERN : BRICK);
+            if (height <= 3)
+                g.put(bx, -8, bz + 1, BRICK);
+        }
+}
+
 // Crystals in the tunnel walls.
 void embedCrystals(Grid &g)
 {
@@ -1645,6 +1676,7 @@ void buildSeaBed(Grid &g, const std::vector<float> &ride)
     for (float u : kExitGates)
         buildGate(g, u, false);
     buildGate(g, kPortalGate, true);
+    buildSunkenHall(g);
     carveRide(g, ride);
 }
 
@@ -2570,6 +2602,107 @@ void tourOre(Life &life, float t)
     }
     life.glow = 0;
     life.pop();
+}
+
+// The bell contracts before the trailing filaments follow through.
+void tourJelly(Life &life, float phase, bool violet)
+{
+    float pulse = sinf(phase);
+    life.push();
+    life.scale(1 - 0.12f * pulse, 1 + 0.18f * pulse, 1 - 0.12f * pulse);
+    life.glow = 0.55f + 0.2f * pulse;
+    life.colour(violet ? 164 : 34, violet ? 97 : 193, 240);
+    life.box(-1.25f, 0, -1.25f, 1.25f, 1.1f, 1.25f);
+    life.colour(violet ? 229 : 118, violet ? 155 : 244, 255);
+    life.box(-0.87f, 1.1f, -0.87f, 0.87f, 1.58f, 0.87f);
+    life.glow = 0.92f;
+    life.box(-1.36f, -0.18f, -1.36f, 1.36f, 0, 1.36f);
+    life.pop();
+    for (int k = 0; k < 5; ++k)
+    {
+        float f = static_cast<float>(k);
+        life.push();
+        life.translate((f - 2) * 0.48f, -0.16f, k % 2 ? 0.55f : -0.55f);
+        life.colour(violet ? 201 : 74, violet ? 119 : 214, 255);
+        for (int j = 0; j < 3; ++j)
+        {
+            life.rotate(14 * sinf(phase + f - 0.8f * static_cast<float>(j)), 0, 0, 1);
+            life.glow = j == 2 ? 0.85f : 0.38f;
+            float h = k % 2 ? 1.2f : 0.84f;
+            life.box(-0.09f, -h, -0.09f, 0.09f, 0, 0.09f);
+            life.translate(0, -h, 0);
+        }
+        life.pop();
+    }
+    life.glow = 0;
+}
+
+// A manta glides against the train's direction, showing its pale underside.
+void tourManta(Life &life, float t)
+{
+    life.push();
+    float beat = (t - 92) * 2.8f;
+    life.translate(hallX + 2 * sinf(beat * 0.4f), -21.5f + 0.6f * sinf(beat),
+                   hallZ + 48 * tanhf((t - 92.3f) * 0.55f));
+    life.colour(17, 35, 61);
+    life.box(-3, -0.9f, -4, 3, 1, 4);
+    life.colour(122, 177, 189);
+    life.box(-2.6f, -1.11f, -3, 2.6f, -0.9f, 3.9f);
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.colour(28, 61, 84);
+        life.box(1.65f, -0.6f, 4, 2.65f, 0.45f, 6.4f);
+        life.colour(99, 239, 251);
+        life.glow = 0.8f;
+        life.box(2.66f, -0.22f, 3.98f, 2.96f, 0.12f, 4.1f);
+        life.glow = 0;
+        life.translate(3, 0, 0);
+        for (int j = 0; j < 5; ++j)
+        {
+            float f = static_cast<float>(j);
+            life.rotate(4 * sinf(beat - f * 0.65f), 0, 0, 1);
+            life.colour(22, 52 + j * 6, 82 + j * 6);
+            life.box(-0.1f, -0.58f, -4, 2.08f, 0.58f, 3.6f - f * 1.42f);
+            life.glow = 0.52f;
+            life.colour(71, 207, 233);
+            life.box(0.6f, -0.64f, 3 - f * 1.42f, 1.18f, -0.19f, 3.65f - f * 1.42f);
+            life.glow = 0;
+            life.translate(2, 0, 0);
+        }
+        life.pop();
+    }
+    life.colour(23, 46, 68);
+    life.translate(0, 0, -4);
+    for (int j = 0; j < 6; ++j)
+    {
+        life.rotate(6 * sinf(beat - 0.6f * static_cast<float>(j)), 0, 1, 0);
+        float r = 0.65f / (1 + static_cast<float>(j));
+        life.box(-r, -r, -2.5f, r, r, 0.1f);
+        life.translate(0, 0, -2.5f);
+    }
+    life.pop();
+}
+
+void tourHall(Life &life, float t)
+{
+    if (t < 86 || t > 98)
+        return;
+    life.surface = Surface::Skin;
+    tourManta(life, t);
+    for (int i = 0; i < 12; ++i)
+    {
+        float f = static_cast<float>(i), phase = t * 2.5f + f * 4.7f;
+        float side = i % 2 ? 1.0f : -1.0f;
+        life.push();
+        life.translate(hallX + side * (12 + 2 * cosf(f * 3.8f)) + sinf(phase * 0.5f),
+                       -29 + 1.8f * sinf(f * 2.3f) + 0.75f * sinf(phase), hallZ + 61 - f * 11);
+        float size = 0.8f + 0.35f * cosf(f * 2.1f);
+        life.scale(size, size, size);
+        tourJelly(life, phase, i % 3 == 0);
+        life.pop();
+    }
 }
 
 // Asymmetric geodes along the tunnel walls lead into the breakable seam.
@@ -4741,6 +4874,7 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         tourSparks(effects, show);
         tourSpray(effects, show);
         tourTunnel(effects, show);
+        tourHall(effects, show);
     }
     // One run of boxes for each picture, plain ones first (OpenGL binds each
     // picture once, Vulkan draws each run with its own set); among the plain
