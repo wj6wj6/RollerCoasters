@@ -2355,9 +2355,13 @@ void fireDragon(Life &life, float age)
         life.translate(0, 0, 2);
     }
     life.pop();
+    // The reference silhouette has about one head in five body lengths.
+    // Redistribute the 14 units to the nose so the ram still hits on cue.
+    constexpr float headScale = 1.2f;
+    constexpr float neckStep = (14 - 6 * headScale) / 4;
     for (int i = 0; i < 4; ++i)
     {
-        life.translate(0, 0, -2);
+        life.translate(0, 0, -neckStep);
         life.rotate(-3 + 4 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
         life.colour(136, 13, 21);
         life.box(-1.3f, -1.3f, -1.2f, 1.3f, 1.5f, 1.2f);
@@ -2367,6 +2371,7 @@ void fireDragon(Life &life, float age)
         life.box(-0.3f, 1.5f, 0, 0.3f, 2.5f, 0.8f);
     }
     life.rotate(-9 * bank, 0, 1, 0);
+    life.scale(headScale, headScale, headScale);
     life.colour(119, 8, 15);
     life.box(-1.7f, -0.7f, -2, 1.7f, 1.55f, 1);
     if (life.atlas >= 0)
