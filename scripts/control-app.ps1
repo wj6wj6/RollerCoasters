@@ -74,6 +74,7 @@ $Scenarios = @(
     @{ Name = 'show-glide-exit'; Args = @('--tour-at', '42.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-vent'; Args = @('--tour-at', '31.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-eruption'; Args = @('--tour-at', '32.55', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-spatter'; Args = @('--tour-at', '33.15', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-crater'; Args = @('--tour-at', '33', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-crest'; Args = @('--tour-at', '20.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-school'; Args = @('--tour-at', '64.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
