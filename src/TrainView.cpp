@@ -1829,7 +1829,7 @@ void TrainView::setProjection()
 //========================================================================
 static float showGlance(float story)
 {
-    return 5.5f * (TourShow::fade(story, 39.6f, 40.6f) - TourShow::fade(story, 40.72f, 41.6f));
+    return 7.5f * (TourShow::fade(story, 39.3f, 40.3f) - TourShow::fade(story, 40.42f, 41.55f));
 }
 
 static float showPitch(float story)
@@ -1937,7 +1937,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                 const float reef = TourShow::fade(t, 79, 81) - TourShow::fade(t, 82.6f, 84.5f);
                 const float finale = TourShow::fade(t, 104, 109);
                 const float arch =
-                    TourShow::fade(t, 40.4f, 41.8f) - TourShow::fade(t, 42.3f, 43.6f);
+                    TourShow::fade(t, 40.35f, 41.9f) - TourShow::fade(t, 42.4f, 43.65f);
                 const float fovY =
                     t < 0 ? m_fieldOfView : TourShow::fov(t) + 8 * (reef + finale + arch);
                 const ChaseRig::Placement open = ChaseRig::plan(train, fovY);
@@ -1979,7 +1979,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                 Pnt3f ahead = forward;
                 ahead.normalize();
                 Pnt3f look = position + ahead * (open.lookAhead - train.length) +
-                             up * (open.lookHeight + 4 * reef + 3 * finale + 2 * arch);
+                             up * (open.lookHeight + 4 * reef + 3 * finale + 16 * arch);
                 // Dragged round: the view swings round the middle of the
                 // train, and where blocks stand between the train and the
                 // camera it comes in front of them, as a block game's third

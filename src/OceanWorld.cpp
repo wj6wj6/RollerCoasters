@@ -2258,7 +2258,7 @@ struct Life
 void fireDragon(Life &life, float age)
 {
     // Negative local X is the forest on the rider's right. Climb through the canopy.
-    const float approach = 1 - TourShow::fade(age, -1.12f, -0.05f);
+    const float approach = 1 - TourShow::fade(age, -1.46f, -0.05f);
     const float bank = TourShow::fade(age, 0.12f, 1.06f);
     life.push();
     // The snout meets the lintel at age zero. The chest sinks under the raised
@@ -2268,9 +2268,11 @@ void fireDragon(Life &life, float age)
     const float lift = 4 + 6 * (1 - TourShow::fade(age, -0.46f, 0.02f)) + 8 * glide;
     // Round the vertical reversal at the arch instead of snapping from descent to climb.
     const float rise = 3 * (sqrtf(age * age + 0.04f) - 0.2f);
-    life.translate(-54 * approach + 2 * bank,
-                   10 + lift + rise - 17 * (1 - TourShow::fade(age, -0.82f, -0.20f)),
-                   18 - age * 14.5f + 22 * approach);
+    life.translate(
+        -54 * approach + 2 * bank,
+        10 + lift + rise - 17 * (1 - TourShow::fade(age, -1.16f, -0.6f)) +
+            8 * (TourShow::fade(age, -1.08f, -0.69f) - TourShow::fade(age, -0.69f, -0.08f)),
+        18 - age * 14.5f + 22 * approach);
     life.rotate(-69 * approach + 78 * bank, 0, 1, 0);
     life.rotate(21 * approach + 21 * bank * (1 - glide), 0, 0, 1);
     life.scale(1.28f, 1.28f, 1.28f);
@@ -2482,18 +2484,20 @@ void tourArch(Life &life, float t)
         life.glow = 0;
     }
     // The first downstroke kicks leaves off the forest edge, in arch coordinates.
-    if (age > -0.46f && age < 0.7f)
+    if (age > -1.14f && age < 0.7f)
     {
         for (int i = 0; i < 48; ++i)
         {
             float k = static_cast<float>(i);
-            float dt = age + 0.46f - 0.012f * static_cast<float>(i % 12);
+            // Stagger the wake from the canopy towards the gap in the trees.
+            const float wave = static_cast<float>(i % 12) / 11;
+            float dt = age + 1.14f - 0.81f * wave;
             if (dt <= 0 || dt >= 1)
                 continue;
             float r = 0.56f * (1 - TourShow::fade(dt, 0.52f, 1));
             life.push();
-            life.translate(-21 + 7 * sinf(k * 4) + dt * (6 + 8 * cosf(k)),
-                           15 + 3 * cosf(k * 7) + dt * (12 + 7 * sinf(k) - 21 * dt),
+            life.translate(-43 + 24 * wave + 7 * sinf(k * 4) + dt * (6 + 8 * cosf(k)),
+                           18 + 3 * cosf(k * 7) + dt * (22 + 7 * sinf(k) - 21 * dt),
                            20 + 6 * cosf(k * 3) - dt * 14);
             life.rotate(71 * k + 330 * dt, 1, 1, 0);
             life.colour(94 + i % 5 * 24, 154 + i % 4 * 22, 39);
