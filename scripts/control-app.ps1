@@ -49,6 +49,7 @@ $Scenarios = @(
     @{ Name = 'wildlife-snow'; Args = @('--tour-at', '14.6', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-bamboo'; Args = @('--tour-at', '46.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-parrots'; Args = @('--tour-at', '46.55', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-handoff'; Args = @('--tour-at', '44.24', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-pull'; Args = @('--tour-at', '40.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-return'; Args = @('--tour-at', '43.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
