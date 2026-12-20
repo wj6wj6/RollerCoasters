@@ -4137,37 +4137,41 @@ void OceanWorld::unload()
 
 // Integrate travel time along the actual B-spline once. Speed relaxes over
 // distance so momentum carries out of dips even when seeking backwards.
-float TourShow::position(float t)
+namespace
 {
+constexpr int paceHz = 60;
+constexpr int lastTick = static_cast<int>(TourShow::duration) * paceHz;
+std::vector<float> ridePace()
+{
+    using TourShow::Cue;
+    using TourShow::fade;
     constexpr Cue cues[] = {{0, 22.7f},      {5, 24},     {12, 28},  {25, 37},    {32, 41.5f},
                             {41, 48},        {48, 53},    {58, 61},  {61, 63.5f}, {64, 66.55f},
                             {66.5f, 67.65f}, {73, 70.6f}, {80, 74},  {84, 75.4f}, {89, 78},
                             {96, 80},        {102, 82},   {105, 83}, {112, 84},   {120, 84.7f}};
-    if (!(t > 0 && t < duration))
-        return cues[0].u;
+
     constexpr int count = static_cast<int>(sizeof(cues) / sizeof(cues[0]));
-    static constexpr int resolution = 100;
-    static const auto cost = [] {
-        std::vector<float> table(85 * resolution + 1);
-        float prev[3];
-        ridePoint(0, 3, prev);
-        float speed = 1;
-        for (int j = 1; j <= 85 * resolution; ++j)
-        {
-            float p[3];
-            float u = static_cast<float>(j) / resolution;
-            ridePoint(u, 3, p);
-            float ds = std::hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
-            float grade = (p[1] - prev[1]) / fmaxf(ds, 0.001f);
-            float drag = fade(u, 63.8f, 65.7f) * (1 - fade(u, 67.5f, 69.5f));
-            float target = expf(-1.15f * grade) * (1 - 0.32f * drag);
-            speed += (target - speed) * (1 - expf(-ds / 27));
-            table[j] = table[j - 1] + ds / speed;
-            for (int axis = 0; axis < 3; ++axis)
-                prev[axis] = p[axis];
-        }
-        return table;
-    }();
+    constexpr int resolution = 100;
+    std::vector<float> cost(85 * resolution + 1), arc(cost.size());
+    float prev[3];
+    ridePoint(0, 3, prev);
+    float speed = 1;
+    for (int j = 1; j <= 85 * resolution; ++j)
+    {
+        float p[3];
+        float u = static_cast<float>(j) / resolution;
+        ridePoint(u, 3, p);
+        float ds = std::hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+        float grade = (p[1] - prev[1]) / fmaxf(ds, 0.001f);
+        float drag = fade(u, 63.8f, 65.7f) * (1 - fade(u, 67.5f, 69.5f));
+        float target = expf(-1.15f * grade) * (1 - 0.32f * drag);
+        speed += (target - speed) * (1 - expf(-ds / 27));
+        cost[j] = cost[j - 1] + ds / speed;
+        arc[j] = arc[j - 1] + ds;
+        for (int axis = 0; axis < 3; ++axis)
+            prev[axis] = p[axis];
+    }
+
     Cue keys[count];
     for (int j = 0; j < count; ++j)
         keys[j] = {cues[j].seconds, cost[static_cast<size_t>(lroundf(cues[j].u * resolution))]};
@@ -4180,18 +4184,63 @@ float TourShow::position(float t)
             return 0.0f;
         return 2.0f / (1.0f / slope(i - 1) + 1.0f / slope(i));
     };
+    // Filter physical distance, not the spline parameter: adjacent control
+    // points are very unevenly spaced. Interpolate the same table on seeks.
+    std::vector<float> distance(lastTick + 1);
     int i = 0;
-    while (i < count - 2 && keys[i + 1].seconds < t)
-        ++i;
-    float h = keys[i + 1].seconds - keys[i].seconds;
-    float x = (t - keys[i].seconds) / h;
-    float y = 1 - x;
-    float travel = keys[i].u + (keys[i + 1].u - keys[i].u) * x * x * (3 - 2 * x) +
-                   h * x * y * (y * tangent(i) - x * tangent(i + 1));
-    auto hi = std::lower_bound(cost.begin(), cost.end(), travel);
-    float u =
-        (static_cast<float>(hi - cost.begin() - 1) + (travel - *(hi - 1)) / (*hi - *(hi - 1))) /
-        resolution;
+    for (int frame = 0; frame <= lastTick; ++frame)
+    {
+        float t = static_cast<float>(frame) / paceHz;
+        while (i < count - 2 && keys[i + 1].seconds < t)
+            ++i;
+        float h = keys[i + 1].seconds - keys[i].seconds;
+        float x = (t - keys[i].seconds) / h;
+        float y = 1 - x;
+        float travel = keys[i].u + (keys[i + 1].u - keys[i].u) * x * x * (3 - 2 * x) +
+                       h * x * y * (y * tangent(i) - x * tangent(i + 1));
+        auto hi = std::lower_bound(cost.begin(), cost.end(), travel);
+        size_t j = static_cast<size_t>(hi - cost.begin());
+        float fraction = (travel - cost[j - 1]) / (cost[j] - cost[j - 1]);
+        distance[frame] = arc[j - 1] + fraction * (arc[j] - arc[j - 1]);
+    }
+
+    // Symmetric Hann window avoids delaying the impact and splash. Narrow
+    // it at both ends to preserve the stopped station and the full lap.
+    constexpr int radius = 192;
+    double weights[radius + 1];
+    for (int k = 0; k <= radius; ++k)
+        weights[k] = 1 + std::cos(3.141592653589793 * k / radius);
+    std::vector<float> result(lastTick + 1);
+    for (int frame = 0; frame <= lastTick; ++frame)
+    {
+        double sum = distance[frame] * weights[0], total = weights[0];
+        int width = (std::min)(radius, (std::min)(frame, lastTick - frame));
+        for (int k = 1; k <= width; ++k)
+        {
+            double w = weights[k * radius / width];
+            sum += w * (static_cast<double>(distance[frame - k]) + distance[frame + k]);
+            total += 2 * w;
+        }
+        double d = sum / total;
+        auto hi = std::lower_bound(arc.begin(), arc.end(), d);
+        size_t j = static_cast<size_t>(hi - arc.begin());
+        result[frame] = static_cast<float>(
+            (static_cast<double>(j - 1) + (d - arc[j - 1]) / (arc[j] - arc[j - 1])) / resolution);
+    }
+    return result;
+}
+} // namespace
+
+float TourShow::position(float t)
+{
+    static const auto pace = ridePace();
+    if (!(t > 0 && t < duration))
+        return pace.front();
+    float index = t * paceHz;
+    int i = static_cast<int>(index);
+    if (i >= lastTick)
+        return pace.front();
+    float u = pace[i] + (index - static_cast<float>(i)) * (pace[i + 1] - pace[i]);
     return u >= 62 ? u - 62 : u;
 }
 

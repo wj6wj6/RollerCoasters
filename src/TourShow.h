@@ -32,7 +32,7 @@ inline float hour(float t)
 }
 inline float fov(float t)
 {
-    return 70 + 9 * (fade(t, 21, 23.5f) - fade(t, 24, 27)) +
-           6 * (fade(t, 59, 62) - fade(t, 63, 67));
+    return 70 + 5 * (fade(t, 19, 22.7f) - fade(t, 23, 27)) +
+           3 * (fade(t, 58, 61.5f) - fade(t, 62, 66));
 }
 } // namespace TourShow
