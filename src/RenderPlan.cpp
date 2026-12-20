@@ -29,6 +29,11 @@ Shadows shadows(int level)
     return kLevels[level];
 }
 
+Shadows shadowMaps(bool lighting, int level)
+{
+    return shadows(lighting ? level : GraphicsSettings::ShadowsOff);
+}
+
 WaterReflections waterReflections(int level)
 {
     // Off: the sky alone; Low: the scene mirrored at an eighth of the

@@ -1,7 +1,7 @@
 # ADR 0032：Video Settings：畫質預設檔與細項
 
 日期：2026-12-13
-狀態：採用（第 1、2 期，第 3 期進行中）
+狀態：採用（第 1–4 期）
 
 ## 背景
 
@@ -51,9 +51,9 @@
 
 - 第 4 期在 AMD 860M 與 RTX 5060 上用 `--benchmark` 量每個預設檔（場景 A–D）與從 High 一次只改一個細項（場景 A、D）的耗時與顯示記憶體；GTX 1650 那台裝 Arch Linux，程式只有 Windows 版，沒有量。860M 最重的場景 D：Low 9.1 ms、Medium 14.4 ms（69 fps）、High 17.2 ms、Ultra 22.4 ms，所以內顯仍從 `Medium` 開始。量到四個花了時間卻看不出差別的地方，照著改：
   - `Shadows Medium` 改成近處 1024 加遠處 2048。原本 2048＋2048 和 High 一樣貴（860M 只省 0.1–0.5 ms）：遠處的粗圖有快取（ADR 0030），每幀重畫的是近處的細圖。
-  - `Shadows Off` 不再留著 High 大小的圖（2048＋4096 約 90 MB，`Low` 預設檔因此比 `Medium` 多用 94 MB），改成 Low 那張 1024 的小圖；仍然不畫陰影 pass。
+  - `Shadows Off` 不再留著 High 大小的圖（2048＋4096 約 90 MB，`Low` 預設檔因此比 `Medium` 多用 94 MB），改成 Low 那張 1024 的小圖；仍然不畫陰影 pass。`Classic` 的平面陰影不用圖，Vulkan 在 Classic 也只留這張小圖（`RenderPlan::shadowMaps()`；OpenGL 在 Classic 本來就不做圖）。
   - `Low` 預設檔的 `Water Reflections` 改成 Off：1/8 的倒影在 860M 仍要多 1.1–2.2 ms。舊設定檔寫著 `graphics:low` 與 `waterReflections:low` 的，讀回會是 `Custom`（細項為準，見取捨）。
-  - 下雨在 860M 多 1.3–2.3 ms，且 Particles 設 Minimal 也一樣：錢花在濕地面那一趟（每個像素先複製整個畫面，再沿反射方向走最多 32 步、細找 6 步），不在雨絲。現在水窪與濕牆照 `Water Reflections`：High 與 Ultra 才追蹤畫面（`uSsrOn`，和海的 SSR 同一個開關），以下只反射天空與日月的亮點。
+  - 下雨在 860M 多 1.3–2.3 ms，且 Particles 設 Minimal 也一樣：錢花在濕地面那一趟（整趟先複製一次畫面，每個像素再沿反射方向走最多 32 步、細找 6 步），不在雨絲。現在水窪與濕牆照 `Water Reflections`：High 與 Ultra 才追蹤畫面（`uSsrOn`，和海的 SSR 同一個開關），以下只反射天空與日月的亮點（畫面仍要複製：濕地面讀它的 alpha 與深度）。
   - 其他不動：SSAO、Clouds、Bloom、God Rays 各省 0.2–0.75 ms，畫面差別明顯，留在原本的預設檔；`Ultra` 在 860M 已經 45 fps，不再加 ADR 0031 的材質光線；陰影的涵蓋範圍不必依級數縮放（Low 已經靠拿掉粗圖省下大部分）。量測報告在 PR 內文。
 
 ## 取捨

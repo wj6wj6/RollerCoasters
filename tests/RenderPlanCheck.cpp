@@ -72,6 +72,11 @@ int main()
     expect(same(RenderPlan::shadows(-1), true, 2048, 4096) &&
                same(RenderPlan::shadows(G::kShadowLevels), true, 2048, 4096),
            "a level this version does not know draws as High");
+    expect(same(RenderPlan::shadowMaps(true, G::ShadowsHigh), true, 2048, 4096) &&
+               same(RenderPlan::shadowMaps(false, G::ShadowsHigh), false, 1024, 0) &&
+               same(RenderPlan::shadowMaps(false, G::ShadowsUltra), false, 1024, 0),
+           "the maps kept: the level's with Lighting Shader, Off's small ones with Classic "
+           "(planar shadows, no maps)");
 
     // Water Reflections (phase 3b)
     const RenderPlan::WaterReflections off = RenderPlan::waterReflections(G::LevelOff),
