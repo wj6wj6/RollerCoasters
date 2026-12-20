@@ -56,6 +56,9 @@ int main()
         travel(63) >= travel(62) || travel(65) >= travel(63) || travel(65) > 50 ||
         travel(81) >= travel(78))
         return 1;
+    // Slow into the cherry grove hairpin, then regain speed on the way out.
+    if (travel(57.7f) > 52 || travel(57.7f) >= travel(56.7f) || travel(57.7f) >= travel(58.7f))
+        return 1;
     // Bound changes in world speed even at the dive, where segments lengthen.
     float previousSpeed = 0;
     for (int second = 0; second < 120; ++second)

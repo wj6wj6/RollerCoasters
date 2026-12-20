@@ -1899,6 +1899,27 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             Pnt3f side;
             makeTrackFrame(forward, side, up);
             eye = position + up * 3.0f + forward * 3.0f;
+            // Both sides of the Auto Ride blend must start with the same rider frame.
+            // Compute it after placing the eye and after any chase rig calculations.
+            const auto prepareRiderFrame = [&]() {
+                // Sample the same path on seeks and playback. Keep the eye on
+                // the car, but anticipate the turn and bank into it slightly.
+                const float now = static_cast<float>(tw->showClock);
+                const auto direction = [&](float offset) {
+                    float t = std::clamp(now + offset, 0.0f, TourShow::duration);
+                    Pnt3f v = m_pTrack->evaluateTangent(TourShow::position(t), splineType);
+                    v.normalize();
+                    return v;
+                };
+                const Pnt3f before = direction(-0.32f), after = direction(0.42f);
+                forward = before + direction(-0.12f) * 2.0f + forward * 2.0f +
+                          direction(0.22f) * 2.0f + after;
+                forward.normalize();
+                makeTrackFrame(forward, side, up);
+                const float turn = (after.x - before.x) * side.x + (after.z - before.z) * side.z;
+                up = up + side * std::clamp(turn * 0.085f, -0.105f, 0.105f);
+                up.normalize();
+            };
             // The Chase camera follows the train from behind and above, like a
             // third person view: the whole train and the track ahead in view,
             // the last rider low in the picture (ChaseRig works out where
@@ -2003,6 +2024,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                 if (blend < 1)
                 {
                     // Arc over the passengers instead of cutting through the cars.
+                    prepareRiderFrame();
                     const float front = 1 - blend;
                     const Pnt3f frontLook = frontEye + forward * 15.0f +
                                             (forward * up) * showGlance(t) + up * showPitch(t);
@@ -2023,6 +2045,8 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             m_chaseSpeed = 0.0f;
             // The rider may turn their head; the view still moves with the train.
             Pnt3f viewForward, viewUp;
+            if (tw->showClock >= 0)
+                prepareRiderFrame();
             headLook.apply(forward, side, up, viewForward, viewUp);
             forward = viewForward;
             up = viewUp;
