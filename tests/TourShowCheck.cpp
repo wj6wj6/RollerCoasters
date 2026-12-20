@@ -101,6 +101,20 @@ int main()
         if (sparks != (t == 41.6f ? 64 : 0) || (boxes.size() > baseline) != (t >= 35 && t <= 45))
             return 1;
     }
+    // The chest crests above the canopy before descending to the lintel.
+    const auto chestHeight = [&](float t) {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        for (const auto &box : boxes)
+            if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
+                return box.model[13];
+        return -1e6f;
+    };
+    const float launch = chestHeight(39.95f);
+    const float crest = chestHeight(40.45f);
+    const float impact = chestHeight(41.1f);
+    if (!(launch > -1e6f && impact > -1e6f && crest > launch + 12 && crest > impact + 12 &&
+          chestHeight(40.45f) == crest))
+        return 1;
     // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
     {
