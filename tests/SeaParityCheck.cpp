@@ -446,6 +446,17 @@ std::string readFile(const std::string &path)
     return s;
 }
 
+// The bottom third of a picture's rows (the pond shot's wet grass in
+// front of the pond, phase 4)
+std::vector<unsigned char> bottomThird(const std::vector<unsigned char> &picture)
+{
+    const size_t from = static_cast<size_t>(kWidth) * 4 * (kHeight * 2 / 3);
+    if (picture.size() <= from)
+        return {};
+    return std::vector<unsigned char>(picture.begin() + static_cast<std::ptrdiff_t>(from),
+                                      picture.end());
+}
+
 std::vector<unsigned char> readBack()
 {
     glFinish();
@@ -2249,16 +2260,11 @@ int main(int argc, char **argv)
         !glDetails[kWetMediumDetail].empty() && !vkDetails[kWetHighDetail].empty() &&
         !vkDetails[kWetMediumDetail].empty())
     {
-        constexpr size_t front = static_cast<size_t>(kWidth) * 4 * (kHeight * 2 / 3);
-        auto frontOf = [](const std::vector<unsigned char> &picture) {
-            return std::vector<unsigned char>(picture.begin() + static_cast<std::ptrdiff_t>(front),
-                                              picture.end());
-        };
         int most = 0;
-        const int glWet = differing(frontOf(glDetails[kWetHighDetail]),
-                                    frontOf(glDetails[kWetMediumDetail]), 2, most);
-        const int vkWet = differing(frontOf(vkDetails[kWetHighDetail]),
-                                    frontOf(vkDetails[kWetMediumDetail]), 2, most);
+        const int glWet = differing(bottomThird(glDetails[kWetHighDetail]),
+                                    bottomThird(glDetails[kWetMediumDetail]), 2, most);
+        const int vkWet = differing(bottomThird(vkDetails[kWetHighDetail]),
+                                    bottomThird(vkDetails[kWetMediumDetail]), 2, most);
         std::printf("the wet grass in front of the pond, Water off, High vs Medium: %d pixels "
                     "differ in OpenGL, %d in Vulkan\n",
                     glWet, vkWet);
