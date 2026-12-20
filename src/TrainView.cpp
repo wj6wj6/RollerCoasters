@@ -2023,6 +2023,26 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             m_chaseSpeed = 0.0f;
             // The rider may turn their head; the view still moves with the train.
             Pnt3f viewForward, viewUp;
+            if (tw->showClock >= 0)
+            {
+                // Sample the same path on seeks and playback. Keep the eye on
+                // the car, but anticipate the turn and bank into it slightly.
+                const float now = static_cast<float>(tw->showClock);
+                const auto direction = [&](float offset) {
+                    float t = std::clamp(now + offset, 0.0f, TourShow::duration);
+                    Pnt3f v = m_pTrack->evaluateTangent(TourShow::position(t), splineType);
+                    v.normalize();
+                    return v;
+                };
+                const Pnt3f before = direction(-0.32f), after = direction(0.42f);
+                forward = before + direction(-0.12f) * 2.0f + forward * 2.0f +
+                          direction(0.22f) * 2.0f + after;
+                forward.normalize();
+                makeTrackFrame(forward, side, up);
+                const float turn = (after.x - before.x) * side.x + (after.z - before.z) * side.z;
+                up = up + side * std::clamp(turn * 0.085f, -0.105f, 0.105f);
+                up.normalize();
+            }
             headLook.apply(forward, side, up, viewForward, viewUp);
             forward = viewForward;
             up = viewUp;

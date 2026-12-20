@@ -52,7 +52,7 @@ flowchart LR
     Script[scripts/control-app.ps1] -->|--doctor / --screenshot| Main
     Main -->|applyOptions| Window
     Menu -->|Auto Ride、Train 或 Chase| Window
-    Window -->|世界顯示後累計秒數| Show[TourShow / 坡度與弧長平滑查表、單調三次曲線、日照與視角]
+    Window -->|世界顯示後累計秒數| Show[TourShow / 坡度、弧長平滑與彎道減速查表、單調三次曲線、日照與視角]
     Show -->|trainU| Track
     Show -->|timeOfDay| Settings
     Show -->|車頭與追車的 FOV、取景時機| View
@@ -207,7 +207,7 @@ flowchart LR
 
 | 路徑 | 職責 |
 |---|---|
-| `src/TourShow.h` | Grand Tour 的 120 秒時間表。OceanWorld.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。首次建立 60 Hz 查表，播放與跳轉共用。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、赤焰火龍、落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。演出圖集存放鱗片、石紋、皮膚及帶牙列的龍吻，排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
+| `src/TourShow.h` | Grand Tour 的 120 秒時間表。OceanWorld.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。以水平弦向變化找出急彎，在彎心前後兩秒內重新分配時間。展示車頭視角取前後切線加權預看出口，依轉向輕微側傾。首次建立 60 Hz 查表，播放與跳轉共用。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、赤焰火龍、落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。演出圖集存放鱗片、石紋、皮膚及帶牙列的龍吻，排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
 | `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入（RGB，或測試用合成材質包的 RGBA）；不需要視窗，由 `AppControlCheck` 測試。 |
 | `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |

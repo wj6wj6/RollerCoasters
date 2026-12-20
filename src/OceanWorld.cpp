@@ -4227,6 +4227,39 @@ std::vector<float> ridePace()
         result[frame] = static_cast<float>(
             (static_cast<double>(j - 1) + (d - arc[j - 1]) / (arc[j] - arc[j - 1])) / resolution);
     }
+    // Find isolated sharp bends from horizontal chords on the paced route.
+    // Stretch time around each apex and recover it locally, without moving
+    // the apex itself or shifting any later show cues.
+    constexpr int step = paceHz / 5;
+    constexpr int span = 2 * paceHz;
+    std::vector<float> bend(lastTick + 1);
+    for (int f = step; f <= lastTick - step; ++f)
+    {
+        float a[3], b[3], c[3];
+        ridePoint(result[f - step], 3, a);
+        ridePoint(result[f], 3, b);
+        ridePoint(result[f + step], 3, c);
+        float x = b[0] - a[0], z = b[2] - a[2], dx = c[0] - b[0], dz = c[2] - b[2];
+        bend[f] = atan2f(fabsf(x * dz - z * dx), x * dx + z * dz);
+    }
+    const auto original = result;
+    for (int f = span; f <= lastTick - span; ++f)
+    {
+        const float brake = 0.21f * fade(bend[f], 0.22f, 0.49f);
+        if (brake <= 0 || bend[f] < bend[f - 1] || bend[f] <= bend[f + 1])
+            continue;
+        for (int k = 1 - span; k < span; ++k)
+        {
+            const float x = static_cast<float>(k) / span;
+            const float w = 1 - x * x;
+            const float index =
+                static_cast<float>(f + k) - brake * static_cast<float>(k) * w * w * w;
+            const int j = static_cast<int>(index);
+            result[f + k] =
+                original[j] + (index - static_cast<float>(j)) * (original[j + 1] - original[j]);
+        }
+        f += 2 * span - 1;
+    }
     return result;
 }
 } // namespace
