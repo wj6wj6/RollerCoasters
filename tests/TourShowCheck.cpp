@@ -102,7 +102,8 @@ int main()
         {
             if (box.glow > 1 && box.colour[0] == 255 && box.colour[2] == 49)
                 ++embers;
-            if (box.lo[0] != -WorldShape::kLandBlock * 0.5f || box.lo[1] != 1.93f)
+            if (box.lo[0] != -WorldShape::kLandBlock * 0.5f ||
+                std::fabs(box.lo[1] - (0.24f + 7 * (WorldShape::kLandBlock / 12))) > 0.001f)
                 continue;
             for (int axis = 0; axis < 3; ++axis)
                 if (std::fabs(box.hi[axis] - box.lo[axis] - WorldShape::kLandBlock) > 0.001f)

@@ -174,7 +174,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   - 本程式自己的格式：`textures/<名稱>.png`，名稱見 `src/TexturePack.cpp` 的對照表（例如 `grass_top`、`stone`、`leaves_oak`），每一種貼圖都能換，包含方塊遊戲沒有對應的（窗戶、門、水晶、秋色樹葉、竹子）。
 - 島上、海底、軌道（枕木與鋼軌）、風車與熱氣球、列車，以及海裡的魚、海龜、魷魚、發光魷魚與海豚都會換成材質包的圖；雲與天空不換。
 - 只含陸地動物的 Java 材質包也能使用。ZIP 或資料夾內從 `assets/minecraft/textures/entity/` 起算，鸚鵡用 `parrot/parrot_red_blue.png`、`parrot/parrot_blue.png`、`parrot/parrot_green.png`（32×32 的整數倍），蜜蜂用 `bee/bee.png`，雞用 `chicken/chicken_temperate.png`、`chicken/chicken.png` 或 `chicken.png`（64×32 或 64×64 的整數倍）。缺圖或尺寸錯誤的種類會保留內建外觀。支援 PNG 貼圖，不載入自訂模型或動畫腳本。
-- Auto Ride 的 TNT 和陸地方塊一樣大，使用 `assets/minecraft/textures/block/` 下的 `tnt_side.png`、`tnt_top.png`、`tnt_bottom.png`，缺少的面使用內建貼圖。
+- Auto Ride 的 TNT 礦車與熔爐礦車共用車斗側板和車身材質（`entity/minecart/minecart.png` 或 `entity/minecart.png`）。TNT 和陸地方塊一樣大，使用 `assets/minecraft/textures/block/` 下的 `tnt_side.png`、`tnt_top.png`、`tnt_bottom.png`，缺少的面使用內建貼圖。
 - Auto Ride 約 15 秒看右側雪坡山羊，32 秒看火山橋兩側各一隻熔岩行者，46 秒看左側竹林熊貓，51 秒看紅樹林泥岸跳蛙。以下路徑相對於 `assets/minecraft/textures/entity/`，尺寸可用整數倍數。依列出順序取第一張尺寸合適的 PNG。
 
   | 生物 | PNG 路徑 | 基準尺寸 |

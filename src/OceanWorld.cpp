@@ -36,6 +36,7 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "WorldSave.h"
+#include "TrainModel.h"
 #include "WorldShape.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
@@ -2492,7 +2493,10 @@ void pathFrame(Life &life, const ScenePoint &p, const ScenePoint &q, bool pitch)
         life.rotate(-57.29578f * atan2f(q[1] - p[1], std::hypot(x, z)), 1, 0, 0);
 }
 
-void mineChase(Life &life, float t, int tnt)
+// Keep the 12 pixel opening one land block wide. Reuse the engine cart's
+// panels and skin, but batch the moving prop with the other tour boxes.
+constexpr float cartPixel = WorldShape::kLandBlock / 12.f;
+void mineChase(Life &life, float t, int tnt, int cart)
 {
     if (t < 29 || t > 39)
         return;
@@ -2604,22 +2608,51 @@ void mineChase(Life &life, float t, int tnt)
                     0.36f * TourShow::fade(t, 33.9f, 34.65f) +
                     (end - hit - 0.21f) * TourShow::fade(t, 35.1f, hit);
     pathFrame(life, siding(s), siding(s + 0.01f), true);
-    life.colour(50, 51, 57);
-    life.box(-1.7f, 0.24f, -1.85f, 1.7f, 1.75f, 1.85f);
-    life.colour(165, 169, 171);
-    life.box(-1.8f, 0.52f, -1.95f, 1.8f, 1.53f, 1.95f);
-    life.box(-1.9f, 1.68f, -2, 1.9f, 1.93f, 2);
-    for (float x : {-1.35f, 1.35f})
-        for (float z : {-1.25f, 1.25f})
-        {
-            life.colour(35, 35, 39);
-            life.box(x - 0.28f, 0.24f, z - 0.4f, x + 0.28f, 1.04f, z + 0.4f);
-        }
+    life.push();
+    life.translate(0, 0.24f, 0);
+    life.scale(cartPixel, cartPixel, cartPixel);
+    if (cart >= 0)
+        life.colour(255, 255, 255);
+    else
+        life.colour(150, 154, 160);
+    const auto skin = [&](float v, float height) {
+        if (cart < 0)
+            return;
+        auto &b = life.out.back();
+        b.picture = cart;
+        b.netU[0] = 0;
+        b.netV[0] = v / 32;
+        b.netU[1] = 16.f / 64;
+        b.netU[2] = height / 64;
+        b.netU[3] = 2.f / 64;
+        b.netV[1] = 16.f / 32;
+        b.netV[2] = height / 32;
+        b.netV[3] = 2.f / 32;
+    };
+    // Turn the floor's 16x16 inner and outer faces upwards and downwards.
+    life.push();
+    life.translate(0, 1, 0);
+    life.rotate(-90, 1, 0, 0);
+    life.box(-8, -10, -1, 8, 10, 1);
+    skin(10, 16);
+    life.pop();
+    for (const auto &panel : TrainModel::cartPanels)
+    {
+        life.push();
+        life.rotate(90.f * panel.turns, 0, 1, 0);
+        life.translate(0, 6, panel.z + 1);
+        life.rotate(180, 0, 0, 1);
+        life.box(-8, -4, -1, 8, 4, 1);
+        skin(0, 8);
+        life.pop();
+    }
+    life.pop();
     const float fuse = TourShow::fade(t, 34.55f, hit);
     const float flash = fuse * (0.5f + 0.5f * cosf(24 * age + 3 * age * age));
     life.glow = flash * 1.5f;
     constexpr float half = WorldShape::kLandBlock * 0.5f;
-    constexpr float deck = 1.93f;
+    // Recess the charge three pixels below the lip, keeping its band visible.
+    constexpr float deck = 0.24f + 7 * cartPixel;
     if (tnt >= 0)
         life.colour(255, 255, 255);
     else
@@ -3291,7 +3324,8 @@ const int GLOW_SQUID_PICTURE = SQUID_PICTURE + 1;
 const int DOLPHIN_PICTURE = SQUID_PICTURE + 2;
 const int kLifePictures = DOLPHIN_PICTURE + 1;
 const int kTntPicture = kLifePictures;
-const int kGlassPicture = kTntPicture + 1;
+const int kCartPicture = kTntPicture + 1;
+const int kGlassPicture = kCartPicture + 1;
 const int kTourAtlas = kGlassPicture + 1;
 int tropicalKind(int variety)
 {
@@ -5536,7 +5570,8 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
                 if (box.picture < 0 && box.glow == 0)
                     mapSurface(box, kTourAtlas, Surface::Skin);
         }
-        mineChase(effects, show, effects.atlas >= 0 ? kTntPicture : -1);
+        mineChase(effects, show, effects.atlas >= 0 ? kTntPicture : -1,
+                  effects.atlas >= 0 ? kCartPicture : -1);
         tourArch(effects, show);
         effects.surface = Surface::Skin;
         tourWhale(effects, show);
@@ -5605,6 +5640,8 @@ const std::vector<SeaCreatures::Picture> &OceanWorld::lifePictures()
     {
         m_lifePictures = lifePictures(m_pack.get());
         m_lifePictures.push_back(tntPicture(m_pack.get()));
+        auto cart = TrainModel::cartPicture(m_pack.get());
+        m_lifePictures.push_back({cart.width, cart.height, std::move(cart.rgba)});
         m_lifePictures.push_back(galleryGlass());
         m_lifePictures.push_back(tourAtlas());
         m_lifeStale = false;

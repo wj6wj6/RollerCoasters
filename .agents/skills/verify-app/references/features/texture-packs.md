@@ -1,6 +1,6 @@
 # 材質包
 
-用 `smoke -Only show-mine-pass` 比較 OpenGL 與 Vulkan。Classic Faithful 的 TNT 應使用方塊側面、頂面與底面貼圖，缺圖逐面回退。切回 Built-in 後應恢復內建字樣，方塊大小不變。
+用 `smoke -Only show-mine-pass` 比較 OpenGL 與 Vulkan。TNT 礦車與熔爐礦車應套用同一張車身貼圖，切回 Built-in 時車體也應恢復內建鉚釘。Classic Faithful 的 TNT 應使用方塊側面、頂面與底面貼圖，缺圖逐面回退。切回 Built-in 後應恢復內建字樣，方塊大小不變。
 
 ## 有什麼
 
