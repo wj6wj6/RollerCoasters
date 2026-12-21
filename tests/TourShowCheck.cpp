@@ -165,7 +165,7 @@ int main()
     const auto chestHeight = [&](float t) {
         OceanWorld::seaLife(0, boxes, nullptr, t);
         for (const auto &box : boxes)
-            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 7)
+            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 1.75f)
                 return box.model[13];
         return -1e6f;
     };
@@ -194,7 +194,7 @@ int main()
         bool found = false;
         for (const auto &box : boxes)
         {
-            if (box.lo[0] != -1.95f || box.lo[1] != -1.62f || box.hi[2] != 7)
+            if (box.lo[0] != -1.95f || box.lo[1] != -1.62f || box.hi[2] != 1.75f)
                 continue;
             float step = std::hypot(box.model[12] - previousX, box.model[14] - previousZ);
             if (frame > 0 && !(step > 0.30f && step < 0.32f))
@@ -222,7 +222,7 @@ int main()
         {
             // Over the half-second above the train, the torso should travel
             // about 9.25 units horizontally on the constant speed arc.
-            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 7)
+            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 1.75f)
             {
                 foundChest = true;
                 if (frame == 0)
@@ -252,7 +252,7 @@ int main()
                 ++horns;
             const bool inner = box.lo[1] == -0.12f && box.hi[1] == 0.12f;
             const bool outer = box.lo[1] == 0 && box.hi[1] == 0 && box.hi[0] == 23;
-            if (!(inner || outer) || box.colour[1] != 5 || box.colour[2] != 14)
+            if (!(inner || outer) || box.colour[1] != 73 || box.colour[2] != 78)
                 continue;
             ++panels;
             float y = box.model[13];
@@ -305,29 +305,33 @@ int main()
             if (art.rgba[a] != art.rgba[a + 80 * 4] || ((x == 0 || x == 79) && art.rgba[a] != 0))
                 return 1;
         }
-    OceanWorld::seaLife(0, boxes, &pictures, 42.25f);
-    const OceanWorld::Box *upper = nullptr, *lower = nullptr;
-    for (const auto &box : boxes)
-    {
-        if (box.picture != atlas || box.netV[0] != 0.75f)
-            continue;
-        if (box.netU[0] == 0)
-            upper = &box;
-        if (box.netU[0] == 0.75f)
-            lower = &box;
-    }
-    if (!upper || !lower)
-        return 1;
-    float dot = 0, aa = 0, bb = 0;
-    for (int i = 8; i <= 10; ++i)
-    {
-        const float a = upper->model[i], b = lower->model[i];
-        dot += a * b;
-        aa += a * a;
-        bb += b * b;
-    }
-    const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
-    if (!(gape >= 30 && gape <= 45))
+    const auto jawAngle = [&](float t) {
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        const OceanWorld::Box *upper = nullptr, *lower = nullptr;
+        for (const auto &box : boxes)
+        {
+            if (box.picture != atlas || box.netV[0] != 0.75f)
+                continue;
+            if (box.netU[0] == 0)
+                upper = &box;
+            if (box.netU[0] == 0.75f)
+                lower = &box;
+        }
+        if (!upper || !lower)
+            return -1.f;
+        float dot = 0, aa = 0, bb = 0;
+        for (int i = 8; i <= 10; ++i)
+        {
+            const float a = upper->model[i], b = lower->model[i];
+            dot += a * b;
+            aa += a * a;
+            bb += b * b;
+        }
+        const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
+        return gape;
+    };
+    const float open = jawAngle(41.7f), closing = jawAngle(42.25f), rest = jawAngle(42.6f);
+    if (!(open >= 30 && open <= 45 && closing < open && rest < closing && rest >= 12))
         return 1;
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {
