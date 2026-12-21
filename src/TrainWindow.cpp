@@ -291,13 +291,9 @@ void TrainWindow::run()
             {
                 if (trainView->frameShowsScene && shown)
                 {
-                    if (showClock + seconds >= TourShow::duration)
-                    {
-                        seekShow(TourShow::duration);
+                    seekShow(TourShow::advance(showClock, seconds));
+                    if (showClock >= TourShow::duration)
                         settings.run = false;
-                    }
-                    else
-                        seekShow(showClock + seconds);
                 }
             }
             else if (seconds > 0.0)
@@ -488,6 +484,8 @@ void TrainWindow::beginShow(float at, RideShot shot)
     settings.graphics.lighting = true;
     settings.spline = TRACK_SPLINE_BSPLINE;
     m_shot = shot;
+    // Prepare the distance table before the first frame starts the timer.
+    TourShow::elapsedAt(at);
     seekShow(at);
     trainView->cameraChanged();
     m_running = false;
@@ -917,10 +915,12 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (cameraSet)
         setCamera(settings.camera);
     if (options.tourAt >= 0)
-        beginShow(options.tourAt, options.director ? RideShot::Auto
-                                                   : (options.camera == AppControl::Camera::Chase
-                                                          ? RideShot::Chase
-                                                          : RideShot::Front));
+        beginShow(options.tourElapsed ? static_cast<float>(TourShow::advance(0, options.tourAt))
+                                      : options.tourAt,
+                  options.director
+                      ? RideShot::Auto
+                      : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
+                                                                     : RideShot::Front));
     if (options.flyPose)
         trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
                                   options.fly[4]);

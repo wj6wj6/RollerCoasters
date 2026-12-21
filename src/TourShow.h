@@ -5,7 +5,11 @@
 // unwrapped through the last control point, so the dive has no seam.
 namespace TourShow
 {
+// Authored cue coordinates, also used by --tour-at. Playback follows
+// elapsed rail time, without fitting the lap to a fixed duration.
 constexpr float duration = 120.0f;
+double elapsedAt(double cue);
+double advance(double cue, double seconds);
 struct Cue
 {
     float seconds, u;
