@@ -1838,7 +1838,9 @@ static float showGlance(float story)
 
 static float showPitch(float story)
 {
-    return (-3.6f + 6 * TourShow::fade(story, 103, 109) +
+    return (-3.6f +
+            7.5f * (TourShow::fade(story, 89.4f, 90.65f) - TourShow::fade(story, 94.1f, 95.5f)) +
+            6 * TourShow::fade(story, 103, 109) +
             5 * (TourShow::fade(story, 39.6f, 41.4f) - TourShow::fade(story, 41.55f, 42.9f)) +
             5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));
 }
