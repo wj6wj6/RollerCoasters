@@ -136,7 +136,7 @@ int main()
     const auto chestHeight = [&](float t) {
         OceanWorld::seaLife(0, boxes, nullptr, t);
         for (const auto &box : boxes)
-            if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
+            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 7)
                 return box.model[13];
         return -1e6f;
     };
@@ -165,7 +165,7 @@ int main()
         bool found = false;
         for (const auto &box : boxes)
         {
-            if (box.lo[0] != -2.4f || box.lo[1] != -2 || box.hi[2] != 5)
+            if (box.lo[0] != -1.95f || box.lo[1] != -1.62f || box.hi[2] != 7)
                 continue;
             float step = std::hypot(box.model[12] - previousX, box.model[14] - previousZ);
             if (frame > 0 && !(step > 0.30f && step < 0.32f))
@@ -187,13 +187,13 @@ int main()
         float rail = 0;
         bool foundArch = false;
         bool foundChest = false;
-        int panels = 0, hips = 0, toes = 0;
+        int panels = 0, hips = 0, feet = 0;
         float bottom = 1e6f;
         for (const auto &box : boxes)
         {
             // Over the half-second above the train, the torso should travel
             // about 9.25 units horizontally on the constant speed arc.
-            if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
+            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 7)
             {
                 foundChest = true;
                 if (frame == 0)
@@ -215,10 +215,10 @@ int main()
             }
             if (box.lo[1] == -2.65f && box.hi[2] == 0.88f)
                 ++hips;
-            if (box.lo[1] == -0.5f && box.lo[2] == -0.96f)
-                ++toes;
+            if (box.lo[1] == -1.16f && box.lo[2] == -1.86f)
+                ++feet;
             const bool inner = box.lo[1] == -0.12f && box.hi[1] == 0.12f;
-            const bool outer = box.lo[1] == -0.11f && box.hi[1] == 0.11f;
+            const bool outer = box.lo[1] == 0 && box.hi[1] == 0 && box.hi[0] == 18;
             if (!(inner || outer) || box.colour[1] != 5 || box.colour[2] != 14)
                 continue;
             ++panels;
@@ -230,7 +230,7 @@ int main()
             }
             bottom = std::fmin(bottom, y);
         }
-        if (!foundArch || !foundChest || panels != 84 || hips != 2 || toes != 6 ||
+        if (!foundArch || !foundChest || panels != 6 || hips != 2 || feet != 2 ||
             !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
@@ -240,65 +240,66 @@ int main()
     OceanWorld world;
     const auto &pictures = world.lifePictures();
     const int atlas = static_cast<int>(pictures.size()) - 1;
-    if (atlas < 0 || pictures.back().rgba.size() != 64 * 128 * 4)
+    if (atlas < 0 || pictures.back().rgba.size() != 256 * 128 * 4)
         return 1;
-    // Project each ivory tip onto the opposite lip plane through a complete
-    // open/close cycle. Both lip meshes have local -Y facing the mouth.
-    for (int frame = 0; frame <= 108; ++frame)
+    // Count the transparent gaps between painted teeth. Neither row should
+    // acquire solid side walls or lose its alpha silhouette on either face.
+    const auto &art = pictures.back();
+    for (int y : {78, 94})
     {
-        OceanWorld::seaLife(0, boxes, &pictures, 41.f + static_cast<float>(frame) / 60);
-        const OceanWorld::Box *upper = nullptr, *lower = nullptr;
-        int hooks = 0, upperCount = 0, lowerCount = 0;
-        for (const auto &box : boxes)
+        int teeth = 0;
+        bool solid = false;
+        for (int u = 0; u < 64; ++u)
         {
-            if (box.picture != atlas)
-                continue;
-            if (box.netV[0] == 0.75f)
-            {
-                if (box.lo[1] < -0.5f)
-                    upper = &box;
-                else
-                    lower = &box;
-            }
-            if (box.lo[2] == -0.71f && box.hi[2] == 0.14f)
-                ++hooks;
+            const auto alpha = [&](int x) {
+                return art.rgba[static_cast<size_t>((y * art.width + x) * 4 + 3)];
+            };
+            if (alpha(64 + u) != alpha(191 - u))
+                return 1;
+            const bool next = alpha(64 + u) > 0;
+            if (next && !solid)
+                ++teeth;
+            solid = next;
         }
-        if (!upper || !lower || hooks != 2)
-            return 1;
-        for (const auto &tip : boxes)
-        {
-            if (tip.picture != atlas || tip.colour[0] != 255 || tip.colour[1] != 244 ||
-                tip.colour[2] != 206)
-                continue;
-            float dot = 0;
-            for (int a = 0; a < 3; ++a)
-                dot += tip.model[4 + a] * upper->model[4 + a];
-            const auto &lip = dot < 0 ? *lower : *upper;
-            if (dot < 0)
-                ++upperCount;
-            else
-                ++lowerCount;
-            for (int c = 0; c < 24; ++c)
-            {
-                float xyz[3], uv[2];
-                OceanWorld::boxCorner(tip, c, xyz, uv);
-                float gap = 0;
-                for (int a = 0; a < 3; ++a)
-                {
-                    const float axis = lip.model[4 + a];
-                    gap += (xyz[a] - lip.model[12 + a] - lip.lo[1] * axis) * axis;
-                }
-                if (!(gap < 0))
-                    return 1;
-            }
-        }
-        if (upperCount != 12 || lowerCount != 10)
+        if (teeth != (y == 78 ? 6 : 5))
             return 1;
     }
+    // Wing faces have identical alpha, including the clear trailing edge.
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 80; ++x)
+        {
+            const size_t a = static_cast<size_t>((y * art.width + 64 + x) * 4 + 3);
+            if (art.rgba[a] != art.rgba[a + 80 * 4])
+                return 1;
+        }
+    OceanWorld::seaLife(0, boxes, &pictures, 42.25f);
+    const OceanWorld::Box *upper = nullptr, *lower = nullptr;
+    for (const auto &box : boxes)
+    {
+        if (box.picture != atlas || box.netV[0] != 0.75f)
+            continue;
+        if (box.netU[0] == 0)
+            upper = &box;
+        if (box.netU[0] == 0.75f)
+            lower = &box;
+    }
+    if (!upper || !lower)
+        return 1;
+    float dot = 0, aa = 0, bb = 0;
+    for (int i = 8; i <= 10; ++i)
+    {
+        const float a = upper->model[i], b = lower->model[i];
+        dot += a * b;
+        aa += a * a;
+        bb += b * b;
+    }
+    const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
+    if (!(gape >= 30 && gape <= 45))
+        return 1;
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, &pictures, t);
-        int mapped = 0, jaws = 0, eyes = 0;
+        int mapped = 0, jaws = 0, heads = 0, strips = 0, wings = 0;
         bool whale = false, geode = false;
         for (const auto &box : boxes)
         {
@@ -309,22 +310,27 @@ int main()
                 whale = true;
             if (box.netV[0] == 0.25f && box.glow > 0 && box.glow < 1)
                 geode = true;
-            if (box.netV[0] == 96.5f / 128 && box.glow > 0)
-                ++eyes;
-            if (box.netV[0] == 0.75f)
+            if (box.netU[0] == 0.5f && box.netV[0] == 0.75f)
+                ++heads;
+            if (box.netV[0] == 64.5f / 128 || box.netV[0] == 80.5f / 128)
+                ++strips;
+            if (box.netV[0] == 0.5f / 128 && box.hi[0] == 18)
+                ++wings;
+            if (box.netV[0] == 0.75f && (box.netU[0] == 0 || box.netU[0] == 0.75f))
                 ++jaws;
             for (int c = 0; c < 24; ++c)
             {
                 float xyz[3], uv[2];
                 OceanWorld::boxCorner(box, c, xyz, uv);
                 if (!(uv[0] >= 0 && uv[0] <= 1 && uv[1] >= box.netV[0] &&
-                      uv[1] < box.netV[0] + 0.25f))
+                      uv[1] < box.netV[0] + (box.netV[0] == 0.5f / 128 ? 0.5f : 0.25f)))
                     return 1;
             }
         }
         if (whale != (t == 81.2f) || geode != (t == 95.7f))
             return 1;
-        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 2 : 0) || eyes != jaws)
+        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 2 : 0) || 2 * heads != jaws ||
+            strips != jaws || wings != jaws)
             return 1;
     }
     auto packed = pictures;
