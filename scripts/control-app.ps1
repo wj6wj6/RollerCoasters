@@ -129,6 +129,7 @@ $Scenarios = @(
     @{ Name = 'light-clouds-fast'; Args = @('--clouds', 'fast', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-ultra'; Args = @('--graphics', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-render-scale-50'; Args = @('--render-scale', '50', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'demo-pause'; Args = @('--menu', 'pause', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }

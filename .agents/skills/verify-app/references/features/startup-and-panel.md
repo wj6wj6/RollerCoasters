@@ -101,6 +101,6 @@
 
 ## Cinematic Ride
 
-滑鼠移開後，展示列只有 Auto Ride 是黃色。點 Auto Ride（自動運鏡）、Train（車頭）或 Chase（追車）。冷啟動時確認首幀顯示後從靜止平順出發，載入時間不應算入演出。原版 Grand Tour 從 Chase 按 Esc → Cinematic 應沿用追車，其他相機由車頭開始。用 `smoke -Only show` 比較火山、石拱崩落、水花、巨鯨、隧道與海灣煙火，另以 `--tour-at 81.2 --renderer vulkan` 看遺跡上方的巨鯨。一般遊玩維持原本生物與光照。
+標題畫面展示列只有黃色 Auto Ride，寬度與 Play 相同，不顯示 Train 或 Chase。點 Auto Ride 啟動自動運鏡。冷啟動時確認首幀顯示後從靜止平順出發，載入時間不應算入演出。用 `smoke -Only demo-pause` 檢查選單。原版 Grand Tour 從 Chase 與 Train 分別按 Esc → Cinematic，兩者都應由車頭自動開始，41 秒拉遠、45 秒回到車頭，F5 和 F6 仍可接手及恢復。用 `smoke -Only show` 比較火山、石拱崩落、水花、巨鯨、隧道與海灣煙火，另以 `--tour-at 81.2 --renderer vulkan` 看遺跡上方的巨鯨。一般遊玩維持原本生物與光照。
 
 手動看完整一圈，確認載入不偷跑、山頂減速、俯衝後視野復原、入水後光線仍亮、煙火在前方。P 暫停與續播，終點停車再按 P 重播，Esc 回普通模式。改一個控制點確認展示按鈕停用，Undo 後可用。
