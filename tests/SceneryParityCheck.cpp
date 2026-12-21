@@ -208,6 +208,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "SceneryParityCheck OpenGL", nullptr, nullptr);
     if (!window)
@@ -373,6 +374,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "SceneryParityCheck Vulkan", nullptr, nullptr);
     if (!window)
