@@ -2726,7 +2726,7 @@ void tourArch(Life &life, float t)
         for (int j = 0; j < 48; ++j)
         {
             float k = static_cast<float>(j);
-            float x = (j % 2 ? 1.f : -1.f) * (1.5f + age * (14 + 8 * sinf(k * 8)));
+            float x = (j % 2 != 0 ? 1.f : -1.f) * (1.5f + age * (14 + 8 * sinf(k * 8)));
             float y = 11 + age * (14 * cosf(k * 8) - 16 * age);
             float z = -2 - age * (3 + static_cast<float>(j % 7));
             float r = (0.85f - age) * 0.28f;
