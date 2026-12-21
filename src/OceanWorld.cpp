@@ -4268,6 +4268,11 @@ std::vector<float> ridePace()
 }
 } // namespace
 
+void TourShow::railPoint(float t, float xyz[3])
+{
+    ridePoint(position(t), 3, xyz);
+}
+
 float TourShow::position(float t)
 {
     static const auto pace = ridePace();

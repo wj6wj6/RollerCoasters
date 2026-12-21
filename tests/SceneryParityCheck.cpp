@@ -517,6 +517,24 @@ int main(int argc, char **argv)
                 moved = std::memcmp(moving.solid.memory[i].pos, later.solid.memory[i].pos,
                                     sizeof(moving.solid.memory[i].pos)) != 0;
             expect(asMany && moved, "half a second on, as many vertices, and they have moved");
+            LandWorld::PackedChunk blossoms{}, replay{}, birds{};
+            LandWorld::movingPacked(*movers, kSeconds, blossoms, 57.2f);
+            LandWorld::movingPacked(*movers, kSeconds, birds, 46.2f);
+            LandWorld::movingPacked(*movers, kSeconds, replay, 57.2f);
+            const auto samePositions = [](const auto &a, const auto &b) {
+                if (a.size() != b.size())
+                    return false;
+                for (size_t i = 0; i < a.size(); ++i)
+                    if (std::memcmp(a[i].pos, b[i].pos, sizeof(a[i].pos)) != 0)
+                        return false;
+                return true;
+            };
+            expect(blossoms.solid.memory.size() > moving.solid.memory.size() &&
+                       samePositions(blossoms.solid.memory, replay.solid.memory),
+                   "passing through the grove raises petals identically on replay");
+            expect(birds.solid.memory.size() == moving.solid.memory.size() &&
+                       !samePositions(birds.solid.memory, moving.solid.memory),
+                   "the bamboo flock reacts to the train without adding animals");
         }
         for (int t = 0; t < LandWorld::kMovingTextures; ++t)
         {

@@ -11,6 +11,7 @@ struct Cue
     float seconds, u;
 };
 float position(float t);
+void railPoint(float t, float xyz[3]);
 inline float fade(float t, float a, float b)
 {
     if (t <= a)

@@ -129,7 +129,7 @@ bool TrainView::sceneryOn() const
 void TrainView::drawGround(bool shadowPass)
 {
     PerfScope part(PerfStage::Land);
-    m_land.draw(!sceneryOn(), shadowPass, secondsSinceStart());
+    m_land.draw(!sceneryOn(), shadowPass, secondsSinceStart(), static_cast<float>(tw->showClock));
 }
 
 //************************************************************************

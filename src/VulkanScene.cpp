@@ -504,7 +504,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // LandWorld::draw is given it
     if (m_moving)
     {
-        LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow);
+        LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow, in.show);
         m_movers.setMoving(m_movingNow);
         m_movers.set(viewProjection, lights);
     }

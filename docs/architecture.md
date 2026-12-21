@@ -179,7 +179,8 @@ flowchart LR
     LandWorker <-->|讀／寫 data/saves/*.world| Save[WorldSave / 世界存檔]
     OceanWorker <-->|讀／寫| Save
     Land --> LandTex[LandTextures / 島嶼方塊與植物貼圖]
-    Land -->|movingPacked 地面覓食與飛行群| Mobs[Mobs / 陸地動物模型與皮膚]
+    Show -->|展示秒數與 railPoint 列車位置| Land
+    Land -->|movingPacked 車距反應、沿軌道揚起的櫻花與日常動作| Mobs[Mobs / 陸地動物模型與皮膚]
     LandWorker -->|依軌道距離、地表、熔岩高度與淨空選定覓食位置| Wildlife[Extras.foragers]
     Wildlife --> Mobs
     Mobs -->|共用頂點與貼圖批次| BlockMesh

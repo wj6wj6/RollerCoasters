@@ -28,6 +28,7 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
+#include "TourShow.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
 #include "WaterFlow.h"
@@ -6821,7 +6822,7 @@ PixelArt::Image LandWorld::pictureOf(int texture) const
     return LandTextures::make(texture);
 }
 
-void LandWorld::draw(bool flat, bool shadowPass, float time)
+void LandWorld::draw(bool flat, bool shadowPass, float time, float show)
 {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
     // a new pack: its pictures go into the same texture names, which the
@@ -6869,7 +6870,7 @@ void LandWorld::draw(bool flat, bool shadowPass, float time)
                 m_visible.push_back(&c.plant);
         s.arena.draw(m_visible, BlockMesh::drawWindow());
         if (!flat)
-            drawMoving(time);
+            drawMoving(time, show);
     }
     glDisable(GL_ALPHA_TEST);
     setGlow(0.0f);
@@ -7001,7 +7002,7 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     return m_moving;
 }
 
-void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
+void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, float show)
 {
     BlockMesh::Batches batches(static_cast<size_t>(kMovingTextures));
     float model[16];
@@ -7045,6 +7046,16 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
                     batches);
     }
 
+    // Distance to the train, independent of camera, frame rate and seek history.
+    float train[3] = {};
+    if (show >= 0)
+        TourShow::railPoint(show, train);
+    const auto proximity = [&](float x, float y, float z) {
+        if (show < 0)
+            return 0.f;
+        return 1.f -
+               TourShow::fade(std::hypot(train[0] - x, train[1] - y, train[2] - z), 9.f, 37.f);
+    };
     for (const auto &a : m.foragers)
     {
         const float t = time * 0.8f + a.phase;
@@ -7071,6 +7082,23 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
             if (a.kind == Mobs::STRIDER)
                 size = 0.22f;
         }
+        const float alert = proximity(a.x, a.y, a.z);
+        if (alert > 0)
+        {
+            const float face = atan2f(train[0] - a.x, train[2] - a.z);
+            if (a.kind == Mobs::PANDA || a.kind == Mobs::CHICKEN)
+                yaw += alert * 65.f * sinf(face - yaw * 0.017453293f);
+            if (a.kind == Mobs::GOAT || a.kind == Mobs::FROG)
+            {
+                // Peak before the engine passes. Squared distance gives an
+                // approximately parabolic hop without hovering at the apex.
+                float ahead[3];
+                TourShow::railPoint(show + 0.23f, ahead);
+                const float dx = ahead[0] - a.x, dy = ahead[1] - a.y, dz = ahead[2] - a.z;
+                const float jump = fmaxf(0, 1 - (dx * dx + dy * dy + dz * dz) / 529.f);
+                hop = hop * (1 - alert) + alert * jump * (a.kind == Mobs::GOAT ? 3.2f : 2.4f);
+            }
+        }
         translation(a.x + 0.35f * sinf(t), a.y + hop, a.z + 0.35f * cosf(t), model);
         rotate(model, yaw, 0, 1, 0);
         scale(model, size, size, size);
@@ -7092,8 +7120,12 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
             // Follow the bend of the opening, with space for the wings on either side.
             const float px = x + (bees ? side * 5.8f + offset * slope : offset);
             const float pz = z + (bees ? offset : side * 5.6f + offset * slope);
-            translation(px + radius * sinf(t), y + 0.8f * sinf(t * 1.8f) + 1.1f * cosf(phase),
-                        pz + radius * cosf(t), model);
+            const float scatter = proximity(px, y, pz);
+            const float away = side * scatter * (bees ? 0.9f : 1.4f);
+            translation(px + radius * sinf(t) + (bees ? away : 0),
+                        y + scatter * (bees ? 2.f : 4.6f) + 0.8f * sinf(t * 1.8f) +
+                            1.1f * cosf(phase),
+                        pz + radius * cosf(t) + (bees ? 0 : away), model);
             rotate(model, 90.f + t * 57.29578f, 0, 1, 0);
             rotate(model, bees ? 0.f : 28.f, 1, 0, 0);
             const float size = bees ? 0.16f : 0.24f;
@@ -7145,6 +7177,45 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
                 -0.03f, -0.12f, 0.16f, 0.03f, 0.12f);
         }
 
+    // Each flurry belongs to a fixed point in the grove. Lift petals in
+    // front of the engine, then let them scatter outwards and settle behind it.
+    if (m.hasGrove && show > 55 && show < 62)
+    {
+        for (int group = 0; group < 27; ++group)
+        {
+            const float arrival = 56.82f + 0.095f * static_cast<float>(group);
+            const float age = show - arrival;
+            if (age <= -1.15f || age >= 1.55f)
+                continue;
+            float p[3], ahead[3];
+            TourShow::railPoint(arrival, p);
+            TourShow::railPoint(arrival + 0.03f, ahead);
+            const float dx = ahead[0] - p[0], dz = ahead[2] - p[2];
+            const float length = fmaxf(0.001f, std::hypot(dx, dz));
+            for (int i = 0; i < 22; ++i)
+            {
+                const float seed = static_cast<float>(hash(group, i, 503u) % 10000u) * 0.017f;
+                const float phase = seed * 2.4f;
+                const float lift = TourShow::fade(age, -0.33f, 0.13f);
+                const float spread =
+                    (i % 2 != 0 ? -1.f : 1.f) * (1.65f + 1.65f * sinf(phase) + 5 * lift);
+                const float y = 3.05f + 1.95f * cosf(seed * 4.7f) - 1.65f * age + lift * 1.5f;
+                const float scale =
+                    TourShow::fade(age, -1.15f, -0.65f) * (1 - TourShow::fade(age, 0.45f, 1.55f));
+                translation(p[0] + spread * dz / length + 0.92f * sinf(phase + age * 3), p[1] + y,
+                            p[2] - spread * dx / length + 0.92f * cosf(phase + age * 2), model);
+                rotate(model, seed * 73 + age * 190, 1, 0, 1);
+                const float r = (0.135f + 0.055f * sinf(seed)) * scale;
+                const auto pink = paint(batches, model, kMovingWhite, 255, 139 + i % 5 * 19,
+                                        194 + i % 4 * 12, 0.15f);
+                const float w = 0.72f * r;
+                constexpr float uv[4][2] = {};
+                face(pink, 0, 1, 0, {{-r, 0, w}, {r, 0, w}, {r, 0, -w}, {-r, 0, -w}}, uv);
+                face(pink, 0, -1, 0, {{-r, 0, -w}, {r, 0, -w}, {r, 0, w}, {-r, 0, w}}, uv);
+            }
+        }
+    }
+
     // packed as the blocks are, each batch's texture its own number
     std::vector<unsigned int> numbers(static_cast<size_t>(kMovingTextures));
     for (size_t t = 0; t < numbers.size(); ++t)
@@ -7168,15 +7239,16 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out)
 // no buffer: it changes every frame), as the Arena reads a page it keeps
 // in memory, with the texture each number stands for; the plain white
 // with texturing off, as before (the light shader reads texture 0 as white).
-void LandWorld::drawMoving(float time)
+void LandWorld::drawMoving(float time, float show)
 {
     if (!m_moving)
         moving();
     if (!m_moving)
         return;
-    if (!m_movingBuilt || time != m_movingTime)
+    if (!m_movingBuilt || time != m_movingTime || show != m_movingShow)
     {
-        movingPacked(*m_moving, time, m_movingMesh);
+        movingPacked(*m_moving, time, m_movingMesh, show);
+        m_movingShow = show;
         m_movingTime = time;
         m_movingBuilt = true;
     }

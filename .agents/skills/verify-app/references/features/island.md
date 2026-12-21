@@ -16,6 +16,8 @@
 
 用 `smoke -Only biome` 查看 `biome-goat` 右側雪坡雙角山羊、`biome-strider` 與 `biome-strider-vulkan` 火山橋兩側各一隻熔岩行者、`biome-panda` 左側竹林黑白熊貓與 `biome-frog` 紅樹林泥岸青蛙。紅樹林兩岸共四個錯開的青蛙候選點，不要求同時入鏡。青蛙跳躍相位隨世界動畫時間變動，確認沒有站在軌道上。
 
+展示時連看 56–60 秒，`wildlife-petals` 與 `wildlife-petals-vulkan` 應在櫻花樹冠下看見花瓣往兩側分開，軌道仍清楚。跳回同秒花瓣應重現。看 4–6 秒蜜蜂避開、14–16 秒山羊跳起、45–48 秒 `wildlife-scatter` 鸚鵡起飛及雞與熊貓轉向、51 秒青蛙反應。一般模式保留原本飄花與動物動作。
+
 用 `smoke -Only wildlife` 檢查 `wildlife-orchard` 的櫻花林蜜蜂、`wildlife-snow` 的坡地羊群及 `wildlife-bamboo`、`wildlife-parrots` 的竹林雞群與三色鸚鵡。Auto Ride 4–6 秒與 45–48 秒看兩側拍翅動作，固定秒數不固定翅膀相位。關閉 Scenery 時沒有這些動物。
 
 - 成功：`smoke -Only tour-train`、`smoke -Only cameras-world`、`smoke -Only cameras-top`（整座島）。
