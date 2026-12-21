@@ -97,7 +97,8 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        const RenderPlan::Shadows maps = RenderPlan::shadows(tw->settings.graphics.shadows);
+        const RenderPlan::Shadows maps =
+            RenderPlan::shadowMaps(tw->settings.graphics.lighting, tw->settings.graphics.shadows);
         VulkanScene *const played =
             game.enterWorld(!sceneryOn(), m_texturePack, maps.fineSize, maps.farSize);
         if (!played)
@@ -149,7 +150,8 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.particles = RenderPlan::particles(s.graphics.particles);
         frame.clouds = RenderPlan::clouds(s.graphics.clouds);
         frame.renderScale = s.graphics.renderScale;
-        const RenderPlan::Shadows shadows = RenderPlan::shadows(s.graphics.shadows);
+        const RenderPlan::Shadows shadows =
+            RenderPlan::shadowMaps(s.graphics.lighting, s.graphics.shadows);
         frame.shadowFineSize = shadows.fineSize;
         frame.shadowFarSize = shadows.farSize;
         frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);

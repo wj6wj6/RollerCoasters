@@ -1168,7 +1168,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                 changed = true;
             }
             explain(R(1), {"The sun's shadows: Low only near the camera, Medium",
-                           "far too, High sharper far off, Ultra sharper near."});
+                           "far too, High sharper near and far, Ultra sharper near."});
         }
         else
         {

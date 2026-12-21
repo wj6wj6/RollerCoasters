@@ -136,7 +136,10 @@ const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
 // and in the rain; phase 3d: at Render Scale 50% (the scene's pictures half
-// the window's size each way, stretched over it)
+// the window's size each way, stretched over it); phase 4: the pond in the
+// rain with World > Water off (so the sea's own reflections are out of it)
+// at Water Reflections High and Medium: the wet ground alone differs, traced
+// at High and mirroring the sky at Medium
 struct DetailShot
 {
     const char *name;
@@ -147,8 +150,9 @@ struct DetailShot
     int particles = GraphicsSettings::ParticlesAll;
     int clouds = GraphicsSettings::CloudsFancy;
     int renderScale = 100;
+    bool water = true; // World > Water, if the shot has it on
 };
-const int kDetails = 12;
+const int kDetails = 14;
 const DetailShot kDetailList[kDetails] = {
     {"Water Reflections Off", 0, GraphicsSettings::LevelOff, true},
     {"Water Reflections Low", 0, GraphicsSettings::LevelLow, true},
@@ -166,7 +170,18 @@ const DetailShot kDetailList[kDetails] = {
     {"Particles Minimal (rain)", 6, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
      GraphicsSettings::ParticlesMinimal},
     {"Render Scale 50%", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
-     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy, 50}};
+     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy, 50},
+    {"Water off in the rain, High", 6, GraphicsSettings::LevelHigh, true,
+     GraphicsSettings::LevelHigh, GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy,
+     100, false},
+    {"Water off in the rain, Medium", 6, GraphicsSettings::LevelMedium, true,
+     GraphicsSettings::LevelHigh, GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy,
+     100, false}};
+const int kWetHighDetail = 12, kWetMediumDetail = 13;
+bool detailWater(const DetailShot &detail)
+{
+    return kShotList[detail.shot].water && detail.water;
+}
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -431,6 +446,17 @@ std::string readFile(const std::string &path)
     return s;
 }
 
+// The bottom third of a picture's rows (the pond shot's wet grass in
+// front of the pond, phase 4)
+std::vector<unsigned char> bottomThird(const std::vector<unsigned char> &picture)
+{
+    const size_t from = static_cast<size_t>(kWidth) * 4 * (kHeight * 2 / 3);
+    if (picture.size() <= from)
+        return {};
+    return std::vector<unsigned char>(picture.begin() + static_cast<std::ptrdiff_t>(from),
+                                      picture.end());
+}
+
 std::vector<unsigned char> readBack()
 {
     glFinish();
@@ -671,9 +697,10 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         for (int d = 0; d < kDetails && ok; ++d)
         {
             const Shot &s = kShotList[kDetailList[d].shot];
+            const bool water = detailWater(kDetailList[d]);
             const Camera cam = camera(s.camera);
             effects.surface().setModel(s.waves);
-            toggles.water = s.water;
+            toggles.water = water;
             toggles.reflections = RenderPlan::waterReflections(kDetailList[d].reflections);
             toggles.underwater = RenderPlan::underwater(kDetailList[d].fancy);
             toggles.ssaoPlan = RenderPlan::ssao(kDetailList[d].ssao);
@@ -689,7 +716,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glMatrixMode(GL_MODELVIEW);
                 glLoadMatrixf(cam.view);
                 glEnable(GL_DEPTH_TEST);
-                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, water);
                 frame.orthographic = cam.orthographic;
                 // (Render Scale: TrainView::drawAdvanced's sizes)
                 const int scale = kDetailList[d].renderScale;
@@ -1021,10 +1048,12 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             auto drawDetail = [&](int d) {
                 bool drew = true;
                 const Shot &s = kShotList[kDetailList[d].shot];
+                const bool water = detailWater(kDetailList[d]);
                 const Camera cam = camera(s.camera);
-                sea.setOn(s.water);
-                sun.setCasters({&terrain, &ride, &seaFloor});
-                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
+                sea.setOn(water);
+                sun.setCasters({&terrain, &ride, water ? &seaFloor : nullptr});
+                sea.setDrawers(
+                    {&terrain, water ? &seaFloor : nullptr, water ? &life : nullptr, &ride}, 3);
                 sea.setWaves(s.waves);
                 sea.setWaterDetail(RenderPlan::waterReflections(kDetailList[d].reflections),
                                    RenderPlan::underwater(kDetailList[d].fancy));
@@ -1039,10 +1068,13 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 const int cloudMaps = sun.cloudMapsDrawn();
                 for (int f = 0; f < 2 && drew; ++f)
                 {
-                    LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                    LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, water);
                     frame.orthographic = cam.orthographic;
-                    frame.waterLevel = level;
-                    frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
+                    if (water) // (the water's height only with Water on, as above)
+                    {
+                        frame.waterLevel = level;
+                        frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
+                    }
                     frame.hdr = true;
                     float invView[16];
                     invert(cam.view, invView);
@@ -2138,7 +2170,7 @@ int main(int argc, char **argv)
                         run.detailMirrorDrawn[d] ? "drawn" : "not drawn",
                         run.detailUnderwaterPasses[d]);
             expect(run.detailMirrorWidth[d] == wanted &&
-                       run.detailMirrorDrawn[d] == (plan.mirror && !under),
+                       run.detailMirrorDrawn[d] == (plan.mirror && !under && detailWater(detail)),
                    (std::string(detail.name) + ": the mirrored picture as its level says").c_str());
             if (detail.renderScale != 100)
             {
@@ -2219,6 +2251,25 @@ int main(int argc, char **argv)
             expect(fast > fancy * 0.85 && fast < fancy * 1.15,
                    (std::string(detail.name) + ": about as bright as Fancy").c_str());
         }
+    }
+    // phase 4: with Water off, the bottom third of the pond's shot is wet
+    // grass in front of the pond: between High and Medium only the wet
+    // ground's trace changes it (the pond's own reflections, traced at High
+    // too, are above it), in both renderers
+    if (glDrew && vkDrew && !glDetails[kWetHighDetail].empty() &&
+        !glDetails[kWetMediumDetail].empty() && !vkDetails[kWetHighDetail].empty() &&
+        !vkDetails[kWetMediumDetail].empty())
+    {
+        int most = 0;
+        const int glWet = differing(bottomThird(glDetails[kWetHighDetail]),
+                                    bottomThird(glDetails[kWetMediumDetail]), 2, most);
+        const int vkWet = differing(bottomThird(vkDetails[kWetHighDetail]),
+                                    bottomThird(vkDetails[kWetMediumDetail]), 2, most);
+        std::printf("the wet grass in front of the pond, Water off, High vs Medium: %d pixels "
+                    "differ in OpenGL, %d in Vulkan\n",
+                    glWet, vkWet);
+        expect(glWet > 100 && vkWet > 100,
+               "the wet ground traces the screen at Water Reflections High only, in both");
     }
     for (int shot = 0; shot < kShots; ++shot)
     {

@@ -2115,6 +2115,7 @@ uniform mat4 uInvView;
 uniform vec2 uTexel;
 uniform float uWetness;
 uniform float uRain;     // how hard it rains now: the drops' rings
+uniform int uSsrOn;      // 1: trace what is on screen; 0: the sky alone (Water Reflections)
 uniform float uTime;
 uniform float uWaterLevel;
 uniform vec3 uZenith;
@@ -2201,7 +2202,9 @@ void main()
     N = normalize(bentN * invRot); // back into view space (invRot is a rotation)
 
     vec3 R = reflect(-toEye, N);
-    vec4 hit = traceReflection(P + N * 0.05, R, N);
+    // (below Water Reflections High the puddles mirror the sky, as the sea
+    // does: the trace is the costly part of the rain, phase 4)
+    vec4 hit = uSsrOn != 0 ? traceReflection(P + N * 0.05, R, N) : vec4(0.0);
     vec3 worldR = invRot * R;
     vec3 sky = skyDomeColor(worldR, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
                             uTime, uOvercast, uCloudQuality);
