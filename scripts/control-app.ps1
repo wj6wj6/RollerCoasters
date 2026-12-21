@@ -80,6 +80,8 @@ $Scenarios = @(
     @{ Name = 'show-glide'; Args = @('--tour-at', '42.05', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-overhead'; Args = @('--tour-at', '42.1', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
+    @{ Name = 'show-ram'; Args = @('--tour-at', '41.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wyvern'; Args = @('--tour-at', '42.25', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-heavy-glide'; Args = @('--tour-at', '42.3', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-glide-exit'; Args = @('--tour-at', '42.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-vent'; Args = @('--tour-at', '31.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
