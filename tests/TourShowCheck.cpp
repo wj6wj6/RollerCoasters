@@ -313,6 +313,8 @@ int main()
             if (box.picture != atlas || box.netV[0] != 0.75f)
                 continue;
             if (box.netU[0] == 0)
+                return -1.f; // No separate muzzle above or below the skull.
+            if (box.netU[0] == 0.5f && box.lo[2] == -6 && box.hi[2] == 1)
                 upper = &box;
             if (box.netU[0] == 0.75f)
                 lower = &box;
@@ -353,7 +355,7 @@ int main()
                 ++strips;
             if (box.netV[0] == 0.5f / 128 && box.hi[0] == 23)
                 ++wings;
-            if (box.netV[0] == 0.75f && (box.netU[0] == 0 || box.netU[0] == 0.75f))
+            if (box.netV[0] == 0.75f && (box.netU[0] == 0.5f || box.netU[0] == 0.75f))
                 ++jaws;
             for (int c = 0; c < 24; ++c)
             {

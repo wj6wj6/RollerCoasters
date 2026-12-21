@@ -2084,11 +2084,10 @@ enum class Surface
     Scales,
     Stone,
     Skin,
-    Muzzle,
     Crystal
 };
 
-// Keep the existing four cube nets in the first 64 columns. The rest
+// Keep the existing three cube nets in the first 64 columns. The rest
 // holds cutout art for the two sides of the wings, jaws and feet.
 constexpr int tourWidth = 256;
 void dragonArt(SeaCreatures::Picture &pic)
@@ -2102,19 +2101,22 @@ void dragonArt(SeaCreatures::Picture &pic)
     };
     // One scalloped silhouette. The ribs radiate from the wrist, and
     // fade from charcoal to slate along the translucent-looking web.
-    constexpr float depth[] = {38, 54, 45, 29, 0};
+    constexpr float depth[] = {47, 47, 53, 40, 0};
     for (int x = 0; x < 80; ++x)
     {
-        const int panel = x / 20;
-        const float t = static_cast<float>(x % 20) / 20;
-        const float edge = depth[panel] * (1 - t) + depth[panel + 1] * t - 36 * t * (1 - t);
+        constexpr int ends[] = {0, 39, 61, 72, 79};
+        const int panel = x < ends[1] ? 0 : x < ends[2] ? 1 : x < ends[3] ? 2 : 3;
+        const float t =
+            static_cast<float>(x - ends[panel]) / static_cast<float>(ends[panel + 1] - ends[panel]);
+        const float edge = depth[panel] * (1 - t) + depth[panel + 1] * t -
+                           (panel == 0 ? -12.f : 18.f) * t * (1 - t);
         for (int z = 0; z < 64; ++z)
         {
             float d = static_cast<float>(z);
             bool spur = false;
             for (int i = 1; i < 4; ++i)
             {
-                const float tip = 20.f * i;
+                const float tip = static_cast<float>(ends[i]);
                 const float length = std::hypot(tip, depth[i]);
                 const float distance = fabsf(z * tip - x * depth[i]) / length;
                 d = fminf(d, distance);
@@ -2133,7 +2135,7 @@ void dragonArt(SeaCreatures::Picture &pic)
             const bool rib = d < 1.9f - 0.009f * (x + z);
             // Guard columns prevent the opposite face from bleeding into
             // the tip even when a sampler rounds a boundary coordinate.
-            if (x == 0 || x >= 76)
+            if (x == 0 || x >= 79)
                 continue;
             const int grey = z < 5 ? 27 : (rib || spur) ? 36 : 57 + shade / 2;
             for (int u : {64 + x, 144 + x})
@@ -2167,11 +2169,16 @@ void dragonArt(SeaCreatures::Picture &pic)
     for (int y = 0; y < 32; ++y)
         for (int x = 0; x < 64; ++x)
         {
-            const int u = x < 16 ? 12 - x : x - 35;
-            const int v = 27 - y;
+            const int cheek = x < 16 ? 15 - x : x - 32;
+            const int u = cheek >= 0 && cheek < 16 ? (cheek - 7) * 2 : -1;
+            const int v = (28 - y) * 3 / 4;
             const char pixel = (u >= 0 && u < 9 && v >= 0 && v < 6) ? eye[v][u] : '.';
             const int scale = (x / 3 + y / 2) % 4 * 6;
-            if (pixel == 'g')
+            if (cheek >= 1 && cheek <= 2 && y >= 22 && y <= 26)
+                put(128 + x, 96 + y, 14, 13, 14);
+            else if (y >= 16 && y < 18)
+                put(128 + x, 96 + y, 21, 15, 17);
+            else if (pixel == 'g')
                 put(128 + x, 96 + y, 247, 169, 18);
             else if (pixel == 'y')
                 put(128 + x, 96 + y, 255, 237, 87);
@@ -2214,7 +2221,7 @@ SeaCreatures::Picture tourAtlas()
     pic.width = tourWidth;
     pic.height = 128;
     pic.rgba.resize(tourWidth * 128 * 4);
-    for (int y = 0; y < 128; ++y)
+    for (int y = 0; y < 96; ++y)
         for (int x = 0; x < 64; ++x)
         {
             int row = y % 32;
@@ -2235,22 +2242,6 @@ SeaCreatures::Picture tourAtlas()
                 value = 255 - noise / 2 - ((x / 4 + y / 3) % 3) * 9;
             }
             int r = value, g = value, b = value;
-            if (y >= 96)
-            {
-                // Lip and scale pattern; teeth now project from the jaw.
-                const bool lip = row >= 16 && row < 19;
-                r = lip ? 25 : 40 + noise / 2;
-                g = r + 2;
-                b = r + 7;
-                const int u = x % 16;
-                if (row >= 23 && row < 28 &&
-                    ((x < 16 && u >= 12 && u <= 13) || (x >= 34 && x <= 35)))
-                {
-                    r = 12;
-                    g = 12;
-                    b = 15;
-                }
-            }
             size_t at = static_cast<size_t>((y * tourWidth + x) * 4);
             for (int channel : {r, g, b, 255})
                 pic.rgba[at++] = static_cast<unsigned char>(channel);
@@ -2437,7 +2428,7 @@ void flyDragon(Life &life, float age)
     // Dimensions in the neutral pose, before applying the uniform world scale.
     constexpr int tailSegments = 5, neckSegments = 3;
     constexpr float torso = 8.5f, tailStep = 4.25f, reach = 18.6f;
-    constexpr float shoulder = 1.6f, upperArm = 5, forearm = 6, wingTip = 23;
+    constexpr float shoulder = 1.6f, upperArm = 8.4f, forearm = 8.6f, wingTip = 23;
     static_assert(2 * (shoulder + upperArm + forearm + wingTip) >
                   reach + torso - 3 + tailSegments * tailStep);
     // Negative local X is the forest on the rider's right. Climb through the canopy.
@@ -2484,13 +2475,13 @@ void flyDragon(Life &life, float age)
         {
             life.push();
             const float tuck = (1 - glide) * sinf(stroke - 0.5f);
-            life.translate(1.59f, -1.2f, 1.84f);
-            life.scale(1.19f, 1.02f, 1.24f);
-            life.rotate(-46.f + 9 * tuck, 1, 0, 0);
+            life.translate(1.59f, -1.2f, -0.69f);
+            life.scale(1.27f, 1.09f, 2.05f);
+            life.rotate(-32.f + 9 * tuck, 1, 0, 0);
             life.colour(48, 50, 55);
             life.box(-0.7f, -2.65f, -0.88f, 1, 0.6f, 0.88f);
             life.translate(0, -2.25f, 0);
-            life.rotate(111.f - 12 * tuck, 1, 0, 0);
+            life.rotate(101.f - 12 * tuck, 1, 0, 0);
             life.colour(57, 59, 64);
             life.box(-0.52f, -1.86f, -0.65f, 0.84f, 0.48f, 0.65f);
             life.translate(0.12f, -1.84f, 0);
@@ -2503,41 +2494,51 @@ void flyDragon(Life &life, float age)
                 life.push();
                 life.translate(0.12f + toe * 0.53f, -0.74f + toe * 0.38f, -1.16f);
                 life.rotate(-12.f * toe, 0, 1, 0);
-                life.rotate(16 + toe * 11.f, 1, 0, 0);
-                life.colour(89, 91, 96);
-                life.box(-0.19f, -0.2f, toe == 0 ? -1.65f : -1.26f, 0.19f, 0.2f, 0.23f);
+                life.rotate(51 + toe * 12.f, 1, 0, 0);
+                life.colour(114, 105, 91);
+                life.box(-0.19f, -0.26f, toe == 0 ? -1.65f : -1.26f, 0.19f, 0.26f, 0.23f);
                 life.pop();
             }
             life.pop();
         }
         life.translate(shoulder, 1.02f, -2.15f);
         // Open the outside shoulder into the turn, retaining the wrist sweep.
-        const float outside = side < 0 ? bank : 0;
-        life.rotate(-34 + 20 * outside, 0, 1, 0);
-        life.rotate(18 - 35 * outside, 1, 0, 0);
-        life.rotate(19 + 10 * outside + 26 * sinf(stroke) * (1 - glide) + 32 * glide, 0, 0, 1);
-        // Shoulder, elbow and wrist share hinge lines with the membrane.
+        const float outside = side < 0 ? bank * (1 - glide) : 0;
+        life.rotate(-12 * outside, 1, 0, 0);
+        // The elbow sweeps back, then the wrist folds towards the head.
+        const float beat = (1 - glide) * sinf(stroke);
+        life.rotate((1 - glide) * (-6 + 24 * beat), 0, 0, 1);
         for (int bone = 0; bone < 2; ++bone)
         {
             const float span = bone ? forearm : upperArm;
-            if (bone)
-                life.rotate(-8 + 11 * sinf(stroke - 0.42f) * (1 - glide), 0, 0, 1);
+            life.push();
+            life.rotate(bone ? 60.f : 48.f, 0, 0, 1);
+            life.rotate(bone ? 15.f : -41.f, 0, 1, 0);
             life.colour(36, 38, 43);
             life.box(-0.24f, -0.55f, -0.6f, span + 0.24f, 0.55f, 0.6f);
             life.colour(71, 73, 78);
             life.box(0, -0.12f, 0, span, 0.12f, 7.88f);
-            life.translate(span, 0, 0);
+            auto &web = life.out.back();
+            const auto &root = life.saved.back();
+            for (int a = 0; a < 3; ++a)
+                web.model[8 + a] = root[8 + a] * 0.61f - root[4 + a] * 0.16f;
+            life.pop();
+            // Advance to the transformed endpoint without accumulating the bone rotation.
+            for (int axis = 0; axis < 3; ++axis)
+                life.matrix[12 + axis] += span * web.model[axis];
         }
-        life.rotate(-13 + 13 * outside + 15 * sinf(stroke - 0.85f) * (1 - glide), 0, 0, 1);
+        life.rotate(-32 - 3 * outside, 0, 1, 0);
+        life.rotate(46 - 22 * outside, 1, 0, 0);
+        life.rotate(3 + 20 * outside + 12 * beat, 0, 0, 1);
         // A single moving wing tip replaces forty strips and separate ribs.
         const float curl = (1 - glide) * sinf(stroke - 1.15f);
         life.colour(71, 73, 78);
-        life.box(-0.34f, 0, 0, wingTip, 0, 18.0f + curl);
+        life.box(-0.34f, 0, 0, wingTip, 0, 16.4f + curl);
         // Keep the wrist seam fixed while sweeping the tip behind the arm.
         auto sweep = [&]() {
             auto &wing = life.out.back();
             for (int axis = 0; axis < 3; ++axis)
-                wing.model[axis] += (0.25f + 0.71f * outside) * wing.model[8 + axis];
+                wing.model[axis] += (-0.01f + 0.04f * outside) * wing.model[8 + axis];
         };
         sweep();
         // A whole 80 texels per face, with no half-texel overrun into the
@@ -2545,19 +2546,19 @@ void flyDragon(Life &life, float age)
         dragonTile(life, 63.5f, 0, 1, 80, 3, 63);
         // The leading spar shares the web transform, including when seen edge-on.
         life.colour(36, 38, 45);
-        life.box(0, -0.36f, -0.28f, wingTip * 0.93f, 0.36f, 0.54f);
+        life.box(0, -0.36f, -0.28f, wingTip * 0.97f, 0.36f, 0.54f);
         sweep();
         // A thumb on the wrist keeps its silhouette when viewed edge on.
         life.rotate(-23 + 11 * curl, 0, 1, 0);
-        life.colour(85, 87, 92);
-        life.box(-0.22f, -0.23f, -0.98f, 0.22f, 0.23f, 0.24f);
+        life.colour(108, 99, 85);
+        life.box(-0.4f, -0.44f, -1.18f, 0.4f, 0.44f, 0.24f);
         life.pop();
     }
     life.push();
     // The waist follows the bank before the motion reaches the tail.
     life.translate(0, 0, 1.36f);
     life.rotate(6 * bank + 3 * sinf(stroke - 0.5f), 0, 1, 0);
-    life.rotate(2 + 3 * cosf(stroke - 0.5f), 1, 0, 0);
+    life.rotate(27.5f * glide + 3 * cosf(stroke - 0.5f), 1, 0, 0);
     constexpr float waist = torso - 3 - 1.36f;
     life.colour(42, 44, 49);
     life.box(-1.72f, -1.46f, -0.32f, 1.72f, 1.57f, waist);
@@ -2568,12 +2569,12 @@ void flyDragon(Life &life, float age)
     for (int i = 0; i < tailSegments; ++i)
     {
         float k = static_cast<float>(i);
-        float r = 1.37f - 0.233f * k;
+        float r = 1.42f - 0.217f * k;
         life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) + (7 - 2 * glide) * bank, 0, 1,
                     0);
         // Lift the tip progressively as the chest settles into the glide.
         const float wave = cosf(2.f * age - k * 0.75f);
-        life.rotate((7 - 5 * bank) * wave - bank * (1.4f + 1.25f * k), 1, 0, 0);
+        life.rotate((7 - 5 * bank) * wave - bank * (8.1f + 0.9f * k), 1, 0, 0);
         life.colour(42, 44, 49);
         life.box(-r, -r, -0.38f, r, r, tailStep);
         dragonCube(life, 192, 64);
@@ -2583,7 +2584,7 @@ void flyDragon(Life &life, float age)
             life.push();
             life.translate(0, r - 0.12f, z);
             life.rotate(32, 1, 0, 0);
-            life.box(-0.21f, -0.15f, -0.31f, 0.21f, 0.92f - 0.06f * k, 0.31f);
+            life.box(-0.21f, -0.15f, -0.31f, 0.21f, 0.91f - 0.03f * k, 0.31f);
             life.pop();
         }
         life.translate(0, 0, tailStep);
@@ -2592,34 +2593,31 @@ void flyDragon(Life &life, float age)
     // Distribute the remaining reach across the neck, preserving contact.
     const float arch = TourShow::fade(age, 0.02f, 0.84f);
     life.translate(0, 0, -2);
-    life.rotate(38 * arch, 1, 0, 0);
+    life.rotate(41 * arch, 1, 0, 0);
     constexpr float headScale = 0.91f;
     constexpr float neckStep = (reach - 2 - 6.9f * headScale) / neckSegments;
     for (int i = 0; i < neckSegments; ++i)
     {
         life.translate(0, 0, -neckStep);
-        life.rotate(-3.3f - 10.8f * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
+        life.rotate(-3.3f - 11.4f * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
         life.push();
-        const float taper = 1.02f - 0.078f * static_cast<float>(i);
+        const float taper = 1.2f - 0.09f * static_cast<float>(i);
         life.scale(taper, taper, 1);
         life.colour(49, 51, 56);
         life.box(-1.3f, -1.42f, -0.55f, 1.3f, 1.5f, neckStep + 0.25f);
         dragonCube(life, 192, 64);
-        life.colour(76, 78, 83);
-        life.box(-0.25f, 1.5f, 1.6f, 0.25f, 2.22f, 2.44f);
+        life.colour(42, 43, 47);
+        life.rotate(4, 1, 0, 0);
+        life.box(-0.35f, 1.32f, -0.2f, 0.35f, 3.15f, 3.98f);
         life.pop();
     }
     life.rotate(4 * bank, 0, 1, 0);
     life.rotate(-22 * arch, 1, 0, 0);
-    life.scale(headScale * 1.06f, headScale * 1.14f, headScale * 1.15f);
+    life.scale(headScale * 1.06f, headScale * 1.04f, headScale * 1.15f);
     life.colour(46, 48, 53);
-    life.box(-1.69f, -0.84f, -2.5f, 1.69f, 1.96f, 1);
+    // One uninterrupted plane from the skull to the end of the upper jaw.
+    life.box(-1.36f, -0.76f, -6, 1.36f, 1.29f, 1);
     dragonCube(life, 128);
-    if (life.atlas >= 0)
-        life.colour(255, 255, 255);
-    life.surface = Surface::Muzzle;
-    life.box(-1.36f, -0.76f, -6, 1.36f, 0.97f, -2.18f);
-    life.surface = Surface::Scales;
     dragonTeeth(life, false);
     for (int side : {-1, 1})
     {
@@ -2628,16 +2626,16 @@ void flyDragon(Life &life, float age)
         for (int horn = 0; horn < 2; ++horn)
         {
             life.push();
-            life.translate(horn ? 1.44f : 1.16f, horn ? 0.55f : 1.73f, 0.76f);
-            life.rotate(horn ? -32.f : -14.f, 0, 0, 1);
-            life.rotate(horn ? 83.f : 68.f, 1, 0, 0);
-            life.colour(78, 80, 85);
-            life.box(-0.43f, -0.38f, -0.46f, 0.43f, horn ? 2.15f : 2.65f, 0.46f);
+            life.translate(horn ? 1.24f : 1.16f, horn ? 0.55f : 1.08f, 0.0f);
+            life.rotate(horn ? -26.f : -6.f, 0, 0, 1);
+            life.rotate(horn ? 78.f : 12.f, 1, 0, 0);
+            life.colour(70, 65, 58);
+            life.box(-0.43f, -0.38f, -0.46f, 0.43f, horn ? 3.45f : 3.51f, 0.46f);
             if (!horn)
             {
-                life.translate(0, 2.55f, 0);
-                life.rotate(13, 1, 0, 0);
-                life.box(-0.29f, -0.12f, -0.3f, 0.29f, 1.45f, 0.3f);
+                life.translate(0, 3.35f, 0);
+                life.rotate(-45, 1, 0, 0);
+                life.box(-0.29f, -0.12f, -0.3f, 0.29f, 2.48f, 0.3f);
             }
             life.pop();
         }
@@ -2647,7 +2645,7 @@ void flyDragon(Life &life, float age)
     // Half-angle bisects the open jaw so the throat meets both lips.
     life.translate(0, -0.78f, -0.48f);
     const float gape =
-        15 + 22 * TourShow::fade(age, -0.12f, 0.44f) * (1 - TourShow::fade(age, 0.65f, 1.45f));
+        31 + 6 * TourShow::fade(age, -0.12f, 0.44f) * (1 - TourShow::fade(age, 0.65f, 1.45f));
     life.rotate(-gape / 2, 1, 0, 0);
     if (life.atlas >= 0)
     {
@@ -2660,7 +2658,6 @@ void flyDragon(Life &life, float age)
     // Turn the lip toward the upper jaw and anchor the teeth on its rim.
     life.push();
     life.rotate(180, 0, 0, 1);
-    life.surface = Surface::Muzzle;
     if (life.atlas >= 0)
         life.colour(255, 255, 255);
     else
