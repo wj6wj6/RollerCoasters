@@ -93,4 +93,6 @@ CI 失敗保留 test-results artifact；日誌與 issue 附件避免包含使用
 
 `--tour-at 0 --director` 啟用自動運鏡，不可同時指定 `--camera`。用 `smoke -Only show-auto` 檢查轉場。
 
-`--tour-at` 接 0 到 120 秒，搭配 `--screenshot` 固定演出時間，互動模式則從該時刻開始。與自訂軌道、手動車位、手動時間及 benchmark 互斥。用 `pwsh -File scripts/control-app.ps1 smoke -Only show` 擷取各演出場景。以 `--tour-at 0 --camera chase` 從第三人稱開始，展示模式只接受 train 或 chase，`smoke -Only show-chase` 檢查第三人稱四個場景。
+`--tour-elapsed` 接 0 到 3600 的實際播放秒數，超過一圈固定在終點。用 `smoke -Only pace` 檢查雪山、竹林、珊瑚礁與煙火。兩種定位參數互斥，皆可搭配 `--director`。
+
+`--tour-at` 接 0 到 120 的演出座標，搭配 `--screenshot` 固定演出時間，互動模式則從該時刻開始。與自訂軌道、手動車位、手動時間及 benchmark 互斥。用 `pwsh -File scripts/control-app.ps1 smoke -Only show` 擷取各演出場景。以 `--tour-at 0 --camera chase` 從第三人稱開始，展示模式只接受 train 或 chase，`smoke -Only show-chase` 檢查第三人稱四個場景。
