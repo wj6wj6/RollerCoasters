@@ -164,6 +164,22 @@ static bool restartProgram()
 #endif
 }
 
+// Whether the environment variable `name` is set to exactly `value`.
+// (MSVC deprecates getenv, C4996, for _dupenv_s.)
+static bool environmentSays(const char *name, const char *value)
+{
+#ifdef _WIN32
+    char *text = nullptr;
+    size_t length = 0;
+    const bool same = _dupenv_s(&text, &length, name) == 0 && text && std::strcmp(text, value) == 0;
+    std::free(text);
+    return same;
+#else
+    const char *text = std::getenv(name);
+    return text && std::strcmp(text, value) == 0;
+#endif
+}
+
 // A message for the person when there is no window to show it in: a
 // message box on Windows, the terminal (stderr) elsewhere.
 static void tellPerson(const std::string &text, bool warning)
@@ -472,10 +488,9 @@ int main(int argc, char **argv)
 
     TrainWindow tw;
     tw.automated = automated;
-    const char *validationAsked = std::getenv("ROLLERCOASTERS_VULKAN_VALIDATION");
     tw.vulkanValidation = options.mode == AppControl::Mode::Doctor ||
                           options.mode == AppControl::Mode::Screenshot ||
-                          (validationAsked && std::strcmp(validationAsked, "1") == 0);
+                          environmentSays("ROLLERCOASTERS_VULKAN_VALIDATION", "1");
     if (automated)
         tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
     else
