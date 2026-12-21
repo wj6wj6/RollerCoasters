@@ -242,6 +242,59 @@ int main()
     const int atlas = static_cast<int>(pictures.size()) - 1;
     if (atlas < 0 || pictures.back().rgba.size() != 64 * 128 * 4)
         return 1;
+    // Project each ivory tip onto the opposite lip plane through a complete
+    // open/close cycle. Both lip meshes have local -Y facing the mouth.
+    for (int frame = 0; frame <= 108; ++frame)
+    {
+        OceanWorld::seaLife(0, boxes, &pictures, 41.f + static_cast<float>(frame) / 60);
+        const OceanWorld::Box *upper = nullptr, *lower = nullptr;
+        int hooks = 0, upperCount = 0, lowerCount = 0;
+        for (const auto &box : boxes)
+        {
+            if (box.picture != atlas)
+                continue;
+            if (box.netV[0] == 0.75f)
+            {
+                if (box.lo[1] < -0.5f)
+                    upper = &box;
+                else
+                    lower = &box;
+            }
+            if (box.lo[2] == -0.71f && box.hi[2] == 0.14f)
+                ++hooks;
+        }
+        if (!upper || !lower || hooks != 2)
+            return 1;
+        for (const auto &tip : boxes)
+        {
+            if (tip.picture != atlas || tip.colour[0] != 255 || tip.colour[1] != 244 ||
+                tip.colour[2] != 206)
+                continue;
+            float dot = 0;
+            for (int a = 0; a < 3; ++a)
+                dot += tip.model[4 + a] * upper->model[4 + a];
+            const auto &lip = dot < 0 ? *lower : *upper;
+            if (dot < 0)
+                ++upperCount;
+            else
+                ++lowerCount;
+            for (int c = 0; c < 24; ++c)
+            {
+                float xyz[3], uv[2];
+                OceanWorld::boxCorner(tip, c, xyz, uv);
+                float gap = 0;
+                for (int a = 0; a < 3; ++a)
+                {
+                    const float axis = lip.model[4 + a];
+                    gap += (xyz[a] - lip.model[12 + a] - lip.lo[1] * axis) * axis;
+                }
+                if (!(gap < 0))
+                    return 1;
+            }
+        }
+        if (upperCount != 12 || lowerCount != 10)
+            return 1;
+    }
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, &pictures, t);

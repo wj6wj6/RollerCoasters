@@ -2078,7 +2078,7 @@ void setGlow(float glow)
 }
 
 // Four 64x32 unfolded cube nets. The first three modulate the original
-// colour. The muzzle has its own palette, with teeth along both lower edges.
+// colour. The muzzle has its own palette, with eye tiles above the lips.
 enum class Surface
 {
     Scales,
@@ -2117,23 +2117,23 @@ SeaCreatures::Picture tourAtlas()
             int r = value, g = value, b = value;
             if (y >= 96)
             {
-                // Each cheek occupies a 16-pixel side of the net. Local +Y is up.
-                bool side = x < 16 || (x >= 32 && x < 48);
-                bool tooth = side && row >= 16 && row < 20 && x % 3 == 1;
-                r = tooth ? 246 : 112 + noise;
-                g = tooth ? 222 : 8 + noise / 4;
-                b = tooth ? 183 : 14 + noise / 3;
+                // Lip and scale pattern; teeth now project from the jaw.
+                const bool lip = row >= 16 && row < 19;
+                r = lip ? 62 : 117 + noise;
+                g = lip ? 5 : 8 + noise / 4;
+                b = lip ? 11 : 14 + noise / 3;
             }
-            // Two mirrored eye tiles fit in the unused corner above the cheek.
+            // Two mirrored 8x16 eye tiles in the unused corner above the cheek.
             if (y >= 96 && row < 16 && x < 16)
             {
                 const int u = x < 8 ? x : 15 - x;
-                const bool iris = row >= 8 && row <= 14 && u >= 1 && u <= 6 && row <= 12 + u;
-                const bool pupil = (u == 3 || u == 4) && row >= 9 && row <= 13;
-                const bool glint = u == 2 && row == 12;
-                r = glint ? 255 : pupil ? 19 : iris ? 255 : 47;
-                g = glint ? 248 : pupil ? 8 : iris ? 118 + 7 * row : 5;
-                b = glint ? 192 : pupil ? 10 : iris ? 24 : 12;
+                const int radius = 3 * std::abs(2 * u - 7) + std::abs(2 * row - 15);
+                const bool iris = radius < 23 && row >= 2 && row <= 13 && row < 10 + u;
+                const bool pupil = (u == 3 || u == 4) && row >= 3 && row <= 12;
+                const bool glint = u == 2 && (row == 9 || row == 10);
+                r = glint ? 255 : pupil ? 16 : iris ? 255 : 43;
+                g = glint ? 254 : pupil ? 6 : iris ? 218 - std::abs(row - 6) * 20 : 4;
+                b = glint ? 217 : pupil ? 12 : iris ? 28 : 9;
             }
             for (int channel : {r, g, b, 255})
                 pic.rgba.push_back(static_cast<unsigned char>(channel));
@@ -2265,6 +2265,32 @@ struct Life
 
 // The show uses the same instanced, depth-tested boxes as the sea life.
 // Times are local to the show, never the wall clock or the frame number.
+// In jaw coordinates. Offset the lower row by half a pitch, leaving
+// clearance even at the smallest gape. Longer fangs are near the nose.
+void dragonTeeth(Life &life, bool lower)
+{
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.translate((lower ? 1.02f : 1.13f) * side, lower ? 0.18f : -0.75f,
+                       lower ? -1.76f : -2.42f);
+        if (!lower)
+            life.rotate(180, 0, 0, 1);
+        for (int i = 0; i < (lower ? 5 : 6); ++i)
+        {
+            const bool fang = i == 4 || (!lower && i == 1);
+            const float length = (lower ? 0.22f : 0.29f) + (fang ? (i == 4 ? 0.27f : 0.11f) : 0.f);
+            const float width = fang ? 0.145f : 0.105f;
+            life.colour(216, 180, 131);
+            life.box(-width, -0.06f, -width, width, length * 0.55f, width);
+            life.colour(255, 244, 206);
+            life.box(-width * 0.69f, length * 0.55f, -width * 0.54f, width * 0.69f, length, width);
+            life.translate(0, 0, -0.65f);
+        }
+        life.pop();
+    }
+}
+
 // Local -Z faces the train. The head leads the dive, then banks past the rider.
 void flyDragon(Life &life, float age)
 {
@@ -2332,9 +2358,13 @@ void flyDragon(Life &life, float age)
             for (int i = 0; i < 3; ++i)
             {
                 life.push();
-                life.translate(0.48f * i - 0.3f, -0.42f, -0.63f);
-                life.rotate(12.f * (i - 1), 0, 1, 0);
+                life.translate(0.51f * i - 0.33f, -0.42f, -0.63f);
+                life.rotate(19.f * (1 - i), 0, 1, 0);
                 life.rotate(16 + 14 * tuck, 1, 0, 0);
+                life.colour(113, 36, 31);
+                life.box(-0.21f, -0.32f, -0.68f, 0.21f, 0.32f, 0.2f);
+                life.translate(0, -0.06f, i == 1 ? -0.61f : -0.44f);
+                life.rotate(-22 + 9 * tuck, 1, 0, 0);
                 life.colour(225, 192, 143);
                 life.box(-0.16f, -0.28f, -0.8f, 0.16f, 0.26f, 0.18f);
                 life.colour(255, 224, 173);
@@ -2354,7 +2384,9 @@ void flyDragon(Life &life, float age)
                 life.rotate(-8 + 11 * sinf(stroke - 0.42f) * (1 - glide), 0, 0, 1);
             life.colour(88, 7, 14);
             life.box(-0.24f, -0.55f, -0.6f, span + 0.24f, 0.55f, 0.6f);
-            life.colour(125, 5, 14);
+            life.colour(152, 30, 28);
+            life.box(0, -0.59f, -0.67f, span, 0.59f, -0.42f);
+            life.colour(158, 5, 14);
             life.box(0, -0.12f, 0, span, 0.12f, 8);
             life.translate(span, 0, 0);
         }
@@ -2366,9 +2398,9 @@ void flyDragon(Life &life, float age)
         {
             int panel = i / 10;
             float f = static_cast<float>(i % 10) * 0.1f;
-            float z = edges[panel] * (1 - f) + edges[panel + 1] * f - 3 * f * (1 - f);
+            float z = edges[panel] * (1 - f) + edges[panel + 1] * f - 5.6f * f * (1 - f);
             float x = 0.4f * static_cast<float>(i);
-            life.colour(118 + panel * 7, 5, 14);
+            life.colour(165 + panel * 9, 5, 14);
             life.box(x, -0.11f, 0, x + 0.4f, 0.11f, z);
         }
         for (int i = 1; i <= 4; ++i)
@@ -2378,13 +2410,28 @@ void flyDragon(Life &life, float age)
             life.rotate(-57.29578f * atan2f(z, x), 0, 1, 0);
             float length = sqrtf(x * x + z * z);
             life.colour(74, 6, 13);
-            life.box(0, -0.33f, -0.38f, length, 0.33f, 0.38f);
+            life.box(0, -0.38f, -0.38f, length * 0.54f, 0.38f, 0.38f);
+            life.colour(128, 20, 27);
+            life.box(length * 0.51f, -0.43f, -0.43f, length * 0.57f, 0.43f, 0.43f);
+            life.colour(85, 7, 17);
+            life.box(length * 0.56f, -0.25f, -0.25f, length, 0.25f, 0.25f);
             life.colour(206, 183, 150);
             life.box(length, -0.22f, -0.25f, length + 0.7f, 0.22f, 0.25f);
             life.pop();
         }
-        life.colour(221, 198, 165);
-        life.box(-0.42f, -0.36f, -2, 0.42f, 0.36f, 0);
+        // The wing hand folds around a hooked thumb at the wrist.
+        life.colour(83, 11, 19);
+        life.box(-0.75f, -0.76f, -0.86f, 0.83f, 0.76f, 0.8f);
+        life.rotate(-23 + 11 * curl, 0, 1, 0);
+        life.colour(179, 134, 100);
+        life.box(-0.46f, -0.45f, -1.52f, 0.46f, 0.45f, -0.6f);
+        life.translate(0, 0, -1.4f);
+        life.rotate(48, 0, 1, 0);
+        life.colour(245, 220, 173);
+        life.box(-0.31f, -0.3f, -1.03f, 0.31f, 0.3f, 0.23f);
+        life.translate(0, 0, -0.95f);
+        life.rotate(38, 0, 1, 0);
+        life.box(-0.16f, -0.18f, -0.71f, 0.16f, 0.18f, 0.14f);
         life.pop();
     }
     life.push();
@@ -2436,13 +2483,16 @@ void flyDragon(Life &life, float age)
     life.surface = Surface::Muzzle;
     life.box(-1.31f, -0.76f, -6, 1.31f, 0.68f, -1.9f);
     life.surface = Surface::Scales;
+    dragonTeeth(life, false);
     for (int side : {-1, 1})
     {
         life.push();
         life.scale(static_cast<float>(side), 1, 1);
+        life.colour(46, 5, 12);
+        life.box(1.66f, -0.05f, -2.04f, 1.735f, 0.93f, -0.35f);
         life.colour(255, 165, 25);
-        life.glow = 0.65f;
-        life.box(1.68f, 0.08f, -1.99f, 1.73f, 0.83f, -0.59f);
+        life.glow = 0.46f;
+        life.box(1.69f, -0.01f, -1.99f, 1.76f, 0.93f, -0.42f);
         if (life.atlas >= 0)
         {
             auto &eye = life.out.back();
@@ -2451,15 +2501,21 @@ void flyDragon(Life &life, float age)
             eye.netU[0] = 0.5f / 64;
             eye.netU[3] = 7.5f / 64;
             eye.netV[0] = 96.5f / 128;
-            eye.netV[3] = 7.5f / 128;
-            eye.netV[2] = 7.f / 128;
+            eye.netV[3] = 0;
+            eye.netV[2] = 15.f / 128;
         }
         life.glow = 0;
         life.colour(43, 4, 9);
         life.box(0.64f, -0.12f, -6.04f, 1, 0.33f, -5.85f);
         life.box(0.68f, 0.68f, -5.8f, 1.06f, 0.72f, -5.3f);
         life.colour(87, 6, 12);
-        life.box(1, 0.82f, -2.3f, 1.85f, 1.36f, 0);
+        life.push();
+        life.translate(0, 0.91f, -1.2f);
+        life.rotate(-13, 1, 0, 0);
+        life.box(1, -0.09f, -1.08f, 1.85f, 0.38f, 1.2f);
+        life.pop();
+        life.colour(143, 22, 26);
+        life.box(1.5f, -0.32f, -1.65f, 1.8f, -0.05f, 0.18f);
         life.translate(1.12f, 1.32f, 0);
         life.rotate(-18, 0, 0, 1);
         life.rotate(68, 1, 0, 0);
@@ -2473,11 +2529,11 @@ void flyDragon(Life &life, float age)
         life.pop();
     }
     life.push();
-    life.translate(0, -0.91f, -1);
-    life.rotate(-5 - 40 * TourShow::fade(age, 0.08f, 0.74f) *
-                         (1 - TourShow::fade(age, 1.16f, 1.65f)),
+    life.translate(0, -1.08f, -1);
+    life.rotate(-10 - 35 * TourShow::fade(age, 0.08f, 0.74f) *
+                          (1 - TourShow::fade(age, 1.16f, 1.65f)),
                 1, 0, 0);
-    // Turn the tooth strip toward the upper jaw. Both move with the hinge.
+    // Turn the lip toward the upper jaw and anchor the teeth on its rim.
     life.push();
     life.rotate(180, 0, 0, 1);
     life.surface = Surface::Muzzle;
@@ -2488,6 +2544,7 @@ void flyDragon(Life &life, float age)
     life.box(-1.22f, -0.19f, -4.95f, 1.22f, 0.62f, 0);
     life.surface = Surface::Scales;
     life.pop();
+    dragonTeeth(life, true);
     life.colour(115, 24, 42);
     life.box(-0.96f, 0.18f, -4.72f, 0.96f, 0.25f, -0.1f);
     life.pop();
