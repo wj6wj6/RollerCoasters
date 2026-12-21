@@ -1,6 +1,6 @@
 # RollerCoasters
 
-電腦圖學課程的 Windows 桌面過山車編輯器，使用 C++、GLFW 3.4 與 OpenGL；介面是自己畫的方塊遊戲風選單與快捷欄；軌道的載入儲存、提示與確認都在遊戲內的畫面裡，不跳出系統視窗。
+電腦圖學課程的桌面過山車編輯器，支援 Windows 與 Linux，使用 C++、GLFW 3.4、OpenGL 與 Vulkan；介面是自己畫的方塊遊戲風選單與快捷欄；軌道的載入儲存、提示與確認都在遊戲內的畫面裡，不跳出系統視窗。
 
 ## 建置與啟動
 
@@ -20,8 +20,34 @@ pwsh -File scripts/check.ps1 -Stage build -Config Debug
 ./out/build/windows/Debug/RollerCoasters.exe
 ```
 
-目前支援 Windows x64 的 MSVC 與 clang-cl。隨附的 `.lib` 不支援直接切換 Linux、MinGW 或 ARM。
+Windows 支援 x64 的 MSVC 與 clang-cl（隨附的 `.lib` 不支援 MinGW 或 ARM）；Linux 見下方「在 Linux 上建置」。
 工具版本與官方下載的 SHA256 固定於 `tools.json`；檢查腳本使用原生 CMake／clang-format。
+
+### 在 Linux 上建置
+
+支援 X11 桌面；Wayland 桌面（GNOME、KDE Plasma 等）經 XWayland 執行。需要 CMake 3.25 以上、Ninja、clang、OpenGL／GLU 與 X11 的開發標頭；Vulkan 不是必要的（沒有 Vulkan loader 時 Renderer 自動改回 OpenGL），要用 Vulkan 就裝 loader 與顯示卡的 Vulkan 驅動。
+
+```sh
+# Ubuntu / Debian
+sudo apt install cmake ninja-build clang libglu1-mesa-dev libx11-dev libxrandr-dev \
+    libxinerama-dev libxcursor-dev libxi-dev libvulkan1 mesa-vulkan-drivers xdg-utils
+# Arch
+sudo pacman -S cmake ninja clang glu libx11 libxrandr libxinerama libxcursor libxi \
+    vulkan-icd-loader xdg-utils   # 再加顯示卡的 Vulkan 驅動：nvidia-utils、vulkan-radeon 或 vulkan-intel
+
+cmake --preset linux
+cmake --build --preset linux-release
+./out/build/linux-app/Release/RollerCoasters
+```
+
+和 Windows 一樣，`TrackFiles/`、`data/`（設定與世界存檔）、`assets/` 都在程式旁邊；`cmake --install out/build/linux-app --config Release --prefix ~/RollerCoasters` 可裝成一個可攜資料夾（要裝在自己可寫的地方）。
+`Debug` 改用 `--preset linux-debug`，輸出在 `out/build/linux-app/Debug/`。用 GCC 建置也可以（`CC=gcc CXX=g++ cmake -S . -B out/build/gcc -G Ninja`）；別的編譯器版本若多出新的警告，加 `-DROLLERCOASTERS_WARNINGS_AS_ERRORS=OFF`。
+
+發行版的 Vulkan validation layer 套件（`vulkan-validation-layers`）裝著也沒關係：遊玩與 `--benchmark` 時不開，只有 `--doctor`、`--screenshot` 與檢查程式會用；想在遊玩時開，設 `ROLLERCOASTERS_VULKAN_VALIDATION=1`。
+
+筆電有兩張顯示卡時，Vulkan 會自己選獨立顯卡；OpenGL 要用 NVIDIA 獨顯時以 PRIME 啟動：`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./RollerCoasters`（AMD 是 `DRI_PRIME=1`）。
+
+和 Windows 版的差別：觸控板捲動以整格滾輪送進來，沒有 Windows 上同時旋轉加縮放的雙指手勢（拖曳旋轉與鍵盤照常）；`Controls` 沒有 `Lock Windows Key`（Linux 桌面在任何視窗之前就拿走 Super 鍵）；F11 全螢幕是視窗管理器的全螢幕視窗，不換解析度，切走時不縮小；遊戲啟動時會關掉這個程式的輸入法（等同 Windows 關 IME，注音不會攔 W A S D）。
 
 ### 使用 Clang
 
@@ -61,7 +87,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 | `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation` → `Blend`（同 `World` 的 `Waves`，任何相機都可以按） |
 | `B` | 丟一顆石頭到滑鼠指到的海面（Fly 鎖定滑鼠時是準心）；波浪不是 `Wave Equation` 或 `Blend` 時會切到 `Wave Equation`。Fly 關閉 `Edit` 時按右鍵也一樣，像方塊遊戲右鍵使用手上的東西 |
 | F11 | 全螢幕開關（任何畫面都可以按，包括標題與選單）；再按一次回到原本的視窗位置與大小。全螢幕時 Alt+Tab 或點另一個螢幕，遊戲留在原處不會縮到工作列 |
-| Windows 鍵 | `Controls` 的 `Lock Windows Key` 開著時（預設），遊戲中（視窗在前面、沒有開選單）沒有作用，不會跳出開始功能表把遊戲換到後面；按 Esc 打開選單後照常可用，Alt+Tab 隨時可用 |
+| Windows 鍵 | （僅 Windows）`Controls` 的 `Lock Windows Key` 開著時（預設），遊戲中（視窗在前面、沒有開選單）沒有作用，不會跳出開始功能表把遊戲換到後面；按 Esc 打開選單後照常可用，Alt+Tab 隨時可用 |
 
 上表與下面各相機、編輯的按鍵都是預設值，可以在 Esc →`Controls...`（或標題的 `Options...`→`Controls...`）改，照方塊遊戲的 `Controls`→`Key Binds`：每個指令一列，有主要按鍵與第二個按鍵；點按鍵後按新的鍵（可以加 Ctrl／Shift／Alt，例如 `Ctrl+Z`；只按 Ctrl 等修飾鍵再放開就是那個鍵本身），按 Esc 清成 `None`，點別處取消。同一個相機下兩個指令用到同一個鍵時顯示成紅字（例如 Train 相機的 `Look Ahead Again` 和編輯的 `Tilt Point` 都是 R，但不會同時能用，所以不算衝突）。每列的 `Reset` 回到預設，`Reset All` 全部回到預設。設定存在 exe 旁的 `data/keybinds.txt`，下次開啟沿用；左上角提示、快捷欄格子角落與 `Camera` 畫面的說明會顯示改過的鍵。Esc 本身不能改。Fly 相機的移動鍵按住時不管修飾鍵（按 Ctrl 加速時 W 照樣前進）；Fly 上升／下降原本還有 Page Up／Page Down，現在每個指令最多兩個鍵，預設保留 Space／E 與 Shift／Q。
 

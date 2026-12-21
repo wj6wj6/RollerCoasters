@@ -46,7 +46,9 @@ class CTrack;
 #include "Ui/GuiGl.h"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
+#ifdef _WIN32
 #include "TouchpadGestures.H"
+#endif
 #include "PerfGpu.h"
 #include "PerfStats.h"
 
@@ -99,9 +101,11 @@ class TrainView final : public Viewport
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
     int handleInput(const InputEvent &e);
+#ifdef _WIN32
     // A WM_MOUSEWHEEL or WM_MOUSEHWHEEL, read before GLFW rounds it, so
     // touchpad scrolling and pinching are smooth (TrainView.cpp). True when used.
     bool systemWheel(unsigned message, unsigned long long wParam, long long lParam);
+#endif
 
     // Viewport, for the cameras
     int viewWidth() const override
@@ -335,7 +339,7 @@ class TrainView final : public Viewport
     std::string m_statusText;
 
     GLFWwindow *m_window = nullptr;
-    void *m_hwnd = nullptr; // the window's HWND (touchpad, cursor)
+    void *m_hwnd = nullptr; // the window's HWND (touchpad, cursor); null on Linux
     int m_width = 1, m_height = 1;
     bool m_needsDraw = true;
     bool m_contextValid = false; // the textures and shaders exist in this context
@@ -375,7 +379,9 @@ class TrainView final : public Viewport
     // F3's and --benchmark's "Rails:" line, from the renderer that built
     // the rails (with Vulkan its world's TrackMesh, not m_trackRenderer)
     std::string trackSamplesLine() const;
-    TouchpadGestures touchpad; // Orbit and pinch zoom in one gesture
+#ifdef _WIN32
+    TouchpadGestures touchpad; // Orbit and pinch zoom in one gesture (Windows only)
+#endif
 
     AdvancedLighting lighting; // shadow maps, per-pixel light, headlight
     PostEffects effects;       // sky, water, SSAO, bloom, god rays

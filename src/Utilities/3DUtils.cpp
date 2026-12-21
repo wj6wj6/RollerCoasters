@@ -30,9 +30,7 @@
 
 #include <math.h>
 
-#include <windows.h>
-#include <GL/GL.h>
-#include <GL/GLU.h>
+#include "SystemGL.h"
 
 #include "3DUtils.h"
 #include "../ClassicFrame.h" // (header only: the numbers Vulkan shares)
@@ -117,9 +115,8 @@ void drawFloor(float size, int nSquares)
     float maxX = size / 2, maxY = size / 2;
     float minX = -size / 2, minY = -size / 2;
 
-    int x, y, v[3], i;
+    int x, y, i;
     float xp, yp, xd, yd;
-    v[2] = 0;
     xd = (maxX - minX) / ((float)nSquares);
     yd = (maxY - minY) / ((float)nSquares);
     glBegin(GL_QUADS);
