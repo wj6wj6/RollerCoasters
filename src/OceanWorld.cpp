@@ -2417,6 +2417,181 @@ void fireDragon(Life &life, float age)
     life.pop();
 }
 
+// A timber siding on the cliff side. Cart and rails use the same path,
+// parameterised by the time the front car passes each landmark.
+using MinePoint = std::array<float, 3>;
+MinePoint siding(float s)
+{
+    float p[3], q[3];
+    TourShow::railPoint(s, p);
+    TourShow::railPoint(s + 0.01f, q);
+    const float dx = q[0] - p[0], dz = q[2] - p[2];
+    const float offset = 6.4f + 7 * TourShow::fade(s, 35.75f, 37.15f);
+    const float k = offset / std::hypot(dx, dz);
+    return {p[0] + dz * k, p[1], p[2] - dx * k};
+}
+
+void mineFrame(Life &life, const MinePoint &p, const MinePoint &q, bool pitch)
+{
+    life.push();
+    life.translate(p[0], p[1], p[2]);
+    const float x = q[0] - p[0], z = q[2] - p[2];
+    life.rotate(57.29578f * atan2f(x, z), 0, 1, 0);
+    if (pitch)
+        life.rotate(-57.29578f * atan2f(q[1] - p[1], std::hypot(x, z)), 1, 0, 0);
+}
+
+void mineChase(Life &life, float t)
+{
+    if (t < 29 || t > 39)
+        return;
+    constexpr float end = 37.15f, hit = 36.12f;
+    const float age = t - hit;
+    auto p = siding(33.45f);
+    // A loading platform and a stop at the start of the siding.
+    mineFrame(life, p, siding(33.5f), false);
+    life.colour(107, 67, 39);
+    life.box(-2.5f, -0.8f, -1, 4.4f, -0.35f, 4);
+    life.box(-2.2f, 0, -0.8f, 2.2f, 1.4f, -0.15f);
+    for (float x : {-2.1f, 3.9f})
+    {
+        life.box(x - 0.22f, -1, 0, x + 0.22f, 6.4f, 0.6f);
+        life.box(x - 0.22f, -1, 3, x + 0.22f, 6.4f, 3.6f);
+    }
+    life.colour(80, 54, 41);
+    life.box(-2.6f, 6.2f, -1, 4.5f, 6.9f, 4.3f);
+    life.pop();
+    for (int i = 1; i <= 74; ++i)
+    {
+        const auto q = siding(33.45f + 0.05f * static_cast<float>(i));
+        const float length = std::hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+        mineFrame(life, p, q, true);
+        life.colour(137, 88, 46);
+        life.box(-2.2f, -0.55f, -0.08f, 2.2f, -0.18f, length + 0.08f);
+        life.colour(188, 134, 72);
+        life.box(-2.35f, -0.18f, -0.4f, 2.35f, 0.06f, 0.4f);
+        life.colour(146, 144, 135);
+        for (float x : {-1.3f, 1.3f})
+            life.box(x - 0.14f, 0, -0.08f, x + 0.14f, 0.24f, length + 0.08f);
+        life.pop();
+        if (i % 6 == 1)
+        {
+            mineFrame(life, p, q, false);
+            life.colour(92, 56, 32);
+            for (float x : {-1.6f, 1.6f})
+                life.box(x - 0.38f, -92, -0.38f, x + 0.38f, -0.3f, 0.38f);
+            life.pop();
+        }
+        p = q;
+    }
+    mineFrame(life, p, siding(end + 0.02f), false);
+    life.colour(33, 27, 29);
+    life.box(-3, -1, 1, 3, 6, 2);
+    for (int sign : {-1, 1})
+    {
+        const float x = 3.4f * static_cast<float>(sign);
+        life.colour(123, 75, 41);
+        life.box(x - 0.6f, -2, -1, x + 0.6f, 6, 2);
+        life.colour(91, 87, 85);
+        life.box(x - 1, -12, 2, x + 1, 8, 5);
+    }
+    life.colour(163, 104, 54);
+    life.box(-4.4f, 5.6f, -1.2f, 4.4f, 6.8f, 2);
+    if (age >= 0 && age < 1.6f)
+    {
+        // A short hot centre, then pale expanding smoke and tumbling rock.
+        for (int i = 0; i < 66; ++i)
+        {
+            const float a = static_cast<float>(i) * 2.4f;
+            const bool rock = i >= 42;
+            const float dt = age - 0.025f * static_cast<float>(i % 7);
+            if (dt < 0)
+                continue;
+            const float duration = rock ? 1.2f : 0.65f + 0.08f * static_cast<float>(i % 9);
+            if (dt >= duration)
+                continue;
+            const float u = dt / duration;
+            const float reach = (1 - (1 - u) * (1 - u)) * (4 + static_cast<float>(i % 6));
+            life.push();
+            life.translate(reach * cosf(a),
+                           3 + reach * sinf(a) + (rock ? dt * (10 - 20 * dt) : 5 * dt),
+                           -2 - reach * (0.45f + 0.15f * static_cast<float>(i % 5)));
+            if (rock)
+                life.rotate(a * 78 + dt * 350, 1, 1, 0);
+            const float r = (rock ? 0.54f : 1.28f) * TourShow::fade(u, 0, 0.16f) *
+                            (1 - TourShow::fade(u, 0.38f, 1));
+            const int grey = 172 + i % 5 * 19;
+            bool puff = false;
+            if (rock)
+                life.colour(92, 78, 68);
+            else if (dt < 0.18f || (i % 3 == 0 && dt < 0.46f))
+            {
+                life.glow = 2.3f * (1 - TourShow::fade(dt, 0.13f, 0.46f));
+                life.colour(255, 105 + i % 6 * 23, 49);
+            }
+            else
+            {
+                // Thin stepped puffs break up the silhouette of the blast.
+                life.colour(grey, grey, grey);
+                puff = true;
+                life.glow = 0.18f;
+                life.box(-r, -0.53f * r, -0.12f * r, r, 0.53f * r, 0.12f * r);
+                life.box(-0.57f * r, -r, -0.1f * r, 0.57f * r, r, 0.1f * r);
+            }
+            if (!puff)
+                life.box(-r, -r, -r, r, r, r);
+            life.glow = 0;
+            life.pop();
+        }
+    }
+    life.pop();
+    if (age >= 0)
+        return;
+    // Park under the loading roof until the train reaches the siding.
+    const float launch = std::clamp(t - 33.5f, 0.f, 0.4f);
+    const float s = 33.55f + 1.25f * launch * launch + fmaxf(0, t - 33.9f) +
+                    0.36f * TourShow::fade(t, 33.9f, 34.65f) +
+                    (end - hit - 0.21f) * TourShow::fade(t, 35.1f, hit);
+    mineFrame(life, siding(s), siding(s + 0.01f), true);
+    life.colour(50, 51, 57);
+    life.box(-1.7f, 0.24f, -1.85f, 1.7f, 1.75f, 1.85f);
+    life.colour(165, 169, 171);
+    life.box(-1.8f, 0.52f, -1.95f, 1.8f, 1.53f, 1.95f);
+    life.box(-1.9f, 1.68f, -2, 1.9f, 1.93f, 2);
+    for (float x : {-1.35f, 1.35f})
+        for (float z : {-1.25f, 1.25f})
+        {
+            life.colour(35, 35, 39);
+            life.box(x - 0.28f, 0.24f, z - 0.4f, x + 0.28f, 1.04f, z + 0.4f);
+        }
+    const float fuse = TourShow::fade(t, 34.55f, hit);
+    const float flash = fuse * (0.5f + 0.5f * cosf(24 * age + 3 * age * age));
+    life.glow = flash * 1.5f;
+    life.colour(218, 36 + static_cast<int>(200 * flash), 21 + static_cast<int>(180 * flash));
+    life.box(-1.56f, 1.93f, -1.56f, 1.56f, 5.05f, 1.56f);
+    life.colour(158 + static_cast<int>(85 * flash), 23 + static_cast<int>(180 * flash),
+                15 + static_cast<int>(180 * flash));
+    for (float x : {-1.1f, -0.4f, 0.4f, 1.1f})
+        life.box(x - 0.07f, 1.94f, -1.576f, x + 0.07f, 5.04f, -1.56f);
+    life.colour(252, 239, 211);
+    life.box(-1.58f, 2.86f, -1.58f, 1.58f, 4.12f, 1.58f);
+    life.glow = 0;
+    life.colour(32, 23, 22);
+    for (float x : {-1.f, 1.f})
+    {
+        life.box(x - 0.38f, 3.78f, -1.61f, x + 0.38f, 3.98f, -1.58f);
+        life.box(x - 0.11f, 3, -1.61f, x + 0.11f, 3.81f, -1.58f);
+    }
+    for (float x : {-0.3f, 0.3f})
+        life.box(x - 0.1f, 3, -1.61f, x + 0.1f, 3.98f, -1.58f);
+    for (int i = -1; i <= 1; ++i)
+    {
+        const float x = 0.14f * static_cast<float>(i);
+        life.box(x - 0.1f, 3.34f + 1.3f * x, -1.61f, x + 0.1f, 3.61f + 1.3f * x, -1.58f);
+    }
+    life.pop();
+}
+
 void tourArch(Life &life, float t)
 {
     if (t < 35 || t > 45)
@@ -5137,6 +5312,7 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
                 if (box.picture < 0 && box.glow == 0)
                     mapSurface(box, kLifePictures, Surface::Skin);
         }
+        mineChase(effects, show);
         tourArch(effects, show);
         effects.surface = Surface::Skin;
         tourWhale(effects, show);

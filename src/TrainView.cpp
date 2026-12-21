@@ -1829,7 +1829,11 @@ void TrainView::setProjection()
 //========================================================================
 static float showGlance(float story)
 {
-    return 7.5f * (TourShow::fade(story, 39.3f, 40.3f) - TourShow::fade(story, 40.42f, 41.55f));
+    const float chase =
+        TourShow::fade(story, 33.95f, 34.65f) - TourShow::fade(story, 35.1f, 35.85f);
+    const float blast = TourShow::fade(story, 35.85f, 36.5f) - TourShow::fade(story, 36.5f, 37.35f);
+    return -3.6f * chase - 5.6f * blast +
+           7.5f * (TourShow::fade(story, 39.3f, 40.3f) - TourShow::fade(story, 40.42f, 41.55f));
 }
 
 static float showPitch(float story)
