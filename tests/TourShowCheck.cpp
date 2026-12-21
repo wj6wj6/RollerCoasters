@@ -216,7 +216,7 @@ int main()
         float rail = 0;
         bool foundArch = false;
         bool foundChest = false;
-        int panels = 0, hips = 0, feet = 0;
+        int panels = 0, hips = 0, feet = 0, toes = 0, horns = 0;
         float bottom = 1e6f;
         for (const auto &box : boxes)
         {
@@ -244,10 +244,14 @@ int main()
             }
             if (box.lo[1] == -2.65f && box.hi[2] == 0.88f)
                 ++hips;
-            if (box.lo[1] == -1.16f && box.lo[2] == -1.86f)
+            if (box.lo[1] == -1.16f && box.lo[2] == -1.32f)
                 ++feet;
+            if (box.lo[0] == -0.19f && box.hi[2] == 0.23f)
+                ++toes;
+            if (box.lo[0] == -0.43f && box.hi[2] == 0.46f)
+                ++horns;
             const bool inner = box.lo[1] == -0.12f && box.hi[1] == 0.12f;
-            const bool outer = box.lo[1] == 0 && box.hi[1] == 0 && box.hi[0] == 18;
+            const bool outer = box.lo[1] == 0 && box.hi[1] == 0 && box.hi[0] == 23;
             if (!(inner || outer) || box.colour[1] != 5 || box.colour[2] != 14)
                 continue;
             ++panels;
@@ -259,8 +263,8 @@ int main()
             }
             bottom = std::fmin(bottom, y);
         }
-        if (!foundArch || !foundChest || panels != 6 || hips != 2 || feet != 2 ||
-            !(bottom > rail + 5))
+        if (!foundArch || !foundChest || panels != 6 || hips != 2 || feet != 2 || toes != 6 ||
+            horns != 4 || !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
             return 1;
@@ -298,7 +302,7 @@ int main()
         for (int x = 0; x < 80; ++x)
         {
             const size_t a = static_cast<size_t>((y * art.width + 64 + x) * 4 + 3);
-            if (art.rgba[a] != art.rgba[a + 80 * 4])
+            if (art.rgba[a] != art.rgba[a + 80 * 4] || ((x == 0 || x == 79) && art.rgba[a] != 0))
                 return 1;
         }
     OceanWorld::seaLife(0, boxes, &pictures, 42.25f);
@@ -343,7 +347,7 @@ int main()
                 ++heads;
             if (box.netV[0] == 64.5f / 128 || box.netV[0] == 80.5f / 128)
                 ++strips;
-            if (box.netV[0] == 0.5f / 128 && box.hi[0] == 18)
+            if (box.netV[0] == 0.5f / 128 && box.hi[0] == 23)
                 ++wings;
             if (box.netV[0] == 0.75f && (box.netU[0] == 0 || box.netU[0] == 0.75f))
                 ++jaws;
