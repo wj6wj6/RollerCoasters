@@ -80,6 +80,10 @@ $Scenarios = @(
     @{ Name = 'show-glide'; Args = @('--tour-at', '42.05', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-overhead'; Args = @('--tour-at', '42.1', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-goat'; Args = @('--tour-elapsed', '16.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-bamboo'; Args = @('--tour-elapsed', '51.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-reef'; Args = @('--tour-elapsed', '104.6', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-finale'; Args = @('--tour-elapsed', '147', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-ram'; Args = @('--tour-at', '41.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-detail-jaw'; Args = @('--tour-at', '42.36', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-detail-wing'; Args = @('--tour-at', '42.1', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }

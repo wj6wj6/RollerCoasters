@@ -4651,7 +4651,119 @@ std::vector<float> ridePace()
     }
     return result;
 }
+
+// Integrate kinetic energy over distance, independently of the cue spacing.
+// The return value maps authored scene ticks to real seconds for the whole lap.
+std::vector<double> railTime()
+{
+    using TourShow::fade;
+    std::vector<double> distance(lastTick + 1), speed(lastTick + 1), clock(lastTick + 1);
+    float prev[3];
+    TourShow::railPoint(0, prev);
+    constexpr double gravity = 26, relaxation = 92;
+    double energy = 0;
+    for (int i = 1; i <= lastTick; ++i)
+    {
+        const float cue = static_cast<float>(i) / paceHz;
+        float p[3];
+        TourShow::railPoint(cue, p);
+        const double ds = std::hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+        distance[i] = ds;
+        // On level track, drag and traction relax v^2 towards cruise.
+        const float water = fade(cue, 61, 65) - fade(cue, 98, 105);
+        const double cruise = 52 - 9 * water;
+        energy += (cruise * cruise - energy) * (1 - std::exp(-ds / relaxation)) -
+                  2 * gravity * (p[1] - prev[1]);
+        energy = std::clamp(energy, 26.0 * 26, 78.0 * 78);
+        const auto zone = [cue](float start, float end) {
+            return fade(cue, start - 1.6f, start) - fade(cue, end, end + 1.6f);
+        };
+        // Anticipate wildlife and the dive. These are speed limits, not deadlines.
+        const double limit =
+            (std::min)({78.0 - 41 * zone(4, 5), 78.0 - 51 * zone(13.7f, 15.3f),
+                        78.0 - 47 * zone(31.6f, 32.5f), 78.0 - 43 * zone(45.8f, 47),
+                        78.0 - 43 * zone(50.7f, 51.7f), 78.0 - 42 * zone(57.3f, 58.1f),
+                        78.0 - 43 * zone(64.4f, 66.3f), 78.0 - 48 * zone(78, 84)});
+        energy = (std::min)(energy, limit * limit);
+        speed[i] = std::sqrt(energy);
+        std::copy_n(p, 3, prev);
+    }
+    // Lateral acceleration limit from a horizontal chord on either side.
+    constexpr int span = paceHz / 4;
+    for (int i = span; i <= lastTick - span; ++i)
+    {
+        float a[3], b[3], c[3];
+        TourShow::railPoint(static_cast<float>(i - span) / paceHz, a);
+        TourShow::railPoint(static_cast<float>(i) / paceHz, b);
+        TourShow::railPoint(static_cast<float>(i + span) / paceHz, c);
+        const double x = b[0] - a[0], z = b[2] - a[2], dx = c[0] - b[0], dz = c[2] - b[2];
+        const double angle = std::atan2(std::abs(x * dz - z * dx), x * dx + z * dz);
+        const double length = (std::hypot(x, z) + std::hypot(dx, dz)) / 2;
+        if (angle > 0.01)
+            speed[i] = (std::min)(speed[i], (std::max)(28.0, std::sqrt(38 * length / angle)));
+    }
+    // Bound braking before each cap and acceleration after it. Feeding the
+    // constrained speed forward prevents an immediate jump back to cruise.
+    for (int i = lastTick - 1; i > 0; --i)
+        speed[i] =
+            (std::min)(speed[i], std::sqrt(speed[i + 1] * speed[i + 1] + 2 * 11 * distance[i + 1]));
+    for (int i = 1; i <= lastTick; ++i)
+    {
+        speed[i] =
+            (std::min)(speed[i], std::sqrt(speed[i - 1] * speed[i - 1] + 2 * 12 * distance[i]));
+    }
+    // Round the transitions between braking, coasting and traction.
+    const auto raw = speed;
+    constexpr int radius = paceHz / 2;
+    for (int i = radius; i <= lastTick - radius; ++i)
+    {
+        double sum = 0;
+        for (int k = 1 - radius; k < radius; ++k)
+            sum += raw[i + k] * (radius - std::abs(k));
+        speed[i] = sum / (radius * radius);
+    }
+    for (int i = 1; i <= lastTick; ++i)
+    {
+        const float cue = static_cast<float>(i) / paceHz;
+        // Preserve the fireworks and the final coast to rest at the station.
+        const double coast = fade(cue, 100, 106);
+        const double dt = 2 * distance[i] / (std::max)(0.01, speed[i] + speed[i - 1]);
+        clock[i] = clock[i - 1] + coast / paceHz + (1 - coast) * (std::max)(dt, 0.0001);
+    }
+    return clock;
+}
+const std::vector<double> &timeline()
+{
+    static const auto times = railTime();
+    return times;
+}
 } // namespace
+
+double TourShow::elapsedAt(double cue)
+{
+    const auto &times = timeline();
+    if (!(cue > 0))
+        return 0;
+    if (cue >= duration)
+        return times.back();
+    const double index = cue * paceHz;
+    const auto i = static_cast<size_t>(index);
+    return times[i] + (times[i + 1] - times[i]) * (index - static_cast<double>(i));
+}
+
+double TourShow::advance(double cue, double seconds)
+{
+    const auto &times = timeline();
+    const double target = elapsedAt(cue) + seconds;
+    if (!(target > 0))
+        return 0;
+    if (target >= times.back())
+        return duration;
+    const auto i =
+        static_cast<size_t>(std::lower_bound(times.begin(), times.end(), target) - times.begin());
+    const double fraction = (target - times[i - 1]) / (times[i] - times[i - 1]);
+    return (static_cast<double>(i - 1) + fraction) / paceHz;
+}
 
 void TourShow::railPoint(float t, float xyz[3])
 {

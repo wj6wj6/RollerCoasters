@@ -222,7 +222,8 @@ const char *usage()
            "                      [--graphics classic|low|medium|high|ultra]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
-           "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> "
+           "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
+           "--tour-elapsed <seconds> "
            "[--director]]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
            "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
@@ -291,7 +292,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--particles",    "--clouds",
                                                     "--reflect",      "--fly",
                                                     "--render-scale", "--tour-at",
-                                                    "--headlight"};
+                                                    "--tour-elapsed", "--headlight"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -390,8 +391,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         else if (arg == "--time")
             ok = readNumber(value, 0.0f, 24.0f, options.time);
-        else if (arg == "--tour-at")
-            ok = readNumber(value, 0.0f, 120.0f, options.tourAt);
+        else if (arg == "--tour-at" || arg == "--tour-elapsed")
+        {
+            options.tourElapsed = arg == "--tour-elapsed";
+            ok = options.tourAt < 0 &&
+                 readNumber(value, 0.f, options.tourElapsed ? 3600.f : 120.f, options.tourAt);
+        }
         else if (arg == "--u")
             ok = readNumber(value, 0.0f, 65535.0f, options.trainU);
         else if (arg == "--fly")
@@ -428,7 +433,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
     }
     if (options.director && (options.tourAt < 0 || options.camera != Camera::Keep))
     {
-        error = "--director requires --tour-at without --camera";
+        error = "--director requires --tour-at or --tour-elapsed without --camera";
         return false;
     }
     if (options.tourAt >= 0 &&
@@ -436,13 +441,13 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
          (options.camera != Camera::Keep && options.camera != Camera::Train &&
           options.camera != Camera::Chase)))
     {
-        error = "--tour-at requires train or chase camera and no menu";
+        error = "tour preview requires train or chase camera and no menu";
         return false;
     }
     if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
                                 options.trainU >= 0 || options.time >= 0))
     {
-        error = "--tour-at uses the Grand Tour clock and track";
+        error = "tour preview uses the Grand Tour clock and track";
         return false;
     }
     if (options.mode == Mode::Benchmark && !framesGiven)

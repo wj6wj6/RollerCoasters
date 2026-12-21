@@ -132,7 +132,7 @@ class TrainWindow
     TrackHistory m_history; // undo and redo for the control points
     // What the controls are set to; the view and the menu read and change it.
     SceneSettings settings;
-    double showClock = -1;
+    double showClock = -1; // shared cue coordinate, not elapsed wall time
     enum class RideShot
     {
         Front,

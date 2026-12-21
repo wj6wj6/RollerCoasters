@@ -52,6 +52,35 @@ int main()
         }
         return length;
     };
+    // Travel in real time must agree across frame rates and arbitrary cue seeks.
+    const double lap = TourShow::elapsedAt(TourShow::duration);
+    if (!std::isfinite(lap) || lap <= 0 || TourShow::advance(0, lap + 1) != TourShow::duration ||
+        TourShow::advance(20, -lap) != 0)
+        return 1;
+    for (int rate : {30, 60, 144})
+    {
+        double cue = 0;
+        for (int frame = 1; frame <= static_cast<int>(lap * rate); ++frame)
+        {
+            double next = TourShow::advance(cue, 1.0 / rate);
+            if (!(next > cue) ||
+                std::abs(TourShow::elapsedAt(next) - static_cast<double>(frame) / rate) > 0.00001)
+                return 1;
+            cue = next;
+        }
+    }
+    const auto pace = [&](int cue) {
+        return travel(static_cast<float>(cue)) /
+               (TourShow::elapsedAt(cue + 1) - TourShow::elapsedAt(cue));
+    };
+    if (!(pace(22) > pace(16) && pace(23) > pace(26) && pace(14) < pace(11) &&
+          pace(32) < pace(36) && pace(46) < pace(44) && pace(51) < pace(48) &&
+          pace(58) < pace(60) && pace(65) < pace(63) && pace(81) < pace(75) &&
+          TourShow::elapsedAt(84) - TourShow::elapsedAt(78) > 10))
+        return 1;
+    std::printf("lap %.2f s, reef %.2f s\n", lap,
+                TourShow::elapsedAt(84) - TourShow::elapsedAt(78));
+    // The authored cue map must still place action at the original locations.
     if (travel(20) < 30 || travel(22) <= travel(20) || travel(20) <= travel(16) ||
         travel(63) >= travel(62) || travel(65) >= travel(63) || travel(65) > 50 ||
         travel(81) >= travel(78))
