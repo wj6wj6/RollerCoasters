@@ -1,7 +1,9 @@
 # Linux build of the platform-neutral code and its CTest checks, for the cheap
-# Linux CI job. The real app needs Windows (Win32 window and input),
-# so the Windows workflow and scripts/check.ps1 stay the full gate; this only
-# catches compile errors, warnings and failing checks early.
+# Linux CI job. The program itself builds on Linux from the root
+# CMakeLists.txt (the linux preset, ci.yml's linux-app job); this build adds
+# the checks, with a stand-in windows.h that also catches names the Windows
+# SDK's macros break. The Windows workflow and scripts/check.ps1 stay the
+# full gate for MSVC, clang-cl and /analyze.
 #
 #   tests/linux/check.sh build test   (or by hand:)
 #   cmake -S tests/linux -B out/build/linux -G Ninja
@@ -74,10 +76,11 @@ target_include_directories(Utilities PUBLIC "${ROOT}/src/Utilities")
 target_include_directories(Utilities SYSTEM PUBLIC "${ROOT}/include/glfw-3.4/include")
 target_link_libraries(Utilities PUBLIC project_options opengl stb_image)
 
-# The program without its Win32 front end (main, TrainView, TrainWindow,
-# TouchpadGestures and WindowsKey, which need the real Win32 API; the MinGW
-# pass in win32-syntax.sh covers them), compiled once for every check. As
-# a glob, so code that no check uses is still compiled here.
+# The program without its front end (main, TrainView and TrainWindow, built
+# by the root CMakeLists.txt on Linux; TouchpadGestures and WindowsKey,
+# Windows only, which the MinGW pass in win32-syntax.sh covers), compiled
+# once for every check. As a glob, so code that no check uses is still
+# compiled here.
 file(GLOB_RECURSE core_sources CONFIGURE_DEPENDS "${ROOT}/src/*.cpp")
 string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" root_regex "${ROOT}")
 list(FILTER core_sources EXCLUDE REGEX "^${root_regex}/src/Utilities/")

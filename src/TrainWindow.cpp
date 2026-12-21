@@ -26,6 +26,7 @@
 #include "WindowsKey.h"
 #include "Utilities/Platform.H"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -34,11 +35,16 @@
 #endif
 #include <windows.h>
 #include <imm.h>
+#else
+#include <cstdlib>
+#endif
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
+#endif
 
 namespace
 {
@@ -54,11 +60,6 @@ const double kStepSeconds = 1.0 / TrainWindow::kStepsPerSecond;
 const double kLongestStep = 0.25;
 // The performance screen (F3) is drawn again at least this often.
 const double kPerfRefreshSeconds = 0.25;
-// The property on the window that leads its procedure back to the TrainWindow.
-const wchar_t kWindowProperty[] = L"RollerCoasters.TrainWindow";
-// ... and the one that keeps GLFW's own procedure, which the hook passes on to.
-const wchar_t kPreviousProperty[] = L"RollerCoasters.Previous";
-
 TrainWindow *windowOf(GLFWwindow *w)
 {
     return static_cast<TrainWindow *>(glfwGetWindowUserPointer(w));
@@ -68,6 +69,12 @@ void reportGlfwError(int code, const char *description)
 {
     std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
 }
+
+#ifdef _WIN32
+// The property on the window that leads its procedure back to the TrainWindow.
+const wchar_t kWindowProperty[] = L"RollerCoasters.TrainWindow";
+// ... and the one that keeps GLFW's own procedure, which the hook passes on to.
+const wchar_t kPreviousProperty[] = L"RollerCoasters.Previous";
 
 // Touchpad scrolling and pinching: the view reads the wheel messages itself,
 // before GLFW drops their fractions' modifier flags (TrainView::systemWheel).
@@ -82,6 +89,36 @@ LRESULT CALLBACK wheelProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
     return previous ? CallWindowProcW(previous, hwnd, message, wParam, lParam)
                     : DefWindowProcW(hwnd, message, wParam, lParam);
 }
+#else
+// The monitor holding most of the window (the first one if it is on none).
+GLFWmonitor *monitorUnderWindow(GLFWwindow *window)
+{
+    int x = 0, y = 0, width = 0, height = 0;
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    int count = 0;
+    GLFWmonitor **monitors = glfwGetMonitors(&count);
+    GLFWmonitor *best = count > 0 ? monitors[0] : nullptr;
+    long bestArea = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        const GLFWvidmode *mode = glfwGetVideoMode(monitors[i]);
+        if (!mode)
+            continue;
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(monitors[i], &mx, &my);
+        const int across = std::min(x + width, mx + mode->width) - std::max(x, mx);
+        const int down = std::min(y + height, my + mode->height) - std::max(y, my);
+        const long area = across > 0 && down > 0 ? static_cast<long>(across) * down : 0;
+        if (area > bestArea)
+        {
+            bestArea = area;
+            best = monitors[i];
+        }
+    }
+    return best;
+}
+#endif
 } // namespace
 
 //************************************************************************
@@ -107,17 +144,21 @@ TrainWindow::~TrainWindow()
 {
     if (window)
     {
+#ifdef _WIN32
         WindowsKeyHook::stop();
+#endif
         trainView->make_current();
         delete trainView; // also takes the touchpad's hook off the window
         if (vulkan)
             vulkan->stop(); // before the window its surface is on
+#ifdef _WIN32
         // GLFW's procedure back in place, so it sees the window go
         HWND hwnd = glfwGetWin32Window(window);
         SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
                           reinterpret_cast<LONG_PTR>(GetPropW(hwnd, kPreviousProperty)));
         RemovePropW(hwnd, kWindowProperty);
         RemovePropW(hwnd, kPreviousProperty);
+#endif
         glfwDestroyWindow(window);
         glfwTerminate();
     }
@@ -135,6 +176,13 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     // Vulkan: its loader first, for GLFW to use (before glfwInit)
     if (useVulkan && !VulkanGame::load(error))
         return false;
+#ifndef _WIN32
+    // Nothing in the program takes typed text, and an input method (a
+    // Chinese one through IBus or Fcitx) would catch W A S D for its
+    // composition window: X11 programs ask XMODIFIERS for one, so tell them
+    // there is none, as ImmAssociateContextEx does on Windows (open() below).
+    setenv("XMODIFIERS", "@im=none", 1);
+#endif
     if (!glfwInit())
     {
         error = "the window system could not be started (GLFW)";
@@ -154,6 +202,9 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
         glfwWindowHint(GLFW_ALPHA_BITS, 8);
     }
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    // F11 on Linux makes it a fullscreen window (switchFullscreen), which
+    // GLFW would otherwise minimise whenever another window takes the focus.
+    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
     if (automated)
         glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
     // The start size grows with the display's scaling (150 % makes it half
@@ -196,6 +247,7 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     glfwSetWindowRefreshCallback(window, refreshCallback);
     glfwSetDropCallback(window, dropCallback);
 
+#ifdef _WIN32
     HWND hwnd = glfwGetWin32Window(window);
     // Nothing in the program takes typed text, and a Chinese input method
     // would catch W A S D for its composition window: switch it off here.
@@ -210,6 +262,7 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(wheelProc));
     // The Windows key does nothing while the world is played (WindowsKey.h).
     WindowsKeyHook::setWindow(hwnd);
+#endif
 
     int width = 0, height = 0;
     glfwGetFramebufferSize(window, &width, &height);
@@ -276,7 +329,9 @@ void TrainWindow::run()
             platform::runDueTimeouts();
         }
         switchFullscreen();
+#ifdef _WIN32
         WindowsKeyHook::update(locksWindowsKey());
+#endif
 
         now = glfwGetTime();
         if (settings.run)
@@ -366,6 +421,7 @@ void TrainWindow::switchFullscreen()
     const bool on = asked == 1;
     if (on == m_fullscreen)
         return;
+#ifdef _WIN32
     HWND hwnd = glfwGetWin32Window(window);
     if (on)
     {
@@ -403,6 +459,34 @@ void TrainWindow::switchFullscreen()
         if (m_windowedMaximized)
             glfwMaximizeWindow(window);
     }
+#else
+    if (on)
+    {
+        GLFWmonitor *monitor = monitorUnderWindow(window);
+        const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+        if (!mode)
+            return;
+        m_windowedMaximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
+        if (m_windowedMaximized)
+            glfwRestoreWindow(window);
+        glfwGetWindowPos(window, &m_windowedX, &m_windowedY);
+        glfwGetWindowSize(window, &m_windowedWidth, &m_windowedHeight);
+        // On X11 GLFW asks the window manager for a fullscreen window
+        // (_NET_WM_STATE_FULLSCREEN) at the screen's own mode, so nothing
+        // changes resolution: the desktop's way of a borderless fullscreen,
+        // which also covers its panels. Alt+Tab still leaves it.
+        glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+        m_fullscreen = true;
+    }
+    else
+    {
+        glfwSetWindowMonitor(window, nullptr, m_windowedX, m_windowedY, m_windowedWidth,
+                             m_windowedHeight, GLFW_DONT_CARE);
+        m_fullscreen = false;
+        if (m_windowedMaximized)
+            glfwMaximizeWindow(window);
+    }
+#endif
     if (!vulkan)
         glfwSwapInterval(1); // some drivers forget it with the new mode
     // The framebuffer size callback has resized the view; ask once more

@@ -5,8 +5,9 @@
 # without a Windows runner. It is not an MSVC build: warnings, /analyze and
 # linking stay with scripts/check.ps1 and the Windows workflow. The one
 # warning kept here is a local hiding another (MSVC /analyze C6246), since
-# five files (TrainView.cpp and the rest of the Win32 front end) are checked
-# nowhere else on Linux.
+# the Windows branches of the front end (TouchpadGestures.cpp, WindowsKey.cpp
+# and the _WIN32 parts of main.cpp, TrainView.cpp and TrainWindow.cpp) are
+# checked nowhere else on Linux.
 #
 #   sudo apt-get install g++-mingw-w64-x86-64-posix
 #   tests/linux/win32-syntax.sh

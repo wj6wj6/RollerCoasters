@@ -18,11 +18,13 @@
 #include <iostream>
 #include <math.h>
 
-// we will need OpenGL, and OpenGL needs windows.h
+// we will need OpenGL, and OpenGL on Windows needs windows.h
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <glad/glad.h>
 #include <glm/glm.hpp>
-#include "GL/GLU.h"
+#include "Utilities/SystemGL.h"
 
 #include "TrainView.H"
 #include "TrainWindow.H"
@@ -44,6 +46,7 @@
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 
@@ -158,6 +161,7 @@ static void touchpadMoves(void *data, float dx, float dy, float scale)
     else
         view->arcball.touchpadGesture(dx, dy, scale, pan);
 }
+#endif // _WIN32: on Linux GLFW's scroll events (whole notches) reach the cameras
 
 // The field of view the World, Train, Chase and Fly cameras start with, in
 // degrees; the FOV slider changes all of them (TrainView::setFieldOfView).
@@ -203,9 +207,11 @@ TrainView::TrainView()
 
 TrainView::~TrainView()
 {
+#ifdef _WIN32
     if (mouseCaptured)
         ClipCursor(nullptr);
     touchpad.detach();
+#endif
     platform::removeTimeout(redrawSoon, this);
     if (PerfStats::active() == &perf)
         PerfStats::setActive(nullptr);
@@ -214,7 +220,9 @@ TrainView::~TrainView()
 void TrainView::attach(GLFWwindow *window)
 {
     m_window = window;
+#ifdef _WIN32
     m_hwnd = window ? glfwGetWin32Window(window) : nullptr;
+#endif
     m_contextValid = false;
     damage(1);
 }
@@ -329,6 +337,15 @@ void TrainView::setMouseCaptured(bool captured)
     if (captured == mouseCaptured)
         return;
     mouseCaptured = captured;
+#ifndef _WIN32
+    // X11 (and Wayland through XWayland): GLFW grabs the pointer and keeps
+    // it in the window, the moves still coming as positions; ClipCursor's job.
+    if (m_window)
+        glfwSetInputMode(m_window, GLFW_CURSOR,
+                         captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    if (captured)
+        centerCursor();
+#else
     HWND canvas = static_cast<HWND>(m_hwnd);
     if (captured)
     {
@@ -353,6 +370,7 @@ void TrainView::setMouseCaptured(bool captured)
         if (m_window)
             glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     }
+#endif
     damage(1);
 }
 
@@ -360,10 +378,12 @@ void TrainView::setMouseCaptured(bool captured)
 void TrainView::cameraChanged()
 //========================================================================
 {
+#ifdef _WIN32
     // A first-person view that keeps spinning after a flick is disorienting.
     touchpad.inertia = tw->settings.camera != CameraView::Fly &&
                        tw->settings.camera != CameraView::Train &&
                        tw->settings.camera != CameraView::Chase;
+#endif
     // Each ride starts looking ahead, and the Chase camera from behind.
     headDragging = false;
     headLook.reset();
@@ -1470,8 +1490,10 @@ void TrainView::draw()
     m_needsDraw = false;
     // A new window (or GL context) needs the touchpad's hook again; the
     // window proc is wrapped once the window exists (attach()).
+#ifdef _WIN32
     if (m_hwnd)
         touchpad.attach(m_hwnd, touchpadAccepts, touchpadMoves, this);
+#endif
     // Renderer: Vulkan (step 10f): the same frame without OpenGL
     if (tw && tw->vulkan)
     {

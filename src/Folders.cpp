@@ -11,6 +11,11 @@
 #endif
 #include <windows.h>
 #include <shellapi.h> // ShellExecuteW
+#else
+#include <spawn.h>
+#include <sys/wait.h>
+
+extern char **environ;
 #endif
 
 #include <algorithm>
@@ -191,7 +196,21 @@ bool show(const std::string &folder)
         ShellExecuteW(nullptr, L"open", where.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     return reinterpret_cast<INT_PTR>(result) > 32;
 #else
-    return false; // the program runs on Windows; the Linux checks only build this
+    // the desktop's file manager, through xdg-open (xdg-utils). A shell
+    // starts it in the background and ends at once, so the game never waits
+    // on the file manager and no finished child is left behind (false
+    // without xdg-open).
+    const std::string path = where.string();
+    char shell[] = "/bin/sh";
+    char dashC[] = "-c";
+    char script[] = "command -v xdg-open >/dev/null || exit 1; xdg-open \"$1\" >/dev/null 2>&1 &";
+    char name[] = "sh";
+    char *const args[] = {shell, dashC, script, name, const_cast<char *>(path.c_str()), nullptr};
+    pid_t child = 0;
+    if (posix_spawn(&child, shell, nullptr, nullptr, args, environ) != 0)
+        return false;
+    int status = 0;
+    return waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 #endif
 }
 

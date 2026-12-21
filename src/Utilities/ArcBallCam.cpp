@@ -52,9 +52,8 @@
 #include "ArcBallCam.H"
 
 #include <math.h>
-#include <windows.h>
 
-#include <GL/GL.h>
+#include "SystemGL.h"
 
 #include "Platform.H"
 

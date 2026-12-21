@@ -41,6 +41,7 @@
 - Vulkan：直接執行 `RollerCoasters --renderer vulkan --doctor`（不經 `control-app.ps1`，沒有截圖）。
 - Vulkan 畫的遊戲（步驟 10f）：`screenshot -Name vk-tour -AppArgs '--renderer','vulkan'`，與不帶 `--renderer` 的同名截圖並排比；`--scenery off`、`--light off`、`--camera world|chase|top` 各一張。
 - 快捷欄與 `Run`、`Reset Track` 沒有 CLI，需要手動檢查；自動模式（`--doctor`、`--screenshot`、`--benchmark`，包含 `smoke`）不畫快捷欄與按鍵提示，且維持隱藏視窗於背景繪製、不搶工作視窗焦點（`control-app.ps1 start` 與一般互動啟動仍正常顯示並聚焦）。
+- Linux（`control-app.ps1` 只在 Windows）：`out/build/linux-app/Release/RollerCoasters --doctor`、`--renderer vulkan --doctor` 與 `--screenshot <檔>.png [--renderer vulkan]` 直接執行；沒有螢幕時前面加 `xvfb-run -a`（Mesa 的 llvmpipe／lavapipe，很慢但畫得出來）。CI 的 `linux-app` 每個 PR 都跑這三樣並上傳截圖。
 - 選單畫面的排版：`screenshot -Name menu-track -AppArgs '--menu','track'`（`pause`、`ride`、`camera`、`track`、`lighting`、`world`、`controls`），在場景上打開該畫面再截圖；自動模式不收輸入，按鈕只能看、不能點。
 
 ## 容易騙過檢查的假象
@@ -98,6 +99,13 @@
   - 清單下方 `Lock Windows Key: ON`（預設）：點一下變 `OFF`，回到遊戲按 Windows 鍵會打開開始功能表；再點回 `ON` 又鎖住。`Reset All` 不改變它；關掉程式再開保持上次的設定（`data\keybinds.txt` 的 `lockWindowsKey=` 行）。
   - 關掉程式再開：改過的鍵仍在（exe 旁 `data\keybinds.txt` 每個指令一行）；刪掉這個檔案再開，全部回到預設。
 - 關閉視窗會結束程序。
+- Linux（[ADR 0033](../../../../../docs/adr/0033-linux-build.md)），在實機（X11 或 Wayland 的 XWayland）上：
+  - 標題畫面 → `Play` → 世界載入並出現場景；記錄發行版、桌面、顯示卡與驅動。`--renderer vulkan --doctor` 在雙顯卡筆電上 `<- chosen` 在獨顯；預設的 Vulkan 與 `--renderer opengl` 都能玩。
+  - F11 蓋滿目前的螢幕（含面板），再按一次回到原本的大小與位置；全螢幕時 Alt+Tab 切走，遊戲不縮小。
+  - Fly（快捷欄 5）點一下鎖住滑鼠，滑鼠轉向不會跑出視窗、游標不見；Esc 放開並打開選單。滾輪在 World 縮放、在 Fly 改速度。
+  - 打開中文輸入法（注音）時在 Fly 按 W A S D 仍然移動，不會跳出選字窗。
+  - `Controls` 沒有 `Lock Windows Key`；`Load Track` 的 `Open Folder` 用檔案管理員打開 `TrackFiles/`。
+  - Video Settings 換 Renderer 後 `Restart Now`：程式關掉後自己再開一次。
 
 ## Cinematic Ride
 

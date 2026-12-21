@@ -1635,9 +1635,12 @@ void GameMenu::drawControls(TrainWindow &tw, ui::Gui &gui)
 
     // Not a key, but where a block game's players look for keyboard
     // settings: the Windows key does nothing while playing (WindowsKey.h).
+    // Windows only: on Linux the desktop takes the key before any window.
+#ifdef _WIN32
     if (gui.toggle({cx - 155, gui.height() - 47, 310, kButtonH}, "Lock Windows Key",
                    keys.lockWindowsKey))
         tw.keysChanged();
+#endif
     const int buttonsY = gui.height() - 25;
     if (gui.button({cx - 155, buttonsY, 150, kButtonH}, "Reset All", !keys.allDefault()))
     {
