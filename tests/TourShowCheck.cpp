@@ -90,6 +90,37 @@ int main()
         if ((crystals > 0) != (t >= 95 && t < 96))
             return 1;
     }
+    // The cart overtakes on the left, disappears into the mine, then
+    // reappears in the same place when seeking backwards.
+    float firstCart = 0;
+    for (float t : {34.8f, 36.0f, 36.38f, 38.f, 34.8f, -1.f})
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        int carts = 0, embers = 0;
+        for (const auto &box : boxes)
+        {
+            if (box.glow > 1 && box.colour[0] == 255 && box.colour[2] == 49)
+                ++embers;
+            if (box.lo[0] != -1.56f || box.hi[1] != 5.05f)
+                continue;
+            ++carts;
+            float p[3], q[3];
+            TourShow::railPoint(t, p);
+            TourShow::railPoint(t + 0.01f, q);
+            const float dx = box.model[12] - p[0], dz = box.model[14] - p[2];
+            const float vx = q[0] - p[0], vz = q[2] - p[2];
+            if (dx * vx + dz * vz <= 0 || dx * vz - dz * vx < 4 * std::hypot(vx, vz))
+                return 1;
+            if (t == 34.8f)
+            {
+                if (firstCart != 0 && firstCart != box.model[12])
+                    return 1;
+                firstCart = box.model[12];
+            }
+        }
+        if (carts != (t == 34.8f || t == 36.f ? 1 : 0) || (embers > 0) != (t == 36.38f))
+            return 1;
+    }
     // The impact adds a short shower of sparks, even when seeking backwards.
     for (float t : {42.2f, 41.6f, 40.4f, 41.6f, 46.0f, -1.0f})
     {
