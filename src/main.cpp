@@ -18,6 +18,7 @@
 *************************************************************************/
 
 #include "stdio.h"
+#include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
@@ -471,6 +472,10 @@ int main(int argc, char **argv)
 
     TrainWindow tw;
     tw.automated = automated;
+    const char *validationAsked = std::getenv("ROLLERCOASTERS_VULKAN_VALIDATION");
+    tw.vulkanValidation = options.mode == AppControl::Mode::Doctor ||
+                          options.mode == AppControl::Mode::Screenshot ||
+                          (validationAsked && std::strcmp(validationAsked, "1") == 0);
     if (automated)
         tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
     else

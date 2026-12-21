@@ -21,6 +21,7 @@
   - `TrainView.cpp`：Windows 的精確觸控板（`TouchpadGestures`、`systemWheel()`）只在 Windows；Linux 的滾輪與觸控板捲動經 GLFW 的 scroll 事件，以整格送給相機。Fly 鎖滑鼠在 Linux 用 `GLFW_CURSOR_DISABLED`（X11 抓住游標並留在視窗內，XWayland 也行），代替 `ClipCursor`。
   - `Folders::show()`：Linux 用 `xdg-open` 打開資料夾（經 `/bin/sh` 在背景啟動，遊戲不等檔案管理員）。
   - `Controls` 的 `Lock Windows Key` 只在 Windows 顯示：Linux 的桌面在任何視窗之前就拿走 Super 鍵，程式攔不到。
+- Vulkan 的 validation layer 只在檢查時開：以前裝了 layer（Vulkan SDK，或 Arch 的 `vulkan-validation-layers`、Ubuntu 的 `vulkan-validationlayers`）就連玩的時候也開著，連同步檢查在內每個呼叫都在處理器上驗一次。Arch 測試機上 Vulkan 的 `--benchmark` 處理器每幀 49–73 ms（約 9–14 fps），OpenGL 只要 6–10 ms；雲端 lavapipe 上關掉後處理器從 31 ms 降到 3.9 ms。現在 `VulkanRenderer::start(window, error, validate)`：`--doctor`、`--screenshot`、Vulkan 預覽與 CTest 檢查照舊開（裝了才開），一般遊玩與 `--benchmark` 關；要在遊玩時開，設環境變數 `ROLLERCOASTERS_VULKAN_VALIDATION=1`。Windows 也一樣適用（裝了 Vulkan SDK 的電腦以前同樣變慢）。
 - 檢查：`tests/linux` 照舊建 `RollerCoastersCore` 與全部 CTest 檢查（替身 `windows.h` 繼續抓 Windows SDK 巨集會吃掉的名稱）；根目錄的 Linux 建置只加程式本身的 smoke test（`VersionCheck`）。CI 新增 `linux-app` job：用 `linux` preset 建 Release、跑 `VersionCheck`，在 Xvfb 下以 Mesa 的軟體驅動跑 `--doctor` 與 OpenGL（llvmpipe）、Vulkan（lavapipe）各一張截圖並上傳。`TouchpadGestures.cpp`、`WindowsKey.cpp` 與各檔案的 Windows 分支仍由 MinGW 語法檢查與 Windows build 把關。
 
 ## 取捨

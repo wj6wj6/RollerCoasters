@@ -43,6 +43,8 @@ cmake --build --preset linux-release
 和 Windows 一樣，`TrackFiles/`、`data/`（設定與世界存檔）、`assets/` 都在程式旁邊；`cmake --install out/build/linux-app --config Release --prefix ~/RollerCoasters` 可裝成一個可攜資料夾（要裝在自己可寫的地方）。
 `Debug` 改用 `--preset linux-debug`，輸出在 `out/build/linux-app/Debug/`。用 GCC 建置也可以（`CC=gcc CXX=g++ cmake -S . -B out/build/gcc -G Ninja`）；別的編譯器版本若多出新的警告，加 `-DROLLERCOASTERS_WARNINGS_AS_ERRORS=OFF`。
 
+發行版的 Vulkan validation layer 套件（`vulkan-validation-layers`）裝著也沒關係：遊玩與 `--benchmark` 時不開，只有 `--doctor`、`--screenshot` 與檢查程式會用；想在遊玩時開，設 `ROLLERCOASTERS_VULKAN_VALIDATION=1`。
+
 筆電有兩張顯示卡時，Vulkan 會自己選獨立顯卡；OpenGL 要用 NVIDIA 獨顯時以 PRIME 啟動：`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./RollerCoasters`（AMD 是 `DRI_PRIME=1`）。
 
 和 Windows 版的差別：觸控板捲動以整格滾輪送進來，沒有 Windows 上同時旋轉加縮放的雙指手勢（拖曳旋轉與鍵盤照常）；`Controls` 沒有 `Lock Windows Key`（Linux 桌面在任何視窗之前就拿走 Super 鍵）；F11 全螢幕是視窗管理器的全螢幕視窗，不換解析度，切走時不縮小；遊戲啟動時會關掉這個程式的輸入法（等同 Windows 關 IME，注音不會攔 W A S D）。

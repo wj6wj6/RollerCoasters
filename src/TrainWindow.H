@@ -173,6 +173,10 @@ class TrainWindow
     GLFWwindow *window = nullptr;
     // --doctor and --screenshot: the frames show the scene without the hotbar and hints
     bool automated = false;
+    // Vulkan's validation layer, when installed: on for --doctor and
+    // --screenshot (and with ROLLERCOASTERS_VULKAN_VALIDATION=1), off while
+    // playing and in --benchmark, where it would cost more than the frame.
+    bool vulkanValidation = false;
 
   private:
     static void pumpEvents(double seconds);

@@ -106,7 +106,12 @@ class VulkanRenderer
     // Sets Vulkan up for a window made with GLFW_CLIENT_API = GLFW_NO_API
     // (no OpenGL context). volkInitialize() must have succeeded first.
     // False, with a message, if anything is missing; stop() is then done.
-    bool start(GLFWwindow *window, std::string &error);
+    // `validate`: the validation layer (with synchronisation checks) when it
+    // is installed. The checks and --doctor want it; playing does not: it
+    // checks every call on the processor, which made a frame on the Arch
+    // test laptop (vulkan-validation-layers installed) about four times
+    // slower than OpenGL's.
+    bool start(GLFWwindow *window, std::string &error, bool validate = true);
 
     // Fills the window with rgba (0..1, as glClearColor) and shows it.
     // Returns false, with a message, only when Vulkan fails for good (the
@@ -398,6 +403,7 @@ class VulkanRenderer
 
     GLFWwindow *m_window = nullptr;
     Info m_info;
+    bool m_validate = true; // start()'s `validate`
     bool m_resized = false;
     bool m_vsync = true;
 

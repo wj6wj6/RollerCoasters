@@ -221,7 +221,7 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     if (useVulkan)
     {
         vulkan = std::make_unique<VulkanGame>();
-        if (!vulkan->start(window, error))
+        if (!vulkan->start(window, error, vulkanValidation))
         {
             vulkan.reset();
             glfwDestroyWindow(window);
