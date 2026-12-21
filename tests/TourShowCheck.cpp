@@ -1,5 +1,6 @@
 #include "Track.H"
 #include "TourShow.h"
+#include "WorldShape.h"
 #include "OceanWorld.h"
 #include <cmath>
 #include <cstdio>
@@ -101,8 +102,11 @@ int main()
         {
             if (box.glow > 1 && box.colour[0] == 255 && box.colour[2] == 49)
                 ++embers;
-            if (box.lo[0] != -1.56f || box.hi[1] != 5.05f)
+            if (box.lo[0] != -WorldShape::kLandBlock * 0.5f || box.lo[1] != 1.93f)
                 continue;
+            for (int axis = 0; axis < 3; ++axis)
+                if (std::fabs(box.hi[axis] - box.lo[axis] - WorldShape::kLandBlock) > 0.001f)
+                    return 1;
             ++carts;
             float p[3], q[3];
             TourShow::railPoint(t, p);

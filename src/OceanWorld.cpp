@@ -2085,6 +2085,60 @@ enum class Surface
     Crystal
 };
 
+// Use the creature cube net for one solid block. The game world is Y-up,
+// so +Y (the third tile on row zero) is the lid. Side labels face out.
+SeaCreatures::Picture tntPicture(const TexturePack::Pack *pack)
+{
+    PixelArt::Image side = PixelArt::blank(16), top = PixelArt::blank(16),
+                    bottom = PixelArt::blank(16);
+    constexpr const char *label[] = {"1110100010111", "0100110010010", "0100101010010",
+                                     "0100100110010", "0100100010010"};
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+        {
+            int red = x % 4 == 0 ? 145 : 212 + (y * 11 + x * 7) % 34;
+            PixelArt::set(side, x, y, red, 38, 24);
+            if (y >= 4 && y <= 10)
+            {
+                const int ink =
+                    y >= 5 && y <= 9 && x >= 1 && x <= 13 && label[y - 5][x - 1] == '1' ? 26 : 235;
+                PixelArt::set(side, x, y, ink, ink, ink);
+            }
+            PixelArt::set(bottom, x, y, y % 4 == 0 ? 142 : red, 32, 21);
+        }
+    top = bottom;
+    for (int y = 6; y < 10; ++y)
+        for (int x = 6; x < 10; ++x)
+            PixelArt::set(top, x, y, 48, 42, 39);
+    if (pack)
+    {
+        pack->standIn("tnt_side", TexturePack::Pack::Use::SOLID, side);
+        pack->standIn("tnt_top", TexturePack::Pack::Use::SOLID, top);
+        pack->standIn("tnt_bottom", TexturePack::Pack::Use::SOLID, bottom);
+    }
+    const int n = (std::min)(256, (std::max)({PixelArt::sizeOf(side), PixelArt::sizeOf(top),
+                                              PixelArt::sizeOf(bottom)}));
+    SeaCreatures::Picture net;
+    net.width = 4 * n;
+    net.height = 2 * n;
+    net.rgba.resize(static_cast<size_t>(net.width * net.height * 4));
+    const auto tile = [&](const PixelArt::Image &image, int col, int row) {
+        const int size = PixelArt::sizeOf(image);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+            {
+                const int u = (n - 1 - x) * size / n, v = (row == 1 ? n - 1 - y : y) * size / n;
+                const int dst = ((row * n + y) * net.width + col * n + x) * 4;
+                std::memcpy(&net.rgba[dst], &image[(v * size + u) * 4], 4);
+            }
+    };
+    tile(bottom, 1, 0);
+    tile(top, 2, 0);
+    for (int col = 0; col < 4; ++col)
+        tile(side, col, 1);
+    return net;
+}
+
 SeaCreatures::Picture tourAtlas()
 {
     SeaCreatures::Picture pic;
@@ -2438,7 +2492,7 @@ void pathFrame(Life &life, const ScenePoint &p, const ScenePoint &q, bool pitch)
         life.rotate(-57.29578f * atan2f(q[1] - p[1], std::hypot(x, z)), 1, 0, 0);
 }
 
-void mineChase(Life &life, float t)
+void mineChase(Life &life, float t, int tnt)
 {
     if (t < 29 || t > 39)
         return;
@@ -2564,28 +2618,25 @@ void mineChase(Life &life, float t)
     const float fuse = TourShow::fade(t, 34.55f, hit);
     const float flash = fuse * (0.5f + 0.5f * cosf(24 * age + 3 * age * age));
     life.glow = flash * 1.5f;
-    life.colour(218, 36 + static_cast<int>(200 * flash), 21 + static_cast<int>(180 * flash));
-    life.box(-1.56f, 1.93f, -1.56f, 1.56f, 5.05f, 1.56f);
-    life.colour(158 + static_cast<int>(85 * flash), 23 + static_cast<int>(180 * flash),
-                15 + static_cast<int>(180 * flash));
-    for (float x : {-1.1f, -0.4f, 0.4f, 1.1f})
-        life.box(x - 0.07f, 1.94f, -1.576f, x + 0.07f, 5.04f, -1.56f);
-    life.colour(252, 239, 211);
-    life.box(-1.58f, 2.86f, -1.58f, 1.58f, 4.12f, 1.58f);
+    constexpr float half = WorldShape::kLandBlock * 0.5f;
+    constexpr float deck = 1.93f;
+    if (tnt >= 0)
+        life.colour(255, 255, 255);
+    else
+        life.colour(218, 36, 21);
+    life.box(-half, deck, -half, half, deck + WorldShape::kLandBlock, half);
+    if (tnt >= 0)
+    {
+        auto &cube = life.out.back();
+        cube.picture = tnt;
+        cube.netV[0] = 0;
+        for (int axis = 1; axis <= 3; ++axis)
+        {
+            cube.netU[axis] = 0.25f;
+            cube.netV[axis] = 0.5f;
+        }
+    }
     life.glow = 0;
-    life.colour(32, 23, 22);
-    for (float x : {-1.f, 1.f})
-    {
-        life.box(x - 0.38f, 3.78f, -1.61f, x + 0.38f, 3.98f, -1.58f);
-        life.box(x - 0.11f, 3, -1.61f, x + 0.11f, 3.81f, -1.58f);
-    }
-    for (float x : {-0.3f, 0.3f})
-        life.box(x - 0.1f, 3, -1.61f, x + 0.1f, 3.98f, -1.58f);
-    for (int i = -1; i <= 1; ++i)
-    {
-        const float x = 0.14f * static_cast<float>(i);
-        life.box(x - 0.1f, 3.34f + 1.3f * x, -1.61f, x + 0.1f, 3.61f + 1.3f * x, -1.58f);
-    }
     life.pop();
 }
 
@@ -3239,7 +3290,8 @@ const int SQUID_PICTURE = TROPICAL_PICTURES + kTropicalCount;
 const int GLOW_SQUID_PICTURE = SQUID_PICTURE + 1;
 const int DOLPHIN_PICTURE = SQUID_PICTURE + 2;
 const int kLifePictures = DOLPHIN_PICTURE + 1;
-const int kGlassPicture = kLifePictures;
+const int kTntPicture = kLifePictures;
+const int kGlassPicture = kTntPicture + 1;
 const int kTourAtlas = kGlassPicture + 1;
 int tropicalKind(int variety)
 {
@@ -5484,7 +5536,7 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
                 if (box.picture < 0 && box.glow == 0)
                     mapSurface(box, kTourAtlas, Surface::Skin);
         }
-        mineChase(effects, show);
+        mineChase(effects, show, effects.atlas >= 0 ? kTntPicture : -1);
         tourArch(effects, show);
         effects.surface = Surface::Skin;
         tourWhale(effects, show);
@@ -5552,6 +5604,7 @@ const std::vector<SeaCreatures::Picture> &OceanWorld::lifePictures()
     if (m_lifeStale)
     {
         m_lifePictures = lifePictures(m_pack.get());
+        m_lifePictures.push_back(tntPicture(m_pack.get()));
         m_lifePictures.push_back(galleryGlass());
         m_lifePictures.push_back(tourAtlas());
         m_lifeStale = false;

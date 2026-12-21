@@ -23,6 +23,7 @@
 namespace WorldShape
 {
 
+constexpr float kLandBlock = 2.5f; // edge length of one land block
 const float kScale = 2.5f; // horizontal distances, from the first layout
 const float kLift = 1.5f;  // heights above the sea
 
