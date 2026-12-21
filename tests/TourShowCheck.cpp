@@ -121,7 +121,7 @@ int main()
         if (carts != (t == 34.8f || t == 36.f ? 1 : 0) || (embers > 0) != (t == 36.38f))
             return 1;
     }
-    // The impact adds a short shower of sparks, even when seeking backwards.
+    // Seeking across the impact must not restore the old glowing spray.
     for (float t : {42.2f, 41.6f, 40.4f, 41.6f, 46.0f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
@@ -129,7 +129,7 @@ int main()
         for (const auto &box : boxes)
             if (box.glow > 1.7f && box.colour[2] == 26)
                 ++sparks;
-        if (sparks != (t == 41.6f ? 64 : 0) || (boxes.size() > baseline) != (t >= 35 && t <= 45))
+        if (sparks != 0 || (boxes.size() > baseline) != (t >= 35 && t <= 45))
             return 1;
     }
     // The chest crests above the canopy before descending to the lintel.
@@ -157,6 +157,26 @@ int main()
         if (flame)
             return 1;
     }
+    // Check actual world displacement every frame, including contact and turn exit.
+    float previousX = 0, previousZ = 0;
+    for (int frame = 0; frame <= 96; ++frame)
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, 41.06f + static_cast<float>(frame) / 60);
+        bool found = false;
+        for (const auto &box : boxes)
+        {
+            if (box.lo[0] != -2.4f || box.lo[1] != -2 || box.hi[2] != 5)
+                continue;
+            float step = std::hypot(box.model[12] - previousX, box.model[14] - previousZ);
+            if (frame > 0 && !(step > 0.30f && step < 0.32f))
+                return 1;
+            previousX = box.model[12];
+            previousZ = box.model[14];
+            found = true;
+        }
+        if (!found)
+            return 1;
+    }
     // Check the low edge of both wing membranes at 60 Hz through the flyby.
     // The arch pillars share the track-height origin at the crossing.
     float startX = 0, startZ = 0;
@@ -167,12 +187,12 @@ int main()
         float rail = 0;
         bool foundArch = false;
         bool foundChest = false;
-        int panels = 0;
+        int panels = 0, hips = 0, toes = 0;
         float bottom = 1e6f;
         for (const auto &box : boxes)
         {
             // Over the half-second above the train, the torso should travel
-            // seven to eight units horizontally, including the banking drift.
+            // about 9.25 units horizontally on the constant speed arc.
             if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
             {
                 foundChest = true;
@@ -184,7 +204,7 @@ int main()
                 if (frame == 30)
                 {
                     float distance = std::hypot(box.model[12] - startX, box.model[14] - startZ);
-                    if (!(distance > 7 && distance < 8))
+                    if (!(distance > 9 && distance < 9.4f))
                         return 1;
                 }
             }
@@ -193,6 +213,10 @@ int main()
                 foundArch = true;
                 rail = box.model[13];
             }
+            if (box.lo[1] == -2.65f && box.hi[2] == 0.88f)
+                ++hips;
+            if (box.lo[1] == -0.5f && box.lo[2] == -0.96f)
+                ++toes;
             const bool inner = box.lo[1] == -0.12f && box.hi[1] == 0.12f;
             const bool outer = box.lo[1] == -0.11f && box.hi[1] == 0.11f;
             if (!(inner || outer) || box.colour[1] != 5 || box.colour[2] != 14)
@@ -206,7 +230,8 @@ int main()
             }
             bottom = std::fmin(bottom, y);
         }
-        if (!foundArch || !foundChest || panels != 82 || !(bottom > rail + 5))
+        if (!foundArch || !foundChest || panels != 84 || hips != 2 || toes != 6 ||
+            !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
             return 1;
@@ -220,7 +245,7 @@ int main()
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, &pictures, t);
-        int mapped = 0, jaws = 0;
+        int mapped = 0, jaws = 0, eyes = 0;
         bool whale = false, geode = false;
         for (const auto &box : boxes)
         {
@@ -231,6 +256,8 @@ int main()
                 whale = true;
             if (box.netV[0] == 0.25f && box.glow > 0 && box.glow < 1)
                 geode = true;
+            if (box.netV[0] == 96.5f / 128 && box.glow > 0)
+                ++eyes;
             if (box.netV[0] == 0.75f)
                 ++jaws;
             for (int c = 0; c < 24; ++c)
@@ -244,7 +271,7 @@ int main()
         }
         if (whale != (t == 81.2f) || geode != (t == 95.7f))
             return 1;
-        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 1 : 0))
+        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 2 : 0) || eyes != jaws)
             return 1;
     }
     auto packed = pictures;

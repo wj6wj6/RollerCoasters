@@ -2124,6 +2124,17 @@ SeaCreatures::Picture tourAtlas()
                 g = tooth ? 222 : 8 + noise / 4;
                 b = tooth ? 183 : 14 + noise / 3;
             }
+            // Two mirrored eye tiles fit in the unused corner above the cheek.
+            if (y >= 96 && row < 16 && x < 16)
+            {
+                const int u = x < 8 ? x : 15 - x;
+                const bool iris = row >= 8 && row <= 14 && u >= 1 && u <= 6 && row <= 12 + u;
+                const bool pupil = (u == 3 || u == 4) && row >= 9 && row <= 13;
+                const bool glint = u == 2 && row == 12;
+                r = glint ? 255 : pupil ? 19 : iris ? 255 : 47;
+                g = glint ? 248 : pupil ? 8 : iris ? 118 + 7 * row : 5;
+                b = glint ? 192 : pupil ? 10 : iris ? 24 : 12;
+            }
             for (int channel : {r, g, b, 255})
                 pic.rgba.push_back(static_cast<unsigned char>(channel));
         }
@@ -2255,11 +2266,19 @@ struct Life
 // The show uses the same instanced, depth-tested boxes as the sea life.
 // Times are local to the show, never the wall clock or the frame number.
 // Local -Z faces the train. The head leads the dive, then banks past the rider.
-void fireDragon(Life &life, float age)
+void flyDragon(Life &life, float age)
 {
     // Negative local X is the forest on the rider's right. Climb through the canopy.
     const float approach = 1 - TourShow::fade(age, -1.46f, -0.05f);
-    const float bank = TourShow::fade(age, 0.12f, 1.06f);
+    // Integrate a constant-speed turn, then leave on its tangent.
+    // The torso and snout keep moving together through the breach.
+    constexpr float speed = 18.5f, turnRate = 0.69f;
+    const float turnTime = std::clamp(age, 0.f, 1.25f);
+    const float angle = turnRate * turnTime;
+    const float straight = speed * (age - turnTime);
+    const float dx = speed / turnRate * (cosf(angle) - 1) - straight * sinf(angle);
+    const float dz = -speed / turnRate * sinf(angle) - straight * cosf(angle);
+    const float bank = TourShow::fade(age, 0.f, 1.05f);
     life.push();
     // The snout meets the lintel at age zero. The chest sinks under the raised
     // wings, then gains height a little after the shoulders drive down.
@@ -2269,11 +2288,11 @@ void fireDragon(Life &life, float age)
     // Round the vertical reversal at the arch instead of snapping from descent to climb.
     const float rise = 3 * (sqrtf(age * age + 0.04f) - 0.2f);
     life.translate(
-        -54 * approach + 2 * bank,
+        -54 * approach + dx,
         10 + lift + rise - 17 * (1 - TourShow::fade(age, -1.16f, -0.6f)) +
             8 * (TourShow::fade(age, -1.08f, -0.69f) - TourShow::fade(age, -0.69f, -0.08f)),
-        18 - age * 14.5f + 22 * approach);
-    life.rotate(-69 * approach + 78 * bank, 0, 1, 0);
+        19.6f + dz + 22 * approach);
+    life.rotate(-69 * approach + 57.29578f * angle, 0, 1, 0);
     life.rotate(21 * approach + 21 * bank * (1 - glide), 0, 0, 1);
     life.scale(1.28f, 1.28f, 1.28f);
     life.colour(101, 9, 15);
@@ -2284,40 +2303,65 @@ void fireDragon(Life &life, float age)
         life.colour(204, 174, 143);
         life.box(-0.35f, 2.4f, z, 0.35f, 3.5f, z + 0.72f);
     }
-    life.colour(82, 12, 16);
-    life.box(-1.7f, -2.3f, -3, 1.7f, -1.9f, 5);
+    for (int i = 0; i < 4; ++i)
+    {
+        const float z = -3 + 2.f * i;
+        life.colour(152, 87, 57);
+        life.box(-1.7f, -2.3f, z, 1.7f, -1.92f, z + 1.86f);
+    }
     for (int side : {-1, 1})
     {
         life.push();
         life.scale(static_cast<float>(side), 1, 1);
-        // Folded hind legs and reaching foreclaws.
-        for (int leg : {0, 1})
+        // The wings are the forelimbs. Only the hips carry legs.
         {
             life.push();
-            life.translate(2, 0, leg ? 4.0f : -2.0f);
-            life.rotate(leg ? -82.0f : -59.0f, 1, 0, 0);
+            const float tuck = (1 - glide) * sinf(stroke - 0.5f);
+            life.translate(1.86f, -0.85f, 3.3f);
+            life.rotate(-73.f + 9 * tuck, 1, 0, 0);
             life.colour(89, 12, 19);
-            life.box(-0.6f, -3, -1, 1, 0.6f, 1);
-            life.box(-0.4f, -4, -1.6f, 0.9f, -2.8f, 0.4f);
-            life.colour(255, 224, 156);
+            life.box(-0.7f, -2.65f, -0.88f, 1, 0.6f, 0.88f);
+            life.translate(0, -2.25f, 0);
+            life.rotate(58.f - 12 * tuck, 1, 0, 0);
+            life.colour(117, 22, 24);
+            life.box(-0.52f, -1.86f, -0.65f, 0.84f, 0.48f, 0.65f);
+            life.translate(0, -1.65f, 0);
+            life.rotate(-22.f + 8 * tuck, 1, 0, 0);
+            life.colour(69, 19, 23);
+            life.box(-0.55f, -0.72f, -0.87f, 0.9f, 0.3f, 0.45f);
             for (int i = 0; i < 3; ++i)
             {
-                float x = 0.48f * static_cast<float>(i);
-                life.box(x - 0.4f, -4.5f, -2.1f, x - 0.12f, -3.6f, -1.4f);
+                life.push();
+                life.translate(0.48f * i - 0.3f, -0.42f, -0.63f);
+                life.rotate(12.f * (i - 1), 0, 1, 0);
+                life.rotate(16 + 14 * tuck, 1, 0, 0);
+                life.colour(225, 192, 143);
+                life.box(-0.16f, -0.28f, -0.8f, 0.16f, 0.26f, 0.18f);
+                life.colour(255, 224, 173);
+                life.box(-0.12f, -0.5f, -0.96f, 0.12f, 0, -0.65f);
+                life.pop();
             }
             life.pop();
         }
-        life.translate(1.8f, 1, -2);
-        life.rotate(28, 1, 0, 0);
-        life.rotate(16 + 38 * sinf(stroke) * (1 - glide) + 18 * glide, 0, 0, 1);
-        life.colour(88, 7, 14);
-        life.box(0, -0.55f, -0.6f, 9, 0.55f, 0.6f);
-        life.colour(125, 5, 14);
-        life.box(0, -0.12f, 0, 9, 0.12f, 8);
-        life.translate(9, 0, 0);
-        life.rotate(-21 + 19 * sinf(stroke - 0.85f) * (1 - glide), 0, 0, 1);
-        // Fill the membrane between successive fingertips in the wrist plane.
-        constexpr float edges[] = {8, 13, 11, 7, 0};
+        life.translate(1.72f, 1.22f, -2.35f);
+        life.rotate(12, 1, 0, 0);
+        life.rotate(16 + 38 * sinf(stroke) * (1 - glide) + 30 * glide, 0, 0, 1);
+        // Shoulder, elbow and wrist share hinge lines with the membrane.
+        for (int bone = 0; bone < 2; ++bone)
+        {
+            const float span = bone ? 5.f : 4.f;
+            if (bone)
+                life.rotate(-8 + 11 * sinf(stroke - 0.42f) * (1 - glide), 0, 0, 1);
+            life.colour(88, 7, 14);
+            life.box(-0.24f, -0.55f, -0.6f, span + 0.24f, 0.55f, 0.6f);
+            life.colour(125, 5, 14);
+            life.box(0, -0.12f, 0, span, 0.12f, 8);
+            life.translate(span, 0, 0);
+        }
+        life.rotate(-13 + 15 * sinf(stroke - 0.85f) * (1 - glide), 0, 0, 1);
+        // The skin and four fingers use the same moving tips.
+        const float curl = (1 - glide) * sinf(stroke - 1.15f);
+        const float edges[] = {8, 13 + 1.5f * curl, 11 + curl, 7 + 0.6f * curl, 0};
         for (int i = 0; i < 40; ++i)
         {
             int panel = i / 10;
@@ -2345,11 +2389,12 @@ void fireDragon(Life &life, float age)
     }
     life.push();
     life.translate(0, 0, 5);
-    for (int i = 0; i < 11; ++i)
+    for (int i = 0; i < 10; ++i)
     {
         float k = static_cast<float>(i);
-        float r = 1.6f - 0.12f * k;
-        life.rotate(11 * sinf(2.65f * age - k * 0.43f), 0, 1, 0);
+        float r = 1.7f - 0.14f * k;
+        life.rotate(5 * sinf(2.1f * age - k * 0.43f) + 5 * bank, 0, 1, 0);
+        life.rotate(5 * cosf(2.f * age - k * 0.45f) + bank * (7 - 2.1f * k), 1, 0, 0);
         life.colour(105, 8, 14);
         life.box(-r, -r, -0.25f, r, r, 2.2f);
         life.colour(203, 175, 144);
@@ -2357,22 +2402,32 @@ void fireDragon(Life &life, float age)
         life.translate(0, 0, 2);
     }
     life.pop();
-    // The reference silhouette has about one head in five body lengths.
-    // Redistribute the 14 units to the nose so the ram still hits on cue.
-    constexpr float headScale = 1.2f;
-    constexpr float neckStep = (14 - 6 * headScale) / 4;
-    for (int i = 0; i < 4; ++i)
+    // Side profile: a 5.46 unit head on a 39.2 unit silhouette.
+    // Keep the nose 14 units ahead of the shoulders at impact.
+    const float arch = TourShow::fade(age, 0.02f, 0.84f);
+    life.translate(0, 0, -2);
+    life.rotate(23 * arch, 1, 0, 0);
+    constexpr float headScale = 0.91f;
+    constexpr float neckStep = (12 - 6 * headScale) / 5;
+    for (int i = 0; i < 5; ++i)
     {
         life.translate(0, 0, -neckStep);
-        life.rotate(-3 + 4 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
+        life.rotate(-2 - 6 * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
+        life.push();
+        const float taper = 1.12f - 0.065f * static_cast<float>(i);
+        life.scale(taper, taper, 1);
         life.colour(136, 13, 21);
         life.box(-1.3f, -1.3f, -1.2f, 1.3f, 1.5f, 1.2f);
-        life.colour(105, 12, 20);
-        life.box(-1, -1.55f, -1.1f, 1, -1.3f, 1.1f);
+        life.colour(62, 18, 21);
+        life.box(-1.07f, -1.5f, -0.82f, 1.07f, -1.22f, 0.82f);
+        life.colour(185, 119, 76);
+        life.box(-1, -1.62f, -0.58f, 1, -1.4f, 0.58f);
         life.colour(210, 191, 157);
         life.box(-0.3f, 1.5f, 0, 0.3f, 2.5f, 0.8f);
+        life.pop();
     }
-    life.rotate(-9 * bank, 0, 1, 0);
+    life.rotate(4 * bank, 0, 1, 0);
+    life.rotate(-7 * arch, 1, 0, 0);
     life.scale(headScale, headScale, headScale);
     life.colour(119, 8, 15);
     life.box(-1.7f, -0.7f, -2, 1.7f, 1.55f, 1);
@@ -2386,8 +2441,19 @@ void fireDragon(Life &life, float age)
         life.push();
         life.scale(static_cast<float>(side), 1, 1);
         life.colour(255, 165, 25);
-        life.glow = 1.15f;
-        life.box(1.21f, 0.38f, -2.07f, 1.74f, 0.82f, -0.88f);
+        life.glow = 0.65f;
+        life.box(1.68f, 0.08f, -1.99f, 1.73f, 0.83f, -0.59f);
+        if (life.atlas >= 0)
+        {
+            auto &eye = life.out.back();
+            eye.picture = life.atlas;
+            eye.colour[0] = eye.colour[1] = eye.colour[2] = 255;
+            eye.netU[0] = 0.5f / 64;
+            eye.netU[3] = 7.5f / 64;
+            eye.netV[0] = 96.5f / 128;
+            eye.netV[3] = 7.5f / 128;
+            eye.netV[2] = 7.f / 128;
+        }
         life.glow = 0;
         life.colour(43, 4, 9);
         life.box(0.64f, -0.12f, -6.04f, 1, 0.33f, -5.85f);
@@ -2396,23 +2462,34 @@ void fireDragon(Life &life, float age)
         life.box(1, 0.82f, -2.3f, 1.85f, 1.36f, 0);
         life.translate(1.12f, 1.32f, 0);
         life.rotate(-18, 0, 0, 1);
-        life.rotate(47, 1, 0, 0);
+        life.rotate(68, 1, 0, 0);
         life.colour(146, 111, 95);
         life.box(-0.47f, -0.4f, -0.47f, 0.47f, 0.92f, 0.47f);
         life.colour(215, 190, 157);
         life.box(-0.37f, 0.9f, -0.37f, 0.37f, 2, 0.37f);
         life.translate(0, 2, 0);
-        life.rotate(-18, 1, 0, 0);
+        life.rotate(-12, 1, 0, 0);
         life.box(-0.22f, -0.15f, -0.22f, 0.22f, 1.65f, 0.22f);
         life.pop();
     }
     life.push();
-    life.translate(0, -0.78f, -1);
-    life.rotate(-6, 1, 0, 0);
-    life.colour(111, 9, 15);
-    life.box(-1.22f, -0.6f, -4.95f, 1.22f, 0, 0);
-    life.colour(238, 103, 16);
-    life.box(-1, 0, -4.88f, 1, 0.08f, -0.1f);
+    life.translate(0, -0.91f, -1);
+    life.rotate(-5 - 40 * TourShow::fade(age, 0.08f, 0.74f) *
+                         (1 - TourShow::fade(age, 1.16f, 1.65f)),
+                1, 0, 0);
+    // Turn the tooth strip toward the upper jaw. Both move with the hinge.
+    life.push();
+    life.rotate(180, 0, 0, 1);
+    life.surface = Surface::Muzzle;
+    if (life.atlas >= 0)
+        life.colour(255, 255, 255);
+    else
+        life.colour(111, 9, 15);
+    life.box(-1.22f, -0.19f, -4.95f, 1.22f, 0.62f, 0);
+    life.surface = Surface::Scales;
+    life.pop();
+    life.colour(115, 24, 42);
+    life.box(-0.96f, 0.18f, -4.72f, 0.96f, 0.25f, -0.1f);
     life.pop();
     life.pop();
 }
@@ -2645,18 +2722,18 @@ void tourArch(Life &life, float t)
     }
     if (age > 0 && age < 0.85f)
     {
-        life.glow = 1.8f;
-        for (int j = 0; j < 64; ++j)
+        // Granite chips eject from the fractured edges, away from the muzzle.
+        for (int j = 0; j < 48; ++j)
         {
             float k = static_cast<float>(j);
-            float x = age * 27 * sinf(k * 8);
-            float y = 10 + age * (18 * cosf(k * 8) - 16 * age);
-            float z = -3 - age * (5 + static_cast<float>(j % 15));
-            float r = (0.85f - age) * 0.27f;
-            life.colour(255, 75 + j % 16 * 10, 26);
+            float x = (j % 2 != 0 ? 1.f : -1.f) * (1.5f + age * (14 + 8 * sinf(k * 8)));
+            float y = 11 + age * (14 * cosf(k * 8) - 16 * age);
+            float z = -2 - age * (3 + static_cast<float>(j % 7));
+            float r = (0.85f - age) * 0.28f;
+            int grey = 111 + j % 7 * 9;
+            life.colour(grey, grey - 6, grey - 3);
             life.box(x - r, y - r, z - r, x + r, y + r, z + r);
         }
-        life.glow = 0;
     }
     // The first downstroke kicks leaves off the forest edge, in arch coordinates.
     if (age > -1.14f && age < 0.7f)
@@ -2681,7 +2758,7 @@ void tourArch(Life &life, float t)
         }
     }
     life.surface = Surface::Scales;
-    fireDragon(life, age);
+    flyDragon(life, age);
     life.pop();
 }
 
