@@ -196,6 +196,11 @@ class TrainWindow
     static void enterCallback(GLFWwindow *w, int entered);
     static void charCallback(GLFWwindow *w, unsigned int codepoint);
     static void sizeCallback(GLFWwindow *w, int width, int height);
+#ifndef _WIN32
+    // the windowed place and size F11 comes back to (switchFullscreen)
+    static void windowMovedCallback(GLFWwindow *w, int x, int y);
+    static void windowSizedCallback(GLFWwindow *w, int width, int height);
+#endif
     static void refreshCallback(GLFWwindow *w);
     static void dropCallback(GLFWwindow *w, int count, const char **paths);
 

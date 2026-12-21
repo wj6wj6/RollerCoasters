@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <shellapi.h> // ShellExecuteW
 #else
+#include <cerrno>
 #include <spawn.h>
 #include <sys/wait.h>
 
@@ -206,11 +207,17 @@ bool show(const std::string &folder)
     char script[] = "command -v xdg-open >/dev/null || exit 1; xdg-open \"$1\" >/dev/null 2>&1 &";
     char name[] = "sh";
     char *const args[] = {shell, dashC, script, name, const_cast<char *>(path.c_str()), nullptr};
+    if (!fs::is_directory(where, error))
+        return false; // could not be made (a read-only place): the caller shows the path
     pid_t child = 0;
     if (posix_spawn(&child, shell, nullptr, nullptr, args, environ) != 0)
         return false;
     int status = 0;
-    return waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    pid_t ended = 0;
+    do
+        ended = waitpid(child, &status, 0);
+    while (ended < 0 && errno == EINTR);
+    return ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 #endif
 }
 

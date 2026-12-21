@@ -181,9 +181,21 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     // Chinese one through IBus or Fcitx) would catch W A S D for its
     // composition window: X11 programs ask XMODIFIERS for one, so tell them
     // there is none, as ImmAssociateContextEx does on Windows (open() below).
+    // GLFW reads it once, in glfwInit() (XSetLocaleModifiers, XOpenIM); the
+    // old value comes back after, so programs started from here (the file
+    // manager of Open Folder) keep their input method.
+    const char *const oldModifiers = std::getenv("XMODIFIERS");
+    const std::string keptModifiers = oldModifiers ? oldModifiers : "";
     setenv("XMODIFIERS", "@im=none", 1);
+    const bool glfwStarted = glfwInit() == GLFW_TRUE;
+    if (oldModifiers)
+        setenv("XMODIFIERS", keptModifiers.c_str(), 1);
+    else
+        unsetenv("XMODIFIERS");
+#else
+    const bool glfwStarted = glfwInit() == GLFW_TRUE;
 #endif
-    if (!glfwInit())
+    if (!glfwStarted)
     {
         error = "the window system could not be started (GLFW)";
         return false;
@@ -246,6 +258,16 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     glfwSetFramebufferSizeCallback(window, sizeCallback);
     glfwSetWindowRefreshCallback(window, refreshCallback);
     glfwSetDropCallback(window, dropCallback);
+#ifndef _WIN32
+    // The windowed size and place F11 comes back to, kept up to date while
+    // the window is neither fullscreen nor maximized: X11 restores a
+    // maximized window later, when the window manager gets to it, so it
+    // cannot be read back at the moment F11 is pressed.
+    glfwGetWindowPos(window, &m_windowedX, &m_windowedY);
+    glfwGetWindowSize(window, &m_windowedWidth, &m_windowedHeight);
+    glfwSetWindowPosCallback(window, windowMovedCallback);
+    glfwSetWindowSizeCallback(window, windowSizedCallback);
+#endif
 
 #ifdef _WIN32
     HWND hwnd = glfwGetWin32Window(window);
@@ -466,11 +488,8 @@ void TrainWindow::switchFullscreen()
         const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
         if (!mode)
             return;
+        // (m_windowed* are kept by windowMovedCallback / windowSizedCallback)
         m_windowedMaximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
-        if (m_windowedMaximized)
-            glfwRestoreWindow(window);
-        glfwGetWindowPos(window, &m_windowedX, &m_windowedY);
-        glfwGetWindowSize(window, &m_windowedWidth, &m_windowedHeight);
         // On X11 GLFW asks the window manager for a fullscreen window
         // (_NET_WM_STATE_FULLSCREEN) at the screen's own mode, so nothing
         // changes resolution: the desktop's way of a borderless fullscreen,
@@ -732,6 +751,31 @@ void TrainWindow::charCallback(GLFWwindow *w, unsigned int codepoint)
     TrainWindow *tw = windowOf(w);
     tw->input(tw->m_input.text(codepoint));
 }
+
+#ifndef _WIN32
+void TrainWindow::windowMovedCallback(GLFWwindow *w, int x, int y)
+{
+    TrainWindow *tw = windowOf(w);
+    if (!tw->m_fullscreen && glfwGetWindowAttrib(w, GLFW_MAXIMIZED) == GLFW_FALSE &&
+        glfwGetWindowAttrib(w, GLFW_ICONIFIED) == GLFW_FALSE)
+    {
+        tw->m_windowedX = x;
+        tw->m_windowedY = y;
+    }
+}
+
+void TrainWindow::windowSizedCallback(GLFWwindow *w, int width, int height)
+{
+    TrainWindow *tw = windowOf(w);
+    if (!tw->m_fullscreen && width > 0 && height > 0 &&
+        glfwGetWindowAttrib(w, GLFW_MAXIMIZED) == GLFW_FALSE &&
+        glfwGetWindowAttrib(w, GLFW_ICONIFIED) == GLFW_FALSE)
+    {
+        tw->m_windowedWidth = width;
+        tw->m_windowedHeight = height;
+    }
+}
+#endif
 
 void TrainWindow::sizeCallback(GLFWwindow *w, int width, int height)
 {

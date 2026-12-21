@@ -231,6 +231,14 @@ void TrainView::resize(int width, int height)
 {
     m_width = width > 0 ? width : 1;
     m_height = height > 0 ? height : 1;
+#ifndef _WIN32
+    // The mouse look measures each move from the view's centre (GLFW's
+    // unbounded cursor while captured): a new size (F11) moves the centre,
+    // so the cursor goes there too, or the next move would turn the view
+    // by half the change.
+    if (mouseCaptured)
+        centerCursor();
+#endif
     damage(1);
 }
 
