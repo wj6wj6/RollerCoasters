@@ -216,13 +216,15 @@ int main()
             highChest = std::fmax(highChest, box.model[13]);
             // Both ankles must rise relative to the chest and stay tucked after recovery.
             int feet = 0;
-            bool levelHead = false;
+            bool raisedHead = false;
             for (const auto &part : boxes)
             {
                 if (part.lo[0] == -1.36f && part.lo[2] == -6 && part.hi[2] == 1)
                 {
                     const float snoutY = part.model[13] - 6 * part.model[9];
-                    levelHead = std::fabs(snoutY - box.model[13]) < 1.5f;
+                    // The snout rises above the chest without pitching the whole flight path up.
+                    const float height = snoutY - box.model[13];
+                    raisedHead = height > 3.f && height < 7.f;
                 }
                 if (part.lo[0] != -0.68f || part.lo[1] != -1.16f || part.lo[2] != -1.32f)
                     continue;
@@ -247,7 +249,7 @@ int main()
                 }
                 ++feet;
             }
-            if (feet != 2 || (frame >= 57 && !levelHead))
+            if (feet != 2 || (frame >= 57 && !raisedHead))
                 return 1;
             previousX = box.model[12];
             previousZ = box.model[14];
@@ -445,9 +447,9 @@ int main()
         const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
         return gape;
     };
-    const float open = jawAngle(41.4f), passing = jawAngle(41.65f), rest = jawAngle(41.95f);
-    std::printf("jaw %.2f %.2f %.2f\n", open, passing, rest);
-    if (!(open >= 30 && open <= 45 && passing < open && rest < passing && rest >= 27 && rest <= 31))
+    const float open = jawAngle(41.4f), passing = jawAngle(41.65f), roar = jawAngle(41.95f);
+    std::printf("jaw %.2f %.2f %.2f\n", open, passing, roar);
+    if (!(open >= 30 && open < passing && passing < roar && roar >= 40 && roar <= 45))
         return 1;
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {
