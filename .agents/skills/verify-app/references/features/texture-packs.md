@@ -1,5 +1,7 @@
 # 材質包
 
+用 `smoke -Only show-mine-pass` 比較 OpenGL 與 Vulkan。TNT 礦車與熔爐礦車應套用同一張車身貼圖，切回 Built-in 時車體也應恢復內建鉚釘。Classic Faithful 的 TNT 應使用方塊側面、頂面與底面貼圖，缺圖逐面回退。切回 Built-in 後應恢復內建字樣，方塊大小不變。
+
 ## 有什麼
 
 - 選單 `World` 的 `Texture Pack` 清單：`Built-in` 與 `texturepacks/` 中找到的材質包，清單右上方是目前材質包換了幾種貼圖；下方 `Open Pack Folder`。把材質包（zip 或資料夾）拖進遊戲視窗會複製進 `texturepacks/` 並列在清單裡，點它才套用；放在其他地方的材質包也可用 `--pack` 啟動時套用。

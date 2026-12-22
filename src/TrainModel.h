@@ -80,6 +80,16 @@ struct Picture
     std::vector<unsigned char> rgba;
 };
 
+// Shared by the locomotive and the independently animated TNT cart.
+// The floor is 16 x 2 x 20 pixels. Four 16 x 8 x 2 panels surround it.
+struct CartPanel
+{
+    int turns;
+    float z;
+};
+inline constexpr CartPanel cartPanels[] = {{0, 8}, {1, 6}, {2, 8}, {3, 6}};
+Picture cartPicture(const TexturePack::Pack *pack);
+
 // Where pictures() keeps each: the riders' skins, then the minecart's,
 // then the furnace's faces.
 const int kSkinPictures = PlacementCache::kVehicleCount - 1;

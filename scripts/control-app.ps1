@@ -65,6 +65,7 @@ $Scenarios = @(
     @{ Name = 'show-chase-finale'; Args = @('--tour-at', '118', '--camera', 'chase', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-forest'; Args = @('--tour-at', '40.72', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-pass'; Args = @('--tour-at', '34.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-mine-pass-vulkan'; Args = @('--tour-at', '34.8', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-split'; Args = @('--tour-at', '35.9', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-blast'; Args = @('--tour-at', '36.38', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-smoke'; Args = @('--tour-at', '36.65', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }

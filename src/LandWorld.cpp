@@ -43,7 +43,7 @@ using PixelArt::hash;
 // ---------------------------------------------------------------------
 // World layout
 // ---------------------------------------------------------------------
-const float kBlock = 2.5f;
+const float kBlock = WorldShape::kLandBlock;
 const float kScale = WorldShape::kScale; // see WorldShape.h
 const float kLift = WorldShape::kLift;
 // The editor's flat island keeps the first size: +-100 units.
