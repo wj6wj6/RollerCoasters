@@ -2490,40 +2490,6 @@ void flyDragon(Life &life, float age)
     {
         life.push();
         life.scale(static_cast<float>(side), 1, 1);
-        // The wings are the forelimbs. Only the hips carry legs.
-        {
-            life.push();
-            // Fold the thigh back first, then draw the ankle and toes against the belly.
-            const float tuck = TourShow::fade(age, 0.f, 0.66f);
-            const float fold = TourShow::fade(age, 0.1f, 0.79f);
-            const float curlToes = TourShow::fade(age, 0.19f, 0.84f);
-            const float sway = (1 - 0.82f * tuck) * sinf(stroke - 0.7f);
-            life.translate(1.59f - 0.42f * tuck, -1.2f + 0.51f * tuck, -0.74f + 1.5f * tuck);
-            life.scale(1.27f, 1.06f, 1.83f);
-            life.rotate(-24.f - 45 * tuck + 9 * sway, 1, 0, 0);
-            life.colour(48, 50, 55);
-            life.box(-0.7f, -2.65f, -0.88f, 1, 0.6f, 0.88f);
-            life.translate(0, -2.25f, 0);
-            life.rotate(91.f + 52 * fold - 12 * sway, 1, 0, 0);
-            life.colour(57, 59, 64);
-            life.box(-0.52f, -1.86f, -0.65f, 0.84f, 0.48f, 0.65f);
-            life.translate(0.12f, -1.84f, 0);
-            life.rotate(-54.f + 30 * fold + 8 * sway, 1, 0, 0);
-            life.colour(48, 50, 55);
-            life.box(-0.68f, -1.16f, -1.32f, 0.92f, 0.25f, 0.36f);
-            dragonCube(life, 64);
-            for (int toe = -1; toe <= 1; ++toe)
-            {
-                life.push();
-                life.translate(0.12f + toe * 0.53f, -0.74f + toe * 0.38f, -1.16f);
-                life.rotate(-12.f * toe, 0, 1, 0);
-                life.rotate(58 - 74 * curlToes + toe * 12.f, 1, 0, 0);
-                life.colour(114, 105, 91);
-                life.box(-0.19f, -0.26f, toe == 0 ? -1.65f : -1.26f, 0.19f, 0.26f, 0.23f);
-                life.pop();
-            }
-            life.pop();
-        }
         life.translate(shoulder, 1.02f, -2.15f);
         // Open the outside shoulder into the turn, retaining the wrist sweep.
         const float outside = side > 0 ? 0.55f * bank * (1 - glide) : 0;
@@ -2588,6 +2554,46 @@ void flyDragon(Life &life, float age)
     dragonCube(life, 192, 64);
     life.colour(76, 78, 83);
     life.box(-0.25f, 1.57f, 1.2f, 0.25f, 2.27f, 2.1f);
+    // Hips ride on the pelvis. Knees fold forward while the hocks travel aft.
+    // Angles are relative to the waist. Convert to joint rotations down the chain.
+    const float tuck = TourShow::fade(age, 0.f, 0.66f);
+    const float fold = TourShow::fade(age, 0.1f, 0.79f);
+    const float trail = TourShow::fade(age, 0.19f, 0.84f);
+    const float sway = (1 - 0.8f * tuck) * sinf(stroke - 0.7f);
+    const float thigh = 24 + 23 * tuck + 4 * sway;
+    const float shin = -43 - 49 * fold + 3 * sway;
+    const float foot = 65 - 63 * trail + 2 * sway;
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.translate(1.77f, -0.74f, waist - 1.2f);
+        life.rotate(thigh, 1, 0, 0);
+        life.colour(48, 50, 55);
+        life.box(-0.7f, -2.65f, -0.88f, 1, 0.6f, 0.88f);
+        life.translate(0, -2.25f, 0);
+        life.rotate(shin - thigh, 1, 0, 0);
+        life.colour(57, 59, 64);
+        life.box(-0.52f, -2.82f, -0.65f, 0.84f, 0.48f, 0.65f);
+        life.translate(0.12f, -2.65f, 0);
+        life.rotate(foot - shin, 1, 0, 0);
+        // Point the textured foot and its toes along local +Z, toward the tail.
+        life.scale(1, 1, -1);
+        life.colour(48, 50, 55);
+        life.box(-0.68f, -1.16f, -1.32f, 0.92f, 0.25f, 0.36f);
+        dragonCube(life, 64);
+        for (int toe = -1; toe <= 1; ++toe)
+        {
+            life.push();
+            life.translate(0.12f + toe * 0.53f, -0.58f, -1.16f);
+            life.rotate((-15 + 10 * trail) * toe, 0, 1, 0);
+            life.rotate(14 - 20 * trail, 1, 0, 0);
+            life.colour(114, 105, 91);
+            life.box(-0.19f, -0.26f, toe == 0 ? -1.65f : -1.26f, 0.19f, 0.26f, 0.23f);
+            life.pop();
+        }
+        life.pop();
+    }
     life.translate(0, 0, waist);
     for (int i = 0; i < tailSegments; ++i)
     {

@@ -231,8 +231,20 @@ int main()
                 const float drop = box.model[13] - part.model[13];
                 if (frame == 0)
                     extendedDrop[feet] = drop;
-                if (frame >= 51 && !(drop < extendedDrop[feet] - 1.f))
-                    return 1;
+                if (frame >= 51)
+                {
+                    // The foot mesh points down local -Z. Both feet must trail
+                    // along the chest's +Z axis, with space below the belly.
+                    float alignment = 0, lengthSquared = 0;
+                    for (int axis = 8; axis <= 10; ++axis)
+                    {
+                        alignment -= part.model[axis] * box.model[axis];
+                        lengthSquared += box.model[axis] * box.model[axis];
+                    }
+                    if (!(drop < extendedDrop[feet] - 1.f && drop > 1.6f &&
+                          alignment > 0.95f * lengthSquared))
+                        return 1;
+                }
                 ++feet;
             }
             if (feet != 2 || (frame >= 57 && !levelHead))
