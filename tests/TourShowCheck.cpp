@@ -165,15 +165,16 @@ int main()
     const auto chestHeight = [&](float t) {
         OceanWorld::seaLife(0, boxes, nullptr, t);
         for (const auto &box : boxes)
-            if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
+            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 1.75f)
                 return box.model[13];
         return -1e6f;
     };
-    const float launch = chestHeight(39.95f);
-    const float crest = chestHeight(40.45f);
+    const float launch = chestHeight(40.14f);
+    const float crest = chestHeight(40.63f);
     const float impact = chestHeight(41.1f);
+    std::printf("launch %.2f crest %.2f impact %.2f\n", launch, crest, impact);
     if (!(launch > -1e6f && impact > -1e6f && crest > launch + 12 && crest > impact + 12 &&
-          chestHeight(40.45f) == crest))
+          chestHeight(40.63f) == crest))
         return 1;
     // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
@@ -186,43 +187,114 @@ int main()
         if (flame)
             return 1;
     }
-    // Check actual world displacement every frame, including contact and turn exit.
-    float previousX = 0, previousZ = 0;
-    for (int frame = 0; frame <= 96; ++frame)
+    // At 60 Hz in elapsed ride time the 43.74 unit/s pass must never brake or reverse.
+    float initialX = 0, initialZ = 0;
+    float lowChest = 0, highChest = 0;
+    float previousX = 0, previousY = 0, previousZ = 0;
+    float slowest = 100, fastest = 0;
+    float extendedDrop[2]{};
+    for (int frame = -96; frame <= 96; ++frame)
     {
-        OceanWorld::seaLife(0, boxes, nullptr, 41.06f + static_cast<float>(frame) / 60);
+        OceanWorld::seaLife(0, boxes, nullptr,
+                            static_cast<float>(TourShow::advance(41.1, frame / 60.)));
         bool found = false;
         for (const auto &box : boxes)
         {
-            if (box.lo[0] != -2.4f || box.lo[1] != -2 || box.hi[2] != 5)
+            if (box.lo[0] != -1.95f || box.lo[1] != -1.62f || box.hi[2] != 1.75f)
                 continue;
-            float step = std::hypot(box.model[12] - previousX, box.model[14] - previousZ);
-            if (frame > 0 && !(step > 0.30f && step < 0.32f))
-                return 1;
+            // Include vertical movement through the canopy, where the flight path bends.
+            if (frame > -96)
+            {
+                const float velocity =
+                    60 * std::hypot(box.model[12] - previousX, box.model[13] - previousY,
+                                    box.model[14] - previousZ);
+                slowest = std::fmin(slowest, velocity);
+                fastest = std::fmax(fastest, velocity);
+                if (!(velocity > 43.5f && velocity < 44.f))
+                {
+                    std::printf("flight frame %d speed %.3f\n", frame, velocity);
+                    return 1;
+                }
+            }
             previousX = box.model[12];
+            previousY = box.model[13];
             previousZ = box.model[14];
             found = true;
+            if (frame < 0)
+                continue;
+            if (frame == 0)
+            {
+                lowChest = highChest = box.model[13];
+                initialX = box.model[12];
+                initialZ = box.model[14];
+            }
+            if (frame == 96 &&
+                std::hypot(box.model[12] - initialX, box.model[14] - initialZ) < 69.f)
+                return 1;
+            lowChest = std::fmin(lowChest, box.model[13]);
+            highChest = std::fmax(highChest, box.model[13]);
+            // Both ankles must rise relative to the chest and stay tucked after recovery.
+            int feet = 0;
+            bool raisedHead = false;
+            for (const auto &part : boxes)
+            {
+                if (part.lo[0] == -1.36f && part.lo[2] == -6 && part.hi[2] == 1)
+                {
+                    const float snoutY = part.model[13] - 6 * part.model[9];
+                    // The snout rises above the chest without pitching the whole flight path up.
+                    const float height = snoutY - box.model[13];
+                    raisedHead = height > 3.f && height < 7.f;
+                }
+                if (part.lo[0] != -0.68f || part.lo[1] != -1.16f || part.lo[2] != -1.32f)
+                    continue;
+                if (feet >= 2)
+                    return 1;
+                const float drop = box.model[13] - part.model[13];
+                if (frame == 0)
+                    extendedDrop[feet] = drop;
+                if (frame >= 51)
+                {
+                    // The foot mesh points down local -Z. Both feet must trail
+                    // along the chest's +Z axis, with space below the belly.
+                    float alignment = 0, lengthSquared = 0;
+                    for (int axis = 8; axis <= 10; ++axis)
+                    {
+                        alignment -= part.model[axis] * box.model[axis];
+                        lengthSquared += box.model[axis] * box.model[axis];
+                    }
+                    if (!(drop < extendedDrop[feet] - 1.f && drop > 1.6f &&
+                          alignment > 0.95f * lengthSquared))
+                        return 1;
+                }
+                ++feet;
+            }
+            if (feet != 2 || (frame >= 57 && !raisedHead))
+                return 1;
         }
         if (!found)
             return 1;
     }
+    std::printf("flight speed %.3f..%.3f\n", slowest, fastest);
+    // Keep a small heave during level flight without climbing away from the train.
+    if (!(highChest - lowChest > 0.4f && highChest - lowChest < 1.f))
+        return 1;
     // Check the low edge of both wing membranes at 60 Hz through the flyby.
     // The arch pillars share the track-height origin at the crossing.
     float startX = 0, startZ = 0;
     for (int frame = 0; frame <= 42; ++frame)
     {
-        float t = 41.8f + static_cast<float>(frame) / 60;
+        float t = static_cast<float>(TourShow::advance(41.1, 0.32 + frame / 60.));
         OceanWorld::seaLife(0, boxes, nullptr, t);
         float rail = 0;
         bool foundArch = false;
         bool foundChest = false;
-        int panels = 0, hips = 0, toes = 0;
+        int panels = 0, hips = 0, feet = 0, toes = 0, horns = 0;
         float bottom = 1e6f;
         for (const auto &box : boxes)
         {
             // Over the half-second above the train, the torso should travel
-            // about 9.25 units horizontally on the constant speed arc.
-            if (box.lo[0] == -2.4f && box.lo[1] == -2 && box.hi[2] == 5)
+            // about 21.9 units horizontally on the constant speed arc.
+            if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 1.75f)
             {
                 foundChest = true;
                 if (frame == 0)
@@ -233,7 +305,7 @@ int main()
                 if (frame == 30)
                 {
                     float distance = std::hypot(box.model[12] - startX, box.model[14] - startZ);
-                    if (!(distance > 9 && distance < 9.4f))
+                    if (!(distance > 21.8f && distance < 21.95f))
                         return 1;
                 }
             }
@@ -244,11 +316,15 @@ int main()
             }
             if (box.lo[1] == -2.65f && box.hi[2] == 0.88f)
                 ++hips;
-            if (box.lo[1] == -0.5f && box.lo[2] == -0.96f)
+            if (box.lo[1] == -1.16f && box.lo[2] == -1.32f)
+                ++feet;
+            if (box.lo[0] == -0.19f && box.hi[2] == 0.23f)
                 ++toes;
+            if (box.lo[0] == -0.26f && box.hi[2] == 0.28f && box.hi[1] == 1.32f)
+                ++horns;
             const bool inner = box.lo[1] == -0.12f && box.hi[1] == 0.12f;
-            const bool outer = box.lo[1] == -0.11f && box.hi[1] == 0.11f;
-            if (!(inner || outer) || box.colour[1] != 5 || box.colour[2] != 14)
+            const bool outer = box.lo[1] == 0 && box.hi[1] == 0 && box.hi[0] == 23;
+            if (!(inner || outer) || box.colour[1] != 73 || box.colour[2] != 78)
                 continue;
             ++panels;
             float y = box.model[13];
@@ -259,8 +335,8 @@ int main()
             }
             bottom = std::fmin(bottom, y);
         }
-        if (!foundArch || !foundChest || panels != 84 || hips != 2 || toes != 6 ||
-            !(bottom > rail + 5))
+        if (!foundArch || !foundChest || panels != 6 || hips != 2 || feet != 2 || toes != 6 ||
+            horns != 2 || !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
             return 1;
@@ -269,12 +345,158 @@ int main()
     OceanWorld world;
     const auto &pictures = world.lifePictures();
     const int atlas = static_cast<int>(pictures.size()) - 1;
-    if (atlas < 0 || pictures.back().rgba.size() != 64 * 128 * 4)
+    if (atlas < 0 || pictures.back().rgba.size() != 256 * 128 * 4)
+        return 1;
+    // Count the transparent gaps between painted teeth. Neither row should
+    // acquire solid side walls or lose its alpha silhouette on either face.
+    const auto &art = pictures.back();
+    // Both cheeks carry a dark slit between the two amber highlights.
+    for (int x : {128 + 7, 128 + 32 + 8})
+    {
+        const size_t pos = static_cast<size_t>(((96 + 27) * art.width + x) * 4);
+        if (art.rgba[pos] >= 40 || art.rgba[pos - 4] < 160 || art.rgba[pos + 4] < 160)
+            return 1;
+    }
+    for (int y : {78, 94})
+    {
+        int teeth = 0;
+        bool solid = false;
+        for (int u = 0; u < 64; ++u)
+        {
+            const auto alpha = [&](int x) {
+                return art.rgba[static_cast<size_t>((y * art.width + x) * 4 + 3)];
+            };
+            if (alpha(64 + u) != alpha(191 - u))
+                return 1;
+            const bool next = alpha(64 + u) > 0;
+            if (next && !solid)
+                ++teeth;
+            solid = next;
+        }
+        if (teeth != (y == 78 ? 6 : 5))
+            return 1;
+    }
+    // Wing faces have identical alpha, including the clear trailing edge.
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 80; ++x)
+        {
+            const size_t a = static_cast<size_t>((y * art.width + 64 + x) * 4 + 3);
+            if (art.rgba[a] != art.rgba[a + 80 * 4] || ((x == 0 || x == 79) && art.rgba[a] != 0))
+                return 1;
+        }
+    // A continuous chest trajectory can still snap the wing tips when yaw stops.
+    // Use 120 Hz for the faster stroke, and count upstrokes from canopy to exit.
+    int peaks[2]{};
+    float minReach[2]{}, maxReach[2]{};
+    float maxChange = 0;
+    float lowTip[2]{}, highTip[2]{};
+    bool sampledTip[2]{};
+    float lastTip[2][3]{}, lastStep[2][3]{};
+    for (int frame = 0;; ++frame)
+    {
+        const float t = static_cast<float>(TourShow::advance(40.3, frame / 120.));
+        if (t > 42.6f)
+            break;
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        int side = 0;
+        const OceanWorld::Box *shoulder = nullptr;
+        for (const auto &box : boxes)
+        {
+            if (!shoulder && box.hi[2] == 7.88f && box.lo[1] == -0.12f)
+                shoulder = &box;
+            if (box.picture != atlas || box.hi[0] != 23 || box.hi[1] != 0)
+                continue;
+            if (side >= 2 || !shoulder)
+                return 1;
+            float change = 0;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const float tip = box.model[12 + axis] + box.model[axis] * box.hi[0];
+                const float step = tip - lastTip[side][axis];
+                if (axis == 1 && frame >= 2 && step <= 0 && lastStep[side][axis] > 0)
+                    ++peaks[side];
+                const float delta = step - lastStep[side][axis];
+                change += delta * delta;
+                lastTip[side][axis] = tip;
+                lastStep[side][axis] = step;
+            }
+            // Measure reach in 3D so banking or camera motion cannot mimic folding.
+            const float reach = std::hypot(lastTip[side][0] - shoulder->model[12],
+                                           lastTip[side][1] - shoulder->model[13],
+                                           lastTip[side][2] - shoulder->model[14]);
+            shoulder = nullptr;
+            if (t >= 41.1f)
+            {
+                minReach[side] = sampledTip[side] ? std::fmin(minReach[side], reach) : reach;
+                maxReach[side] = std::fmax(maxReach[side], reach);
+                if (!sampledTip[side])
+                    lowTip[side] = highTip[side] = lastTip[side][1];
+                sampledTip[side] = true;
+                lowTip[side] = std::fmin(lowTip[side], lastTip[side][1]);
+                highTip[side] = std::fmax(highTip[side], lastTip[side][1]);
+            }
+            if (frame >= 2)
+                maxChange = std::fmax(maxChange, std::sqrt(change));
+            if (frame >= 2 && !(change < 0.13f * 0.13f))
+            {
+                std::printf("wing tip jump at %.3f: %.3f\n", t, std::sqrt(change));
+                return 1;
+            }
+            ++side;
+        }
+        if (side != 2)
+            return 1;
+    }
+    for (int side = 0; side < 2; ++side)
+    {
+        std::printf("chest range %.2f, wing %d range %.2f\n", highChest - lowChest, side,
+                    highTip[side] - lowTip[side]);
+        std::printf("reach %.2f..%.2f\n", minReach[side], maxReach[side]);
+        if (maxReach[side] - minReach[side] < 4.f || peaks[side] < 4 ||
+            !(highTip[side] - lowTip[side] > 10.f))
+            return 1;
+    }
+    std::printf("max change %.3f peaks %d %d\n", maxChange, peaks[0], peaks[1]);
+    const auto jawAngle = [&](float t) {
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        const OceanWorld::Box *upper = nullptr, *lower = nullptr;
+        for (const auto &box : boxes)
+        {
+            if (box.picture != atlas || box.netV[0] != 0.75f)
+                continue;
+            if (box.netU[0] == 0)
+                return -1.f; // No separate muzzle above or below the skull.
+            if (box.netU[0] == 0.5f && box.lo[2] == -6 && box.hi[2] == 1)
+                upper = &box;
+            if (box.netU[0] == 0.75f)
+                lower = &box;
+        }
+        if (!upper || !lower)
+            return -1.f;
+        // The lower jaw stays slim, with both tooth rows anchored on their original rims.
+        const float jawRatio = (lower->hi[1] - lower->lo[1]) / (upper->hi[1] - upper->lo[1]);
+        if (!(jawRatio > 0.35f && jawRatio < 0.42f) || upper->lo[1] != -0.76f ||
+            lower->lo[1] != -0.18f)
+            return -1.f;
+        float dot = 0, aa = 0, bb = 0;
+        for (int i = 8; i <= 10; ++i)
+        {
+            const float a = upper->model[i], b = lower->model[i];
+            dot += a * b;
+            aa += a * a;
+            bb += b * b;
+        }
+        const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
+        return gape;
+    };
+    const float open = jawAngle(41.4f), passing = jawAngle(41.65f), roar = jawAngle(41.95f);
+    std::printf("jaw %.2f %.2f %.2f\n", open, passing, roar);
+    if (!(open >= 30 && open < passing && passing < roar && roar >= 40 && roar <= 45))
         return 1;
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, &pictures, t);
-        int mapped = 0, jaws = 0, eyes = 0;
+        int mapped = 0, jaws = 0, heads = 0, strips = 0, wings = 0;
         bool whale = false, geode = false;
         for (const auto &box : boxes)
         {
@@ -285,22 +507,30 @@ int main()
                 whale = true;
             if (box.netV[0] == 0.25f && box.glow > 0 && box.glow < 1)
                 geode = true;
-            if (box.netV[0] == 96.5f / 128 && box.glow > 0)
-                ++eyes;
-            if (box.netV[0] == 0.75f)
+            if (box.netU[0] == 0.5f && box.netV[0] == 0.75f)
+                ++heads;
+            if (box.netV[0] == 64.5f / 128 || box.netV[0] == 80.5f / 128)
+                ++strips;
+            // The throat must stop before the first tooth on either jaw.
+            if (box.netU[0] == 224.5f / 256 && box.lo[2] < -1.f)
+                return 1;
+            if (box.netV[0] == 0.5f / 128 && box.hi[0] == 23)
+                ++wings;
+            if (box.netV[0] == 0.75f && (box.netU[0] == 0.5f || box.netU[0] == 0.75f))
                 ++jaws;
             for (int c = 0; c < 24; ++c)
             {
                 float xyz[3], uv[2];
                 OceanWorld::boxCorner(box, c, xyz, uv);
                 if (!(uv[0] >= 0 && uv[0] <= 1 && uv[1] >= box.netV[0] &&
-                      uv[1] < box.netV[0] + 0.25f))
+                      uv[1] < box.netV[0] + (box.netV[0] == 0.5f / 128 ? 0.5f : 0.25f)))
                     return 1;
             }
         }
         if (whale != (t == 81.2f) || geode != (t == 95.7f))
             return 1;
-        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 2 : 0) || eyes != jaws)
+        if ((mapped > 0) != (t >= 0) || jaws != (t == 41.7f ? 2 : 0) || 2 * heads != jaws ||
+            strips != jaws || wings != jaws)
             return 1;
     }
     auto packed = pictures;
