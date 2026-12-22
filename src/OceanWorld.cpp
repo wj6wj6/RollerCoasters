@@ -2437,12 +2437,35 @@ void flyDragon(Life &life, float age)
     constexpr float shoulder = 1.6f, upperArm = 8.4f, forearm = 8.6f, wingTip = 23;
     static_assert(2 * (shoulder + upperArm + forearm + wingTip) >
                   reach + torso - 3 + tailSegments * tailStep);
-    // Negative local X is the forest on the rider's right. Climb through the canopy.
-    const float entry = std::clamp(-age / 1.95f, 0.f, 1.f);
-    const float approach = entry * entry * entry * (10 + entry * (6 * entry - 15));
-    // Integrate a constant-speed turn, then leave on its tangent.
-    // The torso and snout keep moving together through the breach.
-    constexpr float speed = 23.f, turnRate = -0.14f;
+    // Integrate a unit tangent backwards from the arch. The climb and dive
+    // share one speed budget with forward travel, including on replay.
+    constexpr float speed = 27.f, turnRate = -0.14f;
+    constexpr float crest = 1.04f;
+    const float before = std::fmax(0.f, -age);
+    const float approach = TourShow::fade(before, 0.f, 1.6f);
+    float forestX = 0, forestY = 0, forestZ = 0;
+    if (before > 0)
+    {
+        // Fixed midpoint intervals keep the same arc on every sample. Beyond
+        // 1.6 the tangent is constant, so the last step covers the straight leg.
+        constexpr int samples = 40;
+        constexpr float step = 1.6f / samples;
+        for (int i = 0; i <= samples; ++i)
+        {
+            const float start = static_cast<float>(i) * step;
+            if (start >= before)
+                break;
+            const float dt = i == samples ? before - start : std::fmin(step, before - start);
+            const float t = start + 0.5f * dt;
+            const float yaw = 0.56f * TourShow::fade(t, 0.f, 1.6f);
+            const float pitch = t < crest ? 0.82f * sinf(3.14159f * t / crest)
+                                          : -0.94f * TourShow::fade(t, crest, crest + 0.4f);
+            const float horizontal = speed * dt * cosf(pitch);
+            forestX -= horizontal * sinf(yaw);
+            forestY += speed * dt * sinf(pitch);
+            forestZ += horizontal * cosf(yaw);
+        }
+    }
     constexpr float turnDuration = 1.25f;
     const float turnTime = std::clamp(age, 0.f, turnDuration);
     // Ramp angular velocity at both ends. The centre follows the same
@@ -2454,7 +2477,7 @@ void flyDragon(Life &life, float age)
     const float heading =
         turnRate * (turnTime < turnDuration / 2 ? halfTurn : turnDuration - halfTurn);
     const float angle = turnRate * turnTime;
-    const float straight = speed * (age - turnTime);
+    const float straight = speed * (std::fmax(age, 0.f) - turnTime);
     const float dx = speed / turnRate * (cosf(angle) - 1) - straight * sinf(angle);
     const float dz = -speed / turnRate * sinf(angle) - straight * cosf(angle);
     const float bank = TourShow::fade(age, 0.f, 1.05f);
@@ -2465,20 +2488,17 @@ void flyDragon(Life &life, float age)
     const float pullUp = TourShow::fade(age, 0.62f, 1.84f);
     const float glide = TourShow::fade(age, -0.32f, 0.65f);
     const float level = TourShow::fade(age, 0.18f, 0.94f);
-    const float dive = std::clamp(-age / 0.84f, 0.f, 1.f);
-    const float lift = 4 + 6 * dive * dive * dive * (10 + dive * (6 * dive - 15));
-    const float rise = 0.44f * (1 - cosf(2.65f * age)) * glide;
-    const float drive = sinf(stroke);
-    const float elbow = sinf(stroke - 0.48f);
-    const float wrist = sinf(stroke - 0.95f);
-    life.translate(
-        -18 * approach + dx,
-        10 + lift + rise - 17 * (1 - TourShow::fade(age, -1.35f, -0.6f)) +
-            9 * (TourShow::fade(age, -1.31f, -0.71f) - TourShow::fade(age, -0.71f, 0.0f)),
-        1.68f + reach * 1.28f + dz + 34 * approach);
-    life.rotate(-25 * approach + 57.29578f * heading, 0, 1, 0);
-    life.rotate(14 * approach - 6 * sinf(3.14159f * bank) + 2 * drive * glide, 0, 0, 1);
-    life.rotate(5 * pullUp, 1, 0, 0);
+    const float rise = 0.44f * (1 - cosf(2.65f * std::fmax(age, 0.f))) * glide;
+    // The wings cycle faster than the body, with the outer joints following.
+    const float flap = 5.7f * age + 4.25f;
+    const float drive = sinf(flap);
+    const float elbow = sinf(flap - 0.48f);
+    const float wrist = sinf(flap - 0.95f);
+    life.translate(forestX + dx, 14 + forestY + rise, 1.68f + reach * 1.28f + dz + forestZ);
+    life.rotate(57.29578f * (heading - 0.56f * approach), 0, 1, 0);
+    life.rotate(14 * approach - 6 * sinf(3.14159f * bank) + 2 * sinf(stroke) * glide, 0, 0, 1);
+    const float dip = sinf(3.14159f * std::fmin(before / crest, 1.f));
+    life.rotate(5 * pullUp - 8 * dip * dip, 1, 0, 0);
     life.scale(1.28f, 1.28f, 1.28f);
     life.colour(42, 44, 49);
     life.box(-1.95f, -1.62f, -3, 1.95f, 1.84f, 1.75f);
@@ -2523,7 +2543,7 @@ void flyDragon(Life &life, float age)
         life.rotate(36 - 19 * glide - 12 * outside, 1, 0, 0);
         life.rotate(5 + 12 * outside + 14 * wrist - 6 * drive, 0, 0, 1);
         // A single moving wing tip replaces forty strips and separate ribs.
-        const float curl = sinf(stroke - 1.34f);
+        const float curl = sinf(flap - 1.34f);
         life.colour(71, 73, 78);
         life.box(-0.34f, 0, 0, wingTip, 0, 16.4f + curl);
         // Keep the wrist seam fixed while sweeping the tip behind the arm.
@@ -2944,14 +2964,14 @@ void tourArch(Life &life, float t)
         }
     }
     // The first downstroke kicks leaves off the forest edge, in arch coordinates.
-    if (flight > -1.14f && flight < 0.7f)
+    if (flight > -1.58f && flight < 0.42f)
     {
         for (int i = 0; i < 48; ++i)
         {
             float k = static_cast<float>(i);
             // Stagger the wake from the canopy towards the gap in the trees.
             const float wave = static_cast<float>(i % 12) / 11;
-            float dt = flight + 1.14f - 0.81f * wave;
+            float dt = flight + 1.58f - wave;
             if (dt <= 0 || dt >= 1)
                 continue;
             float r = 0.56f * (1 - TourShow::fade(dt, 0.52f, 1));

@@ -169,11 +169,12 @@ int main()
                 return box.model[13];
         return -1e6f;
     };
-    const float launch = chestHeight(40.48f);
-    const float crest = chestHeight(40.78f);
+    const float launch = chestHeight(40.14f);
+    const float crest = chestHeight(40.63f);
     const float impact = chestHeight(41.1f);
+    std::printf("launch %.2f crest %.2f impact %.2f\n", launch, crest, impact);
     if (!(launch > -1e6f && impact > -1e6f && crest > launch + 12 && crest > impact + 12 &&
-          chestHeight(40.78f) == crest))
+          chestHeight(40.63f) == crest))
         return 1;
     // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
@@ -186,12 +187,13 @@ int main()
         if (flame)
             return 1;
     }
-    // At 60 Hz in elapsed ride time the 37.26 unit/s pass must never brake or reverse.
+    // At 60 Hz in elapsed ride time the 43.74 unit/s pass must never brake or reverse.
     float initialX = 0, initialZ = 0;
     float lowChest = 0, highChest = 0;
-    float previousX = 0, previousZ = 0;
+    float previousX = 0, previousY = 0, previousZ = 0;
+    float slowest = 100, fastest = 0;
     float extendedDrop[2]{};
-    for (int frame = 0; frame <= 96; ++frame)
+    for (int frame = -96; frame <= 96; ++frame)
     {
         OceanWorld::seaLife(0, boxes, nullptr,
                             static_cast<float>(TourShow::advance(41.1, frame / 60.)));
@@ -200,9 +202,26 @@ int main()
         {
             if (box.lo[0] != -1.95f || box.lo[1] != -1.62f || box.hi[2] != 1.75f)
                 continue;
-            float step = std::hypot(box.model[12] - previousX, box.model[14] - previousZ);
-            if (frame > 0 && !(step > 0.61f && step < 0.63f))
-                return 1;
+            // Include vertical movement through the canopy, where the flight path bends.
+            if (frame > -96)
+            {
+                const float velocity =
+                    60 * std::hypot(box.model[12] - previousX, box.model[13] - previousY,
+                                    box.model[14] - previousZ);
+                slowest = std::fmin(slowest, velocity);
+                fastest = std::fmax(fastest, velocity);
+                if (!(velocity > 43.5f && velocity < 44.f))
+                {
+                    std::printf("flight frame %d speed %.3f\n", frame, velocity);
+                    return 1;
+                }
+            }
+            previousX = box.model[12];
+            previousY = box.model[13];
+            previousZ = box.model[14];
+            found = true;
+            if (frame < 0)
+                continue;
             if (frame == 0)
             {
                 lowChest = highChest = box.model[13];
@@ -210,7 +229,7 @@ int main()
                 initialZ = box.model[14];
             }
             if (frame == 96 &&
-                std::hypot(box.model[12] - initialX, box.model[14] - initialZ) < 59.f)
+                std::hypot(box.model[12] - initialX, box.model[14] - initialZ) < 69.f)
                 return 1;
             lowChest = std::fmin(lowChest, box.model[13]);
             highChest = std::fmax(highChest, box.model[13]);
@@ -251,13 +270,11 @@ int main()
             }
             if (feet != 2 || (frame >= 57 && !raisedHead))
                 return 1;
-            previousX = box.model[12];
-            previousZ = box.model[14];
-            found = true;
         }
         if (!found)
             return 1;
     }
+    std::printf("flight speed %.3f..%.3f\n", slowest, fastest);
     // Keep a small heave during level flight without climbing away from the train.
     if (!(highChest - lowChest > 0.4f && highChest - lowChest < 1.f))
         return 1;
@@ -276,7 +293,7 @@ int main()
         for (const auto &box : boxes)
         {
             // Over the half-second above the train, the torso should travel
-            // about 18.6 units horizontally on the constant speed arc.
+            // about 21.9 units horizontally on the constant speed arc.
             if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 1.75f)
             {
                 foundChest = true;
@@ -288,7 +305,7 @@ int main()
                 if (frame == 30)
                 {
                     float distance = std::hypot(box.model[12] - startX, box.model[14] - startZ);
-                    if (!(distance > 18.5f && distance < 18.7f))
+                    if (!(distance > 21.8f && distance < 21.95f))
                         return 1;
                 }
             }
@@ -368,13 +385,15 @@ int main()
                 return 1;
         }
     // A continuous chest trajectory can still snap the wing tips when yaw stops.
-    // Compare successive frame displacements in real ride time, not cue time.
+    // Use 120 Hz for the faster stroke, and count upstrokes from canopy to exit.
+    int peaks[2]{};
+    float maxChange = 0;
     float lowTip[2]{}, highTip[2]{};
     bool sampledTip[2]{};
     float lastTip[2][3]{}, lastStep[2][3]{};
     for (int frame = 0;; ++frame)
     {
-        const float t = static_cast<float>(TourShow::advance(41., frame / 60.));
+        const float t = static_cast<float>(TourShow::advance(40.3, frame / 120.));
         if (t > 42.6f)
             break;
         OceanWorld::seaLife(0, boxes, &pictures, t);
@@ -390,6 +409,8 @@ int main()
             {
                 const float tip = box.model[12 + axis] + box.model[axis] * box.hi[0];
                 const float step = tip - lastTip[side][axis];
+                if (axis == 1 && frame >= 2 && step <= 0 && lastStep[side][axis] > 0)
+                    ++peaks[side];
                 const float delta = step - lastStep[side][axis];
                 change += delta * delta;
                 lastTip[side][axis] = tip;
@@ -403,6 +424,8 @@ int main()
                 lowTip[side] = std::fmin(lowTip[side], lastTip[side][1]);
                 highTip[side] = std::fmax(highTip[side], lastTip[side][1]);
             }
+            if (frame >= 2)
+                maxChange = std::fmax(maxChange, std::sqrt(change));
             if (frame >= 2 && !(change < 0.13f * 0.13f))
             {
                 std::printf("wing tip jump at %.3f: %.3f\n", t, std::sqrt(change));
@@ -417,9 +440,10 @@ int main()
     {
         std::printf("chest range %.2f, wing %d range %.2f\n", highChest - lowChest, side,
                     highTip[side] - lowTip[side]);
-        if (!(highTip[side] - lowTip[side] > 10.f))
+        if (peaks[side] < 4 || !(highTip[side] - lowTip[side] > 10.f))
             return 1;
     }
+    std::printf("max change %.3f peaks %d %d\n", maxChange, peaks[0], peaks[1]);
     const auto jawAngle = [&](float t) {
         OceanWorld::seaLife(0, boxes, &pictures, t);
         const OceanWorld::Box *upper = nullptr, *lower = nullptr;
