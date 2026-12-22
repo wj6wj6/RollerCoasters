@@ -4783,7 +4783,7 @@ std::vector<double> railTime()
     TourShow::railPoint(0, prev);
     // A gentler pull out of bends leaves time to look around between the drops.
     constexpr double gravity = 15, relaxation = 110;
-    constexpr double topSpeed = 48;
+    static constexpr double topSpeed = 48;
     double energy = 0;
     for (int i = 1; i <= lastTick; ++i)
     {
