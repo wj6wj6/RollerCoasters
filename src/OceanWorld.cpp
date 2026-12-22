@@ -2164,25 +2164,26 @@ void dragonArt(SeaCreatures::Picture &pic)
     }
     // The two cheek faces of the head net have opposite U directions.
     // A dark vertical slit divides two stepped amber highlights.
-    constexpr const char *eye[] = {"..a", ".#y", ".#y", "g#a", "y#g", "a#."};
+    constexpr const char *eye[] = {"...g", "..ay", ".#yy", "g#yy", "y#ya",
+                                   "y#yg", "y#g.", "a#..", "g..."};
     for (int y = 0; y < 32; ++y)
         for (int x = 0; x < 64; ++x)
         {
             const int cheek = x < 16 ? 15 - x : x - 32;
             const int u = cheek - 7;
             const int v = 30 - y;
-            const char pixel = (u >= 0 && u < 3 && v >= 0 && v < 6) ? eye[v][u] : '.';
+            const char pixel = (u >= 0 && u < 4 && v >= 0 && v < 9) ? eye[v][u] : '.';
             const int scale = (x / 3 + y / 2) % 4 * 6;
             if (cheek >= 1 && cheek <= 2 && y >= 22 && y <= 26)
                 put(128 + x, 96 + y, 14, 13, 14);
             else if (y >= 16 && y < 18)
                 put(128 + x, 96 + y, 21, 15, 17);
             else if (pixel == 'a')
-                put(128 + x, 96 + y, 88, 75, 40);
+                put(128 + x, 96 + y, 241, 179, 23);
             else if (pixel == 'g')
-                put(128 + x, 96 + y, 79, 64, 33);
+                put(128 + x, 96 + y, 177, 108, 10);
             else if (pixel == 'y')
-                put(128 + x, 96 + y, 116, 101, 48);
+                put(128 + x, 96 + y, 255, 222, 41);
             else if (pixel == '#')
                 put(128 + x, 96 + y, 13, 9, 9);
             else
@@ -2650,7 +2651,8 @@ void flyDragon(Life &life, float age)
     life.rotate(-gape / 2, 1, 0, 0);
     if (life.atlas >= 0)
     {
-        constexpr float depth = 3.86f;
+        // Limit the throat to the hinge so the space between the teeth stays open.
+        constexpr float depth = 0.84f;
         const float h = depth * tanf(gape * 0.00872664626f);
         life.box(-1.08f, -h, -depth, 1.08f, h, 0);
         dragonTile(life, 224, 0, 3, 15.5f, 2, 31);

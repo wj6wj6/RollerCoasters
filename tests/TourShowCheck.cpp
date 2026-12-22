@@ -282,7 +282,7 @@ int main()
     for (int x : {128 + 7, 128 + 32 + 8})
     {
         const size_t pos = static_cast<size_t>(((96 + 27) * art.width + x) * 4);
-        if (art.rgba[pos] >= 40 || art.rgba[pos - 4] < 70 || art.rgba[pos + 4] < 70)
+        if (art.rgba[pos] >= 40 || art.rgba[pos - 4] < 160 || art.rgba[pos + 4] < 160)
             return 1;
     }
     for (int y : {78, 94})
@@ -360,6 +360,9 @@ int main()
                 ++heads;
             if (box.netV[0] == 64.5f / 128 || box.netV[0] == 80.5f / 128)
                 ++strips;
+            // The throat must stop before the first tooth on either jaw.
+            if (box.netU[0] == 224.5f / 256 && box.lo[2] < -1.f)
+                return 1;
             if (box.netV[0] == 0.5f / 128 && box.hi[0] == 23)
                 ++wings;
             if (box.netV[0] == 0.75f && (box.netU[0] == 0.5f || box.netU[0] == 0.75f))
