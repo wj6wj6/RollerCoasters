@@ -51,7 +51,7 @@ flowchart LR
     Menu --> Saved
     Script[scripts/control-app.ps1] -->|--doctor / --screenshot| Main
     Main -->|applyOptions| Window
-    Menu -->|Auto Ride、Train 或 Chase| Window
+    Menu -->|Auto Ride 或 Cinematic 啟動自動運鏡| Window
     Window -->|世界顯示後的播放時間| Pace[TourShow::advance / 坡度與慣性、彎前緩煞、入水與觀賞區減速]
     Pace -->|反查演出位置| Show[TourShow / 弧長查表、演出事件、日照與視角]
     Show -->|trainU| Track
