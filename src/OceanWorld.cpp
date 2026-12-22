@@ -4372,9 +4372,13 @@ void viewingTube(Life &life)
                 life.box(x0, y0, z, x1, y1, z + 10);
                 auto &b = life.out.back();
                 b.picture = kGlassPicture;
-                b.netV[0] = 0;
+                // Glass has its own 4 x 2 net of 64-pixel tiles, independent of the tour atlas.
+                b.netU[0] = b.netV[0] = 0;
                 for (int j = 1; j <= 3; ++j)
+                {
+                    b.netU[j] = 0.25f;
                     b.netV[j] = 0.5f;
+                }
             };
             pane(-8, -4, -7.96f, 7);
             pane(7.96f, -4, 8, 7);

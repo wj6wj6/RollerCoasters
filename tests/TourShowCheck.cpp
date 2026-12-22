@@ -551,7 +551,14 @@ int main()
         for (const auto &box : boxes)
         {
             if (box.picture == atlas - 1)
+            {
+                if (box.netU[0] != 0 || box.netV[0] != 0)
+                    return 1;
+                for (int axis = 1; axis <= 3; ++axis)
+                    if (box.netU[axis] != 0.25f || box.netV[axis] != 0.5f)
+                        return 1;
                 ++panes;
+            }
             if (box.colour[0] == 255 && box.colour[1] == 145 && box.colour[2] == 38 && box.glow > 1)
                 ++eyes;
         }

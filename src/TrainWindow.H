@@ -139,7 +139,7 @@ class TrainWindow
         Chase,
         Auto
     };
-    void beginShow(float at = 0, RideShot shot = RideShot::Front);
+    void beginShow(float at = 0, RideShot shot = RideShot::Auto);
     float chaseBlend = 0;
     bool autoShot() const
     {
