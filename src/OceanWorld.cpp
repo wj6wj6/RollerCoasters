@@ -2438,7 +2438,16 @@ void flyDragon(Life &life, float age)
     // Integrate a constant-speed turn, then leave on its tangent.
     // The torso and snout keep moving together through the breach.
     constexpr float speed = 18.5f, turnRate = 0.69f;
-    const float turnTime = std::clamp(age, 0.f, 1.25f);
+    constexpr float turnDuration = 1.25f;
+    const float turnTime = std::clamp(age, 0.f, turnDuration);
+    // Ramp angular velocity at both ends. The centre follows the same
+    // constant-speed arc while the long wings ease into and out of the turn.
+    constexpr float ramp = 0.26f;
+    const float edge = std::fmin(turnTime, turnDuration - turnTime);
+    const float eased = edge < ramp ? edge * edge / (2 * ramp) : edge - ramp / 2;
+    const float halfTurn = eased * turnDuration / (turnDuration - ramp);
+    const float heading =
+        turnRate * (turnTime < turnDuration / 2 ? halfTurn : turnDuration - halfTurn);
     const float angle = turnRate * turnTime;
     const float straight = speed * (age - turnTime);
     const float dx = speed / turnRate * (cosf(angle) - 1) - straight * sinf(angle);
@@ -2448,7 +2457,9 @@ void flyDragon(Life &life, float age)
     // The snout meets the lintel at age zero. The chest sinks under the raised
     // wings, then gains height a little after the shoulders drive down.
     const float stroke = 3.25f * age + 0.16f;
-    const float glide = TourShow::fade(age, 0.62f, 1.18f);
+    // Ease acceleration as well as speed when the wings settle into the glide.
+    const float phase = std::clamp((age - 0.46f) / 0.79f, 0.f, 1.f);
+    const float glide = phase * phase * phase * (10 + phase * (6 * phase - 15));
     const float lift = 4 + 6 * (1 - TourShow::fade(age, -0.46f, 0.02f)) + 6.9f * glide;
     // Round the vertical reversal at the arch instead of snapping from descent to climb.
     const float rise = 3 * (sqrtf(age * age + 0.04f) - 0.2f);
@@ -2457,7 +2468,7 @@ void flyDragon(Life &life, float age)
         10 + lift + rise - 17 * (1 - TourShow::fade(age, -1.16f, -0.6f)) +
             8 * (TourShow::fade(age, -1.08f, -0.69f) - TourShow::fade(age, -0.69f, -0.08f)),
         1.68f + reach * 1.28f + dz + 22 * approach);
-    life.rotate(-69 * approach + 57.29578f * angle, 0, 1, 0);
+    life.rotate(-69 * approach + 57.29578f * heading, 0, 1, 0);
     life.rotate(21 * approach + 21 * bank * (1 - glide), 0, 0, 1);
     life.scale(1.28f, 1.28f, 1.28f);
     life.colour(42, 44, 49);

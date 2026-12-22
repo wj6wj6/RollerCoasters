@@ -312,6 +312,42 @@ int main()
             if (art.rgba[a] != art.rgba[a + 80 * 4] || ((x == 0 || x == 79) && art.rgba[a] != 0))
                 return 1;
         }
+    // A continuous chest trajectory can still snap the wing tips when yaw stops.
+    // Compare successive frame displacements in real ride time, not cue time.
+    float lastTip[2][3]{}, lastStep[2][3]{};
+    for (int frame = 0;; ++frame)
+    {
+        const float t = static_cast<float>(TourShow::advance(41., frame / 60.));
+        if (t > 42.6f)
+            break;
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        int side = 0;
+        for (const auto &box : boxes)
+        {
+            if (box.picture != atlas || box.hi[0] != 23 || box.hi[1] != 0)
+                continue;
+            if (side >= 2)
+                return 1;
+            float change = 0;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const float tip = box.model[12 + axis] + box.model[axis] * box.hi[0];
+                const float step = tip - lastTip[side][axis];
+                const float delta = step - lastStep[side][axis];
+                change += delta * delta;
+                lastTip[side][axis] = tip;
+                lastStep[side][axis] = step;
+            }
+            if (frame >= 2 && !(change < 0.13f * 0.13f))
+            {
+                std::printf("wing tip jump at %.3f: %.3f\n", t, std::sqrt(change));
+                return 1;
+            }
+            ++side;
+        }
+        if (side != 2)
+            return 1;
+    }
     const auto jawAngle = [&](float t) {
         OceanWorld::seaLife(0, boxes, &pictures, t);
         const OceanWorld::Box *upper = nullptr, *lower = nullptr;
