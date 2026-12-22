@@ -18,6 +18,7 @@
 *************************************************************************/
 
 #include "stdio.h"
+#include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
@@ -32,6 +33,7 @@
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -44,15 +46,23 @@
 // On a laptop with two graphics cards, ask for the faster one, as games do:
 // the NVIDIA and AMD drivers look for these exported names in the exe.
 // Measured on an AMD 860M + RTX 5060 laptop: about twice the frame rate.
+// (Linux has no such names: Vulkan picks the discrete card itself, and
+// OpenGL follows the PRIME variables the program is started with.)
 extern "C"
 {
     __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
     __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
+#else
+#include <spawn.h>
+
+extern char **environ;
+#endif
 
 // Load and Save default to TrackFiles\ beside the exe, however it was started
 // (Visual Studio, a double click, a terminal elsewhere). The build creates the
 // folder; it is made again here in case it was deleted.
+#ifdef _WIN32
 static void useExeFolderForTrackFiles()
 {
     wchar_t path[MAX_PATH] = {};
@@ -66,6 +76,28 @@ static void useExeFolderForTrackFiles()
     if (SetCurrentDirectoryW(path))
         CreateDirectoryW(L"TrackFiles", nullptr);
 }
+#else
+// The program's own file, as the kernel knows it (a symlink to it is followed).
+static std::filesystem::path exePath()
+{
+    std::error_code error;
+    const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", error);
+    return error ? std::filesystem::path() : self;
+}
+
+// Linux keeps the same layout: TrackFiles/, data/ and assets/ beside the
+// program, wherever it is started from.
+static void useExeFolderForTrackFiles()
+{
+    const std::filesystem::path self = exePath();
+    if (self.empty())
+        return;
+    std::error_code error;
+    std::filesystem::current_path(self.parent_path(), error);
+    if (!error)
+        std::filesystem::create_directories("TrackFiles", error);
+}
+#endif
 
 // Paths on the command line are relative to where the program was started,
 // not to the exe's folder it moves to.
@@ -84,6 +116,10 @@ static void makeAbsolute(std::string &path)
 // main()'s argv is in the ANSI code page, which cannot hold every name.
 static std::vector<std::string> utf8Arguments(int argc, char **argv)
 {
+#ifndef _WIN32
+    // Linux hands the bytes as they were typed, UTF-8 in any current locale.
+    return std::vector<std::string>(argv, argv + argc);
+#else
     std::vector<std::string> args;
     int count = 0;
     LPWSTR *wide = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -95,6 +131,7 @@ static std::vector<std::string> utf8Arguments(int argc, char **argv)
     if (wide)
         LocalFree(wide);
     return args;
+#endif
 }
 
 // Starts the program again (Renderer changed, Restart Now): a new copy of
@@ -102,6 +139,14 @@ static std::vector<std::string> utf8Arguments(int argc, char **argv)
 // ends. As a block game asks to be restarted for a new graphics mode.
 static bool restartProgram()
 {
+#ifndef _WIN32
+    const std::string path = exePath().string();
+    if (path.empty())
+        return false;
+    char *const args[] = {const_cast<char *>(path.c_str()), nullptr};
+    pid_t child = 0;
+    return posix_spawn(&child, path.c_str(), nullptr, nullptr, args, environ) == 0;
+#else
     wchar_t path[MAX_PATH] = {};
     const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
     if (length == 0 || length >= MAX_PATH)
@@ -116,6 +161,36 @@ static bool restartProgram()
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return true;
+#endif
+}
+
+// Whether the environment variable `name` is set to exactly `value`.
+// (MSVC deprecates getenv, C4996, for _dupenv_s.)
+static bool environmentSays(const char *name, const char *value)
+{
+#ifdef _WIN32
+    char *text = nullptr;
+    size_t length = 0;
+    const bool same = _dupenv_s(&text, &length, name) == 0 && text && std::strcmp(text, value) == 0;
+    std::free(text);
+    return same;
+#else
+    const char *text = std::getenv(name);
+    return text && std::strcmp(text, value) == 0;
+#endif
+}
+
+// A message for the person when there is no window to show it in: a
+// message box on Windows, the terminal (stderr) elsewhere.
+static void tellPerson(const std::string &text, bool warning)
+{
+#ifdef _WIN32
+    MessageBoxA(nullptr, text.c_str(), "Train and Roller Coaster",
+                warning ? MB_ICONWARNING : MB_ICONERROR);
+#else
+    std::fprintf(stderr, "Train and Roller Coaster: %s%s\n",
+                 warning ? "" : "error: ", text.c_str());
+#endif
 }
 
 // Step 3 of the move to Vulkan, measured: the processor and the card each
@@ -413,6 +488,9 @@ int main(int argc, char **argv)
 
     TrainWindow tw;
     tw.automated = automated;
+    tw.vulkanValidation = options.mode == AppControl::Mode::Doctor ||
+                          options.mode == AppControl::Mode::Screenshot ||
+                          environmentSays("ROLLERCOASTERS_VULKAN_VALIDATION", "1");
     if (automated)
         tw.materials = Materials::Table(); // the defaults, not a slider moved on this computer
     else
@@ -445,7 +523,7 @@ int main(int argc, char **argv)
         if (automated)
             AppControl::report({{"window", false, error}}, stdout);
         else
-            MessageBoxA(nullptr, error.c_str(), "Train and Roller Coaster", MB_ICONERROR);
+            tellPerson(error, false);
         return AppControl::kFail;
     }
     if (!tw.applyOptions(options, error))
@@ -478,18 +556,15 @@ int main(int argc, char **argv)
         if (automated)
             AppControl::report({{"vulkan", false, tw.vulkanError}}, stdout);
         else
-            MessageBoxA(nullptr,
-                        ("Vulkan stopped drawing:\n" + tw.vulkanError +
-                         "\n\nRenderer is set back to OpenGL.")
-                            .c_str(),
-                        "Train and Roller Coaster", MB_ICONWARNING);
+            tellPerson("Vulkan stopped drawing:\n" + tw.vulkanError +
+                           "\n\nRenderer is set back to OpenGL.",
+                       true);
         return AppControl::kFail;
     }
     if (!automated)
     {
         if (tw.restartAsked && !restartProgram())
-            MessageBoxA(nullptr, "Could not start the program again; start it yourself.",
-                        "Train and Roller Coaster", MB_ICONWARNING);
+            tellPerson("Could not start the program again; start it yourself.", true);
         return AppControl::kPass;
     }
     if (tw.trainView->automationResult < 0)

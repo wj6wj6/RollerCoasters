@@ -29,8 +29,9 @@ const PresetDetails kPresetDetails[GraphicsSettings::kPresets] = {
     // shader path's: not looked at, as High's)
     {false, G::ShadowsHigh, false, false, G::LevelOff, 0, G::LevelHigh, true, G::ParticlesAll,
      G::CloudsFancy},
-    // Low
-    {true, G::ShadowsOff, false, false, G::LevelOff, 0, G::LevelLow, false, G::ParticlesDecreased,
+    // Low: the sea mirrors the sky alone (phase 4: Low's small mirrored
+    // picture cost the 860M 1 to 2 ms more than Off)
+    {true, G::ShadowsOff, false, false, G::LevelOff, 0, G::LevelOff, false, G::ParticlesDecreased,
      G::CloudsFast},
     // Medium
     {true, G::ShadowsMedium, true, false, G::LevelOff, 1, G::LevelMedium, true, G::ParticlesAll,

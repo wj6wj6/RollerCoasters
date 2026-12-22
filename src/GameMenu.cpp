@@ -1168,7 +1168,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                 changed = true;
             }
             explain(R(1), {"The sun's shadows: Low only near the camera, Medium",
-                           "far too, High sharper far off, Ultra sharper near."});
+                           "far too, High sharper near and far, Ultra sharper near."});
         }
         else
         {
@@ -1573,7 +1573,11 @@ void GameMenu::drawControls(TrainWindow &tw, ui::Gui &gui)
     // The list: name, key, second key, Reset; rows that fit, scrolled by the wheel.
     const int x0 = cx - 157;
     const int listTop = 30;
-    const int listBottom = gui.height() - 52;
+#ifdef _WIN32
+    const int listBottom = gui.height() - 52; // Lock Windows Key goes below it
+#else
+    const int listBottom = gui.height() - 30;
+#endif
     const ui::Rect area = {x0 - 2, listTop - 1, 320, listBottom - listTop + 2};
     const std::vector<KeyRow> rows = keyRows();
     const int count = static_cast<int>(rows.size());
@@ -1635,9 +1639,12 @@ void GameMenu::drawControls(TrainWindow &tw, ui::Gui &gui)
 
     // Not a key, but where a block game's players look for keyboard
     // settings: the Windows key does nothing while playing (WindowsKey.h).
+    // Windows only: on Linux the desktop takes the key before any window.
+#ifdef _WIN32
     if (gui.toggle({cx - 155, gui.height() - 47, 310, kButtonH}, "Lock Windows Key",
                    keys.lockWindowsKey))
         tw.keysChanged();
+#endif
     const int buttonsY = gui.height() - 25;
     if (gui.button({cx - 155, buttonsY, 150, kButtonH}, "Reset All", !keys.allDefault()))
     {

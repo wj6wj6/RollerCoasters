@@ -22,14 +22,14 @@ bool VulkanGame::load(std::string &error)
     return true;
 }
 
-bool VulkanGame::start(GLFWwindow *window, std::string &error)
+bool VulkanGame::start(GLFWwindow *window, std::string &error, bool validate)
 {
     if (!glfwVulkanSupported())
     {
         error = "GLFW cannot show Vulkan in a window here";
         return false;
     }
-    if (m_renderer.start(window, error) && m_gui.start(m_renderer, error))
+    if (m_renderer.start(window, error, validate) && m_gui.start(m_renderer, error))
         return true;
     stop();
     return false;

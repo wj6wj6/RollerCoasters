@@ -201,6 +201,11 @@ int main()
     check(refused({"--screenshot"}), "an option without its value is refused");
     check(parses({"--tour-at", "84.5"}, options, error) && options.tourAt == 84.5f,
           "cinematic preview");
+    check(parses({"--tour-elapsed", "133", "--director"}, options, error) && options.tourElapsed &&
+              options.tourAt == 133 && options.director && refused({"--tour-elapsed", "-1"}) &&
+              refused({"--tour-at", "5", "--tour-elapsed", "10"}) &&
+              refused({"--tour-elapsed", "1", "--tour-at", "0"}),
+          "elapsed ride time and cue are exclusive");
     check(parses({"--director", "--tour-at", "0"}, options, error) && options.director,
           "auto camera");
     check(refused({"--director"}) &&

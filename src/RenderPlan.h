@@ -26,12 +26,17 @@ struct Shadows
     int farSize = 0;
 };
 Shadows shadows(int level);
+// The maps a renderer keeps for Lighting (Shader or Classic) and a Shadows
+// level: Classic's shadows are planar and need none, so Off's small ones
+// there (Vulkan keeps its sun's maps in Classic too; phase 4's review).
+Shadows shadowMaps(bool lighting, int level);
 
 // The sea's reflections at a Water Reflections level: whether the scene is
 // drawn mirrored (else the sea mirrors the sky alone, worked out per pixel),
 // at what share of the window a side (SeaPlan::reflectionSize), and whether
 // the water traces what is on screen in it too (screen space reflections:
-// the sea's near-field, the ponds' banks).
+// the sea's near-field, the ponds' banks; and the rain's puddles and wet
+// walls, which without it mirror the sky alone).
 struct WaterReflections
 {
     bool mirror = true;
