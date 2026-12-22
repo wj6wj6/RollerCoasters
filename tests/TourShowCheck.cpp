@@ -542,6 +542,38 @@ int main()
             strips != jaws || wings != jaws)
             return 1;
     }
+    // The gallery uses transparent texels, leaving the pack slots intact.
+    if (atlas < 1)
+        return 1;
+    const auto &glass = pictures[static_cast<size_t>(atlas - 1)];
+    int clear = 0;
+    for (size_t i = 3; i < glass.rgba.size(); i += 4)
+        if (glass.rgba[i] == 0)
+            ++clear;
+    const int pixels = glass.width * glass.height;
+    if (clear <= pixels * 9 / 10 || clear >= pixels)
+        return 1;
+    for (float t : {90.85f, 92.65f, 93.7f, 94.7f, 93.7f, -1.f})
+    {
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        int panes = 0, eyes = 0;
+        for (const auto &box : boxes)
+        {
+            if (box.picture == atlas - 1)
+            {
+                if (box.netU[0] != 0 || box.netV[0] != 0)
+                    return 1;
+                for (int axis = 1; axis <= 3; ++axis)
+                    if (box.netU[axis] != 0.25f || box.netV[axis] != 0.5f)
+                        return 1;
+                ++panes;
+            }
+            if (box.colour[0] == 255 && box.colour[1] == 145 && box.colour[2] == 38 && box.glow > 1)
+                ++eyes;
+        }
+        if (panes != (t < 0 ? 0 : 48) || eyes != (t == 93.7f ? 2 : 0))
+            return 1;
+    }
     auto packed = pictures;
     packed[0].width = packed[0].height = 32;
     packed[0].rgba.assign(32 * 32 * 4, 255);
