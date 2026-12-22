@@ -303,7 +303,7 @@ int main()
                 ++feet;
             if (box.lo[0] == -0.19f && box.hi[2] == 0.23f)
                 ++toes;
-            if (box.lo[0] == -0.43f && box.hi[2] == 0.46f)
+            if (box.lo[0] == -0.26f && box.hi[2] == 0.28f && box.hi[1] == 1.32f)
                 ++horns;
             const bool inner = box.lo[1] == -0.12f && box.hi[1] == 0.12f;
             const bool outer = box.lo[1] == 0 && box.hi[1] == 0 && box.hi[0] == 23;
@@ -319,7 +319,7 @@ int main()
             bottom = std::fmin(bottom, y);
         }
         if (!foundArch || !foundChest || panels != 6 || hips != 2 || feet != 2 || toes != 6 ||
-            horns != 4 || !(bottom > rail + 5))
+            horns != 2 || !(bottom > rail + 5))
         {
             std::printf("wing clearance at %.3f: %.2f (%d panels)\n", t, bottom - rail, panels);
             return 1;

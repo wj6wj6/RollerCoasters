@@ -2659,22 +2659,11 @@ void flyDragon(Life &life, float age)
     {
         life.push();
         life.scale(static_cast<float>(side), 1, 1);
-        for (int horn = 0; horn < 2; ++horn)
-        {
-            life.push();
-            life.translate(horn ? 1.24f : 1.16f, horn ? 0.55f : 1.44f, -0.38f);
-            life.rotate(horn ? -26.f : -6.f, 0, 0, 1);
-            life.rotate(horn ? 78.f : 9.f, 1, 0, 0);
-            life.colour(70, 65, 58);
-            life.box(-0.43f, -0.38f, -0.46f, 0.43f, horn ? 3.45f : 3.22f, 0.46f);
-            if (!horn)
-            {
-                life.translate(0, 3.07f, 0);
-                life.rotate(-45, 1, 0, 0);
-                life.box(-0.29f, -0.12f, -0.3f, 0.29f, 3.55f, 0.3f);
-            }
-            life.pop();
-        }
+        // Keep the short horn tips behind the eyes and swept back over the neck.
+        life.translate(1.02f, 1.48f, 0.36f);
+        life.rotate(58, 1, 0, 0);
+        life.colour(58, 56, 54);
+        life.box(-0.26f, -0.22f, -0.28f, 0.26f, 1.32f, 0.28f);
         life.pop();
     }
     life.push();
