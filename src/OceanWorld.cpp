@@ -2669,7 +2669,7 @@ void flyDragon(Life &life, float age)
     // Half-angle bisects the open jaw so the throat meets both lips.
     life.translate(0, -0.78f, -0.48f);
     const float gape =
-        31 + 6 * TourShow::fade(age, -0.12f, 0.44f) - 32 * TourShow::fade(age, 0.56f, 1.36f);
+        31 + 6 * TourShow::fade(age, -0.12f, 0.44f) - 6 * TourShow::fade(age, 0.56f, 1.36f);
     life.rotate(-gape / 2, 1, 0, 0);
     if (life.atlas >= 0)
     {

@@ -433,9 +433,9 @@ int main()
         const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
         return gape;
     };
-    const float open = jawAngle(41.4f), closing = jawAngle(41.65f), rest = jawAngle(41.95f);
-    std::printf("jaw %.2f %.2f %.2f\n", open, closing, rest);
-    if (!(open >= 30 && open <= 45 && closing < open && rest < closing && rest >= 3 && rest < 7))
+    const float open = jawAngle(41.4f), passing = jawAngle(41.65f), rest = jawAngle(41.95f);
+    std::printf("jaw %.2f %.2f %.2f\n", open, passing, rest);
+    if (!(open >= 30 && open <= 45 && passing < open && rest < passing && rest >= 27 && rest <= 31))
         return 1;
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {
