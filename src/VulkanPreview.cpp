@@ -358,7 +358,7 @@ std::string clockText(float hour)
     int minutes = static_cast<int>(std::fmod(hour, 24.0f) * 60.0f + 0.5f) % (24 * 60);
     if (minutes < 0)
         minutes += 24 * 60;
-    char text[8];
+    char text[16]; // "23:59"; room for any int, as GCC's -Wformat-truncation asks
     std::snprintf(text, sizeof(text), "%02d:%02d", minutes / 60, minutes % 60);
     return text;
 }
@@ -831,7 +831,7 @@ Result run(const Settings &settings)
                     stats.push_back(line[8]);
                 }
                 window.stats = stats;
-                char title[384];
+                char title[sizeof(line[0]) * 4 + 16]; // four whole lines and the bars
                 std::snprintf(title, sizeof(title), "%s  |  %s  |  %s  |  %s", line[0], line[1],
                               line[2], line[3]);
                 glfwSetWindowTitle(glfwWindow, title);

@@ -41,6 +41,20 @@
       }
     },
     {
+      "name": "linux",
+      "displayName": "Linux / clang / Ninja Multi-Config",
+      "description": "The program on Linux (X11, or Wayland through XWayland): clang, GLFW built from include/, the system's OpenGL and GLU, Vulkan through volk",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/out/build/linux-app",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "ROLLERCOASTERS_BUILD_TESTS": "ON"
+      },
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
+    },
+    {
       "name": "analyze",
       "inherits": "windows",
       "binaryDir": "${sourceDir}/out/build/analyze",
@@ -49,6 +63,8 @@
   ],
   "buildPresets": [
     {"name": "vs-debug", "displayName": "Debug", "configurePreset": "vs", "configuration": "Debug"},
-    {"name": "vs-release", "displayName": "Release", "configurePreset": "vs", "configuration": "Release"}
+    {"name": "vs-release", "displayName": "Release", "configurePreset": "vs", "configuration": "Release"},
+    {"name": "linux-debug", "displayName": "Linux Debug", "configurePreset": "linux", "configuration": "Debug"},
+    {"name": "linux-release", "displayName": "Linux Release", "configurePreset": "linux", "configuration": "Release"}
   ]
 }

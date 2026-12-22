@@ -1,9 +1,18 @@
 cmake_minimum_required(VERSION 3.25)
 project(RollerCoasters VERSION 0.1.0 LANGUAGES C CXX)
 
-if(NOT WIN32 OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"
-        OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "RollerCoasters needs Windows x64 with MSVC or clang-cl (Win32 input, the bundled OpenGL import libraries). Use the windows or clang preset.")
+# Windows x64 with MSVC or clang-cl (Win32 input, the bundled OpenGL import
+# libraries), or Linux on X11 (Wayland desktops through XWayland) with the
+# system's OpenGL and GLU. See docs/adr/0033-linux-build.md.
+if(WIN32)
+    if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "On Windows RollerCoasters needs x64 with MSVC or clang-cl. Use the windows or clang preset.")
+    endif()
+    set(ROLLERCOASTERS_LINUX OFF)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(ROLLERCOASTERS_LINUX ON)
+else()
+    message(FATAL_ERROR "RollerCoasters builds on Windows x64 (MSVC or clang-cl) and on Linux. ${CMAKE_SYSTEM_NAME} is not supported.")
 endif()
 
 option(ROLLERCOASTERS_BUILD_TESTS "Build regression and integration checks" ON)
@@ -12,43 +21,95 @@ option(ROLLERCOASTERS_ANALYZE "Run MSVC static analysis on first-party C++" OFF)
 add_library(project_options INTERFACE)
 target_compile_features(project_options INTERFACE cxx_std_17)
 target_compile_definitions(project_options INTERFACE
-    _XKEYCHECK_H
     ROLLERCOASTERS_VERSION="${PROJECT_VERSION}")
-target_compile_options(project_options INTERFACE /W3 /WX /utf-8)
-if(ROLLERCOASTERS_ANALYZE)
-    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        message(FATAL_ERROR "MSVC static analysis requires the analyze preset. Build Clang separately with the clang preset.")
+if(ROLLERCOASTERS_LINUX)
+    # C++17 exactly: newer GCC defaults to C++20, where path::u8string()
+    # returns std::u8string and the UTF-8 path code (Utf8File.H) no longer builds.
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    # Warnings are errors, as /W3 /WX on Windows; ON for clang (the linux
+    # preset, CI). Another compiler or version may warn about new things:
+    # -DROLLERCOASTERS_WARNINGS_AS_ERRORS=OFF still builds then.
+    option(ROLLERCOASTERS_WARNINGS_AS_ERRORS "Linux: treat compiler warnings as errors" ON)
+    # MSVC's #pragma warning is for Windows only.
+    target_compile_options(project_options INTERFACE -Wall -Wno-unknown-pragmas)
+    if(ROLLERCOASTERS_WARNINGS_AS_ERRORS)
+        target_compile_options(project_options INTERFACE -Werror)
     endif()
-    target_compile_options(project_options INTERFACE /analyze /analyze:external-)
+    if(ROLLERCOASTERS_ANALYZE)
+        message(FATAL_ERROR "MSVC static analysis runs on Windows only (the analyze preset).")
+    endif()
+else()
+    target_compile_definitions(project_options INTERFACE _XKEYCHECK_H)
+    target_compile_options(project_options INTERFACE /W3 /WX /utf-8)
+    if(ROLLERCOASTERS_ANALYZE)
+        if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+            message(FATAL_ERROR "MSVC static analysis requires the analyze preset. Build Clang separately with the clang preset.")
+        endif()
+        target_compile_options(project_options INTERFACE /analyze /analyze:external-)
+    endif()
 endif()
 
-# OpenGL and GLU: the course's headers (include/GL) and import libraries (lib/).
+# OpenGL and GLU: on Windows the course's headers (include/GL) and import
+# libraries (lib/); on Linux the system's (libGL from the driver, Mesa's GLU).
 add_library(opengl INTERFACE)
-target_include_directories(opengl SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(opengl INTERFACE
-    "${PROJECT_SOURCE_DIR}/lib/OpenGL32.Lib"
-    "${PROJECT_SOURCE_DIR}/lib/GlU32.Lib")
+if(ROLLERCOASTERS_LINUX)
+    set(OpenGL_GL_PREFERENCE GLVND)
+    find_package(OpenGL REQUIRED COMPONENTS OpenGL)
+    if(NOT OPENGL_GLU_FOUND)
+        message(FATAL_ERROR "GLU was not found: install Mesa's GLU (libglu1-mesa-dev on Debian and Ubuntu, glu on Arch).")
+    endif()
+    target_link_libraries(opengl INTERFACE OpenGL::GL OpenGL::GLU)
+else()
+    target_include_directories(opengl SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(opengl INTERFACE
+        "${PROJECT_SOURCE_DIR}/lib/OpenGL32.Lib"
+        "${PROJECT_SOURCE_DIR}/lib/GlU32.Lib")
+endif()
 
 # Generated third-party C is built separately from the first-party warning policy.
 add_library(glad STATIC include/glad4.6/src/glad.c)
 target_include_directories(glad SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/include/glad4.6/include")
+target_link_libraries(glad PUBLIC ${CMAKE_DL_LIBS})
 
 # GLFW 3.4 (include/glfw-3.4, zlib licence): the window, its OpenGL context and
-# the input. Built from source for Win32 only, outside the first-party warning
-# policy like glad.
+# the input. Built from source, outside the first-party warning policy like
+# glad: for Win32 on Windows, for X11 on Linux (it opens libX11 and the rest
+# at run time and needs only their headers to build).
 set(GLFW_DIR "${PROJECT_SOURCE_DIR}/include/glfw-3.4")
 add_library(glfw STATIC
     ${GLFW_DIR}/src/context.c ${GLFW_DIR}/src/init.c ${GLFW_DIR}/src/input.c
     ${GLFW_DIR}/src/monitor.c ${GLFW_DIR}/src/platform.c ${GLFW_DIR}/src/vulkan.c
     ${GLFW_DIR}/src/window.c ${GLFW_DIR}/src/egl_context.c ${GLFW_DIR}/src/osmesa_context.c
     ${GLFW_DIR}/src/null_init.c ${GLFW_DIR}/src/null_monitor.c ${GLFW_DIR}/src/null_window.c
-    ${GLFW_DIR}/src/null_joystick.c
-    ${GLFW_DIR}/src/win32_init.c ${GLFW_DIR}/src/win32_joystick.c ${GLFW_DIR}/src/win32_module.c
-    ${GLFW_DIR}/src/win32_monitor.c ${GLFW_DIR}/src/win32_time.c ${GLFW_DIR}/src/win32_thread.c
-    ${GLFW_DIR}/src/win32_window.c ${GLFW_DIR}/src/wgl_context.c)
+    ${GLFW_DIR}/src/null_joystick.c)
 target_include_directories(glfw SYSTEM PUBLIC "${GLFW_DIR}/include")
-target_compile_definitions(glfw PRIVATE _GLFW_WIN32 UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(glfw PRIVATE gdi32 user32 shell32)
+if(ROLLERCOASTERS_LINUX)
+    find_package(X11 REQUIRED)
+    foreach(header X11_Xrandr_INCLUDE_PATH X11_Xinerama_INCLUDE_PATH X11_Xcursor_INCLUDE_PATH
+            X11_Xi_INCLUDE_PATH X11_Xkb_INCLUDE_PATH)
+        if(NOT ${header})
+            message(FATAL_ERROR "GLFW needs the X11 headers: libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev on Debian and Ubuntu (tests/linux/install-packages.sh), libx11 libxrandr libxinerama libxcursor libxi on Arch.")
+        endif()
+    endforeach()
+    target_sources(glfw PRIVATE
+        ${GLFW_DIR}/src/posix_module.c ${GLFW_DIR}/src/posix_time.c ${GLFW_DIR}/src/posix_thread.c
+        ${GLFW_DIR}/src/posix_poll.c ${GLFW_DIR}/src/linux_joystick.c
+        ${GLFW_DIR}/src/x11_init.c ${GLFW_DIR}/src/x11_monitor.c ${GLFW_DIR}/src/x11_window.c
+        ${GLFW_DIR}/src/xkb_unicode.c ${GLFW_DIR}/src/glx_context.c)
+    target_include_directories(glfw SYSTEM PRIVATE ${X11_INCLUDE_DIR})
+    target_compile_definitions(glfw PRIVATE _GLFW_X11 _DEFAULT_SOURCE)
+    find_package(Threads REQUIRED)
+    target_link_libraries(glfw PRIVATE ${CMAKE_DL_LIBS} m Threads::Threads)
+else()
+    target_sources(glfw PRIVATE
+        ${GLFW_DIR}/src/win32_init.c ${GLFW_DIR}/src/win32_joystick.c ${GLFW_DIR}/src/win32_module.c
+        ${GLFW_DIR}/src/win32_monitor.c ${GLFW_DIR}/src/win32_time.c ${GLFW_DIR}/src/win32_thread.c
+        ${GLFW_DIR}/src/win32_window.c ${GLFW_DIR}/src/wgl_context.c)
+    target_compile_definitions(glfw PRIVATE _GLFW_WIN32 UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(glfw PRIVATE gdi32 user32 shell32)
+endif()
 
 # stb_image 2.30 (include/stb-2.30, public domain): decodes the PNG pictures of
 # texture packs. Its implementation is one generated C file, outside the
@@ -70,6 +131,8 @@ target_include_directories(volk SYSTEM PUBLIC
     "${PROJECT_SOURCE_DIR}/include/volk-1.4.341"
     "${PROJECT_SOURCE_DIR}/include/vulkan-headers-1.4.341/include")
 target_compile_definitions(volk PUBLIC VK_NO_PROTOTYPES)
+# (on Linux volk opens libvulkan.so.1 the same way, through dlopen)
+target_link_libraries(volk PUBLIC ${CMAKE_DL_LIBS})
 
 add_library(Utilities
     src/Utilities/3DUtils.h src/Utilities/3DUtils.cpp
@@ -80,6 +143,7 @@ add_library(Utilities
     src/Utilities/GlfwInput.H src/Utilities/GlfwInput.cpp
     src/Utilities/Platform.H src/Utilities/PlatformLoop.cpp
     src/Utilities/Pnt3f.H src/Utilities/Pnt3f.cpp
+    src/Utilities/SystemGL.h
     src/Utilities/TwoFingerGesture.H src/Utilities/TwoFingerGesture.cpp
     src/Utilities/Utf8File.H)
 # stb_image goes along with Utilities: every target that builds TexturePack.cpp links it.
@@ -169,18 +233,28 @@ add_library(RollerCoastersCore STATIC
 target_include_directories(RollerCoastersCore PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_include_directories(RollerCoastersCore SYSTEM PUBLIC
     "${PROJECT_SOURCE_DIR}/include/glm-0.9.8.5/glm")
-# shell32: Folders.cpp opens a folder in Explorer (ShellExecuteW).
-target_link_libraries(RollerCoastersCore PUBLIC Utilities glad glfw volk shell32)
+target_link_libraries(RollerCoastersCore PUBLIC Utilities glad glfw volk)
+if(NOT ROLLERCOASTERS_LINUX)
+    # shell32: Folders.cpp opens a folder in Explorer (ShellExecuteW).
+    target_link_libraries(RollerCoastersCore PUBLIC shell32)
+endif()
 
-# The Win32 front end: the window, raw touchpad input and the Windows key hook.
+# The front end: the window, its loop and the view. On Windows also the raw
+# touchpad input and the Windows key hook, which Linux has no counterpart of.
 add_executable(RollerCoasters
     src/main.cpp
-    src/TouchpadGestures.H src/TouchpadGestures.cpp
     src/TrainView.H src/TrainView.cpp
     src/TrainWindow.H src/TrainWindow.cpp
-    src/WindowsKey.h src/WindowsKey.cpp)
-# hid: HidP_* parse the raw precision touchpad reports.
-target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore hid imm32)
+    src/WindowsKey.h)
+if(ROLLERCOASTERS_LINUX)
+    target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore)
+else()
+    target_sources(RollerCoasters PRIVATE
+        src/TouchpadGestures.H src/TouchpadGestures.cpp
+        src/WindowsKey.cpp)
+    # hid: HidP_* parse the raw precision touchpad reports.
+    target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore hid imm32)
+endif()
 # Load/Save read and write TrackFiles\ beside the exe (main() moves there), so
 # the build makes the folder and Visual Studio debugs from the exe's folder.
 add_custom_command(TARGET RollerCoasters POST_BUILD
@@ -195,7 +269,12 @@ set_target_properties(RollerCoasters PROPERTIES
 if(ROLLERCOASTERS_BUILD_TESTS)
     enable_testing()
     # The same checks as tests/linux, declared once in tests/Checks.cmake.
-    include(tests/Checks.cmake)
+    # On Linux they run from tests/linux (tests/linux/check.sh), whose
+    # stand-in windows.h also catches names the Windows SDK's macros break;
+    # this build adds the program's own smoke tests only.
+    if(NOT ROLLERCOASTERS_LINUX)
+        include(tests/Checks.cmake)
+    endif()
 
     add_test(NAME VersionCheck COMMAND RollerCoasters --version)
     set_tests_properties(VersionCheck PROPERTIES TIMEOUT 10
