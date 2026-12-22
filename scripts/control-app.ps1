@@ -79,6 +79,7 @@ $Scenarios = @(
     @{ Name = 'show-reveal'; Args = @('--tour-at', '40.88', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-glide'; Args = @('--tour-at', '42.05', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-overhead'; Args = @('--tour-at', '42.02', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wing-clearance'; Args = @('--tour-at', '42.28', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
     @{ Name = 'pace-goat'; Args = @('--tour-elapsed', '16.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'pace-bamboo'; Args = @('--tour-elapsed', '51.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }

@@ -2491,6 +2491,8 @@ void flyDragon(Life &life, float age)
     const float rise = 0.44f * (1 - cosf(2.65f * std::fmax(age, 0.f))) * glide;
     // The wings cycle faster than the body, with the outer joints following.
     const float flap = 5.7f * age + 4.25f;
+    // Carry the final downstroke over the chase camera, then release it out at sea.
+    const float clearance = TourShow::fade(age, 1.52f, 2.28f) - TourShow::fade(age, 2.6f, 3.4f);
     const float drive = sinf(flap);
     const float elbow = sinf(flap - 0.48f);
     const float wrist = sinf(flap - 0.95f);
@@ -2518,7 +2520,7 @@ void flyDragon(Life &life, float age)
         const float outside = side > 0 ? 0.55f * bank * (1 - glide) : 0;
         life.rotate(-12 * outside, 1, 0, 0);
         // The elbow sweeps back, then the wrist folds towards the head.
-        const float beat = 12 * drive;
+        const float beat = 12 * drive + 17 * clearance;
         life.rotate(-5 * (1 - glide) + beat, 0, 0, 1);
         for (int bone = 0; bone < 2; ++bone)
         {
