@@ -2490,7 +2490,15 @@ void flyDragon(Life &life, float age)
     const float level = TourShow::fade(age, 0.18f, 0.94f);
     const float rise = 0.44f * (1 - cosf(2.65f * std::fmax(age, 0.f))) * glide;
     // The wings cycle faster than the body, with the outer joints following.
-    const float flap = 5.7f * age + 4.25f;
+    const float phase = 5.7f * age + 4.25f;
+    // Spend more time lifting and folding the wings than driving them down.
+    const float flap = phase - 0.13f * sinf(phase);
+    const float recovery = 0.5f + 0.5f * cosf(flap - 0.42f);
+    const float turn = sinf(3.14159f * bank);
+    const float roll = 14 * approach - 10 * turn + 3 * sinf(stroke) * glide;
+    // The shoulder dips under the raised wings. Counter the pitch at the neck
+    // so the snout stays aimed at the arch through the last approach stroke.
+    const float heavePitch = -2.1f * sinf(flap - 0.18f);
     // Carry the final downstroke over the chase camera, then release it out at sea.
     const float clearance = TourShow::fade(age, 1.52f, 2.28f) - TourShow::fade(age, 2.6f, 3.4f);
     const float drive = sinf(flap);
@@ -2498,9 +2506,9 @@ void flyDragon(Life &life, float age)
     const float wrist = sinf(flap - 0.95f);
     life.translate(forestX + dx, 14 + forestY + rise, 1.68f + reach * 1.28f + dz + forestZ);
     life.rotate(57.29578f * (heading - 0.56f * approach), 0, 1, 0);
-    life.rotate(14 * approach - 6 * sinf(3.14159f * bank) + 2 * sinf(stroke) * glide, 0, 0, 1);
+    life.rotate(roll, 0, 0, 1);
     const float dip = sinf(3.14159f * std::fmin(before / crest, 1.f));
-    life.rotate(5 * pullUp - 8 * dip * dip, 1, 0, 0);
+    life.rotate(5 * pullUp - 8 * dip * dip + heavePitch, 1, 0, 0);
     life.scale(1.28f, 1.28f, 1.28f);
     life.colour(42, 44, 49);
     life.box(-1.95f, -1.62f, -3, 1.95f, 1.84f, 1.75f);
@@ -2517,7 +2525,7 @@ void flyDragon(Life &life, float age)
         life.scale(static_cast<float>(side), 1, 1);
         life.translate(shoulder, 1.02f, -2.15f);
         // Open the outside shoulder into the turn, retaining the wrist sweep.
-        const float outside = side > 0 ? 0.55f * bank * (1 - glide) : 0;
+        const float outside = side > 0 ? 0.34f * turn : 0;
         life.rotate(-12 * outside, 1, 0, 0);
         // The elbow sweeps back, then the wrist folds towards the head.
         const float beat = 12 * drive + 17 * clearance;
@@ -2527,7 +2535,9 @@ void flyDragon(Life &life, float age)
             const float span = bone ? forearm : upperArm;
             life.push();
             life.rotate(bone ? 39.f - 19 * glide + 8 * elbow : 45.f - 11 * glide, 0, 0, 1);
-            life.rotate(bone ? 12.f + 7 * elbow : -37.f + 10 * glide, 0, 1, 0);
+            life.rotate(bone ? 12.f + 7 * elbow + 12 * recovery
+                             : -37.f + 10 * glide - 10 * recovery,
+                        0, 1, 0);
             life.colour(36, 38, 43);
             life.box(-0.24f, -0.55f, -0.6f, span + 0.24f, 0.55f, 0.6f);
             life.colour(71, 73, 78);
@@ -2541,8 +2551,9 @@ void flyDragon(Life &life, float age)
             for (int axis = 0; axis < 3; ++axis)
                 life.matrix[12 + axis] += span * web.model[axis];
         }
-        life.rotate(-32 - 3 * outside, 0, 1, 0);
-        life.rotate(36 - 19 * glide - 12 * outside, 1, 0, 0);
+        // Sweep the outer panel back on recovery, then open it for the power stroke.
+        life.rotate(-29 - 3 * outside - 23 * recovery, 0, 1, 0);
+        life.rotate(36 - 19 * glide - 12 * outside + 8 * cosf(flap - 0.95f), 1, 0, 0);
         life.rotate(5 + 12 * outside + 14 * wrist - 6 * drive, 0, 0, 1);
         // A single moving wing tip replaces forty strips and separate ribs.
         const float curl = sinf(flap - 1.34f);
@@ -2628,8 +2639,11 @@ void flyDragon(Life &life, float age)
         life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) - (7 - 2 * glide) * bank, 0, 1,
                     0);
         // Let the stroke travel down the tail without accumulating an upward bend.
+        const float delay = age - 0.32f - 0.16f * k;
+        const float ripple =
+            TourShow::fade(delay, 0.f, 0.27f) - TourShow::fade(delay, 0.27f, 0.76f);
         const float wave = cosf(stroke - 1.3f - k * 0.75f);
-        life.rotate((4 - bank) * wave - bank * (1 - level) * (2.1f + 0.4f * k) -
+        life.rotate((4 - bank) * wave + 3 * ripple - bank * (1 - level) * (2.1f + 0.4f * k) -
                         (2 + 2 * k) * TourShow::fade(age - k * 0.16f, 0.35f, 1.56f),
                     1, 0, 0);
         life.colour(42, 44, 49);
@@ -2650,13 +2664,18 @@ void flyDragon(Life &life, float age)
     // Distribute the remaining reach across the neck, preserving contact.
     const float arch = TourShow::fade(age, 0.02f, 0.84f);
     life.translate(0, 0, -2);
-    life.rotate(18 * arch + 8 * pullUp, 1, 0, 0);
+    life.rotate(18 * arch + 8 * pullUp - heavePitch * 0.88f, 1, 0, 0);
+    const float look = TourShow::fade(age, -1.5f, -0.8f) - TourShow::fade(age, -0.8f, 0.f);
+    life.rotate(6 * look - 4 * turn, 0, 1, 0);
     constexpr float headScale = 0.91f;
     constexpr float neckStep = (reach - 2 - 6.9f * headScale) / neckSegments;
     for (int i = 0; i < neckSegments; ++i)
     {
         life.translate(0, 0, -neckStep);
-        life.rotate(-3.3f * (1 - level) - (6 + 2 * pullUp) * arch +
+        // The impulse reaches the skull first, then the joints towards the chest.
+        const float lag = age - 0.065f * static_cast<float>(neckSegments - i);
+        const float flex = TourShow::fade(lag, 0.f, 0.17f) - TourShow::fade(lag, 0.17f, 0.52f);
+        life.rotate(-3.3f * (1 - level) - (6 + 2 * pullUp) * arch - 1.8f * flex +
                         (3 - 2.15f * level) * sinf(2.65f * age + static_cast<float>(i)),
                     1, 0, 0);
         life.push();
@@ -2669,8 +2688,11 @@ void flyDragon(Life &life, float age)
         life.box(-0.21f, r - 0.12f, -0.2f, 0.21f, r + 0.84f, neckStep * 0.54f);
         life.pop();
     }
-    life.rotate(-4 * bank, 0, 1, 0);
-    life.rotate(-14 * arch + 6 * pullUp, 1, 0, 0);
+    life.rotate(-0.75f * roll, 0, 0, 1);
+    life.rotate(-4 * bank + 5 * look - 5 * turn, 0, 1, 0);
+    // Briefly compress the neck on impact, then let the head lead the exit.
+    const float recoil = TourShow::fade(age, 0.f, 0.15f) - TourShow::fade(age, 0.15f, 0.48f);
+    life.rotate(-14 * arch + 6 * pullUp - 8 * recoil, 1, 0, 0);
     life.scale(headScale * 1.06f, headScale * 1.04f, headScale * 1.15f);
     life.colour(46, 48, 53);
     // One uninterrupted plane from the skull to the end of the upper jaw.

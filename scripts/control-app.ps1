@@ -86,6 +86,8 @@ $Scenarios = @(
     @{ Name = 'pace-reef'; Args = @('--tour-elapsed', '104.6', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'pace-finale'; Args = @('--tour-elapsed', '147', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-ram'; Args = @('--tour-at', '41.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-recoil'; Args = @('--tour-at', '41.18', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-recovery'; Args = @('--tour-at', '41.32', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-detail-jaw'; Args = @('--tour-at', '41.91', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-detail-wing'; Args = @('--tour-at', '41.68', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-wyvern'; Args = @('--tour-at', '41.67', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }

@@ -387,6 +387,7 @@ int main()
     // A continuous chest trajectory can still snap the wing tips when yaw stops.
     // Use 120 Hz for the faster stroke, and count upstrokes from canopy to exit.
     int peaks[2]{};
+    float minReach[2]{}, maxReach[2]{};
     float maxChange = 0;
     float lowTip[2]{}, highTip[2]{};
     bool sampledTip[2]{};
@@ -398,11 +399,14 @@ int main()
             break;
         OceanWorld::seaLife(0, boxes, &pictures, t);
         int side = 0;
+        const OceanWorld::Box *shoulder = nullptr;
         for (const auto &box : boxes)
         {
+            if (!shoulder && box.hi[2] == 7.88f && box.lo[1] == -0.12f)
+                shoulder = &box;
             if (box.picture != atlas || box.hi[0] != 23 || box.hi[1] != 0)
                 continue;
-            if (side >= 2)
+            if (side >= 2 || !shoulder)
                 return 1;
             float change = 0;
             for (int axis = 0; axis < 3; ++axis)
@@ -416,8 +420,15 @@ int main()
                 lastTip[side][axis] = tip;
                 lastStep[side][axis] = step;
             }
+            // Measure reach in 3D so banking or camera motion cannot mimic folding.
+            const float reach = std::hypot(lastTip[side][0] - shoulder->model[12],
+                                           lastTip[side][1] - shoulder->model[13],
+                                           lastTip[side][2] - shoulder->model[14]);
+            shoulder = nullptr;
             if (t >= 41.1f)
             {
+                minReach[side] = sampledTip[side] ? std::fmin(minReach[side], reach) : reach;
+                maxReach[side] = std::fmax(maxReach[side], reach);
                 if (!sampledTip[side])
                     lowTip[side] = highTip[side] = lastTip[side][1];
                 sampledTip[side] = true;
@@ -440,7 +451,9 @@ int main()
     {
         std::printf("chest range %.2f, wing %d range %.2f\n", highChest - lowChest, side,
                     highTip[side] - lowTip[side]);
-        if (peaks[side] < 4 || !(highTip[side] - lowTip[side] > 10.f))
+        std::printf("reach %.2f..%.2f\n", minReach[side], maxReach[side]);
+        if (maxReach[side] - minReach[side] < 4.f || peaks[side] < 4 ||
+            !(highTip[side] - lowTip[side] > 10.f))
             return 1;
     }
     std::printf("max change %.3f peaks %d %d\n", maxChange, peaks[0], peaks[1]);
