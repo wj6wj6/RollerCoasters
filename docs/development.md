@@ -91,7 +91,18 @@ tests/linux/check.sh              # quick、build、test、win32 依序全跑；
 
 `check.sh` 的每個步驟就是 CI 的一個步驟：`quick` 是 `check.ps1 -Stage quick`；`build` 以 clang 把 `tests/linux` 建到 `out/build/linux`（與 CI 相同開 `-DROLLERCOASTERS_REQUIRE_VALIDATION=ON`，沒裝 validation layer 時設環境變數 `ROLLERCOASTERS_REQUIRE_VALIDATION=OFF`）；`test` 在 xvfb 下跑 CTest；`win32` 是 MinGW 語法檢查（`install-packages.sh --only core` 不裝 MinGW）。
 
-`tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，把 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼編成 `RollerCoastersCore`，再編全部檢查程式（GLFW 另以 X11 建置一份，給開視窗的 `VulkanPreviewCheck`；需要 X11 標頭）；這五個檔案只做 MinGW 語法檢查。
+`tests/linux/` 只用系統的 OpenGL／GLU、Vulkan loader（`libvulkan1`，lavapipe 當顯卡）與 `stubs/` 裡的 `<windows.h>` 替身，把 `main.cpp`、`TrainView.cpp`、`TrainWindow.cpp`、`TouchpadGestures.cpp`、`WindowsKey.cpp` 以外的原始碼編成 `RollerCoastersCore`，再編全部檢查程式（GLFW 另以 X11 建置一份，給開視窗的 `VulkanPreviewCheck`；需要 X11 標頭）。
+
+程式本身在 Linux 上用根目錄的 `CMakeLists.txt` 建置（`linux` preset，見 README「在 Linux 上建置」與 [ADR 0033](adr/0033-linux-build.md)），`main.cpp`、`TrainView.cpp`、`TrainWindow.cpp` 也在那裡以 clang `-Wall -Werror` 編譯；`TouchpadGestures.cpp`、`WindowsKey.cpp` 與各檔案 `#ifdef _WIN32` 裡的部分只有 Windows 版，在 Linux 上只做 MinGW 語法檢查。改到前端（視窗、輸入、`main.cpp`）時，Linux 上再跑一次：
+
+```sh
+cmake --preset linux && cmake --build --preset linux-release
+ctest --test-dir out/build/linux-app -C Release --output-on-failure      # VersionCheck
+xvfb-run -a out/build/linux-app/Release/RollerCoasters --doctor          # 沒有螢幕時用 Xvfb
+xvfb-run -a out/build/linux-app/Release/RollerCoasters --renderer vulkan --screenshot /tmp/vk.png --size 960x540
+```
+
+根目錄的 Linux 建置只加 `VersionCheck`；`tests/Checks.cmake` 的檢查在 Linux 上由 `tests/linux` 跑（它的替身 `windows.h` 也抓 Windows SDK 巨集會吃掉的名稱）。
 Windows 的 `CMakeLists.txt` 也一樣：同一組原始碼編成靜態的 `RollerCoastersCore`，程式與每個檢查都連結它，所以每個檔案只編譯（與 `/analyze`）一次，檢查程式也都帶專案的警告設定。檢查只在 `tests/Checks.cmake` 宣告一次，兩邊共用；新增測試時寫好 `tests/<名稱>.cpp`，在那裡加一行 `check(<名稱>)`，再寫進下方「測試範圍」。
 Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查開 `-Wshadow=local`，對應 MSVC `/analyze` 最常擋下的 C6246（區域變數遮住外層的同名變數）與 C6262（函式堆疊超過 16 KB），在雲端就能先發現。比 MSVC 稍嚴：lambda 參數與外層同名、或區域變數與成員同名也算，改名即可。
 撤銷本機設定可執行 `git config --unset core.hooksPath`。

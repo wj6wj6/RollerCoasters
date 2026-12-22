@@ -609,6 +609,7 @@ int main(int argc, char **argv)
         return skip("no window system (GLFW)");
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window = glfwCreateWindow(kWidth, kHeight, "VulkanGameCheck", nullptr, nullptr);
     if (!window)
     {
