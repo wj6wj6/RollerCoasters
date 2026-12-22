@@ -73,10 +73,14 @@ int main()
         return travel(static_cast<float>(cue)) /
                (TourShow::elapsedAt(cue + 1) - TourShow::elapsedAt(cue));
     };
+    // Preserve the downhill rush without racing past scenery or wildlife.
+    for (int cue = 0; cue < TourShow::duration; ++cue)
+        if (pace(cue) > 48.5)
+            return 1;
     if (!(pace(22) > pace(16) && pace(23) > pace(26) && pace(14) < pace(11) &&
           pace(32) < pace(36) && pace(46) < pace(44) && pace(51) < pace(48) &&
           pace(58) < pace(60) && pace(65) < pace(63) && pace(81) < pace(75) &&
-          TourShow::elapsedAt(84) - TourShow::elapsedAt(78) > 10))
+          TourShow::elapsedAt(84) - TourShow::elapsedAt(78) > 14))
         return 1;
     std::printf("lap %.2f s, reef %.2f s\n", lap,
                 TourShow::elapsedAt(84) - TourShow::elapsedAt(78));
@@ -169,12 +173,16 @@ int main()
                 return box.model[13];
         return -1e6f;
     };
-    const float launch = chestHeight(40.14f);
-    const float crest = chestHeight(40.63f);
+    // The dragon flies in real seconds even when the train's pace changes.
+    const auto flightCue = [](double seconds) {
+        return static_cast<float>(TourShow::advance(41.1, seconds));
+    };
+    const float launch = chestHeight(flightCue(-1.3));
+    const float crest = chestHeight(flightCue(-0.64));
     const float impact = chestHeight(41.1f);
     std::printf("launch %.2f crest %.2f impact %.2f\n", launch, crest, impact);
     if (!(launch > -1e6f && impact > -1e6f && crest > launch + 12 && crest > impact + 12 &&
-          chestHeight(40.63f) == crest))
+          chestHeight(flightCue(-0.64)) == crest))
         return 1;
     // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
@@ -394,8 +402,8 @@ int main()
     float lastTip[2][3]{}, lastStep[2][3]{};
     for (int frame = 0;; ++frame)
     {
-        const float t = static_cast<float>(TourShow::advance(40.3, frame / 120.));
-        if (t > 42.6f)
+        const float t = static_cast<float>(TourShow::advance(41.1, frame / 120. - 1.0));
+        if (t > flightCue(1.7))
             break;
         OceanWorld::seaLife(0, boxes, &pictures, t);
         int side = 0;
@@ -489,7 +497,8 @@ int main()
         const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
         return gape;
     };
-    const float open = jawAngle(41.4f), passing = jawAngle(41.65f), roar = jawAngle(41.95f);
+    const float open = jawAngle(flightCue(0.36)), passing = jawAngle(flightCue(0.68)),
+                roar = jawAngle(flightCue(1.04));
     std::printf("jaw %.2f %.2f %.2f\n", open, passing, roar);
     if (!(open >= 30 && open < passing && passing < roar && roar >= 40 && roar <= 45))
         return 1;

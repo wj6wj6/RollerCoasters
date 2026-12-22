@@ -4781,7 +4781,9 @@ std::vector<double> railTime()
     std::vector<double> distance(lastTick + 1), speed(lastTick + 1), clock(lastTick + 1);
     float prev[3];
     TourShow::railPoint(0, prev);
-    constexpr double gravity = 26, relaxation = 92;
+    // A gentler pull out of bends leaves time to look around between the drops.
+    constexpr double gravity = 15, relaxation = 110;
+    constexpr double topSpeed = 48;
     double energy = 0;
     for (int i = 1; i <= lastTick; ++i)
     {
@@ -4792,19 +4794,19 @@ std::vector<double> railTime()
         distance[i] = ds;
         // On level track, drag and traction relax v^2 towards cruise.
         const float water = fade(cue, 61, 65) - fade(cue, 98, 105);
-        const double cruise = 52 - 9 * water;
+        const double cruise = 40 - 7 * water;
         energy += (cruise * cruise - energy) * (1 - std::exp(-ds / relaxation)) -
                   2 * gravity * (p[1] - prev[1]);
-        energy = std::clamp(energy, 26.0 * 26, 78.0 * 78);
-        const auto zone = [cue](float start, float end) {
-            return fade(cue, start - 1.6f, start) - fade(cue, end, end + 1.6f);
+        energy = std::clamp(energy, 20.0 * 20, topSpeed * topSpeed);
+        const auto zone = [cue](float start, float end, double cap) {
+            const float weight = fade(cue, start - 1.6f, start) - fade(cue, end, end + 1.6f);
+            return topSpeed - (topSpeed - cap) * weight;
         };
         // Anticipate wildlife and the dive. These are speed limits, not deadlines.
         const double limit =
-            (std::min)({78.0 - 41 * zone(4, 5), 78.0 - 51 * zone(13.7f, 15.3f),
-                        78.0 - 47 * zone(31.6f, 32.5f), 78.0 - 43 * zone(45.8f, 47),
-                        78.0 - 43 * zone(50.7f, 51.7f), 78.0 - 42 * zone(57.3f, 58.1f),
-                        78.0 - 43 * zone(64.4f, 66.3f), 78.0 - 48 * zone(78, 84)});
+            (std::min)({zone(4, 5, 29), zone(13.7f, 15.3f, 22), zone(31.6f, 32.5f, 25),
+                        zone(45.8f, 47, 28), zone(50.7f, 51.7f, 28), zone(57.3f, 58.1f, 28),
+                        zone(64.4f, 66.3f, 27), zone(78, 84, 24)});
         energy = (std::min)(energy, limit * limit);
         speed[i] = std::sqrt(energy);
         std::copy_n(p, 3, prev);
@@ -4821,21 +4823,21 @@ std::vector<double> railTime()
         const double angle = std::atan2(std::abs(x * dz - z * dx), x * dx + z * dz);
         const double length = (std::hypot(x, z) + std::hypot(dx, dz)) / 2;
         if (angle > 0.01)
-            speed[i] = (std::min)(speed[i], (std::max)(28.0, std::sqrt(38 * length / angle)));
+            speed[i] = (std::min)(speed[i], (std::max)(22.0, std::sqrt(23 * length / angle)));
     }
     // Bound braking before each cap and acceleration after it. Feeding the
     // constrained speed forward prevents an immediate jump back to cruise.
     for (int i = lastTick - 1; i > 0; --i)
         speed[i] =
-            (std::min)(speed[i], std::sqrt(speed[i + 1] * speed[i + 1] + 2 * 11 * distance[i + 1]));
+            (std::min)(speed[i], std::sqrt(speed[i + 1] * speed[i + 1] + 2 * 7 * distance[i + 1]));
     for (int i = 1; i <= lastTick; ++i)
     {
         speed[i] =
-            (std::min)(speed[i], std::sqrt(speed[i - 1] * speed[i - 1] + 2 * 12 * distance[i]));
+            (std::min)(speed[i], std::sqrt(speed[i - 1] * speed[i - 1] + 2 * 7 * distance[i]));
     }
     // Round the transitions between braking, coasting and traction.
     const auto raw = speed;
-    constexpr int radius = paceHz / 2;
+    constexpr int radius = 3 * paceHz / 4;
     for (int i = radius; i <= lastTick - radius; ++i)
     {
         double sum = 0;
