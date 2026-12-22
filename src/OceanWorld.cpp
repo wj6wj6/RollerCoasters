@@ -2164,23 +2164,25 @@ void dragonArt(SeaCreatures::Picture &pic)
     }
     // The two cheek faces of the head net have opposite U directions.
     // A dark vertical slit divides two stepped amber highlights.
-    constexpr const char *eye[] = {"..g", ".#y", ".#y", "g#g", "y#.", "y#.", "g.."};
+    constexpr const char *eye[] = {"..a", ".#y", ".#y", "g#a", "y#g", "a#."};
     for (int y = 0; y < 32; ++y)
         for (int x = 0; x < 64; ++x)
         {
             const int cheek = x < 16 ? 15 - x : x - 32;
             const int u = cheek - 7;
             const int v = 30 - y;
-            const char pixel = (u >= 0 && u < 3 && v >= 0 && v < 7) ? eye[v][u] : '.';
+            const char pixel = (u >= 0 && u < 3 && v >= 0 && v < 6) ? eye[v][u] : '.';
             const int scale = (x / 3 + y / 2) % 4 * 6;
             if (cheek >= 1 && cheek <= 2 && y >= 22 && y <= 26)
                 put(128 + x, 96 + y, 14, 13, 14);
             else if (y >= 16 && y < 18)
                 put(128 + x, 96 + y, 21, 15, 17);
+            else if (pixel == 'a')
+                put(128 + x, 96 + y, 88, 75, 40);
             else if (pixel == 'g')
                 put(128 + x, 96 + y, 79, 64, 33);
             else if (pixel == 'y')
-                put(128 + x, 96 + y, 119, 103, 48);
+                put(128 + x, 96 + y, 116, 101, 48);
             else if (pixel == '#')
                 put(128 + x, 96 + y, 13, 9, 9);
             else
