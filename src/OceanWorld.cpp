@@ -2429,6 +2429,10 @@ void flyDragon(Life &life, float age)
 {
     // Dimensions in the neutral pose, before applying the uniform world scale.
     constexpr int tailSegments = 5, neckSegments = 3;
+    // Match the neck to the first three tail segments, from the torso outward.
+    constexpr auto spineRadius = [](int segment) {
+        return 1.29f - 0.184f * static_cast<float>(segment);
+    };
     constexpr float torso = 8.5f, tailStep = 4.25f, reach = 18.6f;
     constexpr float shoulder = 1.6f, upperArm = 8.4f, forearm = 8.6f, wingTip = 23;
     static_assert(2 * (shoulder + upperArm + forearm + wingTip) >
@@ -2583,7 +2587,7 @@ void flyDragon(Life &life, float age)
     for (int i = 0; i < tailSegments; ++i)
     {
         float k = static_cast<float>(i);
-        float r = 1.29f - 0.184f * k;
+        const float r = spineRadius(i);
         life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) - (7 - 2 * glide) * bank, 0, 1,
                     0);
         // Lift the tip progressively as the chest settles into the glide.
@@ -2615,14 +2619,13 @@ void flyDragon(Life &life, float age)
         life.translate(0, 0, -neckStep);
         life.rotate(-3.3f - 4.4f * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
         life.push();
-        const float taper = 1.25f - 0.09f * static_cast<float>(i);
-        life.scale(taper, taper, 1);
+        const float r = spineRadius(i);
         life.colour(49, 51, 56);
-        life.box(-1.3f, -1.42f, -0.55f, 1.3f, 1.5f, neckStep + 0.25f);
+        life.box(-r, -r, -0.55f, r, r, neckStep + 0.25f);
         dragonCube(life, 192, 64);
         life.colour(42, 43, 47);
         life.rotate(4, 1, 0, 0);
-        life.box(-0.35f, 1.32f, -0.2f, 0.35f, 3.15f, 3.98f);
+        life.box(-0.21f, r - 0.12f, -0.2f, 0.21f, r + 0.84f, neckStep * 0.54f);
         life.pop();
     }
     life.rotate(-4 * bank, 0, 1, 0);
