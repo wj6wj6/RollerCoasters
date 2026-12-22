@@ -2455,22 +2455,22 @@ void flyDragon(Life &life, float age)
     const float dz = -speed / turnRate * sinf(angle) - straight * cosf(angle);
     const float bank = TourShow::fade(age, 0.f, 1.05f);
     life.push();
-    // The snout meets the lintel at age zero. The chest sinks under the raised
-    // wings, then gains height a little after the shoulders drive down.
-    const float stroke = 2.25f * age + 0.16f;
-    // Ease acceleration as well as speed when the wings settle into the glide.
-    const float phase = std::clamp((age - 0.32f) / 1.04f, 0.f, 1.f);
-    const float glide = phase * phase * phase * (10 + phase * (6 * phase - 15));
-    const float lift = 4 + 6 * (1 - TourShow::fade(age, -0.66f, 0.02f)) + 6.9f * glide;
-    // Round the vertical reversal at the arch instead of snapping from descent to climb.
-    const float rise = 3 * (sqrtf(age * age + 0.04f) - 0.2f);
+    // Recover from the dive on the first downstroke. No sustained climb.
+    const float stroke = 2.65f * age + 0.84f;
+    const float glide = TourShow::fade(age, -0.32f, 0.65f);
+    const float dive = std::clamp(-age / 0.84f, 0.f, 1.f);
+    const float lift = 4 + 6 * dive * dive * dive * (10 + dive * (6 * dive - 15));
+    const float rise = 0.44f * (1 - cosf(2.65f * age)) * glide;
+    const float drive = sinf(stroke);
+    const float elbow = sinf(stroke - 0.48f);
+    const float wrist = sinf(stroke - 0.95f);
     life.translate(
         -18 * approach + dx,
         10 + lift + rise - 17 * (1 - TourShow::fade(age, -1.35f, -0.6f)) +
-            7 * (TourShow::fade(age, -1.31f, -0.71f) - TourShow::fade(age, -0.71f, -0.08f)),
+            9 * (TourShow::fade(age, -1.31f, -0.71f) - TourShow::fade(age, -0.71f, 0.0f)),
         1.68f + reach * 1.28f + dz + 34 * approach);
     life.rotate(-25 * approach + 57.29578f * heading, 0, 1, 0);
-    life.rotate(14 * approach - 11 * bank * (1 - glide), 0, 0, 1);
+    life.rotate(14 * approach - 6 * sinf(3.14159f * bank) + 2 * drive * glide, 0, 0, 1);
     life.scale(1.28f, 1.28f, 1.28f);
     life.colour(42, 44, 49);
     life.box(-1.95f, -1.62f, -3, 1.95f, 1.84f, 1.75f);
@@ -2488,7 +2488,7 @@ void flyDragon(Life &life, float age)
         // The wings are the forelimbs. Only the hips carry legs.
         {
             life.push();
-            const float tuck = (1 - glide) * sinf(stroke - 0.5f);
+            const float tuck = (1 - 0.6f * glide) * sinf(stroke - 0.7f);
             life.translate(1.59f, -1.2f, -0.74f);
             life.scale(1.27f, 1.06f, 1.83f);
             life.rotate(-24.f + 9 * tuck, 1, 0, 0);
@@ -2520,14 +2520,14 @@ void flyDragon(Life &life, float age)
         const float outside = side > 0 ? 0.55f * bank * (1 - glide) : 0;
         life.rotate(-12 * outside, 1, 0, 0);
         // The elbow sweeps back, then the wrist folds towards the head.
-        const float beat = (1 - 0.76f * glide) * sinf(stroke);
-        life.rotate(-6 * (1 - glide) + 19 * beat, 0, 0, 1);
+        const float beat = 12 * drive;
+        life.rotate(-5 * (1 - glide) + beat, 0, 0, 1);
         for (int bone = 0; bone < 2; ++bone)
         {
             const float span = bone ? forearm : upperArm;
             life.push();
-            life.rotate(bone ? 49.f : 55.f, 0, 0, 1);
-            life.rotate(bone ? 12.f : -37.f, 0, 1, 0);
+            life.rotate(bone ? 39.f - 19 * glide + 8 * elbow : 45.f - 11 * glide, 0, 0, 1);
+            life.rotate(bone ? 12.f + 7 * elbow : -37.f + 10 * glide, 0, 1, 0);
             life.colour(36, 38, 43);
             life.box(-0.24f, -0.55f, -0.6f, span + 0.24f, 0.55f, 0.6f);
             life.colour(71, 73, 78);
@@ -2542,10 +2542,10 @@ void flyDragon(Life &life, float age)
                 life.matrix[12 + axis] += span * web.model[axis];
         }
         life.rotate(-32 - 3 * outside, 0, 1, 0);
-        life.rotate(45 - 22 * outside, 1, 0, 0);
-        life.rotate(2.5f + 20 * outside + 12 * beat, 0, 0, 1);
+        life.rotate(36 - 19 * glide - 12 * outside, 1, 0, 0);
+        life.rotate(5 + 12 * outside + 14 * wrist - 6 * drive, 0, 0, 1);
         // A single moving wing tip replaces forty strips and separate ribs.
-        const float curl = (1 - glide) * sinf(stroke - 1.15f);
+        const float curl = sinf(stroke - 1.34f);
         life.colour(71, 73, 78);
         life.box(-0.34f, 0, 0, wingTip, 0, 16.4f + curl);
         // Keep the wrist seam fixed while sweeping the tip behind the arm.
@@ -2572,7 +2572,7 @@ void flyDragon(Life &life, float age)
     // The waist follows the bank before the motion reaches the tail.
     life.translate(0, 0, 1.36f);
     life.rotate(-6 * bank + 3 * sinf(stroke - 0.5f), 0, 1, 0);
-    life.rotate(27.8f * glide + 3 * cosf(stroke - 0.5f), 1, 0, 0);
+    life.rotate(9 * glide + 4 * cosf(stroke - 0.5f), 1, 0, 0);
     constexpr float waist = torso - 3 - 1.36f;
     life.colour(42, 44, 49);
     life.box(-1.72f, -1.46f, -0.32f, 1.72f, 1.57f, waist);
@@ -2587,8 +2587,8 @@ void flyDragon(Life &life, float age)
         life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) - (7 - 2 * glide) * bank, 0, 1,
                     0);
         // Lift the tip progressively as the chest settles into the glide.
-        const float wave = cosf(2.f * age - k * 0.75f);
-        life.rotate((7 - 5 * bank) * wave - bank * (8.1f + 0.9f * k), 1, 0, 0);
+        const float wave = cosf(stroke - 1.3f - k * 0.75f);
+        life.rotate((4 - 2 * bank) * wave - bank * (2.1f + 0.4f * k), 1, 0, 0);
         life.colour(42, 44, 49);
         life.box(-r, -r, -0.38f, r, r, tailStep);
         dragonCube(life, 192, 64);
@@ -2607,13 +2607,13 @@ void flyDragon(Life &life, float age)
     // Distribute the remaining reach across the neck, preserving contact.
     const float arch = TourShow::fade(age, 0.02f, 0.84f);
     life.translate(0, 0, -2);
-    life.rotate(42 * arch, 1, 0, 0);
+    life.rotate(24 * arch, 1, 0, 0);
     constexpr float headScale = 0.91f;
     constexpr float neckStep = (reach - 2 - 6.9f * headScale) / neckSegments;
     for (int i = 0; i < neckSegments; ++i)
     {
         life.translate(0, 0, -neckStep);
-        life.rotate(-3.3f - 11.4f * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
+        life.rotate(-3.3f - 4.4f * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
         life.push();
         const float taper = 1.25f - 0.09f * static_cast<float>(i);
         life.scale(taper, taper, 1);
@@ -2626,7 +2626,7 @@ void flyDragon(Life &life, float age)
         life.pop();
     }
     life.rotate(-4 * bank, 0, 1, 0);
-    life.rotate(-23 * arch, 1, 0, 0);
+    life.rotate(-7 * arch, 1, 0, 0);
     life.scale(headScale * 1.06f, headScale * 1.04f, headScale * 1.15f);
     life.colour(46, 48, 53);
     // One uninterrupted plane from the skull to the end of the upper jaw.

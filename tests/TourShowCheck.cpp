@@ -188,6 +188,7 @@ int main()
     }
     // At 60 Hz in elapsed ride time the 37.26 unit/s pass must never brake or reverse.
     float initialX = 0, initialZ = 0;
+    float lowChest = 0, highChest = 0;
     float previousX = 0, previousZ = 0;
     for (int frame = 0; frame <= 96; ++frame)
     {
@@ -203,12 +204,15 @@ int main()
                 return 1;
             if (frame == 0)
             {
+                lowChest = highChest = box.model[13];
                 initialX = box.model[12];
                 initialZ = box.model[14];
             }
             if (frame == 96 &&
                 std::hypot(box.model[12] - initialX, box.model[14] - initialZ) < 59.f)
                 return 1;
+            lowChest = std::fmin(lowChest, box.model[13]);
+            highChest = std::fmax(highChest, box.model[13]);
             previousX = box.model[12];
             previousZ = box.model[14];
             found = true;
@@ -216,6 +220,9 @@ int main()
         if (!found)
             return 1;
     }
+    // Keep a small heave during level flight without climbing away from the train.
+    if (!(highChest - lowChest > 0.4f && highChest - lowChest < 1.f))
+        return 1;
     // Check the low edge of both wing membranes at 60 Hz through the flyby.
     // The arch pillars share the track-height origin at the crossing.
     float startX = 0, startZ = 0;
@@ -324,6 +331,8 @@ int main()
         }
     // A continuous chest trajectory can still snap the wing tips when yaw stops.
     // Compare successive frame displacements in real ride time, not cue time.
+    float lowTip[2]{}, highTip[2]{};
+    bool sampledTip[2]{};
     float lastTip[2][3]{}, lastStep[2][3]{};
     for (int frame = 0;; ++frame)
     {
@@ -348,6 +357,14 @@ int main()
                 lastTip[side][axis] = tip;
                 lastStep[side][axis] = step;
             }
+            if (t >= 41.1f)
+            {
+                if (!sampledTip[side])
+                    lowTip[side] = highTip[side] = lastTip[side][1];
+                sampledTip[side] = true;
+                lowTip[side] = std::fmin(lowTip[side], lastTip[side][1]);
+                highTip[side] = std::fmax(highTip[side], lastTip[side][1]);
+            }
             if (frame >= 2 && !(change < 0.13f * 0.13f))
             {
                 std::printf("wing tip jump at %.3f: %.3f\n", t, std::sqrt(change));
@@ -356,6 +373,13 @@ int main()
             ++side;
         }
         if (side != 2)
+            return 1;
+    }
+    for (int side = 0; side < 2; ++side)
+    {
+        std::printf("chest range %.2f, wing %d range %.2f\n", highChest - lowChest, side,
+                    highTip[side] - lowTip[side]);
+        if (!(highTip[side] - lowTip[side] > 10.f))
             return 1;
     }
     const auto jawAngle = [&](float t) {
