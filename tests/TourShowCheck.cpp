@@ -190,6 +190,7 @@ int main()
     float initialX = 0, initialZ = 0;
     float lowChest = 0, highChest = 0;
     float previousX = 0, previousZ = 0;
+    float extendedDrop[2]{};
     for (int frame = 0; frame <= 96; ++frame)
     {
         OceanWorld::seaLife(0, boxes, nullptr,
@@ -213,6 +214,29 @@ int main()
                 return 1;
             lowChest = std::fmin(lowChest, box.model[13]);
             highChest = std::fmax(highChest, box.model[13]);
+            // Both ankles must rise relative to the chest and stay tucked after recovery.
+            int feet = 0;
+            bool levelHead = false;
+            for (const auto &part : boxes)
+            {
+                if (part.lo[0] == -1.36f && part.lo[2] == -6 && part.hi[2] == 1)
+                {
+                    const float snoutY = part.model[13] - 6 * part.model[9];
+                    levelHead = std::fabs(snoutY - box.model[13]) < 1.5f;
+                }
+                if (part.lo[0] != -0.68f || part.lo[1] != -1.16f || part.lo[2] != -1.32f)
+                    continue;
+                if (feet >= 2)
+                    return 1;
+                const float drop = box.model[13] - part.model[13];
+                if (frame == 0)
+                    extendedDrop[feet] = drop;
+                if (frame >= 51 && !(drop < extendedDrop[feet] - 1.f))
+                    return 1;
+                ++feet;
+            }
+            if (feet != 2 || (frame >= 57 && !levelHead))
+                return 1;
             previousX = box.model[12];
             previousZ = box.model[14];
             found = true;
@@ -410,7 +434,8 @@ int main()
         return gape;
     };
     const float open = jawAngle(41.4f), closing = jawAngle(41.65f), rest = jawAngle(41.95f);
-    if (!(open >= 30 && open <= 45 && closing < open && rest < closing && rest >= 12))
+    std::printf("jaw %.2f %.2f %.2f\n", open, closing, rest);
+    if (!(open >= 30 && open <= 45 && closing < open && rest < closing && rest >= 3 && rest < 7))
         return 1;
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
     {

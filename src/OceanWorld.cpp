@@ -2462,6 +2462,7 @@ void flyDragon(Life &life, float age)
     // Recover from the dive on the first downstroke. No sustained climb.
     const float stroke = 2.65f * age + 0.84f;
     const float glide = TourShow::fade(age, -0.32f, 0.65f);
+    const float level = TourShow::fade(age, 0.18f, 0.94f);
     const float dive = std::clamp(-age / 0.84f, 0.f, 1.f);
     const float lift = 4 + 6 * dive * dive * dive * (10 + dive * (6 * dive - 15));
     const float rise = 0.44f * (1 - cosf(2.65f * age)) * glide;
@@ -2492,18 +2493,22 @@ void flyDragon(Life &life, float age)
         // The wings are the forelimbs. Only the hips carry legs.
         {
             life.push();
-            const float tuck = (1 - 0.6f * glide) * sinf(stroke - 0.7f);
-            life.translate(1.59f, -1.2f, -0.74f);
+            // Fold the thigh back first, then draw the ankle and toes against the belly.
+            const float tuck = TourShow::fade(age, 0.f, 0.66f);
+            const float fold = TourShow::fade(age, 0.1f, 0.79f);
+            const float curlToes = TourShow::fade(age, 0.19f, 0.84f);
+            const float sway = (1 - 0.82f * tuck) * sinf(stroke - 0.7f);
+            life.translate(1.59f - 0.42f * tuck, -1.2f + 0.51f * tuck, -0.74f + 1.5f * tuck);
             life.scale(1.27f, 1.06f, 1.83f);
-            life.rotate(-24.f + 9 * tuck, 1, 0, 0);
+            life.rotate(-24.f - 45 * tuck + 9 * sway, 1, 0, 0);
             life.colour(48, 50, 55);
             life.box(-0.7f, -2.65f, -0.88f, 1, 0.6f, 0.88f);
             life.translate(0, -2.25f, 0);
-            life.rotate(91.f - 12 * tuck, 1, 0, 0);
+            life.rotate(91.f + 52 * fold - 12 * sway, 1, 0, 0);
             life.colour(57, 59, 64);
             life.box(-0.52f, -1.86f, -0.65f, 0.84f, 0.48f, 0.65f);
             life.translate(0.12f, -1.84f, 0);
-            life.rotate(-54.f + 8 * tuck, 1, 0, 0);
+            life.rotate(-54.f + 30 * fold + 8 * sway, 1, 0, 0);
             life.colour(48, 50, 55);
             life.box(-0.68f, -1.16f, -1.32f, 0.92f, 0.25f, 0.36f);
             dragonCube(life, 64);
@@ -2512,7 +2517,7 @@ void flyDragon(Life &life, float age)
                 life.push();
                 life.translate(0.12f + toe * 0.53f, -0.74f + toe * 0.38f, -1.16f);
                 life.rotate(-12.f * toe, 0, 1, 0);
-                life.rotate(58 + toe * 12.f, 1, 0, 0);
+                life.rotate(58 - 74 * curlToes + toe * 12.f, 1, 0, 0);
                 life.colour(114, 105, 91);
                 life.box(-0.19f, -0.26f, toe == 0 ? -1.65f : -1.26f, 0.19f, 0.26f, 0.23f);
                 life.pop();
@@ -2576,7 +2581,7 @@ void flyDragon(Life &life, float age)
     // The waist follows the bank before the motion reaches the tail.
     life.translate(0, 0, 1.36f);
     life.rotate(-6 * bank + 3 * sinf(stroke - 0.5f), 0, 1, 0);
-    life.rotate(9 * glide + 4 * cosf(stroke - 0.5f), 1, 0, 0);
+    life.rotate(9 * glide * (1 - level) + (4 - 2.8f * level) * cosf(stroke - 0.5f), 1, 0, 0);
     constexpr float waist = torso - 3 - 1.36f;
     life.colour(42, 44, 49);
     life.box(-1.72f, -1.46f, -0.32f, 1.72f, 1.57f, waist);
@@ -2590,9 +2595,9 @@ void flyDragon(Life &life, float age)
         const float r = spineRadius(i);
         life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) - (7 - 2 * glide) * bank, 0, 1,
                     0);
-        // Lift the tip progressively as the chest settles into the glide.
+        // Let the stroke travel down the tail without accumulating an upward bend.
         const float wave = cosf(stroke - 1.3f - k * 0.75f);
-        life.rotate((4 - 2 * bank) * wave - bank * (2.1f + 0.4f * k), 1, 0, 0);
+        life.rotate((4 - 2.5f * bank) * wave - bank * (1 - level) * (2.1f + 0.4f * k), 1, 0, 0);
         life.colour(42, 44, 49);
         life.box(-r, -r, -0.38f, r, r, tailStep);
         dragonCube(life, 192, 64);
@@ -2609,7 +2614,7 @@ void flyDragon(Life &life, float age)
     }
     life.pop();
     // Distribute the remaining reach across the neck, preserving contact.
-    const float arch = TourShow::fade(age, 0.02f, 0.84f);
+    const float arch = TourShow::fade(age, 0.02f, 0.84f) * (1 - level);
     life.translate(0, 0, -2);
     life.rotate(24 * arch, 1, 0, 0);
     constexpr float headScale = 0.91f;
@@ -2617,7 +2622,9 @@ void flyDragon(Life &life, float age)
     for (int i = 0; i < neckSegments; ++i)
     {
         life.translate(0, 0, -neckStep);
-        life.rotate(-3.3f - 4.4f * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
+        life.rotate(-3.3f * (1 - level) - 4.4f * arch +
+                        (3 - 2.15f * level) * sinf(2.65f * age + static_cast<float>(i)),
+                    1, 0, 0);
         life.push();
         const float r = spineRadius(i);
         life.colour(49, 51, 56);
@@ -2662,7 +2669,7 @@ void flyDragon(Life &life, float age)
     // Half-angle bisects the open jaw so the throat meets both lips.
     life.translate(0, -0.78f, -0.48f);
     const float gape =
-        31 + 6 * TourShow::fade(age, -0.12f, 0.44f) * (1 - TourShow::fade(age, 0.65f, 1.45f));
+        31 + 6 * TourShow::fade(age, -0.12f, 0.44f) - 32 * TourShow::fade(age, 0.56f, 1.36f);
     life.rotate(-gape / 2, 1, 0, 0);
     if (life.atlas >= 0)
     {
