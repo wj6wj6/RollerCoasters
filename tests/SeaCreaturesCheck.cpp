@@ -407,6 +407,13 @@ void checkPack()
                 ++panels;
         expect(count == 1 && panels == 5 && list[slot + 1].width == 128,
                "one TNT cube rides in the pack's five-panel minecart");
+        auto missing = list;
+        missing[slot] = {};
+        missing[slot + 1] = {};
+        OceanWorld::seaLife(0, carts, &missing, 34.8f);
+        for (const auto &b : carts)
+            if (b.picture == static_cast<int>(slot) || b.picture == static_cast<int>(slot + 1))
+                expect(false, "an empty TNT or minecart slot cannot be sampled");
         world.setTexturePack(nullptr);
         expect(world.lifePictures()[slot].width == 64 && world.lifePictures()[slot + 1].width == 64,
                "built-in TNT returns after unloading the pack");

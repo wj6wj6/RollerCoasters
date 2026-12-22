@@ -25,7 +25,7 @@
 - 頭燈與木棧橋（步驟 10a）：軌道懸空的地方站在木棧橋上（柱子、橫樑、燈籠、藤蔓），和 OpenGL 同一段路一樣；夜裡列車前方被頭燈照出一圈光。`--doctor` 多一項 `vulkan trestles`。
 - 會動的景物（步驟 10b）：風車的扇葉在轉、羊豬牛在草地上走、三顆熱氣球上下飄、櫻花林有花瓣落下，和 OpenGL 一樣；`--doctor` 多一項 `vulkan moving scenery`。
 - 特殊材質（步驟 10c）：鋼軌與礦車的金屬反光、金塊、鑽石與水晶的閃光、冰的鏡面，映出天空，和 OpenGL 的 Video Settings > Materials 設為 Sky 時一樣；步驟 10d 起照 TrainView 的預設 Screen，有海的圖（Water、Bloom 或 SSAO 開）時另外在畫面上追蹤，軌道映出旁邊的島、海與列車。互動時讀 `data/materials.txt`。`--doctor` 多一項 `vulkan materials`（10d 起也要求追蹤 pass 畫了）。
-- `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。步驟 10f 起 `--renderer vulkan` 也可以配 `--screenshot`／`--benchmark`（之前被拒絕）。
+- `--renderer vulkan --doctor`：印出 Vulkan loader 版本、validation layer 是否安裝、每張顯卡（種類、Vulkan 版本、記憶體、驅動）與 `<- chosen`，再開預覽畫 60 幀（中途縮小一次），回報 `vulkan`、`vulkan window`、`vulkan resize`、`vulkan frames in flight`（CPU 與 GPU 各約 6 ms 負載、關 vsync，各畫 120 幀取後半，1 幀與 2 幀在跑各自的 fps，只是量測、不會失敗；2 幀應明顯較高）、`vulkan validation`（含量測那幾次；沒裝 layer 時註明未檢查）；全部通過結束碼 0。步驟 10f 起 `--renderer vulkan` 也可以配 `--screenshot`／`--benchmark`（之前被拒絕）。validation layer 只在 `--doctor`、`--screenshot` 與檢查程式開；遊玩與 `--benchmark` 不開（[ADR 0033](../../../../../docs/adr/0033-linux-build.md)），要開就設 `ROLLERCOASTERS_VULKAN_VALIDATION=1`。
 - 遊戲用 Vulkan 畫（步驟 10f）：Renderer 選 Vulkan 重開後是同一個遊戲視窗：標題畫面、`Play` 選島、載入畫面、選單、快捷欄、五種相機、`Run`、軌道載入與存檔都和 OpenGL 一樣，只是由 Vulkan 畫（F3 的顯卡行寫 `<顯卡> / Vulkan`）。步驟 10g 起也能編輯（控制點、移動把手、點選、新增點、Track > Samples、Fly 的準心與建造，見 [editing.md](editing.md)）。步驟 10h 起也有 Lighting 關時 Fly 的綠色地平線、平坦島上軌道與列車的平面陰影（Shadows 開、不是 Top）、隧道裡每節車變暗的天光，標題與載入畫面是和 OpenGL 一樣的暗泥土方塊（由介面畫，兩邊相同）。還沒有的：F3 的 GPU 時間、材質包。Chase 相機進隧道會壓低、拖曳環繞不穿進方塊，和 OpenGL 一樣。Vulkan 開不起來時改開 OpenGL，標題畫面說明原因（Options > Lighting 也顯示 OpenGL）；畫到一半出錯或世界放不上顯卡就關窗、跳訊息，下次用 OpenGL。
 - `Reset Track`（選單 `Track`）切到平坦草地島、顯示控制點、World 相機；`Grand Tour` 回到展示。
 
@@ -41,6 +41,7 @@
 - Vulkan：直接執行 `RollerCoasters --renderer vulkan --doctor`（不經 `control-app.ps1`，沒有截圖）。
 - Vulkan 畫的遊戲（步驟 10f）：`screenshot -Name vk-tour -AppArgs '--renderer','vulkan'`，與不帶 `--renderer` 的同名截圖並排比；`--scenery off`、`--light off`、`--camera world|chase|top` 各一張。
 - 快捷欄與 `Run`、`Reset Track` 沒有 CLI，需要手動檢查；自動模式（`--doctor`、`--screenshot`、`--benchmark`，包含 `smoke`）不畫快捷欄與按鍵提示，且維持隱藏視窗於背景繪製、不搶工作視窗焦點（`control-app.ps1 start` 與一般互動啟動仍正常顯示並聚焦）。
+- Linux（`control-app.ps1` 只在 Windows）：`out/build/linux-app/Release/RollerCoasters --doctor`、`--renderer vulkan --doctor` 與 `--screenshot <檔>.png [--renderer vulkan]` 直接執行；沒有螢幕時前面加 `xvfb-run -a`（Mesa 的 llvmpipe／lavapipe，很慢但畫得出來）。CI 的 `linux-app` 每個 PR 都跑這三樣並上傳截圖。
 - 選單畫面的排版：`screenshot -Name menu-track -AppArgs '--menu','track'`（`pause`、`ride`、`camera`、`track`、`lighting`、`world`、`controls`），在場景上打開該畫面再截圖；自動模式不收輸入，按鈕只能看、不能點。
 
 ## 容易騙過檢查的假象
@@ -98,9 +99,18 @@
   - 清單下方 `Lock Windows Key: ON`（預設）：點一下變 `OFF`，回到遊戲按 Windows 鍵會打開開始功能表；再點回 `ON` 又鎖住。`Reset All` 不改變它；關掉程式再開保持上次的設定（`data\keybinds.txt` 的 `lockWindowsKey=` 行）。
   - 關掉程式再開：改過的鍵仍在（exe 旁 `data\keybinds.txt` 每個指令一行）；刪掉這個檔案再開，全部回到預設。
 - 關閉視窗會結束程序。
+- Linux（[ADR 0033](../../../../../docs/adr/0033-linux-build.md)），在實機（X11 或 Wayland 的 XWayland）上：
+  - 標題畫面 → `Play` → 世界載入並出現場景；記錄發行版、桌面、顯示卡與驅動。`--renderer vulkan --doctor` 在雙顯卡筆電上 `<- chosen` 在獨顯；預設的 Vulkan 與 `--renderer opengl` 都能玩。
+  - F11 蓋滿目前的螢幕（含面板），再按一次回到原本的大小與位置；全螢幕時 Alt+Tab 切走，遊戲不縮小。
+  - Fly（快捷欄 5）點一下鎖住滑鼠，滑鼠轉向不會跑出視窗、游標不見；Esc 放開並打開選單。滾輪在 World 縮放、在 Fly 改速度。
+  - 打開中文輸入法（注音）時在 Fly 按 W A S D 仍然移動，不會跳出選字窗。
+  - `Controls` 沒有 `Lock Windows Key`；`Load Track` 的 `Open Folder` 用檔案管理員打開 `TrackFiles/`。
+  - Video Settings 換 Renderer 後 `Restart Now`：程式關掉後自己再開一次。
 
 ## Cinematic Ride
 
-滑鼠移開後，展示列只有 Auto Ride 是黃色。點 Auto Ride（自動運鏡）、Train（車頭）或 Chase（追車）。冷啟動時確認首幀顯示後從靜止平順出發，載入時間不應算入演出。原版 Grand Tour 從 Chase 按 Esc → Cinematic 應沿用追車，其他相機由車頭開始。用 `smoke -Only show` 比較火山、石拱崩落、水花、巨鯨、隧道與海灣煙火，另以 `--tour-at 81.2 --renderer vulkan` 看遺跡上方的巨鯨。一般遊玩維持原本生物與光照。
+用 `smoke -Only pace` 確認實際播放約 21.7 秒看到山羊、66.6 秒看到熊貓與鸚鵡、135.5 秒看見鯨魚、186.8 秒仍在放煙火。與舊的 `--tour-at` 演出座標分開。正常播放約 191 秒，上坡慢、下坡快，入水平順，觀賞區後不追趕。暫停再繼續時不跳幀，終點重播從靜止出發。
+
+標題畫面展示列只有黃色 Auto Ride，寬度與 Play 相同，不顯示 Train 或 Chase。點 Auto Ride 啟動自動運鏡。冷啟動時確認首幀顯示後從靜止平順出發，載入時間不應算入演出。用 `smoke -Only demo-pause` 檢查選單。原版 Grand Tour 從 Chase 與 Train 分別按 Esc → Cinematic，兩者都應由車頭自動開始，演出座標 41 拉遠、45 回到車頭，F5 和 F6 仍可接手及恢復。用 `smoke -Only show` 比較火山、石拱崩落、水花、巨鯨、隧道與海灣煙火，另以 `--tour-at 81.2 --renderer vulkan` 看遺跡上方的巨鯨。一般遊玩維持原本生物與光照。
 
 手動看完整一圈，確認載入不偷跑、山頂減速、俯衝後視野復原、入水後光線仍亮、煙火在前方。P 暫停與續播，終點停車再按 P 重播，Esc 回普通模式。改一個控制點確認展示按鈕停用，Undo 後可用。

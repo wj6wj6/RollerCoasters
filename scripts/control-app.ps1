@@ -63,26 +63,37 @@ $Scenarios = @(
     @{ Name = 'show-chase-reef'; Args = @('--tour-at', '81.8', '--camera', 'chase', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-chase-tunnel'; Args = @('--tour-at', '95.9', '--camera', 'chase', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-chase-finale'; Args = @('--tour-at', '118', '--camera', 'chase', '--renderer', 'opengl'); Expect = 0; Shot = $true }
-    @{ Name = 'show-forest'; Args = @('--tour-at', '40.25', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-forest'; Args = @('--tour-at', '40.72', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-pass'; Args = @('--tour-at', '34.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-pass-vulkan'; Args = @('--tour-at', '34.8', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-split'; Args = @('--tour-at', '35.9', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-blast'; Args = @('--tour-at', '36.38', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-mine-smoke'; Args = @('--tour-at', '36.65', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
-    @{ Name = 'show-canopy'; Args = @('--tour-at', '40.45', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-canopy'; Args = @('--tour-at', '40.72', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-wingspan'; Args = @('--tour-at', '42', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
-    @{ Name = 'show-emerge'; Args = @('--tour-at', '40.65', '--renderer', 'opengl'); Expect = 0; Shot = $true }
-    @{ Name = 'show-leaves'; Args = @('--tour-at', '40.85', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-emerge'; Args = @('--tour-at', '40.53', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-leaves'; Args = @('--tour-at', '40.66', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-arch'; Args = @('--tour-at', '40.4', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-impact'; Args = @('--tour-at', '41.2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
-    @{ Name = 'show-wings'; Args = @('--tour-at', '41.55', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wings'; Args = @('--tour-at', '41.45', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-dragon'; Args = @('--tour-at', '41.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'show-reveal'; Args = @('--tour-at', '40.95', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-reveal'; Args = @('--tour-at', '40.93', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-glide'; Args = @('--tour-at', '42.05', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'show-overhead'; Args = @('--tour-at', '42.1', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-overhead'; Args = @('--tour-at', '41.81', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wing-clearance'; Args = @('--tour-at', '41.98', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-clear'; Args = @('--tour-at', '42.2'); Expect = 0; Shot = $true }
-    @{ Name = 'show-heavy-glide'; Args = @('--tour-at', '42.3', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'show-glide-exit'; Args = @('--tour-at', '42.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-goat'; Args = @('--tour-elapsed', '21.7', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-bamboo'; Args = @('--tour-elapsed', '66.6', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-reef'; Args = @('--tour-elapsed', '135.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'pace-finale'; Args = @('--tour-elapsed', '186.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-ram'; Args = @('--tour-at', '41.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-recoil'; Args = @('--tour-at', '41.16', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-recovery'; Args = @('--tour-at', '41.26', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-detail-jaw'; Args = @('--tour-at', '41.73', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-detail-wing'; Args = @('--tour-at', '41.54', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wyvern'; Args = @('--tour-at', '41.53', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-heavy-glide'; Args = @('--tour-at', '41.66', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-glide-exit'; Args = @('--tour-at', '42.25', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-vent'; Args = @('--tour-at', '31.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-eruption'; Args = @('--tour-at', '32.55', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-spatter'; Args = @('--tour-at', '33.15', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
@@ -134,10 +145,12 @@ $Scenarios = @(
     @{ Name = 'light-clouds-fast'; Args = @('--clouds', 'fast', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-ultra'; Args = @('--graphics', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-render-scale-50'; Args = @('--render-scale', '50', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'demo-pause'; Args = @('--menu', 'pause', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }
     @{ Name = 'light-night'; Args = @('--time', '22', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain'; Args = @('--rain', 'on', '--frames', '20'); Expect = 0; Shot = $true }
     @{ Name = 'light-rain-particles-minimal'; Args = @('--rain', 'on', '--frames', '20', '--particles', 'minimal'); Expect = 0; Shot = $true }
+    @{ Name = 'light-rain-reflections-medium'; Args = @('--rain', 'on', '--frames', '20', '--water-reflections', 'medium'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-afternoon'; Args = @('--time', '16.8', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-sea-glitter'; Args = @('--time', '6.8', '--u', '22', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-sunset'; Args = @('--time', '18.02', '--camera', 'world'); Expect = 0; Shot = $true }

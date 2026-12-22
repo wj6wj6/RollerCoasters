@@ -51,8 +51,9 @@ flowchart LR
     Menu --> Saved
     Script[scripts/control-app.ps1] -->|--doctor / --screenshot| Main
     Main -->|applyOptions| Window
-    Menu -->|Auto Ride、Train 或 Chase| Window
-    Window -->|世界顯示後累計秒數| Show[TourShow / 坡度、弧長平滑與彎道減速查表、單調三次曲線、日照與視角]
+    Menu -->|Auto Ride 或 Cinematic 啟動自動運鏡| Window
+    Window -->|世界顯示後的播放時間| Pace[TourShow::advance / 坡度與慣性、彎前緩煞、入水與觀賞區減速]
+    Pace -->|反查演出位置| Show[TourShow / 弧長查表、演出事件、日照與視角]
     Show -->|trainU| Track
     Show -->|timeOfDay| Settings
     Show -->|車頭與追車的 FOV、取景時機| View
@@ -122,10 +123,10 @@ flowchart LR
     Timer --> Camera
     Fly -->|按住按鍵時| Timer
     Timer --> Fly
-    Wheel[Windows 滾輪訊息 / 視窗程序 subclass] -->|原始位移| Camera
+    Wheel[Windows 滾輪訊息 / 視窗程序 subclass，僅 Windows] -->|原始位移| Camera
     Wheel -->|Fly 模式| Fly
     Wheel -->|Train 模式的觸控板捲動| Head
-    Touchpad[TouchpadGestures / Raw Input + Direct Manipulation] --> TwoFinger[TwoFingerGesture / 兩指濾波]
+    Touchpad[TouchpadGestures / Raw Input + Direct Manipulation，僅 Windows] --> TwoFinger[TwoFingerGesture / 兩指濾波]
     TwoFinger -->|移動 + 縮放比例| Camera
     Touchpad -->|Fly 模式| Fly
     Touchpad -->|Train 模式| Head
@@ -209,8 +210,10 @@ flowchart LR
 
 | 路徑 | 職責 |
 |---|---|
-| `src/TourShow.h` | Grand Tour 的 120 秒時間表。OceanWorld.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。以水平弦向變化找出急彎，在彎心前後兩秒內重新分配時間。展示車頭與追車混合的車頭端共用相同視角，取前後切線加權預看出口，依轉向輕微側傾。首次建立 60 Hz 查表，播放與跳轉共用。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、依列車路徑偏移的 TNT 支線與礦車、礦坑煙塵與飛石、從樹冠俯衝的赤焰火龍、沿出林路徑依序揚起的落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。拓寬的水下洞廳由兩個後端共用。展示時增加透明觀景廊、兩群穿梭的熱帶魚與巨型魷魚。材質包生物貼圖之後依序是 TNT 六面展開圖、礦車車身、玻璃透明裁切貼圖與演出圖集。礦車的 TNT 與陸地共用 WorldShape::kLandBlock，尺寸不受貼圖解析度影響。演出圖集存放鱗片、石紋、皮膚及帶牙列的龍吻，排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
-| `src/main.cpp` | 解析命令列，切到 exe 所在資料夾，建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
+| `src/TourShow.h` | Grand Tour 的 0–120 演出座標。實際車程依行駛時間積分，不強制在 120 秒內完成。OceanWorld.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。以水平弦向變化找出急彎，在彎心前後兩秒內重新分配時間。展示車頭與追車混合的車頭端共用相同視角，取前後切線加權預看出口，依轉向輕微側傾。首次建立 60 Hz 的演出位置表，再依實際弧長與高差積分速度平方，平地巡航每秒 40 單位，水下 33，珊瑚礁限速 24。彎道和生物區限速，逆向限制煞車、正向限制加速，最後平順接回煙火與停車。累積行駛時間表供播放與實際秒數跳轉共用，鏡頭與事件讀取同一演出位置。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、依列車路徑偏移的 TNT 支線與礦車、礦坑煙塵與飛石、從樹冠俯衝、撞碎石拱後沿等速水平圓弧切線掠過的雙足黑龍、沿出林路徑依序揚起的落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。 |
+| `src/OceanWorld.cpp` 的海底觀景廊 | OpenGL 與 Vulkan 共用拓寬的洞廳。展示時增加透明觀景廊、兩群穿梭的熱帶魚與巨型魷魚。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
+| `src/OceanWorld.cpp` 的飛行動畫與演出圖集 | 演出圖集存放鱗片、石紋、皮膚、頭部與上顎共用的斜金眼及鼻孔貼圖。256×128 圖集的前 64 欄保留原有展開圖，右側加入透明翼膜、薄片牙齒、頭、腹甲及後足。黑龍和落葉用實際行車秒數相對撞拱時間驅動，石拱碎片沿用演出座標。出林時沿飛行方向以固定步長積分，爬升與俯衝共用每秒 43.74 單位的速度，撞拱後銜接等速轉彎，朝向在轉彎兩端漸變，俯衝後維持平飛，雙翼每秒拍動約 1.47 次，上拍時屈肘收翼，下拍加快並展翼。肩部起伏由頸部反向補償，撞拱後頭、頸、尾依序回彈。髖關節固定在骨盆兩側，撞拱後屈膝、伸踝，三趾朝尾端收攏，胸口維持平飛，頭頸先抬、嘴巴張大，腰部和尾尖依序跟上。轉彎時外側肩關節抬升，翼腕帶動整片翼膜，翼指和凹形後緣由貼圖決定。上下顎夾角的一半決定顎根短段內壁的方向與高度，齒列之間保持鏤空。胸與腰分開轉動，三節頸部及五節尾巴共用腹甲貼圖，頸部截面與尾根前三節逐節等大。軀幹長 8.5，尾長 21.25。圖集排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
+| `src/main.cpp` | 解析命令列，切到 exe 所在資料夾（Linux 由 `/proc/self/exe` 得到），建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入（RGB，或測試用合成材質包的 RGBA）；不需要視窗，由 `AppControlCheck` 測試。 |
 | `src/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
 | `src/VulkanRenderer.h/.cpp` | Vulkan 搬遷的步驟 2：instance（有 validation layer 就開並計數錯誤）、surface、裝置與 queue、swapchain（UNORM、FIFO）、command buffer、fence 與 semaphore；`drawFrame()` 用 dynamic rendering 把視窗清成一個顏色並呈現，視窗大小改變時重建 swapchain，最小化時不畫。步驟 3：1–3 幀同時在跑（每幀一組 command buffer、fence、semaphore），timestamp query 量 GPU 時間，記錄 CPU 等 fence／acquire 的時間，可切 vsync（FIFO／MAILBOX／IMMEDIATE）；`Workload` 是示範用負載（CPU 在等完 fence 後忙幾毫秒、GPU 多清幾次）；有 validation layer 時連 synchronization validation 一起開。步驟 4：`Overlay` 讓別的物件在同一個 rendering 裡畫；`makeBuffer`、`memoryType`、`runNow`（一次性命令）給它建資源；`captureNext()` 把下一幀讀回。步驟 10h：深度緩衝優先選帶 stencil 的格式（`hasStencil()`），每幀和深度一起清成 0，給 Lighting 關的平面陰影。步驟 10j、10k：`timeFrame()` 讓部件用 `TimeScope`／`Mark` 照 `PerfMarks` 多寫 timestamp（也計錄命令的 CPU 時間），`stageTimes()` 給 F3；fence、acquire、present 算 Swap / wait。 |
@@ -238,8 +241,8 @@ flowchart LR
 | `src/PerfStats.h/.cpp` | 每幀時間分配：依序的階段（Setup、Shadow maps、Reflection、Scene、Post effects、Overlay、Interface、Swap）與跨階段累加的景物（Land、Ocean、Track、Supports、Train、Water & glass），CPU 用 steady clock，GPU 用 `PerfGpu` 傳回的 timestamp 依打點順序配對（`PerfMarks`、`gpuStageTimes()`，Vulkan 也用同一套規則，`gpuTimes()` 收它算好的毫秒）；最近 600 幀的歷史、摘要（fps、平均／最小／最大／95%）與 `--benchmark` 報告。只有 F3 開著或 `--benchmark` 時啟用，關閉時 `PerfScope` 什麼都不做。不需 OpenGL，由 `PerfStatsCheck` 測試。見 [ADR 0015](adr/0015-performance-screen.md)。 |
 | `src/PerfGpu.h/.cpp` | `PerfStats` 的 GPU 端：每個打點一個 `glQueryCounter(GL_TIMESTAMP)`，四組輪流使用，三幀後結果已好才讀，不讓 CPU 等 GPU；context 重建時 `forget()`。 |
 | `src/PerfOverlay.h/.cpp` | F3 效能畫面：左上角 fps、幀成本與可達 fps、CPU／GPU、視窗、記憶體（`PerfStats::memory()`）、相機與開關；右上角各階段與景物的 CPU／GPU 毫秒與比例條；左下角幀成本長條圖（60／30 FPS 線）。 |
-| `src/TrainWindow.H/.cpp` | GLFW 視窗（OpenGL 相容 context，Renderer 是 Vulkan 時改成沒有 context 的視窗與 `VulkanGame`（步驟 10f，不交換緩衝區）、IME 關閉、滾輪訊息先經自己的視窗程序）與主迴圈 `run()`；持有唯一的 `CTrack`、`SceneSettings`、`GameMenu`、上一步歷史與 `advanceTrain()`。GLFW callback 經 `GlfwInput` 轉成 `InputEvent`，先給 `GameMenu`，沒用到才給 `TrainView`。見 [ADR 0010](adr/0010-glfw-window-and-game-menu.md)。 |
-| `src/WindowsKey.h/.cpp` | 遊戲中（`TrainWindow::locksWindowsKey()`）的 Windows 鍵：`WindowsKeyGate` 決定每個按下／放開要不要吃掉（放開跟按下走同一邊，`WindowsKeyCheck` 測試），`WindowsKeyHook` 第一次遊戲中時在自己的執行緒掛 `WH_KEYBOARD_LL`，迴圈忙也不會逾時。見 [ADR 0019](adr/0019-windows-key-while-playing.md)。 |
+| `src/TrainWindow.H/.cpp` | GLFW 視窗（OpenGL 相容 context，Renderer 是 Vulkan 時改成沒有 context 的視窗與 `VulkanGame`（步驟 10f，不交換緩衝區）、IME 關閉、Windows 上滾輪訊息先經自己的視窗程序；Linux 上以 `XMODIFIERS=@im=none` 關輸入法、F11 用 `glfwSetWindowMonitor`，見 [ADR 0033](adr/0033-linux-build.md)）與主迴圈 `run()`；持有唯一的 `CTrack`、`SceneSettings`、`GameMenu`、上一步歷史與 `advanceTrain()`。GLFW callback 經 `GlfwInput` 轉成 `InputEvent`，先給 `GameMenu`，沒用到才給 `TrainView`。見 [ADR 0010](adr/0010-glfw-window-and-game-menu.md)。 |
+| `src/WindowsKey.h/.cpp` | （`.cpp` 只在 Windows 建置）遊戲中（`TrainWindow::locksWindowsKey()`）的 Windows 鍵：`WindowsKeyGate` 決定每個按下／放開要不要吃掉（放開跟按下走同一邊，`WindowsKeyCheck` 測試），`WindowsKeyHook` 第一次遊戲中時在自己的執行緒掛 `WH_KEYBOARD_LL`，迴圈忙也不會逾時。見 [ADR 0019](adr/0019-windows-key-while-playing.md)。 |
 | `src/GameMenu.h/.cpp` | 用 `Ui/Gui` 畫出的介面：左上角按鍵提示、九格快捷欄、狀態列，啟動時的標題畫面（`Title`，泥土背景，不載入世界：`inWorld()` 為假時 `TrainView::worldReady()` 放掉兩個島與海床；`SelectWorld` 選島或平地，由 `CallBacks` 的 `playIsland()`／`playFlat()` 切換；`Options` 進設定畫面），以及 Esc 打開的選單（`Pause`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Controls`、`Load Track`、`Save Track`），和取代系統訊息視窗的 `notify()`（訊息與 OK）、`confirm()`（Yes／No）；全部只讀寫 `SceneSettings` 與呼叫 `CallBacks`。 |
 | `src/SceneSettings.h` | 控制項目前的值：Run、速度、ArcLength、相機（`CameraView`）、曲線種類、Edit、光影開關、時間、水、雨、景物。介面（`GameMenu`）、`TrainView` 與 callback 都只讀寫這裡。 |
 | `src/CallBacks.H/.cpp` | 選單按鈕與快捷欄的動作：新增刪除控制點、步進、軌道載入儲存、Reset、Grand Tour、材質包。 |
@@ -292,7 +295,8 @@ flowchart LR
 | `src/TexturePack.h/.cpp` | 找出並開啟材質包，對照方塊名稱、染色並交出貼圖；`entityPicture()` 交出 `entity/` 資料夾裡的動物（`Mobs`）與魚、海龜（`OceanWorld::lifePictures`）的圖；PNG 以 stb_image 解碼。 |
 | `src/ZipArchive.h/.cpp` | 讀取 zip 目錄，以自己的 DEFLATE 解碼器解壓。 |
 | `src/Folders.h/.cpp` | 遊戲內清單用的資料夾工具：列出某副檔名的檔案（不分大小寫排序）、Windows 能不能用這個檔名、補副檔名、建立資料夾、用檔案總管打開資料夾、把拖進視窗的檔案或資料夾複製進來（同名不同內容時取名 `loop (2).txt`）；由 `FoldersCheck` 測試。見 [ADR 0011](adr/0011-in-game-track-list-and-notices.md)、[ADR 0013](adr/0013-drop-files-on-the-window.md)。程式裡的路徑一律是 UTF-8：`main()` 把命令列轉成 UTF-8，檔案以 `Utilities/Utf8File.H` 的 `openUtf8()` 開啟（Windows 上用寬字元），中文檔名的軌道也能存讀。 |
-| `src/TouchpadGestures.H/.cpp` | Raw Input 讀精準觸控板的手指座標；Direct Manipulation 接手手勢並作為備援。 |
+| `src/TouchpadGestures.H/.cpp` | （只在 Windows）Raw Input 讀精準觸控板的手指座標；Direct Manipulation 接手手勢並作為備援。Linux 的觸控板捲動經 GLFW 的 scroll 事件（整格）。 |
+| `src/Utilities/SystemGL.h` | 系統的 OpenGL 1.1／GLU 標頭：Windows 是 `windows.h` + `GL/GL.h`、`GL/GLU.h`，Linux 是 Mesa 的 `GL/gl.h`、`GL/glu.h`。見 [ADR 0033](adr/0033-linux-build.md)。 |
 | `src/Utilities/TwoFingerGesture.*` | 兩指位移與張開比例的 1-euro 濾波與起動門檻。 |
 | `src/Utilities/Input.H` | 自己的輸入事件 `InputEvent`、`Key::`／`Mod::`／`Mouse::` 常數，以及相機用的 `Viewport` 介面。 |
 | `src/Utilities/GlfwInput.H/.cpp` | 把 GLFW 的按鍵（依實體位置）、滑鼠鍵、游標、滾輪與焦點 callback 轉成 `InputEvent`，自己記錄按住的鍵與雙擊；由 `GlfwInputCheck` 測試。 |

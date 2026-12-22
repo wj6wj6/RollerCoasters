@@ -132,14 +132,14 @@ class TrainWindow
     TrackHistory m_history; // undo and redo for the control points
     // What the controls are set to; the view and the menu read and change it.
     SceneSettings settings;
-    double showClock = -1;
+    double showClock = -1; // shared cue coordinate, not elapsed wall time
     enum class RideShot
     {
         Front,
         Chase,
         Auto
     };
-    void beginShow(float at = 0, RideShot shot = RideShot::Front);
+    void beginShow(float at = 0, RideShot shot = RideShot::Auto);
     float chaseBlend = 0;
     bool autoShot() const
     {
@@ -173,6 +173,10 @@ class TrainWindow
     GLFWwindow *window = nullptr;
     // --doctor and --screenshot: the frames show the scene without the hotbar and hints
     bool automated = false;
+    // Vulkan's validation layer, when installed: on for --doctor and
+    // --screenshot (and with ROLLERCOASTERS_VULKAN_VALIDATION=1), off while
+    // playing and in --benchmark, where it would cost more than the frame.
+    bool vulkanValidation = false;
 
   private:
     static void pumpEvents(double seconds);
@@ -192,6 +196,11 @@ class TrainWindow
     static void enterCallback(GLFWwindow *w, int entered);
     static void charCallback(GLFWwindow *w, unsigned int codepoint);
     static void sizeCallback(GLFWwindow *w, int width, int height);
+#ifndef _WIN32
+    // the windowed place and size F11 comes back to (switchFullscreen)
+    static void windowMovedCallback(GLFWwindow *w, int x, int y);
+    static void windowSizedCallback(GLFWwindow *w, int width, int height);
+#endif
     static void refreshCallback(GLFWwindow *w);
     static void dropCallback(GLFWwindow *w, int count, const char **paths);
 

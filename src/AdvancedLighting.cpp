@@ -965,7 +965,8 @@ void AdvancedLighting::releaseShadowMaps()
 
 void AdvancedLighting::setShadowSizes(int fineSize, int farSize)
 {
-    // Shadows Off draws no passes (frame.shadows): the maps stay as they are
+    // no size: the maps stay as they are (Shadows Off asks for Low's small
+    // ones, RenderPlan::shadows, and draws no passes: frame.shadows)
     if (fineSize <= 0)
         return;
     farSize = farSize > 0 ? farSize : 0;

@@ -267,6 +267,7 @@ void VulkanSea::fillPost(int frame)
         b.floats("uTexel", texel, 2);
         b.number("uWetness", weather.wetness);
         b.number("uRain", weather.rain);
+        b.integer("uSsrOn", m_reflectionsPlan.screenSpace ? 1 : 0); // (Water Reflections)
         b.number("uTime", m_time);
         b.number("uWaterLevel", m_waterLevel);
         b.floats("uZenith", sky.zenith, 3);

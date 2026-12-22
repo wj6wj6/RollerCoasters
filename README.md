@@ -1,6 +1,6 @@
 # RollerCoasters
 
-電腦圖學課程的 Windows 桌面過山車編輯器，使用 C++、GLFW 3.4 與 OpenGL；介面是自己畫的方塊遊戲風選單與快捷欄；軌道的載入儲存、提示與確認都在遊戲內的畫面裡，不跳出系統視窗。
+電腦圖學課程的桌面過山車編輯器，支援 Windows 與 Linux，使用 C++、GLFW 3.4、OpenGL 與 Vulkan；介面是自己畫的方塊遊戲風選單與快捷欄；軌道的載入儲存、提示與確認都在遊戲內的畫面裡，不跳出系統視窗。
 
 ## 建置與啟動
 
@@ -20,8 +20,34 @@ pwsh -File scripts/check.ps1 -Stage build -Config Debug
 ./out/build/windows/Debug/RollerCoasters.exe
 ```
 
-目前支援 Windows x64 的 MSVC 與 clang-cl。隨附的 `.lib` 不支援直接切換 Linux、MinGW 或 ARM。
+Windows 支援 x64 的 MSVC 與 clang-cl（隨附的 `.lib` 不支援 MinGW 或 ARM）；Linux 見下方「在 Linux 上建置」。
 工具版本與官方下載的 SHA256 固定於 `tools.json`；檢查腳本使用原生 CMake／clang-format。
+
+### 在 Linux 上建置
+
+支援 X11 桌面；Wayland 桌面（GNOME、KDE Plasma 等）經 XWayland 執行。需要 CMake 3.25 以上、Ninja、clang、OpenGL／GLU 與 X11 的開發標頭；Vulkan 不是必要的（沒有 Vulkan loader 時 Renderer 自動改回 OpenGL），要用 Vulkan 就裝 loader 與顯示卡的 Vulkan 驅動。
+
+```sh
+# Ubuntu / Debian
+sudo apt install cmake ninja-build clang libglu1-mesa-dev libx11-dev libxrandr-dev \
+    libxinerama-dev libxcursor-dev libxi-dev libvulkan1 mesa-vulkan-drivers xdg-utils
+# Arch
+sudo pacman -S cmake ninja clang glu libx11 libxrandr libxinerama libxcursor libxi \
+    vulkan-icd-loader xdg-utils   # 再加顯示卡的 Vulkan 驅動：nvidia-utils、vulkan-radeon 或 vulkan-intel
+
+cmake --preset linux
+cmake --build --preset linux-release
+./out/build/linux-app/Release/RollerCoasters
+```
+
+和 Windows 一樣，`TrackFiles/`、`data/`（設定與世界存檔）、`assets/` 都在程式旁邊；`cmake --install out/build/linux-app --config Release --prefix ~/RollerCoasters` 可裝成一個可攜資料夾（要裝在自己可寫的地方）。
+`Debug` 改用 `--preset linux-debug`，輸出在 `out/build/linux-app/Debug/`。用 GCC 建置也可以（`CC=gcc CXX=g++ cmake -S . -B out/build/gcc -G Ninja`）；別的編譯器版本若多出新的警告，加 `-DROLLERCOASTERS_WARNINGS_AS_ERRORS=OFF`。
+
+發行版的 Vulkan validation layer 套件（`vulkan-validation-layers`）裝著也沒關係：遊玩與 `--benchmark` 時不開，只有 `--doctor`、`--screenshot` 與檢查程式會用；想在遊玩時開，設 `ROLLERCOASTERS_VULKAN_VALIDATION=1`。
+
+筆電有兩張顯示卡時，Vulkan 會自己選獨立顯卡；OpenGL 要用 NVIDIA 獨顯時以 PRIME 啟動：`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./RollerCoasters`（AMD 是 `DRI_PRIME=1`）。
+
+和 Windows 版的差別：觸控板捲動以整格滾輪送進來，沒有 Windows 上同時旋轉加縮放的雙指手勢（拖曳旋轉與鍵盤照常）；`Controls` 沒有 `Lock Windows Key`（Linux 桌面在任何視窗之前就拿走 Super 鍵）；F11 全螢幕是視窗管理器的全螢幕視窗，不換解析度，切走時不縮小；遊戲啟動時會關掉這個程式的輸入法（等同 Windows 關 IME，注音不會攔 W A S D）。
 
 ### 使用 Clang
 
@@ -36,12 +62,12 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 只編譯可將 `-Stage all` 改為 `-Stage build`。MSVC 與 Clang 使用獨立的建置目錄。
 
-## 兩分鐘展示
+## Grand Tour 展示
 
-現場展示建議在標題畫面選黃色的 **Auto Ride**，一圈內自動切換車頭與追車視角。也可選固定視角 **Train** 車頭或 **Chase** 追車，三者都是兩分鐘。自動模式在礦山出口後抬升到車尾，火龍飛過後回到車頭，保留海底視野，離開海上石門後再拉遠看煙火。在原版 Grand Tour 的 Esc 選單按 **Cinematic** 時，追車視角會保留，其他視角從車頭開始。演出中按 **F5** 接手並立即切換車頭與追車，按 **F6** 恢復當下的自動取景。暫停時也能切換。等世界載入完成後自動出發。山頂收速再俯衝，越過火山。轉過海灣時，赤焰火龍從右側樹林飛出，直接撞開石拱後掠過車頂。列車潛入海底、跟巨鯨擦身而過，穿過藍紫晶簇、衝破礦牆後，在海灣看火箭升空，綻放成球形和五角星煙火。展示依軌道坡度與距離調速，上坡減速、下坡加速、平地逐漸回穩。入水後放慢欣賞魚群。
+現場展示建議在標題畫面選黃色的 **Auto Ride**，一圈內自動切換車頭與追車視角。展示列只保留 Auto Ride，這條路線一圈約 3 分 11 秒。自動模式在礦山出口後抬升到車尾，雙足黑龍撞開石拱、拍翼平飛掠過車頂後回到車頭，保留海底視野，離開海上石門後再拉遠看煙火。在原版 Grand Tour 的 Esc 選單按 **Cinematic** 時，一律從車頭開始自動運鏡。演出中按 **F5** 接手並立即切換車頭與追車，按 **F6** 恢復當下的自動取景。暫停時也能切換。等世界載入完成後自動出發。山頂收速再俯衝，越過火山。轉過海灣時，黑龍從右側樹林飛出，撞開石拱後快速斜穿軌道，往左側海面飛去。轉彎時兩翼錯開，頭部與上顎平直相連，翼膜後緣伸出三根翼指，三趾後足向腹下收攏。深灰雙角下方是斜金眼，張嘴時能看到上下兩排牙齒，齒列間能看見背景。列車潛入海底、跟巨鯨擦身而過，穿過藍紫晶簇、衝破礦牆後，在海灣看火箭升空，綻放成球形和五角星煙火。展示依軌道坡度與距離調速，上坡減速、下坡加速、平地逐漸回穩。入水後放慢欣賞魚群。
 
 - 預設 P 暫停或繼續演出，終點停在暮色海灣，再按 P 重播。Esc 結束，回到起點並恢復原來的相機與畫質設定，列車停車。水和一般生物仍會動。
-- 只在原版 Grand Tour 開放，避免覆寫自己的軌道。一般 Play 和 Grand Tour 操作照舊。可用 `--tour-at 0 --director` 直接進入自動運鏡，或用秒數從中途開始。
+- 只在原版 Grand Tour 開放，避免覆寫自己的軌道。一般 Play 和 Grand Tour 操作照舊。可用 `--tour-at 0 --director` 直接進入自動運鏡，或用 `--tour-elapsed 135.5 --director` 從實際播放約 135.5 秒的珊瑚礁開始。`--tour-at` 仍使用 0–120 的演出位置，方便重現舊截圖。
 
 ## 操作
 
@@ -61,7 +87,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 | `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation` → `Blend`（同 `World` 的 `Waves`，任何相機都可以按） |
 | `B` | 丟一顆石頭到滑鼠指到的海面（Fly 鎖定滑鼠時是準心）；波浪不是 `Wave Equation` 或 `Blend` 時會切到 `Wave Equation`。Fly 關閉 `Edit` 時按右鍵也一樣，像方塊遊戲右鍵使用手上的東西 |
 | F11 | 全螢幕開關（任何畫面都可以按，包括標題與選單）；再按一次回到原本的視窗位置與大小。全螢幕時 Alt+Tab 或點另一個螢幕，遊戲留在原處不會縮到工作列 |
-| Windows 鍵 | `Controls` 的 `Lock Windows Key` 開著時（預設），遊戲中（視窗在前面、沒有開選單）沒有作用，不會跳出開始功能表把遊戲換到後面；按 Esc 打開選單後照常可用，Alt+Tab 隨時可用 |
+| Windows 鍵 | （僅 Windows）`Controls` 的 `Lock Windows Key` 開著時（預設），遊戲中（視窗在前面、沒有開選單）沒有作用，不會跳出開始功能表把遊戲換到後面；按 Esc 打開選單後照常可用，Alt+Tab 隨時可用 |
 
 上表與下面各相機、編輯的按鍵都是預設值，可以在 Esc →`Controls...`（或標題的 `Options...`→`Controls...`）改，照方塊遊戲的 `Controls`→`Key Binds`：每個指令一列，有主要按鍵與第二個按鍵；點按鍵後按新的鍵（可以加 Ctrl／Shift／Alt，例如 `Ctrl+Z`；只按 Ctrl 等修飾鍵再放開就是那個鍵本身），按 Esc 清成 `None`，點別處取消。同一個相機下兩個指令用到同一個鍵時顯示成紅字（例如 Train 相機的 `Look Ahead Again` 和編輯的 `Tilt Point` 都是 R，但不會同時能用，所以不算衝突）。每列的 `Reset` 回到預設，`Reset All` 全部回到預設。設定存在 exe 旁的 `data/keybinds.txt`，下次開啟沿用；左上角提示、快捷欄格子角落與 `Camera` 畫面的說明會顯示改過的鍵。Esc 本身不能改。Fly 相機的移動鍵按住時不管修飾鍵（按 Ctrl 加速時 W 照樣前進）；Fly 上升／下降原本還有 Page Up／Page Down，現在每個指令最多兩個鍵，預設保留 Space／E 與 Shift／Q。
 
@@ -124,7 +150,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   | --- | --- | --- | --- | --- | --- |
   | Lighting | Classic（課程原本的固定管線） | Shader | Shader | Shader | Shader |
   | Shadows | 平坦島的平面陰影 | Off | Medium | High | Ultra |
-  | Water Reflections（水面倒影） | － | Low | Medium | High | Ultra |
+  | Water Reflections（水面倒影） | － | Off | Medium | High | Ultra |
   | Underwater（水下光柱） | － | Fast | Fancy | Fancy | Fancy |
   | Bloom（泛光） | － | Off | On | On | On |
   | God Rays（太陽光束） | － | Off | Off | On | On |
@@ -133,7 +159,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   | Clouds（雲與雲影） | － | Fast | Fancy | Fancy | Fancy |
   | Block Reflections | － | Off | Sky | Screen | Screen |
 
-  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）；也會下雨（一像素寬的半透明雨絲，數量看 `Particles`），`Headlight` 開著時列車頭燈在前方地面與方塊照出一圈暖光。`Shader` 不管後製開哪些都有天空。`Headlight`（列車頭燈）、`Materials` 與 `Render Scale` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 2048 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。
+  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）；也會下雨（一像素寬的半透明雨絲，數量看 `Particles`），`Headlight` 開著時列車頭燈在前方地面與方塊照出一圈暖光。`Shader` 不管後製開哪些都有天空。`Headlight`（列車頭燈）、`Materials` 與 `Render Scale` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 1024 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096（`Off` 不畫陰影，只留 Low 那張小圖）；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR；下雨時地上的水窪與濕牆也照這一項，`High` 以下只反射天空。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。
   `SSAO` 也有 `Off`…`Ultra` 五級（每個像素探 8、12、16、24 個點，越高角落的陰影越平滑）；`Particles` 的 `Decreased` 畫一半的雨絲與水下微粒、氣泡，`Minimal` 四分之一；`Clouds` 的 `Fast` 雲層較平、細節較少，`Off` 不畫雲也沒有雲影。`Render Scale`（50%–100%）把 3D 畫面畫小一點再拉滿視窗，較快但較糊，介面文字仍然清楚。命令列 `--graphics classic|low|medium|high|ultra` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--render-scale 50|60|70|80|90|100`、`--headlight on|off`、`--materials` 再改細項。
 - 光影：Lighting 是 `Shader` 時用 shader 逐像素光照與 shadow map 陰影，`Classic` 回到原本固定管線畫面。
   `Water`（島外海面波浪、反射與折射，在 `World`）；
