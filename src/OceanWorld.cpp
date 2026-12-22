@@ -2101,15 +2101,15 @@ void dragonArt(SeaCreatures::Picture &pic)
     };
     // One scalloped silhouette. The ribs radiate from the wrist, and
     // fade from charcoal to slate along the translucent-looking web.
-    constexpr float depth[] = {47, 47, 53, 40, 0};
+    constexpr float depth[] = {50, 45, 47, 34, 0};
     for (int x = 0; x < 80; ++x)
     {
-        constexpr int ends[] = {0, 39, 61, 72, 79};
+        constexpr int ends[] = {0, 44, 69, 75, 79};
         const int panel = x < ends[1] ? 0 : x < ends[2] ? 1 : x < ends[3] ? 2 : 3;
         const float t =
             static_cast<float>(x - ends[panel]) / static_cast<float>(ends[panel + 1] - ends[panel]);
-        const float edge = depth[panel] * (1 - t) + depth[panel + 1] * t -
-                           (panel == 0 ? -12.f : 18.f) * t * (1 - t);
+        const float edge =
+            depth[panel] * (1 - t) + depth[panel + 1] * t - (panel == 0 ? 6.f : 16.f) * t * (1 - t);
         for (int z = 0; z < 64; ++z)
         {
             float d = static_cast<float>(z);
@@ -2121,7 +2121,7 @@ void dragonArt(SeaCreatures::Picture &pic)
                 const float distance = fabsf(z * tip - x * depth[i]) / length;
                 d = fminf(d, distance);
                 // Three fingers extend past the scallops, on the same cutout.
-                if (distance < 1.4f && x * x + z * z < (length + 6) * (length + 6))
+                if (distance < 2.05f && x * x + z * z < (length + 6) * (length + 6))
                     spur = true;
             }
             if (z > edge && !spur)
@@ -2163,27 +2163,26 @@ void dragonArt(SeaCreatures::Picture &pic)
         }
     }
     // The two cheek faces of the head net have opposite U directions.
-    // Paint the diagonal eyes into the skin, rising away from the nose.
-    constexpr const char *eye[] = {"......ggg", "....g##yg", "..gyy##yg",
-                                   "gyyyy##gg", ".gggg##..", "....gg..."};
+    // A dark vertical slit divides two stepped amber highlights.
+    constexpr const char *eye[] = {"..g", ".#y", ".#y", "g#g", "y#.", "y#.", "g.."};
     for (int y = 0; y < 32; ++y)
         for (int x = 0; x < 64; ++x)
         {
             const int cheek = x < 16 ? 15 - x : x - 32;
-            const int u = cheek >= 0 && cheek < 16 ? (cheek - 7) * 2 : -1;
-            const int v = (28 - y) * 3 / 4;
-            const char pixel = (u >= 0 && u < 9 && v >= 0 && v < 6) ? eye[v][u] : '.';
+            const int u = cheek - 7;
+            const int v = 30 - y;
+            const char pixel = (u >= 0 && u < 3 && v >= 0 && v < 7) ? eye[v][u] : '.';
             const int scale = (x / 3 + y / 2) % 4 * 6;
             if (cheek >= 1 && cheek <= 2 && y >= 22 && y <= 26)
                 put(128 + x, 96 + y, 14, 13, 14);
             else if (y >= 16 && y < 18)
                 put(128 + x, 96 + y, 21, 15, 17);
             else if (pixel == 'g')
-                put(128 + x, 96 + y, 247, 169, 18);
+                put(128 + x, 96 + y, 79, 64, 33);
             else if (pixel == 'y')
-                put(128 + x, 96 + y, 255, 237, 87);
+                put(128 + x, 96 + y, 119, 103, 48);
             else if (pixel == '#')
-                put(128 + x, 96 + y, 21, 4, 9);
+                put(128 + x, 96 + y, 13, 9, 9);
             else
                 put(128 + x, 96 + y, 40 + scale, 42 + scale, 49 + scale);
         }
@@ -2475,13 +2474,13 @@ void flyDragon(Life &life, float age)
         {
             life.push();
             const float tuck = (1 - glide) * sinf(stroke - 0.5f);
-            life.translate(1.59f, -1.2f, -0.69f);
-            life.scale(1.27f, 1.09f, 2.05f);
-            life.rotate(-32.f + 9 * tuck, 1, 0, 0);
+            life.translate(1.59f, -1.2f, -0.74f);
+            life.scale(1.27f, 1.06f, 1.83f);
+            life.rotate(-24.f + 9 * tuck, 1, 0, 0);
             life.colour(48, 50, 55);
             life.box(-0.7f, -2.65f, -0.88f, 1, 0.6f, 0.88f);
             life.translate(0, -2.25f, 0);
-            life.rotate(101.f - 12 * tuck, 1, 0, 0);
+            life.rotate(91.f - 12 * tuck, 1, 0, 0);
             life.colour(57, 59, 64);
             life.box(-0.52f, -1.86f, -0.65f, 0.84f, 0.48f, 0.65f);
             life.translate(0.12f, -1.84f, 0);
@@ -2494,7 +2493,7 @@ void flyDragon(Life &life, float age)
                 life.push();
                 life.translate(0.12f + toe * 0.53f, -0.74f + toe * 0.38f, -1.16f);
                 life.rotate(-12.f * toe, 0, 1, 0);
-                life.rotate(51 + toe * 12.f, 1, 0, 0);
+                life.rotate(58 + toe * 12.f, 1, 0, 0);
                 life.colour(114, 105, 91);
                 life.box(-0.19f, -0.26f, toe == 0 ? -1.65f : -1.26f, 0.19f, 0.26f, 0.23f);
                 life.pop();
@@ -2512,8 +2511,8 @@ void flyDragon(Life &life, float age)
         {
             const float span = bone ? forearm : upperArm;
             life.push();
-            life.rotate(bone ? 60.f : 48.f, 0, 0, 1);
-            life.rotate(bone ? 15.f : -41.f, 0, 1, 0);
+            life.rotate(bone ? 49.f : 55.f, 0, 0, 1);
+            life.rotate(bone ? 12.f : -37.f, 0, 1, 0);
             life.colour(36, 38, 43);
             life.box(-0.24f, -0.55f, -0.6f, span + 0.24f, 0.55f, 0.6f);
             life.colour(71, 73, 78);
@@ -2521,15 +2520,15 @@ void flyDragon(Life &life, float age)
             auto &web = life.out.back();
             const auto &root = life.saved.back();
             for (int a = 0; a < 3; ++a)
-                web.model[8 + a] = root[8 + a] * 0.61f - root[4 + a] * 0.16f;
+                web.model[8 + a] = root[8 + a] * 0.54f - root[4 + a] * 0.09f;
             life.pop();
             // Advance to the transformed endpoint without accumulating the bone rotation.
             for (int axis = 0; axis < 3; ++axis)
                 life.matrix[12 + axis] += span * web.model[axis];
         }
         life.rotate(-32 - 3 * outside, 0, 1, 0);
-        life.rotate(46 - 22 * outside, 1, 0, 0);
-        life.rotate(3 + 20 * outside + 12 * beat, 0, 0, 1);
+        life.rotate(45 - 22 * outside, 1, 0, 0);
+        life.rotate(2.5f + 20 * outside + 12 * beat, 0, 0, 1);
         // A single moving wing tip replaces forty strips and separate ribs.
         const float curl = (1 - glide) * sinf(stroke - 1.15f);
         life.colour(71, 73, 78);
@@ -2546,7 +2545,7 @@ void flyDragon(Life &life, float age)
         dragonTile(life, 63.5f, 0, 1, 80, 3, 63);
         // The leading spar shares the web transform, including when seen edge-on.
         life.colour(36, 38, 45);
-        life.box(0, -0.36f, -0.28f, wingTip * 0.97f, 0.36f, 0.54f);
+        life.box(0, -0.47f, -0.28f, wingTip * 0.99f, 0.47f, 0.54f);
         sweep();
         // A thumb on the wrist keeps its silhouette when viewed edge on.
         life.rotate(-23 + 11 * curl, 0, 1, 0);
@@ -2558,7 +2557,7 @@ void flyDragon(Life &life, float age)
     // The waist follows the bank before the motion reaches the tail.
     life.translate(0, 0, 1.36f);
     life.rotate(6 * bank + 3 * sinf(stroke - 0.5f), 0, 1, 0);
-    life.rotate(27.5f * glide + 3 * cosf(stroke - 0.5f), 1, 0, 0);
+    life.rotate(27.8f * glide + 3 * cosf(stroke - 0.5f), 1, 0, 0);
     constexpr float waist = torso - 3 - 1.36f;
     life.colour(42, 44, 49);
     life.box(-1.72f, -1.46f, -0.32f, 1.72f, 1.57f, waist);
@@ -2569,7 +2568,7 @@ void flyDragon(Life &life, float age)
     for (int i = 0; i < tailSegments; ++i)
     {
         float k = static_cast<float>(i);
-        float r = 1.42f - 0.217f * k;
+        float r = 1.29f - 0.184f * k;
         life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) + (7 - 2 * glide) * bank, 0, 1,
                     0);
         // Lift the tip progressively as the chest settles into the glide.
@@ -2584,7 +2583,7 @@ void flyDragon(Life &life, float age)
             life.push();
             life.translate(0, r - 0.12f, z);
             life.rotate(32, 1, 0, 0);
-            life.box(-0.21f, -0.15f, -0.31f, 0.21f, 0.91f - 0.03f * k, 0.31f);
+            life.box(-0.21f, -0.15f, -0.31f, 0.21f, 0.88f - 0.025f * k, 0.31f);
             life.pop();
         }
         life.translate(0, 0, tailStep);
@@ -2593,7 +2592,7 @@ void flyDragon(Life &life, float age)
     // Distribute the remaining reach across the neck, preserving contact.
     const float arch = TourShow::fade(age, 0.02f, 0.84f);
     life.translate(0, 0, -2);
-    life.rotate(41 * arch, 1, 0, 0);
+    life.rotate(42 * arch, 1, 0, 0);
     constexpr float headScale = 0.91f;
     constexpr float neckStep = (reach - 2 - 6.9f * headScale) / neckSegments;
     for (int i = 0; i < neckSegments; ++i)
@@ -2601,7 +2600,7 @@ void flyDragon(Life &life, float age)
         life.translate(0, 0, -neckStep);
         life.rotate(-3.3f - 11.4f * arch + 3 * sinf(2.65f * age + static_cast<float>(i)), 1, 0, 0);
         life.push();
-        const float taper = 1.2f - 0.09f * static_cast<float>(i);
+        const float taper = 1.25f - 0.09f * static_cast<float>(i);
         life.scale(taper, taper, 1);
         life.colour(49, 51, 56);
         life.box(-1.3f, -1.42f, -0.55f, 1.3f, 1.5f, neckStep + 0.25f);
@@ -2612,7 +2611,7 @@ void flyDragon(Life &life, float age)
         life.pop();
     }
     life.rotate(4 * bank, 0, 1, 0);
-    life.rotate(-22 * arch, 1, 0, 0);
+    life.rotate(-23 * arch, 1, 0, 0);
     life.scale(headScale * 1.06f, headScale * 1.04f, headScale * 1.15f);
     life.colour(46, 48, 53);
     // One uninterrupted plane from the skull to the end of the upper jaw.
@@ -2626,16 +2625,16 @@ void flyDragon(Life &life, float age)
         for (int horn = 0; horn < 2; ++horn)
         {
             life.push();
-            life.translate(horn ? 1.24f : 1.16f, horn ? 0.55f : 1.08f, 0.0f);
+            life.translate(horn ? 1.24f : 1.16f, horn ? 0.55f : 1.08f, -0.38f);
             life.rotate(horn ? -26.f : -6.f, 0, 0, 1);
-            life.rotate(horn ? 78.f : 12.f, 1, 0, 0);
+            life.rotate(horn ? 78.f : 9.f, 1, 0, 0);
             life.colour(70, 65, 58);
-            life.box(-0.43f, -0.38f, -0.46f, 0.43f, horn ? 3.45f : 3.51f, 0.46f);
+            life.box(-0.43f, -0.38f, -0.46f, 0.43f, horn ? 3.45f : 3.22f, 0.46f);
             if (!horn)
             {
-                life.translate(0, 3.35f, 0);
+                life.translate(0, 3.07f, 0);
                 life.rotate(-45, 1, 0, 0);
-                life.box(-0.29f, -0.12f, -0.3f, 0.29f, 2.48f, 0.3f);
+                life.box(-0.29f, -0.12f, -0.3f, 0.29f, 3.55f, 0.3f);
             }
             life.pop();
         }

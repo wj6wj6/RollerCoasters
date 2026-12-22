@@ -278,6 +278,13 @@ int main()
     // Count the transparent gaps between painted teeth. Neither row should
     // acquire solid side walls or lose its alpha silhouette on either face.
     const auto &art = pictures.back();
+    // Both cheeks carry a dark slit between the two amber highlights.
+    for (int x : {128 + 7, 128 + 32 + 8})
+    {
+        const size_t pos = static_cast<size_t>(((96 + 27) * art.width + x) * 4);
+        if (art.rgba[pos] >= 40 || art.rgba[pos - 4] < 70 || art.rgba[pos + 4] < 70)
+            return 1;
+    }
     for (int y : {78, 94})
     {
         int teeth = 0;
