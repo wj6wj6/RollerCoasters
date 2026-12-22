@@ -2434,10 +2434,11 @@ void flyDragon(Life &life, float age)
     static_assert(2 * (shoulder + upperArm + forearm + wingTip) >
                   reach + torso - 3 + tailSegments * tailStep);
     // Negative local X is the forest on the rider's right. Climb through the canopy.
-    const float approach = 1 - TourShow::fade(age, -1.46f, -0.05f);
+    const float entry = std::clamp(-age / 1.95f, 0.f, 1.f);
+    const float approach = entry * entry * entry * (10 + entry * (6 * entry - 15));
     // Integrate a constant-speed turn, then leave on its tangent.
     // The torso and snout keep moving together through the breach.
-    constexpr float speed = 18.5f, turnRate = 0.69f;
+    constexpr float speed = 23.f, turnRate = -0.14f;
     constexpr float turnDuration = 1.25f;
     const float turnTime = std::clamp(age, 0.f, turnDuration);
     // Ramp angular velocity at both ends. The centre follows the same
@@ -2456,20 +2457,20 @@ void flyDragon(Life &life, float age)
     life.push();
     // The snout meets the lintel at age zero. The chest sinks under the raised
     // wings, then gains height a little after the shoulders drive down.
-    const float stroke = 3.25f * age + 0.16f;
+    const float stroke = 2.25f * age + 0.16f;
     // Ease acceleration as well as speed when the wings settle into the glide.
-    const float phase = std::clamp((age - 0.46f) / 0.79f, 0.f, 1.f);
+    const float phase = std::clamp((age - 0.32f) / 1.04f, 0.f, 1.f);
     const float glide = phase * phase * phase * (10 + phase * (6 * phase - 15));
-    const float lift = 4 + 6 * (1 - TourShow::fade(age, -0.46f, 0.02f)) + 6.9f * glide;
+    const float lift = 4 + 6 * (1 - TourShow::fade(age, -0.66f, 0.02f)) + 6.9f * glide;
     // Round the vertical reversal at the arch instead of snapping from descent to climb.
     const float rise = 3 * (sqrtf(age * age + 0.04f) - 0.2f);
     life.translate(
-        -54 * approach + dx,
-        10 + lift + rise - 17 * (1 - TourShow::fade(age, -1.16f, -0.6f)) +
-            8 * (TourShow::fade(age, -1.08f, -0.69f) - TourShow::fade(age, -0.69f, -0.08f)),
-        1.68f + reach * 1.28f + dz + 22 * approach);
-    life.rotate(-69 * approach + 57.29578f * heading, 0, 1, 0);
-    life.rotate(21 * approach + 21 * bank * (1 - glide), 0, 0, 1);
+        -18 * approach + dx,
+        10 + lift + rise - 17 * (1 - TourShow::fade(age, -1.35f, -0.6f)) +
+            7 * (TourShow::fade(age, -1.31f, -0.71f) - TourShow::fade(age, -0.71f, -0.08f)),
+        1.68f + reach * 1.28f + dz + 34 * approach);
+    life.rotate(-25 * approach + 57.29578f * heading, 0, 1, 0);
+    life.rotate(14 * approach - 11 * bank * (1 - glide), 0, 0, 1);
     life.scale(1.28f, 1.28f, 1.28f);
     life.colour(42, 44, 49);
     life.box(-1.95f, -1.62f, -3, 1.95f, 1.84f, 1.75f);
@@ -2516,11 +2517,11 @@ void flyDragon(Life &life, float age)
         }
         life.translate(shoulder, 1.02f, -2.15f);
         // Open the outside shoulder into the turn, retaining the wrist sweep.
-        const float outside = side < 0 ? bank * (1 - glide) : 0;
+        const float outside = side > 0 ? 0.55f * bank * (1 - glide) : 0;
         life.rotate(-12 * outside, 1, 0, 0);
         // The elbow sweeps back, then the wrist folds towards the head.
-        const float beat = (1 - glide) * sinf(stroke);
-        life.rotate((1 - glide) * (-6 + 24 * beat), 0, 0, 1);
+        const float beat = (1 - 0.76f * glide) * sinf(stroke);
+        life.rotate(-6 * (1 - glide) + 19 * beat, 0, 0, 1);
         for (int bone = 0; bone < 2; ++bone)
         {
             const float span = bone ? forearm : upperArm;
@@ -2570,7 +2571,7 @@ void flyDragon(Life &life, float age)
     life.push();
     // The waist follows the bank before the motion reaches the tail.
     life.translate(0, 0, 1.36f);
-    life.rotate(6 * bank + 3 * sinf(stroke - 0.5f), 0, 1, 0);
+    life.rotate(-6 * bank + 3 * sinf(stroke - 0.5f), 0, 1, 0);
     life.rotate(27.8f * glide + 3 * cosf(stroke - 0.5f), 1, 0, 0);
     constexpr float waist = torso - 3 - 1.36f;
     life.colour(42, 44, 49);
@@ -2583,7 +2584,7 @@ void flyDragon(Life &life, float age)
     {
         float k = static_cast<float>(i);
         float r = 1.29f - 0.184f * k;
-        life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) + (7 - 2 * glide) * bank, 0, 1,
+        life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) - (7 - 2 * glide) * bank, 0, 1,
                     0);
         // Lift the tip progressively as the chest settles into the glide.
         const float wave = cosf(2.f * age - k * 0.75f);
@@ -2624,7 +2625,7 @@ void flyDragon(Life &life, float age)
         life.box(-0.35f, 1.32f, -0.2f, 0.35f, 3.15f, 3.98f);
         life.pop();
     }
-    life.rotate(4 * bank, 0, 1, 0);
+    life.rotate(-4 * bank, 0, 1, 0);
     life.rotate(-23 * arch, 1, 0, 0);
     life.scale(headScale * 1.06f, headScale * 1.04f, headScale * 1.15f);
     life.colour(46, 48, 53);
@@ -2873,7 +2874,11 @@ void tourArch(Life &life, float t)
     life.push();
     life.translate(a[0], a[1], a[2]);
     life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
-    float age = t - 41.1f;
+    // Anchor the dive to the arch, but keep the dragon independent of train braking.
+    constexpr float impactCue = 41.1f;
+    const float age = t - impactCue;
+    const float flight =
+        1.62f * static_cast<float>(TourShow::elapsedAt(t) - TourShow::elapsedAt(impactCue));
     for (int side : {-1, 1})
     {
         life.push();
@@ -2929,14 +2934,14 @@ void tourArch(Life &life, float t)
         }
     }
     // The first downstroke kicks leaves off the forest edge, in arch coordinates.
-    if (age > -1.14f && age < 0.7f)
+    if (flight > -1.14f && flight < 0.7f)
     {
         for (int i = 0; i < 48; ++i)
         {
             float k = static_cast<float>(i);
             // Stagger the wake from the canopy towards the gap in the trees.
             const float wave = static_cast<float>(i % 12) / 11;
-            float dt = age + 1.14f - 0.81f * wave;
+            float dt = flight + 1.14f - 0.81f * wave;
             if (dt <= 0 || dt >= 1)
                 continue;
             float r = 0.56f * (1 - TourShow::fade(dt, 0.52f, 1));
@@ -2951,7 +2956,9 @@ void tourArch(Life &life, float t)
         }
     }
     life.surface = Surface::Scales;
-    flyDragon(life, age);
+    // Aim across the tracks towards open water, pivoting about the breach.
+    life.rotate(-34, 0, 1, 0);
+    flyDragon(life, flight);
     life.pop();
 }
 

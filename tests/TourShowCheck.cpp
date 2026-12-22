@@ -169,11 +169,11 @@ int main()
                 return box.model[13];
         return -1e6f;
     };
-    const float launch = chestHeight(39.95f);
-    const float crest = chestHeight(40.45f);
+    const float launch = chestHeight(40.48f);
+    const float crest = chestHeight(40.78f);
     const float impact = chestHeight(41.1f);
     if (!(launch > -1e6f && impact > -1e6f && crest > launch + 12 && crest > impact + 12 &&
-          chestHeight(40.45f) == crest))
+          chestHeight(40.78f) == crest))
         return 1;
     // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
@@ -186,18 +186,28 @@ int main()
         if (flame)
             return 1;
     }
-    // Check actual world displacement every frame, including contact and turn exit.
+    // At 60 Hz in elapsed ride time the 37.26 unit/s pass must never brake or reverse.
+    float initialX = 0, initialZ = 0;
     float previousX = 0, previousZ = 0;
     for (int frame = 0; frame <= 96; ++frame)
     {
-        OceanWorld::seaLife(0, boxes, nullptr, 41.06f + static_cast<float>(frame) / 60);
+        OceanWorld::seaLife(0, boxes, nullptr,
+                            static_cast<float>(TourShow::advance(41.1, frame / 60.)));
         bool found = false;
         for (const auto &box : boxes)
         {
             if (box.lo[0] != -1.95f || box.lo[1] != -1.62f || box.hi[2] != 1.75f)
                 continue;
             float step = std::hypot(box.model[12] - previousX, box.model[14] - previousZ);
-            if (frame > 0 && !(step > 0.30f && step < 0.32f))
+            if (frame > 0 && !(step > 0.61f && step < 0.63f))
+                return 1;
+            if (frame == 0)
+            {
+                initialX = box.model[12];
+                initialZ = box.model[14];
+            }
+            if (frame == 96 &&
+                std::hypot(box.model[12] - initialX, box.model[14] - initialZ) < 59.f)
                 return 1;
             previousX = box.model[12];
             previousZ = box.model[14];
@@ -211,7 +221,7 @@ int main()
     float startX = 0, startZ = 0;
     for (int frame = 0; frame <= 42; ++frame)
     {
-        float t = 41.8f + static_cast<float>(frame) / 60;
+        float t = static_cast<float>(TourShow::advance(41.1, 0.32 + frame / 60.));
         OceanWorld::seaLife(0, boxes, nullptr, t);
         float rail = 0;
         bool foundArch = false;
@@ -221,7 +231,7 @@ int main()
         for (const auto &box : boxes)
         {
             // Over the half-second above the train, the torso should travel
-            // about 9.25 units horizontally on the constant speed arc.
+            // about 18.6 units horizontally on the constant speed arc.
             if (box.lo[0] == -1.95f && box.lo[1] == -1.62f && box.hi[2] == 1.75f)
             {
                 foundChest = true;
@@ -233,7 +243,7 @@ int main()
                 if (frame == 30)
                 {
                     float distance = std::hypot(box.model[12] - startX, box.model[14] - startZ);
-                    if (!(distance > 9 && distance < 9.4f))
+                    if (!(distance > 18.5f && distance < 18.7f))
                         return 1;
                 }
             }
@@ -375,7 +385,7 @@ int main()
         const float gape = std::acos(dot / std::sqrt(aa * bb)) * 57.29578f;
         return gape;
     };
-    const float open = jawAngle(41.7f), closing = jawAngle(42.25f), rest = jawAngle(42.6f);
+    const float open = jawAngle(41.4f), closing = jawAngle(41.65f), rest = jawAngle(41.95f);
     if (!(open >= 30 && open <= 45 && closing < open && rest < closing && rest >= 12))
         return 1;
     for (float t : {41.7f, 81.2f, 95.7f, -1.0f})
