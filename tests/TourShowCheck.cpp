@@ -436,6 +436,11 @@ int main()
         }
         if (!upper || !lower)
             return -1.f;
+        // The lower jaw stays slim, with both tooth rows anchored on their original rims.
+        const float jawRatio = (lower->hi[1] - lower->lo[1]) / (upper->hi[1] - upper->lo[1]);
+        if (!(jawRatio > 0.35f && jawRatio < 0.42f) || upper->lo[1] != -0.76f ||
+            lower->lo[1] != -0.18f)
+            return -1.f;
         float dot = 0, aa = 0, bb = 0;
         for (int i = 8; i <= 10; ++i)
         {

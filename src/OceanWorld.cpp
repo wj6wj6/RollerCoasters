@@ -2652,7 +2652,7 @@ void flyDragon(Life &life, float age)
     life.scale(headScale * 1.06f, headScale * 1.04f, headScale * 1.15f);
     life.colour(46, 48, 53);
     // One uninterrupted plane from the skull to the end of the upper jaw.
-    life.box(-1.36f, -0.76f, -6, 1.36f, 1.29f, 1);
+    life.box(-1.36f, -0.76f, -6, 1.36f, 1.65f, 1);
     dragonCube(life, 128);
     dragonTeeth(life, false);
     for (int side : {-1, 1})
@@ -2662,7 +2662,7 @@ void flyDragon(Life &life, float age)
         for (int horn = 0; horn < 2; ++horn)
         {
             life.push();
-            life.translate(horn ? 1.24f : 1.16f, horn ? 0.55f : 1.08f, -0.38f);
+            life.translate(horn ? 1.24f : 1.16f, horn ? 0.55f : 1.44f, -0.38f);
             life.rotate(horn ? -26.f : -6.f, 0, 0, 1);
             life.rotate(horn ? 78.f : 9.f, 1, 0, 0);
             life.colour(70, 65, 58);
@@ -2698,7 +2698,7 @@ void flyDragon(Life &life, float age)
         life.colour(255, 255, 255);
     else
         life.colour(41, 43, 48);
-    life.box(-1.31f, -0.18f, -5.26f, 1.31f, 0.98f, 0.62f);
+    life.box(-1.31f, -0.18f, -5.26f, 1.31f, 0.74f, 0.62f);
     dragonCube(life, 192);
     life.surface = Surface::Scales;
     life.pop();
