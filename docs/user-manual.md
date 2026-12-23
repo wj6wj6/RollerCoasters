@@ -109,7 +109,7 @@
 
 ## 9. 畫質與材質包
 
-- Esc →`Video Settings`：最上面 `Graphics` 選預設檔（`Classic` 是課程框架的固定光源，`Low`／`Medium`／`High`／`Ultra`），下面細項：`Lighting`、`Shadows`、`SSAO`、`Water Reflections`、`Underwater`、`Block Reflections`、`Particles`、`Clouds`、`Render Scale`、`Headlight`、`Fullscreen`、`Renderer`、`Materials...`。
+- Esc →`Video Settings`：最上面 `Graphics` 選預設檔（`Classic` 是課程框架的固定光源，`Low`／`Medium`／`High`／`Ultra`），下面細項：`Lighting`、`Shadows`、`Bloom`、`God Rays`、`SSAO`、`Water Reflections`、`Underwater`、`Block Reflections`、`Particles`、`Clouds`、`Render Scale`、`Headlight`、`Fullscreen`、`Renderer`、`Materials...`。
 - `Materials...`：金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿各有 Roughness、Metallic、Clear Coat、Sparkle、Iridescence 等滑桿；平坦島北邊有展示台。
 - 材質包：把方塊遊戲 Java 版資源包（`.zip` 或資料夾）放進 `texturepacks\` 或直接拖進視窗，在 `World`→`Texture Pack` 點選，立即換上（方塊、軌道、列車、海洋生物與動物）。
 
