@@ -17,8 +17,33 @@
 
                   Pasted into the fragment shader after "#version 120".
 
+                  headlightPose(): where the lamp sits on the train and
+                  where it points, for SunLight::plan() and, with
+                  Lighting: Classic, ClassicFrame::headlight() (phase 3e
+                  of the Video Settings, docs/adr/0032).
+
 *************************************************************************/
 #pragma once
+
+#include <cmath>
+
+// From the train's frame (TrainModel::pose: where it is, its forward and
+// up, unit length): the lamp on the orange nose, pointing ahead and
+// slightly down (`direction` unit length).
+inline void headlightPose(const float trainPosition[3], const float forward[3], const float up[3],
+                          float position[3], float direction[3])
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        position[i] = trainPosition[i] + up[i] * 1.4f + forward[i] * 3.0f;
+        direction[i] = forward[i] - up[i] * 0.3f;
+    }
+    const float length = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] +
+                                   direction[2] * direction[2]);
+    if (length > 0.0f)
+        for (int i = 0; i < 3; ++i)
+            direction[i] /= length;
+}
 
 const char *const kHeadlightGlsl = R"GLSL(
 // p: the point; headPos, headDir: the lamp and where it points. toLamp:

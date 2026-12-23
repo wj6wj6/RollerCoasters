@@ -6,6 +6,7 @@
 *************************************************************************/
 #include "SunLight.h"
 
+#include "Headlight.h"
 #include "MatrixMath.h"
 
 #include <math.h>
@@ -133,8 +134,10 @@ namespace SunLight
 {
 float haze(float sunHeight, float rain)
 {
-    // (the sun 0.2 to 0.4 under: about 19:00 to 20:00, after the dusk glow)
-    return 0.0009f + 0.0007f * smoothstep(-0.2f, -0.4f, sunHeight) + 0.0016f * clamp01(rain);
+    // (from the end of the twilight to the sun 0.45 under: about 19:15 to
+    // 20:10, after the dusk glow)
+    return 0.0009f + 0.0007f * smoothstep(SunLight::kTwilightEnd, -0.45f, sunHeight) +
+           0.0016f * clamp01(rain);
 }
 
 float fogDensity(const LightingFrame &frame)
@@ -166,12 +169,12 @@ void skyColor(float timeOfDay, float rgb[3])
     const float day = smoothstep(-0.14f, 0.22f, sun[1]);
     // the golden hour: strongest with the sun on the horizon, gone by the
     // time it is a third of the way up, and fading out after it has set
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
+    const float dusk = (1.0f - smoothstep(0.04f, 0.42f, sun[1])) *
+                       smoothstep(SunLight::kTwilightEnd, -0.02f, sun[1]);
 
     const float night[3] = {0.035f, 0.05f, 0.12f};
     const float noon[3] = {0.50f, 0.72f, 0.95f};
-    const float sunset[3] = {1.0f, 0.50f, 0.22f};
+    const float sunset[3] = {0.38f, 0.11f, 0.06f}; // a deep red, as in the user's sunset reference
     float base[3];
     mix3(night, noon, day, base);
     // (squared: the noon blue and the sunset orange mixed half and half
@@ -268,8 +271,8 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         sky.moonDir[1] = 0.55f;
     }
     const float day = smoothstep(-0.04f, 0.16f, sun[1]);
-    const float dusk =
-        (1.0f - smoothstep(0.04f, 0.42f, sun[1])) * smoothstep(-0.16f, -0.02f, sun[1]);
+    const float dusk = (1.0f - smoothstep(0.04f, 0.42f, sun[1])) *
+                       smoothstep(SunLight::kTwilightEnd, -0.02f, sun[1]);
     // the lamps come on as the sun sets, and earlier under a rain sky
     out.daylight = smoothstep(0.02f, 0.3f, sun[1]) * (1.0f - 0.45f * clamp01(frame.rain));
 
@@ -309,7 +312,8 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         // (the night's main light, cool and clear, with the sky's own light
         // kept low below it, so the night has lit and shaded sides)
         const float moon[3] = {0.17f, 0.22f, 0.40f};
-        const float up = smoothstep(sunSet, -0.16f, sun[1]); // fades in as the sun goes down
+        // (fades in as the sun goes down and the twilight with it)
+        const float up = smoothstep(sunSet, SunLight::kTwilightEnd, sun[1]);
         for (int i = 0; i < 3; ++i)
         {
             lightColor[i] = moon[i] * up;
@@ -344,9 +348,9 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
 
     const float nightZenith[3] = {0.004f, 0.007f, 0.025f};
     const float dayZenith[3] = {0.065f, 0.21f, 0.66f};
-    // (a deep blue overhead at dusk: with as much red as green in it, the
-    // whole upper sky turned mauve, where the references keep it blue)
-    const float duskZenith[3] = {0.028f, 0.068f, 0.25f};
+    // (a dark wine red overhead at dusk, as in the user's sunset reference;
+    // the deep blue before made the evening sky pastel)
+    const float duskZenith[3] = {0.07f, 0.02f, 0.055f};
     mix3(nightZenith, dayZenith, day, sky.zenith);
     mix3(sky.zenith, duskZenith, dusk * 0.8f, sky.zenith);
     for (int i = 0; i < 3; ++i)
@@ -356,7 +360,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     // (the night's own effects wait for the dusk to fade: the lamps' weight,
     // daylight, falls at sunset and in the rain, when the sky is still lit;
     // and none while the sun's square is still up)
-    sky.night = 1.0f - smoothstep(-0.16f, sunSet, sun[1]);
+    sky.night = 1.0f - smoothstep(SunLight::kTwilightEnd, sunSet, sun[1]);
 
     // Rain: the clouds close in, so the sun dims and the sky, the fog and
     // the light from the sky all turn grey.
@@ -434,13 +438,8 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     out.headlightOn = frame.headlight && frame.hasTrain;
     if (out.headlightOn)
     {
-        for (int i = 0; i < 3; ++i)
-        {
-            out.headPos[i] =
-                frame.trainPosition[i] + frame.trainUp[i] * 1.4f + frame.trainForward[i] * 3.0f;
-            out.headDir[i] = frame.trainForward[i] - frame.trainUp[i] * 0.3f;
-        }
-        normalize3(out.headDir);
+        headlightPose(frame.trainPosition, frame.trainForward, frame.trainUp, out.headPos,
+                      out.headDir);
         const float lampColor[3] = {3.2f, 2.9f, 2.3f};
         for (int i = 0; i < 3; ++i)
             out.headColor[i] = lampColor[i];

@@ -99,7 +99,7 @@ class LandWorld
     // Draws the island. flat: the level editor island instead of the
     // scenery. shadowPass: only the solid blocks, for the shadow map.
     // time (seconds) moves the water and the animals.
-    void draw(bool flat, bool shadowPass, float time);
+    void draw(bool flat, bool shadowPass, float time, float show = -1);
 
     // The see-through water blocks (streams, falls, ponds). Call after
     // everything else is drawn, outside the shadow pass: they are blended
@@ -145,7 +145,7 @@ class LandWorld
     // Where they all are at `time` (seconds), as one packed mesh (its
     // solid) in world space; a range's texture is one of the numbers below.
     // The box round them in lo and hi. No OpenGL.
-    static void movingPacked(const Moving &moving, float time, PackedChunk &out);
+    static void movingPacked(const Moving &moving, float time, PackedChunk &out, float show = -1);
     // The textures' numbers: LandTextures' own, then the animals' skins
     // (kMovingSkins + Mobs::Skin), then plain white (the petals, the
     // burner's flame), kMovingTextures in all.
@@ -226,10 +226,10 @@ class LandWorld
     Scene &scene(bool flat);
     // the moving things with OpenGL, from movingPacked()'s mesh, made again
     // only for another time (the reflection draws the same as the view)
-    void drawMoving(float time);
+    void drawMoving(float time, float show);
     std::shared_ptr<const Moving> m_moving;
     PackedChunk m_movingMesh;
-    float m_movingTime = -1.0f;
+    float m_movingTime = -1.0f, m_movingShow = -1.0f;
     bool m_movingBuilt = false;
 
     std::unique_ptr<Scene> m_scenery;

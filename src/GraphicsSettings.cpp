@@ -29,14 +29,18 @@ const PresetDetails kPresetDetails[GraphicsSettings::kPresets] = {
     // shader path's: not looked at, as High's)
     {false, G::ShadowsHigh, false, false, G::LevelOff, 0, G::LevelHigh, true, G::ParticlesAll,
      G::CloudsFancy},
-    // Low
-    {true, G::ShadowsOff, false, false, G::LevelOff, 0, G::LevelLow, false, G::ParticlesDecreased,
+    // Low: the sea mirrors the sky alone (phase 4: Low's small mirrored
+    // picture cost the 860M 1 to 2 ms more than Off)
+    {true, G::ShadowsOff, false, false, G::LevelOff, 0, G::LevelOff, false, G::ParticlesDecreased,
      G::CloudsFast},
     // Medium
     {true, G::ShadowsMedium, true, false, G::LevelOff, 1, G::LevelMedium, true, G::ParticlesAll,
      G::CloudsFancy},
     // High
     {true, G::ShadowsHigh, true, true, G::LevelHigh, 2, G::LevelHigh, true, G::ParticlesAll,
+     G::CloudsFancy},
+    // Ultra: High with every level at its finest
+    {true, G::ShadowsUltra, true, true, G::LevelUltra, 2, G::LevelUltra, true, G::ParticlesAll,
      G::CloudsFancy},
 };
 const char *const kShadowNames[G::kLevels] = {"Off", "Low", "Medium", "High", "Ultra"};
@@ -52,8 +56,8 @@ const char *const kParticleLowerNames[G::kParticleLevels] = {"minimal", "decreas
 const char *const kCloudNames[G::kCloudLevels] = {"Off", "Fast", "Fancy"};
 const char *const kCloudLowerNames[G::kCloudLevels] = {"off", "fast", "fancy"};
 
-const char *const kNames[] = {"Classic", "Low", "Medium", "High", "Custom"};
-const char *const kLowerNames[] = {"classic", "low", "medium", "high", "custom"};
+const char *const kNames[] = {"Classic", "Low", "Medium", "High", "Ultra", "Custom"};
+const char *const kLowerNames[] = {"classic", "low", "medium", "high", "ultra", "custom"};
 
 const char kGraphics[] = "graphics";
 const char kLighting[] = "lighting";
@@ -68,6 +72,7 @@ const char kWaterReflections[] = "waterReflections";
 const char kUnderwater[] = "underwater";
 const char kParticles[] = "particles";
 const char kClouds[] = "clouds";
+const char kRenderScale[] = "renderScale";
 const char *const kReflectionNames[] = {"off", "sky", "screen"};
 
 std::string onOff(bool on)
@@ -101,8 +106,10 @@ GraphicsSettings::Preset GraphicsSettings::match() const
     {
         const PresetDetails &d = kPresetDetails[i];
         // (Classic: what the shader path alone uses does not tell it apart)
-        // (and of the shadows only whether they are on)
-        if (!d.lighting && !lighting && shadowsOn() == (d.shadows != ShadowsOff))
+        // (and of the shadows only whether they are on; phase 3e: the
+        // particles, its rain's, do)
+        if (!d.lighting && !lighting && shadowsOn() == (d.shadows != ShadowsOff) &&
+            particles == d.particles)
             return static_cast<Preset>(i);
         if (d.lighting && lighting && shadows == d.shadows && bloom == d.bloom &&
             godRays == d.godRays && ssao == d.ssao && blockReflections == d.blockReflections &&
@@ -218,7 +225,9 @@ std::vector<std::string> GraphicsSettings::lines() const
             std::string(kClouds) + ":" +
                 kCloudLowerNames[clouds >= 0 && clouds < kCloudLevels ? clouds : CloudsFancy],
             std::string(kHeadlight) + ":" + onOff(headlight),
-            std::string(kMaterials) + ":" + onOff(materials)};
+            std::string(kMaterials) + ":" + onOff(materials),
+            std::string(kRenderScale) + ":" +
+                std::to_string(renderScaleKnown(renderScale) ? renderScale : 100)};
 }
 
 const char *GraphicsSettings::presetLine()
@@ -233,9 +242,9 @@ const char *GraphicsSettings::godRaysLine()
 
 bool GraphicsSettings::isLine(const std::string &name)
 {
-    for (const char *line :
-         {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao, kBlockReflections,
-          kWaterReflections, kUnderwater, kParticles, kClouds, kHeadlight, kMaterials})
+    for (const char *line : {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao,
+                             kBlockReflections, kWaterReflections, kUnderwater, kParticles, kClouds,
+                             kHeadlight, kMaterials, kRenderScale})
         if (name == line)
             return true;
     return false;
@@ -287,6 +296,15 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
     if (name == kClouds)
     {
         cloudsFromName(value, clouds);
+        return true;
+    }
+    if (name == kRenderScale)
+    {
+        // a percent of kRenderScales; anything else leaves it
+        if (!value.empty() && value.size() <= 3 &&
+            value.find_first_not_of("0123456789") == std::string::npos &&
+            renderScaleKnown(std::stoi(value)))
+            renderScale = std::stoi(value);
         return true;
     }
     if (name == kWaterReflections)
@@ -344,10 +362,16 @@ std::string GraphicsSettings::summary() const
             std::string(kShadowLowerNames[levelOr(waterReflections, LevelHigh)]) +
                 " water reflections");
         add(!underwaterFancy, "fast underwater");
-        add(particles == ParticlesDecreased, "decreased particles");
-        add(particles == ParticlesMinimal, "minimal particles");
+    }
+    // (phase 3e: Classic's rain too)
+    add(particles == ParticlesDecreased, "decreased particles");
+    add(particles == ParticlesMinimal, "minimal particles");
+    if (lighting)
+    {
         add(clouds == CloudsFast, "fast clouds");
         add(clouds == CloudsOff, "no clouds");
+        add(renderScaleKnown(renderScale) && renderScale < 100,
+            std::to_string(renderScale) + "% render scale");
     }
     return text + " (" + with + ")";
 }
@@ -358,5 +382,13 @@ bool GraphicsSettings::operator==(const GraphicsSettings &o) const
            bloom == o.bloom && godRays == o.godRays && ssao == o.ssao &&
            blockReflections == o.blockReflections && waterReflections == o.waterReflections &&
            underwaterFancy == o.underwaterFancy && particles == o.particles && clouds == o.clouds &&
-           headlight == o.headlight && materials == o.materials;
+           headlight == o.headlight && materials == o.materials && renderScale == o.renderScale;
+}
+
+bool GraphicsSettings::renderScaleKnown(int percent)
+{
+    for (int step : kRenderScales)
+        if (percent == step)
+            return true;
+    return false;
 }

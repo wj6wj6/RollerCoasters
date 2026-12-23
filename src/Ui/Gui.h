@@ -183,6 +183,10 @@ class Gui
     // Wheel notches over r since the last frame (+ towards the user), for a
     // list drawn by the caller; r takes the wheel and the mouse from the view.
     float wheel(const Rect &r);
+    // ... as whole rows to scroll: a notch a row, however many came in one
+    // frame (a fast spin), the parts of one a touchpad sends kept until
+    // they make a row (+ towards the user). list() scrolls so too.
+    int wheelRows(const Rect &r);
     // Is the mouse over r (in units)?
     bool isHovered(const Rect &r) const
     {
@@ -245,6 +249,7 @@ class Gui
     int m_framePushX = 0, m_framePushY = 0, m_frameRightX = 0, m_frameRightY = 0;
     int m_frameClicks = 0;
     float m_wheel = 0.0f;
+    float m_wheelRest = 0.0f; // wheelRows(): the part of a row not scrolled yet
     // Typing: characters, and '\b' for Backspace, fed since the last frame,
     // and the ones this frame's textField() takes.
     std::string m_typedPending, m_typed;

@@ -336,6 +336,7 @@ bool PostEffects::init()
     m_wetLoc.texel = loc(m_wetProgram, "uTexel");
     m_wetLoc.wetness = loc(m_wetProgram, "uWetness");
     m_wetLoc.rain = loc(m_wetProgram, "uRain");
+    m_wetLoc.ssrOn = loc(m_wetProgram, "uSsrOn");
     m_wetLoc.time = loc(m_wetProgram, "uTime");
     m_wetLoc.waterLevel = loc(m_wetProgram, "uWaterLevel");
     m_wetLoc.zenith = loc(m_wetProgram, "uZenith");
@@ -833,6 +834,7 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
                 1.0f / static_cast<float>(m_height));
     glUniform1f(m_wetLoc.wetness, wetness);
     glUniform1f(m_wetLoc.rain, rain);
+    glUniform1i(m_wetLoc.ssrOn, m_reflectionsPlan.screenSpace ? 1 : 0); // (Water Reflections)
     glUniform1f(m_wetLoc.time, time);
     glUniform1f(m_wetLoc.waterLevel, waterLevel);
     glUniform3fv(m_wetLoc.zenith, 1, sky.zenith);
@@ -1467,8 +1469,8 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool und
     glUniform1i(m_compositeLoc.rays, 2);
     glUniform1i(m_compositeLoc.bloomOn, bloom ? 1 : 0);
     glUniform3fv(m_compositeLoc.rayColor, 1, rays.colour);
-    glUniform1f(m_compositeLoc.exposure, SeaPlan::exposure(sky, underwater));
-    glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(underwater));
+    glUniform1f(m_compositeLoc.exposure, SeaPlan::exposure(sky, underwater, m_view));
+    glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(sky, underwater));
     glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);
     fullscreenQuad();
     unbindTextures(3);

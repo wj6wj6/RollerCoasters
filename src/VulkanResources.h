@@ -33,6 +33,14 @@ struct FrameData
     float ambient[4]; // w: 1 lit
     float lightDirection[3][4];
     float lightDiffuse[3][4];
+    // the lamp (BlockMesh::Spot, phase 3e: the headlight with Lighting:
+    // Classic): where (w: 1 on), the way it points (w: cos of its cutoff),
+    // its colour (w: its exponent), its attenuation; last, so the shaders
+    // that read only the far lights (the sun's) keep their layout
+    float spotPosition[4];
+    float spotDirection[4];
+    float spotDiffuse[4];
+    float spotAttenuation[4];
 };
 // The camera as OpenGL's matrices give it (projection x view, world to
 // OpenGL's clip space; made Vulkan's here) and the lights.

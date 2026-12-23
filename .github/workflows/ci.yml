@@ -19,8 +19,8 @@ name: Linux quality
 # downloading everything again.
 
 #
-# Both jobs run on every push, so `linux` and `win32-syntax` always report
-# and can be required checks. When a PR changes only documentation
+# All three jobs run on every push, so `linux`, `linux-app` and
+# `win32-syntax` always report and can be required checks. When a PR changes only documentation
 # (.github/code-changed.sh), `linux` runs just the quick checks (they cover
 # Markdown too) and `win32-syntax` has nothing to do.
 #
@@ -104,6 +104,60 @@ jobs:
           path: |
             out/build/linux/results-linux.xml
             out/build/linux/Testing/Temporary/LastTest.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The program itself on Linux (the linux preset: clang, GLFW for X11, the
+  # system's OpenGL and GLU, Vulkan through volk), started under Xvfb with
+  # Mesa's software drivers: llvmpipe for OpenGL, lavapipe for Vulkan.
+  linux-app:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: linux-app-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - id: changes
+        name: Code or documentation only
+        run: .github/code-changed.sh "$BASE_SHA" '*.md' 'docs/*' '.github/ISSUE_TEMPLATE/*' >> "$GITHUB_OUTPUT"
+      - id: debs
+        if: steps.changes.outputs.code != 'false'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/apt-debs
+          # the same packages as the linux job, so the same cache
+          key: apt-debs-core-ubuntu-24.04-${{ hashFiles('tests/linux/install-packages.sh') }}
+          restore-keys: apt-debs-core-ubuntu-24.04-
+      - name: Install packages
+        if: steps.changes.outputs.code != 'false'
+        timeout-minutes: 20
+        run: tests/linux/install-packages.sh --only core ~/apt-debs
+      - name: Build the program (Release)
+        if: steps.changes.outputs.code != 'false'
+        run: |
+          cmake --preset linux
+          cmake --build --preset linux-release
+      - name: Version
+        if: steps.changes.outputs.code != 'false'
+        run: ctest --test-dir out/build/linux-app -C Release --output-on-failure
+      - name: Doctor and screenshots (OpenGL, Vulkan)
+        if: steps.changes.outputs.code != 'false'
+        run: |
+          app=out/build/linux-app/Release/RollerCoasters
+          mkdir -p out/linux-app
+          xvfb-run -a -s "-screen 0 1280x800x24" "$app" --doctor
+          xvfb-run -a -s "-screen 0 1280x800x24" "$app" --renderer opengl --graphics low \
+            --size 960x540 --screenshot "$PWD/out/linux-app/opengl.png"
+          xvfb-run -a -s "-screen 0 1280x800x24" "$app" --renderer vulkan --graphics low \
+            --size 960x540 --screenshot "$PWD/out/linux-app/vulkan.png"
+      - name: Upload the screenshots
+        if: ${{ !cancelled() && steps.changes.outputs.code != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-app-screenshots
+          path: out/linux-app/*.png
           retention-days: 7
           if-no-files-found: ignore
 

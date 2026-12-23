@@ -154,10 +154,11 @@ VulkanRenderer::~VulkanRenderer()
 //
 // * Setting up, in the order the objects need each other
 //========================================================================
-bool VulkanRenderer::start(GLFWwindow *window, std::string &error)
+bool VulkanRenderer::start(GLFWwindow *window, std::string &error, bool validate)
 {
     m_window = window;
     m_info = Info();
+    m_validate = validate;
     bool skipped = false;
     const bool ok = makeInstance(error) && chooseDevice(error) && makeDevice(error) &&
                     makeSwapchain(skipped, error);
@@ -189,7 +190,7 @@ bool VulkanRenderer::makeInstance(std::string &error)
     // checks every call against the specification: Vulkan itself checks
     // almost nothing, so a mistake is otherwise a crash or a wrong picture
     // later. It is part of the Vulkan SDK, so on only where installed.
-    m_info.validation = VulkanProbe::hasValidationLayer();
+    m_info.validation = m_validate && VulkanProbe::hasValidationLayer();
     std::vector<const char *> layers;
     VkDebugUtilsMessengerCreateInfoEXT messenger{};
     if (m_info.validation)

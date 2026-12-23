@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "OceanWorld.h"
+#include "TourShow.h"
 
 #include "CellQueue.h"
 #include "Frustum.h"
@@ -35,6 +36,7 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "WorldSave.h"
+#include "TrainModel.h"
 #include "WorldShape.h"
 #include "PixelArt.h"
 #include "TexturePack.h"
@@ -1334,6 +1336,34 @@ void carveRide(Grid &g, const std::vector<float> &ride)
     }
 }
 
+// A flooded hall midway down the northbound bore. Leave the roof and
+// foundation intact, and run the normal clearance pass after the masonry.
+constexpr float hallX = -517.5f, hallZ = 127.5f;
+void buildSunkenHall(Grid &g)
+{
+    for (int x = -14; x <= 14; ++x)
+        for (int z = -26; z <= 17; ++z)
+        {
+            const int bx = blockOf(hallX) + x, bz = blockOf(hallZ) + z;
+            const int ceiling = -3;
+            for (int y = -8; y <= ceiling; ++y)
+            {
+                const int block = g.get(bx, y, bz);
+                if (block == CAVE_ROCK || block == STONE || (block == SAND && y < g.top(bx, bz)))
+                    g.put(bx, y, bz, AIR);
+            }
+            if (std::abs(x) != 10 || z < -14 || (z + (x > 0 ? 2 : 0)) % 6 != 0)
+                continue;
+            const int height =
+                (std::min)(ceiling + 8, 2 + static_cast<int>(hash(bx, bz, 391u) % 4u));
+            for (int j = 0; j < height; ++j)
+                g.put(bx, -8 + j, bz, j == 0 ? DARK_PRISMARINE : PILLAR);
+            g.put(bx, -8 + height, bz, height == 5 ? LANTERN : BRICK);
+            if (height <= 3)
+                g.put(bx, -8, bz + 1, BRICK);
+        }
+}
+
 // Crystals in the tunnel walls.
 void embedCrystals(Grid &g)
 {
@@ -1644,6 +1674,7 @@ void buildSeaBed(Grid &g, const std::vector<float> &ride)
     for (float u : kExitGates)
         buildGate(g, u, false);
     buildGate(g, kPortalGate, true);
+    buildSunkenHall(g);
     carveRide(g, ride);
 }
 
@@ -2044,6 +2075,248 @@ void setGlow(float glow)
     glMultiTexCoord4f(GL_TEXTURE1, glow, 0.0f, 0.0f, 1.0f);
 }
 
+// Four 64x32 unfolded cube nets. The first three modulate the original
+// colour. The muzzle has a dark lip and nostrils.
+enum class Surface
+{
+    Scales,
+    Stone,
+    Skin,
+    Crystal
+};
+
+// Use the creature cube net for one solid block. The game world is Y-up,
+// so +Y (the third tile on row zero) is the lid. Side labels face out.
+SeaCreatures::Picture tntPicture(const TexturePack::Pack *pack)
+{
+    PixelArt::Image side = PixelArt::blank(16), top = PixelArt::blank(16),
+                    bottom = PixelArt::blank(16);
+    constexpr const char *label[] = {"1110100010111", "0100110010010", "0100101010010",
+                                     "0100100110010", "0100100010010"};
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+        {
+            int red = x % 4 == 0 ? 145 : 212 + (y * 11 + x * 7) % 34;
+            PixelArt::set(side, x, y, red, 38, 24);
+            if (y >= 4 && y <= 10)
+            {
+                const int ink =
+                    y >= 5 && y <= 9 && x >= 1 && x <= 13 && label[y - 5][x - 1] == '1' ? 26 : 235;
+                PixelArt::set(side, x, y, ink, ink, ink);
+            }
+            PixelArt::set(bottom, x, y, y % 4 == 0 ? 142 : red, 32, 21);
+        }
+    top = bottom;
+    for (int y = 6; y < 10; ++y)
+        for (int x = 6; x < 10; ++x)
+            PixelArt::set(top, x, y, 48, 42, 39);
+    if (pack)
+    {
+        pack->standIn("tnt_side", TexturePack::Pack::Use::SOLID, side);
+        pack->standIn("tnt_top", TexturePack::Pack::Use::SOLID, top);
+        pack->standIn("tnt_bottom", TexturePack::Pack::Use::SOLID, bottom);
+    }
+    const int n = (std::min)(256, (std::max)({PixelArt::sizeOf(side), PixelArt::sizeOf(top),
+                                              PixelArt::sizeOf(bottom)}));
+    SeaCreatures::Picture net;
+    net.width = 4 * n;
+    net.height = 2 * n;
+    net.rgba.resize(static_cast<size_t>(net.width * net.height * 4));
+    const auto tile = [&](const PixelArt::Image &image, int col, int row) {
+        const int size = PixelArt::sizeOf(image);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+            {
+                const int u = (n - 1 - x) * size / n, v = (row == 1 ? n - 1 - y : y) * size / n;
+                const int dst = ((row * n + y) * net.width + col * n + x) * 4;
+                std::memcpy(&net.rgba[dst], &image[(v * size + u) * 4], 4);
+            }
+    };
+    tile(bottom, 1, 0);
+    tile(top, 2, 0);
+    for (int col = 0; col < 4; ++col)
+        tile(side, col, 1);
+    return net;
+}
+
+// Keep the existing three cube nets in the first 64 columns. The rest
+// holds cutout art for the two sides of the wings, jaws and feet.
+constexpr int tourWidth = 256;
+void dragonArt(SeaCreatures::Picture &pic)
+{
+    const auto put = [&](int x, int y, int r, int g, int b) {
+        const size_t at = static_cast<size_t>((y * tourWidth + x) * 4);
+        pic.rgba[at] = static_cast<unsigned char>(r);
+        pic.rgba[at + 1] = static_cast<unsigned char>(g);
+        pic.rgba[at + 2] = static_cast<unsigned char>(b);
+        pic.rgba[at + 3] = 255;
+    };
+    // One scalloped silhouette. The ribs radiate from the wrist, and
+    // fade from charcoal to slate along the translucent-looking web.
+    constexpr float depth[] = {50, 45, 47, 34, 0};
+    for (int x = 0; x < 80; ++x)
+    {
+        constexpr int ends[] = {0, 44, 69, 75, 79};
+        const int panel = x < ends[1] ? 0 : x < ends[2] ? 1 : x < ends[3] ? 2 : 3;
+        const float t =
+            static_cast<float>(x - ends[panel]) / static_cast<float>(ends[panel + 1] - ends[panel]);
+        const float edge =
+            depth[panel] * (1 - t) + depth[panel + 1] * t - (panel == 0 ? 6.f : 16.f) * t * (1 - t);
+        for (int z = 0; z < 64; ++z)
+        {
+            float d = static_cast<float>(z);
+            bool spur = false;
+            for (int i = 1; i < 4; ++i)
+            {
+                const float tip = static_cast<float>(ends[i]);
+                const float length = std::hypot(tip, depth[i]);
+                const float distance = fabsf(z * tip - x * depth[i]) / length;
+                d = fminf(d, distance);
+                // Three fingers extend past the scallops, on the same cutout.
+                if (distance < 2.05f && x * x + z * z < (length + 6) * (length + 6))
+                    spur = true;
+            }
+            if (z > edge && !spur)
+                continue;
+            // Quantise both light and mottling on a four-texel grid.
+            const int bx = x / 4, bz = z / 4;
+            const int shade = (d < 3   ? 0
+                               : d < 7 ? 15
+                                       : 30) +
+                              ((bx * 11 + bz * 7 + bx * bz * 3) % 5) * 7;
+            const bool rib = d < 1.9f - 0.009f * (x + z);
+            // Guard columns prevent the opposite face from bleeding into
+            // the tip even when a sampler rounds a boundary coordinate.
+            if (x == 0 || x >= 79)
+                continue;
+            const int grey = z < 5 ? 27 : (rib || spur) ? 36 : 57 + shade / 2;
+            for (int u : {64 + x, 144 + x})
+                put(u, 63 - z, grey, grey + 2, grey + 8);
+        }
+    }
+    // Teeth are inked into two transparent strips. The canine pair and
+    // gaps are symmetric so a mirrored side reads the same from either side.
+    for (int row = 0; row < 2; ++row)
+    {
+        const int n = row ? 5 : 6;
+        for (int i = 0; i < n; ++i)
+        {
+            const int centre = (2 * i + 1) * 32 / n;
+            const bool fang = i == 1 || i == n - 2;
+            const int length = fang ? 13 : 10;
+            for (int v = 0; v < length; ++v)
+            {
+                const int width = fang ? 3 : 2;
+                for (int u = centre - width; u < centre + width; ++u)
+                    for (int x : {64 + u, 191 - u})
+                        put(x, 64 + row * 16 + 15 - v, u == centre - width ? 172 : 254,
+                            u == centre - width ? 142 : 245, u == centre - width ? 132 : 222);
+            }
+        }
+    }
+    // The two cheek faces of the head net have opposite U directions.
+    // A dark vertical slit divides two stepped amber highlights.
+    constexpr const char *eye[] = {"...g", "..ay", ".#yy", "g#yy", "y#ya",
+                                   "y#yg", "y#g.", "a#..", "g..."};
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x)
+        {
+            const int cheek = x < 16 ? 15 - x : x - 32;
+            const int u = cheek - 7;
+            const int v = 30 - y;
+            const char pixel = (u >= 0 && u < 4 && v >= 0 && v < 9) ? eye[v][u] : '.';
+            const int scale = (x / 3 + y / 2) % 4 * 6;
+            if (cheek >= 1 && cheek <= 2 && y >= 22 && y <= 26)
+                put(128 + x, 96 + y, 14, 13, 14);
+            else if (y >= 16 && y < 18)
+                put(128 + x, 96 + y, 21, 15, 17);
+            else if (pixel == 'a')
+                put(128 + x, 96 + y, 241, 179, 23);
+            else if (pixel == 'g')
+                put(128 + x, 96 + y, 177, 108, 10);
+            else if (pixel == 'y')
+                put(128 + x, 96 + y, 255, 222, 41);
+            else if (pixel == '#')
+                put(128 + x, 96 + y, 13, 9, 9);
+            else
+                put(128 + x, 96 + y, 40 + scale, 42 + scale, 49 + scale);
+        }
+    // Broad colour blocks wrap from the flanks onto the plated underside.
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x)
+        {
+            const bool belly = (y < 16 && x >= 16 && x < 32) || (y >= 16 && y < 19);
+            const int band = (y < 16 ? y : x) / 4;
+            const int light = ((x / 4 + y / 4 * 3) % 4) * 4;
+            if (belly)
+                put(192 + x, 64 + y, 77 + 9 * (band % 2), 78 + 9 * (band % 2), 84 + 9 * (band % 2));
+            else
+                put(192 + x, 64 + y, 38 + light, 40 + light, 46 + light);
+        }
+    // The mandible has its own dark lip, without the nostrils of the snout.
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x)
+            put(192 + x, 96 + y, (y >= 16 && y < 20) ? 28 : 48, 45, 52);
+    // Heel scales and a mirrored throat cutout in the last free columns.
+    for (int y = 0; y < 32; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+            put(64 + x, 96 + y, 43 + (x / 4 + y / 4) % 3 * 4, 44, 50);
+        for (int u = 0; u < 16; ++u)
+            if (std::abs(2 * y - 31) <= 2 * u + 1)
+                for (int x : {224 + u, 255 - u})
+                    put(x, y, 42 + 3 * u, 4, 14);
+    }
+}
+
+SeaCreatures::Picture tourAtlas()
+{
+    SeaCreatures::Picture pic;
+    pic.width = tourWidth;
+    pic.height = 128;
+    pic.rgba.resize(tourWidth * 128 * 4);
+    for (int y = 0; y < 96; ++y)
+        for (int x = 0; x < 64; ++x)
+        {
+            int row = y % 32;
+            int noise = (x * 47 + y * 73 + x * y * 17) % 29;
+            int value = 255 - noise;
+            if (y < 32)
+            {
+                int stagger = (x + ((row / 4) % 2) * 2) % 4;
+                if (row % 4 == (stagger == 0 ? 2 : 3))
+                    value -= 44;
+            }
+            else if (y < 64)
+            {
+                value -= ((x / 3 + y / 3 * 5) % 4) * 12;
+            }
+            else if (y < 96)
+            {
+                value = 255 - noise / 2 - ((x / 4 + y / 3) % 3) * 9;
+            }
+            int r = value, g = value, b = value;
+            size_t at = static_cast<size_t>((y * tourWidth + x) * 4);
+            for (int channel : {r, g, b, 255})
+                pic.rgba[at++] = static_cast<unsigned char>(channel);
+        }
+    dragonArt(pic);
+    return pic;
+}
+
+void mapSurface(OceanWorld::Box &box, int atlas, Surface surface)
+{
+    box.picture = atlas;
+    box.netV[0] =
+        static_cast<float>(surface == Surface::Crystal ? Surface::Stone : surface) * 0.25f;
+    for (int axis = 1; axis <= 3; ++axis)
+    {
+        box.netU[axis] = 15.99f / tourWidth;
+        // Keep the top and bottom texel centres inside this band without moving V1.
+        box.netV[axis] = 0.125f - (axis == 2 ? 0.5f / 128 : 0.0f);
+    }
+}
+
 // The sea life as boxes (OceanWorld::seaLife), with OpenGL's matrix stack,
 // current colour and glow kept by hand: each call does to `matrix` what the
 // OpenGL call of the same name did to the top of the stack (MatrixMath.h's
@@ -2100,6 +2373,8 @@ struct Life
         for (int k = 0; k < 3; ++k)
             b.colour[k] = current[k];
         b.glow = glow;
+        if (atlas >= 0 && (glow == 0 || surface == Surface::Crystal))
+            mapSurface(b, atlas, surface);
         out.push_back(b);
     }
     // A box of a block game's model (SeaCreatures.h) on a part whose matrix
@@ -2142,12 +2417,1202 @@ struct Life
     }
 
     std::vector<OceanWorld::Box> &out;
+    int atlas = -1;
+    Surface surface = Surface::Stone;
     float matrix[16];
     std::vector<std::array<float, 16>> saved;
     unsigned char current[3] = {255, 255, 255};
     float glow = 0.0f;
     std::vector<float> parts; // a model's part matrices, kept with their memory
 };
+
+// The show uses the same instanced, depth-tested boxes as the sea life.
+// Times are local to the show, never the wall clock or the frame number.
+// A flat cutout can use the same cube batch as the moving body. Set only
+// the two UV axes of its broad faces; no separate geometry per pixel.
+void dragonTile(Life &life, float x, float y, int u, float w, int v, float h)
+{
+    if (life.atlas < 0)
+        return;
+    auto &b = life.out.back();
+    b.picture = life.atlas;
+    b.colour[0] = b.colour[1] = b.colour[2] = 255;
+    for (int i = 1; i <= 3; ++i)
+        b.netU[i] = b.netV[i] = 0;
+    b.netU[0] = (x + 0.5f) / tourWidth;
+    b.netV[0] = (y + 0.5f) / 128;
+    b.netU[u] = w / tourWidth;
+    b.netV[v] = h / 128;
+}
+
+void dragonCube(Life &life, int column, int row = 96)
+{
+    if (life.atlas < 0)
+        return;
+    auto &b = life.out.back();
+    b.colour[0] = b.colour[1] = b.colour[2] = 255;
+    b.netU[0] = static_cast<float>(column) / tourWidth;
+    b.netV[0] = static_cast<float>(row) / 128;
+    for (int axis = 1; axis <= 3; ++axis)
+    {
+        b.netU[axis] = 15.99f / tourWidth;
+        b.netV[axis] = 15.99f / 128;
+    }
+}
+void dragonTeeth(Life &life, bool lower)
+{
+    if (life.atlas < 0)
+        return;
+    // Each lateral face carries a row. The top, bottom and ends
+    // sample the clear border of the strip.
+    life.push();
+    if (lower)
+        life.rotate(180, 0, 0, 1);
+    const float root = lower ? -0.18f : -0.75f;
+    const float half = lower ? 1.25f : 1.31f;
+    life.box(-half, root - (lower ? 0.48f : 0.5f), lower ? -5.1f : -5.91f, half, root,
+             lower ? -2.f : -2.25f);
+    dragonTile(life, 64, lower ? 80.f : 64.f, 3, 63.5f, 2, 15);
+    life.pop();
+}
+
+// Local -Z faces the train. The head leads the dive, then banks past the rider.
+void flyDragon(Life &life, float age)
+{
+    // Dimensions in the neutral pose, before applying the uniform world scale.
+    constexpr int tailSegments = 5, neckSegments = 3;
+    // Match the neck to the first three tail segments, from the torso outward.
+    constexpr auto spineRadius = [](int segment) {
+        return 1.29f - 0.184f * static_cast<float>(segment);
+    };
+    constexpr float torso = 8.5f, tailStep = 4.25f, reach = 18.6f;
+    constexpr float shoulder = 1.6f, upperArm = 8.4f, forearm = 8.6f, wingTip = 23;
+    static_assert(2 * (shoulder + upperArm + forearm + wingTip) >
+                  reach + torso - 3 + tailSegments * tailStep);
+    // Integrate a unit tangent backwards from the arch. The climb and dive
+    // share one speed budget with forward travel, including on replay.
+    constexpr float speed = 27.f, turnRate = -0.14f;
+    constexpr float crest = 1.04f;
+    const float before = std::fmax(0.f, -age);
+    const float approach = TourShow::fade(before, 0.f, 1.6f);
+    float forestX = 0, forestY = 0, forestZ = 0;
+    if (before > 0)
+    {
+        // Fixed midpoint intervals keep the same arc on every sample. Beyond
+        // 1.6 the tangent is constant, so the last step covers the straight leg.
+        constexpr int samples = 40;
+        constexpr float step = 1.6f / samples;
+        for (int i = 0; i <= samples; ++i)
+        {
+            const float start = static_cast<float>(i) * step;
+            if (start >= before)
+                break;
+            const float dt = i == samples ? before - start : std::fmin(step, before - start);
+            const float t = start + 0.5f * dt;
+            const float yaw = 0.56f * TourShow::fade(t, 0.f, 1.6f);
+            const float pitch = t < crest ? 0.82f * sinf(3.14159f * t / crest)
+                                          : -0.94f * TourShow::fade(t, crest, crest + 0.4f);
+            const float horizontal = speed * dt * cosf(pitch);
+            forestX -= horizontal * sinf(yaw);
+            forestY += speed * dt * sinf(pitch);
+            forestZ += horizontal * cosf(yaw);
+        }
+    }
+    constexpr float turnDuration = 1.25f;
+    const float turnTime = std::clamp(age, 0.f, turnDuration);
+    // Ramp angular velocity at both ends. The centre follows the same
+    // constant-speed arc while the long wings ease into and out of the turn.
+    constexpr float ramp = 0.26f;
+    const float edge = std::fmin(turnTime, turnDuration - turnTime);
+    const float eased = edge < ramp ? edge * edge / (2 * ramp) : edge - ramp / 2;
+    const float halfTurn = eased * turnDuration / (turnDuration - ramp);
+    const float heading =
+        turnRate * (turnTime < turnDuration / 2 ? halfTurn : turnDuration - halfTurn);
+    const float angle = turnRate * turnTime;
+    const float straight = speed * (std::fmax(age, 0.f) - turnTime);
+    const float dx = speed / turnRate * (cosf(angle) - 1) - straight * sinf(angle);
+    const float dz = -speed / turnRate * sinf(angle) - straight * cosf(angle);
+    const float bank = TourShow::fade(age, 0.f, 1.05f);
+    life.push();
+    // Recover from the dive on the first downstroke. No sustained climb.
+    const float stroke = 2.95f * age + 1.68f;
+    // The head leads the escape. The pelvis and tail follow later.
+    const float pullUp = TourShow::fade(age, 0.62f, 1.84f);
+    const float glide = TourShow::fade(age, -0.32f, 0.65f);
+    const float level = TourShow::fade(age, 0.18f, 0.94f);
+    const float rise = 0.44f * (1 - cosf(2.65f * std::fmax(age, 0.f))) * glide;
+    // The wings cycle faster than the body, with the outer joints following.
+    const float phase = 5.7f * age + 4.25f;
+    // Spend more time lifting and folding the wings than driving them down.
+    const float flap = phase - 0.13f * sinf(phase);
+    const float recovery = 0.5f + 0.5f * cosf(flap - 0.42f);
+    const float turn = sinf(3.14159f * bank);
+    const float roll = 14 * approach - 10 * turn + 3 * sinf(stroke) * glide;
+    // The shoulder dips under the raised wings. Counter the pitch at the neck
+    // so the snout stays aimed at the arch through the last approach stroke.
+    const float heavePitch = -2.1f * sinf(flap - 0.18f);
+    // Carry the final downstroke over the chase camera, then release it out at sea.
+    const float clearance = TourShow::fade(age, 1.52f, 2.28f) - TourShow::fade(age, 2.6f, 3.4f);
+    const float drive = sinf(flap);
+    const float elbow = sinf(flap - 0.48f);
+    const float wrist = sinf(flap - 0.95f);
+    life.translate(forestX + dx, 14 + forestY + rise, 1.68f + reach * 1.28f + dz + forestZ);
+    life.rotate(57.29578f * (heading - 0.56f * approach), 0, 1, 0);
+    life.rotate(roll, 0, 0, 1);
+    const float dip = sinf(3.14159f * std::fmin(before / crest, 1.f));
+    life.rotate(5 * pullUp - 8 * dip * dip + heavePitch, 1, 0, 0);
+    life.scale(1.28f, 1.28f, 1.28f);
+    life.colour(42, 44, 49);
+    life.box(-1.95f, -1.62f, -3, 1.95f, 1.84f, 1.75f);
+    dragonCube(life, 192, 64);
+    for (int i = 0; i < 2; ++i)
+    {
+        const float z = static_cast<float>(i) * 2.f - 1.8f;
+        life.colour(76, 78, 83);
+        life.box(-0.25f, 1.84f, z, 0.25f, 2.59f, z + 0.9f);
+    }
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.translate(shoulder, 1.02f, -2.15f);
+        // Open the outside shoulder into the turn, retaining the wrist sweep.
+        const float outside = side > 0 ? 0.34f * turn : 0;
+        life.rotate(-12 * outside, 1, 0, 0);
+        // The elbow sweeps back, then the wrist folds towards the head.
+        const float beat = 12 * drive + 17 * clearance;
+        life.rotate(-5 * (1 - glide) + beat, 0, 0, 1);
+        for (int bone = 0; bone < 2; ++bone)
+        {
+            const float span = bone ? forearm : upperArm;
+            life.push();
+            life.rotate(bone ? 39.f - 19 * glide + 8 * elbow : 45.f - 11 * glide, 0, 0, 1);
+            life.rotate(bone ? 12.f + 7 * elbow + 12 * recovery
+                             : -37.f + 10 * glide - 10 * recovery,
+                        0, 1, 0);
+            life.colour(36, 38, 43);
+            life.box(-0.24f, -0.55f, -0.6f, span + 0.24f, 0.55f, 0.6f);
+            life.colour(71, 73, 78);
+            life.box(0, -0.12f, 0, span, 0.12f, 7.88f);
+            auto &web = life.out.back();
+            const auto &root = life.saved.back();
+            for (int a = 0; a < 3; ++a)
+                web.model[8 + a] = root[8 + a] * 0.54f - root[4 + a] * 0.09f;
+            life.pop();
+            // Advance to the transformed endpoint without accumulating the bone rotation.
+            for (int axis = 0; axis < 3; ++axis)
+                life.matrix[12 + axis] += span * web.model[axis];
+        }
+        // Sweep the outer panel back on recovery, then open it for the power stroke.
+        life.rotate(-29 - 3 * outside - 23 * recovery, 0, 1, 0);
+        life.rotate(36 - 19 * glide - 12 * outside + 8 * cosf(flap - 0.95f), 1, 0, 0);
+        life.rotate(5 + 12 * outside + 14 * wrist - 6 * drive, 0, 0, 1);
+        // A single moving wing tip replaces forty strips and separate ribs.
+        const float curl = sinf(flap - 1.34f);
+        life.colour(71, 73, 78);
+        life.box(-0.34f, 0, 0, wingTip, 0, 16.4f + curl);
+        // Keep the wrist seam fixed while sweeping the tip behind the arm.
+        auto sweep = [&]() {
+            auto &wing = life.out.back();
+            for (int axis = 0; axis < 3; ++axis)
+                wing.model[axis] += (-0.01f + 0.04f * outside) * wing.model[8 + axis];
+        };
+        sweep();
+        // A whole 80 texels per face, with no half-texel overrun into the
+        // next wing root at the tip.
+        dragonTile(life, 63.5f, 0, 1, 80, 3, 63);
+        // The leading spar shares the web transform, including when seen edge-on.
+        life.colour(36, 38, 45);
+        life.box(0, -0.47f, -0.28f, wingTip * 0.99f, 0.47f, 0.54f);
+        sweep();
+        // A thumb on the wrist keeps its silhouette when viewed edge on.
+        life.rotate(-23 + 11 * curl, 0, 1, 0);
+        life.colour(108, 99, 85);
+        life.box(-0.4f, -0.44f, -1.18f, 0.4f, 0.44f, 0.24f);
+        life.pop();
+    }
+    life.push();
+    // The waist follows the bank before the motion reaches the tail.
+    life.translate(0, 0, 1.36f);
+    life.rotate(-6 * bank + 3 * sinf(stroke - 0.5f), 0, 1, 0);
+    life.rotate(9 * glide * (1 - level) + 5 * pullUp + (4 - 2 * level) * cosf(stroke - 0.5f), 1, 0,
+                0);
+    constexpr float waist = torso - 3 - 1.36f;
+    life.colour(42, 44, 49);
+    life.box(-1.72f, -1.46f, -0.32f, 1.72f, 1.57f, waist);
+    dragonCube(life, 192, 64);
+    life.colour(76, 78, 83);
+    life.box(-0.25f, 1.57f, 1.2f, 0.25f, 2.27f, 2.1f);
+    // Hips ride on the pelvis. Knees fold forward while the hocks travel aft.
+    // Angles are relative to the waist. Convert to joint rotations down the chain.
+    const float tuck = TourShow::fade(age, 0.f, 0.66f);
+    const float fold = TourShow::fade(age, 0.1f, 0.79f);
+    const float trail = TourShow::fade(age, 0.19f, 1.28f);
+    const float sway = (1 - 0.8f * tuck) * sinf(stroke - 0.7f);
+    const float thigh = 24 + 18 * tuck + 4 * sway;
+    const float shin = -43 - 49 * fold + 3 * sway;
+    const float foot = 65 - 56 * trail + 2 * sway;
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.translate(1.77f, -0.74f, waist - 1.2f);
+        life.rotate(thigh, 1, 0, 0);
+        life.colour(48, 50, 55);
+        life.box(-0.7f, -2.65f, -0.88f, 1, 0.6f, 0.88f);
+        life.translate(0, -2.25f, 0);
+        life.rotate(shin - thigh, 1, 0, 0);
+        life.colour(57, 59, 64);
+        life.box(-0.52f, -2.82f, -0.65f, 0.84f, 0.48f, 0.65f);
+        life.translate(0.12f, -2.65f, 0);
+        life.rotate(foot - shin, 1, 0, 0);
+        // Point the textured foot and its toes along local +Z, toward the tail.
+        life.scale(1, 1, -1);
+        life.colour(48, 50, 55);
+        life.box(-0.68f, -1.16f, -1.32f, 0.92f, 0.25f, 0.36f);
+        dragonCube(life, 64);
+        for (int toe = -1; toe <= 1; ++toe)
+        {
+            life.push();
+            life.translate(0.12f + toe * 0.53f, -0.58f, -1.16f);
+            life.rotate((-15 + 10 * trail) * toe, 0, 1, 0);
+            life.rotate(14 - 20 * trail, 1, 0, 0);
+            life.colour(114, 105, 91);
+            life.box(-0.19f, -0.26f, toe == 0 ? -1.65f : -1.26f, 0.19f, 0.26f, 0.23f);
+            life.pop();
+        }
+        life.pop();
+    }
+    life.translate(0, 0, waist);
+    for (int i = 0; i < tailSegments; ++i)
+    {
+        float k = static_cast<float>(i);
+        const float r = spineRadius(i);
+        life.rotate((7 - 4 * glide) * sinf(2.1f * age - k * 0.72f) - (7 - 2 * glide) * bank, 0, 1,
+                    0);
+        // Let the stroke travel down the tail without accumulating an upward bend.
+        const float delay = age - 0.32f - 0.16f * k;
+        const float ripple =
+            TourShow::fade(delay, 0.f, 0.27f) - TourShow::fade(delay, 0.27f, 0.76f);
+        const float wave = cosf(stroke - 1.3f - k * 0.75f);
+        life.rotate((4 - bank) * wave + 3 * ripple - bank * (1 - level) * (2.1f + 0.4f * k) -
+                        (2 + 2 * k) * TourShow::fade(age - k * 0.16f, 0.35f, 1.56f),
+                    1, 0, 0);
+        life.colour(42, 44, 49);
+        life.box(-r, -r, -0.38f, r, r, tailStep);
+        dragonCube(life, 192, 64);
+        life.colour(80, 82, 87);
+        for (float z : {0.f, tailStep / 2})
+        {
+            life.push();
+            life.translate(0, r - 0.12f, z);
+            life.rotate(32, 1, 0, 0);
+            life.box(-0.21f, -0.15f, -0.31f, 0.21f, 0.88f - 0.025f * k, 0.31f);
+            life.pop();
+        }
+        life.translate(0, 0, tailStep);
+    }
+    life.pop();
+    // Distribute the remaining reach across the neck, preserving contact.
+    const float arch = TourShow::fade(age, 0.02f, 0.84f);
+    life.translate(0, 0, -2);
+    life.rotate(18 * arch + 8 * pullUp - heavePitch * 0.88f, 1, 0, 0);
+    const float look = TourShow::fade(age, -1.5f, -0.8f) - TourShow::fade(age, -0.8f, 0.f);
+    life.rotate(6 * look - 4 * turn, 0, 1, 0);
+    constexpr float headScale = 0.91f;
+    constexpr float neckStep = (reach - 2 - 6.9f * headScale) / neckSegments;
+    for (int i = 0; i < neckSegments; ++i)
+    {
+        life.translate(0, 0, -neckStep);
+        // The impulse reaches the skull first, then the joints towards the chest.
+        const float lag = age - 0.065f * static_cast<float>(neckSegments - i);
+        const float flex = TourShow::fade(lag, 0.f, 0.17f) - TourShow::fade(lag, 0.17f, 0.52f);
+        life.rotate(-3.3f * (1 - level) - (6 + 2 * pullUp) * arch - 1.8f * flex +
+                        (3 - 2.15f * level) * sinf(2.65f * age + static_cast<float>(i)),
+                    1, 0, 0);
+        life.push();
+        const float r = spineRadius(i);
+        life.colour(49, 51, 56);
+        life.box(-r, -r, -0.55f, r, r, neckStep + 0.25f);
+        dragonCube(life, 192, 64);
+        life.colour(42, 43, 47);
+        life.rotate(4, 1, 0, 0);
+        life.box(-0.21f, r - 0.12f, -0.2f, 0.21f, r + 0.84f, neckStep * 0.54f);
+        life.pop();
+    }
+    life.rotate(-0.75f * roll, 0, 0, 1);
+    life.rotate(-4 * bank + 5 * look - 5 * turn, 0, 1, 0);
+    // Briefly compress the neck on impact, then let the head lead the exit.
+    const float recoil = TourShow::fade(age, 0.f, 0.15f) - TourShow::fade(age, 0.15f, 0.48f);
+    life.rotate(-14 * arch + 6 * pullUp - 8 * recoil, 1, 0, 0);
+    life.scale(headScale * 1.06f, headScale * 1.04f, headScale * 1.15f);
+    life.colour(46, 48, 53);
+    // One uninterrupted plane from the skull to the end of the upper jaw.
+    life.box(-1.36f, -0.76f, -6, 1.36f, 1.65f, 1);
+    dragonCube(life, 128);
+    dragonTeeth(life, false);
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        // Keep the short horn tips behind the eyes and swept back over the neck.
+        life.translate(1.02f, 1.48f, 0.36f);
+        life.rotate(58, 1, 0, 0);
+        life.colour(58, 56, 54);
+        life.box(-0.26f, -0.22f, -0.28f, 0.26f, 1.32f, 0.28f);
+        life.pop();
+    }
+    life.push();
+    // Half-angle bisects the open jaw so the throat meets both lips.
+    life.translate(0, -0.78f, -0.48f);
+    const float gape = 31 + 6 * TourShow::fade(age, -0.12f, 0.44f) + 9 * pullUp;
+    life.rotate(-gape / 2, 1, 0, 0);
+    if (life.atlas >= 0)
+    {
+        // Limit the throat to the hinge so the space between the teeth stays open.
+        constexpr float depth = 0.84f;
+        const float h = depth * tanf(gape * 0.00872664626f);
+        life.box(-1.08f, -h, -depth, 1.08f, h, 0);
+        dragonTile(life, 224, 0, 3, 15.5f, 2, 31);
+    }
+    life.rotate(-gape / 2, 1, 0, 0);
+    // Turn the lip toward the upper jaw and anchor the teeth on its rim.
+    life.push();
+    life.rotate(180, 0, 0, 1);
+    if (life.atlas >= 0)
+        life.colour(255, 255, 255);
+    else
+        life.colour(41, 43, 48);
+    life.box(-1.31f, -0.18f, -5.26f, 1.31f, 0.74f, 0.62f);
+    dragonCube(life, 192);
+    life.surface = Surface::Scales;
+    life.pop();
+    dragonTeeth(life, true);
+    life.colour(115, 24, 42);
+    life.box(-0.96f, 0.17f, -5.08f, 0.96f, 0.22f, -0.1f);
+    life.pop();
+    life.pop();
+}
+
+using ScenePoint = std::array<float, 3>;
+// A timber siding on the cliff side. Cart and rails use the same path,
+// parameterised by the time the front car passes each landmark.
+ScenePoint siding(float s)
+{
+    float p[3], q[3];
+    TourShow::railPoint(s, p);
+    TourShow::railPoint(s + 0.01f, q);
+    const float dx = q[0] - p[0], dz = q[2] - p[2];
+    const float offset = 6.4f + 7 * TourShow::fade(s, 35.75f, 37.15f);
+    const float k = offset / std::hypot(dx, dz);
+    return {p[0] + dz * k, p[1], p[2] - dx * k};
+}
+
+void pathFrame(Life &life, const ScenePoint &p, const ScenePoint &q, bool pitch)
+{
+    life.push();
+    life.translate(p[0], p[1], p[2]);
+    const float x = q[0] - p[0], z = q[2] - p[2];
+    life.rotate(57.29578f * atan2f(x, z), 0, 1, 0);
+    if (pitch)
+        life.rotate(-57.29578f * atan2f(q[1] - p[1], std::hypot(x, z)), 1, 0, 0);
+}
+
+// Keep the 12 pixel opening one land block wide. Reuse the engine cart's
+// panels and skin, but batch the moving prop with the other tour boxes.
+constexpr float cartPixel = WorldShape::kLandBlock / 12.f;
+void mineChase(Life &life, float t, int tnt, int cart)
+{
+    if (t < 29 || t > 39)
+        return;
+    constexpr float end = 37.15f, hit = 36.12f;
+    const float age = t - hit;
+    auto p = siding(33.45f);
+    // A loading platform and a stop at the start of the siding.
+    pathFrame(life, p, siding(33.5f), false);
+    life.colour(107, 67, 39);
+    life.box(-2.5f, -0.8f, -1, 4.4f, -0.35f, 4);
+    life.box(-2.2f, 0, -0.8f, 2.2f, 1.4f, -0.15f);
+    for (float x : {-2.1f, 3.9f})
+    {
+        life.box(x - 0.22f, -1, 0, x + 0.22f, 6.4f, 0.6f);
+        life.box(x - 0.22f, -1, 3, x + 0.22f, 6.4f, 3.6f);
+    }
+    life.colour(80, 54, 41);
+    life.box(-2.6f, 6.2f, -1, 4.5f, 6.9f, 4.3f);
+    life.pop();
+    for (int i = 1; i <= 74; ++i)
+    {
+        const auto q = siding(33.45f + 0.05f * static_cast<float>(i));
+        const float length = std::hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+        pathFrame(life, p, q, true);
+        life.colour(137, 88, 46);
+        life.box(-2.2f, -0.55f, -0.08f, 2.2f, -0.18f, length + 0.08f);
+        life.colour(188, 134, 72);
+        life.box(-2.35f, -0.18f, -0.4f, 2.35f, 0.06f, 0.4f);
+        life.colour(146, 144, 135);
+        for (float x : {-1.3f, 1.3f})
+            life.box(x - 0.14f, 0, -0.08f, x + 0.14f, 0.24f, length + 0.08f);
+        life.pop();
+        if (i % 6 == 1)
+        {
+            pathFrame(life, p, q, false);
+            life.colour(92, 56, 32);
+            for (float x : {-1.6f, 1.6f})
+                life.box(x - 0.38f, -92, -0.38f, x + 0.38f, -0.3f, 0.38f);
+            life.pop();
+        }
+        p = q;
+    }
+    pathFrame(life, p, siding(end + 0.02f), false);
+    life.colour(33, 27, 29);
+    life.box(-3, -1, 1, 3, 6, 2);
+    for (int sign : {-1, 1})
+    {
+        const float x = 3.4f * static_cast<float>(sign);
+        life.colour(123, 75, 41);
+        life.box(x - 0.6f, -2, -1, x + 0.6f, 6, 2);
+        life.colour(91, 87, 85);
+        life.box(x - 1, -12, 2, x + 1, 8, 5);
+    }
+    life.colour(163, 104, 54);
+    life.box(-4.4f, 5.6f, -1.2f, 4.4f, 6.8f, 2);
+    if (age >= 0 && age < 1.6f)
+    {
+        // A short hot centre, then pale expanding smoke and tumbling rock.
+        for (int i = 0; i < 66; ++i)
+        {
+            const float a = static_cast<float>(i) * 2.4f;
+            const bool rock = i >= 42;
+            const float dt = age - 0.025f * static_cast<float>(i % 7);
+            if (dt < 0)
+                continue;
+            const float duration = rock ? 1.2f : 0.65f + 0.08f * static_cast<float>(i % 9);
+            if (dt >= duration)
+                continue;
+            const float u = dt / duration;
+            const float reach = (1 - (1 - u) * (1 - u)) * (4 + static_cast<float>(i % 6));
+            life.push();
+            life.translate(reach * cosf(a),
+                           3 + reach * sinf(a) + (rock ? dt * (10 - 20 * dt) : 5 * dt),
+                           -2 - reach * (0.45f + 0.15f * static_cast<float>(i % 5)));
+            if (rock)
+                life.rotate(a * 78 + dt * 350, 1, 1, 0);
+            const float r = (rock ? 0.54f : 1.28f) * TourShow::fade(u, 0, 0.16f) *
+                            (1 - TourShow::fade(u, 0.38f, 1));
+            const int grey = 172 + i % 5 * 19;
+            bool puff = false;
+            if (rock)
+                life.colour(92, 78, 68);
+            else if (dt < 0.18f || (i % 3 == 0 && dt < 0.46f))
+            {
+                life.glow = 2.3f * (1 - TourShow::fade(dt, 0.13f, 0.46f));
+                life.colour(255, 105 + i % 6 * 23, 49);
+            }
+            else
+            {
+                // Thin stepped puffs break up the silhouette of the blast.
+                life.colour(grey, grey, grey);
+                puff = true;
+                life.glow = 0.18f;
+                life.box(-r, -0.53f * r, -0.12f * r, r, 0.53f * r, 0.12f * r);
+                life.box(-0.57f * r, -r, -0.1f * r, 0.57f * r, r, 0.1f * r);
+            }
+            if (!puff)
+                life.box(-r, -r, -r, r, r, r);
+            life.glow = 0;
+            life.pop();
+        }
+    }
+    life.pop();
+    if (age >= 0)
+        return;
+    // Park under the loading roof until the train reaches the siding.
+    const float launch = std::clamp(t - 33.5f, 0.f, 0.4f);
+    const float s = 33.55f + 1.25f * launch * launch + fmaxf(0, t - 33.9f) +
+                    0.36f * TourShow::fade(t, 33.9f, 34.65f) +
+                    (end - hit - 0.21f) * TourShow::fade(t, 35.1f, hit);
+    pathFrame(life, siding(s), siding(s + 0.01f), true);
+    life.push();
+    life.translate(0, 0.24f, 0);
+    life.scale(cartPixel, cartPixel, cartPixel);
+    if (cart >= 0)
+        life.colour(255, 255, 255);
+    else
+        life.colour(150, 154, 160);
+    const auto skin = [&](float v, float height) {
+        if (cart < 0)
+            return;
+        auto &b = life.out.back();
+        b.picture = cart;
+        b.netU[0] = 0;
+        b.netV[0] = v / 32;
+        b.netU[1] = 16.f / 64;
+        b.netU[2] = height / 64;
+        b.netU[3] = 2.f / 64;
+        b.netV[1] = 16.f / 32;
+        b.netV[2] = height / 32;
+        b.netV[3] = 2.f / 32;
+    };
+    // Turn the floor's 16x16 inner and outer faces upwards and downwards.
+    life.push();
+    life.translate(0, 1, 0);
+    life.rotate(-90, 1, 0, 0);
+    life.box(-8, -10, -1, 8, 10, 1);
+    skin(10, 16);
+    life.pop();
+    for (const auto &panel : TrainModel::cartPanels)
+    {
+        life.push();
+        life.rotate(90.f * panel.turns, 0, 1, 0);
+        life.translate(0, 6, panel.z + 1);
+        life.rotate(180, 0, 0, 1);
+        life.box(-8, -4, -1, 8, 4, 1);
+        skin(0, 8);
+        life.pop();
+    }
+    life.pop();
+    const float fuse = TourShow::fade(t, 34.55f, hit);
+    const float flash = fuse * (0.5f + 0.5f * cosf(24 * age + 3 * age * age));
+    life.glow = flash * 1.5f;
+    constexpr float half = WorldShape::kLandBlock * 0.5f;
+    // Recess the charge three pixels below the lip, keeping its band visible.
+    constexpr float deck = 0.24f + 7 * cartPixel;
+    if (tnt >= 0)
+        life.colour(255, 255, 255);
+    else
+        life.colour(218, 36, 21);
+    life.box(-half, deck, -half, half, deck + WorldShape::kLandBlock, half);
+    if (tnt >= 0)
+    {
+        auto &cube = life.out.back();
+        cube.picture = tnt;
+        cube.netU[0] = cube.netV[0] = 0;
+        for (int axis = 1; axis <= 3; ++axis)
+        {
+            cube.netU[axis] = 0.25f;
+            cube.netV[axis] = 0.5f;
+        }
+    }
+    life.glow = 0;
+    life.pop();
+}
+
+void tourArch(Life &life, float t)
+{
+    if (t < 35 || t > 45)
+        return;
+    float a[3], b[3];
+    float u = TourShow::position(42.3f);
+    ridePoint(u, 3, a);
+    ridePoint(u + 0.01f, 3, b);
+    life.push();
+    life.translate(a[0], a[1], a[2]);
+    life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
+    // Anchor the dive to the arch, but keep the dragon independent of train braking.
+    constexpr float impactCue = 41.1f;
+    const float age = t - impactCue;
+    const float flight =
+        1.62f * static_cast<float>(TourShow::elapsedAt(t) - TourShow::elapsedAt(impactCue));
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        for (int j = 0; j < 5; ++j)
+        {
+            float k = static_cast<float>(j);
+
+            float top = 11 - k * k * 0.65f;
+            for (int h = 0; h < 9; ++h)
+            {
+                float y = top - 3 * static_cast<float>(h);
+                float r = sinf(k * 44 + y * 5) * 0.55f;
+                life.colour(60 + 5 * j + 2 * h, 52 + 5 * j + 2 * h, 57 + 4 * j + 2 * h);
+                life.box(7 + 2 * k, h == 8 ? -80 : y - 3, -3 + r, 9 + 2 * k, y, 2 + k * 0.65f);
+                if (h == 0)
+                {
+                    life.colour(81, 126 + 9 * j, 39);
+                    life.box(6.9f + 2 * k, y, -3.1f + r, 9.1f + 2 * k, y + 0.5f, 2.1f + k * 0.65f);
+                }
+            }
+        }
+        for (int i = 0; i < 16; ++i)
+        {
+            float x = static_cast<float>(i % 4);
+            float y = static_cast<float>(i / 4);
+            float dt = fmaxf(0, age - 0.035f * x);
+            if (dt > 2.3f)
+                continue;
+            life.push();
+            life.translate(0.875f + 1.75f * x + dt * (9 + 2 * y + 1.5f * sinf(x * 8 + y)),
+                           8 + y * 1.75f + dt * (2 + 3 * y - 18 * dt), -dt * (3 + 2 * x));
+            life.rotate(dt * (83 + 29 * x + 21 * y), 1, x, y);
+            life.colour(69 + i % 5 * 9, 56 + i % 5 * 8, 67 + i % 5 * 7);
+            life.box(-0.875f, -0.875f, -2, 0.875f, 0.875f, 2);
+            life.pop();
+        }
+        life.pop();
+    }
+    if (age > 0 && age < 0.85f)
+    {
+        // Granite chips eject from the fractured edges, away from the muzzle.
+        for (int j = 0; j < 48; ++j)
+        {
+            float k = static_cast<float>(j);
+            float x = (j % 2 != 0 ? 1.f : -1.f) * (1.5f + age * (14 + 8 * sinf(k * 8)));
+            float y = 11 + age * (14 * cosf(k * 8) - 16 * age);
+            float z = -2 - age * (3 + static_cast<float>(j % 7));
+            float r = (0.85f - age) * 0.28f;
+            int grey = 111 + j % 7 * 9;
+            life.colour(grey, grey - 6, grey - 3);
+            life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+        }
+    }
+    // The first downstroke kicks leaves off the forest edge, in arch coordinates.
+    if (flight > -1.58f && flight < 0.42f)
+    {
+        for (int i = 0; i < 48; ++i)
+        {
+            float k = static_cast<float>(i);
+            // Stagger the wake from the canopy towards the gap in the trees.
+            const float wave = static_cast<float>(i % 12) / 11;
+            float dt = flight + 1.58f - wave;
+            if (dt <= 0 || dt >= 1)
+                continue;
+            float r = 0.56f * (1 - TourShow::fade(dt, 0.52f, 1));
+            life.push();
+            life.translate(-43 + 24 * wave + 7 * sinf(k * 4) + dt * (6 + 8 * cosf(k)),
+                           18 + 3 * cosf(k * 7) + dt * (22 + 7 * sinf(k) - 21 * dt),
+                           20 + 6 * cosf(k * 3) - dt * 14);
+            life.rotate(71 * k + 330 * dt, 1, 1, 0);
+            life.colour(94 + i % 5 * 24, 154 + i % 4 * 22, 39);
+            life.box(-r, -0.08f * r, -0.6f * r, r, 0.08f * r, 0.6f * r);
+            life.pop();
+        }
+    }
+    life.surface = Surface::Scales;
+    // Aim across the tracks towards open water, pivoting about the breach.
+    life.rotate(-34, 0, 1, 0);
+    flyDragon(life, flight);
+    life.pop();
+}
+
+void tourWhale(Life &life, float t)
+{
+    if (t < 74 || t > 86)
+        return;
+    life.push();
+    life.translate(-152, -17 + 1.1f * sinf(t * 1.5f), 476 + (t - 81.2f) * 15);
+    life.rotate(5 * cosf(t * 1.5f), 1, 0, 0);
+    life.colour(29, 63, 92);
+    life.box(-6, -3, -9, 6, 4, 11);
+    life.box(-5, -2, 11, 5, 3, 16);
+    life.box(-4, 4, -6, 4, 5, 9);
+    life.box(-1, 4, -8, 1, 7, -5);
+    life.colour(165, 213, 215);
+    life.box(-5, -4, -7, 5, -3, 11);
+    life.box(-4, -3, 11, 4, -2, 16);
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.colour(9, 22, 41);
+        life.box(5.9f, -1, 7, 6.2f, 0.3f, 8.5f);
+        life.colour(225, 255, 255);
+        life.box(6.2f, -0.3f, 7.8f, 6.3f, 0.2f, 8.3f);
+        life.translate(5, -1, 3);
+        life.rotate(-16 + 12 * sinf(t * 2), 0, 0, 1);
+        life.rotate(31, 0, 1, 0);
+        life.colour(44, 94, 128);
+        life.box(0, -0.7f, -2, 10, 0.7f, 2);
+        life.box(10, -0.4f, -1.7f, 14, 0.4f, 0.8f);
+        life.pop();
+    }
+    life.translate(0, 0, -8);
+    for (int j = 0; j < 4; ++j)
+    {
+        float f = static_cast<float>(j);
+        life.rotate(9 * sinf(t * 2.5f - f * 0.6f), 1, 0, 0);
+        life.colour(36, 77, 111);
+        float r = 4.5f - f;
+        life.box(-r, -r * 0.6f, -5, r, r * 0.6f, 0.5f);
+        life.translate(0, 0, -4.5f);
+    }
+    life.box(-9, -0.6f, -3, 9, 0.6f, 1);
+    life.box(-11, -0.4f, -5, -5, 0.4f, -2);
+    life.box(5, -0.4f, -5, 11, 0.4f, -2);
+    life.pop();
+}
+
+// The front car mines one seam. Each chunk carries its own crystal fleck.
+void tourOre(Life &life, float t)
+{
+    if (t <= 90 || t >= 96.6f)
+        return;
+    float a[3], b[3];
+    constexpr float seam = 18.04f;
+    ridePoint(seam, 3, a);
+    ridePoint(seam + 0.01f, 3, b);
+    life.push();
+    life.translate(a[0], a[1] + 3, a[2]);
+    life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
+    for (int i = 0; i < 36; ++i)
+    {
+        float x = static_cast<float>(i % 6) - 2.5f;
+        float y = static_cast<float>(i / 6) - 2.5f;
+        float age = fmaxf(0, t - 95.72f - 0.022f * (fabsf(x) + fabsf(y)));
+        float size = TourShow::fade(t, 90, 91) * (1 - TourShow::fade(age, 0.08f, 0.7f));
+        if (size <= 0)
+            continue;
+        life.push();
+        life.translate(x * 0.86f + copysignf(age * 10, x), y * 0.86f + age * (5 + y * 2 - 10 * age),
+                       age * static_cast<float>(i % 5 - 2));
+        life.rotate(170 * age, x, y, 1);
+        life.scale(size, size, size);
+        int shade = 60 + ((17 * i) % 47);
+        life.glow = 0.2f;
+        life.colour(shade, shade + 8, shade + 19);
+        life.box(-0.43f, -0.43f, -0.43f, 0.43f, 0.43f, 0.43f);
+        if ((i * i + 3 * i) % 11 < 3)
+        {
+            life.glow = 1 + TourShow::fade(t, 95.1f, 95.72f);
+            life.colour(22, 235, 201);
+            life.box(-0.34f, -0.21f, -0.46f, 0.06f, 0.12f, -0.42f);
+            life.box(0.06f, 0.12f, -0.46f, 0.32f, 0.36f, -0.42f);
+        }
+        life.pop();
+    }
+    life.glow = 0;
+    life.pop();
+}
+
+// The bell contracts before the trailing filaments follow through.
+void tourJelly(Life &life, float phase, bool violet)
+{
+    float pulse = sinf(phase);
+    life.push();
+    life.scale(1 - 0.12f * pulse, 1 + 0.18f * pulse, 1 - 0.12f * pulse);
+    life.glow = 0.55f + 0.2f * pulse;
+    life.colour(violet ? 164 : 34, violet ? 97 : 193, 240);
+    life.box(-1.25f, 0, -1.25f, 1.25f, 1.1f, 1.25f);
+    life.colour(violet ? 229 : 118, violet ? 155 : 244, 255);
+    life.box(-0.87f, 1.1f, -0.87f, 0.87f, 1.58f, 0.87f);
+    life.glow = 0.92f;
+    life.box(-1.36f, -0.18f, -1.36f, 1.36f, 0, 1.36f);
+    life.pop();
+    for (int k = 0; k < 5; ++k)
+    {
+        float f = static_cast<float>(k);
+        life.push();
+        life.translate((f - 2) * 0.48f, -0.16f, k % 2 != 0 ? 0.55f : -0.55f);
+        life.colour(violet ? 201 : 74, violet ? 119 : 214, 255);
+        for (int j = 0; j < 3; ++j)
+        {
+            life.rotate(14 * sinf(phase + f - 0.8f * static_cast<float>(j)), 0, 0, 1);
+            life.glow = j == 2 ? 0.85f : 0.38f;
+            float h = k % 2 != 0 ? 1.2f : 0.84f;
+            life.box(-0.09f, -h, -0.09f, 0.09f, 0, 0.09f);
+            life.translate(0, -h, 0);
+        }
+        life.pop();
+    }
+    life.glow = 0;
+}
+
+// A manta glides against the train's direction, showing its pale underside.
+void tourManta(Life &life, float t)
+{
+    life.push();
+    float beat = (t - 92) * 2.8f;
+    life.translate(hallX + 2 * sinf(beat * 0.4f), -18.5f + 0.6f * sinf(beat),
+                   hallZ + 48 * tanhf((t - 92.3f) * 0.55f));
+    life.scale(1, 0.58f, 1);
+    life.colour(17, 35, 61);
+    life.box(-3, -0.9f, -4, 3, 1, 4);
+    life.colour(122, 177, 189);
+    life.box(-2.6f, -1.11f, -3, 2.6f, -0.9f, 3.9f);
+    for (int side : {-1, 1})
+    {
+        life.push();
+        life.scale(static_cast<float>(side), 1, 1);
+        life.colour(28, 61, 84);
+        life.box(1.65f, -0.6f, 4, 2.65f, 0.45f, 6.4f);
+        life.colour(99, 239, 251);
+        life.glow = 0.8f;
+        life.box(2.66f, -0.22f, 3.98f, 2.96f, 0.12f, 4.1f);
+        life.glow = 0;
+        life.translate(3, 0, 0);
+        for (int j = 0; j < 5; ++j)
+        {
+            float f = static_cast<float>(j);
+            life.rotate(4 * sinf(beat - f * 0.65f), 0, 0, 1);
+            life.colour(22, 52 + j * 6, 82 + j * 6);
+            life.box(-0.1f, -0.58f, -4, 2.08f, 0.58f, 3.6f - f * 1.42f);
+            life.glow = 0.52f;
+            life.colour(71, 207, 233);
+            life.box(0.6f, -0.64f, 3 - f * 1.42f, 1.18f, -0.19f, 3.65f - f * 1.42f);
+            life.glow = 0;
+            life.translate(2, 0, 0);
+        }
+        life.pop();
+    }
+    life.colour(23, 46, 68);
+    life.translate(0, 0, -4);
+    for (int j = 0; j < 6; ++j)
+    {
+        life.rotate(6 * sinf(beat - 0.6f * static_cast<float>(j)), 0, 1, 0);
+        float r = 0.65f / (1 + static_cast<float>(j));
+        life.box(-r, -r, -2.5f, r, r, 0.1f);
+        life.translate(0, 0, -2.5f);
+    }
+    life.pop();
+}
+
+void tourHall(Life &life, float t)
+{
+    if (t < 86 || t > 98)
+        return;
+    life.surface = Surface::Skin;
+    tourManta(life, t);
+    for (int i = 0; i < 12; ++i)
+    {
+        float f = static_cast<float>(i), phase = t * 2.5f + f * 4.7f;
+        float side = i % 2 != 0 ? 1.0f : -1.0f;
+        life.push();
+        life.translate(hallX + side * (12 + 2 * cosf(f * 3.8f)) + sinf(phase * 0.5f),
+                       -29 + 1.8f * sinf(f * 2.3f) + 0.75f * sinf(phase), hallZ + 61 - f * 11);
+        float size = 0.8f + 0.35f * cosf(f * 2.1f);
+        life.scale(size, size, size);
+        tourJelly(life, phase, i % 3 == 0);
+        life.pop();
+    }
+}
+
+// Asymmetric geodes along the tunnel walls lead into the breakable seam.
+void tourTunnel(Life &life, float t)
+{
+    if (t < 89 || t > 102)
+        return;
+    tourOre(life, t);
+    life.surface = Surface::Crystal;
+    float u = TourShow::position(t);
+    for (int i = 0; i < 14; ++i)
+    {
+        float v = 16.95f + 0.155f * static_cast<float>(i);
+        float power = TourShow::fade(u - v, -0.55f, -0.18f);
+        // Keep the rock and crystals present throughout the tunnel; only light varies.
+        float a[3], b[3];
+        ridePoint(v, 3, a);
+        ridePoint(v + 0.01f, 3, b);
+        life.push();
+        life.translate(a[0], a[1], a[2]);
+        life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
+        life.scale(i % 2 == 0 ? 1.0f : -1.0f, 1, 1);
+        life.translate(5.6f, 0.15f + static_cast<float>(i % 3) * 0.4f, 0);
+        life.glow = 0;
+        life.colour(60, 80, 100);
+        life.box(-0.65f, -3, -1.15f, 2, 0.12f, 1.15f);
+        life.colour(47, 67, 91);
+        life.box(-1.35f, -3, -1.9f, 2, -0.65f, 1.9f);
+        for (int j = 0; j < 5; ++j)
+        {
+            life.push();
+            float f = static_cast<float>(j);
+            life.translate(-0.76f + 0.22f * f, 0, 0.64f * (f - 2));
+            life.rotate(9 + f * 6, 0, 0, 1);
+            life.rotate((f - 2) * 17, 1, 0, 0);
+            float h = 1.35f + 0.45f * static_cast<float>((i * 7 + j * 3) % 5);
+            int red = (i % 3 == 0 ? 133 : 20) + j * 7;
+            life.glow = 0.42f * power;
+            life.colour(red, 116 + 13 * j, 218);
+            life.box(-0.28f, -1.25f, -0.28f, 0.28f, h, 0.28f);
+            life.glow = 0.85f * power;
+            life.colour(red + 48, 195, 255);
+            life.box(-0.21f, h, -0.21f, 0.21f, h + 0.36f, 0.21f);
+            life.pop();
+        }
+        life.pop();
+    }
+    life.glow = 0;
+}
+
+// White spray thrown out from both rails and bubbles left behind below
+// the surface. Each droplet has its own launch time in world space.
+void tourSpray(Life &life, float t)
+{
+    if (t < 61 || t > 65)
+        return;
+    for (int i = 0; i < 240; ++i)
+    {
+        float launch = 61.45f + static_cast<float>(i % 60) * 0.017f;
+        float age = t - launch;
+        if (age < 0 || age > 0.6f)
+            continue;
+        float p[3];
+        ridePoint(TourShow::position(launch), 3, p);
+        float a = static_cast<float>(i) * 2.4f;
+        float front[3];
+        ridePoint(TourShow::position(launch + 0.05f), 3, front);
+        const float yaw = atan2f(front[2] - p[2], front[0] - p[0]);
+        const float along = 9 + age * (98 + 10 * cosf(a));
+        const float across = ((i % 2) != 0 ? 1.0f : -1.0f) * (2.6f + age * (12 + 7 * sinf(a)));
+        float x = p[0] + along * cosf(yaw) - across * sinf(yaw);
+        float z = p[2] + along * sinf(yaw) + across * cosf(yaw);
+        float y = p[1] + age * (14 + 8 * cosf(2 * a) - 18 * age);
+        if (p[1] < -2)
+            y = p[1] + age * (6 + 3 * sinf(a));
+        float r = (0.035f + 0.012f * static_cast<float>(i % 6)) * (1 - age / 0.6f);
+        life.colour(144 + i % 112, 230, 255);
+        life.glow = 0.18f;
+        life.box(x - r, y - r, z - r, x + r, y + 2 * r, z + r);
+    }
+    life.glow = 0;
+}
+
+// World-space droplets, sampled from launch time so a seek reproduces
+// the same plume. Keep the large clots on the lake side of the trestle.
+void craterBurst(Life &life, float age, float x, float z, float strength)
+{
+    if (age <= 0 || age >= 4)
+        return;
+    constexpr float lake = 72.5f;
+    constexpr float gravity = 44;
+    life.surface = Surface::Crystal;
+    for (int i = 0; i < 340; ++i)
+    {
+        auto noise = [i](int channel) {
+            return static_cast<float>(hash(i, channel, 837u) & 65535u) / 65535;
+        };
+        // The first low boil breaks into a short jet, then dwindles.
+        float launch = 1.46f * noise(0);
+        float t = age - launch;
+        if (t <= 0)
+            continue;
+        float pressure =
+            TourShow::fade(launch, 0, 0.32f) * (1 - TourShow::fade(launch, 0.45f, 1.46f));
+        float a = 6.2831853f * noise(1);
+        float spread = 2 + 9 * noise(2);
+        float vx = 0.6f * spread * cosf(a) - 4, vz = spread * sinf(a);
+        float vy = strength * (6 + pressure * (14 + 24 * noise(3)));
+        float flight = 2 * vy / gravity;
+        float r = (0.13f + 0.78f * noise(4) * noise(4)) * strength;
+        float baseX = x + 5 * noise(5) - 2.5f, baseZ = z + 6 * noise(6) - 3;
+        float px = baseX + vx * t, pz = baseZ + vz * t;
+        if (t >= flight)
+        {
+            // A small secondary splash only where a heavy drop hits lava.
+            float dt = t - flight;
+            float hitX = baseX + vx * flight, hitZ = baseZ + vz * flight;
+            if (dt >= 0.32f || r < 0.48f ||
+                (hitX - 145) * (hitX - 145) + (hitZ - 145) * (hitZ - 145) > 400)
+                continue;
+            r *= 0.45f * (1 - dt / 0.32f);
+            life.glow = 0.85f;
+            life.colour(255, 146, 17);
+            float y = lake + 22 * dt * (0.32f - dt);
+            life.box(px - r, y - r, pz - r, px + r, y + r, pz + r);
+            continue;
+        }
+        float y = lake + t * (vy - 0.5f * gravity * t);
+        float heat = 1 - TourShow::fade(t / flight, 0.28f, 1);
+        r *= 1.0f - 0.48f * TourShow::fade(y - lake, 3, 18);
+        float stretch = 1 + fabsf(vy - gravity * t) * 0.023f;
+        // Short hot cores separate into tumbling, darker crusts at the apex.
+        life.push();
+        life.translate(px, y, pz);
+        life.rotate(360 * noise(7) + 90 * t, 0, 1, 0);
+        life.rotate(heat * 12 * sinf(a) + (1 - heat) * t * 92, 1, 0, 0);
+        life.glow = 0.22f + 0.65f * heat;
+        life.colour(163 + static_cast<int>(92 * heat),
+                    26 + static_cast<int>((65 + 97 * noise(8)) * heat), 8);
+        life.box(-r, -stretch * r, -r, r, stretch * r, r);
+        life.pop();
+    }
+    life.glow = 0;
+    life.surface = Surface::Stone;
+}
+
+enum class BurstShape
+{
+    Ball,
+    Star,
+    Fan
+};
+
+// World-space cues keep the reflections and the passenger view in sync.
+// The last two pairs frame the train in the final chase shot.
+struct Shell
+{
+    float time, x, y, z, radius;
+    int colour;
+    BurstShape shape;
+};
+
+constexpr Shell finale[] = {
+    {116.45f, 17, 71, -261, 24, 1, BurstShape::Ball},
+    {116.68f, -80, 70, -132, 24, 2, BurstShape::Ball},
+    {117.12f, -20, 78, -180, 32, 0, BurstShape::Star},
+    {117.71f, 15, 53, -263, 30, 3, BurstShape::Fan},
+    {117.79f, -95, 53, -141, 30, 0, BurstShape::Fan},
+    {118.49f, 10, 72, -249, 29, 2, BurstShape::Ball},
+    {118.62f, -83, 72, -149, 29, 1, BurstShape::Ball},
+    {119.16f, -17, 76, -186, 41, 0, BurstShape::Ball},
+    {119.32f, -17, 76, -186, 21, 4, BurstShape::Star},
+};
+
+void tourSparks(Life &life, float t)
+{
+    if (t >= 29 && t < 37)
+    {
+        craterBurst(life, t - 30.26f, 135, 155, 0.78f);
+        craterBurst(life, t - 31.55f, 132, 139, 1.0f);
+        for (int i = 0; i < 85; ++i)
+        {
+            float a = static_cast<float>(i) * 2.4f;
+            float age = t - 29 - static_cast<float>(i % 50) * 0.08f;
+            if (age < 0 || age > 3)
+                continue;
+            float v = 8 + static_cast<float>(i % 15);
+            float x = 136 + cosf(a) * v * age;
+            float z = 146 + sinf(a) * v * age;
+            float y = 72 + age * (39 + static_cast<float>(i % 18) - 18 * age);
+            if (y < 72 || (x > 141 && x < 166 && z > 134 && z < 164 && y < 96))
+                continue;
+            float r = (1 - age / 3) * 0.22f;
+            life.colour(255, 28 + i % 110, 7);
+            life.glow = 1.8f;
+            life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+        }
+    }
+    if (t >= 104)
+    {
+        const int lead = 10;
+        const int total = lead + static_cast<int>(sizeof(finale) / sizeof(finale[0]));
+        for (int k = 0; k < total; ++k)
+        {
+            const Shell shell = k < lead ? Shell{105.7f + 1.19f * static_cast<float>(k),
+                                                 -114 + static_cast<float>((k * 67) % 160),
+                                                 69 + static_cast<float>((k * 17) % 44),
+                                                 -195 + static_cast<float>(k % 3) * 19,
+                                                 k % 3 == 0 ? 23.0f : 32.0f,
+                                                 k % 4,
+                                                 k % 4 == 2 ? BurstShape::Star : BurstShape::Ball}
+                                         : finale[k - lead];
+            float age = t - shell.time;
+            if (age < -1 || age >= 2.4f)
+                continue;
+            float cx = shell.x, cy = shell.y, cz = shell.z;
+            constexpr int colors[][3] = {
+                {255, 151, 38}, {47, 232, 255}, {255, 52, 139}, {166, 101, 255}, {255, 250, 211}};
+            const auto &c = colors[shell.colour];
+            if (age < 0)
+            {
+                life.colour(255, 215, 135);
+                for (int j = 0; j < 14; ++j)
+                {
+                    float u = age + 1 - 0.023f * static_cast<float>(j);
+                    if (u < 0)
+                        continue;
+                    float y = 6 + (cy - 6) * u * (1.45f - 0.45f * u);
+                    float r = 0.65f - 0.037f * static_cast<float>(j);
+                    life.glow = 3 * r;
+                    life.box(cx - r, y - r, cz - r, cx + r, y + r, cz + r);
+                }
+                continue;
+            }
+            if (age < 0.13f)
+            {
+                float r = 4 * (1 - age / 0.13f);
+                life.glow = 3;
+                life.colour(255, 246, 209);
+                life.box(cx - r, cy - r, cz - r, cx + r, cy + r, cz + r);
+            }
+            // Stable per-spark lifetimes avoid synchronized blinking on seek.
+            bool star = shell.shape == BurstShape::Star;
+            bool fan = shell.shape == BurstShape::Fan;
+            int count = star ? 80 : (fan ? 54 : (shell.radius > 35 ? 156 : 96));
+            for (int i = 0; i < count; ++i)
+            {
+                unsigned seed = hash(k, i, 553u);
+                float lifetime = 1.75f + 0.01f * static_cast<float>(seed % 66u);
+                if (age >= lifetime ||
+                    (age > lifetime * 0.55f && (static_cast<unsigned>(age * 20) + seed) % 4u < 2u))
+                    continue;
+                float h, dx, dz;
+                if (fan)
+                {
+                    float a = static_cast<float>(i % 9 - 4) * 0.30f;
+                    float speed = 1 - 0.095f * static_cast<float>(i / 9);
+                    dx = sinf(a) * speed;
+                    h = cosf(a) * speed;
+                    dz = 0;
+                }
+                else if (star)
+                {
+                    int edge = i / 8;
+                    float f = static_cast<float>(i % 8) / 8;
+                    float angle = 0.62831853f * static_cast<float>(edge);
+                    float r = edge % 2 == 0 ? 1.0f : 0.44f;
+                    float next = angle + 0.62831853f;
+                    dx = (1 - f) * r * sinf(angle) + f * (1.44f - r) * sinf(next);
+                    h = (1 - f) * r * cosf(angle) + f * (1.44f - r) * cosf(next);
+                    dz = 0;
+                }
+                else
+                {
+                    float a = static_cast<float>(i) * 2.39996f;
+                    h = (2 * static_cast<float>(i) + 1) / static_cast<float>(count) - 1;
+                    float d = sqrtf(1 - h * h);
+                    dx = cosf(a) * d;
+                    dz = sinf(a) * d;
+                }
+                // Turn the flat patterns towards the diagonal bay approach.
+                if ((star || fan) && k >= lead)
+                {
+                    dx *= 0.70710678f;
+                    dz = -dx;
+                }
+                const int samples = star ? 1 : (k >= lead ? 5 : 3);
+                for (int j = 0; j < samples; ++j)
+                {
+                    float u = age - 0.066f * static_cast<float>(j);
+                    if (u < 0)
+                        continue;
+                    float s = shell.radius * (1 - expf(-3.5f * u));
+                    float x = cx + dx * s, z = cz + dz * s, y = cy + h * s - 4 * u * u;
+                    float r = (1 - TourShow::fade(age, 0.95f, lifetime)) *
+                              (0.93f - 0.15f * static_cast<float>(j));
+                    // Keep the two flanking colours distinct even in the stopped frame.
+                    constexpr int fades[][3] = {{255, 215, 113},
+                                                {50, 120, 255},
+                                                {214, 62, 247},
+                                                {255, 116, 204},
+                                                {255, 226, 152}};
+                    const auto &end = fades[shell.colour];
+                    float fade = TourShow::fade(age, 0.7f, lifetime * 0.85f);
+                    life.colour(c[0] + static_cast<int>((end[0] - c[0]) * fade),
+                                c[1] + static_cast<int>((end[1] - c[1]) * fade),
+                                c[2] + static_cast<int>((end[2] - c[2]) * fade));
+                    life.glow = 1.7f * r;
+                    if (j == 0 && (star || i % 5 == 0))
+                    {
+                        float arm = 1.6f * r;
+                        life.box(x - arm, y - r * 0.45f, z - r * 0.45f, x + arm, y + r * 0.45f,
+                                 z + r * 0.45f);
+                        if (k >= lead)
+                            life.box(x - r * 0.45f, y - r * 0.45f, z - arm, x + r * 0.45f,
+                                     y + r * 0.45f, z + arm);
+                        life.box(x - r * 0.45f, y - arm, z - r * 0.45f, x + r * 0.45f, y + arm,
+                                 z + r * 0.45f);
+                    }
+                    else
+                        life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+                }
+            }
+        }
+    }
+    life.glow = 0;
+}
 
 // The pictures seaLife() can put on its creatures (OceanWorld::lifePictures):
 // the cod, the salmon, the pufferfish and the turtle, then one for each
@@ -2189,6 +3654,10 @@ const int SQUID_PICTURE = TROPICAL_PICTURES + kTropicalCount;
 const int GLOW_SQUID_PICTURE = SQUID_PICTURE + 1;
 const int DOLPHIN_PICTURE = SQUID_PICTURE + 2;
 const int kLifePictures = DOLPHIN_PICTURE + 1;
+const int kTntPicture = kLifePictures;
+const int kCartPicture = kTntPicture + 1;
+const int kGlassPicture = kCartPicture + 1;
+const int kTourAtlas = kGlassPicture + 1;
 int tropicalKind(int variety)
 {
     return kTropical[variety].shape == 0 ? SeaCreatures::TROPICAL_A : SeaCreatures::TROPICAL_B;
@@ -2954,6 +4423,182 @@ void addFishShape(Life &life, const unsigned char body[3], const unsigned char f
     life.pop();
 }
 
+// Cutout glass uses the same two-sided alpha test as fish fins. Repeat the
+// glints on each tile of the unfolded box, leaving most texels transparent.
+SeaCreatures::Picture galleryGlass()
+{
+    SeaCreatures::Picture p;
+    p.width = 256;
+    p.height = 128;
+    for (int y = 0; y < p.height; ++y)
+        for (int x = 0; x < p.width; ++x)
+        {
+            const int u = x % 64, v = y % 64;
+            const bool shine =
+                (u + v >= 28 && u + v <= 29 && u > 7 && u < 24) || (u + v == 36 && u > 9 && u < 19);
+            const bool edge = u == 0 || v == 0;
+            for (int c :
+                 {shine ? 185 : 70, shine ? 246 : 156, shine ? 255 : 179, shine || edge ? 255 : 0})
+                p.rgba.push_back(static_cast<unsigned char>(c));
+        }
+    return p;
+}
+
+void viewingTube(Life &life)
+{
+    life.push();
+    life.translate(hallX, -30, 0);
+    for (int i = 0; i < 16; ++i)
+    {
+        const float z = 32 + 10 * static_cast<float>(i);
+        if (life.atlas >= 0)
+        {
+            const auto pane = [&](float x0, float y0, float x1, float y1) {
+                life.colour(240, 255, 255);
+                life.box(x0, y0, z, x1, y1, z + 10);
+                auto &b = life.out.back();
+                b.picture = kGlassPicture;
+                // Glass has its own 4 x 2 net of 64-pixel tiles, independent of the tour atlas.
+                b.netU[0] = b.netV[0] = 0;
+                for (int j = 1; j <= 3; ++j)
+                {
+                    b.netU[j] = 0.25f;
+                    b.netV[j] = 0.5f;
+                }
+            };
+            pane(-8, -4, -7.96f, 7);
+            pane(7.96f, -4, 8, 7);
+            pane(-8, 7, 8, 7.04f);
+        }
+        life.colour(31, 75, 89);
+        for (float x : {-8.f, 8.f})
+        {
+            life.box(x - 0.18f, 6.8f, z, x + 0.18f, 7.22f, z + 10);
+            life.box(x - 0.38f, -4, z, x + 0.38f, -2, z + 10);
+        }
+    }
+    for (int i = 0; i <= 8; ++i)
+    {
+        float z = 32 + 20 * static_cast<float>(i);
+        life.colour(44, 93, 108);
+        // No crossbeam across the exit sightline when the eye opens.
+        if (i != 0)
+            life.box(-8.4f, 6.6f, z - 0.32f, 8.4f, 7.4f, z + 0.32f);
+        else
+            for (float x : {-7.f, 7.f})
+                life.box(x - 1.4f, 6.6f, z - 0.32f, x + 1.4f, 7.4f, z + 0.32f);
+        for (float x : {-8.f, 8.f})
+        {
+            life.box(x - 0.34f, -10, z - 0.36f, x + 0.34f, 7.3f, z + 0.36f);
+            life.colour(112, 194, 190);
+            life.box(x - 0.51f, 5.8f, z - 0.48f, x + 0.51f, 7.22f, z + 0.48f);
+            life.colour(44, 93, 108);
+        }
+    }
+    life.pop();
+}
+
+// A lantern-eyed squid travels head first. A delayed wave moves down each arm.
+void deepVisitor(Life &life, float t)
+{
+    const float age = t - 93.75f;
+    life.push();
+    life.translate(hallX + 30 * tanhf(age * 0.9f), -16.9f + 0.4f * sinf(age * 3), 29);
+    life.colour(19, 27, 57);
+    life.box(-6, -3.7f, -4, 7, 3.7f, 4);
+    life.box(7, -3, -3, 12, 3, 3);
+    life.box(12, -2, -2, 15, 2, 2);
+    life.colour(55, 42, 90);
+    life.box(-5, -4.1f, -4.6f, 3, 4.1f, 4.6f);
+    for (float side : {-1.f, 1.f})
+    {
+        life.push();
+        life.scale(1, 1, side);
+        life.colour(9, 18, 32);
+        life.box(-4, -2.6f, 4.5f, 1, 2.4f, 5);
+        // Open the eyelids only after the second shoal has passed.
+        const float open =
+            TourShow::fade(t, 93.06f, 93.42f) * (1 - TourShow::fade(t, 94.18f, 94.55f));
+        if (open > 0)
+        {
+            life.glow = 1.15f * open;
+            life.colour(255, 145, 38);
+            life.box(-3.4f, -1.86f * open, 5, 0.4f, 1.86f * open, 5.1f);
+            life.glow = 0;
+            life.colour(5, 12, 24);
+            const float pupil = -1.5f - 0.62f * tanhf(4 * age);
+            life.box(pupil - 0.55f, -1.73f * open, 5.1f, pupil + 0.55f, 1.73f * open, 5.2f);
+        }
+        life.pop();
+    }
+    for (int arm = 0; arm < 8; ++arm)
+    {
+        const float a = static_cast<float>(arm) * 0.785398f;
+        life.push();
+        life.translate(-5, 2.5f * sinf(a), 3.3f * cosf(a));
+        ScenePoint joint = {0, 0, 0};
+        for (int j = 1; j <= 8; ++j)
+        {
+            const float f = static_cast<float>(j);
+            const ScenePoint tip = {-3 * f, 1.3f * sinf(3 * age + a - f * 0.68f),
+                                    f * cosf(a) + 2 * sinf(2 * age - f * 0.6f)};
+            const float length =
+                std::hypot(tip[0] - joint[0], tip[1] - joint[1], tip[2] - joint[2]);
+            pathFrame(life, joint, tip, true);
+            const float r = 1.14f - 0.09f * f;
+            life.colour(52, 37 + 3 * j, 95 + 4 * j);
+            life.box(-r, -r, -0.28f, r, r, length + 0.28f);
+            // A dim pulse follows the eye down the trailing arms.
+            const float pulse = t - 93.12f - f * 0.055f;
+            if (pulse > 0 && pulse < 1.f)
+            {
+                life.glow = 0.62f * sinf(3.14159265f * pulse);
+                life.colour(49, 183, 205);
+                life.box(-0.37f * r, -r - 0.09f, 0.8f, 0.37f * r, -r + 0.02f, 1.45f);
+                life.glow = 0;
+            }
+            life.pop();
+            joint = tip;
+        }
+        life.pop();
+    }
+    life.pop();
+}
+
+void gallery(Life &life, float t, const std::vector<SeaCreatures::Picture> *pictures)
+{
+    if (t < 86 || t > 98)
+        return;
+    life.surface = Surface::Stone;
+    viewingTube(life);
+    life.surface = Surface::Skin;
+    deepVisitor(life, t);
+    for (int school = 0; school < 2; ++school)
+        for (int i = 0; i < 26; ++i)
+        {
+            const float f = static_cast<float>(i);
+            const float side = school == 0 ? 1.f : -1.f;
+            const float phase = f * 2.4f;
+            const float age = t - (school == 0 ? 90.85f : 92.65f);
+            const float x = side * 34 * tanhf(0.7f * age + 0.27f * sinf(phase));
+            // Rise from beside the glass and clear the overhead beams.
+            const float dive = TourShow::fade(fabsf(x), 12.f, 26.f);
+            const float y = -18.7f + 1.5f * cosf(phase) + 0.7f * sinf(phase + 3 * t) - 10 * dive;
+            const float z = (school == 0 ? 164.f : 72.f) + 7 * sinf(phase * 1.7f);
+            const FishLook look = fishLook((i % 3) + school * 5);
+            const float wag = 22 * sinf(t * 13 + phase);
+            life.push();
+            life.translate(hallX + x, y, z);
+            life.rotate(90 * side, 0, 1, 0);
+            life.scale(1.65f, 1.65f, 1.65f);
+            if (wears(pictures, look.picture))
+                addCreature(life, look.kind, look.picture, wag);
+            else
+                addFishShape(life, look.body, look.fin, wag);
+            life.pop();
+        }
+}
+
 void addTurtle(Life &life, float time)
 {
     life.colour(58, 112, 70);
@@ -3173,9 +4818,10 @@ struct OceanWorld::LifeMesh
     GLuint buffer = 0;
     size_t capacity = 0;          // bytes the buffer holds
     std::vector<GLuint> textures; // one for each life picture, 0 for none
-    float time = 0.0f;            // when the vertices were made
-    bool fresh = false;           // they are, for `time` and the pictures
-    bool uploaded = false;        // ... and in `buffer`
+    float show = -1;
+    float time = 0.0f;     // when the vertices were made
+    bool fresh = false;    // they are, for `time` and the pictures
+    bool uploaded = false; // ... and in `buffer`
     void forget()
     {
         buffer = 0;
@@ -3258,6 +4904,267 @@ void OceanWorld::unload()
         m_lifeMesh->release();
     m_lifeMesh.reset();
     std::vector<Box>().swap(m_life); // give the memory back, not only the size
+}
+
+// Integrate travel time along the actual B-spline once. Speed relaxes over
+// distance so momentum carries out of dips even when seeking backwards.
+namespace
+{
+constexpr int paceHz = 60;
+constexpr int lastTick = static_cast<int>(TourShow::duration) * paceHz;
+std::vector<float> ridePace()
+{
+    using TourShow::Cue;
+    using TourShow::fade;
+    constexpr Cue cues[] = {{0, 22.7f},      {5, 24},     {12, 28},  {25, 37},    {32, 41.5f},
+                            {41, 48},        {48, 53},    {58, 61},  {61, 63.5f}, {64, 66.55f},
+                            {66.5f, 67.65f}, {73, 70.6f}, {80, 74},  {84, 75.4f}, {89, 78},
+                            {96, 80},        {102, 82},   {105, 83}, {112, 84},   {120, 84.7f}};
+
+    constexpr int count = static_cast<int>(sizeof(cues) / sizeof(cues[0]));
+    constexpr int resolution = 100;
+    std::vector<float> cost(85 * resolution + 1), arc(cost.size());
+    float prev[3];
+    ridePoint(0, 3, prev);
+    float speed = 1;
+    for (int j = 1; j <= 85 * resolution; ++j)
+    {
+        float p[3];
+        float u = static_cast<float>(j) / resolution;
+        ridePoint(u, 3, p);
+        float ds = std::hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+        float grade = (p[1] - prev[1]) / fmaxf(ds, 0.001f);
+        float drag = fade(u, 63.8f, 65.7f) * (1 - fade(u, 67.5f, 69.5f));
+        float target = expf(-1.15f * grade) * (1 - 0.32f * drag);
+        speed += (target - speed) * (1 - expf(-ds / 27));
+        cost[j] = cost[j - 1] + ds / speed;
+        arc[j] = arc[j - 1] + ds;
+        for (int axis = 0; axis < 3; ++axis)
+            prev[axis] = p[axis];
+    }
+
+    Cue keys[count];
+    for (int j = 0; j < count; ++j)
+        keys[j] = {cues[j].seconds, cost[static_cast<size_t>(lroundf(cues[j].u * resolution))]};
+    const auto slope = [&](int i) {
+        return (keys[i + 1].u - keys[i].u) / (keys[i + 1].seconds - keys[i].seconds);
+    };
+    // Harmonic mean tangents keep the climb, crest and braking monotone.
+    const auto tangent = [&](int i) {
+        if (i == 0 || i == count - 1)
+            return 0.0f;
+        return 2.0f / (1.0f / slope(i - 1) + 1.0f / slope(i));
+    };
+    // Filter physical distance, not the spline parameter: adjacent control
+    // points are very unevenly spaced. Interpolate the same table on seeks.
+    std::vector<float> distance(lastTick + 1);
+    int i = 0;
+    for (int frame = 0; frame <= lastTick; ++frame)
+    {
+        float t = static_cast<float>(frame) / paceHz;
+        while (i < count - 2 && keys[i + 1].seconds < t)
+            ++i;
+        float h = keys[i + 1].seconds - keys[i].seconds;
+        float x = (t - keys[i].seconds) / h;
+        float y = 1 - x;
+        float travel = keys[i].u + (keys[i + 1].u - keys[i].u) * x * x * (3 - 2 * x) +
+                       h * x * y * (y * tangent(i) - x * tangent(i + 1));
+        auto hi = std::lower_bound(cost.begin(), cost.end(), travel);
+        size_t j = static_cast<size_t>(hi - cost.begin());
+        float fraction = (travel - cost[j - 1]) / (cost[j] - cost[j - 1]);
+        distance[frame] = arc[j - 1] + fraction * (arc[j] - arc[j - 1]);
+    }
+
+    // Symmetric Hann window avoids delaying the impact and splash. Narrow
+    // it at both ends to preserve the stopped station and the full lap.
+    constexpr int radius = 192;
+    double weights[radius + 1];
+    for (int k = 0; k <= radius; ++k)
+        weights[k] = 1 + std::cos(3.141592653589793 * k / radius);
+    std::vector<float> result(lastTick + 1);
+    for (int frame = 0; frame <= lastTick; ++frame)
+    {
+        double sum = distance[frame] * weights[0], total = weights[0];
+        int width = (std::min)(radius, (std::min)(frame, lastTick - frame));
+        for (int k = 1; k <= width; ++k)
+        {
+            double w = weights[k * radius / width];
+            sum += w * (static_cast<double>(distance[frame - k]) + distance[frame + k]);
+            total += 2 * w;
+        }
+        double d = sum / total;
+        auto hi = std::lower_bound(arc.begin(), arc.end(), d);
+        size_t j = static_cast<size_t>(hi - arc.begin());
+        result[frame] = static_cast<float>(
+            (static_cast<double>(j - 1) + (d - arc[j - 1]) / (arc[j] - arc[j - 1])) / resolution);
+    }
+    // Find isolated sharp bends from horizontal chords on the paced route.
+    // Stretch time around each apex and recover it locally, without moving
+    // the apex itself or shifting any later show cues.
+    constexpr int step = paceHz / 5;
+    constexpr int span = 2 * paceHz;
+    std::vector<float> bend(lastTick + 1);
+    for (int f = step; f <= lastTick - step; ++f)
+    {
+        float a[3], b[3], c[3];
+        ridePoint(result[f - step], 3, a);
+        ridePoint(result[f], 3, b);
+        ridePoint(result[f + step], 3, c);
+        float x = b[0] - a[0], z = b[2] - a[2], dx = c[0] - b[0], dz = c[2] - b[2];
+        bend[f] = atan2f(fabsf(x * dz - z * dx), x * dx + z * dz);
+    }
+    const auto original = result;
+    for (int f = span; f <= lastTick - span; ++f)
+    {
+        const float brake = 0.21f * fade(bend[f], 0.22f, 0.49f);
+        if (brake <= 0 || bend[f] < bend[f - 1] || bend[f] <= bend[f + 1])
+            continue;
+        for (int k = 1 - span; k < span; ++k)
+        {
+            const float x = static_cast<float>(k) / span;
+            const float w = 1 - x * x;
+            const float index =
+                static_cast<float>(f + k) - brake * static_cast<float>(k) * w * w * w;
+            const int j = static_cast<int>(index);
+            result[f + k] =
+                original[j] + (index - static_cast<float>(j)) * (original[j + 1] - original[j]);
+        }
+        f += 2 * span - 1;
+    }
+    return result;
+}
+
+// Integrate kinetic energy over distance, independently of the cue spacing.
+// The return value maps authored scene ticks to real seconds for the whole lap.
+std::vector<double> railTime()
+{
+    using TourShow::fade;
+    std::vector<double> distance(lastTick + 1), speed(lastTick + 1), clock(lastTick + 1);
+    float prev[3];
+    TourShow::railPoint(0, prev);
+    // A gentler pull out of bends leaves time to look around between the drops.
+    constexpr double gravity = 15, relaxation = 110;
+    static constexpr double topSpeed = 48;
+    double energy = 0;
+    for (int i = 1; i <= lastTick; ++i)
+    {
+        const float cue = static_cast<float>(i) / paceHz;
+        float p[3];
+        TourShow::railPoint(cue, p);
+        const double ds = std::hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+        distance[i] = ds;
+        // On level track, drag and traction relax v^2 towards cruise.
+        const float water = fade(cue, 61, 65) - fade(cue, 98, 105);
+        const double cruise = 40 - 7 * water;
+        energy += (cruise * cruise - energy) * (1 - std::exp(-ds / relaxation)) -
+                  2 * gravity * (p[1] - prev[1]);
+        energy = std::clamp(energy, 20.0 * 20, topSpeed * topSpeed);
+        const auto zone = [cue](float start, float end, double cap) {
+            const float weight = fade(cue, start - 1.6f, start) - fade(cue, end, end + 1.6f);
+            return topSpeed - (topSpeed - cap) * weight;
+        };
+        // Anticipate wildlife and the dive. These are speed limits, not deadlines.
+        const double limit =
+            (std::min)({zone(4, 5, 29), zone(13.7f, 15.3f, 22), zone(31.6f, 32.5f, 25),
+                        zone(45.8f, 47, 28), zone(50.7f, 51.7f, 28), zone(57.3f, 58.1f, 28),
+                        zone(64.4f, 66.3f, 27), zone(78, 84, 24)});
+        energy = (std::min)(energy, limit * limit);
+        speed[i] = std::sqrt(energy);
+        std::copy_n(p, 3, prev);
+    }
+    // Lateral acceleration limit from a horizontal chord on either side.
+    constexpr int span = paceHz / 4;
+    for (int i = span; i <= lastTick - span; ++i)
+    {
+        float a[3], b[3], c[3];
+        TourShow::railPoint(static_cast<float>(i - span) / paceHz, a);
+        TourShow::railPoint(static_cast<float>(i) / paceHz, b);
+        TourShow::railPoint(static_cast<float>(i + span) / paceHz, c);
+        const double x = b[0] - a[0], z = b[2] - a[2], dx = c[0] - b[0], dz = c[2] - b[2];
+        const double angle = std::atan2(std::abs(x * dz - z * dx), x * dx + z * dz);
+        const double length = (std::hypot(x, z) + std::hypot(dx, dz)) / 2;
+        if (angle > 0.01)
+            speed[i] = (std::min)(speed[i], (std::max)(22.0, std::sqrt(23 * length / angle)));
+    }
+    // Bound braking before each cap and acceleration after it. Feeding the
+    // constrained speed forward prevents an immediate jump back to cruise.
+    for (int i = lastTick - 1; i > 0; --i)
+        speed[i] =
+            (std::min)(speed[i], std::sqrt(speed[i + 1] * speed[i + 1] + 2 * 7 * distance[i + 1]));
+    for (int i = 1; i <= lastTick; ++i)
+    {
+        speed[i] =
+            (std::min)(speed[i], std::sqrt(speed[i - 1] * speed[i - 1] + 2 * 7 * distance[i]));
+    }
+    // Round the transitions between braking, coasting and traction.
+    const auto raw = speed;
+    constexpr int radius = 3 * paceHz / 4;
+    for (int i = radius; i <= lastTick - radius; ++i)
+    {
+        double sum = 0;
+        for (int k = 1 - radius; k < radius; ++k)
+            sum += raw[i + k] * (radius - std::abs(k));
+        speed[i] = sum / (radius * radius);
+    }
+    for (int i = 1; i <= lastTick; ++i)
+    {
+        const float cue = static_cast<float>(i) / paceHz;
+        // Preserve the fireworks and the final coast to rest at the station.
+        const double coast = fade(cue, 100, 106);
+        const double dt = 2 * distance[i] / (std::max)(0.01, speed[i] + speed[i - 1]);
+        clock[i] = clock[i - 1] + coast / paceHz + (1 - coast) * (std::max)(dt, 0.0001);
+    }
+    return clock;
+}
+const std::vector<double> &timeline()
+{
+    static const auto times = railTime();
+    return times;
+}
+} // namespace
+
+double TourShow::elapsedAt(double cue)
+{
+    const auto &times = timeline();
+    if (!(cue > 0))
+        return 0;
+    if (cue >= duration)
+        return times.back();
+    const double index = cue * paceHz;
+    const auto i = static_cast<size_t>(index);
+    return times[i] + (times[i + 1] - times[i]) * (index - static_cast<double>(i));
+}
+
+double TourShow::advance(double cue, double seconds)
+{
+    const auto &times = timeline();
+    const double target = elapsedAt(cue) + seconds;
+    if (!(target > 0))
+        return 0;
+    if (target >= times.back())
+        return duration;
+    const auto i =
+        static_cast<size_t>(std::lower_bound(times.begin(), times.end(), target) - times.begin());
+    const double fraction = (target - times[i - 1]) / (times[i] - times[i - 1]);
+    return (static_cast<double>(i - 1) + fraction) / paceHz;
+}
+
+void TourShow::railPoint(float t, float xyz[3])
+{
+    ridePoint(position(t), 3, xyz);
+}
+
+float TourShow::position(float t)
+{
+    static const auto pace = ridePace();
+    if (!(t > 0 && t < duration))
+        return pace.front();
+    float index = t * paceHz;
+    int i = static_cast<int>(index);
+    if (i >= lastTick)
+        return pace.front();
+    float u = pace[i] + (index - static_cast<float>(i)) * (pace[i + 1] - pace[i]);
+    return u >= 62 ? u - 62 : u;
 }
 
 std::vector<float> OceanWorld::demoTrack()
@@ -3819,7 +5726,7 @@ float OceanWorld::progress() const
     return m_build ? static_cast<float>(m_build->permille.load()) / 1000.0f : 0.0f;
 }
 
-void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life)
+void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life, float show)
 {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
     while (!prepare())
@@ -3862,7 +5769,7 @@ void OceanWorld::draw(bool shadowPass, float time, float clipBelowY, bool life)
         glBindTexture(GL_TEXTURE_2D, 0);
         glDisable(GL_TEXTURE_2D);
         if (life)
-            drawSeaLife(time, clipBelowY);
+            drawSeaLife(time, clipBelowY, show);
     }
     glPopAttrib();
 }
@@ -3921,14 +5828,15 @@ float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVe
 // not at all in a pass that clips away everything below clipBelowY while
 // every box is under it (the mirrored picture, but for the seconds a
 // dolphin leaps clear of the water).
-void OceanWorld::drawSeaLife(float time, float clipBelowY)
+void OceanWorld::drawSeaLife(float time, float clipBelowY, float show)
 {
     if (m_lifeUploadStale || !m_lifeMesh)
         uploadLifePictures();
     LifeMesh &mesh = *m_lifeMesh;
-    if (!mesh.fresh || mesh.time != time)
+    if (!mesh.fresh || mesh.time != time || mesh.show != show)
     {
-        seaLife(time, m_life, &m_lifePictures);
+        mesh.show = show;
+        seaLife(time, m_life, &m_lifePictures, show);
         mesh.top = lifeVertices(m_life, mesh.vertices);
         mesh.runs.clear();
         for (size_t i = 0; i < m_life.size(); ++i)
@@ -4017,7 +5925,7 @@ void OceanWorld::drawSeaLife(float time, float clipBelowY)
 }
 
 void OceanWorld::seaLife(float time, std::vector<Box> &out,
-                         const std::vector<SeaCreatures::Picture> *pictures)
+                         const std::vector<SeaCreatures::Picture> *pictures, float show)
 {
     out.clear();
     Life life(out);
@@ -4098,6 +6006,31 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         for (int one = 0; one < pod.count; ++one)
             addDolphin(life, pod.lap, one, time, pictures);
 
+    if (show >= 0)
+    {
+        Life effects(out);
+        if (pictures && pictures->size() > static_cast<size_t>(kTourAtlas) &&
+            (*pictures)[kGlassPicture].width == 256 && (*pictures)[kGlassPicture].height == 128 &&
+            (*pictures)[kTourAtlas].width == tourWidth && (*pictures)[kTourAtlas].height == 128)
+        {
+            effects.atlas = kTourAtlas;
+            // Keep pack-provided fish skins and their UVs intact.
+            for (auto &box : out)
+                if (box.picture < 0 && box.glow == 0)
+                    mapSurface(box, kTourAtlas, Surface::Skin);
+        }
+        mineChase(effects, show, wears(pictures, kTntPicture) ? kTntPicture : -1,
+                  wears(pictures, kCartPicture) ? kCartPicture : -1);
+        tourArch(effects, show);
+        effects.surface = Surface::Skin;
+        tourWhale(effects, show);
+        effects.surface = Surface::Stone;
+        tourSparks(effects, show);
+        tourSpray(effects, show);
+        tourTunnel(effects, show);
+        tourHall(effects, show);
+        gallery(effects, show, pictures);
+    }
     // One run of boxes for each picture, plain ones first (OpenGL binds each
     // picture once, Vulkan draws each run with its own set); among the plain
     // ones the glow squid, which glow, last.
@@ -4155,6 +6088,11 @@ const std::vector<SeaCreatures::Picture> &OceanWorld::lifePictures()
     if (m_lifeStale)
     {
         m_lifePictures = lifePictures(m_pack.get());
+        m_lifePictures.push_back(tntPicture(m_pack.get()));
+        auto cart = TrainModel::cartPicture(m_pack.get());
+        m_lifePictures.push_back({cart.width, cart.height, std::move(cart.rgba)});
+        m_lifePictures.push_back(galleryGlass());
+        m_lifePictures.push_back(tourAtlas());
         m_lifeStale = false;
     }
     return m_lifePictures;

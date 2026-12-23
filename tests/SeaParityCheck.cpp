@@ -111,6 +111,10 @@ struct Shot
     float rain = 0.0f; // LightingFrame::rain and wetness (step 8e: the pond's shot, in the rain)
     bool water = true; // World > Water (step 9b: off in the ninth shot)
     bool pack = false; // the sea life in the made-up pack's pictures (the twelfth shot)
+    // the clock the shaders see (the scene's things stay at kSeconds): the
+    // night's shot at 630 s, while the aurora is out (skyAuroraActivity()
+    // has none for the first minutes)
+    float seconds = kSeconds;
 };
 const int kShots = 13;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
@@ -120,7 +124,7 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {11.0f, WaveModel::Gerstner, 1},
                                 {11.0f, WaveModel::Gerstner, 2},
                                 {15.0f, WaveModel::Gerstner, 3, 1.0f},
-                                {22.0f, WaveModel::Gerstner, 5},
+                                {22.0f, WaveModel::Gerstner, 5, 0.0f, true, false, 630.0f},
                                 {11.0f, WaveModel::Gerstner, 0, 0.0f, false},
                                 {9.0f, WaveModel::Blend, 0},
                                 {11.0f, WaveModel::Gerstner, 6},
@@ -131,7 +135,11 @@ const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // ADR 0032 phase 3b: shots drawn again at another Water Reflections level
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
-// and in the rain
+// and in the rain; phase 3d: at Render Scale 50% (the scene's pictures half
+// the window's size each way, stretched over it); phase 4: the pond in the
+// rain with World > Water off (so the sea's own reflections are out of it)
+// at Water Reflections High and Medium: the wet ground alone differs, traced
+// at High and mirroring the sky at Medium
 struct DetailShot
 {
     const char *name;
@@ -141,8 +149,10 @@ struct DetailShot
     int ssao = GraphicsSettings::LevelHigh;
     int particles = GraphicsSettings::ParticlesAll;
     int clouds = GraphicsSettings::CloudsFancy;
+    int renderScale = 100;
+    bool water = true; // World > Water, if the shot has it on
 };
-const int kDetails = 11;
+const int kDetails = 14;
 const DetailShot kDetailList[kDetails] = {
     {"Water Reflections Off", 0, GraphicsSettings::LevelOff, true},
     {"Water Reflections Low", 0, GraphicsSettings::LevelLow, true},
@@ -158,7 +168,20 @@ const DetailShot kDetailList[kDetails] = {
     {"Particles Minimal", 5, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
      GraphicsSettings::ParticlesMinimal},
     {"Particles Minimal (rain)", 6, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
-     GraphicsSettings::ParticlesMinimal}};
+     GraphicsSettings::ParticlesMinimal},
+    {"Render Scale 50%", 0, GraphicsSettings::LevelHigh, true, GraphicsSettings::LevelHigh,
+     GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy, 50},
+    {"Water off in the rain, High", 6, GraphicsSettings::LevelHigh, true,
+     GraphicsSettings::LevelHigh, GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy,
+     100, false},
+    {"Water off in the rain, Medium", 6, GraphicsSettings::LevelMedium, true,
+     GraphicsSettings::LevelHigh, GraphicsSettings::ParticlesAll, GraphicsSettings::CloudsFancy,
+     100, false}};
+const int kWetHighDetail = 12, kWetMediumDetail = 13;
+bool detailWater(const DetailShot &detail)
+{
+    return kShotList[detail.shot].water && detail.water;
+}
 const int kRunFrames = 16; // kSeconds - 1 .. kSeconds: 4 steps of 1/60 s each after the first
 float runTime(int frame)
 {
@@ -423,6 +446,17 @@ std::string readFile(const std::string &path)
     return s;
 }
 
+// The bottom third of a picture's rows (the pond shot's wet grass in
+// front of the pond, phase 4)
+std::vector<unsigned char> bottomThird(const std::vector<unsigned char> &picture)
+{
+    const size_t from = static_cast<size_t>(kWidth) * 4 * (kHeight * 2 / 3);
+    if (picture.size() <= from)
+        return {};
+    return std::vector<unsigned char>(picture.begin() + static_cast<std::ptrdiff_t>(from),
+                                      picture.end());
+}
+
 std::vector<unsigned char> readBack()
 {
     glFinish();
@@ -524,6 +558,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
     glfwWindowHint(GLFW_STENCIL_BITS, 8);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "SeaParityCheck OpenGL", nullptr, nullptr);
     if (!window)
@@ -623,7 +658,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glLoadMatrixf(cam.view);
                 glEnable(GL_DEPTH_TEST);
                 LightingFrame frame =
-                    lightingFrame(track, s.hour, run ? runTime(f) : kSeconds, s.rain, s.water);
+                    lightingFrame(track, s.hour, run ? runTime(f) : s.seconds, s.rain, s.water);
                 frame.orthographic = cam.orthographic; // (TrainView: the Top camera)
                 renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
             }
@@ -663,9 +698,10 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         for (int d = 0; d < kDetails && ok; ++d)
         {
             const Shot &s = kShotList[kDetailList[d].shot];
+            const bool water = detailWater(kDetailList[d]);
             const Camera cam = camera(s.camera);
             effects.surface().setModel(s.waves);
-            toggles.water = s.water;
+            toggles.water = water;
             toggles.reflections = RenderPlan::waterReflections(kDetailList[d].reflections);
             toggles.underwater = RenderPlan::underwater(kDetailList[d].fancy);
             toggles.ssaoPlan = RenderPlan::ssao(kDetailList[d].ssao);
@@ -681,9 +717,13 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 glMatrixMode(GL_MODELVIEW);
                 glLoadMatrixf(cam.view);
                 glEnable(GL_DEPTH_TEST);
-                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, water);
                 frame.orthographic = cam.orthographic;
-                renderAdvancedFrame(lighting, effects, frame, toggles, kWidth, kHeight, scene);
+                // (Render Scale: TrainView::drawAdvanced's sizes)
+                const int scale = kDetailList[d].renderScale;
+                renderAdvancedFrame(lighting, effects, frame, toggles,
+                                    RenderPlan::renderSize(kWidth, scale),
+                                    RenderPlan::renderSize(kHeight, scale), scene);
             }
             details[d] = readBack();
         }
@@ -771,6 +811,7 @@ struct VulkanRun
     int detailRain[kDetails] = {};
     int detailAoPasses[kDetails] = {};
     int detailCloudMaps[kDetails] = {};
+    int detailSceneSize[kDetails][2] = {}; // (phase 3d: the scene's picture)
 };
 
 // One frame drawn and read back (a few tries: frames in flight).
@@ -811,6 +852,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "SeaParityCheck Vulkan", nullptr, nullptr);
     if (!window)
@@ -898,7 +940,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                     // as renderAdvancedFrame() fills the frame (the water's
                     // height only with Water on)
                     LightingFrame frame = lightingFrame(
-                        track, s.hour, equation ? runTime(f) : kSeconds, s.rain, s.water);
+                        track, s.hour, equation ? runTime(f) : s.seconds, s.rain, s.water);
                     frame.orthographic = cam.orthographic;
                     if (s.water)
                     {
@@ -1008,10 +1050,12 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             auto drawDetail = [&](int d) {
                 bool drew = true;
                 const Shot &s = kShotList[kDetailList[d].shot];
+                const bool water = detailWater(kDetailList[d]);
                 const Camera cam = camera(s.camera);
-                sea.setOn(s.water);
-                sun.setCasters({&terrain, &ride, &seaFloor});
-                sea.setDrawers({&terrain, &seaFloor, &life, &ride}, 3);
+                sea.setOn(water);
+                sun.setCasters({&terrain, &ride, water ? &seaFloor : nullptr});
+                sea.setDrawers(
+                    {&terrain, water ? &seaFloor : nullptr, water ? &life : nullptr, &ride}, 3);
                 sea.setWaves(s.waves);
                 sea.setWaterDetail(RenderPlan::waterReflections(kDetailList[d].reflections),
                                    RenderPlan::underwater(kDetailList[d].fancy));
@@ -1019,16 +1063,20 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 sea.setEffectDetail(RenderPlan::ssao(kDetailList[d].ssao),
                                     RenderPlan::particles(kDetailList[d].particles), clouds);
                 sun.setCloudShadows(clouds.drawn);
+                sea.setRenderScale(kDetailList[d].renderScale);
                 terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
                 seaFloor.set(cam.viewProjection, BlockMesh::basicLights(false));
                 ride.set(cam.viewProjection, BlockMesh::basicLights(false));
                 const int cloudMaps = sun.cloudMapsDrawn();
                 for (int f = 0; f < 2 && drew; ++f)
                 {
-                    LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, s.water);
+                    LightingFrame frame = lightingFrame(track, s.hour, kSeconds, s.rain, water);
                     frame.orthographic = cam.orthographic;
-                    frame.waterLevel = level;
-                    frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
+                    if (water) // (the water's height only with Water on, as above)
+                    {
+                        frame.waterLevel = level;
+                        frame.cameraUnderwater = !cam.orthographic && cam.eye[1] < level;
+                    }
                     frame.hdr = true;
                     float invView[16];
                     invert(cam.view, invView);
@@ -1050,6 +1098,8 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 run.detailRain[d] = sea.rainStreaksDrawn();
                 run.detailAoPasses[d] = sea.aoPasses();
                 run.detailCloudMaps[d] = sun.cloudMapsDrawn() - cloudMaps;
+                run.detailSceneSize[d][0] = static_cast<int>(sea.sceneExtent().width);
+                run.detailSceneSize[d][1] = static_cast<int>(sea.sceneExtent().height);
                 return drew;
             };
             for (int d = 0; d < kDetails && ok; ++d)
@@ -1057,6 +1107,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
             sea.setWaterDetail(RenderPlan::WaterReflections(), RenderPlan::Underwater());
             sea.setEffectDetail(RenderPlan::Ssao(), RenderPlan::Particles(), RenderPlan::Clouds());
             sun.setCloudShadows(true);
+            sea.setRenderScale(100);
             // Bloom off (step 9a): one more frame of the 17:00 shot, no
             // bloom passes but the god rays, which have their own switch;
             // then God Rays off as well (the validation layer watches it)
@@ -1727,6 +1778,37 @@ void checkSeaData()
                std::fabs(SeaPlan::pointScale(projection, 480) - projection[5] * 240.0f) < 1e-4f,
            "SeaPlan::particleColours() brighter by day, the bubbles than the specks; "
            "pointScale()");
+    // round sunset the picture darker and its colours deeper than at noon;
+    // under the water as before; not darker once the sun's square is down
+    // (the twilight) or under rain clouds, nor deeper in the rain; darker
+    // still looking into the low sun than away from it
+    SkyState noon, sunset, twilight, night, rain, lowSun;
+    noon.day = sunset.day = rain.day = lowSun.day = 1.0f;
+    sunset.dusk = twilight.dusk = rain.dusk = lowSun.dusk = 1.0f;
+    twilight.sunDir[1] = night.sunDir[1] = -0.05f;
+    rain.overcast = 1.0f;
+    lowSun.sunDir[0] = 0.0f;
+    lowSun.sunDir[1] = 0.05f;
+    lowSun.sunDir[2] = -0.9987f;
+    // the identity view looks along -z, at the low sun; the other turned
+    // half round, away from it
+    const float into[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const float away[16] = {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1};
+    const auto ex = [&](const SkyState &sky, bool under) {
+        return SeaPlan::exposure(sky, under, into);
+    };
+    expect(ex(sunset, false) < ex(noon, false) &&
+               SeaPlan::vibrance(sunset, false) > SeaPlan::vibrance(noon, false) &&
+               SeaPlan::vibrance(noon, false) == 1.0f && ex(sunset, true) == ex(noon, true) &&
+               SeaPlan::vibrance(sunset, true) == SeaPlan::vibrance(noon, true) &&
+               ex(twilight, false) == ex(night, false) && ex(rain, false) == ex(noon, false) &&
+               SeaPlan::vibrance(rain, false) == 1.0f &&
+               ex(lowSun, false) < 0.8f * SeaPlan::exposure(lowSun, false, away) &&
+               SeaPlan::exposure(lowSun, false, away) < ex(noon, false) &&
+               ex(lowSun, true) == SeaPlan::exposure(lowSun, true, away),
+           "SeaPlan::exposure() and vibrance(): darker and deeper round sunset, the same "
+           "under the water, after the sun is down and in the rain; darker looking into "
+           "the low sun");
 }
 
 // A made-up texture pack for the sea life, in a folder of its own under the
@@ -2083,14 +2165,26 @@ int main(int argc, char **argv)
             const RenderPlan::WaterReflections plan =
                 RenderPlan::waterReflections(detail.reflections);
             const bool under = kShotList[detail.shot].camera == 2;
-            const int wanted = SeaPlan::reflectionSize(kWidth, plan.divisor);
+            const int wanted = SeaPlan::reflectionSize(
+                RenderPlan::renderSize(kWidth, detail.renderScale), plan.divisor);
             std::printf("%s: the mirrored picture %d wide, %s; %d passes under the water\n",
                         detail.name, run.detailMirrorWidth[d],
                         run.detailMirrorDrawn[d] ? "drawn" : "not drawn",
                         run.detailUnderwaterPasses[d]);
             expect(run.detailMirrorWidth[d] == wanted &&
-                       run.detailMirrorDrawn[d] == (plan.mirror && !under),
+                       run.detailMirrorDrawn[d] == (plan.mirror && !under && detailWater(detail)),
                    (std::string(detail.name) + ": the mirrored picture as its level says").c_str());
+            if (detail.renderScale != 100)
+            {
+                const int sceneWanted[2] = {RenderPlan::renderSize(kWidth, detail.renderScale),
+                                            RenderPlan::renderSize(kHeight, detail.renderScale)};
+                std::printf("%s: the scene's picture %d x %d (%d x %d wanted)\n", detail.name,
+                            run.detailSceneSize[d][0], run.detailSceneSize[d][1], sceneWanted[0],
+                            sceneWanted[1]);
+                expect(run.detailSceneSize[d][0] == sceneWanted[0] &&
+                           run.detailSceneSize[d][1] == sceneWanted[1],
+                       (std::string(detail.name) + ": the scene drawn at its share").c_str());
+            }
             if (detail.ssao != GraphicsSettings::LevelHigh)
             {
                 std::printf("%s: %d SSAO passes\n", detail.name, run.detailAoPasses[d]);
@@ -2159,6 +2253,25 @@ int main(int argc, char **argv)
             expect(fast > fancy * 0.85 && fast < fancy * 1.15,
                    (std::string(detail.name) + ": about as bright as Fancy").c_str());
         }
+    }
+    // phase 4: with Water off, the bottom third of the pond's shot is wet
+    // grass in front of the pond: between High and Medium only the wet
+    // ground's trace changes it (the pond's own reflections, traced at High
+    // too, are above it), in both renderers
+    if (glDrew && vkDrew && !glDetails[kWetHighDetail].empty() &&
+        !glDetails[kWetMediumDetail].empty() && !vkDetails[kWetHighDetail].empty() &&
+        !vkDetails[kWetMediumDetail].empty())
+    {
+        int most = 0;
+        const int glWet = differing(bottomThird(glDetails[kWetHighDetail]),
+                                    bottomThird(glDetails[kWetMediumDetail]), 2, most);
+        const int vkWet = differing(bottomThird(vkDetails[kWetHighDetail]),
+                                    bottomThird(vkDetails[kWetMediumDetail]), 2, most);
+        std::printf("the wet grass in front of the pond, Water off, High vs Medium: %d pixels "
+                    "differ in OpenGL, %d in Vulkan\n",
+                    glWet, vkWet);
+        expect(glWet > 100 && vkWet > 100,
+               "the wet ground traces the screen at Water Reflections High only, in both");
     }
     for (int shot = 0; shot < kShots; ++shot)
     {

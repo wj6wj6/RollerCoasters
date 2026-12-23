@@ -24,8 +24,7 @@
 
 *************************************************************************/
 
-#include <windows.h>
-#include <GL/GL.h>
+#include "Utilities/SystemGL.h"
 #include <math.h>
 
 #include "ControlPoint.H"

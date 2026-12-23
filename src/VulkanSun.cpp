@@ -303,7 +303,8 @@ void VulkanSun::writeMapSets()
 // the card is done with every frame that reads the old ones.
 bool VulkanSun::setShadowSizes(int fineSize, int farSize)
 {
-    // Shadows Off draws no passes (the frame's shadows): the maps stay
+    // no size: the maps stay (Shadows Off asks for Low's small ones,
+    // RenderPlan::shadows, and draws no passes: the frame's shadows)
     if (fineSize <= 0)
         return false;
     farSize = farSize > 0 ? farSize : 0;

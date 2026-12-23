@@ -29,6 +29,7 @@ class CTrack;
 #include "Utilities/ArcBallCam.H"
 #include "AdvancedLighting.h"
 #include "AppControl.h"
+#include "BlockMesh.h"
 #include "ChaseRig.h"
 #include "PostEffects.h"
 #include <memory>
@@ -45,7 +46,9 @@ class CTrack;
 #include "Ui/GuiGl.h"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
+#ifdef _WIN32
 #include "TouchpadGestures.H"
+#endif
 #include "PerfGpu.h"
 #include "PerfStats.h"
 
@@ -98,9 +101,11 @@ class TrainView final : public Viewport
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
     int handleInput(const InputEvent &e);
+#ifdef _WIN32
     // A WM_MOUSEWHEEL or WM_MOUSEHWHEEL, read before GLFW rounds it, so
     // touchpad scrolling and pinching are smooth (TrainView.cpp). True when used.
     bool systemWheel(unsigned message, unsigned long long wParam, long long lParam);
+#endif
 
     // Viewport, for the cameras
     int viewWidth() const override
@@ -300,6 +305,14 @@ class TrainView final : public Viewport
     // sea floor in the fixed lights, and later the sea's plane over it
     void drawClassicSeaFloor();
     void drawClassicSea();
+    // Phase 3e of the Video Settings (ClassicFrame.h), for OpenGL and
+    // Vulkan alike: with Lighting: Classic (`shaderPath` false) and
+    // Headlight on, the lamp on the train (else off); the rain's streaks
+    // round `eye` this frame (the weather eased as the sun's frame eases
+    // it: call once a frame), and OpenGL drawing them.
+    BlockMesh::Spot classicHeadlight(bool shaderPath) const;
+    void classicRain(bool shaderPath, const float eye[3], std::vector<float> &lines);
+    void drawClassicRain(const std::vector<float> &lines);
 
     // While the island and the sea floor are built (at start, and when
     // Scenery is switched): false, after drawing a loading screen with how
@@ -326,7 +339,7 @@ class TrainView final : public Viewport
     std::string m_statusText;
 
     GLFWwindow *m_window = nullptr;
-    void *m_hwnd = nullptr; // the window's HWND (touchpad, cursor)
+    void *m_hwnd = nullptr; // the window's HWND (touchpad, cursor); null on Linux
     int m_width = 1, m_height = 1;
     bool m_needsDraw = true;
     bool m_contextValid = false; // the textures and shaders exist in this context
@@ -366,7 +379,9 @@ class TrainView final : public Viewport
     // F3's and --benchmark's "Rails:" line, from the renderer that built
     // the rails (with Vulkan its world's TrackMesh, not m_trackRenderer)
     std::string trackSamplesLine() const;
-    TouchpadGestures touchpad; // Orbit and pinch zoom in one gesture
+#ifdef _WIN32
+    TouchpadGestures touchpad; // Orbit and pinch zoom in one gesture (Windows only)
+#endif
 
     AdvancedLighting lighting; // shadow maps, per-pixel light, headlight
     PostEffects effects;       // sky, water, SSAO, bloom, god rays
@@ -407,6 +422,7 @@ class TrainView final : public Viewport
 
     // Weather, eased towards the Rain button (TrainViewEffects.cpp).
     SunLight::Weather m_weather;
+    std::vector<float> m_rainSeeds, m_rainLines; // classicRain()'s: SeaPlan::rainSeeds(), the lines
     // How much of the sky each car of the train sees (0..1, -1 not yet
     // known), eased as it goes into and out of tunnels (fillLightingFrame())
     float m_trainSky[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};

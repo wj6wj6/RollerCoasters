@@ -124,6 +124,21 @@ int main()
     check(parses({"--track", "t.txt"}, options, error) && options.adaptive == Switch::Keep &&
               options.samples == Switch::Keep,
           "the track's subdivision is left alone unless told");
+    check(parses({"--screenshot", "a.png", "--fly", "-120,450.5,80,270,-40"}, options, error) &&
+              options.flyPose && options.camera == Camera::Fly && options.fly[0] == -120.0f &&
+              options.fly[1] == 450.5f && options.fly[2] == 80.0f && options.fly[3] == 270.0f &&
+              options.fly[4] == -40.0f,
+          "--fly places the Fly camera and picks it");
+    check(parses({"--camera", "fly", "--fly", "0,100,0,0,0"}, options, error) && options.flyPose,
+          "--fly goes with --camera fly");
+    check(parses({"--track", "t.txt"}, options, error) && !options.flyPose,
+          "the Fly camera is left where it is unless told");
+    check(refused({"--camera", "world", "--fly", "0,100,0,0,0"}), "--fly with another camera");
+    check(refused({"--fly", "0,100,0,0"}), "--fly needs five numbers");
+    check(refused({"--fly", "0,100,0,0,0,1"}), "... no more");
+    check(refused({"--fly", "0,100,0,0,95"}), "... and a pitch within 89 degrees");
+    check(refused({"--fly", "0,100,0,400,0"}), "... and a yaw within a turn either way");
+    check(refused({"--fly", "0,,0,0,0"}), "... each one a number");
     check(parses({"--screenshot", "a.png", "--menu", "track"}, options, error) &&
               options.menu == AppControl::Menu::Track,
           "--menu opens a game menu screen for the screenshot");
@@ -131,6 +146,10 @@ int main()
     check(parses({"--screenshot", "a.png", "--menu", "materials"}, options, error) &&
               options.menu == AppControl::Menu::Materials,
           "--menu materials opens Lighting > Materials");
+    check(parses({"--screenshot", "a.png", "--headlight", "off"}, options, error) &&
+              options.headlight == Switch::Off,
+          "--headlight off: Video Settings > Headlight");
+    check(refused({"--headlight", "bright"}), "... on or off only");
     check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
               options.materials == 1,
           "--materials sky: reflections of the sky only");
@@ -180,6 +199,28 @@ int main()
     check(refused({"--frobnicate"}), "an unknown option is refused");
     check(refused({"stray"}), "a stray argument is refused");
     check(refused({"--screenshot"}), "an option without its value is refused");
+    check(parses({"--tour-at", "84.5"}, options, error) && options.tourAt == 84.5f,
+          "cinematic preview");
+    check(parses({"--tour-elapsed", "133", "--director"}, options, error) && options.tourElapsed &&
+              options.tourAt == 133 && options.director && refused({"--tour-elapsed", "-1"}) &&
+              refused({"--tour-at", "5", "--tour-elapsed", "10"}) &&
+              refused({"--tour-elapsed", "1", "--tour-at", "0"}),
+          "elapsed ride time and cue are exclusive");
+    check(parses({"--director", "--tour-at", "0"}, options, error) && options.director,
+          "auto camera");
+    check(refused({"--director"}) &&
+              refused({"--director", "--tour-at", "0", "--camera", "train"}) &&
+              refused({"--director", "--tour-at", "0", "--camera", "chase"}),
+          "reject conflicting director options");
+    check(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
+              options.camera == Camera::Chase && options.tourAt == 81.8f,
+          "cinematic chase preview");
+    check(refused({"--tour-at", "0", "--camera", "world"}) &&
+              refused({"--camera", "fly", "--tour-at", "0"}) &&
+              refused({"--tour-at", "0", "--camera", "top"}),
+          "cinematic mode rejects non-ride cameras");
+    check(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
+          "reject unknown or conflicting tour positions");
     check(refused({"--camera", "side"}), "an unknown camera is refused");
     check(refused({"--scenery", "yes"}), "a switch takes on or off");
     check(refused({"--time", "25"}) && refused({"--time", "noon"}), "the hour is 0 to 24");

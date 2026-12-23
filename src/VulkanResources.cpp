@@ -26,6 +26,17 @@ FrameData frameData(const float glViewProjection[16], const BlockMesh::Lights &l
         }
     }
     data.ambient[3] = lights.on ? 1.0f : 0.0f;
+    const BlockMesh::Spot &spot = lights.spot;
+    for (int k = 0; k < 3; ++k)
+    {
+        data.spotPosition[k] = spot.position[k];
+        data.spotDirection[k] = spot.direction[k];
+        data.spotDiffuse[k] = spot.diffuse[k];
+        data.spotAttenuation[k] = spot.attenuation[k];
+    }
+    data.spotPosition[3] = spot.on ? 1.0f : 0.0f;
+    data.spotDirection[3] = BlockMesh::cosCutoff(spot);
+    data.spotDiffuse[3] = spot.exponent;
     return data;
 }
 

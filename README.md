@@ -1,6 +1,6 @@
 # RollerCoasters
 
-電腦圖學課程的 Windows 桌面過山車編輯器，使用 C++、GLFW 3.4 與 OpenGL；介面是自己畫的方塊遊戲風選單與快捷欄；軌道的載入儲存、提示與確認都在遊戲內的畫面裡，不跳出系統視窗。
+電腦圖學課程的桌面過山車編輯器，支援 Windows 與 Linux，使用 C++、GLFW 3.4、OpenGL 與 Vulkan；介面是自己畫的方塊遊戲風選單與快捷欄；軌道的載入儲存、提示與確認都在遊戲內的畫面裡，不跳出系統視窗。
 
 ## 建置與啟動
 
@@ -20,8 +20,34 @@ pwsh -File scripts/check.ps1 -Stage build -Config Debug
 ./out/build/windows/Debug/RollerCoasters.exe
 ```
 
-目前支援 Windows x64 的 MSVC 與 clang-cl。隨附的 `.lib` 不支援直接切換 Linux、MinGW 或 ARM。
+Windows 支援 x64 的 MSVC 與 clang-cl（隨附的 `.lib` 不支援 MinGW 或 ARM）；Linux 見下方「在 Linux 上建置」。
 工具版本與官方下載的 SHA256 固定於 `tools.json`；檢查腳本使用原生 CMake／clang-format。
+
+### 在 Linux 上建置
+
+支援 X11 桌面；Wayland 桌面（GNOME、KDE Plasma 等）經 XWayland 執行。需要 CMake 3.25 以上、Ninja、clang、OpenGL／GLU 與 X11 的開發標頭；Vulkan 不是必要的（沒有 Vulkan loader 時 Renderer 自動改回 OpenGL），要用 Vulkan 就裝 loader 與顯示卡的 Vulkan 驅動。
+
+```sh
+# Ubuntu / Debian
+sudo apt install cmake ninja-build clang libglu1-mesa-dev libx11-dev libxrandr-dev \
+    libxinerama-dev libxcursor-dev libxi-dev libvulkan1 mesa-vulkan-drivers xdg-utils
+# Arch
+sudo pacman -S cmake ninja clang glu libx11 libxrandr libxinerama libxcursor libxi \
+    vulkan-icd-loader xdg-utils   # 再加顯示卡的 Vulkan 驅動：nvidia-utils、vulkan-radeon 或 vulkan-intel
+
+cmake --preset linux
+cmake --build --preset linux-release
+./out/build/linux-app/Release/RollerCoasters
+```
+
+和 Windows 一樣，`TrackFiles/`、`data/`（設定與世界存檔）、`assets/` 都在程式旁邊；`cmake --install out/build/linux-app --config Release --prefix ~/RollerCoasters` 可裝成一個可攜資料夾（要裝在自己可寫的地方）。
+`Debug` 改用 `--preset linux-debug`，輸出在 `out/build/linux-app/Debug/`。用 GCC 建置也可以（`CC=gcc CXX=g++ cmake -S . -B out/build/gcc -G Ninja`）；別的編譯器版本若多出新的警告，加 `-DROLLERCOASTERS_WARNINGS_AS_ERRORS=OFF`。
+
+發行版的 Vulkan validation layer 套件（`vulkan-validation-layers`）裝著也沒關係：遊玩與 `--benchmark` 時不開，只有 `--doctor`、`--screenshot` 與檢查程式會用；想在遊玩時開，設 `ROLLERCOASTERS_VULKAN_VALIDATION=1`。
+
+筆電有兩張顯示卡時，Vulkan 會自己選獨立顯卡；OpenGL 要用 NVIDIA 獨顯時以 PRIME 啟動：`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./RollerCoasters`（AMD 是 `DRI_PRIME=1`）。
+
+和 Windows 版的差別：觸控板捲動以整格滾輪送進來，沒有 Windows 上同時旋轉加縮放的雙指手勢（拖曳旋轉與鍵盤照常）；`Controls` 沒有 `Lock Windows Key`（Linux 桌面在任何視窗之前就拿走 Super 鍵）；F11 全螢幕是視窗管理器的全螢幕視窗，不換解析度，切走時不縮小；遊戲啟動時會關掉這個程式的輸入法（等同 Windows 關 IME，注音不會攔 W A S D）。
 
 ### 使用 Clang
 
@@ -35,6 +61,13 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 ```
 
 只編譯可將 `-Stage all` 改為 `-Stage build`。MSVC 與 Clang 使用獨立的建置目錄。
+
+## Grand Tour 展示
+
+現場展示建議在標題畫面選黃色的 **Auto Ride**，一圈內自動切換車頭與追車視角。展示列只保留 Auto Ride，這條路線一圈約 3 分 11 秒。自動模式在礦山出口後抬升到車尾，雙足黑龍撞開石拱、拍翼平飛掠過車頂後回到車頭，保留海底視野，離開海上石門後再拉遠看煙火。在原版 Grand Tour 的 Esc 選單按 **Cinematic** 時，一律從車頭開始自動運鏡。演出中按 **F5** 接手並立即切換車頭與追車，按 **F6** 恢復當下的自動取景。暫停時也能切換。等世界載入完成後自動出發。山頂收速再俯衝，越過火山。轉過海灣時，黑龍從右側樹林飛出，撞開石拱後快速斜穿軌道，往左側海面飛去。轉彎時兩翼錯開，頭部與上顎平直相連，翼膜後緣伸出三根翼指，三趾後足向腹下收攏。深灰雙角下方是斜金眼，張嘴時能看到上下兩排牙齒，齒列間能看見背景。列車潛入海底、跟巨鯨擦身而過，穿過藍紫晶簇、衝破礦牆後，在海灣看火箭升空，綻放成球形和五角星煙火。展示依軌道坡度與距離調速，上坡減速、下坡加速、平地逐漸回穩。入水後放慢欣賞魚群。
+
+- 預設 P 暫停或繼續演出，終點停在暮色海灣，再按 P 重播。Esc 結束，回到起點並恢復原來的相機與畫質設定，列車停車。水和一般生物仍會動。
+- 只在原版 Grand Tour 開放，避免覆寫自己的軌道。一般 Play 和 Grand Tour 操作照舊。可用 `--tour-at 0 --director` 直接進入自動運鏡，或用 `--tour-elapsed 135.5 --director` 從實際播放約 135.5 秒的珊瑚礁開始。`--tour-at` 仍使用 0–120 的演出位置，方便重現舊截圖。
 
 ## 操作
 
@@ -54,7 +87,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 | `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation` → `Blend`（同 `World` 的 `Waves`，任何相機都可以按） |
 | `B` | 丟一顆石頭到滑鼠指到的海面（Fly 鎖定滑鼠時是準心）；波浪不是 `Wave Equation` 或 `Blend` 時會切到 `Wave Equation`。Fly 關閉 `Edit` 時按右鍵也一樣，像方塊遊戲右鍵使用手上的東西 |
 | F11 | 全螢幕開關（任何畫面都可以按，包括標題與選單）；再按一次回到原本的視窗位置與大小。全螢幕時 Alt+Tab 或點另一個螢幕，遊戲留在原處不會縮到工作列 |
-| Windows 鍵 | `Controls` 的 `Lock Windows Key` 開著時（預設），遊戲中（視窗在前面、沒有開選單）沒有作用，不會跳出開始功能表把遊戲換到後面；按 Esc 打開選單後照常可用，Alt+Tab 隨時可用 |
+| Windows 鍵 | （僅 Windows）`Controls` 的 `Lock Windows Key` 開著時（預設），遊戲中（視窗在前面、沒有開選單）沒有作用，不會跳出開始功能表把遊戲換到後面；按 Esc 打開選單後照常可用，Alt+Tab 隨時可用 |
 
 上表與下面各相機、編輯的按鍵都是預設值，可以在 Esc →`Controls...`（或標題的 `Options...`→`Controls...`）改，照方塊遊戲的 `Controls`→`Key Binds`：每個指令一列，有主要按鍵與第二個按鍵；點按鍵後按新的鍵（可以加 Ctrl／Shift／Alt，例如 `Ctrl+Z`；只按 Ctrl 等修飾鍵再放開就是那個鍵本身），按 Esc 清成 `None`，點別處取消。同一個相機下兩個指令用到同一個鍵時顯示成紅字（例如 Train 相機的 `Look Ahead Again` 和編輯的 `Tilt Point` 都是 R，但不會同時能用，所以不算衝突）。每列的 `Reset` 回到預設，`Reset All` 全部回到預設。設定存在 exe 旁的 `data/keybinds.txt`，下次開啟沿用；左上角提示、快捷欄格子角落與 `Camera` 畫面的說明會顯示改過的鍵。Esc 本身不能改。Fly 相機的移動鍵按住時不管修飾鍵（按 Ctrl 加速時 W 照樣前進）；Fly 上升／下降原本還有 Page Up／Page Down，現在每個指令最多兩個鍵，預設保留 Space／E 與 Shift／Q。
 
@@ -113,26 +146,26 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 - 畫質（`Video Settings`，照方塊遊戲的 Video Settings）：最上面 `Graphics` 選預設檔，一次設好下面全部細項，之後改任何細項就顯示 `Custom`。預設檔決定畫得多精細，不決定世界裡有什麼（海、雨、景物在 `World`）。
   滑鼠移到按鈕上時下方說明它做什麼，`Classic` 用不到的項目變灰。全部存在 `data/options.txt`，下次開啟沿用；第一次開啟是 `High`，只有內顯時是 `Medium`。
 
-  | 細項 | Classic | Low | Medium | High（預設） |
-  | --- | --- | --- | --- | --- |
-  | Lighting | Classic（課程原本的固定管線） | Shader | Shader | Shader |
-  | Shadows | 平坦島的平面陰影 | Off | Medium | High |
-  | Water Reflections（水面倒影） | － | Low | Medium | High |
-  | Underwater（水下光柱） | － | Fast | Fancy | Fancy |
-  | Bloom（泛光） | － | Off | On | On |
-  | God Rays（太陽光束） | － | Off | Off | On |
-  | SSAO | － | Off | Off | High |
-  | Particles（雨絲、水下微粒與氣泡） | － | Decreased | All | All |
-  | Clouds（雲與雲影） | － | Fast | Fancy | Fancy |
-  | Block Reflections | － | Off | Sky | Screen |
+  | 細項 | Classic | Low | Medium | High（預設） | Ultra |
+  | --- | --- | --- | --- | --- | --- |
+  | Lighting | Classic（課程原本的固定管線） | Shader | Shader | Shader | Shader |
+  | Shadows | 平坦島的平面陰影 | Off | Medium | High | Ultra |
+  | Water Reflections（水面倒影） | － | Off | Medium | High | Ultra |
+  | Underwater（水下光柱） | － | Fast | Fancy | Fancy | Fancy |
+  | Bloom（泛光） | － | Off | On | On | On |
+  | God Rays（太陽光束） | － | Off | Off | On | On |
+  | SSAO | － | Off | Off | High | Ultra |
+  | Particles（雨絲、水下微粒與氣泡） | All（雨絲） | Decreased | All | All | All |
+  | Clouds（雲與雲影） | － | Fast | Fancy | Fancy | Fancy |
+  | Block Reflections | － | Off | Sky | Screen | Screen |
 
-  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）。`Shader` 不管後製開哪些都有天空。`Max FPS`、`Headlight`（列車頭燈）與 `Materials` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 2048 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。
-  `SSAO` 也有 `Off`…`Ultra` 五級（每個像素探 8、12、16、24 個點，越高角落的陰影越平滑）；`Particles` 的 `Decreased` 畫一半的雨絲與水下微粒、氣泡，`Minimal` 四分之一；`Clouds` 的 `Fast` 雲層較平、細節較少，`Off` 不畫雲也沒有雲影。命令列 `--graphics classic|low|medium|high` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--materials` 再改細項。
+  `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）；也會下雨（一像素寬的半透明雨絲，數量看 `Particles`），`Headlight` 開著時列車頭燈在前方地面與方塊照出一圈暖光。`Shader` 不管後製開哪些都有天空。`Headlight`（列車頭燈）、`Materials` 與 `Render Scale` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 1024 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096（`Off` 不畫陰影，只留 Low 那張小圖）；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR；下雨時地上的水窪與濕牆也照這一項，`High` 以下只反射天空。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。
+  `SSAO` 也有 `Off`…`Ultra` 五級（每個像素探 8、12、16、24 個點，越高角落的陰影越平滑）；`Particles` 的 `Decreased` 畫一半的雨絲與水下微粒、氣泡，`Minimal` 四分之一；`Clouds` 的 `Fast` 雲層較平、細節較少，`Off` 不畫雲也沒有雲影。`Render Scale`（50%–100%）把 3D 畫面畫小一點再拉滿視窗，較快但較糊，介面文字仍然清楚。命令列 `--graphics classic|low|medium|high|ultra` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--render-scale 50|60|70|80|90|100`、`--headlight on|off`、`--materials` 再改細項。
 - 光影：Lighting 是 `Shader` 時用 shader 逐像素光照與 shadow map 陰影，`Classic` 回到原本固定管線畫面。
   `Water`（島外海面波浪、反射與折射，在 `World`）；
-  `World` 的 `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，地平線朝太陽一側是橘金、另一側是淡淡的玫瑰色，往上經過淡金到灰藍，不會整片紫紅，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
+  `World` 的 `Time` 滑桿 0–24 時移動太陽與月亮：日出、日落時陽光轉成金橘色，天空是深紅色、往上轉成暗酒紅，太陽周圍是一團明顯的橘紅色光暈，朝太陽看時畫面像對著太陽測光一樣變暗，只剩這團光暈和海上的光帶最亮，遠處的海與島也淡進同一方向的天空顏色，沒有一條硬邊，雲底被染色，海面有金色倒影；夜晚有方形月亮與星空，場景由偏藍的月光照亮，最容易看到頭燈、窗戶與燈籠。太陽低垂時是暖金色的方塊，不是刺眼的白色。天上只有一種柔和、會飄動的雲層（沒有方塊雲），跟著時間染色，下雨時轉灰。顯卡不支援時自動退回原本畫法。
 - 特殊材質（`Video Settings` →`Materials...`，需要 Lighting: `Shader`）：各種材質用自己的參數決定反光，照物理的 GGX 高光與 Fresnel 反射：
-  - 鋼軌與墊板是磨亮的鋼、礦車與燈籠框是鐵、金塊與金礦裡的金點是黃金：金屬沒有自己的漫射色，用自己的顏色映出天空與景物（金塊映出金色的天空）。
+  - 鋼軌與墊板是柔和反光的霧面鋼、礦車與燈籠框是鐵、金塊與金礦裡的金點是黃金：金屬沒有自己的漫射色，用自己的顏色映出天空與景物（金塊映出金色的天空）。
   - 水晶與鑽石：低粗糙度，表面有一格格小切面在太陽方向閃光，閃光帶彩色的「火光」；玻璃與海燈籠：Fresnel 反射，斜看比正看亮；冰：上面一層水膜（clear coat）；雪：霧面但會細細閃爍；海晶石：隨角度變色的薄膜；熔岩與岩漿塊：光的強度。礦石只有彩色的礦點有材質，周圍的石頭不變；雪土只有雪的部分。
   - 每種材質都有 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 七個滑桿，拖動立即生效，`Reset` 回預設；數值存在 exe 旁的 `data/materials.txt`。
   - `Reflections`（就是 `Video Settings` 的 `Block Reflections`）：`Off` 只有太陽高光，`Sky` 只映天空，`Screen`（預設）再加上螢幕空間追蹤（SSR）映出畫面上的景物，粗糙的材質多追幾條抖動的光線讓倒影變模糊，沒打中的光線退回天空。螢幕外與鏡頭後面的東西映不出來（同水面 SSR）。
@@ -145,7 +178,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   - 水：溪流、瀑布與池塘照方塊遊戲的規則從泉水流開；島西側有一片從岸上看得到的淺海珊瑚礁。
   - 光源白天像裝飾、夜晚與隧道裡才照亮四周；樹葉有鏤空，玻璃半透明。
   - 軌道周圍會挖空並鋪碎石，三種 spline 下方塊、植物與水都不會碰到列車。
-  - 鋼軌照真的鐵軌做出軌頭、軌腰與較寬的軌底，只有車輪磨亮的軌頭頂面是亮的；每塊枕木上，鋼軌底下有鐵墊板與兩顆道釘。
+  - 內建軌道使用深棕枕木與中性灰鋼軌。Java 材質包優先讀取 `block/rail.png` 或舊版 `blocks/rail_normal.png`，分開取樣枕木和鋼軌，預留受光亮度。缺圖或取樣區透明時改用木板與鐵塊，再回退到內建貼圖。鋼軌照真的鐵軌做出軌頭、軌腰與較寬的軌底，只有車輪磨亮的軌頭頂面是亮的；每塊枕木上，鋼軌底下有鐵墊板與兩顆道釘。
 - `Scenery` 關閉時是原本的平坦草地島，用來編輯自己的軌道。
 - `Grand Tour` 的海底段：環形閘門、珊瑚礁、海藻林、岩拱、遺跡、沉船與水晶隧道；珊瑚礁間有各式各樣的魚各自游動（每隻走自己的路線，不成群），沙地與海藻林上有零散的鱈魚與鮭魚，水中層有魷魚，遺跡與沉船之間有發光魷魚，海面下有海龜與成對的海豚（不時躍出水面）；全是方塊遊戲裡有的生物。鏡頭在水下時有 caustics、光束、頭燈光錐、微粒與氣泡，抬頭看得到水面的 Snell 窗。
 - 水面：Gerstner 波加上捲動噪點，白浪只在部分區域出現；岸邊的捲浪只在面向外海的海岸、最靠岸的一兩道，峽谷與內灣的水較平靜，正午也不會整條反白；倒影先做螢幕空間反射，沒打中時退回平面反射，隨柔和的長波紋輕輕彎曲，看得出倒映的東西。開闊的海是深藍色，看幾格就看不到海底，岸邊淺沙與珊瑚礁仍是清澈的青綠色；太陽反光是一個溫和偏暖的亮點加寬的柔和光暈，倒映的白雲也不會變成一塊塊死白；夕陽時是一片被波浪打碎、從亮金漸層到暖橘的寬光帶，不是筆直的白色光柱。太陽反光裡波光粼粼：朝太陽看時光帶兩側的海暗成深藍，光帶由浪上朝太陽那面的小波紋閃光組成，是橫向的短條、月牙與碎片（不是圓點），一層柔和的閃光加上少數更亮、帶 bloom 光暈的尖峰；越靠近地平線越密、在海平線融成最亮的一道，近處只剩零星幾片、之間是深藍的海；閃光邊緣隨畫面上的波紋變化放寬一點（specular anti-aliasing），放大看也不是一格格的白色鋸齒；陰影裡、雨天沒有，夜晚很淡。池塘與河是偏暗、不容易見底的灰青綠色（不是飽和的藍，只有岸邊最淺處隱約看得到水底），倒影柔和模糊、邊緣漸淡，順著風向的長波紋有緩慢明顯的起伏，倒影被拉成彎曲的光帶，水底隨波紋折射晃動，晴天淺處水底有焦散光紋。
@@ -166,7 +199,18 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
   - 方塊遊戲的資源包（Java 版格式）：`assets/minecraft/textures/block/*.png`，較舊的資源包是 `textures/blocks/`；包在 zip 裡多一層資料夾也可以。依方塊名稱對應到島上的方塊（草地、泥土、石頭、圓石、沙、礫石、雪、原木與樹葉、木板、陶土、礦石、花草等），灰階的草地、樹葉、蕨類和藤蔓會照方塊遊戲的方式染成綠色；動畫材質（熔岩等）取第一格；16×、32×、64× 等解析度都可以，最大用到 256×256。
   - 本程式自己的格式：`textures/<名稱>.png`，名稱見 `src/TexturePack.cpp` 的對照表（例如 `grass_top`、`stone`、`leaves_oak`），每一種貼圖都能換，包含方塊遊戲沒有對應的（窗戶、門、水晶、秋色樹葉、竹子）。
 - 島上、海底、軌道（枕木與鋼軌）、風車與熱氣球、列車，以及海裡的魚、海龜、魷魚、發光魷魚與海豚都會換成材質包的圖；雲與天空不換。
-- 島上的羊、豬、牛是照方塊遊戲比例做的方塊模型，皮膚用材質包 `entity` 資料夾裡的圖（新版的 `pig_temperate`、`cow_temperate`、`sheep_wool` 與舊版的 `pig`、`cow`、`sheep_fur` 都認得），沒有時用同樣配置的內建皮膚；少數羊的羊毛是灰、黑或棕色。
+- 只含陸地動物的 Java 材質包也能使用。ZIP 或資料夾內從 `assets/minecraft/textures/entity/` 起算，鸚鵡用 `parrot/parrot_red_blue.png`、`parrot/parrot_blue.png`、`parrot/parrot_green.png`（32×32 的整數倍），蜜蜂用 `bee/bee.png`，雞用 `chicken/chicken_temperate.png`、`chicken/chicken.png` 或 `chicken.png`（64×32 或 64×64 的整數倍）。缺圖或尺寸錯誤的種類會保留內建外觀。支援 PNG 貼圖，不載入自訂模型或動畫腳本。
+- Auto Ride 的 TNT 礦車與熔爐礦車共用車斗側板和車身材質（`entity/minecart/minecart.png` 或 `entity/minecart.png`）。TNT 和陸地方塊一樣大，使用 `assets/minecraft/textures/block/` 下的 `tnt_side.png`、`tnt_top.png`、`tnt_bottom.png`，缺少的面使用內建貼圖。
+- Auto Ride 約 15 秒看右側雪坡山羊，32 秒看火山橋兩側各一隻熔岩行者，46 秒看左側竹林熊貓，51 秒看紅樹林泥岸跳蛙。以下路徑相對於 `assets/minecraft/textures/entity/`，尺寸可用整數倍數。依列出順序取第一張尺寸合適的 PNG。
+
+  | 生物 | PNG 路徑 | 基準尺寸 |
+  |---|---|---|
+  | 熊貓 | `panda/panda.png`、`panda/playful_panda.png`、`panda/brown_panda.png` | 64×64 |
+  | 山羊 | `goat/goat.png` | 64×64 |
+  | 青蛙 | `frog/warm_frog.png`、`frog/temperate_frog.png`、`frog/cold_frog.png` | 48×48 |
+  | 熔岩行者 | `strider/strider.png` | 64×128 |
+
+- 島上的羊、豬、牛、雞、蜜蜂、三色鸚鵡、熊貓、山羊、青蛙與熔岩行者是照方塊遊戲比例做的方塊模型，皮膚用材質包 `entity` 資料夾裡的圖（新版的 `pig_temperate`、`cow_temperate`、`sheep_wool` 與舊版的 `pig`、`cow`、`sheep_fur` 都認得），沒有時用同樣配置的內建皮膚；少數羊的羊毛是灰、黑或棕色。
 - 海裡的魚、海龜、魷魚與海豚：材質包有 `entity/fish/` 的 `cod`、`salmon`、`pufferfish`、`tropical_a`、`tropical_b`（與花紋 `tropical_a_pattern_1`～`6`、`tropical_b_pattern_1`～`6`）、`entity/turtle/big_sea_turtle`（新版叫 `entity/turtle/turtle`）、`entity/squid/squid`、`entity/squid/glow_squid` 或海豚（新版 26.1 起是 `entity/dolphin/dolphin`，舊版是 `entity/dolphin`）時，那種生物換成照方塊遊戲做的模型、貼上材質包的圖：珊瑚礁上的熱帶魚有 22 個品種（兩種體型 × 六種花紋，底色與花紋各染一種顏色），礁石間還有河豚（鼓起的樣子），開闊的沙地上有鱈魚與鮭魚，礁石與海藻上方有魷魚（西邊的晶洞一帶是會微微發光的發光魷魚），開闊海域有成群游過、偶爾躍出水面的海豚。材質包沒有那張圖（或尺寸不是 32×32、海龜 128×64、魷魚 64×32、海豚 64×64 的整數倍）時，那種生物維持原本的純色方塊；沒有材質包時全部是純色方塊，和以前一樣。程式只讀材質包裡的圖，本身不含任何遊戲原版的圖。
 - 材質包缺某種方塊時，改用最接近的方塊代替（例如秋色樹改用染橘的橡樹葉、窗戶用玻璃），所以用完整的材質包時不會留下內建畫風的方塊；材質包真的沒有的貼圖（例如有些材質包沒有水）才維持內建。替代規則見 [ADR 0005](docs/adr/0005-texture-packs.md)。
 - 清單右上方顯示目前的材質包換了幾種貼圖。讀不到任何可用貼圖的材質包會顯示 `Not a texture pack`，清單回到原本的選擇。材質包的 PNG 以 stb_image 2.30（public domain，`include/stb-2.30/`）解碼。

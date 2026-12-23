@@ -12,7 +12,7 @@
 
 ## 怎麼用 CLI 驅動
 
-- 成功：`smoke -Only cameras`（`--camera world|train|chase|top|fly`）。
+- 成功：`smoke -Only cameras`（`--camera world|train|chase|top|fly`）。`--fly <x>,<y>,<z>,<yaw>,<pitch>` 把 Fly 相機放在指定位置與朝向（yaw 0 朝 −z、90 朝 +x，pitch −89 到 89 度；高度最多 600、x 與 z 在 ±1000 內）。
 - 錯誤：`smoke -Only usage-bad-camera`（未知的相機名稱回 2）。
 - 不同軌道位置：`smoke -Only cameras-chase` 另拍水晶隧道（`--u 18`）、礦坑隧道（`--u 38`）與海上棧橋（`--u 48`）；其他位置用 `screenshot -Name chase-x -AppArgs '--camera','chase','--u','<值>'`。
 - 取景數學：`ChaseRigCheck`。
@@ -62,3 +62,7 @@
 - 左鍵或右鍵拖曳讓鏡頭繞著列車轉（往右拖視線往右、往上拖視線往上、鏡頭降低），可繞一整圈到車頭前往回看；視線上下停在約 80 度不翻轉；觸控板雙指移動也能轉、放開即停。
 - 轉動後 Run，鏡頭仍跟著列車並保持相對角度；在隧道裡或貼著山壁轉，鏡頭拉近到方塊前，不穿進岩壁或地面下。
 - 雙擊、R 或 Home 回到車尾後方；切到其他相機再切回 Chase 時從車尾後方開始；沒轉動時取景和之前完全相同。
+
+## Cinematic Ride
+
+用 `show-hairpin` 檢查 58.2 秒櫻花林急彎，車頭應漸進轉向出口、微幅側傾，出彎後回正。連看 18–27 秒與 58–67 秒，對照 `show-crest`、`show-dive-ease` 和 `show-school`。山頂應不中斷地滑入下坡，入水前後不能突然衝刺或急煞。山頂減速後視角稍微拉開，俯衝結束後復原。海灣彎道稍向右看樹林，火龍接近時視線回到軌道。看黑龍、巨鯨和煙火時鏡頭平滑抬頭。連看 39.3、44.25（`show-auto-handoff`）及 109 秒交界，視線與側傾應連續。用 `smoke -Only show-auto` 看海灣拉遠、火龍過後回到車頭與煙火拉遠。Auto Ride 中按 F5 後應維持手動，按 F6 回到當下的自動視角，暫停時不應推進時間。用 `smoke -Only show-chase` 看追車的火龍、巨鯨、隧道與煙火。播放中和暫停時按 F5 在 Train 與 Chase 之間切換，時間與播放狀態不變，終點按 P 重播保留視角。展示期間一般編輯和轉頭輸入不影響路線，Esc 結束後恢復。完整操作見 [啟動與選單](startup-and-panel.md)。
