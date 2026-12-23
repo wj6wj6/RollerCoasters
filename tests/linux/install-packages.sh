@@ -21,7 +21,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 CORE="clang ninja-build libglu1-mesa-dev xvfb xauth libvulkan1 mesa-vulkan-drivers
-vulkan-validationlayers libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+vulkan-validationlayers libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libpulse-dev
 glslang-tools"
 MINGW="g++-mingw-w64-x86-64-posix"
 ONLY=

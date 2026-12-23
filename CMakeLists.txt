@@ -200,7 +200,7 @@ add_library(RollerCoastersCore STATIC
     src/TrackInsert.h src/TrackInsert.cpp
     src/TrackRenderer.H src/TrackRenderer.cpp
     src/TrackSampling.h src/TrackSampling.cpp
-    src/TourShow.h
+    src/TourShow.h src/TourAudio.h src/TourScore.cpp
     src/TrainModel.h src/TrainModel.cpp
     src/TrainViewControl.cpp
     src/TrainViewEffects.cpp
@@ -245,10 +245,17 @@ endif()
 add_executable(RollerCoasters
     src/main.cpp
     src/TrainView.H src/TrainView.cpp
-    src/TrainWindow.H src/TrainWindow.cpp
+    src/TrainWindow.H src/TrainWindow.cpp src/TourAudio.cpp
     src/WindowsKey.h)
 if(ROLLERCOASTERS_LINUX)
-    target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore)
+    target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore Threads::Threads)
+    find_path(PULSE_INCLUDE_DIR pulse/simple.h)
+    find_library(PULSE_SIMPLE_LIBRARY pulse-simple)
+    if(PULSE_INCLUDE_DIR AND PULSE_SIMPLE_LIBRARY)
+        target_compile_definitions(RollerCoasters PRIVATE ROLLERCOASTERS_PULSE)
+        target_include_directories(RollerCoasters SYSTEM PRIVATE ${PULSE_INCLUDE_DIR})
+        target_link_libraries(RollerCoasters PRIVATE ${PULSE_SIMPLE_LIBRARY})
+    endif()
 else()
     target_sources(RollerCoasters PRIVATE
         src/TouchpadGestures.H src/TouchpadGestures.cpp
