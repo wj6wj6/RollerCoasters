@@ -26,7 +26,8 @@ class Output
         WAVEHDR header{};
         Buffer samples{};
     };
-    std::array<Block, 3> queue{};
+    // Keep enough PCM queued to cover waveOut's delayed completion notifications.
+    std::array<Block, 8> queue{};
     size_t next = 0;
 
   public:
@@ -150,16 +151,19 @@ struct TourAudio::Player::Worker
             return;
         double cursor = -1;
         constexpr double block = static_cast<double>(frames) / rate;
+        // Limit how far ahead the worker can render. Muting and pausing still
+        // reset the device immediately. Only seek on a true discontinuity.
+        constexpr double ahead = 7 * block;
         while (!exiting)
         {
             const double now = playhead.load();
-            if (now < 0 || cursor < now - 0.10 || cursor > now + 0.12)
+            if (now < 0 || cursor < now - 0.10 || cursor > now + ahead + 0.08)
             {
                 if (cursor >= 0)
                     output.flush();
                 cursor = now;
             }
-            if (now < 0 || cursor > now + 2 * block || !output.ready())
+            if (now < 0 || cursor > now + ahead || !output.ready())
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(now < 0 ? 15 : 3));
                 continue;
