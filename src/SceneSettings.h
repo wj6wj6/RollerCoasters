@@ -40,6 +40,9 @@ struct SceneSettings
     // How finely the picture is drawn: Options > Video Settings (the
     // preset and its details, kept in data/options.txt)
     GraphicsSettings graphics;
+    // the picture's style (Video Settings > Style, not set by the presets):
+    // 0 none, 1 toon, 2 sketch, 3 painterly
+    int style = 0;
 
     // World
     bool water = true;       // reflective ocean

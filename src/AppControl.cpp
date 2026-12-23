@@ -74,6 +74,18 @@ bool readWaves(const char *text, int &value)
     return false;
 }
 
+bool readStyle(const char *text, int &value)
+{
+    static const char *const kStyles[] = {"natural", "toon", "sketch", "painterly"};
+    for (int i = 0; i < 4; ++i)
+        if (std::strcmp(text, kStyles[i]) == 0)
+        {
+            value = i;
+            return true;
+        }
+    return false;
+}
+
 // --materials: off, sky or screen (Materials::Reflections; off turns the
 // materials off altogether).
 bool readMaterials(const char *text, int &value)
@@ -217,6 +229,7 @@ const char *usage()
            "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
+           "                      [--style natural|toon|sketch|painterly]\n"
            "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
            "                      [--graphics classic|low|medium|high|ultra]\n"
@@ -292,7 +305,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--particles",    "--clouds",
                                                     "--reflect",      "--fly",
                                                     "--render-scale", "--tour-at",
-                                                    "--tour-elapsed", "--headlight"};
+                                                    "--tour-elapsed", "--headlight",
+                                                    "--style"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -370,6 +384,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readWaves(value, options.waves);
         else if (arg == "--materials")
             ok = readMaterials(value, options.materials);
+        else if (arg == "--style")
+            ok = readStyle(value, options.style);
         else if (arg == "--reflect")
         {
             const std::string name = value;

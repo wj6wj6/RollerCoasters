@@ -217,6 +217,7 @@ void TrainView::drawAdvanced()
     toggles.ssaoPlan = RenderPlan::ssao(tw->settings.graphics.ssao);
     toggles.particles = RenderPlan::particles(tw->settings.graphics.particles);
     toggles.clouds = RenderPlan::clouds(tw->settings.graphics.clouds);
+    toggles.style = tw->settings.style;
     toggles.reflections = RenderPlan::waterReflections(tw->settings.graphics.waterReflections);
     toggles.underwater = RenderPlan::underwater(tw->settings.graphics.underwaterFancy);
 
