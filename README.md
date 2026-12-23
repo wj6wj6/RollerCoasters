@@ -93,6 +93,8 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Video Settings`（畫質預設檔與細項，見下方「畫質」；Fullscreen、Renderer：OpenGL 或 Vulkan，也存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），預設是 Vulkan（旁邊顯示 `The default`），開不起來或畫到一半失敗時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Reflect 水面光學：`Scene` 多 pass 場景反射折射或 `Sky` 只用天空環境貼圖、Rain、Scenery、Grand Tour、Waves 海面波浪模式、Time 時間、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
 
+`Video Settings` 的 `Style` 是非寫實畫風：`Natural`、`Toon` 色階描邊、`Sketch` 鉛筆素描、`Painterly` 油畫筆觸（在 `Renderer` 右邊；只有 OpenGL；以 Vulkan 畫時顯示灰色的 `Style: OpenGL only`）。
+
 - `Grand Tour` 是一條 62 個控制點的長路線（每個轉彎的夾角都不小於 90 度，沒有銳角的急彎或髮夾彎），繞行整座方塊風島嶼與東北新大陸後潛入海底再回來：
   從海上飛向村莊（風車、小屋、麥田、路燈）→ 沿雪山岩壁螺旋爬升，跨過從山上一路跌進海裡的溪流瀑布 →
   從山頂俯衝，掠過漂浮島與它的長瀑布 → 鑽進彩色黏土地層的峽谷，貼著海水從瀑布旁穿過 →

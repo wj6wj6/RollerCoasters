@@ -1343,6 +1343,22 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         }
         explain(L(8), {"Vulkan (the default) or OpenGL: both draw",
                        "the same picture. Changed at the next start."});
+        // the picture's style, beside Renderer and not set by it: as it is, or
+        // non-photorealistic (drawn in the post pass: a toon's cel bands and
+        // ink, pencil sketch, oil paint); Vulkan has no style pass yet and
+        // Classic no post pass: shown greyed out
+        static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
+        if (drawing)
+            gui.button(R(8), "Style: OpenGL only", false);
+        else if (!g.lighting)
+            gui.button(R(8), "Style: " + kStyles[static_cast<size_t>(tw.settings.style)], false);
+        else if (gui.cycle(R(8), "Style", kStyles, tw.settings.style))
+            tw.damageMe();
+        explain(R(8), drawing      ? std::vector<std::string>{"Toon, Sketch and Painterly:",
+                                                              "OpenGL only for now (Renderer)."}
+                      : g.lighting ? std::vector<std::string>{"Natural, or drawn as a toon,",
+                                                              "a pencil sketch or oil paint."}
+                                   : std::vector<std::string>{"Needs Lighting: Shader."});
     }
 
     if (changed)

@@ -53,6 +53,7 @@ struct EffectToggles
     bool bloom = true;
     bool godRays = true;
     bool ssao = true;
+    int style = 0; // Video Settings > Style: 0 none, 1 toon, 2 sketch, 3 painterly
     // Video Settings > Water Reflections and Underwater (ADR 0032 phase 3)
     RenderPlan::WaterReflections reflections;
     RenderPlan::Underwater underwater;
@@ -140,6 +141,11 @@ class PostEffects
     // in use stays bound.
     void drawSky(const SkyState &sky, float time, bool behind = false);
     void setUnderwaterCamera(const float cameraPos[3], const SkyState &sky);
+    // Video Settings > Style (EffectToggles::style), drawn by finish().
+    void setStyle(int style)
+    {
+        m_style = style;
+    }
     // World > Reflect: the scene drawn in passes, or the sky map alone.
     void setSkyMapped(bool skyMapped)
     {
@@ -214,6 +220,7 @@ class PostEffects
 
     bool m_triedInit;
     bool m_ok;
+    int m_style = 0;
     bool m_skyMapped = false;
     int m_width;
     int m_height;
@@ -233,11 +240,13 @@ class PostEffects
     RenderPlan::Ssao m_ssaoPlan;
     RenderPlan::Particles m_particlesPlan;
     RenderPlan::Clouds m_cloudsPlan;
-    Target m_halfA;     // AO, then bloom
-    Target m_halfB;     // blur temporary
-    Target m_rays;      // god rays, or the light shafts under water
-    Target m_murk;      // m_copy blurred at a quarter size: light spread in the sea
-    Target m_murkTmp;   // its blur temporary
+    Target m_halfA;   // AO, then bloom
+    Target m_halfB;   // blur temporary
+    Target m_rays;    // god rays, or the light shafts under water
+    Target m_murk;    // m_copy blurred at a quarter size: light spread in the sea
+    Target m_murkTmp; // its blur temporary
+    Target m_styled;  // the composite's picture, for Video Settings > Style (made when first used)
+    Target m_black;   // Sketch's black point, one texel (made when first used)
     Target m_shaftNear; // the shaft map round the camera, 4 depths each ...
     Target m_shaftFar;  // ... see kShaftMapFragment
 
@@ -250,6 +259,9 @@ class PostEffects
     unsigned int m_shaftBlurProgram;
     unsigned int m_raysProgram;
     unsigned int m_compositeProgram;
+    unsigned int m_styleProgram; // kStyleFragment
+    unsigned int m_blackProgram; // kBlackPointFragment (Sketch)
+    int m_blackLoc;              // its uPicture
     unsigned int m_underwaterProgram;
     unsigned int m_shaftsProgram;
     unsigned int m_shaftMapProgram;
@@ -349,6 +361,11 @@ class PostEffects
         int vibrance = -1;
         int under = -1;
     } m_compositeLoc;
+    struct StyleLocs
+    {
+        int picture = -1, scene = -1, depth = -1, invProj = -1, texel = -1, style = -1, under = -1;
+        int black = -1;
+    } m_styleLoc;
 
     float m_camera[3];       // camera position, set by setUnderwaterCamera()
     float m_deepColor[3];    // colour of the water looking down ...
