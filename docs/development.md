@@ -185,6 +185,7 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `SavedOptionsCheck`：`data/options.txt`（`src/SavedOptions.*`）：沒有設定時是 Vulkan（步驟 10 起的預設）、`renderer:opengl` 與 `renderer:vulkan` 寫入再讀回、空白與 Windows 換行可接受、不認得的 renderer 或空檔都是預設的 Vulkan、不認得的行原樣保留、存兩次內容相同。
 - `GraphicsSettingsCheck`：Video Settings（`src/GraphicsSettings.*`）不需顯卡：預設是 High（等於加入預設檔前的畫面）、每個預設檔從任何其他預設檔套用後都認得回來且彼此細項不同、Classic／Low／Medium 的細項（ADR 0032 第 2 期起含 God Rays，只有 High 開）、改了細項顯示 Custom 而改回去恢復原預設檔（改成另一個預設檔的細項就顯示那一個，第 3b 期起含水面反射級數與水下 Fast／Fancy）、Classic 不管只有 shader 路徑用到的細項與陰影的級數、但陰影開關算數、第 3e 期起 Particles 也算數（Classic 的雨，F3 寫 `minimal particles`）、頭燈與特殊材質不受預設檔影響、套用 Custom 不改任何東西；
   預設檔名稱讀回、`custom` 與不認得的名稱不是預設檔；`data/options.txt` 的 `graphics:`、`lighting:shader|classic`、`blockReflections:` 等行寫入讀回（每個預設檔與 Custom）、只有預設檔一行時得到它的細項、之後的細項行改掉它（Custom）、細項行寫在預設檔那一行之前（手改的檔）也算數、#147 存的舊檔沒有 `godRays:` 時有預設檔照預設檔、Custom 跟著 Bloom、顯示的預設檔看細項而不是那一行、不認得的值保留預設、加入預設檔前的舊檔沒有 Video Settings 且其他行保留；第一次執行的預設檔（內顯 Medium，其他 High）；F3 那一行（如 `high shadows`）；命令列 `--graphics`、拒絕 `--graphics custom`、`--menu video` 與舊的 `--menu lighting`。
+- `FramePacerCheck`：幀率上限（`src/FramePacer.*`）：沒有上限時從不等待；有上限時第一幀立刻畫、下一幀等一個週期，晚 3 ms 畫的幀仍維持均勻節奏，一幀卡了半秒後不連畫補幀，拖曳或縮放視窗時提前重畫（`WM_PAINT`）不會把下一幀越推越遠、放開後一個週期內就再畫，上限 120 時一秒剛好 120 幀，改回 `Display` 或負值就沒有上限；選單的選項以 `Display` 結尾，檔案裡的值不是選項就用預設。
 - `VersionCheck`：啟動正式 executable 的 `--version`，不建立 GUI。
 
 測試有明確 timeout，找不到測試時視為失敗；Release 的檢查不用會被移除的 `assert`。

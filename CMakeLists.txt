@@ -168,6 +168,7 @@ add_library(RollerCoastersCore STATIC
     src/EditKeys.h src/EditKeys.cpp
     src/EditOverlay.h src/EditOverlay.cpp
     src/Folders.h src/Folders.cpp
+    src/FramePacer.h src/FramePacer.cpp
     src/Frustum.h src/Frustum.cpp
     src/GraphicsSettings.h src/GraphicsSettings.cpp
     src/GameMenu.h src/GameMenu.cpp
