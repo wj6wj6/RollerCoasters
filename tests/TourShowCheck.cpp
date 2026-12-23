@@ -182,6 +182,18 @@ int main()
     const auto flightCue = [](double seconds) {
         return static_cast<float>(TourShow::advance(41.1, seconds));
     };
+    // Check the flock independently of the frame rate and seek order.
+    for (float dt : {-1.f, 1.2f, -2.8f, -1.f})
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, flightCue(dt));
+        int birds = 0;
+        for (const auto &box : boxes)
+            if (box.colour[0] == 41 && box.colour[1] == 55 && box.colour[2] == 73 &&
+                box.lo[2] == -0.94f)
+                ++birds;
+        if (birds != (dt == -1.f ? 12 : 0))
+            return 1;
+    }
     const float launch = chestHeight(flightCue(-1.3));
     const float crest = chestHeight(flightCue(-0.64));
     const float impact = chestHeight(41.1f);
