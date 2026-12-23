@@ -129,7 +129,8 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `KeyBindsCheck`：可自訂按鍵（`src/KeyBinds.*`）：預設值就是原本的鍵、指令要修飾鍵完全相符（`Ctrl+Z` 不是 `Ctrl+Shift+Z`）而 Fly 自己的鍵不管修飾鍵、左右 Shift／Ctrl 視為同一鍵、預設沒有衝突而同一相機下共用的鍵算衝突（Train 的 R 與編輯的 R 不算）、`Reset`、單按修飾鍵當按鍵、所有鍵名讀回同一個鍵、`data/keybinds.txt` 存回讀回一致且跳過讀不懂的行、`Lock Windows Key` 預設開、關掉會存回讀回且 `Reset All` 不動它（舊檔沒有這行時是開），以及正式 `FlyCam` 用給它的鍵飛行。
 - `WindowsKeyCheck`：遊戲中的 Windows 鍵（`src/WindowsKey.h` 的 `WindowsKeyGate`）：遊戲中按下、重複與放開都吃掉，選單中按下的放開也照樣傳給系統（就算中途回到遊戲），遊戲中按下的放開也照樣吃掉（就算中途開了選單），左右鍵各自成對，沒有按下的放開不吃。hook 本身（`WindowsKeyHook`）需要真的 Windows，不在測試裡。
 - `GizmoDragCheck`：移動把手（`src/TransformGizmo.*`）找得到滑鼠下的把手，拖曳時點正好落在滑鼠下，且只沿把手允許的軸或平面移動。
-- `TourShowCheck`：以 60 Hz 取樣兩分鐘，確認路線只繞一次、視角有界、海底日照及結尾暮色，並確認各段有產生額外的 3D 物件。
+- `TourAudioCheck`：離線取樣相同時刻，比較左右聲道、起訖靜音、重播及跳轉結果，不需要音訊裝置。
+- `TourShowCheck`：以 60 Hz 取樣完整演出，確認路線只繞一次、視角有界、海底日照及結尾暮色，並確認各段有產生額外的 3D 物件。
 - `TrackSubdivisionCheck`：鐵軌的自適應細分（`src/TrackSampling.*`）：B-spline 與 Cardinal 在起始軌道、長直線加急彎的跑道形與點分布不均的爬坡上，每一段直線離曲線不超過誤差上限、轉角不超過上限（已切到最細的尖點除外），彎道的取樣密度遠高於直線、總點數遠少於固定取樣；取樣從 u = 0 依序到整圈終點、都在曲線上、累積長度與細分量測差 0.2% 以內；Linear 只取控制點與轉角兩側的點；`TrackMesh` 依開關用自適應或固定取樣，切換時重算。
 - `TrackInsertCheck`：新增控制點（`src/TrackInsert.*`）後軌道仍經過點擊處、新點插在前後兩點之間並內插傾斜、列車留在原位、螢幕上找得到滑鼠下的軌道位置。
 - `TrackHistoryCheck`：上一步／下一步（`src/TrackHistory.*`）回到當時的軌道與選取、下一步能前進、新修改清掉下一步、點數不變時列車留在原位、只保留最近的步數。

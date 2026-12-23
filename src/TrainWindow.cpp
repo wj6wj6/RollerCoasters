@@ -18,6 +18,7 @@
 
 #include "TrainWindow.H"
 #include "TourShow.h"
+#include "TourAudio.h"
 #include "TrainView.H"
 #include "VulkanGame.h"
 #include "AppControl.h"
@@ -313,6 +314,7 @@ void TrainWindow::pumpEvents(double seconds)
 
 void TrainWindow::run()
 {
+    TourAudio::Player audio;
     platform::setEventPump(pumpEvents);
     // Automated runs (--doctor, --screenshot, --benchmark) stay in the hidden
     // window created in open() so smoke tests do not pop up or steal focus.
@@ -380,6 +382,9 @@ void TrainWindow::run()
         // Start the show clock only after the first scene frame is on screen.
         // Otherwise its load time becomes a jump on the very next frame.
         m_running = settings.run && (showClock < 0 || (trainView->frameShowsScene && shown));
+        if (!automated)
+            audio.update(m_running && !m_muted && showClock >= 0 ? TourShow::elapsedAt(showClock)
+                                                                 : -1);
         if (perfShown && now - m_lastDraw >= kPerfRefreshSeconds)
             trainView->damage(1);
         // keep the water, clouds and plants moving even when the train is stopped
@@ -622,6 +627,8 @@ void TrainWindow::input(const InputEvent &e)
                 }
                 settings.run = !settings.run;
             }
+            else if (e.key == 'm')
+                m_muted = !m_muted;
             else if (e.key == Key::F + 5 || e.key == Key::F + 6)
             {
                 m_shot = e.key == Key::F + 6

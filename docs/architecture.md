@@ -53,6 +53,9 @@ flowchart LR
     Main -->|applyOptions| Window
     Menu -->|Auto Ride 或 Cinematic 啟動自動運鏡| Window
     Window -->|世界顯示後的播放時間| Pace[TourShow::advance / 坡度與慣性、彎前緩煞、入水與觀賞區減速]
+    Window -->|顯示中、行駛中且未靜音的展示| Sound[TourAudio / 立體聲播放執行緒]
+    Sound -->|以實際秒數取樣| Score[TourScore / 配樂與事件音效]
+    Score -->|elapsedAt 換算事件時刻| Pace
     Pace -->|反查演出位置| Show[TourShow / 弧長查表、演出事件、日照與視角]
     Show -->|trainU| Track
     Show -->|timeOfDay| Settings

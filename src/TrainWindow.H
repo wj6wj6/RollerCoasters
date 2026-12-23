@@ -209,6 +209,7 @@ class TrainWindow
     RideShot m_shot = RideShot::Front;
     SceneSettings m_beforeShow;
     void seekShow(double seconds);
+    bool m_muted = false;
     bool m_running = false;     // the train was running at the last frame
     double m_lastDraw = 0.0;    // when the last frame was drawn (F3 refreshes)
     int m_fullscreenAsked = -1; // 1 or 0 until the loop switches; -1 nothing asked
