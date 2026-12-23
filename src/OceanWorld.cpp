@@ -2998,6 +2998,51 @@ void mineChase(Life &life, float t, int tnt, int cart)
     life.pop();
 }
 
+// An expanding flock clears the flight path before the dragon dives.
+// Use seconds from impact so changes to rail speed cannot stall a wingbeat.
+void startledFlock(Life &life, float seconds)
+{
+    if (seconds < -2.65f || seconds > 1.1f)
+        return;
+    for (int i = 0; i < 12; ++i)
+    {
+        const float k = static_cast<float>(i);
+        const float age = seconds + 2.65f - 0.056f * k;
+        if (age < 0 || age > 3.1f)
+            continue;
+        const float phase = 4.7f * k;
+        const float size = (0.85f + 0.14f * sinf(phase)) * TourShow::fade(age, 0, 0.18f) *
+                           (1 - TourShow::fade(age, 2.4f, 3.1f));
+        const float speed = 11 + 5 * cosf(k * 2.3f);
+        life.push();
+        life.translate(-36 + 6 * sinf(phase) + speed * age,
+                       15 + 3 * cosf(phase) + (18 + 4 * sinf(k * 2)) * age - 2 * age * age,
+                       16 + 5 * sinf(k * 1.8f) + (6 + 6 * cosf(k)) * age);
+        life.rotate(54 + 18 * sinf(phase), 0, 1, 0);
+        life.rotate(-23 + 8 * age, 1, 0, 0);
+        life.scale(size, size, size);
+        life.colour(41, 55, 73);
+        life.box(-0.28f, -0.24f, -0.94f, 0.28f, 0.24f, 0.74f);
+        life.colour(220, 201, 145);
+        life.box(-0.17f, -0.07f, 0.73f, 0.17f, 0.11f, 1.06f);
+        const float beat = phase + (20 + 1.5f * cosf(k)) * age;
+        for (int sign : {-1, 1})
+        {
+            life.push();
+            const float side = static_cast<float>(sign);
+            life.rotate(side * (8 + 44 * sinf(beat)), 0, 0, 1);
+            life.colour(58, 78, 97);
+            life.box(side < 0 ? -1.22f : 0, -0.10f, -0.35f, side < 0 ? 0 : 1.22f, 0.10f, 0.4f);
+            life.translate(1.2f * side, 0, 0);
+            life.rotate(side * (-14 + 21 * sinf(beat - 1)), 0, 0, 1);
+            life.colour(33, 44, 62);
+            life.box(side < 0 ? -0.91f : 0, -0.07f, -0.58f, side < 0 ? 0 : 0.91f, 0.07f, 0.13f);
+            life.pop();
+        }
+        life.pop();
+    }
+}
+
 void tourArch(Life &life, float t)
 {
     if (t < 35 || t > 45)
@@ -3012,8 +3057,9 @@ void tourArch(Life &life, float t)
     // Anchor the dive to the arch, but keep the dragon independent of train braking.
     constexpr float impactCue = 41.1f;
     const float age = t - impactCue;
-    const float flight =
-        1.62f * static_cast<float>(TourShow::elapsedAt(t) - TourShow::elapsedAt(impactCue));
+    const float seconds =
+        static_cast<float>(TourShow::elapsedAt(t) - TourShow::elapsedAt(impactCue));
+    const float flight = 1.62f * seconds;
     for (int side : {-1, 1})
     {
         life.push();
@@ -3068,6 +3114,8 @@ void tourArch(Life &life, float t)
             life.box(x - r, y - r, z - r, x + r, y + r, z + r);
         }
     }
+    life.surface = Surface::Skin;
+    startledFlock(life, seconds);
     // The first downstroke kicks leaves off the forest edge, in arch coordinates.
     if (flight > -1.58f && flight < 0.42f)
     {
