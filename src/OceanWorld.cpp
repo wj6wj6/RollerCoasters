@@ -2865,18 +2865,61 @@ void mineChase(Life &life, float t, int tnt, int cart)
         p = q;
     }
     pathFrame(life, p, siding(end + 0.02f), false);
-    life.colour(33, 27, 29);
+    // Local flash on the tunnel frame. No extra light pass or full-screen flash.
+    const float flashAge = static_cast<float>(TourShow::elapsedAt(t) - TourShow::elapsedAt(hit));
+    const float heat = flashAge < 0 ? 0.f : 1 - TourShow::fade(flashAge, 0.04f, 0.42f);
+    life.glow = 0.86f * heat;
+    life.colour(33 + static_cast<int>(218 * heat), 27 + static_cast<int>(129 * heat), 29);
     life.box(-3, -1, 1, 3, 6, 2);
     for (int sign : {-1, 1})
     {
         const float x = 3.4f * static_cast<float>(sign);
-        life.colour(123, 75, 41);
+        life.colour(123 + static_cast<int>(121 * heat), 75 + static_cast<int>(83 * heat), 41);
         life.box(x - 0.6f, -2, -1, x + 0.6f, 6, 2);
-        life.colour(91, 87, 85);
+        life.colour(91 + static_cast<int>(125 * heat), 87 + static_cast<int>(58 * heat), 85);
         life.box(x - 1, -12, 2, x + 1, 8, 5);
     }
-    life.colour(163, 104, 54);
-    life.box(-4.4f, 5.6f, -1.2f, 4.4f, 6.8f, 2);
+    // Break the lintel at the centre. Each half pivots about its outer post.
+    life.colour(163 + static_cast<int>(90 * heat), 104 + static_cast<int>(72 * heat), 54);
+    for (int sign : {-1, 1})
+    {
+        const float side = static_cast<float>(sign);
+        const float fall = TourShow::fade(flashAge, sign < 0 ? 0.08f : 0.15f, 0.73f);
+        life.push();
+        life.translate(3.4f * side, 6.2f, 0.4f);
+        life.rotate(69 * side * fall, 0, 0, 1);
+        life.translate(-1.2f * side, 0, 0);
+        life.box(-2.2f, -0.6f, -1.6f, 2.2f, 0.6f, 1.6f);
+        life.pop();
+    }
+    life.glow = 0;
+    // Hot splinters shoot out ahead of the slower smoke, then arc down.
+    if (flashAge > 0 && flashAge < 0.85f)
+    {
+        for (int i = 0; i < 26; ++i)
+        {
+            const float a = static_cast<float>(i) * 2.4f;
+            const float dt = flashAge - 0.012f * static_cast<float>(i % 6);
+            if (dt <= 0 || dt >= 0.77f)
+                continue;
+            const float speed = 16 + static_cast<float>(i % 7) * 2;
+            const float r = 0.16f * (1 - TourShow::fade(dt, 0.24f, 0.77f));
+            for (int j = 0; j < 3; ++j)
+            {
+                const float u = dt - 0.019f * static_cast<float>(j);
+                if (u <= 0)
+                    continue;
+                const float x = speed * cosf(a) * u;
+                const float y = 3 + u * (9 + speed * sinf(a) - 19 * u);
+                const float z = -1 - u * (10 + static_cast<float>(i % 9));
+                const float half = r * (1 - 0.25f * static_cast<float>(j));
+                life.colour(255, 221 - 45 * j, 105 - 30 * j);
+                life.glow = (2.4f - 0.6f * static_cast<float>(j)) * r / 0.16f;
+                life.box(x - half, y - half, z - half, x + half, y + half, z + half);
+            }
+        }
+        life.glow = 0;
+    }
     if (age >= 0 && age < 1.6f)
     {
         // A short hot centre, then pale expanding smoke and tumbling rock.
@@ -2919,7 +2962,11 @@ void mineChase(Life &life, float t, int tnt, int cart)
                 life.box(-0.57f * r, -r, -0.1f * r, 0.57f * r, r, 0.1f * r);
             }
             if (!puff)
-                life.box(-r, -r, -r, r, r, r);
+            {
+                // Late embers cool and contract instead of hanging as oversized solid cubes.
+                const float size = rock ? r : r * (1 - 0.86f * TourShow::fade(dt, 0.16f, 0.39f));
+                life.box(-size, -size, -size, size, size, size);
+            }
             life.glow = 0;
             life.pop();
         }
