@@ -11,7 +11,9 @@
 // (points probed), Particles (the share drawn, counts rounded and never 0)
 // and Clouds (drawn, fine or plain, in the sky and in the reflections), their
 // presets, lines (ssao:on from before the levels) and --ssao / --particles /
-// --clouds.
+// --clouds. Phase 3d: the Ultra preset (every level at its finest), the
+// Render Scale's sizes, its line, F3 and --render-scale; the presets leave
+// it as it is.
 #include "AppControl.h"
 #include "GraphicsSettings.h"
 #include "RenderPlan.h"
@@ -45,17 +47,19 @@ bool same(const RenderPlan::Shadows &a, bool on, int fine, int far)
 int main()
 {
     // the table
-    expect(same(RenderPlan::shadows(G::ShadowsOff), false, 0, 0), "Off: no maps drawn");
+    expect(same(RenderPlan::shadows(G::ShadowsOff), false, 1024, 0),
+           "Off: no maps drawn, and the maps kept as small as Low's (phase 4: High's took "
+           "some 90 MB)");
     expect(same(RenderPlan::shadows(G::ShadowsLow), true, 1024, 0),
            "Low: a 1024 fine map, no coarse one (shadows fade out past it)");
-    expect(same(RenderPlan::shadows(G::ShadowsMedium), true, 2048, 2048),
-           "Medium: 2048 fine, 2048 coarse");
+    expect(same(RenderPlan::shadows(G::ShadowsMedium), true, 1024, 2048),
+           "Medium: 1024 fine (the map drawn every frame), 2048 coarse (phase 4)");
     expect(same(RenderPlan::shadows(G::ShadowsHigh), true, 2048, 4096),
            "High: 2048 fine, 4096 coarse (the sizes before the levels)");
     expect(same(RenderPlan::shadows(G::ShadowsUltra), true, 4096, 4096),
            "Ultra: 4096 fine, 4096 coarse");
     bool rising = true;
-    for (int level = 1; level < G::kShadowLevels; ++level)
+    for (int level = G::ShadowsMedium; level < G::kShadowLevels; ++level)
     {
         const RenderPlan::Shadows below = RenderPlan::shadows(level - 1);
         const RenderPlan::Shadows here = RenderPlan::shadows(level);
@@ -63,10 +67,16 @@ int main()
                  here.fineSize * here.fineSize + here.farSize * here.farSize >
                      below.fineSize * below.fineSize + below.farSize * below.farSize;
     }
-    expect(rising, "each level draws more texels than the one below, never fewer in a map");
+    expect(rising, "from Low up, each level draws more texels than the one below, never "
+                   "fewer in a map");
     expect(same(RenderPlan::shadows(-1), true, 2048, 4096) &&
                same(RenderPlan::shadows(G::kShadowLevels), true, 2048, 4096),
            "a level this version does not know draws as High");
+    expect(same(RenderPlan::shadowMaps(true, G::ShadowsHigh), true, 2048, 4096) &&
+               same(RenderPlan::shadowMaps(false, G::ShadowsHigh), false, 1024, 0) &&
+               same(RenderPlan::shadowMaps(false, G::ShadowsUltra), false, 1024, 0),
+           "the maps kept: the level's with Lighting Shader, Off's small ones with Classic "
+           "(planar shadows, no maps)");
 
     // Water Reflections (phase 3b)
     const RenderPlan::WaterReflections off = RenderPlan::waterReflections(G::LevelOff),
@@ -145,10 +155,10 @@ int main()
     ultraShadows.shadows = G::ShadowsUltra;
     ultraShadows.detailChanged();
     expect(ultraShadows.preset == Preset::Custom, "Ultra shadows on High: Custom");
-    expect(low.waterReflections == G::LevelLow && !low.underwaterFancy &&
+    expect(low.waterReflections == G::LevelOff && !low.underwaterFancy &&
                medium.waterReflections == G::LevelMedium && medium.underwaterFancy &&
                high.waterReflections == G::LevelHigh && high.underwaterFancy,
-           "presets: Water Reflections Low, Medium, High; Underwater Fast on Low only");
+           "presets: Water Reflections Off (phase 4), Medium, High; Underwater Fast on Low only");
     G fastHigh = high;
     fastHigh.underwaterFancy = false;
     fastHigh.detailChanged();
@@ -271,14 +281,18 @@ int main()
            "presets: Low no SSAO, Decreased, Fast; Medium no SSAO, All, Fancy; High High SSAO");
     G classicDetails = classic;
     classicDetails.ssao = G::LevelUltra;
-    classicDetails.particles = G::ParticlesMinimal;
     classicDetails.clouds = G::CloudsOff;
     classicDetails.detailChanged();
+    G classicRain = classic; // (phase 3e: Classic's rain is as many streaks as Particles leaves)
+    classicRain.particles = G::ParticlesMinimal;
+    classicRain.detailChanged();
     G ultraSsao = high;
     ultraSsao.ssao = G::LevelUltra;
     ultraSsao.detailChanged();
-    expect(classicDetails.preset == Preset::Classic && ultraSsao.preset == Preset::Custom,
-           "Classic does not draw them; Ultra SSAO on High: Custom");
+    expect(classicDetails.preset == Preset::Classic && classicRain.preset == Preset::Custom &&
+               ultraSsao.preset == Preset::Custom,
+           "Classic draws no SSAO or clouds, but its rain's particles count; Ultra SSAO on "
+           "High: Custom");
     SavedOptions effects, oldSsaoOn, oldSsaoOnLow, badEffects;
     effects.load("graphics:high\nssao:ultra\nparticles:minimal\nclouds:off\n");
     oldSsaoOn.load("graphics:custom\nlighting:shader\nssao:on\n");
@@ -320,6 +334,60 @@ int main()
                !AppControl::parse(5, badParticleArgs, badParticles, error) &&
                !AppControl::parse(5, badCloudArgs, badClouds, error),
            "--ssao on, --particles some and --clouds on are refused");
+
+    // Phase 3d: Ultra and the Render Scale
+    G ultraPreset;
+    ultraPreset.apply(Preset::Ultra);
+    expect(ultraPreset.lighting && ultraPreset.shadows == G::ShadowsUltra &&
+               ultraPreset.waterReflections == G::LevelUltra && ultraPreset.ssao == G::LevelUltra &&
+               ultraPreset.bloom && ultraPreset.godRays && ultraPreset.blockReflections == 2 &&
+               ultraPreset.underwaterFancy && ultraPreset.particles == G::ParticlesAll &&
+               ultraPreset.clouds == G::CloudsFancy && ultraPreset.match() == Preset::Ultra,
+           "Ultra: High with Shadows, Water Reflections and SSAO at Ultra");
+    G highUltra = high;
+    highUltra.shadows = highUltra.waterReflections = highUltra.ssao = G::LevelUltra;
+    highUltra.detailChanged();
+    expect(highUltra.preset == Preset::Ultra, "... High with those three at Ultra is Ultra");
+    expect(RenderPlan::renderSize(1475, 100) == 1475 && RenderPlan::renderSize(1475, 50) == 738 &&
+               RenderPlan::renderSize(900, 90) == 810 && RenderPlan::renderSize(1, 50) == 1 &&
+               RenderPlan::renderSize(900, 0) == 900 && RenderPlan::renderSize(900, 150) == 900 &&
+               RenderPlan::renderSize(0, 50) == 1,
+           "Render Scale: the window's side at that share, rounded, at least 1; "
+           "outside 1..99 the window's");
+    G scaled = high;
+    scaled.renderScale = 70;
+    bool kept = true;
+    for (int i = 0; i < G::kPresets; ++i)
+    {
+        scaled.apply(static_cast<Preset>(i));
+        kept = kept && scaled.renderScale == 70 && scaled.match() == static_cast<Preset>(i);
+    }
+    expect(kept, "the presets leave the Render Scale as it is");
+    SavedOptions scaledFile, oddScale;
+    scaledFile.load("graphics:ultra\nrenderScale:60\n");
+    oddScale.load("graphics:high\nrenderScale:55\n");
+    expect(scaledFile.graphics.preset == Preset::Ultra && scaledFile.graphics.renderScale == 60 &&
+               scaledFile.save().find("renderScale:60\n") != std::string::npos &&
+               scaledFile.save().find("graphics:ultra\n") != std::string::npos &&
+               oddScale.graphics.renderScale == 100,
+           "graphics:ultra and renderScale: saved and read back; 55% is not a step");
+    expect(scaledFile.graphics.summary().find("60% render scale") != std::string::npos &&
+               high.summary().find("render scale") == std::string::npos,
+           "F3: the Render Scale when below 100%");
+    const char *const scaleArgs[] = {
+        "RollerCoasters", "--screenshot", "a.png", "--render-scale", "80", "--graphics", "ultra"};
+    const char *const badScaleArgs[] = {"RollerCoasters", "--screenshot", "a.png", "--render-scale",
+                                        "45"};
+    const char *const wordScaleArgs[] = {"RollerCoasters", "--screenshot", "a.png",
+                                         "--render-scale", "half"};
+    AppControl::Options scaleOptions, badScale, wordScale;
+    expect(AppControl::parse(7, scaleArgs, scaleOptions, error) && scaleOptions.renderScale == 80 &&
+               scaleOptions.graphics == static_cast<int>(Preset::Ultra) &&
+               noOptions.renderScale < 0,
+           "--render-scale 80 and --graphics ultra; without it the scale is kept");
+    expect(!AppControl::parse(5, badScaleArgs, badScale, error) &&
+               !AppControl::parse(5, wordScaleArgs, wordScale, error),
+           "--render-scale 45 and half are refused");
 
     std::printf("%s\n", failures == 0 ? "RenderPlanCheck passed" : "RenderPlanCheck FAILED");
     return failures == 0 ? 0 : 1;

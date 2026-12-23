@@ -153,8 +153,9 @@ class VulkanSun : public VulkanRenderer::Overlay
     // counts it, for the sea's sets that read them too (VulkanSea). Sizes
     // the card cannot make fall back to 2048 and 4096, and are not tried
     // again until other sizes are asked for. Before start(): the sizes it
-    // makes. Nothing for fineSize 0 (Shadows Off: the frame draws no
-    // passes). Before set() and before the sea's set().
+    // makes. Nothing for fineSize 0 (Shadows Off asks for Low's small maps,
+    // RenderPlan::shadows, and the frame draws no passes). Before set() and
+    // before the sea's set().
     bool setShadowSizes(int fineSize, int farSize);
     int mapsMade() const
     {

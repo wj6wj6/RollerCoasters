@@ -39,6 +39,7 @@ bool loadTrack(TrainWindow *tw, const std::string &path, std::string &error);
 bool saveTrack(TrainWindow *tw, const std::string &path, std::string &error);
 
 // Load the demo ride over the island and under the sea (see OceanWorld), ready to ride
+bool onGrandTour(const TrainWindow &tw);
 void grandTourCB(TrainWindow *tw);
 
 // The worlds of the title's Select World: the scenery island with its Grand

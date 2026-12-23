@@ -119,6 +119,27 @@ bool readMenu(const char *text, Menu &value)
     return false;
 }
 
+// Five numbers apart by commas: x, y, z (the Fly camera keeps itself within
+// its bounds), yaw (-360 to 360 degrees) and pitch (-89 to 89 degrees).
+bool readFly(const char *text, float fly[5])
+{
+    const float lo[5] = {-100000.0f, -100000.0f, -100000.0f, -360.0f, -89.0f};
+    const float hi[5] = {100000.0f, 100000.0f, 100000.0f, 360.0f, 89.0f};
+    const char *at = text;
+    for (int i = 0; i < 5; ++i)
+    {
+        char *end = nullptr;
+        const double read = std::strtod(at, &end);
+        if (end == at || !(read >= lo[i] && read <= hi[i]))
+            return false;
+        fly[i] = static_cast<float>(read);
+        if (*end != (i < 4 ? ',' : '\0'))
+            return false;
+        at = end + 1;
+    }
+    return true;
+}
+
 bool readSize(const char *text, int &width, int &height)
 {
     char *end = nullptr;
@@ -196,6 +217,7 @@ const char *usage()
            "                      [--renderer opengl|vulkan]\n"
            "                      [--track <file>] [--pack <zip or folder>]\n"
            "                      [--camera world|train|chase|top|fly]\n"
+           "                      [--fly <x>,<y>,<z>,<yaw>,<pitch>]\n"
            "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
            "                      [--rain on|off]\n"
            "                      [--shadows off|on|low|medium|high|ultra]\n"
@@ -204,15 +226,18 @@ const char *usage()
            "                      [--ssao off|low|medium|high|ultra]\n"
            "                      [--particles minimal|decreased|all]\n"
            "                      [--clouds off|fast|fancy]\n"
+           "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--style natural|toon|sketch|painterly]\n"
            "                      [--reflect scene|sky]\n"
            "                      [--materials off|sky|screen]\n"
-           "                      [--graphics classic|low|medium|high]\n"
+           "                      [--graphics classic|low|medium|high|ultra]\n"
            "                      [--menu pause|ride|camera|track|video|world|controls\n"
            "                              |materials]\n"
-           "                      [--time <0-24>] [--u <train position>]\n"
+           "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
+           "--tour-elapsed <seconds> "
+           "[--director]]\n"
            "                      [--frames <1-600>] [--size <width>x<height>]\n"
            "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
 }
@@ -253,26 +278,35 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                 return false;
             continue;
         }
+        if (arg == "--director")
+        {
+            options.director = true;
+            sceneOptions = true;
+            continue;
+        }
         if (arg == "--doctor")
         {
             if (!setMode(Mode::Doctor))
                 return false;
             continue;
         }
-        static const char *const kValueOptions[] = {"--screenshot", "--benchmark",
-                                                    "--track",      "--pack",
-                                                    "--camera",     "--scenery",
-                                                    "--light",      "--water",
-                                                    "--rain",       "--shadows",
-                                                    "--adaptive",   "--samples",
-                                                    "--time",       "--u",
-                                                    "--frames",     "--size",
-                                                    "--menu",       "--waves",
-                                                    "--renderer",   "--materials",
-                                                    "--graphics",   "--water-reflections",
-                                                    "--underwater", "--style",
-                                                    "--ssao",       "--particles",
-                                                    "--clouds",     "--reflect"};
+        static const char *const kValueOptions[] = {"--screenshot",   "--benchmark",
+                                                    "--track",        "--pack",
+                                                    "--camera",       "--scenery",
+                                                    "--light",        "--water",
+                                                    "--rain",         "--shadows",
+                                                    "--adaptive",     "--samples",
+                                                    "--time",         "--u",
+                                                    "--frames",       "--size",
+                                                    "--menu",         "--waves",
+                                                    "--renderer",     "--materials",
+                                                    "--graphics",     "--water-reflections",
+                                                    "--underwater",   "--ssao",
+                                                    "--particles",    "--clouds",
+                                                    "--reflect",      "--fly",
+                                                    "--render-scale", "--tour-at",
+                                                    "--tour-elapsed", "--headlight",
+                                                    "--style"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -329,6 +363,17 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = GraphicsSettings::particlesFromName(value, options.particles);
         else if (arg == "--clouds")
             ok = GraphicsSettings::cloudsFromName(value, options.clouds);
+        else if (arg == "--render-scale")
+        {
+            const std::string percent = value;
+            ok = !percent.empty() && percent.size() <= 3 &&
+                 percent.find_first_not_of("0123456789") == std::string::npos &&
+                 GraphicsSettings::renderScaleKnown(std::stoi(percent));
+            if (ok)
+                options.renderScale = std::stoi(percent);
+        }
+        else if (arg == "--headlight")
+            ok = readSwitch(value, options.headlight);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")
@@ -362,8 +407,19 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         else if (arg == "--time")
             ok = readNumber(value, 0.0f, 24.0f, options.time);
+        else if (arg == "--tour-at" || arg == "--tour-elapsed")
+        {
+            options.tourElapsed = arg == "--tour-elapsed";
+            ok = options.tourAt < 0 &&
+                 readNumber(value, 0.f, options.tourElapsed ? 3600.f : 120.f, options.tourAt);
+        }
         else if (arg == "--u")
             ok = readNumber(value, 0.0f, 65535.0f, options.trainU);
+        else if (arg == "--fly")
+        {
+            ok = readFly(value, options.fly);
+            options.flyPose = ok;
+        }
         else if (arg == "--frames")
         {
             float frames = 0;
@@ -381,6 +437,34 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         if (arg != "--screenshot" && arg != "--benchmark")
             sceneOptions = true;
+    }
+    if (options.flyPose)
+    {
+        if (options.camera != Camera::Keep && options.camera != Camera::Fly)
+        {
+            error = "--fly places the Fly camera: not with another --camera";
+            return false;
+        }
+        options.camera = Camera::Fly;
+    }
+    if (options.director && (options.tourAt < 0 || options.camera != Camera::Keep))
+    {
+        error = "--director requires --tour-at or --tour-elapsed without --camera";
+        return false;
+    }
+    if (options.tourAt >= 0 &&
+        (options.menu != Menu::None || options.flyPose ||
+         (options.camera != Camera::Keep && options.camera != Camera::Train &&
+          options.camera != Camera::Chase)))
+    {
+        error = "tour preview requires train or chase camera and no menu";
+        return false;
+    }
+    if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
+                                options.trainU >= 0 || options.time >= 0))
+    {
+        error = "tour preview uses the Grand Tour clock and track";
+        return false;
     }
     if (options.mode == Mode::Benchmark && !framesGiven)
         options.frames = kBenchmarkFrames;

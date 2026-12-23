@@ -198,6 +198,7 @@ bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "RideParityCheck OpenGL", nullptr, nullptr);
     if (!window)
@@ -272,6 +273,7 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "RideParityCheck Vulkan", nullptr, nullptr);
     if (!window)

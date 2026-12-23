@@ -12,6 +12,8 @@
 
 ## 怎麼用 CLI 驅動
 
+用 `smoke -Only track-rails` 驗證日照、紅樹林逆光（OpenGL 與 Vulkan）、黃昏與近景。在 Classic Faithful 32x - java-snapshot 下確認深棕木條與中性灰鋼軌，反光不應抹掉軌頭和側邊的明暗差。另用 `-BuiltIn` 測回退。
+
 - 成功：`smoke -Only cameras-chase`；看列車細節可用 `screenshot -Name train-close -AppArgs '--camera','chase','--u','30'`；鋼軌、墊板與道釘近看：`smoke -Only track-rails-close`。
 - 夜晚的車燈：`screenshot -Name train-night -AppArgs '--camera','chase','--time','22'`。
 - 枕木間距與快取網格由 `TrackSpacingCheck` 測試；樣條沒有 CLI 參數，要在選單 `Track` 的 `Spline` 切換。
@@ -31,3 +33,7 @@
 - 行駛或靜止時，駕駛室與綠衣服乘客都不會晃動變形；夜晚車頭燈與尾燈會發亮。
 - `Track` > `Samples: ON`：直線上的黃色橫線稀疏、彎道密集；切 `Adaptive: OFF` 後變成處處一樣密，`Track` 畫面下方的點數變成固定取樣的數字；切回 ON 鐵軌立刻變回自適應，且兩種下鐵軌看起來一樣平順（Chase 相機在急彎處比對）。Linear 樣條下直線段只有轉角兩側的點，鐵軌在轉角不歪斜。
 - `Grand Tour` 用三種 spline 各跑一圈：軌道沒有銳角的急彎或髮夾彎（岩山往東北出海、火山口上方的轉彎都是平順的大弧線）。
+
+## Cinematic Ride
+
+用 `--tour-at 19` 看山頂減速與俯衝，用 `--tour-at 58` 看跨越軌道參數零點時車頭與後車連接是否連續。一般 Grand Tour 的 Arc Length 開關和車速照舊。完整操作見 [啟動與選單](startup-and-panel.md)。

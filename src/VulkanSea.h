@@ -291,6 +291,16 @@ class VulkanSea : public VulkanRenderer::Overlay
         m_particlesPlan = particles;
         m_cloudsPlan = clouds;
     }
+    // ... and the Render Scale (phase 3d): its pictures at this percent of
+    // the window (RenderPlan::renderSize), the tone map stretching them
+    void setRenderScale(int percent)
+    {
+        m_renderScale = percent;
+    }
+    VkExtent2D sceneExtent() const // (the scene's picture as made)
+    {
+        return m_scene.extent;
+    }
     VkExtent2D reflectionExtent() const // (the mirrored picture as made)
     {
         return m_reflection.extent;
@@ -619,6 +629,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     RenderPlan::Ssao m_ssaoPlan;
     RenderPlan::Particles m_particlesPlan;
     RenderPlan::Clouds m_cloudsPlan;
+    int m_renderScale = 100;
     int m_mirrorDivisor = 4; // the mirrored picture's, as made
     bool m_mirrorDrawn = false;
     bool m_wetWanted = false; // this frame's

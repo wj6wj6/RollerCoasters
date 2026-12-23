@@ -26,12 +26,17 @@ struct Shadows
     int farSize = 0;
 };
 Shadows shadows(int level);
+// The maps a renderer keeps for Lighting (Shader or Classic) and a Shadows
+// level: Classic's shadows are planar and need none, so Off's small ones
+// there (Vulkan keeps its sun's maps in Classic too; phase 4's review).
+Shadows shadowMaps(bool lighting, int level);
 
 // The sea's reflections at a Water Reflections level: whether the scene is
 // drawn mirrored (else the sea mirrors the sky alone, worked out per pixel),
 // at what share of the window a side (SeaPlan::reflectionSize), and whether
 // the water traces what is on screen in it too (screen space reflections:
-// the sea's near-field, the ponds' banks).
+// the sea's near-field, the ponds' banks; and the rain's puddles and wet
+// walls, which without it mirror the sky alone).
 struct WaterReflections
 {
     bool mirror = true;
@@ -94,4 +99,10 @@ struct Clouds
     }
 };
 Clouds clouds(int level);
+
+// Render Scale (GraphicsSettings::renderScale): the side of the shader
+// path's 3D picture for a window side `size`, at `percent` of it (rounded,
+// at least 1; a percent outside 1..100 draws the window's size). The tone
+// map stretches it over the window; the interface is drawn at full size.
+int renderSize(int size, int percent);
 } // namespace RenderPlan

@@ -121,17 +121,29 @@ struct Options
     // (GraphicsSettings::Particles, ::Clouds), negative keeps them
     int particles = -1;
     int clouds = -1;
-    Switch adaptive = Switch::Keep; // Track > Adaptive
-    Switch samples = Switch::Keep;  // Track > Samples
-    Menu menu = Menu::None;         // --menu: a game menu screen left open
-    int waves = -1;                 // --waves: World > Waves (WaveModel), negative keeps it
+    // --render-scale: Video Settings > Render Scale, a percent of
+    // GraphicsSettings::kRenderScales (50 to 100); negative keeps it
+    int renderScale = -1;
+    Switch headlight = Switch::Keep; // Video Settings > Headlight (phase 3e: Classic's too)
+    Switch adaptive = Switch::Keep;  // Track > Adaptive
+    Switch samples = Switch::Keep;   // Track > Samples
+    Menu menu = Menu::None;          // --menu: a game menu screen left open
+    int waves = -1;                  // --waves: World > Waves (WaveModel), negative keeps it
     // --materials: the special materials off, or their reflections from the
     // sky only or traced on screen (Materials::Reflections); negative keeps it
     int materials = -1;
     int style = -1; // --style: Video Settings > Style (0 natural .. 3 painterly), negative keeps it
-    int reflect = -1;     // --reflect: World > Reflect (0 scene, 1 sky), negative keeps it
-    float time = -1.0f;   // --time: hour of the day, 0..24; negative keeps it
+    int reflect = -1;   // --reflect: World > Reflect (0 scene, 1 sky), negative keeps it
+    float time = -1.0f; // --time: hour of the day, 0..24; negative keeps it
+    bool director = false;
+    float tourAt = -1.0f; // authored cue, or elapsed seconds with --tour-elapsed
+    bool tourElapsed = false;
     float trainU = -1.0f; // --u: where the train is; negative keeps it
+    // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put
+    // there, turned by yaw and pitch in degrees (FlyCam::setPose()), to see
+    // the world from a given place, high over the sea for one
+    bool flyPose = false;
+    float fly[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     int frames = 5; // frames drawn before the screenshot is taken; --benchmark: measured (300)
     int width = 0;  // --size: the window, 0 keeps it
     int height = 0;

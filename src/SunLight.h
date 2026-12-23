@@ -128,6 +128,14 @@ struct FarShadowState
 
 namespace SunLight
 {
+// The sun's height (sunDirection()'s y) where the twilight is over and the
+// sky is night, about 19:15 and 04:45: the dusk's colours, the moon coming
+// out and the night's effects (sky.night) all take from 18:00 to here. (It
+// was -0.16, 18:45: from the pink sunset to a dark sky with the moon out
+// took half an hour.) The sky's GLSL has the same number (SkyHorizon.h,
+// skyMoonUp()).
+const float kTwilightEnd = -0.27f;
+
 // One shadow map's camera: an orthographic one looking along the light.
 struct Cascade
 {

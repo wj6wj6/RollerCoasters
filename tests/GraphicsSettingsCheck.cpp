@@ -105,6 +105,13 @@ int main()
     classicBloom.shadows = GraphicsSettings::ShadowsOff;
     classicBloom.detailChanged();
     expect(classicBloom.preset == Preset::Custom, "... but its shadows count");
+    // phase 3e: Classic's rain is as many streaks as Particles leaves
+    GraphicsSettings classicRain = classic;
+    classicRain.particles = GraphicsSettings::ParticlesMinimal;
+    classicRain.detailChanged();
+    expect(classicRain.preset == Preset::Custom, "... and its particles, the rain's, count");
+    expect(classicRain.summary() == "Graphics: Custom (classic, shadows, minimal particles)",
+           "F3 with Classic says fewer particles");
 
     // the headlight and the materials: no preset changes them
     GraphicsSettings bells;

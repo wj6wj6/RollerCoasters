@@ -1,7 +1,7 @@
 /************************************************************************
      File:        Mobs.h
 
-     Comment:     The island's grazing animals, a sheep, a pig and a cow,
+     Comment:     The island's grazing animals, chickens and flying wildlife,
                   built as a block game builds them: boxes measured in the
                   game's pixels (16 to a block), each box's faces cut from
                   one picture laid out the game's way (a box w wide, h tall
@@ -27,6 +27,15 @@ enum Kind
     SHEEP,
     PIG,
     COW,
+    CHICKEN,
+    BEE,
+    RED_PARROT,
+    BLUE_PARROT,
+    GREEN_PARROT,
+    PANDA,
+    GOAT,
+    FROG,
+    STRIDER,
     KIND_COUNT
 };
 
@@ -37,19 +46,26 @@ enum Skin
     SHEEP_WOOL, // the wool over them, see-through where there is none
     PIG_SKIN,
     COW_SKIN,
+    CHICKEN_SKIN,
+    BEE_SKIN,
+    RED_SKIN,
+    BLUE_SKIN,
+    GREEN_SKIN,
+    PANDA_SKIN,
+    GOAT_SKIN,
+    FROG_SKIN,
+    STRIDER_SKIN,
     SKIN_COUNT
 };
 
-// A picture as it comes (64 x 32 in the game's own size, or a multiple;
-// some packs make it 64 x 64 with the same layout in its upper half), RGBA,
-// row 0 at the top.
+// Native PNG dimensions, RGBA, row zero at the top.
 struct Picture
 {
     int width = 0, height = 0;
     std::vector<unsigned char> rgba;
 };
 
-// The built-in picture of a skin, 64 x 32.
+// The built-in picture of a skin in its native layout.
 Picture builtin(int skin);
 
 // The pack files a skin is read from, under the pack's
@@ -60,6 +76,17 @@ const char *packNames(int skin);
 // Can a picture of this size be laid out as the skins are (at least 64
 // wide, a multiple of 64, and half as tall or as tall)?
 bool fits(int width, int height);
+bool fitsParrot(int width, int height);
+inline auto validator(int skin)
+{
+    if (skin == FROG_SKIN)
+        return +[](int w, int h) { return w == h && w >= 48 && w % 48 == 0; };
+    if (skin == STRIDER_SKIN)
+        return +[](int w, int h) { return w >= 64 && w % 64 == 0 && h == w * 2; };
+    if (skin == PANDA_SKIN || skin == GOAT_SKIN)
+        return +[](int w, int h) { return w == h && w >= 64 && w % 64 == 0; };
+    return skin >= RED_SKIN ? fitsParrot : fits;
+}
 
 // One box of a model: where it is, in the game's pixels with y up from
 // the ground and the animal facing +z, and where its faces are in the
@@ -72,19 +99,15 @@ struct Box
     int u, v, w, h, d;
     bool lying;
     int skin;
-    int leg; // 0 for none, else which leg (1-4) it is or is wool round
+    int leg; // 0 fixed, 1-4 walking legs or 1-2 beating wings
 };
 
 // The boxes of an animal (with its wool, for the sheep).
 std::vector<Box> model(int kind);
 
-// A picture laid out on a square, the way both renderers take the skins
-// (step 10b): one half as tall as it is wide gets as many see-through rows
-// under it (64 x 32 -> 64 x 64), so its layout fills the upper half, as a
-// 64 x 64 pack picture's does. A face is then at v / 64 of the height,
-// whichever the picture was, and Vulkan (whose block pictures are square)
-// can take it as it is. With nearest texels the same ones are read.
-Picture square(Picture picture);
+// Pad to a square before upload. Frog UVs use 48 of 64 columns, strider UVs use
+// the left half of a 128-column square, including its lower rows.
+Picture square(Picture picture, int skin);
 
 // The skins as uploaded: a texture name for each.
 struct Skins

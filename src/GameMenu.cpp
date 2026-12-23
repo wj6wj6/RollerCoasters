@@ -564,7 +564,7 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
         }
         return;
     }
-    if (!hudHidden)
+    if (!hudHidden && tw.showClock < 0)
         drawHud(tw, gui, seconds);
 }
 
@@ -742,11 +742,16 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::SelectWorld);
         return;
     }
-    if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Load Track..."))
+    if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Auto Ride", onGrandTour(tw), ui::kYellow))
+    {
+        tw.beginShow();
+        return;
+    }
+    if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Load Track..."))
         show(tw, Screen::LoadTrack);
-    if (gui.button({cx - 100, y + 60, 98, kButtonH}, "Options..."))
+    if (gui.button({cx - 100, y + 76, 98, kButtonH}, "Options..."))
         show(tw, Screen::Options);
-    if (gui.button({cx + 2, y + 60, 98, kButtonH}, "Quit"))
+    if (gui.button({cx + 2, y + 76, 98, kButtonH}, "Quit"))
         tw.close();
 
     gui.text(2, gui.height() - 10, std::string("RollerCoasters ") + ROLLERCOASTERS_VERSION,
@@ -880,7 +885,12 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::World);
     if (gui.button({cx + 4, y + 72, 98, kButtonH}, "Controls..."))
         show(tw, Screen::Controls);
-    if (gui.button({cx - 102, y + 96, 204, kButtonH}, "Grand Tour"))
+    if (gui.button({cx - 102, y + 96, 98, kButtonH}, "Cinematic", onGrandTour(tw)))
+    {
+        tw.beginShow();
+        return;
+    }
+    if (gui.button({cx + 4, y + 96, 98, kButtonH}, "Grand Tour"))
     {
         grandTourCB(&tw);
         show(tw, Screen::None);
@@ -1073,54 +1083,34 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     bool changed = false;  // a detail: Graphics shows Custom
     bool repicked = false; // Graphics: every detail
 
-    // Graphics: Classic, Low, Medium, High (and Custom while the details
+    // Graphics: Classic, Low, Medium, High, Ultra (and Custom while the details
     // are none of them, left by the next click)
     std::vector<std::string> presets;
     for (int i = 0; i < GraphicsSettings::kPresets; ++i)
         presets.push_back(GraphicsSettings::name(static_cast<GraphicsSettings::Preset>(i)));
     int preset = static_cast<int>(g.preset);
     // Custom is listed only while the details are custom: a click steps
-    // off it to a preset (Classic or High), never onto it
+    // off it to a preset (Classic or Ultra), never onto it
     if (g.preset == GraphicsSettings::Preset::Custom)
         presets.push_back(GraphicsSettings::name(GraphicsSettings::Preset::Custom));
-    if (gui.cycle(left(gui, 0), "Graphics", presets, preset))
+    if (gui.cycle(wide(gui, 0), "Graphics", presets, preset))
     {
         g.apply(static_cast<GraphicsSettings::Preset>(preset));
         repicked = true;
     }
-    explain(left(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
-                           "Medium adds shadows and bloom; High everything."});
-    // the picture's style, beside Graphics and not set by it: as it is, or
-    // non-photorealistic (drawn in the post pass: a toon's cel bands and
-    // ink, pencil sketch, oil paint); Vulkan has no style pass yet and
-    // Classic no post pass: shown greyed out
-    static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
-    const bool drawing = tw.vulkan != nullptr; // what draws this run
-    if (drawing)
-        gui.button(right(gui, 0), "Style: OpenGL only", false);
-    else if (!g.lighting)
-        gui.button(right(gui, 0), "Style: " + kStyles[static_cast<size_t>(tw.settings.style)],
-                   false);
-    else if (gui.cycle(right(gui, 0), "Style", kStyles, tw.settings.style))
-        tw.damageMe();
-    explain(right(gui, 0), drawing ? std::vector<std::string>{"Toon, Sketch and Painterly:",
-                                                              "OpenGL only for now (Renderer)."}
-                           : g.lighting ? std::vector<std::string>{"Natural, or drawn as a toon,",
-                                                                   "a pencil sketch or oil paint."}
-                                        : std::vector<std::string>{"Needs Lighting: Shader."});
+    explain(wide(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
+                           "Medium: shadows, bloom. High: everything. Ultra: finest."});
 
     // Rows 1 to kVideoRows: a list between Graphics and the hints, scrolled
     // by the wheel where the window is too short for all of them (a block
     // game's Video Settings list; Done stays on screen at 240 units high)
-    constexpr int kVideoRows = 7;
+    constexpr int kVideoRows = 8;
     const int listTop = top(gui) + kRowStep;
     const int hintY = (std::min)(listTop + kVideoRows * kRowStep + 2, gui.height() - 51);
     const int visible = (std::max)(1, (hintY - 2 - listTop + kRowStep - kButtonH) / kRowStep);
     const int most = (std::max)(0, kVideoRows - visible);
     const Rect area = {gui.width() / 2 - 157, listTop - 2, 318, visible * kRowStep};
-    const float wheel = gui.wheel(area);
-    if (wheel != 0.0f)
-        m_videoScroll += wheel > 0.0f ? 1 : -1;
+    m_videoScroll += gui.wheelRows(area); // (a notch a row)
     m_videoScroll = (std::min)((std::max)(m_videoScroll, 0), most);
     const auto shown = [&](int row) {
         return row - 1 - m_videoScroll >= 0 && row - 1 - m_videoScroll < visible;
@@ -1167,7 +1157,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                 changed = true;
             }
             explain(R(1), {"The sun's shadows: Low only near the camera, Medium",
-                           "far too, High sharper far off, Ultra sharper near."});
+                           "far too, High sharper near and far, Ultra sharper near."});
         }
         else
         {
@@ -1268,10 +1258,17 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
             particles.push_back(GraphicsSettings::particlesName(i));
         for (int i = 0; i < GraphicsSettings::kCloudLevels; ++i)
             clouds.push_back(GraphicsSettings::cloudsName(i));
-        changed |= shaderCycle(L(5), "Particles", particles, g.particles);
+        // (phase 3e: Classic's rain too, ClassicFrame.h)
+        int particle =
+            (std::min)((std::max)(g.particles, 0), GraphicsSettings::kParticleLevels - 1);
+        if (gui.cycle(L(5), "Particles", particles, particle))
+        {
+            g.particles = particle;
+            changed = true;
+        }
         explain(L(5), shader ? std::vector<std::string>{"How much rain falls past the camera,",
                                                         "and the specks and bubbles in the sea."}
-                             : needsShader);
+                             : std::vector<std::string>{"How much rain falls past the camera."});
         changed |= shaderCycle(R(5), "Clouds", clouds, g.clouds);
         explain(R(5), shader ? std::vector<std::string>{"The clouds and their shadows: Off none,",
                                                         "Fast plainer, Fancy the finest."}
@@ -1281,11 +1278,13 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     if (shown(6))
     {
         // not set by the presets, as a block game's Bells & Whistles
-        if (shaderToggle(L(6), "Headlight", g.headlight))
+        // (phase 3e: Classic's too, one more fixed light, ClassicFrame.h)
+        if (gui.toggle(L(6), "Headlight", g.headlight))
             tw.graphicsChanged();
         explain(L(6), shader ? std::vector<std::string>{"A spotlight on the train's nose.",
                                                         "Graphics leaves it as it is."}
-                             : needsShader);
+                             : std::vector<std::string>{"A lamp on the train's nose: warm light",
+                                                        "on the ground and the blocks ahead."});
         // as a shader pack's settings: a screen of their own
         if (gui.button(R(6), "Materials...", shader))
             show(tw, Screen::Materials);
@@ -1299,10 +1298,37 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     // step 10g: the editing aids too; the default since step 10's end).
     static const std::vector<std::string> kRenderers = {"OpenGL", "Vulkan"};
     const bool vulkan = tw.savedOptions.renderer == AppControl::Renderer::Vulkan;
+    const bool drawing = tw.vulkan != nullptr; // what draws this run
     int renderer = vulkan ? 1 : 0;
     if (shown(7))
     {
-        if (gui.cycle(L(7), "Renderer", kRenderers, renderer))
+        // Render Scale (phase 3d), not set by the presets: the 3D picture
+        // drawn smaller and stretched, the interface sharp
+        std::vector<std::string> scales;
+        int scale = GraphicsSettings::kRenderScaleSteps - 1;
+        for (int i = 0; i < GraphicsSettings::kRenderScaleSteps; ++i)
+        {
+            scales.push_back(std::to_string(GraphicsSettings::kRenderScales[i]) + "%");
+            if (GraphicsSettings::kRenderScales[i] == g.renderScale)
+                scale = i;
+        }
+        if (shaderCycle(L(7), "Render Scale", scales, scale))
+        {
+            g.renderScale = GraphicsSettings::kRenderScales[scale];
+            tw.graphicsChanged();
+        }
+        explain(L(7), shader ? std::vector<std::string>{"The world drawn smaller and stretched:",
+                                                        "faster, softer. Graphics leaves it."}
+                             : needsShader);
+        // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
+        bool fullscreen = tw.fullscreen();
+        if (gui.toggle(R(7), "Fullscreen", fullscreen))
+            tw.setFullscreen(fullscreen);
+        explain(R(7), {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
+    }
+    if (shown(8))
+    {
+        if (gui.cycle(L(8), "Renderer", kRenderers, renderer))
         {
             tw.setRenderer(renderer == 1 ? AppControl::Renderer::Vulkan
                                          : AppControl::Renderer::OpenGL);
@@ -1315,13 +1341,24 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                             w.close();
                         });
         }
-        explain(L(7), {"Vulkan (the default) or OpenGL: both draw",
+        explain(L(8), {"Vulkan (the default) or OpenGL: both draw",
                        "the same picture. Changed at the next start."});
-        // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
-        bool fullscreen = tw.fullscreen();
-        if (gui.toggle(R(7), "Fullscreen", fullscreen))
-            tw.setFullscreen(fullscreen);
-        explain(R(7), {tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
+        // the picture's style, beside Renderer and not set by it: as it is, or
+        // non-photorealistic (drawn in the post pass: a toon's cel bands and
+        // ink, pencil sketch, oil paint); Vulkan has no style pass yet and
+        // Classic no post pass: shown greyed out
+        static const std::vector<std::string> kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
+        if (drawing)
+            gui.button(R(8), "Style: OpenGL only", false);
+        else if (!g.lighting)
+            gui.button(R(8), "Style: " + kStyles[static_cast<size_t>(tw.settings.style)], false);
+        else if (gui.cycle(R(8), "Style", kStyles, tw.settings.style))
+            tw.damageMe();
+        explain(R(8), drawing      ? std::vector<std::string>{"Toon, Sketch and Painterly:",
+                                                              "OpenGL only for now (Renderer)."}
+                      : g.lighting ? std::vector<std::string>{"Natural, or drawn as a toon,",
+                                                              "a pencil sketch or oil paint."}
+                                   : std::vector<std::string>{"Needs Lighting: Shader."});
     }
 
     if (changed)
@@ -1541,15 +1578,17 @@ void GameMenu::drawControls(TrainWindow &tw, ui::Gui &gui)
     // The list: name, key, second key, Reset; rows that fit, scrolled by the wheel.
     const int x0 = cx - 157;
     const int listTop = 30;
-    const int listBottom = gui.height() - 52;
+#ifdef _WIN32
+    const int listBottom = gui.height() - 52; // Lock Windows Key goes below it
+#else
+    const int listBottom = gui.height() - 30;
+#endif
     const ui::Rect area = {x0 - 2, listTop - 1, 320, listBottom - listTop + 2};
     const std::vector<KeyRow> rows = keyRows();
     const int count = static_cast<int>(rows.size());
     const int visible =
         (listBottom - listTop) / kKeyRowStep > 0 ? (listBottom - listTop) / kKeyRowStep : 1;
-    const float wheel = gui.wheel(area);
-    if (wheel != 0.0f)
-        m_keyScroll += wheel > 0.0f ? 1 : -1;
+    m_keyScroll += gui.wheelRows(area); // (a notch a row)
     const int most = count > visible ? count - visible : 0;
     m_keyScroll = m_keyScroll < 0 ? 0 : (m_keyScroll > most ? most : m_keyScroll);
     gui.fill(area, {0, 0, 0, 90});
@@ -1605,9 +1644,12 @@ void GameMenu::drawControls(TrainWindow &tw, ui::Gui &gui)
 
     // Not a key, but where a block game's players look for keyboard
     // settings: the Windows key does nothing while playing (WindowsKey.h).
+    // Windows only: on Linux the desktop takes the key before any window.
+#ifdef _WIN32
     if (gui.toggle({cx - 155, gui.height() - 47, 310, kButtonH}, "Lock Windows Key",
                    keys.lockWindowsKey))
         tw.keysChanged();
+#endif
     const int buttonsY = gui.height() - 25;
     if (gui.button({cx - 155, buttonsY, 150, kButtonH}, "Reset All", !keys.allDefault()))
     {

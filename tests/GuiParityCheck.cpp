@@ -154,6 +154,7 @@ bool drawOpenGL(std::vector<unsigned char> (&rgba)[kScreens], std::vector<unsign
                 std::string &error)
 {
     glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "GuiParityCheck OpenGL", nullptr, nullptr);
     if (!window)
@@ -209,6 +210,7 @@ bool drawVulkan(std::vector<unsigned char> (&rgba)[kScreens], VulkanRenderer::In
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "GuiParityCheck Vulkan", nullptr, nullptr);
     if (!window)

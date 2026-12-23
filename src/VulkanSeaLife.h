@@ -71,7 +71,7 @@ class VulkanSeaLife : public VulkanSea::Drawer
     // creature stays plain), onto the card. Waits for the card first.
     bool setPictures(const std::vector<SeaCreatures::Picture> &pictures, std::string &error);
     // Where the sea life is in the next frame: OceanWorld::seaLife(seconds).
-    void set(float seconds);
+    void set(float seconds, float show = -1);
     // The boxes, a draw for each picture, into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
@@ -92,7 +92,12 @@ class VulkanSeaLife : public VulkanSea::Drawer
     // none with the built-in look
     int picturesWorn() const
     {
-        return static_cast<int>(m_pictureImages.size());
+        // The final descriptor holds the built-in tour atlas, not a pack skin.
+        int worn = 0;
+        for (size_t i = 0; i + OceanWorld::builtInLifePictures < m_pictures.size(); ++i)
+            if (m_pictures[i].width > 0)
+                ++worn;
+        return worn;
     }
     const std::string &error() const
     {
@@ -167,6 +172,7 @@ class VulkanSeaLife : public VulkanSea::Drawer
     VkBuffer m_cubeVertices = VK_NULL_HANDLE, m_cubeIndices = VK_NULL_HANDLE;
     VkDeviceMemory m_cubeVertexMemory = VK_NULL_HANDLE, m_cubeIndexMemory = VK_NULL_HANDLE;
 
+    float m_show = -1;
     float m_seconds = 0.0f;
     std::vector<OceanWorld::Box> m_boxes; // kept, so their memory is too
     int m_boxesDrawn = 0;

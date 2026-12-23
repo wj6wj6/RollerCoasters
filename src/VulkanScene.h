@@ -76,7 +76,8 @@ class VulkanScene
         float eye[3];  // where the camera is
         float look[3]; // ... and which way it looks
         int pixelWidth = 0, pixelHeight = 0;
-        float hour = 12.0f;   // the time of day
+        float hour = 12.0f; // the time of day
+        float show = -1;
         float seconds = 0.0f; // the run's clock: the waves, the clouds, what moves
         bool sun = true;      // Lighting: Sun (else Basic, the fixed lights)
         bool water = true;    // World > Water (ADR 0032: with the fixed lights too, plainer)
@@ -97,8 +98,9 @@ class VulkanScene
         RenderPlan::Ssao ssaoPlan;
         RenderPlan::Particles particles;
         RenderPlan::Clouds clouds;
-        float rain = 0.0f;    // how hard it rains, 0 to 1 (SunLight::Weather)
-        float wetness = 0.0f; // how wet the ground is, 0 to 1
+        int renderScale = 100; // ... and the Render Scale, in percent (phase 3d)
+        float rain = 0.0f;     // how hard it rains, 0 to 1 (SunLight::Weather)
+        float wetness = 0.0f;  // how wet the ground is, 0 to 1
         // The track and the train on it (trainU where the train is), shown
         // or not; its parts (TrainModel::parts) as they are this frame.
         const CTrack *track = nullptr;
@@ -113,6 +115,13 @@ class VulkanScene
         // the track's and the train's planar shadows on the flat island.
         bool horizon = false;
         bool planarShadows = false;
+        // Phase 3e of the Video Settings (ClassicFrame.h), with Lighting off:
+        // the train's headlight, one more fixed light (TrainView::
+        // classicHeadlight(); off: none), and the rain's streaks, two points
+        // each (TrainView::classicRain(); none or empty: no rain), drawn
+        // last, over the planar shadows.
+        BlockMesh::Spot headlight;
+        const std::vector<float> *rainLines = nullptr;
         // The sun's frame as TrainView fills it for OpenGL (fillLightingFrame:
         // the casters' box, the train, the weather, the materials, Top's
         // orthographic camera); the scene adds what renderAdvancedFrame()

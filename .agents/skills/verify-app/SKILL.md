@@ -15,6 +15,8 @@ description: 驗證 RollerCoasters 的改動在實際程式裡真的有效。改
 
 ## 2. 確認環境能取得證據
 
+畫面驗收以本機 Classic Faithful 32x - java-snapshot 為主，核對截圖命令列的 `--pack`。跨工作樹時可傳 `-ReviewPack <ZIP 路徑>`，詳見 docs/operations.md。沒有此包時註明並使用內建貼圖。空狀態或回退測試另加 `-BuiltIn`。
+
 程式只能在 Windows 上執行（Win32 視窗程序與輸入、觸控板的 Direct Manipulation）。
 
 - 有 Windows 且有顯示卡：先建置，再跑 `pwsh -File scripts/control-app.ps1 doctor`。任何 `FAIL` 都要先處理，尤其是 `shader lighting` 與 `post effects`。

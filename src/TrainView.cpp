@@ -18,14 +18,17 @@
 #include <iostream>
 #include <math.h>
 
-// we will need OpenGL, and OpenGL needs windows.h
+// we will need OpenGL, and OpenGL on Windows needs windows.h
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <glad/glad.h>
 #include <glm/glm.hpp>
-#include "GL/GLU.h"
+#include "Utilities/SystemGL.h"
 
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "TourShow.h"
 #include "VulkanGame.h"
 #include "Utilities/3DUtils.h"
 #include "TrackRenderer.H"
@@ -36,12 +39,14 @@
 #include "PixelArt.h"
 #include "TrackInsert.h"
 #include "ClassicFrame.h"
+#include "MatrixMath.h"
 #include "ControlPointShape.h"
 #include "EditOverlay.h"
 #include "Utilities/Platform.H"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 
@@ -156,6 +161,7 @@ static void touchpadMoves(void *data, float dx, float dy, float scale)
     else
         view->arcball.touchpadGesture(dx, dy, scale, pan);
 }
+#endif // _WIN32: on Linux GLFW's scroll events (whole notches) reach the cameras
 
 // The field of view the World, Train, Chase and Fly cameras start with, in
 // degrees; the FOV slider changes all of them (TrainView::setFieldOfView).
@@ -201,9 +207,11 @@ TrainView::TrainView()
 
 TrainView::~TrainView()
 {
+#ifdef _WIN32
     if (mouseCaptured)
         ClipCursor(nullptr);
     touchpad.detach();
+#endif
     platform::removeTimeout(redrawSoon, this);
     if (PerfStats::active() == &perf)
         PerfStats::setActive(nullptr);
@@ -212,7 +220,9 @@ TrainView::~TrainView()
 void TrainView::attach(GLFWwindow *window)
 {
     m_window = window;
+#ifdef _WIN32
     m_hwnd = window ? glfwGetWin32Window(window) : nullptr;
+#endif
     m_contextValid = false;
     damage(1);
 }
@@ -221,6 +231,14 @@ void TrainView::resize(int width, int height)
 {
     m_width = width > 0 ? width : 1;
     m_height = height > 0 ? height : 1;
+#ifndef _WIN32
+    // The mouse look measures each move from the view's centre (GLFW's
+    // unbounded cursor while captured): a new size (F11) moves the centre,
+    // so the cursor goes there too, or the next move would turn the view
+    // by half the change.
+    if (mouseCaptured)
+        centerCursor();
+#endif
     damage(1);
 }
 
@@ -327,6 +345,15 @@ void TrainView::setMouseCaptured(bool captured)
     if (captured == mouseCaptured)
         return;
     mouseCaptured = captured;
+#ifndef _WIN32
+    // X11 (and Wayland through XWayland): GLFW grabs the pointer and keeps
+    // it in the window, the moves still coming as positions; ClipCursor's job.
+    if (m_window)
+        glfwSetInputMode(m_window, GLFW_CURSOR,
+                         captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    if (captured)
+        centerCursor();
+#else
     HWND canvas = static_cast<HWND>(m_hwnd);
     if (captured)
     {
@@ -351,6 +378,7 @@ void TrainView::setMouseCaptured(bool captured)
         if (m_window)
             glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     }
+#endif
     damage(1);
 }
 
@@ -358,14 +386,22 @@ void TrainView::setMouseCaptured(bool captured)
 void TrainView::cameraChanged()
 //========================================================================
 {
+#ifdef _WIN32
     // A first-person view that keeps spinning after a flick is disorienting.
     touchpad.inertia = tw->settings.camera != CameraView::Fly &&
                        tw->settings.camera != CameraView::Train &&
                        tw->settings.camera != CameraView::Chase;
+#endif
     // Each ride starts looking ahead, and the Chase camera from behind.
     headDragging = false;
     headLook.reset();
     chaseLook.reset();
+    if (tw->settings.camera == CameraView::Chase)
+    {
+        m_chase.reset();
+        m_chaseFrontKnown = false;
+        m_chaseSpeed = 0;
+    }
     if (tw->settings.camera != CameraView::Fly)
     {
         setMouseCaptured(false);
@@ -1462,8 +1498,10 @@ void TrainView::draw()
     m_needsDraw = false;
     // A new window (or GL context) needs the touchpad's hook again; the
     // window proc is wrapped once the window exists (attach()).
+#ifdef _WIN32
     if (m_hwnd)
         touchpad.attach(m_hwnd, touchpadAccepts, touchpadMoves, this);
+#endif
     // Renderer: Vulkan (step 10f): the same frame without OpenGL
     if (tw && tw->vulkan)
     {
@@ -1630,6 +1668,11 @@ void TrainView::drawFrame()
     glLightfv(GL_LIGHT2, GL_POSITION, lightPosition3);
     glLightfv(GL_LIGHT2, GL_DIFFUSE, blueLight);
 
+    // Phase 3e of the Video Settings: with Lighting: Classic, the train's
+    // headlight, one more fixed light (GL_LIGHT3, a spotlight: ClassicFrame.h);
+    // the shader path lights it itself, so off there
+    BlockMesh::setSpotLight(classicHeadlight(advanced));
+
     //*********************************************************************
     // now draw the ground plane
     //*********************************************************************
@@ -1679,6 +1722,19 @@ void TrainView::drawFrame()
         setupShadows();
         drawStuff(true);
         unsetupShadows();
+    }
+
+    // Phase 3e: the rain last, over the planar shadows too (ClassicFrame.h)
+    {
+        float inverse[16], view[16];
+        for (int i = 0; i < 16; ++i)
+            view[i] = static_cast<float>(m_editCamera.view[i]);
+        if (!invert(view, inverse))
+            identity(inverse);
+        const float eye[3] = {inverse[12], inverse[13], inverse[14]};
+        classicRain(advanced, eye, m_rainLines);
+        if (!m_rainLines.empty())
+            drawClassicRain(m_rainLines);
     }
     finishGlFrame();
 }
@@ -1801,6 +1857,24 @@ void TrainView::setProjection()
 //
 // * The selected camera's projection and view matrices
 //========================================================================
+static float showGlance(float story)
+{
+    const float chase =
+        TourShow::fade(story, 33.95f, 34.65f) - TourShow::fade(story, 35.1f, 35.85f);
+    const float blast = TourShow::fade(story, 35.85f, 36.5f) - TourShow::fade(story, 36.5f, 37.35f);
+    return -3.6f * chase - 5.6f * blast +
+           7.5f * (TourShow::fade(story, 39.3f, 40.3f) - TourShow::fade(story, 40.42f, 41.55f));
+}
+
+static float showPitch(float story)
+{
+    return (-3.6f +
+            7.5f * (TourShow::fade(story, 89.4f, 90.65f) - TourShow::fade(story, 94.1f, 95.5f)) +
+            6 * TourShow::fade(story, 103, 109) +
+            5 * (TourShow::fade(story, 39.6f, 41.4f) - TourShow::fade(story, 41.55f, 42.9f)) +
+            5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));
+}
+
 void TrainView::cameraMatrices(CameraMatrices &result)
 //========================================================================
 {
@@ -1861,6 +1935,27 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             Pnt3f side;
             makeTrackFrame(forward, side, up);
             eye = position + up * 3.0f + forward * 3.0f;
+            // Both sides of the Auto Ride blend must start with the same rider frame.
+            // Compute it after placing the eye and after any chase rig calculations.
+            const auto prepareRiderFrame = [&]() {
+                // Sample the same path on seeks and playback. Keep the eye on
+                // the car, but anticipate the turn and bank into it slightly.
+                const float now = static_cast<float>(tw->showClock);
+                const auto direction = [&](float offset) {
+                    float t = std::clamp(now + offset, 0.0f, TourShow::duration);
+                    Pnt3f v = m_pTrack->evaluateTangent(TourShow::position(t), splineType);
+                    v.normalize();
+                    return v;
+                };
+                const Pnt3f before = direction(-0.32f), after = direction(0.42f);
+                forward = before + direction(-0.12f) * 2.0f + forward * 2.0f +
+                          direction(0.22f) * 2.0f + after;
+                forward.normalize();
+                makeTrackFrame(forward, side, up);
+                const float turn = (after.x - before.x) * side.x + (after.z - before.z) * side.z;
+                up = up + side * std::clamp(turn * 0.085f, -0.105f, 0.105f);
+                up.normalize();
+            };
             // The Chase camera follows the train from behind and above, like a
             // third person view: the whole train and the track ahead in view,
             // the last rider low in the picture (ChaseRig works out where
@@ -1873,7 +1968,14 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             if (tw->settings.camera == CameraView::Chase)
             {
                 const ChaseRig::Train train = {TrainModel::length(), TrainModel::riderTop()};
-                const float fovY = m_fieldOfView;
+                // The trailing camera reaches the arch and the whale after the front car.
+                const float t = static_cast<float>(tw->showClock);
+                const float reef = TourShow::fade(t, 79, 81) - TourShow::fade(t, 82.6f, 84.5f);
+                const float finale = TourShow::fade(t, 104, 109);
+                const float arch =
+                    TourShow::fade(t, 40.35f, 41.9f) - TourShow::fade(t, 42.4f, 43.65f);
+                const float fovY =
+                    t < 0 ? m_fieldOfView : TourShow::fov(t) + 8 * (reef + finale + arch);
                 const ChaseRig::Placement open = ChaseRig::plan(train, fovY);
                 const float uLast = TrainModel::parameterBehind(*m_pTrack, m_pTrack->trainU,
                                                                 train.length, splineType);
@@ -1908,11 +2010,12 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                     m_chaseTrack,
                     [this](const ChaseRig::Point &p) { return chaseBlocked(Pnt3f(p.x, p.y, p.z)); },
                     train, fovY, dt, {lastHead.x, lastHead.y, lastHead.z}, m_chaseSpeed);
+                const Pnt3f frontEye = eye;
                 eye = Pnt3f(follow.eye.x, follow.eye.y, follow.eye.z);
                 Pnt3f ahead = forward;
                 ahead.normalize();
-                Pnt3f look =
-                    position + ahead * (open.lookAhead - train.length) + up * open.lookHeight;
+                Pnt3f look = position + ahead * (open.lookAhead - train.length) +
+                             up * (open.lookHeight + 4 * reef + 3 * finale + 16 * arch);
                 // Dragged round: the view swings round the middle of the
                 // train, and where blocks stand between the train and the
                 // camera it comes in front of them, as a block game's third
@@ -1948,10 +2051,28 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                             }
                     }
                 }
-                perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, result.projection);
+                // Carry the glance through the pull-back so the dragon enters in frame.
+                if (tw->autoShot())
+                    look = look + (forward * up) * (1.35f * showGlance(t));
+                const float blend = t < 0 ? 1.0f : tw->chaseBlend;
+                Pnt3f cameraUp(0, 1, 0);
+                float fov = fovY;
+                if (blend < 1)
+                {
+                    // Arc over the passengers instead of cutting through the cars.
+                    prepareRiderFrame();
+                    const float front = 1 - blend;
+                    const Pnt3f frontLook = frontEye + forward * 15.0f +
+                                            (forward * up) * showGlance(t) + up * showPitch(t);
+                    eye = frontEye * front + eye * blend + up * (20 * front * blend);
+                    look = frontLook * front + look * blend;
+                    cameraUp = up * front + cameraUp * blend;
+                    fov = TourShow::fov(t) * front + fovY * blend;
+                }
+                perspective(fov, aspect, 0.5f, 3000.0f, result.projection);
                 const float from[3] = {eye.x, eye.y, eye.z};
                 const float at[3] = {look.x, look.y, look.z};
-                const float skyUp[3] = {0.0f, 1.0f, 0.0f};
+                const float skyUp[3] = {cameraUp.x, cameraUp.y, cameraUp.z};
                 lookAt(from, at, skyUp, result.view);
                 return;
             }
@@ -1960,15 +2081,21 @@ void TrainView::cameraMatrices(CameraMatrices &result)
             m_chaseSpeed = 0.0f;
             // The rider may turn their head; the view still moves with the train.
             Pnt3f viewForward, viewUp;
+            if (tw->showClock >= 0)
+                prepareRiderFrame();
             headLook.apply(forward, side, up, viewForward, viewUp);
             forward = viewForward;
             up = viewUp;
         }
 
-        perspective(m_fieldOfView, aspect, 0.5f, 3000.0f, result.projection);
+        const float story = static_cast<float>(tw->showClock);
+        perspective(story < 0 ? m_fieldOfView : TourShow::fov(story), aspect, 0.5f, 3000.0f,
+                    result.projection);
         // tipped down a little: on a climb the rider still sees the land
         // below and not only the sky
-        const Pnt3f target = eye + forward * 15.0f + up * -3.6f;
+        // Lead the bend just enough to frame the trees before the dragon breaks cover.
+        const Pnt3f target =
+            eye + forward * 15.0f + (forward * up) * showGlance(story) + up * showPitch(story);
         const float from[3] = {eye.x, eye.y, eye.z};
         const float at[3] = {target.x, target.y, target.z};
         const float riderUp[3] = {up.x, up.y, up.z};
