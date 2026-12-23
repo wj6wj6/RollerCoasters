@@ -607,6 +607,17 @@ int main()
         if (hits != (t == 105.3f ? 14 : (t == 105.75f ? 1 : 160)))
             return 1;
     }
+    for (float t : {119.7f, 118.9f, 119.7f})
+    {
+        OceanWorld::seaLife(0, boxes, &pictures, t);
+        int willow = 0;
+        for (const auto &box : boxes)
+            if (box.colour[0] == 255 && box.colour[1] == 214 && box.colour[2] == 105 &&
+                box.glow > 0)
+                ++willow;
+        if (willow != (t == 119.7f ? 34 : 0))
+            return 1;
+    }
     // The inner star should still be fully lit when the show clock stops.
     // Seeking back through the paired fans must give the same final frame.
     const auto finalStar = [&]() {

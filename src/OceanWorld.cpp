@@ -3460,6 +3460,43 @@ constexpr Shell finale[] = {
     {119.32f, -17, 76, -186, 21, 4, BurstShape::Star},
 };
 
+// Let the two flanking shells shed golden willow trails as the star opens.
+// All samples follow the same drag and gravity curve as their leading ember.
+void willowCurtain(Life &life, const Shell &shell, float age)
+{
+    if (age < 0.48f || age >= 2.4f)
+        return;
+    for (int i = 0; i < 17; ++i)
+    {
+        const float k = static_cast<float>(i);
+        const float a = 2.399963f * k;
+        const float radius = shell.radius * (0.72f + 0.23f * cosf(3.2f * k));
+        const float height = 0.28f + 0.48f * sinf(k * 4.3f);
+        const float lifetime = 1.83f + 0.22f * sinf(a);
+        const float light = TourShow::fade(age, 0.48f, 0.82f) *
+                            (1 - TourShow::fade(age, lifetime - 0.5f, lifetime));
+        if (light <= 0)
+            continue;
+        for (int j = 0; j < 10; ++j)
+        {
+            const float trail = static_cast<float>(j);
+            const float u = age - 0.045f * trail;
+            if (u < 0.33f)
+                continue;
+            const float drift = (u - 0.48f) * (5.5f + 2.5f * sinf(k));
+            const float reach = radius * (1 - expf(-2.15f * u)) + drift;
+            const float x = shell.x + reach * cosf(a);
+            const float z = shell.z + reach * sinf(a);
+            const float y = shell.y + radius * height * (1 - expf(-2.15f * u)) - 13 * u * u;
+            const float r = (0.92f - 0.065f * trail) * sqrtf(light);
+            life.colour(255, 214 - 9 * j, 105 - 8 * j);
+            life.glow = light * (1.78f - 0.12f * trail) * (0.92f + 0.08f * sinf(19 * u + k));
+            life.box(x - r, y - r * 1.35f, z - r, x + r, y + r * 1.35f, z + r);
+        }
+    }
+    life.glow = 0;
+}
+
 void tourSparks(Life &life, float t)
 {
     if (t >= 29 && t < 37)
@@ -3527,6 +3564,9 @@ void tourSparks(Life &life, float t)
                 life.colour(255, 246, 209);
                 life.box(cx - r, cy - r, cz - r, cx + r, cy + r, cz + r);
             }
+            if (k >= lead && shell.shape == BurstShape::Ball && shell.time >= 118 &&
+                shell.time < 119)
+                willowCurtain(life, shell, age);
             // Stable per-spark lifetimes avoid synchronized blinking on seek.
             bool star = shell.shape == BurstShape::Star;
             bool fan = shell.shape == BurstShape::Fan;
