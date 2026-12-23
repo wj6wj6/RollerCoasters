@@ -159,6 +159,17 @@ int main()
         if (carts != (t == 34.8f || t == 36.f ? 1 : 0) || (embers > 0) != (t == 36.38f))
             return 1;
     }
+    for (float cue : {36.32f, 35.9f, 37.1f, 36.32f})
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, cue);
+        int tips = 0;
+        for (const auto &box : boxes)
+            if (box.glow > 0 && box.colour[0] == 255 && box.colour[1] == 221 &&
+                box.colour[2] == 105)
+                ++tips;
+        if (tips != (cue == 36.32f ? 26 : 0))
+            return 1;
+    }
     // Seeking across the impact must not restore the old glowing spray.
     for (float t : {42.2f, 41.6f, 40.4f, 41.6f, 46.0f, -1.0f})
     {
