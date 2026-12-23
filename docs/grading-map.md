@@ -24,7 +24,7 @@
 | UI：top-down view | ✅ | 快捷欄 `4` Top 相機（正交投影） | `TrainView.cpp` `cameraMatrices()` |
 | UI：train view | ✅ | 快捷欄 `2` Train 相機（第一人稱，可轉頭）；`3` Chase 追車鏡頭 | `TrainView.cpp`、`Utilities/HeadLook.*`、`ChaseRig.*` |
 | 新增、移動、刪除控制點 | ✅ | `6` 開 Edit；`7` 在軌道上點一下新增；拖箭頭或 `G` 移動；`8`／`Delete` 刪除；`Ctrl+Z` 復原 | `TrackInsert.*`、`TransformGizmo.*`、`TrackHistory.*` |
-| 存讀控制點 | ✅ | Esc →`Track`→`Save Track`／`Load Track`（`TrackFiles\*.txt`）；拖 `.txt` 進視窗 | `Track.cpp`；測試 `TrackRoundTripCheck` |
+| 存讀控制點 | ✅ | Esc →`Track`→`Save...`／`Load...`（`TrackFiles\*.txt`）；拖 `.txt` 進視窗 | `Track.cpp`；測試 `TrackRoundTripCheck` |
 | C1／G1 軌道 | ✅ | Esc →`Track`→`Spline`：`Linear`（C0）、`Cardinal Cubic`（C1）、`Cubic B-Spline`（C2，預設） | `Track.cpp` `evaluatePosition()` |
 | 有火車 | ✅ | 熔爐車頭加 5 節礦車，乘客依坡度做動作；`P` 開始 | `TrainModel.*` |
 | 有地面 | ✅ | 方塊島嶼；`--scenery off` 是平坦草地島 | `LandWorld.*` |
@@ -36,10 +36,10 @@
 | 評分項 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
 | Height maps | ✅ | `V` 切到 `Height Map`（課程 200 張高度圖做成 3D 貼圖、三層疊加）；`smoke -Only world-waves-heightmap` | `WaterSurface.*`、`WaterWaves.*`、[ADR 0021](adr/0021-height-map-and-wave-equation-water.md) |
-| Sine waves | ✅ | `V` 切到 `Gerstner`（預設，8 組 Gerstner 波） | `UnderwaterOptics.h` `oceanWaves()`、`PostEffects.cpp` `kWaterVertex` |
+| Sine waves | ✅ | `V` 切到 `Gerstner`（8 組 Gerstner 波；預設是三者合一的 `Blend`） | `UnderwaterOptics.h` `oceanWaves()`、`SeaGlsl.cpp` `kWaterVertex` |
 | Wave equation | ✅ | `V` 切到 `Wave Equation`；`B` 丟石頭；列車穿過海面、下雨都激起漣漪；`smoke -Only world-waves-equation` | `WaterSurface.*`（GPU ping-pong FBO）、`WaterWaves.*` `WaveGrid` |
 | Sky mapping refraction and reflection | ✅ #91 | Esc →`World`→`Reflect: Sky`（或 `--reflect sky`）：只用天空環境反射與折射；`smoke -Only world-water-sky`。⚠️ 環境是程序式天空函數，不是 cube map 圖片 | `SeaGlsl.cpp` `skyEnv()` |
-| Multi-passed scenic refraction and reflection | ✅ | `Reflect: Scene`（預設）：反射 pass（鏡射相機與裁切面）、SSR、水下場景的折射與深度、Beer-Lambert 吸收、Fresnel | `PostEffects.cpp` `renderAdvancedFrame()`、`kWaterFragment` |
+| Multi-passed scenic refraction and reflection | ✅ | `Reflect: Scene`（預設）：反射 pass（鏡射相機與裁切面）、SSR、水下場景的折射與深度、Beer-Lambert 吸收、Fresnel | `PostEffects.cpp` `renderAdvancedFrame()`、`SeaGlsl.cpp` `kWaterFragment` |
 | Caustics effect | ✅ | 白天潛到水下（`--u 14 --camera chase`）或從岸邊看淺海的海底 | `UnderwaterOptics.h` `causticsRgb()`、`AdvancedLighting.cpp` |
 
 ## Advance：Rendering techniques
@@ -49,9 +49,9 @@
 | 項目 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
 | 海面 shader：Gerstner 波、海岸 SDF 碎浪與泡沫、GGX 日光反射、Fresnel、波光粼粼的閃光點 | ✅ | 正午與黃昏從 Chase 看海（`--u 22 --time 18`） | `SeaGlsl.cpp` `kWaterFragment`、`kWaterFragmentTail` |
-| 水下光學：Snell 窗、體積光柱、Jacobian 焦散、水色吸收（#87 調成較自然的水下色調） | ✅ | `smoke -Only world-underwater`；在水下往上看 | `UnderwaterOptics.h`、`PostEffects.cpp` `kShaftsFragment`、`kUnderwaterFragment` |
+| 水下光學：Snell 窗、體積光柱、Jacobian 焦散、水色吸收（#87 調成較自然的水下色調） | ✅ | `smoke -Only world-underwater`；在水下往上看 | `UnderwaterOptics.h`、`SeaGlsl.cpp` `kShaftsFragment`、`kUnderwaterFragment` |
 | 光影：兩層 shadow map 與 PCF 軟陰影、SSAO、Bloom、god rays、樹葉透光 | ✅ | Esc →`Video Settings` 逐項切換對照（`Shadows`、`SSAO`…） | `AdvancedLighting.*`、`PostEffects.cpp` |
-| 下雨濕地與水窪反射、天空與日夜 | ✅ | `--rain on`；`World`→`Time` 拉到 18–22 | `PostEffects.cpp` `kWetFragment`、`SkyHorizon.h` |
+| 下雨濕地與水窪反射、天空與日夜 | ✅ | `--rain on`；`World`→`Time` 拉到 18–22 | `SeaGlsl.cpp` `kWetFragment`、`SkyHorizon.h` |
 | 多層雲與雲影、晴夜極光、大氣霧 | ✅ #89 #125 #128 | `World`→`Time` 拉到 12、18、22；`smoke -Only light-sky-night` | `SkyHorizon.h`、`PostEffects.cpp` |
 | 特殊材質：GGX、clear coat、閃光、薄膜干涉、螢幕空間材質反射 | ✅ #88 | Esc →`Video Settings`→`Materials...`；平坦島北邊的展示台 | `Materials.*`、`MaterialOptics.h` |
 
@@ -63,7 +63,7 @@
 | 視錐剔除（frustum culling）分塊 | ✅ | F3 | `Frustum.*`；測試 `FrustumCheck` |
 | 渲染快取：外圍粗 shadow map 只在需要時重畫、跨 pass 共用 | ✅ | F3 的 `Shadow maps` 時間 | [ADR 0023](adr/0023-render-caches-across-passes.md)；測試 `RenderCacheCheck` |
 | 軌道自適應細分（依曲率取樣） | ✅ | Esc →`Track`→`Adaptive`、`Samples` 顯示取樣點 | `TrackSampling.*`、[ADR 0020](adr/0020-adaptive-track-subdivision.md) |
-| 半解析度反射、光柱場預先畫成兩張圖、海岸 SDF 貼圖 | ✅ | F3 的 `Reflection`、`Post effects` | `PostEffects.cpp` |
+| 降解析度反射（預設 1/4，依畫質 1/8～1/2）、光柱場預先畫成兩張圖、海岸 SDF 貼圖 | ✅ | F3 的 `Reflection`、`Post effects` | `PostEffects.cpp` |
 | 世界存檔與背景執行緒生成 | ✅ | 第二次啟動直接讀 `data\saves\*.world` | `WorldSave.h`、`LandWorld::Build`、`OceanWorld::Build` |
 | F3 效能畫面（CPU／GPU 各階段時間） | ✅ | F3 | `PerfStats.*`、`PerfGpu.*`、`PerfOverlay.*`、[ADR 0015](adr/0015-performance-screen.md) |
 | 不透明方塊不用 discard、剔除背面、遠處列車蓋印在快取陰影 | ✅ | F3 對照 | [ADR 0028](adr/0028-lighting-without-discard.md)、[0029](adr/0029-cull-solid-backs.md)、[0030](adr/0030-far-train-stamp-and-cloud-map.md) |
@@ -88,7 +88,7 @@
 
 | 評分項 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
-| Parametric Instancing | ✅ | 木棧橋依地形與生態區自動生成（木頭、間距、燈籠、藤蔓）；樹、燈籠、乘客與動物模型 | `LandWorld.cpp` `planSupports()`、`buildSupportMesh()`；`TrainModel.*`、`Mobs.*` |
+| Parametric Instancing | ✅ | 木棧橋依地形與生態區自動生成（木頭、間距、燈籠、藤蔓）；樹、燈籠、乘客與動物模型 | `LandWorld.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`；`TrainModel.*`、`Mobs.*` |
 | Sweep Objects | ✅ | 鋼軌是真實的鋼軌斷面沿樣條掃出；`smoke -Only track-rails-close` | `TrackRenderer.cpp`（rail cross-section） |
 | Subdivision | ⚠️ | 只有軌道曲線的自適應細分（`Track`→`Adaptive`、`Samples`）；沒有曲面細分（Catmull-Clark／Loop），可能只拿低分 | `TrackSampling.*` |
 | Other Modeling Methods | ✅ | 程式生成的方塊地形與多生態區、依方塊遊戲規則流動的水、沿軌道挖出的隧道與淨空 | `LandWorld.*`、`WorldShape.*`、`WaterFlow.*`；測試 `LandRideClearanceCheck`、`OceanRideClearanceCheck` |
@@ -99,7 +99,7 @@
 |---|---|---|---|
 | 粒子 1：煙火（火箭拖尾、球形／五角星／扇形爆開、每顆火花各自壽命） | ✅ | Auto Ride 終段海灣；`--tour-at 113.5 --director`、`smoke -Only show-finale` | `OceanWorld.cpp` `tourSparks()` |
 | 粒子 2：火山兩波熔岩噴發（拋物線、冷卻變暗、落湖再濺起） | ✅ | `--tour-at 32.55 --director`；`smoke -Only show-eruption` | `OceanWorld.cpp` `craterBurst()` |
-| 粒子 3：雨絲、水下海雪與氣泡、列車入水水花、TNT 爆炸 | ✅ | `--rain on`；`smoke -Only show-spray`、`show-mine-blast` | `PostEffects.cpp` `kParticleVertex`、`drawRain()`；`OceanWorld.cpp` `tourSpray()` |
+| 粒子 3：雨絲、水下海雪與氣泡、列車入水水花、TNT 爆炸 | ✅ | `--rain on`；`smoke -Only show-spray`、`show-mine-blast` | `SeaGlsl.cpp` `kParticleVertex`、`PostEffects.cpp` `drawRain()`；`OceanWorld.cpp` `tourSpray()` |
 | 角色動畫 | ✅ | 乘客依坡度與轉彎做動作（上坡扶車、下坡舉手、彎道側傾）；島上動物依列車距離反應；巨龍拍翼、撞碎石拱 | `TrainModel.*`、`Mobs.*`、`OceanWorld.cpp` `flyDragon()` |
 | 物理模擬 | ✅ | 波動方程水面；Auto Ride 車速依高差與慣性（重力、牽引、阻力、彎道側向加速度上限）；海草隨水流擺動 | `WaterSurface.*`、`TourShow`（#186）、`AdvancedLighting.cpp` |
 
@@ -132,7 +132,7 @@
 
 ## 評分表填寫建議
 
-評分表（Final Project Grading.doc）每一格要自己填項目名稱。下面是建議填法（英文短名稱，括號內是展示方式）；已填好的 Word 檔放在專題的交付資料夾。
+評分表（Final Project Grading.doc）每一格要自己填項目名稱。下面是建議填法（英文短名稱，括號內是補充說明）。填好的 Word 檔不在 repo 裡，放在專題的共用檔案（`final-deliverables/Final-Project-Grading-filled.docx`）。
 
 | 欄位 | 建議填寫 |
 |---|---|
@@ -184,7 +184,7 @@
 | 時間 | 內容 |
 |---|---|
 | 0:00–0:15 | 標題畫面 → `Play` → 選世界 |
-| 0:15–0:45 | 基本功能：Top／Train 相機、`6` 編輯、新增／移動／刪除控制點、`Save Track`／`Load Track`、`Spline` 三種、`Arc Length` 開關對照、`Speed` 滑桿 |
+| 0:15–0:45 | 基本功能：Top／Train 相機、`6` 編輯、新增／移動／刪除控制點、`Save...`／`Load...`、`Spline` 三種、`Arc Length` 開關對照、`Speed` 滑桿 |
 | 0:45–1:15 | 水面：`V` 輪替 Gerstner → Height Map → Wave Equation（按 `B` 丟石頭）、`Reflect` Scene／Sky 對照、潛到水下看焦散 |
 | 1:15–1:35 | 光影與畫質：`Time` 拉到黃昏與夜晚、`Rain`、`Video Settings` 切預設檔、F3 效能畫面 |
 | 1:35–2:30 | Auto Ride 精華：火山噴發（`--tour-at 32.55 --director`）、巨龍撞門、海底、煙火（`--tour-at 113.5 --director`） |

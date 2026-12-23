@@ -51,7 +51,7 @@
    - `Arc Length` 開：每次更新要前進的距離 = 速度，`advanceByArcLength()` 以 Δu = 0.005 沿曲線行進、累加弦長，直到用完該距離（最後一小步按比例內插），所以不論控制點疏密都是等速。
    - `Arc Length` 關：`u += 速度 × 0.01`，控制點疏的段落跑得快，展示時可直接對照。
 4. **枕木等距**：枕木數 = `round(L / 1.5)`，間距 = L / 枕木數，第 k 根放在 `parameterAtDistance(k × 間距)`，所以整圈間距完全相同，接縫處也一樣。
-5. **多節車廂**：每節車廂由車頭的弧長位置往後減固定距離再反查 u，所以車廂間距固定。
+5. **多節車廂**：`TrainModel` 的 `stepBack()` 從車頭的 u 以 Δu = 0.004 沿曲線往回走、累加弦長，走滿固定距離（車頭到第一節 `kEngineToCart`、車廂之間 `kCartToCart`）就是下一節的位置，所以車廂間距固定。
 
 ## 4. 軌道座標框架與方向
 
@@ -61,7 +61,7 @@
 
 ## 5. 自適應細分（Track > Adaptive）
 
-`sampleTrackAdaptive()`（`TrackSampling.cpp`，[ADR 0020](adr/0020-adaptive-track-subdivision.md)）對每段遞迴二分：一段 `[a, b]` 若中點離弦的距離 > 0.02 單位，或兩端方向夾角 > 2 度，就再切一半，最多 9 層（一段 512 片）。直線部分只留少數樣本、急彎部分很密。Linear 軌道的尖角在角落兩側各補一個近樣本，讓斜接框架只影響很短的一段。`Samples` 把樣本畫成點，方便對照固定取樣。
+`sampleTrackAdaptive()`（`TrackSampling.cpp`，[ADR 0020](adr/0020-adaptive-track-subdivision.md)）對每段遞迴二分：在一段 `[a, b]` 的 1/4、1/2、3/4 處取三個內點，算它們到弦的最大距離；方向的轉角則把四段四分之一弦相鄰的夾角加起來再乘 4/3（這樣中點剛好落在弦上的 S 彎也抓得到）。距離 > 0.02 單位或轉角 > 2 度就再切一半，最多 9 層（一段 512 片）。直線部分只留少數樣本、急彎部分很密。Linear 軌道的尖角在角落兩側各補一個近樣本，讓斜接框架只影響很短的一段。`Samples` 把樣本畫成點，方便對照固定取樣。
 
 ## 6. 模型
 
@@ -69,7 +69,7 @@
 鋼軌是真實鐵軌的斷面（軌頭、軌腰、較寬的軌底）沿著樣本框架掃掠：每個樣本把斷面的頂點以 `position + x·S + y·U` 放到世界座標，相鄰兩個斷面接成 quad strip，貼圖座標 s 用弧長，所以紋理不會拉伸（`TrackMesh::build()`）。
 
 ### 6.2 Parametric instancing
-- 木棧橋：軌道懸空處依地形高度與所在生態區自動生成（柱子的木種、間距、斜撐、燈籠、藤蔓都是參數），每座都不一樣（`LandWorld.cpp` `planSupports()`、`buildSupportMesh()`）。
+- 木棧橋：軌道懸空處依地形高度與所在生態區自動生成（柱子的木種、間距、斜撐、燈籠、藤蔓都是參數），每座都不一樣（`LandWorld.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`）。
 - 動物、魚群、乘客：同一個方塊模型依參數（種類、皮膚、大小、動作相位）重複擺放（`Mobs.*`、`SeaCreatures.*`、`TrainModel.*`）。
 
 ### 6.3 其他建模
@@ -86,7 +86,7 @@
 | 軌道 VBO | 軌道 mesh 只在控制點改變時重建 | `TrackMesh`，ADR 0016 |
 | 渲染快取 | 外圍粗陰影圖只在太陽或世界改變時重畫；遠處列車蓋印在快取上 | ADR 0023、0030 |
 | 不用 discard、剔除背面 | 不透明方塊走沒有 discard 的 shader，提早深度測試 | ADR 0028、0029 |
-| 降解析度 | 反射 1/4 解析度、光柱半解析度 | ADR 0031 |
+| 降解析度 | 反射預設 1/4 解析度（依 `Water Reflections` 畫質 1/8～1/2）、光柱半解析度 | ADR 0031 |
 | 世界存檔與背景執行緒 | 生成在背景執行緒，結果存檔，之後直接讀 | `WorldSave.h` |
 | 畫質預設檔 | Classic／Low／Medium／High／Ultra，依實測調整 | ADR 0032 |
 | F3 效能畫面 | 每階段 CPU 時間與 GPU timestamp | `PerfStats`、`PerfGpu`、ADR 0015 |
@@ -112,7 +112,7 @@
 課程的 200 張 `HeightMap` 序列做成 3D 貼圖（x、z、時間三軸都重複），三層疊加：`H(x, z, t) = Σ aᵢ (b(Aᵢ(x, z) + Bᵢ, Atᵢ t + Btᵢ) − 平均)`，三層的大小（52、23、9.5 單位）、方向、播放速度不同，避免重複感（`WaterSurface`，[ADR 0021](adr/0021-height-map-and-wave-equation-water.md)）。
 
 ### 9.3 Wave equation
-在 GPU 上解 `∂²h/∂t² = c² ∇²h`：1024 × 1024 格、每格 0.5 單位，五點 Laplacian、Verlet 積分 `h(t+Δt) = h + d·(h − h(t−Δt)) + k·(四鄰和 − 4h)`，`k = (cΔt/Δx)²`，c = 7 單位／秒、每秒 60 步；兩張 RG32F 貼圖 ping-pong。邊界吸收，格網跟著相機平移。石頭（`B`）、列車進出海面、雨滴把高斯凹陷寫進格網（`WaterWaves.cpp` `TrainSplash`、`WaveGrid`）。
+在 GPU 上解 `∂²h/∂t² = c² ∇²h`：1024 × 1024 格、每格 0.5 單位，五點 Laplacian、Verlet 積分 `h(t+Δt) = h + d·(h − h(t−Δt)) + k·(四鄰和 − 4h)`，`k = (cΔt/Δx)²`，c = 7 單位／秒、每秒 60 步；兩張 RG32F 貼圖 ping-pong。邊界吸收，格網跟著相機平移。石頭（`B`）、列車進出海面、雨滴把餘弦凸塊 `strength·(0.5 + 0.5 cos(π d))`（d = 距中心／半徑 < 1）加進格網（`WaterWaves.cpp` `TrainSplash`、`WaveGrid`）。
 
 ### 9.4 Blend（預設）
 Gerstner 是長浪骨架；高度圖中層減半推動網格，細層只用在法線；波動方程的漣漪疊在最上面（[ADR 0027](adr/0027-blended-waves.md)）。
@@ -121,7 +121,7 @@ Gerstner 是長浪骨架；高度圖中層減半推動網格，細層只用在�
 只用天空環境函數 `skyEnv(d)`（天空漸層 + 太陽光暈，地平線下是暗藍底，相當於程序式 sky box）：反射方向 `reflect(−V, N)`、折射方向 `refract(−V, N, 0.75)` 都查這個環境，配合 Schlick Fresnel 混合；不畫反射 pass，也不看到水下場景。
 
 ### 9.6 Multi-pass 場景反射與折射（`Reflect: Scene`）
-1. 反射 pass：以水面為鏡面把相機鏡射，加上裁切面只畫水面以上的場景，畫到 1/4 解析度的貼圖。
+1. 反射 pass：以水面為鏡面把相機鏡射，加上裁切面只畫水面以上的場景，畫到降解析度的貼圖（預設 1/4，依畫質 1/8～1/2）。
 2. 場景 pass：畫不含水面的場景，複製一份顏色與深度當折射來源。
 3. 水面 pass：先做 SSR，沒打中退回平面反射貼圖（依法線擾動取樣）；折射依法線偏移取樣場景複本，用兩個深度差算水深，Beer-Lambert `exp(−σ·depth)` 吸收；兩者以 Schlick Fresnel `F = F₀ + (1 − F₀)(1 − cosθ)⁵` 混合。
 

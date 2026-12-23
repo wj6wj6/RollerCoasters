@@ -74,7 +74,7 @@
 |---|---|
 | 選取 | 左鍵點控制點（變橘色並出現移動把手）；沒有中鍵的觸控板按 `C` |
 | 移動 | 拖紅／綠／藍箭頭沿 X／Y／Z 移動；拖小方塊在平面內移動；直接拖點則平行畫面移動。或按 `G`，再按 `X`／`Y`／`Z` 鎖軸，左鍵／Enter 確定、右鍵／Esc 取消；按住 Ctrl 以 1 單位吸附 |
-| 傾斜（改上方向） | `R`，同樣可鎖軸；Ctrl 以 5 度吸附；選單 `R±X`／`R±Z` |
+| 傾斜（改上方向） | `R`，同樣可鎖軸；Ctrl 以 5 度吸附；選單 `Roll +X`／`Roll -X`／`Roll +Z`／`Roll -Z` |
 | 新增 | `7`，在軌道上點一下，新點插在前後兩點之間，軌道形狀幾乎不變；按住可直接拖 |
 | 刪除 | `8`、`Delete` 或 `X` |
 | 微調 | 選單 `Track` 的 X／Y／Z 加減按鈕 |
@@ -84,7 +84,7 @@
 
 - `Spline`：`Linear`（C0）、`Cardinal Cubic`（C1，通過控制點）、`Cubic B-Spline`（C2，預設）。
 - `Adaptive`：依曲率自適應細分軌道（彎道密、直線疏）；`Samples` 把取樣點畫出來，對照固定取樣與自適應的差別。
-- `Undo`／`Redo`、`Load Track`／`Save Track`、`Reset Track`。
+- `Undo`／`Redo`、`Load...`／`Save...`（打開 `Load Track`／`Save Track` 畫面）、`Reset Track`。
 
 ## 7. 存讀軌道
 
