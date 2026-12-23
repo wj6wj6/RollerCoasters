@@ -582,6 +582,7 @@ void GameMenu::drawPerf(TrainWindow &tw, ui::Gui &gui)
     info.lines = PerfOverlay::sceneLines(tw.settings);
     info.lines.push_back(trackSamplesText(tw));
     info.vsync = true;
+    info.maxFps = tw.automated ? 0 : tw.savedOptions.maxFps; // as TrainWindow::run paces
     info.gpuTimer = view.perfGpuOn;
     info.memory = PerfStats::memoryLine(PerfStats::memory());
     PerfOverlay::draw(gui, view.perf, info, PerfStats::clock());
@@ -1093,13 +1094,29 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     // off it to a preset (Classic or Ultra), never onto it
     if (g.preset == GraphicsSettings::Preset::Custom)
         presets.push_back(GraphicsSettings::name(GraphicsSettings::Preset::Custom));
-    if (gui.cycle(wide(gui, 0), "Graphics", presets, preset))
+    if (gui.cycle(left(gui, 0), "Graphics", presets, preset))
     {
         g.apply(static_cast<GraphicsSettings::Preset>(preset));
         repicked = true;
     }
-    explain(wide(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
+    explain(left(gui, 0), {"Classic: the course's fixed lights. Low: per-pixel light;",
                            "Medium: shadows, bloom. High: everything. Ultra: finest."});
+    // as a block game's Max Framerate, beside Graphics and not set by it:
+    // while the train runs or Lighting: Shader keeps the scene moving,
+    // frames no more often than this (Display: as often as the screen
+    // shows them); saved at once
+    std::vector<std::string> caps;
+    for (int fps : FramePacer::choices())
+        caps.push_back(FramePacer::label(fps));
+    const std::vector<int> &choices = FramePacer::choices();
+    int cap = static_cast<int>(std::find(choices.begin(), choices.end(), tw.savedOptions.maxFps) -
+                               choices.begin());
+    if (cap >= static_cast<int>(choices.size()))
+        cap = 0;
+    if (gui.cycle(right(gui, 0), "Max FPS", caps, cap))
+        tw.setMaxFps(choices[static_cast<size_t>(cap)]);
+    explain(right(gui, 0), {"Frames a second at most while things move;",
+                            "Display: as often as the screen shows them."});
 
     // Rows 1 to kVideoRows: a list between Graphics and the hints, scrolled
     // by the wheel where the window is too short for all of them (a block

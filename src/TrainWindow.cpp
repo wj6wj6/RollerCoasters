@@ -35,6 +35,7 @@
 #endif
 #include <windows.h>
 #include <imm.h>
+#include <mmsystem.h> // timeBeginPeriod: the Max FPS waits to the millisecond
 #else
 #include <cstdlib>
 #endif
@@ -305,8 +306,11 @@ void TrainWindow::close()
 //========================================================================
 void TrainWindow::pumpEvents(double seconds)
 {
+    // Windows waits in whole milliseconds and cuts the rest off: the last
+    // 0.4 ms before a capped frame would wait 0 ms, again and again, and
+    // spin the loop. Round up instead; FramePacer keeps the pace even.
     if (seconds > 0.0)
-        glfwWaitEventsTimeout(seconds);
+        glfwWaitEventsTimeout(std::ceil(seconds * 1000.0) / 1000.0);
     else
         glfwPollEvents();
 }
@@ -314,6 +318,14 @@ void TrainWindow::pumpEvents(double seconds)
 void TrainWindow::run()
 {
     platform::setEventPump(pumpEvents);
+    // The automated runs (screenshots, --benchmark) draw as fast as they
+    // can; the window as Max FPS has it.
+    m_pacer.setLimit(automated ? 0 : savedOptions.maxFps);
+#ifdef _WIN32
+    // Windows wakes a wait on its clock's tick, every 15.6 ms unless asked
+    // for 1 ms: the cap's waits (8.3 ms at 120) would come out as 15.6.
+    const bool fineClock = timeBeginPeriod(1) == TIMERR_NOERROR;
+#endif
     // Automated runs (--doctor, --screenshot, --benchmark) stay in the hidden
     // window created in open() so smoke tests do not pop up or steal focus.
     if (!automated)
@@ -326,15 +338,17 @@ void TrainWindow::run()
         double now = glfwGetTime();
         // sleep until something is due: a timer, a frame already asked for;
         // while the train runs or the water, clouds and plants move (Lighting: Shader),
-        // a frame every time the screen can show one (vsync sets the pace)
+        // a frame every time the screen can show one (vsync sets the pace),
+        // or as often as Max FPS lets
         double wait = 0.25;
         const double timer = platform::secondsToNextTimeout();
         if (timer >= 0.0 && timer < wait)
             wait = timer;
+        const double frameDue = m_pacer.wait(now);
         // (not while minimised: nothing shows, and the swap may not wait)
         const bool shown = glfwGetWindowAttrib(window, GLFW_ICONIFIED) == 0;
         if ((settings.run || settings.graphics.lighting) && shown)
-            wait = 0.0;
+            wait = std::min(wait, frameDue);
         // the performance screen's numbers change even when nothing moves
         const bool perfShown = menu.perfShown && !automated;
         if (perfShown)
@@ -343,7 +357,9 @@ void TrainWindow::run()
             if (refresh < wait)
                 wait = refresh > 0.0 ? refresh : 0.0;
         }
-        if (trainView->needsDraw() || m_fullscreenAsked >= 0)
+        if (trainView->needsDraw())
+            wait = std::min(wait, frameDue);
+        if (m_fullscreenAsked >= 0)
             wait = 0.0;
         pumpEvents(wait);
         {
@@ -385,15 +401,22 @@ void TrainWindow::run()
         // keep the water, clouds and plants moving even when the train is stopped
         if (settings.graphics.lighting && shown)
             trainView->damage(1);
-        if (trainView->needsDraw())
+        // a frame asked for waits for its turn (Max FPS); the train has
+        // moved meanwhile, as far as the time took it
+        if (trainView->needsDraw() && m_pacer.wait(glfwGetTime()) <= 0.0)
             drawNow();
     }
     menu.flush(*this); // closed with the Materials screen open
+#ifdef _WIN32
+    if (fineClock)
+        timeEndPeriod(1);
+#endif
     platform::setEventPump(nullptr);
 }
 
 void TrainWindow::drawNow()
 {
+    m_pacer.drew(glfwGetTime());
     trainView->make_current();
     // Time the frame for the performance screen (F3) or --benchmark only:
     // switched off, the stages cost nothing.
@@ -661,6 +684,16 @@ void TrainWindow::keysChanged()
 void TrainWindow::setRenderer(AppControl::Renderer renderer)
 {
     savedOptions.renderer = renderer;
+    if (!automated && !savedOptions.saveFile())
+        std::fprintf(stderr, "Could not save the settings in %s\n", SavedOptions::kFile);
+}
+
+void TrainWindow::setMaxFps(int fps)
+{
+    savedOptions.maxFps = FramePacer::valid(fps);
+    if (!automated)
+        m_pacer.setLimit(savedOptions.maxFps);
+    damageMe();
     if (!automated && !savedOptions.saveFile())
         std::fprintf(stderr, "Could not save the settings in %s\n", SavedOptions::kFile);
 }
