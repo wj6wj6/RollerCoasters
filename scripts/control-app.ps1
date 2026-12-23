@@ -169,12 +169,17 @@ $Scenarios = @(
     @{ Name = 'light-materials-sky'; Args = @('--materials', 'sky', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-off'; Args = @('--materials', 'off', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-tunnel'; Args = @('--u', '60', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-toon'; Args = @('--renderer', 'opengl', '--style', 'toon', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-sketch'; Args = @('--renderer', 'opengl', '--style', 'sketch', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
+    @{ Name = 'light-style-painterly'; Args = @('--renderer', 'opengl', '--style', 'painterly', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-heightmap'; Args = @('--waves', 'heightmap', '--u', '2', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'world-water-sky'; Args = @('--reflect', 'sky', '--u', '22', '--camera', 'chase', '--time', '12'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-equation'; Args = @('--waves', 'equation', '--u', '2.2', '--camera', 'chase', '--frames', '30'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-gerstner'; Args = @('--waves', 'gerstner', '--u', '22', '--camera', 'chase', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-blend'; Args = @('--waves', 'blend', '--u', '22', '--camera', 'chase', '--time', '15', '--rain', 'on', '--frames', '60'); Expect = 0; Shot = $true }
     @{ Name = 'world-flat'; Args = @('--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'caustics-sand'; Args = @('--u', '10', '--camera', 'train', '--time', '12', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'caustics-light'; Args = @('--u', '10.6', '--camera', 'chase', '--time', '11', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater'; Args = @('--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater-fast'; Args = @('--underwater', 'fast', '--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater-particles-minimal'; Args = @('--particles', 'minimal', '--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }

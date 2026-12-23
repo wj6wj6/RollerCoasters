@@ -3,10 +3,11 @@
 
      Comment:     The settings kept from one run to the next in
                   data/options.txt, one "name:value" a line as a block
-                  game's options.txt: which renderer draws and the Video
-                  Settings (GraphicsSettings: the preset and its details).
-                  The keys have their own file (KeyBinds.h), the special
-                  materials' numbers too (Materials.h).
+                  game's options.txt: which renderer draws, the Video
+                  Settings (GraphicsSettings: the preset and its details)
+                  and the frame-rate cap (Max FPS). The keys have their
+                  own file (KeyBinds.h), the special materials' numbers
+                  too (Materials.h).
 
                   Lines this version does not know are kept as they are,
                   so a newer version's settings survive a run of an older
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "AppControl.h"
+#include "FramePacer.h"
 #include "GraphicsSettings.h"
 
 struct SavedOptions
@@ -36,6 +38,9 @@ struct SavedOptions
     // the file had the Video Settings: false on the first run, and when
     // only a version before them wrote it (main picks the preset then)
     bool graphicsSaved = false;
+    // Frames a second at most while the scene keeps moving, as
+    // "maxFps:60"; 0 ("maxFps:display") is the screen's rate (FramePacer).
+    int maxFps = FramePacer::kDefault;
 
     std::string save() const;
     void load(const std::string &text);

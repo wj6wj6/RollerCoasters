@@ -17,6 +17,7 @@
 namespace
 {
 const char kRenderer[] = "renderer";
+const char kMaxFps[] = "maxFps";
 
 std::string trim(const std::string &text)
 {
@@ -32,6 +33,7 @@ std::string SavedOptions::save() const
     std::string text = "# RollerCoasters settings, set in Options. name:value\n";
     text += std::string(kRenderer) + ":" +
             (renderer == AppControl::Renderer::Vulkan ? "vulkan" : "opengl") + "\n";
+    text += std::string(kMaxFps) + ":" + (maxFps > 0 ? std::to_string(maxFps) : "display") + "\n";
     for (const std::string &line : graphics.lines())
         text += line + "\n";
     for (const std::string &line : m_otherLines)
@@ -60,6 +62,15 @@ void SavedOptions::load(const std::string &text)
         if (name == kRenderer && (value == "opengl" || value == "vulkan"))
             renderer =
                 value == "vulkan" ? AppControl::Renderer::Vulkan : AppControl::Renderer::OpenGL;
+        else if (name == kMaxFps)
+        {
+            // one of the menu's caps, else the default
+            if (value == "display")
+                maxFps = 0;
+            else if (!value.empty() && value.find_first_not_of("0123456789") == std::string::npos &&
+                     value.size() <= 4)
+                maxFps = FramePacer::valid(std::stoi(value));
+        }
         else if (GraphicsSettings::isLine(name))
         {
             // the preset first, wherever its line is, then the details:
