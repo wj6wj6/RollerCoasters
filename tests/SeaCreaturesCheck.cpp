@@ -350,6 +350,7 @@ void checkPack()
     fs::remove_all(folder, ignored);
     const fs::path textures = folder / "assets" / "minecraft" / "textures";
     fs::create_directories(textures / "entity" / "fish");
+    fs::create_directories(textures / "entity" / "minecart");
     fs::create_directories(textures / "entity" / "turtle");
     fs::create_directories(textures / "entity" / "squid");
     fs::create_directories(textures / "entity" / "dolphin");
@@ -372,6 +373,9 @@ void checkPack()
     writePicture(textures / "entity" / "squid" / "squid.png", 64, 32, error, written);
     writePicture(textures / "entity" / "dolphin" / "dolphin.png", 128, 128, error, written);
     writePicture(textures / "block" / "snow.png", 16, 16, error, written);
+    writePicture(textures / "entity" / "minecart" / "minecart.png", 128, 64, error, written);
+    writePicture(textures / "block" / "tnt_side.png", 32, 32, error, written);
+    writePicture(textures / "block" / "tnt_top.png", 16, 16, error, written);
     if (!error.empty())
         std::printf("%s\n", error.c_str());
     expect(written, "the made-up pack is written");
@@ -379,6 +383,41 @@ void checkPack()
     TexturePack::Pack pack;
     const bool opened = pack.open(folder.u8string());
     expect(opened, "the made-up pack opens");
+    {
+        OceanWorld world;
+        auto partial = std::make_shared<TexturePack::Pack>();
+        expect(partial->open(folder.u8string()), "the partial TNT pack opens");
+        world.setTexturePack(partial);
+        const auto &list = world.lifePictures();
+        const size_t slot = list.size() - OceanWorld::builtInLifePictures;
+        const auto &net = list[slot];
+        const auto blue = [&](int x, int y) {
+            return net.rgba[static_cast<size_t>((y * net.width + x) * 4 + 2)];
+        };
+        expect(net.width == 128 && net.height == 64 && blue(32, 0) == 21 && blue(64, 0) == 239 &&
+                   blue(0, 32) == 247 && blue(96, 32) == 247,
+               "TNT uses the 32px side, resamples the 16px lid and retains the missing bottom");
+        std::vector<OceanWorld::Box> carts;
+        OceanWorld::seaLife(0, carts, &list, 34.8f);
+        int count = 0, panels = 0;
+        for (const auto &b : carts)
+            if (b.picture == static_cast<int>(slot))
+                ++count;
+            else if (b.picture == static_cast<int>(slot + 1))
+                ++panels;
+        expect(count == 1 && panels == 5 && list[slot + 1].width == 128,
+               "one TNT cube rides in the pack's five-panel minecart");
+        auto missing = list;
+        missing[slot] = {};
+        missing[slot + 1] = {};
+        OceanWorld::seaLife(0, carts, &missing, 34.8f);
+        for (const auto &b : carts)
+            if (b.picture == static_cast<int>(slot) || b.picture == static_cast<int>(slot + 1))
+                expect(false, "an empty TNT or minecart slot cannot be sampled");
+        world.setTexturePack(nullptr);
+        expect(world.lifePictures()[slot].width == 64 && world.lifePictures()[slot + 1].width == 64,
+               "built-in TNT returns after unloading the pack");
+    }
     const std::vector<SeaCreatures::Picture> pictures = OceanWorld::lifePictures(&pack);
     auto has = [&](size_t i, int width) {
         return i < pictures.size() && pictures[i].width == width &&

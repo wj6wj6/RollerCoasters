@@ -97,7 +97,8 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        const RenderPlan::Shadows maps = RenderPlan::shadows(tw->settings.graphics.shadows);
+        const RenderPlan::Shadows maps =
+            RenderPlan::shadowMaps(tw->settings.graphics.lighting, tw->settings.graphics.shadows);
         VulkanScene *const played =
             game.enterWorld(!sceneryOn(), m_texturePack, maps.fineSize, maps.farSize);
         if (!played)
@@ -137,6 +138,7 @@ void TrainView::drawVulkan(VulkanGame &game)
         const SceneSettings &s = tw->settings;
         frame.hour = s.timeOfDay;
         frame.seconds = animationTime();
+        frame.show = static_cast<float>(tw->showClock);
         frame.sun = s.graphics.lighting;
         frame.water = s.water;
         frame.waves = WaterWaves::fromIndex(s.waves);
@@ -147,7 +149,9 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.ssaoPlan = RenderPlan::ssao(s.graphics.ssao);
         frame.particles = RenderPlan::particles(s.graphics.particles);
         frame.clouds = RenderPlan::clouds(s.graphics.clouds);
-        const RenderPlan::Shadows shadows = RenderPlan::shadows(s.graphics.shadows);
+        frame.renderScale = s.graphics.renderScale;
+        const RenderPlan::Shadows shadows =
+            RenderPlan::shadowMaps(s.graphics.lighting, s.graphics.shadows);
         frame.shadowFineSize = shadows.fineSize;
         frame.shadowFarSize = shadows.farSize;
         frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
@@ -244,6 +248,11 @@ void TrainView::drawVulkan(VulkanGame &game)
                 frame.eye[k] = inverse[12 + k];
                 frame.look[k] = -inverse[8 + k];
             }
+            // phase 3e: with Lighting: Classic, the headlight and the rain,
+            // as drawFrame() has them
+            frame.headlight = classicHeadlight(s.graphics.lighting);
+            classicRain(s.graphics.lighting, frame.eye, m_rainLines);
+            frame.rainLines = &m_rainLines;
             frame.pixelWidth = w();
             frame.pixelHeight = h();
 

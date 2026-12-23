@@ -23,8 +23,9 @@
 namespace WorldShape
 {
 
-const float kScale = 2.5f; // horizontal distances, from the first layout
-const float kLift = 1.5f;  // heights above the sea
+constexpr float kLandBlock = 2.5f; // edge length of one land block
+const float kScale = 2.5f;         // horizontal distances, from the first layout
+const float kLift = 1.5f;          // heights above the sea
 
 const float kIslandHalf = 250.0f; // half the width of the rounded square
 const float kCoastWander = 24.0f; // how far the shore wanders in or out

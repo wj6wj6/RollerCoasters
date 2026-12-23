@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "TrainWindow.H"
+#include "TourShow.h"
 #include "TrainView.H"
 #include "VulkanGame.h"
 #include "AppControl.h"
@@ -25,6 +26,7 @@
 #include "WindowsKey.h"
 #include "Utilities/Platform.H"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -33,11 +35,16 @@
 #endif
 #include <windows.h>
 #include <imm.h>
+#else
+#include <cstdlib>
+#endif
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
+#endif
 
 namespace
 {
@@ -53,11 +60,6 @@ const double kStepSeconds = 1.0 / TrainWindow::kStepsPerSecond;
 const double kLongestStep = 0.25;
 // The performance screen (F3) is drawn again at least this often.
 const double kPerfRefreshSeconds = 0.25;
-// The property on the window that leads its procedure back to the TrainWindow.
-const wchar_t kWindowProperty[] = L"RollerCoasters.TrainWindow";
-// ... and the one that keeps GLFW's own procedure, which the hook passes on to.
-const wchar_t kPreviousProperty[] = L"RollerCoasters.Previous";
-
 TrainWindow *windowOf(GLFWwindow *w)
 {
     return static_cast<TrainWindow *>(glfwGetWindowUserPointer(w));
@@ -67,6 +69,12 @@ void reportGlfwError(int code, const char *description)
 {
     std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
 }
+
+#ifdef _WIN32
+// The property on the window that leads its procedure back to the TrainWindow.
+const wchar_t kWindowProperty[] = L"RollerCoasters.TrainWindow";
+// ... and the one that keeps GLFW's own procedure, which the hook passes on to.
+const wchar_t kPreviousProperty[] = L"RollerCoasters.Previous";
 
 // Touchpad scrolling and pinching: the view reads the wheel messages itself,
 // before GLFW drops their fractions' modifier flags (TrainView::systemWheel).
@@ -81,6 +89,36 @@ LRESULT CALLBACK wheelProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
     return previous ? CallWindowProcW(previous, hwnd, message, wParam, lParam)
                     : DefWindowProcW(hwnd, message, wParam, lParam);
 }
+#else
+// The monitor holding most of the window (the first one if it is on none).
+GLFWmonitor *monitorUnderWindow(GLFWwindow *window)
+{
+    int x = 0, y = 0, width = 0, height = 0;
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    int count = 0;
+    GLFWmonitor **monitors = glfwGetMonitors(&count);
+    GLFWmonitor *best = count > 0 ? monitors[0] : nullptr;
+    long bestArea = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        const GLFWvidmode *mode = glfwGetVideoMode(monitors[i]);
+        if (!mode)
+            continue;
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(monitors[i], &mx, &my);
+        const int across = std::min(x + width, mx + mode->width) - std::max(x, mx);
+        const int down = std::min(y + height, my + mode->height) - std::max(y, my);
+        const long area = across > 0 && down > 0 ? static_cast<long>(across) * down : 0;
+        if (area > bestArea)
+        {
+            bestArea = area;
+            best = monitors[i];
+        }
+    }
+    return best;
+}
+#endif
 } // namespace
 
 //************************************************************************
@@ -106,17 +144,21 @@ TrainWindow::~TrainWindow()
 {
     if (window)
     {
+#ifdef _WIN32
         WindowsKeyHook::stop();
+#endif
         trainView->make_current();
         delete trainView; // also takes the touchpad's hook off the window
         if (vulkan)
             vulkan->stop(); // before the window its surface is on
+#ifdef _WIN32
         // GLFW's procedure back in place, so it sees the window go
         HWND hwnd = glfwGetWin32Window(window);
         SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
                           reinterpret_cast<LONG_PTR>(GetPropW(hwnd, kPreviousProperty)));
         RemovePropW(hwnd, kWindowProperty);
         RemovePropW(hwnd, kPreviousProperty);
+#endif
         glfwDestroyWindow(window);
         glfwTerminate();
     }
@@ -134,7 +176,26 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     // Vulkan: its loader first, for GLFW to use (before glfwInit)
     if (useVulkan && !VulkanGame::load(error))
         return false;
-    if (!glfwInit())
+#ifndef _WIN32
+    // Nothing in the program takes typed text, and an input method (a
+    // Chinese one through IBus or Fcitx) would catch W A S D for its
+    // composition window: X11 programs ask XMODIFIERS for one, so tell them
+    // there is none, as ImmAssociateContextEx does on Windows (open() below).
+    // GLFW reads it once, in glfwInit() (XSetLocaleModifiers, XOpenIM); the
+    // old value comes back after, so programs started from here (the file
+    // manager of Open Folder) keep their input method.
+    const char *const oldModifiers = std::getenv("XMODIFIERS");
+    const std::string keptModifiers = oldModifiers ? oldModifiers : "";
+    setenv("XMODIFIERS", "@im=none", 1);
+    const bool glfwStarted = glfwInit() == GLFW_TRUE;
+    if (oldModifiers)
+        setenv("XMODIFIERS", keptModifiers.c_str(), 1);
+    else
+        unsetenv("XMODIFIERS");
+#else
+    const bool glfwStarted = glfwInit() == GLFW_TRUE;
+#endif
+    if (!glfwStarted)
     {
         error = "the window system could not be started (GLFW)";
         return false;
@@ -153,6 +214,11 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
         glfwWindowHint(GLFW_ALPHA_BITS, 8);
     }
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    // F11 on Linux makes it a fullscreen window (switchFullscreen), which
+    // GLFW would otherwise minimise whenever another window takes the focus.
+    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
+    if (automated)
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
     // The start size grows with the display's scaling (150 % makes it half
     // as big again); the interface's GUI scale follows the window.
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
@@ -167,7 +233,7 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     if (useVulkan)
     {
         vulkan = std::make_unique<VulkanGame>();
-        if (!vulkan->start(window, error))
+        if (!vulkan->start(window, error, vulkanValidation))
         {
             vulkan.reset();
             glfwDestroyWindow(window);
@@ -192,7 +258,18 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     glfwSetFramebufferSizeCallback(window, sizeCallback);
     glfwSetWindowRefreshCallback(window, refreshCallback);
     glfwSetDropCallback(window, dropCallback);
+#ifndef _WIN32
+    // The windowed size and place F11 comes back to, kept up to date while
+    // the window is neither fullscreen nor maximized: X11 restores a
+    // maximized window later, when the window manager gets to it, so it
+    // cannot be read back at the moment F11 is pressed.
+    glfwGetWindowPos(window, &m_windowedX, &m_windowedY);
+    glfwGetWindowSize(window, &m_windowedWidth, &m_windowedHeight);
+    glfwSetWindowPosCallback(window, windowMovedCallback);
+    glfwSetWindowSizeCallback(window, windowSizedCallback);
+#endif
 
+#ifdef _WIN32
     HWND hwnd = glfwGetWin32Window(window);
     // Nothing in the program takes typed text, and a Chinese input method
     // would catch W A S D for its composition window: switch it off here.
@@ -207,6 +284,7 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(wheelProc));
     // The Windows key does nothing while the world is played (WindowsKey.h).
     WindowsKeyHook::setWindow(hwnd);
+#endif
 
     int width = 0, height = 0;
     glfwGetFramebufferSize(window, &width, &height);
@@ -236,8 +314,13 @@ void TrainWindow::pumpEvents(double seconds)
 void TrainWindow::run()
 {
     platform::setEventPump(pumpEvents);
-    glfwShowWindow(window);
-    glfwFocusWindow(window);
+    // Automated runs (--doctor, --screenshot, --benchmark) stay in the hidden
+    // window created in open() so smoke tests do not pop up or steal focus.
+    if (!automated)
+    {
+        glfwShowWindow(window);
+        glfwFocusWindow(window);
+    }
     while (!glfwWindowShouldClose(window))
     {
         double now = glfwGetTime();
@@ -268,7 +351,9 @@ void TrainWindow::run()
             platform::runDueTimeouts();
         }
         switchFullscreen();
+#ifdef _WIN32
         WindowsKeyHook::update(locksWindowsKey());
+#endif
 
         now = glfwGetTime();
         if (settings.run)
@@ -279,11 +364,22 @@ void TrainWindow::run()
                 m_lastAdvance = now;
             const double seconds = std::min(now - m_lastAdvance, kLongestStep);
             m_lastAdvance = now;
-            if (seconds > 0.0)
+            if (showClock >= 0)
+            {
+                if (trainView->frameShowsScene && shown)
+                {
+                    seekShow(TourShow::advance(showClock, seconds));
+                    if (showClock >= TourShow::duration)
+                        settings.run = false;
+                }
+            }
+            else if (seconds > 0.0)
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
             damageMe();
         }
-        m_running = settings.run;
+        // Start the show clock only after the first scene frame is on screen.
+        // Otherwise its load time becomes a jump on the very next frame.
+        m_running = settings.run && (showClock < 0 || (trainView->frameShowsScene && shown));
         if (perfShown && now - m_lastDraw >= kPerfRefreshSeconds)
             trainView->damage(1);
         // keep the water, clouds and plants moving even when the train is stopped
@@ -347,6 +443,7 @@ void TrainWindow::switchFullscreen()
     const bool on = asked == 1;
     if (on == m_fullscreen)
         return;
+#ifdef _WIN32
     HWND hwnd = glfwGetWin32Window(window);
     if (on)
     {
@@ -384,6 +481,31 @@ void TrainWindow::switchFullscreen()
         if (m_windowedMaximized)
             glfwMaximizeWindow(window);
     }
+#else
+    if (on)
+    {
+        GLFWmonitor *monitor = monitorUnderWindow(window);
+        const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+        if (!mode)
+            return;
+        // (m_windowed* are kept by windowMovedCallback / windowSizedCallback)
+        m_windowedMaximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
+        // On X11 GLFW asks the window manager for a fullscreen window
+        // (_NET_WM_STATE_FULLSCREEN) at the screen's own mode, so nothing
+        // changes resolution: the desktop's way of a borderless fullscreen,
+        // which also covers its panels. Alt+Tab still leaves it.
+        glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+        m_fullscreen = true;
+    }
+    else
+    {
+        glfwSetWindowMonitor(window, nullptr, m_windowedX, m_windowedY, m_windowedWidth,
+                             m_windowedHeight, GLFW_DONT_CARE);
+        m_fullscreen = false;
+        if (m_windowedMaximized)
+            glfwMaximizeWindow(window);
+    }
+#endif
     if (!vulkan)
         glfwSwapInterval(1); // some drivers forget it with the new mode
     // The framebuffer size callback has resized the view; ask once more
@@ -418,7 +540,7 @@ void TrainWindow::layOutInterface()
     if (!menu.inWorld())
         gui.backdrop();
     // the editing aids under the menus (TrainView::layOutEditOverlay)
-    if (trainView->frameShowsScene)
+    if (trainView->frameShowsScene && showClock < 0)
         gui.shapes(trainView->m_editOverlay);
     // A check's pictures show only the scene, unless --menu opened a screen
     // (main.cpp) to see it; that screen takes no input.
@@ -435,10 +557,82 @@ void TrainWindow::vulkanFailed(const std::string &error)
 
 //************************************************************************
 //
-// * Input: the interface first, then the view
+// * Timed Grand Tour. The normal ride never reads the show clock.
 //========================================================================
+void TrainWindow::seekShow(double seconds)
+{
+    showClock = seconds;
+    float t = static_cast<float>(seconds);
+    chaseBlend = m_shot == RideShot::Auto ? TourShow::chaseWeight(t)
+                                          : (m_shot == RideShot::Chase ? 1.0f : 0.0f);
+    CameraView camera = chaseBlend > 0 ? CameraView::Chase : CameraView::Train;
+    if (settings.camera != camera)
+        setCamera(camera);
+    settings.timeOfDay = TourShow::hour(t);
+    m_Track.trainU = TourShow::position(t);
+}
+
+void TrainWindow::beginShow(float at, RideShot shot)
+{
+    // Enter the world on a direct --tour-at launch too, so Esc keeps it loaded.
+    menu.show(*this, GameMenu::Screen::None);
+    m_beforeShow = settings;
+    settings.run = !automated;
+    settings.edit = false;
+    settings.showSamples = false;
+    settings.water = true;
+    settings.scenery = true;
+    settings.rain = false;
+    settings.reflect = 0;
+    settings.graphics.lighting = true;
+    settings.spline = TRACK_SPLINE_BSPLINE;
+    m_shot = shot;
+    // Prepare the distance table before the first frame starts the timer.
+    TourShow::elapsedAt(at);
+    seekShow(at);
+    trainView->cameraChanged();
+    m_running = false;
+}
+
+void TrainWindow::stopShow()
+{
+    if (showClock < 0)
+        return;
+    settings = m_beforeShow;
+    settings.run = false;
+    showClock = -1;
+    m_Track.trainU = TourShow::position(0);
+    setCamera(settings.camera);
+}
+
 void TrainWindow::input(const InputEvent &e)
 {
+    if (showClock >= 0)
+    {
+        if (e.type == InputType::KeyDown)
+        {
+            if (e.key == Key::Escape)
+                stopShow();
+            else if (keys.matches(KeyBinds::Action::Run, e))
+            {
+                if (showClock >= TourShow::duration)
+                {
+                    seekShow(0);
+                    trainView->cameraChanged();
+                }
+                settings.run = !settings.run;
+            }
+            else if (e.key == Key::F + 5 || e.key == Key::F + 6)
+            {
+                m_shot = e.key == Key::F + 6
+                             ? RideShot::Auto
+                             : (chaseBlend < 0.5f ? RideShot::Chase : RideShot::Front);
+                seekShow(showClock);
+            }
+            damageMe();
+        }
+        return;
+    }
     if (e.type == InputType::None)
         return;
     // While the loading screen shows there is no interface to take anything;
@@ -517,6 +711,8 @@ void TrainWindow::keyCallback(GLFWwindow *w, int key, int, int action, int mods)
             tw->setFullscreen(!tw->fullscreen());
         return;
     }
+    if (tw->showClock >= 0 && action == GLFW_REPEAT)
+        return;
     tw->input(e);
 }
 
@@ -556,6 +752,31 @@ void TrainWindow::charCallback(GLFWwindow *w, unsigned int codepoint)
     tw->input(tw->m_input.text(codepoint));
 }
 
+#ifndef _WIN32
+void TrainWindow::windowMovedCallback(GLFWwindow *w, int x, int y)
+{
+    TrainWindow *tw = windowOf(w);
+    if (!tw->m_fullscreen && glfwGetWindowAttrib(w, GLFW_MAXIMIZED) == GLFW_FALSE &&
+        glfwGetWindowAttrib(w, GLFW_ICONIFIED) == GLFW_FALSE)
+    {
+        tw->m_windowedX = x;
+        tw->m_windowedY = y;
+    }
+}
+
+void TrainWindow::windowSizedCallback(GLFWwindow *w, int width, int height)
+{
+    TrainWindow *tw = windowOf(w);
+    if (!tw->m_fullscreen && width > 0 && height > 0 &&
+        glfwGetWindowAttrib(w, GLFW_MAXIMIZED) == GLFW_FALSE &&
+        glfwGetWindowAttrib(w, GLFW_ICONIFIED) == GLFW_FALSE)
+    {
+        tw->m_windowedWidth = width;
+        tw->m_windowedHeight = height;
+    }
+}
+#endif
+
 void TrainWindow::sizeCallback(GLFWwindow *w, int width, int height)
 {
     windowOf(w)->resized(width, height);
@@ -574,6 +795,7 @@ void TrainWindow::dropCallback(GLFWwindow *w, int count, const char **paths)
     TrainWindow *tw = windowOf(w);
     if (tw->automated || !tw->trainView->frameShowsScene)
         return; // no interface yet to show what was added
+    tw->stopShow();
     tw->menu.dropped(*tw, std::vector<std::string>(paths, paths + count));
 }
 
@@ -755,6 +977,9 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         settings.graphics.particles = options.particles;
     if (options.clouds >= 0)
         settings.graphics.clouds = options.clouds;
+    if (options.renderScale > 0)
+        settings.graphics.renderScale = options.renderScale;
+    set(settings.graphics.headlight, options.headlight);
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
     if (options.waves >= 0)
@@ -775,7 +1000,13 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         m_Track.trainU =
             wrapTrackParameter(options.trainU, static_cast<float>(m_Track.points.size()));
     if (options.width > 0 && window)
+    {
         glfwSetWindowSize(window, options.width, options.height);
+        int width = 0, height = 0;
+        glfwGetFramebufferSize(window, &width, &height);
+        if (width > 0 && height > 0)
+            resized(width, height);
+    }
     // --benchmark: the train rides and frames come as fast as they can,
     // not held to the screen's refresh
     if (options.mode == AppControl::Mode::Benchmark)
@@ -811,6 +1042,16 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     }
     if (cameraSet)
         setCamera(settings.camera);
+    if (options.tourAt >= 0)
+        beginShow(options.tourElapsed ? static_cast<float>(TourShow::advance(0, options.tourAt))
+                                      : options.tourAt,
+                  options.director
+                      ? RideShot::Auto
+                      : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
+                                                                     : RideShot::Front));
+    if (options.flyPose)
+        trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
+                                  options.fly[4]);
     damageMe();
     return true;
 }

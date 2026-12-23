@@ -3,15 +3,16 @@
 
      Comment:     How finely the picture is drawn: Options > Video
                   Settings, as a block game's. A preset at the top
-                  (Graphics: Classic, Low, Medium, High) sets every detail
+                  (Graphics: Classic, Low, Medium, High, Ultra) sets every detail
                   under it at once; changing any detail afterwards shows
                   Custom (docs/adr/0032).
 
                   The presets only change how finely the world is drawn,
                   never what is in it: the sea, the rain and the scenery
                   are World's (SceneSettings), the time of day too. The
-                  headlight and the special materials are kept as they are
-                  by every preset, as a block game's Bells & Whistles.
+                  headlight, the special materials and the Render Scale
+                  are kept as they are by every preset, as a block game's
+                  Bells & Whistles.
 
                   No OpenGL or Vulkan here: both renderers read the same
                   details, the menu (GameMenu), the saved settings
@@ -35,13 +36,14 @@ struct GraphicsSettings
         Low,     // per-pixel lighting, no shadows or effects after the scene
         Medium,  // shadows, bloom, the special materials mirror the sky
         High,    // everything (the picture before the presets came)
+        Ultra,   // every level at its finest (ADR 0032 phase 3d)
         Custom
     };
-    static constexpr int kPresets = 4; // Classic to High: the ones Graphics cycles
+    static constexpr int kPresets = 5; // Classic to Ultra: the ones Graphics cycles
 
     Preset preset = Preset::High;
 
-    // The details. Each preset sets all but the last two.
+    // The details. Each preset sets all but the last three.
     // Lighting: per-pixel lighting with the sun's shadow maps, the sky, fog
     // and the effects after the scene (Shader), or the course's
     // fixed-function lights (Classic).
@@ -88,7 +90,8 @@ struct GraphicsSettings
         return ssao != LevelOff;
     }
     // the rain's streaks and the specks and bubbles under the water, how
-    // many of them (RenderPlan::particles), as a block game's Particles
+    // many of them (RenderPlan::particles), as a block game's Particles;
+    // Classic's rain too (phase 3e), so Classic tells them apart
     enum Particles : int
     {
         ParticlesMinimal,
@@ -111,8 +114,16 @@ struct GraphicsSettings
     // 0 off, 1 the sky only, 2 traced on screen
     int blockReflections = 2;
     // Not set by the presets.
-    bool headlight = true; // the spotlight on the train's nose
+    bool headlight = true; // the spotlight on the train's nose (Classic's too, phase 3e)
     bool materials = true; // the special materials (Materials.h): each lit its own way
+    // Render Scale: the shader path's 3D picture drawn at this share of the
+    // window, in percent, and stretched to fill it (RenderPlan::renderSize);
+    // kRenderScales lists the steps the menu cycles
+    int renderScale = 100;
+    static constexpr int kRenderScaleSteps = 6;
+    static constexpr int kRenderScales[kRenderScaleSteps] = {50, 60, 70, 80, 90, 100};
+    // a percent the menu and data/options.txt take: one of kRenderScales
+    static bool renderScaleKnown(int percent);
 
     // The preset's details (Custom: none changed); `preset` becomes it.
     void apply(Preset to);
@@ -168,8 +179,8 @@ struct GraphicsSettings
 
     // F3's line: "Graphics: High (shader, high shadows, bloom, god rays,
     // high SSAO, screen reflections, high water reflections)", what the
-    // details are after the preset's name (fewer particles and plainer or
-    // no clouds when they are).
+    // details are after the preset's name (fewer particles, plainer or no
+    // clouds and a Render Scale below 100% when they are).
     std::string summary() const;
 
     bool operator==(const GraphicsSettings &other) const;

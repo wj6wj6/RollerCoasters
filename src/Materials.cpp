@@ -166,8 +166,8 @@ Params Table::defaults(Id id)
     //            rough  metal  refl   coat   sparkle irid  emissive
     switch (id)
     {
-    case Steel: // polished by the wheels
-        return make(0.22f, 1.0f, 0.5f, 0.0f, 0.0f, 0.0f);
+    case Steel: // brushed steel, with a broad highlight along the track
+        return make(0.48f, 1.0f, 0.5f, 0.0f, 0.0f, 0.0f);
     case Iron: // wrought, a little worn
         return make(0.42f, 0.9f, 0.5f, 0.0f, 0.0f, 0.0f);
     case Gold:

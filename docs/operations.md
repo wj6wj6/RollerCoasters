@@ -9,11 +9,11 @@
 
 ## CI
 
-repository 是公開的，GitHub 提供的標準 runner（含 Windows）不計費。CI 分成兩個 workflow，每個非 draft PR 的 push 都會兩個一起跑，所以 `linux`、`win32-syntax`、`windows` 一定會回報，可以設成必要檢查（不用 `paths-ignore`：被略過的 workflow 不回報，必要檢查會一直等）。`.github/code-changed.sh` 比對 PR（或 push）改了哪些檔案：只改文件（`*.md`、`docs/`、issue 範本）時，`linux` 只跑 `quick`，`win32-syntax` 與 Windows 的建置略過，`windows` 直接通過；只改 Linux 專用的檔案（`tests/linux/`、`ci.yml`）時同樣不跑 Windows 建置：
+repository 是公開的，GitHub 提供的標準 runner（含 Windows）不計費。CI 分成兩個 workflow，每個非 draft PR 的 push 都會兩個一起跑，所以 `linux`、`linux-app`、`win32-syntax`、`windows` 一定會回報，可以設成必要檢查（不用 `paths-ignore`：被略過的 workflow 不回報，必要檢查會一直等）。`.github/code-changed.sh` 比對 PR（或 push）改了哪些檔案：只改文件（`*.md`、`docs/`、issue 範本）時，`linux` 只跑 `quick`，`linux-app`、`win32-syntax` 與 Windows 的建置略過，`windows` 直接通過；只改 Linux 專用的檔案（`tests/linux/`、`ci.yml`）時同樣不跑 Windows 建置：
 
 | Workflow | 何時執行 | 內容 |
 | --- | --- | --- |
-| `Linux quality`（`ci.yml`，ubuntu-24.04，兩個平行的 job） | PR push、main push、手動 | 快速回饋。步驟與 `tests/linux/check.sh` 相同。`linux`：`check.ps1 -Stage quick`（clang-format 22.1.8、依賴指紋、repository 規範與腳本語法）；`tests/linux/` 以 clang `-Wall -Wshadow -Wframe-larger-than=16384 -Werror` 編譯平台無關的原始碼並跑 `VersionCheck` 以外的全部 CTest 檢查（xvfb）。`win32-syntax`：`tests/linux/win32-syntax.sh` 用 MinGW-w64 對真正的 Windows SDK 標頭檢查所有檔案的語法與區域變數遮蔽（`-Wshadow=local`） |
+| `Linux quality`（`ci.yml`，ubuntu-24.04，三個平行的 job） | PR push、main push、手動 | 快速回饋。步驟與 `tests/linux/check.sh` 相同。`linux`：`check.ps1 -Stage quick`（clang-format 22.1.8、依賴指紋、repository 規範與腳本語法）；`tests/linux/` 以 clang `-Wall -Wshadow -Wframe-larger-than=16384 -Werror` 編譯平台無關的原始碼並跑 `VersionCheck` 以外的全部 CTest 檢查（xvfb）。`linux-app`：以 `linux` preset 建置 Linux 版程式（Release），跑 `VersionCheck`，在 Xvfb 下以 Mesa 軟體驅動跑 `--doctor` 與 OpenGL（llvmpipe）、Vulkan（lavapipe）各一張截圖，截圖上傳為 `linux-app-screenshots`（7 天）。`win32-syntax`：`tests/linux/win32-syntax.sh` 用 MinGW-w64 對真正的 Windows SDK 標頭檢查所有檔案的語法與區域變數遮蔽（`-Wshadow=local`） |
 | `Windows build`（`windows.yml`，windows-2022，平行的 job） | PR push、main push、`v*` tag、手動 Run workflow | 完整把關，內容與 `scripts/check-all.ps1` 相同，拆成同時執行的 job：`changes`（ubuntu）先判斷有沒有要建置的變更；`tools` 準備並快取工具鏈；`shared` 跑一次格式、repository 規範與 MSVC `/analyze`；`build` 的四個 matrix job（MSVC／Clang × Debug／Release）各自執行 `check-all.ps1 -NoShared`，即編譯、CTest、安裝與 `--version`；最後的 `windows` job 在全部通過時才通過（必要檢查設這個名稱即可） |
 
 - 同一個 PR 或分支的新 push 會取消舊的執行，draft PR 不執行。
@@ -22,7 +22,7 @@ repository 是公開的，GitHub 提供的標準 runner（含 Windows）不計�
 - MinGW 佔下載量的大半，所以獨立成 `win32-syntax` job，`linux` 不必等它。
 - 第一次（沒有快取）的下載仍可能很慢（曾遇到鏡像站每秒約 100 KB，MinGW 77 MB），所以安裝步驟的時限放寬（`linux` 20 分鐘、`win32-syntax` 25 分鐘），讓它至少完整下載一次並存成快取。
 - `tests/linux/stubs/windows.h` 定義了 Windows SDK 會吃掉的 `far`、`near`、`DUPLICATE` 等巨集，所以這類名稱在 Linux 檢查就會失敗；沒有 Windows 的雲端環境也能在推送前跑這組檢查（見 [development.md](development.md#linux-上的檢查)）。
-Linux 檢查不是 MSVC 建置：MSVC 專屬警告、`/analyze`、連結 Win32 程式與封裝只有 Windows build 或本機 `check-all.ps1` 會驗證。
+Linux 檢查不是 MSVC 建置：MSVC 專屬警告、`/analyze`、連結 Win32 程式與封裝只有 Windows build 或本機 `check-all.ps1` 會驗證；Linux 版程式的建置與啟動由 `linux-app` 驗證（見 [ADR 0033](adr/0033-linux-build.md)），真正顯示卡上的操作仍要在 Linux 電腦上手動檢查。
 
 在 Windows 電腦上執行 `pwsh -File scripts/check-all.ps1` 等同 Windows build，結果表寫在 `out/check-summary.md`，可貼進 PR。
 若 repository 改回私有，Actions 會依分鐘計費（Windows 比 Linux 貴數倍，額度用完時連 Linux job 都不會開始）；那時應讓 Windows build 只在 main 與手動時執行，PR 以本機 `check-all.ps1` 驗證。
@@ -43,7 +43,21 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 `assets/` 隨建置（post-build 複製到 exe 旁）與安裝一起交付，目前只有海面 `Height Map` 模式的 `assets/heightmaps/waves.png`；少了它程式仍可執行，只是 `Height Map` 改用程式產生的替代圖並在 stderr 說明。
 `--version` 驗證程式與執行期可啟動，無法驗證 GPU 呈現；在目標機器上用 `RollerCoasters.exe --doctor` 檢查 OpenGL、shader 路徑與資料夾。
 
+Linux 版的可攜目錄：
+
+```sh
+cmake --preset linux && cmake --build --preset linux-release
+cmake --install out/build/linux-app --config Release --prefix out/package/linux/Release
+./out/package/linux/Release/RollerCoasters --version
+```
+
+目標機器需要 x86_64 Linux、X11 或 XWayland、支援 OpenGL 的驅動（libGL／libOpenGL 與 libGLU），要用 Vulkan 再加 Vulkan loader（`libvulkan.so.1`）與顯示卡的驅動；程式自己不連結 X11 與 Vulkan，執行時才開。要放在使用者可寫的位置（程式會在旁邊寫 `data/`）。用較新的發行版建置的程式不一定能在較舊的 glibc 上跑，交付時以目標發行版或較舊的版本建置。
+
 ## 自動驗證（control-app）
+
+`screenshot` 與 `smoke` 的截圖優先採用指定的 `--pack`，其次為 `-ReviewPack <路徑>`，否則依序在執行檔旁、專案的 `data/` 和 `out/build/vs/Debug/` 下找 `texturepacks/Classic Faithful 32x - java-snapshot.zip`。找不到時使用內建貼圖。`-BuiltIn` 可停用自動選包和 `-ReviewPack`，不影響場景指定的 `--pack`。一般遊戲啟動與效能量測不變。
+
+自動化模式（`--doctor`、`--screenshot`、`--benchmark`，包含 `smoke` 與 `VulkanPreview` 的固定幀檢查）會維持隱藏視窗於背景繪製，不會彈出視窗或搶走目前工作視窗的焦點；CTest 的七個 ParityCheck 與 VulkanGameCheck 也使用隱藏的 GLFW 視窗，仍會執行 GPU 繪製與讀回。`start` 與一般互動啟動維持顯示並取得焦點。
 
 `scripts/control-app.ps1` 驅動已建置的程式（預設找 `out/` 下最新的 Release 建置，`-Exe` 可指定），證據寫到 `out/verify/`（不納入版控）：
 
@@ -55,7 +69,7 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 | `start -AppArgs ...`／`stop` | 以指定場景開啟視窗做手動檢查，之後關閉。 |
 | `clean` | 關閉 `start` 開的程式並刪除 `out/verify/`。 |
 
-程式本身的結束碼：0 通過、1 檢查失敗、2 命令列錯誤。場景參數見 `RollerCoasters.exe --help`。
+程式本身的結束碼：0 通過、1 檢查失敗、2 命令列錯誤。場景參數見 `RollerCoasters.exe --help`；`--fly <x>,<y>,<z>,<yaw>,<pitch>` 把 Fly 相機放在指定位置與朝向（同時選 Fly 相機，與其他 `--camera` 衝突），用來拍高空俯瞰海面這類其他相機到不了的視角。
 限制：截圖只能證明畫面不是空白、OpenGL 路徑正確，不能判斷景物是否擺對；這部分仍要看截圖或手動檢查。CI 的 Windows runner 沒有 GPU（只有 OpenGL 1.1），所以 `smoke` 目前不在 CI 執行，需要在有顯示卡的 Windows 電腦上跑。
 
 ## GUI 驗證
@@ -84,3 +98,11 @@ Get-FileHash -Algorithm SHA256 backups/my-track-before-change.txt, data/my-track
 保留前一版可用的發布目錄；新版本異常時關閉程式，使用前一版 executable 與已驗證的軌道備份。
 建置失敗先確認使用 x64 MSVC／clang-cl 與 `tools.json` 指定的原生工具版本。第三方程式庫都從原始碼編譯，不需要特定版本的 Visual Studio。Clang 模式先執行 `scripts/setup-tools.ps1 -WithClang`。不要混用 MinGW 或其他架構的 libraries。
 CI 失敗保留 test-results artifact；日誌與 issue 附件避免包含使用者私密路徑與軌道內容。
+
+## 重現展示片段
+
+`--tour-at 0 --director` 啟用自動運鏡，不可同時指定 `--camera`。用 `smoke -Only show-auto` 檢查轉場。
+
+`--tour-elapsed` 接 0 到 3600 的實際播放秒數，超過一圈固定在終點。用 `smoke -Only pace` 檢查雪山、竹林、珊瑚礁與煙火。兩種定位參數互斥，皆可搭配 `--director`。
+
+`--tour-at` 接 0 到 120 的演出座標，搭配 `--screenshot` 固定演出時間，互動模式則從該時刻開始。與自訂軌道、手動車位、手動時間及 benchmark 互斥。用 `pwsh -File scripts/control-app.ps1 smoke -Only show` 擷取各演出場景。以 `--tour-at 0 --camera chase` 從第三人稱開始，展示模式只接受 train 或 chase，`smoke -Only show-chase` 檢查第三人稱四個場景。

@@ -244,6 +244,7 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "SunParityCheck OpenGL", nullptr, nullptr);
     if (!window)
@@ -445,6 +446,7 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "SunParityCheck Vulkan", nullptr, nullptr);
     if (!window)
@@ -831,6 +833,13 @@ void checkSunset(const CTrack &track)
     }
     SunLight::plan(lightingFrame(track, cam, 18.0f, true), 2048, 4096, farState, plan);
     expect(plan.sky.sunUp, "at 18:00 the square is still on the horizon");
+    // The twilight takes from 18:00 to about 19:15 (kTwilightEnd): at 18:45
+    // the sky still glows (it was night by 18:30), by 19:30 it is night.
+    SunLight::plan(lightingFrame(track, cam, 18.75f, true), 2048, 4096, farState, plan);
+    std::printf("at 18:45: dusk %.2f, night %.2f\n", plan.sky.dusk, plan.sky.night);
+    expect(plan.sky.dusk > 0.25f && plan.sky.night < 0.9f, "at 18:45 the twilight still glows");
+    SunLight::plan(lightingFrame(track, cam, 19.5f, true), 2048, 4096, farState, plan);
+    expect(plan.sky.dusk < 0.01f && plan.sky.night > 0.99f, "by 19:30 it is night");
     SunLight::plan(lightingFrame(track, cam, 23.0f, true), 2048, 4096, farState, plan);
     expect(!plan.sky.sunUp && plan.sky.night > 0.99f &&
                plan.sky.lightColor[2] > plan.sky.lightColor[0],

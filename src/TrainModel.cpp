@@ -280,11 +280,7 @@ void makePictures()
         t.skinRows[k] = p.height * 64 / p.width;
         t.pictures[static_cast<size_t>(k)] = p;
     }
-    Picture cart;
-    if (!t.pack || !t.pack->entityPicture("minecart/minecart|minecart", cartFits, cart.width,
-                                          cart.height, cart.rgba))
-        cart = builtinMinecart();
-    t.pictures[TrainModel::kCartPicture] = cart;
+    t.pictures[TrainModel::kCartPicture] = TrainModel::cartPicture(t.pack.get());
     const char *const faces[3] = {"furnace_front_on|furnace_front_lit|furnace_front",
                                   "furnace_side", "furnace_top"};
     for (int f = 0; f < 3; ++f)
@@ -532,14 +528,11 @@ void ensureMesh()
         appendPanelBox(v, -8, 0, 9.99f, 8, 2, 10, edge, tw, th);
         appendPanelBox(v, -8, 0, -10, -7.99f, 2, 10, edge, tw, th);
         appendPanelBox(v, 7.99f, 0, -10, 8, 2, 10, edge, tw, th);
-        for (int k = 0; k < 4; ++k)
+        for (const auto &panel : TrainModel::cartPanels)
         {
             const size_t sideStart = v.size();
-            if (k % 2 == 0)
-                appendSkinBox(v, -8, 2, 8, 8, 10, 10, 0, 0, 16, 8, 2, tw, th);
-            else
-                appendSkinBox(v, -8, 2, 6, 8, 10, 8, 0, 0, 16, 8, 2, tw, th);
-            rotateY90Vertices(v, sideStart, k);
+            appendSkinBox(v, -8, 2, panel.z, 8, 10, panel.z + 2, 0, 0, 16, 8, 2, tw, th);
+            rotateY90Vertices(v, sideStart, panel.turns);
         }
         translateVertices(v, start, 0.0f, kRide * kPx, 0.0f);
         gMesh.minecart = makeRange(start, v.size());
@@ -916,6 +909,15 @@ float stepBack(const CTrack &track, float u, float distance, TrackSplineType spl
     return u;
 }
 } // namespace
+
+TrainModel::Picture TrainModel::cartPicture(const TexturePack::Pack *pack)
+{
+    Picture cart;
+    if (!pack || !pack->entityPicture("minecart/minecart|minecart", cartFits, cart.width,
+                                      cart.height, cart.rgba))
+        return builtinMinecart();
+    return cart;
+}
 
 bool TrainModel::PlacementCache::update(const CTrack &track, TrackSplineType spline)
 {

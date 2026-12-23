@@ -19,6 +19,7 @@
 #include <fstream>
 
 #include "LandTextures.h"
+#include "Mobs.h"
 #include "TexturePack.h"
 
 namespace fs = std::filesystem;
@@ -428,7 +429,57 @@ bool Pack::open(const std::string &path)
     for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
         if (provides(t))
             ++m_coverage;
-    return m_coverage > 0;
+    if (m_coverage > 0)
+        return true;
+    PixelArt::Image wood, iron;
+    if (railPictures(wood, iron))
+        return true;
+    // Entity-only packs have no block coverage. Require a decodable, usable skin.
+    int width = 0, height = 0;
+    std::vector<unsigned char> pixels;
+    for (int skin = 0; skin < Mobs::SKIN_COUNT; ++skin)
+        if (entityPicture(Mobs::packNames(skin), Mobs::validator(skin), width, height, pixels))
+            return true;
+    return false;
+}
+
+// The Java straight rail is a flat sprite. Unwrap the opaque centre of
+// each sleeper and the two tones of the left rail onto our separate meshes.
+// Keep full pack resolution and never put a transparent gap on a solid face.
+bool Pack::railPictures(PixelArt::Image &wood, PixelArt::Image &iron) const
+{
+    PixelArt::Image sprite;
+    if (!standIn("rail|rail_normal", Use::PLANT, sprite))
+        return false;
+    const int side = PixelArt::sizeOf(sprite);
+    if (side < 16)
+        return false;
+    const int unit = side / 16;
+    wood.resize(sprite.size());
+    iron.resize(sprite.size());
+    for (int y = 0; y < side; ++y)
+    {
+        const int band = y / (4 * unit);
+        const int row = (4 * band + 1) * unit + (y % (4 * unit)) / 2;
+        const int column = (y >= 5 * unit && y < 11 * unit ? 2 : 3) * unit + y % unit;
+        for (int x = 0; x < side; ++x)
+        {
+            const size_t target = static_cast<size_t>(y * side + x) * 4;
+            const size_t plank = static_cast<size_t>(row * side + 4 * unit + x / 2) * 4;
+            const size_t bar = static_cast<size_t>(x * side + column) * 4;
+            if (sprite[plank + 3] < 128 || sprite[bar + 3] < 128)
+                return false;
+            for (int c = 0; c < 3; ++c)
+            {
+                // The sprite already depicts lit surfaces. Reserve headroom for
+                // the scene sunlight and the rail's additional specular lobe.
+                wood[target + c] = static_cast<unsigned char>(sprite[plank + c] * 3 / 5);
+                iron[target + c] = static_cast<unsigned char>(sprite[bar + c] * 7 / 10);
+            }
+            wood[target + 3] = iron[target + 3] = 255;
+        }
+    }
+    return true;
 }
 
 bool Pack::provides(int texture) const

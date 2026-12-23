@@ -166,6 +166,7 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "TerrainParityCheck OpenGL", nullptr, nullptr);
     if (!window)
@@ -289,6 +290,7 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
 {
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window =
         glfwCreateWindow(kWidth, kHeight, "TerrainParityCheck Vulkan", nullptr, nullptr);
     if (!window)

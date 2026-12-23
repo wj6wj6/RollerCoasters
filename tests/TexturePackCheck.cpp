@@ -19,6 +19,7 @@
 #include <fstream>
 #include <string>
 
+#include "AppControl.h"
 #include "LandTextures.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
@@ -442,6 +443,56 @@ int main()
     const std::vector<TexturePack::Found> found = TexturePack::findIn(folder.u8string());
     check(found.size() == 2 && found[0].name == "Downloaded" && found[1].name == "pack",
           "the folder's packs are listed by name");
+    {
+        const auto root = folder / "Birds";
+        const auto file = root / "assets/minecraft/textures/entity/parrot/parrot_red_blue.png";
+        write(file, kStripPng, sizeof kStripPng);
+        TexturePack::Pack birds;
+        check(!birds.open(root.u8string()),
+              "invalid parrot dimensions alone cannot qualify a pack");
+        std::string pngError;
+        const std::vector<unsigned char> pixels(32 * 32 * 4, 255);
+        check(AppControl::writePng(file.u8string(), pixels, 32, 32, pngError, 4) &&
+                  birds.open(root.u8string()) && birds.coverage() == 0,
+              "a parrot-only pack works without block textures");
+    }
+    {
+        const auto root = folder / "Rails";
+        const auto file = root / "assets/minecraft/textures/block/rail.png";
+        fs::create_directories(file.parent_path());
+        std::string pngError;
+        TexturePack::Pack rails;
+        for (int side : {16, 32})
+        {
+            std::vector<unsigned char> sprite(static_cast<size_t>(side) * side * 4, 0);
+            const int unit = side / 16;
+            for (int y = 0; y < side; ++y)
+                for (int x = 0; x < side; ++x)
+                {
+                    const int col = x / unit;
+                    const int row = (y / unit) % 4;
+                    const bool steel = col == 2 || col == 3;
+                    if (!steel && (row == 0 || row == 3))
+                        continue;
+                    const size_t i = static_cast<size_t>(y * side + x) * 4;
+                    sprite[i] = steel ? (col == 2 ? 160 : 100) : 120;
+                    sprite[i + 3] = 255;
+                }
+            check(AppControl::writePng(file.u8string(), sprite, side, side, pngError, 4) &&
+                      rails.open(root.u8string()),
+                  "a rail-only pack opens");
+            PixelArt::Image wood, iron;
+            trackPictures(&rails, wood, iron);
+            check(PixelArt::sizeOf(wood) == side && PixelArt::sizeOf(iron) == side &&
+                      PixelArt::solid(wood) && PixelArt::solid(iron) && wood[0] == 72 &&
+                      iron[0] == 70 && iron[static_cast<size_t>(side / 2) * side * 4] == 112,
+                  "separate wood, dull edge and running surface without gaps");
+            sprite[static_cast<size_t>(2 * unit) * 4 + 3] = 0;
+            check(AppControl::writePng(file.u8string(), sprite, side, side, pngError, 4) &&
+                      !rails.open(root.u8string()),
+                  "transparent rail strip cannot replace a solid rail");
+        }
+    }
     check(std::string(TexturePack::nativeName(Texture::GRASS_TOP)) == "grass_top",
           "the island's textures have names in the pack layout");
 

@@ -189,6 +189,11 @@ bool isStarterTrack(const CTrack &track)
 }
 } // namespace
 
+bool onGrandTour(const TrainWindow &tw)
+{
+    return isGrandTourTrack(tw.m_Track);
+}
+
 void playIsland(TrainWindow *tw)
 {
     if (isStarterTrack(tw->m_Track))
@@ -312,7 +317,9 @@ static void usePackAt(TrainWindow *tw, const std::string &path)
     tw->trainView->setTexturePack(pack);
     tw->listTexturePacks(path);
     // how much of the island the pack covers
-    if (pack)
+    if (pack && !pack->coverage())
+        tw->texturePackNote = "Custom textures (no terrain)";
+    else if (pack)
         tw->texturePackNote = std::to_string(pack->coverage()) + " of " +
                               std::to_string(LandTextures::TEXTURE_COUNT) +
                               " textures from the pack";

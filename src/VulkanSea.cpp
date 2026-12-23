@@ -1020,8 +1020,8 @@ void VulkanSea::fillUniforms(int frame)
         // (uBloomOn and uRayColor: fillPost)
         const Block b{m_tonemap.port, m_tonemap.sets[static_cast<size_t>(frame)].mapped,
                       m_uniformError};
-        b.number("uExposure", SeaPlan::exposure(sky, m_underwater));
-        b.number("uVibrance", SeaPlan::vibrance(m_underwater));
+        b.number("uExposure", SeaPlan::exposure(sky, m_underwater, m_view));
+        b.number("uVibrance", SeaPlan::vibrance(sky, m_underwater));
         b.number("uUnder", m_underwater ? 1.0f : 0.0f); // the sea's own grade
     }
     if (m_underwater)
@@ -1048,9 +1048,15 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
         return false;
-    const VkExtent2D extent = m_renderer->extent();
-    if (extent.width == 0 || extent.height == 0)
+    const VkExtent2D window = m_renderer->extent();
+    if (window.width == 0 || window.height == 0)
         return false;
+    // (Render Scale: the pictures smaller than the window, record()'s tone
+    // map stretching the scene's over it through the linear sampler)
+    const VkExtent2D extent{static_cast<uint32_t>(RenderPlan::renderSize(
+                                static_cast<int>(window.width), m_renderScale)),
+                            static_cast<uint32_t>(RenderPlan::renderSize(
+                                static_cast<int>(window.height), m_renderScale))};
     std::string error;
     if (extent.width != m_scene.extent.width || extent.height != m_scene.extent.height)
     {

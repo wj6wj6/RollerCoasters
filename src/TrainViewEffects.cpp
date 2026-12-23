@@ -18,10 +18,12 @@
 #endif
 #include <glad/glad.h>
 
+#include "ClassicFrame.h"
 #include "LandTextures.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
 #include "RenderPlan.h"
+#include "SeaPlan.h"
 #include "TrainView.H"
 #include "TrackSampling.h"
 #include "TrainModel.h"
@@ -127,7 +129,7 @@ bool TrainView::sceneryOn() const
 void TrainView::drawGround(bool shadowPass)
 {
     PerfScope part(PerfStage::Land);
-    m_land.draw(!sceneryOn(), shadowPass, secondsSinceStart());
+    m_land.draw(!sceneryOn(), shadowPass, secondsSinceStart(), static_cast<float>(tw->showClock));
 }
 
 //************************************************************************
@@ -168,7 +170,7 @@ float TrainView::animationTime() const
 void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
 {
     PerfScope part(PerfStage::Ocean);
-    m_ocean.draw(shadowPass, seconds, clipBelowY);
+    m_ocean.draw(shadowPass, seconds, clipBelowY, true, static_cast<float>(tw->showClock));
 }
 
 void TrainView::drawLandWater()
@@ -226,7 +228,11 @@ void TrainView::drawAdvanced()
         stirWater(frame);
 
     TrainViewScene scene(this, frame.time);
-    renderAdvancedFrame(lighting, effects, frame, toggles, w(), h(), scene);
+    // (Render Scale: the 3D picture smaller than the window, the tone map
+    // stretching it over the window's viewport)
+    const int percent = tw->settings.graphics.renderScale;
+    renderAdvancedFrame(lighting, effects, frame, toggles, RenderPlan::renderSize(w(), percent),
+                        RenderPlan::renderSize(h(), percent), scene);
 }
 
 //************************************************************************
@@ -361,6 +367,69 @@ void TrainView::updateTrainSky(const std::vector<float> &cars, float elapsed)
         sky[car] = m_trainSky[car];
     }
     TrainModel::setSkyLight(sky);
+}
+
+//************************************************************************
+//
+// * Phase 3e of the Video Settings: Lighting: Classic's headlight and rain
+//   (ClassicFrame.h), for drawFrame() and drawVulkan() alike
+//========================================================================
+BlockMesh::Spot TrainView::classicHeadlight(bool shaderPath) const
+{
+    float position[3], forward[3], up[3];
+    const bool hasTrain =
+        m_pTrack->points.size() >= 4 &&
+        TrainModel::pose(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline), position,
+                         forward, up);
+    if (!ClassicFrame::headlightWanted(shaderPath, tw->settings.graphics.headlight, hasTrain))
+        return BlockMesh::Spot();
+    return ClassicFrame::headlight(position, forward, up);
+}
+
+void TrainView::classicRain(bool shaderPath, const float eye[3], std::vector<float> &lines)
+{
+    lines.clear();
+    if (shaderPath)
+        return; // (the sun's frame eases the weather itself: fillLightingFrame())
+    const float time = secondsSinceStart();
+    m_weather.advance(tw->settings.rain, time);
+    // under the classic sea, none (as the shader path's rule)
+    const float level = tw->settings.water ? OceanWorld::waterLevel() : -1e9f;
+    const bool underwater = tw->settings.water && eye[1] < level;
+    if (!ClassicFrame::rainWanted(shaderPath, m_weather.rain, underwater,
+                                  tw->settings.camera == CameraView::Top))
+        return;
+    if (m_rainSeeds.empty())
+        m_rainSeeds = SeaPlan::rainSeeds();
+    // (Particles: a share of them, RenderPlan::particles)
+    const int count =
+        RenderPlan::particleCount(SeaPlan::rainStreaks(m_weather.rain),
+                                  RenderPlan::particles(tw->settings.graphics.particles));
+    ClassicFrame::rainLines(m_rainSeeds, count, time, eye, SeaPlan::kRainBox, level, lines);
+}
+
+// The streaks as lines a pixel wide, in ClassicFrame's colour, blended,
+// depth tested and not written, the fixed pipeline unlit.
+void TrainView::drawClassicRain(const std::vector<float> &lines)
+{
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT |
+                 GL_LINE_BIT);
+    glUseProgram(0);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_LINE_SMOOTH);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glLineWidth(1.0f);
+    glColor4fv(ClassicFrame::kRainColour);
+    glBegin(GL_LINES);
+    for (size_t i = 0; i + 2 < lines.size(); i += 3)
+        glVertex3fv(&lines[i]);
+    glEnd();
+    glPopAttrib();
 }
 
 void TrainView::fillLightingFrame(LightingFrame &frame)

@@ -1,10 +1,10 @@
 // Checks the animals' models against their pictures (Mobs.h): every face of every box of the
-// sheep, the pig and the cow falls on painted texels of its built-in picture, within the
+// land animals falls on painted texels of its built-in picture, within the
 // picture, so a texture pack's pictures, laid out the same way, fit them too; and only the
 // picture sizes the layout allows are taken from a pack. Step 10b of the move to Vulkan: a
 // picture is laid out on a square as both renderers take it, and the quads (Mobs::quads, no
 // OpenGL) are the boxes' faces, placed by the matrix given, their texture coordinates in the
-// square's upper half, the legs swinging with the stride.
+// square atlas, the limbs swinging with the stride.
 #include "MatrixMath.h"
 #include "Mobs.h"
 
@@ -39,7 +39,9 @@ bool opaque(const Mobs::Picture &p, int x0, int y0, int w, int h)
 
 int main()
 {
-    const char *names[Mobs::KIND_COUNT] = {"sheep", "pig", "cow"};
+    const char *names[Mobs::KIND_COUNT] = {"sheep", "pig",        "cow",         "chicken",
+                                           "bee",   "red parrot", "blue parrot", "green parrot",
+                                           "panda", "goat",       "frog",        "strider"};
     for (int kind = 0; kind < Mobs::KIND_COUNT; ++kind)
     {
         bool painted = true, legs = true;
@@ -64,24 +66,68 @@ int main()
         std::snprintf(what, sizeof what, "the %s's boxes are the size of their pictures",
                       names[kind]);
         expect(legs, what);
-        std::snprintf(what, sizeof what, "the %s has four legs", names[kind]);
-        expect(legCount[1] >= 1 && legCount[2] >= 1 && legCount[3] >= 1 && legCount[4] >= 1, what);
+        std::snprintf(what, sizeof what, "the %s has animated limbs", names[kind]);
+        expect(legCount[1] >= 1 && legCount[2] >= 1 &&
+                   (kind >= Mobs::CHICKEN || (legCount[3] >= 1 && legCount[4] >= 1)),
+               what);
     }
     for (int skin = 0; skin < Mobs::SKIN_COUNT; ++skin)
     {
         const Mobs::Picture p = Mobs::builtin(skin);
-        expect(p.width == 64 && p.height == 32 &&
+        expect(Mobs::validator(skin)(p.width, p.height) &&
                    p.rgba.size() == static_cast<size_t>(p.width * p.height * 4),
-               "a built-in picture is 64 x 32");
+               "built-in dimensions match the skin");
     }
+    for (int skin : {Mobs::CHICKEN_SKIN, Mobs::RED_SKIN, Mobs::BLUE_SKIN, Mobs::GREEN_SKIN})
+    {
+        const auto p = Mobs::builtin(skin);
+        expect(p.rgba[3] == 0 && p.rgba.back() == 0, "unused skin corners stay transparent");
+    }
+    for (int skin : {Mobs::RED_SKIN, Mobs::BLUE_SKIN, Mobs::GREEN_SKIN})
+    {
+        const auto p = Mobs::builtin(skin);
+        expect(opaque(p, 11, 8, 4, 2) && !opaque(p, 10, 1, 1, 1) && !opaque(p, 28, 2, 1, 1),
+               "Java parrot beak and two-pixel tail avoid transparent corners");
+    }
+    const auto chicken = Mobs::model(Mobs::CHICKEN);
+    expect(chicken.front().d == 3 && chicken.front().h == 6,
+           "chicken head stops before the body UV row");
     expect(Mobs::fits(64, 32) && Mobs::fits(128, 64) && Mobs::fits(128, 128),
            "pictures of the game's sizes fit");
     expect(!Mobs::fits(16, 16) && !Mobs::fits(64, 48) && !Mobs::fits(96, 48), "other sizes do not");
 
+    expect(Mobs::fitsParrot(32, 32) && Mobs::fitsParrot(128, 128) && !Mobs::fitsParrot(64, 32),
+           "parrots require a square atlas");
+    expect(Mobs::validator(Mobs::FROG_SKIN)(96, 96) && !Mobs::validator(Mobs::FROG_SKIN)(64, 64) &&
+               Mobs::validator(Mobs::STRIDER_SKIN)(128, 256) &&
+               !Mobs::validator(Mobs::STRIDER_SKIN)(64, 64) &&
+               !Mobs::validator(Mobs::GOAT_SKIN)(64, 32) &&
+               !Mobs::validator(Mobs::PANDA_SKIN)(32, 32),
+           "biome skin aspect ratios and HD multiples");
+    const auto frog = Mobs::square(Mobs::builtin(Mobs::FROG_SKIN), Mobs::FROG_SKIN);
+    const auto strider = Mobs::square(Mobs::builtin(Mobs::STRIDER_SKIN), Mobs::STRIDER_SKIN);
+    const auto nativeFrog = Mobs::builtin(Mobs::FROG_SKIN);
+    bool exact = frog.width == 64 && frog.height == 64;
+    for (int y = 0; y < 64 && exact; ++y)
+        for (int x = 0; x < 64 && exact; ++x)
+            for (int k = 0; k < 4; ++k)
+            {
+                const int value = x < 48 && y < 48 ? nativeFrog.rgba[(y * 48 + x) * 4 + k] : 0;
+                if (frog.rgba[(y * 64 + x) * 4 + k] != value)
+                    exact = false;
+            }
+    expect(exact, "frog texels are copied 1:1 with transparent right and bottom borders");
+    const auto goat = Mobs::model(Mobs::GOAT);
+    expect(goat[0].u == 0 && goat[0].v == 28 && goat[1].u == 1 && goat[1].v == 1 &&
+               goat[0].u + 2 * (goat[0].d + goat[0].w) <= goat[2].u + goat[2].d,
+           "goat coat ends before the head UV");
+    expect(strider.width == 128 && strider.height == 128 && opaque(strider, 0, 65, 16, 4) &&
+               !opaque(strider, 64, 65, 1, 1),
+           "portrait strider keeps both legs and transparent padding");
     // square(): rows of nothing under a picture half as tall as wide, none for a square one
     {
         const Mobs::Picture p = Mobs::builtin(Mobs::SHEEP_WOOL);
-        const Mobs::Picture laid = Mobs::square(p);
+        const Mobs::Picture laid = Mobs::square(p, Mobs::SHEEP_WOOL);
         bool same = laid.width == 64 && laid.height == 64 && laid.rgba.size() == 64u * 64u * 4u;
         for (size_t i = 0; same && i < p.rgba.size(); ++i)
             same = laid.rgba[i] == p.rgba[i];
@@ -92,7 +138,7 @@ int main()
         Mobs::Picture big;
         big.width = big.height = 128;
         big.rgba.assign(128u * 128u * 4u, 7);
-        const Mobs::Picture kept = Mobs::square(big);
+        const Mobs::Picture kept = Mobs::square(big, Mobs::COW_SKIN);
         expect(kept.width == 128 && kept.height == 128 && kept.rgba == big.rgba,
                "a square picture stays as it is");
     }
@@ -137,14 +183,17 @@ int main()
             for (size_t i = 0; i < still[b].size(); ++i)
             {
                 const BlockMesh::Vertex &v = still[b][i];
-                placed = placed && std::fabs(v.pos[0] - 100.0f) < 8.0f &&
-                         v.pos[1] >= 5.0f - 1e-3f && std::fabs(v.pos[2] + 40.0f) < 16.0f;
+                placed = placed &&
+                         std::fabs(v.pos[0] - 100.0f) <
+                             (kind == Mobs::BEE || kind >= Mobs::PANDA ? 12.0f : 8.0f) &&
+                         v.pos[1] >= 5.0f - 1e-3f &&
+                         std::fabs(v.pos[2] + 40.0f) < (kind >= Mobs::PANDA ? 25.0f : 16.0f);
                 const float length =
                     std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] +
                               v.normal[2] * v.normal[2]);
                 unit = unit && std::fabs(length - 1.0f) < 1e-4f;
                 upper = upper && v.uv[0] >= 0.0f && v.uv[0] <= 1.0f && v.uv[1] >= 0.0f &&
-                        v.uv[1] <= 0.5f;
+                        v.uv[1] <= (kind >= Mobs::RED_PARROT ? 1.0f : 0.5f);
                 sky = sky && v.extra[0] == 0.0f && v.extra[1] == 0.0f && v.extra[3] == 1.0f;
                 const BlockMesh::Vertex &w = walking[b][i];
                 if (std::fabs(w.pos[1] - v.pos[1]) + std::fabs(w.pos[2] - v.pos[2]) > 1e-3f)
@@ -163,11 +212,12 @@ int main()
         std::snprintf(what, sizeof what, "the %s stands where the matrix puts it", names[kind]);
         expect(placed, what);
         std::snprintf(what, sizeof what,
-                      "the %s's normals are 1 long, its texture in the square's upper half, "
+                      "the %s's normals are 1 long, its texture in the skin, "
                       "lit by the whole sky",
                       names[kind]);
         expect(unit && upper && sky, what);
-        std::snprintf(what, sizeof what, "the %s's legs swing and nothing else moves", names[kind]);
+        std::snprintf(what, sizeof what, "the %s's limbs swing and nothing else moves",
+                      names[kind]);
         expect(moved > 0 && strayed == 0, what);
     }
     {
