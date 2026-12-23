@@ -174,6 +174,8 @@ $Scenarios = @(
     @{ Name = 'world-waves-gerstner'; Args = @('--waves', 'gerstner', '--u', '22', '--camera', 'chase', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'world-waves-blend'; Args = @('--waves', 'blend', '--u', '22', '--camera', 'chase', '--time', '15', '--rain', 'on', '--frames', '60'); Expect = 0; Shot = $true }
     @{ Name = 'world-flat'; Args = @('--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'caustics-sand'; Args = @('--u', '10', '--camera', 'train', '--time', '12', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'caustics-light'; Args = @('--u', '10.6', '--camera', 'chase', '--time', '11', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater'; Args = @('--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater-fast'; Args = @('--underwater', 'fast', '--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'world-underwater-particles-minimal'; Args = @('--particles', 'minimal', '--u', '10', '--camera', 'train'); Expect = 0; Shot = $true }
