@@ -351,18 +351,20 @@ Camera camera(int which)
     const FishSpot &fish = fishSpot();
     const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
     const float low = (std::min)(fish.aside[1] + 3.0f, -3.0f);
-    const float views[8][2][3] = {
+    const float views[9][2][3] = {
         {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
         {{x, 6.0f, z - 26.5f}, {x, y, z}},
         {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
         {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
         {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}},
         {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
+        {}, // (6, above)
         {{0.0f, 600.0f, 0.0f}, {-990.0f, 424.0f, 139.0f}},
         {{0.0f, 600.0f, 0.0f}, {990.0f, 424.0f, -139.0f}}};
+    if (which < 0 || which > 8)
+        return c; // (no such camera; MSVC's analysis asks)
     const bool high = which >= 7;
-    const int view = high ? which - 1 : which; // (6 returned above)
-    const float *eye = views[view][0], *at = views[view][1];
+    const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
     {
