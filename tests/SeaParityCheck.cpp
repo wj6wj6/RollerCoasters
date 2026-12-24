@@ -2427,6 +2427,19 @@ int main(int argc, char **argv)
                 expect(moved * 5 > kWidth * 160, "the clouds stay behind as the camera moves");
             }
         if (shot == kTopShot)
+            // The sea past the island mirrors the pale clouds straight above
+            // it (the picture's top 20 rows, about 184). The mirrored view is
+            // orthographic too and has no one eye to see the clouds from:
+            // taken from one, they came out as NaN, and the sea without them
+            // (141).
+            for (const std::vector<unsigned char> *picture : {&opengl[shot], &vk[shot]})
+            {
+                const std::ptrdiff_t strip = static_cast<std::ptrdiff_t>(kWidth) * 20 * 4;
+                const double sea = brightness({picture->begin(), picture->begin() + strip});
+                std::printf("%s: the sea's brightness %.1f\n", name.c_str(), sea);
+                expect(sea > 160.0, "the Top camera's sea mirrors the clouds");
+            }
+        if (shot == kTopShot)
         {
             // Step 10f: the Top camera's pond. Vulkan traced its reflection
             // on screen straight down (OpenGL traces none in an orthographic

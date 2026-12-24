@@ -207,10 +207,13 @@ void main()
     }
 
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
-    // (the eye: where every ray of the view starts, the point the projection
-    // sends to (0, 0, 1, 0); under the water in the sea's mirrored view)
+    // (the eye, where every ray of the view starts: the point the projection
+    // sends to (0, 0, 1, 0); under the water in the sea's mirrored view. The
+    // Top camera's rays run side by side, w is 0 there, and each starts at
+    // its own point: its mirrored view looks straight up at the clouds.)
     vec4 eye = uInvViewProj[2];
-    col = skyClouds(eye.xyz / eye.w, ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon,
+    vec3 from = abs(eye.w) > 1e-6 ? eye.xyz / eye.w : nearP.xyz / nearP.w;
+    col = skyClouds(from, ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon,
                     uDay, uDusk, uTime, uOvercast, uCloudQuality);
 
     gl_FragColor = vec4(col, 1.0);
