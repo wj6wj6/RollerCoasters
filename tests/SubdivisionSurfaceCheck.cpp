@@ -2,9 +2,13 @@
 // of them: the counts, where a cube's vertices go, flat and regular meshes, creases, rims and
 // pictures; and the smooth train made with them (TrainModel::setSubdivision): closed, looking
 // outwards, filling the boxes it replaces, with the plain train as it was.
+#include "EditOverlay.h"
+#include "MatrixMath.h"
 #include "SubdivisionSurface.h"
 #include "Track.H"
 #include "TrainModel.h"
+#include "TransformGizmo.h"
+#include "Ui/Gui.h"
 
 #include <algorithm>
 #include <cmath>
@@ -245,6 +249,14 @@ void checkCreases()
         before = now;
     }
 
+    // less than smooth is smooth
+    Mesh below = cube();
+    for (const Face &face : cube().faces)
+        for (size_t k = 0; k < 4; ++k)
+            below.creases.push_back({face.corner[k], face.corner[(k + 1) % 4], -2.0f});
+    expect(subdivide(below, 2).points == subdivide(cube(), 2).points,
+           "a sharpness below 0 is a smooth edge");
+
     // the top's edges alone: the top's rim is the curve of its four corners
     Mesh lid = cube();
     for (const Face &face : cube().faces)
@@ -383,6 +395,76 @@ void checkTrain()
         back = parts[i].first == plain[i].first && parts[i].count == plain[i].count;
     expect(back, "switched off, the plain train again");
 }
+// Ride > Cage (TrainModel::paintCage), drawn without a graphics card.
+void checkCageDrawing()
+{
+    CTrack track;
+    const TrackSplineType spline = TRACK_SPLINE_BSPLINE;
+    const int width = 800, height = 600;
+    std::vector<TrainModel::Part> parts;
+    // seen from `eye`, looking at `at`
+    const auto draw = [&](const float (&eye)[3], const float (&at)[3]) {
+        float projection[16], view[16];
+        perspective(45.0f, static_cast<float>(width) / height, 0.1f, 500.0f, projection);
+        const float up[3] = {0.0f, 1.0f, 0.0f};
+        lookAt(eye, at, up, view);
+        TransformGizmo::Camera camera = {};
+        std::copy(projection, projection + 16, camera.projection);
+        std::copy(view, view + 16, camera.view);
+        camera.viewport[2] = width;
+        camera.viewport[3] = height;
+        std::vector<ui::Vertex> out;
+        EditOverlay::Painter painter(camera, out);
+        TrainModel::paintCage(track, spline, 1.0f, painter);
+        return out;
+    };
+    const auto inWindow = [&](const std::vector<ui::Vertex> &drawn) {
+        return std::count_if(drawn.begin(), drawn.end(), [&](const ui::Vertex &v) {
+            return v.x >= 0.0f && v.x < width && v.y >= 0.0f && v.y < height;
+        });
+    };
+
+    TrainModel::setSubdivision(0);
+    TrainModel::parts(track, spline, 1.0f, parts);
+    // where vehicle `car` stands, and which way it looks
+    const auto frameOf = [&parts](int car) {
+        return std::find_if(parts.begin(), parts.end(),
+                            [car](const TrainModel::Part &part) { return part.vehicle == car; })
+            ->model;
+    };
+    const float *first = frameOf(0), *last = frameOf(5);
+    // from beside the first car, square to the track
+    const float beside[3] = {first[12] + first[0] * 20.0f, first[13] + 4.0f,
+                             first[14] + first[2] * 20.0f};
+    const float car[3] = {first[12], first[13] + 2.0f, first[14]};
+    expect(draw(beside, car).empty(), "the plain train has no cage to draw");
+    size_t most = 0;
+    for (int level = 1; level <= TrainModel::kMaxSubdivision; ++level)
+    {
+        TrainModel::setSubdivision(level);
+        const std::vector<ui::Vertex> drawn = draw(beside, car);
+        expect(drawn.size() % 3 == 0 && inWindow(drawn) > 1000,
+               "level " + std::to_string(level) + ": the cage is drawn");
+        most = (std::max)(most, drawn.size());
+    }
+    std::printf("the cage at most: %zu vertices\n", most);
+    // One or two cars' cages have some hundred corners and edges; drawn once
+    // for every face that has them they were several times this.
+    expect(most < 200000, "corners and edges are drawn once");
+
+    // The eye just behind and under the last car, looking along the train:
+    // that car is the nearest and huge, but over the window's top edge. The
+    // ones ahead are drawn all the same.
+    TrainModel::setSubdivision(2);
+    const float eye[3] = {last[12] - last[8], last[13] - 1.2f, last[14] - last[10]};
+    const float *next = frameOf(2);
+    const float ahead[3] = {next[12], eye[1], next[14]};
+    expect(inWindow(draw(eye, ahead)) > 1000, "a car outside the window does not take the cage");
+    // looking away from the train
+    const float away[3] = {2.0f * beside[0] - car[0], beside[1], 2.0f * beside[2] - car[2]};
+    expect(draw(beside, away).empty(), "no car in the window, no cage");
+    TrainModel::setSubdivision(0);
+}
 } // namespace
 
 int main()
@@ -393,6 +475,7 @@ int main()
     checkCreases();
     checkCage();
     checkTrain();
+    checkCageDrawing();
     std::printf(failures == 0 ? "SubdivisionSurfaceCheck passed\n"
                               : "SubdivisionSurfaceCheck FAILED\n");
     return failures == 0 ? 0 : 1;

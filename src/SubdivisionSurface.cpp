@@ -102,7 +102,8 @@ Edges edgesOf(const Mesh &mesh)
     {
         const auto found = known.find(edgeKey(crease.a, crease.b));
         if (found != known.end())
-            edges.list[static_cast<size_t>(found->second)].sharpness = crease.sharpness;
+            edges.list[static_cast<size_t>(found->second)].sharpness =
+                (std::max)(crease.sharpness, 0.0f);
     }
     for (Edge &edge : edges.list)
         if (edge.faces == 1)

@@ -21,8 +21,10 @@
 #include <cstddef>
 #include <glad/glad.h>
 #include <initializer_list>
+#include <map>
 #include <math.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -358,11 +360,6 @@ struct StaticMesh
 
 // How often the train's shapes are subdivided (setSubdivision()).
 int gSubdivision = 0;
-
-const Shapes &shapesNow()
-{
-    return gMesh.shapes[gSubdivision];
-}
 
 TrainModel::PlacementCache gPlacement;
 
@@ -1023,9 +1020,10 @@ void addPart(std::vector<TrainModel::Part> &out, const MeshRange &range, int pic
 // neck, the arms about the shoulders: each part's matrix is the one it
 // hangs from times its own turn, as glPushMatrix / glRotatef built them
 // before (MatrixMath's translate and rotate do the same sums).
-void addRider(std::vector<TrainModel::Part> &out, int who, const Pose &pose, const float hips[16])
+void addRider(std::vector<TrainModel::Part> &out, const Shapes &shapes, int who, const Pose &pose,
+              const float hips[16])
 {
-    const RiderRanges &r = shapesNow().rider[gTextures.skinRows[who] > 32 ? 0 : 1];
+    const RiderRanges &r = shapes.rider[gTextures.skinRows[who] > 32 ? 0 : 1];
     // legs: forward, splayed a little (fixed transforms baked into the mesh)
     addPart(out, r.legsInner, who, hips);
     addPart(out, r.legsOuter, who, hips, true);
@@ -1109,10 +1107,9 @@ void material(int id)
 
 // A cart, the coupling to the one behind (a short dark bar) unless it is
 // the last, and in it the furnace (the first) or a rider.
-void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::CarPlacement &place,
-                float time)
+void addVehicle(std::vector<TrainModel::Part> &out, const Shapes &shapes, int car,
+                const TrainModel::CarPlacement &place, float time)
 {
-    const Shapes &shapes = shapesNow();
     addPart(out, shapes.minecart, TrainModel::kCartPicture, place.frame);
     out.back().material = Materials::Iron;
     if (car < kVehicles - 1)
@@ -1141,8 +1138,87 @@ void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::C
     for (int k = 0; k < 16; ++k)
         hips[k] = place.frame[k];
     translate(hips, 0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
-    addRider(out, car - 1, poseFor(car - 1, place.climb, place.turn, time), hips);
+    addRider(out, shapes, car - 1, poseFor(car - 1, place.climb, place.turn, time), hips);
 }
+
+// Every vehicle where gPlacement has it, made of these shapes.
+void addTrain(std::vector<TrainModel::Part> &out, const Shapes &shapes, float time)
+{
+    for (int car = 0; car < kVehicles; ++car)
+    {
+        const size_t first = out.size();
+        addVehicle(out, shapes, car, gPlacement.cars[car], time);
+        for (size_t k = first; k < out.size(); ++k)
+        {
+            out[k].vehicle = car;
+            out[k].sky = gSkyLight[car];
+        }
+    }
+}
+
+// Which corners of the quads are the same point, and which of their edges
+// the same edge, so paintCage() draws each once.
+class Welded
+{
+  public:
+    // Finds them, if there are more vertices than last time.
+    void update(const std::vector<TrainVertex> &vertices)
+    {
+        if (m_point.size() == vertices.size())
+            return;
+        std::map<std::array<float, 3>, int> points;
+        std::map<std::pair<int, int>, int> edges;
+        m_point.clear();
+        m_edge.clear();
+        for (const TrainVertex &v : vertices)
+            m_point.push_back(
+                points
+                    .emplace(std::array<float, 3>{v.position[0], v.position[1], v.position[2]},
+                             static_cast<int>(points.size()))
+                    .first->second);
+        for (size_t i = 0; i < m_point.size(); ++i)
+        {
+            const size_t next = i % 4 == 3 ? i - 3 : i + 1;
+            m_edge.push_back(edges
+                                 .emplace(std::minmax({m_point[i], m_point[next]}),
+                                          static_cast<int>(edges.size()))
+                                 .first->second);
+        }
+        m_pointDrawn.assign(points.size(), 0);
+        m_edgeDrawn.assign(edges.size(), 0);
+        m_part = 0;
+    }
+
+    // A new part: nothing of it is drawn yet.
+    void start()
+    {
+        ++m_part;
+    }
+
+    // The first time this part asks for the corner, or the edge from it to
+    // its quad's next one?
+    bool newPoint(int corner)
+    {
+        return first(m_pointDrawn, m_point, corner);
+    }
+    bool newEdge(int corner)
+    {
+        return first(m_edgeDrawn, m_edge, corner);
+    }
+
+  private:
+    bool first(std::vector<unsigned int> &drawn, const std::vector<int> &number, int corner) const
+    {
+        unsigned int &last = drawn[static_cast<size_t>(number[static_cast<size_t>(corner)])];
+        const bool isNew = last != m_part;
+        last = m_part;
+        return isNew;
+    }
+
+    std::vector<int> m_point, m_edge;                    // the numbers, for each vertex
+    std::vector<unsigned int> m_pointDrawn, m_edgeDrawn; // the part that last drew it
+    unsigned int m_part = 0;
+};
 
 // The track parameter `distance` further back along the track from u.
 float stepBack(const CTrack &track, float u, float distance, TrackSplineType splineType)
@@ -1410,59 +1486,83 @@ void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, floa
         cageShapes[gSubdivision] = buildShapes(cage, {gSubdivision, true});
     std::vector<Part> mesh, control;
     parts(track, splineType, time, mesh);
-    std::swap(gMesh.shapes[gSubdivision], cageShapes[gSubdivision]);
-    parts(track, splineType, time, control);
-    std::swap(gMesh.shapes[gSubdivision], cageShapes[gSubdivision]);
+    if (mesh.empty())
+        return;
+    addTrain(control, cageShapes[gSubdivision], time);
 
-    // Only the vehicle that looks biggest, and the next one if it stands
-    // clear of it: with no depth, the lines of cars one behind the other
-    // are a tangle.
-    float x[kVehicles] = {}, y[kVehicles] = {}, size[kVehicles] = {};
-    int biggest = 0, second = -1;
-    for (int car = 0; car < kVehicles; ++car)
+    // Only the vehicle that looks biggest in the window, and the next one if
+    // it stands clear of it: with no depth, the lines of cars one behind the
+    // other are a tangle. Measured by the corners of the cages that are in
+    // the window: a car beside the eye is huge, but not to be seen.
+    struct Seen
     {
-        const float *frame = gPlacement.cars[car].frame;
-        const float top[3] = {frame[12] + frame[4] * riderTop(), frame[13] + frame[5] * riderTop(),
-                              frame[14] + frame[6] * riderTop()};
-        float topX, topY;
-        if (gPlacement.valid && painter.toScreen(frame + 12, x[car], y[car]) &&
-            painter.toScreen(top, topX, topY))
-            size[car] = hypotf(topX - x[car], topY - y[car]);
-        if (size[car] > size[biggest])
+        float left = 1.0e9f, right = -1.0e9f, top = 1.0e9f, bottom = -1.0e9f;
+        float size() const
+        {
+            return right < left ? 0.0f : hypotf(right - left, bottom - top);
+        }
+    };
+    Seen cars[kVehicles];
+    for (const Part &part : control)
+        for (int i = part.first; i < part.first + part.count; ++i)
+        {
+            float world[3], x = 0.0f, y = 0.0f;
+            transformPoint(part.model, cage[static_cast<size_t>(i)].position, world);
+            if (!painter.toScreen(world, x, y) || !painter.inWindow(x, y))
+                continue;
+            Seen &seen = cars[part.vehicle];
+            seen.left = (std::min)(seen.left, x);
+            seen.right = (std::max)(seen.right, x);
+            seen.top = (std::min)(seen.top, y);
+            seen.bottom = (std::max)(seen.bottom, y);
+        }
+    int biggest = 0, second = -1;
+    for (int car = 1; car < kVehicles; ++car)
+        if (cars[car].size() > cars[biggest].size())
             biggest = car;
-    }
     for (int car = 0; car < kVehicles; ++car)
-        if (car != biggest && size[car] > 0.0f && (second < 0 || size[car] > size[second]))
+        if (car != biggest && cars[car].size() > 0.0f &&
+            (second < 0 || cars[car].size() > cars[second].size()))
             second = car;
-    if (second >= 0 &&
-        hypotf(x[second] - x[biggest], y[second] - y[biggest]) < 0.6f * size[biggest])
-        second = -1;
+    if (second >= 0)
+    {
+        const Seen &a = cars[biggest], &b = cars[second];
+        const float apart =
+            hypotf(a.left + a.right - b.left - b.right, a.top + a.bottom - b.top - b.bottom) * 0.5f;
+        if (apart < 0.6f * (a.bottom - a.top))
+            second = -1;
+    }
     const auto shown = [biggest, second](int car) { return car == biggest || car == second; };
 
-    // The edges of the faces that look at the camera. On the screen y runs
-    // down, so those go round the other way: a negative area.
+    // The edges of the faces that look at the camera, each once a part. On
+    // the screen y runs down, so those faces go round the other way: a
+    // negative area.
+    static Welded meshPoints, cagePoints[kMaxSubdivision + 1];
+    meshPoints.update(gMesh.vertices);
+    cagePoints[gSubdivision].update(cage);
     struct Corner
     {
-        float world[3];
         float x, y;
     };
     const auto edges = [&painter, &shown](const std::vector<Part> &list,
-                                          const std::vector<TrainVertex> &vertices, float width,
-                                          ui::Color c, float shortest, float dots) {
+                                          const std::vector<TrainVertex> &vertices, Welded &welded,
+                                          float width, ui::Color c, float shortest, float dots) {
         for (const Part &part : list)
         {
             if (part.cutout ||
                 !shown(part.vehicle)) // (the skin's outer layer: the same lines again)
                 continue;
+            welded.start();
             for (int first = part.first; first < part.first + part.count; first += 4)
             {
                 Corner at[4] = {};
                 bool seen = true;
                 for (int k = 0; k < 4 && seen; ++k)
                 {
+                    float world[3];
                     transformPoint(part.model, vertices[static_cast<size_t>(first + k)].position,
-                                   at[k].world);
-                    seen = painter.toScreen(at[k].world, at[k].x, at[k].y);
+                                   world);
+                    seen = painter.toScreen(world, at[k].x, at[k].y);
                 }
                 if (!seen || (at[2].x - at[0].x) * (at[3].y - at[1].y) -
                                      (at[2].y - at[0].y) * (at[3].x - at[1].x) >=
@@ -1471,19 +1571,21 @@ void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, floa
                 for (int k = 0; k < 4; ++k)
                 {
                     const Corner &a = at[k], &b = at[(k + 1) % 4];
-                    if (hypotf(b.x - a.x, b.y - a.y) >= shortest)
-                        painter.line(a.world, b.world, width, c);
-                    if (dots > 0.0f)
-                        painter.dot(a.world, dots, c, true);
+                    if (welded.newEdge(first + k) && hypotf(b.x - a.x, b.y - a.y) >= shortest)
+                        painter.flatLine(a.x, a.y, b.x, b.y, width, c);
+                    if (dots > 0.0f && welded.newPoint(first + k))
+                        painter.flatDot(a.x, a.y, dots, c, true);
                 }
             }
         }
     };
     // the subdivided mesh in thin cyan (lines closer than a few pixels
     // would only be a haze), its cage over it in yellow with a dark outline
-    edges(mesh, gMesh.vertices, 1.0f, EditOverlay::colour(0.25f, 0.9f, 1.0f, 0.7f), 4.0f, 0.0f);
-    edges(control, cage, 4.0f, EditOverlay::colour(0.0f, 0.0f, 0.0f), 2.0f, 7.0f);
-    edges(control, cage, 2.0f, EditOverlay::colour(1.0f, 0.85f, 0.1f), 2.0f, 5.0f);
+    edges(mesh, gMesh.vertices, meshPoints, 1.0f, EditOverlay::colour(0.25f, 0.9f, 1.0f, 0.9f),
+          4.0f, 0.0f);
+    Welded &corners = cagePoints[gSubdivision];
+    edges(control, cage, corners, 4.0f, EditOverlay::colour(0.0f, 0.0f, 0.0f), 2.0f, 7.0f);
+    edges(control, cage, corners, 2.0f, EditOverlay::colour(1.0f, 0.85f, 0.1f), 2.0f, 5.0f);
 }
 
 void TrainModel::releaseTextures()
@@ -1521,16 +1623,7 @@ void TrainModel::parts(const CTrack &track, TrackSplineType splineType, float ti
     ensureMesh();
     if (gTextures.stale)
         makePictures(); // which layout each rider's skin wants
-    for (int car = 0; car < kVehicles; ++car)
-    {
-        const size_t first = out.size();
-        addVehicle(out, car, gPlacement.cars[car], time);
-        for (size_t k = first; k < out.size(); ++k)
-        {
-            out[k].vehicle = car;
-            out[k].sky = gSkyLight[car];
-        }
-    }
+    addTrain(out, gMesh.shapes[gSubdivision], time);
 }
 
 void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time)
