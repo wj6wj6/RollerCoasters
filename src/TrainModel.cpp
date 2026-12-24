@@ -1414,26 +1414,30 @@ void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, floa
     parts(track, splineType, time, control);
     std::swap(gMesh.shapes[gSubdivision], cageShapes[gSubdivision]);
 
-    // Only the two vehicles that look biggest: with no depth, the lines of
-    // a whole train one behind the other are a tangle.
-    float size[kVehicles] = {};
+    // Only the vehicle that looks biggest, and the next one if it stands
+    // clear of it: with no depth, the lines of cars one behind the other
+    // are a tangle.
+    float x[kVehicles] = {}, y[kVehicles] = {}, size[kVehicles] = {};
+    int biggest = 0, second = -1;
     for (int car = 0; car < kVehicles; ++car)
     {
         const float *frame = gPlacement.cars[car].frame;
         const float top[3] = {frame[12] + frame[4] * riderTop(), frame[13] + frame[5] * riderTop(),
                               frame[14] + frame[6] * riderTop()};
-        float x0, y0, x1, y1;
-        if (gPlacement.valid && painter.toScreen(frame + 12, x0, y0) &&
-            painter.toScreen(top, x1, y1))
-            size[car] = hypotf(x1 - x0, y1 - y0);
+        float topX, topY;
+        if (gPlacement.valid && painter.toScreen(frame + 12, x[car], y[car]) &&
+            painter.toScreen(top, topX, topY))
+            size[car] = hypotf(topX - x[car], topY - y[car]);
+        if (size[car] > size[biggest])
+            biggest = car;
     }
-    const auto shown = [&size](int car) {
-        int bigger = 0;
-        for (int other = 0; other < kVehicles; ++other)
-            if (size[other] > size[car] || (other < car && size[other] >= size[car]))
-                ++bigger;
-        return size[car] > 0.0f && bigger < 2;
-    };
+    for (int car = 0; car < kVehicles; ++car)
+        if (car != biggest && size[car] > 0.0f && (second < 0 || size[car] > size[second]))
+            second = car;
+    if (second >= 0 &&
+        hypotf(x[second] - x[biggest], y[second] - y[biggest]) < 0.6f * size[biggest])
+        second = -1;
+    const auto shown = [biggest, second](int car) { return car == biggest || car == second; };
 
     // The edges of the faces that look at the camera. On the screen y runs
     // down, so those go round the other way: a negative area.
