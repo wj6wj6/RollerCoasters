@@ -1520,6 +1520,8 @@ void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, floa
     for (int car = 1; car < kVehicles; ++car)
         if (cars[car].size() > cars[biggest].size())
             biggest = car;
+    if (cars[biggest].size() <= 0.0f)
+        return; // none in the window
     for (int car = 0; car < kVehicles; ++car)
         if (car != biggest && cars[car].size() > 0.0f &&
             (second < 0 || cars[car].size() > cars[second].size()))

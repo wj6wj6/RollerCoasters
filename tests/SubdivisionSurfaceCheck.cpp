@@ -463,6 +463,9 @@ void checkCageDrawing()
     // looking away from the train
     const float away[3] = {2.0f * beside[0] - car[0], beside[1], 2.0f * beside[2] - car[2]};
     expect(draw(beside, away).empty(), "no car in the window, no cage");
+    // looking up, with the whole train before the eye but under the window
+    const float over[3] = {car[0], beside[1] + 35.0f, car[2]};
+    expect(draw(beside, over).empty(), "every car past the window's edge, no cage");
     TrainModel::setSubdivision(0);
 }
 } // namespace
