@@ -449,17 +449,27 @@ void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY, bool 
 bool VulkanSun::materialsTraced() const
 {
     // (under the water the sea says it is not traceable: its own passes)
-    return m_passInput[kScenePass].traceable && SeaPlan::materialsTraced(m_input, false);
+    // (ADR 0037: with ray-traced reflections those that mirror the sky alone
+    // are traced too; Reflections Off stays off)
+    const bool byRays =
+        mirrorsOn() && m_input.materials && !m_input.orthographic &&
+        m_input.materialReflections != static_cast<int>(Materials::Reflections::Off);
+    return m_passInput[kScenePass].traceable &&
+           (byRays || SeaPlan::materialsTraced(m_input, false));
 }
 
 void VulkanSun::readyRays()
 {
     m_raysReady = false;
-    if (!m_wantRays || !m_rays.started() || !m_rayError.empty())
+    if (!(m_wantRays || m_wantMirrored) || !m_rays.started() || !m_rayError.empty())
         return; // (a failure is not tried again every frame: setRayShadows)
     for (Caster *caster : m_casters)
         if (caster && !caster->makeRays(m_rays, m_rayError))
             return;
+    if (m_wantMirrored)
+        for (Caster *caster : m_mirroredToo)
+            if (caster && !caster->makeRays(m_rays, m_rayError))
+                return;
     m_raysReady = true;
 }
 
@@ -514,14 +524,18 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     }
 
     // ADR 0037: where everything stands now, for this frame's rays
-    const bool traced = raysOn();
+    const bool traced = raysOn() || mirrorsOn();
     if (traced)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
         m_rays.clear();
         for (Caster *caster : m_casters)
             if (caster)
-                caster->addRays(m_rays);
+                caster->addRays(m_rays, commands, frame);
+        if (mirrorsOn())
+            for (Caster *caster : m_mirroredToo)
+                if (caster)
+                    caster->addRays(m_rays, commands, frame);
         bool moved = false;
         if (!m_rays.build(commands, frame, moved))
         {

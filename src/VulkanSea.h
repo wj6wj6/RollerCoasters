@@ -297,6 +297,26 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_renderScale = percent;
     }
+    // ADR 0037, stage 2, Video Settings > Ray-Traced Reflections: what the
+    // water, the wet ground and the special materials mirror found by rays
+    // through the whole world, where the sun has a scene for them this
+    // frame (VulkanSun::mirrorsOn()), whatever Water Reflections says; the
+    // mirrored picture is not drawn then. World > Reflect: Sky still wins.
+    void setRayReflections(bool on)
+    {
+        if (on != m_wantRays)
+            m_rayError.clear(); // (switched on again: tried again)
+        m_wantRays = on;
+    }
+    bool raysTraced() const // the last prepare()'s
+    {
+        return m_raysTraced;
+    }
+    // Why they are not, when their pipelines could not be made.
+    const std::string &rayError() const
+    {
+        return m_rayError;
+    }
     VkExtent2D sceneExtent() const // (the scene's picture as made)
     {
         return m_scene.extent;
@@ -456,6 +476,10 @@ class VulkanSea : public VulkanRenderer::Overlay
         VkDescriptorPool pool = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
         VkPipeline pipeline = VK_NULL_HANDLE;
+        // ADR 0037: the same with REFLECT_RAYS, which reads two more sets
+        // (the sun's, VulkanRays' pictures); made when first wanted
+        VkPipelineLayout rayLayout = VK_NULL_HANDLE;
+        VkPipeline rayPipeline = VK_NULL_HANDLE;
         VkFormat pipelineFormat = VK_FORMAT_UNDEFINED;
         int copies = 0; // sets a frame in flight
         struct Set
@@ -505,6 +529,14 @@ class VulkanSea : public VulkanRenderer::Overlay
     void writeWaveSet(int frame); // ... the waves' in this frame's sets for the sea
     void writeWaveSet(const Program::Set &set);
     bool makeLandWaterPipeline(std::string &error);
+    VulkanResources::PipelineSetup landWaterShape() const;
+    // ADR 0037, stage 2: the three programs' pipelines with rays, once.
+    bool makeRayPipelines(std::string &error);
+    // Binds a program's pipeline and its set `copy` for the draw after:
+    // with rays this frame, theirs (`plain`, the sea's land water: another
+    // pipeline of the same program and its own with rays).
+    void bindProgram(VkCommandBuffer commands, int frame, const Program &program, int copy,
+                     VkPipeline plain, VkPipeline rays) const;
     bool makeMesh(float waterLevel, std::string &error);
     // the finer mesh for the height maps and the wave equation (OpenGL's
     // choice: by the model picked, even when its pictures are missing)
@@ -518,6 +550,8 @@ class VulkanSea : public VulkanRenderer::Overlay
     // The sky's pipeline shape (the materials' picture named too: the sky
     // writes 0 there, SeaGlsl::port()).
     static VulkanResources::PipelineSetup skyShape();
+    static VulkanResources::PipelineSetup wetShape();       // (step 9b, blended over)
+    static VulkanResources::PipelineSetup materialsShape(); // (step 10d, added)
     bool makeSkyBehind(std::string &error);
     // A full screen quad's pipeline: OpenGL's corners, these shaders.
     static VulkanResources::PipelineSetup quadShape(const uint32_t *vertex, size_t vertexBytes,
@@ -678,6 +712,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     bool m_landWaterCopied = false;
     // the water on land: the sea's shaders, the blocks' vertices (step 8e)
     VkPipeline m_landWater = VK_NULL_HANDLE;
+    // ADR 0037, stage 2
+    VkPipeline m_landWaterRays = VK_NULL_HANDLE;
+    bool m_wantRays = false, m_raysTraced = false;
+    std::string m_rayError;
     int m_particlesDrawn = 0;
     int m_underwaterPasses = 0;
     bool m_firstScene = true; // no drawer has drawn yet this frame

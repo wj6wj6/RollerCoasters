@@ -173,7 +173,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // as shapes rays are traced through, once for each upload(). (What
     // moves, setMoving(), casts none, as in the shadow maps.)
     bool makeRays(VulkanRays &rays, std::string &error) override;
-    void addRays(VulkanRays &rays) override;
+    void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
     // The blocks and plants into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // The water on land, with the sea's pipeline bound (step 8e).
@@ -378,11 +378,29 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};
-    // ADR 0037: what makeRays() made, the textures' holes as bits
+    // ADR 0037: every quad a ray can hit: two words each for the shader (its
+    // first vertex, VulkanRays::quadWord()) and six indices, the solid
+    // blocks' first, then the leaves', then the plants'; `ends` counts the
+    // quads up to the end of each.
+    void rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t> &indices,
+                  uint32_t ends[3]) const;
+    void addMovingRays(VulkanRays &rays, VkCommandBuffer commands, int frame);
+    // what makeRays() made, the textures' holes as bits
     // (VulkanRays::holes), and which light shaders the pipelines are of
     void dropRays();
     VulkanRays *m_rays = nullptr;
     VulkanRays::Shape m_blockShape, m_plantShape;
+    VulkanRays::Moving m_movingShape; // (stage 2: setMoving()'s, for reflections)
+    // ... and its tables, for each frame in flight: the quads, then the
+    // triangles' indices, written by the processor
+    struct MovingTable
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+        size_t capacity = 0; // bytes
+    };
+    MovingTable m_movingTables[VulkanRenderer::kMaxFramesInFlight];
     VulkanRays::Object m_blockObject, m_plantObject;
     VkBuffer m_quadBuffer = VK_NULL_HANDLE, m_holeBuffer = VK_NULL_HANDLE;
     VkDeviceMemory m_quadMemory = VK_NULL_HANDLE, m_holeMemory = VK_NULL_HANDLE;

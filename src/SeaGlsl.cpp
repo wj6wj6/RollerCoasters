@@ -2387,9 +2387,63 @@ std::string precise(std::string glsl)
     return glsl;
 }
 
+namespace
+{
+// ADR 0037, stage 2: a second build (REFLECT_RAYS) of the three programs that
+// trace reflections on screen, which traces them through the world instead
+// (rayReflection.glsl). Vulkan's alone; without the define it is as if these
+// lines were not there. They stand before the program's own part, so only
+// its calls change name.
+const char *const kRayReflection = R"GLSL(
+#ifdef REFLECT_RAYS
+#define RAYS_SET 1
+#define RAY_PICTURES_SET 2
+#include "rayTracing.glsl"
+#include "rayReflection.glsl"
+#define traceReflection traceReflectionRays
+#endif
+)GLSL";
+// ... and before it, for those that do not have it, MaterialOptics.h's
+const char *const kRaysOnly = "\n#ifdef REFLECT_RAYS\n";
+const char *const kRaysEnd = "#endif\n";
+// (the water knows only the world's way into the view: turned and moved back)
+const char *const kRayFromWater = R"GLSL(
+#ifdef REFLECT_RAYS
+#define RAY_CONE 3.0 // (the ripples spread what they mirror)
+mat4 rayViewToWorld()
+{
+    mat3 turn = transpose(mat3(uView));
+    return mat4(vec4(turn[0], 0.0), vec4(turn[1], 0.0), vec4(turn[2], 0.0),
+                vec4(-(turn * uView[3].xyz), 1.0));
+}
+#endif
+)GLSL";
+const char *const kRayFromScreen = R"GLSL(
+#ifdef REFLECT_RAYS
+#define RAY_CONE 1.0
+mat4 rayViewToWorld()
+{
+    return uInvView;
+}
+#endif
+)GLSL";
+// (first in the file, as #extension lines must be)
+const char *const kRayExtensions = R"GLSL(#ifdef REFLECT_RAYS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_GOOGLE_include_directive : require
+#endif
+)GLSL";
+} // namespace
+
 Port port(Program program)
 {
     std::vector<const char *> vertexParts, fragmentParts;
+    // where the traced reflections go in, before the program's own part
+    std::vector<const char *> rayParts;
+    size_t raysAt = 0;
     bool flip = false;
     switch (program)
     {
@@ -2409,6 +2463,8 @@ Port port(Program program)
                          kWaterSurfaceFragmentGlsl,
                          kWaterFragment,
                          kWaterFragmentTail};
+        rayParts = {kRaysOnly, kMaterialOpticsGlsl, kRaysEnd, kRayFromWater, kRayReflection};
+        raysAt = 5; // (after the sky's functions, which it calls)
         break;
     case Program::Tonemap:
         vertexParts = {kQuadVertex};
@@ -2462,16 +2518,27 @@ Port port(Program program)
     case Program::Wet:
         vertexParts = {kQuadVertex};
         fragmentParts = {kNoise, kSkyHorizonGlsl, kSsrGlsl, kWetFragment};
+        rayParts = {kRaysOnly, kMaterialOpticsGlsl, kRaysEnd, kRayFromScreen, kRayReflection};
+        raysAt = 3;
         break;
     case Program::Materials:
         vertexParts = {kQuadVertex};
         fragmentParts = {kSsrGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl, kMaterialFragment};
+        rayParts = {kRayFromScreen, kRayReflection};
+        raysAt = 3;
         break;
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
     result.openGlVertex = "#version 120\n" + vertex;
     result.openGlFragment = "#version 120\n" + fragment;
+    const bool rays = !rayParts.empty();
+    if (rays)
+    {
+        fragmentParts.insert(fragmentParts.begin() + static_cast<std::ptrdiff_t>(raysAt),
+                             rayParts.begin(), rayParts.end());
+        fragment = joined(fragmentParts);
+    }
     std::vector<Declared> uniforms, varyings;
     if (!takeOut(vertex, "uniform", uniforms, result.error) ||
         !takeOut(fragment, "uniform", uniforms, result.error) ||
@@ -2520,9 +2587,12 @@ Port port(Program program)
     // Each stage declares the block when it names one of its uniforms, and
     // the samplers it names (the same block, bindings and layout either
     // way): so every full screen pass has the same vertex shader.
-    const auto declarations = [&](const std::string &stage) {
-        std::string head = "#version 450\n";
+    const auto declarations = [&](const std::string &stage, bool withRays) {
+        // (rays need 4.60: the same code but for the version it names)
+        std::string head = withRays ? "#version 460\n" : "#version 450\n";
         head += kNote;
+        if (withRays)
+            head += kRayExtensions;
         bool usesBlock = false;
         for (const Declared &d : block)
             usesBlock = usesBlock || replaceWord(stage, d.name, "") != stage;
@@ -2540,7 +2610,8 @@ Port port(Program program)
                         result.samplers[i].type + " " + result.samplers[i].name + ";\n";
         return head;
     };
-    std::string vertexHead = declarations(vertex), fragmentHead = declarations(fragment);
+    std::string vertexHead = declarations(vertex, false),
+                fragmentHead = declarations(fragment, rays);
     if (replaceWord(vertex, "glVertex", "") != vertex)
         vertexHead += "layout(location = 0) in vec4 glVertex;\n";
     if (replaceWord(vertex, "glMultiTexCoord0", "") != vertex)

@@ -1,7 +1,14 @@
-#version 450
+#version 460
 // Made by SeaGlsl::port() (src/SeaGlsl.cpp) from OpenGL's GLSL for
 // PostEffects: do not edit. Change the GLSL there, then run
 // SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
+#ifdef REFLECT_RAYS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_GOOGLE_include_directive : require
+#endif
 layout(set = 0, binding = 0, std140) uniform SeaData
 {
     mat4 uProj;
@@ -609,6 +616,22 @@ bool materialUnpack(float a, out float skyLight, out float rough, out float colo
     rough = clamp(v - whole, 0.0, 1.0);
     return true;
 }
+
+#ifdef REFLECT_RAYS
+#define RAY_CONE 1.0
+mat4 rayViewToWorld()
+{
+    return uInvView;
+}
+#endif
+
+#ifdef REFLECT_RAYS
+#define RAYS_SET 1
+#define RAY_PICTURES_SET 2
+#include "rayTracing.glsl"
+#include "rayReflection.glsl"
+#define traceReflection traceReflectionRays
+#endif
 
 
 void main()

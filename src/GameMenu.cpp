@@ -1403,6 +1403,20 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                        false);
             explain(L(9), why);
         }
+        if (can && shader)
+        {
+            if (gui.toggle(R(9), "RT Reflections", g.rayReflections))
+                tw.graphicsChanged();
+            explain(R(9), {"Water, rain-wet ground and metal mirror the",
+                           "whole world, also what is off screen. Heavy."});
+        }
+        else
+        {
+            gui.button(R(9),
+                       std::string("RT Reflections: ") + (g.rayReflections && can ? "ON" : "OFF"),
+                       false);
+            explain(R(9), why);
+        }
     }
 
     if (changed)

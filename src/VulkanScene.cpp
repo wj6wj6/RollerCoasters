@@ -533,6 +533,8 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
         {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
     // ADR 0037: what is not a shape for rays yet made one, once all are known
     m_sun.setRayShadows(in.rayShadows && in.sun);
+    m_sun.setRayReflections(in.rayReflections && in.sun, {movers});
+    m_seaPiece.setRayReflections(in.rayReflections);
     m_sun.readyRays();
     // OpenGL's order: drawGround() (the island, what moves on it),
     // drawUnderwater() (the sea floor, its life), the sky (step 10n: only

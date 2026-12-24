@@ -209,6 +209,27 @@ void VulkanSea::Block::integer(const char *name, int value) const
     std::memcpy(to + m->offset, &value, sizeof(value));
 }
 
+namespace
+{
+PipelineSetup seaShape()
+{
+    PipelineSetup sea;
+    sea.vertexCode = SpirV::seaVert;
+    sea.vertexBytes = sizeof(SpirV::seaVert);
+    sea.fragmentCode = SpirV::seaFrag;
+    sea.fragmentBytes = sizeof(SpirV::seaFrag);
+    sea.binding = {0, 4 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
+    sea.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+                      {1, 0, VK_FORMAT_R32_SFLOAT, 3 * sizeof(float)},
+                      {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
+                      {3, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}};
+    // (step 10d: its colour into the materials' picture too, as OpenGL's
+    // gl_FragColor goes to both draw buffers: "no material")
+    sea.secondFormat = VulkanSea::kMaterialFormat;
+    return sea;
+}
+} // namespace
+
 bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &error)
 {
     stop();
@@ -238,20 +259,7 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
         // float), drawn with the depth test as OpenGL's. The shader has
         // the water on land's inputs too (its second texture coordinate
         // and normal), which the sea never reads: given the corner again.
-        PipelineSetup sea;
-        sea.vertexCode = SpirV::seaVert;
-        sea.vertexBytes = sizeof(SpirV::seaVert);
-        sea.fragmentCode = SpirV::seaFrag;
-        sea.fragmentBytes = sizeof(SpirV::seaFrag);
-        sea.binding = {0, 4 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
-        sea.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
-                          {1, 0, VK_FORMAT_R32_SFLOAT, 3 * sizeof(float)},
-                          {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
-                          {3, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}};
-        // (step 10d: its colour into the materials' picture too, as
-        // OpenGL's gl_FragColor goes to both draw buffers: "no material")
-        sea.secondFormat = kMaterialFormat;
-        if (makePipeline(m_water, sea, kHdrFormat, m_depthFormat, true, error) &&
+        if (makePipeline(m_water, seaShape(), kHdrFormat, m_depthFormat, true, error) &&
             makeLandWaterPipeline(error) && startUnderwater(error) && startPost(error))
             return true;
     }
@@ -264,9 +272,8 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
 // BlockMesh::drawWindow gives OpenGL them: glTexCoordPointer, the second
 // unit's from extra, glNormalPointer of bytes) and OpenGL's
 // glDepthFunc(GL_LEQUAL) (PostEffects::drawSurfaceWater).
-bool VulkanSea::makeLandWaterPipeline(std::string &error)
+PipelineSetup VulkanSea::landWaterShape() const
 {
-    destroyPipeline(m_device, m_landWater);
     PipelineSetup land;
     land.vertexCode = SpirV::seaVert;
     land.vertexBytes = sizeof(SpirV::seaVert);
@@ -283,7 +290,73 @@ bool VulkanSea::makeLandWaterPipeline(std::string &error)
     land.depthFormat = m_depthFormat;
     land.depthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
     land.secondFormat = kMaterialFormat; // (as the sea's)
-    return VulkanResources::makePipeline(m_device, land, m_landWater, error);
+    return land;
+}
+
+bool VulkanSea::makeLandWaterPipeline(std::string &error)
+{
+    destroyPipeline(m_device, m_landWater);
+    return VulkanResources::makePipeline(m_device, landWaterShape(), m_landWater, error);
+}
+
+// ADR 0037, stage 2: the sea, the water on land, the wet ground and the
+// special materials once more, tracing what they mirror with rays. Beside
+// their own set 0 they read set 1, the sun's for the scene's pass (the light
+// where a ray lands, the scene it is shot through), and set 2, every picture
+// it can land on.
+bool VulkanSea::makeRayPipelines(std::string &error)
+{
+    if (m_landWaterRays != VK_NULL_HANDLE)
+        return true; // (the last one made)
+    for (Program *program : {&m_water, &m_wet, &m_materials})
+        if (program->rayLayout == VK_NULL_HANDLE)
+        {
+            const VkDescriptorSetLayout sets[3] = {program->setLayout, m_sun->layout(),
+                                                   m_sun->rays().pictureLayout()};
+            VkPipelineLayoutCreateInfo layout{};
+            layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+            layout.setLayoutCount = 3;
+            layout.pSetLayouts = sets;
+            const VkResult result =
+                vkCreatePipelineLayout(m_device, &layout, nullptr, &program->rayLayout);
+            if (result != VK_SUCCESS)
+            {
+                error = failed("vkCreatePipelineLayout", result);
+                return false;
+            }
+        }
+    const auto make = [&](const Program &program, PipelineSetup shape, const uint32_t *code,
+                          size_t bytes, VkPipeline &pipeline) {
+        destroyPipeline(m_device, pipeline);
+        shape.fragmentCode = code;
+        shape.fragmentBytes = bytes;
+        shape.layout = program.rayLayout;
+        shape.colorFormat = kHdrFormat;
+        return VulkanResources::makePipeline(m_device, shape, pipeline, error);
+    };
+    PipelineSetup sea = seaShape(), wet = wetShape(), materials = materialsShape();
+    sea.depthFormat = m_depthFormat;
+    wet.depthTest = materials.depthTest = false;
+    return make(m_water, sea, SpirV::seaRaysFrag, sizeof(SpirV::seaRaysFrag),
+                m_water.rayPipeline) &&
+           make(m_wet, wet, SpirV::wetRaysFrag, sizeof(SpirV::wetRaysFrag), m_wet.rayPipeline) &&
+           make(m_materials, materials, SpirV::materialsRaysFrag, sizeof(SpirV::materialsRaysFrag),
+                m_materials.rayPipeline) &&
+           make(m_water, landWaterShape(), SpirV::seaRaysFrag, sizeof(SpirV::seaRaysFrag),
+                m_landWaterRays);
+}
+
+void VulkanSea::bindProgram(VkCommandBuffer commands, int frame, const Program &program, int copy,
+                            VkPipeline plain, VkPipeline rays) const
+{
+    const bool traced = m_raysTraced && rays != VK_NULL_HANDLE;
+    const VkPipelineLayout layout = traced ? program.rayLayout : program.layout;
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, traced ? rays : plain);
+    const VkDescriptorSet sets[3] = {
+        program.sets[static_cast<size_t>(frame * program.copies + copy)].set,
+        m_sun->set(frame, VulkanSun::kScenePass), m_sun->rays().pictureSet(frame)};
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, traced ? 3 : 1,
+                            sets, 0, nullptr);
 }
 
 // The sky in the scene and its reflection: the materials' picture there
@@ -1003,9 +1076,13 @@ void VulkanSea::fillUniforms(int frame)
         // (World > Reflect: Sky reads the sky map, not the scene, as
         // OpenGL's useWaterProgram, and wins over Water Reflections:
         // record() then draws no reflection)
-        b.integer("uSsrOn", !orthographic && !m_skyMapped && m_reflectionsPlan.screenSpace ? 1 : 0);
+        // (ADR 0037: or traced by rays, whatever Water Reflections says)
+        b.integer("uSsrOn",
+                  !orthographic && !m_skyMapped && (m_reflectionsPlan.screenSpace || m_raysTraced)
+                      ? 1
+                      : 0);
         b.integer("uSkyOnly", m_skyMapped ? 1 : 0);
-        b.integer("uPlanarOn", m_reflectionsPlan.mirror && !m_skyMapped ? 1 : 0);
+        b.integer("uPlanarOn", m_reflectionsPlan.mirror && !m_skyMapped && !m_raysTraced ? 1 : 0);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1121,6 +1198,10 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     writeWaveSet(frame);
     // (before the uniforms: the traced reflections' are filled only then)
     m_traced = m_sun->materialsTraced();
+    // ADR 0037: rays, where the sun built a scene for them this frame
+    m_raysTraced = m_wantRays && m_sun->mirrorsOn() && !m_skyMapped && !m_underwater &&
+                   !SeaPlan::orthographic(m_projection) && m_rayError.empty() &&
+                   makeRayPipelines(m_rayError);
     fillUniforms(frame);
     // pictures made anew that may be read before they are drawn into (the
     // last pass reads the bloom and the rays even when this frame draws
@@ -1138,7 +1219,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // does (step 10j): the reflection only when it is drawn (not under
     // the water, nor with Reflect: Sky, which only clears it).
     {
-        m_mirrorDrawn = m_on && !m_underwater && m_reflectionsPlan.mirror && !m_skyMapped;
+        m_mirrorDrawn = m_on && !m_underwater && m_reflectionsPlan.mirror && !m_skyMapped &&
+                        !m_raysTraced; // (ADR 0037: rays need no mirrored picture)
         const VulkanRenderer::TimeScope timed(m_mirrorDrawn ? m_renderer : nullptr, commands,
                                               PerfStage::Reflection);
         drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);
@@ -1230,9 +1312,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         vkCmdBeginRendering(commands, &rendering);
         vkCmdSetViewport(commands, 0, 1, &viewport);
         vkCmdSetScissor(commands, 0, 1, &scissor);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.pipeline);
-        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.layout, 0, 1,
-                                &m_water.sets[static_cast<size_t>(frame * 2)].set, 0, nullptr);
+        bindProgram(commands, frame, m_water, 0, m_water.pipeline, m_water.rayPipeline);
         const Mesh &mesh = fineMesh() ? m_fineMesh : m_coarseMesh;
         m_seaQuads = mesh.quads;
         const VkDeviceSize offset = 0;
@@ -1258,9 +1338,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         vkCmdBeginRendering(commands, &rendering);
         vkCmdSetViewport(commands, 0, 1, &viewport);
         vkCmdSetScissor(commands, 0, 1, &scissor);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_landWater);
-        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_water.layout, 0, 1,
-                                &m_water.sets[static_cast<size_t>(frame * 2 + 1)].set, 0, nullptr);
+        bindProgram(commands, frame, m_water, 1, m_landWater, m_landWaterRays);
         for (Drawer *drawer : m_drawers)
             if (drawer && drawer->hasLandWater(glClip))
                 m_landWaterDraws += drawer->recordLandWater(commands, glClip);
@@ -1542,6 +1620,9 @@ void VulkanSea::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 void VulkanSea::dropProgram(Program &program)
 {
     destroyPipeline(m_device, program.pipeline);
+    destroyPipeline(m_device, program.rayPipeline);
+    if (program.rayLayout != VK_NULL_HANDLE)
+        vkDestroyPipelineLayout(m_device, program.rayLayout, nullptr);
     for (Program::Set &set : program.sets)
         destroyBuffer(m_device, set.buffer, set.memory);
     program.sets.clear();
@@ -1565,6 +1646,9 @@ void VulkanSea::stop()
           &m_bright, &m_blur, &m_murkCopy, &m_godRays, &m_ssao, &m_aoApply, &m_wet, &m_materials})
         dropProgram(*program);
     destroyPipeline(m_device, m_landWater);
+    destroyPipeline(m_device, m_landWaterRays);
+    m_raysTraced = false;
+    m_rayError.clear();
     destroyPipeline(m_device, m_rainLines);
     destroyPipeline(m_device, m_skyBehind);
     m_skyBehindDrawn = false;

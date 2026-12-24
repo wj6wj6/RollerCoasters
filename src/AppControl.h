@@ -124,12 +124,13 @@ struct Options
     // --render-scale: Video Settings > Render Scale, a percent of
     // GraphicsSettings::kRenderScales (50 to 100); negative keeps it
     int renderScale = -1;
-    Switch headlight = Switch::Keep;  // Video Settings > Headlight (phase 3e: Classic's too)
-    Switch rayShadows = Switch::Keep; // --ray-shadows: Video Settings > RT Shadows (ADR 0037)
-    Switch adaptive = Switch::Keep;   // Track > Adaptive
-    Switch samples = Switch::Keep;    // Track > Samples
-    Menu menu = Menu::None;           // --menu: a game menu screen left open
-    int waves = -1;                   // --waves: World > Waves (WaveModel), negative keeps it
+    Switch headlight = Switch::Keep;      // Video Settings > Headlight (phase 3e: Classic's too)
+    Switch rayShadows = Switch::Keep;     // --ray-shadows: Video Settings > RT Shadows (ADR 0037)
+    Switch rayReflections = Switch::Keep; // --ray-reflections: ... > RT Reflections
+    Switch adaptive = Switch::Keep;       // Track > Adaptive
+    Switch samples = Switch::Keep;        // Track > Samples
+    Menu menu = Menu::None;               // --menu: a game menu screen left open
+    int waves = -1;                       // --waves: World > Waves (WaveModel), negative keeps it
     // --materials: the special materials off, or their reflections from the
     // sky only or traced on screen (Materials::Reflections); negative keeps it
     int materials = -1;

@@ -144,6 +144,7 @@ $Scenarios = @(
     @{ Name = 'light-graphics-low-dry'; Args = @('--graphics', 'low', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-shadows-low'; Args = @('--shadows', 'low', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-shadows-ultra'; Args = @('--shadows', 'ultra', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-rt-reflections'; Args = @('--renderer', 'vulkan', '--ray-reflections', 'on', '--rain', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-shadows'; Args = @('--renderer', 'vulkan', '--ray-shadows', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-water-reflections-off'; Args = @('--water-reflections', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-water-reflections-ultra'; Args = @('--water-reflections', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }

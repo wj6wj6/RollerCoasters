@@ -111,9 +111,12 @@ class VulkanSun : public VulkanRenderer::Overlay
             (void)error;
             return true;
         }
-        virtual void addRays(VulkanRays &rays)
+        // (in the frame's commands: what moves makes its shape again there)
+        virtual void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         {
             (void)rays;
+            (void)commands;
+            (void)frame;
         }
 
       protected:
@@ -219,6 +222,17 @@ class VulkanSun : public VulkanRenderer::Overlay
             m_rayError.clear(); // (switched on again: tried again)
         m_wantRays = on;
     }
+    // Stage 2, Video Settings > Ray-Traced Reflections: the same scene for
+    // the sea's shaders to trace what they mirror through, with or without
+    // the shadows; `more` is what stands in it but casts no shadow (the
+    // animals, the mill).
+    void setRayReflections(bool on, std::vector<Caster *> more)
+    {
+        if (on != m_wantMirrored)
+            m_rayError.clear();
+        m_wantMirrored = on;
+        m_mirroredToo = std::move(more);
+    }
     bool canTrace() const
     {
         return m_rays.started();
@@ -231,6 +245,11 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool raysOn() const
     {
         return on() && m_wantRays && m_raysReady && m_input.shadows;
+    }
+    // Whether this frame's scene can be traced for reflections.
+    bool mirrorsOn() const
+    {
+        return on() && m_wantMirrored && m_raysReady;
     }
     // Why they are not, when they could not be made (empty: no failure).
     const std::string &rayError() const
@@ -442,6 +461,8 @@ class VulkanSun : public VulkanRenderer::Overlay
     // ADR 0037
     VulkanRays m_rays;
     bool m_wantRays = false, m_raysReady = false;
+    bool m_wantMirrored = false;
+    std::vector<Caster *> m_mirroredToo;
     std::string m_rayError;
     bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;
