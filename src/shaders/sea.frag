@@ -638,10 +638,30 @@ float skyCloudShadow(vec3 worldPos, vec3 sunDir, float time, float overcast)
     return mix(1.0, 0.70, cover * sunUp * clearSky);
 }
 
+// How high the cumulus deck and the cirrus hang above the water, in world
+// units: the clouds stay where they are as the camera goes under them, the
+// higher cirrus passing more slowly behind the cumulus, and they come closer
+// as it climbs (Fly goes up to 600). (They used to hang on the view
+// direction alone and went along with the camera, like a picture painted on
+// the sky.)
+const float kCumulusHeight = 1600.0;
+const float kCirrusHeight = 4000.0;
+
+// Where a ray from `from` meets a cloud layer `height` up, in heights from
+// the world's middle; across: how far the ray goes sideways for each unit it
+// climbs. (Never closer than a quarter of the height: the World camera
+// zoomed far out would be above the clouds.)
+vec2 skyLayerAt(vec3 from, vec2 across, float height)
+{
+    return across * max(1.0 - from.y / height, 0.25) + from.xz / height;
+}
+
 // Multi-layer clouds: 2.5D lit cumulus (multi-step optical depth toward the
-// sun + Henyey-Greenstein silver lining) and high wispy cirrus streaks.
-vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor, vec3 zenith,
-               vec3 horizon, float day, float dusk, float time, float overcast, int quality)
+// sun + Henyey-Greenstein silver lining) and high wispy cirrus streaks, seen
+// along dir from `from` (in a mirror: skyMirrored()).
+vec3 skyClouds(vec3 from, vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
+               vec3 zenith, vec3 horizon, float day, float dusk, float time, float overcast,
+               int quality)
 {
     float y = dir.y;
     if (y <= 0.01 || quality < 0) // (quality -1: Clouds Off, RenderPlan::clouds)
@@ -656,12 +676,13 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     // into the distance instead of stretching infinitely flat.
     float projY = y + 0.055 * (1.0 - y) * (1.0 - y);
     vec2 wind = vec2(time * 0.012, time * 0.004);
-    vec2 p = dir.xz / projY * 0.9 + wind;
+    vec2 p = skyLayerAt(from, dir.xz / projY, kCumulusHeight) * 0.9 + wind;
 
     // High-altitude wispy cirrus streaks (clear skies and sunset glow).
     vec3 col = baseCol;
     if (overcast < 0.85) {
-        vec2 pc = dir.xz / (y + 0.08) * 1.45 + vec2(time * 0.018, time * 0.007);
+        vec2 pc = skyLayerAt(from, dir.xz / (y + 0.08), kCirrusHeight) * 1.45 +
+                  vec2(time * 0.018, time * 0.007);
         vec2 stretched = vec2(pc.x * 1.7 + pc.y * 0.6, pc.y * 0.45 - pc.x * 0.25);
         float cWarp = skyNoise(stretched * 0.8 + vec2(4.2, -2.9));
         float cirrus = skyFbm3(stretched + vec2(cWarp * 0.9, -cWarp * 0.5));
@@ -842,10 +863,19 @@ vec3 skyAurora(vec3 dir, vec3 moonDir, float time, float clearNight)
     return accum * (0.1 * clearNight * mix(1.0, 0.55, moonUp));
 }
 
+// Where the clouds in a level mirror at height `level` are seen from: the
+// eye's image under it, so they lie right under the ones in the sky.
+vec3 skyMirrored(vec3 eye, float level)
+{
+    return vec3(eye.x, 2.0 * level - eye.y, eye.z);
+}
+
 // Complete sky colour along reflection ray dir (gradient, golden-hour band,
-// sun/moon glow, night aurora and drifting clouds), used by pond/sea/puddle reflections.
-vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir, vec3 sunColor,
-                  float day, float dusk, float time, float overcast, int cloudQuality)
+// sun/moon glow, night aurora and drifting clouds), used by pond/sea/puddle
+// reflections. from: skyMirrored().
+vec3 skyDomeColor(vec3 from, vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir,
+                  vec3 sunColor, float day, float dusk, float time, float overcast,
+                  int cloudQuality)
 {
     float y = dir.y;
     vec3 col = skyGradient(horizon, zenith, sqrt(skyUp(y)), dusk);
@@ -863,7 +893,7 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     float stars = skyStarsOut(sunDir);
     col += skyAurora(dir, moonDir, time, stars * stars * (1.0 - overcast * 0.95) * (1.0 - dusk));
 
-    col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
+    col = skyClouds(from, dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
                     overcast, cloudQuality);
     return col;
 }
@@ -1528,12 +1558,13 @@ void glMain()
     // streams on land, crisp full sky/cloud/aurora reflections under open sky
     // (or shaded canopy colour under trees) plus multi-ray soft SSR of banks.
     vec3 refl;
+    vec3 skyFrom = skyMirrored(uCamPos, P.y);
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
     } else if (uIsland == 0 && uPlanarOn == 0) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
-        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                            uDusk, uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
@@ -1551,12 +1582,12 @@ void glMain()
         // frame and was thrown away)
         refl = planar;
         if (planarOk < 0.999)
-            refl = mix(skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
-                                    uDusk, uTime, uOvercast, uCloudQuality),
+            refl = mix(skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir,
+                                    uSunColor, uDay, uDusk, uTime, uOvercast, uCloudQuality),
                        planar, planarOk);
     } else {
-        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                            uDusk, uTime, uOvercast, uCloudQuality);
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
         refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +

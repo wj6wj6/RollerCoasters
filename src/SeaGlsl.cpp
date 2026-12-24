@@ -207,8 +207,11 @@ void main()
     }
 
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
-    col = skyClouds(ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon, uDay, uDusk, uTime,
-                    uOvercast, uCloudQuality);
+    // (the eye: where every ray of the view starts, the point the projection
+    // sends to (0, 0, 1, 0); under the water in the sea's mirrored view)
+    vec4 eye = uInvViewProj[2];
+    col = skyClouds(eye.xyz / eye.w, ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon,
+                    uDay, uDusk, uTime, uOvercast, uCloudQuality);
 
     gl_FragColor = vec4(col, 1.0);
 }
@@ -971,12 +974,13 @@ const char *const kWaterFragmentTail = R"GLSL(
     // streams on land, crisp full sky/cloud/aurora reflections under open sky
     // (or shaded canopy colour under trees) plus multi-ray soft SSR of banks.
     vec3 refl;
+    vec3 skyFrom = skyMirrored(uCamPos, P.y);
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
     } else if (uIsland == 0 && uPlanarOn == 0) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
-        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                            uDusk, uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
@@ -994,12 +998,12 @@ const char *const kWaterFragmentTail = R"GLSL(
         // frame and was thrown away)
         refl = planar;
         if (planarOk < 0.999)
-            refl = mix(skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
-                                    uDusk, uTime, uOvercast, uCloudQuality),
+            refl = mix(skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir,
+                                    uSunColor, uDay, uDusk, uTime, uOvercast, uCloudQuality),
                        planar, planarOk);
     } else {
-        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                            uDusk, uTime, uOvercast, uCloudQuality);
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
         refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
@@ -2211,8 +2215,9 @@ void main()
     // does: the trace is the costly part of the rain, phase 4)
     vec4 hit = uSsrOn != 0 ? traceReflection(P + N * 0.05, R, N) : vec4(0.0);
     vec3 worldR = invRot * R;
-    vec3 sky = skyDomeColor(worldR, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+    vec3 sky = skyDomeColor(skyMirrored(uInvView[3].xyz, world.y), worldR, uHorizon, uZenith,
+                            uSunDir, uMoonDir, uSunColor, uDay, uDusk, uTime, uOvercast,
+                            uCloudQuality);
     // Subtle sun/moon gleam on puddles and wet stone streaks.
     vec3 worldV = invRot * toEye;
     vec3 L = normalize(uLightDir);

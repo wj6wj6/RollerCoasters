@@ -116,7 +116,7 @@ struct Shot
     // has none for the first minutes)
     float seconds = kSeconds;
 };
-const int kShots = 16;
+const int kShots = 17;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -132,10 +132,12 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {11.0f, WaveModel::Gerstner, 4},
                                 {16.6f, WaveModel::Gerstner, 7},
                                 {12.0f, WaveModel::Gerstner, 8},
-                                {22.0f, WaveModel::Gerstner, 8}};
-const int kTopShot = 10;  // (step 10f: the Top camera, orthographic)
-const int kHighShot = 13; // (the horizon from high up, towards the sun; from here on)
-const int kLowShot = 0;   // (ADR 0032 phase 3a: drawn again at Shadows Low)
+                                {22.0f, WaveModel::Gerstner, 8},
+                                {12.0f, WaveModel::Gerstner, 9}};
+const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
+const int kHighShot = 13;  // (the horizon from high up, towards the sun; three from here on)
+const int kMovedShot = 16; // (kHighShot + 1's view from elsewhere: other clouds)
+const int kLowShot = 0;    // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // ADR 0032 phase 3b: shots drawn again at another Water Reflections level
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
@@ -207,6 +209,7 @@ std::string shotName(const Shot &shot)
                   : shot.camera == 6 ? ", the Top camera"
                   : shot.camera == 7 ? ", the horizon from high up, towards the sun"
                   : shot.camera == 8 ? ", the horizon from high up"
+                  : shot.camera == 9 ? ", the horizon from elsewhere"
                   : !shot.water      ? ", Water off"
                                      : "");
     return name;
@@ -330,6 +333,7 @@ const FishSpot &fishSpot()
 // afternoon sun (its near plane, FlyCam's 0.1, decides how close to 1 the
 // far sea's depth is): the sea's end, the haze and the sky above it.
 // 8: the same, the other way: no sun by day, the moon at 22:00.
+// 9: as 8, 500 units to its side: the clouds stay behind, so others are seen.
 Camera camera(int which)
 {
     Camera c;
@@ -351,7 +355,7 @@ Camera camera(int which)
     const FishSpot &fish = fishSpot();
     const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
     const float low = (std::min)(fish.aside[1] + 3.0f, -3.0f);
-    const float views[9][2][3] = {
+    const float views[10][2][3] = {
         {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
         {{x, 6.0f, z - 26.5f}, {x, y, z}},
         {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
@@ -360,8 +364,9 @@ Camera camera(int which)
         {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
         {}, // (6, above)
         {{0.0f, 600.0f, 0.0f}, {-990.0f, 424.0f, 139.0f}},
-        {{0.0f, 600.0f, 0.0f}, {990.0f, 424.0f, -139.0f}}};
-    if (which < 0 || which > 8)
+        {{0.0f, 600.0f, 0.0f}, {990.0f, 424.0f, -139.0f}},
+        {{0.0f, 600.0f, -500.0f}, {990.0f, 424.0f, -639.0f}}};
+    if (which < 0 || which > 9)
         return c; // (no such camera; MSVC's analysis asks)
     const bool high = which >= 7;
     const float *eye = views[which][0], *at = views[which][1];
@@ -2379,7 +2384,7 @@ int main(int argc, char **argv)
                     name.c_str(), different, total, most);
         expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
-        if (shot >= kHighShot)
+        if (shot >= kHighShot && shot < kMovedShot)
             // The sea ended 2900 units out, 12 degrees under the horizon from
             // up here, and a band of plain haze filled the rest; and the god
             // rays took the sea past 2300 units for sky and laid their veil
@@ -2397,6 +2402,23 @@ int main(int argc, char **argv)
                         expect(seen.drop > 4.0, "the sea reaches the horizon");
                     expect(seen.line < 2.5, "no other line across the far sea");
                 }
+        if (shot == kMovedShot)
+            // (the sky alone, above row 160: before, the clouds went along
+            // with the camera and it was the same picture)
+            for (const auto *shots : {&opengl, &vk})
+            {
+                const std::ptrdiff_t sky = static_cast<std::ptrdiff_t>(kWidth) * 160 * 4;
+                const std::vector<unsigned char> &here = (*shots)[kHighShot + 1],
+                                                 &there = (*shots)[kMovedShot];
+                if (here.end() - here.begin() < sky || there.end() - there.begin() < sky)
+                    continue;
+                int farthest = 0;
+                const int moved = differing({here.begin(), here.begin() + sky},
+                                            {there.begin(), there.begin() + sky}, 8, farthest);
+                std::printf("%s: %d of %d pixels of sky differ from the first place's\n",
+                            name.c_str(), moved, kWidth * 160);
+                expect(moved * 5 > kWidth * 160, "the clouds stay behind as the camera moves");
+            }
         if (shot == kTopShot)
         {
             // Step 10f: the Top camera's pond. Vulkan traced its reflection
