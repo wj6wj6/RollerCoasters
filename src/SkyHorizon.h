@@ -462,11 +462,19 @@ vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, 
 // How far the haze reaches up: its density falls by e every this many
 // units above the water.
 const float kHazeHeight = 300.0;
-// From here out to kHazeEnd everything fades all the way into the haze,
-// short of every camera's far plane (3000) and the sea's edge (SeaPlan's
-// kHorizon), so neither shows as a line from high up.
-const float kHazeFade = 2300.0;
-const float kHazeEnd = 2900.0;
+// How much of what lies under it the haze leaves from high up, however far
+// off: from up there the sea is seen all the way to the horizon and meets
+// the sky there. (The haze used to close in fully by 2900 units, and from
+// 600 up the sea ended some 12 degrees short of the horizon, with a band of
+// plain haze in between: the sun's glint looked cut off in mid air.)
+const float kHazeKeeps = 0.65;
+
+// How far up the camera is for that, 0 near the water to 1 (height: above
+// it). Near the water the far sea melts into the sky.
+float skyHigh(float height)
+{
+    return smoothstep(30.0, 250.0, height);
+}
 
 // Aerial perspective: distance fog thinning with height, matched to the
 // sky at the horizon (hazeColour()), plus gentle low-altitude shore/valley
@@ -491,7 +499,9 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     float a1 = max(worldPos.y - base, 0.0) / kHazeHeight;
     float thin = abs(a1 - a0) > 1e-3 ? (exp(-a0) - exp(-a1)) / (a1 - a0) : exp(-0.5 * (a0 + a1));
     float f = d * density * thin;
-    float farVis = exp(-f * f) * (1.0 - smoothstep(kHazeFade, kHazeEnd, d));
+    // (not in the rain, which closes in)
+    float high = skyHigh(camPos.y - base) * (1.0 - rain);
+    float farVis = mix(exp(-f * f), 1.0, kHazeKeeps * high);
 
     // Gentle low-altitude atmospheric mist (stronger near sea level / valleys
     // and in rain; subtle at noon so ridges separate cleanly). (Only a little

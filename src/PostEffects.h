@@ -353,7 +353,7 @@ class PostEffects
     } m_brightLoc;
     struct RaysLocs
     {
-        int depth = -1, scene = -1, sunUV = -1, aspect = -1, invProj = -1;
+        int depth = -1, scene = -1, sunUV = -1, aspect = -1;
     } m_raysLoc;
     struct CompositeLocs
     {

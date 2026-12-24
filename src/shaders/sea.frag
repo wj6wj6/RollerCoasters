@@ -923,11 +923,19 @@ vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, 
 // How far the haze reaches up: its density falls by e every this many
 // units above the water.
 const float kHazeHeight = 300.0;
-// From here out to kHazeEnd everything fades all the way into the haze,
-// short of every camera's far plane (3000) and the sea's edge (SeaPlan's
-// kHorizon), so neither shows as a line from high up.
-const float kHazeFade = 2300.0;
-const float kHazeEnd = 2900.0;
+// How much of what lies under it the haze leaves from high up, however far
+// off: from up there the sea is seen all the way to the horizon and meets
+// the sky there. (The haze used to close in fully by 2900 units, and from
+// 600 up the sea ended some 12 degrees short of the horizon, with a band of
+// plain haze in between: the sun's glint looked cut off in mid air.)
+const float kHazeKeeps = 0.65;
+
+// How far up the camera is for that, 0 near the water to 1 (height: above
+// it). Near the water the far sea melts into the sky.
+float skyHigh(float height)
+{
+    return smoothstep(30.0, 250.0, height);
+}
 
 // Aerial perspective: distance fog thinning with height, matched to the
 // sky at the horizon (hazeColour()), plus gentle low-altitude shore/valley
@@ -952,7 +960,9 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     float a1 = max(worldPos.y - base, 0.0) / kHazeHeight;
     float thin = abs(a1 - a0) > 1e-3 ? (exp(-a0) - exp(-a1)) / (a1 - a0) : exp(-0.5 * (a0 + a1));
     float f = d * density * thin;
-    float farVis = exp(-f * f) * (1.0 - smoothstep(kHazeFade, kHazeEnd, d));
+    // (not in the rain, which closes in)
+    float high = skyHigh(camPos.y - base) * (1.0 - rain);
+    float farVis = mix(exp(-f * f), 1.0, kHazeKeeps * high);
 
     // Gentle low-altitude atmospheric mist (stronger near sea level / valleys
     // and in rain; subtle at noon so ridges separate cleanly). (Only a little
@@ -1598,6 +1608,12 @@ void glMain()
     // trees and the sky stand out in a still pond as they do)
     float fresnel = uIsland != 0 ? 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 3.0)
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    // (seen from high up, the far sea mirrors only about half of the pale sky
+    // over the horizon: its waves, too small to see there, show the camera
+    // their fronts, which are clearer; as the mirror it is when calmed
+    // (farCalm) it was as pale as the sky and the horizon was lost)
+    if (uIsland == 0)
+        fresnel *= 1.0 - 0.6 * farCalm * skyHigh(uCamPos.y - uWaterLevel);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     // (all of it the night's, once the dusk has faded: by day and at dusk
@@ -1813,7 +1829,9 @@ void glMain()
         // size in ripples times how fast the slope turns (Toksvig: an
         // exponent n spread by a variance v becomes n / (1 + n v), and as
         // much dimmer, so the light it sends stays the same).
-        px *= 2.0 * exp2(-floor(lod));
+        // (blended between the two octaves as they are: by the first alone it
+        // halved from one octave to the next, a step across the glint far out)
+        px *= 2.0 * exp2(-floor(lod)) * mix(1.0, 0.5, fract(lod));
         // (and a little for the finer chop's across the pixel's narrow
         // side, so a glint thinner than a pixel does not come and go as the
         // camera turns; counted in full, across the long side too, it

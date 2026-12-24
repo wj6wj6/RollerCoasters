@@ -372,7 +372,7 @@ Camera camera(int which)
         c.look[k] = at[k] - eye[k];
     }
     perspective(high ? 70.0f : 60.0f, static_cast<float>(kWidth) / kHeight, high ? 0.1f : 0.5f,
-                high ? 3000.0f : 2000.0f, c.projection);
+                kFarPlane, c.projection);
     lookAt(eye, at, up, c.view);
     multiply(c.projection, c.view, c.viewProjection);
     return c;
@@ -470,33 +470,41 @@ std::vector<double> rowBrightness(const std::vector<unsigned char> &rgba, int ei
     return rows;
 }
 
-// How the sky meets the haze and the sea in the pictures from high up
-// (cameras 7 and 8, the horizon at row 180, the clouds ending above 168),
-// clear of the glint's column: the biggest step from one row to the next (a
-// line across the picture stands out in it, a gradient does not; row: where),
-// and how much the last 8 rows of sky change towards the haze, which is flat
-// (much: the sky ends in a crease, seen as a line too).
+// Where the sea meets the sky in the pictures from high up (cameras 7 and 8:
+// the eye's level is row 180, and the clouds end above row 168), clear of the
+// glint's column. The horizon is the biggest step from one row to the next
+// within kHorizonRows of that level (the sea ends 4 rows under it, and the
+// line is a hair off level): how much darker the sea is there. Any
+// other step (line: the biggest, lineRow: where) is a line across the sea or
+// the sky that nothing in the world draws; a gradient has none.
+const int kLevelRow = 180, kHorizonRows = 6;
 struct Horizon
 {
-    double step = 0.0, crease = 0.0;
-    int row = 0;
+    double drop = 0.0, line = 0.0;
+    int row = 0, lineRow = 0;
 };
 Horizon horizonOf(const std::vector<unsigned char> &rgba, int eighth)
 {
-    const int first = 168, level = 180;
     const std::vector<double> rows = rowBrightness(rgba, eighth);
     Horizon found;
-    for (int y = first + 1; y < kHeight * 3 / 4; ++y)
+    for (int y = 169; y < kHeight * 3 / 4; ++y)
     {
         const size_t at = static_cast<size_t>(y);
-        const double step = std::fabs(rows[at] - rows[at - 1]);
-        if (step > found.step)
+        const double drop = rows[at - 1] - rows[at];
+        if (std::abs(y - kLevelRow) <= kHorizonRows)
         {
-            found.step = step;
-            found.row = y;
+            if (drop > found.drop)
+            {
+                found.drop = drop;
+                found.row = y;
+            }
+        }
+        else if (std::fabs(drop) > found.line)
+        {
+            found.line = std::fabs(drop);
+            found.lineRow = y;
         }
     }
-    found.crease = std::fabs(rows[level] - rows[level - 8]);
     return found;
 }
 
@@ -1491,7 +1499,7 @@ void checkLayout()
         SeaGlsl::Program::Materials};
     // the blocks' sizes as the shaders have them
     const uint32_t sizes[] = {176, 832, 48, 32, 336, 80, 144, 176,
-                              16,  16,  96, 80, 144, 16, 368, 304};
+                              16,  16,  96, 16, 144, 16, 368, 304};
     static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
                   "a size for each program");
     bool vec3ThenFloat = false, array = false;
@@ -2372,20 +2380,22 @@ int main(int argc, char **argv)
         expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
         if (shot >= kHighShot)
-            // Lines there were: the god rays took the sea past 2300 units
-            // for sky and laid their veil over it; the sky's gradient was at
-            // its steepest right at the horizon; the moon's glow ended there.
+            // The sea ended 2900 units out, 12 degrees under the horizon from
+            // up here, and a band of plain haze filled the rest; and the god
+            // rays took the sea past 2300 units for sky and laid their veil
+            // over it, a line across the sea.
             for (const std::vector<unsigned char> *picture : {&opengl[shot], &vk[shot]})
                 for (int eighth : {0, 7})
                 {
                     if (shot == kHighShot && eighth == 0)
                         continue; // (next to the sun's column)
                     const Horizon seen = horizonOf(*picture, eighth);
-                    std::printf("%s: the steepest step between two rows %.2f, at row %d; %.2f over "
-                                "the last of the sky\n",
-                                name.c_str(), seen.step, seen.row, seen.crease);
-                    expect(seen.step < 2.5, "the far sea fades into the sky without a line");
-                    expect(seen.crease < 1.8, "the sky meets the haze without a crease");
+                    std::printf("%s: the sea %.2f darker than the sky at row %d; the biggest "
+                                "other step %.2f, at row %d\n",
+                                name.c_str(), seen.drop, seen.row, seen.line, seen.lineRow);
+                    if (shot != kHighShot + 2) // (by night both are as dark)
+                        expect(seen.drop > 4.0, "the sea reaches the horizon");
+                    expect(seen.line < 2.5, "no other line across the far sea");
                 }
         if (shot == kTopShot)
         {

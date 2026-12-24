@@ -169,7 +169,7 @@ $Scenarios = @(
     @{ Name = 'light-sky-aerial-down'; Args = @('--fly', '-700,600,500,240,-89', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-aerial-glint'; Args = @('--fly', '-700,600,500,240,-38', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-aerial-horizon'; Args = @('--fly', '-700,600,500,240,-10', '--time', '15'); Expect = 0; Shot = $true }
-    # towards the sun, where the god rays are drawn: no line where the far sea ends
+    # towards the sun, where the god rays are drawn: the sea and the glint reach the horizon
     @{ Name = 'light-sky-aerial-sunward'; Args = @('--fly', '0,600,0,262,-10', '--time', '16.6'); Expect = 0; Shot = $true }
     # Water off, from far out across the island: the haze still there.
     @{ Name = 'light-sky-aerial-dry'; Args = @('--fly', '-900,120,900,45,-6', '--time', '15', '--water', 'off'); Expect = 0; Shot = $true }

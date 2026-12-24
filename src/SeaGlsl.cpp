@@ -1051,6 +1051,12 @@ const char *const kWaterFragmentTail = R"GLSL(
     // trees and the sky stand out in a still pond as they do)
     float fresnel = uIsland != 0 ? 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 3.0)
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    // (seen from high up, the far sea mirrors only about half of the pale sky
+    // over the horizon: its waves, too small to see there, show the camera
+    // their fronts, which are clearer; as the mirror it is when calmed
+    // (farCalm) it was as pale as the sky and the horizon was lost)
+    if (uIsland == 0)
+        fresnel *= 1.0 - 0.6 * farCalm * skyHigh(uCamPos.y - uWaterLevel);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     // (all of it the night's, once the dusk has faded: by day and at dusk
@@ -1268,7 +1274,9 @@ const char *const kWaterFragmentTail = R"GLSL(
         // size in ripples times how fast the slope turns (Toksvig: an
         // exponent n spread by a variance v becomes n / (1 + n v), and as
         // much dimmer, so the light it sends stays the same).
-        px *= 2.0 * exp2(-floor(lod));
+        // (blended between the two octaves as they are: by the first alone it
+        // halved from one octave to the next, a step across the glint far out)
+        px *= 2.0 * exp2(-floor(lod)) * mix(1.0, 0.5, fract(lod));
         // (and a little for the finer chop's across the pixel's narrow
         // side, so a glint thinner than a pixel does not come and go as the
         // camera turns; counted in full, across the long side too, it
@@ -1868,27 +1876,14 @@ uniform sampler2D uDepth;
 uniform sampler2D uScene;
 uniform vec2 uSunUV;
 uniform float uAspect;
-uniform mat4 uInvProj;
 
-// Nothing drawn there: the depth is still the cleared 1 (or a bit or two
+// Sky: nothing drawn there, the depth still the cleared 1 (or a bit or two
 // short of it; the camera's near plane decides what any lower limit means:
-// 0.99999 was 2300 units out for the Fly camera, and the sea past that,
-// its glint too, was taken for sky).
-bool nothingAt(float depth)
-{
-    return depth >= 0.9999999;
-}
-
-// How much of what is seen at uv is sky, 0 to 1: the sea and the land turn
-// into it as the haze closes over them (aerialFog()), so there is no edge
-// where they end.
+// 0.99999 was 2300 units out for the Fly camera, and the sea past that, its
+// glint too, was taken for sky).
 float skyAt(vec2 uv)
 {
-    float depth = texture2D(uDepth, uv).r;
-    if (nothingAt(depth))
-        return 1.0;
-    vec4 p = uInvProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-    return smoothstep(kHazeFade, kHazeEnd, length(p.xyz / p.w));
+    return texture2D(uDepth, uv).r >= 0.9999999 ? 1.0 : 0.0;
 }
 
 void main()
@@ -1903,7 +1898,7 @@ void main()
     for (int i = 0; i < steps; ++i) {
         uv += delta;
         if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-            float sky = nothingAt(texture2D(uDepth, uv).r) ? 1.0 : 0.0;
+            float sky = skyAt(uv);
             vec3 s = texture2D(uScene, uv).rgb;
             float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
             vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
@@ -2474,7 +2469,7 @@ Port port(Program program)
         break;
     case Program::Rays:
         vertexParts = {kQuadVertex};
-        fragmentParts = {kSkyHorizonGlsl, kRaysFragment};
+        fragmentParts = {kRaysFragment};
         break;
     case Program::Ssao:
         vertexParts = {kQuadVertex};

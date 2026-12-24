@@ -232,7 +232,6 @@ void VulkanSea::fillPost(int frame)
         const Block b{m_godRays.port, set(m_godRays, 0), m_uniformError};
         b.floats("uSunUV", m_rayPlan.sunUv, 2);
         b.number("uAspect", m_rayPlan.aspect);
-        b.floats("uInvProj", invProjection, 16);
     }
     {
         // (its texel: two of the window's, about the half size picture's)
