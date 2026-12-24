@@ -417,6 +417,15 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
 }
 
 
+// The sunlight the haze scatters forward into the view (Mie): golden
+// backlit silhouettes when looking towards a low sun.
+vec3 hazeSun(vec3 dir, vec3 sunDir, vec3 sunColor, float dusk, float rain)
+{
+    float cs = max(dot(dir, sunDir), 0.0);
+    return sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
+           (1.0 - 0.65 * rain);
+}
+
 // The haze's colour looking along dir: what the fog over the water and the
 // land fades into, and what the sky pass draws below the horizon (the sea
 // out past its end). Looking level it is horizonSky(); the golden band
@@ -432,11 +441,7 @@ vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, 
     // which came out zero, and NaN, for one direction just off straight down)
     vec3 col = mix(horizon, horizonWarm(v, sunDir), dusk * dusk * 0.9 * across * across) +
                sunGlow(v, sunDir, sunColor, dusk);
-    // Forward Mie sun in-scattering through atmospheric haze (golden backlit
-    // silhouettes when looking towards a low sun).
-    float cs = max(dot(v, sunDir), 0.0);
-    return col + sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
-                     (1.0 - 0.65 * rain);
+    return col + hazeSun(v, sunDir, sunColor, dusk, rain);
 }
 
 // How far the haze reaches up: its density falls by e every this many
@@ -524,6 +529,9 @@ void glMain()
     vec3 north = cross(uSunDir, east);
     float cs = max(dot(ray, uSunDir), 0.0);
     col += uSunColor * pow(cs, 400.0) * 2.0 + sunGlow(ray, uSunDir, uSunColor, uDusk);
+    // (and the haze's own glow, all of it at the horizon and thinning out
+    // above: without it the sky met the haze below the horizon in a line)
+    col += hazeSun(ray, uSunDir, uSunColor, uDusk, uOvercast) * exp(-y * 6.0);
     if (cs > 0.99) {
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
         // (low in the sky a warm gold, not a white square: the light it

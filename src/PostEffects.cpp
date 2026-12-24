@@ -524,7 +524,7 @@ bool PostEffects::init()
     m_blurProgram = makeProgram(kBlurFragment, "blur");
     m_murkProgram = makeProgram(kMurkFragment, "night sea glow");
     m_shaftBlurProgram = makeProgram(kShaftBlurFragment, "shaft blur");
-    m_raysProgram = makeProgram(kRaysFragment, "god rays");
+    m_raysProgram = makeProgram(kRaysFragment, "god rays", kSkyHorizonGlsl);
     m_compositeProgram = makeProgram(kCompositeFragment, "composite");
     m_styleProgram = makeProgram(kStyleFragment, "style");
     m_blackProgram = makeProgram(kBlackPointFragment, "sketch black point");
@@ -719,6 +719,7 @@ bool PostEffects::init()
     m_raysLoc.scene = loc(m_raysProgram, "uScene");
     m_raysLoc.sunUV = loc(m_raysProgram, "uSunUV");
     m_raysLoc.aspect = loc(m_raysProgram, "uAspect");
+    m_raysLoc.invProj = loc(m_raysProgram, "uInvProj");
 
     m_compositeLoc.scene = loc(m_compositeProgram, "uScene");
     m_compositeLoc.bloom = loc(m_compositeProgram, "uBloom");
@@ -1714,6 +1715,7 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool und
         glUniform1i(m_raysLoc.scene, 1);
         glUniform2fv(m_raysLoc.sunUV, 1, rays.sunUv);
         glUniform1f(m_raysLoc.aspect, rays.aspect);
+        glUniformMatrix4fv(m_raysLoc.invProj, 1, GL_FALSE, m_invProj);
         fullscreenQuad();
     }
 

@@ -131,6 +131,9 @@ void main()
     vec3 north = cross(uSunDir, east);
     float cs = max(dot(ray, uSunDir), 0.0);
     col += uSunColor * pow(cs, 400.0) * 2.0 + sunGlow(ray, uSunDir, uSunColor, uDusk);
+    // (and the haze's own glow, all of it at the horizon and thinning out
+    // above: without it the sky met the haze below the horizon in a line)
+    col += hazeSun(ray, uSunDir, uSunColor, uDusk, uOvercast) * exp(-y * 6.0);
     if (cs > 0.99) {
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
         // (low in the sky a warm gold, not a white square: the light it
@@ -1866,6 +1869,29 @@ uniform sampler2D uDepth;
 uniform sampler2D uScene;
 uniform vec2 uSunUV;
 uniform float uAspect;
+uniform mat4 uInvProj;
+
+// Nothing drawn there: the depth is still the cleared 1 (or a bit or two
+// short of it; the camera's near plane decides what any lower limit means:
+// 0.99999 was 2300 units out for the Fly camera, and the sea past that,
+// its glint too, was taken for sky).
+bool nothingAt(float depth)
+{
+    return depth >= 0.9999999;
+}
+
+// How much of what is seen at uv is sky, 0 to 1: the sea and the land turn
+// into it as the haze closes over them (aerialFog()), so there is no edge
+// where they end.
+float skyAt(vec2 uv)
+{
+    float depth = texture2D(uDepth, uv).r;
+    if (nothingAt(depth))
+        return 1.0;
+    vec4 p = uInvProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+    return smoothstep(kHazeFade, kHazeEnd, length(p.xyz / p.w));
+}
+
 void main()
 {
     const int steps = 48;
@@ -1878,7 +1904,7 @@ void main()
     for (int i = 0; i < steps; ++i) {
         uv += delta;
         if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-            float sky = texture2D(uDepth, uv).r >= 0.99999 ? 1.0 : 0.0;
+            float sky = nothingAt(texture2D(uDepth, uv).r) ? 1.0 : 0.0;
             vec3 s = texture2D(uScene, uv).rgb;
             float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
             vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
@@ -1900,12 +1926,12 @@ void main()
         float a = float(k) * 1.0471976 + (k < 6 ? 0.0 : 0.5235988);
         float r = k < 6 ? 0.035 : 0.09;
         vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
-        open += texture2D(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;
+        open += skyAt(clamp(o, 0.001, 0.999));
     }
     // (and over the land and sea under an open sky, an eighth of that
     // again: the veil turned the dark sea round the sun's path a muddy,
     // milky brown, and there is nothing there for a shaft to come through)
-    float hereSky = texture2D(uDepth, vUv).r >= 0.99999 ? 1.0 : 0.0;
+    float hereSky = skyAt(vUv);
     light *= mix(1.0, mix(0.03, 0.25, hereSky), smoothstep(0.55, 0.95, open / 12.0));
     gl_FragColor = vec4(vec3(light / float(steps)), 1.0);
 }
@@ -2449,7 +2475,7 @@ Port port(Program program)
         break;
     case Program::Rays:
         vertexParts = {kQuadVertex};
-        fragmentParts = {kRaysFragment};
+        fragmentParts = {kSkyHorizonGlsl, kRaysFragment};
         break;
     case Program::Ssao:
         vertexParts = {kQuadVertex};
