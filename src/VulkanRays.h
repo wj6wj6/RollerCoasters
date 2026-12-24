@@ -1,0 +1,198 @@
+/************************************************************************
+     File:        VulkanRays.h
+
+     Comment:     Ray tracing, stage 1 (docs/adr/0037): what a shader
+                  shoots rays into. Drawing turns triangles into pixels
+                  one after another; a ray asks the other way round, "what
+                  is the first thing in this direction?", and needs the
+                  whole world sorted by place to answer fast. The card
+                  keeps that in two levels of boxes in boxes:
+
+                    a shape         (bottom level) the triangles of one
+                                    piece, built once: the island, the
+                                    track, one part of a cart. Made from
+                                    the same vertex buffers the drawing uses
+                    the scene       (top level) which shapes stand where
+                                    this frame, each with its matrix: a few
+                                    hundred entries, built again every
+                                    frame, so the train moves for nearly
+                                    nothing
+                    a mask          a bit for each kind of thing, so a ray
+                                    can leave some out (a flower's own
+                                    pixels skip the flowers)
+                    objects         a table the shader reads with the
+                                    number of the shape a ray hit: where
+                                    its vertices are, which texture each
+                                    quad has, where the textures' holes are
+
+                  Leaves are quads with holes in the picture. The card
+                  only knows triangles, so it hands each leaf a ray meets
+                  to the shader, which looks the texel up in a table of
+                  bits (Holes) and lets the ray on through a hole
+                  (src/shaders/rayTracing.glsl).
+
+                  Only where VulkanRenderer::rayTracing(). VulkanSun owns
+                  one and gives it to its casters.
+
+*************************************************************************/
+#pragma once
+
+#include "VulkanRenderer.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+class VulkanRays
+{
+  public:
+    // What a ray may hit, one bit each (gl's cull mask).
+    enum Mask : uint32_t
+    {
+        kSolid = 1,  // blocks (the leaves too), the track, the train
+        kPlants = 2, // flowers and grass, which sway as they are drawn
+    };
+    // What rayTracing.glsl reads about a shape (its RayObject, std430). The
+    // addresses are 0 where there is nothing.
+    struct Object
+    {
+        uint64_t vertices = 0; // the vertex buffer
+        // for each quad of blocks: its first vertex, its texture's number
+        uint64_t quads = 0;
+        uint64_t holes = 0;        // Holes' table
+        uint32_t cutoutQuad = 0;   // the first quad with holes, counted from quads
+        uint32_t vertexStride = 0; // bytes
+    };
+    // The triangles of one piece in boxes. Kept by the piece that made it.
+    struct Shape
+    {
+        VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
+        VkBuffer buffer = VK_NULL_HANDLE; // where it lies
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkDeviceAddress address = 0;
+        VkDeviceSize bytes = 0;
+        bool made() const
+        {
+            return handle != VK_NULL_HANDLE;
+        }
+    };
+    // Triangles for a shape: positions (three floats at the start of each
+    // vertex) and 32-bit indices, both in buffers made with kInputUsage.
+    struct Triangles
+    {
+        VkDeviceAddress vertices = 0;
+        uint32_t stride = 0;
+        uint32_t vertexCount = 0;
+        VkDeviceAddress indices = 0; // of the first index
+        uint32_t triangles = 0;
+        bool holes = false; // hits are the shader's to accept
+    };
+
+    // What a vertex or index buffer needs beside its own use for rays to be
+    // traced against it, and for a shader to read what was hit.
+    static constexpr VkBufferUsageFlags kInputUsage =
+        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    // ... 0 on a card without ray tracing: the buffers are as they were
+    static VkBufferUsageFlags inputUsage(const VulkanRenderer &renderer)
+    {
+        return renderer.rayTracing() ? kInputUsage : 0;
+    }
+
+    VulkanRays() = default;
+    ~VulkanRays()
+    {
+        stop();
+    }
+    VulkanRays(const VulkanRays &) = delete;
+    VulkanRays &operator=(const VulkanRays &) = delete;
+
+    // An empty scene for each frame in flight. False (with `error`) on a
+    // card without ray tracing.
+    bool start(VulkanRenderer &renderer, std::string &error);
+    bool started() const
+    {
+        return m_device != VK_NULL_HANDLE;
+    }
+    void stop(); // (waits for the card first)
+
+    VkDeviceAddress addressOf(VkBuffer buffer) const;
+    // A buffer on the card only shaders read, by address.
+    bool table(const void *data, VkDeviceSize bytes, VkBuffer &buffer, VkDeviceMemory &memory,
+               std::string &error) const;
+
+    // Builds a shape from these pieces (one geometry each, in order) and
+    // waits for it; then shrinks it to the size it turned out to need.
+    bool make(const std::vector<Triangles> &pieces, Shape &shape, std::string &error);
+    void drop(Shape &shape) const; // (the card done with it)
+
+    // The textures' holes as bits, for rayTracing.glsl's rayHole(): a header of
+    // two words for each texture (where its bits start, counted in words;
+    // its side, plus kWraps where it repeats downwards too), then a bit a
+    // texel, row 0 first, set where it is solid (alpha 128 and up, as the
+    // shaders' alpha test).
+    struct Picture
+    {
+        const std::vector<unsigned char> *rgba; // square, level 0
+        bool repeat;                            // downwards too
+    };
+    static constexpr uint32_t kWraps = 1u << 31;
+    static std::vector<uint32_t> holes(const std::vector<Picture> &pictures);
+
+    // Each frame: clear(), add() everything that stands in it, and in the
+    // frame's command buffer build(). model is column-major (OpenGL's).
+    void clear();
+    void add(const Shape &shape, const float model[16], uint32_t mask, const Object &object);
+    void add(const Shape &shape, uint32_t mask, const Object &object); // where it is
+    // The scene of this frame in flight (its fence waited for), and the
+    // barrier for the shaders that trace it. False: it could not be made
+    // (error() says why), and nothing may be traced. `moved` when the scene
+    // or the table had to be made again larger: sets that name them must be
+    // written again.
+    bool build(VkCommandBuffer commands, int frame, bool &moved);
+    const std::string &error() const
+    {
+        return m_error;
+    }
+
+    VkAccelerationStructureKHR scene(int frame) const
+    {
+        return m_frames[frame].handle;
+    }
+    VkBuffer objects(int frame) const
+    {
+        return m_frames[frame].objects;
+    }
+    int instances() const // in the last build()
+    {
+        return static_cast<int>(m_instances.size());
+    }
+
+  private:
+    struct Frame
+    {
+        VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        // the instances and the objects, written by the processor each frame
+        VkBuffer instances = VK_NULL_HANDLE, objects = VK_NULL_HANDLE;
+        VkDeviceMemory instanceMemory = VK_NULL_HANDLE, objectMemory = VK_NULL_HANDLE;
+        void *mappedInstances = nullptr, *mappedObjects = nullptr;
+        VkBuffer scratch = VK_NULL_HANDLE;
+        VkDeviceMemory scratchMemory = VK_NULL_HANDLE;
+        uint32_t capacity = 0;
+    };
+    bool grow(Frame &frame, uint32_t capacity, std::string &error);
+    void dropFrame(Frame &frame);
+    bool makeStructure(VkAccelerationStructureTypeKHR type, VkDeviceSize bytes, VkBuffer &buffer,
+                       VkDeviceMemory &memory, VkAccelerationStructureKHR &handle,
+                       std::string &error) const;
+    VkDeviceAddress scratchAddress(VkBuffer buffer) const;
+
+    VulkanRenderer *m_renderer = nullptr;
+    VkDevice m_device = VK_NULL_HANDLE;
+    Frame m_frames[VulkanRenderer::kMaxFramesInFlight];
+    std::vector<VkAccelerationStructureInstanceKHR> m_instances;
+    std::vector<Object> m_objects;
+    std::string m_error;
+};

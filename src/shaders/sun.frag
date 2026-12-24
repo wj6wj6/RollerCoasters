@@ -8,7 +8,29 @@
 // needs (VulkanSea): HDR out for its last pass, nothing below the water in
 // the mirrored picture, the wet band along the shore, and the light under
 // the water (the caustics, the sea's colour, the night there).
-#version 450
+#version 460
+// ADR 0037: each of its builds once more with the shadows from rays shot at
+// the sun (rayTracing.glsl) instead of from the two maps: SUN_RAYS, and with the
+// others below SUN_WINDOW_RAYS, SUN_OPAQUE_RAYS, SUN_WINDOW_OPAQUE_RAYS.
+// Only for cards that can (VulkanSun::lightShader()).
+#ifdef SUN_WINDOW_RAYS
+#define SUN_WINDOW
+#define SUN_RAYS
+#endif
+#ifdef SUN_OPAQUE_RAYS
+#define SUN_OPAQUE
+#define SUN_RAYS
+#endif
+#ifdef SUN_WINDOW_OPAQUE_RAYS
+#define SUN_WINDOW_OPAQUE
+#define SUN_RAYS
+#endif
+#ifdef SUN_RAYS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_GOOGLE_include_directive : require
+#endif
 
 // this draw's picture (set 1, as blocks.frag and models.frag have it)
 layout(set = 1, binding = 0) uniform sampler2D picture;
@@ -54,6 +76,10 @@ layout(set = 2, binding = 1) uniform sampler2DShadow fineMap;
 layout(set = 2, binding = 2) uniform sampler2DShadow farMap;
 // step 10n: the clouds' shadow, worked out once a frame (cloudMap.frag)
 layout(set = 2, binding = 3) uniform sampler2D cloudMap;
+#ifdef SUN_RAYS
+#define RAYS_SET 2
+#include "rayTracing.glsl"
+#endif
 
 layout(location = 0) in vec3 worldPosition;
 layout(location = 1) in vec3 worldNormal;
@@ -1218,6 +1244,53 @@ float cloudShadowAt(vec3 p, float seconds, float overcast)
     return skyCloudShadow(p, sun.sunDirection.xyz, seconds, overcast);
 }
 
+#ifdef SUN_RAYS
+// ADR 0037: how much of the sun this point sees, by asking: rays shot at
+// points all over its disc, and how many get there. Near what casts it a
+// shadow is sharp (all rays meet it or none do), far from it soft, as the
+// real sun's are; the maps blur every shadow alike. The disc is larger than
+// the real one (0.0047 radians), so the softness shows on an island of
+// blocks this size. sways: a plant, whose own pixels the plants do not
+// shade: it is drawn swaying, and stands still for the rays.
+const float kSunSpread = 0.012;
+const int kSunRays = 16;
+const int kSunFirstRays = 4;
+float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways)
+{
+    if (dot(n, l) <= 0.0 && !foliage && !sways)
+        return 0.0; // turned away from the sun: no need to ask
+    // (nor for the pixels past a triangle's edge the card works out beside it
+    // only to know how the picture's coordinates change; Mesa's software
+    // Vulkan reads zeros from the table of objects there, and crashed)
+    if (gl_HelperInvocation)
+        return 1.0;
+    // Started a little off the surface, or it would meet the surface itself;
+    // further off, where numbers this large are coarser, a little more.
+    vec3 from = p + n * (0.01 + length(p - sun.camera.xyz) * 0.0002);
+    uint mask = sways ? kRaySolid : (kRaySolid | kRayPlants);
+    vec3 a, b;
+    rayAcross(l, a, b);
+    // (turned by a noise from pixel to pixel, as shadowIn() turns its taps)
+    float rows = sun.blockLight.w;
+    vec2 pixel = vec2(gl_FragCoord.x, rows > 0.0 ? rows - gl_FragCoord.y : gl_FragCoord.y);
+    float rot = skyIgn(pixel) * 6.2831853;
+    int lit = 0;
+    // From the disc's edge inwards: when the first few, all round the edge,
+    // agree, the rest would too (most of the picture: four rays do).
+    for (int i = 0; i < kSunRays; ++i)
+    {
+        if (i == kSunFirstRays && (lit == 0 || lit == kSunFirstRays))
+            return lit == 0 ? 0.0 : 1.0;
+        float angle = float(i) * 2.39996 + rot;
+        float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
+        vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
+        if (!rayBlocked(from, dir, mask))
+            ++lit;
+    }
+    return float(lit) / float(kSunRays);
+}
+#endif
+
 void main()
 {
 #ifndef SUN_OPAQUE
@@ -1296,7 +1369,12 @@ void main()
     // (under water the edge a little softer, for the light the water
     // scatters round it; the shadow still cuts a gap in the caustics)
     if (sun.fine.w > 0.5)
+#ifdef SUN_RAYS
+        shadow = shadowTraced(worldPosition, normalize(worldNormal), l, 1.0 + 0.3 * submerge,
+                              foliage, extra.y > 0.0);
+#else
         shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
+#endif
     // Clouds drifting over the sun (not worked out where the sun does not
     // reach anyway: it costs five noise lookups a pixel)
     float cloudShadow = shadow > 0.001 ? cloudShadowAt(worldPosition, seconds, overcast) : 1.0;

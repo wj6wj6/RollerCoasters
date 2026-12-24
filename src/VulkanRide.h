@@ -44,7 +44,9 @@
 #include "VulkanSea.h"
 #include "VulkanSun.h"
 
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 class VulkanRide : public VulkanRenderer::Overlay,
@@ -157,6 +159,11 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // The track's and the train's depth into one of the sun's shadow maps.
     int recordShadow(VkCommandBuffer commands, int frame,
                      const VulkanSun::ShadowPass &pass) override;
+    // ADR 0037: the track as one shape rays are traced through (once for
+    // each setTrack()), and each different part of the train as one, standing
+    // where its matrix puts it this frame.
+    bool makeRays(VulkanRays &rays, std::string &error) override;
+    void addRays(VulkanRays &rays) override;
     // Step 8a: the track and the train into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
@@ -285,6 +292,19 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VkBuffer m_trainVertices = VK_NULL_HANDLE, m_trainIndexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory m_trainVertexMemory = VK_NULL_HANDLE, m_trainIndexMemory = VK_NULL_HANDLE;
     int m_longestPart = 0; // vertices; the quad indices cover this many
+
+    // ADR 0037: the shapes for rays (a part's by its first vertex and
+    // their number), and which light shader the pipelines are of
+    bool castsRays(const TrainModel::Part &part) const;
+    VulkanRays *m_rays = nullptr;
+    VulkanRays::Shape m_trackShape;
+    std::map<std::pair<int, int>, VulkanRays::Shape> m_partShapes;
+    int m_trackVertexCount = 0;
+    bool m_windowRays = false, m_hdrRays = false;
+    bool raysOn() const
+    {
+        return m_sun && m_sun->raysOn();
+    }
 
     VulkanResources::FrameData m_next = {};
     std::vector<TrainModel::Part> m_parts;

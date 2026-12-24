@@ -337,6 +337,12 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                                         : run.islandError});
         }
         if (drew)
+            // ADR 0037: not every card can, and the game needs it for the RT
+            // options alone: either is as it should be
+            checks.push_back({"vulkan ray tracing", true,
+                              run.rayTracing ? "this graphics card can (the RT options)"
+                                             : "not on this graphics card: drawn without"});
+        if (drew)
             // step 10b: the windmill's sails, the animals, the balloons and
             // the petals, given again every frame
             checks.push_back({"vulkan moving scenery",

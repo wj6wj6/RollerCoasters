@@ -396,8 +396,10 @@ bool VulkanRide::makePipeline(VkFormat colorFormat, std::string &error)
     // Step 7: lit at each pixel by the sun
     setup.vertexCode = SpirV::modelsSunVert;
     setup.vertexBytes = sizeof(SpirV::modelsSunVert);
-    setup.fragmentCode = SpirV::sunWindowFrag; // (into the window: no second picture)
-    setup.fragmentBytes = sizeof(SpirV::sunWindowFrag);
+    m_windowRays = raysOn(); // (ADR 0037: its shadows traced)
+    const VulkanSun::Shader light = VulkanSun::lightShader(true, false, m_windowRays);
+    setup.fragmentCode = light.code; // (into the window: no second picture)
+    setup.fragmentBytes = light.bytes;
     return VulkanResources::makePipeline(m_device, setup, m_sunPipeline, error);
 }
 
@@ -408,8 +410,10 @@ bool VulkanRide::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std
     PipelineSetup setup = modelVertices();
     setup.vertexCode = SpirV::modelsSunVert;
     setup.vertexBytes = sizeof(SpirV::modelsSunVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    m_hdrRays = raysOn();
+    const VulkanSun::Shader light = VulkanSun::lightShader(false, false, m_hdrRays);
+    setup.fragmentCode = light.code;
+    setup.fragmentBytes = light.bytes;
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
@@ -465,13 +469,14 @@ bool VulkanRide::makeTrain(std::string &error)
             indices.push_back(quad * 4 + corner);
     m_longestPart = static_cast<int>(vertices.size());
     return deviceBuffer(*m_renderer, vertices.data(), vertices.size() * sizeof(vertices[0]),
-                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
                         VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
                         VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_trainVertices, m_trainVertexMemory,
                         error) &&
            deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
-                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
-                        VK_ACCESS_2_INDEX_READ_BIT, m_trainIndexBuffer, m_trainIndexMemory, error);
+                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
+                        VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT,
+                        m_trainIndexBuffer, m_trainIndexMemory, error);
 }
 
 bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
@@ -490,24 +495,98 @@ bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
     mesh.triangles(indices, wood);
     if (vertices.empty() || indices.empty())
         return true; // no track
-    if (!deviceBuffer(
-            *m_renderer, vertices.data(), vertices.size() * sizeof(TrackVertex),
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-            VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_trackVertices, m_trackVertexMemory, error) ||
+    if (!deviceBuffer(*m_renderer, vertices.data(), vertices.size() * sizeof(TrackVertex),
+                      VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
+                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_trackVertices, m_trackVertexMemory,
+                      error) ||
         !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
-                      VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
-                      VK_ACCESS_2_INDEX_READ_BIT, m_trackIndexBuffer, m_trackIndexMemory, error))
+                      VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
+                      VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT,
+                      m_trackIndexBuffer, m_trackIndexMemory, error))
     {
         dropTrack();
         return false;
     }
     m_trackIndices = static_cast<uint32_t>(indices.size());
     m_woodIndices = static_cast<uint32_t>(wood);
+    m_trackVertexCount = static_cast<int>(vertices.size());
     return true;
+}
+
+//************************************************************************
+//
+// * ADR 0037: the track and the train for rays
+//========================================================================
+// As recordShadow() draws them: without the skins' see-through layer.
+bool VulkanRide::castsRays(const TrainModel::Part &part) const
+{
+    return !part.cutout && part.first >= 0 && part.count >= 4 &&
+           part.first <= m_longestPart - part.count;
+}
+
+bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
+{
+    m_rays = &rays;
+    if (hasTrack() && !m_trackShape.made())
+    {
+        VulkanRays::Triangles track;
+        track.vertices = rays.addressOf(m_trackVertices);
+        track.stride = sizeof(TrackVertex);
+        track.vertexCount = static_cast<uint32_t>(m_trackVertexCount);
+        track.indices = rays.addressOf(m_trackIndexBuffer);
+        track.triangles = m_trackIndices / 3;
+        if (!rays.make({track}, m_trackShape, error))
+            return false;
+    }
+    for (const TrainModel::Part &part : m_parts)
+    {
+        if (!castsRays(part))
+            continue;
+        VulkanRays::Shape &shape = m_partShapes[{part.first, part.count}];
+        if (shape.made())
+            continue; // (every cart's the same: a handful of shapes in all)
+        VulkanRays::Triangles t;
+        t.stride = sizeof(TrainModel::Vertex);
+        t.vertices = rays.addressOf(m_trainVertices) +
+                     static_cast<VkDeviceSize>(part.first) * sizeof(TrainModel::Vertex);
+        t.vertexCount = static_cast<uint32_t>(part.count);
+        t.indices = rays.addressOf(m_trainIndexBuffer);
+        t.triangles = static_cast<uint32_t>(part.count / 4 * 2);
+        if (!rays.make({t}, shape, error))
+            return false;
+    }
+    return true;
+}
+
+void VulkanRide::addRays(VulkanRays &rays)
+{
+    VulkanRays::Object object;
+    if (drawsTrack() && m_trackShape.made())
+    {
+        object.vertices = rays.addressOf(m_trackVertices);
+        object.vertexStride = sizeof(TrackVertex);
+        rays.add(m_trackShape, VulkanRays::kSolid, object);
+    }
+    if (m_parts.empty() || m_trainVertices == VK_NULL_HANDLE)
+        return;
+    const VkDeviceAddress train = rays.addressOf(m_trainVertices);
+    object.vertexStride = sizeof(TrainModel::Vertex);
+    for (const TrainModel::Part &part : m_parts)
+    {
+        const auto shape = m_partShapes.find({part.first, part.count});
+        if (!castsRays(part) || shape == m_partShapes.end())
+            continue;
+        object.vertices = train + static_cast<VkDeviceSize>(part.first) * object.vertexStride;
+        rays.add(shape->second, part.model, VulkanRays::kSolid, object);
+    }
 }
 
 void VulkanRide::dropTrack()
 {
+    if (m_rays)
+        m_rays->drop(m_trackShape);
+    m_trackVertexCount = 0;
     destroyBuffer(m_device, m_trackVertices, m_trackVertexMemory);
     destroyBuffer(m_device, m_trackIndexBuffer, m_trackIndexMemory);
     m_trackIndices = m_woodIndices = 0;
@@ -544,7 +623,10 @@ void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &
 void VulkanRide::windowPipelines()
 {
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
-    if (format == VK_FORMAT_UNDEFINED || format == m_pipelineFormat || m_layout == VK_NULL_HANDLE)
+    // (ADR 0037: and when the shadows turn from maps to rays or back)
+    const bool other = m_sun && m_sun->on() && raysOn() != m_windowRays;
+    if (format == VK_FORMAT_UNDEFINED || (format == m_pipelineFormat && !other) ||
+        m_layout == VK_NULL_HANDLE)
         return;
     if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE ||
         m_horizonPipeline != VK_NULL_HANDLE || m_planarPipeline != VK_NULL_HANDLE ||
@@ -588,7 +670,7 @@ int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea
     if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE ||
         (!drawsTrack() && m_parts.empty() && m_points.empty()))
         return 0;
-    if (pass.colorFormat != m_hdrFormat)
+    if (pass.colorFormat != m_hdrFormat || raysOn() != m_hdrRays)
     {
         if (m_hdrPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
@@ -878,6 +960,10 @@ void VulkanRide::stop()
         return;
     m_renderer->waitIdle();
     dropTrack();
+    for (auto &part : m_partShapes)
+        m_rays->drop(part.second);
+    m_partShapes.clear();
+    m_rays = nullptr;
     destroyBuffer(m_device, m_trainVertices, m_trainVertexMemory);
     destroyBuffer(m_device, m_trainIndexBuffer, m_trainIndexMemory);
     destroyPipeline(m_device, m_pipeline);

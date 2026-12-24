@@ -30,6 +30,7 @@
 #include "WorldSave.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "VulkanGame.h"
 
 namespace
 {
@@ -1121,7 +1122,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     // Rows 1 to kVideoRows: a list between Graphics and the hints, scrolled
     // by the wheel where the window is too short for all of them (a block
     // game's Video Settings list; Done stays on screen at 240 units high)
-    constexpr int kVideoRows = 8;
+    constexpr int kVideoRows = 9;
     const int listTop = top(gui) + kRowStep;
     const int hintY = (std::min)(listTop + kVideoRows * kRowStep + 2, gui.height() - 51);
     const int visible = (std::max)(1, (hintY - 2 - listTop + kRowStep - kButtonH) / kRowStep);
@@ -1376,6 +1377,32 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                       : g.lighting ? std::vector<std::string>{"Natural, or drawn as a toon,",
                                                               "a pencil sketch or oil paint."}
                                    : std::vector<std::string>{"Needs Lighting: Shader."});
+    }
+    if (shown(9))
+    {
+        // ADR 0037: ray tracing, each part a switch of its own, not set by
+        // the presets. Grey, with why, where it cannot be: OpenGL has none,
+        // and not every graphics card can (the choice is kept)
+        const bool can = drawing && tw.vulkan->renderer().rayTracing();
+        const std::vector<std::string> why =
+            !drawing  ? std::vector<std::string>{"Ray tracing: Vulkan only (Renderer)."}
+            : !can    ? std::vector<std::string>{"This graphics card has no ray tracing;",
+                                                 "the picture is drawn without it."}
+            : !shader ? needsShader
+                      : std::vector<std::string>{"Needs Shadows (at the top)."};
+        if (can && shader && g.shadowsOn())
+        {
+            if (gui.toggle(L(9), "RT Shadows", g.rayShadows))
+                tw.graphicsChanged();
+            explain(L(9), {"Ray-traced sun shadows: exact at any distance,",
+                           "softer the further they fall. Heavy."});
+        }
+        else
+        {
+            gui.button(L(9), std::string("RT Shadows: ") + (g.rayShadows && can ? "ON" : "OFF"),
+                       false);
+            explain(L(9), why);
+        }
     }
 
     if (changed)

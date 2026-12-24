@@ -169,6 +169,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // The blocks' depth into one of the sun's shadow maps.
     int recordShadow(VkCommandBuffer commands, int frame,
                      const VulkanSun::ShadowPass &pass) override;
+    // ADR 0037: the blocks (the leaves' holes in a table) and the plants
+    // as shapes rays are traced through, once for each upload(). (What
+    // moves, setMoving(), casts none, as in the shadow maps.)
+    bool makeRays(VulkanRays &rays, std::string &error) override;
+    void addRays(VulkanRays &rays) override;
     // The blocks and plants into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // The water on land, with the sea's pipeline bound (step 8e).
@@ -373,6 +378,22 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};
+    // ADR 0037: what makeRays() made, the textures' holes as bits
+    // (VulkanRays::holes), and which light shaders the pipelines are of
+    void dropRays();
+    VulkanRays *m_rays = nullptr;
+    VulkanRays::Shape m_blockShape, m_plantShape;
+    VulkanRays::Object m_blockObject, m_plantObject;
+    VkBuffer m_quadBuffer = VK_NULL_HANDLE, m_holeBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_quadMemory = VK_NULL_HANDLE, m_holeMemory = VK_NULL_HANDLE;
+    std::vector<uint32_t> m_holes;
+    bool m_raysMade = false;
+    bool m_windowRays = false, m_hdrRays = false;
+    bool raysOn() const
+    {
+        return m_sun && m_sun->raysOn();
+    }
+
     std::vector<const Chunk *> m_visible; // kept between frames, so their memory is too
     std::vector<Draw> m_draws;
     int m_chunksDrawn = 0;

@@ -70,6 +70,15 @@ bool VulkanTerrain::uploadPictures(std::vector<Picture> pictures, std::string &e
     std::vector<VulkanResources::Picture> levels(pictures.size());
     m_samplers.clear();
     m_solid.assign(pictures.size(), false);
+    // (ADR 0037: where rays pass through them; new pictures, new holes)
+    dropRays();
+    if (m_renderer->rayTracing())
+    {
+        std::vector<VulkanRays::Picture> cut;
+        for (const Picture &picture : pictures)
+            cut.push_back({&picture.pixels, picture.repeat});
+        m_holes = VulkanRays::holes(cut);
+    }
     for (size_t t = 0; t < pictures.size(); ++t)
     {
         // step 10l: no texel under half opaque, so the discard never throws
@@ -359,8 +368,10 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup = blockVertices();
     setup.vertexCode = SpirV::blocksSunVert;
     setup.vertexBytes = sizeof(SpirV::blocksSunVert);
-    setup.fragmentCode = SpirV::sunWindowFrag; // (into the window: no second picture)
-    setup.fragmentBytes = sizeof(SpirV::sunWindowFrag);
+    m_windowRays = raysOn(); // (ADR 0037: its shadows traced)
+    VulkanSun::Shader light = VulkanSun::lightShader(true, false, m_windowRays);
+    setup.fragmentCode = light.code; // (into the window: no second picture)
+    setup.fragmentBytes = light.bytes;
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
@@ -370,8 +381,9 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
         return false;
     // Step 10l: the solid textures' without any discard (ADR 0028: nothing
     // is cut below the water in the window, so no clipping either)
-    setup.fragmentCode = SpirV::sunWindowOpaqueFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunWindowOpaqueFrag);
+    light = VulkanSun::lightShader(true, true, m_windowRays);
+    setup.fragmentCode = light.code;
+    setup.fragmentBytes = light.bytes;
     setup.cullBacks = m_cullSolidBacks;
     return VulkanResources::makePipeline(m_device, setup, m_sunSolidPipeline, error);
 }
@@ -410,8 +422,10 @@ bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, 
     PipelineSetup setup = blockVertices();
     setup.vertexCode = SpirV::blocksSunVert;
     setup.vertexBytes = sizeof(SpirV::blocksSunVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    m_hdrRays = raysOn();
+    VulkanSun::Shader light = VulkanSun::lightShader(false, false, m_hdrRays);
+    setup.fragmentCode = light.code;
+    setup.fragmentBytes = light.bytes;
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
@@ -433,8 +447,9 @@ bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, 
     {
         setup.vertexCode = SpirV::blocksSunClipVert;
         setup.vertexBytes = sizeof(SpirV::blocksSunClipVert);
-        setup.fragmentCode = SpirV::sunOpaqueFrag;
-        setup.fragmentBytes = sizeof(SpirV::sunOpaqueFrag);
+        light = VulkanSun::lightShader(false, true, m_hdrRays);
+        setup.fragmentCode = light.code;
+        setup.fragmentBytes = light.bytes;
     }
     setup.cullBacks = m_cullSolidBacks;
     return VulkanResources::makePipeline(m_device, setup, m_hdrSolidPipeline, error);
@@ -533,10 +548,11 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             indices.push_back(quad * 4 + corner);
 
     m_vertexBytes = vertices.size() * sizeof(BlockMesh::PackedVertex);
-    if (!deviceBuffer(
-            *m_renderer, vertices.data(), m_vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-            VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT, VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
-            m_vertexBuffer, m_vertexMemory, error) ||
+    if (!deviceBuffer(*m_renderer, vertices.data(), m_vertexBytes,
+                      VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
+                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_vertexBuffer, m_vertexMemory,
+                      error) ||
         !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
                       VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                       VK_ACCESS_2_INDEX_READ_BIT, m_indexBuffer, m_indexMemory, error))
@@ -547,8 +563,113 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     return true;
 }
 
+//************************************************************************
+//
+// * ADR 0037: the island for rays
+//========================================================================
+// Two shapes: the blocks, and the plants apart (a mask of their own, so a
+// plant's own pixels need not meet the plants). In the first the blocks
+// with no holes come first, as a geometry the card may decide alone, then
+// the leaves and other cut-outs, each hit of which the shader looks up:
+// which texture, and where in it, from the table of quads.
+bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
+{
+    if (m_raysMade || m_moving || m_vertexBuffer == VK_NULL_HANDLE)
+        return true;
+    dropRays();
+    m_rays = &rays;
+    std::vector<uint32_t> quads, indices;
+    const auto take = [&](const Range &range) {
+        for (int first = range.first; first + 4 <= range.first + range.count; first += 4)
+        {
+            const uint32_t v = static_cast<uint32_t>(first);
+            quads.push_back(v);
+            quads.push_back(range.texture);
+            for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
+                indices.push_back(v + corner);
+        }
+    };
+    uint32_t ends[3]; // the quads up to the end of the solid blocks, the leaves, the plants
+    for (int kind = 0; kind < 3; ++kind)
+    {
+        for (const Chunk &chunk : m_chunks)
+            for (const Range &range : kind < 2 ? chunk.solid : chunk.plant)
+                if (range.texture < m_solid.size() &&
+                    (kind == 2 || m_solid[range.texture] == (kind == 0)))
+                    take(range);
+        ends[kind] = static_cast<uint32_t>(quads.size() / 2);
+    }
+    m_raysMade = true;
+    if (quads.empty())
+        return true; // (water alone)
+
+    VkBuffer indexBuffer = VK_NULL_HANDLE; // the build's alone
+    VkDeviceMemory indexMemory = VK_NULL_HANDLE;
+    bool ok = deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
+                           VulkanRays::kInputUsage,
+                           VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                           VK_ACCESS_2_SHADER_READ_BIT, indexBuffer, indexMemory, error) &&
+              rays.table(quads.data(), quads.size() * sizeof(uint32_t), m_quadBuffer, m_quadMemory,
+                         error) &&
+              rays.table(m_holes.data(), m_holes.size() * sizeof(uint32_t), m_holeBuffer,
+                         m_holeMemory, error);
+    if (ok)
+    {
+        VulkanRays::Triangles whole;
+        whole.vertices = rays.addressOf(m_vertexBuffer);
+        whole.stride = sizeof(BlockMesh::PackedVertex);
+        whole.vertexCount = static_cast<uint32_t>(m_vertexBytes / sizeof(BlockMesh::PackedVertex));
+        const VkDeviceAddress firstIndex = rays.addressOf(indexBuffer);
+        const auto piece = [&](uint32_t from, uint32_t to, bool holes) {
+            VulkanRays::Triangles t = whole;
+            t.indices = firstIndex + static_cast<VkDeviceSize>(from) * 6 * sizeof(uint32_t);
+            t.triangles = (to - from) * 2;
+            t.holes = holes;
+            return t;
+        };
+        if (ends[1] > 0)
+            ok = rays.make({piece(0, ends[0], false), piece(ends[0], ends[1], true)}, m_blockShape,
+                           error);
+        if (ok && ends[2] > ends[1])
+            ok = rays.make({piece(ends[1], ends[2], true)}, m_plantShape, error);
+        m_blockObject.vertices = whole.vertices;
+        m_blockObject.vertexStride = whole.stride;
+        m_blockObject.quads = rays.addressOf(m_quadBuffer);
+        m_blockObject.holes = rays.addressOf(m_holeBuffer);
+        m_plantObject = m_blockObject;
+        m_blockObject.cutoutQuad = ends[0];
+        m_plantObject.cutoutQuad = ends[1];
+    }
+    destroyBuffer(m_device, indexBuffer, indexMemory);
+    if (!ok)
+        dropRays();
+    return ok;
+}
+
+void VulkanTerrain::addRays(VulkanRays &rays)
+{
+    if (!m_raysMade)
+        return;
+    rays.add(m_blockShape, VulkanRays::kSolid, m_blockObject);
+    rays.add(m_plantShape, VulkanRays::kPlants, m_plantObject);
+}
+
+// (with the card idle)
+void VulkanTerrain::dropRays()
+{
+    m_raysMade = false;
+    if (!m_rays)
+        return;
+    m_rays->drop(m_blockShape);
+    m_rays->drop(m_plantShape);
+    destroyBuffer(m_device, m_quadBuffer, m_quadMemory);
+    destroyBuffer(m_device, m_holeBuffer, m_holeMemory);
+    m_rays = nullptr;
+}
+
 void VulkanTerrain::dropWorld()
 {
+    dropRays();
     if (m_vertexBuffer != VK_NULL_HANDLE)
         vkDestroyBuffer(m_device, m_vertexBuffer, nullptr);
     if (m_vertexMemory != VK_NULL_HANDLE)
@@ -701,7 +822,9 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     m_materialDraws = 0;
     m_solidDraws = 0;
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
-    if (format != VK_FORMAT_UNDEFINED && format != m_pipelineFormat && m_layout != VK_NULL_HANDLE)
+    // (ADR 0037: and when the shadows turn from maps to rays or back)
+    if (format != VK_FORMAT_UNDEFINED && m_layout != VK_NULL_HANDLE &&
+        (format != m_pipelineFormat || (m_sun && m_sun->on() && raysOn() != m_windowRays)))
     {
         if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
@@ -747,7 +870,7 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     }
     if (!m_sun || !m_sun->on() || !uploaded() || m_layout == VK_NULL_HANDLE)
         return 0;
-    if (pass.colorFormat != m_hdrFormat)
+    if (pass.colorFormat != m_hdrFormat || raysOn() != m_hdrRays)
     {
         if (m_hdrPipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();

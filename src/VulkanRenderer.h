@@ -325,6 +325,24 @@ class VulkanRenderer
     {
         return m_clipDistance;
     }
+    // Ray tracing (docs/adr/0037): the card can build acceleration
+    // structures and any shader can shoot rays into them (VK_KHR_ray_query),
+    // with buffers read by their address. Asked for whenever it is there;
+    // what uses it is a setting of its own (VulkanRays).
+    bool rayTracing() const
+    {
+        return m_rayTracing;
+    }
+    // ... where the scratch memory of a build may start (a multiple of it)
+    VkDeviceSize scratchAlignment() const
+    {
+        return m_scratchAlignment;
+    }
+    // Before start(): false draws as on a card without it (the checks).
+    void allowRayTracing(bool allow)
+    {
+        m_allowRays = allow;
+    }
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
     // Records commands with `fill`, submits them and waits until the card
@@ -415,6 +433,8 @@ class VulkanRenderer
     bool m_queueComputes = false;
     bool m_largePoints = false;
     bool m_clipDistance = false;
+    bool m_rayTracing = false, m_allowRays = true;
+    VkDeviceSize m_scratchAlignment = 256;
     VkDevice m_device = VK_NULL_HANDLE;
     VkQueue m_queue = VK_NULL_HANDLE;
 

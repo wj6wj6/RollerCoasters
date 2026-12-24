@@ -607,6 +607,7 @@ Result run(const Settings &settings)
             result.trestleDraws = trestles ? scene.trestles().drawCalls() : 0;
             result.movingDraws = movers ? scene.movers().drawCalls() : 0;
             result.movingError = scene.movers().movingError();
+            result.rayTracing = window.renderer.rayTracing();
             result.materialDraws = scene.terrain().materialDraws() +
                                    (trestles ? scene.trestles().materialDraws() : 0) +
                                    (ride ? scene.ride().materialDraws() : 0);

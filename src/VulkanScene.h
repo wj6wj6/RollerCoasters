@@ -91,6 +91,8 @@ class VulkanScene
         // (Shadows Off: the lighting frame's shadows are off).
         int shadowFineSize = 2048;
         int shadowFarSize = 4096;
+        // ADR 0037: Video Settings > Ray-Traced Shadows, where the card can
+        bool rayShadows = false;
         // Video Settings > Water Reflections and Underwater (RenderPlan)
         RenderPlan::WaterReflections reflections;
         RenderPlan::Underwater underwater;

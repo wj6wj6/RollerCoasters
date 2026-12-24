@@ -375,8 +375,10 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
         {12, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<uint32_t>(offsetof(Instance, netV))}};
     setup.vertexCode = SpirV::seaLifeVert;
     setup.vertexBytes = sizeof(SpirV::seaLifeVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    m_pipelineRays = m_sun->raysOn(); // (ADR 0037: the shadows on them traced)
+    const VulkanSun::Shader light = VulkanSun::lightShader(false, false, m_pipelineRays);
+    setup.fragmentCode = light.code;
+    setup.fragmentBytes = light.bytes;
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
@@ -405,7 +407,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         m_boxesDrawn = m_draws = 0;
     if (m_layout == VK_NULL_HANDLE || !m_sun->on())
         return 0;
-    if (pass.colorFormat != m_pipelineFormat)
+    if (pass.colorFormat != m_pipelineFormat || m_sun->raysOn() != m_pipelineRays)
     {
         if (m_pipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();

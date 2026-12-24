@@ -10,8 +10,8 @@
                   The presets only change how finely the world is drawn,
                   never what is in it: the sea, the rain and the scenery
                   are World's (SceneSettings), the time of day too. The
-                  headlight, the special materials and the Render Scale
-                  are kept as they are by every preset, as a block game's
+                  headlight, the special materials, the Render Scale and
+                  the ray tracing (RT) are kept as they are by every preset, as a block game's
                   Bells & Whistles.
 
                   No OpenGL or Vulkan here: both renderers read the same
@@ -116,6 +116,10 @@ struct GraphicsSettings
     // Not set by the presets.
     bool headlight = true; // the spotlight on the train's nose (Classic's too, phase 3e)
     bool materials = true; // the special materials (Materials.h): each lit its own way
+    // ADR 0037: RT Shadows, the sun's shadows from rays instead of the maps.
+    // Vulkan only, and only on a graphics card that traces rays; elsewhere
+    // the picture is as without it, and the choice kept
+    bool rayShadows = false;
     // Render Scale: the shader path's 3D picture drawn at this share of the
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);
     // kRenderScales lists the steps the menu cycles
@@ -180,7 +184,7 @@ struct GraphicsSettings
     // F3's line: "Graphics: High (shader, high shadows, bloom, god rays,
     // high SSAO, screen reflections, high water reflections)", what the
     // details are after the preset's name (fewer particles, plainer or no
-    // clouds and a Render Scale below 100% when they are).
+    // clouds, RT shadows and a Render Scale below 100% when they are).
     std::string summary() const;
 
     bool operator==(const GraphicsSettings &other) const;

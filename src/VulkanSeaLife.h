@@ -166,6 +166,7 @@ class VulkanSeaLife : public VulkanSea::Drawer
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE; // into the sea's HDR pictures
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
+    bool m_pipelineRays = false; // of which light shader (VulkanSun::raysOn)
     FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     InstanceBuffer m_instances[VulkanRenderer::kMaxFramesInFlight];
 

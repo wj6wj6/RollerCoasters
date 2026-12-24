@@ -352,14 +352,63 @@ bool VulkanRenderer::makeDevice(std::string &error)
     queue.queueCount = 1;
     queue.pQueuePriorities = &priority;
 
-    const char *const extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    std::vector<const char *> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    // Ray tracing (ADR 0037), where the card has all of it: structures to
+    // trace through, rays from any shader, and buffers read by address
+    // (what a build reads, and what a ray hit).
+    VkPhysicalDeviceVulkan12Features features12{};
+    features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR structures{};
+    structures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    VkPhysicalDeviceRayQueryFeaturesKHR rays{};
+    rays.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    m_rayTracing = false;
+    if (m_allowRays && hasExtension(m_gpu, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+        hasExtension(m_gpu, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+        hasExtension(m_gpu, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME))
+    {
+        VkPhysicalDeviceFeatures2 offered{};
+        offered.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        offered.pNext = &features12;
+        features12.pNext = &structures;
+        structures.pNext = &rays;
+        vkGetPhysicalDeviceFeatures2(m_gpu, &offered);
+        m_rayTracing =
+            features12.bufferDeviceAddress && structures.accelerationStructure && rays.rayQuery;
+    }
+    if (m_rayTracing)
+    {
+        // (only what is used: the structures asked with had every feature on)
+        features12 = {};
+        features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        features12.bufferDeviceAddress = VK_TRUE;
+        structures = {};
+        structures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+        structures.accelerationStructure = VK_TRUE;
+        rays.rayQuery = VK_TRUE;
+        rays.pNext = nullptr;
+        structures.pNext = &rays;
+        features12.pNext = &structures;
+        features13.pNext = &features12;
+        for (const char *name :
+             {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
+              VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME})
+            extensions.push_back(name);
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR limits{};
+        limits.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+        VkPhysicalDeviceProperties2 card{};
+        card.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        card.pNext = &limits;
+        vkGetPhysicalDeviceProperties2(m_gpu, &card);
+        m_scratchAlignment = (std::max)(limits.minAccelerationStructureScratchOffsetAlignment, 1u);
+    }
     VkDeviceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     info.pNext = &features;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queue;
-    info.enabledExtensionCount = 1;
-    info.ppEnabledExtensionNames = extensions;
+    info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+    info.ppEnabledExtensionNames = extensions.data();
     VkResult result = vkCreateDevice(m_gpu, &info, nullptr, &m_device);
     if (result != VK_SUCCESS)
     {
@@ -1240,6 +1289,12 @@ bool VulkanRenderer::makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
     allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocate.allocationSize = needs.size;
     allocate.memoryTypeIndex = memoryType(needs.memoryTypeBits, properties);
+    // (memory whose address a shader or a build is given says so: ADR 0037)
+    VkMemoryAllocateFlagsInfo flags{};
+    flags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+    flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)
+        allocate.pNext = &flags;
     if (allocate.memoryTypeIndex == UINT32_MAX)
         result = VK_ERROR_FEATURE_NOT_PRESENT;
     else

@@ -1,0 +1,524 @@
+// Ray-traced shadows in Vulkan (ADR 0037: VulkanRays, sun.frag's SUN_RAYS builds), on a card that
+// can trace rays (lavapipe, Mesa's Vulkan in software, can) and as on one that cannot:
+//   1. a little world of three pieces, a stone floor, a stone slab above it and a sheet of oak
+//      leaves, seen from above: every point of the floor that should lie in the slab's shadow, worked
+//      out here from the sun's direction, is dark, every other one lit; and under the leaves each
+//      texel of the picture by itself, its holes lit (VulkanRays::holes, rayTracing.glsl's rayHole)
+//   2. the flat island with a ride: the shadows from rays lie where the shadow maps' do, and the
+//      train's go along with it
+//   3. switched off, or on a card without ray tracing (VulkanRenderer::allowRayTracing), the picture
+//      is the maps' own to the pixel
+// The validation layer finds nothing wrong in any of it. Before all that, without a card, the table
+// of the textures' holes.
+//
+// Skipped without a Vulkan card or a screen unless --require; --require-validation also fails it
+// without the validation layer. --save <prefix> writes the pictures as <prefix>-<name>.ppm.
+#include "BlockMesh.h"
+#include "LandTextures.h"
+#include "LandWorld.h"
+#include "Materials.h"
+#include "MatrixMath.h"
+#include "PixelArt.h"
+#include "SunLight.h"
+#include "Track.H"
+#include "TrackRenderer.H"
+#include "TrainModel.h"
+#include "VulkanProbe.h"
+#include "VulkanRays.h"
+#include "VulkanRenderer.h"
+#include "VulkanRide.h"
+#include "VulkanSun.h"
+#include "VulkanTerrain.h"
+
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+const int kWidth = 640, kHeight = 480;
+const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
+const float kHour = 8.0f; // a low sun: the shadows lie well beside what casts them
+int failures = 0;
+
+using Picture = std::vector<unsigned char>;
+
+void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    if (!ok)
+        ++failures;
+}
+
+//************************************************************************
+//
+// * The table of holes, without a card
+//========================================================================
+void checkHoles()
+{
+    // 8 x 8, solid but for two texels; then one of 2 x 2, all holes
+    std::vector<unsigned char> a(8 * 8 * 4, 255), b(2 * 2 * 4, 0);
+    const auto pierce = [&](int x, int y, unsigned char alpha) {
+        a[static_cast<size_t>((y * 8 + x) * 4 + 3)] = alpha;
+    };
+    pierce(3, 0, 127); // just a hole
+    pierce(4, 0, 128); // just not
+    pierce(1, 5, 0);
+    const std::vector<uint32_t> words = VulkanRays::holes({{&a, true}, {&b, false}});
+    const auto solid = [&](size_t picture, uint32_t x, uint32_t y) {
+        const uint32_t start = words[picture * 2];
+        const uint32_t side = words[picture * 2 + 1] & ~VulkanRays::kWraps;
+        const uint32_t i = y * side + x;
+        return (words[start + i / 32] >> (i % 32) & 1u) != 0;
+    };
+    bool ok = words.size() == 4 + 2 + 1 && words[1] == (8u | VulkanRays::kWraps) && words[3] == 2u;
+    for (uint32_t y = 0; y < 8 && ok; ++y)
+        for (uint32_t x = 0; x < 8 && ok; ++x)
+            ok = solid(0, x, y) != ((x == 3 && y == 0) || (x == 1 && y == 5));
+    for (uint32_t i = 0; i < 4 && ok; ++i)
+        ok = !solid(1, i % 2, i / 2);
+    expect(ok, "the textures' holes as bits: alpha under 128, each picture's own size");
+}
+
+//************************************************************************
+//
+// * The little world
+//========================================================================
+// Level sheets, all facing up: the floor at y 0, the slab and the leaves.
+struct Sheet
+{
+    float x0, z0, x1, z1, y;
+};
+const Sheet kFloor = {-40.0f, -40.0f, 40.0f, 40.0f, 0.0f};
+const Sheet kSlab = {-22.0f, -8.0f, -10.0f, 8.0f, 6.0f};
+const float kLeafSize = 16.0f; // one picture across all of it
+const Sheet kLeaf = {4.0f, -8.0f, 4.0f + kLeafSize, -8.0f + kLeafSize, 2.0f};
+
+void addSheet(const Sheet &s, float repeat, std::vector<BlockMesh::Vertex> &out)
+{
+    // counted round as the world's tops are: (0,0) (0,1) (1,1) (1,0)
+    const float corners[4][2] = {{0.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}};
+    for (const float *c : corners)
+    {
+        BlockMesh::Vertex v;
+        v.pos[0] = s.x0 + (s.x1 - s.x0) * c[0];
+        v.pos[1] = s.y;
+        v.pos[2] = s.z0 + (s.z1 - s.z0) * c[1];
+        for (int k = 0; k < 3; ++k)
+        {
+            v.normal[k] = k == 1 ? 1.0f : 0.0f;
+            v.color[k] = 1.0f;
+        }
+        v.uv[0] = c[0] * repeat;
+        v.uv[1] = c[1] * repeat;
+        v.extra[0] = v.extra[1] = v.extra[2] = 0.0f;
+        v.extra[3] = 1.0f;
+        out.push_back(v);
+    }
+}
+
+std::vector<BlockMesh::PackedChunk> littleWorld()
+{
+    BlockMesh::Batches solid(LandTextures::TEXTURE_COUNT);
+    addSheet(kFloor, 32.0f, solid[LandTextures::STONE]);
+    addSheet(kSlab, 4.0f, solid[LandTextures::STONE]);
+    addSheet(kLeaf, 1.0f, solid[LandTextures::LEAVES_OAK]);
+    std::vector<unsigned int> numbers;
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers.push_back(static_cast<unsigned int>(t));
+    std::vector<BlockMesh::PackedChunk> chunks(1);
+    chunks[0].solid = BlockMesh::pack(solid, numbers);
+    const float lo[3] = {-40.0f, 0.0f, -40.0f}, hi[3] = {40.0f, 6.0f, 40.0f};
+    for (int k = 0; k < 3; ++k)
+    {
+        chunks[0].lo[k] = lo[k];
+        chunks[0].hi[k] = hi[k];
+    }
+    return chunks;
+}
+
+struct Camera
+{
+    float eye[3];
+    float viewProjection[16];
+};
+
+Camera camera(const float eye[3], const float at[3])
+{
+    Camera c;
+    float projection[16], view[16];
+    const float up[3] = {0.0f, 0.0f, -1.0f}, upright[3] = {0.0f, 1.0f, 0.0f};
+    const bool down = eye[0] == at[0] && eye[2] == at[2];
+    for (int k = 0; k < 3; ++k)
+        c.eye[k] = eye[k];
+    perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, projection);
+    lookAt(eye, at, down ? up : upright, view);
+    multiply(projection, view, c.viewProjection);
+    return c;
+}
+
+// The picture's brightness where a point of the world is; -1 outside it.
+int brightness(const Picture &picture, const Camera &cam, float x, float y, float z)
+{
+    const float *m = cam.viewProjection;
+    float clip[4];
+    for (int r = 0; r < 4; ++r)
+        clip[r] = m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r];
+    const int px = static_cast<int>((clip[0] / clip[3] * 0.5f + 0.5f) * kWidth);
+    const int py = static_cast<int>((0.5f - clip[1] / clip[3] * 0.5f) * kHeight);
+    if (clip[3] <= 0.0f || px < 0 || py < 0 || px >= kWidth || py >= kHeight)
+        return -1;
+    const unsigned char *p = &picture[static_cast<size_t>(py * kWidth + px) * 4];
+    return p[0] + p[1] + p[2];
+}
+
+// How far inside the sheet (x, z) is; negative outside.
+float inside(const Sheet &s, float x, float z)
+{
+    return (std::min)((std::min)(x - s.x0, s.x1 - x), (std::min)(z - s.z0, s.z1 - z));
+}
+
+LightingFrame sunFrame(const Camera &cam, const float at[3], float hour, bool shadows)
+{
+    LightingFrame frame;
+    frame.timeOfDay = hour;
+    frame.shadows = shadows;
+    frame.time = 3.0f;
+    LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
+    frame.staticSceneKey = 7;
+    frame.hasFocus = true;
+    (void)cam;
+    for (int k = 0; k < 3; ++k)
+        frame.focus[k] = at[k];
+    return frame;
+}
+
+// Each point of the floor on a grid, dark or lit as it should be: `rays`
+// against `unlit`, the same picture without shadows. Seen from above past
+// the slab and the leaves, and not nearer the edge of a shadow than the
+// sun's softness there.
+void checkLittleWorld(const Picture &rays, const Picture &unlit, const Camera &cam, float hour)
+{
+    FarShadowState farState;
+    SunLight::Plan plan;
+    const float at[3] = {0.0f, 0.0f, 0.0f};
+    SunLight::plan(sunFrame(cam, at, hour, true), 2048, 4096, farState, plan);
+    const float *l = plan.sky.lightDir;
+    const PixelArt::Image leaves = LandTextures::make(LandTextures::LEAVES_OAK);
+    const int side = PixelArt::sizeOf(leaves);
+    const float texel = kLeafSize / static_cast<float>(side);
+    int slab[2] = {}, open[2] = {}, leaf[2] = {}, hole[2] = {}; // right, wrong
+    for (float z = -20.0f; z <= 20.0f; z += 0.13f)
+        for (float x = -30.0f; x <= 30.0f; x += 0.13f)
+        {
+            // not where something stands before the floor for the camera
+            bool hidden = false;
+            for (const Sheet *s : {&kSlab, &kLeaf})
+            {
+                const float t = s->y / cam.eye[1];
+                hidden = hidden ||
+                         inside(*s, x + (cam.eye[0] - x) * t, z + (cam.eye[2] - z) * t) > -0.4f;
+            }
+            if (hidden)
+                continue;
+            const int lit = brightness(unlit, cam, x, 0.0f, z);
+            const int now = brightness(rays, cam, x, 0.0f, z);
+            if (lit < 0)
+                continue;
+            const bool dark = now<lit * 0.75f, bright = now> lit * 0.97f;
+            const float slabIn =
+                inside(kSlab, x + l[0] / l[1] * kSlab.y, z + l[2] / l[1] * kSlab.y);
+            const float u = x + l[0] / l[1] * kLeaf.y, v = z + l[2] / l[1] * kLeaf.y;
+            const float leafIn = inside(kLeaf, u, v);
+            if (slabIn > 0.4f)
+                ++slab[dark ? 0 : 1];
+            else if (slabIn < -0.4f && leafIn < -0.3f)
+                ++open[bright ? 0 : 1];
+            else if (slabIn < -0.4f && leafIn > 0.0f)
+            {
+                const float tx = (u - kLeaf.x0) / texel, tz = (v - kLeaf.z0) / texel;
+                const float fx = tx - std::floor(tx), fz = tz - std::floor(tz);
+                if ((std::min)((std::min)(fx, 1.0f - fx), (std::min)(fz, 1.0f - fz)) < 0.35f)
+                    continue; // (its middle only)
+                const size_t i =
+                    static_cast<size_t>(static_cast<int>(tz) * side + static_cast<int>(tx));
+                if (leaves[i * 4 + 3] >= 128)
+                    ++leaf[dark ? 0 : 1];
+                else
+                    ++hole[bright ? 0 : 1];
+            }
+        }
+    std::printf("the floor: %d points in the slab's shadow (%d wrong), %d in the open (%d wrong), "
+                "%d behind a leaf's texel (%d wrong), %d behind a hole in it (%d wrong)\n",
+                slab[0] + slab[1], slab[1], open[0] + open[1], open[1], leaf[0] + leaf[1], leaf[1],
+                hole[0] + hole[1], hole[1]);
+    expect(slab[0] > 1000 && slab[1] == 0 && open[0] > 5000 && open[1] == 0,
+           "the slab's shadow lies where the sun's direction says, and nowhere else");
+    // (a pixel in a hundred: the pixel's centre is not quite the point)
+    expect(leaf[0] > 200 && leaf[1] * 100 <= leaf[0] && hole[0] > 50 && hole[1] * 100 <= hole[0],
+           "light falls through the leaves' holes, texel by texel");
+}
+
+//************************************************************************
+//
+// * Drawing
+//========================================================================
+bool capture(VulkanRenderer &renderer, const std::vector<VulkanRenderer::Overlay *> &overlays,
+             Picture &rgba, std::string &error)
+{
+    float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    SunLight::skyColor(kHour, sky);
+    if (!renderer.captureNext())
+    {
+        error = "the swapchain's pictures cannot be copied from";
+        return false;
+    }
+    uint32_t width = 0, height = 0;
+    for (int i = 0; i < 5; ++i)
+    {
+        if (!renderer.drawFrame(sky, error, VulkanRenderer::Workload(), overlays))
+            return false;
+        if (renderer.captured(rgba, width, height))
+        {
+            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
+                return true;
+            error = "the picture is " + std::to_string(width) + "x" + std::to_string(height);
+            return false;
+        }
+    }
+    error = "no frame was read back";
+    return false;
+}
+
+// Pixels whose brightness differs by more than `tolerance` (of 765).
+int differing(const Picture &a, const Picture &b, int tolerance)
+{
+    int count = 0;
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
+        count += std::abs(a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]) > tolerance;
+    return count;
+}
+
+CTrack loopTrack()
+{
+    CTrack track;
+    track.points.clear();
+    for (int i = 0; i < 8; ++i)
+    {
+        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
+        track.points.push_back(ControlPoint(Pnt3f(
+            30.0f * std::cos(a), 8.0f + 3.0f * std::sin(3.0f * a), -10.0f + 30.0f * std::sin(a))));
+    }
+    track.trainU = 1.3f;
+    return track;
+}
+
+struct Run
+{
+    VulkanRenderer::Info info;
+    bool can = false;      // the card traces rays (and was let)
+    bool on[3] = {};       // rays used: the little world, the island, switched off
+    int instances[2] = {}; // what stood in the rays' scene
+    std::string rayError;
+    Picture littleUnlit, littleRays;
+    Picture unlit, maps, rays, off, movedMaps, movedRays;
+};
+
+bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack track, Run &run,
+          std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    GLFWwindow *window = glfwCreateWindow(kWidth, kHeight, "RayShadowCheck", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no Vulkan window";
+        return false;
+    }
+    bool ok = false;
+    {
+        VulkanRenderer renderer;
+        renderer.allowRayTracing(allow);
+        VulkanSun sun;
+        VulkanTerrain terrain;
+        terrain.setCullSolidBacks(true);
+        VulkanRide ride;
+        TrackMesh mesh;
+        mesh.update(track, kSpline);
+        ok = renderer.start(window, error) && sun.start(renderer, error) &&
+             terrain.start(renderer, error, &sun) && ride.start(renderer, error, &sun) &&
+             terrain.upload(littleWorld(), error) && ride.setTrack(mesh, error);
+        run.can = ok && sun.canTrace();
+        // One picture: as VulkanScene::frame() goes about it.
+        const auto shoot = [&](const Camera &cam, const float at[3], bool shadows, bool rays,
+                               bool withRide, Picture &into) {
+            terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+            ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+            sun.set(sunFrame(cam, at, kHour, shadows), cam.eye);
+            sun.setCasters({&terrain, withRide ? &ride : nullptr});
+            sun.setRayShadows(rays);
+            sun.readyRays();
+            return withRide ? capture(renderer, {&sun, &terrain, &ride}, into, error)
+                            : capture(renderer, {&sun, &terrain}, into, error);
+        };
+        if (ok)
+        {
+            const float eye[3] = {0.0f, 40.0f, 0.0f}, at[3] = {0.0f, 0.0f, 0.0f};
+            const Camera above = camera(eye, at);
+            ok = shoot(above, at, false, false, false, run.littleUnlit) &&
+                 shoot(above, at, true, true, false, run.littleRays);
+            run.on[0] = sun.raysOn();
+            run.instances[0] = sun.rays().instances();
+            if (ok && run.can)
+                checkLittleWorld(run.littleRays, run.littleUnlit, above, kHour);
+        }
+        // the island in the same pieces: their shapes made again
+        ok = ok && terrain.upload(island, error);
+        if (ok)
+        {
+            const float eye[3] = {46.0f, 34.0f, 40.0f}, at[3] = {8.0f, 2.0f, -8.0f};
+            const Camera cam = camera(eye, at);
+            std::vector<TrainModel::Part> parts;
+            TrainModel::parts(track, kSpline, 3.0f, parts);
+            ride.setTrain(parts);
+            ok = shoot(cam, at, false, false, true, run.unlit) &&
+                 shoot(cam, at, true, false, true, run.maps) &&
+                 shoot(cam, at, true, true, true, run.rays);
+            run.on[1] = sun.raysOn();
+            run.instances[1] = sun.rays().instances();
+            ok = ok && shoot(cam, at, true, false, true, run.off);
+            run.on[2] = sun.raysOn();
+            track.trainU += 0.4f;
+            TrainModel::parts(track, kSpline, 3.0f, parts);
+            ride.setTrain(parts);
+            ok = ok && shoot(cam, at, true, false, true, run.movedMaps) &&
+                 shoot(cam, at, true, true, true, run.movedRays);
+        }
+        run.rayError = sun.rayError();
+        ride.stop();
+        terrain.stop();
+        sun.stop();
+        renderer.stop();
+        run.info = renderer.info();
+    }
+    glfwDestroyWindow(window);
+    return ok;
+}
+
+void save(const std::string &path, const Picture &rgba)
+{
+    std::ofstream file(path, std::ios::binary);
+    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    bool require = false, requireValidation = false;
+    std::string prefix;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--require") == 0)
+            require = true;
+        else if (std::strcmp(argv[i], "--require-validation") == 0)
+            requireValidation = true;
+        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            prefix = argv[++i];
+    }
+    const auto skip = [&](const std::string &why) {
+        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
+        return require || failures > 0 ? 1 : 0;
+    };
+    checkHoles();
+
+    if (volkInitialize() != VK_SUCCESS)
+        return skip("no Vulkan loader");
+    const VulkanProbe::Report probe = VulkanProbe::probe();
+    if (probe.chosen < 0)
+        return skip(probe.error);
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+    if (!glfwInit())
+        return skip("no window system (GLFW)");
+    std::vector<BlockMesh::PackedChunk> island;
+    {
+        LandWorld world;
+        while (!world.takePacked(true, 1.0f, island))
+        {
+        }
+    }
+    const CTrack track = loopTrack();
+    std::string error;
+    Run with, without;
+    const bool drew = draw(true, island, track, with, error);
+    if (!drew)
+        std::printf("Vulkan: %s\n", error.c_str());
+    error.clear();
+    const bool drewWithout = draw(false, island, track, without, error);
+    if (!drewWithout)
+        std::printf("Vulkan without ray tracing: %s\n", error.c_str());
+    glfwTerminate();
+    expect(drew && drewWithout, "Vulkan drew both worlds");
+    std::printf("Vulkan on %s, validation %s; ray tracing: %s\n", with.info.gpu.c_str(),
+                with.info.validation ? "on" : "not installed", with.can ? "yes" : "no");
+    if (requireValidation)
+        expect(with.info.validation, "the validation layer was on");
+    if (with.info.validation)
+        expect(with.info.validationErrors + without.info.validationErrors == 0,
+               "the validation layer found no errors");
+    if (!drew || !drewWithout)
+        return 1;
+    if (!prefix.empty())
+    {
+        save(prefix + "-little.ppm", with.littleRays);
+        save(prefix + "-maps.ppm", with.maps);
+        save(prefix + "-rays.ppm", with.rays);
+        save(prefix + "-moved.ppm", with.movedRays);
+    }
+
+    // As on a card that cannot: asked for, and drawn with the maps.
+    expect(!without.can && !without.on[0] && !without.on[1] && without.rays == without.maps &&
+               without.rayError.empty(),
+           "without ray tracing the switch changes nothing: the shadow maps' picture");
+    if (!with.can)
+    {
+        // (the drawing is checked where a card can: lavapipe, in CI)
+        std::printf("this card has no ray tracing: %s\n", with.rayError.c_str());
+        expect(!require || with.info.gpu.find("llvmpipe") == std::string::npos,
+               "lavapipe traces rays");
+        return failures > 0 ? 1 : 0;
+    }
+    if (!with.rayError.empty())
+        std::printf("rays: %s\n", with.rayError.c_str());
+    expect(with.on[0] && with.on[1] && !with.on[2] && with.rayError.empty(),
+           "the rays are used when switched on, and only then");
+    std::printf("in the rays' scene: %d in the little world, %d on the island with the ride\n",
+                with.instances[0], with.instances[1]);
+    expect(with.instances[0] == 1 && with.instances[1] > 10,
+           "the island, its plants, the track and each part of the train stand in the scene");
+    expect(with.off == with.maps && with.maps == without.maps,
+           "switched off again: the shadow maps' picture, as on a card without ray tracing");
+
+    // The island: the same shadows (their edges softer or sharper).
+    const int total = kWidth * kHeight;
+    const int shaded = differing(with.maps, with.unlit, 45);
+    const int apart = differing(with.rays, with.maps, 45);
+    const int movedBy = differing(with.movedRays, with.rays, 45);
+    const int movedApart = differing(with.movedRays, with.movedMaps, 45);
+    std::printf("the island: the maps' shadows change %d of %d pixels; the rays' picture differs "
+                "from the maps' in %d, after the train moved (%d pixels changed) in %d\n",
+                shaded, total, apart, movedBy, movedApart);
+    expect(shaded > total / 50 && apart * 4 < shaded, "the rays' shadows lie where the maps' do");
+    expect(movedBy > 1000 && movedApart * 4 < shaded, "... the moving train's too");
+    return failures > 0 ? 1 : 0;
+}
