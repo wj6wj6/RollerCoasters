@@ -127,8 +127,12 @@ struct Options
     Switch headlight = Switch::Keep; // Video Settings > Headlight (phase 3e: Classic's too)
     Switch adaptive = Switch::Keep;  // Track > Adaptive
     Switch samples = Switch::Keep;   // Track > Samples
-    Menu menu = Menu::None;          // --menu: a game menu screen left open
-    int waves = -1;                  // --waves: World > Waves (WaveModel), negative keeps it
+    // --smooth-train: Ride > Smooth Train, 0 off, else on and so many
+    // subdivisions (Ride > Level); negative keeps it
+    int smoothTrain = -1;
+    Switch cage = Switch::Keep; // Ride > Cage
+    Menu menu = Menu::None;     // --menu: a game menu screen left open
+    int waves = -1;             // --waves: World > Waves (WaveModel), negative keeps it
     // --materials: the special materials off, or their reflections from the
     // sky only or traced on screen (Materials::Reflections); negative keeps it
     int materials = -1;

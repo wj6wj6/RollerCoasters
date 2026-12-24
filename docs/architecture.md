@@ -99,6 +99,7 @@ flowchart LR
     Sampling --> Track
     View --> Train[TrainModel / 熔爐礦車與礦車、會依軌道反應的玩家乘客]
     Train --> Track
+    Train --> Subdivision[SubdivisionSurface / Catmull-Clark 細分曲面：圓滑的列車]
     View --> Gizmo[TransformGizmo / 控制點移動把手]
     View --> Points[ControlPointShape / 控制點的形狀資料、沿視線點選]
     View --> Classic[ClassicFrame / Lighting 關的地平線、平面陰影與平面海：數字與規則]
@@ -278,6 +279,8 @@ flowchart LR
 | `src/TrackRenderer.H/.cpp` | 鐵軌與枕木繪製、累積弧長表、`makeTrackFrame()`。`TrackMesh` 把枕木、鐵墊板與道釘、鐵軌（軌頭、軌腰、軌底的斷面沿曲線掃出）算成世界座標的頂點，只在控制點位置或樣條改變時重算；`TrackRenderer` 放進一個 vertex buffer，每個 pass（shadow map、倒影、主場景）都畫同一份。見 [ADR 0016](adr/0016-track-vertex-buffer.md)。鐵軌的取樣點來自 `TrackSampling`，開關改變時也重算；`drawSamples()` 畫出取樣點（`Track` > `Samples`）。`TrackMesh::triangles()` 把同一份頂點的 quads 與 quad strips 變成三角形 index（木頭在前），`trackWoodPixels()`／`trackIronPixels()` 是內建貼圖，兩者不需要 OpenGL，給 `VulkanRide`。`trackPictures()`：優先由 `Pack::railPictures()` 將直軌貼圖拆成枕木與鋼軌，失敗時依序用木板與鐵塊、內建貼圖，OpenGL 與 Vulkan 共用。 |
 | `src/TrackSampling.h/.cpp` | 鐵軌取樣點（純計算）：固定每段等分，或自適應細分（段內離弦超過 0.02 單位或轉角超過 2 度就對半切，控制點必為取樣點、Linear 轉角兩側補點）；由 `TrackSubdivisionCheck` 測試。`pathEveryUnit()` 是整條軌道每隔約一單位的點，木棧橋沿它規劃。見 [ADR 0020](adr/0020-adaptive-track-subdivision.md)。 |
 | `src/TrainModel.h/.cpp` | 列車模型：車體與乘客各部位靜態幾何放進單一 vertex buffer，各節車廂位置與曲率以 `PlacementCache` 跨 pass 快取（只在 `trainU`、樣條或控制點改變時重算，`vehiclePositions()` 也讀它，見 [ADR 0023](adr/0023-render-caches-across-passes.md)）；另提供 `Chase` 相機用的列車長度、乘客高度與沿軌道往回取點，以及頭燈用的列車位置、前進方向與上方（`pose()`，不需 OpenGL）。`parts()` 把一列車算成部件清單（頂點範圍、貼圖、顏色、外層鏤空、發光、每節車上燈籠般的微弱暖光（只在暗處看得到）、自己的 model 矩陣，用 `MatrixMath` 算，不用 GL 矩陣堆疊），`draw()` 逐筆 `glMultMatrixf` 畫出，`VulkanRide` 用同一份清單（Vulkan 搬遷步驟 6）。各節車廂看得到多少天空由 `TrainView::updateTrainSky()` 每幀以五條往上與斜上的射線（`chaseBlocked()`）估計並平滑，經 `setSkyLight()` 寫進該節的天光（光照 shader 的 `vExtra.w`），隧道裡的礦車不再映出整片天空；礦車與連結桿標成 `Materials::Iron`。 |
+| `src/TrainModel.*` 的圓滑列車 | `vertices()` 除了方塊外形，還有 `SubdivisionSurface` 細分 1–3 次的圓滑外形，`setSubdivision()` 只改 `parts()` 指到哪一級；`paintCage()` 畫控制網格與細分後的網格線（`Ride` > `Smooth Train`、`Level`、`Cage`，見 [ADR 0036](adr/0036-catmull-clark-smooth-train.md)）。 |
+| `src/SubdivisionSurface.h/.cpp` | Catmull-Clark 細分曲面（純計算）：四邊形控制網格的 `subdivide()`（含有銳利度的摺痕與開放邊界、逐面的貼圖座標）、平滑法線、`fit()` 拉回原本的盒子、`cellCage()` 由格子產生控制網格；由 `SubdivisionSurfaceCheck` 測試。見 [ADR 0036](adr/0036-catmull-clark-smooth-train.md)。 |
 | `src/ChaseRig.h/.cpp` | `Chase` 相機的取景數學（純計算）：依列車長度、乘客高度與視野算出在車後多遠、多高，空間不夠時降低並拉近（`fit()`），以及拖曳時繞列車中段轉動（`orbit()`）。`Follower` 負責每幀跟隨：看相機接下來要經過的軌道（到車頭前方至少 30 單位，車越快看得越遠：`aheadFor()`）每一點上方的空間，越遠的低頂影響越小，所以提早慢慢降低，抵達時已經在頂下；車越快，每單位距離允許的降低越少，不論車速，下降都不超過每秒 6 單位（`kDescentRate`），高速時也不會到隧道口才被壓下；以臨界阻尼彈簧移動，速度不會突變；最近只到乘客身高 1.5 倍。由 `ChaseRigCheck` 測試（含模擬穿過隧道與低懸崖）。`TrainView` 量列車速度（車頭每秒移動距離，平滑約 0.25 秒），每幀沿軌道每 0.25 單位（高速時較疏：`spacingFor()`）取樣（`sampleTrack()`）、以 `LandWorld::solidAt()`／`OceanWorld::solidAt()` 回答哪裡有方塊；`TrainView` 用另一個 `HeadLook`（`chaseLook`）記錄轉動角度，轉到方塊後時把鏡頭拉近到方塊前。 |
 | `src/TransformGizmo.h/.cpp` | 控制點移動把手的挑選、拖曳換算與繪製（都是純數學：`draw()` 交給 `EditOverlay::Painter`）。 |
 | `src/TrackInsert.h/.cpp` | 找出點擊處的軌道參數，在該處插入控制點（軌道仍經過點擊處）、刪除控制點並重新對應 `trainU`；純數學，由 `TrackInsertCheck` 測試。 |

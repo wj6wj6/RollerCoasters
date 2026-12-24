@@ -28,6 +28,7 @@
 #include "Utilities/Platform.H"
 #include "WaterWaves.h"
 #include "WorldSave.h"
+#include "TrainModel.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
 
@@ -110,6 +111,17 @@ std::string fit(const std::string &text, int width)
 std::string trackSamplesText(const TrainWindow &tw)
 {
     return tw.trainView->trackSamplesLine();
+}
+
+// "Train: 12345 triangles, subdivided 2 times" under Ride > Smooth Train.
+std::string trainText(const SceneSettings &s)
+{
+    const int triangles = TrainModel::triangles(s.smoothTrain ? s.smoothLevel : 0);
+    std::string text = "Train: " + std::to_string(triangles) + " triangles";
+    if (s.smoothTrain)
+        text += ", Catmull-Clark subdivided " + std::to_string(s.smoothLevel) +
+                (s.smoothLevel == 1 ? " time" : " times");
+    return text;
 }
 
 std::string hoursText(float hours)
@@ -918,13 +930,37 @@ void GameMenu::drawRide(TrainWindow &tw, ui::Gui &gui)
         backCB(&tw);
     if (gui.button(right(gui, 2), "Step Forward >>"))
         forwCB(&tw);
+    // the train's boxes made round (Catmull-Clark subdivision), how many
+    // times, and what they are made from drawn over the scene
+    if (gui.toggle(left(gui, 3), "Smooth Train", s.smoothTrain))
+        tw.damageMe();
+    const Rect subdivision = right(gui, 3);
+    const Rect level = {subdivision.x, subdivision.y, subdivision.w / 2 - 1, subdivision.h};
+    const Rect cage = {level.x + level.w + 2, subdivision.y, subdivision.w - level.w - 2,
+                       subdivision.h};
+    static const std::vector<std::string> levels = {"1", "2", "3"};
+    static_assert(TrainModel::kMaxSubdivision == 3, "a name for each level");
+    int step = s.smoothLevel - 1;
+    if (gui.cycle(level, "Level", levels, step))
+    {
+        s.smoothLevel = step + 1;
+        s.smoothTrain = true; // (choosing a level, or its cage, is asking to see it)
+        tw.damageMe();
+    }
+    if (gui.toggle(cage, "Cage", s.showCage))
+    {
+        s.smoothTrain = s.smoothTrain || s.showCage;
+        tw.damageMe();
+    }
+    gui.text(gui.width() / 2, top(gui) + 4 * kRowStep - 2, trainText(s), ui::kGrey,
+             ui::Align::Center);
     const KeyBinds &keys = tw.keys;
-    gui.text(gui.width() / 2, top(gui) + 3 * kRowStep + 6,
+    gui.text(gui.width() / 2, top(gui) + 4 * kRowStep + 10,
              "While riding: " + keys.keyText(KeyBinds::Action::Run) + " runs and stops, " +
                  keys.keyText(KeyBinds::Action::Slower) + " and " +
                  keys.keyText(KeyBinds::Action::Faster) + " change the speed",
              ui::kGrey, ui::Align::Center);
-    done(tw, gui, 4);
+    done(tw, gui, 5);
 }
 
 void GameMenu::drawCamera(TrainWindow &tw, ui::Gui &gui)

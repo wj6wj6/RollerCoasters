@@ -1022,6 +1022,13 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     set(settings.graphics.headlight, options.headlight);
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
+    if (options.smoothTrain >= 0)
+    {
+        settings.smoothTrain = options.smoothTrain > 0;
+        if (settings.smoothTrain)
+            settings.smoothLevel = options.smoothTrain;
+    }
+    set(settings.showCage, options.cage);
     if (options.waves >= 0)
         settings.waves = options.waves;
     if (options.style >= 0)

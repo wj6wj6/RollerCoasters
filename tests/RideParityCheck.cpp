@@ -9,7 +9,8 @@
 // the sleepers, plates and rail strips, the wood first) and the train's parts (whole quads,
 // pictures that exist, as many as draw() draws), and replacing the track on the card. Step 10g:
 // a third shot with the control points (ControlPoint::draw against VulkanRide::setPoints). Step
-// 10h: each part carries its car's sky light (TrainModel::setSkyLight).
+// 10h: each part carries its car's sky light (TrainModel::setSkyLight). A fourth shot draws the
+// smooth train (TrainModel::setSubdivision, docs/adr/0036).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -48,10 +49,12 @@ const float kSky[4] = {0.0f, 0.0f, 0.3f, 0.0f}; // TrainView's clear colour, Lig
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 // Two moments of the ride: where the train is and how far the riders' animation is. Step 10g:
 // the second again with the control points shown (Edit on), the third one selected.
-const int kShots = 3;
-const float kTrainU[kShots] = {1.3f, 5.5f, 5.5f};
-const float kTime[kShots] = {2.5f, 9.9f, 9.9f};
+const int kShots = 4;
+const float kTrainU[kShots] = {1.3f, 5.5f, 5.5f, 5.5f};
+const float kTime[kShots] = {2.5f, 9.9f, 9.9f, 9.9f};
 const int kPointsShot = 2, kSelected = 2;
+// ... and with the smooth train (TrainModel::setSubdivision, docs/adr/0036)
+const int kSmoothShot = 3;
 int failures = 0;
 
 void expect(bool ok, const char *what)
@@ -239,6 +242,7 @@ bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float
             glMatrixMode(GL_MODELVIEW);
             glLoadMatrixf(cam.view);
             fixedLights();
+            TrainModel::setSubdivision(shot == kSmoothShot ? 2 : 0);
             glEnable(GL_DEPTH_TEST);
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kTime[shot]);
@@ -253,6 +257,7 @@ bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float
                 }
             shots[shot] = readBack();
         }
+        TrainModel::setSubdivision(0);
         glError = glGetError();
         rails.releaseResources();
     }
@@ -307,6 +312,7 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
                     break;
                 }
                 track.trainU = kTrainU[shot];
+                TrainModel::setSubdivision(shot == kSmoothShot ? 2 : 0);
                 TrainModel::parts(track, kSpline, kTime[shot], parts);
                 ride.setTrain(parts);
                 if (shot == kPointsShot)
@@ -342,6 +348,7 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
                 draws = ride.drawCalls();
             }
         }
+        TrainModel::setSubdivision(0);
         ride.stop();
         renderer.stop();
         info = renderer.info();
@@ -500,6 +507,12 @@ int main(int argc, char **argv)
         std::printf("control points: %d pixels changed in OpenGL, %d in Vulkan\n", glPoints,
                     vkPoints);
         expect(glPoints > 500 && vkPoints > 500, "the control points show, in both");
+        // and the smooth train is another picture than the boxes
+        const int glSmooth = differing(opengl[kPointsShot - 1], opengl[kSmoothShot], 2, most);
+        const int vkSmooth = differing(vk[kPointsShot - 1], vk[kSmoothShot], 2, most);
+        std::printf("smooth train: %d pixels changed in OpenGL, %d in Vulkan\n", glSmooth,
+                    vkSmooth);
+        expect(glSmooth > 500 && vkSmooth > 500, "the smooth train shows, in both");
     }
 
     std::printf("%s\n", failures == 0 ? "RideParityCheck passed" : "RideParityCheck FAILED");
