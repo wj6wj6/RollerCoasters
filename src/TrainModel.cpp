@@ -1456,7 +1456,7 @@ void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, floa
                 continue;
             for (int first = part.first; first < part.first + part.count; first += 4)
             {
-                Corner at[4];
+                Corner at[4] = {};
                 bool seen = true;
                 for (int k = 0; k < 4 && seen; ++k)
                 {
