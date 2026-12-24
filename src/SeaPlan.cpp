@@ -143,7 +143,9 @@ FineSurface fineSurface(float waterLevel)
     surface.rowVertices = 2 * (n + 1);
     surface.quads = kSkirtSides * 2;
     std::vector<float> &v = surface.vertices;
-    v.reserve((static_cast<size_t>(n) * static_cast<size_t>(surface.rowVertices) + 16) * 4);
+    v.reserve((static_cast<size_t>(n) * static_cast<size_t>(surface.rowVertices) +
+               static_cast<size_t>(surface.quads) * 4) *
+              4);
     auto vertex = [&](float x, float z, float s) {
         v.push_back(x);
         v.push_back(y);
