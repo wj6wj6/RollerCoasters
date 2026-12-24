@@ -242,6 +242,8 @@ struct Weather
     float wetness = 0.0f;   // 0 dry ground, 1 soaked: lags behind the rain
     float lastTime = -1.0f; // when it was last advanced (negative: never)
     void advance(bool raining, float time);
+    // ... all the way at once: pouring on soaked ground, or dry
+    void settle(bool raining);
 };
 
 // Towards the sun at an hour of the day (6:00 rising in +x, 18:00 setting in -x).

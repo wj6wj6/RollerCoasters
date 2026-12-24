@@ -66,6 +66,7 @@ int main()
     expect(keys.matches(A::Slower, '[', 0) && keys.matches(A::Faster, ']', 0), "[ ] the speed");
     expect(keys.matches(A::LookAhead, 'r', 0) && keys.matches(A::LookAhead, Key::Home, 0),
            "R and Home look ahead");
+    expect(keys.matches(A::FreezeTime, 't', 0), "T freezes the time");
     expect(keys.matches(A::Undo, 'z', Mod::Ctrl), "Ctrl + Z undoes");
     expect(keys.matches(A::Redo, 'y', Mod::Ctrl) &&
                keys.matches(A::Redo, 'z', Mod::Ctrl | Mod::Shift),

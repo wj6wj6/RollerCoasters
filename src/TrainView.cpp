@@ -1984,7 +1984,8 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                 makeTrackFrame(lastForward, lastSide, lastUp);
                 const Pnt3f lastHead =
                     m_pTrack->evaluatePosition(uLast, splineType) + lastUp * train.riderTop;
-                const float now = animationTime();
+                // (the real time: the camera settles, also with time frozen)
+                const float now = realTime();
                 const float dt = now - m_chaseTime;
                 m_chaseTime = now;
                 // How fast the train goes: the faster, the further ahead the

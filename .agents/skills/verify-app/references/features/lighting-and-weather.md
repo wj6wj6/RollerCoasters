@@ -6,6 +6,7 @@
 - `Water`（海面波浪、反射與折射）在 `World`，不是畫質：Lighting 是 `Classic` 時也有海（海床加一層半透明的平面海，不畫魚）。`Shader` 時不管 Water、Bloom、SSAO 開哪些都有天空與色調映射。
 - Lighting 是 `Classic` 時（固定管線）平坦島上的 `Shadows` 是把軌道與列車壓扁到地面的半透明黑影（平面陰影，Top 與大島不畫）；Fly 相機在島外看得到一片暗綠的地平線。兩者的數字與規則在 `ClassicFrame.h`，OpenGL 與 Vulkan 相同（步驟 10h）。
 - `Time`（`World` 畫面，0–24 時）控制太陽、月亮與天空；光源白天像裝飾，夜晚與暗處才照亮四周。
+- `Freeze Time`（`World` 畫面，或 `T`）：列車、海浪、雲、雨、動物與煙全部定格，相機照常移動；再按一次繼續。
 - `Rain`：天空轉陰、雨絲、水面漣漪，地面逐漸變濕並出現會反光的水窪。
 - `Materials`（`Video Settings` →`Materials...`）：特殊材質各有自己的反光：鋼軌與礦車是金屬、金塊與礦石裡的金點像黃金、水晶與鑽石有閃光與彩色火光、玻璃與冰有 Fresnel 反射（冰上還有一層水膜）、雪會閃爍、海晶石有隨角度變色的薄膜、熔岩的光可調。每種材質的 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 都有滑桿，存在 `data/materials.txt`；`Reflections` 可選 `Off`（只有太陽的高光）、`Sky`（只映天空）、`Screen`（預設，螢幕空間追蹤映出場景）。平坦編輯島北邊有一排展示台（金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿），站在冰地板上。
 - `Style`（`Video Settings` 的 `Renderer` 右邊，不受預設檔影響；`--style natural|toon|sketch|painterly`）：非寫實（NPR）畫風，在後製的最後一步、合成之後畫（只有 OpenGL 且 Lighting 是 `Shader`；以 Vulkan（預設）畫時按鈕變灰、顯示 `Style: OpenGL only`，要先把 `Renderer` 改成 OpenGL 並重開；Lighting 是 `Classic` 時也變灰）。`Toon` 是把光影（不是貼圖）分成柔和邊緣的四階色塊加描邊，夜晚也有分層、描邊較淡，方塊貼圖的細節保留；`Sketch` 是暖色紙上的鉛筆排線（越暗排線層數越多、角度不同）加描邊與淡淡的原色；`Painterly` 是 Kuwahara 濾鏡的油畫筆觸加畫布紋理與柔和輪廓。`Natural`（預設）與原本完全相同。
@@ -63,6 +64,7 @@
 - 非寫實畫風（`Renderer` 選 OpenGL 並重開）：`Video Settings` →`Style` 依序切 `Toon`、`Sketch`、`Painterly` 再回 `Natural`，畫面立即改變、不閃黑。`Toon` 的方塊、列車、棧橋外緣有描邊，光影是分明的色階，樹葉與海浪本身的紋理不會被描成一片雜訊，岩壁的陰影不會被切成三角形，日出朝太陽看（`--time 6.4`）時雪山上也沒有一格格的深色三角，天空保留暖色霞光、不變成一片白；夜晚是分層的深藍，不會整片變成亮藍，也不是只有黑線的一片暗；遠處被霧、雨或海水吞掉的東西（`World` 相機左側遠方的棧橋、水下隧道的盡頭）不會被描邊重新畫出來，近處的輪廓照樣有；`Sketch` 整個畫面像鉛筆畫在米白紙上，天空幾乎是白紙、暗處排線較密；整張偏亮的日出也看得到雪山背光面的排線，不是白紙上只有幾條線框；`Painterly` 的平坦區域是一塊塊筆觸，邊緣仍清楚。水下與夜晚也能切換；`Sketch` 在暗的隧道裡仍看得清列車。`Top` 相機（編輯控制點用）不套畫風，維持原貌。`smoke -Only light-style-toon`、`light-style-sketch`、`light-style-painterly`。
 - 水面光學：`World` →`Reflect` 切到 `Sky`，海面與池塘只映出天空（沒有島、棧橋、列車的倒影），也看不到海底與珊瑚，水色是均勻的深藍；黃昏時是深藍水面映著暖色天空，不會變成棕色；水下的畫面不變。切回 `Scene` 後與原本完全一樣。`smoke -Only world-water-sky`。Renderer 選 Vulkan 重開後切 `Sky`，海面同樣只映天空、看不到海底。
 - 海面波浪模式：`World` →`Waves` 或按 `V` 依序切到 `Height Map`、`Wave Equation`、`Blend` 再回到 `Gerstner`，每次切換畫面不閃黑、海面沒有破洞或接縫。`Height Map` 的波浪大小不一、方向交錯，從高處看不會排成格子，持續播放沒有跳格；`Wave Equation` 預設是平靜的海面。
+- 時間停止：下雨、列車行駛時按 `T`，快捷欄上方出現黃字 `Time is frozen (T to resume)`，列車、海浪、雲、雨絲與動物全部停住；五種相機都能轉動、移動，Fly 能飛。停住時按 `P` 列車不動，`Time` 與 `Rain` 立刻生效，`B` 丟的石頭在恢復後才出現漣漪。按住 `T` 只切換一次；再按 `T` 從同一刻繼續，不跳動。`Quit to Title` 後再進世界是沒有停住的。
 - 漣漪：`Wave Equation` 下用 World 相機在海面上按 `B`（或 Fly 關掉 `Edit` 後右鍵對著海面），落點出現一圈圈往外擴散的漣漪，幾顆一起丟時會互相干涉，十幾秒內慢慢平息；移動相機時漣漪留在原處。`Grand Tour` 列車衝進海面處有一圈水花、沿著水面跑時拖出尾流；開 `Rain` 時鏡頭附近海面布滿小漣漪。潛到水下抬頭看，水面的扭曲跟著漣漪動。記錄幀率（F3 的 `Water & glass`）。
 - `Rain` 開啟約 6 秒內天空轉陰，出現雨絲與水面漣漪，草地出現會反光的水窪，水窪裡有雨滴漣漪；牆面與方塊側面斜看時有柔和的濕潤光澤與往下流的水痕，不是只有頂面反光。
 - 濕的表面（下雨時被淋到的牆與地面、水面上方一兩格的岸邊岩石與棧橋柱子）斜看時映出一點天空的光，像有一層水膜；草、花、藤蔓這類會搖動的植物不會。
