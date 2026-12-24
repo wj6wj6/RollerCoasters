@@ -235,6 +235,8 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 - [貢獻流程](CONTRIBUTING.md)
 - [架構與資料流](docs/architecture.md)
 - [P3 / P4 開發清單與禁忌](docs/p3-p4-checklist.md)
+- [使用手冊（交件用）](docs/user-manual.md)
+- [技術文件（交件用，草稿）](docs/tech-document.md)
 - [期末評分對照：每個評分項的功能、展示方式與程式位置](docs/grading-map.md)
 - [發布、備份與手動驗證](docs/operations.md)
 - [驗證流程與功能地圖](.agents/skills/verify-app/SKILL.md)（`scripts/control-app.ps1`）
