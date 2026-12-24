@@ -109,13 +109,13 @@ void main()
         return;
     }
 
-    vec3 col = skyGradient(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5), uDusk);
+    vec3 col = skyGradient(uHorizon, uZenith, sqrt(skyUp(y)), uDusk);
 
     // The golden hour: the band of sky along the horizon glows orange on
     // the sun's side and rose to violet on the other (SkyHorizon.h: the fog
     // over the sea and the land takes the same colour at the horizon), and
     // fades upwards over a wide band.
-    float band = exp(-max(y, 0.0) * 3.0);
+    float band = exp(-skyUp(y) * 3.0);
     // (both with the dusk squared, as the horizon's colour is (SunLight's
     // skyColor()): the orange and violet laid half over the blue sky greyed
     // it, and an hour before sunset the whole sky looked milky)
@@ -133,7 +133,7 @@ void main()
     col += uSunColor * pow(cs, 400.0) * 2.0 + sunGlow(ray, uSunDir, uSunColor, uDusk);
     // (and the haze's own glow, all of it at the horizon and thinning out
     // above: without it the sky met the haze below the horizon in a line)
-    col += hazeSun(ray, uSunDir, uSunColor, uDusk, uOvercast) * exp(-y * 6.0);
+    col += hazeSun(ray, uSunDir, uSunColor, uDusk, uOvercast) * exp(-skyUp(y) * 6.0);
     if (cs > 0.99) {
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
         // (low in the sky a warm gold, not a white square: the light it
@@ -165,8 +165,7 @@ void main()
         vec3 face = mix(vec3(1.25, 1.3, 1.4), vec3(0.75, 0.8, 0.95), sea);
         col = mix(col, face * (0.35 + 0.65 * night), disc * night);
     }
-    col += vec3(0.30, 0.38, 0.60) *
-           (pow(max(cm, 0.0), 200.0) * 0.6 + pow(max(cm, 0.0), 12.0) * 0.12) * night;
+    col += moonGlow(ray, uMoonDir, uSunDir);
     float stars = skyStarsOut(uSunDir);
     float clearNight = stars * stars * (1.0 - uOvercast * 0.95);
     if (y > 0.0 && clearNight > 0.005) {

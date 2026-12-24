@@ -79,6 +79,17 @@ vec3 horizonWarm(vec3 dir, vec3 sunDir)
     return mix(vec3(0.36, 0.09, 0.11), vec3(1.25, 0.34, 0.08), pow(clamp(toward, 0.0, 1.0), 20.0));
 }
 
+// How far up the sky a ray climbing at y (its unit direction's height)
+// looks, for what changes with the height: y itself from 0.2 up, and nearer
+// the horizon less, so the sky leaves the haze below the horizon (one flat
+// colour) without a crease. (By y alone the gradient, which goes with its
+// square root, was at its steepest right at the horizon: a line across the
+// picture, all the way round.)
+float skyUp(float y)
+{
+    return clamp(y, 0.0, 1.0) * smoothstep(0.0, 0.2, y);
+}
+
 // The sky between the horizon and the zenith, t from 0 at the horizon to 1
 // overhead. At dusk the horizon is orange and the zenith a deep blue, and
 // mixed straight across they made the whole middle of the sky magenta; the
@@ -357,11 +368,11 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
                   float day, float dusk, float time, float overcast, int cloudQuality)
 {
     float y = dir.y;
-    vec3 col = skyGradient(horizon, zenith, pow(clamp(y, 0.0, 1.0), 0.5), dusk);
+    vec3 col = skyGradient(horizon, zenith, sqrt(skyUp(y)), dusk);
     if (y < 0.0)
         col = horizon * mix(1.0, 0.5, clamp(-y * 3.0, 0.0, 1.0));
 
-    float band = exp(-max(y, 0.0) * 3.0) *
+    float band = exp(-skyUp(y) * 3.0) *
                  (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
     col = mix(col, horizonWarm(dir, sunDir), band * dusk * dusk * 0.9);
     col = mix(col, vec3(0.10, 0.03, 0.055), (1.0 - band) * dusk * dusk * 0.7);
@@ -377,6 +388,29 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     return col;
 }
 
+
+// Where the moon is, from the sun: opposite it, but never more than about 33
+// degrees up (SunLight.cpp's SkyState::moonDir: change the two together),
+// for the haze, whose shaders are not all told the moon's direction.
+vec3 skyMoonDir(vec3 sunDir)
+{
+    vec3 m = -sunDir;
+    if (m.y > 0.55) {
+        float level = length(m.xz);
+        vec2 along = level > 1e-4 ? m.xz * (0.835 / level) : vec2(0.835, 0.0);
+        m = vec3(along.x, 0.55, along.y);
+    }
+    return m;
+}
+
+// The glow round the moon, in the sky and in the haze below the horizon (in
+// the sky alone, it ended at the horizon in a line right across the night).
+vec3 moonGlow(vec3 dir, vec3 moonDir, vec3 sunDir)
+{
+    float cm = max(dot(dir, moonDir), 0.0);
+    return vec3(0.30, 0.38, 0.60) * (pow(cm, 200.0) * 0.6 + pow(cm, 12.0) * 0.12) *
+           skyMoonUp(sunDir);
+}
 
 // The sunlight the haze scatters forward into the view (Mie): golden
 // backlit silhouettes when looking towards a low sun.
@@ -402,7 +436,8 @@ vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, 
     // which came out zero, and NaN, for one direction just off straight down)
     vec3 col = mix(horizon, horizonWarm(v, sunDir), dusk * dusk * 0.9 * across * across) +
                sunGlow(v, sunDir, sunColor, dusk);
-    return col + hazeSun(v, sunDir, sunColor, dusk, rain);
+    return col + hazeSun(v, sunDir, sunColor, dusk, rain) +
+           moonGlow(v, skyMoonDir(sunDir), sunDir);
 }
 
 // How far the haze reaches up: its density falls by e every this many
