@@ -1221,41 +1221,58 @@ float cloudShadowAt(vec3 p, float seconds, float overcast)
 // the real one (0.0047 radians), so the softness shows on an island of
 // blocks this size. sways: a plant, whose own pixels the plants do not
 // shade: it is drawn swaying, and stands still for the rays.
-const float kSunSpread = 0.012;
+const float kSunSpread = 0.007;
 const int kSunRays = 16;
 const int kSunFirstRays = 4;
+// 1 if ray i of them, from here to a point of the sun's disc, gets there.
+int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, uint mask)
+{
+    float angle = float(i) * 2.39996 + noise * 6.2831853;
+    float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
+    vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
+    return rayBlocked(from, dir, mask) ? 0 : 1;
+}
 float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways)
 {
-    if (dot(n, l) <= 0.0 && !foliage && !sways)
-        return 0.0; // turned away from the sun: no need to ask
+    // turned away from the sun: no need to ask
+    bool away = dot(n, l) <= 0.0 && !foliage && !sways;
     // (nor for the pixels past a triangle's edge the card works out beside it
     // only to know how the picture's coordinates change; Mesa's software
     // Vulkan reads zeros from the table of objects there, and crashed)
-    if (gl_HelperInvocation)
-        return 1.0;
+    bool asks = !away && !gl_HelperInvocation;
     // Started a little off the surface, or it would meet the surface itself;
     // further off, where numbers this large are coarser, a little more.
-    vec3 from = p + n * (0.01 + length(p - sun.camera.xyz) * 0.0002);
-    uint mask = sways ? kRaySolid : (kRaySolid | kRayPlants);
-    vec3 a, b;
-    rayAcross(l, a, b);
+    float far = length(p - sun.camera.xyz);
+    vec3 from = p + n * (0.01 + far * 0.0002);
     // (turned by a noise from pixel to pixel, as shadowIn() turns its taps)
     float rows = sun.blockLight.w;
     vec2 pixel = vec2(gl_FragCoord.x, rows > 0.0 ? rows - gl_FragCoord.y : gl_FragCoord.y);
-    float rot = skyIgn(pixel) * 6.2831853;
+    float noise = skyIgn(pixel);
+    // Flowers and grass are not drawn far away (their holes fill the picture's
+    // small levels), so there they cast no shadow either, or it would be
+    // black dots from nowhere.
+    uint mask = sways || noise < smoothstep(90.0, 160.0, far) ? kRaySolid : (kRaySolid | kRayPlants);
+    vec3 a, b;
+    rayAcross(l, a, b);
     int lit = 0;
-    // From the disc's edge inwards: when the first few, all round the edge,
-    // agree, the rest would too (most of the picture: four rays do).
-    for (int i = 0; i < kSunRays; ++i)
-    {
-        if (i == kSunFirstRays && (lit == 0 || lit == kSunFirstRays))
-            return lit == 0 ? 0.0 : 1.0;
-        float angle = float(i) * 2.39996 + rot;
-        float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
-        vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
-        if (!rayBlocked(from, dir, mask))
-            ++lit;
-    }
+    // From the disc's edge inwards: first a few rays, all round the edge.
+    if (asks)
+        for (int i = 0; i < kSunFirstRays; ++i)
+            lit += sunSeen(from, l, a, b, i, noise, blur, mask);
+    // When they agree the rest would too, most of the time (and it is most of
+    // the picture); but all of them can pass a thin post by. The pixels beside
+    // this one asked in other directions: they must agree as well. (The half
+    // tells one that did not ask.)
+    float found = asks ? float(lit) : float(kSunFirstRays) * 0.5 + 0.5;
+    vec2 beside = vec2(dFdxFine(found), dFdyFine(found));
+    bool torn = (beside.x != 0.0 && fract(beside.x) == 0.0) ||
+                (beside.y != 0.0 && fract(beside.y) == 0.0);
+    if (!asks)
+        return away ? 0.0 : 1.0;
+    if (!torn && (lit == 0 || lit == kSunFirstRays))
+        return lit == 0 ? 0.0 : 1.0;
+    for (int i = kSunFirstRays; i < kSunRays; ++i)
+        lit += sunSeen(from, l, a, b, i, noise, blur, mask);
     return float(lit) / float(kSunRays);
 }
 #endif
