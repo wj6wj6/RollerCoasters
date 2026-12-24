@@ -859,12 +859,12 @@ void checkSunset(const CTrack &track)
     expect(rgb[0] > rgb[2], "... and orange at 18:00");
 }
 
-// sun.frag and cloudMap.frag (read from the repository root) carry
-// SkyHorizon.h's GLSL as it is, its hash made precise as SeaGlsl::port()
+// skyHorizon.glsl (read from the repository root), which sun.frag, cloudMap.frag
+// and rayLight.frag include, carries SkyHorizon.h's GLSL as it is, its hash made precise as SeaGlsl::port()
 // makes the sea's.
 void checkSkyHorizon()
 {
-    for (const char *path : {"src/shaders/sun.frag", "src/shaders/cloudMap.frag"})
+    for (const char *path : {"src/shaders/skyHorizon.glsl"})
     {
         std::ifstream file(path, std::ios::binary);
         std::stringstream text;
@@ -880,8 +880,8 @@ void checkSkyHorizon()
     }
 }
 
-// sun.frag carries MaterialOptics.h's and MaterialLighting.h's GLSL as they
-// are, the latter's hash made precise (step 10c), and a Sun block (sunData.glsl)
+// sun.frag carries MaterialOptics.h's (materialOptics.glsl, which it includes)
+// and MaterialLighting.h's GLSL as they are, the latter's hash made precise (step 10c), and a Sun block (sunData.glsl)
 // with room for every material.
 void checkMaterialGlsl()
 {
@@ -893,8 +893,14 @@ void checkMaterialGlsl()
     frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
     optics.erase(0, optics.find_first_not_of('\n'));
     lighting.erase(0, lighting.find_first_not_of('\n'));
-    expect(!frag.empty() && frag.find(optics) != std::string::npos,
-           "sun.frag has MaterialOptics.h's GLSL as it is (copy it again if that changed)");
+    std::ifstream opticsFile("src/shaders/materialOptics.glsl", std::ios::binary);
+    std::stringstream opticsText;
+    opticsText << opticsFile.rdbuf();
+    std::string shared = opticsText.str();
+    shared.erase(std::remove(shared.begin(), shared.end(), '\r'), shared.end());
+    expect(!shared.empty() && shared.find(optics) != std::string::npos,
+           "materialOptics.glsl has MaterialOptics.h's GLSL as it is (copy it again if that "
+           "changed)");
     expect(!frag.empty() && frag.find(lighting) != std::string::npos,
            "sun.frag has MaterialLighting.h's GLSL as it is (copy it again if that changed)");
     std::ifstream dataFile("src/shaders/sunData.glsl", std::ios::binary);

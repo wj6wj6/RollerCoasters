@@ -1122,7 +1122,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
     // Rows 1 to kVideoRows: a list between Graphics and the hints, scrolled
     // by the wheel where the window is too short for all of them (a block
     // game's Video Settings list; Done stays on screen at 240 units high)
-    constexpr int kVideoRows = 9;
+    constexpr int kVideoRows = 10;
     const int listTop = top(gui) + kRowStep;
     const int hintY = (std::min)(listTop + kVideoRows * kRowStep + 2, gui.height() - 51);
     const int visible = (std::max)(1, (hintY - 2 - listTop + kRowStep - kButtonH) / kRowStep);
@@ -1378,7 +1378,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                                                               "a pencil sketch or oil paint."}
                                    : std::vector<std::string>{"Needs Lighting: Shader."});
     }
-    if (shown(9))
+    if (shown(9) || shown(10))
     {
         // ADR 0037: ray tracing, each part a switch of its own, not set by
         // the presets. Grey, with why, where it cannot be: OpenGL has none,
@@ -1390,33 +1390,27 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                                                  "the picture is drawn without it."}
             : !shader ? needsShader
                       : std::vector<std::string>{"Needs Shadows (at the top)."};
-        if (can && shader && g.shadowsOn())
-        {
-            if (gui.toggle(L(9), "RT Shadows", g.rayShadows))
+        const auto rayToggle = [&](const Rect &place, const char *name, bool &on, bool works,
+                                   const std::vector<std::string> &about) {
+            if (!works)
+                gui.button(place, std::string(name) + (on && can ? ": ON" : ": OFF"), false);
+            else if (gui.toggle(place, name, on))
                 tw.graphicsChanged();
-            explain(L(9), {"Ray-traced sun shadows: exact at any distance,",
-                           "softer the further they fall. Heavy:", "not for integrated graphics."});
-        }
-        else
+            explain(place, works ? about : why);
+        };
+        if (shown(9))
         {
-            gui.button(L(9), std::string("RT Shadows: ") + (g.rayShadows && can ? "ON" : "OFF"),
-                       false);
-            explain(L(9), why);
+            rayToggle(L(9), "RT Shadows", g.rayShadows, can && shader && g.shadowsOn(),
+                      {"Ray-traced sun shadows: exact at any distance,",
+                       "softer the further they fall. Heavy:", "not for integrated graphics."});
+            rayToggle(R(9), "RT Reflections", g.rayReflections, can && shader,
+                      {"Water, rain-wet ground and metal mirror the",
+                       "whole world, also what is off screen. Heavy."});
         }
-        if (can && shader)
-        {
-            if (gui.toggle(R(9), "RT Reflections", g.rayReflections))
-                tw.graphicsChanged();
-            explain(R(9), {"Water, rain-wet ground and metal mirror the",
-                           "whole world, also what is off screen. Heavy."});
-        }
-        else
-        {
-            gui.button(R(9),
-                       std::string("RT Reflections: ") + (g.rayReflections && can ? "ON" : "OFF"),
-                       false);
-            explain(R(9), why);
-        }
+        if (shown(10))
+            rayToggle(L(10), "RT Indirect Light", g.rayLight, can && shader,
+                      {"The sky's light as far as each spot sees it, and",
+                       "sunlight bouncing off what is near (instead", "of SSAO). Heavy."});
     }
 
     if (changed)

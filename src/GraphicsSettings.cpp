@@ -74,6 +74,7 @@ const char kParticles[] = "particles";
 const char kClouds[] = "clouds";
 const char kRayShadows[] = "rayShadows";
 const char kRayReflections[] = "rayReflections";
+const char kRayLight[] = "rayLight";
 const char kRenderScale[] = "renderScale";
 const char *const kReflectionNames[] = {"off", "sky", "screen"};
 
@@ -230,6 +231,7 @@ std::vector<std::string> GraphicsSettings::lines() const
             std::string(kMaterials) + ":" + onOff(materials),
             std::string(kRayShadows) + ":" + onOff(rayShadows),
             std::string(kRayReflections) + ":" + onOff(rayReflections),
+            std::string(kRayLight) + ":" + onOff(rayLight),
             std::string(kRenderScale) + ":" +
                 std::to_string(renderScaleKnown(renderScale) ? renderScale : 100)};
 }
@@ -246,9 +248,10 @@ const char *GraphicsSettings::godRaysLine()
 
 bool GraphicsSettings::isLine(const std::string &name)
 {
-    for (const char *line : {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao,
-                             kBlockReflections, kWaterReflections, kUnderwater, kParticles, kClouds,
-                             kHeadlight, kMaterials, kRayShadows, kRayReflections, kRenderScale})
+    for (const char *line :
+         {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao, kBlockReflections,
+          kWaterReflections, kUnderwater, kParticles, kClouds, kHeadlight, kMaterials, kRayShadows,
+          kRayReflections, kRayLight, kRenderScale})
         if (name == line)
             return true;
     return false;
@@ -332,7 +335,8 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
     // the switches: a value other than on or off leaves them
     const std::pair<const char *, bool *> switches[] = {
         {kBloom, &bloom},         {kGodRays, &godRays},       {kHeadlight, &headlight},
-        {kMaterials, &materials}, {kRayShadows, &rayShadows}, {kRayReflections, &rayReflections}};
+        {kMaterials, &materials}, {kRayShadows, &rayShadows}, {kRayReflections, &rayReflections},
+        {kRayLight, &rayLight}};
     for (const auto &line : switches)
         if (name == line.first)
         {
@@ -377,6 +381,7 @@ std::string GraphicsSettings::summary() const
         add(clouds == CloudsOff, "no clouds");
         add(rayShadows, "RT shadows");
         add(rayReflections, "RT reflections");
+        add(rayLight, "RT indirect light");
         add(renderScaleKnown(renderScale) && renderScale < 100,
             std::to_string(renderScale) + "% render scale");
     }
@@ -390,7 +395,8 @@ bool GraphicsSettings::operator==(const GraphicsSettings &o) const
            blockReflections == o.blockReflections && waterReflections == o.waterReflections &&
            underwaterFancy == o.underwaterFancy && particles == o.particles && clouds == o.clouds &&
            headlight == o.headlight && materials == o.materials && rayShadows == o.rayShadows &&
-           rayReflections == o.rayReflections && renderScale == o.renderScale;
+           rayReflections == o.rayReflections && rayLight == o.rayLight &&
+           renderScale == o.renderScale;
 }
 
 bool GraphicsSettings::renderScaleKnown(int percent)

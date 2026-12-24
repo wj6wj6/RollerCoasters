@@ -470,8 +470,6 @@ bool VulkanTerrain::makeShadowPipeline(std::string &error)
     setup.layout = m_layout;
     setup.depthFormat = m_sun->shadowFormat();
     setup.depthBias = true;
-    setup.biasConstant = VulkanSun::kBiasConstant;
-    setup.biasSlope = VulkanSun::kBiasSlope;
     return VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error);
 }
 

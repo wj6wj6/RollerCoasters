@@ -74,6 +74,7 @@
 
 #include "Materials.h"
 #include "SunLight.h"
+#include "VulkanRayLight.h"
 #include "VulkanRays.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
@@ -231,7 +232,21 @@ class VulkanSun : public VulkanRenderer::Overlay
         if (on != m_wantMirrored)
             m_rayError.clear();
         m_wantMirrored = on;
-        m_mirroredToo = std::move(more);
+        m_movers = std::move(more);
+    }
+    // Stage 3, Video Settings > RT Indirect Light: the sea's scene lit from
+    // all round by what rays find there (VulkanRayLight), in place of
+    // sun.frag's even light and the sea's ambient occlusion. The rest as
+    // setRayReflections()' (the same `more`).
+    void setRayLight(bool on, std::vector<Caster *> more)
+    {
+        if (on != m_wantLight)
+        {
+            m_rayError.clear();
+            m_lightError.clear();
+        }
+        m_wantLight = on;
+        m_movers = std::move(more);
     }
     bool canTrace() const
     {
@@ -251,10 +266,20 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return on() && m_wantMirrored && m_raysReady;
     }
+    // Whether this frame's scene can be traced for the indirect light.
+    bool lightOn() const
+    {
+        return on() && m_wantLight && m_raysReady && m_lightError.empty();
+    }
+    // The sea's, before it draws the scene (kScenePass) as this camera sees
+    // it into a picture of this size: true when that light was traced for it
+    // (light: false where the camera has none, under the water, from above).
+    bool traceLight(VkCommandBuffer commands, int frame, const float glProjection[16],
+                    const float glView[16], VkExtent2D size, bool light);
     // Why they are not, when they could not be made (empty: no failure).
     const std::string &rayError() const
     {
-        return m_rayError;
+        return m_rayError.empty() ? m_lightError : m_rayError;
     }
     const VulkanRays &rays() const
     {
@@ -462,8 +487,10 @@ class VulkanSun : public VulkanRenderer::Overlay
     VulkanRays m_rays;
     bool m_wantRays = false, m_raysReady = false;
     bool m_wantMirrored = false;
-    std::vector<Caster *> m_mirroredToo;
-    std::string m_rayError;
+    bool m_wantLight = false;
+    std::vector<Caster *> m_movers;
+    std::string m_rayError, m_lightError;
+    VulkanRayLight m_light;
     bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;
 

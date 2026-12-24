@@ -127,6 +127,7 @@ struct Options
     Switch headlight = Switch::Keep;      // Video Settings > Headlight (phase 3e: Classic's too)
     Switch rayShadows = Switch::Keep;     // --ray-shadows: Video Settings > RT Shadows (ADR 0037)
     Switch rayReflections = Switch::Keep; // --ray-reflections: ... > RT Reflections
+    Switch rayLight = Switch::Keep;       // --ray-light: ... > RT Indirect Light
     Switch adaptive = Switch::Keep;       // Track > Adaptive
     Switch samples = Switch::Keep;        // Track > Samples
     Menu menu = Menu::None;               // --menu: a game menu screen left open

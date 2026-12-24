@@ -534,6 +534,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // ADR 0037: what is not a shape for rays yet made one, once all are known
     m_sun.setRayShadows(in.rayShadows && in.sun);
     m_sun.setRayReflections(in.rayReflections && in.sun, {movers});
+    m_sun.setRayLight(in.rayLight && in.sun, {movers});
     m_seaPiece.setRayReflections(in.rayReflections);
     m_sun.readyRays();
     // OpenGL's order: drawGround() (the island, what moves on it),
