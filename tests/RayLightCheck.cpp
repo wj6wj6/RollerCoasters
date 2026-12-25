@@ -272,7 +272,7 @@ bool draw(bool allow, Run &run, std::string &error)
                 sea.set(cam.projection, cam.view, -1e9f, frame.time);
                 sun.setCasters({&terrain});
                 sun.setRayShadows(shadows);
-                sun.setRayLight(light, {});
+                sun.setRayLight(light);
                 sun.readyRays();
                 sea.setDrawers({&terrain}, 1);
                 const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};

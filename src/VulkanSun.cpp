@@ -471,11 +471,8 @@ void VulkanSun::readyRays()
     m_raysReady = false;
     if (!(m_wantRays || m_wantMirrored || m_wantLight) || !m_rays.started() || !m_rayError.empty())
         return; // (a failure is not tried again every frame: setRayShadows)
-    for (Caster *caster : m_casters)
-        if (caster && !caster->makeRays(m_rays, m_rayError))
-            return;
-    if (m_wantMirrored || m_wantLight)
-        for (Caster *caster : m_movers)
+    for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
+        for (Caster *caster : *casters)
             if (caster && !caster->makeRays(m_rays, m_rayError))
                 return;
     m_raysReady = true;
@@ -537,11 +534,8 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
         m_rays.clear();
-        for (Caster *caster : m_casters)
-            if (caster)
-                caster->addRays(m_rays, commands, frame);
-        if (mirrorsOn() || lightOn())
-            for (Caster *caster : m_movers)
+        for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
+            for (Caster *caster : *casters)
                 if (caster)
                     caster->addRays(m_rays, commands, frame);
         bool moved = false;
@@ -567,7 +561,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     copy3(p.sky.sunDir, data.sunDirection, p.sky.dusk);
     copy3(p.sunColor, data.sunColour, p.daylight);
     const float fine[4] = {p.fine.normalOffset, p.fine.depthBias, p.fine.texel,
-                           shadows ? 1.0f : 0.0f};
+                           shadows ? (raysOn() ? 2.0f : 1.0f) : 0.0f};
     const bool farOn = shadows && p.farUsed && m_farState.valid && m_farSize > 0;
     m_fineOn = shadows;
     m_coarseOn = farOn;

@@ -30,7 +30,8 @@
                                     again, larger (its fence was waited
                                     for, so nothing reads it any more)
 
-                  Neither draws them into the shadow maps. Both draw them
+                  Neither draws them into the shadow maps (rays
+                  meet them: addRays()). Both draw them
                   in the scene; in the mirrored picture, where the water
                   clips them away, this draws them always and OpenGL only
                   while one rises above the water (OceanWorld::draw's
@@ -55,7 +56,7 @@
 #include <string>
 #include <vector>
 
-class VulkanSeaLife : public VulkanSea::Drawer
+class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
 {
   public:
     VulkanSeaLife() = default;
@@ -74,6 +75,15 @@ class VulkanSeaLife : public VulkanSea::Drawer
     void set(float seconds, float show = -1);
     // The boxes, a draw for each picture, into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
+    // ADR 0037: every box that casts a shadow (OceanWorld::castsShadow) stands
+    // in the scene for rays, the same cube each time with a matrix of its own.
+    // None is drawn into the shadow maps, as with OpenGL.
+    bool makeRays(VulkanRays &rays, std::string &error) override;
+    void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
+    int recordShadow(VkCommandBuffer, int, const VulkanSun::ShadowPass &) override
+    {
+        return 0;
+    }
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -115,6 +125,8 @@ class VulkanSeaLife : public VulkanSea::Drawer
         unsigned char colour[4];
     };
     static Instance instance(const OceanWorld::Box &box);
+    // the matrix that makes the unit cube (0..1 on each axis) this box
+    static void cubeMatrix(const OceanWorld::Box &box, float model[16]);
 
   private:
     bool makeTexture(std::string &error);
@@ -176,6 +188,10 @@ class VulkanSeaLife : public VulkanSea::Drawer
     float m_show = -1;
     float m_seconds = 0.0f;
     std::vector<OceanWorld::Box> m_boxes; // kept, so their memory is too
+    void placeBoxes();                    // m_boxes where set() says, once for each set()
+    bool m_placed = false;
+    VulkanRays *m_rays = nullptr;
+    VulkanRays::Shape m_cubeShape;
     int m_boxesDrawn = 0;
     int m_draws = 0;
     std::string m_error;

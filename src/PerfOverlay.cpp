@@ -182,7 +182,8 @@ std::vector<std::string> PerfOverlay::sceneLines(const SceneSettings &s)
         world += ", sea";
     if (s.rain)
         world += ", rain";
-    out.push_back(world + (s.run ? ", train running" : ", train stopped"));
+    world += s.run ? ", train running" : ", train stopped";
+    out.push_back(world + (s.frozen ? ", time frozen" : ""));
     return out;
 }
 

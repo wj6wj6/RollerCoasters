@@ -185,6 +185,14 @@ const Command kCommands[KeyBinds::kActions] = {
      kAnywhere,
      false,
      {key(Key::Keypad + '0'), none()}},
+    // (T as in time: World > Freeze Time)
+    {Action::FreezeTime,
+     "world.freeze",
+     "Freeze Time",
+     Group::Ride,
+     kAnywhere,
+     false,
+     {key('t'), none()}},
 
     // two letters nothing else uses: V cycles World > Waves, B drops a stone
     // where the mouse (or the Fly crosshair) meets the sea

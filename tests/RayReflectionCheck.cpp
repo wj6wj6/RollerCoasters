@@ -90,7 +90,7 @@ std::vector<VulkanTerrain::Picture> pictures()
             unsigned char *checks = &made[kChecks].pixels[(y * 16 + x) * 4];
             checks[0] = x < 8 ? 230 : 60;
             checks[1] = y < 8 ? 210 : 70;
-            checks[2] = x < 8 == y < 8 ? 60 : 190;
+            checks[2] = (x < 8) == (y < 8) ? 60 : 190;
             if (x < 3 && y < 3)
                 checks[0] = checks[1] = checks[2] = 10;
             unsigned char *holes = &made[kHoles].pixels[(y * 16 + x) * 4];
@@ -361,7 +361,8 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
             sea.setOn(water);
             sea.set(cam.projection, cam.view, OceanWorld::waterLevel(), frame.time);
             sun.setCasters({&world, &ride});
-            sun.setRayReflections(rays, {moving});
+            sun.setRayMovers({moving});
+            sun.setRayReflections(rays);
             sea.setRayReflections(rays);
             sun.readyRays();
             sea.setDrawers({&world, moving, &ride}, 2);

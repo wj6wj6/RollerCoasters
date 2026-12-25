@@ -665,9 +665,9 @@ bool keptFlat(float cx, float cz)
     return cx > -150.0f && cx < 100.0f && cz > 150.0f && cz < 285.0f;
 }
 
-// The shallow reef west of the island, towards the sunset: a shelf of sand
-// one block under the surface layer, with coral on it that shows through
-// the water from the shore and the ride. Its outline wanders with noise.
+// Where the shallow reef west of the island is, towards the sunset: coral on
+// the terraces one block under the surface layer, which shows through the
+// water from the shore and the ride. Its outline wanders with noise.
 bool onShelf(float cx, float cz)
 {
     cx /= kScale; // the first layout's units
@@ -698,8 +698,10 @@ int seaBedTop(float cx, float cz, float edge)
     float depth =
         1.0f + (edge - 6.0f) / 11.0f + (valueNoise(cx * 0.025f, cz * 0.025f, 7u) - 0.5f) * 2.5f;
     depth = fmaxf(1.0f, fminf(8.0f, depth));
-    if (onShelf(cx, cz))
-        return -3; // the shallow reef's shelf: its coral fills layer -2
+    // (The shallow reef has no shelf of its own: it grows where the terraces
+    // are high enough. A shelf raised here asked onShelf() with the first
+    // layout's units, which it divides by kScale again, and stood as a wall
+    // of sand along the grid's west edge, a pale line on the sea from high up.)
     return -static_cast<int>(floorf(depth + 0.5f)) - 1;
 }
 
@@ -6231,6 +6233,19 @@ const std::vector<SeaCreatures::Picture> &OceanWorld::lifePictures()
         m_lifeStale = false;
     }
     return m_lifePictures;
+}
+
+bool OceanWorld::castsShadow(const Box &box)
+{
+    bool flat = false;
+    for (int k = 0; k < 3; ++k)
+    {
+        // (such a fin is drawn a tenth of the game's pixels thick)
+        const float *axis = box.model + k * 4;
+        const float size = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+        flat = flat || size * std::fabs(box.hi[k] - box.lo[k]) < 0.02f;
+    }
+    return box.glow < 0.5f && box.picture != kGlassPicture && !(flat && box.picture >= 0);
 }
 
 void OceanWorld::boxCorner(const Box &box, int c, float position[3], float uv[2])

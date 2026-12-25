@@ -651,7 +651,9 @@ GridFrame GridSchedule::frame(float time, float x, float z)
     }
     m_lastTime = time;
 
-    if (!m_clear && f.shiftX == 0 && f.shiftZ == 0 && f.steps == 0 && m_drops.empty())
+    // (a drop waits for the next step: while the time is frozen, World >
+    // Freeze Time, the water must not change)
+    if (!m_clear && f.shiftX == 0 && f.shiftZ == 0 && f.steps == 0)
         return GridFrame();
 
     // a jump further than the grid: still water again
@@ -662,18 +664,21 @@ GridFrame GridSchedule::frame(float time, float x, float z)
         f.shiftX = f.shiftZ = 0;
     }
 
-    for (const Drop &drop : m_drops)
+    if (f.steps > 0)
     {
-        float cx, cz, radius;
-        // the pictures still hold the grid as it was before the move:
-        // shiftX cells further along
-        dropInCells(drop, m_originX, m_originZ, cx, cz, radius);
-        f.drops.push_back(cx + static_cast<float>(f.shiftX));
-        f.drops.push_back(cz + static_cast<float>(f.shiftZ));
-        f.drops.push_back(fmaxf(radius, 1.0f));
-        f.drops.push_back(drop.strength);
+        for (const Drop &drop : m_drops)
+        {
+            float cx, cz, radius;
+            // the pictures still hold the grid as it was before the move:
+            // shiftX cells further along
+            dropInCells(drop, m_originX, m_originZ, cx, cz, radius);
+            f.drops.push_back(cx + static_cast<float>(f.shiftX));
+            f.drops.push_back(cz + static_cast<float>(f.shiftZ));
+            f.drops.push_back(fmaxf(radius, 1.0f));
+            f.drops.push_back(drop.strength);
+        }
+        m_drops.clear();
     }
-    m_drops.clear();
 
     // the move goes with the first step (or on its own when none is due)
     f.passes = f.steps > 0 ? f.steps : (f.shiftX != 0 || f.shiftZ != 0 ? 1 : 0);
