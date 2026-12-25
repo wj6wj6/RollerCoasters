@@ -40,12 +40,64 @@ void snapCentre(bool fine, float &x, float &z)
     z = floorf(z / snap) * snap;
 }
 
+namespace
+{
+struct Corner
+{
+    float x, z;
+};
+
+// The skirts' quads round (0, 0), four corners each: two rings of
+// kSkirtSides, from the grid's square edge to a circle kSkirtMiddle out, and
+// on to kHorizon. A circle, for a level horizon: a square's corners, further
+// out, end higher in the picture than its sides. Two rings, for one quad from
+// the grid to the horizon is so long that the depth across it is rounded (in
+// OpenGL on llvmpipe the shallows seen through it came out in another colour).
+std::vector<Corner> skirts()
+{
+    const float reach = gridReach();
+    const int side = kSkirtSides / 4;
+    // (the i-th point round the grid's edge, from the corner (-x, -z))
+    auto edge = [&](int i) {
+        const float along = -reach + 2.0f * reach * static_cast<float>(i % side) / side;
+        switch ((i / side) % 4)
+        {
+        case 0:
+            return Corner{along, -reach};
+        case 1:
+            return Corner{reach, along};
+        case 2:
+            return Corner{-along, reach};
+        default:
+            return Corner{-reach, -along};
+        }
+    };
+    auto out = [&](int i, float radius) {
+        const Corner c = edge(i);
+        const float scale = radius / sqrtf(c.x * c.x + c.z * c.z);
+        return Corner{c.x * scale, c.z * scale};
+    };
+    std::vector<Corner> corners;
+    corners.reserve(static_cast<size_t>(kSkirtSides) * 8);
+    for (int ring = 0; ring < 2; ++ring)
+        for (int i = 0; i < kSkirtSides; ++i)
+        {
+            const float from = kSkirtMiddle, to = ring == 0 ? kSkirtMiddle : kHorizon;
+            corners.push_back(ring == 0 ? edge(i) : out(i, from));
+            corners.push_back(ring == 0 ? edge(i + 1) : out(i + 1, from));
+            corners.push_back(out(i + 1, to));
+            corners.push_back(out(i, to));
+        }
+    return corners;
+}
+} // namespace
+
 std::vector<float> surfaceQuads(float waterLevel)
 {
     const float reach = gridReach();
     const float y = waterLevel;
     std::vector<float> quads;
-    quads.reserve((static_cast<size_t>(kGridCells) * kGridCells + 4) * 12);
+    quads.reserve((static_cast<size_t>(kGridCells) * kGridCells + kSkirtSides * 2) * 12);
     auto corner = [&](float x, float z) {
         quads.push_back(x);
         quads.push_back(y);
@@ -61,17 +113,8 @@ std::vector<float> surfaceQuads(float waterLevel)
             corner(x0 + kGridCell, z0 + kGridCell);
             corner(x0 + kGridCell, z0);
         }
-    const float skirts[4][4] = {{-kHorizon, -kHorizon, kHorizon, -reach},
-                                {-kHorizon, reach, kHorizon, kHorizon},
-                                {-kHorizon, -reach, -reach, reach},
-                                {reach, -reach, kHorizon, reach}};
-    for (const float *r : skirts)
-    {
-        corner(r[0], r[1]);
-        corner(r[0], r[3]);
-        corner(r[2], r[3]);
-        corner(r[2], r[1]);
-    }
+    for (const Corner &c : skirts())
+        corner(c.x, c.z);
     return quads;
 }
 
@@ -98,9 +141,11 @@ FineSurface fineSurface(float waterLevel)
     FineSurface surface;
     surface.rows = n;
     surface.rowVertices = 2 * (n + 1);
-    surface.quads = 4;
+    surface.quads = kSkirtSides * 2;
     std::vector<float> &v = surface.vertices;
-    v.reserve((static_cast<size_t>(n) * static_cast<size_t>(surface.rowVertices) + 16) * 4);
+    v.reserve((static_cast<size_t>(n) * static_cast<size_t>(surface.rowVertices) +
+               static_cast<size_t>(surface.quads) * 4) *
+              4);
     auto vertex = [&](float x, float z, float s) {
         v.push_back(x);
         v.push_back(y);
@@ -114,17 +159,8 @@ FineSurface fineSurface(float waterLevel)
             vertex(at[ui], at[uk + 1], fmaxf(cell[ui], cell[uk + 1]));
             vertex(at[ui], at[uk], fmaxf(cell[ui], cell[uk]));
         }
-    const float skirts[4][4] = {{-kHorizon, -kHorizon, kHorizon, -reach},
-                                {-kHorizon, reach, kHorizon, kHorizon},
-                                {-kHorizon, -reach, -reach, reach},
-                                {reach, -reach, kHorizon, reach}};
-    for (const float *r : skirts)
-    {
-        vertex(r[0], r[1], cell[0]);
-        vertex(r[0], r[3], cell[0]);
-        vertex(r[2], r[3], cell[0]);
-        vertex(r[2], r[1], cell[0]);
-    }
+    for (const Corner &c : skirts())
+        vertex(c.x, c.z, cell[0]);
     return surface;
 }
 

@@ -43,6 +43,7 @@ layout(set = RAYS_SET, binding = 5, std430) readonly buffer RayObjects
 const uint kRaySolid = 1u;  // VulkanRays::Mask
 const uint kRayPlants = 2u;
 const uint kRayMovers = 4u;
+const uint kRaySeaLife = 8u;
 const uint kRayWraps = 0x80000000u; // VulkanRays::kWraps
 
 // Where in its picture a quad of blocks was hit. Its two triangles are the

@@ -96,6 +96,8 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Video Settings`（畫質預設檔與細項，見下方「畫質」；Max FPS：`Run` 或 Lighting 是 `Shader` 讓畫面一直動時每秒最多畫幾幀，預設 60，`Display` 跟著螢幕更新率，存在 `data/options.txt`；Fullscreen、Renderer：OpenGL 或 Vulkan，也存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），預設是 Vulkan（旁邊顯示 `The default`），開不起來或畫到一半失敗時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Reflect 水面光學：`Scene` 多 pass 場景反射折射或 `Sky` 只用天空環境貼圖、Rain、Scenery、Grand Tour、Freeze Time、Waves 海面波浪模式、Time 時間、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
 
+`Ride` 的 `Smooth Train` 用 Catmull-Clark 細分曲面把方塊礦車、熔爐與乘客變圓滑（預設關）；`Level` 是細分 1–3 次，`Cage` 畫出控制網格（黃）與細分後的網格線（青）。命令列是 `--smooth-train off|1|2|3` 與 `--cage on|off`。
+
 `Video Settings` 的 `Style` 是非寫實畫風：`Natural`、`Toon` 色階描邊、`Sketch` 鉛筆素描、`Painterly` 油畫筆觸（在 `Renderer` 右邊；只有 OpenGL；以 Vulkan 畫時顯示灰色的 `Style: OpenGL only`）。
 
 - `Grand Tour` 是一條 62 個控制點的長路線（每個轉彎的夾角都不小於 90 度，沒有銳角的急彎或髮夾彎），繞行整座方塊風島嶼與東北新大陸後潛入海底再回來：
@@ -166,7 +168,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
   `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）；也會下雨（一像素寬的半透明雨絲，數量看 `Particles`），`Headlight` 開著時列車頭燈在前方地面與方塊照出一圈暖光。`Shader` 不管後製開哪些都有天空。`Headlight`（列車頭燈）、`Materials` 與 `Render Scale` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 1024 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096（`Off` 不畫陰影，只留 Low 那張小圖）；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR；下雨時地上的水窪與濕牆也照這一項，`High` 以下只反射天空。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。
   `SSAO` 也有 `Off`…`Ultra` 五級（每個像素探 8、12、16、24 個點，越高角落的陰影越平滑）；`Particles` 的 `Decreased` 畫一半的雨絲與水下微粒、氣泡，`Minimal` 四分之一；`Clouds` 的 `Fast` 雲層較平、細節較少，`Off` 不畫雲也沒有雲影。`Render Scale`（50%–100%）把 3D 畫面畫小一點再拉滿視窗，較快但較糊，介面文字仍然清楚。命令列 `--graphics classic|low|medium|high|ultra` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--render-scale 50|60|70|80|90|100`、`--headlight on|off`、`--materials` 再改細項。
-  `RT Shadows`（清單最下面，預設關，不受預設檔影響）用光線追蹤算太陽的影子：多遠都一樣準，靠近物體時銳利、越遠越柔和，樹葉的洞也透光。要 Vulkan 與支援光線追蹤的顯卡（例如 GeForce RTX、Radeon RX 6000 以後與 860M）；不支援時按鈕變灰、畫面照舊。
+  `RT Shadows`（清單最下面，預設關，不受預設檔影響）用光線追蹤算太陽的影子：多遠都一樣準，靠近物體時銳利、越遠越柔和，樹葉的洞也透光；動物、風車、氣球與海中生物也有影子（陰影圖沒有）。要 Vulkan 與支援光線追蹤的顯卡（例如 GeForce RTX、Radeon RX 6000 以後與 860M）；不支援時按鈕變灰、畫面照舊。
   `RT Reflections`（同樣預設關、要支援的顯卡）讓海面、池塘、雨天的水窪與金屬、冰、玻璃反射真正的場景：鏡頭背後、畫面外、被擋住的東西和動物、風車都照得到，不再只有畫面上看得見的。哪些東西會反射照舊看 `Water Reflections` 與 `Block Reflections`。
   `RT Indirect Light`（同樣預設關、要支援的顯卡）算出每個地方真正收到多少天空的光，和旁邊東西反射過來的陽光：牆角、樹下與山洞自然變暗，紅牆旁的地面帶一點紅。開著時取代 `SSAO`。命令列 `--ray-shadows on|off`、`--ray-reflections on|off`、`--ray-light on|off`。
   `Path Tracing`（同樣預設關、要支援的顯卡）給截圖用：按 `T` 停住時間、相機不動，畫面就一張一張重算並平均，光會在場景裡彈好幾次，邊緣沒有鋸齒，越等越乾淨；`F1` 隱藏介面。相機一動就重新開始。命令列 `--path-tracing on`（同時停住時間，平均 `--frames` 那麼多張）。
@@ -238,6 +240,8 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 - [貢獻流程](CONTRIBUTING.md)
 - [架構與資料流](docs/architecture.md)
 - [P3 / P4 開發清單與禁忌](docs/p3-p4-checklist.md)
+- [使用手冊（交件用）](docs/user-manual.md)
+- [技術文件（交件用，草稿）](docs/tech-document.md)
 - [期末評分對照：每個評分項的功能、展示方式與程式位置](docs/grading-map.md)
 - [發布、備份與手動驗證](docs/operations.md)
 - [驗證流程與功能地圖](.agents/skills/verify-app/SKILL.md)（`scripts/control-app.ps1`）

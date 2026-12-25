@@ -92,8 +92,10 @@ vec3 lightAlong(vec3 from, vec3 dir)
             share /= go;
         }
         vec3 n = dot(surface.normal, dir) > 0.0 ? -surface.normal : surface.normal;
-        from = p + n * 0.02;
         dir = anyWay(n, random2());
+        // (off the face itself where the normal lies along it: a plant's)
+        vec3 off = abs(dot(surface.face, n)) < 0.7 ? surface.face : n;
+        from = p + (dot(off, dir) < 0.0 ? -off : off) * 0.02;
     }
     return light;
 }

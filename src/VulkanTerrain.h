@@ -170,8 +170,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     int recordShadow(VkCommandBuffer commands, int frame,
                      const VulkanSun::ShadowPass &pass) override;
     // ADR 0037: the blocks (the leaves' holes in a table) and the plants
-    // as shapes rays are traced through, once for each upload(). (What
-    // moves, setMoving(), casts none, as in the shadow maps.)
+    // as shapes rays are traced through, once for each upload(); what
+    // moves, setMoving(), as one shape made again every frame.
     bool makeRays(VulkanRays &rays, std::string &error) override;
     void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
     // The blocks and plants into one of the sea's pictures.
@@ -390,7 +390,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     void dropRays();
     VulkanRays *m_rays = nullptr;
     VulkanRays::Shape m_blockShape, m_plantShape;
-    VulkanRays::Moving m_movingShape; // (stage 2: setMoving()'s, for reflections)
+    VulkanRays::Moving m_movingShape; // (setMoving()'s)
     // ... and its tables, for each frame in flight: the quads, then the
     // triangles' indices, written by the processor
     struct MovingTable

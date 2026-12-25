@@ -101,6 +101,13 @@ bool EditOverlay::Painter::toScreen(const float p[3], float &x, float &y) const
     return true;
 }
 
+bool EditOverlay::Painter::inWindow(float x, float y) const
+{
+    const float left = static_cast<float>(m_camera.viewport[0]);
+    return x >= left && x < left + static_cast<float>(m_camera.viewport[2]) && y >= 0.0f &&
+           y < static_cast<float>(m_camera.viewport[3]);
+}
+
 void EditOverlay::Painter::triangle(float ax, float ay, float bx, float by, float cx, float cy,
                                     ui::Color ca, ui::Color cb, ui::Color cc)
 {

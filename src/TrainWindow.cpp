@@ -1040,6 +1040,15 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         settings.frozen = true;
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
+    if (options.smoothTrain >= 0)
+    {
+        settings.smoothTrain = options.smoothTrain > 0;
+        if (settings.smoothTrain)
+            settings.smoothLevel = options.smoothTrain;
+    }
+    else if (options.cage == AppControl::Switch::On)
+        settings.smoothTrain = true; // as in the menu: the plain train has no cage
+    set(settings.showCage, options.cage);
     if (options.waves >= 0)
         settings.waves = options.waves;
     if (options.style >= 0)

@@ -585,8 +585,8 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     // Step 10a: the trestles with the ride, after the island (as
     // TrainView's drawSupports()).
     // Step 10b: what moves right after the island, as LandWorld::draw()
-    // draws it, in the reflection too; it casts no shadow (OpenGL's shadow
-    // pass leaves it out).
+    // draws it, in the reflection too; it is not drawn into the shadow
+    // maps (OpenGL's shadow pass leaves it out).
     // (drawn for the control points alone too: then it casts nothing, and
     // the trestles stay with the track)
     VulkanRenderer::Overlay *ride =
@@ -598,9 +598,12 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     m_sun.setCasters(
         {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
     // ADR 0037: what is not a shape for rays yet made one, once all are known
+    // (what moves, the animals and the fish, is in no shadow map: for rays
+    // only, and the fish for their shadows only)
+    m_sun.setRayMovers({movers, m_under && in.rayShadows ? &m_life : nullptr});
     m_sun.setRayShadows(in.rayShadows && in.sun);
-    m_sun.setRayReflections(in.rayReflections && in.sun, {movers});
-    m_sun.setRayLight(in.rayLight && in.sun, {movers});
+    m_sun.setRayReflections(in.rayReflections && in.sun);
+    m_sun.setRayLight(in.rayLight && in.sun);
     m_seaPiece.setRayReflections(in.rayReflections);
     m_sun.readyRays();
     // OpenGL's order: drawGround() (the island, what moves on it),

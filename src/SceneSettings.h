@@ -27,6 +27,12 @@ struct SceneSettings
     float speed = 2.0f;    // how fast, 0 to 10
     bool arcLength = true; // move by distance along the track, not by parameter
 
+    // the train's boxes made round by Catmull-Clark subdivision (off: the
+    // block game's boxes), so many times (1 to TrainModel::kMaxSubdivision)
+    bool smoothTrain = false;
+    int smoothLevel = 2;
+    bool showCage = false; // draw its control cages and mesh over the scene
+
     CameraView camera = CameraView::World;
 
     // Track
