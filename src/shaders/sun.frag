@@ -751,17 +751,23 @@ const int kSunMoreRays = 8;
 const float kSunFewFrom = 60.0;
 // 1 if ray i of them, from here to a point of the sun's disc, gets there.
 // under: how far below the water it is; from the surface up the light goes
-// straight on (`above`), however it was bent on its way down.
+// straight on (`above`), however it was bent on its way down, but to the same
+// point of the disc (as large as in air there: the soft edge of a pier's
+// shadow runs on across the water's edge).
 int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, uint mask,
             float under, vec3 above)
 {
     float angle = float(i) * 2.39996 + noise * 6.2831853;
     float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
-    vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
+    vec3 aside = (a * cos(angle) + b * sin(angle)) * r;
+    vec3 dir = normalize(l + aside);
     if (under <= 0.0)
         return rayBlocked(from, dir, mask) ? 0 : 1;
     float reach = under / max(dir.y, 0.05);
-    return rayBlocked(from, dir, mask, reach) || rayBlocked(from + dir * reach, above, mask) ? 0 : 1;
+    return rayBlocked(from, dir, mask, reach) ||
+                   rayBlocked(from + dir * reach, normalize(above + aside / blur), mask)
+               ? 0
+               : 1;
 }
 // submerge: 0 above the water to 1 well under it, `under` below its surface.
 float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool foliage, bool sways,
