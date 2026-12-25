@@ -980,6 +980,14 @@ void VulkanSea::set(const float glProjection[16], const float glView[16], float 
     }
 }
 
+// (ADR 0037: by rays the sea needs it only for the streaks the shore's lamps
+// draw on it at night)
+bool VulkanSea::mirrorRead() const
+{
+    return m_reflectionsPlan.mirror && !m_skyMapped &&
+           (!m_raysTraced || m_sun->plan().sky.night > 0.0f);
+}
+
 // The three programs' uniforms for this frame, as PostEffects sets them
 // (drawSky, useWaterProgram and drawWater, finish).
 void VulkanSea::fillUniforms(int frame)
@@ -1082,7 +1090,7 @@ void VulkanSea::fillUniforms(int frame)
                       ? 1
                       : 0);
         b.integer("uSkyOnly", m_skyMapped ? 1 : 0);
-        b.integer("uPlanarOn", m_reflectionsPlan.mirror && !m_skyMapped && !m_raysTraced ? 1 : 0);
+        b.integer("uPlanarOn", mirrorRead() ? 1 : 0);
         b.number("uRain", rain);
         // the water on land: the same, but its own faces (drawSurfaceWater:
         // uIsland 1, never seen from below)
@@ -1219,8 +1227,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // does (step 10j): the reflection only when it is drawn (not under
     // the water, nor with Reflect: Sky, which only clears it).
     {
-        m_mirrorDrawn = m_on && !m_underwater && m_reflectionsPlan.mirror && !m_skyMapped &&
-                        !m_raysTraced; // (ADR 0037: rays need no mirrored picture)
+        m_mirrorDrawn = m_on && !m_underwater && mirrorRead();
         const VulkanRenderer::TimeScope timed(m_mirrorDrawn ? m_renderer : nullptr, commands,
                                               PerfStage::Reflection);
         drawScene(commands, frame, VulkanSun::kReflectionPass, m_reflection);

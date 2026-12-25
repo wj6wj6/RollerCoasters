@@ -250,10 +250,13 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         return on() && m_wantRays && m_raysReady && m_input.shadows;
     }
-    // Whether this frame's scene can be traced for reflections.
+    // Whether this frame's scene can be traced for reflections. (Not under
+    // the water, nor from above: nothing there is mirrored by rays, and the
+    // scene need not be put together for them.)
     bool mirrorsOn() const
     {
-        return on() && m_wantMirrored && m_raysReady;
+        return on() && m_wantMirrored && m_raysReady && !m_input.cameraUnderwater &&
+               !m_input.orthographic;
     }
     // Why they are not, when they could not be made (empty: no failure).
     const std::string &rayError() const

@@ -7,7 +7,8 @@
 //      which picture and which texel, the paint, the sun, the shadows, the holes, the parts of the
 //      train. Reflections on screen (SSR) find none of it
 //   2. the flat island and the ride in the sea: nearly the mirrored picture's reflection, which is
-//      not drawn then
+//      not drawn then (but at night, for the lamps' streaks), and as calm: from one frame to the
+//      next no more of the sea jumps. Under the water no scene is put together for the rays
 //   3. switched off, or on a card without ray tracing, the picture is the old one to the pixel
 // The validation layer finds nothing wrong in any of it.
 //
@@ -271,6 +272,9 @@ struct Run
     std::string rayError, uniformError;
     Picture screen, rays, moved, outside, movedOutside;
     Picture seaPlanar, seaRays, seaOff, seaSky;
+    Picture nextPlanar, nextRays; // ... a thirtieth of a second later
+    bool nightDrawn = false;      // the mirrored picture, by rays at night
+    bool underReady = true;       // a scene for the rays under the water
 };
 
 // Everything drawn with (on the heap: too much for a function's stack).
@@ -327,6 +331,7 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
         sea.setBloom(false);
         sea.setGodRays(false);
         sea.setSsao(false);
+        float hour = kHour, seconds = 3.0f;
         // One picture: as VulkanScene::frame() goes about it.
         const auto shoot = [&](const Camera &cam, VulkanTerrain &world, bool water, bool rays,
                                Picture &into) {
@@ -336,9 +341,10 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
             movers.set(cam.viewProjection, lights);
             ride.set(cam.viewProjection, lights);
             LightingFrame frame;
-            frame.timeOfDay = kHour;
+            frame.timeOfDay = hour;
             frame.shadows = true;
-            frame.time = 3.0f;
+            frame.time = seconds;
+            frame.cameraUnderwater = water && cam.eye[1] < OceanWorld::waterLevel();
             frame.materials = &materials;
             // (the rays need only that the materials mirror at all)
             frame.materialReflections = static_cast<int>(
@@ -415,6 +421,18 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
         ok = ok && shoot(low, ground, true, true, run.seaRays);
         run.mirrorDrawn[1] = sea.reflectionDrawn();
         run.traced[1] = sea.raysTraced();
+        seconds += 1.0f / 30.0f;
+        ok = ok && shoot(low, ground, true, false, run.nextPlanar) &&
+             shoot(low, ground, true, true, run.nextRays);
+        seconds = 3.0f;
+        Picture unseen;
+        hour = 22.0f;
+        ok = ok && shoot(low, ground, true, true, unseen);
+        run.nightDrawn = sea.raysTraced() && sea.reflectionDrawn();
+        hour = kHour;
+        const Camera under = camera(0.0f, level - 7.0f, 175.0f, 0.0f, level - 5.0f, 0.0f);
+        ok = ok && shoot(under, ground, true, true, unseen);
+        run.underReady = sun.mirrorsOn();
         ok = ok && shoot(low, ground, true, false, run.seaOff);
         run.tracedOff = sea.raysTraced();
         const RenderPlan::WaterReflections none = RenderPlan::waterReflections(0);
@@ -487,6 +505,15 @@ int wrongInMirror(const Picture &in, const Picture &out, int tolerance, int &pix
             wrong += least > tolerance;
         }
     return wrong;
+}
+
+// Pixels a good deal lighter or darker than a moment before.
+int jumping(const Picture &a, const Picture &b)
+{
+    int count = 0;
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
+        count += std::abs(a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]) > 45;
+    return count;
 }
 
 // How far apart the two are over the picture's cells of 16 pixels a side, on
@@ -616,6 +643,14 @@ int main(int argc, char **argv)
     expect(mirrored > 1.0 && off * 2.0 < mirrored, "the sea mirrors the island by rays too");
     expect(with.mirrorDrawn[0] && !with.mirrorDrawn[1],
            "... and the scene is not drawn a second time for it");
+    const int jumpsPlanar = jumping(with.nextPlanar, with.seaPlanar);
+    const int jumpsRays = jumping(with.nextRays, with.seaRays);
+    std::printf("a thirtieth of a second later: %d pixels jump with the mirrored picture, %d by "
+                "rays\n",
+                jumpsPlanar, jumpsRays);
+    expect(jumpsRays * 2 <= jumpsPlanar * 3 + 400, "... and it is as calm by rays");
+    expect(with.nightDrawn, "at night it is, for the lamps' streaks");
+    expect(!with.underReady, "under the water no scene is put together for the rays");
     expect(with.seaOff == with.seaPlanar && with.seaPlanar == without.seaPlanar,
            "switched off again: the same picture as before, as on a card without ray tracing");
     return failures > 0 ? 1 : 0;
