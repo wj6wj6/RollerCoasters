@@ -990,6 +990,21 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     drawChunks(commands, m_glViewProjection, pipelines);
 }
 
+void VulkanTerrain::readyScene(VkFormat colorFormat, VkFormat depthFormat)
+{
+    if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE ||
+        (colorFormat == m_hdrFormat && raysOn() == m_hdrRays))
+        return;
+    if (m_hdrPipeline != VK_NULL_HANDLE)
+        m_renderer->waitIdle();
+    destroyPipeline(m_device, m_hdrPipeline);
+    destroyPipeline(m_device, m_seeDepthPipeline);
+    destroyPipeline(m_device, m_seeColourPipeline);
+    destroyPipeline(m_device, m_hdrSolidPipeline);
+    std::string error;
+    makeHdrPipeline(colorFormat, depthFormat, error); // none: not drawn in them
+}
+
 // Step 8a: into one of the sea's pictures, lit by the sun, with the pass's
 // camera: its clip space is OpenGL's turned to Vulkan's depth but not
 // turned over (the sea's pictures keep OpenGL's rows, see VulkanSea).
@@ -1004,17 +1019,7 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
     }
     if (!m_sun || !m_sun->on() || !uploaded() || m_layout == VK_NULL_HANDLE)
         return 0;
-    if (pass.colorFormat != m_hdrFormat || raysOn() != m_hdrRays)
-    {
-        if (m_hdrPipeline != VK_NULL_HANDLE)
-            m_renderer->waitIdle();
-        destroyPipeline(m_device, m_hdrPipeline);
-        destroyPipeline(m_device, m_seeDepthPipeline);
-        destroyPipeline(m_device, m_seeColourPipeline);
-        destroyPipeline(m_device, m_hdrSolidPipeline);
-        std::string error;
-        makeHdrPipeline(pass.colorFormat, pass.depthFormat, error);
-    }
+    readyScene(pass.colorFormat, pass.depthFormat);
     if (m_hdrPipeline == VK_NULL_HANDLE)
         return 0;
     FrameData data = m_next;

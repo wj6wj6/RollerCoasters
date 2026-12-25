@@ -165,6 +165,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     bool makeRays(VulkanRays &rays, std::string &error) override;
     void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
     // Step 8a: the track and the train into one of the sea's pictures.
+    void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();

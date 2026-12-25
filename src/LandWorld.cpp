@@ -6178,15 +6178,15 @@ struct LandWorld::Scene
 {
     Grid grid;
     Extras extras;
-    bool built = false; // every chunk has its vertex buffers
+    std::atomic<bool> built{false}; // every chunk has its vertex buffers
     // Once built, only the blocks themselves are still looked at (solidAt(),
     // the trestles); the plants, light, water levels and carving went into
     // the meshes, so those layers are let go. Made again (from the save)
     // if the meshes have to be.
     bool trimmed = false;
     std::vector<LandChunk> chunks;
-    int packed = 0;         // chunks handed over by takePacked() instead
-    BlockMesh::Arena arena; // the chunks' vertices, in a few large buffers
+    std::atomic<int> packed{0}; // chunks handed over by takePacked() instead
+    BlockMesh::Arena arena;     // the chunks' vertices, in a few large buffers
 
     // Built: the layers only the meshes needed go (see `trimmed`).
     void trim()
@@ -6595,16 +6595,21 @@ void LandWorld::buildScene(Scene &s, bool flat)
     s.meshingDone = true;
 }
 
-bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
+void LandWorld::begin(bool flat)
 {
     std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
     if (!slot)
         slot.reset(new Scene);
-    Scene &s = *slot;
+    if (!slot->built && !slot->worker.joinable())
+        slot->worker = std::thread(&LandWorld::buildScene, std::ref(*slot), flat);
+}
+
+bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
+{
+    begin(flat);
+    Scene &s = *(flat ? m_flat : m_scenery);
     if (s.built)
         return true;
-    if (!s.worker.joinable())
-        s.worker = std::thread(&LandWorld::buildScene, std::ref(s), flat);
     // the textures by number: each range keeps its batch's LandTextures index
     std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
     for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
@@ -6663,15 +6668,10 @@ bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &c
 
 bool LandWorld::prepare(bool flat, float seconds)
 {
-    std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
-    if (!slot)
-        slot.reset(new Scene);
-    Scene &s = *slot;
+    begin(flat);
+    Scene &s = *(flat ? m_flat : m_scenery);
     if (s.built)
         return true;
-
-    if (!s.worker.joinable())
-        s.worker = std::thread(&LandWorld::buildScene, std::ref(s), flat);
 
     if (m_textures.empty())
     {
@@ -6749,8 +6749,9 @@ float LandWorld::progress(bool flat) const
     const float grid = static_cast<float>(s->gridPermille.load()) / 1000.0f;
     const float meshed =
         static_cast<float>(s->chunksMeshed.load()) / static_cast<float>(kChunkCount);
-    const float lists = static_cast<float>(s->chunks.size() + static_cast<size_t>(s->packed)) /
-                        static_cast<float>(kChunkCount);
+    const float lists =
+        static_cast<float>(s->chunks.size() + static_cast<size_t>(s->packed.load())) /
+        static_cast<float>(kChunkCount);
     return 0.7f * grid + 0.2f * meshed + 0.1f * fminf(1.0f, lists * 1.25f);
 }
 

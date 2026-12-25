@@ -111,6 +111,10 @@ class PostEffects
 
     void invalidate();
     bool init();
+    // The same a shader program at a time, as AdvancedLighting::initStep(),
+    // and how far it is, 0 to 1, for a loading screen.
+    bool initStep();
+    float initProgress() const;
 
     // Height of the sea.
     float waterLevel;
@@ -187,6 +191,9 @@ class PostEffects
     void finish(const SkyState &sky, bool bloom, bool godRays, bool underwater);
 
   private:
+    void makePart(int part); // initStep()'s
+    bool findUniforms();
+
     struct Target
     {
         unsigned int fbo = 0;
@@ -218,7 +225,7 @@ class PostEffects
     void useWaterProgram(const AdvancedLighting &lighting, float time, bool orthographic,
                          bool underwater, float rain, int island);
 
-    bool m_triedInit;
+    int m_initStep; // initStep()'s next one
     bool m_ok;
     int m_style = 0;
     bool m_skyMapped = false;

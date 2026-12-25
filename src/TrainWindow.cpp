@@ -320,9 +320,6 @@ void TrainWindow::run()
 {
     TourAudio::Player audio;
     platform::setEventPump(pumpEvents);
-    // The automated runs (screenshots, --benchmark) draw as fast as they
-    // can; the window as Max FPS has it.
-    m_pacer.setLimit(automated ? 0 : savedOptions.maxFps);
 #ifdef _WIN32
     // Windows wakes a wait on its clock's tick, every 15.6 ms unless asked
     // for 1 ms: the cap's waits (8.3 ms at 120) would come out as 15.6.
@@ -337,6 +334,7 @@ void TrainWindow::run()
     }
     while (!glfwWindowShouldClose(window))
     {
+        m_pacer.setLimit(frameLimit()); // (nothing done while it stays the same)
         double now = glfwGetTime();
         // sleep until something is due: a timer, a frame already asked for;
         // while the train runs or the water, clouds and plants move (Lighting: Shader),
@@ -423,6 +421,19 @@ void TrainWindow::run()
         timeEndPeriod(1);
 #endif
     platform::setEventPump(nullptr);
+}
+
+// Max FPS (0: none, as for the automated runs). While a world loads on its
+// thread (Vulkan) at most 60 whatever it says: the loading screen's frames,
+// thousands of them without a cap, took the processor and the card from the
+// loading, which came out up to twice as long.
+int TrainWindow::frameLimit() const
+{
+    constexpr int kLoading = 60;
+    const int most = automated ? 0 : savedOptions.maxFps;
+    if (!vulkan || !vulkan->loading())
+        return most;
+    return most > 0 ? std::min(most, kLoading) : kLoading;
 }
 
 void TrainWindow::drawNow()
@@ -706,7 +717,7 @@ void TrainWindow::setMaxFps(int fps)
 {
     savedOptions.maxFps = FramePacer::valid(fps);
     if (!automated)
-        m_pacer.setLimit(savedOptions.maxFps);
+        m_pacer.setLimit(frameLimit());
     damageMe();
     if (!automated && !savedOptions.saveFile())
         std::fprintf(stderr, "Could not save the settings in %s\n", SavedOptions::kFile);

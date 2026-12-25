@@ -17,6 +17,7 @@
 #include "TrackRenderer.H"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cstddef>
 #include <glad/glad.h>
@@ -364,7 +365,8 @@ struct StaticMesh
 } gMesh;
 
 // How often the train's shapes are subdivided (setSubdivision()).
-int gSubdivision = 0;
+// (set each frame by the window's thread, read by a loading one too)
+std::atomic<int> gSubdivision{0};
 
 TrainModel::PlacementCache gPlacement;
 

@@ -411,7 +411,7 @@ PostEffects::PostEffects() : waterLevel(-1.0f)
 
 void PostEffects::invalidate()
 {
-    m_triedInit = false;
+    m_initStep = 0;
     m_ok = false;
     m_width = 0;
     m_height = 0;
@@ -471,18 +471,50 @@ void PostEffects::invalidate()
 
 bool PostEffects::init()
 {
-    if (m_triedInit)
-        return m_ok;
-    m_triedInit = true;
+    while (!initStep())
+    {
+    }
+    return m_ok;
+}
 
-    if (!glCreateShader || !glGenFramebuffers || !glBlitFramebuffer)
+namespace
+{
+constexpr int kInitSteps = 13; // makePart()'s, then where their uniforms are
+}
+
+float PostEffects::initProgress() const
+{
+    return static_cast<float>(m_initStep) / static_cast<float>(kInitSteps + 1);
+}
+
+bool PostEffects::initStep()
+{
+    if (m_initStep > kInitSteps)
+        return true;
+    if (m_initStep == 0 && (!glCreateShader || !glGenFramebuffers || !glBlitFramebuffer))
     {
         fprintf(stderr, "PostEffects: OpenGL 3.0 is not available\n");
-        return false;
+        m_initStep = kInitSteps + 1; // not tried again
+        return true;
     }
+    if (m_initStep < kInitSteps)
+        makePart(m_initStep);
+    else
+        m_ok = findUniforms();
+    ++m_initStep;
+    return m_initStep > kInitSteps;
+}
 
-    m_skyProgram = makeProgram(kSkyFragment, "sky", kNoise, kSkyHorizonGlsl);
+// One of the shader programs (the small ones two or three at a time), or
+// the coast's picture.
+void PostEffects::makePart(int part)
+{
+    switch (part)
     {
+    case 0:
+        m_skyProgram = makeProgram(kSkyFragment, "sky", kNoise, kSkyHorizonGlsl);
+        break;
+    case 1: {
         const char *vertex[6] = {kNoise,         kOceanWavesGlsl,         kLandWaterMotionGlsl,
                                  kCoastWaveGlsl, kWaterSurfaceVertexGlsl, kWaterVertex};
         const char *fragment[9] = {kNoise,
@@ -506,51 +538,80 @@ bool PostEffects::init()
             glUniform1i(loc(m_waterProgram, "uWaveState"), kWaveStateUnit);
             glUseProgram(0);
         }
+        break;
     }
-    {
+    case 2: {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kNoise, kSkyHorizonGlsl, kSsrGlsl, kWetFragment};
         m_wetProgram = makeProgramParts(vertex, 1, fragment, 4, "wet ground");
+        break;
     }
-    {
+    case 3: {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kSsrGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
                                    kMaterialFragment};
         m_materialProgram = makeProgramParts(vertex, 1, fragment, 4, "material reflections");
+        break;
     }
-    m_ssaoProgram = makeProgram(kSsaoFragment, "ssao", kNoise);
-    m_aoApplyProgram = makeProgram(kAoApplyFragment, "ao apply");
-    m_brightProgram = makeProgram(kBrightFragment, "bright");
-    m_blurProgram = makeProgram(kBlurFragment, "blur");
-    m_murkProgram = makeProgram(kMurkFragment, "night sea glow");
-    m_shaftBlurProgram = makeProgram(kShaftBlurFragment, "shaft blur");
-    m_raysProgram = makeProgram(kRaysFragment, "god rays");
-    m_compositeProgram = makeProgram(kCompositeFragment, "composite");
-    m_styleProgram = makeProgram(kStyleFragment, "style");
-    m_blackProgram = makeProgram(kBlackPointFragment, "sketch black point");
-    {
+    case 4:
+        m_ssaoProgram = makeProgram(kSsaoFragment, "ssao", kNoise);
+        m_aoApplyProgram = makeProgram(kAoApplyFragment, "ao apply");
+        break;
+    case 5:
+        m_brightProgram = makeProgram(kBrightFragment, "bright");
+        m_blurProgram = makeProgram(kBlurFragment, "blur");
+        m_murkProgram = makeProgram(kMurkFragment, "night sea glow");
+        break;
+    case 6:
+        m_shaftBlurProgram = makeProgram(kShaftBlurFragment, "shaft blur");
+        m_raysProgram = makeProgram(kRaysFragment, "god rays");
+        break;
+    case 7:
+        m_compositeProgram = makeProgram(kCompositeFragment, "composite");
+        m_styleProgram = makeProgram(kStyleFragment, "style");
+        m_blackProgram = makeProgram(kBlackPointFragment, "sketch black point");
+        break;
+    case 8: {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl, kShaftsFragment};
         m_shaftsProgram = makeProgramParts(vertex, 1, fragment, 4, "light shafts");
-        const char *mapFragment[4] = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl,
-                                      kShaftMapFragment};
-        m_shaftMapProgram = makeProgramParts(vertex, 1, mapFragment, 4, "shaft map");
+        break;
     }
-    m_underwaterProgram =
-        makeProgram(kUnderwaterFragment, "underwater", kOceanWavesGlsl, kUnderwaterOpticsGlsl);
-    {
+    case 9: {
+        const char *vertex[1] = {kQuadVertex};
+        const char *fragment[4] = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl,
+                                   kShaftMapFragment};
+        m_shaftMapProgram = makeProgramParts(vertex, 1, fragment, 4, "shaft map");
+        break;
+    }
+    case 10:
+        m_underwaterProgram =
+            makeProgram(kUnderwaterFragment, "underwater", kOceanWavesGlsl, kUnderwaterOpticsGlsl);
+        break;
+    case 11: {
         const char *vertex[1] = {kParticleVertex};
         const char *fragment[1] = {kParticleFragment};
         m_particleProgram = makeProgramParts(vertex, 1, fragment, 1, "particles");
+        break;
     }
-    buildCoastSdf();
+    case 12:
+        buildCoastSdf();
+        break;
+    default:
+        break;
+    }
+}
 
-    m_ok = m_skyProgram && m_waterProgram && m_ssaoProgram && m_aoApplyProgram && m_brightProgram &&
-           m_blurProgram && m_shaftBlurProgram && m_raysProgram && m_compositeProgram &&
-           m_styleProgram && m_blackProgram && m_underwaterProgram && m_shaftsProgram &&
-           m_shaftMapProgram && m_particleProgram && m_wetProgram && m_murkProgram &&
-           m_materialProgram && m_coastSdf;
-    if (!m_ok)
+// Whether every one was made, and where their uniforms are.
+bool PostEffects::findUniforms()
+{
+    const bool made = m_skyProgram && m_waterProgram && m_ssaoProgram && m_aoApplyProgram &&
+                      m_brightProgram && m_blurProgram && m_shaftBlurProgram && m_raysProgram &&
+                      m_compositeProgram && m_styleProgram && m_blackProgram &&
+                      m_underwaterProgram && m_shaftsProgram && m_shaftMapProgram &&
+                      m_particleProgram && m_wetProgram && m_murkProgram && m_materialProgram &&
+                      m_coastSdf;
+    if (!made)
         return false;
 
     m_skyLoc.invViewProj = loc(m_skyProgram, "uInvViewProj");

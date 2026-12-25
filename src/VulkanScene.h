@@ -39,6 +39,7 @@
 #include "VulkanTerrain.h"
 #include "WaterWaves.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -71,10 +72,10 @@ class VulkanScene
     // This frame's camera and settings.
     struct Frame
     {
-        float projection[16]; // OpenGL's matrices (MatrixMath), as TrainView makes them
-        float view[16];
-        float eye[3];  // where the camera is
-        float look[3]; // ... and which way it looks
+        float projection[16] = {}; // OpenGL's matrices (MatrixMath), as TrainView makes them
+        float view[16] = {};
+        float eye[3] = {};  // where the camera is
+        float look[3] = {}; // ... and which way it looks
         int pixelWidth = 0, pixelHeight = 0;
         float hour = 12.0f; // the time of day
         float show = -1;
@@ -184,10 +185,46 @@ class VulkanScene
         return m_uniformSamples;
     }
 
-    // Hands what is being built over to the card, a little each frame:
-    // the island, and while the sea is shown the sea floor (its thread is
-    // started the first time). True once both are there (or given up on).
-    bool build(const Frame &frame);
+    // Hands what is being built over to the card, a little each frame (for
+    // up to `seconds`): the island, and while the sea is shown the sea floor
+    // (its thread is started the first time). True once both are there (or
+    // given up on).
+    bool build(const Frame &frame, float seconds = 0.004f);
+
+    // The whole of it on a thread of its own, so the window goes on drawing
+    // its loading screen meanwhile (VulkanGame::loadWorld): the pipelines,
+    // the pictures and the copies to the card took far longer than one
+    // frame, and only the blocks were built on a thread.
+    struct Order
+    {
+        Setup setup;
+        CTrack track; // (copied: the window's own may be edited meanwhile)
+        TrackSplineType spline = TRACK_SPLINE_BSPLINE;
+        bool adaptive = true;
+        // the settings the first frame will have; no camera, and none of its
+        // pointers followed
+        Frame frame;
+        VkExtent2D window{}; // the size it will be drawn at
+    };
+    // On the window's thread first: the worlds start to be built (each on
+    // its own thread), beside what load() starts.
+    void beginLoad(const Order &order);
+    // On the loading thread: start(), setTrack(), build() to its end, then
+    // what the first frame would make before it can draw. False, with
+    // nothing kept, when start() fails or cancelLoad() was called.
+    bool load(VulkanRenderer &renderer, const Order &order, std::string &error);
+    // On the window's thread once load() is done and its thread joined: the
+    // blocks are let go of here (without keepWorld), not by load(), as the
+    // loading screen reads from them how far they are.
+    void finishLoad();
+    // For the window's thread while load() runs: to give up soon, how far it
+    // is (0 to 1), and what the loading screen says it is doing.
+    void cancelLoad()
+    {
+        m_cancel = true;
+    }
+    float loadProgress() const;
+    const char *loadStage() const;
     // "Building the island 40%" (or the sea floor) while it is, else empty.
     const std::string &buildStatus() const;
     // How far the island is from ready, 0 to 1, and whether it is being read
@@ -310,6 +347,13 @@ class VulkanScene
 
   private:
     bool seaFloorWanted(const Frame &frame) const;
+    void choose(const Setup &setup);
+    bool startPieces(VulkanRenderer &renderer, std::string &error);
+    void useSettings(const Frame &frame);
+    bool showRide(const Frame &frame);
+    void placeMovers(const Frame &frame);
+    void gatherPieces(const Frame &frame);
+    bool nextPiece(bool started);
     void startSeaFloor();
     void standTrack();
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
@@ -359,4 +403,11 @@ class VulkanScene
     bool m_stone = false; // dropStone(), waiting for the sea
     double m_stoneX = -1.0, m_stoneY = -1.0;
     bool m_post = false, m_sea = false, m_rideShown = false, m_under = false;
+    bool m_loading = false; // from beginLoad() to finishLoad()
+    // load(), read by the window's thread meanwhile
+    static constexpr int kPieces = 10; // started or put on the card, one after the other
+    std::atomic<bool> m_cancel{false};
+    std::atomic<int> m_pieces{0};          // ... so far
+    std::atomic<bool> m_started{false};    // start() is done
+    std::atomic<float> m_floorBuilt{0.0f}; // the sea floor's blocks, 0 to 1
 };

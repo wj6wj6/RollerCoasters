@@ -9,6 +9,14 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <exception>
+#include <utility>
+
+namespace
+{
+const char *const kNoWorld = "The world could not go onto the card: ";
+}
+
 bool VulkanGame::load(std::string &error)
 {
     // volk finds the Vulkan loader; GLFW is told (before glfwInit) to use
@@ -45,6 +53,7 @@ void VulkanGame::stop()
 VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack,
                                     int shadowFineSize, int shadowFarSize)
 {
+    finishLoading();
     if (m_scene && m_flat == flat)
         return m_scene.get();
     // the other island: the one left is let go of first, as TrainView's
@@ -64,14 +73,71 @@ VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack
     std::string error;
     if (!m_scene->start(m_renderer, setup, error))
     {
-        m_worldError = "The world could not go onto the card: " + error;
+        m_worldError = kNoWorld + error;
         m_scene.reset(); // (start() let go of what did start)
     }
     return m_scene.get();
 }
 
+void VulkanGame::loadWorld(const VulkanScene::Order &order)
+{
+    if (m_loader.joinable())
+        leaveWorld(); // (the other island asked for while this one loads)
+    std::unique_ptr<VulkanScene> left = std::move(m_scene);
+    m_flat = order.setup.flat;
+    m_worldError.clear();
+    ++m_generation;
+    m_scene = std::make_unique<VulkanScene>();
+    m_scene->beginLoad(order);
+    m_loadOk = false;
+    m_loadError.clear();
+    m_loadDone = false;
+    m_loader = std::thread([this, order, old = std::move(left)]() mutable {
+        // (an exception may not leave a thread: told as any other failure)
+        try
+        {
+            if (old)
+                m_renderer.waitIdle(); // its last frames may still read it
+            old.reset();
+            m_loadOk = m_scene->load(m_renderer, order, m_loadError);
+        }
+        catch (const std::exception &e)
+        {
+            m_loadError = e.what();
+        }
+        m_loadDone = true;
+    });
+}
+
+bool VulkanGame::worldLoading()
+{
+    if (m_loader.joinable() && m_loadDone)
+        finishLoading();
+    return m_loader.joinable();
+}
+
+void VulkanGame::finishLoading()
+{
+    if (!m_loader.joinable())
+        return;
+    m_loader.join();
+    if (m_loadOk)
+    {
+        m_scene->finishLoad();
+        return;
+    }
+    m_worldError = kNoWorld + m_loadError;
+    m_scene.reset(); // (load() let go of what did start)
+}
+
 void VulkanGame::leaveWorld()
 {
+    if (m_loader.joinable())
+    {
+        m_scene->cancelLoad();
+        finishLoading();
+        m_worldError.clear(); // (left, not failed)
+    }
     if (!m_scene)
         return;
     m_renderer.waitIdle(); // its last frames may still read it
@@ -84,7 +150,7 @@ bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, con
     m_gui.set(gui);
     m_guiBegin.setRenderer(&m_renderer);
     m_guiEnd.setRenderer(&m_renderer);
-    if (!world || !m_scene)
+    if (!world || !this->world()) // (a world that loads is its thread's)
         return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(),
                                     {&m_guiBegin, &m_gui, &m_guiEnd});
     std::vector<VulkanRenderer::Overlay *> overlays;
