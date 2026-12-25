@@ -18,7 +18,7 @@
 
 namespace
 {
-// The same shader as src/shaders/gui.vert and gui.frag (Vulkan's), in the
+// The same shader as src/Render/shaders/gui.vert and gui.frag (Vulkan's), in the
 // GLSL 1.20 the rest of the program's OpenGL shaders use. The vertices come
 // in through the old fixed attributes (gl_Vertex, gl_MultiTexCoord0,
 // gl_Color) set with glVertexPointer and friends, as BlockMesh's do, so

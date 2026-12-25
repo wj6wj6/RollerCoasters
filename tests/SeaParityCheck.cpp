@@ -26,7 +26,7 @@
 // Phase 3b draws the first shot at Water Reflections Off, Low and Ultra and the shot under the
 // water with Underwater Fast: the same in both, the mirrored picture as the level says, Fast
 // about as bright as Fancy (fewer shaft steps, not none).
-// Also checks, without a card, that Vulkan's shaders for the sea (src/shaders/seaQuad.vert,
+// Also checks, without a card, that Vulkan's shaders for the sea (src/Render/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
 // OpenGL's GLSL today, that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
 // from the repository root to read them) and that its table of the detail waves is what its
@@ -1355,7 +1355,7 @@ void checkShaders(bool write)
     }
     // every full screen pass under the water draws with seaQuad.vert: its
     // made-over vertex shader must be that file, or it needs its own
-    const std::string quad = readFile("src/shaders/seaQuad.vert");
+    const std::string quad = readFile("src/Render/shaders/seaQuad.vert");
     bool shared = !quad.empty();
     for (SeaGlsl::Program program :
          {SeaGlsl::Program::ShaftMap, SeaGlsl::Program::Shafts, SeaGlsl::Program::ShaftBlur,
@@ -1370,7 +1370,7 @@ void checkShaders(bool write)
 // hash made precise as SeaGlsl::port() makes the sea's.
 void checkOptics()
 {
-    const std::string frag = readFile("src/shaders/sun.frag");
+    const std::string frag = readFile("src/Render/shaders/sun.frag");
     for (const char *part : {kOceanWavesGlsl, kUnderwaterOpticsGlsl})
     {
         std::string glsl = SeaGlsl::precise(part);

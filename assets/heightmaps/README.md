@@ -4,4 +4,4 @@
 
 To keep the repository small it holds every second frame (000, 002, ... 198), each shrunk to 256 x 256 by averaging 2 x 2 texels, laid out ten to a row in a 2560 x 2560 grey PNG (about 2.2 MB instead of 14 MB). The 3D texture interpolates between the frames, so the motion stays smooth.
 
-The program uses the full sequence instead when a `HeightMap\` folder holding `000.png`, `001.png`, ... sits beside the exe (copy the course's folder there). See `src/WaterWaves.h` and ADR 0021.
+The program uses the full sequence instead when a `HeightMap\` folder holding `000.png`, `001.png`, ... sits beside the exe (copy the course's folder there). See `src/Render/Common/WaterWaves.h` and ADR 0021.

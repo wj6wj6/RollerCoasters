@@ -85,9 +85,10 @@ file(GLOB_RECURSE core_sources CONFIGURE_DEPENDS "${ROOT}/src/*.cpp")
 string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" root_regex "${ROOT}")
 list(FILTER core_sources EXCLUDE REGEX "^${root_regex}/src/Utilities/")
 list(FILTER core_sources EXCLUDE REGEX
-    "^${root_regex}/src/(main|TrainView|TrainWindow|TourAudio|TouchpadGestures|WindowsKey)\\.cpp$")
+    "^${root_regex}/src/(App/(main|TrainView|TrainWindow|TouchpadGestures|WindowsKey)|Track/TourAudio)\\.cpp$")
 add_library(RollerCoastersCore STATIC ${core_sources})
-target_include_directories(RollerCoastersCore PUBLIC "${ROOT}/src")
+include("${ROOT}/src/IncludeFolders.cmake")
+target_include_directories(RollerCoastersCore PUBLIC ${ROLLERCOASTERS_INCLUDE_FOLDERS})
 target_include_directories(RollerCoastersCore SYSTEM PUBLIC "${ROOT}/include/glm-0.9.8.5/glm")
 target_link_libraries(RollerCoastersCore PUBLIC Utilities glad volk glfw_x11)
 

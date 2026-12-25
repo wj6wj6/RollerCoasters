@@ -1,5 +1,5 @@
 // Checks the folder helpers behind the menu's Load and Save screens
-// (src/Folders.*): which files the track list shows and in what order, which
+// (src/App/Folders.*): which files the track list shows and in what order, which
 // names Save accepts, the .txt that Save adds and how a file dropped on the
 // window is copied in, in an isolated folder.
 #include "Folders.h"

@@ -33,7 +33,7 @@
 #include "SystemGL.h"
 
 #include "3DUtils.h"
-#include "../ClassicFrame.h" // (header only: the numbers Vulkan shares)
+#include "../Render/Common/ClassicFrame.h" // (header only: the numbers Vulkan shares)
 
 #include <vector>
 using std::vector;

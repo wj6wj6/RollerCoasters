@@ -156,89 +156,90 @@ target_include_directories(Utilities SYSTEM PUBLIC "${GLFW_DIR}/include")
 # program and every check. A static library, so a check links only the parts
 # it uses. tests/linux builds the same set from a glob.
 add_library(RollerCoastersCore STATIC
-    src/AdvancedLighting.h src/AdvancedLighting.cpp
-    src/SunLight.h src/SunLight.cpp
-    src/AppControl.h src/AppControl.cpp
-    src/BlockMesh.h src/BlockMesh.cpp
-    src/CallBacks.H src/CallBacks.cpp
-    src/ChaseRig.h src/ChaseRig.cpp
-    src/ClassicFrame.h
-    src/ControlPoint.H src/ControlPoint.cpp
-    src/ControlPointShape.h src/ControlPointShape.cpp
-    src/EditKeys.h src/EditKeys.cpp
-    src/EditOverlay.h src/EditOverlay.cpp
-    src/Folders.h src/Folders.cpp
-    src/FramePacer.h src/FramePacer.cpp
-    src/Frustum.h src/Frustum.cpp
-    src/GraphicsSettings.h src/GraphicsSettings.cpp
-    src/GameMenu.h src/GameMenu.cpp
-    src/Headlight.h
-    src/KeyBinds.h src/KeyBinds.cpp
-    src/LandTextures.h src/LandTextures.cpp
-    src/LandWaterMotion.h
-    src/LandWorld.h src/LandWorld.cpp
-    src/MaterialLighting.h
-    src/MaterialOptics.h
-    src/Materials.h src/Materials.cpp
-    src/MatrixMath.h
-    src/Mobs.h src/Mobs.cpp
-    src/OceanWorld.h src/OceanWorld.cpp
-    src/PerfGpu.h src/PerfGpu.cpp
-    src/PerfOverlay.h src/PerfOverlay.cpp
-    src/PerfStats.h src/PerfStats.cpp
-    src/PixelArt.h src/PixelArt.cpp
-    src/PostEffects.h src/PostEffects.cpp
-    src/RenderPlan.h src/RenderPlan.cpp
-    src/SeaCreatures.h src/SeaCreatures.cpp
-    src/SeaGlsl.h src/SeaGlsl.cpp
-    src/SeaPlan.h src/SeaPlan.cpp
-    src/SavedOptions.h src/SavedOptions.cpp
-    src/SceneClock.h
-    src/SceneSettings.h
-    src/SubdivisionSurface.h src/SubdivisionSurface.cpp
-    src/TexturePack.h src/TexturePack.cpp
-    src/Track.H src/Track.cpp
-    src/TrackHistory.h src/TrackHistory.cpp
-    src/TrackInsert.h src/TrackInsert.cpp
-    src/TrackRenderer.H src/TrackRenderer.cpp
-    src/TrackSampling.h src/TrackSampling.cpp
-    src/TourShow.h src/TourAudio.h src/TourScore.cpp
-    src/TrainModel.h src/TrainModel.cpp
-    src/TrainViewControl.cpp
-    src/TrainViewEffects.cpp
-    src/TrainViewVulkan.cpp
-    src/TransformGizmo.h src/TransformGizmo.cpp
+    src/Render/OpenGL/AdvancedLighting.h src/Render/OpenGL/AdvancedLighting.cpp
+    src/Render/Common/SunLight.h src/Render/Common/SunLight.cpp
+    src/App/AppControl.h src/App/AppControl.cpp
+    src/Render/Common/BlockMesh.h src/Render/Common/BlockMesh.cpp
+    src/App/CallBacks.H src/App/CallBacks.cpp
+    src/Edit/ChaseRig.h src/Edit/ChaseRig.cpp
+    src/Render/Common/ClassicFrame.h
+    src/Track/ControlPoint.H src/Track/ControlPoint.cpp
+    src/Edit/ControlPointShape.h src/Edit/ControlPointShape.cpp
+    src/Edit/EditKeys.h src/Edit/EditKeys.cpp
+    src/Edit/EditOverlay.h src/Edit/EditOverlay.cpp
+    src/App/Folders.h src/App/Folders.cpp
+    src/App/FramePacer.h src/App/FramePacer.cpp
+    src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
+    src/App/GraphicsSettings.h src/App/GraphicsSettings.cpp
+    src/App/GameMenu.h src/App/GameMenu.cpp
+    src/Render/Common/Headlight.h
+    src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
+    src/World/LandTextures.h src/World/LandTextures.cpp
+    src/World/LandWaterMotion.h
+    src/World/LandWorld.h src/World/LandWorld.cpp
+    src/Render/Common/MaterialLighting.h
+    src/Render/Common/MaterialOptics.h
+    src/Render/Common/Materials.h src/Render/Common/Materials.cpp
+    src/Render/Common/MatrixMath.h
+    src/World/Mobs.h src/World/Mobs.cpp
+    src/World/OceanWorld.h src/World/OceanWorld.cpp
+    src/Perf/PerfGpu.h src/Perf/PerfGpu.cpp
+    src/Perf/PerfOverlay.h src/Perf/PerfOverlay.cpp
+    src/Perf/PerfStats.h src/Perf/PerfStats.cpp
+    src/World/PixelArt.h src/World/PixelArt.cpp
+    src/Render/OpenGL/PostEffects.h src/Render/OpenGL/PostEffects.cpp
+    src/Render/Common/RenderPlan.h src/Render/Common/RenderPlan.cpp
+    src/World/SeaCreatures.h src/World/SeaCreatures.cpp
+    src/Render/Common/SeaGlsl.h src/Render/Common/SeaGlsl.cpp
+    src/Render/Common/SeaPlan.h src/Render/Common/SeaPlan.cpp
+    src/App/SavedOptions.h src/App/SavedOptions.cpp
+    src/App/SceneClock.h
+    src/App/SceneSettings.h
+    src/Track/SubdivisionSurface.h src/Track/SubdivisionSurface.cpp
+    src/World/TexturePack.h src/World/TexturePack.cpp
+    src/Track/Track.H src/Track/Track.cpp
+    src/Edit/TrackHistory.h src/Edit/TrackHistory.cpp
+    src/Edit/TrackInsert.h src/Edit/TrackInsert.cpp
+    src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
+    src/Track/TrackSampling.h src/Track/TrackSampling.cpp
+    src/Track/TourShow.h src/Track/TourAudio.h src/Track/TourScore.cpp
+    src/Track/TrainModel.h src/Track/TrainModel.cpp
+    src/App/TrainViewControl.cpp
+    src/App/TrainViewEffects.cpp
+    src/App/TrainViewVulkan.cpp
+    src/Edit/TransformGizmo.h src/Edit/TransformGizmo.cpp
     src/Ui/Gui.h src/Ui/Gui.cpp
     src/Ui/GuiGl.h src/Ui/GuiGl.cpp
     src/Ui/PixelFont.h src/Ui/PixelFont.cpp
     src/Ui/UiAtlas.h src/Ui/UiAtlas.cpp
-    src/UnderwaterOptics.h
-    src/StillPicture.h
-    src/VulkanAverage.h src/VulkanAverage.cpp
-    src/VulkanGame.h src/VulkanGame.cpp
-    src/VulkanGui.h src/VulkanGui.cpp
-    src/VulkanPreview.h src/VulkanPreview.cpp
-    src/VulkanProbe.h src/VulkanProbe.cpp
-    src/VulkanRayLight.h src/VulkanRayLight.cpp
-    src/VulkanRays.h src/VulkanRays.cpp
-    src/VulkanPlantRays.h src/VulkanPlantRays.cpp
-    src/VulkanRenderer.h src/VulkanRenderer.cpp
-    src/VulkanResources.h src/VulkanResources.cpp
-    src/VulkanTerrain.h src/VulkanTerrain.cpp
-    src/VulkanRide.h src/VulkanRide.cpp
-    src/VulkanScene.h src/VulkanScene.cpp
-    src/VulkanSea.h src/VulkanSea.cpp
-    src/VulkanSeaLife.h src/VulkanSeaLife.cpp
-    src/VulkanSeaPost.cpp
-    src/VulkanSeaUnderwater.cpp
-    src/VulkanSun.h src/VulkanSun.cpp
-    src/VulkanWaves.h src/VulkanWaves.cpp
-    src/WaterFlow.h src/WaterFlow.cpp
-    src/WaterSurface.h src/WaterSurface.cpp
-    src/WaterWaves.h src/WaterWaves.cpp
-    src/WorldShape.h src/WorldShape.cpp
-    src/ZipArchive.h src/ZipArchive.cpp)
-target_include_directories(RollerCoastersCore PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    src/Render/Common/UnderwaterOptics.h
+    src/App/StillPicture.h
+    src/Render/Vulkan/VulkanAverage.h src/Render/Vulkan/VulkanAverage.cpp
+    src/Render/Vulkan/VulkanGame.h src/Render/Vulkan/VulkanGame.cpp
+    src/Render/Vulkan/VulkanGui.h src/Render/Vulkan/VulkanGui.cpp
+    src/Render/Vulkan/VulkanPreview.h src/Render/Vulkan/VulkanPreview.cpp
+    src/Render/Vulkan/VulkanProbe.h src/Render/Vulkan/VulkanProbe.cpp
+    src/Render/Vulkan/VulkanRayLight.h src/Render/Vulkan/VulkanRayLight.cpp
+    src/Render/Vulkan/VulkanRays.h src/Render/Vulkan/VulkanRays.cpp
+    src/Render/Vulkan/VulkanPlantRays.h src/Render/Vulkan/VulkanPlantRays.cpp
+    src/Render/Vulkan/VulkanRenderer.h src/Render/Vulkan/VulkanRenderer.cpp
+    src/Render/Vulkan/VulkanResources.h src/Render/Vulkan/VulkanResources.cpp
+    src/Render/Vulkan/VulkanTerrain.h src/Render/Vulkan/VulkanTerrain.cpp
+    src/Render/Vulkan/VulkanRide.h src/Render/Vulkan/VulkanRide.cpp
+    src/Render/Vulkan/VulkanScene.h src/Render/Vulkan/VulkanScene.cpp
+    src/Render/Vulkan/VulkanSea.h src/Render/Vulkan/VulkanSea.cpp
+    src/Render/Vulkan/VulkanSeaLife.h src/Render/Vulkan/VulkanSeaLife.cpp
+    src/Render/Vulkan/VulkanSeaPost.cpp
+    src/Render/Vulkan/VulkanSeaUnderwater.cpp
+    src/Render/Vulkan/VulkanSun.h src/Render/Vulkan/VulkanSun.cpp
+    src/Render/Vulkan/VulkanWaves.h src/Render/Vulkan/VulkanWaves.cpp
+    src/World/WaterFlow.h src/World/WaterFlow.cpp
+    src/Render/OpenGL/WaterSurface.h src/Render/OpenGL/WaterSurface.cpp
+    src/Render/Common/WaterWaves.h src/Render/Common/WaterWaves.cpp
+    src/World/WorldShape.h src/World/WorldShape.cpp
+    src/World/ZipArchive.h src/World/ZipArchive.cpp)
+include(src/IncludeFolders.cmake)
+target_include_directories(RollerCoastersCore PUBLIC ${ROLLERCOASTERS_INCLUDE_FOLDERS})
 target_include_directories(RollerCoastersCore SYSTEM PUBLIC
     "${PROJECT_SOURCE_DIR}/include/glm-0.9.8.5/glm")
 target_link_libraries(RollerCoastersCore PUBLIC Utilities glad glfw volk)
@@ -250,10 +251,10 @@ endif()
 # The front end: the window, its loop and the view. On Windows also the raw
 # touchpad input and the Windows key hook, which Linux has no counterpart of.
 add_executable(RollerCoasters
-    src/main.cpp
-    src/TrainView.H src/TrainView.cpp
-    src/TrainWindow.H src/TrainWindow.cpp src/TourAudio.cpp
-    src/WindowsKey.h)
+    src/App/main.cpp
+    src/App/TrainView.H src/App/TrainView.cpp
+    src/App/TrainWindow.H src/App/TrainWindow.cpp src/Track/TourAudio.cpp
+    src/App/WindowsKey.h)
 if(ROLLERCOASTERS_LINUX)
     target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore Threads::Threads)
     find_path(PULSE_INCLUDE_DIR pulse/simple.h)
@@ -265,8 +266,8 @@ if(ROLLERCOASTERS_LINUX)
     endif()
 else()
     target_sources(RollerCoasters PRIVATE
-        src/TouchpadGestures.H src/TouchpadGestures.cpp
-        src/WindowsKey.cpp)
+        src/App/TouchpadGestures.H src/App/TouchpadGestures.cpp
+        src/App/WindowsKey.cpp)
     # hid: HidP_* parse the raw precision touchpad reports.
     target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore hid imm32 winmm)
 endif()

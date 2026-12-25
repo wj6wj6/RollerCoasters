@@ -10,7 +10,7 @@ P4（Water Surface）的 Water surface 評分有三項：Sine waves（20）、He
 ## 決策
 
 - 新設定 `SceneSettings::waves`（`World` →`Waves`、`V`、`--waves`）：`Gerstner`（預設，原樣不動）、`Height Map`、`Wave Equation`。
-- 純計算放 `src/WaterWaves.*`（沒有 OpenGL，`WaterWavesCheck` 測試），GPU 部分放 `src/WaterSurface.*`，由 `PostEffects` 擁有並在畫海面時使用。
+- 純計算放 `src/Render/Common/WaterWaves.*`（沒有 OpenGL，`WaterWavesCheck` 測試），GPU 部分放 `src/Render/OpenGL/WaterSurface.*`，由 `PostEffects` 擁有並在畫海面時使用。
 - Height Map：
   - 高度圖做成 `GL_R8` 的 3D 貼圖（寬、高是一張圖，深度是時間），三軸 `GL_REPEAT` 加三線性過濾與 mipmap：圖自然鋪滿整片海，影格之間平滑內插，序列播完接回開頭。
   - 依 P4 規格的 `H(x, z, t) = Σ b(Aᵢx + Bᵢ, Aᵢz + Bᵢ, Atᵢt + Btᵢ)` 疊三層：Aᵢ 是旋轉加縮放（52、23、9.5 單位一張，方向 20、83、149 度），Atᵢ 是 1/9、1/6.3、1/4.1 秒，各乘振幅 2.4、0.9、0.3 並扣掉圖的平均灰階；大小、方向與速度不成簡單比例，看不出格子。整片海的高低差約 0.5 單位，和 Gerstner 相近。

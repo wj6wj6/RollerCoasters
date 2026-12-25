@@ -15,6 +15,9 @@ set -eu
 cd "$(dirname "$0")/../.."
 CXX=${MINGW_CXX:-x86_64-w64-mingw32-g++-posix}
 export CXX
+# Every folder of src/, as src/IncludeFolders.cmake has them for CMake.
+FOLDERS=$(find src -type d -printf "-I%p ")
+export FOLDERS
 find src tests -name '*.cpp' -not -path 'tests/linux/*' | sort |
     xargs -P "$(nproc)" -I{} sh -c '
         "$CXX" -std=c++17 -fsyntax-only -Wshadow=local -Werror=shadow=local -D_XKEYCHECK_H "-DROLLERCOASTERS_VERSION=\"0\"" \
@@ -23,5 +26,5 @@ find src tests -name '*.cpp' -not -path 'tests/linux/*' | sort |
             -isystem include/glfw-3.4/include -isystem include/stb-2.30 \
             -isystem include/volk-1.4.341 -isystem include/vulkan-headers-1.4.341/include \
             -DVK_NO_PROTOTYPES \
-            -Isrc -Isrc/Utilities "{}" || { echo "FAIL: {}"; exit 255; }'
+            $FOLDERS "{}" || { echo "FAIL: {}"; exit 255; }'
 echo "PASS: Win32 syntax of src/ and tests/ with MinGW-w64"

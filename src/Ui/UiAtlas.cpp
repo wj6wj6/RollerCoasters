@@ -12,8 +12,8 @@
 #include "UiAtlas.h"
 #include "PixelFont.h"
 
-#include "../LandTextures.h"
-#include "../PixelArt.h"
+#include "../World/LandTextures.h"
+#include "../World/PixelArt.h"
 
 namespace
 {

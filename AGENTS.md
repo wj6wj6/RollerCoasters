@@ -16,6 +16,7 @@
 - 使用原生 CMake、clang-format 與 PowerShell 7.4+；工具版本以 `tools.json` 為準，透過 `scripts/setup-tools.ps1` 準備。
 - Clang 建置使用 `clang-cl` 與 Ninja，先執行 `scripts/setup-tools.ps1 -WithClang`；保持 Windows x64／MSVC ABI。
 - 程式同時支援 Windows 與 Linux（`linux` preset，[ADR 0033](docs/adr/0033-linux-build.md)）。Win32 專屬的程式碼放在 `#ifdef _WIN32` 裡並給 Linux 對應的做法（或說明為何沒有）；只在 Windows 的 `.cpp` 用 `target_sources` 加進 Windows 目標。
+- 新檔放進 `src/` 底下符合用途的資料夾（見 `docs/architecture.md`「模組責任」），不要放在 `src/` 第一層；檔名不能與其他資料夾裡的重複。
 - `src/` 與 `tests/` 使用 clang-format；第三方 `include/`、`lib/` 保留原始內容。
 - 更新第三方檔案需說明來源與相容性，並用 `pwsh -File scripts/check.ps1 -Stage vendor-lock` 更新指紋。
 - 編譯器警告視為錯誤。修正原因；新增抑制需在附近註解原因及範圍。

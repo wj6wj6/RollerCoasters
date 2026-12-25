@@ -9,7 +9,7 @@
 
 ## 決策
 
-- 新模組 `src/TrackSampling.*`（沒有 OpenGL）：`sampleTrackUniform()` 是原本的固定取樣；`sampleTrackAdaptive()` 每個控制點段從一整段開始，只要還不夠直就對半切：
+- 新模組 `src/Track/TrackSampling.*`（沒有 OpenGL）：`sampleTrackUniform()` 是原本的固定取樣；`sampleTrackAdaptive()` 每個控制點段從一整段開始，只要還不夠直就對半切：
   - 誤差：段內 1/4、1/2、3/4 三點離弦（兩端連線）最遠超過 `maxError`（0.02 單位，鐵軌寬 0.24 的十二分之一）。
   - 轉角：四條 1/4 弦的方向轉角加總乘 4/3（四條弦只看得到 3/4 的轉向）超過 `maxTurnDegrees`（2 度）。用加總而不是比兩端方向，S 彎中點落在弦上時也抓得到。
   - 一段最多切 9 次（512 份），尖點不會無限細分。

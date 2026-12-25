@@ -1,4 +1,4 @@
-// Video Settings levels (src/RenderPlan.*, docs/adr/0032 phase 3), without
+// Video Settings levels (src/Render/Common/RenderPlan.*, docs/adr/0032 phase 3), without
 // a graphics card: the shadow maps' sizes at each Shadows level, from Off
 // to Ultra, each level drawing at least as much as the one below; a level
 // this version does not know draws as High; the shared plan (SunLight::

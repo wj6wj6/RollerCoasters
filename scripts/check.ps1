@@ -36,11 +36,11 @@ function Get-VendorHashes {
     return $result
 }
 
-# Vulkan reads shaders as SPIR-V. The GLSL in src/shaders is compiled here, by
-# hand, into src/shaders/SpirV.h, which is committed: building needs no shader
+# Vulkan reads shaders as SPIR-V. The GLSL in src/Render/shaders is compiled here, by
+# hand, into src/Render/shaders/SpirV.h, which is committed: building needs no shader
 # compiler (the Vulkan SDK). Each source's SHA-256 is written next to its code,
 # and Test-Consistency fails when a source no longer matches its code.
-$ShaderHeader = 'src/shaders/SpirV.h'
+$ShaderHeader = 'src/Render/shaders/SpirV.h'
 # A source compiled once more with a macro defined, as its own array: sun.frag
 # for the window, where its pipelines have no second picture (step 10d), so
 # it declares no output for one (the validation layer warns of an output no
@@ -62,7 +62,7 @@ $ShaderVariants = @{
 }
 
 function Get-ShaderSources {
-    @(Get-ChildItem -Path src/shaders -File | Where-Object { $_.Extension -in @('.vert', '.frag', '.comp') } |
+    @(Get-ChildItem -Path src/Render/shaders -File | Where-Object { $_.Extension -in @('.vert', '.frag', '.comp') } |
         Sort-Object Name)
 }
 
@@ -266,7 +266,7 @@ function Test-Consistency {
         $notes = @('') + @($ShaderVariants[$source.Name] | Where-Object { $_ } | ForEach-Object { " -D$($_.Define)" })
         foreach ($note in $notes) {
             if (!$spirv.Contains("// $($source.Name)$note sha256 $hash")) {
-                $problems.Add("src/shaders/$($source.Name)$note changed since $ShaderHeader was made; run pwsh -File scripts/check.ps1 -Stage shaders")
+                $problems.Add("src/Render/shaders/$($source.Name)$note changed since $ShaderHeader was made; run pwsh -File scripts/check.ps1 -Stage shaders")
             }
         }
     }

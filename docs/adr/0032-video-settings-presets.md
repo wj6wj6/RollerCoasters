@@ -13,7 +13,7 @@
 
 第 1 期（本次）只動設定層，渲染器照舊讀同樣的開關：
 
-- 新增 `GraphicsSettings`（`src/GraphicsSettings.*`），取代 `SceneSettings` 裡的 Lighting 區塊，成為 `SceneSettings::graphics`。最上面的 `Graphics` 循環 `Classic`／`Low`／`Medium`／`High`，`apply()` 一次設好細項；改了任何細項，`match()` 認不出是哪個預設檔時顯示 `Custom`（改回去就恢復）。`High` 等於加入預設檔前的畫面，所以既有的截圖與 parity 檢查不變。
+- 新增 `GraphicsSettings`（`src/App/GraphicsSettings.*`），取代 `SceneSettings` 裡的 Lighting 區塊，成為 `SceneSettings::graphics`。最上面的 `Graphics` 循環 `Classic`／`Low`／`Medium`／`High`，`apply()` 一次設好細項；改了任何細項，`match()` 認不出是哪個預設檔時顯示 `Custom`（改回去就恢復）。`High` 等於加入預設檔前的畫面，所以既有的截圖與 parity 檢查不變。
 - 預設檔只決定畫得多精細，不決定世界裡有什麼：`Water`、`Rain`、`Scenery`、`Waves` 留在 `World`，`Time` 也搬到 `World`。`Headlight` 與 `Materials` 是 Bells & Whistles，任何預設檔都不改。
 - `Lighting` 細項是 `Shader` 或 `Classic`（原本的 `Light+`）；`Classic` 用不到的細項變灰並在說明寫「Needs Lighting: Shader」。滑鼠移到按鈕上時，按鈕下方兩行說明它做什麼，像方塊遊戲的提示。
 - 全部寫進 `data/options.txt`（和 renderer 同一個檔，`graphics:`、`lighting:`、`shadows:` … 一行一個），改了就存。第一次開啟（檔案裡還沒有 Video Settings）時，`main.cpp` 用 `VulkanProbe::probe()` 看 Vulkan 會選的卡：是內顯就用 `Medium`，否則 `High`，並寫入。自動檢查（`--screenshot`、`--benchmark`）不讀存的設定，從 `High` 開始，`--graphics` 選預設檔，`--light`、`--shadows`、`--materials` 再改細項。
@@ -36,7 +36,7 @@
 - `God Rays` 從 `Bloom` 分出來，有自己的細項（`godRays:` 一行）：Bloom 只管泛光，God Rays 只管太陽光束，合成時兩個分開加（`SeaGlsl` 的 composite、`VulkanSeaPost`）。只有 `High` 開 God Rays，`Medium` 的 Bloom 不再附帶光束。#147 存的設定檔沒有 `godRays:` 這一行：有預設檔名就照預設檔，`graphics:custom` 則跟著它的 `bloom:`（那時 Bloom 也畫光束）。色調映射只在光束有顏色時才讀光束圖。
 - `Classic` 的雨絲與頭燈當時還沒做，仍顯示「Needs Lighting: Shader」；第 3e 期補上。
 
-第 3 期分級，一項一個 PR。各級畫多少由共用的 `RenderPlan`（`src/RenderPlan.*`，像 `SeaPlan`）算一次，OpenGL 與 Vulkan 只照著做出那個大小的圖：
+第 3 期分級，一項一個 PR。各級畫多少由共用的 `RenderPlan`（`src/Render/Common/RenderPlan.*`，像 `SeaPlan`）算一次，OpenGL 與 Vulkan 只照著做出那個大小的圖：
 
 - 3a 陰影：`Shadows` 從開關變成 `Off`／`Low`／`Medium`／`High`／`Ultra`（`GraphicsSettings::Shadows`，`shadows:` 一行寫 `off`…`ultra`）。`RenderPlan::shadows()` 給兩張陰影圖的邊長：Low 只有鏡頭附近一張 1024（沒有遠處的粗圖，陰影過了細圖就淡出，和顯卡做不出粗圖時一樣）、Medium 2048＋2048、High 2048＋4096（加入分級前的大小，畫面不變）、Ultra 4096＋4096；不認得的級數照 High。`Medium` 預設檔的陰影改成 Medium，`Low` 仍是 Off。切換時 `AdvancedLighting::setShadowSizes()`、`VulkanSun::setShadowSizes()` 重做陰影圖（Vulkan 先等顯卡做完手上的幀，再把每個 descriptor set 指到新圖，海的 set 也跟著重寫一次；水面陰影的 PCF 也照細圖的 texel），新圖在下一次陰影 pass 前是空的；做不出來（記憶體不夠）就退回 High 的大小，且同樣的級數不再每幀重試。啟動時就照存的級數做圖（`VulkanScene::Setup`、`init()` 之前的 `setShadowSizes()`），不先做 High 再重做。`Classic` 的平面陰影沒有圖，所以只有開關：任何一級都算開，`Classic` 預設檔不因級數變成 Custom。舊的 `shadows:on` 保留預設檔那一行給的級數（Medium 存的檔讀回仍是 Medium），沒有預設檔時是 High；`--shadows on` 也是 High。
 - 3b 水面反射與水下：新增 `Water Reflections`（`Off`…`Ultra`，`waterReflections:` 一行）與 `Underwater`（`Fast`／`Fancy`，`underwater:` 一行）。`RenderPlan::waterReflections()` 給鏡像倒影畫不畫、它佔視窗的幾分之一、要不要在畫面上追光線（SSR）：Off 不畫倒影也不追（水面只反射天空，`uPlanarOn` 為 0）、Low 倒影 1/8 不追、Medium 1/4 不追、High 1/4 加 SSR（加入分級前的畫面）、Ultra 1/2 加 SSR（[ADR 0031](0031-quarter-reflection-one-material-ray.md) 省掉的半解析度倒影）。換級時只重做倒影那張圖（Vulkan 等手上的幀做完、重寫讀它的 set）；Off 不畫也不讀倒影（夜裡岸燈的倒影條紋也一起關掉），倒影圖保持原本大小不重做。`RenderPlan::underwater()` 給水下光柱沿每條視線走幾步：Fancy 40、Fast 16。原本想讓 Fast 整個不畫光柱，但光柱那一趟也帶著水裡散射的全部光，拿掉後水下整片變暗，所以 Fast 只少走幾步（圖、半解析度與模糊不變，亮度和 Fancy 差不到 1%）。

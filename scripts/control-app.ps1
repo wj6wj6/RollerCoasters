@@ -14,7 +14,7 @@ out/verify/, which is not committed.
   pwsh -File scripts/control-app.ps1 stop
   pwsh -File scripts/control-app.ps1 clean
 
-The program's own exit codes (src/AppControl.h): 0 passed, 1 a check failed,
+The program's own exit codes (src/App/AppControl.h): 0 passed, 1 a check failed,
 2 wrong command line. A scenario states which code it expects, so the error
 paths are checked as well as the happy ones.
 #>
