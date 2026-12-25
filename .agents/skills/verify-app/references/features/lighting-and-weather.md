@@ -28,6 +28,7 @@
 - 光線追蹤的影子（ADR 0037，只有 Vulkan 與支援的顯卡）：`smoke -Only light-rt-shadows` 和預設的 `light-shadows-ultra` 同一種畫面，影子在同一個位置、近處邊緣較銳利。`--ray-shadows on|off` 可配其他場景；`doctor` 的 `vulkan ray tracing` 那行說這張卡支不支援，不支援時畫面必須和沒加參數時一樣。
 - 光線追蹤的反射（ADR 0037 第 2 期）：`smoke -Only light-rt-reflections`；`--ray-reflections on|off` 可配其他場景（`--rain`、材質展示島、`--camera chase`）。和關掉時比：倒影在同一個位置，海面邊緣與畫面外的東西補上了，冰與金屬照得到鏡頭背後。
 - 光線追蹤的間接光（ADR 0037 第 3 期）：`smoke -Only light-rt-indirect`；`--ray-light on|off` 可配其他場景（`--camera train --u 62 --time 17` 看樹下與土坡）。和關掉時比：空曠處一樣亮，牆角與樹下較暗，沒有顆粒、沒有漏光的亮邊。
+- Path Tracing（ADR 0037 第 4 期）：`smoke -Only light-path-tracing`；`--path-tracing on --frames 64` 可配其他場景。和三個 `RT` 都開時比：整體顏色一樣，邊緣平順、暗處有反彈的光、沒有亮點或整片變亮變暗。
 - 個別效果：`--shadows off|low|medium|high|ultra`（`on` 是 High）、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--render-scale 50|60|70|80|90|100`、`--headlight on|off`、`--graphics ultra`、`--water on|off`；`Bloom`、`God Rays` 沒有 CLI 參數，要手動切換。`smoke -Only light-graphics-classic` 是 Classic 加海，`light-graphics-classic-dry` 同一個位置不開 Water（比較兩張：海與海床只在前者）；`light-graphics-low-dry` 是 Low 不開 Water，沒有任何後製也要有天空。
 
 ## 容易騙過檢查的假象
@@ -44,6 +45,7 @@
 - RT Shadows：Vulkan、支援的顯卡，`Video Settings` 捲到最下面切 `RT Shadows`：畫面立刻換、不必重開，影子位置不變；列車跑動時影子跟著車、沒有殘影；動物、風車葉片、氣球與魚也有會跟著走的影子；燈柱旁的草搖動時亮度不能跳，花草的影子跟著搖；水底（`--fly 560,-14,305,0,-45`）的影子離物體越遠越糊、邊緣隨水波晃動，不能比旁邊的沙地亮；站在樹下看地上的光點是樹葉洞的形狀。OpenGL、`Classic`、`Shadows: Off` 或不支援的顯卡時按鈕是灰的，滑上去有原因。換材質包、換島、關掉再開都不能當掉。
 - RT Reflections：同一頁最下面切 `RT Reflections`：海面的倒影不該跳位置或變黑，倒影裡的雲和岸邊不能碎成斑點或閃爍，夜裡岸邊燈光的長倒影還在，下雨時遠處沒有黑點，列車、動物、風車與氣球在倒影裡跟著動；進水下與切到俯視再回來都正常；按鈕變灰的條件和 RT Shadows 一樣（不看 `Shadows`）。
 - RT Indirect Light：最下面一列切換：畫面立刻換，轉動相機時陰暗處沒有拖影或閃爍，列車經過時旁邊的亮度跟著變；進水下、切到俯視再回來都正常；改視窗大小與 `Render Scale` 後不能當掉。
+- Path Tracing：打開後按 `T`，相機停住約 0.1 秒後 hotbar 上方出現 `Path tracing: N samples` 並一直增加，畫面越來越乾淨；移動相機、改時間、開關任何設定都從頭算；再按 `T` 恢復成平常的畫面。編輯模式與俯視相機不會累積。放著幾分鐘不會變色或當掉。
 - 特殊材質：平坦島（`--scenery off`）用 Fly 飛到北邊的展示台，繞著看：金塊是金色（不是橄欖綠），映出旁邊的草與天空；鐵塊是銀白、映出天空；鑽石與水晶頂面在太陽方向閃出細小、會隨視角移動的彩色亮點；雪面有細碎閃光；低角度看冰地板時映出展示台與樹。`Materials` 關掉時這些方塊回到原本的樣子，其他畫面完全一樣。`Materials...` 選一種材質拖動滑桿，畫面立即改變；`Reset` 回到預設；離開畫面後重開程式，數值仍在（`data/materials.txt`）；在 `Materials...` 畫面直接關視窗也一樣會存。下雨時淋濕的金屬只映一次景物（不會比晴天亮一倍）；鋼軌經過水面下或島上池塘後方時，水面上沒有多出來的倒影。Grand Tour 的鋼軌與礦車帶天空的金屬光澤，不是一片黑；正午 Grand Tour 經過岩山的岩棚與隧道（`smoke -Only light-materials-tunnel`：Chase `--u 60`；另看 `--u 59.3`）時，最後一節礦車像陰影裡的鐵，不會映出整片天空而淡成灰白色，乘客也跟著暗下來；出隧道時大約三分之一秒內漸漸亮回來，不是一格就跳亮；空曠處（`--u 22`）的列車和之前一樣；`Reflections` 切 `Sky` 時只映天空、切 `Off` 時只剩太陽高光；F3 記錄 `Screen` 的幀率差。
 
 - `Video Settings`：`Graphics` 從 `High` 依序切到 `Classic` 再回來，每一級畫面正常、F3 第二行跟著變（`Graphics: Low (shader)` 等）；把 `SSAO` 關掉顯示 `Custom`，再打開回到 `High`；滑鼠移到各按鈕上，下方兩行說明跟著換；`Lighting: Classic` 時 Bloom、God Rays、SSAO、Block Reflections、Headlight、`Materials...` 是灰的、點了沒反應；選 `Low` 後關掉程式再開，仍是 `Low`（`data/options.txt` 有 `graphics:low`）；刪掉 `data/options.txt` 後第一次開啟，RTX／GTX 是 `High`，只有內顯的電腦是 `Medium`。`--graphics low|medium|classic` 截圖與選單選同一級一樣；`--menu video` 截到這個畫面。

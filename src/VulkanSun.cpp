@@ -567,7 +567,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
                              farOn ? 1.0f : 0.0f};
     copy3(p.headPos, data.headPosition, p.headlightOn ? 1.0f : 0.0f);
     copy3(p.headDir, data.headDirection, 0.0f);
-    copy3(p.headColor, data.headColour, 0.0f);
+    copy3(p.headColor, data.headColour, static_cast<float>(m_sample));
     // The special materials' numbers, and how they mirror: the sky, in the
     // light shader; Screen's traced on screen by the sea after its scene
     // (step 10d), only in the pass it traces (each pass's horizon.w below),
@@ -639,7 +639,7 @@ void VulkanSun::readyLight(VkExtent2D size)
         return;
     if (!m_light.started())
         m_light.start(*m_renderer, m_format, m_layout, m_rays.pictureLayout());
-    m_light.ready(size, lightOn(), m_lightError);
+    m_light.ready(size, lightOn(), m_sample > 0, m_lightError);
 }
 
 // The sea's, before it draws the scene: its depth, for the traced shadows of
@@ -663,11 +663,12 @@ bool VulkanSun::traceLight(VkCommandBuffer commands, int frame, const float glPr
     std::memcpy(in.view, glView, sizeof(in.view));
     in.size = size;
     in.light = light;
+    in.sample = m_sample;
     in.sun = scene.set;
     in.pictures = m_rays.pictureSet(frame);
     if (!m_light.started())
         m_light.start(*m_renderer, m_format, m_layout, m_rays.pictureLayout());
-    if (!m_light.ready(size, light, m_lightError))
+    if (!m_light.ready(size, light, m_sample > 0, m_lightError))
     {
         writeLightSet(frame, m_cloud.view, m_cloud.view);
         return false;

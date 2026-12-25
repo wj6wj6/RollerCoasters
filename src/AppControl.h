@@ -128,6 +128,7 @@ struct Options
     Switch rayShadows = Switch::Keep;     // --ray-shadows: Video Settings > RT Shadows (ADR 0037)
     Switch rayReflections = Switch::Keep; // --ray-reflections: ... > RT Reflections
     Switch rayLight = Switch::Keep;       // --ray-light: ... > RT Indirect Light
+    Switch pathTracing = Switch::Keep;    // --path-tracing: ... > Path Tracing, and the time frozen
     Switch adaptive = Switch::Keep;       // Track > Adaptive
     Switch samples = Switch::Keep;        // Track > Samples
     // --smooth-train: Ride > Smooth Train, 0 off, else on and so many

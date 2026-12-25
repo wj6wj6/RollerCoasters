@@ -67,6 +67,10 @@ class TrainViewScene : public SceneCallbacks
     {
         return m_view->landWaterInView();
     }
+    bool surfaceWaterRound(const float eye[3]) override
+    {
+        return m_view->landWaterRound(eye);
+    }
     void drawTrainShadow() override
     {
         m_view->drawTrain(true);
@@ -179,6 +183,11 @@ void TrainView::drawLandWater()
 bool TrainView::landWaterInView() const
 {
     return m_land.waterInView(!sceneryOn());
+}
+
+bool TrainView::landWaterRound(const float eye[3]) const
+{
+    return m_land.waterRound(!sceneryOn(), eye);
 }
 
 //************************************************************************

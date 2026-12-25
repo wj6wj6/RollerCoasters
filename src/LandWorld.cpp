@@ -5267,14 +5267,17 @@ void addWaterFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
                                 : (f.normal[1] < 0 ? 0.0f : (f.corner[c][1] == 1 ? top : bottom));
             // The corners at the open surface bob, and so do those of a
             // side where it meets the open surface of lower water beside
-            // it; the other corners of a side facing the air sway, where
-            // they touch nothing but water and air (waterMark).
+            // it; the others sway, where they touch nothing but water and
+            // air (waterMark): by where the corner is alone, not by its
+            // face, or a crack opens between two that share it (it did
+            // under a fall, over the short part of its side that stands on
+            // the pond).
             const int gx = bx + f.corner[c][0], gz = bz + f.corner[c][2];
             const bool meetsLower =
                 f.normal[1] == 0 && y == bottom && bottom > 0.0f && g.get(ox, oy + 1, oz) != WATER;
             const bool bob = (open && y == top) || meetsLower;
-            const bool sway = !bob && f.normal[1] == 0 && beside == AIR &&
-                              swayFree(g, gx, gz, j + (y >= 1.0f ? 1 : 0), y == 0.0f || y >= 1.0f);
+            const bool sway =
+                !bob && swayFree(g, gx, gz, j + (y >= 1.0f ? 1 : 0), y == 0.0f || y >= 1.0f);
             v.extra[0] = waterMark(bob, sway, bob ? stirredAt(g, gx, gz, j) : 0.0f);
             // the surface bends down where it pours over an edge (lipDrop)
             const float drop = bob ? lipDrop(g, gx, gz, j) : 0.0f;
@@ -6928,6 +6931,17 @@ bool LandWorld::waterInView(bool flat) const
     const Frustum view = Frustum::current();
     for (const LandChunk &c : s.chunks)
         if (c.hasWater && view.sees(c.waterLo, c.waterHi))
+            return true;
+    return false;
+}
+
+bool LandWorld::waterRound(bool flat, const float eye[3]) const
+{
+    const Scene *s = (flat ? m_flat : m_scenery).get();
+    if (!s || !s->built)
+        return false;
+    for (const LandChunk &c : s->chunks)
+        if (c.hasWater && BlockMesh::maybeInWater(eye, c.waterLo, c.waterHi))
             return true;
     return false;
 }

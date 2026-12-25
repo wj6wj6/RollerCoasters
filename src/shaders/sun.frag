@@ -748,25 +748,45 @@ const float kWaterBend = 0.5;
 const int kSunRays = 16;
 const int kSunFirstRays = 4;
 const int kSunMoreRays = 8;
+// Whether the light from the point of the sun's disc `aside` of its middle gets
+// here, `under` below the water: from the surface up it goes straight on
+// (`above`), however it was bent on its way down, but to the same point of the
+// disc (as large as in air there: the soft edge of a pier's shadow runs on
+// across the water's edge).
+bool sunReached(vec3 from, vec3 l, vec3 aside, float blur, uint mask, float under, vec3 above)
+{
+    vec3 dir = normalize(l + aside);
+    if (under <= 0.0)
+        return !rayBlocked(from, dir, mask);
+    float reach = under / max(dir.y, 0.05);
+    return !rayBlocked(from, dir, mask, reach) &&
+           !rayBlocked(from + dir * reach, normalize(above + aside / blur), mask);
+}
 // 1 if ray i of them, from here to a point of the sun's disc, gets there.
-// under: how far below the water it is; from the surface up the light goes
-// straight on (`above`), however it was bent on its way down, but to the same
-// point of the disc (as large as in air there: the soft edge of a pier's
-// shadow runs on across the water's edge).
 int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, uint mask,
             float under, vec3 above)
 {
     float angle = float(i) * 2.39996 + noise * 6.2831853;
     float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
     vec3 aside = (a * cos(angle) + b * sin(angle)) * r;
-    vec3 dir = normalize(l + aside);
-    if (under <= 0.0)
-        return rayBlocked(from, dir, mask) ? 0 : 1;
-    float reach = under / max(dir.y, 0.05);
-    return rayBlocked(from, dir, mask, reach) ||
-                   rayBlocked(from + dir * reach, normalize(above + aside / blur), mask)
-               ? 0
-               : 1;
+    return sunReached(from, l, aside, blur, mask, under, above) ? 1 : 0;
+}
+// One picture of many that are averaged (Path Tracing, stage 4): four rays
+// anywhere on the sun's disc, a quarter of it each, others in each picture.
+float shadowSampled(vec3 from, vec3 l, vec3 a, vec3 b, float noise, float blur, uint mask,
+                    float under, vec3 above)
+{
+    float lit = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        float number = sun.headColour.w * 4.0 + float(i);
+        vec2 u = fract(vec2(noise, noise * 7.0) + fract(number * vec2(0.7548776662, 0.5698402910)));
+        float angle = (float(i) + u.x) * 1.5707963;
+        float r = sqrt(u.y) * kSunSpread * blur;
+        vec3 aside = (a * cos(angle) + b * sin(angle)) * r;
+        lit += sunReached(from, l, aside, blur, mask, under, above) ? 0.25 : 0.0;
+    }
+    return lit;
 }
 // submerge: 0 above the water to 1 well under it, `under` below its surface.
 float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool foliage, bool sways,
@@ -812,12 +832,14 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // small levels), so there they cast no shadow either, or it would be
     // black dots from nowhere. (All four pixels of a block alike, or they
     // would seem to disagree below.)
-    float fades = skyIgn(floor(gl_FragCoord.xy * 0.5));
+    float fades = fract(skyIgn(floor(gl_FragCoord.xy * 0.5)) + sun.headColour.w * 0.6180339887);
     uint mask = kRaySolid | kRayMovers | kRaySeaLife;
     if (!sways && fades >= smoothstep(90.0, 160.0, far))
         mask |= kRayPlants;
     vec3 a, b;
     rayAcross(l, a, b);
+    if (sun.headColour.w > 0.5)
+        return asks ? shadowSampled(from, l, a, b, noise, blur, mask, under, above) : (away ? 0.0 : 1.0);
     int lit = 0;
     // From the disc's edge inwards: first a few rays, all round the edge.
     if (asks)
@@ -853,6 +875,7 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
 
 // How much of the guessed light from all round the traced one leaves at least.
 const float kLeastLight = 0.5;
+const float kGuessedShare = 0.25; // (Path Tracing's)
 // ... and how much of what it is brighter by counts.
 const float kBrighterLight = 0.35;
 
@@ -1057,17 +1080,22 @@ void main()
         float same = traced.a > 0.5 ? 1.0 : 0.0;
         same *= swaying > 0.0 ? 1.0 - smoothstep(0.03, 0.15, apart) : step(apart, 0.005);
         vec3 found = traced.rgb * mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72);
+        // Neither of the next two for Path Tracing, where the light is followed
+        // on, and what each grainy picture is bent by would stay in the average:
+        // a fixed share of the guessed light instead, as an eye used to the
+        // dark still makes out a tunnel's walls.
+        bool live = sun.headColour.w < 0.5;
         // (where snow lights snow, or a canyon its walls, it is brighter than
         // the picture has room for, and the seams between the blocks drown:
         // of what is brighter than guessed only a part, of the same colour.)
         const vec3 seen = vec3(0.2126, 0.7152, 0.0722);
         float guess = dot(ambient, seen), bright = dot(found, seen);
-        if (bright > guess)
+        if (live && bright > guess)
             found *= mix(guess, bright, kBrighterLight) / bright;
         // (light that came round more than one corner is not followed: a
         // tunnel or the inside of a tree would be black. Part of the light
         // guessed above stays, so that the blocks there can be made out.)
-        ambient = mix(ambient, max(found, ambient * kLeastLight), same);
+        ambient = mix(ambient, live ? max(found, ambient * kLeastLight) : mix(found, ambient, kGuessedShare), same);
     }
 
     vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));

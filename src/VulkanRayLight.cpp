@@ -51,7 +51,8 @@ void VulkanRayLight::stop()
         return;
     m_renderer->waitIdle();
     dropPictures();
-    for (VkPipeline *pipeline : {&m_tracePipeline, &m_blurPipeline, &m_spreadPipeline})
+    for (VkPipeline *pipeline :
+         {&m_tracePipeline, &m_blurPipeline, &m_spreadPipeline, &m_pathPipeline})
         VulkanResources::destroyPipeline(m_device, *pipeline);
     for (Frame &frame : m_frames)
     {
@@ -187,6 +188,22 @@ bool VulkanRayLight::makePasses(std::string &error)
     setup.fragmentCode = SpirV::rayLightSpreadFrag;
     setup.fragmentBytes = sizeof(SpirV::rayLightSpreadFrag);
     return VulkanResources::makePipeline(m_device, setup, m_spreadPipeline, error);
+}
+
+bool VulkanRayLight::makePath(std::string &error)
+{
+    if (m_pathPipeline != VK_NULL_HANDLE)
+        return true;
+    PipelineSetup setup;
+    setup.vertexCode = SpirV::cloudMapVert;
+    setup.vertexBytes = sizeof(SpirV::cloudMapVert);
+    setup.fragmentCode = SpirV::rayPathFrag;
+    setup.fragmentBytes = sizeof(SpirV::rayPathFrag);
+    setup.layout = m_layout;
+    setup.colorFormat = kFormat;
+    setup.depthTest = false;
+    setup.depthWrite = false;
+    return VulkanResources::makePipeline(m_device, setup, m_pathPipeline, error);
 }
 
 bool VulkanRayLight::makeDepth(VkExtent2D size, std::string &error)
@@ -326,10 +343,10 @@ void VulkanRayLight::end(VkCommandBuffer commands, std::initializer_list<const I
                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-bool VulkanRayLight::ready(VkExtent2D size, bool light, std::string &error)
+bool VulkanRayLight::ready(VkExtent2D size, bool light, bool path, std::string &error)
 {
     return started() && makeDepth(size, error) &&
-           (!light || (makePasses(error) && makeLight(size, error)));
+           (!light || (makePasses(error) && makeLight(size, error) && (!path || makePath(error))));
 }
 
 bool VulkanRayLight::draw(VkCommandBuffer commands, int frame, const Scene &scene,
@@ -389,7 +406,8 @@ bool VulkanRayLight::draw(VkCommandBuffer commands, int frame, const Scene &scen
         view.camera[k] = fromView[12 + k];
         view.lastCamera[k] = m_lastCamera[k];
     }
-    view.camera[3] = static_cast<float>(m_count++ % 1024u);
+    view.camera[3] =
+        scene.sample > 0 ? static_cast<float>(scene.sample) : static_cast<float>(m_count++ % 1024u);
     view.lastCamera[3] = m_remembers ? 1.0f : 0.0f;
     sizeOf(m_size, view.size);
     sizeOf(m_half, view.half);
@@ -404,6 +422,16 @@ bool VulkanRayLight::draw(VkCommandBuffer commands, int frame, const Scene &scen
                                 &sets[set], 0, nullptr);
     };
     const VkDescriptorSet world[2] = {scene.sun, scene.pictures};
+    if (scene.sample > 0)
+    {
+        begin(commands, m_size, {&m_full});
+        bind(m_pathPipeline, kTrace);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 2, world, 0,
+                                nullptr);
+        end(commands, {&m_full});
+        m_remembers = false;
+        return true;
+    }
     begin(commands, m_half, {&m_light[now], &m_where[now]});
     bind(m_tracePipeline, kTrace);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 2, world, 0,

@@ -700,8 +700,36 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         // the loading, not for a screen, which may be off)
         countCreations();
         game.setVsync(false);
-        if (!loadAndShoot(game, "the flat island", true, lit, sky, shots.loaded, error))
+        VulkanScene::Frame still = lit; // (Path Tracing, for when the time is frozen)
+        still.pathTracing = true;
+        if (!loadAndShoot(game, "the flat island", true, still, sky, shots.loaded, error))
             break;
+        still.frozen = true;
+        const int before = madeImages;
+        for (int i = 0; i < StillPicture::kSettle + 3 && error.empty(); ++i)
+            shoot(game, sky, &still, none, shots.loaded, error);
+        if (!error.empty())
+            break;
+        std::printf("the time frozen: %d pictures averaged, %d made for it\n",
+                    game.world()->averaged(), madeImages - before);
+        expect(game.renderer().rayTracing() == (game.world()->averaged() > 0) &&
+                   madeImages == before,
+               "Path Tracing was made ready while the world loaded");
+        // A setting that changes the picture begins the average again.
+        still.particles.share = 0.5f;
+        shoot(game, sky, &still, none, shots.loaded, error);
+        const int fewerSpecks = game.world()->averaged();
+        for (int i = 0; i < StillPicture::kSettle + 1 && error.empty(); ++i)
+            shoot(game, sky, &still, none, shots.loaded, error);
+        const int again = game.world()->averaged();
+        still.reflections.mirror = !still.reflections.mirror;
+        if (error.empty())
+            shoot(game, sky, &still, none, shots.loaded, error);
+        if (!error.empty())
+            break;
+        expect(fewerSpecks == 0 && game.renderer().rayTracing() == (again > 0) &&
+                   game.world()->averaged() == 0,
+               "Particles or Water Reflections changed: the average begins again");
         for (int i = 0; i < 2; ++i) // (settled, as above)
             if (!shoot(game, sky, &lit, none, shots.loaded, error))
                 break;

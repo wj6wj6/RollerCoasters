@@ -254,9 +254,11 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     // Step 10l: and with backs culled, which way round is the front
     // (core since Vulkan 1.3, as dynamic rendering).
     // ADR 0037: and how far the depth is pushed back, where it is.
-    VkDynamicState dynamicStates[4] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkDynamicState dynamicStates[5] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     uint32_t dynamicCount = 2;
-    if (setup.cullBacks)
+    if (setup.cullAsSet)
+        dynamicStates[dynamicCount++] = VK_DYNAMIC_STATE_CULL_MODE;
+    if (setup.cullBacks || setup.cullAsSet)
         dynamicStates[dynamicCount++] = VK_DYNAMIC_STATE_FRONT_FACE;
     if (setup.depthBias)
         dynamicStates[dynamicCount++] = VK_DYNAMIC_STATE_DEPTH_BIAS;

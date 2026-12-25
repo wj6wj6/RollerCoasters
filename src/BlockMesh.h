@@ -185,6 +185,14 @@ const float kWaterMotion = 0.5f;
 // of it is in view (LandWorld::waterInView, VulkanTerrain::hasLandWater).
 bool bounds(const Batches &batches, float margin, float lo[3], float hi[3]);
 bool bounds(const std::vector<PackedVertex> &vertices, float margin, float lo[3], float hi[3]);
+// Might a camera at `eye` be in the water whose box this is? In the box, or
+// under it: a pond has faces at its top alone, its bed the blocks', so its
+// box does not reach down into it. (at worst the camera is in a cave under it)
+inline bool maybeInWater(const float eye[3], const float lo[3], const float hi[3])
+{
+    return eye[0] >= lo[0] && eye[0] <= hi[0] && eye[1] <= hi[1] && eye[2] >= lo[2] &&
+           eye[2] <= hi[2];
+}
 
 // A chunk of a block world as packed meshes in memory, for a renderer
 // without OpenGL (VulkanTerrain): LandWorld::takePacked and, step 8c of the

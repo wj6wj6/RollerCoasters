@@ -38,6 +38,7 @@
 | `7` | 新增控制點（移到軌道上出現黃色預覽點，左鍵放下） |
 | `8`／`Delete` | 刪除選取的控制點 |
 | `9`／`P` | 列車開始／停止（Run） |
+| `T` | 停住／恢復時間（`World`→`Freeze Time`）；相機照樣能動 |
 | `[`／`]` | 速度減少／增加 0.5（0–10） |
 | `Ctrl+Z`／`Ctrl+Y` | 復原／重做（最多 200 步） |
 | `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation` → `Blend` |
@@ -113,6 +114,11 @@
 - Esc →`Video Settings`：最上面 `Graphics` 選預設檔（`Classic` 是課程框架的固定光源，`Low`／`Medium`／`High`／`Ultra`），下面細項：`Lighting`、`Shadows`、`Bloom`、`God Rays`、`SSAO`、`Water Reflections`、`Underwater`、`Block Reflections`、`Particles`、`Clouds`、`Render Scale`、`Headlight`、`Fullscreen`、`Renderer`、`Materials...`。
 - `Style`：非寫實畫風，`Natural`、`Toon`（色階描邊）、`Sketch`（鉛筆素描）、`Painterly`（油畫），只有 OpenGL（`--renderer opengl --style toon`）。
 - `Materials...`：金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿各有 Roughness、Metallic、Clear Coat、Sparkle、Iridescence 等滑桿；平坦島北邊有展示台。
+- 光線追蹤（要 Vulkan 與支援的顯卡，例如 RTX；不支援時按鈕變灰並寫原因），四個開關都預設關，不受 `Graphics` 影響：
+  - `RT Shadows`：太陽陰影在任何距離都準確，離得越遠越柔。
+  - `RT Reflections`：水面、濕地與金屬照得到整個世界，畫面外的也有。
+  - `RT Indirect Light`：天空的光與旁邊東西反射過來的陽光；屋簷下與牆角變暗，紅色峽谷的陰影帶紅色。
+  - `Path Tracing`：截圖用。按 `T` 停住時間、相機不動，畫面一張一張重算並平均，下方顯示 `Path tracing: N samples`，越等越乾淨；按 F1 藏起介面後截圖。
 - 材質包：把方塊遊戲 Java 版資源包（`.zip` 或資料夾）放進 `texturepacks\` 或直接拖進視窗，在 `World`→`Texture Pack` 點選，立即換上（方塊、軌道、列車、海洋生物與動物）。
 
 ## 10. Auto Ride 展示
@@ -145,6 +151,8 @@
 | `--graphics classic\|low\|medium\|high\|ultra` | 畫質預設檔 |
 | `--adaptive on\|off`、`--samples on\|off` | 自適應細分、顯示取樣點 |
 | `--smooth-train off\|1\|2\|3`、`--cage on\|off` | 圓滑列車的細分次數、控制網格 |
+| `--ray-shadows on\|off`、`--ray-reflections on\|off`、`--ray-light on\|off` | 光線追蹤的影子、反射、間接光（Vulkan） |
+| `--path-tracing on` | 路徑追蹤，同時停住時間（Vulkan） |
 | `--pack <zip 或資料夾>` | 材質包 |
 | `--help` | 列出全部參數 |
 

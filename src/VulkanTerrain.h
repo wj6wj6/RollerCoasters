@@ -181,6 +181,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // The water on land, with the sea's pipeline bound (step 8e).
     // (only when some chunk's water box is in view)
     bool hasLandWater(const float glClip[16]) const override;
+    bool roundLandWater(const float eye[3]) const override;
     int recordLandWater(VkCommandBuffer commands, const float glClip[16]) override;
     // The glass (and the water) blended over the picture (step 9c).
     int recordSeeThrough(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass,

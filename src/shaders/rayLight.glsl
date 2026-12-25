@@ -1,12 +1,12 @@
 // The ray-traced indirect light (docs/adr/0037, stage 3): what its three
-// passes (rayLight.frag, rayLightBlur.frag, rayLightSpread.frag) share: the
+// passes (rayLight.frag, rayLightBlur.frag, rayLightSpread.frag; and rayPath.frag) share: the
 // camera, now and the frame before (VulkanRayLight's View), and where a pixel
 // of the depth picture lies in the world.
 layout(set = 0, binding = 0, std140) uniform View
 {
     mat4 fromClip; // clip space (OpenGL's) back to the world
     mat4 lastClip; // the world to the last frame's clip space
-    vec4 camera;   // w: the frame's number, for the noise
+    vec4 camera;   // w: the frame's number, for the noise (rayPath.frag: the sample's)
     vec4 lastCamera; // w: 1 when the last frame's light can be used again
     vec4 size;     // the scene's picture in pixels; 1 / that
     vec4 half_;    // this light's picture, half of it; 1 / that

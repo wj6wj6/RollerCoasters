@@ -97,6 +97,14 @@ class SceneCallbacks
     {
         return true;
     }
+    // May the eye be in that water? Then drawSurfaceWater() is called twice:
+    // for the faces seen from outside, and, with those in the picture that
+    // is looked through, for the ones round the eye.
+    virtual bool surfaceWaterRound(const float eye[3])
+    {
+        (void)eye;
+        return false;
+    }
     bool waterLater = false;
     // While the mirrored picture for the water is drawn: the water's height.
     // That pass clips away everything below it (LightingFrame::clipBelowY),

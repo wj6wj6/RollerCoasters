@@ -167,6 +167,18 @@ inline BlockMesh::PackedChunk pond()
     return packChunk(water, glass, lo, hi);
 }
 
+// Water in the air west of the pond, 2 x 2 blocks, its top 10 up: as the fall
+// beside a pond, seen from in the pond through the pond's own side.
+const float kHungWater[2] = {20.0f, -27.0f};
+inline BlockMesh::PackedChunk hungWater()
+{
+    BlockMesh::Batches water(LandTextures::TEXTURE_COUNT), glass(LandTextures::TEXTURE_COUNT);
+    addWater(kHungWater[0], kHungWater[1], 2, 2, 10.0f, water);
+    const float lo[3] = {kHungWater[0], 0.0f, kHungWater[1]},
+                hi[3] = {kHungWater[0] + 5.0f, 10.0f, kHungWater[1] + 5.0f};
+    return packChunk(water, glass, lo, hi);
+}
+
 // Step 9c: a glass tank near the island's east shore, 4 x 3 x 4 blocks,
 // open to the sea (no east wall), with 2 x 2 blocks of water 5 up in it
 // against that open side: its panes seen in the scene and mirrored in the
