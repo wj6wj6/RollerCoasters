@@ -584,13 +584,9 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
 // with no holes come first, as a geometry the card may decide alone, then
 // the leaves and other cut-outs, each hit of which the shader looks up:
 // which texture, and where in it, from the table of quads.
-bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
+void VulkanTerrain::rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t> &indices,
+                             uint32_t ends[3]) const
 {
-    if (m_raysMade || m_moving || m_vertexBuffer == VK_NULL_HANDLE)
-        return true;
-    dropRays();
-    m_rays = &rays;
-    std::vector<uint32_t> quads, indices;
     const auto take = [&](const Range &range) {
         for (int first = range.first; first + 4 <= range.first + range.count; first += 4)
         {
@@ -601,7 +597,6 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
                 indices.push_back(v + corner);
         }
     };
-    uint32_t ends[3]; // the quads up to the end of the solid blocks, the leaves, the plants
     for (int kind = 0; kind < 3; ++kind)
     {
         for (const Chunk &chunk : m_chunks)
@@ -611,6 +606,24 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
                     take(range);
         ends[kind] = static_cast<uint32_t>(quads.size() / 2);
     }
+}
+
+bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
+{
+    if (m_raysMade || (!m_moving && m_vertexBuffer == VK_NULL_HANDLE))
+        return true;
+    dropRays();
+    m_rays = &rays;
+    if (m_moving)
+    {
+        // its shape is made every frame (addRays()); the holes once
+        m_raysMade = rays.table(m_holes.data(), m_holes.size() * sizeof(uint32_t), m_holeBuffer,
+                                m_holeMemory, error);
+        return m_raysMade;
+    }
+    std::vector<uint32_t> quads, indices;
+    uint32_t ends[3];
+    rayQuads(quads, indices, ends);
     m_raysMade = true;
     if (quads.empty())
         return true; // (water alone)
@@ -663,12 +676,72 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
     return ok;
 }
 
-void VulkanTerrain::addRays(VulkanRays &rays)
+void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
 {
     if (!m_raysMade)
         return;
+    if (m_moving)
+    {
+        addMovingRays(rays, commands, frame);
+        return;
+    }
     rays.add(m_blockShape, VulkanRays::kSolid, m_blockObject);
     rays.add(m_plantShape, VulkanRays::kPlants, m_plantObject);
+}
+
+// What moves, as it stands this frame: its boxes made again in the frame's
+// own commands. (Too little to matter if it cannot be: no shadow.)
+void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
+{
+    const VkBuffer vertices = vertexBuffer(frame);
+    std::vector<uint32_t> words, indices;
+    uint32_t ends[3];
+    rayQuads(words, indices, ends);
+    if (vertices == VK_NULL_HANDLE || words.empty())
+        return;
+    const size_t quadBytes = words.size() * sizeof(uint32_t);
+    words.insert(words.end(), indices.begin(), indices.end());
+    const size_t bytes = words.size() * sizeof(uint32_t);
+    MovingTable &table = m_movingTables[frame];
+    if (bytes > table.capacity)
+    {
+        destroyBuffer(m_device, table.buffer, table.memory);
+        table = MovingTable();
+        if (!m_renderer->makeBuffer(static_cast<VkDeviceSize>(bytes * 2), VulkanRays::kInputUsage,
+                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                    table.buffer, table.memory, m_movingError) ||
+            vkMapMemory(m_device, table.memory, 0, VK_WHOLE_SIZE, 0, &table.mapped) != VK_SUCCESS)
+        {
+            destroyBuffer(m_device, table.buffer, table.memory);
+            table = MovingTable();
+            return;
+        }
+        table.capacity = bytes * 2;
+    }
+    std::memcpy(table.mapped, words.data(), bytes);
+    const VkDeviceAddress quads = rays.addressOf(table.buffer);
+    std::vector<VulkanRays::Triangles> pieces(2);
+    for (uint32_t k = 0; k < 2; ++k) // solid ones, then those with holes (the skins)
+    {
+        const uint32_t from = k == 0 ? 0 : ends[0];
+        VulkanRays::Triangles &t = pieces[k];
+        t.vertices = rays.addressOf(vertices);
+        t.stride = sizeof(BlockMesh::PackedVertex);
+        t.vertexCount = static_cast<uint32_t>(m_movingVertices.size());
+        t.indices = quads + quadBytes + static_cast<VkDeviceSize>(from) * 6 * sizeof(uint32_t);
+        t.triangles = (ends[k] - from) * 2;
+        t.holes = k == 1;
+    }
+    if (!rays.makeNow(commands, frame, pieces, m_movingShape, m_movingError))
+        return;
+    VulkanRays::Object object;
+    object.vertices = pieces[0].vertices;
+    object.vertexStride = pieces[0].stride;
+    object.quads = quads;
+    object.holes = rays.addressOf(m_holeBuffer);
+    object.cutoutQuad = ends[0];
+    rays.add(m_movingShape.shapes[frame], VulkanRays::kMovers, object);
 }
 
 // (with the card idle)
@@ -677,6 +750,12 @@ void VulkanTerrain::dropRays()
     m_raysMade = false;
     if (!m_rays)
         return;
+    m_rays->drop(m_movingShape);
+    for (MovingTable &table : m_movingTables)
+    {
+        destroyBuffer(m_device, table.buffer, table.memory);
+        table = MovingTable();
+    }
     m_rays->drop(m_blockShape);
     m_rays->drop(m_plantShape);
     destroyBuffer(m_device, m_quadBuffer, m_quadMemory);
@@ -801,7 +880,8 @@ VkBuffer VulkanTerrain::vertexBuffer(int frame)
         destroyBuffer(m_device, buffer.buffer, buffer.memory);
         buffer = MovingBuffer();
         if (!m_renderer->makeBuffer(
-                static_cast<VkDeviceSize>(bytes * 2), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                static_cast<VkDeviceSize>(bytes * 2),
+                VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 buffer.buffer, buffer.memory, m_movingError))
             return VK_NULL_HANDLE;

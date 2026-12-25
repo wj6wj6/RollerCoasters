@@ -111,9 +111,12 @@ class VulkanSun : public VulkanRenderer::Overlay
             (void)error;
             return true;
         }
-        virtual void addRays(VulkanRays &rays)
+        // (in the frame's commands: what moves makes its shape again there)
+        virtual void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         {
             (void)rays;
+            (void)commands;
+            (void)frame;
         }
 
       protected:
@@ -209,6 +212,12 @@ class VulkanSun : public VulkanRenderer::Overlay
     void setCloudShadows(bool on)
     {
         m_cloudShadows = on;
+    }
+    // ADR 0037: what stands in the scene for rays beside the casters, but is
+    // not drawn into the shadow maps (the animals, the mill, the fish).
+    void setRayMovers(std::vector<Caster *> movers)
+    {
+        m_movers = std::move(movers);
     }
     // ADR 0037, Video Settings > Ray-Traced Shadows (off by default): the
     // shadows of the scene's pictures from rays, where the card can trace
@@ -441,6 +450,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     int m_mapsMade = 0;
     // ADR 0037
     VulkanRays m_rays;
+    std::vector<Caster *> m_movers;
     bool m_wantRays = false, m_raysReady = false;
     std::string m_rayError;
     bool m_lost = false; // the maps could not be made again: off

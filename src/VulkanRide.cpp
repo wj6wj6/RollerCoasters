@@ -564,7 +564,7 @@ bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
     return true;
 }
 
-void VulkanRide::addRays(VulkanRays &rays)
+void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer, int)
 {
     VulkanRays::Object object;
     if (drawsTrack() && m_trackShape.made())

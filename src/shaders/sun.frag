@@ -90,6 +90,7 @@ layout(location = 4) in vec4 extra;
 // what the draw is made of (Materials::tag(): the id, the mask in the
 // fraction), as OpenGL's texture unit 2's coordinate (step 10c)
 layout(location = 5) flat in float material;
+layout(location = 6) in float swaying; // over 0: a plant that sways (blocksSun.vert); SUN_RAYS
 
 layout(location = 0) out vec4 outColor;
 // Step 10d: the scene's second picture (VulkanSea's, OpenGL's gl_FragData[1]):
@@ -1354,8 +1355,11 @@ float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways,
     // Started a little off the surface, or it would meet the surface itself;
     // further off, where numbers this large are coarser, a little more.
     float far = length(p - sun.camera.xyz);
-    // (A leaf the sun shines on from behind: off its other side.)
-    vec3 from = p + (dot(n, l) < 0.0 ? -n : n) * (0.01 + far * 0.0002);
+    // (A leaf the sun shines on from behind: off its other side. A plant's
+    // normal points up, along its upright face: there, off the face itself.)
+    vec3 face = normalize(cross(dFdx(p), dFdy(p)));
+    vec3 off = abs(dot(face, n)) < 0.7 ? face : n;
+    vec3 from = p + (dot(off, l) < 0.0 ? -off : off) * (0.01 + far * 0.0002);
     // (turned by a noise from pixel to pixel, as shadowIn() turns its taps)
     float rows = sun.blockLight.w;
     vec2 pixel = vec2(gl_FragCoord.x, rows > 0.0 ? rows - gl_FragCoord.y : gl_FragCoord.y);
@@ -1365,7 +1369,9 @@ float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways,
     // black dots from nowhere. (All four pixels of a block alike, or they
     // would seem to disagree below.)
     float fades = skyIgn(floor(gl_FragCoord.xy * 0.5));
-    uint mask = sways || fades < smoothstep(90.0, 160.0, far) ? kRaySolid : (kRaySolid | kRayPlants);
+    uint mask = kRaySolid | kRayMovers | kRaySeaLife;
+    if (!sways && fades >= smoothstep(90.0, 160.0, far))
+        mask |= kRayPlants;
     vec3 a, b;
     rayAcross(l, a, b);
     int lit = 0;
@@ -1478,10 +1484,10 @@ void main()
 #ifdef SUN_RAYS
 #ifdef SUN_OPAQUE
         shadow = shadowTraced(worldPosition, normalize(worldNormal), l, 1.0 + 0.3 * submerge,
-                              foliage, extra.y > 0.0, false);
+                              foliage, swaying > 0.0, false);
 #else
         shadow = shadowTraced(worldPosition, normalize(worldNormal), l, 1.0 + 0.3 * submerge,
-                              foliage, extra.y > 0.0, cut);
+                              foliage, swaying > 0.0, cut);
 #endif
 #else
         shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);

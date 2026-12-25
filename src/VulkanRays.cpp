@@ -128,6 +128,45 @@ VkDeviceAddress VulkanRays::scratchAddress(VkBuffer buffer) const
 //
 // * A shape, once
 //========================================================================
+namespace
+{
+// Triangles as Vulkan wants to be told of them.
+struct Pieces
+{
+    std::vector<VkAccelerationStructureGeometryKHR> geometries;
+    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
+    std::vector<uint32_t> counts;
+    explicit Pieces(const std::vector<VulkanRays::Triangles> &pieces)
+    {
+        for (const VulkanRays::Triangles &piece : pieces)
+        {
+            VkAccelerationStructureGeometryKHR geometry{};
+            geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+            geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+            // opaque: the card takes the hit by itself, without asking the shader
+            geometry.flags = piece.holes ? 0u : static_cast<uint32_t>(VK_GEOMETRY_OPAQUE_BIT_KHR);
+            VkAccelerationStructureGeometryTrianglesDataKHR &t = geometry.geometry.triangles;
+            t.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+            t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+            t.vertexData.deviceAddress = piece.vertices;
+            t.vertexStride = piece.stride;
+            t.maxVertex = piece.vertexCount > 0 ? piece.vertexCount - 1 : 0;
+            t.indexType = VK_INDEX_TYPE_UINT32;
+            t.indexData.deviceAddress = piece.indices;
+            geometries.push_back(geometry);
+            VkAccelerationStructureBuildRangeInfoKHR range{};
+            range.primitiveCount = piece.triangles;
+            ranges.push_back(range);
+            counts.push_back(piece.triangles);
+        }
+    }
+};
+} // namespace
+
+//************************************************************************
+//
+// * A shape, once
+//========================================================================
 bool VulkanRays::make(const std::vector<Triangles> &pieces, Shape &shape, std::string &error)
 {
     if (!started())
@@ -135,30 +174,7 @@ bool VulkanRays::make(const std::vector<Triangles> &pieces, Shape &shape, std::s
         error = "VulkanRays is not started";
         return false;
     }
-    std::vector<VkAccelerationStructureGeometryKHR> geometries;
-    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
-    std::vector<uint32_t> counts;
-    for (const Triangles &piece : pieces)
-    {
-        VkAccelerationStructureGeometryKHR geometry{};
-        geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-        geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-        // opaque: the card takes the hit by itself, without asking the shader
-        geometry.flags = piece.holes ? 0u : static_cast<uint32_t>(VK_GEOMETRY_OPAQUE_BIT_KHR);
-        VkAccelerationStructureGeometryTrianglesDataKHR &t = geometry.geometry.triangles;
-        t.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-        t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-        t.vertexData.deviceAddress = piece.vertices;
-        t.vertexStride = piece.stride;
-        t.maxVertex = piece.vertexCount > 0 ? piece.vertexCount - 1 : 0;
-        t.indexType = VK_INDEX_TYPE_UINT32;
-        t.indexData.deviceAddress = piece.indices;
-        geometries.push_back(geometry);
-        VkAccelerationStructureBuildRangeInfoKHR range{};
-        range.primitiveCount = piece.triangles;
-        ranges.push_back(range);
-        counts.push_back(piece.triangles);
-    }
+    const Pieces list(pieces);
     VkAccelerationStructureBuildGeometryInfoKHR build{};
     build.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
     build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
@@ -166,12 +182,13 @@ bool VulkanRays::make(const std::vector<Triangles> &pieces, Shape &shape, std::s
     build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
                   VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
     build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-    build.geometryCount = static_cast<uint32_t>(geometries.size());
-    build.pGeometries = geometries.data();
+    build.geometryCount = static_cast<uint32_t>(list.geometries.size());
+    build.pGeometries = list.geometries.data();
     VkAccelerationStructureBuildSizesInfoKHR sizes{};
     sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-    vkGetAccelerationStructureBuildSizesKHR(
-        m_device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, counts.data(), &sizes);
+    vkGetAccelerationStructureBuildSizesKHR(m_device,
+                                            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build,
+                                            list.counts.data(), &sizes);
 
     Shape loose; // as large as it may have to be
     VkBuffer scratch = VK_NULL_HANDLE;
@@ -199,7 +216,7 @@ bool VulkanRays::make(const std::vector<Triangles> &pieces, Shape &shape, std::s
     {
         build.dstAccelerationStructure = loose.handle;
         build.scratchData.deviceAddress = scratchAddress(scratch);
-        const VkAccelerationStructureBuildRangeInfoKHR *const range = ranges.data();
+        const VkAccelerationStructureBuildRangeInfoKHR *const range = list.ranges.data();
         ok = m_renderer->runNow(
             [&](VkCommandBuffer commands) {
                 vkCmdResetQueryPool(commands, query, 0, 1);
@@ -273,6 +290,79 @@ void VulkanRays::drop(Shape &shape) const
         vkDestroyAccelerationStructureKHR(m_device, shape.handle, nullptr);
     destroyBuffer(m_device, shape.buffer, shape.memory);
     shape = Shape();
+}
+
+//************************************************************************
+//
+// * A shape, every frame
+//========================================================================
+bool VulkanRays::makeNow(VkCommandBuffer commands, int frame, const std::vector<Triangles> &pieces,
+                         Moving &moving, std::string &error)
+{
+    if (!started())
+        return false;
+    const Pieces list(pieces);
+    VkAccelerationStructureBuildGeometryInfoKHR build{};
+    build.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+    build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+    build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    build.geometryCount = static_cast<uint32_t>(list.geometries.size());
+    build.pGeometries = list.geometries.data();
+    VkAccelerationStructureBuildSizesInfoKHR sizes{};
+    sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+    vkGetAccelerationStructureBuildSizesKHR(m_device,
+                                            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build,
+                                            list.counts.data(), &sizes);
+    Shape &shape = moving.shapes[frame];
+    if (!shape.made() || shape.bytes < sizes.accelerationStructureSize)
+    {
+        // (this frame in flight's fence was waited for: its shape is free;
+        // with room for a few more, so not every frame makes one)
+        drop(shape);
+        shape.bytes = sizes.accelerationStructureSize * 3 / 2;
+        if (!makeStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, shape.bytes,
+                           shape.buffer, shape.memory, shape.handle, error))
+        {
+            shape = Shape();
+            return false;
+        }
+        VkAccelerationStructureDeviceAddressInfoKHR where{};
+        where.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+        where.accelerationStructure = shape.handle;
+        shape.address = vkGetAccelerationStructureDeviceAddressKHR(m_device, &where);
+    }
+    if (moving.scratchBytes[frame] < sizes.buildScratchSize)
+    {
+        destroyBuffer(m_device, moving.scratch[frame], moving.scratchMemory[frame]);
+        moving.scratchBytes[frame] = 0;
+        const VkDeviceSize bytes = sizes.buildScratchSize * 3 / 2;
+        if (!m_renderer->makeBuffer(bytes + m_renderer->scratchAlignment(),
+                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, moving.scratch[frame],
+                                    moving.scratchMemory[frame], error))
+            return false;
+        moving.scratchBytes[frame] = bytes;
+    }
+    build.dstAccelerationStructure = shape.handle;
+    build.scratchData.deviceAddress = scratchAddress(moving.scratch[frame]);
+    const VkAccelerationStructureBuildRangeInfoKHR *const range = list.ranges.data();
+    vkCmdBuildAccelerationStructuresKHR(commands, 1, &build, &range);
+    builtBarrier(commands, kReaders);
+    return true;
+}
+
+void VulkanRays::drop(Moving &moving) const
+{
+    if (m_device == VK_NULL_HANDLE)
+        return;
+    for (int f = 0; f < VulkanRenderer::kMaxFramesInFlight; ++f)
+    {
+        drop(moving.shapes[f]);
+        destroyBuffer(m_device, moving.scratch[f], moving.scratchMemory[f]);
+        moving.scratchBytes[f] = 0;
+    }
 }
 
 std::vector<uint32_t> VulkanRays::holes(const std::vector<Picture> &pictures)

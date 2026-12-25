@@ -49,8 +49,10 @@ class VulkanRays
     // What a ray may hit, one bit each (gl's cull mask).
     enum Mask : uint32_t
     {
-        kSolid = 1,  // blocks (the leaves too), the track, the train
-        kPlants = 2, // flowers and grass, which sway as they are drawn
+        kSolid = 1,   // blocks (the leaves too), the track, the train
+        kPlants = 2,  // flowers and grass, which sway as they are drawn
+        kMovers = 4,  // the animals on land, the mill's sails, the balloons
+        kSeaLife = 8, // the fish and turtles (boxes the shader reads nothing of)
     };
     // What rayTracing.glsl reads about a shape (its RayObject, std430). The
     // addresses are 0 where there is nothing.
@@ -136,6 +138,21 @@ class VulkanRays
     // waits for it; then shrinks it to the size it turned out to need.
     bool make(const std::vector<Triangles> &pieces, Shape &shape, std::string &error);
     void drop(Shape &shape) const; // (the card done with it)
+
+    // A shape that changes every frame (the animals): one for each frame in
+    // flight, made again in the frame's command buffer before build(). The
+    // buffers `pieces` names are that frame's own. A quick build, not as
+    // good to trace as make()'s: there is little in it.
+    struct Moving
+    {
+        Shape shapes[VulkanRenderer::kMaxFramesInFlight];
+        VkBuffer scratch[VulkanRenderer::kMaxFramesInFlight] = {};
+        VkDeviceMemory scratchMemory[VulkanRenderer::kMaxFramesInFlight] = {};
+        VkDeviceSize scratchBytes[VulkanRenderer::kMaxFramesInFlight] = {};
+    };
+    bool makeNow(VkCommandBuffer commands, int frame, const std::vector<Triangles> &pieces,
+                 Moving &moving, std::string &error);
+    void drop(Moving &moving) const; // (the card done with it)
 
     // The textures' holes as bits, for rayTracing.glsl's rayHole(): a header of
     // two words for each texture (where its bits start, counted in words;

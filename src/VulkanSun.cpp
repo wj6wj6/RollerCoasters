@@ -457,9 +457,10 @@ void VulkanSun::readyRays()
     m_raysReady = false;
     if (!m_wantRays || !m_rays.started() || !m_rayError.empty())
         return; // (a failure is not tried again every frame: setRayShadows)
-    for (Caster *caster : m_casters)
-        if (caster && !caster->makeRays(m_rays, m_rayError))
-            return;
+    for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
+        for (Caster *caster : *casters)
+            if (caster && !caster->makeRays(m_rays, m_rayError))
+                return;
     m_raysReady = true;
 }
 
@@ -519,9 +520,10 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
         m_rays.clear();
-        for (Caster *caster : m_casters)
-            if (caster)
-                caster->addRays(m_rays);
+        for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
+            for (Caster *caster : *casters)
+                if (caster)
+                    caster->addRays(m_rays, commands, frame);
         bool moved = false;
         if (!m_rays.build(commands, frame, moved))
         {

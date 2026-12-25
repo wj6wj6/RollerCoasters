@@ -6235,6 +6235,19 @@ const std::vector<SeaCreatures::Picture> &OceanWorld::lifePictures()
     return m_lifePictures;
 }
 
+bool OceanWorld::castsShadow(const Box &box)
+{
+    bool flat = false;
+    for (int k = 0; k < 3; ++k)
+    {
+        // (such a fin is drawn a tenth of the game's pixels thick)
+        const float *axis = box.model + k * 4;
+        const float size = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+        flat = flat || size * std::fabs(box.hi[k] - box.lo[k]) < 0.02f;
+    }
+    return box.glow < 0.5f && box.picture != kGlassPicture && !(flat && box.picture >= 0);
+}
+
 void OceanWorld::boxCorner(const Box &box, int c, float position[3], float uv[2])
 {
     const SeaCreatures::Corner &k = SeaCreatures::kCube[c];

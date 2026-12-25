@@ -5,7 +5,10 @@
 //      out here from the sun's direction, is dark, every other one lit; and under the leaves each
 //      texel of the picture by itself, its holes lit (VulkanRays::holes, rayTracing.glsl's rayHole)
 //      The same with a picture of leaves that has no holes, put in while it runs, and in a world of
-//      stone alone. And a wall of leaves the sun shines on from behind: they do not shade themselves
+//      stone alone. And a wall of leaves the sun shines on from behind: they do not shade themselves;
+//      nor does a plant beside a lamp, which way ever the wind bends it. And what moves (as the
+//      animals do: VulkanTerrain::setMoving) casts its shadow where it is now, no longer where it was;
+//      and the sea's creatures stand in the rays' scene, each box where it is drawn
 //   2. the flat island with a ride: the shadows from rays lie where the shadow maps' do, and the
 //      train's go along with it
 //   3. switched off, or on a card without ray tracing (VulkanRenderer::allowRayTracing), the picture
@@ -20,6 +23,7 @@
 #include "LandWorld.h"
 #include "Materials.h"
 #include "MatrixMath.h"
+#include "OceanWorld.h"
 #include "PixelArt.h"
 #include "SunLight.h"
 #include "Track.H"
@@ -29,6 +33,7 @@
 #include "VulkanRays.h"
 #include "VulkanRenderer.h"
 #include "VulkanRide.h"
+#include "VulkanSeaLife.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
 
@@ -147,19 +152,45 @@ void addLeafWall(float facing, std::vector<BlockMesh::Vertex> &out)
     }
 }
 
+// The wall as a plant beside a lamp: its foot keeps the lamp's warm light where
+// its tips keep how far they sway (LandWorld's addPlant), so in between the
+// one number runs through nought.
+// Or it stands still (coral, bamboo): its foot and tips alike 0. Its normal is up,
+// as every plant's, not across its face; and it stands askew, as they do, so
+// its pixels lie a rounding before or behind it.
+const float kStillSlant = 0.73f;
+void addPlantWall(float facing, bool sways, std::vector<BlockMesh::Vertex> &out)
+{
+    std::vector<BlockMesh::Vertex> wall;
+    addLeafWall(facing, wall);
+    for (BlockMesh::Vertex &v : wall)
+    {
+        v.pos[0] = v.pos[2] * (sways ? 0.0f : kStillSlant);
+        v.normal[0] = 0.0f;
+        v.normal[1] = 1.0f;
+        v.extra[1] = !sways ? 0.0f : v.pos[1] > 0.0f ? 0.09f : -0.8f;
+        out.push_back(v);
+    }
+}
+
 enum class World
 {
     Little,
-    Stone,   // without the leaves
-    LeafWall // the floor and the wall
+    Stone,     // without the leaves
+    LeafWall,  // the floor and the wall
+    PlantWall, // the floor and the plant
+    StillPlant // ... that does not sway
 };
 
 std::vector<BlockMesh::PackedChunk> littleWorld(World world, float facing = 1.0f)
 {
     BlockMesh::Batches solid(LandTextures::TEXTURE_COUNT);
     addSheet(kFloor, 32.0f, solid[LandTextures::STONE]);
+    BlockMesh::Batches plants(LandTextures::TEXTURE_COUNT);
     if (world == World::LeafWall)
         addLeafWall(facing, solid[LandTextures::LEAVES_OAK]);
+    else if (world == World::PlantWall || world == World::StillPlant)
+        addPlantWall(facing, world == World::PlantWall, plants[LandTextures::LEAVES_OAK]);
     else
         addSheet(kSlab, 4.0f, solid[LandTextures::STONE]);
     if (world == World::Little)
@@ -169,6 +200,7 @@ std::vector<BlockMesh::PackedChunk> littleWorld(World world, float facing = 1.0f
         numbers.push_back(static_cast<unsigned int>(t));
     std::vector<BlockMesh::PackedChunk> chunks(1);
     chunks[0].solid = BlockMesh::pack(solid, numbers);
+    chunks[0].plant = BlockMesh::pack(plants, numbers);
     const float lo[3] = {-40.0f, 0.0f, -40.0f}, hi[3] = {40.0f, kWallHigh, 40.0f};
     for (int k = 0; k < 3; ++k)
     {
@@ -219,12 +251,13 @@ float inside(const Sheet &s, float x, float z)
     return (std::min)((std::min)(x - s.x0, s.x1 - x), (std::min)(z - s.z0, s.z1 - z));
 }
 
-LightingFrame sunFrame(const Camera &cam, const float at[3], float hour, bool shadows)
+LightingFrame sunFrame(const Camera &cam, const float at[3], float hour, bool shadows,
+                       float seconds = 3.0f)
 {
     LightingFrame frame;
     frame.timeOfDay = hour;
     frame.shadows = shadows;
-    frame.time = 3.0f;
+    frame.time = seconds;
     LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
     frame.staticSceneKey = 7;
     frame.hasFocus = true;
@@ -320,22 +353,105 @@ void checkLittleWorld(const Picture &rays, const Picture &unlit, const Camera &c
 // The wall of leaves, seen from its shady side: what shines through each leaf
 // is all there, as in the picture without shadows (nothing else stands between
 // the wall and the sun); the leaf itself does not count.
-void checkLeafWall(const Picture &rays, const Picture &unlit, const Camera &cam)
+void checkLeafWall(const Picture &rays, const Picture &unlit, const Camera &cam, const char *what,
+                   float slant = 0.0f)
 {
     int right = 0, wrong = 0;
     for (float y = 0.6f; y < kWallHigh - 0.6f; y += 0.05f)
         for (float z = -kWallHalf + 0.6f; z < kWallHalf - 0.6f; z += 0.05f)
         {
-            const int lit = brightness(unlit, cam, 0.0f, y, z);
-            const int now = brightness(rays, cam, 0.0f, y, z);
+            const int lit = brightness(unlit, cam, z * slant, y, z);
+            const int now = brightness(rays, cam, z * slant, y, z);
             if (lit >= 0)
                 ++(now > lit * 0.97f ? right : wrong);
         }
-    std::printf("the leaves with the sun behind them: %d points, %d darker than without shadows\n",
-                right + wrong, wrong);
+    std::printf("the wall: %d points, %d darker than without shadows\n", right + wrong, wrong);
     // (the floor seen through the holes lies in the light too)
-    expect(right > 5000 && wrong * 200 < right,
-           "leaves the sun shines on from behind do not shade themselves");
+    expect(right > 5000 && wrong * 200 < right, what);
+}
+
+// What moves, a board in the air: its shadow on the floor (of stone alone, the
+// slab's shadow beside it) where the board is now and not where it was.
+const Sheet kBoards[2] = {{12.0f, -18.0f, 20.0f, -10.0f, 5.0f}, {12.0f, 8.0f, 20.0f, 16.0f, 5.0f}};
+
+LandWorld::PackedChunk boardChunk(const Sheet &board)
+{
+    BlockMesh::Batches solid(LandTextures::TEXTURE_COUNT);
+    addSheet(board, 4.0f, solid[LandTextures::STONE]);
+    std::vector<unsigned int> numbers;
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers.push_back(static_cast<unsigned int>(t));
+    LandWorld::PackedChunk chunk;
+    chunk.solid = BlockMesh::pack(solid, numbers);
+    for (int k = 0; k < 3; ++k)
+    {
+        chunk.lo[k] = -40.0f;
+        chunk.hi[k] = 40.0f;
+    }
+    return chunk;
+}
+
+void checkBoard(const Picture &rays, const Picture &unlit, const Camera &cam, int now)
+{
+    const float at[3] = {0.0f, 0.0f, 0.0f};
+    FarShadowState farState;
+    SunLight::Plan plan;
+    SunLight::plan(sunFrame(cam, at, kHour, true), 2048, 4096, farState, plan);
+    const float *l = plan.sky.lightDir;
+    int right[2] = {}, wrong[2] = {}; // in the shadow, in the light
+    for (float z = -20.0f; z <= 20.0f; z += 0.13f)
+        for (float x = -30.0f; x <= 30.0f; x += 0.13f)
+        {
+            const Sheet &board = kBoards[now];
+            const float in = inside(board, x + l[0] / l[1] * board.y, z + l[2] / l[1] * board.y);
+            const Sheet &old = kBoards[1 - now];
+            const bool was = inside(old, x + l[0] / l[1] * old.y, z + l[2] / l[1] * old.y) > 0.4f;
+            const int lit = brightness(unlit, cam, x, 0.0f, z);
+            const int is = brightness(rays, cam, x, 0.0f, z);
+            if (lit < 0)
+                continue;
+            if (in > 0.4f)
+                ++(is < lit * 0.75f ? right : wrong)[0];
+            else if (was)
+                ++(is > lit * 0.97f ? right : wrong)[1];
+        }
+    std::printf(
+        "the moving board: %d points in its shadow (%d wrong), %d where it was (%d wrong)\n",
+        right[0] + wrong[0], wrong[0], right[1] + wrong[1], wrong[1]);
+    expect(right[0] > 1000 && wrong[0] == 0 && right[1] > 1000 && wrong[1] == 0,
+           "what moves casts its shadow where it is now, not where it was");
+}
+
+// The sea's creatures, without a card: the cube's corners by cubeMatrix() are
+// the box's own corners (OceanWorld::boxCorner, what is drawn).
+void checkBoxes()
+{
+    std::vector<OceanWorld::Box> boxes;
+    OceanWorld::seaLife(3.0f, boxes);
+    float most = 0.0f;
+    int casting = 0;
+    for (const OceanWorld::Box &box : boxes)
+    {
+        casting += OceanWorld::castsShadow(box);
+        float m[16];
+        VulkanSeaLife::cubeMatrix(box, m);
+        for (int c = 0; c < 24; ++c)
+        {
+            float want[3], uv[2];
+            OceanWorld::boxCorner(box, c, want, uv);
+            const float *k = SeaCreatures::kCube[c].corner;
+            for (int a = 0; a < 3; ++a)
+                most = (std::max)(most, std::fabs(m[a] * k[0] + m[4 + a] * k[1] + m[8 + a] * k[2] +
+                                                  m[12 + a] - want[a]));
+        }
+    }
+    std::printf("the sea's creatures: %zu boxes, %d cast a shadow, furthest corner off by %g\n",
+                boxes.size(), casting, static_cast<double>(most));
+    expect(casting > 1000 && most < 0.01f,
+           "each box of the sea's creatures stands where it is drawn");
+    OceanWorld::Box box = boxes[0];
+    box.glow = 1.0f;
+    expect(!OceanWorld::castsShadow(box), "what burns casts no shadow");
 }
 
 //************************************************************************
@@ -398,8 +514,9 @@ struct Run
     bool can = false;      // the card traces rays (and was let)
     bool on[3] = {};       // rays used: the little world, the island, switched off
     int instances[2] = {}; // what stood in the rays' scene
+    int creatures = 0;     // ... with the sea's creatures in it
     std::string rayError;
-    Picture littleUnlit, littleRays, wallUnlit, wallRays;
+    Picture littleUnlit, littleRays, wallUnlit, wallRays, plantRays;
     Picture unlit, maps, rays, off, movedMaps, movedRays;
 };
 
@@ -420,7 +537,8 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         VulkanRenderer renderer;
         renderer.allowRayTracing(allow);
         VulkanSun sun;
-        VulkanTerrain terrain;
+        VulkanTerrain terrain, movers;
+        VulkanSeaLife life;
         terrain.setCullSolidBacks(true);
         VulkanRide ride;
         TrackMesh mesh;
@@ -430,11 +548,12 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
              terrain.upload(littleWorld(World::Little), error) && ride.setTrack(mesh, error);
         run.can = ok && sun.canTrace();
         // One picture: as VulkanScene::frame() goes about it.
+        float seconds = 3.0f; // the wind's
         const auto shoot = [&](const Camera &cam, const float at[3], bool shadows, bool rays,
                                bool withRide, Picture &into) {
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
             ride.set(cam.viewProjection, BlockMesh::basicLights(false));
-            sun.set(sunFrame(cam, at, kHour, shadows), cam.eye);
+            sun.set(sunFrame(cam, at, kHour, shadows, seconds), cam.eye);
             sun.setCasters({&terrain, withRide ? &ride : nullptr});
             sun.setRayShadows(rays);
             sun.readyRays();
@@ -471,6 +590,23 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
                  shoot(above, at, true, true, false, shaded);
             if (ok && run.can)
                 checkLittleWorld(shaded, plain, above, kHour, Leaves::None);
+            // what moves, over that stone: rays only, no shadow map
+            ok = ok && movers.start(renderer, error, &sun) && life.start(renderer, sun, error);
+            sun.setRayMovers({&movers});
+            for (int now = 0; now < 2 && ok; ++now)
+            {
+                movers.setMoving(boardChunk(kBoards[now]));
+                ok = shoot(above, at, true, true, false, shaded);
+                if (ok && run.can)
+                    checkBoard(shaded, plain, above, now);
+            }
+            if (ok && !movers.movingError().empty())
+                std::printf("what moves: %s\n", movers.movingError().c_str());
+            sun.setRayMovers({&movers, &life});
+            life.set(3.0f);
+            ok = ok && shoot(above, at, true, true, false, shaded);
+            run.creatures = sun.rays().instances();
+            sun.setRayMovers({});
             // the wall, its face and the camera away from the sun
             FarShadowState farState;
             SunLight::Plan plan;
@@ -482,7 +618,28 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
                  shoot(facing, at, false, false, false, run.wallUnlit) &&
                  shoot(facing, at, true, true, false, run.wallRays);
             if (ok && run.can)
-                checkLeafWall(run.wallRays, run.wallUnlit, facing);
+                checkLeafWall(run.wallRays, run.wallUnlit, facing,
+                              "leaves the sun shines on from behind do not shade themselves");
+            // the plant, bent furthest one way and then the other (blocksSun.vert's
+            // sine at 1 and -1): the one that stands still for the rays is
+            // between it and the sun one of the two times
+            ok = ok && terrain.upload(littleWorld(World::PlantWall, side), error);
+            for (const float when : {1.745f, 5.236f})
+            {
+                seconds = when;
+                ok = ok && shoot(facing, at, false, false, false, plain) &&
+                     shoot(facing, at, true, true, false, run.plantRays);
+                if (ok && run.can)
+                    checkLeafWall(run.plantRays, plain, facing,
+                                  "a swaying plant beside a lamp does not shade itself");
+            }
+            seconds = 3.0f;
+            ok = ok && terrain.upload(littleWorld(World::StillPlant, side), error) &&
+                 shoot(facing, at, false, false, false, plain) &&
+                 shoot(facing, at, true, true, false, shaded);
+            if (ok && run.can)
+                checkLeafWall(shaded, plain, facing, "nor does a plant that stands still",
+                              kStillSlant);
         }
         // the island in the same pieces: their shapes made again
         ok = ok && terrain.upload(island, error);
@@ -508,6 +665,8 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         }
         run.rayError = sun.rayError();
         ride.stop();
+        life.stop();
+        movers.stop();
         terrain.stop();
         sun.stop();
         renderer.stop();
@@ -544,6 +703,7 @@ int main(int argc, char **argv)
         return require || failures > 0 ? 1 : 0;
     };
     checkHoles();
+    checkBoxes();
 
     if (volkInitialize() != VK_SUCCESS)
         return skip("no Vulkan loader");
@@ -585,6 +745,7 @@ int main(int argc, char **argv)
     {
         save(prefix + "-little.ppm", with.littleRays);
         save(prefix + "-wall.ppm", with.wallRays);
+        save(prefix + "-plant.ppm", with.plantRays);
         save(prefix + "-maps.ppm", with.maps);
         save(prefix + "-rays.ppm", with.rays);
         save(prefix + "-moved.ppm", with.movedRays);
@@ -610,6 +771,7 @@ int main(int argc, char **argv)
                 with.instances[0], with.instances[1]);
     expect(with.instances[0] == 1 && with.instances[1] > 10,
            "the island, its plants, the track and each part of the train stand in the scene");
+    expect(with.creatures > 1000, "the sea's creatures stand in it too");
     expect(with.off == with.maps && with.maps == without.maps,
            "switched off again: the shadow maps' picture, as on a card without ray tracing");
 
