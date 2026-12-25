@@ -718,9 +718,13 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
         if (!m_renderer->makeBuffer(static_cast<VkDeviceSize>(bytes * 2), VulkanRays::kInputUsage,
                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                    table.buffer, table.memory, m_movingError) ||
-            vkMapMemory(m_device, table.memory, 0, VK_WHOLE_SIZE, 0, &table.mapped) != VK_SUCCESS)
+                                    table.buffer, table.memory, m_movingError))
+            return;
+        const VkResult result =
+            vkMapMemory(m_device, table.memory, 0, VK_WHOLE_SIZE, 0, &table.mapped);
+        if (result != VK_SUCCESS)
         {
+            m_movingError = failed("vkMapMemory", result);
             destroyBuffer(m_device, table.buffer, table.memory);
             table = MovingTable();
             return;
@@ -729,23 +733,27 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
     }
     std::memcpy(table.mapped, words.data(), bytes);
     const VkDeviceAddress quads = rays.addressOf(table.buffer);
-    std::vector<VulkanRays::Triangles> pieces(2);
+    const VkDeviceAddress firstVertex = rays.addressOf(vertices);
+    std::vector<VulkanRays::Triangles> pieces;
     for (uint32_t k = 0; k < 2; ++k) // solid ones, then those with holes (the skins)
     {
         const uint32_t from = k == 0 ? 0 : ends[0];
-        VulkanRays::Triangles &t = pieces[k];
-        t.vertices = rays.addressOf(vertices);
+        if (ends[k] == from)
+            continue; // (none: its indices would start past the last one)
+        VulkanRays::Triangles t;
+        t.vertices = firstVertex;
         t.stride = sizeof(BlockMesh::PackedVertex);
         t.vertexCount = static_cast<uint32_t>(m_movingVertices.size());
         t.indices = quads + quadBytes + static_cast<VkDeviceSize>(from) * 6 * sizeof(uint32_t);
         t.triangles = (ends[k] - from) * 2;
         t.holes = k == 1;
+        pieces.push_back(t);
     }
-    if (!rays.makeNow(commands, frame, pieces, m_movingShape, m_movingError))
+    if (pieces.empty() || !rays.makeNow(commands, frame, pieces, m_movingShape, m_movingError))
         return;
     VulkanRays::Object object;
-    object.vertices = pieces[0].vertices;
-    object.vertexStride = pieces[0].stride;
+    object.vertices = firstVertex;
+    object.vertexStride = sizeof(BlockMesh::PackedVertex);
     object.quads = quads;
     object.holes = rays.addressOf(m_holeBuffer);
     object.cutoutQuad = ends[0];
