@@ -164,6 +164,24 @@ class TrainView final : public Viewport
     // The selected camera's matrices, worked out without OpenGL (the Chase
     // camera also moves its smoothed rig a step, as setProjection() does).
     void cameraMatrices(CameraMatrices &result);
+    // ... the Top view's, and the Train and Chase cameras'
+    void topMatrices(float aspect, CameraMatrices &result) const;
+    void rideMatrices(float aspect, CameraMatrices &result);
+    // The rider at the front of the train: where the train is, the eye, and
+    // which way they face (these where there is no track).
+    struct RiderFrame
+    {
+        Pnt3f position;
+        Pnt3f eye = Pnt3f(0.0f, 2.0f, 0.0f);
+        Pnt3f forward = Pnt3f(0.0f, 0.0f, 1.0f);
+        Pnt3f side;
+        Pnt3f up = Pnt3f(0.0f, 1.0f, 0.0f);
+    };
+    void leanIntoTurn(RiderFrame &rider) const;
+    void chaseMatrices(float aspect, RiderFrame rider, CameraMatrices &result);
+    Pnt3f followTrain(const ChaseRig::Train &train, const ChaseRig::Placement &open, float fovY,
+                      const Pnt3f &front);
+    void swingChase(const ChaseRig::Train &train, Pnt3f &eye, Pnt3f &look) const;
 
     // Reset the Arc ball control
     // Swaps the island's and the sea floor's textures for a texture pack's
