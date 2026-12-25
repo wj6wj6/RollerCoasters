@@ -102,6 +102,14 @@ class TrainView final : public Viewport
     // Step 10f of the move to Vulkan (TrainViewVulkan.cpp): the frame drawn
     // with Vulkan instead, when the window is Vulkan's (TrainWindow::vulkan).
     void drawVulkan(VulkanGame &game);
+    // ... its parts: the frame's settings; the world there or on its way; what
+    // of it is drawn; the camera
+    struct VulkanShot;
+    void vulkanSettings(VulkanShot &shot) const;
+    bool vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool &ready,
+                          std::string &error);
+    void vulkanWorld(VulkanShot &shot);
+    void vulkanCamera(VulkanShot &shot);
 
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
