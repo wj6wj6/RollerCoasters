@@ -74,12 +74,12 @@ bool rayHole(RayObject object, uint quad, uint triangle, vec2 bary)
 }
 
 // Whether anything of `mask` stands between p and the light far off along
-// dir. The first thing found will do: which one does not matter.
-bool rayBlocked(vec3 p, vec3 dir, uint mask)
+// dir, or within `reach`. The first thing found will do: which one does not matter.
+bool rayBlocked(vec3 p, vec3 dir, uint mask, float reach)
 {
     rayQueryEXT query;
     rayQueryInitializeEXT(query, rayScene, gl_RayFlagsTerminateOnFirstHitEXT, mask, p, 0.0, dir,
-                          4000.0);
+                          reach);
     while (rayQueryProceedEXT(query))
     {
         // (only what has holes is asked about: the rest is opaque)
@@ -94,6 +94,11 @@ bool rayBlocked(vec3 p, vec3 dir, uint mask)
     }
     return rayQueryGetIntersectionTypeEXT(query, true) !=
            gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+bool rayBlocked(vec3 p, vec3 dir, uint mask)
+{
+    return rayBlocked(p, dir, mask, 4000.0);
 }
 
 // Two directions square to dir (length 1) and to each other.

@@ -3,6 +3,7 @@
 // OpenGL's (its kVertexShader), to compare: the same world position, normal and
 // per-vertex extras handed on, and the plants swaying.
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // BlockMesh::PackedVertex, 44 bytes, this time with its four extras
 layout(location = 0) in vec3 position; // world units
@@ -86,17 +87,15 @@ vec3 landWaterMotion(float mark, vec3 p, float t, out float stirred)
     return d;
 }
 
+#include "plantSway.glsl"
+
 void main()
 {
     vec3 world = position;
     // Only what asks for it sways (kelp, sea grass, flowers), the tips most.
     float sway = extraIn.y;
     if (sway > 0.0)
-    {
-        float phase = sun.camera.w * 0.9 + world.x * 0.05 + world.z * 0.04;
-        world.x += sin(phase) * 1.4 * sway;
-        world.z += cos(phase * 0.8 + 1.3) * 1.0 * sway;
-    }
+        world += plantSway(world, sway, sun.camera.w);
     // The island's water moves a little, as the sea does; the picture on
     // its surface drifts slowly (AdvancedLighting's kVertexShader).
     uv = atlas;

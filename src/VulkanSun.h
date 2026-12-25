@@ -263,6 +263,15 @@ class VulkanSun : public VulkanRenderer::Overlay
     // the casters' box (as TrainView fills them for OpenGL), and where the
     // camera is. Works out SunLight::plan().
     void set(const LightingFrame &frame, const float camera[3]);
+    // set()'s: the clock everything that sways goes by, and the camera
+    float seconds() const
+    {
+        return m_input.time;
+    }
+    const float *eye() const
+    {
+        return m_passInput[kMainPass].camera;
+    }
     // VulkanSea's passes (kReflectionPass, kScenePass) for the next frame:
     // where the camera is (mirrored for the reflection), what is cut away
     // below clipBelowY. Their colour is HDR, linear, for the last pass to
