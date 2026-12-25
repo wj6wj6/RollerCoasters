@@ -116,7 +116,7 @@ struct Shot
     // has none for the first minutes)
     float seconds = kSeconds;
 };
-const int kShots = 17;
+const int kShots = 18;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -133,11 +133,13 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {16.6f, WaveModel::Gerstner, 7},
                                 {12.0f, WaveModel::Gerstner, 8},
                                 {22.0f, WaveModel::Gerstner, 8},
-                                {12.0f, WaveModel::Gerstner, 9}};
-const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
-const int kHighShot = 13;  // (the horizon from high up, towards the sun; three from here on)
-const int kMovedShot = 16; // (kHighShot + 1's view from elsewhere: other clouds)
-const int kLowShot = 0;    // (ADR 0032 phase 3a: drawn again at Shadows Low)
+                                {12.0f, WaveModel::Gerstner, 9},
+                                {11.0f, WaveModel::Gerstner, 10}};
+const int kTopShot = 10;    // (step 10f: the Top camera, orthographic)
+const int kHighShot = 13;   // (the horizon from high up, towards the sun; three from here on)
+const int kMovedShot = 16;  // (kHighShot + 1's view from elsewhere: other clouds)
+const int kInsideShot = 17; // (from inside the pond)
+const int kLowShot = 0;     // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // ADR 0032 phase 3b: shots drawn again at another Water Reflections level
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
@@ -200,18 +202,19 @@ std::string shotName(const Shot &shot)
     char name[64];
     std::snprintf(name, sizeof(name), "%.0f:00, %s%s", static_cast<double>(shot.hour),
                   WaterWaves::name(shot.waves),
-                  shot.pack          ? ", the fish in a texture pack's pictures"
-                  : shot.camera == 1 ? ", the fish"
-                  : shot.camera == 2 ? ", under the water"
-                  : shot.camera == 3 ? ", the pond in the rain"
-                  : shot.camera == 4 ? ", the fish close, plain"
-                  : shot.camera == 5 ? ", the sea at night"
-                  : shot.camera == 6 ? ", the Top camera"
-                  : shot.camera == 7 ? ", the horizon from high up, towards the sun"
-                  : shot.camera == 8 ? ", the horizon from high up"
-                  : shot.camera == 9 ? ", the horizon from elsewhere"
-                  : !shot.water      ? ", Water off"
-                                     : "");
+                  shot.pack           ? ", the fish in a texture pack's pictures"
+                  : shot.camera == 1  ? ", the fish"
+                  : shot.camera == 2  ? ", under the water"
+                  : shot.camera == 3  ? ", the pond in the rain"
+                  : shot.camera == 4  ? ", the fish close, plain"
+                  : shot.camera == 5  ? ", the sea at night"
+                  : shot.camera == 6  ? ", the Top camera"
+                  : shot.camera == 7  ? ", the horizon from high up, towards the sun"
+                  : shot.camera == 8  ? ", the horizon from high up"
+                  : shot.camera == 9  ? ", the horizon from elsewhere"
+                  : shot.camera == 10 ? ", from inside the pond"
+                  : !shot.water       ? ", Water off"
+                                      : "");
     return name;
 }
 int failures = 0;
@@ -334,6 +337,8 @@ const FishSpot &fishSpot()
 // far sea's depth is): the sea's end, the haze and the sky above it.
 // 8: the same, the other way: no sun by day, the moon at 22:00.
 // 9: as 8, 500 units to its side: the clouds stay behind, so others are seen.
+// 10: in the pond's water, looking out through its west side and its top at
+// the grass, the track and the sky.
 Camera camera(int which)
 {
     Camera c;
@@ -363,7 +368,7 @@ Camera camera(int which)
     const FishSpot &fish = fishSpot();
     const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
     const float low = (std::min)(fish.aside[1] + 3.0f, -3.0f);
-    const float views[10][2][3] = {
+    const float views[11][2][3] = {
         {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
         {{x, 6.0f, z - 26.5f}, {x, y, z}},
         {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
@@ -373,10 +378,11 @@ Camera camera(int which)
         {}, // (6, above)
         {{0.0f, 600.0f, 0.0f}, {-990.0f, 424.0f, 139.0f}},
         {{0.0f, 600.0f, 0.0f}, {990.0f, 424.0f, -139.0f}},
-        {{0.0f, 600.0f, -500.0f}, {990.0f, 424.0f, -639.0f}}};
-    if (which < 0 || which > 9)
+        {{0.0f, 600.0f, -500.0f}, {990.0f, 424.0f, -639.0f}},
+        {{42.0f, 1.2f, -17.0f}, {0.0f, 7.0f, -12.0f}}};
+    if (which < 0 || which > 10)
         return c; // (no such camera; MSVC's analysis asks)
-    const bool high = which >= 7;
+    const bool high = which >= 7 && which <= 9;
     const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
@@ -2491,6 +2497,23 @@ int main(int argc, char **argv)
                 const double sea = brightness({picture->begin(), picture->begin() + strip});
                 std::printf("%s: the sea's brightness %.1f\n", name.c_str(), sea);
                 expect(sea > 160.0, "the Top camera's sea mirrors the clouds");
+            }
+        if (shot == kInsideShot)
+            // The grass outside, green through the pond's side: its face
+            // points away from a camera in the water, and was a mirror of
+            // the sky (by rays, stripes from edge to edge).
+            for (const std::vector<unsigned char> *picture : {&opengl[shot], &vk[shot]})
+            {
+                const std::vector<unsigned char> grass = bottomThird(*picture);
+                double sum[3] = {0.0, 0.0, 0.0};
+                for (size_t i = 0; i + 3 < grass.size(); i += 4)
+                    for (size_t c = 0; c < 3; ++c)
+                        sum[c] += grass[i + c];
+                const double pixels = static_cast<double>(grass.size()) / 4.0;
+                const double greener = (sum[1] - (std::max)(sum[0], sum[2])) / pixels;
+                std::printf("%s: the lower third %.1f greener than red or blue\n", name.c_str(),
+                            greener);
+                expect(greener > 25.0, "from inside the pond the grass outside is seen");
             }
         if (shot == kTopShot)
         {

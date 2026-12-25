@@ -820,6 +820,35 @@ void main()
         gl_FragColor = vec4(col, 1.0);
         return;
     }
+    // The water on land from inside it: the camera in a falling column, or
+    // under a pond. Its faces' normals point out of the water, away from the
+    // camera there, and taken as they were the face became a perfect mirror
+    // (Schlick at a negative cosine) of rays that ran along it, smeared into
+    // stripes from edge to edge. From inside the world outside shows through,
+    // tinted by the water on the way to the face and wavered by its streaks,
+    // and only at a grazing angle does the face shine with the water's own
+    // light. (by the triangle's own side: the normal is smooth over the bend
+    // at the top and can point away on a face seen from in front)
+    if (uIsland != 0) {
+        vec3 side = cross(dFdx(P), dFdy(P));
+        if (dot(side, faceN) < 0.0)
+            side = -side;
+        if (dot(side, V) < 0.0) {
+            vec2 iuv = clamp(suv - (N.xz - faceN.xz) * 0.024, vec2(0.002), vec2(0.998));
+            if (texture2D(uDepth, iuv).r < gl_FragCoord.z)
+                iuv = suv;
+            vec3 outside = uSkyOnly != 0 ? skyEnv(-V) : texture2D(uRefraction, iuv).rgb;
+            vec3 through = exp(-(1.2 + min(dist, 16.0) * 0.55) * vec3(0.55, 0.13, 0.20));
+            vec3 own = vec3(0.003, 0.020, 0.017) *
+                       (uLightColor * clamp(uLightDir.y * 2.0, 0.0, 1.0) *
+                            mix(0.55, 1.0, waterShadowAt(P)) +
+                        uZenith * 2.2);
+            float graze = pow(1.0 - clamp(-dot(N, V), 0.0, 1.0), 4.0);
+            vec3 inside = outside * through + own * (1.0 - through);
+            gl_FragColor = vec4(mix(inside, inside * 0.55 + own * 1.6, graze), 1.0);
+            return;
+        }
+    }
     // (on the water on land only the ripples bend the view, not the slope
     // of the face, or the bend over an edge would show what is far away)
     vec2 distort = (uIsland != 0 ? N.xz - faceN.xz : N.xz) * 0.03;
