@@ -303,6 +303,12 @@ class VulkanSun : public VulkanRenderer::Overlay
     // this frame: traceable, and the frame (set()) asks for them
     // (SeaPlan::materialsTraced).
     bool materialsTraced() const;
+    // ... and whether they mirror anything at all (Block Reflections)
+    bool materialsMirror() const
+    {
+        return m_input.materials &&
+               m_input.materialReflections != static_cast<int>(Materials::Reflections::Off);
+    }
     // The shadow maps, before the scene; and this frame's uniform buffer.
     bool prepare(VkCommandBuffer commands, int frame) override;
     void record(VkCommandBuffer, int, VkExtent2D) override

@@ -121,7 +121,7 @@ struct GraphicsSettings
     // the picture is as without it, and the choice kept
     bool rayShadows = false;
     // ... and RT Reflections: what the water, wet ground and the special
-    // materials mirror, whatever Water Reflections says
+    // materials mirror, where Water and Block Reflections are not Off
     bool rayReflections = false;
     // Render Scale: the shader path's 3D picture drawn at this share of the
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);

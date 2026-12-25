@@ -536,8 +536,11 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // only, and the fish for their shadows only)
     m_sun.setRayMovers({movers, m_under && in.rayShadows ? &m_life : nullptr});
     m_sun.setRayShadows(in.rayShadows && in.sun);
-    m_sun.setRayReflections(in.rayReflections && in.sun);
     m_seaPiece.setRayReflections(in.rayReflections);
+    // (no scene for them where nothing mirrors, or the sea could not make
+    // their pipelines: the materials are then lit as without them)
+    m_sun.setRayReflections(in.rayReflections && in.sun && m_seaPiece.rayError().empty() &&
+                            (in.reflections.mirror || m_sun.materialsMirror()));
     m_sun.readyRays();
     // OpenGL's order: drawGround() (the island, what moves on it),
     // drawUnderwater() (the sea floor, its life), the sky (step 10n: only

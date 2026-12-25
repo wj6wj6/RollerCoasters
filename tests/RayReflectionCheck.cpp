@@ -9,7 +9,8 @@
 //   2. the flat island and the ride in the sea: nearly the mirrored picture's reflection, which is
 //      not drawn then (but at night, for the lamps' streaks), and as calm: from one frame to the
 //      next no more of the sea jumps. Under the water no scene is put together for the rays
-//   3. switched off, or on a card without ray tracing, the picture is the old one to the pixel
+//   3. a soaked floor: mirrors what is out of the picture; Water Reflections Off: nothing does
+//   4. switched off, or on a card without ray tracing, the picture is the old one to the pixel
 // The validation layer finds nothing wrong in any of it.
 //
 // The shadow maps soften the edges of the shadows a camera sees and the rays do not, so a small share
@@ -143,7 +144,7 @@ BlockMesh::PackedChunk chunkOf(const BlockMesh::Batches &solid)
 
 const float kMirror[4] = {-9.0f, 1.0f, 9.0f, 13.0f}; // x0, y0, x1, y1
 
-std::vector<BlockMesh::PackedChunk> room(bool mirror)
+std::vector<BlockMesh::PackedChunk> room(bool mirror, bool floor = false)
 {
     BlockMesh::Batches solid(kTextures);
     const float white[3] = {1.0f, 1.0f, 1.0f}, paint[3] = {0.9f, 0.7f, 1.0f};
@@ -151,6 +152,18 @@ std::vector<BlockMesh::PackedChunk> room(bool mirror)
     addSheet(-40.0f, -20.0f, 40.0f, 40.0f, -30.0f, 1.0f, 20.0f, paint, 1.0f, solid[kChecks]);
     addSheet(-14.0f, 10.0f, -6.0f, 14.0f, -26.0f, 1.0f, 1.0f, slab, 1.0f, solid[kWhite]);
     addSheet(4.0f, 9.0f, 14.0f, 19.0f, -27.0f, 1.0f, 1.0f, white, 1.0f, solid[kHoles]);
+    if (floor)
+    {
+        const size_t first = solid[kWhite].size();
+        addSheet(-40.0f, -20.0f, 40.0f, 30.0f, 0.0f, 1.0f, 1.0f, slab, 1.0f, solid[kWhite]);
+        for (size_t i = first; i < solid[kWhite].size(); ++i)
+        {
+            BlockMesh::Vertex &v = solid[kWhite][i]; // the upright sheet laid down
+            v.pos[2] = -v.pos[1];
+            v.pos[1] = v.normal[2] = 0.0f;
+            v.normal[1] = 1.0f;
+        }
+    }
     std::vector<BlockMesh::PackedChunk> chunks;
     chunks.push_back(chunkOf(solid));
     // a plant (one that stands still): in a shape of its own for the rays
@@ -275,6 +288,11 @@ struct Run
     Picture nextPlanar, nextRays; // ... a thirtieth of a second later
     // Out over the open sea, clouds and nothing else in it, at both moments.
     Picture openPlanar[2], openRays[2];
+    // A soaked floor, looked down on: what it mirrors is out of the picture.
+    Picture wetScreen, wetRays;
+    // Water Reflections Off, with the switch off and on: the floor, the sea.
+    Picture wetNone, wetNoneRays, openNone, openNoneRays;
+    bool skyTraced = false;  // Reflect: Sky and Block Reflections: Sky, by rays still
     bool nightDrawn = false; // the mirrored picture, by rays at night
     bool underReady = true;  // a scene for the rays under the water
 };
@@ -333,7 +351,8 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
         sea.setBloom(false);
         sea.setGodRays(false);
         sea.setSsao(false);
-        float hour = kHour, seconds = 3.0f;
+        float hour = kHour, seconds = 3.0f, wetness = 0.0f;
+        bool blocks = true; // Block Reflections
         // One picture: as VulkanScene::frame() goes about it.
         const auto shoot = [&](const Camera &cam, VulkanTerrain &world, bool water, bool rays,
                                Picture &into) {
@@ -346,11 +365,14 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
             frame.timeOfDay = hour;
             frame.shadows = true;
             frame.time = seconds;
+            frame.wetness = wetness;
             frame.cameraUnderwater = water && cam.eye[1] < OceanWorld::waterLevel();
             frame.materials = &materials;
             // (the rays need only that the materials mirror at all)
-            frame.materialReflections = static_cast<int>(
-                rays && !water ? Materials::Reflections::Sky : Materials::Reflections::Screen);
+            frame.materialReflections =
+                static_cast<int>(!blocks          ? Materials::Reflections::Off
+                                 : rays && !water ? Materials::Reflections::Sky
+                                                  : Materials::Reflections::Screen);
             if (water)
                 LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
             else
@@ -406,6 +428,20 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
         ok = ok && shoot(out, terrain, false, false, run.movedOutside);
         movers.setMoving(mover(-3.0f));
         ok = ok && shoot(out, terrain, false, false, run.outside);
+        const RenderPlan::WaterReflections none = RenderPlan::waterReflections(0);
+        const RenderPlan::WaterReflections high = RenderPlan::waterReflections(3);
+        const Camera down = camera(1.0f, 3.0f, 10.0f, 1.0f, 0.0f, 5.4f);
+        wetness = 1.0f;
+        blocks = false;
+        ok = ok && terrain.upload(room(false, true), error);
+        ok = ok && shoot(down, terrain, false, false, run.wetScreen) &&
+             shoot(down, terrain, false, true, run.wetRays);
+        sea.setWaterDetail(none, RenderPlan::Underwater());
+        ok = ok && shoot(down, terrain, false, false, run.wetNone) &&
+             shoot(down, terrain, false, true, run.wetNoneRays);
+        sea.setWaterDetail(high, RenderPlan::Underwater());
+        wetness = 0.0f;
+        blocks = true;
         // the island
         if (ok)
         {
@@ -442,9 +478,15 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
         run.underReady = sun.mirrorsOn();
         ok = ok && shoot(low, ground, true, false, run.seaOff);
         run.tracedOff = sea.raysTraced();
-        const RenderPlan::WaterReflections none = RenderPlan::waterReflections(0);
+        sea.setSkyMapped(true);
+        ok = ok && shoot(low, ground, true, true, unseen);
+        run.skyTraced = sea.raysTraced();
+        sea.setSkyMapped(false);
         sea.setWaterDetail(none, RenderPlan::Underwater());
         ok = ok && shoot(low, ground, true, false, run.seaSky);
+        blocks = false;
+        ok = ok && shoot(away, ground, true, false, run.openNone) &&
+             shoot(away, ground, true, true, run.openNoneRays);
         run.rayError = sun.rayError() + sea.rayError();
         run.uniformError = sea.uniformError();
         sea.stop();
@@ -611,6 +653,9 @@ int main(int argc, char **argv)
         save(prefix + "-sea-planar.ppm", with.seaPlanar);
         save(prefix + "-sea-rays.ppm", with.seaRays);
         save(prefix + "-sea-sky.ppm", with.seaSky);
+        save(prefix + "-wet-screen.ppm", with.wetScreen);
+        save(prefix + "-wet-rays.ppm", with.wetRays);
+        save(prefix + "-wet-none.ppm", with.wetNone);
         save(prefix + "-open-planar.ppm", with.openPlanar[0]);
         save(prefix + "-open-rays.ppm", with.openRays[0]);
     }
@@ -643,6 +688,17 @@ int main(int argc, char **argv)
     expect(blind * 2 > pixels, "... which reflections on screen cannot");
     expect(moved * 50 < pixels && still > moved + pixels / 200,
            "... and what moves, where it is now");
+
+    // The soaked floor.
+    const int soaked = jumping(with.wetRays, with.wetNone, 20);
+    const int soakedScreen = jumping(with.wetScreen, with.wetNone, 20);
+    std::printf("the soaked floor: %d pixels mirror something by rays, %d on screen\n", soaked,
+                soakedScreen);
+    expect(soaked > 5000 && soaked > soakedScreen * 2,
+           "soaked ground mirrors what is out of the picture");
+    expect(with.wetNoneRays == with.wetNone && with.openNoneRays == with.openNone,
+           "Water Reflections Off: none, on the ground and the sea, by rays either");
+    expect(with.skyTraced, "Reflect: Sky: the materials' reflections still by rays");
 
     // The sea.
     const double mirrored = cellsApart(with.seaPlanar, with.seaSky);

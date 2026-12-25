@@ -278,7 +278,7 @@ void VulkanSea::fillPost(int frame)
         b.number("uWetness", weather.wetness);
         b.number("uRain", weather.rain);
         // (Water Reflections; ADR 0037: or rays)
-        b.integer("uSsrOn", m_reflectionsPlan.screenSpace || m_raysTraced ? 1 : 0);
+        b.integer("uSsrOn", m_reflectionsPlan.screenSpace || wetByRays() ? 1 : 0);
         b.number("uTime", m_time);
         b.number("uWaterLevel", m_waterLevel);
         b.floats("uZenith", sky.zenith, 3);
@@ -404,7 +404,9 @@ void VulkanSea::overScene(VkCommandBuffer commands, int frame, Program &program,
     vkCmdSetViewport(commands, 0, 1, &viewport);
     const VkRect2D scissor{{0, 0}, m_scene.extent};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    bindProgram(commands, frame, program, 0, program.pipeline, program.rayPipeline);
+    const bool rays = &program != &m_wet || wetByRays();
+    bindProgram(commands, frame, program, 0, program.pipeline,
+                rays ? program.rayPipeline : VK_NULL_HANDLE);
     const VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &m_quad, &offset);
     vkCmdDraw(commands, 6, 1, 0, 0);

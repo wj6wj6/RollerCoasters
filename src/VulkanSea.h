@@ -300,9 +300,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     // ADR 0037, stage 2, Video Settings > Ray-Traced Reflections: what the
     // water, the wet ground and the special materials mirror found by rays
     // through the whole world, where the sun has a scene for them this
-    // frame (VulkanSun::mirrorsOn()), whatever Water Reflections says; the
-    // mirrored picture is drawn at night only then, for the lamps' streaks
-    // on the sea. World > Reflect: Sky still wins.
+    // frame (VulkanSun::mirrorsOn()), at every level of Water Reflections
+    // but Off; the mirrored picture is drawn at night only then, for the
+    // lamps' streaks and the stars on the sea. For the water World >
+    // Reflect: Sky still wins.
     void setRayReflections(bool on)
     {
         if (on != m_wantRays)
@@ -667,6 +668,17 @@ class VulkanSea : public VulkanRenderer::Overlay
     int m_renderScale = 100;
     // Whether this frame's sea reads the mirrored picture
     bool mirrorRead() const;
+    // This frame's rays (m_raysTraced), for the wet ground and the water:
+    // Water Reflections Off, or for the water World > Reflect: Sky, is left
+    // as it is without them.
+    bool wetByRays() const
+    {
+        return m_raysTraced && m_reflectionsPlan.mirror;
+    }
+    bool waterByRays() const
+    {
+        return wetByRays() && !m_skyMapped;
+    }
     int m_mirrorDivisor = 4; // the mirrored picture's, as made
     bool m_mirrorDrawn = false;
     bool m_wetWanted = false; // this frame's

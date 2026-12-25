@@ -214,11 +214,12 @@ vec3 rayShade(RaySurface s, vec3 p, vec3 dir)
     // metal is is mostly what it mirrors, here the sky alone.
     int mat = sun.zenith.w > 0.5 ? int(floor(s.material + 0.05)) : 0;
     float emissive = 1.0;
+    if (mat > 1 && mat < 10 && s.material - float(mat) < 0.1)
+        emissive = sun.materialB[mat].z; // (Block Reflections Off too)
     if (mat > 1 && mat < 10 && s.material - float(mat) < 0.1 && sun.horizon.w > 0.5)
     {
         vec4 mA = sun.materialA[mat];
         float metal = mA.y;
-        emissive = sun.materialB[mat].z;
         vec3 metalF0 = albedo * (max(s.base.r, max(s.base.g, s.base.b)) /
                                  max(max(albedo.r, max(albedo.g, albedo.b)), 0.0001));
         vec3 F0 = mix(vec3(mA.z), metalF0, metal);
