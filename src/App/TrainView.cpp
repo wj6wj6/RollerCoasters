@@ -1564,6 +1564,99 @@ void TrainView::draw()
     finishAutomatedFrame();
 }
 
+// A new GL context starts without our textures, shaders and frame
+// buffers; let the track and the lighting rebuild them.
+void TrainView::newContext()
+{
+    // The OpenGL functions are looked up once per context: looking them
+    // up again every frame cost about 7 ms on a laptop.
+    if (!gladLoadGL())
+        throw std::runtime_error("Could not initialize GLAD!");
+    m_contextValid = true;
+    m_trackRenderer.releaseResources();
+    TrainModel::releaseTextures();
+    m_land.releaseResources();
+    m_ocean.releaseResources();
+    lighting.invalidate();
+    effects.invalidate();
+    PixelArt::forgetUploads(); // which of the old names were solid
+    m_guiRenderer.forget();
+    perfGpu.forget();
+    glRenderer = glText(GL_RENDERER);
+    glVersionText = glText(GL_VERSION);
+}
+
+// The frame's camera is worked out (m_editCamera's matrices are set): the
+// rest of what is remembered of it, with either renderer.
+void TrainView::cameraDrawn()
+{
+    m_editCamera.viewport[0] = 0;
+    m_editCamera.viewport[1] = 0;
+    m_editCamera.viewport[2] = w();
+    m_editCamera.viewport[3] = h();
+    m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
+    m_editCameraValid = true;
+
+    // Remember the last frame a camera other than Fly drew, for switching to
+    // Fly. Which camera drew it follows setProjection(): World first, then
+    // Fly. While the Fly button is held down both it and the old camera's
+    // button are on, and a redraw then may already be a Fly frame (from the
+    // old Fly pose); those must not count.
+    const bool drawnByFly = tw->settings.camera == CameraView::Fly;
+    if (!drawnByFly)
+    {
+        for (int i = 0; i < 16; ++i)
+            m_flyHandover[i] = m_editCamera.view[i];
+        m_flyHandoverTop = tw->settings.camera == CameraView::Top;
+        m_flyHandoverValid = true;
+    }
+}
+
+// The fixed pipeline's lights.
+static void setClassicLights(bool topView)
+{
+    // enable the lighting
+    glEnable(GL_COLOR_MATERIAL);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+
+    // top view only needs one light
+    if (topView)
+    {
+        glDisable(GL_LIGHT1);
+        glDisable(GL_LIGHT2);
+    }
+    else
+    {
+        glEnable(GL_LIGHT1);
+        glEnable(GL_LIGHT2);
+    }
+
+    //*********************************************************************
+    //
+    // * set the light parameters
+    //
+    //**********************************************************************
+    GLfloat lightPosition1[] = {0, 1, 1, 0}; // {50, 200.0, 50, 1.0};
+    GLfloat lightPosition2[] = {1, 0, 0, 0};
+    GLfloat lightPosition3[] = {0, -1, 0, 0};
+    GLfloat yellowLight[] = {0.5f, 0.5f, .1f, 1.0};
+    GLfloat whiteLight[] = {1.0f, 1.0f, 1.0f, 1.0};
+    GLfloat blueLight[] = {.1f, .1f, .3f, 1.0};
+    GLfloat grayLight[] = {.3f, .3f, .3f, 1.0};
+
+    glLightfv(GL_LIGHT0, GL_POSITION, lightPosition1);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, whiteLight);
+    glLightfv(GL_LIGHT0, GL_AMBIENT, grayLight);
+
+    glLightfv(GL_LIGHT1, GL_POSITION, lightPosition2);
+    glLightfv(GL_LIGHT1, GL_DIFFUSE, yellowLight);
+
+    glLightfv(GL_LIGHT2, GL_POSITION, lightPosition3);
+    glLightfv(GL_LIGHT2, GL_DIFFUSE, blueLight);
+}
+
 //************************************************************************
 //
 // * Draw one frame of the scene from the selected camera
@@ -1576,27 +1669,8 @@ void TrainView::drawFrame()
     // Setup's processor time includes loading the OpenGL functions
     const double setupStart = PerfStats::clock();
 
-    // A new GL context starts without our textures, shaders and frame
-    // buffers; let the track and the lighting rebuild them.
     if (!m_contextValid)
-    {
-        // The OpenGL functions are looked up once per context: looking them
-        // up again every frame cost about 7 ms on a laptop.
-        if (!gladLoadGL())
-            throw std::runtime_error("Could not initialize GLAD!");
-        m_contextValid = true;
-        m_trackRenderer.releaseResources();
-        TrainModel::releaseTextures();
-        m_land.releaseResources();
-        m_ocean.releaseResources();
-        lighting.invalidate();
-        effects.invalidate();
-        PixelArt::forgetUploads(); // which of the old names were solid
-        m_guiRenderer.forget();
-        perfGpu.forget();
-        glRenderer = glText(GL_RENDERER);
-        glVersionText = glText(GL_VERSION);
-    }
+        newContext();
 
     // The graphics card's timestamps go into this frame's set of queries
     // (PerfGpu.h); the frame was begun by TrainWindow::drawNow().
@@ -1653,67 +1727,9 @@ void TrainView::drawFrame()
     // setProjection() again (which would advance Chase twice per frame).
     glGetDoublev(GL_MODELVIEW_MATRIX, m_editCamera.view);
     glGetDoublev(GL_PROJECTION_MATRIX, m_editCamera.projection);
-    m_editCamera.viewport[0] = 0;
-    m_editCamera.viewport[1] = 0;
-    m_editCamera.viewport[2] = w();
-    m_editCamera.viewport[3] = h();
-    m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
-    m_editCameraValid = true;
+    cameraDrawn();
 
-    // Remember the last frame a camera other than Fly drew, for switching to
-    // Fly. Which camera drew it follows setProjection(): World first, then
-    // Fly. While the Fly button is held down both it and the old camera's
-    // button are on, and a redraw then may already be a Fly frame (from the
-    // old Fly pose); those must not count.
-    const bool drawnByFly = tw->settings.camera == CameraView::Fly;
-    if (!drawnByFly)
-    {
-        for (int i = 0; i < 16; ++i)
-            m_flyHandover[i] = m_editCamera.view[i];
-        m_flyHandoverTop = tw->settings.camera == CameraView::Top;
-        m_flyHandoverValid = true;
-    }
-
-    // enable the lighting
-    glEnable(GL_COLOR_MATERIAL);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_LIGHTING);
-    glEnable(GL_LIGHT0);
-
-    // top view only needs one light
-    if (tw->settings.camera == CameraView::Top)
-    {
-        glDisable(GL_LIGHT1);
-        glDisable(GL_LIGHT2);
-    }
-    else
-    {
-        glEnable(GL_LIGHT1);
-        glEnable(GL_LIGHT2);
-    }
-
-    //*********************************************************************
-    //
-    // * set the light parameters
-    //
-    //**********************************************************************
-    GLfloat lightPosition1[] = {0, 1, 1, 0}; // {50, 200.0, 50, 1.0};
-    GLfloat lightPosition2[] = {1, 0, 0, 0};
-    GLfloat lightPosition3[] = {0, -1, 0, 0};
-    GLfloat yellowLight[] = {0.5f, 0.5f, .1f, 1.0};
-    GLfloat whiteLight[] = {1.0f, 1.0f, 1.0f, 1.0};
-    GLfloat blueLight[] = {.1f, .1f, .3f, 1.0};
-    GLfloat grayLight[] = {.3f, .3f, .3f, 1.0};
-
-    glLightfv(GL_LIGHT0, GL_POSITION, lightPosition1);
-    glLightfv(GL_LIGHT0, GL_DIFFUSE, whiteLight);
-    glLightfv(GL_LIGHT0, GL_AMBIENT, grayLight);
-
-    glLightfv(GL_LIGHT1, GL_POSITION, lightPosition2);
-    glLightfv(GL_LIGHT1, GL_DIFFUSE, yellowLight);
-
-    glLightfv(GL_LIGHT2, GL_POSITION, lightPosition3);
-    glLightfv(GL_LIGHT2, GL_DIFFUSE, blueLight);
+    setClassicLights(tw->settings.camera == CameraView::Top);
 
     // Phase 3e of the Video Settings: with Lighting: Classic, the train's
     // headlight, one more fixed light (GL_LIGHT3, a spotlight: ClassicFrame.h);
@@ -1729,15 +1745,20 @@ void TrainView::drawFrame()
 
     // Shadow maps, per-pixel lighting, water and post effects
     if (advanced)
-    {
         drawAdvanced();
-        finishGlFrame();
-        return;
-    }
+    else
+        drawClassic();
+    finishGlFrame();
+}
 
+// The scene with Lighting: Classic, OpenGL's fixed lights: the ground and
+// what stands on it, the planar shadows, then the rain.
+void TrainView::drawClassic()
+{
+    constexpr bool kShaderPath = false; // (for ClassicFrame.h's rules)
     {
         PerfScope scene(PerfStage::Scene);
-        if (ClassicFrame::horizonWanted(advanced, tw->settings.camera == CameraView::Fly))
+        if (ClassicFrame::horizonWanted(kShaderPath, tw->settings.camera == CameraView::Fly))
             drawFlyHorizon();
 
         // the island is lit like everything else: its cliffs need the shading
@@ -1751,7 +1772,7 @@ void TrainView::drawFrame()
         setupObjects();
 
         // ADR 0032: the sea is the world's, not the picture's
-        const bool sea = ClassicFrame::seaWanted(advanced, tw->settings.water);
+        const bool sea = ClassicFrame::seaWanted(kShaderPath, tw->settings.water);
         if (sea)
             drawClassicSeaFloor();
         drawStuff();
@@ -1762,7 +1783,7 @@ void TrainView::drawFrame()
     // this time drawing is for shadows (except for top view). They are
     // flattened onto y = 0, which is only right on the level editor island
     // (ClassicFrame.h: Vulkan draws them by the same rule).
-    if (ClassicFrame::shadowsWanted(advanced, tw->settings.graphics.shadowsOn(),
+    if (ClassicFrame::shadowsWanted(kShaderPath, tw->settings.graphics.shadowsOn(),
                                     tw->settings.camera == CameraView::Top, sceneryOn()))
     {
         PerfScope shadows(PerfStage::Shadows);
@@ -1779,11 +1800,10 @@ void TrainView::drawFrame()
         if (!invert(view, inverse))
             identity(inverse);
         const float eye[3] = {inverse[12], inverse[13], inverse[14]};
-        classicRain(advanced, eye, m_rainLines);
+        classicRain(kShaderPath, eye, m_rainLines);
         if (!m_rainLines.empty())
             drawClassicRain(m_rainLines);
     }
-    finishGlFrame();
 }
 
 // After the scene: the window's own frame buffer again, OpenGL's fixed

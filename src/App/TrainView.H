@@ -93,8 +93,12 @@ class TrainView final : public Viewport
         return m_needsDraw;
     }
 
-    void draw();      // a frame: the scene, the interface, the command line checks
-    void drawFrame(); // the scene
+    void draw();        // a frame: the scene, the interface, the command line checks
+    void drawFrame();   // the scene
+    void newContext();  // drawFrame()'s first time in an OpenGL context
+    void drawClassic(); // the scene with Lighting: Classic (else drawAdvanced())
+    // Remembers the camera m_editCamera's matrices were just set to.
+    void cameraDrawn();
     // Step 10f of the move to Vulkan (TrainViewVulkan.cpp): the frame drawn
     // with Vulkan instead, when the window is Vulkan's (TrainWindow::vulkan).
     void drawVulkan(VulkanGame &game);
