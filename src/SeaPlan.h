@@ -44,7 +44,8 @@ const float kFineLinear = 0.45f;
 const float kFineSnap = 1.0f;
 
 // Where the grid goes, before it is snapped: under the camera when it
-// looks down, a little ahead when it looks along the surface. invView:
+// looks down, ahead when it looks along the surface (the further the higher
+// it is, the nearest water it sees always on the grid). invView:
 // the camera's inverse view matrix (OpenGL's, column major).
 void gridCentre(const float invView[16], float waterLevel, bool orthographic, float &x, float &z);
 // ... snapped to the cell size (fine: the finer mesh's), so the vertices

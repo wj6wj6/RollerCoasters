@@ -24,8 +24,19 @@ void gridCentre(const float invView[16], float waterLevel, bool orthographic, fl
     const float fx = -invView[8], fy = -invView[9], fz = -invView[10];
     const float flat = sqrtf(fx * fx + fz * fz);
     float ahead = reach * 0.5f;
-    if (fy < -0.01f && invView[13] > waterLevel)
-        ahead = fminf(ahead * 2.4f, (invView[13] - waterLevel) / -fy * flat);
+    const float height = invView[13] - waterLevel;
+    if (height > 0.0f)
+    {
+        // To where the camera looks, but never so far that the nearest water
+        // it sees (about as far off as it is high) is short of the waves at
+        // their full height (0.55 of the grid's reach: kWaterVertex). Low
+        // over the sea the grid used to go 288 ahead of the camera and only
+        // reach 240 back, so the water in front of it was the skirts: flat,
+        // and triangles so long that graphics cards place the ripples on
+        // them inexactly (AMD's OpenGL and Vulkan each in their own way).
+        const float most = fminf(reach * 1.2f, reach * 0.55f + height);
+        ahead = fminf(most, height / fmaxf(-fy, 1e-4f) * flat);
+    }
     if (flat > 0.0001f)
     {
         x += fx / flat * ahead;

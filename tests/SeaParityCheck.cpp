@@ -345,6 +345,14 @@ Camera camera(int which)
         float turn[16];
         rotationX(-90.0f, turn); // the centre (0, 0) under the camera
         std::memcpy(c.view, turn, sizeof(turn));
+        // A quarter of a pixel aside: a pixel is 22/15 of a block picture's
+        // texel here, so round (0, 0) every 15th row and column of pixels
+        // had its middle on the very edge between two texels, and which of
+        // the two is drawn is up to the driver (AMD's OpenGL took the other
+        // one than its Vulkan: 4,600 pixels in a grid of faint lines).
+        const float pixel = 2.0f * half / static_cast<float>(kHeight);
+        c.view[12] += 0.25f * pixel;
+        c.view[13] += 0.25f * pixel;
         multiply(c.projection, c.view, c.viewProjection);
         c.eye[0] = c.eye[1] = c.eye[2] = 0.0f;
         c.look[0] = c.look[2] = 0.0f;
@@ -1808,6 +1816,45 @@ void checkSeaData()
         used = used || picture.used;
     }
     expect(square && used, "OceanWorld::pictures(): every one square RGBA, some drawn with");
+
+    // The nearest water seen (the bottom edge of the picture, `half` degrees
+    // under the way the camera looks; straight down: under it) lies on the
+    // waves' grid, not on the flat skirts round it, from 2 to 100 units up
+    // (from higher the grid goes where the camera looks instead); and the
+    // grid stays put as the camera turns up past the level (no jump of the
+    // waves).
+    bool nearOnGrid = true, smooth = true;
+    const float radian = 3.14159265f / 180.0f;
+    for (float height : {2.0f, 10.0f, 40.0f, 70.0f, 100.0f})
+    {
+        float before = 0.0f;
+        for (int degrees = -20; degrees <= 85; ++degrees)
+        {
+            const float down = static_cast<float>(degrees) * radian;
+            float invView[16] = {};
+            invView[0] = invView[15] = 1.0f;
+            invView[9] = std::sin(down); // (looking along -z, this far down)
+            invView[10] = std::cos(down);
+            invView[13] = height - 1.0f; // (the sea at -1, as TrainView's)
+            float x = 0.0f, z = 0.0f;
+            SeaPlan::gridCentre(invView, -1.0f, false, x, z);
+            for (float half : {30.0f, 45.0f})
+            {
+                const float edge = down + half * radian;
+                if (edge <= 0.05f)
+                    continue; // (no water in the picture, or only the far sea)
+                const float nearest = edge < 1.5f ? height / std::tan(edge) : 0.0f;
+                if (nearest < SeaPlan::gridReach())
+                    nearOnGrid =
+                        nearOnGrid && std::fabs(-z - nearest) < 0.95f * SeaPlan::gridReach();
+            }
+            if (degrees > -20 && degrees <= 0)
+                smooth = smooth && std::fabs(-z - before) < 1.0f;
+            before = -z;
+        }
+    }
+    expect(nearOnGrid, "SeaPlan::gridCentre(): the nearest water seen is on the waves' grid");
+    expect(smooth, "... which does not jump as the camera turns past the level");
 
     // Step 8d, without a card: the shaft map sits on whole texels, round
     // the camera when the sun is straight up and moved towards the sun when
