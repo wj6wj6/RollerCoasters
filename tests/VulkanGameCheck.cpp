@@ -696,7 +696,10 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         // Loaded on a thread of its own: the flat island first, whose picture
         // is known; then the scenery, with everything that moves on it (and
         // the shadows traced, where the card can); then left half way.
+        // (without vsync: the loading frames counted below are to wait for
+        // the loading, not for a screen, which may be off)
         countCreations();
+        game.setVsync(false);
         if (!loadAndShoot(game, "the flat island", true, lit, sky, shots.loaded, error))
             break;
         for (int i = 0; i < 2; ++i) // (settled, as above)

@@ -68,6 +68,10 @@ class VulkanGame
     // world() has it, or worldError() why not.
     void loadWorld(const VulkanScene::Order &order);
     bool worldLoading();
+    bool loading() const // (as worldLoading() last found it)
+    {
+        return m_loader.joinable();
+    }
     // Waits for it: before what the loading thread reads is changed.
     void finishLoading();
     // How far it is, 0 to 1, and what it is doing, for the loading screen.

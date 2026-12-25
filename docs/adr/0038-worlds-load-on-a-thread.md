@@ -19,15 +19,25 @@
 - **載完之前 `VulkanGame::world()` 是空的**，所以視窗的執行緒碰不到還在建的東西；只能讀進度（`loadProgress()`、`loadStage()`，都是 atomic）。島與海床的建造執行緒在 `beginLoad()` 就先開始，和 pipeline 同時進行。
 - **佇列加鎖**：Vulkan 規定一個佇列同時只能有一條執行緒使用。`VulkanRenderer` 在每次 submit、present 與 `vkDeviceWaitIdle` 前後拿 `m_queueLock`。`runNow()` 每次用自己的 command pool（pool 不能跨執行緒共用），等自己的 fence 而不是 `vkQueueWaitIdle()`，等待時不佔鎖，視窗可以繼續送載入畫面。
 - **離開**：`leaveWorld()`（關窗、換島）設取消旗標再等執行緒，最多等手上那一件做完。出錯的訊息由 `worldError()` 帶回，和以前一樣退回 OpenGL。
+- **載入畫面最多每秒 60 幀**（`TrainWindow::frameLimit()`），不管 `Max FPS` 選多少，也包括平常不設上限的自動模式：不限時 AMD 內顯在一次載入裡畫了約 27000 張載入畫面，和載入搶處理器與顯示卡，載入時間變成近兩倍。
 - **`PerfStats::active()` 每條執行緒各一個**：載入執行緒不寫進 F3 正在記的那一幀。
-- **OpenGL：每個載入幀編譯一個 shader**。一個 context 只屬於一條執行緒，所以不開執行緒；`AdvancedLighting::initStep()` 與 `PostEffects::initStep()` 一次做一步，`worldReady()` 等它們做完才讓世界出現。
+- **OpenGL：每個載入幀編譯一個 shader**。一個 context 只屬於一條執行緒，所以不開執行緒；`AdvancedLighting::initStep()` 與 `PostEffects::initStep()` 一次做一步，`worldReady()` 先畫出一張載入畫面才開始，等它們做完才讓世界出現。
 
 ## 取捨
 
 - `enterWorld()`（同步）保留給 Vulkan 預覽與檢查：它們要一步一步控制。
 - 沒有用 `VkPipelineCache`：驅動程式自己有快取，而且問題不在總時間，在於誰在等。
-- OpenGL 單一個大 shader 的編譯仍會佔住一幀，只是不再二十個連在一起。用共享 context 的第二條執行緒可以再細分，但 OpenGL 現在是備用路徑。
+- OpenGL 單一個大 shader 的編譯仍會佔住一幀，只是不再二十個連在一起：驅動程式沒有 shader 快取時（第一次執行），海面的 shader 在 GTX 1650 上要約 3.4 秒、AMD Renoir 約 1 秒；有快取時整個載入最長一幀不到 0.1 秒。用共享 context 的第二條執行緒可以再細分，但 OpenGL 現在是備用路徑。
 - 遊戲中第一次把 `Water` 打開時，海床的 pipeline 與貼圖仍在視窗的執行緒上建立（`build()`）；從 `Water` 開著進入世界則沒有這個停頓。
+
+## 實機（Arch 筆電，1280x720，Vulkan，`d3152ea` 對 `5de0113`）
+
+| 按下後到第一張載入畫面；世界的第一幀（毫秒） | 改前 | 改後 |
+|---|---|---|
+| GTX 1650，沒有 shader 快取 | 5898；950 | 39；31 |
+| GTX 1650，有快取 | 639；270 | 42；35 |
+| AMD Renoir，沒有快取 | 3305；593 | 17；14 |
+| AMD Renoir，有快取 | 532；195 | 18；14 |
 
 ## 驗證
 

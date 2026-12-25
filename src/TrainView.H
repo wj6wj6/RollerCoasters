@@ -324,7 +324,8 @@ class TrainView final : public Viewport
     // Scenery is switched): false, after drawing a loading screen with how
     // far they have got instead of the scene (TrainViewEffects.cpp).
     bool worldReady();
-    bool readyShaders(); // ... and the shaders it is drawn with, one at a time
+    bool m_loadingShown = false; // since the world was entered
+    bool readyShaders();         // ... and the shaders it is drawn with, one at a time
     void drawLoadingScreen(float done, const char *stage);
     // ... its stage, bar and percentage, laid out in m_gui (both renderers)
     void layOutLoading(float done, const char *stage);

@@ -584,6 +584,7 @@ bool TrainView::worldReady()
         m_ocean.unload();
         lighting.invalidateFarShadow();
         drawLoadingScreen(0.0f, nullptr);
+        m_loadingShown = false;
         return false;
     }
     const bool flat = !sceneryOn();
@@ -599,8 +600,9 @@ bool TrainView::worldReady()
     const bool worldThere = landReady && (oceanReady || !needOcean);
     // Lighting's shaders too, one each frame while the world is built: the
     // driver may take a second or more over all of them, and the first frame
-    // of the world made them at once, after the bar had gone.
-    const bool shadersReady = readyShaders();
+    // of the world made them at once, after the bar had gone. (Not before the
+    // loading screen has been seen: the first one may take half a second.)
+    const bool shadersReady = m_loadingShown && readyShaders();
     if (worldThere && shadersReady)
         return true;
 
@@ -621,6 +623,7 @@ bool TrainView::worldReady()
     if (worldThere)
         stage = "Preparing the graphics card";
     drawLoadingScreen(done, stage);
+    m_loadingShown = true;
     if (!platform::hasTimeout(redrawSoon, this))
         platform::addTimeout(1.0 / 30.0, redrawSoon, this);
     return false;
