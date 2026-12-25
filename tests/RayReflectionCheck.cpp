@@ -150,9 +150,15 @@ std::vector<BlockMesh::PackedChunk> room(bool mirror)
     addSheet(-40.0f, -20.0f, 40.0f, 40.0f, -30.0f, 1.0f, 20.0f, paint, 1.0f, solid[kChecks]);
     addSheet(-14.0f, 10.0f, -6.0f, 14.0f, -26.0f, 1.0f, 1.0f, slab, 1.0f, solid[kWhite]);
     addSheet(4.0f, 9.0f, 14.0f, 19.0f, -27.0f, 1.0f, 1.0f, white, 1.0f, solid[kHoles]);
-    BlockMesh::PackedChunk chunk = chunkOf(solid);
     std::vector<BlockMesh::PackedChunk> chunks;
-    chunks.push_back(std::move(chunk));
+    chunks.push_back(chunkOf(solid));
+    // a plant (one that stands still): in a shape of its own for the rays
+    BlockMesh::Batches plants(kTextures);
+    const float leaf[3] = {0.3f, 0.9f, 0.3f};
+    addSheet(-4.0f, 12.0f, 3.0f, 19.0f, -27.0f, 1.0f, 1.0f, leaf, 1.0f, plants[kHoles]);
+    BlockMesh::PackedChunk plant = chunkOf(plants);
+    std::swap(plant.solid, plant.plant);
+    chunks.push_back(std::move(plant));
     if (mirror)
     {
         // (no sky reaches it: all it shows is what it mirrors)
