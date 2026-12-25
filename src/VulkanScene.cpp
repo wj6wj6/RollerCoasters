@@ -367,6 +367,7 @@ bool VulkanScene::load(VulkanRenderer &renderer, const Order &order, std::string
     if (!m_cancel)
     {
         Frame first = order.frame;
+        traceAll(first);
         first.track = &order.track;
         // (the train's meshes are made the first time they are asked for)
         std::vector<TrainModel::Part> train;
@@ -533,6 +534,14 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
     return frame;
 }
 
+// ADR 0037, stage 4: with Path Tracing and the time frozen, all that rays can
+// do, while the camera moves too: what it stops on is lit alike.
+void VulkanScene::traceAll(Frame &in)
+{
+    if (in.pathTracing && in.frozen)
+        in.rayShadows = in.rayReflections = in.rayLight = true;
+}
+
 // ADR 0037, stage 4: which picture of an average this frame is (0: none),
 // from everything the picture depends on. What the world is made of is not
 // among it: setTrack(), setTexturePack() and the rest begin again themselves.
@@ -540,9 +549,11 @@ int VulkanScene::sampleOf(const Frame &in)
 {
     // (not from above, where no rays are traced, nor while the control
     // points are shown, which are dragged about)
+    // (nor when they cannot be averaged: one alone is all grain)
     const bool wanted = in.pathTracing && in.frozen && in.sun && m_sun.canTrace() &&
-                        in.pixelWidth > 0 && in.pixelHeight > 0 && in.points == nullptr &&
-                        !m_stone && !SeaPlan::orthographic(in.projection);
+                        m_seaPiece.averageError().empty() && in.pixelWidth > 0 &&
+                        in.pixelHeight > 0 && in.points == nullptr && !m_stone &&
+                        !SeaPlan::orthographic(in.projection);
     if (!wanted)
         return m_still.next(false, in.projection, in.view, {});
     const auto flag = [](bool on) { return on ? 1.0f : 0.0f; };
@@ -698,11 +709,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     const int sample = sampleOf(given);
     m_sun.setSample(sample);
     m_seaPiece.setSample(sample);
-    if (in.pathTracing && in.frozen)
-    {
-        // (while the camera moves too: what it stops on is lit alike)
-        in.rayShadows = in.rayReflections = in.rayLight = true;
-    }
+    traceAll(in);
     if (sample > 0)
     {
         std::memcpy(in.projection, m_still.projection(), sizeof(in.projection));

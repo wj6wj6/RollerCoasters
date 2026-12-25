@@ -370,7 +370,8 @@ class VulkanScene
     void startSeaFloor();
     void standTrack();
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
-    int sampleOf(const Frame &in); // (Path Tracing: StillPicture::next())
+    int sampleOf(const Frame &in);
+    static void traceAll(Frame &in);
     void dropQueuedStone(const Frame &frame, const float viewProjection[16]);
 
     VulkanRenderer *m_renderer = nullptr;
