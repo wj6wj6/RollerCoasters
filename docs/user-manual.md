@@ -64,6 +64,7 @@
 - `Speed` 滑桿：0–10（同 `[`／`]`）。
 - `Arc Length`：開＝依弧長等速前進；關＝依參數 u 前進，控制點疏的地方會跑得快、密的地方慢，可以直接看出差別。
 - `<< Step Back`／`Step Forward >>`：停車時手動前後移動列車。
+- `Smooth Train`：用 Catmull-Clark 細分曲面把方塊礦車與乘客變圓滑（預設關）。`Level` 選細分 1–3 次，`Cage` 畫出控制網格（黃線）與細分後的網格線（青線）；下方的數字是整列車的三角形數。用 Chase 或 Fly 相機靠近看最清楚。
 - 列車：發光的熔爐車頭加 5 節礦車，每節各自沿軌道轉向；乘客上坡扶車、下坡舉手、轉彎側傾。
 
 ## 6. 編輯軌道（Esc →`Track`）
@@ -110,6 +111,7 @@
 ## 9. 畫質與材質包
 
 - Esc →`Video Settings`：最上面 `Graphics` 選預設檔（`Classic` 是課程框架的固定光源，`Low`／`Medium`／`High`／`Ultra`），下面細項：`Lighting`、`Shadows`、`Bloom`、`God Rays`、`SSAO`、`Water Reflections`、`Underwater`、`Block Reflections`、`Particles`、`Clouds`、`Render Scale`、`Headlight`、`Fullscreen`、`Renderer`、`Materials...`。
+- `Style`：非寫實畫風，`Natural`、`Toon`（色階描邊）、`Sketch`（鉛筆素描）、`Painterly`（油畫），只有 OpenGL（`--renderer opengl --style toon`）。
 - `Materials...`：金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿各有 Roughness、Metallic、Clear Coat、Sparkle、Iridescence 等滑桿；平坦島北邊有展示台。
 - 材質包：把方塊遊戲 Java 版資源包（`.zip` 或資料夾）放進 `texturepacks\` 或直接拖進視窗，在 `World`→`Texture Pack` 點選，立即換上（方塊、軌道、列車、海洋生物與動物）。
 
@@ -142,6 +144,7 @@
 | `--u <位置>` | 列車起始位置（例如 `--u 14 --camera chase` 在海底） |
 | `--graphics classic\|low\|medium\|high\|ultra` | 畫質預設檔 |
 | `--adaptive on\|off`、`--samples on\|off` | 自適應細分、顯示取樣點 |
+| `--smooth-train off\|1\|2\|3`、`--cage on\|off` | 圓滑列車的細分次數、控制網格 |
 | `--pack <zip 或資料夾>` | 材質包 |
 | `--help` | 列出全部參數 |
 

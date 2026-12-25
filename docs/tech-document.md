@@ -72,7 +72,17 @@
 - 木棧橋：軌道懸空處依地形高度與所在生態區自動生成（柱子的木種、間距、斜撐、燈籠、藤蔓都是參數），每座都不一樣（`LandWorld.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`）。
 - 動物、魚群、乘客：同一個方塊模型依參數（種類、皮膚、大小、動作相位）重複擺放（`Mobs.*`、`SeaCreatures.*`、`TrainModel.*`）。
 
-### 6.3 其他建模
+### 6.3 Subdivision：Catmull-Clark 細分曲面（Ride > Smooth Train）
+方塊礦車、熔爐與乘客本身就是控制網格，`SubdivisionSurface.cpp` 把它們細分 1–3 次（[ADR 0036](adr/0036-catmull-clark-smooth-train.md)）。每一步把每個四邊形切成四個：
+
+- 面點 `F` = 四個角的平均。
+- 邊點 `E` = （兩端 + 兩側面點）/ 4。
+- 舊頂點 `P' = (Q + 2R + (n − 3)P) / n`，n 是周圍的面數，Q 是那些面點的平均，R 是周圍邊中點的平均。
+- 摺痕（semi-sharp crease）：銳利度 s > 0 的邊在那幾步改用曲線規則 `E = (a + b)/2`、`P' = (a + 6P + b)/8`，每步 s 減 1，小數部分在兩種規則間內插；熔爐用 s = 1.5，所以是圓角方塊而不是球。開放邊界視為永遠的摺痕。
+
+礦車是一張封閉的桶形控制網格（外壁、桶緣、內壁、地板），乘客的手腳切成三段，細分後是膠囊形。曲面會縮在控制網格裡面；因為每一步都是加權平均，拉伸控制網格等於拉伸結果，所以把結果拉回原本的盒子，大小與坐姿不變。貼圖座標逐面平分，臉與衣服的像素圖留在原本的面上；法線是周圍各面依面積加權的平均。每一級都預先放在同一個 vertex buffer，切換只換頂點範圍，OpenGL 與 Vulkan 共用。整列車的三角形數：方塊 1,396，細分 1–3 次為 10,656、42,624、170,496。
+
+### 6.4 其他建模
 - 程序生成的體素地形：多種生態區（雪山、峽谷、火山、紅樹林、竹林、櫻花林、海床），以雜湊雜訊決定高度與方塊（`LandWorld`、`OceanWorld`、`WorldShape`）。
 - 流水：泉水依方塊遊戲規則向下、向四周擴散，形成溪流、瀑布與池塘（`WaterFlow`）。
 - 隧道與淨空：沿三種樣條的列車掃掠體挖空方塊並鋪碎石，測試 `LandRideClearanceCheck`、`OceanRideClearanceCheck` 保證不碰撞。
@@ -149,7 +159,7 @@ Snell 窗（約 97° 的圓錐內看得到天空，外面是全反射）、體�
 
 ## 12. 驗證
 
-- CTest 約 50 個檢查程式（`tests/`），包括軌道檔讀寫往返、弧長間距、自適應細分、列車淨空、相機、編輯、GPU 畫面比對（OpenGL／Vulkan parity）。
+- CTest 約 50 個檢查程式（`tests/`），包括軌道檔讀寫往返、弧長間距、自適應細分、細分曲面、列車淨空、相機、編輯、GPU 畫面比對（OpenGL／Vulkan parity）。
 - CI：Linux 快速檢查與 Linux 版建置，Windows 上 MSVC 與 clang-cl 的 Debug／Release 建置、CTest、格式與靜態分析（`docs/operations.md`）。
 - `scripts/control-app.ps1` 自動開程式、截圖、比對（smoke 情境）。
 
@@ -166,6 +176,6 @@ Snell 窗（約 97° 的圓錐內看得到天空，外面是全反射）、體�
 
 - 控制點 `orient` 尚未用於軌道側傾（第 4 節）。
 - Sky mapping 用程序式天空函數當環境，不是 cube map 圖片。
-- Subdivision 只有曲線的自適應細分，沒有曲面細分（Catmull-Clark／Loop）。
+- 細分曲面取的是第 n 次細分的網格，不是極限曲面的精確位置；只用在列車，方塊地形維持方塊。
 - 一般遊玩的車速是固定速度，能量物理只用在 Auto Ride。
-- NPR 畫風（PR #93）尚未合併，且只支援 OpenGL。
+- NPR 畫風（`Style`）只支援 OpenGL。

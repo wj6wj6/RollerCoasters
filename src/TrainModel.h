@@ -25,6 +25,12 @@
                   list of parts (parts()), each a range of the vertices with
                   its picture, colour and its own matrix. draw() hands them
                   to OpenGL; VulkanRide hands the same to Vulkan.
+
+                  Smooth Train (docs/adr/0036): the same shapes as control
+                  cages, made round by Catmull-Clark subdivision
+                  (SubdivisionSurface). vertices() holds every level, so
+                  setSubdivision() only changes which ranges parts() names
+                  and nothing goes onto the card again.
 *************************************************************************/
 #pragma once
 
@@ -32,6 +38,7 @@
 #include <memory>
 #include <vector>
 
+#include "EditOverlay.h"
 #include "Track.H"
 
 namespace TexturePack
@@ -122,7 +129,21 @@ struct Part
     float model[16] = {};
 };
 
-// Every part's vertices, made once; no OpenGL.
+// How often the train's shapes are subdivided (Catmull-Clark), 0 to
+// kMaxSubdivision; 0, the block game's boxes, until set. Each step has four
+// times the faces of the one before.
+const int kMaxSubdivision = 3;
+void setSubdivision(int level);
+
+// How many triangles the whole train is, subdivided that often.
+int triangles(int level);
+
+// Ride > Cage: the subdivided train's mesh lines and the control cages they
+// come from, over the scene; nothing when it is not subdivided.
+void paintCage(const CTrack &track, TrackSplineType splineType, float time,
+               EditOverlay::Painter &painter);
+
+// Every part's vertices, of every subdivision, made once; no OpenGL.
 const std::vector<Vertex> &vertices();
 
 // The pictures, kPictureCount of them: the texture pack's where it has them

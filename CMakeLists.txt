@@ -195,6 +195,7 @@ add_library(RollerCoastersCore STATIC
     src/SavedOptions.h src/SavedOptions.cpp
     src/SceneClock.h
     src/SceneSettings.h
+    src/SubdivisionSurface.h src/SubdivisionSurface.cpp
     src/TexturePack.h src/TexturePack.cpp
     src/Track.H src/Track.cpp
     src/TrackHistory.h src/TrackHistory.cpp

@@ -1352,6 +1352,12 @@ void TrainView::layOutEditOverlay()
         m_trackRenderer.paintSamples(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                                      tw->settings.adaptiveTrack, painter);
 
+    // Ride > Cage: what the smooth train is subdivided from (not in the
+    // Train camera, which sits in the train and does not draw it)
+    if (tw->settings.showCage && tw->settings.camera != CameraView::Train)
+        TrainModel::paintCage(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
+                              animationTime(), painter);
+
     // adding a point: a marker where it would go, drawn over everything
     const bool placing = m_placing && canEdit();
     // building in Fly: a ghost point where a right click would put one, and a
@@ -1502,6 +1508,9 @@ void TrainView::draw()
     if (m_hwnd)
         touchpad.attach(m_hwnd, touchpadAccepts, touchpadMoves, this);
 #endif
+    // Ride > Smooth Train: which of the train's shapes both renderers draw
+    if (tw)
+        TrainModel::setSubdivision(tw->settings.smoothTrain ? tw->settings.smoothLevel : 0);
     // Renderer: Vulkan (step 10f): the same frame without OpenGL
     if (tw && tw->vulkan)
     {

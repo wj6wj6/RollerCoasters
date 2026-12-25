@@ -53,6 +53,9 @@ class Painter
     // Where a world position lands in window pixels; false behind the eye.
     bool toScreen(const float p[3], float &x, float &y) const;
 
+    // Whether that pixel is in the window.
+    bool inWindow(float x, float y) const;
+
   private:
     void triangle(float ax, float ay, float bx, float by, float cx, float cy, ui::Color ca,
                   ui::Color cb, ui::Color cc);

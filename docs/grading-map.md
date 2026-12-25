@@ -13,7 +13,7 @@
 |---|---|---|
 | Source code | ✅ | 整個 repository；建置見 README「建置與啟動」 |
 | User manual | ✅ | [使用手冊](user-manual.md)（交件用的精簡版）；完整說明在 [README](../README.md)「操作」 |
-| Tech document | ✅ 草稿 | [技術文件](tech-document.md)（演算法與各評分項的實作）、[架構與資料流](architecture.md)、[ADR](adr/)（33 份技術決策）、本文件 |
+| Tech document | ✅ 草稿 | [技術文件](tech-document.md)（演算法與各評分項的實作）、[架構與資料流](architecture.md)、[ADR](adr/)（36 份技術決策）、本文件 |
 | 3 snap shots | ❌ 要自己截 | 建議畫面見最後「要自己錄的截圖與影片」 |
 | 1.5～3 分鐘介紹影片 | ❌ 要自己錄 | 建議分鏡見最後「要自己錄的截圖與影片」 |
 
@@ -73,7 +73,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| NPR 風格（描邊、色階、手繪感） | 🔀 #93（與 main 衝突，未合併） | `Video Settings`→`Style`：Toon（色階＋描邊）、Sketch（鉛筆排線）、Painterly（Kuwahara 油畫），只有 OpenGL |
+| NPR 風格（描邊、色階、手繪感） | ✅ #93 | `Video Settings`→`Style`：Toon（色階＋描邊）、Sketch（鉛筆排線）、Painterly（Kuwahara 油畫），只有 OpenGL |
 
 ### Very Advanced Texturing（5～25）
 
@@ -90,7 +90,7 @@
 |---|---|---|---|
 | Parametric Instancing | ✅ | 木棧橋依地形與生態區自動生成（木頭、間距、燈籠、藤蔓）；樹、燈籠、乘客與動物模型 | `LandWorld.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`；`TrainModel.*`、`Mobs.*` |
 | Sweep Objects | ✅ | 鋼軌是真實的鋼軌斷面沿樣條掃出；`smoke -Only track-rails-close` | `TrackRenderer.cpp`（rail cross-section） |
-| Subdivision | ⚠️ | 只有軌道曲線的自適應細分（`Track`→`Adaptive`、`Samples`）；沒有曲面細分（Catmull-Clark／Loop），可能只拿低分 | `TrackSampling.*` |
+| Subdivision | ✅ | Catmull-Clark 細分曲面：Esc →`Ride`→`Smooth Train` 把方塊礦車、熔爐與乘客變圓滑，`Level` 切 1–3 次（下方寫出三角形數），`Cage` 畫出控制網格與細分後的網格線；`--smooth-train 2 --cage on --camera chase`、`smoke -Only track-smooth-train`。另有軌道曲線的自適應細分（`Track`→`Adaptive`、`Samples`） | `SubdivisionSurface.*`、`TrainModel.cpp`、[ADR 0036](adr/0036-catmull-clark-smooth-train.md)；測試 `SubdivisionSurfaceCheck`、`RideParityCheck`；`TrackSampling.*` |
 | Other Modeling Methods | ✅ | 程式生成的方塊地形與多生態區、依方塊遊戲規則流動的水、沿軌道挖出的隧道與淨空 | `LandWorld.*`、`WorldShape.*`、`WaterFlow.*`；測試 `LandRideClearanceCheck`、`OceanRideClearanceCheck` |
 
 ## Animation Techniques（5～55）
@@ -144,13 +144,13 @@
 | Trick 2 | Render caches across passes (cached far shadow map, far-train stamp, cloud map) |
 | Trick 3 | No-discard opaque path, back-face culling, quarter-res reflection, half-res light shafts |
 | Trick 4 | Adaptive track subdivision, track VBO, background world generation + save, F3 profiler |
-| NPR 1–3 | Toon、Sketch、Painterly（PR #93 合併後才能填；沒合併就留空） |
+| NPR 1–3 | Toon、Sketch、Painterly |
 | Texturing 1 | Hot-swappable Minecraft texture packs (blocks, rails, minecarts, mobs, sea life) |
 | Texturing 2 | Height-map sequence as an animated 3D texture, three layers |
 | Texturing 3 | Procedural pixel-art textures and projective shadow mapping |
 | Parametric Instancing | Biome-aware trestles, mobs, fish schools, riders |
 | Sweep Objects | Real rail cross-section swept along the spline |
-| Subdivision | Adaptive curve subdivision of the track（只有曲線，可能低分） |
+| Subdivision | Catmull-Clark subdivision surfaces with semi-sharp creases (smooth train), adaptive track subdivision |
 | Other Modeling 1 | Procedural voxel island with biomes |
 | Other Modeling 2 | Water flowing by block-game rules (streams, falls, ponds) |
 | Other Modeling 3 | Tunnels and clearance carved along the ride |
