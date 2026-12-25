@@ -1513,7 +1513,12 @@ void glMain()
         if (dot(side, faceN) < 0.0)
             side = -side;
         if (dot(side, V) < 0.0) {
-            vec2 iuv = clamp(suv - (N.xz - faceN.xz) * 0.024, vec2(0.002), vec2(0.998));
+            // (bent less where it lies close behind the face: at the foot of a
+            // fall the bent look went past its edge, to the bare sky, a thin
+            // bright line along it)
+            float behind = length(viewPos(suv, texture(uDepth, suv).r) - waterView);
+            vec2 bend = (N.xz - faceN.xz) * 0.024 * smoothstep(0.0, 4.0, behind);
+            vec2 iuv = clamp(suv - bend, vec2(0.002), vec2(0.998));
             if (texture(uDepth, iuv).r < gl_FragCoord.z)
                 iuv = suv;
             vec3 outside = uSkyOnly != 0 ? skyEnv(-V) : texture(uRefraction, iuv).rgb;
