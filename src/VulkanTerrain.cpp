@@ -534,6 +534,9 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
         // (a chunk with water has its vertices: the box is always found)
         BlockMesh::bounds(packed.water.memory, BlockMesh::kWaterMotion, chunk.waterLo,
                           chunk.waterHi);
+        BlockMesh::bounds(packed.plant.memory, 0.0f, chunk.plantLo, chunk.plantHi);
+        for (const BlockMesh::PackedVertex &vertex : packed.plant.memory)
+            chunk.sways = chunk.sways || vertex.extra[1] > 0.0f;
         m_hasWater = m_hasWater || !chunk.water.empty();
         m_hasGlass = m_hasGlass || !chunk.glass.empty();
         if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty() ||
@@ -659,17 +662,33 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
             blocks.push_back(piece(ends[0], ends[1], true));
         if (!blocks.empty())
             ok = rays.make(blocks, m_blockShape, error);
-        if (ok && ends[2] > ends[1])
-            ok = rays.make({piece(ends[1], ends[2], true)}, m_plantShape, error);
+        // (chunk after chunk, as rayQuads() takes them)
+        std::vector<VulkanPlantRays::Patch> patches;
+        uint32_t next = ends[1];
+        for (const Chunk &chunk : m_chunks)
+        {
+            VulkanPlantRays::Patch patch;
+            patch.first = next;
+            for (const Range &range : chunk.plant)
+                patch.count += range.texture < m_solid.size() ? range.count / 4 : 0;
+            next += patch.count;
+            std::copy(chunk.plantLo, chunk.plantLo + 3, patch.lo);
+            std::copy(chunk.plantHi, chunk.plantHi + 3, patch.hi);
+            patch.sways = chunk.sways;
+            // (counted from the plants' first quad)
+            patch.first -= ends[1];
+            patches.push_back(patch);
+        }
+        const VkDeviceAddress plantQuads =
+            rays.addressOf(m_quadBuffer) +
+            static_cast<VkDeviceSize>(ends[1]) * 2 * sizeof(uint32_t);
+        ok = ok && m_plantRays.make(*m_renderer, whole.vertices, plantQuads, patches, error);
         m_blockObject.vertices = whole.vertices;
         m_blockObject.vertexStride = whole.stride;
         m_blockObject.quads = rays.addressOf(m_quadBuffer);
         m_blockObject.holes = rays.addressOf(m_holeBuffer);
         m_plantObject = m_blockObject;
         m_blockObject.cutoutQuad = ends[0];
-        // (their own part of the table: theirs is the shape's first piece)
-        m_plantObject.quads += static_cast<VkDeviceAddress>(ends[1]) * 2 * sizeof(uint32_t);
-        m_plantObject.cutoutQuad = 0;
     }
     destroyBuffer(m_device, indexBuffer, indexMemory);
     if (!ok)
@@ -692,7 +711,7 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
         return;
     }
     rays.add(m_blockShape, VulkanRays::kSolid, m_blockObject);
-    rays.add(m_plantShape, VulkanRays::kPlants, m_plantObject);
+    m_plantRays.add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
 }
 
 // What moves, as it stands this frame: its boxes made again in the frame's
@@ -773,7 +792,7 @@ void VulkanTerrain::dropRays()
         table = MovingTable();
     }
     m_rays->drop(m_blockShape);
-    m_rays->drop(m_plantShape);
+    m_plantRays.drop();
     destroyBuffer(m_device, m_quadBuffer, m_quadMemory);
     destroyBuffer(m_device, m_holeBuffer, m_holeMemory);
     m_rays = nullptr;
