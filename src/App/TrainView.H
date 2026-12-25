@@ -223,6 +223,8 @@ class TrainView final : public Viewport
     // the handles, the samples, the place marker and Fly's crosshair into
     // m_editOverlay (EditOverlay.h), the status line into m_statusText
     void layOutEditOverlay();
+    void layOutPlaceMarker(EditOverlay::Painter &painter, bool building) const;
+    std::string statusLine(bool building, int aimed) const;
     // the selected point's handles, for the mouse (handleAt: only while shown)
     bool handlesShown() const;
     TransformGizmo::Handle handleAt(int mouseX, int mouseY) const;

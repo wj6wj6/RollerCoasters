@@ -1343,6 +1343,62 @@ bool TrainView::editKey(const InputEvent &e)
     }
 }
 
+// A white box round the control point at p: the one a left click removes.
+static void paintPointBox(EditOverlay::Painter &painter, const Pnt3f &p)
+{
+    const float e = 2.6f; // a little larger than the point's cube
+    const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f);
+    const auto corner = [&](int x, int y, int z, float out[3]) {
+        out[0] = p.x + static_cast<float>(x) * e;
+        out[1] = p.y + static_cast<float>(y) * e;
+        out[2] = p.z + static_cast<float>(z) * e;
+    };
+    // the top and bottom squares, then the four upright edges
+    const int round[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    float from[3], to[3];
+    for (int y = -1; y <= 1; y += 2)
+        for (int i = 0; i < 4; ++i)
+        {
+            corner(round[i][0], y, round[i][1], from);
+            corner(round[(i + 1) % 4][0], y, round[(i + 1) % 4][1], to);
+            painter.line(from, to, 2.0f, white);
+        }
+    for (const int *c : round)
+    {
+        corner(c[0], -1, c[1], from);
+        corner(c[0], 1, c[1], to);
+        painter.line(from, to, 2.0f, white);
+    }
+}
+
+// The Fly camera's crosshair at the centre of a w x h view.
+static void paintCrosshair(EditOverlay::Painter &painter, int w, int h)
+{
+    const float cx = static_cast<float>(w) * .5f, cy = static_cast<float>(h) * .5f;
+    const ui::Color mark = EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.7f);
+    painter.flatLine(cx - 8, cy, cx - 3, cy, 2.0f, mark);
+    painter.flatLine(cx + 3, cy, cx + 8, cy, 2.0f, mark);
+    painter.flatLine(cx, cy - 8, cx, cy - 3, 2.0f, mark);
+    painter.flatLine(cx, cy + 3, cx, cy + 8, 2.0f, mark);
+}
+
+static const char *cameraTitle(CameraView camera)
+{
+    switch (camera)
+    {
+    case CameraView::Top:
+        return "Top Orthographic";
+    case CameraView::Train:
+        return "Train Camera";
+    case CameraView::Chase:
+        return "Chase Camera";
+    case CameraView::Fly:
+        return "Fly Camera";
+    default:
+        return "User Perspective";
+    }
+}
+
 // Lays out the handles on the selected point and the other editing aids
 // (into m_editOverlay, which the interface draws: EditOverlay.h) and updates
 // the status line, with the camera this frame was drawn with. No OpenGL, so
@@ -1354,8 +1410,7 @@ void TrainView::layOutEditOverlay()
         return;
     EditOverlay::Painter painter(m_editCamera, m_editOverlay);
 
-    const bool selected = canEdit() && hasSelection();
-    if (selected)
+    if (canEdit() && hasSelection())
     {
         const ControlPoint &point = m_pTrack->points[static_cast<size_t>(selectedCube)];
         const float position[3] = {point.pos.x, point.pos.y, point.pos.z};
@@ -1376,8 +1431,6 @@ void TrainView::layOutEditOverlay()
         TrainModel::paintCage(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                               animationTime(), painter);
 
-    // adding a point: a marker where it would go, drawn over everything
-    const bool placing = m_placing && canEdit();
     // building in Fly: a ghost point where a right click would put one, and a
     // white box on the point a left click would remove
     const bool building = flyBuilding();
@@ -1385,77 +1438,47 @@ void TrainView::layOutEditOverlay()
     if (building)
         updateFlyPlace();
     if (aimed >= 0)
-    {
-        const Pnt3f &p = m_pTrack->points[static_cast<size_t>(aimed)].pos;
-        const float e = 2.6f; // a little larger than the point's cube
-        const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f);
-        const auto corner = [&](int x, int y, int z, float out[3]) {
-            out[0] = p.x + static_cast<float>(x) * e;
-            out[1] = p.y + static_cast<float>(y) * e;
-            out[2] = p.z + static_cast<float>(z) * e;
-        };
-        // the top and bottom squares, then the four upright edges
-        const int round[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-        float from[3], to[3];
-        for (int y = -1; y <= 1; y += 2)
-            for (int i = 0; i < 4; ++i)
-            {
-                corner(round[i][0], y, round[i][1], from);
-                corner(round[(i + 1) % 4][0], y, round[(i + 1) % 4][1], to);
-                painter.line(from, to, 2.0f, white);
-            }
-        for (const int *c : round)
-        {
-            corner(c[0], -1, c[1], from);
-            corner(c[0], 1, c[1], to);
-            painter.line(from, to, 2.0f, white);
-        }
-    }
-    if ((placing && m_placeHit) || building)
-    {
-        // In Fly the dot is off the track: a line shows where it joins the
-        // track, and a nearer dot is drawn bigger, to judge the distance.
-        const ui::Color yellow = EditOverlay::colour(1.0f, 0.85f, 0.1f);
-        const float spot[3] = {m_placeSpot.x, m_placeSpot.y, m_placeSpot.z};
-        float dotSize = 10.0f;
-        if (building)
-        {
-            const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
-            const Pnt3f joint = m_pTrack->evaluatePosition(m_placeU, splineType);
-            const float to[3] = {joint.x, joint.y, joint.z};
-            painter.line(spot, to, 2.0f, yellow);
-            dotSize = 600.0f / m_placeDepth;
-            if (dotSize < 6.0f)
-                dotSize = 6.0f;
-            if (dotSize > 24.0f)
-                dotSize = 24.0f;
-        }
-        painter.dot(spot, dotSize + 5.0f, EditOverlay::colour(0.05f, 0.05f, 0.05f), false);
-        painter.dot(spot, dotSize, yellow, false);
-    }
-
-    // the Fly camera's crosshair at the view centre
+        paintPointBox(painter, m_pTrack->points[static_cast<size_t>(aimed)].pos);
+    // adding a point: a marker where it would go, drawn over everything
+    if ((m_placing && canEdit() && m_placeHit) || building)
+        layOutPlaceMarker(painter, building);
     if (tw->settings.camera == CameraView::Fly)
-    {
-        const float cx = static_cast<float>(w()) * .5f, cy = static_cast<float>(h()) * .5f;
-        const ui::Color mark = EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.7f);
-        painter.flatLine(cx - 8, cy, cx - 3, cy, 2.0f, mark);
-        painter.flatLine(cx + 3, cy, cx + 8, cy, 2.0f, mark);
-        painter.flatLine(cx, cy - 8, cx, cy - 3, 2.0f, mark);
-        painter.flatLine(cx, cy + 3, cx, cy + 8, 2.0f, mark);
-    }
+        paintCrosshair(painter, w(), h());
 
-    // one line about what the view is doing
+    // the interface shows it above the hotbar (GameMenu.cpp)
+    m_statusText = statusLine(building, aimed);
+}
+
+// The dot where a new point would go.
+void TrainView::layOutPlaceMarker(EditOverlay::Painter &painter, bool building) const
+{
+    // In Fly the dot is off the track: a line shows where it joins the
+    // track, and a nearer dot is drawn bigger, to judge the distance.
+    const ui::Color yellow = EditOverlay::colour(1.0f, 0.85f, 0.1f);
+    const float spot[3] = {m_placeSpot.x, m_placeSpot.y, m_placeSpot.z};
+    float dotSize = 10.0f;
+    if (building)
+    {
+        const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+        const Pnt3f joint = m_pTrack->evaluatePosition(m_placeU, splineType);
+        const float to[3] = {joint.x, joint.y, joint.z};
+        painter.line(spot, to, 2.0f, yellow);
+        dotSize = 600.0f / m_placeDepth;
+        if (dotSize < 6.0f)
+            dotSize = 6.0f;
+        if (dotSize > 24.0f)
+            dotSize = 24.0f;
+    }
+    painter.dot(spot, dotSize + 5.0f, EditOverlay::colour(0.05f, 0.05f, 0.05f), false);
+    painter.dot(spot, dotSize, yellow, false);
+}
+
+// One line about what the view is doing. building: in Fly, with `aimed` the
+// point at the crosshair (or -1).
+std::string TrainView::statusLine(bool building, int aimed) const
+{
     char text[200] = "";
-    const char *camera =
-        (tw->settings.camera == CameraView::Top)
-            ? "Top Orthographic"
-            : ((tw->settings.camera == CameraView::Train)
-                   ? "Train Camera"
-                   : ((tw->settings.camera == CameraView::Chase)
-                          ? "Chase Camera"
-                          : ((tw->settings.camera == CameraView::Fly) ? "Fly Camera"
-                                                                      : "User Perspective")));
+    const char *camera = cameraTitle(tw->settings.camera);
     // the keys as set in Options > Controls
     const auto keyOf = [this](KeyBinds::Action action) { return tw->keys.keyText(action); };
     const std::string grabKey = keyOf(KeyBinds::Action::Grab);
@@ -1479,13 +1502,11 @@ void TrainView::layOutEditOverlay()
         snprintf(text, sizeof(text),
                  "%s  |  [Right] place a point %.1f ahead   [Wheel] nearer / farther", camera,
                  static_cast<double>(m_placeDepth));
-    else if (placing)
+    else if (m_placing && canEdit())
         snprintf(text, sizeof(text), "Add point: %s   [Esc] cancel",
                  m_placeHit ? "click to put it here, hold to drag it"
                             : "point at the track where it should go");
-    else if (!selected)
-        text[0] = '\0'; // the hotbar already shows the camera
-    else
+    else if (canEdit() && hasSelection()) // (else the hotbar already shows the camera)
     {
         const ControlPoint &point = m_pTrack->points[static_cast<size_t>(selectedCube)];
         const char *axes[8] = {"",       " along X", " along Y", " along Z",
@@ -1507,8 +1528,7 @@ void TrainView::layOutEditOverlay()
                      static_cast<double>(point.pos.y), static_cast<double>(point.pos.z),
                      grabKey.c_str(), keyOf(KeyBinds::Action::Tilt).c_str());
     }
-    // the interface shows it above the hotbar (GameMenu.cpp)
-    m_statusText = text;
+    return text;
 }
 
 //************************************************************************
