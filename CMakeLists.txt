@@ -212,6 +212,8 @@ add_library(RollerCoastersCore STATIC
     src/Ui/PixelFont.h src/Ui/PixelFont.cpp
     src/Ui/UiAtlas.h src/Ui/UiAtlas.cpp
     src/UnderwaterOptics.h
+    src/StillPicture.h
+    src/VulkanAverage.h src/VulkanAverage.cpp
     src/VulkanGame.h src/VulkanGame.cpp
     src/VulkanGui.h src/VulkanGui.cpp
     src/VulkanPreview.h src/VulkanPreview.cpp

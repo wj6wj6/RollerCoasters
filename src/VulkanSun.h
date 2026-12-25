@@ -248,6 +248,13 @@ class VulkanSun : public VulkanRenderer::Overlay
         m_wantLight = on;
         m_movers = std::move(more);
     }
+    // Stage 4, Path Tracing: this frame's picture is number `sample` of an
+    // average (StillPicture; 0: none): the shadows' and the light's rays are
+    // others in each, and the light goes on from thing to thing.
+    void setSample(int sample)
+    {
+        m_sample = sample;
+    }
     bool canTrace() const
     {
         return m_rays.started();
@@ -491,6 +498,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     std::vector<Caster *> m_movers;
     std::string m_rayError, m_lightError;
     VulkanRayLight m_light;
+    int m_sample = 0;
     bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;
 

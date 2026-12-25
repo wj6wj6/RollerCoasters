@@ -22,6 +22,11 @@
                     spread    to the scene's size (rayLightSpread.frag),
                               where sun.frag reads it for its ambient light
 
+                  With Path Tracing (stage 4), while the picture is one of
+                  many that are averaged (Scene::sample), instead of the
+                  last three: two paths a pixel at the scene's size, from
+                  thing to thing (rayPath.frag), nothing blurred.
+
                   Made the first time it is asked for, and again when the
                   scene's size changes; nothing of it exists before.
 
@@ -43,6 +48,7 @@ class VulkanRayLight
         float projection[16], view[16]; // OpenGL's
         VkExtent2D size{};
         bool light = false; // the light too, not only the depth
+        int sample = 0;     // Path Tracing: which picture of an average, from 1 (0: none)
         VkDescriptorSet sun = VK_NULL_HANDLE, pictures = VK_NULL_HANDLE; // rayLight.frag's 1, 2
     };
     // Draws the depth of everything, with this world to clip space (as the
@@ -114,6 +120,7 @@ class VulkanRayLight
         VkDescriptorSet sets[kSets] = {};
     };
     bool makePasses(std::string &error);
+    bool makePath(std::string &error); // (the first time Path Tracing is used)
     bool makeDepth(VkExtent2D size, std::string &error);
     bool makeLight(VkExtent2D size, std::string &error);
     void dropPictures();
@@ -142,7 +149,7 @@ class VulkanRayLight
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkPipeline m_tracePipeline = VK_NULL_HANDLE, m_blurPipeline = VK_NULL_HANDLE,
-               m_spreadPipeline = VK_NULL_HANDLE;
+               m_spreadPipeline = VK_NULL_HANDLE, m_pathPipeline = VK_NULL_HANDLE;
     Frame m_frames[VulkanRenderer::kMaxFramesInFlight];
 
     bool m_remembers = false;

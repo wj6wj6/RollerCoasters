@@ -667,6 +667,15 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
                  "Time is frozen (" + keys.keyText(Action::FreezeTime) + " to resume)", ui::kYellow,
                  ui::Align::Center);
         lineY -= 12;
+        // (how far Path Tracing has got: a few hundred look clean)
+        VulkanScene *const world = tw.vulkan ? tw.vulkan->world() : nullptr;
+        if (world && world->averaged() > 0)
+        {
+            gui.text(gui.width() / 2, lineY,
+                     "Path tracing: " + std::to_string(world->averaged()) + " samples", ui::kWhite,
+                     ui::Align::Center);
+            lineY -= 12;
+        }
     }
     if (seconds < m_slotNameUntil && !m_slotName.empty())
     {
@@ -1427,9 +1436,15 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
                        "whole world, also what is off screen. Heavy."});
         }
         if (shown(10))
+        {
             rayToggle(L(10), "RT Indirect Light", g.rayLight, can && shader,
                       {"The sky's light as far as each spot sees it, and",
                        "sunlight off what is near; not SSAO. Heavy."});
+            rayToggle(R(10), "Path Tracing", g.pathTracing, can && shader,
+                      {"For screenshots: freeze the time (" +
+                           tw.keys.keyText(KeyBinds::Action::FreezeTime) + ") and keep still,",
+                       "and the picture gets better and better."});
+        }
     }
 
     if (changed)

@@ -575,7 +575,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
                              farOn ? 1.0f : 0.0f};
     copy3(p.headPos, data.headPosition, p.headlightOn ? 1.0f : 0.0f);
     copy3(p.headDir, data.headDirection, 0.0f);
-    copy3(p.headColor, data.headColour, 0.0f);
+    copy3(p.headColor, data.headColour, static_cast<float>(m_sample));
     // The special materials' numbers, and how they mirror: the sky, in the
     // light shader; Screen's traced on screen by the sea after its scene
     // (step 10d), only in the pass it traces (each pass's horizon.w below),
@@ -636,6 +636,7 @@ bool VulkanSun::traceLight(VkCommandBuffer commands, int frame, const float glPr
     std::memcpy(in.view, glView, sizeof(in.view));
     in.size = size;
     in.light = light;
+    in.sample = m_sample;
     in.sun = scene.set;
     in.pictures = m_rays.pictureSet(frame);
     if (!m_light.started())

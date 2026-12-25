@@ -158,6 +158,8 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.rayShadows = s.graphics.rayShadows && s.graphics.shadowsOn();
         frame.rayReflections = s.graphics.rayReflections;
         frame.rayLight = s.graphics.rayLight;
+        frame.pathTracing = s.graphics.pathTracing;
+        frame.frozen = s.frozen;
         frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
         frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
         if (!scene.build(frame))

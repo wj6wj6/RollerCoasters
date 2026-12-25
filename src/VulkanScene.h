@@ -31,6 +31,7 @@
 #include "SunLight.h"
 #include "Track.H"
 #include "TrainModel.h"
+#include "StillPicture.h"
 #include "VulkanRenderer.h"
 #include "VulkanRide.h"
 #include "VulkanSea.h"
@@ -95,6 +96,11 @@ class VulkanScene
         bool rayShadows = false;
         bool rayReflections = false; // ... and Ray-Traced Reflections (stage 2)
         bool rayLight = false;       // ... and RT Indirect Light (stage 3)
+        // ... and Path Tracing (stage 4): while the time stands still (World >
+        // Freeze Time) all three are on, and with the camera at rest the
+        // picture is drawn again and again, averaged
+        bool pathTracing = false;
+        bool frozen = false;
         // Video Settings > Water Reflections and Underwater (RenderPlan)
         RenderPlan::WaterReflections reflections;
         RenderPlan::Underwater underwater;
@@ -237,6 +243,12 @@ class VulkanScene
     {
         return m_under;
     }
+    // Path Tracing: how many pictures the one shown is the average of; 0
+    // while something moves (or without it).
+    int averaged() const
+    {
+        return m_still.samples() > 0 ? m_seaPiece.averaged() : 0;
+    }
     int drops() const
     {
         return m_drops;
@@ -314,6 +326,7 @@ class VulkanScene
     void startSeaFloor();
     void standTrack();
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
+    int sampleOf(const Frame &in); // (Path Tracing: StillPicture::next())
     void dropQueuedStone(const Frame &frame, const float viewProjection[16]);
 
     VulkanRenderer *m_renderer = nullptr;
@@ -357,6 +370,7 @@ class VulkanScene
     std::string m_seaFloorError;
     WaterWaves::Stir m_stir; // the train's splash and the rain, into the wave equation
     int m_drops = 0;
+    StillPicture m_still; // Path Tracing (ADR 0037, stage 4)
     bool m_stone = false; // dropStone(), waiting for the sea
     double m_stoneX = -1.0, m_stoneY = -1.0;
     bool m_post = false, m_sea = false, m_rideShown = false, m_under = false;
