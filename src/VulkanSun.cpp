@@ -610,17 +610,43 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     return m_passes > 0 || m_cloudArea[3] > 0.0f || traced;
 }
 
+// Bindings 6 and 7 of the sea's scene, every frame before anything binds this
+// frame in flight's set: the pictures are made anew with the scene's size, and
+// the set of a frame that traces nothing must not name one that is gone.
+void VulkanSun::writeLightSet(int frame, VkImageView depth, VkImageView light)
+{
+    if (m_frames[frame][kScenePass].set == VK_NULL_HANDLE)
+        return;
+    const VkDescriptorImageInfo pictures[2] = {
+        {m_cloudSampler, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        {m_cloudSampler, light, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+    VkWriteDescriptorSet writes[2]{};
+    for (uint32_t b = 0; b < 2; ++b)
+    {
+        writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[b].dstSet = m_frames[frame][kScenePass].set;
+        writes[b].dstBinding = b + 6;
+        writes[b].descriptorCount = 1;
+        writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[b].pImageInfo = &pictures[b];
+    }
+    vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
+}
+
 // The sea's, before it draws the scene: its depth, for the traced shadows of
 // what will be covered, and the light from all round. This frame's own data
 // for that pass (filling it is prepare()'s, done) says which are there.
 bool VulkanSun::traceLight(VkCommandBuffer commands, int frame, const float glProjection[16],
                            const float glView[16], VkExtent2D size, bool light)
 {
-    if (!on() || !m_lightError.empty())
-        return false;
     light = light && lightOn();
-    if (!light && !raysOn())
+    if (!light)
+        m_light.forget(); // (what it was may be long gone when it is back)
+    if (!on() || !m_lightError.empty() || (!light && !raysOn()))
+    {
+        writeLightSet(frame, m_cloud.view, m_cloud.view);
         return false;
+    }
     const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
     FrameBuffer &scene = m_frames[frame][kScenePass];
     VulkanRayLight::Scene in;
@@ -633,23 +659,11 @@ bool VulkanSun::traceLight(VkCommandBuffer commands, int frame, const float glPr
     if (!m_light.started())
         m_light.start(*m_renderer, m_format, m_layout, m_rays.pictureLayout());
     if (!m_light.ready(in, m_lightError))
-        return false;
-    // (its set, not bound yet in this frame; the pictures may be new ones)
-    VkDescriptorImageInfo pictures[2] = {
-        {m_cloudSampler, m_light.depthView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-        {m_cloudSampler, light ? m_light.lightView() : m_cloud.view,
-         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-    VkWriteDescriptorSet writes[2]{};
-    for (uint32_t b = 0; b < 2; ++b)
     {
-        writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[b].dstSet = scene.set;
-        writes[b].dstBinding = b + 6;
-        writes[b].descriptorCount = 1;
-        writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[b].pImageInfo = &pictures[b];
+        writeLightSet(frame, m_cloud.view, m_cloud.view);
+        return false;
     }
-    vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
+    writeLightSet(frame, m_light.depthView(), light ? m_light.lightView() : m_cloud.view);
     const auto drawDepth = [&](const float clip[16], const float glClip[16]) {
         ShadowPass pass;
         std::memcpy(pass.clip, clip, sizeof(pass.clip));
@@ -1011,6 +1025,7 @@ void VulkanSun::stop()
     m_rays.stop();
     m_raysReady = false;
     m_rayError.clear();
+    m_lightError.clear();
     m_pool = VK_NULL_HANDLE;
     m_layout = VK_NULL_HANDLE;
     m_format = VK_FORMAT_UNDEFINED;

@@ -44,7 +44,7 @@ vec3 lightFrom(vec3 from, vec3 dir)
     bool found = rayNearest(from, dir, kReach, kRaySolid | kRayPlants | kRayMovers, hit);
     // The sea is no shape; it sends back about what the ground light is.
     float level = sun.lightDirection.w;
-    float toSea = dir.y < -1e-4 ? (level - from.y) / dir.y : 1e9;
+    float toSea = dir.y < -1e-4 && from.y > level ? (level - from.y) / dir.y : 1e9;
     if (!found || hit.reach > toSea)
         return mix(sun.groundAmbient.rgb, sun.skyAmbient.rgb, smoothstep(-0.05, 0.05, dir.y));
     // (a wide cone: the picture's small levels do, a ray stands for many)
@@ -94,7 +94,8 @@ void main()
     vec4 clip = view.lastClip * vec4(p, 1.0);
     if (view.lastCamera.w > 0.5 && clip.w > 0.0)
     {
-        vec2 spot = (clip.xy / clip.w * 0.5 + 0.5) * view.half_.xy - 0.25; // (pixel 0 is the scene's 0)
+        // (pixel k is the scene's 2k; half of an odd size is not half_)
+        vec2 spot = (clip.xy / clip.w * 0.5 + 0.5) * view.size.xy * 0.5 - 0.25;
         vec2 corner = floor(spot), part = spot - corner;
         float lastAway = length(p - view.lastCamera.xyz);
         vec3 sum = vec3(0.0);

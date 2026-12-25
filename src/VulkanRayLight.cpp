@@ -154,11 +154,13 @@ bool VulkanRayLight::makePasses(std::string &error)
         allocate.descriptorPool = m_pool;
         allocate.descriptorSetCount = kSets;
         allocate.pSetLayouts = layouts.data();
-        result = vkAllocateDescriptorSets(m_device, &allocate, frame.sets);
+        if (frame.sets[0] == VK_NULL_HANDLE) // (not those of a try that failed later)
+            result = vkAllocateDescriptorSets(m_device, &allocate, frame.sets);
         if (result == VK_SUCCESS)
             result = vkMapMemory(m_device, frame.memory, 0, VK_WHOLE_SIZE, 0, &frame.mapped);
         if (result != VK_SUCCESS)
         {
+            VulkanResources::destroyBuffer(m_device, frame.buffer, frame.memory);
             error = failed("vkAllocateDescriptorSets / vkMapMemory", result);
             return false;
         }
@@ -224,10 +226,11 @@ bool VulkanRayLight::makeLight(VkExtent2D size, std::string &error)
         }
     }
     // The last frame's two, named by the first frame's set though not read
-    // (View::lastCamera): readable, whatever is in them.
+    // (View::lastCamera), and the light, named by the sun's before it is
+    // drawn: readable, whatever is in them.
     return m_renderer->runNow(
         [&](VkCommandBuffer commands) {
-            for (const Image *image : {&m_light[0], &m_light[1], &m_where[0], &m_where[1]})
+            for (const Image *image : {&m_light[0], &m_light[1], &m_where[0], &m_where[1], &m_full})
                 imageBarrier(commands, image->image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
                              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,

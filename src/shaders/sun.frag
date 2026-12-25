@@ -1042,7 +1042,8 @@ void main()
     // started from. A plant that sways is not (it is not in that picture): it
     // takes the light of the ground close behind it, or it would stand out
     // bright in the dark.
-    if (!kSeeThrough && sun.skyAmbient.w > 0.5)
+    // (Under the water it is not traced: the light beside it is the shore's.)
+    if (!kSeeThrough && sun.skyAmbient.w > 0.5 && worldPosition.y >= sun.lightDirection.w)
     {
         ivec2 pixel = ivec2(gl_FragCoord.xy);
         vec4 traced = texelFetch(rayLight, pixel, 0);

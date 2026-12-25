@@ -8,7 +8,9 @@
 //   3. deep in the room it is dark
 //   4. the light is smooth, not grainy, once a few frames are added up, and after the camera moved
 //      the light from before is used again where the same things are seen
-//   5. switched off, or on a card without ray tracing, the picture is the old one to the pixel;
+//   5. so it is in a picture an odd number of pixels wide, or made anew at another size; what is
+//      under water keeps the light it had
+//   6. switched off, or on a card without ray tracing, the picture is the old one to the pixel;
 //      while it is on the sea leaves its ambient occlusion out; the traced shadows are the same with
 //      the scene's depth to look at
 // The validation layer finds nothing wrong in any of it.
@@ -208,7 +210,9 @@ struct Run
     bool underReady = true; // a scene for its rays under the water
     int occlusion[2] = {};  // the sea's passes for it: without the light, with it
     std::string rayError, uniformError;
-    Picture off, on, moved, settled, offAgain, mapShadows, rayShadows;
+    Picture off, on, moved, settled, offAgain, rayShadows;
+    Picture odd, even;     // drawn smaller, the width an odd number of pixels or not
+    Picture wetOff, wetOn; // the floor and the walls' feet under water, seen from above
 };
 
 struct Stage
@@ -249,6 +253,7 @@ bool draw(bool allow, Run &run, std::string &error)
         sea.setGodRays(false);
         sea.setSsao(false);
         bool under = false; // the camera, under the water
+        float level = -1e9f;
         // `frames` of them, the last one kept
         const auto shoot = [&](const Camera &cam, bool light, bool shadows, int frames,
                                Picture &into) {
@@ -268,7 +273,7 @@ bool draw(bool allow, Run &run, std::string &error)
                 frame.staticSceneKey = 5;
                 frame.hasFocus = true;
                 frame.hdr = true;
-                frame.waterLevel = -1e9f;
+                frame.waterLevel = level;
                 sun.set(frame, cam.eye);
                 sun.setCloudShadows(false);
                 sea.setOn(false);
@@ -308,6 +313,19 @@ bool draw(bool allow, Run &run, std::string &error)
         ok = ok && shoot(kLooking, false, false, 1, run.offAgain);
         run.tracedOff = sea.lightTraced();
         ok = ok && shoot(kLooking, false, true, 1, run.rayShadows);
+        // Smaller pictures made anew: what the frames in flight name must
+        // not be the old ones, the light on or, at once after, off.
+        sea.setRenderScale(93);
+        ok = ok && shoot(kLooking, true, false, 60, run.odd);
+        sea.setRenderScale(90);
+        ok = ok && shoot(kLooking, true, false, 60, run.even);
+        sea.setRenderScale(70);
+        ok = ok && shoot(kLooking, true, false, 1, unused) &&
+             shoot(kLooking, false, false, 4, unused);
+        sea.setRenderScale(100);
+        level = 2.0f;
+        ok = ok && shoot(kLooking, false, false, 1, run.wetOff) &&
+             shoot(kLooking, true, false, 20, run.wetOn);
         run.rayError = sun.rayError();
         run.uniformError = sea.uniformError();
         sea.stop();
@@ -432,6 +450,10 @@ int main(int argc, char **argv)
         save(prefix + "-on.ppm", with.on);
         save(prefix + "-moved.ppm", with.moved);
         save(prefix + "-shadows.ppm", with.rayShadows);
+        save(prefix + "-odd.ppm", with.odd);
+        save(prefix + "-even.ppm", with.even);
+        save(prefix + "-wet-off.ppm", with.wetOff);
+        save(prefix + "-wet-on.ppm", with.wetOn);
     }
     expect(!without.can && !without.traced && without.on == without.off &&
                without.off == with.off && without.rayError.empty(),
@@ -487,5 +509,31 @@ int main(int argc, char **argv)
     std::printf("traced shadows: %d pixels unlike the maps'; the light changed %d\n", shadows, lit);
     expect(shadows < kWidth * kHeight / 100,
            "the traced shadows with the scene's depth to look at");
+    // What is under water, the floor before the red wall and the wall's foot.
+    int wetPixels = 0, wetApart = 0;
+    const auto look = [&](float x, float y, float z) {
+        int px, py;
+        pixelOf(kLooking, x, y, z, px, py);
+        const size_t at = static_cast<size_t>((py * kWidth + px) * 4);
+        ++wetPixels;
+        wetApart += apart(with.wetOff, at, with.wetOn, at) > 1;
+    };
+    for (float z = -24.0f; z < 8.0f; z += 0.25f)
+    {
+        for (float x = -5.8f; x < -3.0f; x += 0.1f)
+            look(x, 0.0f, z);
+        for (float y = 0.1f; y < 1.8f; y += 0.1f)
+            look(-6.0f, y, z);
+    }
+    std::printf("under water by the wall: %d of %d spots lit by it; %d pixels in all\n", wetApart,
+                wetPixels, differing(with.wetOn, with.wetOff, 4));
+    expect(wetPixels > 5000 && wetApart == 0, "what is under water keeps the light it had");
+    const Spot oddFoot = floorAt(with.odd, 13.4f, -12.0f),
+               evenFoot = floorAt(with.even, 13.4f, -12.0f);
+    std::printf(
+        "at the shadow's foot, an odd number of pixels wide: %.1f, an even one: %.1f; %d unlike\n",
+        oddFoot.sum(), evenFoot.sum(), differing(with.odd, with.even, 12));
+    expect(std::fabs(oddFoot.sum() - evenFoot.sum()) < 4.0,
+           "a picture an odd number of pixels wide: the light stays where it is");
     return failures > 0 ? 1 : 0;
 }
