@@ -298,6 +298,12 @@ int main()
     expect(PerfOverlay::sceneLines(settings)[2].find(", sea") == std::string::npos &&
                PerfOverlay::sceneLines(settings)[2].find(", rain") == std::string::npos,
            "without the sea and the rain, the world's line leaves them out");
+    expect(PerfOverlay::sceneLines(settings)[2].find("frozen") == std::string::npos,
+           "the world's line says nothing of the time while it runs");
+    settings.frozen = true;
+    expect(PerfOverlay::sceneLines(settings)[2].find(", time frozen") != std::string::npos,
+           "the world's line says when the time is frozen");
+    settings.frozen = false;
     info.lines = PerfOverlay::sceneLines(settings);
     expect(PerfOverlay::trackLine(1665, 2977, 48, true) ==
                    "Rails: 1665 samples, adaptive (fixed: 2977)" &&

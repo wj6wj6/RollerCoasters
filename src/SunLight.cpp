@@ -454,4 +454,9 @@ void Weather::advance(bool raining, float time)
     wetness = fmaxf(0.0f, fminf(1.0f, wetness + (raining ? elapsed / 6.0f : -elapsed / 25.0f)));
 }
 
+void Weather::settle(bool raining)
+{
+    rain = wetness = raining ? 1.0f : 0.0f;
+}
+
 } // namespace SunLight
