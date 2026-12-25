@@ -166,6 +166,9 @@ int main()
     check(parses({"--screenshot", "a.png", "--ray-reflections", "on"}, options, error) &&
               options.rayReflections == Switch::On && options.rayShadows == Switch::Keep,
           "--ray-reflections on: Video Settings > RT Reflections, that alone");
+    check(parses({"--screenshot", "a.png", "--ray-light", "on"}, options, error) &&
+              options.rayLight == Switch::On && options.rayReflections == Switch::Keep,
+          "--ray-light on: Video Settings > RT Indirect Light");
     check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
               options.materials == 1,
           "--materials sky: reflections of the sky only");

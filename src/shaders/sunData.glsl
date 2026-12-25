@@ -7,8 +7,8 @@ layout(set = SUN_SET, binding = 0) uniform Sun
     mat4 farMatrix;      // ... the coarse one's, round it
     vec4 lightDirection; // towards the sun or the moon; .w: the water's level
     vec4 lightColour;    // .w: how overcast, 0 clear, 1 rain clouds
-    vec4 skyAmbient;     // the light from the sky ...
-    vec4 groundAmbient;  // ... and from the ground
+    vec4 skyAmbient;     // the light from the sky ...; .w: 1 with rayLight (ADR 0037)
+    vec4 groundAmbient;  // ... and from the ground; .w: 1 with rayDepth
     vec4 fogColour;      // linear; .w: the fog's density
     vec4 sunDirection;   // .w: how much it is dusk
     vec4 sunColour;      // zero while the sun is down; .w: daylight, 1 by day

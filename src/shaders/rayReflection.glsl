@@ -4,6 +4,10 @@
 // what is on screen, and know nothing of what is behind the camera, past the
 // picture's edge or hidden; this ray goes through the whole world.
 //
+// The indirect light (rayLight.frag, stage 3) asks the same of the light that
+// falls on a surface from all round; it leaves RAY_CONE undefined, and gets
+// everything here but the reflections themselves.
+//
 // #included after rayTracing.glsl by the sea's shaders built with
 // REFLECT_RAYS (SeaGlsl::port() writes the lines), which have SeaGlsl's
 // viewPos(), SkyHorizon.h's and MaterialOptics.h's functions before it, and
@@ -153,8 +157,8 @@ RaySurface raySurface(RayHit hit, float width)
 
 // The light a surface at p sends back along -dir: sun.frag's, above the
 // water, without what a small, moving picture does not show (its highlights,
-// the drops on it, the train's own lamp).
-vec3 rayShade(RaySurface s, vec3 p, vec3 dir)
+// the drops on it, the train's own lamp). glows: with what shines by itself.
+vec3 rayShade(RaySurface s, vec3 p, vec3 dir, bool glows)
 {
     vec3 n = s.normal;
     vec3 albedo = pow(s.base.rgb, vec3(2.2));
@@ -243,10 +247,12 @@ vec3 rayShade(RaySurface s, vec3 p, vec3 dir)
     color += albedo * mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.76, 0.42), clamp(warm, 0.0, 1.0)) *
              warm * 1.75 * spill;
     color += albedo * sun.blockLight.rgb * max(extra.z, 0.0) * spill;
-    color += albedo * max(extra.x, 0.0) * 3.2 * own * emissive;
+    if (glows)
+        color += albedo * max(extra.x, 0.0) * 3.2 * own * emissive;
     return color;
 }
 
+#ifdef RAY_CONE
 // The open sea as a ray from above meets it: its own deep blue, and the sky
 // in it (Schlick), the waves too small to see.
 vec3 raySea(vec3 dir)
@@ -320,7 +326,7 @@ vec4 traceReflectionRays(vec3 P, vec3 R, vec3 planeN)
     {
         // (a pixel's width at the mirror, wider the further the ray goes)
         float spread = 2.0 / (abs(uProj[1][1]) * float(textureSize(uDepth, 0).y));
-        color = rayShade(raySurface(hit, spread * (away + reach) * RAY_CONE), at, dir);
+        color = rayShade(raySurface(hit, spread * (away + reach) * RAY_CONE), at, dir, true);
     }
     // The haze over all the way it came, from the camera by the mirror (what a
     // camera mirrored in the surface would see): the surface's own haze lies
@@ -330,3 +336,4 @@ vec4 traceReflectionRays(vec3 P, vec3 R, vec3 planeN)
                       sun.lightColour.w);
     return vec4(mix(color, seen, onScreen), 1.0);
 }
+#endif

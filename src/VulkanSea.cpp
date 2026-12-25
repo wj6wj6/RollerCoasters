@@ -1238,6 +1238,12 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
+    // 1b. ADR 0037: the light from all round on what the scene will show,
+    // traced (not under the water, where the sea's own light is, nor for the
+    // Top camera)
+    m_lightTraced = m_sun->traceLight(commands, frame, m_projection, m_view, extent,
+                                      !m_underwater && !SeaPlan::orthographic(m_projection));
+
     // 2. the scene (beginScene, drawSky, the ground and the objects)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Scene);
@@ -1250,7 +1256,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // scene's draws into the materials' picture too, theirs not). From
     // here to the window (record()) F3's Post, as OpenGL's.
     const VulkanRenderer::TimeScope post(m_renderer, commands, PerfStage::Post);
-    drawAmbientOcclusion(commands, frame);
+    if (!m_lightTraced) // (that light is darker in the corners already)
+        drawAmbientOcclusion(commands, frame);
     drawWetGround(commands, frame);
     if (m_underwater)
         drawParticlesOver(commands, frame);
@@ -1657,6 +1664,7 @@ void VulkanSea::stop()
     destroyPipeline(m_device, m_landWater);
     destroyPipeline(m_device, m_landWaterRays);
     m_raysTraced = false;
+    m_lightTraced = false;
     m_rayError.clear();
     destroyPipeline(m_device, m_rainLines);
     destroyPipeline(m_device, m_skyBehind);
