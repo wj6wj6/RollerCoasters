@@ -292,7 +292,7 @@ bool loadAndShoot(VulkanGame &game, const char *name, bool flat, const VulkanSce
     using Clock = std::chrono::steady_clock;
     VulkanScene::Order order;
     order.setup.flat = flat;
-    order.setup.keepWorld = true;
+    order.setup.keepWorld = flat; // (the scenery's blocks are let go of once loaded)
     order.track = *world.track;
     order.spline = kSpline;
     order.frame = world;

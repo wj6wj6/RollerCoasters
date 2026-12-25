@@ -604,9 +604,7 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     }
     dropSwapchain(swapchain);
     m_swapchain = swapchain;
-    // (written only when it changes: a world loading on another thread reads it)
-    if (m_format != format.format)
-        m_format = format.format;
+    m_format = format.format;
     m_extent = extent;
 
     // The swapchain made the pictures itself; the program gets their

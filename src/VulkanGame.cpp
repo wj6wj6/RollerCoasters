@@ -122,7 +122,10 @@ void VulkanGame::finishLoading()
         return;
     m_loader.join();
     if (m_loadOk)
+    {
+        m_scene->finishLoad();
         return;
+    }
     m_worldError = kNoWorld + m_loadError;
     m_scene.reset(); // (load() let go of what did start)
 }
@@ -147,7 +150,7 @@ bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, con
     m_gui.set(gui);
     m_guiBegin.setRenderer(&m_renderer);
     m_guiEnd.setRenderer(&m_renderer);
-    if (!world || !m_scene)
+    if (!world || !this->world()) // (a world that loads is its thread's)
         return m_renderer.drawFrame(clear, error, VulkanRenderer::Workload(),
                                     {&m_guiBegin, &m_gui, &m_guiEnd});
     std::vector<VulkanRenderer::Overlay *> overlays;

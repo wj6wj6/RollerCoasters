@@ -618,8 +618,9 @@ bool TrainView::worldReady()
         if (landReady)
             stage = "Building the sea floor";
     }
-    if (!shadersReady)
-        done = 0.8f * done + 0.2f * effects.initProgress();
+    // (all of their share once they are ready: the bar does not go back)
+    if (tw->settings.graphics.lighting)
+        done = 0.8f * done + 0.2f * (shadersReady ? 1.0f : effects.initProgress());
     if (worldThere)
         stage = "Preparing the graphics card";
     drawLoadingScreen(done, stage);

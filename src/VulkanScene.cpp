@@ -95,6 +95,8 @@ bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
     // supports (OpenGL's drawUnderwater, drawSupports)
     m_seaFloor.setPart(PerfStage::Ocean);
     m_trestles.setPart(PerfStage::Supports);
+    if (m_cancel)
+        return false; // (left before anything started)
     // The sun goes first: the terrain and the ride make pipelines with its
     // set and its maps' format. Without it they keep the fixed lights. The
     // sea after it, as it is lit by it (and without it there is none).
@@ -103,7 +105,11 @@ bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
     m_sun.setShadowSizes(setup.shadowFineSize, setup.shadowFarSize);
     if ((setup.island || setup.ride) && !m_sun.start(renderer, why))
         m_sunStatus = "No sun: " + why;
-    nextPiece(true);
+    if (!nextPiece(true))
+    {
+        stop();
+        return false;
+    }
     // step 10m (ADR 0030): a far train stamped on the cached coarse map, as
     // renderAdvancedFrame() has AdvancedLighting do
     m_sun.setStampFarTrain(true);
@@ -113,7 +119,11 @@ bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
     m_seaPiece.setBubbleSources(OceanWorld::bubbleSources());
     if (m_sun.started() && !m_seaPiece.start(renderer, m_sun, why))
         m_seaStatus = "No sea: " + why;
-    nextPiece(true);
+    if (!nextPiece(true))
+    {
+        stop();
+        return false;
+    }
     VulkanSun *sun = m_sun.started() ? &m_sun : nullptr;
     // (the flat island has no trestles and nothing that moves)
     const bool scenery = setup.island && !setup.flat;
@@ -278,8 +288,8 @@ bool VulkanScene::build(const Frame &frame, float seconds)
             // step 10b: what moves keeps what it needs of the island
             if (!m_setup.flat) // (nothing moves on the flat island)
                 m_moving = m_world.moving();
-            if (!m_setup.keepWorld)
-                m_world.unload(m_setup.flat); // its blocks are on the card now
+            if (!m_setup.keepWorld && !m_loading) // (else finishLoad())
+                m_world.unload(m_setup.flat);     // its blocks are on the card now
             m_islandDone = true;
         }
         else
@@ -304,7 +314,7 @@ bool VulkanScene::build(const Frame &frame, float seconds)
             m_seaFloorStatus.clear();
             if (!m_seaFloor.upload(packed, error))
                 m_seaFloorError = "No sea floor: " + error;
-            if (!m_setup.keepWorld)
+            if (!m_setup.keepWorld && !m_loading)
                 m_ocean.unload(); // its blocks are on the card now
             m_seaFloorDone = true;
         }
@@ -326,6 +336,7 @@ bool VulkanScene::build(const Frame &frame, float seconds)
 void VulkanScene::beginLoad(const Order &order)
 {
     choose(order.setup);
+    m_loading = true;
     if (m_setup.island)
         m_world.begin(m_setup.flat);
     if (m_setup.seaFloor && order.frame.water)
@@ -374,8 +385,19 @@ bool VulkanScene::load(VulkanRenderer &renderer, const Order &order, std::string
     return false;
 }
 
+void VulkanScene::finishLoad()
+{
+    m_loading = false;
+    if (m_setup.keepWorld)
+        return;
+    m_world.unload(m_setup.flat);
+    m_ocean.unload();
+}
+
 float VulkanScene::loadProgress() const
 {
+    if (!m_loading)
+        return 1.0f;
     const float pieces = static_cast<float>(m_pieces.load()) / static_cast<float>(kPieces);
     return 0.5f * (m_setup.island ? m_world.progress(m_setup.flat) : 1.0f) + 0.1f * m_floorBuilt +
            0.4f * (std::min)(1.0f, pieces);

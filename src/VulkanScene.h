@@ -212,6 +212,10 @@ class VulkanScene
     // what the first frame would make before it can draw. False, with
     // nothing kept, when start() fails or cancelLoad() was called.
     bool load(VulkanRenderer &renderer, const Order &order, std::string &error);
+    // On the window's thread once load() is done and its thread joined: the
+    // blocks are let go of here (without keepWorld), not by load(), as the
+    // loading screen reads from them how far they are.
+    void finishLoad();
     // For the window's thread while load() runs: to give up soon, how far it
     // is (0 to 1), and what the loading screen says it is doing.
     void cancelLoad()
@@ -398,6 +402,7 @@ class VulkanScene
     bool m_stone = false; // dropStone(), waiting for the sea
     double m_stoneX = -1.0, m_stoneY = -1.0;
     bool m_post = false, m_sea = false, m_rideShown = false, m_under = false;
+    bool m_loading = false; // from beginLoad() to finishLoad()
     // load(), read by the window's thread meanwhile
     static constexpr int kPieces = 10; // started or put on the card, one after the other
     std::atomic<bool> m_cancel{false};

@@ -449,7 +449,7 @@ class VulkanRenderer
     mutable std::mutex m_queueLock;
 
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
-    VkFormat m_format = VK_FORMAT_UNDEFINED;
+    std::atomic<VkFormat> m_format{VK_FORMAT_UNDEFINED}; // (a world loading on a thread reads it)
     VkExtent2D m_extent{};
     VkFormat m_depthFormat = VK_FORMAT_UNDEFINED;
     VkImage m_depth = VK_NULL_HANDLE; // the depth buffer, made again with the swapchain
