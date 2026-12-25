@@ -380,12 +380,11 @@ flowchart LR
 - 滾輪要保留原始位移與觸控板捏合時系統加上的 Ctrl，所以 `TrainWindow` 以視窗程序 subclass 先把 `WM_MOUSEWHEEL`／`WM_MOUSEHWHEEL` 交給 `TrainView::systemWheel()`，沒用到才給 GLFW。觸控板的設計見 [ADR 0003](adr/0003-touchpad-direct-manipulation.md)。
 
 **場景與列車淨空**
-- 世界存檔以生成它的每個 `.cpp` 的編譯時間當 key（`Land::buildStamps()`、`Sea::buildStamps()`）。新增會影響生成的檔案時，加一個 `…Stamp()` 並寫進 `buildStamps()`，否則改了它仍會讀到舊世界；`check.ps1` 檢查有沒有漏。
 - `Grand Tour` 的控制點以最初的座標寫在 `GrandTour.cpp`，取用時乘上 `WorldShape::kScale`（水平）與 `kLift`（海面以上高度）。
 - 陸地與海底都沿 `rideSamples()` 的三種樣條挖出淨空；`LandWorld::rideObstructions()`、`waterNearRide()` 與 `OceanWorld::rideObstructions()` 以正式 `CTrack` 檢查，對應測試是 `LandRideClearanceCheck` 與 `OceanRideClearanceCheck`。新增景物必須避開淨空。
 - 海岸線由 `WorldShape::inland()` 決定，陸地與海底共用，兩邊才會吻合。
 - 海洋生物與會動的景物，位置都是時間的函數，不保存狀態。
-- 世界存檔的 key 由影響該世界的每個原始檔以 `buildStamp()` 回傳編譯時間組成：重新編譯生成程式就會重新生成，檔案損壞或格式不符時當作沒有存檔。改變生成結果的修改必須讓 key 改變。存檔先寫 `.tmp` 再改名。
+- 世界存檔的 key 由影響該世界的每個原始檔的編譯時間組成（`Land::buildStamps()`、`Sea::buildStamps()`，加上 `WorldShape` 等共用檔的 `buildStamp()`）：重新編譯生成程式就會重新生成，檔案損壞或格式不符時當作沒有存檔。新增會影響生成的檔案時，加一個 `…Stamp()` 並寫進 `buildStamps()`，否則改了它仍會讀到舊世界；`check.ps1` 檢查有沒有漏。存檔先寫 `.tmp` 再改名。
 
 **繪製**
 - 島與海床以 16×16 欄為一塊，各自編成 display list；`Frustum` 用當下的矩陣剔除，所以陰影與反射 pass 也只畫自己看得到的塊；陰影 pass 每層各畫一次（`AdvancedLighting::shadowCascades()`）。
