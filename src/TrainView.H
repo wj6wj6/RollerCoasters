@@ -51,6 +51,7 @@ class CTrack;
 #endif
 #include "PerfGpu.h"
 #include "PerfStats.h"
+#include "SceneClock.h"
 
 struct GLFWwindow;
 class VulkanGame;
@@ -264,9 +265,14 @@ class TrainView final : public Viewport
     bool landWaterInView() const;
     bool landWaterLater = false;
 
-    // seconds since the program started: drives everything that moves by
-    // itself (TrainViewEffects.cpp)
+    // The scene's time in seconds: drives everything that moves by itself
+    // and stands still while World > Freeze Time is on (TrainViewEffects.cpp)
     float animationTime() const;
+    // ... and the time that never stops, for the cameras and what eases
+    // after a change
+    float realTime() const;
+    // follows settings.frozen (TrainWindow::run, every time round the loop)
+    SceneClock sceneClock{PerfStats::clock()};
 
     // Call when the camera buttons change: entering the observer (fly) camera
     // places it where the last frame was seen from; leaving it stops any motion.
@@ -422,10 +428,13 @@ class TrainView final : public Viewport
 
     // Weather, eased towards the Rain button (TrainViewEffects.cpp).
     SunLight::Weather m_weather;
+    bool m_weatherRaining = false; // World > Rain, as last seen by advanceWeather()
+    void advanceWeather(float time);
     std::vector<float> m_rainSeeds, m_rainLines; // classicRain()'s: SeaPlan::rainSeeds(), the lines
     // How much of the sky each car of the train sees (0..1, -1 not yet
     // known), eased as it goes into and out of tunnels (fillLightingFrame())
     float m_trainSky[6] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    float m_trainSkyTime = -1.0f; // realTime() when it was last eased
     // The texture pack the worlds are given (setTexturePack(); nullptr: the
     // built-in pictures), for Vulkan's world too (step 10i: drawVulkan())
     std::shared_ptr<const TexturePack::Pack> m_texturePack;

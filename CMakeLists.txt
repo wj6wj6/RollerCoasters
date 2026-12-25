@@ -193,6 +193,7 @@ add_library(RollerCoastersCore STATIC
     src/SeaGlsl.h src/SeaGlsl.cpp
     src/SeaPlan.h src/SeaPlan.cpp
     src/SavedOptions.h src/SavedOptions.cpp
+    src/SceneClock.h
     src/SceneSettings.h
     src/TexturePack.h src/TexturePack.cpp
     src/Track.H src/Track.cpp

@@ -254,7 +254,7 @@ flowchart LR
 | `src/TrainWindow.H/.cpp` | GLFW 視窗（OpenGL 相容 context，Renderer 是 Vulkan 時改成沒有 context 的視窗與 `VulkanGame`（步驟 10f，不交換緩衝區）、IME 關閉、Windows 上滾輪訊息先經自己的視窗程序；Linux 上以 `XMODIFIERS=@im=none` 關輸入法、F11 用 `glfwSetWindowMonitor`，見 [ADR 0033](adr/0033-linux-build.md)）與主迴圈 `run()`；持有唯一的 `CTrack`、`SceneSettings`、`GameMenu`、上一步歷史與 `advanceTrain()`。GLFW callback 經 `GlfwInput` 轉成 `InputEvent`，先給 `GameMenu`，沒用到才給 `TrainView`。見 [ADR 0010](adr/0010-glfw-window-and-game-menu.md)。 |
 | `src/WindowsKey.h/.cpp` | （`.cpp` 只在 Windows 建置）遊戲中（`TrainWindow::locksWindowsKey()`）的 Windows 鍵：`WindowsKeyGate` 決定每個按下／放開要不要吃掉（放開跟按下走同一邊，`WindowsKeyCheck` 測試），`WindowsKeyHook` 第一次遊戲中時在自己的執行緒掛 `WH_KEYBOARD_LL`，迴圈忙也不會逾時。見 [ADR 0019](adr/0019-windows-key-while-playing.md)。 |
 | `src/GameMenu.h/.cpp` | 用 `Ui/Gui` 畫出的介面：左上角按鍵提示、九格快捷欄、狀態列，啟動時的標題畫面（`Title`，泥土背景，不載入世界：`inWorld()` 為假時 `TrainView::worldReady()` 放掉兩個島與海床；`SelectWorld` 選島或平地，由 `CallBacks` 的 `playIsland()`／`playFlat()` 切換；`Options` 進設定畫面），以及 Esc 打開的選單（`Pause`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Controls`、`Load Track`、`Save Track`），和取代系統訊息視窗的 `notify()`（訊息與 OK）、`confirm()`（Yes／No）；全部只讀寫 `SceneSettings` 與呼叫 `CallBacks`。 |
-| `src/SceneSettings.h` | 控制項目前的值：Run、速度、ArcLength、相機（`CameraView`）、曲線種類、Edit、光影開關、時間、水、雨、景物。介面（`GameMenu`）、`TrainView` 與 callback 都只讀寫這裡。 |
+| `src/SceneSettings.h` | 控制項目前的值：Run、速度、ArcLength、相機（`CameraView`）、曲線種類、Edit、光影開關、時間、時間停止、水、雨、景物。介面（`GameMenu`）、`TrainView` 與 callback 都只讀寫這裡。 |
 | `src/CallBacks.H/.cpp` | 選單按鈕與快捷欄的動作：新增刪除控制點、步進、軌道載入儲存、Reset、Grand Tour、材質包。 |
 | `src/Ui/Gui.h/.cpp` | 方塊遊戲風的即時模式介面：每幀呼叫 `button()`、`toggle()`、`cycle()`、`slider()`、`list()` 同時畫出元件並回報是否被使用；滑鼠以 `feed()` 在幀之間送入（按下即觸發），`feed()` 回報介面是否吃掉事件；GUI 縮放照方塊遊戲的 Auto（至少留 320 x 240 單位）。`shapes()` 收別人排好的三角形（步驟 10g 的編輯輔助線），`ui::triangles(gui)` 先輸出它們再輸出元件。`backdrop()`（步驟 10h）把整個視窗鋪成暗的泥土（atlas 裡的 DIRT 格），標題與載入畫面用，兩個 renderer 相同。滾輪換成整列捲動（`wheelRows()`）。不需 OpenGL，由 `GuiCheck` 測試。見 [ADR 0009](adr/0009-own-block-game-style-ui.md)。 |
 | `src/Ui/PixelFont.h/.cpp`、`UiAtlas.h/.cpp` | 自己畫的 ASCII 像素字型（最寬 5、高 7 加一行下伸）與元件貼圖（按鈕三態、滑桿槽、面板、快捷欄格子、快捷欄圖示），合成一張 256 x 256 atlas，以九宮格伸縮。 |
@@ -301,6 +301,7 @@ flowchart LR
 | `src/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
 | `src/Frustum.h/.cpp` | 從目前矩陣取出視錐平面，做分塊剔除。 |
+| `src/SceneClock.h` | 場景自己的時間：會自己動的東西（海、雲、雨、動物、煙）都用 `TrainView::animationTime()`，也就是 `scene()`；`Freeze Time`（`T`）開著時停住，關掉後從同一刻繼續。相機與改設定後的緩動用 `real()`，不會停。`TrainWindow::run()` 每圈把 `SceneSettings::frozen` 交給它，列車也只在沒停住時前進；`SceneClockCheck` 直接測。 |
 | `src/FramePacer.h/.cpp` | 幀率上限（Video Settings > Max FPS：30、60、90、120、144、Display）：`wait(now)` 是離下一幀可畫還有幾秒，`drew(now)` 把下一幀排在上一個排定時間的一個週期後（晚一點畫也維持均勻節奏），落後超過一個週期或提前畫（拖曳視窗時的 `WM_PAINT`）時從現在算起（不連畫補幀，也不越推越遠）。只算時間，`FramePacerCheck` 直接測；見 [ADR 0035](adr/0035-frame-rate-cap.md)。 |
 | `src/PixelArt.h/.cpp` | 程序貼圖的雜湊、繪圖與上傳輔助函式。上傳時記下哪些貼圖沒有半透明以下的 texel（`solid()`、`uploadedSolid()`；換 context 時 `forgetUploads()` 清掉），給 `BlockMesh` 選光照 program。 |
 | `src/TexturePack.h/.cpp` | 找出並開啟材質包，對照方塊名稱、染色並交出貼圖；`entityPicture()` 交出 `entity/` 資料夾裡的動物（`Mobs`）與魚、海龜（`OceanWorld::lifePictures`）的圖；PNG 以 stb_image 解碼。 |

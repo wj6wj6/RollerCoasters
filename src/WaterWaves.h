@@ -338,7 +338,7 @@ class GridSchedule
     {
         m_lastTime = -1.0f;
     }
-    // A disturbance for the next frame (at most 512 wait).
+    // A disturbance for the next step (at most 512 wait).
     void addDrop(const Drop &drop);
     void dropAll()
     {
