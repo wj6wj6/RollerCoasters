@@ -970,6 +970,20 @@ const char *const kWaterFragmentTail = R"GLSL(
     vec3 Rworld = reflect(-V, N);
     if ((uIsland == 0 || fall < 0.5) && Rworld.y < 0.02)
         Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
+    // Which way the reflection is looked up. By rays (REFLECT_RAYS) the open
+    // sea has no mirrored picture, and looks everything up along it: with the
+    // ripples' whole slope the shore came apart into specks and the clouds
+    // into hard, flickering scraps, where the picture is only pushed about a
+    // little; so the ripples turn it by a part of their slope.
+    vec3 Rmirror = Rworld;
+    bool pictured = uPlanarOn != 0;
+#ifdef REFLECT_RAYS
+    if (uIsland == 0) {
+        Rmirror = reflect(-V, normalize(vec3(N.x * kRippleTurn, N.y, N.z * kRippleTurn)));
+        Rmirror = normalize(vec3(Rmirror.x, max(abs(Rmirror.y), 0.004), Rmirror.z));
+        pictured = false;
+    }
+#endif
 
     // Reflection: for the open sea, softly ripple-filtered planar reflection
     // blended smoothly into skyRefl near distorted screen borders (preventing
@@ -980,9 +994,9 @@ const char *const kWaterFragmentTail = R"GLSL(
     vec3 skyFrom = skyMirrored(uCamPos, P.y);
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
-    } else if (uIsland == 0 && uPlanarOn == 0) {
+    } else if (uIsland == 0 && !pictured) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
-        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+        refl = skyDomeColor(skyFrom, Rmirror, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
                             uDusk, uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
@@ -1016,7 +1030,7 @@ const char *const kWaterFragmentTail = R"GLSL(
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);
-        vec4 hit = traceReflection(waterView, viewRot * Rworld, viewRot * plane);
+        vec4 hit = traceReflection(waterView, viewRot * Rmirror, viewRot * plane);
         if (uIsland != 0 && fall < 0.5) {
             // On still water three more rays, their normals turned a little
             // each way, so where a tree's reflection ends it fades into the
@@ -2438,6 +2452,7 @@ const char *const kRaysEnd = "#endif\n";
 const char *const kRayFromWater = R"GLSL(
 #ifdef REFLECT_RAYS
 #define RAY_CONE 3.0 // (the ripples spread what they mirror)
+const float kRippleTurn = 0.2; // how much of their slope turns the ray
 mat4 rayViewToWorld()
 {
     mat3 turn = transpose(mat3(uView));
