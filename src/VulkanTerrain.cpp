@@ -481,7 +481,14 @@ bool VulkanTerrain::makeShadowPipeline(std::string &error)
     setup.layout = m_layout;
     setup.depthFormat = m_sun->shadowFormat();
     setup.depthBias = true;
-    return VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error);
+    if (!VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error))
+        return false;
+    // ADR 0037: the camera's depth for the rays, with the backs left out that
+    // the scene leaves out. A camera inside a trunk sees through its bark.
+    if (!m_cullSolidBacks || !m_sun->canTrace())
+        return true;
+    setup.cullBacks = true;
+    return VulkanResources::makePipeline(m_device, setup, m_depthSolidPipeline, error);
 }
 
 //************************************************************************
@@ -1301,12 +1308,24 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     });
     int draws = 0;
     unsigned int bound = ~0u;
+    const bool cull = pass.camera && m_depthSolidPipeline != VK_NULL_HANDLE;
+    VkPipeline pipeline = m_shadowPipeline;
     for (const Draw &draw : m_draws)
     {
         if (draw.texture >= m_textures.size())
             continue;
         if (draw.texture != bound)
         {
+            // (as drawChunks() swaps them)
+            const VkPipeline want =
+                cull && m_solid[draw.texture] ? m_depthSolidPipeline : m_shadowPipeline;
+            if (want != pipeline)
+            {
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
+                if (want == m_depthSolidPipeline)
+                    vkCmdSetFrontFace(commands, frontOf(pass.clip));
+                pipeline = want;
+            }
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1,
                                     &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
@@ -1327,6 +1346,7 @@ void VulkanTerrain::stop()
     destroyPipeline(m_device, m_pipeline);
     destroyPipeline(m_device, m_sunPipeline);
     destroyPipeline(m_device, m_shadowPipeline);
+    destroyPipeline(m_device, m_depthSolidPipeline);
     destroyPipeline(m_device, m_hdrPipeline);
     for (VkPipeline *pipeline : {&m_solidPipeline, &m_sunSolidPipeline, &m_hdrSolidPipeline})
         destroyPipeline(m_device, *pipeline);

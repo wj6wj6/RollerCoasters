@@ -1257,7 +1257,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // scene's draws into the materials' picture too, theirs not). From
     // here to the window (record()) F3's Post, as OpenGL's.
     const VulkanRenderer::TimeScope post(m_renderer, commands, PerfStage::Post);
-    if (!m_lightTraced) // (that light is darker in the corners already)
+    if (m_sample == 0) // (Path Tracing finds the corners' dark by itself)
         drawAmbientOcclusion(commands, frame);
     drawWetGround(commands, frame);
     if (m_underwater)

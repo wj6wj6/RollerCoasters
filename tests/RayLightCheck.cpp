@@ -69,8 +69,13 @@ void addQuad(const float corner[3], const float a[3], const float b[3], const fl
              const float paint[3], std::vector<BlockMesh::Vertex> &out)
 {
     const float shares[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
-    for (const float *share : shares)
+    // (counter-clockwise seen from where it faces, or it is a back)
+    const float turn = (a[1] * b[2] - a[2] * b[1]) * normal[0] +
+                       (a[2] * b[0] - a[0] * b[2]) * normal[1] +
+                       (a[0] * b[1] - a[1] * b[0]) * normal[2];
+    for (int i = 0; i < 4; ++i)
     {
+        const float *share = shares[turn > 0.0f ? i : 3 - i];
         BlockMesh::Vertex v;
         for (int k = 0; k < 3; ++k)
         {
@@ -219,7 +224,9 @@ struct Run
     int averaged = 0;
     std::string averageError;
     Picture off, on, moved, settled, offAgain, rayShadows;
-    Picture odd, even;     // drawn smaller, the width an odd number of pixels or not
+    Picture occluded[2];                // with the occlusion: without the light, with it
+    Picture insideOff, inside, outside; // from inside the wall, and from before it
+    Picture odd, even;                  // drawn smaller, the width an odd number of pixels or not
     Picture wetOff, wetOn; // the floor and the walls' feet under water, seen from above
 };
 
@@ -232,6 +239,9 @@ struct Stage
 };
 
 const Camera kLooking = camera(2.0f, 26.0f, 36.0f, 2.0f, 0.0f, -6.0f);
+// (in the red wall itself, 0.7 behind its side, and before it)
+const Camera kInside = camera(-6.7f, 5.0f, -12.0f, 10.0f, 0.0f, -12.0f);
+const Camera kOutside = camera(-5.9f, 5.0f, -12.0f, 10.0f, 0.0f, -12.0f);
 const Camera kAside = camera(3.0f, 26.0f, 36.5f, 3.0f, 0.0f, -6.0f);
 
 bool draw(bool allow, Run &run, std::string &error)
@@ -253,6 +263,7 @@ bool draw(bool allow, Run &run, std::string &error)
         VulkanTerrain &terrain = stage->terrain;
         VulkanSea &sea = stage->sea;
         renderer.allowRayTracing(allow);
+        terrain.setCullSolidBacks(true); // (as the island)
         ok = renderer.start(window, error) && sun.start(renderer, error) &&
              terrain.start(renderer, error, &sun, pictures()) && sea.start(renderer, sun, error) &&
              terrain.upload(world(), error);
@@ -320,9 +331,9 @@ bool draw(bool allow, Run &run, std::string &error)
         ok = ok && shoot(kAside, true, false, 40, run.settled);
         sea.setSsao(true);
         Picture unused;
-        ok = ok && shoot(kLooking, true, false, 1, unused);
+        ok = ok && shoot(kLooking, true, false, 40, run.occluded[1]);
         run.occlusion[1] = sea.aoPasses();
-        ok = ok && shoot(kLooking, false, false, 1, unused);
+        ok = ok && shoot(kLooking, false, false, 1, run.occluded[0]);
         run.occlusion[0] = sea.aoPasses();
         under = true;
         ok = ok && shoot(kLooking, true, false, 1, unused);
@@ -339,6 +350,9 @@ bool draw(bool allow, Run &run, std::string &error)
         ok = ok && shoot(kLooking, false, false, 1, run.offAgain);
         run.tracedOff = sea.lightTraced();
         ok = ok && shoot(kLooking, false, true, 1, run.rayShadows);
+        ok = ok && shoot(kInside, false, false, 1, run.insideOff) &&
+             shoot(kInside, true, false, 40, run.inside) &&
+             shoot(kOutside, true, false, 40, run.outside);
         // Smaller pictures made anew: what the frames in flight name must
         // not be the old ones, the light on or, at once after, off.
         sea.setRenderScale(93);
@@ -414,6 +428,14 @@ Spot floorAt(const Picture &picture, float x, float z, const Camera &cam = kLook
 double redness(const Spot &spot)
 {
     return spot.rgb[0] / spot.rgb[1];
+}
+// How much darker the second is, on average over the picture.
+double darkened(const Picture &before, const Picture &after)
+{
+    double sum = 0.0;
+    for (size_t i = 0; i < before.size() && i < after.size(); ++i)
+        sum += static_cast<double>(before[i]) - after[i];
+    return sum / (kWidth * kHeight * 3.0);
 }
 int differing(const Picture &a, const Picture &b, int tolerance)
 {
@@ -498,8 +520,13 @@ int main(int argc, char **argv)
            "the light is traced when switched on, and only then");
     expect(!with.underReady, "under the water no scene is put together for it");
     expect(with.offAgain == with.off, "switched off again: the same picture as before");
-    expect(with.occlusion[0] > 0 && with.occlusion[1] == 0,
-           "the ambient occlusion is left out while it is on");
+    const double occluded = darkened(with.off, with.occluded[0]),
+                 occludedLess = darkened(with.on, with.occluded[1]);
+    std::printf("the ambient occlusion takes %.3f, while the light is traced %.3f\n", occluded,
+                occludedLess);
+    expect(with.occlusion[0] > 0 && with.occlusion[1] == with.occlusion[0] && occludedLess > 0.0 &&
+               occludedLess < occluded * 0.75,
+           "the ambient occlusion darkens less while it is on");
 
     const Spot openOff = floorAt(with.off, 6.0f, 18.0f), openOn = floorAt(with.on, 6.0f, 18.0f);
     std::printf("in the open: %.1f %.1f %.1f, traced %.1f %.1f %.1f\n", openOff.rgb[0],
@@ -529,6 +556,14 @@ int main(int argc, char **argv)
     expect(room.sum() < door.sum() && room.sum() < roomOff.sum() * 0.75,
            "it is dark in the room, the more the deeper");
     expect(shadeOut.grain < 3.0 && room.grain < 3.0, "the light is smooth");
+    const Spot inside = floorAt(with.inside, 11.4f, -12.0f, kInside),
+               outside = floorAt(with.outside, 11.4f, -12.0f, kOutside),
+               insideOff = floorAt(with.insideOff, 11.4f, -12.0f, kInside);
+    std::printf("the same shadow seen from inside the wall: %.1f, from before it %.1f, untraced "
+                "%.1f\n",
+                inside.sum(), outside.sum(), insideOff.sum());
+    expect(std::fabs(inside.sum() - outside.sum()) < 9.0 && inside.sum() + 15.0 < insideOff.sum(),
+           "a camera inside a block, which it sees through, finds the light behind it");
     const int fresh = differing(with.moved, with.settled, 8);
     std::printf("the frame after the camera moved: %d pixels unlike those settled there\n", fresh);
     expect(fresh < kWidth * kHeight / 200, "the camera moved: the light from before is still used");

@@ -3,8 +3,8 @@
 // over the half of the world above it. A ray that leaves the world brings the
 // sky's light, one that meets something the light that thing sends back: the
 // sunlit grass its green, a wall's shaded side its dusk. Corners get dark by
-// themselves, for their rays meet the walls beside them: no ambient occlusion
-// is needed on top (the sea's SSAO is left out while this is on).
+// themselves, for their rays meet the walls beside them: little ambient
+// occlusion is needed on top (SeaPlan::kAoStrengthTraced).
 //
 // Half the scene's size, before the scene is lit; two rays a pixel are far too
 // few, so they are added to what earlier frames found at the same spot of the
