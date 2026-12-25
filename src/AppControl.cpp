@@ -9,6 +9,7 @@
 
 #include "GraphicsSettings.h"
 #include "TexturePack.h"
+#include "TrainModel.h"
 #include "Utilities/Utf8File.H"
 
 #include <cstdint>
@@ -229,6 +230,7 @@ const char *usage()
            "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
            "                      [--ray-shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
+           "                      [--smooth-train off|1|2|3] [--cage on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
            "                      [--style natural|toon|sketch|painterly]\n"
            "                      [--reflect scene|sky]\n"
@@ -307,7 +309,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--reflect",      "--fly",
                                                     "--render-scale", "--tour-at",
                                                     "--tour-elapsed", "--headlight",
-                                                    "--style",        "--ray-shadows"};
+                                                    "--style",        "--ray-shadows",
+                                                    "--smooth-train", "--cage"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -381,6 +384,15 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")
             ok = readSwitch(value, options.samples);
+        else if (arg == "--smooth-train")
+        {
+            const std::string level = value;
+            ok = level == "off" || (level.size() == 1 && level[0] >= '1' &&
+                                    level[0] <= '0' + TrainModel::kMaxSubdivision);
+            options.smoothTrain = level == "off" ? 0 : level[0] - '0';
+        }
+        else if (arg == "--cage")
+            ok = readSwitch(value, options.cage);
         else if (arg == "--menu")
             ok = readMenu(value, options.menu);
         else if (arg == "--waves")

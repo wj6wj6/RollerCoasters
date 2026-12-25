@@ -252,6 +252,11 @@ inline void ortho(float l, float r, float b, float t, float n, float f, float m[
     m[14] = -(f + n) / (f - n);
 }
 
+// Every camera's far plane: past the sea's end (SeaPlan's kHorizon), so the
+// sea runs all the way to the horizon. (What the depth buffer can tell apart
+// hangs on the near plane: this far out it is hardly coarser than at 3000.)
+constexpr float kFarPlane = 100000.0f;
+
 // A camera that sees `fovYDegrees` from the bottom of the picture to the top,
 // `aspect` = width / height, from `zNear` to `zFar` in front of it;
 // gluPerspective's matrix. It copies the distance in front (-z) into w, so

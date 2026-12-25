@@ -261,7 +261,8 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     sky.moonDir[1] = -sun[1];
     sky.moonDir[2] = -sun[2];
     // (a low moon, at most about 33 degrees up: high overhead it lit every
-    // top alike and the night had no lit and shaded sides)
+    // top alike and the night had no lit and shaded sides; SkyHorizon.h's
+    // skyMoonDir() works it out the same way: change the two together)
     if (sky.moonDir[1] > 0.55f)
     {
         const float flat = sqrtf(sky.moonDir[0] * sky.moonDir[0] + sky.moonDir[2] * sky.moonDir[2]);
@@ -451,6 +452,11 @@ void Weather::advance(bool raining, float time)
     lastTime = time;
     rain = fmaxf(0.0f, fminf(1.0f, rain + (raining ? elapsed : -elapsed) / 2.0f));
     wetness = fmaxf(0.0f, fminf(1.0f, wetness + (raining ? elapsed / 6.0f : -elapsed / 25.0f)));
+}
+
+void Weather::settle(bool raining)
+{
+    rain = wetness = raining ? 1.0f : 0.0f;
 }
 
 } // namespace SunLight

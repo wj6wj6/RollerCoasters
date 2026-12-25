@@ -292,20 +292,25 @@ int main()
     {
         // The card's grid (OpenGL's and Vulkan's alike): the first frame
         // starts from still water and takes no step; then the steps the
-        // time holds, at most four; a move goes with the first pass.
+        // time holds, at most four; a move goes with the first pass, and
+        // drops wait for a step (none while World > Freeze Time is on).
         GridSchedule s;
         s.addDrop(stone(3.0f, 4.0f));
         GridFrame f = s.frame(10.0f, 0.0f, 0.0f);
-        expect(f.clear && f.steps == 0 && f.passes == 0 && f.drops.size() == 4,
-               "the grid's first frame: still water, the stone, no step yet");
+        expect(f.clear && f.steps == 0 && f.passes == 0 && f.drops.empty(),
+               "the grid's first frame: still water, no step yet, the stone waits");
+        for (int i = 0; i < 3; ++i)
+            expect(s.frame(10.0f, 0.0f, 0.0f).idle(), "the time stands still: so does the water");
+        f = s.frame(10.0f + 2.5f * kStepSeconds, 0.0f, 0.0f);
+        expect(!f.clear && f.steps == 2 && f.passes == 2 && f.drops.size() == 4,
+               "2.5 steps' time: the stone lands, two steps");
         const float half = static_cast<float>(kGridCells / 2);
         expect(fabsf(f.drops[0] - (half + 3.0f / kGridCell)) < 1e-3f &&
                    fabsf(f.drops[1] - (half + 4.0f / kGridCell)) < 1e-3f && f.drops[2] >= 1.0f,
                "a drop lands in the grid's cells round its middle");
-        f = s.frame(10.0f + 2.5f * kStepSeconds, 0.0f, 0.0f);
-        expect(!f.clear && f.steps == 2 && f.passes == 2, "2.5 steps' time: two steps");
         f = s.frame(10.0f + 3.0f * kStepSeconds, 0.0f, 0.0f);
-        expect(f.steps == 1, "... and the half step owed is taken with the next");
+        expect(f.steps == 1 && f.drops.empty(),
+               "... and the half step owed is taken with the next");
         f = s.frame(11.0f, 0.0f, 0.0f);
         expect(f.steps == kMostStepsAFrame, "a slow frame takes at most four");
         f = s.frame(11.0f, 0.0f, 0.0f);
@@ -314,10 +319,13 @@ int main()
         expect(f.steps == 0 && f.passes == 1 && f.shiftX == 3 && f.shiftZ == 0,
                "moving three cells: one pass that only moves the grid");
         s.addDrop(stone(3.0f * kGridCell, 0.0f));
-        f = s.frame(11.0f, 3.0f * kGridCell, 2.0f * kGridCell);
-        expect(f.shiftZ == 2 && fabsf(f.drops[1] - half) < 1e-3f,
+        f = s.frame(11.0f, 3.0f * kGridCell, 1.0f * kGridCell);
+        expect(f.shiftZ == 1 && f.steps == 0 && f.drops.empty(),
+               "the grid follows the camera with no time passing, the drop still waits");
+        f = s.frame(11.1f, 3.0f * kGridCell, 3.0f * kGridCell);
+        expect(f.shiftZ == 2 && f.drops.size() == 4 && fabsf(f.drops[1] - (half - 1.0f)) < 1e-3f,
                "a drop lands where the grid's pictures hold it before the move");
-        f = s.frame(11.0f, 5000.0f, 0.0f);
+        f = s.frame(11.1f, 5000.0f, 0.0f);
         expect(f.clear && f.shiftX == 0 && f.passes == 0, "a jump past the grid: still water");
         SurfaceUniforms u = surfaceUniforms(2, 0.5f, 256, s.originX(), s.originZ());
         expect(u.model == 2 && u.grid[0] == s.originX() && u.grid[3] == kGridCell &&

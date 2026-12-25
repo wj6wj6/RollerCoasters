@@ -28,6 +28,7 @@
 #include "Utilities/Platform.H"
 #include "WaterWaves.h"
 #include "WorldSave.h"
+#include "TrainModel.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
 #include "VulkanGame.h"
@@ -111,6 +112,17 @@ std::string fit(const std::string &text, int width)
 std::string trackSamplesText(const TrainWindow &tw)
 {
     return tw.trainView->trackSamplesLine();
+}
+
+// "Train: 12345 triangles, subdivided 2 times" under Ride > Smooth Train.
+std::string trainText(const SceneSettings &s)
+{
+    const int triangles = TrainModel::triangles(s.smoothTrain ? s.smoothLevel : 0);
+    std::string text = "Train: " + std::to_string(triangles) + " triangles";
+    if (s.smoothTrain)
+        text += ", Catmull-Clark subdivided " + std::to_string(s.smoothLevel) +
+                (s.smoothLevel == 1 ? " time" : " times");
+    return text;
 }
 
 std::string hoursText(float hours)
@@ -370,6 +382,12 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
             tw.damageMe();
             return true;
         }
+        if (keys.matches(Action::FreezeTime, e))
+        {
+            tw.settings.frozen = !tw.settings.frozen;
+            tw.damageMe();
+            return true;
+        }
         const bool faster = keys.matches(Action::Faster, e);
         if (faster || keys.matches(Action::Slower, e))
         {
@@ -601,8 +619,12 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
     std::snprintf(speed, sizeof(speed), "%s %s  Speed %.1f", keys.keyText(Action::Slower).c_str(),
                   keys.keyText(Action::Faster).c_str(), static_cast<double>(s.speed));
     const std::vector<std::string> hints = {
-        "Esc  Menu", keys.keyText(Action::Run) + (s.run ? "  Stop the train" : "  Run the train"),
-        speed, hotbarKeys(keys) + "  Hotbar", keys.keyText(Action::HideHud) + "  Hide this"};
+        "Esc  Menu",
+        keys.keyText(Action::Run) + (s.run ? "  Stop the train" : "  Run the train"),
+        keys.keyText(Action::FreezeTime) + (s.frozen ? "  Resume time" : "  Freeze time"),
+        speed,
+        hotbarKeys(keys) + "  Hotbar",
+        keys.keyText(Action::HideHud) + "  Hide this"};
     // the performance screen takes the corner, as a block game's debug screen
     if (perfShown)
         drawPerf(tw, gui);
@@ -648,8 +670,16 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
     }
     gui.skin({x0 + chosen * 20 - 1, y0 - 1, 24, 24}, ui::UiAtlas::SLOT_SELECTED);
 
-    // Above the hotbar: the slot just used, then what the view is doing.
+    // Above the hotbar: that the time is frozen (or the train would seem
+    // broken), the slot just used, then what the view is doing.
     int lineY = y0 - 12;
+    if (s.frozen)
+    {
+        gui.text(gui.width() / 2, lineY,
+                 "Time is frozen (" + keys.keyText(Action::FreezeTime) + " to resume)", ui::kYellow,
+                 ui::Align::Center);
+        lineY -= 12;
+    }
     if (seconds < m_slotNameUntil && !m_slotName.empty())
     {
         gui.text(gui.width() / 2, lineY, m_slotName, ui::kWhite, ui::Align::Center);
@@ -901,6 +931,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
     if (gui.button({cx - 102, y + 132, 204, kButtonH}, "Quit to Title"))
     {
         m_riding = false;
+        tw.settings.frozen = false; // the next world starts moving
         show(tw, Screen::Title);
     }
 }
@@ -919,13 +950,41 @@ void GameMenu::drawRide(TrainWindow &tw, ui::Gui &gui)
         backCB(&tw);
     if (gui.button(right(gui, 2), "Step Forward >>"))
         forwCB(&tw);
+    // the train's boxes made round (Catmull-Clark subdivision), how many
+    // times, and what they are made from drawn over the scene
+    if (gui.toggle(left(gui, 3), "Smooth Train", s.smoothTrain))
+        tw.damageMe();
+    const Rect subdivision = right(gui, 3);
+    const Rect level = {subdivision.x, subdivision.y, subdivision.w / 2 - 1, subdivision.h};
+    const Rect cage = {level.x + level.w + 2, subdivision.y, subdivision.w - level.w - 2,
+                       subdivision.h};
+    static const std::vector<std::string> levels = {"1", "2", "3"};
+    static_assert(TrainModel::kMaxSubdivision == 3, "a name for each level");
+    int step = s.smoothLevel - 1;
+    if (gui.cycle(level, "Level", levels, step))
+    {
+        s.smoothLevel = step + 1;
+        s.smoothTrain = true; // (choosing a level, or its cage, is asking to see it)
+        tw.damageMe();
+    }
+    // the plain train has no cage: the switch says what is to be seen, and
+    // the choice comes back with the smooth train
+    bool cageShown = s.smoothTrain && s.showCage;
+    if (gui.toggle(cage, "Cage", cageShown))
+    {
+        s.showCage = cageShown;
+        s.smoothTrain = s.smoothTrain || cageShown;
+        tw.damageMe();
+    }
+    gui.text(gui.width() / 2, top(gui) + 4 * kRowStep - 2, trainText(s), ui::kGrey,
+             ui::Align::Center);
     const KeyBinds &keys = tw.keys;
-    gui.text(gui.width() / 2, top(gui) + 3 * kRowStep + 6,
+    gui.text(gui.width() / 2, top(gui) + 4 * kRowStep + 10,
              "While riding: " + keys.keyText(KeyBinds::Action::Run) + " runs and stops, " +
                  keys.keyText(KeyBinds::Action::Slower) + " and " +
                  keys.keyText(KeyBinds::Action::Faster) + " change the speed",
              ui::kGrey, ui::Align::Center);
-    done(tw, gui, 4);
+    done(tw, gui, 5);
 }
 
 void GameMenu::drawCamera(TrainWindow &tw, ui::Gui &gui)
@@ -1494,7 +1553,9 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
     bool changed = gui.toggle(part(gui, 0, 3, 0), "Water", s.water);
     changed |= gui.cycle(part(gui, 0, 3, 1), "Reflect", reflects, s.reflect);
     changed |= gui.toggle(part(gui, 0, 3, 2), "Rain", s.rain);
-    changed |= gui.toggle(left(gui, 1), "Scenery", s.scenery);
+    changed |= gui.toggle(part(gui, 1, 3, 0), "Scenery", s.scenery);
+    // everything stands still but the cameras (as a block game's /tick freeze)
+    changed |= gui.toggle(part(gui, 1, 3, 2), "Freeze Time", s.frozen);
     if (changed)
         tw.damageMe();
     // the time of day is the world's, not the picture's (Video Settings)
@@ -1504,7 +1565,7 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
         s.timeOfDay = static_cast<float>(static_cast<int>(hours * 4.0f + 0.5f)) / 4.0f;
         tw.damageMe();
     }
-    if (gui.button(right(gui, 1), "Grand Tour"))
+    if (gui.button(part(gui, 1, 3, 1), "Grand Tour"))
     {
         grandTourCB(&tw);
         show(tw, Screen::None);

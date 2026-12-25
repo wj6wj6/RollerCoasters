@@ -9,7 +9,6 @@
 
 #include <math.h>
 #include <stdio.h>
-#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -84,13 +83,6 @@ class TrainViewScene : public SceneCallbacks
     float m_seconds;
 };
 
-float secondsSinceStart()
-{
-    static const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
-    return elapsed.count();
-}
-
 } // namespace
 
 //************************************************************************
@@ -129,7 +121,7 @@ bool TrainView::sceneryOn() const
 void TrainView::drawGround(bool shadowPass)
 {
     PerfScope part(PerfStage::Land);
-    m_land.draw(!sceneryOn(), shadowPass, secondsSinceStart(), static_cast<float>(tw->showClock));
+    m_land.draw(!sceneryOn(), shadowPass, animationTime(), static_cast<float>(tw->showClock));
 }
 
 //************************************************************************
@@ -164,7 +156,12 @@ void TrainView::drawSupports(bool shadowPass)
 //========================================================================
 float TrainView::animationTime() const
 {
-    return secondsSinceStart();
+    return static_cast<float>(sceneClock.scene(PerfStats::clock()));
+}
+
+float TrainView::realTime() const
+{
+    return static_cast<float>(sceneClock.real(PerfStats::clock()));
 }
 
 void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
@@ -392,8 +389,8 @@ void TrainView::classicRain(bool shaderPath, const float eye[3], std::vector<flo
     lines.clear();
     if (shaderPath)
         return; // (the sun's frame eases the weather itself: fillLightingFrame())
-    const float time = secondsSinceStart();
-    m_weather.advance(tw->settings.rain, time);
+    const float time = animationTime();
+    advanceWeather(time);
     // under the classic sea, none (as the shader path's rule)
     const float level = tw->settings.water ? OceanWorld::waterLevel() : -1e9f;
     const bool underwater = tw->settings.water && eye[1] < level;
@@ -433,6 +430,18 @@ void TrainView::drawClassicRain(const std::vector<float> &lines)
     glPopAttrib();
 }
 
+// The rain and the wet ground follow World > Rain by the scene's time. While
+// that is frozen they stand still as all else does, but a Rain switched then
+// shows at once, all the way: the setting would seem broken otherwise.
+void TrainView::advanceWeather(float time)
+{
+    const bool raining = tw->settings.rain;
+    if (tw->settings.frozen && raining != m_weatherRaining)
+        m_weather.settle(raining);
+    m_weatherRaining = raining;
+    m_weather.advance(raining, time);
+}
+
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
@@ -441,16 +450,12 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
     frame.materials = tw->settings.graphics.materials ? &tw->materials : nullptr;
     frame.materialReflections = tw->settings.graphics.blockReflections;
     frame.orthographic = tw->settings.camera == CameraView::Top;
-    frame.time = secondsSinceStart();
+    frame.time = animationTime();
 
     // Rain sets in within a couple of seconds; the ground takes longer to
     // get wet and much longer to dry again.
     // (SunLight::Weather, which the Vulkan preview eases them with too)
-    // (the time since the last frame, at most half a second, also eases
-    // the train's sky light: updateTrainSky())
-    const float elapsed =
-        m_weather.lastTime < 0.0f ? 0.0f : fminf(frame.time - m_weather.lastTime, 0.5f);
-    m_weather.advance(tw->settings.rain, frame.time);
+    advanceWeather(frame.time);
     frame.rain = m_weather.rain;
     frame.wetness = m_weather.wetness;
 
@@ -530,6 +535,11 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         // and how much sky each car sees, for its light (updateTrainSky)
         std::vector<float> cars;
         TrainModel::vehiclePositions(*m_pTrack, splineType, cars);
+        // (by the real time since the last frame, at most half a second: a
+        // train put elsewhere while the time is frozen is lit right too)
+        const float now = realTime();
+        const float elapsed = m_trainSkyTime < 0.0f ? 0.0f : fminf(now - m_trainSkyTime, 0.5f);
+        m_trainSkyTime = now;
         updateTrainSky(cars, elapsed);
     }
 }

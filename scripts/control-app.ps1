@@ -170,6 +170,8 @@ $Scenarios = @(
     @{ Name = 'light-sky-aerial-down'; Args = @('--fly', '-700,600,500,240,-89', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-aerial-glint'; Args = @('--fly', '-700,600,500,240,-38', '--time', '15'); Expect = 0; Shot = $true }
     @{ Name = 'light-sky-aerial-horizon'; Args = @('--fly', '-700,600,500,240,-10', '--time', '15'); Expect = 0; Shot = $true }
+    # towards the sun, where the god rays are drawn: the sea and the glint reach the horizon
+    @{ Name = 'light-sky-aerial-sunward'; Args = @('--fly', '0,600,0,262,-10', '--time', '16.6'); Expect = 0; Shot = $true }
     # Water off, from far out across the island: the haze still there.
     @{ Name = 'light-sky-aerial-dry'; Args = @('--fly', '-900,120,900,45,-6', '--time', '15', '--water', 'off'); Expect = 0; Shot = $true }
     @{ Name = 'light-materials-sky'; Args = @('--materials', 'sky', '--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
@@ -195,6 +197,8 @@ $Scenarios = @(
     @{ Name = 'track-rails-glare-vulkan'; Args = @('--tour-at', '51.15', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-sunset'; Args = @('--tour-at', '107', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-close'; Args = @('--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
+    @{ Name = 'track-smooth-train'; Args = @('--u', '30', '--camera', 'chase', '--smooth-train', '2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'track-smooth-train-vulkan'; Args = @('--u', '30', '--camera', 'chase', '--smooth-train', '3', '--cage', 'on', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'world-trestles-night'; Args = @('--u', '22', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'world-forest-night'; Args = @('--u', '56', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'world-reef-night'; Args = @('--u', '48', '--camera', 'chase', '--time', '22'); Expect = 0; Shot = $true }

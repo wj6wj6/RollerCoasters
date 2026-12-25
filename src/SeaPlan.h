@@ -22,12 +22,14 @@
 namespace SeaPlan
 {
 // The fine part of the surface, round the camera: this many cells of this
-// size; beyond it four flat quads (the skirts) out to kHorizon, past the
-// distance at which the haze has hidden everything (SkyHorizon.h's
-// kHazeEnd), so its square edge never shows.
+// size; beyond it two rings of flat quads (the skirts, kSkirtSides a
+// ring) out to kSkirtMiddle and to kHorizon, so far that even from the Fly
+// camera's highest (600) the sea ends about half a degree under the horizon.
 const int kGridCells = 160;
 const float kGridCell = 3.0f;
-const float kHorizon = 3500.0f;
+const float kHorizon = 60000.0f;
+const float kSkirtMiddle = 3500.0f;
+const int kSkirtSides = 32;
 // half the grid's width: the waves fade out before they reach its edge
 inline float gridReach()
 {
@@ -57,7 +59,7 @@ std::vector<float> surfaceQuads(float waterLevel);
 // The finer mesh round (0, 0), x, y, z and the cell's width (OpenGL's
 // texture coordinate s: the shader reads the waves no finer than a cell)
 // a vertex: kFineCells rows (OpenGL's GL_TRIANGLE_STRIPs, each of
-// rowVertices), then the skirts' four quads (4 corners each).
+// rowVertices), then the skirts' quads (4 corners each).
 struct FineSurface
 {
     std::vector<float> vertices;

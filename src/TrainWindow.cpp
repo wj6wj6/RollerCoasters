@@ -349,7 +349,7 @@ void TrainWindow::run()
         const double frameDue = m_pacer.wait(now);
         // (not while minimised: nothing shows, and the swap may not wait)
         const bool shown = glfwGetWindowAttrib(window, GLFW_ICONIFIED) == 0;
-        if ((settings.run || settings.graphics.lighting) && shown)
+        if (((settings.run && !settings.frozen) || settings.graphics.lighting) && shown)
             wait = std::min(wait, frameDue);
         // the performance screen's numbers change even when nothing moves
         const bool perfShown = menu.perfShown && !automated;
@@ -373,8 +373,13 @@ void TrainWindow::run()
         WindowsKeyHook::update(locksWindowsKey());
 #endif
 
+        // World > Freeze Time (T): the scene's clock stands still, and the
+        // train with it; the cameras go on
+        trainView->sceneClock.setFrozen(settings.frozen, PerfStats::clock());
+        const bool moving = settings.run && !settings.frozen;
+
         now = glfwGetTime();
-        if (settings.run)
+        if (moving)
         {
             PerfScope update(PerfStage::Update);
             // as far as the time since the last frame takes it
@@ -397,7 +402,8 @@ void TrainWindow::run()
         }
         // Start the show clock only after the first scene frame is on screen.
         // Otherwise its load time becomes a jump on the very next frame.
-        m_running = settings.run && (showClock < 0 || (trainView->frameShowsScene && shown));
+        m_running = settings.run && !settings.frozen &&
+                    (showClock < 0 || (trainView->frameShowsScene && shown));
         if (!automated)
             audio.update(m_running && !m_muted && showClock >= 0 ? TourShow::elapsedAt(showClock)
                                                                  : -1);
@@ -606,6 +612,7 @@ void TrainWindow::beginShow(float at, RideShot shot)
     menu.show(*this, GameMenu::Screen::None);
     m_beforeShow = settings;
     settings.run = !automated;
+    settings.frozen = false;
     settings.edit = false;
     settings.showSamples = false;
     settings.water = true;
@@ -752,6 +759,10 @@ void TrainWindow::keyCallback(GLFWwindow *w, int key, int, int action, int mods)
         return;
     }
     if (tw->showClock >= 0 && action == GLFW_REPEAT)
+        return;
+    // Freeze Time is a switch too: held down it does not flicker
+    if (action == GLFW_REPEAT && !tw->menu.open() &&
+        tw->keys.matches(KeyBinds::Action::FreezeTime, e))
         return;
     tw->input(e);
 }
@@ -1023,6 +1034,15 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     set(settings.graphics.rayShadows, options.rayShadows);
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
+    if (options.smoothTrain >= 0)
+    {
+        settings.smoothTrain = options.smoothTrain > 0;
+        if (settings.smoothTrain)
+            settings.smoothLevel = options.smoothTrain;
+    }
+    else if (options.cage == AppControl::Switch::On)
+        settings.smoothTrain = true; // as in the menu: the plain train has no cage
+    set(settings.showCage, options.cage);
     if (options.waves >= 0)
         settings.waves = options.waves;
     if (options.style >= 0)

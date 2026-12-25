@@ -105,7 +105,7 @@ float viewDepth(vec2 uv)
 {
     float d = texture2D(uDepth, uv).r;
     if (d >= 1.0)
-        return 3000.0;
+        return 100000.0; // (kFarPlane)
     vec4 p = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
     return -p.z / p.w;
 }
