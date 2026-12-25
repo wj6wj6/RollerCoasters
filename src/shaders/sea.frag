@@ -1517,7 +1517,10 @@ void glMain()
             if (texture(uDepth, iuv).r < gl_FragCoord.z)
                 iuv = suv;
             vec3 outside = uSkyOnly != 0 ? skyEnv(-V) : texture(uRefraction, iuv).rgb;
-            vec3 through = exp(-(1.2 + min(dist, 16.0) * 0.55) * vec3(0.55, 0.13, 0.20));
+            // (a fall farther off is seen from the pond under it: as teal
+            // there as the side of it seen from outside right beside)
+            float deep = 1.2 + min(dist, 16.0) * 0.55 + 2.5 * fall * smoothstep(3.0, 7.0, dist);
+            vec3 through = exp(-deep * vec3(0.55, 0.13, 0.20));
             vec3 own = vec3(0.003, 0.020, 0.017) *
                        (uLightColor * clamp(uLightDir.y * 2.0, 0.0, 1.0) *
                             mix(0.55, 1.0, waterShadowAt(P)) +

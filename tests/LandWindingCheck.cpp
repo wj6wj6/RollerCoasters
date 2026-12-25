@@ -3,14 +3,19 @@
 // is wound counter-clockwise seen from the side its normal points to: LandWorld::draw and
 // OceanWorld::draw cull the backs of those faces (ADR 0029), so one wound the other way would
 // vanish from in front and show from behind. The textures with holes (leaves, flowers, kelp) keep
-// both sides and are not checked. No OpenGL.
+// both sides and are not checked. The water's faces are wound the same way (with the camera in the
+// water its two sides are drawn apart), and corners in one place move alike (LandWaterMotion.h),
+// or a crack would open between their faces. No OpenGL.
 #include "BlockMesh.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
 
+#include <array>
+#include <cmath>
 #include <cstdio>
+#include <map>
 #include <vector>
 
 namespace
@@ -68,15 +73,46 @@ void checkMesh(const char *name, const BlockMesh::Mesh &mesh, const std::vector<
     }
 }
 
-void checkIsland(bool flat, const std::vector<bool> &solid, Count &count)
+// How each place's corners move (the part of the mark that says so), over all chunks.
+struct Corners
 {
+    std::map<std::array<int, 3>, int> moves;
+    int apart = 0;
+};
+
+void checkCorners(const BlockMesh::Mesh &water, Corners &corners)
+{
+    for (const BlockMesh::PackedVertex &v : water.memory)
+    {
+        std::array<int, 3> at{};
+        for (size_t k = 0; k < 3; ++k)
+            at[k] = static_cast<int>(std::lround(v.pos[k] * 1000.0f));
+        const int moves = static_cast<int>(std::floor(-v.extra[0] - 0.5f + 0.001f));
+        const auto found = corners.moves.emplace(at, moves);
+        if (found.second || found.first->second == moves)
+            continue;
+        if (corners.apart++ < 5)
+            std::printf("  water: corners at (%.2f, %.2f, %.2f) move as %d and %d\n",
+                        static_cast<double>(v.pos[0]), static_cast<double>(v.pos[1]),
+                        static_cast<double>(v.pos[2]), found.first->second, moves);
+    }
+}
+
+void checkIsland(bool flat, const std::vector<bool> &solid, Count &count, Count &water,
+                 Corners &corners)
+{
+    const std::vector<bool> all(solid.size(), true);
     LandWorld world;
     std::vector<LandWorld::PackedChunk> chunks;
     while (!world.takePacked(flat, 1.0f, chunks))
     {
     }
     for (const LandWorld::PackedChunk &chunk : chunks)
+    {
         checkMesh(flat ? "flat island" : "scenery", chunk.solid, solid, count);
+        checkMesh("water", chunk.water, all, water);
+        checkCorners(chunk.water, corners);
+    }
 }
 
 // The sea floor, with the sea bed beyond its grid (the first chunk).
@@ -109,24 +145,32 @@ int main()
         solids += solid[static_cast<size_t>(t)] ? 1 : 0;
     }
 
-    Count scenery, flat, sea;
+    Count scenery, flat, sea, water;
+    Corners corners;
     int seaSolids = 0;
-    checkIsland(false, solid, scenery);
-    checkIsland(true, solid, flat);
+    checkIsland(false, solid, scenery, water, corners);
+    checkIsland(true, solid, flat, water, corners);
     checkSeaFloor(sea, seaSolids);
     std::printf("%d solid textures; scenery: %lld faces, %lld backwards; flat: %lld faces, %lld "
                 "backwards\n",
                 solids, scenery.faces, scenery.backwards, flat.faces, flat.backwards);
     std::printf("sea floor: %d solid textures, %lld faces, %lld backwards\n", seaSolids, sea.faces,
                 sea.backwards);
+    std::printf("water: %lld faces, %lld backwards; %zu corners, %d that do not move alike\n",
+                water.faces, water.backwards, corners.moves.size(), corners.apart);
 
-    bool ok = solids > 10 && scenery.faces > 100000 && flat.faces > 1000 && seaSolids > 5 &&
-              sea.faces > 10000;
+    bool ok = water.faces > 1000 && solids > 10 && scenery.faces > 100000 && flat.faces > 1000 &&
+              seaSolids > 5 && sea.faces > 10000;
     if (!ok)
         std::printf("FAIL: too few solid textures or faces to have checked anything\n");
     if (scenery.backwards != 0 || flat.backwards != 0 || sea.backwards != 0)
     {
         std::printf("FAIL: faces with a solid texture wound backwards\n");
+        ok = false;
+    }
+    if (water.backwards != 0 || corners.apart != 0)
+    {
+        std::printf("FAIL: the water's faces wound backwards, or not joined\n");
         ok = false;
     }
     std::printf(ok ? "LandWindingCheck passed\n" : "LandWindingCheck FAILED\n");
