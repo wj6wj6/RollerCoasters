@@ -11,7 +11,7 @@
 
 ## 決策
 
-- 新增 `KeyBinds`（`src/KeyBinds.*`，不需視窗，`KeyBindsCheck` 測試）：每個指令有 id（存檔用，如 `fly.forward`）、顯示名稱、分組、可用的相機範圍與兩個按鍵。按鍵是 `Input.H` 的鍵碼加上必須按住的 Ctrl／Shift／Alt。預設值就是原本寫死的鍵。
+- 新增 `KeyBinds`（`src/Edit/KeyBinds.*`，不需視窗，`KeyBindsCheck` 測試）：每個指令有 id（存檔用，如 `fly.forward`）、顯示名稱、分組、可用的相機範圍與兩個按鍵。按鍵是 `Input.H` 的鍵碼加上必須按住的 Ctrl／Shift／Alt。預設值就是原本寫死的鍵。
 - 比對規則：
   - 一般指令要修飾鍵完全相符，所以 `Ctrl+Z`（Undo）不會在按 `Ctrl+Shift+Z`（Redo）時觸發；原本 G、R、P、數字鍵等不管 Shift 的地方，現在加了修飾鍵就不算。
   - Fly 相機自己讀的鍵（移動、加速、調速）不管修飾鍵，設定時也不記修飾鍵，按住 Ctrl 加速時 W 照樣前進。

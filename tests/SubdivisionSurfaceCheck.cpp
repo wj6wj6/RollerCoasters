@@ -1,4 +1,4 @@
-// Checks the Catmull-Clark subdivision surfaces (src/SubdivisionSurface.*) against what is known
+// Checks the Catmull-Clark subdivision surfaces (src/Track/SubdivisionSurface.*) against what is known
 // of them: the counts, where a cube's vertices go, flat and regular meshes, creases, rims and
 // pictures; and the smooth train made with them (TrainModel::setSubdivision): closed, looking
 // outwards, filling the boxes it replaces, with the plain train as it was.

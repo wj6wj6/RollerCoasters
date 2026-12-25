@@ -1,4 +1,4 @@
-// Video Settings (src/GraphicsSettings.*), without a graphics card: each
+// Video Settings (src/App/GraphicsSettings.*), without a graphics card: each
 // preset sets its details and is recognised again from them, a detail
 // changed shows Custom (and the preset again when changed back), the
 // headlight and the materials are left by every preset, the lines in

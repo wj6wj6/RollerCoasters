@@ -864,7 +864,7 @@ void checkSunset(const CTrack &track)
 // makes the sea's.
 void checkSkyHorizon()
 {
-    for (const char *path : {"src/shaders/skyHorizon.glsl"})
+    for (const char *path : {"src/Render/shaders/skyHorizon.glsl"})
     {
         std::ifstream file(path, std::ios::binary);
         std::stringstream text;
@@ -885,7 +885,7 @@ void checkSkyHorizon()
 // with room for every material.
 void checkMaterialGlsl()
 {
-    std::ifstream file("src/shaders/sun.frag", std::ios::binary);
+    std::ifstream file("src/Render/shaders/sun.frag", std::ios::binary);
     std::stringstream text;
     text << file.rdbuf();
     std::string frag = text.str(), optics = kMaterialOpticsGlsl,
@@ -893,7 +893,7 @@ void checkMaterialGlsl()
     frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
     optics.erase(0, optics.find_first_not_of('\n'));
     lighting.erase(0, lighting.find_first_not_of('\n'));
-    std::ifstream opticsFile("src/shaders/materialOptics.glsl", std::ios::binary);
+    std::ifstream opticsFile("src/Render/shaders/materialOptics.glsl", std::ios::binary);
     std::stringstream opticsText;
     opticsText << opticsFile.rdbuf();
     std::string shared = opticsText.str();
@@ -903,7 +903,7 @@ void checkMaterialGlsl()
            "changed)");
     expect(!frag.empty() && frag.find(lighting) != std::string::npos,
            "sun.frag has MaterialLighting.h's GLSL as it is (copy it again if that changed)");
-    std::ifstream dataFile("src/shaders/sunData.glsl", std::ios::binary);
+    std::ifstream dataFile("src/Render/shaders/sunData.glsl", std::ios::binary);
     std::stringstream dataText;
     dataText << dataFile.rdbuf();
     const std::string data = dataText.str();
@@ -917,7 +917,7 @@ void checkMaterialGlsl()
 // sun.frag carries Headlight.h's GLSL as it is (step 10a).
 void checkHeadlightGlsl()
 {
-    std::ifstream file("src/shaders/sun.frag", std::ios::binary);
+    std::ifstream file("src/Render/shaders/sun.frag", std::ios::binary);
     std::stringstream text;
     text << file.rdbuf();
     std::string frag = text.str(), lamp = kHeadlightGlsl;
@@ -931,7 +931,7 @@ void checkHeadlightGlsl()
 // island's water drawn with it in the sea's mirrored picture).
 void checkLandWaterMotion()
 {
-    std::ifstream file("src/shaders/blocksSun.vert", std::ios::binary);
+    std::ifstream file("src/Render/shaders/blocksSun.vert", std::ios::binary);
     std::stringstream text;
     text << file.rdbuf();
     std::string vert = text.str(), motion = kLandWaterMotionGlsl;

@@ -1,4 +1,4 @@
-// Checks the key binds (src/KeyBinds.*): the defaults are the keys the program had, a command
+// Checks the key binds (src/Edit/KeyBinds.*): the defaults are the keys the program had, a command
 // matches only with exactly its modifiers (the Fly camera's keys ignore them), left and right
 // modifier keys are the same, the defaults do not clash while a shared key in the same camera
 // does, every key name reads back as the same key, data/keybinds.txt keeps every change and

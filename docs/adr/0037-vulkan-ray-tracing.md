@@ -19,7 +19,7 @@
 共同的做法：
 
 - **只用 `VK_KHR_ray_query`**：在現有的 fragment shader 裡直接射光線，不用 ray tracing pipeline（不需要 shader binding table，改動集中在原本算陰影的那一行）。`VulkanRenderer` 建 device 時檢查 `VK_KHR_acceleration_structure`、`VK_KHR_ray_query`、`VK_KHR_deferred_host_operations` 與對應的 feature、`bufferDeviceAddress`，都有才打開，`rayTracing()` 說有沒有。沒有的顯卡一切照舊：buffer 用途、descriptor set 與 shader 都和以前一樣，選項變灰並寫原因。
-- **`VulkanRays`（`src/VulkanRays.*`）**：兩層加速結構。底層（`Shape`）每件東西一個，直接用畫圖的 vertex buffer 建一次，建完壓縮到實際大小；頂層每幀重建，只有幾十到幾百個 instance（加上海中生物是幾千個），所以列車移動幾乎不花時間。每個 instance 有一格 `Object`（vertex buffer 的位址、每個 quad 的貼圖、樹葉的洞），shader 用 `instanceCustomIndex` 找到它。
+- **`VulkanRays`（`src/Render/Vulkan/VulkanRays.*`）**：兩層加速結構。底層（`Shape`）每件東西一個，直接用畫圖的 vertex buffer 建一次，建完壓縮到實際大小；頂層每幀重建，只有幾十到幾百個 instance（加上海中生物是幾千個），所以列車移動幾乎不花時間。每個 instance 有一格 `Object`（vertex buffer 的位址、每個 quad 的貼圖、樹葉的洞），shader 用 `instanceCustomIndex` 找到它。
 - **`VulkanSun` 擁有 `VulkanRays`**，投影的物體（`Caster`）多兩個函式：`makeRays()` 建自己的 `Shape`，`addRays()` 每幀把它放進場景。島分兩個 `Shape`：方塊（沒有洞的在前，標成 opaque，由硬體自己決定）與植物（自己的 mask）。
 - **樹葉的洞**：硬體只認得三角形，碰到樹葉時由 shader 查 `VulkanRays::holes()`：每個 texel 一個 bit，不必把所有貼圖綁成陣列。
 

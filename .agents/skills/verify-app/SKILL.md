@@ -50,4 +50,4 @@ PR 的「驗證」段落附上：
 - 對應的功能檔（行為、到達方式、假象）。
 - 新的可自動化情境加進 `scripts/control-app.ps1` 的 `$Scenarios`，並在功能檔寫出情境名稱。
 - 新增功能檔時加進 `references/features/README.md` 的對照表與回歸順序。
-- 新增命令列參數時同步更新 `src/AppControl.*`、`tests/AppControlCheck.cpp` 與 `docs/operations.md`。
+- 新增命令列參數時同步更新 `src/App/AppControl.*`、`tests/AppControlCheck.cpp` 與 `docs/operations.md`。

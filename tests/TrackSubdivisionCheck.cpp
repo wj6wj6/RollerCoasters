@@ -1,4 +1,4 @@
-// Checks adaptive subdivision of the track (src/TrackSampling.*): every straight piece stays
+// Checks adaptive subdivision of the track (src/Track/TrackSampling.*): every straight piece stays
 // within the error and turn limits of the real curve, bends get more samples than straights,
 // the samples cover the closed loop in order, a Linear track keeps its corners, and the track
 // mesh switches between adaptive and fixed rail samples.
