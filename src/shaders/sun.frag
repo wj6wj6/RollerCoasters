@@ -749,14 +749,19 @@ const int kSunRays = 16;
 const int kSunFirstRays = 4;
 const int kSunMoreRays = 8;
 const float kSunFewFrom = 60.0;
-// Whether the light along dir gets here, `under` below the water: from the
-// surface up it goes straight on (`above`), however it was bent on its way down.
-bool sunReached(vec3 from, vec3 dir, uint mask, float under, vec3 above)
+// Whether the light from the point of the sun's disc `aside` of its middle gets
+// here, `under` below the water: from the surface up it goes straight on
+// (`above`), however it was bent on its way down, but to the same point of the
+// disc (as large as in air there: the soft edge of a pier's shadow runs on
+// across the water's edge).
+bool sunReached(vec3 from, vec3 l, vec3 aside, float blur, uint mask, float under, vec3 above)
 {
+    vec3 dir = normalize(l + aside);
     if (under <= 0.0)
         return !rayBlocked(from, dir, mask);
     float reach = under / max(dir.y, 0.05);
-    return !rayBlocked(from, dir, mask, reach) && !rayBlocked(from + dir * reach, above, mask);
+    return !rayBlocked(from, dir, mask, reach) &&
+           !rayBlocked(from + dir * reach, normalize(above + aside / blur), mask);
 }
 // 1 if ray i of them, from here to a point of the sun's disc, gets there.
 int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, uint mask,
@@ -764,8 +769,8 @@ int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, u
 {
     float angle = float(i) * 2.39996 + noise * 6.2831853;
     float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
-    vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
-    return sunReached(from, dir, mask, under, above) ? 1 : 0;
+    vec3 aside = (a * cos(angle) + b * sin(angle)) * r;
+    return sunReached(from, l, aside, blur, mask, under, above) ? 1 : 0;
 }
 // One picture of many that are averaged (Path Tracing, stage 4): four rays
 // anywhere on the sun's disc, a quarter of it each, others in each picture.
@@ -778,8 +783,8 @@ float shadowSampled(vec3 from, vec3 l, vec3 a, vec3 b, float noise, float blur, 
         vec2 u = fract(vec2(noise, noise * 7.0) + sun.headColour.w * vec2(0.7548776662, 0.5698402910));
         float angle = (float(i) + u.x) * 1.5707963;
         float r = sqrt(u.y) * kSunSpread * blur;
-        vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
-        lit += sunReached(from, dir, mask, under, above) ? 0.25 : 0.0;
+        vec3 aside = (a * cos(angle) + b * sin(angle)) * r;
+        lit += sunReached(from, l, aside, blur, mask, under, above) ? 0.25 : 0.0;
     }
     return lit;
 }
