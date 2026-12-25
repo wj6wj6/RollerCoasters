@@ -1395,7 +1395,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
             if (gui.toggle(L(9), "RT Shadows", g.rayShadows))
                 tw.graphicsChanged();
             explain(L(9), {"Ray-traced sun shadows: exact at any distance,",
-                           "softer the further they fall. Heavy:", "not for integrated graphics."});
+                           "softer further off. Not for integrated graphics."});
         }
         else
         {

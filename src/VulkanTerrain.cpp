@@ -405,8 +405,19 @@ bool VulkanTerrain::makeSeeThroughPipelines(PipelineSetup setup, VkPipeline &dep
     setup.stencil = PipelineSetup::Stencil::Object;
     setup.colorWrite = false;
     setup.fragmentFlag = basic;
+    // (the depth alone: no rays for a colour nobody sees, ADR 0037)
+    const VulkanSun::Shader coloured = {setup.fragmentCode, setup.fragmentBytes};
+    if (!basic)
+    {
+        const VulkanSun::Shader plain =
+            VulkanSun::lightShader(setup.secondFormat == VK_FORMAT_UNDEFINED, false, false);
+        setup.fragmentCode = plain.code;
+        setup.fragmentBytes = plain.bytes;
+    }
     if (!VulkanResources::makePipeline(m_device, setup, depth, error))
         return false;
+    setup.fragmentCode = coloured.code;
+    setup.fragmentBytes = coloured.bytes;
     setup.colorWrite = true;
     setup.fragmentFlag = true;
     setup.depthWrite = false;
@@ -550,9 +561,10 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     m_vertexBytes = vertices.size() * sizeof(BlockMesh::PackedVertex);
     if (!deviceBuffer(*m_renderer, vertices.data(), m_vertexBytes,
                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
-                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_vertexBuffer, m_vertexMemory,
-                      error) ||
+                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT |
+                          VulkanRays::inputStages(*m_renderer),
+                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VulkanRays::inputAccess(*m_renderer),
+                      m_vertexBuffer, m_vertexMemory, error) ||
         !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
                       VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                       VK_ACCESS_2_INDEX_READ_BIT, m_indexBuffer, m_indexMemory, error))
@@ -627,9 +639,14 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
             t.holes = holes;
             return t;
         };
-        if (ends[1] > 0)
-            ok = rays.make({piece(0, ends[0], false), piece(ends[0], ends[1], true)}, m_blockShape,
-                           error);
+        // (only the pieces there are: the trestles have no holes)
+        std::vector<VulkanRays::Triangles> blocks;
+        if (ends[0] > 0)
+            blocks.push_back(piece(0, ends[0], false));
+        if (ends[1] > ends[0])
+            blocks.push_back(piece(ends[0], ends[1], true));
+        if (!blocks.empty())
+            ok = rays.make(blocks, m_blockShape, error);
         if (ok && ends[2] > ends[1])
             ok = rays.make({piece(ends[1], ends[2], true)}, m_plantShape, error);
         m_blockObject.vertices = whole.vertices;

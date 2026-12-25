@@ -128,6 +128,9 @@ int main()
     expect(kept, "the presets leave the headlight, the materials and RT Shadows as they are");
     expect(!high.rayShadows && bells.summary().find(", RT shadows") != std::string::npos,
            "RT Shadows are off at first; F3 says when they are on");
+    bells.shadows = GraphicsSettings::ShadowsOff;
+    expect(bells.summary().find("RT shadows") == std::string::npos,
+           "... and not without shadows, when they do nothing");
     GraphicsSettings applyCustom = low;
     applyCustom.apply(Preset::Custom);
     expect(applyCustom == low, "applying Custom changes nothing");

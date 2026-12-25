@@ -1263,26 +1263,29 @@ int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, u
     vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
     return rayBlocked(from, dir, mask) ? 0 : 1;
 }
-float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways)
+float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways, bool cut)
 {
     // turned away from the sun: no need to ask
     bool away = dot(n, l) <= 0.0 && !foliage && !sways;
     // (nor for the pixels past a triangle's edge the card works out beside it
     // only to know how the picture's coordinates change; Mesa's software
     // Vulkan reads zeros from the table of objects there, and crashed)
-    bool asks = !away && !gl_HelperInvocation;
+    bool asks = !away && !cut && !gl_HelperInvocation;
     // Started a little off the surface, or it would meet the surface itself;
     // further off, where numbers this large are coarser, a little more.
     float far = length(p - sun.camera.xyz);
-    vec3 from = p + n * (0.01 + far * 0.0002);
+    // (A leaf the sun shines on from behind: off its other side.)
+    vec3 from = p + (dot(n, l) < 0.0 ? -n : n) * (0.01 + far * 0.0002);
     // (turned by a noise from pixel to pixel, as shadowIn() turns its taps)
     float rows = sun.blockLight.w;
     vec2 pixel = vec2(gl_FragCoord.x, rows > 0.0 ? rows - gl_FragCoord.y : gl_FragCoord.y);
     float noise = skyIgn(pixel);
     // Flowers and grass are not drawn far away (their holes fill the picture's
     // small levels), so there they cast no shadow either, or it would be
-    // black dots from nowhere.
-    uint mask = sways || noise < smoothstep(90.0, 160.0, far) ? kRaySolid : (kRaySolid | kRayPlants);
+    // black dots from nowhere. (All four pixels of a block alike, or they
+    // would seem to disagree below.)
+    float fades = skyIgn(floor(gl_FragCoord.xy * 0.5));
+    uint mask = sways || fades < smoothstep(90.0, 160.0, far) ? kRaySolid : (kRaySolid | kRayPlants);
     vec3 a, b;
     rayAcross(l, a, b);
     int lit = 0;
@@ -1311,8 +1314,11 @@ float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways)
 void main()
 {
 #ifndef SUN_OPAQUE
-    if (worldPosition.y < sun.scene.x)
-        discard; // the mirrored picture: nothing below the water
+    bool cut = worldPosition.y < sun.scene.x; // the mirrored picture: nothing below the water
+#ifndef SUN_RAYS
+    if (cut)
+        discard;
+#endif
 #endif
     vec3 n = normalize(worldNormal);
     if (extra.x < -0.25 && n.y > 0.5)
@@ -1327,8 +1333,11 @@ void main()
     }
     vec4 texel = texture(picture, uv);
 #ifndef SUN_OPAQUE
-    if (texel.a < 0.5)
-        discard; // cut-out plants, the skins' see-through layer
+    cut = cut || texel.a < 0.5; // cut-out plants, the skins' see-through layer
+#ifndef SUN_RAYS
+    if (cut)
+        discard;
+#endif
 #endif
     // leaves and plants: their colour's alpha is one step under full
     bool foliage = colour.a > 0.99 && colour.a < 0.999;
@@ -1387,10 +1396,21 @@ void main()
     // scatters round it; the shadow still cuts a gap in the caustics)
     if (sun.fine.w > 0.5)
 #ifdef SUN_RAYS
+#ifdef SUN_OPAQUE
         shadow = shadowTraced(worldPosition, normalize(worldNormal), l, 1.0 + 0.3 * submerge,
-                              foliage, extra.y > 0.0);
+                              foliage, extra.y > 0.0, false);
+#else
+        shadow = shadowTraced(worldPosition, normalize(worldNormal), l, 1.0 + 0.3 * submerge,
+                              foliage, extra.y > 0.0, cut);
+#endif
 #else
         shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
+#endif
+#if defined(SUN_RAYS) && !defined(SUN_OPAQUE)
+    // (only here: shadowTraced() compares the pixels of a 2 x 2 block, and one
+    // discarded before it would leave the others nothing to compare with)
+    if (cut)
+        discard;
 #endif
     // Clouds drifting over the sun (not worked out where the sun does not
     // reach anyway: it costs five noise lookups a pixel)
