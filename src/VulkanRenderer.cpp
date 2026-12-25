@@ -355,7 +355,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     std::vector<const char *> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     // Ray tracing (ADR 0037), where the card has all of it: structures to
     // trace through, rays from any shader, and buffers read by address
-    // (what a build reads, and what a ray hit).
+    // (what a build reads, and what a ray hit); and a queue that computes,
+    // which building them needs.
     VkPhysicalDeviceVulkan12Features features12{};
     features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     VkPhysicalDeviceAccelerationStructureFeaturesKHR structures{};
@@ -363,7 +364,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
     VkPhysicalDeviceRayQueryFeaturesKHR rays{};
     rays.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
     m_rayTracing = false;
-    if (m_allowRays && hasExtension(m_gpu, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+    if (m_allowRays && m_queueComputes &&
+        hasExtension(m_gpu, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
         hasExtension(m_gpu, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
         hasExtension(m_gpu, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME))
     {

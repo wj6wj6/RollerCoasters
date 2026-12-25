@@ -88,8 +88,9 @@ bool VulkanRays::table(const void *data, VkDeviceSize bytes, VkBuffer &buffer,
                        VkDeviceMemory &memory, std::string &error) const
 {
     return deviceBuffer(*m_renderer, data, bytes, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
-                        buffer, memory, error);
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                        VK_ACCESS_2_SHADER_READ_BIT, buffer, memory, error);
 }
 
 // A structure lies in a buffer of its own.
