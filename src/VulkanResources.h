@@ -145,6 +145,10 @@ struct PipelineSetup
     // the front is set while recording (vkCmdSetFrontFace, as glFrontFace):
     // a mirrored camera turns it over.
     bool cullBacks = false;
+    // Which side is left out set while recording too (vkCmdSetCullMode,
+    // vkCmdSetFrontFace): the water on land, whose two sides are drawn one
+    // after the other for a camera in it.
+    bool cullAsSet = false;
 };
 // The pipeline; VK_NULL_HANDLE and false, with `error`, when refused.
 bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipeline,

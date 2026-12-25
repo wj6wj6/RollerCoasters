@@ -15,6 +15,7 @@
 #include <stdio.h>
 
 #include "PostEffects.h"
+#include "BlockMesh.h"
 #include "MatrixMath.h"
 #include "PerfStats.h"
 #include "SeaGlsl.h"
@@ -1489,29 +1490,43 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
     if (!scene.surfaceWaterInView())
         return;
     PerfScope part(PerfStage::Water);
-    // after the sea, so the water on land sees the sea through it too
-    copyScene(false);
-    useWaterProgram(lighting, time, orthographic, false, rain, 1);
+    // With the eye in it (a fall, a pond) the faces seen from outside come
+    // first, the others with those in the picture they look through: a fall
+    // is seen from under the pond beside it.
+    float invView[16];
+    const bool within = invert(m_view, invView) && scene.surfaceWaterRound(invView + 12);
+    for (int side = 0; side < (within ? 2 : 1); ++side)
+    {
+        // after the sea, so the water on land sees the sea through it too
+        copyScene(false);
+        useWaterProgram(lighting, time, orthographic, false, rain, 1);
 
-    glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_POLYGON_BIT | GL_CURRENT_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glDepthMask(GL_TRUE);
-    // the water's display lists bind their textures: on a unit the
-    // program does not read
-    glActiveTexture(GL_TEXTURE7);
-    coverMaterials(true);
-    scene.drawSurfaceWater();
-    coverMaterials(false);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glPopAttrib();
+        glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_POLYGON_BIT | GL_CURRENT_BIT);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDisable(GL_STENCIL_TEST);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        if (within)
+        {
+            glEnable(GL_CULL_FACE);
+            glFrontFace(BlockMesh::counterClockwiseFront(m_view, m_proj) ? GL_CCW : GL_CW);
+            glCullFace(side == 0 ? GL_BACK : GL_FRONT);
+        }
+        glDepthMask(GL_TRUE);
+        // the water's display lists bind their textures: on a unit the
+        // program does not read
+        glActiveTexture(GL_TEXTURE7);
+        coverMaterials(true);
+        scene.drawSurfaceWater();
+        coverMaterials(false);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glPopAttrib();
 
-    bindTexture(kMurkUnit, 0);
-    unbindTextures(5);
-    glUseProgram(0);
+        bindTexture(kMurkUnit, 0);
+        unbindTextures(5);
+        glUseProgram(0);
+    }
 }
 
 void PostEffects::setUnderwaterCamera(const float cameraPos[3], const SkyState &sky)

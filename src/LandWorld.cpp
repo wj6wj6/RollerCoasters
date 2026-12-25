@@ -6932,6 +6932,17 @@ bool LandWorld::waterInView(bool flat) const
     return false;
 }
 
+bool LandWorld::waterRound(bool flat, const float eye[3]) const
+{
+    const Scene *s = (flat ? m_flat : m_scenery).get();
+    if (!s || !s->built)
+        return false;
+    for (const LandChunk &c : s->chunks)
+        if (c.hasWater && BlockMesh::maybeInWater(eye, c.waterLo, c.waterHi))
+            return true;
+    return false;
+}
+
 // ---------------------------------------------------------------------
 // The things that move (step 10b)
 // ---------------------------------------------------------------------

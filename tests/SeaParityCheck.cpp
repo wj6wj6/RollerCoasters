@@ -588,6 +588,12 @@ class Scene : public SceneCallbacks
         m_arena.draw(m_waters, 0);
         glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f);
     }
+    // LandWorld::waterRound: the pond's box (pond())
+    bool surfaceWaterRound(const float eye[3]) override
+    {
+        const float lo[3] = {40.0f, 0.0f, -25.0f}, hi[3] = {55.0f, 2.2f, -10.0f};
+        return BlockMesh::maybeInWater(eye, lo, hi);
+    }
     void drawUnderwater(bool shadowPass) override
     {
         m_ocean.draw(shadowPass, kSeconds, clipBelowY); // as TrainView's scene
@@ -2061,6 +2067,7 @@ int main(int argc, char **argv)
     }
     chunks.push_back(pond());
     chunks.push_back(tank());
+    chunks.push_back(hungWater());
     // The sea floor: built (or read from its save) once here, for Vulkan;
     // OpenGL's OceanWorld then reads it from the save.
     std::vector<BlockMesh::PackedChunk> seaChunks;
@@ -2514,6 +2521,33 @@ int main(int argc, char **argv)
                 std::printf("%s: the lower third %.1f greener than red or blue\n", name.c_str(),
                             greener);
                 expect(greener > 25.0, "from inside the pond the grass outside is seen");
+                // ... and the water that hangs outside, darker than the sky
+                // over it (drawn with the pond's, it was hidden by the
+                // pond's side, which looked through a picture without it)
+                double bright[2] = {0.0, 0.0};
+                for (int over = 0; over < 2; ++over)
+                {
+                    const float p[4] = {kHungWater[0] + 5.0f, over == 0 ? 8.8f : 11.5f,
+                                        kHungWater[1] + 2.5f, 1.0f};
+                    float clip[4] = {};
+                    const Camera cam = camera(kShotList[shot].camera);
+                    for (int r = 0; r < 4; ++r)
+                        for (int k = 0; k < 4; ++k)
+                            clip[r] += cam.viewProjection[k * 4 + r] * p[k];
+                    const int px = static_cast<int>((clip[0] / clip[3] * 0.5f + 0.5f) * kWidth);
+                    const int py = static_cast<int>((0.5f - clip[1] / clip[3] * 0.5f) * kHeight);
+                    for (int y = py - 4; y <= py + 4; ++y)
+                        for (int x = px - 4; x <= px + 4; ++x)
+                        {
+                            const size_t i = (static_cast<size_t>(y) * kWidth + x) * 4;
+                            for (size_t c = 0; c < 3; ++c)
+                                bright[over] += (*picture)[i + c] / 243.0;
+                        }
+                }
+                std::printf("%s: the water outside %.1f bright, the sky over it %.1f\n",
+                            name.c_str(), bright[0], bright[1]);
+                expect(bright[0] + 55.0 < bright[1],
+                       "from inside the pond other water outside is seen");
             }
         if (shot == kTopShot)
         {

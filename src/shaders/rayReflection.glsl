@@ -164,6 +164,15 @@ vec3 rayAlbedo(RaySurface s, vec3 p)
     return pow(s.base.rgb, vec3(2.2)) * mix(1.0, 0.6, wet);
 }
 
+// The part of the light from all round that a surface scatters by its colour: a
+// special material's metal mostly mirrors instead, which rayShade() adds.
+float rayMatte(RaySurface s)
+{
+    int mat = sun.zenith.w > 0.5 && sun.horizon.w > 0.5 ? int(floor(s.material + 0.05)) : 0;
+    bool special = mat > 1 && mat < 10 && s.material - float(mat) < 0.1;
+    return special ? 1.0 - 0.8 * sun.materialA[mat].y : 1.0;
+}
+
 // The light a surface at p sends back along -dir: sun.frag's, above the
 // water, without what a small, moving picture does not show (its highlights,
 // the drops on it, the train's own lamp). glows: with what shines by itself.

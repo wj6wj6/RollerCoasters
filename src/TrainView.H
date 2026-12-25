@@ -263,6 +263,8 @@ class TrainView final : public Viewport
     void drawLandWater();
     // Is any of that water in view (the current OpenGL matrices)?
     bool landWaterInView() const;
+    // May the eye be in it?
+    bool landWaterRound(const float eye[3]) const;
     bool landWaterLater = false;
 
     // The scene's time in seconds: drives everything that moves by itself

@@ -119,6 +119,8 @@ class LandWorld
     // matrices: is some pond, stream or fall's box in view? The post
     // effects copy the whole picture for that water only when it is.
     bool waterInView(bool flat) const;
+    // May `eye` be in that water (BlockMesh::maybeInWater)?
+    bool waterRound(bool flat, const float eye[3]) const;
     // The see-through glass only, as drawWater() draws it, for when the
     // water is drawn with drawWaterSurface().
     void drawGlass(bool flat);

@@ -1149,6 +1149,16 @@ bool VulkanTerrain::hasLandWater(const float glClip[16]) const
     return false;
 }
 
+bool VulkanTerrain::roundLandWater(const float eye[3]) const
+{
+    if (m_vertexBuffer == VK_NULL_HANDLE || !m_hasWater)
+        return false;
+    for (const Chunk &chunk : m_chunks)
+        if (!chunk.water.empty() && BlockMesh::maybeInWater(eye, chunk.waterLo, chunk.waterHi))
+            return true;
+    return false;
+}
+
 // The water's faces of the chunks `glClip` sees (LandWorld::
 // drawWaterSurface), in BlockMesh::Arena::draw's order as drawChunks has
 // it. The sea's pipeline and set are bound: only the vertices here, the

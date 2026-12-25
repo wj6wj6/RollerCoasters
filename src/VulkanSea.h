@@ -153,6 +153,14 @@ class VulkanSea : public VulkanRenderer::Overlay
             (void)glClip;
             return false;
         }
+        // May `eye` be in that water? Then recordLandWater() is called twice:
+        // for the faces seen from outside, and, with those in the copy that is
+        // looked through, for the ones round the eye.
+        virtual bool roundLandWater(const float eye[3]) const
+        {
+            (void)eye;
+            return false;
+        }
         // Inside the rendering into the scene's picture, the sea's land
         // water pipeline and set bound (viewport and scissor set): binds
         // its packed vertices (BlockMesh::PackedVertex) and the quads'

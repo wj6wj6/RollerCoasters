@@ -80,7 +80,7 @@ vec3 lightAlong(vec3 from, vec3 dir)
         // (what glows left out, as rayLight.frag has it: the lamps' light is
         // in the blocks already)
         light += share * rayShade(surface, p, dir, false, false);
-        share *= rayAlbedo(surface, p);
+        share *= rayAlbedo(surface, p) * rayMatte(surface);
         // A path that carries little ends, the more likely the less it does;
         // those that go on stand for the others.
         vec2 dice = random2();

@@ -291,6 +291,7 @@ PipelineSetup VulkanSea::landWaterShape() const
     land.depthFormat = m_depthFormat;
     land.depthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
     land.secondFormat = kMaterialFormat; // (as the sea's)
+    land.cullAsSet = true;
     return land;
 }
 
@@ -1388,21 +1389,37 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     if (landWater && m_landWater != VK_NULL_HANDLE)
     {
         const VulkanRenderer::TimeScope water(m_renderer, commands, PerfStage::Water);
-        copyScene(commands);
-        m_landWaterCopied = true;
-        depth.storeOp = m_underwater || raysRead || rain || m_traced
-                            ? VK_ATTACHMENT_STORE_OP_STORE
-                            : VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        materialBarrier(commands);
-        vkCmdBeginRendering(commands, &rendering);
-        vkCmdSetViewport(commands, 0, 1, &viewport);
-        vkCmdSetScissor(commands, 0, 1, &scissor);
-        bindProgram(commands, frame, m_water, 1, m_landWater,
-                    waterByRays() ? m_landWaterRays : VK_NULL_HANDLE);
+        // With the eye in it (a fall, a pond) the faces seen from outside
+        // come first, the others with those in the picture they look through:
+        // a fall is seen from under the pond beside it.
+        bool within = false;
         for (Drawer *drawer : m_drawers)
-            if (drawer && drawer->hasLandWater(glClip))
-                m_landWaterDraws += drawer->recordLandWater(commands, glClip);
-        vkCmdEndRendering(commands);
+            within = within || (drawer && drawer->roundLandWater(m_eye));
+        for (int side = 0; side < (within ? 2 : 1); ++side)
+        {
+            copyScene(commands);
+            m_landWaterCopied = true;
+            depth.storeOp = (within && side == 0) || m_underwater || raysRead || rain || m_traced
+                                ? VK_ATTACHMENT_STORE_OP_STORE
+                                : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            materialBarrier(commands);
+            vkCmdBeginRendering(commands, &rendering);
+            vkCmdSetViewport(commands, 0, 1, &viewport);
+            vkCmdSetScissor(commands, 0, 1, &scissor);
+            bindProgram(commands, frame, m_water, 1, m_landWater,
+                        waterByRays() ? m_landWaterRays : VK_NULL_HANDLE);
+            vkCmdSetCullMode(commands, !within     ? VK_CULL_MODE_NONE
+                                       : side == 0 ? VK_CULL_MODE_BACK_BIT
+                                                   : VK_CULL_MODE_FRONT_BIT);
+            // (the sea's pictures keep OpenGL's rows: VulkanTerrain::frontOf)
+            vkCmdSetFrontFace(commands, BlockMesh::counterClockwiseFront(m_view, m_projection)
+                                            ? VK_FRONT_FACE_CLOCKWISE
+                                            : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+            for (Drawer *drawer : m_drawers)
+                if (drawer && drawer->hasLandWater(glClip))
+                    m_landWaterDraws += drawer->recordLandWater(commands, glClip);
+            vkCmdEndRendering(commands);
+        }
     }
 
     // 5a. the special materials' reflections traced on the scene, the
