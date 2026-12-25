@@ -326,7 +326,7 @@ void trainCamera(const CTrack &track, float aspect, float projection[16], float 
     const float from[3] = {eye.x, eye.y, eye.z};
     const float at[3] = {target.x, target.y, target.z};
     const float riderUp[3] = {up.x, up.y, up.z};
-    perspective(kTrainFieldOfView, aspect, 0.5f, 3000.0f, projection);
+    perspective(kTrainFieldOfView, aspect, 0.5f, kFarPlane, projection);
     lookAt(from, at, riderUp, view);
     for (int k = 0; k < 3; ++k)
     {

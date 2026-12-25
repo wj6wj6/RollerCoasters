@@ -300,15 +300,11 @@ void ArcBallCam::matrices(CameraMatrices &out) const
     // Compute the aspect ratio so we don't distort things
     const float aspect =
         static_cast<float>(wind->viewWidth()) / static_cast<float>(wind->viewHeight());
-    // The far plane follows the camera out, so zoomed all the way out the far
-    // side of the island and the sea round it are still drawn; the near
-    // plane moves out with it to keep the depth buffer precise.
+    // The near plane moves out with the camera to keep the depth buffer
+    // precise.
     const float distance = eyeZ > 1.0f ? eyeZ : 1.0f;
     const float nearPlane = distance * 0.005f > 0.1f ? distance * 0.005f : 0.1f;
-    // (at least the 3000 every other camera has: the haze closes in fully
-    // before that (SkyHorizon.h's kHazeEnd), so the sea's end never shows)
-    const float farPlane = distance + 2000.0f > 3000.0f ? distance + 2000.0f : 3000.0f;
-    perspective(fieldOfView, aspect, nearPlane, farPlane, out.projection);
+    perspective(fieldOfView, aspect, nearPlane, kFarPlane, out.projection);
 
     // The view: first the ball's turn (round the point it orbits), then back
     // off to the eye: view = move(-eye) * turn.
