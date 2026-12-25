@@ -522,148 +522,25 @@ int TrainView::handleInput(const InputEvent &e)
         return 1;
 
     // The observer camera takes held keys, right drags and the wheel.
-    if (tw->settings.camera == CameraView::Fly)
-    {
-        if (mouseCaptured)
-        {
-            switch (e.type)
-            {
-            case InputType::Move:
-            case InputType::Drag: {
-                // The cursor is hidden and kept at the centre; its offset is the turn.
-                const int dx = e.x - w() / 2;
-                const int dy = e.y - h() / 2;
-                if (dx != 0 || dy != 0)
-                {
-                    flyCam.mouseLook((float)dx, (float)dy);
-                    centerCursor();
-                }
-                return 1;
-            }
-            // With Edit on the mouse buttons build, as in Minecraft: left
-            // removes the point at the crosshair, right places a new one,
-            // middle selects (picks) it. With Edit off a right click uses
-            // what is in hand, as in Minecraft: throws a stone into the
-            // sea at the crosshair (seen with World > Waves on Wave
-            // Equation); the others do nothing.
-            case InputType::Push:
-                if (canEdit())
-                    flyBuildClick(e.button);
-                else if (e.button == Mouse::Right)
-                    dropStone(w() / 2, h() / 2);
-                return 1;
-            case InputType::Release:
-                return 1;
-            case InputType::Unfocus:
-            case InputType::Hide:
-                setMouseCaptured(false);
-                break;
-            default:
-                break;
-            }
-        }
-        // Esc frees the mouse; it must not reach the window, which would close.
-        if (e.type == InputType::KeyDown && e.key == Key::Escape)
-        {
-            setMouseCaptured(false);
-            return 1;
-        }
-        // Editing commands first: none of them is a flying key (see
-        // EditKeys.h), so G, R, Alt + D, Delete and Ctrl + Z still work here.
-        if (e.type == InputType::KeyDown && editKey(e))
-            return 1;
-        // building: the wheel sets how far ahead a new point goes
-        if (e.type == InputType::Wheel && flyBuilding())
-        {
-            adjustPlaceDepth(e.dy);
-            return 1;
-        }
-        const float speedBefore = flyCam.speed();
-        const int used = flyCam.handle(e);
-        if (flyCam.speed() != speedBefore)
-            damage(1); // the panel shows the new speed
-        if (used)
-            return 1;
-        // Home puts the observer back at the world camera's viewpoint (R
-        // tilts the selected control point).
-        if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyToWorld, e))
-        {
-            placeFlyCamAtWorldView();
-            return 1;
-        }
-        // F turns to face the train, so it is easy to find again.
-        if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyFaceTrain, e))
-        {
-            const Pnt3f target = trainPosition();
-            flyCam.lookAt(target.x, target.y, target.z);
-            return 1;
-        }
-    }
-
-    // remember what button was used
-    static int last_push;
+    if (tw->settings.camera == CameraView::Fly && flyEvent(e))
+        return 1;
 
     switch (e.type)
     {
     // Mouse button being pushed event
     case InputType::Push:
-        last_push = e.button;
-        // if the left button be pushed is left mouse button
-        if (last_push == Mouse::Left)
-        {
-            const int mx = e.x;
-            const int my = e.y;
-            // a handle of the selected point wins over picking another point
-            if (canEdit() && hasSelection() && m_editCameraValid)
-            {
-                const Pnt3f &p = m_pTrack->points[static_cast<size_t>(selectedCube)].pos;
-                const float position[3] = {p.x, p.y, p.z};
-                const TransformGizmo::Handle handle =
-                    TransformGizmo::pick(m_editCamera, position, m_gizmoSize, mx, my);
-                if (handle != TransformGizmo::NONE)
-                {
-                    beginEdit(EDIT_DRAG, handle, mx, my);
-                    return 1;
-                }
-            }
-            doPick(mx, my);
-            // dragging a point by its body moves it parallel to the screen;
-            // dragging empty space orbits (Alt pans), so one finger is enough on a touchpad
-            if (canEdit() && hasSelection() && m_editCameraValid)
-                beginEdit(EDIT_DRAG, TransformGizmo::VIEW, mx, my);
-            else if (selectedCube < 0 && tw->settings.camera == CameraView::World)
-                arcball.beginDrag(mx, my, (e.state & Mod::Alt) != 0);
-            // In the observer camera a click on empty space captures the mouse
-            // for spectator-style mouse look (Esc frees it).
-            else if (selectedCube < 0 && tw->settings.camera == CameraView::Fly)
-                setMouseCaptured(true);
-            damage(1);
-            return 1;
-        }
-        // the middle button selects the point under the mouse (picks it, as
-        // in a block game), without moving anything; C does the same
-        if (last_push == Mouse::Middle && canEdit())
-        {
-            selectedCube = pointUnderMouse(e.x, e.y);
-            tw->damageMe();
-            return 1;
-        }
-        break;
+        return pushEvent(e) ? 1 : 0;
 
         // Mouse button release event
     case InputType::Release: // button release
         damage(1);
-        last_push = 0;
         return 1;
 
     // highlight the handle under the mouse
     case InputType::Move:
-        if (canEdit() && hasSelection() && m_editCameraValid)
+        if (handlesShown())
         {
-            const Pnt3f &p = m_pTrack->points[static_cast<size_t>(selectedCube)].pos;
-            const float position[3] = {p.x, p.y, p.z};
-            const TransformGizmo::Handle handle =
-                TransformGizmo::pick(m_editCamera, position, m_gizmoSize, e.x, e.y);
+            const TransformGizmo::Handle handle = handleAt(e.x, e.y);
             if (handle != m_hoverHandle)
             {
                 m_hoverHandle = handle;
@@ -703,6 +580,147 @@ int TrainView::handleInput(const InputEvent &e)
     }
 
     return 0;
+}
+
+// The observer camera's events: the mouse while it steers, the editing
+// commands, then flying. True when used.
+bool TrainView::flyEvent(const InputEvent &e)
+{
+    if (mouseCaptured && capturedMouseEvent(e))
+        return true;
+    // Esc frees the mouse; it must not reach the window, which would close.
+    if (e.type == InputType::KeyDown && e.key == Key::Escape)
+    {
+        setMouseCaptured(false);
+        return true;
+    }
+    // Editing commands first: none of them is a flying key (see
+    // EditKeys.h), so G, R, Alt + D, Delete and Ctrl + Z still work here.
+    if (e.type == InputType::KeyDown && editKey(e))
+        return true;
+    // building: the wheel sets how far ahead a new point goes
+    if (e.type == InputType::Wheel && flyBuilding())
+    {
+        adjustPlaceDepth(e.dy);
+        return true;
+    }
+    const float speedBefore = flyCam.speed();
+    const int used = flyCam.handle(e);
+    if (flyCam.speed() != speedBefore)
+        damage(1); // the panel shows the new speed
+    if (used)
+        return true;
+    // Home puts the observer back at the world camera's viewpoint (R
+    // tilts the selected control point).
+    if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyToWorld, e))
+    {
+        placeFlyCamAtWorldView();
+        return true;
+    }
+    // F turns to face the train, so it is easy to find again.
+    if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyFaceTrain, e))
+    {
+        const Pnt3f target = trainPosition();
+        flyCam.lookAt(target.x, target.y, target.z);
+        return true;
+    }
+    return false;
+}
+
+// The mouse while it steers the observer camera (setMouseCaptured). True
+// when used; losing the focus frees it and goes on to the camera.
+bool TrainView::capturedMouseEvent(const InputEvent &e)
+{
+    switch (e.type)
+    {
+    case InputType::Move:
+    case InputType::Drag: {
+        // The cursor is hidden and kept at the centre; its offset is the turn.
+        const int dx = e.x - w() / 2;
+        const int dy = e.y - h() / 2;
+        if (dx != 0 || dy != 0)
+        {
+            flyCam.mouseLook((float)dx, (float)dy);
+            centerCursor();
+        }
+        return true;
+    }
+    // With Edit on the mouse buttons build, as in Minecraft: left
+    // removes the point at the crosshair, right places a new one,
+    // middle selects (picks) it. With Edit off a right click uses
+    // what is in hand, as in Minecraft: throws a stone into the
+    // sea at the crosshair (seen with World > Waves on Wave
+    // Equation); the others do nothing.
+    case InputType::Push:
+        if (canEdit())
+            flyBuildClick(e.button);
+        else if (e.button == Mouse::Right)
+            dropStone(w() / 2, h() / 2);
+        return true;
+    case InputType::Release:
+        return true;
+    case InputType::Unfocus:
+    case InputType::Hide:
+        setMouseCaptured(false);
+        return false;
+    default:
+        return false;
+    }
+}
+
+// Are the selected point's handles on screen, and which one is at window
+// pixel (mouseX, mouseY)?
+bool TrainView::handlesShown() const
+{
+    return canEdit() && hasSelection() && m_editCameraValid;
+}
+
+TransformGizmo::Handle TrainView::handleAt(int mouseX, int mouseY) const
+{
+    const Pnt3f &p = m_pTrack->points[static_cast<size_t>(selectedCube)].pos;
+    const float position[3] = {p.x, p.y, p.z};
+    return TransformGizmo::pick(m_editCamera, position, m_gizmoSize, mouseX, mouseY);
+}
+
+// A mouse button pressed that no camera took: left picks and drags, middle
+// selects. True when used.
+bool TrainView::pushEvent(const InputEvent &e)
+{
+    if (e.button == Mouse::Left)
+    {
+        // a handle of the selected point wins over picking another point
+        if (handlesShown())
+        {
+            const TransformGizmo::Handle handle = handleAt(e.x, e.y);
+            if (handle != TransformGizmo::NONE)
+            {
+                beginEdit(EDIT_DRAG, handle, e.x, e.y);
+                return true;
+            }
+        }
+        doPick(e.x, e.y);
+        // dragging a point by its body moves it parallel to the screen;
+        // dragging empty space orbits (Alt pans), so one finger is enough on a touchpad
+        if (handlesShown())
+            beginEdit(EDIT_DRAG, TransformGizmo::VIEW, e.x, e.y);
+        else if (selectedCube < 0 && tw->settings.camera == CameraView::World)
+            arcball.beginDrag(e.x, e.y, (e.state & Mod::Alt) != 0);
+        // In the observer camera a click on empty space captures the mouse
+        // for spectator-style mouse look (Esc frees it).
+        else if (selectedCube < 0 && tw->settings.camera == CameraView::Fly)
+            setMouseCaptured(true);
+        damage(1);
+        return true;
+    }
+    // the middle button selects the point under the mouse (picks it, as
+    // in a block game), without moving anything; C does the same
+    if (e.button == Mouse::Middle && canEdit())
+    {
+        selectedCube = pointUnderMouse(e.x, e.y);
+        tw->damageMe();
+        return true;
+    }
+    return false;
 }
 
 //************************************************************************

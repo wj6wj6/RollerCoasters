@@ -102,6 +102,11 @@ class TrainView final : public Viewport
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
     int handleInput(const InputEvent &e);
+    // ... its parts: the Fly camera's events, the mouse while it steers Fly,
+    // and a button no camera took
+    bool flyEvent(const InputEvent &e);
+    bool capturedMouseEvent(const InputEvent &e);
+    bool pushEvent(const InputEvent &e);
 #ifdef _WIN32
     // A WM_MOUSEWHEEL or WM_MOUSEHWHEEL, read before GLFW rounds it, so
     // touchpad scrolling and pinching are smooth (TrainView.cpp). True when used.
@@ -218,6 +223,9 @@ class TrainView final : public Viewport
     // the handles, the samples, the place marker and Fly's crosshair into
     // m_editOverlay (EditOverlay.h), the status line into m_statusText
     void layOutEditOverlay();
+    // the selected point's handles, for the mouse (handleAt: only while shown)
+    bool handlesShown() const;
+    TransformGizmo::Handle handleAt(int mouseX, int mouseY) const;
     void finishGlFrame(); // after OpenGL's scene: back to the window, then the above
 
     // Adding a point (hotbar slot 7, Shift + D, Alt + D in Fly): the mouse shows
