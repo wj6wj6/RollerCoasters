@@ -1189,6 +1189,8 @@ bool VulkanSea::ready(VkExtent2D window, float waterLevel)
     if (m_wantRays && m_sun->mirrorsOn() && m_rayError.empty())
         makeRayPipelines(m_rayError);
     m_sun->readyLight(extent);
+    if (m_sample > 0 && m_averageError.empty())
+        m_average.ready(extent, m_averageError);
     readyTonemap();
     return true;
 }

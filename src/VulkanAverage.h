@@ -39,6 +39,9 @@ class VulkanAverage
     }
     void stop(); // (waits for the card first)
 
+    // What add() needs for a scene of this size, made before it: while the
+    // world loads, not in the first frame that is averaged.
+    bool ready(VkExtent2D size, std::string &error);
     // In the frame's commands, outside any rendering: `scene`, a picture to
     // be read by the fragment shaders, before and after, that can be copied
     // into. sample: which one it is, from 1, which begins a new average; one
@@ -57,7 +60,6 @@ class VulkanAverage
     }
 
   private:
-    bool make(VkExtent2D size, std::string &error);
     void dropPictures();
 
     VulkanRenderer *m_renderer = nullptr;

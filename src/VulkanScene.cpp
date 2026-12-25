@@ -367,7 +367,6 @@ bool VulkanScene::load(VulkanRenderer &renderer, const Order &order, std::string
     if (!m_cancel)
     {
         Frame first = order.frame;
-        traceAll(first);
         first.track = &order.track;
         // (the train's meshes are made the first time they are asked for)
         std::vector<TrainModel::Part> train;
@@ -375,13 +374,28 @@ bool VulkanScene::load(VulkanRenderer &renderer, const Order &order, std::string
         first.train = &train;
         first.points = nullptr;
         showRide(first);
-        useSettings(first);
-        placeMovers(first);
-        gatherPieces(first);
+        const auto ready = [&](const Frame &frame, int sample) {
+            m_sun.setSample(sample);
+            m_seaPiece.setSample(sample);
+            useSettings(frame);
+            placeMovers(frame);
+            gatherPieces(frame);
+            // (one that cannot be made is told by the frame, which tries again)
+            if (!m_cancel)
+                m_seaPiece.ready(order.window, OceanWorld::waterLevel());
+        };
+        // Path Tracing: what it draws with once the time is frozen, or the
+        // game would stop for it there; then what the first frame wants.
+        if (first.pathTracing && m_sun.canTrace())
+        {
+            Frame still = first;
+            still.frozen = true;
+            traceAll(still);
+            ready(still, 1);
+        }
         nextPiece(true);
-        // (one that cannot be made is told by the frame, which tries again)
-        if (!m_cancel)
-            m_seaPiece.ready(order.window, OceanWorld::waterLevel());
+        traceAll(first);
+        ready(first, 0);
     }
     nextPiece(true);
     if (!m_cancel)

@@ -874,6 +874,7 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
 
 // How much of the guessed light from all round the traced one leaves at least.
 const float kLeastLight = 0.5;
+const float kGuessedShare = 0.25; // (Path Tracing's)
 // ... and how much of what it is brighter by counts.
 const float kBrighterLight = 0.35;
 
@@ -1079,7 +1080,9 @@ void main()
         same *= swaying > 0.0 ? 1.0 - smoothstep(0.03, 0.15, apart) : step(apart, 0.005);
         vec3 found = traced.rgb * mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72);
         // Neither of the next two for Path Tracing, where the light is followed
-        // on, and what each grainy picture is bent by would stay in the average.
+        // on, and what each grainy picture is bent by would stay in the average:
+        // a fixed share of the guessed light instead, as an eye used to the
+        // dark still makes out a tunnel's walls.
         bool live = sun.headColour.w < 0.5;
         // (where snow lights snow, or a canyon its walls, it is brighter than
         // the picture has room for, and the seams between the blocks drown:
@@ -1091,7 +1094,7 @@ void main()
         // (light that came round more than one corner is not followed: a
         // tunnel or the inside of a tree would be black. Part of the light
         // guessed above stays, so that the blocks there can be made out.)
-        ambient = mix(ambient, live ? max(found, ambient * kLeastLight) : found, same);
+        ambient = mix(ambient, live ? max(found, ambient * kLeastLight) : mix(found, ambient, kGuessedShare), same);
     }
 
     vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));

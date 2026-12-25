@@ -49,7 +49,7 @@ void VulkanAverage::stop()
     m_device = VK_NULL_HANDLE;
 }
 
-bool VulkanAverage::make(VkExtent2D size, std::string &error)
+bool VulkanAverage::ready(VkExtent2D size, std::string &error)
 {
     VkResult result = VK_SUCCESS;
     if (m_sampler == VK_NULL_HANDLE)
@@ -159,7 +159,7 @@ bool VulkanAverage::make(VkExtent2D size, std::string &error)
 bool VulkanAverage::add(VkCommandBuffer commands, int frame, const Image &scene, VkExtent2D size,
                         int sample, std::string &error)
 {
-    if (!make(size, error))
+    if (!ready(size, error))
         return false;
     m_count = sample == m_count + 1 ? sample : 1;
     const Image &before = m_sum[m_turn];
