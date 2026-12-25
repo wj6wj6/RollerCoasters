@@ -332,7 +332,8 @@ bool VulkanRays::makeNow(VkCommandBuffer commands, int frame, const std::vector<
         where.accelerationStructure = shape.handle;
         shape.address = vkGetAccelerationStructureDeviceAddressKHR(m_device, &where);
     }
-    if (moving.scratchBytes[frame] < sizes.buildScratchSize)
+    if (moving.scratch[frame] == VK_NULL_HANDLE ||
+        moving.scratchBytes[frame] < sizes.buildScratchSize)
     {
         destroyBuffer(m_device, moving.scratch[frame], moving.scratchMemory[frame]);
         moving.scratchBytes[frame] = 0;

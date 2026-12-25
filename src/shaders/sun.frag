@@ -1357,7 +1357,9 @@ float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways,
     float far = length(p - sun.camera.xyz);
     // (A leaf the sun shines on from behind: off its other side. A plant's
     // normal points up, along its upright face: there, off the face itself.)
-    vec3 face = normalize(cross(dFdx(p), dFdy(p)));
+    vec3 face = cross(dFdx(p), dFdy(p));
+    float area = dot(face, face); // (about 1e-12 close by; 0 seen edge on: n then)
+    face = area > 1e-30 ? face * inversesqrt(area) : n;
     vec3 off = abs(dot(face, n)) < 0.7 ? face : n;
     vec3 from = p + (dot(off, l) < 0.0 ? -off : off) * (0.01 + far * 0.0002);
     // (turned by a noise from pixel to pixel, as shadowIn() turns its taps)
