@@ -1,7 +1,7 @@
 # 期末評分對照（Final Project Grading）
 
 這份文件把評分表的每一項對到專案裡的功能、展示方式與程式位置，方便評分時逐項展示，也方便組員知道還缺什麼。
-最後核對：2026-12-23，對照 `main`（#190 之後）。評分表每格要填的名稱整理在最後的「評分表填寫建議」。
+最後核對：2026-12-23，對照 `main`（#190 之後）；2026-12-26 補上光線追蹤（#199、#202、#203、#204）。評分表每格要填的名稱整理在最後的「評分表填寫建議」。
 評分時建議用 OpenGL（Esc →`Video Settings`→`Renderer: OpenGL` 或 `--renderer opengl`）：課程要求 OpenGL，且畫風（NPR）只有 OpenGL。
 「展示」欄寫的是按鍵、選單路徑（Esc 打開選單）或命令列參數；命令列參數可以直接接在 `RollerCoasters.exe` 後面，`smoke` 情境名稱見 `scripts/control-app.ps1`。
 
@@ -13,7 +13,7 @@
 |---|---|---|
 | Source code | ✅ | 整個 repository；建置見 README「建置與啟動」 |
 | User manual | ✅ | [使用手冊](user-manual.md)（交件用的精簡版）；完整說明在 [README](../README.md)「操作」 |
-| Tech document | ✅ 草稿 | [技術文件](tech-document.md)（演算法與各評分項的實作）、[架構與資料流](architecture.md)、[ADR](adr/)（36 份技術決策）、本文件 |
+| Tech document | ✅ 草稿 | [技術文件](tech-document.md)（演算法與各評分項的實作）、[架構與資料流](architecture.md)、[ADR](adr/)（38 份技術決策）、本文件 |
 | 3 snap shots | ❌ 要自己截 | 建議畫面見最後「要自己錄的截圖與影片」 |
 | 1.5～3 分鐘介紹影片 | ❌ 要自己錄 | 建議分鏡見最後「要自己錄的截圖與影片」 |
 
@@ -108,6 +108,7 @@
 | 項目 | 狀態 | 展示 |
 |---|---|---|
 | Vulkan renderer（與 OpenGL 並存，畫同一個遊戲，預設 Vulkan、失敗退回 OpenGL） | ✅ #146 | `--renderer vulkan`；Esc →`Video Settings`→`Renderer`；[ADR 0022](adr/0022-vulkan-alongside-opengl.md) |
+| 硬體光線追蹤（Vulkan）：影子、反射、間接光可以即時玩，`Path Tracing` 逐幀累積成乾淨的截圖 | ✅ #199 #202 #203 #204 | 要支援的顯卡，並用 `--renderer vulkan`；Esc →`Video Settings` 最下面四個開關；`--path-tracing on`、`smoke -Only light-path-tracing`；[ADR 0037](adr/0037-vulkan-ray-tracing.md)。展示完再換回 OpenGL |
 | Fly 相機下像方塊遊戲一樣建造軌道 | ✅ | `5` Fly，`6` Edit，滑鼠鎖定後左鍵敲掉、右鍵放點、`G` 搬動 |
 | 觸控板手勢（旋轉、縮放、平移） | ✅ | World 相機；[ADR 0003](adr/0003-touchpad-direct-manipulation.md) |
 | 62 點 `Grand Tour`：繞島、穿隧道、潛入海底 | ✅ | Esc →`Grand Tour`，`P` 開車 |
@@ -159,7 +160,7 @@
 | Particle Technique 3 | Rain streaks, marine snow and bubbles, train splash, TNT blast |
 | Animation Techniques 2 | Character animation: riders react to slope and turns, mobs react to the train, dragon flight |
 | Animation Techniques 3 | Physics: GPU wave equation, gravity- and inertia-based ride speed (Auto Ride) |
-| Cool point 1 | Vulkan renderer alongside OpenGL |
+| Cool point 1 | Vulkan renderer with hardware ray tracing (shadows, reflections, indirect light) and a path-traced photo mode |
 | Cool point 2 | Auto Ride: cinematic director camera show |
 | Cool point 3 | Minecraft-style UI, Fly build mode, key binds |
 | Cool point 4 | Windows and Linux builds, touchpad gestures |

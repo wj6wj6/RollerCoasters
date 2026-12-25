@@ -111,6 +111,19 @@
 - 樹葉透光（次表面近似）、雨天濕地：雨淋得到的地方逐漸變暗、變亮滑，水窪用 SSR 反射。
 - 特殊材質（[ADR 0024](adr/0024-special-materials.md)）：每種材質有 roughness、metallic、reflectance，GGX 法線分布 + Smith 遮蔽 + Schlick Fresnel；clear coat 第二層高光、sparkle 閃點、iridescence 薄膜干涉；反射用 SSR，沒打中退回天空。
 
+### 8.1 光線追蹤（Vulkan，[ADR 0037](adr/0037-vulkan-ray-tracing.md)）
+
+用 `VK_KHR_acceleration_structure` 與 `VK_KHR_ray_query`：光線直接在 fragment shader 裡射，不需要另一套 ray tracing pipeline。每個分塊與列車零件各有一個 bottom-level 結構，建一次；會搖的花草與會動的動物每幀更新，top-level 每幀重建。四項各有開關，預設關；OpenGL 與不支援的顯卡維持上面的做法。
+
+| 開關 | 演算法 |
+|---|---|
+| `RT Shadows` | 往太陽圓盤上的隨機點射 4～16 條光線，擋住的比例就是陰影；離遮擋物越遠半影越寬。水下的光線在水面折射，圓盤放大 7 倍，影子隨深度變糊並跟著波浪晃 |
+| `RT Reflections` | 水面、濕地與金屬從反射方向射一條光線，命中點以同一套光照上色；沒打中看天空 |
+| `RT Indirect Light` | 每個半解析度像素依 cosine 分布射 2 條光線，命中點的反射光加上天空光；和前幾幀同一個世界座標的結果累積（最多 32 幀）、沿表面模糊、放大 |
+| `Path Tracing` | 時間停住、相機不動時逐幀累積：每像素 2 條路徑，cosine 取樣、每個命中點直接取太陽光，最多彈 8 次，Russian roulette 提早結束弱的路徑；相機以 Halton 數列抖動不到一個像素，平均後沒有鋸齒。平均在 HDR 空間做，第 n 張佔 1/n |
+
+`Path Tracing` 解的是漫射的 rendering equation：`L = ρ/π ∫ L_i cosθ dω`。依 cosθ/π 取樣時，每條路徑的權重剛好是反照率 ρ，所以路徑每彈一次只要把剩下的光乘上 ρ。
+
 ## 9. 水面（Water Surface）
 
 海面是跟著相機移動的格網，vertex shader 位移、fragment shader 算法線與光學（`SeaGlsl.cpp`、`UnderwaterOptics.h`）。
@@ -178,4 +191,5 @@ Snell 窗（約 97° 的圓錐內看得到天空，外面是全反射）、體�
 - Sky mapping 用程序式天空函數當環境，不是 cube map 圖片。
 - 細分曲面取的是第 n 次細分的網格，不是極限曲面的精確位置；只用在列車，方塊地形維持方塊。
 - 一般遊玩的車速是固定速度，能量物理只用在 Auto Ride。
-- NPR 畫風（`Style`）只支援 OpenGL。
+- NPR 畫風（`Style`）只支援 OpenGL；光線追蹤只支援 Vulkan。
+- Path tracing 的天空光是上下兩色，燈的光用方塊裡預先算好的；反射裡看到的東西只算一層光。
