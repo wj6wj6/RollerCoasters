@@ -553,6 +553,9 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
 void TrainView::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
 //========================================================================
 {
+    // (a world loading on its thread reads the train's pictures: done first)
+    if (tw && tw->vulkan)
+        tw->vulkan->finishLoading();
     m_texturePack = pack; // (Vulkan's world is given it in drawVulkan())
     PixelArt::Image wood, iron;
     trackPictures(pack.get(), wood, iron);
@@ -581,6 +584,7 @@ bool TrainView::worldReady()
         m_ocean.unload();
         lighting.invalidateFarShadow();
         drawLoadingScreen(0.0f, nullptr);
+        m_loadingShown = false;
         return false;
     }
     const bool flat = !sceneryOn();
@@ -593,7 +597,13 @@ bool TrainView::worldReady()
     const bool needOcean = tw->settings.water;
     // about two frames' worth of display lists at a time, so the bar moves
     const bool landReady = m_land.prepare(flat, 0.03f);
-    if (landReady && (oceanReady || !needOcean))
+    const bool worldThere = landReady && (oceanReady || !needOcean);
+    // Lighting's shaders too, one each frame while the world is built: the
+    // driver may take a second or more over all of them, and the first frame
+    // of the world made them at once, after the bar had gone. (Not before the
+    // loading screen has been seen: the first one may take half a second.)
+    const bool shadersReady = m_loadingShown && readyShaders();
+    if (worldThere && shadersReady)
         return true;
 
     float done = m_land.progress(flat);
@@ -608,10 +618,27 @@ bool TrainView::worldReady()
         if (landReady)
             stage = "Building the sea floor";
     }
+    // (all of their share once they are ready: the bar does not go back)
+    if (tw->settings.graphics.lighting)
+        done = 0.8f * done + 0.2f * (shadersReady ? 1.0f : effects.initProgress());
+    if (worldThere)
+        stage = "Preparing the graphics card";
     drawLoadingScreen(done, stage);
+    m_loadingShown = true;
     if (!platform::hasTimeout(redrawSoon, this))
         platform::addTimeout(1.0 / 30.0, redrawSoon, this);
     return false;
+}
+
+// The next of the shaders the world is drawn with; true once none is left
+// (or the card cannot: advancedLightingOn() then says so).
+bool TrainView::readyShaders()
+{
+    if (!tw->settings.graphics.lighting)
+        return true;
+    const RenderPlan::Shadows shadows = RenderPlan::shadows(tw->settings.graphics.shadows);
+    lighting.setShadowSizes(shadows.fineSize, shadows.farSize);
+    return lighting.initStep() && (!lighting.init() || effects.initStep());
 }
 
 void TrainView::redrawSoon(void *view)

@@ -72,7 +72,7 @@ class PerfStats
     static bool isPart(PerfStage stage); // drawn in several phases
     static bool onGpu(PerfStage stage);  // has a time on the graphics card too
     static double clock();               // seconds, a steady clock
-    static PerfStats *active();          // the one PerfScope reports to
+    static PerfStats *active();          // the one PerfScope reports to on this thread
     static void setActive(PerfStats *stats);
 
     struct Frame

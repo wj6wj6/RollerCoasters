@@ -158,6 +158,7 @@ bool VulkanRenderer::start(GLFWwindow *window, std::string &error, bool validate
 {
     m_window = window;
     m_info = Info();
+    m_validationErrors = m_validationWarnings = 0;
     m_validate = validate;
     bool skipped = false;
     const bool ok = makeInstance(error) && chooseDevice(error) && makeDevice(error) &&
@@ -1065,7 +1066,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     if (m_resized || m_swapchain == VK_NULL_HANDLE)
     {
         m_resized = false;
-        vkDeviceWaitIdle(m_device);
+        waitIdle();
         bool skipped = false;
         if (!makeSwapchain(skipped, error))
             return false;
@@ -1173,7 +1174,10 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     submit[1].pCommandBufferInfos = &commands[1];
     submit[1].signalSemaphoreInfoCount = 1;
     submit[1].pSignalSemaphoreInfos = &signal;
-    result = vkQueueSubmit2(m_queue, 2, submit, frame.done);
+    {
+        const std::lock_guard<std::mutex> hold(m_queueLock);
+        result = vkQueueSubmit2(m_queue, 2, submit, frame.done);
+    }
     if (result != VK_SUCCESS)
     {
         error = failed("vkQueueSubmit2", result);
@@ -1190,6 +1194,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     present.pImageIndices = &image;
     {
         const PerfScope waiting(PerfStage::Swap); // (the driver may wait here)
+        const std::lock_guard<std::mutex> hold(m_queueLock);
         result = vkQueuePresentKHR(m_queue, &present);
     }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
@@ -1253,8 +1258,11 @@ bool VulkanRenderer::captured(std::vector<unsigned char> &rgba, uint32_t &width,
 
 void VulkanRenderer::waitIdle() const
 {
-    if (m_device != VK_NULL_HANDLE)
-        vkDeviceWaitIdle(m_device);
+    if (m_device == VK_NULL_HANDLE)
+        return;
+    // (it waits for the queue, so no other thread may hand it work meanwhile)
+    const std::lock_guard<std::mutex> hold(m_queueLock);
+    vkDeviceWaitIdle(m_device);
 }
 
 VkFormatFeatureFlags VulkanRenderer::formatFeatures(VkFormat format) const
@@ -1328,18 +1336,37 @@ bool VulkanRenderer::makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
     return true;
 }
 
+// On any thread: a world loads on one of its own (VulkanGame::loadWorld)
+// while the window's draws the loading screen. So the command buffer is of
+// a pool of its own (a pool is for one thread at a time), the queue is held
+// only to hand it over, and the wait is for this work's own fence, not for
+// the whole queue, which has the window's frames on it too.
 bool VulkanRenderer::runNow(const std::function<void(VkCommandBuffer)> &fill, std::string &error)
 {
+    VkCommandPoolCreateInfo own{};
+    own.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    own.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    own.queueFamilyIndex = m_queueFamily;
+    VkFenceCreateInfo unsignalled{};
+    unsignalled.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkFence done = VK_NULL_HANDLE;
+    VkResult result = vkCreateCommandPool(m_device, &own, nullptr, &pool);
+    if (result == VK_SUCCESS)
+        result = vkCreateFence(m_device, &unsignalled, nullptr, &done);
     VkCommandBufferAllocateInfo allocate{};
     allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocate.commandPool = m_pool;
+    allocate.commandPool = pool;
     allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocate.commandBufferCount = 1;
     VkCommandBuffer commands = VK_NULL_HANDLE;
-    VkResult result = vkAllocateCommandBuffers(m_device, &allocate, &commands);
+    if (result == VK_SUCCESS)
+        result = vkAllocateCommandBuffers(m_device, &allocate, &commands);
     if (result != VK_SUCCESS)
     {
-        error = failed("vkAllocateCommandBuffers", result);
+        error = failed("vkCreateCommandPool / vkCreateFence / vkAllocateCommandBuffers", result);
+        vkDestroyFence(m_device, done, nullptr); // (none: nothing done)
+        vkDestroyCommandPool(m_device, pool, nullptr);
         return false;
     }
     VkCommandBufferBeginInfo begin{};
@@ -1355,14 +1382,17 @@ bool VulkanRenderer::runNow(const std::function<void(VkCommandBuffer)> &fill, st
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.commandBufferInfoCount = 1;
     submit.pCommandBufferInfos = &buffer;
-    result = vkQueueSubmit2(m_queue, 1, &submit, VK_NULL_HANDLE);
-    // Waiting for the whole queue is slow, but this runs once, at start.
+    {
+        const std::lock_guard<std::mutex> hold(m_queueLock);
+        result = vkQueueSubmit2(m_queue, 1, &submit, done);
+    }
     if (result == VK_SUCCESS)
-        result = vkQueueWaitIdle(m_queue);
-    vkFreeCommandBuffers(m_device, m_pool, 1, &commands);
+        result = vkWaitForFences(m_device, 1, &done, VK_TRUE, UINT64_MAX);
+    vkDestroyFence(m_device, done, nullptr);
+    vkDestroyCommandPool(m_device, pool, nullptr); // and its command buffer
     if (result != VK_SUCCESS)
     {
-        error = failed("vkQueueSubmit2 / vkQueueWaitIdle", result);
+        error = failed("vkQueueSubmit2 / vkWaitForFences", result);
         return false;
     }
     return true;
@@ -1372,7 +1402,7 @@ void VulkanRenderer::setFramesInFlight(int count)
 {
     count = std::clamp(count, 1, kMaxFramesInFlight);
     if (m_device != VK_NULL_HANDLE)
-        vkDeviceWaitIdle(m_device); // every fence signalled: any set can go next
+        waitIdle(); // every fence signalled: any set can go next
     m_frameCount = count;
     m_frame = 0;
     // A set unused for a while still holds the timestamps of its last
@@ -1398,7 +1428,7 @@ void VulkanRenderer::stop()
 {
     if (m_device != VK_NULL_HANDLE)
     {
-        vkDeviceWaitIdle(m_device); // nothing may be in use when it goes
+        waitIdle(); // nothing may be in use when it goes
         dropSwapchain();
         if (m_captureBuffer != VK_NULL_HANDLE)
         {
@@ -1447,9 +1477,9 @@ VKAPI_ATTR VkBool32 VKAPI_CALL VulkanRenderer::onValidation(
     VulkanRenderer *renderer = static_cast<VulkanRenderer *>(self);
     const bool isError = (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0;
     if (isError)
-        ++renderer->m_info.validationErrors;
+        ++renderer->m_validationErrors;
     else
-        ++renderer->m_info.validationWarnings;
+        ++renderer->m_validationWarnings;
     std::fprintf(stderr, "Vulkan validation %s: %s\n", isError ? "error" : "warning",
                  data && data->pMessage ? data->pMessage : "");
     return VK_FALSE; // the call goes on as if nothing was said

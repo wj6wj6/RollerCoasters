@@ -18,6 +18,11 @@
 // * step 10i, a texture pack chosen while playing (VulkanScene::setTexturePack, as TrainView
 //   gives it): every piece's pictures again, the sea floor's too; then none again; a new
 //   world started with a pack (VulkanGame::enterWorld) has it;
+// * the world loaded on a thread of its own (VulkanGame::loadWorld, as TrainView plays every
+//   world): the loading screen drawn meanwhile, its bar only ever going on; then the same
+//   picture as the world loaded step by step, and the first frame of it makes no pipeline and
+//   no picture of its own (they were what held up the window after Play Selected World); the
+//   scenery the same way, and left while it still loads;
 // * Quit to Title lets the world go.
 // Each picture is read back (VulkanGame::captureNext, as --screenshot does) and checked to
 // differ from the others where it should, and the validation layer finds no mistakes.
@@ -41,7 +46,9 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -233,6 +240,124 @@ bool buildWorld(VulkanGame &game, VulkanScene &scene, const VulkanScene::Frame &
     return true;
 }
 
+// What the driver takes long over, counted: pipelines (their shaders are
+// compiled) and pictures. volk's pointers are swapped for these, once the
+// renderer has started.
+std::atomic<int> madePipelines{0}, madeImages{0};
+PFN_vkCreateGraphicsPipelines realGraphicsPipelines = nullptr;
+PFN_vkCreateComputePipelines realComputePipelines = nullptr;
+PFN_vkCreateImage realCreateImage = nullptr;
+
+VKAPI_ATTR VkResult VKAPI_CALL countGraphics(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                             const VkGraphicsPipelineCreateInfo *infos,
+                                             const VkAllocationCallbacks *allocator,
+                                             VkPipeline *pipelines)
+{
+    ++madePipelines;
+    return realGraphicsPipelines(device, cache, count, infos, allocator, pipelines);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL countCompute(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                            const VkComputePipelineCreateInfo *infos,
+                                            const VkAllocationCallbacks *allocator,
+                                            VkPipeline *pipelines)
+{
+    ++madePipelines;
+    return realComputePipelines(device, cache, count, infos, allocator, pipelines);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL countImage(VkDevice device, const VkImageCreateInfo *info,
+                                          const VkAllocationCallbacks *allocator, VkImage *image)
+{
+    ++madeImages;
+    return realCreateImage(device, info, allocator, image);
+}
+
+void countCreations()
+{
+    realGraphicsPipelines = vkCreateGraphicsPipelines;
+    realComputePipelines = vkCreateComputePipelines;
+    realCreateImage = vkCreateImage;
+    vkCreateGraphicsPipelines = countGraphics;
+    vkCreateComputePipelines = countCompute;
+    vkCreateImage = countImage;
+}
+
+// Plays `world` as TrainView does: loaded on a thread of its own, the
+// loading screen drawn until it is there. Then its first frame, into `rgba`,
+// which is to find everything made.
+bool loadAndShoot(VulkanGame &game, const char *name, bool flat, const VulkanScene::Frame &world,
+                  const float clear[4], std::vector<unsigned char> &rgba, std::string &error)
+{
+    using Clock = std::chrono::steady_clock;
+    VulkanScene::Order order;
+    order.setup.flat = flat;
+    order.setup.keepWorld = flat; // (the scenery's blocks are let go of once loaded)
+    order.track = *world.track;
+    order.spline = kSpline;
+    order.frame = world;
+    order.frame.track = nullptr; // (none of its pointers is followed)
+    order.frame.train = nullptr;
+    order.frame.lighting = nullptr;
+    order.window = game.renderer().extent();
+    const Clock::time_point start = Clock::now();
+    const int pipelines = madePipelines;
+    game.loadWorld(order);
+    expect(game.inWorld() && game.hasWorld(flat) && !game.hasWorld(!flat) && !game.world(),
+           "a world that loads is entered, but not given yet");
+    int frames = 0;
+    float done = 0.0f;
+    bool onward = true, named = true;
+    double longest = 0.0;
+    Clock::time_point last = start;
+    while (game.worldLoading())
+    {
+        const float now = game.loadProgress();
+        onward = onward && now >= done && now <= 1.0f;
+        done = now;
+        named = named && game.loadStage()[0] != '\0';
+        ui::Gui loading;
+        layOut(loading, false);
+        if (!game.draw(kDirt, nullptr, loading, error))
+            return false;
+        glfwPollEvents();
+        ++frames;
+        const Clock::time_point drawn = Clock::now();
+        longest =
+            (std::max)(longest, std::chrono::duration<double, std::milli>(drawn - last).count());
+        last = drawn;
+        if (drawn - start > std::chrono::seconds(120))
+        {
+            error = "the world was not loaded within two minutes";
+            return false;
+        }
+    }
+    const double total = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    VulkanScene *const scene = game.world();
+    if (!scene)
+    {
+        error = game.worldError();
+        return false;
+    }
+    const int loaded = madePipelines, pictures = madeImages;
+    std::printf("%s, loaded in %.0f ms on its thread: %d loading frames meanwhile, the longest "
+                "%.0f ms; %d pipelines\n",
+                name, total, frames, longest, loaded - pipelines);
+    expect(frames >= 5 && loaded - pipelines > 20,
+           "the loading screen is drawn while the pipelines are made");
+    expect(onward && named, "its bar only goes on, and it says what it does");
+    expect(scene->build(world) && scene->islandProgress() >= 1.0f, "nothing is left to build");
+    ui::Gui empty;
+    empty.beginFrame(kWidth, kHeight);
+    if (!shoot(game, clear, &world, empty, rgba, error))
+        return false;
+    std::printf("... its first frame made %d pipelines and %d pictures\n", madePipelines - loaded,
+                madeImages - pictures);
+    expect(madePipelines == loaded && madeImages == pictures,
+           "the first frame of the world makes no pipeline and no picture");
+    return true;
+}
+
 // Step 10j: F3's card times for a few frames of `world`, asked for as
 // TrainView asks (timeFrame before each, stageTimes after); the last that
 // came back, false when none did.
@@ -304,8 +429,8 @@ void printTimes(const char *what, const std::array<double, PerfStats::kStages> &
 
 struct Pictures
 {
-    std::vector<unsigned char> title, loading, basic, classicDry, classicSea, noTrain, hidden,
-        pointsOnly, post, edit, sun, again, packed, unpacked;
+    std::vector<unsigned char> title, loading, loaded, basic, classicDry, classicSea, noTrain,
+        hidden, pointsOnly, post, edit, sun, again, packed, unpacked;
     float gizmo[2] = {}; // where the selected point's handles are centred, in pixels
 };
 
@@ -568,7 +693,43 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         expect(game.enterWorld(true) != nullptr && game.worldGeneration() == flatOne + 2,
                "back to the flat island: a new world again");
 
+        // Loaded on a thread of its own: the flat island first, whose picture
+        // is known; then the scenery, with everything that moves on it (and
+        // the shadows, reflections and light traced, where the card can); then left half way.
+        // (without vsync: the loading frames counted below are to wait for
+        // the loading, not for a screen, which may be off)
+        countCreations();
+        game.setVsync(false);
+        if (!loadAndShoot(game, "the flat island", true, lit, sky, shots.loaded, error))
+            break;
+        for (int i = 0; i < 2; ++i) // (settled, as above)
+            if (!shoot(game, sky, &lit, none, shots.loaded, error))
+                break;
+        if (!error.empty())
+            break;
+        VulkanScene::Frame wild = lit;
+        wild.trestles = true;
+        wild.rayShadows = true;
+        wild.rayReflections = true;
+        wild.rayLight = true;
+        std::vector<unsigned char> scenic;
+        if (!loadAndShoot(game, "the scenery", false, wild, sky, scenic, error))
+            break;
+        expect(game.world()->trestles().uploaded() && game.world()->movers().uploaded(),
+               "the scenery has its trestles and what moves");
+        VulkanScene::Order other;
+        other.setup.flat = true;
+        other.track = track;
+        other.window = game.renderer().extent();
+        game.loadWorld(other);
+        if (!shoot(game, kDirt, nullptr, title, shots.again, error))
+            break;
+        game.leaveWorld();
+        expect(!game.inWorld() && !game.worldLoading() && game.worldError().empty(),
+               "a world left while it loads is let go of");
+
         // Quit to Title.
+        expect(game.enterWorld(true) != nullptr, "... and one can be entered again");
         game.leaveWorld();
         expect(!game.inWorld() && game.world() == nullptr, "Quit to Title lets the world go");
         if (!shoot(game, kDirt, nullptr, title, shots.again, error))
@@ -676,6 +837,9 @@ int main(int argc, char **argv)
         std::printf("the sun changed %d pixels; the sea and the post effects %d more\n", lit, post);
         expect(lit > all / 5, "the sun lights the island otherwise than Lighting off");
         expect(post > all / 20, "the sea and the post effects change the sunlit picture");
+        const int loaded = differing(shots.post, shots.loaded);
+        std::printf("loaded on a thread: %d pixels differ\n", loaded);
+        expect(loaded * 100 <= all, "a world loaded on a thread is the same picture (1%)");
         const int edit = differing(shots.post, shots.edit);
         std::printf("Edit on: %d pixels (the control points and the handles)\n", edit);
         expect(edit > all / 200, "Edit on: the control points and the handles show");

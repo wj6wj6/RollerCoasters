@@ -633,6 +633,15 @@ void VulkanSun::writeLightSet(int frame, VkImageView depth, VkImageView light)
     vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
 }
 
+void VulkanSun::readyLight(VkExtent2D size)
+{
+    if (!m_lightError.empty() || (!lightOn() && !raysOn()))
+        return;
+    if (!m_light.started())
+        m_light.start(*m_renderer, m_format, m_layout, m_rays.pictureLayout());
+    m_light.ready(size, lightOn(), m_sample > 0, m_lightError);
+}
+
 // The sea's, before it draws the scene: its depth, for the traced shadows of
 // what will be covered, and the light from all round. This frame's own data
 // for that pass (filling it is prepare()'s, done) says which are there.
@@ -659,7 +668,7 @@ bool VulkanSun::traceLight(VkCommandBuffer commands, int frame, const float glPr
     in.pictures = m_rays.pictureSet(frame);
     if (!m_light.started())
         m_light.start(*m_renderer, m_format, m_layout, m_rays.pictureLayout());
-    if (!m_light.ready(in, m_lightError))
+    if (!m_light.ready(size, light, m_sample > 0, m_lightError))
     {
         writeLightSet(frame, m_cloud.view, m_cloud.view);
         return false;

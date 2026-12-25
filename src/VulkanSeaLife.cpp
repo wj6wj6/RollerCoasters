@@ -462,6 +462,19 @@ void VulkanSeaLife::placeBoxes()
     m_placed = true;
 }
 
+void VulkanSeaLife::readyScene(VkFormat colorFormat, VkFormat depthFormat)
+{
+    if (m_layout == VK_NULL_HANDLE || !m_sun->on() ||
+        (colorFormat == m_pipelineFormat && m_sun->raysOn() == m_pipelineRays))
+        return;
+    if (m_pipeline != VK_NULL_HANDLE)
+        m_renderer->waitIdle();
+    destroyPipeline(m_device, m_pipeline);
+    m_error.clear();
+    if (!makePipeline(colorFormat, depthFormat, m_error))
+        m_error = "VulkanSeaLife: " + m_error; // error() says why nothing is drawn
+}
+
 int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
                                const VulkanSea::ScenePass &pass)
 {
@@ -469,15 +482,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         m_boxesDrawn = m_draws = 0;
     if (m_layout == VK_NULL_HANDLE || !m_sun->on())
         return 0;
-    if (pass.colorFormat != m_pipelineFormat || m_sun->raysOn() != m_pipelineRays)
-    {
-        if (m_pipeline != VK_NULL_HANDLE)
-            m_renderer->waitIdle();
-        destroyPipeline(m_device, m_pipeline);
-        m_error.clear();
-        if (!makePipeline(pass.colorFormat, pass.depthFormat, m_error))
-            m_error = "VulkanSeaLife: " + m_error; // error() says why nothing is drawn
-    }
+    readyScene(pass.colorFormat, pass.depthFormat);
     if (m_pipeline == VK_NULL_HANDLE)
         return 0;
 

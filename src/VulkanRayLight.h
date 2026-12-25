@@ -72,9 +72,10 @@ class VulkanRayLight
     {
         return m_device != VK_NULL_HANDLE;
     }
-    // Before draw(): the pictures for a scene like this one, made (anew) if
-    // need be, so the sets that name them can be written.
-    bool ready(const Scene &scene, std::string &error);
+    // Before draw(): the pictures (light: not only the depth; path: for Path
+    // Tracing) for a scene of this size, made (anew) if need be, so the sets
+    // that name them can be written.
+    bool ready(VkExtent2D size, bool light, bool path, std::string &error);
     // In the frame's commands, outside any rendering: afterwards both pictures
     // can be read by the scene's shaders.
     bool draw(VkCommandBuffer commands, int frame, const Scene &scene, const DrawDepth &drawDepth,

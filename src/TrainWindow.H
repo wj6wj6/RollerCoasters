@@ -217,6 +217,7 @@ class TrainWindow
     bool m_running = false;     // the train was running at the last frame
     double m_lastDraw = 0.0;    // when the last frame was drawn (F3 refreshes)
     FramePacer m_pacer;         // Max FPS: when the next frame may be drawn
+    int frameLimit() const;     // ... the limit it is given now
     int m_fullscreenAsked = -1; // 1 or 0 until the loop switches; -1 nothing asked
     bool m_fullscreen = false;  // the borderless window covers the screen
     // the window as it was before fullscreen, to go back to
