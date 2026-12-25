@@ -507,10 +507,10 @@ void checkAwning(const Picture &rays, const Picture &unlit, const Camera &cam, f
 }
 
 // The slab's shadow on the floor with the water's surface at waterLevel: bent
-// there, straight above it. Between the caustics' bands little but scattered
-// light is left, which the shadow has too: only where the floor is brighter can
-// one tell. `strip`: the points just outside the shadow a sharp one would be: 1
-// for those it darkens all the same, 0 for lit ones, -1 where one cannot tell.
+// there, straight above it. Between the caustics' bands the shadow is only a
+// little darker than the floor, but it is there as well. `strip`: the points
+// just outside the shadow a sharp one would be: 1 for those it darkens all the
+// same, 0 for lit ones, -1 where that could not show.
 void checkUnderWater(const Picture &rays, const Picture &unlit, const Camera &cam, float waterLevel,
                      std::vector<int> &strip)
 {
@@ -557,8 +557,8 @@ void checkUnderWater(const Picture &rays, const Picture &unlit, const Camera &ca
     {
         const float lit = static_cast<float>(p.lit), is = static_cast<float>(p.is);
         const bool tells = lit > shade * 1.2f;
-        if (p.inside > 2.0f && tells)
-            ++in[is < lit * 0.9f ? 0 : 1];
+        if (p.inside > 2.0f)
+            ++in[is < lit * 0.97f ? 0 : 1];
         else if (p.inside < -2.0f)
             ++out[is > lit * 0.97f ? 0 : 1];
         else if (p.inside < -0.2f && p.inside > -0.8f)
@@ -571,8 +571,7 @@ void checkUnderWater(const Picture &rays, const Picture &unlit, const Camera &ca
                 static_cast<int>(strip.size() -
                                  static_cast<size_t>(std::count(strip.begin(), strip.end(), -1))),
                 lighter);
-    // (a light grain of the stone can be as bright in the shadow as that)
-    expect(in[0] > 500 && in[1] * 50 <= in[0] && out[0] > 5000 && out[1] == 0,
+    expect(in[0] > 500 && in[1] == 0 && out[0] > 5000 && out[1] == 0,
            "the shadow lies where the sun's light, bent at the water's surface, says");
     expect(lighter == 0, "nothing is lighter in the shadow than out of it");
 }
