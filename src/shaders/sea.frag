@@ -1081,7 +1081,12 @@ bool materialUnpack(float a, out float skyLight, out float rough, out float colo
 
 #ifdef REFLECT_RAYS
 #define RAY_CONE 3.0 // (the ripples spread what they mirror)
-const float kRippleTurn = 0.2; // how much of their slope turns the ray
+// The way back from the water with `part` of the ripples' slope, never into it.
+vec3 calmMirror(vec3 V, vec3 N, float part)
+{
+    vec3 R = reflect(-V, normalize(vec3(N.x * part, N.y, N.z * part)));
+    return normalize(vec3(R.x, max(abs(R.y), 0.004), R.z));
+}
 mat4 rayViewToWorld()
 {
     mat3 turn = transpose(mat3(uView));
@@ -1645,13 +1650,16 @@ void glMain()
     // sea has no mirrored picture, and looks everything up along it: with the
     // ripples' whole slope the shore came apart into specks and the clouds
     // into hard, flickering scraps, where the picture is only pushed about a
-    // little; so the ripples turn it by a part of their slope.
+    // little; so the ripples turn it by a part of their slope, less the
+    // farther off, where a pixel holds many of them and one ray sees one. The
+    // clouds need it calmer than the shore, which may well waver.
+    vec3 Rsky = Rworld;
     vec3 Rmirror = Rworld;
     bool pictured = uPlanarOn != 0;
 #ifdef REFLECT_RAYS
     if (uIsland == 0) {
-        Rmirror = reflect(-V, normalize(vec3(N.x * kRippleTurn, N.y, N.z * kRippleTurn)));
-        Rmirror = normalize(vec3(Rmirror.x, max(abs(Rmirror.y), 0.004), Rmirror.z));
+        Rsky = calmMirror(V, N, clamp(2.0 / dist, 0.03, 0.2));
+        Rmirror = calmMirror(V, N, clamp(10.0 / dist, 0.03, 0.2));
         pictured = false;
     }
 #endif
@@ -1667,7 +1675,7 @@ void glMain()
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
     } else if (uIsland == 0 && !pictured) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
-        refl = skyDomeColor(skyFrom, Rmirror, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+        refl = skyDomeColor(skyFrom, Rsky, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
                             uDusk, uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
