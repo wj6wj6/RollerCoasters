@@ -747,6 +747,8 @@ const float kWaterSpread = 7.0;
 const float kWaterBend = 0.5;
 const int kSunRays = 16;
 const int kSunFirstRays = 4;
+const int kSunMoreRays = 8;
+const float kSunFewFrom = 60.0;
 // Whether the light along dir gets here, `under` below the water: from the
 // surface up it goes straight on (`above`), however it was bent on its way down.
 bool sunReached(vec3 from, vec3 dir, uint mask, float under, vec3 above)
@@ -848,11 +850,24 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
                 (beside.y != 0.0 && fract(beside.y) == 0.0);
     if (!asks)
         return away ? 0.0 : 1.0;
-    if (!torn && (lit == 0 || lit == kSunFirstRays))
-        return lit == 0 ? 0.0 : 1.0;
-    for (int i = kSunFirstRays; i < kSunRays; ++i)
-        lit += sunSeen(from, l, a, b, i, noise, blur, mask, under, above);
-    return float(lit) / float(kSunRays);
+    if (!torn && lit == kSunFirstRays)
+        return 1.0;
+    // (Under water the disc is large, and four rays may well meet four leaves
+    // with light between them, which left black dots: a few more to be sure.)
+    int asked = kSunFirstRays;
+    if (!torn && lit == 0)
+    {
+        for (; under > 0.0 && asked < kSunMoreRays; ++asked)
+            lit += sunSeen(from, l, a, b, asked, noise, blur, mask, under, above);
+        if (lit == 0)
+            return 0.0;
+    }
+    // (Far off under water, much of it seen through the waves from above,
+    // that few will do: the wide soft edges are half of the sea bed there.)
+    int all = under > 0.0 && far > kSunFewFrom ? kSunMoreRays : kSunRays;
+    for (; asked < all; ++asked)
+        lit += sunSeen(from, l, a, b, asked, noise, blur, mask, under, above);
+    return float(lit) / float(all);
 }
 #endif
 
@@ -1018,13 +1033,14 @@ void main()
         skyAmbient *= mix(vec3(1.0), tint, submerge) * mix(1.0, 0.6, sunShare);
         // the water scatters some sunlight: soft and blue, no caustics in it,
         // on the faces turned to the sun, as much as the sky above reaches.
-        // All there is in a shadow, and there as well between the caustics'
-        // bands: those were darker than the shadows beside them, which
-        // shone out as pale shapes whenever a dark patch drifted by
+        // It is there between the caustics' bands as well: those were darker
+        // than the shadows beside them, which shone out as pale shapes
+        // whenever a dark patch drifted by. What casts a shadow keeps some of
+        // it off too, or the shadow would be lost in that patch
         vec3 scattered = sun.lightColour.rgb * sunThroughWater(depth, l) *
                          vec3(0.66, 0.96, 1.08) * submerge * daylight * extra.w * 0.45;
         light = max(light, scattered * shadow);
-        waterFill = scattered * (1.0 - shadow);
+        waterFill = scattered * 0.7 * (1.0 - shadow);
         // and a faint blue glow reaches into the tunnels under the sea bed
         skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
         // (all of the light under water comes from above)
