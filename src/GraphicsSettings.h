@@ -126,6 +126,9 @@ struct GraphicsSettings
     // ... and RT Indirect Light: the sky's light and what bounces off things,
     // instead of SSAO
     bool rayLight = false;
+    // ... and Path Tracing (stage 4): while the time is frozen and the camera
+    // at rest, the picture averaged from ever more of them, for a screenshot
+    bool pathTracing = false;
     // Render Scale: the shader path's 3D picture drawn at this share of the
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);
     // kRenderScales lists the steps the menu cycles

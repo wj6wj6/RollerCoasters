@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 
 namespace
@@ -186,6 +187,7 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
     if (pack == m_pack)
         return true;
     m_pack = std::move(pack);
+    m_still.forget();
     m_world.setTexturePack(m_pack);
     m_ocean.setTexturePack(m_pack);
     const bool scenery = m_setup.island && !m_setup.flat;
@@ -203,6 +205,7 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
 
 void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool adaptive)
 {
+    m_still.forget();
     m_track = track;
     m_spline = spline;
     TrackMesh mesh;
@@ -270,6 +273,8 @@ void VulkanScene::startSeaFloor()
 
 bool VulkanScene::build(const Frame &frame, float seconds)
 {
+    if (!m_islandDone || (frame.water && !m_seaFloorDone))
+        m_still.forget(); // (more of the world is on its way)
     // The island: handed over by the building thread a little each frame
     // (so the window keeps drawing), then copied to the card in one go.
     if (m_setup.island && !m_islandDone)
@@ -528,6 +533,51 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
     return frame;
 }
 
+// ADR 0037, stage 4: which picture of an average this frame is (0: none),
+// from everything the picture depends on. What the world is made of is not
+// among it: setTrack(), setTexturePack() and the rest begin again themselves.
+int VulkanScene::sampleOf(const Frame &in)
+{
+    // (not from above, where no rays are traced, nor while the control
+    // points are shown, which are dragged about)
+    const bool wanted = in.pathTracing && in.frozen && in.sun && m_sun.canTrace() &&
+                        in.pixelWidth > 0 && in.pixelHeight > 0 && in.points == nullptr &&
+                        !m_stone && !SeaPlan::orthographic(in.projection);
+    if (!wanted)
+        return m_still.next(false, in.projection, in.view, {});
+    const auto flag = [](bool on) { return on ? 1.0f : 0.0f; };
+    std::vector<float> rest = {in.hour,
+                               in.show,
+                               in.seconds,
+                               static_cast<float>(in.pixelWidth),
+                               static_cast<float>(in.pixelHeight),
+                               static_cast<float>(in.renderScale),
+                               flag(in.water),
+                               static_cast<float>(in.waves),
+                               flag(in.skyMapped),
+                               flag(in.showRide),
+                               flag(in.train != nullptr),
+                               flag(in.trestles),
+                               static_cast<float>(in.underwater.shaftSteps),
+                               flag(in.clouds.drawn),
+                               flag(in.clouds.fine),
+                               in.rain,
+                               in.wetness,
+                               in.track ? in.track->trainU : 0.0f};
+    if (in.materials)
+        rest.push_back(static_cast<float>(in.materials->version()));
+    if (in.lighting)
+    {
+        const LightingFrame &l = *in.lighting;
+        rest.insert(rest.end(), {flag(l.shadows), flag(l.headlight), flag(l.materials != nullptr),
+                                 static_cast<float>(l.materialReflections)});
+        for (int part = 0; part < 4; ++part) // (16 bits of it a number)
+            for (const uint64_t key : {l.trainKey, l.staticSceneKey})
+                rest.push_back(static_cast<float>(key >> (part * 16) & 0xffffu));
+    }
+    return m_still.next(true, in.projection, in.view, rest);
+}
+
 void VulkanScene::dropQueuedStone(const Frame &frame, const float viewProjection[16])
 {
     float inverse[16];
@@ -640,9 +690,25 @@ void VulkanScene::gatherPieces(const Frame &in)
                           4);
 }
 
-std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
+std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
                                                           VulkanRenderer::Overlay *gui)
 {
+    Frame in = given;
+    // ADR 0037, stage 4
+    const int sample = sampleOf(given);
+    m_sun.setSample(sample);
+    m_seaPiece.setSample(sample);
+    if (in.pathTracing && in.frozen)
+    {
+        // (while the camera moves too: what it stops on is lit alike)
+        in.rayShadows = in.rayReflections = in.rayLight = true;
+    }
+    if (sample > 0)
+    {
+        std::memcpy(in.projection, m_still.projection(), sizeof(in.projection));
+        std::memcpy(in.view, m_still.view(), sizeof(in.view));
+        StillPicture::shift(sample, in.pixelWidth, in.pixelHeight, in.projection);
+    }
     const bool riding = showRide(in);
     float viewProjection[16];
     multiply(in.projection, in.view, viewProjection);

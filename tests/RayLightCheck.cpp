@@ -13,6 +13,10 @@
 //   6. switched off, or on a card without ray tracing, the picture is the old one to the pixel;
 //      while it is on the sea leaves its ambient occlusion out; the traced shadows are the same with
 //      the scene's depth to look at
+//   7. Path Tracing (stage 4: rayPath.frag, VulkanAverage): the average of many pictures shows the
+//      same, the light in the open what it was, without grain, with smooth edges; the more pictures
+//      the smoother; the same pictures again give the same average, and the picture after them is the
+//      old one
 // The validation layer finds nothing wrong in any of it.
 //
 // Skipped without a Vulkan card or a screen unless --require; --require-validation also fails it
@@ -20,6 +24,7 @@
 #include "BlockMesh.h"
 #include "Materials.h"
 #include "MatrixMath.h"
+#include "StillPicture.h"
 #include "SunLight.h"
 #include "VulkanProbe.h"
 #include "VulkanRenderer.h"
@@ -215,6 +220,9 @@ struct Run
     bool underReady = true; // a scene for its rays under the water
     int occlusion[2] = {};  // the sea's passes for it: without the light, with it
     std::string rayError, uniformError;
+    Picture few, fewAgain, many;
+    int averaged = 0;
+    std::string averageError;
     Picture off, on, moved, settled, offAgain, rayShadows;
     Picture occluded[2];                // with the occlusion: without the light, with it
     Picture insideOff, inside, outside; // from inside the wall, and from before it
@@ -266,10 +274,21 @@ bool draw(bool allow, Run &run, std::string &error)
         bool under = false; // the camera, under the water
         float level = -1e9f;
         // `frames` of them, the last one kept
-        const auto shoot = [&](const Camera &cam, bool light, bool shadows, int frames,
+        // (average: of all of them, as Path Tracing has it)
+        bool average = false;
+        const auto shoot = [&](const Camera &given, bool light, bool shadows, int frames,
                                Picture &into) {
             for (int i = 0; i < frames; ++i)
             {
+                Camera cam = given;
+                const int sample = average ? i + 1 : 0;
+                if (average)
+                {
+                    StillPicture::shift(sample, kWidth, kHeight, cam.projection);
+                    multiply(cam.projection, cam.view, cam.viewProjection);
+                }
+                sun.setSample(sample);
+                sea.setSample(sample);
                 terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
                 LightingFrame frame;
                 frame.timeOfDay = kHour;
@@ -321,6 +340,13 @@ bool draw(bool allow, Run &run, std::string &error)
         run.underReady = sun.lightOn();
         under = false;
         sea.setSsao(false);
+        average = true;
+        ok = ok && shoot(kLooking, true, true, 4, run.few) &&
+             shoot(kLooking, true, true, 4, run.fewAgain) &&
+             shoot(kLooking, true, true, 48, run.many);
+        run.averaged = sea.averaged();
+        run.averageError = sea.averageError();
+        average = false;
         ok = ok && shoot(kLooking, false, false, 1, run.offAgain);
         run.tracedOff = sea.lightTraced();
         ok = ok && shoot(kLooking, false, true, 1, run.rayShadows);
@@ -472,6 +498,8 @@ int main(int argc, char **argv)
         save(prefix + "-on.ppm", with.on);
         save(prefix + "-moved.ppm", with.moved);
         save(prefix + "-shadows.ppm", with.rayShadows);
+        save(prefix + "-few.ppm", with.few);
+        save(prefix + "-many.ppm", with.many);
         save(prefix + "-odd.ppm", with.odd);
         save(prefix + "-even.ppm", with.even);
         save(prefix + "-wet-off.ppm", with.wetOff);
@@ -544,6 +572,48 @@ int main(int argc, char **argv)
     std::printf("traced shadows: %d pixels unlike the maps'; the light changed %d\n", shadows, lit);
     expect(shadows < kWidth * kHeight / 100,
            "the traced shadows with the scene's depth to look at");
+
+    // Path Tracing
+    if (!with.averageError.empty())
+        std::printf("the average: %s\n", with.averageError.c_str());
+    expect(with.averaged == 48 && with.averageError.empty() && with.few == with.fewAgain,
+           "the pictures are averaged, and the same ones give the same average");
+    const Spot openPath = floorAt(with.many, 6.0f, 18.0f),
+               wallPath = floorAt(with.many, -5.0f, -8.0f);
+    const Spot furtherPath = floorAt(with.many, 0.0f, -8.0f);
+    const Spot roomPath = floorAt(with.many, 19.0f, -9.0f),
+               doorPath = floorAt(with.many, 19.0f, -4.0f);
+    const Spot shadePath = floorAt(with.many, 11.4f, -12.0f),
+               shadeFew = floorAt(with.few, 11.4f, -12.0f);
+    std::printf(
+        "path traced: in the open %.1f %.1f %.1f; red against green %.3f, 6 units off %.3f; "
+        "in the room %.1f, nearer its door %.1f; grain in the shadow %.2f, of 4 pictures "
+        "%.2f, in the room %.2f\n",
+        openPath.rgb[0], openPath.rgb[1], openPath.rgb[2], redness(wallPath), redness(furtherPath),
+        roomPath.sum(), doorPath.sum(), shadePath.grain, shadeFew.grain, roomPath.grain);
+    most = 0.0;
+    for (int k = 0; k < 3; ++k)
+        most = (std::max)(most, std::fabs(openPath.rgb[k] - openOff.rgb[k]));
+    expect(most < 6.0 && redness(wallPath) > redness(furtherPath) + 0.01 &&
+               roomPath.sum() < doorPath.sum() && roomPath.sum() < roomOff.sum() * 0.75,
+           "it shows the open as it was, the red floor and the dark room");
+    expect(shadePath.grain < 5.0 && shadePath.grain < shadeFew.grain * 0.45,
+           "the more pictures the smoother");
+    // Edges, the red wall's (left of the room, which is grainy yet): how many
+    // neighbours are far apart.
+    const auto steps = [](const Picture &picture) {
+        int count = 0;
+        for (int y = 0; y < kHeight; ++y)
+            for (int x = 1; x < kWidth / 2; ++x)
+            {
+                const size_t i = static_cast<size_t>(y * kWidth + x) * 4;
+                count += apart(picture, i, picture, i - 4) > 130;
+            }
+        return count;
+    };
+    const int hard = steps(with.on), soft = steps(with.many);
+    std::printf("steps from one pixel to the next: %d, averaged %d\n", hard, soft);
+    expect(soft * 4 < hard * 3, "its edges are smooth");
     // What is under water, the floor before the red wall and the wall's foot.
     int wetPixels = 0, wetApart = 0;
     const auto look = [&](float x, float y, float z) {

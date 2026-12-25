@@ -51,7 +51,7 @@ vec3 lightFrom(vec3 from, vec3 dir)
     RaySurface surface = raySurface(hit, 0.05 + hit.reach * 0.25);
     // What glows is left out: the lamps' light is in the blocks already
     // (BlockMesh's extra), and small bright things would only sparkle.
-    return min(rayShade(surface, from + dir * hit.reach, dir, false), vec3(kBrightest));
+    return min(rayShade(surface, from + dir * hit.reach, dir, false, true), vec3(kBrightest));
 }
 
 void main()

@@ -56,6 +56,7 @@ check(RenderPlanCheck)
 check(SavedOptionsCheck)
 check(SceneClockCheck)
 check(SeaCreaturesCheck)
+check(StillPictureCheck)
 check(SubdivisionSurfaceCheck)
 check(TexturePackCheck)
 check(TrackHistoryCheck)
@@ -91,8 +92,9 @@ check(RayShadowCheck TIMEOUT 120 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # ... and ray-traced reflections: a mirror against a camera looking out of it, the sea against the
 # mirrored picture.
 check(RayReflectionCheck TIMEOUT 120 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
-# ... and the ray-traced indirect light: the open, a red wall in the sun, a room.
-check(RayLightCheck TIMEOUT 120 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+# ... and the ray-traced indirect light: the open, a red wall in the sun, a room; and Path
+# Tracing's average of many pictures of them.
+check(RayLightCheck TIMEOUT 180 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 8a: the sky and the sea (HDR, reflection, refraction, tone mapping) drawn by OpenGL
 # and by Vulkan, compared; and the six shader files SeaGlsl::port() makes from OpenGL's GLSL.
 check(SeaParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})

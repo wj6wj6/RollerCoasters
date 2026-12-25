@@ -107,6 +107,7 @@
 #include "RenderPlan.h"
 #include "SeaGlsl.h"
 #include "SeaPlan.h"
+#include "VulkanAverage.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSun.h"
@@ -313,6 +314,22 @@ class VulkanSea : public VulkanRenderer::Overlay
         if (on != m_wantRays)
             m_rayError.clear(); // (switched on again: tried again)
         m_wantRays = on;
+    }
+    // Stage 4, Path Tracing: this picture is number `sample` of an average
+    // (StillPicture), which is shown in its place; 0: none, shown itself.
+    void setSample(int sample)
+    {
+        if (sample <= 0)
+            m_average.forget();
+        m_sample = sample;
+    }
+    int averaged() const // how many the last prepare()'s picture shows
+    {
+        return m_average.count();
+    }
+    const std::string &averageError() const
+    {
+        return m_averageError;
     }
     bool lightTraced() const // (VulkanSun::setRayLight) the last prepare()'s
     {
@@ -747,6 +764,9 @@ class VulkanSea : public VulkanRenderer::Overlay
     VkPipeline m_landWaterRays = VK_NULL_HANDLE;
     bool m_wantRays = false, m_raysTraced = false;
     bool m_lightTraced = false;
+    VulkanAverage m_average;
+    int m_sample = 0;
+    std::string m_averageError;
     std::string m_rayError;
     int m_particlesDrawn = 0;
     int m_underwaterPasses = 0;

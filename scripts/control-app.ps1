@@ -144,6 +144,7 @@ $Scenarios = @(
     @{ Name = 'light-graphics-low-dry'; Args = @('--graphics', 'low', '--water', 'off', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-shadows-low'; Args = @('--shadows', 'low', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-shadows-ultra'; Args = @('--shadows', 'ultra', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-path-tracing'; Args = @('--renderer', 'vulkan', '--path-tracing', 'on', '--frames', '64', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-indirect'; Args = @('--renderer', 'vulkan', '--ray-light', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-reflections'; Args = @('--renderer', 'vulkan', '--ray-reflections', 'on', '--rain', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-shadows'; Args = @('--renderer', 'vulkan', '--ray-shadows', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }

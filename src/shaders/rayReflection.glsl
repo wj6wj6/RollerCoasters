@@ -155,21 +155,28 @@ RaySurface raySurface(RayHit hit, float width)
     return s;
 }
 
+// How much of each colour a surface at p sends back (darker where wet).
+vec3 rayAlbedo(RaySurface s, vec3 p)
+{
+    float exposure = smoothstep(0.5, 0.95, s.extra.w);
+    float shore = 1.0 - smoothstep(0.2, 1.8, p.y - sun.lightDirection.w);
+    float wet = max(sun.scene.w * exposure * (0.6 + 0.4 * max(s.normal.y, 0.0)), shore * 0.8);
+    return pow(s.base.rgb, vec3(2.2)) * mix(1.0, 0.6, wet);
+}
+
 // The light a surface at p sends back along -dir: sun.frag's, above the
 // water, without what a small, moving picture does not show (its highlights,
 // the drops on it, the train's own lamp). glows: with what shines by itself.
-vec3 rayShade(RaySurface s, vec3 p, vec3 dir, bool glows)
+// allRound: with the light from all round as the blocks have it; without, the
+// caller traces that light too (rayPath.frag).
+vec3 rayShade(RaySurface s, vec3 p, vec3 dir, bool glows, bool allRound)
 {
     vec3 n = s.normal;
-    vec3 albedo = pow(s.base.rgb, vec3(2.2));
+    vec3 albedo = rayAlbedo(s, p);
     vec4 extra = s.extra;
     vec3 l = normalize(sun.lightDirection.xyz);
     float overcast = sun.lightColour.w;
     float daylight = sun.sunColour.w;
-    float exposure = smoothstep(0.5, 0.95, extra.w);
-    float shore = 1.0 - smoothstep(0.2, 1.8, p.y - sun.lightDirection.w);
-    float wet = max(sun.scene.w * exposure * (0.6 + 0.4 * max(n.y, 0.0)), shore * 0.8);
-    albedo *= mix(1.0, 0.6, wet);
 
     // One ray at the middle of the sun: its shadow's soft edge would not
     // show in the mirror. (Shadows Off: none, as everywhere; from the shadow
@@ -203,7 +210,7 @@ vec3 rayShade(RaySurface s, vec3 p, vec3 dir, bool glows)
     ambient += sun.lightColour.rgb * vec3(0.042, 0.038, 0.026) * bounce *
                (0.4 + 0.6 * (0.5 - 0.5 * dot(n, l)));
     float ndl = max(dot(n, l), 0.0);
-    vec3 color = albedo * (ambient + ndl * light);
+    vec3 color = albedo * ((allRound ? ambient : vec3(0.0)) + ndl * light);
     if (s.foliage)
     {
         float wrap = clamp((dot(n, l) + 0.5) / 1.5, 0.0, 1.0) - ndl;
@@ -228,10 +235,10 @@ vec3 rayShade(RaySurface s, vec3 p, vec3 dir, bool glows)
                                  max(max(albedo.r, max(albedo.g, albedo.b)), 0.0001));
         vec3 F0 = mix(vec3(mA.z), metalF0, metal);
         vec3 mirrored = reflect(dir, n);
-        vec3 allRound = mix(sun.groundAmbient.rgb, sun.skyAmbient.rgb, mirrored.y * 0.5 + 0.5);
+        vec3 even = mix(sun.groundAmbient.rgb, sun.skyAmbient.rgb, mirrored.y * 0.5 + 0.5);
         vec3 sky = materialSky(mirrored, mA.x, sun.zenith.rgb, sun.horizon.rgb,
                                sun.sunDirection.xyz, sun.sunColour.rgb, sun.sunDirection.w,
-                               allRound,
+                               even,
                                materialGround(sun.horizon.rgb, sun.groundAmbient.rgb,
                                               sun.sunColour.rgb));
         vec3 F = F0 + (max(vec3(1.0 - mA.x), F0) - F0) * pow(1.0 - clamp(-dot(n, dir), 0.0, 1.0), 5.0);
@@ -326,7 +333,7 @@ vec4 traceReflectionRays(vec3 P, vec3 R, vec3 planeN)
     {
         // (a pixel's width at the mirror, wider the further the ray goes)
         float spread = 2.0 / (abs(uProj[1][1]) * float(textureSize(uDepth, 0).y));
-        color = rayShade(raySurface(hit, spread * (away + reach) * RAY_CONE), at, dir, true);
+        color = rayShade(raySurface(hit, spread * (away + reach) * RAY_CONE), at, dir, true, true);
     }
     // The haze over all the way it came, from the camera by the mirror (what a
     // camera mirrored in the surface would see): the surface's own haze lies

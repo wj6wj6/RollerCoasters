@@ -241,6 +241,7 @@ bool VulkanSea::start(VulkanRenderer &renderer, VulkanSun &sun, std::string &err
     m_renderer = &renderer;
     m_device = renderer.device();
     m_sun = &sun;
+    m_average.start(renderer);
     const bool ok =
         chooseDepthFormat(error) && makeTextures(error) && m_waves.start(renderer, error) &&
         makeProgram(m_sky, SeaGlsl::Program::Sky, 2, error) && // the reflection's and the scene's
@@ -646,8 +647,8 @@ bool VulkanSea::makePictures(VkExtent2D extent, std::string &error)
         static_cast<uint32_t>(SeaPlan::quarterSize(static_cast<int>(extent.height)))};
     m_scene.extent = m_copy.extent = m_material.extent = extent;
     if (!makeMirror(extent, error) ||
-        !makeImage(*m_renderer, kHdrFormat, extent.width, extent.height, 1, drawn | read | from, c,
-                   m_scene.colour, error) ||
+        !makeImage(*m_renderer, kHdrFormat, extent.width, extent.height, 1,
+                   drawn | read | from | to, c, m_scene.colour, error) ||
         // (read by the god rays, step 9a)
         !makeImage(*m_renderer, m_depthFormat, extent.width, extent.height, 1, depth | from | read,
                    d, m_scene.depth, error) ||
@@ -1297,7 +1298,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // scene's draws into the materials' picture too, theirs not). From
     // here to the window (record()) F3's Post, as OpenGL's.
     const VulkanRenderer::TimeScope post(m_renderer, commands, PerfStage::Post);
-    drawAmbientOcclusion(commands, frame);
+    if (m_sample == 0) // (Path Tracing finds the corners' dark by itself)
+        drawAmbientOcclusion(commands, frame);
     drawWetGround(commands, frame);
     if (m_underwater)
         drawParticlesOver(commands, frame);
@@ -1425,6 +1427,11 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    // 6b. ADR 0037, stage 4: the average of this picture and those before it
+    // in its place (Path Tracing; a failure is not tried again every frame)
+    if (m_sample > 0 && m_averageError.empty())
+        m_average.add(commands, frame, m_scene.colour, extent, m_sample, m_averageError);
+
     // 7. the bloom and the god rays (finish()); the rays read the depth too
     // (the sea's and the ponds' in it: kept above), so it changes from
     // being tested to being read
@@ -1683,6 +1690,8 @@ void VulkanSea::stop()
     if (m_device == VK_NULL_HANDLE)
         return;
     m_renderer->waitIdle();
+    m_average.stop();
+    m_averageError.clear();
     dropPictures();
     for (Program *program :
          {&m_sky, &m_water, &m_tonemap, &m_shaftMap, &m_shafts, &m_shaftBlur, &m_fog, &m_particles,
