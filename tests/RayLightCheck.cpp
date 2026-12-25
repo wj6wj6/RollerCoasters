@@ -205,7 +205,8 @@ struct Run
 {
     VulkanRenderer::Info info;
     bool can = false, traced = false, tracedOff = true;
-    int occlusion[2] = {}; // the sea's passes for it: without the light, with it
+    bool underReady = true; // a scene for its rays under the water
+    int occlusion[2] = {};  // the sea's passes for it: without the light, with it
     std::string rayError, uniformError;
     Picture off, on, moved, settled, offAgain, mapShadows, rayShadows;
 };
@@ -247,6 +248,7 @@ bool draw(bool allow, Run &run, std::string &error)
         sea.setBloom(false);
         sea.setGodRays(false);
         sea.setSsao(false);
+        bool under = false; // the camera, under the water
         // `frames` of them, the last one kept
         const auto shoot = [&](const Camera &cam, bool light, bool shadows, int frames,
                                Picture &into) {
@@ -257,6 +259,7 @@ bool draw(bool allow, Run &run, std::string &error)
                 frame.timeOfDay = kHour;
                 frame.shadows = true;
                 frame.time = 3.0f;
+                frame.cameraUnderwater = under;
                 for (int k = 0; k < 3; ++k)
                 {
                     frame.casterMin[k] = -60.0f;
@@ -297,6 +300,10 @@ bool draw(bool allow, Run &run, std::string &error)
         run.occlusion[1] = sea.aoPasses();
         ok = ok && shoot(kLooking, false, false, 1, unused);
         run.occlusion[0] = sea.aoPasses();
+        under = true;
+        ok = ok && shoot(kLooking, true, false, 1, unused);
+        run.underReady = sun.lightOn();
+        under = false;
         sea.setSsao(false);
         ok = ok && shoot(kLooking, false, false, 1, run.offAgain);
         run.tracedOff = sea.lightTraced();
@@ -439,6 +446,7 @@ int main(int argc, char **argv)
         std::printf("rays: %s\n", with.rayError.c_str());
     expect(with.traced && !with.tracedOff && with.rayError.empty(),
            "the light is traced when switched on, and only then");
+    expect(!with.underReady, "under the water no scene is put together for it");
     expect(with.offAgain == with.off, "switched off again: the same picture as before");
     expect(with.occlusion[0] > 0 && with.occlusion[1] == 0,
            "the ambient occlusion is left out while it is on");

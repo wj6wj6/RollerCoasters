@@ -271,10 +271,12 @@ class VulkanSun : public VulkanRenderer::Overlay
         return on() && m_wantMirrored && m_raysReady && !m_input.cameraUnderwater &&
                !m_input.orthographic;
     }
-    // Whether this frame's scene can be traced for the indirect light.
+    // Whether this frame's scene can be traced for the indirect light. (Nor
+    // that under the water or from above: the light there is not traced.)
     bool lightOn() const
     {
-        return on() && m_wantLight && m_raysReady && m_lightError.empty();
+        return on() && m_wantLight && m_raysReady && m_lightError.empty() &&
+               !m_input.cameraUnderwater && !m_input.orthographic;
     }
     // The sea's, before it draws the scene (kScenePass) as this camera sees
     // it into a picture of this size: true when that light was traced for it
