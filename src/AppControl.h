@@ -124,9 +124,10 @@ struct Options
     // --render-scale: Video Settings > Render Scale, a percent of
     // GraphicsSettings::kRenderScales (50 to 100); negative keeps it
     int renderScale = -1;
-    Switch headlight = Switch::Keep; // Video Settings > Headlight (phase 3e: Classic's too)
-    Switch adaptive = Switch::Keep;  // Track > Adaptive
-    Switch samples = Switch::Keep;   // Track > Samples
+    Switch headlight = Switch::Keep;  // Video Settings > Headlight (phase 3e: Classic's too)
+    Switch rayShadows = Switch::Keep; // --ray-shadows: Video Settings > RT Shadows (ADR 0037)
+    Switch adaptive = Switch::Keep;   // Track > Adaptive
+    Switch samples = Switch::Keep;    // Track > Samples
     // --smooth-train: Ride > Smooth Train, 0 off, else on and so many
     // subdivisions (Ride > Level); negative keeps it
     int smoothTrain = -1;

@@ -158,6 +158,11 @@ int main()
               options.headlight == Switch::Off,
           "--headlight off: Video Settings > Headlight");
     check(refused({"--headlight", "bright"}), "... on or off only");
+    // ADR 0037
+    check(parses({"--screenshot", "a.png", "--ray-shadows", "on"}, options, error) &&
+              options.rayShadows == Switch::On,
+          "--ray-shadows on: Video Settings > RT Shadows");
+    check(refused({"--ray-shadows", "high"}), "... on or off only");
     check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
               options.materials == 1,
           "--materials sky: reflections of the sky only");

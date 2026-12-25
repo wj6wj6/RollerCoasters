@@ -60,11 +60,21 @@
                   sun.frag reads (set 2's binding 3) instead of working it
                   out at every pixel of every pass.
 
+                  ADR 0037: ray-traced shadows (setRayShadows), where the
+                  card can: the casters' triangles sorted into a scene
+                  rays can be shot into (VulkanRays, built in prepare()),
+                  and the pieces lit with sun.frag's SUN_RAYS builds
+                  (lightShader()), which shoot rays at the sun from each
+                  pixel instead of reading the maps. The maps are drawn
+                  all the same: the sea's surface and the light shafts
+                  under it still read them.
+
 *************************************************************************/
 #pragma once
 
 #include "Materials.h"
 #include "SunLight.h"
+#include "VulkanRays.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 
@@ -91,6 +101,23 @@ class VulkanSun : public VulkanRenderer::Overlay
         // Inside the rendering into a shadow map (viewport and scissor
         // set): draws its depth. Returns the draw calls it made.
         virtual int recordShadow(VkCommandBuffer commands, int frame, const ShadowPass &pass) = 0;
+        // ADR 0037: its shapes for rays, made (or made again, after what
+        // it draws changed) before the frame is recorded; and, in the
+        // frame, those that stand in the scene now. Its shapes are its own
+        // to let go of, before the sun stops.
+        virtual bool makeRays(VulkanRays &rays, std::string &error)
+        {
+            (void)rays;
+            (void)error;
+            return true;
+        }
+        // (in the frame's commands: what moves makes its shape again there)
+        virtual void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
+        {
+            (void)rays;
+            (void)commands;
+            (void)frame;
+        }
 
       protected:
         ~Caster() = default;
@@ -186,10 +213,65 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         m_cloudShadows = on;
     }
+    // ADR 0037: what stands in the scene for rays beside the casters, but is
+    // not drawn into the shadow maps (the animals, the mill, the fish).
+    void setRayMovers(std::vector<Caster *> movers)
+    {
+        m_movers = std::move(movers);
+    }
+    // ADR 0037, Video Settings > Ray-Traced Shadows (off by default): the
+    // shadows of the scene's pictures from rays, where the card can trace
+    // them (canTrace()); the maps' as ever elsewhere.
+    void setRayShadows(bool on)
+    {
+        if (on != m_wantRays)
+            m_rayError.clear(); // (switched on again: tried again)
+        m_wantRays = on;
+    }
+    bool canTrace() const
+    {
+        return m_rays.started();
+    }
+    // Every frame after set() and setCasters(), before drawFrame(): the
+    // casters' shapes, those not made yet (the first time a moment's work).
+    void readyRays();
+    // Whether this frame's pictures are lit with traced shadows, so with
+    // which lightShader() a pipeline has to be made.
+    bool raysOn() const
+    {
+        return on() && m_wantRays && m_raysReady && m_input.shadows;
+    }
+    // Why they are not, when they could not be made (empty: no failure).
+    const std::string &rayError() const
+    {
+        return m_rayError;
+    }
+    const VulkanRays &rays() const
+    {
+        return m_rays;
+    }
+    // sun.frag as a pipeline needs it: into the window (no second picture)
+    // or the sea's pictures, with the discards or without (Opaque, ADR
+    // 0028), its shadows from the maps or from rays.
+    struct Shader
+    {
+        const uint32_t *code;
+        size_t bytes;
+    };
+    static Shader lightShader(bool window, bool opaque, bool rays);
     // The next frame: the time of day, shadows on or off, the focus and
     // the casters' box (as TrainView fills them for OpenGL), and where the
     // camera is. Works out SunLight::plan().
     void set(const LightingFrame &frame, const float camera[3]);
+    // set()'s: the clock everything that sways goes by, and the camera
+    float seconds() const
+    {
+        return m_input.time;
+    }
+    const float *eye() const
+    {
+        return m_passInput[kMainPass].camera;
+    }
     // VulkanSea's passes (kReflectionPass, kScenePass) for the next frame:
     // where the camera is (mirrored for the reflection), what is cut away
     // below clipBelowY. Their colour is HDR, linear, for the last pass to
@@ -342,6 +424,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool makeMapsOrHigh(std::string &error);
     bool makeSets(std::string &error);
     void writeMapSets();
+    void writeRaySets(int frame);
     void dropMaps();
     void drawMap(VkCommandBuffer commands, int frame, int cascade);
     void stampTrain(VkCommandBuffer commands, int frame); // step 10m
@@ -374,6 +457,11 @@ class VulkanSun : public VulkanRenderer::Overlay
     int m_farSize = 4096; // 0: no coarse map (the card could not make it)
     int m_wantFineSize = 2048, m_wantFarSize = 4096; // (setShadowSizes)
     int m_mapsMade = 0;
+    // ADR 0037
+    VulkanRays m_rays;
+    std::vector<Caster *> m_movers;
+    bool m_wantRays = false, m_raysReady = false;
+    std::string m_rayError;
     bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;
 

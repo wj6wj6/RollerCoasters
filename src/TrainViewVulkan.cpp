@@ -154,6 +154,8 @@ void TrainView::drawVulkan(VulkanGame &game)
             RenderPlan::shadowMaps(s.graphics.lighting, s.graphics.shadows);
         frame.shadowFineSize = shadows.fineSize;
         frame.shadowFarSize = shadows.farSize;
+        // (ADR 0037: with Shadows Off there are none to trace either)
+        frame.rayShadows = s.graphics.rayShadows && s.graphics.shadowsOn();
         frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
         frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
         if (!scene.build(frame))

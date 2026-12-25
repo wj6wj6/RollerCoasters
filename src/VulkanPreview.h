@@ -155,6 +155,7 @@ struct Result
                                   // with the sea, into both its pictures)
     int movingDraws = 0;          // the moving things' (step 10b), the same way
     std::string movingError;      // why they could not be drawn, if they could not
+    bool rayTracing = false;      // the card can trace rays (ADR 0037)
     int materialDraws = 0;        // the island's, the trestles' and the ride's draws of a
                                   // special material (step 10c), the same way
     std::string rideError;        // why the ride could not go on the card

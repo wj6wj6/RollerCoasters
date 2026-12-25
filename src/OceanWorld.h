@@ -145,6 +145,10 @@ class OceanWorld
                         const std::vector<SeaCreatures::Picture> *pictures = nullptr,
                         float show = -1);
 
+    // Whether a box stops the sun's rays (ADR 0037): not what burns or flashes,
+    // nor the tunnel's glass, nor a flat fin whose picture says where it is.
+    static bool castsShadow(const Box &box);
+
     // The pictures the sea life can wear, from a texture pack's entity
     // folder (nullptr: none): the cod, the salmon, the pufferfish and the
     // turtle as they are (pictures 0 to 3), then each variety of tropical

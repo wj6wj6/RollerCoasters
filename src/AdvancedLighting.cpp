@@ -459,9 +459,14 @@ void main()
         // (as ambient light it lit faces turned away from the sun, and the
         // undersides of arches, more in shadow than out of it). Scattered
         // light, so no caustics in it: they are the sun's direct light, and
-        // the shadow has a gap in them.
-        waterFill = uLightColor * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.66, 0.96, 1.08) * submerge * uDaylight * vExtra.w * 0.45;
+        // the shadow has a gap in them. It is there between their bands as
+        // well: those were darker than the shadows beside them, which shone
+        // out as pale shapes whenever a dark patch drifted by. What casts a
+        // shadow keeps some of it off too, or the shadow would be lost there.
+        vec3 scattered = uLightColor * sunThroughWater(depth, l) *
+                         vec3(0.66, 0.96, 1.08) * submerge * uDaylight * vExtra.w * 0.45;
+        sun = max(sun, scattered * shadow);
+        waterFill = scattered * 0.7 * (1.0 - shadow);
         // and a faint blue glow reaches into the tunnels under the sea bed,
         // so their walls can still be made out (with only the crystals and
         // the headlight they were black; at a third of this the grade's deep
