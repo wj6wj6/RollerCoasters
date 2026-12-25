@@ -156,6 +156,197 @@ bool readSize(const char *text, int &width, int &height)
     return true;
 }
 
+bool readText(const char *text, std::string &value)
+{
+    value = text;
+    return true;
+}
+
+bool readUnderwater(const char *text, int &value)
+{
+    const std::string name = text;
+    value = name == "fancy" ? 1 : 0;
+    return name == "fast" || name == "fancy";
+}
+
+bool readRenderScale(const char *text, int &value)
+{
+    const std::string percent = text;
+    if (percent.empty() || percent.size() > 3 ||
+        percent.find_first_not_of("0123456789") != std::string::npos ||
+        !GraphicsSettings::renderScaleKnown(std::stoi(percent)))
+        return false;
+    value = std::stoi(percent);
+    return true;
+}
+
+bool readSmoothTrain(const char *text, int &value)
+{
+    const std::string level = text;
+    value = level == "off" ? 0 : level[0] - '0';
+    return level == "off" ||
+           (level.size() == 1 && level[0] >= '1' && level[0] <= '0' + TrainModel::kMaxSubdivision);
+}
+
+bool readReflect(const char *text, int &value)
+{
+    const std::string name = text;
+    value = name == "sky" ? 1 : 0;
+    return name == "scene" || name == "sky";
+}
+
+bool readGraphics(const char *text, int &value)
+{
+    GraphicsSettings::Preset preset = GraphicsSettings::Preset::High;
+    const bool ok = GraphicsSettings::presetFromName(text, preset);
+    value = static_cast<int>(preset);
+    return ok;
+}
+
+bool readRenderer(const char *text, Options &options)
+{
+    const std::string name = text;
+    options.renderer = name == "vulkan" ? Renderer::Vulkan : Renderer::OpenGL;
+    options.rendererGiven = true;
+    return name == "opengl" || name == "vulkan";
+}
+
+// --tour-at (an authored cue) or --tour-elapsed (seconds): one of them, once.
+bool readTour(const char *text, bool elapsed, Options &options)
+{
+    options.tourElapsed = elapsed;
+    return options.tourAt < 0 && readNumber(text, 0.f, elapsed ? 3600.f : 120.f, options.tourAt);
+}
+
+bool readFrames(const char *text, int &value)
+{
+    float frames = 0;
+    const bool ok = readNumber(text, 1.0f, 600.0f, frames) &&
+                    frames == static_cast<float>(static_cast<int>(frames));
+    value = static_cast<int>(frames);
+    return ok;
+}
+
+// What the program is run for: one of them at most.
+struct ModeOption
+{
+    const char *name;
+    Mode mode;
+    bool writesFile; // the file's name follows
+};
+const ModeOption kModeOptions[] = {
+    {"--version", Mode::Version, false},
+    {"--help", Mode::Help, false},
+    {"-h", Mode::Help, false},
+    {"--doctor", Mode::Doctor, false},
+    {"--screenshot", Mode::Screenshot, true},
+    {"--benchmark", Mode::Benchmark, true},
+};
+
+// The options that set up the scene, each followed by its value. read()
+// puts it in the options; false when it is a bad value.
+struct ValueOption
+{
+    const char *name;
+    bool (*read)(const char *value, Options &options);
+};
+const ValueOption kValueOptions[] = {
+    {"--track", [](const char *v, Options &o) { return readText(v, o.track); }},
+    {"--pack", [](const char *v, Options &o) { return readText(v, o.texturePack); }},
+    {"--camera", [](const char *v, Options &o) { return readCamera(v, o.camera); }},
+    {"--fly", [](const char *v, Options &o) { return o.flyPose = readFly(v, o.fly); }},
+    {"--menu", [](const char *v, Options &o) { return readMenu(v, o.menu); }},
+    {"--renderer", readRenderer},
+    // World
+    {"--scenery", [](const char *v, Options &o) { return readSwitch(v, o.scenery); }},
+    {"--water", [](const char *v, Options &o) { return readSwitch(v, o.water); }},
+    {"--waves", [](const char *v, Options &o) { return readWaves(v, o.waves); }},
+    {"--reflect", [](const char *v, Options &o) { return readReflect(v, o.reflect); }},
+    {"--rain", [](const char *v, Options &o) { return readSwitch(v, o.rain); }},
+    {"--time", [](const char *v, Options &o) { return readNumber(v, 0.0f, 24.0f, o.time); }},
+    // Video Settings
+    {"--graphics", [](const char *v, Options &o) { return readGraphics(v, o.graphics); }},
+    {"--light", [](const char *v, Options &o) { return readSwitch(v, o.light); }},
+    {"--shadows",
+     [](const char *v, Options &o) { return GraphicsSettings::shadowsFromName(v, o.shadows); }},
+    {"--ssao",
+     [](const char *v, Options &o) { return GraphicsSettings::levelFromName(v, o.ssao); }},
+    {"--materials", [](const char *v, Options &o) { return readMaterials(v, o.materials); }},
+    {"--water-reflections",
+     [](const char *v, Options &o) {
+         return GraphicsSettings::levelFromName(v, o.waterReflections);
+     }},
+    {"--underwater", [](const char *v, Options &o) { return readUnderwater(v, o.underwater); }},
+    {"--particles",
+     [](const char *v, Options &o) { return GraphicsSettings::particlesFromName(v, o.particles); }},
+    {"--clouds",
+     [](const char *v, Options &o) { return GraphicsSettings::cloudsFromName(v, o.clouds); }},
+    {"--headlight", [](const char *v, Options &o) { return readSwitch(v, o.headlight); }},
+    {"--render-scale", [](const char *v, Options &o) { return readRenderScale(v, o.renderScale); }},
+    {"--style", [](const char *v, Options &o) { return readStyle(v, o.style); }},
+    {"--ray-shadows", [](const char *v, Options &o) { return readSwitch(v, o.rayShadows); }},
+    {"--ray-reflections",
+     [](const char *v, Options &o) { return readSwitch(v, o.rayReflections); }},
+    {"--ray-light", [](const char *v, Options &o) { return readSwitch(v, o.rayLight); }},
+    {"--path-tracing", [](const char *v, Options &o) { return readSwitch(v, o.pathTracing); }},
+    // Track and Ride
+    {"--adaptive", [](const char *v, Options &o) { return readSwitch(v, o.adaptive); }},
+    {"--samples", [](const char *v, Options &o) { return readSwitch(v, o.samples); }},
+    {"--smooth-train", [](const char *v, Options &o) { return readSmoothTrain(v, o.smoothTrain); }},
+    {"--cage", [](const char *v, Options &o) { return readSwitch(v, o.cage); }},
+    {"--u", [](const char *v, Options &o) { return readNumber(v, 0.0f, 65535.0f, o.trainU); }},
+    {"--tour-at", [](const char *v, Options &o) { return readTour(v, false, o); }},
+    {"--tour-elapsed", [](const char *v, Options &o) { return readTour(v, true, o); }},
+    // the run
+    {"--frames", [](const char *v, Options &o) { return readFrames(v, o.frames); }},
+    {"--size", [](const char *v, Options &o) { return readSize(v, o.width, o.height); }},
+};
+
+// The entry of kModeOptions or kValueOptions with this name, or null.
+template <typename Option, size_t N>
+const Option *findOption(const Option (&all)[N], const std::string &name)
+{
+    for (const Option &option : all)
+        if (name == option.name)
+            return &option;
+    return nullptr;
+}
+
+// Options that are each right but do not go together. --fly implies
+// --camera fly.
+bool checkTogether(Options &options, std::string &error)
+{
+    if (options.flyPose)
+    {
+        if (options.camera != Camera::Keep && options.camera != Camera::Fly)
+        {
+            error = "--fly places the Fly camera: not with another --camera";
+            return false;
+        }
+        options.camera = Camera::Fly;
+    }
+    if (options.director && (options.tourAt < 0 || options.camera != Camera::Keep))
+    {
+        error = "--director requires --tour-at or --tour-elapsed without --camera";
+        return false;
+    }
+    if (options.tourAt >= 0 &&
+        (options.menu != Menu::None || options.flyPose ||
+         (options.camera != Camera::Keep && options.camera != Camera::Train &&
+          options.camera != Camera::Chase)))
+    {
+        error = "tour preview requires train or chase camera and no menu";
+        return false;
+    }
+    if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
+                                options.trainU >= 0 || options.time >= 0))
+    {
+        error = "tour preview uses the Grand Tour clock and track";
+        return false;
+    }
+    return true;
+}
+
 // Splits a line into words the way CTrack::readPoints() does.
 int countWords(const char *line)
 {
@@ -254,261 +445,58 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
-        const char *value = i + 1 < argc ? argv[i + 1] : nullptr;
-        auto needsValue = [&]() {
-            if (!value)
-                error = arg + " needs a value";
-            return value != nullptr;
-        };
-        auto setMode = [&](Mode mode) {
-            if (options.mode != Mode::Gui)
-            {
-                error = "only one of --version, --help, --doctor, --screenshot and --benchmark";
-                return false;
-            }
-            options.mode = mode;
-            return true;
-        };
-
-        if (arg == "--version")
-        {
-            if (!setMode(Mode::Version))
-                return false;
-            continue;
-        }
-        if (arg == "--help" || arg == "-h")
-        {
-            if (!setMode(Mode::Help))
-                return false;
-            continue;
-        }
         if (arg == "--director")
         {
             options.director = true;
             sceneOptions = true;
             continue;
         }
-        if (arg == "--doctor")
-        {
-            if (!setMode(Mode::Doctor))
-                return false;
-            continue;
-        }
-        static const char *const kValueOptions[] = {"--screenshot",
-                                                    "--benchmark",
-                                                    "--track",
-                                                    "--pack",
-                                                    "--camera",
-                                                    "--scenery",
-                                                    "--light",
-                                                    "--water",
-                                                    "--rain",
-                                                    "--shadows",
-                                                    "--adaptive",
-                                                    "--samples",
-                                                    "--time",
-                                                    "--u",
-                                                    "--frames",
-                                                    "--size",
-                                                    "--menu",
-                                                    "--waves",
-                                                    "--renderer",
-                                                    "--materials",
-                                                    "--graphics",
-                                                    "--water-reflections",
-                                                    "--underwater",
-                                                    "--ssao",
-                                                    "--particles",
-                                                    "--clouds",
-                                                    "--reflect",
-                                                    "--fly",
-                                                    "--render-scale",
-                                                    "--tour-at",
-                                                    "--tour-elapsed",
-                                                    "--headlight",
-                                                    "--style",
-                                                    "--ray-shadows",
-                                                    "--ray-reflections",
-                                                    "--ray-light",
-                                                    "--path-tracing",
-                                                    "--smooth-train",
-                                                    "--cage"};
-        bool known = false;
-        for (const char *name : kValueOptions)
-            known = known || arg == name;
-        if (!known)
+        const ModeOption *mode = findOption(kModeOptions, arg);
+        const ValueOption *option = findOption(kValueOptions, arg);
+        if (!mode && !option)
         {
             error = (arg.rfind("--", 0) == 0 ? "unknown option: " : "unexpected argument: ") + arg;
             return false;
         }
-        if (!needsValue())
+        const char *value = nullptr;
+        if (option || mode->writesFile)
+        {
+            if (i + 1 >= argc)
+            {
+                error = arg + " needs a value";
+                return false;
+            }
+            value = argv[++i];
+        }
+        if (mode && options.mode != Mode::Gui)
+        {
+            error = "only one of --version, --help, --doctor, --screenshot and --benchmark";
             return false;
-        ++i;
+        }
         bool ok = true;
-        if (arg == "--screenshot")
+        if (mode)
         {
-            if (!setMode(Mode::Screenshot))
-                return false;
-            options.output = value;
-            ok = !options.output.empty();
+            options.mode = mode->mode;
+            if (mode->writesFile)
+            {
+                options.output = value;
+                ok = !options.output.empty();
+            }
         }
-        else if (arg == "--benchmark")
+        else
         {
-            if (!setMode(Mode::Benchmark))
-                return false;
-            options.output = value;
-            ok = !options.output.empty();
+            ok = option->read(value, options);
+            sceneOptions = true;
         }
-        else if (arg == "--track")
-            options.track = value;
-        else if (arg == "--pack")
-            options.texturePack = value;
-        else if (arg == "--camera")
-            ok = readCamera(value, options.camera);
-        else if (arg == "--scenery")
-            ok = readSwitch(value, options.scenery);
-        else if (arg == "--light")
-            ok = readSwitch(value, options.light);
-        else if (arg == "--water")
-            ok = readSwitch(value, options.water);
-        else if (arg == "--rain")
-            ok = readSwitch(value, options.rain);
-        else if (arg == "--shadows")
-            ok = GraphicsSettings::shadowsFromName(value, options.shadows);
-        else if (arg == "--water-reflections")
-            ok = GraphicsSettings::levelFromName(value, options.waterReflections);
-        else if (arg == "--underwater")
-        {
-            const std::string name = value;
-            ok = name == "fast" || name == "fancy";
-            options.underwater = name == "fancy" ? 1 : 0;
-        }
-        else if (arg == "--ssao")
-            ok = GraphicsSettings::levelFromName(value, options.ssao);
-        else if (arg == "--particles")
-            ok = GraphicsSettings::particlesFromName(value, options.particles);
-        else if (arg == "--clouds")
-            ok = GraphicsSettings::cloudsFromName(value, options.clouds);
-        else if (arg == "--render-scale")
-        {
-            const std::string percent = value;
-            ok = !percent.empty() && percent.size() <= 3 &&
-                 percent.find_first_not_of("0123456789") == std::string::npos &&
-                 GraphicsSettings::renderScaleKnown(std::stoi(percent));
-            if (ok)
-                options.renderScale = std::stoi(percent);
-        }
-        else if (arg == "--headlight")
-            ok = readSwitch(value, options.headlight);
-        else if (arg == "--ray-shadows")
-            ok = readSwitch(value, options.rayShadows);
-        else if (arg == "--ray-reflections")
-            ok = readSwitch(value, options.rayReflections);
-        else if (arg == "--ray-light")
-            ok = readSwitch(value, options.rayLight);
-        else if (arg == "--path-tracing")
-            ok = readSwitch(value, options.pathTracing);
-        else if (arg == "--adaptive")
-            ok = readSwitch(value, options.adaptive);
-        else if (arg == "--samples")
-            ok = readSwitch(value, options.samples);
-        else if (arg == "--smooth-train")
-        {
-            const std::string level = value;
-            ok = level == "off" || (level.size() == 1 && level[0] >= '1' &&
-                                    level[0] <= '0' + TrainModel::kMaxSubdivision);
-            options.smoothTrain = level == "off" ? 0 : level[0] - '0';
-        }
-        else if (arg == "--cage")
-            ok = readSwitch(value, options.cage);
-        else if (arg == "--menu")
-            ok = readMenu(value, options.menu);
-        else if (arg == "--waves")
-            ok = readWaves(value, options.waves);
-        else if (arg == "--materials")
-            ok = readMaterials(value, options.materials);
-        else if (arg == "--style")
-            ok = readStyle(value, options.style);
-        else if (arg == "--reflect")
-        {
-            const std::string name = value;
-            ok = name == "scene" || name == "sky";
-            options.reflect = name == "sky" ? 1 : 0;
-        }
-        else if (arg == "--graphics")
-        {
-            GraphicsSettings::Preset preset = GraphicsSettings::Preset::High;
-            ok = GraphicsSettings::presetFromName(value, preset);
-            options.graphics = static_cast<int>(preset);
-        }
-        else if (arg == "--renderer")
-        {
-            const std::string name = value;
-            ok = name == "opengl" || name == "vulkan";
-            options.renderer = name == "vulkan" ? Renderer::Vulkan : Renderer::OpenGL;
-            options.rendererGiven = true;
-        }
-        else if (arg == "--time")
-            ok = readNumber(value, 0.0f, 24.0f, options.time);
-        else if (arg == "--tour-at" || arg == "--tour-elapsed")
-        {
-            options.tourElapsed = arg == "--tour-elapsed";
-            ok = options.tourAt < 0 &&
-                 readNumber(value, 0.f, options.tourElapsed ? 3600.f : 120.f, options.tourAt);
-        }
-        else if (arg == "--u")
-            ok = readNumber(value, 0.0f, 65535.0f, options.trainU);
-        else if (arg == "--fly")
-        {
-            ok = readFly(value, options.fly);
-            options.flyPose = ok;
-        }
-        else if (arg == "--frames")
-        {
-            float frames = 0;
-            ok = readNumber(value, 1.0f, 600.0f, frames) &&
-                 frames == static_cast<float>(static_cast<int>(frames));
-            options.frames = static_cast<int>(frames);
-            framesGiven = true;
-        }
-        else if (arg == "--size")
-            ok = readSize(value, options.width, options.height);
         if (!ok)
         {
             error = "bad value for " + arg + ": " + value;
             return false;
         }
-        if (arg != "--screenshot" && arg != "--benchmark")
-            sceneOptions = true;
+        framesGiven = framesGiven || arg == "--frames";
     }
-    if (options.flyPose)
-    {
-        if (options.camera != Camera::Keep && options.camera != Camera::Fly)
-        {
-            error = "--fly places the Fly camera: not with another --camera";
-            return false;
-        }
-        options.camera = Camera::Fly;
-    }
-    if (options.director && (options.tourAt < 0 || options.camera != Camera::Keep))
-    {
-        error = "--director requires --tour-at or --tour-elapsed without --camera";
+    if (!checkTogether(options, error))
         return false;
-    }
-    if (options.tourAt >= 0 &&
-        (options.menu != Menu::None || options.flyPose ||
-         (options.camera != Camera::Keep && options.camera != Camera::Train &&
-          options.camera != Camera::Chase)))
-    {
-        error = "tour preview requires train or chase camera and no menu";
-        return false;
-    }
-    if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
-                                options.trainU >= 0 || options.time >= 0))
-    {
-        error = "tour preview uses the Grand Tour clock and track";
-        return false;
-    }
     if (options.mode == Mode::Benchmark && !framesGiven)
         options.frames = kBenchmarkFrames;
     if (sceneOptions && (options.mode == Mode::Version || options.mode == Mode::Help))
