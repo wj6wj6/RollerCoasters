@@ -748,7 +748,6 @@ const float kWaterBend = 0.5;
 const int kSunRays = 16;
 const int kSunFirstRays = 4;
 const int kSunMoreRays = 8;
-const float kSunFewFrom = 60.0;
 // Whether the light from the point of the sun's disc `aside` of its middle gets
 // here, `under` below the water: from the surface up it goes straight on
 // (`above`), however it was bent on its way down, but to the same point of the
@@ -867,12 +866,9 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
         if (lit == 0)
             return 0.0;
     }
-    // (Far off under water, much of it seen through the waves from above,
-    // that few will do: the wide soft edges are half of the sea bed there.)
-    int all = under > 0.0 && far > kSunFewFrom ? kSunMoreRays : kSunRays;
-    for (; asked < all; ++asked)
+    for (; asked < kSunRays; ++asked)
         lit += sunSeen(from, l, a, b, asked, noise, blur, mask, under, above);
-    return float(lit) / float(all);
+    return float(lit) / float(kSunRays);
 }
 #endif
 
