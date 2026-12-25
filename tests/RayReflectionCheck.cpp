@@ -273,8 +273,10 @@ struct Run
     Picture screen, rays, moved, outside, movedOutside;
     Picture seaPlanar, seaRays, seaOff, seaSky;
     Picture nextPlanar, nextRays; // ... a thirtieth of a second later
-    bool nightDrawn = false;      // the mirrored picture, by rays at night
-    bool underReady = true;       // a scene for the rays under the water
+    // Out over the open sea, clouds and nothing else in it, at both moments.
+    Picture openPlanar[2], openRays[2];
+    bool nightDrawn = false; // the mirrored picture, by rays at night
+    bool underReady = true;  // a scene for the rays under the water
 };
 
 // Everything drawn with (on the heap: too much for a function's stack).
@@ -421,7 +423,12 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
         ok = ok && shoot(low, ground, true, true, run.seaRays);
         run.mirrorDrawn[1] = sea.reflectionDrawn();
         run.traced[1] = sea.raysTraced();
+        const Camera away = camera(0.0f, level + 7.0f, 175.0f, 0.0f, level + 3.0f, 350.0f);
+        ok = ok && shoot(away, ground, true, false, run.openPlanar[0]) &&
+             shoot(away, ground, true, true, run.openRays[0]);
         seconds += 1.0f / 30.0f;
+        ok = ok && shoot(away, ground, true, false, run.openPlanar[1]) &&
+             shoot(away, ground, true, true, run.openRays[1]);
         ok = ok && shoot(low, ground, true, false, run.nextPlanar) &&
              shoot(low, ground, true, true, run.nextRays);
         seconds = 3.0f;
@@ -507,12 +514,13 @@ int wrongInMirror(const Picture &in, const Picture &out, int tolerance, int &pix
     return wrong;
 }
 
-// Pixels a good deal lighter or darker than a moment before.
-int jumping(const Picture &a, const Picture &b)
+// Pixels a good deal lighter or darker than a moment before (all three colours
+// together).
+int jumping(const Picture &a, const Picture &b, int by = 45)
 {
     int count = 0;
     for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
-        count += std::abs(a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]) > 45;
+        count += std::abs(a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]) > by;
     return count;
 }
 
@@ -603,6 +611,8 @@ int main(int argc, char **argv)
         save(prefix + "-sea-planar.ppm", with.seaPlanar);
         save(prefix + "-sea-rays.ppm", with.seaRays);
         save(prefix + "-sea-sky.ppm", with.seaSky);
+        save(prefix + "-open-planar.ppm", with.openPlanar[0]);
+        save(prefix + "-open-rays.ppm", with.openRays[0]);
     }
     expect(!without.can && !without.traced[0] && !without.traced[1] &&
                without.seaRays == without.seaPlanar && without.rayError.empty() &&
@@ -649,6 +659,11 @@ int main(int argc, char **argv)
                 "rays\n",
                 jumpsPlanar, jumpsRays);
     expect(jumpsRays * 2 <= jumpsPlanar * 3 + 400, "... and it is as calm by rays");
+    const int openPlanar = jumping(with.openPlanar[1], with.openPlanar[0], 20);
+    const int openRays = jumping(with.openRays[1], with.openRays[0], 20);
+    std::printf("... out over the open sea: %d with the mirrored picture, %d by rays\n", openPlanar,
+                openRays);
+    expect(openRays <= openPlanar + 200, "... the clouds in it too, far out");
     expect(with.nightDrawn, "at night it is, for the lamps' streaks");
     expect(!with.underReady, "under the water no scene is put together for the rays");
     expect(with.seaOff == with.seaPlanar && with.seaPlanar == without.seaPlanar,
