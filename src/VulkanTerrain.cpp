@@ -697,9 +697,8 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
     rays.add(m_plantShape, VulkanRays::kPlants, m_plantObject);
 }
 
-// (with the card idle)
 // What moves, as it stands this frame: its boxes made again in the frame's
-// own commands. (Too little to matter if it cannot be: nothing mirrored.)
+// own commands. (Too little to matter if it cannot be: no shadow, no reflection.)
 void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
 {
     const VkBuffer vertices = vertexBuffer(frame);
@@ -754,6 +753,7 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
     rays.add(m_movingShape.shapes[frame], VulkanRays::kMovers, object);
 }
 
+// (with the card idle)
 void VulkanTerrain::dropRays()
 {
     m_raysMade = false;

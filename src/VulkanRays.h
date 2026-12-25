@@ -49,9 +49,10 @@ class VulkanRays
     // What a ray may hit, one bit each (gl's cull mask).
     enum Mask : uint32_t
     {
-        kSolid = 1,  // blocks (the leaves too), the track, the train
-        kPlants = 2, // flowers and grass, which sway as they are drawn
-        kMovers = 4, // the animals, the mill, the balloons: no shadow, but mirrored
+        kSolid = 1,   // blocks (the leaves too), the track, the train
+        kPlants = 2,  // flowers and grass, which sway as they are drawn
+        kMovers = 4,  // the animals on land, the mill's sails, the balloons
+        kSeaLife = 8, // the fish and turtles (boxes the shader reads nothing of)
     };
     // What rayTracing.glsl reads about a shape (its RayObject, std430). The
     // addresses are 0 where there is nothing.

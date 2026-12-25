@@ -213,6 +213,12 @@ class VulkanSun : public VulkanRenderer::Overlay
     {
         m_cloudShadows = on;
     }
+    // ADR 0037: what stands in the scene for rays beside the casters, but is
+    // not drawn into the shadow maps (the animals, the mill, the fish).
+    void setRayMovers(std::vector<Caster *> movers)
+    {
+        m_movers = std::move(movers);
+    }
     // ADR 0037, Video Settings > Ray-Traced Shadows (off by default): the
     // shadows of the scene's pictures from rays, where the card can trace
     // them (canTrace()); the maps' as ever elsewhere.
@@ -224,14 +230,12 @@ class VulkanSun : public VulkanRenderer::Overlay
     }
     // Stage 2, Video Settings > Ray-Traced Reflections: the same scene for
     // the sea's shaders to trace what they mirror through, with or without
-    // the shadows; `more` is what stands in it but casts no shadow (the
-    // animals, the mill).
-    void setRayReflections(bool on, std::vector<Caster *> more)
+    // the shadows.
+    void setRayReflections(bool on)
     {
         if (on != m_wantMirrored)
             m_rayError.clear();
         m_wantMirrored = on;
-        m_mirroredToo = std::move(more);
     }
     bool canTrace() const
     {
@@ -460,9 +464,9 @@ class VulkanSun : public VulkanRenderer::Overlay
     int m_mapsMade = 0;
     // ADR 0037
     VulkanRays m_rays;
+    std::vector<Caster *> m_movers;
     bool m_wantRays = false, m_raysReady = false;
     bool m_wantMirrored = false;
-    std::vector<Caster *> m_mirroredToo;
     std::string m_rayError;
     bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;

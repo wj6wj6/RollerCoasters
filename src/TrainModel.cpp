@@ -12,13 +12,19 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "SubdivisionSurface.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <glad/glad.h>
+#include <initializer_list>
+#include <map>
 #include <math.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -333,19 +339,32 @@ struct RiderRanges
     MeshRange armOuter[2];
 };
 
-struct StaticMesh
+// Where each shape is in the vertices, for one smoothness.
+struct Shapes
 {
-    std::vector<TrainVertex> vertices;
-    unsigned int buffer = 0;
-    bool bufferStale = true;
-
     MeshRange minecart;
     MeshRange coupling;
     MeshRange furnaceSides;
     MeshRange furnaceTop;
     MeshRange furnaceFront;
     RiderRanges rider[2]; // 0: 64-row skin with outer layers, 1: 32-row skin
+};
+
+struct StaticMesh
+{
+    std::vector<TrainVertex> vertices; // every level's, one after the other
+    // each quad's two triangles, 0 1 2 and 0 2 3 as Vulkan has them: how
+    // OpenGL splits a GL_QUADS is the driver's choice, and on a rounded
+    // shape the split shows in the shading
+    std::vector<unsigned int> indices;
+    unsigned int buffer = 0;
+    unsigned int indexBuffer = 0;
+    bool bufferStale = true;
+    Shapes shapes[TrainModel::kMaxSubdivision + 1]; // 0: the block game's boxes
 } gMesh;
+
+// How often the train's shapes are subdivided (setSubdivision()).
+int gSubdivision = 0;
 
 TrainModel::PlacementCache gPlacement;
 
@@ -437,6 +456,198 @@ void appendPanelBox(std::vector<TrainVertex> &out, float x0, float y0, float z0,
         texW, texH);
 }
 
+// ---------------------------------------------------------------------
+// The smooth train (docs/adr/0036): each shape's control cage and what
+// Catmull-Clark subdivision makes of it
+// ---------------------------------------------------------------------
+namespace Smooth = SubdivisionSurface;
+
+// How a shape is built: after `level` steps of subdivision (0: the block
+// game's own box), or, with `cage`, the control cage of that level's shape.
+struct Build
+{
+    int level = 0;
+    bool cage = false;
+};
+
+void appendMesh(std::vector<TrainVertex> &out, const Smooth::Mesh &mesh)
+{
+    const std::vector<std::array<Smooth::Point, 4>> normals = Smooth::normals(mesh);
+    for (size_t f = 0; f < mesh.faces.size(); ++f)
+        for (size_t c = 0; c < 4; ++c)
+        {
+            const Smooth::Face &face = mesh.faces[f];
+            const Smooth::Point &p = mesh.points[static_cast<size_t>(face.corner[c])];
+            TrainVertex v;
+            for (size_t k = 0; k < 3; ++k)
+            {
+                v.position[k] = p[k] * kPx;
+                v.normal[k] = normals[f][c][k];
+            }
+            v.texCoord[0] = face.uv[c][0];
+            v.texCoord[1] = face.uv[c][1];
+            out.push_back(v);
+        }
+}
+
+// The cage subdivided, filling the box the cage fills: the smooth shape
+// shrinks inside its cage, so the cage is taken that much bigger.
+Smooth::Mesh smoothShape(const Smooth::Mesh &cage, const Build &build)
+{
+    Smooth::Mesh mesh = Smooth::subdivide(cage, build.level);
+    Smooth::Point low, high;
+    Smooth::bounds(cage, low, high);
+    if (!build.cage)
+    {
+        Smooth::fit(mesh, low, high);
+        return mesh;
+    }
+    // the bigger cage itself
+    Smooth::Point from, to;
+    Smooth::bounds(mesh, from, to);
+    Smooth::Mesh bigger = cage;
+    for (Smooth::Point &p : bigger.points)
+        for (size_t k = 0; k < 3; ++k)
+            p[k] = low[k] + (p[k] - from[k]) * (high[k] - low[k]) / (to[k] - from[k]);
+    return bigger;
+}
+
+// A box's side cut into pieces of about four pixels, a limb's thickness: a
+// long box comes out as a capsule, not as an egg.
+std::vector<float> cuts(float from, float to)
+{
+    const int pieces = (std::max)(1, static_cast<int>((to - from) / 4.0f + 0.25f));
+    std::vector<float> at;
+    for (int i = 0; i <= pieces; ++i)
+        at.push_back(from + (to - from) * static_cast<float>(i) / static_cast<float>(pieces));
+    return at;
+}
+
+// Where a corner is on its side of the box (low..high), seen from outside:
+// 0..1 to the right and 0..1 down, as the pictures run.
+std::array<float, 2> placeOnSide(int side, const Smooth::Point &p, const Smooth::Point &low,
+                                 const Smooth::Point &high)
+{
+    float t[3];
+    for (size_t k = 0; k < 3; ++k)
+        t[k] = (p[k] - low[k]) / (high[k] - low[k]);
+    switch (side)
+    {
+    case Smooth::Left:
+        return {t[2], 1.0f - t[1]};
+    case Smooth::Right:
+        return {1.0f - t[2], 1.0f - t[1]};
+    case Smooth::Bottom:
+        return {t[0], 1.0f - t[2]};
+    case Smooth::Top:
+        return {t[0], t[2]};
+    case Smooth::Back:
+        return {1.0f - t[0], 1.0f - t[1]};
+    default:
+        return {t[0], 1.0f - t[1]};
+    }
+}
+
+// appendSkinBox() with the box as a cage: the same part of the picture on
+// each side.
+void appendSmoothSkinBox(std::vector<TrainVertex> &out, const Build &build,
+                         const Smooth::Point &low, const Smooth::Point &high, float u, float v,
+                         float w, float h, float d, float texW, float texH)
+{
+    Smooth::Mesh cage =
+        Smooth::cellCage(cuts(low[0], high[0]), cuts(low[1], high[1]), cuts(low[2], high[2]));
+    // each side's rectangle: left, top, width, height
+    const float rects[6][4] = {
+        {u, v + d, d, h}, {u + d + w, v + d, d, h},     {u + d + w, v, w, d},
+        {u + d, v, w, d}, {u + 2 * d + w, v + d, w, h}, {u + d, v + d, w, h}};
+    for (Smooth::Face &face : cage.faces)
+        for (size_t c = 0; c < 4; ++c)
+        {
+            const float (&r)[4] = rects[face.tag];
+            const std::array<float, 2> at =
+                placeOnSide(face.tag, cage.points[static_cast<size_t>(face.corner[c])], low, high);
+            face.uv[c] = {(r[0] + r[2] * at[0]) / texW, (r[1] + r[3] * at[1]) / texH};
+        }
+    appendMesh(out, smoothShape(cage, build));
+}
+
+// The minecart as one tub: the outside, the rim, the inside and both sides
+// of the floor in one closed cage, its pictures as the panels' (buildShapes()).
+void appendSmoothCart(std::vector<TrainVertex> &out, const Build &build, float texW, float texH)
+{
+    Smooth::Mesh cage =
+        Smooth::cellCage({-8, -6, 6, 8}, {0, 2, 10}, {-10, -8, 8, 10},
+                         [](int i, int j, int k) { return i != 1 || j != 1 || k != 1; });
+    for (Smooth::Face &face : cage.faces)
+    {
+        Smooth::Point middle = {};
+        for (int corner : face.corner)
+            for (size_t k = 0; k < 3; ++k)
+                middle[k] += 0.25f * cage.points[static_cast<size_t>(corner)][k];
+        const bool upright = face.tag != Smooth::Top && face.tag != Smooth::Bottom;
+        const bool alongX = face.tag == Smooth::Back || face.tag == Smooth::Front;
+        const bool inside = upright && fabsf(middle[alongX ? 2 : 0]) < (alongX ? 9.0f : 7.0f);
+        for (size_t c = 0; c < 4; ++c)
+        {
+            const Smooth::Point &p = cage.points[static_cast<size_t>(face.corner[c])];
+            float u = 0.0f, v = 0.0f;
+            if (upright)
+            {
+                // along the wall as seen, on the panel's front or back; the
+                // edge of the floor under it has the panel's rim
+                const float along = placeOnSide(face.tag, p, {-8, 0, -10}, {8, 10, 10})[0];
+                u = (inside ? 20.0f : 2.0f) + 16.0f * along;
+                v = middle[1] > 2.0f ? 12.0f - p[1] : 2.0f - p[1];
+            }
+            else if (face.tag == Smooth::Bottom)
+            {
+                u = 32.0f + p[0];
+                v = 20.0f + 0.8f * p[2];
+            }
+            else if (middle[1] < 5.0f) // the floor, inside
+            {
+                u = 10.0f + p[0];
+                v = 20.0f + 0.8f * p[2];
+            }
+            else // the rim: along it, and across from the outside in
+            {
+                const bool ends = fabsf(middle[2]) > 8.0f;
+                u = 10.0f + (ends ? p[0] : 0.8f * p[2]);
+                v = ends ? fabsf(p[2]) - 8.0f : fabsf(p[0]) - 6.0f;
+            }
+            face.uv[c] = {u / texW, v / texH};
+        }
+    }
+    appendMesh(out, smoothShape(cage, build));
+}
+
+// A box with the whole picture on every side (the furnace; the coupling
+// has none), as a cage of one block, its edges creases so it stays blocky.
+Smooth::Mesh smoothBlock(const Smooth::Point &low, const Smooth::Point &high, float sharpness)
+{
+    Smooth::Mesh cage = Smooth::cellCage({low[0], high[0]}, {low[1], high[1]}, {low[2], high[2]});
+    for (Smooth::Face &face : cage.faces)
+        for (size_t c = 0; c < 4; ++c)
+        {
+            face.uv[c] =
+                placeOnSide(face.tag, cage.points[static_cast<size_t>(face.corner[c])], low, high);
+            // (each edge from both its faces: the same crease)
+            cage.creases.push_back({face.corner[c], face.corner[(c + 1) % 4], sharpness});
+        }
+    return cage;
+}
+
+// The faces of a shape (four vertices each) that come from the wanted sides
+// of its cage; sides: each face's.
+void appendSides(std::vector<TrainVertex> &out, const std::vector<TrainVertex> &shape,
+                 const std::vector<int> &sides, const std::vector<int> &wanted)
+{
+    for (size_t f = 0; f < sides.size(); ++f)
+        if (std::find(wanted.begin(), wanted.end(), sides[f]) != wanted.end())
+            out.insert(out.end(), shape.begin() + static_cast<std::ptrdiff_t>(f * 4),
+                       shape.begin() + static_cast<std::ptrdiff_t>(f * 4 + 4));
+}
+
 void translateVertices(std::vector<TrainVertex> &verts, size_t start, float dx, float dy, float dz)
 {
     for (size_t i = start; i < verts.size(); ++i)
@@ -505,46 +716,71 @@ MeshRange makeRange(size_t start, size_t end)
     return {static_cast<GLint>(start), static_cast<GLsizei>(end - start)};
 }
 
-void ensureMesh()
+// How long the furnace's and the coupling's edges stay sharp: rounded, but
+// still a block and a bar.
+const float kBlockSharpness = 1.5f;
+
+// Every shape of the train, added to `v`.
+Shapes buildShapes(std::vector<TrainVertex> &v, const Build &build)
 {
-    if (!gMesh.vertices.empty())
-        return;
-    std::vector<TrainVertex> &v = gMesh.vertices;
+    Shapes shapes;
+    const bool smooth = build.level > 0;
+    // a box of a rider, plain or smooth
+    const auto skinBox = [&v, &build, smooth](float x0, float y0, float z0, float x1, float y1,
+                                              float z1, float u, float tv, float w, float h,
+                                              float d, float texW, float texH) {
+        if (smooth)
+            appendSmoothSkinBox(v, build, {x0, y0, z0}, {x1, y1, z1}, u, tv, w, h, d, texW, texH);
+        else
+            appendSkinBox(v, x0, y0, z0, x1, y1, z1, u, tv, w, h, d, texW, texH);
+    };
 
     // Minecart: 16 pixels wide and 20 long, kRide pixels above the rails.
     {
         const size_t start = v.size();
         const float tw = 64.0f, th = 32.0f;
         const float edge[4] = {2, 0, 18, 2};
-        appendQuad(
-            v, 0, 1, 0,
-            {{-8, 2, 10, 2, 28}, {8, 2, 10, 18, 28}, {8, 2, -10, 18, 12}, {-8, 2, -10, 2, 12}}, tw,
-            th);
-        appendQuad(
-            v, 0, -1, 0,
-            {{-8, 0, -10, 24, 12}, {8, 0, -10, 40, 12}, {8, 0, 10, 40, 28}, {-8, 0, 10, 24, 28}},
-            tw, th);
-        appendPanelBox(v, -8, 0, -10, 8, 2, -9.99f, edge, tw, th);
-        appendPanelBox(v, -8, 0, 9.99f, 8, 2, 10, edge, tw, th);
-        appendPanelBox(v, -8, 0, -10, -7.99f, 2, 10, edge, tw, th);
-        appendPanelBox(v, 7.99f, 0, -10, 8, 2, 10, edge, tw, th);
-        for (const auto &panel : TrainModel::cartPanels)
+        if (smooth)
+            appendSmoothCart(v, build, tw, th);
+        else
         {
-            const size_t sideStart = v.size();
-            appendSkinBox(v, -8, 2, panel.z, 8, 10, panel.z + 2, 0, 0, 16, 8, 2, tw, th);
-            rotateY90Vertices(v, sideStart, panel.turns);
+            appendQuad(
+                v, 0, 1, 0,
+                {{-8, 2, 10, 2, 28}, {8, 2, 10, 18, 28}, {8, 2, -10, 18, 12}, {-8, 2, -10, 2, 12}},
+                tw, th);
+            appendQuad(v, 0, -1, 0,
+                       {{-8, 0, -10, 24, 12},
+                        {8, 0, -10, 40, 12},
+                        {8, 0, 10, 40, 28},
+                        {-8, 0, 10, 24, 28}},
+                       tw, th);
+            appendPanelBox(v, -8, 0, -10, 8, 2, -9.99f, edge, tw, th);
+            appendPanelBox(v, -8, 0, 9.99f, 8, 2, 10, edge, tw, th);
+            appendPanelBox(v, -8, 0, -10, -7.99f, 2, 10, edge, tw, th);
+            appendPanelBox(v, 7.99f, 0, -10, 8, 2, 10, edge, tw, th);
+            for (const auto &panel : TrainModel::cartPanels)
+            {
+                const size_t sideStart = v.size();
+                appendSkinBox(v, -8, 2, panel.z, 8, 10, panel.z + 2, 0, 0, 16, 8, 2, tw, th);
+                rotateY90Vertices(v, sideStart, panel.turns);
+            }
         }
         translateVertices(v, start, 0.0f, kRide * kPx, 0.0f);
-        gMesh.minecart = makeRange(start, v.size());
+        shapes.minecart = makeRange(start, v.size());
     }
 
     // Coupling bar between cars.
     {
         const size_t start = v.size();
         const float none[4] = {0, 0, 1, 1};
-        appendPanelBox(v, -0.6f, -0.6f, -16.0f, 0.6f, 0.6f, -10.0f, none, 1.0f, 1.0f);
+        if (smooth)
+            appendMesh(v, smoothShape(smoothBlock({-0.6f, -0.6f, -16.0f}, {0.6f, 0.6f, -10.0f},
+                                                  kBlockSharpness),
+                                      build));
+        else
+            appendPanelBox(v, -0.6f, -0.6f, -16.0f, 0.6f, 0.6f, -10.0f, none, 1.0f, 1.0f);
         translateVertices(v, start, 0.0f, (kRide + 1.0f) * kPx, 0.0f);
-        gMesh.coupling = makeRange(start, v.size());
+        shapes.coupling = makeRange(start, v.size());
     }
 
     // Furnace inside the leading cart.
@@ -552,31 +788,52 @@ void ensureMesh()
         const float whole[4] = {0, 0, 16, 16};
         const float s = 6.0f;
         const float yOff = (kRide + 2.0f) * kPx;
+        // smooth: one block, its faces sorted into the three pictures
+        std::vector<TrainVertex> block;
+        std::vector<int> sides;
+        if (smooth)
+        {
+            const Smooth::Mesh mesh =
+                smoothShape(smoothBlock({-s, 0, -s}, {s, 2 * s, s}, kBlockSharpness), build);
+            appendMesh(block, mesh);
+            for (const Smooth::Face &face : mesh.faces)
+                sides.push_back(face.tag);
+        }
 
         size_t start = v.size();
-        appendPanelBox(v, -s, 0, -s, s, 2 * s, s, whole, 16.0f, 16.0f);
+        if (smooth)
+            appendSides(v, block, sides,
+                        {Smooth::Left, Smooth::Right, Smooth::Bottom, Smooth::Back});
+        else
+            appendPanelBox(v, -s, 0, -s, s, 2 * s, s, whole, 16.0f, 16.0f);
         translateVertices(v, start, 0.0f, yOff, 0.0f);
-        gMesh.furnaceSides = makeRange(start, v.size());
+        shapes.furnaceSides = makeRange(start, v.size());
 
         start = v.size();
-        appendQuad(v, 0, 1, 0,
-                   {{-s, 2 * s + 0.02f, s, 0, 16},
-                    {s, 2 * s + 0.02f, s, 16, 16},
-                    {s, 2 * s + 0.02f, -s, 16, 0},
-                    {-s, 2 * s + 0.02f, -s, 0, 0}},
-                   16.0f, 16.0f);
+        if (smooth)
+            appendSides(v, block, sides, {Smooth::Top});
+        else
+            appendQuad(v, 0, 1, 0,
+                       {{-s, 2 * s + 0.02f, s, 0, 16},
+                        {s, 2 * s + 0.02f, s, 16, 16},
+                        {s, 2 * s + 0.02f, -s, 16, 0},
+                        {-s, 2 * s + 0.02f, -s, 0, 0}},
+                       16.0f, 16.0f);
         translateVertices(v, start, 0.0f, yOff, 0.0f);
-        gMesh.furnaceTop = makeRange(start, v.size());
+        shapes.furnaceTop = makeRange(start, v.size());
 
         start = v.size();
-        appendQuad(v, 0, 0, 1,
-                   {{-s, 0, s + 0.02f, 0, 16},
-                    {s, 0, s + 0.02f, 16, 16},
-                    {s, 2 * s, s + 0.02f, 16, 0},
-                    {-s, 2 * s, s + 0.02f, 0, 0}},
-                   16.0f, 16.0f);
+        if (smooth)
+            appendSides(v, block, sides, {Smooth::Front});
+        else
+            appendQuad(v, 0, 0, 1,
+                       {{-s, 0, s + 0.02f, 0, 16},
+                        {s, 0, s + 0.02f, 16, 16},
+                        {s, 2 * s, s + 0.02f, 16, 0},
+                        {-s, 2 * s, s + 0.02f, 0, 0}},
+                       16.0f, 16.0f);
         translateVertices(v, start, 0.0f, yOff, 0.0f);
-        gMesh.furnaceFront = makeRange(start, v.size());
+        shapes.furnaceFront = makeRange(start, v.size());
     }
 
     // Riders: layout 0 for 64x64 skins (outer layers and separate left limbs),
@@ -585,7 +842,7 @@ void ensureMesh()
     {
         const bool layers = layout == 0;
         const float th = layers ? 64.0f : 32.0f;
-        RiderRanges &r = gMesh.rider[layout];
+        RiderRanges &r = shapes.rider[layout];
 
         size_t start = v.size();
         for (int k = 0; k < 2; ++k)
@@ -594,7 +851,7 @@ void ensureMesh()
             const float u = k == 0 || !layers ? 0.0f : 16.0f;
             const float tv = k == 0 || !layers ? 16.0f : 48.0f;
             const size_t legStart = v.size();
-            appendSkinBox(v, -2, -12, -2, 2, 0, 2, u, tv, 4, 12, 4, 64.0f, th);
+            skinBox(-2, -12, -2, 2, 0, 2, u, tv, 4, 12, 4, 64.0f, th);
             transformLegVertices(v, legStart, 1.9f * s * kPx, -18.0f * s, -81.0f);
         }
         r.legsInner = makeRange(start, v.size());
@@ -606,29 +863,28 @@ void ensureMesh()
             {
                 const float s = k == 0 ? -1.0f : 1.0f;
                 const size_t legStart = v.size();
-                appendSkinBox(v, -2.25f, -12.25f, -2.25f, 2.25f, 0.25f, 2.25f, 0,
-                              k == 0 ? 32.0f : 48.0f, 4, 12, 4, 64.0f, th);
+                skinBox(-2.25f, -12.25f, -2.25f, 2.25f, 0.25f, 2.25f, 0, k == 0 ? 32.0f : 48.0f, 4,
+                        12, 4, 64.0f, th);
                 transformLegVertices(v, legStart, 1.9f * s * kPx, -18.0f * s, -81.0f);
             }
             r.legsOuter = makeRange(start, v.size());
         }
 
         start = v.size();
-        appendSkinBox(v, -4, 0, -2, 4, 12, 2, 16, 16, 8, 12, 4, 64.0f, th);
+        skinBox(-4, 0, -2, 4, 12, 2, 16, 16, 8, 12, 4, 64.0f, th);
         r.bodyInner = makeRange(start, v.size());
         if (layers)
         {
             start = v.size();
-            appendSkinBox(v, -4.25f, -0.25f, -2.25f, 4.25f, 12.25f, 2.25f, 16, 32, 8, 12, 4, 64.0f,
-                          th);
+            skinBox(-4.25f, -0.25f, -2.25f, 4.25f, 12.25f, 2.25f, 16, 32, 8, 12, 4, 64.0f, th);
             r.bodyOuter = makeRange(start, v.size());
         }
 
         start = v.size();
-        appendSkinBox(v, -4, 0, -4, 4, 8, 4, 0, 0, 8, 8, 8, 64.0f, th);
+        skinBox(-4, 0, -4, 4, 8, 4, 0, 0, 8, 8, 8, 64.0f, th);
         r.headInner = makeRange(start, v.size());
         start = v.size();
-        appendSkinBox(v, -4.5f, -0.5f, -4.5f, 4.5f, 8.5f, 4.5f, 32, 0, 8, 8, 8, 64.0f, th);
+        skinBox(-4.5f, -0.5f, -4.5f, 4.5f, 8.5f, 4.5f, 32, 0, 8, 8, 8, 64.0f, th);
         r.headOuter = makeRange(start, v.size());
 
         for (int k = 0; k < 2; ++k)
@@ -637,17 +893,26 @@ void ensureMesh()
             const float tv = k == 0 || !layers ? 16.0f : 48.0f;
             const float x0 = k == 0 ? -3.0f : -1.0f;
             start = v.size();
-            appendSkinBox(v, x0, -10, -2, x0 + 4, 2, 2, u, tv, 4, 12, 4, 64.0f, th);
+            skinBox(x0, -10, -2, x0 + 4, 2, 2, u, tv, 4, 12, 4, 64.0f, th);
             r.armInner[k] = makeRange(start, v.size());
             if (layers)
             {
                 start = v.size();
-                appendSkinBox(v, x0 - 0.25f, -10.25f, -2.25f, x0 + 4.25f, 2.25f, 2.25f,
-                              k == 0 ? 40.0f : 48.0f, k == 0 ? 32.0f : 48.0f, 4, 12, 4, 64.0f, th);
+                skinBox(x0 - 0.25f, -10.25f, -2.25f, x0 + 4.25f, 2.25f, 2.25f,
+                        k == 0 ? 40.0f : 48.0f, k == 0 ? 32.0f : 48.0f, 4, 12, 4, 64.0f, th);
                 r.armOuter[k] = makeRange(start, v.size());
             }
         }
     }
+    return shapes;
+}
+
+void ensureMesh()
+{
+    if (!gMesh.vertices.empty())
+        return;
+    for (int level = 0; level <= TrainModel::kMaxSubdivision; ++level)
+        gMesh.shapes[level] = buildShapes(gMesh.vertices, {level, false});
     gMesh.bufferStale = true;
 }
 
@@ -657,22 +922,38 @@ bool bindMesh()
     if (gMesh.vertices.empty())
         return false;
 
+    const size_t quads = gMesh.vertices.size() / 4;
+    if (gMesh.indices.size() != quads * 6)
+    {
+        gMesh.indices.clear();
+        gMesh.indices.reserve(quads * 6);
+        for (size_t quad = 0; quad < quads; ++quad)
+            for (unsigned int corner : {0u, 1u, 2u, 0u, 2u, 3u})
+                gMesh.indices.push_back(static_cast<unsigned int>(quad * 4) + corner);
+        gMesh.bufferStale = true;
+    }
+
     const char *base = reinterpret_cast<const char *>(gMesh.vertices.data());
     if (GLAD_GL_VERSION_1_5)
     {
         if (gMesh.buffer == 0)
         {
-            GLuint buffer = 0;
-            glGenBuffers(1, &buffer);
-            gMesh.buffer = buffer;
+            GLuint buffers[2] = {};
+            glGenBuffers(2, buffers);
+            gMesh.buffer = buffers[0];
+            gMesh.indexBuffer = buffers[1];
             gMesh.bufferStale = true;
         }
         glBindBuffer(GL_ARRAY_BUFFER, gMesh.buffer);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gMesh.indexBuffer);
         if (gMesh.bufferStale)
         {
             glBufferData(GL_ARRAY_BUFFER,
                          static_cast<GLsizeiptr>(gMesh.vertices.size() * sizeof(TrainVertex)),
                          gMesh.vertices.data(), GL_STATIC_DRAW);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(gMesh.indices.size() * sizeof(unsigned int)),
+                         gMesh.indices.data(), GL_STATIC_DRAW);
             gMesh.bufferStale = false;
         }
         base = nullptr;
@@ -691,8 +972,14 @@ bool bindMesh()
 
 void drawRange(const MeshRange &r)
 {
-    if (r.count > 0)
-        glDrawArrays(GL_QUADS, r.first, r.count);
+    if (r.count <= 0)
+        return;
+    // from the index buffer bound, or the memory (bindMesh())
+    const size_t first = static_cast<size_t>(r.first / 4 * 6);
+    const void *indices = gMesh.indexBuffer != 0
+                              ? reinterpret_cast<const void *>(first * sizeof(unsigned int))
+                              : static_cast<const void *>(gMesh.indices.data() + first);
+    glDrawElements(GL_TRIANGLES, r.count / 4 * 6, GL_UNSIGNED_INT, indices);
 }
 
 // The see-through layer of a skin (a hat, a jacket's collar): cut out where
@@ -707,7 +994,7 @@ void drawOuterRange(const MeshRange &r)
         glEnable(GL_ALPHA_TEST);
         glAlphaFunc(GL_GREATER, 0.5f);
     }
-    glDrawArrays(GL_QUADS, r.first, r.count);
+    drawRange(r);
     if (gFixedPipeline)
         glDisable(GL_ALPHA_TEST);
 }
@@ -760,9 +1047,10 @@ void addPart(std::vector<TrainModel::Part> &out, const MeshRange &range, int pic
 // neck, the arms about the shoulders: each part's matrix is the one it
 // hangs from times its own turn, as glPushMatrix / glRotatef built them
 // before (MatrixMath's translate and rotate do the same sums).
-void addRider(std::vector<TrainModel::Part> &out, int who, const Pose &pose, const float hips[16])
+void addRider(std::vector<TrainModel::Part> &out, const Shapes &shapes, int who, const Pose &pose,
+              const float hips[16])
 {
-    const RiderRanges &r = gMesh.rider[gTextures.skinRows[who] > 32 ? 0 : 1];
+    const RiderRanges &r = shapes.rider[gTextures.skinRows[who] > 32 ? 0 : 1];
     // legs: forward, splayed a little (fixed transforms baked into the mesh)
     addPart(out, r.legsInner, who, hips);
     addPart(out, r.legsOuter, who, hips, true);
@@ -846,14 +1134,14 @@ void material(int id)
 
 // A cart, the coupling to the one behind (a short dark bar) unless it is
 // the last, and in it the furnace (the first) or a rider.
-void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::CarPlacement &place,
-                float time)
+void addVehicle(std::vector<TrainModel::Part> &out, const Shapes &shapes, int car,
+                const TrainModel::CarPlacement &place, float time)
 {
-    addPart(out, gMesh.minecart, TrainModel::kCartPicture, place.frame);
+    addPart(out, shapes.minecart, TrainModel::kCartPicture, place.frame);
     out.back().material = Materials::Iron;
     if (car < kVehicles - 1)
     {
-        addPart(out, gMesh.coupling, -1, place.frame);
+        addPart(out, shapes.coupling, -1, place.frame);
         out.back().material = Materials::Iron;
         unsigned char *c = out.back().colour;
         c[0] = 50;
@@ -865,9 +1153,9 @@ void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::C
         // The furnace inside the leading cart, as in a furnace minecart: a
         // block three quarters the size, its lit front looking ahead and
         // glowing.
-        addPart(out, gMesh.furnaceSides, TrainModel::kFurnacePicture + 1, place.frame);
-        addPart(out, gMesh.furnaceTop, TrainModel::kFurnacePicture + 2, place.frame);
-        addPart(out, gMesh.furnaceFront, TrainModel::kFurnacePicture, place.frame);
+        addPart(out, shapes.furnaceSides, TrainModel::kFurnacePicture + 1, place.frame);
+        addPart(out, shapes.furnaceTop, TrainModel::kFurnacePicture + 2, place.frame);
+        addPart(out, shapes.furnaceFront, TrainModel::kFurnacePicture, place.frame);
         out.back().glow = 0.9f;
         out.back().warm = 0.0f; // (its own fire, not the lantern's light)
         return;
@@ -877,8 +1165,87 @@ void addVehicle(std::vector<TrainModel::Part> &out, int car, const TrainModel::C
     for (int k = 0; k < 16; ++k)
         hips[k] = place.frame[k];
     translate(hips, 0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
-    addRider(out, car - 1, poseFor(car - 1, place.climb, place.turn, time), hips);
+    addRider(out, shapes, car - 1, poseFor(car - 1, place.climb, place.turn, time), hips);
 }
+
+// Every vehicle where gPlacement has it, made of these shapes.
+void addTrain(std::vector<TrainModel::Part> &out, const Shapes &shapes, float time)
+{
+    for (int car = 0; car < kVehicles; ++car)
+    {
+        const size_t first = out.size();
+        addVehicle(out, shapes, car, gPlacement.cars[car], time);
+        for (size_t k = first; k < out.size(); ++k)
+        {
+            out[k].vehicle = car;
+            out[k].sky = gSkyLight[car];
+        }
+    }
+}
+
+// Which corners of the quads are the same point, and which of their edges
+// the same edge, so paintCage() draws each once.
+class Welded
+{
+  public:
+    // Finds them, if there are more vertices than last time.
+    void update(const std::vector<TrainVertex> &vertices)
+    {
+        if (m_point.size() == vertices.size())
+            return;
+        std::map<std::array<float, 3>, int> points;
+        std::map<std::pair<int, int>, int> edges;
+        m_point.clear();
+        m_edge.clear();
+        for (const TrainVertex &v : vertices)
+            m_point.push_back(
+                points
+                    .emplace(std::array<float, 3>{v.position[0], v.position[1], v.position[2]},
+                             static_cast<int>(points.size()))
+                    .first->second);
+        for (size_t i = 0; i < m_point.size(); ++i)
+        {
+            const size_t next = i % 4 == 3 ? i - 3 : i + 1;
+            m_edge.push_back(edges
+                                 .emplace(std::minmax({m_point[i], m_point[next]}),
+                                          static_cast<int>(edges.size()))
+                                 .first->second);
+        }
+        m_pointDrawn.assign(points.size(), 0);
+        m_edgeDrawn.assign(edges.size(), 0);
+        m_part = 0;
+    }
+
+    // A new part: nothing of it is drawn yet.
+    void start()
+    {
+        ++m_part;
+    }
+
+    // The first time this part asks for the corner, or the edge from it to
+    // its quad's next one?
+    bool newPoint(int corner)
+    {
+        return first(m_pointDrawn, m_point, corner);
+    }
+    bool newEdge(int corner)
+    {
+        return first(m_edgeDrawn, m_edge, corner);
+    }
+
+  private:
+    bool first(std::vector<unsigned int> &drawn, const std::vector<int> &number, int corner) const
+    {
+        unsigned int &last = drawn[static_cast<size_t>(number[static_cast<size_t>(corner)])];
+        const bool isNew = last != m_part;
+        last = m_part;
+        return isNew;
+    }
+
+    std::vector<int> m_point, m_edge;                    // the numbers, for each vertex
+    std::vector<unsigned int> m_pointDrawn, m_edgeDrawn; // the part that last drew it
+    unsigned int m_part = 0;
+};
 
 // The track parameter `distance` further back along the track from u.
 float stepBack(const CTrack &track, float u, float distance, TrackSplineType splineType)
@@ -1047,6 +1414,8 @@ bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, f
         key ^= bytes[i];
         key *= 1099511628211ull;
     }
+    // (a smoother train casts another shadow; the plain one's key is as it was)
+    key ^= static_cast<uint64_t>(gSubdivision) << 32;
     return true;
 }
 
@@ -1100,13 +1469,161 @@ void TrainModel::setSkyLight(const float (&perVehicle)[PlacementCache::kVehicleC
         gSkyLight[car] = fmaxf(0.0f, fminf(1.0f, perVehicle[car]));
 }
 
+void TrainModel::setSubdivision(int level)
+{
+    gSubdivision = (std::min)((std::max)(level, 0), kMaxSubdivision);
+}
+
+int TrainModel::triangles(int level)
+{
+    ensureMesh();
+    const Shapes &shapes = gMesh.shapes[(std::min)((std::max)(level, 0), kMaxSubdivision)];
+    const auto quads = [](std::initializer_list<const MeshRange *> ranges) {
+        int count = 0;
+        for (const MeshRange *range : ranges)
+            count += range->count / 4;
+        return count;
+    };
+    int total = kVehicles * quads({&shapes.minecart}) +
+                (kVehicles - 1) * quads({&shapes.coupling}) +
+                quads({&shapes.furnaceSides, &shapes.furnaceTop, &shapes.furnaceFront});
+    if (gTextures.stale)
+        makePictures(); // which layout each rider's skin wants
+    for (int rows : gTextures.skinRows)
+    {
+        const RiderRanges &r = shapes.rider[rows > 32 ? 0 : 1];
+        total +=
+            quads({&r.legsInner, &r.legsOuter, &r.bodyInner, &r.bodyOuter, &r.headInner,
+                   &r.headOuter, &r.armInner[0], &r.armInner[1], &r.armOuter[0], &r.armOuter[1]});
+    }
+    return total * 2;
+}
+
+void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, float time,
+                           EditOverlay::Painter &painter)
+{
+    if (gSubdivision == 0)
+        return;
+    // the cages of the level shown, made when first asked for: the train's
+    // parts again, from the cages' shapes
+    static std::vector<TrainVertex> cages[kMaxSubdivision + 1];
+    static Shapes cageShapes[kMaxSubdivision + 1];
+    std::vector<TrainVertex> &cage = cages[gSubdivision];
+    if (cage.empty())
+        cageShapes[gSubdivision] = buildShapes(cage, {gSubdivision, true});
+    std::vector<Part> mesh, control;
+    parts(track, splineType, time, mesh);
+    if (mesh.empty())
+        return;
+    addTrain(control, cageShapes[gSubdivision], time);
+
+    // Only the vehicle that looks biggest in the window, and the next one if
+    // it stands clear of it: with no depth, the lines of cars one behind the
+    // other are a tangle. Measured by the corners of the cages that are in
+    // the window: a car beside the eye is huge, but not to be seen.
+    struct Seen
+    {
+        float left = 1.0e9f, right = -1.0e9f, top = 1.0e9f, bottom = -1.0e9f;
+        float size() const
+        {
+            return right < left ? 0.0f : hypotf(right - left, bottom - top);
+        }
+    };
+    Seen cars[kVehicles];
+    for (const Part &part : control)
+        for (int i = part.first; i < part.first + part.count; ++i)
+        {
+            float world[3], x = 0.0f, y = 0.0f;
+            transformPoint(part.model, cage[static_cast<size_t>(i)].position, world);
+            if (!painter.toScreen(world, x, y) || !painter.inWindow(x, y))
+                continue;
+            Seen &seen = cars[part.vehicle];
+            seen.left = (std::min)(seen.left, x);
+            seen.right = (std::max)(seen.right, x);
+            seen.top = (std::min)(seen.top, y);
+            seen.bottom = (std::max)(seen.bottom, y);
+        }
+    int biggest = 0, second = -1;
+    for (int car = 1; car < kVehicles; ++car)
+        if (cars[car].size() > cars[biggest].size())
+            biggest = car;
+    if (cars[biggest].size() <= 0.0f)
+        return; // none in the window
+    for (int car = 0; car < kVehicles; ++car)
+        if (car != biggest && cars[car].size() > 0.0f &&
+            (second < 0 || cars[car].size() > cars[second].size()))
+            second = car;
+    if (second >= 0)
+    {
+        const Seen &a = cars[biggest], &b = cars[second];
+        const float apart =
+            hypotf(a.left + a.right - b.left - b.right, a.top + a.bottom - b.top - b.bottom) * 0.5f;
+        if (apart < 0.6f * (a.bottom - a.top))
+            second = -1;
+    }
+    const auto shown = [biggest, second](int car) { return car == biggest || car == second; };
+
+    // The edges of the faces that look at the camera, each once a part. On
+    // the screen y runs down, so those faces go round the other way: a
+    // negative area.
+    static Welded meshPoints, cagePoints[kMaxSubdivision + 1];
+    meshPoints.update(gMesh.vertices);
+    cagePoints[gSubdivision].update(cage);
+    struct Corner
+    {
+        float x, y;
+    };
+    const auto edges = [&painter, &shown](const std::vector<Part> &list,
+                                          const std::vector<TrainVertex> &vertices, Welded &welded,
+                                          float width, ui::Color c, float shortest, float dots) {
+        for (const Part &part : list)
+        {
+            if (part.cutout ||
+                !shown(part.vehicle)) // (the skin's outer layer: the same lines again)
+                continue;
+            welded.start();
+            for (int first = part.first; first < part.first + part.count; first += 4)
+            {
+                Corner at[4] = {};
+                bool seen = true;
+                for (int k = 0; k < 4 && seen; ++k)
+                {
+                    float world[3];
+                    transformPoint(part.model, vertices[static_cast<size_t>(first + k)].position,
+                                   world);
+                    seen = painter.toScreen(world, at[k].x, at[k].y);
+                }
+                if (!seen || (at[2].x - at[0].x) * (at[3].y - at[1].y) -
+                                     (at[2].y - at[0].y) * (at[3].x - at[1].x) >=
+                                 0.0f)
+                    continue;
+                for (int k = 0; k < 4; ++k)
+                {
+                    const Corner &a = at[k], &b = at[(k + 1) % 4];
+                    if (welded.newEdge(first + k) && hypotf(b.x - a.x, b.y - a.y) >= shortest)
+                        painter.flatLine(a.x, a.y, b.x, b.y, width, c);
+                    if (dots > 0.0f && welded.newPoint(first + k))
+                        painter.flatDot(a.x, a.y, dots, c, true);
+                }
+            }
+        }
+    };
+    // the subdivided mesh in thin cyan (lines closer than a few pixels
+    // would only be a haze), its cage over it in yellow with a dark outline
+    edges(mesh, gMesh.vertices, meshPoints, 1.0f, EditOverlay::colour(0.25f, 0.9f, 1.0f, 0.9f),
+          4.0f, 0.0f);
+    Welded &corners = cagePoints[gSubdivision];
+    edges(control, cage, corners, 4.0f, EditOverlay::colour(0.0f, 0.0f, 0.0f), 2.0f, 7.0f);
+    edges(control, cage, corners, 2.0f, EditOverlay::colour(1.0f, 0.85f, 0.1f), 2.0f, 5.0f);
+}
+
 void TrainModel::releaseTextures()
 {
     // the names went with the old context; made again at the next draw
     const std::shared_ptr<const TexturePack::Pack> pack = gTextures.pack;
     gTextures = Textures();
     gTextures.pack = pack;
-    gMesh.buffer = 0;
+    gMesh.buffer = gMesh.indexBuffer = 0;
     gMesh.bufferStale = true;
 }
 
@@ -1135,16 +1652,7 @@ void TrainModel::parts(const CTrack &track, TrackSplineType splineType, float ti
     ensureMesh();
     if (gTextures.stale)
         makePictures(); // which layout each rider's skin wants
-    for (int car = 0; car < kVehicles; ++car)
-    {
-        const size_t first = out.size();
-        addVehicle(out, car, gPlacement.cars[car], time);
-        for (size_t k = first; k < out.size(); ++k)
-        {
-            out[k].vehicle = car;
-            out[k].sky = gSkyLight[car];
-        }
-    }
+    addTrain(out, gMesh.shapes[gSubdivision], time);
 }
 
 void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time)
@@ -1186,7 +1694,10 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
             glPopMatrix();
         }
         if (gMesh.buffer != 0)
+        {
             glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        }
     }
     gCarSky = 1.0f;
     glow(0.0f);

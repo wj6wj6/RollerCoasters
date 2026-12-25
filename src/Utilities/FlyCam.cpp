@@ -475,7 +475,7 @@ void FlyCam::matrices(CameraMatrices &out) const
 {
     const float aspect =
         static_cast<float>(wind->viewWidth()) / static_cast<float>(wind->viewHeight());
-    perspective(fieldOfView, aspect, 0.1f, 3000.0f, out.projection);
+    perspective(fieldOfView, aspect, 0.1f, kFarPlane, out.projection);
     float fx, fy, fz;
     forward(fx, fy, fz);
     const float eye[3] = {eyeX, eyeY, eyeZ};

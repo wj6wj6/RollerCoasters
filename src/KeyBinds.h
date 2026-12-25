@@ -70,6 +70,7 @@ class KeyBinds
         CameraWorld,
         CameraTop,
         CameraTrain,
+        FreezeTime,
         // Water (World > Waves)
         CycleWaves,
         DropStone,

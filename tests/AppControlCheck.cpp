@@ -121,8 +121,16 @@ int main()
         parses({"--screenshot", "a.png", "--adaptive", "off", "--samples", "on"}, options, error) &&
             options.adaptive == Switch::Off && options.samples == Switch::On,
         "--adaptive and --samples switch the track's subdivision and its samples");
-    check(parses({"--track", "t.txt"}, options, error) && options.adaptive == Switch::Keep &&
-              options.samples == Switch::Keep,
+    check(parses({"--smooth-train", "3", "--cage", "on"}, options, error) &&
+              options.smoothTrain == 3 && options.cage == Switch::On &&
+              parses({"--smooth-train", "off"}, options, error) && options.smoothTrain == 0 &&
+              options.cage == Switch::Keep,
+          "--smooth-train and --cage set the train's subdivision");
+    check(!parses({"--smooth-train", "4"}, options, error) &&
+              !parses({"--smooth-train", "on"}, options, error),
+          "--smooth-train takes off, 1, 2 or 3");
+    check(parses({"--track", "t.txt"}, options, error) && options.smoothTrain == -1 &&
+              options.adaptive == Switch::Keep && options.samples == Switch::Keep,
           "the track's subdivision is left alone unless told");
     check(parses({"--screenshot", "a.png", "--fly", "-120,450.5,80,270,-40"}, options, error) &&
               options.flyPose && options.camera == Camera::Fly && options.fly[0] == -120.0f &&

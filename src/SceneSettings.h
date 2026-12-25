@@ -27,6 +27,12 @@ struct SceneSettings
     float speed = 2.0f;    // how fast, 0 to 10
     bool arcLength = true; // move by distance along the track, not by parameter
 
+    // the train's boxes made round by Catmull-Clark subdivision (off: the
+    // block game's boxes), so many times (1 to TrainModel::kMaxSubdivision)
+    bool smoothTrain = false;
+    int smoothLevel = 2;
+    bool showCage = false; // draw its control cages and mesh over the scene
+
     CameraView camera = CameraView::World;
 
     // Track
@@ -45,6 +51,9 @@ struct SceneSettings
     int style = 0;
 
     // World
+    // everything that moves by itself stands still (the train, the sea, the
+    // clouds, the rain...), the cameras do not: SceneClock.h
+    bool frozen = false;
     bool water = true;       // reflective ocean
     int waves = 3;           // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
     int reflect = 0;         // the water's optics: 0 the scene in passes, 1 the sky map alone

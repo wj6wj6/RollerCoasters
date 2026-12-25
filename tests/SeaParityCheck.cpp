@@ -116,7 +116,7 @@ struct Shot
     // has none for the first minutes)
     float seconds = kSeconds;
 };
-const int kShots = 13;
+const int kShots = 17;
 const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {17.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::HeightMap, 0},
@@ -129,9 +129,15 @@ const Shot kShotList[kShots] = {{9.0f, WaveModel::Gerstner, 0},
                                 {9.0f, WaveModel::Blend, 0},
                                 {11.0f, WaveModel::Gerstner, 6},
                                 {11.0f, WaveModel::Gerstner, 4, 0.0f, true, true},
-                                {11.0f, WaveModel::Gerstner, 4}};
-const int kTopShot = 10; // (step 10f: the Top camera, orthographic)
-const int kLowShot = 0;  // (ADR 0032 phase 3a: drawn again at Shadows Low)
+                                {11.0f, WaveModel::Gerstner, 4},
+                                {16.6f, WaveModel::Gerstner, 7},
+                                {12.0f, WaveModel::Gerstner, 8},
+                                {22.0f, WaveModel::Gerstner, 8},
+                                {12.0f, WaveModel::Gerstner, 9}};
+const int kTopShot = 10;   // (step 10f: the Top camera, orthographic)
+const int kHighShot = 13;  // (the horizon from high up, towards the sun; three from here on)
+const int kMovedShot = 16; // (kHighShot + 1's view from elsewhere: other clouds)
+const int kLowShot = 0;    // (ADR 0032 phase 3a: drawn again at Shadows Low)
 // ADR 0032 phase 3b: shots drawn again at another Water Reflections level
 // or with Underwater Fast (the shot under the water); phase 3c: at another
 // SSAO level, Clouds Off and Fast, and Particles Minimal under the water
@@ -201,6 +207,9 @@ std::string shotName(const Shot &shot)
                   : shot.camera == 4 ? ", the fish close, plain"
                   : shot.camera == 5 ? ", the sea at night"
                   : shot.camera == 6 ? ", the Top camera"
+                  : shot.camera == 7 ? ", the horizon from high up, towards the sun"
+                  : shot.camera == 8 ? ", the horizon from high up"
+                  : shot.camera == 9 ? ", the horizon from elsewhere"
                   : !shot.water      ? ", Water off"
                                      : "");
     return name;
@@ -320,6 +329,11 @@ const FishSpot &fishSpot()
 // 6 (step 10f): TrainView's Top camera on the flat island, straight down
 // through an orthographic projection (cameraMatrices()): the island and the
 // sea round it, with no fog and no traced reflections on the water.
+// 7: the Fly camera as high as it goes, looking a little down towards the
+// afternoon sun (its near plane, FlyCam's 0.1, decides how close to 1 the
+// far sea's depth is): the sea's end, the haze and the sky above it.
+// 8: the same, the other way: no sun by day, the moon at 22:00.
+// 9: as 8, 500 units to its side: the clouds stay behind, so others are seen.
 Camera camera(int which)
 {
     Camera c;
@@ -341,13 +355,20 @@ Camera camera(int which)
     const FishSpot &fish = fishSpot();
     const float x = fish.middle[0], y = fish.middle[1], z = fish.middle[2];
     const float low = (std::min)(fish.aside[1] + 3.0f, -3.0f);
-    const float views[6][2][3] = {
+    const float views[10][2][3] = {
         {{160.0f, 10.0f, -10.0f}, {0.0f, 6.0f, -10.0f}},
         {{x, 6.0f, z - 26.5f}, {x, y, z}},
         {{fish.aside[0], low, fish.aside[2]}, {x, (std::min)(y + 8.0f, -1.0f), z}},
         {{72.0f, 9.0f, 4.0f}, {47.0f, 0.5f, -17.0f}},
         {{x - 3.5f, 1.0f, z - 9.5f}, {x, y, z}},
-        {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}}};
+        {{189.5f, 6.0f, 505.0f}, {189.5f, -8.0f, 531.5f}},
+        {}, // (6, above)
+        {{0.0f, 600.0f, 0.0f}, {-990.0f, 424.0f, 139.0f}},
+        {{0.0f, 600.0f, 0.0f}, {990.0f, 424.0f, -139.0f}},
+        {{0.0f, 600.0f, -500.0f}, {990.0f, 424.0f, -639.0f}}};
+    if (which < 0 || which > 9)
+        return c; // (no such camera; MSVC's analysis asks)
+    const bool high = which >= 7;
     const float *eye = views[which][0], *at = views[which][1];
     const float up[3] = {0.0f, 1.0f, 0.0f};
     for (int k = 0; k < 3; ++k)
@@ -355,7 +376,8 @@ Camera camera(int which)
         c.eye[k] = eye[k];
         c.look[k] = at[k] - eye[k];
     }
-    perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, c.projection);
+    perspective(high ? 70.0f : 60.0f, static_cast<float>(kWidth) / kHeight, high ? 0.1f : 0.5f,
+                kFarPlane, c.projection);
     lookAt(eye, at, up, c.view);
     multiply(c.projection, c.view, c.viewProjection);
     return c;
@@ -434,6 +456,64 @@ double brightness(const std::vector<unsigned char> &rgba)
     for (size_t i = 0; i + 3 < rgba.size(); i += 4, ++pixels)
         sum += (rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3.0;
     return pixels ? sum / static_cast<double>(pixels) : 0.0;
+}
+
+// The brightness of each row of an eighth of the picture (0 the left one).
+std::vector<double> rowBrightness(const std::vector<unsigned char> &rgba, int eighth)
+{
+    std::vector<double> rows;
+    for (int y = 0; y < kHeight; ++y)
+    {
+        double sum = 0.0;
+        for (int x = kWidth * eighth / 8; x < kWidth * (eighth + 1) / 8; ++x)
+        {
+            const size_t i = (static_cast<size_t>(y) * kWidth + static_cast<size_t>(x)) * 4;
+            sum += (rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3.0;
+        }
+        rows.push_back(sum / (kWidth / 8));
+    }
+    return rows;
+}
+
+// Where the sea meets the sky in the pictures from high up (cameras 7 and 8:
+// the eye's level is row 180, and the clouds end above row 168), clear of the
+// glint's column. The sea ends about 4 rows under that level, in rows
+// kSeaFrom to kSeaTo: drop is the biggest step down there, how much darker
+// the sea is than the sky (row: where). Any other step (line: the biggest,
+// lineRow: where) is a line across the sea or the sky, the level itself
+// among them, where the sky turns into the haze; a gradient has none.
+// crease: how much the last 8 rows of sky change towards the haze, which is
+// flat (much: the sky ends in a crease, seen as a line too).
+const int kLevelRow = 180, kSeaFrom = 183, kSeaTo = 186;
+struct Horizon
+{
+    double drop = 0.0, line = 0.0, crease = 0.0;
+    int row = 0, lineRow = 0;
+};
+Horizon horizonOf(const std::vector<unsigned char> &rgba, int eighth)
+{
+    const std::vector<double> rows = rowBrightness(rgba, eighth);
+    Horizon found;
+    for (int y = 169; y < kHeight * 3 / 4; ++y)
+    {
+        const size_t at = static_cast<size_t>(y);
+        const double drop = rows[at - 1] - rows[at];
+        if (y >= kSeaFrom && y <= kSeaTo)
+        {
+            if (drop > found.drop)
+            {
+                found.drop = drop;
+                found.row = y;
+            }
+        }
+        else if (std::fabs(drop) > found.line)
+        {
+            found.line = std::fabs(drop);
+            found.lineRow = y;
+        }
+    }
+    found.crease = std::fabs(rows[kLevelRow] - rows[kLevelRow - 8]);
+    return found;
 }
 
 std::string readFile(const std::string &path)
@@ -2023,6 +2103,8 @@ int main(int argc, char **argv)
             bloom = bloom && run.bloomPasses[shot] == 1 + 2 * SeaPlan::kBloomBlurs;
         expect(bloom, "the bloom's seven passes were drawn in every shot");
         expect(run.godRays[1] && !run.godRays[5], "the god rays: towards the sun, not under water");
+        expect(run.godRays[kHighShot] && !run.godRays[kHighShot + 1],
+               "the god rays in the picture from high up towards the sun, not away from it");
         expect(run.bloomOffPasses == 0 && run.bloomOffRays,
                "with Bloom off, no bloom passes, but the god rays still");
         expect(run.raysOffPasses == 0 && !run.raysOffRays, "with God Rays off as well, neither");
@@ -2305,6 +2387,58 @@ int main(int argc, char **argv)
                     name.c_str(), different, total, most);
         expect(different * 100 <= total * allowed,
                (name + ": OpenGL and Vulkan drew the same sky and sea").c_str());
+        if (shot >= kHighShot && shot < kMovedShot)
+            // The sea ended 2900 units out, 12 degrees under the horizon from
+            // up here, and a band of plain haze filled the rest; and the god
+            // rays took the sea past 2300 units for sky and laid their veil
+            // over it, a line across the sea.
+            for (const std::vector<unsigned char> *picture : {&opengl[shot], &vk[shot]})
+                for (int eighth : {0, 7})
+                {
+                    if (shot == kHighShot && eighth == 0)
+                        continue; // (next to the sun's column)
+                    const Horizon seen = horizonOf(*picture, eighth);
+                    std::printf("%s: the sea %.2f darker than the sky at row %d; the biggest "
+                                "other step %.2f, at row %d; %.2f over the last of the sky\n",
+                                name.c_str(), seen.drop, seen.row, seen.line, seen.lineRow,
+                                seen.crease);
+                    if (shot == kHighShot + 2) // (by night both are as dark)
+                        expect(seen.drop < 2.5, "no line where the sea ends at night");
+                    else
+                        expect(seen.drop > 4.0, "the sea reaches the horizon");
+                    expect(seen.crease < 1.8, "the sky meets the haze without a crease");
+                    expect(seen.line < 2.5, "no other line across the far sea");
+                }
+        if (shot == kMovedShot)
+            // (the sky alone, above row 160: before, the clouds went along
+            // with the camera and it was the same picture)
+            for (const auto *shots : {&opengl, &vk})
+            {
+                const std::ptrdiff_t sky = static_cast<std::ptrdiff_t>(kWidth) * 160 * 4;
+                const std::vector<unsigned char> &here = (*shots)[kHighShot + 1],
+                                                 &there = (*shots)[kMovedShot];
+                if (here.end() - here.begin() < sky || there.end() - there.begin() < sky)
+                    continue;
+                int farthest = 0;
+                const int moved = differing({here.begin(), here.begin() + sky},
+                                            {there.begin(), there.begin() + sky}, 8, farthest);
+                std::printf("%s: %d of %d pixels of sky differ from the first place's\n",
+                            name.c_str(), moved, kWidth * 160);
+                expect(moved * 5 > kWidth * 160, "the clouds stay behind as the camera moves");
+            }
+        if (shot == kTopShot)
+            // The sea past the island mirrors the pale clouds straight above
+            // it (the picture's top 20 rows, about 184). The mirrored view is
+            // orthographic too and has no one eye to see the clouds from:
+            // taken from one, they came out as NaN, and the sea without them
+            // (141).
+            for (const std::vector<unsigned char> *picture : {&opengl[shot], &vk[shot]})
+            {
+                const std::ptrdiff_t strip = static_cast<std::ptrdiff_t>(kWidth) * 20 * 4;
+                const double sea = brightness({picture->begin(), picture->begin() + strip});
+                std::printf("%s: the sea's brightness %.1f\n", name.c_str(), sea);
+                expect(sea > 160.0, "the Top camera's sea mirrors the clouds");
+            }
         if (shot == kTopShot)
         {
             // Step 10f: the Top camera's pond. Vulkan traced its reflection

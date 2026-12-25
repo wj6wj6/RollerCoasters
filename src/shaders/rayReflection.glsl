@@ -60,9 +60,11 @@ struct RaySurface
 {
     vec4 base;   // the picture times the paint, gamma as sun.frag's
     vec3 normal; // the world's
+    vec3 face;   // its triangle's own, whichever way (a plant's normal points up)
     vec4 extra;  // glow, warm light (minus), block light, sky light: sun.frag's
     float material;
     bool foliage;
+    bool sways;  // a plant that is drawn swaying (one of its corners says so)
 };
 
 vec3 rayVec3(RayFloats from, uint at)
@@ -104,6 +106,7 @@ RaySurface raySurface(RayHit hit, float width)
     vec3 normal = vec3(0.0);
     vec4 paint = vec4(0.0);
     vec4 extra = vec4(0.0);
+    bool sways = false;
     for (int k = 0; k < 3; ++k)
     {
         uint at = corner[k];
@@ -113,6 +116,7 @@ RaySurface raySurface(RayHit hit, float width)
         if (blocks) // BlockMesh::PackedVertex
         {
             extra += share[k] * vec4(rayVec3(floats, at + 5u), floats.value[at + 8u]);
+            sways = sways || floats.value[at + 6u] > 0.0;
             normal += share[k] * unpackSnorm4x8(words.word[at + 9u]).xyz;
             paint += share[k] * unpackUnorm4x8(words.word[at + 10u]);
         }
@@ -140,6 +144,8 @@ RaySurface raySurface(RayHit hit, float width)
     s.base = vec4(paint.rgb, 1.0) *
              textureLod(rayPictures[nonuniformEXT(picture)], uv, max(level, 0.0));
     s.normal = normalize(hit.turn * normal);
+    s.face = normalize(hit.turn * cross(p[1] - p[0], p[2] - p[0]));
+    s.sways = sways;
     s.extra = extra;
     s.material = material;
     return s;
@@ -162,11 +168,16 @@ vec3 rayShade(RaySurface s, vec3 p, vec3 dir)
     albedo *= mix(1.0, 0.6, wet);
 
     // One ray at the middle of the sun: its shadow's soft edge would not
-    // show in the mirror. (Shadows Off: none, as everywhere.)
-    bool turned = dot(n, l) > 0.0 || s.foliage || extra.y > 0.0;
+    // show in the mirror. (Shadows Off: none, as everywhere; from the shadow
+    // maps: what moves casts none there, so none here.) It starts off the
+    // face on the light's side, as sun.frag's shadowTraced().
+    bool turned = dot(n, l) > 0.0 || s.foliage || s.sways;
     float shadow = turned ? 1.0 : 0.0;
-    if (turned && sun.fine.w > 0.5 &&
-        rayBlocked(p + (dot(n, dir) > 0.0 ? -n : n) * 0.02, l, extra.y > 0.0 ? kRaySolid : kRaySolid | kRayPlants))
+    vec3 off = abs(dot(s.face, n)) < 0.7 ? s.face : n;
+    uint mask = s.sways ? kRaySolid : kRaySolid | kRayPlants;
+    if (sun.fine.w > 1.5)
+        mask |= kRayMovers | kRaySeaLife;
+    if (turned && sun.fine.w > 0.5 && rayBlocked(p + (dot(off, l) < 0.0 ? -off : off) * 0.02, l, mask))
         shadow = 0.0;
     if (shadow > 0.0 && sun.cloudArea.w >= 0.0)
     {
