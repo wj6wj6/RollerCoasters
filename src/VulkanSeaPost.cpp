@@ -63,6 +63,24 @@ constexpr int kBlurSets = 2 * (SeaPlan::kBloomBlurs + SeaPlan::kMurkBlurs);
 //
 // * The programs, once
 //========================================================================
+PipelineSetup VulkanSea::wetShape()
+{
+    PipelineSetup over = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::wetFrag,
+                                   sizeof(SpirV::wetFrag));
+    over.blend = PipelineSetup::Blend::Over;
+    return over;
+}
+
+// (step 10d: the traced reflections added, OpenGL's glBlendFunc(GL_ONE,
+// GL_ONE))
+PipelineSetup VulkanSea::materialsShape()
+{
+    PipelineSetup add = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert),
+                                  SpirV::materialsFrag, sizeof(SpirV::materialsFrag));
+    add.blend = PipelineSetup::Blend::Add;
+    return add;
+}
+
 bool VulkanSea::startPost(std::string &error)
 {
     if (!makeProgram(m_bright, SeaGlsl::Program::Bright, 1, error) ||
@@ -79,14 +97,6 @@ bool VulkanSea::startPost(std::string &error)
     PipelineSetup multiply = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert),
                                        SpirV::aoApplyFrag, sizeof(SpirV::aoApplyFrag));
     multiply.blend = PipelineSetup::Blend::Multiply;
-    PipelineSetup over = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::wetFrag,
-                                   sizeof(SpirV::wetFrag));
-    over.blend = PipelineSetup::Blend::Over;
-    // (step 10d: the traced reflections added, OpenGL's glBlendFunc(GL_ONE,
-    // GL_ONE))
-    PipelineSetup add = quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert),
-                                  SpirV::materialsFrag, sizeof(SpirV::materialsFrag));
-    add.blend = PipelineSetup::Blend::Add;
     return makePipeline(m_bright,
                         quadShape(SpirV::seaQuadVert, sizeof(SpirV::seaQuadVert), SpirV::brightFrag,
                                   sizeof(SpirV::brightFrag)),
@@ -108,8 +118,8 @@ bool VulkanSea::startPost(std::string &error)
                                   sizeof(SpirV::ssaoFrag)),
                         kHdrFormat, none, false, error) &&
            makePipeline(m_aoApply, multiply, kHdrFormat, none, false, error) &&
-           makePipeline(m_wet, over, kHdrFormat, none, false, error) &&
-           makePipeline(m_materials, add, kHdrFormat, none, false, error);
+           makePipeline(m_wet, wetShape(), kHdrFormat, none, false, error) &&
+           makePipeline(m_materials, materialsShape(), kHdrFormat, none, false, error);
 }
 
 // The bloom's two pictures at half the window's size, the glow's two at a
@@ -267,7 +277,8 @@ void VulkanSea::fillPost(int frame)
         b.floats("uTexel", texel, 2);
         b.number("uWetness", weather.wetness);
         b.number("uRain", weather.rain);
-        b.integer("uSsrOn", m_reflectionsPlan.screenSpace ? 1 : 0); // (Water Reflections)
+        // (Water Reflections; ADR 0037: or rays)
+        b.integer("uSsrOn", m_reflectionsPlan.screenSpace || wetByRays() ? 1 : 0);
         b.number("uTime", m_time);
         b.number("uWaterLevel", m_waterLevel);
         b.floats("uZenith", sky.zenith, 3);
@@ -393,10 +404,9 @@ void VulkanSea::overScene(VkCommandBuffer commands, int frame, Program &program,
     vkCmdSetViewport(commands, 0, 1, &viewport);
     const VkRect2D scissor{{0, 0}, m_scene.extent};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, program.pipeline);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, program.layout, 0, 1,
-                            &program.sets[static_cast<size_t>(frame * program.copies)].set, 0,
-                            nullptr);
+    const bool rays = &program != &m_wet || wetByRays();
+    bindProgram(commands, frame, program, 0, program.pipeline,
+                rays ? program.rayPipeline : VK_NULL_HANDLE);
     const VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &m_quad, &offset);
     vkCmdDraw(commands, 6, 1, 0, 0);

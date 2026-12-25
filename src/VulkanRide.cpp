@@ -129,13 +129,16 @@ bool VulkanRide::makeTextures(TrackPictures track, std::string &error)
 
 // Points texture t's set at its image: the track's wrap and blend
 // between levels, the white one and the train's are clamped.
+VkDescriptorImageInfo VulkanRide::pictureOf(size_t t) const
+{
+    const int k = static_cast<int>(t);
+    return {k == kWood || k == kIron ? m_repeat : m_clamp, m_textures[t].image.view,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+}
+
 void VulkanRide::writeTextureSet(size_t t)
 {
-    VkDescriptorImageInfo image{};
-    const int k = static_cast<int>(t);
-    image.sampler = k == kWood || k == kIron ? m_repeat : m_clamp;
-    image.imageView = m_textures[t].image.view;
-    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    const VkDescriptorImageInfo image = pictureOf(t);
     VkWriteDescriptorSet write{};
     write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     write.dstSet = m_textures[t].set;
@@ -168,6 +171,8 @@ bool VulkanRide::setPictures(TrackPictures track, std::string &error)
     m_renderer->waitIdle(); // the frames in flight may still read the old ones
     for (Texture &texture : m_textures)
         destroyImage(m_device, texture.image);
+    if (m_rays)
+        m_rays->picturesChanged();
     if (!uploadPictures(std::move(track), error))
         return false; // (the caller stops drawing with Vulkan: as any failure)
     for (size_t t = 0; t < m_textures.size(); ++t)
@@ -533,15 +538,20 @@ bool VulkanRide::castsRays(const TrainModel::Part &part) const
 bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
 {
     m_rays = &rays;
-    if (hasTrack() && !m_trackShape.made())
+    if (hasTrack())
     {
         VulkanRays::Triangles track;
         track.vertices = rays.addressOf(m_trackVertices);
         track.stride = sizeof(TrackVertex);
         track.vertexCount = static_cast<uint32_t>(m_trackVertexCount);
         track.indices = rays.addressOf(m_trackIndexBuffer);
-        track.triangles = m_trackIndices / 3;
-        if (!rays.make({track}, m_trackShape, error))
+        track.triangles = m_woodIndices / 3;
+        VulkanRays::Triangles iron = track;
+        iron.indices += static_cast<VkDeviceSize>(m_woodIndices) * sizeof(uint32_t);
+        iron.triangles = (m_trackIndices - m_woodIndices) / 3;
+        if ((track.triangles > 0 && !m_woodShape.made() &&
+             !rays.make({track}, m_woodShape, error)) ||
+            (iron.triangles > 0 && !m_ironShape.made() && !rays.make({iron}, m_ironShape, error)))
             return false;
     }
     for (const TrainModel::Part &part : m_parts)
@@ -564,25 +574,52 @@ bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
     return true;
 }
 
-void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer, int)
+void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
 {
+    (void)commands; // (nothing here changes its shape)
+    (void)frame;
+    // for the reflections: the pictures, and what draw() pushes for each
+    std::vector<VkDescriptorImageInfo> pictures;
+    for (size_t t = 0; t < m_textures.size(); ++t)
+        pictures.push_back(pictureOf(t));
+    const uint32_t firstPicture = rays.pictures(pictures);
     VulkanRays::Object object;
-    if (drawsTrack() && m_trackShape.made())
+    if (drawsTrack())
     {
         object.vertices = rays.addressOf(m_trackVertices);
         object.vertexStride = sizeof(TrackVertex);
-        rays.add(m_trackShape, VulkanRays::kSolid, object);
+        object.indices = rays.addressOf(m_trackIndexBuffer);
+        object.picture = firstPicture + kWood;
+        rays.add(m_woodShape, VulkanRays::kSolid, object);
+        object.indices += static_cast<uint64_t>(m_woodIndices) * sizeof(uint32_t);
+        object.picture = firstPicture + kIron;
+        object.material = Materials::tag(Materials::Steel);
+        rays.add(m_ironShape, VulkanRays::kSolid, object);
     }
     if (m_parts.empty() || m_trainVertices == VK_NULL_HANDLE)
         return;
     const VkDeviceAddress train = rays.addressOf(m_trainVertices);
     object.vertexStride = sizeof(TrainModel::Vertex);
+    object.indices = rays.addressOf(m_trainIndexBuffer);
     for (const TrainModel::Part &part : m_parts)
     {
         const auto shape = m_partShapes.find({part.first, part.count});
         if (!castsRays(part) || shape == m_partShapes.end())
             continue;
         object.vertices = train + static_cast<VkDeviceSize>(part.first) * object.vertexStride;
+        const size_t picture = part.picture < 0 ? static_cast<size_t>(kWhite)
+                                                : static_cast<size_t>(kTrainPictures) +
+                                                      static_cast<size_t>(part.picture);
+        if (picture >= m_textures.size())
+            continue; // (as draw() leaves it out)
+        object.picture = firstPicture + static_cast<uint32_t>(picture);
+        object.colour = 0xff000000u | static_cast<uint32_t>(part.colour[0]) |
+                        static_cast<uint32_t>(part.colour[1]) << 8 |
+                        static_cast<uint32_t>(part.colour[2]) << 16;
+        object.glow = part.glow;
+        object.warm = part.warm;
+        object.skyLight = part.sky;
+        object.material = Materials::tag(static_cast<Materials::Id>(part.material));
         rays.add(shape->second, part.model, VulkanRays::kSolid, object);
     }
 }
@@ -590,7 +627,10 @@ void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer, int)
 void VulkanRide::dropTrack()
 {
     if (m_rays)
-        m_rays->drop(m_trackShape);
+    {
+        m_rays->drop(m_woodShape);
+        m_rays->drop(m_ironShape);
+    }
     m_trackVertexCount = 0;
     destroyBuffer(m_device, m_trackVertices, m_trackVertexMemory);
     destroyBuffer(m_device, m_trackIndexBuffer, m_trackIndexMemory);
@@ -968,6 +1008,8 @@ void VulkanRide::stop()
     for (auto &part : m_partShapes)
         m_rays->drop(part.second);
     m_partShapes.clear();
+    if (m_rays)
+        m_rays->picturesChanged();
     m_rays = nullptr;
     destroyBuffer(m_device, m_trainVertices, m_trainVertexMemory);
     destroyBuffer(m_device, m_trainIndexBuffer, m_trainIndexMemory);

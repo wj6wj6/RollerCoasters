@@ -970,6 +970,23 @@ const char *const kWaterFragmentTail = R"GLSL(
     vec3 Rworld = reflect(-V, N);
     if ((uIsland == 0 || fall < 0.5) && Rworld.y < 0.02)
         Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
+    // Which way the reflection is looked up. By rays (REFLECT_RAYS) the open
+    // sea has no mirrored picture, and looks everything up along it: with the
+    // ripples' whole slope the shore came apart into specks and the clouds
+    // into hard, flickering scraps, where the picture is only pushed about a
+    // little; so the ripples turn it by a part of their slope, less the
+    // farther off, where a pixel holds many of them and one ray sees one. The
+    // clouds need it calmer than the shore, which may well waver.
+    vec3 Rsky = Rworld;
+    vec3 Rmirror = Rworld;
+    bool pictured = uPlanarOn != 0;
+#ifdef REFLECT_RAYS
+    if (uIsland == 0) {
+        Rsky = calmMirror(V, N, clamp(2.0 / dist, 0.03, 0.2));
+        Rmirror = calmMirror(V, N, clamp(10.0 / dist, 0.03, 0.2));
+        pictured = false;
+    }
+#endif
 
     // Reflection: for the open sea, softly ripple-filtered planar reflection
     // blended smoothly into skyRefl near distorted screen borders (preventing
@@ -980,9 +997,9 @@ const char *const kWaterFragmentTail = R"GLSL(
     vec3 skyFrom = skyMirrored(uCamPos, P.y);
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
-    } else if (uIsland == 0 && uPlanarOn == 0) {
+    } else if (uIsland == 0 && !pictured) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
-        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+        refl = skyDomeColor(skyFrom, Rsky, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
                             uDusk, uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
@@ -1013,10 +1030,17 @@ const char *const kWaterFragmentTail = R"GLSL(
                        uZenith * 0.04,
                    refl, smoothstep(0.45, 0.96, vSkyLight));
     }
+#ifdef REFLECT_RAYS
+    // (the stars are in the mirrored picture alone, drawn by night)
+    if (uIsland == 0 && uPlanarOn != 0) {
+        vec3 planar = texture2D(uReflection, clamp(suv + distort * 1.35, vec2(0.002), vec2(0.998))).rgb;
+        refl = mix(refl, planar, smoothstep(0.0, 0.6, uNight));
+    }
+#endif
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);
-        vec4 hit = traceReflection(waterView, viewRot * Rworld, viewRot * plane);
+        vec4 hit = traceReflection(waterView, viewRot * Rmirror, viewRot * plane);
         if (uIsland != 0 && fall < 0.5) {
             // On still water three more rays, their normals turned a little
             // each way, so where a tree's reflection ends it fades into the
@@ -2415,9 +2439,69 @@ std::string precise(std::string glsl)
     return glsl;
 }
 
+namespace
+{
+// ADR 0037, stage 2: a second build (REFLECT_RAYS) of the three programs that
+// trace reflections on screen, which traces them through the world instead
+// (rayReflection.glsl). Vulkan's alone; without the define it is as if these
+// lines were not there. They stand before the program's own part, so only
+// its calls change name.
+const char *const kRayReflection = R"GLSL(
+#ifdef REFLECT_RAYS
+#define RAYS_SET 1
+#define RAY_PICTURES_SET 2
+#include "rayTracing.glsl"
+#include "rayReflection.glsl"
+#define traceReflection traceReflectionRays
+#endif
+)GLSL";
+// ... and before it, for those that do not have it, MaterialOptics.h's
+const char *const kRaysOnly = "\n#ifdef REFLECT_RAYS\n";
+const char *const kRaysEnd = "#endif\n";
+// (the water knows only the world's way into the view: turned and moved back)
+const char *const kRayFromWater = R"GLSL(
+#ifdef REFLECT_RAYS
+#define RAY_CONE 3.0 // (the ripples spread what they mirror)
+// The way back from the water with `part` of the ripples' slope, never into it.
+vec3 calmMirror(vec3 V, vec3 N, float part)
+{
+    vec3 R = reflect(-V, normalize(vec3(N.x * part, N.y, N.z * part)));
+    return normalize(vec3(R.x, max(abs(R.y), 0.004), R.z));
+}
+mat4 rayViewToWorld()
+{
+    mat3 turn = transpose(mat3(uView));
+    return mat4(vec4(turn[0], 0.0), vec4(turn[1], 0.0), vec4(turn[2], 0.0),
+                vec4(-(turn * uView[3].xyz), 1.0));
+}
+#endif
+)GLSL";
+const char *const kRayFromScreen = R"GLSL(
+#ifdef REFLECT_RAYS
+#define RAY_CONE 1.0
+mat4 rayViewToWorld()
+{
+    return uInvView;
+}
+#endif
+)GLSL";
+// (first in the file, as #extension lines must be)
+const char *const kRayExtensions = R"GLSL(#ifdef REFLECT_RAYS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_GOOGLE_include_directive : require
+#endif
+)GLSL";
+} // namespace
+
 Port port(Program program)
 {
     std::vector<const char *> vertexParts, fragmentParts;
+    // where the traced reflections go in, before the program's own part
+    std::vector<const char *> rayParts;
+    size_t raysAt = 0;
     bool flip = false;
     switch (program)
     {
@@ -2437,6 +2521,8 @@ Port port(Program program)
                          kWaterSurfaceFragmentGlsl,
                          kWaterFragment,
                          kWaterFragmentTail};
+        rayParts = {kRaysOnly, kMaterialOpticsGlsl, kRaysEnd, kRayFromWater, kRayReflection};
+        raysAt = 5; // (after the sky's functions, which it calls)
         break;
     case Program::Tonemap:
         vertexParts = {kQuadVertex};
@@ -2490,16 +2576,27 @@ Port port(Program program)
     case Program::Wet:
         vertexParts = {kQuadVertex};
         fragmentParts = {kNoise, kSkyHorizonGlsl, kSsrGlsl, kWetFragment};
+        rayParts = {kRaysOnly, kMaterialOpticsGlsl, kRaysEnd, kRayFromScreen, kRayReflection};
+        raysAt = 3;
         break;
     case Program::Materials:
         vertexParts = {kQuadVertex};
         fragmentParts = {kSsrGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl, kMaterialFragment};
+        rayParts = {kRayFromScreen, kRayReflection};
+        raysAt = 3;
         break;
     }
     Port result;
     std::string vertex = joined(vertexParts), fragment = joined(fragmentParts);
     result.openGlVertex = "#version 120\n" + vertex;
     result.openGlFragment = "#version 120\n" + fragment;
+    const bool rays = !rayParts.empty();
+    if (rays)
+    {
+        fragmentParts.insert(fragmentParts.begin() + static_cast<std::ptrdiff_t>(raysAt),
+                             rayParts.begin(), rayParts.end());
+        fragment = joined(fragmentParts);
+    }
     std::vector<Declared> uniforms, varyings;
     if (!takeOut(vertex, "uniform", uniforms, result.error) ||
         !takeOut(fragment, "uniform", uniforms, result.error) ||
@@ -2548,9 +2645,12 @@ Port port(Program program)
     // Each stage declares the block when it names one of its uniforms, and
     // the samplers it names (the same block, bindings and layout either
     // way): so every full screen pass has the same vertex shader.
-    const auto declarations = [&](const std::string &stage) {
-        std::string head = "#version 450\n";
+    const auto declarations = [&](const std::string &stage, bool withRays) {
+        // (rays need 4.60: the same code but for the version it names)
+        std::string head = withRays ? "#version 460\n" : "#version 450\n";
         head += kNote;
+        if (withRays)
+            head += kRayExtensions;
         bool usesBlock = false;
         for (const Declared &d : block)
             usesBlock = usesBlock || replaceWord(stage, d.name, "") != stage;
@@ -2568,7 +2668,8 @@ Port port(Program program)
                         result.samplers[i].type + " " + result.samplers[i].name + ";\n";
         return head;
     };
-    std::string vertexHead = declarations(vertex), fragmentHead = declarations(fragment);
+    std::string vertexHead = declarations(vertex, false),
+                fragmentHead = declarations(fragment, rays);
     if (replaceWord(vertex, "glVertex", "") != vertex)
         vertexHead += "layout(location = 0) in vec4 glVertex;\n";
     if (replaceWord(vertex, "glMultiTexCoord0", "") != vertex)

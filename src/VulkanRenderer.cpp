@@ -375,8 +375,17 @@ bool VulkanRenderer::makeDevice(std::string &error)
         features12.pNext = &structures;
         structures.pNext = &rays;
         vkGetPhysicalDeviceFeatures2(m_gpu, &offered);
-        m_rayTracing =
-            features12.bufferDeviceAddress && structures.accelerationStructure && rays.rayQuery;
+        // (and every picture in one array, for what a reflection's ray hits)
+        VkPhysicalDeviceProperties card{};
+        vkGetPhysicalDeviceProperties(m_gpu, &card);
+        const uint32_t pictures = 2048; // VulkanRays::kPictures and what else a shader reads
+        m_rayTracing = features12.bufferDeviceAddress && structures.accelerationStructure &&
+                       rays.rayQuery && has.shaderSampledImageArrayDynamicIndexing &&
+                       features12.shaderSampledImageArrayNonUniformIndexing &&
+                       features12.descriptorBindingPartiallyBound &&
+                       card.limits.maxPerStageDescriptorSamplers >= pictures &&
+                       card.limits.maxPerStageDescriptorSampledImages >= pictures &&
+                       card.limits.maxPerStageResources >= pictures;
     }
     if (m_rayTracing)
     {
@@ -384,6 +393,9 @@ bool VulkanRenderer::makeDevice(std::string &error)
         features12 = {};
         features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
         features12.bufferDeviceAddress = VK_TRUE;
+        features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+        features12.descriptorBindingPartiallyBound = VK_TRUE;
+        features.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
         structures = {};
         structures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
         structures.accelerationStructure = VK_TRUE;

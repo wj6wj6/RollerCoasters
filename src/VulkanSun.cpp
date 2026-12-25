@@ -449,13 +449,17 @@ void VulkanSun::setPass(int pass, const float camera[3], float clipBelowY, bool 
 bool VulkanSun::materialsTraced() const
 {
     // (under the water the sea says it is not traceable: its own passes)
-    return m_passInput[kScenePass].traceable && SeaPlan::materialsTraced(m_input, false);
+    // (ADR 0037: with ray-traced reflections those that mirror the sky alone
+    // are traced too; Reflections Off stays off)
+    const bool byRays = mirrorsOn() && materialsMirror() && !m_input.orthographic;
+    return m_passInput[kScenePass].traceable &&
+           (byRays || SeaPlan::materialsTraced(m_input, false));
 }
 
 void VulkanSun::readyRays()
 {
     m_raysReady = false;
-    if (!m_wantRays || !m_rays.started() || !m_rayError.empty())
+    if (!(m_wantRays || m_wantMirrored) || !m_rays.started() || !m_rayError.empty())
         return; // (a failure is not tried again every frame: setRayShadows)
     for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
         for (Caster *caster : *casters)
@@ -515,7 +519,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     }
 
     // ADR 0037: where everything stands now, for this frame's rays
-    const bool traced = raysOn();
+    const bool traced = raysOn() || mirrorsOn();
     if (traced)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
@@ -547,7 +551,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     copy3(p.sky.sunDir, data.sunDirection, p.sky.dusk);
     copy3(p.sunColor, data.sunColour, p.daylight);
     const float fine[4] = {p.fine.normalOffset, p.fine.depthBias, p.fine.texel,
-                           shadows ? 1.0f : 0.0f};
+                           shadows ? (raysOn() ? 2.0f : 1.0f) : 0.0f};
     const bool farOn = shadows && p.farUsed && m_farState.valid && m_farSize > 0;
     m_fineOn = shadows;
     m_coarseOn = farOn;

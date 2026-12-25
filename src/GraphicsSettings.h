@@ -120,6 +120,9 @@ struct GraphicsSettings
     // Vulkan only, and only on a graphics card that traces rays; elsewhere
     // the picture is as without it, and the choice kept
     bool rayShadows = false;
+    // ... and RT Reflections: what the water, wet ground and the special
+    // materials mirror, where Water and Block Reflections are not Off
+    bool rayReflections = false;
     // Render Scale: the shader path's 3D picture drawn at this share of the
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);
     // kRenderScales lists the steps the menu cycles
@@ -184,7 +187,7 @@ struct GraphicsSettings
     // F3's line: "Graphics: High (shader, high shadows, bloom, god rays,
     // high SSAO, screen reflections, high water reflections)", what the
     // details are after the preset's name (fewer particles, plainer or no
-    // clouds, RT shadows and a Render Scale below 100% when they are).
+    // clouds, the ray tracing and a Render Scale below 100% when they are).
     std::string summary() const;
 
     bool operator==(const GraphicsSettings &other) const;

@@ -591,11 +591,12 @@ void VulkanTerrain::rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t>
                              uint32_t ends[3]) const
 {
     const auto take = [&](const Range &range) {
+        const uint32_t word = VulkanRays::quadWord(range.texture, range.material);
         for (int first = range.first; first + 4 <= range.first + range.count; first += 4)
         {
             const uint32_t v = static_cast<uint32_t>(first);
             quads.push_back(v);
-            quads.push_back(range.texture);
+            quads.push_back(word);
             for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
                 indices.push_back(v + corner);
         }
@@ -701,6 +702,11 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
 {
     if (!m_raysMade)
         return;
+    std::vector<VkDescriptorImageInfo> pictures;
+    for (size_t t = 0; t < m_textures.size(); ++t)
+        pictures.push_back(
+            {*m_samplers[t], m_textures[t].image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+    m_blockObject.picture = m_plantObject.picture = rays.pictures(pictures);
     if (m_moving)
     {
         addMovingRays(rays, commands, frame);
@@ -711,7 +717,7 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
 }
 
 // What moves, as it stands this frame: its boxes made again in the frame's
-// own commands. (Too little to matter if it cannot be: no shadow.)
+// own commands. (Too little to matter if it cannot be: no shadow, no reflection.)
 void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
 {
     const VkBuffer vertices = vertexBuffer(frame);
@@ -770,6 +776,7 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
     object.quads = quads;
     object.holes = rays.addressOf(m_holeBuffer);
     object.cutoutQuad = ends[0];
+    object.picture = m_blockObject.picture;
     rays.add(m_movingShape.shapes[frame], VulkanRays::kMovers, object);
 }
 
@@ -779,6 +786,7 @@ void VulkanTerrain::dropRays()
     m_raysMade = false;
     if (!m_rays)
         return;
+    m_rays->picturesChanged();
     m_rays->drop(m_movingShape);
     for (MovingTable &table : m_movingTables)
     {

@@ -15,15 +15,24 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Ray
 {
     float value[];
 };
-// VulkanRays::Object, std430: 32 bytes. Addresses as two words, low first,
+// VulkanRays::Object, std430: 64 bytes. Addresses as two words, low first,
 // so no card has to do 64-bit sums here.
 struct RayObject
 {
     uvec2 vertices;    // a vertex: its position, then its texture coordinate (blocks)
-    uvec2 quads;       // two words a quad of blocks: its first vertex, its texture
+    uvec2 quads;       // two words a quad of blocks: its first vertex, its texture (the low
+                       // half) and four times its material's tag (Materials::tag())
     uvec2 holes;       // VulkanRays::holes()
     uint cutoutQuad;   // the first quad with holes
     uint vertexStride; // bytes
+    // what a reflection wants to know beside (rayReflection.glsl)
+    uvec2 indices;     // three a triangle (the track, the train); 0: blocks' quads
+    uint picture;      // the number of its picture (blocks: of texture 0)
+    uint colour;       // the paint over it, four bytes
+    float glow;        // what blocks have in each vertex
+    float warm;
+    float skyLight;
+    float material;
 };
 layout(set = RAYS_SET, binding = 4) uniform accelerationStructureEXT rayScene;
 layout(set = RAYS_SET, binding = 5, std430) readonly buffer RayObjects
@@ -58,7 +67,7 @@ bool rayHole(RayObject object, uint quad, uint triangle, vec2 bary)
 {
     RayWords quads = RayWords(object.quads);
     uint firstVertex = quads.word[quad * 2u];
-    uint pictureNumber = quads.word[quad * 2u + 1u];
+    uint pictureNumber = quads.word[quad * 2u + 1u] & 0xffffu;
     vec2 at = rayUv(object, firstVertex, triangle, bary);
     RayWords holes = RayWords(object.holes);
     uint start = holes.word[pictureNumber * 2u];
