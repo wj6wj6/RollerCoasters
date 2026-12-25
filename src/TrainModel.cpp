@@ -353,7 +353,12 @@ struct Shapes
 struct StaticMesh
 {
     std::vector<TrainVertex> vertices; // every level's, one after the other
+    // each quad's two triangles, 0 1 2 and 0 2 3 as Vulkan has them: how
+    // OpenGL splits a GL_QUADS is the driver's choice, and on a rounded
+    // shape the split shows in the shading
+    std::vector<unsigned int> indices;
     unsigned int buffer = 0;
+    unsigned int indexBuffer = 0;
     bool bufferStale = true;
     Shapes shapes[TrainModel::kMaxSubdivision + 1]; // 0: the block game's boxes
 } gMesh;
@@ -917,22 +922,38 @@ bool bindMesh()
     if (gMesh.vertices.empty())
         return false;
 
+    const size_t quads = gMesh.vertices.size() / 4;
+    if (gMesh.indices.size() != quads * 6)
+    {
+        gMesh.indices.clear();
+        gMesh.indices.reserve(quads * 6);
+        for (size_t quad = 0; quad < quads; ++quad)
+            for (unsigned int corner : {0u, 1u, 2u, 0u, 2u, 3u})
+                gMesh.indices.push_back(static_cast<unsigned int>(quad * 4) + corner);
+        gMesh.bufferStale = true;
+    }
+
     const char *base = reinterpret_cast<const char *>(gMesh.vertices.data());
     if (GLAD_GL_VERSION_1_5)
     {
         if (gMesh.buffer == 0)
         {
-            GLuint buffer = 0;
-            glGenBuffers(1, &buffer);
-            gMesh.buffer = buffer;
+            GLuint buffers[2] = {};
+            glGenBuffers(2, buffers);
+            gMesh.buffer = buffers[0];
+            gMesh.indexBuffer = buffers[1];
             gMesh.bufferStale = true;
         }
         glBindBuffer(GL_ARRAY_BUFFER, gMesh.buffer);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gMesh.indexBuffer);
         if (gMesh.bufferStale)
         {
             glBufferData(GL_ARRAY_BUFFER,
                          static_cast<GLsizeiptr>(gMesh.vertices.size() * sizeof(TrainVertex)),
                          gMesh.vertices.data(), GL_STATIC_DRAW);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(gMesh.indices.size() * sizeof(unsigned int)),
+                         gMesh.indices.data(), GL_STATIC_DRAW);
             gMesh.bufferStale = false;
         }
         base = nullptr;
@@ -951,8 +972,14 @@ bool bindMesh()
 
 void drawRange(const MeshRange &r)
 {
-    if (r.count > 0)
-        glDrawArrays(GL_QUADS, r.first, r.count);
+    if (r.count <= 0)
+        return;
+    // from the index buffer bound, or the memory (bindMesh())
+    const size_t first = static_cast<size_t>(r.first / 4 * 6);
+    const void *indices = gMesh.indexBuffer != 0
+                              ? reinterpret_cast<const void *>(first * sizeof(unsigned int))
+                              : static_cast<const void *>(gMesh.indices.data() + first);
+    glDrawElements(GL_TRIANGLES, r.count / 4 * 6, GL_UNSIGNED_INT, indices);
 }
 
 // The see-through layer of a skin (a hat, a jacket's collar): cut out where
@@ -967,7 +994,7 @@ void drawOuterRange(const MeshRange &r)
         glEnable(GL_ALPHA_TEST);
         glAlphaFunc(GL_GREATER, 0.5f);
     }
-    glDrawArrays(GL_QUADS, r.first, r.count);
+    drawRange(r);
     if (gFixedPipeline)
         glDisable(GL_ALPHA_TEST);
 }
@@ -1596,7 +1623,7 @@ void TrainModel::releaseTextures()
     const std::shared_ptr<const TexturePack::Pack> pack = gTextures.pack;
     gTextures = Textures();
     gTextures.pack = pack;
-    gMesh.buffer = 0;
+    gMesh.buffer = gMesh.indexBuffer = 0;
     gMesh.bufferStale = true;
 }
 
@@ -1667,7 +1694,10 @@ void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shad
             glPopMatrix();
         }
         if (gMesh.buffer != 0)
+        {
             glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        }
     }
     gCarSky = 1.0f;
     glow(0.0f);

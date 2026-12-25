@@ -966,9 +966,13 @@ void GameMenu::drawRide(TrainWindow &tw, ui::Gui &gui)
         s.smoothTrain = true; // (choosing a level, or its cage, is asking to see it)
         tw.damageMe();
     }
-    if (gui.toggle(cage, "Cage", s.showCage))
+    // the plain train has no cage: the switch says what is to be seen, and
+    // the choice comes back with the smooth train
+    bool cageShown = s.smoothTrain && s.showCage;
+    if (gui.toggle(cage, "Cage", cageShown))
     {
-        s.smoothTrain = s.smoothTrain || s.showCage;
+        s.showCage = cageShown;
+        s.smoothTrain = s.smoothTrain || cageShown;
         tw.damageMe();
     }
     gui.text(gui.width() / 2, top(gui) + 4 * kRowStep - 2, trainText(s), ui::kGrey,
