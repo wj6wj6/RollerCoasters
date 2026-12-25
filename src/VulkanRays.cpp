@@ -447,7 +447,10 @@ uint32_t VulkanRays::pictures(const std::vector<VkDescriptorImageInfo> &images)
 {
     const uint32_t first = static_cast<uint32_t>(m_pictures.size());
     if (first + images.size() > kPictures)
+    {
+        m_overfull = true;
         return 0;
+    }
     m_pictures.insert(m_pictures.end(), images.begin(), images.end());
     return first;
 }
@@ -568,6 +571,7 @@ void VulkanRays::clear()
     m_instances.clear();
     m_objects.clear();
     m_pictures.clear();
+    m_overfull = false;
 }
 
 void VulkanRays::add(const Shape &shape, uint32_t mask, const Object &object)
@@ -599,6 +603,11 @@ bool VulkanRays::build(VkCommandBuffer commands, int index, bool &moved)
     moved = false;
     if (!started())
         return false;
+    if (m_overfull)
+    {
+        m_error = "too many pictures for the reflections' rays";
+        return false;
+    }
     Frame &frame = m_frames[index];
     const uint32_t count = static_cast<uint32_t>(m_instances.size());
     if (count > frame.capacity || frame.capacity == 0)

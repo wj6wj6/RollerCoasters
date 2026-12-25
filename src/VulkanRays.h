@@ -192,7 +192,7 @@ class VulkanRays
     void add(const Shape &shape, uint32_t mask, const Object &object); // where it is
     // Between them: these pictures for this frame's reflections, by number
     // from the one returned (what Object::picture says). At most kPictures
-    // in all; one too many is the first one's.
+    // in all: with more build() fails, and nothing is traced.
     static constexpr uint32_t kPictures = 1024; // rayReflection.glsl's rayPictures
     uint32_t pictures(const std::vector<VkDescriptorImageInfo> &images);
     // Pictures were made again: a new one may have an old one's name, so the
@@ -269,6 +269,7 @@ class VulkanRays
     VkDescriptorSetLayout m_pictureLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_picturePool = VK_NULL_HANDLE;
     std::vector<VkDescriptorImageInfo> m_pictures; // this frame's
+    bool m_overfull = false;                       // ... more than kPictures
     uint64_t m_picturesMade = 1;
     std::string m_error;
 };

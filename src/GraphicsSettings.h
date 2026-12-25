@@ -121,7 +121,7 @@ struct GraphicsSettings
     // the picture is as without it, and the choice kept
     bool rayShadows = false;
     // ... and RT Reflections: what the water, wet ground and the special
-    // materials mirror, whatever Water Reflections says
+    // materials mirror, where Water and Block Reflections are not Off
     bool rayReflections = false;
     // ... and RT Indirect Light: the sky's light and what bounces off things,
     // instead of SSAO

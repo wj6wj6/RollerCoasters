@@ -1030,6 +1030,13 @@ const char *const kWaterFragmentTail = R"GLSL(
                        uZenith * 0.04,
                    refl, smoothstep(0.45, 0.96, vSkyLight));
     }
+#ifdef REFLECT_RAYS
+    // (the stars are in the mirrored picture alone, drawn by night)
+    if (uIsland == 0 && uPlanarOn != 0) {
+        vec3 planar = texture2D(uReflection, clamp(suv + distort * 1.35, vec2(0.002), vec2(0.998))).rgb;
+        refl = mix(refl, planar, smoothstep(0.0, 0.6, uNight));
+    }
+#endif
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);

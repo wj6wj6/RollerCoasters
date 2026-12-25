@@ -985,7 +985,7 @@ void VulkanSea::set(const float glProjection[16], const float glView[16], float 
 bool VulkanSea::mirrorRead() const
 {
     return m_reflectionsPlan.mirror && !m_skyMapped &&
-           (!m_raysTraced || m_sun->plan().sky.night > 0.0f);
+           (!waterByRays() || m_sun->plan().sky.night > 0.0f);
 }
 
 // The three programs' uniforms for this frame, as PostEffects sets them
@@ -1084,9 +1084,9 @@ void VulkanSea::fillUniforms(int frame)
         // (World > Reflect: Sky reads the sky map, not the scene, as
         // OpenGL's useWaterProgram, and wins over Water Reflections:
         // record() then draws no reflection)
-        // (ADR 0037: or traced by rays, whatever Water Reflections says)
+        // (ADR 0037: or traced by rays)
         b.integer("uSsrOn",
-                  !orthographic && !m_skyMapped && (m_reflectionsPlan.screenSpace || m_raysTraced)
+                  !orthographic && !m_skyMapped && (m_reflectionsPlan.screenSpace || waterByRays())
                       ? 1
                       : 0);
         b.integer("uSkyOnly", m_skyMapped ? 1 : 0);
@@ -1207,7 +1207,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // (before the uniforms: the traced reflections' are filled only then)
     m_traced = m_sun->materialsTraced();
     // ADR 0037: rays, where the sun built a scene for them this frame
-    m_raysTraced = m_wantRays && m_sun->mirrorsOn() && !m_skyMapped && !m_underwater &&
+    m_raysTraced = m_wantRays && m_sun->mirrorsOn() && !m_underwater &&
                    !SeaPlan::orthographic(m_projection) && m_rayError.empty() &&
                    makeRayPipelines(m_rayError);
     fillUniforms(frame);
@@ -1326,7 +1326,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         vkCmdBeginRendering(commands, &rendering);
         vkCmdSetViewport(commands, 0, 1, &viewport);
         vkCmdSetScissor(commands, 0, 1, &scissor);
-        bindProgram(commands, frame, m_water, 0, m_water.pipeline, m_water.rayPipeline);
+        bindProgram(commands, frame, m_water, 0, m_water.pipeline,
+                    waterByRays() ? m_water.rayPipeline : VK_NULL_HANDLE);
         const Mesh &mesh = fineMesh() ? m_fineMesh : m_coarseMesh;
         m_seaQuads = mesh.quads;
         const VkDeviceSize offset = 0;
@@ -1352,7 +1353,8 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         vkCmdBeginRendering(commands, &rendering);
         vkCmdSetViewport(commands, 0, 1, &viewport);
         vkCmdSetScissor(commands, 0, 1, &scissor);
-        bindProgram(commands, frame, m_water, 1, m_landWater, m_landWaterRays);
+        bindProgram(commands, frame, m_water, 1, m_landWater,
+                    waterByRays() ? m_landWaterRays : VK_NULL_HANDLE);
         for (Drawer *drawer : m_drawers)
             if (drawer && drawer->hasLandWater(glClip))
                 m_landWaterDraws += drawer->recordLandWater(commands, glClip);
