@@ -111,7 +111,7 @@
 | Fly 相機下像方塊遊戲一樣建造軌道 | ✅ | `5` Fly，`6` Edit，滑鼠鎖定後左鍵敲掉、右鍵放點、`G` 搬動 |
 | 觸控板手勢（旋轉、縮放、平移） | ✅ | World 相機；[ADR 0003](adr/0003-touchpad-direct-manipulation.md) |
 | 62 點 `Grand Tour`：繞島、穿隧道、潛入海底 | ✅ | Esc →`Grand Tour`，`P` 開車 |
-| Auto Ride 自動運鏡展示：巨龍撞門、鯨魚、海底玻璃觀景廊、TNT 礦車並行、煙火 | ✅ | 標題畫面 `Auto Ride`；F5 接手、F6 恢復 |
+| Auto Ride 自動運鏡展示：巨龍撞門、鯨魚、海底玻璃觀景廊、TNT 礦車並行、煙火，配上同步的配樂與音效（#192） | ✅ | 標題畫面 `Auto Ride`；F5 接手、F6 恢復、`M` 靜音 |
 | 同時支援 Windows 與 Linux | ✅ #188 | `cmake --preset linux` |
 
 ## Artistic Points（5～25）
@@ -160,7 +160,7 @@
 | Animation Techniques 2 | Character animation: riders react to slope and turns, mobs react to the train, dragon flight |
 | Animation Techniques 3 | Physics: GPU wave equation, gravity- and inertia-based ride speed (Auto Ride) |
 | Cool point 1 | Vulkan renderer alongside OpenGL |
-| Cool point 2 | Auto Ride: cinematic director camera show |
+| Cool point 2 | Auto Ride: cinematic director camera show with a synchronized soundtrack |
 | Cool point 3 | Minecraft-style UI, Fly build mode, key binds |
 | Cool point 4 | Windows and Linux builds, touchpad gestures |
 | Artistic point 1 | Day–night cycle, golden hour, clouds, aurora |
@@ -171,7 +171,7 @@
 
 ## 要自己錄的截圖與影片
 
-雲端環境沒有顯示卡，截圖與影片要在自己的電腦上用 Release 版錄。先按 F1 隱藏提示與快捷欄。
+雲端環境沒有顯示卡，截圖與影片要在自己的電腦上用 Release 版錄。先按 F1 隱藏提示與快捷欄；截圖前按 `T` 讓畫面定格再取景。錄影時記得一起錄系統聲音，Auto Ride 有配樂。
 
 **3 張截圖**（建議）：
 
