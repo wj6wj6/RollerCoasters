@@ -695,7 +695,7 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
 
         // Loaded on a thread of its own: the flat island first, whose picture
         // is known; then the scenery, with everything that moves on it (and
-        // the shadows and reflections traced, where the card can); then left half way.
+        // the shadows, reflections and light traced, where the card can); then left half way.
         // (without vsync: the loading frames counted below are to wait for
         // the loading, not for a screen, which may be off)
         countCreations();
@@ -711,6 +711,7 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         wild.trestles = true;
         wild.rayShadows = true;
         wild.rayReflections = true;
+        wild.rayLight = true;
         std::vector<unsigned char> scenic;
         if (!loadAndShoot(game, "the scenery", false, wild, sky, scenic, error))
             break;

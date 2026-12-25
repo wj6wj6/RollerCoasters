@@ -314,6 +314,10 @@ class VulkanSea : public VulkanRenderer::Overlay
             m_rayError.clear(); // (switched on again: tried again)
         m_wantRays = on;
     }
+    bool lightTraced() const // (VulkanSun::setRayLight) the last prepare()'s
+    {
+        return m_lightTraced;
+    }
     bool raysTraced() const // the last prepare()'s
     {
         return m_raysTraced;
@@ -742,6 +746,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // ADR 0037, stage 2
     VkPipeline m_landWaterRays = VK_NULL_HANDLE;
     bool m_wantRays = false, m_raysTraced = false;
+    bool m_lightTraced = false;
     std::string m_rayError;
     int m_particlesDrawn = 0;
     int m_underwaterPasses = 0;

@@ -1044,6 +1044,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     set(settings.graphics.headlight, options.headlight);
     set(settings.graphics.rayShadows, options.rayShadows);
     set(settings.graphics.rayReflections, options.rayReflections);
+    set(settings.graphics.rayLight, options.rayLight);
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
     if (options.smoothTrain >= 0)

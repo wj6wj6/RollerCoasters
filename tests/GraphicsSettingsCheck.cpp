@@ -117,18 +117,19 @@ int main()
     GraphicsSettings bells;
     bells.headlight = false;
     bells.materials = false;
-    bells.rayShadows = bells.rayReflections = true; // (ADR 0037)
+    bells.rayShadows = bells.rayReflections = bells.rayLight = true; // (ADR 0037)
     bool kept = true;
     for (int i = 0; i < GraphicsSettings::kPresets; ++i)
     {
         bells.apply(static_cast<Preset>(i));
         kept = kept && !bells.headlight && !bells.materials && bells.rayShadows &&
-               bells.rayReflections && bells.match() == static_cast<Preset>(i);
+               bells.rayReflections && bells.rayLight && bells.match() == static_cast<Preset>(i);
     }
     expect(kept, "the presets leave the headlight, the materials and the ray tracing as they are");
-    expect(!high.rayShadows && !high.rayReflections &&
-               bells.summary().find(", RT shadows, RT reflections") != std::string::npos,
-           "RT Shadows and RT Reflections are off at first; F3 says when they are on");
+    expect(!high.rayShadows && !high.rayReflections && !high.rayLight &&
+               bells.summary().find(", RT shadows, RT reflections, RT indirect light") !=
+                   std::string::npos,
+           "the RT options are off at first; F3 says when they are on");
     bells.shadows = GraphicsSettings::ShadowsOff;
     expect(bells.summary().find("RT shadows") == std::string::npos,
            "... and not without shadows, when they do nothing");
@@ -156,6 +157,7 @@ int main()
     custom.ssao = GraphicsSettings::LevelLow;
     custom.headlight = false;
     custom.rayReflections = true;
+    custom.rayLight = true;
     custom.rayShadows = true;
     custom.detailChanged();
     SavedOptions saved;
@@ -170,7 +172,8 @@ int main()
                text(custom).find("blockReflections:sky\n") != std::string::npos &&
                text(custom).find("headlight:off\n") != std::string::npos &&
                text(custom).find("rayShadows:on\n") != std::string::npos &&
-               text(custom).find("rayReflections:on\n") != std::string::npos,
+               text(custom).find("rayReflections:on\n") != std::string::npos &&
+               text(custom).find("rayLight:on\n") != std::string::npos,
            "as name:value lines: graphics:custom, lighting:shader, blockReflections:sky, ...");
     bool everyPreset = true;
     for (int i = 0; i < GraphicsSettings::kPresets; ++i)

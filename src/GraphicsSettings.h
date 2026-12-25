@@ -123,6 +123,9 @@ struct GraphicsSettings
     // ... and RT Reflections: what the water, wet ground and the special
     // materials mirror, where Water and Block Reflections are not Off
     bool rayReflections = false;
+    // ... and RT Indirect Light: the sky's light and what bounces off things,
+    // instead of SSAO
+    bool rayLight = false;
     // Render Scale: the shader path's 3D picture drawn at this share of the
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);
     // kRenderScales lists the steps the menu cycles

@@ -253,11 +253,16 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     viewport.scissorCount = 1;
     // Step 10l: and with backs culled, which way round is the front
     // (core since Vulkan 1.3, as dynamic rendering).
-    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
-                                            VK_DYNAMIC_STATE_FRONT_FACE};
+    // ADR 0037: and how far the depth is pushed back, where it is.
+    VkDynamicState dynamicStates[4] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    uint32_t dynamicCount = 2;
+    if (setup.cullBacks)
+        dynamicStates[dynamicCount++] = VK_DYNAMIC_STATE_FRONT_FACE;
+    if (setup.depthBias)
+        dynamicStates[dynamicCount++] = VK_DYNAMIC_STATE_DEPTH_BIAS;
     VkPipelineDynamicStateCreateInfo dynamic{};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamic.dynamicStateCount = setup.cullBacks ? 3 : 2;
+    dynamic.dynamicStateCount = dynamicCount;
     dynamic.pDynamicStates = dynamicStates;
 
     VkPipelineRasterizationStateCreateInfo raster{};
@@ -271,8 +276,6 @@ bool makePipeline(VkDevice device, const PipelineSetup &setup, VkPipeline &pipel
     // by slope x how steeply the triangle faces away + constant x the
     // smallest step the depth format has
     raster.depthBiasEnable = setup.depthBias ? VK_TRUE : VK_FALSE;
-    raster.depthBiasConstantFactor = setup.biasConstant;
-    raster.depthBiasSlopeFactor = setup.biasSlope;
     VkPipelineMultisampleStateCreateInfo multisample{};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;

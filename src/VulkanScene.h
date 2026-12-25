@@ -95,6 +95,7 @@ class VulkanScene
         // ADR 0037: Video Settings > Ray-Traced Shadows, where the card can
         bool rayShadows = false;
         bool rayReflections = false; // ... and Ray-Traced Reflections (stage 2)
+        bool rayLight = false;       // ... and RT Indirect Light (stage 3)
         // Video Settings > Water Reflections and Underwater (RenderPlan)
         RenderPlan::WaterReflections reflections;
         RenderPlan::Underwater underwater;

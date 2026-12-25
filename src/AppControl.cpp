@@ -229,6 +229,7 @@ const char *usage()
            "                      [--clouds off|fast|fancy]\n"
            "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
            "                      [--ray-shadows on|off] [--ray-reflections on|off]\n"
+           "                      [--ray-light on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--smooth-train off|1|2|3] [--cage on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
@@ -328,6 +329,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--style",
                                                     "--ray-shadows",
                                                     "--ray-reflections",
+                                                    "--ray-light",
                                                     "--smooth-train",
                                                     "--cage"};
         bool known = false;
@@ -401,6 +403,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readSwitch(value, options.rayShadows);
         else if (arg == "--ray-reflections")
             ok = readSwitch(value, options.rayReflections);
+        else if (arg == "--ray-light")
+            ok = readSwitch(value, options.rayLight);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")

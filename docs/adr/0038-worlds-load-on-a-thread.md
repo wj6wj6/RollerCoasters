@@ -18,7 +18,7 @@
 - **Vulkan：從頭到尾都在一條載入執行緒上**。`VulkanGame::loadWorld(Order)` 立刻返回，執行緒跑 `VulkanScene::load()`：放掉上一座島、`start()`、`setTrack()`、`build()` 到完成，再做第一幀原本會做的事（`VulkanSea::ready()`、`Drawer::readyScene()`、光線追蹤的形狀）。`Order` 是複本（軌道、設定、視窗大小），視窗的執行緒之後怎麼改都不影響它；載完後 `drawVulkan()` 照常比對軌道、貼圖包與設定，有變才更新。
 - **載完之前 `VulkanGame::world()` 是空的**，所以視窗的執行緒碰不到還在建的東西；只能讀進度（`loadProgress()`、`loadStage()`，都是 atomic）。島與海床的建造執行緒在 `beginLoad()` 就先開始，和 pipeline 同時進行。
 - **佇列加鎖**：Vulkan 規定一個佇列同時只能有一條執行緒使用。`VulkanRenderer` 在每次 submit、present 與 `vkDeviceWaitIdle` 前後拿 `m_queueLock`。`runNow()` 每次用自己的 command pool（pool 不能跨執行緒共用），等自己的 fence 而不是 `vkQueueWaitIdle()`，等待時不佔鎖，視窗可以繼續送載入畫面。
-- **光追反射（ADR 0037 第二階段）的 pipeline 也在載入時建立**（`VulkanSea::ready()`），設定裡開著時才做；遊戲中才打開的話，仍在視窗的執行緒上建立一次。
+- **光追反射與間接光（ADR 0037 第二、三階段）的 pipeline 與圖也在載入時建立**（`VulkanSea::ready()`），設定裡開著時才做；遊戲中才打開的話，仍在視窗的執行緒上建立一次。
 - **離開**：`leaveWorld()`（關窗、換島）設取消旗標再等執行緒，最多等手上那一件做完。不保留方塊時（`keepWorld` 關），方塊等執行緒結束後由 `finishLoad()` 在視窗的執行緒上放掉，因為載入畫面還在讀它們的進度。出錯的訊息由 `worldError()` 帶回，和以前一樣退回 OpenGL。
 - **載入畫面最多每秒 60 幀**（`TrainWindow::frameLimit()`），不管 `Max FPS` 選多少，也包括平常不設上限的自動模式：不限時 AMD 內顯在一次載入裡畫了約 27000 張載入畫面，和載入搶處理器與顯示卡，載入時間變成近兩倍。
 - **`PerfStats::active()` 每條執行緒各一個**：載入執行緒不寫進 F3 正在記的那一幀。

@@ -78,12 +78,13 @@ struct PipelineSetup
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkFormat colorFormat = VK_FORMAT_UNDEFINED; // UNDEFINED: no colour (a shadow map)
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
-    // glPolygonOffset(biasSlope, biasConstant) on: the shadow maps'
+    // glPolygonOffset() on, how much set while recording (vkCmdSetDepthBias):
+    // the shadow maps' (VulkanSun::kBiasSlope), which push it back, and the
+    // camera's depth by the same pipelines, which does not (VulkanRayLight)
     bool depthBias = false;
     // off: a full screen pass (the sky, the last pass), drawn over
     // whatever is there and leaving the depth as it is
     bool depthTest = true;
-    float biasConstant = 0.0f, biasSlope = 0.0f;
     // Step 8d: points (each vertex a square gl_PointSize pixels wide), not
     // triangles; the depth tested but left as it is (glDepthMask(GL_FALSE)).
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

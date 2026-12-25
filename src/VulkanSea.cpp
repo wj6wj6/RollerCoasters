@@ -1187,6 +1187,7 @@ bool VulkanSea::ready(VkExtent2D window, float waterLevel)
     // (ADR 0037: why they cannot be made is kept, and not tried again)
     if (m_wantRays && m_sun->mirrorsOn() && m_rayError.empty())
         makeRayPipelines(m_rayError);
+    m_sun->readyLight(extent);
     readyTonemap();
     return true;
 }
@@ -1277,6 +1278,12 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+
+    // 1b. ADR 0037: the light from all round on what the scene will show,
+    // traced (not under the water, where the sea's own light is, nor for the
+    // Top camera)
+    m_lightTraced = m_sun->traceLight(commands, frame, m_projection, m_view, extent,
+                                      !m_underwater && !SeaPlan::orthographic(m_projection));
 
     // 2. the scene (beginScene, drawSky, the ground and the objects)
     {
@@ -1684,6 +1691,7 @@ void VulkanSea::stop()
     destroyPipeline(m_device, m_landWater);
     destroyPipeline(m_device, m_landWaterRays);
     m_raysTraced = false;
+    m_lightTraced = false;
     m_rayError.clear();
     destroyPipeline(m_device, m_rainLines);
     destroyPipeline(m_device, m_skyBehind);

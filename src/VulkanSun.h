@@ -74,6 +74,7 @@
 
 #include "Materials.h"
 #include "SunLight.h"
+#include "VulkanRayLight.h"
 #include "VulkanRays.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
@@ -91,6 +92,9 @@ class VulkanSun : public VulkanRenderer::Overlay
         bool train = true; // the train too (the coarse map: only while it is far)
         // step 10m: the train alone (stamped on the coarse map's copy)
         bool onlyTrain = false;
+        // ADR 0037: no map but the camera's own depth, for rays to start from:
+        // what the scene leaves out (solid blocks' backs) is left out here too
+        bool camera = false;
         float clip[16];   // world to the map's clip space, Vulkan's depth (0..1)
         float glClip[16]; // the same as OpenGL has it, for Frustum
     };
@@ -237,6 +241,18 @@ class VulkanSun : public VulkanRenderer::Overlay
             m_rayError.clear();
         m_wantMirrored = on;
     }
+    // Stage 3, Video Settings > RT Indirect Light: the sea's scene lit from
+    // all round by what rays find there (VulkanRayLight), in place of
+    // sun.frag's even light and most of the sea's ambient occlusion.
+    void setRayLight(bool on)
+    {
+        if (on != m_wantLight)
+        {
+            m_rayError.clear();
+            m_lightError.clear();
+        }
+        m_wantLight = on;
+    }
     bool canTrace() const
     {
         return m_rays.started();
@@ -258,10 +274,25 @@ class VulkanSun : public VulkanRenderer::Overlay
         return on() && m_wantMirrored && m_raysReady && !m_input.cameraUnderwater &&
                !m_input.orthographic;
     }
+    // Whether this frame's scene can be traced for the indirect light. (Nor
+    // that under the water or from above: the light there is not traced.)
+    bool lightOn() const
+    {
+        return on() && m_wantLight && m_raysReady && m_lightError.empty() &&
+               !m_input.cameraUnderwater && !m_input.orthographic;
+    }
+    // What traceLight() needs for a scene of this size (its passes and
+    // pictures), made now: while the world loads, not in its first frame.
+    void readyLight(VkExtent2D size);
+    // The sea's, before it draws the scene (kScenePass) as this camera sees
+    // it into a picture of this size: true when that light was traced for it
+    // (light: false where the camera has none, under the water, from above).
+    bool traceLight(VkCommandBuffer commands, int frame, const float glProjection[16],
+                    const float glView[16], VkExtent2D size, bool light);
     // Why they are not, when they could not be made (empty: no failure).
     const std::string &rayError() const
     {
-        return m_rayError;
+        return m_rayError.empty() ? m_lightError : m_rayError;
     }
     const VulkanRays &rays() const
     {
@@ -448,6 +479,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool makeSets(std::string &error);
     void writeMapSets();
     void writeRaySets(int frame);
+    void writeLightSet(int frame, VkImageView depth, VkImageView light);
     void dropMaps();
     void drawMap(VkCommandBuffer commands, int frame, int cascade);
     void stampTrain(VkCommandBuffer commands, int frame); // step 10m
@@ -485,7 +517,9 @@ class VulkanSun : public VulkanRenderer::Overlay
     std::vector<Caster *> m_movers;
     bool m_wantRays = false, m_raysReady = false;
     bool m_wantMirrored = false;
-    std::string m_rayError;
+    bool m_wantLight = false;
+    std::string m_rayError, m_lightError;
+    VulkanRayLight m_light;
     bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;
 

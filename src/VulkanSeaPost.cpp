@@ -267,7 +267,6 @@ void VulkanSea::fillPost(int frame)
                                1.0f / static_cast<float>(m_bloom.extent.height)};
         const Block b{m_aoApply.port, set(m_aoApply, 0), m_uniformError};
         b.floats("uTexel", half, 2);
-        b.number("uStrength", SeaPlan::kAoStrength);
     }
     {
         const Block b{m_wet.port, set(m_wet, 0), m_uniformError};
@@ -421,6 +420,12 @@ void VulkanSea::drawAmbientOcclusion(VkCommandBuffer commands, int frame)
 {
     if (!m_ssaoOn || !m_ssaoPlan.on) // (SSAO Off: no passes)
         return;
+    {
+        // (known only now: whether this frame's light could be traced)
+        const Block b{m_aoApply.port, m_aoApply.sets[static_cast<size_t>(frame)].mapped,
+                      m_uniformError};
+        b.number("uStrength", m_lightTraced ? SeaPlan::kAoStrengthTraced : SeaPlan::kAoStrength);
+    }
     const VkPipelineStageFlags2 tests =
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     // the scene's depth from being tested against to being read ...
