@@ -341,10 +341,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
     VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
-    VkPipeline m_pipeline = VK_NULL_HANDLE;       // the fixed lights (blocks.*)
-    VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (blocksSun.vert, sun.frag)
-    VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowBlocks.*)
-    VkPipeline m_hdrPipeline = VK_NULL_HANDLE;    // the sun's, into the sea's pictures
+    VkPipeline m_pipeline = VK_NULL_HANDLE;           // the fixed lights (blocks.*)
+    VkPipeline m_sunPipeline = VK_NULL_HANDLE;        // the sun (blocksSun.vert, sun.frag)
+    VkPipeline m_shadowPipeline = VK_NULL_HANDLE;     // into a shadow map (shadowBlocks.*)
+    VkPipeline m_depthSolidPipeline = VK_NULL_HANDLE; // the camera's depth, backs left out
+    VkPipeline m_hdrPipeline = VK_NULL_HANDLE;        // the sun's, into the sea's pictures
     // Step 10l: the same three for the textures with no cut-out (ADR 0028:
     // no discard, ADR 0029: backs culled with m_cullSolidBacks); none
     // where they would be the same as the ones above

@@ -851,6 +851,11 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
 }
 #endif
 
+// How much of the guessed light from all round the traced one leaves at least.
+const float kLeastLight = 0.5;
+// ... and how much of what it is brighter by counts.
+const float kBrighterLight = 0.35;
+
 void main()
 {
 #ifndef SUN_OPAQUE
@@ -1051,8 +1056,18 @@ void main()
         float apart = abs(depth - (1.0 - gl_FragCoord.z)) / max(depth, 1e-9);
         float same = traced.a > 0.5 ? 1.0 : 0.0;
         same *= swaying > 0.0 ? 1.0 - smoothstep(0.03, 0.15, apart) : step(apart, 0.005);
-        ambient = mix(ambient, traced.rgb * mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72),
-                      same);
+        vec3 found = traced.rgb * mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72);
+        // (where snow lights snow, or a canyon its walls, it is brighter than
+        // the picture has room for, and the seams between the blocks drown:
+        // of what is brighter than guessed only a part, of the same colour.)
+        const vec3 seen = vec3(0.2126, 0.7152, 0.0722);
+        float guess = dot(ambient, seen), bright = dot(found, seen);
+        if (bright > guess)
+            found *= mix(guess, bright, kBrighterLight) / bright;
+        // (light that came round more than one corner is not followed: a
+        // tunnel or the inside of a tree would be black. Part of the light
+        // guessed above stays, so that the blocks there can be made out.)
+        ambient = mix(ambient, max(found, ambient * kLeastLight), same);
     }
 
     vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));

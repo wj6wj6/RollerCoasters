@@ -666,6 +666,7 @@ bool VulkanSun::traceLight(VkCommandBuffer commands, int frame, const float glPr
     writeLightSet(frame, m_light.depthView(), light ? m_light.lightView() : m_cloud.view);
     const auto drawDepth = [&](const float clip[16], const float glClip[16]) {
         ShadowPass pass;
+        pass.camera = true;
         std::memcpy(pass.clip, clip, sizeof(pass.clip));
         std::memcpy(pass.glClip, glClip, sizeof(pass.glClip));
         for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})

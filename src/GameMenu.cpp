@@ -1468,8 +1468,8 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         }
         if (shown(10))
             rayToggle(L(10), "RT Indirect Light", g.rayLight, can && shader,
-                      {"The sky's light as far as each spot sees it, and",
-                       "sunlight off what is near; not SSAO. Heavy."});
+                      {"The sky's light as far as each spot sees it,",
+                       "and sunlight off what is near. Heavy."});
     }
 
     if (changed)

@@ -92,6 +92,9 @@ class VulkanSun : public VulkanRenderer::Overlay
         bool train = true; // the train too (the coarse map: only while it is far)
         // step 10m: the train alone (stamped on the coarse map's copy)
         bool onlyTrain = false;
+        // ADR 0037: no map but the camera's own depth, for rays to start from:
+        // what the scene leaves out (solid blocks' backs) is left out here too
+        bool camera = false;
         float clip[16];   // world to the map's clip space, Vulkan's depth (0..1)
         float glClip[16]; // the same as OpenGL has it, for Frustum
     };
@@ -240,7 +243,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     }
     // Stage 3, Video Settings > RT Indirect Light: the sea's scene lit from
     // all round by what rays find there (VulkanRayLight), in place of
-    // sun.frag's even light and the sea's ambient occlusion.
+    // sun.frag's even light and most of the sea's ambient occlusion.
     void setRayLight(bool on)
     {
         if (on != m_wantLight)

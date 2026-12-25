@@ -194,6 +194,10 @@ GodRays godRays(const SkyState &sky, const float projection[16], const float vie
 // apart its depth-aware blur's taps are (half size texels).
 constexpr float kSsaoRadius = 2.5f;
 constexpr float kAoStrength = 0.85f;
+// ... while rays find the light from all round (ADR 0037, stage 3): that is
+// darker in the corners by itself, but not where the sun shines, and snow in
+// the sun would lose the seams between its blocks.
+constexpr float kAoStrengthTraced = 0.4f;
 constexpr float kAoBlurRadius = 1.0f;
 // Whether a projection (OpenGL's, column major) is orthographic, the top
 // view's: its w does not grow with the distance.
