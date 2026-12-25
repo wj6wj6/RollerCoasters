@@ -42,6 +42,7 @@
 | `Ctrl+Z`／`Ctrl+Y` | 復原／重做（最多 200 步） |
 | `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation` → `Blend` |
 | `B` | 丟一顆石頭到滑鼠指到的海面（激起波動方程的漣漪） |
+| `T` | 時間停止開關（`World` 的 `Freeze Time`）：列車、海浪、雲、雨與動物全部定格，相機照常移動，適合截圖；再按一次繼續 |
 | F1 | 隱藏／顯示提示與快捷欄（截圖用） |
 | F3 | 效能畫面：FPS、每幀 CPU／GPU 各階段時間 |
 | F11 | 全螢幕開關 |
@@ -118,13 +119,15 @@
 標題畫面的黃色 `Auto Ride`，或在 Grand Tour 的 Esc 選單按 `Cinematic`：
 
 - `P` 暫停／繼續；`F5` 接手並切換車頭／追車視角；`F6` 恢復自動運鏡；Esc 結束並恢復原設定。
+- 有同步的配樂與音效（風、車輪、巨龍、入水、煙火…），按 `M` 靜音或恢復。只有 Auto Ride 有聲音；Linux 版要在建置時裝好 PulseAudio 開發套件。
 - 車速依軌道高差與慣性計算：上坡減速、下坡加速、急彎提前減速。
 - 命令列：`--tour-elapsed 135.5 --director` 從珊瑚礁段開始。
 
 ## 11. 自訂按鍵與其他
 
 - Esc →`Controls...`：照方塊遊戲 Key Binds，每個指令有主要與第二個按鍵，衝突顯示紅字；設定存在 `data\keybinds.txt`。
-- 設定（畫質、Renderer）存在 `data\options.txt`，下次沿用。
+- `Video Settings` 的 `Max FPS`（在 `Graphics` 右邊）限制每秒最多幾幀，預設 60；選 `Display` 就跟著螢幕更新率。
+- 設定（畫質、Renderer、`Max FPS`）存在 `data\options.txt`，下次沿用。
 
 ## 12. 常用命令列參數
 
