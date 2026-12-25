@@ -480,6 +480,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool makeSets(std::string &error);
     void writeMapSets();
     void writeRaySets(int frame);
+    void writeLightSet(int frame, VkImageView depth, VkImageView light);
     void dropMaps();
     void drawMap(VkCommandBuffer commands, int frame, int cascade);
     void stampTrain(VkCommandBuffer commands, int frame); // step 10m
