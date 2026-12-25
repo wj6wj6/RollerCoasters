@@ -35,7 +35,8 @@ void gridCentre(const float invView[16], float waterLevel, bool orthographic, fl
         // and triangles so long that graphics cards place the ripples on
         // them inexactly (AMD's OpenGL and Vulkan each in their own way).
         const float most = fminf(reach * 1.2f, reach * 0.55f + height);
-        ahead = fminf(most, height / fmaxf(-fy, 1e-4f) * flat);
+        // (level or up: as far as that)
+        ahead = fy < 0.0f && height * flat < most * -fy ? height * flat / -fy : most;
     }
     if (flat > 0.0001f)
     {

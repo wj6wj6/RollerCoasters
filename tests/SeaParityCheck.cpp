@@ -1820,24 +1820,25 @@ void checkSeaData()
     // The nearest water seen (the bottom edge of the picture, `half` degrees
     // under the way the camera looks; straight down: under it) lies on the
     // waves' grid, not on the flat skirts round it, from 2 to 100 units up
-    // (from higher the grid goes where the camera looks instead); and the
-    // grid stays put as the camera turns up past the level (no jump of the
-    // waves).
+    // (from higher the grid goes where the camera looks instead).
     bool nearOnGrid = true, smooth = true;
     const float radian = 3.14159265f / 180.0f;
+    auto gridAhead = [](float height, float down) {
+        float invView[16] = {};
+        invView[0] = invView[15] = 1.0f;
+        invView[9] = std::sin(down); // (looking along -z, this far down)
+        invView[10] = std::cos(down);
+        invView[13] = height - 1.0f; // (the sea at -1, as TrainView's)
+        float x = 0.0f, z = 0.0f;
+        SeaPlan::gridCentre(invView, -1.0f, false, x, z);
+        return -z;
+    };
     for (float height : {2.0f, 10.0f, 40.0f, 70.0f, 100.0f})
     {
-        float before = 0.0f;
         for (int degrees = -20; degrees <= 85; ++degrees)
         {
             const float down = static_cast<float>(degrees) * radian;
-            float invView[16] = {};
-            invView[0] = invView[15] = 1.0f;
-            invView[9] = std::sin(down); // (looking along -z, this far down)
-            invView[10] = std::cos(down);
-            invView[13] = height - 1.0f; // (the sea at -1, as TrainView's)
-            float x = 0.0f, z = 0.0f;
-            SeaPlan::gridCentre(invView, -1.0f, false, x, z);
+            const float ahead = gridAhead(height, down);
             for (float half : {30.0f, 45.0f})
             {
                 const float edge = down + half * radian;
@@ -1846,15 +1847,20 @@ void checkSeaData()
                 const float nearest = edge < 1.5f ? height / std::tan(edge) : 0.0f;
                 if (nearest < SeaPlan::gridReach())
                     nearOnGrid =
-                        nearOnGrid && std::fabs(-z - nearest) < 0.95f * SeaPlan::gridReach();
+                        nearOnGrid && std::fabs(ahead - nearest) < 0.95f * SeaPlan::gridReach();
             }
-            if (degrees > -20 && degrees <= 0)
-                smooth = smooth && std::fabs(-z - before) < 1.0f;
-            before = -z;
         }
+        // The grid stays put as the camera turns a little up or down past the
+        // level (from 0.01 down it used to jump from 120 to 288 ahead; at 0.012
+        // the camera still looks at water further off than the grid goes).
+        const float level = gridAhead(height, 0.0f);
+        for (float down : {-0.3f, -0.012f, -0.005f, 0.005f, 0.012f})
+            smooth = smooth && std::fabs(gridAhead(height, down) - level) < 1.0f;
     }
+    // (nor does it fall back under the camera just over the water)
+    smooth = smooth && gridAhead(0.001f, 0.0f) >= 0.5f * SeaPlan::gridReach();
     expect(nearOnGrid, "SeaPlan::gridCentre(): the nearest water seen is on the waves' grid");
-    expect(smooth, "... which does not jump as the camera turns past the level");
+    expect(smooth, "... which does not jump as the camera turns past the level or nears the water");
 
     // Step 8d, without a card: the shaft map sits on whole texels, round
     // the camera when the sun is straight up and moved towards the sun when
