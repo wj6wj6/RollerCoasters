@@ -1402,7 +1402,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         {
             rayToggle(L(9), "RT Shadows", g.rayShadows, can && shader && g.shadowsOn(),
                       {"Ray-traced sun shadows: exact at any distance,",
-                       "softer the further they fall. Heavy:", "not for integrated graphics."});
+                       "softer further off. Not for integrated graphics."});
             rayToggle(R(9), "RT Reflections", g.rayReflections, can && shader,
                       {"Water, rain-wet ground and metal mirror the",
                        "whole world, also what is off screen. Heavy."});
@@ -1410,7 +1410,7 @@ void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
         if (shown(10))
             rayToggle(L(10), "RT Indirect Light", g.rayLight, can && shader,
                       {"The sky's light as far as each spot sees it, and",
-                       "sunlight bouncing off what is near (instead", "of SSAO). Heavy."});
+                       "sunlight off what is near; not SSAO. Heavy."});
     }
 
     if (changed)

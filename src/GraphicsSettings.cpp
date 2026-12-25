@@ -379,7 +379,7 @@ std::string GraphicsSettings::summary() const
     {
         add(clouds == CloudsFast, "fast clouds");
         add(clouds == CloudsOff, "no clouds");
-        add(rayShadows, "RT shadows");
+        add(rayShadows && shadowsOn(), "RT shadows");
         add(rayReflections, "RT reflections");
         add(rayLight, "RT indirect light");
         add(renderScaleKnown(renderScale) && renderScale < 100,

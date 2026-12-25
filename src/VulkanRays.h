@@ -115,6 +115,17 @@ class VulkanRays
     {
         return renderer.rayTracing() ? kInputUsage : 0;
     }
+    // ... and who reads it then, for the barrier after its upload
+    static VkPipelineStageFlags2 inputStages(const VulkanRenderer &renderer)
+    {
+        return renderer.rayTracing() ? VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+                                           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                                     : 0;
+    }
+    static VkAccessFlags2 inputAccess(const VulkanRenderer &renderer)
+    {
+        return renderer.rayTracing() ? VK_ACCESS_2_SHADER_READ_BIT : 0;
+    }
 
     VulkanRays() = default;
     ~VulkanRays()

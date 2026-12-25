@@ -473,12 +473,15 @@ bool VulkanRide::makeTrain(std::string &error)
     m_longestPart = static_cast<int>(vertices.size());
     return deviceBuffer(*m_renderer, vertices.data(), vertices.size() * sizeof(vertices[0]),
                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
-                        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-                        VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_trainVertices, m_trainVertexMemory,
-                        error) &&
+                        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT |
+                            VulkanRays::inputStages(*m_renderer),
+                        VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT |
+                            VulkanRays::inputAccess(*m_renderer),
+                        m_trainVertices, m_trainVertexMemory, error) &&
            deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
-                        VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT,
+                        VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VulkanRays::inputStages(*m_renderer),
+                        VK_ACCESS_2_INDEX_READ_BIT | VulkanRays::inputAccess(*m_renderer),
                         m_trainIndexBuffer, m_trainIndexMemory, error);
 }
 
@@ -500,12 +503,14 @@ bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
         return true; // no track
     if (!deviceBuffer(*m_renderer, vertices.data(), vertices.size() * sizeof(TrackVertex),
                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
-                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_trackVertices, m_trackVertexMemory,
-                      error) ||
+                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT |
+                          VulkanRays::inputStages(*m_renderer),
+                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VulkanRays::inputAccess(*m_renderer),
+                      m_trackVertices, m_trackVertexMemory, error) ||
         !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
                       VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
-                      VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT,
+                      VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VulkanRays::inputStages(*m_renderer),
+                      VK_ACCESS_2_INDEX_READ_BIT | VulkanRays::inputAccess(*m_renderer),
                       m_trackIndexBuffer, m_trackIndexMemory, error))
     {
         dropTrack();
