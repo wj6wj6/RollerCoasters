@@ -777,7 +777,7 @@ void AdvancedLighting::invalidateFarShadow()
 
 void AdvancedLighting::invalidate()
 {
-    m_triedInit = false;
+    m_initStep = 0;
     m_ok = false;
     m_active = false;
     m_shadowMapValid = false;
@@ -981,7 +981,7 @@ void AdvancedLighting::setShadowSizes(int fineSize, int farSize)
         return;
     m_wantShadowSize = fineSize;
     m_wantFarSize = farSize;
-    if (!m_triedInit || !m_ok)
+    if (!m_ok)
     {
         // (made at these sizes by init())
         m_shadowSize = fineSize;
@@ -1018,46 +1018,72 @@ bool AdvancedLighting::makeShadowMapsOrHigh()
 
 bool AdvancedLighting::init()
 {
-    if (m_triedInit)
-        return m_ok;
-    m_triedInit = true;
-
-    // Shaders and framebuffer objects need OpenGL 2.0 and 3.0 (or the extensions).
-    if (!glCreateShader || !glGenFramebuffers || !glFramebufferTexture2D)
+    while (!initStep())
     {
-        fprintf(stderr, "AdvancedLighting: OpenGL 3.0 is not available, using basic lighting\n");
-        return false;
     }
+    return m_ok;
+}
 
+bool AdvancedLighting::initStep()
+{
+    constexpr int kDone = 3;
+    if (m_initStep >= kDone)
+        return true;
+    const int step = m_initStep++;
+    bool made = true;
+    if (step == 0)
+        made = canInit() && makeLightProgram(kCutout);
+    else if (step == 1)
+        made = makeLightProgram(kOpaque);
+    else
+    {
+        made = m_ok = makeTargets();
+        if (m_ok)
+            makeCloudShadows(); // (without them it is lit all the same)
+    }
+    if (!made)
+    {
+        deletePrograms();
+        m_initStep = kDone; // not tried again
+    }
+    return m_initStep >= kDone;
+}
+
+// Shaders and framebuffer objects need OpenGL 2.0 and 3.0 (or the extensions).
+bool AdvancedLighting::canInit()
+{
+    if (glCreateShader && glGenFramebuffers && glFramebufferTexture2D)
+        return true;
+    fprintf(stderr, "AdvancedLighting: OpenGL 3.0 is not available, using basic lighting\n");
+    return false;
+}
+
+// The light shader, with or without the cut-out: the same fragment shader.
+bool AdvancedLighting::makeLightProgram(int k)
+{
     const char *vertexParts[3] = {"#version 120\n", kLandWaterMotionGlsl, kVertexShader};
     char materialCount[48];
     snprintf(materialCount, sizeof(materialCount), "#define MATERIAL_COUNT %d\n",
              static_cast<int>(Materials::Count));
+    const char *fragmentParts[10] = {"#version 120\n",      k == kCutout ? "#define CUTOUT\n" : "",
+                                     materialCount,         kOceanWavesGlsl,
+                                     kUnderwaterOpticsGlsl, kSkyHorizonGlsl,
+                                     kMaterialOpticsGlsl,   kMaterialLightingGlsl,
+                                     kHeadlightGlsl,        kFragmentShader};
     const GLuint vs = compileShader(GL_VERTEX_SHADER, vertexParts, 3);
-    // the same fragment shader twice, with and without the cut-out
-    for (int k : {kCutout, kOpaque})
-    {
-        const char *fragmentParts[10] = {
-            "#version 120\n",      k == kCutout ? "#define CUTOUT\n" : "",
-            materialCount,         kOceanWavesGlsl,
-            kUnderwaterOpticsGlsl, kSkyHorizonGlsl,
-            kMaterialOpticsGlsl,   kMaterialLightingGlsl,
-            kHeadlightGlsl,        kFragmentShader};
-        const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 10);
-        m_programs[k] = vs && fs ? linkProgram(vs, fs) : 0;
-        if (fs)
-            glDeleteShader(fs);
-        if (m_programs[k])
-            m_uniforms[k] = locate(m_programs[k]);
-    }
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentParts, 10);
+    m_programs[k] = vs && fs ? linkProgram(vs, fs) : 0;
     if (vs)
         glDeleteShader(vs);
-    if (!m_programs[kCutout] || !m_programs[kOpaque])
-    {
-        deletePrograms();
-        return false;
-    }
+    if (fs)
+        glDeleteShader(fs);
+    if (m_programs[k])
+        m_uniforms[k] = locate(m_programs[k]);
+    return m_programs[k] != 0;
+}
 
+bool AdvancedLighting::makeTargets()
+{
     // Textured drawing code (glBindTexture on unit 0) keeps working through the
     // shader. Untextured code leaves the default texture object 0 bound, so
     // give that one a single white texel: multiplying by it changes nothing.
@@ -1072,15 +1098,16 @@ bool AdvancedLighting::init()
 
     // The fine shadow map, and the coarse one round it; without the coarse
     // one (a GPU that cannot make it) the shadows fade out past the fine one.
-    if (!makeShadowMapsOrHigh())
-    {
-        releaseFramebuffer();
-        deletePrograms();
-        return false;
-    }
+    if (makeShadowMapsOrHigh())
+        return true;
+    releaseFramebuffer();
+    return false;
+}
 
-    // The cloud shadows' map and the program that fills it; without them
-    // the light shader works the cloud shadows out itself.
+// The cloud shadows' map and the program that fills it; without them
+// the light shader works the cloud shadows out itself.
+void AdvancedLighting::makeCloudShadows()
+{
     {
         const char *cloudVertex[2] = {"#version 120\n", kCloudVertex};
         const char *cloudFragment[3] = {"#version 120\n", kSkyHorizonGlsl, kCloudFragment};
@@ -1121,9 +1148,6 @@ bool AdvancedLighting::init()
             m_cloudFbo = m_cloudTexture = m_cloudProgram = 0;
         }
     }
-
-    m_ok = true;
-    return true;
 }
 
 void AdvancedLighting::prepare(const LightingFrame &frame)

@@ -54,8 +54,10 @@
 #include "PerfStats.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -346,7 +348,8 @@ class VulkanRenderer
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
     // Records commands with `fill`, submits them and waits until the card
-    // is done: for one-off work such as copying a texture in.
+    // is done: for one-off work such as copying a texture in. On any
+    // thread, while drawFrame() draws on the window's.
     bool runNow(const std::function<void(VkCommandBuffer)> &fill, std::string &error);
 
     // How many frames may be in flight, 1 to kMaxFramesInFlight. Waits for
@@ -376,6 +379,9 @@ class VulkanRenderer
 
     const Info &info() const
     {
+        // (counted by whichever thread's call the layer checked)
+        m_info.validationErrors = m_validationErrors;
+        m_info.validationWarnings = m_validationWarnings;
         return m_info;
     }
 
@@ -420,7 +426,8 @@ class VulkanRenderer
     };
 
     GLFWwindow *m_window = nullptr;
-    Info m_info;
+    mutable Info m_info; // (info() puts the two counts below in)
+    std::atomic<int> m_validationErrors{0}, m_validationWarnings{0};
     bool m_validate = true; // start()'s `validate`
     bool m_resized = false;
     bool m_vsync = true;
@@ -437,6 +444,9 @@ class VulkanRenderer
     VkDeviceSize m_scratchAlignment = 256;
     VkDevice m_device = VK_NULL_HANDLE;
     VkQueue m_queue = VK_NULL_HANDLE;
+    // Vulkan lets one thread at a time use a queue: held round each submit,
+    // present and wait for the whole device (runNow() may be on another).
+    mutable std::mutex m_queueLock;
 
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkFormat m_format = VK_FORMAT_UNDEFINED;

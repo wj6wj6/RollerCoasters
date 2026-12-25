@@ -97,43 +97,6 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        const RenderPlan::Shadows maps =
-            RenderPlan::shadowMaps(tw->settings.graphics.lighting, tw->settings.graphics.shadows);
-        VulkanScene *const played =
-            game.enterWorld(!sceneryOn(), m_texturePack, maps.fineSize, maps.farSize);
-        if (!played)
-        {
-            // the world could not go onto the card: as any failure while
-            // drawing, the window closes and main says why (back to OpenGL)
-            perf.end(PerfStage::Setup, PerfStats::clock());
-            tw->vulkanFailed(game.worldError());
-            return;
-        }
-        VulkanScene &scene = *played;
-        // step 10i: a texture pack chosen while playing (nothing done when
-        // it is the one the world already has)
-        std::string packError;
-        if (!scene.setTexturePack(m_texturePack, packError))
-        {
-            perf.end(PerfStage::Setup, PerfStats::clock());
-            tw->vulkanFailed(packError);
-            return;
-        }
-        // a new world (or the other island, also straight from the other
-        // one with the Scenery switch) is given the track again
-        if (m_vulkanWorld != game.worldGeneration())
-        {
-            m_vulkanWorld = game.worldGeneration();
-            m_vulkanTrackKey.clear();
-        }
-        const TrackSplineType spline = static_cast<TrackSplineType>(tw->settings.spline);
-        if (vulkanTrackChanged())
-        {
-            scene.setTrack(*m_pTrack, spline, tw->settings.adaptiveTrack);
-            m_vulkanRailSamples = scene.railSampleCount();
-            m_vulkanUniformSamples = scene.uniformSampleCount();
-        }
-
         // The settings, as drawFrame() and drawAdvanced() read them.
         const SceneSettings &s = tw->settings;
         frame.hour = s.timeOfDay;
@@ -158,15 +121,66 @@ void TrainView::drawVulkan(VulkanGame &game)
         frame.rayShadows = s.graphics.rayShadows && s.graphics.shadowsOn();
         frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
         frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
-        if (!scene.build(frame))
+
+        // A world not there yet (or the other island, also straight from this
+        // one with the Scenery switch): all of it on a thread of its own, so
+        // the window draws the loading screen from this frame on.
+        const TrackSplineType spline = static_cast<TrackSplineType>(s.spline);
+        if (!game.hasWorld(!sceneryOn()))
+        {
+            VulkanScene::Order order;
+            order.setup.flat = !sceneryOn();
+            // a new track stands on the scenery's trestles, and the Chase
+            // camera asks where the blocks are (VulkanScene::solidAt)
+            order.setup.keepWorld = true;
+            order.setup.pack = m_texturePack;
+            order.setup.shadowFineSize = shadows.fineSize;
+            order.setup.shadowFarSize = shadows.farSize;
+            order.track = *m_pTrack;
+            order.spline = spline;
+            order.adaptive = s.adaptiveTrack;
+            order.frame = frame;
+            order.window = renderer.extent();
+            game.loadWorld(order);
+            m_vulkanTrackKey.clear();
+            vulkanTrackChanged(); // (it has this one)
+        }
+        bool ready = !game.worldLoading();
+        VulkanScene *const scene = game.world(); // (none while it loads)
+        if (ready && !scene)
+        {
+            // the world could not go onto the card: as any failure while
+            // drawing, the window closes and main says why (back to OpenGL)
+            perf.end(PerfStage::Setup, PerfStats::clock());
+            tw->vulkanFailed(game.worldError());
+            return;
+        }
+        float done = game.loadProgress();
+        const char *stage = game.loadStage();
+        if (scene)
+        {
+            // step 10i: a texture pack chosen while playing (nothing done
+            // when it is the one the world already has)
+            std::string packError;
+            if (!scene->setTexturePack(m_texturePack, packError))
+            {
+                perf.end(PerfStage::Setup, PerfStats::clock());
+                tw->vulkanFailed(packError);
+                return;
+            }
+            // the track, when it is not the one the world has
+            if (vulkanTrackChanged())
+                scene->setTrack(*m_pTrack, spline, s.adaptiveTrack);
+            m_vulkanRailSamples = scene->railSampleCount();
+            m_vulkanUniformSamples = scene->uniformSampleCount();
+            // (the sea floor, when Water is first turned on while playing)
+            ready = scene->build(frame);
+            done = scene->islandProgress();
+            stage = "Building the sea floor";
+        }
+        if (!ready)
         {
             // the loading screen, as worldReady() shows it
-            const float done = scene.islandProgress();
-            const char *stage = scene.loadingSave()
-                                    ? "Loading world"
-                                    : (done < 0.7f ? "Generating terrain" : "Building terrain");
-            if (done >= 1.0f)
-                stage = "Building the sea floor";
             layOutLoading(done, stage);
             if (!platform::hasTimeout(redrawSoon, this))
                 platform::addTimeout(1.0 / 30.0, redrawSoon, this);

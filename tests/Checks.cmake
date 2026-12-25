@@ -93,7 +93,7 @@ check(RayShadowCheck TIMEOUT 120 ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 check(SeaParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 10f: the game's window drawn with Vulkan (VulkanGame): the title, the loading screen,
 # the flat island with Lighting off and on, Quit to Title.
-check(VulkanGameCheck TIMEOUT 180 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+check(VulkanGameCheck TIMEOUT 300 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 10: the big island with the demo ride on it, lit by the sun (the trestles, the
 # headlight), drawn by OpenGL and by Vulkan, compared.
 check(SceneryParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})

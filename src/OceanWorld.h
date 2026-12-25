@@ -70,6 +70,10 @@ class OceanWorld
         return m_built || m_build != nullptr;
     }
 
+    // Starts building the sea floor on a thread of its own, if it is neither
+    // there nor being built (as LandWorld::begin).
+    void begin();
+
     // Gets the sea floor ready to draw without holding up the window: the
     // first call starts building it on a thread of its own (or reading it
     // from its save, WorldSave.h); the call after it is built makes the

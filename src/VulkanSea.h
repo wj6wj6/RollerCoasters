@@ -136,6 +136,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     class Drawer
     {
       public:
+        // Before anything is recorded: its pipelines for these pictures,
+        // made the first time and again when the shadows turn from maps to
+        // rays or back. (VulkanSea::ready(), so a loading thread can.)
+        virtual void readyScene(VkFormat colorFormat, VkFormat depthFormat) = 0;
         // Inside the rendering into the picture (viewport and scissor are
         // the drawer's to set): draws itself lit by the sun's data for
         // pass.pass. Returns the draw calls it made.
@@ -321,6 +325,13 @@ class VulkanSea : public VulkanRenderer::Overlay
     // height and the time (seconds: the waves). Gives the sun its two
     // passes (setPass).
     void set(const float glProjection[16], const float glView[16], float waterLevel, float time);
+    // What a frame at this window's size needs, with the settings given:
+    // its pictures, the sea's mesh, the waves' pictures, the pipelines of
+    // what is drawn in them (setDrawers) and of its last pass, into the
+    // window. prepare() makes what is not there yet; made before the first frame (by a loading
+    // thread, VulkanScene::load), that frame does not wait for them. False
+    // when the sea draws nothing, or could not make them (error()).
+    bool ready(VkExtent2D window, float waterLevel);
     // The reflection, the scene, its copy and the sea, before the frame's
     // rendering into the window.
     bool prepare(VkCommandBuffer commands, int frame) override;
@@ -445,6 +456,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     }
 
   private:
+    void readyTonemap();
     // One of SeaGlsl's programs on the card: its uniform block, layout,
     // pipeline and a set and buffer for each frame in flight (and pass,
     // for the sky).

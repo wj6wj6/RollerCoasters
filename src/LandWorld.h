@@ -72,6 +72,11 @@ class LandWorld
     void unload(bool flat);
     bool loaded(bool flat) const;
 
+    // Starts building the island on a thread of its own, if it is neither
+    // there nor being built: what prepare() and takePacked() do first, for a
+    // caller with other work to do meanwhile (VulkanScene::beginLoad).
+    void begin(bool flat);
+
     // Gets the island ready to draw without holding up the window: the
     // first call starts building it on a thread of its own (the scenery
     // takes a second or two, many more in a Debug build); each call then
@@ -89,7 +94,8 @@ class LandWorld
     using PackedChunk = BlockMesh::PackedChunk;
     bool takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks);
 
-    // How far the island is from ready, 0..1, for a loading screen.
+    // How far the island is from ready, 0..1, for a loading screen (which
+    // may ask from another thread than takePacked()'s, once begin() is done).
     float progress(bool flat) const;
 
     // True while the island is being read from its save (WorldSave.h)

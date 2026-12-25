@@ -13,8 +13,10 @@
 #include "TrackSampling.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <thread>
 
 namespace
 {
@@ -69,19 +71,30 @@ VulkanRide::TrackPictures trackPicturesOf(const TexturePack::Pack *pack)
 
 bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::string &error)
 {
-    m_renderer = &renderer;
+    choose(setup);
+    return startPieces(renderer, error);
+}
+
+// What it has, and (step 10i) whose pictures (none: the built-in ones), as
+// TrainView::setTexturePack() gives them to OpenGL's worlds.
+void VulkanScene::choose(const Setup &setup)
+{
     m_setup = setup;
+    m_pack = setup.pack;
+    m_world.setTexturePack(m_pack);
+    m_ocean.setTexturePack(m_pack);
+}
+
+bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
+{
+    const Setup &setup = m_setup;
+    m_renderer = &renderer;
     for (VulkanRenderer::Mark *mark : {&m_sceneBegin, &m_sceneEnd, &m_shadowsBegin, &m_shadowsEnd})
         mark->setRenderer(&renderer);
     // step 10j: F3 lists the sea floor as the ocean, the trestles as the
     // supports (OpenGL's drawUnderwater, drawSupports)
     m_seaFloor.setPart(PerfStage::Ocean);
     m_trestles.setPart(PerfStage::Supports);
-    // step 10i: the texture pack's pictures (none: the built-in ones), as
-    // TrainView::setTexturePack() gives them to OpenGL's worlds
-    m_pack = setup.pack;
-    m_world.setTexturePack(m_pack);
-    m_ocean.setTexturePack(m_pack);
     // The sun goes first: the terrain and the ride make pipelines with its
     // set and its maps' format. Without it they keep the fixed lights. The
     // sea after it, as it is lit by it (and without it there is none).
@@ -90,6 +103,7 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     m_sun.setShadowSizes(setup.shadowFineSize, setup.shadowFarSize);
     if ((setup.island || setup.ride) && !m_sun.start(renderer, why))
         m_sunStatus = "No sun: " + why;
+    nextPiece(true);
     // step 10m (ADR 0030): a far train stamped on the cached coarse map, as
     // renderAdvancedFrame() has AdvancedLighting do
     m_sun.setStampFarTrain(true);
@@ -99,6 +113,7 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     m_seaPiece.setBubbleSources(OceanWorld::bubbleSources());
     if (m_sun.started() && !m_seaPiece.start(renderer, m_sun, why))
         m_seaStatus = "No sea: " + why;
+    nextPiece(true);
     VulkanSun *sun = m_sun.started() ? &m_sun : nullptr;
     // (the flat island has no trestles and nothing that moves)
     const bool scenery = setup.island && !setup.flat;
@@ -112,14 +127,27 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
     // drawn without their backs, as LandWorld::draw() and OceanWorld::draw()
     m_terrain.setCullSolidBacks(true);
     m_seaFloor.setCullSolidBacks(true);
-    if ((!setup.island || m_terrain.start(renderer, error, sun, islandPictures(m_world))) &&
-        (!setup.ride || m_ride.start(renderer, error, sun, trackPicturesOf(m_pack.get()))) &&
-        (!scenery || !setup.ride ||
-         m_trestles.start(renderer, error, sun, islandPictures(m_world))) &&
-        (!scenery || m_movers.start(renderer, error, sun, movingPictures(m_world))))
+    if (nextPiece(!setup.island ||
+                  m_terrain.start(renderer, error, sun, islandPictures(m_world))) &&
+        nextPiece(!setup.ride ||
+                  m_ride.start(renderer, error, sun, trackPicturesOf(m_pack.get()))) &&
+        nextPiece(!scenery || !setup.ride ||
+                  m_trestles.start(renderer, error, sun, islandPictures(m_world))) &&
+        nextPiece(!scenery || m_movers.start(renderer, error, sun, movingPictures(m_world))))
+    {
+        m_started = true;
         return true;
+    }
     stop(); // what did start, let go of again
     return false;
+}
+
+// One more of the pieces has `started` (for the loading screen); whether to
+// go on to the next.
+bool VulkanScene::nextPiece(bool started)
+{
+    ++m_pieces;
+    return started && !m_cancel;
 }
 
 void VulkanScene::stop()
@@ -230,13 +258,13 @@ void VulkanScene::startSeaFloor()
     }
 }
 
-bool VulkanScene::build(const Frame &frame)
+bool VulkanScene::build(const Frame &frame, float seconds)
 {
     // The island: handed over by the building thread a little each frame
     // (so the window keeps drawing), then copied to the card in one go.
     if (m_setup.island && !m_islandDone)
     {
-        if (m_world.takePacked(m_setup.flat, 0.004f, m_packed))
+        if (m_world.takePacked(m_setup.flat, seconds, m_packed))
         {
             std::string error;
             m_islandStatus.clear();
@@ -289,6 +317,82 @@ bool VulkanScene::build(const Frame &frame)
         }
     }
     return (!m_setup.island || m_islandDone) && (!seaFloor || m_seaFloorDone);
+}
+
+//************************************************************************
+//
+// * The whole world on a thread of its own (VulkanGame::loadWorld)
+//========================================================================
+void VulkanScene::beginLoad(const Order &order)
+{
+    choose(order.setup);
+    if (m_setup.island)
+        m_world.begin(m_setup.flat);
+    if (m_setup.seaFloor && order.frame.water)
+        m_ocean.begin();
+}
+
+bool VulkanScene::load(VulkanRenderer &renderer, const Order &order, std::string &error)
+{
+    if (!startPieces(renderer, error)) // (beginLoad() has chosen)
+        return false;
+    setTrack(order.track, order.spline, order.adaptive);
+    nextPiece(true);
+    const bool waits = m_setup.island; // (takePacked() waits for its thread)
+    while (!m_cancel && !build(order.frame, 0.02f))
+    {
+        m_floorBuilt = m_ocean.progress();
+        if (!waits || m_islandDone)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    m_floorBuilt = 1.0f;
+    nextPiece(true);
+    // what frame() and the overlays' prepare() make the first time
+    if (!m_cancel)
+    {
+        Frame first = order.frame;
+        first.track = &order.track;
+        // (the train's meshes are made the first time they are asked for)
+        std::vector<TrainModel::Part> train;
+        TrainModel::parts(order.track, order.spline, first.seconds, train);
+        first.train = &train;
+        first.points = nullptr;
+        showRide(first);
+        useSettings(first);
+        placeMovers(first);
+        gatherPieces(first);
+        nextPiece(true);
+        // (one that cannot be made is told by the frame, which tries again)
+        if (!m_cancel)
+            m_seaPiece.ready(order.window, OceanWorld::waterLevel());
+    }
+    nextPiece(true);
+    if (!m_cancel)
+        return true;
+    stop();
+    error = "the world was left while it loaded";
+    return false;
+}
+
+float VulkanScene::loadProgress() const
+{
+    const float pieces = static_cast<float>(m_pieces.load()) / static_cast<float>(kPieces);
+    return 0.5f * (m_setup.island ? m_world.progress(m_setup.flat) : 1.0f) + 0.1f * m_floorBuilt +
+           0.4f * (std::min)(1.0f, pieces);
+}
+
+const char *VulkanScene::loadStage() const
+{
+    // as a sandbox game says it: reading the save, making a new world, or
+    // turning the blocks into something to draw; then what is still to do
+    const float island = m_setup.island ? m_world.progress(m_setup.flat) : 1.0f;
+    if (island < 0.7f)
+        return m_world.loadingSave(m_setup.flat) ? "Loading world" : "Generating terrain";
+    if (!m_started)
+        return "Preparing the graphics card";
+    if (island < 1.0f)
+        return "Building terrain";
+    return m_floorBuilt < 1.0f ? "Building the sea floor" : "Preparing the graphics card";
 }
 
 const std::string &VulkanScene::buildStatus() const
@@ -431,31 +535,9 @@ void VulkanScene::dropQueuedStone(const Frame &frame, const float viewProjection
         m_seaPiece.addDrop(WaterWaves::stone(x, z));
 }
 
-std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
-                                                          VulkanRenderer::Overlay *gui)
+// The settings into the pieces they belong to, and what is drawn with them.
+void VulkanScene::useSettings(const Frame &in)
 {
-    const bool riding = m_setup.ride && in.track && in.track->points.size() >= 4;
-    m_rideShown = riding && in.showRide;
-    if (m_setup.ride)
-    {
-        // the track and the train only while shown; the control points
-        // with a track of any length, shown or not (they cast no shadow)
-        m_ride.showTrack(m_rideShown);
-        m_ride.setTrain(m_rideShown && in.train ? *in.train : std::vector<TrainModel::Part>());
-        m_ride.setPoints(in.points ? *in.points : std::vector<TrainModel::Part>());
-    }
-    float viewProjection[16];
-    multiply(in.projection, in.view, viewProjection);
-    // (the Top camera has the one light, as TrainView's drawFrame() sets it)
-    BlockMesh::Lights lights = BlockMesh::basicLights(SeaPlan::orthographic(in.projection));
-    // (phase 3e: and the headlight with them, without the sun)
-    if (!in.sun)
-        lights.spot = in.headlight;
-    if (m_terrain.uploaded())
-        m_terrain.set(viewProjection, lights);
-    if (m_trestles.uploaded())
-        m_trestles.set(viewProjection, lights);
-    m_ride.set(viewProjection, lights);
     m_sun.setOn(in.sun);
     // Video Settings > Shadows: the maps made again at another level's
     // sizes, before the sea is asked whether it draws (it needs the sun)
@@ -475,6 +557,76 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     // in them; both need the sun
     m_post = m_seaPiece.on();
     m_sea = m_seaPiece.water();
+    m_under = m_sea && m_seaFloorStarted;
+}
+
+// The track, the train and the points into the ride; true when there is a
+// track to ride, shown or not.
+bool VulkanScene::showRide(const Frame &in)
+{
+    const bool riding = m_setup.ride && in.track && in.track->points.size() >= 4;
+    m_rideShown = riding && in.showRide;
+    if (m_setup.ride)
+    {
+        // the track and the train only while shown; the control points
+        // with a track of any length, shown or not (they cast no shadow)
+        m_ride.showTrack(m_rideShown);
+        m_ride.setTrain(m_rideShown && in.train ? *in.train : std::vector<TrainModel::Part>());
+        m_ride.setPoints(in.points ? *in.points : std::vector<TrainModel::Part>());
+    }
+    return riding;
+}
+
+// Step 10b: where the moving things are now, on the run's clock, as
+// LandWorld::draw is given it.
+void VulkanScene::placeMovers(const Frame &in)
+{
+    if (!m_moving)
+        return;
+    LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow, in.show);
+    m_movers.setMoving(m_movingNow);
+}
+
+// What casts a shadow (into the sun's maps, and for its rays), and what the
+// sea draws in its pictures, in order.
+void VulkanScene::gatherPieces(const Frame &in)
+{
+    VulkanTerrain *trestles =
+        m_rideShown && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
+    VulkanTerrain *movers = m_movers.uploaded() ? &m_movers : nullptr;
+    m_sun.setCasters(
+        {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
+    // ADR 0037: what is not a shape for rays yet made one, once all are known
+    // (what moves, the animals and the fish, is in no shadow map: for rays only)
+    m_sun.setRayMovers({movers, m_under ? &m_life : nullptr});
+    m_sun.setRayShadows(in.rayShadows && in.sun);
+    m_sun.readyRays();
+    // OpenGL's order: drawGround() (the island, what moves on it),
+    // drawUnderwater() (the sea floor, its life), the sky (step 10n: only
+    // where these four left the far depth), then drawObjects()
+    const bool ride = m_rideShown || (m_setup.ride && m_ride.hasPoints());
+    m_seaPiece.setDrawers({&m_terrain, movers, m_under ? &m_seaFloor : nullptr,
+                           m_under ? &m_life : nullptr, trestles, ride ? &m_ride : nullptr},
+                          4);
+}
+
+std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
+                                                          VulkanRenderer::Overlay *gui)
+{
+    const bool riding = showRide(in);
+    float viewProjection[16];
+    multiply(in.projection, in.view, viewProjection);
+    // (the Top camera has the one light, as TrainView's drawFrame() sets it)
+    BlockMesh::Lights lights = BlockMesh::basicLights(SeaPlan::orthographic(in.projection));
+    // (phase 3e: and the headlight with them, without the sun)
+    if (!in.sun)
+        lights.spot = in.headlight;
+    if (m_terrain.uploaded())
+        m_terrain.set(viewProjection, lights);
+    if (m_trestles.uploaded())
+        m_trestles.set(viewProjection, lights);
+    m_ride.set(viewProjection, lights);
+    useSettings(in);
     if (m_sea && m_stone)
         dropQueuedStone(in, viewProjection);
     // Step 8e: with the wave equation, the train where it runs through the
@@ -500,14 +652,9 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     if (m_seaFloor.uploaded())
         m_seaFloor.set(viewProjection, lights);
     m_life.set(in.seconds, in.show);
-    // Step 10b: where the moving things are now, on the run's clock, as
-    // LandWorld::draw is given it
+    placeMovers(in);
     if (m_moving)
-    {
-        LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow, in.show);
-        m_movers.setMoving(m_movingNow);
         m_movers.set(viewProjection, lights);
-    }
     // the sun's shadow maps first (VulkanSun::prepare), then the island,
     // the ride in it (the depth buffer sorts them out), then the interface
     // over both. With the sea, it draws the island and the ride itself, into
@@ -528,20 +675,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &in,
     VulkanTerrain *trestles =
         m_rideShown && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
     VulkanTerrain *movers = m_movers.uploaded() ? &m_movers : nullptr;
-    m_under = m_sea && m_seaFloorStarted;
-    m_sun.setCasters(
-        {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
-    // ADR 0037: what is not a shape for rays yet made one, once all are known
-    // (what moves, the animals and the fish, is in no shadow map: for rays only)
-    m_sun.setRayMovers({movers, m_under ? &m_life : nullptr});
-    m_sun.setRayShadows(in.rayShadows && in.sun);
-    m_sun.readyRays();
-    // OpenGL's order: drawGround() (the island, what moves on it),
-    // drawUnderwater() (the sea floor, its life), the sky (step 10n: only
-    // where these four left the far depth), then drawObjects()
-    m_seaPiece.setDrawers({&m_terrain, movers, m_under ? &m_seaFloor : nullptr,
-                           m_under ? &m_life : nullptr, trestles, ride ? &m_ride : nullptr},
-                          4);
+    gatherPieces(in);
     if (m_post)
         return {&m_sun, &m_seaPiece, gui};
     // step 10e: the glass and the water on land last, blended over
