@@ -779,7 +779,8 @@ float shadowSampled(vec3 from, vec3 l, vec3 a, vec3 b, float noise, float blur, 
     float lit = 0.0;
     for (int i = 0; i < 4; ++i)
     {
-        vec2 u = fract(vec2(noise, noise * 7.0) + sun.headColour.w * vec2(0.7548776662, 0.5698402910));
+        float number = sun.headColour.w * 4.0 + float(i);
+        vec2 u = fract(vec2(noise, noise * 7.0) + fract(number * vec2(0.7548776662, 0.5698402910)));
         float angle = (float(i) + u.x) * 1.5707963;
         float r = sqrt(u.y) * kSunSpread * blur;
         vec3 aside = (a * cos(angle) + b * sin(angle)) * r;

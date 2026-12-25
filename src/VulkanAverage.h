@@ -56,7 +56,7 @@ class VulkanAverage
     // The next one begins again (the size changed, something moved).
     void forget()
     {
-        m_count = 0;
+        m_count = m_last = 0;
     }
 
   private:
@@ -68,6 +68,7 @@ class VulkanAverage
     VulkanResources::Image m_sum[2];
     int m_turn = 0; // the one written last
     int m_count = 0;
+    int m_last = 0; // the number of the one added last
     VkSampler m_sampler = VK_NULL_HANDLE;
     VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_pool = VK_NULL_HANDLE;

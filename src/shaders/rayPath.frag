@@ -68,7 +68,7 @@ vec3 lightAlong(vec3 from, vec3 dir)
         RayHit hit;
         bool found = rayNearest(from, dir, kReach, kRaySolid | kRayPlants | kRayMovers, hit);
         // The sea is no shape; it sends back about what the ground light is.
-        float toSea = dir.y < -1e-4 ? (level - from.y) / dir.y : 1e9;
+        float toSea = dir.y < -1e-4 && from.y > level ? (level - from.y) / dir.y : 1e9;
         if (!found || hit.reach > toSea)
         {
             light += share * mix(sun.groundAmbient.rgb, sun.skyAmbient.rgb, smoothstep(-0.05, 0.05, dir.y));

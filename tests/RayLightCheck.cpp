@@ -222,6 +222,7 @@ struct Run
     std::string rayError, uniformError;
     Picture few, fewAgain, many;
     int averaged = 0;
+    int afterGap = 0; // after two pictures, one missing and three more
     std::string averageError;
     Picture off, on, moved, settled, offAgain, rayShadows;
     Picture occluded[2];                // with the occlusion: without the light, with it
@@ -276,12 +277,13 @@ bool draw(bool allow, Run &run, std::string &error)
         // `frames` of them, the last one kept
         // (average: of all of them, as Path Tracing has it)
         bool average = false;
+        int missing = 0; // this one of them was never drawn
         const auto shoot = [&](const Camera &given, bool light, bool shadows, int frames,
                                Picture &into) {
             for (int i = 0; i < frames; ++i)
             {
                 Camera cam = given;
-                const int sample = average ? i + 1 : 0;
+                const int sample = average ? i + 1 + (missing > 0 && i + 1 >= missing ? 1 : 0) : 0;
                 if (average)
                 {
                     StillPicture::shift(sample, kWidth, kHeight, cam.projection);
@@ -346,6 +348,10 @@ bool draw(bool allow, Run &run, std::string &error)
              shoot(kLooking, true, true, 48, run.many);
         run.averaged = sea.averaged();
         run.averageError = sea.averageError();
+        missing = 3;
+        ok = ok && shoot(kLooking, true, true, 5, unused);
+        run.afterGap = sea.averaged();
+        missing = 0;
         average = false;
         ok = ok && shoot(kLooking, false, false, 1, run.offAgain);
         run.tracedOff = sea.lightTraced();
@@ -578,6 +584,8 @@ int main(int argc, char **argv)
         std::printf("the average: %s\n", with.averageError.c_str());
     expect(with.averaged == 48 && with.averageError.empty() && with.few == with.fewAgain,
            "the pictures are averaged, and the same ones give the same average");
+    std::printf("three pictures after a missing one: %d averaged\n", with.afterGap);
+    expect(with.afterGap == 3, "a frame that was not drawn begins the average again, once");
     const Spot openPath = floorAt(with.many, 6.0f, 18.0f),
                wallPath = floorAt(with.many, -5.0f, -8.0f);
     const Spot furtherPath = floorAt(with.many, 0.0f, -8.0f);

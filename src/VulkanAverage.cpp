@@ -26,7 +26,7 @@ void VulkanAverage::dropPictures()
     for (Image &image : m_sum)
         destroyImage(m_device, image);
     m_size = {};
-    m_count = 0;
+    forget();
 }
 
 void VulkanAverage::stop()
@@ -161,7 +161,10 @@ bool VulkanAverage::add(VkCommandBuffer commands, int frame, const Image &scene,
 {
     if (!ready(size, error))
         return false;
-    m_count = sample == m_count + 1 ? sample : 1;
+    // (by the last one's number, not by how many there are: after a frame
+    // that was not drawn, which leaves a gap, those differ from then on)
+    m_count = sample > 1 && sample == m_last + 1 && m_count > 0 ? m_count + 1 : 1;
+    m_last = sample;
     const Image &before = m_sum[m_turn];
     m_turn = 1 - m_turn;
     const Image &now = m_sum[m_turn];

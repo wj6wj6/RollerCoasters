@@ -565,9 +565,9 @@ int VulkanScene::sampleOf(const Frame &in)
     // points are shown, which are dragged about)
     // (nor when they cannot be averaged: one alone is all grain)
     const bool wanted = in.pathTracing && in.frozen && in.sun && m_sun.canTrace() &&
-                        m_seaPiece.averageError().empty() && in.pixelWidth > 0 &&
-                        in.pixelHeight > 0 && in.points == nullptr && !m_stone &&
-                        !SeaPlan::orthographic(in.projection);
+                        m_seaPiece.started() && m_seaPiece.averageError().empty() &&
+                        in.pixelWidth > 0 && in.pixelHeight > 0 && in.points == nullptr &&
+                        !m_stone && !SeaPlan::orthographic(in.projection);
     if (!wanted)
         return m_still.next(false, in.projection, in.view, {});
     const auto flag = [](bool on) { return on ? 1.0f : 0.0f; };
@@ -583,7 +583,11 @@ int VulkanScene::sampleOf(const Frame &in)
                                flag(in.showRide),
                                flag(in.train != nullptr),
                                flag(in.trestles),
+                               flag(in.reflections.mirror),
+                               static_cast<float>(in.reflections.divisor),
+                               flag(in.reflections.screenSpace),
                                static_cast<float>(in.underwater.shaftSteps),
+                               in.particles.share,
                                flag(in.clouds.drawn),
                                flag(in.clouds.fine),
                                in.rain,
@@ -728,7 +732,9 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     {
         std::memcpy(in.projection, m_still.projection(), sizeof(in.projection));
         std::memcpy(in.view, m_still.view(), sizeof(in.view));
-        StillPicture::shift(sample, in.pixelWidth, in.pixelHeight, in.projection);
+        // (a pixel of the scene's picture, which Render Scale makes smaller)
+        StillPicture::shift(sample, RenderPlan::renderSize(in.pixelWidth, in.renderScale),
+                            RenderPlan::renderSize(in.pixelHeight, in.renderScale), in.projection);
     }
     const bool riding = showRide(in);
     float viewProjection[16];

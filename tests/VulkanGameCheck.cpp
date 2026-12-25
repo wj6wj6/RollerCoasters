@@ -715,6 +715,21 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         expect(game.renderer().rayTracing() == (game.world()->averaged() > 0) &&
                    madeImages == before,
                "Path Tracing was made ready while the world loaded");
+        // A setting that changes the picture begins the average again.
+        still.particles.share = 0.5f;
+        shoot(game, sky, &still, none, shots.loaded, error);
+        const int fewerSpecks = game.world()->averaged();
+        for (int i = 0; i < StillPicture::kSettle + 1 && error.empty(); ++i)
+            shoot(game, sky, &still, none, shots.loaded, error);
+        const int again = game.world()->averaged();
+        still.reflections.mirror = !still.reflections.mirror;
+        if (error.empty())
+            shoot(game, sky, &still, none, shots.loaded, error);
+        if (!error.empty())
+            break;
+        expect(fewerSpecks == 0 && game.renderer().rayTracing() == (again > 0) &&
+                   game.world()->averaged() == 0,
+               "Particles or Water Reflections changed: the average begins again");
         for (int i = 0; i < 2; ++i) // (settled, as above)
             if (!shoot(game, sky, &lit, none, shots.loaded, error))
                 break;
