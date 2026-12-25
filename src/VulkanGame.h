@@ -24,8 +24,10 @@
 #include "VulkanRenderer.h"
 #include "VulkanScene.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 struct GLFWwindow;
@@ -59,6 +61,34 @@ class VulkanGame
     // already there.
     VulkanScene *enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack = nullptr,
                             int shadowFineSize = 2048, int shadowFarSize = 4096);
+    // The same on a thread of its own, from beginning to end (VulkanScene::
+    // load), so draw() can show a loading screen from the next frame on: the
+    // program's window plays every world this way. The world left (if any)
+    // is let go of there first. worldLoading() says when it is done: then
+    // world() has it, or worldError() why not.
+    void loadWorld(const VulkanScene::Order &order);
+    bool worldLoading();
+    bool loading() const // (as worldLoading() last found it)
+    {
+        return m_loader.joinable();
+    }
+    // Waits for it: before what the loading thread reads is changed.
+    void finishLoading();
+    // How far it is, 0 to 1, and what it is doing, for the loading screen.
+    float loadProgress() const
+    {
+        return m_scene ? m_scene->loadProgress() : 1.0f;
+    }
+    const char *loadStage() const
+    {
+        return m_scene ? m_scene->loadStage() : "";
+    }
+    // Whether the island asked for is the one there (or loading).
+    bool hasWorld(bool flat) const
+    {
+        return m_scene && m_flat == flat;
+    }
+    // (while one loads, soon: it gives up after the piece it is at)
     void leaveWorld();
     bool inWorld() const
     {
@@ -66,8 +96,8 @@ class VulkanGame
     }
     VulkanScene *world()
     {
-        return m_scene.get();
-    } // null while none is played
+        return m_loader.joinable() ? nullptr : m_scene.get();
+    } // null while none is played, or it is still loading
     const std::string &worldError() const
     {
         return m_worldError;
@@ -124,4 +154,10 @@ class VulkanGame
     bool m_flat = false;                  // ... which island it has
     uint64_t m_generation = 0;
     std::string m_worldError;
+    // loadWorld(): the thread that has m_scene until it is joined, its
+    // answer (read once it is done), and that it is done
+    std::thread m_loader;
+    std::string m_loadError;
+    bool m_loadOk = false;
+    std::atomic<bool> m_loadDone{false};
 };

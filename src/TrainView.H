@@ -324,6 +324,8 @@ class TrainView final : public Viewport
     // Scenery is switched): false, after drawing a loading screen with how
     // far they have got instead of the scene (TrainViewEffects.cpp).
     bool worldReady();
+    bool m_loadingShown = false; // since the world was entered
+    bool readyShaders();         // ... and the shaders it is drawn with, one at a time
     void drawLoadingScreen(float done, const char *stage);
     // ... its stage, bar and percentage, laid out in m_gui (both renderers)
     void layOutLoading(float done, const char *stage);
@@ -332,7 +334,6 @@ class TrainView final : public Viewport
     // train's parts are worked out into one list each frame.
     bool vulkanTrackChanged();
     std::vector<float> m_vulkanTrackKey;
-    uint64_t m_vulkanWorld = 0; // VulkanGame::worldGeneration() the track was given to
     int m_vulkanRailSamples = 0, m_vulkanUniformSamples = 0; // (trackSamplesLine)
     std::vector<TrainModel::Part> m_vulkanTrain;
     std::vector<TrainModel::Part> m_vulkanPoints; // the control points (step 10g)

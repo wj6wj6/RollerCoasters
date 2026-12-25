@@ -25,7 +25,9 @@
 
 namespace
 {
-PerfStats *g_active = nullptr;
+// (each thread's own: a world loading on a thread of its own, VulkanGame::
+// loadWorld, reports to none, so it writes into no frame being drawn)
+thread_local PerfStats *g_active = nullptr;
 
 struct StageInfo
 {

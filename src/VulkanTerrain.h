@@ -176,6 +176,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     bool makeRays(VulkanRays &rays, std::string &error) override;
     void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
     // The blocks and plants into one of the sea's pictures.
+    void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // The water on land, with the sea's pipeline bound (step 8e).
     // (only when some chunk's water box is in view)

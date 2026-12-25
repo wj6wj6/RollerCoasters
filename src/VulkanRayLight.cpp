@@ -326,10 +326,10 @@ void VulkanRayLight::end(VkCommandBuffer commands, std::initializer_list<const I
                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-bool VulkanRayLight::ready(const Scene &scene, std::string &error)
+bool VulkanRayLight::ready(VkExtent2D size, bool light, std::string &error)
 {
-    return started() && makeDepth(scene.size, error) &&
-           (!scene.light || (makePasses(error) && makeLight(scene.size, error)));
+    return started() && makeDepth(size, error) &&
+           (!light || (makePasses(error) && makeLight(size, error)));
 }
 
 bool VulkanRayLight::draw(VkCommandBuffer commands, int frame, const Scene &scene,

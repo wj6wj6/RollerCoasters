@@ -74,6 +74,7 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     // Where the sea life is in the next frame: OceanWorld::seaLife(seconds).
     void set(float seconds, float show = -1);
     // The boxes, a draw for each picture, into one of the sea's pictures.
+    void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // ADR 0037: every box that casts a shadow (OceanWorld::castsShadow) stands
     // in the scene for rays, the same cube each time with a matrix of its own.

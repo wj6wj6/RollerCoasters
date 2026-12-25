@@ -68,6 +68,10 @@ class AdvancedLighting
     // Creates the shaders and the shadow framebuffer the first time it is called
     // with a current context. Returns false if this GPU cannot run them.
     bool init();
+    // The same a step at a time (a shader program is one: the driver may take
+    // long over it), so a loading screen can be drawn between them. True once
+    // nothing is left to make: init() then says at once how it went.
+    bool initStep();
 
     // The sky colour for the given time of day, in display (gamma) space.
     static void skyColor(float timeOfDay, float rgb[3])
@@ -230,9 +234,14 @@ class AdvancedLighting
     // at m_shadowSize and m_farSize; false if the fine one cannot be made
     bool makeShadowMaps();
     bool makeShadowMapsOrHigh();
+    // initStep()'s
+    static bool canInit();
+    bool makeLightProgram(int k);
+    bool makeTargets();
+    void makeCloudShadows();
     void releaseShadowMaps();
 
-    bool m_triedInit;
+    int m_initStep; // initStep()'s next one
     bool m_ok;
     bool m_active;
     bool m_shadowMapValid;

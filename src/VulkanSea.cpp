@@ -1114,26 +1114,16 @@ void VulkanSea::fillUniforms(int frame)
     fillPost(frame);
 }
 
-bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
+//************************************************************************
+//
+// * What a frame needs made first, at the window's size and the settings
+//   given: the pictures it is drawn into, the sea's mesh, the waves'
+//   pictures. Nothing to do from then on, until one of them changes.
+//========================================================================
+bool VulkanSea::ready(VkExtent2D window, float waterLevel)
 {
-    m_prepared[frame] = false;
-    m_drew = false;
-    m_sceneDraws = 0;
-    m_skyBehindDrawn = false;
-    m_particlesDrawn = m_underwaterPasses = 0;
-    m_landWaterDraws = 0;
-    m_landWaterCopied = false;
-    m_bloomPasses = m_murkPasses = 0;
-    m_godRaysDrawn = false;
-    m_mirrorDrawn = false;
-    m_aoPasses = 0;
-    m_wetDrawn = false;
-    m_rainDrawn = m_seeThroughDraws = 0;
-    m_materialPasses = 0;
-    m_firstScene = true;
     if (!on() || m_sky.pipeline == VK_NULL_HANDLE || m_water.pipeline == VK_NULL_HANDLE)
         return false;
-    const VkExtent2D window = m_renderer->extent();
     if (window.width == 0 || window.height == 0)
         return false;
     // (Render Scale: the pictures smaller than the window, record()'s tone
@@ -1178,25 +1168,76 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         m_renderer->waitIdle();
         writeSets();
     }
-    if (!m_hasMesh || m_meshLevel != m_waterLevel)
+    if (!m_hasMesh || m_meshLevel != waterLevel)
     {
         m_renderer->waitIdle();
-        if (!makeMesh(m_waterLevel, error))
+        if (!makeMesh(waterLevel, error))
         {
             m_error = "No sea mesh: " + error;
             return false;
         }
     }
     m_error.clear();
+    // (the waves' the first time a model needs them; with Water off none)
+    if (m_on)
+        m_waves.ready();
+    for (Drawer *drawer : m_drawers)
+        if (drawer)
+            drawer->readyScene(kHdrFormat, m_depthFormat);
+    // (ADR 0037: why they cannot be made is kept, and not tried again)
+    if (m_wantRays && m_sun->mirrorsOn() && m_rayError.empty())
+        makeRayPipelines(m_rayError);
+    m_sun->readyLight(extent);
+    readyTonemap();
+    return true;
+}
 
-    // 0. the waves: their pictures the first time a model needs them (the
-    // card waited for), then the wave equation's passes due now, round
-    // where the camera looks (OpenGL: WaterSurface::simulate in drawWater;
+// The last pass draws into the window: a pipeline for its colour format.
+void VulkanSea::readyTonemap()
+{
+    const VkFormat format = m_renderer->colorFormat();
+    if (format == m_tonemap.pipelineFormat)
+        return;
+    if (m_tonemap.pipeline != VK_NULL_HANDLE)
+        m_renderer->waitIdle();
+    std::string error;
+    if (makePipeline(m_tonemap,
+                     quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert), SpirV::tonemapFrag,
+                               sizeof(SpirV::tonemapFrag)),
+                     format, m_renderer->depthFormat(), false, error))
+        m_toneError.clear();
+    else
+        m_toneError = "No tone mapping: " + error;
+}
+
+bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
+{
+    m_prepared[frame] = false;
+    m_drew = false;
+    m_sceneDraws = 0;
+    m_skyBehindDrawn = false;
+    m_particlesDrawn = m_underwaterPasses = 0;
+    m_landWaterDraws = 0;
+    m_landWaterCopied = false;
+    m_bloomPasses = m_murkPasses = 0;
+    m_godRaysDrawn = false;
+    m_mirrorDrawn = false;
+    m_aoPasses = 0;
+    m_wetDrawn = false;
+    m_rainDrawn = m_seeThroughDraws = 0;
+    m_materialPasses = 0;
+    m_firstScene = true;
+    if (!ready(m_renderer->extent(), m_waterLevel))
+        return false;
+    const VkExtent2D extent = m_scene.extent;
+
+    // 0. the waves (ready() has made their pictures): the wave equation's
+    // passes due now, round where the camera looks (OpenGL:
+    // WaterSurface::simulate in drawWater;
     // its own frame buffers, so before or after the scene is the same);
     // with Water off none (the water on land reads neither)
     if (m_on)
     {
-        m_waves.ready();
         float invView[16], x, z;
         if (!invert(m_view, invView))
             identity(invView);
@@ -1597,20 +1638,7 @@ void VulkanSea::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 {
     if (!m_prepared[frame])
         return;
-    const VkFormat format = m_renderer->colorFormat();
-    if (format != m_tonemap.pipelineFormat)
-    {
-        if (m_tonemap.pipeline != VK_NULL_HANDLE)
-            m_renderer->waitIdle();
-        std::string error;
-        if (makePipeline(m_tonemap,
-                         quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert),
-                                   SpirV::tonemapFrag, sizeof(SpirV::tonemapFrag)),
-                         format, m_renderer->depthFormat(), false, error))
-            m_toneError.clear();
-        else
-            m_toneError = "No tone mapping: " + error;
-    }
+    readyTonemap();
     if (m_tonemap.pipeline == VK_NULL_HANDLE)
     {
         m_drew = false; // drawn into its pictures, but not into the window

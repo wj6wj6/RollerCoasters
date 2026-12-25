@@ -54,6 +54,7 @@
 ## 手動檢查
 
 - 啟動後視窗立刻出現深色泥土背景的載入畫面（`Generating terrain` → `Building terrain`，綠色進度條持續前進），不會停在白色或沒有回應的視窗；載入期間可拖動、縮放視窗；記錄 Debug 與 Release 各自到出現場景的秒數。
+- `Play Selected World`（Vulkan 與 OpenGL 各一次，`Scenery` 開與關）：按下後立刻是載入畫面，進度條一路前進、視窗可拖動，條走完後世界直接出現，前後都沒有停住；載入中關閉視窗，程式正常結束。第一次執行（驅動程式還沒有 shader 快取）最容易看出停頓。
 - 關閉後再開一次：載入畫面顯示 `Loading world`，比第一次快很多，exe 旁出現 `data\saves\island.world` 與 `ocean.world`；修改並重新建置 `LandWorld.cpp` 後再開，會重新生成；刪掉 `data\saves\` 也會重新生成。
 - 載入完成後關閉 `Scenery` 會短暫顯示平坦島的載入畫面，再開啟時立刻回到原島（不重新生成）。
 - 正常啟動先出現標題畫面，`Play` → `Grand Tour Island` 後進入展示：`Train` 相機、`Run` 沒有開、列車停在原地，按 `Run` 才開始行駛；按 `Reset` 後看得到平坦島、軌道與控制點。

@@ -5807,15 +5807,19 @@ void OceanWorld::packBuild(std::vector<BlockMesh::PackedChunk> &chunks)
     m_built = true;
 }
 
+void OceanWorld::begin()
+{
+    if (m_built || m_build)
+        return;
+    m_build.reset(new Build);
+    m_build->worker = std::thread(&Build::run, m_build.get());
+}
+
 bool OceanWorld::takePacked(std::vector<BlockMesh::PackedChunk> &chunks)
 {
+    begin();
     if (m_built)
         return true;
-    if (!m_build)
-    {
-        m_build.reset(new Build);
-        m_build->worker = std::thread(&Build::run, m_build.get());
-    }
     if (!m_build->done)
         return false;
     m_build->worker.join();

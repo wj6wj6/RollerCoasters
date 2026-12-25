@@ -281,6 +281,9 @@ class VulkanSun : public VulkanRenderer::Overlay
         return on() && m_wantLight && m_raysReady && m_lightError.empty() &&
                !m_input.cameraUnderwater && !m_input.orthographic;
     }
+    // What traceLight() needs for a scene of this size (its passes and
+    // pictures), made now: while the world loads, not in its first frame.
+    void readyLight(VkExtent2D size);
     // The sea's, before it draws the scene (kScenePass) as this camera sees
     // it into a picture of this size: true when that light was traced for it
     // (light: false where the camera has none, under the water, from above).
