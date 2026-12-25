@@ -59,12 +59,28 @@ class VulkanRays
     struct Object
     {
         uint64_t vertices = 0; // the vertex buffer
-        // for each quad of blocks: its first vertex, its texture's number
+        // for each quad of blocks: its first vertex; its texture's number and
+        // what it is made of (quadWord())
         uint64_t quads = 0;
         uint64_t holes = 0;        // Holes' table
         uint32_t cutoutQuad = 0;   // the first quad with holes, counted from quads
         uint32_t vertexStride = 0; // bytes
+        // Stage 2, for the light where a mirrored ray lands
+        // (rayReflection.glsl): three indices a triangle (the track, the
+        // train: no quads table), the number pictures() gave its pictures,
+        // and what blocks have in each vertex (BlockMesh's extra) and the
+        // train in each part.
+        uint64_t indices = 0;
+        uint32_t picture = 0;
+        uint32_t colour = 0xffffffffu; // the paint over the picture, r first
+        float glow = 0.0f, warm = 0.0f, skyLight = 1.0f;
+        float material = 0.0f; // Materials::tag()
     };
+    // The second word of a quad in Object::quads.
+    static uint32_t quadWord(uint32_t texture, float material)
+    {
+        return (texture & 0xffffu) | static_cast<uint32_t>(material * 4.0f + 0.5f) << 16;
+    }
     // The triangles of one piece in boxes. Kept by the piece that made it.
     struct Shape
     {
@@ -174,6 +190,26 @@ class VulkanRays
     void clear();
     void add(const Shape &shape, const float model[16], uint32_t mask, const Object &object);
     void add(const Shape &shape, uint32_t mask, const Object &object); // where it is
+    // Between them: these pictures for this frame's reflections, by number
+    // from the one returned (what Object::picture says). At most kPictures
+    // in all: with more build() fails, and nothing is traced.
+    static constexpr uint32_t kPictures = 1024; // rayReflection.glsl's rayPictures
+    uint32_t pictures(const std::vector<VkDescriptorImageInfo> &images);
+    // Pictures were made again: a new one may have an old one's name, so the
+    // sets are written whatever they hold.
+    void picturesChanged()
+    {
+        ++m_picturesMade;
+    }
+    // The set the shaders find them in (binding 0), and this frame's.
+    VkDescriptorSetLayout pictureLayout() const
+    {
+        return m_pictureLayout;
+    }
+    VkDescriptorSet pictureSet(int frame) const
+    {
+        return m_frames[frame].pictures;
+    }
     // The scene of this frame in flight (its fence waited for), and the
     // barrier for the shaders that trace it. False: it could not be made
     // (error() says why), and nothing may be traced. `moved` when the scene
@@ -211,7 +247,13 @@ class VulkanRays
         VkBuffer scratch = VK_NULL_HANDLE;
         VkDeviceMemory scratchMemory = VK_NULL_HANDLE;
         uint32_t capacity = 0;
+        // its set of pictures, and what is written there
+        VkDescriptorSet pictures = VK_NULL_HANDLE;
+        std::vector<VkDescriptorImageInfo> written;
+        uint64_t writtenMade = 0;
     };
+    bool makePictureSets(std::string &error);
+    void writePictures(Frame &frame);
     bool grow(Frame &frame, uint32_t capacity, std::string &error);
     void dropFrame(Frame &frame);
     bool makeStructure(VkAccelerationStructureTypeKHR type, VkDeviceSize bytes, VkBuffer &buffer,
@@ -224,5 +266,10 @@ class VulkanRays
     Frame m_frames[VulkanRenderer::kMaxFramesInFlight];
     std::vector<VkAccelerationStructureInstanceKHR> m_instances;
     std::vector<Object> m_objects;
+    VkDescriptorSetLayout m_pictureLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_picturePool = VK_NULL_HANDLE;
+    std::vector<VkDescriptorImageInfo> m_pictures; // this frame's
+    bool m_overfull = false;                       // ... more than kPictures
+    uint64_t m_picturesMade = 1;
     std::string m_error;
 };

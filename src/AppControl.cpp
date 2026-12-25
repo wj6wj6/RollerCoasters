@@ -228,7 +228,7 @@ const char *usage()
            "                      [--particles minimal|decreased|all]\n"
            "                      [--clouds off|fast|fancy]\n"
            "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
-           "                      [--ray-shadows on|off]\n"
+           "                      [--ray-shadows on|off] [--ray-reflections on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--smooth-train off|1|2|3] [--cage on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
@@ -293,24 +293,43 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                 return false;
             continue;
         }
-        static const char *const kValueOptions[] = {"--screenshot",   "--benchmark",
-                                                    "--track",        "--pack",
-                                                    "--camera",       "--scenery",
-                                                    "--light",        "--water",
-                                                    "--rain",         "--shadows",
-                                                    "--adaptive",     "--samples",
-                                                    "--time",         "--u",
-                                                    "--frames",       "--size",
-                                                    "--menu",         "--waves",
-                                                    "--renderer",     "--materials",
-                                                    "--graphics",     "--water-reflections",
-                                                    "--underwater",   "--ssao",
-                                                    "--particles",    "--clouds",
-                                                    "--reflect",      "--fly",
-                                                    "--render-scale", "--tour-at",
-                                                    "--tour-elapsed", "--headlight",
-                                                    "--style",        "--ray-shadows",
-                                                    "--smooth-train", "--cage"};
+        static const char *const kValueOptions[] = {"--screenshot",
+                                                    "--benchmark",
+                                                    "--track",
+                                                    "--pack",
+                                                    "--camera",
+                                                    "--scenery",
+                                                    "--light",
+                                                    "--water",
+                                                    "--rain",
+                                                    "--shadows",
+                                                    "--adaptive",
+                                                    "--samples",
+                                                    "--time",
+                                                    "--u",
+                                                    "--frames",
+                                                    "--size",
+                                                    "--menu",
+                                                    "--waves",
+                                                    "--renderer",
+                                                    "--materials",
+                                                    "--graphics",
+                                                    "--water-reflections",
+                                                    "--underwater",
+                                                    "--ssao",
+                                                    "--particles",
+                                                    "--clouds",
+                                                    "--reflect",
+                                                    "--fly",
+                                                    "--render-scale",
+                                                    "--tour-at",
+                                                    "--tour-elapsed",
+                                                    "--headlight",
+                                                    "--style",
+                                                    "--ray-shadows",
+                                                    "--ray-reflections",
+                                                    "--smooth-train",
+                                                    "--cage"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -380,6 +399,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
             ok = readSwitch(value, options.headlight);
         else if (arg == "--ray-shadows")
             ok = readSwitch(value, options.rayShadows);
+        else if (arg == "--ray-reflections")
+            ok = readSwitch(value, options.rayReflections);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")

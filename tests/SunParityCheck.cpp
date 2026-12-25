@@ -881,8 +881,8 @@ void checkSkyHorizon()
 }
 
 // sun.frag carries MaterialOptics.h's and MaterialLighting.h's GLSL as they
-// are, the latter's hash made precise (step 10c), and a Sun block with room
-// for every material.
+// are, the latter's hash made precise (step 10c), and a Sun block (sunData.glsl)
+// with room for every material.
 void checkMaterialGlsl()
 {
     std::ifstream file("src/shaders/sun.frag", std::ios::binary);
@@ -897,11 +897,15 @@ void checkMaterialGlsl()
            "sun.frag has MaterialOptics.h's GLSL as it is (copy it again if that changed)");
     expect(!frag.empty() && frag.find(lighting) != std::string::npos,
            "sun.frag has MaterialLighting.h's GLSL as it is (copy it again if that changed)");
+    std::ifstream dataFile("src/shaders/sunData.glsl", std::ios::binary);
+    std::stringstream dataText;
+    dataText << dataFile.rdbuf();
+    const std::string data = dataText.str();
     const std::string count = std::to_string(static_cast<int>(Materials::Count));
-    expect(frag.find("vec4 materialA[" + count + "];") != std::string::npos &&
-               frag.find("vec4 materialB[" + count + "];") != std::string::npos &&
+    expect(data.find("vec4 materialA[" + count + "];") != std::string::npos &&
+               data.find("vec4 materialB[" + count + "];") != std::string::npos &&
                frag.find("mat < " + count + ")") != std::string::npos,
-           "sun.frag's Sun block holds every material (Materials::Count)");
+           "sun.frag and its Sun block (sunData.glsl) hold every material (Materials::Count)");
 }
 
 // sun.frag carries Headlight.h's GLSL as it is (step 10a).

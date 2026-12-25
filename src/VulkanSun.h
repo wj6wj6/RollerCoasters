@@ -228,6 +228,15 @@ class VulkanSun : public VulkanRenderer::Overlay
             m_rayError.clear(); // (switched on again: tried again)
         m_wantRays = on;
     }
+    // Stage 2, Video Settings > Ray-Traced Reflections: the same scene for
+    // the sea's shaders to trace what they mirror through, with or without
+    // the shadows.
+    void setRayReflections(bool on)
+    {
+        if (on != m_wantMirrored)
+            m_rayError.clear();
+        m_wantMirrored = on;
+    }
     bool canTrace() const
     {
         return m_rays.started();
@@ -240,6 +249,14 @@ class VulkanSun : public VulkanRenderer::Overlay
     bool raysOn() const
     {
         return on() && m_wantRays && m_raysReady && m_input.shadows;
+    }
+    // Whether this frame's scene can be traced for reflections. (Not under
+    // the water, nor from above: nothing there is mirrored by rays, and the
+    // scene need not be put together for them.)
+    bool mirrorsOn() const
+    {
+        return on() && m_wantMirrored && m_raysReady && !m_input.cameraUnderwater &&
+               !m_input.orthographic;
     }
     // Why they are not, when they could not be made (empty: no failure).
     const std::string &rayError() const
@@ -286,6 +303,12 @@ class VulkanSun : public VulkanRenderer::Overlay
     // this frame: traceable, and the frame (set()) asks for them
     // (SeaPlan::materialsTraced).
     bool materialsTraced() const;
+    // ... and whether they mirror anything at all (Block Reflections)
+    bool materialsMirror() const
+    {
+        return m_input.materials &&
+               m_input.materialReflections != static_cast<int>(Materials::Reflections::Off);
+    }
     // The shadow maps, before the scene; and this frame's uniform buffer.
     bool prepare(VkCommandBuffer commands, int frame) override;
     void record(VkCommandBuffer, int, VkExtent2D) override
@@ -461,6 +484,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     VulkanRays m_rays;
     std::vector<Caster *> m_movers;
     bool m_wantRays = false, m_raysReady = false;
+    bool m_wantMirrored = false;
     std::string m_rayError;
     bool m_lost = false; // the maps could not be made again: off
     VkSampler m_sampler = VK_NULL_HANDLE;

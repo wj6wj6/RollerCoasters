@@ -1,7 +1,14 @@
-#version 450
+#version 460
 // Made by SeaGlsl::port() (src/SeaGlsl.cpp) from OpenGL's GLSL for
 // PostEffects: do not edit. Change the GLSL there, then run
 // SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
+#ifdef REFLECT_RAYS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_GOOGLE_include_directive : require
+#endif
 layout(set = 0, binding = 0, std140) uniform SeaData
 {
     mat4 glProjectionMatrix;
@@ -1008,6 +1015,94 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     return mix(color, hazeColour(viewDir, horizon, sunDir, sunColor, dusk, rain), fogAmount);
 }
 
+#ifdef REFLECT_RAYS
+
+// The sky a surface mirrors along R (world space, unit length): the sky's
+// gradient and the glow round the sun above the horizon, the dim ground
+// below it. A rough surface blurs it all towards what it sees all round
+// (ambient), as a matte metal shows only a soft gradient.
+vec3 materialSky(vec3 R, float rough, vec3 zenith, vec3 horizon, vec3 sunDir, vec3 sunColor,
+                 float dusk, vec3 ambient, vec3 ground)
+{
+    vec3 hz = horizonSky(R, horizon, sunDir, sunColor, dusk);
+    vec3 sky = skyGradient(hz, zenith, sqrt(clamp(R.y, 0.0, 1.0)), dusk) +
+               sunGlow(R, sunDir, sunColor, dusk) * 0.5;
+    // a little paler than the sky drawn: the clouds and the haze in it
+    // (gold that mirrored the plain blue turned olive)
+    sky = mix(sky, vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), 0.35);
+    vec3 c = mix(ground, sky, smoothstep(-0.15, 0.05, R.y));
+    return mix(c, ambient, smoothstep(0.3, 0.95, rough));
+}
+
+// What a surface mirrors below the horizon: the land and the sea round it,
+// lit by the sky and the sun (their colour is not known here, so a sunlit
+// grey: gold mirroring only the blue sky turned green).
+vec3 materialGround(vec3 horizon, vec3 groundAmbient, vec3 sunColor)
+{
+    return horizon * 0.25 + groundAmbient * 0.5 + sunColor * 0.12;
+}
+
+// What a coloured metal (gold) mirrors, seen in its own colour: the world
+// it mirrors is taken as grey as far as the metal is coloured. Gold times
+// the blue sky is grey-green, and gold read olive from afar; a grey metal
+// (steel, iron) still mirrors the sky's blue. F0 is the metal's colour at
+// head-on, before any thin film (whose colours are to stay).
+float materialColoured(vec3 F0)
+{
+    float hi = max(F0.r, max(F0.g, F0.b));
+    float lo = min(F0.r, min(F0.g, F0.b));
+    return clamp((hi - lo) / max(hi, 0.0001) * 2.0, 0.0, 0.85);
+}
+vec3 materialMirrored(vec3 seen, float coloured)
+{
+    return mix(seen, vec3(dot(seen, vec3(0.2126, 0.7152, 0.0722))), coloured);
+}
+
+// The second target's alpha, and back.
+float materialPack(float skyLight, float rough, float coloured)
+{
+    float steps = floor(clamp(coloured / 0.85, 0.0, 1.0) * 2.0 + 0.5);
+    return -(1.0 + floor(clamp(skyLight, 0.0, 1.0) * 15.0 + 0.5) + 16.0 * steps +
+             clamp(rough, 0.0, 0.98));
+}
+bool materialUnpack(float a, out float skyLight, out float rough, out float coloured)
+{
+    if (a > -0.5)
+        return false;
+    float v = -a - 1.0;
+    float whole = floor(v + 0.01);
+    float steps = floor(whole / 16.0 + 0.01);
+    skyLight = (whole - 16.0 * steps) / 15.0;
+    coloured = steps * 0.5 * 0.85;
+    rough = clamp(v - whole, 0.0, 1.0);
+    return true;
+}
+#endif
+
+#ifdef REFLECT_RAYS
+#define RAY_CONE 3.0 // (the ripples spread what they mirror)
+// The way back from the water with `part` of the ripples' slope, never into it.
+vec3 calmMirror(vec3 V, vec3 N, float part)
+{
+    vec3 R = reflect(-V, normalize(vec3(N.x * part, N.y, N.z * part)));
+    return normalize(vec3(R.x, max(abs(R.y), 0.004), R.z));
+}
+mat4 rayViewToWorld()
+{
+    mat3 turn = transpose(mat3(uView));
+    return mat4(vec4(turn[0], 0.0), vec4(turn[1], 0.0), vec4(turn[2], 0.0),
+                vec4(-(turn * uView[3].xyz), 1.0));
+}
+#endif
+
+#ifdef REFLECT_RAYS
+#define RAYS_SET 1
+#define RAY_PICTURES_SET 2
+#include "rayTracing.glsl"
+#include "rayReflection.glsl"
+#define traceReflection traceReflectionRays
+#endif
+
 
 // The sky as an environment map (a sky box): the sky's gradient and the
 // sun's glow above the horizon, below it the box's dim floor (the sky's deep
@@ -1551,6 +1646,23 @@ void glMain()
     vec3 Rworld = reflect(-V, N);
     if ((uIsland == 0 || fall < 0.5) && Rworld.y < 0.02)
         Rworld = normalize(vec3(Rworld.x, max(-Rworld.y * 0.35, 0.02), Rworld.z));
+    // Which way the reflection is looked up. By rays (REFLECT_RAYS) the open
+    // sea has no mirrored picture, and looks everything up along it: with the
+    // ripples' whole slope the shore came apart into specks and the clouds
+    // into hard, flickering scraps, where the picture is only pushed about a
+    // little; so the ripples turn it by a part of their slope, less the
+    // farther off, where a pixel holds many of them and one ray sees one. The
+    // clouds need it calmer than the shore, which may well waver.
+    vec3 Rsky = Rworld;
+    vec3 Rmirror = Rworld;
+    bool pictured = uPlanarOn != 0;
+#ifdef REFLECT_RAYS
+    if (uIsland == 0) {
+        Rsky = calmMirror(V, N, clamp(2.0 / dist, 0.03, 0.2));
+        Rmirror = calmMirror(V, N, clamp(10.0 / dist, 0.03, 0.2));
+        pictured = false;
+    }
+#endif
 
     // Reflection: for the open sea, softly ripple-filtered planar reflection
     // blended smoothly into skyRefl near distorted screen borders (preventing
@@ -1561,9 +1673,9 @@ void glMain()
     vec3 skyFrom = skyMirrored(uCamPos, P.y);
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
-    } else if (uIsland == 0 && uPlanarOn == 0) {
+    } else if (uIsland == 0 && !pictured) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
-        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+        refl = skyDomeColor(skyFrom, Rsky, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
                             uDusk, uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
@@ -1594,10 +1706,17 @@ void glMain()
                        uZenith * 0.04,
                    refl, smoothstep(0.45, 0.96, vSkyLight));
     }
+#ifdef REFLECT_RAYS
+    // (the stars are in the mirrored picture alone, drawn by night)
+    if (uIsland == 0 && uPlanarOn != 0) {
+        vec3 planar = texture(uReflection, clamp(suv + distort * 1.35, vec2(0.002), vec2(0.998))).rgb;
+        refl = mix(refl, planar, smoothstep(0.0, 0.6, uNight));
+    }
+#endif
     if (uSsrOn != 0) {
         mat3 viewRot = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
         vec3 plane = uIsland != 0 ? faceN : vec3(0.0, 1.0, 0.0);
-        vec4 hit = traceReflection(waterView, viewRot * Rworld, viewRot * plane);
+        vec4 hit = traceReflection(waterView, viewRot * Rmirror, viewRot * plane);
         if (uIsland != 0 && fall < 0.5) {
             // On still water three more rays, their normals turned a little
             // each way, so where a tree's reflection ends it fades into the

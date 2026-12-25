@@ -384,9 +384,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     float m_glViewProjection[16] = {};
     FrameData m_next = {};
     // ADR 0037: every quad a ray can hit: two words each for the shader (its
-    // first vertex, its texture) and six indices, the solid blocks' first,
-    // then the leaves', then the plants'; `ends` counts the quads up to the
-    // end of each.
+    // first vertex, VulkanRays::quadWord()) and six indices, the solid
+    // blocks' first, then the leaves', then the plants'; `ends` counts the
+    // quads up to the end of each.
     void rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t> &indices,
                   uint32_t ends[3]) const;
     void addMovingRays(VulkanRays &rays, VkCommandBuffer commands, int frame);

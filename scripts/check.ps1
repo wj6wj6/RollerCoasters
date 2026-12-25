@@ -55,6 +55,10 @@ $ShaderVariants = @{
         @{ Name = 'sunOpaqueRaysFrag'; Define = 'SUN_OPAQUE_RAYS' },
         @{ Name = 'sunWindowOpaqueRaysFrag'; Define = 'SUN_WINDOW_OPAQUE_RAYS' })
     'blocksSun.vert'  = @(@{ Name = 'blocksSunClipVert'; Define = 'CLIP_BELOW' })
+    # (ADR 0037: with ray-traced reflections)
+    'sea.frag'        = @(@{ Name = 'seaRaysFrag'; Define = 'REFLECT_RAYS' })
+    'wet.frag'        = @(@{ Name = 'wetRaysFrag'; Define = 'REFLECT_RAYS' })
+    'materials.frag'  = @(@{ Name = 'materialsRaysFrag'; Define = 'REFLECT_RAYS' })
 }
 
 function Get-ShaderSources {
@@ -62,15 +66,20 @@ function Get-ShaderSources {
         Sort-Object Name)
 }
 
-# (With the text of the .glsl files it includes after its own: a change there
-# is a change of its code too.)
+# (With the text of the .glsl files it includes after its own, and of those
+# they include: a change there is a change of its code too.)
+function Get-ShaderText {
+    param([string] $Path)
+    $text = (Get-Content -LiteralPath $Path -Raw).Replace("`r`n", "`n")
+    foreach ($include in [regex]::Matches($text, '(?m)^#include "([^"]+)"')) {
+        $text += Get-ShaderText (Join-Path (Split-Path -Parent $Path) $include.Groups[1].Value)
+    }
+    $text
+}
+
 function Get-ShaderHash {
     param([IO.FileInfo] $File)
-    $text = (Get-Content -LiteralPath $File.FullName -Raw).Replace("`r`n", "`n")
-    foreach ($include in [regex]::Matches($text, '(?m)^#include "([^"]+)"')) {
-        $path = Join-Path $File.DirectoryName $include.Groups[1].Value
-        $text += (Get-Content -LiteralPath $path -Raw).Replace("`r`n", "`n")
-    }
+    $text = Get-ShaderText $File.FullName
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))).ToLowerInvariant()
 }
 
