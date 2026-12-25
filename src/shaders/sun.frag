@@ -1301,20 +1301,49 @@ float cloudShadowAt(vec3 p, float seconds, float overcast)
 // real sun's are; the maps blur every shadow alike. The disc is larger than
 // the real one (0.0047 radians), so the softness shows on an island of
 // blocks this size. sways: a plant, whose own pixels the plants do not
-// shade: it is drawn swaying, and stands still for the rays.
+// shade: where it bends a hair differently for the rays it would be in its
+// own shadow.
 const float kSunSpread = 0.007;
+// Under water the light comes in through waves, which send it about (each
+// ripple a little its own way) and scatter it: the disc is this many times as
+// large, so a shadow blurs fast with its distance from what casts it, and the
+// waves too large for that bend the whole of it one way here and another
+// there, so its edges ripple with them (a real surface bends the light by a
+// quarter of its slope; twice that shows on blocks this size).
+const float kWaterSpread = 7.0;
+const float kWaterBend = 0.5;
 const int kSunRays = 16;
 const int kSunFirstRays = 4;
 // 1 if ray i of them, from here to a point of the sun's disc, gets there.
-int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, uint mask)
+// under: how far below the water it is; from the surface up the light goes
+// straight on (`above`), however it was bent on its way down.
+int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, uint mask,
+            float under, vec3 above)
 {
     float angle = float(i) * 2.39996 + noise * 6.2831853;
     float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
     vec3 dir = normalize(l + (a * cos(angle) + b * sin(angle)) * r);
-    return rayBlocked(from, dir, mask) ? 0 : 1;
+    if (under <= 0.0)
+        return rayBlocked(from, dir, mask) ? 0 : 1;
+    float reach = under / max(dir.y, 0.05);
+    return rayBlocked(from, dir, mask, reach) || rayBlocked(from + dir * reach, above, mask) ? 0 : 1;
 }
-float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways, bool cut)
+// submerge: 0 above the water to 1 well under it, `under` below its surface.
+float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool foliage, bool sways,
+                   bool cut)
 {
+    vec3 l = above;
+    float blur = 1.0;
+    if (submerge > 0.0)
+    {
+        vec3 down = refractedLightDir(above);
+        // (the waves where the light that gets here came in)
+        vec2 slope = oceanDetailSlope(p.xz + down.xz / down.y * under, sun.camera.w,
+                                      length(p - sun.camera.xyz), 0.9);
+        down.xz -= slope * kWaterBend;
+        l = normalize(mix(above, down, submerge));
+        blur = mix(1.0, kWaterSpread, submerge);
+    }
     // turned away from the sun: no need to ask
     bool away = dot(n, l) <= 0.0 && !foliage && !sways;
     // (nor for the pixels past a triangle's edge the card works out beside it
@@ -1349,7 +1378,7 @@ float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways,
     // From the disc's edge inwards: first a few rays, all round the edge.
     if (asks)
         for (int i = 0; i < kSunFirstRays; ++i)
-            lit += sunSeen(from, l, a, b, i, noise, blur, mask);
+            lit += sunSeen(from, l, a, b, i, noise, blur, mask, under, above);
     // When they agree the rest would too, most of the time (and it is most of
     // the picture); but all of them can pass a thin post by. The pixels beside
     // this one asked in other directions: they must agree as well. (The half
@@ -1363,7 +1392,7 @@ float shadowTraced(vec3 p, vec3 n, vec3 l, float blur, bool foliage, bool sways,
     if (!torn && (lit == 0 || lit == kSunFirstRays))
         return lit == 0 ? 0.0 : 1.0;
     for (int i = kSunFirstRays; i < kSunRays; ++i)
-        lit += sunSeen(from, l, a, b, i, noise, blur, mask);
+        lit += sunSeen(from, l, a, b, i, noise, blur, mask, under, above);
     return float(lit) / float(kSunRays);
 }
 #endif
@@ -1454,11 +1483,11 @@ void main()
     if (sun.fine.w > 0.5)
 #ifdef SUN_RAYS
 #ifdef SUN_OPAQUE
-        shadow = shadowTraced(worldPosition, normalize(worldNormal), l, 1.0 + 0.3 * submerge,
-                              foliage, swaying > 0.0, false);
+        shadow = shadowTraced(worldPosition, normalize(worldNormal), l, submerge,
+                              waterLevel - worldPosition.y, foliage, swaying > 0.0, false);
 #else
-        shadow = shadowTraced(worldPosition, normalize(worldNormal), l, 1.0 + 0.3 * submerge,
-                              foliage, swaying > 0.0, cut);
+        shadow = shadowTraced(worldPosition, normalize(worldNormal), l, submerge,
+                              waterLevel - worldPosition.y, foliage, swaying > 0.0, cut);
 #endif
 #else
         shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
@@ -1528,11 +1557,15 @@ void main()
         light *= mix(vec3(1.0), mix(mix(vec3(1.0), vec3(1.08), daylight), vec3(1.32, 1.18, 1.12), lowSun),
                      submerge);
         skyAmbient *= mix(vec3(1.0), tint, submerge) * mix(1.0, 0.6, sunShare);
-        // the water scatters some sunlight into the shadows: soft and blue,
-        // on the faces turned to the sun, as much as the sky above reaches
-        // (scattered light: no caustics in it)
-        waterFill = sun.lightColour.rgb * (1.0 - shadow) * sunThroughWater(depth, l) *
-                    vec3(0.66, 0.96, 1.08) * submerge * daylight * extra.w * 0.45;
+        // the water scatters some sunlight: soft and blue, no caustics in it,
+        // on the faces turned to the sun, as much as the sky above reaches.
+        // All there is in a shadow, and there as well between the caustics'
+        // bands: those were darker than the shadows beside them, which
+        // shone out as pale shapes whenever a dark patch drifted by
+        vec3 scattered = sun.lightColour.rgb * sunThroughWater(depth, l) *
+                         vec3(0.66, 0.96, 1.08) * submerge * daylight * extra.w * 0.45;
+        light = max(light, scattered * shadow);
+        waterFill = scattered * (1.0 - shadow);
         // and a faint blue glow reaches into the tunnels under the sea bed
         skyAmbient += vec3(0.33, 0.57, 0.69) * submerge * (1.0 - skyOpen) * mix(0.35, 1.0, daylight);
         // (all of the light under water comes from above)
