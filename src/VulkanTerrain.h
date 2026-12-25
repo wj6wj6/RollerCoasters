@@ -73,6 +73,7 @@
 
 #include "BlockMesh.h"
 #include "LandWorld.h"
+#include "VulkanPlantRays.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSea.h"
@@ -169,6 +170,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // The blocks' depth into one of the sun's shadow maps.
     int recordShadow(VkCommandBuffer commands, int frame,
                      const VulkanSun::ShadowPass &pass) override;
+    // ADR 0037: the blocks (the leaves' holes in a table) and the plants
+    // as shapes rays are traced through, once for each upload(); what
+    // moves, setMoving(), as one shape made again every frame.
+    bool makeRays(VulkanRays &rays, std::string &error) override;
+    void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
     // The blocks and plants into one of the sea's pictures.
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // The water on land, with the sea's pipeline bound (step 8e).
@@ -310,6 +316,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         // the water's own box (BlockMesh::bounds), when it has water
         float waterLo[3] = {}, waterHi[3] = {};
         std::vector<Range> solid, plant, water, glass;
+        // round its plants, where they are kept for rays (ADR 0037)
+        float plantLo[3] = {}, plantHi[3] = {};
+        bool sways = false; // some of them do
     };
     struct Draw
     {
@@ -373,6 +382,41 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
 
     float m_glViewProjection[16] = {};
     FrameData m_next = {};
+    // ADR 0037: every quad a ray can hit: two words each for the shader (its
+    // first vertex, its texture) and six indices, the solid blocks' first,
+    // then the leaves', then the plants'; `ends` counts the quads up to the
+    // end of each.
+    void rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t> &indices,
+                  uint32_t ends[3]) const;
+    void addMovingRays(VulkanRays &rays, VkCommandBuffer commands, int frame);
+    // what makeRays() made, the textures' holes as bits
+    // (VulkanRays::holes), and which light shaders the pipelines are of
+    void dropRays();
+    VulkanRays *m_rays = nullptr;
+    VulkanRays::Shape m_blockShape;
+    VulkanPlantRays m_plantRays;
+    VulkanRays::Moving m_movingShape; // (setMoving()'s)
+    // ... and its tables, for each frame in flight: the quads, then the
+    // triangles' indices, written by the processor
+    struct MovingTable
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+        size_t capacity = 0; // bytes
+    };
+    MovingTable m_movingTables[VulkanRenderer::kMaxFramesInFlight];
+    VulkanRays::Object m_blockObject, m_plantObject;
+    VkBuffer m_quadBuffer = VK_NULL_HANDLE, m_holeBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_quadMemory = VK_NULL_HANDLE, m_holeMemory = VK_NULL_HANDLE;
+    std::vector<uint32_t> m_holes;
+    bool m_raysMade = false;
+    bool m_windowRays = false, m_hdrRays = false;
+    bool raysOn() const
+    {
+        return m_sun && m_sun->raysOn();
+    }
+
     std::vector<const Chunk *> m_visible; // kept between frames, so their memory is too
     std::vector<Draw> m_draws;
     int m_chunksDrawn = 0;

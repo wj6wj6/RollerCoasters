@@ -1031,6 +1031,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (options.renderScale > 0)
         settings.graphics.renderScale = options.renderScale;
     set(settings.graphics.headlight, options.headlight);
+    set(settings.graphics.rayShadows, options.rayShadows);
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);
     if (options.smoothTrain >= 0)

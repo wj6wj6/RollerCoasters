@@ -53,6 +53,9 @@ bool VulkanSun::start(VulkanRenderer &renderer, std::string &error)
     }
     m_renderer = &renderer;
     m_device = renderer.device();
+    // (ADR 0037: without it, or without room for it, no traced shadows)
+    if (renderer.rayTracing() && !m_rays.start(renderer, m_rayError))
+        m_raysReady = false;
     if (!chooseFormat(error) || !makeMapsOrHigh(error) || !makeCloudMap(error) || !makeSets(error))
     {
         stop();
@@ -187,7 +190,9 @@ bool VulkanSun::makeMaps(int fineSize, int farSize, std::string &error)
 bool VulkanSun::makeSets(std::string &error)
 {
     // (step 10n: binding 3, the clouds' shadow map)
-    VkDescriptorSetLayoutBinding bindings[4]{};
+    // (ADR 0037: bindings 4 and 5, where the card can trace rays: the scene
+    // they are shot into, and the table of what stands in it)
+    VkDescriptorSetLayoutBinding bindings[6]{};
     bindings[0].binding = 0;
     bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[0].descriptorCount = 1;
@@ -202,7 +207,17 @@ bool VulkanSun::makeSets(std::string &error)
     }
     VkDescriptorSetLayoutCreateInfo layout{};
     layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layout.bindingCount = 4;
+    const bool rays = m_rays.started();
+    bindings[4].binding = 4;
+    bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+    bindings[5].binding = 5;
+    bindings[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    for (int b : {4, 5})
+    {
+        bindings[b].descriptorCount = 1;
+        bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    layout.bindingCount = rays ? 6 : 4;
     layout.pBindings = bindings;
     VkResult result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_layout);
     if (result != VK_SUCCESS)
@@ -213,11 +228,13 @@ bool VulkanSun::makeSets(std::string &error)
 
     const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * kPasses;
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
-                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * frames}};
+                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * frames},
+                                          {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, frames},
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frames}};
     VkDescriptorPoolCreateInfo pool{};
     pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pool.maxSets = frames;
-    pool.poolSizeCount = 2;
+    pool.poolSizeCount = rays ? 4 : 2;
     pool.pPoolSizes = sizes;
     result = vkCreateDescriptorPool(m_device, &pool, nullptr, &m_pool);
     if (result != VK_SUCCESS)
@@ -271,7 +288,39 @@ bool VulkanSun::makeSets(std::string &error)
         vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
     }
     writeMapSets();
+    for (int frame = 0; frame < VulkanRenderer::kMaxFramesInFlight; ++frame)
+        writeRaySets(frame);
     return true;
+}
+
+// Bindings 4 and 5 of a frame in flight's sets (its fence waited for):
+// its scene for rays and the table of what is in it.
+void VulkanSun::writeRaySets(int frame)
+{
+    if (!m_rays.started())
+        return;
+    const VkAccelerationStructureKHR scene = m_rays.scene(frame);
+    VkWriteDescriptorSetAccelerationStructureKHR structure{};
+    structure.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+    structure.accelerationStructureCount = 1;
+    structure.pAccelerationStructures = &scene;
+    VkDescriptorBufferInfo objects{m_rays.objects(frame), 0, VK_WHOLE_SIZE};
+    for (int pass = 0; pass < kPasses; ++pass)
+    {
+        VkWriteDescriptorSet writes[2]{};
+        for (uint32_t b = 0; b < 2; ++b)
+        {
+            writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[b].dstSet = m_frames[frame][pass].set;
+            writes[b].dstBinding = b + 4;
+            writes[b].descriptorCount = 1;
+        }
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        writes[0].pNext = &structure;
+        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[1].pBufferInfo = &objects;
+        vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
+    }
 }
 
 // Bindings 1 and 2 of every set: the two maps as they now are (after
@@ -403,6 +452,32 @@ bool VulkanSun::materialsTraced() const
     return m_passInput[kScenePass].traceable && SeaPlan::materialsTraced(m_input, false);
 }
 
+void VulkanSun::readyRays()
+{
+    m_raysReady = false;
+    if (!m_wantRays || !m_rays.started() || !m_rayError.empty())
+        return; // (a failure is not tried again every frame: setRayShadows)
+    for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
+        for (Caster *caster : *casters)
+            if (caster && !caster->makeRays(m_rays, m_rayError))
+                return;
+    m_raysReady = true;
+}
+
+VulkanSun::Shader VulkanSun::lightShader(bool window, bool opaque, bool rays)
+{
+    static const Shader kShaders[2][2][2] = {
+        {{{SpirV::sunFrag, sizeof(SpirV::sunFrag)},
+          {SpirV::sunRaysFrag, sizeof(SpirV::sunRaysFrag)}},
+         {{SpirV::sunOpaqueFrag, sizeof(SpirV::sunOpaqueFrag)},
+          {SpirV::sunOpaqueRaysFrag, sizeof(SpirV::sunOpaqueRaysFrag)}}},
+        {{{SpirV::sunWindowFrag, sizeof(SpirV::sunWindowFrag)},
+          {SpirV::sunWindowRaysFrag, sizeof(SpirV::sunWindowRaysFrag)}},
+         {{SpirV::sunWindowOpaqueFrag, sizeof(SpirV::sunWindowOpaqueFrag)},
+          {SpirV::sunWindowOpaqueRaysFrag, sizeof(SpirV::sunWindowOpaqueRaysFrag)}}}};
+    return kShaders[window ? 1 : 0][opaque ? 1 : 0][rays ? 1 : 0];
+}
+
 bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
 {
     m_passes = 0;
@@ -439,6 +514,26 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
         }
     }
 
+    // ADR 0037: where everything stands now, for this frame's rays
+    const bool traced = raysOn();
+    if (traced)
+    {
+        const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Shadows);
+        m_rays.clear();
+        for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
+            for (Caster *caster : *casters)
+                if (caster)
+                    caster->addRays(m_rays, commands, frame);
+        bool moved = false;
+        if (!m_rays.build(commands, frame, moved))
+        {
+            m_rayError = m_rays.error(); // the maps from here on
+            m_raysReady = false;
+        }
+        else if (moved)
+            writeRaySets(frame);
+    }
+
     // This frame in flight's uniform buffer: its fence was waited for.
     const SunLight::Plan &p = m_plan;
     SunData data{};
@@ -469,7 +564,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     int reflect = m_input.materialReflections;
     if (reflect > static_cast<int>(Materials::Reflections::Sky))
         reflect = static_cast<int>(Materials::Reflections::Sky);
-    const bool traced = materialsTraced();
+    const bool mirrored = materialsTraced();
     static_assert(Materials::Count == 10, "sun.frag's Sun block holds 10 materials");
     copy3(p.sky.zenith, data.zenith, materials ? 1.0f : 0.0f);
     if (materials)
@@ -492,7 +587,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
               pass == kMainPass ? static_cast<float>(m_renderer->extent().height) : 0.0f);
         const float scene[4] = {input.clipBelowY, pass == kMainPass ? 0.0f : 1.0f, p.sky.night,
                                 m_input.wetness};
-        const int passReflect = traced && pass == kScenePass
+        const int passReflect = mirrored && pass == kScenePass
                                     ? static_cast<int>(Materials::Reflections::Screen)
                                     : reflect;
         copy3(p.sky.horizon, data.horizon, static_cast<float>(passReflect));
@@ -500,7 +595,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
         std::memcpy(m_frames[frame][pass].mapped, &data, sizeof(data));
     }
     // (the clouds' map alone, Shadows off, is recorded commands too)
-    return m_passes > 0 || m_cloudArea[3] > 0.0f;
+    return m_passes > 0 || m_cloudArea[3] > 0.0f || traced;
 }
 
 // One map: from what the fragment shader read last to a depth attachment,
@@ -841,6 +936,9 @@ void VulkanSun::stop()
     m_cloudSampler = VK_NULL_HANDLE;
     m_cloudArea[3] = 0.0f;
     m_cloudsDrawn = 0;
+    m_rays.stop();
+    m_raysReady = false;
+    m_rayError.clear();
     m_pool = VK_NULL_HANDLE;
     m_layout = VK_NULL_HANDLE;
     m_format = VK_FORMAT_UNDEFINED;

@@ -1,0 +1,55 @@
+// The plants as they bend this frame, for the rays (docs/adr/0037): a shape
+// to trace holds still, so VulkanPlantRays works their corners out here, as
+// blocksSun.vert does to draw them, and fits the shape to them again.
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 64) in; // a corner each
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Words
+{
+    uint word[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Vertices
+{
+    float value[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Corners
+{
+    float value[];
+};
+
+layout(push_constant) uniform Patch
+{
+    uvec2 vertices; // the island's, BlockMesh::PackedVertex
+    uvec2 quads;    // two words a plant's quad, the first its first vertex
+    uvec2 corners;  // three numbers a corner, four corners a quad: written
+    uint first;     // the quads of this patch
+    uint count;
+    float seconds;
+    float amount;   // 0: standing still, 1: swaying
+} patch_;
+
+#include "plantSway.glsl"
+
+const uint kStride = 11u; // PackedVertex, in words; its sway the seventh
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= patch_.count * 4u)
+        return;
+    i += patch_.first * 4u;
+    uint at = (Words(patch_.quads).word[(i / 4u) * 2u] + (i & 3u)) * kStride;
+    Vertices from = Vertices(patch_.vertices);
+    vec3 p = vec3(from.value[at], from.value[at + 1u], from.value[at + 2u]);
+    float sway = from.value[at + 6u];
+    if (sway > 0.0)
+        p += plantSway(p, sway, patch_.seconds) * patch_.amount;
+    Corners to = Corners(patch_.corners);
+    to.value[i * 3u] = p.x;
+    to.value[i * 3u + 1u] = p.y;
+    to.value[i * 3u + 2u] = p.z;
+}

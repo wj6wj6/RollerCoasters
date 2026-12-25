@@ -228,6 +228,7 @@ const char *usage()
            "                      [--particles minimal|decreased|all]\n"
            "                      [--clouds off|fast|fancy]\n"
            "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
+           "                      [--ray-shadows on|off]\n"
            "                      [--adaptive on|off] [--samples on|off]\n"
            "                      [--smooth-train off|1|2|3] [--cage on|off]\n"
            "                      [--waves gerstner|heightmap|equation|blend]\n"
@@ -308,8 +309,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
                                                     "--reflect",      "--fly",
                                                     "--render-scale", "--tour-at",
                                                     "--tour-elapsed", "--headlight",
-                                                    "--style",        "--smooth-train",
-                                                    "--cage"};
+                                                    "--style",        "--ray-shadows",
+                                                    "--smooth-train", "--cage"};
         bool known = false;
         for (const char *name : kValueOptions)
             known = known || arg == name;
@@ -377,6 +378,8 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         else if (arg == "--headlight")
             ok = readSwitch(value, options.headlight);
+        else if (arg == "--ray-shadows")
+            ok = readSwitch(value, options.rayShadows);
         else if (arg == "--adaptive")
             ok = readSwitch(value, options.adaptive);
         else if (arg == "--samples")

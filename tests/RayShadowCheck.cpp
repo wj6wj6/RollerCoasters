@@ -1,0 +1,998 @@
+// Ray-traced shadows in Vulkan (ADR 0037: VulkanRays, sun.frag's SUN_RAYS builds), on a card that
+// can trace rays (lavapipe, Mesa's Vulkan in software, can) and as on one that cannot:
+//   1. a little world of three pieces, a stone floor, a stone slab above it and a sheet of oak
+//      leaves, seen from above: every point of the floor that should lie in the slab's shadow, worked
+//      out here from the sun's direction, is dark, every other one lit; and under the leaves each
+//      texel of the picture by itself, its holes lit (VulkanRays::holes, rayTracing.glsl's rayHole)
+//      The same with a picture of leaves that has no holes, put in while it runs, and in a world of
+//      stone alone. And a wall of leaves the sun shines on from behind: they do not shade themselves;
+//      nor does a plant beside a lamp, which way ever the wind bends it. And what moves (as the
+//      animals do: VulkanTerrain::setMoving) casts its shadow where it is now, no longer where it was;
+//      and the sea's creatures stand in the rays' scene, each box where it is drawn. A swaying
+//      plant's shadow sways with it (VulkanPlantRays). Under water the sun's light is bent at the
+//      surface, a shadow's edges are softer and move with the ripples, and nothing is lighter in
+//      a shadow than it would be out of it
+//   2. the flat island with a ride: the shadows from rays lie where the shadow maps' do, and the
+//      train's go along with it
+//   3. switched off, or on a card without ray tracing (VulkanRenderer::allowRayTracing), the picture
+//      is the maps' own to the pixel
+// The validation layer finds nothing wrong in any of it. Before all that, without a card, the table
+// of the textures' holes.
+//
+// Skipped without a Vulkan card or a screen unless --require; --require-validation also fails it
+// without the validation layer. --save <prefix> writes the pictures as <prefix>-<name>.ppm.
+#include "BlockMesh.h"
+#include "LandTextures.h"
+#include "LandWorld.h"
+#include "Materials.h"
+#include "MatrixMath.h"
+#include "OceanWorld.h"
+#include "PixelArt.h"
+#include "SunLight.h"
+#include "Track.H"
+#include "TrackRenderer.H"
+#include "TrainModel.h"
+#include "VulkanProbe.h"
+#include "VulkanRays.h"
+#include "VulkanRenderer.h"
+#include "VulkanRide.h"
+#include "VulkanSeaLife.h"
+#include "VulkanSun.h"
+#include "VulkanTerrain.h"
+
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+const int kWidth = 640, kHeight = 480;
+const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
+const float kHour = 8.0f; // a low sun: the shadows lie well beside what casts them
+int failures = 0;
+
+using Picture = std::vector<unsigned char>;
+
+void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    if (!ok)
+        ++failures;
+}
+
+//************************************************************************
+//
+// * The table of holes, without a card
+//========================================================================
+void checkHoles()
+{
+    // 8 x 8, solid but for two texels; then one of 2 x 2, all holes
+    std::vector<unsigned char> a(8 * 8 * 4, 255), b(2 * 2 * 4, 0);
+    const auto pierce = [&](int x, int y, unsigned char alpha) {
+        a[static_cast<size_t>((y * 8 + x) * 4 + 3)] = alpha;
+    };
+    pierce(3, 0, 127); // just a hole
+    pierce(4, 0, 128); // just not
+    pierce(1, 5, 0);
+    const std::vector<uint32_t> words = VulkanRays::holes({{&a, true}, {&b, false}});
+    const auto solid = [&](size_t picture, uint32_t x, uint32_t y) {
+        const uint32_t start = words[picture * 2];
+        const uint32_t side = words[picture * 2 + 1] & ~VulkanRays::kWraps;
+        const uint32_t i = y * side + x;
+        return (words[start + i / 32] >> (i % 32) & 1u) != 0;
+    };
+    bool ok = words.size() == 4 + 2 + 1 && words[1] == (8u | VulkanRays::kWraps) && words[3] == 2u;
+    for (uint32_t y = 0; y < 8 && ok; ++y)
+        for (uint32_t x = 0; x < 8 && ok; ++x)
+            ok = solid(0, x, y) != ((x == 3 && y == 0) || (x == 1 && y == 5));
+    for (uint32_t i = 0; i < 4 && ok; ++i)
+        ok = !solid(1, i % 2, i / 2);
+    expect(ok, "the textures' holes as bits: alpha under 128, each picture's own size");
+}
+
+//************************************************************************
+//
+// * The little world
+//========================================================================
+// Level sheets, all facing up: the floor at y 0, the slab and the leaves.
+struct Sheet
+{
+    float x0, z0, x1, z1, y;
+};
+const Sheet kFloor = {-40.0f, -40.0f, 40.0f, 40.0f, 0.0f};
+const Sheet kSlab = {-22.0f, -8.0f, -10.0f, 8.0f, 6.0f};
+const float kLeafSize = 16.0f; // one picture across all of it
+const Sheet kLeaf = {4.0f, -8.0f, 4.0f + kLeafSize, -8.0f + kLeafSize, 2.0f};
+
+void addSheet(const Sheet &s, float repeat, std::vector<BlockMesh::Vertex> &out)
+{
+    // counted round as the world's tops are: (0,0) (0,1) (1,1) (1,0)
+    const float corners[4][2] = {{0.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}};
+    for (const float *c : corners)
+    {
+        BlockMesh::Vertex v;
+        v.pos[0] = s.x0 + (s.x1 - s.x0) * c[0];
+        v.pos[1] = s.y;
+        v.pos[2] = s.z0 + (s.z1 - s.z0) * c[1];
+        for (int k = 0; k < 3; ++k)
+        {
+            v.normal[k] = k == 1 ? 1.0f : 0.0f;
+            v.color[k] = 1.0f;
+        }
+        v.uv[0] = c[0] * repeat;
+        v.uv[1] = c[1] * repeat;
+        v.extra[0] = v.extra[1] = v.extra[2] = 0.0f;
+        v.extra[3] = 1.0f;
+        out.push_back(v);
+    }
+}
+
+// A wall of leaves across the floor at x 0, facing `facing` along x.
+const float kWallHigh = 12.0f, kWallHalf = 12.0f;
+
+void addLeafWall(float facing, std::vector<BlockMesh::Vertex> &out)
+{
+    std::vector<BlockMesh::Vertex> wall;
+    addSheet({0.0f, 0.0f, 1.0f, 1.0f, 0.0f}, 1.0f, wall);
+    for (BlockMesh::Vertex &v : wall)
+    {
+        const float across = v.pos[0], up = v.pos[2];
+        v.pos[0] = 0.0f;
+        v.pos[1] = up * kWallHigh;
+        v.pos[2] = (across * 2.0f - 1.0f) * kWallHalf;
+        v.normal[0] = facing;
+        v.normal[1] = 0.0f;
+        v.foliage = 1.0f;
+        out.push_back(v);
+    }
+}
+
+// The wall as a plant beside a lamp: its foot keeps the lamp's warm light where
+// its tips keep how far they sway (LandWorld's addPlant), so in between the
+// one number runs through nought.
+// Or it stands still (coral, bamboo): its foot and tips alike 0. Its normal is up,
+// as every plant's, not across its face; and it stands askew, as they do, so
+// its pixels lie a rounding before or behind it.
+const float kStillSlant = 0.73f;
+void addPlantWall(float facing, bool sways, std::vector<BlockMesh::Vertex> &out)
+{
+    std::vector<BlockMesh::Vertex> wall;
+    addLeafWall(facing, wall);
+    for (BlockMesh::Vertex &v : wall)
+    {
+        v.pos[0] = v.pos[2] * (sways ? 0.0f : kStillSlant);
+        v.normal[0] = 0.0f;
+        v.normal[1] = 1.0f;
+        v.extra[1] = !sways ? 0.0f : v.pos[1] > 0.0f ? 0.09f : -0.8f;
+        out.push_back(v);
+    }
+}
+
+enum class World
+{
+    Little,
+    Stone,      // without the leaves
+    LeafWall,   // the floor and the wall
+    PlantWall,  // the floor and the plant
+    StillPlant, // ... that does not sway
+    Awning      // the floor and a level plant over it, all of it swaying far
+};
+
+// The awning: a plant without holes, bent by plantSway.glsl's sway as a whole.
+const Sheet kAwning = {4.0f, -8.0f, 16.0f, 8.0f, 6.0f};
+const float kAwningSway = 2.0f;
+
+// Where it is at `seconds`: all of it covers `least`, none of it is outside `most`
+// (its corners do not sway quite together).
+void awningAt(float seconds, Sheet &least, Sheet &most)
+{
+    float d[4][2];
+    for (int c = 0; c < 4; ++c)
+    {
+        const float x = c & 1 ? kAwning.x1 : kAwning.x0, z = c & 2 ? kAwning.z1 : kAwning.z0;
+        const float phase = seconds * 0.9f + x * 0.05f + z * 0.04f;
+        d[c][0] = std::sin(phase) * 1.4f * kAwningSway;
+        d[c][1] = std::cos(phase * 0.8f + 1.3f) * kAwningSway;
+    }
+    least = most = kAwning;
+    least.x0 += (std::max)(d[0][0], d[2][0]);
+    most.x0 += (std::min)(d[0][0], d[2][0]);
+    least.x1 += (std::min)(d[1][0], d[3][0]);
+    most.x1 += (std::max)(d[1][0], d[3][0]);
+    least.z0 += (std::max)(d[0][1], d[1][1]);
+    most.z0 += (std::min)(d[0][1], d[1][1]);
+    least.z1 += (std::min)(d[2][1], d[3][1]);
+    most.z1 += (std::max)(d[2][1], d[3][1]);
+}
+
+std::vector<BlockMesh::PackedChunk> littleWorld(World world, float facing = 1.0f)
+{
+    BlockMesh::Batches solid(LandTextures::TEXTURE_COUNT);
+    addSheet(kFloor, 32.0f, solid[LandTextures::STONE]);
+    BlockMesh::Batches plants(LandTextures::TEXTURE_COUNT);
+    if (world == World::LeafWall)
+        addLeafWall(facing, solid[LandTextures::LEAVES_OAK]);
+    else if (world == World::PlantWall || world == World::StillPlant)
+        addPlantWall(facing, world == World::PlantWall, plants[LandTextures::LEAVES_OAK]);
+    else if (world == World::Awning)
+    {
+        addSheet(kAwning, 4.0f, plants[LandTextures::STONE]);
+        for (BlockMesh::Vertex &v : plants[LandTextures::STONE])
+            v.extra[1] = kAwningSway;
+    }
+    else
+        addSheet(kSlab, 4.0f, solid[LandTextures::STONE]);
+    if (world == World::Little)
+        addSheet(kLeaf, 1.0f, solid[LandTextures::LEAVES_OAK]);
+    std::vector<unsigned int> numbers;
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers.push_back(static_cast<unsigned int>(t));
+    std::vector<BlockMesh::PackedChunk> chunks(1);
+    chunks[0].solid = BlockMesh::pack(solid, numbers);
+    chunks[0].plant = BlockMesh::pack(plants, numbers);
+    const float lo[3] = {-40.0f, 0.0f, -40.0f}, hi[3] = {40.0f, kWallHigh, 40.0f};
+    for (int k = 0; k < 3; ++k)
+    {
+        chunks[0].lo[k] = lo[k];
+        chunks[0].hi[k] = hi[k];
+    }
+    return chunks;
+}
+
+struct Camera
+{
+    float eye[3];
+    float viewProjection[16];
+};
+
+Camera camera(const float eye[3], const float at[3])
+{
+    Camera c;
+    float projection[16], view[16];
+    const float up[3] = {0.0f, 0.0f, -1.0f}, upright[3] = {0.0f, 1.0f, 0.0f};
+    const bool down = eye[0] == at[0] && eye[2] == at[2];
+    for (int k = 0; k < 3; ++k)
+        c.eye[k] = eye[k];
+    perspective(60.0f, static_cast<float>(kWidth) / kHeight, 0.5f, 2000.0f, projection);
+    lookAt(eye, at, down ? up : upright, view);
+    multiply(projection, view, c.viewProjection);
+    return c;
+}
+
+// The picture's brightness where a point of the world is; -1 outside it.
+int brightness(const Picture &picture, const Camera &cam, float x, float y, float z)
+{
+    const float *m = cam.viewProjection;
+    float clip[4];
+    for (int r = 0; r < 4; ++r)
+        clip[r] = m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r];
+    const int px = static_cast<int>((clip[0] / clip[3] * 0.5f + 0.5f) * kWidth);
+    const int py = static_cast<int>((0.5f - clip[1] / clip[3] * 0.5f) * kHeight);
+    if (clip[3] <= 0.0f || px < 0 || py < 0 || px >= kWidth || py >= kHeight)
+        return -1;
+    const unsigned char *p = &picture[static_cast<size_t>(py * kWidth + px) * 4];
+    return p[0] + p[1] + p[2];
+}
+
+// How far inside the sheet (x, z) is; negative outside.
+float inside(const Sheet &s, float x, float z)
+{
+    return (std::min)((std::min)(x - s.x0, s.x1 - x), (std::min)(z - s.z0, s.z1 - z));
+}
+
+const float kNoWater = -1000.0f;
+LightingFrame sunFrame(const Camera &cam, const float at[3], float hour, bool shadows,
+                       float seconds = 3.0f, float waterLevel = kNoWater)
+{
+    LightingFrame frame;
+    frame.timeOfDay = hour;
+    frame.shadows = shadows;
+    frame.time = seconds;
+    frame.waterLevel = waterLevel;
+    LandWorld::shadowBounds(frame.casterMin, frame.casterMax);
+    frame.staticSceneKey = 7;
+    frame.hasFocus = true;
+    (void)cam;
+    for (int k = 0; k < 3; ++k)
+        frame.focus[k] = at[k];
+    return frame;
+}
+
+// Each point of the floor on a grid, dark or lit as it should be: `rays`
+// against `unlit`, the same picture without shadows. Seen from above past
+// the slab and the leaves, and not nearer the edge of a shadow than the
+// sun's softness there.
+enum class Leaves
+{
+    Built,  // with LandTextures' picture
+    Filled, // its holes filled in
+    None
+};
+void checkLittleWorld(const Picture &rays, const Picture &unlit, const Camera &cam, float hour,
+                      Leaves kind)
+{
+    FarShadowState farState;
+    SunLight::Plan plan;
+    const float at[3] = {0.0f, 0.0f, 0.0f};
+    SunLight::plan(sunFrame(cam, at, hour, true), 2048, 4096, farState, plan);
+    const float *l = plan.sky.lightDir;
+    const PixelArt::Image leaves = LandTextures::make(LandTextures::LEAVES_OAK);
+    const int side = PixelArt::sizeOf(leaves);
+    const float texel = kLeafSize / static_cast<float>(side);
+    int slab[2] = {}, open[2] = {}, leaf[2] = {}, hole[2] = {}; // right, wrong
+    for (float z = -20.0f; z <= 20.0f; z += 0.13f)
+        for (float x = -30.0f; x <= 30.0f; x += 0.13f)
+        {
+            // not where something stands before the floor for the camera
+            bool hidden = false;
+            for (const Sheet *s : {&kSlab, &kLeaf})
+            {
+                if (s == &kLeaf && kind == Leaves::None)
+                    continue;
+                const float t = s->y / cam.eye[1];
+                hidden = hidden ||
+                         inside(*s, x + (cam.eye[0] - x) * t, z + (cam.eye[2] - z) * t) > -0.4f;
+            }
+            if (hidden)
+                continue;
+            const int lit = brightness(unlit, cam, x, 0.0f, z);
+            const int now = brightness(rays, cam, x, 0.0f, z);
+            if (lit < 0)
+                continue;
+            const bool dark = now<lit * 0.75f, bright = now> lit * 0.97f;
+            const float slabIn =
+                inside(kSlab, x + l[0] / l[1] * kSlab.y, z + l[2] / l[1] * kSlab.y);
+            const float u = x + l[0] / l[1] * kLeaf.y, v = z + l[2] / l[1] * kLeaf.y;
+            const float leafIn = kind == Leaves::None ? -1.0f : inside(kLeaf, u, v);
+            if (slabIn > 0.4f)
+                ++slab[dark ? 0 : 1];
+            else if (slabIn < -0.4f && leafIn < -0.3f)
+                ++open[bright ? 0 : 1];
+            else if (slabIn < -0.4f && leafIn > 0.0f)
+            {
+                const float tx = (u - kLeaf.x0) / texel, tz = (v - kLeaf.z0) / texel;
+                const float fx = tx - std::floor(tx), fz = tz - std::floor(tz);
+                if ((std::min)((std::min)(fx, 1.0f - fx), (std::min)(fz, 1.0f - fz)) < 0.35f)
+                    continue; // (its middle only)
+                const size_t i =
+                    static_cast<size_t>(static_cast<int>(tz) * side + static_cast<int>(tx));
+                if (kind == Leaves::Filled || leaves[i * 4 + 3] >= 128)
+                    ++leaf[dark ? 0 : 1];
+                else
+                    ++hole[bright ? 0 : 1];
+            }
+        }
+    std::printf("the floor: %d points in the slab's shadow (%d wrong), %d in the open (%d wrong), "
+                "%d behind a leaf's texel (%d wrong), %d behind a hole in it (%d wrong)\n",
+                slab[0] + slab[1], slab[1], open[0] + open[1], open[1], leaf[0] + leaf[1], leaf[1],
+                hole[0] + hole[1], hole[1]);
+    expect(slab[0] > 1000 && slab[1] == 0 && open[0] > 5000 && open[1] == 0,
+           "the slab's shadow lies where the sun's direction says, and nowhere else");
+    if (kind == Leaves::None)
+        return;
+    if (kind == Leaves::Filled)
+    {
+        expect(leaf[0] > 200 && leaf[1] == 0,
+               "another picture of leaves, without holes, put in: no light comes through");
+        return;
+    }
+    // (a pixel in a hundred: the pixel's centre is not quite the point)
+    expect(leaf[0] > 200 && leaf[1] * 100 <= leaf[0] && hole[0] > 50 && hole[1] * 100 <= hole[0],
+           "light falls through the leaves' holes, texel by texel");
+}
+
+// The wall of leaves, seen from its shady side: what shines through each leaf
+// is all there, as in the picture without shadows (nothing else stands between
+// the wall and the sun); the leaf itself does not count.
+void checkLeafWall(const Picture &rays, const Picture &unlit, const Camera &cam, const char *what,
+                   float slant = 0.0f)
+{
+    int right = 0, wrong = 0;
+    for (float y = 0.6f; y < kWallHigh - 0.6f; y += 0.05f)
+        for (float z = -kWallHalf + 0.6f; z < kWallHalf - 0.6f; z += 0.05f)
+        {
+            const int lit = brightness(unlit, cam, z * slant, y, z);
+            const int now = brightness(rays, cam, z * slant, y, z);
+            if (lit >= 0)
+                ++(now > lit * 0.97f ? right : wrong);
+        }
+    std::printf("the wall: %d points, %d darker than without shadows\n", right + wrong, wrong);
+    // (the floor seen through the holes lies in the light too)
+    expect(right > 5000 && wrong * 200 < right, what);
+}
+
+// What moves, a board in the air: its shadow on the floor (of stone alone, the
+// slab's shadow beside it) where the board is now and not where it was.
+const Sheet kBoards[2] = {{12.0f, -18.0f, 20.0f, -10.0f, 5.0f}, {12.0f, 8.0f, 20.0f, 16.0f, 5.0f}};
+
+LandWorld::PackedChunk boardChunk(const Sheet &board)
+{
+    BlockMesh::Batches solid(LandTextures::TEXTURE_COUNT);
+    addSheet(board, 4.0f, solid[LandTextures::STONE]);
+    std::vector<unsigned int> numbers;
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers.push_back(static_cast<unsigned int>(t));
+    LandWorld::PackedChunk chunk;
+    chunk.solid = BlockMesh::pack(solid, numbers);
+    for (int k = 0; k < 3; ++k)
+    {
+        chunk.lo[k] = -40.0f;
+        chunk.hi[k] = 40.0f;
+    }
+    return chunk;
+}
+
+void checkBoard(const Picture &rays, const Picture &unlit, const Camera &cam, int now)
+{
+    const float at[3] = {0.0f, 0.0f, 0.0f};
+    FarShadowState farState;
+    SunLight::Plan plan;
+    SunLight::plan(sunFrame(cam, at, kHour, true), 2048, 4096, farState, plan);
+    const float *l = plan.sky.lightDir;
+    int right[2] = {}, wrong[2] = {}; // in the shadow, in the light
+    for (float z = -20.0f; z <= 20.0f; z += 0.13f)
+        for (float x = -30.0f; x <= 30.0f; x += 0.13f)
+        {
+            const Sheet &board = kBoards[now];
+            const float in = inside(board, x + l[0] / l[1] * board.y, z + l[2] / l[1] * board.y);
+            const Sheet &old = kBoards[1 - now];
+            const bool was = inside(old, x + l[0] / l[1] * old.y, z + l[2] / l[1] * old.y) > 0.4f;
+            const int lit = brightness(unlit, cam, x, 0.0f, z);
+            const int is = brightness(rays, cam, x, 0.0f, z);
+            if (lit < 0)
+                continue;
+            if (in > 0.4f)
+                ++(is < lit * 0.75f ? right : wrong)[0];
+            else if (was)
+                ++(is > lit * 0.97f ? right : wrong)[1];
+        }
+    std::printf(
+        "the moving board: %d points in its shadow (%d wrong), %d where it was (%d wrong)\n",
+        right[0] + wrong[0], wrong[0], right[1] + wrong[1], wrong[1]);
+    expect(right[0] > 1000 && wrong[0] == 0 && right[1] > 1000 && wrong[1] == 0,
+           "what moves casts its shadow where it is now, not where it was");
+}
+
+// Whether a sheet hides the floor's point (x, z) from the camera above.
+bool hides(const Sheet &s, const Camera &cam, float x, float z)
+{
+    const float t = s.y / cam.eye[1];
+    return inside(s, x + (cam.eye[0] - x) * t, z + (cam.eye[2] - z) * t) > -0.4f;
+}
+
+// The awning's shadow: under it as it is drawn at `seconds`, and none where it
+// was at `before`.
+void checkAwning(const Picture &rays, const Picture &unlit, const Camera &cam, float seconds,
+                 float before)
+{
+    const float at[3] = {0.0f, 0.0f, 0.0f};
+    FarShadowState farState;
+    SunLight::Plan plan;
+    SunLight::plan(sunFrame(cam, at, kHour, true), 2048, 4096, farState, plan);
+    const float *l = plan.sky.lightDir;
+    Sheet least, most, leastBefore, mostBefore;
+    awningAt(seconds, least, most);
+    awningAt(before, leastBefore, mostBefore);
+    int right[2] = {}, wrong[2] = {}, left = 0; // in the shadow, in the light; where it was
+    for (float z = -20.0f; z <= 20.0f; z += 0.13f)
+        for (float x = -30.0f; x <= 30.0f; x += 0.13f)
+        {
+            const int lit = brightness(unlit, cam, x, 0.0f, z);
+            const int is = brightness(rays, cam, x, 0.0f, z);
+            if (lit < 0 || hides(most, cam, x, z))
+                continue;
+            const float u = x + l[0] / l[1] * kAwning.y, v = z + l[2] / l[1] * kAwning.y;
+            if (inside(least, u, v) > 0.4f)
+                ++(is < lit * 0.75f ? right : wrong)[0];
+            else if (inside(most, u, v) < -0.4f)
+            {
+                ++(is > lit * 0.97f ? right : wrong)[1];
+                left += inside(leastBefore, u, v) > 0.4f;
+            }
+        }
+    std::printf("the swaying plant at %.2f s: %d points in its shadow (%d wrong), %d in the light "
+                "(%d wrong), %d of them in its shadow before\n",
+                static_cast<double>(seconds), right[0] + wrong[0], wrong[0], right[1] + wrong[1],
+                wrong[1], left);
+    expect(right[0] > 1000 && wrong[0] == 0 && right[1] > 5000 && wrong[1] == 0 && left > 300,
+           "a swaying plant's shadow lies where the plant is drawn");
+}
+
+// The slab's shadow on the floor with the water's surface at waterLevel: bent
+// there, straight above it. Between the caustics' bands the shadow is only a
+// little darker than the floor, but it is there as well. `strip`: the points
+// just outside the shadow a sharp one would be: 1 for those it darkens all the
+// same, 0 for lit ones, -1 where that could not show.
+void checkUnderWater(const Picture &rays, const Picture &unlit, const Camera &cam, float waterLevel,
+                     std::vector<int> &strip)
+{
+    const float at[3] = {0.0f, 0.0f, 0.0f};
+    FarShadowState farState;
+    SunLight::Plan plan;
+    SunLight::plan(sunFrame(cam, at, kHour, true), 2048, 4096, farState, plan);
+    const float *l = plan.sky.lightDir;
+    // sun.frag's refractedLightDir()
+    const float bx = l[0] * 0.75f, bz = l[2] * 0.75f;
+    const float by = std::sqrt((std::max)(1.0f - bx * bx - bz * bz, 0.16f));
+    const float under = (std::max)((std::min)(waterLevel, kSlab.y), 0.0f), over = kSlab.y - under;
+    const float shiftX = bx / by * under + l[0] / l[1] * over;
+    const float shiftZ = bz / by * under + l[2] / l[1] * over;
+    struct Point
+    {
+        float inside; // the shadow
+        int lit, is;
+    };
+    std::vector<Point> points;
+    std::vector<int> shades;
+    int lighter = 0;
+    for (float z = -20.0f; z <= 20.0f; z += 0.13f)
+        for (float x = -45.0f; x <= 10.0f; x += 0.13f)
+        {
+            const Point p = {inside(kSlab, x + shiftX, z + shiftZ),
+                             brightness(unlit, cam, x, 0.0f, z), brightness(rays, cam, x, 0.0f, z)};
+            if (p.lit < 0 || std::fabs(x) > 39.0f || hides(kSlab, cam, x, z))
+                continue;
+            points.push_back(p);
+            lighter += p.is > p.lit + 6;
+            if (p.inside > 2.0f)
+                shades.push_back(p.is);
+        }
+    expect(shades.size() > 1000, "the slab's shadow is in the picture");
+    if (shades.empty())
+        return;
+    std::nth_element(shades.begin(), shades.begin() + static_cast<long>(shades.size() / 2),
+                     shades.end());
+    const float shade = static_cast<float>(shades[shades.size() / 2]);
+    int in[2] = {}, out[2] = {};
+    strip.clear();
+    for (const Point &p : points)
+    {
+        const float lit = static_cast<float>(p.lit), is = static_cast<float>(p.is);
+        const bool tells = lit > shade * 1.2f;
+        if (p.inside > 2.0f)
+            ++in[is < lit * 0.97f ? 0 : 1];
+        else if (p.inside < -2.0f)
+            ++out[is > lit * 0.97f ? 0 : 1];
+        else if (p.inside < -0.2f && p.inside > -0.8f)
+            strip.push_back(!tells ? -1 : is < lit * 0.97f ? 1 : 0);
+    }
+    std::printf("the water at %.0f: %d points well in the slab's shadow (%d wrong), %d well out of "
+                "it (%d wrong), %d of %d just outside its edge darkened, %d lighter than lit\n",
+                static_cast<double>(waterLevel), in[0] + in[1], in[1], out[0] + out[1], out[1],
+                static_cast<int>(std::count(strip.begin(), strip.end(), 1)),
+                static_cast<int>(strip.size() -
+                                 static_cast<size_t>(std::count(strip.begin(), strip.end(), -1))),
+                lighter);
+    expect(in[0] > 500 && in[1] == 0 && out[0] > 5000 && out[1] == 0,
+           "the shadow lies where the sun's light, bent at the water's surface, says");
+    expect(lighter == 0, "nothing is lighter in the shadow than out of it");
+}
+
+// The sea's creatures, without a card: the cube's corners by cubeMatrix() are
+// the box's own corners (OceanWorld::boxCorner, what is drawn).
+void checkBoxes()
+{
+    std::vector<OceanWorld::Box> boxes;
+    OceanWorld::seaLife(3.0f, boxes);
+    float most = 0.0f;
+    int casting = 0;
+    for (const OceanWorld::Box &box : boxes)
+    {
+        casting += OceanWorld::castsShadow(box);
+        float m[16];
+        VulkanSeaLife::cubeMatrix(box, m);
+        for (int c = 0; c < 24; ++c)
+        {
+            float want[3], uv[2];
+            OceanWorld::boxCorner(box, c, want, uv);
+            const float *k = SeaCreatures::kCube[c].corner;
+            for (int a = 0; a < 3; ++a)
+                most = (std::max)(most, std::fabs(m[a] * k[0] + m[4 + a] * k[1] + m[8 + a] * k[2] +
+                                                  m[12 + a] - want[a]));
+        }
+    }
+    std::printf("the sea's creatures: %zu boxes, %d cast a shadow, furthest corner off by %g\n",
+                boxes.size(), casting, static_cast<double>(most));
+    expect(casting > 1000 && most < 0.01f,
+           "each box of the sea's creatures stands where it is drawn");
+    OceanWorld::Box box = boxes[0];
+    box.glow = 1.0f;
+    expect(!OceanWorld::castsShadow(box), "what burns casts no shadow");
+}
+
+//************************************************************************
+//
+// * Drawing
+//========================================================================
+bool capture(VulkanRenderer &renderer, const std::vector<VulkanRenderer::Overlay *> &overlays,
+             Picture &rgba, std::string &error)
+{
+    float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    SunLight::skyColor(kHour, sky);
+    if (!renderer.captureNext())
+    {
+        error = "the swapchain's pictures cannot be copied from";
+        return false;
+    }
+    uint32_t width = 0, height = 0;
+    for (int i = 0; i < 5; ++i)
+    {
+        if (!renderer.drawFrame(sky, error, VulkanRenderer::Workload(), overlays))
+            return false;
+        if (renderer.captured(rgba, width, height))
+        {
+            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
+                return true;
+            error = "the picture is " + std::to_string(width) + "x" + std::to_string(height);
+            return false;
+        }
+    }
+    error = "no frame was read back";
+    return false;
+}
+
+// Pixels whose brightness differs by more than `tolerance` (of 765).
+int differing(const Picture &a, const Picture &b, int tolerance)
+{
+    int count = 0;
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
+        count += std::abs(a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]) > tolerance;
+    return count;
+}
+
+CTrack loopTrack()
+{
+    CTrack track;
+    track.points.clear();
+    for (int i = 0; i < 8; ++i)
+    {
+        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
+        track.points.push_back(ControlPoint(Pnt3f(
+            30.0f * std::cos(a), 8.0f + 3.0f * std::sin(3.0f * a), -10.0f + 30.0f * std::sin(a))));
+    }
+    track.trainU = 1.3f;
+    return track;
+}
+
+struct Run
+{
+    VulkanRenderer::Info info;
+    bool can = false;      // the card traces rays (and was let)
+    bool on[3] = {};       // rays used: the little world, the island, switched off
+    int instances[2] = {}; // what stood in the rays' scene
+    int creatures = 0;     // ... with the sea's creatures in it
+    std::string rayError;
+    Picture littleUnlit, littleRays, wallUnlit, wallRays, plantRays, waterRays;
+    Picture unlit, maps, rays, off, movedMaps, movedRays;
+};
+
+bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack track, Run &run,
+          std::string &error)
+{
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    GLFWwindow *window = glfwCreateWindow(kWidth, kHeight, "RayShadowCheck", nullptr, nullptr);
+    if (!window)
+    {
+        error = "no Vulkan window";
+        return false;
+    }
+    bool ok = false;
+    {
+        VulkanRenderer renderer;
+        renderer.allowRayTracing(allow);
+        VulkanSun sun;
+        VulkanTerrain terrain, movers;
+        VulkanSeaLife life;
+        terrain.setCullSolidBacks(true);
+        VulkanRide ride;
+        TrackMesh mesh;
+        mesh.update(track, kSpline);
+        ok = renderer.start(window, error) && sun.start(renderer, error) &&
+             terrain.start(renderer, error, &sun) && ride.start(renderer, error, &sun) &&
+             terrain.upload(littleWorld(World::Little), error) && ride.setTrack(mesh, error);
+        run.can = ok && sun.canTrace();
+        // One picture: as VulkanScene::frame() goes about it.
+        float seconds = 3.0f; // the wind's
+        float waterLevel = kNoWater;
+        const auto shoot = [&](const Camera &cam, const float at[3], bool shadows, bool rays,
+                               bool withRide, Picture &into) {
+            terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+            ride.set(cam.viewProjection, BlockMesh::basicLights(false));
+            sun.set(sunFrame(cam, at, kHour, shadows, seconds, waterLevel), cam.eye);
+            sun.setCasters({&terrain, withRide ? &ride : nullptr});
+            sun.setRayShadows(rays);
+            sun.readyRays();
+            return withRide ? capture(renderer, {&sun, &terrain, &ride}, into, error)
+                            : capture(renderer, {&sun, &terrain}, into, error);
+        };
+        if (ok)
+        {
+            const float eye[3] = {0.0f, 40.0f, 0.0f}, at[3] = {0.0f, 0.0f, 0.0f};
+            const Camera above = camera(eye, at);
+            ok = shoot(above, at, false, false, false, run.littleUnlit) &&
+                 shoot(above, at, true, true, false, run.littleRays);
+            run.on[0] = sun.raysOn();
+            run.instances[0] = sun.rays().instances();
+            if (ok && run.can)
+                checkLittleWorld(run.littleRays, run.littleUnlit, above, kHour, Leaves::Built);
+
+            // the leaves' picture without its holes, as a texture pack may have it
+            std::vector<VulkanTerrain::Picture> pack;
+            for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+                pack.push_back({LandTextures::make(t), LandTextures::repeatsVertically(t)});
+            for (size_t i = 3; i < pack[LandTextures::LEAVES_OAK].pixels.size(); i += 4)
+                pack[LandTextures::LEAVES_OAK].pixels[i] = 255;
+            Picture plain, shaded;
+            ok = ok && terrain.setPictures(std::move(pack), error) &&
+                 shoot(above, at, false, false, false, plain) &&
+                 shoot(above, at, true, true, false, shaded);
+            if (ok && run.can)
+                checkLittleWorld(shaded, plain, above, kHour, Leaves::Filled);
+            // stone alone: a shape with nothing for the shader to look at
+            ok = ok && terrain.setPictures({}, error) &&
+                 terrain.upload(littleWorld(World::Stone), error) &&
+                 shoot(above, at, false, false, false, plain) &&
+                 shoot(above, at, true, true, false, shaded);
+            if (ok && run.can)
+                checkLittleWorld(shaded, plain, above, kHour, Leaves::None);
+            // what moves, over that stone: rays only, no shadow map
+            ok = ok && movers.start(renderer, error, &sun) && life.start(renderer, sun, error);
+            sun.setRayMovers({&movers});
+            for (int now = 0; now < 2 && ok; ++now)
+            {
+                movers.setMoving(boardChunk(kBoards[now]));
+                ok = shoot(above, at, true, true, false, shaded);
+                if (ok && run.can)
+                    checkBoard(shaded, plain, above, now);
+            }
+            if (ok && !movers.movingError().empty())
+                std::printf("what moves: %s\n", movers.movingError().c_str());
+            sun.setRayMovers({&movers, &life});
+            life.set(3.0f);
+            ok = ok && shoot(above, at, true, true, false, shaded);
+            run.creatures = sun.rays().instances();
+            sun.setRayMovers({});
+            // under water: the slab in it, and over it; the same without water
+            std::vector<int> strip, later;
+            // (from further to the side: the light comes down steeper there, and
+            // the slab would hide most of its shadow)
+            const float aside[3] = {-36.0f, 40.0f, 0.0f}, below[3] = {-36.0f, 0.0f, 0.0f};
+            const Camera beside = camera(aside, below);
+            for (const float level : {kNoWater, 3.0f, 20.0f})
+            {
+                waterLevel = level;
+                for (std::vector<int> *each : {&strip, &later})
+                {
+                    seconds = each == &strip ? 3.0f : 4.0f;
+                    ok = ok && shoot(beside, at, false, false, false, plain) &&
+                         shoot(beside, at, true, true, false, shaded);
+                    if (ok && run.can)
+                        checkUnderWater(shaded, plain, beside, level, *each);
+                }
+                if (!ok || !run.can)
+                    continue;
+                int dark = 0, both = 0, changed = 0;
+                for (size_t i = 0; i < strip.size() && i < later.size(); ++i)
+                    if (strip[i] >= 0 && later[i] >= 0)
+                    {
+                        ++both;
+                        dark += strip[i] + later[i];
+                        changed += strip[i] != later[i];
+                    }
+                std::printf("just outside its edge: %d points twice, %d darkened, %d changed in a "
+                            "second\n",
+                            both, dark, changed);
+                if (level < 0.0f)
+                    expect(both > 500 && dark == 0 && changed == 0,
+                           "without water a shadow's edge is sharp there and stands still");
+                else if (level > kSlab.y) // (deep under it)
+                    expect(both > 100 && dark * 20 > both && changed * 20 > both,
+                           "under water it is softer, and moves with the ripples");
+            }
+            waterLevel = kNoWater;
+            run.waterRays = shaded;
+            seconds = 3.0f;
+            // a level plant, swaying: bent one way, then the other
+            ok = ok && terrain.upload(littleWorld(World::Awning), error);
+            const float sways[2] = {1.745f, 5.236f};
+            for (int now = 0; now < 2; ++now)
+            {
+                seconds = sways[now];
+                ok = ok && shoot(above, at, false, false, false, plain) &&
+                     shoot(above, at, true, true, false, shaded);
+                if (ok && run.can)
+                    checkAwning(shaded, plain, above, sways[now], sways[1 - now]);
+            }
+            seconds = 3.0f;
+            // the wall, its face and the camera away from the sun
+            FarShadowState farState;
+            SunLight::Plan plan;
+            SunLight::plan(sunFrame(above, at, kHour, true), 2048, 4096, farState, plan);
+            const float side = plan.sky.lightDir[0] > 0.0f ? -1.0f : 1.0f;
+            const float from[3] = {side * 22.0f, 9.0f, 0.0f}, middle[3] = {0.0f, 6.0f, 0.0f};
+            const Camera facing = camera(from, middle);
+            ok = ok && terrain.upload(littleWorld(World::LeafWall, side), error) &&
+                 shoot(facing, at, false, false, false, run.wallUnlit) &&
+                 shoot(facing, at, true, true, false, run.wallRays);
+            if (ok && run.can)
+                checkLeafWall(run.wallRays, run.wallUnlit, facing,
+                              "leaves the sun shines on from behind do not shade themselves");
+            // the plant, bent furthest one way and then the other (blocksSun.vert's
+            // sine at 1 and -1): bent for the rays by a rounding more or less
+            // it is between itself and the sun one of the two times
+            ok = ok && terrain.upload(littleWorld(World::PlantWall, side), error);
+            for (const float when : {1.745f, 5.236f})
+            {
+                seconds = when;
+                ok = ok && shoot(facing, at, false, false, false, plain) &&
+                     shoot(facing, at, true, true, false, run.plantRays);
+                if (ok && run.can)
+                    checkLeafWall(run.plantRays, plain, facing,
+                                  "a swaying plant beside a lamp does not shade itself");
+            }
+            seconds = 3.0f;
+            ok = ok && terrain.upload(littleWorld(World::StillPlant, side), error) &&
+                 shoot(facing, at, false, false, false, plain) &&
+                 shoot(facing, at, true, true, false, shaded);
+            if (ok && run.can)
+                checkLeafWall(shaded, plain, facing, "nor does a plant that stands still",
+                              kStillSlant);
+        }
+        // the island in the same pieces: their shapes made again
+        ok = ok && terrain.upload(island, error);
+        if (ok)
+        {
+            const float eye[3] = {46.0f, 34.0f, 40.0f}, at[3] = {8.0f, 2.0f, -8.0f};
+            const Camera cam = camera(eye, at);
+            std::vector<TrainModel::Part> parts;
+            TrainModel::parts(track, kSpline, 3.0f, parts);
+            ride.setTrain(parts);
+            ok = shoot(cam, at, false, false, true, run.unlit) &&
+                 shoot(cam, at, true, false, true, run.maps) &&
+                 shoot(cam, at, true, true, true, run.rays);
+            run.on[1] = sun.raysOn();
+            run.instances[1] = sun.rays().instances();
+            ok = ok && shoot(cam, at, true, false, true, run.off);
+            run.on[2] = sun.raysOn();
+            track.trainU += 0.4f;
+            TrainModel::parts(track, kSpline, 3.0f, parts);
+            ride.setTrain(parts);
+            ok = ok && shoot(cam, at, true, false, true, run.movedMaps) &&
+                 shoot(cam, at, true, true, true, run.movedRays);
+        }
+        run.rayError = sun.rayError();
+        ride.stop();
+        life.stop();
+        movers.stop();
+        terrain.stop();
+        sun.stop();
+        renderer.stop();
+        run.info = renderer.info();
+    }
+    glfwDestroyWindow(window);
+    return ok;
+}
+
+void save(const std::string &path, const Picture &rgba)
+{
+    std::ofstream file(path, std::ios::binary);
+    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    bool require = false, requireValidation = false;
+    std::string prefix;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--require") == 0)
+            require = true;
+        else if (std::strcmp(argv[i], "--require-validation") == 0)
+            requireValidation = true;
+        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            prefix = argv[++i];
+    }
+    const auto skip = [&](const std::string &why) {
+        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
+        return require || failures > 0 ? 1 : 0;
+    };
+    checkHoles();
+    checkBoxes();
+
+    if (volkInitialize() != VK_SUCCESS)
+        return skip("no Vulkan loader");
+    const VulkanProbe::Report probe = VulkanProbe::probe();
+    if (probe.chosen < 0)
+        return skip(probe.error);
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+    if (!glfwInit())
+        return skip("no window system (GLFW)");
+    std::vector<BlockMesh::PackedChunk> island;
+    {
+        LandWorld world;
+        while (!world.takePacked(true, 1.0f, island))
+        {
+        }
+    }
+    const CTrack track = loopTrack();
+    std::string error;
+    Run with, without;
+    const bool drew = draw(true, island, track, with, error);
+    if (!drew)
+        std::printf("Vulkan: %s\n", error.c_str());
+    error.clear();
+    const bool drewWithout = draw(false, island, track, without, error);
+    if (!drewWithout)
+        std::printf("Vulkan without ray tracing: %s\n", error.c_str());
+    glfwTerminate();
+    expect(drew && drewWithout, "Vulkan drew both worlds");
+    std::printf("Vulkan on %s, validation %s; ray tracing: %s\n", with.info.gpu.c_str(),
+                with.info.validation ? "on" : "not installed", with.can ? "yes" : "no");
+    if (requireValidation)
+        expect(with.info.validation, "the validation layer was on");
+    if (with.info.validation)
+        expect(with.info.validationErrors + without.info.validationErrors == 0,
+               "the validation layer found no errors");
+    if (!drew || !drewWithout)
+        return 1;
+    if (!prefix.empty())
+    {
+        save(prefix + "-little.ppm", with.littleRays);
+        save(prefix + "-wall.ppm", with.wallRays);
+        save(prefix + "-plant.ppm", with.plantRays);
+        save(prefix + "-water.ppm", with.waterRays);
+        save(prefix + "-maps.ppm", with.maps);
+        save(prefix + "-rays.ppm", with.rays);
+        save(prefix + "-moved.ppm", with.movedRays);
+    }
+
+    // As on a card that cannot: asked for, and drawn with the maps.
+    expect(!without.can && !without.on[0] && !without.on[1] && without.rays == without.maps &&
+               without.rayError.empty(),
+           "without ray tracing the switch changes nothing: the shadow maps' picture");
+    if (!with.can)
+    {
+        // (the drawing is checked where a card can: lavapipe, in CI)
+        std::printf("this card has no ray tracing: %s\n", with.rayError.c_str());
+        expect(!require || with.info.gpu.find("llvmpipe") == std::string::npos,
+               "lavapipe traces rays");
+        return failures > 0 ? 1 : 0;
+    }
+    if (!with.rayError.empty())
+        std::printf("rays: %s\n", with.rayError.c_str());
+    expect(with.on[0] && with.on[1] && !with.on[2] && with.rayError.empty(),
+           "the rays are used when switched on, and only then");
+    std::printf("in the rays' scene: %d in the little world, %d on the island with the ride\n",
+                with.instances[0], with.instances[1]);
+    expect(with.instances[0] == 1 && with.instances[1] > 10,
+           "the island, its plants, the track and each part of the train stand in the scene");
+    expect(with.creatures > 1000, "the sea's creatures stand in it too");
+    expect(with.off == with.maps && with.maps == without.maps,
+           "switched off again: the shadow maps' picture, as on a card without ray tracing");
+
+    // The island: the same shadows (their edges softer or sharper).
+    const int total = kWidth * kHeight;
+    const int shaded = differing(with.maps, with.unlit, 45);
+    const int apart = differing(with.rays, with.maps, 45);
+    const int movedBy = differing(with.movedRays, with.rays, 45);
+    const int movedApart = differing(with.movedRays, with.movedMaps, 45);
+    std::printf("the island: the maps' shadows change %d of %d pixels; the rays' picture differs "
+                "from the maps' in %d, after the train moved (%d pixels changed) in %d\n",
+                shaded, total, apart, movedBy, movedApart);
+    expect(shaded > total / 50 && apart * 4 < shaded, "the rays' shadows lie where the maps' do");
+    expect(movedBy > 1000 && movedApart * 4 < shaded, "... the moving train's too");
+    return failures > 0 ? 1 : 0;
+}

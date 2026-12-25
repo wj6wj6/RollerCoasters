@@ -12,6 +12,7 @@
 #include "shaders/SpirV.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 
@@ -257,6 +258,7 @@ bool VulkanSeaLife::setPictures(const std::vector<SeaCreatures::Picture> &pictur
         return false;
     }
     m_renderer->waitIdle(); // the sets and images may be in use
+    m_placed = false;       // (a creature with a picture has other boxes)
     for (size_t i = 0; i < m_pictureSets.size(); ++i)
         pointSet(m_pictureSets[i], m_white.view);
     for (Image &image : m_pictureImages)
@@ -312,13 +314,65 @@ bool VulkanSeaLife::makeCube(std::string &error)
         for (uint32_t k = 0; k < 6; ++k)
             indices[quad * 6 + k] = quad * 4 + corners[k];
     }
-    return deviceBuffer(
-               *m_renderer, SeaCreatures::kCube, sizeof(SeaCreatures::kCube),
-               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-               VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, m_cubeVertices, m_cubeVertexMemory, error) &&
-           deviceBuffer(*m_renderer, indices, sizeof(indices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                        VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT,
+    return deviceBuffer(*m_renderer, SeaCreatures::kCube, sizeof(SeaCreatures::kCube),
+                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
+                        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT |
+                            VulkanRays::inputStages(*m_renderer),
+                        VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT |
+                            VulkanRays::inputAccess(*m_renderer),
+                        m_cubeVertices, m_cubeVertexMemory, error) &&
+           deviceBuffer(*m_renderer, indices, sizeof(indices),
+                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
+                        VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VulkanRays::inputStages(*m_renderer),
+                        VK_ACCESS_2_INDEX_READ_BIT | VulkanRays::inputAccess(*m_renderer),
                         m_cubeIndices, m_cubeIndexMemory, error);
+}
+
+//************************************************************************
+//
+// * ADR 0037: the boxes for rays
+//========================================================================
+bool VulkanSeaLife::makeRays(VulkanRays &rays, std::string &error)
+{
+    if (m_cubeShape.made() || m_cubeVertices == VK_NULL_HANDLE)
+        return true;
+    m_rays = &rays;
+    VulkanRays::Triangles cube;
+    static_assert(offsetof(CubeVertex, corner) == 0, "a shape's vertices start with the position");
+    cube.vertices = rays.addressOf(m_cubeVertices);
+    cube.stride = sizeof(CubeVertex);
+    cube.vertexCount = 24;
+    cube.indices = rays.addressOf(m_cubeIndices);
+    cube.triangles = kCubeIndices / 3;
+    return rays.make({cube}, m_cubeShape, error);
+}
+
+void VulkanSeaLife::cubeMatrix(const OceanWorld::Box &box, float model[16])
+{
+    std::memcpy(model, box.model, 16 * sizeof(float));
+    for (int row = 0; row < 3; ++row)
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            model[12 + row] += box.model[axis * 4 + row] * box.lo[axis];
+            // (a flat fin a hair thick: a matrix that flattens has no inverse)
+            const float size = box.hi[axis] - box.lo[axis];
+            model[axis * 4 + row] *= std::fabs(size) < 1e-3f ? 1e-3f : size;
+        }
+}
+
+void VulkanSeaLife::addRays(VulkanRays &rays, VkCommandBuffer, int)
+{
+    if (!m_cubeShape.made())
+        return;
+    placeBoxes();
+    for (const OceanWorld::Box &box : m_boxes)
+    {
+        if (!OceanWorld::castsShadow(box))
+            continue;
+        float model[16];
+        cubeMatrix(box, model);
+        rays.add(m_cubeShape, model, VulkanRays::kSeaLife, VulkanRays::Object());
+    }
 }
 
 // A frame in flight's boxes: the processor writes them, the card reads
@@ -375,8 +429,10 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
         {12, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<uint32_t>(offsetof(Instance, netV))}};
     setup.vertexCode = SpirV::seaLifeVert;
     setup.vertexBytes = sizeof(SpirV::seaLifeVert);
-    setup.fragmentCode = SpirV::sunFrag;
-    setup.fragmentBytes = sizeof(SpirV::sunFrag);
+    m_pipelineRays = m_sun->raysOn(); // (ADR 0037: the shadows on them traced)
+    const VulkanSun::Shader light = VulkanSun::lightShader(false, false, m_pipelineRays);
+    setup.fragmentCode = light.code;
+    setup.fragmentBytes = light.bytes;
     setup.layout = m_layout;
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
@@ -396,6 +452,14 @@ void VulkanSeaLife::set(float seconds, float show)
 {
     m_show = show;
     m_seconds = seconds;
+    m_placed = false;
+}
+
+void VulkanSeaLife::placeBoxes()
+{
+    if (!m_placed)
+        OceanWorld::seaLife(m_seconds, m_boxes, &m_pictures, m_show);
+    m_placed = true;
 }
 
 int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
@@ -405,7 +469,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         m_boxesDrawn = m_draws = 0;
     if (m_layout == VK_NULL_HANDLE || !m_sun->on())
         return 0;
-    if (pass.colorFormat != m_pipelineFormat)
+    if (pass.colorFormat != m_pipelineFormat || m_sun->raysOn() != m_pipelineRays)
     {
         if (m_pipeline != VK_NULL_HANDLE)
             m_renderer->waitIdle();
@@ -427,7 +491,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         // (the processor's part counted as OpenGL's, under Ocean; the
         // card's time is the TimeScope's below)
         const PerfScope cpu(PerfStage::Ocean);
-        OceanWorld::seaLife(m_seconds, m_boxes, &m_pictures, m_show);
+        placeBoxes();
         boxes.count = 0;
         boxes.runs.clear();
         if (m_boxes.size() > boxes.capacity && !makeInstances(frame, m_boxes.size() * 2, m_error))
@@ -496,6 +560,10 @@ void VulkanSeaLife::stop()
         return;
     m_renderer->waitIdle();
     destroyPipeline(m_device, m_pipeline);
+    if (m_rays)
+        m_rays->drop(m_cubeShape);
+    m_rays = nullptr;
+    m_placed = false;
     destroyBuffer(m_device, m_cubeVertices, m_cubeVertexMemory);
     destroyBuffer(m_device, m_cubeIndices, m_cubeIndexMemory);
     for (InstanceBuffer &buffer : m_instances)

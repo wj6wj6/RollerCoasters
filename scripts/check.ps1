@@ -48,7 +48,12 @@ $ShaderHeader = 'src/shaders/SpirV.h'
 $ShaderVariants = @{
     'sun.frag'        = @(@{ Name = 'sunWindowFrag'; Define = 'SUN_WINDOW' },
         @{ Name = 'sunOpaqueFrag'; Define = 'SUN_OPAQUE' },
-        @{ Name = 'sunWindowOpaqueFrag'; Define = 'SUN_WINDOW_OPAQUE' })
+        @{ Name = 'sunWindowOpaqueFrag'; Define = 'SUN_WINDOW_OPAQUE' },
+        # (ADR 0037: each once more, with ray-traced shadows)
+        @{ Name = 'sunRaysFrag'; Define = 'SUN_RAYS' },
+        @{ Name = 'sunWindowRaysFrag'; Define = 'SUN_WINDOW_RAYS' },
+        @{ Name = 'sunOpaqueRaysFrag'; Define = 'SUN_OPAQUE_RAYS' },
+        @{ Name = 'sunWindowOpaqueRaysFrag'; Define = 'SUN_WINDOW_OPAQUE_RAYS' })
     'blocksSun.vert'  = @(@{ Name = 'blocksSunClipVert'; Define = 'CLIP_BELOW' })
 }
 
@@ -57,9 +62,15 @@ function Get-ShaderSources {
         Sort-Object Name)
 }
 
+# (With the text of the .glsl files it includes after its own: a change there
+# is a change of its code too.)
 function Get-ShaderHash {
     param([IO.FileInfo] $File)
     $text = (Get-Content -LiteralPath $File.FullName -Raw).Replace("`r`n", "`n")
+    foreach ($include in [regex]::Matches($text, '(?m)^#include "([^"]+)"')) {
+        $path = Join-Path $File.DirectoryName $include.Groups[1].Value
+        $text += (Get-Content -LiteralPath $path -Raw).Replace("`r`n", "`n")
+    }
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))).ToLowerInvariant()
 }
 
