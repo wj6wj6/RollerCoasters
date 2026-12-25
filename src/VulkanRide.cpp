@@ -536,7 +536,7 @@ bool VulkanRide::castsRays(const TrainModel::Part &part) const
 bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
 {
     m_rays = &rays;
-    if (hasTrack() && !m_woodShape.made() && !m_ironShape.made())
+    if (hasTrack())
     {
         VulkanRays::Triangles track;
         track.vertices = rays.addressOf(m_trackVertices);
@@ -547,8 +547,9 @@ bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
         VulkanRays::Triangles iron = track;
         iron.indices += static_cast<VkDeviceSize>(m_woodIndices) * sizeof(uint32_t);
         iron.triangles = (m_trackIndices - m_woodIndices) / 3;
-        if ((track.triangles > 0 && !rays.make({track}, m_woodShape, error)) ||
-            (iron.triangles > 0 && !rays.make({iron}, m_ironShape, error)))
+        if ((track.triangles > 0 && !m_woodShape.made() &&
+             !rays.make({track}, m_woodShape, error)) ||
+            (iron.triangles > 0 && !m_ironShape.made() && !rays.make({iron}, m_ironShape, error)))
             return false;
     }
     for (const TrainModel::Part &part : m_parts)
@@ -604,9 +605,12 @@ void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         if (!castsRays(part) || shape == m_partShapes.end())
             continue;
         object.vertices = train + static_cast<VkDeviceSize>(part.first) * object.vertexStride;
-        object.picture =
-            firstPicture +
-            static_cast<uint32_t>(part.picture < 0 ? kWhite : kTrainPictures + part.picture);
+        const size_t picture = part.picture < 0 ? static_cast<size_t>(kWhite)
+                                                : static_cast<size_t>(kTrainPictures) +
+                                                      static_cast<size_t>(part.picture);
+        if (picture >= m_textures.size())
+            continue; // (as draw() leaves it out)
+        object.picture = firstPicture + static_cast<uint32_t>(picture);
         object.colour = 0xff000000u | static_cast<uint32_t>(part.colour[0]) |
                         static_cast<uint32_t>(part.colour[1]) << 8 |
                         static_cast<uint32_t>(part.colour[2]) << 16;

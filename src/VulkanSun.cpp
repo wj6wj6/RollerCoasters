@@ -459,9 +459,7 @@ bool VulkanSun::materialsTraced() const
     // (under the water the sea says it is not traceable: its own passes)
     // (ADR 0037: with ray-traced reflections those that mirror the sky alone
     // are traced too; Reflections Off stays off)
-    const bool byRays =
-        mirrorsOn() && m_input.materials && !m_input.orthographic &&
-        m_input.materialReflections != static_cast<int>(Materials::Reflections::Off);
+    const bool byRays = mirrorsOn() && materialsMirror() && !m_input.orthographic;
     return m_passInput[kScenePass].traceable &&
            (byRays || SeaPlan::materialsTraced(m_input, false));
 }
