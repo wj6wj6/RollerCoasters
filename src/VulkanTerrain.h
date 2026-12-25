@@ -73,6 +73,7 @@
 
 #include "BlockMesh.h"
 #include "LandWorld.h"
+#include "VulkanPlantRays.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSea.h"
@@ -315,6 +316,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         // the water's own box (BlockMesh::bounds), when it has water
         float waterLo[3] = {}, waterHi[3] = {};
         std::vector<Range> solid, plant, water, glass;
+        // round its plants, where they are kept for rays (ADR 0037)
+        float plantLo[3] = {}, plantHi[3] = {};
+        bool sways = false; // some of them do
     };
     struct Draw
     {
@@ -389,7 +393,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // (VulkanRays::holes), and which light shaders the pipelines are of
     void dropRays();
     VulkanRays *m_rays = nullptr;
-    VulkanRays::Shape m_blockShape, m_plantShape;
+    VulkanRays::Shape m_blockShape;
+    VulkanPlantRays m_plantRays;
     VulkanRays::Moving m_movingShape; // (setMoving()'s)
     // ... and its tables, for each frame in flight: the quads, then the
     // triangles' indices, written by the processor
