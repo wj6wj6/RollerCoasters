@@ -194,6 +194,38 @@ function Test-Consistency {
         $path = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\', '/')
         if (!$listed.Contains($path)) { $problems.Add("$path is not in a Windows target in CMakeLists.txt") }
     }
+    # Headers are included by name alone (src/IncludeFolders.cmake), so every
+    # code file sits in a folder and no two share a name, whatever its case
+    # (Windows does not tell Track.h from Track.H).
+    $code = Get-ChildItem -Path src -Recurse -File |
+        Where-Object { $_.Extension -in @('.cpp', '.c', '.h', '.hpp') } | Sort-Object FullName
+    $sourceRoot = Join-Path $ProjectRoot 'src'
+    foreach ($file in $code | Where-Object { $_.DirectoryName -eq $sourceRoot }) {
+        $problems.Add("src/$($file.Name) is directly in src/; put it in the folder it belongs to")
+    }
+    foreach ($group in $code | Group-Object Name | Where-Object { $_.Count -gt 1 }) {
+        $paths = $group.Group | ForEach-Object { [IO.Path]::GetRelativePath($ProjectRoot, $_.FullName).Replace('\', '/') }
+        $problems.Add("two files under src/ have the same name: $($paths -join ', ')")
+    }
+    # A saved world (WorldSave.h) is kept until one of the files that build it
+    # is compiled again: each has a stamp of when it was, and buildStamps()
+    # names them all. The files whose first include is one of these headers.
+    $builders = '^(?:LandBuild|LandGrid|LandShape|SeaBuild|SeaGrid)$'
+    $stampLists = @{ Land = 'src/World/LandScenery.cpp'; Sea = 'src/World/SeaBuild.cpp' }
+    foreach ($file in $code | Where-Object { $_.Name -cmatch '^(?:Land|Sea)\w*\.cpp$' }) {
+        $text = Get-Content -LiteralPath $file.FullName -Raw
+        if (($text -cnotmatch '(?m)^#include "(\w+)\.h"') -or ($Matches[1] -cnotmatch $builders)) { continue }
+        $world = if ($file.Name -clike 'Land*') { 'Land' } else { 'Sea' }
+        $stamp = [regex]::Match($text, '(?m)^const char \*(\w+Stamp)\(\)\s*\{\s*return __DATE__ " " __TIME__;')
+        if (!$stamp.Success) {
+            $problems.Add("src/World/$($file.Name) builds a saved world but has no stamp (const char *...Stamp())")
+            continue
+        }
+        $list = [regex]::Match((Get-Content -LiteralPath $stampLists[$world] -Raw), '(?s)std::string buildStamps\(\)\s*\{.*?\n\}').Value
+        if ($list -cnotmatch "\b$($stamp.Groups[1].Value)\(\)") {
+            $problems.Add("$($stamp.Groups[1].Value)() of src/World/$($file.Name) is not in buildStamps() ($($stampLists[$world]))")
+        }
+    }
     foreach ($file in Get-ChildItem -Path tests/*.cpp -File) {
         $name = $file.BaseName
         if ($checkList -cnotmatch "(?m)^\s*check\(\s*$([regex]::Escape($name))(\s|\))") {

@@ -182,10 +182,10 @@ flowchart LR
     PerfOverlay --> Perf
     ViewControl -->|--benchmark：報告| Perf
     View -->|worldReady：未建好前畫載入畫面| Loading[載入畫面 / 泥土背景、階段文字、進度條]
-    Land -->|背景執行緒：生成網格、切塊 mesh| LandWorker[LandWorld::buildScene]
+    Land -->|背景執行緒：生成網格、切塊 mesh| LandWorker[LandWorld::buildScene / LandBuild.h 的步驟、LandMesh.h 的面]
     LandWorker -->|prepare：每幀約 30 ms 編 display list| Land
     Ocean -->|TNT 礦車共用側板配置與車身貼圖| Train
-    Ocean -->|背景執行緒：生成網格、mesh 與魚的路線| OceanWorker[OceanWorld::Build::run]
+    Ocean -->|背景執行緒：生成網格、mesh 與魚的路線| OceanWorker[OceanWorld::Build::run / SeaBuild.h 的步驟、SeaMesh.h 的面]
     OceanWorker -->|prepare：編 display list| Ocean
     LandWorker <-->|讀／寫 data/saves/*.world| Save[WorldSave / 世界存檔]
     OceanWorker <-->|讀／寫| Save
@@ -223,7 +223,7 @@ flowchart LR
 |---|---|
 | `App/` | 程式進入點、視窗、畫面（`TrainView*`）、選單、設定、命令列 |
 | `Edit/` | 按鍵、控制點編輯與復原、把手、Chase 相機 |
-| `Track/` | 軌道、鐵軌、列車、Grand Tour 的時間表與音效 |
+| `Track/` | 軌道、鐵軌、列車、Grand Tour 的路線、時間表、演出（Auto Ride）與音效 |
 | `World/` | 島、海床、生物、水流、貼圖與材質包 |
 | `Render/Common/` | 兩個 renderer 共用：矩陣、太陽、海、材質、畫質級數、方塊 mesh（`BlockMesh` 的頂點格式兩邊都用，`Arena` 是 OpenGL 的） |
 | `Render/OpenGL/`、`Render/Vulkan/` | 只屬於其中一個 renderer |
@@ -235,9 +235,11 @@ flowchart LR
 
 | 路徑 | 職責 |
 |---|---|
-| `src/Track/TourShow.h` | Grand Tour 的 0–120 演出座標。實際車程依行駛時間積分，不強制在 120 秒內完成。OceanWorld.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。以水平弦向變化找出急彎，在彎心前後兩秒內重新分配時間。展示車頭與追車混合的車頭端共用相同視角，取前後切線加權預看出口，依轉向輕微側傾。首次建立 60 Hz 的演出位置表，再依實際弧長與高差積分速度平方，平地巡航每秒 40 單位，水下 33，珊瑚礁限速 24。彎道和生物區限速，逆向限制煞車、正向限制加速，最後平順接回煙火與停車。累積行駛時間表供播放與實際秒數跳轉共用，鏡頭與事件讀取同一演出位置。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、依列車路徑偏移的 TNT 支線與礦車、礦坑煙塵與飛石、從樹冠俯衝、撞碎石拱後沿等速水平圓弧切線掠過的雙足黑龍、沿出林路徑依序揚起的落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。 |
-| `src/World/OceanWorld.cpp` 的海底觀景廊 | OpenGL 與 Vulkan 共用拓寬的洞廳。展示時增加透明觀景廊、兩群穿梭的熱帶魚與巨型魷魚。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
-| `src/World/OceanWorld.cpp` 的飛行動畫與演出圖集 | 演出圖集存放鱗片、石紋、皮膚、頭部與上顎共用的斜金眼及鼻孔貼圖。256×128 圖集的前 64 欄保留原有展開圖，右側加入透明翼膜、薄片牙齒、頭、腹甲及後足。黑龍和落葉用實際行車秒數相對撞拱時間驅動，石拱碎片沿用演出座標。出林時沿飛行方向以固定步長積分，爬升與俯衝共用每秒 43.74 單位的速度，撞拱後銜接等速轉彎，朝向在轉彎兩端漸變，俯衝後維持平飛，雙翼每秒拍動約 1.47 次，上拍時屈肘收翼，下拍加快並展翼。肩部起伏由頸部反向補償，撞拱後頭、頸、尾依序回彈。髖關節固定在骨盆兩側，撞拱後屈膝、伸踝，三趾朝尾端收攏，胸口維持平飛，頭頸先抬、嘴巴張大，腰部和尾尖依序跟上。轉彎時外側肩關節抬升，翼腕帶動整片翼膜，翼指和凹形後緣由貼圖決定。上下顎夾角的一半決定顎根短段內壁的方向與高度，齒列之間保持鏤空。胸與腰分開轉動，三節頸部及五節尾巴共用腹甲貼圖，頸部截面與尾根前三節逐節等大。軀幹長 8.5，尾長 21.25。圖集排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
+| `src/Track/TourShow.h/.cpp` | Grand Tour 的 0–120 演出座標。實際車程依行駛時間積分，不強制在 120 秒內完成。TourShow.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。以水平弦向變化找出急彎，在彎心前後兩秒內重新分配時間。展示車頭與追車混合的車頭端共用相同視角，取前後切線加權預看出口，依轉向輕微側傾。首次建立 60 Hz 的演出位置表，再依實際弧長與高差積分速度平方，平地巡航每秒 40 單位，水下 33，珊瑚礁限速 24。彎道和生物區限速，逆向限制煞車、正向限制加速，最後平順接回煙火與停車。累積行駛時間表供播放與實際秒數跳轉共用，鏡頭與事件讀取同一演出位置。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、依列車路徑偏移的 TNT 支線與礦車、礦坑煙塵與飛石、從樹冠俯衝、撞碎石拱後沿等速水平圓弧切線掠過的雙足黑龍、沿出林路徑依序揚起的落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。 |
+| `src/Track/GrandTour.h/.cpp` | 展示軌道的控制點與三種樣條取樣；島與海底都沿它挖出淨空。 |
+| `src/Track/TourScenes.h/.cpp` | Auto Ride 的演出（namespace `TourShow`），每個函式把某一刻的方塊加進海中生物的清單。礦車、石拱、巨鯨、隧道與水晶廳在 `TourScenes.cpp`，黑龍在 `TourDragon.cpp`，粒子在 `TourSparks.cpp`，觀景廊在 `TourGallery.cpp`，圖集在 `TourAtlas.cpp`。 |
+| `src/Track/TourGallery.cpp`（海底觀景廊） | OpenGL 與 Vulkan 共用拓寬的洞廳。展示時增加透明觀景廊、兩群穿梭的熱帶魚與巨型魷魚。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
+| `src/Track/TourDragon.cpp`、`TourAtlas.cpp`（飛行動畫與演出圖集） | 演出圖集存放鱗片、石紋、皮膚、頭部與上顎共用的斜金眼及鼻孔貼圖。256×128 圖集的前 64 欄保留原有展開圖，右側加入透明翼膜、薄片牙齒、頭、腹甲及後足。黑龍和落葉用實際行車秒數相對撞拱時間驅動，石拱碎片沿用演出座標。出林時沿飛行方向以固定步長積分，爬升與俯衝共用每秒 43.74 單位的速度，撞拱後銜接等速轉彎，朝向在轉彎兩端漸變，俯衝後維持平飛，雙翼每秒拍動約 1.47 次，上拍時屈肘收翼，下拍加快並展翼。肩部起伏由頸部反向補償，撞拱後頭、頸、尾依序回彈。髖關節固定在骨盆兩側，撞拱後屈膝、伸踝，三趾朝尾端收攏，胸口維持平飛，頭頸先抬、嘴巴張大，腰部和尾尖依序跟上。轉彎時外側肩關節抬升，翼腕帶動整片翼膜，翼指和凹形後緣由貼圖決定。上下顎夾角的一半決定顎根短段內壁的方向與高度，齒列之間保持鏤空。胸與腰分開轉動，三節頸部及五節尾巴共用腹甲貼圖，頸部截面與尾根前三節逐節等大。軀幹長 8.5，尾長 21.25。圖集排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
 | `src/App/main.cpp` | 解析命令列，切到 exe 所在資料夾（Linux 由 `/proc/self/exe` 得到），建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/App/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入（RGB，或測試用合成材質包的 RGBA）；不需要視窗，由 `AppControlCheck` 測試。 |
 | `src/Render/Vulkan/VulkanProbe.h/.cpp` | Vulkan 搬遷的步驟 0：經 volk 開啟 Vulkan loader、建立 instance、列出每張顯卡（種類、Vulkan 版本、驅動、記憶體、能否畫圖）與 validation layer，`chooseGpu()` 選出 renderer 會用的卡（`VulkanRenderer` 也用）；`--renderer vulkan --doctor` 印出清單。選卡由 `VulkanProbeCheck` 測試。見 [ADR 0022](adr/0022-vulkan-alongside-opengl.md)。 |
@@ -312,13 +314,18 @@ flowchart LR
 | `src/Edit/EditKeys.h/.cpp` | 把按鍵轉成編輯指令（鍵位來自 `KeyBinds`）；Fly 相機下新增、刪除用 Fly 自己的鍵，預設避開飛行鍵。 |
 | `src/Edit/KeyBinds.h/.cpp` | 每個鍵盤指令的名稱、分組與兩個按鍵（含 Ctrl／Shift／Alt），比對按鍵、判斷同一相機下的衝突、讀寫 `data/keybinds.txt`，並把飛行鍵交給 `FlyCam::setKeys()`。`TrainWindow` 持有一份，`GameMenu` 的 `Controls` 畫面修改它。見 [ADR 0014](adr/0014-key-binds.md)。 |
 | `src/World/LandWorld.h/.cpp` | 方塊島嶼：地形與生態、建築、水、沿 `Grand Tour` 挖出淨空、光照烘焙、會動的景物、木棧橋；在背景執行緒建造。木棧橋（柱、托梁、橫樑與斜撐、燈籠、藤蔓與積雪，木頭依生態區；柱子直接插進地面或海床；斜撐固定為橫樑間左右交替的單根斜撐；間距、燈籠與藤蔓依棧橋所在位置的雜湊隨機變化）在軌道改變時由 `planSupports()` 規劃、`supportBatches()` 一次建成自己的小 `BlockMesh::Arena`，每個 pass 畫同一份（`supportsPacked()` 把同一份打包成記憶體裡的網格給 Vulkan，步驟 10a）；會動的景物由 `movingPacked()` 算成世界座標的網格，OpenGL 用 vertex array 畫、Vulkan 每幀上傳（步驟 10b）；棧橋燈籠的暖光由 `supportBatches()` 直接寫進同一座棧橋的頂點（不經光照烘焙）。軌道旁樹林的燈籠是世界裡的燈籠方塊，由 `hangForestLanterns()` 在烘焙暖光（`spreadGlow()`）之前吊在樹冠下；棧橋燈籠的光（`TrestleFrame::warmAt()`）依面朝向加權，背對燈籠的面不受光；沙灘靠海處的低亮度燈籠由 `hangShoreLanterns()` 立在柵欄柱上（燈籠的 `level` 為 1，`spreadGlow()` 給較弱的暖光 11，一般燈籠是 14）。雲只有天空 shader（`PostEffects`）畫的雲層，沒有方塊雲。 |
-| `src/World/LandWorld.cpp` 的熔岩河 | 熔岩河（`traceLava()`）從火山口裡的熔岩湖出發，在湖面高度切開火山口邊緣；`slopeLava()` 把每格岩漿的高度存在頂格的 `Grid::level`（200 分之幾格，0 是整格，湖面 0.9），同一層的一段由上往下斜，接上低一層的下一段。`lavaCorner()` 取格點四周高度相近（相差 2.5 格內）的岩漿表面平均，往低處或空處的邊緣彎下 0.3 格；`lavaFill()` 是一欄岩漿在格點的絕對高度，所有共用這個點的面都用它，接得分毫不差。斜面凹下去的地方，河下再填 1–2 格岩漿。側面（岩漿自己的與河岸方塊的）由 `addSidePart()` 沿岩漿表面的直線精確切開，跨層處分段，再往表面下多伸 0.04 格（`kLavaSkirt`）蓋住接縫；`LavaSeamCheck` 確認岩漿附近每個面的邊都接上別的面或藏在岩漿下。岩漿的天空光取表面上方那格；`AdvancedLighting` 與 `sun.frag` 讓自發光方塊少受陽光，背光側面不比表面暗。 |
+| `src/World/LandBuild.h` | 生成島的步驟（namespace `Land`），一類一個檔：`LandTerrain.cpp`（地面、熔岩、河、瀑布、池、浮島、挖開軌道）、`LandVillage.cpp`（村莊與建築共用的零件）、`LandBuildings.cpp`（城堡、燈塔、橋、營地、農田、神殿）、`LandTrees.cpp`（單棵樹）、`LandPlants.cpp`（哪裡長什麼、動物）、`LandLight.cpp`（光照烘焙、燈籠）；`LandScenery.cpp` 的 `buildScenery()`、`buildFlat()` 依序呼叫。`LandGrid.h/.cpp` 是格子、方塊與植物種類、淨空，`LandShape.h/.cpp` 是地勢（`siteAt()`）。 |
+| `src/World/LandMesh.h` | 把格子變成面：方塊與植物在 `LandMesh.cpp`，水與熔岩在 `LandFluidMesh.cpp`。 |
+| `src/World/LandScene.h` | `LandWorld` 自己的資料（`Scene`、`Supports`），給它分在幾個檔的成員函式：`LandWorld.cpp`（執行緒、存檔、上傳、繪製）、`LandMoving.cpp`（會動的景物）、`LandSupports.cpp`（木棧橋）。 |
+| `src/World/LandTerrain.cpp`、`LandFluidMesh.cpp` 的熔岩河 | 熔岩河（`traceLava()`）從火山口裡的熔岩湖出發，在湖面高度切開火山口邊緣；`slopeLava()` 把每格岩漿的高度存在頂格的 `Grid::level`（200 分之幾格，0 是整格，湖面 0.9），同一層的一段由上往下斜，接上低一層的下一段。`lavaCorner()` 取格點四周高度相近（相差 2.5 格內）的岩漿表面平均，往低處或空處的邊緣彎下 0.3 格；`lavaFill()` 是一欄岩漿在格點的絕對高度，所有共用這個點的面都用它，接得分毫不差。斜面凹下去的地方，河下再填 1–2 格岩漿。側面（岩漿自己的與河岸方塊的）由 `addSidePart()` 沿岩漿表面的直線精確切開，跨層處分段，再往表面下多伸 0.04 格（`kLavaSkirt`）蓋住接縫；`LavaSeamCheck` 確認岩漿附近每個面的邊都接上別的面或藏在岩漿下。岩漿的天空光取表面上方那格；`AdvancedLighting` 與 `sun.frag` 讓自發光方塊少受陽光，背光側面不比表面暗。 |
 | `src/World/WorldSave.h` | 島與海床網格的存檔（`data/saves/*.world`，run-length 編碼），key 是生成程式的建置時間與網格尺寸。 |
 | `src/World/CellQueue.h` | 光照 flood fill 用的單一 vector 佇列（取代 MSVC Debug 下很慢的 `std::deque`）。 |
 | `src/World/LandTextures.h/.cpp` | 島嶼方塊與植物的程序貼圖。 |
 | `src/World/Mobs.h/.cpp` | 島上的羊、豬、牛、雞、蜜蜂、鸚鵡、山羊、熔岩行者、熊貓與青蛙：照方塊遊戲模型以像素為單位的方塊與其貼圖配置（box UV）、內建皮膚與上傳；`quads()` 不碰 OpenGL，照給的矩陣產生世界座標的四邊形（腿依步伐擺動），皮膚轉成 2 的冪次正方形，直式圖右側補透明，青蛙圖佔左上角每軸的 3/4，標準尺寸逐像素保留（`square()`）；由 `MobsCheck` 測試模型每一面都落在皮膚上、四邊形的位置與貼圖座標。 |
-| `src/World/OceanWorld.h/.cpp` | 海床、海底景物、海洋生物，以及 `Grand Tour` 的控制點與取樣。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。不需 OpenGL 的部分給 Vulkan 用（步驟 8c）：`takePacked()` 交出打包好的分塊、`pictures()` 給每個貼圖編號的圖、`seaLife(time, pictures)` 交出海中生物的方塊（矩陣、角、顏色、發光；穿材質包的圖時加圖號與 box UV，依圖排好），OpenGL 也吃這些。材質包有魚、海龜、魷魚或海豚的圖時（`lifePictures()`），那種生物改用 `SeaCreatures` 的模型穿上圖，否則維持純色方塊。OpenGL 的生物由 `lifeVertices()` 在 CPU 轉成世界座標，放進一個 vertex buffer，每張圖一次 `glDrawArrays`，同一幀只算一次；和遊戲一樣不剔除背面，鰭有 0.1 遊戲像素的厚度；不畫進陰影。`draw()` 的 `clipBelowY`：倒影 pass 略過整塊在水面以下的分塊，生物只在露出水面時畫。見 [ADR 0025](adr/0025-sea-life-in-one-draw.md)、[ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
-| `src/World/OceanWorld.cpp` 的 `theReef()` | 珊瑚礁的魚怎麼游：在建海洋世界的執行緒裡（`OceanWorld::Build::run()` 最後，載入畫面還在時）照 `buildWorld()` 再建一次海底（地形、岩石、礁石、遺跡、沉船、閘門與軌道開挖，不含光照），算出每格魚要保持在上方的高度（方塊頂、列車通道，取自己與周圍 8 格最高的），再替每隻魚（各自單獨游，`ReefFish`）走出一條 48 個路點、隨機轉彎、避開淺處與陸地的封閉路線，磨圓轉角後切成每 1 單位一點，每點事先算好游的高度（坡度有上限、魚的中心至少在水面下一格）與兩側可擺動的空間（整條每點檢查一次，繞一圈至少一分鐘）。之後每幀只沿這些點內插（Catmull-Rom）算位置。所以 `seaLife()` 仍是不需實例的靜態函式，OpenGL 與 Vulkan 拿到同樣的魚。見 [ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
+| `src/World/OceanWorld.h/.cpp` | 海底的對外介面：建造執行緒、存檔、繪製。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。不需 OpenGL 的部分給 Vulkan 用（步驟 8c）：`takePacked()` 交出打包好的分塊、`pictures()` 給每個貼圖編號的圖、`seaLife(time, pictures)` 交出海中生物的方塊（矩陣、角、顏色、發光；穿材質包的圖時加圖號與 box UV，依圖排好），OpenGL 也吃這些。材質包有魚、海龜、魷魚或海豚的圖時（`lifePictures()`），那種生物改用 `SeaCreatures` 的模型穿上圖，否則維持純色方塊。OpenGL 的生物由 `lifeVertices()` 在 CPU 轉成世界座標，放進一個 vertex buffer，每張圖一次 `glDrawArrays`，同一幀只算一次；和遊戲一樣不剔除背面，鰭有 0.1 遊戲像素的厚度；不畫進陰影。`draw()` 的 `clipBelowY`：倒影 pass 略過整塊在水面以下的分塊，生物只在露出水面時畫。見 [ADR 0025](adr/0025-sea-life-in-one-draw.md)、[ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
+| `src/World/SeaBuild.h/.cpp` | 生成海底的步驟（namespace `Sea`）：`SeaTerrain.cpp`（海床、岩石、珊瑚礁）、`SeaRuins.cpp`（閘門、遺跡、沉船、水晶廳）；`SeaBuild.cpp` 挖開軌道、種植物、烘焙光照，`buildWorld()` 依序呼叫。`SeaGrid.h/.cpp` 是格子與海床高度，`SeaMesh.h/.cpp` 是面，`SeaTextures.h/.cpp` 是貼圖。 |
+| `src/World/SeaLife.h/.cpp` | 海中生物與演出共用的方塊畫筆（`Life`）、圖號，以及 `OceanWorld::seaLife()`、`lifePictures()`。 |
+| `src/World/ReefFish.h/.cpp` 的 `theReef()` | 珊瑚礁的魚怎麼游：在建海洋世界的執行緒裡（`OceanWorld::Build::run()` 最後，載入畫面還在時）照 `buildWorld()` 再建一次海底（地形、岩石、礁石、遺跡、沉船、閘門與軌道開挖，不含光照），算出每格魚要保持在上方的高度（方塊頂、列車通道，取自己與周圍 8 格最高的），再替每隻魚（各自單獨游，`ReefFish`）走出一條 48 個路點、隨機轉彎、避開淺處與陸地的封閉路線，磨圓轉角後切成每 1 單位一點，每點事先算好游的高度（坡度有上限、魚的中心至少在水面下一格）與兩側可擺動的空間（整條每點檢查一次，繞一圈至少一分鐘）。之後每幀只沿這些點內插（Catmull-Rom）算位置。所以 `seaLife()` 仍是不需實例的靜態函式，OpenGL 與 Vulkan 拿到同樣的魚。見 [ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
 | `src/Render/Common/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值。每段可帶特殊材質標記（`Materials::tag()`），同一張貼圖、標記不同時分開畫，換標記時以 `glMultiTexCoord1f(GL_TEXTURE2, …)` 設成目前的屬性。一個世界的 mesh 放在同一個 `Arena`，每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（怎麼分組依顯示卡而定，見 `drawWindow()`）。沒有鏤空的貼圖改用不含 `discard` 的光照 program（`setCutoutPrograms()`，[ADR 0028](adr/0028-lighting-without-discard.md)）。`Faces::CullSolidBacks` 剔除沒有鏤空的貼圖的背面，正面依矩陣而定（[ADR 0029](adr/0029-cull-solid-backs.md)）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。燈光是簡單的固定管線燈光時改用自己的 shader（`fixedLights()`，3e 起含頭燈 `Spot`）。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
 | `src/World/WorldShape.h/.cpp` | 世界尺寸、放大倍率與海岸線（陸地、海底與海面海岸線 SDF 共用）。 |
 | `src/World/WaterFlow.h/.cpp` | 方塊遊戲式的水流擴散規則。 |
@@ -373,7 +380,8 @@ flowchart LR
 - 滾輪要保留原始位移與觸控板捏合時系統加上的 Ctrl，所以 `TrainWindow` 以視窗程序 subclass 先把 `WM_MOUSEWHEEL`／`WM_MOUSEHWHEEL` 交給 `TrainView::systemWheel()`，沒用到才給 GLFW。觸控板的設計見 [ADR 0003](adr/0003-touchpad-direct-manipulation.md)。
 
 **場景與列車淨空**
-- `Grand Tour` 的控制點以最初的座標寫在 `OceanWorld`，取用時乘上 `WorldShape::kScale`（水平）與 `kLift`（海面以上高度）。
+- 世界存檔以生成它的每個 `.cpp` 的編譯時間當 key（`Land::buildStamps()`、`Sea::buildStamps()`）。新增會影響生成的檔案時，加一個 `…Stamp()` 並寫進 `buildStamps()`，否則改了它仍會讀到舊世界；`check.ps1` 檢查有沒有漏。
+- `Grand Tour` 的控制點以最初的座標寫在 `GrandTour.cpp`，取用時乘上 `WorldShape::kScale`（水平）與 `kLift`（海面以上高度）。
 - 陸地與海底都沿 `rideSamples()` 的三種樣條挖出淨空；`LandWorld::rideObstructions()`、`waterNearRide()` 與 `OceanWorld::rideObstructions()` 以正式 `CTrack` 檢查，對應測試是 `LandRideClearanceCheck` 與 `OceanRideClearanceCheck`。新增景物必須避開淨空。
 - 海岸線由 `WorldShape::inland()` 決定，陸地與海底共用，兩邊才會吻合。
 - 海洋生物與會動的景物，位置都是時間的函數，不保存狀態。
