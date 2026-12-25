@@ -158,6 +158,17 @@ vec3 horizonWarm(vec3 dir, vec3 sunDir)
     return mix(vec3(0.36, 0.09, 0.11), vec3(1.25, 0.34, 0.08), pow(clamp(toward, 0.0, 1.0), 20.0));
 }
 
+// How far up the sky a ray climbing at y (its unit direction's height)
+// looks, for what changes with the height: y itself from 0.2 up, and nearer
+// the horizon less, so the sky leaves the haze below the horizon (one flat
+// colour) without a crease. (By y alone the gradient, which goes with its
+// square root, was at its steepest right at the horizon: a line across the
+// picture, all the way round.)
+float skyUp(float y)
+{
+    return clamp(y, 0.0, 1.0) * smoothstep(0.0, 0.2, y);
+}
+
 // The sky between the horizon and the zenith, t from 0 at the horizon to 1
 // overhead. At dusk the horizon is orange and the zenith a deep blue, and
 // mixed straight across they made the whole middle of the sky magenta; the
@@ -226,10 +237,30 @@ float skyCloudShadow(vec3 worldPos, vec3 sunDir, float time, float overcast)
     return mix(1.0, 0.70, cover * sunUp * clearSky);
 }
 
+// How high the cumulus deck and the cirrus hang above the water, in world
+// units: the clouds stay where they are as the camera goes under them, the
+// higher cirrus passing more slowly behind the cumulus, and they come closer
+// as it climbs (Fly goes up to 600). (They used to hang on the view
+// direction alone and went along with the camera, like a picture painted on
+// the sky.)
+const float kCumulusHeight = 1600.0;
+const float kCirrusHeight = 4000.0;
+
+// Where a ray from `from` meets a cloud layer `height` up, in heights from
+// the world's middle; across: how far the ray goes sideways for each unit it
+// climbs. (Never closer than a quarter of the height: the World camera
+// zoomed far out would be above the clouds.)
+vec2 skyLayerAt(vec3 from, vec2 across, float height)
+{
+    return across * max(1.0 - from.y / height, 0.25) + from.xz / height;
+}
+
 // Multi-layer clouds: 2.5D lit cumulus (multi-step optical depth toward the
-// sun + Henyey-Greenstein silver lining) and high wispy cirrus streaks.
-vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor, vec3 zenith,
-               vec3 horizon, float day, float dusk, float time, float overcast, int quality)
+// sun + Henyey-Greenstein silver lining) and high wispy cirrus streaks, seen
+// along dir from `from` (in a mirror: skyMirrored()).
+vec3 skyClouds(vec3 from, vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
+               vec3 zenith, vec3 horizon, float day, float dusk, float time, float overcast,
+               int quality)
 {
     float y = dir.y;
     if (y <= 0.01 || quality < 0) // (quality -1: Clouds Off, RenderPlan::clouds)
@@ -244,12 +275,13 @@ vec3 skyClouds(vec3 dir, vec3 baseCol, vec3 sunDir, vec3 moonDir, vec3 sunColor,
     // into the distance instead of stretching infinitely flat.
     float projY = y + 0.055 * (1.0 - y) * (1.0 - y);
     vec2 wind = vec2(time * 0.012, time * 0.004);
-    vec2 p = dir.xz / projY * 0.9 + wind;
+    vec2 p = skyLayerAt(from, dir.xz / projY, kCumulusHeight) * 0.9 + wind;
 
     // High-altitude wispy cirrus streaks (clear skies and sunset glow).
     vec3 col = baseCol;
     if (overcast < 0.85) {
-        vec2 pc = dir.xz / (y + 0.08) * 1.45 + vec2(time * 0.018, time * 0.007);
+        vec2 pc = skyLayerAt(from, dir.xz / (y + 0.08), kCirrusHeight) * 1.45 +
+                  vec2(time * 0.018, time * 0.007);
         vec2 stretched = vec2(pc.x * 1.7 + pc.y * 0.6, pc.y * 0.45 - pc.x * 0.25);
         float cWarp = skyNoise(stretched * 0.8 + vec2(4.2, -2.9));
         float cirrus = skyFbm3(stretched + vec2(cWarp * 0.9, -cWarp * 0.5));
@@ -430,17 +462,26 @@ vec3 skyAurora(vec3 dir, vec3 moonDir, float time, float clearNight)
     return accum * (0.1 * clearNight * mix(1.0, 0.55, moonUp));
 }
 
+// Where the clouds in a level mirror at height `level` are seen from: the
+// eye's image under it, so they lie right under the ones in the sky.
+vec3 skyMirrored(vec3 eye, float level)
+{
+    return vec3(eye.x, 2.0 * level - eye.y, eye.z);
+}
+
 // Complete sky colour along reflection ray dir (gradient, golden-hour band,
-// sun/moon glow, night aurora and drifting clouds), used by pond/sea/puddle reflections.
-vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir, vec3 sunColor,
-                  float day, float dusk, float time, float overcast, int cloudQuality)
+// sun/moon glow, night aurora and drifting clouds), used by pond/sea/puddle
+// reflections. from: skyMirrored().
+vec3 skyDomeColor(vec3 from, vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir,
+                  vec3 sunColor, float day, float dusk, float time, float overcast,
+                  int cloudQuality)
 {
     float y = dir.y;
-    vec3 col = skyGradient(horizon, zenith, pow(clamp(y, 0.0, 1.0), 0.5), dusk);
+    vec3 col = skyGradient(horizon, zenith, sqrt(skyUp(y)), dusk);
     if (y < 0.0)
         col = horizon * mix(1.0, 0.5, clamp(-y * 3.0, 0.0, 1.0));
 
-    float band = exp(-max(y, 0.0) * 3.0) *
+    float band = exp(-skyUp(y) * 3.0) *
                  (y < 0.0 ? mix(1.0, 0.4, clamp(-y * 3.0, 0.0, 1.0)) : 1.0);
     col = mix(col, horizonWarm(dir, sunDir), band * dusk * dusk * 0.9);
     col = mix(col, vec3(0.10, 0.03, 0.055), (1.0 - band) * dusk * dusk * 0.7);
@@ -451,11 +492,43 @@ vec3 skyDomeColor(vec3 dir, vec3 horizon, vec3 zenith, vec3 sunDir, vec3 moonDir
     float stars = skyStarsOut(sunDir);
     col += skyAurora(dir, moonDir, time, stars * stars * (1.0 - overcast * 0.95) * (1.0 - dusk));
 
-    col = skyClouds(dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
+    col = skyClouds(from, dir, col, sunDir, moonDir, sunColor, zenith, horizon, day, dusk, time,
                     overcast, cloudQuality);
     return col;
 }
 
+
+// Where the moon is, from the sun: opposite it, but never more than about 33
+// degrees up (SunLight.cpp's SkyState::moonDir: change the two together),
+// for the haze, whose shaders are not all told the moon's direction.
+vec3 skyMoonDir(vec3 sunDir)
+{
+    vec3 m = -sunDir;
+    if (m.y > 0.55) {
+        float level = length(m.xz);
+        vec2 along = level > 1e-4 ? m.xz * (0.835 / level) : vec2(0.835, 0.0);
+        m = vec3(along.x, 0.55, along.y);
+    }
+    return m;
+}
+
+// The glow round the moon, in the sky and in the haze below the horizon (in
+// the sky alone, it ended at the horizon in a line right across the night).
+vec3 moonGlow(vec3 dir, vec3 moonDir, vec3 sunDir)
+{
+    float cm = max(dot(dir, moonDir), 0.0);
+    return vec3(0.30, 0.38, 0.60) * (pow(cm, 200.0) * 0.6 + pow(cm, 12.0) * 0.12) *
+           skyMoonUp(sunDir);
+}
+
+// The sunlight the haze scatters forward into the view (Mie): golden
+// backlit silhouettes when looking towards a low sun.
+vec3 hazeSun(vec3 dir, vec3 sunDir, vec3 sunColor, float dusk, float rain)
+{
+    float cs = max(dot(dir, sunDir), 0.0);
+    return sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
+           (1.0 - 0.65 * rain);
+}
 
 // The haze's colour looking along dir: what the fog over the water and the
 // land fades into, and what the sky pass draws below the horizon (the sea
@@ -472,21 +545,26 @@ vec3 hazeColour(vec3 dir, vec3 horizon, vec3 sunDir, vec3 sunColor, float dusk, 
     // which came out zero, and NaN, for one direction just off straight down)
     vec3 col = mix(horizon, horizonWarm(v, sunDir), dusk * dusk * 0.9 * across * across) +
                sunGlow(v, sunDir, sunColor, dusk);
-    // Forward Mie sun in-scattering through atmospheric haze (golden backlit
-    // silhouettes when looking towards a low sun).
-    float cs = max(dot(v, sunDir), 0.0);
-    return col + sunColor * (pow(cs, 6.0) * (0.05 + 0.20 * dusk) + pow(cs, 20.0) * 0.12 * dusk) *
-                     (1.0 - 0.65 * rain);
+    return col + hazeSun(v, sunDir, sunColor, dusk, rain) +
+           moonGlow(v, skyMoonDir(sunDir), sunDir);
 }
 
 // How far the haze reaches up: its density falls by e every this many
 // units above the water.
 const float kHazeHeight = 300.0;
-// From here out to kHazeEnd everything fades all the way into the haze,
-// short of every camera's far plane (3000) and the sea's edge (SeaPlan's
-// kHorizon), so neither shows as a line from high up.
-const float kHazeFade = 2300.0;
-const float kHazeEnd = 2900.0;
+// How much of what lies under it the haze leaves from high up, however far
+// off: from up there the sea is seen all the way to the horizon and meets
+// the sky there. (The haze used to close in fully by 2900 units, and from
+// 600 up the sea ended some 12 degrees short of the horizon, with a band of
+// plain haze in between: the sun's glint looked cut off in mid air.)
+const float kHazeKeeps = 0.65;
+
+// How far up the camera is for that, 0 near the water to 1 (height: above
+// it). Near the water the far sea melts into the sky.
+float skyHigh(float height)
+{
+    return smoothstep(30.0, 250.0, height);
+}
 
 // Aerial perspective: distance fog thinning with height, matched to the
 // sky at the horizon (hazeColour()), plus gentle low-altitude shore/valley
@@ -511,7 +589,9 @@ vec3 aerialFog(vec3 color, vec3 camPos, vec3 worldPos, float waterLevel, float d
     float a1 = max(worldPos.y - base, 0.0) / kHazeHeight;
     float thin = abs(a1 - a0) > 1e-3 ? (exp(-a0) - exp(-a1)) / (a1 - a0) : exp(-0.5 * (a0 + a1));
     float f = d * density * thin;
-    float farVis = exp(-f * f) * (1.0 - smoothstep(kHazeFade, kHazeEnd, d));
+    // (not in the rain, which closes in)
+    float high = skyHigh(camPos.y - base) * (1.0 - rain);
+    float farVis = mix(exp(-f * f), 1.0, kHazeKeeps * high);
 
     // Gentle low-altitude atmospheric mist (stronger near sea level / valleys
     // and in rain; subtle at noon so ridges separate cleanly). (Only a little

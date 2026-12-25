@@ -109,13 +109,13 @@ void main()
         return;
     }
 
-    vec3 col = skyGradient(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.5), uDusk);
+    vec3 col = skyGradient(uHorizon, uZenith, sqrt(skyUp(y)), uDusk);
 
     // The golden hour: the band of sky along the horizon glows orange on
     // the sun's side and rose to violet on the other (SkyHorizon.h: the fog
     // over the sea and the land takes the same colour at the horizon), and
     // fades upwards over a wide band.
-    float band = exp(-max(y, 0.0) * 3.0);
+    float band = exp(-skyUp(y) * 3.0);
     // (both with the dusk squared, as the horizon's colour is (SunLight's
     // skyColor()): the orange and violet laid half over the blue sky greyed
     // it, and an hour before sunset the whole sky looked milky)
@@ -131,6 +131,9 @@ void main()
     vec3 north = cross(uSunDir, east);
     float cs = max(dot(ray, uSunDir), 0.0);
     col += uSunColor * pow(cs, 400.0) * 2.0 + sunGlow(ray, uSunDir, uSunColor, uDusk);
+    // (and the haze's own glow, all of it at the horizon and thinning out
+    // above: without it the sky met the haze below the horizon in a line)
+    col += hazeSun(ray, uSunDir, uSunColor, uDusk, uOvercast) * exp(-skyUp(y) * 6.0);
     if (cs > 0.99) {
         vec2 q = abs(vec2(dot(ray, east), dot(ray, north)));
         // (low in the sky a warm gold, not a white square: the light it
@@ -162,8 +165,7 @@ void main()
         vec3 face = mix(vec3(1.25, 1.3, 1.4), vec3(0.75, 0.8, 0.95), sea);
         col = mix(col, face * (0.35 + 0.65 * night), disc * night);
     }
-    col += vec3(0.30, 0.38, 0.60) *
-           (pow(max(cm, 0.0), 200.0) * 0.6 + pow(max(cm, 0.0), 12.0) * 0.12) * night;
+    col += moonGlow(ray, uMoonDir, uSunDir);
     float stars = skyStarsOut(uSunDir);
     float clearNight = stars * stars * (1.0 - uOvercast * 0.95);
     if (y > 0.0 && clearNight > 0.005) {
@@ -205,8 +207,14 @@ void main()
     }
 
     // Multi-layer volumetric-feel cumulus and high wispy cirrus (SkyHorizon.h).
-    col = skyClouds(ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon, uDay, uDusk, uTime,
-                    uOvercast, uCloudQuality);
+    // (the eye, where every ray of the view starts: the point the projection
+    // sends to (0, 0, 1, 0); under the water in the sea's mirrored view. The
+    // Top camera's rays run side by side, w is 0 there, and each starts at
+    // its own point: its mirrored view looks straight up at the clouds.)
+    vec4 eye = uInvViewProj[2];
+    vec3 from = abs(eye.w) > 1e-6 ? eye.xyz / eye.w : nearP.xyz / nearP.w;
+    col = skyClouds(from, ray, col, uSunDir, uMoonDir, uSunColor, uZenith, uHorizon,
+                    uDay, uDusk, uTime, uOvercast, uCloudQuality);
 
     gl_FragColor = vec4(col, 1.0);
 }
@@ -969,12 +977,13 @@ const char *const kWaterFragmentTail = R"GLSL(
     // streams on land, crisp full sky/cloud/aurora reflections under open sky
     // (or shaded canopy colour under trees) plus multi-ray soft SSR of banks.
     vec3 refl;
+    vec3 skyFrom = skyMirrored(uCamPos, P.y);
     if (skyMapped) {
         refl = skyEnv(Rworld); // the sky box along the mirrored ray (no mirrored view drawn)
     } else if (uIsland == 0 && uPlanarOn == 0) {
         // (Water Reflections Off: nothing mirrored, the sky alone)
-        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                            uDusk, uTime, uOvercast, uCloudQuality);
     } else if (uIsland == 0) {
         vec2 puv = suv + distort * 1.35;
         // (only where the waves push the lookup off the screen: blended by
@@ -992,12 +1001,12 @@ const char *const kWaterFragmentTail = R"GLSL(
         // frame and was thrown away)
         refl = planar;
         if (planarOk < 0.999)
-            refl = mix(skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
-                                    uDusk, uTime, uOvercast, uCloudQuality),
+            refl = mix(skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir,
+                                    uSunColor, uDay, uDusk, uTime, uOvercast, uCloudQuality),
                        planar, planarOk);
     } else {
-        refl = skyDomeColor(Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+        refl = skyDomeColor(skyFrom, Rworld, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay,
+                            uDusk, uTime, uOvercast, uCloudQuality);
         // (under a crown, where little sky reaches, what a pond mirrors
         // where nothing is found is the dark of the leaves, not bright sky)
         refl = mix(vec3(0.010, 0.020, 0.022) * (0.25 + 0.75 * clamp(uLightDir.y * 2.0, 0.0, 1.0)) +
@@ -1049,6 +1058,12 @@ const char *const kWaterFragmentTail = R"GLSL(
     // trees and the sky stand out in a still pond as they do)
     float fresnel = uIsland != 0 ? 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 3.0)
                                  : 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    // (seen from high up, the far sea mirrors only about half of the pale sky
+    // over the horizon: its waves, too small to see there, show the camera
+    // their fronts, which are clearer; as the mirror it is when calmed
+    // (farCalm) it was as pale as the sky and the horizon was lost)
+    if (uIsland == 0)
+        fresnel *= 1.0 - 0.6 * farCalm * skyHigh(uCamPos.y - uWaterLevel);
     fresnel *= 1.0 - 2.4 * fall * (1.0 - fall); // the bend over an edge mirrors less of the sky
     vec3 col = mix(body, refl, fresnel);
     // (all of it the night's, once the dusk has faded: by day and at dusk
@@ -1266,7 +1281,9 @@ const char *const kWaterFragmentTail = R"GLSL(
         // size in ripples times how fast the slope turns (Toksvig: an
         // exponent n spread by a variance v becomes n / (1 + n v), and as
         // much dimmer, so the light it sends stays the same).
-        px *= 2.0 * exp2(-floor(lod));
+        // (blended between the two octaves as they are: by the first alone it
+        // halved from one octave to the next, a step across the glint far out)
+        px *= 2.0 * exp2(-floor(lod)) * mix(1.0, 0.5, fract(lod));
         // (and a little for the finer chop's across the pixel's narrow
         // side, so a glint thinner than a pixel does not come and go as the
         // camera turns; counted in full, across the long side too, it
@@ -1866,6 +1883,16 @@ uniform sampler2D uDepth;
 uniform sampler2D uScene;
 uniform vec2 uSunUV;
 uniform float uAspect;
+
+// Sky: nothing drawn there, the depth still the cleared 1 (or a bit or two
+// short of it; the camera's near plane decides what any lower limit means:
+// 0.99999 was 2300 units out for the Fly camera, and the sea past that, its
+// glint too, was taken for sky).
+float skyAt(vec2 uv)
+{
+    return texture2D(uDepth, uv).r >= 0.9999999 ? 1.0 : 0.0;
+}
+
 void main()
 {
     const int steps = 48;
@@ -1878,7 +1905,7 @@ void main()
     for (int i = 0; i < steps; ++i) {
         uv += delta;
         if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-            float sky = texture2D(uDepth, uv).r >= 0.99999 ? 1.0 : 0.0;
+            float sky = skyAt(uv);
             vec3 s = texture2D(uScene, uv).rgb;
             float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
             vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
@@ -1900,12 +1927,12 @@ void main()
         float a = float(k) * 1.0471976 + (k < 6 ? 0.0 : 0.5235988);
         float r = k < 6 ? 0.035 : 0.09;
         vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
-        open += texture2D(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;
+        open += skyAt(clamp(o, 0.001, 0.999));
     }
     // (and over the land and sea under an open sky, an eighth of that
     // again: the veil turned the dark sea round the sun's path a muddy,
     // milky brown, and there is nothing there for a shaft to come through)
-    float hereSky = texture2D(uDepth, vUv).r >= 0.99999 ? 1.0 : 0.0;
+    float hereSky = skyAt(vUv);
     light *= mix(1.0, mix(0.03, 0.25, hereSky), smoothstep(0.55, 0.95, open / 12.0));
     gl_FragColor = vec4(vec3(light / float(steps)), 1.0);
 }
@@ -2191,8 +2218,9 @@ void main()
     // does: the trace is the costly part of the rain, phase 4)
     vec4 hit = uSsrOn != 0 ? traceReflection(P + N * 0.05, R, N) : vec4(0.0);
     vec3 worldR = invRot * R;
-    vec3 sky = skyDomeColor(worldR, uHorizon, uZenith, uSunDir, uMoonDir, uSunColor, uDay, uDusk,
-                            uTime, uOvercast, uCloudQuality);
+    vec3 sky = skyDomeColor(skyMirrored(uInvView[3].xyz, world.y), worldR, uHorizon, uZenith,
+                            uSunDir, uMoonDir, uSunColor, uDay, uDusk, uTime, uOvercast,
+                            uCloudQuality);
     // Subtle sun/moon gleam on puddles and wet stone streaks.
     vec3 worldV = invRot * toEye;
     vec3 L = normalize(uLightDir);

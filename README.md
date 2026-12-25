@@ -82,6 +82,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 |---|---|
 | Esc | 打開／關閉選單（子畫面按 Esc 回上一層）；正在移動、傾斜或放置控制點時先取消那個動作 |
 | `P` | 列車開始／停止（`Run`） |
+| `T` | 時間停止開關（`World` 的 `Freeze Time`，像方塊遊戲的 `/tick freeze`）：按一下，列車、海浪、雲、雨、動物與煙全部定格，相機照常移動，適合取景截圖（F1 隱藏介面）；再按一次從停住的那一刻繼續。停住時仍可改 `Time`、`Rain` 等設定，立刻生效 |
 | `[`／`]` | 速度減少／增加 0.5（0–10） |
 | `1`–`9` | 快捷欄：`1` World、`2` Train、`3` Chase、`4` Top、`5` Fly 相機，`6` Edit 開關，`7` 新增控制點，`8` 刪除控制點，`9` Run；也可以直接點格子 |
 | F1 | 隱藏／顯示左上角提示與快捷欄 |
@@ -93,7 +94,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 上表與下面各相機、編輯的按鍵都是預設值，可以在 Esc →`Controls...`（或標題的 `Options...`→`Controls...`）改，照方塊遊戲的 `Controls`→`Key Binds`：每個指令一列，有主要按鍵與第二個按鍵；點按鍵後按新的鍵（可以加 Ctrl／Shift／Alt，例如 `Ctrl+Z`；只按 Ctrl 等修飾鍵再放開就是那個鍵本身），按 Esc 清成 `None`，點別處取消。同一個相機下兩個指令用到同一個鍵時顯示成紅字（例如 Train 相機的 `Look Ahead Again` 和編輯的 `Tilt Point` 都是 R，但不會同時能用，所以不算衝突）。每列的 `Reset` 回到預設，`Reset All` 全部回到預設。設定存在 exe 旁的 `data/keybinds.txt`，下次開啟沿用；左上角提示、快捷欄格子角落與 `Camera` 畫面的說明會顯示改過的鍵。Esc 本身不能改。Fly 相機的移動鍵按住時不管修飾鍵（按 Ctrl 加速時 W 照樣前進）；Fly 上升／下降原本還有 Page Up／Page Down，現在每個指令最多兩個鍵，預設保留 Space／E 與 Shift／Q。
 
-選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Video Settings`（畫質預設檔與細項，見下方「畫質」；Max FPS：`Run` 或 Lighting 是 `Shader` 讓畫面一直動時每秒最多畫幾幀，預設 60，`Display` 跟著螢幕更新率，存在 `data/options.txt`；Fullscreen、Renderer：OpenGL 或 Vulkan，也存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），預設是 Vulkan（旁邊顯示 `The default`），開不起來或畫到一半失敗時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Reflect 水面光學：`Scene` 多 pass 場景反射折射或 `Sky` 只用天空環境貼圖、Rain、Scenery、Grand Tour、Waves 海面波浪模式、Time 時間、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
+選單（Esc）：`Back to Ride`、`Ride`（Run、Arc Length、Speed、前後步進）、`Camera`（相機、FOV、Fly 速度）、`Track`（Spline、Edit、新增／刪除、Undo／Redo、Load／Save、R±X／R±Z、選取控制點的 X／Y／Z 微調、Reset Track、Adaptive 自適應細分、Samples 顯示取樣點）、`Video Settings`（畫質預設檔與細項，見下方「畫質」；Max FPS：`Run` 或 Lighting 是 `Shader` 讓畫面一直動時每秒最多畫幾幀，預設 60，`Display` 跟著螢幕更新率，存在 `data/options.txt`；Fullscreen、Renderer：OpenGL 或 Vulkan，也存在 `data/options.txt`，選了問要不要重開；Vulkan 畫的是同一個遊戲（標題、選單、兩座島、相機、光影、海與後製，也能編輯軌道），預設是 Vulkan（旁邊顯示 `The default`），開不起來或畫到一半失敗時自動改回 OpenGL；`--renderer vulkan --doctor` 另開 Vulkan 預覽視窗做檢查；`Materials...` 特殊材質）、`World`（Water、Reflect 水面光學：`Scene` 多 pass 場景反射折射或 `Sky` 只用天空環境貼圖、Rain、Scenery、Grand Tour、Freeze Time、Waves 海面波浪模式、Time 時間、材質包、Open Pack Folder）、`Controls`（自訂按鍵）、`Grand Tour`、`Quit to Title`（回標題畫面，從標題畫面的 `Quit` 結束程式）。開關按一下切換，滑桿可拖曳或點；按鈕按下就生效。
 
 `Ride` 的 `Smooth Train` 用 Catmull-Clark 細分曲面把方塊礦車、熔爐與乘客變圓滑（預設關）；`Level` 是細分 1–3 次，`Cage` 畫出控制網格（黃）與細分後的網格線（青）。命令列是 `--smooth-train off|1|2|3` 與 `--cage on|off`。
 

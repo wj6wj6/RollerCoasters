@@ -51,6 +51,9 @@ struct SceneSettings
     int style = 0;
 
     // World
+    // everything that moves by itself stands still (the train, the sea, the
+    // clouds, the rain...), the cameras do not: SceneClock.h
+    bool frozen = false;
     bool water = true;       // reflective ocean
     int waves = 3;           // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
     int reflect = 0;         // the water's optics: 0 the scene in passes, 1 the sky map alone

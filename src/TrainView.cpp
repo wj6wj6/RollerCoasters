@@ -1993,7 +1993,8 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                 makeTrackFrame(lastForward, lastSide, lastUp);
                 const Pnt3f lastHead =
                     m_pTrack->evaluatePosition(uLast, splineType) + lastUp * train.riderTop;
-                const float now = animationTime();
+                // (the real time: the camera settles, also with time frozen)
+                const float now = realTime();
                 const float dt = now - m_chaseTime;
                 m_chaseTime = now;
                 // How fast the train goes: the faster, the further ahead the
@@ -2078,7 +2079,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
                     cameraUp = up * front + cameraUp * blend;
                     fov = TourShow::fov(t) * front + fovY * blend;
                 }
-                perspective(fov, aspect, 0.5f, 3000.0f, result.projection);
+                perspective(fov, aspect, 0.5f, kFarPlane, result.projection);
                 const float from[3] = {eye.x, eye.y, eye.z};
                 const float at[3] = {look.x, look.y, look.z};
                 const float skyUp[3] = {cameraUp.x, cameraUp.y, cameraUp.z};
@@ -2098,7 +2099,7 @@ void TrainView::cameraMatrices(CameraMatrices &result)
         }
 
         const float story = static_cast<float>(tw->showClock);
-        perspective(story < 0 ? m_fieldOfView : TourShow::fov(story), aspect, 0.5f, 3000.0f,
+        perspective(story < 0 ? m_fieldOfView : TourShow::fov(story), aspect, 0.5f, kFarPlane,
                     result.projection);
         // tipped down a little: on a climb the rider still sees the land
         // below and not only the sky

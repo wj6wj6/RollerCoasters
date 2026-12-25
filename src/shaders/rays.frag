@@ -12,6 +12,16 @@ layout(set = 0, binding = 2) uniform sampler2D uScene;
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 glFragColor;
 
+
+// Sky: nothing drawn there, the depth still the cleared 1 (or a bit or two
+// short of it; the camera's near plane decides what any lower limit means:
+// 0.99999 was 2300 units out for the Fly camera, and the sea past that, its
+// glint too, was taken for sky).
+float skyAt(vec2 uv)
+{
+    return texture(uDepth, uv).r >= 0.9999999 ? 1.0 : 0.0;
+}
+
 void main()
 {
     const int steps = 48;
@@ -24,7 +34,7 @@ void main()
     for (int i = 0; i < steps; ++i) {
         uv += delta;
         if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-            float sky = texture(uDepth, uv).r >= 0.99999 ? 1.0 : 0.0;
+            float sky = skyAt(uv);
             vec3 s = texture(uScene, uv).rgb;
             float lum = min(dot(s, vec3(0.2126, 0.7152, 0.0722)), 4.0);
             vec2 d = (uv - uSunUV) * vec2(uAspect, 1.0);
@@ -46,12 +56,12 @@ void main()
         float a = float(k) * 1.0471976 + (k < 6 ? 0.0 : 0.5235988);
         float r = k < 6 ? 0.035 : 0.09;
         vec2 o = uSunUV + vec2(cos(a) / uAspect, sin(a)) * r;
-        open += texture(uDepth, clamp(o, 0.001, 0.999)).r >= 0.99999 ? 1.0 : 0.0;
+        open += skyAt(clamp(o, 0.001, 0.999));
     }
     // (and over the land and sea under an open sky, an eighth of that
     // again: the veil turned the dark sea round the sun's path a muddy,
     // milky brown, and there is nothing there for a shaft to come through)
-    float hereSky = texture(uDepth, vUv).r >= 0.99999 ? 1.0 : 0.0;
+    float hereSky = skyAt(vUv);
     light *= mix(1.0, mix(0.03, 0.25, hereSky), smoothstep(0.55, 0.95, open / 12.0));
     glFragColor = vec4(vec3(light / float(steps)), 1.0);
 }
