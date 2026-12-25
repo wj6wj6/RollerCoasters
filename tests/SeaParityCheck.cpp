@@ -28,10 +28,10 @@
 // about as bright as Fancy (fewer shaft steps, not none).
 // Also checks, without a card, that Vulkan's shaders for the sea (src/Render/shaders/seaQuad.vert,
 // sky.frag, sea.vert, sea.frag, tonemap.vert, tonemap.frag) are what SeaGlsl::port() makes of
-// OpenGL's GLSL today, that sun.frag carries UnderwaterOptics.h's GLSL as it is (it runs
-// from the repository root to read them) and that its table of the detail waves is what its
-// rules give. --write-shaders writes the six files again (then
-// run scripts/check.ps1 -Stage shaders).
+// OpenGL's GLSL today, and sun.frag (with skyHorizon.glsl and materialOptics.glsl) what
+// SunGlsl::port() makes (it runs from the repository root to read them), and that
+// UnderwaterOptics.h's table of the detail waves is what its rules give. --write-shaders
+// writes the files again (then run scripts/check.ps1 -Stage shaders).
 //
 // On Linux CI that is llvmpipe and lavapipe under Xvfb, with the validation layer when it is
 // installed. A computer without a Vulkan card, or without a screen, skips the drawing unless
@@ -53,6 +53,7 @@
 #include "PostEffects.h"
 #include "SeaCreatures.h"
 #include "SeaGlsl.h"
+#include "SunGlsl.h"
 #include "SeaPlan.h"
 #include "SunLight.h"
 #include "TexturePack.h"
@@ -1338,18 +1339,27 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
     return ok;
 }
 
-// The six shader files are what SeaGlsl::port() makes today; with
-// --write-shaders they are written again first.
+// The shader files made from OpenGL's GLSL (the sea's and the sun's) are what
+// SeaGlsl::port() and SunGlsl::port() make today; with --write-shaders they
+// are written again first.
 void checkShaders(bool write)
 {
-    for (const SeaGlsl::ShaderFile &file : SeaGlsl::shaderFiles())
+    std::string error;
+    SunGlsl::port(error);
+    expect(error.empty(), error.empty()
+                              ? "SunGlsl::port() knows every name of OpenGL's light shader"
+                              : error.c_str());
+    std::vector<SeaGlsl::ShaderFile> files = SeaGlsl::shaderFiles();
+    for (SeaGlsl::ShaderFile &file : SunGlsl::shaderFiles())
+        files.push_back(std::move(file));
+    for (const SeaGlsl::ShaderFile &file : files)
     {
-        if (write)
+        if (write && !file.text.empty())
             std::ofstream(file.path, std::ios::binary) << file.text;
         const bool same = !file.text.empty() && readFile(file.path) == file.text;
         char what[160];
         std::snprintf(what, sizeof(what),
-                      "%s is what SeaGlsl::port() makes (else: SeaParityCheck --write-shaders)",
+                      "%s is what OpenGL's GLSL makes (else: SeaParityCheck --write-shaders)",
                       file.path);
         expect(same, what);
     }
@@ -1366,25 +1376,8 @@ void checkShaders(bool write)
     expect(shared, "every full screen pass after the scene draws with seaQuad.vert");
 }
 
-// sun.frag carries UnderwaterOptics.h's GLSL as it is (the caustics), its
-// hash made precise as SeaGlsl::port() makes the sea's.
-void checkOptics()
-{
-    const std::string frag = readFile("src/Render/shaders/sun.frag");
-    for (const char *part : {kOceanWavesGlsl, kUnderwaterOpticsGlsl})
-    {
-        std::string glsl = SeaGlsl::precise(part);
-        glsl.erase(0, glsl.find_first_not_of('\n'));
-        if (frag.empty() || frag.find(glsl) == std::string::npos)
-        {
-            expect(false, "sun.frag has UnderwaterOptics.h's GLSL as it is (copy it again)");
-            return;
-        }
-    }
-    expect(true, "sun.frag has UnderwaterOptics.h's GLSL as it is");
-}
-
-// OpenGL's own GLSL 1.20 for each program, as PostEffects compiles it,
+// OpenGL's own GLSL 1.20 for each program, as PostEffects compiles it, and
+// for the sun's light, as AdvancedLighting does,
 // through glslangValidator when there is one: a strict compiler, as AMD's
 // is (an int clamp(), which 1.20 does not have, passed NVIDIA's and Mesa's
 // and stopped every effect on the 860M). Without glslangValidator: skipped.
@@ -1404,35 +1397,35 @@ void checkOpenGlGlsl()
     const std::filesystem::path folder =
         std::filesystem::temp_directory_path(ignored) / "SeaParityCheck-glsl";
     std::filesystem::create_directories(folder, ignored);
+    const auto compiles = [&](const std::string &name, const std::string &text) {
+        const std::filesystem::path file = folder / name;
+        std::ofstream(file, std::ios::binary) << text;
+        const std::string command = "glslangValidator \"" + file.string() + "\"";
+        if (std::system((command + quiet).c_str()) == 0)
+            return true;
+        std::printf("%s:\n", file.string().c_str());
+        std::fflush(stdout);
+        (void)std::system(command.c_str()); // its errors
+        return false;
+    };
     for (int i = 0; i <= static_cast<int>(SeaGlsl::Program::Materials); ++i)
     {
         const SeaGlsl::Port port = SeaGlsl::port(static_cast<SeaGlsl::Program>(i));
-        bool ok = true;
-        for (const char *stage : {"vert", "frag"})
-        {
-            const std::filesystem::path file =
-                folder / ("program" + std::to_string(i) + "." + stage);
-            std::string text =
-                std::strcmp(stage, "vert") == 0 ? port.openGlVertex : port.openGlFragment;
-            // (glslang asks for this extension for texture3DLod() in a
-            // vertex shader, which GLSL 1.20 has there without it: only for
-            // the check, after the #version line)
-            if (std::strcmp(stage, "vert") == 0)
-                text.insert(text.find('\n') + 1, "#extension GL_ARB_shader_texture_lod : enable\n");
-            std::ofstream(file, std::ios::binary) << text;
-            const std::string command = "glslangValidator \"" + file.string() + "\"";
-            if (std::system((command + quiet).c_str()) != 0)
-            {
-                ok = false;
-                std::printf("%s:\n", file.string().c_str());
-                std::fflush(stdout);
-                (void)std::system(command.c_str()); // its errors
-            }
-        }
-        expect(ok, ("OpenGL's GLSL 1.20 for program " + std::to_string(i) +
-                    " compiles with glslangValidator")
-                       .c_str());
+        const std::string name = "program" + std::to_string(i);
+        // (glslang asks for this extension for texture3DLod() in a vertex
+        // shader, which GLSL 1.20 has there without it: only for the check,
+        // after the #version line)
+        std::string vertex = port.openGlVertex;
+        vertex.insert(vertex.find('\n') + 1, "#extension GL_ARB_shader_texture_lod : enable\n");
+        const bool vertexOk = compiles(name + ".vert", vertex);
+        const bool fragmentOk = compiles(name + ".frag", port.openGlFragment);
+        expect(vertexOk && fragmentOk, ("OpenGL's GLSL 1.20 for program " + std::to_string(i) +
+                                        " compiles with glslangValidator")
+                                           .c_str());
     }
+    expect(compiles("sun.frag", SunGlsl::openGlFragment(false)) &&
+               compiles("sunCutout.frag", SunGlsl::openGlFragment(true)),
+           "OpenGL's GLSL 1.20 for the sun's light compiles with glslangValidator");
     std::filesystem::remove_all(folder, ignored);
 }
 
@@ -2043,7 +2036,6 @@ int main(int argc, char **argv)
     };
 
     checkShaders(writeShaders);
-    checkOptics();
     checkOpenGlGlsl();
     checkDetailWaves();
     checkLayout();

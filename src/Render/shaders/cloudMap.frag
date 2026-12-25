@@ -14,7 +14,7 @@ layout(push_constant) uniform Cloud
 
 layout(location = 0) out vec4 outCloud;
 
-// SkyHorizon.h's GLSL, as it is there (SunParityCheck checks it is):
+// SkyHorizon.h's GLSL:
 #include "skyHorizon.glsl"
 // END SkyHorizon.h
 

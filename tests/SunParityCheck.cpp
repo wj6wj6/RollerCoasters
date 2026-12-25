@@ -16,9 +16,10 @@
 // blended (LandWorld::drawWater: the lighting shader's uTranslucent; Vulkan: VulkanTerrain::
 // seeThrough()), and Vulkan draws it once more without them, which must change it.
 // Also checks, without a card, SunLight's plan (the fine map centred on the focus, the coarse
-// map drawn again only when the sun turns or the scenery changes) and that sun.frag carries
-// SkyHorizon.h's, Headlight.h's, MaterialOptics.h's and MaterialLighting.h's GLSL as they are
-// (it runs from the repository root to read it).
+// map drawn again only when the sun turns or the scenery changes), that the Sun block has room
+// for every material and that blocksSun.vert carries LandWaterMotion.h's GLSL as it is (it runs
+// from the repository root to read them; that sun.frag is what OpenGL's GLSL makes is
+// SeaParityCheck's to check).
 // Phase 3a of Video Settings (ADR 0032): both draw the 9:00 shot again at Shadows Low (one
 // 1024 map) and Ultra (two 4096 maps), the maps made again at those sizes while running
 // (AdvancedLighting / VulkanSun::setShadowSizes); the two must match, and differ from High's.
@@ -38,13 +39,8 @@
 #include "MatrixMath.h"
 #include "PixelArt.h"
 #include "RenderPlan.h"
-#include "SeaGlsl.h"
 #include "GraphicsSettings.h"
-#include "Headlight.h"
-#include "MaterialLighting.h"
-#include "MaterialOptics.h"
 #include "LandWaterMotion.h"
-#include "SkyHorizon.h"
 #include "SunLight.h"
 #include "Track.H"
 #include "TrackRenderer.H"
@@ -859,72 +855,19 @@ void checkSunset(const CTrack &track)
     expect(rgb[0] > rgb[2], "... and orange at 18:00");
 }
 
-// skyHorizon.glsl (read from the repository root), which sun.frag, cloudMap.frag
-// and rayLight.frag include, carries SkyHorizon.h's GLSL as it is, its hash made precise as SeaGlsl::port()
-// makes the sea's.
-void checkSkyHorizon()
+// The Sun block (sunData.glsl, read from the repository root) has room for
+// every material. (sun.frag itself is made from OpenGL's GLSL: SeaParityCheck
+// checks it is.)
+void checkMaterialCount()
 {
-    for (const char *path : {"src/Render/shaders/skyHorizon.glsl"})
-    {
-        std::ifstream file(path, std::ios::binary);
-        std::stringstream text;
-        text << file.rdbuf();
-        std::string frag = text.str(), sky = SeaGlsl::precise(kSkyHorizonGlsl);
-        frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
-        sky.erase(0, sky.find_first_not_of('\n'));
-        std::printf("%s: %zu bytes; SkyHorizon.h's GLSL: %zu bytes\n", path, frag.size(),
-                    sky.size());
-        const std::string what =
-            std::string(path) + " has SkyHorizon.h's GLSL as it is (copy it again if that changed)";
-        expect(!frag.empty() && frag.find(sky) != std::string::npos, what.c_str());
-    }
-}
-
-// sun.frag carries MaterialOptics.h's (materialOptics.glsl, which it includes)
-// and MaterialLighting.h's GLSL as they are, the latter's hash made precise (step 10c), and a Sun block (sunData.glsl)
-// with room for every material.
-void checkMaterialGlsl()
-{
-    std::ifstream file("src/Render/shaders/sun.frag", std::ios::binary);
+    std::ifstream file("src/Render/shaders/sunData.glsl", std::ios::binary);
     std::stringstream text;
     text << file.rdbuf();
-    std::string frag = text.str(), optics = kMaterialOpticsGlsl,
-                lighting = SeaGlsl::precise(kMaterialLightingGlsl);
-    frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
-    optics.erase(0, optics.find_first_not_of('\n'));
-    lighting.erase(0, lighting.find_first_not_of('\n'));
-    std::ifstream opticsFile("src/Render/shaders/materialOptics.glsl", std::ios::binary);
-    std::stringstream opticsText;
-    opticsText << opticsFile.rdbuf();
-    std::string shared = opticsText.str();
-    shared.erase(std::remove(shared.begin(), shared.end(), '\r'), shared.end());
-    expect(!shared.empty() && shared.find(optics) != std::string::npos,
-           "materialOptics.glsl has MaterialOptics.h's GLSL as it is (copy it again if that "
-           "changed)");
-    expect(!frag.empty() && frag.find(lighting) != std::string::npos,
-           "sun.frag has MaterialLighting.h's GLSL as it is (copy it again if that changed)");
-    std::ifstream dataFile("src/Render/shaders/sunData.glsl", std::ios::binary);
-    std::stringstream dataText;
-    dataText << dataFile.rdbuf();
-    const std::string data = dataText.str();
+    const std::string data = text.str();
     const std::string count = std::to_string(static_cast<int>(Materials::Count));
     expect(data.find("vec4 materialA[" + count + "];") != std::string::npos &&
-               data.find("vec4 materialB[" + count + "];") != std::string::npos &&
-               frag.find("mat < " + count + ")") != std::string::npos,
-           "sun.frag and its Sun block (sunData.glsl) hold every material (Materials::Count)");
-}
-
-// sun.frag carries Headlight.h's GLSL as it is (step 10a).
-void checkHeadlightGlsl()
-{
-    std::ifstream file("src/Render/shaders/sun.frag", std::ios::binary);
-    std::stringstream text;
-    text << file.rdbuf();
-    std::string frag = text.str(), lamp = kHeadlightGlsl;
-    frag.erase(std::remove(frag.begin(), frag.end(), '\r'), frag.end());
-    lamp.erase(0, lamp.find_first_not_of('\n'));
-    expect(!frag.empty() && frag.find(lamp) != std::string::npos,
-           "sun.frag has Headlight.h's GLSL as it is (copy it again if that changed)");
+               data.find("vec4 materialB[" + count + "];") != std::string::npos,
+           "sunData.glsl's Sun block holds every material (Materials::Count)");
 }
 
 // blocksSun.vert carries LandWaterMotion.h's GLSL as it is (step 9c: the
@@ -988,10 +931,8 @@ int main(int argc, char **argv)
     checkPose(track);
     checkSunset(track);
     checkWeather();
-    checkSkyHorizon();
     checkLandWaterMotion();
-    checkHeadlightGlsl();
-    checkMaterialGlsl();
+    checkMaterialCount();
 
     if (volkInitialize() != VK_SUCCESS)
         return skip("no Vulkan loader");
