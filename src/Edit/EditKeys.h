@@ -2,7 +2,7 @@
      File:        EditKeys.h
 
      Comment:     Which control point editing command a key press is, for
-                  TrainView::editKey(). Kept apart from the view so the
+                  PointEditor::editKey(). Kept apart from the view so the
                   key map can be tested without a window
                   (tests/EditKeysCheck.cpp). The keys come from KeyBinds.h
                   (Options > Controls); the defaults are below.

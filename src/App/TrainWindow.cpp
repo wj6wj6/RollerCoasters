@@ -135,7 +135,7 @@ TrainWindow::TrainWindow()
     keys.loadFile(kKeyBindsFile); // the defaults until a key is changed
     savedOptions.loadFile();
     materials.loadFile(); // the defaults until a material is changed
-    keys.applyTo(trainView->flyCam);
+    keys.applyTo(trainView->cameras.flyCam);
     listTexturePacks();
     // The program opens on the demo: the Grand Tour seen from the train.
     // P (or the hotbar's last slot) starts the ride.
@@ -701,7 +701,7 @@ void TrainWindow::resized(int width, int height)
 
 void TrainWindow::keysChanged()
 {
-    keys.applyTo(trainView->flyCam);
+    keys.applyTo(trainView->cameras.flyCam);
     if (!automated && !keys.saveFile(kKeyBindsFile))
         std::fprintf(stderr, "Could not save the keys in %s\n", kKeyBindsFile);
 }
@@ -867,8 +867,8 @@ void TrainWindow::dropCallback(GLFWwindow *w, int count, const char **paths)
 //========================================================================
 void TrainWindow::damageMe()
 {
-    if (trainView->selectedCube >= ((int)m_Track.points.size()))
-        trainView->selectedCube = 0;
+    if (trainView->editor.selectedCube >= ((int)m_Track.points.size()))
+        trainView->editor.selectedCube = 0;
     trainView->damage(1);
 }
 
@@ -881,7 +881,7 @@ void TrainWindow::setCamera(CameraView camera)
 
 void TrainWindow::nudgeSelected(int axis, float units)
 {
-    const int selected = trainView->selectedCube;
+    const int selected = trainView->editor.selectedCube;
     if (selected < 0 || selected >= static_cast<int>(m_Track.points.size()))
         return;
     recordHistory();
@@ -897,7 +897,7 @@ void TrainWindow::nudgeSelected(int axis, float units)
 //========================================================================
 void TrainWindow::recordHistory()
 {
-    m_history.record(m_Track, trainView->selectedCube);
+    m_history.record(m_Track, trainView->editor.selectedCube);
 }
 
 void TrainWindow::pushHistory(const TrackHistory::Snapshot &before)
@@ -907,15 +907,15 @@ void TrainWindow::pushHistory(const TrackHistory::Snapshot &before)
 
 void TrainWindow::undoEdit()
 {
-    trainView->finishEdits(); // a move in progress becomes a step of its own first
-    if (m_history.undo(m_Track, trainView->selectedCube))
+    trainView->editor.finishEdits(); // a move in progress becomes a step of its own first
+    if (m_history.undo(m_Track, trainView->editor.selectedCube))
         damageMe();
 }
 
 void TrainWindow::redoEdit()
 {
-    trainView->finishEdits();
-    if (m_history.redo(m_Track, trainView->selectedCube))
+    trainView->editor.finishEdits();
+    if (m_history.redo(m_Track, trainView->editor.selectedCube))
         damageMe();
 }
 
@@ -1001,7 +1001,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
             error = "track: " + error;
             return false;
         }
-        trainView->selectedCube = -1;
+        trainView->editor.selectedCube = -1;
     }
     if (!options.texturePack.empty())
     {
@@ -1111,8 +1111,8 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
                       : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
                                                                      : RideShot::Front));
     if (options.flyPose)
-        trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
-                                  options.fly[4]);
+        trainView->cameras.flyCam.setPose(options.fly[0], options.fly[1], options.fly[2],
+                                          options.fly[3], options.fly[4]);
     damageMe();
     return true;
 }

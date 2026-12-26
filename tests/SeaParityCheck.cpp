@@ -314,7 +314,7 @@ Camera camera(int which)
     Camera c;
     if (which == 6)
     {
-        const float half = 110.0f; // TrainView::topViewHalf() without the scenery
+        const float half = 110.0f; // SceneCameras::topViewHalf() without the scenery
         const float aspect = static_cast<float>(kWidth) / kHeight;
         ortho(-half * aspect, half * aspect, -half, half, 230.0f, -400.0f, c.projection);
         float turn[16];

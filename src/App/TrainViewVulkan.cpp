@@ -293,9 +293,9 @@ void TrainView::vulkanWorld(VulkanShot &shot)
     frame.planarShadows = ClassicFrame::shadowsWanted(s.graphics.lighting, s.graphics.shadowsOn(),
                                                       s.camera == CameraView::Top, sceneryOn());
     // step 10g: the control points while Edit shows them, as drawStuff()
-    if (canEdit())
+    if (editor.canEdit())
     {
-        ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
+        ControlPointShape::parts(*m_pTrack, editor.selectedCube, m_vulkanPoints);
         frame.points = &m_vulkanPoints;
     }
 }
@@ -311,15 +311,16 @@ void TrainView::vulkanCamera(VulkanShot &shot)
 {
     VulkanScene::Frame &frame = shot.frame;
     CameraMatrices camera;
-    cameraMatrices(camera);
+    cameras.cameraMatrices(camera);
+    double view[16], projection[16];
     for (int i = 0; i < 16; ++i)
     {
         frame.projection[i] = camera.projection[i];
         frame.view[i] = camera.view[i];
-        m_editCamera.view[i] = camera.view[i];
-        m_editCamera.projection[i] = camera.projection[i];
+        view[i] = camera.view[i];
+        projection[i] = camera.projection[i];
     }
-    cameraDrawn();
+    cameras.frameDrawn(view, projection);
     // where the camera is and which way it looks: the view undone
     float inverse[16];
     if (!invert(camera.view, inverse))

@@ -108,28 +108,36 @@ flowchart LR
     View --> Train[TrainModel / 熔爐礦車與礦車、會依軌道反應的玩家乘客]
     Train --> Track
     Train --> Subdivision[SubdivisionSurface / Catmull-Clark 細分曲面：圓滑的列車]
-    View --> Gizmo[TransformGizmo / 控制點移動把手]
+    View -->|沒有相機要的滑鼠鍵盤事件；進行中的編輯最先| Editor[PointEditor / 控制點的選取與編輯、Fly 建造、狀態文字]
+    Editor -->|SceneView：設定、軌道、上一步| View
+    Editor -->|上一幀的相機、Fly 的位置| Cameras
+    View -->|選的相機、Train 與 Chase 的拖曳| Cameras[SceneCameras / 五個相機、這一幀的矩陣、上一幀的相機]
+    Cameras -->|SceneView：設定、軌道、演出、哪裡有方塊| View
+    Editor --> Gizmo[TransformGizmo / 控制點移動把手]
+    Editor -->|點選| Points
     View --> Points[ControlPointShape / 控制點的形狀資料、沿視線點選]
     View --> Classic[ClassicFrame / Lighting 關的地平線、平面陰影與平面海：數字與規則]
     VkRide -->|地平線、平面陰影| Classic
+    Editor --> Aids
     View --> Aids[EditOverlay / 把手、取樣點、準心換成介面的三角形]
     Gizmo --> Aids
     Aids -->|Gui::shapes，壓在選單下| Gui
-    View --> Insert[TrackInsert / 在點擊的軌道位置新增、刪除控制點]
+    Editor --> Insert[TrackInsert / 在點擊的軌道位置新增、刪除控制點]
     Insert --> Track
     Callbacks --> History[TrackHistory / 控制點的上一步與下一步]
-    View --> History
+    Editor --> History
     History --> Track
-    View --> Keys[EditKeys / 按鍵對應的編輯指令]
+    Editor --> Keys[EditKeys / 按鍵對應的編輯指令]
     Keys --> Binds[KeyBinds / 可自訂的按鍵、data/keybinds.txt]
     Menu -->|Controls 畫面改鍵、快捷欄與 P、[ ]、F1| Binds
-    View -->|Look Ahead、Fly 的 F／Home| Binds
+    View -->|Fly 的 F／Home| Binds
+    Cameras -->|Look Ahead| Binds
     Binds -->|applyTo：飛行與調速鍵| Fly
     Input[InputEvent / 自己的滑鼠鍵盤事件 Input.H] -->|先給 GameMenu，沒用到再 handleInput| View
-    View --> Camera[ArcBallCam / World 相機與手勢平滑]
-    View --> Fly[FlyCam / 觀察者自由相機]
-    View --> Head[HeadLook / Train 視角轉頭]
-    View --> Chase[ChaseRig / Chase 相機取景與平滑跟隨]
+    Cameras --> Camera[ArcBallCam / World 相機與手勢平滑]
+    Cameras --> Fly[FlyCam / 觀察者自由相機]
+    Cameras --> Head[HeadLook / Train 視角轉頭]
+    Cameras --> Chase[ChaseRig / Chase 相機取景與平滑跟隨]
     Chase -.->|避開方塊：solidAt| Land
     Camera -->|進入 Fly 時的視角| Fly
     Camera --> Timer[platform:: timer]
@@ -228,7 +236,7 @@ flowchart LR
 | 資料夾 | 內容 |
 |---|---|
 | `App/` | 程式進入點、視窗、畫面（`TrainView*`）、選單、設定、命令列 |
-| `Edit/` | 按鍵、控制點編輯與復原、把手、Chase 相機 |
+| `Edit/` | 按鍵、控制點編輯與復原、把手、相機 |
 | `Track/` | 軌道、鐵軌、列車、Grand Tour 的路線、時間表、演出（Auto Ride）與音效 |
 | `World/` | 島、海床、生物、水流、貼圖與材質包 |
 | `Render/Common/` | 兩個 renderer 共用：矩陣、太陽、海、材質、畫質級數、方塊 mesh（`BlockMesh` 的頂點格式兩邊都用，`Arena` 是 OpenGL 的） |
@@ -272,7 +280,7 @@ flowchart LR
 | `src/Render/shaders/*.glsl` | 不單獨編譯、給上面的 shader `#include` 的共用部分：`sunData.glsl`（`sun.frag` 的 `Sun` uniform，反射的光線也讀）、`rayTracing.glsl`（場景的 `Object` 表、`rayBlocked()`）、`rayReflection.glsl`（反射光線的命中點與顏色，ADR 0037 第 2 期）、`rayLight.glsl`（間接光三個 pass 共用的相機與法線）；`skyHorizon.glsl`、`materialOptics.glsl` 由 `SunGlsl::shaderFiles()` 從 `SkyHorizon.h`、`MaterialOptics.h` 產生，不要手改。 |
 | `src/Render/Vulkan/VulkanScene.h/.cpp` | Vulkan 搬遷的步驟 10f：Vulkan 畫的世界，從預覽抽出來給遊戲視窗共用。擁有島、會動的景物、木棧橋（三個 `VulkanTerrain`）、`VulkanRide`、`VulkanSun`、`VulkanSea`、海床與 `VulkanSeaLife`；`start()` 依序啟動（太陽先），`setTrack()` 換軌道，`build()` 每幀把島與海床從執行緒交上顯卡，`frame()` 收這幀的相機與設定（`Frame`：時刻、Sun／Basic、Water、Waves、Bloom、SSAO、雨、軌道與列車零件、材質），填好每一塊，交回 renderer 要畫的 overlay（照 TrainView 的順序，GUI 最後）。`dropStone()` 排一顆石頭到下一個有海的畫面。步驟 10h：島與會動的東西是平面陰影的地板（`setFloor`），`Frame::horizon`／`planarShadows` 時地平線排最前、平面陰影排在玻璃與水之後。步驟 10i：`Setup::pack` 與 `setTexturePack()`：島、木棧橋、會動的、海床、海中生物與軌道都用材質包的圖（`LandWorld::pictureOf()`、`OceanWorld::pictures()`、`OceanWorld::lifePictures()`）。 |
 | `src/Render/Vulkan/VulkanGame.h/.cpp` | Vulkan 搬遷的步驟 10f：Renderer 選 Vulkan 時，遊戲視窗本身（`TrainWindow` 以 `GLFW_NO_API` 開，沒有 OpenGL context）用的 Vulkan：`VulkanRenderer`、`VulkanGui` 與玩的那座島的 `VulkanScene`。`load()` 在 `glfwInit()` 之前找 Vulkan loader，`start()` 接上視窗；`enterWorld(flat)` 第一次與換島時啟動世界（平坦島或大島，`keepWorld`：換軌道時木棧橋重新站在島上、Chase 相機問 `solidAt()`；放不上顯卡時傳回空的），`loadWorld()` 把整件事放到載入執行緒上做，遊戲走這條（ADR 0038），載完前 `world()` 是空的；`worldGeneration()` 每個新世界加一，`leaveWorld()` 在回標題時等顯卡做完再放掉；`draw()` 把 `TrainView` 這幀的 `VulkanScene::Frame` 與介面畫進視窗（沒有世界時只有清除色與介面）；`captureNext()`／`captured()` 給 `--screenshot`。沒有 Windows 程式碼，`VulkanGameCheck` 在 Xvfb + lavapipe 上跑。步驟 10i：`enterWorld(flat, pack)`，`TrainView` 每幀把目前的材質包交給世界。 |
-| `src/App/TrainViewVulkan.cpp` | 步驟 10f：`TrainView::drawVulkan()`，Vulkan 時取代 `drawFrame()`：標題畫面放掉世界；遊戲中進入這座島，軌道改了（點、方向、曲線、細分）才 `setTrack()`，用 `cameraMatrices()` 算這幀的相機（也留給編輯、丟石頭與 Fly 接手），照 `SceneSettings` 與 `fillLightingFrame()` 填 `VulkanScene::Frame`；沒有這座島時交給 `VulkanGame::loadWorld()` 在自己的執行緒上載入（ADR 0038），載完之前每幀都是載入畫面（`layOutLoading()`，和 OpenGL 共用版面），建好後清成天空色（Lighting 關時 TrainView 的深藍），再排介面、畫進視窗。Vulkan 出錯時 `TrainWindow::vulkanFailed()` 關窗，`main` 改回 OpenGL。 |
+| `src/App/TrainViewVulkan.cpp` | 步驟 10f：`TrainView::drawVulkan()`，Vulkan 時取代 `drawFrame()`：標題畫面放掉世界；遊戲中進入這座島，軌道改了（點、方向、曲線、細分）才 `setTrack()`，用 `SceneCameras::cameraMatrices()` 算這幀的相機（也留給編輯、丟石頭與 Fly 接手），照 `SceneSettings` 與 `fillLightingFrame()` 填 `VulkanScene::Frame`；沒有這座島時交給 `VulkanGame::loadWorld()` 在自己的執行緒上載入（ADR 0038），載完之前每幀都是載入畫面（`layOutLoading()`，和 OpenGL 共用版面），建好後清成天空色（Lighting 關時 TrainView 的深藍），再排介面、畫進視窗。Vulkan 出錯時 `TrainWindow::vulkanFailed()` 關窗，`main` 改回 OpenGL。 |
 | `src/Render/Vulkan/VulkanPreview.h/.cpp` | Vulkan 的預覽視窗（`GLFW_NO_API`；步驟 2–10e 時是 Renderer 選 Vulkan 開的視窗，10f 起只給 `--renderer vulkan --doctor`）：每幀清成 `AdvancedLighting::skyColor()` 的天空色，48 秒過一天，標題顯示時刻、fps、幀數、GPU 與 CPU 等待時間、顯卡；1／2／3、C、G、V 鍵切幀數、CPU 與 GPU 負載、vsync；步驟 4 起同樣的設定也是 `VulkanGui` 畫的按鈕，左上角顯示數字，F1 隱藏；Esc 或 `Back to OpenGL` 回 OpenGL，關窗結束程式。步驟 5 起畫 `VulkanTerrain` 的島（相機繞島轉），6 起有軌道與列車（`VulkanRide`，T 跟車、R 隱藏），7 起預設 Lighting: Sun（`VulkanSun`，L、P），8a 起預設 Water 開（`VulkanSea`，W），8b 起 N 切海浪、B 丟石頭（`VulkanWaves`），8c–8e 有海床、水下、陸上的水與 K／`Rain`，9 有泛光、SSAO、雨絲與玻璃，10a 起軌道站在木棧橋上（另一個 `VulkanTerrain`，`LandWorld::supportsPacked()`）、列車開頭燈，10b 起有風車、動物、熱氣球與花瓣（`LandWorld::movingPacked()`）；10f 起世界交給 `VulkanScene`，這裡只剩視窗、按鍵、相機與數字。`VulkanPreviewCheck` 在 Xvfb + lavapipe + validation layer 上真的跑（按鍵另見 ADR 0022）。 |
 | `src/App/SavedOptions.h/.cpp` | `data/options.txt`：跨次執行保留的設定，一行一個 `名稱:值`（如方塊遊戲的 options.txt），有 `renderer:opengl|vulkan`（沒有時 Vulkan，ADR 0022 步驟 10 的結論）、`maxFps:<n>|display`（幀率上限，不是選單上的值就用預設 60）與 Video Settings 的 `graphics:`、`lighting:` 等行（`GraphicsSettings::lines()`）；不認得的行原樣保留。`TrainWindow` 建立時讀，`main.cpp` 把 Video Settings 交給 `TrainWindow::useSavedGraphics()`（沒有時依顯卡選預設檔並寫入；自動檢查不用存的設定），Renderer、Max FPS 改了就寫（`TrainWindow::setRenderer()`、`setMaxFps()`），Video Settings 改了也寫（`TrainWindow::graphicsChanged()`）。 |
 | `src/App/GraphicsSettings.h/.cpp` | Video Settings（ADR 0032）：預設檔 Classic／Low／Medium／High 與 Custom、每個預設檔的細項（`apply()`）、從細項認出預設檔（`match()`）、`data/options.txt` 的行、F3 那一行；`Shadows` 是 Off／Low／Medium／High／Ultra 五級（第 3 期）。每個細項是 `GraphicsSettings.cpp` 最上面那張表的一列（`GraphicsDetail`：選單的名稱與選項、各預設檔的值、檔案的行、命令列參數、F3 的字、Classic 用不用得到），上面這些、`GameMenu` 的按鈕與 `AppControl` 的參數（`GraphicsChanges`）都照表做；新增細項是加一個成員、一列、一個按鈕，再加渲染器怎麼用它；不碰 OpenGL 或 Vulkan，兩個渲染器讀同一份 `SceneSettings::graphics`。 |
@@ -289,7 +297,7 @@ flowchart LR
 | `src/Ui/Gui.h/.cpp` | 方塊遊戲風的即時模式介面：每幀呼叫 `button()`、`toggle()`、`cycle()`、`slider()`、`list()` 同時畫出元件並回報是否被使用；滑鼠以 `feed()` 在幀之間送入（按下即觸發），`feed()` 回報介面是否吃掉事件；GUI 縮放照方塊遊戲的 Auto（至少留 320 x 240 單位）。`shapes()` 收別人排好的三角形（步驟 10g 的編輯輔助線），`ui::triangles(gui)` 先輸出它們再輸出元件。`backdrop()`（步驟 10h）把整個視窗鋪成暗的泥土（atlas 裡的 DIRT 格），標題與載入畫面用，兩個 renderer 相同。滾輪換成整列捲動（`wheelRows()`）。不需 OpenGL，由 `GuiCheck` 測試。見 [ADR 0009](adr/0009-own-block-game-style-ui.md)。 |
 | `src/Ui/PixelFont.h/.cpp`、`UiAtlas.h/.cpp` | 自己畫的 ASCII 像素字型（最寬 5、高 7 加一行下伸）與元件貼圖（按鈕三態、滑桿槽、面板、快捷欄格子、快捷欄圖示），合成一張 256 x 256 atlas，以九宮格伸縮。 |
 | `src/Ui/GuiGl.h/.cpp` | 上傳 atlas（nearest 取樣），每幀把 `ui::triangles()` 的頂點放進 vertex buffer，用小 shader（矩陣是 `Gui::projection()`）一次畫完；GL context 重建時 `forget()`。載入畫面、選單與快捷欄都由它畫。Vulkan 版是 `VulkanGui`。 |
-| `src/App/TrainView.H/.cpp` | OpenGL 畫面：相機投影（`cameraMatrices()` 依選的相機算出矩陣，`setProjection()` 交給 OpenGL）、場景繪製、控制點選取與編輯、滑鼠鎖定、觸控板與滾輪訊息；狀態文字交給 `GameMenu` 畫在快捷欄上方。 |
+| `src/App/TrainView.H/.cpp` | OpenGL 畫面：場景繪製（`setProjection()` 把 `SceneCameras` 算的矩陣交給 OpenGL）、滑鼠鎖定、把輸入分給控制點編輯（`PointEditor`）與相機（`SceneCameras`），實作它們要的 `SceneView`、觸控板與滾輪訊息；狀態文字交給 `GameMenu` 畫在快捷欄上方。 |
 | `src/App/TrainViewEffects.cpp` | 把 `SceneSettings` 的光影設定轉成 `LightingFrame`，並呼叫 `renderAdvancedFrame()`。 |
 | `src/Render/Common/SunGlsl.h/.cpp` | Lighting 開的光照 fragment shader，兩個 renderer 只有這一份（[ADR 0039](adr/0039-one-sun-shader.md)）：`openGlFragment()` 是 `AdvancedLighting` 編譯的 GLSL 1.20，`port()` 把 uniform 換成 `sunData.glsl` 的 `Sun` 欄位、開關換成比較、varying 換成輸入，產生 `sun.frag`。只有 Vulkan 有的（光追陰影與間接光、鏤空的切法、陰影取樣的轉法）寫在 `#ifdef VULKAN` 或 `kVulkanRays`。加一個 uniform：這裡用 OpenGL 的名字，`kNames` 寫它在 Vulkan 叫什麼（漏了 `SeaParityCheck` 會說是哪一個）。 |
 | `src/Render/Common/SunLight.h/.cpp` | Lighting 開的算式，不碰 OpenGL：`LightingFrame`（每幀的輸入）、`SunLight::plan()` 算出 `Plan`（太陽或月亮的方向與顏色、天空與地面環境光、霧色與濃度（`haze()`：雨天較濃，天完全黑了之後也稍濃）、天完全黑了沒（`sky.night`，給只在夜裡的效果；黃昏、暮光到 `kTwilightEnd` 約 19:15 才結束）、方形太陽還露在海平線上沒（`sky.sunUp`：陽光隨方塊沉下漸暗、一起消失，天空、水面反光與光束都跟著它）、兩張陰影圖的光源 view／projection／查表矩陣與 bias、粗圖要不要重畫與要不要畫列車（`trainApart`：列車另外蓋印時，列車移動不讓粗圖重畫）、頭燈）、`FarShadowState`（粗圖的快取狀態）、`TrainStamp` 與 `sphereRect()`（ADR 0030 的蓋印何時要做、複製哪一塊、列車畫在哪；Vulkan 步驟 10m 起兩邊共用）、`skyColor()`。`AdvancedLighting`（OpenGL）與 `VulkanSun` 都從這裡拿。 |
@@ -311,13 +319,15 @@ flowchart LR
 | `src/Track/ControlPoint.H/.cpp` | 控制點位置、方向向量；`draw()` 用 OpenGL 畫 `ControlPointShape` 的形狀。 |
 | `src/Render/Common/ClassicFrame.h` | 步驟 10h：Lighting 關這一幀在方塊與遊樂設施之外多畫的東西，兩個 renderer 共用的數字與規則：Fly 的地平線（範圍、顏色、四角）與平面陰影（壓平矩陣、半透明黑、何時畫：Lighting 關、Shadows 開、不是 Top、平坦島）；ADR 0032 第 2 期起還有 Water 開時的平面海（`kSeaColour`、`seaWanted()`：在水位、到地平線、半透明，底下畫海床）；第 3e 期起還有頭燈（`headlight()`：固定光源多一盞聚光燈）與雨（`rainLines()`：處理器算好的雨絲）。`TrainView`、`setupShadows()` 與 `VulkanRide` 讀它，由 `ClassicParityCheck` 測試。 |
 | `src/Edit/ControlPointShape.h/.cpp` | 步驟 10g：控制點的形狀當資料（沒有頂面的方塊加指向 `orient` 的金字塔，九個 quad 與法線）、`model()` 矩陣、`parts()` 給 `VulkanRide`；`pick()` 從滑鼠那個像素沿視線打進每個點的三角形，取最近的（沒打到再試周圍 5×5 像素），取代 OpenGL 的 `GL_SELECT`。由 `EditingAidsCheck` 測試。 |
+| `src/Edit/SceneCameras.h/.cpp` | 五個相機（`CameraView`）：World 的 `ArcBallCam`、Fly 的 `FlyCam`、Train 的轉頭、Chase 的跟隨與繞著列車轉、Top 的正交投影。`cameraMatrices()` 依選的相機算出這一幀的投影與視角（純數字，兩個 renderer 共用；Chase 每次呼叫前進一步，所以一幀只呼叫一次），`frameDrawn()` 記下畫出來的相機，給點選、丟石頭與切到 Fly 時接手（`lastCamera()`）。不碰視窗與 OpenGL，由 `SceneCamerasCheck` 測試。 |
+| `src/Edit/PointEditor.h/.cpp`、`SceneView.h` | 控制點編輯：選取、把手拖曳、`G`／`R`、新增點的放置模式、Fly 建造與拿著點走，以及把手、黃點、白框的排版與快捷欄上方的狀態文字。事件的順序：進行中的編輯最先（`editInProgress()`），相機沒用到的滑鼠鍵與按鍵再給 `pushEvent()`、`hover()`、`editKey()`。相機問 `SceneCameras`，其他需要畫面的東西都經 `SceneView`（設定、按鍵、軌道、滑鼠鎖定、上一步；相機也用它）問，不碰視窗與 OpenGL，所以 `PointEditorCheck` 能直接餵事件測。 |
 | `src/Edit/EditOverlay.h/.cpp` | 步驟 10g：編輯輔助線的畫家（`Painter`）：世界座標的線、點、多邊形經相機換成視窗像素的三角形（相機後面的部分先切掉；線是帶淡邊的帶子、點是圓或方塊），放進 `Gui::shapes()` 由兩個 renderer 照介面的方式畫。移動把手、Track > Samples、新增點的黃點、Fly 的白框與準心都經過它（`TrainView::layOutEditOverlay()`）。 |
 | `src/Track/TrackRenderer.H/.cpp` | 鐵軌與枕木繪製、累積弧長表、`makeTrackFrame()`。`TrackMesh` 把枕木、鐵墊板與道釘、鐵軌（軌頭、軌腰、軌底的斷面沿曲線掃出）算成世界座標的頂點，只在控制點位置或樣條改變時重算；`TrackRenderer` 放進一個 vertex buffer，每個 pass（shadow map、倒影、主場景）都畫同一份。見 [ADR 0016](adr/0016-track-vertex-buffer.md)。鐵軌的取樣點來自 `TrackSampling`，開關改變時也重算；`drawSamples()` 畫出取樣點（`Track` > `Samples`）。`TrackMesh::triangles()` 把同一份頂點的 quads 與 quad strips 變成三角形 index（木頭在前），`trackWoodPixels()`／`trackIronPixels()` 是內建貼圖，兩者不需要 OpenGL，給 `VulkanRide`。`trackPictures()`：優先由 `Pack::railPictures()` 將直軌貼圖拆成枕木與鋼軌，失敗時依序用木板與鐵塊、內建貼圖，OpenGL 與 Vulkan 共用。 |
 | `src/Track/TrackSampling.h/.cpp` | 鐵軌取樣點（純計算）：固定每段等分，或自適應細分（段內離弦超過 0.02 單位或轉角超過 2 度就對半切，控制點必為取樣點、Linear 轉角兩側補點）；由 `TrackSubdivisionCheck` 測試。`pathEveryUnit()` 是整條軌道每隔約一單位的點，木棧橋沿它規劃。見 [ADR 0020](adr/0020-adaptive-track-subdivision.md)。 |
 | `src/Track/TrainModel.h/.cpp` | 列車模型：車體與乘客各部位靜態幾何放進單一 vertex buffer，各節車廂位置與曲率以 `PlacementCache` 跨 pass 快取（只在 `trainU`、樣條或控制點改變時重算，`vehiclePositions()` 也讀它，見 [ADR 0023](adr/0023-render-caches-across-passes.md)）；另提供 `Chase` 相機用的列車長度、乘客高度與沿軌道往回取點，以及頭燈用的列車位置、前進方向與上方（`pose()`，不需 OpenGL）。`parts()` 把一列車算成部件清單（頂點範圍、貼圖、顏色、外層鏤空、發光、每節車上燈籠般的微弱暖光（只在暗處看得到）、自己的 model 矩陣，用 `MatrixMath` 算，不用 GL 矩陣堆疊），`draw()` 逐筆 `glMultMatrixf` 畫出，`VulkanRide` 用同一份清單（Vulkan 搬遷步驟 6）。各節車廂看得到多少天空由 `TrainView::updateTrainSky()` 每幀以五條往上與斜上的射線（`chaseBlocked()`）估計並平滑，經 `setSkyLight()` 寫進該節的天光（光照 shader 的 `vExtra.w`），隧道裡的礦車不再映出整片天空；礦車與連結桿標成 `Materials::Iron`。 |
 | `src/Track/TrainModel.*` 的圓滑列車 | `vertices()` 除了方塊外形，還有 `SubdivisionSurface` 細分 1–3 次的圓滑外形，`setSubdivision()` 只改 `parts()` 指到哪一級；`paintCage()` 畫控制網格與細分後的網格線（`Ride` > `Smooth Train`、`Level`、`Cage`，見 [ADR 0036](adr/0036-catmull-clark-smooth-train.md)）。 |
 | `src/Track/SubdivisionSurface.h/.cpp` | Catmull-Clark 細分曲面（純計算）：四邊形控制網格的 `subdivide()`（含有銳利度的摺痕與開放邊界、逐面的貼圖座標）、平滑法線、`fit()` 拉回原本的盒子、`cellCage()` 由格子產生控制網格；由 `SubdivisionSurfaceCheck` 測試。見 [ADR 0036](adr/0036-catmull-clark-smooth-train.md)。 |
-| `src/Edit/ChaseRig.h/.cpp` | `Chase` 相機的取景數學（純計算）：依列車長度、乘客高度與視野算出在車後多遠、多高，空間不夠時降低並拉近（`fit()`），以及拖曳時繞列車中段轉動（`orbit()`）。`Follower` 負責每幀跟隨：看相機接下來要經過的軌道（到車頭前方至少 30 單位，車越快看得越遠：`aheadFor()`）每一點上方的空間，越遠的低頂影響越小，所以提早慢慢降低，抵達時已經在頂下；車越快，每單位距離允許的降低越少，不論車速，下降都不超過每秒 6 單位（`kDescentRate`），高速時也不會到隧道口才被壓下；以臨界阻尼彈簧移動，速度不會突變；最近只到乘客身高 1.5 倍。由 `ChaseRigCheck` 測試（含模擬穿過隧道與低懸崖）。`TrainView` 量列車速度（車頭每秒移動距離，平滑約 0.25 秒），每幀沿軌道每 0.25 單位（高速時較疏：`spacingFor()`）取樣（`sampleTrack()`）、以 `LandWorld::solidAt()`／`OceanWorld::solidAt()` 回答哪裡有方塊；`TrainView` 用另一個 `HeadLook`（`chaseLook`）記錄轉動角度，轉到方塊後時把鏡頭拉近到方塊前。 |
+| `src/Edit/ChaseRig.h/.cpp` | `Chase` 相機的取景數學（純計算）：依列車長度、乘客高度與視野算出在車後多遠、多高，空間不夠時降低並拉近（`fit()`），以及拖曳時繞列車中段轉動（`orbit()`）。`Follower` 負責每幀跟隨：看相機接下來要經過的軌道（到車頭前方至少 30 單位，車越快看得越遠：`aheadFor()`）每一點上方的空間，越遠的低頂影響越小，所以提早慢慢降低，抵達時已經在頂下；車越快，每單位距離允許的降低越少，不論車速，下降都不超過每秒 6 單位（`kDescentRate`），高速時也不會到隧道口才被壓下；以臨界阻尼彈簧移動，速度不會突變；最近只到乘客身高 1.5 倍。由 `ChaseRigCheck` 測試（含模擬穿過隧道與低懸崖）。`SceneCameras` 量列車速度（車頭每秒移動距離，平滑約 0.25 秒），每幀沿軌道每 0.25 單位（高速時較疏：`spacingFor()`）取樣（`sampleTrack()`）、以 `LandWorld::solidAt()`／`OceanWorld::solidAt()` 回答哪裡有方塊（`TrainView::chaseBlocked()`）；`SceneCameras` 用另一個 `HeadLook`（`chaseLook`）記錄轉動角度，轉到方塊後時把鏡頭拉近到方塊前。 |
 | `src/Edit/TransformGizmo.h/.cpp` | 控制點移動把手的挑選、拖曳換算與繪製（都是純數學：`draw()` 交給 `EditOverlay::Painter`）。 |
 | `src/Edit/TrackInsert.h/.cpp` | 找出點擊處的軌道參數，在該處插入控制點（軌道仍經過點擊處）、刪除控制點並重新對應 `trainU`；純數學，由 `TrackInsertCheck` 測試。 |
 | `src/Edit/TrackHistory.h/.cpp` | 控制點的上一步／下一步：每次修改前存一份整條軌道（點、`trainU`、選取）的快照；由 `TrackHistoryCheck` 測試。 |
@@ -366,7 +376,7 @@ flowchart LR
 - 光影動畫（水、雲、植物、雨）依時間計算，Lighting 是 `Shader` 時每幀重畫。
 - 世界在背景執行緒建造。OpenGL：`TrainView::draw()` 先呼叫 `worldReady()`，它對目前要畫的島與（`Water` 開、Lighting 是 `Shader` 時）海床呼叫 `prepare()`。第一次呼叫時各開一條 `std::thread` 生成網格並逐塊產生頂點；display list 只能在主執行緒建立，所以 `prepare()` 每幀最多花約 30 ms 編譯已完成的塊，其餘時間畫載入畫面，並以 timeout 約每 1/30 秒重畫，直到全部完成。光照與後製的 shader 也在這時一幀編一個（`readyShaders()`）。
 - Vulkan 的世界整個在一條載入執行緒上準備好（`VulkanGame::loadWorld()` → `VulkanScene::load()`：pipeline、貼圖、上傳，到第一幀需要的圖），視窗的執行緒只畫載入畫面；兩邊共用的佇列由 `VulkanRenderer::m_queueLock` 保護，`runNow()` 可在任何執行緒呼叫（見 [ADR 0038](adr/0038-worlds-load-on-a-thread.md)）。
-- 新增控制點（快捷欄 `7`、`Shift` + `D`）先進入放置模式，`TrackInsert::pick()` 找滑鼠附近的軌道參數，點下時 `insertAt()` 插點並進入拖曳。Fly 相機在滑鼠鎖定且 `Edit` 開啟時是建造狀態（`flyBuilding()`）：左鍵刪準心對到的點、中鍵或 `C` 選取、右鍵在準心前方放點；`G` 以 `beginCarry()`／`updateCarry()` 讓點跟著視角移動。
+- 新增控制點（快捷欄 `7`、`Shift` + `D`）先進入放置模式，`TrackInsert::pick()` 找滑鼠附近的軌道參數，點下時 `insertAt()` 插點並進入拖曳。Fly 相機在滑鼠鎖定且 `Edit` 開啟時是建造狀態（`PointEditor::flyBuilding()`）：左鍵刪準心對到的點、中鍵或 `C` 選取、右鍵在準心前方放點；`G` 以 `beginCarry()`／`updateCarry()` 讓點跟著視角移動。
 - 修改控制點的每條路徑（新增、刪除、`Load`、`Reset`、`Grand Tour`、R±X／Z、X／Y／Z 微調、拖曳與 `G`／`R`）都先存 `TrackHistory` 快照；拖曳只在點真的改變時才存入。
 - 相機的平滑、按住按鍵移動與觸控板慣性都走 `platform::` timer，依實際經過時間計算，與幀率無關。
 - 滑鼠與鍵盤事件：GLFW callback 經 `GlfwInput` 轉成 `InputEvent`，`GameMenu::input()` 先看（Esc、F1、`1`–`9`、`P`、`[`／`]`，選單開著時吃掉全部事件，打字與 Backspace 給 `Save Track` 的名稱欄、Enter 等於 `Load`／`Save`／`OK`／`Yes`，快捷欄上按下的滑鼠也歸它），沒用到才交給 `TrainView::handleInput()`；相機、控制點編輯與 Train 轉頭的處理函式只吃 `InputEvent`。Esc 在移動、傾斜或放置控制點時先交給 `TrainView` 取消。F11 在 `TrainWindow::keyCallback` 就處理（任何畫面都有效，按住不會連續切換）：`setFullscreen()` 只記下要求，迴圈在處理完事件後才把視窗改成無邊框、蓋滿視窗所在的螢幕（原生解析度，不用 `glfwSetWindowMonitor()`，見 ADR 0019），或回到有邊框與記下的視窗位置、大小與最大化；新的 framebuffer 大小照常經 size callback 交給 `TrainView::resize()`，介面每幀依視窗大小重新排版。`Lighting` 的 `Fullscreen` 開關走同一個 `setFullscreen()`。
@@ -385,7 +395,7 @@ flowchart LR
 - 列車方向由切線決定；`ControlPoint::orient` 會存檔，但目前不參與計算。
 
 **相機**
-- 所有透視相機共用 `FOV` 滑桿（選單 `Camera`）的視角（`TrainView::setFieldOfView()`），所以切到 Fly 時直接沿用上一幀的 modelview 矩陣，畫面不跳動；上一幀是 Top 時改從 `topViewCentre()` 上方往下看。
+- 所有透視相機共用 `FOV` 滑桿（選單 `Camera`）的視角（`SceneCameras::setFieldOfView()`），所以切到 Fly 時直接沿用上一幀的 modelview 矩陣，畫面不跳動；上一幀是 Top 時改從 `topViewCentre()` 上方往下看。
 - GLFW 的按鍵碼代表實體位置（美式配置的名稱），視窗的輸入法一律關閉，所以中文輸入法或其他鍵盤配置下按鍵位置仍有效。編輯鍵由 `EditKeys::forKey()` 決定，不能與飛行鍵衝突（`EditKeysCheck`）。
 - 滾輪要保留原始位移與觸控板捏合時系統加上的 Ctrl，所以 `TrainWindow` 以視窗程序 subclass 先把 `WM_MOUSEWHEEL`／`WM_MOUSEHWHEEL` 交給 `TrainView::systemWheel()`，沒用到才給 GLFW。觸控板的設計見 [ADR 0003](adr/0003-touchpad-direct-manipulation.md)。
 

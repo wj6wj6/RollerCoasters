@@ -200,6 +200,8 @@ add_library(RollerCoastersCore STATIC
     src/Perf/PerfOverlay.h src/Perf/PerfOverlay.cpp
     src/Perf/PerfStats.h src/Perf/PerfStats.cpp
     src/World/PixelArt.h src/World/PixelArt.cpp
+    src/Edit/PointEditor.h src/Edit/PointEditor.cpp
+    src/Edit/SceneCameras.h src/Edit/SceneCameras.cpp src/Edit/SceneView.h
     src/Render/OpenGL/GlProgram.h src/Render/OpenGL/GlProgram.cpp
     src/Render/OpenGL/PostEffects.h src/Render/OpenGL/PostEffects.cpp
     src/Render/Common/RenderPlan.h src/Render/Common/RenderPlan.cpp

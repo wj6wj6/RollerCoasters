@@ -15,7 +15,7 @@
 - 成功：`smoke -Only cameras`（`--camera world|train|chase|top|fly`）。`--fly <x>,<y>,<z>,<yaw>,<pitch>` 把 Fly 相機放在指定位置與朝向（yaw 0 朝 −z、90 朝 +x，pitch −89 到 89 度；高度最多 600、x 與 z 在 ±1000 內）。
 - 錯誤：`smoke -Only usage-bad-camera`（未知的相機名稱回 2）。
 - 不同軌道位置：`smoke -Only cameras-chase` 另拍水晶隧道（`--u 18`）、礦坑隧道（`--u 38`）與海上棧橋（`--u 48`）；其他位置用 `screenshot -Name chase-x -AppArgs '--camera','chase','--u','<值>'`。
-- 取景數學：`ChaseRigCheck`。
+- 取景數學：`ChaseRigCheck`；選哪個相機、切換到 Fly 的接續與轉頭：`SceneCamerasCheck`。
 - 拖曳、觸控板、輸入法、切換相機時的接續沒有 CLI，只能手動檢查；相機數學另有 `CameraMatrixCheck`（各相機的投影與視角矩陣）、`GestureMotionCheck`、`FlyCamCheck`、`HeadLookCheck`、`TwoFingerGestureCheck`、`EditKeysCheck`。
 
 ## 容易騙過檢查的假象
