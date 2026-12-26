@@ -223,7 +223,11 @@ class LandWorld
     };
     float postGround(float x, float z, float from) const;
     void planSupports(const std::vector<float> &path);
-    BlockMesh::Batches supportBatches();
+    struct TrestleRuns;    // which trestles stand together, and where the lanterns hang
+    struct DressedTrestle; // one trestle and its parts
+    float vineRoom(const float at[3]) const;
+    void addSleeperVines(BlockMesh::Batches &batches) const;
+    BlockMesh::Batches supportBatches() const;
     std::vector<Trestle> m_trestles;
     std::vector<float> m_supportPath;
     struct Supports; // their mesh
