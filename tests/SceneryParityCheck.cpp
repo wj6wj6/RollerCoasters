@@ -555,6 +555,20 @@ int main(int argc, char **argv)
                 moving.solid.memory.begin(), moving.solid.memory.end(),
                 [](const auto &v) { return v.extra[0] == 0.08f && v.color[0] == 246; });
             expect(natural == 220 * petalVertices, "all 220 natural petals use the notched mesh");
+            // The first petal starts at age zero. Sample the centre of its
+            // middle strip so a flip does not look like a change in fall speed.
+            const auto height = [&](float seconds) {
+                LandWorld::movingPacked(*movers, seconds, later);
+                const auto vertices = petalsOnly(later.solid.memory);
+                if (vertices.size() < petalVertices)
+                    return 0.0f;
+                return 0.5f * (vertices[4].pos[1] + vertices[6].pos[1]);
+            };
+            const float start = height(0.0f);
+            const float mid = height(0.25f);
+            const float end = height(0.5f);
+            expect(start > mid && mid - end > start - mid,
+                   "a petal eases away from the canopy before falling faster");
             LandWorld::movingPacked(*movers, kSeconds, later, 62.0f);
             const auto remaining = later.solid.memory.size();
             expect(remaining > moving.solid.memory.size() &&
