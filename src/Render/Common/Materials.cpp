@@ -142,19 +142,6 @@ Mask maskOf(float t)
     }
 }
 
-const char *name(Reflections r)
-{
-    switch (r)
-    {
-    case Reflections::Off:
-        return "Off";
-    case Reflections::Sky:
-        return "Sky";
-    default:
-        return "Screen";
-    }
-}
-
 Table::Table()
 {
     for (int i = 0; i < Count; ++i)

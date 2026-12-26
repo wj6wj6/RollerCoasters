@@ -56,6 +56,12 @@
   - 下雨在 860M 多 1.3–2.3 ms，且 Particles 設 Minimal 也一樣：錢花在濕地面那一趟（整趟先複製一次畫面，每個像素再沿反射方向走最多 32 步、細找 6 步），不在雨絲。現在水窪與濕牆照 `Water Reflections`：High 與 Ultra 才追蹤畫面（`uSsrOn`，和海的 SSR 同一個開關），以下只反射天空與日月的亮點（畫面仍要複製：濕地面讀它的 alpha 與深度）。
   - 其他不動：SSAO、Clouds、Bloom、God Rays 各省 0.2–0.75 ms，畫面差別明顯，留在原本的預設檔；`Ultra` 在 860M 已經 45 fps，不再加 ADR 0031 的材質光線；陰影的涵蓋範圍不必依級數縮放（Low 已經靠拿掉粗圖省下大部分）。量測報告在 PR 內文。
 
+四期做完後的整理（2026-12-26，行為不變）：每個細項的名稱、選項、各預設檔的值、`options.txt` 的行、命令列參數、F3 的字原本分開寫在 `GraphicsSettings.cpp` 的六處，加上 `AppControl` 與 `TrainWindow` 各兩處和 `GameMenu`，新增一個開關（像 ADR 0037 的光追）要每處都記得改。現在是 `GraphicsSettings.cpp` 最上面的一張表，一個細項一列（`GraphicsDetail`），`apply()`、`match()`、讀寫檔、`summary()`、命令列與 `--help`、選單按鈕都照表做。
+
+- 值仍是 `GraphicsSettings` 的成員（`graphics.bloom`），表用成員指標指到它，所以兩個渲染器的程式不必改，也不必用字串或編號查值。
+- 選單的說明文字與按鈕位置留在 `GameMenu`：那是版面，且有幾個按鈕（光追、Classic 的 Shadows）有自己的條件。
+- 例外也寫在表裡而不是散在程式中：Shadows 與 SSAO 以前是開關，檔案裡的 `on` 仍讀得懂；`--light` 收 `on`／`off`，檔案寫 `shader`／`classic`。只有 `--materials`（一個參數設 Materials 與 Block Reflections 兩項）不在表裡，仍由 `AppControl` 自己讀。
+
 ## 取捨
 
 - 預設檔只有四級加 Custom，`Ultra` 等第 3 期真的有比 High 更精細的東西時再加；現在加只會和 High 一模一樣。
