@@ -25,32 +25,21 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
+#include "PictureCheck.h"
 #include "SunLight.h"
 #include "Track.H"
 #include "TestPack.h"
 #include "TrackRenderer.H"
 #include "TrackSampling.h"
 #include "TrainModel.h"
-#include "VulkanProbe.h"
-#include "VulkanRenderer.h"
 #include "VulkanRide.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-#include <glad/glad.h>
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
-
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -78,15 +67,6 @@ const float kTrainU = 44.0f;
 // at the windmill, the animals grazing there and a balloon beyond.
 const float kEyes[2][3] = {{245.0f, 72.0f, 70.0f}, {-92.0f, 46.0f, -112.0f}};
 const float kLookAts[2][3] = {{195.0f, 45.0f, 15.0f}, {-118.0f, 10.0f, -140.0f}};
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // Every car under the open sky, or seeing kTunnelSky of it (step 10h).
 void skyLight(bool tunnel)
 {
@@ -160,70 +140,15 @@ LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour,
     return frame;
 }
 
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
-// How many pixels differ by more than `tolerance` in a colour channel, and the most any differs.
-int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
-              int tolerance, int &most)
-{
-    int count = 0;
-    most = 0;
-    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
-    {
-        int worst = 0;
-        for (int c = 0; c < 3; ++c)
-            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
-        most = (std::max)(most, worst);
-        if (worst > tolerance)
-            ++count;
-    }
-    return count;
-}
-
-std::vector<unsigned char> readBack()
-{
-    glFinish();
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
-    return rgba;
-}
-
 // OpenGL: TrainView's Lighting on, Water off, at each hour.
 bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
                 const std::shared_ptr<const TexturePack::Pack> &pack,
                 std::vector<unsigned char> (&shots)[kShots], std::string &renderer,
                 std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_DEPTH_BITS, 24);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "SceneryParityCheck OpenGL", nullptr, nullptr);
+    GLFWwindow *window = openGlWindow("SceneryParityCheck OpenGL", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no OpenGL window";
         return false;
-    }
-    glfwMakeContextCurrent(window);
-    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) ||
-        !GLAD_GL_VERSION_2_0)
-    {
-        error = "OpenGL 2.0 functions not found";
-        glfwDestroyWindow(window);
-        return false;
-    }
     if (const GLubyte *name = glGetString(GL_RENDERER))
         renderer = reinterpret_cast<const char *>(name);
     bool ok = true;
@@ -285,7 +210,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kSeconds);
             lighting.end();
-            shots[shot] = readBack();
+            shots[shot] = readBack(kWidth, kHeight);
         }
         skyLight(false);
         if (ok)
@@ -327,33 +252,6 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
     return ok;
 }
 
-// One frame drawn and read back (a few tries: frames in flight).
-bool capture(VulkanRenderer &renderer, const float sky[4],
-             const std::vector<VulkanRenderer::Overlay *> &overlays,
-             std::vector<unsigned char> &rgba, std::string &error)
-{
-    if (!renderer.captureNext())
-    {
-        error = "the swapchain's pictures cannot be copied from";
-        return false;
-    }
-    uint32_t width = 0, height = 0;
-    for (int i = 0; i < 5; ++i)
-    {
-        if (!renderer.drawFrame(sky, error, VulkanRenderer::Workload(), overlays))
-            return false;
-        if (renderer.captured(rgba, width, height))
-        {
-            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
-                return true;
-            error = "the Vulkan picture is " + std::to_string(width) + "x" + std::to_string(height);
-            return false;
-        }
-    }
-    error = "no frame was read back";
-    return false;
-}
-
 struct VulkanRun
 {
     VulkanRenderer::Info info;
@@ -372,16 +270,9 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 std::vector<unsigned char> (&shots)[kShots], std::vector<unsigned char> &noTrestles,
                 std::vector<unsigned char> &standingStill, VulkanRun &run, std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "SceneryParityCheck Vulkan", nullptr, nullptr);
+    GLFWwindow *window = vulkanWindow("SceneryParityCheck Vulkan", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no Vulkan window";
         return false;
-    }
     bool ok = false;
     {
         VulkanRenderer renderer;
@@ -446,8 +337,8 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
                 // trestles, the ride)
                 const std::vector<VulkanRenderer::Overlay *> overlays = {
                     &sun, &terrain, still ? nullptr : &movers, last ? nullptr : &supports, &ride};
-                ok = capture(renderer, sky, overlays,
-                             last ? noTrestles : (still ? standingStill : shots[shot]), error);
+                ok = captureFrame(renderer, sky, overlays, kWidth, kHeight,
+                                  last ? noTrestles : (still ? standingStill : shots[shot]), error);
                 if (shot == 0)
                     run.trestleDraws = supports.drawCalls();
                 if (shot == 2)
@@ -471,21 +362,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false;
-    std::string save;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            save = argv[++i];
-    }
-    auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        return require || failures > 0 ? 1 : 0; // what was checked before still counts
-    };
+    const CheckOptions options(argc, argv);
 
     const CTrack track = demoRide();
     const std::vector<float> path = pathEveryUnit(track, kSpline);
@@ -555,14 +432,9 @@ int main(int argc, char **argv)
                 static_cast<double>(trestles.hi[0]), static_cast<double>(trestles.hi[1]),
                 static_cast<double>(trestles.hi[2]), moving.solid.memory.size());
 
-    if (volkInitialize() != VK_SUCCESS)
-        return skip("no Vulkan loader");
-    const VulkanProbe::Report probe = VulkanProbe::probe();
-    if (probe.chosen < 0)
-        return skip(probe.error);
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
-    if (!glfwInit())
-        return skip("no window system (GLFW)");
+    std::string error;
+    if (!startVulkan(error))
+        return options.skip(error);
 
     // step 10i: the texture pack, written into a temporary folder
     const std::filesystem::path packFolder =
@@ -579,7 +451,6 @@ int main(int argc, char **argv)
     const std::shared_ptr<const TexturePack::Pack> pack = opened;
 
     std::vector<unsigned char> opengl[kShots], vk[kShots], noTrestles, standingStill;
-    std::string error;
     std::string glRenderer;
     const bool glDrew = drawOpenGL(track, path, pack, opengl, glRenderer, error);
     if (!glDrew)
@@ -596,10 +467,7 @@ int main(int argc, char **argv)
     std::printf("Vulkan on %s, %s, validation %s; %d draws for the trestles, %d for what moves\n",
                 run.info.gpu.c_str(), run.info.format.c_str(),
                 run.info.validation ? "on" : "not installed", run.trestleDraws, run.movingDraws);
-    if (requireValidation)
-        expect(run.info.validation, "the validation layer was on");
-    if (run.info.validation)
-        expect(run.info.validationErrors == 0, "the validation layer found no errors");
+    options.checkValidation(run.info);
     if (vkDrew)
     {
         expect(run.trestleDraws > 0, "the trestles are drawn");
@@ -620,10 +488,10 @@ int main(int argc, char **argv)
     for (int shot = 0; shot < kShots; ++shot)
     {
         const std::string n = std::to_string(shot);
-        if (!save.empty() && !opengl[shot].empty())
-            savePpm(save + "-opengl-" + n + ".ppm", opengl[shot]);
-        if (!save.empty() && !vk[shot].empty())
-            savePpm(save + "-vulkan-" + n + ".ppm", vk[shot]);
+        if (!options.save.empty() && !opengl[shot].empty())
+            savePpm(options.save + "-opengl-" + n + ".ppm", opengl[shot], kWidth, kHeight);
+        if (!options.save.empty() && !vk[shot].empty())
+            savePpm(options.save + "-vulkan-" + n + ".ppm", vk[shot], kWidth, kHeight);
         if (!glDrew || !vkDrew)
             continue;
         int most = 0;
@@ -639,8 +507,8 @@ int main(int argc, char **argv)
                       kHours[shot], tunnel);
         expect(different * 100 <= total * percent, what);
     }
-    if (!save.empty() && !noTrestles.empty())
-        savePpm(save + "-notrestles.ppm", noTrestles);
+    if (!options.save.empty() && !noTrestles.empty())
+        savePpm(options.save + "-notrestles.ppm", noTrestles, kWidth, kHeight);
     if (vkDrew)
     {
         int most = 0;
@@ -674,8 +542,8 @@ int main(int argc, char **argv)
         expect(moved * 200 >= total,
                "the windmill and the animals show (a two-hundredth of the picture or more)");
     }
-    if (!save.empty() && !standingStill.empty())
-        savePpm(save + "-still.ppm", standingStill);
+    if (!options.save.empty() && !standingStill.empty())
+        savePpm(options.save + "-still.ppm", standingStill, kWidth, kHeight);
 
     std::error_code removed;
     std::filesystem::remove_all(packFolder, removed);

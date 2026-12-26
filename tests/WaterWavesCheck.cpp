@@ -2,6 +2,7 @@
 // sampled as the 3D texture does, the layers add up to waves of the right size, and the wave
 // equation's grid spreads a drop at the wave speed, stays stable, dies away, keeps ripples in
 // place when it moves, and is stirred by the train, the rain and a stone where they should.
+#include "Expect.h"
 #include "WaterWaves.h"
 
 #include <math.h>
@@ -11,15 +12,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // The distance from (cx, cz) to the cell holding the highest |h| along the row through it.
 float frontRadius(const WaterWaves::WaveGrid &grid, int cx, int cz)
 {

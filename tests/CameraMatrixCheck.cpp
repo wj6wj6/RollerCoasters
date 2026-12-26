@@ -7,6 +7,7 @@
 // (ArcBallCam) and Fly (FlyCam) cameras: the point the ball orbits sits straight ahead at the
 // camera's distance, and the Fly camera's eye is the origin with the way it faces ahead.
 #include "ArcBallCam.H"
+#include "Expect.h"
 #include "FlyCam.H"
 #include "TestViewport.h"
 
@@ -15,15 +16,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 bool near(float a, float b, float tolerance = 1e-4f)
 {
     return std::fabs(a - b) <= tolerance * (1.0f + std::fabs(b));

@@ -34,17 +34,16 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PerfStats.h"
+#include "PictureCheck.h"
 #include "SunLight.h"
 #include "TestPack.h"
+#include "TestTrack.h"
 #include "Track.H"
 #include "TrainModel.h"
 #include "TransformGizmo.h"
 #include "Ui/Gui.h"
 #include "VulkanGame.h"
 #include "VulkanProbe.h"
-
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <array>
@@ -55,8 +54,6 @@
 #include <cstdlib>
 #include <memory>
 #include <filesystem>
-#include <cstring>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -67,30 +64,6 @@ const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const int kSelected = 1; // the control point selected with Edit on (step 10g)
 const float kDirt[4] = {0.35f, 0.25f, 0.17f, 1.0f};   // the title's clear colour
 const float kBasicBlue[4] = {0.0f, 0.0f, 0.3f, 1.0f}; // TrainView's clear with Lighting off
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
-// Eight points round a loop of radius 30 over the flat island's grass, as SunParityCheck's.
-CTrack loopTrack()
-{
-    CTrack track;
-    track.points.clear();
-    for (int i = 0; i < 8; ++i)
-    {
-        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
-        track.points.push_back(ControlPoint(Pnt3f(
-            30.0f * std::cos(a), 8.0f + 3.0f * std::sin(3.0f * a), -10.0f + 30.0f * std::sin(a))));
-    }
-    track.trainU = 1.3f;
-    return track;
-}
-
 // TrainView's frame: the camera beside the train, looking at it, and Lighting off.
 VulkanScene::Frame worldFrame(const CTrack &track, const std::vector<TrainModel::Part> &train)
 {
@@ -209,14 +182,6 @@ int unlike(const std::vector<unsigned char> &rgba, const float clear[4])
                 break;
             }
     return count;
-}
-
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
 }
 
 // Draws loading screens until the world is built (or a minute has gone).
@@ -772,30 +737,16 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false;
-    std::string save;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            save = argv[++i];
-    }
-    auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        return require ? 1 : 0;
-    };
+    const CheckOptions options(argc, argv);
 
     std::string error;
     if (!VulkanGame::load(error))
-        return skip(error);
+        return options.skip(error);
     const VulkanProbe::Report probe = VulkanProbe::probe();
     if (probe.chosen < 0)
-        return skip(probe.error);
+        return options.skip(probe.error);
     if (!glfwInit())
-        return skip("no window system (GLFW)");
+        return options.skip("no window system (GLFW)");
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
@@ -803,7 +754,7 @@ int main(int argc, char **argv)
     if (!window)
     {
         glfwTerminate();
-        return skip("no Vulkan window");
+        return options.skip("no Vulkan window");
     }
 
     Pictures shots;
@@ -825,10 +776,7 @@ int main(int argc, char **argv)
     std::printf("Vulkan on %s, %llu frames, validation %s\n", info.gpu.c_str(),
                 static_cast<unsigned long long>(info.frames),
                 info.validation ? "on" : "not installed");
-    if (requireValidation)
-        expect(info.validation, "the validation layer was on");
-    if (info.validation)
-        expect(info.validationErrors == 0, "the validation layer found no errors");
+    options.checkValidation(info);
 
     if (drew)
     {
@@ -888,18 +836,18 @@ int main(int argc, char **argv)
                    shots.edit[middle + 1] > 230 && shots.edit[middle + 2] > 230,
                "the selected point's handles are drawn over it (the white dot)");
     }
-    if (!save.empty())
+    if (!options.save.empty())
     {
-        savePpm(save + "-title.ppm", shots.title);
-        savePpm(save + "-loading.ppm", shots.loading);
-        savePpm(save + "-basic.ppm", shots.basic);
-        savePpm(save + "-classic-dry.ppm", shots.classicDry);
-        savePpm(save + "-classic-sea.ppm", shots.classicSea);
-        savePpm(save + "-post.ppm", shots.post);
-        savePpm(save + "-edit.ppm", shots.edit);
-        savePpm(save + "-sun.ppm", shots.sun);
+        savePpm(options.save + "-title.ppm", shots.title, kWidth, kHeight);
+        savePpm(options.save + "-loading.ppm", shots.loading, kWidth, kHeight);
+        savePpm(options.save + "-basic.ppm", shots.basic, kWidth, kHeight);
+        savePpm(options.save + "-classic-dry.ppm", shots.classicDry, kWidth, kHeight);
+        savePpm(options.save + "-classic-sea.ppm", shots.classicSea, kWidth, kHeight);
+        savePpm(options.save + "-post.ppm", shots.post, kWidth, kHeight);
+        savePpm(options.save + "-edit.ppm", shots.edit, kWidth, kHeight);
+        savePpm(options.save + "-sun.ppm", shots.sun, kWidth, kHeight);
         if (!shots.packed.empty())
-            savePpm(save + "-packed.ppm", shots.packed);
+            savePpm(options.save + "-packed.ppm", shots.packed, kWidth, kHeight);
     }
     std::printf("%s\n", failures == 0 ? "PASS" : "FAIL");
     return failures == 0 ? 0 : 1;

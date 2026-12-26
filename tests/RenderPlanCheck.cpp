@@ -15,6 +15,7 @@
 // Render Scale's sizes, its line, F3 and --render-scale; the presets leave
 // it as it is.
 #include "AppControl.h"
+#include "Expect.h"
 #include "GraphicsSettings.h"
 #include "RenderPlan.h"
 #include "SavedOptions.h"
@@ -26,15 +27,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 using G = GraphicsSettings;
 using Preset = G::Preset;
 

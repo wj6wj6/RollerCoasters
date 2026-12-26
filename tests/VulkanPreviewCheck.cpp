@@ -29,6 +29,7 @@
 // Step 8c: the island's run has the sea floor (a second VulkanTerrain) and its life
 // (VulkanSeaLife) too: built, drawn into the sea's pictures and the sun's maps, every box of the
 // sea life in one instanced draw. SeaParityCheck compares them with OpenGL's.
+#include "Expect.h"
 #include "Ui/Gui.h"
 #include "VulkanPreview.h"
 #include "VulkanProbe.h"
@@ -41,15 +42,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // A colour that changes with the hour, so every frame clears to a new one.
 void testSky(float hour, float rgb[3])
 {

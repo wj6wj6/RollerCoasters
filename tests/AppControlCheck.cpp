@@ -3,6 +3,7 @@
 // read back by the program's own PNG decoder, the drawn-frame test, and the
 // doctor's folder checks in an isolated folder.
 #include "AppControl.h"
+#include "Expect.h"
 #include "TexturePack.h"
 #include "Track.H"
 #include "Utilities/Utf8File.H"
@@ -16,15 +17,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-int failures = 0;
-
-void check(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 bool parses(std::vector<const char *> args, AppControl::Options &options, std::string &error)
 {
     args.insert(args.begin(), "RollerCoasters");
@@ -89,180 +81,181 @@ int main()
     AppControl::Options options;
     std::string error;
 
-    check(parses({}, options, error) && options.mode == Mode::Gui, "no arguments opens the window");
-    check(parses({"--version"}, options, error) && options.mode == Mode::Version, "--version");
-    check(parses({"--doctor"}, options, error) && options.mode == Mode::Doctor, "--doctor");
-    check(parses({"--screenshot", "out.png", "--camera", "fly",  "--scenery", "off",
-                  "--light",      "on",      "--rain",   "on",   "--time",    "18.5",
-                  "--u",          "3",       "--frames", "8",    "--size",    "800x600",
-                  "--track",      "t.txt",   "--pack",   "p.zip"},
-                 options, error) &&
-              options.mode == Mode::Screenshot && options.output == "out.png" &&
-              options.camera == Camera::Fly && options.scenery == Switch::Off &&
-              options.light == Switch::On && options.rain == Switch::On &&
-              options.water == Switch::Keep && options.time == 18.5f && options.trainU == 3.0f &&
-              options.frames == 8 && options.width == 800 && options.height == 600 &&
-              options.track == "t.txt" && options.texturePack == "p.zip",
-          "--screenshot with every scene option");
-    check(parses({"--benchmark", "perf.txt", "--camera", "train"}, options, error) &&
-              options.mode == Mode::Benchmark && options.output == "perf.txt" &&
-              options.frames == AppControl::kBenchmarkFrames && options.camera == Camera::Train,
-          "--benchmark measures 300 frames unless told");
-    check(parses({"--frames", "50", "--benchmark", "perf.txt"}, options, error) &&
-              options.mode == Mode::Benchmark && options.frames == 50,
-          "--benchmark takes --frames");
-    check(parses({"--screenshot", "a.png"}, options, error) && options.frames == 5,
-          "--screenshot still draws 5 frames");
-    check(parses({"--track", "t.txt"}, options, error) && options.mode == Mode::Gui &&
-              options.track == "t.txt",
-          "scene options also work when the window stays open");
+    expect(parses({}, options, error) && options.mode == Mode::Gui,
+           "no arguments opens the window");
+    expect(parses({"--version"}, options, error) && options.mode == Mode::Version, "--version");
+    expect(parses({"--doctor"}, options, error) && options.mode == Mode::Doctor, "--doctor");
+    expect(parses({"--screenshot", "out.png", "--camera", "fly",  "--scenery", "off",
+                   "--light",      "on",      "--rain",   "on",   "--time",    "18.5",
+                   "--u",          "3",       "--frames", "8",    "--size",    "800x600",
+                   "--track",      "t.txt",   "--pack",   "p.zip"},
+                  options, error) &&
+               options.mode == Mode::Screenshot && options.output == "out.png" &&
+               options.camera == Camera::Fly && options.scenery == Switch::Off &&
+               options.light == Switch::On && options.rain == Switch::On &&
+               options.water == Switch::Keep && options.time == 18.5f && options.trainU == 3.0f &&
+               options.frames == 8 && options.width == 800 && options.height == 600 &&
+               options.track == "t.txt" && options.texturePack == "p.zip",
+           "--screenshot with every scene option");
+    expect(parses({"--benchmark", "perf.txt", "--camera", "train"}, options, error) &&
+               options.mode == Mode::Benchmark && options.output == "perf.txt" &&
+               options.frames == AppControl::kBenchmarkFrames && options.camera == Camera::Train,
+           "--benchmark measures 300 frames unless told");
+    expect(parses({"--frames", "50", "--benchmark", "perf.txt"}, options, error) &&
+               options.mode == Mode::Benchmark && options.frames == 50,
+           "--benchmark takes --frames");
+    expect(parses({"--screenshot", "a.png"}, options, error) && options.frames == 5,
+           "--screenshot still draws 5 frames");
+    expect(parses({"--track", "t.txt"}, options, error) && options.mode == Mode::Gui &&
+               options.track == "t.txt",
+           "scene options also work when the window stays open");
 
-    check(
+    expect(
         parses({"--screenshot", "a.png", "--adaptive", "off", "--samples", "on"}, options, error) &&
             options.adaptive == Switch::Off && options.samples == Switch::On,
         "--adaptive and --samples switch the track's subdivision and its samples");
-    check(parses({"--smooth-train", "3", "--cage", "on"}, options, error) &&
-              options.smoothTrain == 3 && options.cage == Switch::On &&
-              parses({"--smooth-train", "off"}, options, error) && options.smoothTrain == 0 &&
-              options.cage == Switch::Keep,
-          "--smooth-train and --cage set the train's subdivision");
-    check(!parses({"--smooth-train", "4"}, options, error) &&
-              !parses({"--smooth-train", "on"}, options, error),
-          "--smooth-train takes off, 1, 2 or 3");
-    check(parses({"--track", "t.txt"}, options, error) && options.smoothTrain == -1 &&
-              options.adaptive == Switch::Keep && options.samples == Switch::Keep,
-          "the track's subdivision is left alone unless told");
-    check(parses({"--screenshot", "a.png", "--fly", "-120,450.5,80,270,-40"}, options, error) &&
-              options.flyPose && options.camera == Camera::Fly && options.fly[0] == -120.0f &&
-              options.fly[1] == 450.5f && options.fly[2] == 80.0f && options.fly[3] == 270.0f &&
-              options.fly[4] == -40.0f,
-          "--fly places the Fly camera and picks it");
-    check(parses({"--camera", "fly", "--fly", "0,100,0,0,0"}, options, error) && options.flyPose,
-          "--fly goes with --camera fly");
-    check(parses({"--track", "t.txt"}, options, error) && !options.flyPose,
-          "the Fly camera is left where it is unless told");
-    check(refused({"--camera", "world", "--fly", "0,100,0,0,0"}), "--fly with another camera");
-    check(refused({"--fly", "0,100,0,0"}), "--fly needs five numbers");
-    check(refused({"--fly", "0,100,0,0,0,1"}), "... no more");
-    check(refused({"--fly", "0,100,0,0,95"}), "... and a pitch within 89 degrees");
-    check(refused({"--fly", "0,100,0,400,0"}), "... and a yaw within a turn either way");
-    check(refused({"--fly", "0,,0,0,0"}), "... each one a number");
-    check(parses({"--screenshot", "a.png", "--menu", "track"}, options, error) &&
-              options.menu == AppControl::Menu::Track,
-          "--menu opens a game menu screen for the screenshot");
-    check(refused({"--menu", "inventory"}), "an unknown menu screen is refused");
-    check(parses({"--screenshot", "a.png", "--menu", "materials"}, options, error) &&
-              options.menu == AppControl::Menu::Materials,
-          "--menu materials opens Lighting > Materials");
-    check(parses({"--screenshot", "a.png", "--headlight", "off"}, options, error) &&
-              options.headlight == Switch::Off,
-          "--headlight off: Video Settings > Headlight");
-    check(refused({"--headlight", "bright"}), "... on or off only");
+    expect(parses({"--smooth-train", "3", "--cage", "on"}, options, error) &&
+               options.smoothTrain == 3 && options.cage == Switch::On &&
+               parses({"--smooth-train", "off"}, options, error) && options.smoothTrain == 0 &&
+               options.cage == Switch::Keep,
+           "--smooth-train and --cage set the train's subdivision");
+    expect(!parses({"--smooth-train", "4"}, options, error) &&
+               !parses({"--smooth-train", "on"}, options, error),
+           "--smooth-train takes off, 1, 2 or 3");
+    expect(parses({"--track", "t.txt"}, options, error) && options.smoothTrain == -1 &&
+               options.adaptive == Switch::Keep && options.samples == Switch::Keep,
+           "the track's subdivision is left alone unless told");
+    expect(parses({"--screenshot", "a.png", "--fly", "-120,450.5,80,270,-40"}, options, error) &&
+               options.flyPose && options.camera == Camera::Fly && options.fly[0] == -120.0f &&
+               options.fly[1] == 450.5f && options.fly[2] == 80.0f && options.fly[3] == 270.0f &&
+               options.fly[4] == -40.0f,
+           "--fly places the Fly camera and picks it");
+    expect(parses({"--camera", "fly", "--fly", "0,100,0,0,0"}, options, error) && options.flyPose,
+           "--fly goes with --camera fly");
+    expect(parses({"--track", "t.txt"}, options, error) && !options.flyPose,
+           "the Fly camera is left where it is unless told");
+    expect(refused({"--camera", "world", "--fly", "0,100,0,0,0"}), "--fly with another camera");
+    expect(refused({"--fly", "0,100,0,0"}), "--fly needs five numbers");
+    expect(refused({"--fly", "0,100,0,0,0,1"}), "... no more");
+    expect(refused({"--fly", "0,100,0,0,95"}), "... and a pitch within 89 degrees");
+    expect(refused({"--fly", "0,100,0,400,0"}), "... and a yaw within a turn either way");
+    expect(refused({"--fly", "0,,0,0,0"}), "... each one a number");
+    expect(parses({"--screenshot", "a.png", "--menu", "track"}, options, error) &&
+               options.menu == AppControl::Menu::Track,
+           "--menu opens a game menu screen for the screenshot");
+    expect(refused({"--menu", "inventory"}), "an unknown menu screen is refused");
+    expect(parses({"--screenshot", "a.png", "--menu", "materials"}, options, error) &&
+               options.menu == AppControl::Menu::Materials,
+           "--menu materials opens Lighting > Materials");
+    expect(parses({"--screenshot", "a.png", "--headlight", "off"}, options, error) &&
+               options.headlight == Switch::Off,
+           "--headlight off: Video Settings > Headlight");
+    expect(refused({"--headlight", "bright"}), "... on or off only");
     // ADR 0037
-    check(parses({"--screenshot", "a.png", "--ray-shadows", "on"}, options, error) &&
-              options.rayShadows == Switch::On,
-          "--ray-shadows on: Video Settings > RT Shadows");
-    check(refused({"--ray-shadows", "high"}), "... on or off only");
-    check(parses({"--screenshot", "a.png", "--ray-reflections", "on"}, options, error) &&
-              options.rayReflections == Switch::On && options.rayShadows == Switch::Keep,
-          "--ray-reflections on: Video Settings > RT Reflections, that alone");
-    check(parses({"--screenshot", "a.png", "--ray-light", "on"}, options, error) &&
-              options.rayLight == Switch::On && options.rayReflections == Switch::Keep,
-          "--ray-light on: Video Settings > RT Indirect Light");
-    check(parses({"--screenshot", "a.png", "--path-tracing", "on"}, options, error) &&
-              options.pathTracing == Switch::On && options.rayLight == Switch::Keep,
-          "--path-tracing on: Video Settings > Path Tracing");
-    check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
-              options.materials == 1,
-          "--materials sky: reflections of the sky only");
-    check(parses({"--screenshot", "a.png", "--materials", "screen"}, options, error) &&
-              options.materials == 2,
-          "--materials screen: the sky and what is on screen traced");
-    check(parses({"--screenshot", "a.png", "--materials", "off"}, options, error) &&
-              options.materials == 0,
-          "--materials off: no special materials at all");
-    check(parses({"--screenshot", "a.png"}, options, error) && options.materials < 0,
-          "no --materials keeps the setting");
-    check(refused({"--materials", "shiny"}), "an unknown --materials is refused");
-    check(parses({"--screenshot", "a.png", "--waves", "equation"}, options, error) &&
-              options.waves == 2,
-          "--waves picks World > Waves");
-    check(parses({"--screenshot", "a.png", "--waves", "blend"}, options, error) &&
-              options.waves == 3,
-          "--waves blend picks Blend");
-    check(parses({"--screenshot", "a.png"}, options, error) && options.waves < 0,
-          "the waves are left alone unless told");
-    check(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
-    check(parses({"--screenshot", "a.png", "--style", "sketch"}, options, error) &&
-              options.style == 2,
-          "--style picks Video Settings > Style");
-    check(parses({"--screenshot", "a.png", "--style", "painterly"}, options, error) &&
-              options.style == 3,
-          "--style painterly is the last style");
-    check(parses({"--screenshot", "a.png"}, options, error) && options.style < 0,
-          "the style is left alone unless told");
-    check(refused({"--style", "cubist"}), "an unknown style is refused");
-    check(parses({"--screenshot", "a.png", "--reflect", "sky"}, options, error) &&
-              options.reflect == 1,
-          "--reflect sky picks the sky map alone (World > Reflect)");
-    check(parses({"--screenshot", "a.png", "--reflect", "scene"}, options, error) &&
-              options.reflect == 0,
-          "--reflect scene picks the scene drawn in passes");
-    check(parses({"--screenshot", "a.png"}, options, error) && options.reflect < 0,
-          "the water's optics are left alone unless told");
-    check(refused({"--reflect", "mirror"}), "an unknown --reflect is refused");
-    check(parses({"--track", "t.txt"}, options, error) &&
-              options.renderer == AppControl::Renderer::OpenGL,
-          "OpenGL draws unless told");
-    check(parses({"--renderer", "vulkan"}, options, error) &&
-              options.renderer == AppControl::Renderer::Vulkan &&
-              parses({"--renderer", "opengl"}, options, error) &&
-              options.renderer == AppControl::Renderer::OpenGL,
-          "--renderer picks OpenGL or Vulkan");
-    check(refused({"--renderer", "directx"}), "an unknown renderer is refused");
-    check(parses({"--renderer", "opengl"}, options, error) && options.rendererGiven &&
-              parses({"--doctor"}, options, error) && !options.rendererGiven,
-          "--renderer is noted as given, so it goes before the saved choice");
-    check(parses({"--renderer", "vulkan", "--screenshot", "a.png"}, options, error) &&
-              parses({"--renderer", "vulkan", "--benchmark", "b.txt"}, options, error) &&
-              parses({"--renderer", "vulkan", "--doctor"}, options, error),
-          "Vulkan draws the game, so it takes --screenshot and --benchmark as well as --doctor");
-    check(refused({"--frobnicate"}), "an unknown option is refused");
-    check(refused({"stray"}), "a stray argument is refused");
-    check(refused({"--screenshot"}), "an option without its value is refused");
-    check(parses({"--tour-at", "84.5"}, options, error) && options.tourAt == 84.5f,
-          "cinematic preview");
-    check(parses({"--tour-elapsed", "133", "--director"}, options, error) && options.tourElapsed &&
-              options.tourAt == 133 && options.director && refused({"--tour-elapsed", "-1"}) &&
-              refused({"--tour-at", "5", "--tour-elapsed", "10"}) &&
-              refused({"--tour-elapsed", "1", "--tour-at", "0"}),
-          "elapsed ride time and cue are exclusive");
-    check(parses({"--director", "--tour-at", "0"}, options, error) && options.director,
-          "auto camera");
-    check(refused({"--director"}) &&
-              refused({"--director", "--tour-at", "0", "--camera", "train"}) &&
-              refused({"--director", "--tour-at", "0", "--camera", "chase"}),
-          "reject conflicting director options");
-    check(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
-              options.camera == Camera::Chase && options.tourAt == 81.8f,
-          "cinematic chase preview");
-    check(refused({"--tour-at", "0", "--camera", "world"}) &&
-              refused({"--camera", "fly", "--tour-at", "0"}) &&
-              refused({"--tour-at", "0", "--camera", "top"}),
-          "cinematic mode rejects non-ride cameras");
-    check(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
-          "reject unknown or conflicting tour positions");
-    check(refused({"--camera", "side"}), "an unknown camera is refused");
-    check(refused({"--scenery", "yes"}), "a switch takes on or off");
-    check(refused({"--time", "25"}) && refused({"--time", "noon"}), "the hour is 0 to 24");
-    check(refused({"--frames", "0"}) && refused({"--frames", "2.5"}), "frames are 1 to 600");
-    check(refused({"--size", "800"}) && refused({"--size", "10x10"}), "the size is WxH, not tiny");
-    check(refused({"--doctor", "--screenshot", "a.png"}), "one mode at a time");
-    check(refused({"--screenshot", "a.png", "--benchmark", "b.txt"}), "screenshot or benchmark");
-    check(refused({"--benchmark"}), "--benchmark needs a file");
-    check(refused({"--version", "--track", "t.txt"}), "--version takes nothing else");
-    check(std::string(AppControl::usage()).find("--doctor") != std::string::npos,
-          "the usage lists --doctor");
+    expect(parses({"--screenshot", "a.png", "--ray-shadows", "on"}, options, error) &&
+               options.rayShadows == Switch::On,
+           "--ray-shadows on: Video Settings > RT Shadows");
+    expect(refused({"--ray-shadows", "high"}), "... on or off only");
+    expect(parses({"--screenshot", "a.png", "--ray-reflections", "on"}, options, error) &&
+               options.rayReflections == Switch::On && options.rayShadows == Switch::Keep,
+           "--ray-reflections on: Video Settings > RT Reflections, that alone");
+    expect(parses({"--screenshot", "a.png", "--ray-light", "on"}, options, error) &&
+               options.rayLight == Switch::On && options.rayReflections == Switch::Keep,
+           "--ray-light on: Video Settings > RT Indirect Light");
+    expect(parses({"--screenshot", "a.png", "--path-tracing", "on"}, options, error) &&
+               options.pathTracing == Switch::On && options.rayLight == Switch::Keep,
+           "--path-tracing on: Video Settings > Path Tracing");
+    expect(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
+               options.materials == 1,
+           "--materials sky: reflections of the sky only");
+    expect(parses({"--screenshot", "a.png", "--materials", "screen"}, options, error) &&
+               options.materials == 2,
+           "--materials screen: the sky and what is on screen traced");
+    expect(parses({"--screenshot", "a.png", "--materials", "off"}, options, error) &&
+               options.materials == 0,
+           "--materials off: no special materials at all");
+    expect(parses({"--screenshot", "a.png"}, options, error) && options.materials < 0,
+           "no --materials keeps the setting");
+    expect(refused({"--materials", "shiny"}), "an unknown --materials is refused");
+    expect(parses({"--screenshot", "a.png", "--waves", "equation"}, options, error) &&
+               options.waves == 2,
+           "--waves picks World > Waves");
+    expect(parses({"--screenshot", "a.png", "--waves", "blend"}, options, error) &&
+               options.waves == 3,
+           "--waves blend picks Blend");
+    expect(parses({"--screenshot", "a.png"}, options, error) && options.waves < 0,
+           "the waves are left alone unless told");
+    expect(refused({"--waves", "tsunami"}), "an unknown wave model is refused");
+    expect(parses({"--screenshot", "a.png", "--style", "sketch"}, options, error) &&
+               options.style == 2,
+           "--style picks Video Settings > Style");
+    expect(parses({"--screenshot", "a.png", "--style", "painterly"}, options, error) &&
+               options.style == 3,
+           "--style painterly is the last style");
+    expect(parses({"--screenshot", "a.png"}, options, error) && options.style < 0,
+           "the style is left alone unless told");
+    expect(refused({"--style", "cubist"}), "an unknown style is refused");
+    expect(parses({"--screenshot", "a.png", "--reflect", "sky"}, options, error) &&
+               options.reflect == 1,
+           "--reflect sky picks the sky map alone (World > Reflect)");
+    expect(parses({"--screenshot", "a.png", "--reflect", "scene"}, options, error) &&
+               options.reflect == 0,
+           "--reflect scene picks the scene drawn in passes");
+    expect(parses({"--screenshot", "a.png"}, options, error) && options.reflect < 0,
+           "the water's optics are left alone unless told");
+    expect(refused({"--reflect", "mirror"}), "an unknown --reflect is refused");
+    expect(parses({"--track", "t.txt"}, options, error) &&
+               options.renderer == AppControl::Renderer::OpenGL,
+           "OpenGL draws unless told");
+    expect(parses({"--renderer", "vulkan"}, options, error) &&
+               options.renderer == AppControl::Renderer::Vulkan &&
+               parses({"--renderer", "opengl"}, options, error) &&
+               options.renderer == AppControl::Renderer::OpenGL,
+           "--renderer picks OpenGL or Vulkan");
+    expect(refused({"--renderer", "directx"}), "an unknown renderer is refused");
+    expect(parses({"--renderer", "opengl"}, options, error) && options.rendererGiven &&
+               parses({"--doctor"}, options, error) && !options.rendererGiven,
+           "--renderer is noted as given, so it goes before the saved choice");
+    expect(parses({"--renderer", "vulkan", "--screenshot", "a.png"}, options, error) &&
+               parses({"--renderer", "vulkan", "--benchmark", "b.txt"}, options, error) &&
+               parses({"--renderer", "vulkan", "--doctor"}, options, error),
+           "Vulkan draws the game, so it takes --screenshot and --benchmark as well as --doctor");
+    expect(refused({"--frobnicate"}), "an unknown option is refused");
+    expect(refused({"stray"}), "a stray argument is refused");
+    expect(refused({"--screenshot"}), "an option without its value is refused");
+    expect(parses({"--tour-at", "84.5"}, options, error) && options.tourAt == 84.5f,
+           "cinematic preview");
+    expect(parses({"--tour-elapsed", "133", "--director"}, options, error) && options.tourElapsed &&
+               options.tourAt == 133 && options.director && refused({"--tour-elapsed", "-1"}) &&
+               refused({"--tour-at", "5", "--tour-elapsed", "10"}) &&
+               refused({"--tour-elapsed", "1", "--tour-at", "0"}),
+           "elapsed ride time and cue are exclusive");
+    expect(parses({"--director", "--tour-at", "0"}, options, error) && options.director,
+           "auto camera");
+    expect(refused({"--director"}) &&
+               refused({"--director", "--tour-at", "0", "--camera", "train"}) &&
+               refused({"--director", "--tour-at", "0", "--camera", "chase"}),
+           "reject conflicting director options");
+    expect(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
+               options.camera == Camera::Chase && options.tourAt == 81.8f,
+           "cinematic chase preview");
+    expect(refused({"--tour-at", "0", "--camera", "world"}) &&
+               refused({"--camera", "fly", "--tour-at", "0"}) &&
+               refused({"--tour-at", "0", "--camera", "top"}),
+           "cinematic mode rejects non-ride cameras");
+    expect(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
+           "reject unknown or conflicting tour positions");
+    expect(refused({"--camera", "side"}), "an unknown camera is refused");
+    expect(refused({"--scenery", "yes"}), "a switch takes on or off");
+    expect(refused({"--time", "25"}) && refused({"--time", "noon"}), "the hour is 0 to 24");
+    expect(refused({"--frames", "0"}) && refused({"--frames", "2.5"}), "frames are 1 to 600");
+    expect(refused({"--size", "800"}) && refused({"--size", "10x10"}), "the size is WxH, not tiny");
+    expect(refused({"--doctor", "--screenshot", "a.png"}), "one mode at a time");
+    expect(refused({"--screenshot", "a.png", "--benchmark", "b.txt"}), "screenshot or benchmark");
+    expect(refused({"--benchmark"}), "--benchmark needs a file");
+    expect(refused({"--version", "--track", "t.txt"}), "--version takes nothing else");
+    expect(std::string(AppControl::usage()).find("--doctor") != std::string::npos,
+           "the usage lists --doctor");
 
     const fs::path folder = fs::temp_directory_path() / "rollercoasters-appcontrol-check";
     std::error_code ignored;
@@ -272,12 +265,12 @@ int main()
     // track files: what the check accepts, the real reader loads
     const fs::path good = folder / "good.txt";
     writeText(good, "4\n0 5 0\n10 5 0 0 1 0\n10 5 10\n0 5 10\n");
-    check(AppControl::checkTrackFile(good.u8string(), error), "a well formed track passes");
+    expect(AppControl::checkTrackFile(good.u8string(), error), "a well formed track passes");
     {
         CTrack track;
         std::string readError;
-        check(track.readPoints(good.u8string().c_str(), readError) && track.points.size() == 4,
-              "and CTrack::readPoints() loads all of it");
+        expect(track.readPoints(good.u8string().c_str(), readError) && track.points.size() == 4,
+               "and CTrack::readPoints() loads all of it");
     }
     struct Bad
     {
@@ -293,23 +286,23 @@ int main()
     for (const Bad &b : bad)
     {
         writeText(folder / b.name, b.text);
-        check(!AppControl::checkTrackFile((folder / b.name).u8string(), error) && !error.empty(),
-              b.what);
+        expect(!AppControl::checkTrackFile((folder / b.name).u8string(), error) && !error.empty(),
+               b.what);
         CTrack track;
         std::string readError;
-        check(!track.readPoints((folder / b.name).u8string().c_str(), readError) &&
-                  !readError.empty(),
-              "and CTrack::readPoints() refuses it too");
+        expect(!track.readPoints((folder / b.name).u8string().c_str(), readError) &&
+                   !readError.empty(),
+               "and CTrack::readPoints() refuses it too");
     }
-    check(!AppControl::checkTrackFile((folder / "missing.txt").u8string(), error),
-          "a missing file fails");
+    expect(!AppControl::checkTrackFile((folder / "missing.txt").u8string(), error),
+           "a missing file fails");
 
     // the PNG writer, read back by the decoder texture packs use; 200x150 RGB
     // is more than one stored deflate block
     const int width = 200, height = 150;
     const std::vector<unsigned char> rgb = scene(width, height);
     const fs::path png = folder / "shot.png";
-    check(AppControl::writePng(png.u8string(), rgb, width, height, error), "the PNG is written");
+    expect(AppControl::writePng(png.u8string(), rgb, width, height, error), "the PNG is written");
     {
         int w = 0, h = 0;
         std::vector<unsigned char> rgba;
@@ -318,10 +311,10 @@ int main()
         for (size_t i = 0; same && i < static_cast<size_t>(width * height); ++i)
             same = rgba[i * 4] == rgb[i * 3] && rgba[i * 4 + 1] == rgb[i * 3 + 1] &&
                    rgba[i * 4 + 2] == rgb[i * 3 + 2] && rgba[i * 4 + 3] == 255;
-        check(same, "the PNG decodes to the same pixels, top row first");
+        expect(same, "the PNG decodes to the same pixels, top row first");
     }
-    check(!AppControl::writePng((folder / "none" / "x.png").u8string(), rgb, width, height, error),
-          "a PNG that cannot be written fails");
+    expect(!AppControl::writePng((folder / "none" / "x.png").u8string(), rgb, width, height, error),
+           "a PNG that cannot be written fails");
     {
         // RGBA (SeaParityCheck's made-up texture pack): the alpha kept
         std::vector<unsigned char> four(static_cast<size_t>(width * height * 4));
@@ -331,39 +324,40 @@ int main()
         int w = 0, h = 0;
         std::vector<unsigned char> rgba;
         const bool written = AppControl::writePng(alpha.u8string(), four, width, height, error, 4);
-        check(written && TexturePack::decodePng(readFile(alpha), w, h, rgba) && w == width &&
-                  h == height && rgba == four,
-              "an RGBA PNG decodes to the same pixels and alpha");
+        expect(written && TexturePack::decodePng(readFile(alpha), w, h, rgba) && w == width &&
+                   h == height && rgba == four,
+               "an RGBA PNG decodes to the same pixels and alpha");
     }
 
     // the drawn-frame test
     const std::vector<unsigned char> cleared(static_cast<size_t>(width * height * 3), 77);
-    check(!AppControl::looksDrawn(AppControl::measure(cleared, width, height)),
-          "a cleared window does not look drawn");
+    expect(!AppControl::looksDrawn(AppControl::measure(cleared, width, height)),
+           "a cleared window does not look drawn");
     std::vector<unsigned char> speck = cleared;
     for (size_t i = 0; i < 300; ++i)
         speck[i] = static_cast<unsigned char>(i);
-    check(!AppControl::looksDrawn(AppControl::measure(speck, width, height)),
-          "a few odd pixels do not make a drawn frame");
+    expect(!AppControl::looksDrawn(AppControl::measure(speck, width, height)),
+           "a few odd pixels do not make a drawn frame");
     const AppControl::ImageStats drawn = AppControl::measure(rgb, width, height);
-    check(AppControl::looksDrawn(drawn) && drawn.width == width && drawn.colours >= 16,
-          "a scene looks drawn");
-    check(AppControl::describe(drawn).find("200x150") == 0, "the description starts with the size");
+    expect(AppControl::looksDrawn(drawn) && drawn.width == width && drawn.colours >= 16,
+           "a scene looks drawn");
+    expect(AppControl::describe(drawn).find("200x150") == 0,
+           "the description starts with the size");
 
     // the report and the doctor's folder checks
-    check(AppControl::report({{"a", true, "fine"}}, stdout) == AppControl::kPass &&
-              AppControl::report({{"a", true, "fine"}, {"b", false, "broken"}}, stdout) ==
-                  AppControl::kFail,
-          "one failed check fails the report");
+    expect(AppControl::report({{"a", true, "fine"}}, stdout) == AppControl::kPass &&
+               AppControl::report({{"a", true, "fine"}, {"b", false, "broken"}}, stdout) ==
+                   AppControl::kFail,
+           "one failed check fails the report");
     const fs::path home = fs::current_path();
     fs::current_path(folder);
     std::vector<AppControl::Check> checks = AppControl::environmentChecks();
-    check(!checks.empty() && checks[0].name == "track folder" && !checks[0].ok,
-          "without TrackFiles the doctor fails");
+    expect(!checks.empty() && checks[0].name == "track folder" && !checks[0].ok,
+           "without TrackFiles the doctor fails");
     fs::create_directories(folder / "TrackFiles");
     checks = AppControl::environmentChecks();
-    check(!checks.empty() && checks[0].ok && !fs::exists(folder / "TrackFiles" / ".doctor-probe"),
-          "with TrackFiles it passes and leaves nothing behind");
+    expect(!checks.empty() && checks[0].ok && !fs::exists(folder / "TrackFiles" / ".doctor-probe"),
+           "with TrackFiles it passes and leaves nothing behind");
     fs::current_path(home);
 
     fs::remove_all(folder, ignored);

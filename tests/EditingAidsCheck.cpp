@@ -4,6 +4,7 @@
 #include "ControlPoint.H"
 #include "ControlPointShape.h"
 #include "EditOverlay.h"
+#include "Expect.h"
 #include "MatrixMath.h"
 #include "Track.H"
 #include "TransformGizmo.h"
@@ -14,15 +15,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 const int kWidth = 800, kHeight = 600;
 
 // A camera at `eye` looking at `at`, y up, 45 degrees, kWidth x kHeight pixels.

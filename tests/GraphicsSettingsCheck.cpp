@@ -6,6 +6,7 @@
 // gives its details; unknown values leave a setting), the command line's
 // --graphics comes before the switches, and the first run's preset.
 #include "AppControl.h"
+#include "Expect.h"
 #include "GraphicsSettings.h"
 #include "SavedOptions.h"
 
@@ -15,15 +16,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 using Preset = GraphicsSettings::Preset;
 
 std::string text(const GraphicsSettings &g)
