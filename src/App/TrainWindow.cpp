@@ -18,8 +18,10 @@
 
 #include "TrainWindow.H"
 #include "TourShow.h"
+#include "TourStory.h"
 #include "TourAudio.h"
 #include "TrainView.H"
+#include "Ui/PixelFont.h"
 #include "VulkanGame.h"
 #include "AppControl.h"
 #include "CallBacks.H"
@@ -587,10 +589,30 @@ void TrainWindow::layOutInterface()
     // the editing aids under the menus (TrainView::layOutEditOverlay)
     if (trainView->frameShowsScene && showClock < 0)
         gui.shapes(trainView->m_editOverlay);
+    // The Auto Ride's story, part of the show: in its pictures too.
+    if (trainView->frameShowsScene && showClock >= 0 && !menu.hudHidden)
+        drawCaption(gui);
     // A check's pictures show only the scene, unless --menu opened a screen
     // (main.cpp) to see it; that screen takes no input.
     if (!automated || menu.screen() != GameMenu::Screen::None)
         menu.draw(*this, gui, glfwGetTime());
+}
+
+// The line the show has come to (TourStory.h), low in the picture on a faint
+// strip, like a film's subtitles.
+void TrainWindow::drawCaption(ui::Gui &gui) const
+{
+    const TourShow::Caption line = TourShow::storyCaption(static_cast<float>(showClock));
+    if (!line.text || line.strength <= 0)
+        return;
+    const auto alpha = [&line](float most) {
+        return static_cast<unsigned char>(most * line.strength);
+    };
+    const int width = ui::PixelFont::textWidth(line.text) + 12;
+    const int y = gui.height() - 30;
+    gui.fill({(gui.width() - width) / 2, y - 4, width, 16}, {0, 0, 0, alpha(110)});
+    gui.text(gui.width() / 2, y, line.text,
+             {line.colour[0], line.colour[1], line.colour[2], alpha(255)}, ui::Align::Center);
 }
 
 void TrainWindow::vulkanFailed(const std::string &error)
@@ -670,6 +692,8 @@ void TrainWindow::input(const InputEvent &e)
             }
             else if (e.key == 'm')
                 m_muted = !m_muted;
+            else if (keys.matches(KeyBinds::Action::HideHud, e))
+                menu.hudHidden = !menu.hudHidden; // the captions
             else if (e.key == Key::F + 5 || e.key == Key::F + 6)
             {
                 m_shot = e.key == Key::F + 6

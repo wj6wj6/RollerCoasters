@@ -112,6 +112,7 @@
 | Fly 相機下像方塊遊戲一樣建造軌道 | ✅ | `5` Fly，`6` Edit，滑鼠鎖定後左鍵敲掉、右鍵放點、`G` 搬動 |
 | 觸控板手勢（旋轉、縮放、平移） | ✅ | World 相機；[ADR 0003](adr/0003-touchpad-direct-manipulation.md) |
 | 62 點 `Grand Tour`：繞島、穿隧道、潛入海底 | ✅ | Esc →`Grand Tour`，`P` 開車 |
+| Auto Ride 的故事「帶光回家」：帶路的光、五種顏色變成煙火、黑龍回來、字幕與配樂 | ✅ | 標題畫面 `Auto Ride`；`smoke -Only story` |
 | Auto Ride 自動運鏡展示：巨龍撞門、鯨魚、海底玻璃觀景廊、TNT 礦車並行、煙火 | ✅ | 標題畫面 `Auto Ride`；F5 接手、F6 恢復 |
 | 同時支援 Windows 與 Linux | ✅ #188 | `cmake --preset linux` |
 

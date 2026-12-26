@@ -222,7 +222,9 @@ add_library(RollerCoastersCore STATIC
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
     src/Track/GrandTour.h src/Track/GrandTour.cpp
-    src/Track/TourShow.h src/Track/TourShow.cpp src/Track/TourAudio.h src/Track/TourScore.cpp
+    src/Track/TourShow.h src/Track/TourShow.cpp
+    src/Track/TourStory.h src/Track/TourStory.cpp
+    src/Track/TourAudio.h src/Track/TourScore.cpp
     src/Track/TourScenes.h src/Track/TourScenes.cpp src/Track/TourAtlas.cpp
     src/Track/TourDragon.cpp src/Track/TourGallery.cpp src/Track/TourSparks.cpp
     src/Track/TrainModel.h src/Track/TrainModel.cpp

@@ -6,7 +6,8 @@
                   (TourShow.h's seconds) to the sea life's. The dragon is in
                   TourDragon.cpp, the particles in TourSparks.cpp, the glass
                   gallery in TourGallery.cpp, the pictures in TourAtlas.cpp, the
-                  rest in TourScenes.cpp.
+                  light that leads the train in TourStory.cpp, the rest in
+                  TourScenes.cpp.
 
 *************************************************************************/
 #pragma once
@@ -29,7 +30,8 @@ SeaCreatures::Picture tntPicture(const TexturePack::Pack *pack);
 SeaCreatures::Picture tourAtlas();
 
 // Local -Z faces the train. The head leads the dive, then banks past the rider.
-void flyDragon(Sea::Life &life, float age);
+// Calm, it keeps its mouth closed.
+void flyDragon(Sea::Life &life, float age, bool calm = false);
 
 using ScenePoint = std::array<float, 3>;
 
@@ -49,6 +51,24 @@ void tourTunnel(Sea::Life &life, float t, const Sea::CaveLayout &cave);
 // White spray thrown out from both rails and bubbles left behind below
 // the surface. Each droplet has its own launch time in world space.
 void tourSpray(Sea::Life &life, float t);
+
+enum class BurstShape
+{
+    Ball,
+    Star,
+    Fan
+};
+
+// One firework: when and where it opens, in world space, so the reflections
+// and the passenger view stay in sync. `colour` is a StoryColour.
+struct Shell
+{
+    float time, x, y, z, radius;
+    int colour;
+    BurstShape shape;
+};
+constexpr int shellCount = 19;
+Shell tourShell(int k);
 
 void tourSparks(Sea::Life &life, float t);
 

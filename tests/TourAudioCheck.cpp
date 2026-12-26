@@ -1,12 +1,57 @@
 #include "TourAudio.h"
 #include "TourShow.h"
+#include "TourStory.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 
+namespace
+{
+// Mean square of the sound between two ride times, or how much of a pitch there
+// is in it (Goertzel's sum) when hertz is given.
+double level(double from, double to, double hertz = 0)
+{
+    std::array<std::int16_t, TourAudio::frames * 2> block{};
+    double sum = 0, re = 0, im = 0;
+    int count = 0;
+    for (double t = from; t < to; t += static_cast<double>(TourAudio::frames) / TourAudio::rate)
+    {
+        TourAudio::render(t, block.data());
+        for (int i = 0; i < TourAudio::frames; ++i, ++count)
+        {
+            const double mono = (block[2 * i] + block[2 * i + 1]) / 2.0;
+            const double phase = 6.283185307179586 * hertz * count / TourAudio::rate;
+            sum += mono * mono;
+            re += mono * std::cos(phase);
+            im += mono * std::sin(phase);
+        }
+    }
+    return hertz > 0 ? std::hypot(re, im) / count : std::sqrt(sum / count);
+}
+
+// The music goes out with the light and comes back; the last gift's note is
+// heard with it and again as the light rises, and not before.
+bool story()
+{
+    const auto at = [](double cue) { return TourShow::elapsedAt(cue); };
+    const double out = at(TourShow::lightOut), back = at(TourShow::lightBack);
+    const double dark = level(out + 0.6, back - 0.2), after = level(back + 0.1, back + 1.5);
+    const double last = 1174.66; // the fifth note
+    const double gem = at(TourShow::gifts[TourShow::giftCount - 1].cue) + 0.6;
+    const double rise = at(TourShow::lightRises) + 2.0;
+    const double before = level(back + 0.1, gem - 0.1, last), given = level(gem, gem + 0.4, last),
+                 waiting = level(rise - 0.4, rise, last), risen = level(rise, rise + 0.4, last);
+    std::printf("dark %.0f after %.0f, last note %.0f -> %.0f, %.0f -> %.0f\n", dark, after, before,
+                given, waiting, risen);
+    return dark < 0.6 * after && given > 4 * before && risen > 4 * waiting;
+}
+} // namespace
+
 int main()
 {
+    if (!story())
+        return 1;
     using Block = std::array<std::int16_t, TourAudio::frames * 2>;
     Block a{}, b{};
     for (double cue : {12.0, 36.12, 41.1, 61.45, 81.2, 93.68, 117.12})
