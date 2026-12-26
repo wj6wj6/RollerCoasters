@@ -23,6 +23,27 @@ using GrandTour::rideFrame;
 using GrandTour::ridePoint;
 using PixelArt::hash;
 
+// The surface break needs a clear skyline. Keep the two sides of each
+// gate on the seabed even where the track climbs above the water.
+void buildExitLights(Grid &g, float u)
+{
+    float point[3], forward[3], left[3];
+    ridePoint(u, 3, point);
+    rideFrame(u, forward, left);
+    const int cap = blockOf(fminf(point[1] + 6, 0));
+    for (float side : {-23.f, 23.f})
+    {
+        const int x = blockOf(point[0] + side * left[0]);
+        const int z = blockOf(point[2] + side * left[2]);
+        const int floor = g.top(x, z);
+        if (floor < kMinY || floor >= cap)
+            continue;
+        for (int j = floor + 1; j < cap; ++j)
+            g.put(x, j, z, j == cap - 1 || j == floor + 1 ? DARK_PRISMARINE : PRISMARINE);
+        g.put(x, cap, z, LANTERN);
+    }
+}
+
 void buildGate(Grid &g, float u, bool portal)
 {
     float c[3], forward[3], left[3];

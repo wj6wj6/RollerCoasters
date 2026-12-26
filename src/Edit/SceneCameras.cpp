@@ -292,10 +292,21 @@ static float showPitch(float story)
 }
 
 // The view matrix from eye towards at.
-static void lookFrom(const Pnt3f &eye, const Pnt3f &at, const Pnt3f &up, float view[16])
+static void lookFrom(const Pnt3f &eye, const Pnt3f &at, const Pnt3f &up, float director,
+                     float view[16])
 {
     const float from[3] = {eye.x, eye.y, eye.z};
-    const float to[3] = {at.x, at.y, at.z};
+    Pnt3f target = at;
+    const auto offset = TourShow::framing(director);
+    if (offset.right != 0 || offset.up != 0)
+    {
+        const Pnt3f forward = at + eye * -1.f;
+        Pnt3f right = forward * up;
+        right.normalize();
+        const Pnt3f vertical = right * forward;
+        target = at + (forward * up) * offset.right + vertical * offset.up;
+    }
+    const float to[3] = {target.x, target.y, target.z};
     const float skyUp[3] = {up.x, up.y, up.z};
     lookAt(from, to, skyUp, view);
 }
@@ -402,7 +413,7 @@ void SceneCameras::rideMatrices(float aspect, CameraMatrices &result)
     const Pnt3f target = rider.eye + rider.forward * 15.0f +
                          (rider.forward * rider.up) * showGlance(story) +
                          rider.up * showPitch(story);
-    lookFrom(rider.eye, target, rider.up, result.view);
+    lookFrom(rider.eye, target, rider.up, m_view.show().autoShot ? story : -1.f, result.view);
 }
 
 // The Auto Ride's rider looks and leans a little into the turn ahead. Both
@@ -476,7 +487,7 @@ void SceneCameras::chaseMatrices(float aspect, RiderFrame rider, CameraMatrices 
         fov = TourShow::fov(t) * front + fovY * blend;
     }
     perspective(fov, aspect, 0.5f, kFarPlane, result.projection);
-    lookFrom(eye, look, cameraUp, result.view);
+    lookFrom(eye, look, cameraUp, m_view.show().autoShot ? t : -1.f, result.view);
 }
 
 // The Chase camera's rig moved on to this frame: where its eye is now, the

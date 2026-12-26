@@ -1,5 +1,7 @@
 #include "Track.H"
 #include "TourShow.h"
+#include "GrandTour.h"
+#include "SeaBuild.h"
 #include "WorldShape.h"
 #include "OceanWorld.h"
 #include <cmath>
@@ -13,11 +15,46 @@ int main()
         TourShow::chaseWeight(81) != 0 || TourShow::chaseWeight(95) != 0 ||
         TourShow::chaseWeight(118) != 1)
         return 1;
+    // Check the finished grid after clearance for all three splines.
+    {
+        Sea::Grid sea;
+        Sea::buildSeaBed(sea, GrandTour::sampleRide());
+        for (float u : GrandTour::kExitGates)
+        {
+            float p[3], forward[3], left[3];
+            GrandTour::ridePoint(u, 3, p);
+            GrandTour::rideFrame(u, forward, left);
+            for (float side : {-23.f, 23.f})
+            {
+                const int x = Sea::blockOf(p[0] + side * left[0]);
+                const int z = Sea::blockOf(p[2] + side * left[2]);
+                const int top = sea.top(x, z);
+                if (top > 0 || sea.get(x, top, z) != Sea::LANTERN)
+                    return 1;
+                for (int j = top - 1; j >= Sea::kMinY; --j)
+                {
+                    const int b = sea.get(x, j, z);
+                    if (b == Sea::AIR)
+                        return 1;
+                    if (b != Sea::PRISMARINE && b != Sea::DARK_PRISMARINE)
+                        break;
+                }
+            }
+        }
+    }
+    if (TourShow::framing(64).up < 0.19f || TourShow::framing(107).right < 0.38f)
+        return 1;
     float last = TourShow::position(0);
     int wraps = 0;
     for (int frame = 1; frame <= 7200; ++frame)
     {
         float t = static_cast<float>(frame) / 60;
+        const auto aim = TourShow::framing(t), prior = TourShow::framing(t - 1.f / 60);
+        if (std::fabs(aim.right - prior.right) > 0.004f || std::fabs(aim.up - prior.up) > 0.003f)
+            return 1;
+        if ((t < 61.6f || (t >= 74.8f && t <= 104.5f) || t >= 117.3f) &&
+            (aim.right != 0 || aim.up != 0))
+            return 1;
         float w = TourShow::chaseWeight(t);
         if (!(w >= 0 && w <= 1 && std::fabs(w - TourShow::chaseWeight(t - 1.0f / 60)) < 0.016f))
             return 1;

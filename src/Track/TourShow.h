@@ -30,6 +30,22 @@ inline float chaseWeight(float t)
 {
     return fade(t, 39.3f, 40.9f) - fade(t, 42.55f, 44.25f) + fade(t, 109, 114);
 }
+// Offsets in the final camera plane, in units of viewing distance.
+// Apply once after the rider/chase blend so pull-back cannot change the pan.
+struct Framing
+{
+    float right, up;
+};
+inline Framing framing(float t)
+{
+    // Let the reef fill the upper frame, then settle before the whale glance.
+    const float reef = fade(t, 61.6f, 63.8f) - fade(t, 69.5f, 74.8f);
+    // Follow the first shells across the bay. Return to centre as the track
+    // turns toward the last star, preserving the reflection below the train.
+    const float bay = fade(t, 104.5f, 107.5f) - fade(t, 107.5f, 117.3f);
+    return {0.43f * bay, 0.20f * reef + 0.055f * bay};
+}
+
 inline float hour(float t)
 {
     // Daylight on the reef. The sun sets while the rider is in the tunnel.

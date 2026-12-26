@@ -29,6 +29,9 @@ void buildTerrain(Grid &g);
 // and spires beside it.
 void buildRocks(Grid &g);
 
+// Paired lanterns at the ascent, leaving the view across the bay open.
+void buildExitLights(Grid &g, float u);
+
 // A gate across the ride at parameter u: a round ring of marble and lapis,
 // or a square stone portal with a lamp in each upper corner. It stands
 // upright in the grid plane closest to square-on to the ride, one block

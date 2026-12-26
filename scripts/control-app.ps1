@@ -61,6 +61,12 @@ $Scenarios = @(
     @{ Name = 'show-auto-pull'; Args = @('--tour-at', '40.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-return'; Args = @('--tour-at', '43.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-coral-opengl'; Args = @('--graphics', 'high', '--tour-at', '64', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-coral-vulkan'; Args = @('--graphics', 'high', '--tour-at', '64', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-beacons-opengl'; Args = @('--graphics', 'high', '--tour-at', '105.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-beacons-vulkan'; Args = @('--graphics', 'high', '--tour-at', '105.7', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-first-shell-opengl'; Args = @('--graphics', 'high', '--tour-at', '107', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-auto-first-shell-vulkan'; Args = @('--graphics', 'high', '--tour-at', '107', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-reef'; Args = @('--tour-at', '81.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-bay'; Args = @('--tour-at', '111.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-finale'; Args = @('--tour-at', '118', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
