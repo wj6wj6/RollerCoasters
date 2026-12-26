@@ -2,22 +2,13 @@
 // clock, stands still while frozen however long that is, goes on from the
 // same moment without a jump, also when frozen several times, and asking for
 // what it already does changes nothing. The real time never stops.
+#include "Expect.h"
 #include "SceneClock.h"
 
 #include <cmath>
-#include <cstdio>
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 bool same(double a, double b)
 {
     return std::fabs(a - b) < 1e-9;

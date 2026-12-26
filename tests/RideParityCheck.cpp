@@ -19,26 +19,16 @@
 #include "BlockMesh.h"
 #include "ControlPointShape.h"
 #include "MatrixMath.h"
+#include "PictureCheck.h"
+#include "TestTrack.h"
 #include "Track.H"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
-#include "VulkanProbe.h"
-#include "VulkanRenderer.h"
 #include "VulkanRide.h"
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
-#include <glad/glad.h>
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -55,29 +45,6 @@ const float kTime[kShots] = {2.5f, 9.9f, 9.9f, 9.9f};
 const int kPointsShot = 2, kSelected = 2;
 // ... and with the smooth train (TrainModel::setSubdivision, docs/adr/0036)
 const int kSmoothShot = 3;
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
-// Eight points round a loop of radius 40 that rises and falls three times.
-CTrack loopTrack()
-{
-    CTrack track;
-    track.points.clear();
-    for (int i = 0; i < 8; ++i)
-    {
-        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
-        track.points.push_back(ControlPoint(
-            Pnt3f(40.0f * std::cos(a), 6.0f + 4.0f * std::sin(3.0f * a), 40.0f * std::sin(a))));
-    }
-    return track;
-}
-
 struct Camera
 {
     float projection[16], view[16], viewProjection[16];
@@ -99,32 +66,6 @@ Camera camera(const CTrack &track)
     return c;
 }
 
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
-// How many pixels differ by more than `tolerance` in a colour channel, and the most any differs.
-int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
-              int tolerance, int &most)
-{
-    int count = 0;
-    most = 0;
-    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
-    {
-        int worst = 0;
-        for (int c = 0; c < 3; ++c)
-            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
-        most = (std::max)(most, worst);
-        if (worst > tolerance)
-            ++count;
-    }
-    return count;
-}
-
 // Pixels that are not the clear colour.
 int drawnOn(const std::vector<unsigned char> &rgba)
 {
@@ -132,43 +73,6 @@ int drawnOn(const std::vector<unsigned char> &rgba)
     for (size_t i = 0; i + 3 < rgba.size(); i += 4)
         count += !(rgba[i] < 8 && rgba[i + 1] < 8 && rgba[i + 2] > 60 && rgba[i + 2] < 90);
     return count;
-}
-
-// TrainView::drawFrame's lights when Lighting is off, set after the camera
-// (as TerrainParityCheck sets them).
-void fixedLights()
-{
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
-    glEnable(GL_LIGHTING);
-    glEnable(GL_LIGHT0);
-    glEnable(GL_LIGHT1);
-    glEnable(GL_LIGHT2);
-    const GLfloat position1[] = {0, 1, 1, 0}, position2[] = {1, 0, 0, 0},
-                  position3[] = {0, -1, 0, 0};
-    const GLfloat yellow[] = {0.5f, 0.5f, .1f, 1.0}, white[] = {1.0f, 1.0f, 1.0f, 1.0};
-    const GLfloat blue[] = {.1f, .1f, .3f, 1.0}, gray[] = {.3f, .3f, .3f, 1.0};
-    glLightfv(GL_LIGHT0, GL_POSITION, position1);
-    glLightfv(GL_LIGHT0, GL_DIFFUSE, white);
-    glLightfv(GL_LIGHT0, GL_AMBIENT, gray);
-    glLightfv(GL_LIGHT1, GL_POSITION, position2);
-    glLightfv(GL_LIGHT1, GL_DIFFUSE, yellow);
-    glLightfv(GL_LIGHT2, GL_POSITION, position3);
-    glLightfv(GL_LIGHT2, GL_DIFFUSE, blue);
-}
-
-std::vector<unsigned char> readBack()
-{
-    glFinish();
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
-    return rgba;
 }
 
 // MatrixMath's rotate (what TrainModel builds the parts' matrices with)
@@ -199,33 +103,9 @@ float rotationDifference()
 bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float &rotationError,
                 std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_DEPTH_BITS, 24);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "RideParityCheck OpenGL", nullptr, nullptr);
+    GLFWwindow *window = openGlWindow("RideParityCheck OpenGL", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no OpenGL window";
         return false;
-    }
-    glfwMakeContextCurrent(window);
-    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) ||
-        !GLAD_GL_VERSION_2_0)
-    {
-        error = "OpenGL 2.0 functions not found";
-        glfwDestroyWindow(window);
-        return false;
-    }
-    int width = 0, height = 0;
-    glfwGetFramebufferSize(window, &width, &height);
-    if (width != kWidth || height != kHeight)
-    {
-        error =
-            "the OpenGL window is not " + std::to_string(kWidth) + "x" + std::to_string(kHeight);
-        glfwDestroyWindow(window);
-        return false;
-    }
     rotationError = rotationDifference();
     GLenum glError = GL_NO_ERROR;
     {
@@ -255,7 +135,7 @@ bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float
                     glColor3ubv(colour);
                     track.points[i].draw();
                 }
-            shots[shot] = readBack();
+            shots[shot] = readBack(kWidth, kHeight);
         }
         TrainModel::setSubdivision(0);
         glError = glGetError();
@@ -276,16 +156,9 @@ bool drawOpenGL(CTrack track, std::vector<unsigned char> (&shots)[kShots], float
 bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
                 VulkanRenderer::Info &info, int &draws, bool &replaced, std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "RideParityCheck Vulkan", nullptr, nullptr);
+    GLFWwindow *window = vulkanWindow("RideParityCheck Vulkan", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no Vulkan window";
         return false;
-    }
     bool ok = false;
     {
         VulkanRenderer renderer;
@@ -321,30 +194,7 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
                     points.clear();
                 ride.setPoints(points);
                 ride.set(camera(track).viewProjection, BlockMesh::basicLights(false));
-                if (!renderer.captureNext())
-                {
-                    error = "the swapchain's pictures cannot be copied from";
-                    ok = false;
-                    break;
-                }
-                uint32_t width = 0, height = 0;
-                bool got = false;
-                for (int i = 0; i < 5 && !got; ++i)
-                {
-                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), {&ride}))
-                        break;
-                    got = renderer.captured(shots[shot], width, height);
-                }
-                if (got && (width != static_cast<uint32_t>(kWidth) ||
-                            height != static_cast<uint32_t>(kHeight)))
-                {
-                    error = "the Vulkan picture is " + std::to_string(width) + "x" +
-                            std::to_string(height);
-                    got = false;
-                }
-                else if (!got && error.empty())
-                    error = "no frame was read back";
-                ok = got;
+                ok = captureFrame(renderer, kSky, {&ride}, kWidth, kHeight, shots[shot], error);
                 draws = ride.drawCalls();
             }
         }
@@ -360,25 +210,10 @@ bool drawVulkan(CTrack track, std::vector<unsigned char> (&shots)[kShots],
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false;
-    std::string save;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            save = argv[++i];
-    }
-    auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        // what was checked before (the data) still counts
-        return require || failures > 0 ? 1 : 0;
-    };
+    const CheckOptions options(argc, argv);
 
     // The data both renderers draw from, without OpenGL.
-    const CTrack track = loopTrack();
+    const CTrack track = loopTrack(40.0f, 6.0f, 4.0f, 0.0f, 0.0f);
     {
         TrackMesh mesh;
         mesh.update(track, kSpline);
@@ -436,17 +271,11 @@ int main(int argc, char **argv)
         expect(open && carried, "each part carries its car's sky light (at most 1)");
     }
 
-    if (volkInitialize() != VK_SUCCESS)
-        return skip("no Vulkan loader");
-    const VulkanProbe::Report probe = VulkanProbe::probe();
-    if (probe.chosen < 0)
-        return skip(probe.error);
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
-    if (!glfwInit())
-        return skip("no window system (GLFW)");
+    std::string error;
+    if (!startVulkan(error))
+        return options.skip(error);
 
     std::vector<unsigned char> opengl[kShots], vk[kShots];
-    std::string error;
     float rotationError = 1.0f;
     const bool glDrew = drawOpenGL(track, opengl, rotationError, error);
     if (!glDrew)
@@ -470,18 +299,15 @@ int main(int argc, char **argv)
     expect(vkDrew, "Vulkan drew the ride");
     std::printf("Vulkan on %s, %s, validation %s; %d draws in the last shot\n", info.gpu.c_str(),
                 info.format.c_str(), info.validation ? "on" : "not installed", draws);
-    if (requireValidation)
-        expect(info.validation, "the validation layer was on");
-    if (info.validation)
-        expect(info.validationErrors == 0, "the validation layer found no errors");
+    options.checkValidation(info);
 
     for (int shot = 0; shot < kShots; ++shot)
     {
         const std::string n = std::to_string(shot);
-        if (!save.empty() && !opengl[shot].empty())
-            savePpm(save + "-opengl-" + n + ".ppm", opengl[shot]);
-        if (!save.empty() && !vk[shot].empty())
-            savePpm(save + "-vulkan-" + n + ".ppm", vk[shot]);
+        if (!options.save.empty() && !opengl[shot].empty())
+            savePpm(options.save + "-opengl-" + n + ".ppm", opengl[shot], kWidth, kHeight);
+        if (!options.save.empty() && !vk[shot].empty())
+            savePpm(options.save + "-vulkan-" + n + ".ppm", vk[shot], kWidth, kHeight);
         if (!glDrew || !vkDrew)
             continue;
         const int total = kWidth * kHeight;

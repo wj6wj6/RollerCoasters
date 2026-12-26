@@ -1,21 +1,12 @@
 // Checks the control point move handles: that the handle under the mouse is found, and that
 // dragging a handle moves the point exactly under the mouse and only along what the handle allows.
+#include "Expect.h"
 #include "TransformGizmo.h"
 
 #include <cmath>
-#include <cstdio>
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // A camera at `eye` looking at the origin, y up, 60 degree field of view, 800 x 600 pixels.
 TransformGizmo::Camera lookAtOrigin(double ex, double ey, double ez)
 {

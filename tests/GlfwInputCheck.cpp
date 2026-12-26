@@ -2,6 +2,7 @@
 // (Input.H): keys by their FLTK-era numbers (letters lower case, keypad and function keys),
 // modifiers and held buttons in the state, the mouse position on every event, Drag only with a
 // button down, wheel signs, double clicks within time and distance, and forgetClick().
+#include "Expect.h"
 #include "Utilities/GlfwInput.H"
 #include "Utilities/Platform.H"
 
@@ -9,18 +10,6 @@
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
-
-namespace
-{
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-} // namespace
 
 int main()
 {

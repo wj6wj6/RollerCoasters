@@ -5,6 +5,7 @@
 // drawn early (Windows' WM_PAINT while the window is dragged or resized draws
 // at once), and starts afresh when the cap changes. The menu's
 // choices and the values read from data/options.txt.
+#include "Expect.h"
 #include "FramePacer.h"
 
 #include <cmath>
@@ -12,15 +13,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 bool near(double a, double b)
 {
     return std::fabs(a - b) < 1e-9;

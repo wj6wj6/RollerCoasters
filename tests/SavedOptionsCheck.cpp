@@ -1,21 +1,10 @@
 // data/options.txt (SavedOptions.h): the renderer is read and written as "renderer:opengl" or
 // "renderer:vulkan", a missing or unknown value leaves Vulkan (the default), and lines another
 // version wrote come back out unchanged; the frame-rate cap is "maxFps:<n>" or "maxFps:display".
+#include "Expect.h"
 #include "SavedOptions.h"
 
 #include <cstdio>
-
-namespace
-{
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-} // namespace
 
 int main()
 {

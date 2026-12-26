@@ -1,20 +1,12 @@
 // Checks that water spreads the way it does in a block game (WaterFlow.h): down first, seven
 // cells sideways at most, and sideways only towards the nearest way down within four cells.
+#include "Expect.h"
 #include "WaterFlow.h"
 
 #include <cstdio>
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // A 31 x 6 x 31 field with a solid floor at y = 0 and y = 1 the air above it.
 WaterFlow::Field floorField()
 {

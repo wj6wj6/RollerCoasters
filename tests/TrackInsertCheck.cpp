@@ -1,6 +1,7 @@
 // Checks adding a control point on the track: the track still passes through the spot clicked,
 // the new point goes between the two points around it with a blended tilt, the train keeps its
 // place, and the spot under the mouse is found on screen.
+#include "Expect.h"
 #include "TrackInsert.h"
 
 #include <cmath>
@@ -9,15 +10,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 float distance(const Pnt3f &a, const Pnt3f &b)
 {
     const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;

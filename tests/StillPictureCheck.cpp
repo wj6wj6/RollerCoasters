@@ -1,6 +1,7 @@
 // When Path Tracing averages its pictures (StillPicture.h, ADR 0037 stage 4): only while nothing
 // changes, from the first again after anything did, with a camera that eases to its place taken as
 // arrived; and the part of a pixel each picture is moved by: all over the pixel, evenly.
+#include "Expect.h"
 #include "StillPicture.h"
 
 #include "MatrixMath.h"
@@ -9,18 +10,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
-
-namespace
-{
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-} // namespace
 
 int main()
 {

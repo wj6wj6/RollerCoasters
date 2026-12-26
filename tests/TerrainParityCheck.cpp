@@ -23,26 +23,16 @@
 #include "LandTextures.h"
 #include "LandWorld.h"
 #include "MatrixMath.h"
+#include "PictureCheck.h"
 #include "PixelArt.h"
 #include "SeeThroughBlocks.h"
-#include "VulkanProbe.h"
-#include "VulkanRenderer.h"
 #include "VulkanTerrain.h"
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
-#include <glad/glad.h>
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -50,15 +40,6 @@ namespace
 {
 const int kWidth = 640, kHeight = 480;
 const float kSky[4] = {0.0f, 0.0f, 0.3f, 0.0f}; // TrainView's clear colour, Lighting off
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 struct Camera
 {
     float projection[16], view[16], viewProjection[16];
@@ -80,14 +61,6 @@ Camera camera(bool scenery)
     return c;
 }
 
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
 // The textures both renderers are given: LandTextures', but the glass clearer (step 10e). The
 // built-in glass and water are more than half opaque, so the alpha cut (GL_GREATER 0.5, and
 // blocks.frag's discard) would keep them anyway; a texture pack's glass may not be. OpenGL
@@ -103,94 +76,14 @@ PixelArt::Image texture(int t)
     return pixels;
 }
 
-// How many pixels differ by more than `tolerance` in a colour channel (alpha is not compared:
-// the window's alpha is not shown), and the most any differs.
-int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
-              int tolerance, int &most)
-{
-    int count = 0;
-    most = 0;
-    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
-    {
-        int worst = 0;
-        for (int c = 0; c < 3; ++c)
-            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
-        most = (std::max)(most, worst);
-        if (worst > tolerance)
-            ++count;
-    }
-    return count;
-}
-
-// TrainView::drawFrame's lights when Lighting is off, set the way it sets them: after the
-// camera, so their directions are in world space.
-void fixedLights()
-{
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
-    glEnable(GL_LIGHTING);
-    glEnable(GL_LIGHT0);
-    glEnable(GL_LIGHT1);
-    glEnable(GL_LIGHT2);
-    const GLfloat position1[] = {0, 1, 1, 0}, position2[] = {1, 0, 0, 0},
-                  position3[] = {0, -1, 0, 0};
-    const GLfloat yellow[] = {0.5f, 0.5f, .1f, 1.0}, white[] = {1.0f, 1.0f, 1.0f, 1.0};
-    const GLfloat blue[] = {.1f, .1f, .3f, 1.0}, gray[] = {.3f, .3f, .3f, 1.0};
-    glLightfv(GL_LIGHT0, GL_POSITION, position1);
-    glLightfv(GL_LIGHT0, GL_DIFFUSE, white);
-    glLightfv(GL_LIGHT0, GL_AMBIENT, gray);
-    glLightfv(GL_LIGHT1, GL_POSITION, position2);
-    glLightfv(GL_LIGHT1, GL_DIFFUSE, yellow);
-    glLightfv(GL_LIGHT2, GL_POSITION, position3);
-    glLightfv(GL_LIGHT2, GL_DIFFUSE, blue);
-}
-
-std::vector<unsigned char> readBack()
-{
-    glFinish();
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
-    return rgba;
-}
-
 // OpenGL: the island as LandWorld::draw() draws it, twice (fixed lights, then the shader).
 bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera &cam,
                 std::vector<unsigned char> &fixed, std::vector<unsigned char> &shader,
                 std::vector<unsigned char> &shaderWithout, bool &lightsMatch, std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_DEPTH_BITS, 24);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "TerrainParityCheck OpenGL", nullptr, nullptr);
+    GLFWwindow *window = openGlWindow("TerrainParityCheck OpenGL", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no OpenGL window";
         return false;
-    }
-    glfwMakeContextCurrent(window);
-    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) ||
-        !GLAD_GL_VERSION_2_0)
-    {
-        error = "OpenGL 2.0 functions not found";
-        glfwDestroyWindow(window);
-        return false;
-    }
-    int width = 0, height = 0;
-    glfwGetFramebufferSize(window, &width, &height);
-    if (width != kWidth || height != kHeight)
-    {
-        error =
-            "the OpenGL window is not " + std::to_string(kWidth) + "x" + std::to_string(kHeight);
-        glfwDestroyWindow(window);
-        return false;
-    }
 
     // the textures by name, the meshes in an arena (LandWorld::prepare's work)
     std::vector<unsigned int> names(LandTextures::TEXTURE_COUNT);
@@ -260,10 +153,10 @@ bool drawOpenGL(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
         arena.draw(visiblePlants, 0);
         glDisable(GL_ALPHA_TEST);
         if (pass == 1)
-            shaderWithout = readBack(); // (to see where the water and the glass are)
+            shaderWithout = readBack(kWidth, kHeight); // (to see where the water and the glass are)
         // step 10e: the water and the glass last, blended (LandWorld::drawWater)
         arena.drawSeeThrough(visibleSeeThrough, 0);
-        (pass == 0 ? fixed : shader) = readBack();
+        (pass == 0 ? fixed : shader) = readBack(kWidth, kHeight);
     }
     BlockMesh::useShader(true);
     const GLenum glError = glGetError();
@@ -288,16 +181,9 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
                 VulkanRenderer::Info &info, int &chunksDrawn, int &draws, int &seeThroughDraws,
                 std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "TerrainParityCheck Vulkan", nullptr, nullptr);
+    GLFWwindow *window = vulkanWindow("TerrainParityCheck Vulkan", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no Vulkan window";
         return false;
-    }
     bool ok = false;
     {
         VulkanRenderer renderer;
@@ -315,32 +201,10 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
         {
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
             auto capture = [&](bool seeThrough, std::vector<unsigned char> &out) {
-                if (!renderer.captureNext())
-                {
-                    error = "the swapchain's pictures cannot be copied from";
-                    return false;
-                }
-                uint32_t width = 0, height = 0;
-                bool got = false;
-                for (int i = 0; i < 5 && !got; ++i)
-                {
-                    std::vector<VulkanRenderer::Overlay *> overlays = {&terrain};
-                    if (seeThrough)
-                        overlays.push_back(&terrain.seeThrough());
-                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), overlays))
-                        return false;
-                    got = renderer.captured(out, width, height);
-                }
-                if (got && (width != static_cast<uint32_t>(kWidth) ||
-                            height != static_cast<uint32_t>(kHeight)))
-                {
-                    error = "the Vulkan picture is " + std::to_string(width) + "x" +
-                            std::to_string(height);
-                    return false;
-                }
-                if (!got && error.empty())
-                    error = "no frame was read back";
-                return got;
+                std::vector<VulkanRenderer::Overlay *> overlays = {&terrain};
+                if (seeThrough)
+                    overlays.push_back(&terrain.seeThrough());
+                return captureFrame(renderer, kSky, overlays, kWidth, kHeight, out, error);
             };
             ok = capture(true, rgba);
             chunksDrawn = terrain.chunksDrawn();
@@ -363,24 +227,8 @@ bool drawVulkan(const std::vector<LandWorld::PackedChunk> &chunks, const Camera 
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false, scenery = false;
-    std::string save;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--scenery") == 0)
-            scenery = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            save = argv[++i];
-    }
-    auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        // what was checked before (the meshes, the mip levels) still counts
-        return require || failures > 0 ? 1 : 0;
-    };
+    const CheckOptions options(argc, argv);
+    const bool scenery = given(argc, argv, "--scenery");
 
     // The island's chunks, as VulkanTerrain is given them, without OpenGL.
     std::vector<LandWorld::PackedChunk> chunks;
@@ -422,18 +270,12 @@ int main(int argc, char **argv)
                "the mip levels halve down to 1 x 1");
     }
 
-    if (volkInitialize() != VK_SUCCESS)
-        return skip("no Vulkan loader");
-    const VulkanProbe::Report probe = VulkanProbe::probe();
-    if (probe.chosen < 0)
-        return skip(probe.error);
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
-    if (!glfwInit())
-        return skip("no window system (GLFW)");
+    std::string error;
+    if (!startVulkan(error))
+        return options.skip(error);
 
     const Camera cam = camera(scenery);
     std::vector<unsigned char> fixed, shaded, shadedWithout, vk, vkWithout;
-    std::string error;
     bool lightsMatch = false;
     const bool glDrew = drawOpenGL(chunks, cam, fixed, shaded, shadedWithout, lightsMatch, error);
     if (!glDrew)
@@ -455,19 +297,16 @@ int main(int argc, char **argv)
                 chunksDrawn, chunks.size(), draws, seeThroughDraws);
     if (vkDrew)
         expect(seeThroughDraws > 0, "the water and the glass were drawn into the window");
-    if (requireValidation)
-        expect(info.validation, "the validation layer was on");
-    if (info.validation)
-        expect(info.validationErrors == 0, "the validation layer found no errors");
+    options.checkValidation(info);
 
-    if (!save.empty())
+    if (!options.save.empty())
     {
         if (!fixed.empty())
-            savePpm(save + "-fixed.ppm", fixed);
+            savePpm(options.save + "-fixed.ppm", fixed, kWidth, kHeight);
         if (!shaded.empty())
-            savePpm(save + "-shader.ppm", shaded);
+            savePpm(options.save + "-shader.ppm", shaded, kWidth, kHeight);
         if (!vk.empty())
-            savePpm(save + "-vulkan.ppm", vk);
+            savePpm(options.save + "-vulkan.ppm", vk, kWidth, kHeight);
     }
     if (glDrew && vkDrew)
     {

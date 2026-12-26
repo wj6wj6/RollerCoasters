@@ -5,6 +5,7 @@
 // picture is laid out on a square as both renderers take it, and the quads (Mobs::quads, no
 // OpenGL) are the boxes' faces, placed by the matrix given, their texture coordinates in the
 // square atlas, the limbs swinging with the stride.
+#include "Expect.h"
 #include "MatrixMath.h"
 #include "Mobs.h"
 
@@ -14,15 +15,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 bool opaque(const Mobs::Picture &p, int x0, int y0, int w, int h)
 {
     for (int y = y0; y < y0 + h; ++y)
