@@ -522,148 +522,25 @@ int TrainView::handleInput(const InputEvent &e)
         return 1;
 
     // The observer camera takes held keys, right drags and the wheel.
-    if (tw->settings.camera == CameraView::Fly)
-    {
-        if (mouseCaptured)
-        {
-            switch (e.type)
-            {
-            case InputType::Move:
-            case InputType::Drag: {
-                // The cursor is hidden and kept at the centre; its offset is the turn.
-                const int dx = e.x - w() / 2;
-                const int dy = e.y - h() / 2;
-                if (dx != 0 || dy != 0)
-                {
-                    flyCam.mouseLook((float)dx, (float)dy);
-                    centerCursor();
-                }
-                return 1;
-            }
-            // With Edit on the mouse buttons build, as in Minecraft: left
-            // removes the point at the crosshair, right places a new one,
-            // middle selects (picks) it. With Edit off a right click uses
-            // what is in hand, as in Minecraft: throws a stone into the
-            // sea at the crosshair (seen with World > Waves on Wave
-            // Equation); the others do nothing.
-            case InputType::Push:
-                if (canEdit())
-                    flyBuildClick(e.button);
-                else if (e.button == Mouse::Right)
-                    dropStone(w() / 2, h() / 2);
-                return 1;
-            case InputType::Release:
-                return 1;
-            case InputType::Unfocus:
-            case InputType::Hide:
-                setMouseCaptured(false);
-                break;
-            default:
-                break;
-            }
-        }
-        // Esc frees the mouse; it must not reach the window, which would close.
-        if (e.type == InputType::KeyDown && e.key == Key::Escape)
-        {
-            setMouseCaptured(false);
-            return 1;
-        }
-        // Editing commands first: none of them is a flying key (see
-        // EditKeys.h), so G, R, Alt + D, Delete and Ctrl + Z still work here.
-        if (e.type == InputType::KeyDown && editKey(e))
-            return 1;
-        // building: the wheel sets how far ahead a new point goes
-        if (e.type == InputType::Wheel && flyBuilding())
-        {
-            adjustPlaceDepth(e.dy);
-            return 1;
-        }
-        const float speedBefore = flyCam.speed();
-        const int used = flyCam.handle(e);
-        if (flyCam.speed() != speedBefore)
-            damage(1); // the panel shows the new speed
-        if (used)
-            return 1;
-        // Home puts the observer back at the world camera's viewpoint (R
-        // tilts the selected control point).
-        if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyToWorld, e))
-        {
-            placeFlyCamAtWorldView();
-            return 1;
-        }
-        // F turns to face the train, so it is easy to find again.
-        if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyFaceTrain, e))
-        {
-            const Pnt3f target = trainPosition();
-            flyCam.lookAt(target.x, target.y, target.z);
-            return 1;
-        }
-    }
-
-    // remember what button was used
-    static int last_push;
+    if (tw->settings.camera == CameraView::Fly && flyEvent(e))
+        return 1;
 
     switch (e.type)
     {
     // Mouse button being pushed event
     case InputType::Push:
-        last_push = e.button;
-        // if the left button be pushed is left mouse button
-        if (last_push == Mouse::Left)
-        {
-            const int mx = e.x;
-            const int my = e.y;
-            // a handle of the selected point wins over picking another point
-            if (canEdit() && hasSelection() && m_editCameraValid)
-            {
-                const Pnt3f &p = m_pTrack->points[static_cast<size_t>(selectedCube)].pos;
-                const float position[3] = {p.x, p.y, p.z};
-                const TransformGizmo::Handle handle =
-                    TransformGizmo::pick(m_editCamera, position, m_gizmoSize, mx, my);
-                if (handle != TransformGizmo::NONE)
-                {
-                    beginEdit(EDIT_DRAG, handle, mx, my);
-                    return 1;
-                }
-            }
-            doPick(mx, my);
-            // dragging a point by its body moves it parallel to the screen;
-            // dragging empty space orbits (Alt pans), so one finger is enough on a touchpad
-            if (canEdit() && hasSelection() && m_editCameraValid)
-                beginEdit(EDIT_DRAG, TransformGizmo::VIEW, mx, my);
-            else if (selectedCube < 0 && tw->settings.camera == CameraView::World)
-                arcball.beginDrag(mx, my, (e.state & Mod::Alt) != 0);
-            // In the observer camera a click on empty space captures the mouse
-            // for spectator-style mouse look (Esc frees it).
-            else if (selectedCube < 0 && tw->settings.camera == CameraView::Fly)
-                setMouseCaptured(true);
-            damage(1);
-            return 1;
-        }
-        // the middle button selects the point under the mouse (picks it, as
-        // in a block game), without moving anything; C does the same
-        if (last_push == Mouse::Middle && canEdit())
-        {
-            selectedCube = pointUnderMouse(e.x, e.y);
-            tw->damageMe();
-            return 1;
-        }
-        break;
+        return pushEvent(e) ? 1 : 0;
 
         // Mouse button release event
     case InputType::Release: // button release
         damage(1);
-        last_push = 0;
         return 1;
 
     // highlight the handle under the mouse
     case InputType::Move:
-        if (canEdit() && hasSelection() && m_editCameraValid)
+        if (handlesShown())
         {
-            const Pnt3f &p = m_pTrack->points[static_cast<size_t>(selectedCube)].pos;
-            const float position[3] = {p.x, p.y, p.z};
-            const TransformGizmo::Handle handle =
-                TransformGizmo::pick(m_editCamera, position, m_gizmoSize, e.x, e.y);
+            const TransformGizmo::Handle handle = handleAt(e.x, e.y);
             if (handle != m_hoverHandle)
             {
                 m_hoverHandle = handle;
@@ -703,6 +580,147 @@ int TrainView::handleInput(const InputEvent &e)
     }
 
     return 0;
+}
+
+// The observer camera's events: the mouse while it steers, the editing
+// commands, then flying. True when used.
+bool TrainView::flyEvent(const InputEvent &e)
+{
+    if (mouseCaptured && capturedMouseEvent(e))
+        return true;
+    // Esc frees the mouse; it must not reach the window, which would close.
+    if (e.type == InputType::KeyDown && e.key == Key::Escape)
+    {
+        setMouseCaptured(false);
+        return true;
+    }
+    // Editing commands first: none of them is a flying key (see
+    // EditKeys.h), so G, R, Alt + D, Delete and Ctrl + Z still work here.
+    if (e.type == InputType::KeyDown && editKey(e))
+        return true;
+    // building: the wheel sets how far ahead a new point goes
+    if (e.type == InputType::Wheel && flyBuilding())
+    {
+        adjustPlaceDepth(e.dy);
+        return true;
+    }
+    const float speedBefore = flyCam.speed();
+    const int used = flyCam.handle(e);
+    if (flyCam.speed() != speedBefore)
+        damage(1); // the panel shows the new speed
+    if (used)
+        return true;
+    // Home puts the observer back at the world camera's viewpoint (R
+    // tilts the selected control point).
+    if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyToWorld, e))
+    {
+        placeFlyCamAtWorldView();
+        return true;
+    }
+    // F turns to face the train, so it is easy to find again.
+    if (e.type == InputType::KeyDown && tw->keys.matches(KeyBinds::Action::FlyFaceTrain, e))
+    {
+        const Pnt3f target = trainPosition();
+        flyCam.lookAt(target.x, target.y, target.z);
+        return true;
+    }
+    return false;
+}
+
+// The mouse while it steers the observer camera (setMouseCaptured). True
+// when used; losing the focus frees it and goes on to the camera.
+bool TrainView::capturedMouseEvent(const InputEvent &e)
+{
+    switch (e.type)
+    {
+    case InputType::Move:
+    case InputType::Drag: {
+        // The cursor is hidden and kept at the centre; its offset is the turn.
+        const int dx = e.x - w() / 2;
+        const int dy = e.y - h() / 2;
+        if (dx != 0 || dy != 0)
+        {
+            flyCam.mouseLook((float)dx, (float)dy);
+            centerCursor();
+        }
+        return true;
+    }
+    // With Edit on the mouse buttons build, as in Minecraft: left
+    // removes the point at the crosshair, right places a new one,
+    // middle selects (picks) it. With Edit off a right click uses
+    // what is in hand, as in Minecraft: throws a stone into the
+    // sea at the crosshair (seen with World > Waves on Wave
+    // Equation); the others do nothing.
+    case InputType::Push:
+        if (canEdit())
+            flyBuildClick(e.button);
+        else if (e.button == Mouse::Right)
+            dropStone(w() / 2, h() / 2);
+        return true;
+    case InputType::Release:
+        return true;
+    case InputType::Unfocus:
+    case InputType::Hide:
+        setMouseCaptured(false);
+        return false;
+    default:
+        return false;
+    }
+}
+
+// Are the selected point's handles on screen, and which one is at window
+// pixel (mouseX, mouseY)?
+bool TrainView::handlesShown() const
+{
+    return canEdit() && hasSelection() && m_editCameraValid;
+}
+
+TransformGizmo::Handle TrainView::handleAt(int mouseX, int mouseY) const
+{
+    const Pnt3f &p = m_pTrack->points[static_cast<size_t>(selectedCube)].pos;
+    const float position[3] = {p.x, p.y, p.z};
+    return TransformGizmo::pick(m_editCamera, position, m_gizmoSize, mouseX, mouseY);
+}
+
+// A mouse button pressed that no camera took: left picks and drags, middle
+// selects. True when used.
+bool TrainView::pushEvent(const InputEvent &e)
+{
+    if (e.button == Mouse::Left)
+    {
+        // a handle of the selected point wins over picking another point
+        if (handlesShown())
+        {
+            const TransformGizmo::Handle handle = handleAt(e.x, e.y);
+            if (handle != TransformGizmo::NONE)
+            {
+                beginEdit(EDIT_DRAG, handle, e.x, e.y);
+                return true;
+            }
+        }
+        doPick(e.x, e.y);
+        // dragging a point by its body moves it parallel to the screen;
+        // dragging empty space orbits (Alt pans), so one finger is enough on a touchpad
+        if (handlesShown())
+            beginEdit(EDIT_DRAG, TransformGizmo::VIEW, e.x, e.y);
+        else if (selectedCube < 0 && tw->settings.camera == CameraView::World)
+            arcball.beginDrag(e.x, e.y, (e.state & Mod::Alt) != 0);
+        // In the observer camera a click on empty space captures the mouse
+        // for spectator-style mouse look (Esc frees it).
+        else if (selectedCube < 0 && tw->settings.camera == CameraView::Fly)
+            setMouseCaptured(true);
+        damage(1);
+        return true;
+    }
+    // the middle button selects the point under the mouse (picks it, as
+    // in a block game), without moving anything; C does the same
+    if (e.button == Mouse::Middle && canEdit())
+    {
+        selectedCube = pointUnderMouse(e.x, e.y);
+        tw->damageMe();
+        return true;
+    }
+    return false;
 }
 
 //************************************************************************
@@ -1325,6 +1343,62 @@ bool TrainView::editKey(const InputEvent &e)
     }
 }
 
+// A white box round the control point at p: the one a left click removes.
+static void paintPointBox(EditOverlay::Painter &painter, const Pnt3f &p)
+{
+    const float e = 2.6f; // a little larger than the point's cube
+    const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f);
+    const auto corner = [&](int x, int y, int z, float out[3]) {
+        out[0] = p.x + static_cast<float>(x) * e;
+        out[1] = p.y + static_cast<float>(y) * e;
+        out[2] = p.z + static_cast<float>(z) * e;
+    };
+    // the top and bottom squares, then the four upright edges
+    const int round[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    float from[3], to[3];
+    for (int y = -1; y <= 1; y += 2)
+        for (int i = 0; i < 4; ++i)
+        {
+            corner(round[i][0], y, round[i][1], from);
+            corner(round[(i + 1) % 4][0], y, round[(i + 1) % 4][1], to);
+            painter.line(from, to, 2.0f, white);
+        }
+    for (const int *c : round)
+    {
+        corner(c[0], -1, c[1], from);
+        corner(c[0], 1, c[1], to);
+        painter.line(from, to, 2.0f, white);
+    }
+}
+
+// The Fly camera's crosshair at the centre of a w x h view.
+static void paintCrosshair(EditOverlay::Painter &painter, int w, int h)
+{
+    const float cx = static_cast<float>(w) * .5f, cy = static_cast<float>(h) * .5f;
+    const ui::Color mark = EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.7f);
+    painter.flatLine(cx - 8, cy, cx - 3, cy, 2.0f, mark);
+    painter.flatLine(cx + 3, cy, cx + 8, cy, 2.0f, mark);
+    painter.flatLine(cx, cy - 8, cx, cy - 3, 2.0f, mark);
+    painter.flatLine(cx, cy + 3, cx, cy + 8, 2.0f, mark);
+}
+
+static const char *cameraTitle(CameraView camera)
+{
+    switch (camera)
+    {
+    case CameraView::Top:
+        return "Top Orthographic";
+    case CameraView::Train:
+        return "Train Camera";
+    case CameraView::Chase:
+        return "Chase Camera";
+    case CameraView::Fly:
+        return "Fly Camera";
+    default:
+        return "User Perspective";
+    }
+}
+
 // Lays out the handles on the selected point and the other editing aids
 // (into m_editOverlay, which the interface draws: EditOverlay.h) and updates
 // the status line, with the camera this frame was drawn with. No OpenGL, so
@@ -1336,8 +1410,7 @@ void TrainView::layOutEditOverlay()
         return;
     EditOverlay::Painter painter(m_editCamera, m_editOverlay);
 
-    const bool selected = canEdit() && hasSelection();
-    if (selected)
+    if (canEdit() && hasSelection())
     {
         const ControlPoint &point = m_pTrack->points[static_cast<size_t>(selectedCube)];
         const float position[3] = {point.pos.x, point.pos.y, point.pos.z};
@@ -1358,8 +1431,6 @@ void TrainView::layOutEditOverlay()
         TrainModel::paintCage(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                               animationTime(), painter);
 
-    // adding a point: a marker where it would go, drawn over everything
-    const bool placing = m_placing && canEdit();
     // building in Fly: a ghost point where a right click would put one, and a
     // white box on the point a left click would remove
     const bool building = flyBuilding();
@@ -1367,77 +1438,47 @@ void TrainView::layOutEditOverlay()
     if (building)
         updateFlyPlace();
     if (aimed >= 0)
-    {
-        const Pnt3f &p = m_pTrack->points[static_cast<size_t>(aimed)].pos;
-        const float e = 2.6f; // a little larger than the point's cube
-        const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f);
-        const auto corner = [&](int x, int y, int z, float out[3]) {
-            out[0] = p.x + static_cast<float>(x) * e;
-            out[1] = p.y + static_cast<float>(y) * e;
-            out[2] = p.z + static_cast<float>(z) * e;
-        };
-        // the top and bottom squares, then the four upright edges
-        const int round[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-        float from[3], to[3];
-        for (int y = -1; y <= 1; y += 2)
-            for (int i = 0; i < 4; ++i)
-            {
-                corner(round[i][0], y, round[i][1], from);
-                corner(round[(i + 1) % 4][0], y, round[(i + 1) % 4][1], to);
-                painter.line(from, to, 2.0f, white);
-            }
-        for (const int *c : round)
-        {
-            corner(c[0], -1, c[1], from);
-            corner(c[0], 1, c[1], to);
-            painter.line(from, to, 2.0f, white);
-        }
-    }
-    if ((placing && m_placeHit) || building)
-    {
-        // In Fly the dot is off the track: a line shows where it joins the
-        // track, and a nearer dot is drawn bigger, to judge the distance.
-        const ui::Color yellow = EditOverlay::colour(1.0f, 0.85f, 0.1f);
-        const float spot[3] = {m_placeSpot.x, m_placeSpot.y, m_placeSpot.z};
-        float dotSize = 10.0f;
-        if (building)
-        {
-            const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
-            const Pnt3f joint = m_pTrack->evaluatePosition(m_placeU, splineType);
-            const float to[3] = {joint.x, joint.y, joint.z};
-            painter.line(spot, to, 2.0f, yellow);
-            dotSize = 600.0f / m_placeDepth;
-            if (dotSize < 6.0f)
-                dotSize = 6.0f;
-            if (dotSize > 24.0f)
-                dotSize = 24.0f;
-        }
-        painter.dot(spot, dotSize + 5.0f, EditOverlay::colour(0.05f, 0.05f, 0.05f), false);
-        painter.dot(spot, dotSize, yellow, false);
-    }
-
-    // the Fly camera's crosshair at the view centre
+        paintPointBox(painter, m_pTrack->points[static_cast<size_t>(aimed)].pos);
+    // adding a point: a marker where it would go, drawn over everything
+    if ((m_placing && canEdit() && m_placeHit) || building)
+        layOutPlaceMarker(painter, building);
     if (tw->settings.camera == CameraView::Fly)
-    {
-        const float cx = static_cast<float>(w()) * .5f, cy = static_cast<float>(h()) * .5f;
-        const ui::Color mark = EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.7f);
-        painter.flatLine(cx - 8, cy, cx - 3, cy, 2.0f, mark);
-        painter.flatLine(cx + 3, cy, cx + 8, cy, 2.0f, mark);
-        painter.flatLine(cx, cy - 8, cx, cy - 3, 2.0f, mark);
-        painter.flatLine(cx, cy + 3, cx, cy + 8, 2.0f, mark);
-    }
+        paintCrosshair(painter, w(), h());
 
-    // one line about what the view is doing
+    // the interface shows it above the hotbar (GameMenu.cpp)
+    m_statusText = statusLine(building, aimed);
+}
+
+// The dot where a new point would go.
+void TrainView::layOutPlaceMarker(EditOverlay::Painter &painter, bool building) const
+{
+    // In Fly the dot is off the track: a line shows where it joins the
+    // track, and a nearer dot is drawn bigger, to judge the distance.
+    const ui::Color yellow = EditOverlay::colour(1.0f, 0.85f, 0.1f);
+    const float spot[3] = {m_placeSpot.x, m_placeSpot.y, m_placeSpot.z};
+    float dotSize = 10.0f;
+    if (building)
+    {
+        const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+        const Pnt3f joint = m_pTrack->evaluatePosition(m_placeU, splineType);
+        const float to[3] = {joint.x, joint.y, joint.z};
+        painter.line(spot, to, 2.0f, yellow);
+        dotSize = 600.0f / m_placeDepth;
+        if (dotSize < 6.0f)
+            dotSize = 6.0f;
+        if (dotSize > 24.0f)
+            dotSize = 24.0f;
+    }
+    painter.dot(spot, dotSize + 5.0f, EditOverlay::colour(0.05f, 0.05f, 0.05f), false);
+    painter.dot(spot, dotSize, yellow, false);
+}
+
+// One line about what the view is doing. building: in Fly, with `aimed` the
+// point at the crosshair (or -1).
+std::string TrainView::statusLine(bool building, int aimed) const
+{
     char text[200] = "";
-    const char *camera =
-        (tw->settings.camera == CameraView::Top)
-            ? "Top Orthographic"
-            : ((tw->settings.camera == CameraView::Train)
-                   ? "Train Camera"
-                   : ((tw->settings.camera == CameraView::Chase)
-                          ? "Chase Camera"
-                          : ((tw->settings.camera == CameraView::Fly) ? "Fly Camera"
-                                                                      : "User Perspective")));
+    const char *camera = cameraTitle(tw->settings.camera);
     // the keys as set in Options > Controls
     const auto keyOf = [this](KeyBinds::Action action) { return tw->keys.keyText(action); };
     const std::string grabKey = keyOf(KeyBinds::Action::Grab);
@@ -1461,13 +1502,11 @@ void TrainView::layOutEditOverlay()
         snprintf(text, sizeof(text),
                  "%s  |  [Right] place a point %.1f ahead   [Wheel] nearer / farther", camera,
                  static_cast<double>(m_placeDepth));
-    else if (placing)
+    else if (m_placing && canEdit())
         snprintf(text, sizeof(text), "Add point: %s   [Esc] cancel",
                  m_placeHit ? "click to put it here, hold to drag it"
                             : "point at the track where it should go");
-    else if (!selected)
-        text[0] = '\0'; // the hotbar already shows the camera
-    else
+    else if (canEdit() && hasSelection()) // (else the hotbar already shows the camera)
     {
         const ControlPoint &point = m_pTrack->points[static_cast<size_t>(selectedCube)];
         const char *axes[8] = {"",       " along X", " along Y", " along Z",
@@ -1489,8 +1528,7 @@ void TrainView::layOutEditOverlay()
                      static_cast<double>(point.pos.y), static_cast<double>(point.pos.z),
                      grabKey.c_str(), keyOf(KeyBinds::Action::Tilt).c_str());
     }
-    // the interface shows it above the hotbar (GameMenu.cpp)
-    m_statusText = text;
+    return text;
 }
 
 //************************************************************************
@@ -1526,6 +1564,99 @@ void TrainView::draw()
     finishAutomatedFrame();
 }
 
+// A new GL context starts without our textures, shaders and frame
+// buffers; let the track and the lighting rebuild them.
+void TrainView::newContext()
+{
+    // The OpenGL functions are looked up once per context: looking them
+    // up again every frame cost about 7 ms on a laptop.
+    if (!gladLoadGL())
+        throw std::runtime_error("Could not initialize GLAD!");
+    m_contextValid = true;
+    m_trackRenderer.releaseResources();
+    TrainModel::releaseTextures();
+    m_land.releaseResources();
+    m_ocean.releaseResources();
+    lighting.invalidate();
+    effects.invalidate();
+    PixelArt::forgetUploads(); // which of the old names were solid
+    m_guiRenderer.forget();
+    perfGpu.forget();
+    glRenderer = glText(GL_RENDERER);
+    glVersionText = glText(GL_VERSION);
+}
+
+// The frame's camera is worked out (m_editCamera's matrices are set): the
+// rest of what is remembered of it, with either renderer.
+void TrainView::cameraDrawn()
+{
+    m_editCamera.viewport[0] = 0;
+    m_editCamera.viewport[1] = 0;
+    m_editCamera.viewport[2] = w();
+    m_editCamera.viewport[3] = h();
+    m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
+    m_editCameraValid = true;
+
+    // Remember the last frame a camera other than Fly drew, for switching to
+    // Fly. Which camera drew it follows setProjection(): World first, then
+    // Fly. While the Fly button is held down both it and the old camera's
+    // button are on, and a redraw then may already be a Fly frame (from the
+    // old Fly pose); those must not count.
+    const bool drawnByFly = tw->settings.camera == CameraView::Fly;
+    if (!drawnByFly)
+    {
+        for (int i = 0; i < 16; ++i)
+            m_flyHandover[i] = m_editCamera.view[i];
+        m_flyHandoverTop = tw->settings.camera == CameraView::Top;
+        m_flyHandoverValid = true;
+    }
+}
+
+// The fixed pipeline's lights.
+static void setClassicLights(bool topView)
+{
+    // enable the lighting
+    glEnable(GL_COLOR_MATERIAL);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+
+    // top view only needs one light
+    if (topView)
+    {
+        glDisable(GL_LIGHT1);
+        glDisable(GL_LIGHT2);
+    }
+    else
+    {
+        glEnable(GL_LIGHT1);
+        glEnable(GL_LIGHT2);
+    }
+
+    //*********************************************************************
+    //
+    // * set the light parameters
+    //
+    //**********************************************************************
+    GLfloat lightPosition1[] = {0, 1, 1, 0}; // {50, 200.0, 50, 1.0};
+    GLfloat lightPosition2[] = {1, 0, 0, 0};
+    GLfloat lightPosition3[] = {0, -1, 0, 0};
+    GLfloat yellowLight[] = {0.5f, 0.5f, .1f, 1.0};
+    GLfloat whiteLight[] = {1.0f, 1.0f, 1.0f, 1.0};
+    GLfloat blueLight[] = {.1f, .1f, .3f, 1.0};
+    GLfloat grayLight[] = {.3f, .3f, .3f, 1.0};
+
+    glLightfv(GL_LIGHT0, GL_POSITION, lightPosition1);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, whiteLight);
+    glLightfv(GL_LIGHT0, GL_AMBIENT, grayLight);
+
+    glLightfv(GL_LIGHT1, GL_POSITION, lightPosition2);
+    glLightfv(GL_LIGHT1, GL_DIFFUSE, yellowLight);
+
+    glLightfv(GL_LIGHT2, GL_POSITION, lightPosition3);
+    glLightfv(GL_LIGHT2, GL_DIFFUSE, blueLight);
+}
+
 //************************************************************************
 //
 // * Draw one frame of the scene from the selected camera
@@ -1538,27 +1669,8 @@ void TrainView::drawFrame()
     // Setup's processor time includes loading the OpenGL functions
     const double setupStart = PerfStats::clock();
 
-    // A new GL context starts without our textures, shaders and frame
-    // buffers; let the track and the lighting rebuild them.
     if (!m_contextValid)
-    {
-        // The OpenGL functions are looked up once per context: looking them
-        // up again every frame cost about 7 ms on a laptop.
-        if (!gladLoadGL())
-            throw std::runtime_error("Could not initialize GLAD!");
-        m_contextValid = true;
-        m_trackRenderer.releaseResources();
-        TrainModel::releaseTextures();
-        m_land.releaseResources();
-        m_ocean.releaseResources();
-        lighting.invalidate();
-        effects.invalidate();
-        PixelArt::forgetUploads(); // which of the old names were solid
-        m_guiRenderer.forget();
-        perfGpu.forget();
-        glRenderer = glText(GL_RENDERER);
-        glVersionText = glText(GL_VERSION);
-    }
+        newContext();
 
     // The graphics card's timestamps go into this frame's set of queries
     // (PerfGpu.h); the frame was begun by TrainWindow::drawNow().
@@ -1615,67 +1727,9 @@ void TrainView::drawFrame()
     // setProjection() again (which would advance Chase twice per frame).
     glGetDoublev(GL_MODELVIEW_MATRIX, m_editCamera.view);
     glGetDoublev(GL_PROJECTION_MATRIX, m_editCamera.projection);
-    m_editCamera.viewport[0] = 0;
-    m_editCamera.viewport[1] = 0;
-    m_editCamera.viewport[2] = w();
-    m_editCamera.viewport[3] = h();
-    m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
-    m_editCameraValid = true;
+    cameraDrawn();
 
-    // Remember the last frame a camera other than Fly drew, for switching to
-    // Fly. Which camera drew it follows setProjection(): World first, then
-    // Fly. While the Fly button is held down both it and the old camera's
-    // button are on, and a redraw then may already be a Fly frame (from the
-    // old Fly pose); those must not count.
-    const bool drawnByFly = tw->settings.camera == CameraView::Fly;
-    if (!drawnByFly)
-    {
-        for (int i = 0; i < 16; ++i)
-            m_flyHandover[i] = m_editCamera.view[i];
-        m_flyHandoverTop = tw->settings.camera == CameraView::Top;
-        m_flyHandoverValid = true;
-    }
-
-    // enable the lighting
-    glEnable(GL_COLOR_MATERIAL);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_LIGHTING);
-    glEnable(GL_LIGHT0);
-
-    // top view only needs one light
-    if (tw->settings.camera == CameraView::Top)
-    {
-        glDisable(GL_LIGHT1);
-        glDisable(GL_LIGHT2);
-    }
-    else
-    {
-        glEnable(GL_LIGHT1);
-        glEnable(GL_LIGHT2);
-    }
-
-    //*********************************************************************
-    //
-    // * set the light parameters
-    //
-    //**********************************************************************
-    GLfloat lightPosition1[] = {0, 1, 1, 0}; // {50, 200.0, 50, 1.0};
-    GLfloat lightPosition2[] = {1, 0, 0, 0};
-    GLfloat lightPosition3[] = {0, -1, 0, 0};
-    GLfloat yellowLight[] = {0.5f, 0.5f, .1f, 1.0};
-    GLfloat whiteLight[] = {1.0f, 1.0f, 1.0f, 1.0};
-    GLfloat blueLight[] = {.1f, .1f, .3f, 1.0};
-    GLfloat grayLight[] = {.3f, .3f, .3f, 1.0};
-
-    glLightfv(GL_LIGHT0, GL_POSITION, lightPosition1);
-    glLightfv(GL_LIGHT0, GL_DIFFUSE, whiteLight);
-    glLightfv(GL_LIGHT0, GL_AMBIENT, grayLight);
-
-    glLightfv(GL_LIGHT1, GL_POSITION, lightPosition2);
-    glLightfv(GL_LIGHT1, GL_DIFFUSE, yellowLight);
-
-    glLightfv(GL_LIGHT2, GL_POSITION, lightPosition3);
-    glLightfv(GL_LIGHT2, GL_DIFFUSE, blueLight);
+    setClassicLights(tw->settings.camera == CameraView::Top);
 
     // Phase 3e of the Video Settings: with Lighting: Classic, the train's
     // headlight, one more fixed light (GL_LIGHT3, a spotlight: ClassicFrame.h);
@@ -1691,15 +1745,20 @@ void TrainView::drawFrame()
 
     // Shadow maps, per-pixel lighting, water and post effects
     if (advanced)
-    {
         drawAdvanced();
-        finishGlFrame();
-        return;
-    }
+    else
+        drawClassic();
+    finishGlFrame();
+}
 
+// The scene with Lighting: Classic, OpenGL's fixed lights: the ground and
+// what stands on it, the planar shadows, then the rain.
+void TrainView::drawClassic()
+{
+    constexpr bool kShaderPath = false; // (for ClassicFrame.h's rules)
     {
         PerfScope scene(PerfStage::Scene);
-        if (ClassicFrame::horizonWanted(advanced, tw->settings.camera == CameraView::Fly))
+        if (ClassicFrame::horizonWanted(kShaderPath, tw->settings.camera == CameraView::Fly))
             drawFlyHorizon();
 
         // the island is lit like everything else: its cliffs need the shading
@@ -1713,7 +1772,7 @@ void TrainView::drawFrame()
         setupObjects();
 
         // ADR 0032: the sea is the world's, not the picture's
-        const bool sea = ClassicFrame::seaWanted(advanced, tw->settings.water);
+        const bool sea = ClassicFrame::seaWanted(kShaderPath, tw->settings.water);
         if (sea)
             drawClassicSeaFloor();
         drawStuff();
@@ -1724,7 +1783,7 @@ void TrainView::drawFrame()
     // this time drawing is for shadows (except for top view). They are
     // flattened onto y = 0, which is only right on the level editor island
     // (ClassicFrame.h: Vulkan draws them by the same rule).
-    if (ClassicFrame::shadowsWanted(advanced, tw->settings.graphics.shadowsOn(),
+    if (ClassicFrame::shadowsWanted(kShaderPath, tw->settings.graphics.shadowsOn(),
                                     tw->settings.camera == CameraView::Top, sceneryOn()))
     {
         PerfScope shadows(PerfStage::Shadows);
@@ -1741,11 +1800,10 @@ void TrainView::drawFrame()
         if (!invert(view, inverse))
             identity(inverse);
         const float eye[3] = {inverse[12], inverse[13], inverse[14]};
-        classicRain(advanced, eye, m_rainLines);
+        classicRain(kShaderPath, eye, m_rainLines);
         if (!m_rainLines.empty())
             drawClassicRain(m_rainLines);
     }
-    finishGlFrame();
 }
 
 // After the scene: the window's own frame buffer again, OpenGL's fixed
@@ -1884,11 +1942,20 @@ static float showPitch(float story)
             5 * (TourShow::fade(story, 75, 78) - TourShow::fade(story, 81, 84)));
 }
 
+// The view matrix from eye towards at.
+static void lookFrom(const Pnt3f &eye, const Pnt3f &at, const Pnt3f &up, float view[16])
+{
+    const float from[3] = {eye.x, eye.y, eye.z};
+    const float to[3] = {at.x, at.y, at.z};
+    const float skyUp[3] = {up.x, up.y, up.z};
+    lookAt(from, to, skyUp, view);
+}
+
 void TrainView::cameraMatrices(CameraMatrices &result)
 //========================================================================
 {
     // Compute the aspect ratio (we'll need it)
-    float aspect = static_cast<float>(w()) / static_cast<float>(h());
+    const float aspect = static_cast<float>(w()) / static_cast<float>(h());
 
     // Check whether we use the world camp
     if (tw->settings.camera == CameraView::World)
@@ -1898,219 +1965,239 @@ void TrainView::cameraMatrices(CameraMatrices &result)
         flyCam.matrices(result);
     // Or we use the top cam
     else if (tw->settings.camera == CameraView::Top)
-    {
-        // The shorter side of the window shows the whole island, so none of
-        // it is cut off whatever the window's shape.
-        float wi, he;
-        if (aspect >= 1)
-        {
-            he = topViewHalf();
-            wi = he * aspect;
-        }
-        else
-        {
-            wi = topViewHalf();
-            he = wi / aspect;
-        }
+        topMatrices(aspect, result);
+    else
+        rideMatrices(aspect, result);
+}
 
-        // Set up the top camera drop mode to be orthogonal and set
-        // up proper projection matrix
-        // The view looks down from y = 230, just under the block clouds
-        // (LandWorld draws them from y = 235), which would hide the map;
-        // the snow peak and the balloons are lower.
-        ortho(-wi, wi, -he, he, 230, -400, result.projection);
-        // Look straight down: turn the world -90 degrees round x, so -y
-        // (down) becomes the -z the camera looks along, after moving the
-        // centre under the camera. Centred on the scenery, which reaches
-        // further to the north-east.
-        float centreX, centreZ;
-        topViewCentre(centreX, centreZ);
-        float turn[16], move[16];
-        rotationX(-90.0f, turn);
-        translation(-centreX, 0.0f, -centreZ, move);
-        multiply(turn, move, result.view);
+//************************************************************************
+//
+// * The Top view's matrices
+//========================================================================
+void TrainView::topMatrices(float aspect, CameraMatrices &result) const
+{
+    // The shorter side of the window shows the whole island, so none of
+    // it is cut off whatever the window's shape.
+    float wi, he;
+    if (aspect >= 1)
+    {
+        he = topViewHalf();
+        wi = he * aspect;
     }
     else
     {
-        Pnt3f eye(0.0f, 2.0f, 0.0f);
-        Pnt3f forward(0.0f, 0.0f, 1.0f);
-        Pnt3f up(0.0f, 1.0f, 0.0f);
-
-        if (m_pTrack->points.size() >= 4)
-        {
-            const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
-            const Pnt3f position = m_pTrack->evaluatePosition(m_pTrack->trainU, splineType);
-            forward = m_pTrack->evaluateTangent(m_pTrack->trainU, splineType);
-            Pnt3f side;
-            makeTrackFrame(forward, side, up);
-            eye = position + up * 3.0f + forward * 3.0f;
-            // Both sides of the Auto Ride blend must start with the same rider frame.
-            // Compute it after placing the eye and after any chase rig calculations.
-            const auto prepareRiderFrame = [&]() {
-                // Sample the same path on seeks and playback. Keep the eye on
-                // the car, but anticipate the turn and bank into it slightly.
-                const float now = static_cast<float>(tw->showClock);
-                const auto direction = [&](float offset) {
-                    float t = std::clamp(now + offset, 0.0f, TourShow::duration);
-                    Pnt3f v = m_pTrack->evaluateTangent(TourShow::position(t), splineType);
-                    v.normalize();
-                    return v;
-                };
-                const Pnt3f before = direction(-0.32f), after = direction(0.42f);
-                forward = before + direction(-0.12f) * 2.0f + forward * 2.0f +
-                          direction(0.22f) * 2.0f + after;
-                forward.normalize();
-                makeTrackFrame(forward, side, up);
-                const float turn = (after.x - before.x) * side.x + (after.z - before.z) * side.z;
-                up = up + side * std::clamp(turn * 0.085f, -0.105f, 0.105f);
-                up.normalize();
-            };
-            // The Chase camera follows the train from behind and above, like a
-            // third person view: the whole train and the track ahead in view,
-            // the last rider low in the picture (ChaseRig works out where
-            // from the train's length and the riders' height). It stays over
-            // the track behind the last cart, so it keeps to the room carved
-            // for the ride. ChaseRig::Follower looks along the track it is
-            // about to pass over and comes down and nearer before a tunnel's
-            // roof or an overhang, so nothing pushes it down at once; it
-            // moves without jumps.
-            if (tw->settings.camera == CameraView::Chase)
-            {
-                const ChaseRig::Train train = {TrainModel::length(), TrainModel::riderTop()};
-                // The trailing camera reaches the arch and the whale after the front car.
-                const float t = static_cast<float>(tw->showClock);
-                const float reef = TourShow::fade(t, 79, 81) - TourShow::fade(t, 82.6f, 84.5f);
-                const float finale = TourShow::fade(t, 104, 109);
-                const float arch =
-                    TourShow::fade(t, 40.35f, 41.9f) - TourShow::fade(t, 42.4f, 43.65f);
-                const float fovY =
-                    t < 0 ? m_fieldOfView : TourShow::fov(t) + 8 * (reef + finale + arch);
-                const ChaseRig::Placement open = ChaseRig::plan(train, fovY);
-                const float uLast = TrainModel::parameterBehind(*m_pTrack, m_pTrack->trainU,
-                                                                train.length, splineType);
-                Pnt3f lastForward = m_pTrack->evaluateTangent(uLast, splineType);
-                Pnt3f lastSide, lastUp;
-                makeTrackFrame(lastForward, lastSide, lastUp);
-                const Pnt3f lastHead =
-                    m_pTrack->evaluatePosition(uLast, splineType) + lastUp * train.riderTop;
-                // (the real time: the camera settles, also with time frozen)
-                const float now = realTime();
-                const float dt = now - m_chaseTime;
-                m_chaseTime = now;
-                // How fast the train goes: the faster, the further ahead the
-                // camera looks for a roof (ChaseRig::Follower). Smoothed over
-                // about a quarter of a second, as frames come unevenly.
-                if (m_chaseFrontKnown && dt > 0.0f && dt < 1.0f)
-                {
-                    const Pnt3f moved = position + m_chaseFront * -1.0f;
-                    // (a jump, as when the track is edited, counts as fast,
-                    // not as a thousand units a second)
-                    const float measured = std::min(
-                        400.0f,
-                        sqrtf(moved.x * moved.x + moved.y * moved.y + moved.z * moved.z) / dt);
-                    m_chaseSpeed += (measured - m_chaseSpeed) * std::min(1.0f, dt / 0.25f);
-                }
-                m_chaseFront = position;
-                m_chaseFrontKnown = true;
-                sampleTrack(*m_pTrack, splineType, m_pTrack->trainU,
-                            ChaseRig::Follower::aheadFor(m_chaseSpeed),
-                            train.length + open.behind + 1.0f,
-                            ChaseRig::Follower::spacingFor(m_chaseSpeed), m_chaseTrack);
-                const ChaseRig::Follow follow = m_chase.update(
-                    m_chaseTrack,
-                    [this](const ChaseRig::Point &p) { return chaseBlocked(Pnt3f(p.x, p.y, p.z)); },
-                    train, fovY, dt, {lastHead.x, lastHead.y, lastHead.z}, m_chaseSpeed);
-                const Pnt3f frontEye = eye;
-                eye = Pnt3f(follow.eye.x, follow.eye.y, follow.eye.z);
-                Pnt3f ahead = forward;
-                ahead.normalize();
-                Pnt3f look = position + ahead * (open.lookAhead - train.length) +
-                             up * (open.lookHeight + 4 * reef + 3 * finale + 16 * arch);
-                // Dragged round: the view swings round the middle of the
-                // train, and where blocks stand between the train and the
-                // camera it comes in front of them, as a block game's third
-                // person camera does.
-                if (!chaseLook.centered())
-                {
-                    const float uMid = TrainModel::parameterBehind(*m_pTrack, m_pTrack->trainU,
-                                                                   0.5f * train.length, splineType);
-                    Pnt3f midForward = m_pTrack->evaluateTangent(uMid, splineType);
-                    Pnt3f midSide, midUp;
-                    makeTrackFrame(midForward, midSide, midUp);
-                    const Pnt3f pivot = m_pTrack->evaluatePosition(uMid, splineType) +
-                                        midUp * (0.6f * train.riderTop);
-                    ChaseRig::Point e = {eye.x, eye.y, eye.z};
-                    ChaseRig::Point l = {look.x, look.y, look.z};
-                    ChaseRig::orbit({pivot.x, pivot.y, pivot.z}, e, l, chaseLook.yaw(),
-                                    chaseLook.pitch());
-                    eye = Pnt3f(e.x, e.y, e.z);
-                    look = Pnt3f(l.x, l.y, l.z);
-                    Pnt3f out = eye + pivot * -1.0f;
-                    const float reach = sqrtf(out.x * out.x + out.y * out.y + out.z * out.z);
-                    if (reach > 1e-3f)
-                    {
-                        out = out * (1.0f / reach);
-                        const float margin = 1.0f;
-                        for (float d = 0.5f; d <= reach + margin; d += 0.5f)
-                            if (chaseBlocked(pivot + out * d))
-                            {
-                                const float nearer = std::max(0.5f, d - margin);
-                                if (nearer < reach)
-                                    eye = pivot + out * nearer;
-                                break;
-                            }
-                    }
-                }
-                // Carry the glance through the pull-back so the dragon enters in frame.
-                if (tw->autoShot())
-                    look = look + (forward * up) * (1.35f * showGlance(t));
-                const float blend = t < 0 ? 1.0f : tw->chaseBlend;
-                Pnt3f cameraUp(0, 1, 0);
-                float fov = fovY;
-                if (blend < 1)
-                {
-                    // Arc over the passengers instead of cutting through the cars.
-                    prepareRiderFrame();
-                    const float front = 1 - blend;
-                    const Pnt3f frontLook = frontEye + forward * 15.0f +
-                                            (forward * up) * showGlance(t) + up * showPitch(t);
-                    eye = frontEye * front + eye * blend + up * (20 * front * blend);
-                    look = frontLook * front + look * blend;
-                    cameraUp = up * front + cameraUp * blend;
-                    fov = TourShow::fov(t) * front + fovY * blend;
-                }
-                perspective(fov, aspect, 0.5f, kFarPlane, result.projection);
-                const float from[3] = {eye.x, eye.y, eye.z};
-                const float at[3] = {look.x, look.y, look.z};
-                const float skyUp[3] = {cameraUp.x, cameraUp.y, cameraUp.z};
-                lookAt(from, at, skyUp, result.view);
-                return;
-            }
-            m_chase.reset();
-            m_chaseFrontKnown = false;
-            m_chaseSpeed = 0.0f;
-            // The rider may turn their head; the view still moves with the train.
-            Pnt3f viewForward, viewUp;
-            if (tw->showClock >= 0)
-                prepareRiderFrame();
-            headLook.apply(forward, side, up, viewForward, viewUp);
-            forward = viewForward;
-            up = viewUp;
-        }
-
-        const float story = static_cast<float>(tw->showClock);
-        perspective(story < 0 ? m_fieldOfView : TourShow::fov(story), aspect, 0.5f, kFarPlane,
-                    result.projection);
-        // tipped down a little: on a climb the rider still sees the land
-        // below and not only the sky
-        // Lead the bend just enough to frame the trees before the dragon breaks cover.
-        const Pnt3f target =
-            eye + forward * 15.0f + (forward * up) * showGlance(story) + up * showPitch(story);
-        const float from[3] = {eye.x, eye.y, eye.z};
-        const float at[3] = {target.x, target.y, target.z};
-        const float riderUp[3] = {up.x, up.y, up.z};
-        lookAt(from, at, riderUp, result.view);
+        wi = topViewHalf();
+        he = wi / aspect;
     }
+
+    // Set up the top camera drop mode to be orthogonal and set
+    // up proper projection matrix
+    // The view looks down from y = 230, just under the block clouds
+    // (LandWorld draws them from y = 235), which would hide the map;
+    // the snow peak and the balloons are lower.
+    ortho(-wi, wi, -he, he, 230, -400, result.projection);
+    // Look straight down: turn the world -90 degrees round x, so -y
+    // (down) becomes the -z the camera looks along, after moving the
+    // centre under the camera. Centred on the scenery, which reaches
+    // further to the north-east.
+    float centreX, centreZ;
+    topViewCentre(centreX, centreZ);
+    float turn[16], move[16];
+    rotationX(-90.0f, turn);
+    translation(-centreX, 0.0f, -centreZ, move);
+    multiply(turn, move, result.view);
+}
+
+//************************************************************************
+//
+// * The Train and Chase cameras' matrices
+//========================================================================
+void TrainView::rideMatrices(float aspect, CameraMatrices &result)
+{
+    RiderFrame rider;
+    if (m_pTrack->points.size() >= 4)
+    {
+        const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+        rider.position = m_pTrack->evaluatePosition(m_pTrack->trainU, splineType);
+        rider.forward = m_pTrack->evaluateTangent(m_pTrack->trainU, splineType);
+        makeTrackFrame(rider.forward, rider.side, rider.up);
+        rider.eye = rider.position + rider.up * 3.0f + rider.forward * 3.0f;
+        if (tw->settings.camera == CameraView::Chase)
+        {
+            chaseMatrices(aspect, rider, result);
+            return;
+        }
+        m_chase.reset();
+        m_chaseFrontKnown = false;
+        m_chaseSpeed = 0.0f;
+        // The rider may turn their head; the view still moves with the train.
+        Pnt3f viewForward, viewUp;
+        if (tw->showClock >= 0)
+            leanIntoTurn(rider);
+        headLook.apply(rider.forward, rider.side, rider.up, viewForward, viewUp);
+        rider.forward = viewForward;
+        rider.up = viewUp;
+    }
+
+    const float story = static_cast<float>(tw->showClock);
+    perspective(story < 0 ? m_fieldOfView : TourShow::fov(story), aspect, 0.5f, kFarPlane,
+                result.projection);
+    // tipped down a little: on a climb the rider still sees the land
+    // below and not only the sky
+    // Lead the bend just enough to frame the trees before the dragon breaks cover.
+    const Pnt3f target = rider.eye + rider.forward * 15.0f +
+                         (rider.forward * rider.up) * showGlance(story) +
+                         rider.up * showPitch(story);
+    lookFrom(rider.eye, target, rider.up, result.view);
+}
+
+// The Auto Ride's rider looks and leans a little into the turn ahead. Both
+// sides of its blend of the two cameras must start with the same rider frame:
+// compute it after placing the eye and after any chase rig calculations.
+void TrainView::leanIntoTurn(RiderFrame &rider) const
+{
+    // Sample the same path on seeks and playback. Keep the eye on
+    // the car, but anticipate the turn and bank into it slightly.
+    const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+    const float now = static_cast<float>(tw->showClock);
+    const auto direction = [&](float offset) {
+        float t = std::clamp(now + offset, 0.0f, TourShow::duration);
+        Pnt3f v = m_pTrack->evaluateTangent(TourShow::position(t), splineType);
+        v.normalize();
+        return v;
+    };
+    const Pnt3f before = direction(-0.32f), after = direction(0.42f);
+    rider.forward =
+        before + direction(-0.12f) * 2.0f + rider.forward * 2.0f + direction(0.22f) * 2.0f + after;
+    rider.forward.normalize();
+    makeTrackFrame(rider.forward, rider.side, rider.up);
+    const float turn = (after.x - before.x) * rider.side.x + (after.z - before.z) * rider.side.z;
+    rider.up = rider.up + rider.side * std::clamp(turn * 0.085f, -0.105f, 0.105f);
+    rider.up.normalize();
+}
+
+// The Chase camera follows the train from behind and above, like a
+// third person view: the whole train and the track ahead in view,
+// the last rider low in the picture (ChaseRig works out where
+// from the train's length and the riders' height). It stays over
+// the track behind the last cart, so it keeps to the room carved
+// for the ride. ChaseRig::Follower looks along the track it is
+// about to pass over and comes down and nearer before a tunnel's
+// roof or an overhang, so nothing pushes it down at once; it
+// moves without jumps.
+void TrainView::chaseMatrices(float aspect, RiderFrame rider, CameraMatrices &result)
+{
+    const ChaseRig::Train train = {TrainModel::length(), TrainModel::riderTop()};
+    // The trailing camera reaches the arch and the whale after the front car.
+    const float t = static_cast<float>(tw->showClock);
+    const float reef = TourShow::fade(t, 79, 81) - TourShow::fade(t, 82.6f, 84.5f);
+    const float finale = TourShow::fade(t, 104, 109);
+    const float arch = TourShow::fade(t, 40.35f, 41.9f) - TourShow::fade(t, 42.4f, 43.65f);
+    const float fovY = t < 0 ? m_fieldOfView : TourShow::fov(t) + 8 * (reef + finale + arch);
+    const ChaseRig::Placement open = ChaseRig::plan(train, fovY);
+    Pnt3f eye = followTrain(train, open, fovY, rider.position);
+    Pnt3f ahead = rider.forward;
+    ahead.normalize();
+    Pnt3f look = rider.position + ahead * (open.lookAhead - train.length) +
+                 rider.up * (open.lookHeight + 4 * reef + 3 * finale + 16 * arch);
+    if (!chaseLook.centered())
+        swingChase(train, eye, look);
+    // Carry the glance through the pull-back so the dragon enters in frame.
+    if (tw->autoShot())
+        look = look + (rider.forward * rider.up) * (1.35f * showGlance(t));
+    const float blend = t < 0 ? 1.0f : tw->chaseBlend;
+    Pnt3f cameraUp(0, 1, 0);
+    float fov = fovY;
+    if (blend < 1)
+    {
+        // Arc over the passengers instead of cutting through the cars.
+        leanIntoTurn(rider);
+        const float front = 1 - blend;
+        const Pnt3f frontLook = rider.eye + rider.forward * 15.0f +
+                                (rider.forward * rider.up) * showGlance(t) +
+                                rider.up * showPitch(t);
+        eye = rider.eye * front + eye * blend + rider.up * (20 * front * blend);
+        look = frontLook * front + look * blend;
+        cameraUp = rider.up * front + cameraUp * blend;
+        fov = TourShow::fov(t) * front + fovY * blend;
+    }
+    perspective(fov, aspect, 0.5f, kFarPlane, result.projection);
+    lookFrom(eye, look, cameraUp, result.view);
+}
+
+// The Chase camera's rig moved on to this frame: where its eye is now, the
+// front of the train being at `front`.
+Pnt3f TrainView::followTrain(const ChaseRig::Train &train, const ChaseRig::Placement &open,
+                             float fovY, const Pnt3f &front)
+{
+    const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+    const float uLast =
+        TrainModel::parameterBehind(*m_pTrack, m_pTrack->trainU, train.length, splineType);
+    Pnt3f lastForward = m_pTrack->evaluateTangent(uLast, splineType);
+    Pnt3f lastSide, lastUp;
+    makeTrackFrame(lastForward, lastSide, lastUp);
+    const Pnt3f lastHead = m_pTrack->evaluatePosition(uLast, splineType) + lastUp * train.riderTop;
+    // (the real time: the camera settles, also with time frozen)
+    const float now = realTime();
+    const float dt = now - m_chaseTime;
+    m_chaseTime = now;
+    // How fast the train goes: the faster, the further ahead the
+    // camera looks for a roof (ChaseRig::Follower). Smoothed over
+    // about a quarter of a second, as frames come unevenly.
+    if (m_chaseFrontKnown && dt > 0.0f && dt < 1.0f)
+    {
+        const Pnt3f moved = front + m_chaseFront * -1.0f;
+        // (a jump, as when the track is edited, counts as fast,
+        // not as a thousand units a second)
+        const float measured =
+            std::min(400.0f, sqrtf(moved.x * moved.x + moved.y * moved.y + moved.z * moved.z) / dt);
+        m_chaseSpeed += (measured - m_chaseSpeed) * std::min(1.0f, dt / 0.25f);
+    }
+    m_chaseFront = front;
+    m_chaseFrontKnown = true;
+    sampleTrack(*m_pTrack, splineType, m_pTrack->trainU, ChaseRig::Follower::aheadFor(m_chaseSpeed),
+                train.length + open.behind + 1.0f, ChaseRig::Follower::spacingFor(m_chaseSpeed),
+                m_chaseTrack);
+    const ChaseRig::Follow follow = m_chase.update(
+        m_chaseTrack,
+        [this](const ChaseRig::Point &p) { return chaseBlocked(Pnt3f(p.x, p.y, p.z)); }, train,
+        fovY, dt, {lastHead.x, lastHead.y, lastHead.z}, m_chaseSpeed);
+    return Pnt3f(follow.eye.x, follow.eye.y, follow.eye.z);
+}
+
+// Dragged round (chaseLook): the view swings round the middle of the
+// train, and where blocks stand between the train and the
+// camera it comes in front of them, as a block game's third
+// person camera does.
+void TrainView::swingChase(const ChaseRig::Train &train, Pnt3f &eye, Pnt3f &look) const
+{
+    const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
+    const float uMid =
+        TrainModel::parameterBehind(*m_pTrack, m_pTrack->trainU, 0.5f * train.length, splineType);
+    Pnt3f midForward = m_pTrack->evaluateTangent(uMid, splineType);
+    Pnt3f midSide, midUp;
+    makeTrackFrame(midForward, midSide, midUp);
+    const Pnt3f pivot =
+        m_pTrack->evaluatePosition(uMid, splineType) + midUp * (0.6f * train.riderTop);
+    ChaseRig::Point e = {eye.x, eye.y, eye.z};
+    ChaseRig::Point l = {look.x, look.y, look.z};
+    ChaseRig::orbit({pivot.x, pivot.y, pivot.z}, e, l, chaseLook.yaw(), chaseLook.pitch());
+    eye = Pnt3f(e.x, e.y, e.z);
+    look = Pnt3f(l.x, l.y, l.z);
+    Pnt3f out = eye + pivot * -1.0f;
+    const float reach = sqrtf(out.x * out.x + out.y * out.y + out.z * out.z);
+    if (reach <= 1e-3f)
+        return;
+    out = out * (1.0f / reach);
+    const float margin = 1.0f;
+    for (float d = 0.5f; d <= reach + margin; d += 0.5f)
+        if (chaseBlocked(pivot + out * d))
+        {
+            const float nearer = std::max(0.5f, d - margin);
+            if (nearer < reach)
+                eye = pivot + out * nearer;
+            break;
+        }
 }
 
 //************************************************************************

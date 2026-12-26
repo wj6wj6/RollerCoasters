@@ -62,6 +62,13 @@ bool TrainView::vulkanTrackChanged()
     return true;
 }
 
+// What a frame draws of the world: `frame` points to the sun's frame.
+struct TrainView::VulkanShot
+{
+    VulkanScene::Frame frame;
+    LightingFrame sun;
+};
+
 //************************************************************************
 //
 // * One frame with Vulkan: the world (or the loading screen), then the
@@ -86,8 +93,7 @@ void TrainView::drawVulkan(VulkanGame &game)
     // black behind the title and the loading screen, as OpenGL clears it
     // (the dirt is the interface's: Gui::backdrop)
     float clear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    VulkanScene::Frame frame;
-    LightingFrame sun;
+    VulkanShot shot;
     bool world = false;
     if (!tw->menu.inWorld())
     {
@@ -97,191 +103,25 @@ void TrainView::drawVulkan(VulkanGame &game)
     }
     else
     {
-        // The settings, as drawFrame() and drawAdvanced() read them.
-        const SceneSettings &s = tw->settings;
-        frame.hour = s.timeOfDay;
-        frame.seconds = animationTime();
-        frame.show = static_cast<float>(tw->showClock);
-        frame.sun = s.graphics.lighting;
-        frame.water = s.water;
-        frame.waves = WaterWaves::fromIndex(s.waves);
-        frame.skyMapped = s.reflect == 1; // (as TrainViewEffects' toggles)
-        frame.bloom = s.graphics.bloom;
-        frame.godRays = s.graphics.godRays;
-        frame.ssao = s.graphics.ssaoOn();
-        frame.ssaoPlan = RenderPlan::ssao(s.graphics.ssao);
-        frame.particles = RenderPlan::particles(s.graphics.particles);
-        frame.clouds = RenderPlan::clouds(s.graphics.clouds);
-        frame.renderScale = s.graphics.renderScale;
-        const RenderPlan::Shadows shadows =
-            RenderPlan::shadowMaps(s.graphics.lighting, s.graphics.shadows);
-        frame.shadowFineSize = shadows.fineSize;
-        frame.shadowFarSize = shadows.farSize;
-        // (ADR 0037: with Shadows Off there are none to trace either)
-        frame.rayShadows = s.graphics.rayShadows && s.graphics.shadowsOn();
-        frame.rayReflections = s.graphics.rayReflections;
-        frame.rayLight = s.graphics.rayLight;
-        frame.pathTracing = s.graphics.pathTracing;
-        frame.frozen = s.frozen;
-        frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
-        frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
-
-        // A world not there yet (or the other island, also straight from this
-        // one with the Scenery switch): all of it on a thread of its own, so
-        // the window draws the loading screen from this frame on.
-        const TrackSplineType spline = static_cast<TrackSplineType>(s.spline);
-        if (!game.hasWorld(!sceneryOn()))
-        {
-            VulkanScene::Order order;
-            order.setup.flat = !sceneryOn();
-            // a new track stands on the scenery's trestles, and the Chase
-            // camera asks where the blocks are (VulkanScene::solidAt)
-            order.setup.keepWorld = true;
-            order.setup.pack = m_texturePack;
-            order.setup.shadowFineSize = shadows.fineSize;
-            order.setup.shadowFarSize = shadows.farSize;
-            order.track = *m_pTrack;
-            order.spline = spline;
-            order.adaptive = s.adaptiveTrack;
-            order.frame = frame;
-            order.window = renderer.extent();
-            game.loadWorld(order);
-            m_vulkanTrackKey.clear();
-            vulkanTrackChanged(); // (it has this one)
-        }
-        bool ready = !game.worldLoading();
-        VulkanScene *const scene = game.world(); // (none while it loads)
-        if (ready && !scene)
+        vulkanSettings(shot);
+        std::string error;
+        if (!vulkanWorldReady(game, shot, world, error))
         {
             // the world could not go onto the card: as any failure while
             // drawing, the window closes and main says why (back to OpenGL)
             perf.end(PerfStage::Setup, PerfStats::clock());
-            tw->vulkanFailed(game.worldError());
+            tw->vulkanFailed(error);
             return;
         }
-        float done = game.loadProgress();
-        const char *stage = game.loadStage();
-        if (scene)
+        if (world)
         {
-            // step 10i: a texture pack chosen while playing (nothing done
-            // when it is the one the world already has)
-            std::string packError;
-            if (!scene->setTexturePack(m_texturePack, packError))
-            {
-                perf.end(PerfStage::Setup, PerfStats::clock());
-                tw->vulkanFailed(packError);
-                return;
-            }
-            // the track, when it is not the one the world has
-            if (vulkanTrackChanged())
-                scene->setTrack(*m_pTrack, spline, s.adaptiveTrack);
-            m_vulkanRailSamples = scene->railSampleCount();
-            m_vulkanUniformSamples = scene->uniformSampleCount();
-            // (the sea floor, when Water is first turned on while playing)
-            ready = scene->build(frame);
-            done = scene->islandProgress();
-            stage = "Building the sea floor";
-        }
-        if (!ready)
-        {
-            // the loading screen, as worldReady() shows it
-            layOutLoading(done, stage);
-            if (!platform::hasTimeout(redrawSoon, this))
-                platform::addTimeout(1.0 / 30.0, redrawSoon, this);
-        }
-        else
-        {
-            // What the world frame draws, only once the world is there, as
-            // OpenGL's drawFrame() reads it only after worldReady(): while
-            // loading, each car's sky light found few or no blocks and eased
-            // from the open sky into the tunnel over the loading frames, a
-            // different light in each run.
-            if (s.graphics.lighting)
-            {
-                // the casters, the train, the weather and the materials as
-                // OpenGL's sun has them
-                fillLightingFrame(sun);
-                frame.lighting = &sun;
-                frame.rain = sun.rain;
-                frame.wetness = sun.wetness;
-                frame.materials = sun.materials;
-            }
-            // The track and the train (not seen from the Train camera, which
-            // rides it), the trestles under it on the scenery.
-            const bool track = m_pTrack->points.size() >= 4;
-            frame.track = m_pTrack;
-            frame.showRide = track;
-            if (track && s.camera != CameraView::Train)
-            {
-                TrainModel::parts(*m_pTrack, spline, animationTime(), m_vulkanTrain);
-                frame.train = &m_vulkanTrain;
-            }
-            frame.trestles = sceneryOn();
-            // step 10h: with Lighting off, what drawFrame() adds (the same rules)
-            frame.horizon =
-                ClassicFrame::horizonWanted(s.graphics.lighting, s.camera == CameraView::Fly);
-            frame.planarShadows =
-                ClassicFrame::shadowsWanted(s.graphics.lighting, s.graphics.shadowsOn(),
-                                            s.camera == CameraView::Top, sceneryOn());
-            // step 10g: the control points while Edit shows them, as drawStuff()
-            if (canEdit())
-            {
-                ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
-                frame.points = &m_vulkanPoints;
-            }
-
-            // The camera, worked out once a frame as setProjection() does (the
-            // Chase camera moves on each time), kept for picking, the stone and
-            // Fly's handover as drawFrame() keeps it. Only once the world is
-            // there, as OpenGL's drawFrame() sets the camera only after
-            // worldReady(): while loading, the Chase camera found no blocks
-            // and eased from out in the open into the tunnel over the first
-            // frames, a different place in each run.
-            CameraMatrices camera;
-            cameraMatrices(camera);
-            for (int i = 0; i < 16; ++i)
-            {
-                frame.projection[i] = camera.projection[i];
-                frame.view[i] = camera.view[i];
-                m_editCamera.view[i] = camera.view[i];
-                m_editCamera.projection[i] = camera.projection[i];
-            }
-            m_editCamera.viewport[0] = 0;
-            m_editCamera.viewport[1] = 0;
-            m_editCamera.viewport[2] = w();
-            m_editCamera.viewport[3] = h();
-            m_editCameraOrthographic = tw->settings.camera == CameraView::Top;
-            m_editCameraValid = true;
-            if (tw->settings.camera != CameraView::Fly)
-            {
-                for (int i = 0; i < 16; ++i)
-                    m_flyHandover[i] = m_editCamera.view[i];
-                m_flyHandoverTop = tw->settings.camera == CameraView::Top;
-                m_flyHandoverValid = true;
-            }
-            // where the camera is and which way it looks: the view undone
-            float inverse[16];
-            if (!invert(camera.view, inverse))
-                identity(inverse);
-            for (int k = 0; k < 3; ++k)
-            {
-                frame.eye[k] = inverse[12 + k];
-                frame.look[k] = -inverse[8 + k];
-            }
-            // phase 3e: with Lighting: Classic, the headlight and the rain,
-            // as drawFrame() has them
-            frame.headlight = classicHeadlight(s.graphics.lighting);
-            classicRain(s.graphics.lighting, frame.eye, m_rainLines);
-            frame.rainLines = &m_rainLines;
-            frame.pixelWidth = w();
-            frame.pixelHeight = h();
-
-            world = true;
+            vulkanWorld(shot);
+            vulkanCamera(shot);
             frameShowsScene = true;
             // the sky's colour with the sun (the sea's sky covers it when
             // drawn), else TrainView's blue
-            if (s.graphics.lighting)
-                AdvancedLighting::skyColor(s.timeOfDay, clear);
+            if (tw->settings.graphics.lighting)
+                AdvancedLighting::skyColor(tw->settings.timeOfDay, clear);
             else
             {
                 clear[0] = 0.0f;
@@ -309,13 +149,193 @@ void TrainView::drawVulkan(VulkanGame &game)
     // (F3's processor times come from the pieces as they record, the waits
     // for the card and the screen go to Swap / wait: step 10k)
     std::string error;
-    if (!game.draw(clear, world ? &frame : nullptr, m_gui, error))
+    if (!game.draw(clear, world ? &shot.frame : nullptr, m_gui, error))
         tw->vulkanFailed(error);
     // an earlier frame's card times, now the card is done with it
     uint64_t timedId = 0;
     std::array<double, PerfStats::kStages> times{};
     if (renderer.stageTimes(timedId, times))
         perf.gpuTimes(timedId, times);
+}
+
+// The settings, as drawFrame() and drawAdvanced() read them.
+void TrainView::vulkanSettings(VulkanShot &shot) const
+{
+    VulkanScene::Frame &frame = shot.frame;
+    const SceneSettings &s = tw->settings;
+    frame.hour = s.timeOfDay;
+    frame.seconds = animationTime();
+    frame.show = static_cast<float>(tw->showClock);
+    frame.sun = s.graphics.lighting;
+    frame.water = s.water;
+    frame.waves = WaterWaves::fromIndex(s.waves);
+    frame.skyMapped = s.reflect == 1; // (as TrainViewEffects' toggles)
+    frame.bloom = s.graphics.bloom;
+    frame.godRays = s.graphics.godRays;
+    frame.ssao = s.graphics.ssaoOn();
+    frame.ssaoPlan = RenderPlan::ssao(s.graphics.ssao);
+    frame.particles = RenderPlan::particles(s.graphics.particles);
+    frame.clouds = RenderPlan::clouds(s.graphics.clouds);
+    frame.renderScale = s.graphics.renderScale;
+    const RenderPlan::Shadows shadows =
+        RenderPlan::shadowMaps(s.graphics.lighting, s.graphics.shadows);
+    frame.shadowFineSize = shadows.fineSize;
+    frame.shadowFarSize = shadows.farSize;
+    // (ADR 0037: with Shadows Off there are none to trace either)
+    frame.rayShadows = s.graphics.rayShadows && s.graphics.shadowsOn();
+    frame.rayReflections = s.graphics.rayReflections;
+    frame.rayLight = s.graphics.rayLight;
+    frame.pathTracing = s.graphics.pathTracing;
+    frame.frozen = s.frozen;
+    frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
+    frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
+}
+
+// The world being there: ordered when it is not, the loading screen laid out
+// while it is on its way (`ready` false), and given the track and the texture
+// pack as they are now. False, with `error`, when it cannot go onto the card.
+bool TrainView::vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool &ready,
+                                 std::string &error)
+{
+    const VulkanScene::Frame &frame = shot.frame;
+    const SceneSettings &s = tw->settings;
+    // A world not there yet (or the other island, also straight from this
+    // one with the Scenery switch): all of it on a thread of its own, so
+    // the window draws the loading screen from this frame on.
+    const TrackSplineType spline = static_cast<TrackSplineType>(s.spline);
+    if (!game.hasWorld(!sceneryOn()))
+    {
+        VulkanScene::Order order;
+        order.setup.flat = !sceneryOn();
+        // a new track stands on the scenery's trestles, and the Chase
+        // camera asks where the blocks are (VulkanScene::solidAt)
+        order.setup.keepWorld = true;
+        order.setup.pack = m_texturePack;
+        order.setup.shadowFineSize = frame.shadowFineSize;
+        order.setup.shadowFarSize = frame.shadowFarSize;
+        order.track = *m_pTrack;
+        order.spline = spline;
+        order.adaptive = s.adaptiveTrack;
+        order.frame = frame;
+        order.window = game.renderer().extent();
+        game.loadWorld(order);
+        m_vulkanTrackKey.clear();
+        vulkanTrackChanged(); // (it has this one)
+    }
+    ready = !game.worldLoading();
+    VulkanScene *const scene = game.world(); // (none while it loads)
+    if (ready && !scene)
+    {
+        error = game.worldError();
+        return false;
+    }
+    float done = game.loadProgress();
+    const char *stage = game.loadStage();
+    if (scene)
+    {
+        // step 10i: a texture pack chosen while playing (nothing done
+        // when it is the one the world already has)
+        if (!scene->setTexturePack(m_texturePack, error))
+            return false;
+        // the track, when it is not the one the world has
+        if (vulkanTrackChanged())
+            scene->setTrack(*m_pTrack, spline, s.adaptiveTrack);
+        m_vulkanRailSamples = scene->railSampleCount();
+        m_vulkanUniformSamples = scene->uniformSampleCount();
+        // (the sea floor, when Water is first turned on while playing)
+        ready = scene->build(frame);
+        done = scene->islandProgress();
+        stage = "Building the sea floor";
+    }
+    if (!ready)
+    {
+        // the loading screen, as worldReady() shows it
+        layOutLoading(done, stage);
+        if (!platform::hasTimeout(redrawSoon, this))
+            platform::addTimeout(1.0 / 30.0, redrawSoon, this);
+    }
+    return true;
+}
+
+// What the world frame draws, only once the world is there, as
+// OpenGL's drawFrame() reads it only after worldReady(): while
+// loading, each car's sky light found few or no blocks and eased
+// from the open sky into the tunnel over the loading frames, a
+// different light in each run.
+void TrainView::vulkanWorld(VulkanShot &shot)
+{
+    VulkanScene::Frame &frame = shot.frame;
+    const SceneSettings &s = tw->settings;
+    if (s.graphics.lighting)
+    {
+        // the casters, the train, the weather and the materials as
+        // OpenGL's sun has them
+        fillLightingFrame(shot.sun);
+        frame.lighting = &shot.sun;
+        frame.rain = shot.sun.rain;
+        frame.wetness = shot.sun.wetness;
+        frame.materials = shot.sun.materials;
+    }
+    // The track and the train (not seen from the Train camera, which
+    // rides it), the trestles under it on the scenery.
+    const bool track = m_pTrack->points.size() >= 4;
+    frame.track = m_pTrack;
+    frame.showRide = track;
+    if (track && s.camera != CameraView::Train)
+    {
+        TrainModel::parts(*m_pTrack, static_cast<TrackSplineType>(s.spline), animationTime(),
+                          m_vulkanTrain);
+        frame.train = &m_vulkanTrain;
+    }
+    frame.trestles = sceneryOn();
+    // step 10h: with Lighting off, what drawFrame() adds (the same rules)
+    frame.horizon = ClassicFrame::horizonWanted(s.graphics.lighting, s.camera == CameraView::Fly);
+    frame.planarShadows = ClassicFrame::shadowsWanted(s.graphics.lighting, s.graphics.shadowsOn(),
+                                                      s.camera == CameraView::Top, sceneryOn());
+    // step 10g: the control points while Edit shows them, as drawStuff()
+    if (canEdit())
+    {
+        ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
+        frame.points = &m_vulkanPoints;
+    }
+}
+
+// The camera, worked out once a frame as setProjection() does (the
+// Chase camera moves on each time), kept for picking, the stone and
+// Fly's handover as drawFrame() keeps it. Only once the world is
+// there, as OpenGL's drawFrame() sets the camera only after
+// worldReady(): while loading, the Chase camera found no blocks
+// and eased from out in the open into the tunnel over the first
+// frames, a different place in each run.
+void TrainView::vulkanCamera(VulkanShot &shot)
+{
+    VulkanScene::Frame &frame = shot.frame;
+    CameraMatrices camera;
+    cameraMatrices(camera);
+    for (int i = 0; i < 16; ++i)
+    {
+        frame.projection[i] = camera.projection[i];
+        frame.view[i] = camera.view[i];
+        m_editCamera.view[i] = camera.view[i];
+        m_editCamera.projection[i] = camera.projection[i];
+    }
+    cameraDrawn();
+    // where the camera is and which way it looks: the view undone
+    float inverse[16];
+    if (!invert(camera.view, inverse))
+        identity(inverse);
+    for (int k = 0; k < 3; ++k)
+    {
+        frame.eye[k] = inverse[12 + k];
+        frame.look[k] = -inverse[8 + k];
+    }
+    // phase 3e: with Lighting: Classic, the headlight and the rain,
+    // as drawFrame() has them
+    frame.headlight = classicHeadlight(tw->settings.graphics.lighting);
+    classicRain(tw->settings.graphics.lighting, frame.eye, m_rainLines);
+    frame.rainLines = &m_rainLines;
+    frame.pixelWidth = w();
+    frame.pixelHeight = h();
 }
 
 //************************************************************************
