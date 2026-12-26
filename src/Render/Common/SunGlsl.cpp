@@ -304,8 +304,12 @@ void main()
     // wrap round into the shadow)
     if (uShadowsOn != 0)
 #ifdef SUN_RAYS
-        shadow = shadowTraced(vWorldPos, normalize(vWorldNormal), l, submerge,
-                              uWaterLevel - vWorldPos.y, foliage, swaying > 0.0, cut);
+        // (the maps' shadows in the sea's mirrored picture: a small picture that
+        // the waves break up, and as many rays as a quarter of the screen)
+        shadow = sun.fine.w > 1.5
+                     ? shadowTraced(vWorldPos, normalize(vWorldNormal), l, submerge,
+                                    uWaterLevel - vWorldPos.y, foliage, swaying > 0.0, cut)
+                     : shadowAt(vWorldPos, n, l, 1.0 + 0.3 * submerge);
 #else
         shadow = shadowAt(vWorldPos, n, l, 1.0 + 0.3 * submerge);
 #endif
@@ -805,9 +809,8 @@ const float kSunSpread = 0.007;
 // quarter of its slope; twice that shows on blocks this size).
 const float kWaterSpread = 7.0;
 const float kWaterBend = 0.5;
-const int kSunRays = 16;
 const int kSunFirstRays = 4;
-const int kSunMoreRays = 8;
+const int kSunMoreRays = 4;
 // Whether the light from the point of the sun's disc `aside` of its middle gets
 // here, `under` below the water: from the surface up it goes straight on
 // (`above`), however it was bent on its way down, but to the same point of the
@@ -822,12 +825,12 @@ bool sunReached(vec3 from, vec3 l, vec3 aside, float blur, uint mask, float unde
     return !rayBlocked(from, dir, mask, reach) &&
            !rayBlocked(from + dir * reach, normalize(above + aside / blur), mask);
 }
-// 1 if ray i of them, from here to a point of the sun's disc, gets there.
-int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, int i, float noise, float blur, uint mask,
+// 1 if a ray from here to a point of the sun's disc gets there. within: how
+// much of the disc's area is nearer its middle, 0 there to 1 at the rim.
+int sunSeen(vec3 from, vec3 l, vec3 a, vec3 b, float within, float angle, float blur, uint mask,
             float under, vec3 above)
 {
-    float angle = float(i) * 2.39996 + noise * 6.2831853;
-    float r = sqrt((float(kSunRays - i) - 0.5) / float(kSunRays)) * kSunSpread * blur;
+    float r = sqrt(within) * kSunSpread * blur;
     vec3 aside = (a * cos(angle) + b * sin(angle)) * r;
     return sunReached(from, l, aside, blur, mask, under, above) ? 1 : 0;
 }
@@ -847,6 +850,14 @@ float shadowSampled(vec3 from, vec3 l, vec3 a, vec3 b, float noise, float blur, 
         lit += sunReached(from, l, aside, blur, mask, under, above) ? 0.25 : 0.0;
     }
     return lit;
+}
+// The sum of what the four pixels of a 2 x 2 block have. (Of one triangle:
+// those past its edge are worked out beside it, and count for nothing here.)
+vec3 ofBlock(vec3 mine)
+{
+    vec2 side = 1.0 - 2.0 * vec2(ivec2(gl_FragCoord.xy) & 1);
+    vec3 row = mine * 2.0 + dFdxFine(mine) * side.x;
+    return row * 2.0 + dFdyFine(row) * side.y;
 }
 // submerge: 0 above the water to 1 well under it, `under` below its surface.
 float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool foliage, bool sways,
@@ -870,9 +881,11 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // only to know how the picture's coordinates change; Mesa's software
     // Vulkan reads zeros from the table of objects there, and crashed)
     bool asks = !away && !cut && !gl_HelperInvocation;
-    // (nor where something nearer will be drawn over this pixel)
+    // (nor where something nearer will be drawn over this pixel: a tree's
+    // leaves are many layers close behind each other. The two depths are of
+    // the same triangles, worked out by two shaders: alike to a rounding.)
     if (sun.groundAmbient.w > 0.5 && !sways &&
-        1.0 - gl_FragCoord.z < (1.0 - texelFetch(rayDepth, ivec2(gl_FragCoord.xy), 0).r) * 0.98)
+        1.0 - gl_FragCoord.z < (1.0 - texelFetch(rayDepth, ivec2(gl_FragCoord.xy), 0).r) * 0.999 - 2e-7)
         asks = false;
     // Started a little off the surface, or it would meet the surface itself;
     // further off, where numbers this large are coarser, a little more.
@@ -885,8 +898,6 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     vec3 off = abs(dot(face, n)) < 0.7 ? face : n;
     off = dot(off, l) < 0.0 ? -off : off;
     vec3 from = p + off * (0.01 + far * 0.0002);
-    // (turned by a noise from pixel to pixel, as shadowIn() turns its taps)
-    float noise = skyIgn(openGlPixel());
     // Flowers and grass are not drawn far away (their holes fill the picture's
     // small levels), so there they cast no shadow either, or it would be
     // black dots from nowhere. (All four pixels of a block alike, or they
@@ -898,7 +909,8 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     vec3 a, b;
     rayAcross(l, a, b);
     if (sun.headColour.w > 0.5)
-        return asks ? shadowSampled(from, l, a, b, noise, blur, mask, under, above) : (away ? 0.0 : 1.0);
+        return asks ? shadowSampled(from, l, a, b, skyIgn(openGlPixel()), blur, mask, under, above)
+                    : (away ? 0.0 : 1.0);
     // Most of the picture is far from any shadow's edge, and there the maps
     // know the answer (docs/adr/0041). Where they say nothing is in the way the
     // rays still look for what they do not hold (the flowers, what moves), or
@@ -909,38 +921,47 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     if (says == kMapsClear)
         mask = (mask & ~kRaySolid) | kRayRide;
     bool dark = says == kMapsDark || (says == kMapsShaded && rayBlocked(from, l, mask));
+    // The four pixels of a block share the work: each asks towards points of
+    // the disc between the others', and the whole pattern is turned by a noise
+    // from block to block, as shadowIn() turns its taps.
+    ivec2 place = ivec2(gl_FragCoord.xy) & 1;
+    float turn = skyIgn(floor(gl_FragCoord.xy * 0.5)) * 6.2831853;
+    float number = float(place.x + place.y * 2);
     int lit = 0;
-    // From the disc's edge inwards: first a few rays, all round the edge.
+    // First a few rays, all round the disc's rim.
     if (asks && !dark)
         for (int i = 0; i < kSunFirstRays; ++i)
-            lit += sunSeen(from, l, a, b, i, noise, blur, mask, under, above);
+            lit += sunSeen(from, l, a, b, 1.0 - (float(i) + 0.5) / 16.0,
+                           turn + (float(i) + number * 0.25) * 1.5707963, blur, mask, under, above);
     // When they agree the rest would too, most of the time (and it is most of
     // the picture); but all of them can pass a thin post by. The pixels beside
-    // this one asked in other directions: they must agree as well. (The half
-    // tells one that did not ask.)
-    float found = asks ? float(lit) : float(kSunFirstRays) * 0.5 + 0.5;
-    vec2 beside = vec2(dFdxFine(found), dFdyFine(found));
-    bool torn = (beside.x != 0.0 && fract(beside.x) == 0.0) ||
-                (beside.y != 0.0 && fract(beside.y) == 0.0);
+    // this one asked in other directions: they must agree as well.
+    vec3 agree = ofBlock(asks ? vec3(float(lit), float(kSunFirstRays), 0.0) : vec3(0.0));
+    bool edge = agree.x > 0.5 && agree.x < agree.y - 0.5;
+    float seen = float(lit) / float(kSunFirstRays);
+    // At an edge a few more, inside the disc. (Under water the disc is large,
+    // and the first may well meet four leaves with light between them, which
+    // left black dots: a few more there too.)
+    if (asks && !dark && (edge || (under > 0.0 && agree.x < 0.5)))
+    {
+        int inside = 0;
+        for (int i = 0; i < kSunMoreRays; ++i)
+        {
+            float point = float(i * 4) + number;
+            inside += sunSeen(from, l, a, b, 0.75 * (point + 0.5) / 16.0, turn + point * 2.39996,
+                              blur, mask, under, above);
+        }
+        // (each stands for its part of the disc: the first four for the rim,
+        // a quarter of it)
+        seen = mix(float(inside) / float(kSunMoreRays), seen, 0.25);
+    }
+    // In a soft edge the block's pixels share what they found, 32 rays in all.
+    // A sharp one stays as sharp as it is: there all of a pixel's own agree.
+    bool soft = seen > 0.0 && seen < 1.0;
+    vec3 block = ofBlock(asks ? vec3(seen, 1.0, soft ? 1.0 : 0.0) : vec3(0.0));
     if (!asks)
         return away ? 0.0 : 1.0;
-    if (dark)
-        return 0.0;
-    if (!torn && lit == kSunFirstRays)
-        return 1.0;
-    // (Under water the disc is large, and four rays may well meet four leaves
-    // with light between them, which left black dots: a few more to be sure.)
-    int asked = kSunFirstRays;
-    if (!torn && lit == 0)
-    {
-        for (; under > 0.0 && asked < kSunMoreRays; ++asked)
-            lit += sunSeen(from, l, a, b, asked, noise, blur, mask, under, above);
-        if (lit == 0)
-            return 0.0;
-    }
-    for (; asked < kSunRays; ++asked)
-        lit += sunSeen(from, l, a, b, asked, noise, blur, mask, under, above);
-    return float(lit) / float(kSunRays);
+    return mix(seen, block.x / block.y, soft ? 1.0 : block.z / block.y);
 }
 #endif
 

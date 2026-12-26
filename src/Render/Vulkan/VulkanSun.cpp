@@ -13,6 +13,7 @@
 #include "SeaPlan.h"
 #include "shaders/SpirV.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -637,6 +638,8 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
                                     : reflect;
         copy3(p.sky.horizon, data.horizon, static_cast<float>(passReflect));
         std::memcpy(data.scene, scene, sizeof(scene));
+        // (no rays for the shadows mirrored in the sea: the maps' will do, ADR 0041)
+        data.fine[3] = pass == kReflectionPass ? std::min(fine[3], 1.0f) : fine[3];
         std::memcpy(m_frames[frame][pass].mapped, &data, sizeof(data));
     }
     // (the clouds' map alone, Shadows off, is recorded commands too)
