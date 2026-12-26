@@ -130,7 +130,8 @@ flowchart LR
     Editor --> Keys[EditKeys / 按鍵對應的編輯指令]
     Keys --> Binds[KeyBinds / 可自訂的按鍵、data/keybinds.txt]
     Menu -->|Controls 畫面改鍵、快捷欄與 P、[ ]、F1| Binds
-    View -->|Look Ahead、Fly 的 F／Home| Binds
+    View -->|Fly 的 F／Home| Binds
+    Cameras -->|Look Ahead| Binds
     Binds -->|applyTo：飛行與調速鍵| Fly
     Input[InputEvent / 自己的滑鼠鍵盤事件 Input.H] -->|先給 GameMenu，沒用到再 handleInput| View
     Cameras --> Camera[ArcBallCam / World 相機與手勢平滑]

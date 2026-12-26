@@ -9,20 +9,12 @@
 #include <cstdlib>
 #include <vector>
 
+#include "Expect.h"
 #include "TestSceneView.h"
 #include "TestViewport.h"
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 class TestView final : public TestSceneView
 {
   public:
@@ -136,6 +128,28 @@ void checkWorld()
                std::fabs(along.z - start.z) < 1.0e-3f && view.steps == 2,
            "G then X moves along x alone; Enter keeps it, one undo step");
 
+    // R turns it with the mouse going round it, where it is
+    view.frame();
+    view.pixelOf(along, x, y);
+    const Pnt3f upright = view.m_track.points[0].orient;
+    InputEvent tilt = keyEvent(InputType::KeyDown, 'r');
+    tilt.x = x + 60;
+    tilt.y = y;
+    expect(view.send(tilt) && editor.editing(), "R starts tilting");
+    view.send(mouseEvent(InputType::Move, x + 40, y + 40));
+    expect(!samePlace(view.m_track.points[0].orient, upright, 0.1f) &&
+               samePlace(view.m_track.points[0].pos, along),
+           "R: the point turns and stays where it is");
+    view.send(keyEvent(InputType::KeyDown, Key::Escape));
+    expect(!editor.editing() && samePlace(view.m_track.points[0].orient, upright) &&
+               view.steps == 2,
+           "Esc turns it back, no undo step");
+    view.send(tilt);
+    view.send(mouseEvent(InputType::Move, x + 40, y + 40));
+    view.send(keyEvent(InputType::KeyDown, Key::Enter));
+    expect(!samePlace(view.m_track.points[0].orient, upright, 0.1f) && view.steps == 3,
+           "Enter keeps the tilt, one undo step");
+
     // Shift + D, then a click on the track
     const size_t count = view.m_track.points.size();
     view.send(keyEvent(InputType::KeyDown, 'd', Mod::Shift));
@@ -146,7 +160,7 @@ void checkWorld()
            "the click adds a point and selects it");
     view.send(mouseEvent(InputType::Drag, x + 10, y));
     view.send(mouseEvent(InputType::Release, x + 10, y, Mouse::Left));
-    expect(view.steps == 3, "adding and dragging the new point is one undo step");
+    expect(view.steps == 4, "adding and dragging the new point is one undo step");
 
     view.send(keyEvent(InputType::KeyDown, Key::Delete));
     expect(view.removed == 1, "Delete removes the selected point");

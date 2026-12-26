@@ -7,20 +7,12 @@
 #include <cmath>
 #include <cstdio>
 
+#include "Expect.h"
 #include "TestSceneView.h"
 #include "TestViewport.h"
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // Where a view is seen from, and which way it looks.
 struct Seen
 {

@@ -118,7 +118,7 @@ void PointEditor::hover(int mouseX, int mouseY)
 
 void PointEditor::printSelected() const
 {
-    if (selectedCube < 0)
+    if (!hasSelection())
     {
         printf("Nothing Selected\n");
         return;
