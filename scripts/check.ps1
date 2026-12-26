@@ -194,6 +194,49 @@ function Test-Consistency {
         $path = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\', '/')
         if (!$listed.Contains($path)) { $problems.Add("$path is not in a Windows target in CMakeLists.txt") }
     }
+    # Headers are included by name alone (src/IncludeFolders.cmake), so every
+    # code file sits in a folder and no two share a name, whatever its case
+    # (Windows does not tell Track.h from Track.H).
+    $code = Get-ChildItem -Path src -Recurse -File |
+        Where-Object { $_.Extension -in @('.cpp', '.c', '.h', '.hpp') } | Sort-Object FullName
+    $sourceRoot = Join-Path $ProjectRoot 'src'
+    foreach ($file in $code | Where-Object { $_.DirectoryName -eq $sourceRoot }) {
+        $problems.Add("src/$($file.Name) is directly in src/; put it in the folder it belongs to")
+    }
+    foreach ($group in $code | Group-Object Name | Where-Object { $_.Count -gt 1 }) {
+        $paths = $group.Group | ForEach-Object { [IO.Path]::GetRelativePath($ProjectRoot, $_.FullName).Replace('\', '/') }
+        $problems.Add("two files under src/ have the same name: $($paths -join ', ')")
+    }
+    # A saved world (WorldSave.h) is kept until one of the files that build it
+    # is compiled again: each has a stamp of when it was, and buildStamps()
+    # names them all. Every Land*.cpp and Sea*.cpp counts as one of them but
+    # those listed here, which only show what is built (LandWorld.cpp puts its
+    # own time in the key), so a new file fails until it has a stamp or a
+    # place in this list.
+    $showOnly = @('LandWorld.cpp', 'LandMesh.cpp', 'LandFluidMesh.cpp', 'LandMoving.cpp', 'LandSupports.cpp',
+        'LandTextures.cpp', 'SeaMesh.cpp', 'SeaTextures.cpp', 'SeaLife.cpp', 'SeaCreatures.cpp')
+    $stampLists = @{ Land = 'src/World/LandScenery.cpp'; Sea = 'src/World/SeaBuild.cpp' }
+    $stamped = @{}
+    foreach ($world in $stampLists.Keys) {
+        $text = Get-Content -LiteralPath $stampLists[$world] -Raw
+        $stamped[$world] = [regex]::Match($text, '(?s)std::string buildStamps\(\)\s*\{.*?\n\}').Value
+    }
+    foreach ($file in Get-ChildItem -Path src/World/*.cpp -File) {
+        if ($file.Name -cnotmatch '^(Land|Sea)' -or $file.Name -cin $showOnly) { continue }
+        $world = $Matches[1]
+        $path = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\', '/')
+        $stamp = [regex]::Match((Get-Content -LiteralPath $file.FullName -Raw),
+            '(?m)^const char \*(\w+Stamp)\(\)\s*\{\s*return __DATE__ " " __TIME__;')
+        if (!$stamp.Success) {
+            $problems.Add("$path has no stamp (const char *...Stamp()) for the saved world's key; if it does not shape the world, list it in `$showOnly in scripts/check.ps1")
+        } elseif ($stamped[$world] -cnotmatch "(?<!:)\b$($stamp.Groups[1].Value)\(\)") {
+            $problems.Add("$($stamp.Groups[1].Value)() of $path is not in buildStamps() ($($stampLists[$world]))")
+        }
+    }
+    # (The ride both worlds are carved round.)
+    if (!$stamped['Sea'].Contains('GrandTour::buildStamp()')) {
+        $problems.Add("GrandTour::buildStamp() of src/Track/GrandTour.cpp is not in buildStamps() ($($stampLists['Sea']))")
+    }
     foreach ($file in Get-ChildItem -Path tests/*.cpp -File) {
         $name = $file.BaseName
         if ($checkList -cnotmatch "(?m)^\s*check\(\s*$([regex]::Escape($name))(\s|\))") {
