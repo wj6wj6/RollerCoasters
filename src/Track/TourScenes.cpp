@@ -307,13 +307,20 @@ void startledFlock(Life &life, float seconds)
         const float phase = 4.7f * k;
         const float size = (0.85f + 0.14f * sinf(phase)) * TourShow::fade(age, 0, 0.18f) *
                            (1 - TourShow::fade(age, 2.4f, 3.1f));
-        const float speed = 11 + 5 * cosf(k * 2.3f);
+        // Fan out in a bank, then level off. The beak follows the tangent
+        // even when the director seeks straight into the middle of the shot.
+        const float vx = 11 + 5 * cosf(k * 2.3f);
+        const float climb = 18 + 4 * sinf(k * 2);
+        const float drift = 6 + 6 * cosf(k);
+        const float bend = 1.8f * sinf(phase);
+        const float vz = drift + 2 * bend * age;
         life.push();
-        life.translate(-36 + 6 * sinf(phase) + speed * age,
-                       15 + 3 * cosf(phase) + (18 + 4 * sinf(k * 2)) * age - 2 * age * age,
-                       16 + 5 * sinf(k * 1.8f) + (6 + 6 * cosf(k)) * age);
-        life.rotate(54 + 18 * sinf(phase), 0, 1, 0);
-        life.rotate(-23 + 8 * age, 1, 0, 0);
+        life.translate(-36 + 6 * sinf(phase) + vx * age,
+                       15 + 3 * cosf(phase) + (climb - 2 * age) * age,
+                       16 + 5 * sinf(k * 1.8f) + (drift + bend * age) * age);
+        life.rotate(57.29578f * atan2f(vx, vz), 0, 1, 0);
+        life.rotate(-57.29578f * atan2f(climb - 4 * age, sqrtf(vx * vx + vz * vz)), 1, 0, 0);
+        life.rotate(12 * bend * (1 - TourShow::fade(age, 1, 2.4f)), 0, 0, 1);
         life.scale(size, size, size);
         life.colour(41, 55, 73);
         life.box(-0.28f, -0.24f, -0.94f, 0.28f, 0.24f, 0.74f);
@@ -412,22 +419,30 @@ void tourArch(Life &life, float t)
     life.surface = Surface::Skin;
     startledFlock(life, seconds);
     // The first downstroke kicks leaves off the forest edge, in arch coordinates.
-    if (flight > -1.58f && flight < 0.42f)
+    if (seconds > -1 && seconds < 1.55f)
     {
         for (int i = 0; i < 48; ++i)
         {
             float k = static_cast<float>(i);
             // Stagger the wake from the canopy towards the gap in the trees.
             const float wave = static_cast<float>(i % 12) / 11;
-            float dt = flight + 1.58f - wave;
-            if (dt <= 0 || dt >= 1)
+            const float dt = seconds + 1 - 0.65f * wave;
+            const float lifetime = 1.65f + 0.25f * cosf(k);
+            if (dt <= 0 || dt >= lifetime)
                 continue;
-            float r = 0.56f * (1 - TourShow::fade(dt, 0.52f, 1));
+            // A short gust loses momentum, leaving the leaves to flutter
+            // back into the canopy after the wing has passed.
+            const float gust = 1 - expf(-3 * dt);
+            const float flutter = k * 4 + dt * (7 + 2 * sinf(k));
+            const float r = 0.62f * TourShow::fade(dt, 0, 0.09f) *
+                            (1 - TourShow::fade(dt, lifetime - 0.3f, lifetime));
             life.push();
-            life.translate(-43 + 24 * wave + 7 * sinf(k * 4) + dt * (6 + 8 * cosf(k)),
-                           18 + 3 * cosf(k * 7) + dt * (22 + 7 * sinf(k) - 21 * dt),
-                           20 + 6 * cosf(k * 3) - dt * 14);
-            life.rotate(71 * k + 330 * dt, 1, 1, 0);
+            life.translate(
+                -43 + 24 * wave + 7 * sinf(k * 4) + gust * (6 + 8 * cosf(k)) + sinf(flutter),
+                18 + 3 * cosf(k * 7) + gust * (11 + 4 * sinf(k)) - 10 * dt + 0.45f * cosf(flutter),
+                20 + 6 * cosf(k * 3) - 13 * gust + 1.3f * cosf(flutter));
+            life.rotate(71 * k + 210 * gust + 90 * dt, 0, 1, 0);
+            life.rotate(68 * sinf(flutter), 1, 0, 0);
             life.colour(94 + i % 5 * 24, 154 + i % 4 * 22, 39);
             life.box(-r, -0.08f * r, -0.6f * r, r, 0.08f * r, 0.6f * r);
             life.pop();
