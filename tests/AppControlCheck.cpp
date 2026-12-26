@@ -99,7 +99,7 @@ int main()
                  options, error) &&
               options.mode == Mode::Screenshot && options.output == "out.png" &&
               options.camera == Camera::Fly && options.scenery == Switch::Off &&
-              options.light == Switch::On && options.rain == Switch::On &&
+              options.video.get(&GraphicsSettings::lighting) == 1 && options.rain == Switch::On &&
               options.water == Switch::Keep && options.time == 18.5f && options.trainU == 3.0f &&
               options.frames == 8 && options.width == 800 && options.height == 600 &&
               options.track == "t.txt" && options.texturePack == "p.zip",
@@ -155,22 +155,25 @@ int main()
               options.menu == AppControl::Menu::Materials,
           "--menu materials opens Lighting > Materials");
     check(parses({"--screenshot", "a.png", "--headlight", "off"}, options, error) &&
-              options.headlight == Switch::Off,
+              options.video.get(&GraphicsSettings::headlight) == 0,
           "--headlight off: Video Settings > Headlight");
     check(refused({"--headlight", "bright"}), "... on or off only");
     // ADR 0037
     check(parses({"--screenshot", "a.png", "--ray-shadows", "on"}, options, error) &&
-              options.rayShadows == Switch::On,
+              options.video.get(&GraphicsSettings::rayShadows) == 1,
           "--ray-shadows on: Video Settings > RT Shadows");
     check(refused({"--ray-shadows", "high"}), "... on or off only");
     check(parses({"--screenshot", "a.png", "--ray-reflections", "on"}, options, error) &&
-              options.rayReflections == Switch::On && options.rayShadows == Switch::Keep,
+              options.video.get(&GraphicsSettings::rayReflections) == 1 &&
+              options.video.get(&GraphicsSettings::rayShadows) < 0,
           "--ray-reflections on: Video Settings > RT Reflections, that alone");
     check(parses({"--screenshot", "a.png", "--ray-light", "on"}, options, error) &&
-              options.rayLight == Switch::On && options.rayReflections == Switch::Keep,
+              options.video.get(&GraphicsSettings::rayLight) == 1 &&
+              options.video.get(&GraphicsSettings::rayReflections) < 0,
           "--ray-light on: Video Settings > RT Indirect Light");
     check(parses({"--screenshot", "a.png", "--path-tracing", "on"}, options, error) &&
-              options.pathTracing == Switch::On && options.rayLight == Switch::Keep,
+              options.video.get(&GraphicsSettings::pathTracing) == 1 &&
+              options.video.get(&GraphicsSettings::rayLight) < 0,
           "--path-tracing on: Video Settings > Path Tracing");
     check(parses({"--screenshot", "a.png", "--materials", "sky"}, options, error) &&
               options.materials == 1,

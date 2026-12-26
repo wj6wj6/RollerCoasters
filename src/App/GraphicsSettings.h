@@ -14,6 +14,13 @@
                   the ray tracing (RT) are kept as they are by every preset, as a block game's
                   Bells & Whistles.
 
+                  Every detail is one row of a table (GraphicsDetail, below;
+                  the rows are at the top of GraphicsSettings.cpp): its
+                  names, what each preset sets, its line in the file, its
+                  option on the command line, its words on F3. A new detail
+                  is a member here, a row there, its button in GameMenu
+                  and whatever the renderers do with it.
+
                   No OpenGL or Vulkan here: both renderers read the same
                   details, the menu (GameMenu), the saved settings
                   (SavedOptions, data/options.txt), the command line
@@ -23,6 +30,7 @@
 *************************************************************************/
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -43,7 +51,7 @@ struct GraphicsSettings
 
     Preset preset = Preset::High;
 
-    // The details. Each preset sets all but the last three.
+    // The details. The presets set those above the headlight.
     // Lighting: per-pixel lighting with the sun's shadow maps, the sky, fog
     // and the effects after the scene (Shader), or the course's
     // fixed-function lights (Classic).
@@ -131,12 +139,8 @@ struct GraphicsSettings
     bool pathTracing = false;
     // Render Scale: the shader path's 3D picture drawn at this share of the
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);
-    // kRenderScales lists the steps the menu cycles
+    // its row in the table has the steps the menu cycles
     int renderScale = 100;
-    static constexpr int kRenderScaleSteps = 6;
-    static constexpr int kRenderScales[kRenderScaleSteps] = {50, 60, 70, 80, 90, 100};
-    // a percent the menu and data/options.txt take: one of kRenderScales
-    static bool renderScaleKnown(int percent);
 
     // The preset's details (Custom: none changed); `preset` becomes it.
     void apply(Preset to);
@@ -161,20 +165,8 @@ struct GraphicsSettings
     // it; false for a name that is none of them (Custom is not one).
     static bool presetFromName(const std::string &name, Preset &preset);
     static std::string lowerName(Preset preset);
-    // "Off", "Low", "Medium", "High", "Ultra"; and lower case, as
-    // data/options.txt and --shadows write them (false: none of them; "on"
-    // reads as High, as the switch was before the levels)
+    // "Off", "Low", "Medium", "High", "Ultra"
     static const char *shadowName(int level);
-    static bool shadowsFromName(const std::string &name, int &level);
-    // the same for any Level ("on" is not one)
-    static const char *levelName(int level);
-    static bool levelFromName(const std::string &name, int &level);
-    // "Minimal", "Decreased", "All" (lower case in data/options.txt and
-    // --particles); "Off", "Fast", "Fancy" for the clouds
-    static const char *particlesName(int level);
-    static bool particlesFromName(const std::string &name, int &level);
-    static const char *cloudsName(int level);
-    static bool cloudsFromName(const std::string &name, int &level);
 
     // The details as data/options.txt lines ("graphics:high", "shadows:on",
     // ...), and one of them read back: false when the line is not one of
@@ -186,9 +178,6 @@ struct GraphicsSettings
     // The preset's line ("graphics"): read it before the details, as it
     // sets them all
     static const char *presetLine();
-    // God Rays' line ("godRays"): a file from before it (#147) has none,
-    // and its Bloom drew the rays too
-    static const char *godRaysLine();
 
     // F3's line: "Graphics: High (shader, high shadows, bloom, god rays,
     // high SSAO, screen reflections, high water reflections)", what the
@@ -201,4 +190,136 @@ struct GraphicsSettings
     {
         return !(*this == other);
     }
+};
+
+// The member of GraphicsSettings a detail is kept in: a switch, or a number.
+class GraphicsField
+{
+  public:
+    GraphicsField(bool GraphicsSettings::*toggle) : m_toggle(toggle)
+    {
+    }
+    GraphicsField(int GraphicsSettings::*number) : m_number(number)
+    {
+    }
+
+    int get(const GraphicsSettings &from) const
+    {
+        return m_toggle ? (from.*m_toggle ? 1 : 0) : from.*m_number;
+    }
+    void set(GraphicsSettings &to, int value) const
+    {
+        if (m_toggle)
+            to.*m_toggle = value != 0;
+        else
+            to.*m_number = value;
+    }
+    bool operator==(const GraphicsField &other) const
+    {
+        return m_toggle == other.m_toggle && m_number == other.m_number;
+    }
+
+  private:
+    bool GraphicsSettings::*m_toggle = nullptr;
+    int GraphicsSettings::*m_number = nullptr;
+};
+
+// One detail of the Video Settings, all that is said about it in one place.
+// What it can be is a list of choices, by name; a choice is an index in it.
+struct GraphicsDetail
+{
+    // What Lighting: Classic does with it (the shader path uses them all).
+    enum class Classic
+    {
+        No,     // nothing: grey in the menu, not looked at by match()
+        Yes,    // the same
+        OnOrOff // only whether it is on (the planar shadows have no levels)
+    };
+    // What "on" is, where it is not one of the choices. The details with
+    // levels were switches before, and said it.
+    enum class On
+    {
+        AsChosen,        // nothing (or a choice like any other)
+        InFile,          // in data/options.txt: the level it has, or High if Off
+        InFileAndOption, // ... and on the command line: High
+        OptionOnOff      // the option takes on and off instead of the choices
+    };
+
+    GraphicsField field;
+    const char *label;                // the menu's
+    std::vector<std::string> choices; // the menu's; written() in lower case
+    std::vector<int> presets;         // its value with Classic to Ultra; empty: left as it is
+    const char *line;                 // data/options.txt's name for it
+    const char *option;               // the command line's, or null: none of its own
+    // F3's words, '*' where the choice's name goes ("* shadows"), and the
+    // choice that is not worth a word; null: never on F3
+    const char *f3 = nullptr;
+    int f3Quiet = -1;
+    Classic classic = Classic::No;
+    On on = On::AsChosen;
+    std::vector<int> values = {}; // the member's value at each choice; empty: the choice itself
+
+    // The choice the settings have: the default's, when the member's value is
+    // none of them.
+    int choice(const GraphicsSettings &settings) const;
+    void choose(GraphicsSettings &settings, int choice) const;
+    // A choice as the file and the command line write it ("high", "50").
+    std::string written(int choice) const;
+    // The member's value for a choice, and for one as written(); false: none.
+    int valueOf(int choice) const;
+    bool readWritten(const std::string &text, int &value) const;
+    // The member's value for what an option was given; false: not one of them.
+    bool readOption(const std::string &text, int &value) const;
+    // ... what it takes, as the usage says it: "off|low|medium|high|ultra"
+    std::string optionTakes() const;
+    // The file's line read back; a value it does not know leaves the setting.
+    void readFile(GraphicsSettings &settings, const std::string &text) const;
+    // F3's words for the settings as they are; empty: nothing to say.
+    std::string onF3(const GraphicsSettings &settings) const;
+
+    bool setByPresets() const
+    {
+        return !presets.empty();
+    }
+    // Off or on, no names to pick from.
+    bool isSwitch() const
+    {
+        return choices == std::vector<std::string>{"Off", "On"};
+    }
+    // Drawn by Lighting: Classic too.
+    bool classicToo() const
+    {
+        return classic != Classic::No;
+    }
+
+    // The table, in the order of the file and of F3.
+    static const std::vector<GraphicsDetail> &all();
+    static const GraphicsDetail &of(GraphicsField field);             // (each member has its row)
+    static const GraphicsDetail *byLine(const std::string &line);     // null: none
+    static const GraphicsDetail *byOption(const std::string &option); // null: none
+};
+
+// Details the command line gives, to be set once the preset is: those not
+// given keep what they are.
+class GraphicsChanges
+{
+  public:
+    void set(const GraphicsDetail &detail, int value)
+    {
+        m_values[&detail] = value;
+    }
+    // The member's value to be, or -1: not given.
+    int get(GraphicsField field) const
+    {
+        const auto found = m_values.find(&GraphicsDetail::of(field));
+        return found == m_values.end() ? -1 : found->second;
+    }
+    void apply(GraphicsSettings &settings) const
+    {
+        for (const auto &change : m_values)
+            change.first->field.set(settings, change.second);
+    }
+
+  private:
+    std::map<const GraphicsDetail *, int> m_values;
 };

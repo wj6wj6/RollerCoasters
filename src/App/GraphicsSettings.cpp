@@ -6,121 +6,241 @@
 *************************************************************************/
 #include "GraphicsSettings.h"
 
-#include <utility>
+#include <algorithm>
+#include <cassert>
 
 namespace
 {
-// What each preset sets: lighting, shadows, bloom, god rays, SSAO, block
-// reflections, water reflections, underwater Fancy, particles, clouds.
-struct PresetDetails
-{
-    bool lighting;
-    int shadows;
-    bool bloom, godRays;
-    int ssao;
-    int blockReflections;
-    int waterReflections;
-    bool underwaterFancy;
-    int particles, clouds;
-};
-using G = GraphicsSettings;
-const PresetDetails kPresetDetails[GraphicsSettings::kPresets] = {
-    // Classic: the planar shadows on the flat island (the rest is the
-    // shader path's: not looked at, as High's)
-    {false, G::ShadowsHigh, false, false, G::LevelOff, 0, G::LevelHigh, true, G::ParticlesAll,
-     G::CloudsFancy},
-    // Low: the sea mirrors the sky alone (phase 4: Low's small mirrored
-    // picture cost the 860M 1 to 2 ms more than Off)
-    {true, G::ShadowsOff, false, false, G::LevelOff, 0, G::LevelOff, false, G::ParticlesDecreased,
-     G::CloudsFast},
-    // Medium
-    {true, G::ShadowsMedium, true, false, G::LevelOff, 1, G::LevelMedium, true, G::ParticlesAll,
-     G::CloudsFancy},
-    // High
-    {true, G::ShadowsHigh, true, true, G::LevelHigh, 2, G::LevelHigh, true, G::ParticlesAll,
-     G::CloudsFancy},
-    // Ultra: High with every level at its finest
-    {true, G::ShadowsUltra, true, true, G::LevelUltra, 2, G::LevelUltra, true, G::ParticlesAll,
-     G::CloudsFancy},
-};
-const char *const kShadowNames[G::kLevels] = {"Off", "Low", "Medium", "High", "Ultra"};
-const char *const kShadowLowerNames[G::kLevels] = {"off", "low", "medium", "high", "ultra"};
-
-int levelOr(int level, int otherwise)
-{
-    return level >= 0 && level < G::kLevels ? level : otherwise;
-}
-
-const char *const kParticleNames[G::kParticleLevels] = {"Minimal", "Decreased", "All"};
-const char *const kParticleLowerNames[G::kParticleLevels] = {"minimal", "decreased", "all"};
-const char *const kCloudNames[G::kCloudLevels] = {"Off", "Fast", "Fancy"};
-const char *const kCloudLowerNames[G::kCloudLevels] = {"off", "fast", "fancy"};
-
 const char *const kNames[] = {"Classic", "Low", "Medium", "High", "Ultra", "Custom"};
-const char *const kLowerNames[] = {"classic", "low", "medium", "high", "ultra", "custom"};
 
 const char kGraphics[] = "graphics";
-const char kLighting[] = "lighting";
-const char kShadows[] = "shadows";
-const char kBloom[] = "bloom";
-const char kGodRays[] = "godRays";
-const char kSsao[] = "ssao";
-const char kBlockReflections[] = "blockReflections";
-const char kHeadlight[] = "headlight";
-const char kMaterials[] = "materials";
-const char kWaterReflections[] = "waterReflections";
-const char kUnderwater[] = "underwater";
-const char kParticles[] = "particles";
-const char kClouds[] = "clouds";
-const char kRayShadows[] = "rayShadows";
-const char kRayReflections[] = "rayReflections";
-const char kRayLight[] = "rayLight";
-const char kPathTracing[] = "pathTracing";
-const char kRenderScale[] = "renderScale";
-const char *const kReflectionNames[] = {"off", "sky", "screen"};
 
-std::string onOff(bool on)
+using G = GraphicsSettings;
+using Detail = GraphicsDetail;
+using Classic = GraphicsDetail::Classic;
+using On = GraphicsDetail::On;
+
+// The Video Settings, a row each, two lines (GraphicsDetail says more):
+//   member, label, choices, with {Classic, Low, Medium, High, Ultra},
+//     options.txt's line, option, F3's words, the choice F3 leaves out,
+//     with Lighting: Classic, "on", the member's values
+// The presets: Classic has the flat island's planar shadows, the rest is the
+// shader path's and not looked at. Low's sea mirrors the sky alone (phase 4:
+// a small mirrored picture cost the 860M 1 to 2 ms more than Off). Ultra is
+// High with every level at its finest.
+// (laid out by hand, as a table)
+// clang-format off
+std::vector<Detail> makeTable()
 {
-    return on ? "on" : "off";
+    enum { Off, Low, Medium, High, Ultra };           // Level, Shadows
+    enum { Minimal, Decreased, All };                 // Particles
+    enum { NoClouds, Fast, Fancy };                   // Clouds
+    const std::vector<int> kept;                      // what no preset sets
+    const std::vector<std::string> offOn = {"Off", "On"};
+    const std::vector<std::string> levels = {"Off", "Low", "Medium", "High", "Ultra"};
+    return {
+        {&G::lighting, "Lighting", {"Classic", "Shader"}, {0, 1, 1, 1, 1},
+            "lighting", "--light", "*", -1, Classic::Yes, On::OptionOnOff},
+        {&G::shadows, "Shadows", levels, {High, Off, Medium, High, Ultra},
+            "shadows", "--shadows", "* shadows", Off, Classic::OnOrOff, On::InFileAndOption},
+        {&G::bloom, "Bloom", offOn, {0, 0, 1, 1, 1},
+            "bloom", nullptr, "bloom", 0},
+        {&G::godRays, "God Rays", offOn, {0, 0, 0, 1, 1},
+            "godRays", nullptr, "god rays", 0},
+        {&G::ssao, "SSAO", levels, {Off, Off, Off, High, Ultra},
+            "ssao", "--ssao", "* SSAO", Off, Classic::No, On::InFile},
+        // (--materials sets it, with the materials: AppControl)
+        {&G::blockReflections, "Block Reflections", {"Off", "Sky", "Screen"}, {0, 0, 1, 2, 2},
+            "blockReflections", nullptr, "* reflections", 0},
+        {&G::waterReflections, "Water Reflections", levels, {High, Off, Medium, High, Ultra},
+            "waterReflections", "--water-reflections", "* water reflections", Off},
+        {&G::underwaterFancy, "Underwater", {"Fast", "Fancy"}, {1, 0, 1, 1, 1},
+            "underwater", "--underwater", "* underwater", 1},
+        // (phase 3e: Classic's rain too)
+        {&G::particles, "Particles", {"Minimal", "Decreased", "All"},
+            {All, Decreased, All, All, All},
+            "particles", "--particles", "* particles", All, Classic::Yes},
+        {&G::clouds, "Clouds", {"Off", "Fast", "Fancy"}, {Fancy, Fast, Fancy, Fancy, Fancy},
+            "clouds", "--clouds", "* clouds", Fancy},
+
+        {&G::headlight, "Headlight", offOn, kept,
+            "headlight", "--headlight", nullptr, -1, Classic::Yes},
+        {&G::materials, "Materials", offOn, kept,
+            "materials", nullptr, nullptr, -1},
+        {&G::rayShadows, "RT Shadows", offOn, kept,
+            "rayShadows", "--ray-shadows", "RT shadows", 0},
+        {&G::rayReflections, "RT Reflections", offOn, kept,
+            "rayReflections", "--ray-reflections", "RT reflections", 0},
+        {&G::rayLight, "RT Indirect Light", offOn, kept,
+            "rayLight", "--ray-light", "RT indirect light", 0},
+        {&G::pathTracing, "Path Tracing", offOn, kept,
+            "pathTracing", "--path-tracing", "path tracing", 0},
+        {&G::renderScale, "Render Scale", {"50%", "60%", "70%", "80%", "90%", "100%"}, kept,
+            "renderScale", "--render-scale", "* render scale", 5, Classic::No, On::AsChosen,
+            {50, 60, 70, 80, 90, 100}},
+    };
+}
+// clang-format on
+
+std::string lowerCase(std::string text)
+{
+    for (char &c : text)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    return text;
 }
 } // namespace
+
+const std::vector<GraphicsDetail> &GraphicsDetail::all()
+{
+    static const std::vector<GraphicsDetail> table = makeTable();
+    return table;
+}
+
+const GraphicsDetail &GraphicsDetail::of(GraphicsField field)
+{
+    const auto found = std::find_if(all().begin(), all().end(),
+                                    [&](const GraphicsDetail &d) { return d.field == field; });
+    assert(found != all().end());
+    return *found;
+}
+
+const GraphicsDetail *GraphicsDetail::byLine(const std::string &line)
+{
+    for (const GraphicsDetail &detail : all())
+        if (line == detail.line)
+            return &detail;
+    return nullptr;
+}
+
+const GraphicsDetail *GraphicsDetail::byOption(const std::string &option)
+{
+    for (const GraphicsDetail &detail : all())
+        if (detail.option && option == detail.option)
+            return &detail;
+    return nullptr;
+}
+
+int GraphicsDetail::valueOf(int choice) const
+{
+    return values.empty() ? choice : values[static_cast<size_t>(choice)];
+}
+
+int GraphicsDetail::choice(const GraphicsSettings &settings) const
+{
+    const int count = static_cast<int>(choices.size());
+    for (const int value : {field.get(settings), field.get(GraphicsSettings())})
+        for (int i = 0; i < count; ++i)
+            if (value == valueOf(i))
+                return i;
+    return 0;
+}
+
+void GraphicsDetail::choose(GraphicsSettings &settings, int choice) const
+{
+    field.set(settings, valueOf(choice));
+}
+
+std::string GraphicsDetail::written(int choice) const
+{
+    std::string text = lowerCase(choices[static_cast<size_t>(choice)]);
+    if (text.back() == '%')
+        text.pop_back();
+    return text;
+}
+
+bool GraphicsDetail::readWritten(const std::string &text, int &value) const
+{
+    for (int i = 0; i < static_cast<int>(choices.size()); ++i)
+        if (text == written(i))
+        {
+            value = valueOf(i);
+            return true;
+        }
+    return false;
+}
+
+bool GraphicsDetail::readOption(const std::string &text, int &value) const
+{
+    if (on == On::OptionOnOff)
+    {
+        value = text == "on" ? 1 : 0;
+        return text == "on" || text == "off";
+    }
+    if (text == "on" && on == On::InFileAndOption)
+    {
+        value = GraphicsSettings::LevelHigh;
+        return true;
+    }
+    return readWritten(text, value);
+}
+
+std::string GraphicsDetail::optionTakes() const
+{
+    if (on == On::OptionOnOff || isSwitch())
+        return "on|off";
+    std::string text;
+    for (int i = 0; i < static_cast<int>(choices.size()); ++i)
+        text += (i > 0 ? "|" : "") + written(i);
+    return on == On::InFileAndOption ? "on|" + text : text;
+}
+
+void GraphicsDetail::readFile(GraphicsSettings &settings, const std::string &text) const
+{
+    int value = field.get(settings);
+    // "on", saved before the levels: the one the preset's line above gave,
+    // so a file saved at Medium still reads as Medium
+    if (text == "on" && (on == On::InFile || on == On::InFileAndOption))
+        value = value != GraphicsSettings::LevelOff ? value : GraphicsSettings::LevelHigh;
+    else if (!readWritten(text, value))
+        return;
+    field.set(settings, value);
+}
+
+std::string GraphicsDetail::onF3(const GraphicsSettings &settings) const
+{
+    const int now = choice(settings);
+    if (!f3 || now == f3Quiet || (!settings.lighting && classic == Classic::No))
+        return "";
+    std::string text = f3;
+    const size_t star = text.find('*');
+    if (star == std::string::npos)
+        return text;
+    if (!settings.lighting && classic == Classic::OnOrOff)
+        return text.substr(star + 2); // (no level to name: "shadows")
+    const std::string name = lowerCase(choices[static_cast<size_t>(now)]);
+    return text.replace(star, 1, name == "off" ? "no" : name);
+}
 
 void GraphicsSettings::apply(Preset to)
 {
     const int index = static_cast<int>(to);
     if (index < 0 || index >= kPresets)
         return;
-    const PresetDetails &d = kPresetDetails[index];
-    lighting = d.lighting;
-    shadows = d.shadows;
-    bloom = d.bloom;
-    godRays = d.godRays;
-    ssao = d.ssao;
-    blockReflections = d.blockReflections;
-    waterReflections = d.waterReflections;
-    underwaterFancy = d.underwaterFancy;
-    particles = d.particles;
-    clouds = d.clouds;
+    for (const Detail &detail : Detail::all())
+        if (detail.setByPresets())
+            detail.field.set(*this, detail.presets[static_cast<size_t>(index)]);
     preset = to;
 }
 
 GraphicsSettings::Preset GraphicsSettings::match() const
 {
+    // (Classic: what the shader path alone uses does not tell it apart, and
+    // of the shadows only whether they are on)
+    const auto same = [this](const Detail &detail, size_t index) {
+        const int now = detail.field.get(*this), its = detail.presets[index];
+        if (!lighting && detail.classic == Classic::No)
+            return true;
+        if (!lighting && detail.classic == Classic::OnOrOff)
+            return (now != 0) == (its != 0);
+        return now == its;
+    };
+    const std::vector<Detail> &all = Detail::all();
     for (int i = 0; i < kPresets; ++i)
-    {
-        const PresetDetails &d = kPresetDetails[i];
-        // (Classic: what the shader path alone uses does not tell it apart)
-        // (and of the shadows only whether they are on; phase 3e: the
-        // particles, its rain's, do)
-        if (!d.lighting && !lighting && shadowsOn() == (d.shadows != ShadowsOff) &&
-            particles == d.particles)
+        if (std::all_of(all.begin(), all.end(), [&](const Detail &detail) {
+                return !detail.setByPresets() || same(detail, static_cast<size_t>(i));
+            }))
             return static_cast<Preset>(i);
-        if (d.lighting && lighting && shadows == d.shadows && bloom == d.bloom &&
-            godRays == d.godRays && ssao == d.ssao && blockReflections == d.blockReflections &&
-            waterReflections == d.waterReflections && underwaterFancy == d.underwaterFancy &&
-            particles == d.particles && clouds == d.clouds)
-            return static_cast<Preset>(i);
-    }
     return Preset::Custom;
 }
 
@@ -132,77 +252,20 @@ const char *GraphicsSettings::name(Preset preset)
 
 std::string GraphicsSettings::lowerName(Preset preset)
 {
-    const int index = static_cast<int>(preset);
-    return index >= 0 && index <= kPresets ? kLowerNames[index] : "?";
-}
-
-const char *GraphicsSettings::levelName(int level)
-{
-    return level >= 0 && level < kLevels ? kShadowNames[level] : "?";
-}
-
-bool GraphicsSettings::levelFromName(const std::string &name, int &level)
-{
-    for (int i = 0; i < kLevels; ++i)
-        if (name == kShadowLowerNames[i])
-        {
-            level = i;
-            return true;
-        }
-    return false;
-}
-
-const char *GraphicsSettings::particlesName(int level)
-{
-    return level >= 0 && level < kParticleLevels ? kParticleNames[level] : "?";
-}
-
-bool GraphicsSettings::particlesFromName(const std::string &name, int &level)
-{
-    for (int i = 0; i < kParticleLevels; ++i)
-        if (name == kParticleLowerNames[i])
-        {
-            level = i;
-            return true;
-        }
-    return false;
-}
-
-const char *GraphicsSettings::cloudsName(int level)
-{
-    return level >= 0 && level < kCloudLevels ? kCloudNames[level] : "?";
-}
-
-bool GraphicsSettings::cloudsFromName(const std::string &name, int &level)
-{
-    for (int i = 0; i < kCloudLevels; ++i)
-        if (name == kCloudLowerNames[i])
-        {
-            level = i;
-            return true;
-        }
-    return false;
+    return lowerCase(name(preset));
 }
 
 const char *GraphicsSettings::shadowName(int level)
 {
-    return levelName(level);
-}
-
-bool GraphicsSettings::shadowsFromName(const std::string &name, int &level)
-{
-    if (name == "on") // (the switch before the levels)
-    {
-        level = ShadowsHigh;
-        return true;
-    }
-    return levelFromName(name, level);
+    return level >= 0 && level < kLevels
+               ? Detail::of(&G::shadows).choices[static_cast<size_t>(level)].c_str()
+               : "?";
 }
 
 bool GraphicsSettings::presetFromName(const std::string &name, Preset &preset)
 {
     for (int i = 0; i < kPresets; ++i)
-        if (name == kLowerNames[i])
+        if (name == lowerName(static_cast<Preset>(i)))
         {
             preset = static_cast<Preset>(i);
             return true;
@@ -212,30 +275,10 @@ bool GraphicsSettings::presetFromName(const std::string &name, Preset &preset)
 
 std::vector<std::string> GraphicsSettings::lines() const
 {
-    const int reflections = blockReflections >= 0 && blockReflections <= 2 ? blockReflections : 2;
-    return {std::string(kGraphics) + ":" + lowerName(preset),
-            std::string(kLighting) + ":" + (lighting ? "shader" : "classic"),
-            std::string(kShadows) + ":" + kShadowLowerNames[levelOr(shadows, ShadowsHigh)],
-            std::string(kBloom) + ":" + onOff(bloom),
-            std::string(kGodRays) + ":" + onOff(godRays),
-            std::string(kSsao) + ":" + kShadowLowerNames[levelOr(ssao, LevelHigh)],
-            std::string(kBlockReflections) + ":" + kReflectionNames[reflections],
-            std::string(kWaterReflections) + ":" +
-                kShadowLowerNames[levelOr(waterReflections, LevelHigh)],
-            std::string(kUnderwater) + ":" + (underwaterFancy ? "fancy" : "fast"),
-            std::string(kParticles) + ":" +
-                kParticleLowerNames[particles >= 0 && particles < kParticleLevels ? particles
-                                                                                  : ParticlesAll],
-            std::string(kClouds) + ":" +
-                kCloudLowerNames[clouds >= 0 && clouds < kCloudLevels ? clouds : CloudsFancy],
-            std::string(kHeadlight) + ":" + onOff(headlight),
-            std::string(kMaterials) + ":" + onOff(materials),
-            std::string(kRayShadows) + ":" + onOff(rayShadows),
-            std::string(kRayReflections) + ":" + onOff(rayReflections),
-            std::string(kRayLight) + ":" + onOff(rayLight),
-            std::string(kPathTracing) + ":" + onOff(pathTracing),
-            std::string(kRenderScale) + ":" +
-                std::to_string(renderScaleKnown(renderScale) ? renderScale : 100)};
+    std::vector<std::string> lines = {std::string(kGraphics) + ":" + lowerName(preset)};
+    for (const Detail &detail : Detail::all())
+        lines.push_back(std::string(detail.line) + ":" + detail.written(detail.choice(*this)));
+    return lines;
 }
 
 const char *GraphicsSettings::presetLine()
@@ -243,20 +286,9 @@ const char *GraphicsSettings::presetLine()
     return kGraphics;
 }
 
-const char *GraphicsSettings::godRaysLine()
-{
-    return kGodRays;
-}
-
 bool GraphicsSettings::isLine(const std::string &name)
 {
-    for (const char *line :
-         {kGraphics, kLighting, kShadows, kBloom, kGodRays, kSsao, kBlockReflections,
-          kWaterReflections, kUnderwater, kParticles, kClouds, kHeadlight, kMaterials, kRayShadows,
-          kRayReflections, kRayLight, kPathTracing, kRenderScale})
-        if (name == line)
-            return true;
-    return false;
+    return name == kGraphics || Detail::byLine(name);
 }
 
 bool GraphicsSettings::readLine(const std::string &name, const std::string &value)
@@ -272,140 +304,30 @@ bool GraphicsSettings::readLine(const std::string &name, const std::string &valu
             apply(read);
         return true;
     }
-    if (name == kLighting)
-    {
-        if (value == "shader" || value == "classic")
-            lighting = value == "shader";
-        return true;
-    }
-    if (name == kShadows)
-    {
-        // "on" (saved before the levels) keeps the level the preset line
-        // above gave, so a file saved at Medium still reads as Medium
-        if (value == "on" && shadowsOn())
-            return true;
-        shadowsFromName(value, shadows);
-        return true;
-    }
-    if (name == kSsao)
-    {
-        // "on" (saved before the levels) keeps the preset line's level if
-        // it has one, else High; "off" is Off, as the levels say
-        if (value == "on")
-            ssao = ssaoOn() ? ssao : LevelHigh;
-        else
-            levelFromName(value, ssao);
-        return true;
-    }
-    if (name == kParticles)
-    {
-        particlesFromName(value, particles);
-        return true;
-    }
-    if (name == kClouds)
-    {
-        cloudsFromName(value, clouds);
-        return true;
-    }
-    if (name == kRenderScale)
-    {
-        // a percent of kRenderScales; anything else leaves it
-        if (!value.empty() && value.size() <= 3 &&
-            value.find_first_not_of("0123456789") == std::string::npos &&
-            renderScaleKnown(std::stoi(value)))
-            renderScale = std::stoi(value);
-        return true;
-    }
-    if (name == kWaterReflections)
-    {
-        levelFromName(value, waterReflections);
-        return true;
-    }
-    if (name == kUnderwater)
-    {
-        if (value == "fancy" || value == "fast")
-            underwaterFancy = value == "fancy";
-        return true;
-    }
-    if (name == kBlockReflections)
-    {
-        for (int i = 0; i < 3; ++i)
-            if (value == kReflectionNames[i])
-                blockReflections = i;
-        return true;
-    }
-    // the switches: a value other than on or off leaves them
-    const std::pair<const char *, bool *> switches[] = {
-        {kBloom, &bloom},         {kGodRays, &godRays},        {kHeadlight, &headlight},
-        {kMaterials, &materials}, {kRayShadows, &rayShadows},  {kRayReflections, &rayReflections},
-        {kRayLight, &rayLight},   {kPathTracing, &pathTracing}};
-    for (const auto &line : switches)
-        if (name == line.first)
-        {
-            if (value == "on" || value == "off")
-                *line.second = value == "on";
-            return true;
-        }
-    return false;
+    const Detail *detail = Detail::byLine(name);
+    if (detail)
+        detail->readFile(*this, value);
+    return detail != nullptr;
 }
 
 std::string GraphicsSettings::summary() const
 {
-    const std::string text = std::string("Graphics: ") + name(preset);
-    std::string with = lighting ? "shader" : "classic";
-    auto add = [&with](bool on, const std::string &what) {
-        if (on)
-            with += std::string(", ") + what;
-    };
-    if (lighting)
-        add(shadowsOn(),
-            std::string(kShadowLowerNames[levelOr(shadows, ShadowsHigh)]) + " shadows");
-    else
-        add(shadowsOn(), "shadows");
-    if (lighting)
+    std::string with;
+    for (const Detail &detail : Detail::all())
     {
-        add(bloom, "bloom");
-        add(godRays, "god rays");
-        add(ssaoOn(), std::string(kShadowLowerNames[levelOr(ssao, LevelHigh)]) + " SSAO");
-        add(blockReflections == 1, "sky reflections");
-        add(blockReflections == 2, "screen reflections");
-        add(waterReflections != LevelOff,
-            std::string(kShadowLowerNames[levelOr(waterReflections, LevelHigh)]) +
-                " water reflections");
-        add(!underwaterFancy, "fast underwater");
+        // (without shadows there are none to trace)
+        const bool idle = detail.field == &G::rayShadows && !shadowsOn();
+        const std::string words = idle ? "" : detail.onF3(*this);
+        if (!words.empty())
+            with += (with.empty() ? "" : ", ") + words;
     }
-    // (phase 3e: Classic's rain too)
-    add(particles == ParticlesDecreased, "decreased particles");
-    add(particles == ParticlesMinimal, "minimal particles");
-    if (lighting)
-    {
-        add(clouds == CloudsFast, "fast clouds");
-        add(clouds == CloudsOff, "no clouds");
-        add(rayShadows && shadowsOn(), "RT shadows");
-        add(rayReflections, "RT reflections");
-        add(rayLight, "RT indirect light");
-        add(pathTracing, "path tracing");
-        add(renderScaleKnown(renderScale) && renderScale < 100,
-            std::to_string(renderScale) + "% render scale");
-    }
-    return text + " (" + with + ")";
+    return std::string("Graphics: ") + name(preset) + " (" + with + ")";
 }
 
-bool GraphicsSettings::operator==(const GraphicsSettings &o) const
+bool GraphicsSettings::operator==(const GraphicsSettings &other) const
 {
-    return preset == o.preset && lighting == o.lighting && shadows == o.shadows &&
-           bloom == o.bloom && godRays == o.godRays && ssao == o.ssao &&
-           blockReflections == o.blockReflections && waterReflections == o.waterReflections &&
-           underwaterFancy == o.underwaterFancy && particles == o.particles && clouds == o.clouds &&
-           headlight == o.headlight && materials == o.materials && rayShadows == o.rayShadows &&
-           rayReflections == o.rayReflections && rayLight == o.rayLight &&
-           pathTracing == o.pathTracing && renderScale == o.renderScale;
-}
-
-bool GraphicsSettings::renderScaleKnown(int percent)
-{
-    for (int step : kRenderScales)
-        if (percent == step)
-            return true;
-    return false;
+    const std::vector<Detail> &all = Detail::all();
+    return preset == other.preset && std::all_of(all.begin(), all.end(), [&](const Detail &d) {
+               return d.field.get(*this) == d.field.get(other);
+           });
 }
