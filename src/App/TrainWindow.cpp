@@ -305,8 +305,45 @@ void TrainWindow::close()
 //
 // * The loop: events, timers, the train, and a frame when one is asked for
 //========================================================================
+#ifdef _WIN32
+namespace
+{
+// Occluded windows can still wait a full system tick despite timeBeginPeriod.
+// Wait for either the frame deadline or native input, including GLFW wakeups.
+bool waitForFrameOrInput(double seconds)
+{
+    struct FrameTimer
+    {
+        HANDLE handle =
+            CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                   TIMER_MODIFY_STATE | SYNCHRONIZE);
+        ~FrameTimer()
+        {
+            if (handle)
+                CloseHandle(handle);
+        }
+    };
+    static thread_local FrameTimer timer;
+    LARGE_INTEGER due{};
+    due.QuadPart = -static_cast<LONGLONG>(std::ceil(seconds * 1e7)); // relative, in 100 ns units
+    if (!timer.handle || !SetWaitableTimer(timer.handle, &due, 0, nullptr, nullptr, FALSE))
+        return false;
+    return MsgWaitForMultipleObjectsEx(1, &timer.handle, INFINITE, QS_ALLINPUT,
+                                       MWMO_INPUTAVAILABLE) != WAIT_FAILED;
+}
+} // namespace
+#endif
+
 void TrainWindow::pumpEvents(double seconds)
 {
+#ifdef _WIN32
+    // Leave longer idle waits to GLFW. Older systems may reject the timer.
+    if (seconds > 0.0 && seconds <= 1.0 / 30.0 && waitForFrameOrInput(seconds))
+    {
+        glfwPollEvents();
+        return;
+    }
+#endif
     // Windows waits in whole milliseconds and cuts the rest off: the last
     // 0.4 ms before a capped frame would wait 0 ms, again and again, and
     // spin the loop. Round up instead; FramePacer keeps the pace even.
