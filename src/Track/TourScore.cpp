@@ -1,5 +1,6 @@
 #include "TourAudio.h"
 #include "TourShow.h"
+#include "TourStory.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,10 +41,15 @@ struct Timeline
            mine = TourShow::elapsedAt(36.12), arch = TourShow::elapsedAt(41.1),
            splash = TourShow::elapsedAt(61.45), whale = TourShow::elapsedAt(81.2),
            squid = TourShow::elapsedAt(93.68), surface = TourShow::elapsedAt(104),
-           end = TourShow::elapsedAt(TourShow::duration);
+           lightOut = TourShow::elapsedAt(TourShow::lightOut),
+           lightBack = TourShow::elapsedAt(TourShow::lightBack),
+           rising = TourShow::elapsedAt(116.6), end = TourShow::elapsedAt(TourShow::duration);
+    std::array<double, TourShow::giftCount> gifts{};
     std::array<double, 19> bursts{};
     Timeline()
     {
+        for (size_t i = 0; i < gifts.size(); ++i)
+            gifts[i] = TourShow::elapsedAt(TourShow::gifts[i].cue);
         constexpr double finale[] = {116.45, 116.68, 117.12, 117.71, 117.79,
                                      118.49, 118.62, 119.16, 119.32};
         for (size_t i = 0; i < bursts.size(); ++i)
@@ -77,6 +83,23 @@ double music(double t, double water, double lift)
     }
     return out;
 }
+
+// The light's tune (TourStory.h): the first `count` of its five notes, one more
+// at every gift, and all of them as it rises to become the last star.
+double lightTune(double age, size_t count, double spacing)
+{
+    constexpr double notes[TourShow::giftCount] = {587.33, 659.26, 739.99, 880, 1174.66};
+    double out = 0;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const double since = age - spacing * static_cast<double>(i);
+        if (since >= 0 && since < 4)
+            out += envelope(since, 0.006, 0.55) *
+                   (wave(since * notes[i]) + 0.35 * wave(since * notes[i] * 2.005) +
+                    0.12 * wave(since * notes[i] * 3.01));
+    }
+    return out;
+}
 } // namespace
 
 void TourAudio::render(double seconds, std::int16_t *output)
@@ -98,13 +121,20 @@ void TourAudio::render(double seconds, std::int16_t *output)
         const double wheels =
             (envelope(step, 0.002, 0.033) + 0.7 * envelope(step - 0.105, 0.002, 0.023)) *
             (0.08 * air + 0.037 * wave(96 * t));
-        double centre = music(t, water, lift) * (1 + 0.40 * lift) + 0.04 * deep +
-                        (1 - 0.9 * water) * (wheels + 0.018 * air);
+        // The music stops with the light and comes back with it.
+        const double dark = ramp((t - cues.lightOut + 0.7) / 0.9) * ramp((cues.lightBack - t) * 8);
+        double centre = music(t, water, lift) * (1 + 0.40 * lift) * (1 - 0.94 * dark) +
+                        0.04 * deep + (1 - 0.9 * water) * (wheels + 0.018 * air);
         double side = 0.011 * noise(t * 280 + 75);
         const auto pan = [&](double sample, double balance) {
             centre += sample;
             side += sample * balance;
         };
+        for (size_t k = 0; k < cues.gifts.size(); ++k)
+            if (t >= cues.gifts[k] && t < cues.gifts[k] + 5)
+                centre += 0.085 * lightTune(t - cues.gifts[k], k + 1, 0.15);
+        if (t >= cues.rising)
+            centre += 0.12 * lightTune(t - cues.rising, cues.gifts.size(), 0.5);
         const double drop = t - cues.descent;
         centre += (air * 0.057 + deep * 0.052) * std::exp(-drop * drop / 18);
         for (double start : {3.2, 3.45, 6.1, cues.bamboo - 1.1, cues.bamboo, cues.bamboo + 0.23})

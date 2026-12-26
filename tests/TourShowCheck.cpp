@@ -1,5 +1,7 @@
 #include "Track.H"
 #include "TourShow.h"
+#include "TourStory.h"
+#include "SeaLife.h"
 #include "GrandTour.h"
 #include "SeaBuild.h"
 #include "WorldShape.h"
@@ -148,7 +150,11 @@ int main()
     for (float t : {33.0f, 61.7f, 80.0f, 95.0f, 114.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
-        if (boxes.size() <= baseline)
+        // Without the light that goes with the train all the way (TourStoryCheck).
+        std::vector<OceanWorld::Box> light;
+        Sea::Life life(light);
+        TourShow::tourLight(life, t);
+        if (boxes.size() <= baseline + light.size())
             return 1;
     }
     for (float t : {95.7f, 95.9f, 96.6f, -1.0f})
@@ -277,11 +283,15 @@ int main()
     for (float t : {42.2f, 41.6f, 40.4f, 41.6f, 46.0f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
-        int sparks = 0;
+        int sparks = 0, pillars = 0;
         for (const auto &box : boxes)
+        {
             if (box.glow > 1.7f && box.colour[2] == 26)
                 ++sparks;
-        if (sparks != 0 || (boxes.size() > baseline) != (t >= 35 && t <= 45))
+            if (box.lo[0] == 7 && box.lo[1] == -80 && box.hi[0] == 9)
+                ++pillars;
+        }
+        if (sparks != 0 || pillars != (t >= 35 && t <= 45 ? 2 : 0))
             return 1;
     }
     // The chest crests above the canopy before descending to the lintel.

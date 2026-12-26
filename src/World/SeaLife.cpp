@@ -22,6 +22,7 @@
 #include "TexturePack.h"
 #include "TourScenes.h"
 #include "TourShow.h"
+#include "TourStory.h"
 #include "TrainModel.h"
 
 using namespace Sea;
@@ -31,7 +32,9 @@ using TourShow::mineChase;
 using TourShow::tntPicture;
 using TourShow::tourArch;
 using TourShow::tourAtlas;
+using TourShow::tourDragonReturns;
 using TourShow::tourHall;
+using TourShow::tourLight;
 using TourShow::tourSparks;
 using TourShow::tourSpray;
 using TourShow::tourTunnel;
@@ -579,9 +582,11 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         tourArch(effects, show);
         effects.surface = Surface::Skin;
         tourWhale(effects, show);
+        tourDragonReturns(effects, show);
         effects.surface = Surface::Stone;
         tourSparks(effects, show);
         tourSpray(effects, show);
+        tourLight(effects, show);
         // Load the whole cave on approach and keep it through the ascent.
         const float u = TourShow::position(show);
         if (u >= 13.5f && u <= 21.5f)

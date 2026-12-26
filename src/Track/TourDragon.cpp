@@ -73,7 +73,7 @@ void dragonTeeth(Life &life, bool lower)
 }
 } // namespace
 
-void flyDragon(Life &life, float age)
+void flyDragon(Life &life, float age, bool calm)
 {
     // Dimensions in the neutral pose, before applying the uniform world scale.
     constexpr int tailSegments = 5, neckSegments = 3;
@@ -361,7 +361,7 @@ void flyDragon(Life &life, float age)
     life.push();
     // Half-angle bisects the open jaw so the throat meets both lips.
     life.translate(0, -0.78f, -0.48f);
-    const float gape = 31 + 6 * TourShow::fade(age, -0.12f, 0.44f) + 9 * pullUp;
+    const float gape = calm ? 5 : 31 + 6 * TourShow::fade(age, -0.12f, 0.44f) + 9 * pullUp;
     life.rotate(-gape / 2, 1, 0, 0);
     if (life.atlas >= 0)
     {

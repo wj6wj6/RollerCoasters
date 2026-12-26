@@ -116,4 +116,6 @@
 
 標題畫面展示列只有黃色 Auto Ride，寬度與 Play 相同，不顯示 Train 或 Chase。點 Auto Ride 啟動自動運鏡。冷啟動時確認首幀顯示後從靜止平順出發，載入時間不應算入演出。用 `smoke -Only demo-pause` 檢查選單。原版 Grand Tour 從 Chase 與 Train 分別按 Esc → Cinematic，兩者都應由車頭自動開始，演出座標 41 拉遠、45 回到車頭，F5 和 F6 仍可接手及恢復。用 `smoke -Only show` 比較火山、石拱崩落、水花、巨鯨、隧道與海灣煙火，另以 `--tour-at 81.2 --renderer vulkan` 看遺跡上方的巨鯨。一般遊玩維持原本生物與光照。
 
+故事的光與字幕用 `smoke -Only story` 檢查，下方的字幕依 README 的表（`story-ember` 還在淡入，`story-back` 的字幕要再過一瞬間才出現）：`story-start` 光很小、`story-ember` 橘色光點從熔岩湖飛向光、`story-fear` 光縮小在車邊、`story-whale` 青色光點從巨鯨落下、`story-dark` 光熄成灰塊、`story-back` 五色爆開、`story-home` 光仍在車前且煙火是它帶的顏色、`story-dragon` 黑龍在左側水面上閉嘴跟著光、`story-end` 白星在橘球中央且黑龍在左側天空。播放時按 F1 隱藏字幕、再按顯示，暫停時也有效。聽 94 秒配樂停下、95.8 秒恢復，每得到一種顏色的鐘聲比前一次多一個音。
+
 手動看完整一圈，確認載入不偷跑、山頂減速、俯衝後視野復原、入水後光線仍亮、煙火在前方。P 暫停與續播，終點停車再按 P 重播，Esc 回普通模式。改一個控制點確認展示按鈕停用，Undo 後可用。

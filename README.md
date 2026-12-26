@@ -71,6 +71,26 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 - 預設 P 暫停或繼續演出，終點停在暮色海灣，再按 P 重播。Esc 結束，回到起點並恢復原來的相機與畫質設定，列車停車。水和一般生物仍會動。
 - 只在原版 Grand Tour 開放，避免覆寫自己的軌道。一般 Play 和 Grand Tour 操作照舊。可用 `--tour-at 0 --director` 直接進入自動運鏡，或用 `--tour-elapsed 135.5 --director` 從實際播放約 135.5 秒的珊瑚礁開始。`--tour-at` 仍使用 0–120 的演出位置，方便重現舊截圖。
 
+### 演出的故事：帶光回家
+
+一顆小小的光從車站出發，在車頭前面帶路，每段一行字幕：
+
+| 演出位置 | 發生的事 | 字幕 |
+| --- | --- | --- |
+| 1 | 小光出發，還很暗 | One small light set out for home. |
+| 15.6 | 雪山給它雪白 | The mountain gave it stillness. |
+| 33 | 火山給它橘色 | The fire gave it courage. |
+| 41 | 黑龍撞開石拱，光縮小躲到車邊 | Then it learned to be afraid. |
+| 58 | 櫻花林給它粉紅 | The falling petals taught it to let go. |
+| 81.7 | 巨鯨給它青色 | The deep sang to it, and it was not alone. |
+| 94 | 魷魚閉眼後光熄滅，配樂也停 | In the darkest place, it went out. |
+| 95.8 | 衝破礦牆，收過的顏色一起亮回來，再加上晶石的紫色 | And all it had been given shone back. |
+| 105 | 顏色一個個飛過海灣，成為同色的煙火 | It brought every colour home, |
+| 113 | 黑龍回來，這次閉著嘴跟在光後面 | even the shadow it once feared. |
+| 119.3 | 光升空，成為最後那顆白色的星 | One small light can fill a whole sky. |
+
+寓意是一路得到的東西，連同害怕過的，最後都成為照亮回家路的光。每得到一種顏色，配樂就多一個音，光升空時五個音奏完整。按 **F1** 隱藏或顯示字幕。
+
 ## 操作
 
 程式一開啟就是展示模式：自動載入 `Grand Tour` 路線並切到 `Train` 相機，列車停在上岸處，按 `P` 開始行駛（`Run` 預設不開）。

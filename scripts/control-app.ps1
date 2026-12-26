@@ -57,6 +57,15 @@ $Scenarios = @(
     @{ Name = 'wildlife-petals-vulkan'; Args = @('--graphics', 'high', '--tour-at', '57.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-scatter'; Args = @('--tour-at', '46.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-parrots'; Args = @('--tour-at', '46.55', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-start'; Args = @('--tour-at', '2.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-ember'; Args = @('--tour-at', '32.95', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-fear'; Args = @('--tour-at', '41.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-whale'; Args = @('--tour-at', '81.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-dark'; Args = @('--tour-at', '94.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-back'; Args = @('--tour-at', '95.85', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-home'; Args = @('--tour-at', '107.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-dragon'; Args = @('--tour-at', '115.7', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-end'; Args = @('--tour-at', '120', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-handoff'; Args = @('--tour-at', '44.24', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-pull'; Args = @('--tour-at', '40.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }

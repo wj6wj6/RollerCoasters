@@ -13,6 +13,7 @@
 #include "PixelArt.h"
 #include "SeaLife.h"
 #include "TourShow.h"
+#include "TourStory.h"
 
 namespace TourShow
 {
@@ -118,22 +119,7 @@ void craterBurst(Life &life, float age, float x, float z, float strength)
     life.surface = Surface::Stone;
 }
 
-enum class BurstShape
-{
-    Ball,
-    Star,
-    Fan
-};
-
-// World-space cues keep the reflections and the passenger view in sync.
 // The last two pairs frame the train in the final chase shot.
-struct Shell
-{
-    float time, x, y, z, radius;
-    int colour;
-    BurstShape shape;
-};
-
 constexpr Shell finale[] = {
     {116.45f, 17, 71, -261, 24, 1, BurstShape::Ball},
     {116.68f, -80, 70, -132, 24, 2, BurstShape::Ball},
@@ -145,6 +131,8 @@ constexpr Shell finale[] = {
     {119.16f, -17, 76, -186, 41, 0, BurstShape::Ball},
     {119.32f, -17, 76, -186, 21, 4, BurstShape::Star},
 };
+constexpr int leadShells = 10;
+static_assert(shellCount == leadShells + static_cast<int>(sizeof(finale) / sizeof(finale[0])));
 
 // Let the two flanking shells shed golden willow trails as the star opens.
 // All samples follow the same drag and gravity curve as their leading ember.
@@ -184,6 +172,19 @@ void willowCurtain(Life &life, const Shell &shell, float age)
 }
 } // namespace
 
+Shell tourShell(int k)
+{
+    if (k >= leadShells)
+        return finale[k - leadShells];
+    return {105.7f + 1.19f * static_cast<float>(k),
+            -114 + static_cast<float>((k * 67) % 160),
+            69 + static_cast<float>((k * 17) % 44),
+            -195 + static_cast<float>(k % 3) * 19,
+            k % 3 == 0 ? 23.0f : 32.0f,
+            k % 4,
+            k % 4 == 2 ? BurstShape::Star : BurstShape::Ball};
+}
+
 void tourSparks(Life &life, float t)
 {
     if (t >= 29 && t < 37)
@@ -210,25 +211,15 @@ void tourSparks(Life &life, float t)
     }
     if (t >= 104)
     {
-        const int lead = 10;
-        const int total = lead + static_cast<int>(sizeof(finale) / sizeof(finale[0]));
-        for (int k = 0; k < total; ++k)
+        const int lead = leadShells;
+        for (int k = 0; k < shellCount; ++k)
         {
-            const Shell shell = k < lead ? Shell{105.7f + 1.19f * static_cast<float>(k),
-                                                 -114 + static_cast<float>((k * 67) % 160),
-                                                 69 + static_cast<float>((k * 17) % 44),
-                                                 -195 + static_cast<float>(k % 3) * 19,
-                                                 k % 3 == 0 ? 23.0f : 32.0f,
-                                                 k % 4,
-                                                 k % 4 == 2 ? BurstShape::Star : BurstShape::Ball}
-                                         : finale[k - lead];
+            const Shell shell = tourShell(k);
             float age = t - shell.time;
             if (age < -1 || age >= 2.4f)
                 continue;
             float cx = shell.x, cy = shell.y, cz = shell.z;
-            constexpr int colors[][3] = {
-                {255, 151, 38}, {47, 232, 255}, {255, 52, 139}, {166, 101, 255}, {255, 250, 211}};
-            const auto &c = colors[shell.colour];
+            const auto &c = storyColours[shell.colour];
             if (age < 0)
             {
                 life.colour(255, 215, 135);
