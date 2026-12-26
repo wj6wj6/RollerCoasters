@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+#include "GraphicsSettings.h"
+
 namespace AppControl
 {
 enum class Mode
@@ -105,32 +107,15 @@ struct Options
     // --graphics: Video Settings' preset (GraphicsSettings::Preset, not
     // Custom), set before the switches below; negative keeps it
     int graphics = -1;
-    Switch light = Switch::Keep; // Video Settings > Lighting: shader (on) or classic (off)
+    // Video Settings' details, by the options their rows name
+    // (GraphicsDetail::option: --light, --shadows, --ray-shadows, ...), set
+    // after the preset; those not given are kept. --path-tracing on freezes
+    // the time too.
+    GraphicsChanges video;
     Switch water = Switch::Keep;
     Switch rain = Switch::Keep;
-    // --shadows: Video Settings > Shadows (GraphicsSettings::Shadows: off,
-    // low, medium, high, ultra; on is high), negative keeps it
-    int shadows = -1;
-    // --water-reflections: Video Settings > Water Reflections (a
-    // GraphicsSettings::Level), negative keeps it
-    int waterReflections = -1;
-    int underwater =
-        -1;        // --underwater: Video Settings > Underwater, 0 Fast, 1 Fancy, negative keeps it
-    int ssao = -1; // --ssao: Video Settings > SSAO (a GraphicsSettings::Level), negative keeps it
-    // --particles and --clouds: Video Settings > Particles and Clouds
-    // (GraphicsSettings::Particles, ::Clouds), negative keeps them
-    int particles = -1;
-    int clouds = -1;
-    // --render-scale: Video Settings > Render Scale, a percent of
-    // GraphicsSettings::kRenderScales (50 to 100); negative keeps it
-    int renderScale = -1;
-    Switch headlight = Switch::Keep;      // Video Settings > Headlight (phase 3e: Classic's too)
-    Switch rayShadows = Switch::Keep;     // --ray-shadows: Video Settings > RT Shadows (ADR 0037)
-    Switch rayReflections = Switch::Keep; // --ray-reflections: ... > RT Reflections
-    Switch rayLight = Switch::Keep;       // --ray-light: ... > RT Indirect Light
-    Switch pathTracing = Switch::Keep;    // --path-tracing: ... > Path Tracing, and the time frozen
-    Switch adaptive = Switch::Keep;       // Track > Adaptive
-    Switch samples = Switch::Keep;        // Track > Samples
+    Switch adaptive = Switch::Keep; // Track > Adaptive
+    Switch samples = Switch::Keep;  // Track > Samples
     // --smooth-train: Ride > Smooth Train, 0 off, else on and so many
     // subdivisions (Ride > Level); negative keeps it
     int smoothTrain = -1;

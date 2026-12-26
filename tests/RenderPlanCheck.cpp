@@ -116,6 +116,7 @@ int main()
            "SunLight::plan sizes the fine map's texels by the level; Low has no coarse one");
 
     // the names
+    const GraphicsDetail &shadowsDetail = GraphicsDetail::of(&G::shadows);
     bool named = true;
     for (int level = 0; level < G::kShadowLevels; ++level)
     {
@@ -123,11 +124,11 @@ int main()
         std::string lower = G::shadowName(level);
         for (char &c : lower)
             c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
-        named = named && G::shadowsFromName(lower, read) && read == level;
+        named = named && shadowsDetail.readOption(lower, read) && read == level;
     }
     int on = -1, unknown = G::ShadowsLow;
-    expect(named && G::shadowsFromName("on", on) && on == G::ShadowsHigh &&
-               !G::shadowsFromName("maybe", unknown) && unknown == G::ShadowsLow,
+    expect(named && shadowsDetail.readOption("on", on) && on == G::ShadowsHigh &&
+               !shadowsDetail.readOption("maybe", unknown) && unknown == G::ShadowsLow,
            "each level reads back from its name; on is High; an unknown one is refused");
     expect(std::string(G::shadowName(G::ShadowsOff)) == "Off" &&
                std::string(G::shadowName(G::ShadowsUltra)) == "Ultra" &&
@@ -208,11 +209,12 @@ int main()
     const char *const badArgs[] = {"RollerCoasters", "--screenshot", "a.png", "--shadows", "max"};
     const char *const noArgs[] = {"RollerCoasters", "--screenshot", "a.png"};
     AppControl::Options onOptions, noOptions, badOptions;
-    expect(AppControl::parse(5, lowArgs, options, error) && options.shadows == G::ShadowsLow &&
+    expect(AppControl::parse(5, lowArgs, options, error) &&
+               options.video.get(&G::shadows) == G::ShadowsLow &&
                AppControl::parse(5, onArgs, onOptions, error) &&
-               onOptions.shadows == G::ShadowsHigh,
+               onOptions.video.get(&G::shadows) == G::ShadowsHigh,
            "--shadows low, and on as High");
-    expect(AppControl::parse(3, noArgs, noOptions, error) && noOptions.shadows < 0 &&
+    expect(AppControl::parse(3, noArgs, noOptions, error) && noOptions.video.get(&G::shadows) < 0 &&
                !AppControl::parse(5, badArgs, badOptions, error),
            "without --shadows the level is kept; an unknown one is refused");
 
@@ -226,8 +228,10 @@ int main()
                                         "slow"};
     AppControl::Options waterOptions, badWaterOptions, badUnderOptions;
     expect(AppControl::parse(7, waterArgs, waterOptions, error) &&
-               waterOptions.waterReflections == G::LevelOff && waterOptions.underwater == 0 &&
-               noOptions.waterReflections < 0 && noOptions.underwater < 0,
+               waterOptions.video.get(&G::waterReflections) == G::LevelOff &&
+               waterOptions.video.get(&G::underwaterFancy) == 0 &&
+               noOptions.video.get(&G::waterReflections) < 0 &&
+               noOptions.video.get(&G::underwaterFancy) < 0,
            "--water-reflections off and --underwater fast; without them both are kept");
     expect(!AppControl::parse(5, badWaterArgs, badWaterOptions, error) &&
                !AppControl::parse(5, badUnderArgs, badUnderOptions, error),
@@ -317,10 +321,11 @@ int main()
                                         "on"};
     AppControl::Options effectOptions, badSsao, badParticles, badClouds;
     expect(AppControl::parse(9, effectArgs, effectOptions, error) &&
-               effectOptions.ssao == G::LevelLow &&
-               effectOptions.particles == G::ParticlesDecreased &&
-               effectOptions.clouds == G::CloudsFast && noOptions.ssao < 0 &&
-               noOptions.particles < 0 && noOptions.clouds < 0,
+               effectOptions.video.get(&G::ssao) == G::LevelLow &&
+               effectOptions.video.get(&G::particles) == G::ParticlesDecreased &&
+               effectOptions.video.get(&G::clouds) == G::CloudsFast &&
+               noOptions.video.get(&G::ssao) < 0 && noOptions.video.get(&G::particles) < 0 &&
+               noOptions.video.get(&G::clouds) < 0,
            "--ssao low --particles decreased --clouds fast; without them all are kept");
     expect(!AppControl::parse(5, badSsaoArgs, badSsao, error) &&
                !AppControl::parse(5, badParticleArgs, badParticles, error) &&
@@ -373,9 +378,10 @@ int main()
     const char *const wordScaleArgs[] = {"RollerCoasters", "--screenshot", "a.png",
                                          "--render-scale", "half"};
     AppControl::Options scaleOptions, badScale, wordScale;
-    expect(AppControl::parse(7, scaleArgs, scaleOptions, error) && scaleOptions.renderScale == 80 &&
+    expect(AppControl::parse(7, scaleArgs, scaleOptions, error) &&
+               scaleOptions.video.get(&G::renderScale) == 80 &&
                scaleOptions.graphics == static_cast<int>(Preset::Ultra) &&
-               noOptions.renderScale < 0,
+               noOptions.video.get(&G::renderScale) < 0,
            "--render-scale 80 and --graphics ultra; without it the scale is kept");
     expect(!AppControl::parse(5, badScaleArgs, badScale, error) &&
                !AppControl::parse(5, wordScaleArgs, wordScale, error),

@@ -1020,34 +1020,15 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         if (value != AppControl::Switch::Keep)
             setting = value == AppControl::Switch::On;
     };
-    // a preset first, then the switches change its details
+    // a preset first, then the options of its details change them
     if (options.graphics >= 0)
         settings.graphics.apply(static_cast<GraphicsSettings::Preset>(options.graphics));
+    options.video.apply(settings.graphics);
     set(settings.scenery, options.scenery);
-    set(settings.graphics.lighting, options.light);
     set(settings.water, options.water);
     set(settings.rain, options.rain);
-    if (options.shadows >= 0)
-        settings.graphics.shadows = options.shadows;
-    if (options.waterReflections >= 0)
-        settings.graphics.waterReflections = options.waterReflections;
-    if (options.underwater >= 0)
-        settings.graphics.underwaterFancy = options.underwater == 1;
-    if (options.ssao >= 0)
-        settings.graphics.ssao = options.ssao;
-    if (options.particles >= 0)
-        settings.graphics.particles = options.particles;
-    if (options.clouds >= 0)
-        settings.graphics.clouds = options.clouds;
-    if (options.renderScale > 0)
-        settings.graphics.renderScale = options.renderScale;
-    set(settings.graphics.headlight, options.headlight);
-    set(settings.graphics.rayShadows, options.rayShadows);
-    set(settings.graphics.rayReflections, options.rayReflections);
-    set(settings.graphics.rayLight, options.rayLight);
-    set(settings.graphics.pathTracing, options.pathTracing);
     // (a check's picture is averaged over its --frames: nothing may move)
-    if (options.pathTracing == AppControl::Switch::On)
+    if (options.video.get(&GraphicsSettings::pathTracing) == 1)
         settings.frozen = true;
     set(settings.adaptiveTrack, options.adaptive);
     set(settings.showSamples, options.samples);

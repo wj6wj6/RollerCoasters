@@ -217,11 +217,67 @@ int main()
         "graphics:ultra-max\nshadows:maybe\nlighting:raytraced\nblockReflections:mirror\n");
     expect(unknown.graphicsSaved && unknown.graphics == GraphicsSettings(),
            "values this version does not know leave the defaults");
+    SavedOptions switchWord;
+    switchWord.load("graphics:classic\nlighting:on\nunderwater:on\nclouds:on\n");
+    expect(switchWord.graphics == classic,
+           "\"on\" is only for what was a switch: no value of Lighting, Underwater or Clouds");
     SavedOptions older;
     older.load("renderer:vulkan\nfov:90\n");
     expect(!older.graphicsSaved && older.graphics == GraphicsSettings() &&
                older.save().find("fov:90\n") != std::string::npos,
            "a file from before Video Settings: none saved, other lines kept");
+
+    // the whole file, word for word: another version reads these lines too
+    GraphicsSettings changed;
+    changed.apply(Preset::Low);
+    changed.renderScale = 70;
+    changed.rayLight = true;
+    changed.detailChanged();
+    expect(text(high) == "graphics:high\nlighting:shader\nshadows:high\nbloom:on\ngodRays:on\n"
+                         "ssao:high\nblockReflections:screen\nwaterReflections:high\n"
+                         "underwater:fancy\nparticles:all\nclouds:fancy\nheadlight:on\n"
+                         "materials:on\nrayShadows:off\nrayReflections:off\nrayLight:off\n"
+                         "pathTracing:off\nrenderScale:100\n" &&
+               text(changed) ==
+                   "graphics:low\nlighting:shader\nshadows:off\nbloom:off\ngodRays:off\n"
+                   "ssao:off\nblockReflections:off\nwaterReflections:off\nunderwater:fast\n"
+                   "particles:decreased\nclouds:fast\nheadlight:on\nmaterials:on\n"
+                   "rayShadows:off\nrayReflections:off\nrayLight:on\npathTracing:off\n"
+                   "renderScale:70\n",
+           "every line of the file, for High and for Low with a detail or two of its own");
+
+    // the table: every choice of every detail goes to the file, to the
+    // command line and back, and no two rows share a member or a name
+    bool whole = true, choicesRead = true;
+    for (const GraphicsDetail &d : GraphicsDetail::all())
+    {
+        whole = whole && &GraphicsDetail::of(d.field) == &d &&
+                GraphicsDetail::byLine(d.line) == &d &&
+                (!d.option || GraphicsDetail::byOption(d.option) == &d) &&
+                (d.presets.empty() || d.presets.size() == GraphicsSettings::kPresets) &&
+                (d.values.empty() || d.values.size() == d.choices.size()) && !d.choices.empty() &&
+                // (Classic's words are those after the level: "* shadows")
+                (d.classic != GraphicsDetail::Classic::OnOrOff ||
+                 std::string(d.f3).rfind("* ", 0) == 0);
+        for (int i = 0; i < static_cast<int>(d.choices.size()); ++i)
+        {
+            GraphicsSettings to;
+            int value = -1;
+            to.readLine(d.line, d.written(i));
+            choicesRead = choicesRead && d.choice(to) == i && d.field.get(to) == d.valueOf(i);
+            whole = whole && !d.written(i).empty();
+            if (!d.option)
+                continue;
+            if (d.on == GraphicsDetail::On::OptionOnOff) // --light: not the file's words
+                choicesRead = choicesRead && !d.readOption(d.written(i), value) && value == -1 &&
+                              d.readOption(i == 1 ? "on" : "off", value) && value == i;
+            else
+                choicesRead =
+                    choicesRead && d.readOption(d.written(i), value) && value == d.valueOf(i);
+        }
+    }
+    expect(whole, "the table: each detail has one row, its own names and a value a preset");
+    expect(choicesRead, "... and each of its choices reads back from the file and the option");
 
     // the first run
     expect(GraphicsSettings::firstPreset(false) == Preset::High &&
@@ -259,6 +315,25 @@ int main()
                AppControl::parse(5, lightingArgs, lightingOptions, error) &&
                lightingOptions.menu == AppControl::Menu::Video,
            "--menu video, and lighting as before");
+
+    const char *const lightArgs[] = {
+        "RollerCoasters", "--light", "off",     "--ray-light", "on", "--graphics", "low",
+        "--shadows",      "on",      "--light", "on"};
+    GraphicsSettings given;
+    const bool lightRead = AppControl::parse(11, lightArgs, options, error);
+    given.apply(static_cast<Preset>(options.graphics));
+    options.video.apply(given);
+    expect(lightRead && given.lighting && given.rayLight &&
+               given.shadows == GraphicsSettings::ShadowsHigh && !given.bloom,
+           "the details' options go over --graphics wherever it stands, the last of each counts");
+    const std::string usage = AppControl::usage();
+    bool listed = true;
+    for (const GraphicsDetail &d : GraphicsDetail::all())
+        listed = listed && (!d.option || usage.find(std::string("[") + d.option + " " +
+                                                    d.optionTakes() + "]") != std::string::npos);
+    expect(listed && usage.find("[--light on|off]") != std::string::npos &&
+               usage.find("[--shadows on|off|low|medium|high|ultra]") != std::string::npos,
+           "the usage lists every detail's option and what it takes");
 
     std::printf("%s\n",
                 failures == 0 ? "GraphicsSettingsCheck passed" : "GraphicsSettingsCheck FAILED");
