@@ -37,8 +37,9 @@ class CTrack;
 
 #include "LandWorld.h"
 #include "OceanWorld.h"
+#include "PointEditor.h"
+#include "SceneView.h"
 #include "TransformGizmo.h"
-#include "TrackHistory.h"
 #include "Utilities/FlyCam.H"
 #include "Utilities/HeadLook.H"
 #include "Utilities/Input.H"
@@ -56,7 +57,7 @@ class CTrack;
 struct GLFWwindow;
 class VulkanGame;
 
-class TrainView final : public Viewport
+class TrainView final : public SceneView
 {
   public:
     TrainView();
@@ -139,6 +140,32 @@ class TrainView final : public Viewport
         damage(1);
     }
 
+    // SceneView, for editing the control points (editor)
+    SceneSettings &settings() const override;
+    const KeyBinds &keys() const override;
+    CTrack &track() const override;
+    void sceneChanged() override;
+    const TransformGizmo::Camera *lastCamera() const override
+    {
+        return m_editCameraValid ? &m_editCamera : nullptr;
+    }
+    FlyCam &flyCamera() override
+    {
+        return flyCam;
+    }
+    const FlyCam &flyCamera() const override
+    {
+        return flyCam;
+    }
+    bool mouseIsCaptured() const override
+    {
+        return mouseCaptured;
+    }
+    void pushHistory(const TrackHistory::Snapshot &before) override;
+    void undoEdit() override;
+    void redoEdit() override;
+    void removePoint() override;
+
     // --doctor and --screenshot (AppControl.h, TrainViewControl.cpp): main()
     // starts them; automationResult is the exit code once they finish.
     void startAutomation(const AppControl::Options *options);
@@ -206,75 +233,10 @@ class TrainView final : public Viewport
     void setTexturePack(std::shared_ptr<const TexturePack::Pack> pack);
     void resetArcball();
 
-    // pick a point (for when the mouse goes down at window pixel mx, my)
-    void doPick(int mx, int my);
-
-    // Control point editing: the move handles on the selected point, moving
-    // (G) and tilting (R) from the keyboard, undo. See handle().
-    enum EditMode
-    {
-        EDIT_IDLE = 0,
-        EDIT_DRAG,  // a handle, or the point itself, held with the mouse
-        EDIT_GRAB,  // moving after G: ends with a click, Enter or Esc
-        EDIT_ROTATE // tilting after R
-    };
-    bool canEdit() const;
-    bool hasSelection() const;
-    // Is a move, tilt, point placing or carrying in progress (Esc cancels it)?
-    bool editing() const
-    {
-        return m_editMode != EDIT_IDLE || m_placing || m_carrying;
-    }
-    void beginEdit(EditMode mode, TransformGizmo::Handle handle, int mouseX, int mouseY);
-    void updateEdit(int mouseX, int mouseY, bool snap); // snap: Ctrl, whole units or 5 degrees
-    void endEdit(bool keep);
-    bool editEvent(const InputEvent &e);
-    bool editKey(const InputEvent &e); // a KeyDown with no edit in progress
-    // ends a move, tilt or point placing in progress, keeping what was done
-    void finishEdits();
     // the handles, the samples, the place marker and Fly's crosshair into
     // m_editOverlay (EditOverlay.h), the status line into m_statusText
     void layOutEditOverlay();
-    void layOutPlaceMarker(EditOverlay::Painter &painter, bool building) const;
-    std::string statusLine(bool building, int aimed) const;
-    // the selected point's handles, for the mouse (handleAt: only while shown)
-    bool handlesShown() const;
-    TransformGizmo::Handle handleAt(int mouseX, int mouseY) const;
     void finishGlFrame(); // after OpenGL's scene: back to the window, then the above
-
-    // Adding a point (hotbar slot 7, Shift + D, Alt + D in Fly): the mouse shows
-    // where on the track the new point would go, a left click puts it there
-    // and picks it up to drag, Esc or a right click gives up. See TrackInsert.h.
-    void beginPlacePoint();
-    void endPlacePoint();
-    void updatePlaceHover(int mouseX, int mouseY);
-    bool placeEvent(const InputEvent &e);
-    void flyBuildClick(int button); // Mouse::Left, Middle or Right
-    void updateFlyPlace();
-
-  public:
-    // Building in Fly (mouse captured, Edit on), as in Minecraft: left click
-    // removes the point at the crosshair, right places one at the crosshair
-    // the wheel's distance ahead, middle selects (the system wheel handler in
-    // TrainView.cpp asks these).
-    bool flyBuilding() const;
-    bool wheelSetsDepth() const; // building, or carrying a point (G)
-
-    // G in Fly picks up the point at the crosshair (or the selected one) to
-    // carry along with the view until G again or a left click; the wheel sets
-    // its distance, Esc puts it back.
-    void beginCarry();
-    void updateCarry();
-    void endCarry(bool keep);
-    bool carryEvent(const InputEvent &e);
-    void flyAxes(float right[3], float up[3], float forward[3]) const;
-    // the control point at the Fly crosshair, or -1
-    int crosshairPoint() const;
-    // the point the middle button or C selects (crosshair in Fly, else the
-    // mouse at window pixel mouseX, mouseY)
-    int pointUnderMouse(int mouseX, int mouseY) const;
-    static constexpr float kCrosshairReach = 18.0f; // pixels
-    void adjustPlaceDepth(float wheelDy);
 
     // shader lighting, shadow maps and post effects (TrainViewEffects.cpp)
     bool advancedLightingOn();
@@ -318,7 +280,7 @@ class TrainView final : public Viewport
 
     // Call when the camera buttons change: entering the observer (fly) camera
     // places it where the last frame was seen from; leaving it stops any motion.
-    void cameraChanged();
+    void cameraChanged() override;
 
     // Move the observer camera to where the world camera is looking from (Home).
     void placeFlyCamAtWorldView();
@@ -331,7 +293,7 @@ class TrainView final : public Viewport
 
     // Spectator-style mouse look in the observer camera: the cursor is hidden
     // and held at the view centre while captured. Esc or losing focus frees it.
-    void setMouseCaptured(bool captured);
+    void setMouseCaptured(bool captured) override;
     void centerCursor();
 
     // Train and Chase cameras: look straight ahead again, and mouse drags
@@ -420,7 +382,10 @@ class TrainView final : public Viewport
     void sampleTrack(const CTrack &track, TrackSplineType splineType, float u, float ahead,
                      float back, float step, std::vector<ChaseRig::TrackSample> &out);
     bool mouseCaptured; // does the mouse steer the observer camera?
-    int selectedCube;   // simple - just remember which cube is selected
+
+    // Selecting and editing the control points; it sees what it needs of
+    // this view through SceneView.
+    PointEditor editor{*this};
 
     TrainWindow *tw;               // The parent of this display window
     CTrack *m_pTrack;              // The track of the entire scene
@@ -437,7 +402,6 @@ class TrainView final : public Viewport
     LandWorld m_land;          // the island: mountains, canyon, volcano, village
     OceanWorld m_ocean;        // blocky sea floor, reef, ruins, wreck and tunnel
 
-    // Control point editing state.
     TransformGizmo::Camera m_editCamera = {}; // the camera of the last frame drawn
     bool m_editCameraValid = false;
     bool m_editCameraOrthographic = false; // the last frame was the Top view
@@ -450,25 +414,6 @@ class TrainView final : public Viewport
     double m_flyHandover[16] = {};
     bool m_flyHandoverTop = false; // ... and it was the Top view
     bool m_flyHandoverValid = false;
-    float m_gizmoSize = 1.0f; // length of the handles in world units
-    EditMode m_editMode = EDIT_IDLE;
-    TransformGizmo::Handle m_editHandle = TransformGizmo::NONE;
-    TransformGizmo::Handle m_hoverHandle = TransformGizmo::NONE;
-    int m_editStartX = 0, m_editStartY = 0;      // mouse when the edit began
-    ControlPoint m_editStart;                    // the point when the edit began
-    TrackHistory::Snapshot m_editBefore;         // the track when the edit began (undo)
-    bool m_editJoinsInsert = false;              // dragging a point just added: one undo step
-    bool m_placing = false;                      // adding a point: waiting for a click on the track
-    bool m_placeHit = false;                     // ... and the mouse is over the track
-    float m_placeU = 0.0f;                       // where on the track (track parameter)
-    Pnt3f m_placeSpot;                           // ... and where that is in the world
-    float m_placeDepth = 30.0f;                  // Fly: a new point goes this far ahead of the eye
-    bool m_carrying = false;                     // a point picked up with G in Fly
-    float m_carryOffset[3] = {0.0f, 0.0f, 0.0f}; // ... where in the view (right, up, ahead)
-    TrackHistory::Snapshot m_carryBefore;        // ... and the track before (undo)
-    static constexpr float kPlaceDepthMin = 2.0f;
-    static constexpr float kPlaceDepthMax = 1500.0f;
-
     // Weather, eased towards the Rain button (TrainViewEffects.cpp).
     SunLight::Weather m_weather;
     bool m_weatherRaining = false; // World > Rain, as last seen by advanceWeather()

@@ -23,7 +23,7 @@
 |---|---|---|---|
 | UI：top-down view | ✅ | 快捷欄 `4` Top 相機（正交投影） | `TrainView.cpp` `cameraMatrices()` |
 | UI：train view | ✅ | 快捷欄 `2` Train 相機（第一人稱，可轉頭）；`3` Chase 追車鏡頭 | `TrainView.cpp`、`Utilities/HeadLook.*`、`ChaseRig.*` |
-| 新增、移動、刪除控制點 | ✅ | `6` 開 Edit；`7` 在軌道上點一下新增；拖箭頭或 `G` 移動；`8`／`Delete` 刪除；`Ctrl+Z` 復原 | `TrackInsert.*`、`TransformGizmo.*`、`TrackHistory.*` |
+| 新增、移動、刪除控制點 | ✅ | `6` 開 Edit；`7` 在軌道上點一下新增；拖箭頭或 `G` 移動；`8`／`Delete` 刪除；`Ctrl+Z` 復原 | `PointEditor.*`、`TrackInsert.*`、`TransformGizmo.*`、`TrackHistory.*` |
 | 存讀控制點 | ✅ | Esc →`Track`→`Save...`／`Load...`（`TrackFiles\*.txt`）；拖 `.txt` 進視窗 | `Track.cpp`；測試 `TrackRoundTripCheck` |
 | C1／G1 軌道 | ✅ | Esc →`Track`→`Spline`：`Linear`（C0）、`Cardinal Cubic`（C1）、`Cubic B-Spline`（C2，預設） | `Track.cpp` `evaluatePosition()` |
 | 有火車 | ✅ | 熔爐車頭加 5 節礦車，乘客依坡度做動作；`P` 開始 | `TrainModel.*` |

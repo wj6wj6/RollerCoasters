@@ -338,7 +338,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
                 return true;
             }
             // a move, tilt or new point in progress: Esc cancels that first
-            if (tw.trainView->editing())
+            if (tw.trainView->editor.editing())
                 return false;
             show(tw, Screen::Pause);
             return true;
@@ -368,7 +368,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
             return true;
         }
         // a move, tilt or new point in progress keeps the keys until it ends
-        if (tw.trainView->editing())
+        if (tw.trainView->editor.editing())
             return false;
         for (int slot = 0; slot < kSlots; ++slot)
             if (keys.matches(static_cast<Action>(static_cast<int>(Action::Slot1) + slot), e))
@@ -496,7 +496,7 @@ void GameMenu::useSlot(TrainWindow &tw, int slot, double seconds)
         tw.setCamera(static_cast<CameraView>(slot));
         break;
     case 5:
-        tw.trainView->finishEdits();
+        tw.trainView->editor.finishEdits();
         tw.settings.edit = !tw.settings.edit;
         break;
     case 6:
@@ -1069,7 +1069,7 @@ void GameMenu::drawTrack(TrainWindow &tw, ui::Gui &gui)
     bool edit = s.edit;
     if (gui.toggle(right(gui, 0), "Edit Points", edit))
     {
-        view.finishEdits();
+        view.editor.finishEdits();
         s.edit = edit;
         tw.damageMe();
     }
@@ -1090,7 +1090,7 @@ void GameMenu::drawTrack(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::SaveTrack);
 
     // The selected point: roll it, or nudge it a unit along an axis.
-    const bool selected = view.hasSelection();
+    const bool selected = view.editor.hasSelection();
     if (gui.button(part(gui, 4, 4, 0), "Roll +X", selected))
         rpxCB(&tw);
     if (gui.button(part(gui, 4, 4, 1), "Roll -X", selected))
@@ -1118,9 +1118,9 @@ void GameMenu::drawTrack(TrainWindow &tw, ui::Gui &gui)
     std::string where = "No point selected";
     if (selected)
     {
-        const Pnt3f &p = tw.m_Track.points[static_cast<size_t>(view.selectedCube)].pos;
+        const Pnt3f &p = tw.m_Track.points[static_cast<size_t>(view.editor.selectedCube)].pos;
         char text[64];
-        std::snprintf(text, sizeof(text), "Point %d: %.1f  %.1f  %.1f", view.selectedCube,
+        std::snprintf(text, sizeof(text), "Point %d: %.1f  %.1f  %.1f", view.editor.selectedCube,
                       static_cast<double>(p.x), static_cast<double>(p.y), static_cast<double>(p.z));
         where = text;
     }

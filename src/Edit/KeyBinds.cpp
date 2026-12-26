@@ -30,7 +30,7 @@ constexpr int kWorldTop = 1; // World and Top cameras
 constexpr int kRiding = 2;   // Train and Chase cameras
 constexpr int kFly = 4;
 constexpr int kAnywhere = kWorldTop | kRiding | kFly;
-constexpr int kEditable = kWorldTop | kFly; // TrainView::canEdit()
+constexpr int kEditable = kWorldTop | kFly; // PointEditor::canEdit()
 
 struct Command
 {

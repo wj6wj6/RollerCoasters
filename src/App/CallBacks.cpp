@@ -38,7 +38,7 @@ void resetCB(TrainWindow *tw)
 {
     tw->recordHistory();
     tw->m_Track.resetPoints();
-    tw->trainView->selectedCube = -1;
+    tw->trainView->editor.selectedCube = -1;
     tw->m_Track.trainU = 0;
     // a track of one's own is edited on the level island, seen from outside
     tw->settings.scenery = false;
@@ -50,13 +50,13 @@ void resetCB(TrainWindow *tw)
 //***************************************************************************
 //
 // * Add point (hotbar slot 7): the next click on the track puts a new point there, between
-//   the two points around the spot, and picks it up to drag (TrainView::
+//   the two points around the spot, and picks it up to drag (PointEditor::
 //   beginPlacePoint, TrackInsert.h). Esc or a right click gives up.
 //===========================================================================
 void addPointCB(TrainWindow *tw)
 //===========================================================================
 {
-    tw->trainView->beginPlacePoint();
+    tw->trainView->editor.beginPlacePoint();
 }
 
 //***************************************************************************
@@ -68,14 +68,14 @@ void deletePointCB(TrainWindow *tw)
 {
     // the selected point, or the last one; the train stays about where it was
     const int count = static_cast<int>(tw->m_Track.points.size());
-    const int selected = tw->trainView->selectedCube;
+    const int selected = tw->trainView->editor.selectedCube;
     const int index = (selected >= 0 && selected < count) ? selected : count - 1;
     const TrackHistory::Snapshot before = TrackHistory::capture(tw->m_Track, selected);
     if (TrackInsert::removeAt(tw->m_Track, index))
     {
         tw->pushHistory(before);
         if (selected == index)
-            tw->trainView->selectedCube = -1;
+            tw->trainView->editor.selectedCube = -1;
     }
     tw->damageMe();
 }
@@ -116,7 +116,7 @@ bool loadTrack(TrainWindow *tw, const std::string &path, std::string &error)
         return false;
     tw->recordHistory();
     tw->m_Track = loaded;
-    tw->trainView->selectedCube = -1;
+    tw->trainView->editor.selectedCube = -1;
     tw->damageMe();
     return true;
 }
@@ -141,7 +141,7 @@ void grandTourCB(TrainWindow *tw)
     for (size_t i = 0; i + 2 < xyz.size(); i += 3)
         tw->m_Track.points.push_back(ControlPoint(Pnt3f(xyz[i], xyz[i + 1], xyz[i + 2])));
     tw->m_Track.trainU = static_cast<float>(OceanWorld::landStart()) - 1.3f;
-    tw->trainView->selectedCube = -1;
+    tw->trainView->editor.selectedCube = -1;
     tw->settings.water = true;
     tw->settings.scenery = true;
     tw->settings.edit = false;
@@ -218,7 +218,7 @@ void playFlat(TrainWindow *tw)
 //===========================================================================
 void rollx(TrainWindow *tw, float dir)
 {
-    int s = tw->trainView->selectedCube;
+    int s = tw->trainView->editor.selectedCube;
     if (s >= 0)
     {
         tw->recordHistory();
@@ -257,7 +257,7 @@ void rmxCB(TrainWindow *tw)
 void rollz(TrainWindow *tw, float dir)
 //===========================================================================
 {
-    int s = tw->trainView->selectedCube;
+    int s = tw->trainView->editor.selectedCube;
     if (s >= 0)
     {
         tw->recordHistory();

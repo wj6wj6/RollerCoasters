@@ -17,7 +17,7 @@
 ## 怎麼用 CLI 驅動
 
 - 編輯前後的狀態：`screenshot -Name before -AppArgs '--track','<檔案>','--scenery','off','--camera','top'`。
-- 拖曳、按鍵、新增、取消（Esc／右鍵）與復原都沒有 CLI。它們的數學與鍵位由 `GizmoDragCheck`、`EditKeysCheck`、`TrackInsertCheck`、`TrackHistoryCheck` 測試，實際操作要手動檢查。
+- 拖曳、按鍵、新增、取消（Esc／右鍵）與復原都沒有 CLI。事件到結果由 `PointEditorCheck` 測試（不開視窗），數學與鍵位由 `GizmoDragCheck`、`EditKeysCheck`、`TrackInsertCheck`、`TrackHistoryCheck` 測試，實際操作要手動檢查。
 
 ## 容易騙過檢查的假象
 

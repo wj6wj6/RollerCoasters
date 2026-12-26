@@ -293,9 +293,9 @@ void TrainView::vulkanWorld(VulkanShot &shot)
     frame.planarShadows = ClassicFrame::shadowsWanted(s.graphics.lighting, s.graphics.shadowsOn(),
                                                       s.camera == CameraView::Top, sceneryOn());
     // step 10g: the control points while Edit shows them, as drawStuff()
-    if (canEdit())
+    if (editor.canEdit())
     {
-        ControlPointShape::parts(*m_pTrack, selectedCube, m_vulkanPoints);
+        ControlPointShape::parts(*m_pTrack, editor.selectedCube, m_vulkanPoints);
         frame.points = &m_vulkanPoints;
     }
 }
