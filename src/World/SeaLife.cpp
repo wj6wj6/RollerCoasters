@@ -21,6 +21,7 @@
 #include "SeaGrid.h"
 #include "TexturePack.h"
 #include "TourScenes.h"
+#include "TourShow.h"
 #include "TrainModel.h"
 
 using namespace Sea;
@@ -581,9 +582,14 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         effects.surface = Surface::Stone;
         tourSparks(effects, show);
         tourSpray(effects, show);
-        tourTunnel(effects, show);
-        tourHall(effects, show);
-        gallery(effects, show, pictures);
+        // Load the whole cave on approach and keep it through the ascent.
+        const float u = TourShow::position(show);
+        if (u >= 13.5f && u <= 21.5f)
+        {
+            tourTunnel(effects, show, reef.cave);
+            tourHall(effects, show);
+            gallery(effects, show, pictures, reef.cave);
+        }
     }
     // One run of boxes for each picture, plain ones first (OpenGL binds each
     // picture once, Vulkan draws each run with its own set); among the plain

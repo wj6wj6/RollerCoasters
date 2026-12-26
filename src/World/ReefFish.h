@@ -11,6 +11,7 @@
 #include <math.h>
 #include <vector>
 
+#include "CaveLayout.h"
 #include "SeaGrid.h"
 
 namespace Sea
@@ -43,6 +44,7 @@ struct SquidSpot
 // over the edge of a coral head does not clip it), and the fish.
 struct Reef
 {
+    CaveLayout cave;
     std::vector<float> floor;
     std::vector<ReefFish> fish;
     std::vector<SquidSpot> squid;

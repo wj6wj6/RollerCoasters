@@ -12,6 +12,7 @@
 #include <math.h>
 
 #include "TourScenes.h"
+#include "CaveLayout.h"
 #include "GrandTour.h"
 #include "SeaBuild.h"
 #include "SeaLife.h"
@@ -23,9 +24,13 @@ namespace TourShow
 {
 
 using GrandTour::ridePoint;
+using Sea::CaveLayout;
+using Sea::firstGeode;
+using Sea::geodeStep;
 using Sea::hallX;
 using Sea::hallZ;
 using Sea::Life;
+using Sea::seamU;
 using Sea::Surface;
 
 namespace
@@ -485,12 +490,10 @@ void tourWhale(Life &life, float t)
 namespace
 {
 // The front car mines one seam. Each chunk carries its own crystal fleck.
-void tourOre(Life &life, float t)
+void tourOre(Life &life, float t, float floorY)
 {
-    if (t <= 90 || t >= 96.6f)
-        return;
     float a[3], b[3];
-    constexpr float seam = 18.04f;
+    constexpr float seam = seamU;
     ridePoint(seam, 3, a);
     ridePoint(seam + 0.01f, 3, b);
     life.push();
@@ -500,22 +503,29 @@ void tourOre(Life &life, float t)
     {
         float x = static_cast<float>(i % 6) - 2.5f;
         float y = static_cast<float>(i / 6) - 2.5f;
-        float age = fmaxf(0, t - 95.72f - 0.022f * (fabsf(x) + fabsf(y)));
-        float size = TourShow::fade(t, 90, 91) * (1 - TourShow::fade(age, 0.08f, 0.7f));
-        if (size <= 0)
+        const float hit = 95.72f + 0.022f * (fabsf(x) + fabsf(y));
+        const float age =
+            static_cast<float>(fmax(0.0, TourShow::elapsedAt(t) - TourShow::elapsedAt(hit)));
+        // Drag limits the outward throw. The initial kick decays into a
+        // slow terminal sink, evaluated from impact time even after seeking.
+        const float drift = 1 - expf(-2.8f * age);
+        const float kick = (1.25f + 0.38f * y) * (1 - expf(-3 * age));
+        const float bottom = floorY + 0.55f - a[1] - 3;
+        const float height = y * 0.86f + kick - 2.1f * age;
+        if (height <= bottom)
             continue;
         life.push();
-        life.translate(x * 0.86f + copysignf(age * 10, x), y * 0.86f + age * (5 + y * 2 - 10 * age),
-                       age * static_cast<float>(i % 5 - 2));
-        life.rotate(170 * age, x, y, 1);
-        life.scale(size, size, size);
+        life.translate(x * 0.86f + copysignf(drift * 4.25f, x), height,
+                       drift * static_cast<float>(i % 5 - 2));
+        life.rotate((125 + 21 * static_cast<float>(i % 7)) * (1 - expf(-1.4f * age)) + 36 * age, x,
+                    y, 1);
         int shade = 60 + ((17 * i) % 47);
         life.glow = 0.2f;
         life.colour(shade, shade + 8, shade + 19);
         life.box(-0.43f, -0.43f, -0.43f, 0.43f, 0.43f, 0.43f);
         if ((i * i + 3 * i) % 11 < 3)
         {
-            life.glow = 1 + TourShow::fade(t, 95.1f, 95.72f);
+            life.glow = (1 + TourShow::fade(t, 95.1f, 95.72f)) * expf(-1.2f * age);
             life.colour(22, 235, 201);
             life.box(-0.34f, -0.21f, -0.46f, 0.06f, 0.12f, -0.42f);
             life.box(0.06f, 0.12f, -0.46f, 0.32f, 0.36f, -0.42f);
@@ -611,8 +621,6 @@ void tourManta(Life &life, float t)
 
 void tourHall(Life &life, float t)
 {
-    if (t < 86 || t > 98)
-        return;
     life.surface = Surface::Skin;
     tourManta(life, t);
     for (int i = 0; i < 12; ++i)
@@ -620,8 +628,13 @@ void tourHall(Life &life, float t)
         float f = static_cast<float>(i), phase = t * 2.5f + f * 4.7f;
         float side = i % 2 != 0 ? 1.0f : -1.0f;
         life.push();
-        life.translate(hallX + side * (12 + 2 * cosf(f * 3.8f)) + sinf(phase * 0.5f),
-                       -29 + 1.8f * sinf(f * 2.3f) + 0.75f * sinf(phase), hallZ + 61 - f * 11);
+        // A contracted bell drives the upward stroke. Lean into the current.
+        const float drift = 0.58f * t + 2.3f * f;
+        life.translate(hallX + side * 19 + 1.8f * sinf(drift),
+                       -29 + 1.4f * sinf(drift) - 0.65f * cosf(phase),
+                       hallZ + 61 - f * 11 + 4 * cosf(drift));
+        life.rotate(-16 * sinf(drift), 1, 0, 0);
+        life.rotate(-9 * cosf(drift), 0, 0, 1);
         float size = 0.8f + 0.35f * cosf(f * 2.1f);
         life.scale(size, size, size);
         tourJelly(life, phase, i % 3 == 0);
@@ -629,31 +642,26 @@ void tourHall(Life &life, float t)
     }
 }
 
-void tourTunnel(Life &life, float t)
+void tourTunnel(Life &life, float t, const CaveLayout &cave)
 {
-    if (t < 89 || t > 102)
-        return;
-    tourOre(life, t);
+    tourOre(life, t, cave.seamFloor);
     life.surface = Surface::Crystal;
     float u = TourShow::position(t);
-    for (int i = 0; i < 14; ++i)
+    for (int i = 0; i < static_cast<int>(cave.geodes.size()); ++i)
     {
-        float v = 16.95f + 0.155f * static_cast<float>(i);
-        float power = TourShow::fade(u - v, -0.55f, -0.18f);
-        // Keep the rock and crystals present throughout the tunnel; only light varies.
-        float a[3], b[3];
-        ridePoint(v, 3, a);
-        ridePoint(v + 0.01f, 3, b);
+        const auto &rock = cave.geodes[static_cast<size_t>(i)];
+        const float v = firstGeode + geodeStep * static_cast<float>(i);
+        const float power = TourShow::fade(u - v, -0.55f, -0.18f);
         life.push();
-        life.translate(a[0], a[1], a[2]);
-        life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
-        life.scale(i % 2 == 0 ? 1.0f : -1.0f, 1, 1);
-        life.translate(5.6f, 0.15f + static_cast<float>(i % 3) * 0.4f, 0);
+        life.translate(rock.x, rock.y, rock.z);
+        life.rotate(rock.yaw, 0, 1, 0);
+        life.scale(rock.side, 1, 1);
+        const float foot = fminf(-1.5f, rock.foot - rock.y - 0.55f);
         life.glow = 0;
-        life.colour(60, 80, 100);
-        life.box(-0.65f, -3, -1.15f, 2, 0.12f, 1.15f);
         life.colour(47, 67, 91);
-        life.box(-1.35f, -3, -1.9f, 2, -0.65f, 1.9f);
+        life.box(-1.6f, foot, -2, 2.2f, -0.85f, 2);
+        life.colour(60, 80, 100);
+        life.box(-1.15f, -1.2f, -1.65f, 1.6f, 0.12f, 1.65f);
         for (int j = 0; j < 5; ++j)
         {
             life.push();

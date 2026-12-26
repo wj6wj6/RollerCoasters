@@ -14,6 +14,7 @@
 #include <array>
 #include <vector>
 
+#include "CaveLayout.h"
 #include "SeaCreatures.h"
 #include "SeaLife.h"
 #include "TexturePack.h"
@@ -43,7 +44,7 @@ void tourWhale(Sea::Life &life, float t);
 void tourHall(Sea::Life &life, float t);
 
 // Asymmetric geodes along the tunnel walls lead into the breakable seam.
-void tourTunnel(Sea::Life &life, float t);
+void tourTunnel(Sea::Life &life, float t, const Sea::CaveLayout &cave);
 
 // White spray thrown out from both rails and bubbles left behind below
 // the surface. Each droplet has its own launch time in world space.
@@ -55,6 +56,7 @@ void tourSparks(Sea::Life &life, float t);
 // glints on each tile of the unfolded box, leaving most texels transparent.
 SeaCreatures::Picture galleryGlass();
 
-void gallery(Sea::Life &life, float t, const std::vector<SeaCreatures::Picture> *pictures);
+void gallery(Sea::Life &life, float t, const std::vector<SeaCreatures::Picture> *pictures,
+             const Sea::CaveLayout &cave);
 
 } // namespace TourShow

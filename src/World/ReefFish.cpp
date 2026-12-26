@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ReefFish.h"
+#include "CaveLayout.h"
 #include "GrandTour.h"
 #include "PixelArt.h"
 #include "SeaBuild.h"
@@ -312,6 +313,7 @@ Reef findReef()
             top[c] = fmaxf(static_cast<float>(g.top(bx, bz) + 1) * kBlock, room[c]);
         }
     Reef reef;
+    reef.cave = surveyCave(g);
     reef.floor.assign(columns, 0.0f);
     for (int bx = -kHalf; bx < kHalf; ++bx)
         for (int bz = -kHalf; bz < kHalf; ++bz)

@@ -124,6 +124,72 @@ int main()
         if ((crystals > 0) != (t >= 95 && t < 96))
             return 1;
     }
+    // Follow the first intact cube through the break, slow sink and replay.
+    float shardY = 0, replayY = 0;
+    for (float t : {95.7f, 96.1f, 96.6f, 100.f, 96.1f})
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        int chunks = 0;
+        for (const auto &box : boxes)
+        {
+            if (box.lo[0] != -0.43f || box.hi[1] != 0.43f || box.glow != 0.2f)
+                continue;
+            const auto *m = box.model;
+            const float length = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+            if (std::fabs(length - 1) > 0.001f)
+                return 1;
+            if (chunks++ == 0)
+            {
+                if (t == 96.1f)
+                {
+                    if (std::fabs(m[1]) < 0.001f || (replayY != 0 && replayY != m[13]))
+                        return 1;
+                    replayY = m[13];
+                }
+                if (t == 96.6f && m[13] >= shardY)
+                    return 1;
+                shardY = m[13];
+            }
+        }
+        if ((t == 100.f && chunks != 0) || (t != 100.f && chunks == 0) ||
+            (t <= 96.1f && chunks != 36))
+            return 1;
+    }
+    // Check the untextured body transforms through both turns and dives.
+    // Local +Z points toward the nose, including when the school doubles back.
+    float previousFish[52][3]{};
+    for (int step = 0; step <= 120; ++step)
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, 86.f + static_cast<float>(step) * 0.1f);
+        int fish = 0, bells = 0;
+        for (const auto &box : boxes)
+        {
+            const auto *m = box.model;
+            const float lateral = std::fabs(m[12] + 517.5f);
+            if (box.lo[0] == -1.25f && box.hi[1] == 1.1f && box.colour[2] == 240)
+            {
+                if (lateral < 15 || lateral > 23 || m[13] < -34 || m[13] > -24)
+                    return 1;
+                ++bells;
+            }
+            if (box.lo[0] != -0.22f || box.hi[2] != 0.6f || lateral > 40 || m[14] < 50 ||
+                m[14] > 200)
+                continue;
+            if (fish >= 52 || (lateral < 11 && m[13] < -21) || m[13] > -13 || m[13] < -35)
+                return 1;
+            float forward = 0;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                forward += (m[12 + axis] - previousFish[fish][axis]) * m[8 + axis];
+                previousFish[fish][axis] = m[12 + axis];
+            }
+            if (step > 0 && forward <= 0)
+                return 1;
+            ++fish;
+        }
+        if (fish != 52 || bells != 12)
+            return 1;
+    }
     // The cart overtakes on the left, disappears into the mine, then
     // reappears in the same place when seeking backwards.
     float firstCart = 0;
@@ -581,12 +647,24 @@ int main()
     const int pixels = glass.width * glass.height;
     if (clear <= pixels * 9 / 10 || clear >= pixels)
         return 1;
-    for (float t : {90.85f, 92.65f, 93.7f, 94.7f, 93.7f, -1.f})
+    for (float t : {85.9f, 90.85f, 92.65f, 93.7f, 94.7f, 98.1f, 93.7f, -1.f})
     {
         OceanWorld::seaLife(0, boxes, &pictures, t);
-        int panes = 0, eyes = 0;
+        int panes = 0, eyes = 0, posts = 0, roots = 0;
         for (const auto &box : boxes)
         {
+            if (box.lo[0] == -1.6f && box.hi[0] == 2.2f && box.colour[0] == 47)
+            {
+                if (box.model[13] + box.lo[1] > -40 && box.model[14] >= -5)
+                    return 1;
+                ++roots;
+            }
+            if (box.colour[0] == 44 && box.colour[1] == 93 && box.hi[1] == 7.3f)
+            {
+                if (box.model[13] + box.lo[1] >= -40)
+                    return 1;
+                ++posts;
+            }
             if (box.picture == atlas - 1)
             {
                 if (box.netU[0] != 0 || box.netV[0] != 0)
@@ -599,7 +677,9 @@ int main()
             if (box.colour[0] == 255 && box.colour[1] == 145 && box.colour[2] == 38 && box.glow > 1)
                 ++eyes;
         }
-        if (panes != (t < 0 ? 0 : 48) || eyes != (t == 93.7f ? 2 : 0))
+        if (posts != (t < 0 ? 0 : 24) || roots != (t < 0 ? 0 : 14))
+            return 1;
+        if (panes != (t < 0 ? 0 : 66) || eyes != (t == 93.7f ? 2 : 0))
             return 1;
     }
     auto packed = pictures;

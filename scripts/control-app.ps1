@@ -113,6 +113,11 @@ $Scenarios = @(
     @{ Name = 'show-dive-ease'; Args = @('--tour-at', '62.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-school'; Args = @('--tour-at', '64.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-spray'; Args = @('--tour-at', '61.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-gallery-clearance'; Args = @('--tour-at', '95.85', '--graphics', 'high', '--camera', 'chase', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-gallery-entry'; Args = @('--tour-at', '89.5', '--graphics', 'high', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-gallery-exit'; Args = @('--tour-at', '94.8', '--graphics', 'high', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-gallery-roots'; Args = @('--tour-at', '95.25', '--graphics', 'high', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-gallery-drift'; Args = @('--tour-at', '96.1', '--graphics', 'high', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-gallery-school'; Args = @('--tour-at', '90.85', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-gallery-crossing'; Args = @('--tour-at', '92.8', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-gallery-eye'; Args = @('--tour-at', '93.68', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }

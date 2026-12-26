@@ -200,6 +200,8 @@ flowchart LR
     LandWorker -->|prepare：每幀約 30 ms 編 display list| Land
     Ocean -->|TNT 礦車共用側板配置與車身貼圖| Train
     Ocean -->|背景執行緒：生成網格、mesh 與魚的路線| OceanWorker[OceanWorld::Build::run / SeaBuild.h 的步驟、SeaMesh.h 的面]
+    OceanWorker -->|從挖通後的海床取樣洞底、洞口與岩壁| Cave[Reef.cave / CaveLayout]
+    Cave -->|觀景廊、晶簇與碎礦落點| Ocean
     OceanWorker -->|prepare：編 display list| Ocean
     LandWorker <-->|讀／寫 data/saves/*.world| Save[WorldSave / 世界存檔]
     OceanWorker <-->|讀／寫| Save
@@ -254,7 +256,8 @@ flowchart LR
 | `src/Track/TourShow.h/.cpp` | Grand Tour 的 0–120 演出座標。實際車程依行駛時間積分，不強制在 120 秒內完成。TourShow.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。以水平弦向變化找出急彎，在彎心前後兩秒內重新分配時間。展示車頭與追車混合的車頭端共用相同視角，取前後切線加權預看出口，依轉向輕微側傾。首次建立 60 Hz 的演出位置表，再依實際弧長與高差積分速度平方，平地巡航每秒 40 單位，水下 33，珊瑚礁限速 24。彎道和生物區限速，逆向限制煞車、正向限制加速，最後平順接回煙火與停車。累積行駛時間表供播放與實際秒數跳轉共用，鏡頭與事件讀取同一演出位置。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、依列車路徑偏移的 TNT 支線與礦車、礦坑煙塵與飛石、從樹冠俯衝、撞碎石拱後沿等速水平圓弧切線掠過的雙足黑龍、沿出林路徑依序揚起的落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。 |
 | `src/Track/GrandTour.h/.cpp` | 展示軌道的控制點與三種樣條取樣；島與海底都沿它挖出淨空。 |
 | `src/Track/TourScenes.h/.cpp` | Auto Ride 的演出（namespace `TourShow`），每個函式把某一刻的方塊加進海中生物的清單。礦車、石拱、巨鯨、隧道與水晶廳在 `TourScenes.cpp`，黑龍在 `TourDragon.cpp`，粒子在 `TourSparks.cpp`，觀景廊在 `TourGallery.cpp`，圖集在 `TourAtlas.cpp`。 |
-| `src/Track/TourGallery.cpp`（海底觀景廊） | OpenGL 與 Vulkan 共用拓寬的洞廳。展示時增加透明觀景廊、兩群穿梭的熱帶魚與巨型魷魚。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
+| `src/Track/TourGallery.cpp`（海底觀景廊） | OpenGL 與 Vulkan 共用拓寬的洞廳。展示列車接近洞穴時一併載入整段觀景廊和晶簇，離開後才移除。洞口框架、柱腳與晶座使用建置海床時快取的地形高度。碎礦以撞擊後實際秒數計算水阻、翻滾與沉降，抵達洞底回收。兩群熱帶魚沿閉合路線游動，魚頭朝路徑切線，水母隨縮傘上浮，巨型魷魚從廊頂通過。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
+| `src/World/CaveLayout.h/.cpp` | 量出挖通後的洞底、洞口與岩壁（`surveyCave()`，由 `findReef()` 呼叫），觀景廊、晶座與碎礦依此落腳。 |
 | `src/Track/TourDragon.cpp`、`TourAtlas.cpp`（飛行動畫與演出圖集） | 演出圖集存放鱗片、石紋、皮膚、頭部與上顎共用的斜金眼及鼻孔貼圖。256×128 圖集的前 64 欄保留原有展開圖，右側加入透明翼膜、薄片牙齒、頭、腹甲及後足。黑龍和落葉用實際行車秒數相對撞拱時間驅動，石拱碎片沿用演出座標。出林時沿飛行方向以固定步長積分，爬升與俯衝共用每秒 43.74 單位的速度，撞拱後銜接等速轉彎，朝向在轉彎兩端漸變，俯衝後維持平飛，雙翼每秒拍動約 1.47 次，上拍時屈肘收翼，下拍加快並展翼。肩部起伏由頸部反向補償，撞拱後頭、頸、尾依序回彈。髖關節固定在骨盆兩側，撞拱後屈膝、伸踝，三趾朝尾端收攏，胸口維持平飛，頭頸先抬、嘴巴張大，腰部和尾尖依序跟上。轉彎時外側肩關節抬升，翼腕帶動整片翼膜，翼指和凹形後緣由貼圖決定。上下顎夾角的一半決定顎根短段內壁的方向與高度，齒列之間保持鏤空。胸與腰分開轉動，三節頸部及五節尾巴共用腹甲貼圖，頸部截面與尾根前三節逐節等大。軀幹長 8.5，尾長 21.25。圖集排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
 | `src/App/main.cpp` | 解析命令列，切到 exe 所在資料夾（Linux 由 `/proc/self/exe` 得到），建立 `TrainWindow`、開啟視窗（Renderer 是 Vulkan 時以 Vulkan 開，開不起來就改回 OpenGL 並在標題畫面說明；畫到一半 Vulkan 出錯則關窗、跳訊息、下次用 OpenGL）並執行 `run()`；自動模式結束後回傳結果。 |
 | `src/App/AppControl.h/.cpp` | 命令列（`--doctor`、`--screenshot`、`--renderer` 與場景參數）的解析、軌道檔格式檢查、資料夾檢查、畫面判讀與 PNG 寫入（RGB，或測試用合成材質包的 RGBA）；不需要視窗，由 `AppControlCheck` 測試。 |

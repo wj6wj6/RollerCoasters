@@ -190,6 +190,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/MatrixMath.h
     src/World/Mobs.h src/World/Mobs.cpp
     src/World/OceanWorld.h src/World/OceanWorld.cpp
+    src/World/CaveLayout.h src/World/CaveLayout.cpp
     src/World/ReefFish.h src/World/ReefFish.cpp
     src/World/SeaBuild.h src/World/SeaBuild.cpp src/World/SeaTerrain.cpp src/World/SeaRuins.cpp
     src/World/SeaGrid.h src/World/SeaGrid.cpp

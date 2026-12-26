@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "TourScenes.h"
+#include "CaveLayout.h"
 #include "SeaBuild.h"
 #include "SeaCreatures.h"
 #include "SeaLife.h"
@@ -21,6 +22,7 @@ namespace TourShow
 
 using Sea::addCreature;
 using Sea::addFishShape;
+using Sea::CaveLayout;
 using Sea::FishLook;
 using Sea::fishLook;
 using Sea::hallX;
@@ -50,18 +52,18 @@ SeaCreatures::Picture galleryGlass()
 
 namespace
 {
-void viewingTube(Life &life)
+void viewingTube(Life &life, const CaveLayout &cave)
 {
     life.push();
     life.translate(hallX, -30, 0);
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < CaveLayout::bays; ++i)
     {
-        const float z = 32 + 10 * static_cast<float>(i);
+        const float z = cave.frames[i].z, next = cave.frames[i + 1].z;
         if (life.atlas >= 0)
         {
             const auto pane = [&](float x0, float y0, float x1, float y1) {
                 life.colour(240, 255, 255);
-                life.box(x0, y0, z, x1, y1, z + 10);
+                life.box(x0, y0, z, x1, y1, next);
                 auto &b = life.out.back();
                 b.picture = kGlassPicture;
                 // Glass has its own 4 x 2 net of 64-pixel tiles, independent of the tour atlas.
@@ -79,23 +81,36 @@ void viewingTube(Life &life)
         life.colour(31, 75, 89);
         for (float x : {-8.f, 8.f})
         {
-            life.box(x - 0.18f, 6.8f, z, x + 0.18f, 7.22f, z + 10);
-            life.box(x - 0.38f, -4, z, x + 0.38f, -2, z + 10);
+            life.box(x - 0.18f, 6.8f, z, x + 0.18f, 7.22f, next);
+            life.box(x - 0.38f, -4, z, x + 0.38f, -2, next);
         }
     }
-    for (int i = 0; i <= 8; ++i)
+    for (int i = 0; i <= CaveLayout::bays; i += 2)
     {
-        float z = 32 + 20 * static_cast<float>(i);
+        const auto &frame = cave.frames[i];
+        const float z = frame.z;
+        const bool portal = i == 0 || i == CaveLayout::bays;
         life.colour(44, 93, 108);
-        // No crossbeam across the exit sightline when the eye opens.
-        if (i != 0)
+        // Leave headroom for Chase at both portals and a clear view of the eye.
+        if (!portal && fabsf(z - 29) > 10)
             life.box(-8.4f, 6.6f, z - 0.32f, 8.4f, 7.4f, z + 0.32f);
         else
             for (float x : {-7.f, 7.f})
                 life.box(x - 1.4f, 6.6f, z - 0.32f, x + 1.4f, 7.4f, z + 0.32f);
-        for (float x : {-8.f, 8.f})
+        for (int k = 0; k < 2; ++k)
         {
-            life.box(x - 0.34f, -10, z - 0.36f, x + 0.34f, 7.3f, z + 0.36f);
+            const float x = k == 0 ? -8.f : 8.f;
+            const float foot = frame.foot[k] + 29.5f;
+            life.colour(47, 67, 91);
+            life.box(x - 0.86f, foot, z - 0.86f, x + 0.86f, foot + 1.6f, z + 0.86f);
+            if (portal)
+            {
+                life.box(x - 1, 7.1f, z - 1, x + 1, frame.roof + 30.5f, z + 1);
+                const float wall = copysignf(frame.wall[k], x);
+                life.box(fminf(x, wall), foot, z - 1, fmaxf(x, wall), frame.roof + 30.5f, z + 1);
+            }
+            life.colour(44, 93, 108);
+            life.box(x - 0.34f, foot, z - 0.36f, x + 0.34f, 7.3f, z + 0.36f);
             life.colour(112, 194, 190);
             life.box(x - 0.51f, 5.8f, z - 0.48f, x + 0.51f, 7.22f, z + 0.48f);
             life.colour(44, 93, 108);
@@ -170,33 +185,41 @@ void deepVisitor(Life &life, float t)
     }
     life.pop();
 }
+// Keep the return arc in open water. Across the glass, even the lowest
+// swimmer clears the crossbeams. Only dive outside the side posts.
+void schoolPoint(int school, float phase, float t, float p[3])
+{
+    const float angle = 0.45f * (t - (school == 0 ? 90.85f : 92.65f)) + 0.25f * sinf(phase);
+    p[0] = (school == 0 ? 34.f : -34.f) * sinf(angle);
+    p[1] = -18.4f + 1.2f * cosf(phase) + 0.6f * sinf(phase + 3 * t) -
+           10 * TourShow::fade(fabsf(p[0]), 12.f, 26.f);
+    p[2] = (school == 0 ? 164.f : 72.f) + 7 * sinf(phase * 1.7f) + 9 * (1 - cosf(angle));
+}
+
 } // namespace
 
-void gallery(Life &life, float t, const std::vector<SeaCreatures::Picture> *pictures)
+void gallery(Life &life, float t, const std::vector<SeaCreatures::Picture> *pictures,
+             const CaveLayout &cave)
 {
-    if (t < 86 || t > 98)
-        return;
     life.surface = Surface::Stone;
-    viewingTube(life);
+    viewingTube(life, cave);
     life.surface = Surface::Skin;
     deepVisitor(life, t);
     for (int school = 0; school < 2; ++school)
         for (int i = 0; i < 26; ++i)
         {
-            const float f = static_cast<float>(i);
-            const float side = school == 0 ? 1.f : -1.f;
-            const float phase = f * 2.4f;
-            const float age = t - (school == 0 ? 90.85f : 92.65f);
-            const float x = side * 34 * tanhf(0.7f * age + 0.27f * sinf(phase));
-            // Rise from beside the glass and clear the overhead beams.
-            const float dive = TourShow::fade(fabsf(x), 12.f, 26.f);
-            const float y = -18.7f + 1.5f * cosf(phase) + 0.7f * sinf(phase + 3 * t) - 10 * dive;
-            const float z = (school == 0 ? 164.f : 72.f) + 7 * sinf(phase * 1.7f);
+            const float phase = static_cast<float>(i) * 2.4f;
+            float p[3], a[3], b[3];
+            schoolPoint(school, phase, t, p);
+            schoolPoint(school, phase, t - 0.01f, a);
+            schoolPoint(school, phase, t + 0.01f, b);
+            const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
             const FishLook look = fishLook((i % 3) + school * 5);
             const float wag = 22 * sinf(t * 13 + phase);
             life.push();
-            life.translate(hallX + x, y, z);
-            life.rotate(90 * side, 0, 1, 0);
+            life.translate(hallX + p[0], p[1], p[2]);
+            life.rotate(atan2f(dx, dz) * 57.29578f, 0, 1, 0);
+            life.rotate(-atan2f(dy, sqrtf(dx * dx + dz * dz)) * 57.29578f, 1, 0, 0);
             life.scale(1.65f, 1.65f, 1.65f);
             if (wears(pictures, look.picture))
                 addCreature(life, look.kind, look.picture, wag);
