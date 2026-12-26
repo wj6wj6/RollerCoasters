@@ -107,6 +107,7 @@
 #include "RenderPlan.h"
 #include "SeaGlsl.h"
 #include "SeaPlan.h"
+#include "SeaUniforms.h"
 #include "VulkanAverage.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
@@ -540,23 +541,28 @@ class VulkanSea : public VulkanRenderer::Overlay
         VulkanResources::Image colour, depth;
         VkExtent2D extent{};
     };
-    // Writes a uniform of a program's block by name (in a set's buffer).
+    // Writes a program's uniforms by name into one of its sets' buffers.
     // A name the block does not have, or values that do not fit it, are
     // written nowhere and noted in `error` (the first only).
-    struct Block
+    class Block final : public SeaUniforms::Setter
     {
-        const SeaGlsl::Port &port;
-        unsigned char *to;
-        std::string &error;
-        // count: every float of it, an array's elements one after another
-        // (each on 16 bytes in the block, as std140 has them)
-        void floats(const char *name, const float *values, int count) const;
-        void number(const char *name, float value) const
+      public:
+        Block(const SeaGlsl::Port &port, unsigned char *to, std::string &error)
+            : m_port(port), m_to(to), m_error(error)
         {
-            floats(name, &value, 1);
         }
-        void integer(const char *name, int value) const;
+        // (an array's elements each on 16 bytes in the block, as std140 has
+        // them)
+        void floats(const char *name, const float *values, int count) const override;
+        void integer(const char *name, int value) const override;
+
+      private:
+        const SeaGlsl::Port &m_port;
+        unsigned char *m_to;
+        std::string &m_error;
     };
+    // ... of its set `copy` for this frame in flight.
+    Block block(const Program &program, int frame, int copy = 0);
 
     bool chooseDepthFormat(std::string &error);
     bool makeTextures(std::string &error);
@@ -607,7 +613,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // bubbles' points, the pictures, the uniforms, and the drawing.
     bool startUnderwater(std::string &error);
     bool makeUnderwaterPictures(VkExtent2D half, std::string &error);
-    void fillUnderwater(int frame);
+    void fillUnderwater(int frame, const SeaUniforms::Frame &scene);
     void recordParticles(VkCommandBuffer commands, int frame);
     // ... in a rendering of their own into the scene (colour and depth as
     // they are): with SSAO on they come after it (step 9b)
@@ -631,7 +637,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     // the god rays once the scene is finished).
     bool startPost(std::string &error);
     bool makePostPictures(VkExtent2D half, VkExtent2D quarter, std::string &error);
-    void fillPost(int frame);
+    void fillPost(int frame, const SeaUniforms::Frame &scene);
     void drawMurk(VkCommandBuffer commands, int frame);
     void drawBloom(VkCommandBuffer commands, int frame);
     // Cleared to black and left readable: a picture made anew that the last

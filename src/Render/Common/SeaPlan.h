@@ -10,7 +10,8 @@
                   Step 8 of the move to Vulkan (docs/adr/0022): they were
                   worked out inside PostEffects, next to the OpenGL
                   calls; now PostEffects (OpenGL) and VulkanSea (Vulkan)
-                  both take them from here.
+                  both take them from here (most through SeaUniforms,
+                  which says which uniform gets which).
 
 *************************************************************************/
 #pragma once
@@ -120,6 +121,7 @@ constexpr float kShaftBlurRadius = 0.95f;
 // The specks of sea snow drifting round the camera: a random seed (x, y, z,
 // each 0..1) for each, kSpecks of them. The vertex shader places them.
 constexpr int kSpecks = 1400;
+constexpr float kSpeckBox = 36.0f; // the box round the camera they drift in, this wide
 std::vector<float> specks();
 // The bubbles rising from each source (x, y, z, three floats a source):
 // kBubblesPerSource a source, each the source and a random seed (x, y, z,

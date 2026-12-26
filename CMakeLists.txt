@@ -200,11 +200,13 @@ add_library(RollerCoastersCore STATIC
     src/Perf/PerfOverlay.h src/Perf/PerfOverlay.cpp
     src/Perf/PerfStats.h src/Perf/PerfStats.cpp
     src/World/PixelArt.h src/World/PixelArt.cpp
+    src/Render/OpenGL/GlProgram.h src/Render/OpenGL/GlProgram.cpp
     src/Render/OpenGL/PostEffects.h src/Render/OpenGL/PostEffects.cpp
     src/Render/Common/RenderPlan.h src/Render/Common/RenderPlan.cpp
     src/World/SeaCreatures.h src/World/SeaCreatures.cpp
     src/Render/Common/SeaGlsl.h src/Render/Common/SeaGlsl.cpp
     src/Render/Common/SeaPlan.h src/Render/Common/SeaPlan.cpp
+    src/Render/Common/SeaUniforms.h src/Render/Common/SeaUniforms.cpp
     src/Render/Common/SunGlsl.h src/Render/Common/SunGlsl.cpp
     src/App/SavedOptions.h src/App/SavedOptions.cpp
     src/App/SceneClock.h
