@@ -810,7 +810,8 @@ const float kSunSpread = 0.007;
 const float kWaterSpread = 7.0;
 const float kWaterBend = 0.5;
 const int kSunFirstRays = 4;
-const int kSunMoreRays = 4; // (twice as many under water)
+const int kSunMoreRays = 4;
+const float kPlainNear = 60.0;
 // Whether the light from the point of the sun's disc `aside` of its middle gets
 // here, `under` below the water: from the surface up it goes straight on
 // (`above`), however it was bent on its way down, but to the same point of the
@@ -944,27 +945,25 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // left black dots: a few more there too.)
     if (asks && !dark && (edge || (under > 0.0 && agree.x < 0.5)))
     {
-        // Under water twice as many: the soft edges are so wide there that
-        // blocks which found a little more or less show as grains.
-        int each = under > 0.0 ? kSunMoreRays * 2 : kSunMoreRays;
-        float points = float(each * 4);
-        // Where the triangle ends within the block its other pixels do the
-        // rest's work too, or its edge shows as a row of dots. (Not the
-        // leaves: most of what is seen of them is edges, and grainy anyway.)
-        int rays = foliage ? each : each * 4 / int(agree.y / float(kSunFirstRays) + 0.5);
+        // (farther out from ray to ray and round by the golden angle, so that
+        // each pixel's own already ask all over the disc; the other pixels'
+        // are a quarter turn on and a little farther out)
+        // Twice as many under water, on the plain surfaces near the camera: the
+        // soft edges are so wide there that blocks which found a little more
+        // or less show as grains.
+        bool plain = !foliage && !sways && far < kPlainNear;
+        int rays = edge && under > 0.0 && plain ? kSunMoreRays * 2 : kSunMoreRays;
+        float points = float(rays * 4);
         int inside = 0;
         for (int i = 0; i < rays; ++i)
-        {
-            float point = mod(float(i * 4 + i / each) + number, points);
-            inside += sunSeen(from, l, a, b, 0.75 * (point + 0.5) / points, turn + point * 2.39996,
-                              blur, mask, under, above);
-        }
+            inside += sunSeen(from, l, a, b, 0.75 * (float(i * 4) + number + 0.5) / points,
+                              turn + float(i) * 2.39996 + number * 1.5707963, blur, mask, under,
+                              above);
         // (each stands for its part of the disc: the first four for the rim,
         // a quarter of it)
         seen = mix(float(inside) / float(rays), seen, 0.25);
     }
-    // In a soft edge the block's pixels share what they found, 32 rays in all
-    // (48 under water).
+    // In a soft edge the block's pixels share what they found, 32 rays in all.
     // A sharp one stays as sharp as it is: there all of a pixel's own agree.
     bool soft = seen > 0.0 && seen < 1.0;
     vec3 block = ofBlock(asks ? vec3(seen, 1.0, soft ? 1.0 : 0.0) : vec3(0.0));

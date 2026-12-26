@@ -49,16 +49,6 @@ int rayMapSays(sampler2DShadow map, sampler2D tiles, mat4 toMap, vec3 p, vec3 n,
     // was drawn deeper by (VulkanSun's kBiasSlope). Under a low sun that is
     // more than a block is high, and a step would lose its shadow.
     bool coarse = 2.0 * slack + 1.5 * max(abs(steep.x), abs(steep.y)) > 1.0;
-    vec2 at = c.xy * size;
-    vec2 corner = floor(at - 0.5);
-    float open = 0.0;
-    for (int k = 0; k < 4; ++k)
-    {
-        vec2 middle = corner + vec2(k & 1, k >> 1) * 2.0;
-        float depth = c.z + (dot(middle - at, steep) - slack) * unit;
-        open += dot(textureGather(map, middle / size, depth), vec4(1.0));
-    }
-
     float nearest = 1.0, farthest = 0.0;
     for (int k = 0; k < 4; ++k)
     {
@@ -75,7 +65,20 @@ int rayMapSays(sampler2DShadow map, sampler2D tiles, mat4 toMap, vec3 p, vec3 n,
     float close = 0.9 * texel / spread; // (a texel to the side at least)
     if (coarse || nearest <= c.z - close * unit)
         return kMapsAsk;
-    return open < 0.5 ? kMapsShaded : (open > 15.5 ? kMapsClear : kMapsAsk);
+    vec2 at = c.xy * size;
+    vec2 corner = floor(at - 0.5);
+    float open = 0.0;
+    for (int k = 0; k < 4; ++k)
+    {
+        vec2 middle = corner + vec2(k & 1, k >> 1) * 2.0;
+        float depth = c.z + (dot(middle - at, steep) - slack) * unit;
+        open += dot(textureGather(map, middle / size, depth), vec4(1.0));
+    }
+    if (open > 15.5)
+        return kMapsClear;
+    // (a caster the tiles know nothing of: a train stamped on the map after
+    // them, which may be far off, its shadow's edge wide)
+    return open < 0.5 && nearest < c.z - slack * unit ? kMapsShaded : kMapsAsk;
 }
 
 int rayMapsSay(vec3 p, vec3 n, float spread)
