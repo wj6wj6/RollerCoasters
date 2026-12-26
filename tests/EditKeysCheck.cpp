@@ -3,6 +3,7 @@
 // flying), every editing command in Fly is a key the real FlyCam leaves alone, and the World
 // and Top keys are unchanged. Rebinding a command (KeyBinds) moves it to the new key.
 #include "EditKeys.h"
+#include "Expect.h"
 #include "KeyBinds.h"
 #include "FlyCam.H"
 #include "Platform.H"
@@ -12,15 +13,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // Does the real FlyCam take this key press? Released again at once.
 bool flyTakes(FlyCam &camera, int key, int state)
 {

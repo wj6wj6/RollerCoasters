@@ -24,23 +24,17 @@
 #include "BlockMesh.h"
 #include "Materials.h"
 #include "MatrixMath.h"
+#include "PictureCheck.h"
 #include "StillPicture.h"
 #include "SunLight.h"
-#include "VulkanProbe.h"
-#include "VulkanRenderer.h"
 #include "VulkanSea.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
-
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -49,16 +43,7 @@ namespace
 {
 const int kWidth = 640, kHeight = 480;
 const float kHour = 10.0f; // the sun from +x, +y and a little +z
-int failures = 0;
-
 using Picture = std::vector<unsigned char>;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
 
 //************************************************************************
 //
@@ -183,36 +168,6 @@ void pixelOf(const Camera &cam, float x, float y, float z, int &px, int &py)
     py = static_cast<int>((0.5f - clip[1] / clip[3] * 0.5f) * kHeight);
 }
 
-//************************************************************************
-//
-// * Drawing
-//========================================================================
-bool capture(VulkanRenderer &renderer, const std::vector<VulkanRenderer::Overlay *> &overlays,
-             Picture &rgba, std::string &error)
-{
-    const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    if (!renderer.captureNext())
-    {
-        error = "the swapchain's pictures cannot be copied from";
-        return false;
-    }
-    uint32_t width = 0, height = 0;
-    for (int i = 0; i < 5; ++i)
-    {
-        if (!renderer.drawFrame(black, error, VulkanRenderer::Workload(), overlays))
-            return false;
-        if (renderer.captured(rgba, width, height))
-        {
-            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
-                return true;
-            error = "the picture is " + std::to_string(width) + "x" + std::to_string(height);
-            return false;
-        }
-    }
-    error = "no frame was read back";
-    return false;
-}
-
 struct Run
 {
     VulkanRenderer::Info info;
@@ -247,15 +202,9 @@ const Camera kAside = camera(3.0f, 26.0f, 36.5f, 3.0f, 0.0f, -6.0f);
 
 bool draw(bool allow, Run &run, std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window = glfwCreateWindow(kWidth, kHeight, "RayLightCheck", nullptr, nullptr);
+    GLFWwindow *window = vulkanWindow("RayLightCheck", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no Vulkan window";
         return false;
-    }
     bool ok = false;
     {
         const auto stage = std::make_unique<Stage>();
@@ -321,7 +270,8 @@ bool draw(bool allow, Run &run, std::string &error)
                     if (!renderer.drawFrame(black, error, VulkanRenderer::Workload(), {&sun, &sea}))
                         return false;
                 }
-                else if (!capture(renderer, {&sun, &sea}, into, error))
+                else if (!captureFrame(renderer, kBlack, {&sun, &sea}, kWidth, kHeight, into,
+                                       error))
                     return false;
             }
             return true;
@@ -382,14 +332,6 @@ bool draw(bool allow, Run &run, std::string &error)
     }
     glfwDestroyWindow(window);
     return ok;
-}
-
-void save(const std::string &path, const Picture &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
 }
 
 //************************************************************************
@@ -454,30 +396,10 @@ int differing(const Picture &a, const Picture &b, int tolerance)
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false;
-    std::string prefix;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            prefix = argv[++i];
-    }
-    const auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        return require ? 1 : 0;
-    };
-    if (volkInitialize() != VK_SUCCESS)
-        return skip("no Vulkan loader");
-    const VulkanProbe::Report probe = VulkanProbe::probe();
-    if (probe.chosen < 0)
-        return skip(probe.error);
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
-    if (!glfwInit())
-        return skip("no window system (GLFW)");
+    const CheckOptions options(argc, argv);
     std::string error;
+    if (!startVulkan(error))
+        return options.skip(error);
     Run with, without;
     const bool drew = draw(true, with, error);
     if (!drew)
@@ -490,33 +412,29 @@ int main(int argc, char **argv)
     expect(drew && drewWithout, "Vulkan drew the little world");
     std::printf("Vulkan on %s, validation %s; ray tracing: %s\n", with.info.gpu.c_str(),
                 with.info.validation ? "on" : "not installed", with.can ? "yes" : "no");
-    if (requireValidation)
-        expect(with.info.validation, "the validation layer was on");
-    if (with.info.validation)
-        expect(with.info.validationErrors + without.info.validationErrors == 0,
-               "the validation layer found no errors");
+    options.checkValidation(with.info, without.info.validationErrors);
     expect(with.uniformError.empty(), "every uniform was one its shader has");
     if (!drew || !drewWithout)
         return 1;
-    if (!prefix.empty())
+    if (!options.save.empty())
     {
-        save(prefix + "-off.ppm", with.off);
-        save(prefix + "-on.ppm", with.on);
-        save(prefix + "-moved.ppm", with.moved);
-        save(prefix + "-shadows.ppm", with.rayShadows);
-        save(prefix + "-few.ppm", with.few);
-        save(prefix + "-many.ppm", with.many);
-        save(prefix + "-odd.ppm", with.odd);
-        save(prefix + "-even.ppm", with.even);
-        save(prefix + "-wet-off.ppm", with.wetOff);
-        save(prefix + "-wet-on.ppm", with.wetOn);
+        savePpm(options.save + "-off.ppm", with.off, kWidth, kHeight);
+        savePpm(options.save + "-on.ppm", with.on, kWidth, kHeight);
+        savePpm(options.save + "-moved.ppm", with.moved, kWidth, kHeight);
+        savePpm(options.save + "-shadows.ppm", with.rayShadows, kWidth, kHeight);
+        savePpm(options.save + "-few.ppm", with.few, kWidth, kHeight);
+        savePpm(options.save + "-many.ppm", with.many, kWidth, kHeight);
+        savePpm(options.save + "-odd.ppm", with.odd, kWidth, kHeight);
+        savePpm(options.save + "-even.ppm", with.even, kWidth, kHeight);
+        savePpm(options.save + "-wet-off.ppm", with.wetOff, kWidth, kHeight);
+        savePpm(options.save + "-wet-on.ppm", with.wetOn, kWidth, kHeight);
     }
     expect(!without.can && !without.traced && without.on == without.off &&
                without.off == with.off && without.rayError.empty(),
            "without ray tracing the switch changes nothing");
     if (!with.can)
     {
-        expect(!require || with.info.gpu.find("llvmpipe") == std::string::npos,
+        expect(!options.require || with.info.gpu.find("llvmpipe") == std::string::npos,
                "lavapipe traces rays");
         return failures > 0 ? 1 : 0;
     }

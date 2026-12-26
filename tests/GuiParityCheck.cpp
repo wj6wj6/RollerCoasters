@@ -16,25 +16,16 @@
 // validation layer is missing (CI). --save <prefix> writes both pictures as
 // <prefix>-opengl.ppm and <prefix>-vulkan.ppm, to look at.
 #include "LandTextures.h"
+#include "PictureCheck.h"
 #include "PixelArt.h"
 #include "Ui/Gui.h"
 #include "Ui/GuiGl.h"
 #include "VulkanGui.h"
-#include "VulkanProbe.h"
-#include "VulkanRenderer.h"
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
-#include <glad/glad.h>
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -42,15 +33,6 @@ namespace
 {
 const int kWidth = 640, kHeight = 480; // GUI scale 2
 const float kSky[4] = {0.35f, 0.55f, 0.85f, 1.0f};
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 const int kScreens = 2; // the widgets; the loading screen over the dirt
 
 void layOut(ui::Gui &gui, int screen)
@@ -93,29 +75,6 @@ void layOut(ui::Gui &gui, int screen)
              ui::Align::Right);
 }
 
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
-// The window's picture, top row first (glReadPixels reads from the bottom row up).
-std::vector<unsigned char> readBack()
-{
-    glFinish();
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
-    return rgba;
-}
-
 // The dirt as TrainView's loading screen drew it before step 10h: the dirt's own texture
 // (PixelArt::upload), repeated every 64 pixels from the bottom left, a quarter as bright.
 void oldDirt()
@@ -153,31 +112,9 @@ void oldDirt()
 bool drawOpenGL(std::vector<unsigned char> (&rgba)[kScreens], std::vector<unsigned char> &before,
                 std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "GuiParityCheck OpenGL", nullptr, nullptr);
+    GLFWwindow *window = openGlWindow("GuiParityCheck OpenGL", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no OpenGL window";
         return false;
-    }
-    glfwMakeContextCurrent(window);
-    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)))
-    {
-        error = "OpenGL functions not found";
-        glfwDestroyWindow(window);
-        return false;
-    }
-    int width = 0, height = 0;
-    glfwGetFramebufferSize(window, &width, &height);
-    if (width != kWidth || height != kHeight)
-    {
-        error =
-            "the OpenGL window is not " + std::to_string(kWidth) + "x" + std::to_string(kHeight);
-        glfwDestroyWindow(window);
-        return false;
-    }
     ui::GuiRenderer renderer;
     glViewport(0, 0, kWidth, kHeight);
     for (int screen = 0; screen < kScreens; ++screen)
@@ -187,11 +124,11 @@ bool drawOpenGL(std::vector<unsigned char> (&rgba)[kScreens], std::vector<unsign
         glClearColor(kSky[0], kSky[1], kSky[2], kSky[3]);
         glClear(GL_COLOR_BUFFER_BIT);
         renderer.draw(gui);
-        rgba[screen] = readBack();
+        rgba[screen] = readBack(kWidth, kHeight);
     }
     glClear(GL_COLOR_BUFFER_BIT);
     oldDirt();
-    before = readBack();
+    before = readBack(kWidth, kHeight);
     const GLenum glError = glGetError();
     renderer.forget();
     glfwMakeContextCurrent(nullptr);
@@ -208,16 +145,9 @@ bool drawOpenGL(std::vector<unsigned char> (&rgba)[kScreens], std::vector<unsign
 bool drawVulkan(std::vector<unsigned char> (&rgba)[kScreens], VulkanRenderer::Info &info,
                 std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "GuiParityCheck Vulkan", nullptr, nullptr);
+    GLFWwindow *window = vulkanWindow("GuiParityCheck Vulkan", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no Vulkan window";
         return false;
-    }
     bool ok = false;
     {
         VulkanRenderer renderer;
@@ -230,29 +160,7 @@ bool drawVulkan(std::vector<unsigned char> (&rgba)[kScreens], VulkanRenderer::In
                 ui::Gui layout;
                 layOut(layout, screen);
                 gui.set(layout);
-                ok = false;
-                if (!renderer.captureNext())
-                {
-                    error = "the swapchain's pictures cannot be copied from";
-                    break;
-                }
-                uint32_t width = 0, height = 0;
-                // a resize or an out-of-date swapchain may skip a frame: a few tries
-                for (int i = 0; i < 5 && !ok; ++i)
-                {
-                    if (!renderer.drawFrame(kSky, error, VulkanRenderer::Workload(), {&gui}))
-                        break;
-                    ok = renderer.captured(rgba[screen], width, height);
-                }
-                if (ok && (width != static_cast<uint32_t>(kWidth) ||
-                           height != static_cast<uint32_t>(kHeight)))
-                {
-                    error = "the Vulkan picture is " + std::to_string(width) + "x" +
-                            std::to_string(height);
-                    ok = false;
-                }
-                else if (!ok && error.empty())
-                    error = "no frame was read back";
+                ok = captureFrame(renderer, kSky, {&gui}, kWidth, kHeight, rgba[screen], error);
             }
         }
         gui.stop();
@@ -289,21 +197,7 @@ int differing(const std::vector<unsigned char> &a, const std::vector<unsigned ch
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false;
-    std::string save;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            save = argv[++i];
-    }
-    auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        return require ? 1 : 0;
-    };
+    const CheckOptions options(argc, argv);
 
     // The vertices both renderers draw: two triangles for each quad.
     {
@@ -358,16 +252,10 @@ int main(int argc, char **argv)
         expect(same, "the atlas holds the island's dirt");
     }
 
-    if (volkInitialize() != VK_SUCCESS)
-        return skip("no Vulkan loader");
-    const VulkanProbe::Report probe = VulkanProbe::probe();
-    if (probe.chosen < 0)
-        return skip(probe.error);
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
-    if (!glfwInit())
-        return skip("no window system (GLFW)");
-
     std::string error;
+    if (!startVulkan(error))
+        return options.skip(error);
+
     std::vector<unsigned char> gl[kScreens], vk[kScreens], before;
     VulkanRenderer::Info info;
     const bool glDrew = drawOpenGL(gl, before, error);
@@ -382,18 +270,15 @@ int main(int argc, char **argv)
     expect(vkDrew, "Vulkan drew the screens");
     std::printf("Vulkan on %s, %s, validation %s\n", info.gpu.c_str(), info.format.c_str(),
                 info.validation ? "on" : "not installed");
-    if (requireValidation)
-        expect(info.validation, "the validation layer was on");
-    if (info.validation)
-        expect(info.validationErrors == 0, "the validation layer found no errors");
+    options.checkValidation(info);
 
     for (int screen = 0; screen < kScreens; ++screen)
     {
         const std::string n = std::to_string(screen);
-        if (!save.empty() && glDrew)
-            savePpm(save + "-opengl-" + n + ".ppm", gl[screen]);
-        if (!save.empty() && vkDrew)
-            savePpm(save + "-vulkan-" + n + ".ppm", vk[screen]);
+        if (!options.save.empty() && glDrew)
+            savePpm(options.save + "-opengl-" + n + ".ppm", gl[screen], kWidth, kHeight);
+        if (!options.save.empty() && vkDrew)
+            savePpm(options.save + "-vulkan-" + n + ".ppm", vk[screen], kWidth, kHeight);
         if (!glDrew || !vkDrew || gl[screen].size() != vk[screen].size())
             continue;
         int worst = 0, firstX = -1, firstY = -1;
@@ -423,8 +308,8 @@ int main(int argc, char **argv)
     }
     if (glDrew)
     {
-        if (!save.empty())
-            savePpm(save + "-opengl-before.ppm", before);
+        if (!options.save.empty())
+            savePpm(options.save + "-opengl-before.ppm", before, kWidth, kHeight);
         // the dirt as OpenGL drew it before, against the interface's, away from the words
         const std::vector<unsigned char> &words = gl[1];
         int worst = 0, different = 0, compared = 0;

@@ -8,6 +8,7 @@
 // wrong size and a missing glow squid are left out, and those creatures keep their plain boxes;
 // the squid and the dolphin are read from where the newer games keep them.
 #include "AppControl.h"
+#include "Expect.h"
 #include "OceanWorld.h"
 #include "SeaCreatures.h"
 #include "TexturePack.h"
@@ -24,15 +25,6 @@
 namespace
 {
 namespace fs = std::filesystem;
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 const char *kNames[SeaCreatures::KIND_COUNT] = {
     "cod",    "salmon", "pufferfish", "tropical fish A", "tropical fish B",
     "turtle", "squid",  "glow squid", "dolphin"};

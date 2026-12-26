@@ -7,6 +7,7 @@
 // switched off, PerfScope reports to the active PerfStats, the --benchmark report names the
 // biggest cost and says when frames were held back (a driver frame limit), and the F3 screen
 // lays out inside the window at the smallest GUI size.
+#include "Expect.h"
 #include "PerfOverlay.h"
 #include "PerfStats.h"
 #include "Ui/Gui.h"
@@ -19,15 +20,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 bool same(double a, double b)
 {
     return std::fabs(a - b) < 1e-6;

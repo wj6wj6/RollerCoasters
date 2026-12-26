@@ -121,127 +121,24 @@ bool VulkanSeaLife::makeTexture(std::string &error)
 //========================================================================
 bool VulkanSeaLife::makeLayouts(std::string &error)
 {
-    VkDescriptorSetLayoutBinding frame{};
-    frame.binding = 0;
-    frame.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    frame.descriptorCount = 1;
-    frame.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-    VkDescriptorSetLayoutBinding texture{};
-    texture.binding = 0;
-    texture.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    texture.descriptorCount = 1;
-    texture.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo layout{};
-    layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layout.bindingCount = 1;
-    layout.pBindings = &frame;
-    VkResult result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_frameLayout);
-    layout.pBindings = &texture;
-    if (result == VK_SUCCESS)
-        result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_textureLayout);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkCreateDescriptorSetLayout", result);
-        return false;
-    }
-
-    const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses;
-    const uint32_t pictures = 1 + static_cast<uint32_t>(m_pictureSets.size()); // and the white
-    const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
-                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, pictures}};
-    VkDescriptorPoolCreateInfo pool{};
-    pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool.maxSets = frames + pictures;
-    pool.poolSizeCount = 2;
-    pool.pPoolSizes = sizes;
-    result = vkCreateDescriptorPool(m_device, &pool, nullptr, &m_descriptorPool);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkCreateDescriptorPool", result);
-        return false;
-    }
-
-    // One uniform buffer for each frame in flight and pass, kept mapped.
-    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
-    {
-        FrameBuffer &buffer = m_frames[i / VulkanSun::kPasses][i % VulkanSun::kPasses];
-        if (!m_renderer->makeBuffer(sizeof(FrameData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                    buffer.buffer, buffer.memory, error))
-            return false;
-        result = vkMapMemory(m_device, buffer.memory, 0, VK_WHOLE_SIZE, 0, &buffer.mapped);
-        VkDescriptorSetAllocateInfo allocate{};
-        allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocate.descriptorPool = m_descriptorPool;
-        allocate.descriptorSetCount = 1;
-        allocate.pSetLayouts = &m_frameLayout;
-        if (result == VK_SUCCESS)
-            result = vkAllocateDescriptorSets(m_device, &allocate, &buffer.set);
-        if (result != VK_SUCCESS)
-        {
-            error = failed("vkMapMemory / vkAllocateDescriptorSets", result);
-            return false;
-        }
-        VkDescriptorBufferInfo info{buffer.buffer, 0, sizeof(FrameData)};
-        VkWriteDescriptorSet write{};
-        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = buffer.set;
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        write.pBufferInfo = &info;
-        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
-    }
-
     // the white picture's set, then one for each picture a creature wears
-    std::vector<VkDescriptorSetLayout> textureLayouts(pictures, m_textureLayout);
-    std::vector<VkDescriptorSet> textureSets(pictures, VK_NULL_HANDLE);
-    VkDescriptorSetAllocateInfo allocate{};
-    allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    allocate.descriptorPool = m_descriptorPool;
-    allocate.descriptorSetCount = pictures;
-    allocate.pSetLayouts = textureLayouts.data();
-    result = vkAllocateDescriptorSets(m_device, &allocate, textureSets.data());
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkAllocateDescriptorSets", result);
+    if (!m_sets.start(*m_renderer, 1 + static_cast<uint32_t>(m_pictureSets.size()), error) ||
+        !m_sets.addPicture(m_whiteSet, error))
         return false;
-    }
-    m_whiteSet = textureSets[0];
-    std::copy(textureSets.begin() + 1, textureSets.end(), m_pictureSets.begin());
-    for (VkDescriptorSet set : textureSets)
+    pointSet(m_whiteSet, m_white.view);
+    for (VkDescriptorSet &set : m_pictureSets)
+    {
+        if (!m_sets.addPicture(set, error))
+            return false;
         pointSet(set, m_white.view);
-
-    const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout, m_sun->layout()};
-    VkPipelineLayoutCreateInfo pipelineLayout{};
-    pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayout.setLayoutCount = 3;
-    pipelineLayout.pSetLayouts = sets;
-    result = vkCreatePipelineLayout(m_device, &pipelineLayout, nullptr, &m_layout);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkCreatePipelineLayout", result);
-        return false;
     }
-    return true;
+    return m_sets.makeLayout(m_sun->layout(), VkPushConstantRange(), error);
 }
 
 // A picture's set (set 1) to read `view`.
 void VulkanSeaLife::pointSet(VkDescriptorSet set, VkImageView view)
 {
-    VkDescriptorImageInfo image{};
-    image.sampler = m_sampler;
-    image.imageView = view;
-    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = set;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+    m_sets.pointAt(set, {m_sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
 }
 
 //************************************************************************
@@ -433,7 +330,7 @@ bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std
     const VulkanSun::Shader light = VulkanSun::lightShader(false, false, m_pipelineRays);
     setup.fragmentCode = light.code;
     setup.fragmentBytes = light.bytes;
-    setup.layout = m_layout;
+    setup.layout = m_sets.layout();
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
     // (step 10d: the sea's materials' picture too, sun.frag's second output)
@@ -464,7 +361,7 @@ void VulkanSeaLife::placeBoxes()
 
 void VulkanSeaLife::readyScene(VkFormat colorFormat, VkFormat depthFormat)
 {
-    if (m_layout == VK_NULL_HANDLE || !m_sun->on() ||
+    if (m_sets.layout() == VK_NULL_HANDLE || !m_sun->on() ||
         (colorFormat == m_pipelineFormat && m_sun->raysOn() == m_pipelineRays))
         return;
     if (m_pipeline != VK_NULL_HANDLE)
@@ -480,7 +377,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
 {
     if (pass.first)
         m_boxesDrawn = m_draws = 0;
-    if (m_layout == VK_NULL_HANDLE || !m_sun->on())
+    if (m_sets.layout() == VK_NULL_HANDLE || !m_sun->on())
         return 0;
     readyScene(pass.colorFormat, pass.depthFormat);
     if (m_pipeline == VK_NULL_HANDLE)
@@ -517,7 +414,7 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
 
     FrameData data = {};
     std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
-    std::memcpy(m_frames[frame][pass.pass].mapped, &data, sizeof(data));
+    m_sets.write(frame, pass.pass, data);
 
     // (F3, step 10j: OpenGL draws the sea life in drawUnderwater, Ocean)
     const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Ocean);
@@ -528,10 +425,10 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
     vkCmdSetViewport(commands, 0, 1, &viewport);
     VkRect2D scissor{{0, 0}, pass.extent};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    const VkDescriptorSet sets[] = {m_frames[frame][pass.pass].set, m_whiteSet,
+    const VkDescriptorSet sets[] = {m_sets.frameSet(frame, pass.pass), m_whiteSet,
                                     m_sun->set(frame, pass.pass)};
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 3, sets, 0,
-                            nullptr);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 0, 3, sets,
+                            0, nullptr);
     const VkBuffer buffers[] = {m_cubeVertices, boxes.buffer};
     const VkDeviceSize offsets[] = {0, 0};
     vkCmdBindVertexBuffers(commands, 0, 2, buffers, offsets);
@@ -547,8 +444,8 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
                 : m_whiteSet;
         if (set != bound)
         {
-            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1, &set,
-                                    0, nullptr);
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 1,
+                                    1, &set, 0, nullptr);
             bound = set;
         }
         vkCmdDrawIndexed(commands, kCubeIndices, run.count, 0, 0, run.first);
@@ -576,20 +473,7 @@ void VulkanSeaLife::stop()
         destroyBuffer(m_device, buffer.buffer, buffer.memory);
         buffer = InstanceBuffer();
     }
-    if (m_layout != VK_NULL_HANDLE)
-        vkDestroyPipelineLayout(m_device, m_layout, nullptr);
-    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
-    {
-        FrameBuffer &buffer = m_frames[i / VulkanSun::kPasses][i % VulkanSun::kPasses];
-        destroyBuffer(m_device, buffer.buffer, buffer.memory);
-        buffer = FrameBuffer();
-    }
-    if (m_descriptorPool != VK_NULL_HANDLE)
-        vkDestroyDescriptorPool(m_device, m_descriptorPool, nullptr); // and its sets
-    if (m_textureLayout != VK_NULL_HANDLE)
-        vkDestroyDescriptorSetLayout(m_device, m_textureLayout, nullptr);
-    if (m_frameLayout != VK_NULL_HANDLE)
-        vkDestroyDescriptorSetLayout(m_device, m_frameLayout, nullptr);
+    m_sets.stop();
     if (m_sampler != VK_NULL_HANDLE)
         vkDestroySampler(m_device, m_sampler, nullptr);
     destroyImage(m_device, m_white);
@@ -598,10 +482,7 @@ void VulkanSeaLife::stop()
     m_pictureImages.clear();
     m_pictureSets.clear();
     m_pictures.clear();
-    m_layout = VK_NULL_HANDLE;
-    m_descriptorPool = VK_NULL_HANDLE;
     m_whiteSet = VK_NULL_HANDLE;
-    m_textureLayout = m_frameLayout = VK_NULL_HANDLE;
     m_sampler = VK_NULL_HANDLE;
     m_pipelineFormat = VK_FORMAT_UNDEFINED;
     m_boxesDrawn = m_draws = 0;

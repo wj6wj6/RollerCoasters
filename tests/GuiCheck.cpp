@@ -3,6 +3,7 @@
 // input the way the game's do (a button fires on the press, the interface takes events over
 // what it drew and leaves the rest to the 3D view), that a text field takes typing, and that a
 // list the caller draws gets the wheel.
+#include "Expect.h"
 #include "Ui/Gui.h"
 #include "Ui/PixelFont.h"
 #include "Ui/UiAtlas.h"
@@ -12,15 +13,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 InputEvent mouse(InputType type, int x, int y, int button = Mouse::Left)
 {
     InputEvent e;

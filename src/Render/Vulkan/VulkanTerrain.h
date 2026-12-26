@@ -74,6 +74,7 @@
 #include "BlockMesh.h"
 #include "LandWorld.h"
 #include "VulkanPlantRays.h"
+#include "VulkanDrawSets.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSea.h"
@@ -292,13 +293,6 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     void dropMoving(); // (with the card idle)
 
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
-    struct FrameBuffer
-    {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        void *mapped = nullptr;
-        VkDescriptorSet set = VK_NULL_HANDLE; // set 0: this buffer
-    };
     struct Texture
     {
         VulkanResources::Image image;
@@ -339,10 +333,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VkSampler m_clampT = VK_NULL_HANDLE; // side textures: top row stays on top
     VkSampler m_clamp = VK_NULL_HANDLE;  // the skins (step 10b): neither way
 
-    VkDescriptorSetLayout m_frameLayout = VK_NULL_HANDLE;   // set 0
-    VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
-    VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
-    VkPipelineLayout m_layout = VK_NULL_HANDLE;
+    VulkanDrawSets m_sets;                            // sets 0 to 2 and the pipeline layout
     VkPipeline m_pipeline = VK_NULL_HANDLE;           // the fixed lights (blocks.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;        // the sun (blocksSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE;     // into a shadow map (shadowBlocks.*)
@@ -369,8 +360,6 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     int m_windowSeeThroughDraws = 0;
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
-    // for each frame in flight, one for each pass (VulkanSun::Pass)
-    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     VulkanSun *m_sun = nullptr;
 
     VkBuffer m_vertexBuffer = VK_NULL_HANDLE; // every chunk's vertices, on the card

@@ -24,27 +24,21 @@
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "OceanWorld.h"
+#include "PictureCheck.h"
 #include "RenderPlan.h"
 #include "SunLight.h"
 #include "Track.H"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
-#include "VulkanProbe.h"
-#include "VulkanRenderer.h"
 #include "VulkanRide.h"
 #include "VulkanSea.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
 
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -55,16 +49,7 @@ namespace
 const int kWidth = 640, kHeight = 480;
 const TrackSplineType kSpline = TRACK_SPLINE_BSPLINE;
 const float kHour = 10.0f;
-int failures = 0;
-
 using Picture = std::vector<unsigned char>;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
 
 //************************************************************************
 //
@@ -244,36 +229,6 @@ CTrack loopTrack(float radius, float height, float z, float trainU)
     return track;
 }
 
-//************************************************************************
-//
-// * Drawing
-//========================================================================
-bool capture(VulkanRenderer &renderer, const std::vector<VulkanRenderer::Overlay *> &overlays,
-             Picture &rgba, std::string &error)
-{
-    const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    if (!renderer.captureNext())
-    {
-        error = "the swapchain's pictures cannot be copied from";
-        return false;
-    }
-    uint32_t width = 0, height = 0;
-    for (int i = 0; i < 5; ++i)
-    {
-        if (!renderer.drawFrame(black, error, VulkanRenderer::Workload(), overlays))
-            return false;
-        if (renderer.captured(rgba, width, height))
-        {
-            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
-                return true;
-            error = "the picture is " + std::to_string(width) + "x" + std::to_string(height);
-            return false;
-        }
-    }
-    error = "no frame was read back";
-    return false;
-}
-
 struct Run
 {
     VulkanRenderer::Info info;
@@ -312,15 +267,9 @@ struct Stage
 bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &run,
           std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window = glfwCreateWindow(kWidth, kHeight, "RayReflectionCheck", nullptr, nullptr);
+    GLFWwindow *window = vulkanWindow("RayReflectionCheck", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no Vulkan window";
         return false;
-    }
     bool ok = false;
     {
         const auto stage = std::make_unique<Stage>();
@@ -396,7 +345,7 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
             sea.setRayReflections(rays);
             sun.readyRays();
             sea.setDrawers({&world, moving, &ride}, 2);
-            return capture(renderer, {&sun, &sea}, into, error);
+            return captureFrame(renderer, kBlack, {&sun, &sea}, kWidth, kHeight, into, error);
         };
         // the room
         const CTrack track = loopTrack(9.0f, 5.0f, -18.0f, 1.2f);
@@ -502,14 +451,6 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, Run &ru
     return ok;
 }
 
-void save(const std::string &path, const Picture &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
 //************************************************************************
 //
 // * Comparing
@@ -592,29 +533,10 @@ double cellsApart(const Picture &a, const Picture &b)
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false;
-    std::string prefix;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            prefix = argv[++i];
-    }
-    const auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        return require ? 1 : 0;
-    };
-    if (volkInitialize() != VK_SUCCESS)
-        return skip("no Vulkan loader");
-    const VulkanProbe::Report probe = VulkanProbe::probe();
-    if (probe.chosen < 0)
-        return skip(probe.error);
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
-    if (!glfwInit())
-        return skip("no window system (GLFW)");
+    const CheckOptions options(argc, argv);
+    std::string error;
+    if (!startVulkan(error))
+        return options.skip(error);
     std::vector<BlockMesh::PackedChunk> island;
     {
         LandWorld world;
@@ -622,7 +544,6 @@ int main(int argc, char **argv)
         {
         }
     }
-    std::string error;
     Run with, without;
     const bool drew = draw(true, island, with, error);
     if (!drew)
@@ -635,29 +556,25 @@ int main(int argc, char **argv)
     expect(drew && drewWithout, "Vulkan drew the room and the sea");
     std::printf("Vulkan on %s, validation %s; ray tracing: %s\n", with.info.gpu.c_str(),
                 with.info.validation ? "on" : "not installed", with.can ? "yes" : "no");
-    if (requireValidation)
-        expect(with.info.validation, "the validation layer was on");
-    if (with.info.validation)
-        expect(with.info.validationErrors + without.info.validationErrors == 0,
-               "the validation layer found no errors");
+    options.checkValidation(with.info, without.info.validationErrors);
     if (!with.uniformError.empty())
         std::printf("uniforms: %s\n", with.uniformError.c_str());
     expect(with.uniformError.empty(), "every uniform was one its shader has");
     if (!drew || !drewWithout)
         return 1;
-    if (!prefix.empty())
+    if (!options.save.empty())
     {
-        save(prefix + "-screen.ppm", with.screen);
-        save(prefix + "-rays.ppm", with.rays);
-        save(prefix + "-outside.ppm", with.outside);
-        save(prefix + "-sea-planar.ppm", with.seaPlanar);
-        save(prefix + "-sea-rays.ppm", with.seaRays);
-        save(prefix + "-sea-sky.ppm", with.seaSky);
-        save(prefix + "-wet-screen.ppm", with.wetScreen);
-        save(prefix + "-wet-rays.ppm", with.wetRays);
-        save(prefix + "-wet-none.ppm", with.wetNone);
-        save(prefix + "-open-planar.ppm", with.openPlanar[0]);
-        save(prefix + "-open-rays.ppm", with.openRays[0]);
+        savePpm(options.save + "-screen.ppm", with.screen, kWidth, kHeight);
+        savePpm(options.save + "-rays.ppm", with.rays, kWidth, kHeight);
+        savePpm(options.save + "-outside.ppm", with.outside, kWidth, kHeight);
+        savePpm(options.save + "-sea-planar.ppm", with.seaPlanar, kWidth, kHeight);
+        savePpm(options.save + "-sea-rays.ppm", with.seaRays, kWidth, kHeight);
+        savePpm(options.save + "-sea-sky.ppm", with.seaSky, kWidth, kHeight);
+        savePpm(options.save + "-wet-screen.ppm", with.wetScreen, kWidth, kHeight);
+        savePpm(options.save + "-wet-rays.ppm", with.wetRays, kWidth, kHeight);
+        savePpm(options.save + "-wet-none.ppm", with.wetNone, kWidth, kHeight);
+        savePpm(options.save + "-open-planar.ppm", with.openPlanar[0], kWidth, kHeight);
+        savePpm(options.save + "-open-rays.ppm", with.openRays[0], kWidth, kHeight);
     }
     expect(!without.can && !without.traced[0] && !without.traced[1] &&
                without.seaRays == without.seaPlanar && without.rayError.empty() &&
@@ -665,7 +582,7 @@ int main(int argc, char **argv)
            "without ray tracing the switch changes nothing: the mirrored picture's reflections");
     if (!with.can)
     {
-        expect(!require || with.info.gpu.find("llvmpipe") == std::string::npos,
+        expect(!options.require || with.info.gpu.find("llvmpipe") == std::string::npos,
                "lavapipe traces rays");
         return failures > 0 ? 1 : 0;
     }

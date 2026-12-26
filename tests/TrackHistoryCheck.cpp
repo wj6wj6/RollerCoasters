@@ -1,21 +1,13 @@
 // Checks undo and redo for the control points: each step goes back to the track and selection
 // as they were, redo puts it forward again, a new change clears redo, the train keeps its place
 // unless the number of points changed, and only the newest kLimit steps are kept.
+#include "Expect.h"
 #include "TrackHistory.h"
 
 #include <cstdio>
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 CTrack makeTrack()
 {
     CTrack track;

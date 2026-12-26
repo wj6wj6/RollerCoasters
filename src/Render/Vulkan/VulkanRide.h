@@ -39,6 +39,7 @@
 #include "BlockMesh.h"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
+#include "VulkanDrawSets.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSea.h"
@@ -244,13 +245,6 @@ class VulkanRide : public VulkanRenderer::Overlay,
                           // (Materials::tag(), step 10c) (the sun's shader)
         float light[4];   // x: the sky light where its car is (Part::sky, step 10h)
     };
-    struct FrameBuffer
-    {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        void *mapped = nullptr;
-        VkDescriptorSet set = VK_NULL_HANDLE; // set 0: this buffer
-    };
     struct Texture
     {
         VulkanResources::Image image;
@@ -267,10 +261,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VkSampler m_repeat = VK_NULL_HANDLE; // the track's: wrapping, mip levels
     VkSampler m_clamp = VK_NULL_HANDLE;  // the train's: one level, clamped
 
-    VkDescriptorSetLayout m_frameLayout = VK_NULL_HANDLE;   // set 0
-    VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
-    VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
-    VkPipelineLayout m_layout = VK_NULL_HANDLE;
+    VulkanDrawSets m_sets;                        // sets 0 to 2 and the pipeline layout
     VkPipeline m_pipeline = VK_NULL_HANDLE;       // the fixed lights (models.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;    // the sun (modelsSun.vert, sun.frag)
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE; // into a shadow map (shadowModels.vert)
@@ -282,8 +273,6 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VkPipeline m_rainPipeline = VK_NULL_HANDLE;    // ... as lines (phase 3e)
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
-    // for each frame in flight, one for each pass (VulkanSun::Pass)
-    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     VulkanSun *m_sun = nullptr;
 
     // the track: its vertices and triangles, wood first
@@ -320,7 +309,13 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // phase 3e: classicRain()'s lines, and for each frame in flight a
     // buffer they are copied into (kept mapped, SeaPlan::kRainStreaks lines)
     const std::vector<float> *m_rainLines = nullptr;
-    FrameBuffer m_rainBuffers[VulkanRenderer::kMaxFramesInFlight];
+    struct RainBuffer
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+    };
+    RainBuffer m_rainBuffers[VulkanRenderer::kMaxFramesInFlight];
     int m_rainDrawn = 0;
     float m_seaLevel = 0.0f; // classicSea()'s
     int m_horizonDraws = 0, m_planarDraws = 0, m_seaDraws = 0;

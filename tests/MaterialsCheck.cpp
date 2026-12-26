@@ -2,6 +2,7 @@
 // the same material and mask, the defaults are in range and differ where they should (metals
 // metallic, glass smooth, snow rough and glittering), the shader's uniforms carry F0 = 0.16 r^2,
 // and data/materials.txt is written and read back, skipping what it does not understand.
+#include "Expect.h"
 #include "Materials.h"
 
 #include <cmath>
@@ -10,15 +11,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 bool near(float a, float b)
 {
     return std::fabs(a - b) < 1e-4f;

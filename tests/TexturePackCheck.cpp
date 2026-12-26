@@ -20,6 +20,7 @@
 #include <string>
 
 #include "AppControl.h"
+#include "Expect.h"
 #include "LandTextures.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
@@ -281,15 +282,6 @@ const unsigned char kPackZip[] = {
     0x00, 0x06, 0x00, 0x06, 0x00, 0xe4, 0x01, 0x00, 0x00, 0xe5, 0x02, 0x00, 0x00, 0x00, 0x00,
 };
 
-int failures = 0;
-
-void check(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 std::string text()
 {
     std::string t;
@@ -338,29 +330,29 @@ int main()
     using LandTextures::Texture;
 
     // DEFLATE
-    check(inflatesTo(kStored, sizeof kStored, text()), "stored blocks decode");
-    check(inflatesTo(kFixed, sizeof kFixed, text()), "fixed Huffman blocks decode");
-    check(inflatesTo(kDynamic, sizeof kDynamic, letters()), "dynamic Huffman blocks decode");
+    expect(inflatesTo(kStored, sizeof kStored, text()), "stored blocks decode");
+    expect(inflatesTo(kFixed, sizeof kFixed, text()), "fixed Huffman blocks decode");
+    expect(inflatesTo(kDynamic, sizeof kDynamic, letters()), "dynamic Huffman blocks decode");
     ZipArchive::Bytes partial;
-    check(!ZipArchive::inflate(kDynamic, sizeof kDynamic / 2, partial),
-          "a stream cut short is refused");
+    expect(!ZipArchive::inflate(kDynamic, sizeof kDynamic / 2, partial),
+           "a stream cut short is refused");
 
     // a strip's first frame
     {
         ZipArchive::Bytes file(kStripPng, kStripPng + sizeof kStripPng);
         int width = 0, height = 0;
         std::vector<unsigned char> rgba;
-        check(TexturePack::decodePng(file, width, height, rgba) && width == 16 && height == 32,
-              "a PNG decodes to its size");
+        expect(TexturePack::decodePng(file, width, height, rgba) && width == 16 && height == 32,
+               "a PNG decodes to its size");
         const PixelArt::Image frame = TexturePack::firstFrame(rgba, width, height);
         // the see-through corner's colour is not checked: decoders may
         // drop the colour of a texel that cannot be seen
-        check(PixelArt::sizeOf(frame) == 16 && texelIs(frame, 5, 15, 200, 200, 200, 255) &&
-                  frame[3] == 0,
-              "an animated strip gives its top frame");
+        expect(PixelArt::sizeOf(frame) == 16 && texelIs(frame, 5, 15, 200, 200, 200, 255) &&
+                   frame[3] == 0,
+               "an animated strip gives its top frame");
         ZipArchive::Bytes junk(40, 7);
-        check(!TexturePack::decodePng(junk, width, height, rgba),
-              "a file that is no PNG is refused");
+        expect(!TexturePack::decodePng(junk, width, height, rgba),
+               "a file that is no PNG is refused");
     }
 
     const fs::path folder = fs::temp_directory_path() / "rollercoasters-texturepack-check";
@@ -372,25 +364,25 @@ int main()
     write(folder / "pack.zip", kPackZip, sizeof kPackZip);
     {
         TexturePack::Pack pack;
-        check(pack.open((folder / "pack.zip").u8string()), "a zip pack opens");
-        check(pack.name() == "pack", "the pack is named after its file");
-        check(pack.coverage() == 4, "the zip pack replaces its four textures");
+        expect(pack.open((folder / "pack.zip").u8string()), "a zip pack opens");
+        expect(pack.name() == "pack", "the pack is named after its file");
+        expect(pack.coverage() == 4, "the zip pack replaces its four textures");
         PixelArt::Image image;
-        check(pack.landTexture(Texture::GRASS_TOP, image) && PixelArt::sizeOf(image) == 4 &&
-                  texelIs(image, 1, 2, 145, 189, 89, 255),
-              "the grey grass top (deflated) is tinted grass green");
-        check(pack.landTexture(Texture::STONE, image) && PixelArt::sizeOf(image) == 8 &&
-                  texelIs(image, 3, 3, 90, 90, 100, 255),
-              "the stone (stored) is used as it is");
-        check(pack.landTexture(Texture::LAVA, image) && PixelArt::sizeOf(image) == 16 &&
-                  texelIs(image, 0, 0, 200, 200, 200, 255),
-              "the lava strip gives its first frame, its hole filled");
-        check(pack.landTexture(Texture::DIRT, image) && texelIs(image, 1, 1, 120, 80, 40, 255),
-              "a picture in this program's own layout is used");
-        check(!pack.landTexture(Texture::WATER, image) &&
-                  !pack.landTexture(Texture::BAMBOO, image) &&
-                  !pack.landTexture(Texture::GRASS_SIDE, image),
-              "what the pack lacks stays built in");
+        expect(pack.landTexture(Texture::GRASS_TOP, image) && PixelArt::sizeOf(image) == 4 &&
+                   texelIs(image, 1, 2, 145, 189, 89, 255),
+               "the grey grass top (deflated) is tinted grass green");
+        expect(pack.landTexture(Texture::STONE, image) && PixelArt::sizeOf(image) == 8 &&
+                   texelIs(image, 3, 3, 90, 90, 100, 255),
+               "the stone (stored) is used as it is");
+        expect(pack.landTexture(Texture::LAVA, image) && PixelArt::sizeOf(image) == 16 &&
+                   texelIs(image, 0, 0, 200, 200, 200, 255),
+               "the lava strip gives its first frame, its hole filled");
+        expect(pack.landTexture(Texture::DIRT, image) && texelIs(image, 1, 1, 120, 80, 40, 255),
+               "a picture in this program's own layout is used");
+        expect(!pack.landTexture(Texture::WATER, image) &&
+                   !pack.landTexture(Texture::BAMBOO, image) &&
+                   !pack.landTexture(Texture::GRASS_SIDE, image),
+               "what the pack lacks stays built in");
     }
 
     // a folder pack, one folder down, in the block game's older layout,
@@ -404,57 +396,57 @@ int main()
         write(blocks / name, kStripPng, sizeof kStripPng);
     {
         TexturePack::Pack pack;
-        check(pack.open((folder / "Downloaded").u8string()), "a folder pack opens");
+        expect(pack.open((folder / "Downloaded").u8string()), "a folder pack opens");
         // the oak leaves, and standing in: the cherry, autumn, mangrove and
         // bamboo leaves; the bamboo stalk and top; the iron block
-        check(pack.coverage() == 8, "the folder pack's pictures stand in where they can");
+        expect(pack.coverage() == 8, "the folder pack's pictures stand in where they can");
         PixelArt::Image image;
         // grey 200 tinted by the foliage colour (119, 171, 47); the hole
         // stays see-through (the leaves are cut out) but takes the leaves'
         // colour, so it does not darken them far away
-        check(pack.landTexture(Texture::LEAVES_OAK, image) &&
-                  texelIs(image, 4, 4, 93, 134, 36, 255) && texelIs(image, 0, 0, 93, 134, 36, 0),
-              "grey leaves are tinted and cut out, their holes in their colour");
+        expect(pack.landTexture(Texture::LEAVES_OAK, image) &&
+                   texelIs(image, 4, 4, 93, 134, 36, 255) && texelIs(image, 0, 0, 93, 134, 36, 0),
+               "grey leaves are tinted and cut out, their holes in their colour");
         // the autumn colour (232, 132, 44) on the grey 200
-        check(pack.landTexture(Texture::LEAVES_AUTUMN, image) &&
-                  texelIs(image, 4, 4, 181, 103, 34, 255),
-              "oak leaves stand in for the autumn leaves, tinted orange");
+        expect(pack.landTexture(Texture::LEAVES_AUTUMN, image) &&
+                   texelIs(image, 4, 4, 181, 103, 34, 255),
+               "oak leaves stand in for the autumn leaves, tinted orange");
         // 16 wide: the stalk in columns 6 to 8 of the lower half, the
         // leaves over the upper half
-        check(pack.landTexture(Texture::BAMBOO_TOP, image) && PixelArt::sizeOf(image) == 16 &&
-                  texelIs(image, 7, 12, 200, 200, 200, 255) && image[(12 * 16 + 2) * 4 + 3] == 0 &&
-                  texelIs(image, 2, 2, 200, 200, 200, 255),
-              "the bamboo top is laid out from the pack's bamboo pictures");
+        expect(pack.landTexture(Texture::BAMBOO_TOP, image) && PixelArt::sizeOf(image) == 16 &&
+                   texelIs(image, 7, 12, 200, 200, 200, 255) && image[(12 * 16 + 2) * 4 + 3] == 0 &&
+                   texelIs(image, 2, 2, 200, 200, 200, 255),
+               "the bamboo top is laid out from the pack's bamboo pictures");
         // step 10i: the track's pictures, the same for OpenGL and Vulkan:
         // the pack's iron block for the rails (filled in: a solid block),
         // the built-in wood where it has no planks
         PixelArt::Image wood, iron;
         trackPictures(&pack, wood, iron);
-        check(wood == trackWoodPixels() && PixelArt::sizeOf(iron) == 16 &&
-                  texelIs(iron, 7, 12, 200, 200, 200, 255) && iron[3] == 255,
-              "the track's rails are the pack's iron block, its sleepers still built in");
+        expect(wood == trackWoodPixels() && PixelArt::sizeOf(iron) == 16 &&
+                   texelIs(iron, 7, 12, 200, 200, 200, 255) && iron[3] == 255,
+               "the track's rails are the pack's iron block, its sleepers still built in");
         trackPictures(nullptr, wood, iron);
-        check(wood == trackWoodPixels() && iron == trackIronPixels(),
-              "without a pack the track's pictures are the built-in ones");
+        expect(wood == trackWoodPixels() && iron == trackIronPixels(),
+               "without a pack the track's pictures are the built-in ones");
         TexturePack::Pack empty;
-        check(!empty.open(folder.u8string()), "a folder that is no pack is refused");
+        expect(!empty.open(folder.u8string()), "a folder that is no pack is refused");
     }
 
     const std::vector<TexturePack::Found> found = TexturePack::findIn(folder.u8string());
-    check(found.size() == 2 && found[0].name == "Downloaded" && found[1].name == "pack",
-          "the folder's packs are listed by name");
+    expect(found.size() == 2 && found[0].name == "Downloaded" && found[1].name == "pack",
+           "the folder's packs are listed by name");
     {
         const auto root = folder / "Birds";
         const auto file = root / "assets/minecraft/textures/entity/parrot/parrot_red_blue.png";
         write(file, kStripPng, sizeof kStripPng);
         TexturePack::Pack birds;
-        check(!birds.open(root.u8string()),
-              "invalid parrot dimensions alone cannot qualify a pack");
+        expect(!birds.open(root.u8string()),
+               "invalid parrot dimensions alone cannot qualify a pack");
         std::string pngError;
         const std::vector<unsigned char> pixels(32 * 32 * 4, 255);
-        check(AppControl::writePng(file.u8string(), pixels, 32, 32, pngError, 4) &&
-                  birds.open(root.u8string()) && birds.coverage() == 0,
-              "a parrot-only pack works without block textures");
+        expect(AppControl::writePng(file.u8string(), pixels, 32, 32, pngError, 4) &&
+                   birds.open(root.u8string()) && birds.coverage() == 0,
+               "a parrot-only pack works without block textures");
     }
     {
         const auto root = folder / "Rails";
@@ -478,23 +470,23 @@ int main()
                     sprite[i] = steel ? (col == 2 ? 160 : 100) : 120;
                     sprite[i + 3] = 255;
                 }
-            check(AppControl::writePng(file.u8string(), sprite, side, side, pngError, 4) &&
-                      rails.open(root.u8string()),
-                  "a rail-only pack opens");
+            expect(AppControl::writePng(file.u8string(), sprite, side, side, pngError, 4) &&
+                       rails.open(root.u8string()),
+                   "a rail-only pack opens");
             PixelArt::Image wood, iron;
             trackPictures(&rails, wood, iron);
-            check(PixelArt::sizeOf(wood) == side && PixelArt::sizeOf(iron) == side &&
-                      PixelArt::solid(wood) && PixelArt::solid(iron) && wood[0] == 72 &&
-                      iron[0] == 70 && iron[static_cast<size_t>(side / 2) * side * 4] == 112,
-                  "separate wood, dull edge and running surface without gaps");
+            expect(PixelArt::sizeOf(wood) == side && PixelArt::sizeOf(iron) == side &&
+                       PixelArt::solid(wood) && PixelArt::solid(iron) && wood[0] == 72 &&
+                       iron[0] == 70 && iron[static_cast<size_t>(side / 2) * side * 4] == 112,
+                   "separate wood, dull edge and running surface without gaps");
             sprite[static_cast<size_t>(2 * unit) * 4 + 3] = 0;
-            check(AppControl::writePng(file.u8string(), sprite, side, side, pngError, 4) &&
-                      !rails.open(root.u8string()),
-                  "transparent rail strip cannot replace a solid rail");
+            expect(AppControl::writePng(file.u8string(), sprite, side, side, pngError, 4) &&
+                       !rails.open(root.u8string()),
+                   "transparent rail strip cannot replace a solid rail");
         }
     }
-    check(std::string(TexturePack::nativeName(Texture::GRASS_TOP)) == "grass_top",
-          "the island's textures have names in the pack layout");
+    expect(std::string(TexturePack::nativeName(Texture::GRASS_TOP)) == "grass_top",
+           "the island's textures have names in the pack layout");
 
     fs::remove_all(folder, error);
     std::printf("%s\n", failures == 0 ? "all ok" : "some checks FAILED");

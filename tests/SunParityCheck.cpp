@@ -32,6 +32,7 @@
 #include "AdvancedLighting.h"
 #include "BlockMesh.h"
 #include "CardMaker.h"
+#include "PictureCheck.h"
 #include "SeeThroughBlocks.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
@@ -42,28 +43,18 @@
 #include "GraphicsSettings.h"
 #include "LandWaterMotion.h"
 #include "SunLight.h"
+#include "TestTrack.h"
 #include "Track.H"
 #include "TrackRenderer.H"
 #include "TrackSampling.h"
 #include "TrainModel.h"
-#include "VulkanProbe.h"
-#include "VulkanRenderer.h"
 #include "VulkanRide.h"
 #include "VulkanSun.h"
 #include "VulkanTerrain.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-#include <glad/glad.h>
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -86,30 +77,6 @@ const int kLevels = 2;
 const int kLevelOf[kLevels] = {GraphicsSettings::ShadowsLow, GraphicsSettings::ShadowsUltra};
 const int kLevelShot = 1;
 const float kSeconds = 3.0f; // the plants' sway and the riders' animation
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
-// Eight points round a loop of radius 30 over the flat island's grass.
-CTrack loopTrack()
-{
-    CTrack track;
-    track.points.clear();
-    for (int i = 0; i < 8; ++i)
-    {
-        const float a = static_cast<float>(i) * 6.2831853f / 8.0f;
-        track.points.push_back(ControlPoint(Pnt3f(
-            30.0f * std::cos(a), 8.0f + 3.0f * std::sin(3.0f * a), -10.0f + 30.0f * std::sin(a))));
-    }
-    track.trainU = 1.3f;
-    return track;
-}
-
 struct Camera
 {
     float eye[3], look[3];
@@ -181,32 +148,6 @@ LightingFrame lightingFrame(const CTrack &track, const Camera &cam, float hour, 
     return frame;
 }
 
-void savePpm(const std::string &path, const std::vector<unsigned char> &rgba)
-{
-    std::ofstream file(path, std::ios::binary);
-    file << "P6\n" << kWidth << " " << kHeight << "\n255\n";
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        file.write(reinterpret_cast<const char *>(&rgba[i]), 3);
-}
-
-// How many pixels differ by more than `tolerance` in a colour channel, and the most any differs.
-int differing(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b,
-              int tolerance, int &most)
-{
-    int count = 0;
-    most = 0;
-    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4)
-    {
-        int worst = 0;
-        for (int c = 0; c < 3; ++c)
-            worst = (std::max)(worst, std::abs(int(a[i + c]) - int(b[i + c])));
-        most = (std::max)(most, worst);
-        if (worst > tolerance)
-            ++count;
-    }
-    return count;
-}
-
 // Pixels of `lit` darker than in `unlit` by more than 12 (summed over the channels).
 int darker(const std::vector<unsigned char> &lit, const std::vector<unsigned char> &unlit)
 {
@@ -217,20 +158,6 @@ int darker(const std::vector<unsigned char> &lit, const std::vector<unsigned cha
     return count;
 }
 
-std::vector<unsigned char> readBack()
-{
-    glFinish();
-    std::vector<unsigned char> upsideDown(static_cast<size_t>(kWidth) * kHeight * 4), rgba;
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, upsideDown.data());
-    rgba.resize(upsideDown.size());
-    const size_t row = static_cast<size_t>(kWidth) * 4;
-    for (int y = 0; y < kHeight; ++y)
-        std::memcpy(&rgba[y * row], &upsideDown[(kHeight - 1 - y) * row], row);
-    return rgba;
-}
-
 // OpenGL: TrainView's Lighting on, at each hour.
 
 bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
@@ -238,24 +165,9 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 std::vector<unsigned char> (&levels)[kLevels], int (&levelSizes)[kLevels][2],
                 std::string &renderer, std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_DEPTH_BITS, 24);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "SunParityCheck OpenGL", nullptr, nullptr);
+    GLFWwindow *window = openGlWindow("SunParityCheck OpenGL", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no OpenGL window";
         return false;
-    }
-    glfwMakeContextCurrent(window);
-    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) ||
-        !GLAD_GL_VERSION_2_0)
-    {
-        error = "OpenGL 2.0 functions not found";
-        glfwDestroyWindow(window);
-        return false;
-    }
     if (const GLubyte *name = glGetString(GL_RENDERER))
         renderer = reinterpret_cast<const char *>(name);
     bool ok = true;
@@ -346,7 +258,7 @@ bool drawOpenGL(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
             arena.drawSeeThrough(seeThrough, 0);
             lighting.setTranslucent(false);
             lighting.end();
-            into = readBack();
+            into = readBack(kWidth, kHeight);
         };
         for (int shot = 0; shot < kShots && ok; ++shot)
             drawShot(shot, shots[shot]);
@@ -404,33 +316,6 @@ struct VulkanRun
     int levelRemade[kLevels + 1] = {};
 };
 
-// One frame drawn and read back (a few tries: frames in flight).
-bool capture(VulkanRenderer &renderer, const float sky[4],
-             const std::vector<VulkanRenderer::Overlay *> &overlays,
-             std::vector<unsigned char> &rgba, std::string &error)
-{
-    if (!renderer.captureNext())
-    {
-        error = "the swapchain's pictures cannot be copied from";
-        return false;
-    }
-    uint32_t width = 0, height = 0;
-    for (int i = 0; i < 5; ++i)
-    {
-        if (!renderer.drawFrame(sky, error, VulkanRenderer::Workload(), overlays))
-            return false;
-        if (renderer.captured(rgba, width, height))
-        {
-            if (width == static_cast<uint32_t>(kWidth) && height == static_cast<uint32_t>(kHeight))
-                return true;
-            error = "the Vulkan picture is " + std::to_string(width) + "x" + std::to_string(height);
-            return false;
-        }
-    }
-    error = "no frame was read back";
-    return false;
-}
-
 // Vulkan: the sun's maps, the island and the ride lit by sun.frag, each shot
 // read back, the display once more without the materials, the last hour once
 // more without the headlight and the morning once more without shadows.
@@ -440,16 +325,9 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 std::vector<unsigned char> &noLamp, std::vector<unsigned char> &noMaterials,
                 std::vector<unsigned char> &noSeeThrough, VulkanRun &run, std::string &error)
 {
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    GLFWwindow *window =
-        glfwCreateWindow(kWidth, kHeight, "SunParityCheck Vulkan", nullptr, nullptr);
+    GLFWwindow *window = vulkanWindow("SunParityCheck Vulkan", kWidth, kHeight, error);
     if (!window)
-    {
-        error = "no Vulkan window";
         return false;
-    }
     bool ok = false;
     {
         VulkanRenderer renderer;
@@ -501,7 +379,8 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
                 SunLight::skyColor(kHours[f.shot], sky);
                 VulkanRenderer::Overlay *last = f.seeThrough ? &terrain.seeThrough() : nullptr;
-                ok = capture(renderer, sky, {&sun, &terrain, &ride, last}, *f.into, error);
+                ok = captureFrame(renderer, sky, {&sun, &terrain, &ride, last}, kWidth, kHeight,
+                                  *f.into, error);
                 if (!ok)
                     break;
                 if (f.into == &shots[f.shot])
@@ -532,8 +411,8 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
                 SunLight::skyColor(kHours[1], sky);
                 std::vector<unsigned char> exact;
-                ok = capture(renderer, sky, {&sun, &terrain, &ride, &terrain.seeThrough()}, exact,
-                             error);
+                ok = captureFrame(renderer, sky, {&sun, &terrain, &ride, &terrain.seeThrough()},
+                                  kWidth, kHeight, exact, error);
                 sun.setBakeCloudShadows(true);
                 int most = 0;
                 if (ok)
@@ -559,8 +438,8 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 sun.set(lightingFrame(track, cam, kHours[kLevelShot], true), cam.eye);
                 float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
                 SunLight::skyColor(kHours[kLevelShot], sky);
-                ok = capture(renderer, sky, {&sun, &terrain, &ride, &terrain.seeThrough()},
-                             levels[level], error);
+                ok = captureFrame(renderer, sky, {&sun, &terrain, &ride, &terrain.seeThrough()},
+                                  kWidth, kHeight, levels[level], error);
             }
             if (ok)
             {
@@ -610,7 +489,8 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 sun.set(f, cam.eye);
                 float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
                 SunLight::skyColor(kHours[1], sky);
-                return capture(renderer, sky, {&sun, &terrain, &ride}, into, error);
+                return captureFrame(renderer, sky, {&sun, &terrain, &ride}, kWidth, kHeight, into,
+                                    error);
             };
             for (int stamped = 0; stamped < 2 && ok && run.stampFar; ++stamped)
             {
@@ -910,21 +790,7 @@ void checkPose(const CTrack &track)
 
 int main(int argc, char **argv)
 {
-    bool require = false, requireValidation = false;
-    std::string save;
-    for (int i = 1; i < argc; ++i)
-    {
-        if (std::strcmp(argv[i], "--require") == 0)
-            require = true;
-        else if (std::strcmp(argv[i], "--require-validation") == 0)
-            requireValidation = true;
-        else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
-            save = argv[++i];
-    }
-    auto skip = [&](const std::string &why) {
-        std::printf("%s: %s\n", require ? "FAILED" : "skipped", why.c_str());
-        return require || failures > 0 ? 1 : 0; // what was checked before still counts
-    };
+    const CheckOptions options(argc, argv);
 
     const CTrack track = loopTrack();
     checkPlan(track);
@@ -934,14 +800,9 @@ int main(int argc, char **argv)
     checkLandWaterMotion();
     checkMaterialCount();
 
-    if (volkInitialize() != VK_SUCCESS)
-        return skip("no Vulkan loader");
-    const VulkanProbe::Report probe = VulkanProbe::probe();
-    if (probe.chosen < 0)
-        return skip(probe.error);
-    glfwInitVulkanLoader(vkGetInstanceProcAddr);
-    if (!glfwInit())
-        return skip("no window system (GLFW)");
+    std::string error;
+    if (!startVulkan(error))
+        return options.skip(error);
 
     std::vector<LandWorld::PackedChunk> chunks;
     {
@@ -957,7 +818,6 @@ int main(int argc, char **argv)
     std::vector<unsigned char> opengl[kShots], vk[kShots], noShadow, noLamp, noMaterials,
         noSeeThrough, glLevels[kLevels], vkLevels[kLevels];
     int glLevelSizes[kLevels][2] = {};
-    std::string error;
     std::string glRenderer;
     const bool glDrew =
         drawOpenGL(track, chunks, opengl, glLevels, glLevelSizes, glRenderer, error);
@@ -978,10 +838,7 @@ int main(int argc, char **argv)
                 run.info.validation ? "on" : "not installed",
                 run.filtered ? "filtered" : "not filtered", run.passes[0], run.passes[1],
                 run.passes[2], run.passes[3], run.shadowDraws, run.farMaps);
-    if (requireValidation)
-        expect(run.info.validation, "the validation layer was on");
-    if (run.info.validation)
-        expect(run.info.validationErrors == 0, "the validation layer found no errors");
+    options.checkValidation(run.info);
     if (vkDrew)
     {
         expect(run.passes[0] >= 1 && run.passes[1] >= 1 && run.passes[2] >= 1 &&
@@ -1005,10 +862,10 @@ int main(int argc, char **argv)
     for (int shot = 0; shot < kShots; ++shot)
     {
         const std::string n = std::to_string(shot);
-        if (!save.empty() && !opengl[shot].empty())
-            savePpm(save + "-opengl-" + n + ".ppm", opengl[shot]);
-        if (!save.empty() && !vk[shot].empty())
-            savePpm(save + "-vulkan-" + n + ".ppm", vk[shot]);
+        if (!options.save.empty() && !opengl[shot].empty())
+            savePpm(options.save + "-opengl-" + n + ".ppm", opengl[shot], kWidth, kHeight);
+        if (!options.save.empty() && !vk[shot].empty())
+            savePpm(options.save + "-vulkan-" + n + ".ppm", vk[shot], kWidth, kHeight);
         if (!glDrew || !vkDrew)
             continue;
         int most = 0;
@@ -1025,10 +882,10 @@ int main(int argc, char **argv)
     for (int level = 0; level < kLevels; ++level)
     {
         const char *name = GraphicsSettings::shadowName(kLevelOf[level]);
-        if (!save.empty() && !glLevels[level].empty())
-            savePpm(save + "-opengl-" + name + ".ppm", glLevels[level]);
-        if (!save.empty() && !vkLevels[level].empty())
-            savePpm(save + "-vulkan-" + name + ".ppm", vkLevels[level]);
+        if (!options.save.empty() && !glLevels[level].empty())
+            savePpm(options.save + "-opengl-" + name + ".ppm", glLevels[level], kWidth, kHeight);
+        if (!options.save.empty() && !vkLevels[level].empty())
+            savePpm(options.save + "-vulkan-" + name + ".ppm", vkLevels[level], kWidth, kHeight);
         const RenderPlan::Shadows sizes = RenderPlan::shadows(kLevelOf[level]);
         char what[128];
         if (glDrew)
@@ -1067,14 +924,14 @@ int main(int argc, char **argv)
     }
     if (vkDrew)
         expect(run.levelRemade[kLevels] == 1, "back to High: made again once, not for the same");
-    if (!save.empty() && !noShadow.empty())
-        savePpm(save + "-noshadow.ppm", noShadow);
-    if (!save.empty() && !noLamp.empty())
-        savePpm(save + "-nolamp.ppm", noLamp);
-    if (!save.empty() && !noMaterials.empty())
-        savePpm(save + "-nomaterials.ppm", noMaterials);
-    if (!save.empty() && !noSeeThrough.empty())
-        savePpm(save + "-noseethrough.ppm", noSeeThrough);
+    if (!options.save.empty() && !noShadow.empty())
+        savePpm(options.save + "-noshadow.ppm", noShadow, kWidth, kHeight);
+    if (!options.save.empty() && !noLamp.empty())
+        savePpm(options.save + "-nolamp.ppm", noLamp, kWidth, kHeight);
+    if (!options.save.empty() && !noMaterials.empty())
+        savePpm(options.save + "-nomaterials.ppm", noMaterials, kWidth, kHeight);
+    if (!options.save.empty() && !noSeeThrough.empty())
+        savePpm(options.save + "-noseethrough.ppm", noSeeThrough, kWidth, kHeight);
     if (vkDrew)
     {
         int most = 0;

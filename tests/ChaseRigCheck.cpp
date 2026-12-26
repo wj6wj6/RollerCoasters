@@ -10,23 +10,12 @@
 // jumps, comes down before a roof instead of under it, stays out of the rock and no nearer than
 // the riders' height and a half, and goes back up once out.
 #include "ChaseRig.h"
+#include "Expect.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
-
-namespace
-{
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-} // namespace
 
 int main()
 {

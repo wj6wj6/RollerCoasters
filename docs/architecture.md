@@ -32,8 +32,9 @@ flowchart LR
     VkSun -->|加速結構，每幀重建| VkRays[VulkanRays / 光線追蹤的場景]
     VkSun -->|畫場景前| VkRayLight[VulkanRayLight / 光線追蹤的間接光]
     VkSea -->|時間停住、相機不動| VkAverage[VulkanAverage / 很多張的平均]
-    VkTerrain --> VkRes[VulkanResources / 上傳 buffer 與貼圖、pipeline、每幀的矩陣與燈光]
-    VkRide --> VkRes
+    VkTerrain --> VkSets[VulkanDrawSets / 每幀的矩陣與燈光、貼圖的 descriptor set 與 pipeline layout]
+    VkRide --> VkSets
+    VkSets --> VkRes[VulkanResources / 上傳 buffer 與貼圖、pipeline]
     VkScene --> VkSea[VulkanSea / 天空與海面：HDR、反射、折射複本、色調映射；水下的光柱、霧、氣泡]
     VkSea -->|Overlay prepare + record| VkRenderer
     VkTerrain -->|Drawer| VkSea
@@ -52,6 +53,7 @@ flowchart LR
     VkScene --> VkLife[VulkanSeaLife / 海中生物，instancing 每張圖一個 draw]
     VkLife -->|seaLife、材質包與演出圖集| Ocean
     VkLife -->|Drawer| VkSea
+    VkLife --> VkSets
     VkRenderer --> Probe
     Main --> Saved[SavedOptions / data/options.txt：選用的 renderer 與 Video Settings]
     Menu --> Saved
@@ -258,6 +260,7 @@ flowchart LR
 | `src/Render/Vulkan/VulkanGui.h/.cpp` | Vulkan 搬遷的步驟 4：用 Vulkan 畫 `ui::Gui`，和 `Ui/GuiGl` 吃同一份頂點（`ui::triangles`）與矩陣（`Gui::projection` 經 `vulkanFromOpenGL`）：atlas 經 staging buffer 進顯卡的 image、nearest sampler、descriptor set、push constant、pipeline（`src/Render/shaders/gui.*` 的 SPIR-V），每個在跑的幀一個 vertex buffer。`GuiParityCheck` 與 OpenGL 版逐像素比對。 |
 | `src/Render/Vulkan/VulkanTerrain.h/.cpp` | Vulkan 搬遷的步驟 5：用 Vulkan 畫方塊島（方塊與植物、基本燈光），和 OpenGL 吃同一份打包好的頂點（`LandWorld::takePacked`）與燈光（`BlockMesh::Lights`）：頂點經 staging buffer 進 `DEVICE_LOCAL`，共用的 index buffer 把 4 個頂點變兩個三角形，每個在跑的幀一個 uniform buffer，一張貼圖一個 descriptor set（含 mip 層），深度測試，`Frustum` 剔除、依貼圖排序。步驟 7 起有 Sun pipeline（`blocksSun.vert` + `sun.frag`，植物擺動）與畫進陰影圖的 pipeline（`shadowBlocks.*`，葉子的洞照 alpha 切掉），陰影用光源的 `Frustum` 剔除。步驟 8c 起 `start()` 可以帶自己的貼圖：第二個 `VulkanTerrain` 畫海床。步驟 8e 起水的面也上傳，`recordLandWater()` 讓 `VulkanSea` 用海的 shader 畫；步驟 9c 起玻璃也上傳，`recordSeeThrough()` 先寫深度再按 alpha 疊顏色（反射裡連水）。步驟 10b 起 `setMoving()` 每幀給會動的景物，寫進那一幀自己的 CPU 可寫 buffer。10c 起每段帶材質標記；10e 起 `seeThrough()` 在主畫面最後畫水與玻璃。10i 起 `setPictures()` 換材質包的圖。10l 起沒有鏤空的貼圖用不含 `discard` 的 pipeline，島與海床剔除背面（`setCullSolidBacks()`）。 |
 | `src/Render/Vulkan/VulkanResources.h/.cpp` | `VulkanTerrain`、`VulkanRide` 與 `VulkanSun` 共用的工具：`FrameData`（每幀 uniform buffer 的內容：Vulkan 的 view-projection 與 `BlockMesh::Lights`，std140）、`deviceBuffer()`（staging buffer 搬進 `DEVICE_LOCAL` 再一個 barrier）、`makeImage()`、`uploadImages()`（多張貼圖與 mip 層一次上傳，留在 `SHADER_READ_ONLY_OPTIMAL`）、`makeModule()`、`imageBarrier()`（顏色或深度）、`makePipeline()`（`PipelineSetup` 只寫不同的地方：shader、頂點格式、有沒有顏色、depth bias；步驟 10d 起可同時畫第二張圖 `secondFormat`，混色與第一張相同；步驟 10h 的 `stencil` 照 3DUtils 的 `setupFloor`／`setupObjects`／`setupShadows`，深度格式有 stencil 時自動報上 stencil 格式；步驟 10l 的 `cullBacks` 剔除背面，正面方向錄命令時用 `vkCmdSetFrontFace` 設）。 |
+| `src/Render/Vulkan/VulkanDrawSets.h/.cpp` | `VulkanTerrain`、`VulkanRide` 與 `VulkanSeaLife` 共用的 descriptor set：set 0 是每個 frame in flight、每個 pass 一份的 `FrameData` uniform buffer（一直 mapped，`write()` 寫入），set 1 是一張貼圖與 sampler（`addPicture()`、`pointAt()`），set 2 是太陽的（`VulkanSun::layout()`）。也管它們的 pool 與 pipeline layout（`makeLayout()`，push constant 由各類別給）。 |
 | `src/Render/Vulkan/VulkanSun.h/.cpp` | 步驟 7：Lighting 開的太陽光與陰影。在主畫面之前（`Overlay::prepare`）畫兩張深度圖（2048 的細圖每幀、4096 的粗圖只在 `SunLight` 說要時，大小見 `RenderPlan`），前後各一個 barrier；descriptor set 2（每幀的 `SunData` 與兩張圖）給 `VulkanTerrain`、`VulkanRide` 的 Sun pipeline（`sun.frag`）。投影的物體實作 `Caster::recordShadow()`。`SunData` 也帶水面高度、陰天程度（雲影、大氣霧）與畫面高度（`gl_FragCoord` 換成 OpenGL 由下往上數的列，陰影 PCF 的旋轉才對齊）。步驟 8a 起每個 pass（主畫面、海的反射、海的場景）各有一份 `SunData`（`setPass()`：鏡頭、水面以下切掉、HDR 輸出，另帶夜晚與濕度），水面附近的濕帶與水下的光照照 `AdvancedLighting` 畫。10a 起也帶列車頭燈，10c 起也帶特殊材質的參數與天頂、地平線的顏色（映出天空）；10d 起 Screen 時只有海的場景那一趟交給 `VulkanSea` 追蹤（`materialsTraced()`）；10m 起遠處列車蓋在快取粗圖的副本上（`setStampFarTrain()`，規則是 `SunLight::TrainStamp`）；10n 起每幀先烤 512² 雲影圖（`setBakeCloudShadows()`，`cloudMap.frag`）。`SunParityCheck`、`SceneryParityCheck` 與 `AdvancedLighting` 比對。 |
 | `src/Render/Vulkan/VulkanPlantRays.h/.cpp` | 光線追蹤用的花草（ADR 0037）：每個 chunk 一個 `Shape`，每幀把相機附近會搖的用 `shaders/plantSway.comp` 彎成 `blocksSun.vert` 畫出來的樣子（同一份 `plantSway.glsl`），再更新加速結構，影子就跟著搖。`VulkanTerrain` 擁有它。`RayShadowCheck` 檢查。 |
 | `src/Render/Vulkan/VulkanRays.h/.cpp` | 光線追蹤的場景（ADR 0037），只在 `VulkanRenderer::rayTracing()` 時：底層加速結構 `Shape` 由 `VulkanTerrain`、`VulkanRide` 用自己的 vertex buffer 建一次（`Caster::makeRays()`），會動的每幀以 `makeNow()` 重建，海中生物共用一個立方體，頂層每幀在 `VulkanSun::prepare()` 重建（`addRays()`、`build()`），shader 用的 `Object` 表（頂點、每個 quad 的貼圖、樹葉的洞 `holes()`）。shader 端在 `shaders/rayTracing.glsl`。`VulkanSun` 擁有它，放在 set 2 的 binding 4、5；`RT Shadows` 開時 `lightShader()` 給 `sun.frag` 的 `SUN_RAYS` 版本。`RT Reflections` 開時 `VulkanSea` 的海面、陸上的水、濕地與材質換成 `REFLECT_RAYS` 版本（`shaders/rayReflection.glsl`），命中點的貼圖來自 `pictureSet()` 的貼圖陣列。`RayShadowCheck`、`RayReflectionCheck` 檢查。 |

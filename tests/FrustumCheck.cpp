@@ -1,6 +1,7 @@
 // Checks the view volume test the worlds use to skip chunks outside the view (Frustum.h): a
 // box in front of the camera is seen, boxes behind it, beyond the far plane or off to a side
 // are not, and a box the frustum's edge passes through still counts as seen.
+#include "Expect.h"
 #include "Frustum.h"
 
 #include <cmath>
@@ -8,15 +9,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // gluPerspective's matrix, column major.
 void perspective(float fovY, float aspect, float zNear, float zFar, float m[16])
 {

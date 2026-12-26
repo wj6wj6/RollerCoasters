@@ -3,6 +3,7 @@
 // modifier keys are the same, the defaults do not clash while a shared key in the same camera
 // does, every key name reads back as the same key, data/keybinds.txt keeps every change and
 // skips lines it cannot read, and the real FlyCam flies on the keys it is given.
+#include "Expect.h"
 #include "KeyBinds.h"
 #include "FlyCam.H"
 #include "Platform.H"
@@ -13,15 +14,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 using A = KeyBinds::Action;
 using Bind = KeyBinds::Bind;
 

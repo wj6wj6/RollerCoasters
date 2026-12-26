@@ -5,6 +5,7 @@
 //
 //   VulkanProbeCheck                   without a loader only the choice is checked
 //   VulkanProbeCheck --require-loader  a missing loader fails (the Linux CI installs lavapipe)
+#include "Expect.h"
 #include "VulkanProbe.h"
 
 #include <cstdio>
@@ -12,15 +13,6 @@
 
 namespace
 {
-int failures = 0;
-
-void expect(bool ok, const char *what)
-{
-    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
-    if (!ok)
-        ++failures;
-}
-
 // VK_MAKE_API_VERSION(0, major, minor, 0), without the Vulkan headers.
 uint32_t version(uint32_t major, uint32_t minor)
 {

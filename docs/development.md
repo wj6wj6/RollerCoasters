@@ -109,6 +109,8 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 
 ## 測試範圍
 
+共用的寫法放在 `tests/` 的標頭檔，新的檢查直接 include，不要再抄一份：`Expect.h`（`expect()` 印出每一項並計數）、`PictureCheck.h`（畫圖比對的檢查：`--require`、`--require-validation`、`--save` 的解析，OpenGL 與 Vulkan 的隱藏視窗，讀回畫面、比較、存 PPM）、`TestTrack.h`（一圈小軌道）。
+
 - `WaterWavesCheck`：海面波浪模式（`WaterWaves`）：模式輪替、atlas 切成影格與三軸重複的三線性取樣（與 GL 一致）、repo 內高度圖的影格數、無縫與循環、三層疊加後的波高與平均；波動方程網格的穩定條件、石頭只壓下落點、波前以約 c 的速度擴散且是圓的、漣漪會衰減且長時間不發散、網格跟著鏡頭整格移動時漣漪留在世界原處、跳太遠時清空；列車衝入／衝出海面、貼水面尾流、停著或在深水不擾動、瞬移不算；雨滴數量與範圍；視線與海面的交點。在 repo 根目錄執行（讀 `assets/heightmaps/waves.png`）。
 - `GestureMotionCheck`：正式 `platform::` event loop／timer（`PlatformLoop.cpp`）與 `ArcBallCam`，以 `InputEvent` 送入事件，涵蓋手勢平滑度、總旋轉量、重設、水平線、縮放、俯仰限制、觸控板細小位移立即套用、空白處拖曳旋轉、旋轉與縮放同時作用及拖曳中縮放。
 - `CameraMatrixCheck`：相機矩陣（`src/Render/Common/MatrixMath.h`，Vulkan 搬遷步驟 1）以「點落在哪裡」檢查而不是比對公式：perspective 的近、遠平面是深度 -1、1，視野上下緣是 y ±1、寬是高的 aspect 倍、w 是前方距離；lookAt 把眼睛放到原點、看的點放到正前方（-z）、上仍是上、斜的 up 會被扶正、三軸互相垂直且長度 1；ortho 的盒子角落是 -1..1、遠近不縮放、遠平面在相機後方時深度反過來（Top 視角）；rotationX、translation 與 glRotatef、glTranslatef 相同，`multiply(a, b)` 先做 b；Vulkan 形式 y 翻轉、深度 0..1。正式的 World（`ArcBallCam`）相機：環繞中心在正前方相機距離處、在畫面中央、view 只旋轉不縮放；Fly（`FlyCam`）相機：眼睛在原點、面向的方向在正前方、天空朝上、視野到畫面上緣。
