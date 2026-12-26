@@ -205,6 +205,7 @@ add_library(RollerCoastersCore STATIC
     src/World/SeaCreatures.h src/World/SeaCreatures.cpp
     src/Render/Common/SeaGlsl.h src/Render/Common/SeaGlsl.cpp
     src/Render/Common/SeaPlan.h src/Render/Common/SeaPlan.cpp
+    src/Render/Common/SunGlsl.h src/Render/Common/SunGlsl.cpp
     src/App/SavedOptions.h src/App/SavedOptions.cpp
     src/App/SceneClock.h
     src/App/SceneSettings.h

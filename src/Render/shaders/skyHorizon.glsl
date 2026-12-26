@@ -1,7 +1,7 @@
-// SkyHorizon.h's GLSL as it is there, its hash made precise as SeaGlsl::port()
-// makes the sea's (SunParityCheck checks it is; copy it again if that changed):
-// the sky's colours, the haze, the clouds and their shadows. #included by the
-// hand-written shaders that need them.
+// Made by SunGlsl::shaderFiles() from SkyHorizon.h: do not edit. Change it there,
+// then run SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
+// The sky's colours, the haze, the clouds and their shadows.
+
 // Interleaved gradient noise in [0, 1): low-discrepancy screen-space dither
 // for shadow rotation, SSR jitter, SSAO rotation and 8-bit output dithering.
 float skyIgn(vec2 pos)

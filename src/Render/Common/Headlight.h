@@ -2,8 +2,7 @@
      File:        Headlight.h
 
      Comment:     GLSL shared by OpenGL's lighting shader (AdvancedLighting)
-                  and Vulkan's (src/Render/shaders/sun.frag, which carries it as
-                  it is: SunParityCheck checks it does), so the train's
+                  and Vulkan's (SunGlsl puts it into both), so the train's
                   headlight falls the same way in both.
 
                   * headlightReach(): how much of the headlight reaches a

@@ -1,6 +1,7 @@
-// MaterialOptics.h's GLSL as it is there (SunParityCheck checks it is; copy it
-// again if that changed): what the special materials mirror of the sky.
-// #included after skyHorizon.glsl.
+// Made by SunGlsl::shaderFiles() from MaterialOptics.h: do not edit. Change it there,
+// then run SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
+// What the special materials mirror of the sky; after skyHorizon.glsl.
+
 // The sky a surface mirrors along R (world space, unit length): the sky's
 // gradient and the glow round the sun above the horizon, the dim ground
 // below it. A rough surface blurs it all towards what it sees all round

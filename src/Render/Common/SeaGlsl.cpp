@@ -2306,8 +2306,8 @@ bool wordChar(char c)
 {
     return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
+} // namespace
 
-// `text` with every whole word `from` (not part of a longer name) made `to`.
 std::string replaceWord(const std::string &text, const std::string &from, const std::string &to)
 {
     std::string out;
@@ -2329,6 +2329,8 @@ std::string replaceWord(const std::string &text, const std::string &from, const 
     }
 }
 
+namespace
+{
 struct Declared
 {
     std::string type, name;

@@ -2,8 +2,7 @@
      File:        MaterialLighting.h
 
      Comment:     GLSL shared by OpenGL's lighting shader (AdvancedLighting)
-                  and Vulkan's (src/Render/shaders/sun.frag, which carries it as
-                  it is: SunParityCheck checks it does), so a special
+                  and Vulkan's (SunGlsl puts it into both), so a special
                   material (Materials.h) catches the light the same way in
                   both.
 

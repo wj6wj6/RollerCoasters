@@ -25,7 +25,7 @@
 | `LandWorld`、`OceanWorld`（`Land*.cpp`、`Sea*.cpp`）、`WorldShape`、`WaterFlow` | 程序生成的方塊島、海床、隧道淨空、流水規則 |
 | `GrandTour`、`TourShow`、`TourScenes`（`Tour*.cpp`） | 展示軌道、演出時間表、Auto Ride 的演出物件 |
 | `BlockMesh`、`Frustum`、`WorldSave` | 世界 mesh 打包、視錐剔除、世界存檔 |
-| `AdvancedLighting`、`PostEffects`、`SeaGlsl`、`UnderwaterOptics.h` | 陰影、SSAO、bloom、god rays、海面、水下光學、後製 |
+| `AdvancedLighting`、`PostEffects`、`SeaGlsl`、`SunGlsl`、`UnderwaterOptics.h` | 陰影、SSAO、bloom、god rays、海面、水下光學、後製 |
 | `WaterSurface`、`WaterWaves` | 高度圖 3D 貼圖、GPU 波動方程、列車與雨的漣漪 |
 | `Materials`、`MaterialOptics.h` | 特殊材質（GGX、clear coat、薄膜干涉） |
 | `Ui/`、`GameMenu`、`KeyBinds` | 方塊遊戲風介面、選單、自訂按鍵 |

@@ -166,8 +166,10 @@ Port port(Program program);
 // FMAs where OpenGL and AMD round each step, (p3.x + p3.y) * p3.z reaches
 // ~10^4, and one last bit now and then flips fract() from 0.999 to 0.001 in
 // a cell (the foam's lace, warped by its own noise, tore into shifted
-// bands across the near sea). port() does this; sun.frag's copies too.
+// bands across the near sea). port() does this; SunGlsl::port() too.
 std::string precise(std::string glsl);
+// `text` with every whole word `from` (not part of a longer name) made `to`.
+std::string replaceWord(const std::string &text, const std::string &from, const std::string &to);
 
 // The shader files: where each lies (from the repository's root) and what
 // it holds, for SeaParityCheck to compare and --write-shaders to write.
