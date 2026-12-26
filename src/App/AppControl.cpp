@@ -162,24 +162,6 @@ bool readText(const char *text, std::string &value)
     return true;
 }
 
-bool readUnderwater(const char *text, int &value)
-{
-    const std::string name = text;
-    value = name == "fancy" ? 1 : 0;
-    return name == "fast" || name == "fancy";
-}
-
-bool readRenderScale(const char *text, int &value)
-{
-    const std::string percent = text;
-    if (percent.empty() || percent.size() > 3 ||
-        percent.find_first_not_of("0123456789") != std::string::npos ||
-        !GraphicsSettings::renderScaleKnown(std::stoi(percent)))
-        return false;
-    value = std::stoi(percent);
-    return true;
-}
-
 bool readSmoothTrain(const char *text, int &value)
 {
     const std::string level = text;
@@ -264,31 +246,10 @@ const ValueOption kValueOptions[] = {
     {"--reflect", [](const char *v, Options &o) { return readReflect(v, o.reflect); }},
     {"--rain", [](const char *v, Options &o) { return readSwitch(v, o.rain); }},
     {"--time", [](const char *v, Options &o) { return readNumber(v, 0.0f, 24.0f, o.time); }},
-    // Video Settings
+    // Video Settings (the details: GraphicsDetail::option)
     {"--graphics", [](const char *v, Options &o) { return readGraphics(v, o.graphics); }},
-    {"--light", [](const char *v, Options &o) { return readSwitch(v, o.light); }},
-    {"--shadows",
-     [](const char *v, Options &o) { return GraphicsSettings::shadowsFromName(v, o.shadows); }},
-    {"--ssao",
-     [](const char *v, Options &o) { return GraphicsSettings::levelFromName(v, o.ssao); }},
     {"--materials", [](const char *v, Options &o) { return readMaterials(v, o.materials); }},
-    {"--water-reflections",
-     [](const char *v, Options &o) {
-         return GraphicsSettings::levelFromName(v, o.waterReflections);
-     }},
-    {"--underwater", [](const char *v, Options &o) { return readUnderwater(v, o.underwater); }},
-    {"--particles",
-     [](const char *v, Options &o) { return GraphicsSettings::particlesFromName(v, o.particles); }},
-    {"--clouds",
-     [](const char *v, Options &o) { return GraphicsSettings::cloudsFromName(v, o.clouds); }},
-    {"--headlight", [](const char *v, Options &o) { return readSwitch(v, o.headlight); }},
-    {"--render-scale", [](const char *v, Options &o) { return readRenderScale(v, o.renderScale); }},
     {"--style", [](const char *v, Options &o) { return readStyle(v, o.style); }},
-    {"--ray-shadows", [](const char *v, Options &o) { return readSwitch(v, o.rayShadows); }},
-    {"--ray-reflections",
-     [](const char *v, Options &o) { return readSwitch(v, o.rayReflections); }},
-    {"--ray-light", [](const char *v, Options &o) { return readSwitch(v, o.rayLight); }},
-    {"--path-tracing", [](const char *v, Options &o) { return readSwitch(v, o.pathTracing); }},
     // Track and Ride
     {"--adaptive", [](const char *v, Options &o) { return readSwitch(v, o.adaptive); }},
     {"--samples", [](const char *v, Options &o) { return readSwitch(v, o.samples); }},
@@ -310,6 +271,15 @@ const Option *findOption(const Option (&all)[N], const std::string &name)
         if (name == option.name)
             return &option;
     return nullptr;
+}
+
+// The same for an option of Video Settings' details (GraphicsDetail).
+bool readDetail(const GraphicsDetail &detail, const char *text, Options &options)
+{
+    int value = 0;
+    const bool ok = detail.readOption(text, value);
+    options.video.set(detail, value);
+    return ok;
 }
 
 // Options that are each right but do not go together. --fly implies
@@ -400,41 +370,55 @@ void putChunk(std::vector<unsigned char> &out, const char type[4],
     out.insert(out.end(), data.begin(), data.end());
     put32(out, crc32(&out[start], out.size() - start));
 }
+
+// The usage's lines for the options of Video Settings' details.
+std::string detailsUsage()
+{
+    const std::string indent(22, ' ');
+    std::string text, line;
+    for (const GraphicsDetail &detail : GraphicsDetail::all())
+    {
+        if (!detail.option)
+            continue;
+        const std::string option =
+            std::string("[") + detail.option + " " + detail.optionTakes() + "]";
+        if (!line.empty() && indent.size() + line.size() + 1 + option.size() > 80)
+        {
+            text += indent + line + "\n";
+            line.clear();
+        }
+        line += (line.empty() ? "" : " ") + option;
+    }
+    return text + indent + line + "\n";
+}
 } // namespace
 
 const char *usage()
 {
-    return "Usage: RollerCoasters [--version | --help | --doctor | --screenshot <file.png>\n"
-           "                       | --benchmark <report.txt>]\n"
-           "                      [--renderer opengl|vulkan]\n"
-           "                      [--track <file>] [--pack <zip or folder>]\n"
-           "                      [--camera world|train|chase|top|fly]\n"
-           "                      [--fly <x>,<y>,<z>,<yaw>,<pitch>]\n"
-           "                      [--scenery on|off] [--light on|off] [--water on|off]\n"
-           "                      [--rain on|off]\n"
-           "                      [--shadows off|on|low|medium|high|ultra]\n"
-           "                      [--water-reflections off|low|medium|high|ultra]\n"
-           "                      [--underwater fast|fancy]\n"
-           "                      [--ssao off|low|medium|high|ultra]\n"
-           "                      [--particles minimal|decreased|all]\n"
-           "                      [--clouds off|fast|fancy]\n"
-           "                      [--render-scale 50|60|70|80|90|100] [--headlight on|off]\n"
-           "                      [--ray-shadows on|off] [--ray-reflections on|off]\n"
-           "                      [--ray-light on|off] [--path-tracing on|off]\n"
-           "                      [--adaptive on|off] [--samples on|off]\n"
-           "                      [--smooth-train off|1|2|3] [--cage on|off]\n"
-           "                      [--waves gerstner|heightmap|equation|blend]\n"
-           "                      [--style natural|toon|sketch|painterly]\n"
-           "                      [--reflect scene|sky]\n"
-           "                      [--materials off|sky|screen]\n"
-           "                      [--graphics classic|low|medium|high|ultra]\n"
-           "                      [--menu pause|ride|camera|track|video|world|controls\n"
-           "                              |materials]\n"
-           "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
-           "--tour-elapsed <seconds> "
-           "[--director]]\n"
-           "                      [--frames <1-600>] [--size <width>x<height>]\n"
-           "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
+    static const std::string text =
+        "Usage: RollerCoasters [--version | --help | --doctor | --screenshot <file.png>\n"
+        "                       | --benchmark <report.txt>]\n"
+        "                      [--renderer opengl|vulkan]\n"
+        "                      [--track <file>] [--pack <zip or folder>]\n"
+        "                      [--camera world|train|chase|top|fly]\n"
+        "                      [--fly <x>,<y>,<z>,<yaw>,<pitch>]\n"
+        "                      [--scenery on|off] [--water on|off] [--rain on|off]\n"
+        "                      [--adaptive on|off] [--samples on|off]\n"
+        "                      [--smooth-train off|1|2|3] [--cage on|off]\n"
+        "                      [--waves gerstner|heightmap|equation|blend]\n"
+        "                      [--style natural|toon|sketch|painterly]\n"
+        "                      [--reflect scene|sky]\n"
+        "                      [--materials off|sky|screen]\n"
+        "                      [--graphics classic|low|medium|high|ultra]\n" +
+        detailsUsage() +
+        "                      [--menu pause|ride|camera|track|video|world|controls\n"
+        "                              |materials]\n"
+        "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
+        "--tour-elapsed <seconds> "
+        "[--director]]\n"
+        "                      [--frames <1-600>] [--size <width>x<height>]\n"
+        "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
+    return text.c_str();
 }
 
 bool parse(int argc, const char *const *argv, Options &options, std::string &error)
@@ -453,13 +437,14 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         const ModeOption *mode = findOption(kModeOptions, arg);
         const ValueOption *option = findOption(kValueOptions, arg);
-        if (!mode && !option)
+        const GraphicsDetail *detail = GraphicsDetail::byOption(arg);
+        if (!mode && !option && !detail)
         {
             error = (arg.rfind("--", 0) == 0 ? "unknown option: " : "unexpected argument: ") + arg;
             return false;
         }
         const char *value = nullptr;
-        if (option || mode->writesFile)
+        if (!mode || mode->writesFile)
         {
             if (i + 1 >= argc)
             {
@@ -485,7 +470,7 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
         }
         else
         {
-            ok = option->read(value, options);
+            ok = option ? option->read(value, options) : readDetail(*detail, value, options);
             sceneOptions = true;
         }
         if (!ok)

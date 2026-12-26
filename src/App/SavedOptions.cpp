@@ -45,6 +45,7 @@ void SavedOptions::load(const std::string &text)
 {
     *this = SavedOptions();
     std::vector<std::pair<std::string, std::string>> details; // Video Settings' lines
+    const GraphicsDetail &godRays = GraphicsDetail::of(&GraphicsSettings::godRays);
     bool presetNamed = false, godRaysRead = false;
     size_t start = 0;
     while (start < text.size())
@@ -83,7 +84,7 @@ void SavedOptions::load(const std::string &text)
             }
             else
                 details.emplace_back(name, value);
-            godRaysRead = godRaysRead || name == GraphicsSettings::godRaysLine();
+            godRaysRead = godRaysRead || name == godRays.line;
             graphicsSaved = true;
         }
         else if (name != kRenderer)

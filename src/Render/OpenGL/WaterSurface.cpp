@@ -477,7 +477,7 @@ void WaterSurface::simulate(float time, float x, float z)
     glPopAttrib();
 }
 
-void WaterSurface::bind(unsigned int program, int heightUnit, int wavesUnit)
+void WaterSurface::bind(const GlProgram &program, int heightUnit, int wavesUnit)
 {
     // (a model whose pictures are missing falls back to the Gerstner waves;
     // Blend without the wave equation's grid has no ripples)
@@ -488,25 +488,17 @@ void WaterSurface::bind(unsigned int program, int heightUnit, int wavesUnit)
         model = 0;
     const bool grid = (model == 2 || model == 3) && ensureSimulation();
     const bool awake = grid && (model == 2 || !m_schedule.asleep());
-    glUniform1i(loc(program, "uWaveModel"), model);
 
     glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + heightUnit));
     glBindTexture(GL_TEXTURE_3D, model == 1 || model == 3 ? m_heightTexture : 0);
-    glUniform1i(loc(program, "uHeightMaps"), heightUnit);
+    program.integer("uHeightMaps", heightUnit);
     glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + wavesUnit));
     glBindTexture(GL_TEXTURE_2D, grid ? m_state[m_current] : 0);
-    glUniform1i(loc(program, "uWaveState"), wavesUnit);
+    program.integer("uWaveState", wavesUnit);
     glActiveTexture(GL_TEXTURE0);
 
-    // (the numbers as Vulkan's sea takes them too)
-    const SurfaceUniforms u = surfaceUniforms(model, m_heightMean, m_heightSize,
-                                              m_schedule.originX(), m_schedule.originZ(), awake);
-    glUniform4fv(loc(program, "uLayerA"), 3, u.layerA);
-    glUniform4fv(loc(program, "uLayerB"), 3, u.layerB);
-    glUniform1fv(loc(program, "uLayerAmp"), 3, u.layerAmp);
-    glUniform1f(loc(program, "uHeightMean"), u.heightMean);
-    glUniform1f(loc(program, "uHeightTexels"), u.heightTexels);
-    glUniform4fv(loc(program, "uWaveGrid"), 1, u.grid);
+    SeaUniforms::waves(program, surfaceUniforms(model, m_heightMean, m_heightSize,
+                                                m_schedule.originX(), m_schedule.originZ(), awake));
 }
 
 void WaterSurface::unbind(int heightUnit, int wavesUnit)

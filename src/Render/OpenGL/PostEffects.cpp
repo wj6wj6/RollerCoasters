@@ -20,6 +20,7 @@
 #include "PerfStats.h"
 #include "SeaGlsl.h"
 #include "SeaPlan.h"
+#include "SeaUniforms.h"
 #include "LandWaterMotion.h"
 #include "MaterialOptics.h"
 #include "SkyHorizon.h"
@@ -376,11 +377,6 @@ GLuint makeProgram(const char *fragment, const char *name, const char *helperA =
     return makeProgramParts(vertex, 1, parts, count, name);
 }
 
-GLint loc(GLuint program, const char *name)
-{
-    return glGetUniformLocation(program, name);
-}
-
 void bindTexture(int unit, GLuint texture)
 {
     glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
@@ -431,15 +427,8 @@ void PostEffects::invalidate()
     m_black = Target();
     m_shaftNear = Target();
     m_shaftFar = Target();
-    m_shaftMapProgram = 0;
-    m_skyProgram = m_waterProgram = m_ssaoProgram = m_aoApplyProgram = 0;
-    m_brightProgram = m_blurProgram = m_shaftBlurProgram = m_raysProgram = m_compositeProgram = 0;
-    m_underwaterProgram = m_shaftsProgram = m_particleProgram = m_wetProgram = m_murkProgram = 0;
-    m_materialProgram = 0;
-    m_styleProgram = 0;
-    m_blackProgram = 0;
-    m_blackLoc = -1;
-    m_styleLoc = {};
+    for (GlProgram *program : programs())
+        program->set(0);
     m_materialTarget = 0;
     m_materialsBound = false;
     m_materialsPending = false;
@@ -447,27 +436,7 @@ void PostEffects::invalidate()
     m_fineWaterList = 0;
     m_surface.invalidate();
     m_coastSdf = 0;
-    m_skyLoc = {};
-    m_ssaoLoc = {};
-    m_aoApplyLoc = {};
-    m_wetLoc = {};
-    m_materialLoc = {};
-    m_murkLoc = {};
-    m_waterLoc = {};
-    m_particleLoc = {};
-    m_shaftMapLoc = {};
-    m_shaftsLoc = {};
-    m_underwaterLoc = {};
-    m_blurLoc = {};
-    m_shaftBlurLoc = {};
-    m_brightLoc = {};
-    m_raysLoc = {};
-    m_compositeLoc = {};
-    for (int i = 0; i < 3; ++i)
-        m_camera[i] = m_deepColor[i] = m_shallowColor[i] = 0.0f;
-    identity(m_view);
-    identity(m_proj);
-    identity(m_invProj);
+    m_frame = SeaUniforms::Frame();
 }
 
 bool PostEffects::init()
@@ -480,7 +449,7 @@ bool PostEffects::init()
 
 namespace
 {
-constexpr int kInitSteps = 13; // makePart()'s, then where their uniforms are
+constexpr int kInitSteps = 13; // makePart()'s, then allMade()
 }
 
 float PostEffects::initProgress() const
@@ -501,7 +470,7 @@ bool PostEffects::initStep()
     if (m_initStep < kInitSteps)
         makePart(m_initStep);
     else
-        m_ok = findUniforms();
+        m_ok = allMade();
     ++m_initStep;
     return m_initStep > kInitSteps;
 }
@@ -513,7 +482,7 @@ void PostEffects::makePart(int part)
     switch (part)
     {
     case 0:
-        m_skyProgram = makeProgram(kSkyFragment, "sky", kNoise, kSkyHorizonGlsl);
+        m_sky.set(makeProgram(kSkyFragment, "sky", kNoise, kSkyHorizonGlsl));
         break;
     case 1: {
         const char *vertex[6] = {kNoise,         kOceanWavesGlsl,         kLandWaterMotionGlsl,
@@ -527,16 +496,16 @@ void PostEffects::makePart(int part)
                                    kWaterSurfaceFragmentGlsl,
                                    kWaterFragment,
                                    kWaterFragmentTail};
-        m_waterProgram = makeProgramParts(vertex, 6, fragment, 9, "water");
-        if (m_waterProgram)
+        m_water.set(makeProgramParts(vertex, 6, fragment, 9, "water"));
+        if (m_water.made())
         {
             // The surface's textures have units of their own from the
             // start: a 3D and a 2D sampler left on the same unit would
             // make every draw with the program fail.
-            glUseProgram(m_waterProgram);
-            glUniform1i(loc(m_waterProgram, "uWaveModel"), 0);
-            glUniform1i(loc(m_waterProgram, "uHeightMaps"), kHeightMapUnit);
-            glUniform1i(loc(m_waterProgram, "uWaveState"), kWaveStateUnit);
+            m_water.use();
+            m_water.integer("uWaveModel", 0);
+            m_water.integer("uHeightMaps", kHeightMapUnit);
+            m_water.integer("uWaveState", kWaveStateUnit);
             glUseProgram(0);
         }
         break;
@@ -544,55 +513,55 @@ void PostEffects::makePart(int part)
     case 2: {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kNoise, kSkyHorizonGlsl, kSsrGlsl, kWetFragment};
-        m_wetProgram = makeProgramParts(vertex, 1, fragment, 4, "wet ground");
+        m_wet.set(makeProgramParts(vertex, 1, fragment, 4, "wet ground"));
         break;
     }
     case 3: {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kSsrGlsl, kSkyHorizonGlsl, kMaterialOpticsGlsl,
                                    kMaterialFragment};
-        m_materialProgram = makeProgramParts(vertex, 1, fragment, 4, "material reflections");
+        m_materials.set(makeProgramParts(vertex, 1, fragment, 4, "material reflections"));
         break;
     }
     case 4:
-        m_ssaoProgram = makeProgram(kSsaoFragment, "ssao", kNoise);
-        m_aoApplyProgram = makeProgram(kAoApplyFragment, "ao apply");
+        m_ssao.set(makeProgram(kSsaoFragment, "ssao", kNoise));
+        m_aoApply.set(makeProgram(kAoApplyFragment, "ao apply"));
         break;
     case 5:
-        m_brightProgram = makeProgram(kBrightFragment, "bright");
-        m_blurProgram = makeProgram(kBlurFragment, "blur");
-        m_murkProgram = makeProgram(kMurkFragment, "night sea glow");
+        m_bright.set(makeProgram(kBrightFragment, "bright"));
+        m_blur.set(makeProgram(kBlurFragment, "blur"));
+        m_murkCopy.set(makeProgram(kMurkFragment, "night sea glow"));
         break;
     case 6:
-        m_shaftBlurProgram = makeProgram(kShaftBlurFragment, "shaft blur");
-        m_raysProgram = makeProgram(kRaysFragment, "god rays");
+        m_shaftBlur.set(makeProgram(kShaftBlurFragment, "shaft blur"));
+        m_godRays.set(makeProgram(kRaysFragment, "god rays"));
         break;
     case 7:
-        m_compositeProgram = makeProgram(kCompositeFragment, "composite");
-        m_styleProgram = makeProgram(kStyleFragment, "style");
-        m_blackProgram = makeProgram(kBlackPointFragment, "sketch black point");
+        m_composite.set(makeProgram(kCompositeFragment, "composite"));
+        m_style.set(makeProgram(kStyleFragment, "style"));
+        m_blackPoint.set(makeProgram(kBlackPointFragment, "sketch black point"));
         break;
     case 8: {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl, kShaftsFragment};
-        m_shaftsProgram = makeProgramParts(vertex, 1, fragment, 4, "light shafts");
+        m_shafts.set(makeProgramParts(vertex, 1, fragment, 4, "light shafts"));
         break;
     }
     case 9: {
         const char *vertex[1] = {kQuadVertex};
         const char *fragment[4] = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl,
                                    kShaftMapFragment};
-        m_shaftMapProgram = makeProgramParts(vertex, 1, fragment, 4, "shaft map");
+        m_shaftMap.set(makeProgramParts(vertex, 1, fragment, 4, "shaft map"));
         break;
     }
     case 10:
-        m_underwaterProgram =
-            makeProgram(kUnderwaterFragment, "underwater", kOceanWavesGlsl, kUnderwaterOpticsGlsl);
+        m_fog.set(
+            makeProgram(kUnderwaterFragment, "underwater", kOceanWavesGlsl, kUnderwaterOpticsGlsl));
         break;
     case 11: {
         const char *vertex[1] = {kParticleVertex};
         const char *fragment[1] = {kParticleFragment};
-        m_particleProgram = makeProgramParts(vertex, 1, fragment, 1, "particles");
+        m_particles.set(makeProgramParts(vertex, 1, fragment, 1, "particles"));
         break;
     }
     case 12:
@@ -603,203 +572,20 @@ void PostEffects::makePart(int part)
     }
 }
 
-// Whether every one was made, and where their uniforms are.
-bool PostEffects::findUniforms()
+std::array<GlProgram *, 18> PostEffects::programs()
 {
-    const bool made = m_skyProgram && m_waterProgram && m_ssaoProgram && m_aoApplyProgram &&
-                      m_brightProgram && m_blurProgram && m_shaftBlurProgram && m_raysProgram &&
-                      m_compositeProgram && m_styleProgram && m_blackProgram &&
-                      m_underwaterProgram && m_shaftsProgram && m_shaftMapProgram &&
-                      m_particleProgram && m_wetProgram && m_murkProgram && m_materialProgram &&
-                      m_coastSdf;
-    if (!made)
-        return false;
+    return {&m_sky,    &m_water,     &m_wet,      &m_materials, &m_ssao,      &m_aoApply,
+            &m_bright, &m_blur,      &m_murkCopy, &m_godRays,   &m_composite, &m_shaftMap,
+            &m_shafts, &m_shaftBlur, &m_fog,      &m_particles, &m_style,     &m_blackPoint};
+}
 
-    m_skyLoc.invViewProj = loc(m_skyProgram, "uInvViewProj");
-    m_skyLoc.sunDir = loc(m_skyProgram, "uSunDir");
-    m_skyLoc.moonDir = loc(m_skyProgram, "uMoonDir");
-    m_skyLoc.sunColor = loc(m_skyProgram, "uSunColor");
-    m_skyLoc.zenith = loc(m_skyProgram, "uZenith");
-    m_skyLoc.horizon = loc(m_skyProgram, "uHorizon");
-    m_skyLoc.day = loc(m_skyProgram, "uDay");
-    m_skyLoc.dusk = loc(m_skyProgram, "uDusk");
-    m_skyLoc.time = loc(m_skyProgram, "uTime");
-    m_skyLoc.overcast = loc(m_skyProgram, "uOvercast");
-    m_skyLoc.cloudQuality = loc(m_skyProgram, "uCloudQuality");
-
-    m_ssaoLoc.depth = loc(m_ssaoProgram, "uDepth");
-    m_ssaoLoc.proj = loc(m_ssaoProgram, "uProj");
-    m_ssaoLoc.invProj = loc(m_ssaoProgram, "uInvProj");
-    m_ssaoLoc.texel = loc(m_ssaoProgram, "uTexel");
-    m_ssaoLoc.radius = loc(m_ssaoProgram, "uRadius");
-    m_ssaoLoc.samples = loc(m_ssaoProgram, "uSamples");
-
-    m_aoApplyLoc.ao = loc(m_aoApplyProgram, "uAO");
-    m_aoApplyLoc.texel = loc(m_aoApplyProgram, "uTexel");
-    m_aoApplyLoc.strength = loc(m_aoApplyProgram, "uStrength");
-
-    m_wetLoc.refraction = loc(m_wetProgram, "uRefraction");
-    m_wetLoc.depth = loc(m_wetProgram, "uDepth");
-    m_wetLoc.proj = loc(m_wetProgram, "uProj");
-    m_wetLoc.invProj = loc(m_wetProgram, "uInvProj");
-    m_wetLoc.invView = loc(m_wetProgram, "uInvView");
-    m_wetLoc.texel = loc(m_wetProgram, "uTexel");
-    m_wetLoc.wetness = loc(m_wetProgram, "uWetness");
-    m_wetLoc.rain = loc(m_wetProgram, "uRain");
-    m_wetLoc.ssrOn = loc(m_wetProgram, "uSsrOn");
-    m_wetLoc.time = loc(m_wetProgram, "uTime");
-    m_wetLoc.waterLevel = loc(m_wetProgram, "uWaterLevel");
-    m_wetLoc.zenith = loc(m_wetProgram, "uZenith");
-    m_wetLoc.horizon = loc(m_wetProgram, "uHorizon");
-    m_murkLoc.src = loc(m_murkProgram, "uSrc");
-    m_murkLoc.depth = loc(m_murkProgram, "uDepth");
-    m_murkLoc.invProj = loc(m_murkProgram, "uInvProj");
-    m_murkLoc.worldY = loc(m_murkProgram, "uWorldY");
-    m_murkLoc.waterLevel = loc(m_murkProgram, "uWaterLevel");
-    m_murkLoc.texel = loc(m_murkProgram, "uTexel");
-    m_wetLoc.sunDir = loc(m_wetProgram, "uSunDir");
-    m_wetLoc.moonDir = loc(m_wetProgram, "uMoonDir");
-    m_wetLoc.sunColor = loc(m_wetProgram, "uSunColor");
-    m_wetLoc.day = loc(m_wetProgram, "uDay");
-    m_wetLoc.dusk = loc(m_wetProgram, "uDusk");
-    m_wetLoc.overcast = loc(m_wetProgram, "uOvercast");
-    m_wetLoc.cloudQuality = loc(m_wetProgram, "uCloudQuality");
-    m_wetLoc.lightDir = loc(m_wetProgram, "uLightDir");
-    m_wetLoc.lightColor = loc(m_wetProgram, "uLightColor");
-    m_materialLoc.material = loc(m_materialProgram, "uMaterial");
-    m_materialLoc.refraction = loc(m_materialProgram, "uRefraction");
-    m_materialLoc.depth = loc(m_materialProgram, "uDepth");
-    m_materialLoc.proj = loc(m_materialProgram, "uProj");
-    m_materialLoc.invProj = loc(m_materialProgram, "uInvProj");
-    m_materialLoc.invView = loc(m_materialProgram, "uInvView");
-    m_materialLoc.texel = loc(m_materialProgram, "uTexel");
-    m_materialLoc.zenith = loc(m_materialProgram, "uZenith");
-    m_materialLoc.horizon = loc(m_materialProgram, "uHorizon");
-    m_materialLoc.sunDir = loc(m_materialProgram, "uSunDir");
-    m_materialLoc.sunColor = loc(m_materialProgram, "uSunColor");
-    m_materialLoc.dusk = loc(m_materialProgram, "uDusk");
-    m_materialLoc.skyAmbient = loc(m_materialProgram, "uSkyAmbient");
-    m_materialLoc.groundAmbient = loc(m_materialProgram, "uGroundAmbient");
-
-    m_waterLoc.reflection = loc(m_waterProgram, "uReflection");
-    m_waterLoc.refraction = loc(m_waterProgram, "uRefraction");
-    m_waterLoc.depth = loc(m_waterProgram, "uDepth");
-    m_waterLoc.shadowMap = loc(m_waterProgram, "uShadowMap");
-    m_waterLoc.coastSdf = loc(m_waterProgram, "uCoastSdf");
-    m_waterLoc.murk = loc(m_waterProgram, "uMurk");
-    m_waterLoc.lightMatrix = loc(m_waterProgram, "uLightMatrix");
-    m_waterLoc.shadowsOn = loc(m_waterProgram, "uShadowsOn");
-    m_waterLoc.shadowTexel = loc(m_waterProgram, "uShadowTexel");
-    m_waterLoc.proj = loc(m_waterProgram, "uProj");
-    m_waterLoc.invProj = loc(m_waterProgram, "uInvProj");
-    m_waterLoc.view = loc(m_waterProgram, "uView");
-    m_waterLoc.screen = loc(m_waterProgram, "uScreen");
-    m_waterLoc.camPos = loc(m_waterProgram, "uCamPos");
-    m_waterLoc.time = loc(m_waterProgram, "uTime");
-    m_waterLoc.lightDir = loc(m_waterProgram, "uLightDir");
-    m_waterLoc.lightColor = loc(m_waterProgram, "uLightColor");
-    m_waterLoc.zenith = loc(m_waterProgram, "uZenith");
-    m_waterLoc.horizon = loc(m_waterProgram, "uHorizon");
-    m_waterLoc.sunDir = loc(m_waterProgram, "uSunDir");
-    m_waterLoc.moonDir = loc(m_waterProgram, "uMoonDir");
-    m_waterLoc.sunColor = loc(m_waterProgram, "uSunColor");
-    m_waterLoc.day = loc(m_waterProgram, "uDay");
-    m_waterLoc.dusk = loc(m_waterProgram, "uDusk");
-    m_waterLoc.night = loc(m_waterProgram, "uNight");
-    m_waterLoc.overcast = loc(m_waterProgram, "uOvercast");
-    m_waterLoc.cloudQuality = loc(m_waterProgram, "uCloudQuality");
-    m_waterLoc.waterLevel = loc(m_waterProgram, "uWaterLevel");
-    m_waterLoc.fogDensity = loc(m_waterProgram, "uFogDensity");
-    m_waterLoc.under = loc(m_waterProgram, "uUnder");
-    m_waterLoc.deepColor = loc(m_waterProgram, "uDeepColor");
-    m_waterLoc.ssrOn = loc(m_waterProgram, "uSsrOn");
-    m_waterLoc.skyOnly = loc(m_waterProgram, "uSkyOnly");
-    m_waterLoc.planarOn = loc(m_waterProgram, "uPlanarOn");
-    m_waterLoc.rain = loc(m_waterProgram, "uRain");
-    m_waterLoc.island = loc(m_waterProgram, "uIsland");
-    m_waterLoc.center = loc(m_waterProgram, "uCenter");
-    m_waterLoc.waveReach = loc(m_waterProgram, "uWaveReach");
-
-    m_particleLoc.camPos = loc(m_particleProgram, "uCamPos");
-    m_particleLoc.time = loc(m_particleProgram, "uTime");
-    m_particleLoc.box = loc(m_particleProgram, "uBox");
-    m_particleLoc.pointScale = loc(m_particleProgram, "uPointScale");
-    m_particleLoc.waterLevel = loc(m_particleProgram, "uWaterLevel");
-    m_particleLoc.mode = loc(m_particleProgram, "uMode");
-    m_particleLoc.color = loc(m_particleProgram, "uColor");
-
-    m_shaftMapLoc.mapCenter = loc(m_shaftMapProgram, "uMapCenter");
-    m_shaftMapLoc.mapSize = loc(m_shaftMapProgram, "uMapSize");
-    m_shaftMapLoc.time = loc(m_shaftMapProgram, "uTime");
-    m_shaftMapLoc.depths = loc(m_shaftMapProgram, "uDepths");
-
-    m_shaftsLoc.shaftNear = loc(m_shaftsProgram, "uShaftNear");
-    m_shaftsLoc.shaftFar = loc(m_shaftsProgram, "uShaftFar");
-    m_shaftsLoc.mapCenter = loc(m_shaftsProgram, "uMapCenter");
-    m_shaftsLoc.mapSize = loc(m_shaftsProgram, "uMapSize");
-    m_shaftsLoc.depth = loc(m_shaftsProgram, "uDepth");
-    m_shaftsLoc.shadowMap = loc(m_shaftsProgram, "uShadowMap");
-    m_shaftsLoc.lightMatrix = loc(m_shaftsProgram, "uLightMatrix");
-    m_shaftsLoc.shadowsOn = loc(m_shaftsProgram, "uShadowsOn");
-    m_shaftsLoc.farShadowMap = loc(m_shaftsProgram, "uFarShadowMap");
-    m_shaftsLoc.farMatrix = loc(m_shaftsProgram, "uFarMatrix");
-    m_shaftsLoc.farOn = loc(m_shaftsProgram, "uFarOn");
-    m_shaftsLoc.invViewProj = loc(m_shaftsProgram, "uInvViewProj");
-    m_shaftsLoc.camPos = loc(m_shaftsProgram, "uCamPos");
-    m_shaftsLoc.lightDir = loc(m_shaftsProgram, "uLightDir");
-    m_shaftsLoc.lightColor = loc(m_shaftsProgram, "uLightColor");
-    m_shaftsLoc.waterLevel = loc(m_shaftsProgram, "uWaterLevel");
-    m_shaftsLoc.time = loc(m_shaftsProgram, "uTime");
-    m_shaftsLoc.headOn = loc(m_shaftsProgram, "uHeadOn");
-    m_shaftsLoc.headPos = loc(m_shaftsProgram, "uHeadPos");
-    m_shaftsLoc.headDir = loc(m_shaftsProgram, "uHeadDir");
-    m_shaftsLoc.steps = loc(m_shaftsProgram, "uSteps");
-
-    m_underwaterLoc.scene = loc(m_underwaterProgram, "uScene");
-    m_underwaterLoc.depth = loc(m_underwaterProgram, "uDepth");
-    m_underwaterLoc.shafts = loc(m_underwaterProgram, "uShafts");
-    m_underwaterLoc.invViewProj = loc(m_underwaterProgram, "uInvViewProj");
-    m_underwaterLoc.camPos = loc(m_underwaterProgram, "uCamPos");
-    m_underwaterLoc.shallowColor = loc(m_underwaterProgram, "uShallowColor");
-    m_underwaterLoc.deepColor = loc(m_underwaterProgram, "uDeepColor");
-    m_underwaterLoc.lightDir = loc(m_underwaterProgram, "uLightDir");
-    m_underwaterLoc.lightColor = loc(m_underwaterProgram, "uLightColor");
-    m_underwaterLoc.waterLevel = loc(m_underwaterProgram, "uWaterLevel");
-
-    m_blurLoc.src = loc(m_blurProgram, "uSrc");
-    m_blurLoc.step = loc(m_blurProgram, "uStep");
-
-    m_shaftBlurLoc.src = loc(m_shaftBlurProgram, "uSrc");
-    m_shaftBlurLoc.depth = loc(m_shaftBlurProgram, "uDepth");
-    m_shaftBlurLoc.invProj = loc(m_shaftBlurProgram, "uInvProj");
-    m_shaftBlurLoc.step = loc(m_shaftBlurProgram, "uStep");
-
-    m_brightLoc.scene = loc(m_brightProgram, "uScene");
-    m_brightLoc.texel = loc(m_brightProgram, "uTexel");
-
-    m_raysLoc.depth = loc(m_raysProgram, "uDepth");
-    m_raysLoc.scene = loc(m_raysProgram, "uScene");
-    m_raysLoc.sunUV = loc(m_raysProgram, "uSunUV");
-    m_raysLoc.aspect = loc(m_raysProgram, "uAspect");
-
-    m_compositeLoc.scene = loc(m_compositeProgram, "uScene");
-    m_compositeLoc.bloom = loc(m_compositeProgram, "uBloom");
-    m_compositeLoc.rays = loc(m_compositeProgram, "uRays");
-    m_compositeLoc.bloomOn = loc(m_compositeProgram, "uBloomOn");
-    m_compositeLoc.rayColor = loc(m_compositeProgram, "uRayColor");
-    m_compositeLoc.exposure = loc(m_compositeProgram, "uExposure");
-    m_compositeLoc.vibrance = loc(m_compositeProgram, "uVibrance");
-    m_compositeLoc.under = loc(m_compositeProgram, "uUnder");
-    m_styleLoc.picture = loc(m_styleProgram, "uPicture");
-    m_styleLoc.scene = loc(m_styleProgram, "uScene");
-    m_styleLoc.depth = loc(m_styleProgram, "uDepth");
-    m_styleLoc.invProj = loc(m_styleProgram, "uInvProj");
-    m_styleLoc.texel = loc(m_styleProgram, "uTexel");
-    m_styleLoc.style = loc(m_styleProgram, "uStyle");
-    m_styleLoc.under = loc(m_styleProgram, "uUnder");
-    m_styleLoc.black = loc(m_styleProgram, "uBlack");
-    m_blackLoc = loc(m_blackProgram, "uPicture");
-    return true;
+// Whether every one was made.
+bool PostEffects::allMade()
+{
+    for (const GlProgram *program : programs())
+        if (!program->made())
+            return false;
+    return m_coastSdf != 0;
 }
 
 void PostEffects::createTarget(Target &t, int width, int height, bool withDepth,
@@ -1015,16 +801,16 @@ void PostEffects::endReflection()
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
 }
 
-void PostEffects::beginScene()
+void PostEffects::beginScene(const SkyState &sky, float time, bool underwater)
 {
     bindTarget(m_scene);
     glDepthMask(GL_TRUE);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-    glGetFloatv(GL_MODELVIEW_MATRIX, m_view);
-    glGetFloatv(GL_PROJECTION_MATRIX, m_proj);
-    if (!invert(m_proj, m_invProj))
-        identity(m_invProj);
+    float view[16], proj[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, view);
+    glGetFloatv(GL_PROJECTION_MATRIX, proj);
+    m_frame = SeaUniforms::frame(sky, proj, view, m_width, m_height, time, waterLevel, underwater);
 }
 
 void PostEffects::drawSky(const SkyState &sky, float time, bool behind)
@@ -1034,29 +820,11 @@ void PostEffects::drawSky(const SkyState &sky, float time, bool behind)
         glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
     float view[16];
     float proj[16];
-    float viewProj[16];
-    float invViewProj[16];
     glGetFloatv(GL_MODELVIEW_MATRIX, view);
     glGetFloatv(GL_PROJECTION_MATRIX, proj);
-    multiply(proj, view, viewProj);
-    if (!invert(viewProj, invViewProj))
-        identity(invViewProj);
 
-    float sunColor[3];
-    SeaPlan::sunColour(sky, sunColor);
-
-    glUseProgram(m_skyProgram);
-    glUniformMatrix4fv(m_skyLoc.invViewProj, 1, GL_FALSE, invViewProj);
-    glUniform3fv(m_skyLoc.sunDir, 1, sky.sunDir);
-    glUniform3fv(m_skyLoc.moonDir, 1, sky.moonDir);
-    glUniform3fv(m_skyLoc.sunColor, 1, sunColor);
-    glUniform3fv(m_skyLoc.zenith, 1, sky.zenith);
-    glUniform3fv(m_skyLoc.horizon, 1, sky.horizon);
-    glUniform1f(m_skyLoc.day, sky.day);
-    glUniform1f(m_skyLoc.dusk, sky.dusk);
-    glUniform1f(m_skyLoc.time, time);
-    glUniform1f(m_skyLoc.overcast, sky.overcast);
-    glUniform1i(m_skyLoc.cloudQuality, m_cloudsPlan.skyQuality()); // (Clouds)
+    m_sky.use();
+    SeaUniforms::sky(m_sky, sky, proj, view, time, m_cloudsPlan);
     if (!behind)
     {
         fullscreenQuad();
@@ -1092,30 +860,21 @@ void PostEffects::drawSky(const SkyState &sky, float time, bool behind)
 void PostEffects::applySSAO()
 {
     bindTarget(m_halfA);
-    glUseProgram(m_ssaoProgram);
-    bindTexture(0, m_scene.depth);
-    glUniform1i(m_ssaoLoc.depth, 0);
-    glUniformMatrix4fv(m_ssaoLoc.proj, 1, GL_FALSE, m_proj);
-    glUniformMatrix4fv(m_ssaoLoc.invProj, 1, GL_FALSE, m_invProj);
-    glUniform2f(m_ssaoLoc.texel, 2.0f / static_cast<float>(m_width),
-                2.0f / static_cast<float>(m_height));
-    glUniform1f(m_ssaoLoc.radius, SeaPlan::kSsaoRadius);
-    glUniform1i(m_ssaoLoc.samples, m_ssaoPlan.samples);
+    m_ssao.use();
+    m_ssao.texture("uDepth", 0, m_scene.depth);
+    SeaUniforms::ssao(m_ssao, m_frame, m_ssaoPlan);
     fullscreenQuad();
     unbindTextures(1);
 
     // Depth-aware bilateral blur smooths half-res AO without dark halos across
     // silhouettes of trees, rails and posts against bright sky.
-    bilateralBlur(m_halfA, m_halfB, m_scene.depth, SeaPlan::kAoBlurRadius);
+    depthBlur(m_halfA, m_halfB, m_scene.depth, SeaPlan::kAoBlurRadius);
 
     // Multiply the blurred occlusion into the scene colour.
     bindTarget(m_scene);
-    glUseProgram(m_aoApplyProgram);
-    bindTexture(0, m_halfA.color);
-    glUniform1i(m_aoApplyLoc.ao, 0);
-    glUniform2f(m_aoApplyLoc.texel, 1.0f / static_cast<float>(m_halfA.width),
-                1.0f / static_cast<float>(m_halfA.height));
-    glUniform1f(m_aoApplyLoc.strength, SeaPlan::kAoStrength);
+    m_aoApply.use();
+    m_aoApply.texture("uAO", 0, m_halfA.color);
+    SeaUniforms::aoApply(m_aoApply, m_halfA.width, m_halfA.height, SeaPlan::kAoStrength);
     glPushAttrib(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ZERO, GL_SRC_COLOR);
@@ -1125,8 +884,7 @@ void PostEffects::applySSAO()
     glUseProgram(0);
 }
 
-void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness, float rain,
-                                 float time)
+void PostEffects::applyWetGround(float wetness, float rain)
 {
     // The reflections read the scene, so they need a copy of it.
     glBindFramebuffer(GL_READ_FRAMEBUFFER, m_scene.fbo);
@@ -1136,39 +894,11 @@ void PostEffects::applyWetGround(const AdvancedLighting &lighting, float wetness
                       GL_NEAREST);
     bindTarget(m_scene);
 
-    float invView[16];
-    if (!invert(m_view, invView))
-        identity(invView);
-    const SkyState &sky = lighting.sky();
-    float sunColor[3];
-    SeaPlan::sunColour(sky, sunColor);
-
-    glUseProgram(m_wetProgram);
-    bindTexture(0, m_copy.color);
-    bindTexture(1, m_copy.depth);
-    glUniform1i(m_wetLoc.refraction, 0);
-    glUniform1i(m_wetLoc.depth, 1);
-    glUniformMatrix4fv(m_wetLoc.proj, 1, GL_FALSE, m_proj);
-    glUniformMatrix4fv(m_wetLoc.invProj, 1, GL_FALSE, m_invProj);
-    glUniformMatrix4fv(m_wetLoc.invView, 1, GL_FALSE, invView);
-    glUniform2f(m_wetLoc.texel, 1.0f / static_cast<float>(m_width),
-                1.0f / static_cast<float>(m_height));
-    glUniform1f(m_wetLoc.wetness, wetness);
-    glUniform1f(m_wetLoc.rain, rain);
-    glUniform1i(m_wetLoc.ssrOn, m_reflectionsPlan.screenSpace ? 1 : 0); // (Water Reflections)
-    glUniform1f(m_wetLoc.time, time);
-    glUniform1f(m_wetLoc.waterLevel, waterLevel);
-    glUniform3fv(m_wetLoc.zenith, 1, sky.zenith);
-    glUniform3fv(m_wetLoc.horizon, 1, sky.horizon);
-    glUniform3fv(m_wetLoc.sunDir, 1, sky.sunDir);
-    glUniform3fv(m_wetLoc.moonDir, 1, sky.moonDir);
-    glUniform3fv(m_wetLoc.sunColor, 1, sunColor);
-    glUniform1f(m_wetLoc.day, sky.day);
-    glUniform1f(m_wetLoc.dusk, sky.dusk);
-    glUniform1f(m_wetLoc.overcast, sky.overcast);
-    glUniform1i(m_wetLoc.cloudQuality, m_cloudsPlan.workedOutQuality()); // (Clouds)
-    glUniform3fv(m_wetLoc.lightDir, 1, sky.lightDir);
-    glUniform3fv(m_wetLoc.lightColor, 1, sky.lightColor);
+    m_wet.use();
+    m_wet.texture("uRefraction", 0, m_copy.color);
+    m_wet.texture("uDepth", 1, m_copy.depth);
+    SeaUniforms::wetGround(m_wet, m_frame, wetness, rain, m_reflectionsPlan.screenSpace,
+                           m_cloudsPlan);
     glPushAttrib(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1229,35 +959,11 @@ void PostEffects::applyMaterialReflections(const AdvancedLighting &lighting)
                       GL_NEAREST);
     bindTarget(m_scene);
 
-    float invView[16];
-    if (!invert(m_view, invView))
-        identity(invView);
-    const SkyState &sky = lighting.sky();
-    float sunColor[3];
-    SeaPlan::sunColour(sky, sunColor); // (as the light shader's, till the sun's square sinks)
-    // the ambient light the light shader lights with (AdvancedLighting::prepare)
-    const float *skyAmbient = lighting.skyAmbient();
-    const float *groundAmbient = lighting.groundAmbient();
-
-    glUseProgram(m_materialProgram);
-    bindTexture(0, m_copy.color);
-    bindTexture(1, m_copy.depth);
-    bindTexture(2, m_materialTarget);
-    glUniform1i(m_materialLoc.refraction, 0);
-    glUniform1i(m_materialLoc.depth, 1);
-    glUniform1i(m_materialLoc.material, 2);
-    glUniformMatrix4fv(m_materialLoc.proj, 1, GL_FALSE, m_proj);
-    glUniformMatrix4fv(m_materialLoc.invProj, 1, GL_FALSE, m_invProj);
-    glUniformMatrix4fv(m_materialLoc.invView, 1, GL_FALSE, invView);
-    glUniform2f(m_materialLoc.texel, 1.0f / static_cast<float>(m_width),
-                1.0f / static_cast<float>(m_height));
-    glUniform3fv(m_materialLoc.zenith, 1, sky.zenith);
-    glUniform3fv(m_materialLoc.horizon, 1, sky.horizon);
-    glUniform3fv(m_materialLoc.sunDir, 1, sky.sunDir);
-    glUniform3fv(m_materialLoc.sunColor, 1, sunColor);
-    glUniform1f(m_materialLoc.dusk, sky.dusk);
-    glUniform3fv(m_materialLoc.skyAmbient, 1, skyAmbient);
-    glUniform3fv(m_materialLoc.groundAmbient, 1, groundAmbient);
+    m_materials.use();
+    m_materials.texture("uRefraction", 0, m_copy.color);
+    m_materials.texture("uDepth", 1, m_copy.depth);
+    m_materials.texture("uMaterial", 2, m_materialTarget);
+    SeaUniforms::materials(m_materials, m_frame, lighting.plan());
     glPushAttrib(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
@@ -1344,19 +1050,11 @@ void PostEffects::copyScene(bool murk)
     // there (uMurk; nothing reads it by day, under water or on the ponds)
     if (murk)
     {
-        float worldY[4];
-        SeaPlan::worldHeightRow(m_view, worldY);
-        glUseProgram(m_murkProgram);
+        m_murkCopy.use();
         bindTarget(m_murk);
-        bindTexture(0, m_copy.color);
-        bindTexture(1, m_copy.depth);
-        glUniform1i(m_murkLoc.src, 0);
-        glUniform1i(m_murkLoc.depth, 1);
-        glUniformMatrix4fv(m_murkLoc.invProj, 1, GL_FALSE, m_invProj);
-        glUniform4fv(m_murkLoc.worldY, 1, worldY);
-        glUniform1f(m_murkLoc.waterLevel, waterLevel);
-        glUniform2f(m_murkLoc.texel, 1.0f / static_cast<float>(m_width),
-                    1.0f / static_cast<float>(m_height));
+        m_murkCopy.texture("uSrc", 0, m_copy.color);
+        m_murkCopy.texture("uDepth", 1, m_copy.depth);
+        SeaUniforms::murk(m_murkCopy, m_frame);
         fullscreenQuad();
         bindTexture(1, 0);
         for (float radius : SeaPlan::kMurkRadii)
@@ -1365,94 +1063,48 @@ void PostEffects::copyScene(bool murk)
     bindTarget(m_scene);
 }
 
-void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float time, bool orthographic,
-                                  bool underwater, float rain, int island)
+void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float rain, bool island)
 {
-    float invView[16];
-    if (!invert(m_view, invView))
-        identity(invView);
-    const SkyState &sky = lighting.sky();
-    glUseProgram(m_waterProgram);
-    bindTexture(0, m_reflection.color);
-    bindTexture(1, m_copy.color);
-    bindTexture(2, m_copy.depth);
-    bindTexture(3, lighting.shadowTexture());
-    bindTexture(4, m_coastSdf);
-    bindTexture(kMurkUnit, m_murk.color);
-    glUniform1i(m_waterLoc.reflection, 0);
-    glUniform1i(m_waterLoc.refraction, 1);
-    glUniform1i(m_waterLoc.depth, 2);
-    glUniform1i(m_waterLoc.shadowMap, 3);
-    glUniform1i(m_waterLoc.coastSdf, 4);
-    glUniform1i(m_waterLoc.murk, kMurkUnit);
-    glUniformMatrix4fv(m_waterLoc.lightMatrix, 1, GL_FALSE, lighting.lightMatrix());
-    glUniform1i(m_waterLoc.shadowsOn, lighting.shadowMapValid() ? 1 : 0);
-    // (the fine map's texel at this Shadows level, as VulkanSea's plan.fine.texel)
-    glUniform1f(m_waterLoc.shadowTexel, 1.0f / static_cast<float>(lighting.fineShadowSize()));
-    glUniformMatrix4fv(m_waterLoc.proj, 1, GL_FALSE, m_proj);
-    glUniformMatrix4fv(m_waterLoc.invProj, 1, GL_FALSE, m_invProj);
-    glUniformMatrix4fv(m_waterLoc.view, 1, GL_FALSE, m_view);
-    glUniform2f(m_waterLoc.screen, static_cast<float>(m_width), static_cast<float>(m_height));
-    glUniform3f(m_waterLoc.camPos, invView[12], invView[13], invView[14]);
-    glUniform1f(m_waterLoc.time, time);
-    glUniform3fv(m_waterLoc.lightDir, 1, sky.lightDir);
-    glUniform3fv(m_waterLoc.lightColor, 1, sky.lightColor);
-    glUniform3fv(m_waterLoc.zenith, 1, sky.zenith);
-    glUniform3fv(m_waterLoc.horizon, 1, sky.horizon);
-    {
-        float sunColor[3];
-        SeaPlan::sunColour(sky, sunColor);
-        glUniform3fv(m_waterLoc.sunDir, 1, sky.sunDir);
-        glUniform3fv(m_waterLoc.moonDir, 1, sky.moonDir);
-        glUniform3fv(m_waterLoc.sunColor, 1, sunColor);
-        glUniform1f(m_waterLoc.day, sky.day);
-        glUniform1f(m_waterLoc.dusk, sky.dusk);
-        glUniform1f(m_waterLoc.night, sky.night);
-        glUniform1f(m_waterLoc.overcast, sky.overcast);
-        glUniform1i(m_waterLoc.cloudQuality, m_cloudsPlan.workedOutQuality()); // (Clouds)
-        glUniform1f(m_waterLoc.waterLevel, waterLevel);
-    }
-    glUniform1f(m_waterLoc.fogDensity, SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
-    glUniform1i(m_waterLoc.under, underwater ? 1 : 0);
-    glUniform3fv(m_waterLoc.deepColor, 1, m_deepColor);
-    // (World > Reflect: Sky reads the sky map and wins over Water
-    // Reflections: no mirrored view and no screen-space rays)
-    glUniform1i(m_waterLoc.ssrOn,
-                !orthographic && !m_skyMapped && m_reflectionsPlan.screenSpace ? 1 : 0);
-    glUniform1i(m_waterLoc.skyOnly, m_skyMapped ? 1 : 0);
-    glUniform1i(m_waterLoc.planarOn, m_reflectionsPlan.mirror && !m_skyMapped ? 1 : 0);
-    glUniform1f(m_waterLoc.rain, rain);
-    glUniform1i(m_waterLoc.island, island);
+    m_water.use();
+    m_water.texture("uReflection", 0, m_reflection.color);
+    m_water.texture("uRefraction", 1, m_copy.color);
+    m_water.texture("uDepth", 2, m_copy.depth);
+    m_water.texture("uShadowMap", 3, lighting.shadowTexture());
+    m_water.texture("uCoastSdf", 4, m_coastSdf);
+    m_water.texture("uMurk", kMurkUnit, m_murk.color);
+    SeaUniforms::Water water;
+    water.island = island;
+    water.rain = rain;
+    water.shadowsOn = lighting.shadowMapValid();
+    water.traced = m_reflectionsPlan.screenSpace;
+    water.mirrored = m_reflectionsPlan.mirror;
+    water.skyMapped = m_skyMapped;
+    water.clouds = m_cloudsPlan;
+    SeaUniforms::water(m_water, m_frame, lighting.plan(), water);
 }
 
-void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool orthographic,
-                            bool underwater, float rain)
+void PostEffects::drawWater(const AdvancedLighting &lighting, float rain)
 {
     PerfScope part(PerfStage::Water);
-    float invView[16];
-    if (!invert(m_view, invView))
-        identity(invView);
-
     // Put the fine grid where the camera is looking (SeaPlan), snapped to
     // the cell size so the vertices do not swim as the camera moves.
-    const float reach = SeaPlan::gridReach();
     float cx, cz;
-    SeaPlan::gridCentre(invView, waterLevel, orthographic, cx, cz);
+    SeaPlan::gridCentre(m_frame.invView, waterLevel, SeaPlan::orthographic(m_frame.projection), cx,
+                        cz);
     // the wave equation's grid stays round the same place; its steps due
     // run now, before the scene is copied (they draw into frame buffers
     // of their own)
     const bool fine = WaterWaves::fineMesh(m_surface.model());
-    m_surface.simulate(time, cx, cz);
+    m_surface.simulate(m_frame.time, cx, cz);
     // (the night glow's copy only when the shader will read it: above the
     // sea once the dusk has faded)
-    copyScene(SeaPlan::murkWanted(lighting.sky(), underwater) &&
+    copyScene(SeaPlan::murkWanted(m_frame.sky, m_frame.underwater) &&
               !m_skyMapped); // (the sky map reads no scene)
     SeaPlan::snapCentre(fine, cx, cz);
 
-    useWaterProgram(lighting, time, orthographic, underwater, rain, 0);
-    glUniform2f(m_waterLoc.center, cx, cz);
-    glUniform1f(m_waterLoc.waveReach, reach);
-    m_surface.bind(m_waterProgram, kHeightMapUnit, kWaveStateUnit);
+    useWaterProgram(lighting, rain, false);
+    SeaUniforms::waterGrid(m_water, cx, cz);
+    m_surface.bind(m_water, kHeightMapUnit, kWaveStateUnit);
 
     glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_POLYGON_BIT);
     glEnable(GL_DEPTH_TEST);
@@ -1482,8 +1134,8 @@ void PostEffects::drawWater(const AdvancedLighting &lighting, float time, bool o
     glUseProgram(0);
 }
 
-void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time, bool orthographic,
-                                   float rain, SceneCallbacks &scene)
+void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float rain,
+                                   SceneCallbacks &scene)
 {
     // no pond, stream or fall in view: nothing to draw, and no copy of the
     // whole picture for it (the passes after it copy what they read)
@@ -1493,13 +1145,12 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
     // With the eye in it (a fall, a pond) the faces seen from outside come
     // first, the others with those in the picture they look through: a fall
     // is seen from under the pond beside it.
-    float invView[16];
-    const bool within = invert(m_view, invView) && scene.surfaceWaterRound(invView + 12);
+    const bool within = scene.surfaceWaterRound(m_frame.eye());
     for (int side = 0; side < (within ? 2 : 1); ++side)
     {
         // after the sea, so the water on land sees the sea through it too
         copyScene(false);
-        useWaterProgram(lighting, time, orthographic, false, rain, 1);
+        useWaterProgram(lighting, rain, true);
 
         glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_POLYGON_BIT | GL_CURRENT_BIT);
         glEnable(GL_DEPTH_TEST);
@@ -1510,7 +1161,8 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
         if (within)
         {
             glEnable(GL_CULL_FACE);
-            glFrontFace(BlockMesh::counterClockwiseFront(m_view, m_proj) ? GL_CCW : GL_CW);
+            glFrontFace(BlockMesh::counterClockwiseFront(m_frame.view, m_frame.projection) ? GL_CCW
+                                                                                           : GL_CW);
             glCullFace(side == 0 ? GL_BACK : GL_FRONT);
         }
         glDepthMask(GL_TRUE);
@@ -1529,34 +1181,14 @@ void PostEffects::drawSurfaceWater(const AdvancedLighting &lighting, float time,
     }
 }
 
-void PostEffects::setUnderwaterCamera(const float cameraPos[3], const SkyState &sky)
+void PostEffects::drawRain(float rain)
 {
-    // The water around the camera (SeaPlan).
-    for (int i = 0; i < 3; ++i)
-        m_camera[i] = cameraPos[i];
-    SeaPlan::waterColours(waterLevel, cameraPos, sky, m_shallowColor, m_deepColor);
-}
-
-void PostEffects::drawRain(const SkyState &sky, float time, float rain)
-{
-    float invView[16];
-    if (!invert(m_view, invView))
-        identity(invView);
     if (m_rainSeeds.empty())
         m_rainSeeds = SeaPlan::rainSeeds();
     // (Particles: a share of them, RenderPlan::particles)
     const int streaks = RenderPlan::particleCount(SeaPlan::rainStreaks(rain), m_particlesPlan);
-    float colour[3];
-    SeaPlan::rainColour(sky.day, colour);
-
-    glUseProgram(m_particleProgram);
-    glUniform3f(m_particleLoc.camPos, invView[12], invView[13], invView[14]);
-    glUniform1f(m_particleLoc.time, time);
-    glUniform1f(m_particleLoc.box, SeaPlan::kRainBox);
-    glUniform1f(m_particleLoc.pointScale, 1.0f);
-    glUniform1f(m_particleLoc.waterLevel, waterLevel);
-    glUniform1i(m_particleLoc.mode, 2);
-    glUniform3fv(m_particleLoc.color, 1, colour);
+    m_particles.use();
+    SeaUniforms::particles(m_particles, m_frame, SeaUniforms::Points::Rain);
 
     glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT | GL_LINE_BIT);
     glEnable(GL_DEPTH_TEST);
@@ -1572,21 +1204,11 @@ void PostEffects::drawRain(const SkyState &sky, float time, float rain)
     glUseProgram(0);
 }
 
-void PostEffects::drawParticles(const SkyState &sky, float time)
+void PostEffects::drawParticles()
 {
     if (m_specks.empty())
         m_specks = SeaPlan::specks();
     const std::vector<float> bubbles = SeaPlan::bubbles(bubbleSources);
-    float speckColour[3], bubbleColour[3];
-    SeaPlan::particleColours(sky.day, speckColour, bubbleColour);
-
-    glUseProgram(m_particleProgram);
-    glUniform3fv(m_particleLoc.camPos, 1, m_camera);
-    glUniform1f(m_particleLoc.time, time);
-    glUniform1f(m_particleLoc.box, 36.0f);
-    glUniform1f(m_particleLoc.pointScale, SeaPlan::pointScale(m_proj, m_height));
-    glUniform1f(m_particleLoc.waterLevel, waterLevel);
-
     glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -1595,8 +1217,8 @@ void PostEffects::drawParticles(const SkyState &sky, float time)
     glEnable(GL_PROGRAM_POINT_SIZE);
     glEnable(GL_POINT_SPRITE);
 
-    glUniform1i(m_particleLoc.mode, 0);
-    glUniform3fv(m_particleLoc.color, 1, speckColour);
+    m_particles.use();
+    SeaUniforms::particles(m_particles, m_frame, SeaUniforms::Points::Specks);
     // (Particles: the first of them, RenderPlan::particles; the bubbles
     // from every source, SeaPlan::bubbles)
     const size_t specks = static_cast<size_t>(
@@ -1608,8 +1230,7 @@ void PostEffects::drawParticles(const SkyState &sky, float time)
         glVertex3f(m_specks[i], m_specks[i + 1], m_specks[i + 2]);
     glEnd();
 
-    glUniform1i(m_particleLoc.mode, 1);
-    glUniform3fv(m_particleLoc.color, 1, bubbleColour);
+    SeaUniforms::particles(m_particles, m_frame, SeaUniforms::Points::Bubbles);
     glBegin(GL_POINTS);
     for (size_t i = 0; i + 3 < bubbles.size() && i < 4 * bubbleCount; i += 4)
         glVertex4f(bubbles[i], bubbles[i + 1], bubbles[i + 2], bubbles[i + 3]);
@@ -1619,7 +1240,7 @@ void PostEffects::drawParticles(const SkyState &sky, float time)
     glUseProgram(0);
 }
 
-void PostEffects::applyUnderwater(const AdvancedLighting &lighting, float time)
+void PostEffects::applyUnderwater(const AdvancedLighting &lighting)
 {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, m_scene.fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_copy.fbo);
@@ -1627,95 +1248,52 @@ void PostEffects::applyUnderwater(const AdvancedLighting &lighting, float time)
                       GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
                       GL_NEAREST);
 
-    float viewProj[16];
-    float invViewProj[16];
-    multiply(m_proj, m_view, viewProj);
-    if (!invert(viewProj, invViewProj))
-        identity(invViewProj);
-
-    drawShafts(lighting, invViewProj, time);
-
+    drawShafts(lighting);
     // Fog the scene and add the shafts.
-    fogUnderwater(lighting, invViewProj);
+    fogUnderwater();
 }
 
 // The shafts into m_rays at half size: the shaft map, then the rays.
-void PostEffects::drawShafts(const AdvancedLighting &lighting, const float invViewProj[16],
-                             float time)
+void PostEffects::drawShafts(const AdvancedLighting &lighting)
 {
-    const SkyState &sky = lighting.sky();
     // The shaft map: a square round the camera (SeaPlan::shaftMap).
-    const SeaPlan::ShaftMap map = SeaPlan::shaftMap(sky.lightDir, m_camera, waterLevel);
     if (m_shaftNear.fbo == 0)
     {
         createTarget(m_shaftNear, SeaPlan::kShaftTexels, SeaPlan::kShaftTexels, false, false);
         createTarget(m_shaftFar, SeaPlan::kShaftTexels, SeaPlan::kShaftTexels, false, false);
     }
-    glUseProgram(m_shaftMapProgram);
-    glUniform2fv(m_shaftMapLoc.mapCenter, 1, map.centre);
-    glUniform1f(m_shaftMapLoc.mapSize, SeaPlan::kShaftMapSize);
-    glUniform1f(m_shaftMapLoc.time, time);
+    m_shaftMap.use();
     bindTarget(m_shaftNear);
-    glUniform4fv(m_shaftMapLoc.depths, 1, map.nearDepths);
+    SeaUniforms::shaftMap(m_shaftMap, m_frame, false);
     fullscreenQuad();
     bindTarget(m_shaftFar);
-    glUniform4fv(m_shaftMapLoc.depths, 1, map.farDepths);
+    SeaUniforms::shaftMap(m_shaftMap, m_frame, true);
     fullscreenQuad();
 
     // Light shafts at half size (the expensive part), smoothed with a
     // depth-aware blur to hide dither without haloing foreground geometry.
     bindTarget(m_rays);
-    glUseProgram(m_shaftsProgram);
-    bindTexture(3, m_shaftNear.color);
-    bindTexture(4, m_shaftFar.color);
-    glUniform1i(m_shaftsLoc.shaftNear, 3);
-    glUniform1i(m_shaftsLoc.shaftFar, 4);
-    glUniform2fv(m_shaftsLoc.mapCenter, 1, map.centre);
-    glUniform1f(m_shaftsLoc.mapSize, SeaPlan::kShaftMapSize);
-    bindTexture(0, m_copy.depth);
-    bindTexture(1, lighting.shadowTexture());
-    bindTexture(2, lighting.farShadowTexture());
-    glUniform1i(m_shaftsLoc.depth, 0);
-    glUniform1i(m_shaftsLoc.shadowMap, 1);
-    glUniformMatrix4fv(m_shaftsLoc.lightMatrix, 1, GL_FALSE, lighting.lightMatrix());
-    glUniform1i(m_shaftsLoc.shadowsOn, lighting.shadowMapValid() ? 1 : 0);
-    glUniform1i(m_shaftsLoc.farShadowMap, 2);
-    glUniformMatrix4fv(m_shaftsLoc.farMatrix, 1, GL_FALSE, lighting.farMatrix());
-    glUniform1i(m_shaftsLoc.farOn,
-                (lighting.shadowMapValid() && lighting.farShadowValid()) ? 1 : 0);
-    glUniformMatrix4fv(m_shaftsLoc.invViewProj, 1, GL_FALSE, invViewProj);
-    glUniform3fv(m_shaftsLoc.camPos, 1, m_camera);
-    glUniform3fv(m_shaftsLoc.lightDir, 1, sky.lightDir);
-    glUniform3fv(m_shaftsLoc.lightColor, 1, sky.lightColor);
-    glUniform1f(m_shaftsLoc.waterLevel, waterLevel);
-    glUniform1f(m_shaftsLoc.time, time);
-    glUniform1i(m_shaftsLoc.headOn, lighting.headlightOn() ? 1 : 0);
-    glUniform3fv(m_shaftsLoc.headPos, 1, lighting.headlightPosition());
-    glUniform3fv(m_shaftsLoc.headDir, 1, lighting.headlightDirection());
-    glUniform1i(m_shaftsLoc.steps, m_underwaterPlan.shaftSteps);
+    m_shafts.use();
+    m_shafts.texture("uShaftNear", 3, m_shaftNear.color);
+    m_shafts.texture("uShaftFar", 4, m_shaftFar.color);
+    m_shafts.texture("uDepth", 0, m_copy.depth);
+    m_shafts.texture("uShadowMap", 1, lighting.shadowTexture());
+    m_shafts.texture("uFarShadowMap", 2, lighting.farShadowTexture());
+    SeaUniforms::shafts(m_shafts, m_frame, lighting.plan(), lighting.shadowMapValid(),
+                        lighting.shadowMapValid() && lighting.farShadowValid(), m_underwaterPlan);
     fullscreenQuad();
     unbindTextures(5);
-    bilateralBlur(m_rays, m_halfB, m_copy.depth, SeaPlan::kShaftBlurRadius);
+    depthBlur(m_rays, m_halfB, m_copy.depth, SeaPlan::kShaftBlurRadius);
 }
 
-void PostEffects::fogUnderwater(const AdvancedLighting &lighting, const float invViewProj[16])
+void PostEffects::fogUnderwater()
 {
-    const SkyState &sky = lighting.sky();
     bindTarget(m_scene);
-    glUseProgram(m_underwaterProgram);
-    bindTexture(0, m_copy.color);
-    bindTexture(1, m_copy.depth);
-    bindTexture(2, m_rays.color);
-    glUniform1i(m_underwaterLoc.scene, 0);
-    glUniform1i(m_underwaterLoc.depth, 1);
-    glUniform1i(m_underwaterLoc.shafts, 2);
-    glUniformMatrix4fv(m_underwaterLoc.invViewProj, 1, GL_FALSE, invViewProj);
-    glUniform3fv(m_underwaterLoc.camPos, 1, m_camera);
-    glUniform3fv(m_underwaterLoc.shallowColor, 1, m_shallowColor);
-    glUniform3fv(m_underwaterLoc.deepColor, 1, m_deepColor);
-    glUniform3fv(m_underwaterLoc.lightDir, 1, sky.lightDir);
-    glUniform3fv(m_underwaterLoc.lightColor, 1, sky.lightColor);
-    glUniform1f(m_underwaterLoc.waterLevel, waterLevel);
+    m_fog.use();
+    m_fog.texture("uScene", 0, m_copy.color);
+    m_fog.texture("uDepth", 1, m_copy.depth);
+    m_fog.texture("uShafts", 2, m_rays.color);
+    SeaUniforms::fog(m_fog, m_frame);
     fullscreenQuad();
     unbindTextures(3);
     glUseProgram(0);
@@ -1723,41 +1301,39 @@ void PostEffects::fogUnderwater(const AdvancedLighting &lighting, const float in
 
 void PostEffects::blur(Target &src, Target &tmp, float radius)
 {
-    glUseProgram(m_blurProgram);
-    glUniform1i(m_blurLoc.src, 0);
+    m_blur.use();
 
     bindTarget(tmp);
-    bindTexture(0, src.color);
-    glUniform2f(m_blurLoc.step, radius / static_cast<float>(src.width), 0.0f);
+    m_blur.texture("uSrc", 0, src.color);
+    SeaUniforms::blur(m_blur, radius, src.width, src.height, SeaUniforms::Along::Across);
     fullscreenQuad();
 
     bindTarget(src);
-    bindTexture(0, tmp.color);
-    glUniform2f(m_blurLoc.step, 0.0f, radius / static_cast<float>(src.height));
+    m_blur.texture("uSrc", 0, tmp.color);
+    SeaUniforms::blur(m_blur, radius, src.width, src.height, SeaUniforms::Along::Down);
     fullscreenQuad();
 }
 
-void PostEffects::bilateralBlur(Target &src, Target &tmp, unsigned int depthTex, float radius)
+void PostEffects::depthBlur(Target &src, Target &tmp, unsigned int depthTex, float radius)
 {
-    glUseProgram(m_shaftBlurProgram);
-    glUniform1i(m_shaftBlurLoc.src, 0);
-    glUniform1i(m_shaftBlurLoc.depth, 1);
-    glUniformMatrix4fv(m_shaftBlurLoc.invProj, 1, GL_FALSE, m_invProj);
-    bindTexture(1, depthTex);
+    m_shaftBlur.use();
+    m_shaftBlur.texture("uDepth", 1, depthTex);
 
     bindTarget(tmp);
-    bindTexture(0, src.color);
-    glUniform2f(m_shaftBlurLoc.step, radius / static_cast<float>(src.width), 0.0f);
+    m_shaftBlur.texture("uSrc", 0, src.color);
+    SeaUniforms::depthBlur(m_shaftBlur, m_frame, radius, src.width, src.height,
+                           SeaUniforms::Along::Across);
     fullscreenQuad();
 
     bindTarget(src);
-    bindTexture(0, tmp.color);
-    glUniform2f(m_shaftBlurLoc.step, 0.0f, radius / static_cast<float>(src.height));
+    m_shaftBlur.texture("uSrc", 0, tmp.color);
+    SeaUniforms::depthBlur(m_shaftBlur, m_frame, radius, src.width, src.height,
+                           SeaUniforms::Along::Down);
     fullscreenQuad();
     unbindTextures(2);
 }
 
-void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool underwater)
+void PostEffects::finish(bool bloom, bool godRays)
 {
     SeaPlan::GodRays rays; // (none: no colour)
 
@@ -1766,11 +1342,9 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool und
         // Bloom: keep the bright part at half size and blur across three radii
         // for a soft, wide halo around the sun, water glints and night lamps.
         bindTarget(m_halfA);
-        glUseProgram(m_brightProgram);
-        bindTexture(0, m_scene.color);
-        glUniform1i(m_brightLoc.scene, 0);
-        glUniform2f(m_brightLoc.texel, 1.0f / static_cast<float>(m_width),
-                    1.0f / static_cast<float>(m_height));
+        m_bright.use();
+        m_bright.texture("uScene", 0, m_scene.color);
+        SeaUniforms::bright(m_bright, m_frame);
         fullscreenQuad();
         for (float radius : SeaPlan::kBloomRadii)
             blur(m_halfA, m_halfB, radius);
@@ -1779,22 +1353,20 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool und
     // God rays (Video Settings, on their own since ADR 0032): only when the
     // sun is up and in front of the camera.
     if (godRays)
-        rays = SeaPlan::godRays(sky, m_proj, m_view, underwater, m_width, m_height);
+        rays = SeaPlan::godRays(m_frame.sky, m_frame.projection, m_frame.view, m_frame.underwater,
+                                m_width, m_height);
     if (rays.drawn)
     {
         bindTarget(m_rays);
-        glUseProgram(m_raysProgram);
-        bindTexture(0, m_scene.depth);
-        bindTexture(1, m_scene.color);
-        glUniform1i(m_raysLoc.depth, 0);
-        glUniform1i(m_raysLoc.scene, 1);
-        glUniform2fv(m_raysLoc.sunUV, 1, rays.sunUv);
-        glUniform1f(m_raysLoc.aspect, rays.aspect);
+        m_godRays.use();
+        m_godRays.texture("uDepth", 0, m_scene.depth);
+        m_godRays.texture("uScene", 1, m_scene.color);
+        SeaUniforms::godRays(m_godRays, rays);
         fullscreenQuad();
     }
 
     // (with a style, into a picture of its own for the style pass below)
-    const bool styled = m_style != 0;
+    const bool styled = m_styleKind != 0;
     if (styled)
     {
         if (!m_styled.fbo)
@@ -1807,50 +1379,40 @@ void PostEffects::finish(const SkyState &sky, bool bloom, bool godRays, bool und
         glViewport(m_outputViewport[0], m_outputViewport[1], m_outputViewport[2],
                    m_outputViewport[3]);
     }
-    glUseProgram(m_compositeProgram);
-    bindTexture(0, m_scene.color);
-    bindTexture(1, m_halfA.color);
-    bindTexture(2, m_rays.color);
-    glUniform1i(m_compositeLoc.scene, 0);
-    glUniform1i(m_compositeLoc.bloom, 1);
-    glUniform1i(m_compositeLoc.rays, 2);
-    glUniform1i(m_compositeLoc.bloomOn, bloom ? 1 : 0);
-    glUniform3fv(m_compositeLoc.rayColor, 1, rays.colour);
-    glUniform1f(m_compositeLoc.exposure, SeaPlan::exposure(sky, underwater, m_view));
-    glUniform1f(m_compositeLoc.vibrance, SeaPlan::vibrance(sky, underwater));
-    glUniform1f(m_compositeLoc.under, underwater ? 1.0f : 0.0f);
+    m_composite.use();
+    m_composite.texture("uScene", 0, m_scene.color);
+    m_composite.texture("uBloom", 1, m_halfA.color);
+    m_composite.texture("uRays", 2, m_rays.color);
+    SeaUniforms::composite(m_composite, m_frame, bloom, rays);
     fullscreenQuad();
     if (styled)
     {
-        if (m_style == 2)
+        if (m_styleKind == 2)
         {
             // Sketch's black point, into one texel (kBlackPointFragment)
             if (!m_black.fbo)
                 createTarget(m_black, 1, 1, false, false);
             bindTarget(m_black);
-            glUseProgram(m_blackProgram);
-            bindTexture(0, m_styled.color);
-            glUniform1i(m_blackLoc, 0);
+            m_blackPoint.use();
+            m_blackPoint.texture("uPicture", 0, m_styled.color);
             fullscreenQuad();
         }
         // Video Settings > Style on the picture just drawn (kStyleFragment)
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_outputFbo));
         glViewport(m_outputViewport[0], m_outputViewport[1], m_outputViewport[2],
                    m_outputViewport[3]);
-        glUseProgram(m_styleProgram);
-        bindTexture(0, m_styled.color);
-        bindTexture(1, m_scene.color);
-        bindTexture(2, m_scene.depth);
-        glUniform1i(m_styleLoc.picture, 0);
-        glUniform1i(m_styleLoc.scene, 1);
-        glUniform1i(m_styleLoc.depth, 2);
-        glUniformMatrix4fv(m_styleLoc.invProj, 1, GL_FALSE, m_invProj);
-        glUniform2f(m_styleLoc.texel, 1.0f / static_cast<float>(m_width),
-                    1.0f / static_cast<float>(m_height));
-        glUniform1i(m_styleLoc.style, m_style);
-        glUniform1f(m_styleLoc.under, underwater ? 1.0f : 0.0f);
-        bindTexture(3, m_black.color); // (0 until Sketch, which alone reads it)
-        glUniform1i(m_styleLoc.black, 3);
+        // (OpenGL's alone, so its numbers are set here)
+        m_style.use();
+        m_style.texture("uPicture", 0, m_styled.color);
+        m_style.texture("uScene", 1, m_scene.color);
+        m_style.texture("uDepth", 2, m_scene.depth);
+        m_style.texture("uBlack", 3, m_black.color); // (0 until Sketch, which alone reads it)
+        const float texel[2] = {1.0f / static_cast<float>(m_width),
+                                1.0f / static_cast<float>(m_height)};
+        m_style.floats("uInvProj", m_frame.invProjection, 16);
+        m_style.floats("uTexel", texel, 2);
+        m_style.integer("uStyle", m_styleKind);
+        m_style.number("uUnder", m_frame.underwater ? 1.0f : 0.0f);
         fullscreenQuad();
     }
     unbindTextures(4);
@@ -1937,9 +1499,6 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     // ink outlined every ripple of the sea and every leaf into dark smears)
     effects.setStyle(styleOn ? toggles.style : 0);
     const SkyState &sky = lighting.sky();
-    if (underwater)
-        effects.setUnderwaterCamera(camera, sky);
-
     effects.setSkyMapped(toggles.skyMapped);
     // (Water Reflections Off, or World > Reflect: Sky, which reads the sky
     // map: the mirrored picture neither drawn nor read, uPlanarOn)
@@ -1976,7 +1535,7 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
         SeaPlan::materialsTraced(frame, underwater) && effects.materialsReady();
     {
         PerfScope phase(PerfStage::Scene);
-        effects.beginScene();
+        effects.beginScene(sky, frame.time, underwater);
         if (tracedMaterials)
             effects.beginMaterials();
         LightingFrame scenePass = frame;
@@ -2001,19 +1560,19 @@ void renderAdvancedFrame(AdvancedLighting &lighting, PostEffects &effects, Light
     if (toggles.ssao && toggles.ssaoPlan.on) // (SSAO Off: no passes)
         effects.applySSAO();
     if (SeaPlan::wetWanted(frame.wetness, underwater, frame.orthographic))
-        effects.applyWetGround(lighting, frame.wetness, frame.rain, frame.time);
+        effects.applyWetGround(frame.wetness, frame.rain);
     if (underwater)
-        effects.drawParticles(sky, frame.time);
+        effects.drawParticles();
     if (toggles.water)
-        effects.drawWater(lighting, frame.time, frame.orthographic, underwater, frame.rain);
-    effects.drawSurfaceWater(lighting, frame.time, frame.orthographic, frame.rain, scene);
+        effects.drawWater(lighting, frame.rain);
+    effects.drawSurfaceWater(lighting, frame.rain, scene);
     // after the water, so the rails over the sea mirror the sea and not the
     // sea bed under it (what is under the water traces nothing)
     if (tracedMaterials)
         effects.applyMaterialReflections(lighting);
     if (SeaPlan::rainWanted(frame.rain, underwater, frame.orthographic))
-        effects.drawRain(sky, frame.time, frame.rain);
+        effects.drawRain(frame.rain);
     if (underwater)
-        effects.applyUnderwater(lighting, frame.time);
-    effects.finish(sky, toggles.bloom, toggles.godRays, underwater);
+        effects.applyUnderwater(lighting);
+    effects.finish(toggles.bloom, toggles.godRays);
 }
