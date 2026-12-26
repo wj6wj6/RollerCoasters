@@ -99,7 +99,7 @@ int gifts()
     using namespace TourShow;
     for (const Gift &gift : TourShow::gifts)
     {
-        if (gift.cue < lightBack && shows(light(cueAfter(gift.cue, -2)), gift.colour))
+        if (shows(light(cueAfter(gift.cue, -2)), gift.colour))
             return failed("a gift before its time", gift.cue);
         if (!shows(light(cueAfter(gift.cue, 1)), gift.colour))
             return failed("a gift is not kept", gift.cue);
@@ -107,7 +107,7 @@ int gifts()
     // Out: nothing shines. Back: everything it was given does.
     for (float t : {94.4f, 95.f, 95.6f, 94.4f})
         for (const auto &box : light(t))
-            if (box.glow > 0.5f && box.colour[0] != storyColours[kGem][0])
+            if (box.glow > 0.5f)
                 return failed("the light is not out", t);
     for (int colour = 0; colour < kStoryColours; ++colour)
     {
@@ -117,17 +117,49 @@ int gifts()
         if (shows(light(110.6f), colour) != (colour == kSnow))
             return failed("a colour is not given to the fireworks", 110.6f);
     }
-    // Each colour reaches the foot of a rocket of that colour as it starts.
-    for (int k = 1; k <= 4; ++k)
+    // Each colour reaches the foot of the first rocket of that colour as it starts.
+    for (int k = 0; k < kSnow; ++k)
     {
         const Shell shell = tourShell(k);
         const float pad[3] = {shell.x, 6, shell.z};
         bool there = false;
         for (const auto &box : light(cueAfter(shell.time - 1, -0.02)))
-            there = there || (box.colour[0] == storyColours[shell.colour][0] &&
-                              apart({box.lo[0], box.lo[1], box.lo[2]}, pad) < 12);
-        if (!there)
+        {
+            const int *c = storyColours[k];
+            there =
+                there || (box.colour[0] == c[0] && box.colour[1] == c[1] && box.colour[2] == c[2] &&
+                          apart({box.lo[0], box.lo[1], box.lo[2]}, pad) < 12);
+        }
+        if (!there || shell.colour != k)
             return failed("a rocket goes up without its colour", shell.time);
+    }
+    // A gift that leaves must not move the others round the light.
+    const auto orbit = [](int colour, float t) {
+        const int *c = storyColours[colour];
+        const ScenePoint centre = storyLight(t);
+        ScenePoint offset{};
+        for (const auto &box : light(t))
+            if (box.glow == 1.7f && box.colour[0] == c[0] && box.colour[1] == c[1] &&
+                box.colour[2] == c[2])
+                for (size_t axis = 0; axis < 3; ++axis)
+                    offset[axis] = (box.lo[axis] + box.hi[axis]) / 2 - centre[axis];
+        return offset;
+    };
+    for (int colour : {static_cast<int>(kGem), static_cast<int>(kSnow)})
+    {
+        // (the crystals' colour is the last of the four to leave, at 106.8)
+        const float until = colour == kGem ? 106.7f : 110.f;
+        ScenePoint before = orbit(colour, 102);
+        for (int frame = 1;; ++frame)
+        {
+            const float t = cueAfter(102, frame / 60.0);
+            if (t > until)
+                break;
+            const ScenePoint now = orbit(colour, t);
+            if (!(apart(now, before.data()) < 0.1f))
+                return failed("a gift jumps round the light", t);
+            before = now;
+        }
     }
     const Shell star = tourShell(shellCount - 1);
     const float centre[3] = {star.x, star.y, star.z};
@@ -210,7 +242,7 @@ int dragonReturns()
             std::hypot(chest[12] - train[0], chest[13] - train[1], chest[14] - train[2]) < 70)
             return failed("the dragon is too close", t);
         // The light leads it until it goes up to be the star.
-        if (t > 114.6f && t < 116.6f)
+        if (t > 114.6f && t < lightRises)
         {
             const ScenePoint at = storyLight(t);
             const float gap = apart(at, last);

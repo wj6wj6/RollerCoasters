@@ -84,7 +84,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 | 58 | 櫻花林給它粉紅 | The falling petals taught it to let go. |
 | 81.7 | 巨鯨給它青色 | The deep sang to it, and it was not alone. |
 | 94 | 魷魚閉眼後光熄滅，配樂也停 | In the darkest place, it went out. |
-| 95.8 | 衝破礦牆，收過的顏色一起亮回來，再加上晶石的紫色 | And all it had been given shone back. |
+| 95.8 | 衝破礦牆，收過的顏色一起亮回來，96.2 再得到晶石的紫色 | And all it had been given shone back. |
 | 105 | 顏色一個個飛過海灣，成為同色的煙火 | It brought every colour home, |
 | 113 | 黑龍回來，這次閉著嘴跟在光後面 | even the shadow it once feared. |
 | 119.3 | 光升空，成為最後那顆白色的星 | One small light can fill a whole sky. |

@@ -38,12 +38,14 @@ struct Gift
     StoryColour colour;
 };
 constexpr Gift gifts[] = {
-    {15.6f, kSnow}, {33.0f, kEmber}, {57.9f, kPetal}, {81.7f, kSea}, {95.78f, kGem}};
+    {15.6f, kSnow}, {33.0f, kEmber}, {57.9f, kPetal}, {81.7f, kSea}, {96.2f, kGem}};
 constexpr int giftCount = static_cast<int>(sizeof(gifts) / sizeof(gifts[0]));
 
 // The squid's eye closes and the light goes out; the train breaks the seam
 // and it comes back.
 constexpr float lightOut = 93.95f, lightBack = 95.74f;
+// The light leaves the dragon and climbs, and its five notes play.
+constexpr float lightRises = 116.6f;
 // The light becomes the last star (the fireworks' last shell).
 constexpr float lightHome = 119.32f;
 

@@ -6,6 +6,7 @@
 
 *************************************************************************/
 
+#include <cassert>
 #include <math.h>
 
 #include "TourScenes.h"
@@ -174,6 +175,7 @@ void willowCurtain(Life &life, const Shell &shell, float age)
 
 Shell tourShell(int k)
 {
+    assert(k >= 0 && k < shellCount);
     if (k >= leadShells)
         return finale[k - leadShells];
     return {105.7f + 1.19f * static_cast<float>(k),

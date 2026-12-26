@@ -154,6 +154,7 @@ int main()
         std::vector<OceanWorld::Box> light;
         Sea::Life life(light);
         TourShow::tourLight(life, t);
+        TourShow::tourDragonReturns(life, t); // checked there too
         if (boxes.size() <= baseline + light.size())
             return 1;
     }

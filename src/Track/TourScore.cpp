@@ -43,7 +43,8 @@ struct Timeline
            squid = TourShow::elapsedAt(93.68), surface = TourShow::elapsedAt(104),
            lightOut = TourShow::elapsedAt(TourShow::lightOut),
            lightBack = TourShow::elapsedAt(TourShow::lightBack),
-           rising = TourShow::elapsedAt(116.6), end = TourShow::elapsedAt(TourShow::duration);
+           rising = TourShow::elapsedAt(TourShow::lightRises),
+           end = TourShow::elapsedAt(TourShow::duration);
     std::array<double, TourShow::giftCount> gifts{};
     std::array<double, 19> bursts{};
     Timeline()

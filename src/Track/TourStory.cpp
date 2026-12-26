@@ -74,37 +74,32 @@ ScenePoint besideRail(float t, float distance, float left, float up)
     float p[3], q[3];
     ridePoint(u, 3, p);
     float length = 0;
-    for (int i = 0; i < 400; ++i)
+    // (the steps are bounded only so that no distance can loop for ever)
+    for (int i = 0;; ++i)
     {
         u += step;
         ridePoint(u, 3, q);
         length = std::hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-        if (length >= distance)
+        if (length >= distance || i == 400)
             break;
         distance -= length;
         std::copy_n(q, 3, p);
     }
-    const float along = std::clamp(distance / length, 0.f, 1.f);
+    const float along = std::clamp(distance / std::max(length, 1e-4f), 0.f, 1.f);
     const float dx = q[0] - p[0], dz = q[2] - p[2];
-    const float flat = std::hypot(dx, dz);
+    const float flat = std::max(std::hypot(dx, dz), 1e-4f);
     return {p[0] + dx * along + left * dz / flat, p[1] + (q[1] - p[1]) * along + up,
             p[2] + dz * along - left * dx / flat};
 }
 
-// The colours leave the light for the rockets they go up in: shells 1 to 4
-// are the first of each of the four coloured ones.
-constexpr int firstRocket = 1;
+// The colours leave the light for the rockets they go up in: the first four
+// shells are one of each, in the order of StoryColour. The first leaves just
+// before the light is out of the water.
 constexpr float emberFlight = 1.5f; // real seconds from the light to the launch
-
-int rocketOf(int colour)
-{
-    return colour >= firstRocket ? colour : colour + 4;
-}
 
 float departure(int colour)
 {
-    return static_cast<float>(
-        advance(0, elapsedAt(tourShell(rocketOf(colour)).time - 1) - emberFlight));
+    return static_cast<float>(advance(0, elapsedAt(tourShell(colour).time - 1) - emberFlight));
 }
 
 // Does the light still carry this gift? The snow's colour stays with it.
@@ -154,7 +149,7 @@ ScenePoint bayLight(float t)
     const ScenePoint ahead = {at[0] + dx * lead + 2 * sinf(1.9f * s),
                               at[1] + dy * lead + 5 + 2 * sinf(2.7f * s), at[2] + dz * lead};
     const Shell last = tourShell(shellCount - 1);
-    return mix(ahead, {last.x, last.y, last.z}, fade(t, 116.6f, lightHome));
+    return mix(ahead, {last.x, last.y, last.z}, fade(t, lightRises, lightHome));
 }
 
 // A turning cube with three thin bars through it, so it glints like a star
@@ -199,10 +194,30 @@ ScenePoint giver(const Gift &gift, float t)
     }
 }
 
+// A shell of sparks opens round the light and is gone within a second.
+void flare(Life &life, float t, float age, float size, int count, const int *colours, int kinds)
+{
+    if (age < 0 || age > 0.8f)
+        return;
+    const ScenePoint light = storyLight(t);
+    const float reach = 2.8f * size * (1 - expf(-5 * age));
+    const float r = (0.08f + 0.08f * size) * (1 - fade(age, 0.15f, 0.8f));
+    for (int i = 0; i < count; ++i)
+    {
+        const float f = static_cast<float>(i);
+        const float h = (2 * f + 1) / static_cast<float>(count) - 1;
+        const float d = sqrtf(1 - h * h);
+        const ScenePoint p = {light[0] + reach * d * cosf(2.39996f * f), light[1] + reach * h,
+                              light[2] + reach * d * sinf(2.39996f * f)};
+        mote(life, p, r, storyColours[colours[i % kinds]], 1.6f);
+    }
+}
+
 // A handful of motes leaves the giver and arrives at the light, which flares.
 void giveColour(Life &life, const Gift &gift, float t)
 {
-    constexpr float journey = 1.3f;
+    // The crystals are behind the seam: nothing comes from them before it breaks.
+    const float journey = gift.colour == kGem ? since(gift.cue, lightBack) : 1.3f;
     const float age = since(t, gift.cue);
     if (age < -journey || age > 0.8f)
         return;
@@ -228,20 +243,8 @@ void giveColour(Life &life, const Gift &gift, float t)
         }
         return;
     }
-    // A shell of sparks opens round the light and is gone within a second.
-    const bool all = gift.colour == kGem; // everything it was given comes back
-    const float reach = (all ? 5.5f : 2.8f) * (1 - expf(-5 * age));
-    const float r = (all ? 0.24f : 0.16f) * (1 - fade(age, 0.15f, 0.8f));
-    const int count = all ? 60 : 24;
-    for (int i = 0; i < count && r > 0; ++i)
-    {
-        const float f = static_cast<float>(i);
-        const float h = (2 * f + 1) / static_cast<float>(count) - 1;
-        const float d = sqrtf(1 - h * h);
-        const ScenePoint p = {light[0] + reach * d * cosf(2.39996f * f), light[1] + reach * h,
-                              light[2] + reach * d * sinf(2.39996f * f)};
-        mote(life, p, r, all ? storyColours[i % kStoryColours] : colour, 1.6f);
-    }
+    const int own = gift.colour;
+    flare(life, t, age, 1, 24, &own, 1);
 }
 
 // One colour crosses the bay to the rocket that carries it up.
@@ -250,7 +253,7 @@ void sendColour(Life &life, int colour, float t)
     const float age = since(t, departure(colour));
     if (age < 0 || age > emberFlight + 0.2f)
         return;
-    const Shell shell = tourShell(rocketOf(colour));
+    const Shell shell = tourShell(colour);
     const ScenePoint from = storyLight(departure(colour)), to = {shell.x, 6, shell.z};
     for (int i = 0; i < 12; ++i)
     {
@@ -299,6 +302,12 @@ Caption storyCaption(float t)
 
 ScenePoint storyLight(float t, float lag)
 {
+    const float away = fade(t, 111, 114.5f);
+    ScenePoint bay{};
+    if (away > 0)
+        bay = bayLight(static_cast<float>(advance(t, -0.35 * lag)));
+    if (away >= 1)
+        return bay;
     const float s = seconds(t) - lag;
     const float fear = storyFear(t), dark = storyDark(t), rise = fade(s, 0.2f, 3);
     // Weave a little over the rails. Afraid, it hides by the front car on the
@@ -309,10 +318,7 @@ ScenePoint storyLight(float t, float lag)
     const float up = 4.4f + 0.55f * calm * sinf(1.7f * s) - 2.2f * fear - 2.4f * dark;
     const float distance = 17 - 7 * fear - 4 * dark - 5.5f * lag;
     const ScenePoint rail = besideRail(t, distance, left, up);
-    const float away = fade(t, 111, 114.5f);
-    if (away <= 0)
-        return rail;
-    return mix(rail, bayLight(static_cast<float>(advance(t, -0.35 * lag))), away);
+    return away > 0 ? mix(rail, bay, away) : rail;
 }
 
 void tourLight(Life &life, float t)
@@ -320,6 +326,9 @@ void tourLight(Life &life, float t)
     life.surface = Surface::Skin;
     for (const Gift &gift : gifts)
         giveColour(life, gift, t);
+    // Out of the dark, everything it was given so far comes back at once.
+    constexpr int given[] = {kSnow, kEmber, kPetal, kSea};
+    flare(life, t, since(t, lightBack), 2, 60, given, 4);
     for (int colour = 0; colour < kSnow; ++colour)
         sendColour(life, colour, t);
     const float born = fade(seconds(t), 0.1f, 1.2f);
@@ -342,19 +351,24 @@ void tourLight(Life &life, float t)
     spark(life, at, size * (0.15f + 0.36f * power) * flicker * born * home, 70 * s, core,
           0.06f + 2.6f * (0.35f + power) * (1 - dark));
     int held = 0;
-    for (const Gift &gift : gifts)
+    for (int i = 0; i < giftCount; ++i)
+    {
+        const Gift &gift = gifts[i];
         if (carries(gift, t))
         {
-            // The gifts circle it, each on its own tilt.
-            const float a = 2.2f * s + 1.2566f * static_cast<float>(held);
+            // The gifts circle it, each on its own tilt and in its own place,
+            // whichever of the others are still there.
+            const float place = static_cast<float>(i);
+            const float a = 2.2f * s + 1.2566f * place;
             const float reach = size * (0.75f + 0.55f * power);
             const ScenePoint p = {at[0] + reach * cosf(a),
-                                  at[1] + 0.5f * reach * sinf(a + 1.9f * static_cast<float>(held)),
+                                  at[1] + 0.5f * reach * sinf(a + 1.9f * place),
                                   at[2] + reach * sinf(a)};
             const float r = size * 0.15f * (1 - 0.95f * dark) * born * home;
             mote(life, p, r, storyColours[gift.colour], 1.7f * (1 - dark));
             ++held;
         }
+    }
     // The ribbon behind it takes the colours it holds, and grows with them.
     const int ribbon = 5 + 4 * held;
     for (int i = 1; i <= ribbon && dark < 1; ++i)
