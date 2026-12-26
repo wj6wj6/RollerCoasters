@@ -43,6 +43,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "BlockMesh.h"
@@ -210,9 +211,10 @@ class OceanWorld
     // (a third of the points each). LandWorld shapes the island around them.
     static std::vector<float> rideSamples();
 
-    // When this file was compiled, for the key of a saved world
+    // When this file and every other that shapes the sea floor or the ride
+    // (Sea::buildStamps()) was compiled, for the key of a saved world
     // (WorldSave.h).
-    static const char *buildStamp();
+    static std::string buildStamp();
 
     // Height of the water surface.
     static float waterLevel();

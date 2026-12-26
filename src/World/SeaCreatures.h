@@ -29,7 +29,7 @@
                   No picture of the game's is part of this program: the
                   pictures are read from the user's texture pack
                   (OceanWorld::lifePictures). Without one the sea life
-                  keeps its plain coloured boxes (OceanWorld.cpp).
+                  keeps its plain coloured boxes (SeaLife.cpp).
 
 *************************************************************************/
 #pragma once

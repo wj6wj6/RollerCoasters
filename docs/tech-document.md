@@ -22,7 +22,8 @@
 | `Track`、`ControlPoint` | 控制點資料、樣條求值、軌道檔讀寫 |
 | `TrackRenderer`、`TrackSampling` | 弧長表、自適應細分、枕木與鋼軌 mesh（VBO） |
 | `TrainModel` | 列車、車廂、乘客動作 |
-| `LandWorld`、`OceanWorld`、`WorldShape`、`WaterFlow` | 程序生成的方塊島、海床、隧道淨空、流水規則；Auto Ride 的演出物件 |
+| `LandWorld`、`OceanWorld`（`Land*.cpp`、`Sea*.cpp`）、`WorldShape`、`WaterFlow` | 程序生成的方塊島、海床、隧道淨空、流水規則 |
+| `GrandTour`、`TourShow`、`TourScenes`（`Tour*.cpp`） | 展示軌道、演出時間表、Auto Ride 的演出物件 |
 | `BlockMesh`、`Frustum`、`WorldSave` | 世界 mesh 打包、視錐剔除、世界存檔 |
 | `AdvancedLighting`、`PostEffects`、`SeaGlsl`、`SunGlsl`、`UnderwaterOptics.h` | 陰影、SSAO、bloom、god rays、海面、水下光學、後製 |
 | `WaterSurface`、`WaterWaves` | 高度圖 3D 貼圖、GPU 波動方程、列車與雨的漣漪 |
@@ -69,7 +70,7 @@
 鋼軌是真實鐵軌的斷面（軌頭、軌腰、較寬的軌底）沿著樣本框架掃掠：每個樣本把斷面的頂點以 `position + x·S + y·U` 放到世界座標，相鄰兩個斷面接成 quad strip，貼圖座標 s 用弧長，所以紋理不會拉伸（`TrackMesh::build()`）。
 
 ### 6.2 Parametric instancing
-- 木棧橋：軌道懸空處依地形高度與所在生態區自動生成（柱子的木種、間距、斜撐、燈籠、藤蔓都是參數），每座都不一樣（`LandWorld.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`）。
+- 木棧橋：軌道懸空處依地形高度與所在生態區自動生成（柱子的木種、間距、斜撐、燈籠、藤蔓都是參數），每座都不一樣（`LandSupports.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`）。
 - 動物、魚群、乘客：同一個方塊模型依參數（種類、皮膚、大小、動作相位）重複擺放（`Mobs.*`、`SeaCreatures.*`、`TrainModel.*`）。
 
 ### 6.3 Subdivision：Catmull-Clark 細分曲面（Ride > Smooth Train）
@@ -156,7 +157,7 @@ Snell 窗（約 97° 的圓錐內看得到天空，外面是全反射）、體�
 
 ## 10. 動畫與粒子
 
-- **解析式粒子**（Auto Ride 演出，`OceanWorld.cpp` `tourSparks()`、`craterBurst()`、`tourSpray()`）：每顆粒子由編號雜湊出發射時間、方向、速度、大小與壽命，位置用封閉式 `p(t) = p₀ + v t − ½ g t² ĵ` 算出，所以可以直接跳到任何時間點（`--tour-elapsed`）而結果相同。
+- **解析式粒子**（Auto Ride 演出，`TourSparks.cpp` `tourSparks()`、`craterBurst()`、`tourSpray()`）：每顆粒子由編號雜湊出發射時間、方向、速度、大小與壽命，位置用封閉式 `p(t) = p₀ + v t − ½ g t² ĵ` 算出，所以可以直接跳到任何時間點（`--tour-elapsed`）而結果相同。
   - 煙火：火箭上升的拖尾 → 爆炸閃光 → 球形、五角星、扇形三種爆開形狀，每顆火花各自壽命並在後段閃爍熄滅。
   - 火山噴發：兩波熔岩噴發，先低沸再噴射，粒子越高越小、到頂冷卻變暗並翻轉，落入熔岩湖再濺起小水花。
   - 列車入水的水花、TNT 礦車爆炸的閃光。

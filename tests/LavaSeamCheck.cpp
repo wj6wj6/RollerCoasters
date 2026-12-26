@@ -1,4 +1,4 @@
-// Checks that the lava rivers' faces (LandWorld.cpp addLavaFaces()) and the
+// Checks that the lava rivers' faces (LandFluidMesh.cpp addLavaFaces()) and the
 // faces of the blocks round them (addBlockFaces(), cut to the lava's
 // surface) close up with no crack: every edge of every face near the lava
 // meets another face, along that face's edge or across it, or lies under

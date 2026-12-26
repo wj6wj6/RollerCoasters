@@ -48,14 +48,14 @@
 
 - 截圖不含快捷欄與按鍵提示；選單只有 `--menu` 打開的那一頁，滑鼠停留的亮框與點擊效果只能手動看。
 - 載入畫面也是「畫出東西」的畫面：泥土背景加進度條會通過 `frame` 檢查。所以 `--screenshot` 只計算載入完成後的幀；`world` 行的秒數若接近 0，表示讀到了存檔。
-- 讀檔與重新生成走不同的路徑。要測生成，先刪掉 `data\saves\`（或重新建置 `LandWorld.cpp`），否則測到的只是讀檔。
+- 讀檔與重新生成走不同的路徑。要測生成，先刪掉 `data\saves\`（或重新建置 `LandTerrain.cpp`），否則測到的只是讀檔。
 - 場景出現後的第一幀，貼圖可能還沒全部換好，所以預設畫 5 幀。
 
 ## 手動檢查
 
 - 啟動後視窗立刻出現深色泥土背景的載入畫面（`Generating terrain` → `Building terrain`，綠色進度條持續前進），不會停在白色或沒有回應的視窗；載入期間可拖動、縮放視窗；記錄 Debug 與 Release 各自到出現場景的秒數。
 - `Play Selected World`（Vulkan 與 OpenGL 各一次，`Scenery` 開與關）：按下後立刻是載入畫面，進度條一路前進、視窗可拖動，條走完後世界直接出現，前後都沒有停住；載入中關閉視窗，程式正常結束。第一次執行（驅動程式還沒有 shader 快取）最容易看出停頓。
-- 關閉後再開一次：載入畫面顯示 `Loading world`，比第一次快很多，exe 旁出現 `data\saves\island.world` 與 `ocean.world`；修改並重新建置 `LandWorld.cpp` 後再開，會重新生成；刪掉 `data\saves\` 也會重新生成。
+- 關閉後再開一次：載入畫面顯示 `Loading world`，比第一次快很多，exe 旁出現 `data\saves\island.world` 與 `ocean.world`；修改並重新建置 `LandTerrain.cpp`（或 `buildStamps()` 列出的其他檔）後再開，會重新生成；刪掉 `data\saves\` 也會重新生成。
 - 載入完成後關閉 `Scenery` 會短暫顯示平坦島的載入畫面，再開啟時立刻回到原島（不重新生成）。
 - 正常啟動先出現標題畫面，`Play` → `Grand Tour Island` 後進入展示：`Train` 相機、`Run` 沒有開、列車停在原地，按 `Run` 才開始行駛；按 `Reset` 後看得到平坦島、軌道與控制點。
 - 左上角提示與快捷欄清楚可讀；縮放視窗、最大化或在高 DPI 螢幕上，介面以整數倍放大、文字不模糊不被裁切；F1 隱藏與顯示。

@@ -93,15 +93,32 @@ class TrainView final : public Viewport
         return m_needsDraw;
     }
 
-    void draw();      // a frame: the scene, the interface, the command line checks
-    void drawFrame(); // the scene
+    void draw();        // a frame: the scene, the interface, the command line checks
+    void drawFrame();   // the scene
+    void newContext();  // drawFrame()'s first time in an OpenGL context
+    void drawClassic(); // the scene with Lighting: Classic (else drawAdvanced())
+    // Remembers the camera m_editCamera's matrices were just set to.
+    void cameraDrawn();
     // Step 10f of the move to Vulkan (TrainViewVulkan.cpp): the frame drawn
     // with Vulkan instead, when the window is Vulkan's (TrainWindow::vulkan).
     void drawVulkan(VulkanGame &game);
+    // ... its parts: the frame's settings; the world there or on its way; what
+    // of it is drawn; the camera
+    struct VulkanShot;
+    void vulkanSettings(VulkanShot &shot) const;
+    bool vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool &ready,
+                          std::string &error);
+    void vulkanWorld(VulkanShot &shot);
+    void vulkanCamera(VulkanShot &shot);
 
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
     int handleInput(const InputEvent &e);
+    // ... its parts: the Fly camera's events, the mouse while it steers Fly,
+    // and a button no camera took
+    bool flyEvent(const InputEvent &e);
+    bool capturedMouseEvent(const InputEvent &e);
+    bool pushEvent(const InputEvent &e);
 #ifdef _WIN32
     // A WM_MOUSEWHEEL or WM_MOUSEHWHEEL, read before GLFW rounds it, so
     // touchpad scrolling and pinching are smooth (TrainView.cpp). True when used.
@@ -164,6 +181,24 @@ class TrainView final : public Viewport
     // The selected camera's matrices, worked out without OpenGL (the Chase
     // camera also moves its smoothed rig a step, as setProjection() does).
     void cameraMatrices(CameraMatrices &result);
+    // ... the Top view's, and the Train and Chase cameras'
+    void topMatrices(float aspect, CameraMatrices &result) const;
+    void rideMatrices(float aspect, CameraMatrices &result);
+    // The rider at the front of the train: where the train is, the eye, and
+    // which way they face (these where there is no track).
+    struct RiderFrame
+    {
+        Pnt3f position;
+        Pnt3f eye = Pnt3f(0.0f, 2.0f, 0.0f);
+        Pnt3f forward = Pnt3f(0.0f, 0.0f, 1.0f);
+        Pnt3f side;
+        Pnt3f up = Pnt3f(0.0f, 1.0f, 0.0f);
+    };
+    void leanIntoTurn(RiderFrame &rider) const;
+    void chaseMatrices(float aspect, RiderFrame rider, CameraMatrices &result);
+    Pnt3f followTrain(const ChaseRig::Train &train, const ChaseRig::Placement &open, float fovY,
+                      const Pnt3f &front);
+    void swingChase(const ChaseRig::Train &train, Pnt3f &eye, Pnt3f &look) const;
 
     // Reset the Arc ball control
     // Swaps the island's and the sea floor's textures for a texture pack's
@@ -200,6 +235,11 @@ class TrainView final : public Viewport
     // the handles, the samples, the place marker and Fly's crosshair into
     // m_editOverlay (EditOverlay.h), the status line into m_statusText
     void layOutEditOverlay();
+    void layOutPlaceMarker(EditOverlay::Painter &painter, bool building) const;
+    std::string statusLine(bool building, int aimed) const;
+    // the selected point's handles, for the mouse (handleAt: only while shown)
+    bool handlesShown() const;
+    TransformGizmo::Handle handleAt(int mouseX, int mouseY) const;
     void finishGlFrame(); // after OpenGL's scene: back to the window, then the above
 
     // Adding a point (hotbar slot 7, Shift + D, Alt + D in Fly): the mouse shows
