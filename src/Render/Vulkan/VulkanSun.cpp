@@ -544,7 +544,10 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
             // step 10m: the train on a copy of it (the copy all of it after
             // it was drawn again)
             if (stamping() && m_plan.farUsed && m_stamp.needed && m_farState.valid && m_farSize > 0)
+            {
                 stampTrain(commands, frame);
+                m_farTiled = false;
+            }
         }
     }
 
@@ -554,8 +557,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Rays);
         // ADR 0041: the maps in brief, for the shadows' rays: the coarse one's
-        // when that was drawn again (a train stamped on it since is not in
-        // them: the rays always ask about the train)
+        // when that was drawn again or a train was stamped on it
         if (raysOn())
         {
             m_tiles.draw(commands, VulkanShadowTiles::kFine);

@@ -95,6 +95,12 @@ struct Sheet
 };
 const Sheet kFloor = {-40.0f, -40.0f, 40.0f, 40.0f, 0.0f};
 const Sheet kSlab = {-22.0f, -8.0f, -10.0f, 8.0f, 6.0f};
+// A step as high as a block, alone on the floor.
+const Sheet kStep = {-4.0f, -8.0f, 4.0f, 8.0f, 1.0f};
+const float kLowHour = 6.7f; // the sun just up
+// Medium's maps, Low's (no coarse one), coarser ones than any, some that do
+// not divide into tiles (VulkanShadowTiles), and High's again.
+const int kMapSizes[][2] = {{1024, 2048}, {1024, 0}, {512, 0}, {300, 700}, {2048, 4096}};
 const float kLeafSize = 16.0f; // one picture across all of it
 const Sheet kLeaf = {4.0f, -8.0f, 4.0f + kLeafSize, -8.0f + kLeafSize, 2.0f};
 
@@ -166,6 +172,7 @@ enum class World
 {
     Little,
     Stone,      // without the leaves
+    Step,       // the floor and the step
     LeafWall,   // the floor and the wall
     PlantWall,  // the floor and the plant
     StillPlant, // ... that does not sway
@@ -214,6 +221,8 @@ std::vector<BlockMesh::PackedChunk> littleWorld(World world, float facing = 1.0f
         for (BlockMesh::Vertex &v : plants[LandTextures::STONE])
             v.extra[1] = kAwningSway;
     }
+    else if (world == World::Step)
+        addSheet(kStep, 4.0f, solid[LandTextures::STONE]);
     else
         addSheet(kSlab, 4.0f, solid[LandTextures::STONE]);
     if (world == World::Little)
@@ -373,6 +382,31 @@ void checkLittleWorld(const Picture &rays, const Picture &unlit, const Camera &c
     // (a pixel in a hundred: the pixel's centre is not quite the point)
     expect(leaf[0] > 200 && leaf[1] * 100 <= leaf[0] && hole[0] > 50 && hole[1] * 100 <= hole[0],
            "light falls through the leaves' holes, texel by texel");
+}
+
+// The step's shadow, longer than the step is high.
+void checkStep(const Picture &rays, const Picture &unlit, const Camera &cam)
+{
+    FarShadowState farState;
+    SunLight::Plan plan;
+    const float at[3] = {0.0f, 0.0f, 0.0f};
+    SunLight::plan(sunFrame(cam, at, kLowHour, true), 2048, 4096, farState, plan);
+    const float *l = plan.sky.lightDir;
+    int right = 0, wrong = 0;
+    for (float z = -12.0f; z <= 12.0f; z += 0.13f)
+        for (float x = -16.0f; x <= 16.0f; x += 0.13f)
+        {
+            const float t = kStep.y / cam.eye[1];
+            if (inside(kStep, x + (cam.eye[0] - x) * t, z + (cam.eye[2] - z) * t) > -0.2f)
+                continue; // (the step before it, or beside it)
+            if (inside(kStep, x + l[0] / l[1] * kStep.y, z + l[2] / l[1] * kStep.y) < 0.2f)
+                continue;
+            const int lit = brightness(unlit, cam, x, 0.0f, z);
+            ++(brightness(rays, cam, x, 0.0f, z) < lit * 0.9f ? right : wrong);
+        }
+    std::printf("a step under a low sun (%.2f up): %d points in its shadow, %d of them lit\n", l[1],
+                right + wrong, wrong);
+    expect(right > 200 && wrong == 0, "a step one block high keeps its shadow under a low sun");
 }
 
 // The wall of leaves, seen from its shady side: what shines through each leaf
@@ -639,16 +673,17 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         // One picture: as VulkanScene::frame() goes about it.
         float seconds = 3.0f; // the wind's
         float waterLevel = kNoWater;
+        float hour = kHour;
         const auto shoot = [&](const Camera &cam, const float at[3], bool shadows, bool rays,
                                bool withRide, Picture &into) {
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
             ride.set(cam.viewProjection, BlockMesh::basicLights(false));
-            sun.set(sunFrame(cam, at, kHour, shadows, seconds, waterLevel), cam.eye);
+            sun.set(sunFrame(cam, at, hour, shadows, seconds, waterLevel), cam.eye);
             sun.setCasters({&terrain, withRide ? &ride : nullptr});
             sun.setRayShadows(rays);
             sun.readyRays();
             float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-            SunLight::skyColor(kHour, sky);
+            SunLight::skyColor(hour, sky);
             return withRide ? captureFrame(renderer, sky, {&sun, &terrain, &ride}, kWidth, kHeight,
                                            into, error)
                             : captureFrame(renderer, sky, {&sun, &terrain}, kWidth, kHeight, into,
@@ -684,6 +719,28 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
                  shoot(above, at, true, true, false, shaded);
             if (ok && run.can)
                 checkLittleWorld(shaded, plain, above, kHour, Leaves::None);
+            // The maps asked first (ADR 0041) in every size Shadows has, and in one
+            // that does not divide into tiles; made again while it runs. Under a
+            // low sun a step's shadow too, less deep in the map than its texels.
+            for (const int *size : kMapSizes)
+            {
+                sun.setShadowSizes(size[0], size[1]);
+                std::printf("maps of %d and %d:\n", size[0], size[1]);
+                ok = ok && terrain.upload(littleWorld(World::Stone), error) &&
+                     shoot(above, at, false, false, false, plain) &&
+                     shoot(above, at, true, true, false, shaded);
+                if (ok && run.can)
+                    checkLittleWorld(shaded, plain, above, kHour, Leaves::None);
+                hour = kLowHour;
+                ok = ok && terrain.upload(littleWorld(World::Step), error) &&
+                     shoot(above, at, false, false, false, plain) &&
+                     shoot(above, at, true, true, false, shaded);
+                if (ok && run.can)
+                    checkStep(shaded, plain, above);
+                hour = kHour;
+            }
+            ok = ok && terrain.upload(littleWorld(World::Stone), error) &&
+                 shoot(above, at, false, false, false, plain);
             // what moves, over that stone: rays only, no shadow map
             ok = ok && movers.start(renderer, error, &sun) && life.start(renderer, sun, error);
             sun.setRayMovers({&movers});

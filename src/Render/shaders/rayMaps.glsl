@@ -44,6 +44,11 @@ int rayMapSays(sampler2DShadow map, sampler2D tiles, mat4 toMap, vec3 p, vec3 n,
     // how much farther from the light the surface is a texel to the side
     vec2 steep = vec2(dot(n, normalize(right)), dot(n, normalize(up))) * (texel / facing);
     float slack = 0.05 + 0.5 * (abs(steep.x) + abs(steep.y));
+    // What stands closer to the surface than this can be missed: the slack and
+    // as much again at the far corner of four texels, and what the map itself
+    // was drawn deeper by (VulkanSun's kBiasSlope). Under a low sun that is
+    // more than a block is high, and a step would lose its shadow.
+    bool coarse = 2.0 * slack + 1.5 * max(abs(steep.x), abs(steep.y)) > 1.0;
     vec2 at = c.xy * size;
     vec2 corner = floor(at - 0.5);
     float open = 0.0;
@@ -67,8 +72,8 @@ int rayMapSays(sampler2DShadow map, sampler2D tiles, mat4 toMap, vec3 p, vec3 n,
     // (nothing as far off as the first look's texels are too few for: from
     // there a shadow's soft edge is wider than they reach, and a point they
     // call shaded may still see part of the sun)
-    float close = 0.9 * 1.5 * texel / spread;
-    if (nearest <= c.z - close * unit)
+    float close = 0.9 * texel / spread; // (a texel to the side at least)
+    if (coarse || nearest <= c.z - close * unit)
         return kMapsAsk;
     return open < 0.5 ? kMapsShaded : (open > 15.5 ? kMapsClear : kMapsAsk);
 }

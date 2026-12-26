@@ -150,8 +150,11 @@ void VulkanShadowTiles::setMaps(const VkImageView views[kMaps], const int sizes[
         return;
     for (int map = 0; map < kMaps; ++map)
     {
-        m_side[map] = sizes[map] / static_cast<int>(kSides[map]);
-        if (m_side[map] <= 0)
+        // (read four texels at a time: an even number of them, and all the map)
+        const int side = sizes[map] / static_cast<int>(kSides[map]);
+        const bool whole = side * static_cast<int>(kSides[map]) == sizes[map];
+        m_side[map] = whole && side % 2 == 0 ? side : 0;
+        if (m_side[map] == 0)
             continue;
         const VkDescriptorImageInfo image{m_sampler, views[map],
                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -167,7 +170,7 @@ void VulkanShadowTiles::setMaps(const VkImageView views[kMaps], const int sizes[
 
 void VulkanShadowTiles::draw(VkCommandBuffer commands, Map map)
 {
-    if (!started() || m_side[map] <= 0)
+    if (!started())
         return;
     const VkExtent2D size{kSides[map], kSides[map]};
     // Write after read (earlier frames' scenes); all of it written, so from
@@ -180,7 +183,10 @@ void VulkanShadowTiles::draw(VkCommandBuffer commands, Map map)
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     colour.imageView = m_tiles[map].view;
     colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    // (a map of another size: "anything from the nearest to the farthest",
+    // which rayMaps.glsl answers with rays)
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    colour.clearValue.color = {{0.0f, 1.0f, 0.0f, 0.0f}};
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
@@ -189,17 +195,21 @@ void VulkanShadowTiles::draw(VkCommandBuffer commands, Map map)
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &colour;
     vkCmdBeginRendering(commands, &rendering);
-    const VkViewport viewport{
-        0.0f, 0.0f, static_cast<float>(size.width), static_cast<float>(size.height), 0.0f, 1.0f};
-    vkCmdSetViewport(commands, 0, 1, &viewport);
-    const VkRect2D scissor{{0, 0}, size};
-    vkCmdSetScissor(commands, 0, 1, &scissor);
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &m_sets[map],
-                            0, nullptr);
-    vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(int),
-                       &m_side[map]);
-    vkCmdDraw(commands, 3, 1, 0, 0);
+    if (m_side[map] > 0)
+    {
+        const VkViewport viewport{
+            0.0f, 0.0f, static_cast<float>(size.width), static_cast<float>(size.height),
+            0.0f, 1.0f};
+        vkCmdSetViewport(commands, 0, 1, &viewport);
+        const VkRect2D scissor{{0, 0}, size};
+        vkCmdSetScissor(commands, 0, 1, &scissor);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
+                                &m_sets[map], 0, nullptr);
+        vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(int),
+                           &m_side[map]);
+        vkCmdDraw(commands, 3, 1, 0, 0);
+    }
     vkCmdEndRendering(commands);
     imageBarrier(commands, m_tiles[map].image, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
