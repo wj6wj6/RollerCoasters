@@ -225,6 +225,7 @@ PipelineSetup seaShape()
     sea.vertexBytes = sizeof(SpirV::seaVert);
     sea.fragmentCode = SpirV::seaFrag;
     sea.fragmentBytes = sizeof(SpirV::seaFrag);
+    sea.fragmentFlag = true; // kOpenSea in both the raster and ray variants
     sea.binding = {0, 4 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
     sea.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
                       {1, 0, VK_FORMAT_R32_SFLOAT, 3 * sizeof(float)},
@@ -287,7 +288,6 @@ PipelineSetup VulkanSea::landWaterShape() const
     land.vertexBytes = sizeof(SpirV::seaVert);
     land.fragmentCode = SpirV::seaFrag;
     land.fragmentBytes = sizeof(SpirV::seaFrag);
-    land.fragmentFlag = true; // kLandWater in both the raster and ray variants
     land.binding = {0, sizeof(BlockMesh::PackedVertex), VK_VERTEX_INPUT_RATE_VERTEX};
     land.attributes = {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BlockMesh::PackedVertex, pos)},

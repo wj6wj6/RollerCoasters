@@ -2726,10 +2726,11 @@ Port port(Program program)
     if (program == Program::Water)
     {
         // Vulkan already builds separate pipelines for the sea and land water.
-        // Specialize the fragment body only. The vertex stage and the shared
+        // Keep the original uniform path for inland water (including ponds
+        // on software Vulkan). Only specialize open sea. The vertex stage and the shared
         // uniform layout still use uIsland, as does the original OpenGL program.
-        fragmentHead += "layout(constant_id = 0) const bool kLandWater = false;\n";
-        fragment = replaceWord(fragment, "uIsland", "int(kLandWater)");
+        fragmentHead += "layout(constant_id = 0) const bool kOpenSea = false;\n";
+        fragment = replaceWord(fragment, "uIsland", "(kOpenSea ? 0 : uIsland)");
     }
     fragmentHead += "layout(location = 0) out vec4 glFragColor;\n";
     if (flip)
