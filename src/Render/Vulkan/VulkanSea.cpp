@@ -181,32 +181,39 @@ int floatsIn(const std::string &type)
 
 void VulkanSea::Block::floats(const char *name, const float *values, int count) const
 {
-    const SeaGlsl::Member *m = port.member(name);
+    const SeaGlsl::Member *m = m_port.member(name);
     const int each = m ? floatsIn(m->type) : 0;
     if (!m || each == 0 || count != each * m->count)
     {
-        if (error.empty())
-            error = std::string(name) +
-                    (m ? " is not " + std::to_string(count) + " floats" : " is not in the block");
+        if (m_error.empty())
+            m_error = std::string(name) +
+                      (m ? " is not " + std::to_string(count) + " floats" : " is not in the block");
         return;
     }
     // an array's elements each on 16 bytes (std140), a single one as it is
     const size_t bytes = sizeof(float) * static_cast<size_t>(each);
     const size_t stride = m->count > 1 ? (bytes + 15) / 16 * 16 : bytes;
     for (int i = 0; i < m->count; ++i)
-        std::memcpy(to + m->offset + stride * static_cast<size_t>(i), values + each * i, bytes);
+        std::memcpy(m_to + m->offset + stride * static_cast<size_t>(i), values + each * i, bytes);
 }
 
 void VulkanSea::Block::integer(const char *name, int value) const
 {
-    const SeaGlsl::Member *m = port.member(name);
+    const SeaGlsl::Member *m = m_port.member(name);
     if (!m || (m->type != "int" && m->type != "bool") || m->count != 1)
     {
-        if (error.empty())
-            error = std::string(name) + (m ? " is not one int" : " is not in the block");
+        if (m_error.empty())
+            m_error = std::string(name) + (m ? " is not one int" : " is not in the block");
         return;
     }
-    std::memcpy(to + m->offset, &value, sizeof(value));
+    std::memcpy(m_to + m->offset, &value, sizeof(value));
+}
+
+VulkanSea::Block VulkanSea::block(const Program &program, int frame, int copy)
+{
+    return Block(program.port,
+                 program.sets[static_cast<size_t>(frame * program.copies + copy)].mapped,
+                 m_uniformError);
 }
 
 namespace
@@ -990,130 +997,46 @@ bool VulkanSea::mirrorRead() const
            (!waterByRays() || m_sun->plan().sky.night > 0.0f);
 }
 
-// The three programs' uniforms for this frame, as PostEffects sets them
-// (drawSky, useWaterProgram and drawWater, finish).
+// Every program's uniforms for this frame (SeaUniforms, as PostEffects'):
+// the sky's and the sea's here, the others' beside what draws them.
 void VulkanSea::fillUniforms(int frame)
 {
     const SunLight::Plan &plan = m_sun->plan();
-    const SkyState &sky = plan.sky;
+    const SeaUniforms::Frame scene = SeaUniforms::frame(
+        plan.sky, m_projection, m_view, static_cast<int>(m_scene.extent.width),
+        static_cast<int>(m_scene.extent.height), m_time, m_waterLevel, m_underwater);
+    // the reflection's sky, the scene's
+    SeaUniforms::sky(block(m_sky, frame, 0), plan.sky, m_projection, m_mirrorView, m_time,
+                     m_cloudsPlan);
+    SeaUniforms::sky(block(m_sky, frame, 1), plan.sky, m_projection, m_view, m_time, m_cloudsPlan);
+
+    float vulkanProjection[16], x, z;
+    depthZeroToOne(m_projection, vulkanProjection);
+    SeaPlan::gridCentre(scene.invView, m_waterLevel, SeaPlan::orthographic(m_projection), x, z);
+    SeaPlan::snapCentre(fineMesh(), x, z);
+    const WaterWaves::SurfaceUniforms waves = m_waves.uniforms();
+    SeaUniforms::Water water;
     // How hard it rains (step 8e): the sun's frame's (LightingFrame::rain,
-    // which greys the sky as SunLight::plan has it), for the drops' rings
-    // on the water and the haze over it, as useWaterProgram takes it
-    const float rain = sky.overcast;
-    float sunColour[3];
-    SeaPlan::sunColour(sky, sunColour);
-
-    for (int copy = 0; copy < 2; ++copy) // the reflection's sky, the scene's
+    // which greys the sky as SunLight::plan has it)
+    water.rain = plan.sky.overcast;
+    water.shadowsOn = m_sun->shadowPasses() > 0;
+    water.traced = m_reflectionsPlan.screenSpace || waterByRays(); // (ADR 0037: or by rays)
+    water.mirrored = mirrorRead();
+    water.skyMapped = m_skyMapped;
+    water.clouds = m_cloudsPlan;
+    for (int copy = 0; copy < 2; ++copy) // the sea, the water on land
     {
-        float viewProjection[16], inverse[16];
-        multiply(m_projection, copy == 0 ? m_mirrorView : m_view, viewProjection);
-        if (!invert(viewProjection, inverse))
-            identity(inverse);
-        const Block b{m_sky.port, m_sky.sets[static_cast<size_t>(frame * 2 + copy)].mapped,
-                      m_uniformError};
-        b.floats("uInvViewProj", inverse, 16);
-        b.floats("uSunDir", sky.sunDir, 3);
-        b.floats("uMoonDir", sky.moonDir, 3);
-        b.floats("uSunColor", sunColour, 3);
-        b.floats("uZenith", sky.zenith, 3);
-        b.floats("uHorizon", sky.horizon, 3);
-        b.number("uDay", sky.day);
-        b.number("uDusk", sky.dusk);
-        b.number("uTime", m_time);
-        b.number("uOvercast", sky.overcast);
-        b.integer("uCloudQuality", m_cloudsPlan.skyQuality()); // (Clouds)
-    }
-
-    {
-        float invView[16], invProjection[16], vulkanProjection[16];
-        if (!invert(m_view, invView))
-            identity(invView);
-        if (!invert(m_projection, invProjection))
-            identity(invProjection);
-        depthZeroToOne(m_projection, vulkanProjection);
-        // the Top camera looks straight down through an orthographic
-        // projection: the grid under the camera, no fog, no traced
-        // reflections (OpenGL's drawWater / useWaterProgram)
-        const bool orthographic = SeaPlan::orthographic(m_projection);
-        float centre[2];
-        SeaPlan::gridCentre(invView, m_waterLevel, orthographic, centre[0], centre[1]);
-        SeaPlan::snapCentre(fineMesh(), centre[0], centre[1]);
-        const float screen[2] = {static_cast<float>(m_scene.extent.width),
-                                 static_cast<float>(m_scene.extent.height)};
-        float shallow[3] = {0.0f, 0.0f, 0.0f}, deep[3] = {0.0f, 0.0f, 0.0f};
-        if (m_underwater)
-            SeaPlan::waterColours(m_waterLevel, m_eye, sky, shallow, deep);
-        const Block b{m_water.port, m_water.sets[static_cast<size_t>(frame * 2)].mapped,
-                      m_uniformError};
-        b.floats("glProjectionMatrix", vulkanProjection, 16);
-        b.floats("glModelViewMatrix", m_view, 16);
-        const WaterWaves::SurfaceUniforms waves = m_waves.uniforms();
-        b.integer("uWaveModel", waves.model);
-        b.floats("uLayerA", waves.layerA, 4 * WaterWaves::kHeightLayers);
-        b.floats("uLayerB", waves.layerB, 4 * WaterWaves::kHeightLayers);
-        b.floats("uLayerAmp", waves.layerAmp, WaterWaves::kHeightLayers);
-        b.number("uHeightMean", waves.heightMean);
-        b.number("uHeightTexels", waves.heightTexels);
-        b.floats("uWaveGrid", waves.grid, 4);
-        b.floats("uCenter", centre, 2);
-        b.number("uTime", m_time);
-        b.number("uWaveReach", SeaPlan::gridReach());
-        b.integer("uIsland", 0);
-        b.floats("uProj", m_projection, 16);
-        b.floats("uInvProj", invProjection, 16);
-        b.floats("uLightMatrix", plan.fine.matrix, 16);
-        b.floats("uView", m_view, 16);
-        b.integer("uShadowsOn", m_sun->shadowPasses() > 0 ? 1 : 0);
-        b.number("uShadowTexel", plan.fine.texel); // (OpenGL's: 1 / 2048, the same)
-        b.floats("uScreen", screen, 2);
-        b.floats("uCamPos", m_eye, 3);
-        b.floats("uLightDir", sky.lightDir, 3);
-        b.floats("uLightColor", sky.lightColor, 3);
-        b.floats("uZenith", sky.zenith, 3);
-        b.floats("uHorizon", sky.horizon, 3);
-        b.floats("uSunDir", sky.sunDir, 3);
-        b.floats("uMoonDir", sky.moonDir, 3);
-        b.floats("uSunColor", sunColour, 3);
-        b.number("uDay", sky.day);
-        b.number("uDusk", sky.dusk);
-        b.number("uNight", sky.night);
-        b.number("uOvercast", sky.overcast);
-        b.integer("uCloudQuality", m_cloudsPlan.workedOutQuality()); // (Clouds)
-        b.number("uWaterLevel", m_waterLevel);
-        b.number("uFogDensity", SeaPlan::fogDensity(orthographic, sky.sunDir[1], rain));
-        b.integer("uUnder", m_underwater ? 1 : 0);
-        b.floats("uDeepColor", deep, 3);
-        // (World > Reflect: Sky reads the sky map, not the scene, as
-        // OpenGL's useWaterProgram, and wins over Water Reflections:
-        // record() then draws no reflection)
-        // (ADR 0037: or traced by rays)
-        b.integer("uSsrOn",
-                  !orthographic && !m_skyMapped && (m_reflectionsPlan.screenSpace || waterByRays())
-                      ? 1
-                      : 0);
-        b.integer("uSkyOnly", m_skyMapped ? 1 : 0);
-        b.integer("uPlanarOn", mirrorRead() ? 1 : 0);
-        b.number("uRain", rain);
-        // the water on land: the same, but its own faces (drawSurfaceWater:
-        // uIsland 1, never seen from below)
-        const Block land{m_water.port, m_water.sets[static_cast<size_t>(frame * 2 + 1)].mapped,
-                         m_uniformError};
-        std::memcpy(land.to, b.to, m_water.port.blockSize);
-        land.integer("uIsland", 1);
-        land.integer("uUnder", 0);
-    }
-
-    {
-        // (uBloomOn and uRayColor: fillPost)
-        const Block b{m_tonemap.port, m_tonemap.sets[static_cast<size_t>(frame)].mapped,
-                      m_uniformError};
-        b.number("uExposure", SeaPlan::exposure(sky, m_underwater, m_view));
-        b.number("uVibrance", SeaPlan::vibrance(sky, m_underwater));
-        b.number("uUnder", m_underwater ? 1.0f : 0.0f); // the sea's own grade
+        const Block to = block(m_water, frame, copy);
+        to.floats("glProjectionMatrix", vulkanProjection, 16);
+        to.floats("glModelViewMatrix", m_view, 16);
+        SeaUniforms::waterGrid(to, x, z);
+        SeaUniforms::waves(to, waves);
+        water.island = copy == 1;
+        SeaUniforms::water(to, scene, plan, water);
     }
     if (m_underwater)
-        fillUnderwater(frame);
-    fillPost(frame);
+        fillUnderwater(frame, scene);
+    fillPost(frame, scene);
 }
 
 //************************************************************************
