@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 #include "GlProgram.h"
 
@@ -47,7 +48,7 @@ void GlProgram::set(unsigned int program)
     glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &count);
     for (GLint i = 0; i < count; ++i)
     {
-        char name[128];
+        char name[128] = {};
         GLint size = 0;
         GLenum type = 0;
         glGetActiveUniform(program, static_cast<GLuint>(i), static_cast<GLsizei>(sizeof(name)),
@@ -59,6 +60,7 @@ void GlProgram::set(unsigned int program)
         uniform.name = name;
         uniform.name = uniform.name.substr(0, uniform.name.find('[')); // (an array's: "uLayerA[0]")
         uniform.floats = floatsIn(type);
+        uniform.array = size > 1 || uniform.name.size() < std::strlen(name);
         m_uniforms.push_back(uniform);
     }
     std::sort(m_uniforms.begin(), m_uniforms.end(),
@@ -86,7 +88,7 @@ void GlProgram::floats(const char *name, const float *values, int count) const
     // (elements: more than one only for an array; the driver may have cut
     // its unread end off, and passes those over)
     const GLsizei elements = uniform->floats > 0 ? count / uniform->floats : 0;
-    if (elements < 1 || elements * uniform->floats != count)
+    if (elements < 1 || elements * uniform->floats != count || (elements > 1 && !uniform->array))
     {
         fprintf(stderr, "GlProgram: %s is not %d floats\n", name, count);
         return;
@@ -113,8 +115,15 @@ void GlProgram::floats(const char *name, const float *values, int count) const
 
 void GlProgram::integer(const char *name, int value) const
 {
-    if (const Uniform *uniform = find(name))
-        glUniform1i(uniform->location, value);
+    const Uniform *uniform = find(name);
+    if (!uniform)
+        return;
+    if (uniform->floats > 0)
+    {
+        fprintf(stderr, "GlProgram: %s is not one int\n", name);
+        return;
+    }
+    glUniform1i(uniform->location, value);
 }
 
 void GlProgram::texture(const char *name, int unit, unsigned int texture) const

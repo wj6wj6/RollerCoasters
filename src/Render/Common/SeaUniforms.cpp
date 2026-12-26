@@ -130,7 +130,7 @@ void water(const Setter &to, const Frame &frame, const SunLight::Plan &plan, con
     to.number("uRain", water.rain);
 
     to.toggle("uSsrOn", water.traced && !water.skyMapped && !orthographic);
-    to.toggle("uPlanarOn", water.mirrored);
+    to.toggle("uPlanarOn", water.mirrored && !water.skyMapped); // (not drawn then)
     to.toggle("uSkyOnly", water.skyMapped);
 }
 

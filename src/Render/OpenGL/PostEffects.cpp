@@ -1077,7 +1077,7 @@ void PostEffects::useWaterProgram(const AdvancedLighting &lighting, float rain, 
     water.rain = rain;
     water.shadowsOn = lighting.shadowMapValid();
     water.traced = m_reflectionsPlan.screenSpace;
-    water.mirrored = m_reflectionsPlan.mirror && !m_skyMapped;
+    water.mirrored = m_reflectionsPlan.mirror;
     water.skyMapped = m_skyMapped;
     water.clouds = m_cloudsPlan;
     SeaUniforms::water(m_water, m_frame, lighting.plan(), water);

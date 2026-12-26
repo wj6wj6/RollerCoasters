@@ -31,12 +31,13 @@ class Record final : public SeaUniforms::Setter
   public:
     void floats(const char *name, const float *values, int count) const override
     {
-        if (!numbers.emplace(name, std::vector<float>(values, values + count)).second)
+        if (integers.count(name) > 0 ||
+            !numbers.emplace(name, std::vector<float>(values, values + count)).second)
             twice.push_back(name);
     }
     void integer(const char *name, int value) const override
     {
-        if (!integers.emplace(name, value).second)
+        if (numbers.count(name) > 0 || !integers.emplace(name, value).second)
             twice.push_back(name);
     }
     mutable std::map<std::string, std::vector<float>> numbers;
@@ -80,6 +81,12 @@ void checkProgram(const char *name, SeaGlsl::Program program,
         if (m.name == "glProjectionMatrix" || m.name == "glModelViewMatrix")
             continue;
         const int floats = floatsIn(m.type) * m.count;
+        if (floats == 0 && ((m.type != "int" && m.type != "bool") || m.count != 1))
+        {
+            fail(std::string(name) + ": " + m.name + " is a " + m.type +
+                 " no Setter can give (floats, or one int)");
+            continue;
+        }
         const auto numbers = given.numbers.find(m.name);
         if (floats > 0 ? numbers == given.numbers.end() : given.integers.count(m.name) == 0)
             fail(std::string(name) + ": " + m.name + " is not set");
@@ -163,9 +170,14 @@ int main()
         fail("the Top camera's sea traces nothing");
     if (!flag(below, water, "uUnder"))
         fail("the sea is seen from below under the water");
+    water.mirrored = true;
+    if (!flag(above, water, "uPlanarOn"))
+        fail("the sea reads the mirrored picture");
     water.skyMapped = true;
     if (flag(above, water, "uSsrOn") || !flag(above, water, "uSkyOnly"))
         fail("Reflect: Sky wins over the tracing");
+    if (flag(above, water, "uPlanarOn"))
+        fail("Reflect: Sky reads no mirrored picture");
     water.island = true;
     if (flag(below, water, "uUnder") || !flag(below, water, "uIsland"))
         fail("the water on land is never seen from below");

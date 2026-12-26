@@ -171,6 +171,7 @@ flowchart LR
     Optics[MaterialOptics.h / 材質映出的天空、打包與解包] --> Lighting
     MatLight[MaterialLighting.h / 材質的 GGX、閃光、薄膜] --> Lighting
     Optics --> Post
+    Post -->|GlProgram| SeaUniforms
     Post --> Surface[WaterSurface / 高度圖 3D 貼圖、波動方程 ping-pong FBO]
     Surface --> Waves[WaterWaves / 波浪模式、高度圖載入與疊加、波動方程網格、列車與雨的擾動]
     Effects -->|stirWater：列車尾流、雨滴；V／B 換模式、丟石頭| Surface

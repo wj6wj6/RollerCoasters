@@ -40,6 +40,7 @@ class GlProgram final : public SeaUniforms::Setter
         std::string name;
         int location = -1;
         int floats = 0; // in one element of it; 0: an int or a sampler
+        bool array = false;
     };
     const Uniform *find(const char *name) const;
 
