@@ -534,6 +534,42 @@ int main(int argc, char **argv)
             expect(blossoms.solid.memory.size() > moving.solid.memory.size() &&
                        samePositions(blossoms.solid.memory, replay.solid.memory),
                    "passing through the grove raises petals identically on replay");
+            // Re-enter at the same cue with a different wall clock. The
+            // white texture batch ends with the grove and the train petals.
+            LandWorld::movingPacked(*movers, kSeconds + 9.0f, replay, 57.2f);
+            const auto petalsOnly = [](const auto &memory) {
+                std::vector<BlockMesh::PackedVertex> vertices;
+                for (const auto &v : memory)
+                    if ((v.extra[0] == 0.08f && v.color[0] == 246) ||
+                        (v.extra[0] == 0.15f && v.color[0] == 255))
+                        vertices.push_back(v);
+                return vertices;
+            };
+            expect(
+                samePositions(petalsOnly(blossoms.solid.memory), petalsOnly(replay.solid.memory)),
+                "tour petals replay independently of the wall clock");
+            // Four two-sided strips. Count the natural petals separately
+            // from the train's flurry, which must outlive the old cut at 62.
+            constexpr size_t petalVertices = 4 * 4;
+            const auto natural = std::count_if(
+                moving.solid.memory.begin(), moving.solid.memory.end(),
+                [](const auto &v) { return v.extra[0] == 0.08f && v.color[0] == 246; });
+            expect(natural == 220 * petalVertices, "all 220 natural petals use the notched mesh");
+            LandWorld::movingPacked(*movers, kSeconds, later, 62.0f);
+            const auto remaining = later.solid.memory.size();
+            expect(remaining > moving.solid.memory.size() &&
+                       remaining <= moving.solid.memory.size() + 27 * 22 * petalVertices,
+                   "the train's petals survive until they reach ground");
+            LandWorld::movingPacked(*movers, kSeconds, replay, 64.0f);
+            expect(replay.solid.memory.size() < remaining &&
+                       replay.solid.memory.size() > moving.solid.memory.size(),
+                   "petals on different paths land at different times");
+            LandWorld::movingPacked(*movers, kSeconds, replay, 70.0f);
+            expect(replay.solid.memory.size() == moving.solid.memory.size(),
+                   "no lifted petals remain after landing");
+            LandWorld::movingPacked(*movers, kSeconds, replay, 62.0f);
+            expect(samePositions(later.solid.memory, replay.solid.memory),
+                   "rewinding after landing restores the same falling petals");
             expect(birds.solid.memory.size() == moving.solid.memory.size() &&
                        !samePositions(birds.solid.memory, moving.solid.memory),
                    "the bamboo flock reacts to the train without adding animals");
