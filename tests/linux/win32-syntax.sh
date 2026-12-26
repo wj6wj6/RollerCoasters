@@ -15,8 +15,12 @@ set -eu
 cd "$(dirname "$0")/../.."
 CXX=${MINGW_CXX:-x86_64-w64-mingw32-g++-posix}
 export CXX
-# Every folder of src/, as src/IncludeFolders.cmake has them for CMake.
-FOLDERS=$(find src -type d -printf "-I%p ")
+# The folders of src/IncludeFolders.cmake, read from its foreach line, and
+# src/Utilities (the Utilities target's own, CMakeLists.txt): no others, so
+# an include that CMake would not find fails here too.
+FOLDERS=$(sed -n 's/^foreach(folder \(.*\))$/\1/p' src/IncludeFolders.cmake)
+[ -n "$FOLDERS" ] || { echo "FAIL: no foreach(folder ...) line in src/IncludeFolders.cmake"; exit 1; }
+FOLDERS="-Isrc -Isrc/Utilities $(printf -- '-Isrc/%s ' $FOLDERS)"
 export FOLDERS
 find src tests -name '*.cpp' -not -path 'tests/linux/*' | sort |
     xargs -P "$(nproc)" -I{} sh -c '

@@ -58,7 +58,7 @@ void checkMesh(const char *name, const BlockMesh::Mesh &mesh, const std::vector<
                                      static_cast<float>(v[0].normal[2])};
             ++count.faces;
             // both of the triangles OpenGL makes of the quad; a face cut to
-            // a triangle (the lava's, LandWorld.cpp addSidePart()) has a
+            // a triangle (the lava's, LandFluidMesh.cpp addSidePart()) has a
             // corner twice, and one of no area, which shows from neither side
             const float first = turn(v[0], v[1], v[2], normal);
             const float second = turn(v[0], v[2], v[3], normal);

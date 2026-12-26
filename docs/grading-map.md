@@ -80,7 +80,7 @@
 | 項目 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
 | 材質包熱切換（方塊遊戲材質包 zip 或資料夾，拖進視窗即用） | ✅ | Esc →`World`→`Texture Pack` | `TexturePack.*`、[ADR 0005](adr/0005-texture-packs.md) |
-| 海裡的魚與海龜穿上材質包的圖（方塊遊戲的模型與 box UV） | ✅ | 套用材質包後坐 `Grand Tour` 經過海底 | `SeaCreatures.*`、`OceanWorld.cpp` `lifePictures()`、[ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)；測試 `SeaCreaturesCheck`、`SeaParityCheck` |
+| 海裡的魚與海龜穿上材質包的圖（方塊遊戲的模型與 box UV） | ✅ | 套用材質包後坐 `Grand Tour` 經過海底 | `SeaCreatures.*`、`SeaLife.cpp` `lifePictures()`、[ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)；測試 `SeaCreaturesCheck`、`SeaParityCheck` |
 | 高度圖序列做成 3D 貼圖，三層動態疊加 | ✅ | `V` 切到 `Height Map` | `WaterSurface.*` |
 | 程式產生的方塊貼圖與陰影貼圖（projective shadow map） | ✅ | `--pack` 不給時的內建外觀；`Video Settings`→`Shadows` | `PixelArt.*`、`LandTextures.*`、`AdvancedLighting.*` |
 
@@ -88,19 +88,19 @@
 
 | 評分項 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
-| Parametric Instancing | ✅ | 木棧橋依地形與生態區自動生成（木頭、間距、燈籠、藤蔓）；樹、燈籠、乘客與動物模型 | `LandWorld.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`；`TrainModel.*`、`Mobs.*` |
+| Parametric Instancing | ✅ | 木棧橋依地形與生態區自動生成（木頭、間距、燈籠、藤蔓）；樹、燈籠、乘客與動物模型 | `LandSupports.cpp` `planSupports()`、`supportBatches()`、`drawSupports()`；`TrainModel.*`、`Mobs.*` |
 | Sweep Objects | ✅ | 鋼軌是真實的鋼軌斷面沿樣條掃出；`smoke -Only track-rails-close` | `TrackRenderer.cpp`（rail cross-section） |
 | Subdivision | ✅ | Catmull-Clark 細分曲面：Esc →`Ride`→`Smooth Train` 把方塊礦車、熔爐與乘客變圓滑，`Level` 切 1–3 次（下方寫出三角形數），`Cage` 畫出控制網格與細分後的網格線；`--smooth-train 2 --cage on --camera chase`、`smoke -Only track-smooth-train`。另有軌道曲線的自適應細分（`Track`→`Adaptive`、`Samples`） | `SubdivisionSurface.*`、`TrainModel.cpp`、[ADR 0036](adr/0036-catmull-clark-smooth-train.md)；測試 `SubdivisionSurfaceCheck`、`RideParityCheck`；`TrackSampling.*` |
-| Other Modeling Methods | ✅ | 程式生成的方塊地形與多生態區、依方塊遊戲規則流動的水、沿軌道挖出的隧道與淨空 | `LandWorld.*`、`WorldShape.*`、`WaterFlow.*`；測試 `LandRideClearanceCheck`、`OceanRideClearanceCheck` |
+| Other Modeling Methods | ✅ | 程式生成的方塊地形與多生態區、依方塊遊戲規則流動的水、沿軌道挖出的隧道與淨空 | `LandBuild.h` 與它列出的 `Land*.cpp`、`SeaBuild.*`、`WorldShape.*`、`WaterFlow.*`；測試 `LandRideClearanceCheck`、`OceanRideClearanceCheck` |
 
 ## Animation Techniques（5～55）
 
 | 項目 | 狀態 | 展示 | 程式位置 |
 |---|---|---|---|
-| 粒子 1：煙火（火箭拖尾、球形／五角星／扇形爆開、每顆火花各自壽命） | ✅ | Auto Ride 終段海灣；`--tour-at 113.5 --director`、`smoke -Only show-finale` | `OceanWorld.cpp` `tourSparks()` |
-| 粒子 2：火山兩波熔岩噴發（拋物線、冷卻變暗、落湖再濺起） | ✅ | `--tour-at 32.55 --director`；`smoke -Only show-eruption` | `OceanWorld.cpp` `craterBurst()` |
-| 粒子 3：雨絲、水下海雪與氣泡、列車入水水花、TNT 爆炸 | ✅ | `--rain on`；`smoke -Only show-spray`、`show-mine-blast` | `SeaGlsl.cpp` `kParticleVertex`、`PostEffects.cpp` `drawRain()`；`OceanWorld.cpp` `tourSpray()` |
-| 角色動畫 | ✅ | 乘客依坡度與轉彎做動作（上坡扶車、下坡舉手、彎道側傾）；島上動物依列車距離反應；巨龍拍翼、撞碎石拱 | `TrainModel.*`、`Mobs.*`、`OceanWorld.cpp` `flyDragon()` |
+| 粒子 1：煙火（火箭拖尾、球形／五角星／扇形爆開、每顆火花各自壽命） | ✅ | Auto Ride 終段海灣；`--tour-at 113.5 --director`、`smoke -Only show-finale` | `TourSparks.cpp` `tourSparks()` |
+| 粒子 2：火山兩波熔岩噴發（拋物線、冷卻變暗、落湖再濺起） | ✅ | `--tour-at 32.55 --director`；`smoke -Only show-eruption` | `TourSparks.cpp` `craterBurst()` |
+| 粒子 3：雨絲、水下海雪與氣泡、列車入水水花、TNT 爆炸 | ✅ | `--rain on`；`smoke -Only show-spray`、`show-mine-blast` | `SeaGlsl.cpp` `kParticleVertex`、`PostEffects.cpp` `drawRain()`；`TourSparks.cpp` `tourSpray()` |
+| 角色動畫 | ✅ | 乘客依坡度與轉彎做動作（上坡扶車、下坡舉手、彎道側傾）；島上動物依列車距離反應；巨龍拍翼、撞碎石拱 | `TrainModel.*`、`Mobs.*`、`TourDragon.cpp` `flyDragon()` |
 | 物理模擬 | ✅ | 波動方程水面；Auto Ride 車速依高差與慣性（重力、牽引、阻力、彎道側向加速度上限）；海草隨水流擺動 | `WaterSurface.*`、`TourShow`（#186）、`AdvancedLighting.cpp` |
 
 ## Something cool（5～20）

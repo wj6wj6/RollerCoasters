@@ -176,6 +176,13 @@ add_library(RollerCoastersCore STATIC
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
     src/World/LandWaterMotion.h
+    src/World/LandBuild.h src/World/LandScenery.cpp src/World/LandTerrain.cpp
+    src/World/LandVillage.cpp src/World/LandBuildings.cpp src/World/LandTrees.cpp
+    src/World/LandPlants.cpp src/World/LandLight.cpp
+    src/World/LandGrid.h src/World/LandGrid.cpp
+    src/World/LandMesh.h src/World/LandMesh.cpp src/World/LandFluidMesh.cpp
+    src/World/LandScene.h src/World/LandMoving.cpp src/World/LandSupports.cpp
+    src/World/LandShape.h src/World/LandShape.cpp
     src/World/LandWorld.h src/World/LandWorld.cpp
     src/Render/Common/MaterialLighting.h
     src/Render/Common/MaterialOptics.h
@@ -183,6 +190,12 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/MatrixMath.h
     src/World/Mobs.h src/World/Mobs.cpp
     src/World/OceanWorld.h src/World/OceanWorld.cpp
+    src/World/ReefFish.h src/World/ReefFish.cpp
+    src/World/SeaBuild.h src/World/SeaBuild.cpp src/World/SeaTerrain.cpp src/World/SeaRuins.cpp
+    src/World/SeaGrid.h src/World/SeaGrid.cpp
+    src/World/SeaLife.h src/World/SeaLife.cpp
+    src/World/SeaMesh.h src/World/SeaMesh.cpp
+    src/World/SeaTextures.h src/World/SeaTextures.cpp
     src/Perf/PerfGpu.h src/Perf/PerfGpu.cpp
     src/Perf/PerfOverlay.h src/Perf/PerfOverlay.cpp
     src/Perf/PerfStats.h src/Perf/PerfStats.cpp
@@ -202,7 +215,10 @@ add_library(RollerCoastersCore STATIC
     src/Edit/TrackInsert.h src/Edit/TrackInsert.cpp
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
-    src/Track/TourShow.h src/Track/TourAudio.h src/Track/TourScore.cpp
+    src/Track/GrandTour.h src/Track/GrandTour.cpp
+    src/Track/TourShow.h src/Track/TourShow.cpp src/Track/TourAudio.h src/Track/TourScore.cpp
+    src/Track/TourScenes.h src/Track/TourScenes.cpp src/Track/TourAtlas.cpp
+    src/Track/TourDragon.cpp src/Track/TourGallery.cpp src/Track/TourSparks.cpp
     src/Track/TrainModel.h src/Track/TrainModel.cpp
     src/App/TrainViewControl.cpp
     src/App/TrainViewEffects.cpp
