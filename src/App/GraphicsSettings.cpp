@@ -164,8 +164,10 @@ bool GraphicsDetail::readOption(const std::string &text, int &value) const
 {
     if (on == On::OptionOnOff)
     {
+        if (text != "on" && text != "off")
+            return false;
         value = text == "on" ? 1 : 0;
-        return text == "on" || text == "off";
+        return true;
     }
     if (text == "on" && on == On::InFileAndOption)
     {

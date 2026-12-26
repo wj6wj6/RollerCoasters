@@ -1521,7 +1521,9 @@ void VideoScreen::rendererRow(int row)
     }
     int &style = m_tw.settings.style;
     if (!shader())
-        m_gui.button(rightOf(row), "Style: " + kStyles[static_cast<size_t>(style)], false);
+        m_gui.button(rightOf(row),
+                     "Style: " + kStyles[static_cast<size_t>((std::min)((std::max)(style, 0), 3))],
+                     false);
     else if (m_gui.cycle(rightOf(row), "Style", kStyles, style))
         m_tw.damageMe();
     explainShader(rightOf(row), {"Natural, or drawn as a toon,", "a pencil sketch or oil paint."});

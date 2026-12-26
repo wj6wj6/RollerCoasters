@@ -284,7 +284,7 @@ struct GraphicsDetail
     // Off or on, no names to pick from.
     bool isSwitch() const
     {
-        return choices == std::vector<std::string>{"Off", "On"};
+        return choices.size() == 2 && choices[0] == "Off" && choices[1] == "On";
     }
     // Drawn by Lighting: Classic too.
     bool classicToo() const

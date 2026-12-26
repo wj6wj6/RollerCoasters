@@ -113,7 +113,6 @@ enum class Reflections
     Sky,   // the sky, in the light shader
     Screen // the sky, and what is on screen traced in a post pass
 };
-const char *name(Reflections reflections);
 
 class Table
 {

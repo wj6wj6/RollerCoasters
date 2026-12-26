@@ -263,14 +263,23 @@ int main()
                 GraphicsDetail::byLine(d.line) == &d &&
                 (!d.option || GraphicsDetail::byOption(d.option) == &d) &&
                 (d.presets.empty() || d.presets.size() == GraphicsSettings::kPresets) &&
-                (d.values.empty() || d.values.size() == d.choices.size());
+                (d.values.empty() || d.values.size() == d.choices.size()) && !d.choices.empty() &&
+                // (Classic's words are those after the level: "* shadows")
+                (d.classic != GraphicsDetail::Classic::OnOrOff ||
+                 std::string(d.f3).rfind("* ", 0) == 0);
         for (int i = 0; i < static_cast<int>(d.choices.size()); ++i)
         {
             GraphicsSettings to;
             int value = -1;
             to.readLine(d.line, d.written(i));
             choicesRead = choicesRead && d.choice(to) == i && d.field.get(to) == d.valueOf(i);
-            if (d.option && d.on != GraphicsDetail::On::OptionOnOff)
+            whole = whole && !d.written(i).empty();
+            if (!d.option)
+                continue;
+            if (d.on == GraphicsDetail::On::OptionOnOff) // --light: not the file's words
+                choicesRead = choicesRead && !d.readOption(d.written(i), value) && value == -1 &&
+                              d.readOption(i == 1 ? "on" : "off", value) && value == i;
+            else
                 choicesRead =
                     choicesRead && d.readOption(d.written(i), value) && value == d.valueOf(i);
         }
