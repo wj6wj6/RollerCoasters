@@ -164,11 +164,148 @@ void balloon(BlockMesh::Batches &out, const float model[16], int woolA, int wool
 }
 } // namespace
 
+namespace
+{
+// Moving meshes are two-sided in both renderers. Four adjoining strips
+// form the notched silhouette without overlapping front and back faces.
+void cherryPetal(const Paint &pink, float r, float w)
+{
+    const auto strip = [&](float left, float right, float nearZ, float farZ) {
+        constexpr float uv[4][2] = {};
+        face(pink, 0, 1, 0,
+             {{left, 0, farZ}, {right, 0, farZ}, {right, 0, nearZ}, {left, 0, nearZ}}, uv);
+    };
+    strip(-r, -0.6f * r, -0.6f * w, 0.6f * w);
+    strip(-0.6f * r, 0.6f * r, -w, w);
+    strip(0.6f * r, r, -w, -0.2f * w);
+    strip(0.6f * r, r, 0.2f * w, w);
+}
+
+// Sample contact once while the block grid is resident. Both kinds of
+// petals then play forward or backward without keeping simulation state.
+template <typename Petal> float firstContact(const Grid &g, const Petal &petal, float start)
+{
+    for (int tick = 0;; ++tick)
+    {
+        const float age = start + static_cast<float>(tick) / 120.0f;
+        float px, py, pz;
+        petal.position(age, px, py, pz);
+        const int block = g.get(blockOf(px), blockOf(py), blockOf(pz));
+        if (py <= kMinY * kBlock || (block != AIR && !isGrowth(block)))
+            return age;
+    }
+}
+
+constexpr float groveEntry = 56.82f, gustInterval = 0.095f;
+constexpr int gustCount = 27, lowPetals = 8;
+
+struct FallingPetal
+{
+    float x, y, z, phase, speed, period;
+    float windX = 0.58f, windZ = 0;
+
+    void position(float age, float &px, float &py, float &pz) const
+    {
+        // Leave the leaf gently, then drift with a slow curl in the breeze.
+        const float sway = phase + age * (1.1f + 0.25f * sinf(phase));
+        const float drift = age * age / (age + 0.8f);
+        px = x + windX * drift + 0.85f * (sinf(sway) - sinf(phase));
+        pz = z + windZ * drift + 0.65f * (cosf(sway) - cosf(phase));
+        py = y - speed * (0.4f * age + 0.6f * drift);
+    }
+};
+
+std::vector<FallingPetal> fallingPetals(const Grid &g, float x, float z)
+{
+    // Pick exposed undersides instead of raining from a plane over the lake.
+    std::vector<FallingPetal> leaves;
+    for (int bx = blockOf(x - kGroveRadius); bx <= blockOf(x + kGroveRadius); ++bx)
+        for (int bz = blockOf(z - kGroveRadius); bz <= blockOf(z + kGroveRadius); ++bz)
+        {
+            const float dx = centerOf(bx) - x, dz = centerOf(bz) - z;
+            if (dx * dx + dz * dz > kGroveRadius * kGroveRadius)
+                continue;
+            for (int j = g.top(bx, bz) + 2; j <= kMaxY; ++j)
+                if (g.get(bx, j, bz) == LEAVES_CHERRY && g.get(bx, j - 1, bz) == AIR)
+                {
+                    leaves.push_back({centerOf(bx), static_cast<float>(j) * kBlock - 0.16f,
+                                      centerOf(bz), 0, 0, 0});
+                    break;
+                }
+        }
+    std::vector<FallingPetal> result;
+    if (leaves.empty())
+        return result;
+    result.reserve(220);
+    for (int i = 0; i < 220; ++i)
+    {
+        auto p = leaves[hash(i, 0, 501u) % leaves.size()];
+        p.phase = static_cast<float>(hash(i, 1, 501u) % 6283u) * 0.001f;
+        p.speed = 1.45f + 0.22f * static_cast<float>(i % 5);
+        p.x += 0.9f * sinf(p.phase);
+        p.z += 0.9f * cosf(p.phase);
+        // A cross-breeze carries some canopy petals into the open rail cut.
+        // Keep their origins on actual leaves and let terrain intercept them.
+        if (i % 3 == 1)
+        {
+            float rail[3];
+            TourShow::railPoint(
+                groveEntry + gustInterval * (gustCount - 1) * static_cast<float>(i) / 220, rail);
+            const float targetX = rail[0] + 2 * sinf(p.phase);
+            const float targetZ = rail[2] + 2 * cosf(p.phase);
+            float best = 12 * 12;
+            for (const auto &leaf : leaves)
+            {
+                const float dx = targetX - leaf.x, dz = targetZ - leaf.z;
+                const float distance = dx * dx + dz * dz;
+                if (distance >= best || leaf.y < rail[1] + 4)
+                    continue;
+                best = distance;
+                p.x = leaf.x + 0.8f * sinf(p.phase);
+                p.y = leaf.y;
+                p.z = leaf.z + 0.8f * cosf(p.phase);
+                const float travel = fmaxf(2, (p.y - rail[1] - 1) / p.speed);
+                p.windX = (targetX - p.x) / travel;
+                p.windZ = (targetZ - p.z) / travel;
+            }
+        }
+        p.period = firstContact(g, p, 0.0f);
+        result.push_back(p);
+    }
+    return result;
+}
+
+struct LiftedPetal
+{
+    float arrival, seed, x, y, z, sideX, sideZ;
+    int index;
+    float landing = 0;
+
+    void position(float age, float &px, float &py, float &pz) const
+    {
+        const float phase = seed * 2.4f;
+        // Low petals stay over the sleepers until the nose reaches them.
+        // Stagger the gust so the air never clears a uniform stripe.
+        const bool low = index < lowPetals;
+        const float start = (low ? -0.09f : -0.29f) + 0.07f * sinf(seed);
+        const float lift = TourShow::fade(age, start, 0.13f);
+        const float spread = (low ? 0.65f : 1.65f) * (1 + sinf(phase)) + (low ? 2.3f : 4.4f) * lift;
+        // The train's fast eddy relaxes into a slower flutter after the gust.
+        const float wake = fmaxf(0.0f, age - 0.13f);
+        const float wind = age - 0.55f * wake * wake / (wake + 0.45f);
+        px = x + spread * sideX + 0.92f * sinf(phase + wind * 3);
+        pz = z + spread * sideZ + 0.92f * cosf(phase + wind * 2);
+        py = y - 1.65f * age + lift * 1.5f;
+    }
+};
+} // namespace
+
 struct LandWorld::Moving
 {
-    bool hasMill = false, hasGrove = false;
-    float mill[3] = {0.0f, 0.0f, 0.0f};  // the hub of the windmill's sails
-    float grove[3] = {0.0f, 0.0f, 0.0f}; // the cherry grove's middle and ground
+    std::vector<FallingPetal> falling;
+    std::vector<LiftedPetal> petals;
+    bool hasMill = false;
+    float mill[3] = {0.0f, 0.0f, 0.0f}; // the hub of the windmill's sails
     struct Grazer
     {
         float x, z; // the spot it wanders round
@@ -200,11 +337,9 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     const Extras &e = m_scenery->extras;
     std::shared_ptr<Moving> out = std::make_shared<Moving>();
     out->hasMill = e.hasMill;
-    out->hasGrove = e.hasGrove;
     for (int k = 0; k < 3; ++k)
     {
         out->mill[k] = e.mill[k];
-        out->grove[k] = e.grove[k];
     }
     for (const Animal &a : e.animals)
     {
@@ -226,6 +361,32 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
                                        : NAN);
             }
         out->animals.push_back(std::move(m));
+    }
+    if (e.hasGrove)
+    {
+        out->falling = fallingPetals(g, e.grove[0], e.grove[2]);
+        out->petals.reserve(gustCount * 22);
+        for (int group = 0; group < gustCount; ++group)
+        {
+            const float arrival = groveEntry + gustInterval * static_cast<float>(group);
+            float p[3], ahead[3];
+            TourShow::railPoint(arrival, p);
+            TourShow::railPoint(arrival + 0.03f, ahead);
+            const float dx = ahead[0] - p[0], dz = ahead[2] - p[2];
+            const float length = fmaxf(0.001f, std::hypot(dx, dz));
+            for (int i = 0; i < 22; ++i)
+            {
+                const float seed = static_cast<float>(hash(group, i, 503u) % 10000u) * 0.017f;
+                const float side = (i % 2 != 0 ? -1.f : 1.f) / length;
+                const float height = i < lowPetals ? 0.94f + 0.42f * cosf(seed * 4.7f)
+                                                   : 3.05f + 1.95f * cosf(seed * 4.7f);
+                const float along = 1.8f * sinf(seed * 1.3f) / length;
+                LiftedPetal petal{arrival,           seed,      p[0] + along * dx, p[1] + height,
+                                  p[2] + along * dz, side * dz, -side * dx,        i};
+                petal.landing = firstContact(g, petal, 0.13f);
+                out->petals.push_back(petal);
+            }
+        }
     }
     out->foragers = e.foragers;
     m_moving = out;
@@ -387,63 +548,46 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
     }
 
     // cherry blossom drifting down through the grove, carried by the breeze
-    if (m.hasGrove)
-        for (int i = 0; i < 220; ++i)
+    if (!m.falling.empty())
+    {
+        // Seeking the tour must restore the breeze too, independent of loading time.
+        const float breeze = show >= 0 ? static_cast<float>(TourShow::elapsedAt(show)) : time;
+        for (size_t n = 0; n < m.falling.size(); ++n)
         {
-            const float fi = static_cast<float>(i);
-            const float a = static_cast<float>(hash(i, 0, 501u) % 6283u) / 1000.0f;
-            const float r = sqrtf(static_cast<float>(hash(i, 1, 501u) % 1000u) / 1000.0f) *
-                            kGroveRadius * 0.85f;
-            const float fall =
-                7.0f + static_cast<float>(i % 5) * 1.5f; // seconds from crown to grass
-            const float t = fmodf(time + fi * 0.73f, fall) / fall;
-            const float x = m.grove[0] + cosf(a) * r + t * 9.0f + sinf(time * 0.9f + fi) * 1.4f;
-            const float z = m.grove[2] + sinf(a) * r + cosf(time * 0.7f + fi * 1.3f) * 1.4f;
-            const float y = m.grove[1] + 18.0f * (1.0f - t);
+            const auto &p = m.falling[n];
+            const int i = static_cast<int>(n);
+            const float age = fmodf(breeze + static_cast<float>(i) * 0.73f, p.period);
+            float x, y, z;
+            p.position(age, x, y, z);
             const int tone = static_cast<int>(hash(i, 2, 501u) % 30u);
             translation(x, y, z, model);
-            rotate(model, time * 90.0f + fi * 37.0f, 0.3f, 1.0f, 0.2f);
-            box(paint(batches, model, kMovingWhite, 246, 170 + tone, 206 + tone / 2, 0.08f), -0.16f,
-                -0.03f, -0.12f, 0.16f, 0.03f, 0.12f);
+            const float spin = (i % 2 != 0 ? -1.0f : 1.0f) * (55.0f + 14.0f * p.speed);
+            rotate(model, p.phase * 57.3f + age * spin, 0, 1, 0);
+            rotate(model, 55.0f + 48.0f * sinf(p.phase + age * 2.1f), 1, 0, 0);
+            cherryPetal(paint(batches, model, kMovingWhite, 246, 170 + tone, 206 + tone / 2, 0.08f),
+                        0.16f, 0.12f);
         }
+    }
 
-    // Each flurry belongs to a fixed point in the grove. Lift petals in
-    // front of the engine, then let them scatter outwards and settle behind it.
-    if (m.hasGrove && show > 55 && show < 62)
+    for (const LiftedPetal &petal : m.petals)
     {
-        for (int group = 0; group < 27; ++group)
-        {
-            const float arrival = 56.82f + 0.095f * static_cast<float>(group);
-            const float age = show - arrival;
-            if (age <= -1.15f || age >= 1.55f)
-                continue;
-            float p[3], ahead[3];
-            TourShow::railPoint(arrival, p);
-            TourShow::railPoint(arrival + 0.03f, ahead);
-            const float dx = ahead[0] - p[0], dz = ahead[2] - p[2];
-            const float length = fmaxf(0.001f, std::hypot(dx, dz));
-            for (int i = 0; i < 22; ++i)
-            {
-                const float seed = static_cast<float>(hash(group, i, 503u) % 10000u) * 0.017f;
-                const float phase = seed * 2.4f;
-                const float lift = TourShow::fade(age, -0.33f, 0.13f);
-                const float spread =
-                    (i % 2 != 0 ? -1.f : 1.f) * (1.65f + 1.65f * sinf(phase) + 5 * lift);
-                const float y = 3.05f + 1.95f * cosf(seed * 4.7f) - 1.65f * age + lift * 1.5f;
-                const float scale =
-                    TourShow::fade(age, -1.15f, -0.65f) * (1 - TourShow::fade(age, 0.45f, 1.55f));
-                translation(p[0] + spread * dz / length + 0.92f * sinf(phase + age * 3), p[1] + y,
-                            p[2] - spread * dx / length + 0.92f * cosf(phase + age * 2), model);
-                rotate(model, seed * 73 + age * 190, 1, 0, 1);
-                const float r = (0.135f + 0.055f * sinf(seed)) * scale;
-                const auto pink = paint(batches, model, kMovingWhite, 255, 139 + i % 5 * 19,
-                                        194 + i % 4 * 12, 0.15f);
-                const float w = 0.72f * r;
-                constexpr float uv[4][2] = {};
-                face(pink, 0, 1, 0, {{-r, 0, w}, {r, 0, w}, {r, 0, -w}, {-r, 0, -w}}, uv);
-                face(pink, 0, -1, 0, {{-r, 0, -w}, {r, 0, -w}, {r, 0, w}, {-r, 0, w}}, uv);
-            }
-        }
+        const float age = show - petal.arrival;
+        if (age <= -1.15f)
+            break; // ordered by arrival
+        if (age >= petal.landing)
+            continue;
+        float x, y, z;
+        petal.position(age, x, y, z);
+        translation(x, y, z, model);
+        const float spin =
+            (petal.index % 2 != 0 ? -1.0f : 1.0f) * (155.0f + 35.0f * sinf(petal.seed));
+        rotate(model, petal.seed * 73 + age * spin, 1, 0, 1);
+        rotate(model, 24.0f * sinf(petal.seed + age * 2.5f), 0, 1, 0);
+        const float r = (0.135f + 0.055f * sinf(petal.seed)) * TourShow::fade(age, -1.15f, -0.65f);
+        const int i = petal.index;
+        cherryPetal(
+            paint(batches, model, kMovingWhite, 255, 139 + i % 5 * 19, 194 + i % 4 * 12, 0.15f), r,
+            0.72f * r);
     }
 
     // packed as the blocks are, each batch's texture its own number
