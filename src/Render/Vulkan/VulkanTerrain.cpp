@@ -140,18 +140,8 @@ bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &err
 // Points texture t's set at its image, with its sampler.
 void VulkanTerrain::writeTextureSet(size_t t)
 {
-    VkDescriptorImageInfo image{};
-    image.sampler = *m_samplers[t];
-    image.imageView = m_textures[t].image.view;
-    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = m_textures[t].set;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+    m_sets.pointAt(m_textures[t].set, {*m_samplers[t], m_textures[t].image.view,
+                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
 }
 
 //************************************************************************
@@ -164,7 +154,7 @@ void VulkanTerrain::writeTextureSet(size_t t)
 //========================================================================
 bool VulkanTerrain::setPictures(std::vector<Picture> pictures, std::string &error)
 {
-    if (m_descriptorPool == VK_NULL_HANDLE)
+    if (!m_sets.started())
     {
         error = "VulkanTerrain::setPictures: not started";
         return false;
@@ -193,97 +183,14 @@ bool VulkanTerrain::setPictures(std::vector<Picture> pictures, std::string &erro
 //========================================================================
 bool VulkanTerrain::makeLayouts(std::string &error)
 {
-    VkDescriptorSetLayoutBinding frame{};
-    frame.binding = 0;
-    frame.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    frame.descriptorCount = 1;
-    frame.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-    VkDescriptorSetLayoutBinding texture{};
-    texture.binding = 0;
-    texture.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    texture.descriptorCount = 1;
-    texture.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo layout{};
-    layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layout.bindingCount = 1;
-    layout.pBindings = &frame;
-    VkResult result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_frameLayout);
-    layout.pBindings = &texture;
-    if (result == VK_SUCCESS)
-        result = vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_textureLayout);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkCreateDescriptorSetLayout", result);
+    if (!m_sets.start(*m_renderer, static_cast<uint32_t>(m_textures.size()), error))
         return false;
-    }
-
-    const uint32_t textures = static_cast<uint32_t>(m_textures.size());
-    const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses;
-    const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
-                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, textures}};
-    VkDescriptorPoolCreateInfo pool{};
-    pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool.maxSets = frames + textures;
-    pool.poolSizeCount = 2;
-    pool.pPoolSizes = sizes;
-    result = vkCreateDescriptorPool(m_device, &pool, nullptr, &m_descriptorPool);
-    if (result != VK_SUCCESS)
-    {
-        error = failed("vkCreateDescriptorPool", result);
-        return false;
-    }
-
-    // One uniform buffer for each frame in flight, kept mapped: record()
-    // writes frame N+1's while the card may still read frame N's (step 3).
-    // (Step 8a: and for each pass, the sea's having cameras of their own.)
-    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
-    {
-        FrameBuffer &buffer = m_frames[i / VulkanSun::kPasses][i % VulkanSun::kPasses];
-        if (!m_renderer->makeBuffer(sizeof(FrameData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                    buffer.buffer, buffer.memory, error))
-            return false;
-        result = vkMapMemory(m_device, buffer.memory, 0, VK_WHOLE_SIZE, 0, &buffer.mapped);
-        VkDescriptorSetAllocateInfo allocate{};
-        allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocate.descriptorPool = m_descriptorPool;
-        allocate.descriptorSetCount = 1;
-        allocate.pSetLayouts = &m_frameLayout;
-        if (result == VK_SUCCESS)
-            result = vkAllocateDescriptorSets(m_device, &allocate, &buffer.set);
-        if (result != VK_SUCCESS)
-        {
-            error = failed("vkMapMemory / vkAllocateDescriptorSets", result);
-            return false;
-        }
-        VkDescriptorBufferInfo info{buffer.buffer, 0, sizeof(FrameData)};
-        VkWriteDescriptorSet write{};
-        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = buffer.set;
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        write.pBufferInfo = &info;
-        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
-    }
-
     // A set for each texture, written once: binding one is OpenGL's
     // glBindTexture.
     for (size_t t = 0; t < m_textures.size(); ++t)
     {
-        Texture &picture = m_textures[t];
-        VkDescriptorSetAllocateInfo allocate{};
-        allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocate.descriptorPool = m_descriptorPool;
-        allocate.descriptorSetCount = 1;
-        allocate.pSetLayouts = &m_textureLayout;
-        result = vkAllocateDescriptorSets(m_device, &allocate, &picture.set);
-        if (result != VK_SUCCESS)
-        {
-            error = failed("vkAllocateDescriptorSets", result);
+        if (!m_sets.addPicture(m_textures[t].set, error))
             return false;
-        }
         writeTextureSet(t);
     }
 
@@ -291,24 +198,13 @@ bool VulkanTerrain::makeLayouts(std::string &error)
     // the shadow maps (world to the map's clip space); after it (step 10c)
     // what the draw is made of, for the sun's shader. One layout serves
     // every pipeline here; each uses what it needs of it.
-    const VkDescriptorSetLayout sets[] = {m_frameLayout, m_textureLayout,
-                                          m_sun ? m_sun->layout() : VK_NULL_HANDLE};
     VkPushConstantRange light{};
-    light.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-    light.size = kMaterialOffset + 4 * sizeof(float);
-    VkPipelineLayoutCreateInfo pipelineLayout{};
-    pipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayout.setLayoutCount = m_sun ? 3 : 2;
-    pipelineLayout.pSetLayouts = sets;
-    pipelineLayout.pushConstantRangeCount = m_sun ? 1 : 0;
-    pipelineLayout.pPushConstantRanges = &light;
-    result = vkCreatePipelineLayout(m_device, &pipelineLayout, nullptr, &m_layout);
-    if (result != VK_SUCCESS)
+    if (m_sun)
     {
-        error = failed("vkCreatePipelineLayout", result);
-        return false;
+        light.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        light.size = kMaterialOffset + 4 * sizeof(float);
     }
-    return true;
+    return m_sets.makeLayout(m_sun ? m_sun->layout() : VK_NULL_HANDLE, light, error);
 }
 
 //************************************************************************
@@ -345,7 +241,7 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     setup.vertexBytes = sizeof(SpirV::blocksVert);
     setup.fragmentCode = SpirV::blocksFrag;
     setup.fragmentBytes = sizeof(SpirV::blocksFrag);
-    setup.layout = m_layout;
+    setup.layout = m_sets.layout();
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
     setup.stencil = m_stencil; // (step 10h: the floor of the planar shadows, or not)
@@ -372,7 +268,7 @@ bool VulkanTerrain::makePipeline(VkFormat colorFormat, std::string &error)
     VulkanSun::Shader light = VulkanSun::lightShader(true, false, m_windowRays);
     setup.fragmentCode = light.code; // (into the window: no second picture)
     setup.fragmentBytes = light.bytes;
-    setup.layout = m_layout;
+    setup.layout = m_sets.layout();
     setup.colorFormat = colorFormat;
     setup.depthFormat = m_renderer->depthFormat();
     setup.stencil = m_stencil;
@@ -437,7 +333,7 @@ bool VulkanTerrain::makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, 
     VulkanSun::Shader light = VulkanSun::lightShader(false, false, m_hdrRays);
     setup.fragmentCode = light.code;
     setup.fragmentBytes = light.bytes;
-    setup.layout = m_layout;
+    setup.layout = m_sets.layout();
     setup.colorFormat = colorFormat;
     setup.depthFormat = depthFormat;
     // (step 10d: the sea's materials' picture too, sun.frag's second output)
@@ -478,7 +374,7 @@ bool VulkanTerrain::makeShadowPipeline(std::string &error)
     setup.vertexBytes = sizeof(SpirV::shadowBlocksVert);
     setup.fragmentCode = SpirV::shadowBlocksFrag;
     setup.fragmentBytes = sizeof(SpirV::shadowBlocksFrag);
-    setup.layout = m_layout;
+    setup.layout = m_sets.layout();
     setup.depthFormat = m_sun->shadowFormat();
     setup.depthBias = true;
     if (!VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error))
@@ -962,7 +858,7 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     m_solidDraws = 0;
     const VkFormat format = m_renderer ? m_renderer->colorFormat() : VK_FORMAT_UNDEFINED;
     // (ADR 0037: and when the shadows turn from maps to rays or back)
-    if (format != VK_FORMAT_UNDEFINED && m_layout != VK_NULL_HANDLE &&
+    if (format != VK_FORMAT_UNDEFINED && m_sets.layout() != VK_NULL_HANDLE &&
         (format != m_pipelineFormat || (m_sun && m_sun->on() && raysOn() != m_windowRays)))
     {
         if (m_pipeline != VK_NULL_HANDLE || m_sunPipeline != VK_NULL_HANDLE)
@@ -983,7 +879,7 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     m_windowSunLit = sunLit;
 
     // This frame in flight's uniform buffer: its fence was waited for.
-    std::memcpy(m_frames[frame][VulkanSun::kMainPass].mapped, &m_next, sizeof(m_next));
+    m_sets.write(frame, VulkanSun::kMainPass, m_next);
     if (!begin(commands, frame, VulkanSun::kMainPass, sunLit ? m_sunPipeline : m_pipeline, sunLit,
                extent))
         return;
@@ -997,7 +893,7 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
 
 void VulkanTerrain::readyScene(VkFormat colorFormat, VkFormat depthFormat)
 {
-    if (!m_sun || !m_sun->on() || m_layout == VK_NULL_HANDLE ||
+    if (!m_sun || !m_sun->on() || m_sets.layout() == VK_NULL_HANDLE ||
         (colorFormat == m_hdrFormat && raysOn() == m_hdrRays))
         return;
     if (m_hdrPipeline != VK_NULL_HANDLE)
@@ -1022,14 +918,14 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
         m_materialDraws = 0;
         m_solidDraws = 0;
     }
-    if (!m_sun || !m_sun->on() || !uploaded() || m_layout == VK_NULL_HANDLE)
+    if (!m_sun || !m_sun->on() || !uploaded() || m_sets.layout() == VK_NULL_HANDLE)
         return 0;
     readyScene(pass.colorFormat, pass.depthFormat);
     if (m_hdrPipeline == VK_NULL_HANDLE)
         return 0;
     FrameData data = m_next;
     std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
-    std::memcpy(m_frames[frame][pass.pass].mapped, &data, sizeof(data));
+    m_sets.write(frame, pass.pass, data);
     const int before = m_drawCalls;
     if (!begin(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent))
         return 0;
@@ -1113,8 +1009,8 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
             continue;
         if (draw.texture != bound)
         {
-            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1,
-                                    &m_textures[draw.texture].set, 0, nullptr);
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 1,
+                                    1, &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
         }
         pushMaterial(commands, draw.material, pushed);
@@ -1133,8 +1029,8 @@ void VulkanTerrain::pushMaterial(VkCommandBuffer commands, float material, float
     if (!m_sun || material == pushed)
         return; // (without the sun the layout has no push constants)
     const float tag[4] = {material, 0.0f, 0.0f, 0.0f};
-    vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, kMaterialOffset, sizeof(tag),
-                       tag);
+    vkCmdPushConstants(commands, m_sets.layout(), VK_SHADER_STAGE_VERTEX_BIT, kMaterialOffset,
+                       sizeof(tag), tag);
     pushed = material;
 }
 
@@ -1196,8 +1092,8 @@ bool VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipel
     if (sunLit)
     {
         const VkDescriptorSet sunSet = m_sun->set(frame, pass);
-        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 2, 1, &sunSet,
-                                0, nullptr);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 2, 1,
+                                &sunSet, 0, nullptr);
     }
     VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height),
@@ -1205,8 +1101,8 @@ bool VulkanTerrain::begin(VkCommandBuffer commands, int frame, int pass, VkPipel
     vkCmdSetViewport(commands, 0, 1, &viewport);
     VkRect2D scissor{{0, 0}, extent};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1,
-                            &m_frames[frame][pass].set, 0, nullptr);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 0, 1,
+                            &m_sets.frameSet(frame, pass), 0, nullptr);
     const VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
     vkCmdBindIndexBuffer(commands, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
@@ -1275,8 +1171,8 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
                         vkCmdSetFrontFace(commands, pipelines.front);
                     pipeline = want;
                 }
-                vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1,
-                                        &m_textures[draw.texture].set, 0, nullptr);
+                vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(),
+                                        1, 1, &m_textures[draw.texture].set, 0, nullptr);
                 bound = draw.texture;
             }
             pushMaterial(commands, draw.material, pushed);
@@ -1304,7 +1200,7 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
         return 0;
     const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
-    vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pass.clip),
+    vkCmdPushConstants(commands, m_sets.layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pass.clip),
                        pass.clip);
     const VkBuffer vertices = vertexBuffer(frame);
     if (vertices == VK_NULL_HANDLE)
@@ -1341,8 +1237,8 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
                     vkCmdSetFrontFace(commands, frontOf(pass.clip));
                 pipeline = want;
             }
-            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1,
-                                    &m_textures[draw.texture].set, 0, nullptr);
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 1,
+                                    1, &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
         }
         vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first, 0);
@@ -1373,23 +1269,7 @@ void VulkanTerrain::stop()
     for (bool &recorded : m_recorded)
         recorded = false;
     m_windowSeeThroughDraws = 0;
-    if (m_layout != VK_NULL_HANDLE)
-        vkDestroyPipelineLayout(m_device, m_layout, nullptr);
-    for (int i = 0; i < VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses; ++i)
-    {
-        FrameBuffer &buffer = m_frames[i / VulkanSun::kPasses][i % VulkanSun::kPasses];
-        if (buffer.buffer != VK_NULL_HANDLE)
-            vkDestroyBuffer(m_device, buffer.buffer, nullptr);
-        if (buffer.memory != VK_NULL_HANDLE)
-            vkFreeMemory(m_device, buffer.memory, nullptr);
-        buffer = FrameBuffer();
-    }
-    if (m_descriptorPool != VK_NULL_HANDLE)
-        vkDestroyDescriptorPool(m_device, m_descriptorPool, nullptr); // and its sets
-    if (m_textureLayout != VK_NULL_HANDLE)
-        vkDestroyDescriptorSetLayout(m_device, m_textureLayout, nullptr);
-    if (m_frameLayout != VK_NULL_HANDLE)
-        vkDestroyDescriptorSetLayout(m_device, m_frameLayout, nullptr);
+    m_sets.stop();
     for (VkSampler sampler : {m_repeat, m_clampT, m_clamp})
         if (sampler != VK_NULL_HANDLE)
             vkDestroySampler(m_device, sampler, nullptr);
@@ -1400,9 +1280,6 @@ void VulkanTerrain::stop()
     m_textures.clear();
     m_samplers.clear();
     m_pipelineFormat = m_hdrFormat = VK_FORMAT_UNDEFINED;
-    m_layout = VK_NULL_HANDLE;
-    m_descriptorPool = VK_NULL_HANDLE;
-    m_textureLayout = m_frameLayout = VK_NULL_HANDLE;
     m_repeat = m_clampT = m_clamp = VK_NULL_HANDLE;
     m_device = VK_NULL_HANDLE;
     m_renderer = nullptr;

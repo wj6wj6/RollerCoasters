@@ -232,6 +232,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/UnderwaterOptics.h
     src/App/StillPicture.h
     src/Render/Vulkan/VulkanAverage.h src/Render/Vulkan/VulkanAverage.cpp
+    src/Render/Vulkan/VulkanDrawSets.h src/Render/Vulkan/VulkanDrawSets.cpp
     src/Render/Vulkan/VulkanGame.h src/Render/Vulkan/VulkanGame.cpp
     src/Render/Vulkan/VulkanGui.h src/Render/Vulkan/VulkanGui.cpp
     src/Render/Vulkan/VulkanPreview.h src/Render/Vulkan/VulkanPreview.cpp

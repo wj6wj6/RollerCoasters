@@ -48,6 +48,7 @@
 #pragma once
 
 #include "OceanWorld.h"
+#include "VulkanDrawSets.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSea.h"
@@ -138,13 +139,6 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     // frame's instance buffer, holding at least `boxes`
     bool makeInstances(int frame, size_t boxes, std::string &error);
 
-    struct FrameBuffer
-    {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        void *mapped = nullptr;
-        VkDescriptorSet set = VK_NULL_HANDLE; // set 0: this buffer
-    };
     // the boxes of one picture (-1: none), one draw
     struct Run
     {
@@ -167,20 +161,16 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
 
     VulkanResources::Image m_white; // sun.frag multiplies by the picture: 1 x 1 white
     VkSampler m_sampler = VK_NULL_HANDLE;
-    VkDescriptorSetLayout m_frameLayout = VK_NULL_HANDLE;   // set 0
-    VkDescriptorSetLayout m_textureLayout = VK_NULL_HANDLE; // set 1
-    VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
+    VulkanDrawSets m_sets; // sets 0 to 2 and the pipeline layout
     VkDescriptorSet m_whiteSet = VK_NULL_HANDLE;
     // the creatures' pictures (setPictures()) and a set for each (set 1),
     // the white picture's where there is none
     std::vector<SeaCreatures::Picture> m_pictures;
     std::vector<VulkanResources::Image> m_pictureImages;
     std::vector<VkDescriptorSet> m_pictureSets;
-    VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE; // into the sea's HDR pictures
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     bool m_pipelineRays = false; // of which light shader (VulkanSun::raysOn)
-    FrameBuffer m_frames[VulkanRenderer::kMaxFramesInFlight][VulkanSun::kPasses];
     InstanceBuffer m_instances[VulkanRenderer::kMaxFramesInFlight];
 
     VkBuffer m_cubeVertices = VK_NULL_HANDLE, m_cubeIndices = VK_NULL_HANDLE;
