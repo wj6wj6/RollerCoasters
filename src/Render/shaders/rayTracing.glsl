@@ -44,6 +44,7 @@ const uint kRaySolid = 1u;  // VulkanRays::Mask
 const uint kRayPlants = 2u;
 const uint kRayMovers = 4u;
 const uint kRaySeaLife = 8u;
+const uint kRayRide = 16u; // the track, the trestles and the train, which are solid too
 const uint kRayWraps = 0x80000000u; // VulkanRays::kWraps
 
 // Where in its picture a quad of blocks was hit. Its two triangles are the

@@ -37,11 +37,12 @@ struct StageInfo
 };
 
 const StageInfo kInfo[PerfStats::kStages] = {
-    {"Update", false, false},    {"Setup", false, true},     {"Shadow maps", false, true},
-    {"Reflection", false, true}, {"Scene", false, true},     {"Post effects", false, true},
-    {"Overlay", false, true},    {"Interface", false, true}, {"Swap / wait", false, false},
-    {"Land", true, true},        {"Ocean", true, true},      {"Track", true, true},
-    {"Supports", true, true},    {"Train", true, true},      {"Water & glass", true, true},
+    {"Update", false, false},      {"Setup", false, true},      {"Shadow maps", false, true},
+    {"Ray tracing", false, true},  {"Reflection", false, true}, {"Scene", false, true},
+    {"Post effects", false, true}, {"Overlay", false, true},    {"Interface", false, true},
+    {"Swap / wait", false, false}, {"Land", true, true},        {"Ocean", true, true},
+    {"Track", true, true},         {"Supports", true, true},    {"Train", true, true},
+    {"Water & glass", true, true},
 };
 
 int index(PerfStage stage)

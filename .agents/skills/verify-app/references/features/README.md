@@ -15,7 +15,7 @@
 | `OceanWorld.*`、`SeaBuild.*`、`SeaTerrain.cpp`、`SeaRuins.cpp`、`SeaGrid.*`、`SeaMesh.*`、`SeaTextures.*`、`SeaLife.*`、`ReefFish.*`、`CaveLayout.*`、`SeaCreatures.*`（材質包的魚與海龜另看 [texture-packs.md](texture-packs.md)） | [underwater.md](underwater.md) |
 | `TexturePack.*`、`ZipArchive.*` | [texture-packs.md](texture-packs.md) |
 | `PerfStats.*`、`PerfGpu.*`、`PerfOverlay.*`、`FramePacer.*`、`--benchmark` | [performance.md](performance.md) |
-| `VulkanProbe.*`、`VulkanRenderer.*`、`VulkanPreview.*`、`VulkanScene.*`、`VulkanGame.*`、`TrainViewVulkan.cpp`、`VulkanGui.*`、`VulkanTerrain.*`、`VulkanResources.*`、`VulkanDrawSets.*`、`VulkanRide.*`、`VulkanSun.*`、`VulkanRays.*`、`VulkanRayLight.*`、`VulkanAverage.*`、`StillPicture.h`、`VulkanPlantRays.*`、`VulkanSea.*`、`VulkanSeaLife.*`、`VulkanSeaUnderwater.*`、`VulkanSeaPost.*`、`VulkanWaves.*`、`Render/shaders/*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
+| `VulkanProbe.*`、`VulkanRenderer.*`、`VulkanPreview.*`、`VulkanScene.*`、`VulkanGame.*`、`TrainViewVulkan.cpp`、`VulkanGui.*`、`VulkanTerrain.*`、`VulkanResources.*`、`VulkanDrawSets.*`、`VulkanRide.*`、`VulkanSun.*`、`VulkanRays.*`、`VulkanRayLight.*`、`VulkanShadowTiles.*`、`VulkanAverage.*`、`StillPicture.h`、`VulkanPlantRays.*`、`VulkanSea.*`、`VulkanSeaLife.*`、`VulkanSeaUnderwater.*`、`VulkanSeaPost.*`、`VulkanWaves.*`、`Render/shaders/*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
 | `AppControl.*`、`TrainViewControl.cpp`、`scripts/control-app.ps1` | 本頁「驗證工具本身」 |
 
 ## 全站回歸順序

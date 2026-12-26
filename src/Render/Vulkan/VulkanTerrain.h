@@ -136,6 +136,12 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         m_part = part;
     }
+    // ADR 0041: these blocks are the ride's (the trestles): thin, so the traced
+    // shadows always ask about them (VulkanRays::kRide).
+    void setRide(bool ride)
+    {
+        m_ride = ride;
+    }
     // Step 10l (ADR 0029), before start(): the blocks' faces seen from
     // behind left out where their texture has no cut-out (the island and
     // the sea floor, as LandWorld::draw() and OceanWorld::draw() pass
@@ -326,6 +332,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
     PerfStage m_part = PerfStage::Land; // (F3: setPart)
+    bool m_ride = false;                // (setRide)
 
     std::vector<Texture> m_textures;
     std::vector<VkSampler *> m_samplers; // each texture's: one of the three below

@@ -487,11 +487,11 @@ void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         object.vertexStride = sizeof(TrackVertex);
         object.indices = rays.addressOf(m_trackIndexBuffer);
         object.picture = firstPicture + kWood;
-        rays.add(m_woodShape, VulkanRays::kSolid, object);
+        rays.add(m_woodShape, VulkanRays::kSolid | VulkanRays::kRide, object);
         object.indices += static_cast<uint64_t>(m_woodIndices) * sizeof(uint32_t);
         object.picture = firstPicture + kIron;
         object.material = Materials::tag(Materials::Steel);
-        rays.add(m_ironShape, VulkanRays::kSolid, object);
+        rays.add(m_ironShape, VulkanRays::kSolid | VulkanRays::kRide, object);
     }
     if (m_parts.empty() || m_trainVertices == VK_NULL_HANDLE)
         return;
@@ -517,7 +517,7 @@ void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         object.warm = part.warm;
         object.skyLight = part.sky;
         object.material = Materials::tag(static_cast<Materials::Id>(part.material));
-        rays.add(shape->second, part.model, VulkanRays::kSolid, object);
+        rays.add(shape->second, part.model, VulkanRays::kSolid | VulkanRays::kRide, object);
     }
 }
 

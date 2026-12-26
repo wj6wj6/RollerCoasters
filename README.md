@@ -86,7 +86,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 | `[`／`]` | 速度減少／增加 0.5（0–10） |
 | `1`–`9` | 快捷欄：`1` World、`2` Train、`3` Chase、`4` Top、`5` Fly 相機，`6` Edit 開關，`7` 新增控制點，`8` 刪除控制點，`9` Run；也可以直接點格子 |
 | F1 | 隱藏／顯示左上角提示與快捷欄 |
-| F3 | 效能畫面開關（像方塊遊戲的 F3 除錯畫面）：每秒畫幾幀、一幀花多少毫秒、CPU 與 GPU 各花多少，右上角列出每個階段（Shadow maps、Reflection、Scene、Post effects…）與每種景物（Land、Ocean、Track…）的時間，左下角是最近幾百幀的時間圖 |
+| F3 | 效能畫面開關（像方塊遊戲的 F3 除錯畫面）：每秒畫幾幀、一幀花多少毫秒、CPU 與 GPU 各花多少，右上角列出每個階段（Shadow maps、Ray tracing、Reflection、Scene、Post effects…）與每種景物（Land、Ocean、Track…）的時間，左下角是最近幾百幀的時間圖 |
 | `V` | 海面波浪模式輪替：`Gerstner` → `Height Map` → `Wave Equation` → `Blend`（同 `World` 的 `Waves`，任何相機都可以按） |
 | `B` | 丟一顆石頭到滑鼠指到的海面（Fly 鎖定滑鼠時是準心）；波浪不是 `Wave Equation` 或 `Blend` 時會切到 `Wave Equation`。Fly 關閉 `Edit` 時按右鍵也一樣，像方塊遊戲右鍵使用手上的東西 |
 | F11 | 全螢幕開關（任何畫面都可以按，包括標題與選單）；再按一次回到原本的視窗位置與大小。全螢幕時 Alt+Tab 或點另一個螢幕，遊戲留在原處不會縮到工作列 |

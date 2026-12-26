@@ -734,6 +734,8 @@ layout(set = 2, binding = 7) uniform sampler2D rayLight;
 #ifdef SUN_RAYS
 #define RAYS_SET 2
 #include "rayTracing.glsl"
+#define RAY_MAP_TILES
+#include "rayMaps.glsl"
 #endif
 
 layout(location = 0) in vec3 worldPosition;
@@ -881,7 +883,8 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     float area = dot(face, face); // (about 1e-12 close by; 0 seen edge on: n then)
     face = area > 1e-30 ? face * inversesqrt(area) : n;
     vec3 off = abs(dot(face, n)) < 0.7 ? face : n;
-    vec3 from = p + (dot(off, l) < 0.0 ? -off : off) * (0.01 + far * 0.0002);
+    off = dot(off, l) < 0.0 ? -off : off;
+    vec3 from = p + off * (0.01 + far * 0.0002);
     // (turned by a noise from pixel to pixel, as shadowIn() turns its taps)
     float noise = skyIgn(openGlPixel());
     // Flowers and grass are not drawn far away (their holes fill the picture's
@@ -896,9 +899,19 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     rayAcross(l, a, b);
     if (sun.headColour.w > 0.5)
         return asks ? shadowSampled(from, l, a, b, noise, blur, mask, under, above) : (away ? 0.0 : 1.0);
+    // Most of the picture is far from any shadow's edge, and there the maps
+    // know the answer (docs/adr/0041). Where they say nothing is in the way the
+    // rays still look for what they do not hold (the flowers, what moves), or
+    // hold too coarsely (the ride's thin posts), which is quickly done: not
+    // for the island, most of the cost. (Under water the light is bent, and
+    // comes another way than the maps were drawn.)
+    int says = asks && under <= 0.0 ? rayMapsSay(from, off, kSunSpread) : kMapsAsk;
+    if (says == kMapsClear)
+        mask = (mask & ~kRaySolid) | kRayRide;
+    bool dark = says == kMapsDark || (says == kMapsShaded && rayBlocked(from, l, mask));
     int lit = 0;
     // From the disc's edge inwards: first a few rays, all round the edge.
-    if (asks)
+    if (asks && !dark)
         for (int i = 0; i < kSunFirstRays; ++i)
             lit += sunSeen(from, l, a, b, i, noise, blur, mask, under, above);
     // When they agree the rest would too, most of the time (and it is most of
@@ -911,6 +924,8 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
                 (beside.y != 0.0 && fract(beside.y) == 0.0);
     if (!asks)
         return away ? 0.0 : 1.0;
+    if (dark)
+        return 0.0;
     if (!torn && lit == kSunFirstRays)
         return 1.0;
     // (Under water the disc is large, and four rays may well meet four leaves

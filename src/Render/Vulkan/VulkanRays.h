@@ -53,6 +53,9 @@ class VulkanRays
         kPlants = 2,  // flowers and grass, which sway as they are drawn
         kMovers = 4,  // the animals on land, the mill's sails, the balloons
         kSeaLife = 8, // the fish and turtles (boxes the shader reads nothing of)
+        // the track, the trestles and the train, beside kSolid: thin, so
+        // asked about where the shadow maps say there is nothing (ADR 0041)
+        kRide = 16,
     };
     // What rayTracing.glsl reads about a shape (its RayObject, std430). The
     // addresses are 0 where there is nothing.

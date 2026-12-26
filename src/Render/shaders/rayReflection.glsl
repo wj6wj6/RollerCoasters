@@ -17,6 +17,11 @@
 #include "sunData.glsl"
 // the clouds' shadows (VulkanSun's cloud map, as sun.frag's cloudShadowAt())
 layout(set = RAYS_SET, binding = 3) uniform sampler2D rayCloudMap;
+#ifdef RAY_SUN_FROM_MAPS
+layout(set = RAYS_SET, binding = 1) uniform sampler2DShadow fineMap;
+layout(set = RAYS_SET, binding = 2) uniform sampler2DShadow farMap;
+#include "rayMaps.glsl"
+#endif
 layout(set = RAY_PICTURES_SET, binding = 0) uniform sampler2D rayPictures[1024]; // VulkanRays::kPictures
 
 struct RayHit
@@ -173,6 +178,9 @@ float rayMatte(RaySurface s)
     return special ? 1.0 - 0.8 * sun.materialA[mat].y : 1.0;
 }
 
+// RAY_SUN_FROM_MAPS (rayLight.frag, after rayMaps.glsl): whether the sun gets
+// there from the shadow maps, not by another ray.
+//
 // The light a surface at p sends back along -dir: sun.frag's, above the
 // water, without what a small, moving picture does not show (its highlights,
 // the drops on it, the train's own lamp). glows: with what shines by itself.
@@ -197,7 +205,14 @@ vec3 rayShade(RaySurface s, vec3 p, vec3 dir, bool glows, bool allRound)
     uint mask = s.sways ? kRaySolid : kRaySolid | kRayPlants;
     if (sun.fine.w > 1.5)
         mask |= kRayMovers | kRaySeaLife;
-    if (turned && sun.fine.w > 0.5 && rayBlocked(p + (dot(off, l) < 0.0 ? -off : off) * 0.02, l, mask))
+    off = dot(off, l) < 0.0 ? -off : off;
+#ifdef RAY_SUN_FROM_MAPS
+    // (a ray saved, docs/adr/0041; one all the same past the maps' edge)
+    bool ask = turned && sun.fine.w > 0.5 && !rayMapsShadow(p, off, shadow);
+#else
+    bool ask = turned && sun.fine.w > 0.5;
+#endif
+    if (ask && rayBlocked(p + off * 0.02, l, mask))
         shadow = 0.0;
     if (shadow > 0.0 && sun.cloudArea.w >= 0.0)
     {
