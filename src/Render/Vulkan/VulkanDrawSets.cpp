@@ -14,6 +14,7 @@ using VulkanResources::failed;
 
 bool VulkanDrawSets::start(VulkanRenderer &renderer, uint32_t pictures, std::string &error)
 {
+    stop();
     m_renderer = &renderer;
     m_device = renderer.device();
     if (!makeSetLayouts(error))
@@ -160,12 +161,20 @@ void VulkanDrawSets::stop()
         vkDestroyPipelineLayout(m_device, m_layout, nullptr);
     for (auto &passes : m_frames)
         for (FrameBuffer &frame : passes)
+        {
             destroyBuffer(m_device, frame.buffer, frame.memory);
+            frame = FrameBuffer();
+        }
     if (m_pool != VK_NULL_HANDLE)
         vkDestroyDescriptorPool(m_device, m_pool, nullptr); // and its sets
     if (m_pictureLayout != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(m_device, m_pictureLayout, nullptr);
     if (m_frameLayout != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(m_device, m_frameLayout, nullptr);
-    *this = VulkanDrawSets();
+    m_layout = VK_NULL_HANDLE;
+    m_pool = VK_NULL_HANDLE;
+    m_pictureLayout = VK_NULL_HANDLE;
+    m_frameLayout = VK_NULL_HANDLE;
+    m_device = VK_NULL_HANDLE;
+    m_renderer = nullptr;
 }

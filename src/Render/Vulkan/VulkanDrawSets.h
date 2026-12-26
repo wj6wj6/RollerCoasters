@@ -27,8 +27,17 @@ class VulkanDrawSets
   public:
     using FrameData = VulkanResources::FrameData; // blocks.vert's Frame block
 
-    // The layouts of sets 0 and 1, a pool with room for `pictures` sets 1,
-    // and set 0 with its buffer for every frame in flight and pass. False
+    VulkanDrawSets() = default;
+    ~VulkanDrawSets()
+    {
+        stop();
+    }
+    VulkanDrawSets(const VulkanDrawSets &) = delete;
+    VulkanDrawSets &operator=(const VulkanDrawSets &) = delete;
+
+    // The layouts of sets 0 and 1, a pool with room for `pictures` sets 1
+    // (at least one), and set 0 with its buffer for every frame in flight
+    // and pass. What an earlier start() made is let go of first. False
     // with `error` set when Vulkan refuses: then stop(), as after success.
     bool start(VulkanRenderer &renderer, uint32_t pictures, std::string &error);
     // One of the `pictures` sets 1, pointed at nothing yet (pointAt()).
