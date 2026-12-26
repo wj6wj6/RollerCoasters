@@ -16,7 +16,7 @@
 
 用 `smoke -Only biome` 查看 `biome-goat` 右側雪坡雙角山羊、`biome-strider` 與 `biome-strider-vulkan` 火山橋兩側各一隻熔岩行者、`biome-panda` 左側竹林黑白熊貓與 `biome-frog` 紅樹林泥岸青蛙。紅樹林兩岸共四個錯開的青蛙候選點，不要求同時入鏡。青蛙跳躍相位隨世界動畫時間變動，確認沒有站在軌道上。
 
-展示時連看演出座標 56–65，`wildlife-petals` 與 `wildlife-petals-vulkan` 應在櫻花樹冠下看見花瓣往兩側分開，軌道仍清楚。兩個後端均用 High。另用 `smoke -Only wildlife-canopy` 看兩個後端的樹下視角。自然落花從櫻花葉底面緩慢飄出，逐漸下沉並左右迴旋。列車揚起的花瓣先向外分開，再放慢擺動。兩種粉色花瓣都有方形缺口，翻轉時兩面可見，跟隨微風橫移。列車揚起的花瓣展開後保持大小，接觸地形才逐片回收。用 SceneryParityCheck 確認離開鏡頭後 62 仍在飄落，跳回同秒位置相同。看 4–6 秒蜜蜂避開、14–16 秒山羊跳起、45–48 秒 `wildlife-scatter` 鸚鵡起飛及雞與熊貓轉向、51 秒青蛙反應。一般模式保留原本飄花與動物動作。
+展示時連看演出座標 56–65，`wildlife-petals` 與 `wildlife-petals-vulkan` 應在櫻花樹冠下看見花瓣往兩側分開，軌道仍清楚。兩個後端均用 High。用 wildlife-petals-bend 和 wildlife-petals-chase 看 58 的彎道，列車前方枕木上方仍應有低飛花瓣，從軌道中央到土牆之間沒有整條淨空帶，車頭靠近時花瓣才陸續向外揚起。另用 `smoke -Only wildlife-canopy` 看兩個後端的樹下視角。自然落花從櫻花葉底面緩慢飄出，逐漸下沉並左右迴旋。列車揚起的花瓣先向外分開，再放慢擺動。兩種粉色花瓣都有方形缺口，翻轉時兩面可見，跟隨微風橫移。列車揚起的花瓣展開後保持大小，接觸地形才逐片回收。用 SceneryParityCheck 確認離開鏡頭後 62 仍在飄落，跳回同秒位置相同。看 4–6 秒蜜蜂避開、14–16 秒山羊跳起、45–48 秒 `wildlife-scatter` 鸚鵡起飛及雞與熊貓轉向、51 秒青蛙反應。一般模式保留原本飄花與動物動作。
 
 用 `smoke -Only wildlife` 檢查 `wildlife-orchard` 的櫻花林蜜蜂、`wildlife-snow` 的坡地羊群及 `wildlife-bamboo`、`wildlife-parrots` 的竹林雞群與三色鸚鵡。Auto Ride 4–6 秒與 45–48 秒看兩側拍翅動作，固定秒數不固定翅膀相位。關閉 Scenery 時沒有這些動物。
 

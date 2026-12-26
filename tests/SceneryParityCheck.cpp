@@ -26,6 +26,7 @@
 #include "MatrixMath.h"
 #include "OceanWorld.h"
 #include "SunLight.h"
+#include "TourShow.h"
 #include "Track.H"
 #include "TestPack.h"
 #include "TrackRenderer.H"
@@ -555,6 +556,25 @@ int main(int argc, char **argv)
                 moving.solid.memory.begin(), moving.solid.memory.end(),
                 [](const auto &v) { return v.extra[0] == 0.08f && v.color[0] == 246; });
             expect(natural == 220 * petalVertices, "all 220 natural petals use the notched mesh");
+            // Sample just ahead of the nose. A simultaneous gust used to
+            // clear every low petal from the sleepers before the car arrived.
+            for (const float cue : {56.95f, 57.33f, 58.09f, 58.85f, 59.23f})
+            {
+                float rail[3];
+                TourShow::railPoint(cue, rail);
+                LandWorld::movingPacked(*movers, kSeconds, later, cue - 0.13f);
+                const auto vertices = petalsOnly(later.solid.memory);
+                int close = 0;
+                for (size_t n = 0; n + petalVertices <= vertices.size(); n += petalVertices)
+                {
+                    const auto &v = vertices[n + 4];
+                    const float h = v.pos[1] - rail[1];
+                    if (h > 0 && h < 1.9f &&
+                        std::hypot(v.pos[0] - rail[0], v.pos[2] - rail[2]) < 2.5f)
+                        ++close;
+                }
+                expect(close >= 2, "low petals still cross the track just ahead of the train");
+            }
             // The first petal starts at age zero. Sample the centre of its
             // middle strip so a flip does not look like a change in fall speed.
             const auto height = [&](float seconds) {
