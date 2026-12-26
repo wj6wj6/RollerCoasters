@@ -579,6 +579,8 @@ void TrainView::draw()
     // Ride > Smooth Train: which of the train's shapes both renderers draw
     if (tw)
         TrainModel::setSubdivision(tw->settings.smoothTrain ? tw->settings.smoothLevel : 0);
+    // a point carried in Fly follows the camera, which may have flown since
+    editor.followCamera();
     // Renderer: Vulkan (step 10f): the same frame without OpenGL
     if (tw && tw->vulkan)
     {
@@ -667,8 +669,6 @@ static void setClassicLights(bool topView)
 //========================================================================
 void TrainView::drawFrame()
 {
-    // a point carried in Fly follows the camera, which may have flown since
-    editor.followCamera();
     // Setup's processor time includes loading the OpenGL functions
     const double setupStart = PerfStats::clock();
 
