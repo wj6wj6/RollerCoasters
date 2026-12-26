@@ -137,7 +137,7 @@ int gifts()
     const auto orbit = [](int colour, float t) {
         const int *c = storyColours[colour];
         const ScenePoint centre = storyLight(t);
-        ScenePoint offset{};
+        ScenePoint offset{NAN, NAN, NAN}; // not found: no comparison holds
         for (const auto &box : light(t))
             if (box.glow == 1.7f && box.colour[0] == c[0] && box.colour[1] == c[1] &&
                 box.colour[2] == c[2])
