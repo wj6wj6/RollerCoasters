@@ -135,7 +135,7 @@ TrainWindow::TrainWindow()
     keys.loadFile(kKeyBindsFile); // the defaults until a key is changed
     savedOptions.loadFile();
     materials.loadFile(); // the defaults until a material is changed
-    keys.applyTo(trainView->flyCam);
+    keys.applyTo(trainView->cameras.flyCam);
     listTexturePacks();
     // The program opens on the demo: the Grand Tour seen from the train.
     // P (or the hotbar's last slot) starts the ride.
@@ -701,7 +701,7 @@ void TrainWindow::resized(int width, int height)
 
 void TrainWindow::keysChanged()
 {
-    keys.applyTo(trainView->flyCam);
+    keys.applyTo(trainView->cameras.flyCam);
     if (!automated && !keys.saveFile(kKeyBindsFile))
         std::fprintf(stderr, "Could not save the keys in %s\n", kKeyBindsFile);
 }
@@ -1130,8 +1130,8 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
                       : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
                                                                      : RideShot::Front));
     if (options.flyPose)
-        trainView->flyCam.setPose(options.fly[0], options.fly[1], options.fly[2], options.fly[3],
-                                  options.fly[4]);
+        trainView->cameras.flyCam.setPose(options.fly[0], options.fly[1], options.fly[2],
+                                          options.fly[3], options.fly[4]);
     damageMe();
     return true;
 }

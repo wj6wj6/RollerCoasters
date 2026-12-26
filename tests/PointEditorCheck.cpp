@@ -4,16 +4,13 @@
 // point along with the view.
 #include "PointEditor.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <vector>
 
-#include "ArcBallCam.H"
-#include "FlyCam.H"
-#include "KeyBinds.h"
-#include "SceneSettings.h"
+#include "TestSceneView.h"
 #include "TestViewport.h"
-#include "Track.H"
 
 namespace
 {
@@ -26,72 +23,15 @@ void expect(bool ok, const char *what)
         ++failures;
 }
 
-// The view the program's TrainView is, without the window and the drawing.
-class TestView final : public SceneView
+class TestView final : public TestSceneView
 {
   public:
     TestView()
     {
         m_settings.edit = true;
         m_settings.camera = CameraView::World;
-        world.setup(this, 60.0f, 150.0f, 0.2f, 0.4f, 0.0f);
-        fly.setup(this, 60.0f);
-        fly.setPose(0.0f, 5.0f, 100.0f, 0.0f, 0.0f);
-    }
-
-    int viewWidth() const override
-    {
-        return 800;
-    }
-    int viewHeight() const override
-    {
-        return 600;
-    }
-    void requestRedraw() override
-    {
-    }
-    SceneSettings &settings() const override
-    {
-        return m_settings;
-    }
-    const KeyBinds &keys() const override
-    {
-        return m_keys;
-    }
-    CTrack &track() const override
-    {
-        return m_track;
-    }
-    void sceneChanged() override
-    {
-    }
-    const TransformGizmo::Camera *lastCamera() const override
-    {
-        return drawn ? &camera : nullptr;
-    }
-    FlyCam &flyCamera() override
-    {
-        return fly;
-    }
-    const FlyCam &flyCamera() const override
-    {
-        return fly;
-    }
-    void cameraChanged() override
-    {
-    }
-    bool mouseIsCaptured() const override
-    {
-        return captured;
-    }
-    void setMouseCaptured(bool on) override
-    {
-        captured = on;
-    }
-    void pushHistory(const TrackHistory::Snapshot &before) override
-    {
-        history.push(before);
-        ++steps;
+        // near enough to click the starter track's points
+        cameras.arcball.setup(this, 60.0f, 150.0f, 0.2f, 0.4f, 0.0f);
     }
     void undoEdit() override
     {
@@ -101,27 +41,13 @@ class TestView final : public SceneView
     {
         history.redo(m_track, editor.selectedCube);
     }
-    void removePoint() override
-    {
-        ++removed;
-    }
 
     // A frame: the camera is remembered and the handles laid out.
     void frame()
     {
-        CameraMatrices now;
-        if (m_settings.camera == CameraView::Fly)
-            fly.matrices(now);
-        else
-            world.matrices(now);
-        std::copy(now.view, now.view + 16, camera.view);
-        std::copy(now.projection, now.projection + 16, camera.projection);
-        camera.viewport[0] = camera.viewport[1] = 0;
-        camera.viewport[2] = viewWidth();
-        camera.viewport[3] = viewHeight();
-        drawn = true;
+        drawFrame();
         aids.clear();
-        EditOverlay::Painter painter(camera, aids);
+        EditOverlay::Painter painter(*cameras.lastCamera(), aids);
         editor.paintHandles(painter);
     }
     // As TrainView hands an event on: an edit in progress first.
@@ -138,24 +64,14 @@ class TestView final : public SceneView
     {
         const float at[3] = {p.x, p.y, p.z};
         float sx = 0.0f, sy = 0.0f;
-        expect(TransformGizmo::project(camera, at, sx, sy), "the point is in front of the camera");
+        expect(TransformGizmo::project(*cameras.lastCamera(), at, sx, sy),
+               "the point is in front of the camera");
         x = static_cast<int>(std::lround(sx));
         y = static_cast<int>(std::lround(sy));
     }
 
-    mutable SceneSettings m_settings;
-    mutable CTrack m_track;
-    KeyBinds m_keys; // the defaults
-    TrackHistory history;
-    ArcBallCam world;
-    FlyCam fly;
-    TransformGizmo::Camera camera = {};
-    bool drawn = false;
-    bool captured = false;
-    int steps = 0;   // undo steps pushed
-    int removed = 0; // removePoint() calls
     std::vector<ui::Vertex> aids;
-    PointEditor editor{*this};
+    PointEditor editor{*this, cameras};
 };
 
 bool samePlace(const Pnt3f &a, const Pnt3f &b, float within = 1.0e-4f)
@@ -246,7 +162,7 @@ void checkFly()
     view.captured = true;
     const Pnt3f target = view.m_track.points[0].pos;
     // 40 in front of the point, looking straight at it (yaw 0 looks down -z)
-    view.fly.setPose(target.x, target.y, target.z + 40.0f, 0.0f, 0.0f);
+    view.cameras.flyCam.setPose(target.x, target.y, target.z + 40.0f, 0.0f, 0.0f);
     view.frame();
     expect(editor.flyBuilding() && editor.wheelSetsDepth(), "Fly with Edit on builds");
     expect(editor.crosshairPoint() == 0, "the point ahead is at the crosshair");
@@ -267,7 +183,7 @@ void checkFly()
     view.send(keyEvent(InputType::KeyDown, 'g'));
     const int carried = editor.selectedCube;
     expect(editor.editing() && !editor.flyBuilding() && carried >= 0, "G picks it up");
-    view.fly.setPose(target.x + 25.0f, target.y, target.z + 40.0f, 0.0f, 0.0f);
+    view.cameras.flyCam.setPose(target.x + 25.0f, target.y, target.z + 40.0f, 0.0f, 0.0f);
     editor.followCamera();
     expect(samePlace(view.m_track.points[static_cast<size_t>(carried)].pos,
                      Pnt3f(target.x + 25.0f, target.y, target.z), 1.0e-2f),
@@ -281,10 +197,10 @@ void checkFly()
                view.steps == 1,
            "Esc puts it back, no undo step");
     view.frame();
-    view.fly.setPose(target.x, target.y, target.z + 40.0f, 0.0f, 0.0f);
+    view.cameras.flyCam.setPose(target.x, target.y, target.z + 40.0f, 0.0f, 0.0f);
     view.frame();
     view.send(keyEvent(InputType::KeyDown, 'g'));
-    view.fly.setPose(target.x, target.y + 5.0f, target.z + 40.0f, 0.0f, 0.0f);
+    view.cameras.flyCam.setPose(target.x, target.y + 5.0f, target.z + 40.0f, 0.0f, 0.0f);
     editor.followCamera();
     view.send(mouseEvent(InputType::Push, 400, 300, Mouse::Left));
     expect(!editor.editing() && view.steps == 2, "a left click puts it down, one undo step");

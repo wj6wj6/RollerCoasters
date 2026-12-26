@@ -15,7 +15,6 @@
 #include "SceneSettings.h"
 #include "Track.H"
 #include "TrackInsert.h"
-#include "Utilities/FlyCam.H"
 
 //************************************************************************
 //
@@ -158,7 +157,7 @@ void PointEditor::beginEdit(EditMode mode, TransformGizmo::Handle handle, int mo
     // otherwise). Keys still held fly again once the edit ends.
     if (settings().camera == CameraView::Fly)
     {
-        m_view.flyCamera().stop();
+        m_cameras.flyCam.stop();
         m_view.setMouseCaptured(false);
     }
     m_editStartX = mouseX;
@@ -255,7 +254,7 @@ void PointEditor::finishEdits()
 // The Fly camera's right, up and forward directions.
 void PointEditor::flyAxes(float right[3], float up[3], float forward[3]) const
 {
-    m_view.flyCamera().forward(forward[0], forward[1], forward[2]);
+    m_cameras.flyCam.forward(forward[0], forward[1], forward[2]);
     // right = forward x world up, level; up = right x forward
     right[0] = -forward[2];
     right[1] = 0.0f;
@@ -263,7 +262,7 @@ void PointEditor::flyAxes(float right[3], float up[3], float forward[3]) const
     float length = sqrtf(right[0] * right[0] + right[2] * right[2]);
     if (length < 1.0e-4f)
     {
-        const float yaw = m_view.flyCamera().yaw() * 3.14159265f / 180.0f;
+        const float yaw = m_cameras.flyCam.yaw() * 3.14159265f / 180.0f;
         right[0] = cosf(yaw);
         right[2] = sinf(yaw);
         length = 1.0f;
@@ -289,7 +288,7 @@ void PointEditor::beginCarry()
     m_carryBefore = TrackHistory::capture(track(), selectedCube);
     const Pnt3f &p = track().points[static_cast<size_t>(selectedCube)].pos;
     float ex = 0.0f, ey = 0.0f, ez = 0.0f;
-    m_view.flyCamera().position(ex, ey, ez);
+    m_cameras.flyCam.position(ex, ey, ez);
     // the point jumps onto the crosshair, as far away as it is now
     const float d[3] = {p.x - ex, p.y - ey, p.z - ez};
     float away = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
@@ -312,7 +311,7 @@ void PointEditor::updateCarry()
     if (!hasSelection())
         return;
     float ex = 0.0f, ey = 0.0f, ez = 0.0f;
-    m_view.flyCamera().position(ex, ey, ez);
+    m_cameras.flyCam.position(ex, ey, ez);
     float axes[3][3];
     flyAxes(axes[0], axes[1], axes[2]);
     float world[3] = {ex, ey, ez};
@@ -513,8 +512,8 @@ void PointEditor::adjustPlaceDepth(float wheelDy)
 void PointEditor::updateFlyPlace()
 {
     float ex = 0.0f, ey = 0.0f, ez = 0.0f, fx = 0.0f, fy = 0.0f, fz = 0.0f;
-    m_view.flyCamera().position(ex, ey, ez);
-    m_view.flyCamera().forward(fx, fy, fz);
+    m_cameras.flyCam.position(ex, ey, ez);
+    m_cameras.flyCam.forward(fx, fy, fz);
     m_placeSpot = Pnt3f(ex + fx * m_placeDepth, ey + fy * m_placeDepth, ez + fz * m_placeDepth);
     const TrackSplineType splineType = static_cast<TrackSplineType>(settings().spline);
     m_placeU = TrackInsert::nearest(track(), m_placeSpot, splineType);

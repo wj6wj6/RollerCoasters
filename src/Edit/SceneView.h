@@ -1,21 +1,21 @@
 /************************************************************************
      File:        SceneView.h
 
-     Comment:     What the editing of the control points (PointEditor)
-                  asks of the view it works in: the settings, the keys,
-                  the track, the cameras and the undo steps. TrainView
-                  answers it in the program; PointEditorCheck has a small
-                  one of its own, without a window or OpenGL.
+     Comment:     What the cameras (SceneCameras) and the editing of the
+                  control points (PointEditor) ask of the view they work
+                  in: the settings, the keys, the track, the blocks and
+                  the undo steps. TrainView answers it in the program;
+                  the checks have a small one of their own, without a
+                  window or OpenGL (tests/TestSceneView.h).
 
 *************************************************************************/
 #pragma once
 
 #include "TrackHistory.h"
-#include "TransformGizmo.h"
 #include "Utilities/Input.H"
+#include "Utilities/Pnt3f.H"
 
 class CTrack;
-class FlyCam;
 class KeyBinds;
 struct SceneSettings;
 
@@ -29,10 +29,21 @@ class SceneView : public Viewport
     // point one the track has.
     virtual void sceneChanged() = 0;
 
-    // The camera the last frame was drawn with; null before the first one.
-    virtual const TransformGizmo::Camera *lastCamera() const = 0;
-    virtual FlyCam &flyCamera() = 0;
-    virtual const FlyCam &flyCamera() const = 0;
+    // The Auto Ride (TourShow): its time, negative when it is not on, how far
+    // the view is from the front seat (0) to the Chase camera (1), and
+    // whether the show itself chooses between them.
+    struct Show
+    {
+        double clock = -1;
+        float chaseBlend = 0;
+        bool autoShot = false;
+    };
+    virtual Show show() const = 0;
+    // Is there a block of the island or the sea floor at p?
+    virtual bool chaseBlocked(const Pnt3f &p) const = 0;
+    // Seconds that never stop (World > Freeze Time), for what eases.
+    virtual float realTime() const = 0;
+
     // Call after settings().camera was changed.
     virtual void cameraChanged() = 0;
     // Does the mouse steer the Fly camera, hidden at the view's centre?

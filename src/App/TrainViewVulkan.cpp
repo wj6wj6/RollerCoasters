@@ -311,15 +311,16 @@ void TrainView::vulkanCamera(VulkanShot &shot)
 {
     VulkanScene::Frame &frame = shot.frame;
     CameraMatrices camera;
-    cameraMatrices(camera);
+    cameras.cameraMatrices(camera);
+    double view[16], projection[16];
     for (int i = 0; i < 16; ++i)
     {
         frame.projection[i] = camera.projection[i];
         frame.view[i] = camera.view[i];
-        m_editCamera.view[i] = camera.view[i];
-        m_editCamera.projection[i] = camera.projection[i];
+        view[i] = camera.view[i];
+        projection[i] = camera.projection[i];
     }
-    cameraDrawn();
+    cameras.frameDrawn(view, projection);
     // where the camera is and which way it looks: the view undone
     float inverse[16];
     if (!invert(camera.view, inverse))

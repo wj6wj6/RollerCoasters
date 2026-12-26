@@ -121,6 +121,7 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `LandWindingCheck`：兩座島（風景島與編輯用的平坦小島，`LandWorld::takePacked`）與海底（`OceanWorld::takePacked`，含格子外的海床），不需 OpenGL，方塊 mesh 中貼圖沒有鏤空（`PixelArt::solid()`）的每個面，從法線那一側看都是逆時針（四邊形拆成的兩個三角形都檢查），因為 `LandWorld::draw` 與 `OceanWorld::draw` 會剔除它們的背面；有鏤空的貼圖（樹葉、花、海草）保留兩面，不檢查；切成三角形的面（岩漿的側面）重複一個角，面積為零的那半不算反向。
   水面也要逆時針（鏡頭在水裡時兩面分開畫），同一個位置的水面頂點要一起動，否則面與面之間會有細縫。
 - `LavaSeamCheck`：風景島（不需 OpenGL）岩漿附近每個面的每條邊，都要接上另一個面（沿它的邊或穿過它的面）或藏在岩漿表面下，否則就是會透出天空亮點的裂縫。
+- `SceneCamerasCheck`：五個相機（`src/Edit/SceneCameras.*`）不開視窗：World 與 Top 切到 Fly 時從同一個地方接手、離開 Fly 放開滑鼠、`FOV` 傳到 Fly、Train 拖曳轉頭與 `R` 看回前方、Chase 在列車後上方，軌道上方有屋頂時降到屋頂下。
 - `HeadLookCheck`：Train 視角轉頭（`src/Utilities/HeadLook.*`）：起始看正前方、yaw 正值往右、pitch 停在上下限、yaw 跨過 ±180 度回繞、可轉到正後方，視線上方始終與視線垂直且朝上。
 - `GuiCheck`：方塊遊戲風介面（`src/Ui/*`）不需 OpenGL：像素字型的寬度、下伸與未知字元、atlas 內容與配置、自動 GUI 縮放，以及按鈕按下即觸發且只觸發一次、空白處不吃事件、停用的按鈕不觸發、開關翻轉、循環按鈕左鍵往後右鍵往前並回繞、滑桿按下設值、拖出範圍時夾住、放開後停止、清單滾輪捲動到底即停、滾輪換成整列（一次三格捲三列、兩個半格捲一列、反方向捲回，`wheelRows()`）、點選滑鼠下的列、清單與自畫區域（世界清單）的雙擊各回報一次，以及文字欄接收打字與 Backspace、只收可印的 ASCII、到長度上限為止；自畫清單（按鍵設定）只在滑鼠在上面時收到一次滾輪，固定文字顏色的按鈕同樣只觸發一次。
 - `GlfwInputCheck`：GLFW 事件轉 `InputEvent`（`src/Utilities/GlfwInput.*`）：字母、數字、符號、F 鍵與數字鍵盤的鍵碼，修飾鍵與按住的滑鼠鍵，拖曳、雙擊的時間與距離、`forgetClick()` 之後不算雙擊，滾輪方向，失去焦點時清掉按住的狀態，打的字轉成 `Text` 事件（Unicode 碼位）。

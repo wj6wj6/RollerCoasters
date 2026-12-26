@@ -149,7 +149,7 @@ void grandTourCB(TrainWindow *tw)
     tw->settings.arcLength = true;
     tw->settings.speed = 1.8f; // the world is larger: a little faster round it
     // the World camera frames the whole scenery island when switched to
-    tw->trainView->resetArcball();
+    tw->trainView->cameras.resetArcball();
     tw->setCamera(CameraView::Train);
 }
 

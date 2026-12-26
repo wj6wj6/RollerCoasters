@@ -152,7 +152,7 @@ void GameMenu::show(TrainWindow &tw, Screen screen)
     {
         // The mouse is for the menu now, and a held flying key stops.
         tw.trainView->setMouseCaptured(false);
-        tw.trainView->flyCam.stop();
+        tw.trainView->cameras.flyCam.stop();
     }
     if (screen == Screen::World)
         tw.listTexturePacks(tw.texturePackPath); // packs put in the folder meanwhile show up
@@ -168,7 +168,7 @@ void GameMenu::show(TrainWindow &tw, Screen screen)
         // Leaving the title: the ride starts looking ahead, not where the
         // title's slow turn left the view.
         m_riding = true;
-        tw.trainView->headLook.reset();
+        tw.trainView->cameras.headLook.reset();
     }
     // "Added ..." belongs to the screen the files were dropped on, also
     // after a notice over it about the files that were not
@@ -1004,13 +1004,13 @@ void GameMenu::drawCamera(TrainWindow &tw, ui::Gui &gui)
     int camera = static_cast<int>(tw.settings.camera);
     if (gui.cycle(left(gui, 0), "Camera", cameras, camera))
         tw.setCamera(static_cast<CameraView>(camera));
-    float fov = view.m_fieldOfView;
+    float fov = view.cameras.fieldOfView();
     if (gui.slider(right(gui, 0), "FOV", fov, FlyCam::minFieldOfView, FlyCam::maxFieldOfView))
-        view.setFieldOfView(fov);
-    float flySpeed = view.flyCam.speed();
+        view.cameras.setFieldOfView(fov);
+    float flySpeed = view.cameras.flyCam.speed();
     if (gui.slider(left(gui, 1), "Fly Speed", flySpeed, FlyCam::minSpeed, FlyCam::maxSpeed))
     {
-        view.flyCam.setSpeed(flySpeed);
+        view.cameras.flyCam.setSpeed(flySpeed);
         view.damage(1);
     }
 

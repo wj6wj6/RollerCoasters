@@ -15,7 +15,7 @@
                   to pass over, so it comes down before a tunnel's roof or
                   an overhang instead of being pushed down under it, and
                   never nearer than the riders' height and a half. Dragging
-                  turns it round the train (orbit()). TrainView samples the
+                  turns it round the train (orbit()). SceneCameras samples the
                   track and answers where the blocks are. ChaseRigCheck
                   tests the numbers.
 

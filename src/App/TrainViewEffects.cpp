@@ -31,7 +31,6 @@
 #include "Utilities/3DUtils.h"
 #include "Utilities/Platform.H"
 #include "TexturePack.h"
-#include "WorldShape.h"
 
 namespace
 {
@@ -93,30 +92,6 @@ class TrainViewScene : public SceneCallbacks
 //
 // * The 200 x 200 island: the scenery, or level grass for editing a track
 //========================================================================
-// The Top view frames the whole scenery, both the main island and the
-// north-east land across the strait, or the editor's island. The scenery
-// spans the same range along x as along -z (the north-east land is on the
-// diagonal), from the main island's far shore to the land grid's edge.
-namespace
-{
-const float kSceneryLow = -WorldShape::kIslandReach;
-const float kSceneryHigh = WorldShape::kNorthEastX + WorldShape::kNorthEastRadius + 20.0f;
-} // namespace
-
-// Half the shorter side of the Top view.
-float TrainView::topViewHalf() const
-{
-    return sceneryOn() ? (kSceneryHigh - kSceneryLow) * 0.5f : 110.0f;
-}
-
-// The ground the Top view centres on.
-void TrainView::topViewCentre(float &x, float &z) const
-{
-    const float middle = sceneryOn() ? (kSceneryHigh + kSceneryLow) * 0.5f : 0.0f;
-    x = middle;
-    z = -middle;
-}
-
 bool TrainView::sceneryOn() const
 {
     return tw->settings.scenery;
@@ -301,11 +276,12 @@ bool TrainView::waterKey(const InputEvent &e)
 
 void TrainView::dropStone(int mouseX, int mouseY)
 {
-    if (!m_editCameraValid || !tw->settings.water)
+    const TransformGizmo::Camera *const camera = cameras.lastCamera();
+    if (camera == nullptr || !tw->settings.water)
         return;
     double origin[3], direction[3];
     float x, z;
-    if (!TransformGizmo::lineOfSight(m_editCamera, mouseX, mouseY, origin, direction) ||
+    if (!TransformGizmo::lineOfSight(*camera, mouseX, mouseY, origin, direction) ||
         !WaterWaves::hitWater(origin, direction, OceanWorld::waterLevel(), x, z))
         return;
     // only the wave equation's grid shows it (Wave Equation, Blend): a

@@ -22,6 +22,7 @@
 
 #include "ControlPoint.H"
 #include "EditOverlay.h"
+#include "SceneCameras.h"
 #include "SceneView.h"
 #include "TrackHistory.h"
 #include "TransformGizmo.h"
@@ -30,7 +31,7 @@
 class PointEditor
 {
   public:
-    explicit PointEditor(SceneView &view) : m_view(view)
+    PointEditor(SceneView &view, SceneCameras &cameras) : m_view(view), m_cameras(cameras)
     {
     }
 
@@ -130,10 +131,11 @@ class PointEditor
     }
     const TransformGizmo::Camera *lastCamera() const
     {
-        return m_view.lastCamera();
+        return m_cameras.lastCamera();
     }
 
     SceneView &m_view;
+    SceneCameras &m_cameras;
     float m_gizmoSize = 1.0f; // length of the handles in world units
     EditMode m_editMode = EDIT_IDLE;
     TransformGizmo::Handle m_editHandle = TransformGizmo::NONE;

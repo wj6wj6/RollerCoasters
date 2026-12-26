@@ -18,7 +18,8 @@
 |---|---|
 | `main.cpp`、`AppControl` | 啟動、命令列參數、自動截圖與 `--doctor` 檢查 |
 | `TrainWindow` | 視窗、設定、每幀更新（列車前進、相機、輸入分派） |
-| `TrainView`、`TrainViewEffects`、`TrainViewControl` | OpenGL 繪製流程、相機矩陣、輸入分派 |
+| `TrainView`、`TrainViewEffects`、`TrainViewControl` | OpenGL 繪製流程、輸入分派 |
+| `SceneCameras`、`ChaseRig` | 五個相機的矩陣，Chase 的取景與跟隨 |
 | `PointEditor`、`TransformGizmo`、`TrackInsert`、`TrackHistory` | 控制點的選取、拖曳、新增、刪除與復原 |
 | `Track`、`ControlPoint` | 控制點資料、樣條求值、軌道檔讀寫 |
 | `TrackRenderer`、`TrackSampling` | 弧長表、自適應細分、枕木與鋼軌 mesh（VBO） |
