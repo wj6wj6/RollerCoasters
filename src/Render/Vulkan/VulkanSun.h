@@ -65,9 +65,10 @@
                   rays can be shot into (VulkanRays, built in prepare()),
                   and the pieces lit with sun.frag's SUN_RAYS builds
                   (lightShader()), which shoot rays at the sun from each
-                  pixel instead of reading the maps. The maps are drawn
-                  all the same: the sea's surface and the light shafts
-                  under it still read them.
+                  pixel. The maps are drawn all the same: the sea's
+                  surface and the light shafts under it still read them,
+                  and they spare most pixels most of their rays (ADR 0041,
+                  VulkanShadowTiles).
 
 *************************************************************************/
 #pragma once
@@ -78,6 +79,7 @@
 #include "VulkanRays.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
+#include "VulkanShadowTiles.h"
 
 #include <string>
 #include <vector>
@@ -521,6 +523,8 @@ class VulkanSun : public VulkanRenderer::Overlay
     int m_mapsMade = 0;
     // ADR 0037
     VulkanRays m_rays;
+    VulkanShadowTiles m_tiles; // (started when m_rays is)
+    bool m_farTiled = false;   // the coarse map's hold what is in it now
     std::vector<Caster *> m_movers;
     bool m_wantRays = false, m_raysReady = false;
     bool m_wantMirrored = false;

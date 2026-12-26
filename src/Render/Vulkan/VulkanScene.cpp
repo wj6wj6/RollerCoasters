@@ -96,6 +96,7 @@ bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
     // supports (OpenGL's drawUnderwater, drawSupports)
     m_seaFloor.setPart(PerfStage::Ocean);
     m_trestles.setPart(PerfStage::Supports);
+    m_trestles.setRide(true);
     if (m_cancel)
         return false; // (left before anything started)
     // The sun goes first: the terrain and the ride make pipelines with its
