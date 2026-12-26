@@ -77,7 +77,9 @@ int rayMapSays(sampler2DShadow map, sampler2D tiles, mat4 toMap, vec3 p, vec3 n,
     if (open > 15.5)
         return kMapsClear;
     // (a caster the tiles know nothing of: a train stamped on the map after
-    // them, which may be far off, its shadow's edge wide)
+    // them, which may be far off, its shadow's edge wide. Only where the ground
+    // faces the light: a slope is nearer to it somewhere in the tiles itself,
+    // and a high train's shadow on the coarse map is a little harder there.)
     return open < 0.5 && nearest < c.z - slack * unit ? kMapsShaded : kMapsAsk;
 }
 
