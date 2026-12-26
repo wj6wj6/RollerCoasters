@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "GlProgram.h"
 #include "WaterWaves.h"
 
 // GLSL for the sea's shaders, pasted in front of them. The vertex part has
@@ -55,7 +56,7 @@ class WaterSurface
 
     // Sets the surface's uniforms on `program` (in use) and binds its
     // textures to units `heightUnit` and `wavesUnit`.
-    void bind(unsigned int program, int heightUnit, int wavesUnit);
+    void bind(const GlProgram &program, int heightUnit, int wavesUnit);
     void unbind(int heightUnit, int wavesUnit);
 
     // The wave equation's heights now (cell x + z * cells), read back from

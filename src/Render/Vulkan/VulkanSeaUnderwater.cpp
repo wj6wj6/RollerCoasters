@@ -126,95 +126,30 @@ bool VulkanSea::makeUnderwaterPictures(VkExtent2D half, std::string &error)
 
 //************************************************************************
 //
-// * The numbers, each frame (applyUnderwater's and drawParticles')
+// * The numbers, each frame (SeaUniforms has which goes where)
 //========================================================================
-void VulkanSea::fillUnderwater(int frame)
+void VulkanSea::fillUnderwater(int frame, const SeaUniforms::Frame &scene)
 {
-    const SunLight::Plan &plan = m_sun->plan();
-    const SkyState &sky = plan.sky;
-    float viewProjection[16], invViewProjection[16], invProjection[16], vulkanProjection[16];
-    multiply(m_projection, m_view, viewProjection);
-    // OpenGL's: the shaders turn a depth d (0..1) into -1..1 by 2 d - 1, as
-    // OpenGL's depth range does; Vulkan's depth in these pictures is the
-    // same 0..1 number (depthZeroToOne), so OpenGL's inverse fits as it is
-    if (!invert(viewProjection, invViewProjection))
-        identity(invViewProjection);
-    if (!invert(m_projection, invProjection))
-        identity(invProjection);
-    depthZeroToOne(m_projection, vulkanProjection);
-    const SeaPlan::ShaftMap map = SeaPlan::shaftMap(sky.lightDir, m_eye, m_waterLevel);
-    const float size = SeaPlan::kShaftMapSize;
-    const auto set = [frame](Program &program, int copy) {
-        return program.sets[static_cast<size_t>(frame * program.copies + copy)].mapped;
-    };
-
-    for (int copy = 0; copy < 2; ++copy) // the near depths, the far ones
-    {
-        const Block b{m_shaftMap.port, set(m_shaftMap, copy), m_uniformError};
-        b.floats("uMapCenter", map.centre, 2);
-        b.number("uMapSize", size);
-        b.number("uTime", m_time);
-        b.floats("uDepths", copy == 0 ? map.nearDepths : map.farDepths, 4);
-    }
-    {
-        const Block b{m_shafts.port, set(m_shafts, 0), m_uniformError};
-        b.floats("uMapCenter", map.centre, 2);
-        b.number("uMapSize", size);
-        b.integer("uShadowsOn", m_sun->fineOn() ? 1 : 0);
-        b.floats("uLightMatrix", plan.fine.matrix, 16);
-        b.integer("uFarOn", m_sun->coarseOn() ? 1 : 0);
-        b.floats("uFarMatrix", plan.coarse.matrix, 16);
-        b.floats("uInvViewProj", invViewProjection, 16);
-        b.floats("uCamPos", m_eye, 3);
-        b.floats("uLightDir", sky.lightDir, 3);
-        b.floats("uLightColor", sky.lightColor, 3);
-        b.number("uWaterLevel", m_waterLevel);
-        b.number("uTime", m_time);
-        b.integer("uHeadOn", plan.headlightOn ? 1 : 0);
-        b.floats("uHeadPos", plan.headPos, 3);
-        b.floats("uHeadDir", plan.headDir, 3);
-        b.integer("uSteps", m_underwaterPlan.shaftSteps);
-    }
+    SeaUniforms::shaftMap(block(m_shaftMap, frame, 0), scene, false); // the near depths
+    SeaUniforms::shaftMap(block(m_shaftMap, frame, 1), scene, true);  // the far ones
+    SeaUniforms::shafts(block(m_shafts, frame), scene, m_sun->plan(), m_sun->fineOn(),
+                        m_sun->coarseOn(), m_underwaterPlan);
     for (int copy = 0; copy < 2; ++copy) // across, then down
-    {
-        const Block b{m_shaftBlur.port, set(m_shaftBlur, copy), m_uniformError};
-        const float across = SeaPlan::kShaftBlurRadius / static_cast<float>(m_rays.extent.width);
-        const float down = SeaPlan::kShaftBlurRadius / static_cast<float>(m_rays.extent.height);
-        const float step[2] = {copy == 0 ? across : 0.0f, copy == 0 ? 0.0f : down};
-        b.floats("uInvProj", invProjection, 16);
-        b.floats("uStep", step, 2);
-    }
-    {
-        float shallow[3], deep[3];
-        SeaPlan::waterColours(m_waterLevel, m_eye, sky, shallow, deep);
-        const Block b{m_fog.port, set(m_fog, 0), m_uniformError};
-        b.floats("uInvViewProj", invViewProjection, 16);
-        b.floats("uCamPos", m_eye, 3);
-        b.floats("uShallowColor", shallow, 3);
-        b.floats("uDeepColor", deep, 3);
-        b.floats("uLightDir", sky.lightDir, 3);
-        b.floats("uLightColor", sky.lightColor, 3);
-        b.number("uWaterLevel", m_waterLevel);
-    }
-    float colours[2][3];
-    SeaPlan::particleColours(sky.day, colours[0], colours[1]);
+        SeaUniforms::depthBlur(block(m_shaftBlur, frame, copy), scene, SeaPlan::kShaftBlurRadius,
+                               static_cast<int>(m_rays.extent.width),
+                               static_cast<int>(m_rays.extent.height),
+                               copy == 0 ? SeaUniforms::Along::Across : SeaUniforms::Along::Down);
+    SeaUniforms::fog(block(m_fog, frame), scene);
+    float vulkanProjection[16];
+    depthZeroToOne(m_projection, vulkanProjection);
     for (int copy = 0; copy < 2; ++copy) // the specks, the bubbles
     {
-        const Block b{m_particles.port, set(m_particles, copy), m_uniformError};
-        b.floats("glProjectionMatrix", vulkanProjection, 16);
-        b.floats("glModelViewMatrix", m_view, 16);
-        b.floats("uCamPos", m_eye, 3);
-        b.number("uTime", m_time);
-        b.number("uBox", 36.0f);
-        // Without largePoints a shader may only write a point size of 1:
-        // a scale of 0 makes particles.vert's clamp(..., 1.0, 24.0) give 1.
-        b.number("uPointScale",
-                 m_renderer->largePoints()
-                     ? SeaPlan::pointScale(m_projection, static_cast<int>(m_scene.extent.height))
-                     : 0.0f);
-        b.number("uWaterLevel", m_waterLevel);
-        b.integer("uMode", copy);
-        b.floats("uColor", colours[copy], 3);
+        const Block to = block(m_particles, frame, copy);
+        to.floats("glProjectionMatrix", vulkanProjection, 16);
+        to.floats("glModelViewMatrix", m_view, 16);
+        SeaUniforms::particles(
+            to, scene, copy == 0 ? SeaUniforms::Points::Specks : SeaUniforms::Points::Bubbles,
+            m_renderer->largePoints());
     }
 }
 

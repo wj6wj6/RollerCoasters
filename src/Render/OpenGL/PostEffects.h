@@ -38,10 +38,13 @@
 *************************************************************************/
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "AdvancedLighting.h"
+#include "GlProgram.h"
 #include "RenderPlan.h"
+#include "SeaUniforms.h"
 #include "WaterSurface.h"
 
 struct EffectToggles
@@ -146,17 +149,18 @@ class PostEffects
     void beginFrame(int width, int height);
     void beginReflection();
     void endReflection();
-    void beginScene();
+    // The camera from OpenGL's matrices; the steps after it draw for it, this
+    // sky and this time (seconds). underwater: the camera is below the sea.
+    void beginScene(const SkyState &sky, float time, bool underwater);
     // behind: only where nothing is drawn yet (the depth still cleared), as
     // the far plane, after the ground: the sky's shader then runs only
     // where the sky shows. Only into the scene's colour, and the program
     // in use stays bound.
     void drawSky(const SkyState &sky, float time, bool behind = false);
-    void setUnderwaterCamera(const float cameraPos[3], const SkyState &sky);
     // Video Settings > Style (EffectToggles::style), drawn by finish().
     void setStyle(int style)
     {
-        m_style = style;
+        m_styleKind = style;
     }
     // World > Reflect: the scene drawn in passes, or the sky map alone.
     void setSkyMapped(bool skyMapped)
@@ -179,28 +183,27 @@ class PostEffects
     // Adds what the special materials mirror, traced on screen (after the
     // scene pass that was drawn between beginMaterials() and endMaterials()).
     void applyMaterialReflections(const AdvancedLighting &lighting);
-    void drawParticles(const SkyState &sky, float time);
+    void drawParticles();
     // Reflections on rain-soaked ground and walls (wetness 0..1), only where
     // the scene's alpha says the rain reaches; rain 0..1 rings the puddles.
     // What is on screen is traced in them only at Water Reflections High and
     // up (RenderPlan::WaterReflections::screenSpace), else they mirror the sky.
-    void applyWetGround(const AdvancedLighting &lighting, float wetness, float rain, float time);
+    void applyWetGround(float wetness, float rain);
     // rain 0..1 adds drop rings to the surface.
-    void drawWater(const AdvancedLighting &lighting, float time, bool orthographic, bool underwater,
-                   float rain);
+    void drawWater(const AdvancedLighting &lighting, float rain);
     // The water on land (scene.drawSurfaceWater()) as the sea is drawn:
     // see-through, with ripples, reflections and sun glints.
-    void drawSurfaceWater(const AdvancedLighting &lighting, float time, bool orthographic,
-                          float rain, SceneCallbacks &scene);
-    void drawRain(const SkyState &sky, float time, float rain);
-    void applyUnderwater(const AdvancedLighting &lighting, float time);
+    void drawSurfaceWater(const AdvancedLighting &lighting, float rain, SceneCallbacks &scene);
+    void drawRain(float rain);
+    void applyUnderwater(const AdvancedLighting &lighting);
     // The bloom (bloom), the god rays (godRays) and the tone map into the
     // output.
-    void finish(const SkyState &sky, bool bloom, bool godRays, bool underwater);
+    void finish(bool bloom, bool godRays);
 
   private:
     void makePart(int part); // initStep()'s
-    bool findUniforms();
+    bool allMade();
+    std::array<GlProgram *, 18> programs(); // every one of them
 
     struct Target
     {
@@ -216,26 +219,25 @@ class PostEffects
     void releaseTarget(Target &t);
     // applyUnderwater()'s steps: the light shafts (their steps as
     // Underwater says, RenderPlan::underwater), then the fog
-    void drawShafts(const AdvancedLighting &lighting, const float invViewProj[16], float time);
-    void fogUnderwater(const AdvancedLighting &lighting, const float invViewProj[16]);
+    void drawShafts(const AdvancedLighting &lighting);
+    void fogUnderwater();
     void releaseTargets();
     void bindTarget(const Target &t);
     void fullscreenQuad();
     void blur(Target &src, Target &tmp, float radius);
-    void bilateralBlur(Target &src, Target &tmp, unsigned int depthTex, float radius);
+    void depthBlur(Target &src, Target &tmp, unsigned int depthTex, float radius);
     void buildWaterMesh();
     void buildFineWaterMesh();
     void buildCoastSdf();
     // copies the scene so far for the water to look through
     void copyScene(bool murk);
     // binds the water's program and sets what the sea and the water on land
-    // share; island: 1 for the water on land
-    void useWaterProgram(const AdvancedLighting &lighting, float time, bool orthographic,
-                         bool underwater, float rain, int island);
+    // (island) share
+    void useWaterProgram(const AdvancedLighting &lighting, float rain, bool island);
 
     int m_initStep; // initStep()'s next one
     bool m_ok;
-    int m_style = 0;
+    int m_styleKind = 0; // EffectToggles::style
     bool m_skyMapped = false;
     int m_width;
     int m_height;
@@ -265,133 +267,22 @@ class PostEffects
     Target m_shaftNear; // the shaft map round the camera, 4 depths each ...
     Target m_shaftFar;  // ... see kShaftMapFragment
 
-    unsigned int m_skyProgram;
-    unsigned int m_waterProgram;
-    unsigned int m_ssaoProgram;
-    unsigned int m_aoApplyProgram;
-    unsigned int m_brightProgram;
-    unsigned int m_blurProgram;
-    unsigned int m_shaftBlurProgram;
-    unsigned int m_raysProgram;
-    unsigned int m_compositeProgram;
-    unsigned int m_styleProgram; // kStyleFragment
-    unsigned int m_blackProgram; // kBlackPointFragment (Sketch)
-    int m_blackLoc;              // its uPicture
-    unsigned int m_underwaterProgram;
-    unsigned int m_shaftsProgram;
-    unsigned int m_shaftMapProgram;
-    unsigned int m_particleProgram;
-    unsigned int m_wetProgram;
-    unsigned int m_materialProgram;
-    unsigned int m_murkProgram;
+    GlProgram m_sky, m_water, m_wet, m_materials;
+    GlProgram m_ssao, m_aoApply;
+    GlProgram m_bright, m_blur, m_murkCopy, m_godRays, m_composite;
+    GlProgram m_shaftMap, m_shafts, m_shaftBlur, m_fog, m_particles;
+    GlProgram m_style;            // kStyleFragment
+    GlProgram m_blackPoint;       // kBlackPointFragment (Sketch)
     unsigned int m_waterList;     // display list of the surface mesh
     unsigned int m_fineWaterList; // the finer one for the height maps and the wave equation
     unsigned int m_coastSdf;      // bilinear offshore distance field (WorldShape::inland)
     WaterSurface m_surface;
 
-    struct SkyLocs
-    {
-        int invViewProj = -1, sunDir = -1, moonDir = -1, sunColor = -1, zenith = -1, horizon = -1;
-        int day = -1, dusk = -1, time = -1, overcast = -1, cloudQuality = -1;
-    } m_skyLoc;
-    struct SsaoLocs
-    {
-        int depth = -1, proj = -1, invProj = -1, texel = -1, radius = -1, samples = -1;
-    } m_ssaoLoc;
-    struct AoApplyLocs
-    {
-        int ao = -1, texel = -1, strength = -1;
-    } m_aoApplyLoc;
-    struct WetLocs
-    {
-        int refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1, texel = -1;
-        int wetness = -1, rain = -1, ssrOn = -1, time = -1, waterLevel = -1, zenith = -1,
-            horizon = -1;
-        int sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1, overcast = -1;
-        int lightDir = -1, lightColor = -1, cloudQuality = -1;
-    } m_wetLoc;
-    struct MaterialLocs
-    {
-        int material = -1, refraction = -1, depth = -1, proj = -1, invProj = -1, invView = -1;
-        int texel = -1, zenith = -1, horizon = -1, sunDir = -1, sunColor = -1, dusk = -1;
-        int skyAmbient = -1, groundAmbient = -1;
-    } m_materialLoc;
-    struct MurkLocs
-    {
-        int src = -1, depth = -1, invProj = -1, worldY = -1, waterLevel = -1, texel = -1;
-    } m_murkLoc;
-    struct WaterLocs
-    {
-        int reflection = -1, refraction = -1, depth = -1, shadowMap = -1, coastSdf = -1;
-        int lightMatrix = -1, shadowsOn = -1, shadowTexel = -1, proj = -1, invProj = -1, view = -1;
-        int screen = -1, camPos = -1, time = -1, lightDir = -1, lightColor = -1, zenith = -1;
-        int horizon = -1, sunDir = -1, moonDir = -1, sunColor = -1, day = -1, dusk = -1;
-        int overcast = -1, waterLevel = -1, night = -1, fogDensity = -1, under = -1;
-        int cloudQuality = -1;
-        int deepColor = -1, ssrOn = -1, planarOn = -1, rain = -1, island = -1, center = -1,
-            waveReach = -1;
-        int murk = -1;
-        int skyOnly = -1;
-    } m_waterLoc;
-    struct ParticleLocs
-    {
-        int camPos = -1, time = -1, box = -1, pointScale = -1, waterLevel = -1, mode = -1;
-        int color = -1;
-    } m_particleLoc;
-    struct ShaftMapLocs
-    {
-        int mapCenter = -1, mapSize = -1, time = -1, depths = -1;
-    } m_shaftMapLoc;
-    struct ShaftsLocs
-    {
-        int shaftNear = -1, shaftFar = -1, mapCenter = -1, mapSize = -1, depth = -1, shadowMap = -1;
-        int lightMatrix = -1, shadowsOn = -1, farShadowMap = -1, farMatrix = -1, farOn = -1;
-        int invViewProj = -1, camPos = -1, lightDir = -1, lightColor = -1, waterLevel = -1;
-        int time = -1, headOn = -1, headPos = -1, headDir = -1, steps = -1;
-    } m_shaftsLoc;
-    struct UnderwaterLocs
-    {
-        int scene = -1, depth = -1, shafts = -1, invViewProj = -1, camPos = -1, shallowColor = -1;
-        int deepColor = -1, lightDir = -1, lightColor = -1, waterLevel = -1;
-    } m_underwaterLoc;
-    struct BlurLocs
-    {
-        int src = -1, step = -1;
-    } m_blurLoc;
-    struct ShaftBlurLocs
-    {
-        int src = -1, depth = -1, invProj = -1, step = -1;
-    } m_shaftBlurLoc;
-    struct BrightLocs
-    {
-        int scene = -1, texel = -1;
-    } m_brightLoc;
-    struct RaysLocs
-    {
-        int depth = -1, scene = -1, sunUV = -1, aspect = -1;
-    } m_raysLoc;
-    struct CompositeLocs
-    {
-        int scene = -1, bloom = -1, rays = -1, bloomOn = -1, rayColor = -1, exposure = -1;
-        int vibrance = -1;
-        int under = -1;
-    } m_compositeLoc;
-    struct StyleLocs
-    {
-        int picture = -1, scene = -1, depth = -1, invProj = -1, texel = -1, style = -1, under = -1;
-        int black = -1;
-    } m_styleLoc;
-
-    float m_camera[3];       // camera position, set by setUnderwaterCamera()
-    float m_deepColor[3];    // colour of the water looking down ...
-    float m_shallowColor[3]; // ... and looking up towards the surface
     std::vector<float> m_specks;
     std::vector<float> m_rainSeeds; // SeaPlan::rainSeeds(), made the first time it rains
 
-    // Camera of the main view, captured in beginScene().
-    float m_view[16];
-    float m_proj[16];
-    float m_invProj[16];
+    // The main view, captured in beginScene().
+    SeaUniforms::Frame m_frame;
 };
 
 // Draws one frame with shadows, the lighting shader and the post effects.
