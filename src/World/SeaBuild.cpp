@@ -305,7 +305,7 @@ void buildSeaBed(Grid &g, const std::vector<float> &ride)
     for (float u : kDiveGates)
         buildGate(g, u, false);
     for (float u : kExitGates)
-        buildGate(g, u, false);
+        buildExitLights(g, u);
     buildGate(g, kPortalGate, true);
     buildSunkenHall(g);
     carveRide(g, ride);

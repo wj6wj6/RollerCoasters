@@ -68,6 +68,7 @@ flowchart LR
     Show -->|trainU| Track
     Show -->|timeOfDay| Settings
     Show -->|車頭與追車的 FOV、取景時機| View
+    Show -->|framing 僅在自動運鏡混合完畢後調整珊瑚礁和煙火視線| Cameras
     Show -->|chaseWeight 依演出時間決定鏡頭位置| Window
     Window -->|chaseBlend、F5 接手或 F6 恢復自動| View
     Window -->|showClock| Ocean
@@ -343,7 +344,7 @@ flowchart LR
 | `src/World/LandTextures.h/.cpp` | 島嶼方塊與植物的程序貼圖。 |
 | `src/World/Mobs.h/.cpp` | 島上的羊、豬、牛、雞、蜜蜂、鸚鵡、山羊、熔岩行者、熊貓與青蛙：照方塊遊戲模型以像素為單位的方塊與其貼圖配置（box UV）、內建皮膚與上傳；`quads()` 不碰 OpenGL，照給的矩陣產生世界座標的四邊形（腿依步伐擺動），皮膚轉成 2 的冪次正方形，直式圖右側補透明，青蛙圖佔左上角每軸的 3/4，標準尺寸逐像素保留（`square()`）；由 `MobsCheck` 測試模型每一面都落在皮膚上、四邊形的位置與貼圖座標。 |
 | `src/World/OceanWorld.h/.cpp` | 海底的對外介面：建造執行緒、存檔、繪製。光照烘焙（`spreadGlow()`）有兩層方塊光：水晶與燈的冷光（`glow`），以及海鞘的光（`warm`，名稱沿用舊版；光照 shader 上成貼著海鞘冷白、往外轉青綠），兩層都寫進存檔；頂點的第三個 extra 存較強的那一層（方塊面整面取同一層，避免面中央內插經過 0 形成暗帶；海鞘不被自己的光照亮），海鞘光存成負值，由光照 shader 依正負分別上色。不需 OpenGL 的部分給 Vulkan 用（步驟 8c）：`takePacked()` 交出打包好的分塊、`pictures()` 給每個貼圖編號的圖、`seaLife(time, pictures)` 交出海中生物的方塊（矩陣、角、顏色、發光；穿材質包的圖時加圖號與 box UV，依圖排好），OpenGL 也吃這些。材質包有魚、海龜、魷魚或海豚的圖時（`lifePictures()`），那種生物改用 `SeaCreatures` 的模型穿上圖，否則維持純色方塊。OpenGL 的生物由 `lifeVertices()` 在 CPU 轉成世界座標，放進一個 vertex buffer，每張圖一次 `glDrawArrays`，同一幀只算一次；和遊戲一樣不剔除背面，鰭有 0.1 遊戲像素的厚度；不畫進陰影。`draw()` 的 `clipBelowY`：倒影 pass 略過整塊在水面以下的分塊，生物只在露出水面時畫。見 [ADR 0025](adr/0025-sea-life-in-one-draw.md)、[ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
-| `src/World/SeaBuild.h/.cpp` | 生成海底的步驟（namespace `Sea`）：`SeaTerrain.cpp`（海床、岩石、珊瑚礁）、`SeaRuins.cpp`（閘門、遺跡、沉船、水晶廳）；`SeaBuild.cpp` 挖開軌道、種植物、烘焙光照，`buildWorld()` 依序呼叫。`SeaGrid.h/.cpp` 是格子與海床高度，`SeaMesh.h/.cpp` 是面，`SeaTextures.h/.cpp` 是貼圖。 |
+| `src/World/SeaBuild.h/.cpp` | 生成海底的步驟（namespace `Sea`）：`SeaTerrain.cpp`（海床、岩石、珊瑚礁）、`SeaRuins.cpp`（入水閘門、出水引導燈柱、遺跡、沉船、水晶廳）；`SeaBuild.cpp` 挖開軌道、種植物、烘焙光照，`buildWorld()` 依序呼叫。`SeaGrid.h/.cpp` 是格子與海床高度，`SeaMesh.h/.cpp` 是面，`SeaTextures.h/.cpp` 是貼圖。 |
 | `src/World/SeaLife.h/.cpp` | 海中生物與演出共用的方塊畫筆（`Life`）、圖號，以及 `OceanWorld::seaLife()`、`lifePictures()`。 |
 | `src/World/ReefFish.h/.cpp` 的 `theReef()` | 珊瑚礁的魚怎麼游：在建海洋世界的執行緒裡（`OceanWorld::Build::run()` 最後，載入畫面還在時）照 `buildWorld()` 再建一次海底（地形、岩石、礁石、遺跡、沉船、閘門與軌道開挖，不含光照），算出每格魚要保持在上方的高度（方塊頂、列車通道，取自己與周圍 8 格最高的），再替每隻魚（各自單獨游，`ReefFish`）走出一條 48 個路點、隨機轉彎、避開淺處與陸地的封閉路線，磨圓轉角後切成每 1 單位一點，每點事先算好游的高度（坡度有上限、魚的中心至少在水面下一格）與兩側可擺動的空間（整條每點檢查一次，繞一圈至少一分鐘）。之後每幀只沿這些點內插（Catmull-Rom）算位置。所以 `seaLife()` 仍是不需實例的靜態函式，OpenGL 與 Vulkan 拿到同樣的魚。見 [ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)。 |
 | `src/Render/Common/BlockMesh.h/.cpp` | `LandWorld` 與 `OceanWorld` 的分塊 mesh：頂點壓成 44 bytes（法線與顏色用 byte；顏色的 alpha 比滿值少一階表示樹葉與植物，光照 shader 讓光透過它們），每種材質一段，以 `GL_QUADS` 畫，畫完把目前的顏色、法線與材質座標設成最後一個頂點的值。每段可帶特殊材質標記（`Materials::tag()`），同一張貼圖、標記不同時分開畫，換標記時以 `glMultiTexCoord1f(GL_TEXTURE2, …)` 設成目前的屬性。一個世界的 mesh 放在同一個 `Arena`，每個 pass 依材質用 `glMultiDrawArrays` 畫看得到的分塊（怎麼分組依顯示卡而定，見 `drawWindow()`）。沒有鏤空的貼圖改用不含 `discard` 的光照 program（`setCutoutPrograms()`，[ADR 0028](adr/0028-lighting-without-discard.md)）。`Faces::CullSolidBacks` 剔除沒有鏤空的貼圖的背面，正面依矩陣而定（[ADR 0029](adr/0029-cull-solid-backs.md)）。`pack()` 與 `Arena::plan()` 不需 OpenGL，由 `BlockMeshCheck` 測試。燈光是簡單的固定管線燈光時改用自己的 shader（`fixedLights()`，3e 起含頭燈 `Spot`）。見 [ADR 0017](adr/0017-block-meshes-in-vertex-buffers.md)、[ADR 0018](adr/0018-one-buffer-per-world.md)。 |
