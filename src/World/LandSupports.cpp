@@ -586,57 +586,95 @@ void addTrestleLantern(Batches &batches, const TrestleFrame &f, float x, float y
     const float bodyHi[3] = {x + 3 * u, capTop - 2 * u, z + 3 * u};
     addTrestleBox(batches, LandTextures::LANTERN_SMALL, f, bodyLo, bodyHi, 1.0f, body);
 }
-} // namespace
 
-// The trestles' mesh, made from m_trestles. Each is dressed for where it
-// stands, and no two alike: the posts are of the wood that grows round it
-// (spruce in the snow, mangrove in the swamp, dark timber by the volcano, in
-// the badlands and the bamboo hills, oak elsewhere), each a shade lighter or
-// darker, under a cap of planks; cross beams with a single brace between
-// each two, turning each way in turn (knee braces where there is only one
-// post); the posts going straight into the ground or the sea bed, and snow
-// on the beams in the mountains; lanterns on chains of different lengths
-// here and there (never two trestles running, sometimes one on each side);
-// vines grown over most of them as over a jungle tree, hanging from the
-// beams in threads and curtains of all lengths and climbing the posts, a lot
-// in the swamp and the bamboo hills; and vines hanging off the ends of the
-// sleepers here and there where the track is up in the air. The dice are thrown from where each trestle or
-// stretch of track is, so it looks the same every time, and editing the
-// track elsewhere does not change it.
-BlockMesh::Batches LandWorld::supportBatches()
+// Where the land's own dressing grows: in clusters along the track with bare
+// stretches between them (a smooth noise over the trestles, about half of
+// them), so it thickens and thins as plants do and leaves room, instead of a
+// little on every one.
+bool clustered(size_t n)
+{
+    const float at = static_cast<float>(n) / 3.0f;
+    const int i = static_cast<int>(floorf(at));
+    const float k = at - static_cast<float>(i);
+    const float a = static_cast<float>(hash(i, 0, 731u) % 1000u) / 1000.0f;
+    const float b = static_cast<float>(hash(i + 1, 0, 731u) % 1000u) / 1000.0f;
+    return a + (b - a) * k * k * (3.0f - 2.0f * k) > 0.5f;
+}
+
+// A number from 0 to 1 that is always the same for this place and seed.
+float dice(int px, int pz, int seed)
+{
+    return static_cast<float>(hash(px, pz, static_cast<unsigned int>(seed)) % 1000u) / 1000.0f;
+}
+
+// The biome at (x, z), or -1 out at sea.
+int biomeAt(const Grid &g, float x, float z)
+{
+    const int bx = blockOf(x), bz = blockOf(z);
+    return Grid::insideColumn(bx, bz) && onIsland(bx, bz) ? g.biome[Grid::column(bx, bz)] : -1;
+}
+
+// Where the jungle and the swamp grow over everything.
+bool isOvergrown(int biome)
+{
+    return biome == MANGROVE || biome == BAMBOO_JUNGLE;
+}
+
+// The wood of the posts and the planks of the beams.
+struct Timber
+{
+    int wood, planks;
+};
+
+Timber timberIn(int biome)
 {
     namespace T = LandTextures;
-    Batches batches(T::TEXTURE_COUNT);
-    const float water = OceanWorld::waterLevel();
-    const Grid &g = m_scenery->grid;
-    // How far a vine hanging from y at (lx, lz) in frame fr may reach down:
-    // to a little above the ground or the water, and nowhere near a stretch
-    // of track further down (a train goes over it, about six high).
-    auto vineRoom = [&](const TrestleFrame &fr, float lx, float lz, float y) {
-        const float l[3] = {lx, 0.0f, lz};
-        float w[3];
-        fr.place(l, w);
-        float most = y - (fmaxf(postGround(w[0], w[2], y), water) + 0.6f);
-        for (size_t i = 0; i + 2 < m_supportPath.size(); i += 3)
-        {
-            const float px = m_supportPath[i], py = m_supportPath[i + 1], pz = m_supportPath[i + 2];
-            if (py < y - 1.0f && fabsf(px - w[0]) < 3.0f && fabsf(pz - w[2]) < 3.0f)
-                most = fminf(most, y - (py + 6.0f));
-        }
-        return most;
-    };
-    // The trestles in runs: a run is a stretch of track up in the air, the
-    // trestles along it no more than 25 apart. Its two ends, where the track
-    // leaves the ground and comes back to it, are the bridgeheads.
-    const size_t trestles = m_trestles.size();
-    std::vector<int> runIndex(trestles, 0), runLength(trestles, 1);
-    for (size_t n = 0; n < trestles;)
+    switch (biome)
+    {
+    case ALPINE:
+        return {T::SPRUCE_SIDE, T::SPRUCE_PLANKS};
+    case MANGROVE:
+        return {T::MANGROVE_SIDE, T::SPRUCE_PLANKS};
+    case BAMBOO_JUNGLE:
+    case VOLCANO:
+    case MESA:
+        return {T::DARK_OAK_SIDE, T::SPRUCE_PLANKS};
+    default:
+        return {T::OAK_SIDE, T::PLANKS};
+    }
+}
+} // namespace
+
+// The trestles in runs: a run is a stretch of track up in the air, the
+// trestles along it no more than 25 apart. Its two ends, where the track
+// leaves the ground and comes back to it, are the bridgeheads.
+struct LandWorld::TrestleRuns
+{
+    const std::vector<Trestle> &all;
+    float water;
+    std::vector<int> runIndex, runLength;
+    int sinceLit = 1000; // trestles since the last lit one
+    bool turn = false;   // which side the next single lantern hangs on
+
+    TrestleRuns(const std::vector<Trestle> &trestles, float waterLevel);
+    bool overSea(size_t n) const
+    {
+        return fmaxf(all[n].ground[0], all[n].ground[1]) < water;
+    }
+    bool bridgehead(size_t n) const;
+    void wantLanterns(size_t n, bool lit[2]);
+};
+
+LandWorld::TrestleRuns::TrestleRuns(const std::vector<Trestle> &trestles, float waterLevel)
+    : all(trestles), water(waterLevel), runIndex(trestles.size(), 0), runLength(trestles.size(), 1)
+{
+    for (size_t n = 0; n < all.size();)
     {
         size_t end = n + 1;
-        while (end < trestles)
+        while (end < all.size())
         {
-            const float dx = m_trestles[end].x - m_trestles[end - 1].x;
-            const float dz = m_trestles[end].z - m_trestles[end - 1].z;
+            const float dx = all[end].x - all[end - 1].x;
+            const float dz = all[end].z - all[end - 1].z;
             if (dx * dx + dz * dz > 25.0f * 25.0f)
                 break;
             ++end;
@@ -648,394 +686,420 @@ BlockMesh::Batches LandWorld::supportBatches()
         }
         n = end;
     }
-    // ... and where a run goes out over the sea or comes back over land: the
-    // other bridgeheads, where the bridge meets the shore.
-    auto overSea = [&](size_t n) {
-        const Trestle &t = m_trestles[n];
-        return fmaxf(t.ground[0], t.ground[1]) < water;
-    };
-    auto bridgehead = [&](size_t n) {
-        if (runLength[n] < 3)
-            return false;
-        if (runIndex[n] == 0 || runIndex[n] == runLength[n] - 1)
-            return true;
-        return overSea(n) != overSea(n - 1) || overSea(n) != overSea(n + 1);
-    };
-    // Where the land's own dressing grows: in clusters along the track with
-    // bare stretches between them (a smooth noise over the trestles, about
-    // half of them), so it thickens and thins as plants do and leaves room,
-    // instead of a little on every one.
-    auto clustered = [&](size_t n) {
-        const float at = static_cast<float>(n) / 3.0f;
-        const int i = static_cast<int>(floorf(at));
-        const float k = at - static_cast<float>(i);
-        const float a = static_cast<float>(hash(i, 0, 731u) % 1000u) / 1000.0f;
-        const float b = static_cast<float>(hash(i + 1, 0, 731u) % 1000u) / 1000.0f;
-        return a + (b - a) * k * k * (3.0f - 2.0f * k) > 0.5f;
-    };
-    int sinceLit = 1000; // trestles since the last lit one
-    bool turn = false;   // which side the next single lantern hangs on
-    for (size_t n = 0; n < m_trestles.size(); ++n)
-    {
-        const Trestle &t = m_trestles[n];
-        const int px = static_cast<int>(floorf(t.x * 2.0f)),
-                  pz = static_cast<int>(floorf(t.z * 2.0f));
-        auto roll = [&](int k) {
-            return static_cast<float>(hash(px, pz, 700u + static_cast<unsigned int>(k)) % 1000u) /
-                   1000.0f;
-        };
-        const float yaw = t.yaw / 57.29578f;
-        TrestleFrame f = {t.x, t.z, cosf(yaw), sinf(yaw), 0.95f};
-        const int bx = blockOf(t.x), bz = blockOf(t.z);
-        const int biome = Grid::insideColumn(bx, bz) && onIsland(bx, bz)
-                              ? g.biome[Grid::column(bx, bz)]
-                              : -1; // out at sea
-        int wood = T::OAK_SIDE, planks = T::PLANKS;
-        if (biome == ALPINE)
-        {
-            wood = T::SPRUCE_SIDE;
-            planks = T::SPRUCE_PLANKS;
-        }
-        else if (biome == MANGROVE)
-        {
-            wood = T::MANGROVE_SIDE;
-            planks = T::SPRUCE_PLANKS;
-        }
-        else if (biome == BAMBOO_JUNGLE)
-        {
-            wood = T::DARK_OAK_SIDE;
-            planks = T::SPRUCE_PLANKS;
-        }
-        else if (biome == VOLCANO || biome == MESA)
-        {
-            wood = T::DARK_OAK_SIDE;
-            planks = T::SPRUCE_PLANKS;
-        }
-        const bool overgrown = biome == MANGROVE || biome == BAMBOO_JUNGLE;
-        const bool snowy = biome == ALPINE;
-        const bool both = t.post[0] && t.post[1];
-        const float post = 0.25f + 0.07f * roll(1);
+}
 
-        // Where each post goes into the ground or the sea bed (a little below
-        // it, so no gap shows on a slope), and the ground or the water at its
-        // foot: what a lantern hangs clear of, what the beams stop above and
-        // where a climbing vine starts. No stone round the posts: footings
-        // turned to the track in a world of blocks looked put on.
-        float footY[2], baseY[2];
-        auto postX = [&](int side, float h) {
-            const float topX = side == 0 ? -1.3f : 1.3f;
-            const float ground = t.ground[side];
-            return t.foot[side] + (topX - t.foot[side]) * (h - ground) / (t.top - ground);
-        };
+// The two ends of a run, and where it goes out over the sea or comes back
+// over land: where the bridge meets the shore.
+bool LandWorld::TrestleRuns::bridgehead(size_t n) const
+{
+    if (runLength[n] < 3)
+        return false;
+    if (runIndex[n] == 0 || runIndex[n] == runLength[n] - 1)
+        return true;
+    return overSea(n) != overSea(n - 1) || overSea(n) != overSea(n + 1);
+}
+
+// Which sides of a trestle want a lantern: where they have a reason to be, a
+// pair where the track leaves the ground or comes back to it, one where the
+// bridge meets the shore, and along a long span one every seventh trestle,
+// on the two sides in turn, so the lights mark the way across at night with
+// dark between them. Never two lit trestles within five of each other but at
+// the ends of a run (a coast the track runs along goes in and out under it,
+// and each crossing was a bridgehead: a lantern on every trestle there).
+// None on a short run, nor where a post is too short for one to hang clear
+// of the ground.
+void LandWorld::TrestleRuns::wantLanterns(size_t n, bool lit[2])
+{
+    lit[0] = lit[1] = false;
+    const int ri = runIndex[n], rl = runLength[n];
+    if (ri == 0)
+        sinceLit = 1000;
+    if (rl >= 3 && (ri == 0 || ri == rl - 1))
+        lit[0] = lit[1] = true;
+    else if ((bridgehead(n) && sinceLit >= 5) || (rl >= 8 && sinceLit >= 7))
+    {
+        lit[turn ? 1 : 0] = true;
+        turn = !turn;
+    }
+}
+
+// One trestle being dressed: what it is like where it stands, and the parts
+// of it, each adding its boxes to `batches`.
+struct LandWorld::DressedTrestle
+{
+    const LandWorld &land;
+    BlockMesh::Batches &batches;
+    const Trestle &t;
+    size_t n; // which trestle it is
+    float water;
+    int px, pz; // where its dice are thrown from
+    int biome;  // -1 out at sea
+    int wood, planks;
+    bool overgrown, snowy;
+    bool both;  // it has both posts
+    float post; // half as thick as a post is
+    TrestleFrame f;
+    float footY[2], baseY[2];
+    bool lit[2] = {false, false};
+    float chainOf[2] = {0.0f, 0.0f};
+    std::vector<float> levels; // the cap's and the cross beams' heights
+
+    DressedTrestle(const LandWorld &world, BlockMesh::Batches &out, size_t which, float waterLevel);
+    float roll(int k) const
+    {
+        return dice(px, pz, 700 + k);
+    }
+    // where the middle of a post is, across the track, at height h
+    float postX(int side, float h) const
+    {
+        const float topX = side == 0 ? -1.3f : 1.3f;
+        const float ground = t.ground[side];
+        return t.foot[side] + (topX - t.foot[side]) * (h - ground) / (t.top - ground);
+    }
+    void hangLanterns(TrestleRuns &runs);
+    void addPosts();
+    void addSoakedPost(int side, const float top[3], float dry);
+    void addCap();
+    void addBeams();
+    void addKneeBraces();
+    void addVines();
+    void addClimbers();
+    void addPlants();
+};
+
+LandWorld::DressedTrestle::DressedTrestle(const LandWorld &world, BlockMesh::Batches &out,
+                                          size_t which, float waterLevel)
+    : land(world), batches(out), t(world.m_trestles[which]), n(which), water(waterLevel),
+      px(static_cast<int>(floorf(t.x * 2.0f))), pz(static_cast<int>(floorf(t.z * 2.0f))),
+      biome(biomeAt(world.m_scenery->grid, t.x, t.z)), wood(timberIn(biome).wood),
+      planks(timberIn(biome).planks), overgrown(isOvergrown(biome)), snowy(biome == ALPINE),
+      both(t.post[0] && t.post[1]), post(0.25f + 0.07f * roll(1)),
+      f{t.x, t.z, cosf(t.yaw / 57.29578f), sinf(t.yaw / 57.29578f), 0.95f}
+{
+    // Where each post goes into the ground or the sea bed (a little below
+    // it, so no gap shows on a slope), and the ground or the water at its
+    // foot: what a lantern hangs clear of, what the beams stop above and
+    // where a climbing vine starts. No stone round the posts: footings
+    // turned to the track in a world of blocks looked put on.
+    for (int side = 0; side < 2; ++side)
+    {
+        footY[side] = t.ground[side] - 0.6f;
+        baseY[side] = fmaxf(t.ground[side], water);
+    }
+}
+
+// Hangs the lanterns that `runs` wants here and there is room for.
+void LandWorld::DressedTrestle::hangLanterns(TrestleRuns &runs)
+{
+    runs.wantLanterns(n, lit);
+    for (int side = 0; side < 2; ++side)
+    {
+        // (room under the cap for the lantern, 1.9 tall, on its shortest
+        // chain, and half a unit clear of the ground or the water)
+        lit[side] = lit[side] && t.post[side] && t.top - 0.5f - baseY[side] > 2.7f;
+        if (!lit[side])
+            continue;
+        chainOf[side] = fminf(0.3f + 0.9f * roll(44 + side), t.top - 0.5f - baseY[side] - 2.4f);
+        const float at[3] = {side == 0 ? -2.3f : 2.3f, t.top - 0.5f - chainOf[side] - 1.0f, 0.0f};
+        for (int k = 0; k < 3; ++k)
+            f.lamp[f.lamps][k] = at[k];
+        ++f.lamps;
+    }
+    runs.sinceLit = lit[0] || lit[1] ? 0 : runs.sinceLit + 1;
+}
+
+// The posts, leaning in from the ground to the cap.
+void LandWorld::DressedTrestle::addPosts()
+{
+    for (int side = 0; side < 2; ++side)
+    {
+        if (!t.post[side])
+            continue;
+        const float dry = 0.84f + 0.14f * roll(30 + side);
+        const float a[3] = {postX(side, footY[side]), footY[side], 0.0f};
+        const float b[3] = {side == 0 ? -1.3f : 1.3f, t.top - 0.45f, 0.0f};
+        if (t.ground[side] < water)
+        {
+            addSoakedPost(side, b, dry);
+            continue;
+        }
+        f.shade = dry;
+        addTrestleBeam(batches, wood, f, a, b, post, post);
+    }
+}
+
+// Standing in the water, the post is soaked: dark and green with algae under
+// the surface and a little above it where the waves wash over it, drying in
+// a band above that and dry further up.
+void LandWorld::DressedTrestle::addSoakedPost(int side, const float top[3], float dry)
+{
+    const float wet = water + 0.5f + 0.4f * roll(34 + side);
+    const float damp = wet + 0.45f + 0.25f * roll(36 + side);
+    // In bands up the post, all of them the post itself (nothing
+    // stands proud of it): soaked under the water, a dark line of
+    // scum and weed at the surface, soaked again up to where the
+    // waves reach, a thin pale tide mark there, then drying in three
+    // steps and dry.
+    struct Band
+    {
+        float top, shade, r, g, b;
+    };
+    const float dryHeight = damp - wet;
+    const Band bands[] = {
+        {water - 0.05f, 0.45f, 0.84f, 0.98f, 0.82f},
+        {water + 0.1f, 0.33f, 0.8f, 1.0f, 0.7f},
+        {wet - 0.03f, 0.45f, 0.84f, 0.98f, 0.82f},
+        {wet + 0.03f, 0.8f, 1.0f, 0.97f, 0.88f},
+        {wet + 0.03f + dryHeight / 3.0f, 0.6f, 0.9f, 0.99f, 0.87f},
+        {wet + 0.03f + dryHeight * 2.0f / 3.0f, 0.76f, 0.95f, 0.99f, 0.92f},
+        {damp, 0.92f, 0.98f, 1.0f, 0.97f},
+    };
+    float from = footY[side];
+    for (const Band &band : bands)
+    {
+        if (band.top <= from + 1e-3f)
+            continue;
+        const float lo[3] = {postX(side, from), from, 0.0f};
+        const float hi[3] = {postX(side, band.top), band.top, 0.0f};
+        f.shade = dry * band.shade;
+        f.tint[0] = band.r;
+        f.tint[1] = band.g;
+        f.tint[2] = band.b;
+        addTrestleBeam(batches, wood, f, lo, hi, post, post);
+        from = band.top;
+    }
+    f.shade = dry;
+    f.tint[0] = f.tint[1] = f.tint[2] = 1.0f;
+    const float d[3] = {postX(side, from), from, 0.0f};
+    addTrestleBeam(batches, wood, f, d, top, post, post);
+}
+
+// The cap under the sleepers, reaching out over a lantern, and the lanterns.
+void LandWorld::DressedTrestle::addCap()
+{
+    f.shade = 0.88f + 0.1f * roll(43);
+    {
+        const float lo[3] = {lit[0] ? -2.65f : -1.9f, t.top - 0.5f, -0.32f};
+        const float hi[3] = {lit[1] ? 2.65f : 1.9f, t.top, 0.32f};
+        addTrestleBox(batches, planks, f, lo, hi, 0.0f);
+    }
+    f.shade = 0.95f;
+    {
+        // (the lantern lights what is round it, not itself)
+        TrestleFrame own = f;
+        own.lamps = 0;
         for (int side = 0; side < 2; ++side)
+            if (lit[side])
+                addTrestleLantern(batches, own, side == 0 ? -2.3f : 2.3f, t.top - 0.5f, 0.0f,
+                                  chainOf[side]);
+    }
+}
+
+// Cross beams down to above the higher ground or the water, and between each
+// two a single brace, turning each way in turn (a zigzag up the trestle)
+void LandWorld::DressedTrestle::addBeams()
+{
+    f.shade = 0.86f + 0.1f * roll(50);
+    levels = {t.top - 0.5f};
+    if (both)
+    {
+        const float low = fmaxf(baseY[0], baseY[1]) + 1.0f;
+        const float step = 5.0f + 1.5f * roll(51);
+        for (float h = t.top - 0.5f - step; h > low; h -= step)
+            levels.push_back(h);
+        for (size_t i = 1; i < levels.size(); ++i)
         {
-            footY[side] = t.ground[side] - 0.6f;
-            baseY[side] = fmaxf(t.ground[side], water);
-        }
-        // Lanterns where they have a reason to be: a pair where the track
-        // leaves the ground or comes back to it, one where the bridge meets
-        // the shore, and along a long span one every seventh trestle, on the
-        // two sides in turn, so the lights mark the way across at night with
-        // dark between them. Never two lit trestles within five of each
-        // other but at the ends of a run (a coast the track runs along goes
-        // in and out under it, and each crossing was a bridgehead: a lantern
-        // on every trestle there). None on a short run, nor where a post is
-        // too short for one to hang clear of the ground.
-        bool lit[2] = {false, false};
-        const int ri = runIndex[n], rl = runLength[n];
-        if (ri == 0)
-            sinceLit = 1000;
-        if (rl >= 3 && (ri == 0 || ri == rl - 1))
-            lit[0] = lit[1] = true;
-        else if ((bridgehead(n) && sinceLit >= 5) || (rl >= 8 && sinceLit >= 7))
-        {
-            lit[turn ? 1 : 0] = true;
-            turn = !turn;
-        }
-        float chainOf[2] = {0.0f, 0.0f};
-        for (int side = 0; side < 2; ++side)
-        {
-            // (room under the cap for the lantern, 1.9 tall, on its shortest
-            // chain, and half a unit clear of the ground or the water)
-            lit[side] = lit[side] && t.post[side] && t.top - 0.5f - baseY[side] > 2.7f;
-            if (!lit[side])
-                continue;
-            chainOf[side] = fminf(0.3f + 0.9f * roll(44 + side), t.top - 0.5f - baseY[side] - 2.4f);
-            const float at[3] = {side == 0 ? -2.3f : 2.3f, t.top - 0.5f - chainOf[side] - 1.0f,
-                                 0.0f};
-            for (int k = 0; k < 3; ++k)
-                f.lamp[f.lamps][k] = at[k];
-            ++f.lamps;
-        }
-        sinceLit = lit[0] || lit[1] ? 0 : sinceLit + 1;
-        // the posts, leaning in from the ground to the cap
-        for (int side = 0; side < 2; ++side)
-        {
-            if (!t.post[side])
-                continue;
-            const float dry = 0.84f + 0.14f * roll(30 + side);
-            const float a[3] = {postX(side, footY[side]), footY[side], 0.0f};
-            const float b[3] = {side == 0 ? -1.3f : 1.3f, t.top - 0.45f, 0.0f};
-            if (t.ground[side] >= water)
-            {
-                f.shade = dry;
-                addTrestleBeam(batches, wood, f, a, b, post, post);
-                continue;
-            }
-            // Standing in the water, the post is soaked: dark and green with
-            // algae under the surface and a little above it where the waves
-            // wash over it, drying in a band above that and dry further up.
-            const float wet = water + 0.5f + 0.4f * roll(34 + side);
-            const float damp = wet + 0.45f + 0.25f * roll(36 + side);
-            // In bands up the post, all of them the post itself (nothing
-            // stands proud of it): soaked under the water, a dark line of
-            // scum and weed at the surface, soaked again up to where the
-            // waves reach, a thin pale tide mark there, then drying in three
-            // steps and dry.
-            struct Band
-            {
-                float top, shade, r, g, b;
-            };
-            const float dryHeight = damp - wet;
-            const Band bands[] = {
-                {water - 0.05f, 0.45f, 0.84f, 0.98f, 0.82f},
-                {water + 0.1f, 0.33f, 0.8f, 1.0f, 0.7f},
-                {wet - 0.03f, 0.45f, 0.84f, 0.98f, 0.82f},
-                {wet + 0.03f, 0.8f, 1.0f, 0.97f, 0.88f},
-                {wet + 0.03f + dryHeight / 3.0f, 0.6f, 0.9f, 0.99f, 0.87f},
-                {wet + 0.03f + dryHeight * 2.0f / 3.0f, 0.76f, 0.95f, 0.99f, 0.92f},
-                {damp, 0.92f, 0.98f, 1.0f, 0.97f},
-            };
-            float from = footY[side];
-            for (const Band &band : bands)
-            {
-                if (band.top <= from + 1e-3f)
-                    continue;
-                const float lo[3] = {postX(side, from), from, 0.0f};
-                const float hi[3] = {postX(side, band.top), band.top, 0.0f};
-                f.shade = dry * band.shade;
-                f.tint[0] = band.r;
-                f.tint[1] = band.g;
-                f.tint[2] = band.b;
-                addTrestleBeam(batches, wood, f, lo, hi, post, post);
-                from = band.top;
-            }
-            f.shade = dry;
-            f.tint[0] = f.tint[1] = f.tint[2] = 1.0f;
-            const float d[3] = {postX(side, from), from, 0.0f};
-            addTrestleBeam(batches, wood, f, d, b, post, post);
-        }
-        // the cap under the sleepers, reaching out over a lantern
-        f.shade = 0.88f + 0.1f * roll(43);
-        {
-            const float lo[3] = {lit[0] ? -2.65f : -1.9f, t.top - 0.5f, -0.32f};
-            const float hi[3] = {lit[1] ? 2.65f : 1.9f, t.top, 0.32f};
+            const float h = levels[i];
+            const float lo[3] = {postX(0, h) - post, h - 0.4f, -0.2f};
+            const float hi[3] = {postX(1, h) + post, h, 0.2f};
             addTrestleBox(batches, planks, f, lo, hi, 0.0f);
-        }
-        f.shade = 0.95f;
-        {
-            // (the lantern lights what is round it, not itself)
-            TrestleFrame own = f;
-            own.lamps = 0;
-            for (int side = 0; side < 2; ++side)
-                if (lit[side])
-                    addTrestleLantern(batches, own, side == 0 ? -2.3f : 2.3f, t.top - 0.5f, 0.0f,
-                                      chainOf[side]);
-        }
-        // cross beams down to above the higher ground or the water, and
-        // between each two a single brace, turning each way in turn (a
-        // zigzag up the trestle)
-        f.shade = 0.86f + 0.1f * roll(50);
-        std::vector<float> levels = {t.top - 0.5f};
-        if (both)
-        {
-            const float low = fmaxf(baseY[0], baseY[1]) + 1.0f;
-            const float step = 5.0f + 1.5f * roll(51);
-            for (float h = t.top - 0.5f - step; h > low; h -= step)
-                levels.push_back(h);
-            for (size_t i = 1; i < levels.size(); ++i)
+            if (snowy)
             {
-                const float h = levels[i];
-                const float lo[3] = {postX(0, h) - post, h - 0.4f, -0.2f};
-                const float hi[3] = {postX(1, h) + post, h, 0.2f};
-                addTrestleBox(batches, planks, f, lo, hi, 0.0f);
-                if (snowy)
-                {
-                    const float snowLo[3] = {lo[0], h, -0.22f};
-                    const float snowHi[3] = {hi[0], h + 0.08f, 0.22f};
-                    addTrestleBox(batches, T::SNOW, f, snowLo, snowHi, 0.0f);
-                }
-            }
-            // ... and the last one from the lowest beam (or the cap, on a
-            // low trestle) down to just above the ground or the water, so no
-            // trestle stands on two bare legs
-            const float bottom = low - 0.4f;
-            for (size_t i = 0; i < levels.size(); ++i)
-            {
-                const float up = levels[i] - 0.2f;
-                const float down = i + 1 < levels.size() ? levels[i + 1] - 0.2f : bottom;
-                if (up - down < 1.8f)
-                    continue;
-                // in the posts' own plane and narrower than them, its ends
-                // inside them, so it does not stand out from the posts' faces
-                // seen from the side (in front of them it stuck out)
-                const int k = static_cast<int>(i % 2);
-                const float a[3] = {postX(k, up), up, 0.0f};
-                const float b[3] = {postX(1 - k, down), down, 0.0f};
-                addTrestleBeam(batches, planks, f, a, b, 0.6f * post, 0.07f);
+                const float snowLo[3] = {lo[0], h, -0.22f};
+                const float snowHi[3] = {hi[0], h + 0.08f, 0.22f};
+                addTrestleBox(batches, LandTextures::SNOW, f, snowLo, snowHi, 0.0f);
             }
         }
-        // knee braces from the post up to the cap where there is only one
-        if (!both)
-            for (int side = 0; side < 2; ++side)
-            {
-                if (!t.post[side] || t.top - baseY[side] < 3.0f)
-                    continue;
-                const float in = side == 0 ? 1.0f : -1.0f;
-                const float h = t.top - 0.5f;
-                const float a[3] = {postX(side, h - 1.8f), h - 1.8f, 0.0f};
-                const float b[3] = {postX(side, h) + in * 1.2f, h - 0.1f, 0.0f};
-                addTrestleBeam(batches, planks, f, a, b, 0.55f * post, 0.07f);
-            }
-        // Vines, here and there, where the jungle and the swamp grow over
-        // everything: hanging from the cap and the cross beams, mostly short,
-        // now and then climbing a post from the ground or the water. None
-        // reaches the ground, the water or a stretch of track below.
-        // (only there: elsewhere each land dresses its trestles its own way,
-        // below)
-        const int leafTexture = trestleLeavesIn(biome);
-        if (overgrown && clustered(n) && roll(60) < 0.8f)
+        // ... and the last one from the lowest beam (or the cap, on a
+        // low trestle) down to just above the ground or the water, so no
+        // trestle stands on two bare legs
+        const float bottom = low - 0.4f;
+        for (size_t i = 0; i < levels.size(); ++i)
         {
-            const int strands =
-                overgrown ? 1 + static_cast<int>(roll(61) * 3.0f) : 1 + (roll(61) < 0.3f ? 1 : 0);
-            for (int k = 0; k < strands; ++k)
-            {
-                // between the posts (they lean out below, so it stays clear of
-                // them), on the face of the beams away from the braces, so a
-                // strand swaying in the wind goes through neither
-                const float x = -0.7f + 1.4f * roll(62 + k);
-                const size_t at =
-                    static_cast<size_t>(roll(72 + k) * static_cast<float>(levels.size()));
-                // (no std::min here: <windows.h> makes min a macro in this file)
-                const float level = levels[at < levels.size() ? at : levels.size() - 1];
-                const float y = level - 0.45f;
-                const float z = -0.5f;
-                // the leaves grown over the beam that the strands hang from
-                // (only where the jungle and the swamp grow over everything:
-                // elsewhere a clump on a bare beam looked stuck on)
-                if (overgrown && roll(242 + k) < 0.85f)
-                {
-                    const float hx = 0.5f + 0.7f * roll(252 + k);
-                    // (over the face the strands hang from)
-                    const float lo[3] = {x - hx, level - 0.62f - 0.2f * roll(262 + k), -0.66f};
-                    const float hi[3] = {x + hx, fminf(level + 0.16f, t.top - 0.36f), 0.3f};
-                    addLeafClump(batches, leafTexture, f, lo, hi, hash(px * 3 + k, pz, 790u));
-                }
-                // a bunch: one, two or three strands side by side, each its
-                // own length and width
-                const int bunch = roll(92 + k) < 0.2f ? 2 : 1;
-                for (int b = 0; b < bunch; ++b)
-                {
-                    const float r = roll(102 + 10 * k + b);
-                    const float drop = overgrown ? 0.6f + 3.4f * r * r : 0.5f + 2.0f * r * r;
-                    const float width = 0.3f + 0.5f * roll(152 + 10 * k + b);
-                    const float sx =
-                        fmaxf(-0.85f, fminf(0.85f, x + (static_cast<float>(b) -
-                                                        0.5f * static_cast<float>(bunch - 1)) *
-                                                           (0.25f + 0.25f * roll(202 + k))));
-                    const float most = vineRoom(f, sx, z, y);
-                    if (most >= 0.4f)
-                        addTrestleVines(batches, f, sx, y, z, fminf(drop, most), width,
-                                        hash(px * 13 + k, pz * 7 + b, 780u));
-                }
-            }
-            // climbing the posts from the ground or the water, part of the
-            // way up or nearly to the cap; in the jungle up both
-            for (int side = 0; side < 2; ++side)
-            {
-                if (!t.post[side] || roll(232 + side) >= (overgrown ? 0.3f : 0.08f))
-                    continue;
-                const float y0 = baseY[side];
-                const float tall = t.top - 0.6f - y0;
-                const float y1 = y0 + tall * (0.2f + 0.35f * roll(234 + side));
-                if (y1 > y0 + 0.5f)
-                {
-                    addTrestleClimber(batches, f, postX(side, y0), y0, postX(side, y1), y1, post,
-                                      post * (1.0f + 0.5f * roll(238 + side)),
-                                      hash(px, pz, 760u + static_cast<unsigned int>(side)));
-                }
-            }
+            const float up = levels[i] - 0.2f;
+            const float down = i + 1 < levels.size() ? levels[i + 1] - 0.2f : bottom;
+            if (up - down < 1.8f)
+                continue;
+            // in the posts' own plane and narrower than them, its ends
+            // inside them, so it does not stand out from the posts' faces
+            // seen from the side (in front of them it stuck out)
+            const int k = static_cast<int>(i % 2);
+            const float a[3] = {postX(k, up), up, 0.0f};
+            const float b[3] = {postX(1 - k, down), down, 0.0f};
+            addTrestleBeam(batches, planks, f, a, b, 0.6f * post, 0.07f);
         }
-        // Elsewhere each land dresses its trestles its own way: grass and
-        // flowers round the posts' feet in the meadows, ferns on the crags,
-        // dead bushes in the badlands and by the volcano; in the snow, the
-        // snow on the beams is enough (icicles were too small to be seen
-        // from the train). Out at sea the posts are soaked (above).
-        f.shade = 0.92f;
-        if ((biome == MEADOW || biome == CRAG || biome == MESA || biome == VOLCANO) && clustered(n))
+    }
+}
+
+// Knee braces from the post up to the cap where there is only one.
+void LandWorld::DressedTrestle::addKneeBraces()
+{
+    if (both)
+        return;
+    for (int side = 0; side < 2; ++side)
+    {
+        if (!t.post[side] || t.top - baseY[side] < 3.0f)
+            continue;
+        const float in = side == 0 ? 1.0f : -1.0f;
+        const float h = t.top - 0.5f;
+        const float a[3] = {postX(side, h - 1.8f), h - 1.8f, 0.0f};
+        const float b[3] = {postX(side, h) + in * 1.2f, h - 0.1f, 0.0f};
+        addTrestleBeam(batches, planks, f, a, b, 0.55f * post, 0.07f);
+    }
+}
+
+// Vines, here and there, where the jungle and the swamp grow over
+// everything: hanging from the cap and the cross beams, mostly short, now
+// and then climbing a post from the ground or the water. None reaches the
+// ground, the water or a stretch of track below. Only there: elsewhere each
+// land dresses its trestles its own way (addPlants()).
+void LandWorld::DressedTrestle::addVines()
+{
+    const int leafTexture = trestleLeavesIn(biome);
+    const int strands = 1 + static_cast<int>(roll(61) * 3.0f);
+    for (int k = 0; k < strands; ++k)
+    {
+        // between the posts (they lean out below, so it stays clear of
+        // them), on the face of the beams away from the braces, so a
+        // strand swaying in the wind goes through neither
+        const float x = -0.7f + 1.4f * roll(62 + k);
+        const size_t at = static_cast<size_t>(roll(72 + k) * static_cast<float>(levels.size()));
+        // (no std::min here: <windows.h> makes min a macro in this file)
+        const float level = levels[at < levels.size() ? at : levels.size() - 1];
+        const float y = level - 0.45f;
+        const float z = -0.5f;
+        // the leaves grown over the beam that the strands hang from
+        // (only where the jungle and the swamp grow over everything:
+        // elsewhere a clump on a bare beam looked stuck on)
+        if (roll(242 + k) < 0.85f)
         {
-            const float chance = biome == MEADOW ? 0.85f : 0.7f;
-            for (int side = 0; side < 2; ++side)
+            const float hx = 0.5f + 0.7f * roll(252 + k);
+            // (over the face the strands hang from)
+            const float lo[3] = {x - hx, level - 0.62f - 0.2f * roll(262 + k), -0.66f};
+            const float hi[3] = {x + hx, fminf(level + 0.16f, t.top - 0.36f), 0.3f};
+            addLeafClump(batches, leafTexture, f, lo, hi, hash(px * 3 + k, pz, 790u));
+        }
+        // a bunch: one, two or three strands side by side, each its
+        // own length and width
+        const int bunch = roll(92 + k) < 0.2f ? 2 : 1;
+        for (int b = 0; b < bunch; ++b)
+        {
+            const float r = roll(102 + 10 * k + b);
+            const float drop = 0.6f + 3.4f * r * r;
+            const float width = 0.3f + 0.5f * roll(152 + 10 * k + b);
+            const float sx = fmaxf(-0.85f, fminf(0.85f, x + (static_cast<float>(b) -
+                                                             0.5f * static_cast<float>(bunch - 1)) *
+                                                                (0.25f + 0.25f * roll(202 + k))));
+            const float from[3] = {sx, y, z};
+            float hung[3];
+            f.place(from, hung);
+            const float most = land.vineRoom(hung);
+            if (most >= 0.4f)
+                addTrestleVines(batches, f, sx, y, z, fminf(drop, most), width,
+                                hash(px * 13 + k, pz * 7 + b, 780u));
+        }
+    }
+}
+
+// Vines climbing the posts from the ground or the water, part of the way up
+// or nearly to the cap; in the jungle up both.
+void LandWorld::DressedTrestle::addClimbers()
+{
+    for (int side = 0; side < 2; ++side)
+    {
+        if (!t.post[side] || roll(232 + side) >= 0.3f)
+            continue;
+        const float y0 = baseY[side];
+        const float tall = t.top - 0.6f - y0;
+        const float y1 = y0 + tall * (0.2f + 0.35f * roll(234 + side));
+        if (y1 > y0 + 0.5f)
+        {
+            addTrestleClimber(batches, f, postX(side, y0), y0, postX(side, y1), y1, post,
+                              post * (1.0f + 0.5f * roll(238 + side)),
+                              hash(px, pz, 760u + static_cast<unsigned int>(side)));
+        }
+    }
+}
+
+// Elsewhere each land dresses its trestles its own way: grass and flowers
+// round the posts' feet in the meadows, ferns on the crags, dead bushes in
+// the badlands and by the volcano; in the snow, the snow on the beams is
+// enough (icicles were too small to be seen from the train). Out at sea the
+// posts are soaked (above).
+void LandWorld::DressedTrestle::addPlants()
+{
+    namespace T = LandTextures;
+    f.shade = 0.92f;
+    if ((biome == MEADOW || biome == CRAG || biome == MESA || biome == VOLCANO) && clustered(n))
+    {
+        const float chance = biome == MEADOW ? 0.85f : 0.7f;
+        for (int side = 0; side < 2; ++side)
+        {
+            if (!t.post[side] || t.ground[side] < water + 0.2f || roll(340 + side) >= chance)
+                continue;
+            const float ground = t.ground[side];
+            const float foot = postX(side, ground);
+            const int count = biome == MEADOW ? 2 + static_cast<int>(roll(342 + side) * 3.0f)
+                                              : 1 + (roll(342 + side) < 0.4f ? 1 : 0);
+            for (int k = 0; k < count; ++k)
             {
-                if (!t.post[side] || t.ground[side] < water + 0.2f || roll(340 + side) >= chance)
-                    continue;
-                const float ground = t.ground[side];
-                const float foot = postX(side, ground);
-                const int count = biome == MEADOW ? 2 + static_cast<int>(roll(342 + side) * 3.0f)
-                                                  : 1 + (roll(342 + side) < 0.4f ? 1 : 0);
-                for (int k = 0; k < count; ++k)
+                const int c = 350 + 20 * side + k;
+                float dx = (roll(c) - 0.5f) * 1.6f, dz = (roll(c + 5) - 0.5f) * 1.6f;
+                // not inside the post
+                if (fabsf(dx) < post + 0.15f && fabsf(dz) < post + 0.15f)
+                    dx = (dx < 0.0f ? -1.0f : 1.0f) * (post + 0.15f + 0.2f * roll(c + 9));
+                int texture = T::TALL_GRASS;
+                float size = 1.2f + 0.6f * roll(c + 11);
+                if (biome == MEADOW)
                 {
-                    const int c = 350 + 20 * side + k;
-                    float dx = (roll(c) - 0.5f) * 1.6f, dz = (roll(c + 5) - 0.5f) * 1.6f;
-                    // not inside the post
-                    if (fabsf(dx) < post + 0.15f && fabsf(dz) < post + 0.15f)
-                        dx = (dx < 0.0f ? -1.0f : 1.0f) * (post + 0.15f + 0.2f * roll(c + 9));
-                    int texture = T::TALL_GRASS;
-                    float size = 1.2f + 0.6f * roll(c + 11);
-                    if (biome == MEADOW)
+                    const float pick = roll(c + 13);
+                    if (pick > 0.5f)
                     {
-                        const float pick = roll(c + 13);
-                        if (pick > 0.5f)
-                        {
-                            static const int kFlowers[5] = {T::POPPY, T::DANDELION, T::CORNFLOWER,
-                                                            T::OXEYE, T::ALLIUM};
-                            texture = kFlowers[static_cast<int>(roll(c + 15) * 4.99f)];
-                            size = 1.0f + 0.4f * roll(c + 11);
-                        }
+                        static const int kFlowers[5] = {T::POPPY, T::DANDELION, T::CORNFLOWER,
+                                                        T::OXEYE, T::ALLIUM};
+                        texture = kFlowers[static_cast<int>(roll(c + 15) * 4.99f)];
+                        size = 1.0f + 0.4f * roll(c + 11);
                     }
-                    else if (biome == CRAG)
-                        texture = T::FERN;
-                    else
-                    {
-                        texture = T::DEAD_BUSH;
-                        size = 1.0f + 0.5f * roll(c + 11);
-                    }
-                    addTrestlePlant(batches, texture, f, foot + dx, ground, dz, size,
-                                    3.1416f * roll(c + 17));
                 }
+                else if (biome == CRAG)
+                    texture = T::FERN;
+                else
+                {
+                    texture = T::DEAD_BUSH;
+                    size = 1.0f + 0.5f * roll(c + 11);
+                }
+                addTrestlePlant(batches, texture, f, foot + dx, ground, dz, size,
+                                3.1416f * roll(c + 17));
             }
         }
     }
+}
 
-    // Where the track is up in the air, vines hanging from the ends of the
-    // sleepers here and there, long and short, more where more grows round
-    // about; none reaching the ground, the water or the track below. (Leaves
-    // grown over the sleepers' ends stood out beside the track.)
-    // (none along a path too short to stand trestles on, as planSupports())
+// Where the track is up in the air, vines hanging from the ends of the
+// sleepers here and there, long and short, more where more grows round
+// about; none reaching the ground, the water or the track below. (Leaves
+// grown over the sleepers' ends stood out beside the track.) None along a
+// path too short to stand trestles on, as in planSupports().
+void LandWorld::addSleeperVines(BlockMesh::Batches &batches) const
+{
     const size_t points = m_supportPath.size() / 3 >= 4 ? m_supportPath.size() / 3 : 0;
     for (size_t n = 0; n + 1 < points; n += 2)
     {
         const float x = m_supportPath[3 * n], y = m_supportPath[3 * n + 1],
                     z = m_supportPath[3 * n + 2];
         const int px = static_cast<int>(floorf(x * 2.0f)), pz = static_cast<int>(floorf(z * 2.0f));
-        auto roll = [&](int k) {
-            return static_cast<float>(hash(px, pz, 900u + static_cast<unsigned int>(k)) % 1000u) /
-                   1000.0f;
-        };
-        const int bx = blockOf(x), bz = blockOf(z);
-        const int biome =
-            Grid::insideColumn(bx, bz) && onIsland(bx, bz) ? g.biome[Grid::column(bx, bz)] : -1;
-        const bool overgrown = biome == MANGROVE || biome == BAMBOO_JUNGLE;
+        auto roll = [&](int k) { return dice(px, pz, 900 + k); };
+        const bool overgrown = isOvergrown(biomeAt(m_scenery->grid, x, z));
         if (!overgrown || roll(0) >= 0.12f) // only where the jungle and the swamp grow
             continue;
         const float dx = m_supportPath[3 * (n + 1)] - x, dz = m_supportPath[3 * (n + 1) + 2] - z;
@@ -1052,15 +1116,72 @@ BlockMesh::Batches LandWorld::supportBatches()
         for (int k = 0; k < strands; ++k)
         {
             const float r = roll(10 + k);
-            const float drop = overgrown ? 0.5f + 3.0f * r * r : 0.5f + 1.8f * r * r;
+            const float drop = 0.5f + 3.0f * r * r;
             const float sx = (roll(20 + k) - 0.5f) * 0.8f;
             const float across = out * (1.8f + 0.1f * roll(30 + k));
-            const float most = vineRoom(f, sx, across, under);
+            const float from[3] = {sx, under, across};
+            float hung[3];
+            f.place(from, hung);
+            const float most = vineRoom(hung);
             if (most >= 0.4f)
                 addTrestleVines(batches, f, sx, under, across, fminf(drop, most),
                                 0.3f + 0.5f * roll(40 + k), hash(px + k, pz, 910u));
         }
     }
+}
+
+// How far a vine hanging from `at` may reach down: to a little above the
+// ground or the water, and nowhere near a stretch of track further down (a
+// train goes over it, about six high).
+float LandWorld::vineRoom(const float at[3]) const
+{
+    const float y = at[1];
+    float most = y - (fmaxf(postGround(at[0], at[2], y), OceanWorld::waterLevel()) + 0.6f);
+    for (size_t i = 0; i + 2 < m_supportPath.size(); i += 3)
+    {
+        const float px = m_supportPath[i], py = m_supportPath[i + 1], pz = m_supportPath[i + 2];
+        if (py < y - 1.0f && fabsf(px - at[0]) < 3.0f && fabsf(pz - at[2]) < 3.0f)
+            most = fminf(most, y - (py + 6.0f));
+    }
+    return most;
+}
+
+// The trestles' mesh, made from m_trestles. Each is dressed for where it
+// stands, and no two alike: the posts are of the wood that grows round it
+// (spruce in the snow, mangrove in the swamp, dark timber by the volcano, in
+// the badlands and the bamboo hills, oak elsewhere), each a shade lighter or
+// darker, under a cap of planks; cross beams with a single brace between
+// each two, turning each way in turn (knee braces where there is only one
+// post); the posts going straight into the ground or the sea bed, and snow
+// on the beams in the mountains; lanterns on chains of different lengths
+// here and there (never two trestles running, sometimes one on each side);
+// vines grown over most of them as over a jungle tree, hanging from the
+// beams in threads and curtains of all lengths and climbing the posts, a lot
+// in the swamp and the bamboo hills; and vines hanging off the ends of the
+// sleepers here and there where the track is up in the air. The dice are
+// thrown from where each trestle or stretch of track is, so it looks the
+// same every time, and editing the track elsewhere does not change it.
+BlockMesh::Batches LandWorld::supportBatches() const
+{
+    Batches batches(LandTextures::TEXTURE_COUNT);
+    const float water = OceanWorld::waterLevel();
+    TrestleRuns runs(m_trestles, water);
+    for (size_t n = 0; n < m_trestles.size(); ++n)
+    {
+        DressedTrestle trestle(*this, batches, n, water);
+        trestle.hangLanterns(runs);
+        trestle.addPosts();
+        trestle.addCap();
+        trestle.addBeams();
+        trestle.addKneeBraces();
+        if (trestle.overgrown && clustered(n) && trestle.roll(60) < 0.8f)
+        {
+            trestle.addVines();
+            trestle.addClimbers();
+        }
+        trestle.addPlants();
+    }
+    addSleeperVines(batches);
     return batches;
 }
 
