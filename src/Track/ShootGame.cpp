@@ -244,7 +244,8 @@ ShootGame::Sighted ShootGame::sighted(const Pnt3f &eye, const Pnt3f &way, const 
         found = {static_cast<int>(i), false, away};
     }
     if (m_phase == Phase::Dragon && m_hearts > 0 &&
-        missedBy(eye, way, m_dragon.at, kDragonRadius, away) < least)
+        missedBy(eye, way, m_dragon.at, kDragonRadius, away) < least &&
+        clear(eye, m_dragon.at, solid, kDragonRadius))
         found = {-1, true, away};
     return found;
 }
