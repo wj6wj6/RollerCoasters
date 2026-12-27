@@ -603,6 +603,8 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
                              farOn ? 1.0f : 0.0f};
     copy3(p.headPos, data.headPosition, p.headlightOn ? 1.0f : 0.0f);
     copy3(p.headDir, data.headDirection, 0.0f);
+    copy3(p.guidePos, data.guidePos, 0.f);
+    copy3(p.guideColor, data.guideColor, 0.f);
     copy3(p.headColor, data.headColour, static_cast<float>(m_sample));
     // The special materials' numbers, and how they mirror: the sky, in the
     // light shader; Screen's traced on screen by the sea after its scene

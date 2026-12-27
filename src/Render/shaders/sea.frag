@@ -27,6 +27,8 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     mat4 uProj;
     mat4 uInvProj;
     float uNight;
+    vec3 uGuidePos;
+    vec3 uGuideColor;
     mat4 uLightMatrix;
     mat4 uView;
     int uShadowsOn;
@@ -1932,6 +1934,17 @@ void glMain()
     // (and the column toward the horizon six times as bright, after the
     // shoulder: the brightest part of the sea, where the flashes merge)
     glint *= mix(1.0, 6.0, farSea);
+    // The same guide reflected by the local wave normal. Only the side
+    // of the water facing the light receives its highlight.
+    if (uGuideColor.r > 0.0) {
+        vec3 toGuide = uGuidePos - P;
+        float r2 = dot(toGuide, toGuide);
+        if (r2 < 900.0 && dot(toGuide, N) > 0.0) {
+            float alignment = max(dot(Rworld, toGuide * inversesqrt(max(r2, 0.0001))), 0.0);
+            float edge = 1.0 - r2 / 900.0;
+            col += uGuideColor * edge * edge * (0.055 + 1.6 * pow(alignment, 48.0));
+        }
+    }
     col += glint + warmPath * darkSea * shadow * specFloor * glints;
 
 
