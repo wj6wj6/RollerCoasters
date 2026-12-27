@@ -35,14 +35,14 @@ const float kIn = 92.0f, kOut = 236.0f; // from inside the mesa's foot to the ri
 
 const Ridge kRidges[] = {
     // First Drop: a butte on the straight way down
-    {0, 0.50f, 13.0f, 146.0f, 184.0f, 0.0f, 62.5f, 0, 0, 0, 0},
+    {0, 0.50f, 11.0f, 148.0f, 181.0f, 0.0f, 62.5f, 0, 0, 0, 0},
     // Over the Wall: no way round, only over
     {1, 0.50f, 4.0f, kIn, kOut, 0.0f, 42.5f, 0, 0, 0, 0},
     // Switchback: one spur from the mesa, one from the rim
-    {2, 0.34f, 5.0f, kIn, 174.0f, 0.0f, 70.0f, 0, 0, 0, 0},
-    {2, 0.68f, 5.0f, 156.0f, kOut, 0.0f, 77.5f, 0, 0, 0, 0},
+    {2, 0.34f, 5.0f, kIn, 171.0f, 0.0f, 70.0f, 0, 0, 0, 0},
+    {2, 0.68f, 5.0f, 159.0f, kOut, 0.0f, 77.5f, 0, 0, 0, 0},
     // Mouse Hole: a high wall with a gap at its foot
-    {3, 0.52f, 6.0f, kIn, kOut, 0.0f, 65.0f, 150.0f, 180.0f, 0.0f, 17.5f},
+    {3, 0.52f, 6.0f, kIn, kOut, 0.0f, 65.0f, 147.0f, 182.0f, 0.0f, 20.0f},
     // Thread the Needle: up through a window, then under a bridge of rock
     {4, 0.36f, 4.0f, kIn, kOut, 0.0f, 70.0f, 150.0f, 182.0f, 40.0f, 60.0f},
     {4, 0.72f, 4.0f, kIn, kOut, 37.5f, 70.0f, 0, 0, 0, 0},

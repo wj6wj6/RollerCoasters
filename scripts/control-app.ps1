@@ -248,6 +248,10 @@ $Scenarios = @(
     @{ Name = 'world-forest-night'; Args = @('--u', '56', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'world-reef-night'; Args = @('--u', '48', '--camera', 'chase', '--time', '22'); Expect = 0; Shot = $true }
     @{ Name = 'world-sea-kelp'; Args = @('--u', '8', '--camera', 'chase', '--time', '10'); Expect = 0; Shot = $true }
+    @{ Name = 'trial-build'; Args = @('--trial', '1'); Expect = 0; Shot = $true }
+    @{ Name = 'trial-crash'; Args = @('--trial', '2', '--trial-at', '3.6'); Expect = 0; Shot = $true }
+    @{ Name = 'trial-pass'; Args = @('--trial', '1:solved', '--trial-at', '13', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'trial-ride-vulkan'; Args = @('--trial', '3:solved', '--trial-at', '5', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'track-sample'; Args = @('--track', '{sample-track}', '--scenery', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'track-bad-count'; Args = @('--track', '{bad-track}'); Expect = 1; Shot = $true }
     @{ Name = 'track-missing'; Args = @('--track', '{missing-track}'); Expect = 1; Shot = $true }

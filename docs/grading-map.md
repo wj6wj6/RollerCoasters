@@ -130,7 +130,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 遊戲目標、計分或勝負 | ❌ | 尚未做；Auto Ride 已有依高差的車速物理可以沿用，規劃為沿軌道收集或計時挑戰，見 [開發清單](p3-p4-checklist.md) |
+| 遊戲目標、計分與勝負 | ✅ | `Play`→`Coaster Canyon`：六關，鋪好的軌道以真的物理試車，過關、軌道長度、水晶三顆星，全過後跑整圈；`--trial 2`、`--trial 2:solved --trial-at 5`。`TrialGame.*`、`RidePhysics.*`，見 [ADR 0042](adr/0042-track-trials.md) |
 
 ## 評分表填寫建議
 
@@ -169,7 +169,7 @@
 | Artistic point 2 | Multi-biome island with landmarks (village, volcano, canyon, mangrove) |
 | Artistic point 3 | Night lanterns and warm light |
 | Artistic point 4 | Coral reef, undersea glass gallery and sea life |
-| Make it a game | （尚未做，留空） |
+| Make it a game | Coaster Canyon: six track-building trials ridden with real physics |
 
 ## 要自己錄的截圖與影片
 

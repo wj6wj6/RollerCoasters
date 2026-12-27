@@ -73,7 +73,7 @@ Color heat(float speed)
 {
     const float t = (std::max)(0.0f, (std::min)(1.0f, speed / 60.0f));
     const auto part = [](float v) {
-        return static_cast<unsigned char>(255.0f * (std::max)(0.15f, (std::min)(1.0f, v)));
+        return static_cast<unsigned char>(255.0f * (std::max)(0.35f, (std::min)(1.0f, v)));
     };
     return {part(2.0f * t - 0.6f), part(1.4f - fabsf(2.8f * t - 1.4f)), part(1.2f - 2.2f * t), 255};
 }
@@ -323,6 +323,10 @@ void TrialPlay::refreshProps() const
 
 void TrialPlay::preview(int number, bool solved, float seconds)
 {
+    // a check's picture, or a track nobody laid: apart from what was saved
+    m_apart = m_tw.automated || solved;
+    if (m_apart)
+        m_game = TrialGame();
     enter(number);
     CTrack &track = m_tw.m_Track;
     if (solved)
@@ -408,7 +412,9 @@ void TrialPlay::paint(EditOverlay::Painter &painter)
         for (size_t i = 0; i + 1 < course.samples.size() && i < trace.size(); i += kStride)
             if (trace[i].speed >= 0.0f)
                 segment(course, i, 4.0f, heat(trace[i].speed));
-        if (m_game.ride().outcome() != RidePhysics::Outcome::Arrived)
+        // (not when it was brought back before anything happened)
+        const RidePhysics::Outcome outcome = m_game.ride().outcome();
+        if (outcome != RidePhysics::Outcome::Arrived && outcome != RidePhysics::Outcome::Riding)
         {
             const Pnt3f at = course.at(m_game.ride().failedAt()).position;
             const float p[3] = {at.x, at.y + 2.0f, at.z};
@@ -663,7 +669,7 @@ void TrialPlay::load()
 
 void TrialPlay::save() const
 {
-    if (m_tw.automated)
+    if (m_apart || m_tw.automated)
         return;
     std::error_code ignored;
     std::filesystem::create_directories(std::filesystem::u8path(kFile).parent_path(), ignored);

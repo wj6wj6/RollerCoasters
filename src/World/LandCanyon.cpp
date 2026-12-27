@@ -130,12 +130,10 @@ void buildCanyon(Grid &g)
     fillShoreGaps(g);
 }
 
-// When this file and the shape it builds were compiled (buildStamps()).
+// When this file was compiled (buildStamps()).
 const char *canyonStamp()
 {
-    static const std::string both =
-        std::string(__DATE__ " " __TIME__ " ") + CanyonShape::buildStamp();
-    return both.c_str();
+    return __DATE__ " " __TIME__;
 }
 
 } // namespace Land

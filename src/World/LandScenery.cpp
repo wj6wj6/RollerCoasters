@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "CanyonShape.h"
 #include "LandBuild.h"
 #include "LandGrid.h"
 #include "LandShape.h"
@@ -366,7 +367,7 @@ std::string buildStamps()
     std::string all;
     for (const char *stamp :
          {gridStamp(), shapeStamp(), terrainStamp(), villageStamp(), buildingsStamp(), treesStamp(),
-          plantsStamp(), lightStamp(), sceneryStamp(), canyonStamp()})
+          plantsStamp(), lightStamp(), sceneryStamp(), canyonStamp(), CanyonShape::buildStamp()})
         all += (all.empty() ? "" : " | ") + std::string(stamp);
     return all;
 }

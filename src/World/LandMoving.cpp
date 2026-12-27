@@ -407,9 +407,9 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     const Grid &g = tour->grid;
     const Extras &e = tour->extras;
     std::shared_ptr<Moving> out = std::make_shared<Moving>();
-    for (const auto &entry : m_scenery->garden)
+    for (const auto &entry : tour->garden)
         out->garden.push_back(entry.second);
-    out->chains = m_scenery->chains;
+    out->chains = tour->chains;
     out->hasMill = e.hasMill;
     for (int k = 0; k < 3; ++k)
     {

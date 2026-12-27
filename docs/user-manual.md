@@ -21,7 +21,7 @@
 
 | 按鈕 | 作用 |
 |---|---|
-| `Play` | 列出世界：`Grand Tour Island`（島、海與 62 點的繞島軌道）或 `Flat Island`（平坦草地，蓋自己的軌道）。選一個按 `Play Selected World`（或雙擊、Enter） |
+| `Play` | 列出世界：`Grand Tour Island`（島、海與 62 點的繞島軌道）、`Flat Island`（平坦草地，蓋自己的軌道）或 `Coaster Canyon`（軌道闖關遊戲，第 14 節）。選一個按 `Play Selected World`（或雙擊、Enter） |
 | `Auto Ride` | 自動展示：沿 Grand Tour 跑一圈（約 3 分鐘），自動切換車頭與追車視角，跟著一顆小光走完一個故事，途中有巨龍、鯨魚、火山噴發、TNT 礦車與煙火（第 10 節） |
 | `Load Track...` | 先選軌道檔再進世界 |
 | `Options...` | `Video Settings`、`Controls` |
@@ -145,6 +145,7 @@
 | `--camera world\|train\|chase\|top\|fly` | 起始相機 |
 | `--track <file>` | 載入軌道檔 |
 | `--scenery on\|off` | 方塊島或平坦草地島 |
+| `--trial <1-6>`、`--trial <1-6>:solved` | 直接進闖關的某一關：一開始的草稿，或能過關的軌道；加 `--trial-at <秒>` 看發車後第幾秒 |
 | `--waves gerstner\|heightmap\|equation\|blend` | 波浪模式 |
 | `--reflect scene\|sky` | 水面反射方式 |
 | `--time <0-24>`、`--rain on\|off` | 時間、下雨 |
@@ -166,3 +167,27 @@
 | 世界看起來是舊的 | 刪掉 `data\saves\` 強制重新生成 |
 | 中文輸入法擋住 W/A/S/D | 不會：程式依實體按鍵位置讀取，也會關掉輸入法 |
 | 軌道檔讀不進來 | 畫面會顯示原因（點數不合法、某行缺 x y z），目前軌道保留 |
+
+## 14. Coaster Canyon（軌道闖關）
+
+`Play`→`Coaster Canyon`→選一關。每一關是兩座車站之間的一段軌道，一開始的草稿會撞上岩壁；把它鋪成列車真的過得去的樣子，再按 Enter 試車。列車離站後只靠重力，坡、彎、谷底都照物理算。
+
+| 動作 | 操作 |
+|---|---|
+| 移動軌道 | 點黃色的控制點，拖箭頭或按 `G`（和第 6 節的編輯相同）。車站的點不能動 |
+| 新增、刪除點 | `7`、`8`；每一關有點數上限（右上角 `Points`） |
+| 試車／回來改 | Enter 或 `P` |
+| 重來 | `Start over` 回到一開始的草稿（`Ctrl+Z` 可復原） |
+| 換關 | Esc →`Trials...` |
+
+右上角是這一關的目標、提示、軌道長度與點數。軌道變紅表示那裡有岩石。試車後，軌道上的顏色是每一處的速度（藍慢紅快），紅點是失敗的地方。
+
+| 結果 | 原因 | 怎麼改 |
+|---|---|---|
+| `TOO SLOW: ROLLED BACK` | 速度不夠爬上坡 | 坡降低，或之前先多下降一點 |
+| `FLEW OFF THE CREST` | 坡頂太尖、太快（輕於 -0.6 g） | 坡頂放圓，或再高一點讓它慢下來 |
+| `CRUSHED IN THE DIP` | 谷底太急（超過 4.5 g） | 谷底放平緩 |
+| `TIPPED OVER IN THE BEND` | 彎太急（側向超過 2.2 g） | 彎放大，或在高處、速度慢時轉彎 |
+| `HIT THE ROCK` | 撞到岩壁 | 繞過、越過或從洞穿過 |
+
+三顆星：列車到站、軌道長度不超過標準、收齊水晶。可以分幾次拿。六關都過了就開放 `Grand Opening`，從頭到尾跑一圈自己鋪的軌道。進度存在 `data\trials.txt`。

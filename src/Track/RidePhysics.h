@@ -39,7 +39,7 @@ constexpr float kStep = 1.0f / 120.0f;
 // (1 at rest, 0 in free fall), and the one to the side.
 constexpr float kLightest = -0.6f;
 constexpr float kHeaviest = 4.5f;
-constexpr float kSideways = 1.6f;
+constexpr float kSideways = 2.2f;
 
 // Is there rock at (x, y, z)?
 using Rock = std::function<bool(float, float, float)>;

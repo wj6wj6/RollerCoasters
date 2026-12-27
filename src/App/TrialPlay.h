@@ -81,7 +81,7 @@ class TrialPlay final : public EditRules
     void preview(int number, bool solved, float seconds);
 
     void load();
-    void save() const; // (not from the checks)
+    void save() const; // (not from the checks, nor from --trial <n>:solved)
 
     // EditRules
     bool movable(int point) const override;
@@ -106,6 +106,7 @@ class TrialPlay final : public EditRules
     TrainWindow &m_tw;
     TrialGame m_game;
     bool m_active = false;
+    bool m_apart = false; // the records are not the saved ones (preview())
     SceneSettings m_before;
     CTrack m_trackBefore;
     // the camera to build with and the World camera's place then, and the one
