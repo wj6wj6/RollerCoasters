@@ -696,7 +696,8 @@ void VulkanScene::gatherPieces(const Frame &in)
         m_rideShown && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
     VulkanTerrain *movers = m_movers.uploaded() ? &m_movers : nullptr;
     m_sun.setCasters(
-        {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
+        {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr},
+        m_under ? &m_life : nullptr);
     // ADR 0037: what is not a shape for rays yet made one, once all are known
     // (what moves, the animals and the fish, is in no shadow map: for rays
     // only, and the fish for their shadows only)

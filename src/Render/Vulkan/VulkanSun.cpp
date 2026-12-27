@@ -744,6 +744,8 @@ void VulkanSun::drawMap(VkCommandBuffer commands, int frame, int cascade)
     for (Caster *caster : m_casters)
         if (caster)
             m_shadowDraws += caster->recordShadow(commands, frame, pass);
+    if (cascade == 0 && m_fineOnly)
+        m_shadowDraws += m_fineOnly->recordShadow(commands, frame, pass);
     vkCmdEndRendering(commands);
     ++m_passes;
 

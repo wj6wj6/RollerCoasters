@@ -30,7 +30,7 @@
                                     again, larger (its fence was waited
                                     for, so nothing reads it any more)
 
-                  Neither draws them into the shadow maps (rays
+                  Only the dragon enters the fine shadow map (rays
                   meet them: addRays()). Both draw them
                   in the scene; in the mirrored picture, where the water
                   clips them away, this draws them always and OpenGL only
@@ -79,13 +79,11 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // ADR 0037: every box that casts a shadow (OceanWorld::castsShadow) stands
     // in the scene for rays, the same cube each time with a matrix of its own.
-    // None is drawn into the shadow maps, as with OpenGL.
+    // The fine shadow map only takes the dragon, as with OpenGL.
     bool makeRays(VulkanRays &rays, std::string &error) override;
     void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
-    int recordShadow(VkCommandBuffer, int, const VulkanSun::ShadowPass &) override
-    {
-        return 0;
-    }
+    int recordShadow(VkCommandBuffer commands, int frame,
+                     const VulkanSun::ShadowPass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
 
@@ -136,8 +134,7 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     bool makeLayouts(std::string &error);
     bool makeCube(std::string &error);
     bool makePipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
-    // frame's instance buffer, holding at least `boxes`
-    bool makeInstances(int frame, size_t boxes, std::string &error);
+    bool makeShadowPipeline(std::string &error);
 
     // the boxes of one picture (-1: none), one draw
     struct Run
@@ -145,12 +142,16 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
         int picture;
         uint32_t first, count;
     };
-    struct InstanceBuffer
+    struct VertexBuffer
     {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         void *mapped = nullptr;
-        size_t capacity = 0;   // boxes
+        size_t capacity = 0; // elements
+    };
+    bool allocate(VertexBuffer &buffer, size_t count, size_t stride, std::string &error);
+    struct InstanceBuffer : VertexBuffer
+    {
         uint32_t count = 0;    // the boxes written for this frame
         std::vector<Run> runs; // ... picture by picture
     };
@@ -171,6 +172,8 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     VkPipeline m_pipeline = VK_NULL_HANDLE; // into the sea's HDR pictures
     VkFormat m_pipelineFormat = VK_FORMAT_UNDEFINED;
     bool m_pipelineRays = false; // of which light shader (VulkanSun::raysOn)
+    VkPipeline m_shadowPipeline = VK_NULL_HANDLE;
+    VertexBuffer m_shadowVertices[VulkanRenderer::kMaxFramesInFlight];
     InstanceBuffer m_instances[VulkanRenderer::kMaxFramesInFlight];
 
     VkBuffer m_cubeVertices = VK_NULL_HANDLE, m_cubeIndices = VK_NULL_HANDLE;
