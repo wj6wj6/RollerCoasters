@@ -515,6 +515,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
 {
     m_passes = 0;
     m_shadowDraws = 0;
+    m_beyondRays = false;
     m_cloudArea[3] = m_cloudShadows ? 0.0f : -1.0f; // (-1: Clouds Off, none)
     if (!on())
         return false;
@@ -594,7 +595,7 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     copy3(p.sky.sunDir, data.sunDirection, p.sky.dusk);
     copy3(p.sunColor, data.sunColour, p.daylight);
     const float fine[4] = {p.fine.normalOffset, p.fine.depthBias, p.fine.texel,
-                           shadows ? (raysOn() ? 2.0f : 1.0f) : 0.0f};
+                           shadows ? (raysOn() ? (m_beyondRays ? 3.0f : 2.0f) : 1.0f) : 0.0f};
     const bool farOn = shadows && p.farUsed && m_farState.valid && m_farSize > 0;
     m_fineOn = shadows;
     m_coarseOn = farOn;
@@ -782,7 +783,11 @@ void VulkanSun::drawMap(VkCommandBuffer commands, int frame, int cascade)
         if (caster)
             m_shadowDraws += caster->recordShadow(commands, frame, pass);
     if (cascade == 0 && m_fineOnly)
-        m_shadowDraws += m_fineOnly->recordShadow(commands, frame, pass);
+    {
+        const int draws = m_fineOnly->recordShadow(commands, frame, pass);
+        m_beyondRays = draws > 0;
+        m_shadowDraws += draws;
+    }
     vkCmdEndRendering(commands);
     ++m_passes;
 

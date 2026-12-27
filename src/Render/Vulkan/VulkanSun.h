@@ -499,6 +499,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
     Caster *m_fineOnly = nullptr; // transient, never baked into the coarse map or added to rays
+    bool m_beyondRays = false;    // ... and in this frame's fine map: rayMaps.glsl trusts it less
     std::vector<Caster *> m_casters;
     bool m_on = true;
 

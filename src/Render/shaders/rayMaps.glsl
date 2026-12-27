@@ -57,8 +57,9 @@ int rayMapSays(sampler2DShadow map, sampler2D tiles, mat4 toMap, vec3 p, vec3 n,
         nearest = min(nearest, min(min(near4.x, near4.y), min(near4.z, near4.w)));
         farthest = max(farthest, max(max(far4.x, far4.y), max(far4.z, far4.w)));
     }
+    // (while something stands in the fine map that the rays do not hold, they decide)
     if (farthest < c.z - 0.1 * unit)
-        return kMapsDark;
+        return sun.fine.w > 2.5 ? kMapsAsk : kMapsDark;
     // (nothing as far off as the first look's texels are too few for: from
     // there a shadow's soft edge is wider than they reach, and a point they
     // call shaded may still see part of the sun)

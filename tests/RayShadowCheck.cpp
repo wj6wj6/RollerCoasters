@@ -660,7 +660,7 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         VulkanRenderer renderer;
         renderer.allowRayTracing(allow);
         VulkanSun sun;
-        VulkanTerrain terrain, movers;
+        VulkanTerrain terrain, movers, mapOnly;
         VulkanSeaLife life;
         terrain.setCullSolidBacks(true);
         VulkanRide ride;
@@ -674,12 +674,13 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         float seconds = 3.0f; // the wind's
         float waterLevel = kNoWater;
         float hour = kHour;
+        VulkanSun::Caster *fineOnly = nullptr; // (in the fine map, unknown to the rays)
         const auto shoot = [&](const Camera &cam, const float at[3], bool shadows, bool rays,
                                bool withRide, Picture &into) {
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
             ride.set(cam.viewProjection, BlockMesh::basicLights(false));
             sun.set(sunFrame(cam, at, hour, shadows, seconds, waterLevel), cam.eye);
-            sun.setCasters({&terrain, withRide ? &ride : nullptr});
+            sun.setCasters({&terrain, withRide ? &ride : nullptr}, fineOnly);
             sun.setRayShadows(rays);
             sun.readyRays();
             float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -738,6 +739,27 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
                 if (ok && run.can)
                     checkStep(shaded, plain, above);
                 hour = kHour;
+            }
+            // The other way about, a slab in the fine map that the rays do not
+            // hold (the dragon's wings): with rays no part of its shadow shows.
+            Picture without, mapped;
+            ok = ok && mapOnly.start(renderer, error, &sun) &&
+                 mapOnly.upload(littleWorld(World::Stone), error) &&
+                 terrain.upload(littleWorld(World::Step), error) &&
+                 shoot(above, at, true, false, false, plain) &&
+                 shoot(above, at, true, true, false, without);
+            fineOnly = &mapOnly;
+            ok = ok && shoot(above, at, true, false, false, mapped) &&
+                 shoot(above, at, true, true, false, shaded);
+            fineOnly = nullptr;
+            if (ok && run.can)
+            {
+                const int inMaps = differing(plain, mapped, 6);
+                const int inRays = differing(without, shaded, 6);
+                std::printf("a slab in the fine map alone: %d pixels by the maps, %d by rays\n",
+                            inMaps, inRays);
+                expect(inMaps > 1000 && inRays == 0,
+                       "what only the fine map holds leaves no part of a shadow among the rays'");
             }
             ok = ok && terrain.upload(littleWorld(World::Stone), error) &&
                  shoot(above, at, false, false, false, plain);
@@ -870,6 +892,7 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         ride.stop();
         life.stop();
         movers.stop();
+        mapOnly.stop();
         terrain.stop();
         sun.stop();
         renderer.stop();
