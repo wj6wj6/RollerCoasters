@@ -272,6 +272,8 @@ $Scenarios = @(
 # east side towards the sea, Graphics: High (shadows, bloom, SSAO) with the
 # water and its reflection, 15:00, 1475 x 900.
 $Benchmarks = @{
+    'ride-track' = @('--camera', 'train', '--u', '32', '--time', '12', '--frames', '360',
+        '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080')
     'island-chase' = @('--camera', 'chase', '--u', '44', '--time', '15', '--size', '1475x900',
         '--graphics', 'high', '--water', 'on', '--rain', 'off', '--waves', 'gerstner')
 }

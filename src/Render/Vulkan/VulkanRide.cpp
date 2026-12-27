@@ -449,6 +449,9 @@ bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
     }
     m_trackIndices = static_cast<uint32_t>(indices.size());
     m_woodIndices = static_cast<uint32_t>(wood);
+    m_spans = TrackSpans::build(vertices, indices, m_woodIndices,
+                                static_cast<uint32_t>(mesh.plateVertexCount() / 4) * 6,
+                                TrackMesh::kPlateBoxes);
     m_opening = mesh.opening();
     m_trackVertexCount = static_cast<int>(vertices.size());
     return true;
@@ -564,6 +567,7 @@ void VulkanRide::dropTrack()
     m_trackVertexCount = 0;
     destroyBuffer(m_device, m_trackVertices, m_trackVertexMemory);
     destroyBuffer(m_device, m_trackIndexBuffer, m_trackIndexMemory);
+    m_spans.clear();
     m_trackIndices = m_woodIndices = 0;
     m_opening = {};
     m_ranges.clear();
@@ -666,12 +670,27 @@ int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea
     std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
     m_sets.write(frame, pass.pass, data);
     const int before = m_drawCalls;
-    draw(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent);
+    draw(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent, pass.glClip);
     return m_drawCalls - before;
 }
 
+// Each pass has its own frustum. Coalesce adjacent visible spans into
+// one indexed draw, never crossing a material boundary in the colour pass.
+int VulkanRide::drawSpans(VkCommandBuffer commands, const float *glClip, uint32_t first,
+                          uint32_t end) const
+{
+    if (!glClip)
+    {
+        vkCmdDrawIndexed(commands, end - first, 1, first, 0, 0);
+        return 1;
+    }
+    return TrackSpans::visible(m_spans, glClip, first, end, [&](uint32_t offset, uint32_t count) {
+        vkCmdDrawIndexed(commands, count, 1, offset, 0, 0);
+    });
+}
+
 void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline,
-                      bool sunLit, VkExtent2D extent)
+                      bool sunLit, VkExtent2D extent, const float *glClip)
 {
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     if (sunLit)
@@ -695,7 +714,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
                                 &m_textures[static_cast<size_t>(t)].set, 0, nullptr);
     };
 
-    // The track: already in world coordinates, white, two draws (the
+    // The track: already in world coordinates, white, two materials (the
     // sleepers' wood, then the iron: polished steel, step 10c), as
     // TrackRenderer::draw.
     if (drawsTrack())
@@ -709,19 +728,22 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
         if (!m_ranges.empty())
+        {
             m_drawCalls += recordOpening(commands, still, nullptr);
+            ++m_materialDraws;
+        }
         else
         {
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
             texture(kWood);
-            vkCmdDrawIndexed(commands, m_woodIndices, 1, 0, 0, 0);
+            m_drawCalls += drawSpans(commands, glClip, 0, m_woodIndices);
             texture(kIron);
             still.options[3] = Materials::tag(Materials::Steel);
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
-            vkCmdDrawIndexed(commands, m_trackIndices - m_woodIndices, 1, m_woodIndices, 0, 0);
-            m_drawCalls += 2;
+            const int iron = drawSpans(commands, glClip, m_woodIndices, m_trackIndices);
+            m_drawCalls += iron;
+            m_materialDraws += iron;
         }
-        ++m_materialDraws;
     }
 
     // The train: each part its own matrix and colour, pushed just before
@@ -796,8 +818,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
         {
             std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
-            vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
-            ++draws;
+            draws += drawSpans(commands, pass.glClip, 0, m_trackIndices);
         }
     }
     if (pass.train && !m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)

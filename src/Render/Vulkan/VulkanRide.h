@@ -38,6 +38,7 @@
 
 #include "BlockMesh.h"
 #include "TrackRenderer.H"
+#include "TrackSpans.h"
 #include "TrainModel.h"
 #include "VulkanDrawSets.h"
 #include "VulkanRenderer.h"
@@ -204,7 +205,10 @@ class VulkanRide : public VulkanRenderer::Overlay,
     bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
     // The track and the train, with this frame's and pass's sets bound.
     void draw(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
-              VkExtent2D extent);
+              VkExtent2D extent, const float *glClip = nullptr);
+    std::vector<TrackSpans::Span> m_spans;
+    int drawSpans(VkCommandBuffer commands, const float *glClip, uint32_t first,
+                  uint32_t end) const;
     bool makeTrain(std::string &error);
     void dropTrack();
     // Step 10h: horizon()'s and planarShadows()' drawing; ADR 0032 classicSea()'s.

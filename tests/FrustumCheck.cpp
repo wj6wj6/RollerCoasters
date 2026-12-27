@@ -3,6 +3,7 @@
 // are not, and a box the frustum's edge passes through still counts as seen.
 #include "Expect.h"
 #include "Frustum.h"
+#include "TrackSpans.h"
 
 #include <cmath>
 #include <cstdio>
@@ -46,6 +47,30 @@ bool sees(const Frustum &f, float x, float y, float z, float half)
 
 int main()
 {
+    {
+        float clip[16];
+        ortho(-1, 1, -1, 1, 1, 10, clip);
+        struct Point
+        {
+            float position[3];
+        };
+        const std::vector<Point> vertices = {{{0, 0, -5}}, {{3, 0, -5}}};
+        // First two blocks touch the view, the third is outside and
+        // the last partial block is visible. Only its final index is inside.
+        constexpr uint32_t block = 24 * 36;
+        std::vector<uint32_t> indices(3 * block + 6, 1);
+        indices[0] = indices[block] = indices.back() = 0;
+        const auto spans =
+            TrackSpans::build(vertices, indices, static_cast<uint32_t>(indices.size()), 0, 6);
+        std::vector<uint32_t> ranges;
+        const int draws = TrackSpans::visible(spans, clip, 0, static_cast<uint32_t>(indices.size()),
+                                              [&](uint32_t first, uint32_t count) {
+                                                  ranges.push_back(first);
+                                                  ranges.push_back(count);
+                                              });
+        expect(draws == 2 && ranges == std::vector<uint32_t>{0, 2 * block, 3 * block, 6},
+               "merge adjacent track spans and keep partial edge triangles");
+    }
     {
         // The camera at the origin looking down -z, 60 degrees, square, 1 to 100.
         float m[16];
