@@ -35,6 +35,9 @@ void flyDragon(Sea::Life &life, float age, bool calm = false);
 
 using ScenePoint = std::array<float, 3>;
 
+// World-space triangles for the fine shadow map, independent of camera and FPS.
+std::vector<ScenePoint> dragonShadow(float t);
+
 void pathFrame(Sea::Life &life, const ScenePoint &p, const ScenePoint &q, bool pitch);
 
 void mineChase(Sea::Life &life, float t, int tnt, int cart);

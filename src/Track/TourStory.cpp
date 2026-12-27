@@ -35,7 +35,7 @@ struct Line
 
 // Plain ASCII: the pixel font has nothing else.
 constexpr Line lines[] = {
-    {0.8f, 5.5f, "One small light set out for home.", -1},
+    {0.8f, 5.5f, "One small light lit the way home.", -1},
     {15.5f, 5, "The mountain gave it stillness.", kSnow},
     {32.75f, 4.5f, "The fire gave it courage.", kEmber},
     {41.25f, 4.5f, "Then it learned to be afraid.", -1},
@@ -313,10 +313,10 @@ ScenePoint storyLight(float t, float lag)
     // Weave a little over the rails. Afraid, it hides by the front car on the
     // side away from the dragon; put out, it sinks towards the sleepers.
     const float calm = 1 - (std::max)(fear, dark);
-    const float left =
-        calm * (2.1f * sinf(0.83f * s) + 0.7f * sinf(2.1f * s)) + 2.4f * fear - 4.5f * (1 - rise);
-    const float up = 4.4f + 0.55f * calm * sinf(1.7f * s) - 2.2f * fear - 2.4f * dark;
-    const float distance = 17 - 7 * fear - 4 * dark - 5.5f * lag;
+    // Emerge above the first pair of plates, then lead the moving rail front.
+    const float left = rise * calm * (2.1f * sinf(0.83f * s) + 0.7f * sinf(2.1f * s)) + 2.4f * fear;
+    const float up = 2.0f + 2.4f * rise + 0.55f * calm * sinf(1.7f * s) - 2.2f * fear - 2.4f * dark;
+    const float distance = 11.5f + 5.5f * rise - 7 * fear - 4 * dark - 5.5f * lag;
     const ScenePoint rail = besideRail(t, distance, left, up);
     return away > 0 ? mix(rail, bay, away) : rail;
 }

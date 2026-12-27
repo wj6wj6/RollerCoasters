@@ -172,6 +172,10 @@ int gifts()
 int flight(const Sea::Grid &sea)
 {
     using namespace TourShow;
+    float start[3];
+    railPoint(0, start);
+    if (!(apart(storyLight(0), start) < 13 && apart(storyLight(0), start) > 10))
+        return failed("the light misses the first sleepers", 0);
     ScenePoint before = storyLight(0);
     const double lap = elapsedAt(duration);
     for (int frame = 1; frame < static_cast<int>(lap * 60); ++frame)

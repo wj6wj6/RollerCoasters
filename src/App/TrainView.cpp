@@ -960,7 +960,10 @@ void TrainView::drawStuff(bool doingShadows)
     {
         const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
         PerfScope part(PerfStage::Track);
-        m_trackRenderer.draw(*m_pTrack, splineType, doingShadows, tw->settings.adaptiveTrack);
+        m_trackRenderer.draw(*m_pTrack, splineType, doingShadows, tw->settings.adaptiveTrack,
+                             doingShadows && lighting.inCoarseShadowPass()
+                                 ? -1.f
+                                 : static_cast<float>(tw->showClock));
     }
 
     // wooden trestles where the track is high above the scenery
