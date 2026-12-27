@@ -36,12 +36,13 @@ const float kEighthTurn = 0.785398163f; // R+X and the others tilt by 45 degrees
 void resetCB(TrainWindow *tw)
 //===========================================================================
 {
+    tw->trials.leave();
     tw->recordHistory();
     tw->m_Track.resetPoints();
     tw->trainView->editor.selectedCube = -1;
     tw->m_Track.trainU = 0;
     // a track of one's own is edited on the level island, seen from outside
-    tw->settings.scenery = false;
+    tw->settings.world = WorldKind::Flat;
     tw->settings.edit = true;
     tw->settings.run = false;
     tw->setCamera(CameraView::World);
@@ -70,6 +71,8 @@ void deletePointCB(TrainWindow *tw)
     const int count = static_cast<int>(tw->m_Track.points.size());
     const int selected = tw->trainView->editor.selectedCube;
     const int index = (selected >= 0 && selected < count) ? selected : count - 1;
+    if (!tw->trainView->editor.removable(index))
+        return;
     const TrackHistory::Snapshot before = TrackHistory::capture(tw->m_Track, selected);
     if (TrackInsert::removeAt(tw->m_Track, index))
     {
@@ -114,6 +117,7 @@ bool loadTrack(TrainWindow *tw, const std::string &path, std::string &error)
     CTrack loaded = tw->m_Track;
     if (!loaded.readPoints(path.c_str(), error))
         return false;
+    tw->trials.leave(); // (back in the world the ride was in before)
     tw->recordHistory();
     tw->m_Track = loaded;
     tw->trainView->editor.selectedCube = -1;
@@ -136,6 +140,7 @@ void grandTourCB(TrainWindow *tw)
 //===========================================================================
 {
     const std::vector<float> xyz = OceanWorld::demoTrack();
+    tw->trials.leave();
     tw->recordHistory();
     tw->m_Track.points.clear();
     for (size_t i = 0; i + 2 < xyz.size(); i += 3)
@@ -143,7 +148,7 @@ void grandTourCB(TrainWindow *tw)
     tw->m_Track.trainU = static_cast<float>(OceanWorld::landStart()) - 1.3f;
     tw->trainView->editor.selectedCube = -1;
     tw->settings.water = true;
-    tw->settings.scenery = true;
+    tw->settings.world = WorldKind::GrandTour;
     tw->settings.edit = false;
     tw->settings.spline = TRACK_SPLINE_BSPLINE;
     tw->settings.arcLength = true;
@@ -155,7 +160,7 @@ void grandTourCB(TrainWindow *tw)
 
 //***************************************************************************
 //
-// * Select World: the island or the flat grass
+// * Select World: the island or the flat grass (the canyon: TrialPlay::enter)
 //===========================================================================
 namespace
 {
@@ -196,19 +201,21 @@ bool onGrandTour(const TrainWindow &tw)
 
 void playIsland(TrainWindow *tw)
 {
+    tw->trials.leave();
     if (isStarterTrack(tw->m_Track))
         grandTourCB(tw);
     else
-        tw->settings.scenery = true;
+        tw->settings.world = WorldKind::GrandTour;
     tw->damageMe();
 }
 
 void playFlat(TrainWindow *tw)
 {
+    tw->trials.leave();
     if (isGrandTourTrack(tw->m_Track))
         resetCB(tw);
     else
-        tw->settings.scenery = false;
+        tw->settings.world = WorldKind::Flat;
     tw->damageMe();
 }
 

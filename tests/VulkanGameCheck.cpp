@@ -251,13 +251,15 @@ void countCreations()
 // Plays `world` as TrainView does: loaded on a thread of its own, the
 // loading screen drawn until it is there. Then its first frame, into `rgba`,
 // which is to find everything made.
-bool loadAndShoot(VulkanGame &game, const char *name, bool flat, const VulkanScene::Frame &world,
-                  const float clear[4], std::vector<unsigned char> &rgba, std::string &error)
+bool loadAndShoot(VulkanGame &game, const char *name, WorldKind kind,
+                  const VulkanScene::Frame &world, const float clear[4],
+                  std::vector<unsigned char> &rgba, std::string &error)
 {
     using Clock = std::chrono::steady_clock;
     VulkanScene::Order order;
-    order.setup.flat = flat;
-    order.setup.keepWorld = flat; // (the scenery's blocks are let go of once loaded)
+    order.setup.kind = kind;
+    order.setup.keepWorld =
+        kind == WorldKind::Flat; // (the scenery's blocks are let go of once loaded)
     order.track = *world.track;
     order.spline = kSpline;
     order.frame = world;
@@ -268,7 +270,9 @@ bool loadAndShoot(VulkanGame &game, const char *name, bool flat, const VulkanSce
     const Clock::time_point start = Clock::now();
     const int pipelines = madePipelines;
     game.loadWorld(order);
-    expect(game.inWorld() && game.hasWorld(flat) && !game.hasWorld(!flat) && !game.world(),
+    expect(game.inWorld() && game.hasWorld(kind) &&
+               !game.hasWorld(kind == WorldKind::Flat ? WorldKind::GrandTour : WorldKind::Flat) &&
+               !game.world(),
            "a world that loads is entered, but not given yet");
     int frames = 0;
     float done = 0.0f;
@@ -420,7 +424,7 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         const CTrack track = loopTrack();
         std::vector<TrainModel::Part> train, noTrain;
         TrainModel::parts(track, kSpline, 3.0f, train);
-        VulkanScene *const played = game.enterWorld(true);
+        VulkanScene *const played = game.enterWorld(WorldKind::Flat);
         expect(played && game.inWorld() && game.worldError().empty(), "the flat island started");
         if (!played)
         {
@@ -429,7 +433,7 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         }
         VulkanScene &scene = *played;
         const uint64_t first = game.worldGeneration();
-        expect(game.enterWorld(true) == &scene && game.worldGeneration() == first,
+        expect(game.enterWorld(WorldKind::Flat) == &scene && game.worldGeneration() == first,
                "the same island is kept from frame to frame");
         scene.setTrack(track, kSpline);
         ui::Gui loading;
@@ -650,12 +654,12 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         // back, each a new world (a new number, whatever its address), which
         // TrainView gives the track again.
         const uint64_t flatOne = game.worldGeneration();
-        VulkanScene *const scenery = game.enterWorld(false, pack);
+        VulkanScene *const scenery = game.enterWorld(WorldKind::GrandTour, pack);
         expect(scenery != nullptr && game.worldGeneration() == flatOne + 1,
                "the scenery island started, as a new world");
         expect(scenery && scenery->texturePack() == pack,
                "a new world starts with the texture pack it is given (step 10i)");
-        expect(game.enterWorld(true) != nullptr && game.worldGeneration() == flatOne + 2,
+        expect(game.enterWorld(WorldKind::Flat) != nullptr && game.worldGeneration() == flatOne + 2,
                "back to the flat island: a new world again");
 
         // Loaded on a thread of its own: the flat island first, whose picture
@@ -667,7 +671,8 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         game.setVsync(false);
         VulkanScene::Frame still = lit; // (Path Tracing, for when the time is frozen)
         still.pathTracing = true;
-        if (!loadAndShoot(game, "the flat island", true, still, sky, shots.loaded, error))
+        if (!loadAndShoot(game, "the flat island", WorldKind::Flat, still, sky, shots.loaded,
+                          error))
             break;
         still.frozen = true;
         const int before = madeImages;
@@ -706,12 +711,12 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
         wild.rayReflections = true;
         wild.rayLight = true;
         std::vector<unsigned char> scenic;
-        if (!loadAndShoot(game, "the scenery", false, wild, sky, scenic, error))
+        if (!loadAndShoot(game, "the scenery", WorldKind::GrandTour, wild, sky, scenic, error))
             break;
         expect(game.world()->trestles().uploaded() && game.world()->movers().uploaded(),
                "the scenery has its trestles and what moves");
         VulkanScene::Order other;
-        other.setup.flat = true;
+        other.setup.kind = WorldKind::Flat;
         other.track = track;
         other.window = game.renderer().extent();
         game.loadWorld(other);
@@ -722,7 +727,7 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
                "a world left while it loads is let go of");
 
         // Quit to Title.
-        expect(game.enterWorld(true) != nullptr, "... and one can be entered again");
+        expect(game.enterWorld(WorldKind::Flat) != nullptr, "... and one can be entered again");
         game.leaveWorld();
         expect(!game.inWorld() && game.world() == nullptr, "Quit to Title lets the world go");
         if (!shoot(game, kDirt, nullptr, title, shots.again, error))

@@ -167,6 +167,7 @@ add_library(RollerCoastersCore STATIC
     src/Edit/ControlPointShape.h src/Edit/ControlPointShape.cpp
     src/Edit/EditKeys.h src/Edit/EditKeys.cpp
     src/Edit/EditOverlay.h src/Edit/EditOverlay.cpp
+    src/Edit/EditRules.h
     src/App/Folders.h src/App/Folders.cpp
     src/App/FramePacer.h src/App/FramePacer.cpp
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
@@ -176,6 +177,7 @@ add_library(RollerCoastersCore STATIC
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
     src/World/LandWaterMotion.h
+    src/World/CanyonShape.h src/World/CanyonShape.cpp src/World/LandCanyon.cpp
     src/World/LandBuild.h src/World/LandScenery.cpp src/World/LandTerrain.cpp
     src/World/LandVillage.cpp src/World/LandBuildings.cpp src/World/LandTrees.cpp
     src/World/LandPlants.cpp src/World/LandLight.cpp
@@ -220,6 +222,9 @@ add_library(RollerCoastersCore STATIC
     src/Edit/TrackHistory.h src/Edit/TrackHistory.cpp
     src/Edit/TrackInsert.h src/Edit/TrackInsert.cpp
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
+    src/Track/RidePhysics.h src/Track/RidePhysics.cpp
+    src/Track/TrialGame.h src/Track/TrialGame.cpp
+    src/Track/TrialProps.h src/Track/TrialProps.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
     src/Track/GrandTour.h src/Track/GrandTour.cpp
     src/Track/TourShow.h src/Track/TourShow.cpp
@@ -229,6 +234,7 @@ add_library(RollerCoastersCore STATIC
     src/Track/TourDragon.cpp src/Track/TourGallery.cpp src/Track/TourSparks.cpp
     src/Track/TrainModel.h src/Track/TrainModel.cpp
     src/App/TrainViewControl.cpp
+    src/App/TrialPlay.h src/App/TrialPlay.cpp
     src/App/TrainViewEffects.cpp
     src/App/TrainViewVulkan.cpp
     src/Edit/TransformGizmo.h src/Edit/TransformGizmo.cpp

@@ -248,6 +248,17 @@ int main()
            "cinematic mode rejects non-ride cameras");
     expect(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
            "reject unknown or conflicting tour positions");
+    expect(parses({"--trial", "3", "--screenshot", "a.png"}, options, error) &&
+               options.trial == 3 && !options.trialSolved && options.trialAt < 0.0f &&
+               parses({"--trial", "6:solved", "--trial-at", "4.5"}, options, error) &&
+               options.trial == 6 && options.trialSolved && options.trialAt == 4.5f,
+           "a track trial, as drafted or solved, some seconds into its ride");
+    expect(refused({"--trial", "0"}) && refused({"--trial", "7"}) &&
+               refused({"--trial", "2:won"}) && refused({"--trial-at", "3"}) &&
+               refused({"--trial", "2", "--track", "t.txt"}) &&
+               refused({"--scenery", "off", "--trial", "2"}) &&
+               refused({"--trial", "2", "--tour-at", "4"}),
+           "a trial there is none of, or with another track or world");
     expect(refused({"--camera", "side"}), "an unknown camera is refused");
     expect(refused({"--scenery", "yes"}), "a switch takes on or off");
     expect(refused({"--time", "25"}) && refused({"--time", "noon"}), "the hour is 0 to 24");

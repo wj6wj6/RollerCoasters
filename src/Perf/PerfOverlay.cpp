@@ -178,7 +178,9 @@ std::vector<std::string> PerfOverlay::sceneLines(const SceneSettings &s)
     // Video Settings' preset (its details when Custom), then what the
     // world has
     out.push_back(s.graphics.summary());
-    std::string world = std::string("World: ") + (s.scenery ? "island" : "flat grass");
+    std::string world = std::string("World: ") + (s.world == WorldKind::Flat     ? "flat grass"
+                                                  : s.world == WorldKind::Canyon ? "canyon"
+                                                                                 : "island");
     if (s.water)
         world += ", sea";
     if (s.rain)

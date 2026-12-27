@@ -509,6 +509,11 @@ void TrainView::redoEdit()
     tw->redoEdit();
 }
 
+EditRules *TrainView::rules() const
+{
+    return tw->trials.active() ? &tw->trials : nullptr;
+}
+
 void TrainView::removePoint()
 {
     deletePointCB(tw);
@@ -549,6 +554,10 @@ void TrainView::layOutEditOverlay()
     if (tw->settings.showCage && tw->settings.camera != CameraView::Train)
         TrainModel::paintCage(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                               animationTime(), painter);
+
+    // the track trials: rock in the way, how the last ride went
+    if (tw->trials.active())
+        tw->trials.paint(painter);
 
     // placing a point, on the track or building in Fly
     const bool building = editor.flyBuilding();
@@ -926,7 +935,7 @@ bool TrainView::chaseBlocked(const Pnt3f &p) const
         const VulkanScene *world = tw->vulkan->world();
         return world && world->solidAt(p.x, p.y, p.z);
     }
-    return m_land.solidAt(!sceneryOn(), p.x, p.y, p.z) || m_ocean.solidAt(p.x, p.y, p.z);
+    return m_land.solidAt(tw->settings.world, p.x, p.y, p.z) || m_ocean.solidAt(p.x, p.y, p.z);
 }
 
 //************************************************************************
@@ -948,6 +957,8 @@ void TrainView::drawStuff(bool doingShadows)
     {
         for (size_t i = 0; i < m_pTrack->points.size(); ++i)
         {
+            if (!editor.allowed(static_cast<int>(i)))
+                continue;
             unsigned char colour[3];
             ControlPointShape::colour(static_cast<int>(i) == editor.selectedCube, colour);
             glColor3ubv(colour);
@@ -988,18 +999,19 @@ void TrainView::drawStuff(bool doingShadows)
         PerfScope part(PerfStage::Water);
         lighting.setTranslucent(true);
         if (landWaterLater)
-            m_land.drawGlass(!sceneryOn());
+            m_land.drawGlass(tw->settings.world);
         else
-            m_land.drawWater(!sceneryOn());
+            m_land.drawWater(tw->settings.world);
         lighting.setTranslucent(false);
     }
 }
 
 void TrainView::drawTrain(bool doingShadows)
 {
-    if (tw->settings.camera == CameraView::Train || m_pTrack->points.size() < 4)
+    if (m_pTrack->points.size() < 4)
         return;
     const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
     PerfScope part(PerfStage::Train);
-    TrainModel::draw(*m_pTrack, splineType, doingShadows, animationTime());
+    TrainModel::draw(*m_pTrack, splineType, doingShadows, animationTime(),
+                     tw->settings.camera != CameraView::Train);
 }

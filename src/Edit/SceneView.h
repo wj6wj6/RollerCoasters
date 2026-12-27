@@ -17,6 +17,7 @@
 
 class CTrack;
 class KeyBinds;
+class EditRules;
 struct SceneSettings;
 
 class SceneView : public Viewport
@@ -57,6 +58,12 @@ class SceneView : public Viewport
     virtual void redoEdit() = 0;
     // Removes the selected point (one undo step).
     virtual void removePoint() = 0;
+
+    // What may be edited, when not everything may (null: everything).
+    virtual EditRules *rules() const
+    {
+        return nullptr;
+    }
 
   protected:
     ~SceneView() = default;

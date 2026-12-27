@@ -128,8 +128,10 @@ bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
         return false;
     }
     VulkanSun *sun = m_sun.started() ? &m_sun : nullptr;
-    // (the flat island has no trestles and nothing that moves)
-    const bool scenery = setup.island && !setup.flat;
+    // (the flat island has no trestles; only the Grand Tour's has something
+    // that moves)
+    const bool scenery = setup.island && setup.kind != WorldKind::Flat;
+    const bool alive = setup.island && setup.kind == WorldKind::GrandTour;
     // step 10h: the island (and what moves on it, as LandWorld::draw()
     // draws them together) is the floor the planar shadows fall on; the
     // trestles are objects, as drawStuff() draws them
@@ -146,7 +148,7 @@ bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
                   m_ride.start(renderer, error, sun, trackPicturesOf(m_pack.get()))) &&
         nextPiece(!scenery || !setup.ride ||
                   m_trestles.start(renderer, error, sun, islandPictures(m_world))) &&
-        nextPiece(!scenery || m_movers.start(renderer, error, sun, movingPictures(m_world))))
+        nextPiece(!alive || m_movers.start(renderer, error, sun, movingPictures(m_world))))
     {
         m_started = true;
         return true;
@@ -192,12 +194,13 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
     m_still.forget();
     m_world.setTexturePack(m_pack);
     m_ocean.setTexturePack(m_pack);
-    const bool scenery = m_setup.island && !m_setup.flat;
+    const bool scenery = m_setup.island && m_setup.kind != WorldKind::Flat;
+    const bool alive = m_setup.island && m_setup.kind == WorldKind::GrandTour;
     std::string why;
     bool ok = (!m_setup.island || m_terrain.setPictures(islandPictures(m_world), why)) &&
               (!m_setup.ride || m_ride.setPictures(trackPicturesOf(m_pack.get()), why)) &&
               (!scenery || !m_setup.ride || m_trestles.setPictures(islandPictures(m_world), why)) &&
-              (!scenery || m_movers.setPictures(movingPictures(m_world), why)) &&
+              (!alive || m_movers.setPictures(movingPictures(m_world), why)) &&
               (!m_seaFloorStarted || m_seaFloor.setPictures(seaFloorPictures(m_ocean), why)) &&
               (!m_seaFloorStarted || m_life.setPictures(m_ocean.lifePictures(), why));
     if (!ok)
@@ -230,9 +233,10 @@ void VulkanScene::standTrack()
 {
     std::vector<LandWorld::PackedChunk> trestles(1);
     std::string error;
-    if (m_setup.flat)
+    if (m_setup.kind == WorldKind::Flat)
         return; // (not started)
-    if (!m_setup.ride || !m_world.supportsPacked(pathEveryUnit(m_track, m_spline), trestles[0]))
+    if (!m_setup.ride ||
+        !m_world.supportsPacked(m_setup.kind, pathEveryUnit(m_track, m_spline), trestles[0]))
         trestles.clear();
     if (!m_trestles.upload(trestles, error) && m_islandStatus.empty())
         m_islandStatus = "No trestles: " + error;
@@ -240,12 +244,12 @@ void VulkanScene::standTrack()
 
 float VulkanScene::islandProgress() const
 {
-    return m_islandDone ? 1.0f : m_world.progress(m_setup.flat);
+    return m_islandDone ? 1.0f : m_world.progress(m_setup.kind);
 }
 
 bool VulkanScene::loadingSave() const
 {
-    return !m_islandDone && m_world.loadingSave(m_setup.flat);
+    return !m_islandDone && m_world.loadingSave(m_setup.kind);
 }
 
 // Step 8c: the sea floor goes with the sea, so it is started (its pictures,
@@ -281,7 +285,7 @@ bool VulkanScene::build(const Frame &frame, float seconds)
     // (so the window keeps drawing), then copied to the card in one go.
     if (m_setup.island && !m_islandDone)
     {
-        if (m_world.takePacked(m_setup.flat, seconds, m_packed))
+        if (m_world.takePacked(m_setup.kind, seconds, m_packed))
         {
             std::string error;
             m_islandStatus.clear();
@@ -293,17 +297,17 @@ bool VulkanScene::build(const Frame &frame, float seconds)
             // island's own, if any)
             standTrack();
             // step 10b: what moves keeps what it needs of the island
-            if (!m_setup.flat) // (nothing moves on the flat island)
+            if (m_setup.kind == WorldKind::GrandTour) // (nothing moves on the others)
                 m_moving = m_world.moving();
             if (!m_setup.keepWorld && !m_loading) // (else finishLoad())
-                m_world.unload(m_setup.flat);     // its blocks are on the card now
+                m_world.unload(m_setup.kind);     // its blocks are on the card now
             m_islandDone = true;
         }
         else
         {
             char text[64];
             std::snprintf(text, sizeof(text), "Building the island %.0f%%",
-                          100.0f * m_world.progress(m_setup.flat));
+                          100.0f * m_world.progress(m_setup.kind));
             m_islandStatus = text;
         }
     }
@@ -345,7 +349,7 @@ void VulkanScene::beginLoad(const Order &order)
     choose(order.setup);
     m_loading = true;
     if (m_setup.island)
-        m_world.begin(m_setup.flat);
+        m_world.begin(m_setup.kind);
     if (m_setup.seaFloor && order.frame.water)
         m_ocean.begin();
 }
@@ -412,7 +416,7 @@ void VulkanScene::finishLoad()
     m_loading = false;
     if (m_setup.keepWorld)
         return;
-    m_world.unload(m_setup.flat);
+    m_world.unload(m_setup.kind);
     m_ocean.unload();
 }
 
@@ -421,7 +425,7 @@ float VulkanScene::loadProgress() const
     if (!m_loading)
         return 1.0f;
     const float pieces = static_cast<float>(m_pieces.load()) / static_cast<float>(kPieces);
-    return 0.5f * (m_setup.island ? m_world.progress(m_setup.flat) : 1.0f) + 0.1f * m_floorBuilt +
+    return 0.5f * (m_setup.island ? m_world.progress(m_setup.kind) : 1.0f) + 0.1f * m_floorBuilt +
            0.4f * (std::min)(1.0f, pieces);
 }
 
@@ -429,9 +433,9 @@ const char *VulkanScene::loadStage() const
 {
     // as a sandbox game says it: reading the save, making a new world, or
     // turning the blocks into something to draw; then what is still to do
-    const float island = m_setup.island ? m_world.progress(m_setup.flat) : 1.0f;
+    const float island = m_setup.island ? m_world.progress(m_setup.kind) : 1.0f;
     if (island < 0.7f)
-        return m_world.loadingSave(m_setup.flat) ? "Loading world" : "Generating terrain";
+        return m_world.loadingSave(m_setup.kind) ? "Loading world" : "Generating terrain";
     if (!m_started)
         return "Preparing the graphics card";
     if (island < 1.0f)

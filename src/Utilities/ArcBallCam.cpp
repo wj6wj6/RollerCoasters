@@ -268,8 +268,34 @@ void ArcBallCam::setup(Viewport *_wind, float _fieldOfView, float _eyeZ, float _
     isz = _isz;
 
     reset();
+    if (aimed)
+    {
+        orbit(homeYaw, homePitch);
+        return;
+    }
     spin(isx, isy, isz);
     orbit(0, 0);
+}
+
+//**************************************************************************
+//
+// * Orbit a place of the world instead of its middle
+//==========================================================================
+void ArcBallCam::lookFrom(const float at[3], float x, float z, float pitchDegrees, float distance)
+//==========================================================================
+{
+    for (int k = 0; k < 3; ++k)
+        target[k] = at[k];
+    homeYaw = atan2f(-x, z);
+    homePitch = pitchDegrees * 3.14159265f / 180.0f;
+    aimed = true;
+    setup(wind, fieldOfView, distance, isx, isy, isz);
+}
+
+void ArcBallCam::forgetTarget()
+{
+    aimed = false;
+    target[0] = target[1] = target[2] = 0.0f;
 }
 
 //**************************************************************************
@@ -313,6 +339,8 @@ void ArcBallCam::matrices(CameraMatrices &out) const
     float back[16];
     translation(-eyeX, -eyeY, -eyeZ, back);
     multiply(back, asGlMatrix(turn), out.view);
+    if (aimed)
+        translate(out.view, -target[0], -target[1], -target[2]);
 }
 
 //**************************************************************************

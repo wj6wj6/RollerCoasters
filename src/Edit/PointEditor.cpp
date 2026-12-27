@@ -11,6 +11,7 @@
 
 #include "ControlPointShape.h"
 #include "EditKeys.h"
+#include "EditRules.h"
 #include "KeyBinds.h"
 #include "SceneSettings.h"
 #include "Track.H"
@@ -44,6 +45,45 @@ bool PointEditor::canEdit() const
 bool PointEditor::hasSelection() const
 {
     return selectedCube >= 0 && selectedCube < static_cast<int>(track().points.size());
+}
+
+bool PointEditor::allowed(int point) const
+{
+    const EditRules *const rules = m_view.rules();
+    return !rules || rules->movable(point);
+}
+
+bool PointEditor::removable(int point) const
+{
+    EditRules *const rules = m_view.rules();
+    std::string why;
+    if (!rules || rules->mayRemove(point, why))
+        return true;
+    rules->refused(why);
+    return false;
+}
+
+Pnt3f PointEditor::held(const Pnt3f &at) const
+{
+    const EditRules *const rules = m_view.rules();
+    return rules ? rules->held(at) : at;
+}
+
+bool PointEditor::takeInserted(const CTrack &grown, int index)
+{
+    if (index < 0)
+        return false;
+    EditRules *const rules = m_view.rules();
+    std::string why;
+    if (rules && !rules->mayInsert(index, why))
+    {
+        rules->refused(why);
+        return false;
+    }
+    m_view.pushHistory(TrackHistory::capture(track(), selectedCube));
+    track() = grown;
+    selectedCube = index;
+    return true;
 }
 
 // Are the selected point's handles on screen, and which one is at window
@@ -140,6 +180,8 @@ void PointEditor::doPick(int mx, int my)
     // nearest one hit winning (step 10g: OpenGL's GL_SELECT drew them all
     // again to see which landed under the mouse; Vulkan has no such thing).
     selectedCube = lastCamera() ? ControlPointShape::pick(track(), *lastCamera(), mx, my) : -1;
+    if (!allowed(selectedCube))
+        selectedCube = -1;
     printf("Selected Cube %d\n", selectedCube);
 }
 
@@ -214,7 +256,7 @@ void PointEditor::updateEdit(int mouseX, int mouseY, bool snap)
         if (snap)
             for (int k = 0; k < 3; ++k)
                 moved[k] = start[k] + floorf(moved[k] - start[k] + 0.5f);
-        point.pos = Pnt3f(moved[0], moved[1], moved[2]);
+        point.pos = held(Pnt3f(moved[0], moved[1], moved[2]));
     }
     m_view.requestRedraw();
 }
@@ -318,7 +360,8 @@ void PointEditor::updateCarry()
     for (int k = 0; k < 3; ++k)
         for (int i = 0; i < 3; ++i)
             world[i] += axes[k][i] * m_carryOffset[k];
-    track().points[static_cast<size_t>(selectedCube)].pos = Pnt3f(world[0], world[1], world[2]);
+    track().points[static_cast<size_t>(selectedCube)].pos =
+        held(Pnt3f(world[0], world[1], world[2]));
 }
 
 void PointEditor::followCamera()
@@ -390,7 +433,9 @@ int PointEditor::pointUnderMouse(int mouseX, int mouseY) const
         return crosshairPoint();
     if (!lastCamera())
         return -1;
-    return TrackInsert::pickPoint(track(), *lastCamera(), mouseX, mouseY, kCrosshairReach);
+    const int point =
+        TrackInsert::pickPoint(track(), *lastCamera(), mouseX, mouseY, kCrosshairReach);
+    return allowed(point) ? point : -1;
 }
 
 // The control point at the Fly crosshair, or -1.
@@ -398,8 +443,9 @@ int PointEditor::crosshairPoint() const
 {
     if (!lastCamera())
         return -1;
-    return TrackInsert::pickPoint(track(), *lastCamera(), m_view.viewWidth() / 2,
-                                  m_view.viewHeight() / 2, kCrosshairReach);
+    const int point = TrackInsert::pickPoint(track(), *lastCamera(), m_view.viewWidth() / 2,
+                                             m_view.viewHeight() / 2, kCrosshairReach);
+    return allowed(point) ? point : -1;
 }
 
 // Add Pt, Shift + D (Alt + D in Fly): wait for a click on the track.
@@ -451,7 +497,7 @@ void PointEditor::flyBuildClick(int button)
     const int aimed = crosshairPoint();
     if (button == Mouse::Middle)
         selectedCube = aimed;
-    else if (button == Mouse::Left && aimed >= 0)
+    else if (button == Mouse::Left && aimed >= 0 && removable(aimed))
     {
         const TrackHistory::Snapshot before = TrackHistory::capture(track(), selectedCube);
         if (TrackInsert::removeAt(track(), aimed))
@@ -467,13 +513,9 @@ void PointEditor::flyBuildClick(int button)
     {
         updateFlyPlace();
         const TrackSplineType splineType = static_cast<TrackSplineType>(settings().spline);
-        const TrackHistory::Snapshot before = TrackHistory::capture(track(), selectedCube);
-        const int index = TrackInsert::insertNear(track(), m_placeSpot, splineType);
-        if (index >= 0)
-        {
-            m_view.pushHistory(before);
-            selectedCube = index; // G moves it, R tilts it
-        }
+        CTrack grown = track();
+        const int index = TrackInsert::insertNear(grown, m_placeSpot, splineType);
+        takeInserted(grown, index); // selected: G moves it, R tilts it
     }
     m_view.sceneChanged();
 }
@@ -514,7 +556,8 @@ void PointEditor::updateFlyPlace()
     float ex = 0.0f, ey = 0.0f, ez = 0.0f, fx = 0.0f, fy = 0.0f, fz = 0.0f;
     m_cameras.flyCam.position(ex, ey, ez);
     m_cameras.flyCam.forward(fx, fy, fz);
-    m_placeSpot = Pnt3f(ex + fx * m_placeDepth, ey + fy * m_placeDepth, ez + fz * m_placeDepth);
+    m_placeSpot =
+        held(Pnt3f(ex + fx * m_placeDepth, ey + fy * m_placeDepth, ez + fz * m_placeDepth));
     const TrackSplineType splineType = static_cast<TrackSplineType>(settings().spline);
     m_placeU = TrackInsert::nearest(track(), m_placeSpot, splineType);
 }
@@ -572,14 +615,12 @@ bool PointEditor::placeEvent(const InputEvent &e)
         if (!m_placeHit)
             return false; // off the track: orbit or pick a point as usual
         const TrackSplineType splineType = static_cast<TrackSplineType>(settings().spline);
-        const TrackHistory::Snapshot before = TrackHistory::capture(track(), selectedCube);
-        const int index = TrackInsert::insertAt(track(), m_placeU, splineType);
+        CTrack grown = track();
+        const int index = TrackInsert::insertAt(grown, m_placeU, splineType);
         endPlacePoint();
-        if (index < 0)
+        if (!takeInserted(grown, index))
             return true;
-        m_view.pushHistory(before);
-        // select the new point and keep it under the mouse while the button is held
-        selectedCube = index;
+        // the new point is selected: keep it under the mouse while the button is held
         beginEdit(EDIT_DRAG, TransformGizmo::VIEW, mx, my);
         m_editJoinsInsert = true;
         m_view.sceneChanged();

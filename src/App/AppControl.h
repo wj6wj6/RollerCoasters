@@ -131,6 +131,11 @@ struct Options
     bool director = false;
     float tourAt = -1.0f; // authored cue, or elapsed seconds with --tour-elapsed
     bool tourElapsed = false;
+    // --trial <1-6>[:solved]: Coaster Canyon, that trial's first draft or a
+    // track that passes it; --trial-at: so many seconds after the launch
+    int trial = 0;
+    bool trialSolved = false;
+    float trialAt = -1.0f;
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put
     // there, turned by yaw and pitch in degrees (FlyCam::setPose()), to see

@@ -150,6 +150,7 @@ class TrainView final : public SceneView
     void undoEdit() override;
     void redoEdit() override;
     void removePoint() override;
+    EditRules *rules() const override;
 
     // --doctor and --screenshot (AppControl.h, TrainViewControl.cpp): main()
     // starts them; automationResult is the exit code once they finish.

@@ -132,6 +132,13 @@ class ArcBallCam
         return fieldOfView;
     }
 
+    // Orbits round `target` (the middle of the world without it), seen from
+    // `distance` away in the direction (x, z) from it, looking down by
+    // `pitchDegrees`; a double click comes back to this. forgetTarget() before
+    // setup(): the middle of the world again.
+    void lookFrom(const float at[3], float x, float z, float pitchDegrees, float distance);
+    void forgetTarget();
+
     // you must call setup before doing anything!
     void setup(Viewport *wind,
                float fieldOfView = 40.0, // field of view, in degrees
@@ -250,6 +257,11 @@ class ArcBallCam
     float isx; // save a preferred rotation to return to
     float isy;
     float isz;
+
+    // lookFrom(): what it orbits, and the turn it began with
+    bool aimed = false;
+    float target[3] = {0.0f, 0.0f, 0.0f};
+    float homeYaw = 0.0f, homePitch = 0.0f;
 
     Viewport *wind; // Draw window
 };

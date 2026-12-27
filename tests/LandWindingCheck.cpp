@@ -98,18 +98,18 @@ void checkCorners(const BlockMesh::Mesh &water, Corners &corners)
     }
 }
 
-void checkIsland(bool flat, const std::vector<bool> &solid, Count &count, Count &water,
-                 Corners &corners)
+void checkIsland(WorldKind kind, const char *name, const std::vector<bool> &solid, Count &count,
+                 Count &water, Corners &corners)
 {
     const std::vector<bool> all(solid.size(), true);
     LandWorld world;
     std::vector<LandWorld::PackedChunk> chunks;
-    while (!world.takePacked(flat, 1.0f, chunks))
+    while (!world.takePacked(kind, 1.0f, chunks))
     {
     }
     for (const LandWorld::PackedChunk &chunk : chunks)
     {
-        checkMesh(flat ? "flat island" : "scenery", chunk.solid, solid, count);
+        checkMesh(name, chunk.solid, solid, count);
         checkMesh("water", chunk.water, all, water);
         checkCorners(chunk.water, corners);
     }
@@ -145,25 +145,28 @@ int main()
         solids += solid[static_cast<size_t>(t)] ? 1 : 0;
     }
 
-    Count scenery, flat, sea, water;
+    Count scenery, flat, canyon, sea, water;
     Corners corners;
     int seaSolids = 0;
-    checkIsland(false, solid, scenery, water, corners);
-    checkIsland(true, solid, flat, water, corners);
+    checkIsland(WorldKind::GrandTour, "scenery", solid, scenery, water, corners);
+    checkIsland(WorldKind::Flat, "flat island", solid, flat, water, corners);
+    checkIsland(WorldKind::Canyon, "canyon", solid, canyon, water, corners);
     checkSeaFloor(sea, seaSolids);
     std::printf("%d solid textures; scenery: %lld faces, %lld backwards; flat: %lld faces, %lld "
                 "backwards\n",
                 solids, scenery.faces, scenery.backwards, flat.faces, flat.backwards);
+    std::printf("canyon: %lld faces, %lld backwards\n", canyon.faces, canyon.backwards);
     std::printf("sea floor: %d solid textures, %lld faces, %lld backwards\n", seaSolids, sea.faces,
                 sea.backwards);
     std::printf("water: %lld faces, %lld backwards; %zu corners, %d that do not move alike\n",
                 water.faces, water.backwards, corners.moves.size(), corners.apart);
 
     bool ok = water.faces > 1000 && solids > 10 && scenery.faces > 100000 && flat.faces > 1000 &&
-              seaSolids > 5 && sea.faces > 10000;
+              canyon.faces > 100000 && seaSolids > 5 && sea.faces > 10000;
     if (!ok)
         std::printf("FAIL: too few solid textures or faces to have checked anything\n");
-    if (scenery.backwards != 0 || flat.backwards != 0 || sea.backwards != 0)
+    if (scenery.backwards != 0 || flat.backwards != 0 || canyon.backwards != 0 ||
+        sea.backwards != 0)
     {
         std::printf("FAIL: faces with a solid texture wound backwards\n");
         ok = false;

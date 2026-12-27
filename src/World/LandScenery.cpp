@@ -189,6 +189,7 @@ void snowfall(Grid &g, const Clearance &clear, const std::vector<unsigned char> 
             g.level[cell] = static_cast<unsigned char>(depth);
         }
 }
+} // namespace
 
 // Sand under the shallow water at the shore where neither world would
 // draw a sea bed: the sea leaves its blocks whose middle is on the island
@@ -209,7 +210,6 @@ void fillShoreGaps(Grid &g)
                     g.put(bx, j, bz, SAND);
         }
 }
-} // namespace
 
 void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress)
 {
@@ -366,7 +366,7 @@ std::string buildStamps()
     std::string all;
     for (const char *stamp :
          {gridStamp(), shapeStamp(), terrainStamp(), villageStamp(), buildingsStamp(), treesStamp(),
-          plantsStamp(), lightStamp(), sceneryStamp()})
+          plantsStamp(), lightStamp(), sceneryStamp(), canyonStamp()})
         all += (all.empty() ? "" : " | ") + std::string(stamp);
     return all;
 }

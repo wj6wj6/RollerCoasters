@@ -137,6 +137,7 @@ TrainWindow::TrainWindow()
     keys.loadFile(kKeyBindsFile); // the defaults until a key is changed
     savedOptions.loadFile();
     materials.loadFile(); // the defaults until a material is changed
+    trials.load();
     keys.applyTo(trainView->cameras.flyCam);
     listTexturePacks();
     // The program opens on the demo: the Grand Tour seen from the train.
@@ -413,6 +414,7 @@ void TrainWindow::run()
         // World > Freeze Time (T): the scene's clock stands still, and the
         // train with it; the cameras go on
         trainView->sceneClock.setFrozen(settings.frozen, PerfStats::clock());
+        trials.sync();
         const bool moving = settings.run && !settings.frozen;
 
         now = glfwGetTime();
@@ -432,6 +434,11 @@ void TrainWindow::run()
                     if (showClock >= TourShow::duration)
                         settings.run = false;
                 }
+            }
+            else if (trials.active())
+            {
+                if (trainView->frameShowsScene)
+                    trials.advance(static_cast<float>(seconds));
             }
             else if (seconds > 0.0)
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
@@ -455,6 +462,7 @@ void TrainWindow::run()
             drawNow();
     }
     menu.flush(*this); // closed with the Materials screen open
+    trials.save();
 #ifdef _WIN32
     if (fineClock)
         timeEndPeriod(1);
@@ -629,6 +637,9 @@ void TrainWindow::layOutInterface()
     // The Auto Ride's story, part of the show: in its pictures too.
     if (trainView->frameShowsScene && showClock >= 0 && !menu.hudHidden)
         drawCaption(gui);
+    // The trial's goal, how the ride goes and its result, with its buttons.
+    if (trainView->frameShowsScene && trials.active() && !menu.hudHidden && !menu.open())
+        trials.layOut(gui);
     // A check's pictures show only the scene, unless --menu opened a screen
     // (main.cpp) to see it; that screen takes no input.
     if (!automated || menu.screen() != GameMenu::Screen::None)
@@ -679,6 +690,7 @@ void TrainWindow::seekShow(double seconds)
 void TrainWindow::beginShow(float at, RideShot shot)
 {
     // Enter the world on a direct --tour-at launch too, so Esc keeps it loaded.
+    trials.leave();
     menu.show(*this, GameMenu::Screen::None);
     m_beforeShow = settings;
     settings.run = !automated;
@@ -686,7 +698,7 @@ void TrainWindow::beginShow(float at, RideShot shot)
     settings.edit = false;
     settings.showSamples = false;
     settings.water = true;
-    settings.scenery = true;
+    settings.world = WorldKind::GrandTour;
     settings.rain = false;
     settings.reflect = 0;
     settings.graphics.lighting = true;
@@ -943,12 +955,15 @@ void TrainWindow::setCamera(CameraView camera)
 void TrainWindow::nudgeSelected(int axis, float units)
 {
     const int selected = trainView->editor.selectedCube;
-    if (selected < 0 || selected >= static_cast<int>(m_Track.points.size()))
+    if (selected < 0 || selected >= static_cast<int>(m_Track.points.size()) ||
+        !trainView->editor.allowed(selected))
         return;
     recordHistory();
     Pnt3f &pos = m_Track.points[static_cast<size_t>(selected)].pos;
     float *coordinate = axis == 0 ? &pos.x : (axis == 1 ? &pos.y : &pos.z);
     *coordinate += units;
+    if (trials.active())
+        pos = trials.held(pos);
     damageMe();
 }
 
@@ -969,6 +984,8 @@ void TrainWindow::pushHistory(const TrackHistory::Snapshot &before)
 void TrainWindow::undoEdit()
 {
     trainView->editor.finishEdits(); // a move in progress becomes a step of its own first
+    if (!trials.mayUndo())
+        return;
     if (m_history.undo(m_Track, trainView->editor.selectedCube))
         damageMe();
 }
@@ -976,6 +993,8 @@ void TrainWindow::undoEdit()
 void TrainWindow::redoEdit()
 {
     trainView->editor.finishEdits();
+    if (!trials.mayUndo())
+        return;
     if (m_history.redo(m_Track, trainView->editor.selectedCube))
         damageMe();
 }
@@ -1085,7 +1104,9 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (options.graphics >= 0)
         settings.graphics.apply(static_cast<GraphicsSettings::Preset>(options.graphics));
     options.video.apply(settings.graphics);
-    set(settings.scenery, options.scenery);
+    if (options.scenery != AppControl::Switch::Keep)
+        settings.world =
+            options.scenery == AppControl::Switch::On ? WorldKind::GrandTour : WorldKind::Flat;
     set(settings.water, options.water);
     set(settings.rain, options.rain);
     // (a check's picture is averaged over its --frames: nothing may move)
@@ -1139,6 +1160,9 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         else if (window)
             glfwSwapInterval(0);
     }
+
+    if (options.trial > 0)
+        trials.preview(options.trial - 1, options.trialSolved, options.trialAt);
 
     bool cameraSet = true;
     switch (options.camera)

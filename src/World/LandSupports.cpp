@@ -34,9 +34,10 @@ using PixelArt::hash;
 float LandWorld::postGround(float x, float z, float from) const
 {
     const int bx = blockOf(x), bz = blockOf(z);
-    if (!Grid::insideColumn(bx, bz) || !onIsland(bx, bz) || !m_scenery || !m_scenery->gridReady)
+    if (!Grid::insideColumn(bx, bz) || !onIsland(bx, bz) || !sceneOf(m_supportKind) ||
+        !sceneOf(m_supportKind)->gridReady)
         return OceanWorld::seaFloor(x, z);
-    const Grid &g = m_scenery->grid;
+    const Grid &g = sceneOf(m_supportKind)->grid;
     int j = blockOf(from);
     j = j > kMaxY ? kMaxY : j;
     for (; j >= kMinY; --j)
@@ -771,9 +772,9 @@ LandWorld::DressedTrestle::DressedTrestle(const LandWorld &world, BlockMesh::Bat
                                           size_t which, float waterLevel)
     : land(world), batches(out), t(world.m_trestles[which]), n(which), water(waterLevel),
       px(static_cast<int>(floorf(t.x * 2.0f))), pz(static_cast<int>(floorf(t.z * 2.0f))),
-      biome(biomeAt(world.m_scenery->grid, t.x, t.z)), wood(timberIn(biome).wood),
-      planks(timberIn(biome).planks), overgrown(isOvergrown(biome)), snowy(biome == ALPINE),
-      both(t.post[0] && t.post[1]), post(0.25f + 0.07f * roll(1)),
+      biome(biomeAt(world.sceneOf(world.m_supportKind)->grid, t.x, t.z)),
+      wood(timberIn(biome).wood), planks(timberIn(biome).planks), overgrown(isOvergrown(biome)),
+      snowy(biome == ALPINE), both(t.post[0] && t.post[1]), post(0.25f + 0.07f * roll(1)),
       f{t.x, t.z, cosf(t.yaw / 57.29578f), sinf(t.yaw / 57.29578f), 0.95f}
 {
     // Where each post goes into the ground or the sea bed (a little below
@@ -1099,7 +1100,7 @@ void LandWorld::addSleeperVines(BlockMesh::Batches &batches) const
                     z = m_supportPath[3 * n + 2];
         const int px = static_cast<int>(floorf(x * 2.0f)), pz = static_cast<int>(floorf(z * 2.0f));
         auto roll = [&](int k) { return dice(px, pz, 900 + k); };
-        const bool overgrown = isOvergrown(biomeAt(m_scenery->grid, x, z));
+        const bool overgrown = isOvergrown(biomeAt(sceneOf(m_supportKind)->grid, x, z));
         if (!overgrown || roll(0) >= 0.12f) // only where the jungle and the swamp grow
             continue;
         const float dx = m_supportPath[3 * (n + 1)] - x, dz = m_supportPath[3 * (n + 1) + 2] - z;
@@ -1185,10 +1186,11 @@ BlockMesh::Batches LandWorld::supportBatches() const
     return batches;
 }
 
-bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
+bool LandWorld::supportsPacked(WorldKind kind, const std::vector<float> &path, PackedChunk &out)
 {
-    if (!m_scenery || !m_scenery->gridReady)
+    if (!sceneOf(kind) || !sceneOf(kind)->gridReady)
         return false;
+    m_supportKind = kind;
     planSupports(path);
     if (m_supports)
         m_supports->built = false; // drawSupports() builds its own again
@@ -1215,14 +1217,15 @@ bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
     return true;
 }
 
-void LandWorld::drawSupports(const std::vector<float> &path, bool shadowPass)
+void LandWorld::drawSupports(WorldKind kind, const std::vector<float> &path, bool shadowPass)
 {
-    if (!m_scenery || !m_scenery->built || m_textures.empty())
+    if (!sceneOf(kind) || !sceneOf(kind)->built || m_textures.empty())
         return;
     if (!m_supports)
         m_supports = std::make_unique<Supports>();
-    if (path != m_supportPath)
+    if (path != m_supportPath || kind != m_supportKind)
     {
+        m_supportKind = kind;
         planSupports(path);
         m_supports->built = false;
     }

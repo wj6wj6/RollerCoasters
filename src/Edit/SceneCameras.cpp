@@ -48,7 +48,7 @@ void SceneCameras::setup()
 //========================================================================
 void SceneCameras::resetArcball()
 {
-    placeArcball(settings().scenery ? sceneryStartDistance : worldStartDistance);
+    placeArcball(settings().scenery() ? sceneryStartDistance : worldStartDistance);
 }
 
 void SceneCameras::placeArcball(float start)
@@ -59,6 +59,7 @@ void SceneCameras::placeArcball(float start)
     const float halfAngle = 3.14159265f / 360.0f;
     const float distance =
         start * tanf(worldStartFieldOfView * halfAngle) / tanf(m_fieldOfView * halfAngle);
+    arcball.forgetTarget();
     arcball.setup(&m_view, m_fieldOfView, distance, .2f, .4f, 0);
 }
 
@@ -261,13 +262,13 @@ void SceneCameras::frameDrawn(const double view[16], const double projection[16]
 // Half the shorter side of the Top view.
 float SceneCameras::topViewHalf() const
 {
-    return settings().scenery ? (kSceneryHigh - kSceneryLow) * 0.5f : 110.0f;
+    return settings().scenery() ? (kSceneryHigh - kSceneryLow) * 0.5f : 110.0f;
 }
 
 // The ground the Top view centres on.
 void SceneCameras::topViewCentre(float &x, float &z) const
 {
-    const float middle = settings().scenery ? (kSceneryHigh + kSceneryLow) * 0.5f : 0.0f;
+    const float middle = settings().scenery() ? (kSceneryHigh + kSceneryLow) * 0.5f : 0.0f;
     x = middle;
     z = -middle;
 }

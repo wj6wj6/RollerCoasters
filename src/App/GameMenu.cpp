@@ -195,6 +195,9 @@ void GameMenu::back(TrainWindow &tw)
     case Screen::SelectWorld:
         show(tw, Screen::Title);
         break;
+    case Screen::Trials:
+        show(tw, m_riding ? Screen::Pause : Screen::SelectWorld);
+        break;
     case Screen::None:
     case Screen::Pause:
         show(tw, Screen::None);
@@ -370,6 +373,8 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
         // a move, tilt or new point in progress keeps the keys until it ends
         if (tw.trainView->editor.editing())
             return false;
+        if (tw.trials.key(e)) // Enter, in a track trial
+            return true;
         for (int slot = 0; slot < kSlots; ++slot)
             if (keys.matches(static_cast<Action>(static_cast<int>(Action::Slot1) + slot), e))
             {
@@ -542,6 +547,9 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
         case Screen::SelectWorld:
             drawSelectWorld(tw, gui);
             break;
+        case Screen::Trials:
+            drawTrials(tw, gui);
+            break;
         case Screen::Pause:
             drawPause(tw, gui);
             break;
@@ -618,13 +626,16 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
     char speed[64];
     std::snprintf(speed, sizeof(speed), "%s %s  Speed %.1f", keys.keyText(Action::Slower).c_str(),
                   keys.keyText(Action::Faster).c_str(), static_cast<double>(s.speed));
-    const std::vector<std::string> hints = {
+    std::vector<std::string> hints = {
         "Esc  Menu",
         keys.keyText(Action::Run) + (s.run ? "  Stop the train" : "  Run the train"),
         keys.keyText(Action::FreezeTime) + (s.frozen ? "  Resume time" : "  Freeze time"),
         speed,
         hotbarKeys(keys) + "  Hotbar",
         keys.keyText(Action::HideHud) + "  Hide this"};
+    // a trial's train goes as fast as its track lets it
+    if (tw.trials.active())
+        hints.erase(hints.begin() + 3);
     // the performance screen takes the corner, as a block game's debug screen
     if (perfShown)
         drawPerf(tw, gui);
@@ -779,7 +790,9 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
     if (gui.button({cx - 100, y, 200, kButtonH}, "Play") || m_enter)
     {
         m_enter = false;
-        m_worldSelected = tw.settings.scenery ? 0 : 1; // the world it was last in
+        // the world it was last in
+        m_worldSelected =
+            tw.trials.playedLast ? static_cast<int>(WorldKind::Canyon) : int(tw.settings.world);
         show(tw, Screen::SelectWorld);
         return;
     }
@@ -811,19 +824,35 @@ struct WorldEntry
     const char *name;
     const char *about;
     const char *save; // WorldSave name
-    bool flat;
 };
-const WorldEntry kWorlds[] = {
-    {"Grand Tour Island", "The island, the sea and the ride round them", "island", false},
-    {"Flat Island", "Level grass to build a track of your own", "flat", true},
+const WorldEntry kWorlds[kWorldKinds] = {
+    // (WorldKind's order)
+    {"Grand Tour Island", "The island, the sea and the ride round them", "island"},
+    {"Flat Island", "Level grass to build a track of your own", "flat"},
+    {"Coaster Canyon", "Six trials: lay track the train survives", "canyon"},
 };
 
 // A small picture of the world: sky, then the island over the sea or the
 // flat grass on dirt.
-void worldPicture(ui::Gui &gui, int x, int y, bool flat)
+// (or the canyon's red rock).
+void worldPicture(ui::Gui &gui, int x, int y, WorldKind kind)
 {
     gui.fill({x, y, 32, 32}, {120, 170, 255, 255});
-    if (flat)
+    if (kind == WorldKind::Canyon)
+    {
+        gui.fill({x, y + 24, 32, 8}, {196, 104, 46, 255});
+        for (int band = 0; band < 5; ++band)
+        {
+            const ui::Color clay =
+                band % 2 == 0 ? ui::Color{164, 74, 40, 255} : ui::Color{222, 150, 88, 255};
+            gui.fill({x + 2, y + 4 + band * 4, 9, 4}, clay);
+            gui.fill({x + 22, y + 4 + band * 4, 8, 4}, clay);
+        }
+        for (int step = 0; step < 11; ++step) // the track down between them
+            gui.fill({x + 11 + step, y + 8 + step, 2, 2}, {70, 60, 60, 255});
+        return;
+    }
+    if (kind == WorldKind::Flat)
     {
         gui.fill({x, y + 18, 32, 4}, {96, 168, 64, 255});
         gui.fill({x, y + 22, 32, 10}, {134, 96, 67, 255});
@@ -838,7 +867,12 @@ void worldPicture(ui::Gui &gui, int x, int y, bool flat)
 
 void GameMenu::playWorld(TrainWindow &tw, int world)
 {
-    if (world == 1)
+    if (world == static_cast<int>(WorldKind::Canyon))
+    {
+        show(tw, Screen::Trials);
+        return;
+    }
+    if (world == static_cast<int>(WorldKind::Flat))
         playFlat(&tw);
     else
         playIsland(&tw);
@@ -871,7 +905,7 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
         }
         else if (gui.isHovered(row))
             gui.fill(row, {255, 255, 255, 40});
-        worldPicture(gui, row.x + 2, row.y + 2, world.flat);
+        worldPicture(gui, row.x + 2, row.y + 2, static_cast<WorldKind>(i));
         gui.text(row.x + 38, row.y + 3, world.name, ui::kWhite);
         gui.text(row.x + 38, row.y + 14, world.about, ui::kGrey);
         const bool saved = Folders::exists(WorldSave::path(world.save));
@@ -879,15 +913,56 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
                  saved ? "Saved: opens quickly" : "New: made the first time you play", ui::kGrey);
         ++i;
     }
-    if (gui.button(left(gui, 4), "Play Selected World") || m_enter)
+    // (under the three rows, which take a little more than five of a menu's)
+    const int y = top(gui) + 3 * 40 + 2;
+    if (gui.button({cx - 152, y, 150, kButtonH}, "Play Selected World") || m_enter)
     {
         m_enter = false;
         playWorld(tw, m_worldSelected);
         return;
     }
-    if (gui.button(right(gui, 4), "Cancel"))
+    if (gui.button({cx + 2, y, 150, kButtonH}, "Cancel"))
         back(tw);
-    gui.text(cx, top(gui) + 5 * kRowStep + 6, "A track of your own goes with you to either world",
+    gui.text(cx, y + 26, "A track of your own goes with you to either island", ui::kGrey,
+             ui::Align::Center);
+}
+
+// Coaster Canyon's trials, a row each with its stars; the whole circuit once
+// they are all passed.
+void GameMenu::drawTrials(TrainWindow &tw, ui::Gui &gui)
+{
+    title(gui, "Coaster Canyon");
+    const int cx = gui.width() / 2;
+    const TrialGame &game = tw.trials.game();
+    for (int i = 0; i < TrialGame::kTrials; ++i)
+    {
+        const TrialGame::Trial &trial = TrialGame::trial(i);
+        const Rect r = {cx - 135, top(gui) - 6 + i * 21, 270, kButtonH};
+        if (gui.button(r, ""))
+        {
+            tw.trials.enter(i);
+            show(tw, Screen::None);
+            return;
+        }
+        gui.text(r.x + 8, r.y + 6, std::to_string(i + 1) + ". " + trial.name,
+                 gui.isHovered(r) ? ui::kYellow : ui::kWhite);
+        const TrialGame::Record &record = game.record(i);
+        for (int star = 0; star < 3; ++star)
+            TrialPlay::star(gui, r.x + r.w - 40 + star * 11, r.y + 5, star < record.stars());
+    }
+    const int y = top(gui) + 6 * 21;
+    const bool open = game.lapOpen();
+    if (gui.button({cx - 135, y, 176, kButtonH}, "Grand Opening: ride it all", open))
+    {
+        tw.trials.enterLap();
+        show(tw, Screen::None);
+        return;
+    }
+    if (gui.button({cx + 45, y, 90, kButtonH}, "Back"))
+        back(tw);
+    gui.text(cx, y + 24,
+             open ? std::to_string(game.stars()) + " of 18 stars"
+                  : "Pass all six to ride the whole circuit",
              ui::kGrey, ui::Align::Center);
 }
 
@@ -918,8 +993,9 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::Ride);
     if (gui.button({cx + 4, y + 24, 98, kButtonH}, "Camera..."))
         show(tw, Screen::Camera);
-    if (gui.button({cx - 102, y + 48, 98, kButtonH}, "Track..."))
-        show(tw, Screen::Track);
+    // (a trial's track is laid by its own rules)
+    if (gui.button({cx - 102, y + 48, 98, kButtonH}, tw.trials.active() ? "Trials..." : "Track..."))
+        show(tw, tw.trials.active() ? Screen::Trials : Screen::Track);
     if (gui.button({cx + 4, y + 48, 98, kButtonH}, "Video Settings..."))
         show(tw, Screen::Video);
     if (gui.button({cx - 102, y + 72, 98, kButtonH}, "World..."))
@@ -940,6 +1016,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
     if (gui.button({cx - 102, y + 132, 204, kButtonH}, "Quit to Title"))
     {
         m_riding = false;
+        tw.trials.leave();
         tw.settings.frozen = false; // the next world starts moving
         show(tw, Screen::Title);
     }
@@ -1675,7 +1752,14 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
     bool changed = gui.toggle(part(gui, 0, 3, 0), "Water", s.water);
     changed |= gui.cycle(part(gui, 0, 3, 1), "Reflect", reflects, s.reflect);
     changed |= gui.toggle(part(gui, 0, 3, 2), "Rain", s.rain);
-    changed |= gui.toggle(part(gui, 1, 3, 0), "Scenery", s.scenery);
+    bool scenery = s.scenery();
+    if (tw.trials.active())
+        gui.button(part(gui, 1, 3, 0), "Canyon", false);
+    else if (gui.toggle(part(gui, 1, 3, 0), "Scenery", scenery))
+    {
+        s.world = scenery ? WorldKind::GrandTour : WorldKind::Flat;
+        changed = true;
+    }
     // everything stands still but the cameras (as a block game's /tick freeze)
     changed |= gui.toggle(part(gui, 1, 3, 2), "Freeze Time", s.frozen);
     if (changed)

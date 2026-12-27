@@ -54,11 +54,11 @@ class VulkanScene
         bool island = true;   // build and draw the block island (and what moves on it)
         bool ride = true;     // a track and a train (setTrack gives the track)
         bool seaFloor = true; // with the sea: the sea floor and its life
-        // Step 10f, for the program's window: the level editor's flat
-        // island rather than the scenery, and the island's blocks kept
+        // Step 10f, for the program's window: the island (the
+        // level editor's flat one, the canyon), and the island's blocks kept
         // after they are on the card (setTrack() stands a new track on the
         // scenery's trestles from them, as TrainView's LandWorld keeps them).
-        bool flat = false;
+        WorldKind kind = WorldKind::GrandTour;
         bool keepWorld = false;
         // Video Settings > Shadows (RenderPlan::shadows): the sun's maps'
         // sizes to start with (Frame's change them later)
@@ -245,7 +245,7 @@ class VulkanScene
     // grids are let go of otherwise).
     bool solidAt(float x, float y, float z) const
     {
-        return m_world.solidAt(m_setup.flat, x, y, z) || m_ocean.solidAt(x, y, z);
+        return m_world.solidAt(m_setup.kind, x, y, z) || m_ocean.solidAt(x, y, z);
     }
 
     // B: a stone where the pixel (x, y; negative: the middle of the

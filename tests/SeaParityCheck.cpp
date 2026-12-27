@@ -1915,7 +1915,7 @@ int main(int argc, char **argv)
     std::vector<LandWorld::PackedChunk> chunks;
     {
         LandWorld world;
-        while (!world.takePacked(true, 1.0f, chunks))
+        while (!world.takePacked(WorldKind::Flat, 1.0f, chunks))
         {
         }
     }

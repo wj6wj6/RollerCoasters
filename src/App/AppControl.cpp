@@ -200,6 +200,17 @@ bool readTour(const char *text, bool elapsed, Options &options)
     return options.tourAt < 0 && readNumber(text, 0.f, elapsed ? 3600.f : 120.f, options.tourAt);
 }
 
+// --trial <1-6>, or with ":solved" after it.
+bool readTrial(const char *text, Options &options)
+{
+    const std::string value = text;
+    options.trialSolved = value.size() == 8 && value.substr(1) == ":solved";
+    if ((value.size() != 1 && !options.trialSolved) || value[0] < '1' || value[0] > '6')
+        return false;
+    options.trial = value[0] - '0';
+    return true;
+}
+
 bool readFrames(const char *text, int &value)
 {
     float frames = 0;
@@ -258,6 +269,9 @@ const ValueOption kValueOptions[] = {
     {"--u", [](const char *v, Options &o) { return readNumber(v, 0.0f, 65535.0f, o.trainU); }},
     {"--tour-at", [](const char *v, Options &o) { return readTour(v, false, o); }},
     {"--tour-elapsed", [](const char *v, Options &o) { return readTour(v, true, o); }},
+    {"--trial", [](const char *v, Options &o) { return readTrial(v, o); }},
+    {"--trial-at",
+     [](const char *v, Options &o) { return readNumber(v, 0.0f, 120.0f, o.trialAt); }},
     // the run
     {"--frames", [](const char *v, Options &o) { return readFrames(v, o.frames); }},
     {"--size", [](const char *v, Options &o) { return readSize(v, o.width, o.height); }},
@@ -306,6 +320,17 @@ bool checkTogether(Options &options, std::string &error)
           options.camera != Camera::Chase)))
     {
         error = "tour preview requires train or chase camera and no menu";
+        return false;
+    }
+    if (options.trialAt >= 0 && options.trial == 0)
+    {
+        error = "--trial-at requires --trial";
+        return false;
+    }
+    if (options.trial > 0 && (!options.track.empty() || options.tourAt >= 0 ||
+                              options.trainU >= 0 || options.scenery != Switch::Keep))
+    {
+        error = "a trial has a track and a world of its own";
         return false;
     }
     if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
@@ -416,6 +441,7 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
+        "                      [--trial <1-6>[:solved] [--trial-at <seconds>]]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"
         "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
     return text.c_str();

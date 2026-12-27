@@ -89,7 +89,7 @@ int main()
 {
     LandWorld world;
     std::vector<LandWorld::PackedChunk> chunks;
-    while (!world.takePacked(false, 1.0f, chunks))
+    while (!world.takePacked(WorldKind::GrandTour, 1.0f, chunks))
     {
     }
     std::vector<Quad> quads;

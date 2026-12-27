@@ -29,6 +29,7 @@
 #include "SceneSettings.h"
 #include "Track.H"
 #include "TrackHistory.h"
+#include "TrialPlay.h"
 #include "Utilities/GlfwInput.H"
 
 class TrainView;
@@ -164,6 +165,8 @@ class TrainWindow
 
     TrainView *trainView;
     GameMenu menu;
+    // Coaster Canyon: the track trials, while they are played.
+    TrialPlay trials{*this};
 
     std::vector<std::string> texturePackNames; // "Built-in" first
     std::vector<std::string> texturePackPaths; // the same order; "" for built in

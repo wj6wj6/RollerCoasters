@@ -235,7 +235,7 @@ int main(int argc, char **argv)
     {
         const auto start = std::chrono::steady_clock::now();
         LandWorld world;
-        while (!world.takePacked(!scenery, 1.0f, chunks))
+        while (!world.takePacked(scenery ? WorldKind::GrandTour : WorldKind::Flat, 1.0f, chunks))
         {
         }
         if (!scenery) // step 10e: a pond and a glass tank

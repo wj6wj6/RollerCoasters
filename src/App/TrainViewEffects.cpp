@@ -92,17 +92,18 @@ class TrainViewScene : public SceneCallbacks
 
 //************************************************************************
 //
-// * The 200 x 200 island: the scenery, or level grass for editing a track
+// * The island: scenery (the Grand Tour's or the canyon), or level grass for
+//   editing a track
 //========================================================================
 bool TrainView::sceneryOn() const
 {
-    return tw->settings.scenery;
+    return tw->settings.world != WorldKind::Flat;
 }
 
 void TrainView::drawGround(bool shadowPass)
 {
     PerfScope part(PerfStage::Land);
-    m_land.draw(!sceneryOn(), shadowPass, animationTime(), static_cast<float>(tw->showClock));
+    m_land.draw(tw->settings.world, shadowPass, animationTime(), static_cast<float>(tw->showClock));
 }
 
 //************************************************************************
@@ -128,7 +129,7 @@ void TrainView::drawSupports(bool shadowPass)
             m_supportPoints.push_back(p.pos);
         m_supportPath = pathEveryUnit(*m_pTrack, static_cast<TrackSplineType>(splineType));
     }
-    m_land.drawSupports(m_supportPath, shadowPass);
+    m_land.drawSupports(tw->settings.world, m_supportPath, shadowPass);
 }
 
 //************************************************************************
@@ -166,17 +167,17 @@ void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
 void TrainView::drawLandWater()
 {
     PerfScope part(PerfStage::Water);
-    m_land.drawWaterSurface(!sceneryOn());
+    m_land.drawWaterSurface(tw->settings.world);
 }
 
 bool TrainView::landWaterInView() const
 {
-    return m_land.waterInView(!sceneryOn());
+    return m_land.waterInView(tw->settings.world);
 }
 
 bool TrainView::landWaterRound(const float eye[3]) const
 {
-    return m_land.waterRound(!sceneryOn(), eye);
+    return m_land.waterRound(tw->settings.world, eye);
 }
 
 //************************************************************************
@@ -504,9 +505,9 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
                 hash *= 1099511628211ull;
             }
         };
-        const unsigned char flags =
-            static_cast<unsigned char>((sceneryOn() ? 1 : 0) | (tw->settings.water ? 2 : 0) |
-                                       (tw->settings.adaptiveTrack ? 4 : 0));
+        const unsigned char flags = static_cast<unsigned char>(
+            (sceneryOn() ? 1 : 0) | (tw->settings.world == WorldKind::Canyon ? 8 : 0) |
+            (tw->settings.water ? 2 : 0) | (tw->settings.adaptiveTrack ? 4 : 0));
         mixBytes(&flags, sizeof(flags));
         const int spline = tw->settings.spline;
         mixBytes(&spline, sizeof(spline));
@@ -575,20 +576,22 @@ bool TrainView::worldReady()
 {
     // As a block game: the title and its screens have no world loaded (one
     // left with Quit to Title is let go), and only the world being played
-    // stays in memory, the other island is let go when the Scenery switch
+    // stays in memory, the others are let go when the Scenery switch
     // changes. Each reads back from its save (WorldSave.h) in a few seconds.
     if (!tw->menu.inWorld())
     {
-        m_land.unload(false);
-        m_land.unload(true);
+        for (const WorldKind kind : {WorldKind::GrandTour, WorldKind::Flat, WorldKind::Canyon})
+            m_land.unload(kind);
         m_ocean.unload();
         lighting.invalidateFarShadow();
         drawLoadingScreen(0.0f, nullptr);
         m_loadingShown = false;
         return false;
     }
-    const bool flat = !sceneryOn();
-    m_land.unload(!flat);
+    const WorldKind world = tw->settings.world;
+    for (const WorldKind kind : {WorldKind::GrandTour, WorldKind::Flat, WorldKind::Canyon})
+        if (kind != world)
+            m_land.unload(kind);
 
     // The sea floor builds alongside the island, so it is there when Water
     // is turned on; it is waited for only when it is drawn.
@@ -596,7 +599,7 @@ bool TrainView::worldReady()
     // (ADR 0032: whatever the lighting, Classic draws the sea floor too)
     const bool needOcean = tw->settings.water;
     // about two frames' worth of display lists at a time, so the bar moves
-    const bool landReady = m_land.prepare(flat, 0.03f);
+    const bool landReady = m_land.prepare(world, 0.03f);
     const bool worldThere = landReady && (oceanReady || !needOcean);
     // Lighting's shaders too, one each frame while the world is built: the
     // driver may take a second or more over all of them, and the first frame
@@ -606,10 +609,10 @@ bool TrainView::worldReady()
     if (worldThere && shadersReady)
         return true;
 
-    float done = m_land.progress(flat);
+    float done = m_land.progress(world);
     // as a sandbox game says it: reading the save, making a new world, or
     // turning the blocks into something to draw
-    const char *stage = m_land.loadingSave(flat)
+    const char *stage = m_land.loadingSave(world)
                             ? "Loading world"
                             : (done < 0.7f ? "Generating terrain" : "Building terrain");
     if (needOcean)

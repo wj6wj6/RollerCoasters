@@ -39,6 +39,10 @@ class PointEditor
 
     bool canEdit() const;
     bool hasSelection() const;
+    // May this point be edited (SceneView::rules())? The others are not shown.
+    bool allowed(int point) const;
+    // May it be taken away? Says why not, when not.
+    bool removable(int point) const;
     // Is a move, tilt, point placing or carrying in progress (Esc cancels it)?
     bool editing() const
     {
@@ -102,6 +106,11 @@ class PointEditor
     // pick a point (for when the mouse goes down at window pixel mx, my)
     void doPick(int mx, int my);
 
+    // `at` as the rules let a point stand there
+    Pnt3f held(const Pnt3f &at) const;
+    // puts `grown` (the track with a new point, its number `index`) in place
+    // of the track, one undo step, if the rules let it: says whether
+    bool takeInserted(const CTrack &grown, int index);
     void endPlacePoint();
     void updatePlaceHover(int mouseX, int mouseY);
     bool placeEvent(const InputEvent &e);

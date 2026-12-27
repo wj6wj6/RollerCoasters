@@ -329,12 +329,13 @@ const float kRoamX = 6.5f + kBlock, kRoamZ = 4.5f + kBlock;
 
 std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
 {
-    if (!m_scenery || !m_scenery->gridReady)
+    const Scene *tour = sceneOf(WorldKind::GrandTour);
+    if (!tour || !tour->gridReady)
         return nullptr;
     if (m_moving)
         return m_moving;
-    const Grid &g = m_scenery->grid;
-    const Extras &e = m_scenery->extras;
+    const Grid &g = tour->grid;
+    const Extras &e = tour->extras;
     std::shared_ptr<Moving> out = std::make_shared<Moving>();
     out->hasMill = e.hasMill;
     for (int k = 0; k < 3; ++k)
