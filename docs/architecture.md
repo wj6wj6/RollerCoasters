@@ -89,6 +89,8 @@ flowchart LR
     Show -->|開場車位與演出時間| Opening[TrackOpening / 枕木與鋼軌繪製範圍]
     Opening --> Rails
     Opening --> VkRide
+    Rails -->|依索引計算軌道區段包圍盒| Spans[TrackSpans]
+    Spans -->|各視角獨立剔除並合併相鄰可見範圍| VkRide
     Show -->|awakening 經 SunLight 還原曝光與飽和度| SeaPlan
     Show -->|車頭與追車的 FOV、取景時機| View
     Show -->|framing 僅在自動運鏡混合完畢後調整珊瑚礁和煙火視線| Cameras
