@@ -80,6 +80,10 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // The track's mesh onto the card, replacing the one before (waits for
     // the card to finish with it). An empty mesh: no track.
     bool setTrack(const TrackMesh &mesh, std::string &error);
+    void setShow(float show)
+    {
+        m_ranges = m_opening.ranges(show);
+    }
     bool hasTrack() const
     {
         return m_trackIndices > 0;
@@ -245,6 +249,9 @@ class VulkanRide : public VulkanRenderer::Overlay,
                           // (Materials::tag(), step 10c) (the sun's shader)
         float light[4];   // x: the sky light where its car is (Part::sky, step 10h)
     };
+    TrackOpening m_opening;
+    std::vector<TrackOpening::Range> m_ranges;
+    int recordOpening(VkCommandBuffer commands, PartConstants constants, const float *clip);
     struct Texture
     {
         VulkanResources::Image image;

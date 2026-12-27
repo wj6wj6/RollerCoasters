@@ -248,6 +248,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     out.farNeedsUpdate = false;
     out.farTrain = false;
     SkyState &sky = out.sky;
+    sky.awakening = frame.awakening;
 
     float sun[3];
     sunDirection(frame.timeOfDay, sun);

@@ -59,6 +59,12 @@ $Scenarios = @(
     @{ Name = 'wildlife-parrots'; Args = @('--tour-at', '46.55', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-handoff'; Args = @('--tour-at', '44.24', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-pull'; Args = @('--tour-at', '40.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-rebuild-vulkan-0.9'; Args = @('--tour-at', '0.9', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-rebuild-vulkan-3.5'; Args = @('--tour-at', '3.5', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-rebuild-vulkan-6.1'; Args = @('--tour-at', '6.1', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-rebuild-opengl-0.9'; Args = @('--tour-at', '0.9', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-rebuild-opengl-3.5'; Args = @('--tour-at', '3.5', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-rebuild-opengl-6.1'; Args = @('--tour-at', '6.1', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-return'; Args = @('--tour-at', '43.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-coral-opengl'; Args = @('--graphics', 'high', '--tour-at', '64', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }

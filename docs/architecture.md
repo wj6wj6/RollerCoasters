@@ -73,6 +73,10 @@ flowchart LR
     DragonDepth -->|OpenGL 近景陰影| GLWing[TrainView::drawUnderwater]
     DragonDepth -->|Vulkan 近景陰影，單次繪製| VKWing[VulkanSeaLife::recordShadow]
     Show -->|timeOfDay| Settings
+    Show -->|開場車位與演出時間| Opening[TrackOpening / 枕木與鋼軌繪製範圍]
+    Opening --> Rails
+    Opening --> VkRide
+    Show -->|awakening 經 SunLight 還原曝光與飽和度| SeaPlan
     Show -->|車頭與追車的 FOV、取景時機| View
     Show -->|framing 僅在自動運鏡混合完畢後調整珊瑚礁和煙火視線| Cameras
     Show -->|chaseWeight 依演出時間決定鏡頭位置| Window

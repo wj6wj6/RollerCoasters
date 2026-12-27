@@ -25,6 +25,11 @@ inline float fade(float t, float a, float b)
     float x = (t - a) / (b - a);
     return x * x * (3 - 2 * x);
 }
+// The opening wakes up as the train crosses the first causeway.
+inline float awakening(float show)
+{
+    return show < 0 ? 1.f : fade(show, 0.f, 5.5f);
+}
 // Zero rides at the front, one follows the last car. Ease only in open sky.
 inline float chaseWeight(float t)
 {

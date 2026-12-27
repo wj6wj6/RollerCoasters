@@ -19,6 +19,7 @@
 
 #include "ClassicFrame.h"
 #include "TourScenes.h"
+#include "TourShow.h"
 #include "LandTextures.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
@@ -443,6 +444,7 @@ void TrainView::advanceWeather(float time)
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
+    frame.awakening = TourShow::awakening(static_cast<float>(tw->showClock));
     frame.shadows = tw->settings.graphics.shadowsOn();
     frame.headlight = tw->settings.graphics.headlight;
     frame.materials = tw->settings.graphics.materials ? &tw->materials : nullptr;

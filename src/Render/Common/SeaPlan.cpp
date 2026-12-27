@@ -306,7 +306,7 @@ float exposure(const SkyState &sky, bool underwater, const float view[16])
     const float intoSun = f * f * (3.0f - 2.0f * f);
     const float lowSun = underwater ? 1.0f : 1.0f - (0.4f + 0.4f * intoSun) * lowSunGlare(sky);
     return (underwater ? 1.0f + 0.08f * sky.day : 1.0f) * (1.0f + 0.35f * (1.0f - sky.day)) *
-           lowSun;
+           lowSun * (0.58f + 0.42f * sky.awakening);
 }
 
 float vibrance(const SkyState &sky, bool underwater)
@@ -314,7 +314,9 @@ float vibrance(const SkyState &sky, bool underwater)
     // (round sunrise and sunset the colours a third deeper: the golden
     // hour's orange and rose, not a pastel) (the afterglow too, but not a
     // grey rain sky)
-    return underwater ? 1.18f : 1.0f + 0.3f * sky.dusk * (1.0f - sky.overcast);
+    return underwater
+               ? 1.18f
+               : (1.0f + 0.3f * sky.dusk * (1.0f - sky.overcast)) * (0.22f + 0.78f * sky.awakening);
 }
 
 ShaftMap shaftMap(const float lightDir[3], const float camera[3], float waterLevel)
