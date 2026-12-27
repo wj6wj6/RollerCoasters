@@ -6,7 +6,7 @@
                   for --benchmark (AppControl.h).
 
                   A frame is split into phases that follow one another
-                  (Setup, Shadow maps, Reflection, Scene, Post effects,
+                  (Setup, Shadow maps, Ray tracing, Reflection, Scene, Post effects,
                   Overlay, Interface, then Swap, where the driver waits
                   for the screen), and into parts that are drawn in
                   several phases (the land is drawn into the shadow maps,
@@ -46,6 +46,7 @@ enum class PerfStage
     // the phases of a frame, in order
     Setup,
     Shadows,
+    Rays, // ADR 0037: putting the rays' scene together, and the light from all round
     Reflection,
     Scene,
     Post,

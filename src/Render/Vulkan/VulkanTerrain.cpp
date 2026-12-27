@@ -613,7 +613,7 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
         addMovingRays(rays, commands, frame);
         return;
     }
-    rays.add(m_blockShape, VulkanRays::kSolid, m_blockObject);
+    rays.add(m_blockShape, VulkanRays::kSolid | (m_ride ? VulkanRays::kRide : 0u), m_blockObject);
     m_plantRays.add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
 }
 

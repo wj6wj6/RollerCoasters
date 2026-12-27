@@ -28,6 +28,7 @@ layout(set = 0, binding = 3) uniform sampler2D lastWhere;
 #include "skyHorizon.glsl"
 #include "materialOptics.glsl"
 #include "rayTracing.glsl"
+#define RAY_SUN_FROM_MAPS
 #include "rayReflection.glsl"
 
 layout(location = 0) out vec4 outLight; // a: 0 where there is nothing to light

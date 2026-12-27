@@ -13,7 +13,8 @@ layout(set = SUN_SET, binding = 0) uniform Sun
     vec4 sunDirection;   // .w: how much it is dusk
     vec4 sunColour;      // zero while the sun is down; .w: daylight, 1 by day
     vec4 camera;         // where it is; .w: seconds
-    vec4 fine;           // normal offset, depth bias, texel; .w: 1 if drawn this frame, 2: shadows by rays
+    vec4 fine;           // normal offset, depth bias, texel; .w: 1 if drawn this frame, 2: shadows by rays,
+                         // 3: ... which do not hold all the map does (VulkanSun::setCasters)
     vec4 coarse;         // the same for the coarse map; .w: 1 if it is used
     vec4 blockLight;     // the colour crystals and sea lanterns cast; .w: the picture's
                          // height, 0 when its rows are OpenGL's already (the sea's)

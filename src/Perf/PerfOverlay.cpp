@@ -31,6 +31,7 @@ const Color kStageColor[PerfStats::kStages] = {
     {150, 150, 150, 255}, // Update
     {120, 160, 220, 255}, // Setup
     {150, 90, 200, 255},  // Shadow maps
+    {240, 200, 80, 255},  // Ray tracing
     {80, 190, 220, 255},  // Reflection
     {90, 200, 110, 255},  // Scene
     {230, 150, 60, 255},  // Post effects
