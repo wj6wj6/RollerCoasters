@@ -626,6 +626,7 @@ void VulkanRide::windowPipelines()
 void VulkanRide::record(VkCommandBuffer commands, int frame, VkExtent2D extent)
 {
     m_drawCalls = 0;
+    m_trackDraws = 0;
     m_materialDraws = 0;
     windowPipelines();
     if (m_pipeline == VK_NULL_HANDLE || (!drawsTrack() && m_parts.empty() && m_points.empty()))
@@ -658,6 +659,7 @@ int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea
     if (pass.first)
     {
         m_drawCalls = 0; // the frame's first picture (no reflection under the water)
+        m_trackDraws = 0;
         m_materialDraws = 0;
     }
     if (!m_sun || !m_sun->on() || m_sets.layout() == VK_NULL_HANDLE ||
@@ -720,6 +722,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     if (drawsTrack())
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Track); // (F3, 10j)
+        const int beforeTrack = m_drawCalls;
         PartConstants still{};
         for (int k = 0; k < 16; ++k)
             still.model[k] = k % 5 == 0 ? 1.0f : 0.0f;
@@ -744,6 +747,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
             m_drawCalls += iron;
             m_materialDraws += iron;
         }
+        m_trackDraws += m_drawCalls - beforeTrack;
     }
 
     // The train: each part its own matrix and colour, pushed just before

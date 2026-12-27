@@ -177,6 +177,10 @@ class VulkanRide : public VulkanRenderer::Overlay,
     void stop();
 
     // For the checks and the preview's numbers: the last record()'s.
+    int trackDraws() const
+    {
+        return m_trackDraws;
+    }
     int drawCalls() const
     {
         return m_drawCalls;
@@ -332,5 +336,6 @@ class VulkanRide : public VulkanRenderer::Overlay,
     int m_horizonDraws = 0, m_planarDraws = 0, m_seaDraws = 0;
     bool m_trackShown = true; // showTrack()
     int m_drawCalls = 0;
+    int m_trackDraws = 0;
     int m_materialDraws = 0;
 };

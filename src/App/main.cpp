@@ -313,19 +313,16 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
                                                         : run.islandError});
         if (drew)
         {
-            // drawn, not only worked out: the track's 2 draws and one a part,
-            // once into the window, or with the sea (step 8a) once into each
-            // of its pictures (the reflection and the scene; under the
-            // water only the scene)
-            const int each = 2 + run.trainParts;
-            const int pictures = run.seaDrawn ? run.rideDraws / each : 1;
-            const bool rode = run.trainParts > 0 && pictures >= 1 && pictures <= 2 &&
-                              run.rideDraws == pictures * each;
+            // Each picture still draws every train part once.
+            const int trainDraws = run.rideDraws - run.trackDraws;
+            const bool rode = run.trainParts > 0 && run.trackDraws > 0 &&
+                              (trainDraws == run.trainParts ||
+                               (run.seaDrawn && trainDraws == 2 * run.trainParts));
             checks.push_back({"vulkan ride", rode && run.rideError.empty(),
                               !run.rideError.empty()
                                   ? run.rideError
-                                  : std::to_string(run.rideDraws) +
-                                        " draw calls: the track in 2, " +
+                                  : std::to_string(run.rideDraws) + " draw calls: track in " +
+                                        std::to_string(run.trackDraws) + ", " +
                                         std::to_string(run.trainParts) + " train parts" +
                                         (run.seaDrawn ? ", in each of the sea's pictures" : "")});
             // step 10a: the track stands on its trestles, worked out from
