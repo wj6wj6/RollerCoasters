@@ -293,7 +293,7 @@ std::vector<Prop> RunPlay::boxes() const
                         y * 1.6f + age * (12.0f + 6.0f * y) - 26.0f * age * age, size, size, size);
                 }
             }
-        if (framed || row.along < m_run.headAlong()) // (the rails are there already)
+        if (framed || row.passed || row.along < m_run.headAlong()) // (the rails are there already)
             continue;
         framed = true;
         const TrackRun::Cell cell = m_run.cell();

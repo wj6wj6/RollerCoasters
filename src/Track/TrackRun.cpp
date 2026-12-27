@@ -156,7 +156,7 @@ void TrackRun::pilot()
     // to the open place of the next row its rails have not reached
     for (const Row &row : m_rows)
     {
-        if (row.along < m_headAlong + 2.0f / unitsAt(m_headAlong))
+        if (row.passed || row.along < m_headAlong + 2.0f / unitsAt(m_headAlong))
             continue;
         m_cell = row.open;
         return;
