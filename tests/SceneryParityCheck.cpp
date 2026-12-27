@@ -419,7 +419,7 @@ int main(int argc, char **argv)
             const auto dawn = garden(0, kSeconds);
             const auto village = garden(3.5f, kSeconds);
             const auto again = garden(3.5f, kSeconds + 12);
-            const auto daylight = garden(8, kSeconds);
+            const auto afterOpening = garden(8, kSeconds);
             int lamps = 0, lit = 0, flowers = 0;
             bool replayed = true, restored = true;
             for (const auto &range : dawn.ranges)
@@ -436,7 +436,7 @@ int main(int argc, char **argv)
                 {
                     const size_t i = static_cast<size_t>(range.first + n);
                     const auto &v = village.memory.at(i);
-                    const auto &full = daylight.memory.at(i);
+                    const auto &full = afterOpening.memory.at(i);
                     const auto &bud = dawn.memory.at(i);
                     replayed = replayed &&
                                std::memcmp(v.pos, again.memory.at(i).pos, sizeof(v.pos)) == 0 &&
