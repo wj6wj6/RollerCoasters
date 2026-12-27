@@ -101,7 +101,7 @@ void plantDesert(Grid &g)
             const int top = CanyonShape::groundTop(bx, bz);
             if (top < 1 || g.get(bx, top + 1, bz) != AIR || g.get(bx, top, bz) == AIR)
                 continue;
-            const float r = std::hypot(centerOf(bx), centerOf(bz));
+            const float r = hypotf(centerOf(bx), centerOf(bz));
             const bool trackLand = r > CanyonShape::kInnerRadius - 6.0f &&
                                    r < CanyonShape::kOuterRadius + 6.0f &&
                                    WorldShape::inlandMain(centerOf(bx), centerOf(bz)) > 0.0f;
