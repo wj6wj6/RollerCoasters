@@ -308,6 +308,38 @@ int main()
         if (birds != (dt == -1.f ? 12 : 0))
             return 1;
     }
+    // Local +Z points through the beak. Compare it with actual displacement
+    // in world space, including the arch rotation and each bird's bank.
+    const auto flock = [&](float offset) {
+        OceanWorld::seaLife(0, boxes, nullptr, flightCue(offset));
+        std::vector<OceanWorld::Box> result;
+        for (const auto &box : boxes)
+            if (box.colour[0] == 41 && box.colour[1] == 55 && box.colour[2] == 73 &&
+                box.lo[2] == -0.94f)
+                result.push_back(box);
+        return result;
+    };
+    for (float offset : {-1.7f, -0.5f})
+    {
+        const auto now = flock(offset);
+        const auto next = flock(offset + 0.02f);
+        if (now.size() != 12 || next.size() != now.size())
+            return 1;
+        for (size_t i = 0; i < now.size(); ++i)
+        {
+            float dot = 0, distance2 = 0, axis2 = 0;
+            for (int j = 0; j < 3; ++j)
+            {
+                const float axis = now[i].model[8 + j];
+                const float delta = next[i].model[12 + j] - now[i].model[12 + j];
+                dot += axis * delta;
+                distance2 += delta * delta;
+                axis2 += axis * axis;
+            }
+            if (!(dot > 0.999f * std::sqrt(distance2 * axis2)))
+                return 1;
+        }
+    }
     const float launch = chestHeight(flightCue(-1.3));
     const float crest = chestHeight(flightCue(-0.64));
     const float impact = chestHeight(41.1f);
