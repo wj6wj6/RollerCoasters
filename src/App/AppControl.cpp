@@ -200,7 +200,7 @@ bool readTour(const char *text, bool elapsed, Options &options)
     return options.tourAt < 0 && readNumber(text, 0.f, elapsed ? 3600.f : 120.f, options.tourAt);
 }
 
-// --trial <1-6>, or with ":solved" after it.
+// --trial <1-6>, or with ":solved" after it; "rush" is Track Rush.
 bool readTrial(const char *text, Options &options)
 {
     const std::string value = text;
@@ -446,7 +446,7 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
-        "                      [--trial <1-6>[:solved] [--trial-at <seconds>]]\n"
+        "                      [--trial <1-6>[:solved]|rush [--trial-at <seconds>]]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"
         "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
     return text.c_str();

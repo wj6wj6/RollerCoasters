@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <string>
 
+#include "CanyonShape.h"
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
@@ -58,6 +59,22 @@ Prop along(Prop p, const Pnt3f &at, const Pnt3f &side, const Pnt3f &up, const Pn
     p.model[15] = 1.0f;
     return p;
 }
+
+// A heart, 9 by 8 pixels, full or empty.
+void heart(ui::Gui &gui, int x, int y, bool full)
+{
+    const Color colour = full ? Color{255, 60, 60, 255} : Color{70, 70, 70, 255};
+    constexpr int kFrom[] = {0, 0, 0, 1, 2, 3, 4}, kWide[] = {9, 9, 9, 7, 5, 3, 1};
+    gui.fill({x + 1, y, 3, 1}, colour);
+    gui.fill({x + 5, y, 3, 1}, colour);
+    for (int row = 0; row < 7; ++row)
+        gui.fill({x + kFrom[row], y + 1 + row, kWide[row], 1}, colour);
+}
+
+// The camera: sections behind the train and ahead of it to where it looks, and
+// units over the way.
+constexpr float kBehind = 0.21f, kLookAhead = 0.12f;
+constexpr float kLowest = 8.0f, kHighest = 25.0f;
 } // namespace
 
 void RunPlay::start()
@@ -67,10 +84,6 @@ void RunPlay::start()
     m_run = TrackRun(m_seed++);
     letGo();
     m_record = false;
-    const Pnt3f way = m_run.heading();
-    m_yaw = atan2f(way.z, way.x);
-    m_target = m_run.head();
-    m_distance = 60.0f;
     TrainModel::setDerailed({});
     m_tw.setCamera(CameraView::World);
     show();
@@ -103,12 +116,20 @@ bool RunPlay::key(const InputEvent &e)
         which = 3;
     if (which >= 0)
     {
+        // one press, one lane: a key held down repeats itself
+        const bool pressed = down && !m_held[which];
         m_held[which] = down;
+        if (pressed && m_tw.settings.run)
+        {
+            if (which < 2)
+                m_run.turn(which == 0 ? -1 : 1);
+            else
+                m_run.climb(which == 2 ? 1 : -1);
+        }
         return true;
     }
     // at once again, as soon as it is over
-    if (down && m_run.end() != TrackRun::End::Running &&
-        (e.key == ' ' || e.key == Key::Enter || e.key == Key::KeypadEnter))
+    if (down && m_run.over() && (e.key == ' ' || e.key == Key::Enter || e.key == Key::KeypadEnter))
     {
         start();
         return true;
@@ -118,16 +139,10 @@ bool RunPlay::key(const InputEvent &e)
 
 void RunPlay::advance(float seconds)
 {
-    TrackRun::Steering steering;
     if (m_itself)
-        steering = m_run.pilot();
-    else
-    {
-        steering.turn = (m_held[1] ? 1.0f : 0.0f) - (m_held[0] ? 1.0f : 0.0f);
-        steering.climb = (m_held[2] ? 1.0f : 0.0f) - (m_held[3] ? 1.0f : 0.0f);
-    }
-    m_run.advance(seconds, steering);
-    if (m_run.end() != TrackRun::End::Running && m_run.score() > best)
+        m_run.pilot();
+    m_run.advance(seconds);
+    if (m_run.over() && m_run.score() > best)
     {
         best = m_run.score();
         m_record = true;
@@ -151,37 +166,35 @@ void RunPlay::show()
     TrainModel::setProps(boxes());
 }
 
+// Behind the train on the middle lane's way, which no rock is in, and above it
+// as high as the rock lets it: it is the train that changes lanes, not the
+// picture.
 void RunPlay::aim(float seconds)
 {
     if (m_tw.settings.camera != CameraView::World)
         return;
-    const auto toward = [seconds](float rate) { return 1.0f - expf(-rate * seconds); };
-    const bool over = m_run.end() != TrackRun::End::Running;
-    const Pnt3f way = m_run.heading(), head = m_run.head();
-    float off = atan2f(way.z, way.x) - m_yaw;
-    off -= 6.2831853f * floorf(off / 6.2831853f + 0.5f);
-    m_yaw += off * toward(over ? 0.5f : 3.5f);
-    // a little ahead of the open end; at the end, where the train is
-    const Pnt3f wanted =
-        over ? m_run.at(m_run.trainPlace())
-             : Pnt3f(head.x + way.x * 3.0f, head.y + way.y * 3.0f + 2.0f, head.z + way.z * 3.0f);
-    const float close = seconds > 0.0f ? toward(over ? 3.0f : 9.0f) : 1.0f;
-    m_target = Pnt3f(m_target.x + (wanted.x - m_target.x) * close,
-                     m_target.y + (wanted.y - m_target.y) * close,
-                     m_target.z + (wanted.z - m_target.z) * close);
-    // as far back as the rock lets it see
-    constexpr float kPitch = 27.0f;
-    const float x = -cosf(m_yaw), z = -sinf(m_yaw);
-    const float flat = cosf(kPitch * 0.0174533f), high = sinf(kPitch * 0.0174533f);
-    const float most = over ? 45.0f : 76.0f;
-    float clear = 12.0f;
-    while (clear < most &&
-           !m_run.solid(m_target.x + x * flat * (clear + 2.0f), m_target.y + high * (clear + 2.0f),
-                        m_target.z + z * flat * (clear + 2.0f)))
-        clear += 2.0f;
-    m_distance += (clear - m_distance) * toward(clear < m_distance ? 14.0f : 2.5f);
-    const float target[3] = {m_target.x, m_target.y, m_target.z};
-    m_tw.trainView->cameras.arcball.lookFrom(target, x, z, kPitch, m_distance);
+    const float here = m_run.trainAlong();
+    float clear = kLowest;
+    const auto free = [here](float up) {
+        for (float ahead = -0.02f; ahead < 0.1f; ahead += 0.02f)
+        {
+            const Pnt3f at = TrackRun::route(here - kBehind + ahead, 0.0f, up + 2.5f);
+            if (CanyonShape::rockAt(at.x, at.y, at.z))
+                return false;
+        }
+        return true;
+    };
+    while (clear < kHighest && free(clear + 1.0f))
+        clear += 1.0f;
+    m_high += (clear - m_high) *
+              (seconds > 0.0f ? 1.0f - expf(-(clear < m_high ? 7.0f : 2.0f) * seconds) : 1.0f);
+    const Pnt3f eye = TrackRun::route(here - kBehind, 0.0f, m_high);
+    const Pnt3f to = TrackRun::route(here + kLookAhead, 0.0f, 3.0f);
+    const float x = eye.x - to.x, y = eye.y - to.y, z = eye.z - to.z;
+    const float flat = (std::max)(0.01f, sqrtf(x * x + z * z));
+    const float target[3] = {to.x, to.y, to.z};
+    m_tw.trainView->cameras.arcball.lookFrom(
+        target, x / flat, z / flat, atan2f(y, flat) * 57.29578f, sqrtf(flat * flat + y * y));
 }
 
 std::vector<Prop> RunPlay::boxes() const
@@ -216,25 +229,6 @@ std::vector<Prop> RunPlay::boxes() const
             out.push_back(
                 along(iron, middle, side, up, way, x, 0.3f, 0.28f, 0.32f, length + 0.06f));
     }
-    // under the open end, a line down to the ground: how high it is
-    if (m_run.end() == TrackRun::End::Running)
-    {
-        const Pnt3f head = m_run.head();
-        float ground = head.y - 1.0f;
-        while (ground > 0.0f && !m_run.solid(head.x, ground, head.z))
-            ground -= 1.0f;
-        for (float y = ground + 1.0f; y < head.y - 2.0f; y += 3.0f)
-        {
-            Prop dot = painted(255, 240, 170, 0.8f);
-            translation(head.x, y, head.z, dot.model);
-            scale(dot.model, 0.35f, 1.2f, 0.35f);
-            out.push_back(dot);
-        }
-        Prop mark = painted(255, 240, 170, 0.8f);
-        translation(head.x, ground + 0.7f, head.z, mark.model);
-        scale(mark.model, 3.0f, 0.2f, 3.0f);
-        out.push_back(mark);
-    }
     for (const TrackRun::Crystal &c : m_run.crystals())
     {
         const float age = c.takenAt < 0.0f ? -1.0f : time - c.takenAt;
@@ -248,16 +242,70 @@ std::vector<Prop> RunPlay::boxes() const
         scale(p.model, size, size, age < 0.0f ? size : 0.2f);
         out.push_back(p);
     }
-    for (const TrackRun::Pillar &pillar : m_run.pillars())
-        for (float y = 0.0f; y < pillar.height; y += 5.0f)
+    // the rows, and round the next one's place that is steered for a frame:
+    // green when it is open, red when it is not
+    bool framed = m_run.over();
+    for (const TrackRun::Row &row : m_run.rows())
+    {
+        // (once the train is in it, it shrinks out of the camera's way)
+        const float past = (m_run.trainAlong() - row.along) * 14.0f;
+        const float left = (std::max)(0.0f, 1.0f - (std::max)(0.0f, past));
+        const Pnt3f middle = TrackRun::route(row.along), right = TrackRun::route(row.along, 1.0f);
+        const Pnt3f up(0.0f, 1.0f, 0.0f);
+        const Pnt3f side(right.x - middle.x, 0.0f, right.z - middle.z);
+        const Pnt3f way(side.z, 0.0f, -side.x);
+        const auto put = [&](const Prop &p, const Pnt3f &at, float x, float y, float width,
+                             float height, float depth) {
+            out.push_back(along(p, at, side, up, way, x, y, width, height, depth));
+        };
+        for (int lane = 0; lane < TrackRun::kLanes; ++lane)
+            for (int level = 0; level < TrackRun::kLevels; ++level)
+            {
+                if (!row.blocked[lane][level])
+                    continue;
+                const Pnt3f at = TrackRun::middleOf(row.along, {lane, level});
+                const bool hit = row.hitAt >= 0.0f && row.hit.lane == lane;
+                if (!hit && left <= 0.0f)
+                    continue;
+                if (!hit)
+                {
+                    for (int band = 0; band < 3; ++band)
+                    {
+                        const Prop p = band == 1 ? painted(244, 238, 224) : painted(214, 48, 40);
+                        put(p, at, 0.0f, static_cast<float>(band - 1) * 1.9f * left, 6.2f * left,
+                            1.9f * left, 3.0f * left);
+                    }
+                    continue;
+                }
+                // it flies to pieces
+                const float age = time - row.hitAt;
+                if (age > 0.7f || level != row.hit.level)
+                    continue;
+                for (int i = 0; i < 12; ++i)
+                {
+                    const float x = static_cast<float>(i % 3 - 1),
+                                y = static_cast<float>(i / 3) - 1.0f;
+                    const Prop p = i % 2 == 0 ? painted(244, 238, 224) : painted(214, 48, 40);
+                    const float size = 1.5f * (1.0f - age / 0.7f);
+                    const Pnt3f from(at.x + way.x * age * (26.0f + 5.0f * y), at.y,
+                                     at.z + way.z * age * (26.0f + 5.0f * y));
+                    put(p, from, x * (1.8f + age * 16.0f),
+                        y * 1.6f + age * (12.0f + 6.0f * y) - 26.0f * age * age, size, size, size);
+                }
+            }
+        if (framed || row.along < m_run.headAlong()) // (the rails are there already)
+            continue;
+        framed = true;
+        const TrackRun::Cell cell = m_run.cell();
+        const Prop p = row.blocked[cell.lane][cell.level] ? painted(255, 70, 50, 0.9f)
+                                                          : painted(110, 255, 120, 0.9f);
+        const Pnt3f at = TrackRun::middleOf(row.along, cell);
+        for (const float end : {-1.0f, 1.0f})
         {
-            const float tall = (std::min)(5.0f, pillar.height - y);
-            const bool light = static_cast<int>(y / 5.0f) % 2 == 0;
-            Prop p = light ? painted(232, 226, 210) : painted(196, 52, 44);
-            translation(pillar.foot.x, y + 0.5f * tall, pillar.foot.z, p.model);
-            scale(p.model, pillar.half * 2.0f, tall, pillar.half * 2.0f);
-            out.push_back(p);
+            put(p, at, end * 3.3f, 0.0f, 0.4f, 6.2f, 3.4f);
+            put(p, at, 0.0f, end * 3.0f, 6.6f, 0.4f, 3.4f);
         }
+    }
     return out;
 }
 
@@ -265,25 +313,32 @@ void RunPlay::layOut(ui::Gui &gui)
 {
     const int cx = gui.width() / 2;
     const Color back = {0, 0, 0, 150};
-    const bool over = m_run.end() != TrackRun::End::Running;
-    gui.fill({cx - 90, 4, 180, 24}, back);
+    // a hit is seen all over the picture
+    if (m_run.sinceHit() < 0.35f)
+    {
+        const float left = 1.0f - m_run.sinceHit() / 0.35f;
+        gui.fill({0, 0, gui.width(), gui.height()},
+                 {230, 30, 20, static_cast<unsigned char>(110.0f * left)});
+    }
+    gui.fill({cx - 90, 4, 180, 36}, back);
     gui.text(cx, 8, std::to_string(m_run.score()), ui::kYellow, Align::Center);
     gui.text(cx - 84, 18, "Speed " + std::to_string(static_cast<int>(m_run.speed())));
     gui.text(cx + 84, 18, "Best " + std::to_string((std::max)(best, m_run.score())), ui::kWhite,
              Align::Right);
-    if (!over && m_run.seconds() < 6.0f)
+    for (int i = 0; i < TrackRun::kHearts; ++i)
+        heart(gui, cx - 16 + i * 12, 29, i < m_run.hearts());
+    if (!m_run.over() && m_run.seconds() < 7.0f)
     {
-        const std::string how = "A D turn   W up   S down   Follow the crystals";
+        const std::string how = "A D lane   W S high or low   Keep the frame green";
         const int w = ui::PixelFont::textWidth(how) + 12, y = gui.height() - 50;
         gui.fill({cx - w / 2, y - 4, w, 16}, back);
         gui.text(cx, y, how, ui::kWhite, Align::Center);
     }
-    if (!over || m_run.since() < 0.6f)
+    if (!m_run.over() || m_run.since() < 0.6f)
         return;
     const int y = gui.height() / 2 + 20;
     gui.fill({cx - 100, y, 200, 62}, back);
-    gui.text(cx, y + 6, m_run.end() == TrackRun::End::HitRock ? "CRASH!" : "OUT OF SPEED",
-             {255, 150, 110, 255}, Align::Center);
+    gui.text(cx, y + 6, "CRASH!", {255, 150, 110, 255}, Align::Center);
     gui.text(cx, y + 19,
              (m_record ? "New best: " : "Score ") + std::to_string(m_run.score()) + "   Crystals " +
                  std::to_string(m_run.crystalsTaken()),

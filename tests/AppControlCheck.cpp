@@ -253,6 +253,9 @@ int main()
                parses({"--trial", "6:solved", "--trial-at", "4.5"}, options, error) &&
                options.trial == 6 && options.trialSolved && options.trialAt == 4.5f,
            "a track trial, as drafted or solved, some seconds into its ride");
+    expect(parses({"--trial", "rush", "--trial-at", "9"}, options, error) && options.trial == 7 &&
+               !options.trialSolved,
+           "Track Rush, some seconds into its run");
     expect(refused({"--trial", "0"}) && refused({"--trial", "7"}) &&
                refused({"--trial", "2:won"}) && refused({"--trial-at", "3"}) &&
                refused({"--trial", "2", "--track", "t.txt"}) &&

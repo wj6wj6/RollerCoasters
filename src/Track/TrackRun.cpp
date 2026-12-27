@@ -12,28 +12,27 @@
 #include <algorithm>
 
 #include "CanyonShape.h"
-#include "LandGrid.h"
-#include "PixelArt.h"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
 
 namespace
 {
 
-constexpr float kPi = 3.14159265f;
 constexpr float kStep = 1.0f / 120.0f;
 
-// The feel of it, all in one place. Rates in radians a second.
-constexpr float kTurnRate = 1.35f, kClimbRate = 1.5f, kEase = 9.0f;
-constexpr float kSteepest = 0.8f;
-constexpr float kCruise = 32.0f, kFaster = 20.0f, kFasterOver = 4500.0f;
-constexpr float kWeight = 11.0f; // what a slope takes and gives
-constexpr float kMotor = 0.5f;
-constexpr float kStall = 7.0f;
-constexpr float kLeadUnits = 17.0f, kLeadSeconds = 0.52f; // the rails ahead of the train
-constexpr float kCeiling = 60.0f;
-constexpr float kReach = 5.0f; // of a crystal, from the train's front
-constexpr float kPushEach = 5.0f;
+// The feel of it, all in one place.
+constexpr float kStart = 1.6f; // sections: just past the wall
+constexpr float kCruise = 25.0f, kFaster = 25.0f, kFasterOver = 5000.0f;
+constexpr float kSlowest = 16.0f;
+constexpr float kWeight = 8.0f; // what a slope takes and gives
+constexpr float kMotor = 0.7f;
+constexpr float kLeadUnits = 9.0f, kLeadSeconds = 0.28f; // the rails ahead of the train
+constexpr float kSpring = 11.0f;                         // how fast a lane is changed
+constexpr float kFirstRow = 75.0f, kWideGap = 58.0f, kNarrowGap = 34.0f; // units
+constexpr float kHitSide = 3.3f, kHitUp = 3.0f; // from a block's middle: a little less than it is
+constexpr float kReach = 3.6f;                  // of a crystal
+constexpr float kPushEach = 2.0f;
+constexpr float kSafeSeconds = 1.4f; // after a hit nothing more is lost
 
 // A place to go through on the way round: the gate each ridge leaves open.
 struct Way
@@ -41,51 +40,33 @@ struct Way
     float along, radius, height; // along: sections
 };
 const Way kWays[] = {
-    {0.50f, 196.0f, 36.0f}, {1.50f, 165.0f, 52.0f}, {2.34f, 184.0f, 42.0f},
-    {2.68f, 147.0f, 42.0f}, {3.52f, 165.0f, 10.0f}, {4.36f, 166.0f, 48.0f},
-    {4.72f, 165.0f, 23.0f}, {5.30f, 165.0f, 55.0f}, {5.62f, 134.0f, 44.0f},
+    {0.50f, 197.0f, 34.0f}, {1.50f, 165.0f, 48.0f}, {2.34f, 185.0f, 36.0f},
+    {2.68f, 145.0f, 36.0f}, {3.52f, 164.5f, 9.0f},  {4.36f, 166.0f, 44.0f},
+    {4.72f, 165.0f, 22.0f}, {5.30f, 165.0f, 53.0f}, {5.62f, 134.0f, 44.0f},
 };
 constexpr int kWayCount = static_cast<int>(sizeof(kWays) / sizeof(kWays[0]));
-
-float sectionAngle()
-{
-    return CanyonShape::stationAngle(1);
-}
 
 Way wayAt(int index) // on and on, lap after lap
 {
     const int lap = index / kWayCount;
     Way way = kWays[index % kWayCount];
-    if (index % kWayCount == 0 && lap % 2 == 1)
-        way.radius = 134.0f; // the butte's other side
     way.along += static_cast<float>(lap * CanyonShape::kSections);
     return way;
 }
 
-// The crystals' line: where it is `along` sections from the start.
+// The way between the gates: where it is `along` sections from the start.
 void lineAt(float along, float &radius, float &height)
 {
-    int next = 0;
+    const int lap = static_cast<int>(floorf(along / static_cast<float>(CanyonShape::kSections)));
+    int next = (std::max)(0, lap * kWayCount);
     while (wayAt(next).along < along)
         ++next;
     const Way to = wayAt(next);
-    const Way from = next > 0 ? wayAt(next - 1) : Way{-0.2f, 165.0f, 50.0f};
+    const Way from = next > 0 ? wayAt(next - 1) : Way{-0.38f, 134.0f, 44.0f};
     const float t = (std::max)(0.0f, (along - from.along) / (to.along - from.along));
     const float s = t * t * (3.0f - 2.0f * t);
     radius = from.radius + (to.radius - from.radius) * s;
     height = from.height + (to.height - from.height) * s;
-}
-
-Pnt3f onRing(float along, float radius, float height)
-{
-    const float a = along * sectionAngle();
-    return Pnt3f(cosf(a) * radius, height, sinf(a) * radius);
-}
-
-float groundAt(float x, float z)
-{
-    const int top = CanyonShape::groundTop(Land::blockOf(x), Land::blockOf(z));
-    return (std::max)(0.0f, static_cast<float>(top + 1) * Land::kBlock);
 }
 
 float apart(const Pnt3f &a, const Pnt3f &b)
@@ -94,43 +75,92 @@ float apart(const Pnt3f &a, const Pnt3f &b)
     return sqrtf(x * x + y * y + z * z);
 }
 
-} // namespace
-
-TrackRun::TrackRun(unsigned int seed) : m_seed(seed)
+float sideOf(int lane)
 {
-    // a straight run up to the first ridge, the train at its beginning
-    float radius = 0.0f, height = 0.0f;
-    const float start = 1.58f; // just past the wall
-    lineAt(start, radius, height);
-    m_head = onRing(start, radius, height);
-    m_headAngle = start * sectionAngle();
-    m_yaw = m_headAngle + 0.5f * kPi;
-    m_speed = 14.0f;
-    m_planned = 1;
-    for (int i = 0; i < 3; ++i)
-        plan(m_planned++);
-    m_points.push_back(m_head);
-    m_train = 6.0f; // (its cars behind it on rails too)
-    while (!m_headBlocked && lastPlace() < m_train + 6.0f)
-        lay(Steering());
+    return static_cast<float>(lane - 1) * TrackRun::kLaneWide;
 }
 
-Pnt3f TrackRun::heading() const
+float upOf(int level)
 {
-    return Pnt3f(cosf(m_yaw) * cosf(m_pitch), sinf(m_pitch), sinf(m_yaw) * cosf(m_pitch));
+    return static_cast<float>(level) * TrackRun::kLevelHigh;
+}
+
+// Units of the route in a section, there.
+float unitsAt(float along)
+{
+    constexpr float kPiece = 0.002f;
+    return (std::max)(20.0f,
+                      apart(TrackRun::route(along), TrackRun::route(along + kPiece)) / kPiece);
+}
+
+} // namespace
+
+Pnt3f TrackRun::route(float along, float side, float up)
+{
+    float radius = 0.0f, height = 0.0f;
+    lineAt(along, radius, height);
+    const float a = along * CanyonShape::stationAngle(1);
+    // (the island's middle is on the right)
+    return Pnt3f(cosf(a) * (radius - side), height + up, sinf(a) * (radius - side));
+}
+
+Pnt3f TrackRun::middleOf(float along, const Cell &cell)
+{
+    return route(along, sideOf(cell.lane), upOf(cell.level) + 2.2f);
+}
+
+TrackRun::TrackRun(unsigned int seed) : m_random(seed * 2654435761u + 1u)
+{
+    m_headAlong = kStart;
+    m_speed = kSlowest;
+    m_points.push_back(route(kStart));
+    m_marks.push_back({kStart, 0.0f, 0.0f});
+    m_train = 8.0f; // (its cars behind it on rails too)
+    while (lastPlace() < m_train + 2.0f)
+        lay();
+    Row first;
+    first.along = m_headAlong + (kFirstRow - kWideGap) / unitsAt(m_headAlong);
+    first.passed = true; // (nothing in it: the ones after it are planned from it)
+    m_rows.push_back(first);
+    for (int i = 0; i < 8; ++i)
+        plan();
+}
+
+unsigned int TrackRun::roll(unsigned int sides)
+{
+    m_random ^= m_random << 13; // (xorshift)
+    m_random ^= m_random >> 17;
+    m_random ^= m_random << 5;
+    return (m_random >> 8) % sides;
 }
 
 int TrackRun::score() const
 {
-    return static_cast<int>(m_distance) + 50 * m_taken;
+    return static_cast<int>(m_distance) + 25 * m_taken;
 }
 
-bool TrackRun::solid(float x, float y, float z) const
+void TrackRun::turn(int by)
 {
-    for (const Pillar &p : m_pillars)
-        if (fabsf(x - p.foot.x) < p.half && fabsf(z - p.foot.z) < p.half && y < p.height)
-            return true;
-    return CanyonShape::rockAt(x, y, z);
+    if (!over())
+        m_cell.lane = (std::max)(0, (std::min)(kLanes - 1, m_cell.lane + by));
+}
+
+void TrackRun::climb(int by)
+{
+    if (!over())
+        m_cell.level = (std::max)(0, (std::min)(kLevels - 1, m_cell.level + by));
+}
+
+void TrackRun::pilot()
+{
+    // to the open place of the next row its rails have not reached
+    for (const Row &row : m_rows)
+    {
+        if (row.along < m_headAlong + 2.0f / unitsAt(m_headAlong))
+            continue;
+        m_cell = row.open;
+        return;
+    }
 }
 
 Pnt3f TrackRun::at(float place) const
@@ -158,97 +188,98 @@ Pnt3f TrackRun::directionAt(float place) const
     return way;
 }
 
-void TrackRun::plan(int section)
+// The rows get harder from one in the way to all but one.
+void TrackRun::plan()
 {
-    const float from = static_cast<float>(section);
-    constexpr int kEach = 6;
+    const Row &before = m_rows.back();
+    const float done = (before.along - kStart) / static_cast<float>(CanyonShape::kSections);
+    const float hard = 1.0f - expf(-done * 0.45f); // done: laps
+    Row row;
+    row.along = before.along + (kWideGap + (kNarrowGap - kWideGap) * hard) / unitsAt(before.along);
+    // (not in a gate: what stands there is hard to see)
+    for (int i = 0; i < kWayCount; ++i)
+    {
+        const float lap = static_cast<float>(CanyonShape::kSections);
+        float off = row.along - kWays[i].along;
+        off -= lap * floorf(off / lap + 0.5f);
+        const float units = off * unitsAt(row.along);
+        if (fabsf(units) < 12.0f)
+            row.along += (12.0f - units) / unitsAt(row.along);
+    }
+    // from the open place before, one lane over at the most
+    row.open = before.open;
+    const unsigned int way = roll(4);
+    if (way < 2)
+        row.open.lane = before.open.lane == 1 ? (way == 0 ? 0 : 2) : 1;
+    if (way == 2 || (way < 2 && hard > 0.35f && roll(3) == 0))
+        row.open.level = 1 - before.open.level;
+    // (staying where it is, there is still something beside it)
+    if (way == 3)
+        row.blocked[row.open.lane == 1 ? roll(2) * 2 : 1][row.open.level] = true;
+    if (row.open.level != before.open.level && way == 2)
+    {
+        // low blocks right across, to be climbed over, or high ones to go under
+        for (auto &lane : row.blocked)
+            lane[1 - row.open.level] = true;
+        if (hard > 0.3f)
+            for (int lane = 0; lane < kLanes; ++lane)
+                if (lane != row.open.lane && roll(100) < static_cast<unsigned int>(90.0f * hard))
+                    row.blocked[lane][row.open.level] = true;
+    }
+    else
+    {
+        // towers in the other lanes; the one it came from always has one
+        for (int lane = 0; lane < kLanes; ++lane)
+            if (lane != row.open.lane &&
+                (lane == before.open.lane ||
+                 roll(100) < 25u + static_cast<unsigned int>(65.0f * hard)))
+                row.blocked[lane][0] = row.blocked[lane][1] = true;
+        if (row.open.level != before.open.level)
+            row.blocked[row.open.lane][before.open.level] = true;
+    }
+    // crystals lead there: from half way on, and through it
+    constexpr int kEach = 3;
     for (int i = 0; i < kEach; ++i)
     {
-        const float along = from + (static_cast<float>(i) + 0.5f) / static_cast<float>(kEach);
-        float radius = 0.0f, height = 0.0f;
-        lineAt(along, radius, height);
-        m_crystals.push_back({onRing(along, radius, height + 2.0f), section, -1.0f});
+        const float t = 0.55f + 0.225f * static_cast<float>(i);
+        Crystal crystal;
+        crystal.along = before.along + (row.along - before.along) * t;
+        crystal.position = middleOf(crystal.along, row.open);
+        m_crystals.push_back(crystal);
     }
-    const int lap = section / CanyonShape::kSections;
-    const int count = (std::min)(5, lap * 2);
-    for (int i = 0; i < count; ++i)
-    {
-        const auto roll = [&](unsigned int which) {
-            return static_cast<float>(
-                       PixelArt::hash(section * 16 + i, static_cast<int>(which), m_seed) % 1000u) /
-                   1000.0f;
-        };
-        const float along = from + roll(0);
-        float radius = 0.0f, height = 0.0f;
-        lineAt(along, radius, height);
-        const float off = (11.0f + 22.0f * roll(1)) * (roll(2) < 0.5f ? -1.0f : 1.0f);
-        const Pnt3f foot = onRing(along, radius + off, 0.0f);
-        m_pillars.push_back(
-            {foot, 2.5f + 1.5f * roll(3), height + 8.0f + 14.0f * roll(4), section});
-    }
+    m_rows.push_back(row);
 }
 
-void TrackRun::lay(const Steering &steering)
+void TrackRun::lay()
 {
-    if (m_headBlocked)
-        return;
-    const float lead = (static_cast<float>(m_points.size()) - 2.0f - m_train) * kSpacing;
+    const float lead = (lastPlace() - m_train) * kSpacing;
     const float wanted = kLeadUnits + kLeadSeconds * m_speed;
-    const float fast = (std::max)(0.0f, m_speed + (wanted - lead) * 1.5f);
-    const float radius = (std::max)(1.0f, sqrtf(m_head.x * m_head.x + m_head.z * m_head.z));
-
-    // the ends of the world turn it back by themselves
-    float turn = (std::max)(-1.0f, (std::min)(1.0f, steering.turn));
-    float climb = (std::max)(-1.0f, (std::min)(1.0f, steering.climb));
-    const float outward = (cosf(m_yaw) * m_head.x + sinf(m_yaw) * m_head.z) / radius;
-    if (radius > 236.0f && outward > -0.2f)
-        turn = 1.0f; // (the middle is on the right)
-    if (radius < 96.0f && outward < 0.2f)
-        turn = -1.0f;
-    const float ease = 1.0f - expf(-kEase * kStep);
-    // left alone it follows the ring and goes level
-    m_yawRate += (turn * kTurnRate + fast / radius - m_yawRate) * ease;
-    float slope = climb * kSteepest;
-    if (m_head.y > kCeiling - 8.0f)
-        slope = (std::min)(slope, (kCeiling - m_head.y) * 0.1f);
-    const float floor = groundAt(m_head.x, m_head.z) + 2.0f;
-    const Pnt3f way = heading();
-    const float ahead = groundAt(m_head.x + way.x * 10.0f, m_head.z + way.z * 10.0f) + 2.0f;
-    const float low = (std::max)(floor, ahead);
-    if (m_head.y < low + 7.0f)
-        slope = (std::max)(slope, (low - m_head.y) * 0.14f);
-    const float rate = (std::max)(-kClimbRate, (std::min)(kClimbRate, (slope - m_pitch) * 5.0f));
-    m_pitchRate += (rate - m_pitchRate) * ease;
-    m_yaw += m_yawRate * kStep;
-    m_pitch += m_pitchRate * kStep;
-
+    const float fast = (std::max)(0.0f, m_speed + (wanted - lead) * 3.0f);
+    // to the middle of its lane like a spring that does not swing over
+    const auto toward = [](float &place, float &speed, float to) {
+        speed += (kSpring * kSpring * (to - place) - 2.0f * kSpring * speed) * kStep;
+        place += speed * kStep;
+    };
+    toward(m_side, m_sideSpeed, sideOf(m_cell.lane));
+    toward(m_up, m_upSpeed, upOf(m_cell.level));
     const float piece = fast * kStep;
-    const Pnt3f go = heading();
-    const float before = atan2f(m_head.z, m_head.x);
-    m_head = Pnt3f(m_head.x + go.x * piece, (std::max)(m_head.y + go.y * piece, 1.0f),
-                   m_head.z + go.z * piece);
-    float round = atan2f(m_head.z, m_head.x) - before;
-    round -= 2.0f * kPi * floorf(round / (2.0f * kPi) + 0.5f);
-    m_headAngle += round;
+    m_headAlong += piece / unitsAt(m_headAlong);
     m_sinceLaid += piece;
     if (m_sinceLaid >= kSpacing)
     {
         m_sinceLaid -= kSpacing;
-        m_points.push_back(m_head);
+        m_points.push_back(route(m_headAlong, m_side, m_up));
+        m_marks.push_back({m_headAlong, m_side, m_up});
     }
-    Pnt3f side, up;
-    makeTrackFrame(go, side, up);
-    for (const float across : {-1.7f, 0.0f, 1.7f})
-        for (const float high : {0.8f, 2.6f, 4.4f})
-            if (solid(m_head.x + side.x * across + up.x * high,
-                      m_head.y + side.y * across + up.y * high,
-                      m_head.z + side.z * across + up.z * high))
-                m_headBlocked = true;
-    if (m_headBlocked) // the rails end in the rock
-        for (int i = 0; i < 2; ++i)
-            m_points.push_back(Pnt3f(m_head.x + go.x * kSpacing * static_cast<float>(i),
-                                     m_head.y + go.y * kSpacing * static_cast<float>(i),
-                                     m_head.z + go.z * kSpacing * static_cast<float>(i)));
+}
+
+TrackRun::Mark TrackRun::markAt(float place) const
+{
+    const size_t i = (std::min)(static_cast<size_t>((std::max)(0.0f, place)), m_marks.size() - 2);
+    const float t = (std::min)(1.0f, place - static_cast<float>(i));
+    const Mark &a = m_marks[i], &b = m_marks[i + 1];
+    return {a.along + (b.along - a.along) * t, a.side + (b.side - a.side) * t,
+            a.up + (b.up - a.up) * t};
 }
 
 void TrackRun::moveTrain()
@@ -258,10 +289,18 @@ void TrackRun::moveTrain()
     const float cruise = kCruise + kFaster * fuller + m_push;
     m_push -= m_push * 0.8f * kStep;
     m_speed += ((cruise - m_speed) * kMotor - kWeight * way.y) * kStep;
+    m_speed = (std::max)(kSlowest * 0.6f, m_speed);
     const float d = 0.05f;
     const float perPlace = (std::max)(1.0f, apart(at(m_train - d), at(m_train + d)) / (2.0f * d));
-    m_train += m_speed * kStep / perPlace;
+    m_train = (std::min)(m_train + m_speed * kStep / perPlace, lastPlace());
     m_distance += m_speed * kStep;
+    const Mark here = markAt(m_train);
+    const float laps = (here.along - kStart) / static_cast<float>(CanyonShape::kSections);
+    if (static_cast<int>(laps) > m_laps)
+    {
+        ++m_laps;
+        m_hearts = (std::min)(kHearts, m_hearts + 1);
+    }
     const Pnt3f front = at(m_train);
     const Pnt3f middle(front.x, front.y + 2.0f, front.z);
     for (Crystal &crystal : m_crystals)
@@ -271,12 +310,27 @@ void TrackRun::moveTrain()
             ++m_taken;
             m_push += kPushEach;
         }
-    if (m_headBlocked && m_train >= lastPlace() - 0.8f)
-        m_end = End::HitRock;
-    else if (m_speed < kStall)
-        m_end = End::Stalled;
-    if (m_end == End::HitRock)
-        crash();
+    for (Row &row : m_rows)
+    {
+        if (row.passed || row.along > here.along)
+            continue;
+        row.passed = true;
+        for (int lane = 0; lane < kLanes; ++lane)
+            for (int level = 0; level < kLevels; ++level)
+                if (row.blocked[lane][level] && fabsf(here.side - sideOf(lane)) < kHitSide &&
+                    fabsf(here.up - upOf(level)) < kHitUp && sinceHit() > kSafeSeconds)
+                {
+                    row.hitAt = m_hitAt = m_seconds;
+                    row.hit = {lane, level};
+                    m_speed *= 0.6f;
+                    m_push = 0.0f;
+                    if (--m_hearts <= 0)
+                    {
+                        crash();
+                        return;
+                    }
+                }
+    }
 }
 
 void TrackRun::crash()
@@ -296,66 +350,36 @@ void TrackRun::crash()
     m_wreck.begin(cars, m_speed, RidePhysics::Outcome::HitRock, 0.0f);
 }
 
-void TrackRun::step(const Steering &steering)
+void TrackRun::step()
 {
     m_seconds += kStep;
-    if (m_end == End::Running)
+    if (over())
     {
-        lay(steering);
-        moveTrain();
-    }
-    else
         m_since += kStep;
-    // the sections ahead are planned, what is behind forgotten
-    const float along = m_headAngle / sectionAngle();
-    if (along + 2.5f > static_cast<float>(m_planned))
-    {
-        plan(m_planned++);
-        const int kept = static_cast<int>(floorf(along)) - 1;
-        const auto past = [kept](const auto &thing) { return thing.section < kept; };
-        m_crystals.erase(std::remove_if(m_crystals.begin(), m_crystals.end(), past),
-                         m_crystals.end());
-        m_pillars.erase(std::remove_if(m_pillars.begin(), m_pillars.end(), past), m_pillars.end());
+        return;
     }
+    lay();
+    moveTrain();
+    // ahead there is always enough to see, and what is behind is forgotten
+    if (m_rows.back().along < m_headAlong + 2.6f)
+        plan();
+    const float behind = markAt(m_train).along - 0.5f;
+    const auto past = [behind](const auto &thing) { return thing.along < behind; };
+    m_rows.erase(std::remove_if(m_rows.begin(), m_rows.end(), past), m_rows.end());
+    m_crystals.erase(std::remove_if(m_crystals.begin(), m_crystals.end(), past), m_crystals.end());
 }
 
-void TrackRun::advance(float seconds, const Steering &steering)
+void TrackRun::advance(float seconds)
 {
-    m_left += (std::min)(seconds, 0.1f);
+    seconds = (std::min)(seconds, 0.1f); // (a hitch is no reason to jump)
+    m_left += seconds;
     while (m_left >= kStep)
     {
         m_left -= kStep;
-        step(steering);
+        step();
     }
-    if (m_end != End::Running && m_wreck.active() && m_since < 12.0f)
-        m_wreck.advance((std::min)(seconds, 0.1f),
-                        [this](float x, float y, float z) { return solid(x, y, z); });
-}
-
-TrackRun::Steering TrackRun::pilot() const
-{
-    const Pnt3f way = heading();
-    const Pnt3f *next = nullptr;
-    float nearest = 1.0e9f;
-    for (const Crystal &c : m_crystals)
-    {
-        const float x = c.position.x - m_head.x, z = c.position.z - m_head.z;
-        const float away = sqrtf(x * x + z * z);
-        if (x * way.x + z * way.z > 14.0f && away < nearest)
-        {
-            nearest = away;
-            next = &c.position;
-        }
-    }
-    Steering steering;
-    if (!next)
-        return steering;
-    float off = atan2f(next->z - m_head.z, next->x - m_head.x) - m_yaw;
-    off -= 2.0f * kPi * floorf(off / (2.0f * kPi) + 0.5f);
-    steering.turn = (std::max)(-1.0f, (std::min)(1.0f, off * 3.0f));
-    const float slope = atan2f(next->y - 2.0f - m_head.y, nearest);
-    steering.climb = (std::max)(-1.0f, (std::min)(1.0f, slope * 1.6f));
-    return steering;
+    if (over() && m_since < 12.0f)
+        m_wreck.advance(seconds, CanyonShape::rockAt);
 }
 
 void TrackRun::window(CTrack &track) const

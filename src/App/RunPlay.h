@@ -1,9 +1,9 @@
 /************************************************************************
      File:        RunPlay.h
 
-     Comment:     Track Rush as it is played: the keys held steer the rails
-                  (TrackRun), a camera flies behind their open end, and what
-                  is laid, the crystals and the pillars are given to the
+     Comment:     Track Rush as it is played: each press of a key moves the
+                  rails one lane (TrackRun), a camera flies behind the train,
+                  and the rails, the crystals and the rows are given to the
                   scene as boxes (TrainModel::setProps). TrialPlay puts it on
                   the window's track and settings and takes it off again.
 
@@ -47,10 +47,8 @@ class RunPlay
     TrainWindow &m_tw;
     TrackRun m_run;
     bool m_active = false, m_itself = false;
-    bool m_held[4] = {}; // left, right, up, down
+    bool m_held[4] = {}; // left, right, up, down: only a new press counts
     unsigned int m_seed = 1;
-    // the camera: which way it looks, what at and from how far
-    float m_yaw = 0.0f, m_distance = 60.0f;
-    Pnt3f m_target;
+    float m_high = 20.0f; // the camera over the way
     bool m_record = false;
 };
