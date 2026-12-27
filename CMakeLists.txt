@@ -259,6 +259,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/Vulkan/VulkanRenderer.h src/Render/Vulkan/VulkanRenderer.cpp
     src/Render/Vulkan/VulkanResources.h src/Render/Vulkan/VulkanResources.cpp
     src/Render/Vulkan/VulkanTerrain.h src/Render/Vulkan/VulkanTerrain.cpp
+    src/Render/Common/TrackSpans.h
     src/Render/Vulkan/VulkanRide.h src/Render/Vulkan/VulkanRide.cpp
     src/Render/Vulkan/VulkanScene.h src/Render/Vulkan/VulkanScene.cpp
     src/Render/Vulkan/VulkanSea.h src/Render/Vulkan/VulkanSea.cpp

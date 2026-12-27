@@ -147,9 +147,8 @@ struct Result
     int chunksDrawn = 0;          // of the island, by VulkanTerrain in the last frame
     int terrainDraws = 0;         // ... in this many draw calls
     std::string islandError;      // why the island could not go on the card
-    int rideDraws = 0;            // VulkanRide's draw calls in the last frame:
-                                  // 2 for the track, then one a train part (with
-                                  // the sea, that in each of its two pictures)
+    int rideDraws = 0;            // track and train, summed over all pictures
+    int trackDraws = 0;           // visible track spans only
     int trainParts = 0;           // the train's parts in the last frame
     int trestleDraws = 0;         // the trestles' draw calls in the last frame (step 10a;
                                   // with the sea, into both its pictures)

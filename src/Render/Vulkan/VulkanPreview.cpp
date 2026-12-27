@@ -754,6 +754,7 @@ void takeResult(const Window &window, Result &result)
     result.interfaceVertices = window.gui.lastVertexCount();
     result.chunksDrawn = scene.terrain().chunksDrawn();
     result.terrainDraws = scene.terrain().drawCalls();
+    result.trackDraws = ride ? scene.ride().trackDraws() : 0;
     result.rideDraws = ride ? scene.ride().drawCalls() : 0;
     result.trestleDraws = trestles ? scene.trestles().drawCalls() : 0;
     result.movingDraws = movers ? scene.movers().drawCalls() : 0;

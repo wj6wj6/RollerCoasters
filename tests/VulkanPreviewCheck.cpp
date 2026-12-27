@@ -199,7 +199,8 @@ int main(int argc, char **argv)
                "chunks of it were drawn (VulkanTerrain)");
         // with the sea, once into each of its pictures (the camera circles
         // above the water: the reflection and the scene), as --doctor counts
-        expect(run.trainParts > 0 && run.rideDraws == 2 * (2 + run.trainParts),
+        expect(run.trainParts > 0 && run.trackDraws >= 4 &&
+                   run.rideDraws == run.trackDraws + 2 * run.trainParts,
                "the ride was drawn with it, into the reflection and the scene");
         // Step 10a: on its trestles, worked out from the island's grid
         std::printf("trestles: %d draw calls\n", run.trestleDraws);
@@ -293,7 +294,8 @@ int main(int argc, char **argv)
                     run.error.empty() ? "" : ", error: ", run.error.c_str());
         expect(run.end == VulkanPreview::End::Closed && run.rideError.empty(),
                "the Grand Tour's track went onto the card");
-        expect(run.trainParts > 0 && run.rideDraws == 2 + run.trainParts,
+        expect(run.trainParts > 0 && run.trackDraws == 2 &&
+                   run.rideDraws == run.trackDraws + run.trainParts,
                "the track (wood, iron) and every part of the train were drawn (VulkanRide)");
         expect(!run.sunLit && run.shadowPasses == 0,
                "Lighting: Basic draws no shadow maps (the fixed lights, as step 6)");

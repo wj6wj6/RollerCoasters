@@ -1,5 +1,9 @@
 # 效能畫面（F3）與 --benchmark
 
+## Vulkan 軌道效能
+
+以 Classic Faithful 32x、Vulkan High 執行 `benchmark -Name ride-track`，比較報告中 Track 的 GPU 毫秒與整幀成本。在 Auto Ride 開場、雪山彎道、海底與海灣確認軌道兩側、鏡面倒影和陰影沒有缺段。保留解析度與特效，分段繪製時 draw calls 可能增加。
+
 ## 有什麼
 
 - F3（`Controls` 的 `Performance Screen`，可改鍵）切換效能畫面，像方塊遊戲的 F3 除錯畫面，灰底白字蓋在場景上，取代左上角按鍵提示：

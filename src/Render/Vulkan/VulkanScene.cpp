@@ -467,7 +467,8 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
         // camera under it only with the sea (and never from Top), HDR with
         // the sea's pictures
         LightingFrame frame = *in.lighting;
-        frame.awakening = TourShow::awakening(in.show);
+        frame.guideCue = in.show;
+        frame.awakening = TourShow::awakening(frame.guideCue);
         frame.hasFocus = true;
         for (int k = 0; k < 3; ++k)
             frame.focus[k] = in.eye[k] + in.look[k] / length * kShadowReach * 0.55f;
@@ -486,7 +487,8 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
     }
     LightingFrame frame;
     frame.timeOfDay = in.hour;
-    frame.awakening = TourShow::awakening(in.show);
+    frame.guideCue = in.show;
+    frame.awakening = TourShow::awakening(frame.guideCue);
     frame.shadows = true;
     frame.headlight = true;
     frame.time = in.seconds;

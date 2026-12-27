@@ -73,6 +73,9 @@ flowchart LR
     Show --> Story
     Story -->|storyLight 取樣光點離開時的位置| SparksOpening[TourSparks / 光點落在兩軌後向外散開]
     Story -->|字幕| Window
+    Story -->|位置、贈色情境與熄滅時機| SunPlan
+    SunPlan -->|小光位置與顏色，材質漫反射及高光| SunGlsl
+    SunPlan -->|小光隨波面法線反射| SeaUniforms
     Story -->|小光開場路徑| Garden[LandWorld Scene.prepareGarden / 花和燈籠依距離排定時間]
     Garden -->|保留地景原始頂點與貼圖| Movers[LandWorld movingPacked / 花開、亮燈、動物轉向]
     Story -->|當下光球位置| Movers
@@ -86,6 +89,8 @@ flowchart LR
     Show -->|開場車位與演出時間| Opening[TrackOpening / 枕木與鋼軌繪製範圍]
     Opening --> Rails
     Opening --> VkRide
+    Rails -->|依索引計算軌道區段包圍盒| Spans[TrackSpans]
+    Spans -->|各視角獨立剔除並合併相鄰可見範圍| VkRide
     Show -->|awakening 經 SunLight 還原曝光與飽和度| SeaPlan
     Show -->|車頭與追車的 FOV、取景時機| View
     Show -->|framing 僅在自動運鏡混合完畢後調整珊瑚礁和煙火視線| Cameras

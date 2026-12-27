@@ -450,7 +450,8 @@ void TrainView::advanceWeather(float time)
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
-    frame.awakening = TourShow::awakening(static_cast<float>(tw->showClock));
+    frame.guideCue = static_cast<float>(tw->showClock);
+    frame.awakening = TourShow::awakening(frame.guideCue);
     frame.shadows = tw->settings.graphics.shadowsOn();
     frame.headlight = tw->settings.graphics.headlight;
     frame.materials = tw->settings.graphics.materials ? &tw->materials : nullptr;

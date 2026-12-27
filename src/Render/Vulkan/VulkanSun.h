@@ -457,6 +457,7 @@ class VulkanSun : public VulkanRenderer::Overlay
         float scene[4];        // clipBelowY, 1 for HDR out, night, wetness
         float headPosition[4]; // the headlight (step 10a); w: 1 when on
         float headDirection[4];
+        float guidePos[4], guideColor[4];
         float headColour[4];
         // Step 10c: the special materials (AdvancedLighting's uZenith,
         // uHorizon, uMatA, uMatB)

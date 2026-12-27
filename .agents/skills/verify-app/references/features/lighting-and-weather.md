@@ -1,5 +1,9 @@
 # 光影、時間與天氣
 
+## Auto Ride 小光
+
+以 Classic Faithful 32x 執行 `smoke -Only story-glow`，比較 OpenGL High 與 Vulkan High。開場枕木呈暖色，巨鯨送色後轉青，深海熄滅時沒有殘光，破牆時短暫變亮。檢視海灣水面的高光隨視角與波浪移動。燈光只用於進階光照，範圍內不另外計算遮蔽，Classic 維持原樣。
+
 ## 有什麼
 
 - `Video Settings`（[ADR 0032](../../../../../docs/adr/0032-video-settings-presets.md)）：`Graphics` 預設檔 `Classic`／`Low`／`Medium`／`High`（預設；只有內顯時第一次是 `Medium`），一次設好下面的細項；改了細項顯示 `Custom`，改回去恢復。細項：`Lighting`（`Shader`：shader 逐像素光照、跟著鏡頭的 shadow map；`Classic`：固定管線）、`Shadows`（`Off`／`Low`／`Medium`／`High`／`Ultra`，第 3 期；`Classic` 只有開關）、`Bloom`、`God Rays`（太陽光束，第 2 期從 Bloom 分出來，只有 `High` 開）、`SSAO`、`Block Reflections`（同 `Materials...` 的 `Reflections`），以及不受預設檔影響的 `Headlight`。`Classic` 用不到的細項變灰。全部存在 `data/options.txt`，重開沿用。
