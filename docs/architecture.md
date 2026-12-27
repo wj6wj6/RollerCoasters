@@ -66,6 +66,9 @@ flowchart LR
     Score -->|elapsedAt 換算事件時刻| Pace
     Pace -->|反查演出位置| Show[TourShow / 弧長查表、演出事件、日照與視角]
     Show -->|trainU| Track
+    Show -->|石拱飛行姿勢與翼膜輪廓| DragonDepth[TourShow::dragonShadow]
+    DragonDepth -->|OpenGL 近景陰影| GLWing[TrainView::drawUnderwater]
+    DragonDepth -->|Vulkan 近景陰影，單次繪製| VKWing[VulkanSeaLife::recordShadow]
     Show -->|timeOfDay| Settings
     Show -->|車頭與追車的 FOV、取景時機| View
     Show -->|framing 僅在自動運鏡混合完畢後調整珊瑚礁和煙火視線| Cameras

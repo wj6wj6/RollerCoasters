@@ -86,6 +86,8 @@ $Scenarios = @(
     @{ Name = 'flock-dive'; Args = @('--tour-at', '40.72', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'flock-clear'; Args = @('--tour-at', '41.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-canopy'; Args = @('--tour-at', '40.72', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wing-shadow-gl'; Args = @('--tour-at', '42.3', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-wing-shadow-vk'; Args = @('--tour-at', '42.3', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-wingspan'; Args = @('--tour-at', '42', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-emerge'; Args = @('--tour-at', '40.53', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-leaves'; Args = @('--tour-at', '40.66', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

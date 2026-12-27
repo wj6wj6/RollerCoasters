@@ -1,5 +1,6 @@
 #include "Track.H"
 #include "TourShow.h"
+#include "TourScenes.h"
 #include "GrandTour.h"
 #include "SeaBuild.h"
 #include "WorldShape.h"
@@ -296,6 +297,16 @@ int main()
     const auto flightCue = [](double seconds) {
         return static_cast<float>(TourShow::advance(41.1, seconds));
     };
+    // Fine shadow geometry follows the pose without carrying state over a seek.
+    const auto shadow = TourShow::dragonShadow(42.f);
+    if (shadow.empty() || shadow.size() % 3 != 0 || shadow == TourShow::dragonShadow(42.3f) ||
+        !TourShow::dragonShadow(-1).empty() || !TourShow::dragonShadow(46).empty() ||
+        shadow != TourShow::dragonShadow(42.f))
+        return 1;
+    for (const auto &point : shadow)
+        for (float coordinate : point)
+            if (!std::isfinite(coordinate))
+                return 1;
     // Check the flock independently of the frame rate and seek order.
     for (float dt : {-1.f, 1.2f, -2.8f, -1.f})
     {

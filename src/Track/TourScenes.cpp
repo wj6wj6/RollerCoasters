@@ -14,6 +14,7 @@
 #include "TourScenes.h"
 #include "CaveLayout.h"
 #include "GrandTour.h"
+#include "MatrixMath.h"
 #include "SeaBuild.h"
 #include "SeaLife.h"
 #include "TourShow.h"
@@ -343,12 +344,11 @@ void startledFlock(Life &life, float seconds)
         life.pop();
     }
 }
-} // namespace
 
-void tourArch(Life &life, float t)
+constexpr float impactCue = 41.1f;
+
+float archFrame(Life &life, float t)
 {
-    if (t < 35 || t > 45)
-        return;
     float a[3], b[3];
     float u = TourShow::position(42.3f);
     ridePoint(u, 3, a);
@@ -356,12 +356,83 @@ void tourArch(Life &life, float t)
     life.push();
     life.translate(a[0], a[1], a[2]);
     life.rotate(57.29578f * atan2f(b[0] - a[0], b[2] - a[2]), 0, 1, 0);
-    // Anchor the dive to the arch, but keep the dragon independent of train braking.
-    constexpr float impactCue = 41.1f;
+    return static_cast<float>(TourShow::elapsedAt(t) - TourShow::elapsedAt(impactCue));
+}
+
+void archDragon(Life &life, float seconds)
+{
+    life.surface = Surface::Scales;
+    life.rotate(-34, 0, 1, 0);
+    flyDragon(life, 1.62f * seconds);
+}
+
+bool archVisible(float t)
+{
+    return t >= 35 && t <= 45;
+}
+} // namespace
+
+std::vector<ScenePoint> dragonShadow(float t)
+{
+    std::vector<ScenePoint> triangles;
+    if (!archVisible(t))
+        return triangles;
+    std::vector<OceanWorld::Box> boxes;
+    Life life(boxes);
+    const float seconds = archFrame(life, t);
+    archDragon(life, seconds);
+    life.pop();
+    triangles.reserve(boxes.size() * 36 + 960);
+    for (const auto &box : boxes)
+    {
+        const auto point = [&](float x, float y, float z) {
+            const float local[] = {x, y, z};
+            ScenePoint world;
+            transformPoint(box.model, local, world.data());
+            return world;
+        };
+        // The only zero-height panels in the untextured pose are the two
+        // wing tips. Use the painted alpha edge, including the three spurs.
+        if (box.lo[1] == box.hi[1])
+        {
+            static const auto edge = [] {
+                const auto atlas = tourAtlas();
+                std::array<float, 80> result{};
+                for (int x = 0; x < 80; ++x)
+                    for (int z = 0; z < 64; ++z)
+                        if (atlas.rgba[4 * (z * Sea::tourWidth + 64 + x) + 3])
+                            result[x] = fminf(1, (z + 0.5f) / 63);
+                return result;
+            }();
+            for (int i = 0; i < 80; ++i)
+            {
+                const float step = (box.hi[0] - box.lo[0]) / 80;
+                const float x = box.lo[0] + i * step;
+                const float z = box.hi[2] * edge[i];
+                const auto a = point(x, 0, 0), b = point(x + step, 0, 0);
+                const auto c = point(x + step, 0, z), d = point(x, 0, z);
+                triangles.insert(triangles.end(), {a, b, c, a, c, d});
+            }
+            continue;
+        }
+        for (int face = 0; face < 24; face += 4)
+            for (int index : {0, 1, 2, 0, 2, 3})
+            {
+                const float *corner = SeaCreatures::kCube[face + index].corner;
+                triangles.push_back(point(corner[0] ? box.hi[0] : box.lo[0],
+                                          corner[1] ? box.hi[1] : box.lo[1],
+                                          corner[2] ? box.hi[2] : box.lo[2]));
+            }
+    }
+    return triangles;
+}
+
+void tourArch(Life &life, float t)
+{
+    if (!archVisible(t))
+        return;
+    const float seconds = archFrame(life, t);
     const float age = t - impactCue;
-    const float seconds =
-        static_cast<float>(TourShow::elapsedAt(t) - TourShow::elapsedAt(impactCue));
-    const float flight = 1.62f * seconds;
     for (int side : {-1, 1})
     {
         life.push();
@@ -448,10 +519,7 @@ void tourArch(Life &life, float t)
             life.pop();
         }
     }
-    life.surface = Surface::Scales;
-    // Aim across the tracks towards open water, pivoting about the breach.
-    life.rotate(-34, 0, 1, 0);
-    flyDragon(life, flight);
+    archDragon(life, seconds);
     life.pop();
 }
 

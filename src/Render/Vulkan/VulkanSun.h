@@ -151,8 +151,9 @@ class VulkanSun : public VulkanRenderer::Overlay
     // The two shadow maps, the sampler, set 2's layout and one set and
     // uniform buffer for each frame in flight.
     bool start(VulkanRenderer &renderer, std::string &error);
-    void setCasters(const std::vector<Caster *> &casters)
+    void setCasters(const std::vector<Caster *> &casters, Caster *fineOnly = nullptr)
     {
+        m_fineOnly = fineOnly;
         m_casters = casters;
     }
     // Lighting: Sun (true) or Basic (false, the fixed lights of steps 5
@@ -495,6 +496,7 @@ class VulkanSun : public VulkanRenderer::Overlay
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
+    Caster *m_fineOnly = nullptr; // transient, never baked into the coarse map or added to rays
     std::vector<Caster *> m_casters;
     bool m_on = true;
 
