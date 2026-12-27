@@ -205,8 +205,9 @@ bool readTour(const char *text, bool elapsed, Options &options)
 bool readTrial(const char *text, Options &options)
 {
     const std::string value = text;
-    static const char *const names[] = {"rush", "shoot", "photo", "race", "park"};
-    for (int i = 0; i < 5; ++i)
+    static const char *const names[] = {"rush", "shoot", "photo",  "race",
+                                        "park", "beat",  "escape", "stop"};
+    for (int i = 0; i < 8; ++i)
         if (value == names[i])
         {
             options.trial = 7 + i;
@@ -449,7 +450,8 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
-        "                      [--trial <1-6>[:solved]|rush|shoot|photo|race|park\n"
+        "                      [--trial <1-6>[:solved]|rush|shoot|photo|race|park|\n"
+        "                                             beat|escape|stop\n"
         "                       [--trial-at <seconds>]]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"
         "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";

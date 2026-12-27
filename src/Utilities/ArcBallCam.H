@@ -52,6 +52,7 @@
 
 #include "3DUtils.h"
 #include "Input.H"
+#include "Pnt3f.H"
 #include "../Render/Common/MatrixMath.h"
 #include <chrono>
 
@@ -139,6 +140,7 @@ class ArcBallCam
     // `pitchDegrees`; a double click comes back to this. forgetTarget() before
     // setup(): the middle of the world again.
     void lookFrom(const float at[3], float x, float z, float pitchDegrees, float distance);
+    void lookFrom(const Pnt3f &eye, const Pnt3f &at); // the same, from a place
     void forgetTarget();
 
     // Where it is and what it orbits, to come back to later: not the field of

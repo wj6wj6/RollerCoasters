@@ -53,6 +53,8 @@
 
 #include <math.h>
 
+#include <algorithm>
+
 #include "SystemGL.h"
 
 #include "Platform.H"
@@ -290,6 +292,14 @@ void ArcBallCam::lookFrom(const float at[3], float x, float z, float pitchDegree
     homePitch = pitchDegrees * 3.14159265f / 180.0f;
     aimed = true;
     setup(wind, fieldOfView, distance, isx, isy, isz);
+}
+
+void ArcBallCam::lookFrom(const Pnt3f &eye, const Pnt3f &at)
+{
+    const float x = eye.x - at.x, y = eye.y - at.y, z = eye.z - at.z;
+    const float flat = (std::max)(0.01f, sqrtf(x * x + z * z));
+    const float to[3] = {at.x, at.y, at.z};
+    lookFrom(to, x / flat, z / flat, atan2f(y, flat) * 57.29578f, sqrtf(flat * flat + y * y));
 }
 
 void ArcBallCam::forgetTarget()

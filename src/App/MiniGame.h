@@ -55,6 +55,11 @@ class MiniGame
     {
         return false;
     }
+    // Every turn of the window's loop: is it being played now, not held by
+    // the menu, a pause or another window? For what makes a sound.
+    virtual void playing(bool)
+    {
+    }
     // Is the track there to be edited, and the hotbar to be used?
     virtual bool edits() const
     {
@@ -72,6 +77,11 @@ class MiniGame
     // Turns the rider's head (the Train camera) toward a direction, by at
     // most so many degrees.
     void lookAlong(const Pnt3f &way, float most) const;
+    // The window's own train and track out of the picture: the game brings
+    // its own rails and cars.
+    void clearRails() const;
+    void hideTrain() const;
+    void look(const Pnt3f &eye, const Pnt3f &at) const; // the World camera
     bool solid(const Pnt3f &at) const;
     // In the interface's units; false when it is behind the camera.
     bool onScreen(const ui::Gui &gui, const Pnt3f &at, int &x, int &y) const;

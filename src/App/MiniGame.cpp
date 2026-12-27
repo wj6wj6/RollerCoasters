@@ -10,8 +10,10 @@
 #include <math.h>
 
 #include <algorithm>
+#include <array>
 
 #include "TrackRenderer.H"
+#include "TrainModel.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
 #include "TransformGizmo.h"
@@ -59,6 +61,26 @@ void MiniGame::lookAlong(const Pnt3f &way, float most) const
     const float away = (std::max)(0.001f, hypotf(right, higher));
     const float part = (std::min)(1.0f, most / away);
     m_tw.trainView->cameras.headLook.turn(right * part, higher * part);
+}
+
+void MiniGame::clearRails() const
+{
+    m_tw.settings.world = WorldKind::Flat;
+    m_tw.settings.laying = true;
+}
+
+void MiniGame::hideTrain() const
+{
+    std::vector<std::array<float, 16>> cars(TrainModel::PlacementCache::kVehicleCount);
+    for (std::array<float, 16> &car : cars)
+        car = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -600, 0, 1};
+    TrainModel::setDerailed(cars);
+}
+
+void MiniGame::look(const Pnt3f &eye, const Pnt3f &at) const
+{
+    if (m_tw.settings.camera == CameraView::World)
+        m_tw.trainView->cameras.arcball.lookFrom(eye, at);
 }
 
 bool MiniGame::solid(const Pnt3f &at) const

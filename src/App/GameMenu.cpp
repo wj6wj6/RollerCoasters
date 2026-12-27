@@ -953,41 +953,49 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
              ui::Align::Center);
 }
 
-// The mini games, a row each with a line about it, the canyon's two last.
+// The mini games, two to a row; the line under them is about the one the mouse
+// is on.
 void GameMenu::drawGames(TrainWindow &tw, ui::Gui &gui)
 {
     title(gui, "Mini Games");
     const int cx = gui.width() / 2;
-    constexpr int kRow = 27;
-    int y = top(gui) - 8;
-    const auto row = [&](const char *name, const char *about) {
-        const Rect r = {cx - 150, y, 300, kRow - 2};
-        const bool pressed = gui.button(r, "");
-        gui.text(r.x + 8, r.y + 4, name, gui.isHovered(r) ? ui::kYellow : ui::kWhite);
-        gui.text(r.x + 8, r.y + 14, about, {205, 205, 205, 255});
-        y += kRow;
-        return pressed;
+    constexpr int kWide = 146, kRow = 23;
+    const char *about = "Leave a game with Esc";
+    int cell = 0;
+    const auto next = [&](const char *name, const char *line) {
+        const Rect r = {cell % 2 == 0 ? cx - kWide - 2 : cx + 2, top(gui) - 4 + cell / 2 * kRow,
+                        kWide, kButtonH};
+        ++cell;
+        if (gui.isHovered(r))
+            about = line;
+        return gui.button(r, name);
     };
     for (int i = 0; i < MiniGames::kKinds; ++i)
     {
         const auto kind = static_cast<MiniGames::Kind>(i);
-        if (row(MiniGames::name(kind), MiniGames::about(kind)))
+        if (next(MiniGames::name(kind), MiniGames::about(kind)))
         {
             tw.games.enter(kind);
             show(tw, Screen::None);
             return;
         }
     }
-    if (row("Track Rush", "Lay the track while the train runs on it"))
+    if (next("Track Rush", "Lay the track while the train runs on it"))
     {
         tw.trials.enterRun();
         show(tw, Screen::None);
         return;
     }
-    if (gui.button({cx - 150, y + 2, 198, kButtonH}, "Coaster Canyon trials..."))
+    if (next("Canyon Trials...", "Build a coaster, then see if the train gets through"))
+    {
         show(tw, Screen::Trials);
-    if (gui.button({cx + 52, y + 2, 98, kButtonH}, "Back"))
+        return;
+    }
+    if (next("Back", "Leave a game with Esc"))
         back(tw);
+    const int y = top(gui) - 4 + (cell + 1) / 2 * kRow + 2;
+    gui.fill({cx - kWide - 2, y, 2 * kWide + 4, 16}, {0, 0, 0, 120});
+    gui.text(cx, y + 4, about, ui::kYellow, ui::Align::Center);
 }
 
 // Coaster Canyon's trials, a row each with its stars; the whole circuit once

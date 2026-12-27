@@ -1,16 +1,26 @@
-// Plays the four mini games without a window. Ride and Shoot: who aims hits, a run of hits is
+// Plays the mini games without a window. Ride and Shoot: who aims hits, a run of hits is
 // worth more, the dragon can be beaten, and missing never ends it. Photo Safari: nearer and more
 // in the middle is a better picture, rock hides, a ride fills an album. Cart Race: careful wins,
 // always holding the key flies off and still comes round, the race ends. My Theme Park: guests
 // come and pay, what is bought makes the ride better, and five stars can be had in a while.
+// Beat Coaster: the song sounds and never clips, who keeps time wins, who does not may go on.
+// Dragon Escape: right ways are safe for ever, wrong ones end it, a slip is made good. On the
+// Mark: braking on the line is perfect, late a little is still good, and the clock runs out.
+#include "BeatGame.h"
+#include "EscapeGame.h"
 #include "LandWorld.h"
 #include "ParkGame.h"
 #include "PhotoGame.h"
 #include "RaceGame.h"
 #include "ShootGame.h"
+#include "StopGame.h"
+#include "TourAudio.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "Expect.h"
@@ -216,6 +226,138 @@ void checkPark()
     expect(stars == ParkGame::kStars && game.seconds() > 240.0f && game.seconds() < 1200.0f,
            "buying what the shop has makes a park of five stars, in 4 to 20 minutes");
 }
+
+// Presses each note so far off its time (never sooner than a frame's end).
+void playBeat(BeatGame &game, float (*off)(size_t))
+{
+    const std::vector<BeatSong::Note> &notes = BeatSong::notes();
+    game.start();
+    size_t next = 0;
+    while (!game.over())
+    {
+        game.advance(kFrame);
+        while (next < notes.size() && notes[next].at + off(next) <= game.seconds())
+            game.press(notes[next++].key);
+    }
+}
+
+void checkBeat()
+{
+    const std::vector<BeatSong::Note> &notes = BeatSong::notes();
+    bool apart = notes.front().at >= 2.0f, both[2] = {false, false};
+    for (size_t i = 0; i < notes.size(); ++i)
+    {
+        both[notes[i].key] = true;
+        apart = apart && (i == 0 || notes[i].at - notes[i - 1].at > 0.24f);
+    }
+    expect(apart && both[0] && both[1], "the notes come one at a time, for both keys");
+    double all = 0.0;
+    int loudest = 0;
+    for (double t = 0.0; t < static_cast<double>(BeatSong::kLength); t += 0.5)
+    {
+        std::int16_t block[TourAudio::frames * 2];
+        BeatSong::render(t, block);
+        for (const std::int16_t v : block)
+        {
+            loudest = std::max(loudest, std::abs(static_cast<int>(v)));
+            all += static_cast<double>(v) * v;
+        }
+    }
+    const double mean =
+        std::sqrt(all / (static_cast<double>(BeatSong::kLength) * 2.0 * TourAudio::frames * 2.0));
+    std::printf("  beat: %zu notes, loudest %d, mean %.0f\n", notes.size(), loudest, mean);
+    expect(loudest > 8000 && loudest < 25500 && mean > 1000.0, "the song is heard and clean");
+
+    BeatGame game;
+    playBeat(game, [](size_t) { return 0.0f; });
+    const int best = game.score();
+    std::printf("  beat: on time %d points, row %d\n", best, game.longestRow());
+    expect(game.stars() == 3 && game.missed() == 0 &&
+               game.count(BeatGame::Hit::Perfect) == static_cast<int>(notes.size()),
+           "every note on time is perfect");
+    playBeat(game, [](size_t i) { return 0.11f * std::sin(2.3f * static_cast<float>(i)); });
+    std::printf("  beat: 0.11 s off %d points, %d stars\n", game.score(), game.stars());
+    expect(game.stars() >= 2 && game.score() < best, "a little off is good, and worth less");
+    playBeat(game, [](size_t i) { return i % 3 == 0 ? 0.4f : 0.0f; });
+    expect(game.over() && game.stars() <= 2 && game.missed() > 10, "missing never ends the ride");
+    game.start();
+    while (!game.over())
+        game.advance(kFrame);
+    expect(game.score() == 0 && game.stars() == 0, "nothing pressed, nothing won");
+}
+
+void checkEscape()
+{
+    EscapeGame game;
+    game.start(5);
+    for (float t = 0.0f; t < 150.0f; t += kFrame)
+    {
+        game.pilot();
+        game.advance(kFrame);
+    }
+    std::printf("  escape: %d m in 150 s, %d forks, speed %.0f\n", game.metres(), game.passed(),
+                static_cast<double>(game.speed()));
+    expect(!game.over() && game.steps() == EscapeGame::kSteps && game.passed() > 40,
+           "the right ways are safe for ever");
+    float shortest = 1000.0f, longest = 0.0f;
+    for (unsigned int seed = 0; seed < 12; ++seed)
+    {
+        game.start(seed);
+        game.steer(static_cast<int>(seed % 2));
+        while (!game.over() && game.seconds() < 200.0f)
+            game.advance(kFrame);
+        shortest = std::fmin(shortest, game.seconds());
+        longest = std::fmax(longest, game.seconds());
+    }
+    std::printf("  escape: never steering ends it after %.0f to %.0f s\n",
+                static_cast<double>(shortest), static_cast<double>(longest));
+    expect(shortest > 6.0f && longest < 60.0f, "wrong ways end it, but not at once");
+    // one slip, then right again
+    game.start(9);
+    bool slipped = false;
+    for (float t = 0.0f; t < 60.0f; t += kFrame)
+    {
+        game.pilot();
+        if (!slipped && game.passed() == 4)
+            game.steer(1 - game.next()->good);
+        slipped = slipped || game.steps() < EscapeGame::kSteps;
+        game.advance(kFrame);
+    }
+    expect(slipped && game.steps() == EscapeGame::kSteps, "five right ones make a slip good");
+}
+
+// Plays the whole clock, braking so many seconds late (or early).
+void playStop(StopGame &game, float (*late)(int))
+{
+    game.start();
+    while (!game.over() && game.seconds() < 600.0f)
+    {
+        if (game.state() == StopGame::State::Rolling &&
+            game.toMark() <= game.needed() + game.speed() * (0.5f * kFrame - late(game.stations())))
+            game.brake();
+        game.advance(kFrame);
+    }
+    std::printf("  stop: %d stations, %d perfect, %d wagons, %d crates in %.0f s\n",
+                game.stations(), game.perfects(), game.wagons(), game.loaded(),
+                static_cast<double>(game.seconds()));
+}
+
+void checkStop()
+{
+    StopGame game;
+    playStop(game, [](int) { return 0.0f; });
+    const int best = game.loaded();
+    expect(game.over() && game.perfects() >= game.stations() - 1 &&
+               game.wagons() == StopGame::kMostWagons,
+           "braking on the line is perfect, and the train grows");
+    expect(game.seconds() > 80.0f && game.seconds() < 220.0f, "even so the clock runs out");
+    playStop(game, [](int i) { return 0.12f * std::sin(2.1f * static_cast<float>(i)); });
+    expect(game.loaded() > best / 6 && game.loaded() < best, "a little off is still paid");
+    game.start();
+    while (!game.over())
+        game.advance(kFrame);
+    expect(game.loaded() == 0 && game.stations() > 10, "never braking brings nothing");
+}
 } // namespace
 
 int main()
@@ -224,5 +366,8 @@ int main()
     checkPhoto();
     checkRace();
     checkPark();
+    checkBeat();
+    checkEscape();
+    checkStop();
     return failures == 0 ? 0 : 1;
 }

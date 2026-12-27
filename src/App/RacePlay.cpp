@@ -26,9 +26,7 @@ const char *const kNames[2] = {"RED", "BLUE"};
 
 void RacePlay::prepare()
 {
-    SceneSettings &s = m_tw.settings;
-    s.world = WorldKind::Flat;
-    s.laying = true; // (the game brings its own rails)
+    clearRails();
     const float target[3] = {0.0f, 4.0f, 6.0f};
     m_tw.trainView->cameras.arcball.lookFrom(target, 0.0f, 1.0f, 50.0f, 104.0f);
     m_tw.setCamera(CameraView::World);
@@ -38,11 +36,7 @@ void RacePlay::begin()
 {
     m_game.start();
     m_tw.settings.run = true;
-    // (the train itself waits out of sight)
-    std::vector<std::array<float, 16>> cars(TrainModel::PlacementCache::kVehicleCount);
-    for (std::array<float, 16> &car : cars)
-        car = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -600, 0, 1};
-    TrainModel::setDerailed(cars);
+    hideTrain();
     TrainModel::setProps(m_game.boxes());
 }
 

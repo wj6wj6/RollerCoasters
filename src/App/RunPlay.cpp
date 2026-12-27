@@ -190,11 +190,7 @@ void RunPlay::aim(float seconds)
               (seconds > 0.0f ? 1.0f - expf(-(clear < m_high ? 7.0f : 2.0f) * seconds) : 1.0f);
     const Pnt3f eye = TrackRun::route(here - kBehind, 0.0f, m_high);
     const Pnt3f to = TrackRun::route(here + kLookAhead, 0.0f, 3.0f);
-    const float x = eye.x - to.x, y = eye.y - to.y, z = eye.z - to.z;
-    const float flat = (std::max)(0.01f, sqrtf(x * x + z * z));
-    const float target[3] = {to.x, to.y, to.z};
-    m_tw.trainView->cameras.arcball.lookFrom(
-        target, x / flat, z / flat, atan2f(y, flat) * 57.29578f, sqrtf(flat * flat + y * y));
+    m_tw.trainView->cameras.arcball.lookFrom(eye, to);
 }
 
 std::vector<Prop> RunPlay::boxes() const

@@ -9,10 +9,13 @@
 
 #include <algorithm>
 
+#include "BeatPlay.h"
+#include "EscapePlay.h"
 #include "ParkPlay.h"
 #include "PhotoPlay.h"
 #include "RacePlay.h"
 #include "ShootPlay.h"
+#include "StopPlay.h"
 #include "TrainModel.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
@@ -27,7 +30,8 @@ MiniGames::~MiniGames() = default;
 const char *MiniGames::name(Kind kind)
 {
     static const char *const names[] = {"Ride and Shoot", "Photo Safari", "Cart Race for Two",
-                                        "My Theme Park"};
+                                        "My Theme Park",  "Beat Coaster", "Dragon Escape",
+                                        "On the Mark"};
     return names[static_cast<int>(kind)];
 }
 
@@ -36,7 +40,10 @@ const char *MiniGames::about(Kind kind)
     static const char *const lines[] = {"Aim with the mouse, click to shoot. A dragon comes last",
                                         "One ride, 24 pictures: animals, a whale, a dragon",
                                         "A and L: hold for speed, let go in the bends",
-                                        "Build a coaster guests like, and spend what they pay"};
+                                        "Build a coaster guests like, and spend what they pay",
+                                        "Press A and D as the song's notes reach you",
+                                        "Choose left or right, away from the dragon",
+                                        "One key: stop at the mark, load up, grow"};
     return lines[static_cast<int>(kind)];
 }
 
@@ -65,6 +72,15 @@ void MiniGames::enter(Kind kind)
         case Kind::Race:
             game = std::make_unique<RacePlay>(m_tw);
             break;
+        case Kind::Beat:
+            game = std::make_unique<BeatPlay>(m_tw);
+            break;
+        case Kind::Escape:
+            game = std::make_unique<EscapePlay>(m_tw);
+            break;
+        case Kind::Stop:
+            game = std::make_unique<StopPlay>(m_tw);
+            break;
         case Kind::Park:
         case Kind::Count:
             game = std::make_unique<ParkPlay>(m_tw);
@@ -74,6 +90,7 @@ void MiniGames::enter(Kind kind)
     SceneSettings &s = m_tw.settings;
     s.world = m_before.world;
     s.spline = m_before.spline;
+    s.timeOfDay = m_before.timeOfDay;
     m_tw.m_Track = m_trackBefore;
     m_tw.trainView->cameras.setFieldOfView(m_fieldOfView);
     m_tw.trainView->cameras.headLook.reset();
@@ -108,6 +125,7 @@ void MiniGames::leave()
     s.world = m_before.world;
     s.spline = m_before.spline;
     s.water = m_before.water;
+    s.timeOfDay = m_before.timeOfDay;
     s.edit = m_before.edit;
     s.laying = false;
     s.run = false;
@@ -141,8 +159,10 @@ void MiniGames::sync()
         m_tw.settings.frozen = m_tw.automated;
         m_tw.damageMe();
     }
-    const bool wanted = m_begun && m_game->aims() && m_tw.settings.run && !m_tw.automated &&
-                        !m_tw.menu.open() && !m_away;
+    const bool playing =
+        m_begun && m_tw.settings.run && !m_tw.automated && !m_tw.menu.open() && !m_away;
+    m_game->playing(playing);
+    const bool wanted = playing && m_game->aims();
     if (wanted != m_tw.trainView->mouseIsCaptured() && !m_game->edits())
         m_tw.trainView->setMouseCaptured(wanted);
 }

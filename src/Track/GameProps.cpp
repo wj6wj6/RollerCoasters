@@ -114,6 +114,36 @@ void box(std::vector<Prop> &out, const Prop &paint, const Frame &frame, float x,
     out.push_back(p);
 }
 
+Frame frameOf(const RidePath::Place &place)
+{
+    Frame f;
+    f.at = place.at;
+    f.side = place.side;
+    f.up = place.up;
+    f.forward = place.forward;
+    return f;
+}
+
+void beam(std::vector<Prop> &out, const Prop &paint, const Frame &frame, const Pnt3f &a,
+          const Pnt3f &b, float width, float height)
+{
+    Frame f = frame;
+    f.at = mixed(a, 0.5f, b, 0.5f);
+    f.forward = mixed(b, 1.0f, a, -1.0f);
+    const float length =
+        sqrtf(f.forward.x * f.forward.x + f.forward.y * f.forward.y + f.forward.z * f.forward.z);
+    f.forward.normalize();
+    box(out, paint, f, 0.0f, 0.0f, 0.0f, width, height, length + 0.15f);
+}
+
+void rails(std::vector<Prop> &out, const Prop &sleeper, const Prop &rail, const Frame &from,
+           const Frame &to)
+{
+    box(out, sleeper, from, 0.0f, 0.0f, 0.0f, 4.2f, 0.4f, 1.3f);
+    for (const float x : {-1.15f, 1.15f})
+        beam(out, rail, from, from.point(x, 0.35f, 0.0f), to.point(x, 0.35f, 0.0f), 0.4f, 0.4f);
+}
+
 void person(std::vector<Prop> &out, const Frame &frame, const Colour &shirt, float arms)
 {
     const Prop skin = paint({232, 184, 146}), cloth = paint(shirt), dark = paint({58, 62, 92});

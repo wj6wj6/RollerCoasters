@@ -167,11 +167,7 @@ Frame RaceGame::frame(int cart) const
 {
     const Cart &c = m_carts[cart];
     const RidePath::Place here = m_path.place(c.distance);
-    Frame f;
-    f.at = here.at;
-    f.side = here.side;
-    f.up = here.up;
-    f.forward = here.forward;
+    Frame f = frameOf(here);
     f = f.moved(cart == 0 ? kLane : -kLane, 0.35f, 0.0f);
     if (c.out < 0.0f)
         return f;
@@ -194,29 +190,15 @@ void RaceGame::lay()
     {
         const float at = each * static_cast<float>(i);
         const RidePath::Place here = m_path.place(at), next = m_path.place(at + each);
-        Frame f;
-        f.at = here.at;
-        f.side = here.side;
-        f.up = here.up;
-        f.forward = here.forward;
+        const Frame f = frameOf(here);
         box(m_rails, wood, f, 0.0f, 0.0f, 0.0f, 9.6f, 0.4f, 1.3f);
         // orange rails: let go here
         const bool slow = letGoAt(at);
         for (const float x : {-kLane - 1.15f, -kLane + 1.15f, kLane - 1.15f, kLane + 1.15f})
         {
-            Frame to = f;
-            to.at = next.at;
-            to.side = next.side;
-            to.up = next.up;
-            const Pnt3f a = f.point(x, 0.35f, 0.0f), b = to.point(x, 0.35f, 0.0f);
-            Frame rail = f;
-            rail.at = Pnt3f((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f);
-            rail.forward = Pnt3f(b.x - a.x, b.y - a.y, b.z - a.z);
-            const float length =
-                sqrtf(rail.forward.x * rail.forward.x + rail.forward.y * rail.forward.y +
-                      rail.forward.z * rail.forward.z);
-            rail.forward.normalize();
-            box(m_rails, slow ? hot : iron, rail, 0.0f, 0.0f, 0.0f, 0.4f, 0.4f, length + 0.15f);
+            const Frame to = frameOf(next);
+            beam(m_rails, slow ? hot : iron, f, f.point(x, 0.35f, 0.0f), to.point(x, 0.35f, 0.0f),
+                 0.4f, 0.4f);
         }
         if (i % 3 == 0 && here.at.y > 2.0f)
             box(m_rails, post, facing(here.at, here.forward.x, here.forward.z), 0.0f,

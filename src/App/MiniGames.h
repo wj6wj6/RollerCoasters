@@ -26,6 +26,9 @@ class MiniGames
         Photo,
         Race,
         Park,
+        Beat,
+        Escape,
+        Stop,
         Count
     };
     static constexpr int kKinds = static_cast<int>(Kind::Count);
@@ -57,7 +60,7 @@ class MiniGames
     void letGo();
     void layOut(ui::Gui &gui);
 
-    // --trial shoot, photo, race or park: plays itself for so long, then
+    // --trial shoot, photo, race, park, beat, escape or stop: plays itself for so long, then
     // stands still.
     void preview(Kind kind, float seconds);
 

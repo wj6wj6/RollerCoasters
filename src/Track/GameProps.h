@@ -11,6 +11,7 @@
 
 #include <vector>
 
+#include "RidePath.h"
 #include "TrainModel.h"
 #include "Utilities/Pnt3f.H"
 
@@ -37,6 +38,11 @@ struct Frame
     Frame pitched(float degrees) const;
     Frame rolled(float degrees) const;
 };
+// The middle of a ring some 430 wide each way over the open sea south of the
+// flat island: clear of it, of the islet in the west and of the north-east.
+constexpr float kRingX = 40.0f, kRingZ = 590.0f;
+
+Frame frameOf(const RidePath::Place &place); // on the track there
 // Upright at `at`, facing along (x, z).
 Frame facing(const Pnt3f &at, float x, float z);
 
@@ -45,9 +51,15 @@ Prop paint(const Colour &colour, float glow = 0.0f, int material = 0);
 void box(std::vector<Prop> &out, const Prop &paint, const Frame &frame, float x, float y, float z,
          float width, float height, float depth);
 
-// A cart on rails, its wheels at the frame, with its rider.
+// A bar from a to b, its cross-section turned as the frame's.
+void beam(std::vector<Prop> &out, const Prop &paint, const Frame &frame, const Pnt3f &a,
+          const Pnt3f &b, float width, float height);
+// Two rails from one frame to the next, and a sleeper at the first.
+void rails(std::vector<Prop> &out, const Prop &sleeper, const Prop &rail, const Frame &from,
+           const Frame &to);
 // The boxes from the `first` on, so many times as large, about a point.
 void enlarge(std::vector<Prop> &boxes, size_t first, const Pnt3f &about, float times);
+// A cart on rails, its wheels at the frame, with its rider.
 void cart(std::vector<Prop> &out, const Frame &frame, const Colour &body, const Colour &shirt);
 // Somebody standing there; arms from 0 (down) to 1 (up).
 void person(std::vector<Prop> &out, const Frame &frame, const Colour &shirt, float arms);
