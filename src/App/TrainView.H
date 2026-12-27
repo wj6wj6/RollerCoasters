@@ -142,6 +142,8 @@ class TrainView final : public SceneView
     // a block of the island or the sea floor there?
     bool chaseBlocked(const Pnt3f &p) const override;
     void sceneChanged() override;
+    // the island's animals and the like now, for the photo game
+    std::vector<LandWorld::Sight> landSights();
     bool mouseIsCaptured() const override
     {
         return mouseCaptured;

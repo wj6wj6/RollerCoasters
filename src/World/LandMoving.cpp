@@ -385,6 +385,20 @@ struct LandWorld::Moving
         // columns from bx0, bz0, `columns` across x), NaN off the grid
         int bx0, bz0, columns;
         std::vector<float> ground;
+
+        // where it is at `time`; false off the grid
+        bool place(float time, float at[3]) const
+        {
+            const float t = time * 0.16f + phase;
+            at[0] = x + sinf(t) * 4.5f + sinf(t * 0.37f + phase) * 2.0f;
+            at[2] = z + cosf(t * 0.83f) * 4.5f;
+            const int c = blockOf(at[0]) - bx0, r = blockOf(at[2]) - bz0;
+            const size_t cell = static_cast<size_t>(r * columns + c);
+            if (c < 0 || c >= columns || r < 0 || cell >= ground.size() || isnan(ground[cell]))
+                return false;
+            at[1] = ground[cell];
+            return true;
+        }
     };
     std::vector<Grazer> animals;
     std::vector<Forager> foragers;
@@ -395,6 +409,40 @@ namespace
 // How far an animal wanders from its spot (drawn below): 4.5 + 2 across x,
 // 4.5 across z, so a block more each way is room enough.
 const float kRoamX = 6.5f + kBlock, kRoamZ = 4.5f + kBlock;
+
+// The bees over the orchard and the parrots along the bamboo trail.
+struct Flock
+{
+    float x, y, z;
+    bool bees;
+    int count;
+    float slope;
+
+    // the middle of number i's round
+    void home(int i, float &px, float &pz) const
+    {
+        const float side = i % 2 != 0 ? 1.f : -1.f, offset = static_cast<float>(i) * 4.6f;
+        // Follow the bend of the opening, with space for the wings on either side.
+        px = x + (bees ? side * 5.8f + offset * slope : offset);
+        pz = z + (bees ? offset : side * 5.6f + offset * slope);
+    }
+};
+const Flock kFlocks[] = {{-48, 17, -178, true, 8, 0.29f},
+                         {-39, 19, -138, true, 5, -0.12f},
+                         {333, 32, -461, false, 7, -0.055f},
+                         {374, 35, -461, false, 8, 0.4f}};
+
+// The hot-air balloons, bobbing where the ride gets a good look at them.
+const int kBalloons = 3;
+void balloonPlace(int i, float time, float at[3])
+{
+    const float spots[kBalloons][3] = {
+        {-25.0f, 156.0f, 210.0f}, {375.0f, 93.0f, 240.0f}, {75.0f, 87.0f, -375.0f}};
+    const float fi = static_cast<float>(i);
+    at[0] = spots[i][0] + sinf(time * 0.11f + fi * 2.0f) * 9.0f;
+    at[1] = spots[i][1] + sinf(time * 0.4f + fi) * 2.5f;
+    at[2] = spots[i][2] + cosf(time * 0.09f + fi) * 9.0f;
+}
 } // namespace
 
 std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
@@ -529,16 +577,13 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
     // animals wander around their spot, facing the way they walk
     for (const Moving::Grazer &a : m.animals)
     {
+        float at[3];
+        if (!a.place(time, at))
+            continue;
         const float t = time * 0.16f + a.phase;
-        const float x = a.x + sinf(t) * 4.5f + sinf(t * 0.37f + a.phase) * 2.0f;
-        const float z = a.z + cosf(t * 0.83f) * 4.5f;
-        const int c = blockOf(x) - a.bx0, r = blockOf(z) - a.bz0;
-        const size_t at = static_cast<size_t>(r * a.columns + c);
-        if (c < 0 || c >= a.columns || r < 0 || at >= a.ground.size() || isnan(a.ground[at]))
-            continue; // off the grid
         const float vx = cosf(t) * 4.5f + cosf(t * 0.37f + a.phase) * 0.74f;
         const float vz = -sinf(t * 0.83f) * 3.7f;
-        translation(x, a.ground[at], z, model);
+        translation(at[0], at[1], at[2], model);
         rotate(model, atan2f(vx, vz) * 57.29578f, 0.0f, 1.0f, 0.0f);
         scale(model, kBlock / 16.0f, kBlock / 16.0f, kBlock / 16.0f); // the game's pixels
         Mobs::quads(a.kind, sinf(time * 5.0f + a.phase), woolColour(a.phase), model, kMovingSkins,
@@ -624,8 +669,11 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
 
     // Stagger each flock along the open parts of the orchard and bamboo trail.
     // Wings beat independently while the body follows the tangent of its orbit.
-    auto flock = [&](float x, float y, float z, bool bees, int count, float slope) {
-        for (int i = 0; i < count; ++i)
+    for (const Flock &flock : kFlocks)
+    {
+        const bool bees = flock.bees;
+        const float x = flock.x, y = flock.y;
+        for (int i = 0; i < flock.count; ++i)
         {
             const float n = static_cast<float>(i);
             const float phase = n * 2.4f + x;
@@ -633,10 +681,8 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
             const float t = clockTime * (bees ? 1.4f : 1.1f) + phase;
             const float side = i % 2 != 0 ? 1.f : -1.f;
             const float radius = bees ? 1.45f : 2.1f;
-            const float offset = n * 4.6f;
-            // Follow the bend of the opening, with space for the wings on either side.
-            const float px = x + (bees ? side * 5.8f + offset * slope : offset);
-            const float pz = z + (bees ? offset : side * 5.6f + offset * slope);
+            float px, pz;
+            flock.home(i, px, pz);
             const float scatter = proximity(px, y, pz);
             const float away = side * scatter * (bees ? 0.9f : 1.4f);
             // Bees approach the guide, then peel away as the engine arrives.
@@ -656,24 +702,17 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
                         sinf(clockTime * (bees ? 34.f : 17.f) + phase), woolColour(phase), model,
                         kMovingSkins, batches);
         }
-    };
-    flock(-48, 17, -178, true, 8, 0.29f);
-    flock(-39, 19, -138, true, 5, -0.12f);
-    flock(333, 32, -461, false, 7, -0.055f);
-    flock(374, 35, -461, false, 8, 0.4f);
+    }
 
-    // hot-air balloons, bobbing where the ride gets a good look at them
-    const float spots[3][3] = {
-        {-25.0f, 156.0f, 210.0f}, {375.0f, 93.0f, 240.0f}, {75.0f, 87.0f, -375.0f}};
-    const int paints[3][2] = {{LandTextures::WOOL_RED, LandTextures::WOOL_WHITE},
-                              {LandTextures::WOOL_BLUE, LandTextures::WOOL_YELLOW},
-                              {LandTextures::WOOL_ORANGE, LandTextures::WOOL_PURPLE}};
-    for (int i = 0; i < 3; ++i)
+    const int paints[kBalloons][2] = {{LandTextures::WOOL_RED, LandTextures::WOOL_WHITE},
+                                      {LandTextures::WOOL_BLUE, LandTextures::WOOL_YELLOW},
+                                      {LandTextures::WOOL_ORANGE, LandTextures::WOOL_PURPLE}};
+    for (int i = 0; i < kBalloons; ++i)
     {
         const float fi = static_cast<float>(i);
-        translation(spots[i][0] + sinf(time * 0.11f + fi * 2.0f) * 9.0f,
-                    spots[i][1] + sinf(time * 0.4f + fi) * 2.5f,
-                    spots[i][2] + cosf(time * 0.09f + fi) * 9.0f, model);
+        float at[3];
+        balloonPlace(i, time, at);
+        translation(at[0], at[1], at[2], model);
         rotate(model, time * 4.0f + fi * 40.0f, 0.0f, 1.0f, 0.0f);
         balloon(batches, model, paints[i][0], paints[i][1]);
     }
@@ -738,6 +777,44 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
             out.lo[k] = fminf(out.lo[k], v.pos[k]);
             out.hi[k] = fmaxf(out.hi[k], v.pos[k]);
         }
+}
+
+std::vector<LandWorld::Sight> LandWorld::sights(const Moving &m, float time)
+{
+    std::vector<Sight> out;
+    const auto add = [&out](SightKind kind, float x, float y, float z, float radius) {
+        out.push_back({kind, {x, y, z}, radius});
+    };
+    const auto kindOf = [](int mob) {
+        if (mob >= Mobs::PANDA)
+            return static_cast<SightKind>(mob - Mobs::PANDA + SIGHT_PANDA);
+        return mob >= Mobs::RED_PARROT ? SIGHT_PARROT : static_cast<SightKind>(mob);
+    };
+    for (const Moving::Grazer &a : m.animals)
+    {
+        float at[3];
+        if (a.place(time, at))
+            add(kindOf(a.kind), at[0], at[1] + 1.8f, at[2], 2.2f);
+    }
+    for (const Forager &a : m.foragers)
+        add(kindOf(a.kind), a.x, a.y + 1.4f, a.z, a.kind == Mobs::CHICKEN ? 1.6f : 2.2f);
+    for (const Flock &flock : kFlocks)
+        for (int i = 0; i < flock.count; ++i)
+        {
+            float x, z;
+            flock.home(i, x, z);
+            // (anywhere on its little round)
+            add(flock.bees ? SIGHT_BEE : SIGHT_PARROT, x, flock.y, z, 2.4f);
+        }
+    for (int i = 0; i < kBalloons; ++i)
+    {
+        float at[3];
+        balloonPlace(i, time, at);
+        add(SIGHT_BALLOON, at[0], at[1] + 4.5f, at[2], 9.0f);
+    }
+    if (m.hasMill)
+        add(SIGHT_WINDMILL, m.mill[0], m.mill[1], m.mill[2], 11.0f);
+    return out;
 }
 
 // OpenGL draws the mesh straight from the program's memory (vertex arrays,

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <string>
 
+class CTrack;
 class TrainWindow;
 
 // Reset the track to its starting points, for editing one's own
@@ -41,6 +42,8 @@ bool saveTrack(TrainWindow *tw, const std::string &path, std::string &error);
 // Load the demo ride over the island and under the sea (see OceanWorld), ready to ride
 bool onGrandTour(const TrainWindow &tw);
 void grandTourCB(TrainWindow *tw);
+void putGrandTour(TrainWindow &window); // only that ride and its world
+bool hasOwnTrack(const CTrack &track);  // neither the starter's nor the Grand Tour's
 
 // The worlds of the title's Select World: the scenery island with its Grand
 // Tour ride, or level grass with the starter track. A track of one's own is

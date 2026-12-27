@@ -86,6 +86,7 @@ Color heat(float speed)
 //========================================================================
 void TrialPlay::begin()
 {
+    m_tw.games.leave();
     m_tw.trainView->editor.finishEdits();
     if (!m_active)
     {

@@ -62,6 +62,8 @@ const double kStepSeconds = 1.0 / TrainWindow::kStepsPerSecond;
 // After a longer stall (a dragged window, a breakpoint) the train goes on
 // from where it was rather than jumping ahead.
 const double kLongestStep = 0.25;
+// --trial: the six trials and Track Rush, then the mini games
+constexpr int kTrialPictures = TrialGame::kTrials + 1;
 // The performance screen (F3) is drawn again at least this often.
 const double kPerfRefreshSeconds = 0.25;
 TrainWindow *windowOf(GLFWwindow *w)
@@ -415,6 +417,7 @@ void TrainWindow::run()
         // train with it; the cameras go on
         trainView->sceneClock.setFrozen(settings.frozen, PerfStats::clock());
         trials.sync();
+        games.sync();
         const bool moving = settings.run && !settings.frozen;
 
         now = glfwGetTime();
@@ -439,6 +442,11 @@ void TrainWindow::run()
             {
                 if (trainView->frameShowsScene)
                     trials.advance(static_cast<float>(seconds));
+            }
+            else if (games.active())
+            {
+                if (trainView->frameShowsScene)
+                    games.advance(static_cast<float>(seconds));
             }
             else if (seconds > 0.0)
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
@@ -640,6 +648,8 @@ void TrainWindow::layOutInterface()
     // The trial's goal, how the ride goes and its result, with its buttons.
     if (trainView->frameShowsScene && trials.active() && !menu.hudHidden && !menu.open())
         trials.layOut(gui);
+    if (trainView->frameShowsScene && games.active() && !menu.hudHidden && !menu.open())
+        games.layOut(gui);
     // A check's pictures show only the scene, unless --menu opened a screen
     // (main.cpp) to see it; that screen takes no input.
     if (!automated || menu.screen() != GameMenu::Screen::None)
@@ -690,7 +700,7 @@ void TrainWindow::seekShow(double seconds)
 void TrainWindow::beginShow(float at, RideShot shot)
 {
     // Enter the world on a direct --tour-at launch too, so Esc keeps it loaded.
-    trials.leave();
+    leaveGames();
     menu.show(*this, GameMenu::Screen::None);
     m_beforeShow = settings;
     settings.run = !automated;
@@ -709,6 +719,12 @@ void TrainWindow::beginShow(float at, RideShot shot)
     seekShow(at);
     trainView->cameraChanged();
     m_running = false;
+}
+
+void TrainWindow::leaveGames()
+{
+    trials.leave();
+    games.leave();
 }
 
 void TrainWindow::stopShow()
@@ -1161,7 +1177,10 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
             glfwSwapInterval(0);
     }
 
-    if (options.trial > 0)
+    if (options.trial > kTrialPictures)
+        games.preview(static_cast<MiniGames::Kind>(options.trial - kTrialPictures - 1),
+                      options.trialAt);
+    else if (options.trial > 0)
         trials.preview(options.trial - 1, options.trialSolved, options.trialAt);
 
     bool cameraSet = true;

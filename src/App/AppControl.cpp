@@ -200,15 +200,18 @@ bool readTour(const char *text, bool elapsed, Options &options)
     return options.tourAt < 0 && readNumber(text, 0.f, elapsed ? 3600.f : 120.f, options.tourAt);
 }
 
-// --trial <1-6>, or with ":solved" after it; "rush" is Track Rush.
+// --trial <1-6>, or with ":solved" after it; "rush" is Track Rush, and the
+// mini games have names too (MiniGames::Kind, in its order).
 bool readTrial(const char *text, Options &options)
 {
     const std::string value = text;
-    if (value == "rush")
-    {
-        options.trial = 7;
-        return true;
-    }
+    static const char *const names[] = {"rush", "shoot", "photo", "race", "park"};
+    for (int i = 0; i < 5; ++i)
+        if (value == names[i])
+        {
+            options.trial = 7 + i;
+            return true;
+        }
     options.trialSolved = value.size() == 8 && value.substr(1) == ":solved";
     if ((value.size() != 1 && !options.trialSolved) || value[0] < '1' || value[0] > '6')
         return false;
@@ -276,7 +279,7 @@ const ValueOption kValueOptions[] = {
     {"--tour-elapsed", [](const char *v, Options &o) { return readTour(v, true, o); }},
     {"--trial", [](const char *v, Options &o) { return readTrial(v, o); }},
     {"--trial-at",
-     [](const char *v, Options &o) { return readNumber(v, 0.0f, 120.0f, o.trialAt); }},
+     [](const char *v, Options &o) { return readNumber(v, 0.0f, 1200.0f, o.trialAt); }},
     // the run
     {"--frames", [](const char *v, Options &o) { return readFrames(v, o.frames); }},
     {"--size", [](const char *v, Options &o) { return readSize(v, o.width, o.height); }},
@@ -446,7 +449,8 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
-        "                      [--trial <1-6>[:solved]|rush [--trial-at <seconds>]]\n"
+        "                      [--trial <1-6>[:solved]|rush|shoot|photo|race|park\n"
+        "                       [--trial-at <seconds>]]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"
         "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
     return text.c_str();

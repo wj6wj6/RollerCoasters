@@ -295,6 +295,8 @@ void TrainView::cameraChanged()
 //========================================================================
 int TrainView::handleInput(const InputEvent &e)
 {
+    if (tw->games.mouse(e))
+        return 1;
     // editing a control point sees every event before the camera does
     if (editor.editInProgress(e))
         return 1;
@@ -361,7 +363,7 @@ int TrainView::handleInput(const InputEvent &e)
 // commands, then flying. True when used.
 bool TrainView::flyEvent(const InputEvent &e)
 {
-    if (mouseCaptured && capturedMouseEvent(e))
+    if (mouseCaptured && !tw->games.active() && capturedMouseEvent(e))
         return true;
     // Esc frees the mouse; it must not reach the window, which would close.
     if (e.type == InputType::KeyDown && e.key == Key::Escape)
@@ -937,6 +939,19 @@ bool TrainView::chaseBlocked(const Pnt3f &p) const
         return world && world->solidAt(p.x, p.y, p.z);
     }
     return m_land.solidAt(tw->settings.world, p.x, p.y, p.z) || m_ocean.solidAt(p.x, p.y, p.z);
+}
+
+std::vector<LandWorld::Sight> TrainView::landSights()
+{
+    if (tw->vulkan)
+    {
+        const VulkanScene *world = tw->vulkan->world();
+        if (world && world->moving())
+            return LandWorld::sights(*world->moving(), animationTime());
+        return {};
+    }
+    const std::shared_ptr<const LandWorld::Moving> moving = m_land.moving();
+    return moving ? LandWorld::sights(*moving, animationTime()) : std::vector<LandWorld::Sight>();
 }
 
 //************************************************************************

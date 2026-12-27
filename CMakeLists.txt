@@ -223,6 +223,12 @@ add_library(RollerCoastersCore STATIC
     src/Edit/TrackInsert.h src/Edit/TrackInsert.cpp
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
     src/Track/RidePhysics.h src/Track/RidePhysics.cpp
+    src/Track/RidePath.h src/Track/RidePath.cpp
+    src/Track/GameProps.h src/Track/GameProps.cpp
+    src/Track/ShootGame.h src/Track/ShootGame.cpp
+    src/Track/PhotoGame.h src/Track/PhotoGame.cpp
+    src/Track/RaceGame.h src/Track/RaceGame.cpp
+    src/Track/ParkGame.h src/Track/ParkGame.cpp
     src/Track/TrackRun.h src/Track/TrackRun.cpp
     src/Track/TrialGame.h src/Track/TrialGame.cpp
     src/Track/TrialProps.h src/Track/TrialProps.cpp
@@ -236,6 +242,12 @@ add_library(RollerCoastersCore STATIC
     src/Track/TrainModel.h src/Track/TrainModel.cpp
     src/App/TrainViewControl.cpp
     src/App/RunPlay.h src/App/RunPlay.cpp
+    src/App/MiniGame.h src/App/MiniGame.cpp
+    src/App/MiniGames.h src/App/MiniGames.cpp
+    src/App/ShootPlay.h src/App/ShootPlay.cpp
+    src/App/PhotoPlay.h src/App/PhotoPlay.cpp
+    src/App/RacePlay.h src/App/RacePlay.cpp
+    src/App/ParkPlay.h src/App/ParkPlay.cpp
     src/App/TrialPlay.h src/App/TrialPlay.cpp
     src/App/TrainViewEffects.cpp
     src/App/TrainViewVulkan.cpp

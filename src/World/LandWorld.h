@@ -156,6 +156,31 @@ class LandWorld
     // solid) in world space; a range's texture is one of the numbers below.
     // The box round them in lo and hi. No OpenGL.
     static void movingPacked(const Moving &moving, float time, PackedChunk &out, float show = -1);
+    // What there is to photograph of them at `time` (PhotoGame.h numbers its
+    // album the same way): the animals, the balloons and the windmill, each a
+    // ball round it. No OpenGL.
+    enum SightKind
+    {
+        SIGHT_SHEEP, // the first five as Mobs::Kind
+        SIGHT_PIG,
+        SIGHT_COW,
+        SIGHT_CHICKEN,
+        SIGHT_BEE,
+        SIGHT_PARROT,
+        SIGHT_PANDA, // and these four
+        SIGHT_GOAT,
+        SIGHT_FROG,
+        SIGHT_STRIDER,
+        SIGHT_BALLOON,
+        SIGHT_WINDMILL
+    };
+    struct Sight
+    {
+        SightKind kind;
+        float at[3];
+        float radius;
+    };
+    static std::vector<Sight> sights(const Moving &moving, float time);
     // The textures' numbers: LandTextures' own, then the animals' skins
     // (kMovingSkins + Mobs::Skin), then plain white (the petals, the
     // burner's flame), kMovingTextures in all.

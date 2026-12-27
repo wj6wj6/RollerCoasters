@@ -36,7 +36,7 @@ const float kEighthTurn = 0.785398163f; // R+X and the others tilt by 45 degrees
 void resetCB(TrainWindow *tw)
 //===========================================================================
 {
-    tw->trials.leave();
+    tw->leaveGames();
     tw->recordHistory();
     tw->m_Track.resetPoints();
     tw->trainView->editor.selectedCube = -1;
@@ -123,7 +123,7 @@ bool loadTrack(TrainWindow *tw, const std::string &path, std::string &error)
     CTrack loaded = tw->m_Track;
     if (!loaded.readPoints(path.c_str(), error))
         return false;
-    tw->trials.leave(); // (back in the world the ride was in before)
+    tw->leaveGames(); // (back in the world the ride was in before)
     tw->recordHistory();
     tw->m_Track = loaded;
     tw->trainView->editor.selectedCube = -1;
@@ -145,9 +145,20 @@ bool saveTrack(TrainWindow *tw, const std::string &path, std::string &error)
 void grandTourCB(TrainWindow *tw)
 //===========================================================================
 {
-    const std::vector<float> xyz = OceanWorld::demoTrack();
-    tw->trials.leave();
+    tw->leaveGames();
     tw->recordHistory();
+    putGrandTour(*tw);
+    tw->settings.speed = 1.8f; // the world is larger: a little faster round it
+    // the World camera frames the whole scenery island when switched to
+    tw->trainView->cameras.resetArcball();
+    tw->setCamera(CameraView::Train);
+}
+
+// Only the ride and what it needs, for the mini games too.
+void putGrandTour(TrainWindow &window)
+{
+    TrainWindow *const tw = &window;
+    const std::vector<float> xyz = OceanWorld::demoTrack();
     tw->m_Track.points.clear();
     for (size_t i = 0; i + 2 < xyz.size(); i += 3)
         tw->m_Track.points.push_back(ControlPoint(Pnt3f(xyz[i], xyz[i + 1], xyz[i + 2])));
@@ -158,10 +169,6 @@ void grandTourCB(TrainWindow *tw)
     tw->settings.edit = false;
     tw->settings.spline = TRACK_SPLINE_BSPLINE;
     tw->settings.arcLength = true;
-    tw->settings.speed = 1.8f; // the world is larger: a little faster round it
-    // the World camera frames the whole scenery island when switched to
-    tw->trainView->cameras.resetArcball();
-    tw->setCamera(CameraView::Train);
 }
 
 //***************************************************************************
@@ -200,6 +207,11 @@ bool isStarterTrack(const CTrack &track)
 }
 } // namespace
 
+bool hasOwnTrack(const CTrack &track)
+{
+    return !isStarterTrack(track) && !isGrandTourTrack(track);
+}
+
 bool onGrandTour(const TrainWindow &tw)
 {
     return isGrandTourTrack(tw.m_Track);
@@ -207,7 +219,7 @@ bool onGrandTour(const TrainWindow &tw)
 
 void playIsland(TrainWindow *tw)
 {
-    tw->trials.leave();
+    tw->leaveGames();
     if (isStarterTrack(tw->m_Track))
         grandTourCB(tw);
     else
@@ -217,7 +229,7 @@ void playIsland(TrainWindow *tw)
 
 void playFlat(TrainWindow *tw)
 {
-    tw->trials.leave();
+    tw->leaveGames();
     if (isGrandTourTrack(tw->m_Track))
         resetCB(tw);
     else

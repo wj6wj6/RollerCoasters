@@ -247,6 +247,11 @@ class VulkanScene
     {
         return m_world.solidAt(m_setup.kind, x, y, z) || m_ocean.solidAt(x, y, z);
     }
+    // What moves on the island (LandWorld::moving()); null until it is there.
+    const LandWorld::Moving *moving() const
+    {
+        return m_moving.get();
+    }
 
     // B: a stone where the pixel (x, y; negative: the middle of the
     // picture) meets the sea, as TrainView::dropStone; dropped in the next

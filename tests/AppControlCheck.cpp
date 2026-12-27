@@ -256,6 +256,10 @@ int main()
     expect(parses({"--trial", "rush", "--trial-at", "9"}, options, error) && options.trial == 7 &&
                !options.trialSolved,
            "Track Rush, some seconds into its run");
+    expect(parses({"--trial", "shoot"}, options, error) && options.trial == 8 &&
+               parses({"--trial", "park", "--trial-at", "300"}, options, error) &&
+               options.trial == 11 && refused({"--trial", "golf"}),
+           "a mini game by its name");
     expect(refused({"--trial", "0"}) && refused({"--trial", "7"}) &&
                refused({"--trial", "2:won"}) && refused({"--trial-at", "3"}) &&
                refused({"--trial", "2", "--track", "t.txt"}) &&

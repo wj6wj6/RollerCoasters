@@ -195,8 +195,11 @@ void GameMenu::back(TrainWindow &tw)
     case Screen::SelectWorld:
         show(tw, Screen::Title);
         break;
+    case Screen::Games:
+        show(tw, m_riding ? Screen::Pause : Screen::Title);
+        break;
     case Screen::Trials:
-        show(tw, m_riding ? Screen::Pause : Screen::SelectWorld);
+        show(tw, Screen::Games);
         break;
     case Screen::None:
     case Screen::Pause:
@@ -344,6 +347,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
             if (tw.trainView->editor.editing())
                 return false;
             tw.trials.run.letGo();
+            tw.games.letGo();
             show(tw, Screen::Pause);
             return true;
         }
@@ -375,6 +379,8 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
         if (tw.trainView->editor.editing())
             return false;
         if (tw.trials.key(e)) // Enter, in a track trial
+            return true;
+        if (tw.games.key(e))
             return true;
         for (int slot = 0; slot < kSlots; ++slot)
             if (keys.matches(static_cast<Action>(static_cast<int>(Action::Slot1) + slot), e))
@@ -408,6 +414,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
     case InputType::KeyUp:
         if (tw.trials.run.active())
             tw.trials.key(e);
+        tw.games.key(e);
         // a modifier let go on its own, while Controls waits: it is the key
         if (pickingKey())
         {
@@ -470,6 +477,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
     case InputType::Unfocus:
     case InputType::Hide:
         tw.trials.run.letGo();
+        tw.games.letGo();
         gui.feed(e);
         m_guiHasMouse = false;
         m_pickAction = -1; // its keys' releases will not come
@@ -497,6 +505,8 @@ void GameMenu::useSlot(TrainWindow &tw, int slot, double seconds)
         return;
     if (tw.trials.run.active() && slot >= 5 && slot <= 7)
         return; // (Track Rush has no points to edit)
+    if (!tw.games.edits() && slot != 8)
+        return; // (most mini games have their own camera and track)
     switch (slot)
     {
     case 0:
@@ -552,6 +562,9 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
             break;
         case Screen::SelectWorld:
             drawSelectWorld(tw, gui);
+            break;
+        case Screen::Games:
+            drawGames(tw, gui);
             break;
         case Screen::Trials:
             drawTrials(tw, gui);
@@ -642,6 +655,8 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
     // a trial's train goes as fast as its track lets it
     if (tw.trials.active())
         hints.erase(hints.begin() + 3);
+    if (tw.games.active()) // (the game says its own keys)
+        hints = {hints[0], hints[1], hints.back()};
     // the performance screen takes the corner, as a block game's debug screen
     if (perfShown)
         drawPerf(tw, gui);
@@ -651,6 +666,9 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
         gui.fill({1, y, ui::PixelFont::textWidth(hints[i]) + 3, 10}, {0, 0, 0, 90});
         gui.text(2, y + 1, hints[i], i == 1 ? ui::kYellow : ui::kWhite);
     }
+
+    if (!tw.games.edits())
+        return;
 
     // The hotbar: nine slots 20 units apart, like a block game's.
     const int barW = 182;
@@ -807,7 +825,9 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         tw.beginShow();
         return;
     }
-    if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Load Track..."))
+    if (gui.button({cx - 100, y + 48, 98, kButtonH}, "Mini Games...", true, ui::kYellow))
+        show(tw, Screen::Games);
+    if (gui.button({cx + 2, y + 48, 98, kButtonH}, "Load Track..."))
         show(tw, Screen::LoadTrack);
     if (gui.button({cx - 100, y + 76, 98, kButtonH}, "Options..."))
         show(tw, Screen::Options);
@@ -933,6 +953,43 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
              ui::Align::Center);
 }
 
+// The mini games, a row each with a line about it, the canyon's two last.
+void GameMenu::drawGames(TrainWindow &tw, ui::Gui &gui)
+{
+    title(gui, "Mini Games");
+    const int cx = gui.width() / 2;
+    constexpr int kRow = 27;
+    int y = top(gui) - 8;
+    const auto row = [&](const char *name, const char *about) {
+        const Rect r = {cx - 150, y, 300, kRow - 2};
+        const bool pressed = gui.button(r, "");
+        gui.text(r.x + 8, r.y + 4, name, gui.isHovered(r) ? ui::kYellow : ui::kWhite);
+        gui.text(r.x + 8, r.y + 14, about, {205, 205, 205, 255});
+        y += kRow;
+        return pressed;
+    };
+    for (int i = 0; i < MiniGames::kKinds; ++i)
+    {
+        const auto kind = static_cast<MiniGames::Kind>(i);
+        if (row(MiniGames::name(kind), MiniGames::about(kind)))
+        {
+            tw.games.enter(kind);
+            show(tw, Screen::None);
+            return;
+        }
+    }
+    if (row("Track Rush", "Lay the track while the train runs on it"))
+    {
+        tw.trials.enterRun();
+        show(tw, Screen::None);
+        return;
+    }
+    if (gui.button({cx - 150, y + 2, 198, kButtonH}, "Coaster Canyon trials..."))
+        show(tw, Screen::Trials);
+    if (gui.button({cx + 52, y + 2, 98, kButtonH}, "Back"))
+        back(tw);
+}
+
 // Coaster Canyon's trials, a row each with its stars; the whole circuit once
 // they are all passed.
 void GameMenu::drawTrials(TrainWindow &tw, ui::Gui &gui)
@@ -1006,7 +1063,13 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
     if (gui.button({cx + 4, y + 24, 98, kButtonH}, "Camera..."))
         show(tw, Screen::Camera);
     // (a trial's track is laid by its own rules)
-    if (gui.button({cx - 102, y + 48, 98, kButtonH}, tw.trials.active() ? "Trials..." : "Track..."))
+    if (tw.games.active())
+    {
+        if (gui.button({cx - 102, y + 48, 98, kButtonH}, "Mini Games..."))
+            show(tw, Screen::Games);
+    }
+    else if (gui.button({cx - 102, y + 48, 98, kButtonH},
+                        tw.trials.active() ? "Trials..." : "Track..."))
         show(tw, tw.trials.active() ? Screen::Trials : Screen::Track);
     if (gui.button({cx + 4, y + 48, 98, kButtonH}, "Video Settings..."))
         show(tw, Screen::Video);
@@ -1028,7 +1091,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
     if (gui.button({cx - 102, y + 132, 204, kButtonH}, "Quit to Title"))
     {
         m_riding = false;
-        tw.trials.leave();
+        tw.leaveGames();
         tw.settings.frozen = false; // the next world starts moving
         show(tw, Screen::Title);
     }
@@ -1044,7 +1107,8 @@ void GameMenu::drawRide(TrainWindow &tw, ui::Gui &gui)
         tw.damageMe();
     if (gui.slider(wide(gui, 1), "Speed", s.speed, 0.0f, 10.0f, 1))
         tw.damageMe();
-    const bool steps = !tw.trials.active(); // (there the train waits in its station)
+    const bool steps =
+        !tw.trials.active() && !tw.games.active(); // (there the train waits in its station)
     if (gui.button(left(gui, 2), "<< Step Back", steps))
         backCB(&tw);
     if (gui.button(right(gui, 2), "Step Forward >>", steps))
@@ -1768,6 +1832,8 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
     bool scenery = s.scenery();
     if (tw.trials.active())
         gui.button(part(gui, 1, 3, 0), "Canyon", false);
+    else if (tw.games.active())
+        gui.button(part(gui, 1, 3, 0), "Scenery", false);
     else if (gui.toggle(part(gui, 1, 3, 0), "Scenery", scenery))
     {
         s.world = scenery ? WorldKind::GrandTour : WorldKind::Flat;
