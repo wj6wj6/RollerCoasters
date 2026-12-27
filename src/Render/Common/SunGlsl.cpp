@@ -51,6 +51,8 @@ uniform int uHeadlightOn;
 uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
 uniform vec3 uHeadColor;
+uniform vec3 uGuidePos;
+uniform vec3 uGuideColor;
 
 uniform int uHdr;              // 1: linear HDR out for the post effects
 uniform sampler2D uTexture;    // unit 0; plain white when nothing is bound
@@ -620,6 +622,22 @@ const char *const kMainLamps = R"GLSL(
     float emissive = mix(1.0, mB.z, matMask);
     color += albedo * max(vExtra.x, 0.0) * 3.2 * own * emissive;
 
+    // Small moving area light. Fade to zero at the edge and limit the
+    // reflection on polished rails so it never washes out their texture.
+    if (uGuideColor.r > 0.0) {
+        vec3 delta = uGuidePos - vWorldPos;
+        float d2 = dot(delta, delta);
+        if (d2 < 225.0) {
+            vec3 l = delta * inversesqrt(max(d2, 0.0001));
+            float edge = 1.0 - d2 / 225.0;
+            float reach = edge * edge / (1.0 + 0.048 * d2);
+            float facing = max(dot(n, l), 0.0);
+            float shine = pow(max(dot(reflect(-v, n), l), 0.0), 24.0);
+            float gloss = 0.06 + 0.48 * metal * matMask + 0.20 * wet;
+            color += uGuideColor * reach * facing * (1.55 * albedo + gloss * shine);
+        }
+    }
+
     // the train's headlight (Headlight.h)
     if (uHeadlightOn != 0) {
         vec3 hl;
@@ -1060,6 +1078,8 @@ const char *const kNames[][2] = {
     {"uBlockLightColor", "sun.blockLight.rgb"},
     {"uHeadPos", "sun.headPosition.xyz"},
     {"uHeadDir", "sun.headDirection.xyz"},
+    {"uGuidePos", "sun.guidePos.xyz"},
+    {"uGuideColor", "sun.guideColor.xyz"},
     {"uHeadColor", "sun.headColour.rgb"},
     {"uZenith", "sun.zenith.rgb"},
     {"uHorizon", "sun.horizon.rgb"},

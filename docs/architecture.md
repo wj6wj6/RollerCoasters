@@ -73,6 +73,9 @@ flowchart LR
     Show --> Story
     Story -->|storyLight 取樣光點離開時的位置| SparksOpening[TourSparks / 光點落在兩軌後向外散開]
     Story -->|字幕| Window
+    Story -->|位置、贈色情境與熄滅時機| SunPlan
+    SunPlan -->|小光位置與顏色，材質漫反射及高光| SunGlsl
+    SunPlan -->|小光隨波面法線反射| SeaUniforms
     Story -->|小光開場路徑| Garden[LandWorld Scene.prepareGarden / 花和燈籠依距離排定時間]
     Garden -->|保留地景原始頂點與貼圖| Movers[LandWorld movingPacked / 花開、亮燈、動物轉向]
     Story -->|當下光球位置| Movers

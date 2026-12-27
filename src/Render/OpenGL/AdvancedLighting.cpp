@@ -278,6 +278,8 @@ AdvancedLighting::Uniforms AdvancedLighting::locate(unsigned int program)
     u.headlightOn = glGetUniformLocation(program, "uHeadlightOn");
     u.headPos = glGetUniformLocation(program, "uHeadPos");
     u.headDir = glGetUniformLocation(program, "uHeadDir");
+    u.guidePos = glGetUniformLocation(program, "uGuidePos");
+    u.guideColor = glGetUniformLocation(program, "uGuideColor");
     u.headColor = glGetUniformLocation(program, "uHeadColor");
     u.hdr = glGetUniformLocation(program, "uHdr");
     u.time = glGetUniformLocation(program, "uTime");
@@ -764,6 +766,8 @@ void AdvancedLighting::setUniforms(const Uniforms &u, const LightingFrame &frame
         glUniform3fv(u.horizon, 1, p.sky.horizon);
     }
 
+    glUniform3fv(u.guidePos, 1, p.guidePos);
+    glUniform3fv(u.guideColor, 1, p.guideColor);
     glUniform1i(u.headlightOn, p.headlightOn ? 1 : 0);
     if (p.headlightOn)
     {

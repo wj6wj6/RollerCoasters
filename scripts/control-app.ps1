@@ -63,6 +63,16 @@ $Scenarios = @(
     @{ Name = 'story-garden-opengl-2.5'; Args = @('--tour-at', '2.5', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'story-garden-opengl-3.5'; Args = @('--tour-at', '3.5', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'story-garden-opengl-4.2'; Args = @('--tour-at', '4.2', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-vulkan-3.5'; Args = @('--tour-at', '3.5', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-vulkan-82.5'; Args = @('--tour-at', '82.5', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-vulkan-94.5'; Args = @('--tour-at', '94.5', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-vulkan-96'; Args = @('--tour-at', '96', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-vulkan-107.8'; Args = @('--tour-at', '107.8', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-opengl-3.5'; Args = @('--tour-at', '3.5', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-opengl-82.5'; Args = @('--tour-at', '82.5', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-opengl-94.5'; Args = @('--tour-at', '94.5', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-opengl-96'; Args = @('--tour-at', '96', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'story-glow-opengl-107.8'; Args = @('--tour-at', '107.8', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'story-rails'; Args = @('--tour-at', '1.42', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'story-start'; Args = @('--tour-at', '2.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'story-ember'; Args = @('--tour-at', '32.95', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

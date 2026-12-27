@@ -115,6 +115,21 @@ int main()
     expect(planned,
            "SunLight::plan sizes the fine map's texels by the level; Low has no coarse one");
 
+    {
+        LightingFrame frame;
+        FarShadowState cache;
+        SunLight::Plan plan;
+        const auto sample = [&](float cue) {
+            frame.guideCue = cue;
+            SunLight::plan(frame, 1024, 0, cache, plan, false);
+            return plan.guideColor[0];
+        };
+        expect(sample(3) > 0 && plan.guideColor[0] > plan.guideColor[2], "warm guide at departure");
+        expect(sample(82.5f) > 0 && plan.guideColor[2] > plan.guideColor[0],
+               "whale gives cyan light");
+        expect(sample(94.5f) == 0 && sample(96.f) > 0, "blackout and relighting");
+        expect(sample(120) == 0 && sample(-1) == 0, "no residual guide after a ride");
+    }
     // the names
     const GraphicsDetail &shadowsDetail = GraphicsDetail::of(&G::shadows);
     bool named = true;

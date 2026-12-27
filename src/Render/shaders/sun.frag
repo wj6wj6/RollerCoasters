@@ -1370,6 +1370,22 @@ void main()
     float emissive = mix(1.0, mB.z, matMask);
     color += albedo * max(extra.x, 0.0) * 3.2 * own * emissive;
 
+    // Small moving area light. Fade to zero at the edge and limit the
+    // reflection on polished rails so it never washes out their texture.
+    if (sun.guideColor.xyz.r > 0.0) {
+        vec3 delta = sun.guidePos.xyz - worldPosition;
+        float d2 = dot(delta, delta);
+        if (d2 < 225.0) {
+            vec3 l = delta * inversesqrt(max(d2, 0.0001));
+            float edge = 1.0 - d2 / 225.0;
+            float reach = edge * edge / (1.0 + 0.048 * d2);
+            float facing = max(dot(n, l), 0.0);
+            float shine = pow(max(dot(reflect(-v, n), l), 0.0), 24.0);
+            float gloss = 0.06 + 0.48 * metal * matMask + 0.20 * wet;
+            color += sun.guideColor.xyz * reach * facing * (1.55 * albedo + gloss * shine);
+        }
+    }
+
     // the train's headlight (Headlight.h)
     if (sun.headPosition.w > 0.5) {
         vec3 hl;

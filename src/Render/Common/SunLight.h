@@ -75,6 +75,7 @@ struct LightingFrame
     float trainCenter[3] = {0.0f, 0.0f, 0.0f};
     float trainRadius = 0.0f;
     uint64_t trainKey = 0;
+    float guideCue = -1.f;
     float awakening = 1.f; // full light and colour outside the Auto Ride opening
 };
 
@@ -172,6 +173,8 @@ struct Plan
     bool headlightOn = false;
     float headPos[3] = {0.0f, 0.0f, 0.0f};
     float headDir[3] = {0.0f, 0.0f, 1.0f};
+    float guidePos[3] = {};
+    float guideColor[3] = {};
     float headColor[3] = {0.0f, 0.0f, 0.0f};
 };
 

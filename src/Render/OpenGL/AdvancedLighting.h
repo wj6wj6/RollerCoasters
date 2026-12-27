@@ -324,6 +324,7 @@ class AdvancedLighting
         int headlightOn = -1;
         int headPos = -1;
         int headDir = -1;
+        int guidePos = -1, guideColor = -1;
         int headColor = -1;
         int hdr = -1;
         int time = -1;

@@ -113,6 +113,8 @@ void water(const Setter &to, const Frame &frame, const SunLight::Plan &plan, con
     const float screen[2] = {static_cast<float>(frame.width), static_cast<float>(frame.height)};
     to.floats("uScreen", screen, 2);
 
+    to.floats("uGuidePos", plan.guidePos, 3);
+    to.floats("uGuideColor", plan.guideColor, 3);
     to.toggle("uShadowsOn", water.shadowsOn);
     to.floats("uLightMatrix", plan.fine.matrix, 16);
     to.number("uShadowTexel", plan.fine.texel);

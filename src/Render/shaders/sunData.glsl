@@ -22,6 +22,8 @@ layout(set = SUN_SET, binding = 0) uniform Sun
                          // 1 for HDR out; 1 once the night is dark; wetness
     vec4 headPosition;   // the train's headlight (step 10a); .w: 1 when it is on
     vec4 headDirection;  // where it points
+    vec4 guidePos;
+    vec4 guideColor;
     vec4 headColour; // .w: which picture of an average this is (Path Tracing), 0 for none
     // Step 10c: the special materials (Materials.h), AdvancedLighting's
     // uZenith, uHorizon, uMatA and uMatB

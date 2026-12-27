@@ -20,6 +20,8 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     mat4 uProj;
     mat4 uInvProj;
     float uNight;
+    vec3 uGuidePos;
+    vec3 uGuideColor;
     mat4 uLightMatrix;
     mat4 uView;
     int uShadowsOn;

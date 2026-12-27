@@ -7,6 +7,8 @@
 #include "SunLight.h"
 
 #include "Headlight.h"
+#include "TourShow.h"
+#include "TourStory.h"
 #include "MatrixMath.h"
 
 #include <math.h>
@@ -249,6 +251,34 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     out.farTrain = false;
     SkyState &sky = out.sky;
     sky.awakening = frame.awakening;
+    // Follow the visible guide, including seeks, its blackout and the final star.
+    const float cue = frame.guideCue;
+    for (float &c : out.guideColor)
+        c = 0;
+    if (cue >= 0 && cue < TourShow::lightHome)
+    {
+        using namespace TourShow;
+        const auto point = storyLight(cue);
+        const float seconds = static_cast<float>(elapsedAt(cue));
+        const float burst = fade(cue, lightBack, lightBack + 0.15f) *
+                            (1 - fade(cue, lightBack + 0.15f, lightBack + 0.75f));
+        const float power = fade(seconds, 0.1f, 1.2f) * (1 - storyDark(cue)) *
+                            (1 - fade(cue, lightHome - 0.1f, lightHome)) *
+                            (1 - 0.65f * storyFear(cue)) * (1 + 1.5f * burst);
+        float tint[3] = {1.f, 0.62f, 0.20f};
+        for (const auto &gift : gifts)
+        {
+            const float weight = fade(cue, gift.cue, gift.cue + 0.42f);
+            for (int k = 0; k < 3; ++k)
+                tint[k] +=
+                    weight * (static_cast<float>(storyColours[gift.colour][k]) / 255.f - tint[k]);
+        }
+        for (int k = 0; k < 3; ++k)
+        {
+            out.guidePos[k] = point[k];
+            out.guideColor[k] = power * (tint[k] + (1 - tint[k]) * fade(cue, 105, 115));
+        }
+    }
 
     float sun[3];
     sunDirection(frame.timeOfDay, sun);
