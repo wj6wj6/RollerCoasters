@@ -77,7 +77,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 | 演出位置 | 發生的事 | 字幕 |
 | --- | --- | --- |
-| 1 | 小光從枕木升起，點亮回家的路，鋼軌隨之接合 | One small light lit the way home. |
+| 1 | 小光從枕木升起，鋼軌接合、燈籠點亮、花朵綻放，蜜蜂靠近小光 | One small light lit the way home. |
 | 15.6 | 雪山給它雪白 | The mountain gave it stillness. |
 | 33 | 火山給它橘色 | The fire gave it courage. |
 | 41 | 黑龍撞開石拱，光縮小躲到車邊 | Then it learned to be afraid. |
