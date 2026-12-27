@@ -81,7 +81,8 @@ class TrialPlay final : public EditRules
     void preview(int number, bool solved, float seconds);
 
     void load();
-    void save() const; // (not from the checks, nor from --trial <n>:solved)
+    // Writes what has changed (not from the checks, nor --trial <n>:solved).
+    void save();
 
     // EditRules
     bool movable(int point) const override;
@@ -95,16 +96,23 @@ class TrialPlay final : public EditRules
     void arrange(); // after a trial is entered: the camera over its stretch
     void launch();
     void rebuild();
+    void again(); // the same ride once more
     void next();
     // The ride is decided: seen from outside, where nothing is in the way.
     void watch(const Pnt3f &at, float distance);
     void refreshProps() const;
+    // The trial the panels are about: where a lap went wrong, that one.
+    int shown() const
+    {
+        return m_game.building() ? m_game.number() : m_game.section();
+    }
     void layOutBuild(ui::Gui &gui);
     void layOutRide(ui::Gui &gui) const;
     void layOutResult(ui::Gui &gui);
 
     TrainWindow &m_tw;
     TrialGame m_game;
+    std::string m_saved = TrialGame().write(); // the records as the file has them
     bool m_active = false;
     bool m_apart = false; // the records are not the saved ones (preview())
     SceneSettings m_before;
@@ -112,7 +120,7 @@ class TrialPlay final : public EditRules
     // the camera to build with and the World camera's place then, and the one
     // to ride with (Train or Chase, whichever was used last)
     CameraView m_buildCamera = CameraView::World, m_rideCamera = CameraView::Chase;
-    ArcBallCam m_buildView;
+    ArcBallCam::Place m_buildView;
     std::vector<float> m_taken; // seconds since each crystal was taken, or -1
     std::string m_note;         // why something was not done, for a moment
     double m_noteUntil = 0.0;

@@ -82,6 +82,8 @@ bool PointEditor::takeInserted(const CTrack &grown, int index)
     }
     m_view.pushHistory(TrackHistory::capture(track(), selectedCube));
     track() = grown;
+    Pnt3f &put = track().points[static_cast<size_t>(index)].pos;
+    put = held(put); // (on the curve is not always where a point may be)
     selectedCube = index;
     return true;
 }

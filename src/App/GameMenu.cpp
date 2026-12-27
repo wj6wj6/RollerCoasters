@@ -1032,9 +1032,10 @@ void GameMenu::drawRide(TrainWindow &tw, ui::Gui &gui)
         tw.damageMe();
     if (gui.slider(wide(gui, 1), "Speed", s.speed, 0.0f, 10.0f, 1))
         tw.damageMe();
-    if (gui.button(left(gui, 2), "<< Step Back"))
+    const bool steps = !tw.trials.active(); // (there the train waits in its station)
+    if (gui.button(left(gui, 2), "<< Step Back", steps))
         backCB(&tw);
-    if (gui.button(right(gui, 2), "Step Forward >>"))
+    if (gui.button(right(gui, 2), "Step Forward >>", steps))
         forwCB(&tw);
     // the train's boxes made round (Catmull-Clark subdivision), how many
     // times, and what they are made from drawn over the scene

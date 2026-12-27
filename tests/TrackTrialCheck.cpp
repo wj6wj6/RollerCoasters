@@ -145,9 +145,17 @@ void checkPhysics()
     expect(rideOver(level(2.0f, 16.0f, false), 55.0f, ride) == Outcome::Flew &&
                ride.vertical() < RidePhysics::kLightest,
            "over a sharp crest too fast it flies off");
-    expect(rideOver(level(1.5f, -26.0f, false), 40.0f, ride) == Outcome::Crushed ||
-               ride.outcome() == Outcome::Flew,
-           "a sharp dip is too much");
+    // straight down from the start, so there is no crest to fly off, and up again
+    std::vector<Pnt3f> dip;
+    for (int i = 0; i < 16; ++i)
+        dip.emplace_back(static_cast<float>(i) * 12.0f,
+                         20.0f + 9.0f * std::fabs(static_cast<float>(i) - 7.5f), 0.0f);
+    expect(rideOver(dip, 20.0f, ride) == Outcome::Crushed &&
+               ride.vertical() > RidePhysics::kHeaviest,
+           "a sharp dip crushes it");
+    ride.begin(RidePhysics::Course(), 30.0f, 3, 4.0f);
+    ride.advance(1.0f);
+    expect(ride.outcome() == Outcome::RolledBack, "without a track there is no ride");
     expect(rideOver(level(2.0f, 24.0f, true), 45.0f, ride) == Outcome::Tipped &&
                std::fabs(ride.lateral()) > RidePhysics::kSideways,
            "in a tight bend it tips over");
@@ -198,6 +206,22 @@ void checkRules(TrialGame &game, CTrack &track)
     const float out = std::sqrt(away.x * away.x + away.z * away.z);
     expect(out <= CanyonShape::kOuterRadius + 1.0f, "and in the canyon");
 
+    // a point laid as near the next station's first one as it goes is not taken for it
+    fresh.enter(0, track);
+    const float whole = fresh.length();
+    const Pnt3f next = TrialGame::stationPosition(1), way = TrialGame::stationForward(1);
+    const Pnt3f entrance(next.x - way.x * 18.0f, next.y, next.z - way.z * 18.0f);
+    const Pnt3f nearest = fresh.held(entrance);
+    expect(std::hypot(nearest.x - entrance.x, nearest.y - entrance.y, nearest.z - entrance.z) >
+               0.5f,
+           "nor in a station");
+    track.points[static_cast<size_t>(first)].pos = entrance; // (were it there all the same)
+    fresh.look(track);
+    expect(TrialGame::stationParameter(track, 1) ==
+                   static_cast<float>(first + fresh.pointCount(track)) + 1.0f &&
+               fresh.length() > whole,
+           "the trial still ends at the station");
+
     std::printf("-- the records\n");
     const std::string text = game.write();
     TrialGame other;
@@ -246,6 +270,24 @@ void checkLap(TrialGame &game, CTrack &track)
                 nameOf(game.ride().outcome()));
     expect(game.phase() == Phase::LapDone && stations == TrialGame::kTrials,
            "is ridden through all six stations");
+    game.rebuild(track);
+
+    // the second stretch spoilt after it was passed: the lap ends there
+    game.enter(1, track);
+    lay(game, track, TrialGame::draft(1));
+    game.enter(0, track);
+    expect(game.lapOpen(), "a passed trial stays passed");
+    game.launchLap(track);
+    for (int i = 0; i < 6000 && game.riding(); ++i)
+        game.advance(1.0f / 60.0f, track);
+    expect(game.phase() == Phase::Failed && game.onLap() && game.number() == 0 &&
+               game.section() == 1,
+           "a lap that fails says where");
+    game.enter(1, track);
+    lay(game, track, TrialGame::solution(1));
+    game.enter(0, track);
+    game.launch(track);
+    expect(!game.onLap(), "one trial is no lap");
     game.rebuild(track);
 
     // The canyon's blocks as they are built: none is where the train goes, and the rock the

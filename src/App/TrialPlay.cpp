@@ -135,7 +135,7 @@ void TrialPlay::arrange()
     const float target[3] = {x + kAside * z / out, (from.y + to.y) * 0.5f, z - kAside * x / out};
     m_tw.trainView->cameras.arcball.lookFrom(target, x / out, z / out, 34.0f, 150.0f);
     m_buildCamera = CameraView::World;
-    m_buildView = m_tw.trainView->cameras.arcball;
+    m_buildView = m_tw.trainView->cameras.arcball.place();
     m_taken.assign(m_game.crystals().size(), -1.0f);
     m_tw.setCamera(CameraView::World);
 }
@@ -179,7 +179,7 @@ void TrialPlay::launch()
     if (m_game.building())
     {
         m_buildCamera = s.camera;
-        m_buildView = m_tw.trainView->cameras.arcball;
+        m_buildView = m_tw.trainView->cameras.arcball.place();
     }
     if (s.camera != CameraView::Train && s.camera != CameraView::Chase)
         m_tw.setCamera(m_rideCamera);
@@ -194,16 +194,23 @@ void TrialPlay::rebuild()
     m_tw.settings.edit = true;
     TrainModel::setDerailed({});
     // a lap that went wrong: to the stretch where it did
-    const bool lap = m_game.phase() == Phase::Lap || m_game.phase() == Phase::LapDone;
-    if (!lap && m_game.section() != m_game.number())
+    if (m_game.phase() == Phase::Failed && m_game.section() != m_game.number())
     {
         enter(m_game.section());
         return;
     }
     m_game.rebuild(m_tw.m_Track);
     m_taken.assign(m_game.crystals().size(), -1.0f);
-    m_tw.trainView->cameras.arcball = m_buildView;
+    m_tw.trainView->cameras.arcball.comeBack(m_buildView);
     m_tw.setCamera(m_buildCamera);
+}
+
+void TrialPlay::again()
+{
+    if (m_game.onLap())
+        enterLap();
+    else
+        launch();
 }
 
 void TrialPlay::next()
@@ -307,6 +314,8 @@ void TrialPlay::advance(float seconds)
         watch(m_game.ride().course().at(m_game.ride().failedAt()).position, 42.0f);
     else if (riding && !m_game.riding())
         watch(m_game.ride().course().at(m_game.ride().course().length()).position, 62.0f);
+    if (riding && m_game.phase() == Phase::Passed)
+        save(); // (the stars, whatever happens next)
     const std::vector<TrialGame::Crystal> &crystals = m_game.crystals();
     m_taken.resize(crystals.size(), -1.0f);
     for (size_t i = 0; i < crystals.size(); ++i)
@@ -425,8 +434,15 @@ void TrialPlay::paint(EditOverlay::Painter &painter)
     if (!m_game.building())
         return;
     const RidePhysics::Course &course = m_game.course();
+    const auto blocked = [&course](size_t from) { // any of them: one is enough to hit
+        const size_t to = (std::min)(from + kStride, course.samples.size() - 1);
+        for (size_t i = from; i <= to; ++i)
+            if (course.samples[i].blocked)
+                return true;
+        return false;
+    };
     for (size_t i = 0; i + 1 < course.samples.size(); i += kStride)
-        if (course.samples[i].blocked)
+        if (blocked(i))
             segment(course, i, 5.0f, {255, 60, 40, 255});
     // which way the train goes: a white arrow head now and then
     constexpr size_t kArrows = 40;
@@ -499,8 +515,8 @@ void TrialPlay::layOutBuild(ui::Gui &gui)
 {
     if (m_game.phase() == Phase::Lap || m_game.phase() == Phase::LapDone)
         return;
-    const TrialGame::Trial &trial = TrialGame::trial(m_game.number());
-    const TrialGame::Record &record = m_game.record(m_game.number());
+    const TrialGame::Trial &trial = TrialGame::trial(shown());
+    const TrialGame::Record &record = m_game.record(shown());
     const bool building = m_game.building();
     constexpr int kLine = 10;
     const int x = gui.width() - kPanel - 4;
@@ -511,7 +527,7 @@ void TrialPlay::layOutBuild(ui::Gui &gui)
     const int rows = static_cast<int>(goal.size() + hint.size()) + (building ? 2 : 0);
     gui.fill({x, 4, kPanel, 19 + rows * kLine + (building ? 12 : 0)}, kBack);
     int y = 8;
-    gui.text(x + 5, y + 1, std::to_string(m_game.number() + 1) + ". " + trial.name, ui::kYellow);
+    gui.text(x + 5, y + 1, std::to_string(shown() + 1) + ". " + trial.name, ui::kYellow);
     for (int i = 0; i < 3; ++i)
         star(gui, x + kPanel - 38 + i * 11, y, i < record.stars());
     y += 14;
@@ -600,7 +616,7 @@ void TrialPlay::layOutResult(ui::Gui &gui)
     }
     // Under the trial's panel, so what happened stays in sight.
     const int x = gui.width() - kPanel - 4;
-    int y = 8 + 14 + 10 * goalRows(m_game.number()) + 7;
+    int y = 8 + 14 + 10 * goalRows(shown()) + 7;
     const auto choices = [&](const char *first, const char *second) {
         const bool pressed = gui.button({x, y, 92, 20}, first);
         const bool other = gui.button({x + 94, y, kPanel - 94, 20}, second);
@@ -623,7 +639,7 @@ void TrialPlay::layOutResult(ui::Gui &gui)
         if (chosen == 1)
             next();
         else if (chosen == 2)
-            launch();
+            again();
         return;
     }
     const TrialGame::Trial &trial = TrialGame::trial(m_game.number());
@@ -665,18 +681,22 @@ void TrialPlay::load()
         text.append(part, got);
     fclose(file);
     m_game.read(text);
+    m_saved = m_game.write();
 }
 
-void TrialPlay::save() const
+void TrialPlay::save()
 {
     if (m_apart || m_tw.automated)
+        return;
+    const std::string text = m_game.write();
+    if (text == m_saved)
         return;
     std::error_code ignored;
     std::filesystem::create_directories(std::filesystem::u8path(kFile).parent_path(), ignored);
     FILE *const file = openUtf8(kFile, "wb");
     if (!file)
         return;
-    const std::string text = m_game.write();
-    fwrite(text.data(), 1, text.size(), file);
-    fclose(file);
+    const bool whole = fwrite(text.data(), 1, text.size(), file) == text.size();
+    if (fclose(file) == 0 && whole)
+        m_saved = text;
 }

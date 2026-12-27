@@ -298,6 +298,39 @@ void ArcBallCam::forgetTarget()
     target[0] = target[1] = target[2] = 0.0f;
 }
 
+ArcBallCam::Place ArcBallCam::place() const
+{
+    Place at;
+    at.turn = now * start; // (as getMatrix())
+    at.eye[0] = eyeX;
+    at.eye[1] = eyeY;
+    at.eye[2] = eyeZ;
+    at.homeDistance = initEyeZ;
+    at.aimed = aimed;
+    for (int k = 0; k < 3; ++k)
+        at.target[k] = target[k];
+    at.homeYaw = homeYaw;
+    at.homePitch = homePitch;
+    return at;
+}
+
+void ArcBallCam::comeBack(const Place &to)
+{
+    stopGesture();
+    mode = None;
+    start = to.turn;
+    now = Quat();
+    eyeX = to.eye[0];
+    eyeY = to.eye[1];
+    eyeZ = to.eye[2];
+    initEyeZ = to.homeDistance;
+    aimed = to.aimed;
+    for (int k = 0; k < 3; ++k)
+        target[k] = to.target[k];
+    homeYaw = to.homeYaw;
+    homePitch = to.homePitch;
+}
+
 //**************************************************************************
 //
 // * Set up the camera projection

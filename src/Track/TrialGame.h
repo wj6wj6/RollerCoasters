@@ -85,7 +85,7 @@ class TrialGame
     {
         return m_number;
     }
-    // The stretch being ridden: this one, or the lap's.
+    // The stretch being ridden, or ridden last: this one, or the lap's.
     int section() const
     {
         return m_section;
@@ -93,6 +93,11 @@ class TrialGame
     Phase phase() const
     {
         return m_phase;
+    }
+    // Is, or was, the ride one round the whole circuit?
+    bool onLap() const
+    {
+        return m_lap;
     }
     bool building() const
     {
@@ -217,5 +222,5 @@ class TrialGame
     RidePhysics::Ride m_ride;
     RidePhysics::Wreck m_wreck;
     float m_since = 0.0f;
-    bool m_hasTrace = false, m_earnedShort = false, m_earnedCrystals = false;
+    bool m_lap = false, m_hasTrace = false, m_earnedShort = false, m_earnedCrystals = false;
 };

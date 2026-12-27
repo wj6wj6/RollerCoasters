@@ -74,8 +74,8 @@ class TestView final : public TestSceneView
     EditRules *m_rules = nullptr; // (none: everything may be edited)
 };
 
-// Only one point may be moved, none lower than `floor`, and none put in or
-// taken away.
+// Only one point may be moved, none lower than `floor`, and none put in
+// (without `room`) or taken away.
 class TestRules final : public EditRules
 {
   public:
@@ -86,7 +86,7 @@ class TestRules final : public EditRules
     bool mayInsert(int, std::string &why) const override
     {
         why = "no more points";
-        return false;
+        return room;
     }
     bool mayRemove(int, std::string &why) const override
     {
@@ -102,6 +102,7 @@ class TestRules final : public EditRules
         said = why;
     }
     int only = 1;
+    bool room = false;
     float floor = 0.0f;
     std::string said;
 };
@@ -303,6 +304,12 @@ void checkRules()
     editor.flyBuildClick(Mouse::Right);
     expect(view.m_track.points.size() == count && view.steps == 1 && rules.said == "no more points",
            "no point is added, and it says why");
+    rules.room = true;
+    rules.floor = 400.0f;
+    editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count + 1 && editor.selectedCube >= 0 &&
+               view.m_track.points[static_cast<size_t>(editor.selectedCube)].pos.y == rules.floor,
+           "a new point is put where the rules let it be");
 }
 } // namespace
 

@@ -70,6 +70,12 @@ void deletePointCB(TrainWindow *tw)
     // the selected point, or the last one; the train stays about where it was
     const int count = static_cast<int>(tw->m_Track.points.size());
     const int selected = tw->trainView->editor.selectedCube;
+    if (tw->trials.active() && selected < 0)
+    {
+        // (the last point of the circuit may be another trial's)
+        tw->trials.refused("Click the point to delete first");
+        return;
+    }
     const int index = (selected >= 0 && selected < count) ? selected : count - 1;
     if (!tw->trainView->editor.removable(index))
         return;

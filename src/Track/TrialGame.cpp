@@ -251,7 +251,9 @@ Pnt3f TrialGame::held(const Pnt3f &position) const
     const float middle = CanyonShape::angleAlong(m_number, 0.5f);
     float off = radius > 1.0f ? atan2f(position.z, position.x) - middle : 0.0f;
     off -= 2.0f * kPi * floorf(off / (2.0f * kPi) + 0.5f);
-    const float most = 0.5f * (CanyonShape::stationAngle(1) - CanyonShape::stationAngle(0)) - 0.1f;
+    // (clear of the stations' own points, the outermost of which is there)
+    const float most = 0.5f * (CanyonShape::stationAngle(1) - CanyonShape::stationAngle(0)) -
+                       atan2f(kStationAt[kStationPoints - 1] + 2.0f, CanyonShape::kRingRadius);
     off = (std::max)(-most, (std::min)(most, off));
     radius = (std::max)(CanyonShape::kInnerRadius, (std::min)(CanyonShape::kOuterRadius, radius));
     return Pnt3f(cosf(middle + off) * radius, (std::max)(3.0f, (std::min)(120.0f, position.y)),
@@ -265,9 +267,18 @@ float TrialGame::stationParameter(const CTrack &track, int number)
     // station's two middle points the curve is at its middle; the train's
     // front waits kWaitAt from it, a point's distance back.)
     const Pnt3f middle = stationPosition(number), way = stationForward(number);
-    const Pnt3f first(middle.x + way.x * kStationAt[0], middle.y, middle.z + way.z * kStationAt[0]);
-    for (size_t i = 0; i < track.points.size(); ++i)
-        if (apart(track.points[i].pos, first) < 0.5f)
+    const auto station = [&](size_t i) { // all of it, not a point laid close to its first
+        for (size_t k = 0; k < static_cast<size_t>(kStationPoints); ++k)
+        {
+            const float at = kStationAt[k];
+            const Pnt3f place(middle.x + way.x * at, middle.y, middle.z + way.z * at);
+            if (apart(track.points[i + k].pos, place) >= 0.5f)
+                return false;
+        }
+        return true;
+    };
+    for (size_t i = 0; i + static_cast<size_t>(kStationPoints) <= track.points.size(); ++i)
+        if (station(i))
             return static_cast<float>(i) + 1.0f;
     return 0.0f;
 }
@@ -380,6 +391,7 @@ void TrialGame::launch(CTrack &track)
     look(track);
     placeCrystals();
     m_phase = Phase::Ride;
+    m_lap = false;
     m_hasTrace = true;
     m_earnedShort = m_earnedCrystals = false;
     startRide(track, m_number);
@@ -396,6 +408,7 @@ void TrialGame::launchLap(CTrack &track)
     look(track);
     m_crystals.clear();
     m_phase = Phase::Lap;
+    m_lap = true;
     m_hasTrace = false;
     startRide(track, 0);
 }

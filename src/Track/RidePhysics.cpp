@@ -156,6 +156,8 @@ void Ride::begin(Course course, float speed, int cars, float spacing, float entr
     m_spacing = spacing;
     m_distance = m_course.start;
     m_entry = m_speed = entry;
+    if (m_course.samples.empty())
+        m_outcome = Outcome::RolledBack; // no track to go along
 }
 
 float Ride::parameter() const
