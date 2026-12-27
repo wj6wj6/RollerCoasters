@@ -23,6 +23,7 @@
 
 #include "EditOverlay.h"
 #include "EditRules.h"
+#include "RunPlay.h"
 #include "SceneSettings.h"
 #include "Track.H"
 #include "TrialGame.h"
@@ -37,7 +38,7 @@ class TrialPlay final : public EditRules
   public:
     static constexpr const char *kFile = "data/trials.txt";
 
-    explicit TrialPlay(TrainWindow &window) : m_tw(window)
+    explicit TrialPlay(TrainWindow &window) : run(window), m_tw(window)
     {
     }
 
@@ -52,6 +53,8 @@ class TrialPlay final : public EditRules
     bool playedLast = false; // Select World starts on the canyon again
 
     void enter(int number);
+    void enterRun(); // Track Rush
+    RunPlay run;
     void enterLap(); // the whole circuit, once every trial is passed
     // Back to the track and the settings there were before (nothing when no
     // trial is played).
@@ -60,7 +63,7 @@ class TrialPlay final : public EditRules
     // Undo and redo only while the track may be edited.
     bool mayUndo() const
     {
-        return !m_active || m_game.building();
+        return !m_active || (m_game.building() && !run.active());
     }
 
     // Every turn of the window's loop: settings.run, which every Run switch

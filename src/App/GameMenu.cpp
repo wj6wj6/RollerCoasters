@@ -343,6 +343,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
             // a move, tilt or new point in progress: Esc cancels that first
             if (tw.trainView->editor.editing())
                 return false;
+            tw.trials.run.letGo();
             show(tw, Screen::Pause);
             return true;
         }
@@ -405,6 +406,8 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
         return false;
     }
     case InputType::KeyUp:
+        if (tw.trials.run.active())
+            tw.trials.key(e);
         // a modifier let go on its own, while Controls waits: it is the key
         if (pickingKey())
         {
@@ -466,6 +469,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
         return true;
     case InputType::Unfocus:
     case InputType::Hide:
+        tw.trials.run.letGo();
         gui.feed(e);
         m_guiHasMouse = false;
         m_pickAction = -1; // its keys' releases will not come
@@ -958,9 +962,15 @@ void GameMenu::drawTrials(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::None);
         return;
     }
+    if (gui.button({cx - 135, y + 21, 270, kButtonH}, "Track Rush: lay it while it runs"))
+    {
+        tw.trials.enterRun();
+        show(tw, Screen::None);
+        return;
+    }
     if (gui.button({cx + 45, y, 90, kButtonH}, "Back"))
         back(tw);
-    gui.text(cx, y + 24,
+    gui.text(cx, y + 45,
              open ? std::to_string(game.stars()) + " of 18 stars"
                   : "Pass all six to ride the whole circuit",
              ui::kGrey, ui::Align::Center);

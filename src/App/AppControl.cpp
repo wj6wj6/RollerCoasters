@@ -204,6 +204,11 @@ bool readTour(const char *text, bool elapsed, Options &options)
 bool readTrial(const char *text, Options &options)
 {
     const std::string value = text;
+    if (value == "rush")
+    {
+        options.trial = 7;
+        return true;
+    }
     options.trialSolved = value.size() == 8 && value.substr(1) == ":solved";
     if ((value.size() != 1 && !options.trialSolved) || value[0] < '1' || value[0] > '6')
         return false;

@@ -42,6 +42,7 @@ struct SceneSettings
     // rails from adaptive subdivision (many pieces in bends, few on
     // straights), or a fixed 48 pieces per control-point segment
     bool adaptiveTrack = true;
+    bool laying = false;      // Track Rush (RunPlay): it draws its rails itself
     bool showSamples = false; // draw the rails' sample points over the scene
 
     // How finely the picture is drawn: Options > Video Settings (the

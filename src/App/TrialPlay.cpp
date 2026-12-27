@@ -93,6 +93,8 @@ void TrialPlay::begin()
         m_trackBefore = m_tw.m_Track;
     }
     m_active = playedLast = true;
+    run.stop();
+    m_tw.settings.laying = false;
     SceneSettings &s = m_tw.settings;
     s.world = WorldKind::Canyon;
     s.spline = TrialGame::kSpline;
@@ -146,6 +148,8 @@ void TrialPlay::leave()
         return;
     save();
     m_active = false;
+    run.stop();
+    m_tw.settings.laying = false;
     TrainModel::setDerailed({});
     TrainModel::setProps({});
     SceneSettings &s = m_tw.settings;
@@ -244,8 +248,21 @@ void TrialPlay::next()
     }
 }
 
+void TrialPlay::enterRun()
+{
+    begin();
+    m_tw.settings.edit = false;
+    m_tw.settings.laying = true;
+    m_tw.settings.run = true;
+    run.start();
+}
+
 bool TrialPlay::key(const InputEvent &e)
 {
+    if (m_active && run.active())
+        return run.key(e);
+    if (e.type != InputType::KeyDown)
+        return false;
     if (!m_active || (e.key != Key::Enter && e.key != Key::KeypadEnter))
         return false;
     next();
@@ -255,7 +272,7 @@ bool TrialPlay::key(const InputEvent &e)
 
 void TrialPlay::sync()
 {
-    if (!m_active)
+    if (!m_active || run.active())
         return;
     SceneSettings &s = m_tw.settings;
     s.spline = TrialGame::kSpline; // (Track > Spline does not matter here)
@@ -308,6 +325,11 @@ void TrialPlay::watch(const Pnt3f &at, float distance)
 
 void TrialPlay::advance(float seconds)
 {
+    if (run.active())
+    {
+        run.advance(seconds);
+        return;
+    }
     const bool riding = m_game.riding();
     m_game.advance(seconds, m_tw.m_Track);
     if (riding && m_game.phase() == Phase::Failed)
@@ -333,6 +355,13 @@ void TrialPlay::refreshProps() const
 void TrialPlay::preview(int number, bool solved, float seconds)
 {
     // a check's picture, or a track nobody laid: apart from what was saved
+    if (number == TrialGame::kTrials)
+    {
+        enterRun();
+        run.preview((std::max)(0.0f, seconds));
+        m_tw.settings.frozen = m_tw.automated;
+        return;
+    }
     m_apart = m_tw.automated || solved;
     if (m_apart)
         m_game = TrialGame();
@@ -364,12 +393,12 @@ void TrialPlay::preview(int number, bool solved, float seconds)
 //========================================================================
 bool TrialPlay::movable(int point) const
 {
-    return m_game.building() && m_game.movable(m_tw.m_Track, point);
+    return !run.active() && m_game.building() && m_game.movable(m_tw.m_Track, point);
 }
 
 bool TrialPlay::mayInsert(int point, std::string &why) const
 {
-    if (m_game.building())
+    if (m_game.building() && !run.active())
         return m_game.mayInsert(m_tw.m_Track, point, why);
     why = "Bring the train back first";
     return false;
@@ -377,7 +406,7 @@ bool TrialPlay::mayInsert(int point, std::string &why) const
 
 bool TrialPlay::mayRemove(int point, std::string &why) const
 {
-    if (m_game.building())
+    if (m_game.building() && !run.active())
         return m_game.mayRemove(m_tw.m_Track, point, why);
     why = "Bring the train back first";
     return false;
@@ -401,7 +430,7 @@ void TrialPlay::refused(const std::string &why)
 //========================================================================
 void TrialPlay::paint(EditOverlay::Painter &painter)
 {
-    if (m_game.riding())
+    if (run.active() || m_game.riding())
         return;
     constexpr float kOver = 0.6f; // over the rails
     constexpr size_t kStride = 3;
@@ -489,6 +518,11 @@ void TrialPlay::star(ui::Gui &gui, int x, int y, bool earned)
 
 void TrialPlay::layOut(ui::Gui &gui)
 {
+    if (run.active())
+    {
+        run.layOut(gui);
+        return;
+    }
     layOutBuild(gui);
     if (m_game.riding())
         layOutRide(gui);

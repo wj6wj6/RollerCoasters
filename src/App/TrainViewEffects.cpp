@@ -106,6 +106,11 @@ void TrainView::drawGround(bool shadowPass)
     m_land.draw(tw->settings.world, shadowPass, animationTime(), static_cast<float>(tw->showClock));
 }
 
+const CTrack &TrainView::shownTrack() const
+{
+    return tw->settings.laying ? m_noTrack : *m_pTrack;
+}
+
 //************************************************************************
 //
 // * Trestles under the track (LandWorld::drawSupports)
@@ -511,15 +516,16 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         mixBytes(&flags, sizeof(flags));
         const int spline = tw->settings.spline;
         mixBytes(&spline, sizeof(spline));
-        const size_t count = m_pTrack->points.size();
+        const size_t count = tw->settings.laying ? 0 : m_pTrack->points.size();
         mixBytes(&count, sizeof(count));
-        for (const ControlPoint &p : m_pTrack->points)
-        {
-            const float pos[3] = {p.pos.x == 0.0f ? 0.0f : p.pos.x,
-                                  p.pos.y == 0.0f ? 0.0f : p.pos.y,
-                                  p.pos.z == 0.0f ? 0.0f : p.pos.z};
-            mixBytes(pos, sizeof(pos));
-        }
+        if (!tw->settings.laying) // (rails laid as it goes are not in that map)
+            for (const ControlPoint &p : m_pTrack->points)
+            {
+                const float pos[3] = {p.pos.x == 0.0f ? 0.0f : p.pos.x,
+                                      p.pos.y == 0.0f ? 0.0f : p.pos.y,
+                                      p.pos.z == 0.0f ? 0.0f : p.pos.z};
+                mixBytes(pos, sizeof(pos));
+            }
         frame.staticSceneKey = hash;
     }
 

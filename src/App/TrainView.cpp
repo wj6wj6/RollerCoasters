@@ -967,7 +967,7 @@ void TrainView::drawStuff(bool doingShadows)
     }
     // draw the track: blocky pixel-art sleepers (evenly spaced by arc length)
     // and square iron rails, see TrackRenderer
-    if (m_pTrack->points.size() >= 4)
+    if (m_pTrack->points.size() >= 4 && !tw->settings.laying)
     {
         const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
         PerfScope part(PerfStage::Track);
@@ -978,7 +978,7 @@ void TrainView::drawStuff(bool doingShadows)
     }
 
     // wooden trestles where the track is high above the scenery
-    if (sceneryOn() && m_pTrack->points.size() >= 4)
+    if (sceneryOn() && m_pTrack->points.size() >= 4 && !tw->settings.laying)
     {
         PerfScope part(PerfStage::Supports);
         drawSupports(doingShadows);

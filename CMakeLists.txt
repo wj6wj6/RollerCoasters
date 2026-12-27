@@ -223,6 +223,7 @@ add_library(RollerCoastersCore STATIC
     src/Edit/TrackInsert.h src/Edit/TrackInsert.cpp
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
     src/Track/RidePhysics.h src/Track/RidePhysics.cpp
+    src/Track/TrackRun.h src/Track/TrackRun.cpp
     src/Track/TrialGame.h src/Track/TrialGame.cpp
     src/Track/TrialProps.h src/Track/TrialProps.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
@@ -234,6 +235,7 @@ add_library(RollerCoastersCore STATIC
     src/Track/TourDragon.cpp src/Track/TourGallery.cpp src/Track/TourSparks.cpp
     src/Track/TrainModel.h src/Track/TrainModel.cpp
     src/App/TrainViewControl.cpp
+    src/App/RunPlay.h src/App/RunPlay.cpp
     src/App/TrialPlay.h src/App/TrialPlay.cpp
     src/App/TrainViewEffects.cpp
     src/App/TrainViewVulkan.cpp

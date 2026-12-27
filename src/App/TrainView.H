@@ -218,6 +218,9 @@ class TrainView final : public SceneView
     bool sceneryOn() const;
     void drawGround(bool shadowPass = false);
     void drawSupports(bool shadowPass);
+    // The track whose rails are drawn: none in Track Rush.
+    const CTrack &shownTrack() const;
+    CTrack m_noTrack;
     // seconds: the frame's time; clipBelowY: SceneCallbacks::clipBelowY
     void drawUnderwater(bool shadowPass, float seconds, float clipBelowY);
     // the island's see-through water, positions only, for the sea's shader;
