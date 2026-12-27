@@ -9,6 +9,7 @@
 #include "SeaPlan.h"
 #include "SeaUniforms.h"
 
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -154,6 +155,22 @@ int main()
     });
     checkProgram("Materials", Program::Materials,
                  [&](const Setter &to) { SeaUniforms::materials(to, above, plan); });
+
+    // The same eye depth gives the same grade when diving, resurfacing or seeking.
+    const auto gradeAt = [&](float depth) {
+        auto frame = below;
+        frame.invView[13] = frame.waterLevel - depth;
+        Record given;
+        SeaUniforms::composite(given, frame, false, SeaPlan::GodRays());
+        return given.numbers;
+    };
+    const auto air = gradeAt(0), sea = gradeAt(3), middle = gradeAt(1.5f);
+    if (above.underwaterGrade() != 0 || air.at("uUnder")[0] != 0 || sea.at("uUnder")[0] != 1 ||
+        gradeAt(5) != sea || gradeAt(0) != air || gradeAt(0.75f).at("uUnder")[0] != 0.15625f)
+        fail("waterline grade endpoints and smoothstep");
+    for (const char *name : {"uExposure", "uVibrance", "uUnder"})
+        if (std::fabs(middle.at(name)[0] - (air.at(name)[0] + sea.at(name)[0]) * 0.5f) > 1e-5f)
+            fail("waterline grade midpoint");
 
     // What the water mirrors, and from which side it is seen.
     const auto flag = [&](const SeaUniforms::Frame &frame, const SeaUniforms::Water &water,

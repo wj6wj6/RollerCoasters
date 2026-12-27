@@ -9,6 +9,7 @@
 
 #include "MatrixMath.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace SeaUniforms
@@ -218,13 +219,30 @@ void godRays(const Setter &to, const SeaPlan::GodRays &rays)
     to.number("uAspect", rays.aspect);
 }
 
+float Frame::underwaterGrade() const
+{
+    if (!underwater)
+        return 0;
+    const float depth = waterLevel - eye()[1];
+    const float t = std::clamp(depth / 3.0f, 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
 void composite(const Setter &to, const Frame &frame, bool bloom, const SeaPlan::GodRays &rays)
 {
     to.toggle("uBloomOn", bloom);
     to.floats("uRayColor", rays.colour, 3); // (none: black)
-    to.number("uExposure", SeaPlan::exposure(frame.sky, frame.underwater, frame.view));
-    to.number("uVibrance", SeaPlan::vibrance(frame.sky, frame.underwater));
-    to.number("uUnder", frame.underwater ? 1.0f : 0.0f); // the sea's own grade
+    const float grade = frame.underwaterGrade();
+    float exposure = SeaPlan::exposure(frame.sky, frame.underwater, frame.view);
+    float vibrance = SeaPlan::vibrance(frame.sky, frame.underwater);
+    if (frame.underwater && grade < 1)
+    {
+        exposure = (1 - grade) * SeaPlan::exposure(frame.sky, false, frame.view) + grade * exposure;
+        vibrance = (1 - grade) * SeaPlan::vibrance(frame.sky, false) + grade * vibrance;
+    }
+    to.number("uExposure", exposure);
+    to.number("uVibrance", vibrance);
+    to.number("uUnder", grade);
 }
 
 void blur(const Setter &to, float radius, int width, int height, Along along)

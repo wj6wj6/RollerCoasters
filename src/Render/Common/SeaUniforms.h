@@ -68,6 +68,10 @@ struct Frame
     float waterLevel = 0.0f;
     bool underwater = false; // the camera is below it
 
+    // Continuous colour grading only. Visibility and refraction still
+    // switch sides exactly at the water surface.
+    float underwaterGrade() const;
+
     const float *eye() const
     {
         return invView + 12;
