@@ -8,6 +8,7 @@
 #pragma once
 
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -50,6 +51,15 @@ struct MeshedChunk
     float waterLo[3] = {}, waterHi[3] = {};
 };
 
+// Real fixtures reached by the opening light. Keep their original faces,
+// UVs and lighting after Scene::trim releases the grid's plant layers.
+struct GardenPlant
+{
+    float cue, ground;
+    int texture;
+    std::vector<Vertex> faces;
+};
+
 const int kChunkCount = ((kSizeX + kChunk - 1) / kChunk) * ((kSizeZ + kChunk - 1) / kChunk);
 
 } // namespace Land
@@ -62,6 +72,9 @@ struct LandWorld::Scene
 {
     Land::Grid grid;
     Land::Extras extras;
+    std::map<size_t, Land::GardenPlant> garden;
+    std::vector<Land::Vertex> chains;
+    void prepareGarden();
     std::atomic<bool> built{false}; // every chunk has its vertex buffers
     // Once built, only the blocks themselves are still looked at (solidAt(),
     // the trestles); the plants, light, water levels and carving went into

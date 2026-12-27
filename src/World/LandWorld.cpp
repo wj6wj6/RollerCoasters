@@ -317,7 +317,10 @@ void LandWorld::buildScene(Scene &s, WorldKind kind)
         if (loadGrid(s.grid, s.extras, kind))
         {
             if (kind == WorldKind::GrandTour)
+            {
                 placeForagers(s.grid, s.extras.foragers);
+                s.prepareGarden();
+            }
             s.gridPermille = 1000;
             s.gridReady = true;
         }
@@ -342,7 +345,10 @@ void LandWorld::buildScene(Scene &s, WorldKind kind)
             return; // half built: made again from the start next time
         saveGrid(s.grid, s.extras, kind);
         if (kind == WorldKind::GrandTour)
+        {
             placeForagers(s.grid, s.extras.foragers);
+            s.prepareGarden();
+        }
         s.gridPermille = 1000;
         s.gridReady = true;
     }
@@ -366,6 +372,8 @@ void LandWorld::buildScene(Scene &s, WorldKind kind)
                         const int b = s.grid.block[cell];
                         if (b == AIR && s.grid.plant[cell] == NO_PLANT)
                             continue;
+                        if (b == AIR && !s.garden.empty() && s.garden.count(cell))
+                            continue; // drawn with the moving things, even outside Auto Ride
                         low = j < low ? j : low;
                         // (a lava surface may rise into the cell above)
                         const int reach = b == LAVA ? j + 1 : j;

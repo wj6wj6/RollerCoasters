@@ -410,6 +410,55 @@ int main(int argc, char **argv)
                         return false;
                 return true;
             };
+            // Opening fixtures share the island textures. They must be dark and
+            // furled at first, staggered in the village and restored after it.
+            const auto garden = [&](float cue, float clockTime) {
+                LandWorld::PackedChunk frame{};
+                LandWorld::movingPacked(*movers, clockTime, frame, cue);
+                return frame.solid;
+            };
+            const auto dawn = garden(0, kSeconds);
+            const auto village = garden(3.5f, kSeconds);
+            const auto again = garden(3.5f, kSeconds + 12);
+            const auto afterOpening = garden(8, kSeconds);
+            int lamps = 0, lit = 0, flowers = 0;
+            bool replayed = true, restored = true;
+            for (const auto &range : dawn.ranges)
+            {
+                const auto tex = range.texture;
+                const bool lamp = tex == LandTextures::LANTERN_SMALL;
+                const bool flower =
+                    (tex >= LandTextures::POPPY && tex <= LandTextures::TULIP) ||
+                    (tex >= LandTextures::OXEYE && tex <= LandTextures::TULIP_ORANGE);
+                if (!lamp && !flower && tex != LandWorld::kMovingSkins + Mobs::BEE_SKIN &&
+                    tex != LandWorld::kMovingSkins + Mobs::CHICKEN_SKIN)
+                    continue;
+                for (int n = 0; n < range.count; ++n)
+                {
+                    const size_t i = static_cast<size_t>(range.first + n);
+                    const auto &v = village.memory.at(i);
+                    const auto &full = afterOpening.memory.at(i);
+                    const auto &bud = dawn.memory.at(i);
+                    replayed = replayed &&
+                               std::memcmp(v.pos, again.memory.at(i).pos, sizeof(v.pos)) == 0 &&
+                               v.extra[0] == again.memory.at(i).extra[0];
+                    if (lamp)
+                    {
+                        restored = restored && bud.extra[0] == 0 &&
+                                   full.extra[0] == moving.solid.memory.at(i).extra[0];
+                        ++lamps;
+                        if (v.extra[0] > 0)
+                            ++lit;
+                    }
+                    if (flower && full.pos[1] > bud.pos[1])
+                        ++flowers;
+                }
+            }
+            expect(replayed, "garden and visiting animals replay by cue");
+            expect(restored, "lamps restore their normal glow");
+            std::printf("garden %d lit of %d lamp vertices, %d flower tips\n", lit, lamps, flowers);
+            expect(lit > 0 && lit < lamps && flowers > 0,
+                   "lamps light in sequence and flowers open");
             expect(blossoms.solid.memory.size() > moving.solid.memory.size() &&
                        samePositions(blossoms.solid.memory, replay.solid.memory),
                    "passing through the grove raises petals identically on replay");

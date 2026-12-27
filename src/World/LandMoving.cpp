@@ -12,6 +12,7 @@
 #endif
 #include <glad/glad.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <math.h>
@@ -28,6 +29,7 @@
 #include "Mobs.h"
 #include "PixelArt.h"
 #include "TourShow.h"
+#include "TourStory.h"
 
 using namespace Land;
 using PixelArt::hash;
@@ -300,8 +302,76 @@ struct LiftedPetal
 };
 } // namespace
 
+// On the grid worker, before publishing gridReady. Find the nearest
+// passage of the guide once, so a seek can reproduce the whole wave.
+void LandWorld::Scene::prepareGarden()
+{
+    garden.clear();
+    chains.clear();
+    constexpr int steps = 120;
+    TourShow::ScenePoint path[steps + 1];
+    constexpr float reach = 24.f;
+    int x0 = kMaxBX, x1 = kMinBX, z0 = kMaxBZ, z1 = kMinBZ;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const auto &p = path[i] = TourShow::storyLight(static_cast<float>(i) * 0.05f);
+        x0 = (std::min)(x0, blockOf(p[0] - reach));
+        x1 = (std::max)(x1, blockOf(p[0] + reach));
+        z0 = (std::min)(z0, blockOf(p[2] - reach));
+        z1 = (std::max)(z1, blockOf(p[2] + reach));
+    }
+    Batches parts(LandTextures::TEXTURE_COUNT);
+    for (int bx = x0; bx <= x1; ++bx)
+        for (int bz = z0; bz <= z1; ++bz)
+            for (int j = kMinY; j <= kMaxY; ++j)
+            {
+                if (!Grid::inside(bx, j, bz))
+                    continue;
+                const size_t cell = Grid::index(bx, j, bz);
+                const int kind = grid.plant[cell];
+                if ((kind != LAMP && !(kind >= POPPY && kind <= TULIP) &&
+                     !(kind >= OXEYE && kind <= TULIP_ORANGE)) ||
+                    grid.block[cell] != AIR)
+                    continue;
+                float best = kind == LAMP ? reach : 16.f;
+                int nearest = -1;
+                for (int k = 0; k <= steps; ++k)
+                {
+                    const float d =
+                        std::hypot(centerOf(bx) - path[k][0], centerOf(bz) - path[k][2]);
+                    if (d < best && fabsf(centerOf(j) - path[k][1]) < 16.f)
+                    {
+                        nearest = k;
+                        best = d;
+                    }
+                }
+                if (nearest < 0)
+                    continue;
+                // The wave travels from the guide to the verge, near plants first.
+                const float cue =
+                    fmaxf(0.1f, 0.05f * static_cast<float>(nearest) - 0.12f + 0.022f * best);
+                if (kind == LAMP)
+                    addLantern(grid, bx, j, bz, parts);
+                else
+                    addPlant(grid, bx, j, bz, parts);
+                const int tex = kind == LAMP ? LandTextures::LANTERN_SMALL : plantTexture(kind);
+                GardenPlant plant{cue, static_cast<float>(j) * kBlock, tex, {}};
+                plant.faces.swap(parts[static_cast<size_t>(tex)]);
+                garden.emplace(cell, std::move(plant));
+                // The stationary chain of a hanging lantern shares its cell.
+                auto &chain = parts[LandTextures::CHAIN];
+                if (!chain.empty())
+                {
+                    chains.insert(chains.end(), chain.begin(), chain.end());
+                    chain.clear();
+                }
+            }
+}
+
 struct LandWorld::Moving
 {
+    std::vector<GardenPlant> garden;
+    std::vector<Vertex> chains;
     std::vector<FallingPetal> falling;
     std::vector<LiftedPetal> petals;
     bool hasMill = false;
@@ -337,6 +407,9 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     const Grid &g = tour->grid;
     const Extras &e = tour->extras;
     std::shared_ptr<Moving> out = std::make_shared<Moving>();
+    for (const auto &entry : m_scenery->garden)
+        out->garden.push_back(entry.second);
+    out->chains = m_scenery->chains;
     out->hasMill = e.hasMill;
     for (int k = 0; k < 3; ++k)
     {
@@ -399,6 +472,40 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
     BlockMesh::Batches batches(static_cast<size_t>(kMovingTextures));
     float model[16];
 
+    batches[LandTextures::CHAIN] = m.chains;
+    for (const GardenPlant &plant : m.garden)
+    {
+        const bool lamp = plant.texture == LandTextures::LANTERN_SMALL;
+        const float age = show - plant.cue;
+        const float open = show < 0 ? 1.f : TourShow::fade(age, 0, lamp ? 0.18f : 0.54f);
+        const float pulse = show < 0 ? 0.f : open * (1 - TourShow::fade(age, 0.3f, 0.96f));
+        auto &dest = batches[static_cast<size_t>(plant.texture)];
+        for (auto v : plant.faces)
+        {
+            if (lamp)
+            {
+                v.extra[0] *= open + 1.65f * pulse;
+                v.extra[1] *= open;
+                for (float &channel : v.color)
+                    channel *= 0.12f + 0.88f * open;
+            }
+            else if (open < 1 || pulse > 0)
+            {
+                v.pos[1] = plant.ground +
+                           (v.pos[1] - plant.ground) * (0.08f + 0.92f * open + 0.18f * pulse);
+                // Both crossed quads open about the same rooted stem.
+                const float spread = 0.18f + 0.82f * open + 0.24f * pulse;
+                for (int axis : {0, 2})
+                {
+                    const float root = (plant.faces[0].pos[axis] + plant.faces[1].pos[axis]) * 0.5f;
+                    v.pos[axis] = root + spread * (v.pos[axis] - root);
+                }
+                v.extra[0] += 0.94f * pulse;
+            }
+            dest.push_back(v);
+        }
+    }
+
     // the windmill's sails: an oak shaft and frames with white wool sails,
     // as blocks a block game has
     if (m.hasMill)
@@ -448,9 +555,20 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
         return 1.f -
                TourShow::fade(std::hypot(train[0] - x, train[1] - y, train[2] - z), 9.f, 37.f);
     };
+    const float rideTime = show >= 0 ? static_cast<float>(TourShow::elapsedAt(show)) : time;
+    const bool opening = show >= 0 && show < 7;
+    const auto guide = opening ? TourShow::storyLight(show) : TourShow::ScenePoint{};
+    const auto attraction = [&](float x, float y, float z) {
+        if (!opening)
+            return 0.f;
+        const float distance = std::hypot(guide[0] - x, guide[1] - y, guide[2] - z);
+        return TourShow::fade(show, 0, 0.55f) * (1 - TourShow::fade(show, 6, 7)) *
+               (1 - TourShow::fade(distance, 7, 21));
+    };
     for (const auto &a : m.foragers)
     {
-        const float t = time * 0.8f + a.phase;
+        const float clockTime = a.kind == Mobs::CHICKEN ? rideTime : time;
+        const float t = clockTime * 0.8f + a.phase;
         float size = a.kind == Mobs::CHICKEN ? 0.19f : kBlock / 16;
         float yaw = 90.f + t * 57.29578f;
         float hop = 0;
@@ -491,10 +609,16 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
                 hop = hop * (1 - alert) + alert * jump * (a.kind == Mobs::GOAT ? 3.2f : 2.4f);
             }
         }
+        if (opening && a.kind == Mobs::CHICKEN)
+        {
+            const float notice = attraction(a.x, a.y, a.z);
+            const float face = atan2f(guide[0] - a.x, guide[2] - a.z);
+            yaw += notice * 93.f * sinf(face - yaw * 0.017453293f);
+        }
         translation(a.x + 0.35f * sinf(t), a.y + hop, a.z + 0.35f * cosf(t), model);
         rotate(model, yaw, 0, 1, 0);
         scale(model, size, size, size);
-        Mobs::quads(a.kind, 0.3f * sinf(5 * time + a.phase), woolColour(a.phase), model,
+        Mobs::quads(a.kind, 0.3f * sinf(5 * clockTime + a.phase), woolColour(a.phase), model,
                     kMovingSkins, batches);
     }
 
@@ -505,7 +629,8 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
         {
             const float n = static_cast<float>(i);
             const float phase = n * 2.4f + x;
-            const float t = time * (bees ? 1.4f : 1.1f) + phase;
+            const float clockTime = bees ? rideTime : time;
+            const float t = clockTime * (bees ? 1.4f : 1.1f) + phase;
             const float side = i % 2 != 0 ? 1.f : -1.f;
             const float radius = bees ? 1.45f : 2.1f;
             const float offset = n * 4.6f;
@@ -514,16 +639,21 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
             const float pz = z + (bees ? offset : side * 5.6f + offset * slope);
             const float scatter = proximity(px, y, pz);
             const float away = side * scatter * (bees ? 0.9f : 1.4f);
-            translation(px + radius * sinf(t) + (bees ? away : 0),
+            // Bees approach the guide, then peel away as the engine arrives.
+            const float pull = bees ? attraction(px, y, pz) : 0.f;
+            const float dx = guide[0] - px, dz = guide[2] - pz;
+            const float step = 2.65f * pull / fmaxf(4, std::hypot(dx, dz));
+            translation(px + radius * sinf(t) + (bees ? away : 0) + dx * step,
                         y + scatter * (bees ? 2.f : 4.6f) + 0.8f * sinf(t * 1.8f) +
-                            1.1f * cosf(phase),
-                        pz + radius * cosf(t) + (bees ? 0 : away), model);
-            rotate(model, 90.f + t * 57.29578f, 0, 1, 0);
+                            1.1f * cosf(phase) + 0.9f * pull,
+                        pz + radius * cosf(t) + (bees ? 0 : away) + dz * step, model);
+            const float turn = pull * sinf(atan2f(dx, dz) - t - 1.5707963f);
+            rotate(model, 90.f + t * 57.29578f + turn * 72.f, 0, 1, 0);
             rotate(model, bees ? 0.f : 28.f, 1, 0, 0);
             const float size = bees ? 0.16f : 0.24f;
             scale(model, size, size, size);
             Mobs::quads(bees ? Mobs::BEE : Mobs::RED_PARROT + i % 3,
-                        sinf(time * (bees ? 34.f : 17.f) + phase), woolColour(phase), model,
+                        sinf(clockTime * (bees ? 34.f : 17.f) + phase), woolColour(phase), model,
                         kMovingSkins, batches);
         }
     };
@@ -552,7 +682,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
     if (!m.falling.empty())
     {
         // Seeking the tour must restore the breeze too, independent of loading time.
-        const float breeze = show >= 0 ? static_cast<float>(TourShow::elapsedAt(show)) : time;
+        const float breeze = rideTime;
         for (size_t n = 0; n < m.falling.size(); ++n)
         {
             const auto &p = m.falling[n];

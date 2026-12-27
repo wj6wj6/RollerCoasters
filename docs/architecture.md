@@ -73,6 +73,11 @@ flowchart LR
     Show --> Story
     Story -->|storyLight 取樣光點離開時的位置| SparksOpening[TourSparks / 光點落在兩軌後向外散開]
     Story -->|字幕| Window
+    Story -->|小光開場路徑| Garden[LandWorld Scene.prepareGarden / 花和燈籠依距離排定時間]
+    Garden -->|保留地景原始頂點與貼圖| Movers[LandWorld movingPacked / 花開、亮燈、動物轉向]
+    Story -->|當下光球位置| Movers
+    Movers --> Land
+    Movers --> VkScene
     Show -->|trainU| Track
     Show -->|石拱飛行姿勢與翼膜輪廓| DragonDepth[TourShow::dragonShadow]
     DragonDepth -->|OpenGL 近景陰影| GLWing[TrainView::drawUnderwater]
