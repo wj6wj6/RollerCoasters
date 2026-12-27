@@ -434,7 +434,7 @@ void TrialPlay::paint(EditOverlay::Painter &painter)
     if (!m_game.building())
         return;
     const RidePhysics::Course &course = m_game.course();
-    const auto blocked = [&course](size_t from) { // any of them: one is enough to hit
+    const auto blocked = [&](size_t from) { // any of them: one is enough to hit
         const size_t to = (std::min)(from + kStride, course.samples.size() - 1);
         for (size_t i = from; i <= to; ++i)
             if (course.samples[i].blocked)
