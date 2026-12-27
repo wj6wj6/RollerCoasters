@@ -114,6 +114,7 @@ class TrainWindow
     void drawInterface();
     // ... laid out only, in the view's Gui, for Vulkan to draw (step 10f)
     void layOutInterface();
+    void drawCaption(ui::Gui &gui) const;
 
     // Renderer: Vulkan (step 10f of the move, docs/adr/0022): open(error,
     // true) made the window without OpenGL and drew it with this; null with

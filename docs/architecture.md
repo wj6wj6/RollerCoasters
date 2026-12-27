@@ -41,11 +41,14 @@ flowchart LR
     VkTerrain -->|Drawer| VkSea
     VkRide -->|Drawer| VkSea
     VkSea -->|setPass| VkSun
-    VkSea -->|port| SeaGlsl[SeaGlsl / 海的 GLSL，OpenGL 原文與轉成 Vulkan 的]
+    VkSea -->|port，僅特化海面片段著色器| SeaGlsl[SeaGlsl / 海的 GLSL，OpenGL 原文與轉成 Vulkan 的]
     VkSun -->|sun.frag 由它產生| SunGlsl[SunGlsl / 太陽光的 GLSL，OpenGL 與 Vulkan 同一份]
     VkSea --> SeaPlan[SeaPlan / 海面網格、岸邊距離場、水色與曝光、光柱圖與微粒的算式]
     VkSea -->|Block| SeaUniforms[SeaUniforms / 天空、海與後製的 uniform 各填什麼，OpenGL 與 Vulkan 同一份]
     SeaUniforms --> SeaPlan
+    WaterEye[鏡頭位置與海平面] --> Grade[SeaUniforms::Frame::underwaterGrade]
+    Grade -->|曝光、飽和度與暗角| WaterComposite[OpenGL 與 Vulkan 最終合成]
+    Grade -->|一致的暗角| StylePass[OpenGL 風格化後製]
     VkSea -->|bubbleSources| Ocean
     VkScene --> VkSeaFloor[VulkanTerrain 第二份 / 海床，帶海的貼圖]
     VkSeaFloor -->|takePacked、pictures| Ocean
@@ -66,8 +69,19 @@ flowchart LR
     Sound -->|以實際秒數取樣| Score[TourScore / 配樂與事件音效]
     Score -->|elapsedAt 換算事件時刻| Pace
     Pace -->|反查演出位置| Show[TourShow / 弧長查表、演出事件、日照與視角]
+    Story[TourStory / 帶路的光、顏色、字幕] -->|得到顏色、熄滅與亮起的時刻| Score
+    Show --> Story
+    Story -->|storyLight 取樣光點離開時的位置| SparksOpening[TourSparks / 光點落在兩軌後向外散開]
+    Story -->|字幕| Window
     Show -->|trainU| Track
+    Show -->|石拱飛行姿勢與翼膜輪廓| DragonDepth[TourShow::dragonShadow]
+    DragonDepth -->|OpenGL 近景陰影| GLWing[TrainView::drawUnderwater]
+    DragonDepth -->|Vulkan 近景陰影，單次繪製| VKWing[VulkanSeaLife::recordShadow]
     Show -->|timeOfDay| Settings
+    Show -->|開場車位與演出時間| Opening[TrackOpening / 枕木與鋼軌繪製範圍]
+    Opening --> Rails
+    Opening --> VkRide
+    Show -->|awakening 經 SunLight 還原曝光與飽和度| SeaPlan
     Show -->|車頭與追車的 FOV、取景時機| View
     Show -->|framing 僅在自動運鏡混合完畢後調整珊瑚礁和煙火視線| Cameras
     Show -->|chaseWeight 依演出時間決定鏡頭位置| Window
@@ -85,7 +99,7 @@ flowchart LR
     Menu --> Settings
     Menu --> Gui
     Glfw[GLFW 視窗事件 / 鍵盤、滑鼠、焦點] -->|GlfwInput| Input
-    Window -->|每輪：等事件或下一個 timer| Loop[PlatformLoop / platform:: timer 與事件迴圈]
+    Window -->|每輪：等輸入、timer 或幀期限（Windows 短等待用高解析計時器）| Loop[PlatformLoop / platform:: timer 與事件迴圈]
     Window -->|下一幀何時可畫：Max FPS| Pacer[FramePacer / 幀率上限]
     Menu -->|Video Settings > Max FPS：setMaxFps| Pacer
     Window --> Callbacks[CallBacks / UI 動作]
@@ -258,6 +272,7 @@ flowchart LR
 | `src/Track/TourShow.h/.cpp` | Grand Tour 的 0–120 演出座標。實際車程依行駛時間積分，不強制在 120 秒內完成。TourShow.cpp 以展示 B 樣條取樣，依弧長、坡度、慣性與入水阻力建立累積行駛時間表，依演出節點內插後，以對稱 Hann 窗平滑累積弧長，再反查軌道參數。以水平弦向變化找出急彎，在彎心前後兩秒內重新分配時間。展示車頭與追車混合的車頭端共用相同視角，取前後切線加權預看出口，依轉向輕微側傾。首次建立 60 Hz 的演出位置表，再依實際弧長與高差積分速度平方，平地巡航每秒 40 單位，水下 33，珊瑚礁限速 24。彎道和生物區限速，逆向限制煞車、正向限制加速，最後平順接回煙火與停車。累積行駛時間表供播放與實際秒數跳轉共用，鏡頭與事件讀取同一演出位置。TrainWindow 單獨管理展示時間，負值代表平常模式。軌道參數跨 62 後回繞，原本的行車步進不變。OpenGL 和 Vulkan 都將演出時間交給 OceanWorld::seaLife，在原有方塊批次內生成火山粒子、依列車路徑偏移的 TNT 支線與礦車、礦坑煙塵與飛石、從樹冠俯衝、撞碎石拱後沿等速水平圓弧切線掠過的雙足黑龍、沿出林路徑依序揚起的落葉、撞擊後的石拱碎片、水花、巨鯨、碎裂晶礦、隧道晶簇和煙火。 |
 | `src/Track/GrandTour.h/.cpp` | 展示軌道的控制點與三種樣條取樣；島與海底都沿它挖出淨空。 |
 | `src/Track/TourScenes.h/.cpp` | Auto Ride 的演出（namespace `TourShow`），每個函式把某一刻的方塊加進海中生物的清單。礦車、石拱、巨鯨、隧道與水晶廳在 `TourScenes.cpp`，黑龍在 `TourDragon.cpp`，粒子在 `TourSparks.cpp`，觀景廊在 `TourGallery.cpp`，圖集在 `TourAtlas.cpp`。 |
+| `src/Track/TourStory.h/.cpp` | Auto Ride 的故事：帶路的光、五種顏色與得到的時刻、字幕、黑龍的回程。光的位置依「沿軌道往前多遠」決定，所以快慢都在畫面同一處，離開軌道後沿海灣的曲線飛；全部由演出位置算出，跳轉不影響。顏色表也是煙火的顏色表，煙火的時刻與位置由 `tourShell()`（`TourSparks.cpp`）給，兩邊不會對不上。`TrainWindow::drawCaption()` 畫字幕，`TourScore.cpp` 依同一份時刻加音與停下配樂。 |
 | `src/Track/TourGallery.cpp`（海底觀景廊） | OpenGL 與 Vulkan 共用拓寬的洞廳。展示列車接近洞穴時一併載入整段觀景廊和晶簇，離開後才移除。洞口框架、柱腳與晶座使用建置海床時快取的地形高度。碎礦以撞擊後實際秒數計算水阻、翻滾與沉降，抵達洞底回收。兩群熱帶魚沿閉合路線游動，魚頭朝路徑切線，水母隨縮傘上浮，巨型魷魚從廊頂通過。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
 | `src/World/CaveLayout.h/.cpp` | 量出挖通後的洞底、洞口與岩壁（`surveyCave()`，由 `findReef()` 呼叫），觀景廊、晶座與碎礦依此落腳。 |
 | `src/Track/TourDragon.cpp`、`TourAtlas.cpp`（飛行動畫與演出圖集） | 演出圖集存放鱗片、石紋、皮膚、頭部與上顎共用的斜金眼及鼻孔貼圖。256×128 圖集的前 64 欄保留原有展開圖，右側加入透明翼膜、薄片牙齒、頭、腹甲及後足。黑龍和落葉用實際行車秒數相對撞拱時間驅動，石拱碎片沿用演出座標。出林時沿飛行方向以固定步長積分，爬升與俯衝共用每秒 43.74 單位的速度，撞拱後銜接等速轉彎，朝向在轉彎兩端漸變，俯衝後維持平飛，雙翼每秒拍動約 1.47 次，上拍時屈肘收翼，下拍加快並展翼。肩部起伏由頸部反向補償，撞拱後頭、頸、尾依序回彈。髖關節固定在骨盆兩側，撞拱後屈膝、伸踝，三趾朝尾端收攏，胸口維持平飛，頭頸先抬、嘴巴張大，腰部和尾尖依序跟上。轉彎時外側肩關節抬升，翼腕帶動整片翼膜，翼指和凹形後緣由貼圖決定。上下顎夾角的一半決定顎根短段內壁的方向與高度，齒列之間保持鏤空。胸與腰分開轉動，三節頸部及五節尾巴共用腹甲貼圖，頸部截面與尾根前三節逐節等大。軀幹長 8.5，尾長 21.25。圖集排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
@@ -277,7 +292,7 @@ flowchart LR
 | `src/App/StillPicture.h`、`src/Render/Vulkan/VulkanAverage.h/.cpp` | `Path Tracing`（ADR 0037 第 4 期）。`StillPicture`：純算術，`VulkanScene::frame()` 每幀把相機與其他會影響畫面的東西告訴它，它回答這是靜止畫面的第幾張（0：還在動），並給相機不到一個像素的位移（`StillPictureCheck`）。`VulkanAverage`：`VulkanSea` 在 bloom 之前把這張 HDR 畫面加進平均，再放回原處。張數經 `VulkanSun::setSample()` 進 `Sun` uniform，讓陰影與間接光（`rayPath.frag`，最多彈 8 次）每張用別的亂數。 |
 | `src/Render/Vulkan/VulkanSea.h/.cpp` | Vulkan 搬遷的步驟 8a：World > Water（Lighting 開）的天空與海面，和 `PostEffects` 一樣畫：`prepare()` 先把場景（`Drawer::recordScene()`：`VulkanTerrain`、`VulkanRide` 用 `sun.frag` 的 HDR 分支）鏡射畫進半解析度的反射圖，再畫進 `R16G16B16A16_SFLOAT` 的場景圖（天空先畫），複製一份顏色與深度給折射讀，再把海面網格畫回場景圖；`record()` 把它色調映射進視窗。這些 pass 保留 OpenGL 的列方向（只改深度範圍），OpenGL 的 shader 才能原樣用；每次換用途一個 barrier。`SeaParityCheck` 與 OpenGL 的 `PostEffects` 比對。步驟 8d 起相機在水下時，`VulkanSeaUnderwater.cpp`（同一個類別）在海面之後畫水下的後製：光柱圖、半解析度的光柱、深度感知模糊、先吃掉紅色的霧，都是全螢幕 pass（共用 `seaQuad.vert`）；微粒與氣泡在場景那一趟畫成點。步驟 8e 起海之後再複製一次場景，用第二份 uniform（`uIsland` 1）畫陸上的水。步驟 9a 起場景之後的全螢幕 pass 在 `VulkanSeaPost.cpp`。步驟 10d 起場景與反射多畫一張 RGBA16F 的材質圖（`kMaterialFormat`），陸上的水之後追蹤特殊材質的螢幕空間反射。步驟 10n 起場景的天空在島與海床之後才畫（`setDrawers(…, ground)`，深度 1、`LESS_OR_EQUAL`）。 |
 | `src/Render/Vulkan/VulkanSeaPost.cpp` | Vulkan 搬遷的步驟 9a，`VulkanSea` 的一部分：場景之後的全螢幕 pass，和 `PostEffects` 的 `copyScene(true)`、`finish()` 一樣：夜裡（水面上）把場景複本縮成四分之一、模糊兩次，給海讀（`uMurk`）；Bloom 開時亮部縮成一半、模糊三次；God Rays 開時往太陽走過深度的光束（ADR 0032 第 2 期起兩者分開）；最後一個 pass 加上去。步驟 9b 起場景一畫完就做 SSAO（從深度算、模糊、乘進場景）與濕地面（複製場景、按 alpha 疊上反射），Water 關時也畫這些圖（沒有海；ADR 0032 第 2 期起太陽開著就一律經過這些圖，天空與色調映射不再要 Water、Bloom 或 SSAO）。步驟 9c 在陸上的水之後畫雨絲（線，微粒的 shader）。預覽的 O／`Bloom`、A／`SSAO` 開關。 |
-| `src/Render/Common/SeaGlsl.h/.cpp` | 海的 GLSL（天空、海面、色調映射等，`PostEffects` 用的原文），與 `port()`：把 OpenGL 的 GLSL 1.20 轉成 Vulkan 的 GLSL 4.50（uniform 照 std140 排成一個 block 並記下 offset、sampler 各一個 binding、varying 給 location、改名），`shaderFiles()` 是 `src/Render/shaders/` 裡二十個產生的檔案（8a 六個、8d 六個、9a 四個、9b 的 `ssao`、`aoApply`、`wet.frag`、10d 的 `materials.frag`）；10d 起天空與海面多一個輸出寫進場景的第二張圖。 |
+| `src/Render/Common/SeaGlsl.h/.cpp` | 海面與陸地水面共用一份 GLSL。Vulkan 只在海面管線將 kOpenSea 特化為 true，陸地水面保留 uIsland 判斷，讓驅動程式在建立管線時去掉不使用的分支。一般與光追版本都沿用相同的 uniform 配置，頂點著色器與 OpenGL 仍讀取 uIsland。海的 GLSL（天空、海面、色調映射等，`PostEffects` 用的原文），與 `port()`：把 OpenGL 的 GLSL 1.20 轉成 Vulkan 的 GLSL 4.50（uniform 照 std140 排成一個 block 並記下 offset、sampler 各一個 binding、varying 給 location、改名），`shaderFiles()` 是 `src/Render/shaders/` 裡二十個產生的檔案（8a 六個、8d 六個、9a 四個、9b 的 `ssao`、`aoApply`、`wet.frag`、10d 的 `materials.frag`）；10d 起天空與海面多一個輸出寫進場景的第二張圖。 |
 | `src/Render/Common/SeaPlan.h/.cpp` | 海的算式，不碰 OpenGL：海面網格的大小、中心與 quads，高度圖與波動方程式用的細網格（`fineSurface()`），岸邊距離場（`coastField`），太陽顏色、霧的濃度、水色、曝光（日出日落時縮光圈，朝太陽看再加倍）與飽和度，水下的光柱圖位置與深度（`shaftMap()`）、倒影的大小（`reflectionSize()`：視窗的四分之一，[ADR 0031](adr/0031-quarter-reflection-one-material-ray.md)）、微粒與氣泡的種子、顏色與點的大小。`PostEffects`（OpenGL）與 `VulkanSea` 都從這裡拿。 |
 | `src/Render/Common/SeaUniforms.h/.cpp` | 天空、海與後製的 shader 每個 uniform 填什麼數字，兩個 renderer 只有這一份（[ADR 0040](adr/0040-one-list-of-uniforms.md)）：`SeaGlsl` 的每支程式一個函式（`sky()`、`water()`、`ssao()`、`composite()`……），經 `Setter` 寫出去；`PostEffects` 以 `GlProgram`（`glUniform`）、`VulkanSea` 以 `Block`（uniform block 的位元組）各實作一個。`Frame` 是大多數 pass 都要的相機、天空、時間與水面高度。兩邊真正不同的（陰影圖畫了沒、有沒有用光線追蹤反射）由呼叫的一邊傳進來。sampler 不在這裡。加一個 uniform：在這裡填，漏了 `SeaUniformsCheck` 會說是哪一個。 |
 | `src/Render/Vulkan/VulkanRide.h/.cpp` | 步驟 6：用 Vulkan 畫軌道與列車，和 OpenGL 吃同一份資料（`TrackMesh::triangles()`、`TrainModel::parts()`）與燈光。列車頂點只上傳一次，每個部件的 model 矩陣、顏色與是否鏤空用 96 bytes 的 push constant 錄進 command buffer，再畫自己那段（`vertexOffset`）；軌道網格改變時等裝置閒下來換新的 buffer，木與鐵各一次 draw。`RideParityCheck` 與 OpenGL 版比對。步驟 7 起有 Sun pipeline（`modelsSun.vert` + `sun.frag`，熔爐會發光）與畫進陰影圖的 pipeline（只有 vertex shader）。 步驟 10c 起 push constant 的 `options.w` 帶材質（軌道的鐵是 Steel、列車每個部件自己的）。 步驟 10g：控制點的形狀接在列車頂點後面，`setPoints()` 照部件的方式畫（不進陰影圖）。步驟 10h：push constant 多一個 vec4，`light.x` 是那節車的天光（112 bytes）；`horizon()` 與 `planarShadows()` 兩個 overlay 用 `flat.frag` 畫 Fly 的地平線與 Lighting 關的平面陰影（`ClassicFrame.h`）；ADR 0032 起 `classicSea()` 畫平面海、`classicRain()` 畫雨。步驟 10i：`start()`／`setPictures()` 收軌道的圖，列車的圖重讀 `TrainModel::pictures()`。 |
@@ -377,7 +392,7 @@ flowchart LR
 
 ## 事件與更新
 
-- 主迴圈 `TrainWindow::run()`：算出到下一個 timer 的時間，以 `glfwWaitEventsTimeout()` 等待事件（`Run` 開著或 Lighting 是 `Shader`、視窗沒有縮小時只等到下一幀可畫：`FramePacer` 依 Video Settings > Max FPS（預設 60，存在 `data/options.txt`）讓幀與幀至少隔一個週期，選 `Display` 時不等待、每次螢幕能顯示就畫一幀，由 vsync 控制節奏；Windows 上 `timeBeginPeriod(1)` 讓等待準到 1 ms，`pumpEvents` 把等待向上取整到整毫秒，不會因截成 0 ms 而空轉；自動模式（截圖、`--benchmark`）不設上限），執行到期的 `platform::` timer，需要時才重畫（`TrainView::needsDraw()`）並交換緩衝區。視窗被拖曳或縮放時 Windows 停在自己的迴圈裡，由 refresh callback 重畫。
+- 主迴圈 `TrainWindow::run()`：算出到下一個 timer 的時間，以 `pumpEvents()` 等待事件（`Run` 開著或 Lighting 是 `Shader`、視窗沒有縮小時只等到下一幀可畫：`FramePacer` 依 Video Settings > Max FPS（預設 60，存在 `data/options.txt`）按固定週期排程，選 `Display` 時不等待、每次螢幕能顯示就畫一幀，由 vsync 控制節奏；Windows 在 1/30 秒以內用高解析 waitable timer 和 `MsgWaitForMultipleObjectsEx` 同時等訊息與期限，醒來後以 `glfwPollEvents()` 分派事件。較長等待、計時器不可用或其他平台使用 `glfwWaitEventsTimeout()`，向上取整到整毫秒，不會因截成 0 ms 而空轉；自動模式（截圖、`--benchmark`）不設上限），執行到期的 `platform::` timer，需要時才重畫（`TrainView::needsDraw()`）並交換緩衝區。視窗被拖曳或縮放時 Windows 停在自己的迴圈裡，由 refresh callback 重畫。
 - 介面是即時模式：`TrainView::draw()` 畫完場景後呼叫 `TrainWindow::drawInterface()`，`GameMenu::draw()` 在同一幀畫出並處理按鈕；滑鼠事件在幀之間以 `Gui::feed()` 送入，按下的動作在下一幀生效。選單或 callback 直接修改 `TrainWindow::settings` 與 `m_Track`，再呼叫 `damageMe()` 要求重畫。
 - `Run` 開啟時，主迴圈每幀以「距上一幀的秒數 × 30」步呼叫 `advanceTrain()`（速度設定是每 1/30 秒一步的距離，所以任何 fps 下速度相同；一幀最多算 0.25 秒）；`Step Back`／`Step Forward` 以正負方向呼叫同一函式。
 - `ArcLength` 開啟時，`advanceByArcLength()` 沿參數小步前進、累加歐氏距離，每次呼叫即時計算；關閉時直接改變 `trainU`，所以世界空間速度會隨區段長度變化。

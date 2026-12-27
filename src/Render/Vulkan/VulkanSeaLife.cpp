@@ -9,6 +9,7 @@
 #include "VulkanSeaLife.h"
 
 #include "PerfStats.h"
+#include "TourScenes.h"
 #include "shaders/SpirV.h"
 
 #include <algorithm>
@@ -69,7 +70,8 @@ bool VulkanSeaLife::start(VulkanRenderer &renderer, VulkanSun &sun, std::string 
     m_pictureSets.assign(OceanWorld::lifePictures(nullptr).size() + OceanWorld::builtInLifePictures,
                          VK_NULL_HANDLE);
     m_pictures.clear();
-    if (!makeTexture(error) || !makeLayouts(error) || !makeCube(error))
+    if (!makeTexture(error) || !makeLayouts(error) || !makeCube(error) ||
+        !makeShadowPipeline(error))
     {
         stop();
         return false;
@@ -77,7 +79,7 @@ bool VulkanSeaLife::start(VulkanRenderer &renderer, VulkanSun &sun, std::string 
     // room for every box from the start; more only if a later layout adds some
     OceanWorld::seaLife(0.0f, m_boxes);
     for (int frame = 0; frame < VulkanRenderer::kMaxFramesInFlight; ++frame)
-        if (!makeInstances(frame, m_boxes.size() + 64, error))
+        if (!allocate(m_instances[frame], m_boxes.size() + 64, sizeof(Instance), error))
         {
             stop();
             return false;
@@ -132,7 +134,8 @@ bool VulkanSeaLife::makeLayouts(std::string &error)
             return false;
         pointSet(set, m_white.view);
     }
-    return m_sets.makeLayout(m_sun->layout(), VkPushConstantRange(), error);
+    return m_sets.makeLayout(m_sun->layout(), {VK_SHADER_STAGE_VERTEX_BIT, 0, 16 * sizeof(float)},
+                             error);
 }
 
 // A picture's set (set 1) to read `view`.
@@ -274,13 +277,12 @@ void VulkanSeaLife::addRays(VulkanRays &rays, VkCommandBuffer, int)
 
 // A frame in flight's boxes: the processor writes them, the card reads
 // them straight from there (host visible), as the interface's vertices.
-bool VulkanSeaLife::makeInstances(int frame, size_t boxes, std::string &error)
+bool VulkanSeaLife::allocate(VertexBuffer &buffer, size_t count, size_t stride, std::string &error)
 {
-    InstanceBuffer &buffer = m_instances[frame];
     destroyBuffer(m_device, buffer.buffer, buffer.memory);
-    buffer = InstanceBuffer();
+    buffer = VertexBuffer();
     if (!m_renderer->makeBuffer(
-            static_cast<VkDeviceSize>(boxes * sizeof(Instance)), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            static_cast<VkDeviceSize>(count * stride), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             buffer.buffer, buffer.memory, error))
         return false;
@@ -292,7 +294,7 @@ bool VulkanSeaLife::makeInstances(int frame, size_t boxes, std::string &error)
         destroyBuffer(m_device, buffer.buffer, buffer.memory);
         return false;
     }
-    buffer.capacity = boxes;
+    buffer.capacity = count;
     return true;
 }
 
@@ -300,6 +302,41 @@ bool VulkanSeaLife::makeInstances(int frame, size_t boxes, std::string &error)
 //
 // * The pipeline: two vertex buffers, the cube's and the boxes'
 //========================================================================
+bool VulkanSeaLife::makeShadowPipeline(std::string &error)
+{
+    PipelineSetup setup;
+    setup.binding = {0, sizeof(TourShow::ScenePoint), VK_VERTEX_INPUT_RATE_VERTEX};
+    setup.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}};
+    setup.vertexCode = SpirV::shadowModelsVert;
+    setup.vertexBytes = sizeof(SpirV::shadowModelsVert);
+    setup.layout = m_sets.layout();
+    setup.depthFormat = m_sun->shadowFormat();
+    setup.depthBias = true;
+    return VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error);
+}
+
+int VulkanSeaLife::recordShadow(VkCommandBuffer commands, int frame,
+                                const VulkanSun::ShadowPass &pass)
+{
+    if (pass.camera || pass.onlyTrain || pass.cascade != 0)
+        return 0;
+    const auto vertices = TourShow::dragonShadow(m_show);
+    if (vertices.empty())
+        return 0;
+    VertexBuffer &buffer = m_shadowVertices[frame];
+    if (vertices.size() > buffer.capacity &&
+        !allocate(buffer, vertices.size(), sizeof(TourShow::ScenePoint), m_error))
+        return 0;
+    std::memcpy(buffer.mapped, vertices.data(), vertices.size() * sizeof(TourShow::ScenePoint));
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
+    vkCmdPushConstants(commands, m_sets.layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pass.clip),
+                       pass.clip);
+    const VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, 0, 1, &buffer.buffer, &offset);
+    vkCmdDraw(commands, static_cast<uint32_t>(vertices.size()), 1, 0, 0);
+    return 1;
+}
+
 bool VulkanSeaLife::makePipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error)
 {
     m_pipelineFormat = colorFormat;
@@ -396,7 +433,8 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
         placeBoxes();
         boxes.count = 0;
         boxes.runs.clear();
-        if (m_boxes.size() > boxes.capacity && !makeInstances(frame, m_boxes.size() * 2, m_error))
+        if (m_boxes.size() > boxes.capacity &&
+            !allocate(boxes, m_boxes.size() * 2, sizeof(Instance), m_error))
             return 0;
         Instance *out = static_cast<Instance *>(boxes.mapped);
         for (size_t i = 0; i < m_boxes.size(); ++i)
@@ -461,6 +499,12 @@ void VulkanSeaLife::stop()
     if (m_device == VK_NULL_HANDLE)
         return;
     m_renderer->waitIdle();
+    destroyPipeline(m_device, m_shadowPipeline);
+    for (VertexBuffer &buffer : m_shadowVertices)
+    {
+        destroyBuffer(m_device, buffer.buffer, buffer.memory);
+        buffer = VertexBuffer();
+    }
     destroyPipeline(m_device, m_pipeline);
     if (m_rays)
         m_rays->drop(m_cubeShape);

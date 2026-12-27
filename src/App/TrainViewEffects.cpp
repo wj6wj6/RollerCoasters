@@ -18,6 +18,8 @@
 #include <glad/glad.h>
 
 #include "ClassicFrame.h"
+#include "TourScenes.h"
+#include "TourShow.h"
 #include "LandTextures.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
@@ -146,7 +148,19 @@ float TrainView::realTime() const
 void TrainView::drawUnderwater(bool shadowPass, float seconds, float clipBelowY)
 {
     PerfScope part(PerfStage::Ocean);
-    m_ocean.draw(shadowPass, seconds, clipBelowY, true, static_cast<float>(tw->showClock));
+    const float show = static_cast<float>(tw->showClock);
+    m_ocean.draw(shadowPass, seconds, clipBelowY, true, show);
+    if (shadowPass && !lighting.inCoarseShadowPass())
+    {
+        const auto vertices = TourShow::dragonShadow(show);
+        if (!vertices.empty())
+        {
+            glBegin(GL_TRIANGLES);
+            for (const auto &v : vertices)
+                glVertex3fv(v.data());
+            glEnd();
+        }
+    }
 }
 
 void TrainView::drawLandWater()
@@ -430,6 +444,7 @@ void TrainView::advanceWeather(float time)
 void TrainView::fillLightingFrame(LightingFrame &frame)
 {
     frame.timeOfDay = tw->settings.timeOfDay;
+    frame.awakening = TourShow::awakening(static_cast<float>(tw->showClock));
     frame.shadows = tw->settings.graphics.shadowsOn();
     frame.headlight = tw->settings.graphics.headlight;
     frame.materials = tw->settings.graphics.materials ? &tw->materials : nullptr;

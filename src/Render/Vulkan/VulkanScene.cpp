@@ -10,6 +10,7 @@
 #include "MatrixMath.h"
 #include "SeaPlan.h"
 #include "TrackRenderer.H"
+#include "TourShow.h"
 #include "TrackSampling.h"
 
 #include <algorithm>
@@ -462,6 +463,7 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
         // camera under it only with the sea (and never from Top), HDR with
         // the sea's pictures
         LightingFrame frame = *in.lighting;
+        frame.awakening = TourShow::awakening(in.show);
         frame.hasFocus = true;
         for (int k = 0; k < 3; ++k)
             frame.focus[k] = in.eye[k] + in.look[k] / length * kShadowReach * 0.55f;
@@ -480,6 +482,7 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
     }
     LightingFrame frame;
     frame.timeOfDay = in.hour;
+    frame.awakening = TourShow::awakening(in.show);
     frame.shadows = true;
     frame.headlight = true;
     frame.time = in.seconds;
@@ -673,6 +676,7 @@ bool VulkanScene::showRide(const Frame &in)
         // the track and the train only while shown; the control points
         // with a track of any length, shown or not (they cast no shadow)
         m_ride.showTrack(m_rideShown);
+        m_ride.setShow(in.show);
         m_ride.setTrain(m_rideShown && in.train ? *in.train : std::vector<TrainModel::Part>());
         m_ride.setPoints(in.points ? *in.points : std::vector<TrainModel::Part>());
     }
@@ -697,7 +701,8 @@ void VulkanScene::gatherPieces(const Frame &in)
         m_rideShown && in.trestles && m_trestles.uploaded() ? &m_trestles : nullptr;
     VulkanTerrain *movers = m_movers.uploaded() ? &m_movers : nullptr;
     m_sun.setCasters(
-        {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr});
+        {&m_terrain, trestles, m_rideShown ? &m_ride : nullptr, m_under ? &m_seaFloor : nullptr},
+        m_under ? &m_life : nullptr);
     // ADR 0037: what is not a shape for rays yet made one, once all are known
     // (what moves, the animals and the fish, is in no shadow map: for rays
     // only, and the fish for their shadows only)

@@ -75,6 +75,7 @@ struct LightingFrame
     float trainCenter[3] = {0.0f, 0.0f, 0.0f};
     float trainRadius = 0.0f;
     uint64_t trainKey = 0;
+    float awakening = 1.f; // full light and colour outside the Auto Ride opening
 };
 
 // How far from the focus the shadow map reaches (world units).
@@ -108,6 +109,7 @@ struct SkyState
     float dusk = 0.0f;     // 1 near sunrise and sunset
     float night = 0.0f;    // 1 once the sky is dark after sunset, whatever the weather
     float overcast = 0.0f; // 0 clear, 1 rain clouds
+    float awakening = 1.f; // full light and colour outside the Auto Ride opening
 };
 
 // Where the coarse shadow map was last drawn from, kept between frames:

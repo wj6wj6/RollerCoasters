@@ -1,5 +1,9 @@
 #include "Track.H"
+#include "TrackRenderer.H"
 #include "TourShow.h"
+#include "TourStory.h"
+#include "SeaLife.h"
+#include "TourScenes.h"
 #include "GrandTour.h"
 #include "SeaBuild.h"
 #include "WorldShape.h"
@@ -79,6 +83,55 @@ int main()
     track.points.clear();
     for (size_t i = 0; i < route.size(); i += 3)
         track.points.emplace_back(Pnt3f(route[i], route[i + 1], route[i + 2]));
+    if (TourShow::awakening(-1) != 1 || TourShow::awakening(0) != 0 ||
+        TourShow::awakening(2.75f) != 0.5f || TourShow::awakening(5.5f) != 1)
+        return 1;
+    for (bool adaptive : {false, true})
+    {
+        TrackMesh mesh;
+        mesh.update(track, TRACK_SPLINE_BSPLINE, adaptive);
+        std::vector<uint32_t> indices;
+        int woodCount = 0;
+        mesh.triangles(indices, woodCount);
+        const auto &opening = mesh.opening();
+        if (!opening.ranges(-1).empty() || !opening.ranges(6).empty() ||
+            !opening.ranges(119).empty())
+            return 1;
+        for (float cue : {0.f, 2.2f, 4.f})
+        {
+            const auto ranges = opening.ranges(cue);
+            if (ranges.empty() || ranges.front().vertex != 0 ||
+                opening.ties.at(static_cast<size_t>(ranges.front().vertices / 24 - 1)).u <=
+                    TourShow::position(cue))
+                return 1;
+            bool left = false, right = false;
+            for (const auto &part : ranges)
+            {
+                if (part.vertex < 0 || part.index < 0 ||
+                    static_cast<size_t>(part.vertex + part.vertices) > mesh.vertices().size() ||
+                    static_cast<size_t>(part.index + part.indices) > indices.size())
+                    return 1;
+                if (part.iron || part.x == 0)
+                    continue;
+                left |= part.x < 0;
+                right |= part.x > 0;
+                bool attached = false;
+                for (const auto &plate : ranges)
+                    if (plate.iron && !plate.strip && plate.x == part.x && plate.y == part.y &&
+                        plate.z == part.z)
+                        attached = true;
+                if (!attached)
+                    return 1;
+            }
+            if (!left || !right)
+                return 1;
+        }
+        CTrack edited = track;
+        edited.points.front().pos.x += 1;
+        mesh.update(edited, TRACK_SPLINE_BSPLINE, adaptive);
+        if (!mesh.opening().ranges(0).empty())
+            return 1;
+    }
     const auto travel = [&](float t) {
         auto prev = track.evaluatePosition(TourShow::position(t));
         float length = 0;
@@ -148,7 +201,12 @@ int main()
     for (float t : {33.0f, 61.7f, 80.0f, 95.0f, 114.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
-        if (boxes.size() <= baseline)
+        // Without the light that goes with the train all the way (TourStoryCheck).
+        std::vector<OceanWorld::Box> light;
+        Sea::Life life(light);
+        TourShow::tourLight(life, t);
+        TourShow::tourDragonReturns(life, t); // checked there too
+        if (boxes.size() <= baseline + light.size())
             return 1;
     }
     for (float t : {95.7f, 95.9f, 96.6f, -1.0f})
@@ -277,11 +335,15 @@ int main()
     for (float t : {42.2f, 41.6f, 40.4f, 41.6f, 46.0f, -1.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
-        int sparks = 0;
+        int sparks = 0, pillars = 0;
         for (const auto &box : boxes)
+        {
             if (box.glow > 1.7f && box.colour[2] == 26)
                 ++sparks;
-        if (sparks != 0 || (boxes.size() > baseline) != (t >= 35 && t <= 45))
+            if (box.lo[0] == 7 && box.lo[1] == -80 && box.hi[0] == 9)
+                ++pillars;
+        }
+        if (sparks != 0 || pillars != (t >= 35 && t <= 45 ? 2 : 0))
             return 1;
     }
     // The chest crests above the canopy before descending to the lintel.
@@ -296,6 +358,16 @@ int main()
     const auto flightCue = [](double seconds) {
         return static_cast<float>(TourShow::advance(41.1, seconds));
     };
+    // Fine shadow geometry follows the pose without carrying state over a seek.
+    const auto shadow = TourShow::dragonShadow(42.f);
+    if (shadow.empty() || shadow.size() % 3 != 0 || shadow == TourShow::dragonShadow(42.3f) ||
+        !TourShow::dragonShadow(-1).empty() || !TourShow::dragonShadow(46).empty() ||
+        shadow != TourShow::dragonShadow(42.f))
+        return 1;
+    for (const auto &point : shadow)
+        for (float coordinate : point)
+            if (!std::isfinite(coordinate))
+                return 1;
     // Check the flock independently of the frame rate and seek order.
     for (float dt : {-1.f, 1.2f, -2.8f, -1.f})
     {
@@ -307,6 +379,38 @@ int main()
                 ++birds;
         if (birds != (dt == -1.f ? 12 : 0))
             return 1;
+    }
+    // Local +Z points through the beak. Compare it with actual displacement
+    // in world space, including the arch rotation and each bird's bank.
+    const auto flock = [&](float offset) {
+        OceanWorld::seaLife(0, boxes, nullptr, flightCue(offset));
+        std::vector<OceanWorld::Box> result;
+        for (const auto &box : boxes)
+            if (box.colour[0] == 41 && box.colour[1] == 55 && box.colour[2] == 73 &&
+                box.lo[2] == -0.94f)
+                result.push_back(box);
+        return result;
+    };
+    for (float offset : {-1.7f, -0.5f})
+    {
+        const auto now = flock(offset);
+        const auto next = flock(offset + 0.02f);
+        if (now.size() != 12 || next.size() != now.size())
+            return 1;
+        for (size_t i = 0; i < now.size(); ++i)
+        {
+            float dot = 0, distance2 = 0, axis2 = 0;
+            for (int j = 0; j < 3; ++j)
+            {
+                const float axis = now[i].model[8 + j];
+                const float delta = next[i].model[12 + j] - now[i].model[12 + j];
+                dot += axis * delta;
+                distance2 += delta * delta;
+                axis2 += axis * axis;
+            }
+            if (!(dot > 0.999f * std::sqrt(distance2 * axis2)))
+                return 1;
+        }
     }
     const float launch = chestHeight(flightCue(-1.3));
     const float crest = chestHeight(flightCue(-0.64));
