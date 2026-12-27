@@ -11,7 +11,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 #include "Expect.h"
@@ -184,7 +183,6 @@ void checkPark()
     game.start(track);
     const Buy wishes[] = {Buy::Hill, Buy::Taller, Buy::Longer};
     int stars = 1, turn = 0, spot = 0;
-    float best = game.rating().excitement;
     std::string why;
     while (game.stars() < ParkGame::kStars && game.seconds() < 1800.0f)
     {
@@ -214,15 +212,6 @@ void checkPark()
         else
             game.buy(next, track);
         ++turn;
-        const ParkGame::Rating &r = game.rating();
-        if (std::getenv("PARK"))
-            std::printf("   %4.0f s %s: %.1f  speed %.0f drop %.0f air %.1f side %.1f long %.0f "
-                        "scenery %d\n",
-                        static_cast<double>(game.seconds()), ParkGame::offer(next).name,
-                        static_cast<double>(r.excitement), static_cast<double>(r.topSpeed),
-                        static_cast<double>(r.drop), static_cast<double>(r.air),
-                        static_cast<double>(r.side), static_cast<double>(r.length), r.scenery);
-        best = r.excitement > best ? r.excitement : best;
     }
     expect(stars == ParkGame::kStars && game.seconds() > 240.0f && game.seconds() < 1200.0f,
            "buying what the shop has makes a park of five stars, in 4 to 20 minutes");
