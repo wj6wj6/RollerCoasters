@@ -346,10 +346,10 @@ TrackRun::Steering TrackRun::pilot() const
     for (const Crystal &c : m_crystals)
     {
         const float x = c.position.x - m_head.x, z = c.position.z - m_head.z;
-        const float far = sqrtf(x * x + z * z);
-        if (x * way.x + z * way.z > 14.0f && far < nearest)
+        const float away = sqrtf(x * x + z * z);
+        if (x * way.x + z * way.z > 14.0f && away < nearest)
         {
-            nearest = far;
+            nearest = away;
             next = &c.position;
         }
     }
