@@ -1412,7 +1412,7 @@ void PostEffects::finish(bool bloom, bool godRays)
         m_style.floats("uInvProj", m_frame.invProjection, 16);
         m_style.floats("uTexel", texel, 2);
         m_style.integer("uStyle", m_styleKind);
-        m_style.number("uUnder", m_frame.underwater ? 1.0f : 0.0f);
+        m_style.number("uUnder", m_frame.underwaterGrade());
         fullscreenQuad();
     }
     unbindTextures(4);

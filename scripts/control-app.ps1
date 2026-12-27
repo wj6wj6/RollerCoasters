@@ -116,6 +116,8 @@ $Scenarios = @(
     @{ Name = 'show-crater'; Args = @('--tour-at', '33', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-crest'; Args = @('--tour-at', '20.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-hairpin'; Args = @('--tour-at', '58.2', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-waterline-gl'; Args = @('--tour-at', '61.95', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-waterline-vk'; Args = @('--tour-at', '61.95', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-dive-ease'; Args = @('--tour-at', '62.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-school'; Args = @('--tour-at', '64.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-spray'; Args = @('--tour-at', '61.7', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

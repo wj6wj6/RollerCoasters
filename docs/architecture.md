@@ -45,6 +45,9 @@ flowchart LR
     VkSea --> SeaPlan[SeaPlan / 海面網格、岸邊距離場、水色與曝光、光柱圖與微粒的算式]
     VkSea -->|Block| SeaUniforms[SeaUniforms / 天空、海與後製的 uniform 各填什麼，OpenGL 與 Vulkan 同一份]
     SeaUniforms --> SeaPlan
+    WaterEye[鏡頭位置與海平面] --> Grade[SeaUniforms::Frame::underwaterGrade]
+    Grade -->|曝光、飽和度與暗角| WaterComposite[OpenGL 與 Vulkan 最終合成]
+    Grade -->|一致的暗角| StylePass[OpenGL 風格化後製]
     VkSea -->|bubbleSources| Ocean
     VkScene --> VkSeaFloor[VulkanTerrain 第二份 / 海床，帶海的貼圖]
     VkSeaFloor -->|takePacked、pictures| Ocean
