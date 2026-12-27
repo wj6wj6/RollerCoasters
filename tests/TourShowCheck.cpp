@@ -1,4 +1,5 @@
 #include "Track.H"
+#include "TrackRenderer.H"
 #include "TourShow.h"
 #include "TourScenes.h"
 #include "GrandTour.h"
@@ -80,6 +81,55 @@ int main()
     track.points.clear();
     for (size_t i = 0; i < route.size(); i += 3)
         track.points.emplace_back(Pnt3f(route[i], route[i + 1], route[i + 2]));
+    if (TourShow::awakening(-1) != 1 || TourShow::awakening(0) != 0 ||
+        TourShow::awakening(2.75f) != 0.5f || TourShow::awakening(5.5f) != 1)
+        return 1;
+    for (bool adaptive : {false, true})
+    {
+        TrackMesh mesh;
+        mesh.update(track, TRACK_SPLINE_BSPLINE, adaptive);
+        std::vector<uint32_t> indices;
+        int woodCount = 0;
+        mesh.triangles(indices, woodCount);
+        const auto &opening = mesh.opening();
+        if (!opening.ranges(-1).empty() || !opening.ranges(6).empty() ||
+            !opening.ranges(119).empty())
+            return 1;
+        for (float cue : {0.f, 2.2f, 4.f})
+        {
+            const auto ranges = opening.ranges(cue);
+            if (ranges.empty() || ranges.front().vertex != 0 ||
+                opening.ties.at(static_cast<size_t>(ranges.front().vertices / 24 - 1)).u <=
+                    TourShow::position(cue))
+                return 1;
+            bool left = false, right = false;
+            for (const auto &part : ranges)
+            {
+                if (part.vertex < 0 || part.index < 0 ||
+                    static_cast<size_t>(part.vertex + part.vertices) > mesh.vertices().size() ||
+                    static_cast<size_t>(part.index + part.indices) > indices.size())
+                    return 1;
+                if (part.iron || part.x == 0)
+                    continue;
+                left |= part.x < 0;
+                right |= part.x > 0;
+                bool attached = false;
+                for (const auto &plate : ranges)
+                    if (plate.iron && !plate.strip && plate.x == part.x && plate.y == part.y &&
+                        plate.z == part.z)
+                        attached = true;
+                if (!attached)
+                    return 1;
+            }
+            if (!left || !right)
+                return 1;
+        }
+        CTrack edited = track;
+        edited.points.front().pos.x += 1;
+        mesh.update(edited, TRACK_SPLINE_BSPLINE, adaptive);
+        if (!mesh.opening().ranges(0).empty())
+            return 1;
+    }
     const auto travel = [&](float t) {
         auto prev = track.evaluatePosition(TourShow::position(t));
         float length = 0;

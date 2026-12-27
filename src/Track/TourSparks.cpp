@@ -7,6 +7,7 @@
 *************************************************************************/
 
 #include <math.h>
+#include <cmath>
 
 #include "TourScenes.h"
 #include "GrandTour.h"
@@ -182,10 +183,48 @@ void willowCurtain(Life &life, const Shell &shell, float age)
     }
     life.glow = 0;
 }
+
+// Short pairs of embers lift from the rail bed and fan out into the
+// vegetation. Sample launch positions by cue, so seeks replay the same wave.
+void openingSparks(Life &life, float t)
+{
+    if (t < 0 || t >= 6)
+        return;
+    const float savedGlow = life.glow;
+    for (int i = 0; i < 72; ++i)
+    {
+        const float launch = static_cast<float>(i) * 0.065f;
+        const float age = t - launch;
+        if (age < 0 || age > 1.25f)
+            continue;
+        float p[3], q[3];
+        railPoint(launch, p);
+        railPoint(launch + 0.06f, q);
+        const float yaw = atan2f(q[2] - p[2], q[0] - p[0]);
+        const float k = static_cast<float>(i);
+        const float lead = 11.f + age * 2;
+        const float rise =
+            (q[1] - p[1]) * lead / fmaxf(0.01f, std::hypot(q[2] - p[2], q[0] - p[0]));
+        for (int side : {-1, 1})
+        {
+            const float phase = 4.7f * k + static_cast<float>(side);
+            const float across = static_cast<float>(side) * (1.15f + age * (5 + 3 * sinf(phase)));
+            const float x = p[0] + lead * cosf(yaw) - across * sinf(yaw);
+            const float z = p[2] + lead * sinf(yaw) + across * cosf(yaw);
+            const float y = p[1] + 0.65f + rise + age * (7 + 2 * cosf(phase) - 3 * age);
+            const float r = (0.033f + 0.016f * cosf(phase)) * (1 - fade(age, 0.42f, 1.25f));
+            life.colour(255, 170 + i % 7 * 11, 60 + i % 5 * 15);
+            life.glow = 1.4f;
+            life.box(x - r, y - r, z - r, x + r, y + r, z + r);
+        }
+    }
+    life.glow = savedGlow;
+}
 } // namespace
 
 void tourSparks(Life &life, float t)
 {
+    openingSparks(life, t);
     if (t >= 29 && t < 37)
     {
         craterBurst(life, t - 30.26f, 135, 155, 0.78f);

@@ -83,6 +83,25 @@ struct TrackVertex
     float texCoord[2];
 };
 
+// The opening uses slices of the existing plank, plate and strip buffers.
+// Each range carries both GL vertex and Vulkan triangle-index coordinates.
+struct TrackOpening
+{
+    struct Tie
+    {
+        float u, sideX, sideZ;
+    };
+    struct Range
+    {
+        int vertex, vertices, index, indices;
+        bool iron, strip;
+        float x, y, z;
+    };
+    std::vector<Tie> ties;
+    std::vector<float> rails;
+    std::vector<Range> ranges(float show) const;
+};
+
 // The sleepers and rails of a track as ready-to-draw vertices: first the
 // sleepers (GL_QUADS, wood), then on each sleeper an iron tie plate under
 // each rail with a spike either side (GL_QUADS, iron), then quad strips of
@@ -100,6 +119,10 @@ class TrackMesh
     const std::vector<TrackVertex> &vertices() const
     {
         return m_vertices;
+    }
+    const TrackOpening &opening() const
+    {
+        return m_opening;
     }
     int sleeperVertexCount() const
     {
@@ -141,6 +164,7 @@ class TrackMesh
   private:
     void build(const CTrack &track, TrackSplineType splineType);
 
+    TrackOpening m_opening;
     TrackArcTable m_arcTable;
     std::vector<TrackArcSample> m_railSamples;
     bool m_adaptive = true;
@@ -172,7 +196,7 @@ class TrackRenderer
     // the shadow colour, so nothing is coloured or textured here. adaptive:
     // see TrackMesh::update().
     void draw(const CTrack &track, TrackSplineType splineType, bool doingShadows,
-              bool adaptive = true);
+              bool adaptive = true, float show = -1);
 
     // The points the rails are built from, for showing how the track was
     // subdivided: a line along them, a rib across the rails at each and a

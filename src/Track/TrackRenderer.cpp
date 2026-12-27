@@ -20,6 +20,8 @@
 #include "TrackRenderer.H"
 #include "EditOverlay.h"
 #include "Materials.h"
+#include "TourShow.h"
+#include "GrandTour.h"
 #include "TexturePack.h"
 
 namespace
@@ -421,6 +423,7 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
 {
     m_vertices.clear();
     m_railSamples.clear();
+    m_opening = {};
     m_sleeperVertices = 0;
     m_plateVertices = 0;
     m_railStripVertices = 0;
@@ -437,10 +440,46 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
     const float spacing = total / static_cast<float>(count);
     // The rails: adaptive subdivision, or the arc-length table's even steps.
     m_railSamples = m_adaptive ? sampleTrackAdaptive(track, splineType) : m_arcTable.samples();
+    bool tour = splineType == TRACK_SPLINE_BSPLINE &&
+                track.points.size() == static_cast<size_t>(GrandTour::kDemoCount);
+    for (int i = 0; tour && i < GrandTour::kDemoCount; ++i)
+    {
+        const auto &p = track.points[static_cast<size_t>(i)].pos;
+        tour = p.x == GrandTour::trackPoint(i, 0) && p.y == GrandTour::trackPoint(i, 1) &&
+               p.z == GrandTour::trackPoint(i, 2);
+    }
+    // A single straight adaptive segment can span the entire opening.
+    // Give the builder a cut at least once per tie while keeping UV distance.
+    if (tour && m_adaptive && !m_railSamples.empty())
+    {
+        std::vector<TrackArcSample> refined;
+        const float first = TourShow::position(0), last = TourShow::position(6);
+        for (const auto &sample : m_railSamples)
+        {
+            if (!refined.empty() && sample.u >= first && refined.back().u <= last)
+            {
+                const auto a = refined.back();
+                const float length = sample.distance - a.distance;
+                const int parts = static_cast<int>(ceilf(length / spacing));
+                for (int j = 1; j < parts; ++j)
+                {
+                    const float f = static_cast<float>(j) / static_cast<float>(parts);
+                    const float u = a.u + f * (sample.u - a.u);
+                    refined.push_back(
+                        {u, a.distance + f * length, track.evaluatePosition(u, splineType)});
+                }
+            }
+            refined.push_back(sample);
+        }
+        m_railSamples.swap(refined);
+    }
     const std::vector<TrackArcSample> &samples = m_railSamples;
     m_vertices.reserve(static_cast<size_t>(count) * 24 * (1 + kPlateBoxes) +
                        samples.size() * 2 * kRailStrips);
 
+    if (tour)
+        for (const auto &sample : samples)
+            m_opening.rails.push_back(sample.u);
     std::vector<Frame> sleeperFrames;
     sleeperFrames.reserve(static_cast<size_t>(count));
     const float depthTexels = 2.0f * kSleeperHalfDepth * kTexelsPerUnit;
@@ -461,6 +500,8 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
         const float t1 = t0 + depthTexels / kTextureSize;
         appendSleeperBox(m_vertices, frame, flip ? 1.0f : 0.0f, flip ? 0.0f : 1.0f, t0, t1,
                          heightTexels / kTextureSize);
+        if (tour)
+            m_opening.ties.push_back({u, frame.side.x, frame.side.z});
         sleeperFrames.push_back(frame);
     }
     m_sleeperVertices = static_cast<int>(m_vertices.size());
@@ -565,6 +606,79 @@ void trackPictures(const TexturePack::Pack *pack, std::vector<unsigned char> &wo
         iron = makeIronPixels();
 }
 
+std::vector<TrackOpening::Range> TrackOpening::ranges(float show) const
+{
+    if (!(show >= 0 && show < 6) || ties.empty() || rails.size() < 2)
+        return {};
+    const auto at = [&](float u) {
+        return static_cast<int>(
+            std::lower_bound(ties.begin(), ties.end(), u,
+                             [](const Tie &tie, float target) { return tie.u < target; }) -
+            ties.begin());
+    };
+    // Measure the lead in evenly spaced sleepers. Keep a solid runway
+    // under the engine and hand back to the static track before the orchard.
+    const int count = static_cast<int>(ties.size());
+    const int end = at(TourShow::position(6));
+    const float trainU = TourShow::position(show);
+    const int next = at(trainU);
+    if (next <= 0 || next >= count || next + 7 > end || end >= count)
+        return {};
+    const float step = ties[next].u - ties[next - 1].u;
+    if (!(step > 0))
+        return {};
+    const float train = static_cast<float>(next - 1) + (trainU - ties[next - 1].u) / step;
+    const int fixed = static_cast<int>(train) + 8;
+    if (fixed >= end)
+        return {};
+    const int flyingEnd = std::min(end, fixed + 8);
+    std::vector<Range> out;
+    out.reserve(72);
+    for (bool iron : {false, true})
+    {
+        const int size = iron ? 24 * TrackMesh::kPlateBoxes : 24;
+        const int base = iron ? count * 24 : 0;
+        const auto group = [&](int start, int n, float x = 0, float y = 0, float z = 0) {
+            if (n <= 0)
+                return;
+            const int v = base + size * start;
+            out.push_back({v, n * size, v / 4 * 6, n * size / 4 * 6, iron, false, x, y, z});
+        };
+        group(0, fixed);
+        for (int i = fixed; i < flyingEnd; ++i)
+        {
+            const float ahead = static_cast<float>(i) - train;
+            const float lift = TourShow::fade(ahead, 7, 15);
+            const float side = (i % 2 == 0 ? 7.f : -7.f) * lift;
+            group(i, 1, side * ties[i].sideX,
+                  2.45f * sinf(3.141593f * lift) - 9 * lift * lift * lift * lift,
+                  side * ties[i].sideZ);
+        }
+        group(end, count - end);
+    }
+    // Stop at the sample before the flying ties. An adaptive segment
+    // can reach across several ties, especially on the long straight.
+    const auto rail = [&](int i) {
+        return static_cast<int>(std::lower_bound(rails.begin(), rails.end(), ties[i].u) -
+                                rails.begin());
+    };
+    const int segments = static_cast<int>(rails.size()) - 1;
+    const int head = std::max(0, rail(fixed) - 1), tail = std::min(segments, rail(end));
+    const int base = count * 24 * (1 + TrackMesh::kPlateBoxes);
+    for (int s = 0; s < TrackMesh::kRailStrips; ++s)
+    {
+        const auto strip = [&](int start, int n) {
+            if (n > 0)
+                out.push_back({base + 2 * (s * (segments + 1) + start), 2 * (n + 1),
+                               base / 4 * 6 + 6 * (s * segments + start), 6 * n, true, true, 0, 0,
+                               0});
+        };
+        strip(0, head);
+        strip(tail, segments - tail);
+    }
+    return out;
+}
+
 void TrackMesh::triangles(std::vector<uint32_t> &indices, int &woodCount) const
 {
     indices.clear();
@@ -667,7 +781,7 @@ bool TrackRenderer::bindMesh()
 }
 
 void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool doingShadows,
-                         bool adaptive)
+                         bool adaptive, float show)
 {
     if (track.points.size() < 4)
         return;
@@ -694,19 +808,45 @@ void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool d
     {
         if (!doingShadows)
             glBindTexture(GL_TEXTURE_2D, m_woodTexture);
-        glDrawArrays(GL_QUADS, 0, m_mesh.sleeperVertexCount());
-
-        if (!doingShadows)
+        const auto ranges = m_mesh.opening().ranges(show);
+        if (ranges.empty())
         {
-            glBindTexture(GL_TEXTURE_2D, m_ironTexture);
-            // brushed steel, for the light shader (put back by glPopAttrib)
-            glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(Materials::Steel));
+            glDrawArrays(GL_QUADS, 0, m_mesh.sleeperVertexCount());
+
+            if (!doingShadows)
+            {
+                glBindTexture(GL_TEXTURE_2D, m_ironTexture);
+                // brushed steel, for the light shader (put back by glPopAttrib)
+                glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(Materials::Steel));
+            }
+            glDrawArrays(GL_QUADS, m_mesh.sleeperVertexCount(), m_mesh.plateVertexCount());
+            const int strip = m_mesh.railStripVertexCount();
+            const int rails = m_mesh.sleeperVertexCount() + m_mesh.plateVertexCount();
+            for (int i = 0; i < TrackMesh::kRailStrips; ++i)
+                glDrawArrays(GL_QUAD_STRIP, rails + i * strip, strip);
         }
-        glDrawArrays(GL_QUADS, m_mesh.sleeperVertexCount(), m_mesh.plateVertexCount());
-        const int strip = m_mesh.railStripVertexCount();
-        const int rails = m_mesh.sleeperVertexCount() + m_mesh.plateVertexCount();
-        for (int i = 0; i < TrackMesh::kRailStrips; ++i)
-            glDrawArrays(GL_QUAD_STRIP, rails + i * strip, strip);
+        else
+        {
+            bool metal = false;
+            for (const auto &r : ranges)
+            {
+                if (r.iron && !metal && !doingShadows)
+                {
+                    glBindTexture(GL_TEXTURE_2D, m_ironTexture);
+                    glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(Materials::Steel));
+                    metal = true;
+                }
+                const bool moving = r.x != 0 || r.y != 0 || r.z != 0;
+                if (moving)
+                {
+                    glPushMatrix();
+                    glTranslatef(r.x, r.y, r.z);
+                }
+                glDrawArrays(r.strip ? GL_QUAD_STRIP : GL_QUADS, r.vertex, r.vertices);
+                if (moving)
+                    glPopMatrix();
+            }
+        }
         if (m_buffer != 0)
             glBindBuffer(GL_ARRAY_BUFFER, 0);
     }

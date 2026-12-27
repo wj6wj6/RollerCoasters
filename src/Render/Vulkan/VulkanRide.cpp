@@ -384,6 +384,38 @@ bool VulkanRide::makeTrain(std::string &error)
                         m_trainIndexBuffer, m_trainIndexMemory, error);
 }
 
+// The caller already bound the track buffers. In depth and planar passes
+// the shader takes clip * model. The colour pass takes the model alone.
+int VulkanRide::recordOpening(VkCommandBuffer commands, PartConstants constants, const float *clip)
+{
+    int material = -1;
+    for (const auto &r : m_ranges)
+    {
+        if (clip)
+            std::memcpy(constants.model, clip, sizeof(constants.model));
+        else
+        {
+            identity(constants.model);
+            const int texture = r.iron ? kIron : kWood;
+            if (texture != material)
+            {
+                material = texture;
+                vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(),
+                                        1, 1, &m_textures[static_cast<size_t>(material)].set, 0,
+                                        nullptr);
+                constants.options[3] = r.iron ? Materials::tag(Materials::Steel) : 0.f;
+            }
+        }
+        translate(constants.model, r.x, r.y, r.z);
+        vkCmdPushConstants(commands, m_sets.layout(),
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           sizeof(constants), &constants);
+        vkCmdDrawIndexed(commands, static_cast<uint32_t>(r.indices), 1,
+                         static_cast<uint32_t>(r.index), 0, 0);
+    }
+    return static_cast<int>(m_ranges.size());
+}
+
 bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
 {
     if (m_renderer == nullptr)
@@ -417,6 +449,7 @@ bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
     }
     m_trackIndices = static_cast<uint32_t>(indices.size());
     m_woodIndices = static_cast<uint32_t>(wood);
+    m_opening = mesh.opening();
     m_trackVertexCount = static_cast<int>(vertices.size());
     return true;
 }
@@ -532,6 +565,8 @@ void VulkanRide::dropTrack()
     destroyBuffer(m_device, m_trackVertices, m_trackVertexMemory);
     destroyBuffer(m_device, m_trackIndexBuffer, m_trackIndexMemory);
     m_trackIndices = m_woodIndices = 0;
+    m_opening = {};
+    m_ranges.clear();
 }
 
 //************************************************************************
@@ -671,16 +706,21 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
             still.model[k] = k % 5 == 0 ? 1.0f : 0.0f;
         still.colour[0] = still.colour[1] = still.colour[2] = still.colour[3] = 1.0f;
         still.light[0] = 1.0f; // (the open sky, as glow(0) leaves it)
-        vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
-        texture(kWood);
-        vkCmdDrawIndexed(commands, m_woodIndices, 1, 0, 0, 0);
-        texture(kIron);
-        still.options[3] = Materials::tag(Materials::Steel);
-        vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
-        vkCmdDrawIndexed(commands, m_trackIndices - m_woodIndices, 1, m_woodIndices, 0, 0);
-        m_drawCalls += 2;
+        if (!m_ranges.empty())
+            m_drawCalls += recordOpening(commands, still, nullptr);
+        else
+        {
+            vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
+            texture(kWood);
+            vkCmdDrawIndexed(commands, m_woodIndices, 1, 0, 0, 0);
+            texture(kIron);
+            still.options[3] = Materials::tag(Materials::Steel);
+            vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
+            vkCmdDrawIndexed(commands, m_trackIndices - m_woodIndices, 1, m_woodIndices, 0, 0);
+            m_drawCalls += 2;
+        }
         ++m_materialDraws;
     }
 
@@ -748,12 +788,17 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     if (drawsTrack() && !pass.onlyTrain) // (step 10m: the stamp is the train alone)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Track);
-        std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
-        vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
-        vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
-        ++draws;
+        if (pass.cascade == 0 && !m_ranges.empty())
+            draws += recordOpening(commands, constants, pass.clip);
+        else
+        {
+            std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
+            vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
+            vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
+            ++draws;
+        }
     }
     if (pass.train && !m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
     {
@@ -843,12 +888,17 @@ void VulkanRide::recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent
     const VkDeviceSize offset = 0;
     if (drawsTrack())
     {
-        std::memcpy(constants.model, flattened, sizeof(constants.model)); // world coordinates
-        vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
-        vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
-        ++m_planarDraws;
+        if (!m_ranges.empty())
+            m_planarDraws += recordOpening(commands, constants, flattened);
+        else
+        {
+            std::memcpy(constants.model, flattened, sizeof(constants.model)); // world coordinates
+            vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
+            vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
+            ++m_planarDraws;
+        }
     }
     if (!m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
     {
