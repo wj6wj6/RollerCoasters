@@ -49,7 +49,6 @@
 //========================================================================
 bool TrainView::vulkanTrackChanged()
 {
-    m_noTrack.points.clear();
     std::vector<float> key;
     key.reserve(m_pTrack->points.size() * 3 + 2);
     for (const ControlPoint &p : shownTrack().points)

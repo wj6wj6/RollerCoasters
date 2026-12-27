@@ -63,6 +63,7 @@ Prop along(Prop p, const Pnt3f &at, const Pnt3f &side, const Pnt3f &up, const Pn
 void RunPlay::start()
 {
     m_active = true;
+    m_tw.settings.run = true; // (also when it was stopped with P)
     m_run = TrackRun(m_seed++);
     letGo();
     m_record = false;

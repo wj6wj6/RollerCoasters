@@ -174,6 +174,7 @@ TrainView::TrainView()
 //========================================================================
 {
     tw = 0;
+    m_noTrack.points.clear(); // (a new track has four)
     mouseCaptured = false;
     cameras.setup();
     PerfStats::setActive(&perf);

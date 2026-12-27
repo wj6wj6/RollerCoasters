@@ -111,7 +111,7 @@ TrackRun::TrackRun(unsigned int seed) : m_seed(seed)
         plan(m_planned++);
     m_points.push_back(m_head);
     m_train = 6.0f; // (its cars behind it on rails too)
-    while (lastPlace() < m_train + 6.0f)
+    while (!m_headBlocked && lastPlace() < m_train + 6.0f)
         lay(Steering());
 }
 
@@ -167,7 +167,7 @@ void TrackRun::plan(int section)
         const float along = from + (static_cast<float>(i) + 0.5f) / static_cast<float>(kEach);
         float radius = 0.0f, height = 0.0f;
         lineAt(along, radius, height);
-        m_crystals.push_back({onRing(along, radius, height + 2.0f), -1.0f});
+        m_crystals.push_back({onRing(along, radius, height + 2.0f), section, -1.0f});
     }
     const int lap = section / CanyonShape::kSections;
     const int count = (std::min)(5, lap * 2);
@@ -183,7 +183,8 @@ void TrackRun::plan(int section)
         lineAt(along, radius, height);
         const float off = (11.0f + 22.0f * roll(1)) * (roll(2) < 0.5f ? -1.0f : 1.0f);
         const Pnt3f foot = onRing(along, radius + off, 0.0f);
-        m_pillars.push_back({foot, 2.5f + 1.5f * roll(3), height + 8.0f + 14.0f * roll(4)});
+        m_pillars.push_back(
+            {foot, 2.5f + 1.5f * roll(3), height + 8.0f + 14.0f * roll(4), section});
     }
 }
 
@@ -194,7 +195,7 @@ void TrackRun::lay(const Steering &steering)
     const float lead = (static_cast<float>(m_points.size()) - 2.0f - m_train) * kSpacing;
     const float wanted = kLeadUnits + kLeadSeconds * m_speed;
     const float fast = (std::max)(0.0f, m_speed + (wanted - lead) * 1.5f);
-    const float radius = sqrtf(m_head.x * m_head.x + m_head.z * m_head.z);
+    const float radius = (std::max)(1.0f, sqrtf(m_head.x * m_head.x + m_head.z * m_head.z));
 
     // the ends of the world turn it back by themselves
     float turn = (std::max)(-1.0f, (std::min)(1.0f, steering.turn));
@@ -310,18 +311,11 @@ void TrackRun::step(const Steering &steering)
     if (along + 2.5f > static_cast<float>(m_planned))
     {
         plan(m_planned++);
-        const Pnt3f front = at(m_train);
-        const auto past = [&](const Pnt3f &p) {
-            const Pnt3f way = directionAt(m_train);
-            return (p.x - front.x) * way.x + (p.z - front.z) * way.z < -60.0f &&
-                   apart(p, front) < 260.0f;
-        };
-        m_crystals.erase(std::remove_if(m_crystals.begin(), m_crystals.end(),
-                                        [&](const Crystal &c) { return past(c.position); }),
+        const int kept = static_cast<int>(floorf(along)) - 1;
+        const auto past = [kept](const auto &thing) { return thing.section < kept; };
+        m_crystals.erase(std::remove_if(m_crystals.begin(), m_crystals.end(), past),
                          m_crystals.end());
-        m_pillars.erase(std::remove_if(m_pillars.begin(), m_pillars.end(),
-                                       [&](const Pillar &p) { return past(p.foot); }),
-                        m_pillars.end());
+        m_pillars.erase(std::remove_if(m_pillars.begin(), m_pillars.end(), past), m_pillars.end());
     }
 }
 

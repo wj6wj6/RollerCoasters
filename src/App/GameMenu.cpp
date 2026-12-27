@@ -495,6 +495,8 @@ void GameMenu::useSlot(TrainWindow &tw, int slot, double seconds)
         "Edit Points",  "Add Point",    "Delete Point", "Run / Stop"};
     if (slot < 0 || slot >= kSlots)
         return;
+    if (tw.trials.run.active() && slot >= 5 && slot <= 7)
+        return; // (Track Rush has no points to edit)
     switch (slot)
     {
     case 0:

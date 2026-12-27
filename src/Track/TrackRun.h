@@ -39,12 +39,14 @@ class TrackRun
     struct Crystal
     {
         Pnt3f position;
+        int section = 0;
         float takenAt = -1.0f; // seconds() then
     };
     struct Pillar
     {
         Pnt3f foot;
         float half, height;
+        int section;
     };
     static constexpr float kSpacing = 5.0f; // between the points laid
 
