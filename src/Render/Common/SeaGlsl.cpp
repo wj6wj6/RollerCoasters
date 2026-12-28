@@ -225,6 +225,7 @@ void main()
 // impact swash stay in exact lockstep all the way into bays and shore blocks.
 const char *const kCoastWaveGlsl = R"GLSL(
 uniform sampler2D uCoastSdf; // continuous offshore distance (WorldShape::inland)
+uniform vec4 uCoastArea; // its middle (x, z), its width in units, a texel of it
 
 void coastWave(vec2 p, float sd, float open, float t, out float h, out float dh, out float crest,
                out float wake, out float envOut)
@@ -322,13 +323,13 @@ void main()
             disp.y += waveHeightVertex(base.xz, uTime, 3.0); // (SeaPlan::kGridCell)
     } else
         disp = vec3(0.0, waveHeightVertex(base.xz, uTime, gl_MultiTexCoord0.x), 0.0);
-    vec2 sdfUv = base.xz / 1280.0 + 0.5;
+    vec2 sdfUv = (base.xz - uCoastArea.xy) / uCoastArea.z + 0.5;
     vec2 coast = texture2DLod(uCoastSdf, sdfUv, 0.0).rg;
     float sd = coast.r;
     if (sd > -9.0 && sd < 36.0) {
         float cH, cDh, cCrest, cWake, cEnv;
         coastWave(base.xz, sd, coast.g, uTime, cH, cDh, cCrest, cWake, cEnv);
-        float du = 1.0 / 256.0;
+        float du = uCoastArea.w;
         vec2 g = vec2(texture2DLod(uCoastSdf, sdfUv + vec2(du, 0.0), 0.0).r -
                           texture2DLod(uCoastSdf, sdfUv - vec2(du, 0.0), 0.0).r,
                       texture2DLod(uCoastSdf, sdfUv + vec2(0.0, du), 0.0).r -
@@ -670,7 +671,7 @@ void main()
     vec2 suv = gl_FragCoord.xy / uScreen;
     vec3 waterView = viewPos(suv, gl_FragCoord.z);
     vec3 upView = uView[1].xyz;
-    vec2 sdfUv = vBase / 1280.0 + 0.5;
+    vec2 sdfUv = (vBase - uCoastArea.xy) / uCoastArea.z + 0.5;
     vec2 coast = uIsland == 0 ? texture2D(uCoastSdf, sdfUv).rg : vec2(100.0, 0.0);
     float coastSdf = coast.r;
     float coastOpen = coast.g; // how much the shore here faces open water
@@ -762,7 +763,7 @@ void main()
         if (uWaveModel != 2)
             N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.6 * seaCalm));
         if (cEnv > 0.001 && shallowMask > 0.001) {
-            float du = 1.0 / 256.0;
+            float du = uCoastArea.w;
             vec2 cg = vec2(texture2D(uCoastSdf, sdfUv + vec2(du, 0.0)).r -
                                texture2D(uCoastSdf, sdfUv - vec2(du, 0.0)).r,
                            texture2D(uCoastSdf, sdfUv + vec2(0.0, du)).r -
@@ -1513,6 +1514,15 @@ uniform float uExposure;
 uniform float uVibrance;   // > 1 deepens the colours (under water)
 uniform float uUnder;      // 1 under water: the sea's own grade
 uniform float uEntry;      // lens crossing the surface, from air to clear water
+// ADR 0045: a map that sleeps in grey but for the circles woken on it (x, z,
+// radius, how soft the edge is), each with a rim of light (its colour, and
+// how strong); uWakeOn 0 in every other world.
+uniform int uWakeOn;
+uniform float uWakeSky; // how awake the sky is, 0 to 1
+uniform vec4 uWake[4];
+uniform vec4 uWakeRim[4];
+uniform sampler2D uDepth;
+uniform mat4 uInvViewProj;
 
 // Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
 // greyed the sea and the shallows into a milky haze, so ACES stays.)
@@ -1548,6 +1558,28 @@ void main()
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);
+    if (uWakeOn != 0) {
+        float depth = texture2D(uDepth, uv).r;
+        float awake = uWakeSky;
+        vec3 rim = vec3(0.0);
+        if (depth < 1.0) {
+            vec4 at = uInvViewProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+            at.xyz /= at.w;
+            for (int i = 0; i < 4; ++i) {
+                float away = distance(at.xz, uWake[i].xy);
+                float edge = uWake[i].z - away;
+                awake = max(awake, smoothstep(0.0, uWake[i].w, edge));
+                float band = edge / 9.0 - 1.0;
+                rim += uWakeRim[i].rgb * (uWakeRim[i].a * exp(-band * band));
+            }
+        }
+        // Asleep: grey with a little of the night's blue, and dim; what
+        // shines by itself still does.
+        float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec3 asleep = mix(vec3(grey), c, 0.14) * vec3(0.50, 0.56, 0.68);
+        awake = max(awake, smoothstep(0.80, 1.0, grey) * 0.8);
+        c = clamp(mix(asleep, c, awake) + rim, 0.0, 1.0);
+    }
     // A gentle grade, as the shader packs that look natural do: a green
     // that reads as neon (grass and leaves in the sun) is taken a little
     // towards olive and grey, and the turquoise of the shallows a little

@@ -25,6 +25,7 @@
 #pragma once
 
 #include "RenderPlan.h"
+#include "Archipelago.h"
 #include "LandWorld.h"
 #include "Materials.h"
 #include "OceanWorld.h"
@@ -60,6 +61,9 @@ class VulkanScene
         // scenery's trestles from them, as TrainView's LandWorld keeps them).
         bool flat = false;
         bool keepWorld = false;
+        // ADR 0045: the islands of Light the Archipelago in one sea, drawn
+        // in pieces round the camera, in place of the one island
+        bool archipelago = false;
         // Video Settings > Shadows (RenderPlan::shadows): the sun's maps'
         // sizes to start with (Frame's change them later)
         int shadowFineSize = 2048;
@@ -139,6 +143,8 @@ class VulkanScene
         // adds (where the shadow maps centre, the water, HDR). None: one
         // made from the numbers above, as the preview has it.
         const LightingFrame *lighting = nullptr;
+        // ADR 0045: what of the islands is awake
+        SeaPlan::Wake wake;
         // The special materials' numbers (step 10c); none: the defaults.
         const Materials::Table *materials = nullptr;
     };
@@ -245,7 +251,27 @@ class VulkanScene
     // grids are let go of otherwise).
     bool solidAt(float x, float y, float z) const
     {
+        if (m_isles)
+            return m_isles->solidAt(x, y, z) || m_ocean.solidAt(x, y, z);
         return m_world.solidAt(m_setup.flat, x, y, z) || m_ocean.solidAt(x, y, z);
+    }
+
+    // ADR 0045: the islands (none in another world): what a journey over them
+    // lays its track on.
+    Archipelago *archipelago()
+    {
+        return m_isles.get();
+    }
+    // A piece of its own among the islands' (the trestles under one stretch
+    // of new track), 0 to kExtraPieces - 1; an empty chunk takes it away.
+    // False when there is no room on the card for it now: try again later.
+    static constexpr int kExtraPieces = 512;
+    bool setExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
+    // Which of them are drawn at all, and whether the second island's
+    // animals are out.
+    void showStormAnimals(bool shown)
+    {
+        m_stormAwake = shown;
     }
 
     // B: a stone where the pixel (x, y; negative: the middle of the
@@ -369,6 +395,10 @@ class VulkanScene
     bool nextPiece(bool started);
     void startSeaFloor();
     void standTrack();
+    bool startIsles(std::string &error); // ADR 0045: the pieces round the first camera
+    void streamIsles(const Frame &frame);
+    static void merge(BlockMesh::PackedChunk &to, const BlockMesh::PackedChunk &from, float x,
+                      float z);
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
     int sampleOf(const Frame &in);
     static void traceAll(Frame &in);
@@ -401,8 +431,37 @@ class VulkanScene
     VulkanTerrain m_movers;
     std::shared_ptr<const LandWorld::Moving> m_moving;
     LandWorld::PackedChunk m_movingNow;
-    Materials::Table m_defaults; // the materials when the frame gives none
-    VulkanSea m_seaPiece;        // World > Water: the sky and the sea (step 8a)
+    // ADR 0045: the islands, and what copies their new pieces onto the card
+    // before the frame's other work
+    class PieceCopies : public VulkanRenderer::Overlay
+    {
+      public:
+        explicit PieceCopies(VulkanTerrain &terrain) : m_to(terrain)
+        {
+        }
+        bool prepare(VkCommandBuffer commands, int frame) override
+        {
+            m_to.recordCopies(commands, frame);
+            return false;
+        }
+        void record(VkCommandBuffer, int, VkExtent2D) override
+        {
+        }
+
+      private:
+        VulkanTerrain &m_to;
+    };
+    std::unique_ptr<Archipelago> m_isles;
+    PieceCopies m_copies{m_terrain};
+    std::shared_ptr<const LandWorld::Moving> m_stormMoving;
+    bool m_stormAwake = true;
+    LandWorld::PackedChunk m_stormNow;
+    std::vector<int> m_shownPieces, m_droppedPieces;
+    std::vector<Archipelago::Mesh> m_newPieces;
+    std::vector<unsigned char> m_extraShown; // kExtraPieces
+    float m_firstEye[3] = {};                // the camera of Order::frame
+    Materials::Table m_defaults;             // the materials when the frame gives none
+    VulkanSea m_seaPiece;                    // World > Water: the sky and the sea (step 8a)
     std::string m_seaStatus;
     // the sea floor and its life (step 8c), with the sea
     VulkanTerrain m_seaFloor;

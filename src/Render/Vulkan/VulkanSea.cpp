@@ -129,7 +129,9 @@ Source sourceOf(SeaGlsl::Program program, const std::string &name, int copy)
     if (program == SeaGlsl::Program::Murk && name == "uSrc")
         return kCopyColour;
     // the god rays read the finished scene (its depth, not the copy's)
-    if (program == SeaGlsl::Program::Rays && name == "uDepth")
+    // (and the last pass, for where on a sleeping map a pixel lies: ADR 0045)
+    if ((program == SeaGlsl::Program::Rays || program == SeaGlsl::Program::Tonemap) &&
+        name == "uDepth")
         return kSceneDepth;
     static const struct
     {
@@ -439,7 +441,7 @@ bool VulkanSea::chooseDepthFormat(std::string &error)
 //========================================================================
 bool VulkanSea::makeTextures(std::string &error)
 {
-    const uint32_t size = static_cast<uint32_t>(SeaPlan::kCoastSize);
+    const uint32_t size = static_cast<uint32_t>(m_coastArea.size);
     const VkImageUsageFlags read = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     if (!makeImage(*m_renderer, VK_FORMAT_R16G16B16A16_SFLOAT, size, size, 1, read,
                    VK_IMAGE_ASPECT_COLOR_BIT, m_coast, error) ||
@@ -450,7 +452,7 @@ bool VulkanSea::makeTextures(std::string &error)
         return false;
 
     // The field in half floats, through a buffer the processor writes.
-    const std::vector<float> field = SeaPlan::coastField();
+    const std::vector<float> field = SeaPlan::coastField(m_coastArea);
     std::vector<uint16_t> halves(field.size());
     for (size_t i = 0; i < field.size(); ++i)
         halves[i] = toHalf(field[i]);
@@ -1003,9 +1005,14 @@ bool VulkanSea::mirrorRead() const
 void VulkanSea::fillUniforms(int frame)
 {
     const SunLight::Plan &plan = m_sun->plan();
-    const SeaUniforms::Frame scene = SeaUniforms::frame(
+    SeaUniforms::Frame scene = SeaUniforms::frame(
         plan.sky, m_projection, m_view, static_cast<int>(m_scene.extent.width),
         static_cast<int>(m_scene.extent.height), m_time, m_waterLevel, m_underwater);
+    scene.coast[0] = m_coastArea.x;
+    scene.coast[1] = m_coastArea.z;
+    scene.coast[2] = m_coastArea.span;
+    scene.coast[3] = 1.0f / static_cast<float>(m_coastArea.size);
+    scene.wake = m_wake;
     // the reflection's sky, the scene's
     SeaUniforms::sky(block(m_sky, frame, 0), plan.sky, m_projection, m_mirrorView, m_time,
                      m_cloudsPlan);
@@ -1271,7 +1278,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // and under the water for the fog, and for the materials' traced
     // reflections, 10d; or by the god rays, step 9a; or tested by the
     // rain, 9c)
-    const bool raysRead = m_rayPlan.drawn;
+    const bool raysRead = m_rayPlan.drawn || m_wake.on;
     const bool rain = m_rainWanted > 0 && m_rainLines != VK_NULL_HANDLE;
     depth.storeOp = m_underwater || landWater || raysRead || rain || m_traced
                         ? VK_ATTACHMENT_STORE_OP_STORE
@@ -1378,14 +1385,14 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // 7. the bloom and the god rays (finish()); the rays read the depth too
     // (the sea's and the ponds' in it: kept above), so it changes from
     // being tested to being read
-    if (raysRead)
-        imageBarrier(commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                         VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                     VK_IMAGE_ASPECT_DEPTH_BIT);
+    // (always: the last pass has it among its pictures, though it reads it
+    // only while some of a map sleeps)
+    imageBarrier(
+        commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
     drawBloom(commands, frame);
     m_prepared[frame] = true;
     m_drew = true;

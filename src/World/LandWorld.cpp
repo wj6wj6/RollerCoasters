@@ -34,6 +34,7 @@
 #include "Mobs.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
+#include "StormIsle.h"
 #include "TexturePack.h"
 #include "WaterFlow.h"
 #include "WorldSave.h"
@@ -41,7 +42,7 @@
 
 using namespace Land;
 
-LandWorld::LandWorld()
+LandWorld::LandWorld(Isle isle) : m_isle(isle)
 {
 }
 
@@ -223,20 +224,20 @@ int LandWorld::waterNearRide(const std::vector<float> &path)
 
 namespace
 {
-// What a save of this island must have been made by (WorldSave.h): the
-// files that shape it, built when they were.
-std::string saveKey(bool flat)
+const char *saveName(bool flat, LandWorld::Isle isle)
 {
-    return std::string(flat ? "flat " : "island ") + __DATE__ " " __TIME__ + " | " +
-           Land::buildStamps() + " | " + OceanWorld::buildStamp() + " | " +
-           WorldShape::buildStamp() + " | " + WaterFlow::buildStamp() + " | " +
-           PixelArt::buildStamp() + " | " + std::to_string(kSizeX) + "x" + std::to_string(kSizeY) +
-           "x" + std::to_string(kSizeZ);
+    return flat ? "flat" : (isle == LandWorld::Isle::Storm ? "storm" : "island");
 }
 
-const char *saveName(bool flat)
+// What a save of this island must have been made by (WorldSave.h): the
+// files that shape it, built when they were.
+std::string saveKey(bool flat, LandWorld::Isle isle)
 {
-    return flat ? "flat" : "island";
+    return std::string(saveName(flat, isle)) + " " + __DATE__ " " __TIME__ + " | " +
+           Land::buildStamps() + " | " + OceanWorld::buildStamp() + " | " +
+           WorldShape::buildStamp() + " | " + StormIsle::buildStamp() + " | " +
+           WaterFlow::buildStamp() + " | " + PixelArt::buildStamp() + " | " +
+           std::to_string(kSizeX) + "x" + std::to_string(kSizeY) + "x" + std::to_string(kSizeZ);
 }
 
 std::vector<std::vector<unsigned char> *> gridLayers(Grid &g)
@@ -280,10 +281,10 @@ bool loadExtras(WorldSave::Reader &save, Extras &e)
            save.raw(e.temple, sizeof(e.temple)) && save.raw(&e.hasTemple, sizeof(e.hasTemple));
 }
 
-bool loadGrid(Grid &g, Extras &e, bool flat)
+bool loadGrid(Grid &g, Extras &e, bool flat, LandWorld::Isle isle)
 {
     WorldSave::Reader save;
-    if (!save.open(saveName(flat), saveKey(flat)))
+    if (!save.open(saveName(flat, isle), saveKey(flat, isle)))
         return false;
     for (std::vector<unsigned char> *layer : gridLayers(g))
         if (!save.layer(*layer))
@@ -291,15 +292,76 @@ bool loadGrid(Grid &g, Extras &e, bool flat)
     return loadExtras(save, e) && save.done();
 }
 
-void saveGrid(Grid &g, const Extras &e, bool flat)
+void saveGrid(Grid &g, const Extras &e, bool flat, LandWorld::Isle isle)
 {
-    WorldSave::Writer save(saveKey(flat));
+    WorldSave::Writer save(saveKey(flat, isle));
     for (std::vector<unsigned char> *layer : gridLayers(g))
         save.layer(*layer);
     saveExtras(save, e);
-    save.finish(saveName(flat));
+    save.finish(saveName(flat, isle));
 }
 } // namespace
+
+// The faces of the blocks and plants of one chunk.
+bool LandWorld::Scene::meshChunk(int column, int row, MeshedChunk &chunk) const
+{
+    const int cx = kMinBX + column * kChunk, cz = kMinBZ + row * kChunk;
+    chunk.solids.resize(LandTextures::TEXTURE_COUNT);
+    chunk.plants.resize(LandTextures::TEXTURE_COUNT);
+    chunk.water.resize(LandTextures::TEXTURE_COUNT);
+    chunk.glass.resize(LandTextures::TEXTURE_COUNT);
+    int low = kMaxY + 1, high = kMinY - 1;
+    for (int bx = cx; bx < cx + kChunk && bx < kMaxBX; ++bx)
+        for (int bz = cz; bz < cz + kChunk && bz < kMaxBZ; ++bz)
+            for (int j = kMinY; j <= kMaxY; ++j)
+            {
+                const size_t cell = Grid::index(bx, j, bz);
+                const int b = grid.block[cell];
+                if (b == AIR && grid.plant[cell] == NO_PLANT)
+                    continue;
+                if (b == AIR && !garden.empty() && garden.count(cell))
+                    continue; // drawn with the moving things, even outside Auto Ride
+                low = j < low ? j : low;
+                // (a lava surface may rise into the cell above)
+                const int reach = b == LAVA ? j + 1 : j;
+                high = reach > high ? reach : high;
+                if (b == WATER)
+                {
+                    addWaterFaces(grid, bx, j, bz, chunk.water);
+                    if (grid.plant[cell] == LILY_PAD)
+                        addLilyPad(grid, bx, j, bz, chunk.plants);
+                }
+                else if (b == WINDOW)
+                    addGlassFaces(grid, bx, j, bz, chunk.glass);
+                else if (b == LAVA)
+                    addLavaFaces(grid, bx, j, bz, chunk.solids);
+                else if (b == DOOR)
+                    addDoor(grid, bx, j, bz, chunk.solids);
+                else if (b != AIR)
+                    addBlockFaces(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] == SNOW_LAYER)
+                    addSnowLayer(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] == FENCE)
+                    addFence(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] == LAMP)
+                    addLantern(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] >= STAIRS && grid.plant[cell] <= POT)
+                    addShape(grid, bx, j, bz, chunk.solids);
+                else
+                    addPlant(grid, bx, j, bz, chunk.plants);
+            }
+    if (high < low)
+        return false;
+    chunk.lo[0] = static_cast<float>(cx) * kBlock;
+    chunk.lo[1] = static_cast<float>(low) * kBlock;
+    chunk.lo[2] = static_cast<float>(cz) * kBlock;
+    chunk.hi[0] = static_cast<float>(cx + kChunk) * kBlock;
+    chunk.hi[1] = static_cast<float>(high + 1) * kBlock + 1.0f; // plants sway a little
+    chunk.hi[2] = static_cast<float>(cz + kChunk) * kBlock;
+    chunk.hasWater =
+        BlockMesh::bounds(chunk.water, BlockMesh::kWaterMotion, chunk.waterLo, chunk.waterHi);
+    return true;
+}
 
 // Runs on the worker thread: reads the grid from its save, or makes it and
 // saves it, unless it is already there; then meshes it chunk by chunk and
@@ -309,9 +371,9 @@ void LandWorld::buildScene(Scene &s, bool flat)
     if (!s.gridReady)
     {
         s.fromSave = true;
-        if (loadGrid(s.grid, s.extras, flat))
+        if (loadGrid(s.grid, s.extras, flat, s.isle))
         {
-            if (!flat)
+            if (!flat && s.isle == Isle::Home)
             {
                 placeForagers(s.grid, s.extras.foragers);
                 s.prepareGarden();
@@ -332,12 +394,15 @@ void LandWorld::buildScene(Scene &s, bool flat)
             BuildProgress progress;
             progress.permille = &s.gridPermille;
             progress.cancel = &s.cancel;
-            buildScenery(s.grid, s.extras, progress);
+            if (s.isle == Isle::Storm)
+                buildStorm(s.grid, s.extras, progress);
+            else
+                buildScenery(s.grid, s.extras, progress);
         }
         if (s.cancel)
             return; // half built: made again from the start next time
-        saveGrid(s.grid, s.extras, flat);
-        if (!flat)
+        saveGrid(s.grid, s.extras, flat, s.isle);
+        if (!flat && s.isle == Isle::Home)
         {
             placeForagers(s.grid, s.extras.foragers);
             s.prepareGarden();
@@ -346,67 +411,18 @@ void LandWorld::buildScene(Scene &s, bool flat)
         s.gridReady = true;
     }
 
-    for (int cx = kMinBX; cx < kMaxBX; cx += kChunk)
-        for (int cz = kMinBZ; cz < kMaxBZ; cz += kChunk)
+    if (s.blocksOnly)
+        return;
+    for (int cx = 0; cx < kChunksX; ++cx)
+        for (int cz = 0; cz < kChunksZ; ++cz)
         {
             if (s.cancel)
                 return;
             MeshedChunk chunk;
-            chunk.solids.resize(LandTextures::TEXTURE_COUNT);
-            chunk.plants.resize(LandTextures::TEXTURE_COUNT);
-            chunk.water.resize(LandTextures::TEXTURE_COUNT);
-            chunk.glass.resize(LandTextures::TEXTURE_COUNT);
-            int low = kMaxY + 1, high = kMinY - 1;
-            for (int bx = cx; bx < cx + kChunk && bx < kMaxBX; ++bx)
-                for (int bz = cz; bz < cz + kChunk && bz < kMaxBZ; ++bz)
-                    for (int j = kMinY; j <= kMaxY; ++j)
-                    {
-                        const size_t cell = Grid::index(bx, j, bz);
-                        const int b = s.grid.block[cell];
-                        if (b == AIR && s.grid.plant[cell] == NO_PLANT)
-                            continue;
-                        if (b == AIR && !s.garden.empty() && s.garden.count(cell))
-                            continue; // drawn with the moving things, even outside Auto Ride
-                        low = j < low ? j : low;
-                        // (a lava surface may rise into the cell above)
-                        const int reach = b == LAVA ? j + 1 : j;
-                        high = reach > high ? reach : high;
-                        if (b == WATER)
-                        {
-                            addWaterFaces(s.grid, bx, j, bz, chunk.water);
-                            if (s.grid.plant[cell] == LILY_PAD)
-                                addLilyPad(s.grid, bx, j, bz, chunk.plants);
-                        }
-                        else if (b == WINDOW)
-                            addGlassFaces(s.grid, bx, j, bz, chunk.glass);
-                        else if (b == LAVA)
-                            addLavaFaces(s.grid, bx, j, bz, chunk.solids);
-                        else if (b == DOOR)
-                            addDoor(s.grid, bx, j, bz, chunk.solids);
-                        else if (b != AIR)
-                            addBlockFaces(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] == SNOW_LAYER)
-                            addSnowLayer(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] == FENCE)
-                            addFence(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] == LAMP)
-                            addLantern(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] >= STAIRS && s.grid.plant[cell] <= POT)
-                            addShape(s.grid, bx, j, bz, chunk.solids);
-                        else
-                            addPlant(s.grid, bx, j, bz, chunk.plants);
-                    }
+            const bool any = s.meshChunk(cx, cz, chunk);
             ++s.chunksMeshed;
-            if (high < low)
+            if (!any)
                 continue; // nothing in it
-            chunk.lo[0] = static_cast<float>(cx) * kBlock;
-            chunk.lo[1] = static_cast<float>(low) * kBlock;
-            chunk.lo[2] = static_cast<float>(cz) * kBlock;
-            chunk.hi[0] = static_cast<float>(cx + kChunk) * kBlock;
-            chunk.hi[1] = static_cast<float>(high + 1) * kBlock + 1.0f; // plants sway a little
-            chunk.hi[2] = static_cast<float>(cz + kChunk) * kBlock;
-            chunk.hasWater = BlockMesh::bounds(chunk.water, BlockMesh::kWaterMotion, chunk.waterLo,
-                                               chunk.waterHi);
             std::lock_guard<std::mutex> hold(s.lock);
             s.meshed.push_back(std::move(chunk));
         }
@@ -418,9 +434,62 @@ void LandWorld::begin(bool flat)
 {
     std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
     if (!slot)
-        slot.reset(new Scene);
+        slot.reset(new Scene(m_isle));
     if (!slot->built && !slot->worker.joinable())
         slot->worker = std::thread(&LandWorld::buildScene, std::ref(*slot), flat);
+}
+
+void LandWorld::beginGrid()
+{
+    if (!m_scenery)
+        m_scenery.reset(new Scene(m_isle));
+    m_scenery->blocksOnly = true;
+    begin(false);
+}
+
+bool LandWorld::gridReady() const
+{
+    return m_scenery && m_scenery->gridReady;
+}
+
+Land::Grid &LandWorld::grid()
+{
+    return m_scenery->grid;
+}
+
+const Land::Grid &LandWorld::grid() const
+{
+    return m_scenery->grid;
+}
+
+namespace
+{
+// A meshed chunk as packed vertices, each range with its LandTextures number.
+LandWorld::PackedChunk packed(const MeshedChunk &meshed)
+{
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    LandWorld::PackedChunk chunk;
+    for (int k = 0; k < 3; ++k)
+    {
+        chunk.lo[k] = meshed.lo[k];
+        chunk.hi[k] = meshed.hi[k];
+    }
+    chunk.solid = BlockMesh::pack(meshed.solids, numbers, landMaterials());
+    chunk.plant = BlockMesh::pack(meshed.plants, numbers, landMaterials());
+    chunk.water = BlockMesh::pack(meshed.water, numbers, landMaterials());
+    chunk.glass = BlockMesh::pack(meshed.glass, numbers, landMaterials());
+    return chunk;
+}
+} // namespace
+
+LandWorld::PackedChunk LandWorld::meshChunk(int cx, int cz) const
+{
+    MeshedChunk chunk;
+    if (!gridReady() || !m_scenery->meshChunk(cx, cz, chunk))
+        return PackedChunk();
+    return packed(chunk);
 }
 
 bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
@@ -429,10 +498,6 @@ bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &c
     Scene &s = *(flat ? m_flat : m_scenery);
     if (s.built)
         return true;
-    // the textures by number: each range keeps its batch's LandTextures index
-    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
-    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
-        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
     const auto until = std::chrono::steady_clock::now() +
                        std::chrono::microseconds(static_cast<long long>(seconds * 1e6f));
     for (;;)
@@ -446,18 +511,7 @@ bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &c
         }
         for (size_t i = 0; i < ready.size(); ++i)
         {
-            const MeshedChunk &meshed = ready[i];
-            PackedChunk chunk;
-            for (int k = 0; k < 3; ++k)
-            {
-                chunk.lo[k] = meshed.lo[k];
-                chunk.hi[k] = meshed.hi[k];
-            }
-            chunk.solid = BlockMesh::pack(meshed.solids, numbers, landMaterials());
-            chunk.plant = BlockMesh::pack(meshed.plants, numbers, landMaterials());
-            chunk.water = BlockMesh::pack(meshed.water, numbers, landMaterials());
-            chunk.glass = BlockMesh::pack(meshed.glass, numbers, landMaterials());
-            chunks.push_back(std::move(chunk));
+            chunks.push_back(packed(ready[i]));
             ++s.packed;
             if (std::chrono::steady_clock::now() > until && i + 1 < ready.size())
             {

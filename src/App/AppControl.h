@@ -131,6 +131,9 @@ struct Options
     bool director = false;
     float tourAt = -1.0f; // authored cue, or elapsed seconds with --tour-elapsed
     bool tourElapsed = false;
+    // --journey: Light the Archipelago (ADR 0045), played by itself this many
+    // seconds first; negative: not
+    float journeyAt = -1.0f;
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put
     // there, turned by yaw and pitch in degrees (FlyCam::setPose()), to see

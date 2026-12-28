@@ -1383,6 +1383,7 @@ void PostEffects::finish(bool bloom, bool godRays)
     m_composite.texture("uScene", 0, m_scene.color);
     m_composite.texture("uBloom", 1, m_halfA.color);
     m_composite.texture("uRays", 2, m_rays.color);
+    m_composite.texture("uDepth", 3, m_scene.depth); // (read by no OpenGL world: ADR 0045)
     SeaUniforms::composite(m_composite, m_frame, bloom, rays);
     fullscreenQuad();
     if (styled)

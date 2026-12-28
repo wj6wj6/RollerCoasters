@@ -1115,7 +1115,8 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         settings.graphics.materials = true;
         settings.graphics.blockReflections = options.materials;
     }
-    settings.graphics.detailChanged(); // Graphics: the preset they are, or Custom
+    settings.graphics.detailChanged();             // Graphics: the preset they are, or Custom
+    settings.archipelago = options.journeyAt >= 0; // TEMP
     if (options.time >= 0)
         settings.timeOfDay = options.time;
     if (options.trainU >= 0)

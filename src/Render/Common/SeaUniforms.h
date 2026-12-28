@@ -68,6 +68,12 @@ struct Frame
     float waterLevel = 0.0f;
     bool underwater = false; // the camera is below it
 
+    // ADR 0045: the coast's field (SeaPlan::CoastArea: its middle, its
+    // width, a texel of it), and the parts of a sleeping map woken so far
+    // (none in every other world)
+    float coast[4] = {0.0f, 0.0f, SeaPlan::kCoastSpan, 1.0f / SeaPlan::kCoastSize};
+    SeaPlan::Wake wake;
+
     // Continuous colour grading only. Visibility and refraction still
     // switch sides exactly at the water surface.
     float underwaterGrade() const;

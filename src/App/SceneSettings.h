@@ -54,10 +54,13 @@ struct SceneSettings
     // everything that moves by itself stands still (the train, the sea, the
     // clouds, the rain...), the cameras do not: SceneClock.h
     bool frozen = false;
-    bool water = true;       // reflective ocean
-    int waves = 3;           // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
-    int reflect = 0;         // the water's optics: 0 the scene in passes, 1 the sky map alone
-    bool rain = false;       // wet ground, streaks and ripples
-    bool scenery = true;     // the island's scenery, or level grass
+    bool water = true;   // reflective ocean
+    int waves = 3;       // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
+    int reflect = 0;     // the water's optics: 0 the scene in passes, 1 the sky map alone
+    bool rain = false;   // wet ground, streaks and ripples
+    bool scenery = true; // the island's scenery, or level grass
+    // ADR 0045: Light the Archipelago's islands and sea (the journey sets it;
+    // Vulkan only, the scenery with it)
+    bool archipelago = false;
     float timeOfDay = 15.0f; // hours, 0 to 24
 };

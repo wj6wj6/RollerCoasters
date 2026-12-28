@@ -56,10 +56,23 @@ class Pack;
 
 class Frustum;
 
+namespace Land
+{
+struct Grid; // LandGrid.h
+}
+
 class LandWorld
 {
   public:
-    LandWorld();
+    // Which scenery it holds: the Grand Tour's island, or the lighthouse
+    // island of Light the Archipelago, in coordinates of its own
+    // (Archipelago.h puts it in its place in the sea).
+    enum class Isle
+    {
+        Home,
+        Storm
+    };
+    explicit LandWorld(Isle isle = Isle::Home);
     ~LandWorld();
 
     // Call when the OpenGL context was recreated: the old names are gone.
@@ -92,6 +105,19 @@ class LandWorld
     // once every chunk has been handed over. No OpenGL; use one LandWorld
     // either for this or for drawing, not both.
     using PackedChunk = BlockMesh::PackedChunk;
+
+    // For a map of several islands (Archipelago), which has chunks meshed as
+    // they are wanted instead of all of them: beginGrid() makes the scenery's
+    // blocks (or reads their save) on a thread and stops there; once
+    // gridReady(), grid() is there to be read (and changed: the tunnels of
+    // new track), and meshChunk() gives one chunk as takePacked() would have,
+    // empty when nothing is in it. Any thread may mesh while none changes it.
+    void beginGrid();
+    bool gridReady() const;
+    Land::Grid &grid();
+    const Land::Grid &grid() const;
+    // cx, cz: which chunk, from 0 (kChunksX, kChunksZ of LandScene.h)
+    PackedChunk meshChunk(int cx, int cz) const;
     bool takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks);
 
     // How far the island is from ready, 0..1, for a loading screen (which
@@ -222,6 +248,10 @@ class LandWorld
         bool post[2];    // a post would pass through other track: left out
     };
     float postGround(float x, float z, float from) const;
+    float seaBed(float x, float z) const; // off this island
+    bool onLand(int bx, int bz) const;    // ... or on it
+    int biomeAt(float x, float z) const;
+    Isle m_isle;
     void planSupports(const std::vector<float> &path);
     struct TrestleRuns;    // which trestles stand together, and where the lanterns hang
     struct DressedTrestle; // one trestle and its parts

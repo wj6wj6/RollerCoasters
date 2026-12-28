@@ -77,7 +77,30 @@ FineSurface fineSurface(float waterLevel);
 // much the shore there faces open water (0 in a closed bay), alpha 1.
 const int kCoastSize = 256;
 const float kCoastSpan = 1280.0f;
-std::vector<float> coastField();
+// ADR 0045: another map's coast instead: where, how large, in how many
+// texels a side (as wide as above, for the shore's rollers to be as fine),
+// and its distance from the shore.
+struct CoastArea
+{
+    float x = 0.0f, z = 0.0f; // the middle
+    float span = kCoastSpan;
+    int size = kCoastSize;
+    float (*inland)(float x, float z) = nullptr; // none: WorldShape::inland
+};
+std::vector<float> coastField(const CoastArea &area = CoastArea());
+
+// ADR 0045: a map that sleeps in grey until light is brought to it. What of
+// it is awake: circles (x, z, radius, how soft their edge is), each with a
+// rim of light (its colour, how strong), and how much of the sky's colour is
+// there.
+struct Wake
+{
+    static constexpr int kCircles = 4;
+    bool on = false;
+    float sky = 1.0f;
+    float circles[kCircles][4] = {};
+    float rims[kCircles][4] = {};
+};
 
 // The sun's colour for the sky and the sea: the light's while the sun's
 // square is still above the horizon (SkyState::sunUp), else none.

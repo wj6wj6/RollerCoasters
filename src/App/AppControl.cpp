@@ -258,6 +258,8 @@ const ValueOption kValueOptions[] = {
     {"--u", [](const char *v, Options &o) { return readNumber(v, 0.0f, 65535.0f, o.trainU); }},
     {"--tour-at", [](const char *v, Options &o) { return readTour(v, false, o); }},
     {"--tour-elapsed", [](const char *v, Options &o) { return readTour(v, true, o); }},
+    {"--journey",
+     [](const char *v, Options &o) { return readNumber(v, 0.0f, 3600.0f, o.journeyAt); }},
     // the run
     {"--frames", [](const char *v, Options &o) { return readFrames(v, o.frames); }},
     {"--size", [](const char *v, Options &o) { return readSize(v, o.width, o.height); }},

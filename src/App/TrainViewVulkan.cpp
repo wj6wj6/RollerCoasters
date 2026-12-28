@@ -203,10 +203,11 @@ bool TrainView::vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool 
     // one with the Scenery switch): all of it on a thread of its own, so
     // the window draws the loading screen from this frame on.
     const TrackSplineType spline = static_cast<TrackSplineType>(s.spline);
-    if (!game.hasWorld(!sceneryOn()))
+    if (!game.hasWorld(!sceneryOn(), s.archipelago))
     {
         VulkanScene::Order order;
         order.setup.flat = !sceneryOn();
+        order.setup.archipelago = s.archipelago;
         // a new track stands on the scenery's trestles, and the Chase
         // camera asks where the blocks are (VulkanScene::solidAt)
         order.setup.keepWorld = true;

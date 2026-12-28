@@ -10,13 +10,22 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     float uVibrance;
     float uUnder;
     float uEntry;
+    int uWakeOn;
+    float uWakeSky;
+    vec4 uWake[4];
+    vec4 uWakeRim[4];
+    mat4 uInvViewProj;
 };
 layout(set = 0, binding = 1) uniform sampler2D uScene;
 layout(set = 0, binding = 2) uniform sampler2D uBloom;
 layout(set = 0, binding = 3) uniform sampler2D uRays;
+layout(set = 0, binding = 4) uniform sampler2D uDepth;
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 glFragColor;
 
+// ADR 0045: a map that sleeps in grey but for the circles woken on it (x, z,
+// radius, how soft the edge is), each with a rim of light (its colour, and
+// how strong); uWakeOn 0 in every other world.
 
 // Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
 // greyed the sea and the shallows into a milky haze, so ACES stays.)
@@ -52,6 +61,28 @@ void main()
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);
+    if (uWakeOn != 0) {
+        float depth = texture(uDepth, uv).r;
+        float awake = uWakeSky;
+        vec3 rim = vec3(0.0);
+        if (depth < 1.0) {
+            vec4 at = uInvViewProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+            at.xyz /= at.w;
+            for (int i = 0; i < 4; ++i) {
+                float away = distance(at.xz, uWake[i].xy);
+                float edge = uWake[i].z - away;
+                awake = max(awake, smoothstep(0.0, uWake[i].w, edge));
+                float band = edge / 9.0 - 1.0;
+                rim += uWakeRim[i].rgb * (uWakeRim[i].a * exp(-band * band));
+            }
+        }
+        // Asleep: grey with a little of the night's blue, and dim; what
+        // shines by itself still does.
+        float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec3 asleep = mix(vec3(grey), c, 0.14) * vec3(0.50, 0.56, 0.68);
+        awake = max(awake, smoothstep(0.80, 1.0, grey) * 0.8);
+        c = clamp(mix(asleep, c, awake) + rim, 0.0, 1.0);
+    }
     // A gentle grade, as the shader packs that look natural do: a green
     // that reads as neon (grass and leaves in the sun) is taken a little
     // towards olive and grey, and the turquoise of the shallows a little

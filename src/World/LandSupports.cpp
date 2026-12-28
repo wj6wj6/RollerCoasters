@@ -24,6 +24,7 @@
 #include "LandWorld.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
+#include "StormIsle.h"
 
 using namespace Land;
 using PixelArt::hash;
@@ -31,11 +32,31 @@ using PixelArt::hash;
 // Where a post of a trestle stands: the ground under (x, z) below `from`
 // height. Water is gone through to its bed and lava stood in; off the island
 // the post goes down to the sea bed.
+float LandWorld::seaBed(float x, float z) const
+{
+    return m_isle == Isle::Storm ? StormIsle::bed(x, z) : OceanWorld::seaFloor(x, z);
+}
+
+// The biome at (x, z), or -1 out at sea.
+int LandWorld::biomeAt(float x, float z) const
+{
+    const int bx = blockOf(x), bz = blockOf(z);
+    return Grid::insideColumn(bx, bz) && onLand(bx, bz)
+               ? m_scenery->grid.biome[Grid::column(bx, bz)]
+               : -1;
+}
+
+bool LandWorld::onLand(int bx, int bz) const
+{
+    return m_isle == Isle::Storm ? StormIsle::inland(centerOf(bx), centerOf(bz)) > 0.0f
+                                 : onIsland(bx, bz);
+}
+
 float LandWorld::postGround(float x, float z, float from) const
 {
     const int bx = blockOf(x), bz = blockOf(z);
-    if (!Grid::insideColumn(bx, bz) || !onIsland(bx, bz) || !m_scenery || !m_scenery->gridReady)
-        return OceanWorld::seaFloor(x, z);
+    if (!Grid::insideColumn(bx, bz) || !onLand(bx, bz) || !m_scenery || !m_scenery->gridReady)
+        return seaBed(x, z);
     const Grid &g = m_scenery->grid;
     int j = blockOf(from);
     j = j > kMaxY ? kMaxY : j;
@@ -45,7 +66,7 @@ float LandWorld::postGround(float x, float z, float from) const
         if (b != AIR && b != WATER && !isGrowth(b))
             return static_cast<float>(j + 1) * kBlock;
     }
-    return OceanWorld::seaFloor(x, z);
+    return seaBed(x, z);
 }
 
 // Works out the trestles for a track: one every 13 to 19 units along it,
@@ -86,6 +107,8 @@ void LandWorld::planSupports(const std::vector<float> &path)
         const size_t next = (n + 1) % count;
         float ax = path[3 * next] - path[3 * n], az = path[3 * next + 2] - path[3 * n + 2];
         const float length = sqrtf(ax * ax + az * az);
+        if (length > 4.0f)
+            continue; // the end of an open line: the next point is its start
         travelled += length;
         if (travelled < gap || length < 1.0e-4f)
             continue;
@@ -607,13 +630,6 @@ float dice(int px, int pz, int seed)
     return static_cast<float>(hash(px, pz, static_cast<unsigned int>(seed)) % 1000u) / 1000.0f;
 }
 
-// The biome at (x, z), or -1 out at sea.
-int biomeAt(const Grid &g, float x, float z)
-{
-    const int bx = blockOf(x), bz = blockOf(z);
-    return Grid::insideColumn(bx, bz) && onIsland(bx, bz) ? g.biome[Grid::column(bx, bz)] : -1;
-}
-
 // Where the jungle and the swamp grow over everything.
 bool isOvergrown(int biome)
 {
@@ -771,9 +787,9 @@ LandWorld::DressedTrestle::DressedTrestle(const LandWorld &world, BlockMesh::Bat
                                           size_t which, float waterLevel)
     : land(world), batches(out), t(world.m_trestles[which]), n(which), water(waterLevel),
       px(static_cast<int>(floorf(t.x * 2.0f))), pz(static_cast<int>(floorf(t.z * 2.0f))),
-      biome(biomeAt(world.m_scenery->grid, t.x, t.z)), wood(timberIn(biome).wood),
-      planks(timberIn(biome).planks), overgrown(isOvergrown(biome)), snowy(biome == ALPINE),
-      both(t.post[0] && t.post[1]), post(0.25f + 0.07f * roll(1)),
+      biome(world.biomeAt(t.x, t.z)), wood(timberIn(biome).wood), planks(timberIn(biome).planks),
+      overgrown(isOvergrown(biome)), snowy(biome == ALPINE), both(t.post[0] && t.post[1]),
+      post(0.25f + 0.07f * roll(1)),
       f{t.x, t.z, cosf(t.yaw / 57.29578f), sinf(t.yaw / 57.29578f), 0.95f}
 {
     // Where each post goes into the ground or the sea bed (a little below
@@ -1099,7 +1115,7 @@ void LandWorld::addSleeperVines(BlockMesh::Batches &batches) const
                     z = m_supportPath[3 * n + 2];
         const int px = static_cast<int>(floorf(x * 2.0f)), pz = static_cast<int>(floorf(z * 2.0f));
         auto roll = [&](int k) { return dice(px, pz, 900 + k); };
-        const bool overgrown = isOvergrown(biomeAt(m_scenery->grid, x, z));
+        const bool overgrown = isOvergrown(biomeAt(x, z));
         if (!overgrown || roll(0) >= 0.12f) // only where the jungle and the swamp grow
             continue;
         const float dx = m_supportPath[3 * (n + 1)] - x, dz = m_supportPath[3 * (n + 1) + 2] - z;

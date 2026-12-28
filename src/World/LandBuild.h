@@ -362,6 +362,10 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
 
 void buildFlat(Grid &g);
 
+// The lighthouse island of Light the Archipelago (LandStorm.cpp), in a grid
+// of its own round its middle.
+void buildStorm(Grid &g, Extras &extras, const BuildProgress &progress = BuildProgress());
+
 // When each of the files that build the island was compiled ...
 const char *gridStamp();
 const char *shapeStamp();
@@ -372,6 +376,7 @@ const char *treesStamp();
 const char *plantsStamp();
 const char *lightStamp();
 const char *sceneryStamp();
+const char *stormStamp();
 // ... and all of them together, for the key of a saved island.
 std::string buildStamps();
 

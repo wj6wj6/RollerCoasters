@@ -391,6 +391,56 @@ bool VulkanTerrain::makeShadowPipeline(std::string &error)
 //
 // * The island's vertices, once
 //========================================================================
+namespace
+{
+// Quads to triangles: vertices 0 1 2 3 of a quad become 0 1 2 and 0 2 3, the
+// way OpenGL splits GL_QUADS. The same numbers serve every draw, which adds
+// its own first vertex to each (vertexOffset).
+std::vector<uint32_t> quadIndices(int quads)
+{
+    std::vector<uint32_t> indices;
+    indices.reserve(static_cast<size_t>(quads) * 6);
+    for (uint32_t quad = 0; quad < static_cast<uint32_t>(quads); ++quad)
+        for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
+            indices.push_back(quad * 4 + corner);
+    return indices;
+}
+} // namespace
+
+// The blocks, plants, water and glass lie one after another from `base` on;
+// each range remembers where its vertices start in the whole. `longest`: the
+// most vertices one draw takes, which the index buffer has to reach.
+VulkanTerrain::Chunk VulkanTerrain::chunkOf(const LandWorld::PackedChunk &packed, int base,
+                                            int &longest)
+{
+    Chunk chunk;
+    for (int k = 0; k < 3; ++k)
+    {
+        chunk.lo[k] = packed.lo[k];
+        chunk.hi[k] = packed.hi[k];
+    }
+    const BlockMesh::Mesh *meshes[4] = {&packed.solid, &packed.plant, &packed.water, &packed.glass};
+    std::vector<Range> *ranges[4] = {&chunk.solid, &chunk.plant, &chunk.water, &chunk.glass};
+    for (int pass = 0; pass < 4; ++pass)
+    {
+        for (const BlockMesh::Range &range : meshes[pass]->ranges)
+        {
+            if (range.count < 4)
+                continue; // not one whole quad: nothing to draw
+            ranges[pass]->push_back(
+                {range.texture, base + range.first, range.count, range.material});
+            longest = (std::max)(longest, range.count);
+        }
+        base += static_cast<int>(meshes[pass]->memory.size());
+    }
+    // (a chunk with water has its vertices: the box is always found)
+    BlockMesh::bounds(packed.water.memory, BlockMesh::kWaterMotion, chunk.waterLo, chunk.waterHi);
+    BlockMesh::bounds(packed.plant.memory, 0.0f, chunk.plantLo, chunk.plantHi);
+    for (const BlockMesh::PackedVertex &vertex : packed.plant.memory)
+        chunk.sways = chunk.sways || vertex.extra[1] > 0.0f;
+    return chunk;
+}
+
 bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, std::string &error)
 {
     if (m_device == VK_NULL_HANDLE)
@@ -408,38 +458,10 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
     int longest = 0; // the most vertices one draw takes: the index buffer's length
     for (const LandWorld::PackedChunk &packed : chunks)
     {
-        Chunk chunk;
-        for (int k = 0; k < 3; ++k)
-        {
-            chunk.lo[k] = packed.lo[k];
-            chunk.hi[k] = packed.hi[k];
-        }
-        for (int pass = 0; pass < 4; ++pass)
-        {
-            const BlockMesh::Mesh &mesh = pass == 0   ? packed.solid
-                                          : pass == 1 ? packed.plant
-                                          : pass == 2 ? packed.water
-                                                      : packed.glass;
-            std::vector<Range> &ranges = pass == 0   ? chunk.solid
-                                         : pass == 1 ? chunk.plant
-                                         : pass == 2 ? chunk.water
-                                                     : chunk.glass;
-            const int base = static_cast<int>(vertices.size());
-            vertices.insert(vertices.end(), mesh.memory.begin(), mesh.memory.end());
-            for (const BlockMesh::Range &range : mesh.ranges)
-            {
-                if (range.count < 4)
-                    continue; // not one whole quad: nothing to draw
-                ranges.push_back({range.texture, base + range.first, range.count, range.material});
-                longest = (std::max)(longest, range.count);
-            }
-        }
-        // (a chunk with water has its vertices: the box is always found)
-        BlockMesh::bounds(packed.water.memory, BlockMesh::kWaterMotion, chunk.waterLo,
-                          chunk.waterHi);
-        BlockMesh::bounds(packed.plant.memory, 0.0f, chunk.plantLo, chunk.plantHi);
-        for (const BlockMesh::PackedVertex &vertex : packed.plant.memory)
-            chunk.sways = chunk.sways || vertex.extra[1] > 0.0f;
+        Chunk chunk = chunkOf(packed, static_cast<int>(vertices.size()), longest);
+        for (const BlockMesh::Mesh *mesh :
+             {&packed.solid, &packed.plant, &packed.water, &packed.glass})
+            vertices.insert(vertices.end(), mesh->memory.begin(), mesh->memory.end());
         m_hasWater = m_hasWater || !chunk.water.empty();
         m_hasGlass = m_hasGlass || !chunk.glass.empty();
         if (!chunk.solid.empty() || !chunk.plant.empty() || !chunk.water.empty() ||
@@ -453,15 +475,7 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
         return true; // nothing to draw (and a buffer cannot be 0 bytes)
     }
 
-    // Quads to triangles: vertices 0 1 2 3 of a quad become 0 1 2 and 0 2
-    // 3, the way OpenGL splits GL_QUADS. The same numbers serve every draw,
-    // which adds its own first vertex to each (vertexOffset).
-    std::vector<uint32_t> indices;
-    indices.reserve(static_cast<size_t>(longest / 4) * 6);
-    for (uint32_t quad = 0; quad < static_cast<uint32_t>(longest / 4); ++quad)
-        for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
-            indices.push_back(quad * 4 + corner);
-
+    const std::vector<uint32_t> indices = quadIndices(longest / 4);
     m_vertexBytes = vertices.size() * sizeof(BlockMesh::PackedVertex);
     if (!deviceBuffer(*m_renderer, vertices.data(), m_vertexBytes,
                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
@@ -477,6 +491,257 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
         return false;
     }
     return true;
+}
+
+//************************************************************************
+//
+// * ADR 0045: a map in pieces
+//========================================================================
+namespace
+{
+// What one frame copies at most: the largest chunk of blocks is about 3 MB.
+constexpr size_t kStagingVertices = (6u << 20) / sizeof(BlockMesh::PackedVertex);
+} // namespace
+
+bool VulkanTerrain::beginStream(size_t vertices, int pieces, int quads, std::string &error)
+{
+    if (m_device == VK_NULL_HANDLE)
+    {
+        error = "VulkanTerrain is not started";
+        return false;
+    }
+    m_renderer->waitIdle();
+    dropWorld();
+    dropMoving();
+    const std::vector<uint32_t> indices = quadIndices(quads);
+    m_vertexBytes = vertices * sizeof(BlockMesh::PackedVertex);
+    bool ok =
+        m_renderer->makeBuffer(
+            m_vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_vertexBuffer, m_vertexMemory, error) &&
+        deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
+                     VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+                     VK_ACCESS_2_INDEX_READ_BIT, m_indexBuffer, m_indexMemory, error);
+    for (Staging &staging : m_staging)
+    {
+        const VkDeviceSize bytes = kStagingVertices * sizeof(BlockMesh::PackedVertex);
+        ok = ok && m_renderer->makeBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                          staging.buffer, staging.memory, error);
+        if (!ok)
+            break;
+        const VkResult result = vkMapMemory(m_device, staging.memory, 0, bytes, 0, &staging.mapped);
+        if (result != VK_SUCCESS)
+        {
+            error = failed("vkMapMemory", result);
+            ok = false;
+        }
+    }
+    if (!ok)
+    {
+        dropWorld();
+        return false;
+    }
+    m_streaming = true;
+    m_indexQuads = quads;
+    m_free = {{0, vertices}};
+    m_pieceSpans.assign(static_cast<size_t>(pieces), Span());
+    m_holds.assign(static_cast<size_t>(pieces), 0);
+    m_chunks.assign(static_cast<size_t>(pieces), Chunk());
+    for (Chunk &chunk : m_chunks)
+        chunk.shown = false;
+    return true;
+}
+
+bool VulkanTerrain::takeSpan(size_t count, size_t &first)
+{
+    for (size_t i = 0; i < m_free.size(); ++i)
+        if (m_free[i].count >= count)
+        {
+            first = m_free[i].first;
+            m_free[i].first += count;
+            m_free[i].count -= count;
+            if (m_free[i].count == 0)
+                m_free.erase(m_free.begin() + static_cast<std::ptrdiff_t>(i));
+            m_streamUsed += count;
+            return true;
+        }
+    return false;
+}
+
+void VulkanTerrain::giveSpan(const Span &span)
+{
+    m_streamUsed -= span.count;
+    size_t i = 0;
+    while (i < m_free.size() && m_free[i].first < span.first)
+        ++i;
+    m_free.insert(m_free.begin() + static_cast<std::ptrdiff_t>(i), span);
+    // joined with the free ones it touches
+    if (i + 1 < m_free.size() && m_free[i].first + m_free[i].count == m_free[i + 1].first)
+    {
+        m_free[i].count += m_free[i + 1].count;
+        m_free.erase(m_free.begin() + static_cast<std::ptrdiff_t>(i + 1));
+    }
+    if (i > 0 && m_free[i - 1].first + m_free[i - 1].count == m_free[i].first)
+    {
+        m_free[i - 1].count += m_free[i].count;
+        m_free.erase(m_free.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+bool VulkanTerrain::putPiece(int number, const LandWorld::PackedChunk &chunk)
+{
+    if (!m_streaming)
+        return false;
+    const size_t piece = static_cast<size_t>(number);
+    const size_t count = chunk.solid.memory.size() + chunk.plant.memory.size() +
+                         chunk.water.memory.size() + chunk.glass.memory.size();
+    if (count == 0)
+    {
+        dropPiece(number);
+        return true;
+    }
+    size_t first = 0;
+    if (count > kStagingVertices || m_waiting.size() + count > kStagingVertices ||
+        !takeSpan(count, first))
+        return false;
+    int longest = 0;
+    Chunk made = chunkOf(chunk, static_cast<int>(first), longest);
+    if (longest > m_indexQuads * 4)
+    {
+        giveSpan({first, count});
+        return false;
+    }
+    made.shown = m_chunks[piece].shown;
+    dropPiece(number);
+    m_copies.push_back({m_waiting.size() * sizeof(BlockMesh::PackedVertex),
+                        first * sizeof(BlockMesh::PackedVertex),
+                        count * sizeof(BlockMesh::PackedVertex)});
+    for (const BlockMesh::Mesh *mesh : {&chunk.solid, &chunk.plant, &chunk.water, &chunk.glass})
+        m_waiting.insert(m_waiting.end(), mesh->memory.begin(), mesh->memory.end());
+    m_hasWater = m_hasWater || !made.water.empty();
+    m_hasGlass = m_hasGlass || !made.glass.empty();
+    m_chunks[piece] = std::move(made);
+    m_pieceSpans[piece] = {first, count};
+    m_holds[piece] = 1;
+    if (m_chunks[piece].shown)
+        ++m_streamVersion;
+    return true;
+}
+
+void VulkanTerrain::dropPiece(int number)
+{
+    const size_t piece = static_cast<size_t>(number);
+    if (!m_streaming || !m_holds[piece])
+        return;
+    m_leaving[m_leavingNow].push_back(m_pieceSpans[piece]);
+    const bool shown = m_chunks[piece].shown;
+    m_chunks[piece] = Chunk();
+    m_chunks[piece].shown = false;
+    m_pieceSpans[piece] = Span();
+    m_holds[piece] = 0;
+    if (shown)
+        ++m_streamVersion;
+}
+
+void VulkanTerrain::showPieces(const std::vector<int> &numbers)
+{
+    std::vector<unsigned char> &wanted = m_wantedPieces;
+    wanted.assign(m_chunks.size(), 0);
+    for (int number : numbers)
+        wanted[static_cast<size_t>(number)] = m_holds[static_cast<size_t>(number)];
+    bool same = true;
+    for (size_t i = 0; i < m_chunks.size(); ++i)
+    {
+        same = same && m_chunks[i].shown == (wanted[i] != 0);
+        m_chunks[i].shown = wanted[i] != 0;
+    }
+    if (!same)
+        ++m_streamVersion;
+}
+
+// One barrier on the whole of a buffer.
+void VulkanTerrain::copyBarrier(VkCommandBuffer commands, VkBuffer buffer, bool after)
+{
+    VkBufferMemoryBarrier2 b{};
+    b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+    b.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    b.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
+    b.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
+    if (!after)
+    {
+        // (reads need no more than to be over)
+        std::swap(b.srcStageMask, b.dstStageMask);
+        b.srcAccessMask = 0;
+        b.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    }
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.buffer = buffer;
+    b.size = VK_WHOLE_SIZE;
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.bufferMemoryBarrierCount = 1;
+    dependency.pBufferMemoryBarriers = &b;
+    vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+// The frame in flight's own staging buffer: its fence was waited for, so the
+// card is done with what it held. The spans written are ones no frame in
+// flight draws from (m_leaving keeps those back long enough). The copies wait
+// for the last frame's vertices to be read all the same: a card (and the
+// validation layer) can only be told about the buffer, not which draws read
+// which part of it, and it is only in a frame that copies something.
+void VulkanTerrain::recordCopies(VkCommandBuffer commands, int frame)
+{
+    if (!m_streaming)
+        return;
+    // what was let go of kMaxFramesInFlight frames ago is read by none now
+    m_leavingNow = (m_leavingNow + 1) % (VulkanRenderer::kMaxFramesInFlight + 1);
+    for (const Span &span : m_leaving[m_leavingNow])
+        giveSpan(span);
+    m_leaving[m_leavingNow].clear();
+    if (m_copies.empty())
+        return;
+    const Staging &staging = m_staging[frame];
+    std::memcpy(staging.mapped, m_waiting.data(),
+                m_waiting.size() * sizeof(BlockMesh::PackedVertex));
+    copyBarrier(commands, m_vertexBuffer, false);
+    vkCmdCopyBuffer(commands, staging.buffer, m_vertexBuffer,
+                    static_cast<uint32_t>(m_copies.size()), m_copies.data());
+    copyBarrier(commands, m_vertexBuffer, true);
+    m_copies.clear();
+    m_waiting.clear();
+}
+
+bool VulkanTerrain::copyNow(std::string &error)
+{
+    if (!m_streaming || m_copies.empty())
+        return true;
+    m_renderer->waitIdle(); // (the staging buffer may be a frame's)
+    const bool ok =
+        m_renderer->runNow([&](VkCommandBuffer commands) { recordCopies(commands, 0); }, error);
+    return ok;
+}
+
+void VulkanTerrain::dropStream()
+{
+    for (Staging &staging : m_staging)
+    {
+        destroyBuffer(m_device, staging.buffer, staging.memory); // (unmapped with its memory)
+        staging = Staging();
+    }
+    m_streaming = false;
+    m_streamUsed = 0;
+    m_free.clear();
+    m_pieceSpans.clear();
+    m_holds.clear();
+    for (std::vector<Span> &leaving : m_leaving)
+        leaving.clear();
+    m_waiting.clear();
+    m_copies.clear();
 }
 
 //************************************************************************
@@ -704,6 +969,7 @@ void VulkanTerrain::dropRays()
 void VulkanTerrain::dropWorld()
 {
     dropRays();
+    dropStream();
     if (m_vertexBuffer != VK_NULL_HANDLE)
         vkDestroyBuffer(m_device, m_vertexBuffer, nullptr);
     if (m_vertexMemory != VK_NULL_HANDLE)
@@ -769,11 +1035,7 @@ void VulkanTerrain::setMoving(const LandWorld::PackedChunk &chunk)
         m_indexMemory = VK_NULL_HANDLE;
         m_indexQuads = 0;
         const int quads = longest / 4 * 2; // room to grow
-        std::vector<uint32_t> indices;
-        indices.reserve(static_cast<size_t>(quads) * 6);
-        for (uint32_t quad = 0; quad < static_cast<uint32_t>(quads); ++quad)
-            for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
-                indices.push_back(quad * 4 + corner);
+        const std::vector<uint32_t> indices = quadIndices(quads);
         if (deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
                          VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                          VK_ACCESS_2_INDEX_READ_BIT, m_indexBuffer, m_indexMemory, m_movingError))
@@ -963,7 +1225,7 @@ bool VulkanTerrain::gatherSeeThrough(const float glClip[16], bool withWater)
     const Frustum view(glClip);
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
-        if (view.sees(chunk.lo, chunk.hi))
+        if (chunk.shown && view.sees(chunk.lo, chunk.hi))
         {
             if (withWater)
                 for (const Range &range : chunk.water)
@@ -1040,7 +1302,7 @@ bool VulkanTerrain::hasLandWater(const float glClip[16]) const
         return false;
     const Frustum view(glClip);
     for (const Chunk &chunk : m_chunks)
-        if (!chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
+        if (chunk.shown && !chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
             return true;
     return false;
 }
@@ -1050,7 +1312,8 @@ bool VulkanTerrain::roundLandWater(const float eye[3]) const
     if (m_vertexBuffer == VK_NULL_HANDLE || !m_hasWater)
         return false;
     for (const Chunk &chunk : m_chunks)
-        if (!chunk.water.empty() && BlockMesh::maybeInWater(eye, chunk.waterLo, chunk.waterHi))
+        if (chunk.shown && !chunk.water.empty() &&
+            BlockMesh::maybeInWater(eye, chunk.waterLo, chunk.waterHi))
             return true;
     return false;
 }
@@ -1066,7 +1329,7 @@ int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[
     const Frustum view(glClip);
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
-        if (!chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
+        if (chunk.shown && !chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
             for (const Range &range : chunk.water)
                 m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
@@ -1136,7 +1399,7 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
     const Frustum view(glClip);
     m_visible.clear();
     for (const Chunk &chunk : m_chunks)
-        if (view.sees(chunk.lo, chunk.hi))
+        if (chunk.shown && view.sees(chunk.lo, chunk.hi))
             m_visible.push_back(&chunk);
     m_chunksDrawn = static_cast<int>(m_visible.size());
     VkPipeline pipeline = pipelines.cutout; // begin() bound it
@@ -1211,7 +1474,7 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     const Frustum light(pass.glClip);
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
-        if (light.sees(chunk.lo, chunk.hi))
+        if (chunk.shown && light.sees(chunk.lo, chunk.hi))
             for (const Range &range : chunk.solid)
                 m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
