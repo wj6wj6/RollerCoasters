@@ -777,18 +777,18 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
         {
             const float angle = m_time * 0.55f + 3.14159265f * static_cast<float>(side);
             const Pnt3f to(cosf(angle), -0.05f, sinf(angle));
-            constexpr int kParts = 40;
-            for (int i = 0; i < kParts; ++i)
+            constexpr int kPieces = 40;
+            for (int i = 0; i < kPieces; ++i)
             {
-                const float a = 420.0f * static_cast<float>(i) / kParts;
-                const float b = 420.0f * static_cast<float>(i + 1) / kParts;
+                const float a = 420.0f * static_cast<float>(i) / kPieces;
+                const float b = 420.0f * static_cast<float>(i + 1) / kPieces;
                 const float wa = 2.0f + a * 0.05f, wb = 2.0f + b * 0.05f;
                 const float corners[4][3] = {
                     {lamp.x + to.x * a, lamp.y + to.y * a + wa, lamp.z + to.z * a},
                     {lamp.x + to.x * b, lamp.y + to.y * b + wb, lamp.z + to.z * b},
                     {lamp.x + to.x * b, lamp.y + to.y * b - wb, lamp.z + to.z * b},
                     {lamp.x + to.x * a, lamp.y + to.y * a - wa, lamp.z + to.z * a}};
-                const float fade = 1.0f - static_cast<float>(i) / kParts;
+                const float fade = 1.0f - static_cast<float>(i) / kPieces;
                 painter.polygon(corners, 4,
                                 EditOverlay::colour(0.80f, 0.93f, 1.0f, 0.26f * fade * strength));
             }
