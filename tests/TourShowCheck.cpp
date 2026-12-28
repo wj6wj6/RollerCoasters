@@ -428,6 +428,20 @@ int main()
     if (!(launch > -1e6f && impact > -1e6f && crest > launch + 12 && crest > impact + 12 &&
           chestHeight(flightCue(-0.64)) == crest))
         return 1;
+    // At the oblique impact one lip must release before its opposite.
+    const auto chips = [&](float t) {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        int moving = 0;
+        for (const auto &box : boxes)
+            if (box.lo[0] == -0.875f && box.hi[2] == 2 && std::fabs(box.model[5] - 1) > 1e-6f)
+                ++moving;
+        return moving;
+    };
+    const float justHit = static_cast<float>(TourShow::advance(41.1, 0.04));
+    const int fractured = chips(justHit);
+    if (fractured <= 0 || fractured >= 16 || chips(41.4f) != 32 || chips(41.f) != 0 ||
+        chips(justHit) != fractured)
+        return 1;
     // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})
     {

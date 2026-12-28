@@ -432,7 +432,7 @@ void tourArch(Life &life, float t)
     if (!archVisible(t))
         return;
     const float seconds = archFrame(life, t);
-    const float age = t - impactCue;
+    const float age = seconds;
     for (int side : {-1, 1})
     {
         life.push();
@@ -459,13 +459,21 @@ void tourArch(Life &life, float t)
         {
             float x = static_cast<float>(i % 4);
             float y = static_cast<float>(i / 4);
-            float dt = fmaxf(0, age - 0.035f * x);
+            // The oblique hit reaches the forest jamb first. Irregular joints
+            // release in a wave instead of launching two mirrored grids.
+            const float seam = sinf(13.7f * static_cast<float>(i + 19 * side));
+            const float delay =
+                0.026f * x + 0.018f * fabsf(y - 1) + (side > 0 ? 0.04f : 0.f) + 0.012f * (1 + seam);
+            const float dt = fmaxf(0, age - delay);
             if (dt > 2.3f)
                 continue;
+            const float push = 14 + 1.8f * y + 3 * seam;
+            const float lift = 4 + 3 * y + 2 * cosf(5 * x + seam);
+            const float spin = (i % 3 == 0 ? -1.f : 1.f) * (92 + 58 * seam + 22 * y);
             life.push();
-            life.translate(0.875f + 1.75f * x + dt * (9 + 2 * y + 1.5f * sinf(x * 8 + y)),
-                           8 + y * 1.75f + dt * (2 + 3 * y - 18 * dt), -dt * (3 + 2 * x));
-            life.rotate(dt * (83 + 29 * x + 21 * y), 1, x, y);
+            life.translate(0.875f + 1.75f * x + dt * push, 8 + y * 1.75f + dt * (lift - 16 * dt),
+                           -dt * (8 + 2 * x - 3 * seam));
+            life.rotate(dt * spin, 1, seam, 0.6f * cosf(x + y));
             life.colour(69 + i % 5 * 9, 56 + i % 5 * 8, 67 + i % 5 * 7);
             life.box(-0.875f, -0.875f, -2, 0.875f, 0.875f, 2);
             life.pop();
@@ -488,6 +496,31 @@ void tourArch(Life &life, float t)
         }
     }
     life.surface = Surface::Skin;
+    // A second, lighter wake peels the grass off the two broken lips.
+    // The train passes through the clear centre as the blades settle.
+    if (seconds > 0 && seconds < 1.8f)
+    {
+        for (int i = 0; i < 24; ++i)
+        {
+            const float k = static_cast<float>(i);
+            const float side = i % 2 == 0 ? -1.f : 1.f;
+            const float dt = seconds - 0.08f - 0.016f * k;
+            if (dt <= 0 || dt >= 1.3f)
+                continue;
+            const float drift = 1 - expf(-2.7f * dt);
+            const float flutter = 8 * dt + 4 * k;
+            const float r = 0.36f * fade(dt, 0, 0.06f) * (1 - fade(dt, 1, 1.3f));
+            life.push();
+            life.translate(side * (7 + 0.8f * cosf(k) + drift * (3 + 2 * sinf(k))),
+                           11.5f + drift * (4 + 3 * cosf(k)) - 6 * dt * dt,
+                           2 * sinf(k * 5) - 12 * drift + sinf(flutter));
+            life.rotate(90 * k + 270 * drift, 0, 1, 0);
+            life.rotate(74 * sinf(flutter), 1, 0, 0);
+            life.colour(87 + i % 4 * 20, 141 + i % 5 * 15, 44);
+            life.box(-r, -0.06f * r, -0.55f * r, r, 0.06f * r, 0.55f * r);
+            life.pop();
+        }
+    }
     startledFlock(life, seconds);
     // The first downstroke kicks leaves off the forest edge, in arch coordinates.
     if (seconds > -1 && seconds < 1.55f)
