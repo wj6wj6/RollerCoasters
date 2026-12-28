@@ -190,7 +190,7 @@ void MinePlay::layOut(ui::Gui &gui)
     gui.fill({cx - 92, 4, 184, 26}, kBack);
     bigText(gui, cx, 8, std::to_string(m_game.coins()), 2, kGold);
     gui.text(cx - 86, 13,
-             std::to_string(m_game.depth()) + " of " + std::to_string(MineGame::kDeep) + " deep");
+             std::to_string(m_game.depth()) + " / " + std::to_string(MineGame::kDeep) + " m");
     gui.text(cx + 86, 13, clock(m_game.seconds()), ui::kGrey, ui::Align::Right);
     // fuel and load, below the list of keys
     const float fuel = m_game.fuel();

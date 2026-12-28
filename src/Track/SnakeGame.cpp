@@ -241,7 +241,7 @@ std::vector<Prop> SnakeGame::boxes() const
     std::vector<Prop> out;
     constexpr float kLeft = -0.5f * kCell * static_cast<float>(kWide - 1);
     constexpr float kBack = -0.5f * kCell * static_cast<float>(kHigh - 1);
-    const auto place = [](float x, float z, float y) {
+    const auto place = [&](float x, float z, float y) {
         return Pnt3f(kLeft + kCell * x, y, kBack + kCell * z);
     };
     const Frame flat = facing(Pnt3f(0.0f, 0.0f, 0.0f), 0.0f, 1.0f);

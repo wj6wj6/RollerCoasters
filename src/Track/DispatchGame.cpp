@@ -208,15 +208,15 @@ float DispatchGame::lengthOf(const Train &train) const
 
 Frame DispatchGame::along(const Train &train, float at) const
 {
-    const Pnt3f *a = nullptr, *b = nullptr;
+    Pnt3f a, b;
     float rest = (std::max)(0.0f, at);
     for (const int which : train.way)
     {
         const std::vector<Pnt3f> &points = m_lines[static_cast<size_t>(which)].points;
         const auto last = static_cast<float>(points.size() - 1);
         const size_t i = (std::min)(static_cast<size_t>(rest), points.size() - 2);
-        a = &points[i];
-        b = &points[i + 1];
+        a = points[i];
+        b = points[i + 1];
         if (rest <= last)
         {
             rest -= static_cast<float>(i);
@@ -226,8 +226,8 @@ Frame DispatchGame::along(const Train &train, float at) const
         if (which == train.way.back())
             rest += 1.0f; // straight on, into the shed
     }
-    const float dx = b->x - a->x, dz = b->z - a->z;
-    return facing(Pnt3f(a->x + dx * rest, a->y, a->z + dz * rest), dx, dz);
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    return facing(Pnt3f(a.x + dx * rest, a.y, a.z + dz * rest), dx, dz);
 }
 
 void DispatchGame::advance(float seconds)

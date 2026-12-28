@@ -96,10 +96,10 @@ void SnakePlay::layOut(ui::Gui &gui)
         if (m_game.sinceOver() < kResultAfter)
             bigText(gui, cx, gui.height() / 2 - 50, "CRASH!", 4, kRed);
         else if (result(gui, "THE LONG TRAIN",
-                        {std::to_string(m_game.score()) + " points",
+                        {"Points: " + std::to_string(m_game.score()),
                          std::to_string(m_game.wagons()) + " wagons in " +
                              std::to_string(static_cast<int>(m_game.seconds())) + " seconds",
-                         m_record ? "A new best!" : "Best " + std::to_string(m_best) + " points"}))
+                         m_record ? "A new best!" : "Best: " + std::to_string(m_best)}))
             begin();
         return;
     }

@@ -122,9 +122,9 @@ void DispatchPlay::layOut(ui::Gui &gui)
         if (m_game.sinceOver() < kResultAfter)
             bigText(gui, cx, gui.height() / 2 - 50, "WRONG STATION!", 3, kRed);
         else if (result(gui, "SHIFT OVER",
-                        {std::to_string(m_game.score()) + " points",
-                         std::to_string(m_game.delivered()) + " trains brought home",
-                         m_record ? "A new best!" : "Best " + std::to_string(m_best) + " points"}))
+                        {"Points: " + std::to_string(m_game.score()),
+                         "Trains brought home: " + std::to_string(m_game.delivered()),
+                         m_record ? "A new best!" : "Best: " + std::to_string(m_best)}))
             begin();
         return;
     }
