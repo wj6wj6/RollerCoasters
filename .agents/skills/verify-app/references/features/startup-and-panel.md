@@ -129,7 +129,7 @@
 
 ## Frame Generation
 
-Windows Streamline 版本的 `fgsync` 子目錄應含 DLL 與 JSON。前景補幀時確認 stderr 有 `FG sync` 和非零呈現次數，驗證層不可有呈現 semaphore 重用或 Reflex 共用交換鏈的執行緒錯誤。
+Windows Streamline 版本的 `fgsync` 子目錄應含 DLL 與 JSON。前景補幀時確認 stderr 有 `FG sync` 和非零呈現次數。對照開關驗證層兩次結果，`initial layouts`、`transfer dependencies` 和 `buffer fills` 應大於零。檢查呈現 semaphore、Reflex 共用交換鏈、影像轉換、複製與填值均無驗證錯誤。
 
 - Windows、RTX、Vulkan、Shader 和 Streamline。在 Video Settings 第三排從 Off 切到 2x 或更高倍率，確認詢問重開。選 No 不要立刻關窗，下次重開後保留設定。進入世界，確認按 Esc 暫停，回到遊戲後恢復，測試切換 DLSS、關閉 FG、F11、視窗縮放及回標題再進入。
 - `smoke -Only fg` 包含 `fg-settings`、`fg-native`、`fg-quality`、`fg-multi`、`fg-multi-settings` 和 `fg-invalid`。檢查選單行高、文字、車軌與天空，非法倍數應回傳 2 且沒有截圖。缺 SDK、OpenGL 與 Classic 要保留正常畫面。

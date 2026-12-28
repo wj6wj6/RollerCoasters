@@ -26,6 +26,12 @@ Streamline 2.14.16 的 pacer 會重複使用同一個二元 semaphore，遊戲�
 
 這個顯式層只適用於本遊戲的單實例、單裝置路徑。驗證層位於其下，新增的 GPU 作業同樣接受檢查。額外提交有 CPU 成本，升級 SDK 時需重測是否還需要這項修正。使用 [Khronos Vulkan-Headers v1.4.341 的 vk_layer.h](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.341/include/vulkan/vk_layer.h)（Apache-2.0），與既有 Vulkan C 標頭相同版本。
 
+## DLSS-G 影像與緩衝區
+
+建立代理交換鏈時開啟 `VK_EXT_debug_utils`，不需要啟用驗證層。使用 Streamline 與 NGX 設定的名稱辨認私有資源，銷毀時移除對應。初次寫入 `dlfg-output` 影像時，實際起始佈局為 `UNDEFINED`。後續複製、清除和再轉換時，把 transfer 存取納入既有的影像相依性。NGX 在同一段緩衝區重複填值時，使用指定範圍的寫入屏障。
+
+上述條件只適用於目前 SDK 的命名、佈局與指令順序。資源若未命名或條件不符，原指令照常送出，驗證錯誤也會照常回報。更新外掛或驅動後應在前景驗證，檢查 `FG sync` 統計的初始轉換與 transfer 次數，並確認關閉驗證時仍生效。
+
 ## 驗證限制
 
 常規截圖只能驗證引擎影格。實際補幀測試需使用前景視窗。額外載入 Vulkan 驗證層時，曾在 Streamline 的 pacer semaphore、內部 dlfg-output 初始 layout 及 Reflex latency marker 與非同步呈現的共用交換鏈操作上看到驗證錯誤。同步驗證另曾指出 NGX 內部清除影像及複製代理影像的存取衝突。可對照 [Streamline #112](https://github.com/NVIDIA-RTX/Streamline/issues/112) 的呈現 semaphore 問題。這些訊息仍計為錯誤。更新 SDK 後應重跑前景驗證。

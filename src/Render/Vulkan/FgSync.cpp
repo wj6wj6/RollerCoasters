@@ -7,6 +7,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -21,6 +22,161 @@ PFN_vkQueueSubmit submit{};
 PFN_vkQueuePresentKHR present{};
 PFN_vkSetLatencyMarkerNV marker{};
 PFN_vkDestroySwapchainKHR destroySwapchain{};
+
+PFN_vkSetDebugUtilsObjectNameEXT setName{};
+PFN_vkCmdPipelineBarrier barrier{};
+PFN_vkDestroyImage destroyImage{};
+PFN_vkCmdFillBuffer fillBuffer{};
+PFN_vkDestroyBuffer destroyBuffer{};
+
+enum class ImageKind
+{
+    Output,
+    Input,
+    Internal
+};
+struct Image
+{
+    ImageKind kind;
+    bool fresh = true;
+};
+std::mutex imageLock;
+std::unordered_map<VkImage, Image> images;
+std::unordered_set<VkBuffer> ngxBuffers;
+unsigned layouts = 0, transfers = 0, fills = 0;
+
+VKAPI_ATTR VkResult VKAPI_CALL nameObject(VkDevice d, const VkDebugUtilsObjectNameInfoEXT *info)
+{
+    const auto result = setName(d, info);
+    if (result != VK_SUCCESS || !info->pObjectName)
+        return result;
+    const auto name = info->pObjectName;
+    if (info->objectType == VK_OBJECT_TYPE_BUFFER &&
+        std::strcmp(name, "nv.ngx.dlssg.resource") == 0)
+    {
+        std::lock_guard guard(imageLock);
+        ngxBuffers.insert(reinterpret_cast<VkBuffer>(info->objectHandle));
+    }
+    if (info->objectType != VK_OBJECT_TYPE_IMAGE)
+        return result;
+    ImageKind kind;
+    if (std::strstr(name, "nv.sl.dlss_g.clone.dlfg-output_") == name)
+        kind = ImageKind::Output;
+    else if (std::strcmp(name, "nv.sl.dlss_g.tex2d.fake-swapchain-buffer") == 0)
+        kind = ImageKind::Input;
+    else if (std::strcmp(name, "nv.ngx.dlssg.resource") == 0)
+        kind = ImageKind::Internal;
+    else
+        return result;
+    std::lock_guard guard(imageLock);
+    images.try_emplace(reinterpret_cast<VkImage>(info->objectHandle), Image{kind});
+    return result;
+}
+
+VKAPI_ATTR void VKAPI_CALL releaseImage(VkDevice d, VkImage image,
+                                        const VkAllocationCallbacks *allocator)
+{
+    {
+        std::lock_guard guard(imageLock);
+        images.erase(image);
+    }
+    destroyImage(d, image, allocator);
+}
+
+VKAPI_ATTR void VKAPI_CALL releaseBuffer(VkDevice d, VkBuffer buffer,
+                                         const VkAllocationCallbacks *allocator)
+{
+    {
+        std::lock_guard guard(imageLock);
+        ngxBuffers.erase(buffer);
+    }
+    destroyBuffer(d, buffer, allocator);
+}
+
+VKAPI_ATTR void VKAPI_CALL fill(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset,
+                                VkDeviceSize size, uint32_t data)
+{
+    bool needsBarrier = false;
+    {
+        std::lock_guard guard(imageLock);
+        needsBarrier = ngxBuffers.count(buffer) != 0;
+        if (needsBarrier)
+            ++fills;
+    }
+    if (needsBarrier)
+    {
+        VkBufferMemoryBarrier range{};
+        range.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        range.srcAccessMask = range.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        range.srcQueueFamilyIndex = range.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        range.buffer = buffer;
+        range.offset = offset;
+        range.size = size;
+        constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        barrier(cmd, transfer, transfer, 0, 0, nullptr, 1, &range, 0, nullptr);
+    }
+    fillBuffer(cmd, buffer, offset, size, data);
+}
+
+// NGX switches images to GENERAL for compute, then clears or copies them
+// using transfer commands. Include those accesses in the same dependency.
+VKAPI_ATTR void VKAPI_CALL transition(VkCommandBuffer cmd, VkPipelineStageFlags src,
+                                      VkPipelineStageFlags dst, VkDependencyFlags flags,
+                                      uint32_t memoryCount, const VkMemoryBarrier *memory,
+                                      uint32_t bufferCount, const VkBufferMemoryBarrier *buffers,
+                                      uint32_t count, const VkImageMemoryBarrier *original)
+{
+    std::vector<VkImageMemoryBarrier> adjusted;
+    if (count)
+    {
+        std::lock_guard guard(imageLock);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const auto &b = original[i];
+            const auto it = images.find(b.image);
+            if (it == images.end())
+                continue;
+            auto &tracked = it->second;
+            const bool first = tracked.fresh;
+            tracked.fresh = false;
+            const bool init = first && tracked.kind == ImageKind::Output &&
+                              b.oldLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL &&
+                              b.newLayout == VK_IMAGE_LAYOUT_GENERAL &&
+                              (b.dstAccessMask & VK_ACCESS_SHADER_WRITE_BIT);
+            const bool transfer = b.newLayout == VK_IMAGE_LAYOUT_GENERAL &&
+                                  (dst & VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) &&
+                                  (b.dstAccessMask & VK_ACCESS_SHADER_WRITE_BIT) &&
+                                  (init || b.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED);
+            // UNDEFINED discards content, but the transition still writes
+            // the image and must wait for a preceding transfer to finish.
+            const bool afterCopy = !first && tracked.kind == ImageKind::Output &&
+                                   (src & VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) &&
+                                   (b.srcAccessMask & VK_ACCESS_SHADER_WRITE_BIT);
+            if (!init && !transfer && !afterCopy)
+                continue;
+            if (adjusted.empty())
+                adjusted.assign(original, original + count);
+            auto &fixed = adjusted[i];
+            if (init)
+            {
+                ++layouts;
+                fixed.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                fixed.srcAccessMask = 0;
+            }
+            if (afterCopy)
+                fixed.srcAccessMask |= VK_ACCESS_TRANSFER_WRITE_BIT;
+            if (transfer)
+            {
+                ++transfers;
+                fixed.dstAccessMask |= tracked.kind == ImageKind::Input
+                                           ? VK_ACCESS_TRANSFER_READ_BIT
+                                           : VK_ACCESS_TRANSFER_WRITE_BIT;
+            }
+        }
+    }
+    barrier(cmd, src, dst, flags, memoryCount, memory, bufferCount, buffers, count,
+            adjusted.empty() ? original : adjusted.data());
+}
 
 struct Chain
 {
@@ -92,6 +248,10 @@ VKAPI_ATTR void VKAPI_CALL releaseSwapchain(VkDevice d, VkSwapchainKHR swapchain
         std::fprintf(stderr, "FG sync: %u presents via per-image semaphores\n",
                      it->second.presents);
         chains.erase(it);
+        std::lock_guard imageGuard(imageLock);
+        std::fprintf(stderr,
+                     "FG sync: %u initial layouts, %u transfer dependencies, %u buffer fills\n",
+                     layouts, transfers, fills);
     }
 }
 
@@ -154,6 +314,14 @@ VKAPI_ATTR VkResult VKAPI_CALL makeDevice(VkPhysicalDevice gpu, const VkDeviceCr
     if (result != VK_SUCCESS)
         return result;
     device = *out;
+    load(fillBuffer, "vkCmdFillBuffer");
+    load(destroyBuffer, "vkDestroyBuffer");
+    load(barrier, "vkCmdPipelineBarrier");
+    load(destroyImage, "vkDestroyImage");
+    load(setName, "vkSetDebugUtilsObjectNameEXT");
+    if (!setName)
+        setName = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
+            instanceProc(instance, "vkSetDebugUtilsObjectNameEXT"));
     load(createSemaphore, "vkCreateSemaphore");
     load(destroySemaphore, "vkDestroySemaphore");
     load(submit, "vkQueueSubmit");
@@ -167,6 +335,16 @@ PFN_vkVoidFunction entry(const char *name, PFN_vkVoidFunction next)
 {
     if (!next)
         return nullptr;
+    if (std::strcmp(name, "vkCmdFillBuffer") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(fill);
+    if (std::strcmp(name, "vkDestroyBuffer") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(releaseBuffer);
+    if (std::strcmp(name, "vkCmdPipelineBarrier") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(transition);
+    if (std::strcmp(name, "vkDestroyImage") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(releaseImage);
+    if (std::strcmp(name, "vkSetDebugUtilsObjectNameEXT") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(nameObject);
     if (std::strcmp(name, "vkQueuePresentKHR") == 0)
         return reinterpret_cast<PFN_vkVoidFunction>(queuePresent);
     if (std::strcmp(name, "vkSetLatencyMarkerNV") == 0)
@@ -178,6 +356,8 @@ PFN_vkVoidFunction entry(const char *name, PFN_vkVoidFunction next)
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL getDeviceProc(VkDevice d, const char *name)
 {
+    if (std::strcmp(name, "vkGetDeviceProcAddr") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(getDeviceProc);
     return entry(name, deviceProc(d, name));
 }
 

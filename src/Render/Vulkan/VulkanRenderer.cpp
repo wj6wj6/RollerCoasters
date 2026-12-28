@@ -195,7 +195,13 @@ bool VulkanRenderer::makeInstance(std::string &error)
     m_info.validation = m_validate && VulkanProbe::hasValidationLayer();
     std::vector<const char *> layers;
     if (m_generation.proxied())
+    {
         layers.push_back("VK_LAYER_RollerCoasters_fg_sync");
+        // Streamline identifies its private images via debug-utils names
+        // even in a shipping build. No debug messenger is needed for this.
+        if (!m_info.validation && hasInstanceExtension(nullptr, VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
+            extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    }
     VkDebugUtilsMessengerCreateInfoEXT messenger{};
     if (m_info.validation)
     {
