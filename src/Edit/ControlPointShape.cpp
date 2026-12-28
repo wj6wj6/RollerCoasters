@@ -215,3 +215,63 @@ int ControlPointShape::pick(const CTrack &track, const TransformGizmo::Camera &c
     }
     return -1;
 }
+
+int ControlPointShape::pickNear(const CTrack &track, const TransformGizmo::Camera &camera,
+                                int mouseX, int mouseY, float reachPixels)
+{
+    const int under = pick(track, camera, mouseX, mouseY, 0);
+    if (under >= 0)
+        return under;
+    int found = -1;
+    float best = 0.0f;
+    double bestDepth = 0.0;
+    for (size_t i = 0; i < track.points.size(); ++i)
+    {
+        float m[16];
+        model(track.points[i], m);
+        const float base[3] = {m[12], m[13], m[14]};
+        const float up = 3.0f * kSize; // column 1 is the point's up
+        const float tip[3] = {m[12] + m[4] * up, m[13] + m[5] * up, m[14] + m[6] * up};
+        float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
+        const bool baseSeen = TransformGizmo::project(camera, base, ax, ay);
+        const bool tipSeen = TransformGizmo::project(camera, tip, bx, by);
+        if (!baseSeen && !tipSeen)
+            continue;
+        // close to the eye one end may be behind it: the other alone counts
+        if (!tipSeen)
+        {
+            bx = ax;
+            by = ay;
+        }
+        else if (!baseSeen)
+        {
+            ax = bx;
+            ay = by;
+        }
+        // the spot between the two nearest the mouse
+        const float dx = bx - ax, dy = by - ay;
+        const float toX = static_cast<float>(mouseX) - ax, toY = static_cast<float>(mouseY) - ay;
+        const float lengthSquared = dx * dx + dy * dy;
+        float along = lengthSquared > 1.0e-6f ? (toX * dx + toY * dy) / lengthSquared : 0.0f;
+        along = along < 0.0f ? 0.0f : (along > 1.0f ? 1.0f : along);
+        const float offX = toX - dx * along, offY = toY - dy * along;
+        const float d = sqrtf(offX * offX + offY * offY);
+        if (d > reachPixels)
+            continue;
+        // of two as near on screen (within a pixel), the one drawn in front:
+        // by the depth after the projection, as Top's runs the other way
+        // along the camera's own z
+        const float *const seen = baseSeen ? base : tip;
+        const double z = camera.view[2] * seen[0] + camera.view[6] * seen[1] +
+                         camera.view[10] * seen[2] + camera.view[14];
+        const double depth = (camera.projection[10] * z + camera.projection[14]) /
+                             (camera.projection[11] * z + camera.projection[15]);
+        if (found < 0 || d < best - 1.0f || (d <= best + 1.0f && depth < bestDepth))
+        {
+            best = d;
+            bestDepth = depth;
+            found = static_cast<int>(i);
+        }
+    }
+    return found;
+}

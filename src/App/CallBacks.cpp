@@ -61,21 +61,20 @@ void addPointCB(TrainWindow *tw)
 
 //***************************************************************************
 //
-// * Callback that deletes a point from the spline
+// * Callback that deletes the selected point from the spline; with none selected, nothing
 //===========================================================================
 void deletePointCB(TrainWindow *tw)
 //===========================================================================
 {
-    // the selected point, or the last one; the train stays about where it was
-    const int count = static_cast<int>(tw->m_Track.points.size());
+    // the train stays about where it was
+    if (!tw->trainView->editor.hasSelection())
+        return;
     const int selected = tw->trainView->editor.selectedCube;
-    const int index = (selected >= 0 && selected < count) ? selected : count - 1;
     const TrackHistory::Snapshot before = TrackHistory::capture(tw->m_Track, selected);
-    if (TrackInsert::removeAt(tw->m_Track, index))
+    if (TrackInsert::removeAt(tw->m_Track, selected))
     {
         tw->pushHistory(before);
-        if (selected == index)
-            tw->trainView->editor.selectedCube = -1;
+        tw->trainView->editor.selectedCube = -1;
     }
     tw->damageMe();
 }

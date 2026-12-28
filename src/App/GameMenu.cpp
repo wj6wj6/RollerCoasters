@@ -486,6 +486,7 @@ void GameMenu::useSlot(TrainWindow &tw, int slot, double seconds)
         "Edit Points",  "Add Point",    "Delete Point", "Run / Stop"};
     if (slot < 0 || slot >= kSlots)
         return;
+    const bool nothingToDelete = slot == 7 && !tw.trainView->editor.hasSelection();
     switch (slot)
     {
     case 0:
@@ -514,6 +515,8 @@ void GameMenu::useSlot(TrainWindow &tw, int slot, double seconds)
     m_slotName = names.at(static_cast<size_t>(slot));
     if (slot == 5)
         m_slotName += tw.settings.edit ? ": ON" : ": OFF";
+    if (nothingToDelete)
+        m_slotName += ": select one first";
     m_slotNameUntil = seconds + kSlotNameSeconds;
     tw.damageMe();
 }
@@ -1044,7 +1047,7 @@ void GameMenu::drawCamera(TrainWindow &tw, ui::Gui &gui)
                 "Wheel or " + key(Action::FlySpeedUp) + " / " + key(Action::FlySpeedDown) +
                     " set the speed   " + key(Action::FlyFaceTrain) + ": face the train   " +
                     key(Action::FlyToWorld) + ": World view",
-                "With Edit on: left removes a point, right places one, " + key(Action::Grab) +
+                "Edit on: left places / selects, right removes selected, " + key(Action::Grab) +
                     " carries"};
         break;
     }
@@ -1078,7 +1081,7 @@ void GameMenu::drawTrack(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::None); // the next click on the track puts it there
         addPointCB(&tw);
     }
-    if (gui.button(right(gui, 1), "Delete Point"))
+    if (gui.button(right(gui, 1), "Delete Point", view.editor.hasSelection()))
         deletePointCB(&tw);
     if (gui.button(left(gui, 2), "Undo", tw.m_history.canUndo()))
         tw.undoEdit();

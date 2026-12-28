@@ -181,16 +181,34 @@ void checkFly()
     expect(editor.flyBuilding() && editor.wheelSetsDepth(), "Fly with Edit on builds");
     expect(editor.crosshairPoint() == 0, "the point ahead is at the crosshair");
 
+    const size_t count = view.m_track.points.size();
     editor.flyBuildClick(Mouse::Middle);
     expect(editor.selectedCube == 0, "middle selects it");
-    const size_t count = view.m_track.points.size();
+    editor.selectedCube = -1;
+    editor.flyBuildClick(Mouse::Left);
+    expect(editor.selectedCube == 0 && view.m_track.points.size() == count && view.steps == 0,
+           "left on a point selects it and places nothing");
+
+    // from 200 away and 1.5 degrees off, the line of sight passes 5 beside the point
+    view.cameras.flyCam.setPose(target.x, target.y, target.z + 200.0f, 1.5f, 0.0f);
+    view.frame();
+    expect(editor.crosshairPoint() == 0, "a far point needs no exact aim");
+    // looking at the empty sky
+    view.cameras.flyCam.setPose(target.x, target.y, target.z + 40.0f, 0.0f, 60.0f);
+    view.frame();
+    expect(editor.crosshairPoint() == -1, "nothing at the crosshair in the sky");
     editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count && editor.selectedCube == 0 && view.steps == 0,
+           "right does not remove the selected point while it is not at the crosshair");
+    editor.flyBuildClick(Mouse::Left);
     expect(view.m_track.points.size() == count + 1 && view.steps == 1,
-           "right places a point, one undo step");
+           "left places a point, one undo step");
+    const float up = 30.0f * std::sin(60.0f * 3.14159265f / 180.0f);
     expect(samePlace(view.m_track.points[static_cast<size_t>(editor.selectedCube)].pos,
-                     Pnt3f(target.x, target.y, target.z + 10.0f), 1.0e-2f),
+                     Pnt3f(target.x, target.y + up, target.z + 25.0f), 1.0e-2f),
            "30 ahead of the eye, and selected");
     view.undoEdit();
+    view.cameras.flyCam.setPose(target.x, target.y, target.z + 40.0f, 0.0f, 0.0f);
 
     // G carries the point along with the view
     view.frame();
@@ -219,15 +237,30 @@ void checkFly()
     view.send(mouseEvent(InputType::Push, 400, 300, Mouse::Left));
     expect(!editor.editing() && view.steps == 2, "a left click puts it down, one undo step");
 
-    // left removes the point at the crosshair, but not one of the last four
+    // right removes the selected point at the crosshair, but not one of the last four
     view.frame();
-    editor.flyBuildClick(Mouse::Left);
-    expect(view.m_track.points.size() == count && view.steps == 2, "a track keeps four points");
+    expect(editor.crosshairPoint() == editor.selectedCube, "the point put down is selected");
     editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count && view.steps == 2, "a track keeps four points");
+    view.cameras.flyCam.setPose(target.x, target.y, target.z + 40.0f, 0.0f, 60.0f);
     view.frame();
     editor.flyBuildClick(Mouse::Left);
-    expect(view.m_track.points.size() == count && view.steps == 4,
-           "left removes the point at the crosshair, one undo step");
+    expect(view.m_track.points.size() == count + 1 && view.steps == 3, "a fifth point");
+    view.frame();
+    const int placed = editor.selectedCube;
+    expect(editor.crosshairPoint() == placed, "the new point is at the crosshair");
+    editor.selectedCube = -1;
+    editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count + 1 && view.steps == 3 && editor.selectedCube == -1,
+           "right leaves a point that is not selected alone");
+    editor.selectedCube = placed == 0 ? 1 : 0;
+    editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count + 1 && view.steps == 3,
+           "... also when another one is selected");
+    editor.flyBuildClick(Mouse::Left);
+    editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count && view.steps == 4 && editor.selectedCube == -1,
+           "left selects it, then right removes it, one undo step");
 }
 } // namespace
 

@@ -161,6 +161,71 @@ void checkPick()
     painter.toScreen(tip, x, y);
     expect(ControlPointShape::pick(track, cam, static_cast<int>(x), static_cast<int>(y)) == 2,
            "a tilted point is picked by its tip");
+
+    // Aiming near is enough (pickNear), measured on screen from the shape.
+    expect(ControlPointShape::pickNear(track, cam, 400, 300, 30.0f) == 1,
+           "aimed at: of two behind one another the nearer");
+    expect(ControlPointShape::pickNear(track, cam, 400 - 29, 300, 30.0f) == 1 &&
+               ControlPointShape::pickNear(track, cam, 400 - 31, 300, 30.0f) == -1,
+           "aimed beside a point: picked within the reach, not past it");
+    expect(ControlPointShape::pickNear(track, cam, static_cast<int>(x) + 20,
+                                       static_cast<int>(y) - 20, 30.0f) == 2,
+           "... measured from the tip too");
+    const TransformGizmo::Camera away = camera(0.0f, 0.0f, -60.0f, 0.0f, 0.0f, -120.0f);
+    expect(ControlPointShape::pickNear(track, away, 400, 300, 300.0f) == -1,
+           "points behind the camera are not picked");
+    CTrack nearFirst = track;
+    nearFirst.points[0] = track.points[1];
+    nearFirst.points[1] = track.points[0];
+    expect(ControlPointShape::pickNear(nearFirst, cam, 400 - 29, 300, 30.0f) == 0,
+           "aimed beside two behind one another: the nearer, in either order");
+    // The Top camera's depth runs the other way: the higher of two is in front.
+    TransformGizmo::Camera top = {};
+    float projection[16], view[16];
+    ortho(-100.0f * kWidth / kHeight, 100.0f * kWidth / kHeight, -100.0f, 100.0f, 230.0f, -400.0f,
+          projection);
+    rotationX(-90.0f, view);
+    for (int i = 0; i < 16; ++i)
+    {
+        top.projection[i] = projection[i];
+        top.view[i] = view[i];
+    }
+    top.viewport[2] = kWidth;
+    top.viewport[3] = kHeight;
+    CTrack stacked;
+    stacked.points.assign(2, ControlPoint(Pnt3f(0, 10, 0)));
+    stacked.points[1].pos.y = 60.0f;
+    CTrack stackedHighFirst = stacked;
+    stackedHighFirst.points[0].pos.y = 60.0f;
+    stackedHighFirst.points[1].pos.y = 10.0f;
+    expect(ControlPointShape::pickNear(stacked, top, 400, 300, 30.0f) == 1 &&
+               ControlPointShape::pickNear(stacked, top, 420, 300, 30.0f) == 1 &&
+               ControlPointShape::pickNear(stackedHighFirst, top, 420, 300, 30.0f) == 0,
+           "from the top, aimed at or beside two above one another: the higher");
+    // 4 ahead and leaning towards the eye, its tip is behind it
+    CTrack leaning;
+    leaning.points.assign(1, ControlPoint(Pnt3f(4, 0, 56), Pnt3f(0, 0, 1)));
+    const float base[3] = {4.0f, 0.0f, 56.0f};
+    painter.toScreen(base, x, y);
+    expect(ControlPointShape::pick(leaning, cam, static_cast<int>(x) - 500, 300, 0) == -1 &&
+               ControlPointShape::pickNear(leaning, cam, static_cast<int>(x) - 500, 300, 510.0f) ==
+                   0,
+           "a point whose tip is behind the camera is still picked by its middle");
+    // The other way round: the middle on the eye's plane or behind it, the tip
+    // ahead, and a far point at the same place on screen.
+    for (const float behind : {0.0f, 1.0f})
+    {
+        CTrack passing;
+        passing.points.assign(1, ControlPoint(Pnt3f(4, 0, 60.0f + behind), Pnt3f(0, 0, -1)));
+        const float ahead = 6.0f - behind;
+        passing.points.push_back(ControlPoint(Pnt3f(4.0f * 100.0f / ahead, 0, -40)));
+        const float end[3] = {4.0f, 0.0f, 60.0f - ahead};
+        painter.toScreen(end, x, y);
+        const int px = static_cast<int>(x), py = static_cast<int>(y) + 25;
+        expect(ControlPointShape::pick(passing, cam, px, py, 0) == -1 &&
+                   ControlPointShape::pickNear(passing, cam, px, py, 30.0f) == 0,
+               "a point whose tip alone is ahead wins over a far one behind it");
+    }
 }
 
 void checkPainter()
