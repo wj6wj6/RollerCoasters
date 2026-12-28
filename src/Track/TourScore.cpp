@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <iterator>
 
 namespace
@@ -123,7 +124,7 @@ constexpr Phrase score[] = {
     {105, 47, {54, 62, 69}, {69, 0, 64, 66, 0, 61, 62}},
     {109, 43, {59, 62, 69}, {66, 0, 71, 0, 74, 0, 69, 66}},
     {112.5, 45, {52, 59, 61}, {64, 0, 61, 0, 57, 0, 64}},
-    {116, 38, {54, 61, 69}, {62}},
+    {116, 38, {54, 61, 69}, {62, 0, 0, 0, 0, 0, 0, 0}},
     {TourShow::duration, 0, {}, {}}};
 
 struct Note
@@ -134,7 +135,7 @@ struct Note
 
 struct Arrangement
 {
-    std::array<Note, std::size(score) * 13> notes{};
+    std::array<Note, std::size(score) * 24> notes{};
     size_t count = 0;
     Arrangement()
     {
@@ -143,6 +144,7 @@ struct Arrangement
             const Phrase &p = score[i];
             const double start = TourShow::elapsedAt(p.cue);
             const double length = TourShow::elapsedAt(score[i + 1].cue) - start;
+            const size_t first = count;
             const auto add = [&](int pitch, double offset, double gain, double pan, double sustain,
                                  bool bowed = false) {
                 if (pitch != 0)
@@ -150,16 +152,46 @@ struct Arrangement
                                       gain,           pan,
                                       sustain,        bowed};
             };
-            add(p.bass, 0, 0.060, 0, length);
+            const bool lava = p.cue >= 30 && p.cue < 41;
+            const bool reef = p.cue >= 61.45 && p.cue < 90;
+            const bool home = p.cue >= 99;
+            const double bed = p.cue < 7                    ? 0.38
+                               : p.cue == 41 || p.cue == 80 ? 0.42
+                               : lava                       ? 0.64
+                               : reef                       ? 0.78
+                               : home                       ? 1.04
+                                                            : 0.86;
+            add(p.bass, 0, 0.055 * bed, 0, length);
             for (int j = 0; j < 3; ++j)
-                add(p.harmony[j], 0, 0.025, (j - 1) * 0.32, length);
+                add(p.harmony[j], 0, 0.024 * bed, (j - 1) * 0.32, length);
             // Let the top chord tone bloom an octave higher on the ridge,
             // then bring the strings back across the bay.
             if ((p.cue >= 14 && p.cue < 27) || p.cue >= 99)
                 add(p.harmony[2] + 12, 0, p.cue >= 99 ? 0.025 : 0.017, 0.0, length, true);
+            // Rolling piano chords on departure, then a sparser answer in the trees.
+            if (p.cue < 14 || (p.cue >= 44 && p.cue < 58) || home)
+            {
+                add(p.bass + 12, 0.014, 0.056, -0.26, 0);
+                add(p.harmony[0], 0.055, 0.036, -0.14, 0);
+                add(p.harmony[1], length * 0.35, 0.029, 0.19, 0);
+            }
+            if (lava || (p.cue >= 102 && p.cue < 116))
+            {
+                for (int k = 0; k < 8; ++k)
+                    if (k != 3 && k != 6)
+                        add(p.harmony[(static_cast<size_t>(k) + i) % 3] - (lava ? 12 : 0),
+                            length * (k + 0.5) / 8, (k % 3 == 0 ? 0.058 : 0.033),
+                            k % 2 ? -0.30 : 0.3, 0);
+            }
+            if (reef && p.cue != 80)
+                add(p.harmony[1] + 12, length * 0.68, 0.034, 0.42, 0);
             for (int j = 0; j < 8; ++j)
                 add(p.keys[j], length * j / 8, p.touch * (j % 4 == 0 ? 0.092 : 0.074),
                     (p.keys[j] - 62) * 0.018, 0);
+            // Keep equal starts in mix order without allocating on the audio thread.
+            for (size_t n = first + 1; n < count; ++n)
+                for (size_t j = n; j > first && notes[j].start < notes[j - 1].start; --j)
+                    std::swap(notes[j], notes[j - 1]);
         }
     }
 };
@@ -210,10 +242,13 @@ struct MusicBlock
                 }
                 else
                 {
-                    const double body = wave(phase) + 0.24 * wave(phase * 1.002);
+                    const double body =
+                        wave(phase) + 0.24 * wave(phase * 1.002) +
+                        (glass ? 0.11 * wave(phase * 2.001 + 0.08 * wave(a * 2.6))
+                               : 0.28 * wave(phase * 2.0007) + 0.115 * wave(phase * 3.004));
                     const double tine =
-                        glass ? 0.32 * wave(phase * 2.71)
-                              : 0.23 * wave(phase * 2.002) + 0.075 * wave(phase * 3.01);
+                        glass ? 0.41 * wave(phase * 2.71)
+                              : 0.055 * wave(phase * 4.012) + 0.022 * wave(phase * 5.023);
                     // Soft reflections from opposite sides. Reconstruct the
                     // ringing strings directly, with no delay buffer to reset.
                     const double early = a - 0.087;
