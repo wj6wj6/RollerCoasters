@@ -109,6 +109,7 @@
 #include "SeaPlan.h"
 #include "SeaUniforms.h"
 #include "VulkanAverage.h"
+#include "VulkanDlss.h"
 #include "VulkanRenderer.h"
 #include "VulkanResources.h"
 #include "VulkanSun.h"
@@ -128,8 +129,9 @@ class VulkanSea : public VulkanRenderer::Overlay
         // again): the reflection, or the scene when there is none (under
         // the water)
         bool first = true;
-        float clip[16];   // world to the picture's clip space: OpenGL's rows, Vulkan's depth
-        float glClip[16]; // the same as OpenGL has it, for Frustum
+        float mipBias = 0; // main HDR scene only, for DLSS reconstruction
+        float clip[16];    // world to the picture's clip space: OpenGL's rows, Vulkan's depth
+        float glClip[16];  // the same as OpenGL has it, for Frustum
         VkExtent2D extent{};
         VkFormat colorFormat = VK_FORMAT_UNDEFINED; // the pictures' (HDR)
         VkFormat depthFormat = VK_FORMAT_UNDEFINED;
@@ -138,6 +140,9 @@ class VulkanSea : public VulkanRenderer::Overlay
     class Drawer
     {
       public:
+        virtual void recordMotion(const VulkanDlss::Motion &)
+        {
+        }
         // Before anything is recorded: its pipelines for these pictures,
         // made the first time and again when the shadows turn from maps to
         // rays or back. (VulkanSea::ready(), so a loading thread can.)
@@ -312,6 +317,27 @@ class VulkanSea : public VulkanRenderer::Overlay
         m_ssaoPlan = ssao;
         m_particlesPlan = particles;
         m_cloudsPlan = clouds;
+    }
+    void setDlss(int mode, int camera)
+    {
+        if (m_cameraId != camera || m_dlssMode != mode)
+            resetDlss();
+        m_dlssMode = mode;
+        m_cameraId = camera;
+        if (!mode && (m_dlss.active() || !m_dlss.status().empty()))
+            m_dlss.stop();
+    }
+    void resetDlss()
+    {
+        m_dlss.reset();
+    }
+    VkImage motionImage() const
+    {
+        return m_dlss.motionImage();
+    }
+    const std::string &dlssStatus() const
+    {
+        return m_dlss.status();
     }
     // ... and the Render Scale (phase 3d): its pictures at this percent of
     // the window (RenderPlan::renderSize), the tone map stretching them
@@ -723,6 +749,9 @@ class VulkanSea : public VulkanRenderer::Overlay
     RenderPlan::Particles m_particlesPlan;
     RenderPlan::Clouds m_cloudsPlan;
     int m_renderScale = 100;
+    VulkanDlss m_dlss;
+    int m_dlssMode = 0, m_cameraId = 0;
+    bool m_reconstructed[VulkanRenderer::kMaxFramesInFlight]{};
     // Whether this frame's sea reads the mirrored picture
     bool mirrorRead() const;
     // This frame's rays (m_raysTraced), for the wet ground and the water:

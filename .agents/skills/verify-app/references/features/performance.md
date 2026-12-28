@@ -1,5 +1,11 @@
 # 效能畫面（F3）與 --benchmark
 
+## Vulkan 運動向量與影格生成
+
+- 固定 Vulkan High、1920×1080、Chase、`--u 44 --dlss quality --frame-generation 4x --frames 360`，用 [前景測試](startup-and-panel.md#frame-generation) 的可見 benchmark。計時時關閉驗證層，另跑 `fg-4x-validation` 檢查同步。
+- 同一顯卡交錯測量修改前後的版本。看 `Post effects` 的 CPU 時間、`frame cost` 與 P95、含等待的 `shown` 間隔和實際呈現倍率。切勿把 `could run at` 當作顯示器 FPS。
+- `VulkanSeaLife::recordMotion` 在 CPU 暫存區算好前後矩陣再寫入映射記憶體。若後製 CPU 耗時隨魚群數量明顯增加，檢查矩陣計算是否又讀取了映射記憶體。跑 `VulkanGameCheck --require-validation` 確認魚群移動有速度，靜止與切鏡時歸零。
+
 ## Vulkan 軌道效能
 
 以 Classic Faithful 32x、Vulkan High 執行 `benchmark -Name ride-track`，比較報告中 Track 的 GPU 毫秒與整幀成本。在 Auto Ride 開場、雪山彎道、海底與海灣確認軌道兩側、鏡面倒影和陰影沒有缺段。保留解析度與特效，分段繪製時 draw calls 可能增加。
@@ -43,7 +49,7 @@
 - Lighting 是 Shader、列車行駛：fps 接近 30 或更高，右上 Shadow maps、Scene、Post effects 有 CPU 與 GPU 數字；Lighting 是 Classic：Shadow maps、Reflection、Post effects 變 0。
 - 拖曳視角時圖表長條變密；全螢幕（F11）後 `Window` 跟著變，成本變大。
 - 在 `Controls` 把 `Performance Screen` 改成別的鍵，新鍵有效、F3 失效。
-- 記錄顯示卡、驅動、視窗大小，以及 `benchmark` 報告中的前五大成本與 `Mem`。
+- 測試影格生成時依[前景驗證](startup-and-panel.md#frame-generation)核對 Windows 視窗焦點與呈現倍率。記錄顯示卡、驅動、視窗大小，以及 `benchmark` 報告中的前五大成本與 `Mem`。
 - 海中生物與倒影（[ADR 0025](../../../../../docs/adr/0025-sea-life-in-one-draw.md)）：`island-chase` 的 Ocean CPU 應遠低於改前的約 7 ms（F3 在同一個位置也一樣）；`Reflection` 的 GPU 也應下降。外觀不變：Chase 在海面上看魚群、水母（`smoke -Only cameras-chase-bridge` 與夜晚的 `smoke -Only world-reef-night`），魚的顏色、明暗、發光與改前相同，倒影裡沒有少掉露出水面的東西（小島、棧橋）。
 - `Mem` 與工作管理員的「記憶體」欄相近（工作集包含共用的 DLL，略大一些）。
 - 遠處列車蓋印在粗陰影上、雲影一幀算一次（[ADR 0030](../../../../../docs/adr/0030-far-train-stamp-and-cloud-map.md)）：Fly、World 的 Shadow maps GPU 應約 0.5 ms（改前約 1.6 ms）。外觀：Fly 遠看行駛中的列車，地上的車影跟著列車走、身後沒有殘影；Chase 開到細陰影外再回來，車影不會留在原處；晴天的雲影與改前一樣緩緩飄過島與海底，沒有方塊狀的邊。

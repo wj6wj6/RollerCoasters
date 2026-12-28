@@ -83,6 +83,7 @@ void VulkanScene::choose(const Setup &setup)
 {
     m_setup = setup;
     m_pack = setup.pack;
+    m_seaPiece.resetDlss();
     m_world.setTexturePack(m_pack);
     m_ocean.setTexturePack(m_pack);
     if (m_setup.archipelago && !m_isles)
@@ -194,6 +195,7 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
         return true;
     m_pack = std::move(pack);
     m_still.forget();
+    m_seaPiece.resetDlss();
     m_world.setTexturePack(m_pack);
     m_ocean.setTexturePack(m_pack);
     if (m_isles)
@@ -214,6 +216,7 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
 void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool adaptive)
 {
     m_still.forget();
+    m_seaPiece.resetDlss();
     m_track = track;
     m_spline = spline;
     TrackMesh mesh;
@@ -808,6 +811,9 @@ void VulkanScene::useSettings(const Frame &in)
     m_seaPiece.setWaterDetail(in.reflections, in.underwater);
     m_seaPiece.setEffectDetail(in.ssaoPlan, in.particles, in.clouds);
     m_seaPiece.setRenderScale(in.renderScale);
+    const int temporal =
+        in.dlss ? in.dlss : (in.frameGeneration && !in.frozen ? VulkanDlss::motionOnly : 0);
+    m_seaPiece.setDlss(in.sun ? temporal : 0, in.cameraId);
     m_seaPiece.setWaves(in.waves);
     m_seaPiece.setSkyMapped(in.skyMapped);
     // the sea's pictures (with Water, Bloom or SSAO: step 9b), and the sea

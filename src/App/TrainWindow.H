@@ -50,7 +50,7 @@ class TrainWindow
 
     // Makes the window and its OpenGL context, not shown yet. False, with a
     // message, when there is no usable OpenGL.
-    bool open(std::string &error, bool vulkan = false);
+    bool open(std::string &error, bool vulkan = false, bool allowGeneration = true);
     // Shows the window and runs until it is closed.
     void run();
     // Asks the loop to end (Quit, the automated runs).
@@ -185,6 +185,7 @@ class TrainWindow
     // --screenshot (and with ROLLERCOASTERS_VULKAN_VALIDATION=1), off while
     // playing and in --benchmark, where it would cost more than the frame.
     bool vulkanValidation = false;
+    bool visibleBenchmark = false;
 
   private:
     double m_journeyAt = 0.0; // glfwGetTime() when the journey last went on

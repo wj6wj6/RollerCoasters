@@ -44,6 +44,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -657,7 +658,9 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         return false;
     bool ok = false;
     {
-        VulkanRenderer renderer;
+        // (not on the stack: with the rest it is over 16 KB)
+        const std::unique_ptr<VulkanRenderer> held = std::make_unique<VulkanRenderer>();
+        VulkanRenderer &renderer = *held;
         renderer.allowRayTracing(allow);
         VulkanSun sun;
         VulkanTerrain terrain, movers, mapOnly;

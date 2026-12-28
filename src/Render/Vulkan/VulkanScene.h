@@ -113,6 +113,8 @@ class VulkanScene
         RenderPlan::Ssao ssaoPlan;
         RenderPlan::Particles particles;
         RenderPlan::Clouds clouds;
+        bool frameGeneration = false;
+        int dlss = 0, cameraId = 0;
         int renderScale = 100; // ... and the Render Scale, in percent (phase 3d)
         float rain = 0.0f;     // how hard it rains, 0 to 1 (SunLight::Weather)
         float wetness = 0.0f;  // how wet the ground is, 0 to 1

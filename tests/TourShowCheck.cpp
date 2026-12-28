@@ -198,6 +198,28 @@ int main()
     std::vector<OceanWorld::Box> boxes;
     OceanWorld::seaLife(0, boxes);
     auto baseline = boxes.size();
+    // Count plain fish in the actual rail frame, excluding the resident reef.
+    for (float crossing : {65.45f, 69.3f})
+    {
+        float a[3], b[3];
+        TourShow::railPoint(crossing, a);
+        TourShow::railPoint(crossing + 0.05f, b);
+        const float dx = b[0] - a[0], dz = b[2] - a[2];
+        const auto inside = [&](float cue) {
+            OceanWorld::seaLife(0, boxes, nullptr, cue);
+            int count = 0;
+            for (const auto &box : boxes)
+                if (box.lo[0] == -0.22f && box.hi[2] == 0.6f &&
+                    std::fabs((box.model[12] - a[0]) * dz - (box.model[14] - a[2]) * dx) <
+                        3 * std::hypot(dx, dz))
+                    ++count;
+            return count;
+        };
+        const int plain = inside(-1);
+        if (inside(crossing - 1.2f) != plain + 14 || inside(crossing) != plain ||
+            inside(crossing - 1.2f) != plain + 14)
+            return 1;
+    }
     // At the gate only the guide remains. The surface itself refracts the view.
     {
         OceanWorld::seaLife(0, boxes, nullptr, 61.7f);
@@ -427,6 +449,20 @@ int main()
     std::printf("launch %.2f crest %.2f impact %.2f\n", launch, crest, impact);
     if (!(launch > -1e6f && impact > -1e6f && crest > launch + 12 && crest > impact + 12 &&
           chestHeight(flightCue(-0.64)) == crest))
+        return 1;
+    // At the oblique impact one lip must release before its opposite.
+    const auto chips = [&](float t) {
+        OceanWorld::seaLife(0, boxes, nullptr, t);
+        int moving = 0;
+        for (const auto &box : boxes)
+            if (box.lo[0] == -0.875f && box.hi[2] == 2 && std::fabs(box.model[5] - 1) > 1e-6f)
+                ++moving;
+        return moving;
+    };
+    const float justHit = static_cast<float>(TourShow::advance(41.1, 0.04));
+    const int fractured = chips(justHit);
+    if (fractured <= 0 || fractured >= 16 || chips(41.4f) != 32 || chips(41.f) != 0 ||
+        chips(justHit) != fractured)
         return 1;
     // The dragon breaks the arch by impact alone, including on replay.
     for (float t : {40.4f, 40.95f, 41.2f, 41.7f, 41.2f, -1.0f})

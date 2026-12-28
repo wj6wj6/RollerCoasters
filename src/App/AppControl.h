@@ -108,7 +108,7 @@ struct Options
     // Custom), set before the switches below; negative keeps it
     int graphics = -1;
     // Video Settings' details, by the options their rows name
-    // (GraphicsDetail::option: --light, --shadows, --ray-shadows, ...), set
+    // (GraphicsDetail::option: --light, --shadows, --dlss, --frame-generation, --ray-shadows, ...), set
     // after the preset; those not given are kept. --path-tracing on freezes
     // the time too.
     GraphicsChanges video;

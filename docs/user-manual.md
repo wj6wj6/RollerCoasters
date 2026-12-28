@@ -112,7 +112,7 @@
 
 ## 9. 畫質與材質包
 
-- Esc →`Video Settings`：最上面 `Graphics` 選預設檔（`Classic` 是課程框架的固定光源，`Low`／`Medium`／`High`／`Ultra`），下面細項：`Lighting`、`Shadows`、`Bloom`、`God Rays`、`SSAO`、`Water Reflections`、`Underwater`、`Block Reflections`、`Particles`、`Clouds`、`Render Scale`、`Headlight`、`Fullscreen`、`Renderer`、`Materials...`。
+- Esc →`Video Settings`：最上面 `Graphics` 選預設檔（`Classic` 是課程框架的固定光源，`Low`／`Medium`／`High`／`Ultra`），下面細項：`Lighting`、`Shadows`、`DLSS`、`Frame Generation`、`Bloom`、`God Rays`、`SSAO`、`Water Reflections`、`Underwater`、`Block Reflections`、`Particles`、`Clouds`、`Render Scale`、`Headlight`、`Fullscreen`、`Renderer`、`Materials...`。
 - `Style`：非寫實畫風，`Natural`、`Toon`（色階描邊）、`Sketch`（鉛筆素描）、`Painterly`（油畫），只有 OpenGL（`--renderer opengl --style toon`）。
 - `Materials...`：金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿各有 Roughness、Metallic、Clear Coat、Sparkle、Iridescence 等滑桿；平坦島北邊有展示台。
 - 光線追蹤（要 Vulkan 與支援的顯卡，例如 RTX；不支援時按鈕變灰並寫原因），四個開關都預設關，不受 `Graphics` 影響：
@@ -190,3 +190,17 @@
 | 世界看起來是舊的 | 刪掉 `data\saves\` 強制重新生成 |
 | 中文輸入法擋住 W/A/S/D | 不會：程式依實體按鍵位置讀取，也會關掉輸入法 |
 | 軌道檔讀不進來 | 畫面會顯示原因（點數不合法、某行缺 x y z），目前軌道保留 |
+
+## DLSS 與 DLAA
+
+在 Windows 搭配 RTX 顯卡和整合 NGX 的版本，選 `Vulkan` 與 `Lighting: Shader`，再按 `Esc → Video Settings`。第二排左邊可切換 DLSS，右邊顯示實際狀態。想保留原生解析度可選 DLAA。想減少內部渲染像素可從 Quality 開始，再依序試 Balanced、Performance、Ultra Performance。模式會記住，改 Graphics 預設檔不會改掉它。
+
+選 Off 或看到 Fallback 時，程式沿用 Render Scale。Path Tracing 在時間暫停並開始累積樣本時會暫停 DLSS。OpenGL、Classic 和未整合 NGX 的版本使用原來的渲染方式。
+
+## Frame Generation
+
+使用 Windows x64、支援 DLSS-G 的 RTX 顯卡、相容驅動及已開啟的硬體加速 GPU 排程（HAGS）。版本須包含 Streamline。選 Vulkan 與 Shader，進入 `Esc → Video Settings → Frame Generation`。預設關閉。首次從 Off 切換到任一倍率會詢問是否立即重啟，選 No 會儲存設定，等下次啟動再載入。離開前請先儲存正在編輯的軌道。重啟後，用滑鼠左鍵或右鍵切換倍率或關閉，不必再次重啟。
+
+2× 在相鄰的渲染影格之間最多插入一幀。Multi Frame Generation 的 3×、4×、5×、6× 分別最多插入二、三、四、五幀。所有倍率都會啟用 Reflex。載入 Streamline 後選單會依支援程度限制倍率。若原先設定超過裝置上限，會顯示 `Limited to` 並使用可用的最高倍率，原設定保留到手動更改。可以和 DLSS Quality、DLAA 或 DLSS Off 搭配。DLSS Off 時仍使用原本的 Render Scale。開啟影格生成時 Vulkan 會停用垂直同步，可能看到畫面撕裂。Max FPS、F3 和效能報告的幀率都是遊戲渲染速度，額外的影格不會加快遊戲邏輯。
+
+標題、載入、選單、Freeze Time 和 Classic 不補幀，切回遊戲會恢復。視窗沒有焦點時驅動也可能暫停補幀。右欄 `Ready` 表示可用，`3.9x paused` 表示已暫停，上一段遊戲的呈現幀數約為渲染幀數的 3.9 倍。若顯示缺少元件、硬體不支援或要求更新驅動，遊戲會沿用原本渲染。列車、動物、植被與海中生物會提供自身的運動向量。水波、透明特效、反射與剛露出的背景仍可能有殘影。本版使用固定倍率。

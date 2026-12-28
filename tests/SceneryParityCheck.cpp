@@ -276,7 +276,9 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         return false;
     bool ok = false;
     {
-        VulkanRenderer renderer;
+        // (not on the stack: with the rest it is over 16 KB)
+        const std::unique_ptr<VulkanRenderer> held = std::make_unique<VulkanRenderer>();
+        VulkanRenderer &renderer = *held;
         VulkanSun sun;
         VulkanTerrain terrain, supports, movers;
         terrain.setCullSolidBacks(true); // as LandWorld::draw() (step 10l)

@@ -185,7 +185,7 @@ function Test-Consistency {
     $listed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     # (Windows-only parts of the program are added with target_sources.)
     $targets = [regex]::Matches(($windowsList -replace '(?m)#.*$', ''),
-        '(?s)\b(?:add_(?:library|executable)|target_sources)\(\s*(?:Utilities|RollerCoastersCore|RollerCoasters)\s([^)]*)\)')
+        '(?s)\b(?:add_(?:library|executable)|target_sources)\(\s*(?:Utilities|RollerCoastersCore|RollerCoasters|RollerCoastersFgSync)\s([^)]*)\)')
     foreach ($target in $targets) {
         foreach ($word in $target.Groups[1].Value -split '\s+') { $null = $listed.Add($word) }
     }

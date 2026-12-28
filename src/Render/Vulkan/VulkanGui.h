@@ -46,6 +46,10 @@ class VulkanGui : public VulkanRenderer::Overlay
     bool start(VulkanRenderer &renderer, std::string &error);
     // The frame to draw next: its quads become vertices now.
     void set(const ui::Gui &gui);
+    bool isInterface() const override
+    {
+        return true;
+    }
     void record(VkCommandBuffer commands, int frame, VkExtent2D extent) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();

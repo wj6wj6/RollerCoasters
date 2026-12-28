@@ -16,7 +16,7 @@
 | `JourneyPlay.*`、`JourneyGame.*`、`JourneyLine.*`、`JourneySound.*`、`JourneyMap.*`、`Archipelago.*`、`LandCoarse.*`、`StormIsle.*`、`LandStorm.cpp`（點亮群島） | [journey.md](journey.md) |
 | `TexturePack.*`、`ZipArchive.*` | [texture-packs.md](texture-packs.md) |
 | `TrackSpans.*`、`PerfStats.*`、`PerfGpu.*`、`PerfOverlay.*`、`FramePacer.*`、`--benchmark` | [performance.md](performance.md) |
-| `VulkanProbe.*`、`VulkanRenderer.*`、`VulkanPreview.*`、`VulkanScene.*`、`VulkanGame.*`、`TrainViewVulkan.cpp`、`VulkanGui.*`、`VulkanTerrain.*`、`VulkanResources.*`、`VulkanDrawSets.*`、`VulkanRide.*`、`VulkanSun.*`、`VulkanRays.*`、`VulkanRayLight.*`、`VulkanShadowTiles.*`、`VulkanAverage.*`、`StillPicture.h`、`VulkanPlantRays.*`、`VulkanSea.*`、`VulkanSeaLife.*`、`VulkanSeaUnderwater.*`、`VulkanSeaPost.*`、`VulkanWaves.*`、`Render/shaders/*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
+| `VulkanProbe.*`、`VulkanRenderer.*`、`FgSync.*`、`VulkanPreview.*`、`VulkanScene.*`、`VulkanGame.*`、`TrainViewVulkan.cpp`、`VulkanGui.*`、`VulkanTerrain.*`、`VulkanResources.*`、`VulkanDrawSets.*`、`VulkanRide.*`、`VulkanSun.*`、`VulkanRays.*`、`VulkanRayLight.*`、`VulkanShadowTiles.*`、`VulkanAverage.*`、`VulkanDlss.*`、`VulkanFrameGeneration.*`、`StillPicture.h`、`VulkanPlantRays.*`、`VulkanSea.*`、`VulkanSeaLife.*`、`VulkanSeaUnderwater.*`、`VulkanSeaPost.*`、`VulkanWaves.*`、`Render/shaders/*`、`SavedOptions.*`、`--renderer` | [startup-and-panel.md](startup-and-panel.md) |
 | `AppControl.*`、`TrainViewControl.cpp`、`scripts/control-app.ps1` | 本頁「驗證工具本身」 |
 
 ## 全站回歸順序

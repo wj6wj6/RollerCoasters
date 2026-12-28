@@ -138,6 +138,7 @@ VkDescriptorImageInfo VulkanRide::pictureOf(size_t t) const
 
 void VulkanRide::writeTextureSet(size_t t)
 {
+    m_sets.invalidateDetail(t);
     m_sets.pointAt(m_textures[t].set, pictureOf(t));
 }
 
@@ -652,6 +653,38 @@ void VulkanRide::readyScene(VkFormat colorFormat, VkFormat depthFormat)
     makeHdrPipeline(colorFormat, depthFormat, error); // none: not drawn in them
 }
 
+// Replace the camera-only velocity at visible train pixels.
+void VulkanRide::recordMotion(const VulkanDlss::Motion &motion)
+{
+    if (!motion.reset && m_motionSequence + 1 == motion.sequence && !m_parts.empty() &&
+        m_parts.size() == m_previousParts.size() && m_trainVertices)
+    {
+        const auto commands = motion.commands;
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, motion.train);
+        const VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
+        vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        for (size_t i = 0; i < m_parts.size(); ++i)
+        {
+            const auto &now = m_parts[i];
+            const auto &old = m_previousParts[i];
+            if (now.first != old.first || now.count != old.count || now.first < 0 ||
+                now.count < 4 || now.first > m_longestPart - now.count)
+                continue;
+            float clip[32];
+            multiply(motion.current, now.model, clip);
+            multiply(motion.previous, old.model, clip + 16);
+            vkCmdPushConstants(commands, motion.layout,
+                               VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(clip), clip);
+            vkCmdDrawIndexed(commands, static_cast<uint32_t>(now.count / 4 * 6), 1, 0, now.first,
+                             0);
+        }
+    }
+    m_motionSequence = motion.sequence;
+    m_previousParts = m_parts;
+}
+
 // Step 8a: into one of the sea's pictures, lit by the sun, with the pass's
 // camera (Vulkan's depth, OpenGL's rows: see VulkanSea).
 int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass)
@@ -672,7 +705,7 @@ int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea
     std::memcpy(data.viewProjection, pass.clip, sizeof(data.viewProjection));
     m_sets.write(frame, pass.pass, data);
     const int before = m_drawCalls;
-    draw(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent, pass.glClip);
+    draw(commands, frame, pass.pass, m_hdrPipeline, true, pass.extent, pass.glClip, pass.mipBias);
     return m_drawCalls - before;
 }
 
@@ -692,7 +725,7 @@ int VulkanRide::drawSpans(VkCommandBuffer commands, const float *glClip, uint32_
 }
 
 void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline,
-                      bool sunLit, VkExtent2D extent, const float *glClip)
+                      bool sunLit, VkExtent2D extent, const float *glClip, float mipBias)
 {
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     if (sunLit)
@@ -712,8 +745,14 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     const VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     const VkDeviceSize offset = 0;
     auto texture = [&](int t) {
+        const size_t index = static_cast<size_t>(t);
+        const auto &picture = m_textures[index];
+        const VkDescriptorSet set =
+            t == kWood || t == kIron
+                ? m_sets.detailed(index, picture.set, picture.image.view, true, mipBias)
+                : picture.set;
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 1, 1,
-                                &m_textures[static_cast<size_t>(t)].set, 0, nullptr);
+                                &set, 0, nullptr);
     };
 
     // The track: already in world coordinates, white, two materials (the
@@ -1014,6 +1053,7 @@ void VulkanRide::stop()
         destroyImage(m_device, texture.image);
     m_textures.clear();
     m_parts.clear();
+    m_previousParts.clear();
     m_points.clear();
     m_pointsFirst = m_horizonFirst = 0;
     m_horizonDraws = m_planarDraws = m_seaDraws = 0;

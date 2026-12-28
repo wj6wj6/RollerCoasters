@@ -116,3 +116,55 @@ CI 失敗保留 test-results artifact；日誌與 issue 附件避免包含使用
 ## 展示音效
 
 Windows 直接連結系統 winmm。Linux 若安裝 libpulse-dev，CMake 會連結 libpulse-simple，使用 PulseAudio 或 PipeWire 的相容服務。無開發套件時仍可建置無聲版本。打包有聲版時，目標 Linux 主機須有 libpulse-simple.so.0。配樂及事件由程式即時合成，無額外音訊檔。自動驗證不播放聲音。
+
+## NVIDIA DLSS 與 DLAA
+
+Windows x64 的可選套件使用 [NVIDIA 官方 DLSS SDK](https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689)。本次測試的版本為 310.9.16。一般建置不需網路或 SDK。要建置有 DLSS 的程式，先閱讀 SDK 的 LICENSE.txt，將該版 SDK 放到 `out/ngx`，再重新設定 CMake。也可用 `-DROLLERCOASTERS_NGX_DIR=<SDK 根目錄>` 指向已有的 SDK。用空值可明確停用。
+
+```powershell
+git clone --filter=blob:none --no-checkout https://github.com/NVIDIA/DLSS.git out/ngx
+git -C out/ngx sparse-checkout set include lib/Windows_x86_64/x64 lib/Windows_x86_64/rel
+git -C out/ngx checkout --detach 9981c6350dc58c0ce21f024fd65e31e851c31689
+pwsh -File scripts/check.ps1 -Stage build -Config Release
+pwsh -File scripts/control-app.ps1 smoke -Only dlss
+```
+
+CMake 在 Windows 使用 `nvsdk_ngx_d.lib` 或 Debug 的 `nvsdk_ngx_d_dbg.lib`，自動把 `rel/nvngx_dlss.dll` 複製到主程式旁，安裝包另附 SDK 授權文件。SDK 與執行檔都留在 out，沒有更新版本庫的 include 或 lib。正式對外散布前請核對 NVIDIA 的授權與發行要求。
+
+`--dlss off|dlaa|quality|balanced|performance|ultra-performance` 與 `--renderer vulkan --light on` 合用。設定檔的欄位是 `dlss`，預設 off。在世界裡成功重建後，日誌會有 `DLSS active` 及實際解析度。只看到 `PASS screenshot` 無法確認 NGX 生效。沒有 SDK 時可看到 `DLSS Fallback: SDK not built`。
+
+## Frame Generation
+
+在上述 NGX 版本基礎上，將 [NVIDIA Streamline 2.14.16 的 x64 發行包](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) 解壓到 `out/sl`，或給 CMake 設定 `ROLLERCOASTERS_SL_DIR`。不需要此功能時可將它設成空字串。變更 SDK 後請重新設定 CMake 並重新連結主程式。封裝時使用乾淨的安裝目錄。勿使用 development DLL 散布。
+
+```powershell
+$zip = 'out/sl.zip'
+Invoke-WebRequest 'https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip' -OutFile $zip
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b') { throw 'Streamline checksum mismatch' }
+Expand-Archive $zip out/sl
+cmake --preset windows
+pwsh -File scripts/check.ps1 -Stage build -Config Release
+pwsh -File scripts/check.ps1 -Stage package -Config Release
+pwsh -File scripts/control-app.ps1 smoke -Only fg -Exe out/package/Release/RollerCoasters.exe
+```
+
+CMake 同時封裝 `fgsync/FgSync.json` 和 `fgsync/RollerCoastersFgSync.dll`，兩者要一起放在執行檔旁的 `fgsync` 目錄。這個遊戲專用的顯式 Vulkan 層只在建立 Streamline instance 時加入搜尋路徑，無須登錄到系統。缺少元件時沿用無補幀路徑。
+
+Windows 套件使用 `bin/x64` 的 `sl.interposer.dll`、`sl.common.dll`、`sl.dlss_g.dll`、`sl.pcl.dll`、`sl.reflex.dll`、`NvLowLatencyVk.dll` 和 `nvngx_dlssg.dll`，附上 Streamline、第三方、DLSS 和 Reflex 授權文件。自建程式啟動時會驗證 interposer 簽章。預設值和存檔欄位為 `frameGeneration:off`，命令列可用 `--frame-generation off|2x|3x|4x|5x|6x`。舊的 `on` 仍等同 `2x`。上限取自 `numFramesToGenerateMax` 加一，超過上限時日誌會顯示 `Frame Generation limited`。缺少執行檔、顯卡不支援或 HAGS 停用時應回報 fallback。
+
+### 前景驗證
+
+Windows 上有 Khronos 驗證層與可用的 4× 硬體時，執行 `pwsh -File scripts/control-app.ps1 benchmark -Name fg-4x-validation -Exe out/package/Release/RollerCoasters.exe`，讓遊戲維持在前景。腳本開啟同步驗證，檢查 DLSS Quality、4×、同步層計數、驗證摘要和實際倍率。至少渲染 180 幀，容許暖機和偶爾跳過補幀使倍率降至 3.8×。紀錄在 `out/verify/fg-4x-validation.log`。這是實機測試，不加入無人值守的 smoke。
+
+`--screenshot` 只會讀取已渲染的真實影格。驗證 [DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md) 時，使用下列測試，並在視窗出現時切換到遊戲。可見的 benchmark 會等候焦點至多 30 秒。選擇 `--dlss off` 或 `--dlss dlaa` 重複測試。一般自動化維持隱藏視窗。
+
+```powershell
+$env:ROLLERCOASTERS_VISIBLE_BENCHMARK = '1'
+try {
+    & ./out/package/Release/RollerCoasters.exe --renderer vulkan --graphics high --camera chase --u 44 --dlss quality --frame-generation 4x --size 1920x1080 --frames 480 --benchmark out/fg.txt
+} finally {
+    Remove-Item Env:ROLLERCOASTERS_VISIBLE_BENCHMARK
+}
+```
+
+檢查 `Benchmark focus: yes` 與 `Frame Generation configured`。以 `Frame Generation session` 的 presented 除以 rendered，確認接近目標倍率。兩者包含暖機，單純大於 1 無法證明多幀生成有生效。Windows 前景測試會比對實際前景視窗。它們是 SDK 呈現計數，螢幕的更新率和實際遊戲 FPS 仍要另測。開啟 `ROLLERCOASTERS_VULKAN_VALIDATION=1` 可搭配 Vulkan 驗證層，Streamline 路徑另設 `$env:VK_LAYER_VALIDATE_SYNC = "1"` 啟用同步驗證。驗證模式下，`control-app.ps1` 偵測到 `Vulkan validation error` 時會保留紀錄並回報失敗。已知限制見 [ADR 0044](adr/0044-vulkan-frame-generation.md)。
