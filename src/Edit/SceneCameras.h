@@ -74,6 +74,14 @@ class SceneCameras
         return m_headDragging;
     }
 
+    // The Train camera on a seat of a game's own, not on the track's train:
+    // the eye and the unit axes there, for loops as well. Until noSeat().
+    void seat(const Pnt3f &eye, const Pnt3f &forward, const Pnt3f &side, const Pnt3f &up);
+    void noSeat()
+    {
+        m_seated = false;
+    }
+
     // The selected camera's matrices (the Chase camera also moves its
     // smoothed rig a step: once a frame).
     void cameraMatrices(CameraMatrices &result);
@@ -110,6 +118,8 @@ class SceneCameras
         Pnt3f side;
         Pnt3f up = Pnt3f(0.0f, 1.0f, 0.0f);
     };
+    RiderFrame m_seat;
+    bool m_seated = false;
     void leanIntoTurn(RiderFrame &rider) const;
     void chaseMatrices(float aspect, RiderFrame rider, CameraMatrices &result);
     Pnt3f followTrain(const ChaseRig::Train &train, const ChaseRig::Placement &open, float fovY,

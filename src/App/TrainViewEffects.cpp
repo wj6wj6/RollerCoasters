@@ -513,7 +513,8 @@ void TrainView::fillLightingFrame(LightingFrame &frame)
         };
         const unsigned char flags = static_cast<unsigned char>(
             (sceneryOn() ? 1 : 0) | (tw->settings.world == WorldKind::Canyon ? 8 : 0) |
-            (tw->settings.water ? 2 : 0) | (tw->settings.adaptiveTrack ? 4 : 0));
+            (tw->settings.world == WorldKind::Park ? 16 : 0) | (tw->settings.water ? 2 : 0) |
+            (tw->settings.adaptiveTrack ? 4 : 0));
         mixBytes(&flags, sizeof(flags));
         const int spline = tw->settings.spline;
         mixBytes(&spline, sizeof(spline));
@@ -587,8 +588,8 @@ bool TrainView::worldReady()
     // changes. Each reads back from its save (WorldSave.h) in a few seconds.
     if (!tw->menu.inWorld())
     {
-        for (const WorldKind kind : {WorldKind::GrandTour, WorldKind::Flat, WorldKind::Canyon})
-            m_land.unload(kind);
+        for (int kind = 0; kind < kWorldKinds; ++kind)
+            m_land.unload(static_cast<WorldKind>(kind));
         m_ocean.unload();
         lighting.invalidateFarShadow();
         drawLoadingScreen(0.0f, nullptr);
@@ -596,9 +597,9 @@ bool TrainView::worldReady()
         return false;
     }
     const WorldKind world = tw->settings.world;
-    for (const WorldKind kind : {WorldKind::GrandTour, WorldKind::Flat, WorldKind::Canyon})
-        if (kind != world)
-            m_land.unload(kind);
+    for (int kind = 0; kind < kWorldKinds; ++kind)
+        if (static_cast<WorldKind>(kind) != world)
+            m_land.unload(static_cast<WorldKind>(kind));
 
     // The sea floor builds alongside the island, so it is there when Water
     // is turned on; it is waited for only when it is drawn.

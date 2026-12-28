@@ -21,14 +21,16 @@
 #pragma once
 
 // The worlds there are to play in: the Grand Tour's scenery, the editor's
-// flat island, and Coaster Canyon, where the track trials are (CanyonShape.h).
+// flat island, Coaster Canyon, where the track trials are (CanyonShape.h),
+// and the island of My Theme Park (LandPark.cpp).
 enum class WorldKind
 {
     GrandTour,
     Flat,
-    Canyon
+    Canyon,
+    Park
 };
-const int kWorldKinds = 3;
+const int kWorldKinds = 4;
 
 namespace WorldShape
 {

@@ -145,28 +145,30 @@ int main()
         solids += solid[static_cast<size_t>(t)] ? 1 : 0;
     }
 
-    Count scenery, flat, canyon, sea, water;
+    Count scenery, flat, canyon, park, sea, water;
     Corners corners;
     int seaSolids = 0;
     checkIsland(WorldKind::GrandTour, "scenery", solid, scenery, water, corners);
     checkIsland(WorldKind::Flat, "flat island", solid, flat, water, corners);
     checkIsland(WorldKind::Canyon, "canyon", solid, canyon, water, corners);
+    checkIsland(WorldKind::Park, "park", solid, park, water, corners);
     checkSeaFloor(sea, seaSolids);
     std::printf("%d solid textures; scenery: %lld faces, %lld backwards; flat: %lld faces, %lld "
                 "backwards\n",
                 solids, scenery.faces, scenery.backwards, flat.faces, flat.backwards);
     std::printf("canyon: %lld faces, %lld backwards\n", canyon.faces, canyon.backwards);
+    std::printf("park: %lld faces, %lld backwards\n", park.faces, park.backwards);
     std::printf("sea floor: %d solid textures, %lld faces, %lld backwards\n", seaSolids, sea.faces,
                 sea.backwards);
     std::printf("water: %lld faces, %lld backwards; %zu corners, %d that do not move alike\n",
                 water.faces, water.backwards, corners.moves.size(), corners.apart);
 
     bool ok = water.faces > 1000 && solids > 10 && scenery.faces > 100000 && flat.faces > 1000 &&
-              canyon.faces > 100000 && seaSolids > 5 && sea.faces > 10000;
+              canyon.faces > 100000 && park.faces > 50000 && seaSolids > 5 && sea.faces > 10000;
     if (!ok)
         std::printf("FAIL: too few solid textures or faces to have checked anything\n");
     if (scenery.backwards != 0 || flat.backwards != 0 || canyon.backwards != 0 ||
-        sea.backwards != 0)
+        park.backwards != 0 || sea.backwards != 0)
     {
         std::printf("FAIL: faces with a solid texture wound backwards\n");
         ok = false;

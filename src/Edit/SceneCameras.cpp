@@ -381,7 +381,15 @@ void SceneCameras::topMatrices(float aspect, CameraMatrices &result) const
 void SceneCameras::rideMatrices(float aspect, CameraMatrices &result)
 {
     RiderFrame rider;
-    if (track().points.size() >= 4)
+    if (m_seated && settings().camera == CameraView::Train)
+    {
+        rider = m_seat;
+        Pnt3f viewForward, viewUp;
+        headLook.apply(rider.forward, rider.side, rider.up, viewForward, viewUp);
+        rider.forward = viewForward;
+        rider.up = viewUp;
+    }
+    else if (track().points.size() >= 4)
     {
         const TrackSplineType splineType = static_cast<TrackSplineType>(settings().spline);
         rider.position = track().evaluatePosition(track().trainU, splineType);
@@ -415,6 +423,15 @@ void SceneCameras::rideMatrices(float aspect, CameraMatrices &result)
                          (rider.forward * rider.up) * showGlance(story) +
                          rider.up * showPitch(story);
     lookFrom(rider.eye, target, rider.up, m_view.show().autoShot ? story : -1.f, result.view);
+}
+
+void SceneCameras::seat(const Pnt3f &eye, const Pnt3f &forward, const Pnt3f &side, const Pnt3f &up)
+{
+    m_seat.position = m_seat.eye = eye;
+    m_seat.forward = forward;
+    m_seat.side = side;
+    m_seat.up = up;
+    m_seated = true;
 }
 
 // The Auto Ride's rider looks and leans a little into the turn ahead. Both

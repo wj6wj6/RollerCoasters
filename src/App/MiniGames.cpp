@@ -131,6 +131,7 @@ void MiniGames::enter(Kind kind, int part)
     m_tw.m_Track = m_trackBefore;
     m_tw.trainView->cameras.setFieldOfView(m_fieldOfView);
     m_tw.trainView->cameras.headLook.reset();
+    m_tw.trainView->cameras.noSeat();
     m_tw.trainView->editor.selectedCube = -1;
     m_tw.m_history.clear();
     TrainModel::setDerailed({});
@@ -175,6 +176,7 @@ void MiniGames::leave()
     m_tw.m_history.clear();
     m_tw.trainView->cameras.setFieldOfView(m_fieldOfView);
     m_tw.trainView->cameras.headLook.reset();
+    m_tw.trainView->cameras.noSeat();
     m_tw.trainView->cameras.resetArcball();
     m_tw.setCamera(m_before.camera);
 }

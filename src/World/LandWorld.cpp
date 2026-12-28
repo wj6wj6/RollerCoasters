@@ -228,7 +228,7 @@ namespace
 {
 // What a save of this island must have been made by (WorldSave.h): the
 // files that shape it, built when they were.
-const char *const kSaveNames[kWorldKinds] = {"island", "flat", "canyon"};
+const char *const kSaveNames[kWorldKinds] = {"island", "flat", "canyon", "park"};
 
 std::string saveKey(WorldKind kind)
 {
@@ -334,6 +334,8 @@ void LandWorld::buildScene(Scene &s, WorldKind kind)
             buildFlat(s.grid);
         else if (kind == WorldKind::Canyon)
             buildCanyon(s.grid);
+        else if (kind == WorldKind::Park)
+            buildPark(s.grid);
         else
         {
             BuildProgress progress;

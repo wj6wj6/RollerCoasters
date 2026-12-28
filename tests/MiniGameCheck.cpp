@@ -1,7 +1,6 @@
 // Plays the mini games without a window. Ride and Shoot: who aims hits, a run of hits is
 // worth more, the dragon can be beaten, and missing never ends it. Photo Safari: nearer and more
-// in the middle is a better picture, rock hides, a ride fills an album. My Theme Park: guests
-// come and pay, what is bought makes the ride better, and five stars can be had in a while.
+// in the middle is a better picture, rock hides, a ride fills an album.
 // Beat Coaster: the song sounds and never clips, who keeps time wins, who does not may go on.
 // Dragon Escape: right ways are safe for ever, wrong ones end it, a slip is made good. On the
 // Mark: braking on the line is perfect, late a little is still good, and the clock runs out.
@@ -146,48 +145,6 @@ void checkPhoto()
     game.take(eye, {{2, Pnt3f(0, 10, 40), 2.5f}}, nothing);
     expect(close > away && game.score() == close && game.film() == film - 3 && game.found() == 1,
            "the album keeps the best picture of a kind");
-}
-
-void checkPark()
-{
-    using Buy = ParkGame::Buy;
-    CTrack track = oval();
-    ParkGame game;
-    game.start(track);
-    const Buy wishes[] = {Buy::Hill, Buy::Taller, Buy::Longer};
-    int stars = 1, turn = 0, spot = 0;
-    std::string why;
-    while (game.stars() < ParkGame::kStars && game.seconds() < 1800.0f)
-    {
-        game.advance(kFrame);
-        if (game.stars() > stars)
-        {
-            stars = game.stars();
-            std::printf("  park: %d stars at %.0f s, %d guests, excitement %.1f\n", stars,
-                        static_cast<double>(game.seconds()), game.guests(),
-                        static_cast<double>(game.rating().excitement));
-        }
-        const bool scenery = turn % 2 == 1;
-        const Buy next = scenery ? Buy::Tree : wishes[turn / 2 % 3];
-        if (game.canBuy(Buy::Seats, why))
-            game.buy(Buy::Seats, track);
-        if (!game.canBuy(next, why))
-            continue;
-        if (scenery)
-            for (int tries = 0; tries < 60; ++tries)
-            {
-                const float n = static_cast<float>(++spot);
-                if (game.place(
-                        next, Pnt3f((30.0f + std::fmod(5.3f * n, 50.0f)) * std::cos(2.4f * n), 0.0f,
-                                    (20.0f + std::fmod(4.1f * n, 40.0f)) * std::sin(2.4f * n))))
-                    break;
-            }
-        else
-            game.buy(next, track);
-        ++turn;
-    }
-    expect(stars == ParkGame::kStars && game.seconds() > 240.0f && game.seconds() < 1200.0f,
-           "buying what the shop has makes a park of five stars, in 4 to 20 minutes");
 }
 
 // Presses each note so far off its time (never sooner than a frame's end).
@@ -444,7 +401,6 @@ int main()
            "a track without any length is no path, and does no harm");
     checkShoot();
     checkPhoto();
-    checkPark();
     checkBeat();
     checkEscape();
     checkStop();

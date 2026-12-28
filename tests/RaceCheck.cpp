@@ -19,7 +19,6 @@
 #include <vector>
 
 #include "Expect.h"
-#include "ParkGame.h"
 
 namespace
 {
@@ -129,7 +128,14 @@ void checkCourses()
 void checkOwn()
 {
     CTrack track;
-    track.points = ParkGame::firstTrack();
+    track.points.clear();
+    for (int i = 0; i < 12; ++i)
+    {
+        const float turn = 6.2831853f * static_cast<float>(i) / 12.0f;
+        track.points.push_back(
+            ControlPoint(Pnt3f(70.0f * std::cos(turn), 12.0f + 8.0f * static_cast<float>(i % 3),
+                               45.0f * std::sin(turn))));
+    }
     RaceTrack own;
     own.build(RaceTrack::own(track, WorldKind::Flat, 12.0f));
     expect(sound(own) && own.raceLength() > 1500.0f && own.is().laps >= 1,
