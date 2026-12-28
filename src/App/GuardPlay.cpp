@@ -174,12 +174,12 @@ void GuardPlay::layOut(ui::Gui &gui)
         return;
     }
     const bool night = state == GuardGame::State::Night;
-    gui.fill({4, 4, 110, 40}, kBack);
-    gui.text(8, 8, "Station");
+    gui.fill({4, 42, 110, 40}, kBack); // (below the list of keys)
+    gui.text(8, 46, "Station");
     for (int i = 0; i < GuardGame::kHearts; ++i)
-        gui.fill({8 + 8 * i, 19, 6, 6},
+        gui.fill({8 + 8 * i, 57, 6, 6},
                  i < m_game.hearts() ? ui::Color{226, 54, 54, 255} : ui::Color{70, 40, 44, 255});
-    gui.text(8, 31, std::to_string(m_game.coins()) + " coins", kGold);
+    gui.text(8, 69, std::to_string(m_game.coins()) + " coins", kGold);
     gui.fill({cx - 70, 4, 140, 30}, kBack);
     bigText(gui, cx, 7, (night ? "Night " : "Before night ") + std::to_string(m_game.night()),
             night ? 2 : 1, ui::kWhite);

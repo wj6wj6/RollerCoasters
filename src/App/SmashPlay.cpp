@@ -196,10 +196,10 @@ void SmashPlay::layOut(ui::Gui &gui)
     for (int i = 1; i <= 3; ++i)
         star(gui, cx - 97 + static_cast<int>(180.0f * SmashGame::neededFor(i)), 25, 2,
              m_game.stars() >= i ? kGold : ui::kGrey);
-    gui.fill({4, 4, 76, 26}, kBack);
-    gui.text(8, 8, "Trains");
+    gui.fill({4, 42, 76, 26}, kBack); // (below the list of keys)
+    gui.text(8, 46, "Trains");
     for (int i = 0; i < SmashGame::kTrains; ++i)
-        gui.fill({8 + 22 * i, 20, 18, 6},
+        gui.fill({8 + 22 * i, 58, 18, 6},
                  i < m_game.trainsLeft() ? ui::Color{216, 60, 46, 255} : kDark);
     if (state == SmashGame::State::Done)
     {

@@ -206,17 +206,18 @@ void SurvivePlay::layOut(ui::Gui &gui)
     gui.fill({cx - 60, 8, 120, 30}, kBack);
     bigText(gui, cx, 11, clock(SurviveGame::kDawn - m_game.seconds()), 2, ui::kWhite);
     gui.text(cx, 29, "until dawn", ui::kGrey, ui::Align::Center);
-    gui.fill({4, 8, 106, 30}, kBack);
-    gui.text(8, 12, "Train");
+    // (below the list of keys)
+    gui.fill({4, 42, 106, 28}, kBack);
+    gui.text(8, 45, "Train");
     const float health = m_game.health();
-    gui.fill({8, 24, 98, 8}, {70, 24, 24, 255});
-    gui.fill({8, 24, static_cast<int>(98.0f * health), 8}, health < 0.35f ? kRed : kGreen);
+    gui.fill({8, 57, 98, 8}, {70, 24, 24, 255});
+    gui.fill({8, 57, static_cast<int>(98.0f * health), 8}, health < 0.35f ? kRed : kGreen);
     gui.text(gui.width() - 6, 12, std::to_string(m_game.kills()) + " monsters", ui::kWhite,
              ui::Align::Right);
     gui.text(gui.width() - 6, 24, "Level " + std::to_string(m_game.trainLevel()), kBlue,
              ui::Align::Right);
     // what the train has
-    int y = 44;
+    int y = 76;
     for (int i = 0; i < SurviveGame::kGifts; ++i)
     {
         const auto gift = static_cast<SurviveGame::Gift>(i);

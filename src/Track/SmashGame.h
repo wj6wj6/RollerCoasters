@@ -117,7 +117,7 @@ class SmashGame
     std::vector<Blast> m_blasts;
     State m_state = State::Aiming;
     int m_castle = 0, m_trains = kTrains;
-    float m_height = 38.0f, m_along = 0.0f, m_speed = 0.0f;
+    float m_height = 54.0f, m_along = 0.0f, m_speed = 0.0f;
     float m_seconds = 0.0f, m_inState = 0.0f, m_over = 0.0f;
     bool m_blasted = false;
 };
