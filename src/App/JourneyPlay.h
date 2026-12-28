@@ -29,6 +29,7 @@
 #include "Archipelago.h"
 #include "EditOverlay.h"
 #include "JourneyGame.h"
+#include "JourneySound.h"
 #include "SceneSettings.h"
 #include "SunLight.h"
 #include "TourAudio.h"
@@ -131,7 +132,7 @@ class JourneyPlay
     int m_down = 0;           // the key held
     bool m_wasPouring = false, m_wasLit = false;
 
-    TourAudio::Player m_sound;
+    TourAudio::Player m_sound{JourneySound::render};
 
     // --journey
     float m_preview = -1.0f;
