@@ -983,7 +983,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
             show(tw, Screen::Controls);
         if (gui.button({cx - 102, y + 72, 204, kButtonH}, "Start Again"))
             confirm(tw, "Take all your track away and start again?", [](TrainWindow &window) {
-                window.journey.enter();
+                window.journey.enter(true);
                 window.menu.show(window, Screen::None);
             });
         quitToTitle(tw, gui, y + 108);

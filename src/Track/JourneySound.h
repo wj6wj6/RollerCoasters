@@ -31,6 +31,8 @@ enum class Bell
     Joined, // the bridge is whole
     Points, // the fork is set
     Aboard, // someone gets on
+    Found,  // a place with a name
+    Isle,   // another island's shore
     Kinds
 };
 void start(); // a journey from its beginning: nothing rung yet

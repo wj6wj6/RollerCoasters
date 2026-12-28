@@ -113,19 +113,61 @@ void JourneyMap::begin(JourneyGame &game, JourneyLine::Land land)
 
 JourneyLine::Plan JourneyMap::nextPiece(const JourneyGame &game)
 {
+    using Part = JourneyLine::Part;
     const JourneyLine &line = game.line();
-    if (line.hasOld() && !line.joined())
-        return line.plan(JourneyLine::Part::Rails, line.old().ways[0].front());
-    const Pnt3f station = line.stations().front().at, end = line.end();
-    const float left = hypotf(station.x - end.x, station.z - end.z);
-    // the last piece is the Hill, from 230 units before the station
-    const float hill = 230.0f;
-    if (left <= hill + 5.0f)
-        return line.plan(JourneyLine::Part::Hill, station);
-    // ... and one in the open sea, for the sea lamps further off
-    if (line.pieces() == 1 && left > hill + JourneyLine::kReach)
-        return line.plan(JourneyLine::Part::Hill, station);
-    const float go = left - hill < JourneyLine::kReach ? left - hill : JourneyLine::kReach;
-    return line.plan(JourneyLine::Part::Rails, Pnt3f(end.x + (station.x - end.x) * go / left, 0.0f,
-                                                     end.z + (station.z - end.z) * go / left));
+    if (line.hasOld() && !line.joined() && line.pieces() == 0)
+        return line.plan(Part::Rails, line.old().ways[0].front());
+    const Pnt3f end = line.end(), on = line.endForward();
+    const auto from = [&end](const Pnt3f &p) { return hypotf(p.x - end.x, p.z - end.z); };
+    // to the nearest great lamp that is dark
+    const JourneyGame::Beacon *goal = nullptr;
+    for (const JourneyGame::Beacon &beacon : game.beacons())
+        if (!beacon.lit() && (!goal || from(beacon.lamp) < from(goal->lamp)))
+            goal = &beacon;
+    Pnt3f to = goal ? goal->lamp : Pnt3f(end.x + on.x * 200.0f, 0.0f, end.z + on.z * 200.0f);
+    if (!goal && !(to.x > JourneyLine::kWest + 150.0f && to.x < JourneyLine::kEast - 150.0f &&
+                   to.z > JourneyLine::kNorth + 150.0f && to.z < JourneyLine::kSouth - 150.0f))
+        to = Pnt3f(JourneyWake::kX, 0.0f, JourneyWake::kZ); // (not off the map)
+    Part part = Part::Rails;
+    float left = from(to);
+    if (goal && left < JourneyGame::kPour)
+        // past it, and round it once more if that was not enough
+        to = Pnt3f(end.x + on.x * 150.0f, 0.0f, end.z + on.z * 150.0f);
+    else if (goal && left < 330.0f)
+        part = left > 150.0f && left < 250.0f ? Part::Hill : Part::Rails;
+    // by way of what there is to find beside it
+    if (part == Part::Rails && (!goal || left > 330.0f))
+    {
+        float best = goal ? 170.0f : 1.0e9f;
+        const Pnt3f lamp = to;
+        for (const JourneyGame::Find &find : game.finds())
+        {
+            const float there = from(find.at);
+            const float ahead = (find.at.x - end.x) * on.x + (find.at.z - end.z) * on.z;
+            if (find.since >= 0.0f || there < 95.0f || (goal && ahead < 0.3f * there))
+                continue;
+            const float more =
+                goal ? there + hypotf(find.at.x - lamp.x, find.at.z - lamp.z) - left : there;
+            if (more < best)
+            {
+                best = more;
+                to = find.at;
+            }
+        }
+        left = from(to);
+    }
+    if (part == Part::Rails && goal && left > 200.0f && left < 330.0f + 1.0f)
+        left -= 200.0f; // (a Hill from there)
+    const float go = (std::min)((std::max)(left, 90.0f), 235.0f);
+    const float dx = (to.x - end.x) / (std::max)(1.0f, from(to)) * go;
+    const float dz = (to.z - end.z) / (std::max)(1.0f, from(to)) * go;
+    JourneyLine::Plan next;
+    for (float turn : {0.0f, 0.9f, -0.9f, 1.6f, -1.6f, 2.4f, -2.4f})
+    {
+        const float c = cosf(turn), s = sinf(turn);
+        next = line.planAbout(part, Pnt3f(end.x + dx * c - dz * s, 0.0f, end.z + dx * s + dz * c));
+        if (next.ok())
+            break;
+    }
+    return next;
 }

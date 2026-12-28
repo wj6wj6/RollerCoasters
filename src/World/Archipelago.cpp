@@ -687,14 +687,19 @@ Archipelago::Cleared Archipelago::carve(const std::vector<float> &path)
     {
         Grid &grid = m_isles[which]->grid();
         std::set<size_t> cells;
-        std::vector<int> trees; // bx, j, bz of growth to follow
-        const auto want = [&](int bx, int j, int bz) {
+        struct Growth
+        {
+            int bx, j, bz;
+            int fromX, fromZ; // where the rails cut it
+        };
+        std::vector<Growth> trees; // to follow
+        const auto want = [&](int bx, int j, int bz, int fromX, int fromZ) {
             const int b = grid.get(bx, j, bz);
             const size_t cell = Grid::index(bx, j, bz);
             if ((b == AIR && grid.plant[cell] == NO_PLANT) || b == WATER)
                 return;
             if (cells.insert(cell).second && isGrowth(b))
-                trees.insert(trees.end(), {bx, j, bz});
+                trees.push_back({bx, j, bz, fromX, fromZ});
         };
         for (size_t i = 0; i + 2 < path.size(); i += 3)
         {
@@ -715,22 +720,44 @@ Archipelago::Cleared Archipelago::carve(const std::vector<float> &path)
                     for (int j = blockOf(y - kCarveBelow + kBlock * 0.5f); centerOf(j) < y + roof;
                          ++j)
                         if (Grid::inside(bx, j, bz) && centerOf(j) > y - kCarveBelow)
-                            want(bx, j, bz);
+                            want(bx, j, bz, bx, bz);
                 }
         }
-        // A tree cut anywhere goes whole, crown and all.
+        // ... and more of it among leaves, for the camera behind the train.
+        constexpr float kLeavesRadius = 9.0f, kLeavesAbove = 17.0f;
+        for (size_t i = 0; i + 2 < path.size(); i += 6)
+        {
+            const float x = path[i] - middleX(which), z = path[i + 2] - middleZ(which);
+            const float y = path[i + 1];
+            for (int bx = blockOf(x - kLeavesRadius); bx <= blockOf(x + kLeavesRadius); ++bx)
+                for (int bz = blockOf(z - kLeavesRadius); bz <= blockOf(z + kLeavesRadius); ++bz)
+                    if (Grid::insideColumn(bx, bz) &&
+                        hypotf(centerOf(bx) - x, centerOf(bz) - z) < kLeavesRadius)
+                        for (int j = blockOf(y); centerOf(j) < y + kLeavesAbove; ++j)
+                            if (Grid::inside(bx, j, bz) && isGrowth(grid.get(bx, j, bz)))
+                                want(bx, j, bz, bx, bz);
+        }
+        // A tree cut anywhere goes whole, crown and all; but not the wood its
+        // crown touches, nor the great one that carries a lamp.
+        constexpr int kWidestTree = 8;
+        const float oldX = Isles::siteX(Isles::ELDER_TREE), oldZ = Isles::siteZ(Isles::ELDER_TREE);
         const size_t kMostOfATree = 6000;
         while (!trees.empty() && cells.size() < kMostOfATree + path.size() * 40)
         {
-            const int bz = trees.back(), j = trees[trees.size() - 2], bx = trees[trees.size() - 3];
-            trees.resize(trees.size() - 3);
+            const Growth at = trees.back();
+            trees.pop_back();
+            if (abs(at.bx - at.fromX) > kWidestTree || abs(at.bz - at.fromZ) > kWidestTree ||
+                (which == Isles::ELDER &&
+                 hypotf(centerOf(at.bx) - oldX, centerOf(at.bz) - oldZ) < 70.0f))
+                continue;
+            const int bx = at.bx, j = at.j, bz = at.bz;
             for (int dx = -1; dx <= 1; ++dx)
                 for (int dj = -1; dj <= 1; ++dj)
                     for (int dz = -1; dz <= 1; ++dz)
                         if (Grid::inside(bx + dx, j + dj, bz + dz) &&
                             isGrowth(grid.get(bx + dx, j + dj, bz + dz)) &&
                             dx * dx + dj * dj + dz * dz <= 1)
-                            want(bx + dx, j + dj, bz + dz);
+                            want(bx + dx, j + dj, bz + dz, at.fromX, at.fromZ);
         }
         std::vector<Cleared::Cell> &kept = cleared.cells[which];
         for (size_t cell : cells)

@@ -10,6 +10,7 @@
 #include <math.h>
 
 #include <algorithm>
+#include <sstream>
 
 namespace
 {
@@ -390,7 +391,11 @@ void JourneyGame::meet(float dt)
         return;
     if (m_met > 0.0f || (m_line.joined() && m_line.way() == 1 && standing() &&
                          fabsf(m_distance - m_line.oldPointAt(m_haltPoint)) < 1.0f))
+    {
+        if (m_met <= 0.0f)
+            m_before = m_friends;
         m_met += dt;
+    }
     if (m_met >= kMet && m_goOn)
         go();
 }
@@ -419,6 +424,173 @@ void JourneyGame::advance(float seconds)
     wakeSeaLamps(seconds);
     find(seconds);
     wakeMap();
+}
+
+//************************************************************************
+//
+// * Kept from one day to the next: a word and its numbers on each line
+//========================================================================
+namespace
+{
+constexpr const char *kFormat = "archipelago 1";
+constexpr float kLongAgo = 1.0e3f; // seconds: what began then is long over
+} // namespace
+
+std::string JourneyGame::save() const
+{
+    std::ostringstream text;
+    text.precision(9);
+    text << kFormat << '\n';
+    for (int i = 0; i < m_line.pieces(); ++i)
+    {
+        const Pnt3f &to = m_line.targetOf(i);
+        text << "piece " << static_cast<int>(m_line.partOf(i)) << ' ' << to.x << ' ' << to.y << ' '
+             << to.z << '\n';
+    }
+    text << "train " << m_distance << ' ' << m_seconds << ' ' << (m_begun ? 1 : 0) << '\n';
+    text << "way " << m_line.way() << ' ' << (m_chosen ? 1 : 0) << '\n';
+    text << "halt " << (m_haltAwake >= 0.0f ? 1 : 0) << ' ' << (aboard() ? 1 : 0) << ' ' << m_before
+         << '\n';
+    text << "isles " << m_visited << '\n';
+    for (const Beacon &beacon : m_beacons)
+        if (beacon.full > 0.0f)
+            text << "lamp " << beacon.full << ' ' << beacon.name << '\n';
+    for (const Find &find : m_finds)
+        if (find.since >= 0.0f)
+            text << "found " << find.name << '\n';
+    for (size_t i = 0; i < m_seaLamps.size(); ++i)
+        if (m_seaLamps[i].since >= 0.0f)
+            text << "sealamp " << i << '\n';
+    // the map: how many alike, and how bright (0 to 15), again and again
+    text << "awake";
+    const std::vector<unsigned char> &texels = m_map.texels();
+    for (size_t i = 0; i < texels.size();)
+    {
+        const int shade = texels[i] >> 4;
+        size_t n = i;
+        while (n < texels.size() && texels[n] >> 4 == shade)
+            ++n;
+        text << ' ' << n - i << ' ' << shade;
+        i = n;
+    }
+    text << '\n';
+    return text.str();
+}
+
+bool JourneyGame::load(const std::string &text, const std::function<void()> &laid)
+{
+    std::istringstream lines(text);
+    std::string line;
+    if (!std::getline(lines, line) || line.rfind(kFormat, 0) != 0)
+        return false;
+    bool whole = true; // each piece could be laid as it was
+    while (std::getline(lines, line))
+    {
+        std::istringstream words(line);
+        std::string what;
+        words >> what;
+        const auto name = [&words] {
+            std::string rest;
+            std::getline(words >> std::ws, rest);
+            while (!rest.empty() && rest.back() == '\r')
+                rest.pop_back();
+            return rest;
+        };
+        if (what == "piece" && whole)
+        {
+            int part = 0;
+            Pnt3f to;
+            words >> part >> to.x >> to.y >> to.z;
+            if (!words || part < 0 || part >= static_cast<int>(JourneyLine::Part::Count))
+                continue;
+            const JourneyLine::Plan next = m_line.plan(static_cast<JourneyLine::Part>(part), to);
+            whole = next.ok();
+            if (!whole)
+                continue;
+            m_line.add(next);
+            laid();
+        }
+        else if (what == "train")
+        {
+            int begun = 0;
+            float at = 0.0f, seconds = 0.0f;
+            words >> at >> seconds >> begun;
+            if (!words)
+                continue;
+            m_distance = (std::min)((std::max)(at, kTrain), m_line.length() - 1.0f);
+            m_seconds = (std::max)(0.0f, seconds);
+            m_begun = begun != 0;
+        }
+        else if (what == "way")
+        {
+            int way = 0, chosen = 0;
+            words >> way >> chosen;
+            if (!words || !m_line.joined())
+                continue;
+            m_line.setWay(way == 1 ? 1 : 0);
+            m_chosen = chosen != 0;
+        }
+        else if (what == "halt")
+        {
+            int awake = 0, aboard = 0, before = 0;
+            words >> awake >> aboard >> before;
+            if (awake != 0)
+                m_haltAwake = kLongAgo;
+            if (aboard != 0)
+                m_met = kMet;
+            m_before = (std::min)((std::max)(before, 0), 4);
+        }
+        else if (what == "isles")
+        {
+            unsigned int visited = 0;
+            words >> visited;
+            m_visited |= visited;
+        }
+        else if (what == "lamp")
+        {
+            float full = 0.0f;
+            words >> full;
+            const std::string which = name();
+            for (Beacon &beacon : m_beacons)
+                if (beacon.name == which && full > 0.0f)
+                {
+                    beacon.full = (std::min)(1.0f, full);
+                    beacon.since = beacon.lit() ? kLongAgo : 0.0f;
+                }
+        }
+        else if (what == "found")
+        {
+            const std::string which = name();
+            for (Find &find : m_finds)
+                if (find.name == which && find.since < 0.0f)
+                {
+                    find.since = kLongAgo;
+                    m_friends += find.friendly ? 1 : 0;
+                }
+        }
+        else if (what == "sealamp")
+        {
+            size_t which = 0;
+            if (words >> which && which < m_seaLamps.size())
+                m_seaLamps[which].since = kLongAgo;
+        }
+        else if (what == "awake")
+        {
+            std::vector<unsigned char> texels;
+            size_t many = 0;
+            int shade = 0;
+            constexpr size_t kAll = static_cast<size_t>(JourneyWake::kSize) * JourneyWake::kSize;
+            while (words >> many >> shade && many <= kAll - texels.size())
+                texels.insert(
+                    texels.end(), many,
+                    static_cast<unsigned char>((std::min)((std::max)(shade, 0), 15) * 17));
+            if (texels.size() == kAll)
+                m_map.set(std::move(texels));
+        }
+    }
+    findReach();
+    askWhich();
+    return true;
 }
 
 JourneyGame::Step JourneyGame::step(bool laying) const
@@ -508,7 +680,7 @@ SeaPlan::Wake JourneyGame::wake() const
     float sky = 0.0f;
     for (const Beacon &beacon : m_beacons)
         sky += smooth(2.0f, 16.0f, beacon.since) / static_cast<float>(m_beacons.size());
-    wake.sky = powf(sky, 0.7f);
+    wake.sky = sky;
     return wake;
 }
 

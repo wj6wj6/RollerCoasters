@@ -8,12 +8,18 @@
                   are JourneyGame's.
 
                     Driving   W goes, S brakes (standing: back), the mouse
-                              looks round; the train goes on by itself
-                    Laying    fly with the Fly camera's keys; left click
-                              lays to where the crosshair points, right click
-                              takes the last piece away, the wheel or 1 and 2
-                              choose Rails or a Hill
-                    B         from one to the other
+                              looks round; the train goes on by itself. Left
+                              click lays the next piece towards where the
+                              camera looks, right click takes the last one
+                              away, the wheel or 1 and 2 choose Rails or a
+                              Hill; F lets the rails follow the look by
+                              themselves
+                    B         out of the train and back: the same, flying with
+                              the Fly camera's keys, to exactly where the
+                              crosshair points
+                    M         the map
+
+                  Where it has come to is kept (data/archipelago.txt).
 
                   Drawn with Vulkan only: the islands come and go in pieces
                   while the camera moves. TrainWindow keeps one of these and
@@ -24,6 +30,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Archipelago.h"
@@ -57,8 +64,9 @@ class JourneyPlay
     {
         return m_begun;
     }
-    // From the title (Vulkan only), or again from the start.
-    void enter();
+    // From the title (Vulkan only): on from where it was left; `again`: from
+    // the start.
+    void enter(bool again = false);
     // Everything as it was before.
     void leave();
     // --journey: played by itself, so far on already at the first picture.
@@ -109,16 +117,21 @@ class JourneyPlay
     void caption(int which);
     void demo(float seconds);
     void aim();
+    void aimAhead(); // the same from the train
+    void notice();   // what the game has news of
+    void announce(const std::string &title, const std::string &under);
+    void look(); // m_shape: the map's land
+    void keep(); // onto the disk
+    // Out there, with the camera's own way of looking.
+    void paintBeacon(EditOverlay::Painter &painter, const JourneyGame::Beacon &beacon) const;
+    void paintGhost(EditOverlay::Painter &painter) const;
+    void layOutMarks(ui::Gui &gui) const;
+    void layOutMap(ui::Gui &gui) const;
+    void layOutParts(ui::Gui &gui) const;
     void moveCamera(float seconds);
     Pnt3f lampOnTrain() const;
     std::string help() const;
-    // The line gets there and the light is still to come: nothing more has
-    // to be laid, so what cannot be is not worth a word.
-    bool finished() const
-    {
-        return m_game.reaches() && !m_game.lit();
-    }
-    void layOutEnd(ui::Gui &gui) const;
+    void layOutBanner(ui::Gui &gui) const;
     void paintHalt(EditOverlay::Painter &painter) const;
 
     TrainWindow &m_tw;
@@ -131,7 +144,11 @@ class JourneyPlay
     int m_rails = 0;
 
     bool m_laying = false;
-    int m_part = 0; // JourneyLine::Part
+    bool m_follows = false; // the rails go where it looks, without a click
+    int m_part = 0;         // JourneyLine::Part
+    int m_byHand = 0;       // pieces laid with a click
+    float m_looked = 0.0f;  // the way it looked when m_plan was made
+    float m_aimedAt = 0.0f; // and when
     JourneyLine::Plan m_plan;
     Pnt3f m_target;
 
@@ -151,11 +168,23 @@ class JourneyPlay
     float m_saidLeft = 0.0f;
     int m_caption = -1;
     float m_captionAt = 0.0f;
-    bool m_told[4] = {};
+    bool m_told[5] = {};
     float m_time = 0.0f;
-    bool m_endClosed = false; // the last lines, with Enter
-    int m_down = 0;           // the key held
-    bool m_wasPouring = false, m_wasLit = false;
+    std::string m_title, m_under; // the banner
+    float m_titleAt = -100.0f;
+    std::vector<std::pair<std::string, std::string>> m_waiting; // those after it
+    bool m_showsMap = false;
+    static constexpr int kMapCells = 150;
+    struct Cell
+    {
+        unsigned char isle = 0, shade = 0; // 0: the sea; how high
+    };
+    std::vector<Cell> m_shape;
+    bool m_kept = false; // there is a journey to go on with
+    float m_keptAt = 0.0f;
+    int m_down = 0; // the key held
+    bool m_wasPouring = false;
+    int m_wasLit = 0;
     bool m_wasAwake = false, m_wasAboard = false, m_wasSeated = false;
     float m_since = 0.0f;   // they got on
     float m_backIn = -1.0f; // seconds until it goes back to the train by itself

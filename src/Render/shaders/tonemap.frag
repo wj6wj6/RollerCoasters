@@ -70,6 +70,8 @@ void main()
         float awake = uWakeSky;
         vec3 rim = vec3(0.0);
         if (depth < 1.0) {
+            // (the land and the sea do not wake by the sky, but at the end)
+            awake = smoothstep(0.92, 1.0, awake);
             vec4 at = uInvViewProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
             at.xyz /= at.w;
             vec2 on = (at.xz - uWakeArea.xy) * uWakeArea.z + 0.5;

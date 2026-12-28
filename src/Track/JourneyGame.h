@@ -88,6 +88,10 @@ class JourneyGame
     {
         return m_sinceFriend;
     }
+    int haltCart() const // the one who waited sits in: 1 is the first
+    {
+        return 1 + m_before;
+    }
     // Which island lies where (0: the sea): the map to wake.
     void setIsles(const std::function<int(float x, float z)> &isle);
     const JourneyWake &map() const
@@ -100,6 +104,16 @@ class JourneyGame
     void setOld(JourneyLine::Old old, const Pnt3f &halt, int haltPoint);
     void advance(float seconds);
 
+    // The journey so far as text, and from there on again: after everything
+    // above has been set. Each piece is laid as it was, `laid` once it is.
+    // False when it is none of this map's.
+    std::string save() const;
+    bool load(const std::string &text, const std::function<void()> &laid);
+
+    bool begun() const // it has started once
+    {
+        return m_begun;
+    }
     // W; S: brakes, and once it stands, back
     void go();
     void brake();
@@ -286,6 +300,7 @@ class JourneyGame
     size_t m_at = 0;
     std::vector<Find> m_finds;
     int m_newFind = -1, m_newIsle = 0, m_friends = 0;
+    int m_before = 0; // of them, before the one at the halt
     float m_sinceFriend = 1.0e3f;
     unsigned int m_visited = 0;
     JourneyWake m_map;

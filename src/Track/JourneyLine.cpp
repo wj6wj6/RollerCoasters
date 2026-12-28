@@ -190,6 +190,7 @@ void JourneyLine::add(const Plan &plan)
         return;
     Piece piece;
     piece.part = plan.part;
+    piece.target = plan.target;
     piece.firstPoint = m_track.points.size() - 1;
     piece.station = plan.station;
     piece.joins = plan.joins;

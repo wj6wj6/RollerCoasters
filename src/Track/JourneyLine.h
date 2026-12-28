@@ -138,6 +138,16 @@ class JourneyLine
     }
     // Where the last piece begins (the train must be off it to remove it).
     float lastPieceStart() const;
+    // What the player's pieces were and where they were pointed, to lay them
+    // again.
+    Part partOf(int piece) const
+    {
+        return m_pieces[static_cast<size_t>(piece) + 1].part;
+    }
+    const Pnt3f &targetOf(int piece) const
+    {
+        return m_pieces[static_cast<size_t>(piece) + 1].target;
+    }
     // Is its end in a station (else -1)?
     int endStation() const
     {
@@ -192,6 +202,7 @@ class JourneyLine
     struct Piece
     {
         Part part = Part::Rails;
+        Pnt3f target;
         size_t firstPoint = 0; // in m_track, the point past its end not counted
         int station = -1;
         bool joins = false;

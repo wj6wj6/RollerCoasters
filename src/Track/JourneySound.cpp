@@ -169,6 +169,19 @@ double bell(JourneySound::Bell which, double age)
             out += chime(kStep[i], age - kWhen[i], 0.7);
         return 0.13 * out;
     }
+    case JourneySound::Bell::Found: {
+        constexpr int kStep[] = {74, 78, 81, 86};
+        for (int i = 0; i < 4; ++i)
+            out += chime(kStep[i], age - 0.10 * i, i == 3 ? 1.0 : 0.4);
+        return 0.13 * out;
+    }
+    case JourneySound::Bell::Isle: {
+        constexpr int kStep[] = {50, 62, 69, 74, 76};
+        constexpr double kWhen[] = {0.0, 0.0, 0.35, 0.70, 1.05};
+        for (int i = 0; i < 5; ++i)
+            out += chime(kStep[i], age - kWhen[i], 1.8);
+        return 0.12 * out;
+    }
     default:
         return 0.0;
     }
