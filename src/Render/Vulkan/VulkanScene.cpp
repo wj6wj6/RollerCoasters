@@ -850,6 +850,7 @@ void VulkanScene::placeMovers(const Frame &in)
         return;
     LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow, in.show);
     // (none can be made out from another island)
+    unsigned int moved = 0;
     for (int which = Archipelago::HOME + 1; which < Archipelago::ISLES; ++which)
     {
         const float x = Archipelago::middleX(which), z = Archipelago::middleZ(which);
@@ -858,7 +859,11 @@ void VulkanScene::placeMovers(const Frame &in)
             continue;
         LandWorld::movingPacked(*m_isleMoving[which], in.seconds, m_isleNow);
         merge(m_movingNow, m_isleNow, x, z);
+        moved |= 1u << which;
     }
+    if (moved != m_islesMoved)
+        m_movers.forgetMotion();
+    m_islesMoved = moved;
     m_movers.setMoving(m_movingNow);
 }
 

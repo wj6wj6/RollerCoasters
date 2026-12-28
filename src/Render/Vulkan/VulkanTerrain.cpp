@@ -1258,6 +1258,9 @@ void VulkanTerrain::recordMotion(const VulkanDlss::Motion &motion)
                        data);
     vkCmdBindIndexBuffer(cmd, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
     const VkDeviceSize stride = sizeof(BlockMesh::PackedVertex);
+    // (the animals of two islands are two batches of the same picture: each
+    // goes with the first of the last frame's that no other one has)
+    std::vector<bool> taken(m_previousRanges.size(), false);
     for (const Chunk *chunk : m_visible)
     {
         if (!m_moving && !chunk->sways)
@@ -1269,13 +1272,16 @@ void VulkanTerrain::recordMotion(const VulkanDlss::Motion &motion)
             if (m_moving)
             {
                 // A changing particle count may shift every later batch.
-                const auto it = std::find_if(
-                    m_previousRanges.begin(), m_previousRanges.end(), [&](const Range &r) {
-                        return r.texture == range.texture && r.count == range.count;
-                    });
-                if (it == m_previousRanges.end())
+                size_t was = 0;
+                while (was < m_previousRanges.size() &&
+                       (taken[was] || m_previousRanges[was].texture != range.texture ||
+                        m_previousRanges[was].count != range.count))
+                    ++was;
+                if (was == m_previousRanges.size())
                     continue;
-                offsets[1] = m_vertexBytes + static_cast<VkDeviceSize>(it->first) * stride;
+                taken[was] = true;
+                offsets[1] =
+                    m_vertexBytes + static_cast<VkDeviceSize>(m_previousRanges[was].first) * stride;
             }
             vkCmdBindVertexBuffers(cmd, 0, 2, streams, offsets);
             vkCmdDrawIndexed(cmd, static_cast<uint32_t>(range.count / 4 * 6), 1, 0, 0, 0);

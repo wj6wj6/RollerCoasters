@@ -222,6 +222,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // The blocks and plants into one of the sea's pictures.
     void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
     void recordMotion(const VulkanDlss::Motion &motion) override;
+    // Other things move from now on: this frame's have no frame before.
+    void forgetMotion()
+    {
+        m_motionSequence = 0;
+    }
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // The water on land, with the sea's pipeline bound (step 8e).
     // (only when some chunk's water box is in view)
