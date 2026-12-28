@@ -32,6 +32,10 @@ class MiniGames
         Survive,
         Smash,
         Guard,
+        Snake,
+        Twist,
+        Dispatch,
+        Mine,
         Count
     };
     static constexpr int kKinds = static_cast<int>(Kind::Count);

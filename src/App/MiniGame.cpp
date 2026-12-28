@@ -140,6 +140,33 @@ void MiniGame::hint(ui::Gui &gui, const std::string &text, int fromBottom)
     gui.text(gui.width() / 2, y, text, ui::kWhite, ui::Align::Center);
 }
 
+int MiniGame::wayOf(const InputEvent &e)
+{
+    if (e.type != InputType::KeyDown && e.type != InputType::KeyUp)
+        return -1;
+    switch (e.key)
+    {
+    case 'd':
+    case 'D':
+    case Key::Right:
+        return 0;
+    case 's':
+    case 'S':
+    case Key::Down:
+        return 1;
+    case 'a':
+    case 'A':
+    case Key::Left:
+        return 2;
+    case 'w':
+    case 'W':
+    case Key::Up:
+        return 3;
+    default:
+        return -1;
+    }
+}
+
 bool MiniGame::againKey(const InputEvent &e)
 {
     return e.type == InputType::KeyDown &&

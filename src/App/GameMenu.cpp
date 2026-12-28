@@ -959,12 +959,12 @@ void GameMenu::drawGames(TrainWindow &tw, ui::Gui &gui)
 {
     title(gui, "Mini Games");
     const int cx = gui.width() / 2;
-    constexpr int kWide = 146, kRow = 23;
+    constexpr int kWide = 100, kRow = 23, kColumns = 3;
     const char *about = "Leave a game with Esc";
     int cell = 0;
     const auto next = [&](const char *name, const char *line) {
-        const Rect r = {cell % 2 == 0 ? cx - kWide - 2 : cx + 2, top(gui) - 4 + cell / 2 * kRow,
-                        kWide, kButtonH};
+        const Rect r = {cx - kWide * 3 / 2 - 4 + cell % kColumns * (kWide + 4),
+                        top(gui) - 4 + cell / kColumns * kRow, kWide, kButtonH};
         ++cell;
         if (gui.isHovered(r))
             about = line;
@@ -993,8 +993,8 @@ void GameMenu::drawGames(TrainWindow &tw, ui::Gui &gui)
     }
     if (next("Back", "Leave a game with Esc"))
         back(tw);
-    const int y = top(gui) - 4 + (cell + 1) / 2 * kRow + 2;
-    gui.fill({cx - kWide - 2, y, 2 * kWide + 4, 16}, {0, 0, 0, 120});
+    const int y = top(gui) - 4 + (cell + kColumns - 1) / kColumns * kRow + 2;
+    gui.fill({cx - 3 * kWide / 2 - 4, y, 3 * kWide + 8, 16}, {0, 0, 0, 120});
     gui.text(cx, y + 4, about, ui::kYellow, ui::Align::Center);
 }
 

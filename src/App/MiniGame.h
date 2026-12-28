@@ -96,6 +96,8 @@ class MiniGame
     // when it is to be played again (or what else that button says).
     bool result(ui::Gui &gui, const std::string &title, const std::vector<std::string> &lines,
                 const std::string &again = "Again (Space)");
+    // Arrows and WASD: 0 right, 1 down, 2 left, 3 up; -1 for another key.
+    static int wayOf(const InputEvent &e);
     static bool againKey(const InputEvent &e); // Space or Enter pressed
 
     TrainWindow &m_tw;

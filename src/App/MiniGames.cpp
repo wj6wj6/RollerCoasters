@@ -10,7 +10,11 @@
 #include <algorithm>
 
 #include "BeatPlay.h"
+#include "DispatchPlay.h"
 #include "EscapePlay.h"
+#include "MinePlay.h"
+#include "SnakePlay.h"
+#include "TwistPlay.h"
 #include "GuardPlay.h"
 #include "ParkPlay.h"
 #include "PhotoPlay.h"
@@ -34,7 +38,8 @@ const char *MiniGames::name(Kind kind)
 {
     static const char *const names[] = {
         "Ride and Shoot", "Photo Safari", "Cart Race for Two", "My Theme Park", "Beat Coaster",
-        "Dragon Escape",  "On the Mark",  "Train Survivors",   "Castle Smash",  "Night Guard"};
+        "Dragon Escape",  "On the Mark",  "Train Survivors",   "Castle Smash",  "Night Guard",
+        "Snake Train",    "Rail Twist",   "Train Dispatcher",  "Deep Miner"};
     return names[static_cast<int>(kind)];
 }
 
@@ -49,7 +54,11 @@ const char *MiniGames::about(Kind kind)
                                         "One key: stop at the mark, load up, grow",
                                         "The train fights by itself: pick upgrades, live till dawn",
                                         "Pick a height, let the train go, flatten the castle",
-                                        "Towers by day, monsters by night: hold the station"};
+                                        "Towers by day, monsters by night: hold the station",
+                                        "Turn, pick up wagons, keep off your own train",
+                                        "Click the pieces round until the train can pass",
+                                        "Set the switches: each train to its colour",
+                                        "Dig down, sell what you find, build a better drill"};
     return lines[static_cast<int>(kind)];
 }
 
@@ -95,6 +104,18 @@ void MiniGames::enter(Kind kind)
             break;
         case Kind::Guard:
             game = std::make_unique<GuardPlay>(m_tw);
+            break;
+        case Kind::Snake:
+            game = std::make_unique<SnakePlay>(m_tw);
+            break;
+        case Kind::Twist:
+            game = std::make_unique<TwistPlay>(m_tw);
+            break;
+        case Kind::Dispatch:
+            game = std::make_unique<DispatchPlay>(m_tw);
+            break;
+        case Kind::Mine:
+            game = std::make_unique<MinePlay>(m_tw);
             break;
         case Kind::Park:
         case Kind::Count:
