@@ -146,7 +146,7 @@
 | `--track <file>` | 載入軌道檔 |
 | `--scenery on\|off` | 方塊島或平坦草地島 |
 | `--trial <1-6>`、`--trial <1-6>:solved` | 直接進闖關的某一關：一開始的草稿，或能過關的軌道；加 `--trial-at <秒>` 看發車後第幾秒 |
-| `--trial rush`、`shoot`、`photo`、`race`、`park`、`beat`、`escape`、`stop`、`survive`、`smash`、`guard` | 直接進小遊戲（Track Rush、射靶、拍照、賽車、樂園、節奏、岔路逃亡、準點停車、火車倖存者、撞城堡、守夜保衛車站）；加 `--trial-at <秒>` 由程式自己玩那麼久 |
+| `--trial rush`、`shoot`、`photo`、`race`、`park`、`beat`、`escape`、`stop`、`survive`、`smash`、`guard`、`snake`、`twist`、`dispatch`、`mine` | 直接進小遊戲（Track Rush、射靶、拍照、賽車、樂園、節奏、岔路逃亡、準點停車、火車倖存者、撞城堡、守夜保衛車站、貪吃火車、接軌道拼圖、火車調度員、挖礦列車）；加 `--trial-at <秒>` 由程式自己玩那麼久 |
 | `--waves gerstner\|heightmap\|equation\|blend` | 波浪模式 |
 | `--reflect scene\|sky` | 水面反射方式 |
 | `--time <0-24>`、`--rain on\|off` | 時間、下雨 |

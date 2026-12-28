@@ -114,6 +114,7 @@ class TwistGame
     State m_state = State::Rolling;
     unsigned int m_random = 1;
     int m_board = 1, m_hearts = kHearts, m_from = 0, m_to = 0, m_ahead = 0;
+    float m_wait = 0.0f; // seconds until it leaves
     float m_along = 0.0f, m_seconds = 0.0f, m_inState = 0.0f;
     bool m_joined = false;
 };

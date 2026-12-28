@@ -256,11 +256,11 @@ std::vector<Prop> SnakeGame::boxes() const
     const Prop rock = paint({122, 126, 138}), top = paint({104, 164, 84});
     for (const float s : {-1.0f, 1.0f})
     {
-        const float x = s * (0.5f * wide + 3.2f), z = s * (0.5f * high + 3.2f);
-        box(out, rock, flat, x, 3.0f, 0.0f, 6.4f, 6.2f, high + 12.8f);
-        box(out, top, flat, x, 6.5f, 0.0f, 6.6f, 0.9f, high + 13.0f);
-        box(out, rock, flat, 0.0f, 3.0f, z, wide, 6.2f, 6.4f);
-        box(out, top, flat, 0.0f, 6.5f, z, wide, 0.9f, 6.6f);
+        const float x = s * (0.5f * wide + 4.2f), z = s * (0.5f * high + 4.2f);
+        box(out, rock, flat, x, 3.0f, 0.0f, 8.4f, 6.2f, high + 16.8f);
+        box(out, top, flat, x, 6.5f, 0.0f, 8.6f, 0.9f, high + 17.0f);
+        box(out, rock, flat, 0.0f, 3.0f, z, wide, 6.2f, 8.4f);
+        box(out, top, flat, 0.0f, 6.5f, z, wide, 0.9f, 8.6f);
     }
     // what is on the board, rising and sinking
     const float bob = 0.5f + 0.5f * sinf(4.0f * m_seconds);
@@ -287,13 +287,13 @@ std::vector<Prop> SnakeGame::boxes() const
         const float z = at.z - static_cast<float>(kHigh) * floorf((at.z + 0.5f) / kHigh);
         const float w = static_cast<float>(kWide), h = static_cast<float>(kHigh);
         draw(x, z);
-        if (x < 0.1f)
+        if (x < 0.0f)
             draw(x + w, z);
-        else if (x > w - 1.1f)
+        else if (x > w - 1.0f)
             draw(x - w, z);
-        if (z < 0.1f)
+        if (z < 0.0f)
             draw(x, z + h);
-        else if (z > h - 1.1f)
+        else if (z > h - 1.0f)
             draw(x, z - h);
     };
     for (float back = 0.0f; back < static_cast<float>(m_wagons) + 0.9f; back += 0.5f)

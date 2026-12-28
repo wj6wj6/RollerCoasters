@@ -289,6 +289,7 @@ void MineGame::arrive()
         return;
     }
     m_home = false;
+    m_facing = Way::Right;
     if (m_load > 0)
     {
         m_coins += m_worth;
@@ -466,7 +467,7 @@ std::vector<Prop> MineGame::boxes() const
         thing(out, Thing::Lamp, flat.moved(-12.0f, 0.4f, -6.0f), m_seconds);
     }
     // the train with its drill, on its side as it goes
-    Frame f = facing(at(), 1.0f, 0.0f).pitched(-m_turn);
+    Frame f = facing(at(), 1.0f, 0.0f).pitched(m_turn);
     if (m_facing == Way::Left && fabsf(fabsf(m_turn) - 180.0f) < 60.0f)
         f = f.rolled(180.0f); // (not on its roof)
     const bool digs = m_moving && at(m_toX, m_toZ) != Stuff::Open;

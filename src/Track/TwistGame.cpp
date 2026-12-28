@@ -74,6 +74,7 @@ void TwistGame::lay()
 {
     m_state = State::Rolling;
     m_inState = 0.0f;
+    m_wait = m_board == 1 ? 5.0f : 2.0f;
     m_along = 0.6f + kCarEvery * static_cast<float>(kCars - 1);
     // a way across that wanders about as much as this board asks
     const int least = (std::min)(kWide + 1 + 2 * m_board, 28), most = least + 5;
@@ -194,7 +195,8 @@ void TwistGame::light()
 
 float TwistGame::left() const
 {
-    return (static_cast<float>(m_steps.size()) + static_cast<float>(m_ahead) - m_along) / speed();
+    return (static_cast<float>(m_steps.size()) + static_cast<float>(m_ahead) - m_along) / speed() +
+           m_wait;
 }
 
 bool TwistGame::pieceAt(const Pnt3f &ground, int &x, int &z)
@@ -264,6 +266,10 @@ void TwistGame::advance(float seconds)
         lay();
         return;
     }
+    m_wait -= seconds;
+    if (m_wait > 0.0f && !m_joined)
+        return;
+    m_wait = 0.0f;
     // once all is joined it need not dawdle
     m_along += seconds * (m_joined ? 3.6f : speed());
     while (m_along >= static_cast<float>(m_steps.size()))

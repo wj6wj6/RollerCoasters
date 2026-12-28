@@ -261,7 +261,8 @@ int main()
                options.trial == 11 && parses({"--trial", "stop"}, options, error) &&
                options.trial == 14 && parses({"--trial", "survive"}, options, error) &&
                options.trial == 15 && parses({"--trial", "guard"}, options, error) &&
-               options.trial == 17 && refused({"--trial", "golf"}),
+               options.trial == 17 && parses({"--trial", "mine"}, options, error) &&
+               options.trial == 21 && refused({"--trial", "golf"}),
            "a mini game by its name");
     expect(refused({"--trial", "0"}) && refused({"--trial", "7"}) &&
                refused({"--trial", "2:won"}) && refused({"--trial-at", "3"}) &&
