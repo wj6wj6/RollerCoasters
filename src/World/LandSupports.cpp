@@ -18,13 +18,13 @@
 
 #include "LandScene.h"
 #include "BlockMesh.h"
+#include "Isles.h"
 #include "LandGrid.h"
 #include "LandMesh.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
-#include "StormIsle.h"
 
 using namespace Land;
 using PixelArt::hash;
@@ -34,7 +34,8 @@ using PixelArt::hash;
 // the post goes down to the sea bed.
 float LandWorld::seaBed(float x, float z) const
 {
-    return m_isle == Isle::Storm ? StormIsle::bed(x, z) : OceanWorld::seaFloor(x, z);
+    return m_isle == Isle::Home ? OceanWorld::seaFloor(x, z)
+                                : Isles::bed(static_cast<int>(m_isle), x, z);
 }
 
 // The biome at (x, z), or -1 out at sea.
@@ -48,8 +49,7 @@ int LandWorld::biomeAt(float x, float z) const
 
 bool LandWorld::onLand(int bx, int bz) const
 {
-    return m_isle == Isle::Storm ? StormIsle::inland(centerOf(bx), centerOf(bz)) > 0.0f
-                                 : onIsland(bx, bz);
+    return Isles::inland(static_cast<int>(m_isle), centerOf(bx), centerOf(bz)) > 0.0f;
 }
 
 float LandWorld::postGround(float x, float z, float from) const

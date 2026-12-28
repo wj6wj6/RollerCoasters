@@ -366,7 +366,7 @@ std::string buildStamps()
     std::string all;
     for (const char *stamp :
          {gridStamp(), shapeStamp(), terrainStamp(), villageStamp(), buildingsStamp(), treesStamp(),
-          plantsStamp(), lightStamp(), sceneryStamp(), stormStamp()})
+          plantsStamp(), lightStamp(), sceneryStamp(), stormStamp(), islesStamp()})
         all += (all.empty() ? "" : " | ") + std::string(stamp);
     return all;
 }

@@ -64,13 +64,17 @@ struct Grid; // LandGrid.h
 class LandWorld
 {
   public:
-    // Which scenery it holds: the Grand Tour's island, or the lighthouse
-    // island of Light the Archipelago, in coordinates of its own
-    // (Archipelago.h puts it in its place in the sea).
+    // Which scenery it holds: the Grand Tour's island, or one of the others
+    // of Light the Archipelago, in coordinates of its own (Archipelago.h puts
+    // it in its place in the sea). In Isles::Which's order.
     enum class Isle
     {
         Home,
-        Storm
+        Storm,
+        Frost,
+        Ember,
+        Canyon,
+        Elder
     };
     explicit LandWorld(Isle isle = Isle::Home);
     ~LandWorld();

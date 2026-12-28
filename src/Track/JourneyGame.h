@@ -1,13 +1,15 @@
 /************************************************************************
      File:        JourneyGame.h
 
-     Comment:     Light the Archipelago, the first journey, without a
-                  window: the train on the player's own line (JourneyLine),
-                  what it carries and what that wakes. Started, the train
-                  goes by itself; the slopes make it fast or slow. How fast
-                  it goes is how bright the small light on it burns, and
-                  near the old lighthouse the light goes over into its lamp,
-                  which keeps what it got. Nothing here can be lost.
+     Comment:     Light the Archipelago without a window: the train on the
+                  player's own line (JourneyLine), what it carries and what
+                  that wakes. Started, the train goes by itself; the slopes
+                  make it fast or slow. How fast it goes is how bright the
+                  small light on it burns, and how wide a way of the grey map
+                  it wakes for good (JourneyWake). Near one of the great lamps
+                  the light goes over into it, and it keeps what it got; places
+                  with a name are found by riding past. Nothing here can be
+                  lost, and nothing has to be done in any order.
 
                   JourneyPlay (src/App) has its keys, cameras and picture.
 
@@ -15,6 +17,7 @@
 #pragma once
 
 #include "JourneyLine.h"
+#include "JourneyWake.h"
 #include "SeaPlan.h"
 
 class JourneyGame
@@ -30,6 +33,68 @@ class JourneyGame
     // `lamp`: the middle of the lighthouse's lamp room.
     void start(const JourneyLine::Land &land, const Pnt3f &from, float heading, float length,
                std::vector<JourneyLine::Station> stations, const Pnt3f &lamp);
+    // The great lamps, instead of start()'s one, each on its island (as
+    // setIsles() numbers them); and the places to find. After start().
+    struct Beacon
+    {
+        Pnt3f lamp;
+        std::string name;
+        int isle = 0;
+        float full = 0.0f;  // 0 to 1
+        float since = 0.0f; // seconds it has burnt
+        bool lit() const
+        {
+            return full >= 1.0f;
+        }
+    };
+    void setBeacons(std::vector<Beacon> beacons);
+    const std::vector<Beacon> &beacons() const
+    {
+        return m_beacons;
+    }
+    int beaconsLit() const;
+    bool allLit() const
+    {
+        return beaconsLit() == static_cast<int>(m_beacons.size());
+    }
+    struct Find
+    {
+        Pnt3f at;   // on the ground
+        Pnt3f mark; // over it
+        std::string name;
+        int isle = 0;
+        bool friendly = false; // someone there gets on
+        float since = -1.0f;   // seconds since it was found; negative: not yet
+    };
+    void setFinds(std::vector<Find> finds);
+    const std::vector<Find> &finds() const
+    {
+        return m_finds;
+    }
+    int found() const;
+    // The one found since this was last asked; -1: none.
+    int newFind();
+    // The island the train came to for the first time since then; 0: none.
+    int newIsle();
+    bool visited(int isle) const
+    {
+        return isle >= 0 && isle < 32 && (m_visited >> isle & 1u) != 0;
+    }
+    int friends() const // who got on at the places found
+    {
+        return m_friends;
+    }
+    float sinceFriend() const // seconds since the last of them did
+    {
+        return m_sinceFriend;
+    }
+    // Which island lies where (0: the sea): the map to wake.
+    void setIsles(const std::function<int(float x, float z)> &isle);
+    const JourneyWake &map() const
+    {
+        return m_map;
+    }
+
     // The old line, and its halt beside the left way, near its point
     // `haltPoint`, where someone waits (after start()).
     void setOld(JourneyLine::Old old, const Pnt3f &halt, int haltPoint);
@@ -91,6 +156,7 @@ class JourneyGame
         return m_met >= kSits;
     }
 
+    // (a train that waits where the rails ended goes on by itself)
     void lay(const JourneyLine::Plan &plan);
     // Why the last piece cannot be taken away; null: it can.
     const char *keeps() const;
@@ -120,9 +186,15 @@ class JourneyGame
     {
         return m_light;
     }
-    float landmark() const // how full the lighthouse's lamp is, 0 to 1
+    // The great lamp in question: the one its light goes over to or has just
+    // lit, else the nearest that is dark.
+    const Beacon &beacon() const
     {
-        return m_landmark;
+        return m_beacons[m_at];
+    }
+    float landmark() const // how full its lamp is, 0 to 1
+    {
+        return beacon().full;
     }
     bool pouring() const // light is going over this moment
     {
@@ -130,19 +202,24 @@ class JourneyGame
     }
     bool lit() const
     {
-        return m_landmark >= 1.0f;
+        return beacon().lit();
     }
     float sinceLit() const // seconds; 0 before
     {
-        return m_sinceLit;
+        return beacon().since;
     }
-    float seconds() const // from the first W to the lighthouse lit
+    float seconds() const // from the first W to the last lamp lit
     {
         return m_seconds;
     }
     const Pnt3f &lamp() const
     {
-        return m_lamp;
+        return beacon().lamp;
+    }
+    // On the level, units a second: more with each great lamp that burns.
+    float cruise() const
+    {
+        return kCruise + 3.5f * static_cast<float>(beaconsLit());
     }
     // The small lamps on the way: each wakes when the train's own light
     // reaches it, and a bright one reaches much further than a dim one.
@@ -179,12 +256,12 @@ class JourneyGame
         Go,      // it stands, and the line goes on: W
         Fork,    // A or D
         Meet,    // someone gets on: nothing asked
-        Lay,     // the rails end: B
+        Lay,     // the rails end: look, and left click
         Point,   // laying: left click
         Hill,    // laying, nearly there: a Hill
         Ride,    // the line gets there: back to the train
         Drive,   // on its way
-        Faster,  // been there too slowly: a Hill
+        Faster,  // it gives too little: a Hill
         Resting, // lit: nothing asked
     };
     Step step(bool laying) const;
@@ -199,9 +276,20 @@ class JourneyGame
     float slope() const;
     void findReach();
     void wakeSeaLamps(float seconds);
+    void askWhich(); // m_at
+    void find(float seconds);
+    void wakeMap();
 
     JourneyLine m_line;
-    Pnt3f m_from, m_lamp;
+    Pnt3f m_from;
+    std::vector<Beacon> m_beacons{Beacon()};
+    size_t m_at = 0;
+    std::vector<Find> m_finds;
+    int m_newFind = -1, m_newIsle = 0, m_friends = 0;
+    float m_sinceFriend = 1.0e3f;
+    unsigned int m_visited = 0;
+    JourneyWake m_map;
+    bool m_ranOut = false; // it stands where the rails ended
     std::vector<SeaLamp> m_seaLamps;
     float m_distance = kTrain, m_speed = 0.0f;
     int m_drive = 0; // 1 on, -1 back, 0 brakes
@@ -209,7 +297,6 @@ class JourneyGame
     int m_haltPoint = 0;
     float m_haltAwake = -1.0f, m_met = 0.0f;
     bool m_chosen = false, m_goOn = false; // (W while someone gets on)
-    float m_light = 0.0f, m_landmark = 0.0f;
-    float m_sinceLit = 0.0f, m_seconds = 0.0f, m_time = 0.0f;
+    float m_light = 0.0f, m_seconds = 0.0f, m_time = 0.0f;
     bool m_pouring = false, m_reaches = false, m_begun = false;
 };

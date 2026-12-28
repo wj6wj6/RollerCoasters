@@ -41,7 +41,7 @@ class JourneyLine
     static constexpr float kHillLength = 190.0f, kHillHigh = 42.0f;
     // How much of a Hill's height it has, `t` of the way along it.
     static float hill(float t);
-    static constexpr float kSlope = 0.28f; // the steepest, but for a Hill
+    static constexpr float kSlope = 0.36f; // the steepest, but for a Hill
     static constexpr float kSea = 7.0f;    // how high it runs over the sea
     static constexpr float kStationReach = 45.0f;
 
@@ -110,6 +110,7 @@ class JourneyLine
     struct Plan
     {
         Part part = Part::Rails;
+        Pnt3f target;              // where it was pointed
         std::vector<Pnt3f> points; // its control points
         std::vector<Pnt3f> middle; // the way it goes, for the picture
         float length = 0.0f;
@@ -122,6 +123,11 @@ class JourneyLine
         }
     };
     Plan plan(Part part, const Pnt3f &target) const;
+    // The same for one who only says about where to: when it cannot go there,
+    // the nearest way beside it that can.
+    Plan planAbout(Part part, const Pnt3f &target) const;
+    // The edge of the map: nothing is laid past it.
+    static constexpr float kWest = -2560.0f, kEast = 680.0f, kNorth = -630.0f, kSouth = 2610.0f;
     void add(const Plan &plan);
     // The last piece away again; false when only the first line is left.
     bool removeLast();
@@ -191,6 +197,9 @@ class JourneyLine
         bool joins = false;
         float from = 0.0f; // distance along the line
     };
+    // The highest of the line's own rails under (or over) a place, those just
+    // before its end left out; -1e9 when there are none.
+    float ownRails(float x, float z, float gone) const;
     // One bend and straight on, a point every kStep; empty when it cannot.
     std::vector<Pnt3f> way(const Pnt3f &from, float heading, float tx, float tz, float least,
                            bool wide) const;

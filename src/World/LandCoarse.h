@@ -5,7 +5,7 @@
                   (Archipelago): its blocks gathered into cells 2, 4 or more
                   blocks on a side, a cell there when at least half of it is
                   ground, trees or buildings, and everything under it filled
-                  (no caves, no undersides). Drawn at twice the distance, a
+                  (no caves, but great openings stay). Drawn at twice the distance, a
                   cell twice as large looks as large as a block, for a quarter
                   of the faces or fewer. No OpenGL here.
 

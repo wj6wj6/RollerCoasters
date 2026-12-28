@@ -408,15 +408,6 @@ void buildBridge(Grid &g, const Clearance &clear)
                     putLamp(g, bx, deck + 2, bz);
 }
 
-namespace
-{
-// A log cabin: spruce log walls on a cobble footing course, a door in the
-// middle of the front (the z1 side, or z0 if frontZ0) under a step, a
-// lantern under the eaves at each front corner (not in the doorway), a
-// window on a trapdoor sill either side of the door and
-// two at the back, a gable roof of dark oak steps with spruce plank gables,
-// overhanging by a block, and a cobble chimney. Spruce, dark oak and
-// cobble. w should be even, so the door has a middle.
 void buildCabin(Grid &g, int x0, int z0, int w, int d, int floor, bool frontZ0)
 {
     const int x1 = x0 + w, z1 = z0 + d, wallTop = floor + 2;
@@ -447,6 +438,8 @@ void buildCabin(Grid &g, int x0, int z0, int w, int d, int floor, bool frontZ0)
     }
 }
 
+namespace
+{
 // A camp in the spruce forest at the foot of the snow mountain, where the
 // train passes in sight of it: log cabins round a campfire, lanterns on
 // posts and by the doors, warm against the blue of dusk.

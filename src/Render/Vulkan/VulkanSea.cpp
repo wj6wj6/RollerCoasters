@@ -88,6 +88,7 @@ enum Source
     kMurkAcross,  // ... blurred across
     // step 10d
     kMaterial, // what the light shader left for the materials' traced reflections
+    kWakeMap,  // ADR 0045: what of a sleeping map has been woken
     kUnknown
 };
 // What a program's sampler reads, in its set `copy`: by its name, but for
@@ -155,7 +156,8 @@ Source sourceOf(SeaGlsl::Program program, const std::string &name, int copy)
                     // the night's glow under the sea (step 9a)
                     {"uMurk", kMurk},
                     // the special materials' picture (step 10d)
-                    {"uMaterial", kMaterial}};
+                    {"uMaterial", kMaterial},
+                    {"uWakeMap", kWakeMap}};
     for (const auto &s : kSources)
         if (name == s.name)
             return s.source;
@@ -448,6 +450,8 @@ bool VulkanSea::makeTextures(std::string &error)
                    VK_IMAGE_ASPECT_COLOR_BIT, m_coast, error) ||
         !makeImage(*m_renderer, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, read, VK_IMAGE_ASPECT_COLOR_BIT,
                    m_blank2d, error) ||
+        !makeImage(*m_renderer, VK_FORMAT_R8_UNORM, kWakeSize, kWakeSize, 1, read,
+                   VK_IMAGE_ASPECT_COLOR_BIT, m_wakeMap, error) ||
         !makeImage(*m_renderer, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, read, VK_IMAGE_ASPECT_COLOR_BIT,
                    m_blank3d, error, VK_IMAGE_TYPE_3D))
         return false;
@@ -473,7 +477,7 @@ bool VulkanSea::makeTextures(std::string &error)
         vkUnmapMemory(m_device, stagingMemory);
         ok = m_renderer->runNow(
             [&](VkCommandBuffer commands) {
-                for (Image *image : {&m_coast, &m_blank2d, &m_blank3d})
+                for (Image *image : {&m_coast, &m_blank2d, &m_blank3d, &m_wakeMap})
                     imageBarrier(commands, image->image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
                                  VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
@@ -486,11 +490,11 @@ bool VulkanSea::makeTextures(std::string &error)
                 // (the blank ones: zeros, never read while 8a leaves them unused)
                 const VkClearColorValue zero{};
                 const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-                for (Image *image : {&m_blank2d, &m_blank3d})
+                for (Image *image : {&m_blank2d, &m_blank3d, &m_wakeMap})
                     vkCmdClearColorImage(commands, image->image,
                                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &all);
                 // read by the sea's vertex shader (the coastal rollers) too
-                for (Image *image : {&m_coast, &m_blank2d, &m_blank3d})
+                for (Image *image : {&m_coast, &m_blank2d, &m_blank3d, &m_wakeMap})
                     imageBarrier(commands, image->image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                  VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
@@ -738,6 +742,9 @@ void VulkanSea::writeSets()
                     break;
                 case kBlank2d:
                     image.imageView = m_blank2d.view;
+                    break;
+                case kWakeMap:
+                    image.imageView = m_wakeMap.view;
                     break;
                 case kBlank3d:
                     image.imageView = m_blank3d.view;
@@ -1149,6 +1156,50 @@ void VulkanSea::readyTonemap()
         m_toneError = "No tone mapping: " + error;
 }
 
+// What has been woken since the last frame, onto the card.
+void VulkanSea::fillWakeMap(VkCommandBuffer commands, int frame)
+{
+    if (!m_wake.on || !m_wake.painted || m_wake.version == m_wakeVersion ||
+        m_wake.size != static_cast<int>(kWakeSize))
+        return;
+    constexpr VkDeviceSize kBytes = kWakeSize * kWakeSize;
+    if (m_wakeBuffers.empty())
+    {
+        m_wakeBuffers.assign(static_cast<size_t>(kFrames), VK_NULL_HANDLE);
+        m_wakeMemory.assign(static_cast<size_t>(kFrames), VK_NULL_HANDLE);
+        m_wakeMapped.assign(static_cast<size_t>(kFrames), nullptr);
+    }
+    const auto at = static_cast<size_t>(frame);
+    if (!m_wakeMapped[at])
+    {
+        std::string error; // (without it the map only stays as it is)
+        if (!m_renderer->makeBuffer(kBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                    m_wakeBuffers[at], m_wakeMemory[at], error) ||
+            vkMapMemory(m_device, m_wakeMemory[at], 0, kBytes, 0, &m_wakeMapped[at]) != VK_SUCCESS)
+        {
+            m_wakeMapped[at] = nullptr;
+            return;
+        }
+    }
+    std::memcpy(m_wakeMapped[at], m_wake.painted, static_cast<size_t>(kBytes));
+    m_wakeVersion = m_wake.version;
+    imageBarrier(commands, m_wakeMap.image, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {kWakeSize, kWakeSize, 1};
+    vkCmdCopyBufferToImage(commands, m_wakeBuffers[at], m_wakeMap.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    imageBarrier(commands, m_wakeMap.image, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
 bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
 {
     m_prepared[frame] = false;
@@ -1196,6 +1247,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
                    !SeaPlan::orthographic(m_projection) && m_rayError.empty() &&
                    makeRayPipelines(m_rayError);
     fillUniforms(frame);
+    fillWakeMap(commands, frame);
     // pictures made anew that may be read before they are drawn into (the
     // last pass reads the bloom and the rays even when this frame draws
     // neither, the sea the glow): black, and readable
@@ -1720,8 +1772,14 @@ void VulkanSea::stop()
         *mesh = Mesh();
     }
     m_waves.stop();
-    for (Image *image : {&m_coast, &m_blank2d, &m_blank3d})
+    for (Image *image : {&m_coast, &m_blank2d, &m_blank3d, &m_wakeMap})
         destroyImage(m_device, *image);
+    for (size_t i = 0; i < m_wakeBuffers.size(); ++i)
+        destroyBuffer(m_device, m_wakeBuffers[i], m_wakeMemory[i]); // (unmaps it, too)
+    m_wakeBuffers.clear();
+    m_wakeMemory.clear();
+    m_wakeMapped.clear();
+    m_wakeVersion = 0;
     for (VkSampler sampler : {m_linear, m_nearest})
         if (sampler != VK_NULL_HANDLE)
             vkDestroySampler(m_device, sampler, nullptr);

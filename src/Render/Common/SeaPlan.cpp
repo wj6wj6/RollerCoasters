@@ -204,6 +204,17 @@ std::vector<float> coastField(const CoastArea &area)
     for (int z = 0; z < size; ++z)
         for (int x = 0; x < size; ++x)
         {
+            // (what that comes to where the shore is far off, without looking)
+            const float here =
+                data[(static_cast<size_t>(z) * static_cast<size_t>(size) + static_cast<size_t>(x)) *
+                     4u];
+            if (here >= 26.0f || here < -120.0f)
+            {
+                data[(static_cast<size_t>(z) * static_cast<size_t>(size) + static_cast<size_t>(x)) *
+                         4u +
+                     1u] = here > 0.0f ? 1.0f : 0.0f;
+                continue;
+            }
             float farthest = -1e9f;
             for (int dz = -reach; dz <= reach; ++dz)
                 for (int dx = -reach; dx <= reach; ++dx)

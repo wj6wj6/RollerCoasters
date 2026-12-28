@@ -437,7 +437,7 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
             }
         out->animals.push_back(std::move(m));
     }
-    if (e.hasGrove)
+    if (e.hasGrove && m_isle == Isle::Home) // (its ride goes under the cherry trees)
     {
         out->falling = fallingPetals(g, e.grove[0], e.grove[2]);
         out->petals.reserve(gustCount * 22);

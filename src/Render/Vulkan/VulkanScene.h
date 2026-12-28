@@ -269,12 +269,6 @@ class VulkanScene
     // False when there is no room on the card for it now: try again later.
     static constexpr int kExtraPieces = 512;
     void setExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
-    // Which of them are drawn at all, and whether the second island's
-    // animals are out.
-    void showStormAnimals(bool shown)
-    {
-        m_stormAwake = shown;
-    }
 
     // B: a stone where the pixel (x, y; negative: the middle of the
     // picture) meets the sea, as TrainView::dropStone; dropped in the next
@@ -456,9 +450,9 @@ class VulkanScene
     };
     std::unique_ptr<Archipelago> m_isles;
     PieceCopies m_copies{m_terrain};
-    std::shared_ptr<const LandWorld::Moving> m_stormMoving;
-    bool m_stormAwake = true;
-    LandWorld::PackedChunk m_stormNow;
+    // the other islands' animals, by island, and those of the nearest
+    std::shared_ptr<const LandWorld::Moving> m_isleMoving[Archipelago::ISLES];
+    LandWorld::PackedChunk m_isleNow;
     std::vector<int> m_shownPieces, m_droppedPieces;
     std::vector<Archipelago::Mesh> m_newPieces;
     std::vector<unsigned char> m_extraShown;                            // kExtraPieces

@@ -92,7 +92,8 @@ std::vector<float> coastField(const CoastArea &area = CoastArea());
 // ADR 0045: a map that sleeps in grey until light is brought to it. What of
 // it is awake: circles (x, z, radius, how soft their edge is), each with a
 // rim of light (its colour, how strong), and how much of the sky's colour is
-// there.
+// there; and a picture of what has been woken before (a byte each, row by row
+// from -z, over a square of `area`: its middle x, z and its side).
 struct Wake
 {
     static constexpr int kCircles = 4;
@@ -100,6 +101,10 @@ struct Wake
     float sky = 1.0f;
     float circles[kCircles][4] = {};
     float rims[kCircles][4] = {};
+    const unsigned char *painted = nullptr;
+    int size = 0;
+    uint32_t version = 0; // another one whenever the picture is
+    float area[4] = {0.0f, 0.0f, 1.0f, 0.0f};
 };
 
 // The sun's colour for the sky and the sea: the light's while the sun's

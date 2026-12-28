@@ -711,7 +711,16 @@ class VulkanSea : public VulkanRenderer::Overlay
     VkSampler m_nearest = VK_NULL_HANDLE; // clamped: the depth (GL_NEAREST)
     SeaPlan::CoastArea m_coastArea;
     SeaPlan::Wake m_wake;
-    VulkanResources::Image m_coast;              // SeaPlan::coastField, RGBA16F
+    VulkanResources::Image m_coast; // SeaPlan::coastField, RGBA16F
+    // ADR 0045: what has been woken (SeaPlan::Wake::painted), R8, and a
+    // buffer for each frame to fill it from
+    static constexpr uint32_t kWakeSize = 512;
+    VulkanResources::Image m_wakeMap;
+    std::vector<VkBuffer> m_wakeBuffers;
+    std::vector<VkDeviceMemory> m_wakeMemory;
+    std::vector<void *> m_wakeMapped;
+    uint32_t m_wakeVersion = 0;
+    void fillWakeMap(VkCommandBuffer commands, int frame);
     VulkanResources::Image m_blank2d, m_blank3d; // for the samplers 8a leaves unused
 
     Picture m_reflection, m_scene, m_copy;

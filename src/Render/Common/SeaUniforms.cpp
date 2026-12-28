@@ -251,6 +251,9 @@ void composite(const Setter &to, const Frame &frame, bool bloom, const SeaPlan::
     to.number("uWakeSky", frame.wake.sky);
     to.floats("uWake", frame.wake.circles[0], 4 * SeaPlan::Wake::kCircles);
     to.floats("uWakeRim", frame.wake.rims[0], 4 * SeaPlan::Wake::kCircles);
+    const float area[4] = {frame.wake.area[0], frame.wake.area[1], 1.0f / frame.wake.area[2],
+                           frame.wake.painted ? 1.0f : 0.0f};
+    to.floats("uWakeArea", area, 4);
     invViewProjection(to, frame.projection, frame.view);
     // Distance through the near-surface film in world units. Keep ordinary
     // cameras, the bay exit and views well above/below the surface untouched.

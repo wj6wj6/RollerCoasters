@@ -203,7 +203,6 @@ void JourneyPlay::preview(float seconds)
 void JourneyPlay::begin()
 {
     m_begun = true;
-    scene()->showStormAnimals(false); // (they wake with the lighthouse)
     const JourneyLine &line = m_game.line();
     stand(0, line.lastPath());
     if (line.hasOld())
@@ -491,8 +490,6 @@ void JourneyPlay::advance(float seconds)
     if (m_game.lit() && !m_wasLit)
     {
         JourneySound::ring(JourneySound::Bell::Lit);
-        if (scene())
-            scene()->showStormAnimals(true);
         caption(2);
     }
     m_wasLit = m_game.lit();

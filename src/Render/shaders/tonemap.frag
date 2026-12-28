@@ -14,18 +14,22 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     float uWakeSky;
     vec4 uWake[4];
     vec4 uWakeRim[4];
+    vec4 uWakeArea;
     mat4 uInvViewProj;
 };
 layout(set = 0, binding = 1) uniform sampler2D uScene;
 layout(set = 0, binding = 2) uniform sampler2D uBloom;
 layout(set = 0, binding = 3) uniform sampler2D uRays;
-layout(set = 0, binding = 4) uniform sampler2D uDepth;
+layout(set = 0, binding = 4) uniform sampler2D uWakeMap;
+layout(set = 0, binding = 5) uniform sampler2D uDepth;
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 glFragColor;
 
 // ADR 0045: a map that sleeps in grey but for the circles woken on it (x, z,
 // radius, how soft the edge is), each with a rim of light (its colour, and
-// how strong); uWakeOn 0 in every other world.
+// how strong), and for what has been woken before (uWakeMap, over a square:
+// its middle, 1 / its side, whether there is one); uWakeOn 0 in every other
+// world.
 
 // Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
 // greyed the sea and the shallows into a milky haze, so ACES stays.)
@@ -68,6 +72,9 @@ void main()
         if (depth < 1.0) {
             vec4 at = uInvViewProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
             at.xyz /= at.w;
+            vec2 on = (at.xz - uWakeArea.xy) * uWakeArea.z + 0.5;
+            if (uWakeArea.w > 0.0 && all(greaterThan(on, vec2(0.0))) && all(lessThan(on, vec2(1.0))))
+                awake = max(awake, texture(uWakeMap, on).r);
             for (int i = 0; i < 4; ++i) {
                 float away = distance(at.xz, uWake[i].xy);
                 float edge = uWake[i].z - away;

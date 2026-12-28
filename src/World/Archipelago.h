@@ -2,9 +2,9 @@
      File:        Archipelago.h
 
      Comment:     The map of Light the Archipelago: the Grand Tour's island
-                  in the middle and the lighthouse island (StormIsle.h) a
-                  long way over the sea to the south-west, each a LandWorld
-                  of its own in its own coordinates, put in its place here.
+                  and, round the sea to the west and the south of it, the
+                  other large ones (Isles.h), each a LandWorld of its own in
+                  its own coordinates, put in its place here.
                   Everything a caller gives or gets is in the coordinates of
                   the whole sea.
 
@@ -32,6 +32,7 @@
 #include <thread>
 #include <vector>
 
+#include "Isles.h"
 #include "LandCoarse.h"
 #include "LandWorld.h"
 #include "SeaPlan.h"
@@ -41,14 +42,18 @@ class Archipelago
   public:
     enum Isle
     {
-        HOME,
-        STORM,
-        ISLES
+        HOME = Isles::HOME,
+        STORM = Isles::STORM,
+        ISLES = Isles::COUNT
     };
-    // Where the middle of an island lies (whole blocks from the first).
+    // Where 0, 0 of an island's own coordinates lies (whole blocks from the
+    // first's).
     static float middleX(int isle);
     static float middleZ(int isle);
-    // The dead lamps on their rocks in the sea between the two islands, now
+    // A named place (Isles::SiteName) in the whole sea's coordinates: its
+    // middle on the ground, and its mark (a tower's lamp) over it.
+    static void place(int which, float ground[3], float mark[3]);
+    // The dead lamps on their rocks in the sea between the first islands, now
     // this and now that side of the straight way: the middle of a lantern.
     static constexpr int kSeaLamps = 7;
     static void seaLamp(int which, float at[3]);
@@ -59,6 +64,8 @@ class Archipelago
     static void onTheWay(float along, float side, float &x, float &z);
     // Distance from the nearest shore: positive on land.
     static float inland(float x, float z);
+    // The island there; -1 in the sea.
+    static int isleAt(float x, float z);
     // Where the sea's rollers find both shores (SeaPlan::coastField).
     static SeaPlan::CoastArea coastArea();
     // The sea bed there (off the islands).
@@ -90,8 +97,8 @@ class Archipelago
     int blockAt(float x, float y, float z) const;
     // Not for the camera or the train to go through.
     bool solidAt(float x, float y, float z) const;
-    // The top of the ground (not the trees on it, but their trunks' foot and
-    // buildings' roofs count), or of the sea bed.
+    // The top of the ground (not the trees on it, but their trunks' foot,
+    // buildings' roofs and the lakes' surfaces count), or of the sea bed.
     float ground(float x, float z) const;
 
     // A piece of land as drawn: level 0 the blocks, 1 and 2 the simpler
@@ -111,11 +118,11 @@ class Archipelago
         return m_pieceCount;
     }
     int numberOf(const Piece &piece) const;
-    // ... the last of them the sea bed round the lighthouse island (the one
-    // round the first is OceanWorld's), and the sea lamps
-    int bedNumber() const
+    // ... the last of them the sea bed round each island (the one round the
+    // first is OceanWorld's: the sea lamps, for it)
+    int bedNumber(int isle) const
     {
-        return m_pieceCount - 1;
+        return m_pieceCount - ISLES + isle;
     }
 
     struct Mesh
@@ -154,7 +161,10 @@ class Archipelago
         std::vector<Cell> cells[ISLES];
         bool empty() const
         {
-            return cells[HOME].empty() && cells[STORM].empty();
+            for (const std::vector<Cell> &each : cells)
+                if (!each.empty())
+                    return false;
+            return true;
         }
     };
     Cleared carve(const std::vector<float> &path);
@@ -174,8 +184,9 @@ class Archipelago
         int first = 0;    // the number of the first
     };
     static float distanceTo(const float eye[3], const Piece &piece);
-    // The lighthouse: drawn from its blocks however far it is, being thinner
-    // than the simpler cells and what the player looks for over the sea.
+    // One of the great lamps' towers: drawn from its blocks however far it is,
+    // being thinner than the simpler cells and what the player looks for over
+    // the sea.
     static bool landmark(const Piece &piece);
     void ask(const float eye[3], std::vector<Piece> &wanted);
     void work();
@@ -216,8 +227,9 @@ void Archipelago::choose(const float eye[3], const Held &held, const Coming &com
     m_wanted.clear();
     if (!m_ready)
         return;
-    if (held(bedNumber()))
-        shown.push_back(bedNumber());
+    for (int isle = 0; isle < ISLES; ++isle)
+        if (held(bedNumber(isle)))
+            shown.push_back(bedNumber(isle));
     const auto show = [&](const Piece &piece) {
         const int number = numberOf(piece);
         if (held(number))

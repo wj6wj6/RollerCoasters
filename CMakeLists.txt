@@ -179,7 +179,7 @@ add_library(RollerCoastersCore STATIC
     src/World/LandWaterMotion.h
     src/World/LandBuild.h src/World/LandScenery.cpp src/World/LandTerrain.cpp
     src/World/LandVillage.cpp src/World/LandBuildings.cpp src/World/LandTrees.cpp
-    src/World/LandPlants.cpp src/World/LandLight.cpp src/World/LandStorm.cpp
+    src/World/LandPlants.cpp src/World/LandLight.cpp src/World/LandStorm.cpp src/World/LandIsles.cpp
     src/World/LandGrid.h src/World/LandGrid.cpp
     src/World/LandMesh.h src/World/LandMesh.cpp src/World/LandFluidMesh.cpp
     src/World/LandScene.h src/World/LandMoving.cpp src/World/LandSupports.cpp
@@ -227,6 +227,7 @@ add_library(RollerCoastersCore STATIC
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
     src/Track/GrandTour.h src/Track/GrandTour.cpp
     src/Track/JourneyGame.h src/Track/JourneyGame.cpp
+    src/Track/JourneyWake.h src/Track/JourneyWake.cpp
     src/Track/JourneyLine.h src/Track/JourneyLine.cpp
     src/Track/JourneySound.h src/Track/JourneySound.cpp
     src/Track/TourShow.h src/Track/TourShow.cpp
@@ -273,6 +274,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/OpenGL/WaterSurface.h src/Render/OpenGL/WaterSurface.cpp
     src/Render/Common/WaterWaves.h src/Render/Common/WaterWaves.cpp
     src/World/StormIsle.h src/World/StormIsle.cpp
+    src/World/Isles.h src/World/Isles.cpp
     src/World/WorldShape.h src/World/WorldShape.cpp
     src/World/ZipArchive.h src/World/ZipArchive.cpp)
 include(src/IncludeFolders.cmake)

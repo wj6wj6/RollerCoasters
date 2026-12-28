@@ -295,7 +295,7 @@ namespace
 // Room for the blocks round the camera (Archipelago::kFullReach), the simpler
 // islands and the trestles: about 100 MB. The most a draw takes: one chunk's
 // faces of one texture.
-constexpr size_t kStreamVertices = 2400000;
+constexpr size_t kStreamVertices = 4000000;
 constexpr int kStreamQuads = 24000;
 } // namespace
 
@@ -325,7 +325,8 @@ bool VulkanScene::startIsles(std::string &error)
     if (!put(m_isles->coarseMeshes()) || !put(m_isles->meshesRound(m_firstEye)))
         return false;
     m_moving = m_isles->isle(Archipelago::HOME).moving();
-    m_stormMoving = m_isles->isle(Archipelago::STORM).moving();
+    for (int which = Archipelago::HOME + 1; which < Archipelago::ISLES; ++which)
+        m_isleMoving[which] = m_isles->isle(which).moving();
     return true;
 }
 
@@ -848,11 +849,15 @@ void VulkanScene::placeMovers(const Frame &in)
     if (!m_moving)
         return;
     LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow, in.show);
-    if (m_stormMoving && m_stormAwake)
+    // (none can be made out from another island)
+    for (int which = Archipelago::HOME + 1; which < Archipelago::ISLES; ++which)
     {
-        LandWorld::movingPacked(*m_stormMoving, in.seconds, m_stormNow);
-        merge(m_movingNow, m_stormNow, Archipelago::middleX(Archipelago::STORM),
-              Archipelago::middleZ(Archipelago::STORM));
+        const float x = Archipelago::middleX(which), z = Archipelago::middleZ(which);
+        if (!m_isleMoving[which] ||
+            std::hypot(in.eye[0] - x - Isles::kMiddleX, in.eye[2] - z - Isles::kMiddleZ) > 560.0f)
+            continue;
+        LandWorld::movingPacked(*m_isleMoving[which], in.seconds, m_isleNow);
+        merge(m_movingNow, m_isleNow, x, z);
     }
     m_movers.setMoving(m_movingNow);
 }

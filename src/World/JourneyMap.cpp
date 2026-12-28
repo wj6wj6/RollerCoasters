@@ -68,8 +68,36 @@ void JourneyMap::begin(JourneyGame &game, JourneyLine::Land land)
     game.start(
         std::move(land), first(), heading(), 110.0f,
         {{Pnt3f(x + StormIsle::kStationX, StormIsle::kStationY + 1.0f, z + StormIsle::kStationZ),
-          "Storm Light Station"}},
+          "The Old Station"}},
         Pnt3f(x + StormIsle::kTowerX, StormIsle::kLampY, z + StormIsle::kTowerZ));
+    std::vector<JourneyGame::Beacon> beacons;
+    std::vector<JourneyGame::Find> finds;
+    for (int i = 0; i < Isles::SITES; ++i)
+    {
+        const Isles::Site &site = Isles::site(i);
+        float ground[3], mark[3];
+        Archipelago::place(i, ground, mark);
+        if (site.beacon)
+        {
+            JourneyGame::Beacon beacon;
+            beacon.lamp = Pnt3f(mark[0], mark[1], mark[2]);
+            beacon.name = site.name;
+            beacon.isle = site.isle + 1;
+            beacons.push_back(beacon);
+            continue;
+        }
+        JourneyGame::Find find;
+        find.at = Pnt3f(ground[0], ground[1], ground[2]);
+        find.mark = Pnt3f(mark[0], mark[1], mark[2]);
+        find.name = site.name;
+        find.isle = site.isle + 1;
+        find.friendly = i == Isles::HAMLET || i == Isles::WOODCUTTERS || i == Isles::OLD_MINE ||
+                        i == Isles::FLOWER_FIELDS;
+        finds.push_back(find);
+    }
+    game.setBeacons(std::move(beacons));
+    game.setFinds(std::move(finds));
+    game.setIsles([](float wx, float wz) { return Archipelago::isleAt(wx, wz) + 1; });
     float halt[3];
     Archipelago::halt(halt);
     game.setOld(oldLine(), Pnt3f(halt[0], halt[1], halt[2]), kHaltPoint);

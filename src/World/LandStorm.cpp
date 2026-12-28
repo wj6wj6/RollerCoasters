@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <vector>
 
+#include "Isles.h"
 #include "LandBuild.h"
 #include "LandGrid.h"
 #include "Mobs.h"
@@ -210,7 +211,8 @@ void stormTrees(Grid &g, const Clearance &clear)
                 fabsf((x - StormIsle::kStationX) * 0.7071f + (z - StormIsle::kStationZ) * 0.7071f);
             const int top = g.top(bx, bz);
             if (toStation < 32.0f || toTower < 24.0f || (in > 0.0f && beside < 24.0f) ||
-                g.get(bx, top, bz) != GRASS || crowded(g, bx, top + 1, bz, 2))
+                keptOpen(Isles::STORM, x, z) || g.get(bx, top, bz) != GRASS ||
+                crowded(g, bx, top + 1, bz, 2))
                 continue;
             blocks.clear();
             if ((h >> 6) % 5u < 3u)
@@ -225,7 +227,7 @@ void stormTrees(Grid &g, const Clearance &clear)
 // Sheep and goats on the meadows, more round the station.
 void stormAnimals(const Grid &g, Extras &extras)
 {
-    for (unsigned int n = 0; n < 60u && extras.animals.size() < 14u; ++n)
+    for (unsigned int n = 0; n < 150u && extras.animals.size() < 30u; ++n)
     {
         const float turn = 2.39996f * static_cast<float>(n);
         const float out = 24.0f + 1.5f * static_cast<float>(n);
@@ -268,6 +270,7 @@ void buildStorm(Grid &g, Extras &extras, const BuildProgress &progress)
         const int bx = blockOf(post.first), bz = blockOf(post.second);
         buildLampPost(g, bx, bz, g.top(bx, bz) + 1);
     }
+    buildStormSites(g, clear, extras);
     stormTrees(g, clear);
     if (!progress.at(0.5f))
         return;

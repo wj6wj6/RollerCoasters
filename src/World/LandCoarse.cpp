@@ -30,7 +30,11 @@ void Coarse::build(const Grid &grid, int step)
     for (int x = 0; x < m_size[0]; ++x)
         for (int z = 0; z < m_size[2]; ++z)
         {
-            int above = 0; // what the cell over this one is: the column is filled down
+            // What the cell over this one is: the column is filled down, but for
+            // an opening as high as a house (under an arch, a giant tree's crown).
+            int above = 0;
+            const int opening = (std::max)(2, 8 / step);
+            int open = 0;
             for (int y = m_size[1] - 1; y >= 0; --y)
             {
                 std::fill(count, count + BLOCK_COUNT, 0);
@@ -60,8 +64,21 @@ void Coarse::build(const Grid &grid, int step)
                 int cell = 0;
                 if (2 * filled >= looked && looked > 0)
                     cell = most;
-                else if (above != 0) // under a crown or an arch: more of what is there
+                else if (above != 0) // under a crown: more of what is there
                     cell = most != 0 ? most : above;
+                if (2 * filled >= looked && looked > 0)
+                    open = 0;
+                else if (cell != 0 && ++open == opening)
+                {
+                    // (it goes on: what was filled of it is let go of)
+                    for (int k = 1; k < opening; ++k)
+                        m_cells[(static_cast<size_t>(x) * static_cast<size_t>(m_size[1]) +
+                                 static_cast<size_t>(y + k)) *
+                                    static_cast<size_t>(m_size[2]) +
+                                static_cast<size_t>(z)] = 0;
+                    cell = 0;
+                    open = 0;
+                }
                 m_cells[(static_cast<size_t>(x) * static_cast<size_t>(m_size[1]) +
                          static_cast<size_t>(y)) *
                             static_cast<size_t>(m_size[2]) +
@@ -97,7 +114,7 @@ bool Coarse::mesh(int cx, int cz, BlockMesh::PackedChunk &out) const
             {
                 const int b = at(x, y, z);
                 if (b == 0)
-                    break; // (filled down: nothing over the first empty cell)
+                    continue;
                 high = (std::max)(high, y);
                 const float tint =
                     0.9f +
@@ -105,15 +122,15 @@ bool Coarse::mesh(int cx, int cz, BlockMesh::PackedChunk &out) const
                 const float self = blockGlow(b);
                 for (const Face &f : kFaces)
                 {
-                    if (f.normal[1] < 0)
+                    if (f.normal[1] < 0 && y == 0)
                         continue;
                     const int nx = x + f.normal[0], nz = z + f.normal[2];
                     const bool border = nx < cx * kChunk || nx >= x1 || nz < cz * kChunk ||
                                         nz >= z1; // (only down to the first hidden one)
                     if (at(nx, y + f.normal[1], nz) != 0 && !(border && at(nx, y + 1, nz) == 0))
                         continue;
-                    std::vector<Vertex> &to =
-                        batches[static_cast<size_t>(textureOf(b, f.normal[1] > 0 ? 0 : 2))];
+                    std::vector<Vertex> &to = batches[static_cast<size_t>(
+                        textureOf(b, f.normal[1] > 0 ? 0 : (f.normal[1] < 0 ? 1 : 2)))];
                     for (int c = 0; c < 4; ++c)
                     {
                         Vertex v;

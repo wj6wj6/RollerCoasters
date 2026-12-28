@@ -18,8 +18,9 @@ constexpr float kPi = 3.14159265f;
 constexpr float kStep = 5.0f;     // between the points a piece is worked out at
 constexpr float kSpacing = 10.0f; // about, between its control points
 constexpr float kShortest = 30.0f;
-constexpr float kOverLand = 3.0f; // rails over the ground
-constexpr float kHighest = 24.0f; // the land higher than this is gone through
+constexpr float kOverLand = 3.0f;  // rails over the ground
+constexpr float kHighest = 125.0f; // the land higher than this is gone through
+constexpr float kOverRails = 9.0f; // the line crosses itself so high
 constexpr float kSeaLevel = -1.0f;
 constexpr int kSamples = 12; // a control point's stretch
 
@@ -443,6 +444,20 @@ std::vector<Pnt3f> JourneyLine::way(const Pnt3f &from, float heading, float tx, 
     return points;
 }
 
+float JourneyLine::ownRails(float x, float z, float gone) const
+{
+    float highest = -1.0e9f;
+    for (size_t i = 0; i < m_samples.size(); i += 5) // (four units or so)
+    {
+        const Sample &s = m_samples[i];
+        if (length() - s.distance + gone < 45.0f)
+            break;
+        if (fabsf(s.at.x - x) < 9.0f && fabsf(s.at.z - z) < 9.0f)
+            highest = (std::max)(highest, s.at.y);
+    }
+    return highest;
+}
+
 // The lowest line with gentle slopes over the land and the sea that starts
 // as high as the line ends; where it cannot get over the land in time, or the
 // land is a mountain, it goes through.
@@ -459,6 +474,7 @@ void JourneyLine::heights(Plan &plan, std::vector<Pnt3f> &points, float slope, i
     {
         const float ground = m_land.ground(points[i].x, points[i].z);
         least[i] = ground > kSeaLevel ? (std::max)(kSea * 0.7f, ground + kOverLand) : kSea;
+        least[i] = (std::max)(least[i], ownRails(points[i].x, points[i].z, along[i]) + kOverRails);
     }
     // (pointed at the top of something, it may go up there)
     const float cap = (std::max)({kHighest, from, (std::min)(least.back(), 90.0f)});
@@ -514,7 +530,7 @@ const char *JourneyLine::blocked(const std::vector<Pnt3f> &points, bool joining)
     for (size_t i = 1; i < points.size(); ++i)
     {
         const Pnt3f &p = points[i];
-        if (p.x < -1800.0f || p.x > 700.0f || p.z < -700.0f || p.z > 1800.0f)
+        if (p.x < kWest || p.x > kEast || p.z < kNorth || p.z > kSouth)
             return "There is only open sea out there";
         const Pnt3f d = minus(p, points[i - 1]);
         const float flat = (std::max)(0.01f, sqrtf(d.x * d.x + d.z * d.z));
@@ -539,6 +555,7 @@ JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
 {
     Plan plan;
     plan.part = part;
+    plan.target = target;
     if (m_samples.empty())
         return plan;
     if (meansOld(target))
@@ -590,6 +607,27 @@ JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
     spaced(plan, points);
     plan.why = steep ? "Too steep into the station from here" : blocked(points, false);
     return plan;
+}
+
+JourneyLine::Plan JourneyLine::planAbout(Part part, const Pnt3f &target) const
+{
+    Plan wanted = plan(part, target);
+    if (wanted.ok() || m_samples.empty())
+        return wanted;
+    const Pnt3f from = end();
+    const float dx = target.x - from.x, dz = target.z - from.z;
+    for (float part_ : {1.0f, 0.6f})
+        for (float turn : {0.0f, 0.2f, -0.2f, 0.42f, -0.42f, 0.7f, -0.7f})
+        {
+            if (part_ == 1.0f && turn == 0.0f)
+                continue;
+            const float c = cosf(turn) * part_, s = sinf(turn) * part_;
+            Plan other =
+                plan(part, Pnt3f(from.x + dx * c - dz * s, target.y, from.z + dx * s + dz * c));
+            if (other.ok())
+                return other;
+        }
+    return wanted;
 }
 
 // Its control points: even steps along the way worked out.

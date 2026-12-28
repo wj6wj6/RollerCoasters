@@ -34,6 +34,7 @@
 #include "Mobs.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
+#include "Isles.h"
 #include "StormIsle.h"
 #include "TexturePack.h"
 #include "WaterFlow.h"
@@ -226,7 +227,8 @@ namespace
 {
 const char *saveName(bool flat, LandWorld::Isle isle)
 {
-    return flat ? "flat" : (isle == LandWorld::Isle::Storm ? "storm" : "island");
+    constexpr const char *kNames[] = {"island", "storm", "frost", "ember", "canyon", "elder"};
+    return flat ? "flat" : kNames[static_cast<int>(isle)];
 }
 
 // What a save of this island must have been made by (WorldSave.h): the
@@ -236,8 +238,9 @@ std::string saveKey(bool flat, LandWorld::Isle isle)
     return std::string(saveName(flat, isle)) + " " + __DATE__ " " __TIME__ + " | " +
            Land::buildStamps() + " | " + OceanWorld::buildStamp() + " | " +
            WorldShape::buildStamp() + " | " + StormIsle::buildStamp() + " | " +
-           WaterFlow::buildStamp() + " | " + PixelArt::buildStamp() + " | " +
-           std::to_string(kSizeX) + "x" + std::to_string(kSizeY) + "x" + std::to_string(kSizeZ);
+           Isles::buildStamp() + " | " + WaterFlow::buildStamp() + " | " + PixelArt::buildStamp() +
+           " | " + std::to_string(kSizeX) + "x" + std::to_string(kSizeY) + "x" +
+           std::to_string(kSizeZ);
 }
 
 std::vector<std::vector<unsigned char> *> gridLayers(Grid &g)
@@ -396,6 +399,8 @@ void LandWorld::buildScene(Scene &s, bool flat)
             progress.cancel = &s.cancel;
             if (s.isle == Isle::Storm)
                 buildStorm(s.grid, s.extras, progress);
+            else if (s.isle != Isle::Home)
+                buildIsle(static_cast<int>(s.isle), s.grid, s.extras, progress);
             else
                 buildScenery(s.grid, s.extras, progress);
         }

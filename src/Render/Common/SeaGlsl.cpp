@@ -1516,11 +1516,15 @@ uniform float uUnder;      // 1 under water: the sea's own grade
 uniform float uEntry;      // lens crossing the surface, from air to clear water
 // ADR 0045: a map that sleeps in grey but for the circles woken on it (x, z,
 // radius, how soft the edge is), each with a rim of light (its colour, and
-// how strong); uWakeOn 0 in every other world.
+// how strong), and for what has been woken before (uWakeMap, over a square:
+// its middle, 1 / its side, whether there is one); uWakeOn 0 in every other
+// world.
 uniform int uWakeOn;
 uniform float uWakeSky; // how awake the sky is, 0 to 1
 uniform vec4 uWake[4];
 uniform vec4 uWakeRim[4];
+uniform vec4 uWakeArea;
+uniform sampler2D uWakeMap;
 uniform sampler2D uDepth;
 uniform mat4 uInvViewProj;
 
@@ -1565,6 +1569,9 @@ void main()
         if (depth < 1.0) {
             vec4 at = uInvViewProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
             at.xyz /= at.w;
+            vec2 on = (at.xz - uWakeArea.xy) * uWakeArea.z + 0.5;
+            if (uWakeArea.w > 0.0 && all(greaterThan(on, vec2(0.0))) && all(lessThan(on, vec2(1.0))))
+                awake = max(awake, texture2D(uWakeMap, on).r);
             for (int i = 0; i < 4; ++i) {
                 float away = distance(at.xz, uWake[i].xy);
                 float edge = uWake[i].z - away;

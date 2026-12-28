@@ -22,13 +22,11 @@ using namespace Land;
 
 namespace
 {
-constexpr float kStormAway = 1060.0f; // along x and along z: 1,500 units off
-
 const float kPieceSize = static_cast<float>(kChunk) * kBlock;
 
-// The sea bed's faces round the lighthouse island: how far out from its
+// The sea bed's faces round each of the other islands: how far out from its
 // middle, and how wide a step of it is (as OceanWorld's blocks).
-constexpr float kBedReach = 390.0f;
+constexpr float kBedReach = 480.0f;
 constexpr float kBedStep = 5.0f;
 
 void move(BlockMesh::PackedChunk &chunk, float x, float z)
@@ -164,13 +162,13 @@ void addHalt(Batches &batches)
         }
 }
 
-// The terraces of sand going down from the lighthouse island's shore to the
-// deep sea bed: a strip of level sand at a time, and the steps between them;
-// with the sea lamps.
-BlockMesh::PackedChunk stormBed()
+// The terraces of sand going down from an island's shore to the deep sea bed:
+// a strip of level sand at a time, and the steps between them.
+void addBed(int isle, std::vector<Vertex> &sand)
 {
     const int half = static_cast<int>(kBedReach / kBedStep);
     const int across = 2 * half;
+    const float left = Isles::kMiddleX - kBedReach, top = Isles::kMiddleZ - kBedReach;
     std::vector<float> height(static_cast<size_t>(across) * static_cast<size_t>(across));
     const auto at = [&](int x, int z) -> float & {
         return height[static_cast<size_t>(x) * static_cast<size_t>(across) +
@@ -179,13 +177,11 @@ BlockMesh::PackedChunk stormBed()
     for (int x = 0; x < across; ++x)
         for (int z = 0; z < across; ++z)
         {
-            const float wx = (static_cast<float>(x - half) + 0.5f) * kBedStep;
-            const float wz = (static_cast<float>(z - half) + 0.5f) * kBedStep;
-            const float bed = StormIsle::bed(wx, wz);
+            const float wx = left + (static_cast<float>(x) + 0.5f) * kBedStep;
+            const float wz = top + (static_cast<float>(z) + 0.5f) * kBedStep;
+            const float bed = Isles::bed(isle, wx, wz);
             at(x, z) = bed < 0.0f ? bed : -kBlock * 2.0f; // (under the island: its own depth)
         }
-    Batches batches(LandTextures::TEXTURE_COUNT);
-    std::vector<Vertex> &sand = batches[LandTextures::SAND];
     for (int z = 0; z < across; ++z)
         for (int x = 0; x < across;)
         {
@@ -193,8 +189,8 @@ BlockMesh::PackedChunk stormBed()
             int end = x + 1;
             while (end < across && at(end, z) == y)
                 ++end;
-            const float corner[3] = {static_cast<float>(x - half) * kBedStep, y,
-                                     static_cast<float>(z - half) * kBedStep};
+            const float corner[3] = {left + static_cast<float>(x) * kBedStep, y,
+                                     top + static_cast<float>(z) * kBedStep};
             const float size[3] = {static_cast<float>(end - x) * kBedStep, 0.0f, kBedStep};
             const float repeat[2] = {size[0] / kBlock, kBedStep / kBlock};
             addFace(sand, kFaces[2], corner, size, repeat);
@@ -207,14 +203,25 @@ BlockMesh::PackedChunk stormBed()
                 const int nx = x + kFaces[f].normal[0], nz = z + kFaces[f].normal[2];
                 if (nx < 0 || nz < 0 || nx >= across || nz >= across || at(nx, nz) >= at(x, z))
                     continue;
-                const float corner[3] = {static_cast<float>(x - half) * kBedStep, at(nx, nz),
-                                         static_cast<float>(z - half) * kBedStep};
+                const float corner[3] = {left + static_cast<float>(x) * kBedStep, at(nx, nz),
+                                         top + static_cast<float>(z) * kBedStep};
                 const float size[3] = {kBedStep, at(x, z) - at(nx, nz), kBedStep};
                 const float repeat[2] = {kBedStep / kBlock, size[1] / kBlock};
                 addFace(sand, kFaces[f], corner, size, repeat);
             }
-    addSeaLamps(batches);
-    addHalt(batches);
+}
+
+// ... and what stands in the sea on the way to the lighthouse island.
+BlockMesh::PackedChunk bedMesh(int isle)
+{
+    Batches batches(LandTextures::TEXTURE_COUNT);
+    if (isle != Archipelago::HOME)
+        addBed(isle, batches[LandTextures::SAND]);
+    if (isle == Archipelago::STORM)
+    {
+        addSeaLamps(batches);
+        addHalt(batches);
+    }
     std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
     for (size_t t = 0; t < numbers.size(); ++t)
         numbers[t] = static_cast<unsigned int>(t);
@@ -255,12 +262,22 @@ bool isBuilding(int block)
 
 float Archipelago::middleX(int isle)
 {
-    return isle == STORM ? -kStormAway : 0.0f;
+    return Isles::originX(isle);
 }
 
 float Archipelago::middleZ(int isle)
 {
-    return isle == STORM ? kStormAway : 0.0f;
+    return Isles::originZ(isle);
+}
+
+void Archipelago::place(int which, float ground[3], float mark[3])
+{
+    const Isles::Site &at = Isles::site(which);
+    const float x = Isles::siteX(which), z = Isles::siteZ(which);
+    ground[0] = mark[0] = middleX(at.isle) + x;
+    ground[2] = mark[2] = middleZ(at.isle) + z;
+    ground[1] = at.flat > 0.0f || at.beacon ? at.level : fmaxf(0.0f, Isles::ground(at.isle, x, z));
+    mark[1] = (at.flat > 0.0f || at.beacon ? at.level : 0.0f) + at.top;
 }
 
 void Archipelago::seaLamp(int which, float at[3])
@@ -277,8 +294,8 @@ void Archipelago::seaLamp(int which, float at[3])
 
 void Archipelago::onTheWay(float along, float side, float &x, float &z)
 {
-    x = -147.0f - 0.758f * along + 0.652f * side;
-    z = 274.0f + 0.652f * along + 0.758f * side;
+    x = -147.0f - 0.749f * along + 0.6625f * side;
+    z = 274.0f + 0.6625f * along + 0.749f * side;
 }
 
 void Archipelago::halt(float at[3])
@@ -289,32 +306,56 @@ void Archipelago::halt(float at[3])
 
 float Archipelago::inland(float x, float z)
 {
-    // (past its reach the lighthouse island's shore is only further off)
-    return fmaxf(WorldShape::inland(x, z),
-                 StormIsle::inland(x - middleX(STORM), z - middleZ(STORM)));
+    float best = WorldShape::inland(x, z);
+    for (int which = HOME + 1; which < ISLES; ++which)
+    {
+        const float lx = x - middleX(which), lz = z - middleZ(which);
+        // (it is never more than this: most of them need not be asked)
+        const float most = 392.0f - fmaxf(fabsf(lx - Isles::kMiddleX), fabsf(lz - Isles::kMiddleZ));
+        if (most > best)
+            best = fmaxf(best, Isles::inland(which, lx, lz));
+    }
+    return best;
+}
+
+int Archipelago::isleAt(float x, float z)
+{
+    for (int which = 0; which < ISLES; ++which)
+    {
+        const float lx = x - middleX(which), lz = z - middleZ(which);
+        if (Grid::insideColumn(blockOf(lx), blockOf(lz)) && Isles::inland(which, lx, lz) > 0.0f)
+            return which;
+    }
+    return -1;
 }
 
 SeaPlan::CoastArea Archipelago::coastArea()
 {
     SeaPlan::CoastArea area;
-    area.x = -430.0f;
-    area.z = 430.0f;
-    area.span = 2560.0f;
-    area.size = 512; // (5 units a texel, as the one island's)
+    area.x = -940.0f;
+    area.z = 990.0f;
+    area.span = 3280.0f;
+    area.size = 656; // (5 units a texel, as the one island's)
     area.inland = inland;
     return area;
 }
 
 float Archipelago::seaBed(float x, float z)
 {
-    return fmaxf(OceanWorld::seaFloor(x, z),
-                 StormIsle::bed(x - middleX(STORM), z - middleZ(STORM)));
+    float best = OceanWorld::seaFloor(x, z);
+    for (int which = HOME + 1; which < ISLES; ++which)
+    {
+        const float lx = x - middleX(which), lz = z - middleZ(which);
+        if (fmaxf(fabsf(lx - Isles::kMiddleX), fabsf(lz - Isles::kMiddleZ)) < kBedReach)
+            best = fmaxf(best, Isles::bed(which, lx, lz));
+    }
+    return best;
 }
 
 Archipelago::Archipelago()
 {
-    m_isles[HOME] = std::make_unique<LandWorld>(LandWorld::Isle::Home);
-    m_isles[STORM] = std::make_unique<LandWorld>(LandWorld::Isle::Storm);
+    for (int which = 0; which < ISLES; ++which)
+        m_isles[which] = std::make_unique<LandWorld>(static_cast<LandWorld::Isle>(which));
     for (Size(&levels)[kLevels] : m_size)
         for (int level = 0; level < kLevels; ++level)
         {
@@ -324,7 +365,7 @@ Archipelago::Archipelago()
             levels[level].first = m_pieceCount;
             m_pieceCount += levels[level].x * levels[level].z;
         }
-    ++m_pieceCount; // the sea bed
+    m_pieceCount += ISLES; // the sea bed
     m_versions = std::vector<std::atomic<uint32_t>>(static_cast<size_t>(m_pieceCount));
     m_empty.assign(static_cast<size_t>(m_pieceCount), 0);
 }
@@ -392,9 +433,10 @@ bool Archipelago::prepare(const std::atomic<bool> &cancel)
 float Archipelago::progress() const
 {
     // (LandWorld::progress() gives 0.7 for a grid that is there)
-    const float grids = fminf(1.0f, m_isles[HOME]->progress(false) / 0.7f) * 0.7f +
-                        fminf(1.0f, m_isles[STORM]->progress(false) / 0.7f) * 0.2f;
-    return grids + 0.05f * static_cast<float>(m_prepared.load());
+    float grids = 0.0f;
+    for (const std::unique_ptr<LandWorld> &isle : m_isles)
+        grids += fminf(1.0f, isle->progress(false) / 0.7f);
+    return 0.9f * grids / static_cast<float>(ISLES) + 0.05f * static_cast<float>(m_prepared.load());
 }
 
 bool Archipelago::loadingSave() const
@@ -417,11 +459,14 @@ std::vector<Archipelago::Mesh> Archipelago::coarseMeshes() const
                     move(mesh.chunk, middleX(which), middleZ(which));
                     meshes.push_back(std::move(mesh));
                 }
-    Mesh bed;
-    bed.number = bedNumber();
-    bed.chunk = stormBed();
-    move(bed.chunk, middleX(STORM), middleZ(STORM));
-    meshes.push_back(std::move(bed));
+    for (int which = HOME + 1; which < ISLES; ++which)
+    {
+        Mesh bed;
+        bed.number = bedNumber(which);
+        bed.chunk = bedMesh(which);
+        move(bed.chunk, middleX(which), middleZ(which));
+        meshes.push_back(std::move(bed));
+    }
     return meshes;
 }
 
@@ -462,12 +507,18 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece)
 bool Archipelago::landmark(const Piece &piece)
 {
     // (all of it: a part left to the simpler cells stands beside the rest)
-    constexpr float kRound = 16.0f;
     const float size = kPieceSize * static_cast<float>(1 << piece.level);
-    const float x = StormIsle::kTowerX - kGridLo[0] - static_cast<float>(piece.cx) * size;
-    const float z = StormIsle::kTowerZ - kGridLo[1] - static_cast<float>(piece.cz) * size;
-    return piece.isle == STORM && x > -kRound && x < size + kRound && z > -kRound &&
-           z < size + kRound;
+    for (int i = 0; i < Isles::SITES; ++i)
+    {
+        if (Isles::site(i).isle != piece.isle || !Isles::site(i).beacon)
+            continue;
+        const float round = i == Isles::ELDER_TREE ? 62.0f : 16.0f;
+        const float x = Isles::siteX(i) - kGridLo[0] - static_cast<float>(piece.cx) * size;
+        const float z = Isles::siteZ(i) - kGridLo[1] - static_cast<float>(piece.cz) * size;
+        if (x > -round && x < size + round && z > -round && z < size + round)
+            return true;
+    }
+    return false;
 }
 
 void Archipelago::ask(const float eye[3], std::vector<Piece> &wanted)
@@ -586,6 +637,18 @@ bool Archipelago::builtUp(float x, float y, float z) const
     halt(at);
     if (fabsf(x - at[0]) < 6.0f && fabsf(z - at[2]) < 6.0f && y < at[1] + 9.0f)
         return true;
+    // the towers and the temple, whatever they are built of
+    for (int i = 0; i < Isles::SITES; ++i)
+    {
+        const Isles::Site &tower = Isles::site(i);
+        if ((!tower.beacon && i != Isles::LOST_TEMPLE) || i == Isles::LIGHTHOUSE)
+            continue;
+        const float dx = x - middleX(tower.isle) - Isles::siteX(i);
+        const float dz = z - middleZ(tower.isle) - Isles::siteZ(i);
+        const float round = i == Isles::LOST_TEMPLE ? 33.0f : 19.0f;
+        if (dx * dx + dz * dz < round * round && y < tower.level + tower.top + 14.0f)
+            return true;
+    }
     return isBuilding(blockAt(x, y, z));
 }
 
@@ -596,14 +659,14 @@ float Archipelago::ground(float x, float z) const
         {
             const float lx = x - middleX(which), lz = z - middleZ(which);
             const int bx = blockOf(lx), bz = blockOf(lz);
-            const bool land = which == HOME ? onIsland(bx, bz) : StormIsle::inland(lx, lz) > 0.0f;
-            if (!Grid::insideColumn(bx, bz) || !land)
+            if (!Grid::insideColumn(bx, bz) || (which == HOME && !onIsland(bx, bz)))
                 continue;
             const Grid &grid = m_isles[which]->grid();
             for (int j = kMaxY; j >= kMinY; --j)
             {
                 const int b = grid.get(bx, j, bz);
-                if (b != AIR && b != WATER && !isGrowth(b))
+                // (a lake's surface, but not the sea's)
+                if (b != AIR && (b != WATER || j > 0) && !isGrowth(b))
                     return static_cast<float>(j + 1) * kBlock;
             }
         }
@@ -786,10 +849,13 @@ bool Archipelago::supports(const std::vector<float> &path, BlockMesh::PackedChun
     // (a stretch is far shorter than the way between two islands)
     const size_t half = path.size() / 6 * 3;
     const auto away = [&](int which) {
-        const float dx = path[half] - middleX(which), dz = path[half + 2] - middleZ(which);
+        const float dx = path[half] - middleX(which) - (which == HOME ? 0.0f : Isles::kMiddleX);
+        const float dz = path[half + 2] - middleZ(which) - (which == HOME ? 0.0f : Isles::kMiddleZ);
         return dx * dx + dz * dz;
     };
-    const int which = away(STORM) < away(HOME) ? STORM : HOME;
+    int which = HOME;
+    for (int other = HOME + 1; other < ISLES; ++other)
+        which = away(other) < away(which) ? other : which;
     std::vector<float> local = path;
     for (size_t i = 0; i + 2 < local.size(); i += 3)
     {
