@@ -170,10 +170,12 @@ class GameMenu
     bool done(TrainWindow &tw, ui::Gui &gui, int row);
 
     Screen m_screen = Screen::None;
-    bool m_riding = false;      // left the title: Esc and Back lead to the game menu
-    int m_worldSelected = 0;    // Select World: 0 the island, 1 the flat grass
-    bool m_guiHasMouse = false; // a press on the hotbar: its drag and release go there too
-    double m_now = 0.0;         // the time input() was last given, for useSlot()
+    std::string m_cardMemory;       // F3's line for the graphics card's memory
+    double m_cardMemoryRead = -1e9; // when it was read (PerfStats::clock)
+    bool m_riding = false;          // left the title: Esc and Back lead to the game menu
+    int m_worldSelected = 0;        // Select World: 0 the island, 1 the flat grass
+    bool m_guiHasMouse = false;     // a press on the hotbar: its drag and release go there too
+    double m_now = 0.0;             // the time input() was last given, for useSlot()
     int m_packScroll = 0;
     // Controls: the first row in view, and the command (and its first or
     // second key) waiting for a new key, -1 when none; a modifier held

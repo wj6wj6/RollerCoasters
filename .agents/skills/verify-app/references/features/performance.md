@@ -13,9 +13,12 @@
 ## 有什麼
 
 - F3（`Controls` 的 `Performance Screen`，可改鍵）切換效能畫面，像方塊遊戲的 F3 除錯畫面，灰底白字蓋在場景上，取代左上角按鍵提示：
-  - 左上：版本、最近一秒畫了幾幀（`T: vsync`：`Run` 或 Lighting 是 `Shader` 時每次螢幕更新都畫一幀，其他時候只在需要時重畫，所以完全靜止時這個數字很低；顯示卡能跑多快看 `Frame cost` 的可達 fps）、`Frame cost`（CPU 與 GPU 較慢者，不含等螢幕；60 fps 內綠、30 fps 內黃、更慢紅）與可達 fps、CPU／GPU 毫秒、最小／平均／最大、視窗大小、記憶體（`Mem:` 工作集，括號內是 committed，Windows 的 private bytes；`--benchmark` 報告也有）、相機、Graphics 預設檔與細項、世界（海、雨）與列車狀態、顯示卡與 OpenGL 版本。
+  - 左上：版本、最近一秒畫了幾幀（`T: vsync`：`Run` 或 Lighting 是 `Shader` 時每次螢幕更新都畫一幀，其他時候只在需要時重畫，所以完全靜止時這個數字很低；顯示卡能跑多快看 `Frame cost` 的可達 fps）、`Frame cost`（CPU 與 GPU 較慢者，不含等螢幕；60 fps 內綠、30 fps 內黃、更慢紅）與可達 fps、CPU／GPU 毫秒、最小／平均／最大、瓶頸與 1% low（見下）、視窗大小、DLSS 或 Render Scale 的內部解析度、記憶體（`Mem:` 工作集，括號內是 committed，Windows 的 private bytes；`--benchmark` 報告也有）、顯示卡記憶體（`GPU mem:` 本程式用量與系統允許的上限，只有 Vulkan）、相機、Graphics 預設檔與細項、世界（海、雨）與列車狀態、顯示卡與 OpenGL 版本。
   - 右上：每個階段（Update、Setup、Shadow maps、Ray tracing、Reflection、Scene、Post effects、Overlay、Interface、Swap / wait）與每種景物（Land、Ocean、Track、Supports、Train、Water & glass，跨所有 pass 加總）的 CPU 與 GPU 毫秒，右邊比例條是佔一幀成本的比例。
-  - 左下：最近幀的成本長條圖，白線是 60 與 30 FPS。
+  - 左下：最近幀的長條圖。彩色是成本，後面的灰色是到下一幀開始的間隔（多出來的就是等待），所以成本低但畫面頓住時也看得到。白線是 120、60 與 30 FPS，頂端依最慢的一幀在 12.5、25、50… 400 ms 之間換。
+- `Limited by:` 說明幀率卡在哪裡：`Max FPS`、`the screen (vsync)`、`the driver`、`Frame Generation or the driver`、`GPU`、`CPU`，或 `nothing moving`（畫面靜止，需要時才畫）。
+- `1% low:` 是最近 10 秒（最多 600 幀）最慢的百分之一間隔換算的 fps，滿 100 個間隔才顯示。畫面靜止、關掉 F3 的時間不算間隔。
+- Frame Generation 有補幀時多一行 `216 fps shown (4.0x Frame Generation)`：螢幕實際收到的張數，第一行的 fps 與 1% low 仍是遊戲自己畫的幀。還沒補幀時改寫狀態，例如 `Frame Generation: Warming up`。
 - 開著時至少每 0.25 秒重畫一次，數字才會更新；關閉時不計時（零成本）。
 - 幀率上限：`Video Settings` 的 `Max FPS`（在 `Graphics` 旁，不受預設檔影響）（30、60、90、120、144、`Display`，預設 60，立刻生效並存在 `data/options.txt` 的 `maxFps`）。`Run` 開著或 Lighting 是 `Shader` 時，畫面不再跟著螢幕更新率一直畫，依固定週期安排下一幀；選 `Display` 回到改前（每次螢幕更新都畫）。F3 第二行顯示 `(T: 60 max, vsync)`。自動模式（`smoke`、截圖、`--benchmark`）不設上限。
 - `RollerCoasters.exe --benchmark <report.txt>`：列車行駛、不等 vsync，先畫 30 幀暖機，再量 300 幀（`--frames` 可改，最多 600），把報告寫到檔案並印出；可配合所有場景參數（`--camera`、`--light`、`--water`、`--size`…）。
@@ -27,6 +30,7 @@
 ## 怎麼用 CLI 驅動
 
 - `pwsh -File scripts/control-app.ps1 benchmark`：預設情境（Train、Graphics: High）；`-AppArgs` 加場景參數，例如 `-AppArgs '--camera','world','--light','off'`。報告在 `out/verify/<Name>.txt`。
+- 報告在 `shown:` 後面列 `1% low:`；有補幀時再列 `frame generation: 716 pictures for 179 frames (4.00x), 96 fps on the screen`。開頭列出 `GPU mem:`、`DLSS:` 或 `Render Scale`、`Frame Generation:`（有才寫）。
 - 固定情境（`control-app.ps1` 的 `$Benchmarks`，`list` 會列出）：`benchmark -Name island-chase` 是 Chase 相機跟著列車沿島東側往海邊下坡，Graphics: High（陰影、bloom、god rays、SSAO）加水面與倒影，15:00，1475×900。比較改前改後都用它，報告貼前五大成本與各階段、Land、Ocean 的 CPU／GPU。
 - 比較前後時固定 `--size`，因為成本和像素數成正比。
 
@@ -37,6 +41,8 @@
 - `Swap / wait` 包含等 vsync 的時間，不算成本；`--benchmark` 關掉 vsync。驅動的幀率上限也算在這裡：筆電的 Radeon 860M 開著 Radeon Chill（AMD Software 的 60 fps 上限）時，Vulkan 跑幾秒後每幀在 present 睡到 16.67 ms，Swap / wait 就比 `Frame cost` 長。`--benchmark` 報告的 `shown:` 一行是實際的幀間隔，被卡住時寫「held back by the screen or the driver」；比較顯示卡時先關掉 Radeon Chill，或只看成本。
 - GPU 時間要 OpenGL 3.3 的 timestamp query；沒有時 GPU 欄顯示 `-`，`Frame cost` 只剩 CPU。GPU 時間晚三幀才回來。Renderer 選 Vulkan 時（步驟 10j 起）也有每個階段與景物的 GPU 時間，由 Vulkan 的 timestamp 量；Lighting 關時只有 Scene、Interface 與島、軌道、列車、水。Vulkan 的 CPU 欄是錄命令的時間，等顯卡與畫面的時間在 Swap / wait（步驟 10k 起），所以 CPU 欄的各段可以和 OpenGL 對照。
 - `Ray tracing` 一行（只有 Vulkan、`RT …` 開關開著時不是 0）是光線追蹤自己的 pass：重建光線的場景、陰影圖的 tile、相機深度與間接光。`RT Shadows` 的光線在畫場景的 shader 裡射，算在 Scene；`RT Reflections` 的算在 Post effects。要看它們花多少，開關各量一次相減。
+- Frame Generation 補幀花的 GPU 時間不在各階段裡（Streamline 自己送出），所以開著時 `Frame cost` 與 `could run` 偏樂觀，`Limited by` 也只能寫「Frame Generation or the driver」。
+- `GPU mem` 是驅動給的估計值（`VK_EXT_memory_budget`），上限會隨其他程式的用量改變；驅動沒有這個擴充時不顯示。
 - 景物時間（Land 等）巢狀在階段裡，加總會超過一幀，不要和階段相加。
 - Debug 組態的 CPU 時間比 Release 慢很多倍，量效能用 Release。
 - 有內顯與獨顯的筆電，exe 匯出 `NvOptimusEnablement`、`AmdPowerXpressRequestHighPerformance` 要求用獨顯（`src/App/main.cpp`）；看 F3 或報告的顯示卡行確認實際用哪張。Windows「圖形設定」對這支 exe 選了省電時仍可能用內顯。內顯（AMD 860M）在 Quit to Title 後不會把刪掉的 buffer 還給系統，量記憶體時要記下是哪張卡。
@@ -47,6 +53,7 @@
 - Windows 限幀等待：以 Classic Faithful 32x、High、60 FPS 跑 Auto Ride，比較前景及被遮住時的幀間隔 P95 和超過 25 ms 次數。確認輸入可提前喚醒、F5／F6 與關窗有回應。請用一般播放路徑量測，截圖與 benchmark 會略過限幀。
 - 進入世界按 F3：左上、右上、左下三塊出現，不擋住快捷欄；再按 F3 消失，左上角按鍵提示回來；F1 隱藏全部。
 - Lighting 是 Shader、列車行駛：fps 接近 30 或更高，右上 Shadow maps、Scene、Post effects 有 CPU 與 GPU 數字；Lighting 是 Classic：Shadow maps、Reflection、Post effects 變 0。
+- `Max FPS: 60` 時 `Limited by: Max FPS`；改成 `Display` 後 Vulkan 顯示 `the screen (vsync)`，顯示卡跟不上時是 `GPU`。開 DLSS 與 Frame Generation 重開遊戲：第二行變成 `no vsync`，出現 `fps shown` 與 `DLSS: 1573x960 -> 2360x1440` 這種解析度；開選單時補幀暫停，關閉後恢復。把視窗縮到最小，左欄不能蓋到左下的圖表。
 - 拖曳視角時圖表長條變密；全螢幕（F11）後 `Window` 跟著變，成本變大。
 - 在 `Controls` 把 `Performance Screen` 改成別的鍵，新鍵有效、F3 失效。
 - 測試影格生成時依[前景驗證](startup-and-panel.md#frame-generation)核對 Windows 視窗焦點與呈現倍率。記錄顯示卡、驅動、視窗大小，以及 `benchmark` 報告中的前五大成本與 `Mem`。
