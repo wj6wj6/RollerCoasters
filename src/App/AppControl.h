@@ -135,6 +135,7 @@ struct Options
     // track that passes it; --trial-at: so many seconds after the launch
     int trial = 0;
     bool trialSolved = false;
+    int trialPart = 0; // race:<1-9>: that part of the game
     float trialAt = -1.0f;
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put

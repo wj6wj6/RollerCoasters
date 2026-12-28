@@ -214,6 +214,13 @@ bool readTrial(const char *text, Options &options)
             options.trial = 7 + i;
             return true;
         }
+    // a course of Coaster Race, its first screen, two players, the winners
+    if (value.size() == 6 && value.compare(0, 5, "race:") == 0 && value[5] >= '1' &&
+        value[5] <= '9')
+    {
+        options.trialPart = value[5] - '0';
+        return readTrial("race", options);
+    }
     options.trialSolved = value.size() == 8 && value.substr(1) == ":solved";
     if ((value.size() != 1 && !options.trialSolved) || value[0] < '1' || value[0] > '6')
         return false;
@@ -451,7 +458,7 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
-        "                      [--trial <1-6>[:solved]|rush|shoot|photo|race|park|\n"
+        "                      [--trial <1-6>[:solved]|rush|shoot|photo|race[:1-9]|park|\n"
         "                                             beat|escape|stop|survive|\n"
         "                                             smash|guard|snake|twist|\n"
         "                                             dispatch|mine\n"

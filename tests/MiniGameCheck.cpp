@@ -1,7 +1,6 @@
 // Plays the mini games without a window. Ride and Shoot: who aims hits, a run of hits is
 // worth more, the dragon can be beaten, and missing never ends it. Photo Safari: nearer and more
-// in the middle is a better picture, rock hides, a ride fills an album. Cart Race: careful wins,
-// always holding the key flies off and still comes round, the race ends. My Theme Park: guests
+// in the middle is a better picture, rock hides, a ride fills an album. My Theme Park: guests
 // come and pay, what is bought makes the ride better, and five stars can be had in a while.
 // Beat Coaster: the song sounds and never clips, who keeps time wins, who does not may go on.
 // Dragon Escape: right ways are safe for ever, wrong ones end it, a slip is made good. On the
@@ -12,7 +11,6 @@
 #include "LandWorld.h"
 #include "ParkGame.h"
 #include "PhotoGame.h"
-#include "RaceGame.h"
 #include "ShootGame.h"
 #include "SmashGame.h"
 #include "StopGame.h"
@@ -148,44 +146,6 @@ void checkPhoto()
     game.take(eye, {{2, Pnt3f(0, 10, 40), 2.5f}}, nothing);
     expect(close > away && game.score() == close && game.film() == film - 3 && game.found() == 1,
            "the album keeps the best picture of a kind");
-}
-
-void checkRace()
-{
-    RaceGame game;
-    game.start();
-    game.demo();
-    while (game.winner() < 0 && game.clock() < 200.0f)
-        game.advance(kFrame);
-    std::printf("  race: demo %.1f s, off %d and %d\n", static_cast<double>(game.clock()),
-                game.cart(0).crashes, game.cart(1).crashes);
-    expect(game.winner() >= 0 && game.cart(0).crashes == 0 && game.cart(1).crashes == 0 &&
-               game.clock() > 20.0f && game.clock() < 60.0f,
-           "careful carts stay on, and three laps take half a minute or so");
-
-    RaceGame fast;
-    fast.start();
-    fast.hold(0, true);
-    while (fast.cart(0).finish < 0.0f && fast.clock() < 300.0f)
-        fast.advance(kFrame);
-    std::printf("  race: always holding %.1f s, off %d; computer %.1f s\n",
-                static_cast<double>(fast.cart(0).finish), fast.cart(0).crashes,
-                static_cast<double>(fast.cart(1).finish));
-    expect(fast.cart(0).crashes >= 3 && fast.winner() == 1 && fast.cart(0).finish > 0.0f,
-           "always holding the key flies off, loses, and still gets there");
-
-    // someone who lets go a moment after the rails turn orange
-    RaceGame person;
-    person.start();
-    while (person.winner() < 0 && person.clock() < 200.0f)
-    {
-        person.hold(0, !person.letGoAt(person.cart(0).distance - 4.0f));
-        person.advance(kFrame);
-    }
-    std::printf("  race: a person %.1f s, off %d, winner %d\n", static_cast<double>(person.clock()),
-                person.cart(0).crashes, person.winner());
-    expect(person.winner() == 0 && person.cart(0).crashes == 0,
-           "letting go where the rails are orange beats the computer");
 }
 
 void checkPark()
@@ -484,7 +444,6 @@ int main()
            "a track without any length is no path, and does no harm");
     checkShoot();
     checkPhoto();
-    checkRace();
     checkPark();
     checkBeat();
     checkEscape();

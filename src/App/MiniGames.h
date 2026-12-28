@@ -53,7 +53,7 @@ class MiniGames
     {
         return m_game != nullptr;
     }
-    void enter(Kind kind);
+    void enter(Kind kind, int part = 0);
     void leave();
     // Is the track there to be edited, and the hotbar to be used? (Always
     // when no game is played.)
@@ -72,7 +72,7 @@ class MiniGames
 
     // --trial with a game's name (AppControl.cpp): plays itself for so long,
     // then stands still.
-    void preview(Kind kind, float seconds);
+    void preview(Kind kind, float seconds, int part = 0);
 
   private:
     void beginOnce();
