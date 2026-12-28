@@ -173,6 +173,39 @@ void checkShop()
     expect(!game.riding() && game.sinceRide() < 1.0f, "a ride goes once round and ends");
 }
 
+// Does what the first steps say and nothing else.
+void checkSteps()
+{
+    ParkGame game;
+    game.start();
+    std::string why, last;
+    while (game.step() > 0 && game.seconds() < 600.0f)
+    {
+        Buy about = Buy::Count;
+        const std::string text = game.stepText(about);
+        if (text != last)
+            std::printf("  step %d at %.0f s: %s\n", game.step(),
+                        static_cast<double>(game.seconds()), text.c_str());
+        last = text;
+        if (game.step() == 2 && !game.riding())
+            game.ride();
+        else if (about != Buy::Count && game.canBuy(about, why))
+        {
+            if (!ParkGame::part(about))
+                game.buy(about);
+            else
+                for (int at = CoasterLine::kFirst; at < CoasterLine::stretches(game.plot()); ++at)
+                    if (game.partAt(at) == Part::None && game.couldGo(about, at) &&
+                        game.build(about, at))
+                        break;
+        }
+        game.advance(kFrame);
+    }
+    expect(game.step() == 0 && game.stars() >= 2 && game.line().facts().over > 0,
+           "who does as the first steps say turns the guests upside down");
+    expect(game.seconds() < 360.0f, "... within six minutes");
+}
+
 // The loudest sample in so many seconds of sound.
 int loudest(double &clock, double seconds)
 {
@@ -222,6 +255,7 @@ int main()
     checkLine();
     checkShop();
     checkPlay();
+    checkSteps();
     checkSound();
     return failures == 0 ? 0 : 1;
 }

@@ -83,6 +83,7 @@ void ParkPlay::begin()
     m_job = m_game.lastJob();
     m_ended = m_game.finished();
     m_wasRiding = false;
+    m_welcome = m_game.step() == 1 && !m_apart;
     m_saveIn = 10.0f;
     hideTrain();
     show();
@@ -162,6 +163,8 @@ void ParkPlay::advance(float seconds)
 {
     m_clock += static_cast<double>(seconds);
     m_sure = (std::max)(0.0f, m_sure - seconds);
+    if (m_welcome)
+        return;
     for (int i = 0; i < (m_game.riding() ? 1 : m_fast); ++i)
         m_game.advance(seconds);
     hear();
@@ -199,6 +202,11 @@ bool ParkPlay::key(const InputEvent &e)
         return false;
     if (e.type != InputType::KeyDown || !m_tw.settings.run)
         return true;
+    if (m_welcome)
+    {
+        m_welcome = false;
+        return true;
+    }
     if (e.key != ' ')
         m_fast = m_fast >= 4 ? 1 : 2 * m_fast;
     else if (m_game.riding())
@@ -244,6 +252,8 @@ void ParkPlay::pointAt(int x, int y)
 
 bool ParkPlay::mouse(const InputEvent &e)
 {
+    if (m_welcome)
+        return true;
     if (m_game.riding())
     {
         if (e.type != InputType::Push)
@@ -362,9 +372,66 @@ void ParkPlay::layOut(ui::Gui &gui)
             layOutEnd(gui);
         return;
     }
-    layOutFacts(gui);
+    if (m_welcome)
+    {
+        layOutWelcome(gui);
+        return;
+    }
+    if (m_game.step() == 0 || m_game.step() > 2) // (one thing after the other)
+        layOutFacts(gui);
     layOutShop(gui);
     layOutHint(gui);
+    layOutStep(gui);
+}
+
+void ParkPlay::mark(ui::Gui &gui, const ui::Rect &r) const
+{
+    const float beat = 0.5f + 0.5f * sinf(static_cast<float>(fmod(m_clock, 60.0)) * 6.2831853f);
+    const ui::Color c = {255, 220, 60, static_cast<unsigned char>(130.0f + 125.0f * beat)};
+    gui.fill({r.x - 1, r.y - 1, r.w + 2, 2}, c);
+    gui.fill({r.x - 1, r.y + r.h - 1, r.w + 2, 2}, c);
+    gui.fill({r.x - 1, r.y, 2, r.h}, c);
+    gui.fill({r.x + r.w - 1, r.y, 2, r.h}, c);
+    const int tip = r.x - 5 - static_cast<int>(5.0f * beat), middle = r.y + r.h / 2;
+    for (int i = 0; i < 7; ++i)
+        gui.fill({tip - i, middle - i, 1, 2 * i + 1}, ui::kYellow);
+    gui.fill({tip - 18, middle - 2, 12, 5}, ui::kYellow);
+}
+
+void ParkPlay::layOutWelcome(ui::Gui &gui)
+{
+    static const char *const lines[] = {"1  Build a coaster from parts", "2  Guests pay to ride it",
+                                        "3  Buy loops, drops and more speed",
+                                        "4  Ride it yourself, any time"};
+    const int cx = gui.width() / 2, y = (std::max)(44, gui.height() / 2 - 72);
+    gui.fill({cx - 124, y, 248, 144}, {0, 0, 0, 215});
+    bigText(gui, cx, y + 9, "My Theme Park", 2, ui::kYellow);
+    gui.text(cx, y + 32, "Your goal: a coaster park with five stars", kGood, ui::Align::Center);
+    for (int i = 0; i < 4; ++i)
+        gui.text(cx - 96, y + 50 + 14 * i, lines[i]);
+    if (gui.button({cx - 75, y + 114, 150, 20}, "Start building", true, ui::kYellow))
+        m_welcome = false;
+}
+
+void ParkPlay::layOutStep(ui::Gui &gui) const
+{
+    const int step = m_game.step();
+    if (step == 0)
+        return;
+    Buy about = Buy::Count;
+    std::string text = m_game.stepText(about);
+    if (m_hand == Hand::Build && ParkGame::part(m_what))
+        text = std::string("Now click a green place on the track");
+    const std::string head =
+        "Step " + std::to_string(step) + " of " + std::to_string(ParkGame::kSteps);
+    const int cx = (std::max)((gui.width() - kShop) / 2 - 3, 0);
+    const int w =
+        (std::min)((std::max)(ui::PixelFont::textWidth(text) + 20, 180), gui.width() - kShop - 12);
+    const int y = gui.height() - 66;
+    gui.fill({cx - w / 2 - 1, y - 1, w + 2, 32}, ui::kYellow);
+    gui.fill({cx - w / 2, y, w, 30}, {30, 26, 8, 255});
+    gui.text(cx, y + 5, head, ui::kYellow, ui::Align::Center);
+    gui.text(cx, y + 17, text, ui::kWhite, ui::Align::Center);
 }
 
 void ParkPlay::layOutTop(ui::Gui &gui) const
@@ -372,18 +439,25 @@ void ParkPlay::layOutTop(ui::Gui &gui) const
     // (between the list of keys and the shop)
     const int cx =
         (std::min)((std::max)((gui.width() - kShop) / 2 + 8, 178), gui.width() - kShop - 94);
-    gui.fill({cx - 86, 4, 172, 36}, kBack);
-    gui.text(cx - 80, 8, "Coins " + std::to_string(m_game.coins()), ui::kYellow);
-    gui.text(cx + 80, 8, "Guests " + std::to_string(m_game.guests()), ui::kWhite, ui::Align::Right);
-    for (int i = 0; i < ParkGame::kStars; ++i)
-        TrialPlay::star(gui, cx - 28 + 12 * i, 17, i < m_game.stars());
     int guests = 0;
     float excitement = 0.0f;
     m_game.nextStar(guests, excitement);
+    gui.fill({cx - 86, 4, 172, 36}, kBack);
+    gui.text(cx - 80, 8, "Coins " + std::to_string(m_game.coins()), ui::kYellow);
+    gui.text(cx + 80, 8, guests > 0 ? "For the next star:" : "Goal reached!", ui::kGrey,
+             ui::Align::Right);
+    for (int i = 0; i < ParkGame::kStars; ++i)
+        TrialPlay::star(gui, cx - 28 + 12 * i, 17, i < m_game.stars());
     if (guests > 0)
-        gui.text(cx, 29,
-                 "Next: " + std::to_string(guests) + " guests, excitement " + number(excitement, 1),
-                 ui::kGrey, ui::Align::Center);
+    {
+        // (what the next star asks, and how much of it is there)
+        gui.text(cx - 80, 29,
+                 "Guests " + std::to_string(m_game.guests()) + "/" + std::to_string(guests),
+                 m_game.guests() >= guests ? kGood : ui::kWhite);
+        gui.text(cx + 80, 29,
+                 "Thrill " + number(m_game.excitement(), 1) + "/" + number(excitement, 1),
+                 m_game.excitement() >= excitement ? kGood : ui::kWhite, ui::Align::Right);
+    }
     else
         gui.text(cx, 29, "Five stars after " + clock(m_game.finishedAt()), kGood,
                  ui::Align::Center);
@@ -395,7 +469,7 @@ void ParkPlay::layOutTop(ui::Gui &gui) const
         const std::string text =
             std::string("Done: ") + job.text + "  +" + std::to_string(job.coins);
         const int w = ui::PixelFont::textWidth(text) + 12;
-        const int y = gui.height() - 50;
+        const int y = gui.height() - 86;
         gui.fill({cx - w / 2, y - 4, w, 16}, {60, 48, 0, 200});
         gui.text(cx, y, text, ui::kYellow, ui::Align::Center);
     }
@@ -410,7 +484,7 @@ void ParkPlay::layOutFacts(ui::Gui &gui) const
     const bool open = gui.isHovered({2, y, kWide, 23});
     gui.fill({2, y, kWide, open ? 77 : 37}, kBack);
     const float now = m_game.excitement();
-    gui.text(7, y + 4, "Excitement", ui::kYellow);
+    gui.text(7, y + 4, "Thrill", ui::kYellow);
     gui.text(kWide - 3, y + 4, number(now, 1), ui::kYellow, ui::Align::Right);
     // what it would be with the part in one's hand
     float then = now;
@@ -438,6 +512,8 @@ void ParkPlay::layOutFacts(ui::Gui &gui) const
     line("Seats, waiting",
          std::to_string(m_game.seats()) + ", " + std::to_string(m_game.waiting()));
     y += 6;
+    if (m_game.step() > 0) // (one thing to do at a time)
+        return;
     const std::vector<int> jobs = m_game.jobs(3);
     if (jobs.empty())
         return;
@@ -484,10 +560,15 @@ void ParkPlay::layOutShop(ui::Gui &gui)
     y += 19;
     const int first = m_tab == 0 ? 0 : static_cast<int>(Buy::Tree);
     const int last = m_tab == 0 ? static_cast<int>(Buy::Tree) : static_cast<int>(Buy::Count);
-    for (int i = first; i < last; ++i, y += kRow)
+    Buy wanted = Buy::Count; // by the first steps
+    m_game.stepText(wanted);
+    const bool guide = m_hand == Hand::Nothing;
+    for (int i = first; i < last; ++i)
     {
         const auto what = static_cast<Buy>(i);
         const ParkGame::Offer &offer = ParkGame::offer(what);
+        if (offer.stars > m_game.stars() + 1) // (what comes much later would only confuse)
+            continue;
         std::string why;
         const bool can = m_game.canBuy(what, why);
         const int costs = m_game.price(what);
@@ -501,6 +582,9 @@ void ParkPlay::layOutShop(ui::Gui &gui)
                            : std::to_string(costs),
                 can, m_hand == Hand::Build && m_what == what))
             take(what);
+        if (guide && what == wanted && can)
+            mark(gui, r);
+        y += kRow;
     }
     if (m_tab == 0)
     {
@@ -547,6 +631,8 @@ void ParkPlay::layOutShop(ui::Gui &gui)
     y = 4 + 19 + 13 * kRow + 6;
     if (gui.button({x, y, kShop, 20}, "Ride it! (Space)", true, ui::kYellow))
         ride();
+    if (guide && m_game.step() == 2)
+        mark(gui, {x, y, kShop, 20});
     if (gui.button({x, y + 22, kShop, 16}, "Time x" + std::to_string(m_fast) + " (F)"))
         m_fast = m_fast >= 4 ? 1 : 2 * m_fast;
 }
@@ -568,16 +654,21 @@ void ParkPlay::layOutHint(ui::Gui &gui) const
     else if (m_hand == Hand::Build)
     {
         const ParkGame::Trial trial = m_game.tryPart(m_what, m_stretch);
-        text = trial.fine ? "Excitement " + number(m_game.excitement(), 1) + " > " +
-                                number(trial.excitement, 1) + ". Click to build"
-                          : trial.why;
+        const CoasterLine::Part there = m_game.partAt(m_stretch);
+        text = trial.fine
+                   ? "Thrill " + number(m_game.excitement(), 1) + " > " +
+                         number(trial.excitement, 1) +
+                         (there == CoasterLine::Part::None
+                              ? ". Click to build"
+                              : std::string(". Replaces the ") + CoasterLine::kind(there).name)
+                   : trial.why;
         colour = !trial.fine ? kBad : trial.excitement >= m_game.excitement() ? kGood : ui::kYellow;
     }
+    else if (m_game.step() == 0 && m_game.lastJob() == 6 && m_game.sinceJob() < 9.0f)
+        text = "Now go for five stars! The list on the left pays coins";
     else if (m_game.sinceRide() < 6.0f)
         text = "You shot " + std::to_string(m_game.popped()) + " balloons: +" +
                std::to_string(m_game.rideCoins()) + " coins";
-    else if (m_game.guests() < 6)
-        text = "Pick a part on the right, then click a place on the track";
     else if (m_game.sinceSaid() < 6.0f)
         text = "\"" + m_game.said() + "\"  +" + std::to_string(m_game.lastPaid());
     if (text.empty())

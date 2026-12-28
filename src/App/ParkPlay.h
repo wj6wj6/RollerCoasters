@@ -57,6 +57,9 @@ class ParkPlay final : public MiniGame
     void layOutFacts(ui::Gui &gui) const;
     void layOutShop(ui::Gui &gui);
     void layOutHint(ui::Gui &gui) const;
+    void layOutStep(ui::Gui &gui) const; // what to do first, then next
+    void layOutWelcome(ui::Gui &gui);
+    void mark(ui::Gui &gui, const ui::Rect &r) const; // an arrow and a frame: here
     void layOutEnd(ui::Gui &gui);
     bool row(ui::Gui &gui, const ui::Rect &r, const std::string &name, const std::string &right,
              bool can, bool held);
@@ -76,6 +79,7 @@ class ParkPlay final : public MiniGame
     float m_sure = 0.0f;  // time left to say so to a new park
     bool m_ended = false; // the end has been seen
     bool m_night = false;
+    bool m_welcome = false; // what it is about, before a new park begins
     bool m_wasRiding = false, m_falling = false;
     int m_guests = 0, m_popped = 0, m_stars = 1, m_job = -1, m_plot = 0;
     double m_clock = 0.0;                       // of the sound

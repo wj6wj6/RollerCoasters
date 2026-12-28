@@ -235,6 +235,14 @@ class ParkGame
         return m_seconds - m_jobAt;
     }
 
+    // The first steps, one after the other, as long as each is not done: a hill,
+    // a ride of one's own, the second star, upside down. 0 after them.
+    static constexpr int kSteps = 4;
+    int step() const;
+    // What that step says to do now, and what in the shop it is about (Count:
+    // nothing there).
+    std::string stepText(Buy &about) const;
+
     // What the last guest said, how long ago, and what the train paid.
     const std::string &said() const
     {

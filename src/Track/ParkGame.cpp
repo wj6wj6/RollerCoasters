@@ -613,6 +613,65 @@ int ParkGame::medal() const
     return !finished() ? 0 : m_finishedAt < kGold ? 3 : m_finishedAt < kSilver ? 2 : 1;
 }
 
+int ParkGame::step() const
+{
+    if (!m_done[0])
+        return 1;
+    if (!m_done[1])
+        return 2;
+    if (m_stars < 2)
+        return 3;
+    return m_done[6] || m_stars > 3 ? 0 : 4;
+}
+
+std::string ParkGame::stepText(Buy &about) const
+{
+    about = Buy::Count;
+    std::string why;
+    const auto wait = [&](Buy what) {
+        return "Guests are paying: wait for " + std::to_string(price(what)) + " coins (F: faster)";
+    };
+    switch (step())
+    {
+    case 1:
+        about = Buy::Hill;
+        return "Click Hill in the shop";
+    case 2:
+        return "Press Space and ride your own coaster!";
+    case 3: {
+        if (m_excitement >= kNeeds[1].excitement)
+            return "Thrilling! " + std::to_string(kNeeds[1].guests) +
+                   " guests bring the next star (F: faster)";
+        // (something new thrills more than the same again)
+        const auto has = [&](Buy what) {
+            return std::find(m_parts.begin(), m_parts.end(), partOf(what)) != m_parts.end();
+        };
+        const Buy what = !has(Buy::Hops)     ? Buy::Hops
+                         : !has(Buy::Splash) ? Buy::Splash
+                         : m_lift == 0       ? Buy::Taller
+                                             : Buy::Hill;
+        if (m_coins < price(what))
+            return wait(what);
+        about = what;
+        return "More thrill, more money: " + std::string(what == Buy::Taller ? "buy " : "add ") +
+               offer(what).name;
+    }
+    case 4:
+        if (m_lift == 0)
+        {
+            about = Buy::Taller;
+            return m_coins >= price(Buy::Taller) ? "A loop needs speed: buy Taller lift"
+                                                 : wait(Buy::Taller);
+        }
+        about = Buy::Loop;
+        return canBuy(Buy::Loop, why)       ? "Turn your guests upside down: build a Loop"
+               : m_coins < price(Buy::Loop) ? wait(Buy::Loop)
+                                            : why;
+    default:
+        return "";
+    }
+}
+
 void ParkGame::checkJobs()
 {
     const CoasterLine::Facts &f = m_line.facts();
@@ -909,7 +968,11 @@ std::vector<Prop> ParkGame::boxes(const Pointed &pointed) const
         if (!here && !pointed.open)
             continue;
         const bool fine = !part(pointed.what) || couldGo(pointed.what, n);
-        const Colour tint = fine ? Colour{110, 240, 120} : Colour{240, 90, 70};
+        // (yellow: something else is there and would go)
+        const bool taken = part(pointed.what) && partAt(n) != Part::None;
+        const Colour tint = !fine   ? Colour{240, 90, 70}
+                            : taken ? Colour{250, 210, 70}
+                                    : Colour{110, 240, 120};
         const Pnt3f mid = m_line.middle(n), last = m_line.middle(n - 1);
         const Pnt3f next = m_line.middle((n + 1) % CoasterLine::stretches(m_plot));
         const Frame f = facing(Pnt3f(mid.x, 0.0f, mid.z), next.x - last.x, next.z - last.z);

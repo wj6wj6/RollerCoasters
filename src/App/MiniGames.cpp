@@ -49,7 +49,7 @@ const char *MiniGames::about(Kind kind)
     static const char *const lines[] = {"Aim with the mouse, click to shoot. A dragon comes last",
                                         "One ride, 24 pictures: animals, a whale, a dragon",
                                         "Five coasters, a cup, one key. For one or two players",
-                                        "Build a coaster guests like, and spend what they pay",
+                                        "Build your own coaster, earn coins, ride it yourself",
                                         "Press A and D as the song's notes reach you",
                                         "Choose left or right, away from the dragon",
                                         "One key: stop at the mark, load up, grow",
