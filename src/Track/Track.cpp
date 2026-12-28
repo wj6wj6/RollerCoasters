@@ -254,6 +254,7 @@ bool CTrack::readPoints(const char *filename, std::string &error)
     }
 
     points.swap(loaded);
+    open = false; // (a file is a loop)
     trainU = 0;
     return true;
 }

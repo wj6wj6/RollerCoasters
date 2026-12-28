@@ -543,8 +543,11 @@ void JourneyPlay::demo(float seconds)
     if (seconds > 0.0f)
     {
         constexpr float kPiece = 1.0f / 30.0f;
+        const bool itself = m_playsItself;
+        m_playsItself = true;
         for (float at = 0.0f; at < seconds; at += kPiece)
             advance(kPiece);
+        m_playsItself = itself;
         return;
     }
     if (m_time < m_nextMove)

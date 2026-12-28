@@ -353,8 +353,10 @@ void checkSound()
         }
         return most;
     };
+    const int before = loudest(1.0);
     JourneySound::start();
     const int quiet = loudest(1.0);
+    expect(before <= quiet + 200, "no bell before anything rings");
     JourneySound::ring(JourneySound::Bell::Lit);
     const int bells = loudest(1.0);
     std::printf("sound: %d at rest, %d with the bells\n", quiet, bells);

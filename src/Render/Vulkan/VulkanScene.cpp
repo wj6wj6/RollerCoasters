@@ -342,10 +342,16 @@ void VulkanScene::streamIsles(const Frame &frame)
     while (put < m_newPieces.size() &&
            m_terrain.putPiece(m_newPieces[put].number, m_newPieces[put].chunk))
         ++put; // (the others wait for the next frame)
-    // (one that does not even go first makes way: asked for again if need be)
-    if (put == 0 && !m_newPieces.empty())
-        put = 1;
+    const bool stuck = put == 0 && !m_newPieces.empty();
     m_newPieces.erase(m_newPieces.begin(), m_newPieces.begin() + static_cast<std::ptrdiff_t>(put));
+    if (stuck) // (the first makes way for the rest, or for a newer one of itself)
+    {
+        const int number = m_newPieces.front().number;
+        std::rotate(m_newPieces.begin(), m_newPieces.begin() + 1, m_newPieces.end());
+        if (std::any_of(m_newPieces.begin(), m_newPieces.end() - 1,
+                        [&](const Archipelago::Mesh &mesh) { return mesh.number == number; }))
+            m_newPieces.pop_back();
+    }
     const auto coming = [this](int number) {
         return std::any_of(m_newPieces.begin(), m_newPieces.end(),
                            [&](const Archipelago::Mesh &mesh) { return mesh.number == number; });
