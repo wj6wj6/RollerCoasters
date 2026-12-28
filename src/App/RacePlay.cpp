@@ -979,7 +979,7 @@ void RacePlay::layOutRace(ui::Gui &gui)
     }
     if (clock > 0.0f && clock < 6.0f)
         gui.text(cx, gui.height() - 46,
-                 humans() > 1 ? "Esc: menu" : "C: sit in the cart   R: start again", ui::kGrey,
+                 humans() > 1 ? "Esc: menu" : "C: other view   R: start again", ui::kGrey,
                  ui::Align::Center);
 }
 

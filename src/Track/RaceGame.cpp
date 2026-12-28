@@ -282,6 +282,13 @@ void RaceGame::drive(int cart, float seconds)
         else if (c.finish < 0.0f)
             c.speed = (std::min)(wanted, c.speed + 26.0f * seconds);
     }
+    if (c.finish >= 0.0f && m_track->raceLength() < m_track->length())
+    {
+        // the rails end some way after a finish of its own: it stops before
+        const float left =
+            m_track->raceLength() + 200.0f - 14.0f * static_cast<float>(place(cart)) - c.distance;
+        c.speed = (std::min)(c.speed, sqrtf(80.0f * (std::max)(0.0f, left)));
+    }
     c.distance += c.speed * seconds;
     // held in the orange, too fast for too long: the more the sooner. (Who
     // lets go is safe, and so is everybody where it is not orange.)

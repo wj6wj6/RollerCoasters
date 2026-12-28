@@ -255,6 +255,11 @@ void checkPlayers()
                     static_cast<double>(game.time(0)), game.cart(0).crashes);
         expect(game.cart(0).crashes == 0 && RaceRecords::medal(track.is(), game.time(0)) == 3,
                "gold can be had");
+        for (int i = 0; i < 600; ++i)
+            game.advance(kFrame);
+        if (track.raceLength() < track.length())
+            expect(game.cart(0).distance < track.raceLength() + 200.0f && game.cart(0).speed < 1.0f,
+                   "a course that does not go round has room to stop in");
     }
     expect(hardWon <= 1, "Hard: an average hand does not win");
     expect(off >= 8, "... and somebody who never lets go flies off");
