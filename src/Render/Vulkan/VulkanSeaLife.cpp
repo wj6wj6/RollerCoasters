@@ -530,9 +530,12 @@ void VulkanSeaLife::recordMotion(const VulkanDlss::Motion &motion)
             {
                 const auto &now = m_boxes[run.first + i];
                 const auto &old = m_previousBoxes[start + i];
-                // Use the true size of fins, not their ray tracing thickness.
-                cubeMatrix(now, pairs[count].now, false);
-                cubeMatrix(old, pairs[count].before, false);
+                // cubeMatrix reads back intermediate values. Keep those reads
+                // off the potentially uncached, write-combined upload buffer.
+                Pair pair;
+                cubeMatrix(now, pair.now, false);
+                cubeMatrix(old, pair.before, false);
+                std::memcpy(pairs + count, &pair, sizeof(pair));
                 ++count;
             }
         }
