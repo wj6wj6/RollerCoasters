@@ -243,6 +243,8 @@ void JourneyPlay::stand(int slot, const std::vector<float> &path)
 
 void JourneyPlay::lay()
 {
+    if (m_backIn >= 0.0f) // (just joined: on the way to the train)
+        return;
     if (!m_plan.ok() || m_game.line().pieces() + m_standing + 1 > VulkanScene::kExtraPieces)
     {
         JourneySound::ring(JourneySound::Bell::Refused);

@@ -279,7 +279,7 @@ void checkFork()
         expect(game.choose(way) && game.standing(), "chosen far from it, the train stays");
         game.takeAway();
         game.lay(JourneyMap::nextPiece(game));
-        expect(!game.chosen(), "a new bridge asks again");
+        expect(!game.chosen() && game.line().way() == 0, "a new bridge asks again");
         game.go();
         float hint = 0.0f;
         for (int i = 0; i < 400 && !(i > 20 && game.standing()); ++i)

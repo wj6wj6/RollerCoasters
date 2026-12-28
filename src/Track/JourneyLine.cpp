@@ -214,7 +214,10 @@ bool JourneyLine::removeLast()
     std::vector<ControlPoint> &all = m_track.points;
     all.resize(m_pieces.back().firstPoint);
     if (m_pieces.back().joins)
+    {
         m_oldFirst = 0;
+        m_way = 0; // (straight on, until it is said again)
+    }
     m_pieces.pop_back();
     const Pnt3f last = all.back().pos;
     all.pop_back();
