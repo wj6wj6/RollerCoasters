@@ -100,7 +100,7 @@ void addSeaLamps(Batches &batches)
             const float hi[3] = {x + dx + half, to, z + dz + half};
             addBox(batches[static_cast<size_t>(texture)], lo, hi);
         };
-        const float turn = i % 2 ? 1.0f : -1.0f;
+        const float turn = i % 2 == 1 ? 1.0f : -1.0f;
         box(LandTextures::STONE, 6.25f, bed, 0.0f, 0.0f, 0.0f);
         box(LandTextures::MOSSY, 3.75f, bed, 1.5f, 5.0f * turn, 3.0f);
         box(LandTextures::MOSSY_BRICKS, 3.75f, 0.0f, 3.5f, 0.0f, 0.0f);
