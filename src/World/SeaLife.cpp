@@ -470,6 +470,58 @@ void addDolphin(Life &life, const Lap &lap, int one, float time,
                 sinf(own * 6.0f + lap.phase) * 10.0f, &plainDolphin());
     life.pop();
 }
+// Small shoals shelter in the clear reef corridor. Anchor them to the
+// world, not the moving camera, so the train actually passes between them.
+void partingShoal(Life &life, float cue, float crossing,
+                  const std::vector<SeaCreatures::Picture> *pictures)
+{
+    if (cue < crossing - 3 || cue > crossing + 2)
+        return;
+    const float seconds =
+        static_cast<float>(TourShow::elapsedAt(cue) - TourShow::elapsedAt(crossing));
+    if (seconds <= -3.5f || seconds >= 2.2f)
+        return;
+    float p[3], q[3];
+    TourShow::railPoint(crossing, p);
+    TourShow::railPoint(crossing + 0.05f, q);
+    life.push();
+    life.translate(p[0], p[1], p[2]);
+    life.rotate(57.29578f * atan2f(q[0] - p[0], q[2] - p[2]), 0, 1, 0);
+    for (int i = 0; i < 14; ++i)
+    {
+        const float phase = 2.4f * static_cast<float>(i) + crossing;
+        const float side = i % 2 == 0 ? -1.f : 1.f;
+        const float row = static_cast<float>(i / 2);
+        // Leaders turn first. The turn propagates toward the back and
+        // resolves before the camera arrives. Derivatives steer the bodies.
+        const float t = std::clamp((seconds + 1.38f - 0.055f * row) / 0.96f, 0.f, 1.f);
+        const float split = t * t * (3 - 2 * t);
+        const float speed = 6 * t * (1 - t) / 0.96f;
+        const float drift = phase + seconds * 1.8f;
+        const float vx = side * (4.1f * speed + 0.36f * cosf(drift));
+        const float vy = 0.65f * speed - 0.27f * sinf(drift);
+        const float vz = 1.1f + 0.8f * speed;
+        const FishLook look = fishLook((i * 5 + static_cast<int>(crossing)) % kTropicalCount);
+        const bool dressed = wears(pictures, look.picture);
+        const float size = (dressed ? look.dressed : look.plain) * (0.73f + 0.13f * cosf(phase)) *
+                           TourShow::fade(seconds, -3.5f, -2.7f) *
+                           (1 - TourShow::fade(seconds, 1.5f, 2.2f));
+        life.push();
+        life.translate(side * (1.15f + 0.5f * cosf(phase) + 4.1f * split + 0.2f * sinf(drift)),
+                       3.7f + 0.9f * sinf(phase) + 0.65f * split + 0.15f * cosf(drift),
+                       4.2f - 1.4f * row + 1.1f * seconds + 0.8f * split);
+        life.rotate(57.29578f * atan2f(vx, vz), 0, 1, 0);
+        life.rotate(-57.29578f * atan2f(vy, sqrtf(vx * vx + vz * vz)), 1, 0, 0);
+        life.scale(size, size, size);
+        const float wag = (15 + 6 * speed) * sinf(phase + 6 * seconds + 11 * split);
+        if (dressed)
+            addCreature(life, look.kind, look.picture, wag);
+        else
+            addFishShape(life, look.body, look.fin, wag);
+        life.pop();
+    }
+    life.pop();
+}
 } // namespace
 
 float OceanWorld::lifeVertices(const std::vector<Box> &boxes, std::vector<LifeVertex> &out)
@@ -565,6 +617,8 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
 
     if (show >= 0)
     {
+        partingShoal(life, show, 65.45f, pictures);
+        partingShoal(life, show, 69.3f, pictures);
         Life effects(out);
         if (pictures && pictures->size() > static_cast<size_t>(kTourAtlas) &&
             (*pictures)[kGlassPicture].width == 256 && (*pictures)[kGlassPicture].height == 128 &&

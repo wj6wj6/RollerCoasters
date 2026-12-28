@@ -167,6 +167,14 @@ $Scenarios = @(
     @{ Name = 'show-waterline-gl'; Args = @('--tour-at', '61.95', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-waterline-vk'; Args = @('--tour-at', '61.95', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-dive-ease'; Args = @('--tour-at', '62.5', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-vulkan-64.5'; Args = @('--tour-at', '64.5', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-vulkan-64.92'; Args = @('--tour-at', '64.92', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-vulkan-65.22'; Args = @('--tour-at', '65.22', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-vulkan-68.7'; Args = @('--tour-at', '68.7', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-opengl-64.5'; Args = @('--tour-at', '64.5', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-opengl-64.92'; Args = @('--tour-at', '64.92', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-opengl-65.22'; Args = @('--tour-at', '65.22', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-shoal-opengl-68.7'; Args = @('--tour-at', '68.7', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-school'; Args = @('--tour-at', '64.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-dive-vulkan-61.7'; Args = @('--tour-at', '61.7', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-dive-vulkan-61.8'; Args = @('--tour-at', '61.8', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
