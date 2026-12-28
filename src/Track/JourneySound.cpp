@@ -31,8 +31,8 @@ struct Voice
 {
     double speed = 0.0, light = 0.0, whole = 0.0, rush = 0.0, wind = 0.0, joint = 0.0;
     double song = 0.0; // seconds into the tune
-    int starts = -1; // (none yet: the first block makes all silent)
-    double at = 0.0; // where the last block ended
+    int starts = -1;   // (none yet: the first block makes all silent)
+    double at = 0.0;   // where the last block ended
     std::array<int, kBells> heard = {};
     std::array<double, kBells> since = {}; // struck so long ago; negative: silent
     std::uint32_t noise = 4711u;
