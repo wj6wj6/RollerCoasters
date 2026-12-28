@@ -20,8 +20,10 @@
                     Track, Video Settings, World) hold every control the
                     old side panel had. Esc goes back a screen;
                   - Video Settings, as a block game's: Graphics picks a
-                    preset (Classic to High) that sets every detail under
-                    it, a detail changed shows Custom (GraphicsSettings.h);
+                    preset (Classic to Ultra) that sets the details, which are
+                    on pages by what they are about (Light & Shadows, Water
+                    & Sky, DLSS & Scaling, Ray Tracing); a detail changed
+                    shows Custom (GraphicsSettings.h);
                     kept in data/options.txt with the renderer;
                   - Video Settings > Materials... sets what the special
                     materials are like (Materials.h), as a shader pack's
@@ -75,8 +77,12 @@ class GameMenu
         Ride,
         Camera,
         Track,
-        Video,     // Video Settings: the preset and its details
-        Materials, // from Video Settings: the special materials' numbers
+        Video,        // Video Settings: the preset, and its details' pages:
+        VideoLight,   // ... Light & Shadows
+        VideoWater,   // ... Water & Sky
+        VideoScaling, // ... DLSS & Scaling
+        VideoRays,    // ... Ray Tracing
+        Materials,    // ... and the special materials' numbers
         World,
         Controls, // the key binds, from Options and the game menu
         LoadTrack,
@@ -172,16 +178,17 @@ class GameMenu
     bool done(TrainWindow &tw, ui::Gui &gui, int row);
 
     Screen m_screen = Screen::None;
-    bool m_riding = false;      // left the title: Esc and Back lead to the game menu
-    int m_worldSelected = 0;    // Select World: 0 the island, 1 the flat grass, kJourney
-    bool m_guiHasMouse = false; // a press on the hotbar: its drag and release go there too
-    double m_now = 0.0;         // the time input() was last given, for useSlot()
+    std::string m_cardMemory;       // F3's line for the graphics card's memory
+    double m_cardMemoryRead = -1e9; // when it was read (PerfStats::clock)
+    bool m_riding = false;          // left the title: Esc and Back lead to the game menu
+    int m_worldSelected = 0;        // Select World: 0 the island, 1 the flat grass, kJourney
+    bool m_guiHasMouse = false;     // a press on the hotbar: its drag and release go there too
+    double m_now = 0.0;             // the time input() was last given, for useSlot()
     int m_packScroll = 0;
     // Controls: the first row in view, and the command (and its first or
     // second key) waiting for a new key, -1 when none; a modifier held
     // meanwhile, to be the key itself if it is let go alone.
     int m_keyScroll = 0;
-    int m_videoScroll = 0; // Video Settings: the first of its list rows in view
     int m_pickAction = -1;
     int m_pickSlot = 0;
     int m_pickModifier = 0;

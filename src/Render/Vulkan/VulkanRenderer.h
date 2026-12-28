@@ -291,6 +291,10 @@ class VulkanRenderer
     {
         m_generationScene = scene;
     }
+    // The card's own memory, in megabytes: what this program uses and what
+    // the system lets it have now (VK_EXT_memory_budget); false where the
+    // driver does not say.
+    bool cardMemory(double &used, double &budget) const;
     bool dlssCapable() const
     {
         return m_dlssCapable;
@@ -472,6 +476,7 @@ class VulkanRenderer
     bool m_generationScene = false;
     bool m_allowDlss = true;
     bool m_dlssCapable = false;
+    bool m_memoryBudget = false; // the driver tells cardMemory()
     VkInstance m_instance = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT m_messenger = VK_NULL_HANDLE;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;

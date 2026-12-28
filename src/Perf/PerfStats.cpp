@@ -98,6 +98,7 @@ void PerfStats::setEnabled(bool on)
         m_count = std::max(0, m_count - 1);
         m_next = (m_next + kHistory - 1) % kHistory;
     }
+    m_wasMoving = false; // (the time switched off is no frame's)
     m_depth.fill(0);
     m_between.fill(0.0);
 }
@@ -108,7 +109,7 @@ void PerfStats::setGpuStamp(void (*stamp)(void *), void *data)
     m_stampData = data;
 }
 
-uint64_t PerfStats::beginFrame(double now)
+uint64_t PerfStats::beginFrame(double now, bool moving)
 {
     if (!m_enabled)
         return 0;
@@ -120,6 +121,8 @@ uint64_t PerfStats::beginFrame(double now)
     r.frame = Frame();
     r.frame.id = m_nextId++;
     r.frame.start = now;
+    r.frame.steady = moving && m_wasMoving;
+    m_wasMoving = moving;
     r.marks.clear();
     // Update, timed since the last frame, belongs to this one
     r.frame.cpu = m_between;
@@ -146,6 +149,12 @@ void PerfStats::endFrame(double now)
         std::max(0.0, (now - f.start) * 1000.0 - f.cpu[static_cast<size_t>(PerfStage::Swap)]);
     m_inFrame = false;
     m_current = nullptr;
+}
+
+void PerfStats::presented(int pictures)
+{
+    if (m_inFrame && m_current)
+        m_current->frame.presented = std::max(0, pictures);
 }
 
 void PerfStats::begin(PerfStage stage, double now)
@@ -299,11 +308,15 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
     {
         const double age = now - f->start;
         if (age <= 1.0)
+        {
             s.fps += 1.0;
+            s.presentedFps += f->presented;
+        }
         if (age > seconds)
             continue;
         ++s.frames;
-        if (hasLast)
+        s.presented += f->presented;
+        if (hasLast && f->steady)
             shown.push_back(std::max(0.0, (f->start - lastStart) * 1000.0));
         hasLast = true;
         lastStart = f->start;
@@ -349,8 +362,24 @@ PerfStats::Summary PerfStats::summary(double now, double seconds) const
         const size_t half = shown.size() / 2;
         s.medianShown =
             (shown.size() % 2 != 0) ? shown[half] : (shown[half - 1] + shown[half]) / 2.0;
+        if (shown.size() >= static_cast<size_t>(kLowIntervals))
+        {
+            const size_t slowest = shown.size() / 100;
+            double slow = 0.0;
+            for (size_t n = 0; n < slowest; ++n)
+                slow += shown[shown.size() - 1 - n];
+            s.low1Fps = slow > 0.0 ? 1000.0 * static_cast<double>(slowest) / slow : 0.0;
+        }
     }
     return s;
+}
+
+// The average or the median: a limit that starts after a few seconds
+// (Radeon Chill) holds most frames of a long run (the median) but only some
+// of a short one (the average).
+bool PerfStats::Summary::heldBack() const
+{
+    return std::max(avgShown, medianShown) > std::max(avgCost, processor()) * 1.25 + 0.5;
 }
 
 void PerfStats::clear()
@@ -358,6 +387,7 @@ void PerfStats::clear()
     m_count = 0;
     m_next = 0;
     m_inFrame = false;
+    m_wasMoving = false;
     m_current = nullptr;
     m_depth.fill(0);
     m_between.fill(0.0);
@@ -383,9 +413,7 @@ std::string PerfStats::report(const Summary &s, const std::vector<std::string> &
     out += line;
     // what was really shown, waits included: when it is clearly slower
     // than the cost, the screen or the driver held the frames back, and
-    // the wait is in Swap / wait. The average or the median: a limit that
-    // starts after a few seconds (Radeon Chill) holds most frames of a
-    // long run (the median) but only some of a short one (the average).
+    // the wait is in Swap / wait (heldBack).
     if (s.avgShown > 0.0)
     {
         std::snprintf(line, sizeof line,
@@ -393,10 +421,23 @@ std::string PerfStats::report(const Summary &s, const std::vector<std::string> &
                       "fps)%s\n",
                       s.avgShown, 1000.0 / s.avgShown, s.medianShown,
                       s.medianShown > 0.0 ? 1000.0 / s.medianShown : 0.0,
-                      (std::max(s.avgShown, s.medianShown) > s.avgCost * 1.25 + 0.5)
-                          ? ", held back by the screen or the driver (Swap / wait)"
-                          : "");
+                      s.heldBack() ? ", held back by the screen or the driver (Swap / wait)" : "");
         out += line;
+        if (s.low1Fps > 0.0)
+        {
+            std::snprintf(line, sizeof line, "1%% low: %.0f fps (the slowest hundredth)\n",
+                          s.low1Fps);
+            out += line;
+        }
+        if (s.presented > s.frames && s.frames > 0)
+        {
+            const double times = static_cast<double>(s.presented) / s.frames;
+            std::snprintf(line, sizeof line,
+                          "frame generation: %d pictures for %d frames (%.2fx), %.0f fps on the "
+                          "screen\n",
+                          s.presented, s.frames, times, times * 1000.0 / s.avgShown);
+            out += line;
+        }
     }
     out += "\nstage                 cpu ms   gpu ms\n";
     for (int i = 0; i < kStages; ++i)
@@ -468,5 +509,14 @@ std::string PerfStats::memoryLine(const Memory &m)
         return "";
     char buf[96];
     std::snprintf(buf, sizeof buf, "Mem: %.0f MB (committed %.0f MB)", m.workingSet, m.committed);
+    return buf;
+}
+
+std::string PerfStats::memoryLine(const CardMemory &m)
+{
+    if (m.used < 0.0 || m.budget <= 0.0)
+        return "";
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "GPU mem: %.0f of %.0f MB", m.used, m.budget);
     return buf;
 }

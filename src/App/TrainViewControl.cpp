@@ -31,6 +31,7 @@
 #include "AppControl.h"
 #include "PerfOverlay.h"
 #include "PerfStats.h"
+#include "RenderPlan.h"
 #include "Utilities/Utf8File.H"
 #include "TrainView.H"
 #include "TrainWindow.H"
@@ -96,6 +97,43 @@ std::string TrainView::trackSamplesLine() const
                                   vulkan ? m_vulkanUniformSamples
                                          : m_trackRenderer.uniformSampleCount(),
                                   TrackMesh::kUniformSamplesPerSegment, tw->settings.adaptiveTrack);
+}
+
+std::string TrainView::pictureLine() const
+{
+    const GraphicsSettings &g = tw->settings.graphics;
+    if (!g.lighting)
+        return ""; // only the shader path draws at another size
+    if (g.dlss && tw->vulkan && tw->vulkan->renderer().dlssCapable())
+    {
+        const auto *world = tw->vulkan->world();
+        if (!world || world->averaged() > 0)
+            return ""; // path tracing averages the window's own pixels
+        const std::string &status = world->sea().dlssStatus();
+        return "DLSS: " + (status.empty() ? std::string("Pending") : status);
+    }
+    if (g.renderScale >= 100)
+        return "";
+    return "Render Scale " + std::to_string(g.renderScale) +
+           "%: " + std::to_string(RenderPlan::renderSize(w(), g.renderScale)) + "x" +
+           std::to_string(RenderPlan::renderSize(h(), g.renderScale));
+}
+
+std::string TrainView::generationLine() const
+{
+    const GraphicsSettings &g = tw->settings.graphics;
+    if (!tw->vulkan || !g.lighting || !g.frameGeneration)
+        return "";
+    const VulkanFrameGeneration &generation = tw->vulkan->renderer().generation();
+    return generation.requestedAtStartup() ? generation.status() : "Restart required";
+}
+
+std::string TrainView::cardMemoryLine() const
+{
+    PerfStats::CardMemory card;
+    if (!tw->vulkan || !tw->vulkan->renderer().cardMemory(card.used, card.budget))
+        return "";
+    return PerfStats::memoryLine(card);
 }
 
 void TrainView::startAutomation(const AppControl::Options *options)
@@ -286,6 +324,12 @@ void TrainView::benchmarkFrame()
     const std::string memory = PerfStats::memoryLine(PerfStats::memory());
     if (!memory.empty())
         about.push_back(memory);
+    const std::string generation = generationLine();
+    for (const std::string &line :
+         {cardMemoryLine(), pictureLine(),
+          generation.empty() ? generation : "Frame Generation: " + generation})
+        if (!line.empty())
+            about.push_back(line);
     for (const std::string &line : PerfOverlay::sceneLines(tw->settings))
         about.push_back(line);
     about.push_back(trackSamplesLine());

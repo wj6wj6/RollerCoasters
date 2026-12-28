@@ -53,6 +53,12 @@ class TrainWindow
     bool open(std::string &error, bool vulkan = false, bool allowGeneration = true);
     // Shows the window and runs until it is closed.
     void run();
+    // The scene moves by itself (the train runs, or Lighting: Shader keeps
+    // the water and the clouds going): frames come one after another.
+    bool moving() const
+    {
+        return m_moving;
+    }
     // Asks the loop to end (Quit, the automated runs).
     void close();
 
@@ -221,6 +227,7 @@ class TrainWindow
     void seekShow(double seconds);
     bool m_muted = false;
     bool m_running = false;     // the train was running at the last frame
+    bool m_moving = false;      // moving()
     double m_lastDraw = 0.0;    // when the last frame was drawn (F3 refreshes)
     FramePacer m_pacer;         // Max FPS: when the next frame may be drawn
     int frameLimit() const;     // ... the limit it is given now
