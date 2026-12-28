@@ -222,11 +222,11 @@ void JourneyPlay::begin()
 //========================================================================
 void JourneyPlay::showLine(bool other)
 {
+    // Always both: the settings can have the rails drawn anew at any time.
     m_tw.m_Track.points = m_game.line().track().points;
-    if (!other)
-        return;
     m_tw.m_Track.sidings = m_game.line().sidings();
-    ++m_rails;
+    if (other)
+        ++m_rails;
 }
 
 void JourneyPlay::stand(int slot, const std::vector<float> &path)
