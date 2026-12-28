@@ -46,7 +46,7 @@ class VulkanGame
     // Loads Vulkan (volk) and starts the renderer on `window` (made with
     // GLFW_NO_API) and the interface. False, with `error`, when Vulkan
     // cannot draw there: the program then opens with OpenGL.
-    static bool load(std::string &error);
+    static bool load(std::string &error, VulkanFrameGeneration *generation = nullptr);
     // `validate`: the validation layer when installed (VulkanRenderer::start);
     // the game turns it off while being played and in --benchmark.
     bool start(GLFWwindow *window, std::string &error, bool validate = true);

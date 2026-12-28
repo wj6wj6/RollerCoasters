@@ -9,6 +9,7 @@
 #include "VulkanRenderer.h"
 
 #include "VulkanProbe.h"
+#include "VulkanDlss.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h> // after volk.h, so it declares glfwCreateWindowSurface
@@ -215,7 +216,9 @@ bool VulkanRenderer::makeInstance(std::string &error)
         VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
     VkValidationFeaturesEXT features{};
     m_info.syncValidation =
-        m_info.validation &&
+        // Streamline's proxy accepts only globally advertised instance
+        // extensions. Enable synchronization checks via VK_LAYER_ENABLES instead.
+        m_info.validation && !m_generation.requestedAtStartup() &&
         hasInstanceExtension(kValidationLayer, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
     if (m_info.syncValidation)
     {
@@ -226,6 +229,12 @@ bool VulkanRenderer::makeInstance(std::string &error)
         features.pEnabledValidationFeatures = &syncCheck;
     }
 
+    const auto baseExtensions = static_cast<uint32_t>(extensions.size());
+    m_dlssCapable =
+        m_allowDlss &&
+        VulkanDlss::extensions(VK_NULL_HANDLE, VK_NULL_HANDLE, extensions, [](const char *name) {
+            return hasInstanceExtension(nullptr, name);
+        });
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "RollerCoasters";
@@ -244,6 +253,12 @@ bool VulkanRenderer::makeInstance(std::string &error)
     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
     info.ppEnabledExtensionNames = extensions.data();
     VkResult result = vkCreateInstance(&info, nullptr, &m_instance);
+    if (result != VK_SUCCESS && info.enabledExtensionCount > baseExtensions)
+    {
+        m_dlssCapable = false;
+        info.enabledExtensionCount = baseExtensions;
+        result = vkCreateInstance(&info, nullptr, &m_instance);
+    }
     if (result != VK_SUCCESS)
     {
         error = failed("vkCreateInstance", result);
@@ -417,6 +432,32 @@ bool VulkanRenderer::makeDevice(std::string &error)
         vkGetPhysicalDeviceProperties2(m_gpu, &card);
         m_scratchAlignment = (std::max)(limits.minAccelerationStructureScratchOffsetAlignment, 1u);
     }
+    const auto baseExtensions = static_cast<uint32_t>(extensions.size());
+    VkPhysicalDeviceProperties adapter{};
+    vkGetPhysicalDeviceProperties(m_gpu, &adapter);
+    m_dlssCapable = m_dlssCapable && m_queueComputes && adapter.vendorID == 0x10de &&
+                    VulkanDlss::extensions(m_instance, m_gpu, extensions, [&](const char *name) {
+                        return hasExtension(m_gpu, name);
+                    });
+    if (m_dlssCapable)
+    {
+        // Vulkan 1.3 SPIR-V uses OpDemoteToHelperInvocation for the train
+        // velocity shader's discard of hidden pixels.
+        VkPhysicalDeviceVulkan13Features supported{};
+        supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+        VkPhysicalDeviceFeatures2 available{};
+        available.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        available.pNext = &supported;
+        vkGetPhysicalDeviceFeatures2(m_gpu, &available);
+        if (m_generation.requestedAtStartup())
+        {
+            features13.privateData = supported.privateData;
+            if (hasExtension(m_gpu, VK_KHR_PRESENT_ID_EXTENSION_NAME))
+                extensions.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
+        }
+        features13.shaderDemoteToHelperInvocation = supported.shaderDemoteToHelperInvocation;
+        m_dlssCapable = supported.shaderDemoteToHelperInvocation != 0;
+    }
     VkDeviceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     info.pNext = &features;
@@ -425,6 +466,12 @@ bool VulkanRenderer::makeDevice(std::string &error)
     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
     info.ppEnabledExtensionNames = extensions.data();
     VkResult result = vkCreateDevice(m_gpu, &info, nullptr, &m_device);
+    if (result != VK_SUCCESS && info.enabledExtensionCount > baseExtensions)
+    {
+        m_dlssCapable = false;
+        info.enabledExtensionCount = baseExtensions;
+        result = vkCreateDevice(m_gpu, &info, nullptr, &m_device);
+    }
     if (result != VK_SUCCESS)
     {
         error = failed("vkCreateDevice", result);
@@ -433,6 +480,13 @@ bool VulkanRenderer::makeDevice(std::string &error)
     // The device's functions straight from the driver, skipping the
     // loader's dispatch on every call.
     volkLoadDevice(m_device);
+    m_generation.checkAdapter(*this);
+    if (m_generation.proxied() && !m_generation.available())
+    {
+        error = m_generation.status();
+        return false;
+    }
+    m_generationRequested = m_generation.available();
     vkGetDeviceQueue(m_device, m_queueFamily, 0, &m_queue);
     m_depthFormat = chooseDepthFormat(m_gpu);
     if (m_depthFormat == VK_FORMAT_UNDEFINED)
@@ -578,6 +632,15 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     m_canCapture = eightBit && (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
     if (m_canCapture)
         info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (m_generation.proxied())
+    {
+        if (!m_canCapture || !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+        {
+            error = "FG needs swapchain copies";
+            return false;
+        }
+        info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    }
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; // one queue uses them
     info.preTransform = caps.currentTransform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -587,7 +650,7 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
     // else MAILBOX (the newest finished picture at each refresh), if
     // offered: MAILBOX may still wait for the refresh (see setVsync).
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
-    if (!m_vsync)
+    if (!m_vsync || m_generationRequested)
     {
         uint32_t modeCount = 0;
         vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, m_surface, &modeCount, nullptr);
@@ -878,8 +941,36 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     // Steps 4 and 5: the terrain and the interface, drawn in this order
     // over the sky in the same rendering.
     for (Overlay *overlay : overlays)
-        if (overlay)
+    {
+        if (!overlay)
+            continue;
+        if (m_generation.hasInputs() && overlay->isInterface())
+        {
+            // Keep a tone-mapped copy without the HUD and a premultiplied
+            // transparent layer. Both use the actual swapchain format.
+            vkCmdEndRendering(commands);
+            const auto uiView = m_generation.beginInterface(commands, m_images[image]);
+            auto ui = colour;
+            ui.imageView = uiView;
+            ui.clearValue = {};
+            scene.pColorAttachments = &ui;
+            auto restart = [&]() {
+                barrier(commands, m_depth, depthLayout, depthLayout,
+                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                        VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, depthAspects());
+                vkCmdBeginRendering(commands, &scene);
+            };
+            restart();
             overlay->record(commands, m_frame, m_extent);
+            vkCmdEndRendering(commands);
+            m_generation.endInterface(commands);
+            colour.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            scene.pColorAttachments = &colour;
+            restart();
+        }
+        overlay->record(commands, m_frame, m_extent);
+    }
     vkCmdEndRendering(commands);
 
     if (m_timestamps != VK_NULL_HANDLE)
@@ -894,9 +985,13 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     // ended the barrier at NONE: the change was then not ordered before
     // the semaphore, and the screen might have read the picture while it
     // was being rearranged. Only synchronisation validation saw it.)
+    // Streamline gives the game offscreen proxy images even with FG
+    // paused. Its pacer copies them to the real swapchain at present.
+    const auto presentLayout = m_generation.proxied() ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                                                      : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     if (!capture)
-        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, presentLayout,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);
     else
@@ -913,9 +1008,9 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
         region.imageExtent = {m_extent.width, m_extent.height, 1};
         vkCmdCopyImageToBuffer(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                m_captureBuffer, 1, &region);
-        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COPY_BIT,
-                VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
+        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, presentLayout,
+                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
         // the copy's writes made visible to the processor's reads
         VkBufferMemoryBarrier2 host{};
         host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
@@ -1066,7 +1161,9 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     if (m_resized || m_swapchain == VK_NULL_HANDLE)
     {
         m_resized = false;
+        m_generation.pause();
         waitIdle();
+        m_generation.releaseImages();
         bool skipped = false;
         if (!makeSwapchain(skipped, error))
             return false;
@@ -1098,6 +1195,8 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
             return false;
     }
 
+    m_generation.renderStart(m_generationRequested && m_generationScene && m_canCapture &&
+                             m_info.presentMode == "IMMEDIATE");
     // 2. Ask the swapchain for a free picture. It answers with its number
     //    (it may wait, when every picture is queued for the screen); the
     //    frame's "acquired" semaphore is signalled when the screen has
@@ -1112,6 +1211,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     m_info.acquireWaitMs = millisecondsSince(waitStart);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
+        m_generation.presentEnd();
         m_resized = true; // the window changed before we heard: no frame this time
         return true;
     }
@@ -1168,8 +1268,13 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     submit[0].sType = submit[1].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit[0].commandBufferInfoCount = 1;
     submit[0].pCommandBufferInfos = &commands[0];
-    submit[1].waitSemaphoreInfoCount = 1;
-    submit[1].pWaitSemaphoreInfos = &wait;
+    // Streamline's acquire semaphore also protects the previous frame's
+    // tagged textures, including those reused by the first command buffer.
+    const int firstWait = m_generation.enabled() ? 0 : 1;
+    if (firstWait == 0)
+        wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    submit[firstWait].waitSemaphoreInfoCount = 1;
+    submit[firstWait].pWaitSemaphoreInfos = &wait;
     submit[1].commandBufferInfoCount = 1;
     submit[1].pCommandBufferInfos = &commands[1];
     submit[1].signalSemaphoreInfoCount = 1;
@@ -1192,11 +1297,13 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     present.swapchainCount = 1;
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &image;
+    m_generation.presentStart();
     {
         const PerfScope waiting(PerfStage::Swap); // (the driver may wait here)
         const std::lock_guard<std::mutex> hold(m_queueLock);
         result = vkQueuePresentKHR(m_queue, &present);
     }
+    m_generation.presentEnd();
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         m_resized = true;
     else if (result != VK_SUCCESS)
@@ -1412,6 +1519,16 @@ void VulkanRenderer::setFramesInFlight(int count)
     m_info.framesInFlight = count;
 }
 
+void VulkanRenderer::setGenerationRequested(bool requested)
+{
+    requested = requested && m_generation.available();
+    if (requested == m_generationRequested)
+        return;
+    m_generationRequested = requested;
+    if (m_vsync)
+        m_resized = true;
+}
+
 void VulkanRenderer::setVsync(bool on)
 {
     if (on == m_vsync)
@@ -1428,6 +1545,7 @@ void VulkanRenderer::stop()
 {
     if (m_device != VK_NULL_HANDLE)
     {
+        m_generation.pause();
         waitIdle(); // nothing may be in use when it goes
         dropSwapchain();
         if (m_captureBuffer != VK_NULL_HANDLE)
@@ -1446,6 +1564,17 @@ void VulkanRenderer::stop()
         }
         if (m_pool != VK_NULL_HANDLE)
             vkDestroyCommandPool(m_device, m_pool, nullptr); // and its buffers
+        if (m_surface)
+        {
+            vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
+            m_surface = VK_NULL_HANDLE;
+        }
+        m_generation.shutdown();
+        if (m_ngxShutdown)
+        {
+            m_ngxShutdown(m_device);
+            m_ngxShutdown = nullptr;
+        }
         vkDestroyDevice(m_device, nullptr);
     }
     for (Frame &frame : m_frames)
@@ -1468,6 +1597,7 @@ void VulkanRenderer::stop()
     m_surface = VK_NULL_HANDLE;
     m_messenger = VK_NULL_HANDLE;
     m_instance = VK_NULL_HANDLE;
+    m_generation.shutdown();
 }
 
 VKAPI_ATTR VkBool32 VKAPI_CALL VulkanRenderer::onValidation(

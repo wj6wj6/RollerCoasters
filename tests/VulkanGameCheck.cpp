@@ -43,6 +43,7 @@
 #include "TransformGizmo.h"
 #include "Ui/Gui.h"
 #include "VulkanGame.h"
+#include "RenderPlan.h"
 #include "VulkanProbe.h"
 
 #include <algorithm>
@@ -513,6 +514,33 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
             break;
         expect(scene.post() && scene.seaShown(), "Lighting, Water, Bloom, SSAO: through the sea");
 
+        // Cycle at runtime, including changing the input size and returning to
+        // native scale. The test must also run without the optional SDK.
+        VulkanScene::Frame temporal = lit;
+        temporal.renderScale = 70;
+        for (int mode : {2, 1, 0})
+        {
+            temporal.dlss = mode;
+            std::vector<unsigned char> pixels;
+            for (int i = 0; i < 4 && error.empty(); ++i)
+                shoot(game, sky, &temporal, none, pixels, error);
+            if (!error.empty())
+                break;
+            const auto size = scene.sea().sceneExtent();
+            const auto &status = scene.sea().dlssStatus();
+            const bool fallback = status.find("Fallback:") == 0;
+            expect(mode ? !status.empty() : status.empty(), "DLSS reports evaluation or fallback");
+            if (mode && game.renderer().dlssCapable())
+                expect(!fallback, "capable RTX adapter evaluates DLSS");
+            if (!mode || fallback)
+                expect(size.width == static_cast<uint32_t>(RenderPlan::renderSize(kWidth, 70)),
+                       "unavailable DLSS or Off uses saved Render Scale");
+            else
+                expect(mode == 1 ? size.width == kWidth : size.width < kWidth,
+                       "DLAA renders at native size and Quality below native");
+        }
+        if (!error.empty())
+            break;
         // Step 10k: the processor's side of F3, timed as the pieces record
         {
             std::array<double, PerfStats::kStages> cpu{};

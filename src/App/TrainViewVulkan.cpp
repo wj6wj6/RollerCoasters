@@ -80,6 +80,8 @@ void TrainView::drawVulkan(VulkanGame &game)
     // OpenGL queries; the times come back a few frames later.
     perf.setGpuStamp(nullptr, nullptr);
     VulkanRenderer &renderer = game.renderer();
+    renderer.setGenerationRequested(tw->settings.graphics.frameGeneration &&
+                                    tw->settings.graphics.lighting);
     perfGpuOn = perf.enabled() && renderer.canTime();
     renderer.timeFrame(perfGpuOn ? perf.currentId() : 0);
     perf.begin(PerfStage::Setup, PerfStats::clock());
@@ -177,6 +179,11 @@ void TrainView::vulkanSettings(VulkanShot &shot) const
     frame.particles = RenderPlan::particles(s.graphics.particles);
     frame.clouds = RenderPlan::clouds(s.graphics.clouds);
     frame.renderScale = s.graphics.renderScale;
+    frame.dlss = s.graphics.dlss;
+    frame.frameGeneration = s.graphics.frameGeneration &&
+                            tw->vulkan->renderer().generation().available() &&
+                            tw->menu.screen() == GameMenu::Screen::None;
+    frame.cameraId = static_cast<int>(s.camera);
     const RenderPlan::Shadows shadows =
         RenderPlan::shadowMaps(s.graphics.lighting, s.graphics.shadows);
     frame.shadowFineSize = shadows.fineSize;

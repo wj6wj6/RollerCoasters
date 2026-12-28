@@ -140,6 +140,7 @@ bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &err
 // Points texture t's set at its image, with its sampler.
 void VulkanTerrain::writeTextureSet(size_t t)
 {
+    m_sets.invalidateDetail(t);
     m_sets.pointAt(m_textures[t].set, {*m_samplers[t], m_textures[t].image.view,
                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
 }
@@ -931,6 +932,7 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
         return 0;
     const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part);
     Pipelines pipelines;
+    pipelines.mipBias = pass.mipBias;
     pipelines.cutout = m_hdrPipeline;
     pipelines.solid = m_hdrSolidPipeline;
     pipelines.front = frontOf(pass.clip);
@@ -1171,8 +1173,14 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
                         vkCmdSetFrontFace(commands, pipelines.front);
                     pipeline = want;
                 }
+                const auto &picture = m_textures[draw.texture];
+                const VkDescriptorSet set =
+                    m_samplers[draw.texture] == &m_clamp
+                        ? picture.set
+                        : m_sets.detailed(draw.texture, picture.set, picture.image.view,
+                                          m_samplers[draw.texture] == &m_repeat, pipelines.mipBias);
                 vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(),
-                                        1, 1, &m_textures[draw.texture].set, 0, nullptr);
+                                        1, 1, &set, 0, nullptr);
                 bound = draw.texture;
             }
             pushMaterial(commands, draw.material, pushed);

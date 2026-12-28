@@ -78,6 +78,10 @@ std::vector<Detail> makeTable()
         {&G::renderScale, "Render Scale", {"50%", "60%", "70%", "80%", "90%", "100%"}, kept,
             "renderScale", "--render-scale", "* render scale", 5, Classic::No, On::AsChosen,
             {50, 60, 70, 80, 90, 100}},
+        {&G::dlss, "DLSS", {"Off", "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"},
+            kept, "dlss", "--dlss", nullptr, -1},
+        {&G::frameGeneration, "Frame Generation", offOn, kept,
+            "frameGeneration", "--frame-generation", nullptr, -1},
     };
 }
 // clang-format on
@@ -144,6 +148,8 @@ void GraphicsDetail::choose(GraphicsSettings &settings, int choice) const
 std::string GraphicsDetail::written(int choice) const
 {
     std::string text = lowerCase(choices[static_cast<size_t>(choice)]);
+    if (field == &G::dlss)
+        std::replace(text.begin(), text.end(), ' ', '-');
     if (text.back() == '%')
         text.pop_back();
     return text;

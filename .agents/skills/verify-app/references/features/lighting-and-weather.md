@@ -106,3 +106,9 @@
 ### 海灣夜間反射與折射
 
 用 Classic Faithful 32x 比對 smoke 的 `track-rails-sunset` 和 `bay-reflection-night`。在 Vulkan High 與 OpenGL High 以 `--tour-at 112.3 --director` 檢查岸邊倒影、近水波紋和透水處的色階。連續播放到結尾，留意畫面邊緣的反射接縫與接觸泡沫。共用的螢幕空間反射也用於濕地與反光材質，需一併檢查雨景。
+
+## DLSS 與 DLAA
+
+Esc → Video Settings 第二排切換。確認 `dlss-settings` 右側尺寸、`dlss-quality` 和 `dlss-dlaa` 的鋼軌、海面與乘客，移動時注意殘影。切換 Graphics 預設檔和重開應保留模式。Classic、OpenGL 與靜態 Path Tracing 累積時不應套用 DLSS。詳見 [啟動與面板](startup-and-panel.md#nvidia-dlss)。
+
+Frame Generation 使用相同的深度與運動向量。依[前景測試](startup-and-panel.md#frame-generation)確認實際呈現數，特別看海面、車頭和移動中介面。

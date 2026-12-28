@@ -208,6 +208,14 @@ $Scenarios = @(
     @{ Name = 'light-clouds-off'; Args = @('--clouds', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-clouds-fast'; Args = @('--clouds', 'fast', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-ultra'; Args = @('--graphics', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-quality'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','quality','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-native'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','off','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-settings'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','dlaa','--graphics','high','--frames','8','--menu','video'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-invalid'; Args = @('--frame-generation','3x'); Expect = 2; Shot = $true }
+    @{ Name = 'dlss-settings'; Args = @('--renderer', 'vulkan', '--dlss', 'quality', '--graphics', 'high', '--frames', '8', '--menu', 'video'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-quality'; Args = @('--renderer', 'vulkan', '--dlss', 'quality', '--graphics', 'high', '--frames', '32', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-dlaa'; Args = @('--renderer', 'vulkan', '--dlss', 'dlaa', '--graphics', 'high', '--frames', '32', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-invalid'; Args = @('--dlss', 'turbo'); Expect = 2; Shot = $true }
     @{ Name = 'light-render-scale-50'; Args = @('--render-scale', '50', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'demo-pause'; Args = @('--menu', 'pause', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }

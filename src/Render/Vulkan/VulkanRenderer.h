@@ -52,6 +52,7 @@
 #include <volk.h>
 
 #include "PerfStats.h"
+#include "VulkanFrameGeneration.h"
 
 #include <array>
 #include <atomic>
@@ -141,6 +142,10 @@ class VulkanRenderer
         // `frame` is the set in flight being recorded, 0 to
         // kMaxFramesInFlight - 1: its fence has been waited for, so
         // whatever this overlay gave that set last time is free again.
+        virtual bool isInterface() const
+        {
+            return false;
+        }
         virtual void record(VkCommandBuffer commands, int frame, VkExtent2D extent) = 0;
         // Step 7: work of its own before the frame's rendering begins
         // (VulkanSun draws the shadow maps here, renderings of their own
@@ -269,6 +274,27 @@ class VulkanRenderer
     bool captured(std::vector<unsigned char> &rgba, uint32_t &width, uint32_t &height);
 
     // What an Overlay needs to make its own objects (after start()).
+    VkInstance instance() const
+    {
+        return m_instance;
+    }
+    VkPhysicalDevice physicalDevice() const
+    {
+        return m_gpu;
+    }
+    VulkanFrameGeneration &generation()
+    {
+        return m_generation;
+    }
+    void setGenerationRequested(bool requested);
+    void setGenerationScene(bool scene)
+    {
+        m_generationScene = scene;
+    }
+    bool dlssCapable() const
+    {
+        return m_dlssCapable;
+    }
     VkDevice device() const
     {
         return m_device;
@@ -344,6 +370,11 @@ class VulkanRenderer
     void allowRayTracing(bool allow)
     {
         m_allowRays = allow;
+    }
+    // Skip NGX discovery for automated runs that will never use it.
+    void allowDlss(bool allow)
+    {
+        m_allowDlss = allow;
     }
     // The memory type for an image or buffer; UINT32_MAX if there is none.
     uint32_t memoryType(uint32_t typeBits, VkMemoryPropertyFlags properties) const;
@@ -432,6 +463,14 @@ class VulkanRenderer
     bool m_resized = false;
     bool m_vsync = true;
 
+    // Native NGX and Streamline share the Vulkan device. The last NGX
+    // shutdown must follow release of all features, including DLSS-G.
+    friend class VulkanDlss;
+    void (*m_ngxShutdown)(VkDevice) = nullptr;
+    VulkanFrameGeneration m_generation;
+    bool m_generationRequested = false, m_generationScene = false;
+    bool m_allowDlss = true;
+    bool m_dlssCapable = false;
     VkInstance m_instance = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT m_messenger = VK_NULL_HANDLE;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;

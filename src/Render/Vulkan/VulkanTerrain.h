@@ -283,6 +283,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // round the front of a face is for the pass's Vulkan clip space.
     struct Pipelines
     {
+        float mipBias = 0;
         VkPipeline cutout = VK_NULL_HANDLE; // bound by begin(): with the discards
         VkPipeline solid = VK_NULL_HANDLE;  // none: the cut-out one for all
         VkFrontFace front = VK_FRONT_FACE_COUNTER_CLOCKWISE;

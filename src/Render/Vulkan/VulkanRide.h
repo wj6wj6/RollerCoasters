@@ -172,6 +172,8 @@ class VulkanRide : public VulkanRenderer::Overlay,
     void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
     // Step 8a: the track and the train into one of the sea's pictures.
     void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
+    void recordMotion(VkCommandBuffer commands, VkPipelineLayout layout, const float *current,
+                      const float *previous, bool reset) override;
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // Lets everything go (waits for the card first). Safe to call twice.
     void stop();
@@ -209,7 +211,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     bool makeHdrPipeline(VkFormat colorFormat, VkFormat depthFormat, std::string &error);
     // The track and the train, with this frame's and pass's sets bound.
     void draw(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
-              VkExtent2D extent, const float *glClip = nullptr);
+              VkExtent2D extent, const float *glClip = nullptr, float mipBias = 0);
     std::vector<TrackSpans::Span> m_spans;
     int drawSpans(VkCommandBuffer commands, const float *glClip, uint32_t first,
                   uint32_t end) const;
@@ -313,7 +315,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     }
 
     VulkanResources::FrameData m_next = {};
-    std::vector<TrainModel::Part> m_parts;
+    std::vector<TrainModel::Part> m_parts, m_previousParts;
     std::vector<TrainModel::Part> m_points; // the control points (setPoints)
     int m_pointsFirst = 0;                  // where their shape starts in the train's vertex buffer
     int m_horizonFirst = 0;                 // ... and the horizon's quad (step 10h)

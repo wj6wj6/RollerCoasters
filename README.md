@@ -118,6 +118,8 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 `Ride` 的 `Smooth Train` 用 Catmull-Clark 細分曲面把方塊礦車、熔爐與乘客變圓滑（預設關）；`Level` 是細分 1–3 次，`Cage` 畫出控制網格（黃）與細分後的網格線（青）。命令列是 `--smooth-train off|1|2|3` 與 `--cage on|off`。
 
+在 Windows x64 上使用有整合 NVIDIA SDK 的版本、RTX 顯卡、`Vulkan` 和 `Lighting: Shader` 時，可在 `Esc → Video Settings → DLSS` 選 `DLAA` 做原生解析度抗鋸齒，或選 `Quality`、`Balanced`、`Performance`、`Ultra Performance` 做超解析度重建。預設是 `Off`。進入世界後右欄會顯示內部解析度與輸出解析度，啟用期間會保留原本的 `Render Scale` 設定。建置方法見 [operations](docs/operations.md#nvidia-dlss-與-dlaa)。
+
 `Video Settings` 的 `Style` 是非寫實畫風：`Natural`、`Toon` 色階描邊、`Sketch` 鉛筆素描、`Painterly` 油畫筆觸（在 `Renderer` 右邊；只有 OpenGL；以 Vulkan 畫時顯示灰色的 `Style: OpenGL only`）。
 
 - `Grand Tour` 是一條 62 個控制點的長路線（每個轉彎的夾角都不小於 90 度，沒有銳角的急彎或髮夾彎），繞行整座方塊風島嶼與東北新大陸後潛入海底再回來：
@@ -266,3 +268,5 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 - [發布、備份與手動驗證](docs/operations.md)
 - [驗證流程與功能地圖](.agents/skills/verify-app/SKILL.md)（`scripts/control-app.ps1`）
 - [AI 開發規範](AGENTS.md)
+
+同一頁第三排的 `Frame Generation` 可以在 Windows、支援的 RTX 顯卡和整合 Streamline 的版本上開啟 2× 影格生成與 Reflex。預設關閉，第一次啟用需重啟。可搭配原生畫面、DLAA 或 DLSS。詳見[操作說明](docs/user-manual.md#frame-generation)及[建置與驗證](docs/operations.md#frame-generation)。

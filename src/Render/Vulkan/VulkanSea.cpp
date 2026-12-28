@@ -14,6 +14,7 @@
 #include "SeaPlan.h"
 #include "shaders/SpirV.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 
@@ -1054,10 +1055,13 @@ bool VulkanSea::ready(VkExtent2D window, float waterLevel)
         return false;
     // (Render Scale: the pictures smaller than the window, record()'s tone
     // map stretching the scene's over it through the linear sampler)
-    const VkExtent2D extent{static_cast<uint32_t>(RenderPlan::renderSize(
-                                static_cast<int>(window.width), m_renderScale)),
-                            static_cast<uint32_t>(RenderPlan::renderSize(
-                                static_cast<int>(window.height), m_renderScale))};
+    VkExtent2D extent{static_cast<uint32_t>(
+                          RenderPlan::renderSize(static_cast<int>(window.width), m_renderScale)),
+                      static_cast<uint32_t>(
+                          RenderPlan::renderSize(static_cast<int>(window.height), m_renderScale))};
+    if (m_dlss.ready(*m_renderer, m_sample > 0 ? 0 : m_dlssMode,
+                     m_dlssMode == VulkanDlss::motionOnly ? extent : window))
+        extent = m_dlss.input();
     std::string error;
     if (extent.width != m_scene.extent.width || extent.height != m_scene.extent.height)
     {
@@ -1158,6 +1162,11 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     if (!ready(m_renderer->extent(), m_waterLevel))
         return false;
     const VkExtent2D extent = m_scene.extent;
+
+    float projection[16];
+    std::memcpy(projection, m_projection, sizeof(projection));
+    if (m_dlss.active())
+        m_dlss.jitter(m_projection, m_view);
 
     // 0. the waves (ready() has made their pictures): the wave equation's
     // passes due now, round where the camera looks (OpenGL:
@@ -1271,9 +1280,9 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // and under the water for the fog, and for the materials' traced
     // reflections, 10d; or by the god rays, step 9a; or tested by the
     // rain, 9c)
-    const bool raysRead = m_rayPlan.drawn;
+    const bool readDepth = m_rayPlan.drawn || m_dlss.active();
     const bool rain = m_rainWanted > 0 && m_rainLines != VK_NULL_HANDLE;
-    depth.storeOp = m_underwater || landWater || raysRead || rain || m_traced
+    depth.storeOp = m_underwater || landWater || readDepth || rain || m_traced
                         ? VK_ATTACHMENT_STORE_OP_STORE
                         : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingInfo rendering{};
@@ -1323,7 +1332,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
         {
             copyScene(commands);
             m_landWaterCopied = true;
-            depth.storeOp = (within && side == 0) || m_underwater || raysRead || rain || m_traced
+            depth.storeOp = (within && side == 0) || m_underwater || readDepth || rain || m_traced
                                 ? VK_ATTACHMENT_STORE_OP_STORE
                                 : VK_ATTACHMENT_STORE_OP_DONT_CARE;
             materialBarrier(commands);
@@ -1378,7 +1387,7 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // 7. the bloom and the god rays (finish()); the rays read the depth too
     // (the sea's and the ponds' in it: kept above), so it changes from
     // being tested to being read
-    if (raysRead)
+    if (readDepth)
         imageBarrier(commands, m_scene.depth.image, 1, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
@@ -1387,6 +1396,32 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                      VK_IMAGE_ASPECT_DEPTH_BIT);
     drawBloom(commands, frame);
+    std::memcpy(m_projection, projection, sizeof(projection));
+    // Only this frame's set is safe to change. Restore it on the first
+    // ordinary frame after DLSS, including after a failed evaluation.
+    VkImageView result = VK_NULL_HANDLE;
+    if (m_dlss.active())
+        result = m_dlss.evaluate(
+            commands, frame, m_scene.colour, m_scene.depth, m_depthFormat, m_nearest,
+            [&](VkPipelineLayout layout, const float *current, const float *previous, bool reset) {
+                for (Drawer *drawer : m_drawers)
+                    if (drawer)
+                        drawer->recordMotion(commands, layout, current, previous, reset);
+            });
+    if (result || m_reconstructed[frame])
+    {
+        VkDescriptorImageInfo image{m_linear, result ? result : m_scene.colour.view,
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = m_tonemap.sets[static_cast<size_t>(frame)].set;
+        write.dstBinding = 1; // tonemap.frag uScene
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &image;
+        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+        m_reconstructed[frame] = result != VK_NULL_HANDLE;
+    }
     m_prepared[frame] = true;
     m_drew = true;
     return true;
@@ -1457,13 +1492,15 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     imageBarrier(commands, target.colour.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, 0,
-                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT |
+                     (m_dlss.active() ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0),
+                 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     // (the scene's depth: last frame's god rays may still read it, step 9a)
     imageBarrier(commands, target.depth.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
                  VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                 tests | VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 tests | VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                     (m_dlss.active() ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0),
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, tests,
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
@@ -1555,6 +1592,10 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
         multiply(m_projection, reflection ? m_mirrorView : m_view, scene.glClip);
         depthZeroToOne(scene.glClip, scene.clip);
         scene.extent = target.extent;
+        if (!reflection && m_dlssMode > 0 && m_dlss.active())
+            scene.mipBias = std::log2(static_cast<float>(scene.extent.width) /
+                                      static_cast<float>(m_renderer->extent().width)) -
+                            1.0f;
         scene.colorFormat = kHdrFormat;
         scene.depthFormat = m_depthFormat;
         scene.first = m_firstScene;
@@ -1633,6 +1674,7 @@ void VulkanSea::stop()
     if (m_device == VK_NULL_HANDLE)
         return;
     m_renderer->waitIdle();
+    m_dlss.stop();
     m_average.stop();
     m_averageError.clear();
     dropPictures();
