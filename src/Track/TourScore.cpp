@@ -65,32 +65,176 @@ struct Timeline
     }
 };
 
-// A four-chord bell motif. The longer notes underwater leave space for the whale.
-double music(double t, double water, double lift)
+// Each phrase spans two landmarks on the ride. Pitch numbers are MIDI
+// semitones, zero is a rest. Let the rail timing stretch the space between
+// notes, never their pitch. The five gift bells keep their own register.
+struct Phrase
 {
-    constexpr double chords[][4] = {{146.83, 220, 293.66, 369.99},
-                                    {110, 164.81, 277.18, 329.63},
-                                    {123.47, 185, 293.66, 369.99},
-                                    {98, 146.83, 246.94, 293.66}};
-    constexpr int melody[] = {1, 2, 3, 2, 1, 3, 2, 3};
-    const int beat = static_cast<int>(t / 0.75);
-    double out = 0;
-    for (int i = beat; i >= 0 && i >= beat - 6; --i)
-    {
-        const auto &chord = chords[(i / 8) % 4];
-        const double age = t - 0.75 * i;
-        const double tail = std::clamp((5.25 - age) * 2, 0.0, 1.0);
-        if (i % 8 == 0 || i % 8 == 4)
-            out += 0.085 * tail * envelope(age, 0.32, 1.85) *
-                   (wave(age * chord[0]) + 0.48 * wave(age * chord[1]));
-        const double phase = age * chord[melody[i % 8]] * 2;
-        const double gain = i % 2 == 0 ? 0.072 : 0.026 * (1 - water + lift);
-        out += gain * tail * envelope(age, 0.012, 0.67) *
-               (wave(phase) + 0.32 * wave(phase * 1.002) + 0.14 * wave(phase * 2.01));
-    }
-    return out;
-}
+    double cue;
+    int bass;
+    int harmony[3];
+    int keys[8];
+    double touch = 1.0;
+};
 
+constexpr Phrase score[] = {
+    // Dawn: a question in the upper voice, answered from below.
+    {0, 38, {57, 61, 66}, {57, 69, 0, 64, 66, 0, 0, 61}, 0.85},
+    {4, 42, {54, 59, 64}, {62, 0, 0, 0, 57, 59}},
+    {7.5, 43, {54, 59, 62}, {0, 66, 0, 69, 71, 0, 0, 62}},
+    {11, 40, {55, 59, 66}, {64, 0, 59, 0, 0, 62, 0, 66}},
+    {14, 45, {55, 61, 64}, {69, 0, 0, 0, 0, 64}},
+    // Crest and descent: widen the voicings, then shorten each reply.
+    {18, 47, {54, 62, 69}, {0, 73, 74, 0, 69, 0, 66}},
+    {21, 43, {59, 62, 69}, {71, 0, 66, 62, 0, 57, 0, 59}},
+    {24, 38, {57, 64, 66}, {57, 62, 0, 66, 64, 0, 0, 54}},
+    {27, 37, {57, 61, 64}, {52, 0, 57, 0, 61, 64, 0, 69}},
+    // Lava and the arch: low paired strikes. Leave the impacts exposed.
+    {30, 35, {54, 57, 62}, {59, 54, 0, 0, 62, 59, 0, 54}},
+    {33, 31, {50, 57, 59}, {0, 0, 55, 50, 0, 54, 55}},
+    {35.6, 30, {49, 55, 59}, {0, 0, 0, 0, 54, 0, 49}},
+    {38.5, 35, {54, 61, 62}, {47, 54, 0, 61, 62}, 1.15},
+    {41, 28, {47, 54, 59}, {0, 0, 0, 0, 0, 59}},
+    // Under the leaves: the opening intervals in a different order.
+    {44.5, 43, {54, 59, 62}, {0, 62, 66, 0, 0, 59, 0, 57}},
+    {48, 45, {52, 59, 62}, {64, 0, 0, 69, 0, 71, 69}},
+    {51, 42, {57, 61, 64}, {66, 0, 61, 0, 57, 0, 61, 64}},
+    {54, 43, {55, 62, 66}, {0, 71, 0, 69, 0, 66, 62}},
+    {57, 40, {55, 59, 62}, {64, 0, 0, 0, 0, 69, 71, 74}},
+    {60, 45, {52, 57, 62}, {73, 0, 69}},
+    // Reef: long, overlapping swells with isolated glass notes.
+    {61.45, 38, {54, 61, 64}, {0, 0, 66, 0, 0, 61, 0, 64}},
+    {65, 37, {52, 59, 64}, {0, 71, 0, 0, 68, 0, 64}},
+    {68, 35, {54, 61, 66}, {62, 0, 0, 0, 0, 69, 0, 66}},
+    {71, 40, {55, 59, 66}, {0, 64, 0, 0, 71, 0, 74}},
+    {74, 43, {57, 62, 66}, {69, 0, 0, 66, 0, 0, 59}},
+    {77, 42, {52, 57, 61}, {0, 61, 0, 64, 66, 0, 0, 57}},
+    {80, 35, {54, 62, 69}, {59}, 0.75},
+    {82.5, 38, {57, 61, 66}, {0, 0, 64, 66, 0, 0, 73}},
+    {85, 40, {55, 62, 66}, {71, 0, 0, 0, 66, 0, 62, 64}},
+    {88, 37, {52, 57, 59}, {61, 0, 59, 0, 0, 52}},
+    // In the dark, keep one clear bell below the returning gift tones.
+    {91, 35, {50, 54, 61}, {54, 0, 0, 61}},
+    {93.5, 31, {50, 57, 59}, {0, 0, 0, 0, 62}, 0.74},
+    {TourShow::lightBack, 38, {54, 57, 64}, {69, 0, 0, 0, 66, 0, 64, 62}, 1.12},
+    // Surface and home: let the question resolve over the last star.
+    {99, 43, {54, 59, 62}, {59, 62, 0, 66, 0, 69, 0, 71}},
+    {102, 45, {55, 59, 64}, {0, 73, 0, 69, 0, 64, 66}},
+    {105, 47, {54, 62, 69}, {69, 0, 64, 66, 0, 61, 62}},
+    {109, 43, {59, 62, 69}, {66, 0, 71, 0, 74, 0, 69, 66}},
+    {112.5, 45, {52, 59, 61}, {64, 0, 61, 0, 57, 0, 64}},
+    {116, 38, {54, 61, 69}, {62}},
+    {TourShow::duration, 0, {}, {}}};
+
+struct Note
+{
+    double start, hz, gain, pan, length;
+    bool bowed;
+};
+
+struct Arrangement
+{
+    std::array<Note, std::size(score) * 13> notes{};
+    size_t count = 0;
+    Arrangement()
+    {
+        for (size_t i = 0; i + 1 < std::size(score); ++i)
+        {
+            const Phrase &p = score[i];
+            const double start = TourShow::elapsedAt(p.cue);
+            const double length = TourShow::elapsedAt(score[i + 1].cue) - start;
+            const auto add = [&](int pitch, double offset, double gain, double pan, double sustain,
+                                 bool bowed = false) {
+                if (pitch != 0)
+                    notes[count++] = {start + offset, 440 * std::exp2((pitch - 69) / 12.0),
+                                      gain,           pan,
+                                      sustain,        bowed};
+            };
+            add(p.bass, 0, 0.060, 0, length);
+            for (int j = 0; j < 3; ++j)
+                add(p.harmony[j], 0, 0.025, (j - 1) * 0.32, length);
+            // Let the top chord tone bloom an octave higher on the ridge,
+            // then bring the strings back across the bay.
+            if ((p.cue >= 14 && p.cue < 27) || p.cue >= 99)
+                add(p.harmony[2] + 12, 0, p.cue >= 99 ? 0.025 : 0.017, 0.0, length, true);
+            for (int j = 0; j < 8; ++j)
+                add(p.keys[j], length * j / 8, p.touch * (j % 4 == 0 ? 0.092 : 0.074),
+                    (p.keys[j] - 62) * 0.018, 0);
+        }
+    }
+};
+
+// A slow detuned bed, felt keys above water and longer, glassier tones below.
+// Mix only notes touching this block. All envelopes use absolute
+// ride time so a seek, pause or replay does not need any synthesizer state.
+struct MusicBlock
+{
+    double mid[TourAudio::frames]{}, side[TourAudio::frames]{};
+    MusicBlock(double seconds, const Timeline &cues)
+    {
+        static const Arrangement song;
+        for (size_t n = 0; n < song.count; ++n)
+        {
+            const Note &note = song.notes[n];
+            const double age = seconds - note.start;
+            if (age < -static_cast<double>(TourAudio::frames) / TourAudio::rate)
+                break;
+            const bool pad = note.length > 0;
+            const double end = pad ? note.length + 1.6 : 5.5;
+            if (age >= end)
+                continue;
+            const bool glass = note.start >= cues.splash && note.start < cues.surface;
+            for (int i = 0; i < TourAudio::frames; ++i)
+            {
+                const double a = age + static_cast<double>(i) / TourAudio::rate;
+                if (a < 0 || a >= end)
+                    continue;
+                const double phase = note.hz * a;
+                double sample;
+                double space = 0;
+                if (pad)
+                {
+                    const double swell = std::min({1.0, a / 1.6, (end - a) / 1.6});
+                    const double shape = swell * swell * (3 - 2 * swell);
+                    if (note.bowed)
+                    {
+                        const double bow = phase + 0.036 * wave(4.7 * a);
+                        const double other = wave(phase * 0.996 + 0.03 * wave(5.1 * a));
+                        sample = shape * (0.64 * wave(bow) + 0.36 * other + 0.23 * wave(2 * bow) +
+                                          0.12 * wave(3 * bow));
+                        space = shape * 0.26 * (other - wave(bow));
+                    }
+                    else
+                        sample = shape * (0.72 * wave(phase) + 0.28 * wave(phase * 1.003) +
+                                          0.18 * wave(phase * 2));
+                }
+                else
+                {
+                    const double body = wave(phase) + 0.24 * wave(phase * 1.002);
+                    const double tine =
+                        glass ? 0.32 * wave(phase * 2.71)
+                              : 0.23 * wave(phase * 2.002) + 0.075 * wave(phase * 3.01);
+                    // Soft reflections from opposite sides. Reconstruct the
+                    // ringing strings directly, with no delay buffer to reset.
+                    const double early = a - 0.087;
+                    const double late = a - (glass ? 0.61 : 0.34);
+                    const double l =
+                        0.23 * envelope(early, 0.07, 1.45) * wave(early * note.hz * 0.997);
+                    const double r =
+                        0.16 * envelope(late, 0.12, 1.68) * wave(late * note.hz * 1.004);
+                    const double tail = std::min(1.0, (end - a) * 2);
+                    space = tail * (r - l) * 0.7;
+                    sample =
+                        tail * (envelope(a, glass ? 0.045 : 0.009, glass ? 1.35 : 0.92) * body +
+                                envelope(a, 0.006, 0.31) * tine + l + r);
+                }
+                const double value = note.gain * sample;
+                mid[i] += value;
+                side[i] += value * note.pan + note.gain * space;
+            }
+        }
+    }
+};
 // The light's tune (TourStory.h): the first `count` of its five notes, one more
 // at every gift, and all of them as it rises to become the last star.
 double lightTune(double age, size_t count, double spacing)
@@ -112,6 +256,7 @@ double lightTune(double age, size_t count, double spacing)
 void TourAudio::render(double seconds, std::int16_t *output)
 {
     static const Timeline cues;
+    const MusicBlock music(seconds, cues);
     for (int i = 0; i < frames; ++i)
     {
         const double t = seconds + static_cast<double>(i) / rate;
@@ -132,9 +277,10 @@ void TourAudio::render(double seconds, std::int16_t *output)
         const double dark =
             ramp((t - cues.lightOut + 0.7) / 0.9) * ramp((cues.lightBack - t) / 0.65);
         const double musicGain = 1 - 0.30 * dark * dark * (3 - 2 * dark);
-        double centre = music(t, water, lift) * (1 + 0.40 * lift) * musicGain + 0.04 * deep +
-                        (1 - 0.9 * water) * (wheels + 0.018 * air);
-        double side = 0.011 * noise(t * 280 + 75);
+        const double scoreGain = (1 + 0.22 * lift) * musicGain;
+        double centre =
+            music.mid[i] * scoreGain + 0.04 * deep + (1 - 0.9 * water) * (wheels + 0.018 * air);
+        double side = music.side[i] * scoreGain + 0.011 * noise(t * 280 + 75);
         const auto pan = [&](double sample, double balance) {
             centre += sample;
             side += sample * balance;
