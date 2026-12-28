@@ -287,7 +287,7 @@ void JourneyPlay::switchMode()
     fly.stop();
     if (!m_laying)
     {
-        m_turn = 0.0f;
+        m_turn = m_lift = 0.0f;
         m_pitch = kLookDown;
         return;
     }
@@ -457,7 +457,9 @@ void JourneyPlay::moveCamera(float seconds)
     }
     else
     {
-        const Pnt3f to = along(m_heading + m_turn, m_pitch);
+        // (looking up, it stays level behind the train and only tilts)
+        const float level = (std::min)(m_pitch, 0.0f), tilt = m_pitch - level;
+        const Pnt3f to = along(m_heading + m_turn, level);
         const Pnt3f over(middle.at.x, middle.at.y + 6.0f, middle.at.z);
         // as far back as nothing is in between
         float back = kBehind;
@@ -482,9 +484,20 @@ void JourneyPlay::moveCamera(float seconds)
                 lift = (std::max)(lift, (rail.y + 5.0f - (over.y - to.y * d)) / part);
         }
         m_lift += (lift - m_lift) * eased(seconds, lift > m_lift ? 6.0f : 1.5f);
-        m_eye.y = (std::max)(m_eye.y + m_lift, 1.0f);
+        // (no higher than the roof of a tunnel)
+        float up = m_lift;
+        if (isles)
+            for (float d = 0.6f; d <= m_lift + 1.2f; d += 0.6f)
+                if (isles->solidAt(m_eye.x, m_eye.y + d, m_eye.z))
+                {
+                    up = (std::min)(up, (std::max)(0.0f, d - 1.8f));
+                    break;
+                }
+        m_eye.y = (std::max)(m_eye.y + up, 1.0f);
         m_forward = Pnt3f(over.x - m_eye.x, over.y - m_eye.y, over.z - m_eye.z);
         m_forward.normalize();
+        if (tilt > 0.0f)
+            m_forward = along(m_heading + m_turn, asinf(m_forward.y) + tilt);
         const float fast = smooth(28.0f, 46.0f, fabsf(m_game.speed()));
         m_fov += (kFov + 14.0f * fast - m_fov) * eased(seconds, 2.5f);
     }
