@@ -30,13 +30,16 @@ double level(double from, double to, double hertz = 0)
     return hertz > 0 ? std::hypot(re, im) / count : std::sqrt(sum / count);
 }
 
-// The music goes out with the light and comes back; the last gift's note is
+// The music softens without disappearing in the dark. The last gift's note is
 // heard with it and again as the light rises, and not before.
 bool story()
 {
     const auto at = [](double cue) { return TourShow::elapsedAt(cue); };
     const double out = at(TourShow::lightOut), back = at(TourShow::lightBack);
     const double dark = level(out + 0.6, back - 0.2), after = level(back + 0.1, back + 1.5);
+    // Check the bell in the middle of the blackout, not just the bass rumble.
+    const double bell = level(out + 1.1, out + 1.5, 293.66);
+    std::printf("Tunnel bell %.0f\n", bell);
     const double last = 1174.66; // the fifth note
     const double gem = at(TourShow::gifts[TourShow::giftCount - 1].cue) + 0.6;
     const double rise = at(TourShow::lightRises) + 2.0;
@@ -44,7 +47,7 @@ bool story()
                  waiting = level(rise - 0.4, rise, last), risen = level(rise, rise + 0.4, last);
     std::printf("dark %.0f after %.0f, last note %.0f -> %.0f, %.0f -> %.0f\n", dark, after, before,
                 given, waiting, risen);
-    return dark < 0.6 * after && given > 4 * before && risen > 4 * waiting;
+    return bell > 140 && dark < 0.6 * after && given > 4 * before && risen > 4 * waiting;
 }
 // Compare the old double-click slots with the gaps on a quiet stretch.
 // Second differences emphasize sharp attacks over the sustained score.

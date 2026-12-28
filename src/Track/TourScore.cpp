@@ -127,10 +127,13 @@ void TourAudio::render(double seconds, std::int16_t *output)
         // A quiet, continuous rumble with slow variation. Sample by ride time
         // so seeking or resuming never restarts a wheel attack.
         const double wheels = (0.012 + 0.003 * noise(t * 0.7 + 31)) * noise(t * 230 + 97);
-        // The music stops with the light and comes back with it.
-        const double dark = ramp((t - cues.lightOut + 0.7) / 0.9) * ramp((cues.lightBack - t) * 8);
-        double centre = music(t, water, lift) * (1 + 0.40 * lift) * (1 - 0.94 * dark) +
-                        0.04 * deep + (1 - 0.9 * water) * (wheels + 0.018 * air);
+        // Keep the melody audible over the underwater rumble. Ease back to
+        // full volume as the guide relights, without a sudden change in gain.
+        const double dark =
+            ramp((t - cues.lightOut + 0.7) / 0.9) * ramp((cues.lightBack - t) / 0.65);
+        const double musicGain = 1 - 0.30 * dark * dark * (3 - 2 * dark);
+        double centre = music(t, water, lift) * (1 + 0.40 * lift) * musicGain + 0.04 * deep +
+                        (1 - 0.9 * water) * (wheels + 0.018 * air);
         double side = 0.011 * noise(t * 280 + 75);
         const auto pan = [&](double sample, double balance) {
             centre += sample;

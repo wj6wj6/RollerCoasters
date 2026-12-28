@@ -118,6 +118,6 @@
 
 以 Classic Faithful 32x 比對 OpenGL High 與 Vulkan High 的 `story-glow-*-64` 和 `story-glow-*-82.5`。開場後引路光沿軌道一側低飛，光核與彩帶不應遮住珊瑚、魚群和遠方軌道。確認深海重新點亮及最後化成星星仍清楚可見。
 
-故事的光與字幕用 `smoke -Only story` 檢查，下方的字幕依 README 的表（`story-ember` 還在淡入，`story-back` 的字幕要再過一瞬間才出現）：`story-start` 光很小、`story-ember` 橘色光點從熔岩湖飛向光、`story-fear` 光縮小在車邊、`story-whale` 青色光點從巨鯨落下、`story-dark` 光熄成灰塊、`story-back` 收過的四種顏色爆開，晶石的紫色光點正飛向光、`story-home` 光仍在車前且煙火是它帶的顏色、`story-dragon` 黑龍在左側水面上閉嘴跟著光、`story-end` 白星在橘球中央且黑龍在左側天空。播放時按 F1 隱藏字幕、再按顯示，暫停時也有效。聽 94 秒配樂停下、95.8 秒恢復，每得到一種顏色的鐘聲比前一次多一個音。
+故事的光與字幕用 `smoke -Only story` 檢查，下方的字幕依 README 的表（`story-ember` 還在淡入，`story-back` 的字幕要再過一瞬間才出現）：`story-start` 光很小、`story-ember` 橘色光點從熔岩湖飛向光、`story-fear` 光縮小在車邊、`story-whale` 青色光點從巨鯨落下、`story-dark` 光熄成灰塊、`story-back` 收過的四種顏色爆開，晶石的紫色光點正飛向光、`story-home` 光仍在車前且煙火是它帶的顏色、`story-dragon` 黑龍在左側水面上閉嘴跟著光、`story-end` 白星在橘球中央且黑龍在左側天空。播放時按 F1 隱藏字幕、再按顯示，暫停時也有效。從演出時間 90 秒連續播放到 99 秒，確認約 94 秒熄燈時配樂變輕、仍聽得見鐘聲，約 95.8 秒平滑恢復原音量，每得到一種顏色的鐘聲比前一次多一個音。
 
 手動看完整一圈，確認載入不偷跑、山頂減速、俯衝後視野復原、入水後光線仍亮、煙火在前方。P 暫停與續播，終點停車再按 P 重播，Esc 回普通模式。改一個控制點確認展示按鈕停用，Undo 後可用。
