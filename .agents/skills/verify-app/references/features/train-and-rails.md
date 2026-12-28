@@ -47,4 +47,6 @@
 
 ## Cinematic Ride
 
+用 Classic Faithful 32x 跑 `smoke -Only show-fracture`，比較兩個後端。石拱由撞點向兩側錯開崩解，較輕的草葉稍後翻捲，中央保留列車通道。連續看 40–44 秒，巨龍應不停下、不噴火，回跳時石拱完整復原。
+
 用 `--tour-at 19` 看山頂減速與俯衝，用 `--tour-at 58` 看跨越軌道參數零點時車頭與後車連接是否連續。一般 Grand Tour 的 Arc Length 開關和車速照舊。完整操作見 [啟動與選單](startup-and-panel.md)。
