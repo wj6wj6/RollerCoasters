@@ -197,6 +197,9 @@ void RacePlay::choose()
     m_waiting = -1;
     letGo();
     RaceTrack::Course course = courseOf(m_course);
+    m_track.build(course);
+    if (m_track.empty()) // (a track of the player's own, much too short: the panel says so)
+        course = RaceTrack::course(0);
     if (course.world != m_tw.settings.world)
     {
         if (m_tw.settings.world != WorldKind::Flat)
@@ -718,7 +721,8 @@ void RacePlay::layOutCourse(ui::Gui &gui, int x, int y, int wide)
         high[1] = (std::max)(high[1], p.z);
     }
     constexpr int kMap = 78;
-    const float size = kMap / (std::max)(high[0] - low[0], high[1] - low[1]);
+    // (a track of one's own may go straight up and down: nearly a point from above)
+    const float size = kMap / (std::max)({8.0f, high[0] - low[0], high[1] - low[1]});
     const float mx = static_cast<float>(x + wide / 2) - 0.5f * size * (low[0] + high[0]);
     const float my = static_cast<float>(y + 20 + kMap / 2) - 0.5f * size * (low[1] + high[1]);
     for (int pass = 0; pass < 2; ++pass)
