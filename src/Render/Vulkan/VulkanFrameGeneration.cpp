@@ -2,6 +2,11 @@
 
 #include <cstdio>
 
+namespace
+{
+constexpr const char *kNeedsImmediate = "Needs IMMEDIATE mode";
+}
+
 #ifdef ROLLERCOASTERS_STREAMLINE
 #include "MatrixMath.h"
 #include "VulkanResources.h"
@@ -250,11 +255,11 @@ void VulkanFrameGeneration::renderStart(int extraFrames)
     m->slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *m->token);
     m->slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *m->token);
     const auto extent = m->renderer->extent();
-    if (extraFrames <= 0 || (std::min)(extent.width, extent.height) < m->minimum)
+    if (extraFrames <= 0 || !m_immediate || (std::min)(extent.width, extent.height) < m->minimum)
     {
         pause();
         if (extraFrames > 0)
-            m_status = "Resolution too low";
+            m_status = m_immediate ? "Resolution too low" : kNeedsImmediate;
         return;
     }
     const int count = (std::min)(extraFrames, m_maxExtraFrames);
@@ -649,6 +654,17 @@ VulkanFrameGeneration::VulkanFrameGeneration() = default;
 VulkanFrameGeneration::~VulkanFrameGeneration()
 {
     shutdown();
+}
+void VulkanFrameGeneration::setImmediate(bool immediate)
+{
+    if (immediate == m_immediate)
+        return;
+    m_immediate = immediate;
+    if (!m_available)
+        return; // the status already says why
+    m_status = immediate ? "Ready" : kNeedsImmediate;
+    if (!immediate)
+        std::printf("Frame Generation off: no IMMEDIATE present mode here\n");
 }
 void VulkanFrameGeneration::fail(const std::string &reason)
 {

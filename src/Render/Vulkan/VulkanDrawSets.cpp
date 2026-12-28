@@ -7,6 +7,7 @@
 *************************************************************************/
 #include "VulkanDrawSets.h"
 
+#include <algorithm>
 #include <cstring>
 
 using VulkanResources::destroyBuffer;
@@ -22,6 +23,9 @@ bool VulkanDrawSets::start(VulkanRenderer &renderer, uint32_t pictures, std::str
 
     if (renderer.dlssCapable())
     {
+        VkPhysicalDeviceProperties card{};
+        vkGetPhysicalDeviceProperties(renderer.physicalDevice(), &card);
+        m_maxBias = card.limits.maxSamplerLodBias;
         m_detail.resize(pictures);
         pictures *= 2;
     }
@@ -146,6 +150,8 @@ void VulkanDrawSets::invalidateDetail(size_t index)
 VkDescriptorSet VulkanDrawSets::detailed(size_t index, VkDescriptorSet original, VkImageView view,
                                          bool repeatV, float bias)
 {
+    // Ultra Performance asks for -2.6; Vulkan only promises 2 either way
+    bias = std::clamp(bias, -m_maxBias, m_maxBias);
     if (bias == 0 || index >= m_detail.size())
         return original;
     if (bias != m_bias)

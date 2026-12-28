@@ -51,6 +51,9 @@ class VulkanFrameGeneration
     {
         return m_inputs;
     }
+    // Can the swapchain present at once? Without IMMEDIATE no extra frames
+    // are made, and the status says why.
+    void setImmediate(bool immediate);
     void pause();
     void releaseImages();
 
@@ -74,6 +77,7 @@ class VulkanFrameGeneration
     std::string m_status;
     int m_maxExtraFrames = 0;
     bool m_proxied = false;
+    bool m_immediate = true;
     bool m_requested = false, m_available = false, m_enabled = false, m_inputs = false;
     void fail(const std::string &reason);
 };

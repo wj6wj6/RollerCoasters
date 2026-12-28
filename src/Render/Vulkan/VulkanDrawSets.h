@@ -83,6 +83,7 @@ class VulkanDrawSets
     std::vector<Detail> m_detail;
     VkSampler m_samplers[2]{};
     float m_bias = 0;
+    float m_maxBias = 0; // the card's maxSamplerLodBias
     struct FrameBuffer
     {
         VkBuffer buffer = VK_NULL_HANDLE;

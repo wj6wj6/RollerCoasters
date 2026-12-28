@@ -494,8 +494,8 @@ switch ($Command) {
         if ($Name -eq 'fg-4x-validation') {
             $code = Invoke-GenerationCheck (Find-Program) $arguments
         } else {
-            $code = Invoke-Program (Find-Program) $arguments
-        } $Name
+            $code = Invoke-Program (Find-Program) $arguments $Name
+        }
         if ($code -eq 0) { Write-Host "Report: $([IO.Path]::GetRelativePath($ProjectRoot, $report))" }
         exit $code
     }

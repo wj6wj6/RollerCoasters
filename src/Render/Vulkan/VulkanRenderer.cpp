@@ -226,7 +226,7 @@ bool VulkanRenderer::makeInstance(std::string &error)
     m_info.syncValidation =
         // Streamline's proxy accepts only globally advertised instance
         // extensions. Enable synchronization checks via VK_LAYER_VALIDATE_SYNC instead.
-        m_info.validation && !m_generation.requestedAtStartup() &&
+        m_info.validation && !m_generation.proxied() &&
         hasInstanceExtension(kValidationLayer, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
     if (m_info.syncValidation)
     {
@@ -457,7 +457,7 @@ bool VulkanRenderer::makeDevice(std::string &error)
         available.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         available.pNext = &supported;
         vkGetPhysicalDeviceFeatures2(m_gpu, &available);
-        if (m_generation.requestedAtStartup())
+        if (m_generation.proxied())
         {
             features13.privateData = supported.privateData;
             if (hasExtension(m_gpu, VK_KHR_PRESENT_ID_EXTENSION_NAME))
@@ -729,6 +729,8 @@ bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)
         return false;
     m_info.format = formatName(m_format);
     m_info.presentMode = presentModeName(mode);
+    // (FIFO is what vsync asks for while no extra frames are wanted)
+    m_generation.setImmediate(mode == VK_PRESENT_MODE_IMMEDIATE_KHR || m_generationRequested == 0);
     m_info.images = count;
     m_info.width = extent.width;
     m_info.height = extent.height;
@@ -1206,9 +1208,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
             return false;
     }
 
-    m_generation.renderStart(m_generationScene && m_canCapture && m_info.presentMode == "IMMEDIATE"
-                                 ? m_generationRequested
-                                 : 0);
+    m_generation.renderStart(m_generationScene && m_canCapture ? m_generationRequested : 0);
     // 2. Ask the swapchain for a free picture. It answers with its number
     //    (it may wait, when every picture is queued for the screen); the
     //    frame's "acquired" semaphore is signalled when the screen has

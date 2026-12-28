@@ -22,6 +22,7 @@ PFN_vkQueueSubmit submit{};
 PFN_vkQueuePresentKHR present{};
 PFN_vkSetLatencyMarkerNV marker{};
 PFN_vkDestroySwapchainKHR destroySwapchain{};
+PFN_vkDestroyDevice destroyDevice{};
 
 PFN_vkSetDebugUtilsObjectNameEXT setName{};
 PFN_vkCmdPipelineBarrier barrier{};
@@ -231,6 +232,8 @@ VKAPI_ATTR VkResult VKAPI_CALL queuePresent(VkQueue queue, const VkPresentInfoKH
     VkPresentInfoKHR perImage = *info;
     perImage.pWaitSemaphores = &ready;
     ++chain.presents;
+    // (an out-of-date or lost surface still waits on the semaphore, so it
+    // is unsignalled again before this image's next present)
     return present(queue, &perImage);
 }
 
@@ -253,6 +256,28 @@ VKAPI_ATTR void VKAPI_CALL releaseSwapchain(VkDevice d, VkSwapchainKHR swapchain
                      "FG sync: %u initial layouts, %u transfer dependencies, %u buffer fills\n",
                      layouts, transfers, fills);
     }
+}
+
+// The handles tracked here are this device's: another one made later may be
+// given the same values.
+VKAPI_ATTR void VKAPI_CALL releaseDevice(VkDevice d, const VkAllocationCallbacks *allocator)
+{
+    if (!d)
+        return;
+    {
+        std::lock_guard guard(swapchainLock);
+        for (auto &entry : chains)
+            for (auto semaphore : entry.second.ready)
+                if (semaphore)
+                    destroySemaphore(d, semaphore, nullptr);
+        chains.clear();
+        std::lock_guard imageGuard(imageLock);
+        images.clear();
+        ngxBuffers.clear();
+        layouts = transfers = fills = 0;
+        device = VK_NULL_HANDLE;
+    }
+    destroyDevice(d, allocator);
 }
 
 // Advance only our link. The loader supplies a separate link for every
@@ -328,6 +353,7 @@ VKAPI_ATTR VkResult VKAPI_CALL makeDevice(VkPhysicalDevice gpu, const VkDeviceCr
     load(present, "vkQueuePresentKHR");
     load(marker, "vkSetLatencyMarkerNV");
     load(destroySwapchain, "vkDestroySwapchainKHR");
+    load(destroyDevice, "vkDestroyDevice");
     return VK_SUCCESS;
 }
 
@@ -351,6 +377,8 @@ PFN_vkVoidFunction entry(const char *name, PFN_vkVoidFunction next)
         return reinterpret_cast<PFN_vkVoidFunction>(setMarker);
     if (std::strcmp(name, "vkDestroySwapchainKHR") == 0)
         return reinterpret_cast<PFN_vkVoidFunction>(releaseSwapchain);
+    if (std::strcmp(name, "vkDestroyDevice") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(releaseDevice);
     return next;
 }
 
