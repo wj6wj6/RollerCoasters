@@ -129,6 +129,7 @@ void water(const Setter &to, const Frame &frame, const SunLight::Plan &plan, con
     to.floats("uDeepColor", deep, 3); // (read only from below)
     to.number("uWaterLevel", frame.waterLevel);
     to.toggle("uUnder", frame.underwater && !water.island);
+    to.toggle("uDive", frame.sky.tourDive && !water.island);
     to.toggle("uIsland", water.island);
     to.number("uRain", water.rain);
 
@@ -245,6 +246,10 @@ void composite(const Setter &to, const Frame &frame, bool bloom, const SeaPlan::
     to.number("uExposure", exposure);
     to.number("uVibrance", vibrance);
     to.number("uUnder", grade);
+    // Distance through the near-surface film in world units. Keep ordinary
+    // cameras, the bay exit and views well above/below the surface untouched.
+    const float depth = frame.waterLevel - frame.eye()[1];
+    to.number("uEntry", frame.sky.tourDive ? std::clamp((depth + 0.65f) / 2.4f, 0.f, 1.f) : 0.f);
 }
 
 void blur(const Setter &to, float radius, int width, int height, Along along)

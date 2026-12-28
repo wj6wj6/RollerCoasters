@@ -41,6 +41,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     float uWaterLevel;
     float uFogDensity;
     int uUnder;
+    int uDive;
     vec3 uDeepColor;
     int uSsrOn;
     int uPlanarOn;

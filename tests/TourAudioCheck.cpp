@@ -130,6 +130,12 @@ bool fireworks()
 
 int main()
 {
+    const double entry = TourShow::elapsedAt(61.45);
+    const double approach = level(entry - 0.5, entry);
+    const double crossing = level(entry, entry + 0.5);
+    std::printf("Dive RMS %.0f -> %.0f\n", approach, crossing);
+    if (crossing < 100 || crossing > 2 * approach)
+        return 1;
     if (!variedScore())
     {
         std::puts("Missing music or repeated 24-second score");

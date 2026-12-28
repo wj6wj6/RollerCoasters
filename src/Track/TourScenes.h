@@ -51,10 +51,6 @@ void tourHall(Sea::Life &life, float t);
 // Asymmetric geodes along the tunnel walls lead into the breakable seam.
 void tourTunnel(Sea::Life &life, float t, const Sea::CaveLayout &cave);
 
-// White spray thrown out from both rails and bubbles left behind below
-// the surface. Each droplet has its own launch time in world space.
-void tourSpray(Sea::Life &life, float t);
-
 enum class BurstShape
 {
     Ball,
