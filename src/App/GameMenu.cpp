@@ -888,6 +888,7 @@ void worldPicture(ui::Gui &gui, int x, int y, int world)
 
 void GameMenu::playWorld(TrainWindow &tw, int world)
 {
+    m_worldSelected = world; // (from the title's own button too)
     if (world == kJourney)
         tw.journey.enter();
     else if (world == 1)
