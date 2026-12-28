@@ -180,6 +180,7 @@ std::vector<std::string> PerfOverlay::sceneLines(const SceneSettings &s)
     out.push_back(s.graphics.summary());
     std::string world = std::string("World: ") + (s.world == WorldKind::Flat     ? "flat grass"
                                                   : s.world == WorldKind::Canyon ? "canyon"
+                                                  : s.world == WorldKind::Park   ? "park"
                                                                                  : "island");
     if (s.water)
         world += ", sea";

@@ -178,6 +178,7 @@ add_library(RollerCoastersCore STATIC
     src/World/LandTextures.h src/World/LandTextures.cpp
     src/World/LandWaterMotion.h
     src/World/CanyonShape.h src/World/CanyonShape.cpp src/World/LandCanyon.cpp
+    src/World/LandPark.cpp
     src/World/LandBuild.h src/World/LandScenery.cpp src/World/LandTerrain.cpp
     src/World/LandVillage.cpp src/World/LandBuildings.cpp src/World/LandTrees.cpp
     src/World/LandPlants.cpp src/World/LandLight.cpp
@@ -228,7 +229,9 @@ add_library(RollerCoastersCore STATIC
     src/Track/ShootGame.h src/Track/ShootGame.cpp
     src/Track/PhotoGame.h src/Track/PhotoGame.cpp
     src/Track/RaceGame.h src/Track/RaceGame.cpp
+    src/Track/CoasterLine.h src/Track/CoasterLine.cpp
     src/Track/ParkGame.h src/Track/ParkGame.cpp
+    src/Track/ParkSound.h src/Track/ParkSound.cpp
     src/Track/BeatSong.h src/Track/BeatSong.cpp
     src/Track/BeatGame.h src/Track/BeatGame.cpp
     src/Track/EscapeGame.h src/Track/EscapeGame.cpp

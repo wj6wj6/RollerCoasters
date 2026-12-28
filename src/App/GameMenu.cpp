@@ -856,6 +856,7 @@ const WorldEntry kWorlds[kWorldKinds] = {
     {"Grand Tour Island", "The island, the sea and the ride round them", "island"},
     {"Flat Island", "Level grass to build a track of your own", "flat"},
     {"Coaster Canyon", "Six trials: lay track the train survives", "canyon"},
+    {"My Theme Park", "Build a coaster, ride it, and fill the park", "park"},
 };
 
 // A small picture of the world: sky, then the island over the sea or the
@@ -878,6 +879,19 @@ void worldPicture(ui::Gui &gui, int x, int y, WorldKind kind)
             gui.fill({x + 11 + step, y + 8 + step, 2, 2}, {70, 60, 60, 255});
         return;
     }
+    if (kind == WorldKind::Park)
+    {
+        gui.fill({x, y + 25, 32, 7}, {96, 168, 64, 255});
+        for (int i = 0; i < 24; ++i) // a loop on the grass
+        {
+            const float a = 0.2618f * static_cast<float>(i);
+            gui.fill({x + 15 + static_cast<int>(8.0f * sinf(a)),
+                      y + 15 + static_cast<int>(8.0f * cosf(a)), 2, 2},
+                     {226, 60, 52, 255});
+        }
+        gui.fill({x + 2, y + 24, 28, 2}, {226, 60, 52, 255});
+        return;
+    }
     if (kind == WorldKind::Flat)
     {
         gui.fill({x, y + 18, 32, 4}, {96, 168, 64, 255});
@@ -896,6 +910,12 @@ void GameMenu::playWorld(TrainWindow &tw, int world)
     if (world == static_cast<int>(WorldKind::Canyon))
     {
         show(tw, Screen::Trials);
+        return;
+    }
+    if (world == static_cast<int>(WorldKind::Park))
+    {
+        tw.games.enter(MiniGames::Kind::Park);
+        show(tw, Screen::None);
         return;
     }
     if (world == static_cast<int>(WorldKind::Flat))
@@ -939,8 +959,7 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
                  saved ? "Saved: opens quickly" : "New: made the first time you play", ui::kGrey);
         ++i;
     }
-    // (under the three rows, which take a little more than five of a menu's)
-    const int y = top(gui) + 3 * 40 + 2;
+    const int y = top(gui) + kWorldKinds * 40 + 2;
     if (gui.button({cx - 152, y, 150, kButtonH}, "Play Selected World") || m_enter)
     {
         m_enter = false;
