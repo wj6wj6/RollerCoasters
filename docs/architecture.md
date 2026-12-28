@@ -379,7 +379,7 @@ flowchart LR
 | `src/Track/TrialGame.h/.cpp` | 軌道闖關的規則（不碰視窗）：六關的設定表（目標、出站速度、點數上限、標準長度、水晶、解答），把六段與固定的車站點組成一條 `CTrack`，點的限制，試車與整圈的階段，三顆星與紀錄的文字。由 `TrackTrialCheck` 測試。見 [ADR 0042](adr/0042-track-trials.md)。 |
 | `src/Track/RidePhysics.h/.cpp` | 沿軌道的物理（純計算）：`courseOf()` 每 0.5 單位取樣位置、方向與曲率並標出撞岩石處；`Ride` 以固定步長積分各車廂的重力、滾動摩擦與空氣阻力，記下每處的速度與 g 力並判斷結果；`Wreck` 是出軌後翻滾彈跳的車廂。 |
 | `src/Track/TrialProps.h/.cpp` | 闖關裡列車以外的方塊：轉動的水晶、終點的格子拱門、火花、煙塵與彩紙，每幀由時間算出，交給 `TrainModel::setProps()`。 |
-| `src/Track/CoasterLine.h/.cpp` | 樂園的飛車（純計算）：軌道分成固定長度的段，每段一種零件；算出中心線、每一點自己的上方向（迴圈裡會倒過來、彎道依車速傾斜）、每一點的車速，以及最高速、離座秒數、倒轉次數等事實，車速不夠時說明卡在哪個零件。見 [ADR 0043](adr/0043-theme-park-coaster-from-parts.md)。 |
+| `src/Track/CoasterLine.h/.cpp` | 樂園的飛車（純計算）：軌道分成固定長度的段，每段一種零件；算出中心線、每一點自己的上方向（迴圈裡會倒過來、彎道依車速傾斜）、每一點的車速，以及最高速、離座秒數、倒轉次數等事實，車速不夠時說明卡在哪個零件。見 [ADR 0044](adr/0044-theme-park-coaster-from-parts.md)。 |
 | `src/Track/ParkGame.h/.cpp`、`ParkSound.h/.cpp` | 樂園的規則（不碰視窗）：商店與價格、試放零件的刺激度、客人與收入、任務、星等與獎牌、坐車射氣球、存檔文字、畫面上的所有方塊。`ParkSound` 用算的產生車輪、鏈條、尖叫與提示音，交給 `TourAudio::Player` 播放。 |
 | `src/World/LandPark.cpp` | 樂園的島：中間平坦的草原、四周樹林與櫻花、通往大門的石子路、東北邊的雪山。 |
 | `src/World/CanyonShape.h/.cpp`、`LandCanyon.cpp` | 峽谷的形狀（車站的角度與高度、地面、六關的岩壁、`rockAt()`，純計算，物理與方塊共用）與照它生成的方塊地圖：陶土色帶、岩柱、車站、沙漠植物。 |
