@@ -11,11 +11,14 @@
 
 #include "BeatPlay.h"
 #include "EscapePlay.h"
+#include "GuardPlay.h"
 #include "ParkPlay.h"
 #include "PhotoPlay.h"
 #include "RacePlay.h"
 #include "ShootPlay.h"
+#include "SmashPlay.h"
 #include "StopPlay.h"
+#include "SurvivePlay.h"
 #include "TrainModel.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
@@ -29,9 +32,9 @@ MiniGames::~MiniGames() = default;
 
 const char *MiniGames::name(Kind kind)
 {
-    static const char *const names[] = {"Ride and Shoot", "Photo Safari", "Cart Race for Two",
-                                        "My Theme Park",  "Beat Coaster", "Dragon Escape",
-                                        "On the Mark"};
+    static const char *const names[] = {
+        "Ride and Shoot", "Photo Safari", "Cart Race for Two", "My Theme Park", "Beat Coaster",
+        "Dragon Escape",  "On the Mark",  "Train Survivors",   "Castle Smash",  "Night Guard"};
     return names[static_cast<int>(kind)];
 }
 
@@ -43,7 +46,10 @@ const char *MiniGames::about(Kind kind)
                                         "Build a coaster guests like, and spend what they pay",
                                         "Press A and D as the song's notes reach you",
                                         "Choose left or right, away from the dragon",
-                                        "One key: stop at the mark, load up, grow"};
+                                        "One key: stop at the mark, load up, grow",
+                                        "The train fights by itself: pick upgrades, live till dawn",
+                                        "Pick a height, let the train go, flatten the castle",
+                                        "Towers by day, monsters by night: hold the station"};
     return lines[static_cast<int>(kind)];
 }
 
@@ -80,6 +86,15 @@ void MiniGames::enter(Kind kind)
             break;
         case Kind::Stop:
             game = std::make_unique<StopPlay>(m_tw);
+            break;
+        case Kind::Survive:
+            game = std::make_unique<SurvivePlay>(m_tw);
+            break;
+        case Kind::Smash:
+            game = std::make_unique<SmashPlay>(m_tw);
+            break;
+        case Kind::Guard:
+            game = std::make_unique<GuardPlay>(m_tw);
             break;
         case Kind::Park:
         case Kind::Count:

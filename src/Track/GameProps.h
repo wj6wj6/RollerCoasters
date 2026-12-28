@@ -59,6 +59,8 @@ void rails(std::vector<Prop> &out, const Prop &sleeper, const Prop &rail, const 
            const Frame &to);
 // The boxes from the `first` on, so many times as large, about a point.
 void enlarge(std::vector<Prop> &boxes, size_t first, const Pnt3f &about, float times);
+// ... lets them shine at least so much, to be seen at night.
+void light(std::vector<Prop> &boxes, size_t first, float glow);
 // A cart on rails, its wheels at the frame, with its rider.
 void cart(std::vector<Prop> &out, const Frame &frame, const Colour &body, const Colour &shirt);
 // Somebody standing there; arms from 0 (down) to 1 (up).
@@ -78,6 +80,19 @@ void arrow(std::vector<Prop> &out, const Pnt3f &tip, const Pnt3f &way);
 // `count` bits thrown from a point `age` seconds ago; nothing after `life`.
 void burst(std::vector<Prop> &out, const Pnt3f &from, float age, float life, int count, float speed,
            float size, int seed, const Colour *colours, int colourCount, float glow);
+
+// What comes for the train at night, its feet at the frame.
+enum class Monster
+{
+    Zombie,
+    Spider,
+    Creeper,
+    Brute
+};
+void monster(std::vector<Prop> &out, Monster which, const Frame &frame, float time, float hurt,
+             float glow = 0.35f);
+// A steam engine, its wheels at the frame.
+void engine(std::vector<Prop> &out, const Frame &frame, const Colour &body);
 
 // A park's things, standing on the ground at the frame.
 enum class Thing

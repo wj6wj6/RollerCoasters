@@ -15,7 +15,6 @@
 #include "TrainModel.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
-#include "TransformGizmo.h"
 #include "TrialPlay.h"
 #include "Ui/PixelFont.h"
 #include "Utilities/Input.H"
@@ -77,19 +76,6 @@ void ParkPlay::advance(float seconds)
     m_game.look(m_tw.m_Track);
     m_game.advance(seconds);
     show();
-}
-
-bool ParkPlay::ground(int x, int y, Pnt3f &at) const
-{
-    const TransformGizmo::Camera *const camera = m_tw.trainView->cameras.lastCamera();
-    double from[3], way[3];
-    if (camera == nullptr || !TransformGizmo::lineOfSight(*camera, x, y, from, way) ||
-        way[1] > -0.02)
-        return false;
-    const double away = -from[1] / way[1];
-    at = Pnt3f(static_cast<float>(from[0] + way[0] * away), 0.0f,
-               static_cast<float>(from[2] + way[2] * away));
-    return away > 0.0 && hypotf(at.x, at.z) < 130.0f;
 }
 
 bool ParkPlay::mouse(const InputEvent &e)

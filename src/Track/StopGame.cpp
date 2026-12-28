@@ -253,19 +253,9 @@ std::vector<Prop> StopGame::boxes() const
             box(out, shines, line, x, 3.4f, 0.0f, 0.9f, 5.6f, 0.9f);
     }
     // the engine, its front at m_distance
-    const Prop red = paint({200, 46, 40}), black = paint({44, 46, 54});
-    const Prop brass = paint({240, 196, 80}, 0.0f, Materials::Gold);
+    const Prop black = paint({44, 46, 54}), brass = paint({240, 196, 80}, 0.0f, Materials::Gold);
     const Frame engine = frameOf(m_path.place(m_distance - 4.0f)).moved(0.0f, 0.4f, 0.0f);
-    box(out, black, engine, 0.0f, 0.8f, 0.0f, 3.2f, 0.8f, 7.6f);
-    box(out, red, engine, 0.0f, 2.5f, 1.0f, 2.6f, 2.6f, 5.4f);
-    box(out, red, engine, 0.0f, 3.4f, -2.4f, 3.4f, 4.6f, 2.8f);
-    box(out, black, engine, 0.0f, 5.9f, -2.4f, 4.0f, 0.4f, 3.6f);
-    box(out, black, engine, 0.0f, 4.6f, 2.6f, 0.9f, 1.8f, 0.9f);
-    box(out, brass, engine, 0.0f, 5.6f, 2.6f, 1.3f, 0.4f, 1.3f);
-    box(out, brass, engine, 0.0f, 2.6f, 3.8f, 1.2f, 1.2f, 0.3f);
-    for (const float x : {-1.6f, 1.6f})
-        for (const float z : {-2.6f, 0.0f, 2.6f})
-            box(out, brass, engine, x, 0.5f, z, 0.3f, 1.4f, 1.4f);
+    GameProps::engine(out, engine, {200, 46, 40});
     // steam, more of it when it pulls, and sparks when it brakes
     for (int i = 0; i < 6 && m_state != State::Loading; ++i)
     {

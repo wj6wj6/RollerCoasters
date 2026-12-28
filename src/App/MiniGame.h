@@ -86,12 +86,16 @@ class MiniGame
     // In the interface's units; false when it is behind the camera.
     bool onScreen(const ui::Gui &gui, const Pnt3f &at, int &x, int &y) const;
 
+    // The flat island's ground under a pixel; false when none is there.
+    bool ground(int x, int y, Pnt3f &at) const;
+
     static void bigText(ui::Gui &gui, int centre, int y, const std::string &text, int size,
                         ui::Color colour);
     static void hint(ui::Gui &gui, const std::string &text, int fromBottom);
     // The result: a title and lines, "Again (Space)" and "Mini Games". True
-    // when it is to be played again.
-    bool result(ui::Gui &gui, const std::string &title, const std::vector<std::string> &lines);
+    // when it is to be played again (or what else that button says).
+    bool result(ui::Gui &gui, const std::string &title, const std::vector<std::string> &lines,
+                const std::string &again = "Again (Space)");
     static bool againKey(const InputEvent &e); // Space or Enter pressed
 
     TrainWindow &m_tw;

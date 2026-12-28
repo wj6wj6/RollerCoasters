@@ -8,12 +8,15 @@
 // Mark: braking on the line is perfect, late a little is still good, and the clock runs out.
 #include "BeatGame.h"
 #include "EscapeGame.h"
+#include "GuardGame.h"
 #include "LandWorld.h"
 #include "ParkGame.h"
 #include "PhotoGame.h"
 #include "RaceGame.h"
 #include "ShootGame.h"
+#include "SmashGame.h"
 #include "StopGame.h"
+#include "SurviveGame.h"
 #include "TourAudio.h"
 
 #include <algorithm>
@@ -358,6 +361,116 @@ void checkStop()
         game.advance(kFrame);
     expect(game.loaded() == 0 && game.stations() > 10, "never braking brings nothing");
 }
+
+// One night; pick: which card, by the train's level.
+void playSurvive(SurviveGame &game, unsigned int seed, int (*pick)(int))
+{
+    game.start(seed);
+    size_t most = 0;
+    int frame = 0;
+    while (game.state() == SurviveGame::State::Playing ||
+           game.state() == SurviveGame::State::Choosing)
+    {
+        if (game.state() == SurviveGame::State::Choosing)
+            game.choose(pick(game.trainLevel()) % static_cast<int>(game.cards().size()));
+        if (game.whistleReady() >= 1.0f && game.health() < 0.7f)
+            game.whistle();
+        game.advance(kFrame);
+        if (++frame % 60 == 0)
+            most = std::max(most, game.boxes().size());
+    }
+    std::printf("  survive %u: %s after %.0f s, level %d, %d monsters, %zu boxes at most\n", seed,
+                game.state() == SurviveGame::State::Won ? "dawn" : "down",
+                static_cast<double>(game.seconds()), game.trainLevel(), game.kills(), most);
+}
+
+void checkSurvive()
+{
+    SurviveGame game;
+    int won = 0;
+    float least = 1000.0f;
+    for (unsigned int seed = 1; seed <= 8; ++seed)
+    {
+        playSurvive(game, seed, [](int level) { return level * 7 / 3; });
+        won += game.state() == SurviveGame::State::Won ? 1 : 0;
+        least = std::min(least, game.seconds());
+    }
+    expect(won >= 2 && least > 90.0f, "any upgrades last a while, and may see the dawn");
+    game.start(1);
+    while (game.state() != SurviveGame::State::Choosing && game.seconds() < 60.0f)
+        game.advance(kFrame);
+    const float at = game.seconds();
+    game.advance(5.0f);
+    expect(game.state() == SurviveGame::State::Choosing && game.seconds() == at &&
+               game.cards().size() == 3,
+           "the first cards come soon, and the night waits for them");
+}
+
+// The castle with these trains, at this height each.
+float playSmash(SmashGame &game, int castle, float height)
+{
+    game.start(castle);
+    for (int frame = 0; game.state() != SmashGame::State::Done && frame < 60 * 90; ++frame)
+    {
+        if (game.state() == SmashGame::State::Aiming)
+        {
+            game.raise((height > 0.0f ? height : game.pilot()) - game.height());
+            game.release();
+        }
+        game.advance(kFrame);
+    }
+    return game.broken();
+}
+
+void checkSmash()
+{
+    SmashGame game;
+    for (int castle = 0; castle < SmashGame::kCastles; ++castle)
+    {
+        const float aimed = playSmash(game, castle, 0.0f);
+        const int stars = game.stars();
+        const float high = playSmash(game, castle, SmashGame::kHighest);
+        std::printf("  smash %s: %.0f %% well aimed (%d stars), %.0f %% from the top\n",
+                    SmashGame::name(castle), static_cast<double>(100.0f * aimed), stars,
+                    static_cast<double>(100.0f * high));
+        expect(stars >= 2 && high < aimed, "a well chosen start breaks more than the highest");
+    }
+    game.start(0);
+    for (int i = 0; i < 300; ++i)
+        game.advance(kFrame);
+    expect(game.state() == SmashGame::State::Aiming && game.broken() == 0.0f,
+           "a castle nobody touches stands");
+}
+
+void checkGuard()
+{
+    using State = GuardGame::State;
+    GuardGame game;
+    const auto play = [&game](bool builds) {
+        game.start();
+        for (int frame = 0;
+             frame < 60 * 900 && game.state() != State::Won && game.state() != State::Lost; ++frame)
+        {
+            if (builds)
+                game.pilot();
+            if (game.state() == State::Day)
+                game.begin();
+            game.advance(kFrame);
+        }
+        std::printf("  guard: night %d, %d hearts, %d monsters\n", game.night(), game.hearts(),
+                    game.kills());
+    };
+    play(true);
+    expect(game.state() == State::Won, "good places for the towers hold six nights");
+    play(false);
+    expect(game.state() == State::Lost && game.night() <= 2, "nothing built holds nothing");
+    game.start();
+    const Pnt3f sea(-125.0f, 0.0f, 100.0f);
+    const int coins = game.coins();
+    expect(!game.build(game.aim(GuardGame::Tool::Tower, sea)) &&
+               !game.build(game.aim(GuardGame::Tool::Wall, sea)) && game.coins() == coins,
+           "nothing is built, or paid, away from the rails");
+}
 } // namespace
 
 int main()
@@ -376,5 +489,8 @@ int main()
     checkBeat();
     checkEscape();
     checkStop();
+    checkSurvive();
+    checkSmash();
+    checkGuard();
     return failures == 0 ? 0 : 1;
 }

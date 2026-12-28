@@ -233,6 +233,9 @@ add_library(RollerCoastersCore STATIC
     src/Track/BeatGame.h src/Track/BeatGame.cpp
     src/Track/EscapeGame.h src/Track/EscapeGame.cpp
     src/Track/StopGame.h src/Track/StopGame.cpp
+    src/Track/SurviveGame.h src/Track/SurviveGame.cpp
+    src/Track/SmashGame.h src/Track/SmashGame.cpp
+    src/Track/GuardGame.h src/Track/GuardGame.cpp
     src/Track/TrackRun.h src/Track/TrackRun.cpp
     src/Track/TrialGame.h src/Track/TrialGame.cpp
     src/Track/TrialProps.h src/Track/TrialProps.cpp
@@ -253,6 +256,9 @@ add_library(RollerCoastersCore STATIC
     src/App/BeatPlay.h src/App/BeatPlay.cpp
     src/App/EscapePlay.h src/App/EscapePlay.cpp
     src/App/StopPlay.h src/App/StopPlay.cpp
+    src/App/SurvivePlay.h src/App/SurvivePlay.cpp
+    src/App/SmashPlay.h src/App/SmashPlay.cpp
+    src/App/GuardPlay.h src/App/GuardPlay.cpp
     src/App/RacePlay.h src/App/RacePlay.cpp
     src/App/ParkPlay.h src/App/ParkPlay.cpp
     src/App/TrialPlay.h src/App/TrialPlay.cpp

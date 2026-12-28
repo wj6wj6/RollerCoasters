@@ -29,6 +29,9 @@ class MiniGames
         Beat,
         Escape,
         Stop,
+        Survive,
+        Smash,
+        Guard,
         Count
     };
     static constexpr int kKinds = static_cast<int>(Kind::Count);
@@ -60,8 +63,8 @@ class MiniGames
     void letGo();
     void layOut(ui::Gui &gui);
 
-    // --trial shoot, photo, race, park, beat, escape or stop: plays itself for so long, then
-    // stands still.
+    // --trial with a game's name (AppControl.cpp): plays itself for so long,
+    // then stands still.
     void preview(Kind kind, float seconds);
 
   private:

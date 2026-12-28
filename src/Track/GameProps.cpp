@@ -157,6 +157,12 @@ void person(std::vector<Prop> &out, const Frame &frame, const Colour &shirt, flo
             0.0f, 0.55f, 0.32f, 0.32f, 1.3f);
 }
 
+void light(std::vector<Prop> &boxes, size_t first, float glow)
+{
+    for (size_t i = first; i < boxes.size(); ++i)
+        boxes[i].glow = (std::max)(boxes[i].glow, glow);
+}
+
 void enlarge(std::vector<Prop> &boxes, size_t first, const Pnt3f &about, float times)
 {
     const float centre[3] = {about.x, about.y, about.z};
@@ -315,6 +321,88 @@ void burst(std::vector<Prop> &out, const Pnt3f &from, float age, float life, int
         const float s = size * (0.5f + roll(bit, 5)) * left;
         box(out, paint(colours[i % colourCount], glow * left), f, 0.0f, 0.0f, 0.0f, s, s, s);
     }
+}
+
+void monster(std::vector<Prop> &out, Monster which, const Frame &frame, float time, float hurt,
+             float glow)
+{
+    const size_t first = out.size();
+    const auto tint = [hurt, glow](int r, int g, int b) {
+        const auto mix = [hurt](int from) {
+            return static_cast<unsigned char>(static_cast<float>(from) +
+                                              static_cast<float>(255 - from) * hurt);
+        };
+        return paint({mix(r), mix(g), mix(b)}, (std::max)(glow, 0.8f * hurt));
+    };
+    const float step = 32.0f * sinf(time * 7.0f);
+    switch (which)
+    {
+    case Monster::Zombie:
+    case Monster::Brute: {
+        const bool brute = which == Monster::Brute;
+        const float s = brute ? 2.3f : 1.0f;
+        const Prop skin = brute ? tint(150, 78, 70) : tint(98, 160, 82);
+        const Prop shirt = brute ? tint(70, 60, 74) : tint(44, 132, 146);
+        for (const float side : {-1.0f, 1.0f})
+        {
+            box(out, tint(60, 58, 130),
+                frame.moved(side * 0.42f * s, 1.5f * s, 0.0f).pitched(side * step), 0.0f,
+                -0.75f * s, 0.0f, 0.7f * s, 1.5f * s, 0.7f * s);
+            // arms held out before it
+            box(out, skin, frame, side * 0.95f * s, 2.8f * s, 0.9f * s, 0.5f * s, 0.5f * s,
+                1.9f * s);
+        }
+        box(out, shirt, frame, 0.0f, 2.3f * s, 0.0f, 1.5f * s, 1.7f * s, 0.8f * s);
+        box(out, skin, frame, 0.0f, 3.85f * s, 0.0f, 1.35f * s, 1.35f * s, 1.35f * s);
+        box(out, paint(brute ? Colour{255, 90, 40} : Colour{20, 30, 20}, brute ? 1.3f : 0.0f),
+            frame, 0.0f, 3.95f * s, 0.7f * s, 0.95f * s, 0.25f * s, 0.1f * s);
+        break;
+    }
+    case Monster::Spider: {
+        const Prop hide = tint(66, 52, 56);
+        box(out, hide, frame, 0.0f, 1.2f, -0.9f, 1.9f, 1.3f, 2.1f);
+        box(out, hide, frame, 0.0f, 1.2f, 0.8f, 1.3f, 1.1f, 1.2f);
+        box(out, paint({255, 40, 40}, 1.4f), frame, 0.0f, 1.4f, 1.43f, 0.9f, 0.3f, 0.1f);
+        for (const float side : {-1.0f, 1.0f})
+            for (int i = 0; i < 2; ++i)
+                box(out, hide,
+                    frame.moved(side * 0.8f, 1.2f, 0.7f - 1.2f * static_cast<float>(i))
+                        .turned(side * (i == 0 ? 0.6f : -0.6f) * step)
+                        .rolled(-side * 28.0f),
+                    side * 1.3f, 0.0f, 0.0f, 2.8f, 0.3f, 0.3f);
+        break;
+    }
+    case Monster::Creeper: {
+        const Prop skin = tint(88, 190, 80), dark = paint({16, 30, 16});
+        for (const float side : {-1.0f, 1.0f})
+            for (const float z : {-0.6f, 0.6f})
+                box(out, skin, frame, side * 0.4f, 0.5f, z + 0.004f * side * z * step, 0.75f, 1.0f,
+                    0.75f);
+        box(out, skin, frame, 0.0f, 2.2f, 0.0f, 1.3f, 2.6f, 0.8f);
+        box(out, skin, frame, 0.0f, 4.1f, 0.0f, 1.5f, 1.5f, 1.5f);
+        for (const float side : {-1.0f, 1.0f})
+            box(out, dark, frame, side * 0.38f, 4.35f, 0.77f, 0.36f, 0.36f, 0.08f);
+        box(out, dark, frame, 0.0f, 3.8f, 0.77f, 0.4f, 0.6f, 0.08f);
+        break;
+    }
+    }
+    enlarge(out, first, frame.at, 1.4f); // (seen from far above)
+}
+
+void engine(std::vector<Prop> &out, const Frame &frame, const Colour &body)
+{
+    const Prop red = paint(body), black = paint({44, 46, 54});
+    const Prop brass = paint({240, 196, 80}, 0.0f, Materials::Gold);
+    box(out, black, frame, 0.0f, 0.8f, 0.0f, 3.2f, 0.8f, 7.6f);
+    box(out, red, frame, 0.0f, 2.5f, 1.0f, 2.6f, 2.6f, 5.4f);
+    box(out, red, frame, 0.0f, 3.4f, -2.4f, 3.4f, 4.6f, 2.8f);
+    box(out, black, frame, 0.0f, 5.9f, -2.4f, 4.0f, 0.4f, 3.6f);
+    box(out, black, frame, 0.0f, 4.6f, 2.6f, 0.9f, 1.8f, 0.9f);
+    box(out, brass, frame, 0.0f, 5.6f, 2.6f, 1.3f, 0.4f, 1.3f);
+    box(out, brass, frame, 0.0f, 2.6f, 3.8f, 1.2f, 1.2f, 0.3f);
+    for (const float x : {-1.6f, 1.6f})
+        for (const float z : {-2.6f, 0.0f, 2.6f})
+            box(out, brass, frame, x, 0.5f, z, 0.3f, 1.4f, 1.4f);
 }
 
 void thing(std::vector<Prop> &out, Thing which, const Frame &frame, float time)

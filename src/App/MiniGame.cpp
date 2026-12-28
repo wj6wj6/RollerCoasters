@@ -100,6 +100,19 @@ bool MiniGame::onScreen(const ui::Gui &gui, const Pnt3f &at, int &x, int &y) con
     return true;
 }
 
+bool MiniGame::ground(int x, int y, Pnt3f &at) const
+{
+    const TransformGizmo::Camera *const camera = m_tw.trainView->cameras.lastCamera();
+    double from[3], way[3];
+    if (camera == nullptr || !TransformGizmo::lineOfSight(*camera, x, y, from, way) ||
+        way[1] > -0.02)
+        return false;
+    const double away = -from[1] / way[1];
+    at = Pnt3f(static_cast<float>(from[0] + way[0] * away), 0.0f,
+               static_cast<float>(from[2] + way[2] * away));
+    return away > 0.0 && hypotf(at.x, at.z) < 130.0f;
+}
+
 void MiniGame::bigText(ui::Gui &gui, int centre, int y, const std::string &text, int size,
                        ui::Color colour)
 {
@@ -133,7 +146,8 @@ bool MiniGame::againKey(const InputEvent &e)
            (e.key == ' ' || e.key == Key::Enter || e.key == Key::KeypadEnter);
 }
 
-bool MiniGame::result(ui::Gui &gui, const std::string &title, const std::vector<std::string> &lines)
+bool MiniGame::result(ui::Gui &gui, const std::string &title, const std::vector<std::string> &lines,
+                      const std::string &again)
 {
     const int cx = gui.width() / 2, tall = 62 + 11 * static_cast<int>(lines.size());
     int y = (gui.height() - tall) / 2 + 10;
@@ -145,8 +159,8 @@ bool MiniGame::result(ui::Gui &gui, const std::string &title, const std::vector<
         gui.text(cx, y, line, ui::kWhite, ui::Align::Center);
         y += 11;
     }
-    const bool again = gui.button({cx - 114, y + 5, 112, 20}, "Again (Space)");
+    const bool yes = gui.button({cx - 114, y + 5, 112, 20}, again);
     if (gui.button({cx + 2, y + 5, 112, 20}, "Mini Games"))
         m_tw.menu.show(m_tw, GameMenu::Screen::Games);
-    return again;
+    return yes;
 }

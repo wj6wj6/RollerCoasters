@@ -32,7 +32,6 @@ class ParkPlay final : public MiniGame
 
   private:
     void show();
-    bool ground(int x, int y, Pnt3f &at) const; // under a pixel
     void layOutShop(ui::Gui &gui);
     void layOutRating(ui::Gui &gui) const;
 
