@@ -142,6 +142,7 @@ class TrainWindow
     {
         Front,
         Chase,
+        Fly,
         Auto
     };
     void beginShow(float at = 0, RideShot shot = RideShot::Auto);

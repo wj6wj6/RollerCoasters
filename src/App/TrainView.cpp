@@ -360,6 +360,15 @@ int TrainView::handleInput(const InputEvent &e)
 // commands, then flying. True when used.
 bool TrainView::flyEvent(const InputEvent &e)
 {
+    const bool spectator = tw->showClock >= 0;
+    // Auto Ride accepts mouse look, never edit clicks or stone throws.
+    if (spectator && e.type == InputType::Push)
+    {
+        if (e.button == Mouse::Left)
+            setMouseCaptured(true);
+        if (mouseCaptured)
+            return true;
+    }
     if (mouseCaptured && capturedMouseEvent(e))
         return true;
     // Esc frees the mouse; it must not reach the window, which would close.
@@ -370,10 +379,10 @@ bool TrainView::flyEvent(const InputEvent &e)
     }
     // Editing commands first: none of them is a flying key (see
     // EditKeys.h), so G, R, Alt + D, Delete and Ctrl + Z still work here.
-    if (e.type == InputType::KeyDown && editor.editKey(e))
+    if (!spectator && e.type == InputType::KeyDown && editor.editKey(e))
         return true;
     // building: the wheel sets how far ahead a new point goes
-    if (e.type == InputType::Wheel && editor.flyBuilding())
+    if (!spectator && e.type == InputType::Wheel && editor.flyBuilding())
     {
         editor.adjustPlaceDepth(e.dy);
         return true;

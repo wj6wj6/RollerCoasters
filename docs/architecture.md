@@ -166,6 +166,9 @@ flowchart LR
     Input[InputEvent / 自己的滑鼠鍵盤事件 Input.H] -->|先給 GameMenu，沒用到再 handleInput| View
     Cameras --> Camera[ArcBallCam / World 相機與手勢平滑]
     Cameras --> Fly[FlyCam / 觀察者自由相機]
+    Window -->|Auto Ride 的 Slot 5 接續上一幀視角| Cameras
+    Window -->|Fly 期間僅傳遞飛行輸入，演出時鐘照常| View
+    View -->|flyEvent，演出期間停用編輯與丟石| Fly
     Cameras --> Head[HeadLook / Train 視角轉頭]
     Cameras --> Chase[ChaseRig / Chase 相機取景與平滑跟隨]
     Chase -.->|避開方塊：solidAt| Land
