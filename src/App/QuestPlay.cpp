@@ -436,13 +436,23 @@ void QuestPlay::layOutRide(ui::Gui &gui)
         layOutResult(gui);
         return;
     }
-    for (const QuestGame::Mark &mark : m_game.marks())
+    // the newest first; an older one behind it is left out
+    std::vector<ui::Rect> taken;
+    const std::vector<QuestGame::Mark> &marks = m_game.marks();
+    for (auto mark = marks.rbegin(); mark != marks.rend(); ++mark)
     {
         int x = 0, y = 0;
-        const float age = m_game.seconds() - mark.since;
-        if (onScreen(gui, mark.at, x, y))
-            bigText(gui, x, y - 10 - static_cast<int>(26.0f * age), mark.text, 2,
-                    faded(ui::kYellow, 2.5f - 2.5f * age));
+        const float age = m_game.seconds() - mark->since;
+        if (!onScreen(gui, mark->at, x, y))
+            continue;
+        const ui::Rect r = {x - 28, y - 10 - static_cast<int>(26.0f * age), 56, 18};
+        const bool covered = std::any_of(taken.begin(), taken.end(), [&r](const ui::Rect &o) {
+            return r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h;
+        });
+        if (covered)
+            continue;
+        taken.push_back(r);
+        bigText(gui, x, r.y, mark->text, 2, faded(ui::kYellow, 2.5f - 2.5f * age));
     }
     if (aims())
     {
@@ -671,7 +681,7 @@ void QuestPlay::layOutResult(ui::Gui &gui)
                         std::to_string(static_cast<int>(1.8f * m_game.topSpeed())) + " km/h");
         lines.push_back(got == 3 ? "Every star there is!"
                                  : "Next star at " + std::to_string(course.stars[got - 1]) +
-                                       ": keep the row going, it counts up to x5");
+                                       ". Hits in a row count up to x5");
     }
     int y = top + (lost ? 40 : 62);
     for (const std::string &line : lines)

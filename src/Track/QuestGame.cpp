@@ -1260,7 +1260,10 @@ std::vector<Prop> QuestGame::boxes() const
     for (const Arrow &a : m_arrows)
     {
         const float t = (std::min)(1.0f, (m_seconds - a.shotAt) / a.takes);
-        const Pnt3f way = sum(a.to, a.from, -1.0f), tip = sum(a.from, way, 0.02f + 0.98f * t);
+        const Pnt3f way = sum(a.to, a.from, -1.0f);
+        // (not so near that it hides what is aimed at)
+        const float least = (std::min)(1.0f, 14.0f / (std::max)(1.0f, lengthOf(way)));
+        const Pnt3f tip = sum(a.from, way, least + (1.0f - least) * t);
         arrow(out, tip, way);
         if (a.fire)
         {
