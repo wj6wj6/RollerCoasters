@@ -46,6 +46,33 @@ bool story()
                 given, waiting, risen);
     return dark < 0.6 * after && given > 4 * before && risen > 4 * waiting;
 }
+// Compare the old double-click slots with the gaps on a quiet stretch.
+// Second differences emphasize sharp attacks over the sustained score.
+bool smoothRoll()
+{
+    const auto energy = [](double t) {
+        std::array<std::int16_t, TourAudio::frames * 2> samples{};
+        TourAudio::render(t, samples.data());
+        double sum = 0;
+        for (size_t i = 4; i < samples.size(); ++i)
+        {
+            const double edge = samples[i] - 2 * samples[i - 2] + samples[i - 4];
+            sum += edge * edge;
+        }
+        return sum;
+    };
+    double first = 0, second = 0, gap = 0;
+    for (int n = 16; n < 36; ++n)
+    {
+        const double t = n * 0.49;
+        first += energy(t);
+        second += energy(t + 0.105);
+        gap += energy(t + 0.30);
+    }
+    std::printf("Wheel attack energy vs gap %.2f %.2f\n", first / gap, second / gap);
+    return first < 1.5 * gap && second < 1.5 * gap;
+}
+
 // The hard transient is easier to locate than the lingering bass and music.
 // Measure channel energy in first differences over the first 20 ms.
 double burstBalance(int index)
@@ -77,7 +104,7 @@ bool fireworks()
 
 int main()
 {
-    if (!story() || !fireworks())
+    if (!story() || !fireworks() || !smoothRoll())
         return 1;
     using Block = std::array<std::int16_t, TourAudio::frames * 2>;
     Block a{}, b{};
