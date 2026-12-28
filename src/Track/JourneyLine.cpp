@@ -304,7 +304,7 @@ std::vector<std::vector<ControlPoint>> JourneyLine::sidings() const
 
 void JourneyLine::setWay(int way)
 {
-    if (way == m_way || !hasOld())
+    if (way < 0 || way > 1 || way == m_way || !hasOld())
         return;
     m_way = way;
     if (!joined())

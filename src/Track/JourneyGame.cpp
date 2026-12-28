@@ -57,6 +57,13 @@ void JourneyGame::setOld(JourneyLine::Old old, const Pnt3f &halt, int haltPoint)
     m_line.setOld(std::move(old));
     m_halt = halt;
     m_haltPoint = haltPoint;
+    // the rails beside it: the left way's point nearest to it
+    const auto off = [&halt](const Pnt3f &p) { return hypotf(p.x - halt.x, p.z - halt.z); };
+    const std::vector<Pnt3f> &left = m_line.old().ways[1];
+    const auto beside =
+        std::min_element(left.begin(), left.end(),
+                         [&off](const Pnt3f &a, const Pnt3f &b) { return off(a) < off(b); });
+    m_haltRails = beside == left.end() ? halt : *beside;
 }
 
 float JourneyGame::fork() const
@@ -75,7 +82,9 @@ bool JourneyGame::choose(int way)
     const float parts = m_line.forkAt(), meets = m_line.joinAt();
     if (m_distance > parts - 0.5f && m_distance - kTrain < meets)
         return false;
-    const bool waits = !m_chosen && standing() && m_distance < parts;
+    // (waiting for this answer, not just standing somewhere before it)
+    const bool waits =
+        !m_chosen && standing() && m_distance < parts && parts - m_distance < 2.0f * kForkStop;
     const float u = front().u;
     m_line.setWay(way);
     if (m_distance > parts)
@@ -168,6 +177,8 @@ void JourneyGame::takeAway()
     if (keeps())
         return;
     m_line.removeLast();
+    if (!m_line.joined())
+        m_chosen = false; // (a new bridge asks again)
     findReach();
 }
 
@@ -215,7 +226,7 @@ void JourneyGame::move(float dt)
             last = parts;
             brakes = kGentle;
         }
-        else if (m_line.way() == 1 && !aboard())
+        else if (hasHalt() && m_line.way() == 1 && !aboard())
         {
             const float halt = m_line.oldPointAt(m_haltPoint);
             if (m_distance <= halt + 0.1f)

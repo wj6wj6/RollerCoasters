@@ -65,6 +65,10 @@ class JourneyGame
     {
         return m_halt;
     }
+    const Pnt3f &haltRails() const // (the rails beside it)
+    {
+        return m_haltRails;
+    }
     bool hasHalt() const
     {
         return m_haltPoint > 0;
@@ -201,7 +205,7 @@ class JourneyGame
     std::vector<SeaLamp> m_seaLamps;
     float m_distance = kTrain, m_speed = 0.0f;
     int m_drive = 0; // 1 on, -1 back, 0 brakes
-    Pnt3f m_halt;
+    Pnt3f m_halt, m_haltRails;
     int m_haltPoint = 0;
     float m_haltAwake = -1.0f, m_met = 0.0f;
     bool m_chosen = false, m_goOn = false; // (W while someone gets on)

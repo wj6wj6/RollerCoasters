@@ -296,7 +296,9 @@ void JourneyPlay::takeAway()
         m_cleared.pop_back();
     showLine(true);
     const Pnt3f after = m_game.line().end();
-    m_glide = Pnt3f(m_glide.x + after.x - before.x, 0.0f, m_glide.z + after.z - before.z);
+    if (m_backIn < 0.0f)
+        m_glide = Pnt3f(m_glide.x + after.x - before.x, 0.0f, m_glide.z + after.z - before.z);
+    m_backIn = m_spark = -1.0f; // (just joined: still by the gap, and to stay)
     m_plan = JourneyLine::Plan();
     JourneySound::ring(JourneySound::Bell::TakenAway);
     m_tw.damageMe();
@@ -494,6 +496,8 @@ void JourneyPlay::advance(float seconds)
     m_wasLit = m_game.lit();
     m_tw.m_Track.trainU = m_game.front().u;
     m_tw.settings.timeOfDay = m_game.hour();
+    if (m_game.met() >= JourneyGame::kMet) // (also while laying)
+        m_since += seconds;
     moveCamera(seconds);
     if (m_laying)
         aim();
@@ -628,8 +632,6 @@ void JourneyPlay::moveCamera(float seconds)
         m_forward = mixed(m_forward, to, look);
         m_forward.normalize();
         m_fov += (56.0f - m_fov) * look;
-        if (met >= JourneyGame::kMet)
-            m_since += seconds;
     }
     if (m_change < 1.0f)
     {
@@ -659,7 +661,7 @@ void JourneyPlay::demo(float seconds)
         m_playsItself = itself;
         return;
     }
-    if (m_time < m_nextMove)
+    if (m_time < m_nextMove || m_backIn >= 0.0f)
         return;
     using Step = JourneyGame::Step;
     switch (m_game.step(m_laying))
@@ -986,10 +988,9 @@ void JourneyPlay::people(std::vector<TrainModel::Part> &parts) const
 {
     if (!m_begun || !m_game.hasHalt() || m_game.aboard())
         return;
-    const JourneyLine &line = m_game.line();
     const Pnt3f &halt = m_game.halt();
     // on the edge towards the rails, looking at the train (or down the line)
-    const Pnt3f beside = line.old().ways[1][24];
+    const Pnt3f &beside = m_game.haltRails();
     float sx = beside.x - halt.x, sz = beside.z - halt.z;
     const float away = (std::max)(1.0f, hypotf(sx, sz));
     sx /= away;

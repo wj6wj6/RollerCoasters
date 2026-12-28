@@ -232,6 +232,24 @@ void checkOldLine()
            "and the bridge taken away again");
 }
 
+// An old line without a halt is ridden past, whichever way.
+void checkNoHalt()
+{
+    JourneyLine::Land land;
+    land.ground = [](float, float) { return -20.0f; };
+    land.builtUp = [](float, float, float) { return false; };
+    JourneyGame game;
+    JourneyMap::begin(game, land);
+    const JourneyLine::Old old = game.line().old();
+    game.setOld(old, Pnt3f(), 0);
+    game.lay(JourneyMap::nextPiece(game));
+    expect(game.line().joined() && game.choose(1), "joined, and to the left");
+    game.go();
+    for (int i = 0; i < 1200 && game.distance() < game.line().joinAt(); ++i)
+        game.advance(0.05f);
+    expect(game.distance() >= game.line().joinAt(), "with nobody there it goes on");
+}
+
 // The fork, and the one who waits: nobody who just looks on misses either.
 void checkFork()
 {
@@ -258,6 +276,10 @@ void checkFork()
         expect(!game.choose(1), "no fork yet");
         game.lay(JourneyMap::nextPiece(game));
         expect(game.line().joined() && game.step(false) == Step::Go, "the bridge: go on");
+        expect(game.choose(way) && game.standing(), "chosen far from it, the train stays");
+        game.takeAway();
+        game.lay(JourneyMap::nextPiece(game));
+        expect(!game.chosen(), "a new bridge asks again");
         game.go();
         float hint = 0.0f;
         for (int i = 0; i < 400 && !(i > 20 && game.standing()); ++i)
@@ -556,6 +578,7 @@ int main()
     checkLine();
     checkOldLine();
     checkFork();
+    checkNoHalt();
     checkTrain();
     checkJourney();
     checkPieces();
