@@ -921,7 +921,7 @@ std::vector<Prop> ParkGame::boxes(const Pointed &pointed) const
     if (pointed.night)
     {
         static const Colour bulbs[] = {
-            {255, 226, 150}, {255, 110, 90}, {120, 200, 255}, {255, 226, 150}, {255, 150, 230}};
+            {255, 190, 60}, {255, 60, 50}, {60, 150, 255}, {255, 190, 60}, {240, 80, 220}};
         const int count = static_cast<int>(m_line.length() / 4.5f);
         const int run = static_cast<int>(m_seconds * 6.0f);
         for (int i = 0; i < count; ++i)
@@ -929,7 +929,7 @@ std::vector<Prop> ParkGame::boxes(const Pointed &pointed) const
             const Frame f = frameAt(m_line.place(4.5f * static_cast<float>(i)));
             const bool bright = (i + 5 * count - run % count) % 5 < 2;
             const Prop bulb =
-                GameProps::paint(bulbs[static_cast<size_t>(i % 5)], bright ? 1.0f : 0.55f);
+                GameProps::paint(bulbs[static_cast<size_t>(i % 5)], bright ? 0.75f : 0.35f);
             for (const float x : {-1.95f, 1.95f})
                 box(out, bulb, f, x, -0.1f, 0.0f, 0.45f, 0.45f, 0.9f);
         }

@@ -316,20 +316,18 @@ void ParkPlay::take(Buy what)
 
 void ParkPlay::demo(float seconds)
 {
-    int spot = 0;
-    float buy = 0.0f, nextRide = 45.0f;
     for (float at = 0.0f; at < seconds; at += 1.0f / 30.0f)
     {
-        buy += 1.0f / 30.0f;
-        if (!m_game.riding() && buy > 2.0f)
+        m_demoBuy += 1.0f / 30.0f;
+        if (!m_game.riding() && m_demoBuy > 2.0f)
         {
-            buy = 0.0f;
-            m_game.demoBuy(spot);
+            m_demoBuy = 0.0f;
+            m_game.demoBuy(m_demoSpot);
         }
-        if (!m_game.riding() && m_game.seconds() > nextRide)
+        if (!m_game.riding() && m_game.seconds() > m_demoRide)
         {
             ride();
-            nextRide += 160.0f;
+            m_demoRide += 160.0f;
         }
         for (const ParkGame::Balloon &b : m_game.balloons())
         {

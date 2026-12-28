@@ -78,6 +78,8 @@ class ParkPlay final : public MiniGame
     bool m_night = false;
     bool m_wasRiding = false, m_falling = false;
     int m_guests = 0, m_popped = 0, m_stars = 1, m_job = -1, m_plot = 0;
-    double m_clock = 0.0; // of the sound
-    bool m_apart = false; // for a picture: nothing is saved
+    double m_clock = 0.0;                       // of the sound
+    bool m_apart = false;                       // for a picture: nothing is saved
+    float m_demoBuy = 0.0f, m_demoRide = 45.0f; // demo(): since the last buy, the next ride
+    int m_demoSpot = 0;
 };
