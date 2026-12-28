@@ -253,6 +253,7 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     sky.awakening = frame.awakening;
     // Follow the visible guide, including seeks, its blackout and the final star.
     const float cue = frame.guideCue;
+    sky.tourDive = cue >= 60.f && cue <= 64.f;
     for (float &c : out.guideColor)
         c = 0;
     if (cue >= 0 && cue < TourShow::lightHome)

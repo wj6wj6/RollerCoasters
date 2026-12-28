@@ -198,7 +198,16 @@ int main()
     std::vector<OceanWorld::Box> boxes;
     OceanWorld::seaLife(0, boxes);
     auto baseline = boxes.size();
-    for (float t : {33.0f, 61.7f, 80.0f, 95.0f, 114.0f})
+    // At the gate only the guide remains. The surface itself refracts the view.
+    {
+        OceanWorld::seaLife(0, boxes, nullptr, 61.7f);
+        std::vector<OceanWorld::Box> light;
+        Sea::Life life(light);
+        TourShow::tourLight(life, 61.7f);
+        if (boxes.size() != baseline + light.size())
+            return 1;
+    }
+    for (float t : {33.0f, 80.0f, 95.0f, 114.0f})
     {
         OceanWorld::seaLife(0, boxes, nullptr, t);
         // Without the light that goes with the train all the way (TourStoryCheck).

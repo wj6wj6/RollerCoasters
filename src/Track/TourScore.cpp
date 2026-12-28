@@ -49,9 +49,9 @@ struct Timeline
 {
     double descent = TourShow::elapsedAt(22), bamboo = TourShow::elapsedAt(46),
            mine = TourShow::elapsedAt(36.12), arch = TourShow::elapsedAt(41.1),
-           splash = TourShow::elapsedAt(61.45), whale = TourShow::elapsedAt(81.2),
-           squid = TourShow::elapsedAt(93.68), surface = TourShow::elapsedAt(104),
-           lightOut = TourShow::elapsedAt(TourShow::lightOut),
+           reef = TourShow::elapsedAt(61.45), dive = TourShow::elapsedAt(61.82),
+           whale = TourShow::elapsedAt(81.2), squid = TourShow::elapsedAt(93.68),
+           surface = TourShow::elapsedAt(104), lightOut = TourShow::elapsedAt(TourShow::lightOut),
            lightBack = TourShow::elapsedAt(TourShow::lightBack),
            rising = TourShow::elapsedAt(TourShow::lightRises),
            end = TourShow::elapsedAt(TourShow::duration);
@@ -215,7 +215,7 @@ struct MusicBlock
             const double end = pad ? note.length + 1.6 : 5.5;
             if (age >= end)
                 continue;
-            const bool glass = note.start >= cues.splash && note.start < cues.surface;
+            const bool glass = note.start >= cues.reef && note.start < cues.surface;
             for (int i = 0; i < TourAudio::frames; ++i)
             {
                 const double a = age + static_cast<double>(i) / TourAudio::rate;
@@ -301,7 +301,11 @@ void TourAudio::render(double seconds, std::int16_t *output)
             continue;
         }
         const auto ramp = [](double x) { return std::clamp(x, 0.0, 1.0); };
-        const double water = ramp((t - cues.splash) * 0.8) * ramp((cues.surface - t) * 0.5);
+        // The camera crosses after the first cart. Crossfade the existing
+        // wind and wheel noise into filtered currents without a splash attack.
+        const double crossing = ramp((t - cues.dive + 0.65) / 1.3);
+        const double water =
+            crossing * crossing * (3 - 2 * crossing) * ramp((cues.surface - t) * 0.5);
         const double lift = ramp((t - cues.surface) / 8);
         const double air = noise(t * 1150), deep = noise(t * 140), grit = noise(t * 8700);
         // A quiet, continuous rumble with slow variation. Sample by ride time
@@ -350,7 +354,12 @@ void TourAudio::render(double seconds, std::int16_t *output)
         const double sweep = std::exp(-2.4 * (dragon - 1.15) * (dragon - 1.15));
         pan(sweep * (0.27 * deep + 0.11 * air + 0.075 * wave(69 * t + 0.7 * wave(t * 6))),
             0.8 * std::tanh(3 * (1.15 - dragon)));
-        centre += envelope(t - cues.splash, 0.018, 0.54) * (0.4 * air + 0.20 * grit);
+        if (water > 0)
+        {
+            const double current = water * (0.012 + 0.006 * noise(0.42 * t + 19));
+            centre += current * noise(88 * t + 23);
+            side += current * 0.55 * noise(112 * t + 41);
+        }
         const double call = t - cues.whale + 2.6;
         if (call > 0 && call < 5)
         {
