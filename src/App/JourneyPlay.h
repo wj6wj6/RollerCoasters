@@ -9,8 +9,8 @@
 
                     Driving   W goes, S brakes (standing: back), the mouse
                               looks round; the train goes on by itself
-                    Laying    fly with the Fly camera's keys; right click
-                              lays to where the crosshair points, left click
+                    Laying    fly with the Fly camera's keys; left click
+                              lays to where the crosshair points, right click
                               takes the last piece away, the wheel or 1 and 2
                               choose Rails or a Hill
                     B         from one to the other

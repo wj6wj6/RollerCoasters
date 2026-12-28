@@ -128,7 +128,7 @@ class JourneyGame
     {
         Start,   // the train stands in its first station: W
         Lay,     // the rails end: B
-        Point,   // laying: right click
+        Point,   // laying: left click
         Hill,    // laying, nearly there: a Hill
         Ride,    // the line gets there: back to the train
         Drive,   // on its way

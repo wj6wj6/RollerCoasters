@@ -21,9 +21,9 @@
 
 | 按鈕 | 作用 |
 |---|---|
-| `Play` | 列出世界：`Grand Tour Island`（島、海與 62 點的繞島軌道）或 `Flat Island`（平坦草地，蓋自己的軌道）。選一個按 `Play Selected World`（或雙擊、Enter） |
+| `Play` | 列出世界：`Grand Tour Island`（島、海與 62 點的繞島軌道）、`Flat Island`（平坦草地，蓋自己的軌道）或 `Light the Archipelago`（第 11 節，只有 Vulkan）。選一個按 `Play Selected World`（或雙擊、Enter） |
 | `Auto Ride` | 自動展示：沿 Grand Tour 跑一圈（約 3 分鐘），自動切換車頭與追車視角，跟著一顆小光走完一個故事，途中有巨龍、鯨魚、火山噴發、TNT 礦車與煙火（第 10 節） |
-| `Light the Archipelago` | 遊戲：自己鋪軌過海，開車點亮另一座島的燈塔（第 11 節，只有 Vulkan） |
+| `Light the Archipelago` | 直接進入同名的世界。遊戲：自己鋪軌過海，開車點亮另一座島的燈塔（第 11 節，只有 Vulkan） |
 | `Load Track...` | 先選軌道檔再進世界 |
 | `Options...` | `Video Settings`、`Controls` |
 | `Quit` | 結束程式 |
@@ -139,9 +139,9 @@
 |---|---|---|
 | `W`／`S` | 出發／煞車（停住後再按一次倒車） | 移動視角（`W` `A` `S` `D`） |
 | `B` | 開始鋪軌 | 回到列車 |
-| 右鍵 | | 朝準星接上一段 |
+| 左鍵 | | 朝準星接上一段 |
 | 移動滑鼠 | 看四周 | 移動準星 |
-| 左鍵 | | 拆掉最後一段 |
+| 右鍵 | | 拆掉最後一段 |
 | 滾輪或 `1` `2` | | 換 `Rails`（一般軌道）或 `Hill`（高坡） |
 
 - 軌道自己找路、架橋、挖隧道。綠色可以接，紅色不行並說明原因。

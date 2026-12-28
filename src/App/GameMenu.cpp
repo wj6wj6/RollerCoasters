@@ -811,14 +811,14 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
                    tw.vulkan ? "Light the Archipelago" : "Light the Archipelago (Vulkan only)",
                    tw.vulkan != nullptr, ui::kYellow))
     {
-        tw.journey.enter();
-        show(tw, Screen::None);
+        playWorld(tw, kJourney);
         return;
     }
     if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Play") || m_enter)
     {
         m_enter = false;
-        m_worldSelected = tw.settings.scenery ? 0 : 1; // the world it was last in
+        if (m_worldSelected != kJourney || !tw.vulkan)
+            m_worldSelected = tw.settings.scenery ? 0 : 1; // the world it was last in
         show(tw, Screen::SelectWorld);
         return;
     }
@@ -850,19 +850,30 @@ struct WorldEntry
     const char *name;
     const char *about;
     const char *save; // WorldSave name
-    bool flat;
 };
 const WorldEntry kWorlds[] = {
-    {"Grand Tour Island", "The island, the sea and the ride round them", "island", false},
-    {"Flat Island", "Level grass to build a track of your own", "flat", true},
+    {"Grand Tour Island", "The island, the sea and the ride round them", "island"},
+    {"Flat Island", "Level grass to build a track of your own", "flat"},
+    {"Light the Archipelago", "Lay track to the dark lighthouse", "storm"},
 };
 
 // A small picture of the world: sky, then the island over the sea or the
-// flat grass on dirt.
-void worldPicture(ui::Gui &gui, int x, int y, bool flat)
+// flat grass on dirt, or the lighthouse at night.
+void worldPicture(ui::Gui &gui, int x, int y, int world)
 {
+    if (world == GameMenu::kJourney)
+    {
+        gui.fill({x, y, 32, 32}, {44, 42, 66, 255});
+        gui.fill({x, y + 22, 32, 10}, {22, 30, 58, 255});
+        gui.fill({x + 14, y + 20, 16, 4}, {62, 84, 66, 255});
+        gui.fill({x + 20, y + 8, 5, 12}, {196, 200, 214, 255});
+        gui.fill({x + 2, y + 5, 17, 3}, {150, 210, 255, 90});
+        gui.fill({x + 19, y + 4, 7, 5}, {200, 236, 255, 255});
+        gui.fill({x, y + 25, 18, 1}, {186, 142, 84, 255});
+        return;
+    }
     gui.fill({x, y, 32, 32}, {120, 170, 255, 255});
-    if (flat)
+    if (world == 1)
     {
         gui.fill({x, y + 18, 32, 4}, {96, 168, 64, 255});
         gui.fill({x, y + 22, 32, 10}, {134, 96, 67, 255});
@@ -877,7 +888,9 @@ void worldPicture(ui::Gui &gui, int x, int y, bool flat)
 
 void GameMenu::playWorld(TrainWindow &tw, int world)
 {
-    if (world == 1)
+    if (world == kJourney)
+        tw.journey.enter();
+    else if (world == 1)
         playFlat(&tw);
     else
         playIsland(&tw);
@@ -888,6 +901,8 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
 {
     title(gui, "Select World");
     const int cx = gui.width() / 2;
+    // (its islands come and go in pieces, which only the Vulkan renderer does)
+    const auto canPlay = [&tw](int world) { return world != kJourney || tw.vulkan; };
     int i = 0;
     for (const WorldEntry &world : kWorlds)
     {
@@ -895,7 +910,7 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
         bool twice = false;
         if (gui.area(row, &twice))
         {
-            if (twice && m_worldSelected == i)
+            if (twice && m_worldSelected == i && canPlay(i))
             {
                 playWorld(tw, i);
                 return;
@@ -910,23 +925,28 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
         }
         else if (gui.isHovered(row))
             gui.fill(row, {255, 255, 255, 40});
-        worldPicture(gui, row.x + 2, row.y + 2, world.flat);
+        worldPicture(gui, row.x + 2, row.y + 2, i);
         gui.text(row.x + 38, row.y + 3, world.name, ui::kWhite);
         gui.text(row.x + 38, row.y + 14, world.about, ui::kGrey);
         const bool saved = Folders::exists(WorldSave::path(world.save));
         gui.text(row.x + 38, row.y + 25,
-                 saved ? "Saved: opens quickly" : "New: made the first time you play", ui::kGrey);
+                 !canPlay(i) ? "Needs the Vulkan renderer (Options)"
+                 : saved     ? "Saved: opens quickly"
+                             : "New: made the first time you play",
+                 ui::kGrey);
         ++i;
     }
-    if (gui.button(left(gui, 4), "Play Selected World") || m_enter)
+    const bool can = canPlay(m_worldSelected);
+    const bool entered = m_enter && can;
+    m_enter = false;
+    if (gui.button(left(gui, 5), "Play Selected World", can) || entered)
     {
-        m_enter = false;
         playWorld(tw, m_worldSelected);
         return;
     }
-    if (gui.button(right(gui, 4), "Cancel"))
+    if (gui.button(right(gui, 5), "Cancel"))
         back(tw);
-    gui.text(cx, top(gui) + 5 * kRowStep + 6, "A track of your own goes with you to either world",
+    gui.text(cx, top(gui) + 6 * kRowStep + 6, "A track of your own goes with you to the first two",
              ui::kGrey, ui::Align::Center);
 }
 

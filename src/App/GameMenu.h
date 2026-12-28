@@ -70,7 +70,7 @@ class GameMenu
         None,        // riding: only the hotbar and the hints
         Title,       // before the ride: the program starts here
         Options,     // from the title: the settings screens
-        SelectWorld, // from the title's Play: the island or the flat grass
+        SelectWorld, // from the title's Play: which world
         Pause,
         Ride,
         Camera,
@@ -85,6 +85,7 @@ class GameMenu
         Confirm // confirm(): a question, Yes and No
     };
     static constexpr int kSlots = 9;
+    static constexpr int kJourney = 2; // in Select World: Light the Archipelago
 
     Screen screen() const
     {
@@ -172,7 +173,7 @@ class GameMenu
 
     Screen m_screen = Screen::None;
     bool m_riding = false;      // left the title: Esc and Back lead to the game menu
-    int m_worldSelected = 0;    // Select World: 0 the island, 1 the flat grass
+    int m_worldSelected = 0;    // Select World: 0 the island, 1 the flat grass, kJourney
     bool m_guiHasMouse = false; // a press on the hotbar: its drag and release go there too
     double m_now = 0.0;         // the time input() was last given, for useSlot()
     int m_packScroll = 0;

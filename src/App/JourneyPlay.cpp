@@ -701,9 +701,9 @@ bool JourneyPlay::mouse(const InputEvent &e)
     case InputType::Push:
         if (m_away) // (the click that brings the window back only does that)
             m_away = false;
-        else if (m_begun && m_laying && e.button == Mouse::Right)
-            lay();
         else if (m_begun && m_laying && e.button == Mouse::Left)
+            lay();
+        else if (m_begun && m_laying && e.button == Mouse::Right)
             takeAway();
         return true;
     case InputType::Wheel:
@@ -897,9 +897,9 @@ std::string JourneyPlay::help() const
     case Step::Lay:
         return "The line ends here.  [B]  Lay new track";
     case Step::Point:
-        return "[Right click]  Lay track towards the blinking light";
+        return "[Left click]  Lay track towards the blinking light";
     case Step::Hill:
-        return m_part == 1 ? "[Right click]  A Hill: the drop makes the train fast and bright"
+        return m_part == 1 ? "[Left click]  A Hill: the drop makes the train fast and bright"
                            : "Nearly there.  [Mouse wheel]  Choose the Hill";
     case Step::Ride:
         return m_laying ? "The line is whole.  [B]  Back to the train" : "[W]  Bring it your light";
@@ -1003,7 +1003,7 @@ void JourneyPlay::layOut(ui::Gui &gui) const
         if (m_plan.why && !finished())
             gui.text(cx, gui.height() / 2 + 12, m_plan.why, {255, 130, 110, 255},
                      ui::Align::Center);
-        gui.text(cx, bottom - 46, "Right click: lay    Left click: take back    B: train",
+        gui.text(cx, bottom - 46, "Left click: lay    Right click: take back    B: train",
                  {220, 220, 220, 220}, ui::Align::Center);
     }
     else if (!looking)
