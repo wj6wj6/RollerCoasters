@@ -27,8 +27,8 @@ constexpr float kDay = 15.0f, kNight = 21.0f; // o'clock
 void GuardPlay::prepare()
 {
     clearRails();
-    const float target[3] = {-15.0f, 0.0f, 10.0f};
-    m_tw.trainView->cameras.arcball.lookFrom(target, 0.0f, 1.0f, 57.0f, 114.0f);
+    const float target[3] = {-15.0f, 0.0f, 16.0f};
+    m_tw.trainView->cameras.arcball.lookFrom(target, 0.0f, 1.0f, 57.0f, 118.0f);
     m_tw.setCamera(CameraView::World);
 }
 
