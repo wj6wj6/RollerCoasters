@@ -97,6 +97,12 @@ class JourneyPlay
     void moveCamera(float seconds);
     Pnt3f lampOnTrain() const;
     std::string help() const;
+    // The line gets there and the light is still to come: nothing more has
+    // to be laid, so what cannot be is not worth a word.
+    bool finished() const
+    {
+        return m_game.reaches() && !m_game.lit();
+    }
     void layOutEnd(ui::Gui &gui) const;
 
     TrainWindow &m_tw;

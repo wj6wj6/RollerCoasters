@@ -429,6 +429,14 @@ void JourneyPlay::moveCamera(float seconds)
         float least = 2.0f;
         if (isles)
             least = (std::max)(least, isles->ground(x, z) + 2.0f);
+        // (nor, on its way to the new end, among a Hill's trestles)
+        if (hypotf(m_glide.x, m_glide.z) > 1.0f)
+            for (float s = 0.0f; s < 220.0f; s += 5.0f)
+            {
+                const Pnt3f rail = m_game.line().place(m_game.line().length() - s).at;
+                if (hypotf(rail.x - x, rail.z - z) < 9.0f)
+                    least = (std::max)(least, rail.y + 9.0f);
+            }
         if (y < least)
             y += (least - y) * eased(seconds, 8.0f);
         if (fabsf(step.x) + fabsf(step.z) > 1.0e-3f || y != 0.0f)
@@ -819,7 +827,7 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
     }
 
     // The new piece as it would go.
-    if (!m_laying || m_plan.middle.size() < 2)
+    if (!m_laying || m_plan.middle.size() < 2 || (m_plan.why && finished()))
         return;
     const bool ok = m_plan.ok();
     const float r = ok ? 0.35f : 1.0f, g = ok ? 1.0f : 0.30f, b = ok ? 0.50f : 0.25f;
@@ -966,7 +974,7 @@ void JourneyPlay::layOut(ui::Gui &gui) const
             }
             gui.text(r.x + r.w / 2, r.y + 18, kParts[i], ui::kWhite, ui::Align::Center);
         }
-        if (m_plan.why)
+        if (m_plan.why && !finished())
             gui.text(cx, gui.height() / 2 + 12, m_plan.why, {255, 130, 110, 255},
                      ui::Align::Center);
         gui.text(cx, bottom - 46, "Right click: lay    Left click: take back    B: train",
