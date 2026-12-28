@@ -46,11 +46,38 @@ bool story()
                 given, waiting, risen);
     return dark < 0.6 * after && given > 4 * before && risen > 4 * waiting;
 }
+// The hard transient is easier to locate than the lingering bass and music.
+// Measure channel energy in first differences over the first 20 ms.
+double burstBalance(int index)
+{
+    std::array<std::int16_t, TourAudio::frames * 2> samples{};
+    TourAudio::render(TourShow::elapsedAt(TourShow::tourShell(index).time) + 0.08, samples.data());
+    double left = 0, right = 0;
+    for (size_t i = 2; i < samples.size(); i += 2)
+    {
+        const double l = samples[i] - samples[i - 2];
+        const double r = samples[i + 1] - samples[i - 1];
+        left += l * l;
+        right += r * r;
+    }
+    return (right - left) / (right + left + 1);
+}
+
+bool fireworks()
+{
+    const double first = burstBalance(0), left = burstBalance(15), right = burstBalance(16);
+    const double gold = burstBalance(17), star = burstBalance(18);
+    std::printf("Fireworks first %.3f, pair %.3f %.3f, gold/star %.3f %.3f\n", first, left, right,
+                gold, star);
+    // The right burst overlaps the left tail by design. Check direction, not equal levels.
+    return first > 0.1 && left < -0.05 && right > 0.05 && std::abs(gold) < 0.1 &&
+           std::abs(star) < 0.1;
+}
 } // namespace
 
 int main()
 {
-    if (!story())
+    if (!story() || !fireworks())
         return 1;
     using Block = std::array<std::int16_t, TourAudio::frames * 2>;
     Block a{}, b{};
