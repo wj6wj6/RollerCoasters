@@ -18,6 +18,7 @@
 #include "GuardPlay.h"
 #include "ParkPlay.h"
 #include "PhotoPlay.h"
+#include "QuestPlay.h"
 #include "RacePlay.h"
 #include "ShootPlay.h"
 #include "SmashPlay.h"
@@ -37,9 +38,9 @@ MiniGames::~MiniGames() = default;
 const char *MiniGames::name(Kind kind)
 {
     static const char *const names[] = {
-        "Ride and Shoot", "Photo Safari", "Cart Race for Two", "My Theme Park", "Beat Coaster",
-        "Dragon Escape",  "On the Mark",  "Train Survivors",   "Castle Smash",  "Night Guard",
-        "Snake Train",    "Rail Twist",   "Train Dispatcher",  "Deep Miner"};
+        "Ride and Shoot", "Photo Safari", "Cart Race for Two", "My Theme Park",    "Beat Coaster",
+        "Dragon Escape",  "On the Mark",  "Dragon Express",    "Train Survivors",  "Castle Smash",
+        "Night Guard",    "Snake Train",  "Rail Twist",        "Train Dispatcher", "Deep Miner"};
     return names[static_cast<int>(kind)];
 }
 
@@ -52,6 +53,7 @@ const char *MiniGames::about(Kind kind)
                                         "Press A and D as the song's notes reach you",
                                         "Choose left or right, away from the dragon",
                                         "One key: stop at the mark, load up, grow",
+                                        "Five rides after the dragon: shoot, photograph, steer",
                                         "The train fights by itself: pick upgrades, live till dawn",
                                         "Pick a height, let the train go, flatten the castle",
                                         "Towers by day, monsters by night: hold the station",
@@ -95,6 +97,9 @@ void MiniGames::enter(Kind kind)
             break;
         case Kind::Stop:
             game = std::make_unique<StopPlay>(m_tw);
+            break;
+        case Kind::Quest:
+            game = std::make_unique<QuestPlay>(m_tw);
             break;
         case Kind::Survive:
             game = std::make_unique<SurvivePlay>(m_tw);
@@ -281,8 +286,10 @@ void MiniGames::layOut(ui::Gui &gui)
         m_game->layOut(gui);
 }
 
-void MiniGames::preview(Kind kind, float seconds)
+void MiniGames::preview(Kind kind, float seconds, int part)
 {
     enter(kind);
+    if (part > 0)
+        m_game->pick(part);
     m_preview = (std::max)(0.0f, seconds);
 }

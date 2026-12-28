@@ -260,10 +260,15 @@ int main()
                parses({"--trial", "park", "--trial-at", "300"}, options, error) &&
                options.trial == 11 && parses({"--trial", "stop"}, options, error) &&
                options.trial == 14 && parses({"--trial", "survive"}, options, error) &&
-               options.trial == 15 && parses({"--trial", "guard"}, options, error) &&
-               options.trial == 17 && parses({"--trial", "mine"}, options, error) &&
-               options.trial == 21 && refused({"--trial", "golf"}),
+               options.trial == 16 && parses({"--trial", "guard"}, options, error) &&
+               options.trial == 18 && parses({"--trial", "mine"}, options, error) &&
+               options.trial == 22 && refused({"--trial", "golf"}),
            "a mini game by its name");
+    expect(parses({"--trial", "quest"}, options, error) && options.trial == 15 &&
+               options.trialPart == 0 && parses({"--trial", "quest:4"}, options, error) &&
+               options.trial == 15 && options.trialPart == 4 && refused({"--trial", "quest:6"}) &&
+               refused({"--trial", "beat:1"}),
+           "Dragon Express, its map or one of its rides");
     expect(refused({"--trial", "0"}) && refused({"--trial", "7"}) &&
                refused({"--trial", "2:won"}) && refused({"--trial-at", "3"}) &&
                refused({"--trial", "2", "--track", "t.txt"}) &&

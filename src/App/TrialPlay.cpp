@@ -506,15 +506,21 @@ void TrialPlay::paint(EditOverlay::Painter &painter)
 
 void TrialPlay::star(ui::Gui &gui, int x, int y, bool earned)
 {
+    star(gui, x, y, earned ? Color{255, 214, 64, 255} : Color{20, 20, 20, 170}, 1);
+}
+
+void TrialPlay::star(ui::Gui &gui, int x, int y, ui::Color colour, int size)
+{
     // a five pointed star, a row of pixels at a time: from, how many
     static constexpr int kRows[9][4] = {{4, 1, 0, 0}, {4, 1, 0, 0}, {3, 3, 0, 0},
                                         {0, 9, 0, 0}, {1, 7, 0, 0}, {2, 5, 0, 0},
                                         {2, 5, 0, 0}, {1, 3, 5, 3}, {1, 1, 7, 1}};
-    const Color colour = earned ? Color{255, 214, 64, 255} : Color{20, 20, 20, 170};
     for (int row = 0; row < 9; ++row)
         for (int run = 0; run < 4; run += 2)
             if (kRows[row][run + 1] > 0)
-                gui.fill({x + kRows[row][run], y + row, kRows[row][run + 1], 1}, colour);
+                gui.fill(
+                    {x + size * kRows[row][run], y + size * row, size * kRows[row][run + 1], size},
+                    colour);
 }
 
 void TrialPlay::layOut(ui::Gui &gui)

@@ -1179,7 +1179,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
 
     if (options.trial > kTrialPictures)
         games.preview(static_cast<MiniGames::Kind>(options.trial - kTrialPictures - 1),
-                      options.trialAt);
+                      options.trialAt, options.trialPart);
     else if (options.trial > 0)
         trials.preview(options.trial - 1, options.trialSolved, options.trialAt);
 

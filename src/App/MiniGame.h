@@ -65,6 +65,10 @@ class MiniGame
     {
         return false;
     }
+    // --trial <name>:<number>: begins with that part of it (after prepare()).
+    virtual void pick(int)
+    {
+    }
     // For pictures: plays itself for so long.
     virtual void demo(float seconds) = 0;
 
