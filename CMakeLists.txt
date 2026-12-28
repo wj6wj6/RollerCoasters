@@ -347,6 +347,18 @@ if(WIN32 AND EXISTS "${ROLLERCOASTERS_NGX_DIR}/include/nvsdk_ngx_helpers_vk.h")
         set_source_files_properties(src/Render/Vulkan/VulkanFrameGeneration.cpp PROPERTIES
             COMPILE_DEFINITIONS ROLLERCOASTERS_STREAMLINE)
         target_include_directories(RollerCoastersCore SYSTEM PRIVATE "${ROLLERCOASTERS_SL_DIR}/include")
+        # Private explicit layer, used only by the game's Streamline swapchain.
+        add_library(RollerCoastersFgSync MODULE src/Render/Vulkan/FgSync.cpp)
+        target_link_libraries(RollerCoastersFgSync PRIVATE project_options volk)
+        target_link_options(RollerCoastersFgSync PRIVATE /EXPORT:vkNegotiateLoaderLayerInterfaceVersion)
+        set_target_properties(RollerCoastersFgSync PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/fgsync"
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/fgsync")
+        add_dependencies(RollerCoasters RollerCoastersFgSync)
+        set(fg_manifest "${PROJECT_SOURCE_DIR}/src/Render/Vulkan/FgSync.json")
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/fgsync/FgSync.json" INPUT "${fg_manifest}")
+        install(TARGETS RollerCoastersFgSync DESTINATION fgsync)
+        install(FILES "${fg_manifest}" DESTINATION fgsync)
         set(sl_bin "${ROLLERCOASTERS_SL_DIR}/bin/x64")
         set(sl_files sl.interposer.dll sl.common.dll sl.dlss_g.dll sl.reflex.dll sl.pcl.dll
             nvngx_dlssg.dll NvLowLatencyVk.dll reflex.license.txt nvngx_dlss.license.txt)

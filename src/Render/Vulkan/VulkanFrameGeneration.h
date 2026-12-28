@@ -15,6 +15,7 @@ class VulkanFrameGeneration
     ~VulkanFrameGeneration();
     static bool installed();
     void load();
+    VkResult createInstance(const VkInstanceCreateInfo &info, VkInstance *instance) const;
     void unavailable(const std::string &reason)
     {
         m_requested = true;

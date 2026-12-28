@@ -20,6 +20,12 @@
 4. 使用 Streamline 預設的呈現佇列同步。只要交換鏈由 Streamline 代理，第一批 GPU 指令就等候 acquire semaphore，包含暫停和恢復的首幀，避免提早覆寫前一影格的輸入。外掛接管的代理影像以 transfer source layout 交給呈現佇列。設定啟用期間優先使用 IMMEDIATE。調整視窗、切換全螢幕、選單或沒有遊戲場景時暫停影格生成。
 5. 呈現後讀取 `slDLSSGGetState`。呈現數超過遊戲影格數才會回報 active。F3 和 benchmark 的工作量統計仍按引擎影格計算。
 
+## Windows 呈現同步
+
+Streamline 2.14.16 的 pacer 會重複使用同一個二元 semaphore，遊戲交給代理交換鏈的每影像 semaphore 無法保護這一層。隨遊戲封裝的 `VK_LAYER_RollerCoasters_fg_sync` 在呈現佇列上多提交一次等待與訊號，消耗 pacer 的訊號，改用對應實體交換鏈影像的 semaphore 呈現。保留原有的 present ID、擴充鏈與結果。釋放交換鏈時一併回收。Reflex 延遲標記和呈現共用鎖，避免兩條執行緒同時操作交換鏈。
+
+這個顯式層只適用於本遊戲的單實例、單裝置路徑。驗證層位於其下，新增的 GPU 作業同樣接受檢查。額外提交有 CPU 成本，升級 SDK 時需重測是否還需要這項修正。使用 [Khronos Vulkan-Headers v1.4.341 的 vk_layer.h](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.341/include/vulkan/vk_layer.h)（Apache-2.0），與既有 Vulkan C 標頭相同版本。
+
 ## 驗證限制
 
 常規截圖只能驗證引擎影格。實際補幀測試需使用前景視窗。額外載入 Vulkan 驗證層時，曾在 Streamline 的 pacer semaphore、內部 dlfg-output 初始 layout 及 Reflex latency marker 與非同步呈現的共用交換鏈操作上看到驗證錯誤。同步驗證另曾指出 NGX 內部清除影像及複製代理影像的存取衝突。可對照 [Streamline #112](https://github.com/NVIDIA-RTX/Streamline/issues/112) 的呈現 semaphore 問題。這些訊息仍計為錯誤。更新 SDK 後應重跑前景驗證。

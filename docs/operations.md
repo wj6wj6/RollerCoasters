@@ -142,6 +142,8 @@ pwsh -File scripts/check.ps1 -Stage package -Config Release
 pwsh -File scripts/control-app.ps1 smoke -Only fg -Exe out/package/Release/RollerCoasters.exe
 ```
 
+CMake 同時封裝 `fgsync/FgSync.json` 和 `fgsync/RollerCoastersFgSync.dll`，兩者要一起放在執行檔旁的 `fgsync` 目錄。這個遊戲專用的顯式 Vulkan 層只在建立 Streamline instance 時加入搜尋路徑，無須登錄到系統。缺少元件時沿用無補幀路徑。
+
 Windows 套件使用 `bin/x64` 的 `sl.interposer.dll`、`sl.common.dll`、`sl.dlss_g.dll`、`sl.pcl.dll`、`sl.reflex.dll`、`NvLowLatencyVk.dll` 和 `nvngx_dlssg.dll`，附上 Streamline、第三方、DLSS 和 Reflex 授權文件。自建程式啟動時會驗證 interposer 簽章。預設值和存檔欄位為 `frameGeneration:off`，命令列可用 `--frame-generation off|2x|3x|4x|5x|6x`。舊的 `on` 仍等同 `2x`。上限取自 `numFramesToGenerateMax` 加一，超過上限時日誌會顯示 `Frame Generation limited`。缺少執行檔、顯卡不支援或 HAGS 停用時應回報 fallback。
 
 ### 前景驗證

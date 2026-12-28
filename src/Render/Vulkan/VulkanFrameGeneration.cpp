@@ -136,7 +136,8 @@ bool VulkanFrameGeneration::installed()
         return false;
     for (const auto *name :
          {L"sl.interposer.dll", L"sl.common.dll", L"sl.dlss_g.dll", L"sl.reflex.dll", L"sl.pcl.dll",
-          L"nvngx_dlssg.dll", L"NvLowLatencyVk.dll"})
+          L"nvngx_dlssg.dll", L"NvLowLatencyVk.dll", L"fgsync/FgSync.json",
+          L"fgsync/RollerCoastersFgSync.dll"})
         if (!std::filesystem::is_regular_file(dir / name, ec))
             return false;
     return true;
@@ -608,6 +609,41 @@ void VulkanFrameGeneration::endInterface(VkCommandBuffer)
 {
 }
 #endif
+
+VkResult VulkanFrameGeneration::createInstance(const VkInstanceCreateInfo &info,
+                                               VkInstance *instance) const
+{
+#ifdef ROLLERCOASTERS_STREAMLINE
+    if (m_proxied)
+    {
+        // Only during single-threaded instance creation. VK_LAYER_PATH takes
+        // precedence over VK_ADD_LAYER_PATH, including on SDK test machines.
+        const wchar_t *key = GetEnvironmentVariableW(L"VK_LAYER_PATH", nullptr, 0)
+                                 ? L"VK_LAYER_PATH"
+                                 : L"VK_ADD_LAYER_PATH";
+        std::wstring previous(GetEnvironmentVariableW(key, nullptr, 0), L'\0');
+        if (!previous.empty())
+        {
+            const auto length =
+                GetEnvironmentVariableW(key, previous.data(), static_cast<DWORD>(previous.size()));
+            if (!length || length >= previous.size())
+                return VK_ERROR_LAYER_NOT_PRESENT;
+            previous.resize(length);
+        }
+        auto path = (directory() / L"fgsync").wstring();
+        if (path.find(L';') != std::wstring::npos)
+            return VK_ERROR_LAYER_NOT_PRESENT;
+        if (!previous.empty())
+            path += L";" + previous;
+        if (!SetEnvironmentVariableW(key, path.c_str()))
+            return VK_ERROR_LAYER_NOT_PRESENT;
+        const auto result = vkCreateInstance(&info, nullptr, instance);
+        SetEnvironmentVariableW(key, previous.empty() ? nullptr : previous.c_str());
+        return result;
+    }
+#endif
+    return vkCreateInstance(&info, nullptr, instance);
+}
 
 VulkanFrameGeneration::VulkanFrameGeneration() = default;
 VulkanFrameGeneration::~VulkanFrameGeneration()

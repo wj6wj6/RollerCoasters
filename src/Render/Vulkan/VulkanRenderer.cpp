@@ -194,6 +194,8 @@ bool VulkanRenderer::makeInstance(std::string &error)
     // later. It is part of the Vulkan SDK, so on only where installed.
     m_info.validation = m_validate && VulkanProbe::hasValidationLayer();
     std::vector<const char *> layers;
+    if (m_generation.proxied())
+        layers.push_back("VK_LAYER_RollerCoasters_fg_sync");
     VkDebugUtilsMessengerCreateInfoEXT messenger{};
     if (m_info.validation)
     {
@@ -252,12 +254,12 @@ bool VulkanRenderer::makeInstance(std::string &error)
     info.ppEnabledLayerNames = layers.data();
     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
     info.ppEnabledExtensionNames = extensions.data();
-    VkResult result = vkCreateInstance(&info, nullptr, &m_instance);
+    VkResult result = m_generation.createInstance(info, &m_instance);
     if (result != VK_SUCCESS && info.enabledExtensionCount > baseExtensions)
     {
         m_dlssCapable = false;
         info.enabledExtensionCount = baseExtensions;
-        result = vkCreateInstance(&info, nullptr, &m_instance);
+        result = m_generation.createInstance(info, &m_instance);
     }
     if (result != VK_SUCCESS)
     {
