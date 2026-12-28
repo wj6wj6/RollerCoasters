@@ -251,6 +251,7 @@ $Scenarios = @(
     @{ Name = 'track-rails-glare'; Args = @('--tour-at', '51.15', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-glare-vulkan'; Args = @('--tour-at', '51.15', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-sunset'; Args = @('--tour-at', '107', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'bay-reflection-night'; Args = @('--tour-at', '112.3', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
     @{ Name = 'track-rails-close'; Args = @('--u', '48', '--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'track-smooth-train'; Args = @('--u', '30', '--camera', 'chase', '--smooth-train', '2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'track-smooth-train-vulkan'; Args = @('--u', '30', '--camera', 'chase', '--smooth-train', '3', '--cage', 'on', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
