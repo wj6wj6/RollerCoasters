@@ -15,6 +15,11 @@ namespace
 {
 constexpr float kTick = 1.0f / 120.0f;
 constexpr float kEngine = 9.0f, kBrakes = 18.0f, kDrag = 0.10f;
+constexpr float kGentle = 9.0f;                // brakes, to a stop nobody asked for
+constexpr float kFades = 0.11f, kKept = 0.05f; // a second; with someone minding it
+constexpr float kForkSight = 3.6f;             // seconds
+constexpr float kForkStop = 7.0f;              // before the ways part
+constexpr float kHaltSight = 70.0f;
 constexpr float kDim = 22.0f, kBright = 43.0f; // the speeds its light is out and full at
 constexpr float kAhead = 45.0f;                // of its front, where its light is brightest
 constexpr float kPourRate = 0.42f;             // of the lamp a second, at full light
@@ -47,6 +52,40 @@ void JourneyGame::setSeaLamps(const std::vector<Pnt3f> &places)
         m_seaLamps.push_back({at});
 }
 
+void JourneyGame::setOld(JourneyLine::Old old, const Pnt3f &halt, int haltPoint)
+{
+    m_line.setOld(std::move(old));
+    m_halt = halt;
+    m_haltPoint = haltPoint;
+}
+
+float JourneyGame::fork() const
+{
+    if (!m_line.joined())
+        return -1.0f;
+    const float left = m_line.forkAt() - m_distance;
+    const float seen = (std::max)(75.0f, kForkSight * m_speed);
+    return left > 0.5f && left < seen && m_drive >= 0 && m_speed >= 0.0f ? left : -1.0f;
+}
+
+bool JourneyGame::choose(int way)
+{
+    if (!m_line.joined())
+        return false;
+    const float parts = m_line.forkAt(), meets = m_line.joinAt();
+    if (m_distance > parts - 0.5f && m_distance - kTrain < meets)
+        return false;
+    const bool waits = !m_chosen && standing() && m_distance < parts;
+    const float u = front().u;
+    m_line.setWay(way);
+    if (m_distance > parts)
+        m_distance = m_line.distanceAt(u); // (the ways are not as long)
+    m_chosen = true;
+    if (waits)
+        go();
+    return true;
+}
+
 int JourneyGame::seaLampsLit() const
 {
     return static_cast<int>(std::count_if(m_seaLamps.begin(), m_seaLamps.end(),
@@ -69,12 +108,24 @@ void JourneyGame::wakeSeaLamps(float seconds)
 
 void JourneyGame::go()
 {
+    if (meeting())
+    {
+        m_goOn = true;
+        return;
+    }
+    if (!m_chosen && standing() && fork() >= 0.0f && fork() < 2.0f * kForkStop)
+    {
+        choose(0); // (straight on)
+        return;
+    }
     m_drive = 1;
     m_begun = true;
 }
 
 void JourneyGame::brake()
 {
+    if (meeting())
+        return;
     if (m_drive == 0 && fabsf(m_speed) < 0.5f)
     {
         m_drive = -1;
@@ -153,9 +204,29 @@ void JourneyGame::move(float dt)
             m_speed -= way * kDrag * (on - cruise) * dt;
     }
     // It stops by itself where the rails end.
-    const float last = m_line.length() - 1.0f;
+    // It waits before the fork until it is told where, and at the halt for
+    // the one there.
+    float last = m_line.length() - 1.0f, brakes = kBrakes;
+    if (m_line.joined())
+    {
+        const float parts = m_line.forkAt() - kForkStop;
+        if (!m_chosen && m_distance <= parts + 0.1f)
+        {
+            last = parts;
+            brakes = kGentle;
+        }
+        else if (m_line.way() == 1 && !aboard())
+        {
+            const float halt = m_line.oldPointAt(m_haltPoint);
+            if (m_distance <= halt + 0.1f)
+            {
+                last = halt;
+                brakes = kGentle;
+            }
+        }
+    }
     const float left = m_speed >= 0.0f ? last - m_distance : m_distance - kTrain;
-    const float most = sqrtf(2.0f * kBrakes * (std::max)(0.0f, left));
+    const float most = sqrtf(2.0f * brakes * (std::max)(0.0f, left));
     m_speed = (std::min)(most, (std::max)(-most, m_speed));
     m_distance = (std::min)(last, (std::max)(kTrain, m_distance + m_speed * dt));
     if (left < 0.05f && m_drive != 0 && way * m_speed >= 0.0f)
@@ -165,13 +236,34 @@ void JourneyGame::move(float dt)
     }
 }
 
+void JourneyGame::meet(float dt)
+{
+    if (!hasHalt())
+        return;
+    const Pnt3f at = front().at;
+    const float x = at.x - m_halt.x, z = at.z - m_halt.z;
+    if (m_haltAwake >= 0.0f)
+        m_haltAwake += dt;
+    else if (x * x + z * z < kHaltSight * kHaltSight)
+        m_haltAwake = 0.0f;
+    if (m_met >= kMet)
+        return;
+    if (m_met > 0.0f || (m_line.joined() && m_line.way() == 1 && standing() &&
+                         fabsf(m_distance - m_line.oldPointAt(m_haltPoint)) < 1.0f))
+        m_met += dt;
+    if (m_met >= kMet && m_goOn)
+        go();
+}
+
 void JourneyGame::advance(float seconds)
 {
     for (m_time += seconds; m_time >= kTick; m_time -= kTick)
     {
         move(kTick);
+        meet(kTick);
         const float target = smooth(kDim, kBright, fabsf(m_speed));
-        m_light = towards(m_light, target, kTick * (target > m_light ? 0.9f : 0.11f));
+        const float fades = aboard() ? kKept : kFades;
+        m_light = towards(m_light, target, kTick * (target > m_light ? 0.9f : fades));
         m_pouring = !lit() && m_light > 0.02f && away() < kPour;
         if (m_pouring)
             m_landmark = (std::min)(1.0f, m_landmark + kPourRate * m_light * kTick);
@@ -189,7 +281,12 @@ JourneyGame::Step JourneyGame::step(bool laying) const
         return Step::Resting;
     if (!m_begun && !laying)
         return Step::Start;
+    if (meeting())
+        return Step::Meet;
+    if (!laying && fork() >= 0.0f)
+        return Step::Fork;
     const bool atEnd = m_distance > m_line.length() - 40.0f;
+    const bool broken = m_line.hasOld() && m_line.pieces() == 0;
     if (m_reaches)
     {
         if (m_pouring && !laying) // (something happens: look)
@@ -198,6 +295,8 @@ JourneyGame::Step JourneyGame::step(bool laying) const
             return Step::Faster;
         return standing() || laying ? Step::Ride : Step::Drive;
     }
+    if (laying && broken)
+        return Step::Bridge;
     if (laying)
     {
         const Pnt3f end = m_line.end();
@@ -205,7 +304,9 @@ JourneyGame::Step JourneyGame::step(bool laying) const
                                  (end.z - m_lamp.z) * (end.z - m_lamp.z));
         return left < 420.0f && !m_line.hasHill() ? Step::Hill : Step::Point;
     }
-    return standing() || atEnd ? Step::Lay : Step::Drive;
+    if (atEnd)
+        return broken ? Step::Broken : Step::Lay;
+    return standing() ? Step::Go : Step::Drive;
 }
 
 SeaPlan::Wake JourneyGame::wake() const
@@ -234,7 +335,9 @@ SeaPlan::Wake JourneyGame::wake() const
     circle(2, m_lamp.x, m_lamp.z, m_landmark > 0.0f ? reach : 0.0f, 22.0f + 120.0f * whole);
     rim(2, 0.20f, 0.62f, 0.86f,
         m_landmark > 0.0f ? (lit() ? 0.75f * (1.0f - whole) : 0.25f + 0.3f * m_landmark) : 0.0f);
-    circle(3, 0.0f, 0.0f, 0.0f, 1.0f);
+    const float halt = hasHalt() ? smooth(0.0f, 3.5f, m_haltAwake) : 0.0f;
+    circle(3, m_halt.x, m_halt.z, 62.0f * halt, 26.0f);
+    rim(3, 1.0f, 0.70f, 0.34f, 0.35f * halt * (1.0f - smooth(3.0f, 9.0f, m_haltAwake)));
     wake.sky = smooth(2.0f, 16.0f, m_sinceLit);
     return wake;
 }

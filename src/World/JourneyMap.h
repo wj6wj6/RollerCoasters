@@ -20,6 +20,6 @@ float heading();
 
 void begin(JourneyGame &game, JourneyLine::Land land);
 
-// What that player lays next.
+// What that player lays next: into the old rails, and on from their end.
 JourneyLine::Plan nextPiece(const JourneyGame &game);
 } // namespace JourneyMap

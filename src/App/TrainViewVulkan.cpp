@@ -57,6 +57,11 @@ bool TrainView::vulkanTrackChanged()
     key.push_back(static_cast<float>(tw->settings.spline));
     key.push_back(tw->settings.adaptiveTrack ? 1.0f : 0.0f);
     key.push_back(m_pTrack->open ? 1.0f : 0.0f);
+    // (the journey says so itself: going the other way at its fork changes
+    // the train's way, not the rails that are there)
+    if (tw->journey.active())
+        key = {-1.0f, static_cast<float>(tw->journey.rails()),
+               static_cast<float>(tw->settings.spline), tw->settings.adaptiveTrack ? 1.0f : 0.0f};
     if (key == m_vulkanTrackKey)
         return false;
     m_vulkanTrackKey.swap(key);
@@ -299,6 +304,8 @@ void TrainView::vulkanWorld(VulkanShot &shot)
     {
         TrainModel::parts(*m_pTrack, static_cast<TrackSplineType>(s.spline), animationTime(),
                           m_vulkanTrain);
+        if (tw->journey.active())
+            tw->journey.people(m_vulkanTrain);
         frame.train = &m_vulkanTrain;
     }
     frame.trestles = sceneryOn();

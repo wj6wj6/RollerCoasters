@@ -130,7 +130,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 遊戲目標：自己鋪軌過海，把光帶給燈塔（點亮群島第一趟，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`JourneyLine.*`、`Archipelago.*` |
+| 遊戲目標：接回斷橋、在岔路接旅人、自己鋪軌過海，把光帶給燈塔（點亮群島第一趟，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`JourneyLine.*`、`Archipelago.*` |
 
 ## 評分表填寫建議
 

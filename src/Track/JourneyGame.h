@@ -30,6 +30,9 @@ class JourneyGame
     // `lamp`: the middle of the lighthouse's lamp room.
     void start(const JourneyLine::Land &land, const Pnt3f &from, float heading, float length,
                std::vector<JourneyLine::Station> stations, const Pnt3f &lamp);
+    // The old line, and its halt beside the left way, near its point
+    // `haltPoint`, where someone waits (after start()).
+    void setOld(JourneyLine::Old old, const Pnt3f &halt, int haltPoint);
     void advance(float seconds);
 
     // W; S: brakes, and once it stands, back
@@ -44,6 +47,46 @@ class JourneyGame
     {
         return m_line.plan(part, target);
     }
+    // Which way at the fork: 0 right, 1 left. False when the train is on it.
+    // The first time the train waits there until it is told; after that it
+    // goes the way it was told last.
+    bool choose(int way);
+    bool chosen() const
+    {
+        return m_chosen;
+    }
+    // How far ahead the fork is while it can still be asked for, a few
+    // seconds before it and until the train is there; negative: not now.
+    float fork() const;
+
+    // The one who waits at the halt. Its lantern wakes with a train near by;
+    // when one stops there they get on, in a cart of their own.
+    const Pnt3f &halt() const
+    {
+        return m_halt;
+    }
+    bool hasHalt() const
+    {
+        return m_haltPoint > 0;
+    }
+    float haltAwake() const // seconds; negative: asleep
+    {
+        return m_haltAwake;
+    }
+    static constexpr float kCartComes = 1.5f, kHops = 2.3f, kSits = 3.2f, kMet = 3.8f;
+    float met() const // seconds the train has stood there; kMet: long gone on
+    {
+        return m_met;
+    }
+    bool meeting() const
+    {
+        return m_met > 0.0f && m_met < kMet;
+    }
+    bool aboard() const
+    {
+        return m_met >= kSits;
+    }
+
     void lay(const JourneyLine::Plan &plan);
     // Why the last piece cannot be taken away; null: it can.
     const char *keeps() const;
@@ -127,6 +170,11 @@ class JourneyGame
     enum class Step
     {
         Start,   // the train stands in its first station: W
+        Broken,  // the old bridge is gone: B
+        Bridge,  // laying: left click at the old rails
+        Go,      // it stands, and the line goes on: W
+        Fork,    // A or D
+        Meet,    // someone gets on: nothing asked
         Lay,     // the rails end: B
         Point,   // laying: left click
         Hill,    // laying, nearly there: a Hill
@@ -143,6 +191,7 @@ class JourneyGame
 
   private:
     void move(float dt);
+    void meet(float dt);
     float slope() const;
     void findReach();
     void wakeSeaLamps(float seconds);
@@ -152,6 +201,10 @@ class JourneyGame
     std::vector<SeaLamp> m_seaLamps;
     float m_distance = kTrain, m_speed = 0.0f;
     int m_drive = 0; // 1 on, -1 back, 0 brakes
+    Pnt3f m_halt;
+    int m_haltPoint = 0;
+    float m_haltAwake = -1.0f, m_met = 0.0f;
+    bool m_chosen = false, m_goOn = false; // (W while someone gets on)
     float m_light = 0.0f, m_landmark = 0.0f;
     float m_sinceLit = 0.0f, m_seconds = 0.0f, m_time = 0.0f;
     bool m_pouring = false, m_reaches = false, m_begun = false;

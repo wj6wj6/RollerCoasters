@@ -9,6 +9,7 @@
 #include "JourneySound.h"
 #include "LandGrid.h"
 #include "TourAudio.h"
+#include "TrackRenderer.H"
 #include "TrackSampling.h"
 
 #include <algorithm>
@@ -144,6 +145,179 @@ void checkLine()
     expect(!samples.empty() && std::fabs(samples.back().distance - two.length()) < 2.0f &&
                flat(samples.back().position, two.end()) < 0.1f,
            "its rails end where it does");
+}
+
+// An old line out in the sea, broken off at both ends, with a fork: joined by
+// pointing anywhere at it, gone along either way, and let go of again.
+void checkOldLine()
+{
+    JourneyLine::Land sea;
+    sea.ground = [](float, float) { return -40.0f; };
+    sea.builtUp = [](float, float, float) { return false; };
+    JourneyLine::Old old;
+    old.fork = 12;
+    old.join = 37;
+    for (int i = 0; i < 41; ++i)
+    {
+        const float x = 200.0f + 10.0f * static_cast<float>(i);
+        const float part =
+            static_cast<float>(i - old.fork) / static_cast<float>(old.join - old.fork);
+        const bool apart = part > 0.0f && part < 1.0f;
+        const float out = apart ? 0.5f - 0.5f * std::cos(6.2831853f * part) : 0.0f;
+        old.ways[0].emplace_back(x, JourneyLine::kSea + 20.0f * out, 0.0f);
+        old.ways[1].emplace_back(x, JourneyLine::kSea, -50.0f * out);
+    }
+    JourneyLine line;
+    line.start(sea, Pnt3f(0, 11, 0), 0.0f, 110.0f, {});
+    line.setOld(old);
+    expect(line.hasOld() && !line.joined() && line.sidings().size() == 2, "it stands apart");
+    // at its end, at its middle, at its other way, past it, a little beside it
+    for (const Pnt3f &at : {Pnt3f(200, 0, 0), Pnt3f(350, 0, 10), Pnt3f(445, 0, -50),
+                            Pnt3f(900, 0, -60), Pnt3f(195, 0, 25)})
+        for (JourneyLine::Part part : {JourneyLine::Part::Rails, JourneyLine::Part::Hill})
+        {
+            const JourneyLine::Plan plan = line.plan(part, at);
+            expect(plan.ok() && plan.joins, "pointed at it, a piece goes into it");
+        }
+    const JourneyLine::Plan beside = line.plan(JourneyLine::Part::Rails, Pnt3f(170, 0, 90));
+    expect(beside.ok() && !beside.joins, "and elsewhere it does not");
+
+    const float before = line.length();
+    line.add(line.plan(JourneyLine::Part::Rails, Pnt3f(300, 0, 0)));
+    expect(line.joined() && line.pieces() == 1 && line.sidings().size() == 1, "joined");
+    expect(flat(line.end(), old.ways[0].back()) < 0.5f, "the line goes on to its end");
+    expect(shapeOf(line, before - 20.0f).tightest > 28.0f, "without a kink");
+    const std::vector<float> bridge = line.lastPath();
+    expect(bridge.size() > 60 && bridge[bridge.size() - 3] < 203.0f, "the bridge is the piece");
+    const float right = line.length(), parts = line.forkAt();
+    const float u = line.place(line.joinAt() + 20.0f).u;
+    const Pnt3f there = line.place(line.joinAt() + 20.0f).at;
+    line.setWay(1);
+    expect(std::fabs(line.forkAt() - parts) < 0.05f && line.length() > right + 2.0f,
+           "the other way");
+    expect(flat(line.place(line.distanceAt(u)).at, there) < 0.05f, "with the same points past it");
+    expect(line.place(0.5f * (line.forkAt() + line.joinAt())).at.z < -30.0f, "by the other rails");
+    expect(line.plan(JourneyLine::Part::Rails, Pnt3f(690, 0, 0)).ok(), "it can be laid on");
+    line.add(line.plan(JourneyLine::Part::Rails, Pnt3f(680, 0, 0)));
+    line.setWay(0);
+    expect(std::fabs(line.lastPieceStart() - right) < 0.2f, "later pieces move along with it");
+
+    // the rails of both ways in one mesh, and no triangle between the two
+    CTrack track = line.track();
+    TrackMesh mesh;
+    mesh.update(track, TRACK_SPLINE_BSPLINE);
+    const size_t one = mesh.vertices().size();
+    track.sidings = line.sidings();
+    expect(mesh.update(track, TRACK_SPLINE_BSPLINE), "more rails are another mesh");
+    std::vector<std::uint32_t> indices;
+    int wood = 0;
+    mesh.triangles(indices, wood);
+    expect(mesh.vertices().size() > one && wood > 0, "with the siding's");
+    bool whole = true;
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)
+    {
+        const float *const a = mesh.vertices()[indices[i]].position;
+        const float *const b = mesh.vertices()[indices[i + 1]].position;
+        const float *const c = mesh.vertices()[indices[i + 2]].position;
+        const float x1 = b[0] - a[0], y1 = b[1] - a[1], z1 = b[2] - a[2];
+        const float x2 = c[0] - a[0], y2 = c[1] - a[1], z2 = c[2] - a[2];
+        const float size = std::hypot(y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2);
+        whole = whole && (size < 0.02f || std::hypot(x1, y1, z1) < 40.0f);
+    }
+    expect(whole, "nothing between the two");
+
+    line.removeLast();
+    line.removeLast();
+    expect(!line.joined() && std::fabs(line.length() - before) < 0.2f && line.sidings().size() == 2,
+           "and the bridge taken away again");
+}
+
+// The fork, and the one who waits: nobody who just looks on misses either.
+void checkFork()
+{
+    Archipelago isles;
+    const std::atomic<bool> cancel{false};
+    expect(isles.prepare(cancel), "the islands are there");
+    JourneyLine::Land land;
+    land.ground = [&isles](float x, float z) { return isles.ground(x, z); };
+    land.builtUp = [&isles](float x, float y, float z) { return isles.builtUp(x, y, z); };
+    using Step = JourneyGame::Step;
+    for (int way = 0; way < 2; ++way)
+    {
+        JourneyGame game;
+        JourneyMap::begin(game, land);
+        const auto pass = [&game](float seconds) {
+            for (float t = 0.0f; t < seconds; t += 0.05f)
+                game.advance(0.05f);
+        };
+        game.go();
+        pass(12.0f);
+        expect(game.standing() && game.step(false) == Step::Broken &&
+                   game.step(true) == Step::Bridge,
+               "it stops at the gap");
+        expect(!game.choose(1), "no fork yet");
+        game.lay(JourneyMap::nextPiece(game));
+        expect(game.line().joined() && game.step(false) == Step::Go, "the bridge: go on");
+        game.go();
+        float hint = 0.0f;
+        for (int i = 0; i < 400 && !(i > 20 && game.standing()); ++i)
+        {
+            game.advance(0.05f);
+            hint += game.fork() >= 0.0f ? 0.05f : 0.0f;
+        }
+        expect(game.standing() && game.step(false) == Step::Fork, "it waits before the fork");
+        expect(hint > 3.0f, "seconds after it was asked");
+        const float waits = game.distance();
+        if (way == 1)
+            expect(game.choose(1), "left");
+        else
+            game.go(); // (W: straight on)
+        expect(game.chosen() && game.line().way() == way && !game.standing(), "and goes at a key");
+        pass(3.0f);
+        expect(game.distance() > waits + 20.0f && !game.choose(1 - way),
+               "not to be changed under the train");
+        if (way == 0)
+        {
+            float fastest = 0.0f;
+            for (int i = 0; i < 300; ++i)
+            {
+                game.advance(0.05f);
+                fastest = std::fmax(fastest, game.speed());
+            }
+            std::printf("the old hill: %.0f units/s\n", fastest);
+            expect(fastest > 38.0f, "the old hill is a ride");
+            expect(game.met() == 0.0f && game.haltAwake() > 0.0f, "someone waves meanwhile");
+            // back for them, and round again without a stop at the fork
+            for (int i = 0; i < 1200 && game.distance() > waits - 60.0f; ++i)
+            {
+                if (game.standing())
+                {
+                    game.brake();
+                    if (game.standing())
+                        game.brake();
+                }
+                game.advance(0.05f);
+            }
+            expect(game.distance() < waits, "back past the fork");
+            expect(game.choose(1), "and the other way");
+            game.go();
+        }
+        for (int i = 0; i < 600 && game.met() == 0.0f; ++i)
+            game.advance(0.05f);
+        expect(game.meeting() && game.step(false) == Step::Meet, "it stops at the halt by itself");
+        game.go(); // (too early is not lost)
+        pass(JourneyGame::kSits + 0.2f);
+        expect(game.aboard(), "they get on");
+        pass(1.5f);
+        expect(game.going() && game.speed() > 1.0f, "and off");
+        pass(5.0f);
+        const float bright = game.light();
+        expect(bright > 0.2f, "a light again");
+        game.brake();
+        pass(4.0f);
+        expect(game.light() > bright - 0.24f, "that they mind");
+        expect(game.wake().circles[3][2] > 50.0f, "their halt stays awake");
+    }
 }
 
 void checkTrain()
@@ -289,7 +463,13 @@ void checkJourney()
     game.go();
     float seconds = 0.0f;
     for (; seconds < 200.0f && !game.lit(); seconds += 0.1f)
+    {
+        if (game.step(false) == JourneyGame::Step::Fork && !game.chosen())
+            game.choose(1);
+        if (game.meeting())
+            game.go();
         game.advance(0.1f);
+    }
     std::printf("the journey: %d pieces, %.0f units, %.0f s on the train\n", pieces,
                 game.line().length(), seconds);
     std::printf("%d of %d sea lamps on the straight way\n", game.seaLampsLit(),
@@ -374,6 +554,8 @@ void checkSound()
 int main()
 {
     checkLine();
+    checkOldLine();
+    checkFork();
     checkTrain();
     checkJourney();
     checkPieces();

@@ -43,14 +43,13 @@ float smooth(float t)
     t = (std::min)(1.0f, (std::max)(0.0f, t));
     return t * t * (3.0f - 2.0f * t);
 }
+} // namespace
 
-// How much of a Hill's height it has, `t` of the way along it: up for a
-// little over half, down much steeper, and level to run on.
-float hill(float t)
+// Up for a little over half, down much steeper, and level to run on.
+float JourneyLine::hill(float t)
 {
     return t < 0.54f ? smooth(t / 0.54f) : 1.0f - smooth((t - 0.54f) / 0.32f);
 }
-} // namespace
 
 //************************************************************************
 //
@@ -91,6 +90,17 @@ JourneyLine::Place JourneyLine::place(float distance) const
     return place;
 }
 
+float JourneyLine::distanceAt(float u) const
+{
+    if (m_samples.size() < 2)
+        return 0.0f;
+    const auto next = std::upper_bound(m_samples.begin() + 1, m_samples.end() - 1, u,
+                                       [](float v, const Sample &s) { return v < s.u; });
+    const Sample &a = *(next - 1), &b = *next;
+    const float t = (std::min)(1.0f, (std::max)(0.0f, (u - a.u) / (b.u - a.u)));
+    return a.distance + (b.distance - a.distance) * t;
+}
+
 Pnt3f JourneyLine::endForward() const
 {
     return place(length()).forward;
@@ -105,9 +115,11 @@ std::vector<float> JourneyLine::lastPath() const
 {
     std::vector<float> path;
     const float from = pieces() > 0 ? m_pieces.back().from - 6.0f : 0.0f;
+    // (the old rails it joins have trestles of their own)
+    const float to = m_pieces.back().joins ? oldPointAt(0) : length();
     float last = -10.0f;
     for (const Sample &s : m_samples)
-        if (s.distance >= from && s.distance - last >= 0.9f)
+        if (s.distance >= from && s.distance <= to && s.distance - last >= 0.9f)
         {
             last = s.distance;
             path.insert(path.end(), {s.at.x, s.at.y, s.at.z});
@@ -163,6 +175,12 @@ void JourneyLine::start(const Land &land, const Pnt3f &from, float heading, floa
     append(points);
     m_pieces.push_back(Piece());
     measure(0.0f);
+    m_old = Old();
+    m_oldRails[0].clear();
+    m_oldRails[1].clear();
+    m_oldWhole.clear();
+    m_way = 0;
+    m_oldFirst = 0;
 }
 
 void JourneyLine::add(const Plan &plan)
@@ -173,10 +191,18 @@ void JourneyLine::add(const Plan &plan)
     piece.part = plan.part;
     piece.firstPoint = m_track.points.size() - 1;
     piece.station = plan.station;
+    piece.joins = plan.joins;
     piece.from = length();
     // (the point past the end moves: the last stretch a little with it)
     const float from = m_track.lastU() - 1.0f;
     append(plan.points);
+    if (plan.joins)
+    {
+        // (the piece ends in its first point)
+        const std::vector<Pnt3f> &old = m_old.ways[m_way];
+        m_oldFirst = m_track.points.size() - 2;
+        append(std::vector<Pnt3f>(old.begin() + 1, old.end()));
+    }
     measure(from);
     m_pieces.push_back(piece);
 }
@@ -187,6 +213,8 @@ bool JourneyLine::removeLast()
         return false;
     std::vector<ControlPoint> &all = m_track.points;
     all.resize(m_pieces.back().firstPoint);
+    if (m_pieces.back().joins)
+        m_oldFirst = 0;
     m_pieces.pop_back();
     const Pnt3f last = all.back().pos;
     all.pop_back();
@@ -194,6 +222,158 @@ bool JourneyLine::removeLast()
     append({last});
     measure(m_track.lastU() - 1.0f);
     return true;
+}
+
+//************************************************************************
+//
+// * The old line
+//========================================================================
+namespace
+{
+// Points with the two that only say which way it goes at its ends.
+std::vector<ControlPoint> withEnds(const std::vector<Pnt3f> &points, size_t from, size_t to)
+{
+    std::vector<ControlPoint> all;
+    const auto past = [](const Pnt3f &end, const Pnt3f &before) {
+        return ControlPoint(
+            Pnt3f(2.0f * end.x - before.x, 2.0f * end.y - before.y, 2.0f * end.z - before.z));
+    };
+    all.push_back(past(points[from], points[from + 1]));
+    for (size_t i = from; i <= to; ++i)
+        all.push_back(ControlPoint(points[i]));
+    all.push_back(past(points[to], points[to - 1]));
+    return all;
+}
+} // namespace
+
+void JourneyLine::setOld(Old old)
+{
+    m_old = std::move(old);
+    m_way = 0;
+    m_oldFirst = 0;
+    const auto points = [this](int way, bool whole) {
+        const std::vector<float> path = oldPath(way, whole);
+        std::vector<Pnt3f> at;
+        for (size_t i = 0; i + 2 < path.size(); i += 12) // (every four units or so)
+            at.emplace_back(path[i], path[i + 1], path[i + 2]);
+        return at;
+    };
+    m_oldRails[0] = points(0, false);
+    m_oldRails[1] = points(1, false);
+    m_oldWhole = points(0, true);
+}
+
+std::vector<float> JourneyLine::oldPath(int way, bool whole) const
+{
+    CTrack track;
+    track.open = true;
+    const std::vector<Pnt3f> &points = m_old.ways[way];
+    track.points = whole ? withEnds(points, 0, points.size() - 1)
+                         : withEnds(points, static_cast<size_t>(m_old.fork) - 1,
+                                    static_cast<size_t>(m_old.join) + 1);
+    std::vector<float> path;
+    Pnt3f last;
+    for (float u = track.firstU(); u < track.lastU(); u += 1.0f / kSamples)
+    {
+        const Pnt3f at = track.evaluatePosition(u);
+        if (!path.empty() && size(minus(at, last)) < 0.9f)
+            continue;
+        last = at;
+        path.insert(path.end(), {at.x, at.y, at.z});
+    }
+    return path;
+}
+
+std::vector<std::vector<ControlPoint>> JourneyLine::sidings() const
+{
+    std::vector<std::vector<ControlPoint>> out;
+    if (!hasOld())
+        return out;
+    if (!joined())
+        out.push_back(withEnds(m_old.ways[m_way], 0, m_old.ways[m_way].size() - 1));
+    // The way not gone, from a little before the two part: a hair lower, so
+    // that where they are one the sleepers do not flicker through each other.
+    std::vector<ControlPoint> other =
+        withEnds(m_old.ways[1 - m_way], static_cast<size_t>(m_old.fork) - 1,
+                 static_cast<size_t>(m_old.join) + 1);
+    for (ControlPoint &point : other)
+        point.pos.y -= 0.03f;
+    out.push_back(std::move(other));
+    return out;
+}
+
+void JourneyLine::setWay(int way)
+{
+    if (way == m_way || !hasOld())
+        return;
+    m_way = way;
+    if (!joined())
+        return;
+    const float before = length();
+    for (size_t i = 0; i < m_old.ways[way].size(); ++i)
+        m_track.points[m_oldFirst + i].pos = m_old.ways[way][i];
+    measure(static_cast<float>(m_oldFirst + m_old.fork) - 2.0f);
+    for (Piece &piece : m_pieces)
+        if (piece.firstPoint > m_oldFirst)
+            piece.from += length() - before;
+}
+
+// Pointed at the old rails, or past where they begin in about their
+// direction, that is where it goes: nobody has to aim at their very end.
+bool JourneyLine::meansOld(const Pnt3f &target) const
+{
+    if (!hasOld() || joined())
+        return false;
+    const Pnt3f from = end(), &first = m_old.ways[0].front();
+    const float away = across(first.x, first.z, from.x, from.z);
+    if (away > kReach || away < kShortest)
+        return false;
+    for (const std::vector<Pnt3f> *rails : {&m_oldWhole, &m_oldRails[1]})
+        for (const Pnt3f &at : *rails)
+            if (across(at.x, at.z, target.x, target.z) < 24.0f)
+                return true;
+    const float tx = target.x - from.x, tz = target.z - from.z;
+    const float reach = sqrtf(tx * tx + tz * tz);
+    const float same =
+        (tx * (first.x - from.x) + tz * (first.z - from.z)) / (std::max)(1.0f, reach * away);
+    return reach > away - kStationReach && same > 0.88f;
+}
+
+// From the line's end into the old rails, along both: a cubic (Hermite).
+void JourneyLine::planJoin(Plan &plan) const
+{
+    plan.part = Part::Rails;
+    plan.joins = true;
+    const Pnt3f a = end(), b = m_old.ways[0][0], on = endForward();
+    const Pnt3f to = minus(m_old.ways[0][1], b);
+    const float away = size(minus(b, a)), each = size(to);
+    const int count = (std::max)(4, static_cast<int>(lroundf(away / kStep)));
+    std::vector<Pnt3f> points;
+    for (int i = 0; i <= count; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(count);
+        const float t2 = t * t, t3 = t2 * t;
+        const float h1 = 2.0f * t3 - 3.0f * t2 + 1.0f, h2 = away * (t3 - 2.0f * t2 + t);
+        const float h3 = 1.0f - h1, h4 = away * (t3 - t2) / each;
+        points.push_back(Pnt3f(a.x * h1 + on.x * h2 + b.x * h3 + to.x * h4,
+                               a.y * h1 + on.y * h2 + b.y * h3 + to.y * h4,
+                               a.z * h1 + on.z * h2 + b.z * h3 + to.z * h4));
+    }
+    bool sharp = false, steep = false;
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        const Pnt3f d = minus(points[i], points[i - 1]);
+        steep = steep || fabsf(d.y) > 1.3f * kSlope * size(d);
+        if (i < 2)
+            continue;
+        const Pnt3f c = minus(points[i - 1], points[i - 2]);
+        const float turn = fabsf(atan2f(c.x * d.z - c.z * d.x, c.x * d.x + c.z * d.z));
+        sharp = sharp || turn * 30.0f > size(d);
+    }
+    spaced(plan, points);
+    plan.why = sharp   ? "Too sharp a bend into the old rails"
+               : steep ? "Too steep into the old rails"
+                       : blocked(points, true);
 }
 
 //************************************************************************
@@ -315,8 +495,19 @@ void JourneyLine::heights(Plan &plan, std::vector<Pnt3f> &points, float slope, i
             high[i] + (plan.part == Part::Hill ? kHillHigh * hill(along[i] / total) : 0.0f);
 }
 
-const char *JourneyLine::blocked(const std::vector<Pnt3f> &points) const
+const char *JourneyLine::blocked(const std::vector<Pnt3f> &points, bool joining) const
 {
+    const auto crosses = [&points](const std::vector<Pnt3f> &rails) {
+        for (const Pnt3f &rail : rails)
+            for (const Pnt3f &p : points)
+                if (fabsf(rail.y - p.y) < 7.0f && across(rail.x, rail.z, p.x, p.z) < 6.0f)
+                    return true;
+        return false;
+    };
+    if (joined() && crosses(m_oldRails[1 - m_way]))
+        return "The old rails are in the way";
+    if (!joined() && !joining && (crosses(m_oldWhole) || crosses(m_oldRails[1])))
+        return "Old rails are in the way: join them where they begin";
     for (size_t i = 1; i < points.size(); ++i)
     {
         const Pnt3f &p = points[i];
@@ -347,6 +538,11 @@ JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
     plan.part = part;
     if (m_samples.empty())
         return plan;
+    if (meansOld(target))
+    {
+        planJoin(plan);
+        return plan;
+    }
     const Pnt3f from = end(), forward = endForward();
     const float heading = atan2f(forward.z, forward.x);
     const float slope =
@@ -388,11 +584,18 @@ JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
     if (steep)
         plan.station = -1;
     heights(plan, points, slope, plan.station);
+    spaced(plan, points);
+    plan.why = steep ? "Too steep into the station from here" : blocked(points, false);
+    return plan;
+}
+
+// Its control points: even steps along the way worked out.
+void JourneyLine::spaced(Plan &plan, const std::vector<Pnt3f> &points)
+{
+    plan.length = 0.0f;
     for (size_t i = 1; i < points.size(); ++i)
         plan.length += size(minus(points[i], points[i - 1]));
-    plan.why = steep ? "Too steep into the station from here" : blocked(points);
     plan.middle = points;
-
     const int count = (std::max)(2, static_cast<int>(lroundf(plan.length / kSpacing)));
     float along = 0.0f;
     size_t at = 1;
@@ -409,5 +612,4 @@ JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
         plan.points.push_back(
             Pnt3f(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t));
     }
-    return plan;
 }

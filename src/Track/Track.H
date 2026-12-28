@@ -84,6 +84,11 @@ class CTrack
     // we're going to have to handle specially
     vector<ControlPoint> points;
 
+    // More rails that are there but that this train is not on (ADR 0045: the
+    // other way of a fork, an old line not joined yet), each a track with two
+    // ends. Only drawn, with Vulkan.
+    vector<vector<ControlPoint>> sidings;
+
     // the state of the train - basically, all I need to remember is where
     // it is in parameter space
     float trainU;

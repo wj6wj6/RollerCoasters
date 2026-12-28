@@ -50,6 +50,7 @@ void CTrack::resetPoints()
 
     points.clear();
     open = false;
+    sidings.clear();
     points.push_back(ControlPoint(Pnt3f(50, 5, 0)));
     points.push_back(ControlPoint(Pnt3f(0, 5, 50)));
     points.push_back(ControlPoint(Pnt3f(-50, 5, 0)));
@@ -255,6 +256,7 @@ bool CTrack::readPoints(const char *filename, std::string &error)
 
     points.swap(loaded);
     open = false; // (a file is a loop)
+    sidings.clear();
     trainU = 0;
     return true;
 }

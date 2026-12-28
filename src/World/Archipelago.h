@@ -52,6 +52,11 @@ class Archipelago
     // this and now that side of the straight way: the middle of a lantern.
     static constexpr int kSeaLamps = 7;
     static void seaLamp(int which, float at[3]);
+    // The old halt on its rock beside the old line: the middle of its boards.
+    static void halt(float at[3]);
+    // Along the straight way from the first rails' end to the old station,
+    // and to its side (positive: left), in x and z.
+    static void onTheWay(float along, float side, float &x, float &z);
     // Distance from the nearest shore: positive on land.
     static float inland(float x, float z);
     // Where the sea's rollers find both shores (SeaPlan::coastField).

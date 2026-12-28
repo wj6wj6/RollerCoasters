@@ -152,6 +152,23 @@ double bell(JourneySound::Bell which, double age)
             out += chime(kUp[i], age - 0.13 * i, 1.4);
         return 0.13 * out + 0.4 * struck(age, 0.7) * wave(46.0 * age);
     }
+    case JourneySound::Bell::Joined: {
+        constexpr int kUp[] = {62, 69, 74, 78, 81};
+        for (int i = 0; i < 5; ++i)
+            out += chime(kUp[i], age - 0.10 * i, 0.9);
+        return 0.13 * out + 0.25 * struck(age, 0.4) * wave(62.0 * age);
+    }
+    case JourneySound::Bell::Points: // iron on iron, twice
+        return 0.30 * (struck(age, 0.03) * wave(310.0 * age) +
+                       struck(age - 0.11, 0.05) * wave(230.0 * age)) +
+               0.09 * chime(81, age - 0.11, 0.15);
+    case JourneySound::Bell::Aboard: {
+        constexpr int kStep[] = {66, 69, 74, 73, 74, 78};
+        constexpr double kWhen[] = {0.0, 0.22, 0.44, 0.80, 0.96, 1.12};
+        for (int i = 0; i < 6; ++i)
+            out += chime(kStep[i], age - kWhen[i], 0.7);
+        return 0.13 * out;
+    }
     default:
         return 0.0;
     }

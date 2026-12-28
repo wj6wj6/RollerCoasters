@@ -28,6 +28,9 @@ enum class Bell
     SeaLamp, // a small one on the way, each higher than the last
     Poured,  // the light starts to go over
     Lit,
+    Joined, // the bridge is whole
+    Points, // the fork is set
+    Aboard, // someone gets on
     Kinds
 };
 void start(); // a journey from its beginning: nothing rung yet

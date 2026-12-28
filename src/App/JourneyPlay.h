@@ -33,6 +33,7 @@
 #include "SceneSettings.h"
 #include "SunLight.h"
 #include "TourAudio.h"
+#include "TrainModel.h"
 #include "Ui/Gui.h"
 
 class TrainWindow;
@@ -85,13 +86,23 @@ class JourneyPlay
         return m_game.wake();
     }
     void light(LightingFrame &frame) const; // the small one on the train
+    // The one who gets on, while not in the train (after its parts).
+    void people(std::vector<TrainModel::Part> &parts) const;
+    // Another number whenever other rails are there to be drawn.
+    int rails() const
+    {
+        return m_rails;
+    }
 
   private:
     VulkanScene *scene() const;
     void begin();
     void lay();
     void takeAway();
-    void stand(int piece); // carves the piece's way and sets up its trestles
+    // Carves a path's way and sets up its trestles, as piece `slot`.
+    void stand(int slot, const std::vector<float> &path);
+    void showLine(bool other); // the line to the train; `other` rails, too
+    void turn(int way);        // the fork
     void switchMode();
     void choose(int part);
     void say(const char *text, float seconds = 3.0f);
@@ -108,13 +119,16 @@ class JourneyPlay
         return m_game.reaches() && !m_game.lit();
     }
     void layOutEnd(ui::Gui &gui) const;
+    void paintHalt(EditOverlay::Painter &painter) const;
 
     TrainWindow &m_tw;
     bool m_active = false, m_begun = false, m_away = false;
     JourneyGame m_game;
     SceneSettings m_before;
     CTrack m_trackBefore;
-    std::vector<Archipelago::Cleared> m_cleared; // by piece, the first line's first
+    std::vector<Archipelago::Cleared> m_cleared; // by slot
+    int m_standing = 0;                          // slots of the rails that were always there
+    int m_rails = 0;
 
     bool m_laying = false;
     int m_part = 0; // JourneyLine::Part
@@ -137,11 +151,15 @@ class JourneyPlay
     float m_saidLeft = 0.0f;
     int m_caption = -1;
     float m_captionAt = 0.0f;
-    bool m_told[3] = {};
+    bool m_told[4] = {};
     float m_time = 0.0f;
     bool m_endClosed = false; // the last lines, with Enter
     int m_down = 0;           // the key held
     bool m_wasPouring = false, m_wasLit = false;
+    bool m_wasAwake = false, m_wasAboard = false, m_wasSeated = false;
+    float m_since = 0.0f;   // they got on
+    float m_backIn = -1.0f; // seconds until it goes back to the train by itself
+    float m_spark = -1.0f;  // how far along the line the bridge's light has run
 
     TourAudio::Player m_sound{JourneySound::render};
 

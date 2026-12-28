@@ -112,6 +112,58 @@ void addSeaLamps(Batches &batches)
     }
 }
 
+// The old line's halt: boards on posts over a rock, a roof over the back of
+// them, and a lantern; and what the sea has left of the bridge that broke.
+void addHalt(Batches &batches)
+{
+    const float x0 = Archipelago::middleX(Archipelago::STORM);
+    const float z0 = Archipelago::middleZ(Archipelago::STORM);
+    float at[3];
+    Archipelago::halt(at);
+    const float x = at[0] - x0, z = at[2] - z0, top = at[1];
+    const float bed = Archipelago::seaBed(at[0], at[2]);
+    const auto box = [&](int texture, float ax, float ay, float az, float bx, float by, float bz) {
+        const float lo[3] = {x + ax, ay, z + az}, hi[3] = {x + bx, by, z + bz};
+        addBox(batches[static_cast<size_t>(texture)], lo, hi);
+    };
+    // (the rails go by on the side of -x and -z)
+    box(LandTextures::STONE, -1.25f, bed, -1.25f, 8.75f, 0.0f, 8.75f);
+    box(LandTextures::MOSSY, 2.5f, bed, 2.5f, 10.0f, 1.25f, 7.5f);
+    box(LandTextures::STONE, 5.0f, bed, 5.0f, 11.25f, 2.5f, 10.0f);
+    box(LandTextures::SPRUCE_PLANKS, -3.75f, top - 0.6f, -3.75f, 3.75f, top, 3.75f);
+    for (int i = 0; i < 4; ++i)
+    {
+        const float px = i % 2 ? 2.5f : -3.75f, pz = i / 2 ? 2.5f : -3.75f;
+        box(LandTextures::DARK_OAK_SIDE, px, bed, pz, px + 1.25f, top - 0.6f, pz + 1.25f);
+    }
+    for (int i = 0; i < 2; ++i)
+        box(LandTextures::DARK_OAK_SIDE, i ? 3.0f : -1.0f, top, i ? -1.0f : 3.0f,
+            i ? 3.75f : -0.25f, top + 6.25f, i ? -0.25f : 3.75f);
+    box(LandTextures::DARK_OAK_SIDE, 3.0f, top, 3.0f, 3.75f, top + 6.25f, 3.75f);
+    box(LandTextures::SPRUCE_PLANKS, -1.75f, top + 6.25f, -1.75f, 4.5f, top + 6.85f, 4.5f);
+    // a bench, and the lantern on its post
+    box(LandTextures::SPRUCE_PLANKS, 0.5f, top + 1.0f, 2.0f, 2.8f, top + 1.4f, 3.4f);
+    box(LandTextures::DARK_OAK_SIDE, 2.9f, top, -3.6f, 3.6f, top + 5.5f, -2.9f);
+    box(LandTextures::WOOL_YELLOW, 2.4f, top + 5.5f, -4.1f, 4.1f, top + 7.5f, -2.4f);
+    box(LandTextures::SPRUCE_PLANKS, 2.1f, top + 7.5f, -4.4f, 4.4f, top + 8.1f, -2.1f);
+
+    // the bridge: posts in twos, broken off at one height and another
+    constexpr float kLeft[5][3] = {{14.0f, 5.0f, 3.0f},
+                                   {30.0f, 2.5f, 0.8f},
+                                   {47.0f, 1.0f, 2.0f},
+                                   {64.0f, 1.8f, 3.2f},
+                                   {80.0f, 3.6f, 5.0f}};
+    for (const float (&post)[3] : kLeft)
+        for (int side = 0; side < 2; ++side)
+        {
+            float px = 0.0f, pz = 0.0f;
+            Archipelago::onTheWay(post[0], side ? 2.6f : -2.6f, px, pz);
+            const float lo[3] = {px - x0 - 0.6f, Archipelago::seaBed(px, pz), pz - z0 - 0.6f};
+            const float hi[3] = {px - x0 + 0.6f, post[1 + side], pz - z0 + 0.6f};
+            addBox(batches[static_cast<size_t>(LandTextures::DARK_OAK_SIDE)], lo, hi);
+        }
+}
+
 // The terraces of sand going down from the lighthouse island's shore to the
 // deep sea bed: a strip of level sand at a time, and the steps between them;
 // with the sea lamps.
@@ -162,6 +214,7 @@ BlockMesh::PackedChunk stormBed()
                 addFace(sand, kFaces[f], corner, size, repeat);
             }
     addSeaLamps(batches);
+    addHalt(batches);
     std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
     for (size_t t = 0; t < numbers.size(); ++t)
         numbers[t] = static_cast<unsigned int>(t);
@@ -218,9 +271,20 @@ void Archipelago::seaLamp(int which, float at[3])
                                              {530.0f, -70.0f}, {660.0f, 38.0f},  {790.0f, -62.0f},
                                              {905.0f, 44.0f}};
     const float along = kPlaces[which][0], side = kPlaces[which][1];
-    at[0] = -147.0f - 0.758f * along + 0.652f * side;
+    onTheWay(along, side, at[0], at[2]);
     at[1] = 14.0f;
-    at[2] = 274.0f + 0.652f * along + 0.758f * side;
+}
+
+void Archipelago::onTheWay(float along, float side, float &x, float &z)
+{
+    x = -147.0f - 0.758f * along + 0.652f * side;
+    z = 274.0f + 0.652f * along + 0.758f * side;
+}
+
+void Archipelago::halt(float at[3])
+{
+    onTheWay(355.0f, 52.6f, at[0], at[2]);
+    at[1] = 6.25f;
 }
 
 float Archipelago::inland(float x, float z)
@@ -518,6 +582,10 @@ bool Archipelago::builtUp(float x, float y, float z) const
         if (fabsf(x - lamp[0]) < 4.5f && fabsf(z - lamp[2]) < 4.5f && y < lamp[1] + 3.0f)
             return true;
     }
+    float at[3];
+    halt(at);
+    if (fabsf(x - at[0]) < 6.0f && fabsf(z - at[2]) < 6.0f && y < at[1] + 9.0f)
+        return true;
     return isBuilding(blockAt(x, y, z));
 }
 
