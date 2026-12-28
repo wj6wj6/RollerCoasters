@@ -129,6 +129,22 @@ int main()
                "whale gives cyan light");
         expect(sample(94.5f) == 0 && sample(96.f) > 0, "blackout and relighting");
         expect(sample(120) == 0 && sample(-1) == 0, "no residual guide after a ride");
+        frame.timeOfDay = 18.45f;
+        sample(-1);
+        const float manual = plan.sky.dusk;
+        sample(104);
+        const float early = plan.sky.dusk;
+        const float warm = plan.sky.horizon[0];
+        sample(119);
+        expect(manual > early && early > plan.sky.dusk && warm > plan.sky.horizon[0] &&
+                   plan.sky.zenith[2] > plan.sky.zenith[0] &&
+                   plan.fogColor[2] == plan.sky.horizon[2],
+               "bay cools toward the finale with matching haze");
+        sample(104);
+        expect(plan.sky.dusk == early, "seeking restores the sunset");
+        frame.rain = 1.f;
+        sample(119);
+        expect(plan.sky.dusk == manual, "no extra sunset tint in full rain");
     }
     // the names
     const GraphicsDetail &shadowsDetail = GraphicsDetail::of(&G::shadows);
