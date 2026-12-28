@@ -269,6 +269,11 @@ int main()
                options.trial == 15 && options.trialPart == 4 && refused({"--trial", "quest:6"}) &&
                refused({"--trial", "beat:1"}),
            "Dragon Express, its map or one of its rides");
+    expect(parses({"--trial", "race:4"}, options, error) && options.trialPart == 4 &&
+               parses({"--trial", "race"}, options, error) && options.trialPart == 0 &&
+               refused({"--trial", "race:0"}) && refused({"--trial", "race:12"}) &&
+               refused({"--trial", "park:2"}),
+           "... and one of the race's courses");
     expect(refused({"--trial", "0"}) && refused({"--trial", "7"}) &&
                refused({"--trial", "2:won"}) && refused({"--trial-at", "3"}) &&
                refused({"--trial", "2", "--track", "t.txt"}) &&

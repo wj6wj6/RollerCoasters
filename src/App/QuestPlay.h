@@ -38,7 +38,7 @@ class QuestPlay final : public MiniGame
     }
     void playing(bool now) override;
     void demo(float seconds) override;
-    void pick(int stage) override; // 1 to 5: that ride at once, not the map
+    void part(int stage) override; // 1 to 5: that ride at once, not the map
 
   private:
     enum class Screen

@@ -132,6 +132,7 @@
 
 ## 11. 自訂按鍵與其他
 
+- 標題 `Mini Games...`→`Coaster Race`（雲霄飛車賽車）：按住空白鍵加速，橘色軌道放開累積渦輪，過了綠色拱門再按下去。`C` 坐進車裡，`R` 重來。五條賽道、一輪獎盃賽、三級電腦對手；兩人同玩時紅車按 `A`、藍車按 `L`。最佳時間與幽靈車存在 `data\race.txt`。
 - Esc →`Controls...`：照方塊遊戲 Key Binds，每個指令有主要與第二個按鍵，衝突顯示紅字；設定存在 `data\keybinds.txt`。
 - 設定（畫質、Renderer）存在 `data\options.txt`，下次沿用。
 
@@ -146,7 +147,7 @@
 | `--track <file>` | 載入軌道檔 |
 | `--scenery on\|off` | 方塊島或平坦草地島 |
 | `--trial <1-6>`、`--trial <1-6>:solved` | 直接進闖關的某一關：一開始的草稿，或能過關的軌道；加 `--trial-at <秒>` 看發車後第幾秒 |
-| `--trial rush`、`shoot`、`photo`、`race`、`park`、`beat`、`escape`、`stop`、`quest`、`survive`、`smash`、`guard`、`snake`、`twist`、`dispatch`、`mine` | 直接進小遊戲（Track Rush、射靶、拍照、賽車、樂園、節奏、岔路逃亡、準點停車、追龍闖關、火車倖存者、撞城堡、守夜保衛車站、貪吃火車、接軌道拼圖、火車調度員、挖礦列車）；加 `--trial-at <秒>` 由程式自己玩那麼久 |
+| `--trial rush`、`shoot`、`photo`、`race`、`park`、`beat`、`escape`、`stop`、`quest`、`survive`、`smash`、`guard`、`snake`、`twist`、`dispatch`、`mine` | 直接進小遊戲（Track Rush、射靶、拍照、賽車、樂園、節奏、岔路逃亡、準點停車、追龍闖關、火車倖存者、撞城堡、守夜保衛車站、貪吃火車、接軌道拼圖、火車調度員、挖礦列車）；加 `--trial-at <秒>` 由程式自己玩那麼久。`quest:<1-5>` 直接坐追龍闖關的那一段，`race:<1-9>` 選賽車的賽道（1 到 5）、`My Track`（6）、第一個畫面（7）、兩人同玩（8）或頒獎台（9） |
 | `--waves gerstner\|heightmap\|equation\|blend` | 波浪模式 |
 | `--reflect scene\|sky` | 水面反射方式 |
 | `--time <0-24>`、`--rain on\|off` | 時間、下雨 |

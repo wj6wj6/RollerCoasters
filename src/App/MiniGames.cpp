@@ -38,9 +38,9 @@ MiniGames::~MiniGames() = default;
 const char *MiniGames::name(Kind kind)
 {
     static const char *const names[] = {
-        "Ride and Shoot", "Photo Safari", "Cart Race for Two", "My Theme Park",    "Beat Coaster",
-        "Dragon Escape",  "On the Mark",  "Dragon Express",    "Train Survivors",  "Castle Smash",
-        "Night Guard",    "Snake Train",  "Rail Twist",        "Train Dispatcher", "Deep Miner"};
+        "Ride and Shoot", "Photo Safari", "Coaster Race",   "My Theme Park",    "Beat Coaster",
+        "Dragon Escape",  "On the Mark",  "Dragon Express", "Train Survivors",  "Castle Smash",
+        "Night Guard",    "Snake Train",  "Rail Twist",     "Train Dispatcher", "Deep Miner"};
     return names[static_cast<int>(kind)];
 }
 
@@ -48,7 +48,7 @@ const char *MiniGames::about(Kind kind)
 {
     static const char *const lines[] = {"Aim with the mouse, click to shoot. A dragon comes last",
                                         "One ride, 24 pictures: animals, a whale, a dragon",
-                                        "A and L: hold for speed, let go in the bends",
+                                        "Five coasters, a cup, one key. For one or two players",
                                         "Build a coaster guests like, and spend what they pay",
                                         "Press A and D as the song's notes reach you",
                                         "Choose left or right, away from the dragon",
@@ -64,7 +64,7 @@ const char *MiniGames::about(Kind kind)
     return lines[static_cast<int>(kind)];
 }
 
-void MiniGames::enter(Kind kind)
+void MiniGames::enter(Kind kind, int part)
 {
     m_tw.trials.leave();
     m_tw.trainView->editor.finishEdits();
@@ -149,6 +149,8 @@ void MiniGames::enter(Kind kind)
     m_game = game.get();
     m_begun = false;
     m_preview = -1.0f;
+    if (part > 0)
+        m_game->part(part);
     m_game->prepare();
     // (what is on the screen now may be another world)
     m_tw.trainView->frameShowsScene = false;
@@ -290,8 +292,6 @@ void MiniGames::layOut(ui::Gui &gui)
 
 void MiniGames::preview(Kind kind, float seconds, int part)
 {
-    enter(kind);
-    if (part > 0)
-        m_game->pick(part);
+    enter(kind, part);
     m_preview = (std::max)(0.0f, seconds);
 }

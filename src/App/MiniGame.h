@@ -28,6 +28,11 @@ class MiniGame
     MiniGame(const MiniGame &) = delete;
     MiniGame &operator=(const MiniGame &) = delete;
 
+    // For pictures: which part of the game (--trial <name>:<part>), from 1.
+    // Comes before prepare().
+    virtual void part(int)
+    {
+    }
     // The track, the world and the camera it is played with. The world may
     // still have to be built: begin() comes once it is there.
     virtual void prepare() = 0;
@@ -64,10 +69,6 @@ class MiniGame
     virtual bool edits() const
     {
         return false;
-    }
-    // --trial <name>:<number>: begins with that part of it (after prepare()).
-    virtual void pick(int)
-    {
     }
     // For pictures: plays itself for so long.
     virtual void demo(float seconds) = 0;

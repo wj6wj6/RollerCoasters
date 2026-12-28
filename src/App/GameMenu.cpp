@@ -972,33 +972,48 @@ void GameMenu::drawSelectWorld(TrainWindow &tw, ui::Gui &gui)
              ui::Align::Center);
 }
 
-// The mini games, two to a row; the line under them is about the one the mouse
-// is on.
+// The mini games: the whole ones a row each, below them the small ones, three to
+// a row; the line under those is about the one the mouse is on.
 void GameMenu::drawGames(TrainWindow &tw, ui::Gui &gui)
 {
     title(gui, "Mini Games");
     const int cx = gui.width() / 2;
-    constexpr int kWide = 100, kRow = 23, kColumns = 3;
+    constexpr int kWide = 100, kColumns = 3, kFull = kColumns * kWide + 8, kHigh = 30;
+    int y = top(gui) - 4;
+    const auto play = [&](MiniGames::Kind kind) {
+        tw.games.enter(kind);
+        show(tw, Screen::None);
+    };
+    for (const MiniGames::Kind kind : MiniGames::kWhole)
+    {
+        const Rect r = {cx - kFull / 2, y, kFull, kHigh};
+        const bool clicked = gui.button(r, "");
+        gui.text(cx, y + 5, MiniGames::name(kind), ui::kYellow, ui::Align::Center);
+        gui.text(cx, y + 17, MiniGames::about(kind), ui::kWhite, ui::Align::Center);
+        y += kHigh + 3;
+        if (clicked)
+        {
+            play(kind);
+            return;
+        }
+    }
+    y += 5;
     const char *about = "Leave a game with Esc";
     int cell = 0;
     const auto next = [&](const char *name, const char *line) {
-        const Rect r = {cx - kWide * 3 / 2 - 4 + cell % kColumns * (kWide + 4),
-                        top(gui) - 4 + cell / kColumns * kRow, kWide, kButtonH};
+        const Rect r = {cx - kFull / 2 + cell % kColumns * (kWide + 4),
+                        y + cell / kColumns * (kButtonH + 3), kWide, kButtonH};
         ++cell;
         if (gui.isHovered(r))
             about = line;
         return gui.button(r, name);
     };
-    for (int i = 0; i < MiniGames::kOffered; ++i)
-    {
-        const auto kind = static_cast<MiniGames::Kind>(i);
+    for (const MiniGames::Kind kind : MiniGames::kSmall)
         if (next(MiniGames::name(kind), MiniGames::about(kind)))
         {
-            tw.games.enter(kind);
-            show(tw, Screen::None);
+            play(kind);
             return;
         }
-    }
     if (next("Track Rush", "Lay the track while the train runs on it"))
     {
         tw.trials.enterRun();
@@ -1012,8 +1027,8 @@ void GameMenu::drawGames(TrainWindow &tw, ui::Gui &gui)
     }
     if (next("Back", "Leave a game with Esc"))
         back(tw);
-    const int y = top(gui) - 4 + (cell + kColumns - 1) / kColumns * kRow + 2;
-    gui.fill({cx - 3 * kWide / 2 - 4, y, 3 * kWide + 8, 16}, {0, 0, 0, 120});
+    y += (cell + kColumns - 1) / kColumns * (kButtonH + 3) + 2;
+    gui.fill({cx - kFull / 2, y, kFull, 16}, {0, 0, 0, 120});
     gui.text(cx, y + 4, about, ui::kYellow, ui::Align::Center);
 }
 

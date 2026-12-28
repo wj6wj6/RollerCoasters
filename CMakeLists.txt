@@ -229,6 +229,9 @@ add_library(RollerCoastersCore STATIC
     src/Track/ShootGame.h src/Track/ShootGame.cpp
     src/Track/PhotoGame.h src/Track/PhotoGame.cpp
     src/Track/RaceGame.h src/Track/RaceGame.cpp
+    src/Track/RaceTrack.h src/Track/RaceTrack.cpp src/Track/RaceCourses.cpp
+    src/Track/RaceScene.h src/Track/RaceScene.cpp
+    src/Track/RaceSound.h src/Track/RaceSound.cpp
     src/Track/CoasterLine.h src/Track/CoasterLine.cpp
     src/Track/ParkGame.h src/Track/ParkGame.cpp
     src/Track/ParkSound.h src/Track/ParkSound.cpp

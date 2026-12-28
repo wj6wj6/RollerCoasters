@@ -85,12 +85,11 @@ void QuestPlay::go(int stage, Screen screen)
     m_tw.games.enter(MiniGames::Kind::Quest); // (the world may be another one)
 }
 
-void QuestPlay::pick(int stage)
+void QuestPlay::part(int stage)
 {
     m_stage = (std::max)(1, (std::min)(QuestCourse::kStages, stage)) - 1;
     m_screen = Screen::Ride;
     m_wanted = true;
-    prepare();
 }
 
 void QuestPlay::prepare()

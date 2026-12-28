@@ -40,9 +40,11 @@ class MiniGames
         Count
     };
     static constexpr int kKinds = static_cast<int>(Kind::Count);
-    // The menu offers the ones about riding a coaster; Survive and those after it only have a
-    // train in them, and are reached by --trial alone.
-    static constexpr int kOffered = static_cast<int>(Kind::Survive);
+    // The menu offers three whole games, then small ones. The others are reached by --trial
+    // alone: Dragon Express has Shoot, Photo and Escape in it, and Survive and those after it
+    // only have a train in them.
+    static constexpr Kind kWhole[] = {Kind::Park, Kind::Quest, Kind::Race};
+    static constexpr Kind kSmall[] = {Kind::Beat, Kind::Stop};
 
     explicit MiniGames(TrainWindow &window);
     ~MiniGames();
@@ -54,7 +56,7 @@ class MiniGames
     {
         return m_game != nullptr;
     }
-    void enter(Kind kind);
+    void enter(Kind kind, int part = 0);
     void leave();
     // Is the track there to be edited, and the hotbar to be used? (Always
     // when no game is played.)
@@ -72,7 +74,7 @@ class MiniGames
     void layOut(ui::Gui &gui);
 
     // --trial with a game's name (AppControl.cpp): plays itself for so long,
-    // then stands still. part: with a number after the name (MiniGame::pick).
+    // then stands still. part: with a number after the name (MiniGame::part).
     void preview(Kind kind, float seconds, int part = 0);
 
   private:

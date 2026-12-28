@@ -205,11 +205,18 @@ bool readTour(const char *text, bool elapsed, Options &options)
 bool readTrial(const char *text, Options &options)
 {
     std::string value = text;
-    if (value.size() == 7 && value.compare(0, 6, "quest:") == 0 && value[6] >= '1' &&
-        value[6] <= '5')
+    // a ride of Dragon Express; a course of Coaster Race, its first screen, two
+    // players, the winners
+    const size_t colon = value.find(':');
+    const std::string game = value.substr(0, colon);
+    if (colon != std::string::npos && value.size() == colon + 2 &&
+        (game == "quest" || game == "race"))
     {
-        options.trialPart = value[6] - '0';
-        value.resize(5);
+        const char part = value[colon + 1];
+        if (part < '1' || part > (game == "race" ? '9' : '5'))
+            return false;
+        options.trialPart = part - '0';
+        value = game;
     }
     static const char *const names[] = {"rush",   "shoot", "photo",    "race",    "park",  "beat",
                                         "escape", "stop",  "quest",    "survive", "smash", "guard",
@@ -457,7 +464,7 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
-        "                      [--trial <1-6>[:solved]|rush|shoot|photo|race|park|\n"
+        "                      [--trial <1-6>[:solved]|rush|shoot|photo|race[:1-9]|park|\n"
         "                                             beat|escape|stop|quest[:1-5]|\n"
         "                                             survive|smash|guard|snake|twist|\n"
         "                                             dispatch|mine\n"
