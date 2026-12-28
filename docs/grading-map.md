@@ -50,7 +50,7 @@
 |---|---|---|---|
 | 海面 shader：Gerstner 波、海岸 SDF 碎浪與泡沫、GGX 日光反射、Fresnel、波光粼粼的閃光點 | ✅ | 正午與黃昏從 Chase 看海（`--u 22 --time 18`） | `SeaGlsl.cpp` `kWaterFragment`、`kWaterFragmentTail` |
 | 水下光學：Snell 窗、體積光柱、Jacobian 焦散、水色吸收（#87 調成較自然的水下色調） | ✅ | `smoke -Only world-underwater`；在水下往上看 | `UnderwaterOptics.h`、`SeaGlsl.cpp` `kShaftsFragment`、`kUnderwaterFragment` |
-| 光影：兩層 shadow map 與 PCF 軟陰影、SSAO、Bloom、god rays、樹葉透光 | ✅ | Esc →`Video Settings` 逐項切換對照（`Shadows`、`SSAO`…） | `AdvancedLighting.*`、`PostEffects.cpp` |
+| 光影：兩層 shadow map 與 PCF 軟陰影、SSAO、Bloom、god rays、樹葉透光 | ✅ | Esc →`Video Settings`→`Light & Shadows...` 逐項切換對照（`Shadows`、`SSAO`…） | `AdvancedLighting.*`、`PostEffects.cpp` |
 | 下雨濕地與水窪反射、天空與日夜 | ✅ | `--rain on`；`World`→`Time` 拉到 18–22 | `SeaGlsl.cpp` `kWetFragment`、`SkyHorizon.h` |
 | 多層雲與雲影、晴夜極光、大氣霧 | ✅ #89 #125 #128 | `World`→`Time` 拉到 12、18、22；`smoke -Only light-sky-night` | `SkyHorizon.h`、`PostEffects.cpp` |
 | 特殊材質：GGX、clear coat、閃光、薄膜干涉、螢幕空間材質反射 | ✅ #88 | Esc →`Video Settings`→`Materials...`；平坦島北邊的展示台 | `Materials.*`、`MaterialOptics.h` |
@@ -82,7 +82,7 @@
 | 材質包熱切換（方塊遊戲材質包 zip 或資料夾，拖進視窗即用） | ✅ | Esc →`World`→`Texture Pack` | `TexturePack.*`、[ADR 0005](adr/0005-texture-packs.md) |
 | 海裡的魚與海龜穿上材質包的圖（方塊遊戲的模型與 box UV） | ✅ | 套用材質包後坐 `Grand Tour` 經過海底 | `SeaCreatures.*`、`SeaLife.cpp` `lifePictures()`、[ADR 0026](adr/0026-sea-life-in-texture-pack-pictures.md)；測試 `SeaCreaturesCheck`、`SeaParityCheck` |
 | 高度圖序列做成 3D 貼圖，三層動態疊加 | ✅ | `V` 切到 `Height Map` | `WaterSurface.*` |
-| 程式產生的方塊貼圖與陰影貼圖（projective shadow map） | ✅ | `--pack` 不給時的內建外觀；`Video Settings`→`Shadows` | `PixelArt.*`、`LandTextures.*`、`AdvancedLighting.*` |
+| 程式產生的方塊貼圖與陰影貼圖（projective shadow map） | ✅ | `--pack` 不給時的內建外觀；`Video Settings`→`Light & Shadows...`→`Shadows` | `PixelArt.*`、`LandTextures.*`、`AdvancedLighting.*` |
 
 ## Advance：Modeling techniques
 
@@ -108,7 +108,7 @@
 | 項目 | 狀態 | 展示 |
 |---|---|---|
 | Vulkan renderer（與 OpenGL 並存，畫同一個遊戲，預設 Vulkan、失敗退回 OpenGL） | ✅ #146 | `--renderer vulkan`；Esc →`Video Settings`→`Renderer`；[ADR 0022](adr/0022-vulkan-alongside-opengl.md) |
-| 硬體光線追蹤（Vulkan）：影子、反射、間接光可以即時玩，`Path Tracing` 逐幀累積成乾淨的截圖 | ✅ #199 #202 #203 #204 | 要支援的顯卡，並用 `--renderer vulkan`；Esc →`Video Settings` 最下面四個開關；`--path-tracing on`、`smoke -Only light-path-tracing`；[ADR 0037](adr/0037-vulkan-ray-tracing.md)。展示完再換回 OpenGL |
+| 硬體光線追蹤（Vulkan）：影子、反射、間接光可以即時玩，`Path Tracing` 逐幀累積成乾淨的截圖 | ✅ #199 #202 #203 #204 | 要支援的顯卡，並用 `--renderer vulkan`；Esc →`Video Settings`→`Ray Tracing...` 四個開關；`--path-tracing on`、`smoke -Only light-path-tracing`；[ADR 0037](adr/0037-vulkan-ray-tracing.md)。展示完再換回 OpenGL |
 | Fly 相機下像方塊遊戲一樣建造軌道 | ✅ | `5` Fly，`6` Edit，滑鼠鎖定後左鍵敲掉、右鍵放點、`G` 搬動 |
 | 觸控板手勢（旋轉、縮放、平移） | ✅ | World 相機；[ADR 0003](adr/0003-touchpad-direct-manipulation.md) |
 | 62 點 `Grand Tour`：繞島、穿隧道、潛入海底 | ✅ | Esc →`Grand Tour`，`P` 開車 |

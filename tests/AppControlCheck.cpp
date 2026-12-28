@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -146,7 +147,16 @@ int main()
     expect(refused({"--menu", "inventory"}), "an unknown menu screen is refused");
     expect(parses({"--screenshot", "a.png", "--menu", "materials"}, options, error) &&
                options.menu == AppControl::Menu::Materials,
-           "--menu materials opens Lighting > Materials");
+           "--menu materials opens Video Settings > Materials");
+    const std::pair<const char *, AppControl::Menu> pages[] = {
+        {"video-light", AppControl::Menu::VideoLight},
+        {"video-water", AppControl::Menu::VideoWater},
+        {"video-scaling", AppControl::Menu::VideoScaling},
+        {"video-rays", AppControl::Menu::VideoRays}};
+    for (const auto &page : pages)
+        expect(parses({"--screenshot", "a.png", "--menu", page.first}, options, error) &&
+                   options.menu == page.second,
+               "--menu opens each page of Video Settings");
     expect(parses({"--screenshot", "a.png", "--headlight", "off"}, options, error) &&
                options.video.get(&GraphicsSettings::headlight) == 0,
            "--headlight off: Video Settings > Headlight");

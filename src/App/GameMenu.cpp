@@ -208,6 +208,10 @@ void GameMenu::back(TrainWindow &tw)
         m_yes = nullptr;
         show(tw, m_return);
         break;
+    case Screen::VideoLight:
+    case Screen::VideoWater:
+    case Screen::VideoScaling:
+    case Screen::VideoRays:
     case Screen::Materials:
         show(tw, Screen::Video);
         break;
@@ -555,6 +559,10 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
             drawTrack(tw, gui);
             break;
         case Screen::Video:
+        case Screen::VideoLight:
+        case Screen::VideoWater:
+        case Screen::VideoScaling:
+        case Screen::VideoRays:
             drawVideo(tw, gui);
             break;
         case Screen::Materials:
@@ -1145,44 +1153,47 @@ void GameMenu::drawTrack(TrainWindow &tw, ui::Gui &gui)
 
 namespace
 {
-// Video Settings, as a block game's: the preset (Graphics) at the top sets
-// every detail under it; a detail changed afterwards shows Custom
-// (GraphicsSettings.h). What the mouse is over is explained under the
-// buttons, as a block game's tooltips; what needs Lighting: Shader is grey
-// with Classic. Each detail's name, choices and whether Classic has it are its
-// row in the table (GraphicsDetail); here are where its button is and the
-// hint. Made anew every frame; each row is a function, in the order draw()
-// calls them.
+// Video Settings, as a block game's: the preset (Graphics) and what is about
+// the window on the first page, the details on pages of their own by what
+// they are about (lights, sea and sky, DLSS, ray tracing). The preset sets
+// the details; one changed afterwards shows Custom (GraphicsSettings.h).
+// What the mouse is over is explained under the buttons, as a block game's
+// tooltips; what needs Lighting: Shader is grey with Classic. Each detail's
+// name, choices and whether Classic has it are its row in the table
+// (GraphicsDetail); here are where its button is and the hint. Made anew
+// every frame; each page is a function, its buttons in the order shown.
 class VideoScreen
 {
+    using Lines = std::vector<std::string>;
+
   public:
-    // scroll: the first of the list's rows in view, kept by the menu
-    VideoScreen(GameMenu &menu, TrainWindow &tw, ui::Gui &gui, int &scroll)
-        : m_menu(menu), m_tw(tw), m_gui(gui), m_g(tw.settings.graphics), m_scroll(scroll)
+    using Screen = GameMenu::Screen;
+    VideoScreen(GameMenu &menu, TrainWindow &tw, ui::Gui &gui)
+        : m_menu(menu), m_tw(tw), m_gui(gui), m_g(tw.settings.graphics)
     {
     }
-    void draw();
+    // page: Video, or one of the pages it opens
+    void draw(Screen page);
 
   private:
+    // the pages
+    void firstPage();
+    void lightPage();
+    void waterPage();
+    void scalingPage();
+    void raysPage();
+    // their buttons that are more than a detail
+    void pageButton(const Rect &r, const char *label, Screen page, const Lines &about);
     void presetButton();
     void maxFpsButton();
-    void layOutList();
-    // the list's rows
-    void lightingRow(int row);
+    void shadowsButton(const Rect &r);
+    void fullscreenButton(const Rect &r);
+    void rendererButton(const Rect &r);
+    void styleButton(const Rect &r);
     void dlssRow(int row);
     void generationRow(int row);
-    void glowRow(int row);
-    void shadingRow(int row);
-    void seaRow(int row);
-    void airRow(int row);
-    void trainRow(int row);
-    void windowRow(int row);
-    void rendererRow(int row);
-    void rayRow(int row);
-    void moreRaysRow(int row);
-    void bottom();
+    void bottom(int rows);
 
-    using Lines = std::vector<std::string>;
     // Under the buttons, while the mouse is over r: what it does.
     void explain(const Rect &r, Lines lines);
     // ... of what only the shader path draws: with Classic, that it needs it
@@ -1215,70 +1226,155 @@ class VideoScreen
         return drawnByVulkan() && m_tw.vulkan->renderer().rayTracing();
     }
 
-    // The list: is this row (from 1) in view, and its two buttons.
-    bool shown(int row) const
-    {
-        return row - 1 - m_scroll >= 0 && row - 1 - m_scroll < m_visible;
-    }
     Rect leftOf(int row) const
     {
-        return at(left(m_gui, 0), row);
+        return left(m_gui, row);
     }
     Rect rightOf(int row) const
     {
-        return at(right(m_gui, 0), row);
+        return right(m_gui, row);
     }
-    Rect at(Rect r, int row) const
-    {
-        r.y = m_listTop + (row - 1 - m_scroll) * kRowStep;
-        return r;
-    }
-
-    static constexpr int kRows = 12; // the list's
 
     GameMenu &m_menu;
     TrainWindow &m_tw;
     ui::Gui &m_gui;
     GraphicsSettings &m_g;
-    int &m_scroll;
 
-    Lines m_hint = {"Graphics sets every detail below at once;", "change one and it says Custom."};
+    Lines m_hint;
     bool m_hovered = false;  // a button explained: its lines, not the default ones
     bool m_changed = false;  // a detail: Graphics shows Custom
     bool m_repicked = false; // Graphics: every detail
-    int m_listTop = 0;       // where row 1 is, not scrolled
-    int m_visible = 0;       // rows in view
-    int m_hintY = 0;         // where the hints are, under the list
 };
 
-void VideoScreen::draw()
+const char *const kRendererNames[] = {"OpenGL", "Vulkan"};
+
+void VideoScreen::draw(Screen page)
 {
-    presetButton();
-    maxFpsButton();
-    layOutList();
-    lightingRow(1);
-    dlssRow(2);
-    generationRow(3);
-    glowRow(4);
-    shadingRow(5);
-    seaRow(6);
-    airRow(7);
-    trainRow(8);
-    windowRow(9);
-    rendererRow(10);
-    rayRow(11);
-    moreRaysRow(12);
+    int rows = 0;
+    switch (page)
+    {
+    case Screen::VideoLight:
+        lightPage();
+        rows = 3;
+        break;
+    case Screen::VideoWater:
+        waterPage();
+        rows = 2;
+        break;
+    case Screen::VideoScaling:
+        scalingPage();
+        rows = 3;
+        break;
+    case Screen::VideoRays:
+        raysPage();
+        rows = 2;
+        break;
+    default:
+        firstPage();
+        rows = 6;
+        break;
+    }
     if (m_changed)
         m_g.detailChanged();
     if (m_changed || m_repicked)
         m_tw.graphicsChanged();
-    bottom();
+    bottom(rows);
+}
+
+void VideoScreen::firstPage()
+{
+    m_hint = {"Graphics sets the light, shadows, water and sky",
+              "at once; change one and it says Custom."};
+    presetButton();
+    maxFpsButton();
+    // Lighting: the shader path, or the course's fixed-function lights
+    detail(leftOf(1), &GraphicsSettings::lighting,
+           {"Shader: per-pixel light, the sky, fog and the effects.",
+            "Classic: the course's fixed-function lights."});
+    fullscreenButton(rightOf(1));
+    rendererButton(leftOf(2));
+    styleButton(rightOf(2));
+    pageButton(leftOf(3), "Light & Shadows...", Screen::VideoLight,
+               {"Shadows, SSAO, Bloom, God Rays,", "Block Reflections and the Headlight."});
+    pageButton(rightOf(3), "Water & Sky...", Screen::VideoWater,
+               {"Water Reflections, Underwater,", "Particles and Clouds."});
+    pageButton(leftOf(4), "DLSS & Scaling...", Screen::VideoScaling,
+               {"DLSS, Frame Generation and Render Scale:", "more frames, or a finer picture."});
+    pageButton(
+        rightOf(4), "Ray Tracing...", Screen::VideoRays,
+        {"RT Shadows, Reflections and Indirect Light,", "and Path Tracing for screenshots."});
+    // as a shader pack's settings: a screen of their own
+    if (m_gui.button(wide(m_gui, 5), "Materials...", shader()))
+        m_menu.show(m_tw, Screen::Materials);
+    explainShader(wide(m_gui, 5),
+                  {"How each special material is lit:", "its roughness, metalness and more."});
+    // with nothing explained: a renderer picked for the next start says so
+    // (as picked this frame, the click's too)
+    if (!m_hovered && vulkanSaved() != drawnByVulkan())
+        m_hint = {std::string("Renderer: ") + kRendererNames[vulkanSaved() ? 1 : 0] +
+                  " from the next start."};
+}
+
+void VideoScreen::lightPage()
+{
+    m_hint = {"Graphics sets all of these but the Headlight."};
+    shadowsButton(leftOf(0));
+    detail(rightOf(0), &GraphicsSettings::ssao,
+           {"Corners and creases are darker, as the", "sky reaches them less: finer each level."});
+    detail(leftOf(1), &GraphicsSettings::bloom,
+           {"Bright light glows: the sun, its", "glints on the water, lamps at night."});
+    detail(rightOf(1), &GraphicsSettings::godRays,
+           {"The sun shines in rays through", "the leaves and round the hills."});
+    detail(leftOf(2), &GraphicsSettings::blockReflections,
+           {"What gold, glass and the other special",
+            "blocks mirror: nothing, the sky, or the scene."});
+    // not set by the presets, as a block game's Bells & Whistles
+    // (phase 3e: Classic's too, one more fixed light, ClassicFrame.h)
+    detail(rightOf(2), &GraphicsSettings::headlight,
+           shader() ? Lines{"A spotlight on the train's nose.", "Graphics leaves it as it is."}
+                    : Lines{"A lamp on the train's nose: warm light",
+                            "on the ground and the blocks ahead."});
+}
+
+// Water Reflections (RenderPlan::waterReflections) and Underwater
+// (RenderPlan::underwater): the sea's, so the shader path's; Particles
+// (RenderPlan::particles) and Clouds (RenderPlan::clouds), as a block game's
+void VideoScreen::waterPage()
+{
+    m_hint = {"Graphics sets all of these.", "Rain, waves and the time of day are in World."};
+    detail(leftOf(0), &GraphicsSettings::waterReflections,
+           {"What the sea mirrors: Off the sky alone,", "Low to Ultra the world, sharper each."});
+    detail(rightOf(0), &GraphicsSettings::underwaterFancy,
+           {"Beams of light under the sea: Fancy", "sharp, Fast softer and cheaper."});
+    // (phase 3e: Classic's rain too, ClassicFrame.h)
+    detail(leftOf(1), &GraphicsSettings::particles,
+           shader() ? Lines{"How much rain falls past the camera,",
+                            "and the specks and bubbles in the sea."}
+                    : Lines{"How much rain falls past the camera."});
+    detail(rightOf(1), &GraphicsSettings::clouds,
+           {"The clouds and their shadows: Off none,", "Fast plainer, Fancy the finest."});
+}
+
+void VideoScreen::scalingPage()
+{
+    m_hint = {"Graphics leaves these as they are.", "On the right: what is running now."};
+    dlssRow(0);
+    generationRow(1);
+    // Render Scale (phase 3d), not set by the presets: the 3D picture
+    // drawn smaller and stretched, the interface sharp
+    detail(wide(m_gui, 2), &GraphicsSettings::renderScale,
+           {"The world drawn smaller and stretched:", "used when DLSS is inactive."});
+}
+
+void VideoScreen::pageButton(const Rect &r, const char *label, Screen page, const Lines &about)
+{
+    if (m_gui.button(r, label))
+        m_menu.show(m_tw, page);
+    explain(r, about);
 }
 
 void VideoScreen::generationRow(int row)
 {
-    if (!shown(row))
-        return;
     static const bool installed = VulkanFrameGeneration::installed();
     auto *fg = drawnByVulkan() ? &m_tw.vulkan->renderer().generation() : nullptr;
     const bool ready = fg && m_tw.vulkan->renderer().dlssCapable() && installed;
@@ -1339,8 +1435,6 @@ void VideoScreen::generationRow(int row)
 
 void VideoScreen::dlssRow(int row)
 {
-    if (!shown(row))
-        return;
     const bool supported = drawnByVulkan() && m_tw.vulkan->renderer().dlssCapable();
     if (supported)
         detail(leftOf(row), &GraphicsSettings::dlss,
@@ -1462,148 +1556,43 @@ void VideoScreen::maxFpsButton()
                               "Display: as often as the screen shows them."});
 }
 
-// Rows 1 to kRows: a list between Graphics and the hints, scrolled
-// by the wheel where the window is too short for all of them (a block
-// game's Video Settings list; Done stays on screen at 240 units high)
-void VideoScreen::layOutList()
+// Shadows: levels with Shader (the sun's maps' sizes, RenderPlan::
+// shadows); Classic's planar shadows are only on or off (any level is on)
+void VideoScreen::shadowsButton(const Rect &r)
 {
-    m_listTop = top(m_gui) + kRowStep;
-    m_hintY = (std::min)(m_listTop + kRows * kRowStep + 2, m_gui.height() - 51);
-    m_visible = (std::max)(1, (m_hintY - 2 - m_listTop + kRowStep - kButtonH) / kRowStep);
-    const int most = (std::max)(0, kRows - m_visible);
-    const Rect area = {m_gui.width() / 2 - 157, m_listTop - 2, 318, m_visible * kRowStep};
-    m_scroll += m_gui.wheelRows(area); // (a notch a row)
-    m_scroll = (std::min)((std::max)(m_scroll, 0), most);
-    if (most > 0)
-    {
-        // a thin bar showing which part of the list is in view
-        const int trackH = m_visible * kRowStep - (kRowStep - kButtonH);
-        const int thumbH = (std::max)(6, trackH * m_visible / kRows);
-        const int thumbY = m_listTop + (trackH - thumbH) * m_scroll / most;
-        m_gui.fill({m_gui.width() / 2 + 158, m_listTop, 3, trackH}, {0, 0, 0, 120});
-        m_gui.fill({m_gui.width() / 2 + 158, thumbY, 3, thumbH}, {200, 200, 210, 255});
-    }
-}
-
-void VideoScreen::lightingRow(int row)
-{
-    if (!shown(row))
-        return;
-    // Lighting: the shader path, or the course's fixed-function lights
-    detail(leftOf(row), &GraphicsSettings::lighting,
-           {"Shader: per-pixel light, the sky, fog and the effects.",
-            "Classic: the course's fixed-function lights."});
-    // Shadows: levels with Shader (the sun's maps' sizes, RenderPlan::
-    // shadows); Classic's planar shadows are only on or off (any level is on)
     if (shader())
-        detail(rightOf(row), &GraphicsSettings::shadows,
+    {
+        detail(r, &GraphicsSettings::shadows,
                {"The sun's shadows: Low only near the camera, Medium",
                 "far too, High sharper near and far, Ultra sharper near."});
-    else
-    {
-        bool on = m_g.shadowsOn();
-        if (m_gui.toggle(rightOf(row), "Shadows", on))
-        {
-            m_g.shadows = on ? GraphicsSettings::ShadowsHigh : GraphicsSettings::ShadowsOff;
-            m_changed = true;
-        }
-        explain(rightOf(row), {"The track's and the train's shadows", "on the flat island."});
+        return;
     }
+    bool on = m_g.shadowsOn();
+    if (m_gui.toggle(r, "Shadows", on))
+    {
+        m_g.shadows = on ? GraphicsSettings::ShadowsHigh : GraphicsSettings::ShadowsOff;
+        m_changed = true;
+    }
+    explain(r, {"The track's and the train's shadows", "on the flat island."});
 }
 
-void VideoScreen::glowRow(int row)
+// as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
+void VideoScreen::fullscreenButton(const Rect &r)
 {
-    if (!shown(row))
-        return;
-    detail(leftOf(row), &GraphicsSettings::bloom,
-           {"Bright light glows: the sun, its", "glints on the water, lamps at night."});
-    detail(rightOf(row), &GraphicsSettings::godRays,
-           {"The sun shines in rays through", "the leaves and round the hills."});
-}
-
-void VideoScreen::shadingRow(int row)
-{
-    if (!shown(row))
-        return;
-    detail(leftOf(row), &GraphicsSettings::ssao,
-           {"Corners and creases are darker, as the", "sky reaches them less: finer each level."});
-    detail(rightOf(row), &GraphicsSettings::blockReflections,
-           {"What gold, glass and the other special",
-            "blocks mirror: nothing, the sky, or the scene."});
-}
-
-// Water Reflections (RenderPlan::waterReflections) and Underwater
-// (RenderPlan::underwater): the sea's, so the shader path's
-void VideoScreen::seaRow(int row)
-{
-    if (!shown(row))
-        return;
-    detail(leftOf(row), &GraphicsSettings::waterReflections,
-           {"What the sea mirrors: Off the sky alone,", "Low to Ultra the world, sharper each."});
-    detail(rightOf(row), &GraphicsSettings::underwaterFancy,
-           {"Beams of light under the sea: Fancy", "sharp, Fast softer and cheaper."});
-}
-
-// Particles (RenderPlan::particles) and Clouds (RenderPlan::clouds),
-// as a block game's
-void VideoScreen::airRow(int row)
-{
-    if (!shown(row))
-        return;
-    // (phase 3e: Classic's rain too, ClassicFrame.h)
-    detail(leftOf(row), &GraphicsSettings::particles,
-           shader() ? Lines{"How much rain falls past the camera,",
-                            "and the specks and bubbles in the sea."}
-                    : Lines{"How much rain falls past the camera."});
-    detail(rightOf(row), &GraphicsSettings::clouds,
-           {"The clouds and their shadows: Off none,", "Fast plainer, Fancy the finest."});
-}
-
-void VideoScreen::trainRow(int row)
-{
-    if (!shown(row))
-        return;
-    // not set by the presets, as a block game's Bells & Whistles
-    // (phase 3e: Classic's too, one more fixed light, ClassicFrame.h)
-    detail(leftOf(row), &GraphicsSettings::headlight,
-           shader() ? Lines{"A spotlight on the train's nose.", "Graphics leaves it as it is."}
-                    : Lines{"A lamp on the train's nose: warm light",
-                            "on the ground and the blocks ahead."});
-    // as a shader pack's settings: a screen of their own
-    if (m_gui.button(rightOf(row), "Materials...", shader()))
-        m_menu.show(m_tw, GameMenu::Screen::Materials);
-    explainShader(rightOf(row),
-                  {"How each special material is lit:", "its roughness, metalness and more."});
-}
-
-void VideoScreen::windowRow(int row)
-{
-    if (!shown(row))
-        return;
-    // Render Scale (phase 3d), not set by the presets: the 3D picture
-    // drawn smaller and stretched, the interface sharp
-    detail(leftOf(row), &GraphicsSettings::renderScale,
-           {"The world drawn smaller and stretched:", "used when DLSS is inactive."});
-    // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
     bool fullscreen = m_tw.fullscreen();
-    if (m_gui.toggle(rightOf(row), "Fullscreen", fullscreen))
+    if (m_gui.toggle(r, "Fullscreen", fullscreen))
         m_tw.setFullscreen(fullscreen);
-    explain(rightOf(row),
-            {m_tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
+    explain(r, {m_tw.keys.keyText(KeyBinds::Action::Fullscreen) + " switches it anywhere."});
 }
 
-const char *const kRendererNames[] = {"OpenGL", "Vulkan"};
-
-void VideoScreen::rendererRow(int row)
+void VideoScreen::rendererButton(const Rect &r)
 {
-    if (!shown(row))
-        return;
     // Renderer, as a block game's graphics mode: saved at once and drawn
     // with from the next start (step 10f: Vulkan draws the game itself;
     // step 10g: the editing aids too; the default since step 10's end).
     static const Lines kRenderers(std::begin(kRendererNames), std::end(kRendererNames));
     int renderer = vulkanSaved() ? 1 : 0;
-    if (m_gui.cycle(leftOf(row), "Renderer", kRenderers, renderer))
+    if (m_gui.cycle(r, "Renderer", kRenderers, renderer))
     {
         const bool vulkan = renderer == 1;
         m_tw.setRenderer(vulkan ? AppControl::Renderer::Vulkan : AppControl::Renderer::OpenGL);
@@ -1616,27 +1605,31 @@ void VideoScreen::rendererRow(int row)
                                w.close();
                            });
     }
-    explain(leftOf(row), {"Vulkan (the default) or OpenGL: both draw",
-                          "the same picture. Changed at the next start."});
-    // the picture's style, beside Renderer and not set by it: as it is, or
-    // non-photorealistic (drawn in the post pass: a toon's cel bands and
-    // ink, pencil sketch, oil paint); Vulkan has no style pass yet and
-    // Classic no post pass: shown greyed out
+    explain(r, {"Vulkan (the default) or OpenGL: both draw",
+                "the same picture. Changed at the next start."});
+}
+
+// the picture's style, beside Renderer and not set by it: as it is, or
+// non-photorealistic (drawn in the post pass: a toon's cel bands and
+// ink, pencil sketch, oil paint); Vulkan has no style pass yet and
+// Classic no post pass: shown greyed out
+void VideoScreen::styleButton(const Rect &r)
+{
     static const Lines kStyles = {"Natural", "Toon", "Sketch", "Painterly"};
     if (drawnByVulkan())
     {
-        m_gui.button(rightOf(row), "Style: OpenGL only", false);
-        explain(rightOf(row), {"Toon, Sketch and Painterly:", "OpenGL only for now (Renderer)."});
+        m_gui.button(r, "Style: OpenGL only", false);
+        explain(r, {"Toon, Sketch and Painterly:", "OpenGL only for now (Renderer)."});
         return;
     }
     int &style = m_tw.settings.style;
     if (!shader())
-        m_gui.button(rightOf(row),
+        m_gui.button(r,
                      "Style: " + kStyles[static_cast<size_t>((std::min)((std::max)(style, 0), 3))],
                      false);
-    else if (m_gui.cycle(rightOf(row), "Style", kStyles, style))
+    else if (m_gui.cycle(r, "Style", kStyles, style))
         m_tw.damageMe();
-    explainShader(rightOf(row), {"Natural, or drawn as a toon,", "a pencil sketch or oil paint."});
+    explainShader(r, {"Natural, or drawn as a toon,", "a pencil sketch or oil paint."});
 }
 
 // ADR 0037: ray tracing, each part a switch of its own, not set by
@@ -1656,60 +1649,54 @@ void VideoScreen::rayToggle(const Rect &r, GraphicsField field, bool works, cons
     if (works)
         explain(r, about);
     else if (!drawnByVulkan())
-        explain(r, {"Ray tracing: Vulkan only (Renderer)."});
+        explain(r, {"Ray tracing: Vulkan only", "(Video Settings > Renderer)."});
     else if (!canTrace())
         explain(r, {"This graphics card has no ray tracing;", "the picture is drawn without it."});
     else
-        explainShader(r, {"Needs Shadows (at the top)."});
+        explainShader(r, {"Needs Shadows (Light & Shadows)."});
 }
 
-void VideoScreen::rayRow(int row)
+void VideoScreen::raysPage()
 {
-    if (!shown(row))
-        return;
+    m_hint = {"Graphics leaves these as they are.",
+              "Vulkan, on a graphics card that can trace rays."};
     const bool can = canTrace() && shader();
-    rayToggle(leftOf(row), &GraphicsSettings::rayShadows, can && m_g.shadowsOn(),
+    rayToggle(leftOf(0), &GraphicsSettings::rayShadows, can && m_g.shadowsOn(),
               {"Ray-traced sun shadows: exact at any distance,",
                "softer further off. Not for integrated graphics."});
-    rayToggle(rightOf(row), &GraphicsSettings::rayReflections, can,
+    rayToggle(rightOf(0), &GraphicsSettings::rayReflections, can,
               {"Water, rain-wet ground and metal mirror the",
                "whole world, also what is off screen. Heavy."});
-}
-
-void VideoScreen::moreRaysRow(int row)
-{
-    if (!shown(row))
-        return;
-    const bool can = canTrace() && shader();
     rayToggle(
-        leftOf(row), &GraphicsSettings::rayLight, can,
+        leftOf(1), &GraphicsSettings::rayLight, can,
         {"The sky's light as far as each spot sees it,", "and sunlight off what is near. Heavy."});
-    rayToggle(rightOf(row), &GraphicsSettings::pathTracing, can,
+    rayToggle(rightOf(1), &GraphicsSettings::pathTracing, can,
               {"For screenshots: freeze the time (" +
                    m_tw.keys.keyText(KeyBinds::Action::FreezeTime) + ") and keep still,",
                "and the picture gets better and better."});
 }
 
-// The hints and Done.
-void VideoScreen::bottom()
+// The hints and Done, under the page's rows (all of it fits a window 240
+// units high, the smallest the scale leaves).
+void VideoScreen::bottom(int rows)
 {
-    // with nothing explained: a renderer picked for the next start says so
-    // (as picked this frame, the click's too)
-    if (!m_hovered && vulkanSaved() != drawnByVulkan())
-        m_hint = {std::string("Renderer: ") + kRendererNames[vulkanSaved() ? 1 : 0] +
-                  " from the next start."};
+    const int hintY = top(m_gui) + rows * kRowStep + 2;
     for (size_t i = 0; i < m_hint.size() && i < 2; ++i)
-        m_gui.text(m_gui.width() / 2, m_hintY + static_cast<int>(i) * 11, m_hint[i], ui::kGrey,
+        m_gui.text(m_gui.width() / 2, hintY + static_cast<int>(i) * 11, m_hint[i], ui::kGrey,
                    ui::Align::Center);
-    if (m_gui.button({m_gui.width() / 2 - 100, m_hintY + 24, 200, kButtonH}, "Done"))
+    if (m_gui.button({m_gui.width() / 2 - 100, hintY + 24, 200, kButtonH}, "Done"))
         m_menu.back(m_tw);
 }
 } // namespace
 
 void GameMenu::drawVideo(TrainWindow &tw, ui::Gui &gui)
 {
-    title(gui, "Video Settings");
-    VideoScreen(*this, tw, gui, m_videoScroll).draw();
+    title(gui, m_screen == Screen::VideoLight     ? "Light & Shadows"
+               : m_screen == Screen::VideoWater   ? "Water & Sky"
+               : m_screen == Screen::VideoScaling ? "DLSS & Scaling"
+               : m_screen == Screen::VideoRays    ? "Ray Tracing"
+                                                  : "Video Settings");
+    VideoScreen(*this, tw, gui).draw(m_screen);
 }
 
 // The special materials (Materials.h), as a shader pack's settings screen:

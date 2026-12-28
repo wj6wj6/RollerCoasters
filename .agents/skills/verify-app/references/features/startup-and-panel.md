@@ -42,7 +42,7 @@
 - Vulkan 畫的遊戲（步驟 10f）：`screenshot -Name vk-tour -AppArgs '--renderer','vulkan'`，與不帶 `--renderer` 的同名截圖並排比；`--scenery off`、`--light off`、`--camera world|chase|top` 各一張。
 - 快捷欄與 `Run`、`Reset Track` 沒有 CLI，需要手動檢查；自動模式（`--doctor`、`--screenshot`、`--benchmark`，包含 `smoke`）不畫快捷欄與按鍵提示，且維持隱藏視窗於背景繪製、不搶工作視窗焦點（`control-app.ps1 start` 與一般互動啟動仍正常顯示並聚焦）。
 - Linux（`control-app.ps1` 只在 Windows）：`out/build/linux-app/Release/RollerCoasters --doctor`、`--renderer vulkan --doctor` 與 `--screenshot <檔>.png [--renderer vulkan]` 直接執行；沒有螢幕時前面加 `xvfb-run -a`（Mesa 的 llvmpipe／lavapipe，很慢但畫得出來）。CI 的 `linux-app` 每個 PR 都跑這三樣並上傳截圖。
-- 選單畫面的排版：`screenshot -Name menu-track -AppArgs '--menu','track'`（`pause`、`ride`、`camera`、`track`、`lighting`、`world`、`controls`），在場景上打開該畫面再截圖；自動模式不收輸入，按鈕只能看、不能點。
+- 選單畫面的排版：`screenshot -Name menu-track -AppArgs '--menu','track'`（`pause`、`ride`、`camera`、`track`、`video`、`video-light`、`video-water`、`video-scaling`、`video-rays`、`materials`、`world`、`controls`），在場景上打開該畫面再截圖；自動模式不收輸入，按鈕只能看、不能點。
 
 ## 容易騙過檢查的假象
 
@@ -124,13 +124,13 @@
 
 ## NVIDIA DLSS
 
-- Windows x64、RTX、NGX、Vulkan 與 Shader 的組合下，進入世界，Esc → Video Settings 第二排左側選 DLSS。右邊確認輸入、輸出尺寸。依序選 Quality、DLAA、Off，切相機、縮放視窗、換世界。關閉時應回復先前的 Render Scale。
+- Windows x64、RTX、NGX、Vulkan 與 Shader 的組合下，進入世界，Esc → Video Settings → DLSS & Scaling 第一排左側選 DLSS。右邊確認輸入、輸出尺寸。依序選 Quality、DLAA、Off，切相機、縮放視窗、換世界。關閉時應回復先前的 Render Scale。
 - `smoke -Only dlss` 的 `dlss-settings` 看選單，`dlss-quality` 與 `dlss-dlaa` 看同一段軌道，`dlss-invalid` 要結束碼 2 且沒有截圖。檢查成功日誌有 `DLSS active`。沒有 SDK 或相容硬體時應顯示退回狀態，畫面正常仍不代表有啟用。
 
 ## Frame Generation
 
 先在有 Khronos 驗證層及 4× 硬體的 Windows 執行 `pwsh -File scripts/control-app.ps1 benchmark -Name fg-4x-validation`，取得焦點並保持到測試完成。Windows Streamline 版本的 `fgsync` 子目錄應含 DLL 與 JSON。前景補幀時確認 stderr 有 `FG sync` 和非零呈現次數。對照開關驗證層兩次結果，`initial layouts`、`transfer dependencies` 和 `buffer fills` 應大於零。檢查呈現 semaphore、Reflex 共用交換鏈、影像轉換、複製與填值均無驗證錯誤。
 
-- Windows、RTX、Vulkan、Shader 和 Streamline。在 Video Settings 第三排從 Off 切到 2x 或更高倍率，確認詢問重開。選 No 不要立刻關窗，下次重開後保留設定。進入世界，確認按 Esc 暫停，回到遊戲後恢復，測試切換 DLSS、關閉 FG、F11、視窗縮放及回標題再進入。
+- Windows、RTX、Vulkan、Shader 和 Streamline。在 Video Settings → DLSS & Scaling 第二排從 Off 切到 2x 或更高倍率，確認詢問重開。選 No 不要立刻關窗，下次重開後保留設定。進入世界，確認按 Esc 暫停，回到遊戲後恢復，測試切換 DLSS、關閉 FG、F11、視窗縮放及回標題再進入。
 - `smoke -Only fg` 包含 `fg-settings`、`fg-native`、`fg-quality`、`fg-multi`、`fg-multi-settings` 和 `fg-invalid`。檢查選單行高、文字、車軌與天空，非法倍數應回傳 2 且沒有截圖。缺 SDK、OpenGL 與 Classic 要保留正常畫面。
 - 隱藏視窗有可能完全不補幀。照 operations 的前景 benchmark 步驟，必須確認 `Benchmark focus: yes`、`Frame Generation active` 且 presented / rendered 接近所選倍率。測試左右鍵循環及不同倍率暫停與恢復。檢查驗證層輸出及切換後的閃爍、重影與 UI 清晰度。

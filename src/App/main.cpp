@@ -555,9 +555,13 @@ int main(int argc, char **argv)
     else if (options.menu != AppControl::Menu::None)
     {
         static const GameMenu::Screen kScreens[] = {
-            GameMenu::Screen::None,   GameMenu::Screen::Pause,    GameMenu::Screen::Ride,
-            GameMenu::Screen::Camera, GameMenu::Screen::Track,    GameMenu::Screen::Video,
-            GameMenu::Screen::World,  GameMenu::Screen::Controls, GameMenu::Screen::Materials};
+            GameMenu::Screen::None,       GameMenu::Screen::Pause,
+            GameMenu::Screen::Ride,       GameMenu::Screen::Camera,
+            GameMenu::Screen::Track,      GameMenu::Screen::Video,
+            GameMenu::Screen::World,      GameMenu::Screen::Controls,
+            GameMenu::Screen::Materials,  GameMenu::Screen::VideoLight,
+            GameMenu::Screen::VideoWater, GameMenu::Screen::VideoScaling,
+            GameMenu::Screen::VideoRays};
         tw.menu.show(tw, GameMenu::Screen::None); // riding: Back leads to the game menu
         tw.menu.show(tw, kScreens[static_cast<int>(options.menu)]);
     }
