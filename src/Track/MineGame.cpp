@@ -104,7 +104,7 @@ void MineGame::start(unsigned int seed)
     std::fill(m_levels, m_levels + kParts, 1);
     m_x = kWide / 2 - 2;
     m_z = -1;
-    m_held = Way::None;
+    m_held = m_tapped = Way::None;
     m_facing = Way::Right;
     m_part = m_turn = m_seconds = m_sinceWon = 0.0f;
     m_coins = m_load = m_worth = m_newsAmount = 0;
@@ -131,6 +131,8 @@ float MineGame::timeFor(int x, int z) const
 
 void MineGame::go(Way way)
 {
+    if (way != Way::None && way != m_held)
+        m_tapped = way;
     m_held = way;
     if (way != Way::None)
         m_home = false;
@@ -140,6 +142,7 @@ void MineGame::goHome()
 {
     if (m_z >= 0 && !m_won)
         m_home = !m_home;
+    m_tapped = Way::None;
 }
 
 bool MineGame::buy(Part part)
@@ -324,7 +327,7 @@ void MineGame::advance(float seconds)
         m_toX = m_x;
         m_toZ = -1;
         arrive();
-        m_held = Way::None;
+        m_held = m_tapped = Way::None;
         m_facing = Way::Right;
         m_fuel = tank();
         say(News::Towed, kept);
@@ -339,7 +342,8 @@ void MineGame::advance(float seconds)
         if (m_won)
             return;
     }
-    Way way = m_held;
+    Way way = m_held != Way::None ? m_held : m_tapped;
+    m_tapped = Way::None;
     if (m_home)
     {
         std::vector<float> time;

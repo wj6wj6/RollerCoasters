@@ -51,7 +51,7 @@ class MineGame
 
     void start(unsigned int seed);
     void advance(float seconds);
-    void go(Way way); // held: it keeps on until None
+    void go(Way way); // held: it keeps on until None; a tap is one square
     void goHome();    // up through what is dug, by itself
     bool buy(Part part);
     void pilot(); // digs and buys as a fair player would
@@ -166,6 +166,7 @@ class MineGame
     int m_levels[kParts] = {1, 1, 1};
     int m_x = 0, m_z = -1, m_toX = 0, m_toZ = 0;
     Way m_held = Way::None, m_facing = Way::Right;
+    Way m_tapped = Way::None; // pressed since the last square: one square, even if let go
     float m_part = 0.0f, m_takes = 1.0f, m_fuel = 1.0f, m_turn = 0.0f;
     int m_coins = 0, m_load = 0, m_worth = 0, m_newsAmount = 0;
     float m_seconds = 0.0f, m_sinceWon = 0.0f, m_newsAt = -9.0f;

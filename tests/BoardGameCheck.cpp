@@ -145,6 +145,16 @@ void checkMine()
     expect(game.news() == MineGame::News::Towed && game.depth() == 0 && !game.won() &&
                deepest < MineGame::kDeep - 3,
            "the first drill and tank do not reach it: towed home");
+    // two taps, each let go before the game goes on, the second while it still digs
+    game.start(1);
+    game.go(MineGame::Way::Down);
+    game.go(MineGame::Way::None);
+    game.advance(kFrame);
+    game.go(MineGame::Way::Down);
+    game.go(MineGame::Way::None);
+    while (game.seconds() < 8.0f)
+        game.advance(kFrame);
+    expect(game.depth() == 2, "a tap is one square, however short");
     expect(!game.buy(MineGame::Part::Drill) || game.coins() >= 0, "nothing is bought on credit");
 }
 } // namespace
