@@ -369,7 +369,9 @@ void ParkPlay::layOut(ui::Gui &gui)
 
 void ParkPlay::layOutTop(ui::Gui &gui) const
 {
-    const int cx = (gui.width() - kShop) / 2 + 8;
+    // (between the list of keys and the shop)
+    const int cx =
+        (std::min)((std::max)((gui.width() - kShop) / 2 + 8, 178), gui.width() - kShop - 94);
     gui.fill({cx - 86, 4, 172, 36}, kBack);
     gui.text(cx - 80, 8, "Coins " + std::to_string(m_game.coins()), ui::kYellow);
     gui.text(cx + 80, 8, "Guests " + std::to_string(m_game.guests()), ui::kWhite, ui::Align::Right);
