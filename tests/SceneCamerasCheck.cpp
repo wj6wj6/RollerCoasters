@@ -109,11 +109,32 @@ void checkRide()
     expect(under.eye.y < behind.eye.y - 0.5f && under.eye.y < train.y + 7.0f,
            "a roof over the track brings it down under it");
 }
+
+// The World camera's place, kept and come back to (the track trials' build view).
+void checkPlace()
+{
+    TestSceneView view;
+    ArcBallCam &ball = view.cameras.arcball;
+    const float at[3] = {40.0f, 20.0f, -30.0f}, elsewhere[3] = {-80.0f, 5.0f, 10.0f};
+    ball.lookFrom(at, 1.0f, 0.5f, 34.0f, 120.0f);
+    ball.zoomByWheel(1.0f, true);
+    const Seen before = choose(view, CameraView::World);
+    const ArcBallCam::Place place = ball.place();
+    ball.lookFrom(elsewhere, -1.0f, 0.2f, 60.0f, 42.0f);
+    ball.setFieldOfView(75.0f);
+    ball.zoomByWheel(3.0f); // smoothed: still going on when it comes back
+    ball.comeBack(place);
+    const Seen after = seenFrom(view.drawFrame());
+    expect(apart(before.eye, after.eye) < 0.01f && apart(before.forward, after.forward) < 1.0e-3f,
+           "the World camera comes back to where it was");
+    expect(ball.fieldOfViewDegrees() == 75.0f, "with the field of view chosen since");
+}
 } // namespace
 
 int main()
 {
     checkFlyTakesOver();
+    checkPlace();
     checkRide();
     if (failures > 0)
         std::printf("%d failed\n", failures);

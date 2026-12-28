@@ -34,6 +34,7 @@
 *************************************************************************/
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -156,10 +157,29 @@ const std::vector<Picture> &pictures();
 // one). `time` (seconds) animates the riders. No OpenGL.
 void parts(const CTrack &track, TrackSplineType splineType, float time, std::vector<Part> &out);
 
+// The track trials (TrialGame.h): a box in the scene that is no part of the
+// train, drawn and casting shadows with it: `model` takes a cube of edge 1
+// round the origin to the world.
+struct Prop
+{
+    float model[16] = {};
+    unsigned char colour[3] = {255, 255, 255};
+    float glow = 0.0f;
+    int material = 0; // a Materials::Id
+};
+void setProps(std::vector<Prop> props);
+// The props alone, for the Train camera, which does not draw the train.
+void propParts(std::vector<Part> &out);
+// Where the cars are once they have left the rails, a world frame each
+// (CarPlacement::frame) in place of the track's; empty: back on the rails.
+void setDerailed(const std::vector<std::array<float, 16>> &cars);
+
 // Draws the train with its first car at track.trainU. In the shadow pass
 // only the shapes are drawn, without colours. `time` (seconds) animates
 // the riders.
-void draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time);
+// withTrain: false leaves only the props.
+void draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time,
+          bool withTrain = true);
 
 // Uses a texture pack's player skins, minecart and furnace where it has
 // them (nullptr: all built in). Takes effect at the next draw().

@@ -53,6 +53,8 @@
 
 #include <math.h>
 
+#include <algorithm>
+
 #include "SystemGL.h"
 
 #include "Platform.H"
@@ -268,8 +270,75 @@ void ArcBallCam::setup(Viewport *_wind, float _fieldOfView, float _eyeZ, float _
     isz = _isz;
 
     reset();
+    if (aimed)
+    {
+        orbit(homeYaw, homePitch);
+        return;
+    }
     spin(isx, isy, isz);
     orbit(0, 0);
+}
+
+//**************************************************************************
+//
+// * Orbit a place of the world instead of its middle
+//==========================================================================
+void ArcBallCam::lookFrom(const float at[3], float x, float z, float pitchDegrees, float distance)
+//==========================================================================
+{
+    for (int k = 0; k < 3; ++k)
+        target[k] = at[k];
+    homeYaw = atan2f(-x, z);
+    homePitch = pitchDegrees * 3.14159265f / 180.0f;
+    aimed = true;
+    setup(wind, fieldOfView, distance, isx, isy, isz);
+}
+
+void ArcBallCam::lookFrom(const Pnt3f &eye, const Pnt3f &at)
+{
+    const float x = eye.x - at.x, y = eye.y - at.y, z = eye.z - at.z;
+    const float flat = (std::max)(0.01f, sqrtf(x * x + z * z));
+    const float to[3] = {at.x, at.y, at.z};
+    lookFrom(to, x / flat, z / flat, atan2f(y, flat) * 57.29578f, sqrtf(flat * flat + y * y));
+}
+
+void ArcBallCam::forgetTarget()
+{
+    aimed = false;
+    target[0] = target[1] = target[2] = 0.0f;
+}
+
+ArcBallCam::Place ArcBallCam::place() const
+{
+    Place at;
+    at.turn = now * start; // (as getMatrix())
+    at.eye[0] = eyeX;
+    at.eye[1] = eyeY;
+    at.eye[2] = eyeZ;
+    at.homeDistance = initEyeZ;
+    at.aimed = aimed;
+    for (int k = 0; k < 3; ++k)
+        at.target[k] = target[k];
+    at.homeYaw = homeYaw;
+    at.homePitch = homePitch;
+    return at;
+}
+
+void ArcBallCam::comeBack(const Place &to)
+{
+    stopGesture();
+    mode = None;
+    start = to.turn;
+    now = Quat();
+    eyeX = to.eye[0];
+    eyeY = to.eye[1];
+    eyeZ = to.eye[2];
+    initEyeZ = to.homeDistance;
+    aimed = to.aimed;
+    for (int k = 0; k < 3; ++k)
+        target[k] = to.target[k];
+    homeYaw = to.homeYaw;
+    homePitch = to.homePitch;
 }
 
 //**************************************************************************
@@ -313,6 +382,8 @@ void ArcBallCam::matrices(CameraMatrices &out) const
     float back[16];
     translation(-eyeX, -eyeY, -eyeZ, back);
     multiply(back, asGlMatrix(turn), out.view);
+    if (aimed)
+        translate(out.view, -target[0], -target[1], -target[2]);
 }
 
 //**************************************************************************

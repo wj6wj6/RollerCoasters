@@ -362,6 +362,16 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
 
 void buildFlat(Grid &g);
 
+// Coaster Canyon, the island of the track trials (CanyonShape.h).
+void buildCanyon(Grid &g);
+
+// The island of My Theme Park.
+void buildPark(Grid &g);
+
+// Sand where the sea floor leaves room for the island but the island's noise
+// shore falls short of it (no open hole between the two).
+void fillShoreGaps(Grid &g);
+
 // When each of the files that build the island was compiled ...
 const char *gridStamp();
 const char *shapeStamp();
@@ -372,6 +382,8 @@ const char *treesStamp();
 const char *plantsStamp();
 const char *lightStamp();
 const char *sceneryStamp();
+const char *canyonStamp();
+const char *parkStamp();
 // ... and all of them together, for the key of a saved island.
 std::string buildStamps();
 

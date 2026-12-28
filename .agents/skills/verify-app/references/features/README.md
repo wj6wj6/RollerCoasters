@@ -7,6 +7,8 @@
 | `main.cpp`、`TrainWindow.*`、`TourAudio.*`、`TourScore.*`、`GameMenu.*`、`KeyBinds.*`（`Controls` 畫面）、`WindowsKey.*`（遊戲中的 Windows 鍵）、`SceneSettings.h`、`CallBacks.cpp`（Run、Reset、Grand Tour）、`Platform.H`／`PlatformLoop.cpp`、`GlfwInput.*`、`Input.H`（`InputEvent`） | [startup-and-panel.md](startup-and-panel.md) |
 | `SceneCameras.*`、`ArcBallCam.*`、`FlyCam.*`、`HeadLook.*`、`ChaseRig.*`、`TouchpadGestures.*`、`TwoFingerGesture.*`、`3DUtils.*`、`SystemGL.h`（系統的 OpenGL 1.1／GLU 標頭）、`Pnt3f.*`、`TrainView.cpp` 的輸入處理 | [cameras-and-input.md](cameras-and-input.md) |
 | `PointEditor.*`、`SceneView.h`、`TransformGizmo.*`、`EditKeys.*`、`TrackInsert.*`、`TrackHistory.*`、`ControlPoint.*`、`ControlPointShape.*`、`EditOverlay.*` | [editing.md](editing.md) |
+| `MiniGame.*`、`MiniGames.*`、`ShootPlay.*`、`PhotoPlay.*`、`RacePlay.*`、`ParkPlay.*`、`BeatPlay.*`、`EscapePlay.*`、`StopPlay.*`、`QuestPlay.*`、`SurvivePlay.*`、`SmashPlay.*`、`GuardPlay.*`、`SnakePlay.*`、`TwistPlay.*`、`DispatchPlay.*`、`MinePlay.*`、`ShootGame.*`、`PhotoGame.*`、`RaceGame.*`、`RaceTrack.*`、`RaceCourses.*`、`RaceScene.*`、`RaceSound.*`、`ParkGame.*`、`CoasterLine.*`、`ParkSound.*`、`LandPark.*`、`BeatGame.*`、`BeatSong.*`、`EscapeGame.*`、`StopGame.*`、`QuestGame.*`、`QuestCourse.*`、`QuestProps.*`、`QuestSound.*`、`SurviveGame.*`、`SmashGame.*`、`GuardGame.*`、`SnakeGame.*`、`TwistGame.*`、`DispatchGame.*`、`MineGame.*`、`GameProps.*`、`RidePath.*` | [mini-games.md](mini-games.md) |
+| `TrialPlay.*`、`RunPlay.*`、`TrackRun.*`、`TrialGame.*`、`TrialProps.*`、`RidePhysics.*`、`EditRules.h`、`CanyonShape.*`、`LandCanyon.cpp`、`--trial` | [track-trials.md](track-trials.md) |
 | `Track.*`、`Folders.*`、`Utf8File.H`、`GameMenu.cpp` 的 Load Track／Save Track、`CallBacks.cpp` 的 `loadTrack`／`saveTrack` | [track-files.md](track-files.md) |
 | `TourShow.*`、`TourStory.*`（故事的光與字幕，看 [startup-and-panel.md](startup-and-panel.md) 的 Cinematic Ride）、`GrandTour.*`（控制點與曲線）、`TourScenes.*`、`TourDragon.cpp`、`TourSparks.cpp`、`TourGallery.cpp`、`TourAtlas.cpp`（Auto Ride 的演出）、`TrainModel.*`、`SubdivisionSurface.*`、`TrackRenderer.*`、`TrackSampling.*` | [train-and-rails.md](train-and-rails.md) |
 | `AdvancedLighting.*`、`SunLight.*`、`PostEffects.*`、`SeaGlsl.*`、`SunGlsl.*`、`SeaPlan.*`、`SeaUniforms.*`、`GlProgram.*`、`RenderPlan.*`（Video Settings 各級的圖大小）、`WaterSurface.*`、`WaterWaves.*`（海面波浪模式）、`TrainViewEffects.cpp`、`UnderwaterOptics.h`、`SkyHorizon.h`、`Headlight.h`（列車頭燈）、`SceneClock.h`（時間停止）、`MatrixMath.h`、`Materials.*`、`MaterialOptics.h`、`MaterialLighting.h`（特殊材質）、`ClassicFrame.h`（Lighting: Classic 的平面陰影與 Fly 地平線）、`GraphicsSettings.*`（Video Settings 的預設檔與細項） | [lighting-and-weather.md](lighting-and-weather.md) |
@@ -26,7 +28,7 @@
 2. `tour-train`：啟動預設的 Grand Tour 展示。
 3. `cameras-*`：五種相機。
 4. `light-*`：固定管線、夜晚、下雨。
-5. `world-*`：平坦編輯島、海底。
+5. `world-*`：平坦編輯島、海底；`trial-*`：軌道闖關的編輯、撞山與過關。
 6. `track-*`：載入範例軌道；壞檔與缺檔必須失敗（結束碼 1）。
 7. `pack-missing`：缺少的材質包必須失敗。
 8. `usage-*`：錯誤參數必須回 2。

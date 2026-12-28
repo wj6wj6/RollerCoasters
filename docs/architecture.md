@@ -151,6 +151,15 @@ flowchart LR
     View --> Aids[EditOverlay / 把手、取樣點、準心換成介面的三角形]
     Gizmo --> Aids
     Aids -->|Gui::shapes，壓在選單下| Gui
+    Editor -->|EditRules：能不能動、新增、刪除| Trials[TrialPlay / 軌道闖關：發車、回來改、相機、目標與結果的面板]
+    Window --> Trials
+    Menu -->|選關| Trials
+    Trials --> Trial[TrialGame / 六關、星星、紀錄]
+    Trial --> Physics[RidePhysics / 沿軌道的重力與摩擦、g 力、出軌的車廂]
+    Trial -->|哪裡有岩石| Canyon[CanyonShape / 峽谷的形狀]
+    Land -->|照它放方塊| Canyon
+    Trials --> Props[TrialProps / 水晶、拱門、煙塵、彩紙]
+    Props -->|setProps| Train
     Editor --> Insert[TrackInsert / 在點擊的軌道位置新增、刪除控制點]
     Insert --> Track
     Callbacks --> History[TrackHistory / 控制點的上一步與下一步]
@@ -366,6 +375,17 @@ flowchart LR
 | `src/Edit/ChaseRig.h/.cpp` | `Chase` 相機的取景數學（純計算）：依列車長度、乘客高度與視野算出在車後多遠、多高，空間不夠時降低並拉近（`fit()`），以及拖曳時繞列車中段轉動（`orbit()`）。`Follower` 負責每幀跟隨：看相機接下來要經過的軌道（到車頭前方至少 30 單位，車越快看得越遠：`aheadFor()`）每一點上方的空間，越遠的低頂影響越小，所以提早慢慢降低，抵達時已經在頂下；車越快，每單位距離允許的降低越少，不論車速，下降都不超過每秒 6 單位（`kDescentRate`），高速時也不會到隧道口才被壓下；以臨界阻尼彈簧移動，速度不會突變；最近只到乘客身高 1.5 倍。由 `ChaseRigCheck` 測試（含模擬穿過隧道與低懸崖）。`SceneCameras` 量列車速度（車頭每秒移動距離，平滑約 0.25 秒），每幀沿軌道每 0.25 單位（高速時較疏：`spacingFor()`）取樣（`sampleTrack()`）、以 `LandWorld::solidAt()`／`OceanWorld::solidAt()` 回答哪裡有方塊（`TrainView::chaseBlocked()`）；`SceneCameras` 用另一個 `HeadLook`（`chaseLook`）記錄轉動角度，轉到方塊後時把鏡頭拉近到方塊前。 |
 | `src/Edit/TransformGizmo.h/.cpp` | 控制點移動把手的挑選、拖曳換算與繪製（都是純數學：`draw()` 交給 `EditOverlay::Painter`）。 |
 | `src/Edit/TrackInsert.h/.cpp` | 找出點擊處的軌道參數，在該處插入控制點（軌道仍經過點擊處）、刪除控制點並重新對應 `trainU`；純數學，由 `TrackInsertCheck` 測試。 |
+| `src/Edit/EditRules.h` | 不是什麼都能改的時候，`PointEditor` 要問的介面：點能不能動、能不能新增或刪除（與理由）、能放在哪裡。由 `SceneView::rules()` 給，平常是空的；軌道闖關由 `TrialPlay` 實作。 |
+| `src/App/TrialPlay.h/.cpp` | 軌道闖關怎麼玩：進出時換軌道與設定並還原，`Run` 與 Enter 發車、回來改、下一關，切換相機（結果從沒被岩石擋住的角度看），畫紅色的撞山段與速度線，右上角的面板與按鈕，`data/trials.txt`，以及 `--trial`。 |
+| `src/App/MiniGames.h/.cpp`、`MiniGame.h/.cpp`、`ShootPlay`、`PhotoPlay`、`RacePlay`、`ParkPlay`、`BeatPlay`、`EscapePlay`、`StopPlay`、`SurvivePlay`、`SmashPlay`、`GuardPlay`、`SnakePlay`、`TwistPlay`、`DispatchPlay`、`MinePlay` | 小遊戲（試做版）：`MiniGames` 進出時換軌道與設定並還原、抓滑鼠、轉交按鍵；每個 `*Play` 是一個遊戲的相機、操作與畫面。規則在 `src/Track/*Game.*`，不碰視窗；`GameProps` 做小車、龍、靶等方塊，`RidePath` 把軌道換成以長度計算的路徑。島上動物此刻的位置由 `LandWorld::sights` 給拍照用。`RaceGame` 的賽道由 `RaceTrack` 從控制點算出側傾、迴圈、翻滾、每一處能承受的速度與該放開的橘色路段（`RaceCourses` 是五條賽道的點），`RaceScene` 把它們和看台、霓虹、頒獎台做成方塊，`RaceSound` 即時算出聲音。`SmashGame` 自帶一套方塊倒塌的固定步長物理。`BeatSong` 只由時間算出歌曲，交給 `TourAudio::Player` 播放 |
+| `src/App/QuestPlay.h/.cpp`、`src/Track/QuestGame.h/.cpp`、`QuestCourse.h/.cpp`、`QuestProps.h/.cpp`、`QuestSound.h/.cpp` | 小遊戲 `Dragon Express`：`QuestPlay` 是選關地圖、第一人稱乘坐、結算與結局的畫面、按鍵與 `data/quest.txt`；`QuestGame` 是規則（列車依坡度加速、射靶、拍照、撥轉轍器、打龍、星星，`QuestRecord` 是紀錄的文字）；`QuestCourse` 是五條軌道與岔路的控制點、拍照對象與星星門檻；`QuestProps` 是只有它用的方塊；`QuestSound` 由時間算出六段音樂、風聲與音效，交給 `TourAudio::Player`。見 [ADR 0043](adr/0043-dragon-express.md)。 |
+| `src/Track/TrialGame.h/.cpp` | 軌道闖關的規則（不碰視窗）：六關的設定表（目標、出站速度、點數上限、標準長度、水晶、解答），把六段與固定的車站點組成一條 `CTrack`，點的限制，試車與整圈的階段，三顆星與紀錄的文字。由 `TrackTrialCheck` 測試。見 [ADR 0042](adr/0042-track-trials.md)。 |
+| `src/Track/RidePhysics.h/.cpp` | 沿軌道的物理（純計算）：`courseOf()` 每 0.5 單位取樣位置、方向與曲率並標出撞岩石處；`Ride` 以固定步長積分各車廂的重力、滾動摩擦與空氣阻力，記下每處的速度與 g 力並判斷結果；`Wreck` 是出軌後翻滾彈跳的車廂。 |
+| `src/Track/TrialProps.h/.cpp` | 闖關裡列車以外的方塊：轉動的水晶、終點的格子拱門、火花、煙塵與彩紙，每幀由時間算出，交給 `TrainModel::setProps()`。 |
+| `src/Track/CoasterLine.h/.cpp` | 樂園的飛車（純計算）：軌道分成固定長度的段，每段一種零件；算出中心線、每一點自己的上方向（迴圈裡會倒過來、彎道依車速傾斜）、每一點的車速，以及最高速、離座秒數、倒轉次數等事實，車速不夠時說明卡在哪個零件。見 [ADR 0044](adr/0044-theme-park-coaster-from-parts.md)。 |
+| `src/Track/ParkGame.h/.cpp`、`ParkSound.h/.cpp` | 樂園的規則（不碰視窗）：商店與價格、試放零件的刺激度、客人與收入、任務、星等與獎牌、坐車射氣球、存檔文字、畫面上的所有方塊。`ParkSound` 用算的產生車輪、鏈條、尖叫與提示音，交給 `TourAudio::Player` 播放。 |
+| `src/World/LandPark.cpp` | 樂園的島：中間平坦的草原、四周樹林與櫻花、通往大門的石子路、東北邊的雪山。 |
+| `src/World/CanyonShape.h/.cpp`、`LandCanyon.cpp` | 峽谷的形狀（車站的角度與高度、地面、六關的岩壁、`rockAt()`，純計算，物理與方塊共用）與照它生成的方塊地圖：陶土色帶、岩柱、車站、沙漠植物。 |
 | `src/Edit/TrackHistory.h/.cpp` | 控制點的上一步／下一步：每次修改前存一份整條軌道（點、`trainU`、選取）的快照；由 `TrackHistoryCheck` 測試。 |
 | `src/Edit/EditKeys.h/.cpp` | 把按鍵轉成編輯指令（鍵位來自 `KeyBinds`）；Fly 相機下新增、刪除用 Fly 自己的鍵，預設避開飛行鍵。 |
 | `src/Edit/KeyBinds.h/.cpp` | 每個鍵盤指令的名稱、分組與兩個按鍵（含 Ctrl／Shift／Alt），比對按鍵、判斷同一相機下的衝突、讀寫 `data/keybinds.txt`，並把飛行鍵交給 `FlyCam::setKeys()`。`TrainWindow` 持有一份，`GameMenu` 的 `Controls` 畫面修改它。見 [ADR 0014](adr/0014-key-binds.md)。 |

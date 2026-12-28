@@ -167,6 +167,7 @@ add_library(RollerCoastersCore STATIC
     src/Edit/ControlPointShape.h src/Edit/ControlPointShape.cpp
     src/Edit/EditKeys.h src/Edit/EditKeys.cpp
     src/Edit/EditOverlay.h src/Edit/EditOverlay.cpp
+    src/Edit/EditRules.h
     src/App/Folders.h src/App/Folders.cpp
     src/App/FramePacer.h src/App/FramePacer.cpp
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
@@ -176,6 +177,8 @@ add_library(RollerCoastersCore STATIC
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
     src/World/LandWaterMotion.h
+    src/World/CanyonShape.h src/World/CanyonShape.cpp src/World/LandCanyon.cpp
+    src/World/LandPark.cpp
     src/World/LandBuild.h src/World/LandScenery.cpp src/World/LandTerrain.cpp
     src/World/LandVillage.cpp src/World/LandBuildings.cpp src/World/LandTrees.cpp
     src/World/LandPlants.cpp src/World/LandLight.cpp
@@ -220,6 +223,36 @@ add_library(RollerCoastersCore STATIC
     src/Edit/TrackHistory.h src/Edit/TrackHistory.cpp
     src/Edit/TrackInsert.h src/Edit/TrackInsert.cpp
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
+    src/Track/RidePhysics.h src/Track/RidePhysics.cpp
+    src/Track/RidePath.h src/Track/RidePath.cpp
+    src/Track/GameProps.h src/Track/GameProps.cpp
+    src/Track/ShootGame.h src/Track/ShootGame.cpp
+    src/Track/PhotoGame.h src/Track/PhotoGame.cpp
+    src/Track/RaceGame.h src/Track/RaceGame.cpp
+    src/Track/RaceTrack.h src/Track/RaceTrack.cpp src/Track/RaceCourses.cpp
+    src/Track/RaceScene.h src/Track/RaceScene.cpp
+    src/Track/RaceSound.h src/Track/RaceSound.cpp
+    src/Track/CoasterLine.h src/Track/CoasterLine.cpp
+    src/Track/ParkGame.h src/Track/ParkGame.cpp
+    src/Track/ParkSound.h src/Track/ParkSound.cpp
+    src/Track/BeatSong.h src/Track/BeatSong.cpp
+    src/Track/BeatGame.h src/Track/BeatGame.cpp
+    src/Track/EscapeGame.h src/Track/EscapeGame.cpp
+    src/Track/StopGame.h src/Track/StopGame.cpp
+    src/Track/QuestCourse.h src/Track/QuestCourse.cpp
+    src/Track/QuestGame.h src/Track/QuestGame.cpp
+    src/Track/QuestProps.h src/Track/QuestProps.cpp
+    src/Track/QuestSound.h src/Track/QuestSound.cpp
+    src/Track/SurviveGame.h src/Track/SurviveGame.cpp
+    src/Track/SmashGame.h src/Track/SmashGame.cpp
+    src/Track/GuardGame.h src/Track/GuardGame.cpp
+    src/Track/SnakeGame.h src/Track/SnakeGame.cpp
+    src/Track/TwistGame.h src/Track/TwistGame.cpp
+    src/Track/DispatchGame.h src/Track/DispatchGame.cpp
+    src/Track/MineGame.h src/Track/MineGame.cpp
+    src/Track/TrackRun.h src/Track/TrackRun.cpp
+    src/Track/TrialGame.h src/Track/TrialGame.cpp
+    src/Track/TrialProps.h src/Track/TrialProps.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
     src/Track/GrandTour.h src/Track/GrandTour.cpp
     src/Track/TourShow.h src/Track/TourShow.cpp
@@ -229,6 +262,25 @@ add_library(RollerCoastersCore STATIC
     src/Track/TourDragon.cpp src/Track/TourGallery.cpp src/Track/TourSparks.cpp
     src/Track/TrainModel.h src/Track/TrainModel.cpp
     src/App/TrainViewControl.cpp
+    src/App/RunPlay.h src/App/RunPlay.cpp
+    src/App/MiniGame.h src/App/MiniGame.cpp
+    src/App/MiniGames.h src/App/MiniGames.cpp
+    src/App/ShootPlay.h src/App/ShootPlay.cpp
+    src/App/PhotoPlay.h src/App/PhotoPlay.cpp
+    src/App/BeatPlay.h src/App/BeatPlay.cpp
+    src/App/EscapePlay.h src/App/EscapePlay.cpp
+    src/App/StopPlay.h src/App/StopPlay.cpp
+    src/App/QuestPlay.h src/App/QuestPlay.cpp
+    src/App/SurvivePlay.h src/App/SurvivePlay.cpp
+    src/App/SmashPlay.h src/App/SmashPlay.cpp
+    src/App/GuardPlay.h src/App/GuardPlay.cpp
+    src/App/SnakePlay.h src/App/SnakePlay.cpp
+    src/App/TwistPlay.h src/App/TwistPlay.cpp
+    src/App/DispatchPlay.h src/App/DispatchPlay.cpp
+    src/App/MinePlay.h src/App/MinePlay.cpp
+    src/App/RacePlay.h src/App/RacePlay.cpp
+    src/App/ParkPlay.h src/App/ParkPlay.cpp
+    src/App/TrialPlay.h src/App/TrialPlay.cpp
     src/App/TrainViewEffects.cpp
     src/App/TrainViewVulkan.cpp
     src/Edit/TransformGizmo.h src/Edit/TransformGizmo.cpp

@@ -142,6 +142,8 @@ class TrainView final : public SceneView
     // a block of the island or the sea floor there?
     bool chaseBlocked(const Pnt3f &p) const override;
     void sceneChanged() override;
+    // the island's animals and the like now, for the photo game
+    std::vector<LandWorld::Sight> landSights();
     bool mouseIsCaptured() const override
     {
         return mouseCaptured;
@@ -150,6 +152,7 @@ class TrainView final : public SceneView
     void undoEdit() override;
     void redoEdit() override;
     void removePoint() override;
+    EditRules *rules() const override;
 
     // --doctor and --screenshot (AppControl.h, TrainViewControl.cpp): main()
     // starts them; automationResult is the exit code once they finish.
@@ -217,6 +220,9 @@ class TrainView final : public SceneView
     bool sceneryOn() const;
     void drawGround(bool shadowPass = false);
     void drawSupports(bool shadowPass);
+    // The track whose rails are drawn: none in Track Rush.
+    const CTrack &shownTrack() const;
+    CTrack m_noTrack;
     // seconds: the frame's time; clipBelowY: SceneCallbacks::clipBelowY
     void drawUnderwater(bool shadowPass, float seconds, float clipBelowY);
     // the island's see-through water, positions only, for the sea's shader;

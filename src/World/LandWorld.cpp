@@ -54,7 +54,7 @@ void LandWorld::releaseResources()
     BlockMesh::forgetShader(); // the blocks shader went with the context too
     // The vertex buffers are gone with the old context; the grids are kept,
     // so only the meshes are made again (a trimmed grid is read again first).
-    for (Scene *s : {m_scenery.get(), m_flat.get()})
+    for (Scene *s : {m_scenes[0].get(), m_scenes[1].get(), m_scenes[2].get()})
         if (s)
         {
             s->stop();
@@ -82,19 +82,22 @@ void LandWorld::releaseResources()
     }
 }
 
-void LandWorld::unload(bool flat)
+void LandWorld::unload(WorldKind kind)
 {
-    std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
-    if (!slot)
+    std::unique_ptr<Scene> &place = slot(kind);
+    if (!place)
         return;
-    slot->stop();
-    slot->arena.release();
-    slot.reset();
-    if (!flat)
+    place->stop();
+    place->arena.release();
+    place.reset();
+    if (kind == WorldKind::GrandTour)
     {
-        // the trestles stood on that island's ground, the animals too
-        m_moving.reset();
+        m_moving.reset(); // the animals stood on that island's ground
         m_movingBuilt = false;
+    }
+    if (kind == m_supportKind)
+    {
+        // ... and the trestles on this one's
         m_trestles.clear();
         m_supportPath.clear();
         if (m_supports)
@@ -105,14 +108,14 @@ void LandWorld::unload(bool flat)
     }
 }
 
-bool LandWorld::loaded(bool flat) const
+bool LandWorld::loaded(WorldKind kind) const
 {
-    return (flat ? m_flat : m_scenery) != nullptr;
+    return sceneOf(kind) != nullptr;
 }
 
-bool LandWorld::solidAt(bool flat, float x, float y, float z) const
+bool LandWorld::solidAt(WorldKind kind, float x, float y, float z) const
 {
-    const Scene *s = flat ? m_flat.get() : m_scenery.get();
+    const Scene *s = sceneOf(kind);
     if (!s || !s->gridReady)
         return false;
     // Only the grid's own blocks: get() takes everything under its lowest
@@ -225,18 +228,20 @@ namespace
 {
 // What a save of this island must have been made by (WorldSave.h): the
 // files that shape it, built when they were.
-std::string saveKey(bool flat)
+const char *const kSaveNames[kWorldKinds] = {"island", "flat", "canyon", "park"};
+
+std::string saveKey(WorldKind kind)
 {
-    return std::string(flat ? "flat " : "island ") + __DATE__ " " __TIME__ + " | " +
+    return std::string(kSaveNames[static_cast<int>(kind)]) + " " + __DATE__ " " __TIME__ + " | " +
            Land::buildStamps() + " | " + OceanWorld::buildStamp() + " | " +
            WorldShape::buildStamp() + " | " + WaterFlow::buildStamp() + " | " +
            PixelArt::buildStamp() + " | " + std::to_string(kSizeX) + "x" + std::to_string(kSizeY) +
            "x" + std::to_string(kSizeZ);
 }
 
-const char *saveName(bool flat)
+const char *saveName(WorldKind kind)
 {
-    return flat ? "flat" : "island";
+    return kSaveNames[static_cast<int>(kind)];
 }
 
 std::vector<std::vector<unsigned char> *> gridLayers(Grid &g)
@@ -280,10 +285,10 @@ bool loadExtras(WorldSave::Reader &save, Extras &e)
            save.raw(e.temple, sizeof(e.temple)) && save.raw(&e.hasTemple, sizeof(e.hasTemple));
 }
 
-bool loadGrid(Grid &g, Extras &e, bool flat)
+bool loadGrid(Grid &g, Extras &e, WorldKind kind)
 {
     WorldSave::Reader save;
-    if (!save.open(saveName(flat), saveKey(flat)))
+    if (!save.open(saveName(kind), saveKey(kind)))
         return false;
     for (std::vector<unsigned char> *layer : gridLayers(g))
         if (!save.layer(*layer))
@@ -291,27 +296,27 @@ bool loadGrid(Grid &g, Extras &e, bool flat)
     return loadExtras(save, e) && save.done();
 }
 
-void saveGrid(Grid &g, const Extras &e, bool flat)
+void saveGrid(Grid &g, const Extras &e, WorldKind kind)
 {
-    WorldSave::Writer save(saveKey(flat));
+    WorldSave::Writer save(saveKey(kind));
     for (std::vector<unsigned char> *layer : gridLayers(g))
         save.layer(*layer);
     saveExtras(save, e);
-    save.finish(saveName(flat));
+    save.finish(saveName(kind));
 }
 } // namespace
 
 // Runs on the worker thread: reads the grid from its save, or makes it and
 // saves it, unless it is already there; then meshes it chunk by chunk and
 // hands each chunk over.
-void LandWorld::buildScene(Scene &s, bool flat)
+void LandWorld::buildScene(Scene &s, WorldKind kind)
 {
     if (!s.gridReady)
     {
         s.fromSave = true;
-        if (loadGrid(s.grid, s.extras, flat))
+        if (loadGrid(s.grid, s.extras, kind))
         {
-            if (!flat)
+            if (kind == WorldKind::GrandTour)
             {
                 placeForagers(s.grid, s.extras.foragers);
                 s.prepareGarden();
@@ -325,8 +330,12 @@ void LandWorld::buildScene(Scene &s, bool flat)
     {
         s.grid = Grid();
         s.extras = Extras();
-        if (flat)
+        if (kind == WorldKind::Flat)
             buildFlat(s.grid);
+        else if (kind == WorldKind::Canyon)
+            buildCanyon(s.grid);
+        else if (kind == WorldKind::Park)
+            buildPark(s.grid);
         else
         {
             BuildProgress progress;
@@ -336,8 +345,8 @@ void LandWorld::buildScene(Scene &s, bool flat)
         }
         if (s.cancel)
             return; // half built: made again from the start next time
-        saveGrid(s.grid, s.extras, flat);
-        if (!flat)
+        saveGrid(s.grid, s.extras, kind);
+        if (kind == WorldKind::GrandTour)
         {
             placeForagers(s.grid, s.extras.foragers);
             s.prepareGarden();
@@ -414,19 +423,19 @@ void LandWorld::buildScene(Scene &s, bool flat)
     s.meshingDone = true;
 }
 
-void LandWorld::begin(bool flat)
+void LandWorld::begin(WorldKind kind)
 {
-    std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
-    if (!slot)
-        slot.reset(new Scene);
-    if (!slot->built && !slot->worker.joinable())
-        slot->worker = std::thread(&LandWorld::buildScene, std::ref(*slot), flat);
+    std::unique_ptr<Scene> &place = slot(kind);
+    if (!place)
+        place.reset(new Scene);
+    if (!place->built && !place->worker.joinable())
+        place->worker = std::thread(&LandWorld::buildScene, std::ref(*place), kind);
 }
 
-bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
+bool LandWorld::takePacked(WorldKind kind, float seconds, std::vector<PackedChunk> &chunks)
 {
-    begin(flat);
-    Scene &s = *(flat ? m_flat : m_scenery);
+    begin(kind);
+    Scene &s = *slot(kind);
     if (s.built)
         return true;
     // the textures by number: each range keeps its batch's LandTextures index
@@ -485,10 +494,10 @@ bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &c
     }
 }
 
-bool LandWorld::prepare(bool flat, float seconds)
+bool LandWorld::prepare(WorldKind kind, float seconds)
 {
-    begin(flat);
-    Scene &s = *(flat ? m_flat : m_scenery);
+    begin(kind);
+    Scene &s = *slot(kind);
     if (s.built)
         return true;
 
@@ -557,9 +566,9 @@ bool LandWorld::prepare(bool flat, float seconds)
     }
 }
 
-float LandWorld::progress(bool flat) const
+float LandWorld::progress(WorldKind kind) const
 {
-    const Scene *s = (flat ? m_flat : m_scenery).get();
+    const Scene *s = sceneOf(kind);
     if (!s)
         return 0.0f;
     if (s->built)
@@ -574,19 +583,19 @@ float LandWorld::progress(bool flat) const
     return 0.7f * grid + 0.2f * meshed + 0.1f * fminf(1.0f, lists * 1.25f);
 }
 
-bool LandWorld::loadingSave(bool flat) const
+bool LandWorld::loadingSave(WorldKind kind) const
 {
-    const Scene *s = (flat ? m_flat : m_scenery).get();
+    const Scene *s = sceneOf(kind);
     return s && s->fromSave;
 }
 
-LandWorld::Scene &LandWorld::scene(bool flat)
+LandWorld::Scene &LandWorld::scene(WorldKind kind)
 {
     // a caller that cannot wait: finish the build now
-    while (!prepare(flat, 1.0f))
+    while (!prepare(kind, 1.0f))
     {
     }
-    return *(flat ? m_flat : m_scenery);
+    return *slot(kind);
 }
 
 void LandWorld::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack)
@@ -642,7 +651,7 @@ PixelArt::Image LandWorld::pictureOf(int texture) const
     return LandTextures::make(texture);
 }
 
-void LandWorld::draw(bool flat, bool shadowPass, float time, float show)
+void LandWorld::draw(WorldKind kind, bool shadowPass, float time, float show)
 {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
     // a new pack: its pictures go into the same texture names, which the
@@ -654,7 +663,7 @@ void LandWorld::draw(bool flat, bool shadowPass, float time, float show)
                                  LandTextures::repeatsVertically(t));
         m_texturesStale = false;
     }
-    const Scene &s = scene(flat);
+    const Scene &s = scene(kind);
     glEnable(GL_TEXTURE_2D);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     const Frustum view = Frustum::current();
@@ -689,7 +698,7 @@ void LandWorld::draw(bool flat, bool shadowPass, float time, float show)
             if (view.sees(c.lo, c.hi))
                 m_visible.push_back(&c.plant);
         s.arena.draw(m_visible, BlockMesh::drawWindow());
-        if (!flat)
+        if (kind == WorldKind::GrandTour)
             drawMoving(time, show);
     }
     glDisable(GL_ALPHA_TEST);
@@ -697,21 +706,21 @@ void LandWorld::draw(bool flat, bool shadowPass, float time, float show)
     glPopAttrib();
 }
 
-void LandWorld::drawWater(bool flat)
+void LandWorld::drawWater(WorldKind kind)
 {
-    drawSeeThrough(flat, true);
+    drawSeeThrough(kind, true);
 }
 
-void LandWorld::drawGlass(bool flat)
+void LandWorld::drawGlass(WorldKind kind)
 {
-    drawSeeThrough(flat, false);
+    drawSeeThrough(kind, false);
 }
 
-void LandWorld::drawSeeThrough(bool flat, bool withWater)
+void LandWorld::drawSeeThrough(WorldKind kind, bool withWater)
 {
-    if (!(flat ? m_flat : m_scenery) || !(flat ? m_flat : m_scenery)->built)
+    if (!sceneOf(kind) || !sceneOf(kind)->built)
         return;
-    const Scene &s = flat ? *m_flat : *m_scenery;
+    const Scene &s = *sceneOf(kind);
     const Frustum view = Frustum::current();
     m_visible.clear();
     for (const LandChunk &c : s.chunks)
@@ -726,11 +735,11 @@ void LandWorld::drawSeeThrough(bool flat, bool withWater)
     s.arena.drawSeeThrough(m_visible, BlockMesh::drawWindow());
 }
 
-void LandWorld::drawWaterSurface(bool flat)
+void LandWorld::drawWaterSurface(WorldKind kind)
 {
-    if (!(flat ? m_flat : m_scenery) || !(flat ? m_flat : m_scenery)->built)
+    if (!sceneOf(kind) || !sceneOf(kind)->built)
         return;
-    const Scene &s = flat ? *m_flat : *m_scenery;
+    const Scene &s = *sceneOf(kind);
     const Frustum view = Frustum::current();
     m_visible.clear();
     for (const LandChunk &c : s.chunks)
@@ -739,11 +748,11 @@ void LandWorld::drawWaterSurface(bool flat)
     s.arena.draw(m_visible, BlockMesh::drawWindow());
 }
 
-bool LandWorld::waterInView(bool flat) const
+bool LandWorld::waterInView(WorldKind kind) const
 {
-    if (!(flat ? m_flat : m_scenery) || !(flat ? m_flat : m_scenery)->built)
+    if (!sceneOf(kind) || !sceneOf(kind)->built)
         return false;
-    const Scene &s = flat ? *m_flat : *m_scenery;
+    const Scene &s = *sceneOf(kind);
     const Frustum view = Frustum::current();
     for (const LandChunk &c : s.chunks)
         if (c.hasWater && view.sees(c.waterLo, c.waterHi))
@@ -751,9 +760,9 @@ bool LandWorld::waterInView(bool flat) const
     return false;
 }
 
-bool LandWorld::waterRound(bool flat, const float eye[3]) const
+bool LandWorld::waterRound(WorldKind kind, const float eye[3]) const
 {
-    const Scene *s = (flat ? m_flat : m_scenery).get();
+    const Scene *s = sceneOf(kind);
     if (!s || !s->built)
         return false;
     for (const LandChunk &c : s->chunks)

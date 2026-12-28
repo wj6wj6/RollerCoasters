@@ -362,6 +362,7 @@ struct StaticMesh
     unsigned int indexBuffer = 0;
     bool bufferStale = true;
     Shapes shapes[TrainModel::kMaxSubdivision + 1]; // 0: the block game's boxes
+    MeshRange cube;                                 // edge 1, round the origin (props)
 } gMesh;
 
 // How often the train's shapes are subdivided (setSubdivision()).
@@ -369,6 +370,18 @@ struct StaticMesh
 std::atomic<int> gSubdivision{0};
 
 TrainModel::PlacementCache gPlacement;
+// The track trials' boxes and derailed cars (setProps(), setDerailed()).
+std::vector<TrainModel::Prop> gProps;
+std::vector<std::array<float, 16>> gDerailed;
+
+// Where the cars are: on the track, unless they have left it.
+void placeCars(const CTrack &track, TrackSplineType splineType)
+{
+    gPlacement.update(track, splineType);
+    if (gPlacement.valid && gDerailed.size() == static_cast<size_t>(kVehicles))
+        for (size_t car = 0; car < gDerailed.size(); ++car)
+            std::copy(gDerailed[car].begin(), gDerailed[car].end(), gPlacement.cars[car].frame);
+}
 
 void appendQuad(std::vector<TrainVertex> &out, float nx, float ny, float nz, const float (&c)[4][5],
                 float texW, float texH)
@@ -915,6 +928,12 @@ void ensureMesh()
         return;
     for (int level = 0; level <= TrainModel::kMaxSubdivision; ++level)
         gMesh.shapes[level] = buildShapes(gMesh.vertices, {level, false});
+    // (last, so everything before it is where it was)
+    const size_t start = gMesh.vertices.size();
+    const float whole[4] = {0, 0, 16, 16};
+    const float half = 0.5f / kPx;
+    appendPanelBox(gMesh.vertices, -half, -half, -half, half, half, half, whole, 16.0f, 16.0f);
+    gMesh.cube = makeRange(start, gMesh.vertices.size());
     gMesh.bufferStale = true;
 }
 
@@ -1185,6 +1204,19 @@ void addTrain(std::vector<TrainModel::Part> &out, const Shapes &shapes, float ti
     }
 }
 
+void addProps(std::vector<TrainModel::Part> &out)
+{
+    for (const TrainModel::Prop &prop : gProps)
+    {
+        addPart(out, gMesh.cube, -1, prop.model);
+        TrainModel::Part &part = out.back();
+        part.warm = 0.0f;
+        part.glow = prop.glow;
+        part.material = prop.material;
+        std::copy(prop.colour, prop.colour + 3, part.colour);
+    }
+}
+
 // Which corners of the quads are the same point, and which of their edges
 // the same edge, so paintCage() draws each once.
 class Welded
@@ -1376,7 +1408,7 @@ void TrainModel::vehiclePositions(const CTrack &track, TrackSplineType splineTyp
 {
     out.clear();
     // the same placements draw() uses, worked out once a frame
-    gPlacement.update(track, splineType);
+    placeCars(track, splineType);
     if (!gPlacement.valid)
         return;
     for (const CarPlacement &car : gPlacement.cars)
@@ -1518,6 +1550,7 @@ void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, floa
     if (mesh.empty())
         return;
     addTrain(control, cageShapes[gSubdivision], time);
+    mesh.resize(control.size()); // (the props have no cage)
 
     // Only the vehicle that looks biggest in the window, and the next one if
     // it stands clear of it: with no depth, the lines of cars one behind the
@@ -1648,19 +1681,43 @@ void TrainModel::parts(const CTrack &track, TrackSplineType splineType, float ti
     out.clear();
     if (track.points.size() < 4)
         return;
-    gPlacement.update(track, splineType);
+    placeCars(track, splineType);
     if (!gPlacement.valid)
         return;
     ensureMesh();
     if (gTextures.stale)
         makePictures(); // which layout each rider's skin wants
     addTrain(out, gMesh.shapes[gSubdivision], time);
+    addProps(out);
 }
 
-void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time)
+void TrainModel::propParts(std::vector<Part> &out)
+{
+    out.clear();
+    ensureMesh();
+    addProps(out);
+}
+
+void TrainModel::setProps(std::vector<Prop> props)
+{
+    gProps = std::move(props);
+}
+
+void TrainModel::setDerailed(const std::vector<std::array<float, 16>> &cars)
+{
+    if (!gDerailed.empty() && cars.empty())
+        gPlacement.valid = false; // back onto the rails
+    gDerailed = cars;
+}
+
+void TrainModel::draw(const CTrack &track, TrackSplineType splineType, bool shadowPass, float time,
+                      bool withTrain)
 {
     static std::vector<Part> list; // kept, so its memory is too
-    parts(track, splineType, time, list);
+    if (withTrain)
+        parts(track, splineType, time, list);
+    else
+        propParts(list);
     if (list.empty())
         return;
     gShadowPass = shadowPass;

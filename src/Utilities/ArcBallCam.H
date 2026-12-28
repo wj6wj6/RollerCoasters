@@ -52,6 +52,7 @@
 
 #include "3DUtils.h"
 #include "Input.H"
+#include "Pnt3f.H"
 #include "../Render/Common/MatrixMath.h"
 #include <chrono>
 
@@ -120,6 +121,8 @@ class ArcBallCam
     // not be available when we instantiate this - be sure to use setup!
     ArcBallCam();
     ~ArcBallCam();
+    ArcBallCam(const ArcBallCam &) = delete;
+    ArcBallCam &operator=(const ArcBallCam &) = delete;
 
   public:
     // Change the field of view (degrees) without moving the camera.
@@ -131,6 +134,29 @@ class ArcBallCam
     {
         return fieldOfView;
     }
+
+    // Orbits round `target` (the middle of the world without it), seen from
+    // `distance` away in the direction (x, z) from it, looking down by
+    // `pitchDegrees`; a double click comes back to this. forgetTarget() before
+    // setup(): the middle of the world again.
+    void lookFrom(const float at[3], float x, float z, float pitchDegrees, float distance);
+    void lookFrom(const Pnt3f &eye, const Pnt3f &at); // the same, from a place
+    void forgetTarget();
+
+    // Where it is and what it orbits, to come back to later: not the field of
+    // view, nor a drag or a zoom going on (the timer of those is this
+    // object's own, so the camera itself is not copied).
+    struct Place
+    {
+        Quat turn;
+        float eye[3] = {0.0f, 0.0f, 0.0f};
+        float homeDistance = 0.0f;
+        bool aimed = false;
+        float target[3] = {0.0f, 0.0f, 0.0f};
+        float homeYaw = 0.0f, homePitch = 0.0f;
+    };
+    Place place() const;
+    void comeBack(const Place &to);
 
     // you must call setup before doing anything!
     void setup(Viewport *wind,
@@ -250,6 +276,11 @@ class ArcBallCam
     float isx; // save a preferred rotation to return to
     float isy;
     float isz;
+
+    // lookFrom(): what it orbits, and the turn it began with
+    bool aimed = false;
+    float target[3] = {0.0f, 0.0f, 0.0f};
+    float homeYaw = 0.0f, homePitch = 0.0f;
 
     Viewport *wind; // Draw window
 };

@@ -156,7 +156,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
     GLenum glError = GL_NO_ERROR;
     {
         LandWorld world;
-        while (!world.prepare(false, 1.0f))
+        while (!world.prepare(WorldKind::GrandTour, 1.0f))
         {
         }
         TrackRenderer rails;
@@ -186,8 +186,8 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
                 if (!lighting.cascadeNeedsUpdate(cascade))
                     continue;
                 lighting.beginShadowPass(cascade);
-                world.draw(false, true, kSeconds);
-                world.drawSupports(path, true);
+                world.draw(WorldKind::GrandTour, true, kSeconds);
+                world.drawSupports(WorldKind::GrandTour, path, true);
                 glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f);
                 rails.draw(track, kSpline, true);
                 if (cascade == 0 || lighting.farShadowHasTrain())
@@ -205,8 +205,8 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
             glLoadMatrixf(cam.view);
             glEnable(GL_DEPTH_TEST);
             lighting.begin(frame);
-            world.draw(false, false, kSeconds);
-            world.drawSupports(path, false);
+            world.draw(WorldKind::GrandTour, false, kSeconds);
+            world.drawSupports(WorldKind::GrandTour, path, false);
             glMultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f); // LandWorld's setGlow(0)
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kSeconds);
@@ -230,10 +230,10 @@ bool drawOpenGL(const CTrack &track, const std::vector<float> &path,
             glMatrixMode(GL_MODELVIEW);
             lookAt(above, ground, north, view);
             glLoadMatrixf(view);
-            const bool seenFromAbove = world.waterInView(false);
+            const bool seenFromAbove = world.waterInView(WorldKind::GrandTour);
             lookAt(above, sky, north, view);
             glLoadMatrixf(view);
-            const bool seenLookingUp = world.waterInView(false);
+            const bool seenLookingUp = world.waterInView(WorldKind::GrandTour);
             expect(seenFromAbove && !seenLookingUp,
                    "the water on land is in view looking down on the island, not looking up");
         }
@@ -372,14 +372,15 @@ int main(int argc, char **argv)
     std::vector<VulkanTerrain::Picture> movingPictures;
     {
         LandWorld world;
-        while (!world.takePacked(false, 1.0f, chunks))
+        while (!world.takePacked(WorldKind::GrandTour, 1.0f, chunks))
         {
         }
-        expect(world.supportsPacked(path, trestles), "the demo ride stands on trestles");
+        expect(world.supportsPacked(WorldKind::GrandTour, path, trestles),
+               "the demo ride stands on trestles");
         // step 10b: what moves, kept after the island is let go of
         std::shared_ptr<const LandWorld::Moving> movers = world.moving();
         expect(movers != nullptr, "the island's moving things are there once it is built");
-        world.unload(false);
+        world.unload(WorldKind::GrandTour);
         if (movers)
         {
             LandWorld::movingPacked(*movers, kSeconds, moving);

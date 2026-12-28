@@ -51,7 +51,7 @@ bool TrainView::vulkanTrackChanged()
 {
     std::vector<float> key;
     key.reserve(m_pTrack->points.size() * 3 + 2);
-    for (const ControlPoint &p : m_pTrack->points)
+    for (const ControlPoint &p : shownTrack().points)
         for (float v : {p.pos.x, p.pos.y, p.pos.z})
             key.push_back(v);
     key.push_back(static_cast<float>(tw->settings.spline));
@@ -199,21 +199,21 @@ bool TrainView::vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool 
 {
     const VulkanScene::Frame &frame = shot.frame;
     const SceneSettings &s = tw->settings;
-    // A world not there yet (or the other island, also straight from this
+    // A world not there yet (or another island, also straight from this
     // one with the Scenery switch): all of it on a thread of its own, so
     // the window draws the loading screen from this frame on.
     const TrackSplineType spline = static_cast<TrackSplineType>(s.spline);
-    if (!game.hasWorld(!sceneryOn()))
+    if (!game.hasWorld(s.world))
     {
         VulkanScene::Order order;
-        order.setup.flat = !sceneryOn();
+        order.setup.kind = s.world;
         // a new track stands on the scenery's trestles, and the Chase
         // camera asks where the blocks are (VulkanScene::solidAt)
         order.setup.keepWorld = true;
         order.setup.pack = m_texturePack;
         order.setup.shadowFineSize = frame.shadowFineSize;
         order.setup.shadowFarSize = frame.shadowFarSize;
-        order.track = *m_pTrack;
+        order.track = shownTrack();
         order.spline = spline;
         order.adaptive = s.adaptiveTrack;
         order.frame = frame;
@@ -239,7 +239,7 @@ bool TrainView::vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool 
             return false;
         // the track, when it is not the one the world has
         if (vulkanTrackChanged())
-            scene->setTrack(*m_pTrack, spline, s.adaptiveTrack);
+            scene->setTrack(shownTrack(), spline, s.adaptiveTrack);
         m_vulkanRailSamples = scene->railSampleCount();
         m_vulkanUniformSamples = scene->uniformSampleCount();
         // (the sea floor, when Water is first turned on while playing)
@@ -281,11 +281,14 @@ void TrainView::vulkanWorld(VulkanShot &shot)
     const bool track = m_pTrack->points.size() >= 4;
     frame.track = m_pTrack;
     frame.showRide = track;
-    if (track && s.camera != CameraView::Train)
+    if (track)
     {
-        TrainModel::parts(*m_pTrack, static_cast<TrackSplineType>(s.spline), animationTime(),
-                          m_vulkanTrain);
-        frame.train = &m_vulkanTrain;
+        if (s.camera != CameraView::Train)
+            TrainModel::parts(*m_pTrack, static_cast<TrackSplineType>(s.spline), animationTime(),
+                              m_vulkanTrain);
+        else
+            TrainModel::propParts(m_vulkanTrain); // (the track trials' boxes)
+        frame.train = m_vulkanTrain.empty() ? nullptr : &m_vulkanTrain;
     }
     frame.trestles = sceneryOn();
     // step 10h: with Lighting off, what drawFrame() adds (the same rules)
@@ -296,6 +299,12 @@ void TrainView::vulkanWorld(VulkanShot &shot)
     if (editor.canEdit())
     {
         ControlPointShape::parts(*m_pTrack, editor.selectedCube, m_vulkanPoints);
+        // (one for each point: only those that may be moved)
+        size_t kept = 0;
+        for (size_t i = 0; i < m_vulkanPoints.size(); ++i)
+            if (editor.allowed(static_cast<int>(i)))
+                m_vulkanPoints[kept++] = m_vulkanPoints[i];
+        m_vulkanPoints.resize(kept);
         frame.points = &m_vulkanPoints;
     }
 }

@@ -34,8 +34,10 @@
                   animals, balloons) is drawn every frame from boxes. The
                   clouds are the sky's (PostEffects).
 
-                  The flat variant is the plain grass island the track
-                  editor works on: level ground and a few trees.
+                  There are two more islands (WorldKind): the plain grass one
+                  the track editor works on, level ground and a few trees,
+                  and Coaster Canyon, the red rock of the track trials
+                  (LandCanyon.cpp).
 
 *************************************************************************/
 #pragma once
@@ -48,6 +50,7 @@
 #include "LandTextures.h"
 #include "Mobs.h"
 #include "PixelArt.h"
+#include "WorldShape.h"
 
 namespace TexturePack
 {
@@ -69,20 +72,20 @@ class LandWorld
     // Let go of one island altogether, its blocks and its vertex buffers
     // (deleted in the current context), as a block game unloads a world it
     // has left. The next prepare() reads it from its save again.
-    void unload(bool flat);
-    bool loaded(bool flat) const;
+    void unload(WorldKind kind);
+    bool loaded(WorldKind kind) const;
 
     // Starts building the island on a thread of its own, if it is neither
     // there nor being built: what prepare() and takePacked() do first, for a
     // caller with other work to do meanwhile (VulkanScene::beginLoad).
-    void begin(bool flat);
+    void begin(WorldKind kind);
 
     // Gets the island ready to draw without holding up the window: the
     // first call starts building it on a thread of its own (the scenery
     // takes a second or two, many more in a Debug build); each call then
     // turns what is built into vertex buffers for up to the given seconds.
     // True once it is all ready. draw() builds whatever is left at once.
-    bool prepare(bool flat, float seconds);
+    bool prepare(WorldKind kind, float seconds);
 
     // For a renderer without OpenGL (VulkanTerrain, step 5 of the move to
     // Vulkan): the island's chunks as packed meshes in memory, a range's
@@ -92,54 +95,53 @@ class LandWorld
     // once every chunk has been handed over. No OpenGL; use one LandWorld
     // either for this or for drawing, not both.
     using PackedChunk = BlockMesh::PackedChunk;
-    bool takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks);
+    bool takePacked(WorldKind kind, float seconds, std::vector<PackedChunk> &chunks);
 
     // How far the island is from ready, 0..1, for a loading screen (which
     // may ask from another thread than takePacked()'s, once begin() is done).
-    float progress(bool flat) const;
+    float progress(WorldKind kind) const;
 
     // True while the island is being read from its save (WorldSave.h)
     // rather than generated.
-    bool loadingSave(bool flat) const;
+    bool loadingSave(WorldKind kind) const;
 
-    // Draws the island. flat: the level editor island instead of the
-    // scenery. shadowPass: only the solid blocks, for the shadow map.
+    // Draws the island. shadowPass: only the solid blocks, for the shadow map.
     // time (seconds) moves the water and the animals.
-    void draw(bool flat, bool shadowPass, float time, float show = -1);
+    void draw(WorldKind kind, bool shadowPass, float time, float show = -1);
 
     // The see-through water blocks (streams, falls, ponds). Call after
     // everything else is drawn, outside the shadow pass: they are blended
     // over what is behind them.
-    void drawWater(bool flat);
+    void drawWater(WorldKind kind);
 
     // The same water's faces only (no textures, colour or blending), for a
     // caller that draws them with its own shader: the sea's (PostEffects).
-    void drawWaterSurface(bool flat);
+    void drawWaterSurface(WorldKind kind);
     // Would drawWaterSurface() draw anything for the current OpenGL
     // matrices: is some pond, stream or fall's box in view? The post
     // effects copy the whole picture for that water only when it is.
-    bool waterInView(bool flat) const;
+    bool waterInView(WorldKind kind) const;
     // May `eye` be in that water (BlockMesh::maybeInWater)?
-    bool waterRound(bool flat, const float eye[3]) const;
+    bool waterRound(WorldKind kind, const float eye[3]) const;
     // The see-through glass only, as drawWater() draws it, for when the
     // water is drawn with drawWaterSurface().
-    void drawGlass(bool flat);
+    void drawGlass(WorldKind kind);
 
     // Stands the track on wooden trestles, one every 16 units along it
     // wherever it is above the water and well above the ground; off the
     // island the posts go down to the sea bed. path: points along the whole
     // track about a unit apart, x, y, z for each. The trestles are worked
-    // out again only when the path changes.
-    void drawSupports(const std::vector<float> &path, bool shadowPass);
+    // out again only when the path or the island changes.
+    void drawSupports(WorldKind kind, const std::vector<float> &path, bool shadowPass);
 
     // The same trestles as one packed mesh in memory (its solid), for a
     // renderer without OpenGL (step 10a of the move to Vulkan), a range's
     // texture being its LandTextures number, as takePacked() gives them.
-    // False, with nothing set, until the scenery's grid is complete (they
+    // False, with nothing set, until that island's grid is complete (they
     // stand on it) or when there are none. Like takePacked(), for a
     // LandWorld that is not drawn with OpenGL (drawSupports() would plan
     // and build its own again after it).
-    bool supportsPacked(const std::vector<float> &path, PackedChunk &out);
+    bool supportsPacked(WorldKind kind, const std::vector<float> &path, PackedChunk &out);
 
     // Step 10b of the move to Vulkan: what moves on the scenery island (the
     // windmill's sails, the animals, the hot-air balloons, the cherry
@@ -154,6 +156,31 @@ class LandWorld
     // solid) in world space; a range's texture is one of the numbers below.
     // The box round them in lo and hi. No OpenGL.
     static void movingPacked(const Moving &moving, float time, PackedChunk &out, float show = -1);
+    // What there is to photograph of them at `time` (PhotoGame.h numbers its
+    // album the same way): the animals, the balloons and the windmill, each a
+    // ball round it. No OpenGL.
+    enum SightKind
+    {
+        SIGHT_SHEEP, // the first five as Mobs::Kind
+        SIGHT_PIG,
+        SIGHT_COW,
+        SIGHT_CHICKEN,
+        SIGHT_BEE,
+        SIGHT_PARROT,
+        SIGHT_PANDA, // and these four
+        SIGHT_GOAT,
+        SIGHT_FROG,
+        SIGHT_STRIDER,
+        SIGHT_BALLOON,
+        SIGHT_WINDMILL
+    };
+    struct Sight
+    {
+        SightKind kind;
+        float at[3];
+        float radius;
+    };
+    static std::vector<Sight> sights(const Moving &moving, float time);
     // The textures' numbers: LandTextures' own, then the animals' skins
     // (kMovingSkins + Mobs::Skin), then plain white (the petals, the
     // burner's flame), kMovingTextures in all.
@@ -190,11 +217,11 @@ class LandWorld
     // A box around the blocks that cast shadows.
     static void shadowBounds(float lo[3], float hi[3]);
 
-    // Is there a block (not water) at (x, y, z) of the scenery's or the flat
-    // island's grid? False until that grid is complete, and outside the grid
+    // Is there a block (not water) at (x, y, z) of that island's
+    // grid? False until that grid is complete, and outside the grid
     // (below its lowest layer the sea floor is OceanWorld's). For keeping
     // the Chase camera out of the rock.
-    bool solidAt(bool flat, float x, float y, float z) const;
+    bool solidAt(WorldKind kind, float x, float y, float z) const;
 
     // For tests: how many of the given points (x, y, z for each, a path the
     // train follows) have a block or a plant within the train's reach. The
@@ -230,12 +257,13 @@ class LandWorld
     BlockMesh::Batches supportBatches() const;
     std::vector<Trestle> m_trestles;
     std::vector<float> m_supportPath;
-    struct Supports; // their mesh
+    WorldKind m_supportKind = WorldKind::GrandTour; // the island they stand on
+    struct Supports;                                // their mesh
     std::unique_ptr<Supports> m_supports;
 
     struct Scene;
-    static void buildScene(Scene &scene, bool flat);
-    Scene &scene(bool flat);
+    static void buildScene(Scene &scene, WorldKind kind);
+    Scene &scene(WorldKind kind);
     // the moving things with OpenGL, from movingPacked()'s mesh, made again
     // only for another time (the reflection draws the same as the view)
     void drawMoving(float time, float show);
@@ -244,10 +272,18 @@ class LandWorld
     float m_movingTime = -1.0f, m_movingShow = -1.0f;
     bool m_movingBuilt = false;
 
-    std::unique_ptr<Scene> m_scenery;
-    std::unique_ptr<Scene> m_flat;
+    // the islands, each null until it is begun
+    std::unique_ptr<Scene> m_scenes[kWorldKinds];
+    std::unique_ptr<Scene> &slot(WorldKind kind)
+    {
+        return m_scenes[static_cast<int>(kind)];
+    }
+    const Scene *sceneOf(WorldKind kind) const
+    {
+        return m_scenes[static_cast<int>(kind)].get();
+    }
     // drawWater() and drawGlass(): the glass, and the water as well
-    void drawSeeThrough(bool flat, bool withWater);
+    void drawSeeThrough(WorldKind kind, bool withWater);
 
     std::vector<unsigned int> m_textures;
     std::shared_ptr<const TexturePack::Pack> m_pack;

@@ -2,11 +2,13 @@
 // without a window: selecting and dragging a point, G and Esc, tilting, one undo step for each
 // change, adding a point on the track, and in Fly building at the crosshair and carrying a
 // point along with the view.
+#include "EditRules.h"
 #include "PointEditor.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "Expect.h"
@@ -62,8 +64,47 @@ class TestView final : public TestSceneView
         y = static_cast<int>(std::lround(sy));
     }
 
+    EditRules *rules() const override
+    {
+        return m_rules;
+    }
+
     std::vector<ui::Vertex> aids;
     PointEditor editor{*this, cameras};
+    EditRules *m_rules = nullptr; // (none: everything may be edited)
+};
+
+// Only one point may be moved, none lower than `floor`, and none put in
+// (without `room`) or taken away.
+class TestRules final : public EditRules
+{
+  public:
+    bool movable(int point) const override
+    {
+        return point == only;
+    }
+    bool mayInsert(int, std::string &why) const override
+    {
+        why = "no more points";
+        return room;
+    }
+    bool mayRemove(int, std::string &why) const override
+    {
+        why = "it is needed";
+        return false;
+    }
+    Pnt3f held(const Pnt3f &position) const override
+    {
+        return Pnt3f(position.x, std::fmax(position.y, floor), position.z);
+    }
+    void refused(const std::string &why) override
+    {
+        said = why;
+    }
+    int only = 1;
+    bool room = false;
+    float floor = 0.0f;
+    std::string said;
 };
 
 bool samePlace(const Pnt3f &a, const Pnt3f &b, float within = 1.0e-4f)
@@ -229,12 +270,54 @@ void checkFly()
     expect(view.m_track.points.size() == count && view.steps == 4,
            "left removes the point at the crosshair, one undo step");
 }
+
+// The track trials' rules (EditRules): what they do not allow does not
+// happen, and is no undo step.
+void checkRules()
+{
+    TestView view;
+    TestRules rules;
+    view.m_rules = &rules;
+    PointEditor &editor = view.editor;
+    view.frame();
+    int x = 0, y = 0;
+    view.pixelOf(view.m_track.points[0].pos, x, y);
+    view.send(mouseEvent(InputType::Push, x, y, Mouse::Left));
+    view.send(mouseEvent(InputType::Release, x, y, Mouse::Left));
+    expect(editor.selectedCube < 0 && !editor.allowed(0), "a fixed point is not picked");
+    view.pixelOf(view.m_track.points[1].pos, x, y);
+    rules.floor = view.m_track.points[1].pos.y - 1.0f;
+    view.send(mouseEvent(InputType::Push, x, y, Mouse::Left));
+    expect(editor.selectedCube == 1, "one that may be moved is");
+    view.send(mouseEvent(InputType::Drag, x, y + 120));
+    view.send(mouseEvent(InputType::Release, x, y + 120, Mouse::Left));
+    expect(std::fabs(view.m_track.points[1].pos.y - rules.floor) < 1.0e-4f && view.steps == 1,
+           "and is held where the rules let it go");
+    expect(!editor.removable(1) && rules.said == "it is needed", "why it may not be removed");
+
+    // building in Fly: the click is refused, the track as it was
+    const size_t count = view.m_track.points.size();
+    editor.selectedCube = -1;
+    view.m_settings.camera = CameraView::Fly;
+    view.cameraChanged();
+    view.frame();
+    editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count && view.steps == 1 && rules.said == "no more points",
+           "no point is added, and it says why");
+    rules.room = true;
+    rules.floor = 400.0f;
+    editor.flyBuildClick(Mouse::Right);
+    expect(view.m_track.points.size() == count + 1 && editor.selectedCube >= 0 &&
+               view.m_track.points[static_cast<size_t>(editor.selectedCube)].pos.y == rules.floor,
+           "a new point is put where the rules let it be");
+}
 } // namespace
 
 int main()
 {
     checkWorld();
     checkFly();
+    checkRules();
     if (failures > 0)
         std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;

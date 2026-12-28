@@ -10,6 +10,7 @@
 #pragma once
 
 #include "GraphicsSettings.h"
+#include "WorldShape.h"
 
 enum class CameraView
 {
@@ -41,6 +42,7 @@ struct SceneSettings
     // rails from adaptive subdivision (many pieces in bends, few on
     // straights), or a fixed 48 pieces per control-point segment
     bool adaptiveTrack = true;
+    bool laying = false;      // Track Rush (RunPlay): it draws its rails itself
     bool showSamples = false; // draw the rails' sample points over the scene
 
     // How finely the picture is drawn: Options > Video Settings (the
@@ -54,10 +56,14 @@ struct SceneSettings
     // everything that moves by itself stands still (the train, the sea, the
     // clouds, the rain...), the cameras do not: SceneClock.h
     bool frozen = false;
-    bool water = true;       // reflective ocean
-    int waves = 3;           // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
-    int reflect = 0;         // the water's optics: 0 the scene in passes, 1 the sky map alone
-    bool rain = false;       // wet ground, streaks and ripples
-    bool scenery = true;     // the island's scenery, or level grass
+    bool water = true; // reflective ocean
+    int waves = 3;     // WaveModel: 0 Gerstner, 1 height maps, 2 wave equation, 3 Blend
+    int reflect = 0;   // the water's optics: 0 the scene in passes, 1 the sky map alone
+    bool rain = false; // wet ground, streaks and ripples
+    WorldKind world = WorldKind::GrandTour; // which island
+    bool scenery() const                    // not the editor's level grass
+    {
+        return world != WorldKind::Flat;
+    }
     float timeOfDay = 15.0f; // hours, 0 to 24
 };

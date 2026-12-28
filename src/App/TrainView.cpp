@@ -174,6 +174,7 @@ TrainView::TrainView()
 //========================================================================
 {
     tw = 0;
+    m_noTrack.points.clear(); // (a new track has four)
     mouseCaptured = false;
     cameras.setup();
     PerfStats::setActive(&perf);
@@ -294,6 +295,8 @@ void TrainView::cameraChanged()
 //========================================================================
 int TrainView::handleInput(const InputEvent &e)
 {
+    if (tw->games.mouse(e))
+        return 1;
     // editing a control point sees every event before the camera does
     if (editor.editInProgress(e))
         return 1;
@@ -360,7 +363,7 @@ int TrainView::handleInput(const InputEvent &e)
 // commands, then flying. True when used.
 bool TrainView::flyEvent(const InputEvent &e)
 {
-    if (mouseCaptured && capturedMouseEvent(e))
+    if (mouseCaptured && !tw->games.active() && capturedMouseEvent(e))
         return true;
     // Esc frees the mouse; it must not reach the window, which would close.
     if (e.type == InputType::KeyDown && e.key == Key::Escape)
@@ -509,6 +512,11 @@ void TrainView::redoEdit()
     tw->redoEdit();
 }
 
+EditRules *TrainView::rules() const
+{
+    return tw->trials.active() ? &tw->trials : nullptr;
+}
+
 void TrainView::removePoint()
 {
     deletePointCB(tw);
@@ -549,6 +557,10 @@ void TrainView::layOutEditOverlay()
     if (tw->settings.showCage && tw->settings.camera != CameraView::Train)
         TrainModel::paintCage(*m_pTrack, static_cast<TrackSplineType>(tw->settings.spline),
                               animationTime(), painter);
+
+    // the track trials: rock in the way, how the last ride went
+    if (tw->trials.active())
+        tw->trials.paint(painter);
 
     // placing a point, on the track or building in Fly
     const bool building = editor.flyBuilding();
@@ -926,7 +938,20 @@ bool TrainView::chaseBlocked(const Pnt3f &p) const
         const VulkanScene *world = tw->vulkan->world();
         return world && world->solidAt(p.x, p.y, p.z);
     }
-    return m_land.solidAt(!sceneryOn(), p.x, p.y, p.z) || m_ocean.solidAt(p.x, p.y, p.z);
+    return m_land.solidAt(tw->settings.world, p.x, p.y, p.z) || m_ocean.solidAt(p.x, p.y, p.z);
+}
+
+std::vector<LandWorld::Sight> TrainView::landSights()
+{
+    if (tw->vulkan)
+    {
+        const VulkanScene *world = tw->vulkan->world();
+        if (world && world->moving())
+            return LandWorld::sights(*world->moving(), animationTime());
+        return {};
+    }
+    const std::shared_ptr<const LandWorld::Moving> moving = m_land.moving();
+    return moving ? LandWorld::sights(*moving, animationTime()) : std::vector<LandWorld::Sight>();
 }
 
 //************************************************************************
@@ -948,6 +973,8 @@ void TrainView::drawStuff(bool doingShadows)
     {
         for (size_t i = 0; i < m_pTrack->points.size(); ++i)
         {
+            if (!editor.allowed(static_cast<int>(i)))
+                continue;
             unsigned char colour[3];
             ControlPointShape::colour(static_cast<int>(i) == editor.selectedCube, colour);
             glColor3ubv(colour);
@@ -956,7 +983,7 @@ void TrainView::drawStuff(bool doingShadows)
     }
     // draw the track: blocky pixel-art sleepers (evenly spaced by arc length)
     // and square iron rails, see TrackRenderer
-    if (m_pTrack->points.size() >= 4)
+    if (m_pTrack->points.size() >= 4 && !tw->settings.laying)
     {
         const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
         PerfScope part(PerfStage::Track);
@@ -967,7 +994,7 @@ void TrainView::drawStuff(bool doingShadows)
     }
 
     // wooden trestles where the track is high above the scenery
-    if (sceneryOn() && m_pTrack->points.size() >= 4)
+    if (sceneryOn() && m_pTrack->points.size() >= 4 && !tw->settings.laying)
     {
         PerfScope part(PerfStage::Supports);
         drawSupports(doingShadows);
@@ -988,18 +1015,19 @@ void TrainView::drawStuff(bool doingShadows)
         PerfScope part(PerfStage::Water);
         lighting.setTranslucent(true);
         if (landWaterLater)
-            m_land.drawGlass(!sceneryOn());
+            m_land.drawGlass(tw->settings.world);
         else
-            m_land.drawWater(!sceneryOn());
+            m_land.drawWater(tw->settings.world);
         lighting.setTranslucent(false);
     }
 }
 
 void TrainView::drawTrain(bool doingShadows)
 {
-    if (tw->settings.camera == CameraView::Train || m_pTrack->points.size() < 4)
+    if (m_pTrack->points.size() < 4)
         return;
     const TrackSplineType splineType = static_cast<TrackSplineType>(tw->settings.spline);
     PerfScope part(PerfStage::Train);
-    TrainModel::draw(*m_pTrack, splineType, doingShadows, animationTime());
+    TrainModel::draw(*m_pTrack, splineType, doingShadows, animationTime(),
+                     tw->settings.camera != CameraView::Train);
 }

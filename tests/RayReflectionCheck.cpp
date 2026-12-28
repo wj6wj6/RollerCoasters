@@ -540,7 +540,7 @@ int main(int argc, char **argv)
     std::vector<BlockMesh::PackedChunk> island;
     {
         LandWorld world;
-        while (!world.takePacked(true, 1.0f, island))
+        while (!world.takePacked(WorldKind::Flat, 1.0f, island))
         {
         }
     }

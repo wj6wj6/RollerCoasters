@@ -50,20 +50,20 @@ void VulkanGame::stop()
     m_renderer.stop();
 }
 
-VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack,
+VulkanScene *VulkanGame::enterWorld(WorldKind kind, std::shared_ptr<const TexturePack::Pack> pack,
                                     int shadowFineSize, int shadowFarSize)
 {
     finishLoading();
-    if (m_scene && m_flat == flat)
+    if (m_scene && m_kind == kind)
         return m_scene.get();
     // the other island: the one left is let go of first, as TrainView's
     leaveWorld();
-    m_flat = flat;
+    m_kind = kind;
     m_worldError.clear();
     m_scene = std::make_unique<VulkanScene>();
     ++m_generation;
     VulkanScene::Setup setup;
-    setup.flat = flat;
+    setup.kind = kind;
     // a new track stands on the scenery's trestles, and the Chase camera
     // asks where the blocks are (VulkanScene::solidAt)
     setup.keepWorld = true;
@@ -84,7 +84,7 @@ void VulkanGame::loadWorld(const VulkanScene::Order &order)
     if (m_loader.joinable())
         leaveWorld(); // (the other island asked for while this one loads)
     std::unique_ptr<VulkanScene> left = std::move(m_scene);
-    m_flat = order.setup.flat;
+    m_kind = order.setup.kind;
     m_worldError.clear();
     ++m_generation;
     m_scene = std::make_unique<VulkanScene>();

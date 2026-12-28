@@ -70,7 +70,9 @@ class GameMenu
         None,        // riding: only the hotbar and the hints
         Title,       // before the ride: the program starts here
         Options,     // from the title: the settings screens
-        SelectWorld, // from the title's Play: the island or the flat grass
+        SelectWorld, // from the title's Play: the islands
+        Games,       // the mini games, from the title and the game menu
+        Trials,      // Coaster Canyon: which trial (Select World, the game menu)
         Pause,
         Ride,
         Camera,
@@ -102,6 +104,7 @@ class GameMenu
         return m_riding || m_screen == Screen::None;
     }
     void show(TrainWindow &tw, Screen screen);
+    void say(const std::string &text); // a line above the hotbar for a moment
     // Saves what is not saved yet (the materials changed on their screen,
     // which are saved when it is left): the window closes with it open.
     void flush(TrainWindow &tw);
@@ -145,6 +148,8 @@ class GameMenu
     void drawOptions(TrainWindow &tw, ui::Gui &gui);
     void drawSelectWorld(TrainWindow &tw, ui::Gui &gui);
     void playWorld(TrainWindow &tw, int world);
+    void drawGames(TrainWindow &tw, ui::Gui &gui);
+    void drawTrials(TrainWindow &tw, ui::Gui &gui);
     void drawPause(TrainWindow &tw, ui::Gui &gui);
     void drawRide(TrainWindow &tw, ui::Gui &gui);
     void drawCamera(TrainWindow &tw, ui::Gui &gui);
@@ -165,13 +170,12 @@ class GameMenu
     void readFolders(TrainWindow &tw); // the list on screen, from its folder again
     void loadSelected(TrainWindow &tw);
     void save(TrainWindow &tw);
-    void say(const std::string &text); // a line above the hotbar for a moment
     void title(ui::Gui &gui, const std::string &text);
     bool done(TrainWindow &tw, ui::Gui &gui, int row);
 
     Screen m_screen = Screen::None;
     bool m_riding = false;      // left the title: Esc and Back lead to the game menu
-    int m_worldSelected = 0;    // Select World: 0 the island, 1 the flat grass
+    int m_worldSelected = 0;    // Select World: a WorldKind
     bool m_guiHasMouse = false; // a press on the hotbar: its drag and release go there too
     double m_now = 0.0;         // the time input() was last given, for useSlot()
     int m_packScroll = 0;

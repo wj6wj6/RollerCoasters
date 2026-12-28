@@ -52,14 +52,14 @@ class VulkanGame
     bool start(GLFWwindow *window, std::string &error, bool validate = true);
     void stop();
 
-    // The world: the flat island or the scenery, started the first time
-    // and again when the other island is asked for; let go of with
+    // The world: one of the islands, started the first time
+    // and again when another island is asked for; let go of with
     // leaveWorld() (the title, Quit to Title). Null when it could not
     // start: worldError() says why, and nothing of it is kept. Step 10i:
     // a new world starts with `pack`'s pictures (nullptr: the built-in
     // ones); VulkanScene::setTexturePack() changes them in a world that is
     // already there.
-    VulkanScene *enterWorld(bool flat, std::shared_ptr<const TexturePack::Pack> pack = nullptr,
+    VulkanScene *enterWorld(WorldKind kind, std::shared_ptr<const TexturePack::Pack> pack = nullptr,
                             int shadowFineSize = 2048, int shadowFarSize = 4096);
     // The same on a thread of its own, from beginning to end (VulkanScene::
     // load), so draw() can show a loading screen from the next frame on: the
@@ -84,9 +84,9 @@ class VulkanGame
         return m_scene ? m_scene->loadStage() : "";
     }
     // Whether the island asked for is the one there (or loading).
-    bool hasWorld(bool flat) const
+    bool hasWorld(WorldKind kind) const
     {
-        return m_scene && m_flat == flat;
+        return m_scene && m_kind == kind;
     }
     // (while one loads, soon: it gives up after the piece it is at)
     void leaveWorld();
@@ -151,7 +151,7 @@ class VulkanGame
     VulkanRenderer::Mark m_guiBegin{PerfStage::Interface, true};
     VulkanRenderer::Mark m_guiEnd{PerfStage::Interface, false};
     std::unique_ptr<VulkanScene> m_scene; // while a world is played
-    bool m_flat = false;                  // ... which island it has
+    WorldKind m_kind = WorldKind::Flat;   // ... which island it has
     uint64_t m_generation = 0;
     std::string m_worldError;
     // loadWorld(): the thread that has m_scene until it is joined, its

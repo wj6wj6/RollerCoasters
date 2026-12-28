@@ -219,7 +219,7 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
     GLenum glError = GL_NO_ERROR;
     {
         LandWorld world;
-        while (!world.prepare(true, 1.0f))
+        while (!world.prepare(WorldKind::Flat, 1.0f))
         {
         }
         OceanWorld ocean; // (ADR 0032: the sea floor under the classic sea)
@@ -244,7 +244,7 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
             if (ClassicFrame::horizonWanted(false, kFly[shot]))
                 flyHorizon();
             setupFloor();
-            world.draw(true, false, kSeconds);
+            world.draw(WorldKind::Flat, false, kSeconds);
             setupObjects();
             if (ClassicFrame::seaWanted(false, kWater[shot]))
             {
@@ -255,7 +255,7 @@ bool drawOpenGL(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
             }
             rails.draw(track, kSpline, false);
             TrainModel::draw(track, kSpline, false, kSeconds);
-            world.drawWater(true);
+            world.drawWater(WorldKind::Flat);
             if (ClassicFrame::seaWanted(false, kWater[shot]))
                 classicSea();
             if (ClassicFrame::shadowsWanted(false, kShadows[shot], false, false))
@@ -311,7 +311,7 @@ bool drawVulkan(const CTrack &track, std::vector<unsigned char> (&shots)[kShots]
         std::unique_ptr<VulkanScene> owned(new VulkanScene);
         VulkanScene &scene = *owned;
         VulkanScene::Setup setup;
-        setup.flat = true;
+        setup.kind = WorldKind::Flat;
         setup.seaFloor = true; // (drawn in the shots with Water on, ADR 0032)
         std::vector<TrainModel::Part> parts;
         TrainModel::parts(track, kSpline, kSeconds, parts);

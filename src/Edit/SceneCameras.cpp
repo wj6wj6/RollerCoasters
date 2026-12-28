@@ -48,7 +48,7 @@ void SceneCameras::setup()
 //========================================================================
 void SceneCameras::resetArcball()
 {
-    placeArcball(settings().scenery ? sceneryStartDistance : worldStartDistance);
+    placeArcball(settings().scenery() ? sceneryStartDistance : worldStartDistance);
 }
 
 void SceneCameras::placeArcball(float start)
@@ -59,6 +59,7 @@ void SceneCameras::placeArcball(float start)
     const float halfAngle = 3.14159265f / 360.0f;
     const float distance =
         start * tanf(worldStartFieldOfView * halfAngle) / tanf(m_fieldOfView * halfAngle);
+    arcball.forgetTarget();
     arcball.setup(&m_view, m_fieldOfView, distance, .2f, .4f, 0);
 }
 
@@ -261,13 +262,13 @@ void SceneCameras::frameDrawn(const double view[16], const double projection[16]
 // Half the shorter side of the Top view.
 float SceneCameras::topViewHalf() const
 {
-    return settings().scenery ? (kSceneryHigh - kSceneryLow) * 0.5f : 110.0f;
+    return settings().scenery() ? (kSceneryHigh - kSceneryLow) * 0.5f : 110.0f;
 }
 
 // The ground the Top view centres on.
 void SceneCameras::topViewCentre(float &x, float &z) const
 {
-    const float middle = settings().scenery ? (kSceneryHigh + kSceneryLow) * 0.5f : 0.0f;
+    const float middle = settings().scenery() ? (kSceneryHigh + kSceneryLow) * 0.5f : 0.0f;
     x = middle;
     z = -middle;
 }
@@ -380,7 +381,15 @@ void SceneCameras::topMatrices(float aspect, CameraMatrices &result) const
 void SceneCameras::rideMatrices(float aspect, CameraMatrices &result)
 {
     RiderFrame rider;
-    if (track().points.size() >= 4)
+    if (m_seated && settings().camera == CameraView::Train)
+    {
+        rider = m_seat;
+        Pnt3f viewForward, viewUp;
+        headLook.apply(rider.forward, rider.side, rider.up, viewForward, viewUp);
+        rider.forward = viewForward;
+        rider.up = viewUp;
+    }
+    else if (track().points.size() >= 4)
     {
         const TrackSplineType splineType = static_cast<TrackSplineType>(settings().spline);
         rider.position = track().evaluatePosition(track().trainU, splineType);
@@ -414,6 +423,15 @@ void SceneCameras::rideMatrices(float aspect, CameraMatrices &result)
                          (rider.forward * rider.up) * showGlance(story) +
                          rider.up * showPitch(story);
     lookFrom(rider.eye, target, rider.up, m_view.show().autoShot ? story : -1.f, result.view);
+}
+
+void SceneCameras::seat(const Pnt3f &eye, const Pnt3f &forward, const Pnt3f &side, const Pnt3f &up)
+{
+    m_seat.position = m_seat.eye = eye;
+    m_seat.forward = forward;
+    m_seat.side = side;
+    m_seat.up = up;
+    m_seated = true;
 }
 
 // The Auto Ride's rider looks and leans a little into the turn ahead. Both
