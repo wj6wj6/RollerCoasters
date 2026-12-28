@@ -21,6 +21,7 @@
 #include "SavedOptions.h"
 #include "SeaPlan.h"
 #include "SunLight.h"
+#include <cmath>
 
 #include <cstdio>
 #include <string>
@@ -142,6 +143,16 @@ int main()
                "bay cools toward the finale with matching haze");
         sample(104);
         expect(plan.sky.dusk == early, "seeking restores the sunset");
+        sample(120);
+        const float quiet = plan.skyAmbient[0];
+        const float moon = plan.sky.lightColor[0];
+        sample(119.44f);
+        expect(plan.skyAmbient[0] > quiet + 0.06f && plan.skyAmbient[0] < quiet + 0.16f &&
+                   plan.sky.lightColor[0] == moon && plan.sky.horizon[2] == plan.fogColor[2],
+               "overlapping gold and white shells light the bay without moving moonlight");
+        sample(119.99f);
+        expect(std::fabs(plan.skyAmbient[0] - quiet) < 0.001f,
+               "no residual fireworks on the held final frame");
         frame.rain = 1.f;
         sample(119);
         expect(plan.sky.dusk == manual, "no extra sunset tint in full rain");
