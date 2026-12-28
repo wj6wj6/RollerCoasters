@@ -146,6 +146,7 @@ class GameMenu
     void drawSelectWorld(TrainWindow &tw, ui::Gui &gui);
     void playWorld(TrainWindow &tw, int world);
     void drawPause(TrainWindow &tw, ui::Gui &gui);
+    void quitToTitle(TrainWindow &tw, ui::Gui &gui, int y);
     void drawRide(TrainWindow &tw, ui::Gui &gui);
     void drawCamera(TrainWindow &tw, ui::Gui &gui);
     void drawTrack(TrainWindow &tw, ui::Gui &gui);

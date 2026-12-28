@@ -294,6 +294,8 @@ void TrainView::cameraChanged()
 //========================================================================
 int TrainView::handleInput(const InputEvent &e)
 {
+    if (tw->journey.mouse(e))
+        return 1;
     // editing a control point sees every event before the camera does
     if (editor.editInProgress(e))
         return 1;
@@ -536,6 +538,12 @@ void TrainView::layOutEditOverlay()
     if (camera == nullptr)
         return;
     EditOverlay::Painter painter(*camera, m_editOverlay);
+    if (tw->journey.active()) // (nothing there is edited by hand)
+    {
+        m_statusText.clear();
+        tw->journey.paint(painter);
+        return;
+    }
 
     editor.paintHandles(painter);
 

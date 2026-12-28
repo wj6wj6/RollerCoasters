@@ -1,0 +1,210 @@
+/************************************************************************
+     File:        JourneySound.cpp
+
+     Comment:     See JourneySound.h.
+
+*************************************************************************/
+
+#include "JourneySound.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+
+#include "TourAudio.h"
+
+namespace
+{
+constexpr double kTurn = 6.283185307179586, kEach = 1.0 / TourAudio::rate;
+constexpr int kBells = static_cast<int>(JourneySound::Bell::Kinds);
+
+// said by the game, read by the sound's thread
+std::atomic<float> gSpeed{0.0f}, gLight{0.0f};
+std::atomic<bool> gLit{false};
+std::array<std::atomic<int>, kBells> gRung = {};
+
+// the sound's own: how loud each part is now, and where its waves are
+struct Voice
+{
+    double speed = 0.0, light = 0.0, whole = 0.0, rush = 0.0, wind = 0.0, joint = 0.0;
+    double song = 0.0; // seconds into the tune
+    std::array<int, kBells> heard = {};
+    std::array<double, kBells> since = {};
+    std::uint32_t noise = 4711u;
+};
+Voice gVoice;
+
+double wave(double turns)
+{
+    return std::sin(kTurn * turns);
+}
+
+double hertz(int pitch)
+{
+    return 440.0 * std::pow(2.0, (pitch - 69) / 12.0);
+}
+
+double struck(double age, double decay)
+{
+    return age < 0.0 || age > decay * 6.0 ? 0.0
+                                          : (1.0 - std::exp(-age / 0.004)) * std::exp(-age / decay);
+}
+
+// a small bell
+double chime(int pitch, double age, double decay)
+{
+    const double at = hertz(pitch) * age;
+    return struck(age, decay) * (wave(at) + 0.22 * std::exp(-age / 0.12) * wave(3.0 * at) +
+                                 0.10 * std::exp(-age / 0.3) * wave(2.0 * at));
+}
+
+// The tune: eight bars of four, 76 beats a minute.
+struct Note
+{
+    float beat;
+    int pitch;
+    bool dark; // one of those left when all is dark
+};
+constexpr Note kTune[] = {
+    {0.0f, 78, true},   {1.0f, 81, false},  {2.0f, 86, true},   {4.0f, 85, false},
+    {5.0f, 81, false},  {6.0f, 76, true},   {8.0f, 74, false},  {9.0f, 78, false},
+    {10.0f, 83, true},  {12.0f, 81, false}, {13.5f, 79, false}, {14.0f, 78, true},
+    {16.0f, 78, false}, {17.0f, 81, false}, {18.0f, 88, true},  {20.0f, 86, false},
+    {21.0f, 85, false}, {22.0f, 81, true},  {24.0f, 83, false}, {25.0f, 79, false},
+    {26.0f, 76, false}, {27.0f, 78, false}, {28.0f, 76, true}};
+constexpr int kChords[8][4] = {{38, 57, 62, 66}, {37, 57, 61, 64}, {35, 54, 59, 62},
+                               {43, 55, 59, 62}, {38, 57, 62, 66}, {45, 57, 61, 64},
+                               {43, 55, 59, 62}, {45, 57, 61, 64}};
+constexpr double kBeat = 60.0 / 76.0, kSong = 32.0 * kBeat;
+
+double tune(double t, double light, double whole)
+{
+    double out = 0.0;
+    const double bright = std::max(whole, std::clamp(light * 1.6 - 0.2, 0.0, 1.0));
+    for (const Note &note : kTune)
+    {
+        double age = t - note.beat * kBeat;
+        if (age < 0.0)
+            age += kSong; // (the last ones still ring in the next round)
+        if (age > 4.0)
+            continue;
+        const double loud = note.dark ? 0.35 + 0.65 * bright : bright;
+        out += 0.13 * loud * chime(note.pitch, age, 0.75);
+        if (whole > 0.0)
+            out += 0.05 * whole * chime(note.pitch - 12, age, 1.1);
+    }
+    // the chords under it, swelling
+    const double swell = std::max(whole, 0.35 * light);
+    if (swell > 0.01)
+    {
+        const double bars = t / (4.0 * kBeat);
+        const int bar = static_cast<int>(bars) % 8;
+        const double in = bars - std::floor(bars);
+        const double shape = std::sin(3.14159265 * std::min(1.0, in * 1.02));
+        for (int i = 0; i < 4; ++i)
+        {
+            const double at = hertz(kChords[bar][i]) * t;
+            out += (i == 0 ? 0.075 : 0.034) * swell * shape *
+                   (wave(at) + 0.4 * wave(at * 1.003) + 0.12 * wave(2.0 * at));
+        }
+        // and running notes once all of it is back
+        const double eighth = t / (kBeat * 0.5);
+        const int step = static_cast<int>(eighth) % 8;
+        constexpr int kFigure[8] = {1, 2, 3, 2, 1, 3, 2, 3};
+        out += 0.045 * whole *
+               chime(kChords[bar][kFigure[step]] + 12, (eighth - std::floor(eighth)) * kBeat * 0.5,
+                     0.25);
+    }
+    return out;
+}
+
+double bell(JourneySound::Bell which, double age)
+{
+    double out = 0.0;
+    switch (which)
+    {
+    case JourneySound::Bell::Laid:
+        return 0.16 * (chime(74, age, 0.12) + chime(81, age - 0.07, 0.18));
+    case JourneySound::Bell::TakenAway:
+        return 0.13 * (chime(78, age, 0.10) + chime(71, age - 0.07, 0.14));
+    case JourneySound::Bell::Refused:
+        return 0.22 * (chime(50, age, 0.09) + chime(49, age - 0.09, 0.12));
+    case JourneySound::Bell::Poured:
+        for (int i = 0; i < 6; ++i)
+            out += chime(74 + i * 2 + (i > 2 ? 1 : 0), age - 0.11 * i, 0.3);
+        return 0.08 * out;
+    case JourneySound::Bell::Lit: {
+        constexpr int kUp[] = {50, 57, 62, 66, 69, 74, 78, 81, 86, 90};
+        for (int i = 0; i < 10; ++i)
+            out += chime(kUp[i], age - 0.13 * i, 1.4);
+        return 0.13 * out + 0.4 * struck(age, 0.7) * wave(46.0 * age);
+    }
+    default:
+        return 0.0;
+    }
+}
+} // namespace
+
+void JourneySound::set(const State &state)
+{
+    gSpeed = state.speed;
+    gLight = state.light;
+    gLit = state.lit;
+}
+
+void JourneySound::ring(Bell which)
+{
+    ++gRung[static_cast<size_t>(which)];
+}
+
+void JourneySound::render(double, std::int16_t *output)
+{
+    Voice &v = gVoice;
+    for (size_t i = 0; i < gRung.size(); ++i)
+    {
+        const int rung = gRung[i];
+        if (rung != v.heard[i])
+            v.since[i] = 0.0;
+        else if (rung == 0)
+            v.since[i] = -1.0; // (never yet)
+        v.heard[i] = rung;
+    }
+    const bool lit = gLit;
+    if (lit && v.whole < 0.001)
+        v.song = kSong - 1.6; // (from its beginning, after the bells)
+    const double speed = static_cast<double>(gSpeed), light = static_cast<double>(gLight);
+    for (int i = 0; i < TourAudio::frames; ++i)
+    {
+        v.speed += (speed - v.speed) * 6.0 * kEach;
+        v.light += (light - v.light) * 3.0 * kEach;
+        v.whole = lit ? std::min(1.0, v.whole + 0.25 * kEach) : 0.0;
+        v.noise = v.noise * 1664525u + 1013904223u;
+        const double hiss = static_cast<double>(v.noise) / 2147483648.0 - 1.0;
+        // the sea's wind, and the air rushing by
+        v.wind += (hiss - v.wind) * 0.015;
+        v.rush += (hiss - v.rush) * (0.03 + 0.004 * v.speed);
+        const double fast = std::clamp(v.speed / 45.0, 0.0, 1.0);
+        double out = 0.35 * v.wind + 0.30 * fast * fast * v.rush;
+        // the wheels over the rails' joints, in pairs
+        v.joint += v.speed * kEach / 12.0;
+        v.joint -= std::floor(v.joint);
+        const double pace = std::max(4.0, v.speed) / 12.0;
+        const double first = v.joint / pace, second = (v.joint - 0.22) / pace;
+        out += std::min(1.0, v.speed / 12.0) * 0.10 *
+               (struck(first, 0.018) + 0.8 * struck(second, 0.018)) *
+               (hiss * 0.5 + wave(190.0 * (first > 0.0 ? first : 0.0)));
+        v.song += kEach;
+        if (v.song >= kSong)
+            v.song -= kSong;
+        out += tune(v.song, v.light, v.whole);
+        for (size_t b = 0; b < v.since.size(); ++b)
+            if (v.since[b] >= 0.0)
+            {
+                out += bell(static_cast<Bell>(b), v.since[b]);
+                v.since[b] += kEach;
+            }
+        const double level = std::tanh(0.85 * out);
+        output[2 * i] = output[2 * i + 1] = static_cast<std::int16_t>(std::lround(level * 32000.0));
+    }
+}

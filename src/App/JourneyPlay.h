@@ -1,0 +1,140 @@
+/************************************************************************
+     File:        JourneyPlay.h
+
+     Comment:     Light the Archipelago as it is played (docs/adr/0045): the
+                  keys and the mouse, the two cameras, the way a new piece of
+                  track would go, the help and the captions, and what the
+                  player's rails do to the islands (Archipelago). The rules
+                  are JourneyGame's.
+
+                    Driving   W goes, S brakes (standing: back), the mouse
+                              looks round; the train goes on by itself
+                    Laying    fly with the Fly camera's keys; right click
+                              lays to where the crosshair points, left click
+                              takes the last piece away, the wheel or 1 and 2
+                              choose Rails or a Hill
+                    B         from one to the other
+
+                  Drawn with Vulkan only: the islands come and go in pieces
+                  while the camera moves. TrainWindow keeps one of these and
+                  asks active() where the game differs.
+
+*************************************************************************/
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "Archipelago.h"
+#include "EditOverlay.h"
+#include "JourneyGame.h"
+#include "SceneSettings.h"
+#include "SunLight.h"
+#include "TourAudio.h"
+#include "Ui/Gui.h"
+
+class TrainWindow;
+class VulkanScene;
+struct InputEvent;
+
+class JourneyPlay
+{
+  public:
+    explicit JourneyPlay(TrainWindow &window) : m_tw(window)
+    {
+    }
+    JourneyPlay(const JourneyPlay &) = delete;
+    JourneyPlay &operator=(const JourneyPlay &) = delete;
+
+    bool active() const
+    {
+        return m_active;
+    }
+    // From the title (Vulkan only), or again from the start.
+    void enter();
+    // Everything as it was before.
+    void leave();
+    // --journey: played by itself, so far on already at the first picture.
+    void preview(float seconds);
+
+    // Every turn of the window's loop: who has the mouse, what sounds.
+    void sync(bool muted);
+    // The time since the last frame, while the world is on the screen.
+    void advance(float seconds);
+
+    // True when used.
+    bool key(const InputEvent &e);
+    bool mouse(const InputEvent &e);
+
+    // Over the scene, and over that.
+    void paint(EditOverlay::Painter &painter) const;
+    void layOut(ui::Gui &gui) const;
+    // Before the first frame: where its camera will be.
+    Pnt3f eye() const
+    {
+        return m_eye;
+    }
+    SeaPlan::Wake wake() const
+    {
+        return m_game.wake();
+    }
+    void light(LightingFrame &frame) const; // the small one on the train
+
+  private:
+    VulkanScene *scene() const;
+    void begin();
+    void lay();
+    void takeAway();
+    void stand(int piece); // carves the piece's way and sets up its trestles
+    void switchMode();
+    void choose(int part);
+    void say(const char *text, float seconds = 3.0f);
+    void caption(int which);
+    void demo(float seconds);
+    void aim();
+    void moveCamera(float seconds);
+    Pnt3f lampOnTrain() const;
+    std::string help() const;
+    void layOutEnd(ui::Gui &gui) const;
+
+    TrainWindow &m_tw;
+    bool m_active = false, m_begun = false, m_away = false;
+    JourneyGame m_game;
+    SceneSettings m_before;
+    CTrack m_trackBefore;
+    std::vector<Archipelago::Cleared> m_cleared; // by piece, the first line's first
+
+    bool m_laying = false;
+    int m_part = 0; // JourneyLine::Part
+    JourneyLine::Plan m_plan;
+    Pnt3f m_target;
+
+    // the cameras: where the picture is taken from now
+    Pnt3f m_eye, m_forward = Pnt3f(0.0f, 0.0f, 1.0f);
+    float m_fov = 70.0f;
+    float m_heading = 0.0f; // the train's, eased (radians, 0 towards +x)
+    float m_turn = 0.0f, m_pitch = 0.0f;
+    float m_back = 30.0f; // how far behind the train
+    Pnt3f m_fromEye, m_fromForward;
+    float m_change = 1.0f; // from one camera to the other, 1: there
+    Pnt3f m_glide;         // still to go with the line's end
+
+    // what is said
+    std::string m_said;
+    float m_saidLeft = 0.0f;
+    int m_caption = -1;
+    float m_captionAt = 0.0f;
+    bool m_told[3] = {};
+    float m_time = 0.0f;
+    bool m_endClosed = false; // the last lines, with Enter
+    int m_down = 0;           // the key held
+    bool m_wasPouring = false, m_wasLit = false;
+
+    TourAudio::Player m_sound;
+
+    // --journey
+    float m_preview = -1.0f;
+    bool m_playsItself = false;
+    float m_nextMove = 0.0f;
+};

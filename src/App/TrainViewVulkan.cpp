@@ -189,6 +189,8 @@ void TrainView::vulkanSettings(VulkanShot &shot) const
     frame.frozen = s.frozen;
     frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
     frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
+    if (tw->journey.active())
+        frame.wake = tw->journey.wake();
 }
 
 // The world being there: ordered when it is not, the loading screen laid out
@@ -218,6 +220,14 @@ bool TrainView::vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool 
         order.spline = spline;
         order.adaptive = s.adaptiveTrack;
         order.frame = frame;
+        if (tw->journey.active())
+        {
+            // the islands near the first picture's camera come first
+            const Pnt3f eye = tw->journey.eye();
+            order.frame.eye[0] = eye.x;
+            order.frame.eye[1] = eye.y;
+            order.frame.eye[2] = eye.z;
+        }
         order.window = game.renderer().extent();
         game.loadWorld(order);
         m_vulkanTrackKey.clear();

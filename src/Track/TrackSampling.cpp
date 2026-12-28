@@ -120,11 +120,12 @@ std::vector<TrackArcSample> sampleTrackUniform(const CTrack &track, TrackSplineT
     if (pointCount < 4 || samplesPerSegment < 1)
         return samples;
 
-    const int sampleCount = pointCount * samplesPerSegment;
+    const int sampleCount = static_cast<int>(track.lastU() - track.firstU()) * samplesPerSegment;
     samples.reserve(static_cast<size_t>(sampleCount) + 1);
     for (int i = 0; i <= sampleCount; ++i)
     {
-        const float u = static_cast<float>(i) / static_cast<float>(samplesPerSegment);
+        const float u =
+            track.firstU() + static_cast<float>(i) / static_cast<float>(samplesPerSegment);
         appendSample(samples, u, track.evaluatePosition(u, splineType));
     }
     return samples;
@@ -144,9 +145,10 @@ std::vector<TrackArcSample> sampleTrackAdaptive(const CTrack &track, TrackSpline
                           fmaxf(limits.maxTurnDegrees, 0.01f) * kPi / 180.0f,
                           limits.maxDepth < 0 ? 0 : limits.maxDepth,
                           samples};
-    Pnt3f start = track.evaluatePosition(0.0f, splineType);
-    appendSample(samples, 0.0f, start);
-    for (int segment = 0; segment < pointCount; ++segment)
+    Pnt3f start = track.evaluatePosition(track.firstU(), splineType);
+    appendSample(samples, track.firstU(), start);
+    for (int segment = static_cast<int>(track.firstU()); segment < static_cast<int>(track.lastU());
+         ++segment)
     {
         const float a = static_cast<float>(segment);
         const float b = static_cast<float>(segment + 1);
@@ -165,7 +167,7 @@ std::vector<TrackArcSample> sampleTrackAdaptive(const CTrack &track, TrackSpline
     bool anyCorner = false;
     for (size_t i = 0; i + 1 < n; ++i)
     {
-        if (samples[i].u != floorf(samples[i].u))
+        if (samples[i].u != floorf(samples[i].u) || (track.open && i == 0))
             continue;
         const Pnt3f &before = samples[i > 0 ? i - 1 : n - 2].position;
         const Pnt3f &after = samples[i + 1].position;
@@ -202,10 +204,9 @@ std::vector<float> pathEveryUnit(const CTrack &track, TrackSplineType splineType
     std::vector<float> path;
     if (track.points.size() < 4)
         return path; // no curve to follow, as the other two
-    const float period = static_cast<float>(track.points.size());
-    Pnt3f last = track.evaluatePosition(0.0f, splineType);
+    Pnt3f last = track.evaluatePosition(track.firstU(), splineType);
     float travelled = 1.0f;
-    for (float u = 0.0f; u < period; u += 0.01f)
+    for (float u = track.firstU(); u < track.lastU(); u += 0.01f)
     {
         const Pnt3f p = track.evaluatePosition(u, splineType);
         const float dx = p.x - last.x, dy = p.y - last.y, dz = p.z - last.z;

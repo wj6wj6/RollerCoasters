@@ -1,0 +1,36 @@
+/************************************************************************
+     File:        JourneySound.h
+
+     Comment:     What Light the Archipelago sounds like, worked out as it
+                  plays: the wheels and the wind by the train's speed, a tune
+                  of which only single notes are left while it is dark, more
+                  of them the brighter the train's light burns, and all of it
+                  once the lighthouse is lit. TourAudio::Player plays it.
+
+*************************************************************************/
+#pragma once
+
+#include <cstdint>
+
+namespace JourneySound
+{
+struct State
+{
+    float speed = 0.0f; // units a second
+    float light = 0.0f; // the train's, 0 to 1
+    bool lit = false;
+};
+enum class Bell
+{
+    Laid,
+    TakenAway,
+    Refused,
+    Poured, // the light starts to go over
+    Lit,
+    Kinds
+};
+void set(const State &state);
+void ring(Bell bell);
+// TourAudio::frames stereo samples.
+void render(double seconds, std::int16_t *output);
+} // namespace JourneySound

@@ -172,6 +172,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
     src/App/GraphicsSettings.h src/App/GraphicsSettings.cpp
     src/App/GameMenu.h src/App/GameMenu.cpp
+    src/App/JourneyPlay.h src/App/JourneyPlay.cpp
     src/Render/Common/Headlight.h
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
@@ -184,6 +185,7 @@ add_library(RollerCoastersCore STATIC
     src/World/LandScene.h src/World/LandMoving.cpp src/World/LandSupports.cpp
     src/World/LandCoarse.h src/World/LandCoarse.cpp
     src/World/Archipelago.h src/World/Archipelago.cpp
+    src/World/JourneyMap.h src/World/JourneyMap.cpp
     src/World/LandShape.h src/World/LandShape.cpp
     src/World/LandWorld.h src/World/LandWorld.cpp
     src/Render/Common/MaterialLighting.h
@@ -224,6 +226,9 @@ add_library(RollerCoastersCore STATIC
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
     src/Track/GrandTour.h src/Track/GrandTour.cpp
+    src/Track/JourneyGame.h src/Track/JourneyGame.cpp
+    src/Track/JourneyLine.h src/Track/JourneyLine.cpp
+    src/Track/JourneySound.h src/Track/JourneySound.cpp
     src/Track/TourShow.h src/Track/TourShow.cpp
     src/Track/TourStory.h src/Track/TourStory.cpp
     src/Track/TourAudio.h src/Track/TourScore.cpp

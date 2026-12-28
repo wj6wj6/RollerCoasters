@@ -1576,7 +1576,7 @@ void main()
         // Asleep: grey with a little of the night's blue, and dim; what
         // shines by itself still does.
         float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        vec3 asleep = mix(vec3(grey), c, 0.14) * vec3(0.50, 0.56, 0.68);
+        vec3 asleep = mix(vec3(grey), c, 0.16) * vec3(0.74, 0.84, 1.02) + vec3(0.012, 0.018, 0.030);
         awake = max(awake, smoothstep(0.80, 1.0, grey) * 0.8);
         c = clamp(mix(asleep, c, awake) + rim, 0.0, 1.0);
     }

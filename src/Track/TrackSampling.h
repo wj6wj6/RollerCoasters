@@ -42,7 +42,8 @@ struct TrackSubdivision
 };
 
 // samplesPerSegment points per control-point segment, evenly in u. The first
-// sample is u = 0 and the last the end of the loop (the same place).
+// sample is u = 0 and the last the end of the loop (the same place); of a
+// track with two ends (CTrack::open) they are its two ends, here and below.
 std::vector<TrackArcSample> sampleTrackUniform(const CTrack &track, TrackSplineType splineType,
                                                int samplesPerSegment);
 

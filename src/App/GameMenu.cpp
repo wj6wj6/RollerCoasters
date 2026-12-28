@@ -367,9 +367,18 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
             tw.trainView->damage(1);
             return true;
         }
+        if (tw.journey.key(e))
+            return true;
         // a move, tilt or new point in progress keeps the keys until it ends
         if (tw.trainView->editor.editing())
             return false;
+        if (tw.journey.active()) // (its keys are its own; T still stops the time)
+        {
+            if (!keys.matches(Action::FreezeTime, e))
+                return false;
+            tw.settings.frozen = !tw.settings.frozen;
+            return true;
+        }
         for (int slot = 0; slot < kSlots; ++slot)
             if (keys.matches(static_cast<Action>(static_cast<int>(Action::Slot1) + slot), e))
             {
@@ -407,6 +416,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
                 setPickedKey(tw, m_pickModifier, e.state);
             return true;
         }
+        tw.journey.key(e);
         return false;
     case InputType::Push:
         // a click while Controls waits for a key: keep the key it had
@@ -610,6 +620,19 @@ void GameMenu::drawPerf(TrainWindow &tw, ui::Gui &gui)
 void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
 {
     const SceneSettings &s = tw.settings;
+    if (tw.journey.active()) // (JourneyPlay says what its keys do)
+    {
+        if (perfShown)
+            drawPerf(tw, gui);
+        else
+            gui.text(2, 2, "Esc  Menu", {255, 255, 255, 170});
+        if (s.frozen)
+            gui.text(gui.width() / 2, gui.height() / 2 - 20,
+                     "Time is frozen (" + tw.keys.keyText(KeyBinds::Action::FreezeTime) +
+                         " to resume)",
+                     ui::kYellow, ui::Align::Center);
+        return;
+    }
 
     // Key hints, top left, each line on a faint dark strip.
     // the keys as set in Controls
@@ -776,6 +799,15 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
     gui.text(cx, logoY + 8 * size + 6, "Train and Roller Coaster", ui::kYellow, ui::Align::Center);
 
     const int y = gui.height() / 4 + 40;
+    // (its islands come and go in pieces, which only the Vulkan renderer does)
+    if (gui.button({cx - 100, y - 24, 200, kButtonH},
+                   tw.vulkan ? "Light the Archipelago" : "Light the Archipelago (Vulkan only)",
+                   tw.vulkan != nullptr, ui::kYellow))
+    {
+        tw.journey.enter();
+        show(tw, Screen::None);
+        return;
+    }
     if (gui.button({cx - 100, y, 200, kButtonH}, "Play") || m_enter)
     {
         m_enter = false;
@@ -914,6 +946,21 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
     gui.text(cx, y - 24, "Game Menu", ui::kWhite, ui::Align::Center);
     if (gui.button({cx - 102, y, 204, kButtonH}, "Back to Ride"))
         show(tw, Screen::None);
+    if (tw.journey.active())
+    {
+        // (the rest is for a track of your own)
+        if (gui.button({cx - 102, y + 24, 204, kButtonH}, "Video Settings..."))
+            show(tw, Screen::Video);
+        if (gui.button({cx - 102, y + 48, 204, kButtonH}, "Controls..."))
+            show(tw, Screen::Controls);
+        if (gui.button({cx - 102, y + 72, 204, kButtonH}, "Start Again"))
+            confirm(tw, "Take all your track away and start again?", [](TrainWindow &window) {
+                window.journey.enter();
+                window.menu.show(window, Screen::None);
+            });
+        quitToTitle(tw, gui, y + 108);
+        return;
+    }
     if (gui.button({cx - 102, y + 24, 98, kButtonH}, "Ride..."))
         show(tw, Screen::Ride);
     if (gui.button({cx + 4, y + 24, 98, kButtonH}, "Camera..."))
@@ -936,9 +983,15 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         grandTourCB(&tw);
         show(tw, Screen::None);
     }
-    // as a block game's "Quit to Title": the program ends from the title
-    if (gui.button({cx - 102, y + 132, 204, kButtonH}, "Quit to Title"))
+    quitToTitle(tw, gui, y + 132);
+}
+
+// As a block game's: the program ends from the title.
+void GameMenu::quitToTitle(TrainWindow &tw, ui::Gui &gui, int y)
+{
+    if (gui.button({gui.width() / 2 - 102, y, 204, kButtonH}, "Quit to Title"))
     {
+        tw.journey.leave();
         m_riding = false;
         tw.settings.frozen = false; // the next world starts moving
         show(tw, Screen::Title);

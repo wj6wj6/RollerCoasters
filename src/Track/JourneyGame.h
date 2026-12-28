@@ -1,0 +1,137 @@
+/************************************************************************
+     File:        JourneyGame.h
+
+     Comment:     Light the Archipelago, the first journey, without a
+                  window: the train on the player's own line (JourneyLine),
+                  what it carries and what that wakes. Started, the train
+                  goes by itself; the slopes make it fast or slow. How fast
+                  it goes is how bright the small light on it burns, and
+                  near the old lighthouse the light goes over into its lamp,
+                  which keeps what it got. Nothing here can be lost.
+
+                  JourneyPlay (src/App) has its keys, cameras and picture.
+
+*************************************************************************/
+#pragma once
+
+#include "JourneyLine.h"
+#include "SeaPlan.h"
+
+class JourneyGame
+{
+  public:
+    static constexpr float kCruise = 30.0f; // on the level, units a second
+    static constexpr float kCreep = 12.0f;  // the slowest up a slope
+    static constexpr float kBack = 16.0f;   // reversing
+    static constexpr float kGravity = 20.0f;
+    static constexpr float kTrain = 34.0f; // the train's length, and a little
+    static constexpr float kPour = 95.0f;  // how near the tower light goes over
+
+    // `lamp`: the middle of the lighthouse's lamp room.
+    void start(const JourneyLine::Land &land, const Pnt3f &from, float heading, float length,
+               std::vector<JourneyLine::Station> stations, const Pnt3f &lamp);
+    void advance(float seconds);
+
+    // W; S: brakes, and once it stands, back
+    void go();
+    void brake();
+
+    const JourneyLine &line() const
+    {
+        return m_line;
+    }
+    JourneyLine::Plan plan(JourneyLine::Part part, const Pnt3f &target) const
+    {
+        return m_line.plan(part, target);
+    }
+    void lay(const JourneyLine::Plan &plan);
+    // Why the last piece cannot be taken away; null: it can.
+    const char *keeps() const;
+    void takeAway();
+
+    float distance() const // of the train's front, along the line
+    {
+        return m_distance;
+    }
+    JourneyLine::Place front() const
+    {
+        return m_line.place(m_distance);
+    }
+    float speed() const // backwards: negative
+    {
+        return m_speed;
+    }
+    bool going() const
+    {
+        return m_drive != 0;
+    }
+    bool standing() const
+    {
+        return m_drive == 0 && m_speed == 0.0f;
+    }
+    float light() const // of the train, 0 to 1
+    {
+        return m_light;
+    }
+    float landmark() const // how full the lighthouse's lamp is, 0 to 1
+    {
+        return m_landmark;
+    }
+    bool pouring() const // light is going over this moment
+    {
+        return m_pouring;
+    }
+    bool lit() const
+    {
+        return m_landmark >= 1.0f;
+    }
+    float sinceLit() const // seconds; 0 before
+    {
+        return m_sinceLit;
+    }
+    float seconds() const // from the first W to the lighthouse lit
+    {
+        return m_seconds;
+    }
+    const Pnt3f &lamp() const
+    {
+        return m_lamp;
+    }
+    // From the train to the tower, over the sea.
+    float away() const;
+    // Does the line come near enough for the light to go over?
+    bool reaches() const
+    {
+        return m_reaches;
+    }
+
+    // The one thing to do next, for the line of help on the screen.
+    enum class Step
+    {
+        Start,   // the train stands in its first station: W
+        Lay,     // the rails end: B
+        Point,   // laying: right click
+        Hill,    // laying, nearly there: a Hill
+        Ride,    // the line gets there: back to the train
+        Drive,   // on its way
+        Faster,  // been there too slowly: a Hill
+        Resting, // lit: nothing asked
+    };
+    Step step(bool laying) const;
+
+    // What is awake (the picture's grey, SeaPlan::Wake), and the hour.
+    SeaPlan::Wake wake() const;
+    float hour() const;
+
+  private:
+    void move(float dt);
+    float slope() const;
+
+    JourneyLine m_line;
+    Pnt3f m_from, m_lamp;
+    float m_distance = kTrain, m_speed = 0.0f;
+    int m_drive = 0; // 1 on, -1 back, 0 brakes
+    float m_light = 0.0f, m_landmark = 0.0f;
+    float m_sinceLit = 0.0f, m_seconds = 0.0f, m_time = 0.0f;
+    bool m_pouring = false, m_reaches = false, m_begun = false;
+};

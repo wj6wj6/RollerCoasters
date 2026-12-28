@@ -440,6 +440,10 @@ bool Archipelago::solidAt(float x, float y, float z) const
 
 bool Archipelago::builtUp(float x, float y, float z) const
 {
+    // (what the sea has left of the old pier is only in the way of itself)
+    if (StormIsle::inland(x - middleX(STORM), z - middleZ(STORM)) < 3.0f &&
+        StormIsle::inland(x - middleX(STORM), z - middleZ(STORM)) > -120.0f)
+        return false;
     return isBuilding(blockAt(x, y, z));
 }
 

@@ -1,0 +1,404 @@
+/************************************************************************
+     File:        JourneyLine.cpp
+
+     Comment:     See JourneyLine.h.
+
+*************************************************************************/
+
+#include "JourneyLine.h"
+
+#include <math.h>
+
+#include <algorithm>
+#include <limits>
+
+namespace
+{
+constexpr float kPi = 3.14159265f;
+constexpr float kStep = 5.0f;     // between the points a piece is worked out at
+constexpr float kSpacing = 10.0f; // about, between its control points
+constexpr float kShortest = 30.0f;
+constexpr float kOverLand = 3.0f; // rails over the ground
+constexpr float kHighest = 24.0f; // the land higher than this is gone through
+constexpr float kSeaLevel = -1.0f;
+constexpr int kSamples = 12; // a control point's stretch
+
+Pnt3f minus(const Pnt3f &a, const Pnt3f &b)
+{
+    return Pnt3f(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+float size(const Pnt3f &v)
+{
+    return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+
+float across(float ax, float az, float bx, float bz)
+{
+    return sqrtf((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+}
+
+float smooth(float t)
+{
+    t = (std::min)(1.0f, (std::max)(0.0f, t));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// How much of a Hill's height it has, `t` of the way along it: up for a
+// little over half, down much steeper, and level to run on.
+float hill(float t)
+{
+    return t < 0.54f ? smooth(t / 0.54f) : 1.0f - smooth((t - 0.54f) / 0.32f);
+}
+} // namespace
+
+//************************************************************************
+//
+// * Along the line
+//========================================================================
+void JourneyLine::measure(float fromU)
+{
+    while (!m_samples.empty() && m_samples.back().u > fromU - 1.0e-3f)
+        m_samples.pop_back();
+    const float step = 1.0f / static_cast<float>(kSamples);
+    const float from = m_samples.empty() ? m_track.firstU() : m_samples.back().u + step;
+    const int count = static_cast<int>(lroundf((m_track.lastU() - from) / step));
+    for (int i = 0; i <= count; ++i)
+    {
+        Sample s;
+        s.u = from + static_cast<float>(i) * step;
+        s.at = m_track.evaluatePosition(s.u);
+        if (!m_samples.empty())
+            s.distance = m_samples.back().distance + size(minus(s.at, m_samples.back().at));
+        m_samples.push_back(s);
+    }
+}
+
+JourneyLine::Place JourneyLine::place(float distance) const
+{
+    Place place;
+    if (m_samples.size() < 2)
+        return place;
+    const auto next = std::upper_bound(m_samples.begin() + 1, m_samples.end() - 1, distance,
+                                       [](float d, const Sample &s) { return d < s.distance; });
+    const Sample &a = *(next - 1), &b = *next;
+    const float span = (std::max)(1.0e-4f, b.distance - a.distance);
+    const float t = (std::min)(1.0f, (std::max)(0.0f, (distance - a.distance) / span));
+    place.u = a.u + (b.u - a.u) * t;
+    place.at = m_track.evaluatePosition(place.u);
+    place.forward = m_track.evaluateTangent(
+        (std::min)(m_track.lastU() - 0.002f, (std::max)(m_track.firstU() + 0.002f, place.u)));
+    return place;
+}
+
+Pnt3f JourneyLine::endForward() const
+{
+    return place(length()).forward;
+}
+
+float JourneyLine::lastPieceStart() const
+{
+    return m_pieces.back().from;
+}
+
+std::vector<float> JourneyLine::lastPath() const
+{
+    std::vector<float> path;
+    const float from = pieces() > 0 ? m_pieces.back().from - 6.0f : 0.0f;
+    float last = -10.0f;
+    for (const Sample &s : m_samples)
+        if (s.distance >= from && s.distance - last >= 0.9f)
+        {
+            last = s.distance;
+            path.insert(path.end(), {s.at.x, s.at.y, s.at.z});
+        }
+    return path;
+}
+
+std::vector<float> JourneyLine::wholePath() const
+{
+    std::vector<float> path;
+    path.reserve(m_samples.size() * 3);
+    for (const Sample &s : m_samples)
+        path.insert(path.end(), {s.at.x, s.at.y, s.at.z});
+    return path;
+}
+
+//************************************************************************
+//
+// * Laying and taking away
+//========================================================================
+// The last control point only says which way the line ends: it makes room
+// for the new ones, and there is a new one after them.
+void JourneyLine::append(const std::vector<Pnt3f> &points)
+{
+    std::vector<ControlPoint> &all = m_track.points;
+    if (!all.empty())
+        all.pop_back();
+    for (const Pnt3f &p : points)
+        all.push_back(ControlPoint(p));
+    const Pnt3f &a = all[all.size() - 2].pos, &b = all.back().pos;
+    all.push_back(ControlPoint(Pnt3f(2.0f * b.x - a.x, 2.0f * b.y - a.y, 2.0f * b.z - a.z)));
+}
+
+void JourneyLine::start(const Land &land, const Pnt3f &from, float heading, float howLong,
+                        std::vector<Station> stations)
+{
+    m_land = land;
+    m_stations = std::move(stations);
+    m_track.points.clear();
+    m_track.open = true;
+    m_track.trainU = 1.0f;
+    m_pieces.clear();
+    m_samples.clear();
+    const int count = static_cast<int>(howLong / kSpacing);
+    std::vector<Pnt3f> points;
+    for (int i = -1; i <= count; ++i)
+    {
+        const float s = static_cast<float>(i) * kSpacing;
+        const float down = smooth((s - 30.0f) / (howLong - 40.0f));
+        points.push_back(Pnt3f(from.x + cosf(heading) * s, from.y + (kSea - from.y) * down,
+                               from.z + sinf(heading) * s));
+    }
+    append(points);
+    m_pieces.push_back(Piece());
+    measure(0.0f);
+}
+
+void JourneyLine::add(const Plan &plan)
+{
+    if (!plan.ok())
+        return;
+    Piece piece;
+    piece.part = plan.part;
+    piece.firstPoint = m_track.points.size() - 1;
+    piece.station = plan.station;
+    piece.from = length();
+    // (the point past the end moves: the last stretch a little with it)
+    const float from = m_track.lastU() - 1.0f;
+    append(plan.points);
+    measure(from);
+    m_pieces.push_back(piece);
+}
+
+bool JourneyLine::removeLast()
+{
+    if (pieces() < 1)
+        return false;
+    std::vector<ControlPoint> &all = m_track.points;
+    all.resize(m_pieces.back().firstPoint);
+    m_pieces.pop_back();
+    const Pnt3f last = all.back().pos;
+    all.pop_back();
+    all.push_back(ControlPoint()); // (append() takes it away)
+    append({last});
+    measure(m_track.lastU() - 1.0f);
+    return true;
+}
+
+//************************************************************************
+//
+// * The way to a place
+//========================================================================
+std::vector<Pnt3f> JourneyLine::way(const Pnt3f &from, float heading, float tx, float tz,
+                                    float least, bool wide) const
+{
+    std::vector<Pnt3f> points;
+    const float fx = cosf(heading), fz = sinf(heading);
+    const float ahead = (tx - from.x) * fx + (tz - from.z) * fz;
+    const float beside = (tz - from.z) * fx - (tx - from.x) * fz; // + towards +z of +x
+    const float distance = sqrtf(ahead * ahead + beside * beside);
+    if (distance < 1.0f)
+        return points;
+    const float side = beside < 0.0f ? -1.0f : 1.0f;
+    float turn = 0.0f, straight = distance, radius = 1.0f;
+    if (fabsf(beside) > 0.4f || ahead < 0.0f)
+    {
+        // As wide a bend as leaves some straight after it.
+        const float widest = (std::min)(130.0f, (std::max)(40.0f, distance * 0.55f));
+        const float narrowest = wide ? 60.0f : 34.0f;
+        bool found = false;
+        for (radius = (std::max)(widest, narrowest); radius >= narrowest && !found; radius -= 3.0f)
+        {
+            // from the bend's middle to the target, in the frame of the start
+            const float mx = ahead, mz = fabsf(beside) - radius;
+            const float away = sqrtf(mx * mx + mz * mz);
+            if (away < radius * 1.02f)
+                continue;
+            straight = sqrtf(away * away - radius * radius);
+            turn = atan2f(mz, mx) + kPi * 0.5f - acosf(radius / away);
+            turn -= floorf(turn / (2.0f * kPi)) * 2.0f * kPi;
+            found = turn < 1.2f * kPi || turn > 2.0f * kPi - 0.01f;
+            if (found)
+                break;
+        }
+        if (!found)
+        {
+            // Behind, or beside and near: a third of the way round towards
+            // it, from where the next piece gets there.
+            if (distance < 25.0f)
+                return points;
+            radius = narrowest + 6.0f;
+            turn = 0.67f * kPi;
+            straight = 0.0f;
+        }
+        if (turn > 1.5f * kPi)
+            turn = 0.0f;
+    }
+    const float bend = turn * radius;
+    const float total = (std::min)(kReach, (std::max)(least, bend + straight));
+    const int count = (std::max)(2, static_cast<int>(lroundf(total / kStep)));
+    for (int i = 0; i <= count; ++i)
+    {
+        const float s = total * static_cast<float>(i) / static_cast<float>(count);
+        const float a = (std::min)(s, bend) / radius;
+        const float on = (std::max)(0.0f, s - bend);
+        const float x = radius * sinf(a) + on * cosf(a);
+        const float z = side * (radius * (1.0f - cosf(a)) + on * sinf(a));
+        points.push_back(Pnt3f(from.x + x * fx - z * fz, from.y, from.z + x * fz + z * fx));
+    }
+    return points;
+}
+
+// The lowest line with gentle slopes over the land and the sea that starts
+// as high as the line ends; where it cannot get over the land in time, or the
+// land is a mountain, it goes through.
+void JourneyLine::heights(Plan &plan, std::vector<Pnt3f> &points, float slope, int station) const
+{
+    const int count = static_cast<int>(points.size());
+    std::vector<float> least(points.size()), high(points.size());
+    std::vector<float> along(points.size(), 0.0f);
+    for (int i = 1; i < count; ++i)
+        along[i] =
+            along[i - 1] + across(points[i].x, points[i].z, points[i - 1].x, points[i - 1].z);
+    const float total = along.back(), from = points.front().y;
+    for (int i = 0; i < count; ++i)
+    {
+        const float ground = m_land.ground(points[i].x, points[i].z);
+        least[i] = ground > kSeaLevel ? (std::max)(kSea * 0.7f, ground + kOverLand) : kSea;
+    }
+    // (pointed at the top of something, it may go up there)
+    const float cap = (std::max)({kHighest, from, (std::min)(least.back(), 90.0f)});
+    const float to = station >= 0 ? m_stations[static_cast<size_t>(station)].at.y : 0.0f;
+    for (int i = 0; i < count; ++i)
+    {
+        float y = 0.0f;
+        for (int k = 0; k < count; ++k)
+            y = (std::max)(y, (std::min)(cap, least[k]) - kSlope * fabsf(along[i] - along[k]));
+        y = (std::min)(y, from + kSlope * along[i]);
+        y = (std::max)(y, from - kSlope * along[i]);
+        if (station >= 0)
+        {
+            const float left = total - along[i];
+            y = (std::min)(y, to + kSlope * left);
+            y = (std::max)(y, to - kSlope * left);
+        }
+        high[i] = y;
+    }
+    // Rounded off: on from the slope the line ends with, level at a station.
+    for (int pass = 0; pass < 6; ++pass)
+    {
+        std::vector<float> next = high;
+        const auto at = [&](int i) {
+            if (i < 0)
+                return from + slope * kStep * static_cast<float>(i);
+            if (i >= count)
+                return station >= 0 ? to : high[count - 1];
+            return high[i];
+        };
+        for (int i = 1; i < count - (station >= 0 ? 1 : 0); ++i)
+            next[i] = (at(i - 2) + at(i - 1) + at(i) + at(i + 1) + at(i + 2)) / 5.0f;
+        high.swap(next);
+    }
+    for (int i = 0; i < count; ++i)
+        points[i].y =
+            high[i] + (plan.part == Part::Hill ? kHillHigh * hill(along[i] / total) : 0.0f);
+}
+
+const char *JourneyLine::blocked(const std::vector<Pnt3f> &points) const
+{
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        const Pnt3f &p = points[i];
+        if (p.x < -1800.0f || p.x > 700.0f || p.z < -700.0f || p.z > 1800.0f)
+            return "There is only open sea out there";
+        const Pnt3f d = minus(p, points[i - 1]);
+        const float flat = (std::max)(0.01f, sqrtf(d.x * d.x + d.z * d.z));
+        for (float side : {-2.4f, 0.0f, 2.4f})
+            for (float up : {1.0f, 4.0f})
+                if (m_land.builtUp(p.x - d.z / flat * side, p.y + up, p.z + d.x / flat * side))
+                    return "A building is in the way";
+        const float old = length() - 45.0f;
+        for (const Sample &s : m_samples)
+        {
+            if (s.distance > old)
+                break;
+            if (fabsf(s.at.y - p.y) < 7.0f && across(s.at.x, s.at.z, p.x, p.z) < 6.0f)
+                return "Your own rails are in the way";
+        }
+    }
+    return nullptr;
+}
+
+JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
+{
+    Plan plan;
+    plan.part = part;
+    if (m_samples.empty())
+        return plan;
+    const Pnt3f from = end(), forward = endForward();
+    const float heading = atan2f(forward.z, forward.x);
+    const float slope =
+        forward.y / (std::max)(0.2f, sqrtf(forward.x * forward.x + forward.z * forward.z));
+
+    float tx = target.x, tz = target.z;
+    float best = kStationReach;
+    for (size_t i = 0; i < m_stations.size(); ++i)
+    {
+        const Pnt3f &at = m_stations[i].at;
+        const float away = across(at.x, at.z, target.x, target.z);
+        if (away < best && across(at.x, at.z, from.x, from.z) > kStationReach)
+        {
+            best = away;
+            plan.station = static_cast<int>(i);
+            tx = at.x;
+            tz = at.z;
+        }
+    }
+    const bool climbs = part == Part::Hill;
+    std::vector<Pnt3f> points =
+        way(from, heading, tx, tz, climbs ? kHillLength : kShortest, climbs);
+    if (points.empty())
+    {
+        // (its picture: straight to where they point)
+        plan.why = "Point a little further away";
+        plan.middle = {from, Pnt3f(tx, (std::max)(from.y, target.y), tz)};
+        plan.station = -1;
+        return plan;
+    }
+    if (plan.station >= 0 && across(points.back().x, points.back().z, tx, tz) > 2.0f)
+        plan.station = -1; // it does not get there yet, or a Hill needs more room
+    heights(plan, points, slope, plan.station);
+    for (size_t i = 1; i < points.size(); ++i)
+        plan.length += size(minus(points[i], points[i - 1]));
+    plan.why = blocked(points);
+    plan.middle = points;
+
+    const int count = (std::max)(2, static_cast<int>(lroundf(plan.length / kSpacing)));
+    float along = 0.0f;
+    size_t at = 1;
+    for (int i = 1; i <= count; ++i)
+    {
+        const float wanted = plan.length * static_cast<float>(i) / static_cast<float>(count);
+        while (at + 1 < points.size() && along + size(minus(points[at], points[at - 1])) < wanted)
+        {
+            along += size(minus(points[at], points[at - 1]));
+            ++at;
+        }
+        const Pnt3f &a = points[at - 1], &b = points[at];
+        const float t = (std::min)(1.0f, (wanted - along) / (std::max)(0.01f, size(minus(b, a))));
+        plan.points.push_back(
+            Pnt3f(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t));
+    }
+    return plan;
+}

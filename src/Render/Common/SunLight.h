@@ -77,6 +77,10 @@ struct LightingFrame
     uint64_t trainKey = 0;
     float guideCue = -1.f;
     float awakening = 1.f; // full light and colour outside the Auto Ride opening
+    // ADR 0045: a small light of a game's own, lighting what is round it as
+    // the Auto Ride's does (black: none)
+    float lampPosition[3] = {0.0f, 0.0f, 0.0f};
+    float lampColor[3] = {0.0f, 0.0f, 0.0f};
 };
 
 // How far from the focus the shadow map reaches (world units).

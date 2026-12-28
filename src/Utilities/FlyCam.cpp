@@ -174,14 +174,14 @@ void FlyCam::keepInBounds()
         eyeY = groundY + minHeight;
     if (eyeY > maxHeight)
         eyeY = maxHeight;
-    if (eyeX < -maxDistance)
-        eyeX = -maxDistance;
-    if (eyeX > maxDistance)
-        eyeX = maxDistance;
-    if (eyeZ < -maxDistance)
-        eyeZ = -maxDistance;
-    if (eyeZ > maxDistance)
-        eyeZ = maxDistance;
+    if (eyeX < -reach)
+        eyeX = -reach;
+    if (eyeX > reach)
+        eyeX = reach;
+    if (eyeZ < -reach)
+        eyeZ = -reach;
+    if (eyeZ > reach)
+        eyeZ = reach;
 }
 
 void FlyCam::look(float yawDelta, float pitchDelta)
@@ -197,6 +197,14 @@ void FlyCam::look(float yawDelta, float pitchDelta)
         pitchDegrees = pitchLimit;
     if (pitchDegrees < -pitchLimit)
         pitchDegrees = -pitchLimit;
+}
+
+void FlyCam::moveTo(float x, float y, float z)
+{
+    eyeX = x;
+    eyeY = y;
+    eyeZ = z;
+    keepInBounds();
 }
 
 void FlyCam::move(float forwardDistance, float rightDistance, float upDistance, bool level)
