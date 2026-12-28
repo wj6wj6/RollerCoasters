@@ -1401,8 +1401,8 @@ void checkLayout()
         SeaGlsl::Program::Ssao,       SeaGlsl::Program::AoApply,   SeaGlsl::Program::Wet,
         SeaGlsl::Program::Materials};
     // the blocks' sizes as the shaders have them
-    const uint32_t sizes[] = {176, 864, 48, 32, 336, 80, 144, 176,
-                              16,  16,  96, 16, 144, 16, 368, 304};
+    const uint32_t sizes[] = {176, 880, 256, 32, 336, 80, 144, 176,
+                              16,  16,  96,  16, 144, 16, 368, 304};
     static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
                   "a size for each program");
     bool vec3ThenFloat = false, array = false;
