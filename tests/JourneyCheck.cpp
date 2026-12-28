@@ -6,6 +6,7 @@
 #include "Archipelago.h"
 #include "JourneyGame.h"
 #include "JourneyMap.h"
+#include "LandGrid.h"
 #include "TrackSampling.h"
 
 #include <atomic>
@@ -228,6 +229,19 @@ void checkJourney()
     land.ground = [&isles](float x, float z) { return isles.ground(x, z); };
     land.builtUp = [&isles](float x, float y, float z) { return isles.builtUp(x, y, z); };
     JourneyMap::begin(game, land);
+
+    // a way through the lighthouse island and its trees, and it put back
+    const Land::Grid &grid = isles.isle(Archipelago::STORM).grid();
+    const std::vector<unsigned char> block = grid.block, plant = grid.plant, sky = grid.sky;
+    std::vector<float> way;
+    const float x0 = Archipelago::middleX(Archipelago::STORM);
+    const float z0 = Archipelago::middleZ(Archipelago::STORM);
+    for (int i = 0; i < 160; ++i)
+        way.insert(way.end(), {x0 + 80.0f - static_cast<float>(i), 12.0f, z0 - 60.0f});
+    const Archipelago::Cleared cleared = isles.carve(way);
+    expect(!cleared.empty() && grid.block != block, "a way is cleared through the hills");
+    isles.restore(cleared);
+    expect(grid.block == block && grid.plant == plant && grid.sky == sky, "and put back as it was");
     expect(shapeOf(game.line(), 0.0f).steepest < 0.2f, "the first line is gentle");
     int pieces = 0;
     while (game.line().endStation() < 0 && pieces < 12)

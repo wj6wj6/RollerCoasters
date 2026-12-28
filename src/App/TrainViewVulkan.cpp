@@ -189,6 +189,8 @@ void TrainView::vulkanSettings(VulkanShot &shot) const
     frame.frozen = s.frozen;
     frame.reflections = RenderPlan::waterReflections(s.graphics.waterReflections);
     frame.underwater = RenderPlan::underwater(s.graphics.underwaterFancy);
+    if (s.archipelago) // (rays want a land that stays as it is: ADR 0045)
+        frame.rayShadows = frame.rayReflections = frame.rayLight = frame.pathTracing = false;
     if (tw->journey.active())
         frame.wake = tw->journey.wake();
 }

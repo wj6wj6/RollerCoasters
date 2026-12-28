@@ -62,6 +62,10 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 只編譯可將 `-Stage all` 改為 `-Stage build`。MSVC 與 Clang 使用獨立的建置目錄。
 
+## 點亮群島
+
+標題畫面的 **Light the Archipelago**（需要 Vulkan）是一趟幾分鐘的旅程：從 Grand Tour 的島出發，自己把軌道鋪過海，用坡道衝出速度讓車上的小光變亮，點亮另一座島的燈塔。按鍵見[使用手冊](docs/user-manual.md)第 11 節。
+
 ## Grand Tour 展示
 
 Auto Ride 的原創配樂依場景換樂句。開場以鋼琴分解和弦起步，山頂加入弦樂，火山的低音在左右聲道交替，海底的玻璃音色帶著高音回應。回到海灣時，鋼琴、弦樂和節奏逐層疊合。巨龍撞拱與鯨鳴時留出空間，最後在煙火下回應開場旋律。

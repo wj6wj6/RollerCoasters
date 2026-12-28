@@ -1,7 +1,7 @@
 # RollerCoasters 使用手冊（User Manual）
 
 這份手冊給第一次使用的人與評分助教：怎麼啟動、每個畫面在做什麼、怎麼編輯與存讀軌道、怎麼切換各種效果。
-所有按鍵都是預設值，可以在 Esc →`Controls...` 改（見第 11 節）。更細的行為說明在 [README](../README.md)，技術細節在 [技術文件](tech-document.md)，評分項目與展示方式的對照在 [評分對照](grading-map.md)。
+所有按鍵都是預設值，可以在 Esc →`Controls...` 改（見第 12 節）。更細的行為說明在 [README](../README.md)，技術細節在 [技術文件](tech-document.md)，評分項目與展示方式的對照在 [評分對照](grading-map.md)。
 
 ## 1. 安裝與啟動
 
@@ -23,6 +23,7 @@
 |---|---|
 | `Play` | 列出世界：`Grand Tour Island`（島、海與 62 點的繞島軌道）或 `Flat Island`（平坦草地，蓋自己的軌道）。選一個按 `Play Selected World`（或雙擊、Enter） |
 | `Auto Ride` | 自動展示：沿 Grand Tour 跑一圈（約 3 分鐘），自動切換車頭與追車視角，跟著一顆小光走完一個故事，途中有巨龍、鯨魚、火山噴發、TNT 礦車與煙火（第 10 節） |
+| `Light the Archipelago` | 遊戲：自己鋪軌過海，開車點亮另一座島的燈塔（第 11 節，只有 Vulkan） |
 | `Load Track...` | 先選軌道檔再進世界 |
 | `Options...` | `Video Settings`、`Controls` |
 | `Quit` | 結束程式 |
@@ -130,12 +131,29 @@
 - 車速依軌道高差與慣性計算：上坡減速、下坡加速、急彎提前減速。
 - 命令列：`--tour-elapsed 135.5 --director` 從珊瑚礁段開始。
 
-## 11. 自訂按鍵與其他
+## 11. Light the Archipelago（點亮群島）
+
+群島一座一座熄滅了，海的另一邊還有一座燈塔在閃。把軌道鋪過去，把列車上的光帶給它。
+
+| 按鍵 | 開車時 | 鋪軌時 |
+|---|---|---|
+| `W`／`S` | 出發／煞車（停住後再按一次倒車） | 移動視角（`W` `A` `S` `D`） |
+| `B` | 開始鋪軌 | 回到列車 |
+| 右鍵 | | 朝準星接上一段 |
+| 左鍵 | 拖曳看四周 | 拆掉最後一段 |
+| 滾輪或 `1` `2` | | 換 `Rails`（一般軌道）或 `Hill`（高坡） |
+
+- 軌道自己找路、架橋、挖隧道。綠色可以接，紅色不行並說明原因。
+- 車速由坡度決定，越快，車上的小光越亮。在燈塔前放一個 `Hill` 衝下去，一次就能點亮。
+- 途中有七盞熄滅的海燈，光照得到就會亮。直直開過去亮不了全部。
+- 不會失敗，慢慢開幾趟也點得亮。進度不會存檔。
+
+## 12. 自訂按鍵與其他
 
 - Esc →`Controls...`：照方塊遊戲 Key Binds，每個指令有主要與第二個按鍵，衝突顯示紅字；設定存在 `data\keybinds.txt`。
 - 設定（畫質、Renderer）存在 `data\options.txt`，下次沿用。
 
-## 12. 常用命令列參數
+## 13. 常用命令列參數
 
 接在執行檔後面，方便直接進到要展示的畫面：
 
@@ -144,6 +162,7 @@
 | `--renderer opengl\|vulkan` | 繪圖後端 |
 | `--camera world\|train\|chase\|top\|fly` | 起始相機 |
 | `--track <file>` | 載入軌道檔 |
+| `--journey <秒>` | 點亮群島，由程式自己玩到這一秒再繼續 |
 | `--scenery on\|off` | 方塊島或平坦草地島 |
 | `--waves gerstner\|heightmap\|equation\|blend` | 波浪模式 |
 | `--reflect scene\|sky` | 水面反射方式 |

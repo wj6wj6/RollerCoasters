@@ -57,6 +57,12 @@ $Scenarios = @(
     @{ Name = 'wildlife-petals-vulkan'; Args = @('--graphics', 'high', '--tour-at', '57.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-scatter'; Args = @('--tour-at', '46.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-parrots'; Args = @('--tour-at', '46.55', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-start'; Args = @('--journey', '0.1', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-lay'; Args = @('--journey', '8', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-sea-lamp'; Args = @('--journey', '18', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-hill'; Args = @('--journey', '50', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-lit'; Args = @('--journey', '60', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-morning'; Args = @('--journey', '78', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'story-garden-vulkan-2.5'; Args = @('--tour-at', '2.5', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'story-garden-vulkan-3.5'; Args = @('--tour-at', '3.5', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'story-garden-vulkan-4.2'; Args = @('--tour-at', '4.2', '--director', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

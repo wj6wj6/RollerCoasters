@@ -64,6 +64,18 @@ flowchart LR
     Script[scripts/control-app.ps1] -->|--doctor / --screenshot| Main
     Main -->|applyOptions| Window
     Menu -->|Auto Ride 或 Cinematic 啟動自動運鏡| Window
+    Menu -->|Light the Archipelago| Journey[JourneyPlay / 點亮群島的按鍵、鏡頭與畫面文字]
+    Window -->|每幀 advance、按鍵與滑鼠先給它| Journey
+    Journey --> JGame[JourneyGame / 車速、小光、海燈與燈塔的規則]
+    JGame --> JLine[JourneyLine / 一段一段接的軌道]
+    JLine -->|有端點的控制點| Track
+    JLine -->|地面與建築| Isles[Archipelago / 兩座島與中間的海，切成小塊與簡化版]
+    Journey -->|挖開與放回軌道的淨空| Isles
+    Isles --> Land
+    VkTerrain -->|串流：鏡頭附近的小塊| Isles
+    JGame -->|Wake：亮著的圓| SeaPlan
+    Journey -->|車速與亮度| JSound[JourneySound / 即時合成的配樂、車輪與鐘聲]
+    JSound --> Sound
     Window -->|世界顯示後的播放時間| Pace[TourShow::advance / 坡度與慣性、彎前緩煞、入水與觀賞區減速]
     Window -->|顯示中、行駛中且未靜音的展示| Sound[TourAudio / 立體聲播放執行緒]
     Sound -->|以實際秒數取樣| Score[TourScore / 入水環境聲交疊、樂句與事件音效]
@@ -286,6 +298,13 @@ flowchart LR
 | `src/Track/GrandTour.h/.cpp` | 展示軌道的控制點與三種樣條取樣；島與海底都沿它挖出淨空。 |
 | `src/Track/TourScenes.h/.cpp` | Auto Ride 的演出（namespace `TourShow`），每個函式把某一刻的方塊加進海中生物的清單。礦車、石拱、巨鯨、隧道與水晶廳在 `TourScenes.cpp`，黑龍在 `TourDragon.cpp`，粒子在 `TourSparks.cpp`，觀景廊在 `TourGallery.cpp`，圖集在 `TourAtlas.cpp`。 |
 | `src/Track/TourStory.h/.cpp` | Auto Ride 的故事：帶路的光、五種顏色與得到的時刻、字幕、黑龍的回程。光的位置依「沿軌道往前多遠」決定，所以快慢都在畫面同一處，離開軌道後沿海灣的曲線飛；全部由演出位置算出，跳轉不影響。顏色表也是煙火的顏色表，煙火的時刻與位置由 `tourShell()`（`TourSparks.cpp`）給，兩邊不會對不上。`TrainWindow::drawCaption()` 畫字幕，`TourScore.cpp` 用 elapsedAt 把場景樂句排入實際播放時間，按區塊合成琴聲、和聲和立體聲反射，並依同一份時刻加音，熄燈時配樂平滑降至七成並在復光時回到原音量。 |
+| `src/Track/JourneyLine.h/.cpp` | 點亮群島的軌道：從起點一段一段往外長的開放 B-spline。`plan()` 朝目標找一段（一般或高坡），守住坡度與轉彎上限、貼地或離海面固定高度，擋到建築或自己時說明原因，靠近車站時接進去；`add()`、`removeLast()` 接上與拆除。地面由 `Land` 的兩個函式給，不認得地圖。見 [ADR 0045](adr/0045-archipelago-in-pieces.md)。 |
+| `src/Track/JourneyGame.h/.cpp` | 點亮群島的規則，不需視窗：坡度決定車速，車速決定小光亮度，光照到海燈、流進燈塔；`step()` 說下一件該做的事，`wake()` 給畫面哪裡亮著，`hour()` 給天亮。`JourneyCheck` 測試。 |
+| `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。 |
+| `src/App/JourneyPlay.h/.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，開車與鋪軌的按鍵和鏡頭（`SceneCameras::hold()`），軌道預覽、光點與光束（`EditOverlay`），說明文字、結算卡，以及 `--journey` 的自動玩家。 |
+| `src/World/Archipelago.h/.cpp`、`LandCoarse.h/.cpp` | 點亮群島的地圖：兩個 `LandWorld` 放在同一片海上，切成鏡頭附近的方塊小塊與一直都在的簡化版，在自己的執行緒做 mesh；`carve()`／`restore()` 為軌道挖開與放回；海燈的位置與模型。 |
+| `src/World/StormIsle.h/.cpp`、`LandStorm.cpp` | 燈塔島的形狀（岸線、地面、海床），以及上面的燈塔、車站、樹與動物。 |
+| `src/World/JourneyMap.h/.cpp` | 第一趟旅程的起點與目標，還有直直開過去的自動玩家。 |
 | `src/Track/TourGallery.cpp`（海底觀景廊） | OpenGL 與 Vulkan 共用拓寬的洞廳。展示列車接近洞穴時一併載入整段觀景廊和晶簇，離開後才移除。洞口框架、柱腳與晶座使用建置海床時快取的地形高度。碎礦以撞擊後實際秒數計算水阻、翻滾與沉降，抵達洞底回收。兩群熱帶魚沿閉合路線游動，魚頭朝路徑切線，水母隨縮傘上浮，巨型魷魚從廊頂通過。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
 | `src/World/CaveLayout.h/.cpp` | 量出挖通後的洞底、洞口與岩壁（`surveyCave()`，由 `findReef()` 呼叫），觀景廊、晶座與碎礦依此落腳。 |
 | `src/Track/TourDragon.cpp`、`TourAtlas.cpp`（飛行動畫與演出圖集） | 演出圖集存放鱗片、石紋、皮膚、頭部與上顎共用的斜金眼及鼻孔貼圖。256×128 圖集的前 64 欄保留原有展開圖，右側加入透明翼膜、薄片牙齒、頭、腹甲及後足。黑龍和落葉用實際行車秒數相對撞拱時間驅動，石拱碎片沿用演出座標。出林時沿飛行方向以固定步長積分，爬升與俯衝共用每秒 43.74 單位的速度，撞拱後銜接等速轉彎，朝向在轉彎兩端漸變，俯衝後維持平飛，雙翼每秒拍動約 1.47 次，上拍時屈肘收翼，下拍加快並展翼。肩部起伏由頸部反向補償，撞拱後頭、頸、尾依序回彈。髖關節固定在骨盆兩側，撞拱後屈膝、伸踝，三趾朝尾端收攏，胸口維持平飛，頭頸先抬、嘴巴張大，腰部和尾尖依序跟上。轉彎時外側肩關節抬升，翼腕帶動整片翼膜，翼指和凹形後緣由貼圖決定。上下顎夾角的一半決定顎根短段內壁的方向與高度，齒列之間保持鏤空。胸與腰分開轉動，三節頸部及五節尾巴共用腹甲貼圖，頸部截面與尾根前三節逐節等大。軀幹長 8.5，尾長 21.25。圖集排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |
