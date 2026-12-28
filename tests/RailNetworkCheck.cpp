@@ -229,6 +229,7 @@ void checkNet()
     for (bool there : net.connected())
         expect(there, "all of it is one net");
     // set first, joined later
+    expect(net.addFlag(Pnt3f(1.0e4f, 7, 0)) < 0, "nothing stands out at sea");
     const int flag = net.addFlag(Pnt3f(200, 7, 330));
     expect(!net.connected().back(), "one by itself is not in it");
     const Plan later = net.plan(on(flag), on(d));

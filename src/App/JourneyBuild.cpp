@@ -21,9 +21,10 @@
 
 namespace
 {
-constexpr float kSight = 700.0f;  // how far the crosshair reaches
-constexpr float kAnchors = 0.07f; // how far beside it an anchor may be, as a slope
-constexpr float kRails = 0.05f;   // (0.07: 5 % of the picture's height), and rails
+constexpr float kSight = 700.0f;     // how far the crosshair reaches
+constexpr float kFromTrain = 330.0f; // how far ahead the rails end that it builds on
+constexpr float kAnchors = 0.07f;    // how far beside it an anchor may be, as a slope
+constexpr float kRails = 0.05f;      // (0.07: 5 % of the picture's height), and rails
 constexpr float kRaise = 5.0f, kHighest = 80.0f;
 constexpr float kAhead = 120.0f; // laid from the train when it points at nothing
 constexpr float kNear = 900.0f, kKept = 1050.0f;
@@ -206,16 +207,18 @@ void JourneyPlay::showTrestles(bool all)
     if (!world)
         return;
     const Pnt3f train = m_game.front().at;
+    const auto there = [&](const Stood &stood) {
+        return (std::min)(awayFrom(*stood.rails, train), awayFrom(*stood.rails, m_eye));
+    };
+    // (those far away first: they make room)
     for (Stood &stood : m_stood)
-    {
-        const float there =
-            (std::min)(awayFrom(*stood.rails, train), awayFrom(*stood.rails, m_eye));
-        if (stood.slot >= 0 && there > kKept)
+        if (stood.slot >= 0 && there(stood) > kKept)
         {
             world->setExtraPiece(stood.slot, BlockMesh::PackedChunk());
             stood.slot = -1;
         }
-        else if (stood.slot < 0 && there < kNear && !stood.trestles.solid.memory.empty())
+    for (Stood &stood : m_stood)
+        if (stood.slot < 0 && !stood.trestles.solid.memory.empty() && there(stood) < kNear)
         {
             std::vector<bool> taken(static_cast<size_t>(VulkanScene::kExtraPieces), false);
             for (const Stood &other : m_stood)
@@ -229,7 +232,6 @@ void JourneyPlay::showTrestles(bool all)
             if (!all)
                 return; // (one more at a time)
         }
-    }
 }
 
 //************************************************************************
@@ -414,6 +416,11 @@ void JourneyPlay::pick()
 
 void JourneyPlay::build()
 {
+    if (tooFar())
+    {
+        say("The rails go on from here.  [B] builds from above, anywhere");
+        return;
+    }
     if (!m_laying || !m_from.none())
     {
         lay();
@@ -428,6 +435,12 @@ void JourneyPlay::build()
         return;
     // one by itself, to be joined later
     const int flag = m_game.flag(m_target);
+    if (flag < 0)
+    {
+        JourneySound::ring(JourneySound::Bell::Refused);
+        say("No room for an anchor there");
+        return;
+    }
     railsChanged();
     m_from = RailNetwork::Spot();
     m_from.anchor = flag;
@@ -442,6 +455,8 @@ void JourneyPlay::lay()
         JourneySound::ring(JourneySound::Bell::Refused);
         if (!room) // (what else is wrong stands at the crosshair)
             say("That is all the rails there are");
+        else if (quiet() && m_plan.why)
+            say(m_plan.why);
         return;
     }
     const RailNetwork::Plan plan = m_plan;
@@ -559,6 +574,19 @@ bool JourneyPlay::nowhereYet() const
     return from && hypotf(m_plan.at.x - from->at.x, m_plan.at.z - from->at.z) < 5.0f;
 }
 
+// From the train rails are laid on from where they end, once that is in sight:
+// before that it only looks around.
+bool JourneyPlay::tooFar() const
+{
+    return !m_laying && m_game.route().length() - m_game.distance() > kFromTrain;
+}
+
+// Riding along, nobody wants to hear what cannot be laid there.
+bool JourneyPlay::quiet() const
+{
+    return tooFar() || (!m_laying && !m_plan.ok() && !m_game.standing());
+}
+
 void JourneyPlay::paintEdge(EditOverlay::Painter &painter, const RailNetwork::Edge &edge,
                             float wide, ui::Color colour) const
 {
@@ -661,7 +689,7 @@ void JourneyPlay::paintGhost(EditOverlay::Painter &painter) const
     const float r = !ok || m_plan.steep() ? 1.0f : 0.35f;
     const float g = !ok ? 0.30f : m_plan.steep() ? 0.80f : 1.0f;
     const float b = !ok ? 0.25f : m_plan.steep() ? 0.20f : 0.50f;
-    if (nowhereYet())
+    if (nowhereYet() || quiet())
         return;
     const std::vector<Pnt3f> &way = m_plan.middle;
     for (size_t i = 1; i < way.size(); ++i)

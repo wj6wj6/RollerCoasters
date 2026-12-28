@@ -397,7 +397,10 @@ int JourneyGame::lay(const RailNetwork::Plan &plan)
 int JourneyGame::flag(const Pnt3f &at)
 {
     remember();
-    return m_net.addFlag(at);
+    const int id = m_net.addFlag(at);
+    if (id < 0)
+        m_undo.pop_back();
+    return id;
 }
 
 const char *JourneyGame::removeEdge(int id)

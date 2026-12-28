@@ -161,6 +161,8 @@ class JourneyPlay
     float sizeAt(const Pnt3f &p, float units) const; // in pixels
     float dotAt(const Pnt3f &p, float units) const;
     bool nowhereYet() const;
+    bool tooFar() const;
+    bool quiet() const;
 
     TrainWindow &m_tw;
     bool m_active = false, m_begun = false, m_away = false;

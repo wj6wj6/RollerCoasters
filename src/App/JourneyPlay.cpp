@@ -120,6 +120,7 @@ void JourneyPlay::enter(bool again)
     else // again from the start: the islands as they were
         clearLand();
     m_stood.clear();
+    m_railsLaid = -1;
     m_active = true;
     m_begun = false;
     SceneSettings &s = m_tw.settings;
@@ -746,7 +747,8 @@ bool JourneyPlay::key(const InputEvent &e)
     }
     if (key == 'm')
     {
-        m_showsMap = !m_showsMap && !again;
+        if (!again)
+            m_showsMap = !m_showsMap;
         return true;
     }
     if ((e.state & Mod::Ctrl) != 0 && (key == 'z' || key == 'y'))
@@ -1156,7 +1158,9 @@ std::string JourneyPlay::help() const
     if (m_follows)
         return std::string();
     if (m_byHand > 0 && m_byHand < 4)
-        return "[Left click]  Rails to where you point      [B]  Build from above: forks, loops";
+        return tooFar() ? "[B]  Build from above: forks, loops"
+                        : "[Left click]  Rails to where you point      [B]  Build from above: "
+                          "forks, loops";
     if (m_byHand >= 4 && m_byHand < 7)
         return "[F]  Let the rails follow where you look      [M]  Map";
     return std::string();
@@ -1376,9 +1380,9 @@ void JourneyPlay::layOutParts(ui::Gui &gui) const
     if (m_game.begun() || m_laying)
     {
         char text[96];
-        if (m_plan.why && !nowhereYet())
+        if (m_plan.why && !nowhereYet() && !quiet())
             gui.text(cx, bottom / 2 + 12, m_plan.why, {255, 130, 110, 255}, ui::Align::Center);
-        else if (m_plan.ok())
+        else if (m_plan.ok() && !tooFar())
         {
             snprintf(text, sizeof(text), "%d m%s%s", static_cast<int>(lroundf(m_plan.length)),
                      m_plan.steep() ? "   steep" : "", !m_plan.to.none() ? "   joins" : "");

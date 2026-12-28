@@ -86,10 +86,10 @@ void checkOldLine()
            "undone and done again");
     expect(!game.undo() && game.undo() != nullptr && game.pieces() == 0, "as it was");
     // into the middle of the way to the halt
-    const RailNetwork::Edge *left = nullptr;
+    const RailNetwork::Edge *left = &game.net().edges().front();
     for (const RailNetwork::Edge &edge : game.net().edges())
-        if (!left || flat(edge.along(edge.length() * 0.5f).at, game.haltRails()) <
-                         flat(left->along(left->length() * 0.5f).at, game.haltRails()))
+        if (flat(edge.along(edge.length() * 0.5f).at, game.haltRails()) <
+            flat(left->along(left->length() * 0.5f).at, game.haltRails()))
             left = &edge;
     const RailNetwork::Spot middle = game.net().spotOn(*left, left->length() * 0.5f);
     const RailNetwork::Plan beside = game.net().plan(on(game.railsEnd()), middle);

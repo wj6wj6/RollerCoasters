@@ -213,7 +213,7 @@ class RailNetwork
     // Lays it. The anchor at its far end.
     int add(const Plan &plan);
     // One by itself, to be joined later.
-    int addFlag(const Pnt3f &at);
+    int addFlag(const Pnt3f &at); // -1: a building, or the edge of the map
     // Takes rails, or all the player's at an anchor and the anchor, away.
     // Why not, or null: done.
     const char *removeEdge(int id);

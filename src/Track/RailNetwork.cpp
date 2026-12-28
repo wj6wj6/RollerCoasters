@@ -10,6 +10,7 @@
 #include <math.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <sstream>
 
@@ -926,6 +927,8 @@ int RailNetwork::add(const Plan &plan)
 
 int RailNetwork::addFlag(const Pnt3f &at)
 {
+    if (outside(at, at, 10.0f))
+        return -1;
     const int id = newAnchor(at, Pnt3f(1.0f, 0.0f, 0.0f));
     m_anchors.back().free = m_anchors.back().flag = true;
     ++m_version;
@@ -1103,7 +1106,7 @@ bool RailNetwork::load(const std::string &text)
             words >> a.id >> a.at.x >> a.at.y >> a.at.z >> a.way.x >> a.way.y >> a.way.z >>
                 a.free >> a.old >> a.flag;
             if (!words || !taken(a.id) || read.find(a.id) || !sound(a.at) ||
-                fabsf(size(a.way) - 1.0f) > 0.01f)
+                !(fabsf(size(a.way) - 1.0f) <= 0.01f))
                 return false;
             read.m_anchors.push_back(a);
         }
@@ -1112,8 +1115,8 @@ bool RailNetwork::load(const std::string &text)
             const auto r = std::make_shared<Rails>();
             size_t count = 0;
             words >> r->id >> r->source >> r->shift >> r->old >> count;
-            if (!words || !taken(r->id) || !taken(r->source) || count < 4 || count > 200 ||
-                curves.count(r->id) != 0)
+            if (!words || !std::isfinite(r->shift) || !taken(r->id) || !taken(r->source) ||
+                count < 4 || count > 200 || curves.count(r->id) != 0)
                 return false;
             r->points.resize(count);
             for (Pnt3f &p : r->points)
