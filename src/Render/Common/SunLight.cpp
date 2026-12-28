@@ -8,6 +8,7 @@
 
 #include "Headlight.h"
 #include "TourShow.h"
+#include "TourScenes.h"
 #include "TourStory.h"
 #include "MatrixMath.h"
 
@@ -417,6 +418,37 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
     // daylight, falls at sunset and in the rain, when the sky is still lit;
     // and none while the sun's square is still up)
     sky.night = 1.0f - smoothstep(SunLight::kTwilightEnd, sunSet, sun[1]);
+
+    // Scattered light from the shells, shared by the direct and reflected
+    // views. Only the diffuse bounce and low haze respond. Keep the moon,
+    // shadow direction and exposure steady. Overlapping shells roll off.
+    if (cue >= 105.f && cue < TourShow::duration)
+    {
+        using namespace TourShow;
+        float bounce[3]{};
+        for (int k = 0; k < shellCount; ++k)
+        {
+            const Shell shell = tourShell(k);
+            const float age = cue - shell.time;
+            if (age <= 0 || age >= 0.64f)
+                continue;
+            const float pulse = fade(age, 0, 0.095f) * (1 - fade(age, 0.095f, 0.64f));
+            const float power = pulse * (shell.radius / 32.f) * (1 - fade(cue, 119.58f, duration));
+            for (int i = 0; i < 3; ++i)
+            {
+                const float channel = static_cast<float>(storyColours[shell.colour][i]) / 255.f;
+                bounce[i] += power * channel * channel;
+            }
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            const float light = bounce[i] / (1.f + bounce[i]);
+            out.skyAmbient[i] += 0.16f * light;
+            out.groundAmbient[i] += 0.055f * light;
+            sky.horizon[i] += 0.08f * light;
+            out.fogColor[i] = sky.horizon[i];
+        }
+    }
 
     // Rain: the clouds close in, so the sun dims and the sky, the fog and
     // the light from the sky all turn grey.
