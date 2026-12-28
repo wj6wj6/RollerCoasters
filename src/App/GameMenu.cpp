@@ -970,7 +970,7 @@ void GameMenu::drawGames(TrainWindow &tw, ui::Gui &gui)
             about = line;
         return gui.button(r, name);
     };
-    for (int i = 0; i < MiniGames::kKinds; ++i)
+    for (int i = 0; i < MiniGames::kOffered; ++i)
     {
         const auto kind = static_cast<MiniGames::Kind>(i);
         if (next(MiniGames::name(kind), MiniGames::about(kind)))

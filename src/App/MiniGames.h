@@ -39,6 +39,9 @@ class MiniGames
         Count
     };
     static constexpr int kKinds = static_cast<int>(Kind::Count);
+    // The menu offers the ones about riding a coaster; Survive and those after it only have a
+    // train in them, and are reached by --trial alone.
+    static constexpr int kOffered = static_cast<int>(Kind::Survive);
 
     explicit MiniGames(TrainWindow &window);
     ~MiniGames();
