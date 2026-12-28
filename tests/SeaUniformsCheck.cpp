@@ -157,13 +157,18 @@ int main()
                  [&](const Setter &to) { SeaUniforms::materials(to, above, plan); });
 
     // The same eye depth gives the same grade when diving, resurfacing or seeking.
-    const auto gradeAt = [&](float depth) {
+    const auto gradeAt = [&](float depth, bool dive = false) {
         auto frame = below;
+        frame.sky.tourDive = dive;
         frame.invView[13] = frame.waterLevel - depth;
         Record given;
         SeaUniforms::composite(given, frame, false, SeaPlan::GodRays());
         return given.numbers;
     };
+    if (gradeAt(0).at("uEntry")[0] != 0 || gradeAt(-1, true).at("uEntry")[0] != 0 ||
+        gradeAt(2, true).at("uEntry")[0] != 1 ||
+        std::fabs(gradeAt(0.55f, true).at("uEntry")[0] - 0.5f) > 1e-5f)
+        fail("dive lens follows camera depth only at the reef entrance");
     const auto air = gradeAt(0), sea = gradeAt(3), middle = gradeAt(1.5f);
     if (above.underwaterGrade() != 0 || air.at("uUnder")[0] != 0 || sea.at("uUnder")[0] != 1 ||
         gradeAt(5) != sea || gradeAt(0) != air || gradeAt(0.75f).at("uUnder")[0] != 0.15625f)

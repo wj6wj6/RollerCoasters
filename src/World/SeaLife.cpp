@@ -36,7 +36,6 @@ using TourShow::tourDragonReturns;
 using TourShow::tourHall;
 using TourShow::tourLight;
 using TourShow::tourSparks;
-using TourShow::tourSpray;
 using TourShow::tourTunnel;
 using TourShow::tourWhale;
 
@@ -585,7 +584,6 @@ void OceanWorld::seaLife(float time, std::vector<Box> &out,
         tourDragonReturns(effects, show);
         effects.surface = Surface::Stone;
         tourSparks(effects, show);
-        tourSpray(effects, show);
         tourLight(effects, show);
         // Load the whole cave on approach and keep it through the ascent.
         const float u = TourShow::position(show);

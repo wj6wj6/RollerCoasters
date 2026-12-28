@@ -1,7 +1,7 @@
 /************************************************************************
      File:        TourSparks.cpp
 
-     Comment:     The show's particles: spray, the crater's eruption, the TNT and
+     Comment:     The show's particles: the crater's eruption, the TNT and
                   the fireworks at the end. See TourScenes.h.
 
 *************************************************************************/
@@ -12,7 +12,6 @@
 #include <cmath>
 
 #include "TourScenes.h"
-#include "GrandTour.h"
 #include "PixelArt.h"
 #include "SeaLife.h"
 #include "TourShow.h"
@@ -21,41 +20,9 @@
 namespace TourShow
 {
 
-using GrandTour::ridePoint;
 using PixelArt::hash;
 using Sea::Life;
 using Sea::Surface;
-
-void tourSpray(Life &life, float t)
-{
-    if (t < 61 || t > 65)
-        return;
-    for (int i = 0; i < 240; ++i)
-    {
-        float launch = 61.45f + static_cast<float>(i % 60) * 0.017f;
-        float age = t - launch;
-        if (age < 0 || age > 0.6f)
-            continue;
-        float p[3];
-        ridePoint(TourShow::position(launch), 3, p);
-        float a = static_cast<float>(i) * 2.4f;
-        float front[3];
-        ridePoint(TourShow::position(launch + 0.05f), 3, front);
-        const float yaw = atan2f(front[2] - p[2], front[0] - p[0]);
-        const float along = 9 + age * (98 + 10 * cosf(a));
-        const float across = ((i % 2) != 0 ? 1.0f : -1.0f) * (2.6f + age * (12 + 7 * sinf(a)));
-        float x = p[0] + along * cosf(yaw) - across * sinf(yaw);
-        float z = p[2] + along * sinf(yaw) + across * cosf(yaw);
-        float y = p[1] + age * (14 + 8 * cosf(2 * a) - 18 * age);
-        if (p[1] < -2)
-            y = p[1] + age * (6 + 3 * sinf(a));
-        float r = (0.035f + 0.012f * static_cast<float>(i % 6)) * (1 - age / 0.6f);
-        life.colour(144 + i % 112, 230, 255);
-        life.glow = 0.18f;
-        life.box(x - r, y - r, z - r, x + r, y + 2 * r, z + r);
-    }
-    life.glow = 0;
-}
 
 namespace
 {

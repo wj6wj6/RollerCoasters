@@ -48,6 +48,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     float uWaterLevel;
     float uFogDensity;
     int uUnder;
+    int uDive;
     vec3 uDeepColor;
     int uSsrOn;
     int uPlanarOn;
@@ -1332,6 +1333,14 @@ vec3 waveNormal(vec2 p, float t, out float h)
 
 // Clouds (RenderPlan::clouds): the mirrored sky's, -1 none (and no cloud
 // shadows on the water), else 0 (always plain in the reflections)
+// Ease the last strip of surface into the undistorted scene at the ride
+// camera's near plane. Otherwise clipping cuts a straight line across the rail.
+vec3 diveEdge(vec3 col, vec2 suv, float viewDepth)
+{
+    if (uDive != 0 && viewDepth < 0.95)
+        return mix(texture(uRefraction, suv).rgb, col, smoothstep(0.5, 0.95, viewDepth));
+    return col;
+}
 void glMain()
 {
     vec3 P = vWorld;
@@ -1509,7 +1518,7 @@ void glMain()
         vec3 col = mix(mirror, above + glitter, window);
         float rim = smoothstep(0.18, 0.30, cosView) - smoothstep(0.30, 0.46, cosView);
         col += (uDeepColor * 2.5 + uLightColor * vec3(0.06, 0.16, 0.20)) * rim * (0.65 + 0.7 * facet);
-        glFragColor = vec4(col, 1.0);
+        glFragColor = vec4(diveEdge(col, suv, -waterView.z), 1.0);
         return;
     }
     // The water on land from inside it: the camera in a falling column, or
@@ -2164,7 +2173,7 @@ void glMain()
     // Aerial perspective matched seamlessly to the land and sky behind it.
     col = aerialFog(col, uCamPos, P, uWaterLevel, uFogDensity, uHorizon, uSunDir, uSunColor, uDusk,
                     uOvercast);
-    glFragColor = vec4(col, 1.0);
+    glFragColor = vec4(diveEdge(col, suv, -waterView.z), 1.0);
 }
 
 // the colour to both pictures, as OpenGL's gl_FragColor

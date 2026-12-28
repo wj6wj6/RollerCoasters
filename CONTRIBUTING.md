@@ -2,7 +2,7 @@
 
 先讀 [開發設定](docs/development.md)，並安裝 repository hooks。
 
-1. 從最新的 `main` 建立單一目的分支，例如 `fix/camera-zoom`。
+1. 從最新的 `main` 建立單一目的分支，例如 `fix/camera-zoom`。PR 的 base 也是 `main`；例外與檢查方式見 [AGENTS.md](AGENTS.md)「工作流程」。
 2. Issue 說明問題、重現方式與預期行為；PR 描述原因、改前改後、驗證與風險。
 3. 修改行為時加入能驗證該行為的測試。純文件或機械格式調整使用相應檢查即可。
 4. 跑完 MSVC 與 Clang 各自 Debug／Release 的 `all` 檢查（Clang 加 `-Compiler clang`）；顯示或裝置輸入變更另依 `.agents/skills/verify-app/SKILL.md` 驗證並附上證據。

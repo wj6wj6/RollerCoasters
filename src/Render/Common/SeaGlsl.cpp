@@ -494,6 +494,7 @@ uniform float uOvercast;
 uniform float uWaterLevel;
 uniform float uFogDensity;
 uniform int uUnder;        // the camera is below the surface
+uniform int uDive;         // reef entrance
 uniform vec3 uDeepColor;   // colour of the water around the camera
 uniform int uSsrOn;        // screen space reflections (not in the top view)
 uniform int uPlanarOn;     // the mirrored picture drawn (Water Reflections: not at Off)
@@ -651,6 +652,14 @@ const char *const kWaterFragment = R"GLSL(
 // Clouds (RenderPlan::clouds): the mirrored sky's, -1 none (and no cloud
 // shadows on the water), else 0 (always plain in the reflections)
 uniform int uCloudQuality;
+// Ease the last strip of surface into the undistorted scene at the ride
+// camera's near plane. Otherwise clipping cuts a straight line across the rail.
+vec3 diveEdge(vec3 col, vec2 suv, float viewDepth)
+{
+    if (uDive != 0 && viewDepth < 0.95)
+        return mix(texture2D(uRefraction, suv).rgb, col, smoothstep(0.5, 0.95, viewDepth));
+    return col;
+}
 void main()
 {
     vec3 P = vWorld;
@@ -829,7 +838,7 @@ void main()
         vec3 col = mix(mirror, above + glitter, window);
         float rim = smoothstep(0.18, 0.30, cosView) - smoothstep(0.30, 0.46, cosView);
         col += (uDeepColor * 2.5 + uLightColor * vec3(0.06, 0.16, 0.20)) * rim * (0.65 + 0.7 * facet);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(diveEdge(col, suv, -waterView.z), 1.0);
         return;
     }
     // The water on land from inside it: the camera in a falling column, or
@@ -1489,7 +1498,7 @@ const char *const kWaterFragmentTail = R"GLSL(
     // Aerial perspective matched seamlessly to the land and sky behind it.
     col = aerialFog(col, uCamPos, P, uWaterLevel, uFogDensity, uHorizon, uSunDir, uSunColor, uDusk,
                     uOvercast);
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(diveEdge(col, suv, -waterView.z), 1.0);
 }
 )GLSL";
 
@@ -1503,6 +1512,7 @@ uniform vec3 uRayColor;
 uniform float uExposure;
 uniform float uVibrance;   // > 1 deepens the colours (under water)
 uniform float uUnder;      // 1 under water: the sea's own grade
+uniform float uEntry;      // lens crossing the surface, from air to clear water
 
 // Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
 // greyed the sea and the shallows into a milky haze, so ACES stays.)
@@ -1513,13 +1523,28 @@ vec3 aces(vec3 x)
 
 void main()
 {
-    vec3 c = texture2D(uScene, vUv).rgb;
+    vec2 uv = vUv;
+    if (uEntry > 0.0 && uEntry < 1.0) {
+        // A curved meniscus refracts the scene most at the moving waterline.
+        // Align the bloom and shafts with the same rays. No extra scene samples.
+        float x = vUv.x - 0.5;
+        float phase = 14.0 * x + 5.0 * uEntry;
+        float edge = 1.5 * smoothstep(0.0, 0.72, uEntry) - 0.25
+                   + 0.085 * x * x + 0.022 * sin(phase) + 0.009 * sin(phase * 2.7);
+        float h = vUv.y - edge;
+        float film = smoothstep(0.0, 0.18, uEntry) * (1.0 - smoothstep(0.55, 1.0, uEntry));
+        float bend = film * exp(-38.0 * h * h);
+        uv += bend * vec2(0.003 * cos(phase), 0.018 - 0.09 * h);
+        uv -= (vUv - 0.5) * (0.016 * film * (1.0 - smoothstep(-0.12, 0.12, h)));
+        uv = clamp(uv, 0.0, 1.0);
+    }
+    vec3 c = texture2D(uScene, uv).rgb;
     if (uBloomOn != 0)
-        c += texture2D(uBloom, vUv).rgb * 0.25;
+        c += texture2D(uBloom, uv).rgb * 0.25;
     // the god rays, on their own (no colour: none, and not read: the
     // picture of them is only drawn when they are)
     if (dot(uRayColor, uRayColor) > 0.0)
-        c += texture2D(uRays, vUv).r * uRayColor;
+        c += texture2D(uRays, uv).r * uRayColor;
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);

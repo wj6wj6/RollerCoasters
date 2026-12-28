@@ -64,6 +64,8 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 ## Grand Tour 展示
 
+Auto Ride 的原創配樂依場景換樂句。開場以鋼琴分解和弦起步，山頂加入弦樂，火山的低音在左右聲道交替，海底的玻璃音色帶著高音回應。回到海灣時，鋼琴、弦樂和節奏逐層疊合。巨龍撞拱與鯨鳴時留出空間，最後在煙火下回應開場旋律。
+
 展示音效會在第一幀世界畫面出現後開始。按 **M** 靜音或恢復，設定保留至程式結束。暫停、最小化、離開展示時停止，F5／F6 切換鏡頭不中斷。音訊裝置無法開啟時仍可乘車。Linux 建置音效需要 PulseAudio 開發套件。
 
 現場展示建議在標題畫面選黃色的 **Auto Ride**，一圈內自動切換車頭與追車視角。展示列只保留 Auto Ride，這條路線一圈約 3 分 11 秒。自動模式在礦山出口後抬升到車尾，雙足黑龍撞開石拱、拍翼平飛掠過車頂後回到車頭，保留海底視野，離開海上石門後再拉遠看煙火。在原版 Grand Tour 的 Esc 選單按 **Cinematic** 時，一律從車頭開始自動運鏡。演出中按 **F5** 接手並立即切換車頭與追車，按 **F6** 恢復當下的自動取景。暫停時也能切換。等世界載入完成後自動出發。山頂收速再俯衝，越過火山。轉過海灣時，黑龍從右側樹林飛出，撞開石拱後快速斜穿軌道，往左側海面飛去。轉彎時兩翼錯開，頭部與上顎平直相連，翼膜後緣伸出三根翼指，三趾後足向腹下收攏。深灰雙角下方是斜金眼，張嘴時能看到上下兩排牙齒，齒列間能看見背景。列車潛入海底、跟巨鯨擦身而過，穿過藍紫晶簇、衝破礦牆後，在海灣看火箭升空，綻放成球形和五角星煙火。展示依軌道坡度與距離調速，上坡減速、下坡加速、平地逐漸回穩。入水後放慢欣賞魚群。
@@ -83,7 +85,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 | 41 | 黑龍撞開石拱，光縮小躲到車邊 | Then it learned to be afraid. |
 | 58 | 櫻花林給它粉紅 | The falling petals taught it to let go. |
 | 81.7 | 巨鯨給它青色 | The deep sang to it, and it was not alone. |
-| 94 | 魷魚閉眼後光熄滅，配樂也停 | In the darkest place, it went out. |
+| 94 | 魷魚閉眼後光熄滅，配樂變輕但持續播放 | In the darkest place, it went out. |
 | 95.8 | 衝破礦牆，收過的顏色一起亮回來，96.2 再得到晶石的紫色 | And all it had been given shone back. |
 | 105 | 顏色一個個飛過海灣，成為同色的煙火 | It brought every colour home, |
 | 113 | 黑龍回來，這次閉著嘴跟在光後面 | even the shadow it once feared. |

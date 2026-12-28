@@ -1,5 +1,9 @@
 # 光影、時間與天氣
 
+## Auto Ride 海灣暮色
+
+套 Classic Faithful 32x，執行 `smoke -Only story-sky` 比較 Vulkan 與 OpenGL High。104.8 秒出海時地平線有暖橙餘暉，112.3 秒海面轉紫，119.8 秒藍紫天空襯出煙火和龍的剪影。連續播放確認霧與反射同步漸變，回跳後顏色一致。另開一般模式，確認相同時刻仍保留原本夕陽。
+
 ## Auto Ride 小光
 
 以 Classic Faithful 32x 執行 `smoke -Only story-glow`，比較 OpenGL High 與 Vulkan High。開場枕木呈暖色，巨鯨送色後轉青，深海熄滅時沒有殘光，破牆時短暫變亮。檢視海灣水面的高光隨視角與波浪移動。燈光只用於進階光照，範圍內不另外計算遮蔽，Classic 維持原樣。

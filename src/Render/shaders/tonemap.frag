@@ -9,6 +9,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     float uExposure;
     float uVibrance;
     float uUnder;
+    float uEntry;
 };
 layout(set = 0, binding = 1) uniform sampler2D uScene;
 layout(set = 0, binding = 2) uniform sampler2D uBloom;
@@ -26,13 +27,28 @@ vec3 aces(vec3 x)
 
 void main()
 {
-    vec3 c = texture(uScene, vUv).rgb;
+    vec2 uv = vUv;
+    if (uEntry > 0.0 && uEntry < 1.0) {
+        // A curved meniscus refracts the scene most at the moving waterline.
+        // Align the bloom and shafts with the same rays. No extra scene samples.
+        float x = vUv.x - 0.5;
+        float phase = 14.0 * x + 5.0 * uEntry;
+        float edge = 1.5 * smoothstep(0.0, 0.72, uEntry) - 0.25
+                   + 0.085 * x * x + 0.022 * sin(phase) + 0.009 * sin(phase * 2.7);
+        float h = vUv.y - edge;
+        float film = smoothstep(0.0, 0.18, uEntry) * (1.0 - smoothstep(0.55, 1.0, uEntry));
+        float bend = film * exp(-38.0 * h * h);
+        uv += bend * vec2(0.003 * cos(phase), 0.018 - 0.09 * h);
+        uv -= (vUv - 0.5) * (0.016 * film * (1.0 - smoothstep(-0.12, 0.12, h)));
+        uv = clamp(uv, 0.0, 1.0);
+    }
+    vec3 c = texture(uScene, uv).rgb;
     if (uBloomOn != 0)
-        c += texture(uBloom, vUv).rgb * 0.25;
+        c += texture(uBloom, uv).rgb * 0.25;
     // the god rays, on their own (no colour: none, and not read: the
     // picture of them is only drawn when they are)
     if (dot(uRayColor, uRayColor) > 0.0)
-        c += texture(uRays, vUv).r * uRayColor;
+        c += texture(uRays, uv).r * uRayColor;
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);
