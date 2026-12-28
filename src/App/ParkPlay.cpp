@@ -99,7 +99,8 @@ void ParkPlay::stop()
 
 void ParkPlay::playing(bool now)
 {
-    m_sound.update(now ? m_clock : -1.0);
+    // (the train of the park before is not heard behind the welcome card)
+    m_sound.update(now && !m_welcome ? m_clock : -1.0);
 }
 
 void ParkPlay::show()
