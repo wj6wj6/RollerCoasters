@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 
 namespace
 {
@@ -35,6 +36,14 @@ double noise(double phase)
     return value(i) * (1 - f) + value(i + 1) * f;
 }
 
+// Stereo placement at burst time, measured in the 16:9 Auto Ride shot
+// (project the shell centre onto the horizontal screen axis, positive right).
+// Keep the mix stable across manual cuts and the original 0.44 pan limit.
+// The final gold sphere and white star share the centre of the frame.
+constexpr double burstPan[] = {0.44,  0.35, 0.20, 0.25,  0.15, 0.39,  0.11, 0.02, 0.21, -0.02,
+                               -0.21, 0.31, 0.06, -0.26, 0.34, -0.23, 0.28, 0.0,  0.0};
+static_assert(std::size(burstPan) == TourShow::shellCount);
+
 struct Timeline
 {
     double descent = TourShow::elapsedAt(22), bamboo = TourShow::elapsedAt(46),
@@ -46,16 +55,13 @@ struct Timeline
            rising = TourShow::elapsedAt(TourShow::lightRises),
            end = TourShow::elapsedAt(TourShow::duration);
     std::array<double, TourShow::giftCount> gifts{};
-    std::array<double, 19> bursts{};
+    std::array<double, TourShow::shellCount> bursts{};
     Timeline()
     {
         for (size_t i = 0; i < gifts.size(); ++i)
             gifts[i] = TourShow::elapsedAt(TourShow::gifts[i].cue);
-        constexpr double finale[] = {116.45, 116.68, 117.12, 117.71, 117.79,
-                                     118.49, 118.62, 119.16, 119.32};
-        for (size_t i = 0; i < bursts.size(); ++i)
-            bursts[i] = TourShow::elapsedAt(i < 10 ? 105.7 + 1.19 * static_cast<double>(i)
-                                                   : finale[i - 10]);
+        for (int i = 0; i < TourShow::shellCount; ++i)
+            bursts[static_cast<size_t>(i)] = TourShow::elapsedAt(TourShow::tourShell(i).time);
     }
 };
 
@@ -175,8 +181,7 @@ void TourAudio::render(double seconds, std::int16_t *output)
             {
                 const double age = t - cues.bursts[k] - 0.08;
                 if (age >= 0 && age < 1.5)
-                    pan(0.55 * impact(age) + 0.075 * grit * envelope(age, 0.18, 0.31),
-                        k % 2 != 0 ? 0.44 : -0.44);
+                    pan(0.55 * impact(age) + 0.075 * grit * envelope(age, 0.18, 0.31), burstPan[k]);
             }
         const double gain = 26000 * ramp(t * 2) * ramp((cues.end - t) * 2);
         output[2 * i] = static_cast<std::int16_t>(gain * std::tanh(centre - side));
