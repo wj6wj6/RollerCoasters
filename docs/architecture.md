@@ -66,6 +66,7 @@ flowchart LR
     Menu -->|Auto Ride 或 Cinematic 啟動自動運鏡| Window
     Window -->|世界顯示後的播放時間| Pace[TourShow::advance / 坡度與慣性、彎前緩煞、入水與觀賞區減速]
     Window -->|顯示中、行駛中且未靜音的展示| Sound[TourAudio / 立體聲播放執行緒]
+    SparksOpening -->|煙火時刻、顏色與半徑決定海灣補光與霧色| SunPlan
     Sound -->|以實際秒數取樣| Score[TourScore / 入水環境聲交疊、樂句與事件音效]
     Pace -->|珊瑚礁入口| Dive[SunLight / 啟用入水鏡頭]
     Dive -->|相機相對水面高度| Lens[SeaUniforms / 合成時折射場景與光暈]
