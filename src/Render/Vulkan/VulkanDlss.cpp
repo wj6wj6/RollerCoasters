@@ -446,8 +446,10 @@ VkImageView VulkanDlss::evaluate(VkCommandBuffer cmd, int frame, const Image &co
     memory.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
     memory.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     memory.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-    memory.dstStageMask = compute;
-    memory.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+    // NGX also reuses internal scratch buffers across frames. Its vkCmdFillBuffer
+    // writes happen before dispatch and aren't covered by the output image barrier.
+    memory.dstStageMask = writers;
+    memory.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | writes;
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.memoryBarrierCount = 1;

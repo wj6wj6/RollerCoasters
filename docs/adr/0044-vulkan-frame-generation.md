@@ -22,7 +22,7 @@
 
 ## Windows 呈現同步
 
-Streamline 2.14.16 的 pacer 會重複使用同一個二元 semaphore，遊戲交給代理交換鏈的每影像 semaphore 無法保護這一層。隨遊戲封裝的 `VK_LAYER_RollerCoasters_fg_sync` 在呈現佇列上多提交一次等待與訊號，消耗 pacer 的訊號，改用對應實體交換鏈影像的 semaphore 呈現。保留原有的 present ID、擴充鏈與結果。釋放交換鏈時一併回收。Reflex 延遲標記和呈現共用鎖，避免兩條執行緒同時操作交換鏈。
+Streamline 2.14.16 的 pacer 會重複使用同一個二元 semaphore，遊戲交給代理交換鏈的每影像 semaphore 無法保護這一層。隨遊戲封裝的 `VK_LAYER_RollerCoasters_fg_sync` 在呈現佇列上多提交一次等待與訊號，消耗 pacer 的訊號，改用對應實體交換鏈影像的 semaphore 呈現。保留原有的 present ID、擴充鏈與結果。釋放交換鏈時一併回收。Reflex 的延遲標記與 `vkLatencySleepNV` 和 pacer 的 `vkAcquireNextImageKHR`、呈現操作共用鎖。即使 pacer 仍在為上一幀取得影像，下一幀的 Reflex Sleep 也不會同時存取交換鏈。
 
 這個顯式層只適用於本遊戲的單實例、單裝置路徑。驗證層位於其下，新增的 GPU 作業同樣接受檢查。額外提交有 CPU 成本，升級 SDK 時需重測是否還需要這項修正。使用 [Khronos Vulkan-Headers v1.4.341 的 vk_layer.h](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.341/include/vulkan/vk_layer.h)（Apache-2.0），與既有 Vulkan C 標頭相同版本。
 
@@ -33,5 +33,7 @@ Streamline 2.14.16 的 pacer 會重複使用同一個二元 semaphore，遊戲�
 上述條件只適用於目前 SDK 的命名、佈局與指令順序。資源若未命名或條件不符，原指令照常送出，驗證錯誤也會照常回報。更新外掛或驅動後應在前景驗證，檢查 `FG sync` 統計的初始轉換與 transfer 次數，並確認關閉驗證時仍生效。
 
 ## 驗證限制
+
+前景穩定時和中途取得焦點時需分開測。RTX 5060 Laptop 開啟三項光追和 4× 補幀時，曾有一次以 `Benchmark focus: no` 啟動，補幀從 pending 轉為 active，同一輪出現 `VUID-vkQueueSubmit2-semaphore-03873`。遊戲等待的二元 semaphore 依賴 `nv.sl.dlss_g.fence.dlfg-signal`，當時對應的時間軸訊號尚未提交。交換鏈共用鎖只保護主機端存取，這個佇列相依問題仍待釐清。
 
 常規截圖只能驗證引擎影格。實際補幀測試需使用前景視窗。額外載入 Vulkan 驗證層時，曾在 Streamline 的 pacer semaphore、內部 dlfg-output 初始 layout 及 Reflex latency marker 與非同步呈現的共用交換鏈操作上看到驗證錯誤。同步驗證另曾指出 NGX 內部清除影像及複製代理影像的存取衝突。可對照 [Streamline #112](https://github.com/NVIDIA-RTX/Streamline/issues/112) 的呈現 semaphore 問題。這些訊息仍計為錯誤。更新 SDK 後應重跑前景驗證。

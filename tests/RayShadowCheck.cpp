@@ -44,7 +44,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -649,6 +651,11 @@ struct Run
     Picture unlit, maps, rays, off, movedMaps, movedRays;
 };
 
+struct Stage
+{
+    VulkanTerrain terrain, movers, mapOnly;
+};
+
 bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack track, Run &run,
           std::string &error)
 {
@@ -660,7 +667,8 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         VulkanRenderer renderer;
         renderer.allowRayTracing(allow);
         VulkanSun sun;
-        VulkanTerrain terrain, movers, mapOnly;
+        const auto stage = std::make_unique<Stage>();
+        VulkanTerrain &terrain = stage->terrain, &movers = stage->movers, &mapOnly = stage->mapOnly;
         VulkanSeaLife life;
         terrain.setCullSolidBacks(true);
         VulkanRide ride;
@@ -675,6 +683,7 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         float waterLevel = kNoWater;
         float hour = kHour;
         VulkanSun::Caster *fineOnly = nullptr; // (in the fine map, unknown to the rays)
+        bool garden = false;
         const auto shoot = [&](const Camera &cam, const float at[3], bool shadows, bool rays,
                                bool withRide, Picture &into) {
             terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
@@ -685,6 +694,12 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
             sun.readyRays();
             float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
             SunLight::skyColor(hour, sky);
+            if (garden)
+            {
+                movers.set(cam.viewProjection, BlockMesh::basicLights(false));
+                return captureFrame(renderer, sky, {&sun, &terrain, &movers}, kWidth, kHeight, into,
+                                    error);
+            }
             return withRide ? captureFrame(renderer, sky, {&sun, &terrain, &ride}, kWidth, kHeight,
                                            into, error)
                             : captureFrame(renderer, sky, {&sun, &terrain}, kWidth, kHeight, into,
@@ -858,6 +873,44 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
                     checkLeafWall(run.plantRays, plain, facing,
                                   "a swaying plant beside a lamp does not shade itself");
             }
+            // The opening garden blooms with the show. Its plants arrive in the
+            // moving batch even outside the show, and still sway in the vertex shader.
+            garden = true;
+            sun.setRayMovers({&movers});
+            for (const World world : {World::PlantWall, World::Awning})
+            {
+                auto floor = littleWorld(world, side);
+                // An ordinary mover below the floor keeps the two shapes in
+                // the same buffer, with a nonzero start for the plant table.
+                auto moving = boardChunk({0.0f, 0.0f, 1.0f, 1.0f, -1.0f});
+                auto plant = std::exchange(floor.front().plant, {});
+                for (auto range : plant.ranges)
+                {
+                    range.first += static_cast<int>(moving.solid.memory.size());
+                    moving.solid.ranges.push_back(range);
+                }
+                moving.solid.memory.insert(moving.solid.memory.end(), plant.memory.begin(),
+                                           plant.memory.end());
+                ok = ok && terrain.upload(floor, error);
+                const Camera &cam = world == World::PlantWall ? facing : above;
+                for (int now = 0; now < 2 && ok; ++now)
+                {
+                    seconds = sways[now];
+                    movers.setMoving(moving);
+                    ok = shoot(cam, at, false, false, false, plain) &&
+                         shoot(cam, at, true, true, false, shaded);
+                    if (ok && run.can)
+                    {
+                        if (world == World::PlantWall)
+                            checkLeafWall(shaded, plain, cam,
+                                          "the moving garden does not shade itself");
+                        else
+                            checkAwning(shaded, plain, cam, seconds, sways[1 - now]);
+                    }
+                }
+            }
+            garden = false;
+            sun.setRayMovers({});
             seconds = 3.0f;
             ok = ok && terrain.upload(littleWorld(World::StillPlant, side), error) &&
                  shoot(facing, at, false, false, false, plain) &&

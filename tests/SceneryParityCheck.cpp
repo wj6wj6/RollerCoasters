@@ -38,6 +38,7 @@
 #include "VulkanTerrain.h"
 
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -279,6 +280,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanRenderer renderer;
         VulkanSun sun;
         VulkanTerrain terrain, supports, movers;
+        supports.setRide(true);
         terrain.setCullSolidBacks(true); // as LandWorld::draw() (step 10l)
         VulkanRide ride;
         TrackMesh mesh;
@@ -376,6 +378,10 @@ int main(int argc, char **argv)
         {
         }
         expect(world.supportsPacked(path, trestles), "the demo ride stands on trestles");
+        const auto bends = [](const BlockMesh::PackedVertex &v) { return v.extra[1] > 0.0f; };
+        expect(std::any_of(trestles.plant.memory.begin(), trestles.plant.memory.end(), bends) &&
+                   std::none_of(trestles.solid.memory.begin(), trestles.solid.memory.end(), bends),
+               "wind moves the trestles' flowers and vines separately from the posts");
         // step 10b: what moves, kept after the island is let go of
         std::shared_ptr<const LandWorld::Moving> movers = world.moving();
         expect(movers != nullptr, "the island's moving things are there once it is built");
