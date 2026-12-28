@@ -419,9 +419,9 @@ int main()
     info.picture = "DLSS: 1280x720 -> 1920x1080";
     info.generation = "Warming up";
     info.glVersion.clear(); // (they are Vulkan's)
-    const auto has = [&](const std::vector<std::string> &lines, const std::string &text) {
+    const auto has = [&](const std::vector<std::string> &lines, const std::string &start) {
         for (const std::string &l : lines)
-            if (l.rfind(text, 0) == 0)
+            if (l.rfind(start, 0) == 0)
                 return true;
         return false;
     };
