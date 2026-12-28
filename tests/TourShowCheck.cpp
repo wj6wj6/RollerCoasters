@@ -198,6 +198,28 @@ int main()
     std::vector<OceanWorld::Box> boxes;
     OceanWorld::seaLife(0, boxes);
     auto baseline = boxes.size();
+    // Count plain fish in the actual rail frame, excluding the resident reef.
+    for (float crossing : {65.45f, 69.3f})
+    {
+        float a[3], b[3];
+        TourShow::railPoint(crossing, a);
+        TourShow::railPoint(crossing + 0.05f, b);
+        const float dx = b[0] - a[0], dz = b[2] - a[2];
+        const auto inside = [&](float cue) {
+            OceanWorld::seaLife(0, boxes, nullptr, cue);
+            int count = 0;
+            for (const auto &box : boxes)
+                if (box.lo[0] == -0.22f && box.hi[2] == 0.6f &&
+                    std::fabs((box.model[12] - a[0]) * dz - (box.model[14] - a[2]) * dx) <
+                        3 * std::hypot(dx, dz))
+                    ++count;
+            return count;
+        };
+        const int plain = inside(-1);
+        if (inside(crossing - 1.2f) != plain + 14 || inside(crossing) != plain ||
+            inside(crossing - 1.2f) != plain + 14)
+            return 1;
+    }
     // At the gate only the guide remains. The surface itself refracts the view.
     {
         OceanWorld::seaLife(0, boxes, nullptr, 61.7f);
