@@ -68,6 +68,7 @@ flowchart LR
     Window -->|顯示中、行駛中且未靜音的展示| Sound[TourAudio / 立體聲播放執行緒]
     Sound -->|以實際秒數取樣| Score[TourScore / 配樂與事件音效]
     Score -->|elapsedAt 換算事件時刻| Pace
+    SparksOpening -->|tourShell 提供每發煙火的綻放時刻| Score
     Pace -->|反查演出位置| Show[TourShow / 弧長查表、演出事件、日照與視角]
     Story[TourStory / 帶路的光、顏色、字幕] -->|得到顏色、熄滅與亮起的時刻| Score
     Show --> Story

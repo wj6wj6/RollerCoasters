@@ -396,55 +396,65 @@ vec4 traceReflection(vec3 P, vec3 R, vec3 planeN)
     float jitter = ssrIgn(gl_FragCoord.xy);
     float prev = 0.15;
     float t = mix(0.45, 1.25, jitter);
+    vec2 uv;
+    vec3 scene;
+    bool found = false;
     for (int i = 0; i < 32; ++i) {
-        vec2 uv;
-        vec3 scene;
         float behind = behindScene(P, R, t, uv, scene);
         if (behind > 1e8)
             break;
         float thick = (t - prev) * 1.45 + 0.35 + t * 0.025;
         if (behind > 0.0 && behind < thick && dot(scene - P, planeN) > 0.25) {
-            // Close in on the surface between the last two steps.
-            float lo = prev;
-            float hi = t;
-            for (int k = 0; k < 6; ++k) {
-                float mid = 0.5 * (lo + hi);
-                if (behindScene(P, R, mid, uv, scene) > 0.0)
-                    hi = mid;
-                else
-                    lo = mid;
-            }
-            behindScene(P, R, hi, uv, scene);
-            vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) *
-                     (1.0 - smoothstep(vec2(0.91), vec2(1.0), uv));
-            // Slightly vertical anisotropic blur (water ripples stretch
-            // reflections vertically) guarded against sky/foreground bleed.
-            float baseR = min(0.0014 + 0.00024 * hi, 0.016);
-            vec2 r = vec2(baseR, baseR * 1.65);
-            vec3 centerCol = texture2D(uRefraction, uv).rgb;
-            vec3 sum = centerCol * 0.40;
-            float wSum = 0.40;
-            float zTol = max(3.5, hi * 0.18);
-            for (int j = 0; j < 4; ++j) {
-                vec2 off = j == 0 ? vec2(r.x, r.y)
-                                  : (j == 1 ? vec2(-r.x, -r.y)
-                                            : (j == 2 ? vec2(r.x, -r.y) : vec2(-r.x, r.y)));
-                vec2 suvTap = clamp(uv + off, vec2(0.001), vec2(0.999));
-                float td = texture2D(uDepth, suvTap).r;
-                if (td < 0.9999) {
-                    vec3 tapP = viewPos(suvTap, td);
-                    if (abs(tapP.z - scene.z) < zTol) {
-                        sum += texture2D(uRefraction, suvTap).rgb * 0.15;
-                        wSum += 0.15;
-                    }
-                }
-            }
-            return vec4(sum / wSum, e.x * e.y);
+            found = true;
+            break;
         }
         prev = t;
         t = t * 1.19 + 0.52;
     }
-    return vec4(0.0);
+    if (!found)
+        return vec4(0.0);
+
+    // Refine together even when adjacent rays hit at different steps.
+    // Keep the sample at hi so the last step needs no extra depth fetch.
+    float lo = prev;
+    float hi = t;
+    for (int k = 0; k < 6; ++k) {
+        float mid = 0.5 * (lo + hi);
+        vec2 midUv;
+        vec3 midScene;
+        if (behindScene(P, R, mid, midUv, midScene) > 0.0) {
+            hi = mid;
+            uv = midUv;
+            scene = midScene;
+        } else {
+            lo = mid;
+        }
+    }
+    vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) *
+             (1.0 - smoothstep(vec2(0.91), vec2(1.0), uv));
+    // Slightly vertical anisotropic blur (water ripples stretch
+    // reflections vertically) guarded against sky/foreground bleed.
+    float baseR = min(0.0014 + 0.00024 * hi, 0.016);
+    vec2 r = vec2(baseR, baseR * 1.65);
+    vec3 centerCol = texture2D(uRefraction, uv).rgb;
+    vec3 sum = centerCol * 0.40;
+    float wSum = 0.40;
+    float zTol = max(3.5, hi * 0.18);
+    for (int j = 0; j < 4; ++j) {
+        vec2 off = j == 0 ? vec2(r.x, r.y)
+                          : (j == 1 ? vec2(-r.x, -r.y)
+                                    : (j == 2 ? vec2(r.x, -r.y) : vec2(-r.x, r.y)));
+        vec2 suvTap = clamp(uv + off, vec2(0.001), vec2(0.999));
+        float td = texture2D(uDepth, suvTap).r;
+        if (td < 0.9999) {
+            vec3 tapP = viewPos(suvTap, td);
+            if (abs(tapP.z - scene.z) < zTol) {
+                sum += texture2D(uRefraction, suvTap).rgb * 0.15;
+                wSum += 0.15;
+            }
+        }
+    }
+    return vec4(sum / wSum, e.x * e.y);
 }
 )GLSL";
 
@@ -905,7 +915,7 @@ void main()
     // Smooth true vertical depth (guarded against foreground geometry) across
     // a two-ring kernel (~3.5 world units) to soften 5-unit voxel staircase
     // steps along shallow shelves without lateral offset bias.
-    float vertDepth = max(0.0, dot(waterView - viewPos(ruv, sceneDepth), upView));
+    float vertDepth = max(0.0, dot(waterView - bedView, upView));
     float smoothVert = vertDepth;
     if (uIsland == 0) {
         vec2 stepUv = clamp(vec2(3200.0 / max(dist, 24.0)), vec2(2.5), vec2(16.0)) / uScreen;
@@ -1455,8 +1465,10 @@ const char *const kWaterFragmentTail = R"GLSL(
                 nearest = min(nearest, length(across));
         }
         float lap = 1.0 - smoothstep(0.08, 0.5 + 0.2 * lace, nearest);
-        float bits = smoothstep(0.3, 0.7, foamLace(P.xz * 2.3 + vec2(uTime * 0.4, -uTime * 0.3), uTime));
-        contact = lap * bits * 0.32 * (1.0 - smoothstep(60.0, 140.0, dist));
+        if (lap > 0.0) {
+            float bits = smoothstep(0.3, 0.7, foamLace(P.xz * 2.3 + vec2(uTime * 0.4, -uTime * 0.3), uTime));
+            contact = lap * bits * 0.32 * (1.0 - smoothstep(60.0, 140.0, dist));
+        }
     }
     float foam = clamp(max(max(max(edge, surf), crest), contact), 0.0, 0.94);
     // (kept under the bloom's threshold: white foam is not a light, and in

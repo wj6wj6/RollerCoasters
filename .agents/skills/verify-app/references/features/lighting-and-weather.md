@@ -102,3 +102,7 @@
 用 Classic Faithful 32x 跑 `smoke -Only show-finale`。118 秒左右兩側扇形煙火展開，`show-finale-pair`（118.95 秒）粉紅與青色雙球的倒影應分開，`show-finale-willow`（119.7）左右金色細尾下垂，中央白星不受遮擋，`show-finale-hold`（120 秒）停車時中央金色大球內仍看得見白星。用 Auto Ride 連看 116–120 秒，確認火花逐漸下墜、變色並交錯閃爍，最後定格不清空。比較 OpenGL 和 Vulkan 時使用相同的 `--director` 與 `--tour-at`。
 
 比較 `show-crater`、`show-reef` 和 `show-finale`。白天海底保持明亮，穿過水晶隧道後才進入暮色，火箭升空後有短暫爆閃、拖尾和閃爍，113.5 秒看五角星，118 秒多發煙火可在海灣中反射。Esc 應恢復先前的時間和天氣。完整操作見 [啟動與選單](startup-and-panel.md)。
+
+### 海灣夜間反射與折射
+
+用 Classic Faithful 32x 比對 smoke 的 `track-rails-sunset` 和 `bay-reflection-night`。在 Vulkan High 與 OpenGL High 以 `--tour-at 112.3 --director` 檢查岸邊倒影、近水波紋和透水處的色階。連續播放到結尾，留意畫面邊緣的反射接縫與接觸泡沫。共用的螢幕空間反射也用於濕地與反光材質，需一併檢查雨景。
