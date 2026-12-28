@@ -46,6 +46,8 @@ void RidePath::build(const CTrack &track, TrackSplineType spline)
         last = at;
     }
     m_length = away[count];
+    if (m_length <= 0.0f) // (every point in one place)
+        return;
     const size_t places = static_cast<size_t>((std::max)(8.0f, floorf(m_length / kEvery)));
     size_t i = 0;
     for (size_t n = 0; n < places; ++n)

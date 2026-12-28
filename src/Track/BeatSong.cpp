@@ -213,6 +213,7 @@ void BeatSong::render(double seconds, std::int16_t *output)
             side = 0.12 * melody * wave(0.4 * t);
             const double left = static_cast<double>(kLength) - t;
             centre *= std::min(1.0, left);
+            side *= std::min(1.0, left);
         }
         output[2 * i] = static_cast<std::int16_t>(26000.0 * std::tanh(centre - side));
         output[2 * i + 1] = static_cast<std::int16_t>(26000.0 * std::tanh(centre + side));

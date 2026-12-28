@@ -90,6 +90,7 @@ void MiniGames::enter(Kind kind)
     SceneSettings &s = m_tw.settings;
     s.world = m_before.world;
     s.spline = m_before.spline;
+    s.arcLength = m_before.arcLength;
     s.timeOfDay = m_before.timeOfDay;
     m_tw.m_Track = m_trackBefore;
     m_tw.trainView->cameras.setFieldOfView(m_fieldOfView);
@@ -120,10 +121,12 @@ void MiniGames::leave()
     m_game->stop();
     m_game = nullptr;
     m_tw.trainView->setMouseCaptured(false);
+    TrainModel::setDerailed({}); // (some games hide the train)
     TrainModel::setProps({});
     SceneSettings &s = m_tw.settings;
     s.world = m_before.world;
     s.spline = m_before.spline;
+    s.arcLength = m_before.arcLength;
     s.water = m_before.water;
     s.timeOfDay = m_before.timeOfDay;
     s.edit = m_before.edit;

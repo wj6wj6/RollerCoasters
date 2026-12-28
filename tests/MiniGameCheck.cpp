@@ -362,6 +362,13 @@ void checkStop()
 
 int main()
 {
+    CTrack heap; // every point dragged into one place
+    heap.points.assign(6, ControlPoint(Pnt3f(3.0f, 5.0f, -2.0f)));
+    RidePath none;
+    none.build(heap);
+    const Pnt3f at = none.place(4.0f).at;
+    expect(none.empty() && std::isfinite(at.x + at.y + at.z) && none.parameter(4.0f) == 0.0f,
+           "a track without any length is no path, and does no harm");
     checkShoot();
     checkPhoto();
     checkRace();
