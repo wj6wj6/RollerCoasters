@@ -33,8 +33,21 @@ class VulkanDlss
     {
         return m_status;
     }
+    // RG16F, current-to-previous pixels. The diagnostic readback in
+    // VulkanGameCheck restores the shader-read layout before returning.
+    VkImage motionImage() const;
     void jitter(float *projection, const float *view);
-    using Movers = std::function<void(VkPipelineLayout, const float *, const float *, bool)>;
+    struct Motion
+    {
+        VkCommandBuffer commands;
+        VkPipelineLayout layout;
+        VkPipeline train, terrain, life;
+        int frame;
+        const float *current, *previous;
+        bool reset;
+        uint64_t sequence;
+    };
+    using Movers = std::function<void(const Motion &)>;
     VkImageView evaluate(VkCommandBuffer commands, int frame, const VulkanResources::Image &colour,
                          const VulkanResources::Image &depth, VkFormat depthFormat,
                          VkSampler nearest, const Movers &movers);

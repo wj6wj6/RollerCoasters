@@ -142,7 +142,7 @@ pwsh -File scripts/check.ps1 -Stage package -Config Release
 pwsh -File scripts/control-app.ps1 smoke -Only fg -Exe out/package/Release/RollerCoasters.exe
 ```
 
-Windows 套件使用 `bin/x64` 的 `sl.interposer.dll`、`sl.common.dll`、`sl.dlss_g.dll`、`sl.pcl.dll`、`sl.reflex.dll`、`NvLowLatencyVk.dll` 和 `nvngx_dlssg.dll`，附上 Streamline、第三方、DLSS 和 Reflex 授權文件。自建程式啟動時會驗證 interposer 簽章。預設值和存檔欄位為 `frameGeneration:off`，命令列可用 `--frame-generation on|off`。缺少執行檔、顯卡不支援或 HAGS 停用時應回報 fallback。
+Windows 套件使用 `bin/x64` 的 `sl.interposer.dll`、`sl.common.dll`、`sl.dlss_g.dll`、`sl.pcl.dll`、`sl.reflex.dll`、`NvLowLatencyVk.dll` 和 `nvngx_dlssg.dll`，附上 Streamline、第三方、DLSS 和 Reflex 授權文件。自建程式啟動時會驗證 interposer 簽章。預設值和存檔欄位為 `frameGeneration:off`，命令列可用 `--frame-generation off|2x|3x|4x|5x|6x`。舊的 `on` 仍等同 `2x`。上限取自 `numFramesToGenerateMax` 加一，超過上限時日誌會顯示 `Frame Generation limited`。缺少執行檔、顯卡不支援或 HAGS 停用時應回報 fallback。
 
 ### 前景驗證
 
@@ -151,10 +151,10 @@ Windows 套件使用 `bin/x64` 的 `sl.interposer.dll`、`sl.common.dll`、`sl.d
 ```powershell
 $env:ROLLERCOASTERS_VISIBLE_BENCHMARK = '1'
 try {
-    & ./out/package/Release/RollerCoasters.exe --renderer vulkan --graphics high --camera chase --u 44 --dlss quality --frame-generation on --size 1920x1080 --frames 480 --benchmark out/fg.txt
+    & ./out/package/Release/RollerCoasters.exe --renderer vulkan --graphics high --camera chase --u 44 --dlss quality --frame-generation 4x --size 1920x1080 --frames 480 --benchmark out/fg.txt
 } finally {
     Remove-Item Env:ROLLERCOASTERS_VISIBLE_BENCHMARK
 }
 ```
 
-檢查 `Benchmark focus: yes` 和 `Frame Generation session` 的 presented 大於 rendered，兩者包含暖機。它們是 SDK 呈現計數，螢幕的更新率和實際遊戲 FPS 仍要另測。開啟 `ROLLERCOASTERS_VULKAN_VALIDATION=1` 可搭配 Vulkan 驗證層，Streamline 路徑的同步驗證要從 `VK_LAYER_ENABLES` 設定。已知限制見 [ADR 0044](adr/0044-vulkan-frame-generation.md)。
+檢查 `Benchmark focus: yes` 與 `Frame Generation configured`。以 `Frame Generation session` 的 presented 除以 rendered，確認接近目標倍率。兩者包含暖機，單純大於 1 無法證明多幀生成有生效。Windows 前景測試會比對實際前景視窗。它們是 SDK 呈現計數，螢幕的更新率和實際遊戲 FPS 仍要另測。開啟 `ROLLERCOASTERS_VULKAN_VALIDATION=1` 可搭配 Vulkan 驗證層，Streamline 路徑另設 `$env:VK_LAYER_VALIDATE_SYNC = "1"` 啟用同步驗證。驗證模式下，`control-app.ps1` 偵測到 `Vulkan validation error` 時會保留紀錄並回報失敗。已知限制見 [ADR 0044](adr/0044-vulkan-frame-generation.md)。

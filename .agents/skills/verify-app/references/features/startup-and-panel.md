@@ -129,6 +129,6 @@
 
 ## Frame Generation
 
-- Windows、RTX、Vulkan、Shader 和 Streamline。在 Video Settings 第三排選 On，確認詢問重開。選 No 不要立刻關窗，下次重開後保留設定。進入世界，確認按 Esc 暫停，回到遊戲後恢復，測試切換 DLSS、關閉 FG、F11、視窗縮放及回標題再進入。
-- `smoke -Only fg` 包含 `fg-settings`、`fg-native`、`fg-quality` 和 `fg-invalid`。檢查選單行高、文字、車軌與天空，非法倍數應回傳 2 且沒有截圖。缺 SDK、OpenGL 與 Classic 要保留正常畫面。
-- 隱藏視窗有可能完全不補幀。照 operations 的前景 benchmark 步驟，必須確認 `Benchmark focus: yes`、`Frame Generation active` 且 presented 大於 rendered。檢查驗證層輸出及切換後的閃爍、重影與 UI 清晰度。
+- Windows、RTX、Vulkan、Shader 和 Streamline。在 Video Settings 第三排從 Off 切到 2x 或更高倍率，確認詢問重開。選 No 不要立刻關窗，下次重開後保留設定。進入世界，確認按 Esc 暫停，回到遊戲後恢復，測試切換 DLSS、關閉 FG、F11、視窗縮放及回標題再進入。
+- `smoke -Only fg` 包含 `fg-settings`、`fg-native`、`fg-quality`、`fg-multi`、`fg-multi-settings` 和 `fg-invalid`。檢查選單行高、文字、車軌與天空，非法倍數應回傳 2 且沒有截圖。缺 SDK、OpenGL 與 Classic 要保留正常畫面。
+- 隱藏視窗有可能完全不補幀。照 operations 的前景 benchmark 步驟，必須確認 `Benchmark focus: yes`、`Frame Generation active` 且 presented / rendered 接近所選倍率。測試左右鍵循環及不同倍率暫停與恢復。檢查驗證層輸出及切換後的閃爍、重影與 UI 清晰度。

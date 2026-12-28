@@ -26,6 +26,10 @@ class VulkanFrameGeneration
     {
         return m_available;
     }
+    int maxExtraFrames() const
+    {
+        return m_available ? m_maxExtraFrames : 0;
+    }
     bool requestedAtStartup() const
     {
         return m_requested;
@@ -50,7 +54,8 @@ class VulkanFrameGeneration
     void releaseImages();
 
     void simulationStart();
-    void renderStart(bool requested);
+    void renderStart(int extraFrames);
+    void cancelFrame();
     void presentStart();
     void presentEnd();
 
@@ -66,6 +71,7 @@ class VulkanFrameGeneration
     struct State;
     std::unique_ptr<State> m;
     std::string m_status;
+    int m_maxExtraFrames = 0;
     bool m_proxied = false;
     bool m_requested = false, m_available = false, m_enabled = false, m_inputs = false;
     void fail(const std::string &reason);

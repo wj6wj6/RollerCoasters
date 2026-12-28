@@ -1401,13 +1401,12 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // ordinary frame after DLSS, including after a failed evaluation.
     VkImageView result = VK_NULL_HANDLE;
     if (m_dlss.active())
-        result = m_dlss.evaluate(
-            commands, frame, m_scene.colour, m_scene.depth, m_depthFormat, m_nearest,
-            [&](VkPipelineLayout layout, const float *current, const float *previous, bool reset) {
-                for (Drawer *drawer : m_drawers)
-                    if (drawer)
-                        drawer->recordMotion(commands, layout, current, previous, reset);
-            });
+        result = m_dlss.evaluate(commands, frame, m_scene.colour, m_scene.depth, m_depthFormat,
+                                 m_nearest, [&](const VulkanDlss::Motion &motion) {
+                                     for (Drawer *drawer : m_drawers)
+                                         if (drawer)
+                                             drawer->recordMotion(motion);
+                                 });
     if (result || m_reconstructed[frame])
     {
         VkDescriptorImageInfo image{m_linear, result ? result : m_scene.colour.view,
@@ -1500,7 +1499,9 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
     imageBarrier(commands, target.depth.image, 1, VK_IMAGE_LAYOUT_UNDEFINED,
                  VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                  tests | VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                     (m_dlss.active() ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0),
+                     (m_dlss.active()
+                          ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT
+                          : 0),
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, tests,
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,

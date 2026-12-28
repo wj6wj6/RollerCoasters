@@ -1270,10 +1270,34 @@ void VideoScreen::generationRow(int row)
     static const bool installed = VulkanFrameGeneration::installed();
     auto *fg = drawnByVulkan() ? &m_tw.vulkan->renderer().generation() : nullptr;
     const bool ready = fg && m_tw.vulkan->renderer().dlssCapable() && installed;
-    const bool wasOn = m_g.frameGeneration;
-    if (ready || (fg && wasOn))
+    const bool wasOn = m_g.frameGeneration > 0;
+    if (fg && fg->requestedAtStartup() && shader())
+    {
+        const auto &setting = GraphicsDetail::of(&GraphicsSettings::frameGeneration);
+        if (fg->available())
+        {
+            // Keep a saved preference from a faster GPU until the user edits it.
+            const int limit = fg->maxExtraFrames();
+            const Lines choices(setting.choices.begin(), setting.choices.begin() + limit + 1);
+            int choice = (std::min)(setting.choice(m_g), limit);
+            if (m_gui.cycle(leftOf(row), setting.label, choices, choice))
+            {
+                setting.choose(m_g, choice);
+                keep(setting);
+            }
+        }
+        else if (m_gui.button(leftOf(row),
+                              wasOn ? "Frame Generation: Disable" : "Frame Generation: N/A", wasOn))
+        {
+            setting.choose(m_g, 0);
+            keep(setting);
+        }
+        explain(leftOf(row), {"Left/right click to change multiplier.",
+                              "Includes Reflex. VSync pauses in play."});
+    }
+    else if (ready || (fg && wasOn))
         detail(leftOf(row), &GraphicsSettings::frameGeneration,
-               {"2x with NVIDIA Reflex. VSync pauses", "during play. First use needs restart."});
+               {"Extra frames with NVIDIA Reflex.", "First use needs a restart."});
     else
         m_gui.button(leftOf(row), "Frame Generation: N/A", false);
     std::string status = "Off";
@@ -1281,6 +1305,8 @@ void VideoScreen::generationRow(int row)
         status = "Requires Vulkan";
     else if (!shader())
         status = "Requires Shader";
+    else if (fg->available() && m_g.frameGeneration > fg->maxExtraFrames())
+        status = "Limited to " + std::to_string(fg->maxExtraFrames() + 1) + "x";
     else if (m_g.frameGeneration && fg->requestedAtStartup())
         status = fg->status();
     else if (!ready)
@@ -1296,7 +1322,7 @@ void VideoScreen::generationRow(int row)
     }
     m_gui.button(rightOf(row), status, false);
     explain(rightOf(row),
-            {"Frame Generation pauses in menus,", "while loading or when time is frozen."});
+            {"Paused shows the last measured rate.", "Menus and frozen time pause generation."});
 }
 
 void VideoScreen::dlssRow(int row)

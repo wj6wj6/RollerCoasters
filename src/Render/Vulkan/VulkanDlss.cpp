@@ -3,7 +3,9 @@
 #include <cstdio>
 
 #ifdef ROLLERCOASTERS_NGX
+#include "BlockMesh.h"
 #include "MatrixMath.h"
+#include "SeaCreatures.h"
 #include "TrainModel.h"
 #include "VulkanSea.h"
 #include "shaders/SpirV.h"
@@ -112,7 +114,8 @@ struct VulkanDlss::State
     VkPipelineLayout layout{};
     VkDescriptorPool pool{};
     VkDescriptorSet sets[VulkanRenderer::kMaxFramesInFlight]{};
-    VkPipeline camera{}, train{};
+    VkPipeline camera{}, train{}, terrain{}, life{};
+    uint64_t sequence = 0;
     Image velocity, output;
     unsigned phase = 0, phases = 8;
     float x = 0, y = 0;
@@ -128,6 +131,8 @@ struct VulkanDlss::State
             NVSDK_NGX_VULKAN_ReleaseFeature(feature);
         if (params)
             NVSDK_NGX_VULKAN_DestroyParameters(params);
+        destroyPipeline(device, life);
+        destroyPipeline(device, terrain);
         destroyPipeline(device, train);
         destroyPipeline(device, camera);
         vkDestroyPipelineLayout(device, layout, nullptr);
@@ -201,7 +206,29 @@ bool VulkanDlss::State::motionPass(VkExtent2D input, VkExtent2D window, std::str
     setup.vertexBytes = sizeof(SpirV::trainMotionVert);
     setup.fragmentCode = SpirV::trainMotionFrag;
     setup.fragmentBytes = sizeof(SpirV::trainMotionFrag);
-    return makePipeline(device, setup, train, error);
+    if (!makePipeline(device, setup, train, error))
+        return false;
+
+    using Vertex = BlockMesh::PackedVertex;
+    setup.binding = {0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    setup.instances = {1, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    setup.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+                        {1, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, extra) + sizeof(float)},
+                        {2, 1, VK_FORMAT_R32G32B32_SFLOAT, 0},
+                        {3, 1, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, extra) + sizeof(float)}};
+    setup.vertexCode = SpirV::terrainMotionVert;
+    setup.vertexBytes = sizeof(SpirV::terrainMotionVert);
+    if (!makePipeline(device, setup, terrain, error))
+        return false;
+
+    setup.binding = {0, sizeof(SeaCreatures::Corner), VK_VERTEX_INPUT_RATE_VERTEX};
+    setup.instances = {1, 32 * sizeof(float), VK_VERTEX_INPUT_RATE_INSTANCE};
+    setup.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}};
+    for (uint32_t i = 0; i < 8; ++i)
+        setup.attributes.push_back({1 + i, 1, VK_FORMAT_R32G32B32A32_SFLOAT, i * 16});
+    setup.vertexCode = SpirV::lifeMotionVert;
+    setup.vertexBytes = sizeof(SpirV::lifeMotionVert);
+    return makePipeline(device, setup, life, error);
 }
 
 bool VulkanDlss::ready(VulkanRenderer &renderer, int mode, VkExtent2D window)
@@ -307,7 +334,10 @@ void VulkanDlss::jitter(float *projection, const float *view)
         distance2 += delta[12 + i] * delta[12 + i];
         s.lastEye[i] = inverse[12 + i];
     }
-    if (distance2 > 2500.0f)
+    // A cut can change the view direction without moving the eye (tour
+    // edits, a camera snap, or switching projection on the same camera).
+    const float facing = view[2] * s.view[2] + view[6] * s.view[6] + view[10] * s.view[10];
+    if (distance2 > 2500.0f || facing < 0.5f || projection[15] != s.projection[15])
         m_reset = true;
     if (m_reset)
         s.phase = 0;
@@ -323,12 +353,16 @@ void VulkanDlss::jitter(float *projection, const float *view)
     std::memcpy(s.previous, m_reset ? clip : s.last, sizeof(clip));
     std::memcpy(s.unjittered, s.previous, sizeof(clip));
     std::memcpy(s.last, clip, sizeof(clip));
-    std::memcpy(s.current, clip, sizeof(clip));
-    shift(s.current, dx, dy);
+    // Use exactly the same order as VulkanSea::drawScene for the
+    // depth-tested motion replay, even far from the world origin.
+    multiply(projection, view, s.current);
+    depthZeroToOne(s.current, s.current);
     shift(s.previous, dx, dy);
     // A fixed camera should produce exact zero vectors, even far from
     // the origin where inverting a combined float matrix loses precision.
-    const bool stationary = std::memcmp(s.current, s.previous, sizeof(clip)) == 0;
+    const bool stationary = std::memcmp(clip, s.unjittered, sizeof(clip)) == 0;
+    if (stationary)
+        std::memcpy(s.previous, s.current, sizeof(clip));
     if (!m_reset && !stationary && invert(s.current, inverse))
     {
         multiply(s.previous, inverse, s.transforms);
@@ -358,9 +392,11 @@ VkImageView VulkanDlss::evaluate(VkCommandBuffer cmd, int frame, const Image &co
     write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     write.pImageInfo = &image;
     vkUpdateDescriptorSets(s.device, 1, &write, 0, nullptr);
-    imageBarrier(cmd, s.velocity.image, 1, VK_IMAGE_LAYOUT_UNDEFINED, attachment, compute, 0,
-                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    imageBarrier(
+        cmd, s.velocity.image, 1, VK_IMAGE_LAYOUT_UNDEFINED, attachment,
+        compute | VK_PIPELINE_STAGE_2_BLIT_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     VkRenderingAttachmentInfo target{};
     target.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     target.imageView = s.velocity.view;
@@ -383,8 +419,8 @@ VkImageView VulkanDlss::evaluate(VkCommandBuffer cmd, int frame, const Image &co
                             nullptr);
     vkCmdPushConstants(cmd, s.layout, stages, 0, sizeof(s.transforms), s.transforms);
     vkCmdDraw(cmd, 3, 1, 0, 0);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s.train);
-    movers(s.layout, s.current, s.previous, m_reset);
+    movers({cmd, s.layout, s.train, s.terrain, s.life, frame, s.current, s.previous, m_reset,
+            ++s.sequence});
     vkCmdEndRendering(cmd);
     imageBarrier(cmd, s.velocity.image, 1, attachment, sampled,
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -488,6 +524,15 @@ VkImageView VulkanDlss::evaluate(VkCommandBuffer, int, const VulkanResources::Im
     return VK_NULL_HANDLE;
 }
 #endif
+
+VkImage VulkanDlss::motionImage() const
+{
+#ifdef ROLLERCOASTERS_NGX
+    if (m_active && m_state)
+        return m_state->velocity.image;
+#endif
+    return VK_NULL_HANDLE;
+}
 
 VulkanDlss::VulkanDlss() = default;
 VulkanDlss::~VulkanDlss() = default;

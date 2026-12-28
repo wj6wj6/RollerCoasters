@@ -76,6 +76,7 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     void set(float seconds, float show = -1);
     // The boxes, a draw for each picture, into one of the sea's pictures.
     void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
+    void recordMotion(const VulkanDlss::Motion &motion) override;
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // ADR 0037: every box that casts a shadow (OceanWorld::castsShadow) stands
     // in the scene for rays, the same cube each time with a matrix of its own.
@@ -126,7 +127,7 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     };
     static Instance instance(const OceanWorld::Box &box);
     // the matrix that makes the unit cube (0..1 on each axis) this box
-    static void cubeMatrix(const OceanWorld::Box &box, float model[16]);
+    static void cubeMatrix(const OceanWorld::Box &box, float model[16], bool thicken = true);
 
   private:
     bool makeTexture(std::string &error);
@@ -175,6 +176,9 @@ class VulkanSeaLife : public VulkanSea::Drawer, public VulkanSun::Caster
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE;
     VertexBuffer m_shadowVertices[VulkanRenderer::kMaxFramesInFlight];
     InstanceBuffer m_instances[VulkanRenderer::kMaxFramesInFlight];
+    VertexBuffer m_motion[VulkanRenderer::kMaxFramesInFlight];
+    std::vector<OceanWorld::Box> m_previousBoxes;
+    uint64_t m_motionSequence = 0;
 
     VkBuffer m_cubeVertices = VK_NULL_HANDLE, m_cubeIndices = VK_NULL_HANDLE;
     VkDeviceMemory m_cubeVertexMemory = VK_NULL_HANDLE, m_cubeIndexMemory = VK_NULL_HANDLE;

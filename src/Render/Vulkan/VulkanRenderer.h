@@ -286,7 +286,7 @@ class VulkanRenderer
     {
         return m_generation;
     }
-    void setGenerationRequested(bool requested);
+    void setGenerationRequested(int extraFrames);
     void setGenerationScene(bool scene)
     {
         m_generationScene = scene;
@@ -468,7 +468,8 @@ class VulkanRenderer
     friend class VulkanDlss;
     void (*m_ngxShutdown)(VkDevice) = nullptr;
     VulkanFrameGeneration m_generation;
-    bool m_generationRequested = false, m_generationScene = false;
+    int m_generationRequested = 0;
+    bool m_generationScene = false;
     bool m_allowDlss = true;
     bool m_dlssCapable = false;
     VkInstance m_instance = VK_NULL_HANDLE;

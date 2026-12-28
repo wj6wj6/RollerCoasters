@@ -140,8 +140,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     class Drawer
     {
       public:
-        virtual void recordMotion(VkCommandBuffer, VkPipelineLayout, const float *, const float *,
-                                  bool)
+        virtual void recordMotion(const VulkanDlss::Motion &)
         {
         }
         // Before anything is recorded: its pipelines for these pictures,
@@ -323,6 +322,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     void resetDlss()
     {
         m_dlss.reset();
+    }
+    VkImage motionImage() const
+    {
+        return m_dlss.motionImage();
     }
     const std::string &dlssStatus() const
     {

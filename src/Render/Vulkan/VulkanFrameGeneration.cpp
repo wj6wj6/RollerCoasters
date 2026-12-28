@@ -99,6 +99,16 @@ struct VulkanFrameGeneration::State
     VkExtent2D size{};
     VkFormat depthFormat{};
     uint32_t minimum{}, frames{}, presented{};
+    int extraFrames{};
+
+    std::string observedRate() const
+    {
+        if (presented <= frames)
+            return "No extra frames";
+        char rate[32]{};
+        std::snprintf(rate, sizeof(rate), "%.1fx", static_cast<double>(presented) / frames);
+        return rate;
+    }
 
     template <typename T> bool feature(sl::Feature id, const char *name, T &function)
     {
@@ -208,6 +218,7 @@ void VulkanFrameGeneration::checkAdapter(VulkanRenderer &renderer)
     sl::DLSSGState state{};
     if (m->slDLSSGGetState(viewport, state, nullptr) != ok || !state.numFramesToGenerateMax)
         return fail("No FG support");
+    m_maxExtraFrames = static_cast<int>((std::min)(state.numFramesToGenerateMax, 5u));
     m->minimum = state.minWidthOrHeight;
     if (m->slPCLSetOptions({}) != ok)
         return fail("PCL unavailable");
@@ -227,7 +238,7 @@ void VulkanFrameGeneration::simulationStart()
         fail("Reflex failed");
 }
 
-void VulkanFrameGeneration::renderStart(bool requested)
+void VulkanFrameGeneration::renderStart(int extraFrames)
 {
     m_inputs = false;
     if (!m_available)
@@ -238,22 +249,28 @@ void VulkanFrameGeneration::renderStart(bool requested)
     m->slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *m->token);
     m->slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *m->token);
     const auto extent = m->renderer->extent();
-    if (!requested || (std::min)(extent.width, extent.height) < m->minimum)
+    if (extraFrames <= 0 || (std::min)(extent.width, extent.height) < m->minimum)
     {
         pause();
-        if (requested)
+        if (extraFrames > 0)
             m_status = "Resolution too low";
         return;
     }
-    if (m_enabled)
+    const int count = (std::min)(extraFrames, m_maxExtraFrames);
+    if (m_enabled && m->extraFrames == count)
         return;
+    pause();
+    if (count != extraFrames)
+        std::printf("Frame Generation limited: requested %dx, using %dx\n", extraFrames + 1,
+                    count + 1);
     sl::ReflexOptions reflex{};
     reflex.mode = sl::ReflexMode::eLowLatency;
     if (m->slReflexSetOptions(reflex) != ok)
         return fail("Reflex unavailable");
     sl::DLSSGOptions options{};
     options.mode = sl::DLSSGMode::eOn;
-    options.numFramesToGenerate = 1;
+    options.queueParallelismMode = sl::DLSSGQueueParallelismMode::eBlockPresentingClientQueue;
+    options.numFramesToGenerate = static_cast<uint32_t>(count);
     options.enableUserInterfaceRecomposition = sl::eTrue;
     options.onErrorCallback = [](const sl::APIError &e) { presentError.store(e.vkRes); };
     presentError.store(0);
@@ -264,9 +281,22 @@ void VulkanFrameGeneration::renderStart(bool requested)
         return fail(errorText("Enable", result));
     }
     m_enabled = true;
+    m->extraFrames = count;
+    std::printf("Frame Generation configured: %dx (Reflex on)\n", count + 1);
     m->frames = m->presented = 0;
     m->reset = true;
     m_status = "Warming up";
+}
+
+void VulkanFrameGeneration::cancelFrame()
+{
+    // An out-of-date acquire has no matching present. End only the scope
+    // that actually started, and never consume a present count for it.
+    if (!m_available || !m->token)
+        return;
+    m->slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *m->token);
+    m->token = nullptr;
+    m->reset = true;
 }
 
 void VulkanFrameGeneration::presentStart()
@@ -309,7 +339,7 @@ void VulkanFrameGeneration::presentEnd()
     if (m->frames == 8 || m->frames == 32 || m->frames == 120)
     {
         const bool generating = m->presented > m->frames;
-        m_status = generating ? "2x + Reflex" : "No extra frames";
+        m_status = generating ? m->observedRate() + " + Reflex" : "No extra frames";
         std::printf("Frame Generation %s: %u rendered, %u presented (Reflex on)\n",
                     generating ? "active" : "pending", m->frames, m->presented);
     }
@@ -319,13 +349,16 @@ void VulkanFrameGeneration::pause()
 {
     if (!m_enabled)
         return;
+    // The default Off mode releases plugin allocations. Finish work
+    // referencing the tagged inputs before changing the plugin's state.
+    m->renderer->waitIdle();
     m->slDLSSGSetOptions(viewport, {});
     m->slReflexSetOptions({});
     m_enabled = m_inputs = false;
     if (m->frames > 0)
         std::printf("Frame Generation session: %u rendered, %u presented (Reflex on)\n", m->frames,
                     m->presented);
-    m_status = m->presented > m->frames ? "2x paused" : "Paused";
+    m_status = m->presented > m->frames ? m->observedRate() + " paused" : "Paused";
 }
 
 void VulkanFrameGeneration::releaseImages()
@@ -551,7 +584,10 @@ void VulkanFrameGeneration::releaseImages()
 void VulkanFrameGeneration::simulationStart()
 {
 }
-void VulkanFrameGeneration::renderStart(bool)
+void VulkanFrameGeneration::renderStart(int)
+{
+}
+void VulkanFrameGeneration::cancelFrame()
 {
 }
 void VulkanFrameGeneration::presentStart()

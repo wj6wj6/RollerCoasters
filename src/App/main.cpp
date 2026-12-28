@@ -518,7 +518,7 @@ int main(int argc, char **argv)
         tw.settings.graphics.dlss = dlss;
     const int generation = options.video.get(&GraphicsSettings::frameGeneration);
     if (generation >= 0)
-        tw.settings.graphics.frameGeneration = generation != 0;
+        tw.settings.graphics.frameGeneration = generation;
     bool opened = tw.open(error, renderer == AppControl::Renderer::Vulkan);
     if (!opened && renderer == AppControl::Renderer::Vulkan && !automated)
     {

@@ -43,7 +43,7 @@
 - Lighting 是 Shader、列車行駛：fps 接近 30 或更高，右上 Shadow maps、Scene、Post effects 有 CPU 與 GPU 數字；Lighting 是 Classic：Shadow maps、Reflection、Post effects 變 0。
 - 拖曳視角時圖表長條變密；全螢幕（F11）後 `Window` 跟著變，成本變大。
 - 在 `Controls` 把 `Performance Screen` 改成別的鍵，新鍵有效、F3 失效。
-- 記錄顯示卡、驅動、視窗大小，以及 `benchmark` 報告中的前五大成本與 `Mem`。
+- 測試影格生成時依[前景驗證](startup-and-panel.md#frame-generation)核對 Windows 視窗焦點與呈現倍率。記錄顯示卡、驅動、視窗大小，以及 `benchmark` 報告中的前五大成本與 `Mem`。
 - 海中生物與倒影（[ADR 0025](../../../../../docs/adr/0025-sea-life-in-one-draw.md)）：`island-chase` 的 Ocean CPU 應遠低於改前的約 7 ms（F3 在同一個位置也一樣）；`Reflection` 的 GPU 也應下降。外觀不變：Chase 在海面上看魚群、水母（`smoke -Only cameras-chase-bridge` 與夜晚的 `smoke -Only world-reef-night`），魚的顏色、明暗、發光與改前相同，倒影裡沒有少掉露出水面的東西（小島、棧橋）。
 - `Mem` 與工作管理員的「記憶體」欄相近（工作集包含共用的 DLL，略大一些）。
 - 遠處列車蓋印在粗陰影上、雲影一幀算一次（[ADR 0030](../../../../../docs/adr/0030-far-train-stamp-and-cloud-map.md)）：Fly、World 的 Shadow maps GPU 應約 0.5 ms（改前約 1.6 ms）。外觀：Fly 遠看行駛中的列車，地上的車影跟著列車走、身後沒有殘影；Chase 開到細陰影外再回來，車影不會留在原處；晴天的雲影與改前一樣緩緩飄過島與海底，沒有方塊狀的邊。

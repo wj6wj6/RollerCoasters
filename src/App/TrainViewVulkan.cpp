@@ -80,8 +80,8 @@ void TrainView::drawVulkan(VulkanGame &game)
     // OpenGL queries; the times come back a few frames later.
     perf.setGpuStamp(nullptr, nullptr);
     VulkanRenderer &renderer = game.renderer();
-    renderer.setGenerationRequested(tw->settings.graphics.frameGeneration &&
-                                    tw->settings.graphics.lighting);
+    renderer.setGenerationRequested(
+        tw->settings.graphics.lighting ? tw->settings.graphics.frameGeneration : 0);
     perfGpuOn = perf.enabled() && renderer.canTime();
     renderer.timeFrame(perfGpuOn ? perf.currentId() : 0);
     perf.begin(PerfStage::Setup, PerfStats::clock());

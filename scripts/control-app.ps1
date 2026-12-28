@@ -211,8 +211,12 @@ $Scenarios = @(
     @{ Name = 'fg-quality'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','quality','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
     @{ Name = 'fg-native'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','off','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
     @{ Name = 'fg-settings'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','dlaa','--graphics','high','--frames','8','--menu','video'); Expect = 0; Shot = $true }
-    @{ Name = 'fg-invalid'; Args = @('--frame-generation','3x'); Expect = 2; Shot = $true }
+    @{ Name = 'fg-multi'; Args = @('--renderer','vulkan','--frame-generation','4x','--dlss','quality','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-multi-settings'; Args = @('--renderer','vulkan','--frame-generation','6x','--dlss','dlaa','--graphics','high','--frames','8','--menu','video'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-invalid'; Args = @('--frame-generation','7x'); Expect = 2; Shot = $true }
     @{ Name = 'dlss-settings'; Args = @('--renderer', 'vulkan', '--dlss', 'quality', '--graphics', 'high', '--frames', '8', '--menu', 'video'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-motion-land'; Args = @('--renderer','vulkan','--dlss','quality','--graphics','high','--frames','18','--fly','-22,161,256,0,0'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-motion-reef'; Args = @('--renderer','vulkan','--dlss','dlaa','--graphics','high','--frames','18','--tour-at','81.5','--director'); Expect = 0; Shot = $true }
     @{ Name = 'dlss-quality'; Args = @('--renderer', 'vulkan', '--dlss', 'quality', '--graphics', 'high', '--frames', '32', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'dlss-dlaa'; Args = @('--renderer', 'vulkan', '--dlss', 'dlaa', '--graphics', 'high', '--frames', '32', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'dlss-invalid'; Args = @('--dlss', 'turbo'); Expect = 2; Shot = $true }
@@ -352,6 +356,10 @@ function Invoke-Program([string] $program, [string[]] $arguments, [string] $logN
     & $program @arguments *> $log
     $code = $LASTEXITCODE
     Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" }
+    if ($env:ROLLERCOASTERS_VULKAN_VALIDATION -eq '1' -and
+        (Select-String -LiteralPath $log -SimpleMatch 'Vulkan validation error:' -Quiet)) {
+        throw "Vulkan validation failed. See $log"
+    }
     return $code
 }
 

@@ -167,8 +167,14 @@ int main()
     expect(parses({"--screenshot", "a.png", "--frame-generation", "on"}, options, error) &&
                options.video.get(&GraphicsSettings::frameGeneration) == 1 &&
                options.video.get(&GraphicsSettings::dlss) < 0 &&
-               refused({"--frame-generation", "3x"}),
-           "Frame Generation is independent of DLSS and accepts only a switch");
+               refused({"--frame-generation", "1x"}) && refused({"--frame-generation", "7x"}),
+           "legacy Frame Generation on requests 2x independently of DLSS");
+    for (int count = 1; count <= 5; ++count)
+        expect(parses({"--screenshot", "a.png", "--frame-generation",
+                       (std::to_string(count + 1) + "x").c_str()},
+                      options, error) &&
+                   options.video.get(&GraphicsSettings::frameGeneration) == count,
+               "fixed multiplier maps to the number of generated frames");
     expect(parses({"--screenshot", "a.png", "--dlss", "dlaa"}, options, error) &&
                options.video.get(&GraphicsSettings::dlss) == 1 &&
                options.video.get(&GraphicsSettings::renderScale) < 0 &&

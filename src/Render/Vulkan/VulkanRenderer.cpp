@@ -217,7 +217,7 @@ bool VulkanRenderer::makeInstance(std::string &error)
     VkValidationFeaturesEXT features{};
     m_info.syncValidation =
         // Streamline's proxy accepts only globally advertised instance
-        // extensions. Enable synchronization checks via VK_LAYER_ENABLES instead.
+        // extensions. Enable synchronization checks via VK_LAYER_VALIDATE_SYNC instead.
         m_info.validation && !m_generation.requestedAtStartup() &&
         hasInstanceExtension(kValidationLayer, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
     if (m_info.syncValidation)
@@ -486,7 +486,7 @@ bool VulkanRenderer::makeDevice(std::string &error)
         error = m_generation.status();
         return false;
     }
-    m_generationRequested = m_generation.available();
+    m_generationRequested = m_generation.available() ? 1 : 0;
     vkGetDeviceQueue(m_device, m_queueFamily, 0, &m_queue);
     m_depthFormat = chooseDepthFormat(m_gpu);
     if (m_depthFormat == VK_FORMAT_UNDEFINED)
@@ -993,7 +993,9 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
         barrier(commands, m_images[image], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, presentLayout,
                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);
+                m_generation.proxied() ? VK_PIPELINE_STAGE_2_COPY_BIT
+                                       : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                m_generation.proxied() ? VK_ACCESS_2_TRANSFER_READ_BIT : 0);
     else
     {
         // Read back: the picture into a buffer the processor can map, then
@@ -1008,9 +1010,10 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
         region.imageExtent = {m_extent.width, m_extent.height, 1};
         vkCmdCopyImageToBuffer(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                m_captureBuffer, 1, &region);
-        barrier(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, presentLayout,
-                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
-                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
+        if (!m_generation.proxied())
+            barrier(commands, m_images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, presentLayout,
+                    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
         // the copy's writes made visible to the processor's reads
         VkBufferMemoryBarrier2 host{};
         host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
@@ -1195,8 +1198,9 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
             return false;
     }
 
-    m_generation.renderStart(m_generationRequested && m_generationScene && m_canCapture &&
-                             m_info.presentMode == "IMMEDIATE");
+    m_generation.renderStart(m_generationScene && m_canCapture && m_info.presentMode == "IMMEDIATE"
+                                 ? m_generationRequested
+                                 : 0);
     // 2. Ask the swapchain for a free picture. It answers with its number
     //    (it may wait, when every picture is queued for the screen); the
     //    frame's "acquired" semaphore is signalled when the screen has
@@ -1211,7 +1215,7 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     m_info.acquireWaitMs = millisecondsSince(waitStart);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
-        m_generation.presentEnd();
+        m_generation.cancelFrame();
         m_resized = true; // the window changed before we heard: no frame this time
         return true;
     }
@@ -1270,7 +1274,9 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     submit[0].pCommandBufferInfos = &commands[0];
     // Streamline's acquire semaphore also protects the previous frame's
     // tagged textures, including those reused by the first command buffer.
-    const int firstWait = m_generation.enabled() ? 0 : 1;
+    // The proxy swapchain remains in use while interpolation is paused.
+    // Its first frame after a menu transition must also wait for acquire.
+    const int firstWait = m_generation.proxied() ? 0 : 1;
     if (firstWait == 0)
         wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     submit[firstWait].waitSemaphoreInfoCount = 1;
@@ -1519,14 +1525,13 @@ void VulkanRenderer::setFramesInFlight(int count)
     m_info.framesInFlight = count;
 }
 
-void VulkanRenderer::setGenerationRequested(bool requested)
+void VulkanRenderer::setGenerationRequested(int extraFrames)
 {
-    requested = requested && m_generation.available();
-    if (requested == m_generationRequested)
-        return;
-    m_generationRequested = requested;
-    if (m_vsync)
+    if (!m_generation.available())
+        extraFrames = 0;
+    if (m_vsync && (extraFrames > 0) != (m_generationRequested > 0))
         m_resized = true;
+    m_generationRequested = extraFrames;
 }
 
 void VulkanRenderer::setVsync(bool on)

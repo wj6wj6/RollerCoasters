@@ -269,4 +269,4 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 - [驗證流程與功能地圖](.agents/skills/verify-app/SKILL.md)（`scripts/control-app.ps1`）
 - [AI 開發規範](AGENTS.md)
 
-同一頁第三排的 `Frame Generation` 可以在 Windows、支援的 RTX 顯卡和整合 Streamline 的版本上開啟 2× 影格生成與 Reflex。預設關閉，第一次啟用需重啟。可搭配原生畫面、DLAA 或 DLSS。詳見[操作說明](docs/user-manual.md#frame-generation)及[建置與驗證](docs/operations.md#frame-generation)。
+同一頁第三排的 `Frame Generation` 可以在 Windows、支援的 RTX 顯卡和整合 Streamline 的版本上開啟 2× 影格生成或 3× 到 6× Multi Frame Generation，並同時啟用 Reflex。倍率上限由顯卡與驅動決定。預設關閉，第一次啟用需重啟。可搭配原生畫面、DLAA 或 DLSS。詳見[操作說明](docs/user-manual.md#frame-generation)及[建置與驗證](docs/operations.md#frame-generation)。

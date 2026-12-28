@@ -80,7 +80,7 @@ std::vector<Detail> makeTable()
             {50, 60, 70, 80, 90, 100}},
         {&G::dlss, "DLSS", {"Off", "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"},
             kept, "dlss", "--dlss", nullptr, -1},
-        {&G::frameGeneration, "Frame Generation", offOn, kept,
+        {&G::frameGeneration, "Frame Generation", {"Off", "2x", "3x", "4x", "5x", "6x"}, kept,
             "frameGeneration", "--frame-generation", nullptr, -1},
     };
 }
@@ -157,6 +157,11 @@ std::string GraphicsDetail::written(int choice) const
 
 bool GraphicsDetail::readWritten(const std::string &text, int &value) const
 {
+    if (field == &G::frameGeneration && text == "on")
+    {
+        value = 1; // original switch in options.txt and on the command line
+        return true;
+    }
     for (int i = 0; i < static_cast<int>(choices.size()); ++i)
         if (text == written(i))
         {
@@ -190,7 +195,7 @@ std::string GraphicsDetail::optionTakes() const
     std::string text;
     for (int i = 0; i < static_cast<int>(choices.size()); ++i)
         text += (i > 0 ? "|" : "") + written(i);
-    return on == On::InFileAndOption ? "on|" + text : text;
+    return on == On::InFileAndOption || field == &G::frameGeneration ? "on|" + text : text;
 }
 
 void GraphicsDetail::readFile(GraphicsSettings &settings, const std::string &text) const

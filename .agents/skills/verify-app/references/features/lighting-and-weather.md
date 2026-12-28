@@ -111,4 +111,6 @@
 
 Esc → Video Settings 第二排切換。確認 `dlss-settings` 右側尺寸、`dlss-quality` 和 `dlss-dlaa` 的鋼軌、海面與乘客，移動時注意殘影。切換 Graphics 預設檔和重開應保留模式。Classic、OpenGL 與靜態 Path Tracing 累積時不應套用 DLSS。詳見 [啟動與面板](startup-and-panel.md#nvidia-dlss)。
 
-Frame Generation 使用相同的深度與運動向量。依[前景測試](startup-and-panel.md#frame-generation)確認實際呈現數，特別看海面、車頭和移動中介面。
+用 `dlss-motion-land` 與 `dlss-motion-reef` 確認氣球與海中生物的輪廓。`VulkanGameCheck --require-validation` 讀回氣球與魚群運動向量，首幀、靜止與切鏡應歸零。遊戲中解除暫停，觀察移動邊緣是否拖影。
+
+Frame Generation 及 3× 到 6× Multi Frame Generation 使用相同的深度與運動向量。依[前景測試](startup-and-panel.md#frame-generation)確認實際呈現數，特別看海面、車頭和移動中介面。

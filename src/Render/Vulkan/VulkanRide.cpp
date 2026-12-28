@@ -654,11 +654,13 @@ void VulkanRide::readyScene(VkFormat colorFormat, VkFormat depthFormat)
 }
 
 // Replace the camera-only velocity at visible train pixels.
-void VulkanRide::recordMotion(VkCommandBuffer commands, VkPipelineLayout layout,
-                              const float *current, const float *previous, bool reset)
+void VulkanRide::recordMotion(const VulkanDlss::Motion &motion)
 {
-    if (!reset && !m_parts.empty() && m_parts.size() == m_previousParts.size() && m_trainVertices)
+    if (!motion.reset && m_motionSequence + 1 == motion.sequence && !m_parts.empty() &&
+        m_parts.size() == m_previousParts.size() && m_trainVertices)
     {
+        const auto commands = motion.commands;
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, motion.train);
         const VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(commands, 0, 1, &m_trainVertices, &offset);
         vkCmdBindIndexBuffer(commands, m_trainIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
@@ -670,15 +672,16 @@ void VulkanRide::recordMotion(VkCommandBuffer commands, VkPipelineLayout layout,
                 now.count < 4 || now.first > m_longestPart - now.count)
                 continue;
             float clip[32];
-            multiply(current, now.model, clip);
-            multiply(previous, old.model, clip + 16);
-            vkCmdPushConstants(commands, layout,
+            multiply(motion.current, now.model, clip);
+            multiply(motion.previous, old.model, clip + 16);
+            vkCmdPushConstants(commands, motion.layout,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                sizeof(clip), clip);
             vkCmdDrawIndexed(commands, static_cast<uint32_t>(now.count / 4 * 6), 1, 0, now.first,
                              0);
         }
     }
+    m_motionSequence = motion.sequence;
     m_previousParts = m_parts;
 }
 

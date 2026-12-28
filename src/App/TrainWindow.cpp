@@ -394,11 +394,18 @@ void TrainWindow::run()
         if (visibleBenchmark)
         {
             const double deadline = glfwGetTime() + 30.0;
-            while (!glfwWindowShouldClose(window) && !glfwGetWindowAttrib(window, GLFW_FOCUSED) &&
-                   glfwGetTime() < deadline)
+            // GLFW focus can be local to our input queue even when another
+            // process owns the foreground window and DLSS-G stays idle.
+            const auto focused = [this]() {
+#ifdef _WIN32
+                return GetForegroundWindow() == glfwGetWin32Window(window);
+#else
+                return glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE;
+#endif
+            };
+            while (!glfwWindowShouldClose(window) && !focused() && glfwGetTime() < deadline)
                 glfwWaitEventsTimeout(0.1);
-            std::printf("Benchmark focus: %s\n",
-                        glfwGetWindowAttrib(window, GLFW_FOCUSED) ? "yes" : "no");
+            std::printf("Benchmark focus: %s\n", focused() ? "yes" : "no");
         }
     }
     while (!glfwWindowShouldClose(window))

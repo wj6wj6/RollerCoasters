@@ -175,8 +175,8 @@
 
 ## Frame Generation
 
-使用 Windows x64、支援 DLSS-G 的 RTX 顯卡、相容驅動及已開啟的硬體加速 GPU 排程（HAGS）。版本須包含 Streamline。選 Vulkan 與 Shader，進入 `Esc → Video Settings → Frame Generation`。預設關閉。第一次選 On 會詢問是否立即重啟，選 No 會儲存設定，等下次啟動再載入。離開前請先儲存正在編輯的軌道。已載入的同一次執行中可直接開關。
+使用 Windows x64、支援 DLSS-G 的 RTX 顯卡、相容驅動及已開啟的硬體加速 GPU 排程（HAGS）。版本須包含 Streamline。選 Vulkan 與 Shader，進入 `Esc → Video Settings → Frame Generation`。預設關閉。首次從 Off 切換到任一倍率會詢問是否立即重啟，選 No 會儲存設定，等下次啟動再載入。離開前請先儲存正在編輯的軌道。重啟後，用滑鼠左鍵或右鍵切換倍率或關閉，不必再次重啟。
 
-開啟後每兩個遊戲影格之間最多插入一幀，並啟用 Reflex。可以和 DLSS Quality、DLAA 或 DLSS Off 搭配。DLSS Off 時仍使用原本的 Render Scale。開啟影格生成時 Vulkan 會停用垂直同步，可能看到畫面撕裂。Max FPS、F3 和效能報告的幀率都是遊戲渲染速度，額外的影格不會加快遊戲邏輯。
+2× 在相鄰的渲染影格之間最多插入一幀。Multi Frame Generation 的 3×、4×、5×、6× 分別最多插入二、三、四、五幀。所有倍率都會啟用 Reflex。載入 Streamline 後選單會依支援程度限制倍率。若原先設定超過裝置上限，會顯示 `Limited to` 並使用可用的最高倍率，原設定保留到手動更改。可以和 DLSS Quality、DLAA 或 DLSS Off 搭配。DLSS Off 時仍使用原本的 Render Scale。開啟影格生成時 Vulkan 會停用垂直同步，可能看到畫面撕裂。Max FPS、F3 和效能報告的幀率都是遊戲渲染速度，額外的影格不會加快遊戲邏輯。
 
-標題、載入、選單、Freeze Time 和 Classic 不補幀，切回遊戲會恢復。視窗沒有焦點時驅動也可能暫停補幀。右欄 `Ready` 表示可用，`2x paused` 表示這段遊戲曾產生額外影格、現在暫停。若顯示缺少元件、硬體不支援或要求更新驅動，遊戲會沿用原本渲染。水波、粒子、植被和動物仍可能有殘影。此版只提供 2×。
+標題、載入、選單、Freeze Time 和 Classic 不補幀，切回遊戲會恢復。視窗沒有焦點時驅動也可能暫停補幀。右欄 `Ready` 表示可用，`3.9x paused` 表示已暫停，上一段遊戲的呈現幀數約為渲染幀數的 3.9 倍。若顯示缺少元件、硬體不支援或要求更新驅動，遊戲會沿用原本渲染。列車、動物、植被與海中生物會提供自身的運動向量。水波、透明特效、反射與剛露出的背景仍可能有殘影。本版使用固定倍率。

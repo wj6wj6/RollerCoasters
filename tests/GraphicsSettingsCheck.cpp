@@ -232,7 +232,11 @@ int main()
     changed.apply(Preset::Low);
     changed.renderScale = 70;
     changed.dlss = 5;
-    changed.frameGeneration = true;
+    changed.readLine("frameGeneration", "on");
+    expect(changed.frameGeneration == 1 &&
+               text(changed).find("frameGeneration:2x\n") != std::string::npos,
+           "legacy frame generation switch reads as 2x");
+    changed.frameGeneration = 5;
     changed.rayLight = true;
     changed.detailChanged();
     expect(text(high) == "graphics:high\nlighting:shader\nshadows:high\nbloom:on\ngodRays:on\n"
@@ -245,7 +249,7 @@ int main()
                    "ssao:off\nblockReflections:off\nwaterReflections:off\nunderwater:fast\n"
                    "particles:decreased\nclouds:fast\nheadlight:on\nmaterials:on\n"
                    "rayShadows:off\nrayReflections:off\nrayLight:on\npathTracing:off\n"
-                   "renderScale:70\ndlss:ultra-performance\nframeGeneration:on\n",
+                   "renderScale:70\ndlss:ultra-performance\nframeGeneration:6x\n",
            "every line of the file, for High and for Low with a detail or two of its own");
 
     // the table: every choice of every detail goes to the file, to the

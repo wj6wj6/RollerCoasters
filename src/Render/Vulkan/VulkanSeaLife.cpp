@@ -247,7 +247,7 @@ bool VulkanSeaLife::makeRays(VulkanRays &rays, std::string &error)
     return rays.make({cube}, m_cubeShape, error);
 }
 
-void VulkanSeaLife::cubeMatrix(const OceanWorld::Box &box, float model[16])
+void VulkanSeaLife::cubeMatrix(const OceanWorld::Box &box, float model[16], bool thicken)
 {
     std::memcpy(model, box.model, 16 * sizeof(float));
     for (int row = 0; row < 3; ++row)
@@ -256,7 +256,7 @@ void VulkanSeaLife::cubeMatrix(const OceanWorld::Box &box, float model[16])
             model[12 + row] += box.model[axis * 4 + row] * box.lo[axis];
             // (a flat fin a hair thick: a matrix that flattens has no inverse)
             const float size = box.hi[axis] - box.lo[axis];
-            model[axis * 4 + row] *= std::fabs(size) < 1e-3f ? 1e-3f : size;
+            model[axis * 4 + row] *= thicken && std::fabs(size) < 1e-3f ? 1e-3f : size;
         }
 }
 
@@ -494,11 +494,77 @@ int VulkanSeaLife::recordScene(VkCommandBuffer commands, int frame,
     return draws;
 }
 
+void VulkanSeaLife::recordMotion(const VulkanDlss::Motion &motion)
+{
+    const bool continuous = m_motionSequence + 1 == motion.sequence && !motion.reset;
+    m_motionSequence = motion.sequence;
+    if (!m_placed || !m_draws)
+    {
+        m_previousBoxes.clear();
+        return;
+    }
+    auto &buffer = m_motion[motion.frame];
+    struct Pair
+    {
+        float now[16], before[16];
+    };
+    if (continuous && !m_previousBoxes.empty() &&
+        (buffer.capacity >= m_boxes.size() ||
+         allocate(buffer, m_boxes.size() * 2, sizeof(Pair), m_error)))
+    {
+        auto *pairs = static_cast<Pair *>(buffer.mapped);
+        uint32_t count = 0;
+        // seaLife groups boxes by picture. Ignore a changed group rather
+        // than assigning the motion of a vanished fish to its neighbour.
+        size_t start = 0;
+        for (const auto &run : m_instances[motion.frame].runs)
+        {
+            while (start < m_previousBoxes.size() && m_previousBoxes[start].picture < run.picture)
+                ++start;
+            size_t end = start;
+            while (end < m_previousBoxes.size() && m_previousBoxes[end].picture == run.picture)
+                ++end;
+            if (end - start != run.count)
+                continue;
+            for (uint32_t i = 0; i < run.count; ++i)
+            {
+                const auto &now = m_boxes[run.first + i];
+                const auto &old = m_previousBoxes[start + i];
+                // Use the true size of fins, not their ray tracing thickness.
+                cubeMatrix(now, pairs[count].now, false);
+                cubeMatrix(old, pairs[count].before, false);
+                ++count;
+            }
+        }
+        if (count)
+        {
+            const VkBuffer streams[] = {m_cubeVertices, buffer.buffer};
+            const VkDeviceSize offsets[] = {0, 0};
+            const auto cmd = motion.commands;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, motion.life);
+            const auto stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+            vkCmdPushConstants(cmd, motion.layout, stages, 0, 64, motion.current);
+            vkCmdPushConstants(cmd, motion.layout, stages, 64, 64, motion.previous);
+            vkCmdBindVertexBuffers(cmd, 0, 2, streams, offsets);
+            vkCmdBindIndexBuffer(cmd, m_cubeIndices, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cmd, kCubeIndices, count, 0, 0, 0);
+        }
+    }
+    m_previousBoxes = m_boxes;
+}
+
 void VulkanSeaLife::stop()
 {
     if (m_device == VK_NULL_HANDLE)
         return;
     m_renderer->waitIdle();
+    m_previousBoxes.clear();
+    m_motionSequence = 0;
+    for (auto &buffer : m_motion)
+    {
+        destroyBuffer(m_device, buffer.buffer, buffer.memory);
+        buffer = VertexBuffer();
+    }
     destroyPipeline(m_device, m_shadowPipeline);
     for (VertexBuffer &buffer : m_shadowVertices)
     {

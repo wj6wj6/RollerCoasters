@@ -4,18 +4,22 @@
 
 ## 決策
 
-採用 [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) 處理 Windows x64 Vulkan 的 DLSS-G、Reflex、PCL 和非同步呈現。第一階段的 NGX 超解析度與 DLAA 仍能單獨使用。這一階段每個遊戲影格要求額外產生一幀。驅動可以暫停或略過插入的影格。
+採用 [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) 處理 Windows x64 Vulkan 的 DLSS-G、Reflex、PCL 和非同步呈現。第一階段的 NGX 超解析度與 DLAA 仍能單獨使用。第一版每個遊戲影格額外產生一幀。加入 Multi Frame Generation 後，選單與命令列可設定 2× 到 6×。驅動可以暫停或略過插入的影格。
 
 只有在啟動時要求影格生成，才會從執行檔目錄驗證並載入 interposer，在 GLFW 初始化前用它設定 volk。串接失敗時可改用原生 Vulkan loader。所有的 NGX feature 都與同一個 Vulkan 裝置共用生命週期，離開世界會釋放超解析度資源，裝置關閉時才結束 NGX。SDK、外掛及授權檔的來源見 [operations](../operations.md#frame-generation)。
+
+## 固定倍率
+
+依 [Streamline 2.14.16 DLSS-G 指南](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md) 使用固定倍率。此版 SDK 的動態倍率僅支援 D3D12。程式內以每個渲染影格要額外生成的幀數表示，0 表示關閉，舊存檔的 on 為 1。載入後先查詢裝置的 numFramesToGenerateMax，選單與提交的幀數均不超過這個上限。切換倍率時重新設定 Reflex 與 DLSS-G，重設歷史與呈現統計。只有開關改變且需要切換垂直同步時才重建交換鏈。選單暫停後的倍率來自最近一段實測，與選定的目標倍率分開顯示。
 
 ## 每幀流程
 
 1. 在事件與場景更新之前取得 frame token、呼叫 Reflex Sleep，標記模擬、繪製提交和呈現。相同 token 用於相機資料和資源標籤。
 2. 沒有選 DLSS 時僅建立運動向量通道，保留 Render Scale，投影不加入取樣偏移。將深度、運動向量翻轉成畫面方向，反向調整 Y 速度與取樣偏移。相機矩陣本身不含取樣偏移。
 3. 色調映射後、GUI 繪製前複製場景。GUI 另畫一份到透明圖層並按覆蓋率混色。場景、GUI、深度和運動向量分別標記為呈現前有效，交由 DLSS-G 重組。
-4. 使用 Streamline 預設的呈現佇列同步。開啟時第一批 GPU 指令就等候 acquire semaphore，避免提早覆寫前一影格的輸入。外掛接管的代理影像以 transfer source layout 交給呈現佇列。設定啟用期間優先使用 IMMEDIATE。調整視窗、切換全螢幕、選單或沒有遊戲場景時暫停影格生成。
+4. 使用 Streamline 預設的呈現佇列同步。只要交換鏈由 Streamline 代理，第一批 GPU 指令就等候 acquire semaphore，包含暫停和恢復的首幀，避免提早覆寫前一影格的輸入。外掛接管的代理影像以 transfer source layout 交給呈現佇列。設定啟用期間優先使用 IMMEDIATE。調整視窗、切換全螢幕、選單或沒有遊戲場景時暫停影格生成。
 5. 呈現後讀取 `slDLSSGGetState`。呈現數超過遊戲影格數才會回報 active。F3 和 benchmark 的工作量統計仍按引擎影格計算。
 
 ## 驗證限制
 
-常規截圖只能驗證引擎影格。實際補幀測試需使用前景視窗。額外載入 Vulkan 驗證層時，曾在 Streamline 的 pacer semaphore、內部 dlfg-output 初始 layout 及 Reflex latency marker 與非同步呈現的共用交換鏈操作上看到驗證錯誤。保留訊息，更新 SDK 後應重跑前景驗證。
+常規截圖只能驗證引擎影格。實際補幀測試需使用前景視窗。額外載入 Vulkan 驗證層時，曾在 Streamline 的 pacer semaphore、內部 dlfg-output 初始 layout 及 Reflex latency marker 與非同步呈現的共用交換鏈操作上看到驗證錯誤。同步驗證另曾指出 NGX 內部清除影像及複製代理影像的存取衝突。可對照 [Streamline #112](https://github.com/NVIDIA-RTX/Streamline/issues/112) 的呈現 semaphore 問題。這些訊息仍計為錯誤。更新 SDK 後應重跑前景驗證。
