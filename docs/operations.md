@@ -148,6 +148,8 @@ Windows 套件使用 `bin/x64` 的 `sl.interposer.dll`、`sl.common.dll`、`sl.d
 
 ### 前景驗證
 
+Windows 上有 Khronos 驗證層與可用的 4× 硬體時，執行 `pwsh -File scripts/control-app.ps1 benchmark -Name fg-4x-validation -Exe out/package/Release/RollerCoasters.exe`，讓遊戲維持在前景。腳本開啟同步驗證，檢查 DLSS Quality、4×、同步層計數、驗證摘要和實際倍率。至少渲染 180 幀，容許暖機和偶爾跳過補幀使倍率降至 3.8×。紀錄在 `out/verify/fg-4x-validation.log`。這是實機測試，不加入無人值守的 smoke。
+
 `--screenshot` 只會讀取已渲染的真實影格。驗證 [DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md) 時，使用下列測試，並在視窗出現時切換到遊戲。可見的 benchmark 會等候焦點至多 30 秒。選擇 `--dlss off` 或 `--dlss dlaa` 重複測試。一般自動化維持隱藏視窗。
 
 ```powershell

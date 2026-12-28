@@ -1606,6 +1606,11 @@ void VulkanRenderer::stop()
         if (m_messenger != VK_NULL_HANDLE)
             vkDestroyDebugUtilsMessengerEXT(m_instance, m_messenger, nullptr);
         vkDestroyInstance(m_instance, nullptr);
+        if (m_validate && m_messenger != VK_NULL_HANDLE)
+            std::fprintf(stderr, "Vulkan validation summary: %d errors, %d warnings\n",
+                         m_validationErrors.load(), m_validationWarnings.load());
+        else if (m_validate)
+            std::fprintf(stderr, "Vulkan validation unavailable\n");
     }
     m_surface = VK_NULL_HANDLE;
     m_messenger = VK_NULL_HANDLE;
