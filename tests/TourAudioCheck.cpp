@@ -30,6 +30,29 @@ double level(double from, double to, double hertz = 0)
     return hertz > 0 ? std::hypot(re, im) / count : std::sqrt(sum / count);
 }
 
+// The original score restarted every 24 seconds. Compare two stretches
+// of the same ride without large impacts, leaving room for a shared motif.
+bool variedScore()
+{
+    using Block = std::array<std::int16_t, TourAudio::frames * 2>;
+    Block a{}, b{};
+    double aa = 0, bb = 0, ab = 0;
+    for (int i = 0; i < 60; ++i)
+    {
+        const double t = 8 + 0.1 * i;
+        TourAudio::render(t, a.data());
+        TourAudio::render(t + 24, b.data());
+        for (size_t j = 0; j < a.size(); ++j)
+        {
+            const double x = a[j], y = b[j];
+            aa += x * x;
+            bb += y * y;
+            ab += x * y;
+        }
+    }
+    return aa > 0 && bb > 0 && std::abs(ab) < 0.5 * std::sqrt(aa * bb);
+}
+
 // The music softens without disappearing in the dark. The last gift's note is
 // heard with it and again as the light rises, and not before.
 bool story()
@@ -107,6 +130,11 @@ bool fireworks()
 
 int main()
 {
+    if (!variedScore())
+    {
+        std::puts("Missing music or repeated 24-second score");
+        return 1;
+    }
     if (!story() || !fireworks() || !smoothRoll())
         return 1;
     using Block = std::array<std::int16_t, TourAudio::frames * 2>;
