@@ -124,10 +124,9 @@ void TourAudio::render(double seconds, std::int16_t *output)
         const double water = ramp((t - cues.splash) * 0.8) * ramp((cues.surface - t) * 0.5);
         const double lift = ramp((t - cues.surface) / 8);
         const double air = noise(t * 1150), deep = noise(t * 140), grit = noise(t * 8700);
-        const double step = std::fmod(t, 0.49);
-        const double wheels =
-            (envelope(step, 0.002, 0.033) + 0.7 * envelope(step - 0.105, 0.002, 0.023)) *
-            (0.08 * air + 0.037 * wave(96 * t));
+        // A quiet, continuous rumble with slow variation. Sample by ride time
+        // so seeking or resuming never restarts a wheel attack.
+        const double wheels = (0.012 + 0.003 * noise(t * 0.7 + 31)) * noise(t * 230 + 97);
         // The music stops with the light and comes back with it.
         const double dark = ramp((t - cues.lightOut + 0.7) / 0.9) * ramp((cues.lightBack - t) * 8);
         double centre = music(t, water, lift) * (1 + 0.40 * lift) * (1 - 0.94 * dark) +
