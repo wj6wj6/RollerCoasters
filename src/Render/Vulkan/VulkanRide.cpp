@@ -460,6 +460,119 @@ bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
 
 //************************************************************************
 //
+// * ADR 0045: rails beside the track
+//========================================================================
+bool VulkanRide::setSidings(const std::vector<std::vector<ControlPoint>> &sidings,
+                            TrackSplineType spline, bool adaptive, std::string &error)
+{
+    if (m_renderer == nullptr)
+    {
+        error = "VulkanRide::setSidings before start";
+        return false;
+    }
+    std::vector<Siding> now;
+    bool ok = true;
+    for (const std::vector<ControlPoint> &points : sidings)
+    {
+        const auto known =
+            std::find_if(m_sidings.begin(), m_sidings.end(), [&](const Siding &siding) {
+                return siding.spline == spline && siding.adaptive == adaptive &&
+                       std::equal(siding.points.begin(), siding.points.end(), points.begin(),
+                                  points.end(), [](const Pnt3f &a, const ControlPoint &b) {
+                                      return a.x == b.pos.x && a.y == b.pos.y && a.z == b.pos.z;
+                                  });
+            });
+        if (known != m_sidings.end())
+        {
+            now.push_back(std::move(*known));
+            m_sidings.erase(known);
+            continue;
+        }
+        Siding siding;
+        siding.spline = spline;
+        siding.adaptive = adaptive;
+        ok = makeSiding(points, siding, error);
+        if (!ok)
+            break;
+        if (siding.indices > 0)
+            now.push_back(std::move(siding));
+    }
+    for (Siding &siding : m_sidings)
+    {
+        siding.frames = VulkanRenderer::kMaxFramesInFlight + 1;
+        m_leftOut.push_back(std::move(siding));
+    }
+    m_sidings.swap(now);
+    return ok;
+}
+
+bool VulkanRide::makeSiding(const std::vector<ControlPoint> &points, Siding &siding,
+                            std::string &error)
+{
+    CTrack track;
+    track.points = points;
+    track.open = true;
+    for (const ControlPoint &p : points)
+        siding.points.push_back(p.pos);
+    TrackMesh mesh;
+    mesh.update(track, siding.spline, siding.adaptive);
+    const std::vector<TrackVertex> &vertices = mesh.vertices();
+    std::vector<uint32_t> indices;
+    int wood = 0;
+    mesh.triangles(indices, wood);
+    if (vertices.empty() || indices.empty())
+        return true; // too short for rails
+    if (!deviceBuffer(
+            *m_renderer, vertices.data(), vertices.size() * sizeof(TrackVertex),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+            VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, siding.vertices, siding.vertexMemory, error) ||
+        !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
+                      VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+                      VK_ACCESS_2_INDEX_READ_BIT, siding.indexBuffer, siding.indexMemory, error))
+    {
+        dropSiding(siding);
+        return false;
+    }
+    siding.indices = static_cast<uint32_t>(indices.size());
+    siding.wood = static_cast<uint32_t>(wood);
+    siding.spans = TrackSpans::build(vertices, indices, siding.wood,
+                                     static_cast<uint32_t>(mesh.plateVertexCount() / 4) * 6,
+                                     TrackMesh::kPlateBoxes);
+    siding.samples = static_cast<int>(mesh.railSamples().size());
+    siding.uniform = mesh.uniformSampleCount();
+    return true;
+}
+
+void VulkanRide::dropSiding(Siding &siding)
+{
+    destroyBuffer(m_device, siding.vertices, siding.vertexMemory);
+    destroyBuffer(m_device, siding.indexBuffer, siding.indexMemory);
+}
+
+int VulkanRide::sidingSamples(bool uniform) const
+{
+    int count = 0;
+    for (const Siding &siding : m_sidings)
+        count += uniform ? siding.uniform : siding.samples;
+    return count;
+}
+
+int VulkanRide::drawSidings(VkCommandBuffer commands, const float *glClip, Of of) const
+{
+    int draws = 0;
+    for (const Siding &siding : m_sidings)
+    {
+        const VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(commands, 0, 1, &siding.vertices, &offset);
+        vkCmdBindIndexBuffer(commands, siding.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        draws += drawSpans(commands, siding.spans, glClip, of == Of::Iron ? siding.wood : 0,
+                           of == Of::Wood ? siding.wood : siding.indices);
+    }
+    return draws;
+}
+
+//************************************************************************
+//
 // * ADR 0037: the track and the train for rays
 //========================================================================
 // As recordShadow() draws them: without the skins' see-through layer.
@@ -472,7 +585,7 @@ bool VulkanRide::castsRays(const TrainModel::Part &part) const
 bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
 {
     m_rays = &rays;
-    if (hasTrack())
+    if (m_trackIndices > 0)
     {
         VulkanRays::Triangles track;
         track.vertices = rays.addressOf(m_trackVertices);
@@ -518,7 +631,7 @@ void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         pictures.push_back(pictureOf(t));
     const uint32_t firstPicture = rays.pictures(pictures);
     VulkanRays::Object object;
-    if (drawsTrack())
+    if (drawsTrack() && m_trackIndices > 0)
     {
         object.vertices = rays.addressOf(m_trackVertices);
         object.vertexStride = sizeof(TrackVertex);
@@ -591,6 +704,13 @@ void VulkanRide::setPoints(const std::vector<TrainModel::Part> &points)
 void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &lights)
 {
     m_next = frameData(glViewProjection, lights);
+    // sidings left out, once the frames that drew them are done
+    for (Siding &siding : m_leftOut)
+        if (--siding.frames <= 0)
+            dropSiding(siding);
+    m_leftOut.erase(std::remove_if(m_leftOut.begin(), m_leftOut.end(),
+                                   [](const Siding &siding) { return siding.frames <= 0; }),
+                    m_leftOut.end());
     // (until their overlays draw this frame, if they do)
     m_horizonDraws = m_planarDraws = m_seaDraws = m_rainDrawn = 0;
     m_rainLines = nullptr; // (classicRain() gives this frame's, if it rains)
@@ -711,15 +831,15 @@ int VulkanRide::recordScene(VkCommandBuffer commands, int frame, const VulkanSea
 
 // Each pass has its own frustum. Coalesce adjacent visible spans into
 // one indexed draw, never crossing a material boundary in the colour pass.
-int VulkanRide::drawSpans(VkCommandBuffer commands, const float *glClip, uint32_t first,
-                          uint32_t end) const
+int VulkanRide::drawSpans(VkCommandBuffer commands, const std::vector<TrackSpans::Span> &spans,
+                          const float *glClip, uint32_t first, uint32_t end) const
 {
     if (!glClip)
     {
         vkCmdDrawIndexed(commands, end - first, 1, first, 0, 0);
         return 1;
     }
-    return TrackSpans::visible(m_spans, glClip, first, end, [&](uint32_t offset, uint32_t count) {
+    return TrackSpans::visible(spans, glClip, first, end, [&](uint32_t offset, uint32_t count) {
         vkCmdDrawIndexed(commands, count, 1, offset, 0, 0);
     });
 }
@@ -762,13 +882,18 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Track); // (F3, 10j)
         const int beforeTrack = m_drawCalls;
+        const auto bindTrack = [&] {
+            if (m_trackIndices == 0)
+                return; // (only sidings)
+            vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
+            vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        };
         PartConstants still{};
         for (int k = 0; k < 16; ++k)
             still.model[k] = k % 5 == 0 ? 1.0f : 0.0f;
         still.colour[0] = still.colour[1] = still.colour[2] = still.colour[3] = 1.0f;
         still.light[0] = 1.0f; // (the open sky, as glow(0) leaves it)
-        vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
-        vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        bindTrack();
         if (!m_ranges.empty())
         {
             m_drawCalls += recordOpening(commands, still, nullptr);
@@ -778,11 +903,18 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
         {
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
             texture(kWood);
-            m_drawCalls += drawSpans(commands, glClip, 0, m_woodIndices);
+            if (m_trackIndices > 0)
+                m_drawCalls += drawSpans(commands, m_spans, glClip, 0, m_woodIndices);
+            m_drawCalls += drawSidings(commands, glClip, Of::Wood);
             texture(kIron);
             still.options[3] = Materials::tag(Materials::Steel);
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
-            const int iron = drawSpans(commands, glClip, m_woodIndices, m_trackIndices);
+            int iron = drawSidings(commands, glClip, Of::Iron);
+            if (m_trackIndices > 0)
+            {
+                bindTrack();
+                iron += drawSpans(commands, m_spans, glClip, m_woodIndices, m_trackIndices);
+            }
             m_drawCalls += iron;
             m_materialDraws += iron;
         }
@@ -853,15 +985,20 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
     if (drawsTrack() && !pass.onlyTrain) // (step 10m: the stamp is the train alone)
     {
         const VulkanRenderer::TimeScope timed(m_renderer, commands, PerfStage::Track);
-        vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
-        vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        if (m_trackIndices > 0)
+        {
+            vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
+            vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        }
         if (pass.cascade == 0 && !m_ranges.empty())
             draws += recordOpening(commands, constants, pass.clip);
         else
         {
             std::memcpy(constants.model, pass.clip, sizeof(constants.model)); // world coordinates
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
-            draws += drawSpans(commands, pass.glClip, 0, m_trackIndices);
+            if (m_trackIndices > 0)
+                draws += drawSpans(commands, m_spans, pass.glClip, 0, m_trackIndices);
+            draws += drawSidings(commands, pass.glClip, Of::Both);
         }
     }
     if (pass.train && !m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
@@ -952,16 +1089,20 @@ void VulkanRide::recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent
     const VkDeviceSize offset = 0;
     if (drawsTrack())
     {
-        vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
-        vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        if (m_trackIndices > 0)
+        {
+            vkCmdBindVertexBuffers(commands, 0, 1, &m_trackVertices, &offset);
+            vkCmdBindIndexBuffer(commands, m_trackIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        }
         if (!m_ranges.empty())
             m_planarDraws += recordOpening(commands, constants, flattened);
         else
         {
             std::memcpy(constants.model, flattened, sizeof(constants.model)); // world coordinates
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
-            vkCmdDrawIndexed(commands, m_trackIndices, 1, 0, 0, 0); // wood and iron at once
-            ++m_planarDraws;
+            if (m_trackIndices > 0)
+                m_planarDraws += drawSpans(commands, m_spans, nullptr, 0, m_trackIndices);
+            m_planarDraws += drawSidings(commands, nullptr, Of::Both);
         }
     }
     if (!m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
@@ -1022,6 +1163,12 @@ void VulkanRide::stop()
         return;
     m_renderer->waitIdle();
     dropTrack();
+    for (std::vector<Siding> *const all : {&m_sidings, &m_leftOut})
+    {
+        for (Siding &siding : *all)
+            dropSiding(siding);
+        all->clear();
+    }
     for (auto &part : m_partShapes)
         m_rays->drop(part.second);
     m_partShapes.clear();

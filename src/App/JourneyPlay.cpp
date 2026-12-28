@@ -285,47 +285,59 @@ void JourneyPlay::showLine(bool other)
 }
 
 // Of a line many islands long only what is near is worth drawing: whole
-// stretches of it, so that its sleepers stay where they are.
+// stretches of it, so that its sleepers stay where they are, and one more at a
+// time as the train goes on, so that no frame has much to do.
 void JourneyPlay::showRails(bool other)
 {
     constexpr int kPoints = 32;
-    constexpr float kNear = 620.0f, kWide = 950.0f;
+    constexpr float kClose = 300.0f, kShown = 800.0f, kKept = 950.0f;
     const std::vector<ControlPoint> &all = m_game.line().track().points;
     const int count = static_cast<int>(all.size()), last = (std::max)(0, (count - 4) / kPoints);
     const Pnt3f train = m_game.front().at;
-    const auto within = [&](int stretch, float reach) {
+    const auto away = [&](int stretch) {
+        float least = 1.0e9f;
         for (int i = stretch * kPoints; i < (std::min)(count, (stretch + 1) * kPoints + 3); i += 4)
         {
             const Pnt3f &p = all[static_cast<size_t>(i)].pos;
-            if ((std::min)(hypotf(p.x - train.x, p.z - train.z),
-                           hypotf(p.x - m_eye.x, p.z - m_eye.z)) < reach)
-                return true;
+            least = (std::min)({least, hypotf(p.x - train.x, p.z - train.z),
+                                hypotf(p.x - m_eye.x, p.z - m_eye.z)});
         }
-        return false;
+        return least;
     };
-    for (int i = 0; i <= last && !other; ++i)
-        other = within(i, kNear) &&
-                std::find(m_stretches.begin(), m_stretches.end(), i) == m_stretches.end();
-    if (!other)
+    std::vector<int> stretches;
+    int next = -1;
+    float nearest = kShown;
+    const bool everything = other || m_stretches.empty();
+    for (int i = 0; i <= last; ++i)
+    {
+        const float there = away(i);
+        const bool has = std::find(m_stretches.begin(), m_stretches.end(), i) != m_stretches.end();
+        if (has ? there < kKept : everything && there < kShown)
+            stretches.push_back(i);
+        else if (!has && there < nearest)
+        {
+            next = i;
+            nearest = there;
+        }
+    }
+    if (next >= 0)
+        stretches.push_back(next);
+    if (!other && stretches == m_stretches)
         return;
-    m_stretches.clear();
+    m_stretches.swap(stretches);
     m_shown.open = true;
     m_shown.points.clear();
     m_shown.sidings = m_game.line().sidings();
-    for (int i = 0; i <= last; ++i)
+    for (const int i : m_stretches)
     {
-        if (!within(i, kWide))
-            continue;
-        m_stretches.push_back(i);
         const auto from = all.begin() + i * kPoints;
         // (as far as the next one begins: a curve ends one point before its last)
-        const auto to = i == last ? all.end() : from + kPoints + 3;
-        if (m_shown.points.empty())
-            m_shown.points.assign(from, to);
-        else
-            m_shown.sidings.emplace_back(from, to);
+        m_shown.sidings.emplace_back(from, i == last ? all.end() : from + kPoints + 3);
     }
     ++m_rails;
+    // (gone to somewhere else at once: the rest of what is there, too)
+    if (!everything && next >= 0 && nearest < kClose)
+        showRails(false);
 }
 
 void JourneyPlay::stand(int slot, const std::vector<float> &path)

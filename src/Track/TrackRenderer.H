@@ -163,8 +163,6 @@ class TrackMesh
 
   private:
     void build(const CTrack &track, TrackSplineType splineType);
-    // Other tracks' meshes with this one's, as one (ADR 0045: sidings).
-    void add(const std::vector<TrackMesh> &others);
 
     TrackOpening m_opening;
     TrackArcTable m_arcTable;
@@ -178,7 +176,6 @@ class TrackMesh
     // what the mesh was worked out from
     bool m_built = false;
     std::vector<Pnt3f> m_points;
-    std::vector<size_t> m_sidings; // how many of m_points are in each
     TrackSplineType m_splineType = TRACK_SPLINE_LINEAR;
 };
 

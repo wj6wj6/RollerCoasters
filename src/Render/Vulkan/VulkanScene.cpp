@@ -216,6 +216,21 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
 void VulkanScene::setTrack(const CTrack &track, TrackSplineType spline, bool adaptive)
 {
     m_still.forget();
+    if (m_isles)
+    {
+        // (a stretch at a time while the train runs: nothing is started
+        // again for it, and it may not take long)
+        m_track = track;
+        m_spline = spline;
+        ++m_railsVersion;
+        std::string error;
+        m_rideStatus.clear();
+        if (!m_ride.setSidings(track.sidings, spline, adaptive, error))
+            m_rideStatus = "No track: " + error;
+        m_railSamples = m_ride.sidingSamples(false);
+        m_uniformSamples = m_ride.sidingSamples(true);
+        return;
+    }
     m_seaPiece.resetDlss();
     m_track = track;
     m_spline = spline;
@@ -617,7 +632,8 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
         LightingFrame frame = *in.lighting;
         frame.guideCue = in.show;
         if (m_isles) // the coarse map again when other pieces are shown
-            frame.staticSceneKey ^= m_terrain.streamVersion() * 0x9e3779b97f4a7c15ull;
+            frame.staticSceneKey ^=
+                (m_terrain.streamVersion() * 64 + m_railsVersion) * 0x9e3779b97f4a7c15ull;
         frame.awakening = TourShow::awakening(frame.guideCue);
         frame.hasFocus = true;
         for (int k = 0; k < 3; ++k)

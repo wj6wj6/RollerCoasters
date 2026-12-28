@@ -415,11 +415,12 @@ class VulkanScene
     std::shared_ptr<const TexturePack::Pack> m_pack; // step 10i: whose pictures
     LandWorld m_world; // builds it, without OpenGL (LandWorld::takePacked)
     std::vector<LandWorld::PackedChunk> m_packed;
-    bool m_islandDone = false;  // on the card, or given up on (islandStatus says why)
-    std::string m_islandStatus; // "Building the island 40%", or why there is none
-    VulkanRide m_ride;          // the track and the train (step 6)
-    VulkanTerrain m_trestles;   // ... on its trestles, from the island's grid (step 10a)
-    CTrack m_track;             // the track given, for its trestles
+    bool m_islandDone = false;   // on the card, or given up on (islandStatus says why)
+    std::string m_islandStatus;  // "Building the island 40%", or why there is none
+    VulkanRide m_ride;           // the track and the train (step 6)
+    uint64_t m_railsVersion = 0; // the islands' rails: how often others are shown
+    VulkanTerrain m_trestles;    // ... on its trestles, from the island's grid (step 10a)
+    CTrack m_track;              // the track given, for its trestles
     int m_railSamples = 0, m_uniformSamples = 0; // its rails' points (railSampleCount)
     TrackSplineType m_spline = TRACK_SPLINE_BSPLINE;
     std::string m_rideStatus;
