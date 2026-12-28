@@ -169,7 +169,10 @@ class LandWorld
     // stand on it) or when there are none. Like takePacked(), for a
     // LandWorld that is not drawn with OpenGL (drawSupports() would plan
     // and build its own again after it).
-    bool supportsPacked(const std::vector<float> &path, PackedChunk &out);
+    // (`others`: more track below or above, which gets none here but whose
+    // room their posts keep out of)
+    bool supportsPacked(const std::vector<float> &path, PackedChunk &out,
+                        const std::vector<float> &others = {});
 
     // Step 10b of the move to Vulkan: what moves on the scenery island (the
     // windmill's sails, the animals, the hot-air balloons, the cherry
@@ -264,6 +267,7 @@ class LandWorld
     BlockMesh::Batches supportBatches() const;
     std::vector<Trestle> m_trestles;
     std::vector<float> m_supportPath;
+    std::vector<float> m_supportOthers; // more track to keep out of the way of
     struct Supports; // their mesh
     std::unique_ptr<Supports> m_supports;
 

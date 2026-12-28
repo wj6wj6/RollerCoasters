@@ -64,7 +64,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 ## 點亮群島
 
-標題畫面的 **Light the Archipelago**（需要 Vulkan）是一張可以自由探索的群島地圖：開著列車看向想去的地方，軌道就往那裡鋪。五座大島各有一盞熄滅的大燈，島上和海上有 26 個可以找到的地方，光照過的地方會永遠恢復顏色。進度會自動保存。按鍵見[使用手冊](docs/user-manual.md)第 11 節。
+標題畫面的 **Light the Archipelago**（需要 Vulkan）是一張可以自由探索的群島地圖：軌道由你鋪：指到哪裡就鋪到哪裡，可以接岔路、繞成環、接回任何一段舊軌道，再開著列車上去跑。五座大島各有一盞熄滅的大燈，島上和海上有 26 個可以找到的地方，光照過的地方會永遠恢復顏色。進度會自動保存。按鍵見[使用手冊](docs/user-manual.md)第 11 節。
 
 ## Grand Tour 展示
 

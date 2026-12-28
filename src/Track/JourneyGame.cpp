@@ -37,13 +37,30 @@ float towards(float v, float target, float step)
 }
 } // namespace
 
-void JourneyGame::start(const JourneyLine::Land &land, const Pnt3f &from, float heading,
-                        float length, std::vector<JourneyLine::Station> stations, const Pnt3f &lamp)
+void JourneyGame::start(const RailNetwork::Land &land, const Pnt3f &from, float heading,
+                        float length, const Pnt3f &lamp)
 {
     *this = JourneyGame();
     m_from = from;
     m_beacons[0].lamp = lamp;
-    m_line.start(land, from, heading, length, std::move(stations));
+    m_net.start(land);
+    constexpr float kEach = 10.0f;
+    const int count = static_cast<int>(length / kEach);
+    std::vector<Pnt3f> points;
+    for (int i = -1; i <= count + 1; ++i)
+    {
+        const float s = static_cast<float>(i) * kEach;
+        const float down = smooth(30.0f, length - 10.0f, s);
+        points.emplace_back(from.x + cosf(heading) * s,
+                            from.y + (RailNetwork::kSea - from.y) * down,
+                            from.z + sinf(heading) * s);
+    }
+    const Pnt3f way(cosf(heading), 0.0f, sinf(heading));
+    const int first = m_net.addOld(points[1], way);
+    const int last = m_net.addOld(points[points.size() - 2], way);
+    const int edge = m_net.addOld(first, last, points);
+    m_net.setMain(first);
+    m_route.start(m_net, edge, true, kTrain, kTrain);
 }
 
 void JourneyGame::setBeacons(std::vector<Beacon> beacons)
@@ -117,7 +134,6 @@ void JourneyGame::askWhich()
     if (which == m_at)
         return;
     m_at = which;
-    findReach();
 }
 
 void JourneyGame::setSeaLamps(const std::vector<Pnt3f> &places)
@@ -127,46 +143,99 @@ void JourneyGame::setSeaLamps(const std::vector<Pnt3f> &places)
         m_seaLamps.push_back({at});
 }
 
-void JourneyGame::setOld(JourneyLine::Old old, const Pnt3f &halt, int haltPoint)
+void JourneyGame::setOld(const Old &old, const Pnt3f &halt, int haltPoint)
 {
-    m_line.setOld(std::move(old));
-    m_halt = halt;
-    m_haltPoint = haltPoint;
-    // the rails beside it: the left way's point nearest to it
-    const auto off = [&halt](const Pnt3f &p) { return hypotf(p.x - halt.x, p.z - halt.z); };
-    const std::vector<Pnt3f> &left = m_line.old().ways[1];
-    const auto beside =
-        std::min_element(left.begin(), left.end(),
-                         [&off](const Pnt3f &a, const Pnt3f &b) { return off(a) < off(b); });
-    m_haltRails = beside == left.end() ? halt : *beside;
+    // (a curve goes near its points, and ends in one of them if the next is as
+    // far off on the other side)
+    std::vector<Pnt3f> ways[2];
+    for (int way = 0; way < 2; ++way)
+    {
+        const std::vector<Pnt3f> &all = old.ways[way];
+        const auto past = [](const Pnt3f &end, const Pnt3f &before) {
+            return Pnt3f(2.0f * end.x - before.x, 2.0f * end.y - before.y, 2.0f * end.z - before.z);
+        };
+        ways[way] = all;
+        ways[way].insert(ways[way].begin(), past(all[0], all[1]));
+        ways[way].push_back(past(all.back(), all[all.size() - 2]));
+    }
+    // the anchor where a way is at one of its points
+    const auto anchorAt = [&](int way, size_t i) {
+        RailNetwork::Rails here;
+        here.points.assign(ways[way].begin() + static_cast<std::ptrdiff_t>(i) - 1,
+                           ways[way].begin() + static_cast<std::ptrdiff_t>(i) + 3);
+        return m_net.addOld(here.position(1.0f), here.tangent(1.0f));
+    };
+    const auto rails = [&](int way, int a, int b, size_t from, size_t to) {
+        m_net.addOld(a, b,
+                     {ways[way].begin() + static_cast<std::ptrdiff_t>(from) - 1,
+                      ways[way].begin() + static_cast<std::ptrdiff_t>(to) + 2});
+    };
+    const auto fork = static_cast<size_t>(old.fork), join = static_cast<size_t>(old.join) + 2;
+    const size_t end = ways[0].size() - 2;
+    m_oldBegins = anchorAt(0, 1);
+    const int parts = anchorAt(0, fork), meets = anchorAt(0, join);
+    // (the last point has none after the one past it)
+    const Pnt3f &a = ways[0][end - 1], &b = ways[0][end];
+    const int ends = m_net.addOld(b, Pnt3f(b.x - a.x, b.y - a.y, b.z - a.z));
+    rails(0, m_oldBegins, parts, 1, fork);
+    rails(0, parts, meets, fork, join);
+    rails(0, meets, ends, join, end);
+    if (haltPoint > 0)
+    {
+        const auto stop = static_cast<size_t>(haltPoint) + 1;
+        m_haltAnchor = anchorAt(1, stop);
+        rails(1, parts, m_haltAnchor, fork, stop);
+        rails(1, m_haltAnchor, meets, stop, join);
+        m_halt = halt;
+        // the rails beside it: the left way's point nearest to it
+        const auto off = [&halt](const Pnt3f &p) { return hypotf(p.x - halt.x, p.z - halt.z); };
+        m_haltRails =
+            *std::min_element(old.ways[1].begin(), old.ways[1].end(),
+                              [&off](const Pnt3f &p, const Pnt3f &q) { return off(p) < off(q); });
+    }
+    else
+        rails(1, parts, meets, fork, join);
+    changed();
 }
 
 float JourneyGame::fork() const
 {
-    if (!m_line.joined())
+    if (!m_route.fork().there())
         return -1.0f;
-    const float left = m_line.forkAt() - m_distance;
+    const float left = m_route.fork().at - distance();
     const float seen = (std::max)(75.0f, kForkSight * m_speed);
     return left > 0.5f && left < seen && m_drive >= 0 && m_speed >= 0.0f ? left : -1.0f;
 }
 
-bool JourneyGame::choose(int way)
+bool JourneyGame::turn(int side)
 {
-    if (!m_line.joined())
-        return false;
-    const float parts = m_line.forkAt(), meets = m_line.joinAt();
-    if (m_distance > parts - 0.5f && m_distance - kTrain < meets)
+    const RailRoute::Fork &fork = m_route.fork();
+    if (!fork.there())
         return false;
     // (waiting for this answer, not just standing somewhere before it)
-    const bool waits =
-        !m_chosen && standing() && m_distance < parts && parts - m_distance < 2.0f * kForkStop;
-    const float u = front().u;
-    m_line.setWay(way);
-    if (m_distance > parts)
-        m_distance = m_line.distanceAt(u); // (the ways are not as long)
-    m_chosen = true;
+    const bool waits = fork.chosen < 0 && standing() && fork.at - distance() < 2.0f * kForkStop;
+    const int last = static_cast<int>(fork.ways.size()) - 1;
+    const int way = fork.chosen < 0 ? (side < 0 ? 0 : last)
+                                    : (std::min)(last, (std::max)(0, fork.chosen + side));
+    if (!m_route.choose(m_net, way))
+        return false;
     if (waits)
         go();
+    return true;
+}
+
+bool JourneyGame::turnRound()
+{
+    if (meeting() || !m_begun)
+        return false;
+    if (!standing()) // (it brakes, turns and drives on by itself: move())
+    {
+        m_turning = true;
+        m_drive = 0;
+        return true;
+    }
+    m_route.turnRound(m_net);
+    m_ranOut = false;
     return true;
 }
 
@@ -179,7 +248,7 @@ int JourneyGame::seaLampsLit() const
 void JourneyGame::wakeSeaLamps(float seconds)
 {
     // (its lamp shines ahead: they wake before the train is past them)
-    const JourneyLine::Place head = front();
+    const RailRoute::Place head = front();
     const Pnt3f at(head.at.x + head.forward.x * kAhead, 0.0f, head.at.z + head.forward.z * kAhead);
     for (SeaLamp &lamp : m_seaLamps)
         if (lamp.since >= 0.0f)
@@ -223,7 +292,7 @@ void JourneyGame::find(float seconds)
 // What its light has touched stays awake.
 void JourneyGame::wakeMap()
 {
-    const Pnt3f at = m_line.place(m_distance - kTrain * 0.4f).at;
+    const Pnt3f at = m_route.place(distance() - kTrain * 0.4f).at;
     if (m_begun)
         m_map.paint(at.x, at.z, reach(), 14.0f + 26.0f * m_light);
     for (const Beacon &beacon : m_beacons)
@@ -247,12 +316,30 @@ void JourneyGame::go()
         m_goOn = true;
         return;
     }
-    if (!m_chosen && standing() && fork() >= 0.0f && fork() < 2.0f * kForkStop)
+    if (m_route.asks() && standing() && fork() >= 0.0f && fork() < 2.0f * kForkStop)
     {
-        choose(0); // (straight on)
-        return;
+        // straight on
+        const RailRoute::Fork &fork = m_route.fork();
+        const RailNetwork::Anchor &at = *m_net.anchor(fork.anchor);
+        size_t best = 0;
+        float least = 1.0e9f;
+        for (size_t i = 0; i < fork.ways.size(); ++i)
+        {
+            const RailNetwork::Edge &edge = *m_net.edge(fork.ways[i].edge);
+            const float reach = (std::min)(60.0f, edge.length());
+            const Pnt3f to = edge.along(fork.ways[i].atB ? edge.length() - reach : reach).at;
+            const float off =
+                fabsf(at.way.x * (to.z - at.at.z) - at.way.z * (to.x - at.at.x)) / reach;
+            if (off < least)
+            {
+                least = off;
+                best = i;
+            }
+        }
+        m_route.choose(m_net, static_cast<int>(best));
     }
     m_drive = 1;
+    m_turning = false;
     m_begun = true;
 }
 
@@ -260,6 +347,7 @@ void JourneyGame::brake()
 {
     if (meeting())
         return;
+    m_turning = false;
     if (m_drive == 0 && fabsf(m_speed) < 0.5f)
     {
         m_drive = -1;
@@ -269,44 +357,122 @@ void JourneyGame::brake()
         m_drive = 0;
 }
 
-void JourneyGame::lay(const JourneyLine::Plan &plan)
+//************************************************************************
+//
+// * Building
+//========================================================================
+void JourneyGame::remember()
 {
-    if (!plan.ok())
-        return;
-    m_line.add(plan);
-    findReach();
-    if (m_ranOut && standing())
+    constexpr size_t kMost = 100;
+    m_undo.push_back(m_net.state());
+    if (m_undo.size() > kMost)
+        m_undo.erase(m_undo.begin());
+    m_redo.clear();
+}
+
+void JourneyGame::changed()
+{
+    m_route.follow(m_net);
+    m_joined = false;
+    const std::vector<bool> reached = m_net.connected();
+    for (size_t i = 0; i < reached.size(); ++i)
+        if (m_net.anchors()[i].id == m_oldBegins)
+            m_joined = reached[i];
+    if (m_ranOut && standing() && m_route.length() - distance() > 5.0f)
         go();
 }
 
-void JourneyGame::findReach()
+int JourneyGame::lay(const RailNetwork::Plan &plan)
 {
-    m_reaches = false;
-    for (float s = 0.0f; s < m_line.length() && !m_reaches; s += 10.0f)
-    {
-        const Pnt3f at = m_line.place(s).at;
-        const float dx = at.x - lamp().x, dz = at.z - lamp().z;
-        m_reaches = dx * dx + dz * dz < kPour * kPour;
-    }
+    if (!plan.ok())
+        return -1;
+    remember();
+    const int end = m_net.add(plan);
+    if (end < 0)
+        m_undo.pop_back();
+    changed();
+    return end;
 }
 
-const char *JourneyGame::keeps() const
+int JourneyGame::flag(const Pnt3f &at)
 {
-    if (m_line.pieces() < 1)
-        return "This is where the old line begins";
-    if (m_distance > m_line.lastPieceStart() + 0.5f)
+    remember();
+    return m_net.addFlag(at);
+}
+
+const char *JourneyGame::removeEdge(int id)
+{
+    const RailNetwork::Edge *const edge = m_net.edge(id);
+    if (edge && m_route.under(edge->rails->source, edge->from + edge->rails->shift,
+                              edge->to + edge->rails->shift))
         return "The train is on it";
+    remember();
+    const char *const why = m_net.removeEdge(id);
+    if (why)
+        m_undo.pop_back();
+    changed();
+    return why;
+}
+
+const char *JourneyGame::removeAnchor(int id)
+{
+    for (const RailNetwork::Port &port : m_net.ports(id))
+    {
+        const RailNetwork::Edge &edge = *m_net.edge(port.edge);
+        if (!edge.rails->old && m_route.under(edge.rails->source, edge.from + edge.rails->shift,
+                                              edge.to + edge.rails->shift))
+            return "The train is on it";
+    }
+    remember();
+    const char *const why = m_net.removeAnchor(id);
+    if (why)
+        m_undo.pop_back();
+    changed();
+    return why;
+}
+
+const char *JourneyGame::goBack(std::vector<RailNetwork::State> &from,
+                                std::vector<RailNetwork::State> &to)
+{
+    if (from.empty())
+        return &from == &m_undo ? "Nothing to undo" : "Nothing to do again";
+    if (!m_route.standsOn(from.back()))
+        return "The train is on it";
+    to.push_back(m_net.state());
+    m_net.restore(from.back());
+    from.pop_back();
+    changed();
     return nullptr;
 }
 
-void JourneyGame::takeAway()
+const char *JourneyGame::undo()
 {
-    if (keeps())
-        return;
-    m_line.removeLast();
-    if (!m_line.joined())
-        m_chosen = false; // (a new bridge asks again)
-    findReach();
+    return goBack(m_undo, m_redo);
+}
+
+const char *JourneyGame::redo()
+{
+    return goBack(m_redo, m_undo);
+}
+
+int JourneyGame::pieces() const
+{
+    return static_cast<int>(
+        std::count_if(m_net.edges().begin(), m_net.edges().end(),
+                      [](const RailNetwork::Edge &edge) { return !edge.rails->old; }));
+}
+
+float JourneyGame::laidLength() const
+{
+    float sum = 0.0f;
+    for (const RailNetwork::Edge &edge : m_net.edges())
+        sum += edge.rails->old ? 0.0f : edge.length();
+    return sum;
+}
+
+int JourneyGame::railsEnd() const
+{
+    return m_route.asks() || m_route.goesOn() ? -1 : m_route.end();
 }
 
 float JourneyGame::away() const
@@ -320,7 +486,7 @@ float JourneyGame::slope() const
 {
     float sum = 0.0f;
     for (int i = 0; i < 4; ++i)
-        sum += m_line.place(m_distance - kTrain * 0.3f * static_cast<float>(i)).forward.y;
+        sum += m_route.place(distance() - kTrain * 0.3f * static_cast<float>(i)).forward.y;
     return sum * 0.25f;
 }
 
@@ -341,40 +507,44 @@ void JourneyGame::move(float dt)
         else
             m_speed -= way * kDrag * (on - level) * dt;
     }
-    // It stops by itself where the rails end.
-    // It waits before the fork until it is told where, and at the halt for
-    // the one there.
-    float last = m_line.length() - 1.0f, brakes = kBrakes;
-    if (m_line.joined())
+    // It stops by itself where the rails end. It waits before a fork until it
+    // is told where, and at the halt for the one there.
+    const float at = distance();
+    float last = m_route.length() - 1.0f, brakes = kBrakes;
+    const bool ends = !m_route.asks();
+    if (m_route.asks())
     {
-        const float parts = m_line.forkAt() - kForkStop;
-        if (!m_chosen && m_distance <= parts + 0.1f)
-        {
-            last = parts;
-            brakes = kGentle;
-        }
-        else if (hasHalt() && m_line.way() == 1 && !aboard())
-        {
-            const float halt = m_line.oldPointAt(m_haltPoint);
-            if (m_distance <= halt + 0.1f)
-            {
-                last = halt;
-                brakes = kGentle;
-            }
-        }
+        const float parts = m_route.fork().at - kForkStop;
+        last = at <= parts + 0.1f ? parts : (std::max)(at, m_route.fork().at - 1.0f);
+        brakes = kGentle;
     }
-    const float left = m_speed >= 0.0f ? last - m_distance : m_distance - kTrain;
+    bool stops = false;
+    if (hasHalt() && !aboard())
+        if (const float halt = m_route.find(m_haltAnchor, at - 0.1f); halt >= 0.0f && halt < last)
+        {
+            last = halt;
+            brakes = kGentle;
+            stops = true;
+        }
+    const float left = m_speed >= 0.0f ? last - at : at - kTrain;
     const float most = sqrtf(2.0f * brakes * (std::max)(0.0f, left));
     m_speed = (std::min)(most, (std::max)(-most, m_speed));
-    m_distance = (std::min)(last, (std::max)(kTrain, m_distance + m_speed * dt));
+    m_route.setFront((std::min)(last, (std::max)(kTrain, at + m_speed * dt)));
     if (left < 0.05f && m_drive != 0 && way * m_speed >= 0.0f)
     {
-        m_ranOut = m_drive > 0 && last > m_line.length() - 1.5f;
+        m_ranOut = m_drive > 0 && ends && !stops;
         m_drive = 0;
         m_speed = 0.0f;
     }
+    if (m_turning && standing() && !meeting())
+    {
+        m_route.turnRound(m_net);
+        m_turning = false;
+        m_drive = 1;
+    }
     if (m_drive != 0)
         m_ranOut = false;
+    m_route.follow(m_net);
 }
 
 void JourneyGame::meet(float dt)
@@ -389,8 +559,8 @@ void JourneyGame::meet(float dt)
         m_haltAwake = 0.0f;
     if (m_met >= kMet)
         return;
-    if (m_met > 0.0f || (m_line.joined() && m_line.way() == 1 && standing() &&
-                         fabsf(m_distance - m_line.oldPointAt(m_haltPoint)) < 1.0f))
+    const float halt = m_route.find(m_haltAnchor, distance() - 1.0f);
+    if (m_met > 0.0f || (standing() && halt >= 0.0f && halt < distance() + 1.0f))
     {
         if (m_met <= 0.0f)
             m_before = m_friends;
@@ -432,7 +602,7 @@ void JourneyGame::advance(float seconds)
 //========================================================================
 namespace
 {
-constexpr const char *kFormat = "archipelago 1";
+constexpr const char *kFormat = "archipelago 2", *kBefore = "archipelago 1";
 constexpr float kLongAgo = 1.0e3f; // seconds: what began then is long over
 } // namespace
 
@@ -441,14 +611,14 @@ std::string JourneyGame::save() const
     std::ostringstream text;
     text.precision(9);
     text << kFormat << '\n';
-    for (int i = 0; i < m_line.pieces(); ++i)
-    {
-        const Pnt3f &to = m_line.targetOf(i);
-        text << "piece " << static_cast<int>(m_line.partOf(i)) << ' ' << to.x << ' ' << to.y << ' '
-             << to.z << (m_line.levelOf(i) ? " 1" : " 0") << '\n';
-    }
-    text << "train " << m_distance << ' ' << m_seconds << ' ' << (m_begun ? 1 : 0) << '\n';
-    text << "way " << m_line.way() << ' ' << (m_chosen ? 1 : 0) << '\n';
+    text << m_net.save();
+    int source = 0;
+    float u = 0.0f;
+    bool on = true;
+    m_route.where(source, u, on);
+    text << "train " << source << ' ' << u << ' ' << on << ' ' << m_seconds << ' ' << m_begun
+         << '\n';
+    text << m_route.told();
     text << "halt " << (m_haltAwake >= 0.0f ? 1 : 0) << ' ' << (aboard() ? 1 : 0) << ' ' << m_before
          << '\n';
     text << "isles " << m_visited << '\n';
@@ -477,13 +647,48 @@ std::string JourneyGame::save() const
     return text.str();
 }
 
-bool JourneyGame::load(const std::string &text, const std::function<void()> &laid)
+bool JourneyGame::load(const std::string &text)
 {
     std::istringstream lines(text);
     std::string line;
-    if (!std::getline(lines, line) || line.rfind(kFormat, 0) != 0)
+    if (!std::getline(lines, line))
         return false;
-    bool whole = true; // each piece could be laid as it was
+    const bool older = line.rfind(kBefore, 0) == 0;
+    if (!older && line.rfind(kFormat, 0) != 0)
+        return false;
+    m_startsOver = older;
+    if (!older)
+    {
+        std::string rails, told;
+        std::istringstream train;
+        for (std::string each; std::getline(lines, each);)
+            if (const std::string what = each.substr(0, each.find(' ')); what == "told")
+                told += each + '\n';
+            else if (what == "train")
+                train.str(each.substr(what.size()));
+            else if (what == "rails" || what == "anchor" || what == "curve" || what == "edge")
+                rails += each + '\n';
+        int source = 0;
+        float u = 0.0f, seconds = 0.0f;
+        bool on = true, begun = false;
+        train >> source >> u >> on >> seconds >> begun;
+        if (!train || !m_net.load(rails))
+            return false;
+        const RailNetwork::Edge *edge = m_net.edgeAt(source, u);
+        if (!edge)
+            edge = &m_net.edges().front();
+        const RailNetwork::Rails &curve = *edge->rails;
+        std::istringstream each(told);
+        while (std::getline(each, line))
+            m_route.tell(line);
+        m_route.start(m_net, edge->id, on,
+                      curve.distanceAt(u - curve.shift) - curve.distanceAt(edge->from), kTrain);
+        m_seconds = (std::max)(0.0f, seconds);
+        m_begun = begun;
+        changed();
+        lines.clear();
+        lines.seekg(0);
+    }
     while (std::getline(lines, line))
     {
         std::istringstream words(line);
@@ -496,42 +701,7 @@ bool JourneyGame::load(const std::string &text, const std::function<void()> &lai
                 rest.pop_back();
             return rest;
         };
-        if (what == "piece" && whole)
-        {
-            int part = 0, level = 0;
-            Pnt3f to;
-            words >> part >> to.x >> to.y >> to.z >> level;
-            if (!words || part < 0 || part >= static_cast<int>(JourneyLine::Part::Count))
-                continue;
-            const JourneyLine::Plan next =
-                m_line.plan(static_cast<JourneyLine::Part>(part), to, level != 0);
-            whole = next.ok();
-            if (!whole)
-                continue;
-            m_line.add(next);
-            laid();
-        }
-        else if (what == "train")
-        {
-            int begun = 0;
-            float at = 0.0f, seconds = 0.0f;
-            words >> at >> seconds >> begun;
-            if (!words)
-                continue;
-            m_distance = (std::min)((std::max)(at, kTrain), m_line.length() - 1.0f);
-            m_seconds = (std::max)(0.0f, seconds);
-            m_begun = begun != 0;
-        }
-        else if (what == "way")
-        {
-            int way = 0, chosen = 0;
-            words >> way >> chosen;
-            if (!words || !m_line.joined())
-                continue;
-            m_line.setWay(way == 1 ? 1 : 0);
-            m_chosen = chosen != 0;
-        }
-        else if (what == "halt")
+        if (what == "halt")
         {
             int awake = 0, aboard = 0, before = 0;
             words >> awake >> aboard >> before;
@@ -589,38 +759,26 @@ bool JourneyGame::load(const std::string &text, const std::function<void()> &lai
                 m_map.set(std::move(texels));
         }
     }
-    findReach();
     askWhich();
     return true;
 }
 
-JourneyGame::Step JourneyGame::step(bool laying) const
+JourneyGame::Step JourneyGame::step() const
 {
-    if (!m_begun && !laying)
+    if (!m_begun)
         return Step::Start;
     if (meeting())
         return Step::Meet;
-    if (!laying && fork() >= 0.0f)
+    if (fork() >= 0.0f)
         return Step::Fork;
-    const float ahead = m_line.length() - m_distance;
-    const bool broken = m_line.hasOld() && m_line.pieces() == 0;
-    if (laying)
-    {
-        if (broken)
-            return Step::Bridge;
-        const Pnt3f end = m_line.end();
-        const float left = hypotf(end.x - lamp().x, end.z - lamp().z);
-        if (lit() || left > 420.0f)
-            return Step::Point;
-        return m_reaches ? Step::Ride : m_line.hasHill() ? Step::Point : Step::Hill;
-    }
+    const float ahead = m_route.length() - distance();
     if (m_pouring && m_speed > 0.0f && m_light > 0.35f)
         return Step::Drive; // (something happens: look)
     if (m_pouring && m_speed > 0.0f && ahead > 60.0f)
         return Step::Faster;
     // (in time to lay on without stopping)
-    if (ahead < 40.0f + 3.0f * (std::max)(0.0f, m_speed))
-        return broken ? Step::Broken : Step::Lay;
+    if (railsEnd() >= 0 && ahead < 40.0f + 3.0f * (std::max)(0.0f, m_speed))
+        return hasOld() && !m_joined && pieces() == 0 ? Step::Broken : Step::Lay;
     if (standing())
         return Step::Go;
     if (m_pouring)
@@ -654,7 +812,7 @@ SeaPlan::Wake JourneyGame::wake() const
         wake.rims[i][3] = strength;
     };
     // (the map keeps them all: these are for the light at their edge)
-    const Pnt3f at = m_line.place(m_distance - kTrain * 0.4f).at;
+    const Pnt3f at = m_route.place(distance() - kTrain * 0.4f).at;
     circle(1, at.x, at.z, reach(), 14.0f + 26.0f * m_light);
     rim(1, 1.0f, 0.62f, 0.24f, 0.16f * m_light);
     const Beacon &now = beacon();

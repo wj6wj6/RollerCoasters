@@ -2,21 +2,27 @@
      File:        JourneyPlay.h
 
      Comment:     Light the Archipelago as it is played (docs/adr/0045): the
-                  keys and the mouse, the two cameras, the way a new piece of
-                  track would go, the help and the captions, and what the
-                  player's rails do to the islands (Archipelago). The rules
-                  are JourneyGame's.
+                  keys and the mouse, the two cameras, the help and the
+                  captions (JourneyPlay.cpp); and building: the rails as they
+                  would go, laying and taking them away, and what they do to
+                  the islands (JourneyBuild.cpp). The rules are JourneyGame's.
 
-                    Driving   W goes, S brakes (standing: back), the mouse
-                              looks round; the train goes on by itself. Left
-                              click lays the next piece towards where the
-                              camera looks, right click takes the last one
-                              away, the wheel or 1 and 2 choose Rails or a
-                              Hill; F lets the rails follow the look by
-                              themselves
-                    B         out of the train and back: the same, flying with
-                              the Fly camera's keys, to exactly where the
-                              crosshair points
+                    Driving   W goes, S brakes (standing: back), A and D choose
+                              at a fork, R turns the train round where it
+                              stands; the mouse looks round, and the train
+                              goes on by itself. Left click lays rails from
+                              where its own end to where the crosshair points;
+                              F lets them follow the look by themselves
+                    B         out of the train and back: building anywhere,
+                              flying with the Fly camera's keys. Left click on
+                              rails or an anchor (their ends and forks) goes on
+                              from there, and the next one lays rails to where
+                              it points, or into the rails it points at. Right
+                              click takes away what is chosen and pointed at;
+                              elsewhere it lets go of it. Middle click chooses
+                              whatever it points at
+                    Wheel     how high the new rails end
+                    Ctrl+Z, Y undo and do again
                     M         the map
 
                   Where it has come to is kept (data/archipelago.txt).
@@ -110,27 +116,17 @@ class JourneyPlay
   private:
     VulkanScene *scene() const;
     void begin();
-    void lay();
-    void takeAway();
-    // Carves a path's way and sets up its trestles, as piece `slot`.
-    void stand(int slot, const std::vector<float> &path);
-    void showLine(bool other);  // the line to the train; `other` rails, too
-    void showRails(bool other); // m_shown
-    void turn(int way);         // the fork
+    void turn(int side); // the fork
     void switchMode();
-    void choose(int part);
     void say(const char *text, float seconds = 3.0f);
     void caption(int which);
     void demo(float seconds);
-    void aim();
-    void aimAhead(); // the same from the train
-    void notice();   // what the game has news of
+    void notice(); // what the game has news of
     void announce(const std::string &title, const std::string &under);
     void look(); // m_shape: the map's land
     void keep(); // onto the disk
     // Out there, with the camera's own way of looking.
     void paintBeacon(EditOverlay::Painter &painter, const JourneyGame::Beacon &beacon) const;
-    void paintGhost(EditOverlay::Painter &painter) const;
     void layOutMarks(ui::Gui &gui) const;
     void layOutMap(ui::Gui &gui) const;
     void layOutParts(ui::Gui &gui) const;
@@ -140,25 +136,64 @@ class JourneyPlay
     void layOutBanner(ui::Gui &gui) const;
     void paintHalt(EditOverlay::Painter &painter) const;
 
+    // Building (JourneyBuild.cpp)
+    void build();                        // left click
+    void lay();                          // m_plan
+    void takeAway();                     // right click
+    void pick();                         // middle click
+    void step(bool back);                // undo, or do again
+    void raise(int steps);               // the wheel
+    void railsChanged();                 // the land and the picture go with them
+    void standRails();                   // the land makes way, and trestles
+    void standOn(size_t which);          // the trestles of one of m_stood
+    void clearLand();                    // all of it back
+    void showRails(bool other);          // m_shown; `other`: all of it at once
+    void showTrestles(bool all = false); // those nearby
+    void aim();
+    float sight(Pnt3f &at) const; // how far the crosshair sees, and what
+    RailNetwork::Spot pointedAt(float seen) const;
+    Pnt3f railsAt(const Pnt3f &seen) const;
+    void paintGhost(EditOverlay::Painter &painter) const;
+    void paintNet(EditOverlay::Painter &painter) const;
+    void paintFork(EditOverlay::Painter &painter) const;
+    void paintEdge(EditOverlay::Painter &painter, const RailNetwork::Edge &edge, float wide,
+                   ui::Color colour) const;
+    float sizeAt(const Pnt3f &p, float units) const; // in pixels
+    float dotAt(const Pnt3f &p, float units) const;
+    bool nowhereYet() const;
+
     TrainWindow &m_tw;
     bool m_active = false, m_begun = false, m_away = false;
     JourneyGame m_game;
     SceneSettings m_before;
     CTrack m_trackBefore;
-    std::vector<Archipelago::Cleared> m_cleared; // by slot
-    int m_standing = 0;                          // slots of the rails that were always there
+    // The rails as they stand on the land.
+    struct Stood
+    {
+        std::shared_ptr<const RailNetwork::Rails> rails;
+        std::vector<Archipelago::Cleared> cleared;
+        BlockMesh::PackedChunk trestles;
+        int slot = -1; // of the scene's extra pieces, while they are drawn
+    };
+    std::vector<Stood> m_stood;
     int m_rails = 0;
     CTrack m_shown;
-    std::vector<int> m_stretches; // of the line, those in it
+    int m_railsLaid = -1;    // the route that m_Track is
+    std::vector<int> m_near; // the rails in it
 
     bool m_laying = false;
-    bool m_follows = false; // the rails go where it looks, without a click
-    int m_part = 0;         // JourneyLine::Part
-    int m_byHand = 0;       // pieces laid with a click
-    float m_looked = 0.0f;  // the way it looked when m_plan was made
-    float m_aimedAt = 0.0f; // and when
-    JourneyLine::Plan m_plan;
-    Pnt3f m_target;
+    bool m_follows = false;           // the rails go where it looks, without a click
+    int m_byHand = 0;                 // pieces laid with a click
+    RailNetwork::Spot m_from, m_over; // chosen; and pointed at
+    float m_raise = 0.0f;             // the new rails' end over the ground
+    RailNetwork::Plan m_plan;
+    Pnt3f m_target;             // where it points
+    bool m_points = false;      // ... at something
+    float m_looked = 0.0f;      // the way it looked when m_plan was made from afar
+    float m_aimedAt = 0.0f;     // and when
+    int m_aimed = -1;           // the net's version then
+    std::vector<Pnt3f> m_spark; // the way a light runs along
+    float m_sparked = 0.0f;     // ... how far
 
     // the cameras: where the picture is taken from now
     Pnt3f m_eye, m_forward = Pnt3f(0.0f, 0.0f, 1.0f);
@@ -169,7 +204,6 @@ class JourneyPlay
     float m_lift = 0.0f;  // the driving camera over the rails behind
     Pnt3f m_fromEye, m_fromForward;
     float m_change = 1.0f; // from one camera to the other, 1: there
-    Pnt3f m_glide;         // still to go with the line's end
 
     // what is said
     std::string m_said;
@@ -194,9 +228,7 @@ class JourneyPlay
     bool m_wasPouring = false;
     int m_wasLit = 0;
     bool m_wasAwake = false, m_wasAboard = false, m_wasSeated = false;
-    float m_since = 0.0f;   // they got on
-    float m_backIn = -1.0f; // seconds until it goes back to the train by itself
-    float m_spark = -1.0f;  // how far along the line the bridge's light has run
+    float m_since = 0.0f; // they got on
 
     TourAudio::Player m_sound{JourneySound::render};
 

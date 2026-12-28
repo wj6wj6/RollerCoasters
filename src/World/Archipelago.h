@@ -174,8 +174,10 @@ class Archipelago
     bool builtUp(float x, float y, float z) const;
 
     // The trestles a new stretch of track stands on, in the whole sea's
-    // coordinates. False when it needs none.
-    bool supports(const std::vector<float> &path, BlockMesh::PackedChunk &out);
+    // coordinates, their posts out of the way of the `others`. False when it
+    // needs none.
+    bool supports(const std::vector<float> &path, BlockMesh::PackedChunk &out,
+                  const std::vector<float> &others = {});
 
   private:
     struct Size

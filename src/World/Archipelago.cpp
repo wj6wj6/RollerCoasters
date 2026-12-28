@@ -869,7 +869,8 @@ void Archipelago::changed(int isle, const std::vector<Cleared::Cell> &cells)
     m_wake.notify_one();
 }
 
-bool Archipelago::supports(const std::vector<float> &path, BlockMesh::PackedChunk &out)
+bool Archipelago::supports(const std::vector<float> &path, BlockMesh::PackedChunk &out,
+                           const std::vector<float> &others)
 {
     if (!m_ready || path.size() < 6)
         return false;
@@ -883,14 +884,15 @@ bool Archipelago::supports(const std::vector<float> &path, BlockMesh::PackedChun
     int which = HOME;
     for (int other = HOME + 1; other < ISLES; ++other)
         which = away(other) < away(which) ? other : which;
-    std::vector<float> local = path;
-    for (size_t i = 0; i + 2 < local.size(); i += 3)
-    {
-        local[i] -= middleX(which);
-        local[i + 2] -= middleZ(which);
-    }
+    std::vector<float> local = path, beside = others;
+    for (std::vector<float> *all : {&local, &beside})
+        for (size_t i = 0; i + 2 < all->size(); i += 3)
+        {
+            (*all)[i] -= middleX(which);
+            (*all)[i + 2] -= middleZ(which);
+        }
     out = BlockMesh::PackedChunk();
-    if (!m_isles[which]->supportsPacked(local, out))
+    if (!m_isles[which]->supportsPacked(local, out, beside))
         return false;
     move(out, middleX(which), middleZ(which));
     return true;

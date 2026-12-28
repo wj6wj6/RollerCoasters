@@ -98,6 +98,13 @@ void LandWorld::planSupports(const std::vector<float> &path)
             if (ty + 5.6f > y0 && ty - 0.6f < y1) // the train's room there
                 return true;
         }
+        for (size_t k = 0; k + 2 < m_supportOthers.size(); k += 3)
+        {
+            const float dx = m_supportOthers[k] - x, dz = m_supportOthers[k + 2] - z;
+            const float ty = m_supportOthers[k + 1];
+            if (dx * dx + dz * dz < 3.4f * 3.4f && ty + 5.6f > y0 && ty - 0.6f < y1)
+                return true;
+        }
         return false;
     };
     // not quite evenly: each gap 13 to 19 units, from where it starts
@@ -1201,11 +1208,14 @@ BlockMesh::Batches LandWorld::supportBatches() const
     return batches;
 }
 
-bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
+bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out,
+                               const std::vector<float> &others)
 {
     if (!m_scenery || !m_scenery->gridReady)
         return false;
+    m_supportOthers = others;
     planSupports(path);
+    m_supportOthers.clear();
     if (m_supports)
         m_supports->built = false; // drawSupports() builds its own again
     std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);

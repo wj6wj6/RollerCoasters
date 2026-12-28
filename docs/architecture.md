@@ -79,9 +79,11 @@ flowchart LR
     Menu -->|Light the Archipelago| Journey[JourneyPlay / 點亮群島的按鍵、鏡頭與畫面文字]
     Window -->|每幀 advance、按鍵與滑鼠先給它| Journey
     Journey --> JGame[JourneyGame / 車速、小光、大燈與找到的地方]
-    JGame --> JLine[JourneyLine / 一段一段接的軌道]
-    JLine -->|有端點的控制點| Track
-    JLine -->|地面與建築| Isles[Archipelago / 六座島與中間的海，切成小塊與簡化版]
+    JGame --> JRoute[RailRoute / 列車在軌道網上走的路]
+    JGame --> JNet[RailNetwork / 錨點與軌道段組成的網]
+    JRoute --> JNet
+    JRoute -->|列車前後一段的控制點| Track
+    JNet -->|地面與建築| Isles[Archipelago / 六座島與中間的海，切成小塊與簡化版]
     Journey -->|挖開與放回軌道的淨空| Isles
     Isles --> Land
     VkScene -->|選鏡頭附近的小塊| Isles
@@ -314,11 +316,12 @@ flowchart LR
 | `src/Track/GrandTour.h/.cpp` | 展示軌道的控制點與三種樣條取樣；島與海底都沿它挖出淨空。 |
 | `src/Track/TourScenes.h/.cpp` | Auto Ride 的演出（namespace `TourShow`），每個函式把某一刻的方塊加進海中生物的清單。礦車、石拱、巨鯨、隧道與水晶廳在 `TourScenes.cpp`，黑龍在 `TourDragon.cpp`，粒子在 `TourSparks.cpp`，觀景廊在 `TourGallery.cpp`，圖集在 `TourAtlas.cpp`。 |
 | `src/Track/TourStory.h/.cpp` | Auto Ride 的故事：帶路的光、五種顏色與得到的時刻、字幕、黑龍的回程。光的位置依「沿軌道往前多遠」決定，所以快慢都在畫面同一處，離開軌道後沿海灣的曲線飛；全部由演出位置算出，跳轉不影響。顏色表也是煙火的顏色表，煙火的時刻與位置由 `tourShell()`（`TourSparks.cpp`）給，兩邊不會對不上。`TrainWindow::drawCaption()` 畫字幕，`TourScore.cpp` 用 elapsedAt 把場景樂句排入實際播放時間，按區塊合成琴聲、和聲和立體聲反射，並依同一份時刻加音，熄燈時配樂平滑降至七成並在復光時回到原音量。 |
-| `src/Track/JourneyLine.h/.cpp` | 點亮群島的軌道：從起點一段一段往外長的開放 B-spline。`plan()` 朝目標找一段（一般或高坡），守住坡度與轉彎上限、貼地或離海面固定高度，擋到建築或自己時說明原因，靠近車站時接進去；`planAbout()` 在過不去時往旁邊找最近的路，並避開鋪完就沒路的地方；要跨過自己的軌道時從上方過；`add()`、`removeLast()` 接上與拆除。海上的舊鐵道（`Old`）有左右兩條路，控制點一樣多，只有岔路到匯合之間不同，所以 `setWay()` 換路後列車的 u 仍對得上；沒走的那條與還沒接上的舊軌道由 `sidings()` 給 `CTrack::sidings` 一起畫。地面由 `Land` 的兩個函式給，不認得地圖。見 [ADR 0045](adr/0045-archipelago-in-pieces.md)。 |
-| `src/Track/JourneyGame.h/.cpp` | 點亮群島的規則，不需視窗：坡度決定車速，車速決定小光亮度，光照到海燈、流進附近的大燈（`Beacon`），經過有名字的地方就算找到（`Find`）；`save()`／`load()` 把整趟寫成文字再照樣重鋪；第一次到岔路會停下等選擇，第一次到老月台會停下讓旅人上車（`met()` 的秒數決定礦車與人的動作）；`step()` 說下一件該做的事，`wake()` 給畫面哪裡亮著，`hour()` 給天亮。`JourneyCheck` 測試。 |
+| `src/Track/RailNetwork.h/.cpp` | 點亮群島的軌道網：錨點（`Anchor`，最多四條軌道）與軌道段（`Edge`，一條不變的 B-spline `Rails` 的其中一截）。`plan()` 從任何錨點或軌道中段（`Spot`）算出到一個落點或另一處軌道的一段：平面上是「彎、直、彎」，彎由大到小試；高度貼地或離海面固定高度，守住坡度，跨過別的軌道時從上方過，擋到建築時說明原因與位置。`add()` 把中段切開成岔路，`removeEdge()`／`removeAnchor()` 拆除並把切開的接回去，舊鐵道拆不掉；`state()`／`restore()` 給復原與重做，`save()`／`load()` 寫成文字。地面由 `Land` 的兩個函式給，不認得地圖。`RailNetworkCheck` 測試。見 [ADR 0045](adr/0045-archipelago-in-pieces.md)。 |
+| `src/Track/RailRoute.h/.cpp` | 列車在軌道網上走的路：身後 110、前方 520 單位的軌道段排成一條，交給 `CTrack`。前方的岔路（`fork()`）用 `choose()` 選，記得上次選的；`turnRound()` 原地調頭；軌道改了以後找回列車原本的位置。 |
+| `src/Track/JourneyGame.h/.cpp` | 點亮群島的規則，不需視窗：鋪、拆、復原與重做（列車壓著的軌道不能動）；坡度決定車速，車速決定小光亮度，光照到海燈、流進附近的大燈（`Beacon`），經過有名字的地方就算找到（`Find`）；`save()`／`load()` 把整趟與軌道網寫成文字；第一次到岔路會停下等選擇，第一次到老月台會停下讓旅人上車（`met()` 的秒數決定礦車與人的動作）；`step()` 說下一件該做的事，`wake()` 給畫面哪裡亮著，`hour()` 給天亮。`JourneyCheck` 測試。 |
 | `src/Track/JourneyWake.h/.cpp` | 整張地圖醒了多少：512×512 的一張圖，列車的光一路塗上去，不會退掉。合成時由 `tonemap.frag` 讀，`M` 的地圖與「亮了多少」也用它。 |
 | `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。 |
-| `src/App/JourneyPlay.h/.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，開車與鋪軌的按鍵和鏡頭（`SceneCameras::hold()`），從列車上朝視線鋪軌（`aimAhead()`）與自動跟著鋪、軌道預覽、光點與光束（`EditOverlay`）、`M` 的地圖、存檔，只把附近的軌道交給畫面（`shown()`），岔路的箭頭，老月台的旅人與上車的鏡頭（`TrainModel::person()`、`setVehicles()`），說明文字與橫幅，以及 `--journey` 的自動玩家。 |
+| `src/App/JourneyPlay.h/.cpp`、`JourneyBuild.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，開車與鋪軌的按鍵和鏡頭（`SceneCameras::hold()`），從列車上朝視線鋪軌與自動跟著鋪、光點與光束（`EditOverlay`）、`M` 的地圖、存檔，只把附近的軌道交給畫面（`shown()`），岔路的箭頭，老月台的旅人與上車的鏡頭（`TrainModel::person()`、`setVehicles()`），說明文字與橫幅，以及 `--journey` 的自動玩家。`JourneyBuild.cpp` 是鋪軌的部分：準星指到的錨點、軌道或落點，綠、黃、紅的預覽，左鍵鋪、右鍵拆，挖開與放回地形，錨點的燈。 |
 | `src/World/Archipelago.h/.cpp`、`LandCoarse.h/.cpp` | 點亮群島的地圖：六個 `LandWorld` 放在同一片海上，切成鏡頭附近的方塊小塊與一直都在的簡化版，在自己的執行緒做 mesh；`carve()`／`restore()` 為軌道挖開與放回；海燈、老月台與斷橋殘柱的位置與模型。 |
 | `src/World/StormIsle.h/.cpp`、`LandStorm.cpp` | 燈塔島的形狀（岸線、地面、海床），以及上面的燈塔、車站、樹與動物。 |
 | `src/World/Isles.h/.cpp`、`LandIsles.cpp` | 其他四座大島的形狀與位置，31 個有名字的地方在哪裡（`Isles::site()`，其中 5 個是大燈），以及每座島上的東西。 |

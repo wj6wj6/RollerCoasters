@@ -130,7 +130,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 遊戲目標：自由鋪軌探索五座大島，點亮五盞大燈、找到 26 個地方、接人上車（點亮群島，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`JourneyLine.*`、`Archipelago.*` |
+| 遊戲目標：自由鋪軌探索五座大島，點亮五盞大燈、找到 26 個地方、接人上車（點亮群島，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`RailNetwork.*`、`RailRoute.*`、`Archipelago.*` |
 
 ## 評分表填寫建議
 

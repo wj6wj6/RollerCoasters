@@ -2,8 +2,8 @@
      File:        JourneyGame.h
 
      Comment:     Light the Archipelago without a window: the train on the
-                  player's own line (JourneyLine), what it carries and what
-                  that wakes. Started, the train goes by itself; the slopes
+                  player's own rails (RailNetwork, RailRoute), what it carries
+                  and what that wakes. Started, the train goes by itself; the slopes
                   make it fast or slow. How fast it goes is how bright the
                   small light on it burns, and how wide a way of the grey map
                   it wakes for good (JourneyWake). Near one of the great lamps
@@ -16,8 +16,9 @@
 *************************************************************************/
 #pragma once
 
-#include "JourneyLine.h"
 #include "JourneyWake.h"
+#include "RailNetwork.h"
+#include "RailRoute.h"
 #include "SeaPlan.h"
 
 class JourneyGame
@@ -30,9 +31,16 @@ class JourneyGame
     static constexpr float kTrain = 34.0f; // the train's length, and a little
     static constexpr float kPour = 95.0f;  // how near the tower light goes over
 
-    // `lamp`: the middle of the lighthouse's lamp room.
-    void start(const JourneyLine::Land &land, const Pnt3f &from, float heading, float length,
-               std::vector<JourneyLine::Station> stations, const Pnt3f &lamp);
+    // Rails `length` long from `from`, going `heading` (radians, 0 towards
+    // +x, a quarter turn towards +z), down to the sea's height, with the train
+    // on them. `lamp`: the middle of the lighthouse's lamp room.
+    void start(const RailNetwork::Land &land, const Pnt3f &from, float heading, float length,
+               const Pnt3f &lamp);
+    // An old station without rails: a place to lay them to.
+    void addStation(const Pnt3f &at)
+    {
+        m_net.addOld(at, Pnt3f(1.0f, 0.0f, 0.0f), true);
+    }
     // The great lamps, instead of start()'s one, each on its island (as
     // setIsles() numbers them); and the places to find. After start().
     struct Beacon
@@ -99,16 +107,40 @@ class JourneyGame
         return m_map;
     }
 
-    // The old line, and its halt beside the left way, near its point
-    // `haltPoint`, where someone waits (after start()).
-    void setOld(JourneyLine::Old old, const Pnt3f &halt, int haltPoint);
+    // Rails still standing out there, broken off at both ends: points from the
+    // first rail to the last, going by the right (0) or the left (1) between
+    // the points `fork` and `join`. As many in each, and the same ones but for
+    // that. Beside the left way, at its point `haltPoint`, someone waits at a
+    // halt (0: nobody). After start().
+    struct Old
+    {
+        std::vector<Pnt3f> ways[2];
+        int fork = 0, join = 0;
+    };
+    void setOld(const Old &old, const Pnt3f &halt, int haltPoint);
+    bool hasOld() const
+    {
+        return m_oldBegins >= 0;
+    }
+    int oldBegins() const // its first anchor
+    {
+        return m_oldBegins;
+    }
+    bool joined() const // to the rails the train came from
+    {
+        return m_joined;
+    }
     void advance(float seconds);
 
     // The journey so far as text, and from there on again: after everything
-    // above has been set. Each piece is laid as it was, `laid` once it is.
-    // False when it is none of this map's.
+    // above has been set. False when it is none of this map's. From before
+    // there were anchors: all but its rails and the train (startsOver()).
     std::string save() const;
-    bool load(const std::string &text, const std::function<void()> &laid);
+    bool load(const std::string &text);
+    bool startsOver() const
+    {
+        return m_startsOver;
+    }
 
     bool begun() const // it has started once
     {
@@ -118,25 +150,25 @@ class JourneyGame
     void go();
     void brake();
 
-    const JourneyLine &line() const
+    const RailNetwork &net() const
     {
-        return m_line;
+        return m_net;
     }
-    JourneyLine::Plan plan(JourneyLine::Part part, const Pnt3f &target) const
+    const RailRoute &route() const
     {
-        return m_line.plan(part, target);
+        return m_route;
     }
-    // Which way at the fork: 0 right, 1 left. False when the train is on it.
-    // The first time the train waits there until it is told; after that it
-    // goes the way it was told last.
-    bool choose(int way);
-    bool chosen() const
-    {
-        return m_chosen;
-    }
-    // How far ahead the fork is while it can still be asked for, a few
-    // seconds before it and until the train is there; negative: not now.
+    // A or D (-1, 1) at the next fork: the leftmost or the rightmost way,
+    // then one further to that side. The first time the train waits there
+    // until it is told; after that it goes the way it was told last. False
+    // when there is no fork ahead.
+    bool turn(int side);
+    // How far ahead the fork is while it is about to come, a few seconds
+    // before it; negative: not now.
     float fork() const;
+    // The other way round, where it stands; one that moves stops first, turns
+    // and drives on. False while someone gets on.
+    bool turnRound();
 
     // The one who waits at the halt. Its lantern wakes with a train near by;
     // when one stops there they get on, in a cart of their own.
@@ -150,7 +182,11 @@ class JourneyGame
     }
     bool hasHalt() const
     {
-        return m_haltPoint > 0;
+        return m_haltAnchor >= 0;
+    }
+    int haltAnchor() const
+    {
+        return m_haltAnchor;
     }
     float haltAwake() const // seconds; negative: asleep
     {
@@ -170,19 +206,29 @@ class JourneyGame
         return m_met >= kSits;
     }
 
-    // (a train that waits where the rails ended goes on by itself)
-    void lay(const JourneyLine::Plan &plan);
-    // Why the last piece cannot be taken away; null: it can.
-    const char *keeps() const;
-    void takeAway();
+    // Building: each can be undone and done again. (A train that waits where
+    // the rails ended goes on by itself.) lay() gives the anchor at the far
+    // end; the others say why not, or null: done.
+    int lay(const RailNetwork::Plan &plan);
+    int flag(const Pnt3f &at);
+    const char *removeEdge(int edge);
+    const char *removeAnchor(int anchor);
+    const char *undo();
+    const char *redo();
+    // How many stretches of rails the player has laid, and how long they are.
+    int pieces() const;
+    float laidLength() const;
+    // The anchor the train's rails end at; -1: they do not, as far as one
+    // sees, or there is a fork first.
+    int railsEnd() const;
 
-    float distance() const // of the train's front, along the line
+    float distance() const // of the train's front, along its route
     {
-        return m_distance;
+        return m_route.front();
     }
-    JourneyLine::Place front() const
+    RailRoute::Place front() const
     {
-        return m_line.place(m_distance);
+        return m_route.place(m_route.front());
     }
     float speed() const // backwards: negative
     {
@@ -255,30 +301,20 @@ class JourneyGame
     }
     // From the train to the tower, over the sea.
     float away() const;
-    // Does the line come near enough for the light to go over?
-    bool reaches() const
-    {
-        return m_reaches;
-    }
-
     // The one thing to do next, for the line of help on the screen.
     enum class Step
     {
         Start,   // the train stands in its first station: W
-        Broken,  // the old bridge is gone: B
-        Bridge,  // laying: left click at the old rails
-        Go,      // it stands, and the line goes on: W
+        Broken,  // the old bridge is gone
+        Go,      // it stands, and the rails go on: W
         Fork,    // A or D
         Meet,    // someone gets on: nothing asked
-        Lay,     // the rails end: look, and left click
-        Point,   // laying: left click
-        Hill,    // laying, nearly there: a Hill
-        Ride,    // the line gets there: back to the train
+        Lay,     // the rails end
         Drive,   // on its way
-        Faster,  // it gives too little: a Hill
+        Faster,  // it gives too little: downhill
         Resting, // lit: nothing asked
     };
-    Step step(bool laying) const;
+    Step step() const;
 
     // What is awake (the picture's grey, SeaPlan::Wake), and the hour.
     SeaPlan::Wake wake() const;
@@ -288,13 +324,17 @@ class JourneyGame
     void move(float dt);
     void meet(float dt);
     float slope() const;
-    void findReach();
+    void changed(); // the rails
+    void remember();
+    const char *goBack(std::vector<RailNetwork::State> &from, std::vector<RailNetwork::State> &to);
     void wakeSeaLamps(float seconds);
     void askWhich(); // m_at
     void find(float seconds);
     void wakeMap();
 
-    JourneyLine m_line;
+    RailNetwork m_net;
+    RailRoute m_route;
+    std::vector<RailNetwork::State> m_undo, m_redo;
     Pnt3f m_from;
     std::vector<Beacon> m_beacons{Beacon()};
     size_t m_at = 0;
@@ -306,12 +346,14 @@ class JourneyGame
     JourneyWake m_map;
     bool m_ranOut = false; // it stands where the rails ended
     std::vector<SeaLamp> m_seaLamps;
-    float m_distance = kTrain, m_speed = 0.0f;
-    int m_drive = 0; // 1 on, -1 back, 0 brakes
+    float m_speed = 0.0f;
+    int m_drive = 0;        // 1 on, -1 back, 0 brakes
+    bool m_turning = false; // round, once it stands
     Pnt3f m_halt, m_haltRails;
-    int m_haltPoint = 0;
+    int m_haltAnchor = -1, m_oldBegins = -1;
+    bool m_joined = false, m_startsOver = false;
     float m_haltAwake = -1.0f, m_met = 0.0f;
-    bool m_chosen = false, m_goOn = false; // (W while someone gets on)
+    bool m_goOn = false; // (W while someone gets on)
     float m_light = 0.0f, m_seconds = 0.0f, m_time = 0.0f;
-    bool m_pouring = false, m_reaches = false, m_begun = false;
+    bool m_pouring = false, m_begun = false;
 };

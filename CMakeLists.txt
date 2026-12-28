@@ -172,7 +172,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
     src/App/GraphicsSettings.h src/App/GraphicsSettings.cpp
     src/App/GameMenu.h src/App/GameMenu.cpp
-    src/App/JourneyPlay.h src/App/JourneyPlay.cpp
+    src/App/JourneyPlay.h src/App/JourneyPlay.cpp src/App/JourneyBuild.cpp
     src/Render/Common/Headlight.h
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
@@ -228,8 +228,9 @@ add_library(RollerCoastersCore STATIC
     src/Track/GrandTour.h src/Track/GrandTour.cpp
     src/Track/JourneyGame.h src/Track/JourneyGame.cpp
     src/Track/JourneyWake.h src/Track/JourneyWake.cpp
-    src/Track/JourneyLine.h src/Track/JourneyLine.cpp
     src/Track/JourneySound.h src/Track/JourneySound.cpp
+    src/Track/RailNetwork.h src/Track/RailNetwork.cpp
+    src/Track/RailRoute.h src/Track/RailRoute.cpp
     src/Track/TourShow.h src/Track/TourShow.cpp
     src/Track/TourStory.h src/Track/TourStory.cpp
     src/Track/TourAudio.h src/Track/TourScore.cpp
