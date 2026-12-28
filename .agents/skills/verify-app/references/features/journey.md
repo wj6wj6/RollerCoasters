@@ -1,9 +1,10 @@
 # Light the Archipelago（點亮群島）
 
-標題畫面的黃色按鈕，只有 Vulkan。程式：`JourneyPlay.*`（按鍵、鏡頭、畫面文字）、`JourneyGame.*`（規則）、`JourneyLine.*`（鋪軌）、`JourneySound.*`、`JourneyMap.*`（起點與自動玩家）、`JourneyWake.*`（醒了的地方）、`Archipelago.*`、`LandCoarse.*`、`StormIsle.*`、`LandStorm.cpp`、`Isles.*`、`LandIsles.cpp`（地圖）。設計見 [ADR 0045](../../../../../docs/adr/0045-archipelago-in-pieces.md)。
+標題畫面的黃色按鈕，只有 Vulkan。程式：`JourneyPlay.*`（按鍵、鏡頭、畫面文字）、`JourneyGame.*`（規則）、`JourneyBuild.cpp`（鋪軌的操作與預覽）、`RailNetwork.*`（軌道網）、`RailRoute.*`（列車走的路）、`JourneySound.*`、`JourneyMap.*`（起點與自動玩家）、`JourneyWake.*`（醒了的地方）、`Archipelago.*`、`LandCoarse.*`、`StormIsle.*`、`LandStorm.cpp`、`Isles.*`、`LandIsles.cpp`（地圖）。設計見 [ADR 0045](../../../../../docs/adr/0045-archipelago-in-pieces.md)。
 
 ## 自動
 
+- `RailNetworkCheck`：鋪、接、岔路、環、拆、復原、存檔，和列車在網上開很遠，不需視窗。
 - `JourneyCheck`：規則與地圖，不需視窗。印出自動玩家點亮全部要幾段、幾秒，與亂走的人有沒有走死。
 - `smoke -Only journey`：自動玩家玩到指定的秒數再拍。`--journey <秒>` 不能和 `--camera`、`--track`、`--time`、`--tour-at` 或 `--renderer opengl` 一起用。
 - `--benchmark <檔> --journey 0`：自動玩時量幀數，用來找鋪軌、載入小塊時的停頓。
@@ -14,15 +15,16 @@
 
 1. 標題畫面按 `Light the Archipelago`，或 `Play` 裡選同名的世界。站在南岸，地平線上有幾點閃爍的藍光與距離，上方提示按 `W`。
 2. `W` 出發，提示說橋斷了。看著對面的舊軌道按左鍵，一道光沿橋跑過去，列車不停。不接的話列車在斷橋前自己停下，接上後自己繼續開。
-3. 移動滑鼠：綠色預覽從軌道盡頭朝看的方向轉。左鍵接上，右鍵拆掉，滾輪換 `Hill`。看著大燈或 `?` 時預覽會對準它。
-4. 舊鐵道的岔路：`A` 左、`D` 右。左邊的老月台有人上車，看人有沒有面向列車、手腳有沒有穿過車身。
+3. 移動滑鼠：綠色預覽從軌道盡頭朝看的方向轉。左鍵接上，右鍵復原上一步，滾輪改終點高度。看著大燈或 `?` 時預覽會對準它。
+4. 舊鐵道的岔路：前方出現箭頭，`A` 左、`D` 右，第一次會停下來等。左邊的老月台有人上車，看人有沒有面向列車、手腳有沒有穿過車身。
 5. `F`：軌道自己一路往看的方向鋪，轉頭就轉彎。看著旁邊時，列車轉過去後鏡頭回到車後，不會一直轉圈。
 6. 靠近有名字的地方：響一聲、出現橫幅與 `Place n of 26`，`?` 消失，周圍恢復顏色。Hamlet、Woodcutters、Old Mine、Flower Fields 會多一節車與一個人。
 7. 第一次上岸：橫幅是島名。
 8. 大燈：光流過去，藍色條填滿後鏡頭拉遠，光圈擴散到整座島，巡航速度變快。最後一盞亮了之後橫幅寫時間與段數。
 9. `M`：走過的地方有顏色，其他是灰的；去過的島才有名字、高低與 `?`；紅點是列車，黃線是軌道。
 10. 開過的地方回頭看仍有顏色。
-11. `B` 自由飛行：預覽跟準星的落點走，左鍵接到那裡。再按 `B` 回列車。
+11. `B` 鋪軌模式：鏡頭在軌道盡頭上方。左鍵選起點、鋪到準星；滾輪往外轉是抬高。預覽綠、黃、紅都看一次，紅的要有圈和原因。從軌道中段開一個岔路，接回自己後面成一個環，再指著舊軌道接上。右鍵拆掉選取的，`Ctrl+Z`、`Ctrl+Y` 來回。再按 `B` 回列車，開過每一個岔路。
+    `R`：行進中按會停下、轉過去、再開。
 12. Esc → `Quit to Title` 後再進來：軌道、列車位置、亮的地方都在，橫幅寫 `Welcome back`。`Start Again` 全部重來。
 13. 回標題後開 `Play` 的 Grand Tour，軌道、鏡頭、時間、按鍵與列車的六節車都和平常一樣。
 14. Renderer 選 OpenGL 重開：按鈕是灰的，寫 `(Vulkan only)`。

@@ -268,7 +268,7 @@ class LandWorld
     std::vector<Trestle> m_trestles;
     std::vector<float> m_supportPath;
     std::vector<float> m_supportOthers; // more track to keep out of the way of
-    struct Supports; // their mesh
+    struct Supports;                    // their mesh
     std::unique_ptr<Supports> m_supports;
 
     struct Scene;
