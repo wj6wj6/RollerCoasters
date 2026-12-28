@@ -1136,7 +1136,7 @@ void QuestGame::layForks(std::vector<Prop> &out) const
         }
         if (!fork.danger() || !f.shown)
             continue;
-        const RidePath &blocked = m_sides[f.blocked];
+        const RidePath &blocked = m_sides[f.blocked == 0 ? 0 : 1];
         const float middle = blocked.distanceAt(0.5f * (fork.from() + fork.to()));
         const Frame there = frameOf(blocked.place(middle + 3.0f));
         const float since = m_seconds - f.metAt;

@@ -679,9 +679,10 @@ void QuestPlay::layOutResult(ui::Gui &gui)
         lines.push_back(std::to_string(m_game.hits()) + " hits   " + std::to_string(pages) +
                         " of 3 photos   Top speed " +
                         std::to_string(static_cast<int>(1.8f * m_game.topSpeed())) + " km/h");
-        lines.push_back(got == 3 ? "Every star there is!"
-                                 : "Next star at " + std::to_string(course.stars[got - 1]) +
-                                       ". Hits in a row count up to x5");
+        lines.push_back(got == 3
+                            ? "Every star there is!"
+                            : "Next star at " + std::to_string(course.stars[got == 1 ? 0 : 1]) +
+                                  ". Hits in a row count up to x5");
     }
     int y = top + (lost ? 40 : 62);
     for (const std::string &line : lines)
