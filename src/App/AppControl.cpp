@@ -204,11 +204,17 @@ bool readTour(const char *text, bool elapsed, Options &options)
 // mini games have names too (MiniGames::Kind, in its order).
 bool readTrial(const char *text, Options &options)
 {
-    const std::string value = text;
-    static const char *const names[] = {"rush",  "shoot",  "photo", "race",     "park",
-                                        "beat",  "escape", "stop",  "survive",  "smash",
-                                        "guard", "snake",  "twist", "dispatch", "mine"};
-    for (int i = 0; i < 15; ++i)
+    std::string value = text;
+    if (value.size() == 7 && value.compare(0, 6, "quest:") == 0 && value[6] >= '1' &&
+        value[6] <= '5')
+    {
+        options.trialPart = value[6] - '0';
+        value.resize(5);
+    }
+    static const char *const names[] = {"rush",   "shoot", "photo",    "race",    "park",  "beat",
+                                        "escape", "stop",  "quest",    "survive", "smash", "guard",
+                                        "snake",  "twist", "dispatch", "mine"};
+    for (int i = 0; i < 16; ++i)
         if (value == names[i])
         {
             options.trial = 7 + i;
@@ -452,8 +458,8 @@ const char *usage()
         "--tour-elapsed <seconds> "
         "[--director]]\n"
         "                      [--trial <1-6>[:solved]|rush|shoot|photo|race|park|\n"
-        "                                             beat|escape|stop|survive|\n"
-        "                                             smash|guard|snake|twist|\n"
+        "                                             beat|escape|stop|quest[:1-5]|\n"
+        "                                             survive|smash|guard|snake|twist|\n"
         "                                             dispatch|mine\n"
         "                       [--trial-at <seconds>]]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"

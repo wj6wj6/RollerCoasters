@@ -29,6 +29,7 @@ class MiniGames
         Beat,
         Escape,
         Stop,
+        Quest,
         Survive,
         Smash,
         Guard,
@@ -71,8 +72,8 @@ class MiniGames
     void layOut(ui::Gui &gui);
 
     // --trial with a game's name (AppControl.cpp): plays itself for so long,
-    // then stands still.
-    void preview(Kind kind, float seconds);
+    // then stands still. part: with a number after the name (MiniGame::pick).
+    void preview(Kind kind, float seconds, int part = 0);
 
   private:
     void beginOnce();

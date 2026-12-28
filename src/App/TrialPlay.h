@@ -77,7 +77,9 @@ class TrialPlay final : public EditRules
     // it; then the panel, with its buttons.
     void paint(EditOverlay::Painter &painter);
     void layOut(ui::Gui &gui);
-    static void star(ui::Gui &gui, int x, int y, bool earned); // 9 units square
+    // 9 units square, or `size` times that
+    static void star(ui::Gui &gui, int x, int y, bool earned);
+    static void star(ui::Gui &gui, int x, int y, ui::Color colour, int size);
 
     // --trial: that trial's first draft, or a track that passes it, so many
     // seconds after the launch (negative: not launched).

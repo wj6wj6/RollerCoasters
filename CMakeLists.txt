@@ -236,6 +236,10 @@ add_library(RollerCoastersCore STATIC
     src/Track/BeatGame.h src/Track/BeatGame.cpp
     src/Track/EscapeGame.h src/Track/EscapeGame.cpp
     src/Track/StopGame.h src/Track/StopGame.cpp
+    src/Track/QuestCourse.h src/Track/QuestCourse.cpp
+    src/Track/QuestGame.h src/Track/QuestGame.cpp
+    src/Track/QuestProps.h src/Track/QuestProps.cpp
+    src/Track/QuestSound.h src/Track/QuestSound.cpp
     src/Track/SurviveGame.h src/Track/SurviveGame.cpp
     src/Track/SmashGame.h src/Track/SmashGame.cpp
     src/Track/GuardGame.h src/Track/GuardGame.cpp
@@ -263,6 +267,7 @@ add_library(RollerCoastersCore STATIC
     src/App/BeatPlay.h src/App/BeatPlay.cpp
     src/App/EscapePlay.h src/App/EscapePlay.cpp
     src/App/StopPlay.h src/App/StopPlay.cpp
+    src/App/QuestPlay.h src/App/QuestPlay.cpp
     src/App/SurvivePlay.h src/App/SurvivePlay.cpp
     src/App/SmashPlay.h src/App/SmashPlay.cpp
     src/App/GuardPlay.h src/App/GuardPlay.cpp
