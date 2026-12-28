@@ -107,10 +107,19 @@ bool readMenu(const char *text, Menu &value)
     {
         const char *name;
         Menu menu;
-    } kMenus[] = {
-        {"pause", Menu::Pause}, {"ride", Menu::Ride},         {"camera", Menu::Camera},
-        {"track", Menu::Track}, {"video", Menu::Video},       {"lighting", Menu::Video},
-        {"world", Menu::World}, {"controls", Menu::Controls}, {"materials", Menu::Materials}};
+    } kMenus[] = {{"pause", Menu::Pause},
+                  {"ride", Menu::Ride},
+                  {"camera", Menu::Camera},
+                  {"track", Menu::Track},
+                  {"video", Menu::Video},
+                  {"lighting", Menu::Video},
+                  {"world", Menu::World},
+                  {"controls", Menu::Controls},
+                  {"materials", Menu::Materials},
+                  {"video-light", Menu::VideoLight},
+                  {"video-water", Menu::VideoWater},
+                  {"video-scaling", Menu::VideoScaling},
+                  {"video-rays", Menu::VideoRays}};
     for (const auto &m : kMenus)
         if (std::strcmp(text, m.name) == 0)
         {
@@ -412,7 +421,8 @@ const char *usage()
         "                      [--graphics classic|low|medium|high|ultra]\n" +
         detailsUsage() +
         "                      [--menu pause|ride|camera|track|video|world|controls\n"
-        "                              |materials]\n"
+        "                              |materials|video-light|video-water\n"
+        "                              |video-scaling|video-rays]\n"
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"

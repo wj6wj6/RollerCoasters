@@ -62,6 +62,8 @@
 - 選單的說明文字與按鈕位置留在 `GameMenu`：那是版面，且有幾個按鈕（光追、Classic 的 Shadows）有自己的條件。
 - 例外也寫在表裡而不是散在程式中：Shadows 與 SSAO 以前是開關，檔案裡的 `on` 仍讀得懂；`--light` 收 `on`／`off`，檔案寫 `shader`／`classic`。只有 `--materials`（一個參數設 Materials 與 Block Reflections 兩項）不在表裡，仍由 `AppControl` 自己讀。
 
+分頁（2026-12-29）：加入光追、DLSS 與 Frame Generation 後，同一個清單有 12 列 24 個按鈕，在 240 單位高的視窗要捲動才看得完，狀態欄與開關也混在一起。改成第一頁只留預設檔與視窗、renderer 的設定，細項依用途放到四個子頁（`GameMenu::Screen::VideoLight`、`VideoWater`、`VideoScaling`、`VideoRays`），`Materials...` 照舊。每一頁最多六列，不再需要捲動。`--menu video-light|video-water|video-scaling|video-rays` 截到子頁。設定表、存檔格式、命令列的畫質參數與預設檔的內容都沒有變。
+
 ## 取捨
 
 - 預設檔只有四級加 Custom，`Ultra` 等第 3 期真的有比 High 更精細的東西時再加；現在加只會和 High 一模一樣。

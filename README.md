@@ -120,9 +120,9 @@ Auto Ride 的原創配樂依場景換樂句。開場以鋼琴分解和弦起步�
 
 `Ride` 的 `Smooth Train` 用 Catmull-Clark 細分曲面把方塊礦車、熔爐與乘客變圓滑（預設關）；`Level` 是細分 1–3 次，`Cage` 畫出控制網格（黃）與細分後的網格線（青）。命令列是 `--smooth-train off|1|2|3` 與 `--cage on|off`。
 
-在 Windows x64 上使用有整合 NVIDIA SDK 的版本、RTX 顯卡、`Vulkan` 和 `Lighting: Shader` 時，可在 `Esc → Video Settings → DLSS` 選 `DLAA` 做原生解析度抗鋸齒，或選 `Quality`、`Balanced`、`Performance`、`Ultra Performance` 做超解析度重建。預設是 `Off`。進入世界後右欄會顯示內部解析度與輸出解析度，啟用期間會保留原本的 `Render Scale` 設定。建置方法見 [operations](docs/operations.md#nvidia-dlss-與-dlaa)。
+在 Windows x64 上使用有整合 NVIDIA SDK 的版本、RTX 顯卡、`Vulkan` 和 `Lighting: Shader` 時，可在 `Esc → Video Settings → DLSS & Scaling` 的 `DLSS` 選 `DLAA` 做原生解析度抗鋸齒，或選 `Quality`、`Balanced`、`Performance`、`Ultra Performance` 做超解析度重建。預設是 `Off`。進入世界後右欄會顯示內部解析度與輸出解析度，啟用期間會保留原本的 `Render Scale` 設定。建置方法見 [operations](docs/operations.md#nvidia-dlss-與-dlaa)。
 
-同一頁第三排的 `Frame Generation` 可以在 Windows、支援的 RTX 顯卡和整合 Streamline 的版本上開啟 2× 影格生成或 3× 到 6× Multi Frame Generation，並同時啟用 Reflex。倍率上限由顯卡與驅動決定。預設關閉，第一次啟用需重啟。可搭配原生畫面、DLAA 或 DLSS。詳見[操作說明](docs/user-manual.md#frame-generation)及[建置與驗證](docs/operations.md#frame-generation)。
+同一頁的 `Frame Generation` 可以在 Windows、支援的 RTX 顯卡和整合 Streamline 的版本上開啟 2× 影格生成或 3× 到 6× Multi Frame Generation，並同時啟用 Reflex。倍率上限由顯卡與驅動決定。預設關閉，第一次啟用需重啟。可搭配原生畫面、DLAA 或 DLSS。詳見[操作說明](docs/user-manual.md#frame-generation)及[建置與驗證](docs/operations.md#frame-generation)。
 
 `Video Settings` 的 `Style` 是非寫實畫風：`Natural`、`Toon` 色階描邊、`Sketch` 鉛筆素描、`Painterly` 油畫筆觸（在 `Renderer` 右邊；只有 OpenGL；以 Vulkan 畫時顯示灰色的 `Style: OpenGL only`）。
 
@@ -176,7 +176,7 @@ Auto Ride 的原創配樂依場景換樂句。開場以鋼琴分解和弦起步�
     按 `G`／`R` 開始編輯時相機會停住、滑鼠鎖定解除，讓控制點跟著滑鼠走，`Shift` + `X`／`Y`／`Z` 也能鎖定平面；結束後仍按著的飛行鍵會繼續飛。
   - 數字鍵盤 `1`／`7`／`0` 切換 World／Top／Train 相機。快捷欄上方會顯示目前相機、選取的控制點與操作中的數值。
   - 控制點是編輯輔助，不投射陰影。
-- 畫質（`Video Settings`，照方塊遊戲的 Video Settings）：最上面 `Graphics` 選預設檔，一次設好下面全部細項，之後改任何細項就顯示 `Custom`。預設檔決定畫得多精細，不決定世界裡有什麼（海、雨、景物在 `World`）。
+- 畫質（`Video Settings`，照方塊遊戲的 Video Settings）：最上面 `Graphics` 選預設檔，一次設好光影、水與天空的細項，之後改任何一項就顯示 `Custom`。細項依用途分頁：`Light & Shadows...`、`Water & Sky...`、`DLSS & Scaling...`、`Ray Tracing...`、`Materials...`。預設檔決定畫得多精細，不決定世界裡有什麼（海、雨、景物在 `World`）。
   滑鼠移到按鈕上時下方說明它做什麼，`Classic` 用不到的項目變灰。全部存在 `data/options.txt`，下次開啟沿用；第一次開啟是 `High`，只有內顯時是 `Medium`。
 
   | 細項 | Classic | Low | Medium | High（預設） | Ultra |
@@ -194,7 +194,7 @@ Auto Ride 的原創配樂依場景換樂句。開場以鋼琴分解和弦起步�
 
   `Classic` 也看得到海：`World > Water` 開著時畫海床與一層半透明的平面海（OpenGL 與 Vulkan 一樣）；也會下雨（一像素寬的半透明雨絲，數量看 `Particles`），`Headlight` 開著時列車頭燈在前方地面與方塊照出一圈暖光。`Shader` 不管後製開哪些都有天空。`Headlight`（列車頭燈）、`Materials` 與 `Render Scale` 不受預設檔影響。`Shadows` 有 `Off`／`Low`／`Medium`／`High`／`Ultra` 五級，越高陰影越清楚、越吃顯示記憶體：`Low` 只有鏡頭附近一張 1024 陰影圖（遠處的影子淡出）、`Medium` 近處 1024 加遠處 2048、`High` 近處 2048 加遠處 4096、`Ultra` 兩張都 4096（`Off` 不畫陰影，只留 Low 那張小圖）；`Classic` 的平面陰影只有開關。`Water Reflections` 也有五級：`Off` 水面只反射天空、`Low` 倒影用 1/8 解析度、`Medium` 1/4、`High` 1/4 再加畫面上的反射（SSR）、`Ultra` 1/2 加 SSR；下雨時地上的水窪與濕牆也照這一項，`High` 以下只反射天空。`Underwater` 的 `Fast` 光柱少算幾步，較省但光束邊緣較糊。
   `SSAO` 也有 `Off`…`Ultra` 五級（每個像素探 8、12、16、24 個點，越高角落的陰影越平滑）；`Particles` 的 `Decreased` 畫一半的雨絲與水下微粒、氣泡，`Minimal` 四分之一；`Clouds` 的 `Fast` 雲層較平、細節較少，`Off` 不畫雲也沒有雲影。`Render Scale`（50%–100%）把 3D 畫面畫小一點再拉滿視窗，較快但較糊，介面文字仍然清楚。命令列 `--graphics classic|low|medium|high|ultra` 選預設檔，之後的 `--light`、`--shadows off|low|medium|high|ultra`、`--water-reflections off|low|medium|high|ultra`、`--underwater fast|fancy`、`--ssao off|low|medium|high|ultra`、`--particles minimal|decreased|all`、`--clouds off|fast|fancy`、`--render-scale 50|60|70|80|90|100`、`--headlight on|off`、`--materials` 再改細項。
-  `RT Shadows`（清單最下面，預設關，不受預設檔影響）用光線追蹤算太陽的影子：多遠都一樣準，靠近物體時銳利、越遠越柔和，樹葉的洞也透光；動物、風車、氣球與海中生物也有影子（陰影圖沒有），花草的影子跟著搖；水底的影子離物體越遠越糊，邊緣隨水波晃動。要 Vulkan 與支援光線追蹤的顯卡（例如 GeForce RTX、Radeon RX 6000 以後與 860M）；不支援時按鈕變灰、畫面照舊。
+  `RT Shadows`（`Video Settings` →`Ray Tracing...`，預設關，不受預設檔影響）用光線追蹤算太陽的影子：多遠都一樣準，靠近物體時銳利、越遠越柔和，樹葉的洞也透光；動物、風車、氣球與海中生物也有影子（陰影圖沒有），花草的影子跟著搖；水底的影子離物體越遠越糊，邊緣隨水波晃動。要 Vulkan 與支援光線追蹤的顯卡（例如 GeForce RTX、Radeon RX 6000 以後與 860M）；不支援時按鈕變灰、畫面照舊。
   `RT Reflections`（同樣預設關、要支援的顯卡）讓海面、池塘、雨天的水窪與金屬、冰、玻璃反射真正的場景：鏡頭背後、畫面外、被擋住的東西和動物、風車都照得到，不再只有畫面上看得見的。哪些東西會反射照舊看 `Water Reflections` 與 `Block Reflections`。
   `RT Indirect Light`（同樣預設關、要支援的顯卡）算出每個地方真正收到多少天空的光，和旁邊東西反射過來的陽光：牆角、樹下與山洞自然變暗，紅牆旁的地面帶一點紅。開著時 `SSAO` 會變淡。命令列 `--ray-shadows on|off`、`--ray-reflections on|off`、`--ray-light on|off`。
   `Path Tracing`（同樣預設關、要支援的顯卡）給截圖用：按 `T` 停住時間、相機不動，畫面就一張一張重算並平均，光會在場景裡彈好幾次，邊緣沒有鋸齒，越等越乾淨；`F1` 隱藏介面。相機一動就重新開始。命令列 `--path-tracing on`（同時停住時間，平均 `--frames` 那麼多張）。
@@ -205,7 +205,7 @@ Auto Ride 的原創配樂依場景換樂句。開場以鋼琴分解和弦起步�
   - 鋼軌與墊板是柔和反光的霧面鋼、礦車與燈籠框是鐵、金塊與金礦裡的金點是黃金：金屬沒有自己的漫射色，用自己的顏色映出天空與景物（金塊映出金色的天空）。
   - 水晶與鑽石：低粗糙度，表面有一格格小切面在太陽方向閃光，閃光帶彩色的「火光」；玻璃與海燈籠：Fresnel 反射，斜看比正看亮；冰：上面一層水膜（clear coat）；雪：霧面但會細細閃爍；海晶石：隨角度變色的薄膜；熔岩與岩漿塊：光的強度。礦石只有彩色的礦點有材質，周圍的石頭不變；雪土只有雪的部分。
   - 每種材質都有 `Roughness`、`Metallic`、`Reflectance`、`Clear Coat`、`Sparkle`、`Iridescence`、`Emissive` 七個滑桿，拖動立即生效，`Reset` 回預設；數值存在 exe 旁的 `data/materials.txt`。
-  - `Reflections`（就是 `Video Settings` 的 `Block Reflections`）：`Off` 只有太陽高光，`Sky` 只映天空，`Screen`（預設）再加上螢幕空間追蹤（SSR）映出畫面上的景物，粗糙的材質多追幾條抖動的光線讓倒影變模糊，沒打中的光線退回天空。螢幕外與鏡頭後面的東西映不出來（同水面 SSR）。
+  - `Reflections`（就是 `Video Settings` →`Light & Shadows...` 的 `Block Reflections`）：`Off` 只有太陽高光，`Sky` 只映天空，`Screen`（預設）再加上螢幕空間追蹤（SSR）映出畫面上的景物，粗糙的材質多追幾條抖動的光線讓倒影變模糊，沒打中的光線退回天空。螢幕外與鏡頭後面的東西映不出來（同水面 SSR）。
   - 平坦編輯島（`Scenery` 關）北邊有一排展示台：金、鐵、鑽石、水晶、玻璃、冰、雪、岩漿，站在冰地板上。
   - `--materials sky|screen` 從命令列開啟材質並選反射方式，`--materials off` 整個關掉特殊材質（`Reflections: Off` 只能從選單選），`--menu materials` 直接打開設定畫面。
 - 列車：方塊遊戲的礦車列車：最前面是燃燒中的熔爐礦車（爐口發光），後面五節礦車，每節各自沿軌道轉向；每節坐一位方塊遊戲玩家，大小、比例與坐姿都和遊戲裡坐在礦車上一樣（雙腳往前），動作跟著軌道：爬坡時雙手向前扶著車緣、往上看，下坡時大多高舉雙手、身體後仰（約三分之一的人仍扶著車緣），彎道時身體往外側傾，平路時轉頭張望、偶爾揮手。套用材質包時，乘客換成材質包裡的玩家外觀（steve、alex 等，每人不同），礦車與熔爐也用材質包的圖。
