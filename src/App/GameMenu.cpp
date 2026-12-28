@@ -1047,7 +1047,7 @@ void GameMenu::drawCamera(TrainWindow &tw, ui::Gui &gui)
                 "Wheel or " + key(Action::FlySpeedUp) + " / " + key(Action::FlySpeedDown) +
                     " set the speed   " + key(Action::FlyFaceTrain) + ": face the train   " +
                     key(Action::FlyToWorld) + ": World view",
-                "With Edit on: left removes a point, right places one, " + key(Action::Grab) +
+                "Edit on: left places / selects, right removes selected, " + key(Action::Grab) +
                     " carries"};
         break;
     }

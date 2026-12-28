@@ -223,7 +223,8 @@ int ControlPointShape::pickNear(const CTrack &track, const TransformGizmo::Camer
     if (under >= 0)
         return under;
     int found = -1;
-    float best = reachPixels * reachPixels;
+    float best = 0.0f;
+    double bestDepth = 0.0;
     for (size_t i = 0; i < track.points.size(); ++i)
     {
         float m[16];
@@ -232,9 +233,21 @@ int ControlPointShape::pickNear(const CTrack &track, const TransformGizmo::Camer
         const float up = 3.0f * kSize; // column 1 is the point's up
         const float tip[3] = {m[12] + m[4] * up, m[13] + m[5] * up, m[14] + m[6] * up};
         float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
-        if (!TransformGizmo::project(camera, base, ax, ay) ||
-            !TransformGizmo::project(camera, tip, bx, by))
+        const bool baseSeen = TransformGizmo::project(camera, base, ax, ay);
+        const bool tipSeen = TransformGizmo::project(camera, tip, bx, by);
+        if (!baseSeen && !tipSeen)
             continue;
+        // close to the eye one end may be behind it: the other alone counts
+        if (!tipSeen)
+        {
+            bx = ax;
+            by = ay;
+        }
+        else if (!baseSeen)
+        {
+            ax = bx;
+            ay = by;
+        }
         // the spot between the two nearest the mouse
         const float dx = bx - ax, dy = by - ay;
         const float toX = static_cast<float>(mouseX) - ax, toY = static_cast<float>(mouseY) - ay;
@@ -242,10 +255,16 @@ int ControlPointShape::pickNear(const CTrack &track, const TransformGizmo::Camer
         float along = lengthSquared > 1.0e-6f ? (toX * dx + toY * dy) / lengthSquared : 0.0f;
         along = along < 0.0f ? 0.0f : (along > 1.0f ? 1.0f : along);
         const float offX = toX - dx * along, offY = toY - dy * along;
-        const float d = offX * offX + offY * offY;
-        if (d <= best)
+        const float d = sqrtf(offX * offX + offY * offY);
+        if (d > reachPixels)
+            continue;
+        // of two as near on screen (within a pixel), the one nearer the eye
+        const double depth = -(camera.view[2] * base[0] + camera.view[6] * base[1] +
+                               camera.view[10] * base[2] + camera.view[14]);
+        if (found < 0 || d < best - 1.0f || (d <= best + 1.0f && depth < bestDepth))
         {
             best = d;
+            bestDepth = depth;
             found = static_cast<int>(i);
         }
     }

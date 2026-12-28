@@ -165,7 +165,7 @@ void checkPick()
     // Aiming near is enough (pickNear), measured on screen from the shape.
     expect(ControlPointShape::pickNear(track, cam, 400, 300, 30.0f) == 1,
            "aimed at: of two behind one another the nearer");
-    expect(ControlPointShape::pickNear(track, cam, 400 - 29, 300, 30.0f) >= 0 &&
+    expect(ControlPointShape::pickNear(track, cam, 400 - 29, 300, 30.0f) == 1 &&
                ControlPointShape::pickNear(track, cam, 400 - 31, 300, 30.0f) == -1,
            "aimed beside a point: picked within the reach, not past it");
     expect(ControlPointShape::pickNear(track, cam, static_cast<int>(x) + 20,
@@ -174,6 +174,20 @@ void checkPick()
     const TransformGizmo::Camera away = camera(0.0f, 0.0f, -60.0f, 0.0f, 0.0f, -120.0f);
     expect(ControlPointShape::pickNear(track, away, 400, 300, 300.0f) == -1,
            "points behind the camera are not picked");
+    CTrack nearFirst = track;
+    nearFirst.points[0] = track.points[1];
+    nearFirst.points[1] = track.points[0];
+    expect(ControlPointShape::pickNear(nearFirst, cam, 400 - 29, 300, 30.0f) == 0,
+           "aimed beside two behind one another: the nearer, in either order");
+    // 4 ahead and leaning towards the eye, its tip is behind it
+    CTrack leaning;
+    leaning.points.assign(1, ControlPoint(Pnt3f(4, 0, 56), Pnt3f(0, 0, 1)));
+    const float base[3] = {4.0f, 0.0f, 56.0f};
+    painter.toScreen(base, x, y);
+    expect(ControlPointShape::pick(leaning, cam, static_cast<int>(x) - 500, 300, 0) == -1 &&
+               ControlPointShape::pickNear(leaning, cam, static_cast<int>(x) - 500, 300, 510.0f) ==
+                   0,
+           "a point whose tip is behind the camera is still picked by its middle");
 }
 
 void checkPainter()
