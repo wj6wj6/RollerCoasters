@@ -389,6 +389,29 @@ void plan(const LightingFrame &frame, int fineSize, int farSize, FarShadowState 
         sky.horizon[i] = out.fogColor[i];
     sky.day = day;
     sky.dusk = dusk;
+    // The tour holds the sun still over the bay. Let the afterglow recede
+    // without moving shadows or changing the sun/moon handoff. Use show
+    // time so seeking and replay give the same sky and water reflection.
+    if (cue > 96.f)
+    {
+        const float clear = 1.f - clamp01(frame.rain);
+        const float bay = TourShow::fade(cue, 96.f, 104.f) * clear * dusk;
+        const float late = TourShow::fade(cue, 104.f, 119.f);
+        const float evening[3] = {0.032f, 0.060f, 0.19f};
+        const float twilight[3] = {0.006f, 0.014f, 0.065f};
+        const float peach[3] = {0.64f, 0.245f, 0.12f};
+        const float violet[3] = {0.135f, 0.086f, 0.18f};
+        const float fill[3] = {0.065f, 0.083f, 0.16f};
+        float top[3], band[3];
+        mix3(evening, twilight, late, top);
+        mix3(peach, violet, late, band);
+        mix3(sky.zenith, top, bay, sky.zenith);
+        mix3(sky.horizon, band, bay, sky.horizon);
+        mix3(out.skyAmbient, fill, bay * late, out.skyAmbient);
+        sky.dusk *= 1.f - bay * (0.52f + 0.38f * late);
+        for (int i = 0; i < 3; ++i)
+            out.fogColor[i] = sky.horizon[i];
+    }
     // (the night's own effects wait for the dusk to fade: the lamps' weight,
     // daylight, falls at sunset and in the rain, when the sky is still lit;
     // and none while the sun's square is still up)
