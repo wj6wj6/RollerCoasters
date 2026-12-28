@@ -395,10 +395,13 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece)
 
 bool Archipelago::landmark(const Piece &piece)
 {
+    // (all of it: a part left to the simpler cells stands beside the rest)
+    constexpr float kRound = 16.0f;
     const float size = kPieceSize * static_cast<float>(1 << piece.level);
-    const float dx = StormIsle::kTowerX - kGridLo[0], dz = StormIsle::kTowerZ - kGridLo[1];
-    return piece.isle == STORM && static_cast<int>(dx / size) == piece.cx &&
-           static_cast<int>(dz / size) == piece.cz;
+    const float x = StormIsle::kTowerX - kGridLo[0] - static_cast<float>(piece.cx) * size;
+    const float z = StormIsle::kTowerZ - kGridLo[1] - static_cast<float>(piece.cz) * size;
+    return piece.isle == STORM && x > -kRound && x < size + kRound && z > -kRound &&
+           z < size + kRound;
 }
 
 void Archipelago::ask(const float eye[3], std::vector<Piece> &wanted)
