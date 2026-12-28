@@ -211,6 +211,21 @@ void checkPick()
                ControlPointShape::pickNear(leaning, cam, static_cast<int>(x) - 500, 300, 510.0f) ==
                    0,
            "a point whose tip is behind the camera is still picked by its middle");
+    // The other way round: the middle on the eye's plane or behind it, the tip
+    // ahead, and a far point at the same place on screen.
+    for (const float behind : {0.0f, 1.0f})
+    {
+        CTrack passing;
+        passing.points.assign(1, ControlPoint(Pnt3f(4, 0, 60.0f + behind), Pnt3f(0, 0, -1)));
+        const float ahead = 6.0f - behind;
+        passing.points.push_back(ControlPoint(Pnt3f(4.0f * 100.0f / ahead, 0, -40)));
+        const float end[3] = {4.0f, 0.0f, 60.0f - ahead};
+        painter.toScreen(end, x, y);
+        const int px = static_cast<int>(x), py = static_cast<int>(y) + 25;
+        expect(ControlPointShape::pick(passing, cam, px, py, 0) == -1 &&
+                   ControlPointShape::pickNear(passing, cam, px, py, 30.0f) == 0,
+               "a point whose tip alone is ahead wins over a far one behind it");
+    }
 }
 
 void checkPainter()
