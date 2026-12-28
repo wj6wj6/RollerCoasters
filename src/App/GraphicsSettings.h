@@ -141,6 +141,8 @@ struct GraphicsSettings
     // window, in percent, and stretched to fill it (RenderPlan::renderSize);
     // its row in the table has the steps the menu cycles
     int renderScale = 100;
+    int frameGeneration = 0; // extra frames per rendered frame, 0 = Off, 1..5 = 2x..6x
+    int dlss = 0;            // Off, DLAA, Quality, Balanced, Performance, Ultra Performance
 
     // The preset's details (Custom: none changed); `preset` becomes it.
     void apply(Preset to);

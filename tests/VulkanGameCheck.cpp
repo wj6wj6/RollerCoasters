@@ -35,6 +35,7 @@
 #include "MatrixMath.h"
 #include "PerfStats.h"
 #include "PictureCheck.h"
+#include "ReefFish.h"
 #include "SunLight.h"
 #include "TestPack.h"
 #include "TestTrack.h"
@@ -43,6 +44,8 @@
 #include "TransformGizmo.h"
 #include "Ui/Gui.h"
 #include "VulkanGame.h"
+#include "VulkanResources.h"
+#include "RenderPlan.h"
 #include "VulkanProbe.h"
 
 #include <algorithm>
@@ -246,6 +249,73 @@ void countCreations()
     vkCreateGraphicsPipelines = countGraphics;
     vkCreateComputePipelines = countCompute;
     vkCreateImage = countImage;
+}
+
+// Read actual GPU velocities. A still camera removes camera motion as an
+// explanation for a moving pixel. Compare half-float magnitudes directly.
+int movingPixels(VulkanGame &game, std::string &error)
+{
+    auto &renderer = game.renderer();
+    const auto &sea = game.world()->sea();
+    const auto image = sea.motionImage();
+    const auto extent = sea.sceneExtent();
+    if (!image)
+        return -1;
+    const size_t pixels = static_cast<size_t>(extent.width) * extent.height;
+    VkBuffer buffer{};
+    VkDeviceMemory memory{};
+    if (!renderer.makeBuffer(pixels * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                             buffer, memory, error))
+        return -1;
+    const auto copy = [&](VkCommandBuffer cmd) {
+        using VulkanResources::imageBarrier;
+        constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        constexpr auto src = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        constexpr auto all = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        constexpr auto transfer = VK_PIPELINE_STAGE_2_COPY_BIT;
+        constexpr auto access = VK_ACCESS_2_TRANSFER_READ_BIT;
+        imageBarrier(cmd, image, 1, read, src, all, VK_ACCESS_2_MEMORY_WRITE_BIT, transfer, access);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {extent.width, extent.height, 1};
+        vkCmdCopyImageToBuffer(cmd, image, src, buffer, 1, &region);
+        imageBarrier(cmd, image, 1, src, read, transfer, access, all, VK_ACCESS_2_MEMORY_READ_BIT);
+        VkMemoryBarrier2 host{};
+        host.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        host.srcStageMask = transfer;
+        host.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.memoryBarrierCount = 1;
+        dep.pMemoryBarriers = &host;
+        vkCmdPipelineBarrier2(cmd, &dep);
+    };
+    void *data = nullptr;
+    int count = -1;
+    if (renderer.runNow(copy, error) &&
+        vkMapMemory(renderer.device(), memory, 0, VK_WHOLE_SIZE, 0, &data) == VK_SUCCESS)
+    {
+        count = 0;
+        const auto *xy = static_cast<const uint16_t *>(data);
+        for (size_t i = 0; i < pixels; ++i)
+        {
+            const int speed = (std::max)(xy[i * 2] & 0x7fff, xy[i * 2 + 1] & 0x7fff);
+            if (speed >= 0x7c00) // NaN or infinity
+            {
+                count = -1;
+                break;
+            }
+            if (speed >= 0x3000) // 1/8 of an input pixel
+                ++count;
+        }
+        vkUnmapMemory(renderer.device(), memory);
+    }
+    VulkanResources::destroyBuffer(renderer.device(), buffer, memory);
+    return count;
 }
 
 // Plays `world` as TrainView does: loaded on a thread of its own, the
@@ -513,6 +583,33 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
             break;
         expect(scene.post() && scene.seaShown(), "Lighting, Water, Bloom, SSAO: through the sea");
 
+        // Cycle at runtime, including changing the input size and returning to
+        // native scale. The test must also run without the optional SDK.
+        VulkanScene::Frame temporal = lit;
+        temporal.renderScale = 70;
+        for (int mode : {2, 1, 0})
+        {
+            temporal.dlss = mode;
+            std::vector<unsigned char> pixels;
+            for (int i = 0; i < 4 && error.empty(); ++i)
+                shoot(game, sky, &temporal, none, pixels, error);
+            if (!error.empty())
+                break;
+            const auto size = scene.sea().sceneExtent();
+            const auto &status = scene.sea().dlssStatus();
+            const bool fallback = status.find("Fallback:") == 0;
+            expect(mode ? !status.empty() : status.empty(), "DLSS reports evaluation or fallback");
+            if (mode && game.renderer().dlssCapable())
+                expect(!fallback, "capable RTX adapter evaluates DLSS");
+            if (!mode || fallback)
+                expect(size.width == static_cast<uint32_t>(RenderPlan::renderSize(kWidth, 70)),
+                       "unavailable DLSS or Off uses saved Render Scale");
+            else
+                expect(mode == 1 ? size.width == kWidth : size.width < kWidth,
+                       "DLAA renders at native size and Quality below native");
+        }
+        if (!error.empty())
+            break;
         // Step 10k: the processor's side of F3, timed as the pieces record
         {
             std::array<double, PerfStats::kStages> cpu{};
@@ -710,6 +807,62 @@ bool run(GLFWwindow *window, const std::shared_ptr<const TexturePack::Pack> &pac
             break;
         expect(game.world()->trestles().uploaded() && game.world()->movers().uploaded(),
                "the scenery has its trestles and what moves");
+        if (game.renderer().dlssCapable())
+        {
+            // Look at the first balloon, away from the train. With no change
+            // in camera, only the balloon itself can supply this motion.
+            auto subject = lit;
+            subject.dlss = 2;
+            subject.showRide = false;
+            subject.water = false;
+            const float eye[3] = {-22, 161, 256}, centre[3] = {-22, 161, 219}, up[3] = {0, 1, 0};
+            auto aim = [&](const float *from, const float *to) {
+                for (int i = 0; i < 3; ++i)
+                {
+                    subject.eye[i] = from[i];
+                    subject.look[i] = to[i] - from[i];
+                }
+                lookAt(from, to, up, subject.view);
+            };
+            aim(eye, centre);
+            auto capture = [&]() {
+                return shoot(game, sky, &subject, none, scenic, error) ? movingPixels(game, error)
+                                                                       : -1;
+            };
+            const int firstMotion = capture();
+            const int stationaryPixels = capture();
+            subject.seconds += 0.1f;
+            const int moved = capture();
+            ++subject.cameraId;
+            subject.seconds += 0.1f;
+            const int cut = capture();
+            std::printf("motion pixels: first %d, still %d, moving %d, camera cut %d\n",
+                        firstMotion, stationaryPixels, moved, cut);
+            expect(firstMotion == 0 && stationaryPixels == 0 && moved > 100 && cut == 0,
+                   "GPU motion follows the balloon, excludes jitter and resets on cuts");
+            // Aim at a reef fish without following it. Its instance transforms
+            // should move the silhouette even when the camera is stationary.
+            const auto &reef = Sea::theReef();
+            if (!reef.fish.empty() && error.empty())
+            {
+                float fish[3]{};
+                Sea::fishAt(reef, reef.fish.front(), subject.seconds, fish);
+                const float nearby[] = {fish[0], fish[1] + 2, fish[2] + 5};
+                aim(nearby, fish);
+                subject.water = true;
+                ++subject.cameraId;
+                const int reefCut = capture();
+                const int reefStill = capture();
+                subject.seconds += 0.1f;
+                const int swimming = capture();
+                std::printf("reef motion pixels: cut %d, still %d, swimming %d\n", reefCut,
+                            reefStill, swimming);
+                expect(reefCut == 0 && reefStill == 0 && swimming > 100,
+                       "GPU motion follows swimming fish with a fixed camera");
+            }
+            if (!error.empty())
+                break;
+        }
         VulkanScene::Order other;
         other.setup.flat = true;
         other.track = track;

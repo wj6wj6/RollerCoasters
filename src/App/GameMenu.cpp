@@ -1157,6 +1157,8 @@ class VideoScreen
     void layOutList();
     // the list's rows
     void lightingRow(int row);
+    void dlssRow(int row);
+    void generationRow(int row);
     void glowRow(int row);
     void shadingRow(int row);
     void seaRow(int row);
@@ -1220,7 +1222,7 @@ class VideoScreen
         return r;
     }
 
-    static constexpr int kRows = 10; // the list's
+    static constexpr int kRows = 12; // the list's
 
     GameMenu &m_menu;
     TrainWindow &m_tw;
@@ -1243,20 +1245,116 @@ void VideoScreen::draw()
     maxFpsButton();
     layOutList();
     lightingRow(1);
-    glowRow(2);
-    shadingRow(3);
-    seaRow(4);
-    airRow(5);
-    trainRow(6);
-    windowRow(7);
-    rendererRow(8);
-    rayRow(9);
-    moreRaysRow(10);
+    dlssRow(2);
+    generationRow(3);
+    glowRow(4);
+    shadingRow(5);
+    seaRow(6);
+    airRow(7);
+    trainRow(8);
+    windowRow(9);
+    rendererRow(10);
+    rayRow(11);
+    moreRaysRow(12);
     if (m_changed)
         m_g.detailChanged();
     if (m_changed || m_repicked)
         m_tw.graphicsChanged();
     bottom();
+}
+
+void VideoScreen::generationRow(int row)
+{
+    if (!shown(row))
+        return;
+    static const bool installed = VulkanFrameGeneration::installed();
+    auto *fg = drawnByVulkan() ? &m_tw.vulkan->renderer().generation() : nullptr;
+    const bool ready = fg && m_tw.vulkan->renderer().dlssCapable() && installed;
+    const bool wasOn = m_g.frameGeneration > 0;
+    if (fg && fg->requestedAtStartup() && shader())
+    {
+        const auto &setting = GraphicsDetail::of(&GraphicsSettings::frameGeneration);
+        if (fg->available())
+        {
+            // Keep a saved preference from a faster GPU until the user edits it.
+            const int limit = fg->maxExtraFrames();
+            const Lines choices(setting.choices.begin(), setting.choices.begin() + limit + 1);
+            int choice = (std::min)(setting.choice(m_g), limit);
+            if (m_gui.cycle(leftOf(row), setting.label, choices, choice))
+            {
+                setting.choose(m_g, choice);
+                keep(setting);
+            }
+        }
+        else if (m_gui.button(leftOf(row),
+                              wasOn ? "Frame Generation: Disable" : "Frame Generation: N/A", wasOn))
+        {
+            setting.choose(m_g, 0);
+            keep(setting);
+        }
+        explain(leftOf(row), {"Left/right click to change multiplier.",
+                              "Includes Reflex. VSync pauses in play."});
+    }
+    else if (ready || (fg && wasOn))
+        detail(leftOf(row), &GraphicsSettings::frameGeneration,
+               {"Extra frames with NVIDIA Reflex.", "First use needs a restart."});
+    else
+        m_gui.button(leftOf(row), "Frame Generation: N/A", false);
+    std::string status = "Off";
+    if (!fg)
+        status = "Requires Vulkan";
+    else if (!shader())
+        status = "Requires Shader";
+    else if (fg->available() && m_g.frameGeneration > fg->maxExtraFrames())
+        status = "Limited to " + std::to_string(fg->maxExtraFrames() + 1) + "x";
+    else if (m_g.frameGeneration && fg->requestedAtStartup())
+        status = fg->status();
+    else if (!ready)
+        status = installed ? "Needs RTX + NGX" : "Needs Streamline";
+    else if (m_g.frameGeneration)
+    {
+        status = "Restart required";
+        if (!wasOn)
+            m_menu.confirm(m_tw, "Restart now for Frame Generation?", [](TrainWindow &w) {
+                w.restartAsked = true;
+                w.close();
+            });
+    }
+    m_gui.button(rightOf(row), status, false);
+    explain(rightOf(row),
+            {"Paused shows the last measured rate.", "Menus and frozen time pause generation."});
+}
+
+void VideoScreen::dlssRow(int row)
+{
+    if (!shown(row))
+        return;
+    const bool supported = drawnByVulkan() && m_tw.vulkan->renderer().dlssCapable();
+    if (supported)
+        detail(leftOf(row), &GraphicsSettings::dlss,
+               {"DLAA keeps native resolution. DLSS", "overrides Render Scale while active."});
+    else
+        m_gui.button(leftOf(row), "DLSS: Unavailable", false);
+
+    const auto *world = drawnByVulkan() ? m_tw.vulkan->world() : nullptr;
+    std::string status = "Off";
+    if (!drawnByVulkan())
+        status = "Requires Vulkan";
+    else if (!shader())
+        status = "Requires Shader";
+    else if (!supported)
+        status = "Needs NGX + RTX";
+    else if (m_g.dlss)
+    {
+        if (world && world->averaged() > 0)
+            status = "Path tracing";
+        else if (world && !world->sea().dlssStatus().empty())
+            status = world->sea().dlssStatus();
+        else
+            status = "Pending";
+    }
+    m_gui.button(rightOf(row), status, false);
+    explain(rightOf(row), {"Actual DLSS status in the world.", "Fallback uses Render Scale."});
 }
 
 void VideoScreen::explain(const Rect &r, Lines lines)
@@ -1473,7 +1571,7 @@ void VideoScreen::windowRow(int row)
     // Render Scale (phase 3d), not set by the presets: the 3D picture
     // drawn smaller and stretched, the interface sharp
     detail(leftOf(row), &GraphicsSettings::renderScale,
-           {"The world drawn smaller and stretched:", "faster, softer. Graphics leaves it."});
+           {"The world drawn smaller and stretched:", "used when DLSS is inactive."});
     // as a block game's Video Settings: Fullscreen sits with the picture's settings (F11 too)
     bool fullscreen = m_tw.fullscreen();
     if (m_gui.toggle(rightOf(row), "Fullscreen", fullscreen))

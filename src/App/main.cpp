@@ -491,6 +491,8 @@ int main(int argc, char **argv)
 
     TrainWindow tw;
     tw.automated = automated;
+    tw.visibleBenchmark = options.mode == AppControl::Mode::Benchmark &&
+                          environmentSays("ROLLERCOASTERS_VISIBLE_BENCHMARK", "1");
     tw.vulkanValidation = options.mode == AppControl::Mode::Doctor ||
                           options.mode == AppControl::Mode::Screenshot ||
                           environmentSays("ROLLERCOASTERS_VULKAN_VALIDATION", "1");
@@ -510,6 +512,13 @@ int main(int argc, char **argv)
         }
         tw.useSavedGraphics(integrated);
     }
+    // NGX and Streamline must be selected before GLFW creates the Vulkan surface.
+    const int dlss = options.video.get(&GraphicsSettings::dlss);
+    if (dlss >= 0)
+        tw.settings.graphics.dlss = dlss;
+    const int generation = options.video.get(&GraphicsSettings::frameGeneration);
+    if (generation >= 0)
+        tw.settings.graphics.frameGeneration = generation;
     bool opened = tw.open(error, renderer == AppControl::Renderer::Vulkan);
     if (!opened && renderer == AppControl::Renderer::Vulkan && !automated)
     {

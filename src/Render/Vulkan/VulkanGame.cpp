@@ -17,7 +17,7 @@ namespace
 const char *const kNoWorld = "The world could not go onto the card: ";
 }
 
-bool VulkanGame::load(std::string &error)
+bool VulkanGame::load(std::string &error, VulkanFrameGeneration *generation)
 {
     // volk finds the Vulkan loader; GLFW is told (before glfwInit) to use
     // the same one rather than opening it a second time on its own.
@@ -26,6 +26,8 @@ bool VulkanGame::load(std::string &error)
         error = "the Vulkan loader (vulkan-1.dll / libvulkan.so.1) was not found";
         return false;
     }
+    if (generation)
+        generation->load();
     glfwInitVulkanLoader(vkGetInstanceProcAddr);
     return true;
 }
@@ -81,6 +83,7 @@ VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack
 
 void VulkanGame::loadWorld(const VulkanScene::Order &order)
 {
+    m_renderer.generation().pause();
     if (m_loader.joinable())
         leaveWorld(); // (the other island asked for while this one loads)
     std::unique_ptr<VulkanScene> left = std::move(m_scene);
@@ -132,6 +135,7 @@ void VulkanGame::finishLoading()
 
 void VulkanGame::leaveWorld()
 {
+    m_renderer.generation().pause();
     if (m_loader.joinable())
     {
         m_scene->cancelLoad();
@@ -147,6 +151,7 @@ void VulkanGame::leaveWorld()
 bool VulkanGame::draw(const float clear[4], const VulkanScene::Frame *world, const ui::Gui &gui,
                       std::string &error)
 {
+    m_renderer.setGenerationScene(world && world->frameGeneration && world->sun && !world->frozen);
     m_gui.set(gui);
     m_guiBegin.setRenderer(&m_renderer);
     m_guiEnd.setRenderer(&m_renderer);

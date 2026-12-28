@@ -10,6 +10,7 @@ out/verify/, which is not committed.
   pwsh -File scripts/control-app.ps1 smoke -Only cameras   # the scenarios named cameras-*
   pwsh -File scripts/control-app.ps1 benchmark -Name lit -AppArgs '--camera','world'
   pwsh -File scripts/control-app.ps1 benchmark -Name island-chase   # a fixed scene, see $Benchmarks
+  pwsh -File scripts/control-app.ps1 benchmark -Name fg-4x-validation   # foreground, RTX 50 + Vulkan SDK
   pwsh -File scripts/control-app.ps1 start -AppArgs '--camera','fly'
   pwsh -File scripts/control-app.ps1 stop
   pwsh -File scripts/control-app.ps1 clean
@@ -241,6 +242,18 @@ $Scenarios = @(
     @{ Name = 'light-clouds-off'; Args = @('--clouds', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-clouds-fast'; Args = @('--clouds', 'fast', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-graphics-ultra'; Args = @('--graphics', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-quality'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','quality','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-native'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','off','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-settings'; Args = @('--renderer','vulkan','--frame-generation','on','--dlss','dlaa','--graphics','high','--frames','8','--menu','video'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-multi'; Args = @('--renderer','vulkan','--frame-generation','4x','--dlss','quality','--graphics','high','--size','1920x1080','--frames','36','--camera','chase','--u','44'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-multi-settings'; Args = @('--renderer','vulkan','--frame-generation','6x','--dlss','dlaa','--graphics','high','--frames','8','--menu','video'); Expect = 0; Shot = $true }
+    @{ Name = 'fg-invalid'; Args = @('--frame-generation','7x'); Expect = 2; Shot = $true }
+    @{ Name = 'dlss-settings'; Args = @('--renderer', 'vulkan', '--dlss', 'quality', '--graphics', 'high', '--frames', '8', '--menu', 'video'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-motion-land'; Args = @('--renderer','vulkan','--dlss','quality','--graphics','high','--frames','18','--fly','-22,161,256,0,0'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-motion-reef'; Args = @('--renderer','vulkan','--dlss','dlaa','--graphics','high','--frames','18','--tour-at','81.5','--director'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-quality'; Args = @('--renderer', 'vulkan', '--dlss', 'quality', '--graphics', 'high', '--frames', '32', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-dlaa'; Args = @('--renderer', 'vulkan', '--dlss', 'dlaa', '--graphics', 'high', '--frames', '32', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'dlss-invalid'; Args = @('--dlss', 'turbo'); Expect = 2; Shot = $true }
     @{ Name = 'light-render-scale-50'; Args = @('--render-scale', '50', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'demo-pause'; Args = @('--menu', 'pause', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }
@@ -308,6 +321,8 @@ $Scenarios = @(
 # east side towards the sea, Graphics: High (shadows, bloom, SSAO) with the
 # water and its reflection, 15:00, 1475 x 900.
 $Benchmarks = @{
+    'fg-4x-validation' = @('--renderer','vulkan','--graphics','high','--camera','chase','--u','44',
+        '--dlss','quality','--frame-generation','4x','--size','1920x1080','--frames','180')
     'ride-track' = @('--camera', 'train', '--u', '32', '--time', '12', '--frames', '360',
         '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080')
     'island-chase' = @('--camera', 'chase', '--u', '44', '--time', '15', '--size', '1475x900',
@@ -377,7 +392,49 @@ function Invoke-Program([string] $program, [string[]] $arguments, [string] $logN
     & $program @arguments *> $log
     $code = $LASTEXITCODE
     Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" }
+    if ($env:ROLLERCOASTERS_VULKAN_VALIDATION -eq '1' -and
+        (Select-String -LiteralPath $log -SimpleMatch 'Vulkan validation error:' -Quiet)) {
+        throw "Vulkan validation failed. See $log"
+    }
     return $code
+}
+
+# Unlike screenshots, this must actually generate frames on a foreground display.
+function Invoke-GenerationCheck([string] $program, [string[]] $arguments) {
+    $previous = @{}
+    try {
+        foreach ($key in 'ROLLERCOASTERS_VISIBLE_BENCHMARK', 'ROLLERCOASTERS_VULKAN_VALIDATION', 'VK_LAYER_VALIDATE_SYNC') {
+            $previous[$key] = [Environment]::GetEnvironmentVariable($key)
+            [Environment]::SetEnvironmentVariable($key, '1')
+        }
+        $code = Invoke-Program $program $arguments $Name
+    } finally {
+        foreach ($key in $previous.Keys) {
+            [Environment]::SetEnvironmentVariable($key, $previous[$key])
+        }
+    }
+    if ($code -ne 0) { return $code }
+    $log = Join-Path $VerifyDir "$Name.log"
+    $output = Get-Content -LiteralPath $log -Raw
+    foreach ($required in @('Benchmark focus: yes', 'Frame Generation configured: 4x', 'DLSS active (mode 2)',
+                            'Vulkan validation summary: 0 errors, 0 warnings')) {
+        if (!$output.Contains($required)) { throw "Missing '$required'. See $log" }
+    }
+    if ($output -notmatch 'FG sync: [1-9]\d* presents via per-image semaphores' -or
+        $output -notmatch 'FG sync: [1-9]\d* initial layouts, [1-9]\d* transfer dependencies, [1-9]\d* buffer fills') {
+        throw "The Streamline synchronization layer did not cover the expected operations. See $log"
+    }
+    if ($output -notmatch 'Frame Generation session: (\d+) rendered, (\d+) presented') {
+        throw "No Frame Generation session. See $log"
+    }
+    $rendered = [int]$Matches[1]
+    $presented = [int]$Matches[2]
+    # Allow the driver to skip interpolation during warmup and occasional slow frames.
+    if ($rendered -lt 180 -or $presented -lt 3.8 * $rendered -or $presented -gt 4 * $rendered) {
+        throw "Expected approximately 4x over at least 180 frames. See $log"
+    }
+    Write-Host ('PASS 4x Frame Generation ({0:F2}x), Vulkan validation clean' -f ($presented / $rendered))
+    return 0
 }
 
 function Invoke-Scenario([string] $program, [hashtable] $scenario, [hashtable] $fixtures) {
@@ -433,7 +490,12 @@ switch ($Command) {
         $report = Join-Path $VerifyDir "$Name.txt"
         Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue
         $scene = if ($Benchmarks.ContainsKey($Name)) { @($Benchmarks[$Name]) } else { @() }
-        $code = Invoke-Program (Find-Program) (@('--benchmark', $report) + $scene + $AppArgs) $Name
+        $arguments = @('--benchmark', $report) + $scene + $AppArgs
+        if ($Name -eq 'fg-4x-validation') {
+            $code = Invoke-GenerationCheck (Find-Program) $arguments
+        } else {
+            $code = Invoke-Program (Find-Program) $arguments $Name
+        }
         if ($code -eq 0) { Write-Host "Report: $([IO.Path]::GetRelativePath($ProjectRoot, $report))" }
         exit $code
     }

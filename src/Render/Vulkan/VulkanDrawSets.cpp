@@ -7,6 +7,7 @@
 *************************************************************************/
 #include "VulkanDrawSets.h"
 
+#include <algorithm>
 #include <cstring>
 
 using VulkanResources::destroyBuffer;
@@ -20,6 +21,14 @@ bool VulkanDrawSets::start(VulkanRenderer &renderer, uint32_t pictures, std::str
     if (!makeSetLayouts(error))
         return false;
 
+    if (renderer.dlssCapable())
+    {
+        VkPhysicalDeviceProperties card{};
+        vkGetPhysicalDeviceProperties(renderer.physicalDevice(), &card);
+        m_maxBias = card.limits.maxSamplerLodBias;
+        m_detail.resize(pictures);
+        pictures *= 2;
+    }
     const uint32_t frames = VulkanRenderer::kMaxFramesInFlight * VulkanSun::kPasses;
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, pictures}};
@@ -132,6 +141,59 @@ void VulkanDrawSets::pointAt(VkDescriptorSet set, const VkDescriptorImageInfo &p
     vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
 }
 
+void VulkanDrawSets::invalidateDetail(size_t index)
+{
+    if (index < m_detail.size())
+        m_detail[index].view = VK_NULL_HANDLE;
+}
+
+VkDescriptorSet VulkanDrawSets::detailed(size_t index, VkDescriptorSet original, VkImageView view,
+                                         bool repeatV, float bias)
+{
+    // Ultra Performance asks for -2.6; Vulkan only promises 2 either way
+    bias = std::clamp(bias, -m_maxBias, m_maxBias);
+    if (bias == 0 || index >= m_detail.size())
+        return original;
+    if (bias != m_bias)
+    {
+        // Only on a mode/size change, never while a previous frame uses
+        // the old samplers. These sets are only bound for the scene.
+        if (m_bias != 0)
+            m_renderer->waitIdle();
+        for (auto &item : m_detail)
+            item.view = VK_NULL_HANDLE;
+        for (auto &sampler : m_samplers)
+        {
+            vkDestroySampler(m_device, sampler, nullptr);
+            sampler = VK_NULL_HANDLE;
+        }
+        m_bias = bias;
+    }
+    auto &sampler = m_samplers[repeatV ? 1 : 0];
+    if (!sampler)
+    {
+        VkSamplerCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        info.maxLod = VK_LOD_CLAMP_NONE;
+        info.mipLodBias = bias;
+        info.addressModeV =
+            repeatV ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (vkCreateSampler(m_device, &info, nullptr, &sampler) != VK_SUCCESS)
+            return original;
+    }
+    auto &item = m_detail[index];
+    if (item.view != view)
+    {
+        std::string error;
+        if (!item.set && !addPicture(item.set, error))
+            return original;
+        pointAt(item.set, {sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+        item.view = view;
+    }
+    return item.set;
+}
+
 bool VulkanDrawSets::makeLayout(VkDescriptorSetLayout sun, const VkPushConstantRange &constants,
                                 std::string &error)
 {
@@ -167,6 +229,13 @@ void VulkanDrawSets::stop()
         }
     if (m_pool != VK_NULL_HANDLE)
         vkDestroyDescriptorPool(m_device, m_pool, nullptr); // and its sets
+    m_detail.clear();
+    for (auto &sampler : m_samplers)
+    {
+        vkDestroySampler(m_device, sampler, nullptr);
+        sampler = VK_NULL_HANDLE;
+    }
+    m_bias = 0;
     if (m_pictureLayout != VK_NULL_HANDLE)
         vkDestroyDescriptorSetLayout(m_device, m_pictureLayout, nullptr);
     if (m_frameLayout != VK_NULL_HANDLE)

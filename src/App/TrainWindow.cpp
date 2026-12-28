@@ -174,12 +174,23 @@ TrainWindow::~TrainWindow()
 //
 // * The window and its OpenGL context
 //========================================================================
-bool TrainWindow::open(std::string &error, bool useVulkan)
+bool TrainWindow::open(std::string &error, bool useVulkan, bool allowGeneration)
 {
     glfwSetErrorCallback(reportGlfwError);
     // Vulkan: its loader first, for GLFW to use (before glfwInit)
-    if (useVulkan && !VulkanGame::load(error))
-        return false;
+    if (useVulkan)
+    {
+        vulkan = std::make_unique<VulkanGame>();
+        vulkan->renderer().allowDlss(!automated || settings.graphics.dlss != 0 ||
+                                     settings.graphics.frameGeneration);
+        if (!VulkanGame::load(error, allowGeneration && settings.graphics.frameGeneration
+                                         ? &vulkan->renderer().generation()
+                                         : nullptr))
+        {
+            vulkan.reset();
+            return false;
+        }
+    }
 #ifndef _WIN32
     // Nothing in the program takes typed text, and an input method (a
     // Chinese one through IBus or Fcitx) would catch W A S D for its
@@ -221,7 +232,7 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     // F11 on Linux makes it a fullscreen window (switchFullscreen), which
     // GLFW would otherwise minimise whenever another window takes the focus.
     glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
-    if (automated)
+    if (automated && !visibleBenchmark)
         glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
     // The start size grows with the display's scaling (150 % makes it half
     // as big again); the interface's GUI scale follows the window.
@@ -236,13 +247,23 @@ bool TrainWindow::open(std::string &error, bool useVulkan)
     }
     if (useVulkan)
     {
-        vulkan = std::make_unique<VulkanGame>();
         if (!vulkan->start(window, error, vulkanValidation))
         {
+            const bool retry = allowGeneration && settings.graphics.frameGeneration;
+            const std::string why = vulkan->renderer().generation().status();
             vulkan.reset();
             glfwDestroyWindow(window);
             window = nullptr;
             glfwTerminate();
+            // If the optional proxy cannot start on this driver, preserve
+            // Vulkan and DLSS SR. Retry exactly once with the system loader.
+            if (retry && open(error, true, false))
+            {
+                vulkan->renderer().generation().unavailable(why.empty() ? "FG startup failed"
+                                                                        : why);
+                error.clear();
+                return true;
+            }
             return false;
         }
     }
@@ -364,12 +385,28 @@ void TrainWindow::run()
     // for 1 ms: the cap's waits (8.3 ms at 120) would come out as 15.6.
     const bool fineClock = timeBeginPeriod(1) == TIMERR_NOERROR;
 #endif
-    // Automated runs (--doctor, --screenshot, --benchmark) stay in the hidden
-    // window created in open() so smoke tests do not pop up or steal focus.
-    if (!automated)
+    // Only an explicitly visible benchmark can measure Frame Generation:
+    // the driver suspends interpolation while the window is unfocused.
+    if (!automated || visibleBenchmark)
     {
         glfwShowWindow(window);
         glfwFocusWindow(window);
+        if (visibleBenchmark)
+        {
+            const double deadline = glfwGetTime() + 30.0;
+            // GLFW focus can be local to our input queue even when another
+            // process owns the foreground window and DLSS-G stays idle.
+            const auto focused = [this]() {
+#ifdef _WIN32
+                return GetForegroundWindow() == glfwGetWin32Window(window);
+#else
+                return glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE;
+#endif
+            };
+            while (!glfwWindowShouldClose(window) && !focused() && glfwGetTime() < deadline)
+                glfwWaitEventsTimeout(0.1);
+            std::printf("Benchmark focus: %s\n", focused() ? "yes" : "no");
+        }
     }
     while (!glfwWindowShouldClose(window))
     {
@@ -400,6 +437,8 @@ void TrainWindow::run()
             wait = std::min(wait, frameDue);
         if (m_fullscreenAsked >= 0)
             wait = 0.0;
+        if (vulkan && shown && frameDue <= 0)
+            vulkan->renderer().generation().simulationStart();
         pumpEvents(wait);
         {
             PerfScope update(PerfStage::Update);
@@ -520,6 +559,8 @@ void TrainWindow::setFullscreen(bool on)
 
 void TrainWindow::switchFullscreen()
 {
+    if (vulkan && m_fullscreenAsked >= 0)
+        vulkan->renderer().generation().pause();
     const int asked = m_fullscreenAsked;
     m_fullscreenAsked = -1;
     if (asked < 0 || !window)

@@ -44,6 +44,11 @@ class VulkanDrawSets
     bool addPicture(VkDescriptorSet &set, std::string &error);
     // Points a set 1 at a picture. (No frame in flight may be using it.)
     void pointAt(VkDescriptorSet set, const VkDescriptorImageInfo &picture) const;
+    // Alternate set for a mipmapped block or rail. Shadows and reflections
+    // retain the original sampler, including when drawn in this same frame.
+    VkDescriptorSet detailed(size_t index, VkDescriptorSet original, VkImageView view, bool repeatV,
+                             float bias);
+    void invalidateDetail(size_t index);
     // The pipeline layout: sets 0 and 1, the sun's where there is one
     // (VK_NULL_HANDLE: none), and the push constants (size 0: none).
     bool makeLayout(VkDescriptorSetLayout sun, const VkPushConstantRange &constants,
@@ -70,6 +75,15 @@ class VulkanDrawSets
     }
 
   private:
+    struct Detail
+    {
+        VkDescriptorSet set{};
+        VkImageView view{};
+    };
+    std::vector<Detail> m_detail;
+    VkSampler m_samplers[2]{};
+    float m_bias = 0;
+    float m_maxBias = 0; // the card's maxSamplerLodBias
     struct FrameBuffer
     {
         VkBuffer buffer = VK_NULL_HANDLE;

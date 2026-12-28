@@ -121,3 +121,16 @@
 故事的光與字幕用 `smoke -Only story` 檢查，下方的字幕依 README 的表（`story-ember` 還在淡入，`story-back` 的字幕要再過一瞬間才出現）：`story-start` 光很小、`story-ember` 橘色光點從熔岩湖飛向光、`story-fear` 光縮小在車邊、`story-whale` 青色光點從巨鯨落下、`story-dark` 光熄成灰塊、`story-back` 收過的四種顏色爆開，晶石的紫色光點正飛向光、`story-home` 光仍在車前且煙火是它帶的顏色、`story-dragon` 黑龍在左側水面上閉嘴跟著光、`story-end` 白星在橘球中央且黑龍在左側天空。播放時按 F1 隱藏字幕、再按顯示，暫停時也有效。從演出時間 90 秒連續播放到 99 秒，確認約 94 秒熄燈時配樂變輕、仍聽得見鐘聲，約 95.8 秒平滑恢復原音量，每得到一種顏色的鐘聲比前一次多一個音。
 
 手動看完整一圈，確認載入不偷跑、山頂減速、俯衝後視野復原、入水後光線仍亮、煙火在前方。P 暫停與續播，終點停車再按 P 重播，Esc 回普通模式。改一個控制點確認展示按鈕停用，Undo 後可用。
+
+## NVIDIA DLSS
+
+- Windows x64、RTX、NGX、Vulkan 與 Shader 的組合下，進入世界，Esc → Video Settings 第二排左側選 DLSS。右邊確認輸入、輸出尺寸。依序選 Quality、DLAA、Off，切相機、縮放視窗、換世界。關閉時應回復先前的 Render Scale。
+- `smoke -Only dlss` 的 `dlss-settings` 看選單，`dlss-quality` 與 `dlss-dlaa` 看同一段軌道，`dlss-invalid` 要結束碼 2 且沒有截圖。檢查成功日誌有 `DLSS active`。沒有 SDK 或相容硬體時應顯示退回狀態，畫面正常仍不代表有啟用。
+
+## Frame Generation
+
+先在有 Khronos 驗證層及 4× 硬體的 Windows 執行 `pwsh -File scripts/control-app.ps1 benchmark -Name fg-4x-validation`，取得焦點並保持到測試完成。Windows Streamline 版本的 `fgsync` 子目錄應含 DLL 與 JSON。前景補幀時確認 stderr 有 `FG sync` 和非零呈現次數。對照開關驗證層兩次結果，`initial layouts`、`transfer dependencies` 和 `buffer fills` 應大於零。檢查呈現 semaphore、Reflex 共用交換鏈、影像轉換、複製與填值均無驗證錯誤。
+
+- Windows、RTX、Vulkan、Shader 和 Streamline。在 Video Settings 第三排從 Off 切到 2x 或更高倍率，確認詢問重開。選 No 不要立刻關窗，下次重開後保留設定。進入世界，確認按 Esc 暫停，回到遊戲後恢復，測試切換 DLSS、關閉 FG、F11、視窗縮放及回標題再進入。
+- `smoke -Only fg` 包含 `fg-settings`、`fg-native`、`fg-quality`、`fg-multi`、`fg-multi-settings` 和 `fg-invalid`。檢查選單行高、文字、車軌與天空，非法倍數應回傳 2 且沒有截圖。缺 SDK、OpenGL 與 Classic 要保留正常畫面。
+- 隱藏視窗有可能完全不補幀。照 operations 的前景 benchmark 步驟，必須確認 `Benchmark focus: yes`、`Frame Generation active` 且 presented / rendered 接近所選倍率。測試左右鍵循環及不同倍率暫停與恢復。檢查驗證層輸出及切換後的閃爍、重影與 UI 清晰度。

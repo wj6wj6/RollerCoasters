@@ -140,6 +140,7 @@ bool VulkanTerrain::makeTextures(std::vector<Picture> pictures, std::string &err
 // Points texture t's set at its image, with its sampler.
 void VulkanTerrain::writeTextureSet(size_t t)
 {
+    m_sets.invalidateDetail(t);
     m_sets.pointAt(m_textures[t].set, {*m_samplers[t], m_textures[t].image.view,
                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
 }
@@ -716,6 +717,8 @@ void VulkanTerrain::dropWorld()
     m_vertexMemory = m_indexMemory = VK_NULL_HANDLE;
     m_indexQuads = 0;
     m_vertexBytes = 0;
+    m_motionSequence = 0;
+    m_visible.clear();
     m_chunks.clear();
     m_hasWater = m_hasGlass = false;
     for (bool &recorded : m_recorded)
@@ -736,6 +739,15 @@ void VulkanTerrain::setMoving(const LandWorld::PackedChunk &chunk)
         dropWorld();
         m_moving = true;
     }
+    m_previousRanges.clear();
+    m_previousMoving.clear();
+    if (m_keepMoving && !m_chunks.empty())
+    {
+        m_previousRanges.swap(m_chunks.front().solid);
+        m_previousMoving.swap(m_movingVertices);
+    }
+    m_keepMoving = false;
+    m_visible.clear();
     m_chunks.clear();
     Chunk moving;
     for (int k = 0; k < 3; ++k)
@@ -792,7 +804,9 @@ void VulkanTerrain::dropMoving()
         destroyBuffer(m_device, buffer.buffer, buffer.memory); // (unmapped with its memory)
         buffer = MovingBuffer();
     }
-    m_moving = false;
+    m_moving = m_keepMoving = false;
+    m_previousRanges.clear();
+    std::vector<BlockMesh::PackedVertex>().swap(m_previousMoving);
     std::vector<BlockMesh::PackedVertex>().swap(m_movingVertices);
     m_movingError.clear();
 }
@@ -812,7 +826,9 @@ VkBuffer VulkanTerrain::vertexBuffer(int frame)
     MovingBuffer &buffer = m_movingBuffers[frame];
     if (buffer.version == m_movingVersion)
         return buffer.buffer;
-    const size_t bytes = m_movingVertices.size() * sizeof(BlockMesh::PackedVertex);
+    const size_t current = m_movingVertices.size() * sizeof(BlockMesh::PackedVertex);
+    const size_t previous = m_previousMoving.size() * sizeof(BlockMesh::PackedVertex);
+    const size_t bytes = current + previous;
     if (bytes > buffer.capacity)
     {
         destroyBuffer(m_device, buffer.buffer, buffer.memory);
@@ -834,7 +850,10 @@ VkBuffer VulkanTerrain::vertexBuffer(int frame)
         }
         buffer.capacity = bytes * 2;
     }
-    std::memcpy(buffer.mapped, m_movingVertices.data(), bytes);
+    std::memcpy(buffer.mapped, m_movingVertices.data(), current);
+    if (previous)
+        std::memcpy(static_cast<char *>(buffer.mapped) + current, m_previousMoving.data(),
+                    previous);
     buffer.version = m_movingVersion;
     m_movingError.clear(); // drawn, whatever failed before
     return buffer.buffer;
@@ -918,6 +937,7 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
         m_materialDraws = 0;
         m_solidDraws = 0;
     }
+    m_visible.clear();
     if (!m_sun || !m_sun->on() || !uploaded() || m_sets.layout() == VK_NULL_HANDLE)
         return 0;
     readyScene(pass.colorFormat, pass.depthFormat);
@@ -931,11 +951,74 @@ int VulkanTerrain::recordScene(VkCommandBuffer commands, int frame,
         return 0;
     const VulkanRenderer::TimeScope timed(m_renderer, commands, m_part);
     Pipelines pipelines;
+    pipelines.mipBias = pass.mipBias;
     pipelines.cutout = m_hdrPipeline;
     pipelines.solid = m_hdrSolidPipeline;
     pipelines.front = frontOf(pass.clip);
     drawChunks(commands, pass.glClip, pipelines);
     return m_drawCalls - before;
+}
+
+// Replay only moving batches in the main view. The fragment shader rejects
+// pixels that did not win the depth test, including holes in cutout foliage.
+void VulkanTerrain::recordMotion(const VulkanDlss::Motion &motion)
+{
+    if (!m_sun)
+        return;
+    const float seconds = m_sun->seconds();
+    const float prior = m_previousSeconds;
+    m_previousSeconds = seconds;
+    const bool continuous = m_motionSequence + 1 == motion.sequence;
+    m_motionSequence = motion.sequence;
+    m_keepMoving = m_moving;
+    if (motion.reset || !continuous || m_visible.empty() || !m_indexBuffer)
+        return;
+    const auto vertices = vertexBuffer(motion.frame);
+    if (!vertices)
+        return;
+    const auto cmd = motion.commands;
+    const VkBuffer streams[] = {vertices, vertices};
+    // 128-byte push limit: the previous depth row isn't needed for XY motion.
+    float data[32]{};
+    std::memcpy(data, motion.current, 16 * sizeof(float));
+    for (int col = 0; col < 4; ++col)
+    {
+        data[16 + col] = motion.previous[4 * col];
+        data[20 + col] = motion.previous[4 * col + 1];
+        data[24 + col] = motion.previous[4 * col + 3];
+    }
+    data[28] = seconds;
+    data[29] = prior;
+    data[30] = m_moving ? 1.0f : 0.0f;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, motion.terrain);
+    vkCmdPushConstants(cmd, motion.layout,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(data),
+                       data);
+    vkCmdBindIndexBuffer(cmd, m_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    const VkDeviceSize stride = sizeof(BlockMesh::PackedVertex);
+    for (const Chunk *chunk : m_visible)
+    {
+        if (!m_moving && !chunk->sways)
+            continue;
+        for (const auto &range : m_moving ? chunk->solid : chunk->plant)
+        {
+            const VkDeviceSize first = static_cast<VkDeviceSize>(range.first) * stride;
+            VkDeviceSize offsets[] = {first, first};
+            if (m_moving)
+            {
+                // A changing particle count may shift every later batch.
+                const auto it = std::find_if(
+                    m_previousRanges.begin(), m_previousRanges.end(), [&](const Range &r) {
+                        return r.texture == range.texture && r.count == range.count;
+                    });
+                if (it == m_previousRanges.end())
+                    continue;
+                offsets[1] = m_vertexBytes + static_cast<VkDeviceSize>(it->first) * stride;
+            }
+            vkCmdBindVertexBuffers(cmd, 0, 2, streams, offsets);
+            vkCmdDrawIndexed(cmd, static_cast<uint32_t>(range.count / 4 * 6), 1, 0, 0, 0);
+        }
+    }
 }
 
 // Step 9c, after recordScene into the same picture (its pass's uniform
@@ -1171,8 +1254,14 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
                         vkCmdSetFrontFace(commands, pipelines.front);
                     pipeline = want;
                 }
+                const auto &picture = m_textures[draw.texture];
+                const VkDescriptorSet set =
+                    m_samplers[draw.texture] == &m_clamp
+                        ? picture.set
+                        : m_sets.detailed(draw.texture, picture.set, picture.image.view,
+                                          m_samplers[draw.texture] == &m_repeat, pipelines.mipBias);
                 vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(),
-                                        1, 1, &m_textures[draw.texture].set, 0, nullptr);
+                                        1, 1, &set, 0, nullptr);
                 bound = draw.texture;
             }
             pushMaterial(commands, draw.material, pushed);

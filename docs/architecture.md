@@ -38,6 +38,17 @@ flowchart LR
     VkSets --> VkRes[VulkanResources / 上傳 buffer 與貼圖、pipeline]
     VkScene --> VkSea[VulkanSea / 天空與海面：HDR、反射、折射複本、色調映射；水下的光柱、霧、氣泡]
     VkSea -->|Overlay prepare + record| VkRenderer
+    VkRenderer -->|查詢 Vulkan 擴充與裝置支援| VkDlss[VulkanDlss / NGX 超解析度或 DLAA]
+    VkSea -->|HDR、深度、每幀相機| VkDlss
+    VkDlss -->|無抖動相機、深度、運動向量| VkFG[VulkanFrameGeneration / Streamline DLSS-G]
+    VkRenderer -->|無介面的色調映射結果與獨立介面| VkFG
+    VkRenderer -->|設定倍率減一，依裝置上限限制生成幀數| VkFG
+    VkFG -->|Reflex 與交換鏈呈現| VkSync[FgSync / 遊戲專用 Vulkan 同步層]
+    VkFG -->|NGX 影像轉換與緩衝區寫入| VkSync
+    VkSync -->|每張影像獨立的呈現 semaphore| VkDisplay[螢幕]
+    VkRide -->|列車部件的前後矩陣| VkDlss
+    VkTerrain -->|動態頂點與植被風擺時間| VkDlss
+    VkDlss -->|視窗大小的 HDR，交給色調映射| VkSea
     VkTerrain -->|Drawer| VkSea
     VkRide -->|Drawer| VkSea
     VkSea -->|setPass| VkSun
@@ -58,6 +69,7 @@ flowchart LR
     VkLife -->|seaLife、材質包與演出圖集| Ocean
     VkLife -->|Drawer| VkSea
     VkLife --> VkSets
+    VkLife -->|海中生物的前後矩陣| VkDlss
     VkRenderer --> Probe
     Main --> Saved[SavedOptions / data/options.txt：選用的 renderer 與 Video Settings]
     Menu --> Saved
@@ -304,6 +316,9 @@ flowchart LR
 | `src/Render/Vulkan/VulkanRayLight.h/.cpp` | 光線追蹤的間接光（ADR 0037 第 3 期，`RT Indirect Light`），`VulkanSun` 擁有，`VulkanSea::prepare()` 在畫場景前呼叫 `VulkanSun::traceLight()`：相機看到的深度（`Caster::recordShadow()` 換成相機的矩陣）、半解析度的光線（`rayLight.frag`，和上一幀累積）、沿表面模糊（`rayLightBlur.frag`）、放大（`rayLightSpread.frag`），`sun.frag` 從 set 2 的 binding 6、7 讀。開 `RT Shadows` 時也畫那張深度。資源在世界載入時建立（`VulkanSun::readyLight()`），玩到一半才開就在那一幀。`RayLightCheck` 檢查。 |
 | `src/Render/Vulkan/VulkanShadowTiles.h/.cpp` | 光線追蹤開著時，把一張陰影圖切成小格（細圖 256×256 格、粗圖 512×512 格），每格記最近與最遠的深度（`shadowTiles.frag`），`VulkanSun` 擁有兩個（細圖、粗圖），放在 set 2 的 binding 8、9。`shaders/rayMaps.glsl` 用它和陰影圖決定哪些像素不用對整座島射光線（[ADR 0041](adr/0041-shadow-maps-before-rays.md)）。 |
 | `src/App/StillPicture.h`、`src/Render/Vulkan/VulkanAverage.h/.cpp` | `Path Tracing`（ADR 0037 第 4 期）。`StillPicture`：純算術，`VulkanScene::frame()` 每幀把相機與其他會影響畫面的東西告訴它，它回答這是靜止畫面的第幾張（0：還在動），並給相機不到一個像素的位移（`StillPictureCheck`）。`VulkanAverage`：`VulkanSea` 在 bloom 之前把這張 HDR 畫面加進平均，再放回原處。張數經 `VulkanSun::setSample()` 進 `Sun` uniform，讓陰影與間接光（`rayPath.frag`，最多彈 8 次）每張用別的亂數。 |
+| `src/Render/Vulkan/FgSync.cpp`、`FgSync.json` | [ADR 0044](adr/0044-vulkan-frame-generation.md)。只供 Windows Streamline 的單實例、單裝置呈現路徑使用。依交換鏈與影像索引管理呈現 semaphore，序列化 Reflex 標記和呈現操作，補上 DLSS-G 複製與清除所需的同步。 |
+| `src/Render/Vulkan/VulkanFrameGeneration.h/.cpp` | [ADR 0044](adr/0044-vulkan-frame-generation.md)。管理 Streamline、Reflex 與 DLSS-G，依裝置能力套用 2× 到 6× 的固定倍率。將場景資料轉成螢幕座標，分開傳入場景與介面，逐幀統計實際呈現數量。 |
+| `src/Render/Vulkan/VulkanDlss.h/.cpp` | [ADR 0043](adr/0043-vulkan-dlss.md)。管理 NGX、取樣偏移、歷史與運動向量。VulkanSea 在色調映射前重建 HDR，VulkanRide、VulkanTerrain 與 VulkanSeaLife 補上列車、陸地物件、植被與海中生物的運動，VulkanDrawSets 給地形與鋼軌額外的貼圖取樣器。 |
 | `src/Render/Vulkan/VulkanSea.h/.cpp` | Vulkan 搬遷的步驟 8a：World > Water（Lighting 開）的天空與海面，和 `PostEffects` 一樣畫：`prepare()` 先把場景（`Drawer::recordScene()`：`VulkanTerrain`、`VulkanRide` 用 `sun.frag` 的 HDR 分支）鏡射畫進半解析度的反射圖，再畫進 `R16G16B16A16_SFLOAT` 的場景圖（天空先畫），複製一份顏色與深度給折射讀，再把海面網格畫回場景圖；`record()` 把它色調映射進視窗。這些 pass 保留 OpenGL 的列方向（只改深度範圍），OpenGL 的 shader 才能原樣用；每次換用途一個 barrier。`SeaParityCheck` 與 OpenGL 的 `PostEffects` 比對。步驟 8d 起相機在水下時，`VulkanSeaUnderwater.cpp`（同一個類別）在海面之後畫水下的後製：光柱圖、半解析度的光柱、深度感知模糊、先吃掉紅色的霧，都是全螢幕 pass（共用 `seaQuad.vert`）；微粒與氣泡在場景那一趟畫成點。步驟 8e 起海之後再複製一次場景，用第二份 uniform（`uIsland` 1）畫陸上的水。步驟 9a 起場景之後的全螢幕 pass 在 `VulkanSeaPost.cpp`。步驟 10d 起場景與反射多畫一張 RGBA16F 的材質圖（`kMaterialFormat`），陸上的水之後追蹤特殊材質的螢幕空間反射。步驟 10n 起場景的天空在島與海床之後才畫（`setDrawers(…, ground)`，深度 1、`LESS_OR_EQUAL`）。 |
 | `src/Render/Vulkan/VulkanSeaPost.cpp` | Vulkan 搬遷的步驟 9a，`VulkanSea` 的一部分：場景之後的全螢幕 pass，和 `PostEffects` 的 `copyScene(true)`、`finish()` 一樣：夜裡（水面上）把場景複本縮成四分之一、模糊兩次，給海讀（`uMurk`）；Bloom 開時亮部縮成一半、模糊三次；God Rays 開時往太陽走過深度的光束（ADR 0032 第 2 期起兩者分開）；最後一個 pass 加上去。步驟 9b 起場景一畫完就做 SSAO（從深度算、模糊、乘進場景）與濕地面（複製場景、按 alpha 疊上反射），Water 關時也畫這些圖（沒有海；ADR 0032 第 2 期起太陽開著就一律經過這些圖，天空與色調映射不再要 Water、Bloom 或 SSAO）。步驟 9c 在陸上的水之後畫雨絲（線，微粒的 shader）。預覽的 O／`Bloom`、A／`SSAO` 開關。 |
 | `src/Render/Common/SeaGlsl.h/.cpp` | 海面與陸地水面共用一份 GLSL。Vulkan 只在海面管線將 kOpenSea 特化為 true，陸地水面保留 uIsland 判斷，讓驅動程式在建立管線時去掉不使用的分支。一般與光追版本都沿用相同的 uniform 配置，頂點著色器與 OpenGL 仍讀取 uIsland。海的 GLSL（天空、海面、色調映射等，`PostEffects` 用的原文），與 `port()`：把 OpenGL 的 GLSL 1.20 轉成 Vulkan 的 GLSL 4.50（uniform 照 std140 排成一個 block 並記下 offset、sampler 各一個 binding、varying 給 location、改名），`shaderFiles()` 是 `src/Render/shaders/` 裡二十個產生的檔案（8a 六個、8d 六個、9a 四個、9b 的 `ssao`、`aoApply`、`wet.frag`、10d 的 `materials.frag`）；10d 起天空與海面多一個輸出寫進場景的第二張圖。 |
