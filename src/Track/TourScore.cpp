@@ -181,7 +181,7 @@ struct Arrangement
                     if (k != 3 && k != 6)
                         add(p.harmony[(static_cast<size_t>(k) + i) % 3] - (lava ? 12 : 0),
                             length * (k + 0.5) / 8, (k % 3 == 0 ? 0.058 : 0.033),
-                            k % 2 ? -0.30 : 0.3, 0);
+                            k % 2 != 0 ? -0.30 : 0.3, 0);
             }
             if (reef && p.cue != 80)
                 add(p.harmony[1] + 12, length * 0.68, 0.034, 0.42, 0);
