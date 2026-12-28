@@ -133,7 +133,7 @@ void addHalt(Batches &batches)
     box(LandTextures::SPRUCE_PLANKS, -3.75f, top - 0.6f, -3.75f, 3.75f, top, 3.75f);
     for (int i = 0; i < 4; ++i)
     {
-        const float px = i % 2 ? 2.5f : -3.75f, pz = i / 2 ? 2.5f : -3.75f;
+        const float px = i % 2 == 1 ? 2.5f : -3.75f, pz = i >= 2 ? 2.5f : -3.75f;
         box(LandTextures::DARK_OAK_SIDE, px, bed, pz, px + 1.25f, top - 0.6f, pz + 1.25f);
     }
     for (int i = 0; i < 2; ++i)
