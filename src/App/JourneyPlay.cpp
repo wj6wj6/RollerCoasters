@@ -141,6 +141,7 @@ void JourneyPlay::enter()
     m_turn = 0.0f;
     m_pitch = kLookDown;
     m_back = kBehind;
+    m_lift = 0.0f;
     m_fov = kFov;
     m_change = 1.0f;
     m_glide = Pnt3f(0.0f, 0.0f, 0.0f);
@@ -454,8 +455,21 @@ void JourneyPlay::moveCamera(float seconds)
                 }
         m_back = back < m_back ? back : m_back + (back - m_back) * eased(seconds, 2.0f);
         m_eye = Pnt3f(over.x - to.x * m_back, over.y - to.y * m_back, over.z - to.z * m_back);
-        m_eye.y = (std::max)(m_eye.y, 1.0f);
-        m_forward = to;
+        // At the foot of a hill the rails behind come down through there: over
+        // them, and looking down at the train.
+        float lift = 0.0f;
+        for (float d = 4.0f; d <= m_back + 4.0f; d += 2.0f)
+        {
+            const Pnt3f rail = m_game.line().place(m_game.distance() - 12.0f - d).at;
+            const float part = (std::min)(1.0f, d / m_back);
+            const float x = over.x - to.x * d, z = over.z - to.z * d;
+            if (hypotf(rail.x - x, rail.z - z) < 7.0f)
+                lift = (std::max)(lift, (rail.y + 5.0f - (over.y - to.y * d)) / part);
+        }
+        m_lift += (lift - m_lift) * eased(seconds, lift > m_lift ? 6.0f : 1.5f);
+        m_eye.y = (std::max)(m_eye.y + m_lift, 1.0f);
+        m_forward = Pnt3f(over.x - m_eye.x, over.y - m_eye.y, over.z - m_eye.z);
+        m_forward.normalize();
         const float fast = smooth(28.0f, 46.0f, fabsf(m_game.speed()));
         m_fov += (kFov + 14.0f * fast - m_fov) * eased(seconds, 2.5f);
     }
@@ -913,7 +927,7 @@ void JourneyPlay::layOut(ui::Gui &gui) const
             if (eye.toScreen(p, x, y) && eye.inWindow(x, y))
                 gui.text(static_cast<int>(x / scale), static_cast<int>(y / scale) - 20, text,
                          {190, 228, 255, 230}, ui::Align::Center);
-            else
+            else if (m_laying || away > 220.0f) // (nearer it is only too high)
             {
                 // left or right of where it looks
                 const float side =

@@ -117,6 +117,7 @@ class JourneyPlay
     float m_heading = 0.0f; // the train's, eased (radians, 0 towards +x)
     float m_turn = 0.0f, m_pitch = 0.0f;
     float m_back = 30.0f; // how far behind the train
+    float m_lift = 0.0f;  // the driving camera over the rails behind
     Pnt3f m_fromEye, m_fromForward;
     float m_change = 1.0f; // from one camera to the other, 1: there
     Pnt3f m_glide;         // still to go with the line's end
