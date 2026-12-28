@@ -9,13 +9,19 @@
                     frame costs (the processor or the graphics card,
                     whichever is slower) and the frame rate that would
                     allow, the processor's and the card's times, the
-                    window, the camera and the switches that cost the most;
+                    slowest hundredth (1% low), what holds the frame rate
+                    where it is, the window and what the picture is drawn
+                    at (DLSS, Render Scale), the memory, the camera and the
+                    switches that cost the most; with Frame Generation the
+                    pictures the screen gets a second as well;
                   - top right: every phase of the frame and every part of
                     the scene with its processor and graphics card time in
                     milliseconds, a bar for its share of the frame;
-                  - bottom left: the last frames' costs as a bar graph
-                    with lines at 60 and 30 frames a second, green below
-                    the first, yellow below the second, red above.
+                  - bottom left: the last frames as a bar graph, the cost
+                    in colour (green within 60 frames a second, yellow
+                    within 30, red above) and in grey behind it the time
+                    until the next one came, so a stutter shows even when
+                    the work was quick; lines at 120, 60 and 30.
 
                   Only draws (Ui/Gui.h); the numbers come from PerfStats.
                   Without OpenGL, so tests/PerfStatsCheck.cpp lays it out.
@@ -37,9 +43,15 @@ struct PerfInfo
     std::string glVersion;
     std::vector<std::string> lines; // more lines for the left column (sceneLines())
     bool vsync = true;
-    int maxFps = 0;        // Max FPS (FramePacer), 0 for none
-    bool gpuTimer = false; // the graphics card's times are measured
-    std::string memory;    // PerfStats::memoryLine(), or ""
+    int maxFps = 0;         // Max FPS (FramePacer), 0 for none
+    bool gpuTimer = false;  // the graphics card's times are measured
+    std::string memory;     // PerfStats::memoryLine(), or ""
+    std::string cardMemory; // ... of the graphics card
+    bool moving = true;     // frames come one after another (TrainWindow::moving)
+    // What the picture is drawn at when not at the window's size
+    // (pictureLine), and Frame Generation's state while it is asked for.
+    std::string picture;
+    std::string generation;
 };
 
 namespace PerfOverlay
@@ -51,6 +63,10 @@ std::vector<std::string> sceneLines(const SceneSettings &s);
 // How many points the rails are built from (TrackRenderer):
 // "Rails: 1665 samples, adaptive (fixed: 2977)", or "" when none yet.
 std::string trackLine(int samples, int uniformSamples, int uniformPerSegment, bool adaptive);
+// What holds the frame rate where it is: "Max FPS", "the screen (vsync)",
+// "Frame Generation or the driver", "the driver", "GPU", "CPU", ... or ""
+// before two frames were measured.
+std::string limitedBy(const PerfStats::Summary &s, const PerfInfo &info);
 // The left column's text, top to bottom (also tested on its own).
 std::vector<std::string> leftLines(const PerfStats::Summary &s, const PerfInfo &info, int pixelW,
                                    int pixelH);

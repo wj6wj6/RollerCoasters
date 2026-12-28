@@ -18,6 +18,15 @@
 - F3 是 `KeyBinds` 的 `Performance Screen`（`ui.performance`），與 F1 同在 `Interface` 組；開著時取代左上角按鍵提示，F1 連同它一起隱藏（同方塊遊戲）。
 - `--benchmark <report.txt>`：列車行駛、`glfwSwapInterval(0)`，暖機 30 幀後量 300 幀（`--frames`），寫出平均／最小／95%／最大、各階段與景物的 CPU、GPU 毫秒與前五大成本。`scripts/control-app.ps1 benchmark` 包裝它。
 
+### 追加（2026-12-29）：補幀、瓶頸與 1% low
+
+Frame Generation 與 DLSS 加入後（[ADR 0043](0043-vulkan-dlss.md)、[ADR 0044](0044-vulkan-frame-generation.md)），原本的畫面看不出螢幕實際收到幾張、內部解析度多少，也一律寫 vsync。
+
+- 每幀記下螢幕收到幾張（`PerfStats::presented()`，來自 Streamline 的 `numFramesActuallyPresented`）。fps 仍是遊戲自己畫的幀，補幀後的另寫一行，兩者不混在一起。
+- `1% low` 用幀的間隔而不是成本，因為卡頓常發生在等待裡。取最慢的百分之一平均；不到 100 個間隔不顯示。迴圈在沒有東西會動時只在需要時才畫，那段時間不算間隔（`Frame::steady`）。
+- `Limited by` 只由已有的數字推論：間隔貼著 Max FPS 的週期、間隔明顯長於成本、否則是 CPU 與 GPU 較慢的一個。補幀的 GPU 時間量不到，所以開著時不說是 GPU。
+- 顯示卡記憶體用 `VK_EXT_memory_budget`，每半秒問一次。它只是查詢實體裝置，不必在建立 device 時開啟。OpenGL 沒有跨廠牌的做法，不顯示。
+
 ## 取捨
 
 - 不計 draw call 與三角形數：要包住每個 `glDraw*`／`glBegin`，太侵入；階段與景物的時間已足以指出熱點。

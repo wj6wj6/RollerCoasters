@@ -600,11 +600,23 @@ void GameMenu::drawPerf(TrainWindow &tw, ui::Gui &gui)
     info.glVersion = view.glVersionText;
     info.lines = PerfOverlay::sceneLines(tw.settings);
     info.lines.push_back(trackSamplesText(tw));
-    info.vsync = true;
+    // (Frame Generation shows its pictures without waiting for the screen)
+    info.vsync = !tw.vulkan || tw.vulkan->info().presentMode == "FIFO";
+    info.moving = tw.moving();
+    info.picture = view.pictureLine();
+    info.generation = view.generationLine();
     info.maxFps = tw.automated ? 0 : tw.savedOptions.maxFps; // as TrainWindow::run paces
     info.gpuTimer = view.perfGpuOn;
     info.memory = PerfStats::memoryLine(PerfStats::memory());
-    PerfOverlay::draw(gui, view.perf, info, PerfStats::clock());
+    // the driver is asked for the card's memory twice a second, not each frame
+    const double now = PerfStats::clock();
+    if (now - m_cardMemoryRead >= 0.5)
+    {
+        m_cardMemoryRead = now;
+        m_cardMemory = view.cardMemoryLine();
+    }
+    info.cardMemory = m_cardMemory;
+    PerfOverlay::draw(gui, view.perf, info, now);
 }
 
 void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)

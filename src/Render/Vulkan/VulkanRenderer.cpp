@@ -440,6 +440,8 @@ bool VulkanRenderer::makeDevice(std::string &error)
         vkGetPhysicalDeviceProperties2(m_gpu, &card);
         m_scratchAlignment = (std::max)(limits.minAccelerationStructureScratchOffsetAlignment, 1u);
     }
+    // (asked of the card, not the device: nothing to switch on)
+    m_memoryBudget = hasExtension(m_gpu, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     const auto baseExtensions = static_cast<uint32_t>(extensions.size());
     VkPhysicalDeviceProperties adapter{};
     vkGetPhysicalDeviceProperties(m_gpu, &adapter);
@@ -565,6 +567,26 @@ bool VulkanRenderer::makeDevice(std::string &error)
             m_tickNanoseconds = properties.limits.timestampPeriod;
     }
     return true;
+}
+
+bool VulkanRenderer::cardMemory(double &used, double &budget) const
+{
+    if (!m_memoryBudget)
+        return false;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT now{};
+    now.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+    VkPhysicalDeviceMemoryProperties2 card{};
+    card.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+    card.pNext = &now;
+    vkGetPhysicalDeviceMemoryProperties2(m_gpu, &card);
+    used = budget = 0.0;
+    for (uint32_t i = 0; i < card.memoryProperties.memoryHeapCount; ++i)
+        if (card.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+        {
+            used += static_cast<double>(now.heapUsage[i]) / (1024.0 * 1024.0);
+            budget += static_cast<double>(now.heapBudget[i]) / (1024.0 * 1024.0);
+        }
+    return budget > 0.0;
 }
 
 bool VulkanRenderer::makeSwapchain(bool &skipped, std::string &error)

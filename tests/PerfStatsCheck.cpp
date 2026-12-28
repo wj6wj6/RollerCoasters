@@ -6,7 +6,9 @@
 // percentile, how often frames were shown (start to start), nothing is recorded while
 // switched off, PerfScope reports to the active PerfStats, the --benchmark report names the
 // biggest cost and says when frames were held back (a driver frame limit), and the F3 screen
-// lays out inside the window at the smallest GUI size.
+// lays out inside the window at the smallest GUI size. Frame Generation's pictures are counted
+// next to the frames, the 1% low is the slowest hundredth of the intervals (none across a time
+// when nothing moved), and "Limited by" names what holds the frame rate.
 #include "Expect.h"
 #include "PerfOverlay.h"
 #include "PerfStats.h"
@@ -193,6 +195,72 @@ int main()
                "shown: the average and the median of uneven intervals");
     }
 
+    // 200 frames: 5 ms apart, two of them 50 ms: the slowest hundredth.
+    // Frame Generation shows four pictures for each.
+    {
+        auto run = std::make_unique<PerfStats>();
+        run->setEnabled(true);
+        double start = 70.0;
+        for (int n = 0; n < 201; ++n)
+        {
+            if (n > 0)
+                start += ms(n == 60 || n == 120 ? 50.0 : 5.0);
+            run->beginFrame(start);
+            run->presented(4);
+            run->endFrame(start + ms(2.0));
+        }
+        PerfStats::Summary l = run->summary(start);
+        expect(same(l.low1Fps, 20.0), "1% low: the slowest hundredth of the intervals");
+        expect(l.presented == 201 * 4 && same(l.presentedFps, l.fps * 4.0),
+               "Frame Generation's pictures are counted next to the frames");
+        expect(PerfStats::report(l, {}).find("frame generation: 804 pictures for 201 frames "
+                                             "(4.00x)") != std::string::npos,
+               "the report says how many pictures were shown");
+        expect(same(run->summary(start, 0.1).low1Fps, 0.0), "no 1% low from a few frames");
+        // nothing moved for 3 s, then it did again: no interval of 3 s
+        run->beginFrame(start + 3.0, false);
+        run->endFrame(start + 3.0);
+        run->beginFrame(start + 6.0);
+        run->endFrame(start + 6.0);
+        l = run->summary(start + 6.0);
+        expect(same(l.low1Fps, 20.0) && l.avgShown < 6.0 && l.presented == 201 * 4 + 2,
+               "the time when nothing moved is no interval, and a frame is one picture");
+        run->presented(9); // outside a frame: nothing
+        expect(run->summary(start + 6.0).presented == 201 * 4 + 2, "no pictures without a frame");
+    }
+
+    // What holds the frame rate.
+    {
+        PerfStats::Summary l;
+        l.frames = l.presented = l.gpuFrames = 60;
+        l.avgCpu = 3.0;
+        l.avgGpu = l.avgCost = 8.0;
+        PerfInfo on;
+        on.gpuTimer = true;
+        const auto limit = [&](double shown) {
+            l.avgShown = l.medianShown = shown;
+            return PerfOverlay::limitedBy(l, on);
+        };
+        expect(limit(0.0).empty(), "limited by: nothing to say before two frames");
+        expect(limit(8.3) == "GPU", "limited by: the card, when it takes longest");
+        expect(limit(16.67) == "the screen (vsync)", "limited by: the screen");
+        on.maxFps = 60;
+        expect(limit(16.67) == "Max FPS", "limited by: the cap");
+        expect(limit(33.3) == "the screen (vsync)", "limited by: not the cap when far below it");
+        on.vsync = false;
+        expect(limit(33.3) == "the driver", "limited by: the driver, without vsync");
+        l.presented = 240;
+        expect(limit(33.3) == "Frame Generation or the driver", "limited by: Frame Generation");
+        l.presented = 60;
+        l.cpu[static_cast<size_t>(S::Update)] = 9.0; // 12 ms with it
+        on.maxFps = 0;
+        expect(limit(12.5) == "CPU", "limited by: the processor, Update with it");
+        on.gpuTimer = false;
+        expect(limit(40.0) == "the driver or the GPU", "limited by: the card may be it, untimed");
+        on.moving = false;
+        expect(limit(250.0) == "nothing moving", "limited by: nothing asks for frames");
+    }
+
     // A frame long gone is not found any more.
     const uint64_t old = perf.frames().front()->id;
     for (int n = 0; n < PerfStats::kHistory; ++n)
@@ -339,6 +407,35 @@ int main()
          PerfOverlay::leftLines(perf.summary(300 / 60.0, 1.0), info, 640, 480))
         shown = shown || l == info.memory;
     expect(shown, "F3 shows the memory");
+
+    // Everything at once, in the smallest window: Frame Generation's
+    // pictures, the 1% low, DLSS and both memories, all above the graph
+    // and none cut off by it.
+    expect(PerfStats::memoryLine(PerfStats::CardMemory{2100.4, 11000.0}) ==
+                   "GPU mem: 2100 of 11000 MB" &&
+               PerfStats::memoryLine(PerfStats::CardMemory{}).empty(),
+           "the card's memory line, none when unknown");
+    info.cardMemory = "GPU mem: 2100 of 11000 MB";
+    info.picture = "DLSS: 1280x720 -> 1920x1080";
+    info.generation = "Warming up";
+    info.glVersion.clear(); // (they are Vulkan's)
+    const auto has = [&](const std::vector<std::string> &lines, const std::string &text) {
+        for (const std::string &l : lines)
+            if (l.rfind(text, 0) == 0)
+                return true;
+        return false;
+    };
+    PerfStats::Summary full = perf.summary(300 / 60.0, 1.0);
+    expect(has(PerfOverlay::leftLines(full, info, 640, 480), "Frame Generation: Warming up"),
+           "F3 says what Frame Generation is waiting for");
+    full.presentedFps = full.fps * 4.0;
+    full.low1Fps = 48.0;
+    const std::vector<std::string> all = PerfOverlay::leftLines(full, info, 640, 480);
+    expect(has(all, "240 fps shown (4.0x") && has(all, "1% low: 48 fps") &&
+               has(all, "Limited by: ") && has(all, info.picture) && has(all, info.cardMemory) &&
+               !has(all, "Frame Generation: "),
+           "F3 shows the pictures a second, the 1% low, the limit, DLSS and the card's memory");
+    expect(all.size() * 9 + 2 <= 240 - 61, "all of the left column fits above the graph");
 
     std::printf("%s\n", failures == 0 ? "PerfStatsCheck passed" : "PerfStatsCheck FAILED");
     return failures == 0 ? 0 : 1;

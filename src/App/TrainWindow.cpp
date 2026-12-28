@@ -423,7 +423,8 @@ void TrainWindow::run()
         const double frameDue = m_pacer.wait(now);
         // (not while minimised: nothing shows, and the swap may not wait)
         const bool shown = glfwGetWindowAttrib(window, GLFW_ICONIFIED) == 0;
-        if (((settings.run && !settings.frozen) || settings.graphics.lighting) && shown)
+        m_moving = ((settings.run && !settings.frozen) || settings.graphics.lighting) && shown;
+        if (m_moving)
             wait = std::min(wait, frameDue);
         // the performance screen's numbers change even when nothing moves
         const bool perfShown = menu.perfShown && !automated;
@@ -524,7 +525,7 @@ void TrainWindow::drawNow()
     const bool benchmark =
         trainView->automation && trainView->automation->mode == AppControl::Mode::Benchmark;
     perf.setEnabled(benchmark || (menu.perfShown && !automated));
-    perf.beginFrame(PerfStats::clock());
+    perf.beginFrame(PerfStats::clock(), benchmark || m_moving);
     trainView->draw();
     // (Vulkan shows its frame in draw(): VulkanRenderer::drawFrame)
     if (!vulkan)

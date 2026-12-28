@@ -308,6 +308,12 @@ class TrainView final : public SceneView
     // F3's and --benchmark's "Rails:" line, from the renderer that built
     // the rails (with Vulkan its world's TrackMesh, not m_trackRenderer)
     std::string trackSamplesLine() const;
+    // ... and what the picture is drawn at when not at the window's size:
+    // "DLSS: 1280x720 -> 1920x1080", "Render Scale 50%: 960x540" or "";
+    // Frame Generation's state ("" while it is off); the card's memory
+    std::string pictureLine() const;
+    std::string generationLine() const;
+    std::string cardMemoryLine() const;
 #ifdef _WIN32
     TouchpadGestures touchpad; // Orbit and pinch zoom in one gesture (Windows only)
 #endif

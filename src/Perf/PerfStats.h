@@ -85,6 +85,13 @@ class PerfStats
         bool gpuDone = false;              // the graphics card's times came back
         double cpuWork = 0.0;              // ms from the start to the swap
         double gpuWork = 0.0;              // ms, the phases added up
+        // Pictures the screen got for it: more than one when Frame
+        // Generation put its own between this frame and the last.
+        int presented = 1;
+        // It follows the frame before it straight away, both drawn while
+        // something moved: the time from one start to the next is how often
+        // frames come, not how long nothing had to be drawn.
+        bool steady = false;
         // The time the frame costs: the processor or the graphics card,
         // whichever took longer, without waiting for the screen.
         double cost() const
@@ -97,7 +104,9 @@ class PerfStats
     struct Summary
     {
         int frames = 0;
-        double fps = 0.0; // frames drawn in the last second
+        double fps = 0.0;          // frames drawn in the last second
+        double presentedFps = 0.0; // pictures shown in it, Frame Generation's too
+        int presented = 0;         // pictures shown for the `frames`
         double avgCost = 0.0, minCost = 0.0, maxCost = 0.0, p95Cost = 0.0; // ms
         double avgCpu = 0.0, avgGpu = 0.0;                                 // ms
         std::array<double, kStages> cpu{};                                 // ms per frame
@@ -109,7 +118,20 @@ class PerfStats
         // in the driver (the Radeon 860M's Radeon Chill held Vulkan at
         // 60 fps); the frame then waits in Swap / wait.
         double avgShown = 0.0, medianShown = 0.0;
+        // The frame rate over the slowest hundredth of those times (1% low):
+        // what a stutter feels like, which the average hides. 0 with fewer
+        // than kLowIntervals of them, when one slow frame would be it all.
+        double low1Fps = 0.0;
+        // The frames came clearly later than their work was done: the
+        // screen, a frame limit or the driver held them back.
+        bool heldBack() const;
+        // The processor's ms a frame, with Update (between the frames)
+        double processor() const
+        {
+            return avgCpu + cpu[static_cast<size_t>(PerfStage::Update)];
+        }
     };
+    static constexpr int kLowIntervals = 100;
 
     // Off: begin() and end() do nothing, and no frame is recorded.
     void setEnabled(bool on);
@@ -123,8 +145,9 @@ class PerfStats
     void setGpuStamp(void (*stamp)(void *), void *data);
 
     // A frame: begin it before drawing, end it after the swap. Its number
-    // is what gpuResults() is given back.
-    uint64_t beginFrame(double now);
+    // is what gpuResults() is given back. `moving`: frames are drawn one
+    // after another (Frame::steady), not only when something changed.
+    uint64_t beginFrame(double now, bool moving = true);
     void endFrame(double now);
     bool inFrame() const
     {
@@ -134,6 +157,10 @@ class PerfStats
     {
         return m_inFrame && m_current ? m_current->frame.id : 0;
     }
+
+    // Frame Generation: the pictures the screen got since it was last asked,
+    // counted for the frame being drawn.
+    void presented(int pictures);
 
     // A phase or part starts or ends (now from clock()). Outside a frame
     // (Update) the time goes to the next frame. A stage begun again before
@@ -183,6 +210,15 @@ class PerfStats
     static Memory memory();
     // "Mem: 312 MB (committed 340 MB)", or "" when unknown.
     static std::string memoryLine(const Memory &m);
+    // The graphics card's memory: what the program uses of what the system
+    // lets it have, in megabytes (VulkanRenderer::cardMemory), or -1.
+    struct CardMemory
+    {
+        double used = -1.0;
+        double budget = -1.0;
+    };
+    // "GPU mem: 2100 of 11000 MB", or "" when unknown.
+    static std::string memoryLine(const CardMemory &m);
 
   private:
     struct Record
@@ -200,6 +236,7 @@ class PerfStats
     int m_next = 0;  // where the next frame goes
     uint64_t m_nextId = 1;
     bool m_inFrame = false;
+    bool m_wasMoving = false; // the frame before was drawn while something moved
     Record *m_current = nullptr;
     std::array<int, kStages> m_depth{};
     std::array<double, kStages> m_began{};

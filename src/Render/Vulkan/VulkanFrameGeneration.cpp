@@ -9,6 +9,7 @@ constexpr const char *kNeedsImmediate = "Needs IMMEDIATE mode";
 
 #ifdef ROLLERCOASTERS_STREAMLINE
 #include "MatrixMath.h"
+#include "PerfStats.h"
 #include "VulkanResources.h"
 #include <algorithm>
 #include <atomic>
@@ -342,6 +343,8 @@ void VulkanFrameGeneration::presentEnd()
         return;
     ++m->frames;
     m->presented += state.numFramesActuallyPresented;
+    if (PerfStats *perf = PerfStats::active(); perf && perf->enabled())
+        perf->presented(static_cast<int>(state.numFramesActuallyPresented));
     if (m->frames == 8 || m->frames == 32 || m->frames == 120)
     {
         const bool generating = m->presented > m->frames;
