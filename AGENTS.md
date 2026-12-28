@@ -4,6 +4,8 @@
 
 ## 工作流程
 
+- 新分支一律從最新的 `main` 切出，PR 的 base 也是 `main`：`git fetch origin main` 後執行 `git switch -c <分支> --no-track origin/main`，不要從目前所在的分支直接切。只有工作明確屬於某個既有分支或 PR，或使用者指定其他 base 時例外，並在 PR 說明寫出 base 與原因。
+- 開 PR 前以 `git log --oneline origin/main..HEAD`（例外時換成該 base）確認只含這件事的提交；混入其他工作時，從正確的 base 重切分支，只搬自己的提交。
 - 一件事使用一個分支與一個 PR；後續修正沿用原 PR。提交標題遵循 Conventional Commits。
 - 開始前檢查 `git status`，保留使用者尚未提交的變更。
 - 開發設定與工具問題先讀 `docs/development.md`；UI 操作查 `README.md`。
