@@ -800,7 +800,7 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
 
     const int y = gui.height() / 4 + 40;
     // (its islands come and go in pieces, which only the Vulkan renderer does)
-    if (gui.button({cx - 100, y - 24, 200, kButtonH},
+    if (gui.button({cx - 100, y, 200, kButtonH},
                    tw.vulkan ? "Light the Archipelago" : "Light the Archipelago (Vulkan only)",
                    tw.vulkan != nullptr, ui::kYellow))
     {
@@ -808,23 +808,23 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::None);
         return;
     }
-    if (gui.button({cx - 100, y, 200, kButtonH}, "Play") || m_enter)
+    if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Play") || m_enter)
     {
         m_enter = false;
         m_worldSelected = tw.settings.scenery ? 0 : 1; // the world it was last in
         show(tw, Screen::SelectWorld);
         return;
     }
-    if (gui.button({cx - 100, y + 24, 200, kButtonH}, "Auto Ride", onGrandTour(tw), ui::kYellow))
+    if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Auto Ride", onGrandTour(tw), ui::kYellow))
     {
         tw.beginShow();
         return;
     }
-    if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Load Track..."))
+    if (gui.button({cx - 100, y + 72, 200, kButtonH}, "Load Track..."))
         show(tw, Screen::LoadTrack);
-    if (gui.button({cx - 100, y + 76, 98, kButtonH}, "Options..."))
+    if (gui.button({cx - 100, y + 100, 98, kButtonH}, "Options..."))
         show(tw, Screen::Options);
-    if (gui.button({cx + 2, y + 76, 98, kButtonH}, "Quit"))
+    if (gui.button({cx + 2, y + 100, 98, kButtonH}, "Quit"))
         tw.close();
 
     gui.text(2, gui.height() - 10, std::string("RollerCoasters ") + ROLLERCOASTERS_VERSION,

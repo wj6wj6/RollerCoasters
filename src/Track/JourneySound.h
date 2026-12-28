@@ -25,7 +25,8 @@ enum class Bell
     Laid,
     TakenAway,
     Refused,
-    Poured, // the light starts to go over
+    SeaLamp, // a small one on the way, each higher than the last
+    Poured,  // the light starts to go over
     Lit,
     Kinds
 };

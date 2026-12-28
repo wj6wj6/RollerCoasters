@@ -65,8 +65,56 @@ void addFace(std::vector<Vertex> &out, const Face &face, const float at[3], cons
     }
 }
 
+// A box from `lo` to `hi`, its texture a block's size.
+void addBox(std::vector<Vertex> &out, const float lo[3], const float hi[3])
+{
+    for (int f = 0; f < 6; ++f)
+    {
+        const int axis = kFaces[f].normal[0] ? 0 : kFaces[f].normal[1] ? 1 : 2;
+        const bool upper = kFaces[f].normal[axis] > 0;
+        float at[3], size[3];
+        for (int k = 0; k < 3; ++k)
+        {
+            at[k] = k == axis && upper ? hi[k] : lo[k];
+            size[k] = k == axis ? 0.0f : hi[k] - lo[k];
+        }
+        const float repeat[2] = {(axis == 0 ? size[2] : size[0]) / kBlock,
+                                 (axis == 1 ? size[2] : size[1]) / kBlock};
+        addFace(out, kFaces[f], at, size, repeat);
+    }
+}
+
+// The sea lamps, in the lighthouse island's coordinates: a rock up from the
+// bed, dressed stone on it, a post and the lantern.
+void addSeaLamps(Batches &batches)
+{
+    for (int i = 0; i < Archipelago::kSeaLamps; ++i)
+    {
+        float lamp[3];
+        Archipelago::seaLamp(i, lamp);
+        const float bed = Archipelago::seaBed(lamp[0], lamp[2]);
+        const float x = lamp[0] - Archipelago::middleX(Archipelago::STORM);
+        const float z = lamp[2] - Archipelago::middleZ(Archipelago::STORM);
+        const auto box = [&](int texture, float half, float from, float to, float dx, float dz) {
+            const float lo[3] = {x + dx - half, from, z + dz - half};
+            const float hi[3] = {x + dx + half, to, z + dz + half};
+            addBox(batches[static_cast<size_t>(texture)], lo, hi);
+        };
+        const float turn = i % 2 ? 1.0f : -1.0f;
+        box(LandTextures::STONE, 6.25f, bed, 0.0f, 0.0f, 0.0f);
+        box(LandTextures::MOSSY, 3.75f, bed, 1.5f, 5.0f * turn, 3.0f);
+        box(LandTextures::MOSSY_BRICKS, 3.75f, 0.0f, 3.5f, 0.0f, 0.0f);
+        box(LandTextures::STONE_BRICKS, 2.5f, 3.5f, 6.0f, 0.0f, 0.0f);
+        box(LandTextures::DARK_OAK_SIDE, 0.75f, 6.0f, lamp[1] - 1.5f, 0.0f, 0.0f);
+        box(LandTextures::STONE_BRICKS, 2.0f, lamp[1] - 2.0f, lamp[1] - 1.5f, 0.0f, 0.0f);
+        box(LandTextures::WOOL_YELLOW, 1.25f, lamp[1] - 1.5f, lamp[1] + 1.5f, 0.0f, 0.0f);
+        box(LandTextures::SPRUCE_PLANKS, 2.0f, lamp[1] + 1.5f, lamp[1] + 2.25f, 0.0f, 0.0f);
+    }
+}
+
 // The terraces of sand going down from the lighthouse island's shore to the
-// deep sea bed: a strip of level sand at a time, and the steps between them.
+// deep sea bed: a strip of level sand at a time, and the steps between them;
+// with the sea lamps.
 BlockMesh::PackedChunk stormBed()
 {
     const int half = static_cast<int>(kBedReach / kBedStep);
@@ -113,6 +161,7 @@ BlockMesh::PackedChunk stormBed()
                 const float repeat[2] = {kBedStep / kBlock, size[1] / kBlock};
                 addFace(sand, kFaces[f], corner, size, repeat);
             }
+    addSeaLamps(batches);
     std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
     for (size_t t = 0; t < numbers.size(); ++t)
         numbers[t] = static_cast<unsigned int>(t);
@@ -159,6 +208,19 @@ float Archipelago::middleX(int isle)
 float Archipelago::middleZ(int isle)
 {
     return isle == STORM ? kStormAway : 0.0f;
+}
+
+void Archipelago::seaLamp(int which, float at[3])
+{
+    // how far along the straight way from the first rails' end to the old
+    // station, and how far to its side
+    constexpr float kPlaces[kSeaLamps][2] = {{130.0f, 28.0f},  {265.0f, -44.0f}, {400.0f, 66.0f},
+                                             {530.0f, -70.0f}, {660.0f, 38.0f},  {790.0f, -62.0f},
+                                             {905.0f, 44.0f}};
+    const float along = kPlaces[which][0], side = kPlaces[which][1];
+    at[0] = -147.0f - 0.758f * along + 0.652f * side;
+    at[1] = 14.0f;
+    at[2] = 274.0f + 0.652f * along + 0.758f * side;
 }
 
 float Archipelago::inland(float x, float z)
@@ -444,6 +506,13 @@ bool Archipelago::builtUp(float x, float y, float z) const
     if (StormIsle::inland(x - middleX(STORM), z - middleZ(STORM)) < 3.0f &&
         StormIsle::inland(x - middleX(STORM), z - middleZ(STORM)) > -120.0f)
         return false;
+    for (int i = 0; i < kSeaLamps; ++i)
+    {
+        float lamp[3];
+        seaLamp(i, lamp);
+        if (fabsf(x - lamp[0]) < 4.5f && fabsf(z - lamp[2]) < 4.5f && y < lamp[1] + 3.0f)
+            return true;
+    }
     return isBuilding(blockAt(x, y, z));
 }
 

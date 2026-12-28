@@ -30,6 +30,14 @@ void JourneyMap::begin(JourneyGame &game, JourneyLine::Land land)
         {{Pnt3f(x + StormIsle::kStationX, StormIsle::kStationY + 1.0f, z + StormIsle::kStationZ),
           "Storm Light Station"}},
         Pnt3f(x + StormIsle::kTowerX, StormIsle::kLampY, z + StormIsle::kTowerZ));
+    std::vector<Pnt3f> lamps;
+    for (int i = 0; i < Archipelago::kSeaLamps; ++i)
+    {
+        float at[3];
+        Archipelago::seaLamp(i, at);
+        lamps.emplace_back(at[0], at[1], at[2]);
+    }
+    game.setSeaLamps(lamps);
 }
 
 JourneyLine::Plan JourneyMap::nextPiece(const JourneyGame &game)

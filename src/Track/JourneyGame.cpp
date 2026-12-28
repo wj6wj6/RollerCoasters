@@ -16,6 +16,7 @@ namespace
 constexpr float kTick = 1.0f / 120.0f;
 constexpr float kEngine = 9.0f, kBrakes = 18.0f, kDrag = 0.10f;
 constexpr float kDim = 22.0f, kBright = 43.0f; // the speeds its light is out and full at
+constexpr float kAhead = 45.0f;                // of its front, where its light is brightest
 constexpr float kPourRate = 0.42f;             // of the lamp a second, at full light
 
 float smooth(float a, float b, float v)
@@ -37,6 +38,33 @@ void JourneyGame::start(const JourneyLine::Land &land, const Pnt3f &from, float 
     m_from = from;
     m_lamp = lamp;
     m_line.start(land, from, heading, length, std::move(stations));
+}
+
+void JourneyGame::setSeaLamps(const std::vector<Pnt3f> &places)
+{
+    m_seaLamps.clear();
+    for (const Pnt3f &at : places)
+        m_seaLamps.push_back({at});
+}
+
+int JourneyGame::seaLampsLit() const
+{
+    return static_cast<int>(std::count_if(m_seaLamps.begin(), m_seaLamps.end(),
+                                          [](const SeaLamp &lamp) { return lamp.since >= 0.0f; }));
+}
+
+void JourneyGame::wakeSeaLamps(float seconds)
+{
+    // (its lamp shines ahead: they wake before the train is past them)
+    const JourneyLine::Place head = front();
+    const Pnt3f at(head.at.x + head.forward.x * kAhead, 0.0f, head.at.z + head.forward.z * kAhead);
+    for (SeaLamp &lamp : m_seaLamps)
+        if (lamp.since >= 0.0f)
+            lamp.since += seconds;
+        else if (m_light > 0.1f &&
+                 (lamp.at.x - at.x) * (lamp.at.x - at.x) + (lamp.at.z - at.z) * (lamp.at.z - at.z) <
+                     reach() * reach())
+            lamp.since = 0.0f;
 }
 
 void JourneyGame::go()
@@ -147,13 +175,14 @@ void JourneyGame::advance(float seconds)
         else if (m_begun)
             m_seconds += kTick;
     }
+    wakeSeaLamps(seconds);
 }
 
 JourneyGame::Step JourneyGame::step(bool laying) const
 {
     if (lit())
         return Step::Resting;
-    if (!m_begun)
+    if (!m_begun && !laying)
         return Step::Start;
     const bool atEnd = m_distance > m_line.length() - 40.0f;
     if (m_reaches)
@@ -194,7 +223,7 @@ SeaPlan::Wake JourneyGame::wake() const
     // home never quite went out
     circle(0, 0.0f, 0.0f, 300.0f, 90.0f);
     const Pnt3f at = m_line.place(m_distance - kTrain * 0.4f).at;
-    circle(1, at.x, at.z, 26.0f + 74.0f * m_light, 14.0f + 26.0f * m_light);
+    circle(1, at.x, at.z, reach(), 14.0f + 26.0f * m_light);
     rim(1, 1.0f, 0.62f, 0.24f, 0.16f * m_light);
     const float reach = 18.0f + 60.0f * m_landmark + 420.0f * whole;
     circle(2, m_lamp.x, m_lamp.z, m_landmark > 0.0f ? reach : 0.0f, 22.0f + 120.0f * whole);

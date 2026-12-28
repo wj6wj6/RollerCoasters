@@ -232,6 +232,7 @@ void JourneyPlay::lay()
     m_glide = Pnt3f(m_glide.x + after.x - before.x, 0.0f, m_glide.z + after.z - before.z);
     m_plan = JourneyLine::Plan();
     JourneySound::ring(JourneySound::Bell::Laid);
+    choose(0); // (a Hill is one at a time)
     if (m_game.line().endStation() >= 0)
         say(m_game.line().stations()[static_cast<size_t>(m_game.line().endStation())].name.c_str());
     caption(1);
@@ -374,7 +375,18 @@ void JourneyPlay::advance(float seconds)
     m_saidLeft -= seconds;
     if (m_playsItself)
         demo(-seconds);
+    const int lamps = m_game.seaLampsLit();
     m_game.advance(seconds);
+    if (const int now = m_game.seaLampsLit(); now > lamps)
+    {
+        JourneySound::ring(JourneySound::Bell::SeaLamp);
+        char text[80];
+        snprintf(text, sizeof(text),
+                 now == 1 ? "A sea lamp wakes!  A bright train reaches further.   %d / %d"
+                          : "Sea lamp   %d / %d",
+                 now, static_cast<int>(m_game.seaLamps().size()));
+        say(text);
+    }
     if (m_game.pouring() && !m_wasPouring && m_game.light() > 0.1f)
         JourneySound::ring(JourneySound::Bell::Poured);
     m_wasPouring = m_game.pouring();
@@ -690,7 +702,7 @@ void glow(EditOverlay::Painter &painter, const Pnt3f &at, float size, float stre
           float g, float b)
 {
     const float p[3] = {at.x, at.y, at.z};
-    constexpr int kRings = 14;
+    constexpr int kRings = 24;
     for (int i = 0; i < kRings; ++i)
     {
         const float in = static_cast<float>(i) / (kRings - 1); // 0 outside, 1 the middle
@@ -699,7 +711,7 @@ void glow(EditOverlay::Painter &painter, const Pnt3f &at, float size, float stre
         painter.dot(p, size * (0.07f + 0.93f * ring),
                     EditOverlay::colour(r + (1.0f - r) * white, g + (1.0f - g) * white,
                                         b + (1.0f - b) * white,
-                                        (0.045f + 0.60f * white * white) * strength),
+                                        (0.075f * in + 0.42f * white * white) * strength),
                     true);
     }
 }
@@ -719,6 +731,19 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
     if (!m_laying)
         glow(painter, lampOnTrain(), sizeAt(lampOnTrain(), 6.0f + 16.0f * burn),
              0.45f + 0.55f * burn, 1.0f, 0.68f, 0.30f);
+
+    // The sea lamps: hardly there while they are dark.
+    for (const JourneyGame::SeaLamp &small : m_game.seaLamps())
+    {
+        const float since = small.since;
+        if (since < 0.0f)
+            glow(painter, small.at, sizeAt(small.at, 7.0f), 0.30f, 0.45f, 0.70f, 0.95f);
+        else
+            glow(painter, small.at,
+                 (std::max)(height * 0.022f, sizeAt(small.at, 17.0f)) *
+                     (1.0f + 2.2f * (1.0f - smooth(0.0f, 0.9f, since))),
+                 0.95f, 1.0f, 0.76f, 0.36f);
+    }
 
     // The one far away: it blinks until it is lit, then its beam goes round.
     const Pnt3f &lamp = m_game.lamp();
@@ -752,7 +777,7 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
         {
             const float angle = m_time * 0.55f + 3.14159265f * static_cast<float>(side);
             const Pnt3f to(cosf(angle), -0.05f, sinf(angle));
-            constexpr int kParts = 10;
+            constexpr int kParts = 40;
             for (int i = 0; i < kParts; ++i)
             {
                 const float a = 420.0f * static_cast<float>(i) / kParts;
@@ -841,8 +866,9 @@ void JourneyPlay::layOutEnd(ui::Gui &gui) const
     const int cx = gui.width() / 2, y = gui.height() / 4;
     char text[80];
     const int seconds = static_cast<int>(m_game.seconds());
-    snprintf(text, sizeof(text), "%d:%02d   %d pieces of track", seconds / 60, seconds % 60,
-             m_game.line().pieces());
+    snprintf(text, sizeof(text), "%d:%02d    %d pieces of track    %d of %d sea lamps",
+             seconds / 60, seconds % 60, m_game.line().pieces(), m_game.seaLampsLit(),
+             static_cast<int>(m_game.seaLamps().size()));
     gui.fill({cx - 142, y - 8, 284, 54}, {0, 0, 0, alpha(0.5f * strength)});
     gui.text(cx, y, "The Storm Light is lit", {150, 220, 255, alpha(strength)}, ui::Align::Center);
     gui.text(cx, y + 14, text, {255, 255, 255, alpha(strength)}, ui::Align::Center);

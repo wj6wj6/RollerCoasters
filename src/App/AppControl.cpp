@@ -316,6 +316,14 @@ bool checkTogether(Options &options, std::string &error)
         error = "tour preview uses the Grand Tour clock and track";
         return false;
     }
+    if (options.journeyAt >= 0 &&
+        ((options.rendererGiven && options.renderer == Renderer::OpenGL) ||
+         options.camera != Camera::Keep || options.menu != Menu::None || !options.track.empty() ||
+         options.tourAt >= 0 || options.trainU >= 0 || options.time >= 0))
+    {
+        error = "--journey has its own track, train, camera and hour, on Vulkan";
+        return false;
+    }
     return true;
 }
 
@@ -418,6 +426,7 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
+        "                      [--journey <seconds>]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"
         "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
     return text.c_str();

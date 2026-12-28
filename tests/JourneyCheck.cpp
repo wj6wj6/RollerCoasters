@@ -250,7 +250,11 @@ void checkJourney()
         game.advance(0.1f);
     std::printf("the journey: %d pieces, %.0f units, %.0f s on the train\n", pieces,
                 game.line().length(), seconds);
+    std::printf("%d of %d sea lamps on the straight way\n", game.seaLampsLit(),
+                static_cast<int>(game.seaLamps().size()));
     expect(game.lit(), "and lights it");
+    expect(game.seaLampsLit() >= 3 && game.seaLampsLit() < Archipelago::kSeaLamps,
+           "with some of the sea lamps, not all");
     expect(pieces >= 4 && pieces <= 8, "in a few pieces");
 }
 } // namespace

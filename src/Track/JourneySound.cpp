@@ -130,6 +130,11 @@ double bell(JourneySound::Bell which, double age)
         return 0.13 * (chime(78, age, 0.10) + chime(71, age - 0.07, 0.14));
     case JourneySound::Bell::Refused:
         return 0.22 * (chime(50, age, 0.09) + chime(49, age - 0.09, 0.12));
+    case JourneySound::Bell::SeaLamp: {
+        constexpr int kSteps[] = {69, 74, 76, 78, 81, 83, 86};
+        const int pitch = kSteps[(std::max)(0, gRung[static_cast<size_t>(which)] - 1) % 7];
+        return 0.17 * (chime(pitch, age, 0.5) + 0.6 * chime(pitch + 12, age - 0.09, 0.7));
+    }
     case JourneySound::Bell::Poured:
         for (int i = 0; i < 6; ++i)
             out += chime(74 + i * 2 + (i > 2 ? 1 : 0), age - 0.11 * i, 0.3);

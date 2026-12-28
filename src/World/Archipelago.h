@@ -48,6 +48,10 @@ class Archipelago
     // Where the middle of an island lies (whole blocks from the first).
     static float middleX(int isle);
     static float middleZ(int isle);
+    // The dead lamps on their rocks in the sea between the two islands, now
+    // this and now that side of the straight way: the middle of a lantern.
+    static constexpr int kSeaLamps = 7;
+    static void seaLamp(int which, float at[3]);
     // Distance from the nearest shore: positive on land.
     static float inland(float x, float z);
     // Where the sea's rollers find both shores (SeaPlan::coastField).
@@ -103,7 +107,7 @@ class Archipelago
     }
     int numberOf(const Piece &piece) const;
     // ... the last of them the sea bed round the lighthouse island (the one
-    // round the first is OceanWorld's)
+    // round the first is OceanWorld's), and the sea lamps
     int bedNumber() const
     {
         return m_pieceCount - 1;

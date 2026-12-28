@@ -97,6 +97,24 @@ class JourneyGame
     {
         return m_lamp;
     }
+    // The small lamps on the way: each wakes when the train's own light
+    // reaches it, and a bright one reaches much further than a dim one.
+    struct SeaLamp
+    {
+        Pnt3f at;
+        float since = -1.0f; // seconds it has burnt; negative: dark
+    };
+    void setSeaLamps(const std::vector<Pnt3f> &places); // after start()
+    const std::vector<SeaLamp> &seaLamps() const
+    {
+        return m_seaLamps;
+    }
+    int seaLampsLit() const;
+    // How far the train's light reaches over the sea.
+    float reach() const
+    {
+        return 26.0f + 74.0f * m_light;
+    }
     // From the train to the tower, over the sea.
     float away() const;
     // Does the line come near enough for the light to go over?
@@ -126,9 +144,11 @@ class JourneyGame
   private:
     void move(float dt);
     float slope() const;
+    void wakeSeaLamps(float seconds);
 
     JourneyLine m_line;
     Pnt3f m_from, m_lamp;
+    std::vector<SeaLamp> m_seaLamps;
     float m_distance = kTrain, m_speed = 0.0f;
     int m_drive = 0; // 1 on, -1 back, 0 brakes
     float m_light = 0.0f, m_landmark = 0.0f;
