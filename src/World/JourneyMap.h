@@ -3,8 +3,8 @@
 
      Comment:     Where the first journey of Light the Archipelago begins on
                   the map (Archipelago) and what it goes to, and a simple
-                  player of it: straight for the lighthouse, with a Hill just
-                  before it (--journey, and tests/JourneyCheck.cpp).
+                  player of it: straight for the lighthouse, with a Hill on the
+                  way and one just before it (--journey, and tests/JourneyCheck.cpp).
 
 *************************************************************************/
 #pragma once

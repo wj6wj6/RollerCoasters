@@ -49,6 +49,9 @@ JourneyLine::Plan JourneyMap::nextPiece(const JourneyGame &game)
     const float hill = 230.0f;
     if (left <= hill + 5.0f)
         return line.plan(JourneyLine::Part::Hill, station);
+    // ... and one in the open sea, for the sea lamps further off
+    if (line.pieces() == 2 && left > hill + JourneyLine::kReach)
+        return line.plan(JourneyLine::Part::Hill, station);
     const float go = left - hill < JourneyLine::kReach ? left - hill : JourneyLine::kReach;
     return line.plan(JourneyLine::Part::Rails, Pnt3f(end.x + (station.x - end.x) * go / left, 0.0f,
                                                      end.z + (station.z - end.z) * go / left));
