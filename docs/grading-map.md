@@ -109,7 +109,7 @@
 |---|---|---|
 | Vulkan renderer（與 OpenGL 並存，畫同一個遊戲，預設 Vulkan、失敗退回 OpenGL） | ✅ #146 | `--renderer vulkan`；Esc →`Video Settings`→`Renderer`；[ADR 0022](adr/0022-vulkan-alongside-opengl.md) |
 | 硬體光線追蹤（Vulkan）：影子、反射、間接光可以即時玩，`Path Tracing` 逐幀累積成乾淨的截圖 | ✅ #199 #202 #203 #204 | 要支援的顯卡，並用 `--renderer vulkan`；Esc →`Video Settings` 最下面四個開關；`--path-tracing on`、`smoke -Only light-path-tracing`；[ADR 0037](adr/0037-vulkan-ray-tracing.md)。展示完再換回 OpenGL |
-| Fly 相機下像方塊遊戲一樣建造軌道 | ✅ | `5` Fly，`6` Edit，滑鼠鎖定後左鍵敲掉、右鍵放點、`G` 搬動 |
+| Fly 相機下像方塊遊戲一樣建造軌道 | ✅ | `5` Fly，`6` Edit，滑鼠鎖定後左鍵放點或選取、右鍵刪掉選取的點、`G` 搬動 |
 | 觸控板手勢（旋轉、縮放、平移） | ✅ | World 相機；[ADR 0003](adr/0003-touchpad-direct-manipulation.md) |
 | 62 點 `Grand Tour`：繞島、穿隧道、潛入海底 | ✅ | Esc →`Grand Tour`，`P` 開車 |
 | Auto Ride 的故事「帶光回家」：帶路的光、五種顏色變成煙火、黑龍回來、字幕與配樂 | ✅ | 標題畫面 `Auto Ride`；`smoke -Only story` |

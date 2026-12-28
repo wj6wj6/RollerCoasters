@@ -161,6 +161,19 @@ void checkPick()
     painter.toScreen(tip, x, y);
     expect(ControlPointShape::pick(track, cam, static_cast<int>(x), static_cast<int>(y)) == 2,
            "a tilted point is picked by its tip");
+
+    // Aiming near is enough (pickNear), measured on screen from the shape.
+    expect(ControlPointShape::pickNear(track, cam, 400, 300, 30.0f) == 1,
+           "aimed at: of two behind one another the nearer");
+    expect(ControlPointShape::pickNear(track, cam, 400 - 29, 300, 30.0f) >= 0 &&
+               ControlPointShape::pickNear(track, cam, 400 - 31, 300, 30.0f) == -1,
+           "aimed beside a point: picked within the reach, not past it");
+    expect(ControlPointShape::pickNear(track, cam, static_cast<int>(x) + 20,
+                                       static_cast<int>(y) - 20, 30.0f) == 2,
+           "... measured from the tip too");
+    const TransformGizmo::Camera away = camera(0.0f, 0.0f, -60.0f, 0.0f, 0.0f, -120.0f);
+    expect(ControlPointShape::pickNear(track, away, 400, 300, 300.0f) == -1,
+           "points behind the camera are not picked");
 }
 
 void checkPainter()

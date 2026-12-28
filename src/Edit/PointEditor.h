@@ -4,7 +4,7 @@
      Comment:     Editing the control points with the mouse and the
                   keyboard: which point is selected, the move handles on
                   it, moving (G) and tilting (R), adding a point on the
-                  track, building in Fly as in Minecraft and carrying a
+                  track, building in Fly at the crosshair and carrying a
                   point along with the view. It also lays out the aids
                   drawn over the scene (EditOverlay) and the status line.
 
@@ -62,16 +62,17 @@ class PointEditor
     // and picks it up to drag, Esc or a right click gives up. See TrackInsert.h.
     void beginPlacePoint();
 
-    // Building in Fly (mouse captured, Edit on), as in Minecraft: left click
-    // removes the point at the crosshair, right places one at the crosshair
-    // the wheel's distance ahead, middle selects.
+    // Building in Fly (mouse captured, Edit on): left click selects the point
+    // at the crosshair, or with none there places one the wheel's distance
+    // ahead; right removes the point at the crosshair once it is selected;
+    // middle selects (or, with none there, unselects).
     bool flyBuilding() const;
     void flyBuildClick(int button); // Mouse::Left, Middle or Right
     bool wheelSetsDepth() const;    // building, or carrying a point (G)
     void adjustPlaceDepth(float wheelDy);
     // Before a frame: a carried point goes where the Fly camera has flown.
     void followCamera();
-    // the control point at the Fly crosshair, or -1
+    // the control point at the Fly crosshair (or near it: aimReach), or -1
     int crosshairPoint() const;
 
     // What is drawn over the scene, with the last frame's camera: the selected
@@ -119,7 +120,9 @@ class PointEditor
     // the point the middle button or C selects (crosshair in Fly, else the
     // mouse at window pixel mouseX, mouseY)
     int pointUnderMouse(int mouseX, int mouseY) const;
-    static constexpr float kCrosshairReach = 18.0f; // pixels
+    // how near a point must be on screen, in pixels: a part of the window's
+    // height, so aiming is as easy in a large window as in a small one
+    float aimReach() const;
 
     SceneSettings &settings() const
     {

@@ -64,4 +64,11 @@ bool hit(const ControlPoint &point, const double origin[3], const double directi
 // -1 when there is none.
 int pick(const CTrack &track, const TransformGizmo::Camera &camera, int mouseX, int mouseY,
          int slackPixels = 2);
+
+// The same for aiming rather than pointing (the Fly crosshair, the middle
+// button): the point the pixel is on, else the one whose shape, from its
+// middle to its tip, is nearest on screen, if within `reachPixels`; so a far
+// point, a few pixels large, is as easy to aim at as a near one. -1: none.
+int pickNear(const CTrack &track, const TransformGizmo::Camera &camera, int mouseX, int mouseY,
+             float reachPixels);
 } // namespace ControlPointShape

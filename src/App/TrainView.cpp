@@ -419,9 +419,9 @@ bool TrainView::capturedMouseEvent(const InputEvent &e)
         }
         return true;
     }
-    // With Edit on the mouse buttons build, as in Minecraft: left
-    // removes the point at the crosshair, right places a new one,
-    // middle selects (picks) it. With Edit off a right click uses
+    // With Edit on the mouse buttons build: left selects the point at
+    // the crosshair or places a new one, right removes the selected
+    // one (PointEditor::flyBuildClick). With Edit off a right click uses
     // what is in hand, as in Minecraft: throws a stone into the
     // sea at the crosshair (seen with World > Waves on Wave
     // Equation); the others do nothing.

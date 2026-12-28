@@ -390,7 +390,13 @@ int PointEditor::pointUnderMouse(int mouseX, int mouseY) const
         return crosshairPoint();
     if (!lastCamera())
         return -1;
-    return TrackInsert::pickPoint(track(), *lastCamera(), mouseX, mouseY, kCrosshairReach);
+    return ControlPointShape::pickNear(track(), *lastCamera(), mouseX, mouseY, aimReach());
+}
+
+float PointEditor::aimReach() const
+{
+    const float reach = 0.05f * static_cast<float>(m_view.viewHeight()); // 54 of 1080
+    return reach > 24.0f ? reach : 24.0f;
 }
 
 // The control point at the Fly crosshair, or -1.
@@ -398,8 +404,8 @@ int PointEditor::crosshairPoint() const
 {
     if (!lastCamera())
         return -1;
-    return TrackInsert::pickPoint(track(), *lastCamera(), m_view.viewWidth() / 2,
-                                  m_view.viewHeight() / 2, kCrosshairReach);
+    return ControlPointShape::pickNear(track(), *lastCamera(), m_view.viewWidth() / 2,
+                                       m_view.viewHeight() / 2, aimReach());
 }
 
 // Add Pt, Shift + D (Alt + D in Fly): wait for a click on the track.
@@ -416,7 +422,7 @@ void PointEditor::beginPlacePoint()
     }
     if (m_editMode != EDIT_IDLE)
         endEdit(true);
-    // In Fly, building is on whenever the mouse steers the view: right click
+    // In Fly, building is on whenever the mouse steers the view: left click
     // places a point at the crosshair, so this only takes the mouse.
     if (settings().camera == CameraView::Fly)
     {
@@ -443,27 +449,26 @@ bool PointEditor::wheelSetsDepth() const
     return flyBuilding() || m_carrying;
 }
 
-// A mouse button while building in Fly, as in Minecraft: left removes the
-// point at the crosshair, right places a new point at the crosshair (the wheel
-// sets how far ahead), middle selects the point at the crosshair.
+// A mouse button while building in Fly. Left builds and right removes, the
+// other way round from Minecraft: the user found that easier. Left on a point
+// selects it, elsewhere places a new one at the crosshair (the wheel sets how
+// far ahead). Right removes only a point that is both selected and at the
+// crosshair, so no point goes by one stray click, nor one out of sight.
 void PointEditor::flyBuildClick(int button)
 {
     const int aimed = crosshairPoint();
-    if (button == Mouse::Middle)
+    if (button == Mouse::Middle || (button == Mouse::Left && aimed >= 0))
         selectedCube = aimed;
-    else if (button == Mouse::Left && aimed >= 0)
+    else if (button == Mouse::Right && aimed >= 0 && aimed == selectedCube)
     {
         const TrackHistory::Snapshot before = TrackHistory::capture(track(), selectedCube);
         if (TrackInsert::removeAt(track(), aimed))
         {
             m_view.pushHistory(before);
-            if (selectedCube == aimed)
-                selectedCube = -1;
-            else if (selectedCube > aimed)
-                --selectedCube;
+            selectedCube = -1;
         }
     }
-    else if (button == Mouse::Right)
+    else if (button == Mouse::Left)
     {
         updateFlyPlace();
         const TrackSplineType splineType = static_cast<TrackSplineType>(settings().spline);
@@ -752,11 +757,17 @@ void PointEditor::paintHandles(EditOverlay::Painter &painter)
                          m_editMode == EDIT_IDLE ? m_hoverHandle : m_editHandle, modal);
 }
 
-// A white box round the control point at p: the one a left click removes.
-static void paintPointBox(EditOverlay::Painter &painter, const Pnt3f &p)
+// A box round the control point at p, the one at the crosshair: white, or
+// orange as the point itself when it is selected (a right click removes it).
+// A far point's box stays large enough on screen to see which one it is.
+static void paintPointBox(EditOverlay::Painter &painter, const TransformGizmo::Camera &camera,
+                          const Pnt3f &p, bool selected)
 {
-    const float e = 2.6f; // a little larger than the point's cube
-    const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f);
+    const float position[3] = {p.x, p.y, p.z};
+    const float least = TransformGizmo::worldSize(camera, position, 12.0f);
+    const float e = least > 2.6f ? least : 2.6f; // a little larger than the point's cube
+    const ui::Color colour =
+        selected ? EditOverlay::colour(1.0f, 0.6f, 0.1f) : EditOverlay::colour(1.0f, 1.0f, 1.0f);
     const auto corner = [&](int x, int y, int z, float out[3]) {
         out[0] = p.x + static_cast<float>(x) * e;
         out[1] = p.y + static_cast<float>(y) * e;
@@ -770,26 +781,28 @@ static void paintPointBox(EditOverlay::Painter &painter, const Pnt3f &p)
         {
             corner(round[i][0], y, round[i][1], from);
             corner(round[(i + 1) % 4][0], y, round[(i + 1) % 4][1], to);
-            painter.line(from, to, 2.0f, white);
+            painter.line(from, to, 2.0f, colour);
         }
     for (const int *c : round)
     {
         corner(c[0], -1, c[1], from);
         corner(c[0], 1, c[1], to);
-        painter.line(from, to, 2.0f, white);
+        painter.line(from, to, 2.0f, colour);
     }
 }
 
 void PointEditor::paintPlacing(EditOverlay::Painter &painter, bool building, int aimed)
 {
-    // building in Fly: a ghost point where a right click would put one, and a
-    // white box on the point a left click would remove
-    if (building)
+    // building in Fly: a box on the point a left click would select, or with
+    // none at the crosshair a ghost point where it would put a new one
+    if (aimed >= 0 && lastCamera())
+        paintPointBox(painter, *lastCamera(), track().points[static_cast<size_t>(aimed)].pos,
+                      aimed == selectedCube);
+    const bool ghost = building && aimed < 0;
+    if (ghost)
         updateFlyPlace();
-    if (aimed >= 0)
-        paintPointBox(painter, track().points[static_cast<size_t>(aimed)].pos);
     // adding a point: a marker where it would go, drawn over everything
-    if ((m_placing && canEdit() && m_placeHit) || building)
+    if ((m_placing && canEdit() && m_placeHit) || ghost)
         layOutPlaceMarker(painter, building);
 }
 
@@ -853,15 +866,17 @@ std::string PointEditor::statusLine(bool building, int aimed) const
                  "[Esc] put back",
                  selectedCube, static_cast<double>(away), grabKey.c_str());
     }
+    else if (building && aimed >= 0 && aimed == selectedCube)
+        snprintf(text, sizeof(text), "Point %d selected   %s   [%s] carry   [%s] tilt", aimed,
+                 track().points.size() > 4 ? "[Right] remove" : "(a track keeps 4 points)",
+                 grabKey.c_str(), keyOf(KeyBinds::Action::Tilt).c_str());
     else if (building && aimed >= 0)
         snprintf(text, sizeof(text),
-                 "Point %d   [Left] remove   [Middle / %s] select   [%s] carry   "
-                 "[Right] place a point %.1f ahead",
-                 aimed, keyOf(KeyBinds::Action::Pick).c_str(), grabKey.c_str(),
-                 static_cast<double>(m_placeDepth));
+                 "Point %d   [Left] select, then [Right] removes it   [%s] carry", aimed,
+                 grabKey.c_str());
     else if (building)
         snprintf(text, sizeof(text),
-                 "%s  |  [Right] place a point %.1f ahead   [Wheel] nearer / farther", camera,
+                 "%s  |  [Left] place a point %.1f ahead   [Wheel] nearer / farther", camera,
                  static_cast<double>(m_placeDepth));
     else if (m_placing && canEdit())
         snprintf(text, sizeof(text), "Add point: %s   [Esc] cancel",
