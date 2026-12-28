@@ -162,12 +162,14 @@ JourneyLine::Plan JourneyMap::nextPiece(const JourneyGame &game)
     const float dx = (to.x - end.x) / (std::max)(1.0f, from(to)) * go;
     const float dz = (to.z - end.z) / (std::max)(1.0f, from(to)) * go;
     JourneyLine::Plan next;
-    for (float turn : {0.0f, 0.9f, -0.9f, 1.6f, -1.6f, 2.4f, -2.4f})
-    {
-        const float c = cosf(turn), s = sinf(turn);
-        next = line.planAbout(part, Pnt3f(end.x + dx * c - dz * s, 0.0f, end.z + dx * s + dz * c));
-        if (next.ok())
-            break;
-    }
+    for (float shorter : {1.0f, 0.5f})
+        for (float turn : {0.0f, 0.9f, -0.9f, 1.6f, -1.6f, 2.4f, -2.4f, 3.1f})
+        {
+            const float c = cosf(turn) * shorter, s = sinf(turn) * shorter;
+            next =
+                line.planAbout(part, Pnt3f(end.x + dx * c - dz * s, 0.0f, end.z + dx * s + dz * c));
+            if (next.ok())
+                return next;
+        }
     return next;
 }

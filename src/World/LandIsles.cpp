@@ -604,9 +604,9 @@ void stoneCrowd(Grid &g)
         const int tall = 6 + static_cast<int>(h % 11u);
         for (int k = 1; k <= tall; ++k)
             disc(g, bx, floor + k, bz,
-                 k < 3
-                     ? 1.6f
-                     : (k > tall - 3 ? 1.5f : ((k + static_cast<int>(h >> 5)) % 4 != 0 ? 1.0f : 1.45f)),
+                 k < 3 ? 1.6f
+                       : (k > tall - 3 ? 1.5f
+                                       : ((k + static_cast<int>(h >> 5)) % 4 != 0 ? 1.0f : 1.45f)),
                  clayBand(floor + k));
         disc(g, bx, floor + tall + 1, bz, 2.1f, CLAY_BROWN);
     }

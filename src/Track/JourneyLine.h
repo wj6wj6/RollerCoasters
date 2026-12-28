@@ -111,6 +111,7 @@ class JourneyLine
     {
         Part part = Part::Rails;
         Pnt3f target;              // where it was pointed
+        bool level = false;        // may cross its own rails
         std::vector<Pnt3f> points; // its control points
         std::vector<Pnt3f> middle; // the way it goes, for the picture
         float length = 0.0f;
@@ -122,9 +123,12 @@ class JourneyLine
             return !why && !points.empty();
         }
     };
-    Plan plan(Part part, const Pnt3f &target) const;
+    // (`level`: it may go across the line's own rails where it cannot get over
+    // them)
+    Plan plan(Part part, const Pnt3f &target, bool level = false) const;
     // The same for one who only says about where to: when it cannot go there,
-    // the nearest way beside it that can.
+    // the nearest way beside it that can; and rather one that can be laid on
+    // from than one that ends in front of a wall.
     Plan planAbout(Part part, const Pnt3f &target) const;
     // The edge of the map: nothing is laid past it.
     static constexpr float kWest = -2560.0f, kEast = 680.0f, kNorth = -630.0f, kSouth = 2610.0f;
@@ -143,6 +147,10 @@ class JourneyLine
     Part partOf(int piece) const
     {
         return m_pieces[static_cast<size_t>(piece) + 1].part;
+    }
+    bool levelOf(int piece) const
+    {
+        return m_pieces[static_cast<size_t>(piece) + 1].level;
     }
     const Pnt3f &targetOf(int piece) const
     {
@@ -203,6 +211,7 @@ class JourneyLine
     {
         Part part = Part::Rails;
         Pnt3f target;
+        bool level = false;
         size_t firstPoint = 0; // in m_track, the point past its end not counted
         int station = -1;
         bool joins = false;
@@ -216,7 +225,9 @@ class JourneyLine
                            bool wide) const;
     void heights(Plan &plan, std::vector<Pnt3f> &way, float slope, int station) const;
     // (`joining`: on its way into the old rails)
-    const char *blocked(const std::vector<Pnt3f> &way, bool joining) const;
+    const char *blocked(const std::vector<Pnt3f> &way, bool joining, bool level) const;
+    const char *outside(const Pnt3f &p, const Pnt3f &before, float inside) const;
+    bool leadsOn(const Plan &plan) const;
     bool meansOld(const Pnt3f &target) const;
     void planJoin(Plan &plan) const;
     static void spaced(Plan &plan, const std::vector<Pnt3f> &way);

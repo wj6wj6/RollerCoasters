@@ -231,7 +231,7 @@ bool TrainView::vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool 
         order.setup.pack = m_texturePack;
         order.setup.shadowFineSize = frame.shadowFineSize;
         order.setup.shadowFarSize = frame.shadowFarSize;
-        order.track = *m_pTrack;
+        order.track = tw->journey.active() ? tw->journey.shown() : *m_pTrack;
         order.spline = spline;
         order.adaptive = s.adaptiveTrack;
         order.frame = frame;
@@ -265,7 +265,8 @@ bool TrainView::vulkanWorldReady(VulkanGame &game, const VulkanShot &shot, bool 
             return false;
         // the track, when it is not the one the world has
         if (vulkanTrackChanged())
-            scene->setTrack(*m_pTrack, spline, s.adaptiveTrack);
+            scene->setTrack(tw->journey.active() ? tw->journey.shown() : *m_pTrack, spline,
+                            s.adaptiveTrack);
         m_vulkanRailSamples = scene->railSampleCount();
         m_vulkanUniformSamples = scene->uniformSampleCount();
         // (the sea floor, when Water is first turned on while playing)

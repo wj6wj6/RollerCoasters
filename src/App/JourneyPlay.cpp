@@ -281,8 +281,51 @@ void JourneyPlay::showLine(bool other)
     // Always both: the settings can have the rails drawn anew at any time.
     m_tw.m_Track.points = m_game.line().track().points;
     m_tw.m_Track.sidings = m_game.line().sidings();
-    if (other)
-        ++m_rails;
+    showRails(other);
+}
+
+// Of a line many islands long only what is near is worth drawing: whole
+// stretches of it, so that its sleepers stay where they are.
+void JourneyPlay::showRails(bool other)
+{
+    constexpr int kPoints = 32;
+    constexpr float kNear = 620.0f, kWide = 950.0f;
+    const std::vector<ControlPoint> &all = m_game.line().track().points;
+    const int count = static_cast<int>(all.size()), last = (std::max)(0, (count - 4) / kPoints);
+    const Pnt3f train = m_game.front().at;
+    const auto within = [&](int stretch, float reach) {
+        for (int i = stretch * kPoints; i < (std::min)(count, (stretch + 1) * kPoints + 3); i += 4)
+        {
+            const Pnt3f &p = all[static_cast<size_t>(i)].pos;
+            if ((std::min)(hypotf(p.x - train.x, p.z - train.z),
+                           hypotf(p.x - m_eye.x, p.z - m_eye.z)) < reach)
+                return true;
+        }
+        return false;
+    };
+    for (int i = 0; i <= last && !other; ++i)
+        other = within(i, kNear) &&
+                std::find(m_stretches.begin(), m_stretches.end(), i) == m_stretches.end();
+    if (!other)
+        return;
+    m_stretches.clear();
+    m_shown.open = true;
+    m_shown.points.clear();
+    m_shown.sidings = m_game.line().sidings();
+    for (int i = 0; i <= last; ++i)
+    {
+        if (!within(i, kWide))
+            continue;
+        m_stretches.push_back(i);
+        const auto from = all.begin() + i * kPoints;
+        // (as far as the next one begins: a curve ends one point before its last)
+        const auto to = i == last ? all.end() : from + kPoints + 3;
+        if (m_shown.points.empty())
+            m_shown.points.assign(from, to);
+        else
+            m_shown.sidings.emplace_back(from, to);
+    }
+    ++m_rails;
 }
 
 void JourneyPlay::stand(int slot, const std::vector<float> &path)
@@ -596,6 +639,7 @@ void JourneyPlay::advance(float seconds)
     if (m_game.met() >= JourneyGame::kMet) // (also while laying)
         m_since += seconds;
     moveCamera(seconds);
+    showRails(false);
     if (m_laying)
         aim();
     else if (!m_playsItself)
@@ -707,7 +751,12 @@ void JourneyPlay::moveCamera(float seconds)
     // The train's way, eased, so the camera swings after it.
     const JourneyLine::Place middle = m_game.line().place(m_game.distance() - kMiddle);
     const float heading = atan2f(middle.forward.z, middle.forward.x);
-    m_heading += remainderf(heading - m_heading, 6.2831853f) * eased(seconds, 2.2f);
+    const float swing = remainderf(heading - m_heading, 6.2831853f) * eased(seconds, 2.2f);
+    m_heading += swing;
+    // Looking to the side the train then turns to, it goes on looking there
+    // until the train goes that way too: what one steers for stays in sight.
+    if (swing * m_turn > 0.0f)
+        m_turn -= fabsf(swing) < fabsf(m_turn) ? swing : m_turn;
     if (m_laying)
     {
         const float part = eased(seconds, 5.0f);
@@ -798,10 +847,10 @@ void JourneyPlay::moveCamera(float seconds)
         ax /= away;
         az /= away;
         const float back = (std::max)(150.0f, away + 60.0f) + 3.0f * since;
-        const float swing = 0.03f * since;
-        Pnt3f eye(lamp.x + (ax * cosf(swing) - az * sinf(swing)) * back,
+        const float round = 0.03f * since;
+        Pnt3f eye(lamp.x + (ax * cosf(round) - az * sinf(round)) * back,
                   middle.at.y + 46.0f + 1.5f * since,
-                  lamp.z + (az * cosf(swing) + ax * sinf(swing)) * back);
+                  lamp.z + (az * cosf(round) + ax * sinf(round)) * back);
         if (isles) // (over the hills)
             eye.y = (std::max)(eye.y, isles->ground(eye.x, eye.z) + 20.0f);
         Pnt3f to(lamp.x - eye.x, lamp.y - 26.0f - eye.y, lamp.z - eye.z);
@@ -1451,7 +1500,7 @@ void JourneyPlay::layOutMarks(ui::Gui &gui) const
         if (!eye.toScreen(p, px, py) || !eye.inWindow(px, py))
             return false;
         x = static_cast<int>(px / scale);
-        y = static_cast<int>(py / scale);
+        y = (std::max)(62, static_cast<int>(py / scale)); // (under the line of help)
         return true;
     };
     int x = 0, y = 0;
@@ -1491,7 +1540,7 @@ void JourneyPlay::layOutMarks(ui::Gui &gui) const
             gui.text(x, y - 16, "?",
                      {255, 228, 160, alpha(1.0f - smooth(0.75f * kSeesPlaces, kSeesPlaces, away))},
                      ui::Align::Center);
-        else if (find.since >= 0.0f && find.since < 9.0f)
+        else if (find.since > kBannerSeconds - 0.6f && find.since < 9.0f)
             gui.text(x, y - 16, find.name,
                      {255, 236, 190, alpha(1.0f - smooth(7.0f, 9.0f, find.since))},
                      ui::Align::Center);

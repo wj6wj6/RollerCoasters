@@ -426,6 +426,7 @@ bool TrackMesh::update(const CTrack &track, TrackSplineType splineType, bool ada
     m_points.swap(points);
     m_sidings.swap(sidings);
     build(track, splineType);
+    std::vector<TrackMesh> others;
     for (const std::vector<ControlPoint> &siding : track.sidings)
     {
         CTrack other;
@@ -434,40 +435,54 @@ bool TrackMesh::update(const CTrack &track, TrackSplineType splineType, bool ada
         TrackMesh mesh;
         mesh.m_adaptive = adaptive;
         mesh.build(other, splineType);
-        add(mesh);
+        if (!mesh.m_vertices.empty())
+            others.push_back(std::move(mesh));
     }
+    add(others);
     return true;
 }
 
-void TrackMesh::add(const TrackMesh &other)
+void TrackMesh::add(const std::vector<TrackMesh> &others)
 {
-    if (other.m_vertices.empty() || m_vertices.empty())
+    if (others.empty() || m_vertices.empty())
         return;
+    size_t count = m_vertices.size();
+    for (const TrackMesh &other : others)
+        count += other.m_vertices.size() + 4 * kRailStrips;
     std::vector<TrackVertex> all;
-    all.reserve(m_vertices.size() + other.m_vertices.size() + 4 * kRailStrips);
-    const auto take = [&all](const TrackMesh &mesh, int first, int count) {
+    all.reserve(count);
+    const auto take = [&all](const TrackMesh &mesh, int first, int many) {
         const auto from = mesh.m_vertices.begin() + first;
-        all.insert(all.end(), from, from + count);
+        all.insert(all.end(), from, from + many);
     };
     take(*this, 0, m_sleeperVertices);
-    take(other, 0, other.m_sleeperVertices);
+    for (const TrackMesh &other : others)
+        take(other, 0, other.m_sleeperVertices);
     take(*this, m_sleeperVertices, m_plateVertices);
-    take(other, other.m_sleeperVertices, other.m_plateVertices);
-    const int strip = m_railStripVertices, next = other.m_railStripVertices;
+    for (const TrackMesh &other : others)
+        take(other, other.m_sleeperVertices, other.m_plateVertices);
     for (int s = 0; s < kRailStrips; ++s)
     {
-        take(*this, m_sleeperVertices + m_plateVertices + s * strip, strip);
-        // (from the one's end to the other's beginning: faces of no width)
-        const int begin = other.m_sleeperVertices + other.m_plateVertices + s * next;
-        const TrackVertex end = all.back();
-        const TrackVertex &start = other.m_vertices[static_cast<size_t>(begin)];
-        all.insert(all.end(), {end, end, start, start});
-        take(other, begin, next);
+        take(*this, m_sleeperVertices + m_plateVertices + s * m_railStripVertices,
+             m_railStripVertices);
+        for (const TrackMesh &other : others)
+        {
+            // (from the one's end to the other's beginning: faces of no width)
+            const int next = other.m_railStripVertices;
+            const int begin = other.m_sleeperVertices + other.m_plateVertices + s * next;
+            const TrackVertex end = all.back();
+            const TrackVertex &start = other.m_vertices[static_cast<size_t>(begin)];
+            all.insert(all.end(), {end, end, start, start});
+            take(other, begin, next);
+        }
     }
     m_vertices.swap(all);
-    m_sleeperVertices += other.m_sleeperVertices;
-    m_plateVertices += other.m_plateVertices;
-    m_railStripVertices += next + 4;
+    for (const TrackMesh &other : others)
+    {
+        m_sleeperVertices += other.m_sleeperVertices;
+        m_plateVertices += other.m_plateVertices;
+        m_railStripVertices += other.m_railStripVertices + 4;
+    }
 }
 
 void TrackMesh::build(const CTrack &track, TrackSplineType splineType)

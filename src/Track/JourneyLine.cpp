@@ -191,6 +191,7 @@ void JourneyLine::add(const Plan &plan)
     Piece piece;
     piece.part = plan.part;
     piece.target = plan.target;
+    piece.level = plan.level;
     piece.firstPoint = m_track.points.size() - 1;
     piece.station = plan.station;
     piece.joins = plan.joins;
@@ -378,7 +379,7 @@ void JourneyLine::planJoin(Plan &plan) const
     spaced(plan, points);
     plan.why = sharp   ? "Too sharp a bend into the old rails"
                : steep ? "Too steep into the old rails"
-                       : blocked(points, true);
+                       : blocked(points, true, false);
 }
 
 //************************************************************************
@@ -515,7 +516,44 @@ void JourneyLine::heights(Plan &plan, std::vector<Pnt3f> &points, float slope, i
             high[i] + (plan.part == Part::Hill ? kHillHigh * hill(along[i] / total) : 0.0f);
 }
 
-const char *JourneyLine::blocked(const std::vector<Pnt3f> &points, bool joining) const
+// The edge of the map, or a building.
+const char *JourneyLine::outside(const Pnt3f &p, const Pnt3f &before, float inside) const
+{
+    if (p.x < kWest + inside || p.x > kEast - inside || p.z < kNorth + inside ||
+        p.z > kSouth - inside)
+        return "There is only open sea out there";
+    const Pnt3f d = minus(p, before);
+    const float flat = (std::max)(0.01f, sqrtf(d.x * d.x + d.z * d.z));
+    for (float side : {-2.4f, 0.0f, 2.4f})
+        for (float up : {1.0f, 4.0f})
+            if (m_land.builtUp(p.x - d.z / flat * side, p.y + up, p.z + d.x / flat * side))
+                return "A building is in the way";
+    return nullptr;
+}
+
+// Is there a way on from its end? (Not right in front of a tower, say.)
+bool JourneyLine::leadsOn(const Plan &plan) const
+{
+    if (plan.joins || plan.middle.size() < 2)
+        return true;
+    const Pnt3f &from = plan.middle.back();
+    const Pnt3f on = minus(from, plan.middle[plan.middle.size() - 2]);
+    const float heading = atan2f(on.z, on.x);
+    for (float turn : {0.0f, 0.7f, -0.7f, 1.4f, -1.4f})
+    {
+        const std::vector<Pnt3f> next =
+            way(from, heading, from.x + 120.0f * cosf(heading + turn),
+                from.z + 120.0f * sinf(heading + turn), kShortest, false);
+        bool open = next.size() > 1;
+        for (size_t i = 1; open && i < next.size(); ++i)
+            open = !outside(next[i], next[i - 1], 40.0f);
+        if (open)
+            return true;
+    }
+    return false;
+}
+
+const char *JourneyLine::blocked(const std::vector<Pnt3f> &points, bool joining, bool level) const
 {
     const auto crosses = [&points](const std::vector<Pnt3f> &rails) {
         for (const Pnt3f &rail : rails)
@@ -531,31 +569,32 @@ const char *JourneyLine::blocked(const std::vector<Pnt3f> &points, bool joining)
     for (size_t i = 1; i < points.size(); ++i)
     {
         const Pnt3f &p = points[i];
-        if (p.x < kWest || p.x > kEast || p.z < kNorth || p.z > kSouth)
-            return "There is only open sea out there";
-        const Pnt3f d = minus(p, points[i - 1]);
-        const float flat = (std::max)(0.01f, sqrtf(d.x * d.x + d.z * d.z));
-        for (float side : {-2.4f, 0.0f, 2.4f})
-            for (float up : {1.0f, 4.0f})
-                if (m_land.builtUp(p.x - d.z / flat * side, p.y + up, p.z + d.x / flat * side))
-                    return "A building is in the way";
+        if (const char *const why = outside(p, points[i - 1], 0.0f))
+            return why;
         // (not the rails it goes on from: 45 units along them, there and back)
         const float gone = static_cast<float>(i) * kStep;
         for (const Sample &s : m_samples)
         {
             if (length() - s.distance + gone < 45.0f)
                 break;
-            if (fabsf(s.at.y - p.y) < 7.0f && across(s.at.x, s.at.z, p.x, p.z) < 6.0f)
+            if (fabsf(s.at.y - p.y) >= 7.0f || across(s.at.x, s.at.z, p.x, p.z) >= 6.0f)
+                continue;
+            const Pnt3f &next = (&s == &m_samples.back() ? *(&s - 1) : *(&s + 1)).at;
+            const Pnt3f a = minus(next, s.at), b = minus(p, points[i - 1]);
+            const float turned = fabsf(a.x * b.z - a.z * b.x) /
+                                 (std::max)(1.0e-3f, hypotf(a.x, a.z) * hypotf(b.x, b.z));
+            if (!level || turned < 0.5f)
                 return "Your own rails are in the way";
         }
     }
     return nullptr;
 }
 
-JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
+JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target, bool level) const
 {
     Plan plan;
     plan.part = part;
+    plan.level = level;
     plan.target = target;
     if (m_samples.empty())
         return plan;
@@ -606,27 +645,41 @@ JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
         plan.station = -1;
     heights(plan, points, slope, plan.station);
     spaced(plan, points);
-    plan.why = steep ? "Too steep into the station from here" : blocked(points, false);
+    plan.why = steep ? "Too steep into the station from here" : blocked(points, false, level);
     return plan;
 }
 
-JourneyLine::Plan JourneyLine::planAbout(Part part, const Pnt3f &target) const
+JourneyLine::Plan JourneyLine::planAbout(Part part, const Pnt3f &wish) const
 {
+    // (along the edge of the map rather than up to it)
+    constexpr float kInside = 130.0f;
+    const Pnt3f target((std::min)(kEast - kInside, (std::max)(kWest + kInside, wish.x)), wish.y,
+                       (std::min)(kSouth - kInside, (std::max)(kNorth + kInside, wish.z)));
     Plan wanted = plan(part, target);
-    if (wanted.ok() || m_samples.empty())
+    if (m_samples.empty() || (wanted.ok() && leadsOn(wanted)))
         return wanted;
     const Pnt3f from = end();
     const float dx = target.x - from.x, dz = target.z - from.z;
-    for (float part_ : {1.0f, 0.6f})
-        for (float turn : {0.0f, 0.2f, -0.2f, 0.42f, -0.42f, 0.7f, -0.7f})
+    struct Try
+    {
+        float size;
+        bool level;
+    };
+    for (const Try &with : {Try{1.0f, false}, Try{0.6f, false}, Try{1.0f, true}, Try{0.6f, true}})
+        for (float turn : {0.0f, 0.2f, -0.2f, 0.42f, -0.42f, 0.7f, -0.7f, 1.1f, -1.1f})
         {
-            if (part_ == 1.0f && turn == 0.0f)
-                continue;
-            const float c = cosf(turn) * part_, s = sinf(turn) * part_;
+            if (with.level && wanted.ok()) // (the one that leads nowhere, before a crossing)
+                return wanted;
+            const float c = cosf(turn) * with.size, s = sinf(turn) * with.size;
             Plan other =
-                plan(part, Pnt3f(from.x + dx * c - dz * s, target.y, from.z + dx * s + dz * c));
-            if (other.ok())
+                plan(part, Pnt3f(from.x + dx * c - dz * s, target.y, from.z + dx * s + dz * c),
+                     with.level);
+            if (!other.ok())
+                continue;
+            if (leadsOn(other))
                 return other;
+            if (!wanted.ok()) // (better than nothing)
+                wanted = other;
         }
     return wanted;
 }

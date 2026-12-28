@@ -163,8 +163,8 @@ class TrackMesh
 
   private:
     void build(const CTrack &track, TrackSplineType splineType);
-    // Another track's mesh with this one's, as one (ADR 0045: sidings).
-    void add(const TrackMesh &other);
+    // Other tracks' meshes with this one's, as one (ADR 0045: sidings).
+    void add(const std::vector<TrackMesh> &others);
 
     TrackOpening m_opening;
     TrackArcTable m_arcTable;

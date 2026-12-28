@@ -96,6 +96,11 @@ class JourneyPlay
     void light(LightingFrame &frame) const; // the small one on the train
     // The one who gets on, while not in the train (after its parts).
     void people(std::vector<TrainModel::Part> &parts) const;
+    // The rails to draw: of a long line those round the train.
+    const CTrack &shown() const
+    {
+        return m_shown;
+    }
     // Another number whenever other rails are there to be drawn.
     int rails() const
     {
@@ -109,8 +114,9 @@ class JourneyPlay
     void takeAway();
     // Carves a path's way and sets up its trestles, as piece `slot`.
     void stand(int slot, const std::vector<float> &path);
-    void showLine(bool other); // the line to the train; `other` rails, too
-    void turn(int way);        // the fork
+    void showLine(bool other);  // the line to the train; `other` rails, too
+    void showRails(bool other); // m_shown
+    void turn(int way);         // the fork
     void switchMode();
     void choose(int part);
     void say(const char *text, float seconds = 3.0f);
@@ -142,6 +148,8 @@ class JourneyPlay
     std::vector<Archipelago::Cleared> m_cleared; // by slot
     int m_standing = 0;                          // slots of the rails that were always there
     int m_rails = 0;
+    CTrack m_shown;
+    std::vector<int> m_stretches; // of the line, those in it
 
     bool m_laying = false;
     bool m_follows = false; // the rails go where it looks, without a click

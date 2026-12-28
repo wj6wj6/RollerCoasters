@@ -445,7 +445,7 @@ std::string JourneyGame::save() const
     {
         const Pnt3f &to = m_line.targetOf(i);
         text << "piece " << static_cast<int>(m_line.partOf(i)) << ' ' << to.x << ' ' << to.y << ' '
-             << to.z << '\n';
+             << to.z << (m_line.levelOf(i) ? " 1" : " 0") << '\n';
     }
     text << "train " << m_distance << ' ' << m_seconds << ' ' << (m_begun ? 1 : 0) << '\n';
     text << "way " << m_line.way() << ' ' << (m_chosen ? 1 : 0) << '\n';
@@ -498,12 +498,13 @@ bool JourneyGame::load(const std::string &text, const std::function<void()> &lai
         };
         if (what == "piece" && whole)
         {
-            int part = 0;
+            int part = 0, level = 0;
             Pnt3f to;
-            words >> part >> to.x >> to.y >> to.z;
+            words >> part >> to.x >> to.y >> to.z >> level;
             if (!words || part < 0 || part >= static_cast<int>(JourneyLine::Part::Count))
                 continue;
-            const JourneyLine::Plan next = m_line.plan(static_cast<JourneyLine::Part>(part), to);
+            const JourneyLine::Plan next =
+                m_line.plan(static_cast<JourneyLine::Part>(part), to, level != 0);
             whole = next.ok();
             if (!whole)
                 continue;
@@ -615,6 +616,8 @@ JourneyGame::Step JourneyGame::step(bool laying) const
     }
     if (m_pouring && m_speed > 0.0f && m_light > 0.35f)
         return Step::Drive; // (something happens: look)
+    if (m_pouring && m_speed > 0.0f && ahead > 60.0f)
+        return Step::Faster;
     // (in time to lay on without stopping)
     if (ahead < 40.0f + 3.0f * (std::max)(0.0f, m_speed))
         return broken ? Step::Broken : Step::Lay;
