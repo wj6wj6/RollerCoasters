@@ -244,7 +244,7 @@ void giveColour(Life &life, const Gift &gift, float t)
         return;
     }
     const int own = gift.colour;
-    flare(life, t, age, 1, 24, &own, 1);
+    flare(life, t, age, 0.65f, 14, &own, 1);
 }
 
 // One colour crosses the bay to the rocket that carries it up.
@@ -310,12 +310,15 @@ ScenePoint storyLight(float t, float lag)
         return bay;
     const float s = seconds(t) - lag;
     const float fear = storyFear(t), dark = storyDark(t), rise = fade(s, 0.2f, 3);
-    // Weave a little over the rails. Afraid, it hides by the front car on the
-    // side away from the dragon; put out, it sinks towards the sleepers.
+    // After the opening, drift to one side and stay below the scenery.
+    // It still ducks away from the dragon and sinks when the light goes out.
     const float calm = 1 - (std::max)(fear, dark);
     // Emerge above the first pair of plates, then lead the moving rail front.
-    const float left = rise * calm * (2.1f * sinf(0.83f * s) + 0.7f * sinf(2.1f * s)) + 2.4f * fear;
-    const float up = 2.0f + 2.4f * rise + 0.55f * calm * sinf(1.7f * s) - 2.2f * fear - 2.4f * dark;
+    const float side = fade(t, 5, 8);
+    const float weave = 2.1f * sinf(0.83f * s) + 0.7f * sinf(2.1f * s);
+    const float left = rise * calm * (2.45f * side + (1 - 0.88f * side) * weave) + 2.4f * fear;
+    const float up = 2.0f + 2.4f * rise + calm * (0.3f * sinf(1.7f * s) - 1.35f * side) -
+                     2.2f * fear - 2.4f * dark;
     const float distance = 11.5f + 5.5f * rise - 7 * fear - 4 * dark - 5.5f * lag;
     const ScenePoint rail = besideRail(t, distance, left, up);
     return away > 0 ? mix(rail, bay, away) : rail;
@@ -340,16 +343,17 @@ void tourLight(Life &life, float t)
     }
     const float power = strength(t) * born * home, dark = storyDark(t), s = seconds(t);
     // Out over the bay it is far away: larger, to be the same light to the eye.
-    const float size = 1 + 4.5f * fade(t, 111, 115);
+    const float bay = fade(t, 111, 115);
+    const float size = 0.44f + 0.32f * (1 - fade(t, 1, 6)) + 3.1f * bay;
     const ScenePoint at = storyLight(t);
-    const float flicker = 1 + 0.07f * sinf(17 * s) + 0.05f * sinf(29 * s);
+    const float flicker = 1 + 0.04f * sinf(3 * s);
     // A dull cinder is left of it in the dark.
     constexpr int warm[3] = {255, 226, 150}, cinder[3] = {96, 88, 84};
     int core[3];
     for (int k = 0; k < 3; ++k)
         core[k] = warm[k] + static_cast<int>(static_cast<float>(cinder[k] - warm[k]) * dark);
     spark(life, at, size * (0.15f + 0.36f * power) * flicker * born * home, 70 * s, core,
-          0.06f + 2.6f * (0.35f + power) * (1 - dark));
+          0.06f + (0.44f + 0.28f * power + 0.5f * bay) * (1 - dark));
     int held = 0;
     for (int i = 0; i < giftCount; ++i)
     {
@@ -365,12 +369,12 @@ void tourLight(Life &life, float t)
                                   at[1] + 0.5f * reach * sinf(a + 1.9f * place),
                                   at[2] + reach * sinf(a)};
             const float r = size * 0.15f * (1 - 0.95f * dark) * born * home;
-            mote(life, p, r, storyColours[gift.colour], 1.7f * (1 - dark));
+            mote(life, p, r, storyColours[gift.colour], 0.72f * (1 - dark));
             ++held;
         }
     }
-    // The ribbon behind it takes the colours it holds, and grows with them.
-    const int ribbon = 5 + 4 * held;
+    // Keep a short ribbon even after collecting all five colours.
+    const int ribbon = 3 + held;
     for (int i = 1; i <= ribbon && dark < 1; ++i)
     {
         const float k = static_cast<float>(i) / static_cast<float>(ribbon + 1);
@@ -384,7 +388,7 @@ void tourLight(Life &life, float t)
                 colour = storyColours[gift.colour];
         mote(life, storyLight(t, lag),
              size * 0.15f * (1 - 0.75f * k) * (0.5f + power) * (1 - dark) * born * home, colour,
-             1.3f * (1 - 0.6f * k));
+             0.45f * (1 - 0.6f * k));
     }
     life.glow = 0;
 }

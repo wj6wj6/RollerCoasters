@@ -139,7 +139,7 @@ int gifts()
         const ScenePoint centre = storyLight(t);
         ScenePoint offset{NAN, NAN, NAN}; // not found: no comparison holds
         for (const auto &box : light(t))
-            if (box.glow == 1.7f && box.colour[0] == c[0] && box.colour[1] == c[1] &&
+            if (box.glow > 0.5f && box.colour[0] == c[0] && box.colour[1] == c[1] &&
                 box.colour[2] == c[2])
                 for (size_t axis = 0; axis < 3; ++axis)
                     offset[axis] = (box.lo[axis] + box.hi[axis]) / 2 - centre[axis];
@@ -201,6 +201,17 @@ int flight(const Sea::Grid &sea)
         // In the sea and its tunnel it keeps to the room carved for the ride.
         if (at[1] < 0 && sea.solid(Sea::blockOf(at[0]), Sea::blockOf(at[1]), Sea::blockOf(at[2])))
             return failed("the light is inside the rock", t);
+    }
+    // Between story beats the guide should be small and dim, even with
+    // all the gifts. Leave the relighting flare and firework launches out.
+    for (float t : {19.f, 64.f, 82.5f, 100.f})
+    {
+        const Boxes guide = light(t);
+        if (guide.empty() || guide.size() > 4 + giftCount + (3 + giftCount))
+            return failed("missing guide or long trail", t);
+        for (const auto &box : guide)
+            if (box.glow > 0.8f || box.hi[0] - box.lo[0] > 1.05f)
+                return failed("guide overwhelms the view", t);
     }
     // The same picture however the show got there.
     const Boxes once = light(81.5f);
