@@ -458,11 +458,11 @@ int main()
                 root / "assets/minecraft/textures/entity/frog" / (std::string(name) + ".png");
             fs::create_directories(file.parent_path());
             const std::vector<unsigned char> pixels(96 * 96 * 4, 255);
-            std::string error;
+            std::string pngError;
             TexturePack::Pack frogs;
             std::vector<unsigned char> loaded;
             int w = 0, h = 0;
-            expect(AppControl::writePng(file.u8string(), pixels, 96, 96, error, 4) &&
+            expect(AppControl::writePng(file.u8string(), pixels, 96, 96, pngError, 4) &&
                        frogs.open(root.u8string()) &&
                        frogs.entityPicture(Mobs::packNames(Mobs::FROG_SKIN),
                                            Mobs::validator(Mobs::FROG_SKIN), w, h, loaded) &&

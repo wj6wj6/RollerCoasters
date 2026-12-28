@@ -46,8 +46,9 @@ int main()
     }
     expect(safe && walked && jumped, "frog walks and hops along clear mud without teleporting");
     const float blocked[4]{};
-    const auto still = Mobs::frogPose(blocked, 4, 2.4f);
-    expect(still.x == 0 && still.z == 0 && still.height == 0, "no blind leap off an isolated bank");
+    const auto idleFrog = Mobs::frogPose(blocked, 4, 2.4f);
+    expect(idleFrog.x == 0 && idleFrog.z == 0 && idleFrog.height == 0,
+           "no blind leap off an isolated bank");
     const char *names[Mobs::KIND_COUNT] = {"sheep", "pig",        "cow",         "chicken",
                                            "bee",   "red parrot", "blue parrot", "green parrot",
                                            "panda", "goat",       "frog",        "strider"};
