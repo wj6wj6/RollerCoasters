@@ -258,9 +258,13 @@ int ControlPointShape::pickNear(const CTrack &track, const TransformGizmo::Camer
         const float d = sqrtf(offX * offX + offY * offY);
         if (d > reachPixels)
             continue;
-        // of two as near on screen (within a pixel), the one nearer the eye
-        const double depth = -(camera.view[2] * base[0] + camera.view[6] * base[1] +
-                               camera.view[10] * base[2] + camera.view[14]);
+        // of two as near on screen (within a pixel), the one drawn in front:
+        // by the depth after the projection, as Top's runs the other way
+        // along the camera's own z
+        const double z = camera.view[2] * base[0] + camera.view[6] * base[1] +
+                         camera.view[10] * base[2] + camera.view[14];
+        const double depth = (camera.projection[10] * z + camera.projection[14]) /
+                             (camera.projection[11] * z + camera.projection[15]);
         if (found < 0 || d < best - 1.0f || (d <= best + 1.0f && depth < bestDepth))
         {
             best = d;

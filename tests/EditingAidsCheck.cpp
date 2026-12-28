@@ -179,6 +179,29 @@ void checkPick()
     nearFirst.points[1] = track.points[0];
     expect(ControlPointShape::pickNear(nearFirst, cam, 400 - 29, 300, 30.0f) == 0,
            "aimed beside two behind one another: the nearer, in either order");
+    // The Top camera's depth runs the other way: the higher of two is in front.
+    TransformGizmo::Camera top = {};
+    float projection[16], view[16];
+    ortho(-100.0f * kWidth / kHeight, 100.0f * kWidth / kHeight, -100.0f, 100.0f, 230.0f, -400.0f,
+          projection);
+    rotationX(-90.0f, view);
+    for (int i = 0; i < 16; ++i)
+    {
+        top.projection[i] = projection[i];
+        top.view[i] = view[i];
+    }
+    top.viewport[2] = kWidth;
+    top.viewport[3] = kHeight;
+    CTrack stacked;
+    stacked.points.assign(2, ControlPoint(Pnt3f(0, 10, 0)));
+    stacked.points[1].pos.y = 60.0f;
+    CTrack stackedHighFirst = stacked;
+    stackedHighFirst.points[0].pos.y = 60.0f;
+    stackedHighFirst.points[1].pos.y = 10.0f;
+    expect(ControlPointShape::pickNear(stacked, top, 400, 300, 30.0f) == 1 &&
+               ControlPointShape::pickNear(stacked, top, 420, 300, 30.0f) == 1 &&
+               ControlPointShape::pickNear(stackedHighFirst, top, 420, 300, 30.0f) == 0,
+           "from the top, aimed at or beside two above one another: the higher");
     // 4 ahead and leaning towards the eye, its tip is behind it
     CTrack leaning;
     leaning.points.assign(1, ControlPoint(Pnt3f(4, 0, 56), Pnt3f(0, 0, 1)));
