@@ -128,8 +128,9 @@ class Archipelago
     // that piece on the card. The blocks wanted and not held are asked of
     // the thread, nearest first. `dropped` gets the ones held that are too
     // far away by now to keep.
-    template <class Held>
-    void choose(const float eye[3], const Held &held, std::vector<int> &shown,
+    // `coming(number)`: taken already and about to be held, so not asked for.
+    template <class Held, class Coming>
+    void choose(const float eye[3], const Held &held, const Coming &coming, std::vector<int> &shown,
                 std::vector<int> &dropped);
     // What the thread has finished since, no more than `most` pieces.
     void take(std::vector<Mesh> &meshes, size_t most);
@@ -201,9 +202,9 @@ class Archipelago
     std::vector<Mesh> m_leftOver; // taken from the thread, not handed over yet
 };
 
-template <class Held>
-void Archipelago::choose(const float eye[3], const Held &held, std::vector<int> &shown,
-                         std::vector<int> &dropped)
+template <class Held, class Coming>
+void Archipelago::choose(const float eye[3], const Held &held, const Coming &coming,
+                         std::vector<int> &shown, std::vector<int> &dropped)
 {
     shown.clear();
     dropped.clear();
@@ -225,6 +226,14 @@ void Archipelago::choose(const float eye[3], const Held &held, std::vector<int> 
                 if (distanceTo(eye, wide) > kFineReach && !landmark(wide))
                 {
                     show(wide);
+                    // (one jump may have left its blocks behind)
+                    for (int b = 0; b < 16; ++b)
+                    {
+                        const Piece full{isle, 0, x2 * 4 + b / 4, z2 * 4 + b % 4};
+                        if (full.cx < m_size[isle][0].x && full.cz < m_size[isle][0].z &&
+                            held(numberOf(full)))
+                            dropped.push_back(numberOf(full));
+                    }
                     continue;
                 }
                 for (int k = 0; k < 4; ++k)
@@ -251,7 +260,8 @@ void Archipelago::choose(const float eye[3], const Held &held, std::vector<int> 
                         }
                         else if (away <= kFullReach)
                         {
-                            m_wanted.push_back(full);
+                            if (!coming(number))
+                                m_wanted.push_back(full);
                             whole = false;
                         }
                     }

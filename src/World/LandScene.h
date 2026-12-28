@@ -75,7 +75,7 @@ struct LandWorld::Scene
     {
     }
     const Isle isle;
-    bool blocksOnly = false; // beginGrid(): nothing is meshed
+    std::atomic<bool> blocksOnly{false}; // beginGrid(): nothing is meshed
     // One chunk of the finished grid; false when it is empty.
     bool meshChunk(int cx, int cz, Land::MeshedChunk &chunk) const;
     Land::Grid grid;

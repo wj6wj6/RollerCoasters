@@ -30,6 +30,7 @@ enum class Bell
     Lit,
     Kinds
 };
+void start(); // a journey from its beginning: nothing rung yet
 void set(const State &state);
 void ring(Bell bell);
 // TourAudio::frames stereo samples.

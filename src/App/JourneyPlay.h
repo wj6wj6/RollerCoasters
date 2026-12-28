@@ -52,6 +52,10 @@ class JourneyPlay
     {
         return m_active;
     }
+    bool begun() const // its islands are there
+    {
+        return m_begun;
+    }
     // From the title (Vulkan only), or again from the start.
     void enter();
     // Everything as it was before.

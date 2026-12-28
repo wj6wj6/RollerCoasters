@@ -304,6 +304,7 @@ bool VulkanScene::startIsles(std::string &error)
         return false;
     }
     m_extraShown.assign(static_cast<size_t>(kExtraPieces), 0);
+    m_extraWaiting.clear();
     if (!m_terrain.beginStream(kStreamVertices, m_isles->pieceCount() + kExtraPieces, kStreamQuads,
                                error))
         return false;
@@ -332,13 +333,24 @@ void VulkanScene::streamIsles(const Frame &frame)
     if (!m_isles || !m_isles->ready())
         return;
     const auto held = [this](int number) { return m_terrain.holdsPiece(number); };
+    // (trestles that found no room when they were laid)
+    while (!m_extraWaiting.empty() &&
+           putExtraPiece(m_extraWaiting.front().first, m_extraWaiting.front().second))
+        m_extraWaiting.erase(m_extraWaiting.begin());
     m_isles->take(m_newPieces, 16);
     size_t put = 0;
     while (put < m_newPieces.size() &&
            m_terrain.putPiece(m_newPieces[put].number, m_newPieces[put].chunk))
         ++put; // (the others wait for the next frame)
+    // (one that does not even go first makes way: asked for again if need be)
+    if (put == 0 && !m_newPieces.empty())
+        put = 1;
     m_newPieces.erase(m_newPieces.begin(), m_newPieces.begin() + static_cast<std::ptrdiff_t>(put));
-    m_isles->choose(frame.eye, held, m_shownPieces, m_droppedPieces);
+    const auto coming = [this](int number) {
+        return std::any_of(m_newPieces.begin(), m_newPieces.end(),
+                           [&](const Archipelago::Mesh &mesh) { return mesh.number == number; });
+    };
+    m_isles->choose(frame.eye, held, coming, m_shownPieces, m_droppedPieces);
     for (int number : m_droppedPieces)
         m_terrain.dropPiece(number);
     for (int extra = 0; extra < kExtraPieces; ++extra)
@@ -347,9 +359,20 @@ void VulkanScene::streamIsles(const Frame &frame)
     m_terrain.showPieces(m_shownPieces);
 }
 
-bool VulkanScene::setExtraPiece(int number, const BlockMesh::PackedChunk &chunk)
+void VulkanScene::setExtraPiece(int number, const BlockMesh::PackedChunk &chunk)
 {
-    if (!m_isles || !m_islandDone || !m_terrain.putPiece(m_isles->pieceCount() + number, chunk))
+    if (!m_isles || !m_islandDone || number < 0 || number >= kExtraPieces)
+        return;
+    m_extraWaiting.erase(std::remove_if(m_extraWaiting.begin(), m_extraWaiting.end(),
+                                        [&](const auto &other) { return other.first == number; }),
+                         m_extraWaiting.end());
+    if (!putExtraPiece(number, chunk))
+        m_extraWaiting.push_back({number, chunk}); // (streamIsles() tries again)
+}
+
+bool VulkanScene::putExtraPiece(int number, const BlockMesh::PackedChunk &chunk)
+{
+    if (!m_terrain.putPiece(m_isles->pieceCount() + number, chunk))
         return false;
     m_extraShown[static_cast<size_t>(number)] = chunk.solid.memory.empty() ? 0 : 1;
     return true;

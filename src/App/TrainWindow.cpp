@@ -1192,6 +1192,11 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
                       ? RideShot::Auto
                       : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
                                                                      : RideShot::Front));
+    if (options.journeyAt >= 0 && !vulkan)
+    {
+        error = "--journey needs the Vulkan renderer";
+        return false;
+    }
     if (options.journeyAt >= 0)
         journey.preview(options.journeyAt);
     if (options.flyPose)

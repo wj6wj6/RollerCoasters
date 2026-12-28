@@ -290,7 +290,14 @@ void GameMenu::dropped(TrainWindow &tw, const std::vector<std::string> &paths)
             text += " and " + std::to_string(names.size() - 1) + " more";
         return text;
     };
-    if (!tracks.empty())
+    if (tw.journey.active() && !(tracks.empty() && packs.empty()))
+    {
+        // (its own track and islands stay: picked from the title or a ride)
+        notify(tw, "Files added",
+               added(tracks.empty() ? packs : tracks) +
+                   "\nChoose it in Play, once this journey is over.");
+    }
+    else if (!tracks.empty())
     {
         if (m_screen != Screen::LoadTrack)
             show(tw, Screen::LoadTrack);
@@ -375,7 +382,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
         if (tw.journey.active()) // (its keys are its own; T still stops the time)
         {
             if (!keys.matches(Action::FreezeTime, e))
-                return false;
+                return false; // (JourneyPlay::mouse() keeps the rest)
             tw.settings.frozen = !tw.settings.frozen;
             return true;
         }

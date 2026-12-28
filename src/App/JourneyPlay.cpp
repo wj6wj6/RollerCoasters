@@ -96,7 +96,6 @@ void JourneyPlay::enter()
             scene()->archipelago()->restore(m_cleared[i]);
             scene()->setExtraPiece(static_cast<int>(i), BlockMesh::PackedChunk());
         }
-        scene()->showStormAnimals(false);
     }
     m_cleared.clear();
     m_active = true;
@@ -129,6 +128,7 @@ void JourneyPlay::enter()
         return isles && isles->builtUp(x, y, z);
     };
     JourneyMap::begin(m_game, std::move(land));
+    JourneySound::start();
     m_tw.m_Track.points = m_game.line().track().points;
     m_tw.m_Track.open = true;
     m_tw.m_Track.trainU = m_game.front().u;
@@ -175,6 +175,7 @@ void JourneyPlay::leave()
     const bool lighting = m_before.graphics.lighting;
     m_before.graphics = m_tw.settings.graphics;
     m_before.graphics.lighting = lighting;
+    m_before.graphics.detailChanged();
     m_tw.settings = m_before;
     m_tw.settings.run = false;
     m_tw.m_Track = m_trackBefore;
@@ -187,13 +188,14 @@ void JourneyPlay::preview(float seconds)
 {
     enter();
     m_preview = (std::max)(0.0f, seconds);
-    m_playsItself = true;
+    m_playsItself = m_tw.automated; // (a person goes on from there)
 }
 
 // The islands are there: the first line gets its way and its trestles.
 void JourneyPlay::begin()
 {
     m_begun = true;
+    scene()->showStormAnimals(false); // (they wake with the lighthouse)
     stand(0);
     if (m_preview > 0.0f)
         demo(m_preview);
@@ -346,6 +348,11 @@ void JourneyPlay::sync(bool muted)
 {
     if (!m_active)
         return;
+    if (GraphicsSettings &g = m_tw.settings.graphics; !g.lighting)
+    {
+        g.lighting = true; // (Classic chosen meanwhile: what sleeps is grey only with it)
+        g.detailChanged();
+    }
     TrainView &view = *m_tw.trainView;
     const bool playing = m_begun && !m_tw.menu.open() && !m_away && !m_tw.settings.frozen;
     const bool wanted = playing && !m_tw.automated;
@@ -374,7 +381,7 @@ void JourneyPlay::advance(float seconds)
     seconds = (std::min)(seconds, 0.1f);
     m_time += seconds;
     m_saidLeft -= seconds;
-    if (m_playsItself)
+    if (m_playsItself && seconds > 0.0f)
         demo(-seconds);
     const int lamps = m_game.seaLampsLit();
     m_game.advance(seconds);
@@ -688,6 +695,9 @@ bool JourneyPlay::mouse(const InputEvent &e)
             choose(m_part + (e.dy > 0.0f ? 1 : -1));
         return true;
     case InputType::Release:
+        return true;
+    case InputType::KeyDown:
+        // (what key() has no use for is not for the editor or the waves)
         return true;
     default:
         return false;

@@ -374,6 +374,7 @@ struct LandWorld::Moving
     std::vector<Vertex> chains;
     std::vector<FallingPetal> falling;
     std::vector<LiftedPetal> petals;
+    bool home = true; // the first island: its flocks and balloons
     bool hasMill = false;
     float mill[3] = {0.0f, 0.0f, 0.0f}; // the hub of the windmill's sails
     struct Grazer
@@ -409,6 +410,7 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     for (const auto &entry : m_scenery->garden)
         out->garden.push_back(entry.second);
     out->chains = m_scenery->chains;
+    out->home = m_isle == Isle::Home;
     out->hasMill = e.hasMill;
     for (int k = 0; k < 3; ++k)
     {
@@ -656,10 +658,13 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
                         kMovingSkins, batches);
         }
     };
-    flock(-48, 17, -178, true, 8, 0.29f);
-    flock(-39, 19, -138, true, 5, -0.12f);
-    flock(333, 32, -461, false, 7, -0.055f);
-    flock(374, 35, -461, false, 8, 0.4f);
+    if (m.home)
+    {
+        flock(-48, 17, -178, true, 8, 0.29f);
+        flock(-39, 19, -138, true, 5, -0.12f);
+        flock(333, 32, -461, false, 7, -0.055f);
+        flock(374, 35, -461, false, 8, 0.4f);
+    }
 
     // hot-air balloons, bobbing where the ride gets a good look at them
     const float spots[3][3] = {
@@ -667,7 +672,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
     const int paints[3][2] = {{LandTextures::WOOL_RED, LandTextures::WOOL_WHITE},
                               {LandTextures::WOOL_BLUE, LandTextures::WOOL_YELLOW},
                               {LandTextures::WOOL_ORANGE, LandTextures::WOOL_PURPLE}};
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; m.home && i < 3; ++i)
     {
         const float fi = static_cast<float>(i);
         translation(spots[i][0] + sinf(time * 0.11f + fi * 2.0f) * 9.0f,

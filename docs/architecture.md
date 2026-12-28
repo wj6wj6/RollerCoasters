@@ -72,10 +72,12 @@ flowchart LR
     JLine -->|地面與建築| Isles[Archipelago / 兩座島與中間的海，切成小塊與簡化版]
     Journey -->|挖開與放回軌道的淨空| Isles
     Isles --> Land
-    VkTerrain -->|串流：鏡頭附近的小塊| Isles
+    VkScene -->|選鏡頭附近的小塊| Isles
+    VkScene -->|串流：放上與放掉小塊| VkTerrain
     JGame -->|Wake：亮著的圓| SeaPlan
     Journey -->|車速與亮度| JSound[JourneySound / 即時合成的配樂、車輪與鐘聲]
-    JSound --> Sound
+    Journey -->|播放時間| Sound
+    Sound -->|以實際秒數取樣| JSound
     Window -->|世界顯示後的播放時間| Pace[TourShow::advance / 坡度與慣性、彎前緩煞、入水與觀賞區減速]
     Window -->|顯示中、行駛中且未靜音的展示| Sound[TourAudio / 立體聲播放執行緒]
     Sound -->|以實際秒數取樣| Score[TourScore / 入水環境聲交疊、樂句與事件音效]

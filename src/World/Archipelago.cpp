@@ -317,10 +317,12 @@ bool Archipelago::prepare(const std::atomic<bool> &cancel)
             });
     for (std::thread &thread : threads)
         thread.join();
+    if (cancel)
+        return false;
     m_prepared = 2;
     m_worker = std::thread(&Archipelago::work, this);
     m_ready = true;
-    return !cancel;
+    return true;
 }
 
 float Archipelago::progress() const
@@ -616,6 +618,8 @@ Archipelago::Cleared Archipelago::carve(const std::vector<float> &path)
 
 void Archipelago::restore(const Cleared &cleared)
 {
+    if (!m_ready)
+        return;
     std::unique_lock<std::shared_mutex> writing(m_blocks);
     for (int which = 0; which < ISLES; ++which)
     {
@@ -649,16 +653,23 @@ void Archipelago::light(Grid &grid, const std::vector<Cleared::Cell> &cells)
             const size_t i = cell.index;
             int best = grid.sky[i];
             const auto from = [&](size_t beside, int lost) {
-                if (beside < grid.sky.size() && grid.block[beside] == AIR)
+                if (grid.block[beside] == AIR)
                     best = (std::max)(best, static_cast<int>(grid.sky[beside]) - lost);
             };
-            if (i + up < grid.sky.size())
+            // (none past the grid's edge: the next number is another column)
+            const size_t z = i % kSizeZ, y = i / kSizeZ % kSizeY, x = i / along;
+            if (y + 1 < kSizeY)
                 from(i + up, grid.sky[i + up] == 15 ? 0 : 1); // straight down it loses nothing
-            from(i - up, 1);
-            from(i + 1, 1);
-            from(i - 1, 1);
-            from(i + along, 1);
-            from(i - along, 1);
+            if (y > 0)
+                from(i - up, 1);
+            if (z + 1 < kSizeZ)
+                from(i + 1, 1);
+            if (z > 0)
+                from(i - 1, 1);
+            if (x + 1 < kSizeX)
+                from(i + along, 1);
+            if (x > 0)
+                from(i - along, 1);
             if (best > grid.sky[i])
             {
                 grid.sky[i] = static_cast<unsigned char>(best);

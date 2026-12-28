@@ -105,12 +105,7 @@ void stormLighthouse(Grid &g)
         const int band = (j - shaft) % 9;
         disc(j, 4.6f - 1.5f * up, band >= 5 && band <= 7 ? DIAMOND_BLOCK : CLAY_WHITE);
     }
-    // the door looks to the station, a window over it every third band
-    const int faceX = x + 3, faceZ = z - 3;
-    for (int j = floor + 1; j <= floor + 5; ++j)
-        for (int k = 0; k < 4; ++k)
-            if (within(faceX + k - x, faceZ - k - z, 5.6f) && k > 0)
-                g.put(faceX + k, j, faceZ - k, j <= floor + 3 ? AIR : STONE_BRICKS);
+    // a window each way in every band
     for (int j = shaft + 7; j < lamp - 4; j += 9)
         for (const auto &way : kFacing)
             for (int k = 5; k >= 2; --k)

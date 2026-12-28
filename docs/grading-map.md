@@ -169,7 +169,7 @@
 | Artistic point 2 | Multi-biome island with landmarks (village, volcano, canyon, mangrove) |
 | Artistic point 3 | Night lanterns and warm light |
 | Artistic point 4 | Coral reef, undersea glass gallery and sea life |
-| Make it a game | （尚未做，留空） |
+| Make it a game | Light the Archipelago: lay track across the sea and carry the light to the lighthouse |
 
 ## 要自己錄的截圖與影片
 

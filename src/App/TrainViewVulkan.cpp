@@ -56,6 +56,7 @@ bool TrainView::vulkanTrackChanged()
             key.push_back(v);
     key.push_back(static_cast<float>(tw->settings.spline));
     key.push_back(tw->settings.adaptiveTrack ? 1.0f : 0.0f);
+    key.push_back(m_pTrack->open ? 1.0f : 0.0f);
     if (key == m_vulkanTrackKey)
         return false;
     m_vulkanTrackKey.swap(key);

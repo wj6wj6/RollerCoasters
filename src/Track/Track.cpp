@@ -49,6 +49,7 @@ void CTrack::resetPoints()
 {
 
     points.clear();
+    open = false;
     points.push_back(ControlPoint(Pnt3f(50, 5, 0)));
     points.push_back(ControlPoint(Pnt3f(0, 5, 50)));
     points.push_back(ControlPoint(Pnt3f(-50, 5, 0)));

@@ -69,6 +69,8 @@ bool TrainView::systemWheel(unsigned message, unsigned long long wParam, long lo
         return false;
     if (!tw || !m_hwnd)
         return false;
+    if (tw->journey.active()) // (its wheel changes the part: JourneyPlay::mouse())
+        return false;
     const bool fly = tw->settings.camera == CameraView::Fly;
     HeadLook *const look = cameras.turningLook();
     const bool train = look != nullptr; // riding, or chasing the train
@@ -126,10 +128,11 @@ bool TrainView::systemWheel(unsigned message, unsigned long long wParam, long lo
 static bool touchpadAccepts(void *data)
 {
     TrainView *view = static_cast<TrainView *>(data);
-    return view->tw && ((view->tw->settings.camera == CameraView::World) ||
-                        (view->tw->settings.camera == CameraView::Fly) ||
-                        (view->tw->settings.camera == CameraView::Train) ||
-                        (view->tw->settings.camera == CameraView::Chase));
+    return view->tw && !view->tw->journey.active() &&
+           ((view->tw->settings.camera == CameraView::World) ||
+            (view->tw->settings.camera == CameraView::Fly) ||
+            (view->tw->settings.camera == CameraView::Train) ||
+            (view->tw->settings.camera == CameraView::Chase));
 }
 
 // Direct Manipulation reports finger movement and pinch together, so the

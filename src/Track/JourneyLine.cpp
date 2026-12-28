@@ -328,10 +328,11 @@ const char *JourneyLine::blocked(const std::vector<Pnt3f> &points) const
             for (float up : {1.0f, 4.0f})
                 if (m_land.builtUp(p.x - d.z / flat * side, p.y + up, p.z + d.x / flat * side))
                     return "A building is in the way";
-        const float old = length() - 45.0f;
+        // (not the rails it goes on from: 45 units along them, there and back)
+        const float gone = static_cast<float>(i) * kStep;
         for (const Sample &s : m_samples)
         {
-            if (s.distance > old)
+            if (length() - s.distance + gone < 45.0f)
                 break;
             if (fabsf(s.at.y - p.y) < 7.0f && across(s.at.x, s.at.z, p.x, p.z) < 6.0f)
                 return "Your own rails are in the way";
@@ -378,10 +379,18 @@ JourneyLine::Plan JourneyLine::plan(Part part, const Pnt3f &target) const
     }
     if (plan.station >= 0 && across(points.back().x, points.back().z, tx, tz) > 2.0f)
         plan.station = -1; // it does not get there yet, or a Hill needs more room
+    float ahead = 0.0f;    // over the ground
+    for (size_t i = 1; i < points.size(); ++i)
+        ahead += across(points[i].x, points[i].z, points[i - 1].x, points[i - 1].z);
+    const bool steep =
+        plan.station >= 0 &&
+        fabsf(m_stations[static_cast<size_t>(plan.station)].at.y - from.y) > kSlope * ahead;
+    if (steep)
+        plan.station = -1;
     heights(plan, points, slope, plan.station);
     for (size_t i = 1; i < points.size(); ++i)
         plan.length += size(minus(points[i], points[i - 1]));
-    plan.why = blocked(points);
+    plan.why = steep ? "Too steep into the station from here" : blocked(points);
     plan.middle = points;
 
     const int count = (std::max)(2, static_cast<int>(lroundf(plan.length / kSpacing)));

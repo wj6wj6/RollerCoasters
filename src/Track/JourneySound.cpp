@@ -17,20 +17,24 @@
 namespace
 {
 constexpr double kTurn = 6.283185307179586, kEach = 1.0 / TourAudio::rate;
+constexpr double kLongest = 12.0; // seconds the longest bell can be heard
 constexpr int kBells = static_cast<int>(JourneySound::Bell::Kinds);
 
 // said by the game, read by the sound's thread
 std::atomic<float> gSpeed{0.0f}, gLight{0.0f};
 std::atomic<bool> gLit{false};
 std::array<std::atomic<int>, kBells> gRung = {};
+std::atomic<int> gStarts{0}; // journeys begun
 
 // the sound's own: how loud each part is now, and where its waves are
 struct Voice
 {
     double speed = 0.0, light = 0.0, whole = 0.0, rush = 0.0, wind = 0.0, joint = 0.0;
     double song = 0.0; // seconds into the tune
+    int starts = 0;
+    double at = 0.0; // where the last block ended
     std::array<int, kBells> heard = {};
-    std::array<double, kBells> since = {};
+    std::array<double, kBells> since = {}; // struck so long ago; negative: silent
     std::uint32_t noise = 4711u;
 };
 Voice gVoice;
@@ -54,9 +58,12 @@ double struck(double age, double decay)
 // a small bell
 double chime(int pitch, double age, double decay)
 {
+    const double loud = struck(age, decay);
+    if (loud <= 0.0)
+        return 0.0; // (most of them, most of the time)
     const double at = hertz(pitch) * age;
-    return struck(age, decay) * (wave(at) + 0.22 * std::exp(-age / 0.12) * wave(3.0 * at) +
-                                 0.10 * std::exp(-age / 0.3) * wave(2.0 * at));
+    return loud * (wave(at) + 0.22 * std::exp(-age / 0.12) * wave(3.0 * at) +
+                   0.10 * std::exp(-age / 0.3) * wave(2.0 * at));
 }
 
 // The tune: eight bars of four, 76 beats a minute.
@@ -132,7 +139,7 @@ double bell(JourneySound::Bell which, double age)
         return 0.22 * (chime(50, age, 0.09) + chime(49, age - 0.09, 0.12));
     case JourneySound::Bell::SeaLamp: {
         constexpr int kSteps[] = {69, 74, 76, 78, 81, 83, 86};
-        const int pitch = kSteps[(std::max)(0, gRung[static_cast<size_t>(which)] - 1) % 7];
+        const int pitch = kSteps[(std::max)(0, gVoice.heard[static_cast<size_t>(which)] - 1) % 7];
         return 0.17 * (chime(pitch, age, 0.5) + 0.6 * chime(pitch + 12, age - 0.09, 0.7));
     }
     case JourneySound::Bell::Poured:
@@ -163,16 +170,32 @@ void JourneySound::ring(Bell which)
     ++gRung[static_cast<size_t>(which)];
 }
 
-void JourneySound::render(double, std::int16_t *output)
+void JourneySound::start()
+{
+    for (std::atomic<int> &rung : gRung)
+        rung = 0;
+    set(State());
+    ++gStarts;
+}
+
+void JourneySound::render(double seconds, std::int16_t *output)
 {
     Voice &v = gVoice;
+    if (const int starts = gStarts; starts != v.starts)
+    {
+        v = Voice();
+        v.starts = starts;
+        v.since.fill(-1.0);
+        v.at = seconds;
+    }
+    // (it was muted meanwhile: what rang then is over)
+    const bool missed = std::fabs(seconds - v.at) > 0.5;
+    v.at = seconds + TourAudio::frames * kEach;
     for (size_t i = 0; i < gRung.size(); ++i)
     {
         const int rung = gRung[i];
-        if (rung != v.heard[i])
+        if (rung > v.heard[i] && !missed)
             v.since[i] = 0.0;
-        else if (rung == 0)
-            v.since[i] = -1.0; // (never yet)
         v.heard[i] = rung;
     }
     const bool lit = gLit;
@@ -188,7 +211,7 @@ void JourneySound::render(double, std::int16_t *output)
         const double hiss = static_cast<double>(v.noise) / 2147483648.0 - 1.0;
         // the sea's wind, and the air rushing by
         v.wind += (hiss - v.wind) * 0.015;
-        v.rush += (hiss - v.rush) * (0.03 + 0.004 * v.speed);
+        v.rush += (hiss - v.rush) * (0.03 + 0.004 * std::clamp(v.speed, 0.0, 80.0));
         const double fast = std::clamp(v.speed / 45.0, 0.0, 1.0);
         double out = 0.35 * v.wind + 0.30 * fast * fast * v.rush;
         // the wheels over the rails' joints, in pairs
@@ -208,6 +231,8 @@ void JourneySound::render(double, std::int16_t *output)
             {
                 out += bell(static_cast<Bell>(b), v.since[b]);
                 v.since[b] += kEach;
+                if (v.since[b] > kLongest)
+                    v.since[b] = -1.0;
             }
         const double level = std::tanh(0.85 * out);
         output[2 * i] = output[2 * i + 1] = static_cast<std::int16_t>(std::lround(level * 32000.0));

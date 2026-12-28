@@ -86,9 +86,14 @@ void JourneyGame::brake()
 
 void JourneyGame::lay(const JourneyLine::Plan &plan)
 {
-    m_line.add(plan);
     if (!plan.ok())
         return;
+    m_line.add(plan);
+    findReach();
+}
+
+void JourneyGame::findReach()
+{
     m_reaches = false;
     for (float s = 0.0f; s < m_line.length() && !m_reaches; s += 10.0f)
     {
@@ -112,7 +117,7 @@ void JourneyGame::takeAway()
     if (keeps())
         return;
     m_line.removeLast();
-    lay(JourneyLine::Plan()); // (nothing: only whether it still gets there)
+    findReach();
 }
 
 float JourneyGame::away() const

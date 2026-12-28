@@ -6,12 +6,21 @@
 #include "Archipelago.h"
 #include "JourneyGame.h"
 #include "JourneyMap.h"
+#include "JourneySound.h"
 #include "LandGrid.h"
+#include "TourAudio.h"
 #include "TrackSampling.h"
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <set>
+#include <thread>
+#include <vector>
 
 namespace
 {
@@ -232,7 +241,8 @@ void checkJourney()
 
     // a way through the lighthouse island and its trees, and it put back
     const Land::Grid &grid = isles.isle(Archipelago::STORM).grid();
-    const std::vector<unsigned char> block = grid.block, plant = grid.plant, sky = grid.sky;
+    const std::vector<unsigned char> block = grid.block, plant = grid.plant, sky = grid.sky,
+                                     level = grid.level, warm = grid.warm, cool = grid.cool;
     std::vector<float> way;
     const float x0 = Archipelago::middleX(Archipelago::STORM);
     const float z0 = Archipelago::middleZ(Archipelago::STORM);
@@ -241,7 +251,9 @@ void checkJourney()
     const Archipelago::Cleared cleared = isles.carve(way);
     expect(!cleared.empty() && grid.block != block, "a way is cleared through the hills");
     isles.restore(cleared);
-    expect(grid.block == block && grid.plant == plant && grid.sky == sky, "and put back as it was");
+    expect(grid.block == block && grid.plant == plant && grid.sky == sky && grid.level == level &&
+               grid.warm == warm && grid.cool == cool,
+           "and put back as it was");
     expect(shapeOf(game.line(), 0.0f).steepest < 0.2f, "the first line is gentle");
     int pieces = 0;
     while (game.line().endStation() < 0 && pieces < 12)
@@ -258,6 +270,22 @@ void checkJourney()
         ++pieces;
     }
     expect(game.line().endStation() == 0 && game.reaches(), "it gets to the old station");
+    while (game.reaches() && !game.keeps())
+    {
+        game.takeAway();
+        --pieces;
+    }
+    expect(!game.reaches() && game.step(true) != JourneyGame::Step::Ride,
+           "with the last pieces taken away it does not");
+    while (game.line().endStation() < 0 && pieces < 12)
+    {
+        const JourneyLine::Plan plan = JourneyMap::nextPiece(game);
+        if (!plan.ok())
+            break;
+        game.lay(plan);
+        ++pieces;
+    }
+    expect(game.reaches(), "laid again it does");
     game.go();
     float seconds = 0.0f;
     for (; seconds < 200.0f && !game.lit(); seconds += 0.1f)
@@ -271,6 +299,74 @@ void checkJourney()
            "with some of the sea lamps, not all");
     expect(pieces >= 4 && pieces <= 8, "in a few pieces");
 }
+
+// The pieces round the camera: asked for, held, and let go of again.
+void checkPieces()
+{
+    Archipelago isles;
+    const std::atomic<bool> cancelled{true}, cancel{false};
+    expect(!isles.prepare(cancelled) && !isles.ready(), "left while it loads: not ready");
+    expect(isles.prepare(cancel) && isles.ready(), "and then after all");
+    std::set<int> held;
+    std::vector<int> shown, dropped;
+    std::vector<Archipelago::Mesh> taken;
+    const auto holds = [&](int number) { return held.count(number) != 0; };
+    const auto none = [](int) { return false; };
+    // (what is near the first island's middle, however long it takes)
+    const float here[3] = {0.0f, 20.0f, 0.0f};
+    for (int quiet = 0, i = 0; quiet < 50 && i < 6000; ++i)
+    {
+        taken.clear();
+        isles.take(taken, 16);
+        for (const Archipelago::Mesh &mesh : taken)
+            held.insert(mesh.number);
+        quiet = taken.empty() && !held.empty() ? quiet + 1 : 0;
+        isles.choose(here, holds, none, shown, dropped);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const size_t most = held.size();
+    expect(most > 20 && dropped.empty(), "the blocks near by are there");
+    // one jump to where nothing of it is near
+    const float there[3] = {-1500.0f, 20.0f, 1500.0f};
+    isles.choose(there, holds, [](int) { return true; }, shown, dropped);
+    for (int number : dropped)
+        held.erase(number);
+    std::printf("%d pieces held, %d after a jump\n", static_cast<int>(most),
+                static_cast<int>(held.size()));
+    // (but the lighthouse, which is always whole)
+    expect(held.size() < 30, "and let go of after a jump");
+}
+
+// What it sounds like: never out of range, and a bell only rings once.
+void checkSound()
+{
+    std::vector<std::int16_t> block(static_cast<size_t>(TourAudio::frames) * 2);
+    const double each = static_cast<double>(TourAudio::frames) / TourAudio::rate;
+    double at = 0.0;
+    const auto loudest = [&](double seconds) {
+        int most = 0;
+        for (const double end = at + seconds; at < end; at += each)
+        {
+            JourneySound::render(at, block.data());
+            for (std::int16_t v : block)
+                most = (std::max)(most, std::abs(static_cast<int>(v)));
+        }
+        return most;
+    };
+    JourneySound::start();
+    const int quiet = loudest(1.0);
+    JourneySound::ring(JourneySound::Bell::Lit);
+    const int bells = loudest(1.0);
+    std::printf("sound: %d at rest, %d with the bells\n", quiet, bells);
+    expect(bells > quiet + 1000 && bells < 32700, "the lighthouse's bells are heard");
+    JourneySound::start();
+    expect(loudest(1.0) <= quiet + 200, "a new journey starts without them");
+    JourneySound::ring(JourneySound::Bell::Lit);
+    at += 5.0; // (muted meanwhile)
+    expect(loudest(1.0) < bells - 1000, "nor does what rang while it was muted");
+    JourneySound::set({1.0e6f, 1.0f, true});
+    expect(loudest(3.0) < 32700, "no speed is too much for it");
+}
 } // namespace
 
 int main()
@@ -278,6 +374,8 @@ int main()
     checkLine();
     checkTrain();
     checkJourney();
+    checkPieces();
+    checkSound();
     if (failures)
         std::printf("%d failures\n", failures);
     else

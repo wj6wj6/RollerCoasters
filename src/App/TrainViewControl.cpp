@@ -156,6 +156,12 @@ void TrainView::finishAutomatedFrame()
     // the loading screen redraws itself until the world is built
     if (!frameShowsScene)
         return;
+    // (the journey begins once its islands are there: not a frame before that)
+    if (tw->journey.active() && !tw->journey.begun())
+    {
+        damage(1);
+        return;
+    }
     if (automation->mode == AppControl::Mode::Benchmark)
     {
         benchmarkFrame();

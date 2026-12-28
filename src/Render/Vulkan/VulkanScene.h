@@ -266,7 +266,7 @@ class VulkanScene
     // of new track), 0 to kExtraPieces - 1; an empty chunk takes it away.
     // False when there is no room on the card for it now: try again later.
     static constexpr int kExtraPieces = 512;
-    bool setExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
+    void setExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
     // Which of them are drawn at all, and whether the second island's
     // animals are out.
     void showStormAnimals(bool shown)
@@ -397,6 +397,7 @@ class VulkanScene
     void standTrack();
     bool startIsles(std::string &error); // ADR 0045: the pieces round the first camera
     void streamIsles(const Frame &frame);
+    bool putExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
     static void merge(BlockMesh::PackedChunk &to, const BlockMesh::PackedChunk &from, float x,
                       float z);
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
@@ -458,10 +459,11 @@ class VulkanScene
     LandWorld::PackedChunk m_stormNow;
     std::vector<int> m_shownPieces, m_droppedPieces;
     std::vector<Archipelago::Mesh> m_newPieces;
-    std::vector<unsigned char> m_extraShown; // kExtraPieces
-    float m_firstEye[3] = {};                // the camera of Order::frame
-    Materials::Table m_defaults;             // the materials when the frame gives none
-    VulkanSea m_seaPiece;                    // World > Water: the sky and the sea (step 8a)
+    std::vector<unsigned char> m_extraShown;                            // kExtraPieces
+    std::vector<std::pair<int, BlockMesh::PackedChunk>> m_extraWaiting; // no room yet
+    float m_firstEye[3] = {};    // the camera of Order::frame
+    Materials::Table m_defaults; // the materials when the frame gives none
+    VulkanSea m_seaPiece;        // World > Water: the sky and the sea (step 8a)
     std::string m_seaStatus;
     // the sea floor and its life (step 8c), with the sea
     VulkanTerrain m_seaFloor;

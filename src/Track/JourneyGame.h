@@ -144,6 +144,7 @@ class JourneyGame
   private:
     void move(float dt);
     float slope() const;
+    void findReach();
     void wakeSeaLamps(float seconds);
 
     JourneyLine m_line;
