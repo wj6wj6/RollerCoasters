@@ -22,6 +22,7 @@
 #include "AppControl.h"
 #include "Expect.h"
 #include "LandTextures.h"
+#include "Mobs.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
 #include "ZipArchive.h"
@@ -447,6 +448,27 @@ int main()
         expect(AppControl::writePng(file.u8string(), pixels, 32, 32, pngError, 4) &&
                    birds.open(root.u8string()) && birds.coverage() == 0,
                "a parrot-only pack works without block textures");
+    }
+    {
+        for (const char *name : {"frog_warm", "warm_frog", "frog_temperate", "temperate_frog",
+                                 "frog_cold", "cold_frog"})
+        {
+            const auto root = folder / name;
+            const auto file =
+                root / "assets/minecraft/textures/entity/frog" / (std::string(name) + ".png");
+            fs::create_directories(file.parent_path());
+            const std::vector<unsigned char> pixels(96 * 96 * 4, 255);
+            std::string error;
+            TexturePack::Pack frogs;
+            std::vector<unsigned char> loaded;
+            int w = 0, h = 0;
+            expect(AppControl::writePng(file.u8string(), pixels, 96, 96, error, 4) &&
+                       frogs.open(root.u8string()) &&
+                       frogs.entityPicture(Mobs::packNames(Mobs::FROG_SKIN),
+                                           Mobs::validator(Mobs::FROG_SKIN), w, h, loaded) &&
+                       w == 96 && h == 96 && loaded == pixels,
+                   name);
+        }
     }
     {
         const auto root = folder / "Rails";

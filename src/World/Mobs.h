@@ -128,6 +128,13 @@ void upload(Skins &skins, int skin, const Picture &picture);
 // skin (out grows to hold them), in world space, its texture coordinates
 // for square() pictures; no glow and all the sky's light.
 void quads(int kind, float stride, const float wool[3], const float where[16], int firstSkin,
-           BlockMesh::Batches &out);
+           BlockMesh::Batches &out, float leap = 0.f);
+
+// Motion along the unobstructed mud rays measured at placement.
+struct FrogPose
+{
+    float x, z, yaw, height, stride, leap, squat;
+};
+FrogPose frogPose(const float reach[4], float seconds, float phase);
 
 } // namespace Mobs
