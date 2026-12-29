@@ -37,6 +37,35 @@ double noise(double phase)
     return value(i) * (1 - f) + value(i + 1) * f;
 }
 
+// One second of rocket flight, then a short report and scattered embers.
+// Absolute shell age keeps every pop in place after pausing or seeking.
+double firework(double age, size_t shell)
+{
+    const double seed = 4096.0 * static_cast<double>(shell + 1);
+    const double pitch = 1.0 + 0.16 * noise(seed);
+    if (age < 0)
+    {
+        const double u = age + 1;
+        const double trail = envelope(u, 0.055, 0.75) * std::min(1.0, -age * 5);
+        return trail * (0.055 * noise(seed + u * 4600) + 0.017 * wave(pitch * u * (590 + 360 * u)));
+    }
+
+    const double a = pitch * age;
+    const double snap = envelope(a, 0.0018, 0.057) *
+                        (0.33 * noise(seed + a * 1800) + 0.14 * noise(seed + a * 8500));
+    const double bloom =
+        envelope(a, 0.007, 0.21) *
+        (0.25 * noise(seed + a * 275) + 0.11 * wave(78 * a + 1.8 * (1 - std::exp(-48 * a))));
+    // Jitter both the spacing and the brightness of the little trailing pops.
+    const double tick = a * 14;
+    const double n = std::floor(tick);
+    const double jitter = noise(seed + 37 * n);
+    const double since = (tick - n - 0.24 - 0.2 * jitter) / 14;
+    const double sparks = envelope(a, 0.27, 0.62) * envelope(since, 0.0006, 0.008) *
+                          (0.34 + 0.22 * jitter) * noise(seed + a * 9600);
+    return (snap + bloom + sparks) * std::min(1.0, (2.1 - age) * 4);
+}
+
 // Stereo placement at burst time, measured in the 16:9 Auto Ride shot
 // (project the shell centre onto the horizontal screen axis, positive right).
 // Keep the mix stable across manual cuts and the original 0.44 pan limit.
@@ -54,6 +83,7 @@ struct Timeline
            surface = TourShow::elapsedAt(104), lightOut = TourShow::elapsedAt(TourShow::lightOut),
            lightBack = TourShow::elapsedAt(TourShow::lightBack),
            rising = TourShow::elapsedAt(TourShow::lightRises),
+           arrival = TourShow::elapsedAt(TourShow::arrival),
            end = TourShow::elapsedAt(TourShow::duration);
     std::array<double, TourShow::giftCount> gifts{};
     std::array<double, TourShow::shellCount> bursts{};
@@ -125,7 +155,7 @@ constexpr Phrase score[] = {
     {109, 43, {59, 62, 69}, {66, 0, 71, 0, 74, 0, 69, 66}},
     {112.5, 45, {52, 59, 61}, {64, 0, 61, 0, 57, 0, 64}},
     {116, 38, {54, 61, 69}, {62, 0, 0, 0, 0, 0, 0, 0}},
-    {TourShow::duration, 0, {}, {}}};
+    {TourShow::arrival, 0, {}, {}}};
 
 struct Note
 {
@@ -310,6 +340,8 @@ void TourAudio::render(double seconds, std::int16_t *output)
         const double air = noise(t * 1150), deep = noise(t * 140), grit = noise(t * 8700);
         // A quiet, continuous rumble with slow variation. Sample by ride time
         // so seeking or resuming never restarts a wheel attack.
+        // Only the bay, score and shells continue once the train stops.
+        const double coast = ramp((cues.arrival - t) / 0.8);
         const double wheels = (0.012 + 0.003 * noise(t * 0.7 + 31)) * noise(t * 230 + 97);
         // Keep the melody audible over the underwater rumble. Ease back to
         // full volume as the guide relights, without a sudden change in gain.
@@ -317,8 +349,8 @@ void TourAudio::render(double seconds, std::int16_t *output)
             ramp((t - cues.lightOut + 0.7) / 0.9) * ramp((cues.lightBack - t) / 0.65);
         const double musicGain = 1 - 0.30 * dark * dark * (3 - 2 * dark);
         const double scoreGain = (1 + 0.22 * lift) * musicGain;
-        double centre =
-            music.mid[i] * scoreGain + 0.04 * deep + (1 - 0.9 * water) * (wheels + 0.018 * air);
+        double centre = music.mid[i] * scoreGain + 0.04 * deep +
+                        (1 - 0.9 * water) * coast * (wheels + 0.018 * air);
         double side = music.side[i] * scoreGain + 0.011 * noise(t * 280 + 75);
         const auto pan = [&](double sample, double balance) {
             centre += sample;
@@ -368,14 +400,15 @@ void TourAudio::render(double seconds, std::int16_t *output)
                 0.45 - 0.18 * call);
         }
         centre += envelope(t - cues.squid + 0.22, 0.10, 0.61) * (0.13 * wave(53 * t) + 0.16 * deep);
-        if (t >= cues.bursts.front())
+        if (t >= cues.bursts.front() - 1)
             for (size_t k = 0; k < cues.bursts.size(); ++k)
             {
                 const double age = t - cues.bursts[k] - 0.08;
-                if (age >= 0 && age < 1.5)
-                    pan(0.55 * impact(age) + 0.075 * grit * envelope(age, 0.18, 0.31), burstPan[k]);
+                if (age >= -1 && age < 2.1)
+                    // Reflections diffuse the late crackles across the bay.
+                    pan(firework(age, k), burstPan[k] * (1 - 0.72 * ramp((age - 0.15) / 0.55)));
             }
-        const double gain = 26000 * ramp(t * 2) * ramp((cues.end - t) * 2);
+        const double gain = 26000 * ramp(t * 2) * ramp((cues.end - t) / 2.9);
         output[2 * i] = static_cast<std::int16_t>(gain * std::tanh(centre - side));
         output[2 * i + 1] = static_cast<std::int16_t>(gain * std::tanh(centre + side));
     }

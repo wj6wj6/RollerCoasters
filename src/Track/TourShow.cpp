@@ -23,16 +23,17 @@ namespace
 // Integrate travel time along the actual B-spline once. Speed relaxes over
 // distance so momentum carries out of dips even when seeking backwards.
 constexpr int paceHz = 60;
-constexpr int lastTick = static_cast<int>(TourShow::duration) * paceHz;
+constexpr int lastTick = static_cast<int>(TourShow::arrival) * paceHz;
 
 std::vector<float> ridePace()
 {
     using TourShow::Cue;
     using TourShow::fade;
-    constexpr Cue cues[] = {{0, 22.7f},      {5, 24},     {12, 28},  {25, 37},    {32, 41.5f},
-                            {41, 48},        {48, 53},    {58, 61},  {61, 63.5f}, {64, 66.55f},
-                            {66.5f, 67.65f}, {73, 70.6f}, {80, 74},  {84, 75.4f}, {89, 78},
-                            {96, 80},        {102, 82},   {105, 83}, {112, 84},   {120, 84.7f}};
+    constexpr Cue cues[] = {{0, 22.7f},  {5, 24},      {12, 28},        {25, 37},
+                            {32, 41.5f}, {41, 48},     {48, 53},        {58, 61},
+                            {61, 63.5f}, {64, 66.55f}, {66.5f, 67.65f}, {73, 70.6f},
+                            {80, 74},    {84, 75.4f},  {89, 78},        {96, 80},
+                            {102, 82},   {105, 83},    {112, 84},       {TourShow::arrival, 84.7f}};
 
     constexpr int count = static_cast<int>(sizeof(cues) / sizeof(cues[0]));
     constexpr int resolution = 100;
@@ -227,6 +228,10 @@ std::vector<double> railTime()
         const double dt = 2 * distance[i] / (std::max)(0.01, speed[i] + speed[i - 1]);
         clock[i] = clock[i - 1] + coast / paceHz + (1 - coast) * (std::max)(dt, 0.0001);
     }
+    // No additional rail samples or changes to the speed profile during the curtain.
+    const double arrivalTime = clock.back();
+    for (int i = 1; i <= static_cast<int>(TourShow::duration - TourShow::arrival) * paceHz; ++i)
+        clock.push_back(arrivalTime + static_cast<double>(i) / paceHz);
     return clock;
 }
 
@@ -271,7 +276,7 @@ void TourShow::railPoint(float t, float xyz[3])
 float TourShow::position(float t)
 {
     static const auto pace = ridePace();
-    if (!(t > 0 && t < duration))
+    if (!(t > 0 && t < arrival))
         return pace.front();
     float index = t * paceHz;
     int i = static_cast<int>(index);

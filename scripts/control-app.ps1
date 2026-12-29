@@ -222,6 +222,14 @@ $Scenarios = @(
     @{ Name = 'show-finale-pair'; Args = @('--tour-at', '118.95', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-finale-willow'; Args = @('--tour-at', '119.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-finale-hold'; Args = @('--tour-at', '120', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-opengl-120'; Args = @('--tour-at', '120', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-opengl-121.25'; Args = @('--tour-at', '121.25', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-opengl-122.8'; Args = @('--tour-at', '122.8', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-opengl-124'; Args = @('--tour-at', '124', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-vulkan-120'; Args = @('--tour-at', '120', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-vulkan-121.25'; Args = @('--tour-at', '121.25', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-vulkan-122.8'; Args = @('--tour-at', '122.8', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'show-curtain-vulkan-124'; Args = @('--tour-at', '124', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
     @{ Name = 'tour-train'; Args = @('--camera', 'train'); Expect = 0; Shot = $true }
     @{ Name = 'cameras-world'; Args = @('--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'cameras-chase'; Args = @('--camera', 'chase'); Expect = 0; Shot = $true }

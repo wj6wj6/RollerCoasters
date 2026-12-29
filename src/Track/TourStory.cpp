@@ -132,6 +132,8 @@ ScenePoint bayPoint(float k)
     return p;
 }
 
+// Keep the dragon gliding through the curtain. The guide shares its path
+// until bayLight steers it to the last shell at the fixed lightHome cue.
 float bayProgress(float t)
 {
     return std::clamp(since(t, dragonBack) / since(duration, dragonBack), 0.f, 1.f);
