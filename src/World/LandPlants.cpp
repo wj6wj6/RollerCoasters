@@ -582,7 +582,7 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
         return false;
     };
     // Choose solid footing once, including when the world came from the disk cache.
-    // Short steps keep these animals on the same block and off the rail bed.
+    // Frogs also need level, unobstructed landing sites beside their home.
     auto forage = [&](int kind, float x, float z) {
         int bx = blockOf(x), bz = blockOf(z);
         for (int radius = 0; radius <= 3; ++radius)
@@ -622,8 +622,26 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
                         continue;
                     const float surface =
                         static_cast<float>(top) + (floor == LAVA ? lavaHeight(g, i, top, j) : 1.f);
-                    foragers.push_back({centerOf(i), surface * kBlock, centerOf(j),
-                                        static_cast<float>(foragers.size()) * 2.4f, kind});
+                    Forager animal{centerOf(i), surface * kBlock, centerOf(j),
+                                   static_cast<float>(foragers.size()) * 2.4f, kind};
+                    if (kind == Mobs::FROG)
+                    {
+                        constexpr int dx[] = {0, 1, 0, -1}, dz[] = {1, 0, -1, 0};
+                        for (int d = 0; d < 4; ++d)
+                            for (int step = 1; step <= 2; ++step)
+                            {
+                                const int x1 = i + step * dx[d], z1 = j + step * dz[d];
+                                if (!Grid::inside(x1, top + 2, z1) || g.top(x1, z1) != top ||
+                                    g.get(x1, top, z1) != MUD || g.get(x1, top + 1, z1) != AIR ||
+                                    g.get(x1, top + 2, z1) != AIR ||
+                                    g.plant[Grid::index(x1, top + 1, z1)] != NO_PLANT ||
+                                    g.plant[Grid::index(x1, top + 2, z1)] != NO_PLANT ||
+                                    nearRail(kind, centerOf(x1), centerOf(z1)))
+                                    break;
+                                animal.reach[d] = static_cast<float>(step) * kBlock;
+                            }
+                    }
+                    foragers.push_back(animal);
                     return;
                 }
     };

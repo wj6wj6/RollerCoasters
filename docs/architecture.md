@@ -95,6 +95,9 @@ flowchart LR
     Story -->|小光開場路徑| Garden[LandWorld Scene.prepareGarden / 花和燈籠依距離排定時間]
     Garden -->|保留地景原始頂點與貼圖| Movers[LandWorld movingPacked / 花開、亮燈、動物轉向]
     Story -->|當下光球位置| Movers
+    Mud[LandPlants / 同高度泥地與軌道淨空] -->|四方向可走距離| Frogs[Mobs / 轉向、慢走、起跳與落地]
+    Pace -->|實際車程秒數| Frogs
+    Frogs -->|位移與四肢姿勢| Movers
     Movers --> Land
     Movers --> VkScene
     Show -->|trainU| Track

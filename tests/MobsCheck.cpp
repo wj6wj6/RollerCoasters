@@ -31,6 +31,24 @@ bool opaque(const Mobs::Picture &p, int x0, int y0, int w, int h)
 
 int main()
 {
+    const float mud[4] = {5, 0, 0, 2.5f};
+    bool safe = true, walked = false, jumped = false;
+    auto previous = Mobs::frogPose(mud, 0, 4.8f);
+    for (int i = 1; i <= 3600; ++i)
+    {
+        const auto p = Mobs::frogPose(mud, static_cast<float>(i) / 60, 4.8f);
+        const float step = std::hypot(p.x - previous.x, p.z - previous.z);
+        safe = safe && p.x <= 0 && p.x >= -2.5f && p.z >= 0 && p.z <= 5 && p.x * p.z == 0 &&
+               p.height >= 0 && step < 0.14f && std::fabs(p.height - previous.height) < 0.17f;
+        walked = walked || (p.height == 0 && step > 0.01f && p.stride != 0);
+        jumped = jumped || (p.height > 0.8f && step > 0.05f && p.leap > 0);
+        previous = p;
+    }
+    expect(safe && walked && jumped, "frog walks and hops along clear mud without teleporting");
+    const float blocked[4]{};
+    const auto idleFrog = Mobs::frogPose(blocked, 4, 2.4f);
+    expect(idleFrog.x == 0 && idleFrog.z == 0 && idleFrog.height == 0,
+           "no blind leap off an isolated bank");
     const char *names[Mobs::KIND_COUNT] = {"sheep", "pig",        "cow",         "chicken",
                                            "bee",   "red parrot", "blue parrot", "green parrot",
                                            "panda", "goat",       "frog",        "strider"};
