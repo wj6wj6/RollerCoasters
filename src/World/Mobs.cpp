@@ -5,6 +5,7 @@
 
 *************************************************************************/
 
+#include <cmath>
 #include <vector>
 
 #ifdef _WIN32
@@ -322,7 +323,7 @@ Picture builtin(int skin)
         else if (skin == FROG_SKIN)
         {
             fillNet(p, 3, 1, 7, 3, 9, cream, 8, 90);
-            fillNet(p, 0, 13, 7, 3, 9, ginger, 12, 91);
+            fillNet(p, 0, 13, 7, 2, 9, ginger, 12, 91);
             fillNet(p, 0, 0, 3, 2, 3, ginger, 7, 92);
             fillNet(p, 0, 5, 3, 2, 3, ginger, 7, 93);
             for (int y : {3, 8})
@@ -432,7 +433,8 @@ const char *packNames(int skin)
     case GOAT_SKIN:
         return "goat/goat";
     case FROG_SKIN:
-        return "frog/warm_frog|frog/temperate_frog|frog/cold_frog";
+        return "frog/frog_warm|frog/warm_frog|frog/frog_temperate|frog/temperate_frog|"
+               "frog/frog_cold|frog/cold_frog";
     case STRIDER_SKIN:
         return "strider/strider";
     default:
@@ -482,9 +484,9 @@ std::vector<Box> model(int kind)
     if (kind == FROG)
     {
         return {{-3.5f, 1, -4.5f, 3.5f, 4, 4.5f, 3, 1, 7, 3, 9, false, FROG_SKIN, 0},
-                {-3.5f, 4, -4, 3.5f, 7, 5, 0, 13, 7, 3, 9, false, FROG_SKIN, 0},
-                {-3.5f, 7, 1, -0.5f, 9, 4, 0, 0, 3, 2, 3, false, FROG_SKIN, 0},
-                {0.5f, 7, 1, 3.5f, 9, 4, 0, 5, 3, 2, 3, false, FROG_SKIN, 0},
+                {-3.5f, 4, -4, 3.5f, 6, 5, 0, 13, 7, 2, 9, false, FROG_SKIN, 0},
+                {-3.5f, 6, 1, -0.5f, 8, 4, 0, 0, 3, 2, 3, false, FROG_SKIN, 0},
+                {0.5f, 6, 1, 3.5f, 8, 4, 0, 5, 3, 2, 3, false, FROG_SKIN, 0},
                 {-5.5f, 0, 1, -3.5f, 3, 4, 0, 32, 2, 3, 3, false, FROG_SKIN, 1},
                 {3.5f, 0, 1, 5.5f, 3, 4, 0, 32, 2, 3, 3, false, FROG_SKIN, 2},
                 {-6.5f, 0, -4, -3.5f, 3, 0, 0, 25, 3, 3, 4, false, FROG_SKIN, 3},
@@ -610,8 +612,60 @@ void upload(Skins &skins, int skin, const Picture &picture)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 }
 
+FrogPose frogPose(const float reach[4], float seconds, float phase)
+{
+    // Each excursion returns to the same patch, so a seek needs no simulation.
+    // Vary the destination, pauses and which leg is walked instead of hopped.
+    const float clock = (seconds + phase) / 6.f;
+    const float trip = floorf(clock);
+    const float time = (clock - trip) * 6.f;
+    const auto direction = [&](float n) {
+        const int start = static_cast<int>(2.f + 1.99f * sinf(n * 2.37f + phase));
+        for (int i = 0; i < 4; ++i)
+            if (reach[(start + i) % 4] > 0)
+                return (start + i) % 4;
+        return 0;
+    };
+    const int d = direction(trip);
+    const bool back = time >= 3;
+    const float local = back ? time - 3 : time;
+    const float seed = sinf(phase + 4.7f * trip);
+    const bool jump = (seed > 0) != back;
+    const float delay = 0.78f + 0.18f * seed;
+    const float duration = jump ? 0.62f : 1.88f;
+    const auto ease = [](float t) {
+        t = fminf(1, fmaxf(0, t));
+        return t * t * (3 - 2 * t);
+    };
+    const float u = fminf(1, fmaxf(0, (local - delay) / duration));
+    const float angle = 90.f * static_cast<float>(d);
+    const float from = back ? angle : 90.f * static_cast<float>(direction(trip - 1)) + 180.f;
+    const float to = back ? angle + 180.f : angle;
+    const float turn = remainderf(to - from, 360.f);
+    const float yaw = from + turn * ease(local / delay);
+    if (reach[d] == 0)
+        return {0, 0, 98 + 22 * sinf(seconds + phase), 0, 0, 0, 0};
+    const float travel = jump ? u : ease(u);
+    // Stop short on some trips instead of always pacing to the far edge.
+    const float span = reach[d] * (0.82f + 0.18f * cosf(trip * 3.7f + phase));
+    const float distance = span * (back ? 1 - travel : travel);
+    const float arc = 4 * u * (1 - u);
+    const float crouch =
+        jump ? ease((local - delay + 0.20f) / 0.17f) * (1 - ease(u * 4)) +
+                   ease((u - 0.82f) / 0.18f) * (1 - ease((local - delay - duration) / 0.2f))
+             : 0;
+    constexpr float dx[] = {0, 1, 0, -1}, dz[] = {1, 0, -1, 0};
+    return {dx[d] * distance,
+            dz[d] * distance,
+            yaw,
+            jump ? arc * (0.62f + 0.16f * span) : 0.f,
+            jump ? 0.f : 0.46f * arc * sinf(6.2831853f * travel * span),
+            jump ? arc : 0.f,
+            crouch};
+}
+
 void quads(int kind, float stride, const float wool[3], const float where[16], int firstSkin,
-           BlockMesh::Batches &out)
+           BlockMesh::Batches &out, float leap)
 {
     static const std::vector<Box> kModels[KIND_COUNT] = {
         model(SHEEP), model(PIG),        model(COW),         model(CHICKEN),
@@ -652,7 +706,10 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
         }
         const float hip = b.skin == SHEEP_WOOL ? 12.0f : b.y1;
         translate(leg, cx, hip, cz);
-        rotate(leg, b.leg == 1 || b.leg == 4 ? swing : -swing, 1.0f, 0.0f, 0.0f);
+        float angle = b.leg == 1 || b.leg == 4 ? swing : -swing;
+        if (idx == FROG)
+            angle += leap * (b.leg <= 2 ? -32.f : 55.f);
+        rotate(leg, angle, 1.0f, 0.0f, 0.0f);
         translate(leg, -cx, -hip, -cz);
         boxQuads(b, Out{out, firstSkin + b.skin, leg, colour, atlas});
     }
