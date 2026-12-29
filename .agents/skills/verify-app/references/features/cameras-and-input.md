@@ -43,6 +43,12 @@
 - 把 `Speed` 拉到 10（最快）再用 Chase 跑一圈：進隧道、經過懸崖前鏡頭一樣提早慢慢降低，不會到洞口才突然往下掉或抖一下；`Speed` 1 也一樣平順。
 - Train、World、Fly 相機不受影響。
 
+**Auto Ride 自由飛行**
+
+- 用 Classic Faithful 32x 跑 `smoke -Only show-fly`。比較 Vulkan High 和 OpenGL High 在演出座標 42.12 的空中側視畫面，應能看到列車、黑龍和碎石。指定 `--tour-at` 加 `--fly` 可重現。沒有姿勢的 `--camera fly` 仍不可單獨搭配演出時間。
+- 從標題 Auto Ride 及 Play → Esc → Cinematic 進入，按數字 5（Slot 5）接續當下鏡頭，按 Space + D 飛離，放開後按 F 看向列車。確認列車、事件與配樂繼續。P 暫停後仍可飛行，再按 P 繼續。
+- 左鍵鎖定，確認轉頭、失焦釋放、滾輪調速，無法編輯或丟石頭。F6、5 或 Esc 退回當下的自動運鏡並放開滑鼠。另測 Fly → F5 → F6、在終點 P 重播，以及回到 Play 後原有 Fly 與編輯功能。
+
 **Fly**
 - 分別從 World、Train、Chase 切到 Fly，畫面都從當下視角接續、不跳動（只有 Train 的傾斜會擺正）；從 Top 切換時改從島中央上方往下看。
 - 點畫面空白處後游標隱藏，移動滑鼠（含觸控板單指）直接轉視角，游標不會跑出畫面；Esc 放開滑鼠並打開選單、視窗不會關閉，再按 Esc 回到畫面；切到別的視窗時自動放開。

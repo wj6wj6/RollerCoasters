@@ -312,11 +312,11 @@ bool checkTogether(Options &options, std::string &error)
         return false;
     }
     if (options.tourAt >= 0 &&
-        (options.menu != Menu::None || options.flyPose ||
+        (options.menu != Menu::None ||
          (options.camera != Camera::Keep && options.camera != Camera::Train &&
-          options.camera != Camera::Chase)))
+          options.camera != Camera::Chase && !options.flyPose)))
     {
-        error = "tour preview requires train or chase camera and no menu";
+        error = "tour preview requires train, chase or explicit --fly pose and no menu";
         return false;
     }
     if (options.tourAt >= 0 && (!options.track.empty() || options.mode == Mode::Benchmark ||
