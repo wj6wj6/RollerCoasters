@@ -33,7 +33,7 @@ layout(location = 2) out vec2 uv;
 layout(location = 3) out vec4 colour;
 layout(location = 4) out vec4 extra;
 layout(location = 5) flat out float material;
-layout(location = 6) out float swaying; // (never: blocksSun.vert)
+layout(location = 6) out vec3 plantWind; // (never: blocksSun.vert)
 
 void main()
 {
@@ -49,5 +49,5 @@ void main()
     // light where its car is (step 10h: in a tunnel, little)
     extra = vec4(part.options.y, -part.options.z, 0.0, part.light.x);
     material = part.options.w;
-    swaying = 0.0;
+    plantWind = vec3(0.0);
 }
