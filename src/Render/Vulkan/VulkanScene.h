@@ -283,6 +283,13 @@ class VulkanScene
             return grade.on ? SeaPlan::Wake{} : legacy;
         }
     };
+    // Game thread, before frame(). ADR 0045: the islands' map in the Past, or as the years left it
+    // (Archipelago::setPastEra()); nothing without them.
+    void setPastEra(bool past)
+    {
+        if (m_isles)
+            m_isles->setPastEra(past);
+    }
     // Game thread, before frame(). Bridge repairs are separate from lighting.
     void setEraLook(const EraLayer::Look &look, float rain, float fog, float clouds, float aurora,
                     bool useEraGrading);
@@ -422,6 +429,8 @@ class VulkanScene
     void standTrack();
     bool startIsles(std::string &error); // ADR 0045: the pieces round the first camera
     void streamIsles(const Frame &frame);
+    void dress(Archipelago::Mesh &mesh) const;
+    void steerReach();
     bool putExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
     int sampleOf(const Frame &in);
@@ -484,6 +493,8 @@ class VulkanScene
     float m_lastMotion = -1.0f, m_mechanismTime = 0.0f;
     PieceCopies m_copies{m_terrain, m_ride};
     std::vector<int> m_shownPieces, m_droppedPieces;
+    size_t m_streamRoom = 0; // vertices (startIsles())
+    float m_reach = 1.0f;    // steerReach()'s
     std::vector<Archipelago::Mesh> m_newPieces;
     std::vector<unsigned char> m_extraShown;                            // kExtraPieces
     std::vector<std::pair<int, BlockMesh::PackedChunk>> m_extraWaiting; // no room yet

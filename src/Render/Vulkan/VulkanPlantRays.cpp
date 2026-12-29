@@ -11,6 +11,7 @@
 #include "shaders/SpirV.h"
 
 #include <algorithm>
+#include <utility>
 
 using namespace VulkanResources;
 
@@ -55,6 +56,18 @@ VkDeviceSize upTo(VkDeviceSize bytes, VkDeviceSize step)
     return (bytes + step - 1) / step * step;
 }
 
+// How far the eye is from the box round a patch, squared.
+float awayFrom(const VulkanPlantRays::Patch &patch, const float eye[3])
+{
+    float away = 0.0f;
+    for (int k = 0; k < 3; ++k)
+    {
+        const float off = (std::max)((std::max)(patch.lo[k] - eye[k], eye[k] - patch.hi[k]), 0.0f);
+        away += off * off;
+    }
+    return away;
+}
+
 // A shape's build, or (with the same flags) its fitting.
 VkAccelerationStructureBuildGeometryInfoKHR shapeBuild(
     const VkAccelerationStructureGeometryKHR &geometry)
@@ -71,8 +84,9 @@ VkAccelerationStructureBuildGeometryInfoKHR shapeBuild(
 }
 } // namespace
 
-VkAccelerationStructureGeometryKHR VulkanPlantRays::geometry(const Patch &patch) const
+VkAccelerationStructureGeometryKHR VulkanPlantRays::geometry(const Chunk &chunk) const
 {
+    const Patch &patch = chunk.patch;
     VkAccelerationStructureGeometryKHR geometry{};
     geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
     geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR; // (their holes are the shader's to see)
@@ -80,7 +94,7 @@ VkAccelerationStructureGeometryKHR VulkanPlantRays::geometry(const Patch &patch)
     t.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
     t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
     t.vertexData.deviceAddress =
-        m_cornerAddress + static_cast<VkDeviceSize>(patch.first) * 4 * kCornerBytes;
+        chunk.corners + static_cast<VkDeviceSize>(patch.first) * 4 * kCornerBytes;
     t.vertexStride = kCornerBytes;
     t.maxVertex = patch.count * 4 - 1;
     t.indexType = VK_INDEX_TYPE_UINT32;
@@ -164,7 +178,8 @@ bool VulkanPlantRays::make(VulkanRenderer &renderer, VkDeviceAddress vertices,
         info.buffer = buffer;
         return vkGetBufferDeviceAddress(m_device, &info);
     };
-    m_cornerAddress = addressOf(m_corners);
+    for (Chunk &chunk : m_chunks)
+        chunk.corners = addressOf(m_corners);
     m_indexAddress = addressOf(m_indices);
 
     // All the shapes in one buffer (a card allows only so many pieces of
@@ -175,7 +190,7 @@ bool VulkanPlantRays::make(VulkanRenderer &renderer, VkDeviceAddress vertices,
     std::vector<VkDeviceSize> places, sizes;
     for (Chunk &chunk : m_chunks)
     {
-        const VkAccelerationStructureGeometryKHR triangles = geometry(chunk.patch);
+        const VkAccelerationStructureGeometryKHR triangles = geometry(chunk);
         const VkAccelerationStructureBuildGeometryInfoKHR build = shapeBuild(triangles);
         const uint32_t count = chunk.patch.count * 2;
         VkAccelerationStructureBuildSizesInfoKHR size{};
@@ -225,6 +240,7 @@ bool VulkanPlantRays::make(VulkanRenderer &renderer, VkDeviceAddress vertices,
     if (ok)
     {
         m_scratchAddress = upTo(addressOf(m_scratch), step);
+        m_scratchBytes = scratch;
         ok = renderer.runNow(
             [&](VkCommandBuffer commands) {
                 vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
@@ -234,7 +250,7 @@ bool VulkanPlantRays::make(VulkanRenderer &renderer, VkDeviceAddress vertices,
                         VK_ACCESS_2_SHADER_READ_BIT);
                 for (const Chunk &chunk : m_chunks) // one after another: one place to scribble
                 {
-                    const VkAccelerationStructureGeometryKHR triangles = geometry(chunk.patch);
+                    const VkAccelerationStructureGeometryKHR triangles = geometry(chunk);
                     VkAccelerationStructureBuildGeometryInfoKHR build = shapeBuild(triangles);
                     build.dstAccelerationStructure = chunk.shape.handle;
                     build.scratchData.deviceAddress = m_scratchAddress;
@@ -258,9 +274,20 @@ void VulkanPlantRays::drop()
     if (m_device == VK_NULL_HANDLE)
         return;
     for (Chunk &chunk : m_chunks)
-        if (chunk.shape.handle != VK_NULL_HANDLE)
-            vkDestroyAccelerationStructureKHR(m_device, chunk.shape.handle, nullptr);
+        letGo(chunk);
     m_chunks.clear();
+    for (std::vector<Chunk> &leaving : m_leaving)
+    {
+        for (Chunk &chunk : leaving)
+            letGo(chunk);
+        leaving.clear();
+    }
+    if (m_streaming)
+    {
+        m_cornerRoom.stop();
+        m_shapeRoom.stop();
+    }
+    m_streaming = m_full = false;
     destroyBuffer(m_device, m_corners, m_cornerMemory);
     destroyBuffer(m_device, m_indices, m_indexMemory);
     destroyBuffer(m_device, m_store, m_storeMemory);
@@ -274,12 +301,163 @@ void VulkanPlantRays::drop()
     m_bent = 0;
 }
 
+//************************************************************************
+//
+// * ADR 0045: of a world in pieces, those round the camera
+//========================================================================
+bool VulkanPlantRays::beginStream(VulkanRenderer &renderer, VkDeviceAddress vertices,
+                                  VkDeviceAddress quads, VkDeviceAddress indices,
+                                  std::string &error)
+{
+    drop();
+    m_renderer = &renderer;
+    m_device = renderer.device();
+    m_vertices = vertices;
+    m_quads = quads;
+    m_indexAddress = indices;
+    m_streaming = true;
+    m_cornerRoom.start(renderer, VulkanRays::kInputUsage | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                       8u << 20, 16);
+    m_shapeRoom.start(renderer, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, 16u << 20,
+                      256);
+    const VkDeviceSize step = renderer.scratchAlignment();
+    if (!makePipeline(error) || !renderer.makeBuffer(kStreamScratch + step,
+                                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_scratch,
+                                                     m_scratchMemory, error))
+    {
+        drop();
+        return false;
+    }
+    VkBufferDeviceAddressInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+    info.buffer = m_scratch;
+    m_scratchAddress = upTo(vkGetBufferDeviceAddress(m_device, &info), step);
+    m_scratchBytes = kStreamScratch;
+    return true;
+}
+
+void VulkanPlantRays::letGo(Chunk &chunk)
+{
+    if (chunk.shape.handle != VK_NULL_HANDLE)
+        vkDestroyAccelerationStructureKHR(m_device, chunk.shape.handle, nullptr);
+    chunk.shape = VulkanRays::Shape();
+    if (m_streaming)
+    {
+        m_cornerRoom.give(chunk.cornerPlace);
+        m_shapeRoom.give(chunk.shapePlace);
+    }
+}
+
+// Room for a patch's corners and its shape; add() makes it.
+bool VulkanPlantRays::makePatch(Chunk &chunk, std::string &error)
+{
+    if (!m_cornerRoom.take(static_cast<VkDeviceSize>(chunk.patch.count) * 4 * kCornerBytes,
+                           chunk.cornerPlace, error))
+        return false;
+    // (plantSway.comp and geometry() count from the table's first quad)
+    chunk.corners = m_cornerRoom.address(chunk.cornerPlace) -
+                    static_cast<VkDeviceSize>(chunk.patch.first) * 4 * kCornerBytes;
+    const VkAccelerationStructureGeometryKHR triangles = geometry(chunk);
+    const VkAccelerationStructureBuildGeometryInfoKHR build = shapeBuild(triangles);
+    const uint32_t count = chunk.patch.count * 2;
+    VkAccelerationStructureBuildSizesInfoKHR size{};
+    size.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+    vkGetAccelerationStructureBuildSizesKHR(
+        m_device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, &count, &size);
+    const VkDeviceSize step = m_renderer->scratchAlignment();
+    chunk.scratch = upTo((std::max)(size.updateScratchSize, VkDeviceSize(1)), step);
+    chunk.making = upTo((std::max)(size.buildScratchSize, VkDeviceSize(1)), step);
+    if ((std::max)(chunk.scratch, chunk.making) > m_scratchBytes)
+    {
+        error = "too many plants in one piece for the rays";
+        return false;
+    }
+    if (!m_shapeRoom.take(size.accelerationStructureSize, chunk.shapePlace, error))
+        return false;
+    VkAccelerationStructureCreateInfoKHR info{};
+    info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+    info.buffer = m_shapeRoom.buffer(chunk.shapePlace);
+    info.offset = chunk.shapePlace.at;
+    info.size = size.accelerationStructureSize;
+    info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    const VkResult result =
+        vkCreateAccelerationStructureKHR(m_device, &info, nullptr, &chunk.shape.handle);
+    if (result != VK_SUCCESS)
+    {
+        chunk.shape.handle = VK_NULL_HANDLE;
+        error = failed("vkCreateAccelerationStructureKHR", result);
+        return false;
+    }
+    chunk.shape.bytes = info.size;
+    VkAccelerationStructureDeviceAddressInfoKHR where{};
+    where.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+    where.accelerationStructure = chunk.shape.handle;
+    chunk.shape.address = vkGetAccelerationStructureDeviceAddressKHR(m_device, &where);
+    return true;
+}
+
+void VulkanPlantRays::follow(const std::vector<Piece> &pieces, const float eye[3])
+{
+    // what was let go of as many frames ago as can be in flight
+    m_now = (m_now + 1) % kTicks;
+    for (Chunk &chunk : m_leaving[m_now])
+        letGo(chunk);
+    m_leaving[m_now].clear();
+    const auto there = [&](const Chunk &chunk) {
+        return awayFrom(chunk.patch, eye) < kLeft * kLeft &&
+               std::any_of(
+                   pieces.begin(), pieces.end(),
+                   [&](const Piece &piece) {
+                       return piece.number == chunk.number && piece.stamp == chunk.stamp;
+                   });
+    };
+    for (size_t i = 0; i < m_chunks.size();)
+        if (there(m_chunks[i]))
+            ++i;
+        else
+        {
+            m_leaving[m_now].push_back(m_chunks[i]);
+            m_chunks[i] = m_chunks.back();
+            m_chunks.pop_back();
+        }
+    if (m_full)
+        return; // (no room on the card for more: these do)
+    std::vector<std::pair<float, const Piece *>> close;
+    for (const Piece &piece : pieces)
+    {
+        const float away = awayFrom(piece.patch, eye);
+        if (piece.patch.count > 0 && away < kMade * kMade &&
+            std::none_of(
+                m_chunks.begin(), m_chunks.end(),
+                [&](const Chunk &chunk) { return chunk.number == piece.number; }))
+            close.push_back({away, &piece});
+    }
+    std::sort(close.begin(), close.end(),
+              [](const auto &a, const auto &b) { return a.first < b.first; });
+    for (size_t i = 0; i < close.size() && i < static_cast<size_t>(kMadeAtOnce); ++i)
+    {
+        Chunk chunk;
+        chunk.number = close[i].second->number;
+        chunk.stamp = close[i].second->stamp;
+        chunk.patch = close[i].second->patch;
+        std::string why;
+        if (!makePatch(chunk, why))
+        {
+            letGo(chunk); // (nothing was told to use it yet)
+            m_full = true;
+            return;
+        }
+        m_chunks.push_back(chunk);
+    }
+}
+
 void VulkanPlantRays::bend(VkCommandBuffer commands, const Chunk &chunk, float seconds,
                            float amount) const
 {
-    const PatchConstants constants = {
-        m_vertices,        m_quads, m_cornerAddress, chunk.patch.first,
-        chunk.patch.count, seconds, amount};
+    const PatchConstants constants = {m_vertices,        m_quads, chunk.corners, chunk.patch.first,
+                                      chunk.patch.count, seconds, amount};
     vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                        &constants);
     vkCmdDispatch(commands, (chunk.patch.count * 4 + kGroup - 1) / kGroup, 1, 1);
@@ -292,16 +470,9 @@ void VulkanPlantRays::add(VulkanRays &rays, VkCommandBuffer commands, const floa
     std::vector<Chunk *> round;
     for (Chunk &chunk : m_chunks)
     {
-        float away = 0.0f;
-        for (int k = 0; k < 3; ++k)
-        {
-            const float off =
-                (std::max)((std::max)(chunk.patch.lo[k] - eye[k], eye[k] - chunk.patch.hi[k]),
-                           0.0f);
-            away += off * off;
-        }
         // (time standing still: as they are)
-        if (chunk.patch.sways && chunk.seconds != seconds && away < kNear * kNear)
+        if (chunk.making > 0 || (chunk.patch.sways && chunk.seconds != seconds &&
+                                 awayFrom(chunk.patch, eye) < kNear * kNear))
             round.push_back(&chunk);
         object.quads =
             m_quads + static_cast<VkDeviceSize>(chunk.patch.first) * 2 * sizeof(uint32_t);
@@ -312,8 +483,12 @@ void VulkanPlantRays::add(VulkanRays &rays, VkCommandBuffer commands, const floa
         return;
     // One set of shapes, not one for each frame in flight: the frame before
     // has to be done tracing them. (It is, but for the end of its last pass.)
-    barrier(commands, kBuild | kFragment | kCompute, kShapeWrite, kBuild | kCompute,
-            kShapeRead | kShapeWrite | VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    const auto settled = [&] {
+        barrier(commands, kBuild | kFragment | kCompute, kShapeWrite, kBuild | kCompute,
+                kShapeRead | kShapeWrite | VK_ACCESS_2_SHADER_READ_BIT |
+                    VK_ACCESS_2_SHADER_WRITE_BIT);
+    };
+    settled();
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     for (Chunk *chunk : round)
     {
@@ -328,21 +503,38 @@ void VulkanPlantRays::add(VulkanRays &rays, VkCommandBuffer commands, const floa
     std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges(count);
     std::vector<const VkAccelerationStructureBuildRangeInfoKHR *> each(count);
     VkDeviceSize scratch = 0;
+    size_t from = 0;
+    const auto flush = [&](size_t to) {
+        vkCmdBuildAccelerationStructuresKHR(commands, static_cast<uint32_t>(to - from),
+                                            builds.data() + from, each.data() + from);
+        from = to;
+        scratch = 0;
+    };
     for (size_t i = 0; i < count; ++i)
     {
-        const Chunk &chunk = *round[i];
-        geometries[i] = geometry(chunk.patch);
+        Chunk &chunk = *round[i];
+        const bool made = chunk.making == 0;
+        const VkDeviceSize wants = made ? chunk.scratch : chunk.making;
+        if (scratch + wants > m_scratchBytes)
+        {
+            flush(i);
+            settled(); // (the same place to scribble again)
+        }
+        geometries[i] = geometry(chunk);
         builds[i] = shapeBuild(geometries[i]);
-        builds[i].mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
-        builds[i].srcAccelerationStructure = builds[i].dstAccelerationStructure =
-            chunk.shape.handle;
+        if (made)
+        {
+            builds[i].mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+            builds[i].srcAccelerationStructure = chunk.shape.handle;
+        }
+        builds[i].dstAccelerationStructure = chunk.shape.handle;
         builds[i].scratchData.deviceAddress = m_scratchAddress + scratch;
-        scratch += chunk.scratch;
+        scratch += wants;
         ranges[i].primitiveCount = chunk.patch.count * 2;
         each[i] = &ranges[i];
+        chunk.making = 0;
     }
-    vkCmdBuildAccelerationStructuresKHR(commands, static_cast<uint32_t>(count), builds.data(),
-                                        each.data());
+    flush(count);
     barrier(commands, kBuild, kShapeWrite, kBuild | kFragment | kCompute, kShapeRead);
     m_bent = static_cast<int>(count);
 }

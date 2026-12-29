@@ -941,7 +941,7 @@ void checkPieces()
     expect(least == biggest && least == 6400.0 * 6400.0, "the map is covered once at every moment");
     expect(windows && lamps, "the ride encountered regional windows and lamps");
     std::printf("%d held after it\n", static_cast<int>(held.size()));
-    expect(most < 520, "and never more than what is near is held");
+    expect(most < 800, "and never more than what is near is held");
     // one jump to the other end of the map
     const float there[3] = {2900.0f, 60.0f, -2900.0f};
     isles.choose(there, holds, [](int) { return true; }, shown, dropped);

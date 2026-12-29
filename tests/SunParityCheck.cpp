@@ -830,6 +830,18 @@ void checkBridges()
             break;
         }
     expect(testedTube, "the glass tube returns only in the Past");
+    // the whole map's two ages, on the same bits: one can never be taken for
+    // the other, and what is broken already stays so
+    isles.setPastEra(true);
+    const bool past = isles.pastEra() && isles.bridgeBreaks() == 0;
+    isles.setPastEra(false);
+    const bool ruined = !isles.pastEra() && isles.bridgeBreaks() == Archipelago::kWeathered;
+    isles.setBridgeBreaks(Archipelago::kOvergrown | 2u);
+    isles.setPastEra(false);
+    expect(past && ruined && isles.bridgeBreaks() == (Archipelago::kOvergrown | 2u),
+           "the Past is whole, the ruined age keeps the bridges mended so far");
+    isles.setPastEra(true);
+    expect(isles.pastEra(), "and back to the Past");
     expect(remote == isles.land().held(-39, -39), "a distant chunk survives all bridge edits");
 }
 

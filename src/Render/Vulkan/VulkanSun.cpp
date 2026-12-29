@@ -485,14 +485,15 @@ bool VulkanSun::materialsTraced() const
            (byRays || SeaPlan::materialsTraced(m_input, false));
 }
 
-void VulkanSun::readyRays()
+void VulkanSun::readyRays(bool wait)
 {
     m_raysReady = false;
     if (!(m_wantRays || m_wantMirrored || m_wantLight) || !m_rays.started() || !m_rayError.empty())
         return; // (a failure is not tried again every frame: setRayShadows)
     for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
         for (Caster *caster : *casters)
-            if (caster && !caster->makeRays(m_rays, m_rayError))
+            if (caster &&
+                (!caster->makeRays(m_rays, m_rayError) || !caster->raysReady(wait, m_rayError)))
                 return;
     m_raysReady = true;
 }

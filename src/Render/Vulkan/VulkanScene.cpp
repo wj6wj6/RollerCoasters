@@ -7,6 +7,7 @@
 #include "VulkanScene.h"
 
 #include "BlockMesh.h"
+#include "LandGrid.h"
 #include "LandMoving.h"
 #include "MatrixMath.h"
 #include "SeaPlan.h"
@@ -35,6 +36,49 @@ std::vector<VulkanTerrain::Picture> islandPictures(const LandWorld &world)
         pictures[static_cast<size_t>(t)].repeat = LandTextures::repeatsVertically(t);
     }
     return pictures;
+}
+
+// ADR 0045: the leaves of the far land (Archipelago's levels 1 and up). One of
+// its cells is a whole clump of leaves, so there is nothing to see through its
+// holes but the sky behind the wood, which sparkled there. Their pictures
+// again without holes, after the others: drawn, shadowed and traced as solid
+// blocks, which costs less too. (The holes have the leaves' colour already:
+// LandTextures' makeLeaves().)
+const std::vector<unsigned int> &leafTextures()
+{
+    static const std::vector<unsigned int> leaves = [] {
+        std::vector<unsigned int> all;
+        for (int b = 1; b < Land::BLOCK_COUNT; ++b)
+            if (Land::isLeafBlock(b))
+                all.push_back(static_cast<unsigned int>(Land::textureOf(b, 0)));
+        return all;
+    }();
+    return leaves;
+}
+
+std::vector<VulkanTerrain::Picture> islesPictures(const LandWorld &world)
+{
+    std::vector<VulkanTerrain::Picture> pictures = islandPictures(world);
+    for (const unsigned int leaf : leafTextures())
+    {
+        VulkanTerrain::Picture closed = pictures[leaf];
+        for (size_t alpha = 3; alpha < closed.pixels.size(); alpha += 4)
+            closed.pixels[alpha] = 255;
+        pictures.push_back(std::move(closed));
+    }
+    return pictures;
+}
+
+void closeLeaves(BlockMesh::PackedChunk &chunk)
+{
+    const std::vector<unsigned int> &leaves = leafTextures();
+    for (BlockMesh::Range &range : chunk.solid.ranges)
+        for (size_t i = 0; i < leaves.size(); ++i)
+            if (range.texture == leaves[i])
+            {
+                range.texture = static_cast<unsigned int>(LandTextures::TEXTURE_COUNT + i);
+                break;
+            }
 }
 
 // Step 10b: the moving things' pictures, by LandWorld::movingPicture's
@@ -153,7 +197,8 @@ bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
     m_terrain.setCullSolidBacks(true);
     m_seaFloor.setCullSolidBacks(true);
     if (nextPiece(!setup.island ||
-                  m_terrain.start(renderer, error, sun, islandPictures(m_world))) &&
+                  m_terrain.start(renderer, error, sun,
+                                  m_isles ? islesPictures(m_world) : islandPictures(m_world))) &&
         nextPiece(!setup.ride ||
                   m_ride.start(renderer, error, sun, trackPicturesOf(m_pack.get()))) &&
         nextPiece(!scenery || !setup.ride ||
@@ -207,12 +252,14 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
     m_ocean.setTexturePack(m_pack);
     const bool scenery = m_setup.island && !m_setup.flat;
     std::string why;
-    bool ok = (!m_setup.island || m_terrain.setPictures(islandPictures(m_world), why)) &&
-              (!m_setup.ride || m_ride.setPictures(trackPicturesOf(m_pack.get()), why)) &&
-              (!scenery || !m_setup.ride || m_trestles.setPictures(islandPictures(m_world), why)) &&
-              (!scenery || m_movers.setPictures(movingPictures(m_world), why)) &&
-              (!m_seaFloorStarted || m_seaFloor.setPictures(seaFloorPictures(m_ocean), why)) &&
-              (!m_seaFloorStarted || m_life.setPictures(m_ocean.lifePictures(), why));
+    bool ok =
+        (!m_setup.island ||
+         m_terrain.setPictures(m_isles ? islesPictures(m_world) : islandPictures(m_world), why)) &&
+        (!m_setup.ride || m_ride.setPictures(trackPicturesOf(m_pack.get()), why)) &&
+        (!scenery || !m_setup.ride || m_trestles.setPictures(islandPictures(m_world), why)) &&
+        (!scenery || m_movers.setPictures(movingPictures(m_world), why)) &&
+        (!m_seaFloorStarted || m_seaFloor.setPictures(seaFloorPictures(m_ocean), why)) &&
+        (!m_seaFloorStarted || m_life.setPictures(m_ocean.lifePictures(), why));
     if (!ok)
         error = "The texture pack could not go onto the card: " + why;
     return ok;
@@ -313,11 +360,23 @@ void VulkanScene::startSeaFloor()
 namespace
 {
 // Room for the pieces round the camera (Archipelago::kReaches), the wide ones
-// that always are there and the trestles: about 282 MB. The most a draw takes:
-// one chunk's faces of one texture.
-constexpr size_t kStreamVertices = 6400000;
+// that always are there and the trestles: about 530 MB. That is what the
+// heaviest place on the map needs, the woods by the tea terraces; the median
+// is a third of it. A card without the room is given half, then a quarter, and
+// sees each level less far (steerReach()). The most a draw takes: one chunk's
+// faces of one texture.
+constexpr size_t kStreamVertices = 12000000;
 constexpr int kStreamQuads = 60000;
 } // namespace
+
+// What a piece still wants on its way to the card.
+void VulkanScene::dress(Archipelago::Mesh &mesh) const
+{
+    if (Archipelago::pieceOf(mesh.number).level == 0)
+        m_isles->land().tagSails(mesh.chunk);
+    else
+        closeLeaves(mesh.chunk);
+}
 
 bool VulkanScene::startIsles(std::string &error)
 {
@@ -328,16 +387,23 @@ bool VulkanScene::startIsles(std::string &error)
     }
     m_extraShown.assign(static_cast<size_t>(kExtraPieces), 0);
     m_extraWaiting.clear();
-    if (!m_terrain.beginStream(kStreamVertices, m_isles->pieceCount() + kExtraPieces, kStreamQuads,
-                               error))
-        return false;
+    m_streamRoom = kStreamVertices;
+    while (!m_terrain.beginStream(m_streamRoom, m_isles->pieceCount() + kExtraPieces, kStreamQuads,
+                                  error))
+    {
+        m_streamRoom /= 2;
+        if (m_streamRoom < kStreamVertices / 4)
+            return false;
+        error.clear();
+    }
+    m_terrain.setRidePieces(m_isles->pieceCount());
+    m_isles->setReach(m_reach = m_streamRoom == kStreamVertices ? 1.0f : 0.7f);
     const auto put = [&](std::vector<Archipelago::Mesh> meshes) {
         for (Archipelago::Mesh &mesh : meshes)
         {
             if (m_cancel)
                 return false;
-            if (Archipelago::pieceOf(mesh.number).level == 0)
-                m_isles->land().tagSails(mesh.chunk);
+            dress(mesh);
             if (!m_terrain.putPiece(mesh.number, mesh.chunk) &&
                 (!m_terrain.copyNow(error) || !m_terrain.putPiece(mesh.number, mesh.chunk)))
                 return error.empty(); // (no room for more: what is there does)
@@ -349,6 +415,20 @@ bool VulkanScene::startIsles(std::string &error)
     return true;
 }
 
+// How far out each level is shown, by the room there is: a little nearer in
+// each frame in which it is nearly full, slowly out again where it is not.
+void VulkanScene::steerReach()
+{
+    const float used = static_cast<float>(m_terrain.streamVerticesUsed()) /
+                       static_cast<float>((std::max)(m_streamRoom, size_t(1)));
+    if (used > 0.94f)
+        m_reach -= 0.01f;
+    else if (used < 0.8f)
+        m_reach += 0.001f;
+    m_reach = (std::max)(Archipelago::kLeastReach, (std::min)(1.0f, m_reach));
+    m_isles->setReach(m_reach);
+}
+
 // The pieces for where the camera is: those far behind let go of, those the
 // thread has made put on the card, and which are drawn.
 void VulkanScene::streamIsles(const Frame &frame)
@@ -356,6 +436,7 @@ void VulkanScene::streamIsles(const Frame &frame)
     if (!m_isles || !m_isles->ready())
         return;
     const auto held = [this](int number) { return m_terrain.holdsPiece(number); };
+    steerReach();
     // (trestles that found no room when they were laid)
     while (!m_extraWaiting.empty() &&
            putExtraPiece(m_extraWaiting.front().first, m_extraWaiting.front().second))
@@ -363,8 +444,7 @@ void VulkanScene::streamIsles(const Frame &frame)
     const size_t first = m_newPieces.size();
     m_isles->take(m_newPieces, 16);
     for (size_t i = first; i < m_newPieces.size(); ++i)
-        if (Archipelago::pieceOf(m_newPieces[i].number).level == 0)
-            m_isles->land().tagSails(m_newPieces[i].chunk);
+        dress(m_newPieces[i]);
     // Discard late work after a jump or an edit. A piece already resident
     // can be a replacement after carving; it must be invalidated if stale.
     m_newPieces.erase(std::remove_if(m_newPieces.begin(), m_newPieces.end(),
@@ -393,7 +473,7 @@ void VulkanScene::streamIsles(const Frame &frame)
     };
     // Evict the hysteresis band first, before fragmentation can starve
     // incoming children. The actual cut and its parents stay resident.
-    const bool pressure = m_terrain.streamVerticesUsed() > kStreamVertices * 4 / 5;
+    const bool pressure = m_terrain.streamVerticesUsed() > m_streamRoom * 4 / 5;
     m_isles->choose(frame.eye, held, coming, m_shownPieces, m_droppedPieces,
                     pressure ? 1.0f : Archipelago::kKeep, &m_terrain.residents());
     for (int number : m_droppedPieces)
@@ -767,6 +847,8 @@ int VulkanScene::sampleOf(const Frame &in)
                                in.track ? in.track->trainU : 0.0f};
     if (in.materials)
         rest.push_back(static_cast<float>(in.materials->version()));
+    if (m_isles) // (other pieces are shown: another picture)
+        rest.push_back(static_cast<float>(m_terrain.streamVersion() & 0xffffffu));
     if (in.lighting)
     {
         const LightingFrame &l = *in.lighting;
@@ -947,7 +1029,7 @@ void VulkanScene::gatherPieces(const Frame &in)
     // loads the materials are not known yet: made ready for them)
     m_sun.setRayReflections(in.rayReflections && in.sun && m_seaPiece.rayError().empty() &&
                             (m_loading || in.reflections.mirror || m_sun.materialsMirror()));
-    m_sun.readyRays();
+    m_sun.readyRays(m_loading);
     // OpenGL's order: drawGround() (the island, what moves on it),
     // drawUnderwater() (the sea floor, its life), the sky (step 10n: only
     // where these four left the far depth), then drawObjects()
@@ -982,8 +1064,6 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
         m_seaPiece.setWake(m_expedition.wake(in.wake));
         if (m_expedition.grade.on)
             in.rain = m_expedition.rain;
-        // (the map changes all the time: no shapes for rays are made of it)
-        in.rayShadows = in.rayReflections = in.rayLight = false;
     }
     const bool riding = showRide(in);
     float viewProjection[16];

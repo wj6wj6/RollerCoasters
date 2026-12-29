@@ -25,6 +25,7 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -62,6 +63,21 @@ class Archipelago
     static constexpr uint32_t kOvergrown = Realm::Land3D::kOvergrown;
     static constexpr uint32_t kWeathered = Realm::Land3D::kWeathered;
     void setBridgeBreaks(uint32_t brokenMask);
+    // Which of the two ages the whole map shows: the Past, whole, or what the
+    // years left (with the bridges already broken, or all of them). Both are in
+    // one save: FarLand keeps each cell's two states side by side, told apart
+    // by the bits above, so neither age's cache can be taken for the other's.
+    // Only the pieces that differ are made again; the old ones stay on show
+    // until then.
+    void setPastEra(bool past)
+    {
+        const uint32_t broken = bridgeBreaks();
+        setBridgeBreaks(past ? 0 : (broken ? broken | kOvergrown : kWeathered));
+    }
+    bool pastEra() const
+    {
+        return bridgeBreaks() == 0;
+    }
     uint32_t bridgeBreaks() const
     {
         return m_land.bridgeBreaks();
@@ -118,9 +134,23 @@ class Archipelago
     // The levels made only where they are wanted; the others always are there.
     static constexpr int kStreamed = 3;
     // How near a level is drawn instead of the next; what is held is kept a
-    // little further out.
-    static constexpr float kReaches[kLevels - 1] = {260.0f, 640.0f, 1400.0f, 2900.0f};
-    static constexpr float kKeep = 1.2f;
+    // little further out. A cell is about 9 pixels wide where its level begins
+    // (1080 rows, 60 degrees): a tree or a house is whole before it is large
+    // enough to be watched changing.
+    static constexpr float kReaches[kLevels - 1] = {500.0f, 960.0f, 1600.0f, 2900.0f};
+    static constexpr float kKeep = 1.15f;
+    // All of them nearer than that, for a card with less room (kLeastReach to
+    // 1): the land is coarser sooner, but whole. For the thread choose() is
+    // called from.
+    static constexpr float kLeastReach = 0.5f;
+    void setReach(float share)
+    {
+        m_reach = fmaxf(kLeastReach, fminf(1.0f, share));
+    }
+    float reach(int level) const
+    {
+        return kReaches[level] * m_reach;
+    }
 
     // A number for each piece there can be, 0 to pieceCount() - 1; the last is
     // for what stands along the old railway (the sea lamps).
@@ -181,12 +211,12 @@ class Archipelago
     }
 
   private:
-    static float distanceTo(const float eye[3], const Piece &piece);
+    float distanceTo(const float eye[3], const Piece &piece) const;
     // The children of a piece (those of the next finer level in it) belong
     // there rather than itself?
-    static bool finer(const float eye[3], const Piece &piece)
+    bool finer(const float eye[3], const Piece &piece) const
     {
-        return piece.level > 0 && distanceTo(eye, piece) < kReaches[piece.level - 1];
+        return piece.level > 0 && distanceTo(eye, piece) < reach(piece.level - 1);
     }
     template <class Held, class Coming>
     void show(const float eye[3], const Piece &piece, bool drawn, const Held &held,
@@ -199,6 +229,7 @@ class Archipelago
     Realm::Land3D m_land;
     Realm::FarLand m_far;
     LandWorld m_trestles; // only for supports()
+    float m_reach = 1.0f;
     std::atomic<bool> m_ready{false};
     std::atomic<int> m_prepared{0}; // steps of prepare() done
 
@@ -273,7 +304,7 @@ void Archipelago::choose(const float eye[3], const Held &held, const Coming &com
     const auto consider = [&](int number) {
         const Piece piece = pieceOf(number);
         if (distanceTo(eye, {piece.level + 1, piece.cx / 2, piece.cz / 2}) >
-            kReaches[piece.level] * keep)
+            reach(piece.level) * keep)
             dropped.push_back(number);
     };
     const int end = numberOf({kStreamed, 0, 0});

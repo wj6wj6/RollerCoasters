@@ -14,7 +14,12 @@
 //      a shadow than it would be out of it
 //   2. the flat island with a ride: the shadows from rays lie where the shadow maps' do, and the
 //      train's go along with it
-//   3. switched off, or on a card without ray tracing (VulkanRenderer::allowRayTracing), the picture
+//   3. the little world again as a stream of pieces (ADR 0045: VulkanTerrain::beginStream), whose
+//      shapes are built in the frames' own commands: rays switched on while it runs (the maps until
+//      the shapes are there), a piece replaced, dropped and hidden, other pictures, a swaying plant,
+//      and switched off long enough for the shapes to be let go of: the shadows always lie where
+//      the sun says the pieces shown cast them
+//   4. switched off, or on a card without ray tracing (VulkanRenderer::allowRayTracing), the picture
 //      is the maps' own to the pixel
 // The validation layer finds nothing wrong in any of it. Before all that, without a card, the table
 // of the textures' holes.
@@ -650,6 +655,168 @@ struct Run
     Picture unlit, maps, rays, off, movedMaps, movedRays;
 };
 
+// ADR 0045: puts the stream's new pieces on the card, as VulkanScene's
+// PieceCopies does.
+class Copies : public VulkanRenderer::Overlay
+{
+  public:
+    explicit Copies(VulkanTerrain &terrain) : m_terrain(terrain)
+    {
+    }
+    bool prepare(VkCommandBuffer commands, int frame) override
+    {
+        m_terrain.recordCopies(commands, frame);
+        return false;
+    }
+    void record(VkCommandBuffer, int, VkExtent2D) override
+    {
+    }
+
+  private:
+    VulkanTerrain &m_terrain;
+};
+
+// The leaves' picture without its holes, as a texture pack may have it.
+std::vector<VulkanTerrain::Picture> filledLeaves()
+{
+    std::vector<VulkanTerrain::Picture> pack;
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        pack.push_back({LandTextures::make(t), LandTextures::repeatsVertically(t)});
+    for (size_t i = 3; i < pack[LandTextures::LEAVES_OAK].pixels.size(); i += 4)
+        pack[LandTextures::LEAVES_OAK].pixels[i] = 255;
+    return pack;
+}
+
+// 3. (see the top). `can`: the card traces rays.
+bool checkStream(VulkanRenderer &renderer, VulkanSun &sun, bool can, std::string &error)
+{
+    constexpr int kPieces = 6;
+    VulkanTerrain terrain;
+    terrain.setCullSolidBacks(true);
+    Copies copies(terrain);
+    float seconds = 3.0f;
+    const float eye[3] = {0.0f, 40.0f, 0.0f}, at[3] = {0.0f, 0.0f, 0.0f};
+    const Camera above = camera(eye, at);
+    Picture unlit, shaded;
+    const auto shoot = [&](bool rays, Picture &into) {
+        terrain.set(above.viewProjection, BlockMesh::basicLights(false));
+        sun.set(sunFrame(above, at, kHour, rays, seconds, kNoWater), above.eye);
+        sun.setCasters({&terrain});
+        sun.setRayShadows(rays);
+        sun.readyRays();
+        float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        SunLight::skyColor(kHour, sky);
+        return captureFrame(renderer, sky, {&copies, &sun, &terrain}, kWidth, kHeight, into, error);
+    };
+    // (the first puts the shapes there, the second traces them)
+    const auto both = [&] {
+        return shoot(false, unlit) && shoot(true, shaded) && shoot(true, shaded);
+    };
+    const BlockMesh::PackedChunk little = littleWorld(World::Little)[0];
+    const BlockMesh::PackedChunk stone = littleWorld(World::Stone)[0];
+    bool ok = terrain.start(renderer, error, &sun) &&
+              terrain.beginStream(4096, kPieces, 1024, error) && terrain.putPiece(2, little);
+    terrain.showPieces({2});
+    ok = ok && shoot(false, unlit);
+    expect(!ok || terrain.streamShapes() == 0, "no shapes before rays are asked for");
+    ok = ok && shoot(true, shaded);
+    expect(!ok || !sun.raysOn(), "the maps until a stream's shapes are there");
+    ok = ok && shoot(true, shaded);
+    if (!ok)
+    {
+        terrain.stop();
+        return false;
+    }
+    if (!can)
+    {
+        expect(!sun.raysOn() && terrain.streamShapes() == 0, "a stream without rays on this card");
+        terrain.stop();
+        return true;
+    }
+    std::printf("a stream of pieces:\n");
+    expect(sun.raysOn() && terrain.streamShapes() == 1, "a piece has its shape in the next frame");
+    checkLittleWorld(shaded, unlit, above, kHour, Leaves::Built);
+    // the same world, a piece for each texture: the leaves alone in one
+    std::vector<int> shown;
+    for (size_t i = 0; i < little.solid.ranges.size(); ++i)
+    {
+        BlockMesh::PackedChunk part = little;
+        BlockMesh::Range &range = part.solid.ranges[0];
+        range = little.solid.ranges[i];
+        part.solid.ranges.resize(1);
+        shown.push_back(3 + static_cast<int>(i));
+        ok = ok && terrain.putPiece(shown.back(), part);
+    }
+    terrain.showPieces(shown);
+    ok = ok && both();
+    expect(shown.size() == 2 && sun.rays().instances() == 2 && terrain.streamShapes() == 3,
+           "only the pieces shown stand in the rays' scene");
+    if (ok)
+        checkLittleWorld(shaded, unlit, above, kHour, Leaves::Built);
+    // back to the one: other pictures, then stone in its place
+    terrain.showPieces({2});
+    for (const int number : shown)
+        terrain.dropPiece(number);
+    ok = ok && terrain.setPictures(filledLeaves(), error) && shoot(true, shaded) && both();
+    expect(sun.raysOn() && terrain.streamShapes() == 1, "other pictures: the shapes again");
+    if (ok)
+        checkLittleWorld(shaded, unlit, above, kHour, Leaves::Filled);
+    ok = ok && terrain.setPictures({}, error) && terrain.putPiece(2, stone) && both();
+    if (ok)
+        checkLittleWorld(shaded, unlit, above, kHour, Leaves::None);
+    // pieces come and go in every frame, more often than any is shrunk
+    for (int i = 0; ok && i < 40; ++i)
+    {
+        ok = terrain.putPiece(i % kPieces, i % 3 ? little : stone) &&
+             renderer.drawFrame(kBlack, error, VulkanRenderer::Workload(),
+                                {&copies, &sun, &terrain});
+        terrain.dropPiece((i + 3) % kPieces);
+        sun.readyRays();
+    }
+    ok = ok && terrain.putPiece(2, little);
+    terrain.showPieces({2});
+    for (int i = 0; ok && i < 10; ++i) // (shrunk meanwhile)
+        ok = shoot(true, shaded);
+    ok = ok && both();
+    if (ok)
+        checkLittleWorld(shaded, unlit, above, kHour, Leaves::Built);
+    // the swaying plant
+    ok = ok && terrain.putPiece(2, littleWorld(World::Awning)[0]);
+    const float sways[2] = {1.745f, 5.236f};
+    for (int now = 0; now < 2; ++now)
+    {
+        seconds = sways[now];
+        ok = ok && both();
+        if (ok)
+            checkAwning(shaded, unlit, above, sways[now], sways[1 - now]);
+    }
+    seconds = 3.0f;
+    // long without rays: nothing is kept for them; and on again
+    ok = ok && terrain.putPiece(2, little);
+    sun.setRayShadows(false);
+    for (int i = 0; ok && i < 140; ++i)
+    {
+        sun.readyRays();
+        ok = renderer.drawFrame(kBlack, error, VulkanRenderer::Workload(),
+                                {&copies, &sun, &terrain});
+    }
+    expect(terrain.streamShapes() == 0, "no shapes are kept when no rays are asked for");
+    sun.setCasters({&terrain});
+    sun.setRayShadows(true);
+    sun.readyRays(true);
+    expect(sun.raysOn() && terrain.streamShapes() == static_cast<int>(terrain.residents().size()),
+           "waited for, they are there before the frame");
+    ok = ok && both();
+    if (ok)
+        checkLittleWorld(shaded, unlit, above, kHour, Leaves::Built);
+    if (!sun.rayError().empty())
+        std::printf("the stream's rays: %s\n", sun.rayError().c_str());
+    expect(sun.rayError().empty(), "no failure of the stream's rays");
+    sun.setCasters({});
+    terrain.stop();
+    return ok;
+}
+
 bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack track, Run &run,
           std::string &error)
 {
@@ -704,14 +871,9 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
             if (ok && run.can)
                 checkLittleWorld(run.littleRays, run.littleUnlit, above, kHour, Leaves::Built);
 
-            // the leaves' picture without its holes, as a texture pack may have it
-            std::vector<VulkanTerrain::Picture> pack;
-            for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
-                pack.push_back({LandTextures::make(t), LandTextures::repeatsVertically(t)});
-            for (size_t i = 3; i < pack[LandTextures::LEAVES_OAK].pixels.size(); i += 4)
-                pack[LandTextures::LEAVES_OAK].pixels[i] = 255;
+            ok = ok && checkStream(renderer, sun, run.can, error);
             Picture plain, shaded;
-            ok = ok && terrain.setPictures(std::move(pack), error) &&
+            ok = ok && terrain.setPictures(filledLeaves(), error) &&
                  shoot(above, at, false, false, false, plain) &&
                  shoot(above, at, true, true, false, shaded);
             if (ok && run.can)

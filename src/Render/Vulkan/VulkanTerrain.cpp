@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -74,6 +75,7 @@ bool VulkanTerrain::uploadPictures(std::vector<Picture> pictures, std::string &e
     m_solid.assign(pictures.size(), false);
     // (ADR 0037: where rays pass through them; new pictures, new holes)
     dropRays();
+    ++m_pictureVersion;
     if (m_renderer->rayTracing())
     {
         std::vector<VulkanRays::Picture> cut;
@@ -505,7 +507,23 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
 namespace
 {
 // What one frame copies at most: the largest chunk of blocks is about 3 MB.
-constexpr size_t kStagingVertices = (6u << 20) / sizeof(BlockMesh::PackedVertex);
+// (Whole quads: the rays' table of them goes beside, two words for each.)
+constexpr size_t kStagingVertices = (6u << 20) / sizeof(BlockMesh::PackedVertex) / 4 * 4;
+constexpr size_t kQuadBytes = 2 * sizeof(uint32_t);
+// The triangles whose shapes one frame builds, and how long they are kept
+// when no rays are asked for (a dive, or a setting tried out).
+constexpr uint32_t kBuiltTriangles = 250000;
+constexpr int kKeptFrames = 120;
+
+// (Land3D::tagSails(): these turn in the vertex shader, and a shape stands
+// still: they are drawn, and left out of it)
+bool isSail(const BlockMesh::PackedVertex &vertex)
+{
+    return vertex.normal[3] >= 8 && vertex.normal[3] <= 11;
+}
+// Past this far a leaf's hole is a pixel or less: the rays take it as filled.
+constexpr float kHolesSeen = 250.0f;
+constexpr float kSailReach = 130.0f; // how far one may turn from where it is built
 } // namespace
 
 bool VulkanTerrain::beginStream(size_t vertices, int pieces, int quads, std::string &error)
@@ -518,18 +536,33 @@ bool VulkanTerrain::beginStream(size_t vertices, int pieces, int quads, std::str
     m_renderer->waitIdle();
     dropWorld();
     dropMoving();
+    vertices = vertices / 4 * 4;
+    // (a shape's indices are these too: no piece is larger than the staging)
+    quads = (std::max)(quads, static_cast<int>(kStagingVertices / 4));
     const std::vector<uint32_t> indices = quadIndices(quads);
+    const VkBufferUsageFlags traced = VulkanRays::inputUsage(*m_renderer);
     m_vertexBytes = vertices * sizeof(BlockMesh::PackedVertex);
     bool ok =
         m_renderer->makeBuffer(
-            m_vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            m_vertexBytes,
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | traced,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_vertexBuffer, m_vertexMemory, error) &&
         deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
-                     VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
-                     VK_ACCESS_2_INDEX_READ_BIT, m_indexBuffer, m_indexMemory, error);
+                     VK_BUFFER_USAGE_INDEX_BUFFER_BIT | traced,
+                     VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VulkanRays::inputStages(*m_renderer),
+                     VK_ACCESS_2_INDEX_READ_BIT | VulkanRays::inputAccess(*m_renderer),
+                     m_indexBuffer, m_indexMemory, error);
+    if (traced != 0)
+        ok = ok && m_renderer->makeBuffer(vertices / 4 * kQuadBytes,
+                                          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                              VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+                                              VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_streamQuads,
+                                          m_streamQuadMemory, error);
     for (Staging &staging : m_staging)
     {
-        const VkDeviceSize bytes = kStagingVertices * sizeof(BlockMesh::PackedVertex);
+        const VkDeviceSize bytes =
+            kStagingVertices * sizeof(BlockMesh::PackedVertex) + kStagingVertices / 4 * kQuadBytes;
         ok = ok && m_renderer->makeBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                               VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -567,6 +600,7 @@ bool VulkanTerrain::beginStream(size_t vertices, int pieces, int quads, std::str
     m_indexQuads = quads;
     m_free = {{0, vertices}};
     m_pieceSpans.assign(static_cast<size_t>(pieces), Span());
+    m_pieceRays.assign(static_cast<size_t>(pieces), PieceRays());
     m_holds.assign(static_cast<size_t>(pieces), 0);
     m_chunks.assign(static_cast<size_t>(pieces), Chunk());
     for (Chunk &chunk : m_chunks)
@@ -621,8 +655,9 @@ bool VulkanTerrain::putPiece(int number, const LandWorld::PackedChunk &chunk, bo
     if (!m_streaming)
         return false;
     const size_t piece = static_cast<size_t>(number);
-    const size_t count = chunk.solid.memory.size() + chunk.plant.memory.size() +
-                         chunk.water.memory.size() + chunk.glass.memory.size();
+    const size_t count = (chunk.solid.memory.size() + chunk.plant.memory.size() +
+                          chunk.water.memory.size() + chunk.glass.memory.size() + 3) /
+                         4 * 4;
     if (count == 0)
     {
         dropPiece(number);
@@ -635,59 +670,125 @@ bool VulkanTerrain::putPiece(int number, const LandWorld::PackedChunk &chunk, bo
     if (count > kStagingVertices || m_waiting + count > limit || !takeSpan(count, first))
         return false;
     int longest = 0;
-    Chunk made = chunkOf(chunk, static_cast<int>(first), longest);
+    Chunk made = chunkOf(chunk, 0, longest);
     if (longest > m_indexQuads * 4)
     {
         giveSpan({first, count});
         return false;
     }
+    // The solid blocks in the order the rays want them: those without holes,
+    // those with, and what turns, which is in no shape. (A range of the mill's
+    // is cut in two for it.) The other vertices as they are.
+    auto *const staging =
+        static_cast<unsigned char *>(m_staging[VulkanRenderer::kMaxFramesInFlight].mapped);
+    auto *const out = reinterpret_cast<BlockMesh::PackedVertex *>(staging) + m_waiting;
+    auto *const words = reinterpret_cast<uint32_t *>(
+        staging + kStagingVertices * sizeof(BlockMesh::PackedVertex) + m_waiting / 4 * kQuadBytes);
+    size_t placed = 0;
+    enum class Of
+    {
+        All,
+        Still,
+        Sails
+    };
     // Many chunks reach from the sea bed to the treetops. The bounds of a
     // texture range are much tighter, especially for the mirrored view.
-    const auto measure = [](std::vector<Range> &ranges, const BlockMesh::Mesh &mesh, int base,
-                            bool plant) {
-        for (Range &range : ranges)
+    const auto place = [&](std::vector<Range> &to, const Range &range,
+                           const BlockMesh::PackedVertex *from, Of of) {
+        Range next = range;
+        next.first = static_cast<int>(first + placed);
+        next.count = 0;
+        float sway = 0;
+        const uint32_t word = VulkanRays::quadWord(range.texture, range.material);
+        for (int q = 0; q + 4 <= range.count; q += 4)
         {
-            const auto *v = mesh.memory.data() + (range.first - base);
-            float sway = 0;
+            const BlockMesh::PackedVertex *const quad = from + q;
+            if (of != Of::All && isSail(quad[0]) != (of == Of::Sails))
+                continue;
             for (int k = 0; k < 3; ++k)
-                range.lo[k] = range.hi[k] = v->pos[k];
-            for (int j = 0; j < range.count; ++j)
             {
-                for (int k = 0; k < 3; ++k)
+                if (next.count == 0)
+                    next.lo[k] = next.hi[k] = quad[0].pos[k];
+                for (int j = 0; j < 4; ++j)
                 {
-                    range.lo[k] = (std::min)(range.lo[k], v[j].pos[k]);
-                    range.hi[k] = (std::max)(range.hi[k], v[j].pos[k]);
+                    next.lo[k] = (std::min)(next.lo[k], quad[j].pos[k]);
+                    next.hi[k] = (std::max)(next.hi[k], quad[j].pos[k]);
                 }
-                if (plant)
-                    sway = (std::max)(sway, v[j].extra[1]);
             }
+            for (int j = 0; j < 4; ++j)
+                sway = (std::max)(sway, quad[j].extra[1]);
+            std::memcpy(out + placed, quad, 4 * sizeof(*quad));
+            if (m_streamQuads != VK_NULL_HANDLE)
+            {
+                const uint32_t pair[2] = {static_cast<uint32_t>(first + placed), word};
+                std::memcpy(words + placed / 2, pair, sizeof(pair));
+            }
+            placed += 4;
+            next.count += 4;
+        }
+        if (next.count == 0)
+            return;
+        if (of == Of::Sails)
+            for (int k : {0, 1})
+            {
+                next.lo[k] -= kSailReach;
+                next.hi[k] += kSailReach;
+            }
+        else if (&to == &made.plant)
             for (int k : {0, 2})
             {
-                range.lo[k] -= 1.4f * sway;
-                range.hi[k] += 1.4f * sway;
+                next.lo[k] -= 1.4f * sway;
+                next.hi[k] += 1.4f * sway;
             }
-        }
+        to.push_back(next);
     };
-    measure(made.solid, chunk.solid, static_cast<int>(first), false);
-    measure(made.plant, chunk.plant, static_cast<int>(first + chunk.solid.memory.size()), true);
+    const auto placeAll = [&](std::vector<Range> &ranges, const BlockMesh::Mesh &mesh, int base) {
+        const std::vector<Range> were = std::move(ranges);
+        ranges.clear();
+        for (const Range &range : were)
+            place(ranges, range, mesh.memory.data() + (range.first - base), Of::All);
+    };
+    PieceRays rays;
+    const std::vector<Range> solid = std::move(made.solid);
+    made.solid.clear();
+    bool sails = false;
+    for (const BlockMesh::PackedVertex &vertex : chunk.solid.memory)
+        sails = sails || isSail(vertex);
+    for (const bool opaque : {true, false})
+    {
+        const size_t before = placed;
+        for (const Range &range : solid)
+            if ((range.texture < m_solid.size() && m_solid[range.texture]) == opaque)
+                place(made.solid, range, chunk.solid.memory.data() + range.first,
+                      sails ? Of::Still : Of::All);
+        (opaque ? rays.opaque : rays.cutout) = static_cast<uint32_t>((placed - before) / 4);
+    }
+    if (sails)
+        for (const Range &range : solid)
+            place(made.solid, range, chunk.solid.memory.data() + range.first, Of::Sails);
+    int base = static_cast<int>(chunk.solid.memory.size());
+    rays.plantFirst = static_cast<uint32_t>((first + placed) / 4);
+    placeAll(made.plant, chunk.plant, base);
+    rays.plantCount = static_cast<uint32_t>((first + placed) / 4) - rays.plantFirst;
+    base += static_cast<int>(chunk.plant.memory.size());
+    placeAll(made.water, chunk.water, base);
+    base += static_cast<int>(chunk.water.memory.size());
+    placeAll(made.glass, chunk.glass, base);
     made.shown = m_chunks[piece].shown;
     dropPiece(number);
-    m_copies.push_back({m_waiting * sizeof(BlockMesh::PackedVertex),
-                        first * sizeof(BlockMesh::PackedVertex),
-                        count * sizeof(BlockMesh::PackedVertex)});
-    for (const BlockMesh::Mesh *mesh : {&chunk.solid, &chunk.plant, &chunk.water, &chunk.glass})
-        if (!mesh->memory.empty())
-        {
-            auto *out =
-                static_cast<unsigned char *>(m_staging[VulkanRenderer::kMaxFramesInFlight].mapped);
-            std::memcpy(out + m_waiting * sizeof(BlockMesh::PackedVertex), mesh->memory.data(),
-                        mesh->memory.size() * sizeof(BlockMesh::PackedVertex));
-            m_waiting += mesh->memory.size();
-        }
+    if (placed > 0)
+        m_copies.push_back({m_waiting * sizeof(BlockMesh::PackedVertex),
+                            first * sizeof(BlockMesh::PackedVertex),
+                            placed * sizeof(BlockMesh::PackedVertex)});
+    m_waiting += count;
     m_hasWater = m_hasWater || !made.water.empty();
     m_hasGlass = m_hasGlass || !made.glass.empty();
     m_chunks[piece] = std::move(made);
     m_pieceSpans[piece] = {first, count};
+    rays.first = static_cast<uint32_t>(first / 4);
+    rays.stamp = ++m_stamp;
+    rays.pictures = m_pictureVersion;
+    m_pieceRays[piece] = rays;
     m_residents.push_back(number);
     m_holds[piece] = static_cast<int>(m_residents.size());
     if (m_chunks[piece].shown)
@@ -705,6 +806,12 @@ void VulkanTerrain::dropPiece(int number)
     m_chunks[piece] = Chunk();
     m_chunks[piece].shown = false;
     m_pieceSpans[piece] = Span();
+    if (m_pieceRays[piece].built)
+    {
+        m_store.drop(number);
+        --m_streamShapes;
+    }
+    m_pieceRays[piece] = PieceRays();
     const int last = m_residents.back();
     m_residents[static_cast<size_t>(m_holds[piece] - 1)] = last;
     m_holds[static_cast<size_t>(last)] = m_holds[piece];
@@ -763,13 +870,15 @@ void VulkanTerrain::copyBatch(VkCommandBuffer commands, VkBuffer staging)
     vkCmdCopyBuffer(commands, staging, m_vertexBuffer, static_cast<uint32_t>(m_copies.size()),
                     m_copies.data());
     // All destinations are new spans or have retired after every reader's
-    // fence. Only the transfer -> vertex dependency is needed.
-    VkBufferMemoryBarrier2 b{};
+    // fence. Only the transfer -> reader dependency is needed.
+    VkBufferMemoryBarrier2 written[2] = {};
+    VkBufferMemoryBarrier2 &b = written[0];
     b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
     b.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    b.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
-    b.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
+    b.dstStageMask =
+        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | VulkanRays::inputStages(*m_renderer);
+    b.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VulkanRays::inputAccess(*m_renderer);
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.buffer = m_vertexBuffer;
@@ -777,7 +886,24 @@ void VulkanTerrain::copyBatch(VkCommandBuffer commands, VkBuffer staging)
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.bufferMemoryBarrierCount = 1;
-    dependency.pBufferMemoryBarriers = &b;
+    dependency.pBufferMemoryBarriers = written;
+    if (m_streamQuads != VK_NULL_HANDLE)
+    {
+        // the same quads' words, from behind the vertices
+        const auto wordsOf = [](VkDeviceSize vertexBytes) {
+            return vertexBytes / sizeof(BlockMesh::PackedVertex) / 4 * kQuadBytes;
+        };
+        for (VkBufferCopy &copy : m_copies)
+            copy = {kStagingVertices * sizeof(BlockMesh::PackedVertex) + wordsOf(copy.srcOffset),
+                    wordsOf(copy.dstOffset), wordsOf(copy.size)};
+        vkCmdCopyBuffer(commands, staging, m_streamQuads, static_cast<uint32_t>(m_copies.size()),
+                        m_copies.data());
+        written[1] = b;
+        written[1].buffer = m_streamQuads;
+        written[1].dstStageMask = VulkanRays::inputStages(*m_renderer);
+        written[1].dstAccessMask = VulkanRays::inputAccess(*m_renderer);
+        dependency.bufferMemoryBarrierCount = 2;
+    }
     vkCmdPipelineBarrier2(commands, &dependency);
     m_copies.clear();
     m_waiting = 0;
@@ -792,10 +918,14 @@ void VulkanTerrain::recordCopies(VkCommandBuffer commands, int frame)
     for (const Span &span : m_leaving[m_leavingNow])
         giveSpan(span);
     m_leaving[m_leavingNow].clear();
-    if (m_copies.empty())
-        return;
-    std::swap(m_staging[frame], m_staging[VulkanRenderer::kMaxFramesInFlight]);
-    copyBatch(commands, m_staging[frame].buffer);
+    if (!m_copies.empty())
+    {
+        std::swap(m_staging[frame], m_staging[VulkanRenderer::kMaxFramesInFlight]);
+        copyBatch(commands, m_staging[frame].buffer);
+    }
+    m_waiting = 0;
+    if (m_store.started())
+        recordShapes(commands);
 }
 
 bool VulkanTerrain::copyNow(std::string &error)
@@ -819,7 +949,9 @@ void VulkanTerrain::dropStream()
         staging = Staging();
     }
     destroyPipeline(m_device, m_opaqueShadow);
+    destroyBuffer(m_device, m_streamQuads, m_streamQuadMemory);
     m_streaming = false;
+    m_pieceRays.clear();
     m_selected.clear();
     m_streamUsed = 0;
     m_free.clear();
@@ -868,6 +1000,8 @@ void VulkanTerrain::rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t>
 
 bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
 {
+    if (m_streaming)
+        return makeStreamRays(rays, error);
     if (m_raysMade || (!m_moving && m_vertexBuffer == VK_NULL_HANDLE))
         return true;
     dropRays();
@@ -966,6 +1100,11 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
         addMovingRays(rays, commands, frame);
         return;
     }
+    if (m_streaming)
+    {
+        addStreamRays(rays, commands);
+        return;
+    }
     rays.add(m_blockShape, VulkanRays::kSolid | (m_ride ? VulkanRays::kRide : 0u), m_blockObject);
     m_plantRays.add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
 }
@@ -1034,10 +1173,209 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
     rays.add(m_movingShape.shapes[frame], VulkanRays::kMovers, object);
 }
 
+//************************************************************************
+//
+// * ADR 0045: a map in pieces for rays
+//========================================================================
+// A shape for each piece, in the numbers the pieces have. Here only what they
+// all share; the shapes themselves are built in the frames' own commands.
+bool VulkanTerrain::makeStreamRays(VulkanRays &rays, std::string &error)
+{
+    if (!m_streamRayError.empty())
+    {
+        // (once: asked again, it is tried again, as VulkanSun does)
+        error = m_streamRayError;
+        m_streamRayError.clear();
+        m_raysUnasked = kKeptFrames;
+        return false;
+    }
+    m_raysUnasked = 0;
+    if (m_raysMade)
+        return true;
+    dropRays();
+    m_rays = &rays;
+    if (!rays.table(m_holes.data(), m_holes.size() * sizeof(uint32_t), m_holeBuffer, m_holeMemory,
+                    error) ||
+        !m_store.start(*m_renderer, static_cast<int>(m_chunks.size()), error))
+    {
+        dropRays();
+        return false;
+    }
+    m_streamAddress = rays.addressOf(m_vertexBuffer);
+    m_streamQuadAddress = rays.addressOf(m_streamQuads);
+    m_indexAddress = rays.addressOf(m_indexBuffer);
+    if (!m_plantRays.beginStream(*m_renderer, m_streamAddress, m_streamQuadAddress, m_indexAddress,
+                                 error))
+    {
+        dropRays();
+        return false;
+    }
+    m_blockObject = VulkanRays::Object();
+    m_blockObject.vertices = m_streamAddress;
+    m_blockObject.vertexStride = sizeof(BlockMesh::PackedVertex);
+    m_blockObject.holes = rays.addressOf(m_holeBuffer);
+    m_plantObject = m_blockObject;
+    m_raysMade = true;
+    return true;
+}
+
+// Whether all that is shown has its shape, once after they were asked for;
+// `wait`: build them now, while a world loads.
+bool VulkanTerrain::raysReady(bool wait, std::string &error)
+{
+    if (!m_streaming || m_raysCaughtUp || !m_raysMade)
+        return true;
+    if (!wait)
+        return false;
+    m_renderer->waitIdle();
+    if (!copyNow(error))
+        return false;
+    while (!m_raysCaughtUp && m_streamRayError.empty())
+        if (!m_renderer->runNow(
+                [&](VkCommandBuffer commands) {
+                    m_store.frame(commands);
+                    buildShapes(commands);
+                },
+                error))
+            return false;
+    return m_raysCaughtUp;
+}
+
+// In each frame, after its copies: what is new gets its shape, and when no
+// rays were asked for in a while all of them go.
+void VulkanTerrain::recordShapes(VkCommandBuffer commands)
+{
+    m_store.frame(commands);
+    if (++m_raysUnasked <= kKeptFrames)
+    {
+        buildShapes(commands);
+        return;
+    }
+    m_raysUnasked = kKeptFrames;
+    m_raysCaughtUp = false;
+    if (m_streamShapes == 0)
+        return;
+    for (int number : m_residents)
+        if (PieceRays &rays = m_pieceRays[static_cast<size_t>(number)]; rays.built)
+        {
+            m_store.drop(number);
+            rays.built = false;
+        }
+    m_streamShapes = 0;
+}
+
+void VulkanTerrain::buildShapes(VkCommandBuffer commands)
+{
+    m_orders.clear();
+    uint32_t triangles = 0;
+    bool left = false;
+    const auto order = [&](int number) {
+        PieceRays &rays = m_pieceRays[static_cast<size_t>(number)];
+        const uint32_t quads = rays.opaque + rays.cutout;
+        if (rays.built || quads == 0)
+            return;
+        if (triangles > 0 && triangles + quads * 2 > kBuiltTriangles)
+        {
+            left = true;
+            return;
+        }
+        triangles += quads * 2;
+        rays.built = true;
+        ++m_streamShapes;
+        VulkanRays::Store::Order next;
+        next.number = number;
+        const auto piece = [&](uint32_t first, uint32_t count, bool holes) {
+            if (count == 0)
+                return;
+            VulkanRays::Triangles t;
+            t.vertices = m_streamAddress +
+                         static_cast<VkDeviceSize>(first) * 4 * sizeof(BlockMesh::PackedVertex);
+            t.stride = sizeof(BlockMesh::PackedVertex);
+            t.vertexCount = count * 4;
+            t.indices = m_indexAddress; // (0 1 2 0 2 3 from its own first vertex on)
+            t.triangles = count * 2;
+            t.holes = holes;
+            next.pieces.push_back(t);
+        };
+        // (put there with other pictures: which had holes then is not what has
+        // now, so the shader looks at them all)
+        const bool sorted = rays.pictures == m_pictureVersion;
+        if (!sorted)
+        {
+            rays.cutout = quads;
+            rays.opaque = 0;
+        }
+        piece(rays.first, rays.opaque, false);
+        piece(rays.first + rays.opaque, rays.cutout, true);
+        m_orders.push_back(std::move(next));
+    };
+    for (int number : m_selected) // what is seen before what may be
+        order(number);
+    m_raysCaughtUp = m_raysCaughtUp || !left;
+    for (int number : m_residents)
+        order(number);
+    if (m_orders.empty() || m_store.make(commands, m_orders, m_streamRayError))
+        return;
+    // (no room: the shadow maps from the next frame on)
+    for (const VulkanRays::Store::Order &made : m_orders)
+        if (!m_store.shape(made.number).made())
+        {
+            m_pieceRays[static_cast<size_t>(made.number)].built = false;
+            --m_streamShapes;
+        }
+}
+
+void VulkanTerrain::addStreamRays(VulkanRays &rays, VkCommandBuffer commands)
+{
+    const float *const eye = m_sun->eye();
+    m_plantPieces.clear();
+    for (int number : m_selected)
+    {
+        const PieceRays &piece = m_pieceRays[static_cast<size_t>(number)];
+        if (piece.built)
+        {
+            VulkanRays::Object object = m_blockObject;
+            object.quads =
+                m_streamQuadAddress + static_cast<VkDeviceSize>(piece.first) * kQuadBytes;
+            object.cutoutQuad = piece.opaque;
+            const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
+            float away = 0.0f;
+            for (int k = 0; k < 3; ++k)
+            {
+                const float off =
+                    (std::max)((std::max)(chunk.lo[k] - eye[k], eye[k] - chunk.hi[k]), 0.0f);
+                away += off * off;
+            }
+            rays.add(m_store.shape(number),
+                     VulkanRays::kSolid | (number >= m_ridePieces ? VulkanRays::kRide : 0u), object,
+                     away > kHolesSeen * kHolesSeen);
+        }
+        if (piece.plantCount > 0)
+        {
+            const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
+            VulkanPlantRays::Piece plants;
+            plants.number = number;
+            plants.stamp = piece.stamp;
+            plants.patch.first = piece.plantFirst;
+            plants.patch.count = piece.plantCount;
+            plants.patch.sways = chunk.sways;
+            std::copy(chunk.plantLo, chunk.plantLo + 3, plants.patch.lo);
+            std::copy(chunk.plantHi, chunk.plantHi + 3, plants.patch.hi);
+            m_plantPieces.push_back(plants);
+        }
+    }
+    m_plantRays.follow(m_plantPieces, m_sun->eye());
+    m_plantRays.add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
+}
+
 // (with the card idle)
 void VulkanTerrain::dropRays()
 {
-    m_raysMade = false;
+    m_raysMade = m_raysCaughtUp = false;
+    m_store.stop();
+    m_streamShapes = 0;
+    for (PieceRays &piece : m_pieceRays)
+        piece.built = false;
     if (!m_rays)
         return;
     m_rays->picturesChanged();

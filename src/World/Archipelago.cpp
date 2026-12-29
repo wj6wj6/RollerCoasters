@@ -269,7 +269,7 @@ std::vector<Archipelago::Mesh> Archipelago::piecesRound(const float eye[3]) cons
 // How far over the ground from the eye to the piece's square, and how high over
 // the land. Round a great lamp it is less: its tower is thinner than the
 // simpler cells, and what the player looks for from afar.
-float Archipelago::distanceTo(const float eye[3], const Piece &piece)
+float Archipelago::distanceTo(const float eye[3], const Piece &piece) const
 {
     const float size = Realm::FarLand::sizeOf(piece.level);
     const float x0 = static_cast<float>(piece.cx) * size - kHalf;
@@ -282,7 +282,7 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece)
                       z0 <= Realm::kPeakZ + 600 && z0 + size >= Realm::kPeakZ - 600;
     const float up = fmaxf(0.0f, eye[1] - (peak ? 800.0f : 400.0f));
     const float away = sqrtf(dx * dx + dz * dz + up * up);
-    if (away < kReaches[0])
+    if (away < reach(0))
         return away;
     static const std::vector<const Realm::Site *> beacons = [] {
         std::vector<const Realm::Site *> all;
@@ -291,7 +291,7 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece)
                 all.push_back(&Realm::site(i));
         return all;
     }();
-    constexpr float kRound = 24.0f, kNearer = 0.3f;
+    constexpr float kRound = 24.0f, kNearer = 0.45f;
     for (const Realm::Site *beacon : beacons)
         if (beacon->x > x0 - kRound && beacon->x < x0 + size + kRound && beacon->z > z0 - kRound &&
             beacon->z < z0 + size + kRound)

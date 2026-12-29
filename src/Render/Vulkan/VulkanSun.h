@@ -117,6 +117,14 @@ class VulkanSun : public VulkanRenderer::Overlay
             (void)error;
             return true;
         }
+        // ADR 0045: whether they are there yet, where they are built over
+        // some frames; until then the maps do. `wait`: now, however long.
+        virtual bool raysReady(bool wait, std::string &error)
+        {
+            (void)wait;
+            (void)error;
+            return true;
+        }
         // (in the frame's commands: what moves makes its shape again there)
         virtual void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         {
@@ -268,8 +276,9 @@ class VulkanSun : public VulkanRenderer::Overlay
         return m_rays.started();
     }
     // Every frame after set() and setCasters(), before drawFrame(): the
-    // casters' shapes, those not made yet (the first time a moment's work).
-    void readyRays();
+    // casters' shapes, those not made yet (the first time a moment's work;
+    // a world in pieces takes some frames instead, unless told to `wait`).
+    void readyRays(bool wait = false);
     // Whether this frame's pictures are lit with traced shadows, so with
     // which lightShader() a pipeline has to be made.
     bool raysOn() const

@@ -29,6 +29,46 @@ int floorDiv(int a, int b)
     return a >= 0 ? a / b : -((-a + b - 1) / b);
 }
 
+// How many of its eight finer blocks a cell needs to be there. Ground needs
+// half, so its height stays right on average. What stands on it is thin: a
+// roof, a wall or the rim of a crown is seldom half of any cell, and with the
+// same rule woods lose their edges and houses their eaves, all of which jump
+// back when one comes near. Bamboo is thinner still. (Only in cells of 2 and
+// 4 blocks: beyond, what was let in here would swell the woods.)
+int wanted(int step, int filled, int standing, int bamboo)
+{
+    if (step > 4)
+        return 4;
+    if (bamboo * 2 >= filled)
+        return 2;
+    return standing * 2 >= filled ? 3 : 4;
+}
+
+// Not the land itself, but what grows or was built on it.
+bool stands(int b)
+{
+    switch (b)
+    {
+    case ROOF:
+    case PLANKS:
+    case SPRUCE_PLANKS:
+    case OAK_LOG:
+    case BIRCH_LOG:
+    case SPRUCE_LOG:
+    case MANGROVE_LOG:
+    case DARK_OAK_LOG:
+    case STONE_BRICKS:
+    case MOSSY_BRICKS:
+    case WINDOW:
+    case DOOR:
+    case MUSHROOM_CAP:
+    case MUSHROOM_STEM:
+        return true;
+    default:
+        return isLeafBlock(b);
+    }
+}
+
 // One column of cells from the finer blocks in it: `block(a, j, c)` for a and
 // c 0 or 1, j a finer layer. `out` from layer `low` up, `tall` of them.
 template <class Block>
@@ -44,6 +84,7 @@ void gather(int low, int tall, int step, const Block &block, unsigned char *out)
         // (from the top down, so the first of several alike wins: the grass
         // and not the dirt under it)
         int seen[8], kinds = 0, filled = 0, most = 0, pane = 0;
+        int standing = 0, bamboo = 0;
         for (int j = 1; j >= 0; --j)
             for (int a = 0; a < 2; ++a)
                 for (int c = 0; c < 2; ++c)
@@ -52,6 +93,8 @@ void gather(int low, int tall, int step, const Block &block, unsigned char *out)
                     if (b == AIR)
                         continue;
                     ++filled;
+                    standing += stands(b) ? 1 : 0;
+                    bamboo += b == LEAVES_BAMBOO ? 1 : 0;
                     // (a pane's picture has holes: a wall of them seen from
                     // afar is the wall round them)
                     if (b == WINDOW || b == DOOR)
@@ -61,14 +104,16 @@ void gather(int low, int tall, int step, const Block &block, unsigned char *out)
                     }
                     if (count[b] == 0)
                         seen[kinds++] = b;
-                    count[b] += 1 + 2 * j; // (what the eye meets is on top)
+                    // (what the eye meets is on top: a roof is one block thick
+                    // over its planks, the grass over its dirt)
+                    count[b] += block(a, 2 * (low + y) + j + 1, c) == AIR ? 7 : 1 + 2 * j;
                     if (most == 0 || count[b] > count[most])
                         most = b;
                 }
         for (int k = 0; k < kinds; ++k)
             count[seen[k]] = 0;
         int cell = 0;
-        if (filled >= 4)
+        if (filled > 0 && filled >= wanted(step, filled, standing, bamboo))
         {
             cell = most != 0 ? most : (pane != 0 ? ICE : above);
             open = 0;
@@ -90,9 +135,25 @@ void gather(int low, int tall, int step, const Block &block, unsigned char *out)
     }
 }
 
+// A chunk's block as the far land has it, with two things kept as plants that
+// are too large to leave out: the steps and slabs roofs are tiled with (houses
+// had the colour of the boards under them), and the canes of bamboo (a grove
+// was leaves afloat).
+int farBlock(const Chunk &chunk, int x, int j, int z)
+{
+    const int b = chunk.get(x, j, z);
+    if (b != AIR || j >= chunk.low + chunk.tall)
+        return b;
+    const size_t cell = chunk.cell(x, j, z);
+    const int plant = chunk.plant[cell];
+    if (plant == STAIRS || plant == SLAB)
+        return kShapeBlocks[(chunk.level[cell] >> 4) & 7];
+    return plant == BAMBOO || plant == BAMBOO_TOP ? static_cast<int>(LEAVES_BAMBOO) : b;
+}
+
 std::string saveKey()
 {
-    return std::string("realm-bridges-2 " __DATE__ " " __TIME__ " | ") + landStamp() + " | " +
+    return std::string("realm-ages-4 " __DATE__ " " __TIME__ " | ") + landStamp() + " | " +
            sitesStamp() + " | " + buildStamp() + " | " + RealmRails::buildStamp() + " | " +
            buildStamps() + " | " + PixelArt::buildStamp();
 }
@@ -214,8 +275,13 @@ void FarLand::fromChunks(const Land3D &land, int cx, int cz)
             const auto &chunk = *chunks[a][c];
             if (Land3D::bridgeMask(chunk.cx, chunk.cz))
                 broken[a][c] = land.passing(chunk.cx, chunk.cz, Land3D::kWeathered);
-            low = (std::min)(low, chunks[a][c]->low);
-            high = (std::max)(high, chunks[a][c]->low + chunks[a][c]->tall - 1);
+            // (as high as either age is: a wood may have grown over a ruin)
+            for (const auto &age : {chunks[a][c], broken[a][c]})
+                if (age)
+                {
+                    low = (std::min)(low, age->low);
+                    high = (std::max)(high, age->low + age->tall - 1);
+                }
         }
     Piece &to = m_pieces[1][static_cast<size_t>(cx * across(1) + cz)];
     to.low = floorDiv(low, 2);
@@ -229,7 +295,7 @@ void FarLand::fromChunks(const Land3D &land, int cx, int cz)
             gather(
                 to.low, to.tall, 2,
                 [&](int a, int j, int c) {
-                    return from.get(2 * (x % 16) + a, j, 2 * (z % 16) + c);
+                    return farBlock(from, 2 * (x % 16) + a, j, 2 * (z % 16) + c);
                 },
                 &to.cells[static_cast<size_t>(x * kCells + z) * static_cast<size_t>(to.tall)]);
             if (const auto &other = broken[x / 16][z / 16])
@@ -237,7 +303,7 @@ void FarLand::fromChunks(const Land3D &land, int cx, int cz)
                 gather(
                     to.low, to.tall, 2,
                     [&](int a, int j, int c) {
-                        return other->get(2 * (x % 16) + a, j, 2 * (z % 16) + c);
+                        return farBlock(*other, 2 * (x % 16) + a, j, 2 * (z % 16) + c);
                     },
                     column.data());
                 to.add(x, z, Land3D::bridgeMask(from.cx, from.cz), column);
@@ -399,7 +465,7 @@ BlockMesh::PackedChunk FarLand::mesh(int level, int cx, int cz) const
                         for (int k = 0; k < 3; ++k)
                         {
                             v.normal[k] = static_cast<float>(f.normal[k]);
-                            v.color[k] = 0.9f + 0.001f * shade;
+                            v.color[k] = 0.87f + 0.001f * shade;
                         }
                         v.uv[0] = f.uv[c][0] * static_cast<float>(n);
                         v.uv[1] = f.uv[c][1];
