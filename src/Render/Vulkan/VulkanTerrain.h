@@ -313,6 +313,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         int first;            // the first vertex, counted from the buffer's start
         int count;            // a multiple of 4: quads
         float material;       // Materials::tag() (step 10c), BlockMesh::Range's
+        bool fullAlpha = false;
     };
     struct Chunk
     {
@@ -329,6 +330,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         unsigned int texture;
         int first, count;
         float material;
+        bool fullAlpha = false;
     };
 
     VulkanRenderer *m_renderer = nullptr;
@@ -345,6 +347,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanDrawSets m_sets;                            // sets 0 to 2 and the pipeline layout
     VkPipeline m_pipeline = VK_NULL_HANDLE;           // the fixed lights (blocks.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;        // the sun (blocksSun.vert, sun.frag)
+    VkPipeline m_opaqueShadow = VK_NULL_HANDLE;       // fully covered blocks: position only
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE;     // into a shadow map (shadowBlocks.*)
     VkPipeline m_depthSolidPipeline = VK_NULL_HANDLE; // the camera's depth, backs left out
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;        // the sun's, into the sea's pictures

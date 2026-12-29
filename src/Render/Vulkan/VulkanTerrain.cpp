@@ -380,6 +380,16 @@ bool VulkanTerrain::makeShadowPipeline(std::string &error)
     setup.depthBias = true;
     if (!VulkanResources::makePipeline(m_device, setup, m_shadowPipeline, error))
         return false;
+    // Same clip matrix, bias and two-sided rasterization. Without a hole
+    // there is no need to interpolate UVs or execute a fragment shader.
+    PipelineSetup opaque = setup;
+    opaque.attributes.resize(1);
+    opaque.vertexCode = SpirV::shadowModelsVert;
+    opaque.vertexBytes = sizeof(SpirV::shadowModelsVert);
+    opaque.fragmentCode = nullptr;
+    opaque.fragmentBytes = 0;
+    if (!VulkanResources::makePipeline(m_device, opaque, m_opaqueShadow, error))
+        return false;
     // ADR 0037: the camera's depth for the rays, with the backs left out that
     // the scene leaves out. A camera inside a trunk sees through its bark.
     if (!m_cullSolidBacks || !m_sun->canTrace())
@@ -431,7 +441,22 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
             {
                 if (range.count < 4)
                     continue; // not one whole quad: nothing to draw
-                ranges.push_back({range.texture, base + range.first, range.count, range.material});
+                if (range.first < 0 || static_cast<size_t>(range.first) > mesh.memory.size() ||
+                    static_cast<size_t>(range.count) >
+                        mesh.memory.size() - static_cast<size_t>(range.first))
+                {
+                    error = "Terrain range exceeds its vertex buffer";
+                    return false;
+                }
+                // A texture can change with the pack. Cache only the vertex
+                // test here, and consult the current texture at draw time.
+                const auto start = mesh.memory.begin() + range.first;
+                const bool full = pass == 0 && std::all_of(start, start + range.count,
+                                                           [](const BlockMesh::PackedVertex &v) {
+                                                               return v.color[3] == 255;
+                                                           });
+                ranges.push_back(
+                    {range.texture, base + range.first, range.count, range.material, full});
                 longest = (std::max)(longest, range.count);
             }
         }
@@ -1349,7 +1374,8 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
         if (light.sees(chunk.lo, chunk.hi))
         {
             for (const Range &range : chunk.solid)
-                m_draws.push_back({range.texture, range.first, range.count, range.material});
+                m_draws.push_back(
+                    {range.texture, range.first, range.count, range.material, range.fullAlpha});
             // Keep the trestles' original map shadows without RT. The camera
             // depth and traced shadows must never see an unbent copy.
             if (m_ride && !pass.camera && !raysOn())
@@ -1367,18 +1393,19 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     {
         if (draw.texture >= m_textures.size())
             continue;
-        if (draw.texture != bound)
+        const bool solid = m_solid[draw.texture];
+        const VkPipeline want = !pass.camera && solid && draw.fullAlpha ? m_opaqueShadow
+                                : cull && solid                         ? m_depthSolidPipeline
+                                                                        : m_shadowPipeline;
+        if (want != pipeline)
         {
-            // (as drawChunks() swaps them)
-            const VkPipeline want =
-                cull && m_solid[draw.texture] ? m_depthSolidPipeline : m_shadowPipeline;
-            if (want != pipeline)
-            {
-                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
-                if (want == m_depthSolidPipeline)
-                    vkCmdSetFrontFace(commands, frontOf(pass.clip));
-                pipeline = want;
-            }
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
+            if (want == m_depthSolidPipeline)
+                vkCmdSetFrontFace(commands, frontOf(pass.clip));
+            pipeline = want;
+        }
+        if (want != m_opaqueShadow && draw.texture != bound)
+        {
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 1,
                                     1, &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
@@ -1398,6 +1425,7 @@ void VulkanTerrain::stop()
     dropMoving();
     destroyPipeline(m_device, m_pipeline);
     destroyPipeline(m_device, m_sunPipeline);
+    destroyPipeline(m_device, m_opaqueShadow);
     destroyPipeline(m_device, m_shadowPipeline);
     destroyPipeline(m_device, m_depthSolidPipeline);
     destroyPipeline(m_device, m_hdrPipeline);
