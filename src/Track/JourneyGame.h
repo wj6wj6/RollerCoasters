@@ -31,6 +31,11 @@
 *************************************************************************/
 #pragma once
 
+#include <array>
+#include <functional>
+#include <string>
+#include <vector>
+
 #include "EraLayer.h"
 #include "ExpeditionPuzzles.h"
 #include "JourneyWake.h"
@@ -309,6 +314,26 @@ class JourneyGame
     bool exchange(const std::function<Begin(RailNetwork &)> &lay,
                   std::function<void(RailNetwork &)> later = {});
 
+    // For who tries things out (JourneyPlay's test mode); on an expedition.
+    // `awake`: every town at once and with it a full train, or all asleep as
+    // on the first day, the end not seen and one engine.
+    void setTowns(bool awake);
+    void setCars(int cars); // 1 to 6
+    void fillSteam()
+    {
+        m_steam = 1.0f;
+    }
+    // One of the old crossings whole again by its own old rails (`points`, of
+    // which the first and the last only say which way they go there), or broken
+    // again; nothing can be undone past it. False, and nothing has changed: no
+    // such crossing on these rails, or the train is on it.
+    bool mend(int crossing, const std::vector<Pnt3f> &points);
+    bool breakUp(int crossing);
+    bool mended(int crossing) const
+    {
+        return crossing >= 0 && crossing < 32 && (m_mended >> crossing & 1u) != 0;
+    }
+
     bool begun() const // it has started once
     {
         return m_begun;
@@ -399,9 +424,11 @@ class JourneyGame
     // Nothing else changes. False: no such edge, or someone gets on.
     bool place(int edge, float along, bool on);
 
-    // Building: each can be undone and done again. (A train that waits where
-    // the rails ended goes on by itself.) lay() gives the anchor at the far
-    // end; the others say why not, or null: done.
+    // Building: each can be undone and done again. No rails set a train off:
+    // where they ended the lever has fallen back to Stop, and lay() leaves one
+    // that stands, or that nobody is on, with the lever at Stop and no speed
+    // until its driver moves it. lay() gives the anchor at the far end; the
+    // others say why not, or null: done.
     int lay(const RailNetwork::Plan &plan);
     int flag(const Pnt3f &at);
     const char *removeEdge(int edge);
@@ -563,7 +590,6 @@ class JourneyGame
     bool m_called = false; // it rolls in by itself
     unsigned int m_visited = 0;
     JourneyWake m_map;
-    bool m_ranOut = false; // it stands where the rails ended
     std::vector<SeaLamp> m_seaLamps;
     float m_speed = 0.0f;
     int m_drive = 0;                                         // 1 on, -1 back, 0 brakes
@@ -582,7 +608,9 @@ class JourneyGame
     bool m_expedition = false, m_travelers = true;
     std::vector<Station> m_stations;
     std::vector<Crossing> m_crossings;
-    unsigned int m_joined = 0; // a bit for each stop
+    unsigned int m_mended = 0;                              // a bit for each
+    std::array<int, RealmRails::CROSSINGS> m_mendedRails{}; // Rails::source of those
+    unsigned int m_joined = 0;                              // a bit for each stop
     Expedition::Progress m_progress;
     EraLayer m_era;
     float m_awake = 0.0f;

@@ -89,14 +89,14 @@ void LandWorld::planSupports(const std::vector<float> &path)
             if (dx * dx + dz * dz > 3.4f * 3.4f)
                 continue;
             const float ty = path[3 * k + 1];
-            if (ty + 5.6f > y0 && ty - 0.6f < y1) // the train's room there
+            if (ty + kTrainAbove > y0 && ty - 0.6f < y1) // the train's room there
                 return true;
         }
         for (size_t k = 0; k + 2 < m_supportOthers.size(); k += 3)
         {
             const float dx = m_supportOthers[k] - x, dz = m_supportOthers[k + 2] - z;
             const float ty = m_supportOthers[k + 1];
-            if (dx * dx + dz * dz < 3.4f * 3.4f && ty + 5.6f > y0 && ty - 0.6f < y1)
+            if (dx * dx + dz * dz < 3.4f * 3.4f && ty + kTrainAbove > y0 && ty - 0.6f < y1)
                 return true;
         }
         return false;

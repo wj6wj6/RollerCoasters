@@ -76,6 +76,7 @@
 #include "JourneyHud.h"
 #include "JourneyMap.h"
 #include "JourneySound.h"
+#include "JourneyTestMode.h"
 #include "PlayerController.h"
 #include "SceneSettings.h"
 #include "SunLight.h"
@@ -136,6 +137,10 @@ class JourneyPlay
     {
         return m_mode == Mode::Foot;
     }
+    bool swims() const
+    {
+        return onFoot() && m_player.mode() == PlayerController::Mode::Swim;
+    }
     // The end of it once more.
     bool canReplay() const
     {
@@ -152,6 +157,16 @@ class JourneyPlay
         return m_begun &&
                (m_showsMap || m_planting || m_mode == Mode::Drone || m_mode == Mode::Look);
     }
+
+    // The test mode (JourneyEvents.cpp): its panel is open; opened (or not) from
+    // the start, with what to do then (--test-steps); closed, if it was open.
+    bool testing() const
+    {
+        return m_active && m_tests.opened();
+    }
+    void setTests(bool opened, const std::string &steps);
+    bool closeTests();
+    void layOutTests(ui::Gui &gui);
 
     // Over the scene, and over that.
     void paint(EditOverlay::Painter &painter) const;
@@ -193,11 +208,11 @@ class JourneyPlay
     void equip();
     void comeUpon(float seconds);
     void showTrain();
+    void meetTrain();
     void showWorld();
     float hour() const;
     bool guides() const;
-    void openWorld(); // without the travelers: everything there from the start
-    void seatTravelers(bool wait);
+    void openWorld();                // without the travelers: everything there from the start
     unsigned int townsAwake() const; // a bit for each traveler's town (Expedition::Traveler)
     float awake() const;             // of the six chief stations, how many
     bool finaleDue() const;
@@ -249,6 +264,19 @@ class JourneyPlay
     void call(); // the train; or back out of the water
     void throwStone();
     void ripple(float x, float z, float strength);
+
+    // Trying things out (JourneyEvents.cpp)
+    void doTests();
+    void playSteps();
+    void test(const JourneyTestMode::Item &item);
+    void tryOut();
+    void elsewhere();
+    void stopScene();
+    void toAge(bool past);
+    void goTo(const Pnt3f &at, const Pnt3f &way);
+    void standAt(const Pnt3f &feet, float looks);
+    void toTunnel(int where);
+    void toEcho();
 
     // Building (JourneyBuild.cpp)
     void build();        // left click
@@ -320,10 +348,11 @@ class JourneyPlay
     bool m_held[kHeld] = {};
     float m_gaze = 0.0f, m_gazeUp = 0.0f; // where one looks (as m_heading)
     float m_faces = 0.0f;                 // where the body does, seen from outside
-    float m_paces = 0.0f;                 // how far it has walked
+    float m_tips = 0.0f;                  // ... and how far up, under water
     bool m_behind = false;                // seen from behind
     float m_behindBy = 0.0f;              // ... how far
     float m_onFootFor = 0.0f;             // seconds, altogether
+    float m_strokes = 0.0f;               // seconds, swimming on
     float m_calling = -1.0f;              // seconds R has been held; negative: is not
     bool m_byRails = false;               // E would board
     bool m_planting = false;              // F is held
@@ -365,6 +394,15 @@ class JourneyPlay
     unsigned int m_music = ~0u; // whose instruments play; ~0: not said yet
 
     TourAudio::Player m_sound{JourneySound::render};
+
+    JourneyTestMode m_tests;
+    std::vector<const JourneyTestMode::Item *> m_asked; // done with the next frame
+    std::string m_steps;                                // --test-steps, not done yet
+    std::string m_ruins;                                // the journey, while the old days are shown
+    bool m_tested = false;                              // ... it is not saved any more
+    int m_sky = -1;  // the weather asked for (JourneyTestMode::Sky)
+    int m_echo = -1; // the one last gone to
+    int m_dragX = 0, m_dragY = 0;
 
     // --journey
     float m_preview = -1.0f;

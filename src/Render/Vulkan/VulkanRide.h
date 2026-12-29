@@ -46,6 +46,7 @@
 #include "VulkanSea.h"
 #include "VulkanSun.h"
 
+#include <array>
 #include <map>
 #include <string>
 #include <utility>
@@ -247,8 +248,22 @@ class VulkanRide : public VulkanRenderer::Overlay,
         uint32_t indices = 0, wood = 0, gravel = 0; // where the ballast's start
         std::vector<TrackSpans::Span> spans;
         int samples = 0, uniform = 0;
-        int frames = 0; // left out: how many more may still draw it
+        int frames = 0;  // left out: how many more may still draw it
+        int shapes = -1; // for rays: the first of its numbers in m_sidingShapes
     };
+    // Its wood, its iron (and its ballast) for rays: a shape each, built in
+    // the frame's commands after its vertices are there.
+    static constexpr int kSidingParts = 3, kSidingsTraced = 1024;
+    struct SidingPart
+    {
+        uint32_t first, end; // of its indices
+        int picture;
+        float material;
+    };
+    static std::array<SidingPart, kSidingParts> partsOf(const Siding &siding);
+    void buildSidingShapes(VkCommandBuffer commands);
+    VulkanRays::Store m_sidingShapes;
+    std::vector<int> m_sidingNumbers; // free ones
     bool makeSiding(const std::vector<ControlPoint> &points, Siding &siding, std::string &error);
     void dropSiding(Siding &siding);
     std::vector<Siding> m_sidings, m_leftOut;

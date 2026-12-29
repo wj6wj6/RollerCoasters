@@ -52,7 +52,7 @@ const float kCarveAbove = 8.5f;
 // nothing is built or planted inside this.
 const float kTrainReach = 3.5f;
 const float kTrainBelow = 0.5f;
-const float kTrainAbove = 5.6f;
+const float kTrainAbove = 7.2f; // (the grand train is 6.9 high, its chimney 7.0)
 
 enum Block
 {

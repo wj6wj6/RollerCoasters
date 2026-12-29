@@ -1,0 +1,501 @@
+/************************************************************************
+     File:        JourneyEvents.cpp
+
+     Comment:     JourneyPlay's test mode (JourneyTestMode.h): what each of its
+                  buttons does. Everything goes through the same doors as in
+                  play: the game's rules, the scenes, the two maps. From the
+                  first button on that changes anything the journey is not
+                  written to the disk any more, so a real one stays as it was;
+                  it is there again the next time one plays.
+
+*************************************************************************/
+
+#include "JourneyPlay.h"
+
+#include <math.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <sstream>
+
+#include "TrainView.H"
+#include "TrainWindow.H"
+#include "Utilities/Input.H"
+#include "VulkanGame.h"
+
+namespace
+{
+using Do = JourneyTestMode::Do;
+
+constexpr float kAnywhere = 1.0e5f;
+
+Pnt3f flat(float heading)
+{
+    return Pnt3f(cosf(heading), 0.0f, sinf(heading));
+}
+
+// The tube's samples there are rails in.
+std::vector<const RealmRails::Sample *> tube(bool past)
+{
+    std::vector<const RealmRails::Sample *> all;
+    for (const RealmRails::Sample &sample : RealmRails::samples())
+        if (sample.line == RealmRails::SUNKEN && sample.carrier == RealmRails::GLASS &&
+            (past || RealmRails::gapAt(sample) < 0))
+            all.push_back(&sample);
+    return all;
+}
+} // namespace
+
+void JourneyPlay::setTests(bool opened, const std::string &steps)
+{
+    m_tests.open(opened);
+    m_steps = steps;
+}
+
+bool JourneyPlay::closeTests()
+{
+    if (!m_active || !m_tests.opened())
+        return false;
+    m_tests.open(false);
+    m_tw.damageMe();
+    return true;
+}
+
+// (What is pressed is done with the next frame: the picture of this one is
+// half laid out.)
+void JourneyPlay::layOutTests(ui::Gui &gui)
+{
+    if (!m_begun)
+        return;
+    JourneyTestMode::Shown shown;
+    const bool past = m_game.era().intactOldBridges(), scene = m_cutscene.playing();
+    shown.kept = !m_tested;
+    shown.on = [&](const JourneyTestMode::Item &item) {
+        switch (item.what)
+        {
+        case Do::Past:
+            return past;
+        case Do::Ruined:
+            return !past;
+        case Do::Crossing:
+            return past || m_game.mended(item.argument);
+        case Do::Sky:
+            return m_sky == item.argument;
+        case Do::Cars:
+            return m_game.cars() == item.argument;
+        case Do::Ride:
+            return m_mode == Mode::Ride;
+        case Do::Foot:
+            return m_mode == Mode::Foot;
+        case Do::Drone:
+            return m_mode == Mode::Drone;
+        default:
+            return false;
+        }
+    };
+    shown.can = [&](const JourneyTestMode::Item &item) {
+        switch (item.what)
+        {
+        case Do::Crossing: // (in the old days nothing is broken)
+        case Do::AllBroken:
+        case Do::AllWhole:
+            return !past;
+        case Do::StopScene:
+            return scene;
+        case Do::Summon:
+            return m_afoot && !scene;
+        case Do::Past: // (a first journey has always been there)
+        case Do::Ruined:
+        case Do::Towns:
+        case Do::Cars:
+        case Do::Finale:
+        case Do::Echo:
+        case Do::Hour:
+        case Do::Sky:
+            return m_game.expedition() || scene;
+        default:
+            return true;
+        }
+    };
+    if (const JourneyTestMode::Item *const used = m_tests.layOut(gui, shown))
+    {
+        m_asked.push_back(used);
+        m_tw.damageMe();
+    }
+}
+
+void JourneyPlay::doTests()
+{
+    const std::vector<const JourneyTestMode::Item *> asked = std::move(m_asked);
+    m_asked.clear();
+    for (const JourneyTestMode::Item *const item : asked)
+        test(*item);
+}
+
+// --test-steps: names of buttons, seconds to play, and keys to hold from there
+// on (again: to let go of them).
+void JourneyPlay::playSteps()
+{
+    constexpr float kPiece = 1.0f / 30.0f;
+    std::istringstream words(m_steps);
+    m_steps.clear();
+    for (std::string word; std::getline(words, word, ',');)
+    {
+        if (const JourneyTestMode::Item *const item = JourneyTestMode::find(word))
+        {
+            test(*item);
+            advance(0.0f);
+            continue;
+        }
+        if (word.size() == 1 && (word[0] < '0' || word[0] > '9'))
+        {
+            if (const int held = heldBy(word[0] == '_' ? ' ' : word[0]); held >= 0)
+                m_held[held] = !m_held[held];
+            continue;
+        }
+        for (float left = strtof(word.c_str(), nullptr); left > 0.0f; left -= kPiece)
+            advance(kPiece);
+    }
+}
+
+// What is tried out is not to be saved over a journey somebody plays.
+void JourneyPlay::tryOut()
+{
+    if (m_tested)
+        return;
+    keep();
+    m_tested = true;
+}
+
+// The game is another, or at another place: the picture with it.
+void JourneyPlay::elsewhere()
+{
+    m_onExpedition = m_game.expedition();
+    m_cutscene.takeCut();
+    openWorld();
+    m_railsLaid = -1;
+    m_call.stop();
+    m_ledger.start(m_game.laidLength());
+    if (!m_afoot)
+        behindTrain();
+    railsChanged();
+}
+
+void JourneyPlay::stopScene()
+{
+    if (!m_cutscene.playing())
+        return;
+    m_cutscene.skip(m_game);
+    m_cutscene.hold(false);
+    m_awake = -1.0f;
+    m_music = ~0u;
+    elsewhere();
+}
+
+// The whole railway of the old days; and back, to the journey as it was left.
+void JourneyPlay::toAge(bool past)
+{
+    if (past == m_game.era().intactOldBridges() || !m_game.expedition())
+        return;
+    const Pnt3f at = m_game.front().at, way = m_game.front().forward;
+    if (past)
+    {
+        tellBody();
+        m_ruins = m_game.save();
+        JourneyMap::toOldDays(m_game);
+    }
+    else
+    {
+        const RailNetwork::Land land = m_game.land();
+        JourneyMap::begin(m_game, land, RealmRails::WEATHERED);
+        if (!m_ruins.empty())
+            m_game.load(m_ruins);
+        m_ruins.clear();
+        // (the train stays where it is, if there are rails)
+        tellBody();
+        if (const TrainCall::Stop stop = TrainCall::nearestRails(m_game.net(), at, 12.0f, false);
+            !stop.none())
+            TrainCall::put(m_game, stop, way);
+    }
+    m_awake = -1.0f;
+    elsewhere();
+}
+
+// The train and who rides it; who is on foot goes alone.
+void JourneyPlay::goTo(const Pnt3f &at, const Pnt3f &way)
+{
+    if (m_mode != home())
+        change(home());
+    const TrainCall::Stop stop = TrainCall::nearestRails(m_game.net(), at, kAnywhere, false);
+    if (stop.none())
+        return;
+    if (!m_afoot)
+    {
+        TrainCall::put(m_game, stop, way);
+        elsewhere();
+        return;
+    }
+    Pnt3f feet = stop.place.at;
+    if (!standBeside(stop.place.at, stop.place.forward, feet))
+        feet.y += 1.0f;
+    standAt(feet, atan2f(way.z, way.x));
+}
+
+void JourneyPlay::standAt(const Pnt3f &feet, float looks)
+{
+    if (!m_afoot)
+    {
+        m_game.stand();
+        m_afoot = true;
+    }
+    if (m_mode != Mode::Foot)
+        change(Mode::Foot);
+    m_change = 1.0f;
+    m_planted = -1;
+    feelDeck(feet);
+    equip();
+    m_player.place(feet);
+    m_gaze = m_faces = looks;
+    m_gazeUp = -0.05f;
+    tellBody();
+    railsChanged(); // (those near there are drawn)
+}
+
+void JourneyPlay::toTunnel(int where)
+{
+    const bool past = m_game.era().intactOldBridges();
+    const std::vector<const RealmRails::Sample *> all = tube(past);
+    if (all.empty())
+        return;
+    const size_t last = all.size() - 1;
+    // (of the old days' tube a good way in; of what is left the far end, past
+    // the station's hall)
+    const size_t which = where == JourneyTestMode::MOUTH    ? (std::min)(last, size_t{6})
+                         : where == JourneyTestMode::INSIDE ? (past ? last * 2 / 5 : last - 6)
+                                                            : (std::min)(last, size_t{4});
+    const RealmRails::Sample &s = *all[which];
+    if (where != JourneyTestMode::OUTSIDE)
+    {
+        goTo(Pnt3f(s.x, s.y, s.z), Pnt3f(s.wayX, 0.0f, s.wayZ));
+        return;
+    }
+    // in the water at its side, looking at it
+    constexpr float kAside = 34.0f;
+    const RealmRails::Sample &deep = past ? *all[last * 2 / 5] : s;
+    const Pnt3f feet(deep.x - deep.wayZ * kAside, deep.y + 9.0f, deep.z + deep.wayX * kAside);
+    standAt(feet, atan2f(-deep.wayX, deep.wayZ));
+}
+
+void JourneyPlay::toEcho()
+{
+    const std::vector<Expedition::Echo> &all = Expedition::echoes();
+    if (all.empty())
+        return;
+    if (m_echo < 0) // (the nearest one first)
+    {
+        const Pnt3f at = m_game.whereabouts();
+        m_echo = static_cast<int>(
+            std::min_element(all.begin(), all.end(),
+                             [&at](const Expedition::Echo &a, const Expedition::Echo &b) {
+                                 return hypotf(a.x - at.x, a.z - at.z) <
+                                        hypotf(b.x - at.x, b.z - at.z);
+                             }) -
+            all.begin());
+    }
+    else
+        m_echo = (m_echo + 1) % static_cast<int>(all.size());
+    const Expedition::Echo &echo = all[static_cast<size_t>(m_echo)];
+    // before them, or to the side where that is over an edge
+    const RailNetwork::Land &land = m_game.land();
+    const auto floor = [&](float x, float z) {
+        if (echo.platform)
+            for (const RealmRails::Station &station : RealmRails::stations())
+            {
+                const RealmRails::Point p = RealmRails::at(
+                    RealmRails::lines()[static_cast<size_t>(station.line)], station.point);
+                if (hypotf(p.x - echo.x, p.z - echo.z) < 60.0f)
+                    return Realm::platformOver(p.y);
+            }
+        return land.ground ? land.ground(x, z) : 0.0f;
+    };
+    const float level = floor(echo.x, echo.z);
+    float best = 1.0e9f, looks = 0.0f;
+    Pnt3f feet;
+    for (int i = 0; i < 8; ++i)
+    {
+        const float turn =
+            echo.faces + 0.7853982f * static_cast<float>((i + 1) / 2) * (i % 2 == 0 ? 1.0f : -1.0f);
+        const Pnt3f out = flat(turn);
+        const Pnt3f at(echo.x + out.x * 13.0f, 0.0f, echo.z + out.z * 13.0f);
+        const float high = floor(at.x, at.z), off = fabsf(high - level) + 0.5f * i;
+        if (off < best)
+        {
+            best = off;
+            feet = Pnt3f(at.x, high + 0.1f, at.z);
+            looks = atan2f(-out.z, -out.x);
+        }
+    }
+    standAt(feet, looks);
+    m_hud.say(echo.name, 4.0f);
+}
+
+void JourneyPlay::test(const JourneyTestMode::Item &item)
+{
+    const int which = item.argument;
+    if (item.what == Do::Rays) // (nothing of the journey changes)
+    {
+        m_tw.menu.show(m_tw, GameMenu::Screen::VideoRays);
+        return;
+    }
+    tryOut();
+    m_showsMap = m_planting = m_watch = false;
+    switch (item.what)
+    {
+    case Do::Opening:
+    case Do::Flip:
+    case Do::Arrival: {
+        stopScene();
+        enter(true);
+        m_begun = m_tested = true;
+        m_playsItself = false;
+        if (item.what != Do::Opening)
+            m_cutscene.seek(m_game, item.what == Do::Flip ? ExpeditionCutscene::kYears
+                                                          : ExpeditionCutscene::kAlone);
+        standRails();
+        elsewhere();
+        return;
+    }
+    case Do::StopScene:
+        stopScene();
+        return;
+    default:
+        break;
+    }
+    // (whatever else it is, a scene has the train no longer)
+    stopScene();
+    if (!m_game.expedition() && item.what != Do::Station && item.what != Do::Tunnel &&
+        item.what != Do::ToBroken && item.what != Do::Summon && item.what != Do::Steam &&
+        item.what != Do::Ride && item.what != Do::Foot && item.what != Do::Drone &&
+        item.what != Do::View)
+        return;
+    switch (item.what)
+    {
+    case Do::Past:
+        toAge(true);
+        break;
+    case Do::Ruined:
+        toAge(false);
+        break;
+    case Do::Crossing:
+        if (!JourneyMap::mend(m_game, which, !m_game.mended(which)))
+            m_hud.say("The train is on it");
+        elsewhere();
+        break;
+    case Do::AllBroken:
+    case Do::AllWhole: {
+        const bool whole = item.what == Do::AllWhole;
+        for (int i = 0; i < RealmRails::CROSSINGS; ++i)
+            if (m_game.mended(i) != whole && !JourneyMap::mend(m_game, i, whole) && !whole)
+                m_hud.say("The train is on one of them");
+        elsewhere();
+        break;
+    }
+    case Do::Sky:
+        m_sky = m_sky == which ? -1 : which;
+        if (m_sky == JourneyTestMode::AURORA)
+            m_game.progress().watch.set(0.0f); // (seen at night only)
+        break;
+    case Do::Hour:
+        m_game.progress().watch.set(0.1f * static_cast<float>(which));
+        break;
+    case Do::Towns:
+        if (m_game.era().intactOldBridges()) // (there they have always been awake)
+            toAge(false);
+        m_game.setTowns(which != 0);
+        m_awake = -1.0f;
+        break;
+    case Do::Finale:
+        if (m_game.era().intactOldBridges())
+            toAge(false);
+        replayFinale();
+        break;
+    case Do::Echo:
+        toEcho();
+        break;
+    case Do::Station:
+        for (const RealmRails::Station &station : RealmRails::stations())
+            if (std::string(station.name) == JourneyTestMode::stationName(which))
+            {
+                const RealmRails::Line &line =
+                    RealmRails::lines()[static_cast<size_t>(station.line)];
+                const RealmRails::Point p = RealmRails::at(line, station.point),
+                                        q = RealmRails::at(line, station.point + 1);
+                const float length = (std::max)(0.1f, hypotf(q.x - p.x, q.z - p.z));
+                const Pnt3f way((q.x - p.x) / length, 0.0f, (q.z - p.z) / length);
+                // (the middle of the train at the middle of the platforms)
+                const float on = m_afoot ? 0.0f : 0.5f * m_game.train();
+                goTo(Pnt3f(p.x + way.x * on, p.y, p.z + way.z * on), way);
+            }
+        break;
+    case Do::Tunnel:
+        toTunnel(which);
+        break;
+    case Do::ToBroken: {
+        const RealmRails::Gap &gap = RealmRails::crossings()[static_cast<size_t>(which)];
+        const float before = gap.begins - (m_afoot ? 12.0f : 62.0f);
+        for (const RealmRails::Sample &s : RealmRails::samples())
+            if (s.line == gap.line && fabsf(s.along - before) < 1.3f)
+            {
+                goTo(Pnt3f(s.x, s.y, s.z), Pnt3f(s.wayX, 0.0f, s.wayZ));
+                break;
+            }
+        break;
+    }
+    case Do::Cars:
+        m_game.setCars(which);
+        break;
+    case Do::Summon:
+        if (const TrainCall::Stop stop =
+                TrainCall::nearestRails(m_game.net(), m_player.feet(), kAnywhere, false);
+            m_afoot && !stop.none())
+        {
+            TrainCall::put(m_game, stop, flat(m_gaze));
+            elsewhere();
+            m_hud.say("The train is there");
+        }
+        break;
+    case Do::Steam:
+        m_game.fillSteam();
+        break;
+    case Do::Ride:
+        if (m_mode != home())
+            change(home());
+        if (m_afoot)
+        {
+            m_afoot = false;
+            tellBody();
+            change(Mode::Ride);
+            elsewhere();
+        }
+        break;
+    case Do::Foot:
+        if (m_mode != home())
+            change(home());
+        if (!m_afoot)
+        {
+            m_game.stand();
+            stepOff();
+        }
+        break;
+    case Do::Drone:
+        if (m_mode != Mode::Drone)
+            sendDrone();
+        break;
+    case Do::View:
+        switchView();
+        break;
+    default:
+        break;
+    }
+    m_tw.damageMe();
+}

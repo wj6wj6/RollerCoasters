@@ -16,6 +16,7 @@
 #include "JourneyMap.h"
 #include "Realm.h"
 #include "RealmRails.h"
+#include "TrainModel.h"
 #include "Ui/PixelFont.h"
 
 namespace
@@ -234,8 +235,9 @@ float JourneyHud::View::shines() const
 Pnt3f JourneyHud::View::lamp() const
 {
     const RailRoute::Place front = game.front();
-    return Pnt3f(front.at.x + front.forward.x * 3.4f, front.at.y + front.forward.y * 3.4f + 2.6f,
-                 front.at.z + front.forward.z * 3.4f);
+    // (the lantern on the smokebox's door)
+    return Pnt3f(front.at.x - front.forward.x * 1.7f, front.at.y - front.forward.y * 1.7f + 4.78f,
+                 front.at.z - front.forward.z * 1.7f);
 }
 
 //************************************************************************
@@ -374,7 +376,8 @@ void JourneyHud::paintTravelers(EditOverlay::Painter &painter, const View &v) co
     const float beat = 0.5f + 0.5f * sinf(m_time * 3.0f);
     for (const JourneyGame::Station &stop : v.game.stations())
     {
-        if (stop.traveler < 0 || v.game.progress().blueprints.aboard(stop.traveler))
+        if (stop.traveler < 0 || !v.game.travelersEnabled() ||
+            v.game.progress().blueprints.aboard(stop.traveler))
             continue;
         const Pnt3f lantern(stop.at.x, stop.at.y + 9.0f, stop.at.z);
         const float near =
@@ -387,7 +390,9 @@ void JourneyHud::paintTravelers(EditOverlay::Painter &painter, const View &v) co
         v.game.meeting() && comes >= 0.0f && comes < 0.9f)
     {
         const Pnt3f at =
-            v.game.route().place(v.game.distance() - 6.0f * static_cast<float>(v.game.cars())).at;
+            v.game.route()
+                .place(v.game.distance() - v.game.train() - 0.5f * TrainModel::kGrandCoach)
+                .at;
         const Pnt3f over(at.x, at.y + 3.0f, at.z);
         glow(painter, over, v.sizeAt(over, 9.0f + 14.0f * comes), 1.0f - comes / 0.9f, 1.0f, 0.82f,
              0.45f);
@@ -802,7 +807,7 @@ void JourneyHud::paintGlider(EditOverlay::Painter &painter, const View &v) const
     for (int i = 0; i <= kCells; i += i == 0 || i == 5 ? 2 : 3)
         for (float ahead : {2.6f, -2.2f})
         {
-            const Pnt3f top = rib(i, ahead), hand = at(0.3f, i * 2 < kCells ? -0.9f : 0.9f, 0.0f);
+            const Pnt3f top = rib(i, ahead), hand = at(0.3f, i * 2 < kCells ? -1.1f : 1.1f, 2.9f);
             const float a[3] = {top.x, top.y, top.z}, b[3] = {hand.x, hand.y, hand.z};
             painter.line(a, b, 1.0f, EditOverlay::colour(0.16f, 0.14f, 0.13f, 0.7f));
         }
@@ -901,7 +906,9 @@ std::string JourneyHud::help(const View &v)
                    : v.from.none() ? (v.unfit ? v.unfit : "An anchor there")
                                    : "Rails to there";
         if (v.player.mode() == PlayerController::Mode::Swim)
-            return "Hold [R]  Back to the nearest rails";
+            return v.player.diving()
+                       ? "[Space]  Up      [Shift]  Down      Hold [R]  Back to the rails"
+                       : "[Shift]  Dive      Hold [R]  Back to the nearest rails";
         if (v.player.mode() == PlayerController::Mode::Air && v.player.altitude() > 5.0f)
             return "[Space]  Open the paraglider";
         if (v.byRails && !v.player.gliding())
@@ -1300,8 +1307,8 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
         }
     // who waits, and what is awake again
     for (const JourneyGame::Station &stop : v.game.stations())
-        if (stop.traveler >= 0 && !v.game.progress().blueprints.aboard(stop.traveler) &&
-            v.game.visited(stop.region + 1))
+        if (v.game.travelersEnabled() && stop.traveler >= 0 &&
+            !v.game.progress().blueprints.aboard(stop.traveler) && v.game.visited(stop.region + 1))
         {
             at(stop.at, x, y);
             gui.fill({x - 1, y - 1, 3, 3}, sinf(m_time * 3.0f) > -0.3f
@@ -1448,13 +1455,13 @@ void JourneyHud::layOutDrone(ui::Gui &gui, const View &v) const
 // The lever, and the steam there is, beside the train's light.
 void JourneyHud::layOutLever(ui::Gui &gui, const View &v) const
 {
-    constexpr const char *kNames[] = {"R", "0", "1", "2", "3"};
-    constexpr int kWide = 14;
+    constexpr const char *kNames[] = {"R", "0", "1", "2", "3", "4"};
+    constexpr int kWide = 14, kNotches = 6;
     // (beside the light, but inside the smallest window)
-    const int x0 = (std::min)(gui.width() / 2 + 88, gui.width() - 5 * (kWide + 2) - 2);
+    const int x0 = (std::min)(gui.width() / 2 + 88, gui.width() - kNotches * (kWide + 2) - 2);
     const int y = gui.height() - 28;
     const bool rolls = v.game.coasts();
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < kNotches; ++i)
     {
         const int x = x0 + i * (kWide + 2);
         const bool here = v.game.lever() == i - 1;
@@ -1467,7 +1474,7 @@ void JourneyHud::layOutLever(ui::Gui &gui, const View &v) const
             gui.text(x + kWide / 2, y + 2, kNames[i],
                      here ? ui::kWhite : ui::Color{200, 206, 214, 170}, ui::Align::Center);
     }
-    const int wide = 5 * kWide + 8;
+    const int wide = kNotches * (kWide + 2) - 2;
     if (rolls)
     {
         gui.fill({x0, y, wide, 12}, {60, 150, 110, 235});

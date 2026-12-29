@@ -27,6 +27,13 @@ void begin(JourneyGame &game, const RailNetwork::Land &land,
 // it goes: for the tunnel of the opening ride, when EraLayer::takeFlip() says
 // so. False, and nothing has changed, where it would have no rails.
 bool change(JourneyGame &game, RealmRails::Network network);
+// The expedition in the old days: the whole railway, nobody to wake and nothing
+// to mend, with its progress as it was. The player's own rails are gone from it
+// (JourneyGame::save() before that keeps them). To try things out.
+void toOldDays(JourneyGame &game);
+// One of the old crossings whole by its own rails, or broken again
+// (JourneyGame::mend(), breakUp()).
+bool mend(JourneyGame &game, int crossing, bool whole);
 // Which of them a saved journey is on: begin() on that, then load() it.
 RealmRails::Network networkOf(const std::string &saved);
 

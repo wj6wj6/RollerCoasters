@@ -478,6 +478,12 @@ void JourneyPlay::lay()
         m_aimed = -1;
         return;
     }
+    // (one builds from the drone or on foot: nobody has a hand on the lever, so
+    // the train stands, whatever it was about, until its driver presses [W])
+    m_game.stand();
+    if (m_call.coming())
+        m_hud.say("The train waits.  Hold [R]: it comes on", 4.0f);
+    m_call.stop();
     m_ledger.changed(m_game.laidLength());
     railsChanged();
     // on from there; but where it has joined others it is done

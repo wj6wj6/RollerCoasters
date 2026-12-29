@@ -313,7 +313,8 @@ void RailLedger::redone(float laid)
 //
 // * The train, when it is called
 //========================================================================
-TrainCall::Stop TrainCall::nearestRails(const RailNetwork &net, const Pnt3f &at, float within)
+TrainCall::Stop TrainCall::nearestRails(const RailNetwork &net, const Pnt3f &at, float within,
+                                        bool reached)
 {
     Stop best;
     best.away = within;
@@ -333,9 +334,9 @@ TrainCall::Stop TrainCall::nearestRails(const RailNetwork &net, const Pnt3f &at,
             const float away = sqrtf(dx * dx + dy * dy + dz * dz);
             if (away >= best.away)
                 continue;
-            if (there.empty())
+            if (reached && there.empty())
                 there = reachable(net);
-            if (there.count(edge.a) == 0)
+            if (reached && there.count(edge.a) == 0)
                 break;
             best.edge = edge.id;
             best.away = away;

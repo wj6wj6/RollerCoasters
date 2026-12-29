@@ -591,6 +591,16 @@ bool ExpeditionCutscene::advance(JourneyGame &game, float seconds)
     return false;
 }
 
+void ExpeditionCutscene::seek(JourneyGame &game, float time)
+{
+    constexpr float kPiece = 1.0f / 30.0f;
+    m_quiet = true;
+    while (m_kind == Kind::Intro && m_time < time)
+        tickIntro(game, kPiece);
+    m_quiet = false;
+    m_cut = true;
+}
+
 void ExpeditionCutscene::skip(JourneyGame &game)
 {
     if (m_kind == Kind::Intro)
@@ -782,7 +792,11 @@ void ExpeditionCutscene::tickIntro(JourneyGame &game, float seconds)
                                                                {51.0f, JourneySound::Bell::Whistle},
                                                                {118.0f, JourneySound::Bell::Clock}};
     if (m_rung < static_cast<int>(std::size(kBells)) && m_time >= kBells[m_rung].first)
-        JourneySound::ring(kBells[m_rung++].second);
+    {
+        if (!m_quiet)
+            JourneySound::ring(kBells[m_rung].second);
+        ++m_rung;
+    }
 
     m_shade = game.era().look().shade;
     for (const float mist : kMists)
@@ -792,8 +806,8 @@ void ExpeditionCutscene::tickIntro(JourneyGame &game, float seconds)
     {
         // from the lamp of the engine over to the other side
         const RailRoute::Place lamp = game.front();
-        const Pnt3f from(lamp.at.x + lamp.forward.x * 3.4f, lamp.at.y + 2.6f,
-                         lamp.at.z + lamp.forward.z * 3.4f);
+        const Pnt3f from(lamp.at.x - lamp.forward.x * 1.7f, lamp.at.y + 4.78f,
+                         lamp.at.z - lamp.forward.z * 1.7f);
         const float t = smooth(176.0f, kIntro - 0.5f, m_time);
         Pnt3f at = mix(from, guide(0.0f), kept(3.0f * t, 0.0f, 1.0f));
         if (t > 1.0f / 3.0f)

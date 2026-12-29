@@ -520,6 +520,13 @@ bool VulkanRide::setSidings(const std::vector<std::vector<ControlPoint>> &siding
     for (Siding &siding : m_sidings)
     {
         siding.frames = VulkanRenderer::kMaxFramesInFlight + 1;
+        if (siding.shapes >= 0)
+        {
+            for (int part = 0; part < kSidingParts; ++part)
+                m_sidingShapes.drop(siding.shapes + part);
+            m_sidingNumbers.push_back(siding.shapes);
+            siding.shapes = -1;
+        }
         m_leftOut.push_back(std::move(siding));
     }
     m_sidings.swap(now);
@@ -553,7 +560,7 @@ bool VulkanRide::makeSiding(const std::vector<ControlPoint> &points, Siding &sid
         !m_renderer->makeBuffer(
             bytes,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-                VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VulkanRays::inputUsage(*m_renderer),
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, siding.vertices, siding.vertexMemory, error))
     {
         dropSiding(siding);
@@ -605,19 +612,68 @@ void VulkanRide::recordSidingCopies(VkCommandBuffer commands, int frame)
         copied = true;
     }
     if (!copied)
+    {
+        buildSidingShapes(commands);
         return;
+    }
     VkMemoryBarrier2 barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
     barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    barrier.dstStageMask =
-        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT;
-    barrier.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
+    barrier.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT |
+                           VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT |
+                           VulkanRays::inputStages(*m_renderer);
+    barrier.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT |
+                            VulkanRays::inputAccess(*m_renderer);
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.memoryBarrierCount = 1;
     dependency.pMemoryBarriers = &barrier;
     vkCmdPipelineBarrier2(commands, &dependency);
+    buildSidingShapes(commands);
+}
+
+std::array<VulkanRide::SidingPart, VulkanRide::kSidingParts> VulkanRide::partsOf(
+    const Siding &siding)
+{
+    return {{{0, siding.wood, kWood, 0.0f},
+             {siding.wood, siding.gravel, kIron, Materials::tag(Materials::Steel)},
+             {siding.gravel, siding.indices, kGravel, 0.0f}}};
+}
+
+// Those without their shapes yet, a few a frame. (No room for more of them: they
+// are drawn, and cast their shadow by the maps.)
+void VulkanRide::buildSidingShapes(VkCommandBuffer commands)
+{
+    if (!m_sidingShapes.started())
+        return;
+    m_sidingShapes.frame(commands);
+    std::vector<VulkanRays::Store::Order> orders;
+    for (Siding &siding : m_sidings)
+    {
+        if (siding.shapes >= 0 || siding.copiedIn < 0 || m_sidingNumbers.empty())
+            continue;
+        siding.shapes = m_sidingNumbers.back();
+        m_sidingNumbers.pop_back();
+        VulkanRays::Triangles t;
+        t.vertices = m_rays->addressOf(siding.vertices);
+        t.stride = sizeof(TrackVertex);
+        t.vertexCount = static_cast<uint32_t>(siding.indexOffset / sizeof(TrackVertex));
+        int number = siding.shapes;
+        for (const SidingPart &part : partsOf(siding))
+        {
+            t.indices = t.vertices + siding.indexOffset + part.first * sizeof(uint32_t);
+            t.triangles = (part.end - part.first) / 3;
+            if (t.triangles > 0)
+                orders.push_back({number, {t}});
+            ++number;
+        }
+        if (orders.size() >= 48)
+            break;
+    }
+    std::string why;
+    if (!orders.empty())
+        m_sidingShapes.make(commands, orders, why);
 }
 
 void VulkanRide::dropSiding(Siding &siding)
@@ -666,6 +722,17 @@ bool VulkanRide::castsRays(const TrainModel::Part &part) const
 bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
 {
     m_rays = &rays;
+    if (!m_sidingShapes.started())
+    {
+        if (!m_sidingShapes.start(*m_renderer, kSidingsTraced * kSidingParts, error, 8u << 20,
+                                  8u << 20))
+            return false;
+        m_sidingNumbers.clear();
+        for (int i = kSidingsTraced; i-- > 0;)
+            m_sidingNumbers.push_back(i * kSidingParts);
+        for (Siding &siding : m_sidings)
+            siding.shapes = -1;
+    }
     if (m_trackIndices > 0)
     {
         VulkanRays::Triangles track;
@@ -735,6 +802,22 @@ void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         object.picture = firstPicture + kIron;
         object.material = Materials::tag(Materials::Steel);
         rays.add(m_ironShape, VulkanRays::kSolid | VulkanRays::kRide, object);
+    }
+    for (const Siding &siding : m_sidings)
+    {
+        if (siding.shapes < 0 || !drawsTrack())
+            continue;
+        int number = siding.shapes;
+        object.vertices = rays.addressOf(siding.vertices);
+        object.vertexStride = sizeof(TrackVertex);
+        for (const SidingPart &part : partsOf(siding))
+        {
+            object.indices = object.vertices + siding.indexOffset + part.first * sizeof(uint32_t);
+            object.picture = firstPicture + static_cast<uint32_t>(part.picture);
+            object.material = part.material;
+            rays.add(m_sidingShapes.shape(number++), VulkanRays::kSolid | VulkanRays::kRide,
+                     object);
+        }
     }
     if (m_parts.empty() || m_trainVertices == VK_NULL_HANDLE)
         return;
@@ -1256,6 +1339,7 @@ void VulkanRide::stop()
         return;
     m_renderer->waitIdle();
     dropTrack();
+    m_sidingShapes.stop();
     for (std::vector<Siding> *const all : {&m_sidings, &m_leftOut})
     {
         for (Siding &siding : *all)

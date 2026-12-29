@@ -25,6 +25,10 @@ constexpr float kNearGround = 1.8f;    // a jump down there is for the next one,
 constexpr float kTooFast = -45.0f;     // falling, no ledge can be held on to
 constexpr float kWades = 2.6f;         // deeper than this it swims
 constexpr float kShore = 3.8f;         // over the water, as high as a swimmer gets out
+constexpr float kSurfaces = 0.35f;     // so near to where it floats a diver has come up
+constexpr float kLeaps = 1.5f;         // ... and so far under that it can still leap out
+constexpr float kLooksDown = 0.5f;     // radians: swimming on, one dives from the surface
+constexpr float kLevel = 0.10f;        // radians: under water nobody looks that level
 constexpr float kTurnsGliding = 1.5f;  // radians a second at the most
 constexpr float kLeans = 0.9f;         // radians to the side of where one looks
 constexpr float kKeepsSpeed = 0.35f;   // of more than its own, lost each second
@@ -219,10 +223,22 @@ float PlayerController::altitude() const
     return (std::max)(0.0f, m_at.y - (std::max)(ground, kSea));
 }
 
+float PlayerController::depth() const
+{
+    const float surface = waterAt(m_at);
+    return surface > kDry ? (std::max)(0.0f, surface - m_at.y) : 0.0f;
+}
+
+bool PlayerController::nearSurface() const
+{
+    return depth() < kFloats + kLeaps;
+}
+
+// (deep down nothing of it is seen on the water)
 void PlayerController::stir(float strength)
 {
     m_stirred = 0.0f;
-    if (m_world.ripple)
+    if (m_world.ripple && depth() < kEyes + kStirs)
         m_world.ripple(m_at.x, m_at.z, kept(strength, 0.0f, 1.0f));
 }
 
@@ -387,7 +403,9 @@ void PlayerController::pushedOut()
 // How far it has come in this step, for its legs.
 void PlayerController::strides(const Pnt3f &from, float dt)
 {
-    const float way = hypotf(m_at.x - from.x, m_at.z - from.z), goes = way / dt;
+    // (a diver kicks on the way up and down as well)
+    const float flat = hypotf(m_at.x - from.x, m_at.z - from.z);
+    const float way = diving() ? hypotf(flat, m_at.y - from.y) : flat, goes = way / dt;
     float turns = 0.0f;
     if (m_mode == Mode::Swim)
         turns = (std::max)(way / kStrokeLong, kTreads * dt);
@@ -408,8 +426,11 @@ PlayerController::Did PlayerController::jump()
     switch (m_mode)
     {
     case Mode::Swim:
+        if (!nearSurface()) // (held down it swims up: swim())
+            return Did::Nothing;
         m_velocity.y = 0.95f * kJump;
         m_mode = Mode::Air;
+        m_dives = false;
         m_dry = 0.3f;
         stir(0.6f);
         return Did::Jumped;
@@ -471,6 +492,8 @@ void PlayerController::tick(float dt, const Input &input)
         m_velocity.y *= 0.35f;
         m_mode = Mode::Swim;
         m_thrown = false;
+        // (put down there, or out of the tunnel's end; not whoever falls in)
+        m_dives = depth > kFloats + kLeaps;
     }
     else if (m_mode == Mode::Swim && (depth < 0.5f || (depth < kWades - 0.4f && standsOn(0.2f))))
     {
@@ -589,20 +612,55 @@ void PlayerController::glide(float dt, const Input &input)
         upDown(m_velocity.y * dt);
 }
 
+// At the surface it floats, and swims on level. Under it goes where it looks,
+// up with `rise` and down with `sink`, and stays as deep as it is when nothing
+// is held, until it comes up again.
 void PlayerController::swim(float dt, const Input &input, float surface)
 {
-    const Pnt3f way = wanted(input);
+    Pnt3f way = wanted(input);
     const float pace = input.fast ? kSwimFast : kSwim;
+    const float ahead = kept(input.ahead, -1.0f, 1.0f);
+    const bool down = input.sink || (ahead > 0.1f && input.pitch < -kLooksDown);
+    if (!m_dives && down && !input.rise && !standsOn(0.1f))
+        m_dives = true;
+    if (m_dives)
+    {
+        // (nearly level is level: nobody holds the mouse that still)
+        const float looks =
+            fabsf(input.pitch) < kLevel ? 0.0f : input.pitch - copysignf(kLevel, input.pitch);
+        const float level = cosf(looks);
+        way.x *= level;
+        way.z *= level;
+        way.y = ahead * sinf(looks) + (input.rise ? 1.0f : 0.0f) - (input.sink ? 1.0f : 0.0f);
+        way.y = kept(way.y, -1.0f, 1.0f);
+        // (no higher than where it floats)
+        const float rises =
+            (std::min)(way.y * pace, 4.0f * (std::max)(0.0f, surface - m_at.y - kFloats));
+        m_velocity.y += (rises - m_velocity.y) * eased(dt, 4.0f);
+        if (way.y > -0.05f && surface - m_at.y < kFloats + kSurfaces)
+            m_dives = false;
+    }
+    else
+    {
+        const float rises = kept(2.5f * (surface - m_at.y - kFloats), -6.0f, 12.0f);
+        m_velocity.y += (rises - m_velocity.y) * eased(dt, 5.0f);
+    }
     m_velocity.x += (way.x * pace - m_velocity.x) * eased(dt, 4.0f);
     m_velocity.z += (way.z * pace - m_velocity.z) * eased(dt, 4.0f);
-    const float rises = kept(2.5f * (surface - m_at.y - kFloats), -6.0f, 12.0f);
-    m_velocity.y += (rises - m_velocity.y) * eased(dt, 5.0f);
     if (speed() > 3.0f && m_stirred > kRippleEvery)
         stir(0.12f + 0.012f * speed());
+    // (over the stones of the bed it goes as one who walks does; land() is for
+    // who climbs out)
+    const auto swimsOn = [&] {
+        if (m_mode == Mode::Ground && waterAt(m_at) - m_at.y > kWades)
+            m_mode = Mode::Swim;
+        return m_mode == Mode::Swim;
+    };
+    const float sinks = m_velocity.y;
     across(m_velocity.x * dt, m_velocity.z * dt, hypotf(way.x, way.z) > 0.1f);
-    if (m_mode != Mode::Swim)
+    if (!swimsOn())
         return;
-    upDown(m_velocity.y * dt);
+    upDown(sinks * dt);
     if (m_mode == Mode::Ground) // (the bottom is no reason not to swim)
         m_mode = Mode::Swim;
 }
@@ -673,7 +731,7 @@ void PlayerController::across(float dx, float dz, bool wants)
             }
             float most = m_mode == Mode::Ground ? kStep : 0.0f;
             if (m_mode == Mode::Swim && wants) // out of the water, onto the shore
-                most = (std::max)(kStep, waterAt(m_at) - m_at.y + kShore);
+                most = nearSurface() ? (std::max)(kStep, waterAt(m_at) - m_at.y + kShore) : kStep;
             else if (m_mode != Mode::Ground && wants && m_velocity.y > kTooFast)
                 most = kStep;
             if (most > 0.0f && climb(to, most))

@@ -31,6 +31,7 @@ constexpr float kRolls = 1.2f, kAir = 4.0e-4f; // what slows it rolling freely
 // Steam, of all there is, a second; and the least a rush starts with.
 constexpr float kRushTakes = 0.24f, kFullTakes = 0.035f, kGathers = 0.05f, kSaves = 0.13f;
 constexpr float kLeast = 0.15f;
+constexpr float kAtRest = 0.1f;  // units a second: no faster it stands
 constexpr float kHeard = 280.0f; // how far its whistle wakes what sleeps
 // On foot: how far the lantern reaches, and from how far a place is found.
 constexpr float kLantern = 26.0f, kSeenOnFoot = 95.0f, kSeenGliding = 190.0f;
@@ -175,7 +176,11 @@ void JourneyGame::setBody(const Body &body)
     if (left) // (it waits where it comes to a stop)
         brake();
     if (manned())
+    {
+        if (m_called) // (it was coming: the lever is theirs now, and at none)
+            brake();
         m_called = false;
+    }
 }
 
 Expedition::Moment JourneyGame::moment(float whaleAway) const
@@ -218,7 +223,6 @@ bool JourneyGame::turnRound()
         return true;
     }
     m_route.turnRound(m_net);
-    m_ranOut = false;
     return true;
 }
 
@@ -405,7 +409,7 @@ void JourneyGame::stand()
 {
     m_speed = m_grinds = 0.0f;
     m_drive = 0;
-    m_ranOut = m_goOn = m_turning = m_coasts = m_rushes = m_hard = false;
+    m_goOn = m_turning = m_coasts = m_rushes = m_hard = false;
     m_slipping = m_called = false;
 }
 
@@ -468,6 +472,77 @@ bool JourneyGame::whistle()
 
 //************************************************************************
 //
+// * To try things out
+//========================================================================
+void JourneyGame::setTowns(bool awake)
+{
+    if (!m_expedition)
+        return;
+    for (int region = 0; region < EraLayer::kRegions; ++region)
+        if (awake)
+            revive(region);
+        else if (m_era.era(region) == RegionEra::Revived)
+            m_era.set(region, RegionEra::Reclaimed, 1.0f);
+    setCars(awake ? 1 + Expedition::TRAVELERS : 1);
+    if (awake)
+        return;
+    for (Beacon &beacon : m_beacons)
+        beacon.full = beacon.since = 0.0f;
+    m_finaleSeen = false;
+}
+
+void JourneyGame::setCars(int cars)
+{
+    if (!m_expedition)
+        return;
+    const int most = 1 + Expedition::TRAVELERS;
+    const int riders = (std::min)(most, (std::max)(1, cars)) - 1;
+    m_progress.blueprints.setAboard((1u << riders) - 1u);
+    m_newTraveler = -1;
+}
+
+bool JourneyGame::mend(int crossing, const std::vector<Pnt3f> &points)
+{
+    if (crossing < 0 || crossing >= static_cast<int>(m_crossings.size()) || mended(crossing) ||
+        points.size() < 4)
+        return false;
+    const Crossing &ends = m_crossings[static_cast<size_t>(crossing)];
+    if (!m_net.anchor(ends.from) || !m_net.anchor(ends.to))
+        return false;
+    const int edge = m_net.addOld(ends.from, ends.to, points);
+    m_mendedRails[static_cast<size_t>(crossing)] = m_net.edge(edge)->rails->source;
+    m_mended |= 1u << crossing;
+    m_undo.clear();
+    m_redo.clear();
+    changed();
+    m_newCrossing = -1; // (nobody has laid anything)
+    return true;
+}
+
+bool JourneyGame::breakUp(int crossing)
+{
+    if (!mended(crossing))
+        return false;
+    // (whatever it has been cut into since)
+    const int source = m_mendedRails[static_cast<size_t>(crossing)];
+    RailNetwork::State state = m_net.state();
+    state.edges.erase(std::remove_if(state.edges.begin(), state.edges.end(),
+                                     [source](const RailNetwork::Edge &edge) {
+                                         return edge.rails->source == source;
+                                     }),
+                      state.edges.end());
+    if (!m_route.standsOn(state))
+        return false;
+    m_net.restore(state);
+    m_mended &= ~(1u << crossing);
+    m_undo.clear();
+    m_redo.clear();
+    changed();
+    return true;
+}
+
+//************************************************************************
+//
 // * Building
 //========================================================================
 void JourneyGame::remember()
@@ -482,10 +557,7 @@ void JourneyGame::remember()
 void JourneyGame::changed()
 {
     survey(true);
-    m_route.follow(m_net);
-    // (left alone it waits for its driver: go() minds that)
-    if (m_ranOut && standing() && m_route.length() - distance() > 5.0f)
-        go();
+    m_route.follow(m_net); // (a train that stands goes on standing: see lay())
 }
 
 int JourneyGame::lay(const RailNetwork::Plan &wanted)
@@ -498,6 +570,10 @@ int JourneyGame::lay(const RailNetwork::Plan &wanted)
     if (end < 0)
         m_undo.pop_back();
     changed();
+    // Whatever it was about to do, a train at rest or with nobody on it does
+    // not set off because there are rails: it waits for its driver's lever.
+    if (end >= 0 && (!manned() || fabsf(m_speed) <= kAtRest))
+        stand();
     return end;
 }
 
@@ -736,7 +812,7 @@ void JourneyGame::move(float dt)
     m_route.setFront((std::min)(last, (std::max)((std::min)(at, train()), at + m_speed * dt)));
     if (left < 0.05f && m_drive != 0 && way * m_speed >= 0.0f)
     {
-        m_ranOut = m_drive > 0 && !stops;
+        // (where the rails end the lever falls back to none, and stays there)
         m_goOn = m_drive > 0 && stops; // once they sit
         m_drive = 0;
         m_speed = 0.0f;
@@ -748,8 +824,6 @@ void JourneyGame::move(float dt)
         m_turning = false;
         m_drive = 1;
     }
-    if (m_drive != 0)
-        m_ranOut = false;
     m_route.follow(m_net);
 }
 
@@ -762,6 +836,7 @@ void JourneyGame::setExpedition(std::vector<Station> stops, std::vector<Crossing
     m_expedition = true;
     m_stations = std::move(stops);
     m_crossings = std::move(crossings);
+    m_mended = 0;
     m_progress = Expedition::Progress();
     if (m_era.intactOldBridges())
         m_era.begin(RegionEra::Reclaimed);
@@ -1016,6 +1091,8 @@ void JourneyGame::slip(float dt)
 
 void JourneyGame::reunite(float dt)
 {
+    if (m_era.intactOldBridges()) // (nobody has to be woken in the old days)
+        return;
     const Pnt3f at = front().at;
     for (size_t i = 0; i < m_stations.size(); ++i)
     {
@@ -1066,7 +1143,11 @@ void JourneyGame::takeAboard(const Station &stop)
         return;
     }
     if (!m_progress.blueprints.reunite(stop.traveler))
+    {
+        if (!m_travelers) // (its car is there: setCars())
+            revive(stop.region);
         return;
+    }
     revive(stop.region);
     m_newTraveler = stop.traveler;
     m_sinceTraveler = 0.0f;
@@ -1172,6 +1253,7 @@ bool JourneyGame::exchange(const std::function<Begin(RailNetwork &)> &lay,
     m_expedition = m_slipping = m_goOn = false;
     m_stations.clear();
     m_crossings.clear();
+    m_mended = 0;
     return true;
 }
 

@@ -281,6 +281,30 @@ bool JourneyMap::change(JourneyGame &game, RealmRails::Network network)
     return true;
 }
 
+void JourneyMap::toOldDays(JourneyGame &game)
+{
+    const Expedition::Progress progress = game.progress();
+    const RailNetwork::Land land = game.land();
+    // (on rails of the player's own it has none in the old days: at home then)
+    if (!game.exchange(laying(RealmRails::INTACT), layLegs))
+        begin(game, land, RealmRails::INTACT);
+    furnish(game, land, RealmRails::INTACT);
+    seatTravelers(game, land);
+    game.era().begin(RegionEra::Past);
+    game.progress() = progress;
+}
+
+bool JourneyMap::mend(JourneyGame &game, int crossing, bool whole)
+{
+    if (!whole)
+        return game.breakUp(crossing);
+    if (crossing < 0 || crossing >= RealmRails::CROSSINGS)
+        return false;
+    const RealmRails::Gap &gap = RealmRails::crossings()[static_cast<size_t>(crossing)];
+    return game.mend(
+        crossing, pointsOf(RealmRails::lines()[static_cast<size_t>(gap.line)], gap.from, gap.to));
+}
+
 RealmRails::Network JourneyMap::networkOf(const std::string &saved)
 {
     return JourneyGame::isExpedition(saved) ? RealmRails::WEATHERED : RealmRails::INTACT;

@@ -239,6 +239,116 @@ void water()
     expect(player.mode() == Player::Mode::Ground, "where it is dry under the sea it walks");
 }
 
+Player::Input under(float ahead, float pitch, bool rise = false, bool sink = false)
+{
+    Player::Input input;
+    input.ahead = ahead;
+    input.pitch = pitch;
+    input.rise = rise;
+    input.sink = sink;
+    return input;
+}
+
+void dives()
+{
+    constexpr float kFloating = Player::kSea - Player::kFloats;
+    Player player;
+    int stirred = 0;
+    // a bed 60 units down, that rises a block at a time towards a ledge and the shore
+    const auto top = [](int bx, int) {
+        return bx < 12 ? -24 : (bx < 20 ? -24 + (bx - 12) : (bx < 40 ? -14 : 1));
+    };
+    Player::World world = blocks(top);
+    world.ripple = [&](float, float, float) { ++stirred; };
+    player.setWorld(world);
+    player.place(Pnt3f(0.0f, -4.0f, 0.0f));
+    pass(player, 2.0f);
+    expect(player.mode() == Player::Mode::Swim && !player.diving(), "it floats at first");
+    pass(player, 1.0f, under(1.0f, -0.3f));
+    expect(!player.diving() && player.feet().y > kFloating - 0.3f,
+           "looking down a little it swims on at the surface");
+
+    // down with the key, to where the feet are 20 under
+    player.place(Pnt3f(0.0f, -4.0f, 0.0f));
+    pass(player, 1.0f);
+    const auto to = [&](float y, const Player::Input &input) {
+        for (int i = 0; i < 1200 && (input.sink || input.pitch < 0.0f ? player.feet().y > y
+                                                                      : player.feet().y < y);
+             ++i)
+            pass(player, 1.0f / 60.0f, input);
+    };
+    to(-20.0f, under(0.0f, 0.0f, false, true));
+    expect(player.diving() && player.feet().y <= -20.0f && player.feet().y > -21.0f,
+           "it dives to 20 under the sea");
+    pass(player, 1.0f); // (a gentle end to its way)
+    const float stays = player.feet().y;
+    expect(stays > -24.0f, "and comes to rest there");
+    stirred = 0;
+    float off = 0.0f;
+    pass(player, 30.0f, {}, [&] { off = (std::max)(off, std::fabs(player.feet().y - stays)); });
+    expect(player.diving() && off < 0.1f && std::fabs(player.velocity().y) < 0.01f,
+           "left alone it stays as deep as it is");
+    expect(std::fabs(player.eye().y - player.feet().y - Player::kEyes) < 0.01f &&
+               player.eye().y < Player::kSea,
+           "its eyes with it, under water");
+    pass(player, 1.0f, under(1.0f, 0.0f));
+    expect(std::fabs(player.feet().y - stays) < 0.1f && player.feet().x > 5.0f,
+           "looking level it swims on level");
+    expect(stirred == 0, "nothing of it is seen on the surface");
+    expect(player.jump() == Player::Did::Nothing && player.mode() == Player::Mode::Swim,
+           "nobody leaps out from down there");
+    expect(player.depth() > 15.0f, "it knows how deep it is");
+
+    // to the bed, where it looks and with the key; never into it
+    player.place(Pnt3f(-60.0f, -4.0f, 0.0f));
+    pass(player, 1.0f);
+    float lowest = 0.0f;
+    bool fits = true;
+    const auto look = [&] {
+        lowest = (std::min)(lowest, player.feet().y);
+        fits = fits && player.fits(player.feet());
+    };
+    pass(player, 9.0f, under(1.0f, -1.2f), look);
+    const float bed = -24 * kBlock;
+    expect(lowest > bed - 0.05f && lowest < bed + 0.2f, "down to the bed of the sea, no further");
+    expect(player.mode() == Player::Mode::Swim && fits, "where it goes on swimming");
+    // over the steps of the bed, and against the ledge: up each, never in one
+    pass(player, 14.0f, under(1.0f, 0.0f, false, true), look);
+    expect(fits, "it is never in a block");
+    expect(player.feet().y > bed + 5.0f * kBlock, "it goes up over the steps of the bed");
+    const float wall = 20 * kBlock;
+    player.place(Pnt3f(wall - 6.0f, -48.0f, 0.0f));
+    pass(player, 3.0f, under(1.0f, 0.0f), look);
+    expect(fits && player.feet().x < wall && player.feet().x > wall - 1.5f && player.diving(),
+           "a wall under water stops it");
+
+    // up again: by the key, and where it looks
+    const auto up = [&](const Player::Input &input, const char *what) {
+        player.place(Pnt3f(0.0f, -30.0f, 0.0f));
+        pass(player, 0.5f);
+        expect(player.diving(), "put down there it dives");
+        pass(player, 6.0f, input);
+        expect(player.mode() == Player::Mode::Swim && !player.diving() &&
+                   std::fabs(player.feet().y - kFloating) < 0.4f,
+               what);
+    };
+    up(under(0.0f, 0.0f, true), "up with the jump key, and it floats again");
+    up(under(1.0f, 1.0f), "and by swimming where it looks");
+    expect(player.jump() == Player::Did::Jumped, "from the surface it leaps out again");
+    // onto a dock as high as a block over the water
+    player.setWorld(blocks([](int bx, int) { return bx < 4 ? -24 : 1; }));
+    player.place(Pnt3f(2.0f, -30.0f, 0.0f));
+    pass(player, 5.0f, under(0.0f, 0.0f, true));
+    expect(player.jump() == Player::Did::Jumped, "at the dock");
+    pass(player, 1.5f, under(1.0f, 0.0f, true));
+    expect(player.mode() == Player::Mode::Ground && std::fabs(player.feet().y - kBlock) < 0.05f,
+           "it hops up onto it");
+    // deep under a cliff no shore can be climbed
+    player.place(Pnt3f(2.0f, -40.0f, 0.0f));
+    pass(player, 3.0f, under(1.0f, 0.0f));
+    expect(player.diving() && player.feet().y < -35.0f, "from deep down nobody climbs ashore");
+}
+
 void glides()
 {
     Player player;
@@ -587,6 +697,7 @@ int main()
     steps();
     jumps();
     water();
+    dives();
     glides();
     jumpsOff();
     rails();

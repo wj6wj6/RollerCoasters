@@ -56,6 +56,7 @@ class PlayerController
     static constexpr float kSea = -1.0f;   // its surface
     static constexpr float kDry = -1.0e6f; // World::water: there is none
     static constexpr float kFloats = 3.0f; // the feet under the surface, at rest
+    static constexpr float kStirs = 3.0f;  // the eyes no deeper, or the surface stays still
 
     struct World
     {
@@ -98,8 +99,10 @@ class PlayerController
     {
         float ahead = 0.0f, aside = 0.0f; // -1 to 1; aside: to the right
         bool fast = false;
-        bool rise = false;    // the jump key still down
+        bool rise = false;    // the jump key still down; in the water: up
+        bool sink = false;    // in the water: down
         float heading = 0.0f; // where it looks: radians, 0 towards +x, on to +z
+        float pitch = 0.0f;   // ... and how far up; a swimmer goes that way
     };
     enum class Mode
     {
@@ -152,6 +155,14 @@ class PlayerController
     {
         return m_mode;
     }
+    // Under water, where it neither rises nor sinks by itself; else a swimmer
+    // floats, eyes over the surface.
+    bool diving() const
+    {
+        return m_mode == Mode::Swim && m_dives;
+    }
+    // How far the feet are under the surface of the water they are in; 0: none.
+    float depth() const;
     bool gliding() const
     {
         return m_mode == Mode::Glide;
@@ -208,6 +219,7 @@ class PlayerController
     void fall(float dt, const Input &input);
     void glide(float dt, const Input &input);
     void swim(float dt, const Input &input, float surface);
+    bool nearSurface() const; // its eyes over the water, or nearly
     void across(float dx, float dz, bool wants);
     bool climb(const Pnt3f &to, float most);
     void upDown(float dy);
@@ -243,4 +255,5 @@ class PlayerController
     float m_opened = 0.0f, m_lean = 0.0f;
     float m_stride = 0.0f, m_pace = 0.0f;
     bool m_thrown = false; // off a train, the paraglider not opened yet
+    bool m_dives = false;  // swimming: under water, not at the surface
 };

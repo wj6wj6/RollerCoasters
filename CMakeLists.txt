@@ -176,6 +176,8 @@ add_library(RollerCoastersCore STATIC
     src/App/ExpeditionCutscene.h src/App/ExpeditionCutscene.cpp
     src/App/JourneyHud.h src/App/JourneyHud.cpp
     src/App/JourneyPlay.h src/App/JourneyPlay.cpp src/App/JourneyBuild.cpp
+    src/App/JourneyEvents.cpp
+    src/App/JourneyTestMode.h src/App/JourneyTestMode.cpp
     src/Render/Common/Headlight.h
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp

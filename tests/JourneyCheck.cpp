@@ -51,6 +51,11 @@ float flat(const Pnt3f &a, const Pnt3f &b)
     return std::hypot(a.x - b.x, a.z - b.z);
 }
 
+float apart(const Pnt3f &a, const Pnt3f &b)
+{
+    return std::hypot(flat(a, b), a.y - b.y);
+}
+
 float dot(const Pnt3f &a, const Pnt3f &b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -173,7 +178,7 @@ void checkOldRailway()
     struct Seen
     {
         float all = 0.0f, gap = 0.0f, steepest = 0.0f, bend = 0.0f;
-        int hanging = 0, blocked = 0, places = 0;
+        int hanging = 0, blocked = 0, touched = 0, places = 0;
     };
     const auto look = [&net](size_t from, size_t to, Seen &out) {
         for (size_t i = from; i < to; ++i)
@@ -214,6 +219,23 @@ void checkOldRailway()
                     }
                 if (block != Land::AIR && ++out.blocked <= 3)
                     std::printf("blocked by %d at %.0f %.0f %.0f\n", block, at.x, at.y, at.z);
+                // the grand train as wide and high as it is, square to its rails
+                block = Land::AIR;
+                const float kWide = TrainModel::kGrandHalfWidth, kTop = Land::kTrainAbove;
+                for (int k = -2; k <= 2 && block == Land::AIR; ++k)
+                    for (float up = 2.0f; block == Land::AIR; up = std::fmin(up + 0.65f, kTop))
+                    {
+                        const float side = 0.5f * kWide * static_cast<float>(k);
+                        const float x = at.x - way.z / over * side - way.x * way.y / over * up,
+                                    y = at.y + over * up,
+                                    z = at.z + way.x / over * side - way.z * way.y / over * up;
+                        block = solid(x, y, z) ? madeAt(x, y, z) : block;
+                        if (up == kTop)
+                            break;
+                    }
+                if (block != Land::AIR && ++out.touched <= 8)
+                    std::printf("the grand train touches %d at %.0f %.0f %.0f\n", block, at.x, at.y,
+                                at.z);
             }
         }
     };
@@ -227,7 +249,7 @@ void checkOldRailway()
     for (std::thread &thread : threads)
         thread.join();
     float all = 0.0f, gap = 0.0f, steepest = 0.0f, bend = 0.0f;
-    int hanging = 0, blocked = 0, places = 0;
+    int hanging = 0, blocked = 0, touched = 0, places = 0;
     for (const Seen &part : parts)
     {
         all += part.all;
@@ -236,18 +258,20 @@ void checkOldRailway()
         bend = std::fmax(bend, part.bend);
         hanging += part.hanging;
         blocked += part.blocked;
+        touched += part.touched;
         places += part.places;
     }
     std::printf("the old railway: %.0f units in %d stretches, %d forks, %d buffer stops; ends "
                 "%.2f apart at most, slope %.2f, tightest %.0f; of %d places %d hang, %d are "
-                "blocked\n",
+                "blocked, %d touch the grand train\n",
                 all, static_cast<int>(net.edges().size()), forks, ends, gap, steepest, 1.0f / bend,
-                places, hanging, blocked);
+                places, hanging, blocked, touched);
     expect(all > 24000.0f && forks >= 15, "it is all there");
     expect(gap < 0.05f, "with no gap");
     expect(steepest < 0.40f && 1.0f / bend > 25.0f, "and nothing a train cannot take");
     expect(hanging == 0, "it stands on something everywhere");
     expect(blocked == 0, "and the train has its room");
+    expect(touched == 0, "the grand train too, and a little over its chimney");
     std::set<int> places2;
     for (size_t i = 0; i < RealmRails::stations().size(); ++i)
     {
@@ -389,6 +413,73 @@ JourneyGame::Begin layShort(RailNetwork &net)
     return begin;
 }
 
+// Rails laid ahead of a train that stands, or that nobody is on, do not set it
+// off: it waits for its driver's lever, however it came to stand there.
+void checkWaits()
+{
+    enum class How
+    {
+        Ran,     // to the broken end, under steam
+        Coasted, // there, off the lever
+        Left,    // jumped off on the way
+        Called   // coming to somebody on foot
+    };
+    for (const How how : {How::Ran, How::Coasted, How::Left, How::Called})
+    {
+        JourneyGame game;
+        game.start(overSea(), layShort);
+        JourneyGame::Body off;
+        off.state = JourneyGame::Body::Walking;
+        off.feet = Pnt3f(230, 7, 12);
+        game.go();
+        game.faster();
+        pass(game, 1.0f);
+        if (how == How::Coasted)
+            game.coast();
+        if (how == How::Left || how == How::Called)
+            game.setBody(off);
+        if (how == How::Called)
+        {
+            pass(game, 1.0f);
+            game.rollIn();
+        }
+        // (left alone it brakes; rails are laid while it still rolls, too)
+        if (how == How::Ran || how == How::Coasted)
+        {
+            for (int i = 0; i < 1200 && !(i > 40 && game.standing()); ++i)
+                game.advance(0.05f);
+            expect(game.standing() && game.lever() == JourneyGame::Stop && game.speed() == 0.0f,
+                   "where the rails end the lever is at none");
+        }
+        const RailNetwork::Plan plan = game.net().plan(on(game.railsEnd()), Pnt3f(440, 7, 0));
+        expect(plan.ok() && game.lay(plan) >= 0, "rails ahead of it");
+        const Pnt3f stood = game.front().at;
+        const auto waits = [&](float seconds, const char *what) {
+            float moved = 0.0f;
+            bool still = game.lever() == JourneyGame::Stop && game.speed() == 0.0f;
+            for (int i = 0; i < static_cast<int>(seconds * 60.0f); ++i)
+            {
+                game.advance(1.0f / 60.0f);
+                still = still && game.speed() == 0.0f && game.lever() == JourneyGame::Stop;
+                moved = std::fmax(moved, apart(game.front().at, stood));
+            }
+            expect(still && moved == 0.0f, what);
+        };
+        waits(5.0f, "new rails, and it stays where it stands");
+        game.setBody(off);
+        game.faster();
+        waits(5.0f, "W on foot is for walking");
+        expect(game.undo() == nullptr && game.redo() == nullptr, "taken up and laid again");
+        waits(1.0f, "not then either");
+        game.setBody(JourneyGame::Body());
+        waits(5.0f, "nor by getting on it");
+        game.faster();
+        pass(game, 3.0f);
+        expect(game.speed() > 0.0f && apart(game.front().at, stood) > 1.0f,
+               "W, on the train: it sets off");
+    }
+}
+
 void checkTrain()
 {
     for (bool hill : {false, true})
@@ -415,7 +506,10 @@ void checkTrain()
             return game.lay(plan);
         };
         const int first = lay(440, 7);
-        expect(game.going(), "it goes on by itself");
+        for (int i = 0; i < 100; ++i)
+            game.advance(0.05f);
+        expect(game.standing() && flat(game.front().at, Pnt3f(220, 7, 0)) < 2.0f,
+               "rails ahead do not set it off");
         expect(game.removeAnchor(first) == nullptr && game.pieces() == 0, "taken away again");
         for (int i = 2; i < 9; ++i)
             end = lay(220.0f * static_cast<float>(i), hill && (i == 4 || i == 5) ? 77.0f : 7.0f);
@@ -1820,6 +1914,7 @@ int main()
     checkOldRailway();
     checkRide();
     checkTrain();
+    checkWaits();
     checkCarve();
     checkWanderer();
     checkPieces();

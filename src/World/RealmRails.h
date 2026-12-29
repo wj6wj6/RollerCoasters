@@ -30,6 +30,10 @@ enum Carrier
     TIMBER, // dark posts and cross beams
     GLASS,  // a tube on the sea bed
 };
+// The tube: round a line so far over its rails, dry inside the inner radius, with
+// a shell of glass blocks and iron ribs from there to the outer one (by the
+// blocks' middles), down to the deck.
+constexpr float kTubeOver = 2.6f, kTubeInner = 7.5f, kTubeOuter = 9.9f;
 // A line: a B-spline of control points about ten units apart, as
 // RailNetwork::Rails has them. Its rails run from the second to the last but
 // one. A closed one's last three are its first three again.
@@ -168,6 +172,11 @@ std::vector<int> anchorsOf(int line, Network network);
 bool railsBetween(int line, int from, int to, Network network);
 // How much of all the rails there still is, 0 to 1.
 float share(Network network);
+
+// Is it dry at (x, y, z), below the sea? In the glass tube on its bed, where
+// `network` has it, and in the hall of the Sunken Beach: to the very block
+// (RealmLand.cpp, RealmSites.cpp build them so).
+bool keepsSeaOut(float x, float y, float z, Network network);
 
 const char *buildStamp();
 } // namespace RealmRails

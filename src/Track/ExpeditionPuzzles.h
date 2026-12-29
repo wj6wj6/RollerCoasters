@@ -82,6 +82,10 @@ class Blueprints
     // They get on, bringing it. False: they are aboard already.
     bool reunite(int traveler);
     bool aboard(int traveler) const;
+    void setAboard(unsigned int mask) // these, and nobody else
+    {
+        m_aboard = mask & ((1u << TRAVELERS) - 1u);
+    }
     unsigned int mask() const // a bit for each
     {
         return m_aboard;

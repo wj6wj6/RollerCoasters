@@ -204,7 +204,9 @@ class TrainCall
             return edge < 0;
         }
     };
-    static Stop nearestRails(const RailNetwork &net, const Pnt3f &at, float within);
+    // (`reached` false: on any rails, whether a train could get there or not)
+    static Stop nearestRails(const RailNetwork &net, const Pnt3f &at, float within,
+                             bool reached = true);
     // The nearest anchor with such rails; -1: none.
     static int nearestAnchor(const RailNetwork &net, const Pnt3f &at);
     // The train stands there with its front, looking about the way of `faces`.

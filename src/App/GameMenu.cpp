@@ -353,7 +353,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
                 return false;
             // held it skips the journey's scene; else off its map, or back on
             // its train
-            if (tw.journey.escape(true))
+            if (tw.journey.closeTests() || tw.journey.escape(true))
                 return true;
             if (tw.journey.active() && tw.journey.back())
                 return true;
@@ -476,7 +476,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
                 m_guiHasMouse = false;
             return true;
         }
-        if (e.type == InputType::Move && !hudHidden)
+        if (e.type == InputType::Move && (!hudHidden || tw.journey.testing()))
         {
             gui.feed(e); // the slot under the mouse lights up; the view still gets the move
             tw.trainView->damage(1);
@@ -1010,8 +1010,13 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         // (the rest is for a track of your own)
         if (gui.button({cx - 102, y + 24, 204, kButtonH}, "Video Settings..."))
             show(tw, Screen::Video);
-        if (gui.button({cx - 102, y + 48, 204, kButtonH}, "Controls..."))
+        if (gui.button({cx - 102, y + 48, 98, kButtonH}, "Controls..."))
             show(tw, Screen::Controls);
+        if (gui.button({cx + 4, y + 48, 98, kButtonH}, "Test Mode (F9)"))
+        {
+            show(tw, Screen::None);
+            tw.journey.setTests(true, std::string());
+        }
         // (the northern lights, for who has seen them once)
         const bool again = tw.journey.canReplay();
         if (again && gui.button({cx + 4, y + 72, 98, kButtonH}, "Aurora Again"))
@@ -1025,16 +1030,19 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
                 window.menu.show(window, Screen::None);
             });
         // what its keys do stands here, and not over the picture
-        constexpr const char *kHints[2][3] = {
+        constexpr const char *kHints[3][3] = {
             {"W S: speed   X: brake   C: roll   Shift: steam",
              "A D: forks   R: turn round   H: whistle   E: step off",
              "Tab: build with the drone   M: map   V: view   G: look round"},
             {"Shift: run   Space: jump, again: glide   E: board",
              "Hold F: anchor   Hold R: call the train   B: throw a stone",
-             "Tab: build with the drone   M: map   Hold T: pocket watch"}};
+             "Tab: build with the drone   M: map   Hold T: pocket watch"},
+            {"W: swim where you look   Shift or Ctrl: dive   Space: up",
+             "Space at the surface: leap out   Hold R: back to the rails",
+             "Tab: build with the drone   M: map   V: view"}};
+        const int keys = tw.journey.swims() ? 2 : tw.journey.onFoot() ? 1 : 0;
         for (int i = 0; i < 3; ++i)
-            gui.text(cx, y + 136 + 11 * i, kHints[tw.journey.onFoot() ? 1 : 0][i], ui::kGrey,
-                     ui::Align::Center);
+            gui.text(cx, y + 136 + 11 * i, kHints[keys][i], ui::kGrey, ui::Align::Center);
         quitToTitle(tw, gui, y + 108);
         return;
     }

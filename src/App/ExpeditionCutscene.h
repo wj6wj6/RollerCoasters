@@ -147,6 +147,10 @@ class ExpeditionCutscene
     // To its end at once: everything is as if it had been watched.
     void skip(JourneyGame &game);
 
+    // So far into the opening ride at once, as if it had been watched, but for
+    // its bells. Only forward.
+    void seek(JourneyGame &game, float time);
+
     // Instead of JourneyGame::advance() while it is playing(). True once: it
     // is over, and the player has the train.
     bool advance(JourneyGame &game, float seconds);
@@ -258,6 +262,7 @@ class ExpeditionCutscene
     RailNetwork::Land m_land;
     Kind m_kind = Kind::None;
     float m_time = 0.0f, m_held = 0.0f;
+    bool m_quiet = false; // seek()
     bool m_down = false, m_cut = false;
     RailWay m_way;
     float m_gone = 0.0f, m_whole = 0.0f; // along it; and to where it ends

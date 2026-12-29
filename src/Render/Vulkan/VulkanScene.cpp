@@ -885,6 +885,8 @@ void VulkanScene::setEraLook(const EraLayer::Look &look, float rain, float fog, 
         m_expedition.rain = std::clamp(rain, 0.0f, 1.0f);
         grade.mist = 0.09f * (1.0f - grade.warmth) + 0.06f * m_expedition.rain +
                      0.12f * std::clamp(fog, 0.0f, 1.0f) + 0.04f * std::clamp(clouds, 0.0f, 1.0f);
+        // (thicker than on any day of the journey: the test mode's)
+        grade.mist += 0.9f * std::clamp(fog - 0.65f, 0.0f, 0.35f);
         grade.aurora = std::clamp(aurora, 0.0f, 1.0f);
         grade.shade = std::clamp(look.shade, 0.0f, 1.0f);
     }

@@ -421,15 +421,16 @@ void oldRailway(Grid &g, const Plot &plot, uint32_t mask, bool old)
             {
                 // a tube of glass between ribs of iron
                 const float ring = on.along - 20.0f * floorf(on.along / 20.0f);
-                for (int j = deck - 3; j <= deck + 6; ++j)
+                // (wide enough that no corner of its blocks is in the grand train's room)
+                for (int j = deck - 3; j <= deck + 7; ++j)
                 {
-                    const float r = std::hypot(side, centerOf(j) - on.y - 2.4f);
-                    if (r > 9.3f || !g.inside(bx, j, bz))
+                    const float r = std::hypot(side, centerOf(j) - on.y - RealmRails::kTubeOver);
+                    if (r > RealmRails::kTubeOuter || !g.inside(bx, j, bz))
                         continue;
                     int b = AIR;
                     if (j <= deck)
                         b = j == deck ? (side < 3.6f ? GRAVEL : STONE_BRICKS) : STONE_BRICKS;
-                    else if (r > 6.9f)
+                    else if (r > RealmRails::kTubeInner)
                         b = ring < 2.6f ? IRON_BLOCK : (g.get(bx, j, bz) == AIR ? WINDOW : STONE);
                     g.put(bx, j, bz, b);
                     g.plant[g.index(bx, j, bz)] = NO_PLANT;
@@ -515,7 +516,14 @@ void oldRailway(Grid &g, const Plot &plot, uint32_t mask, bool old)
                 const float off = std::hypot(centerOf(bx) - at.x, centerOf(bz) - at.z);
                 if (!g.insideColumn(bx, bz) || off > kWide)
                     continue;
-                const float roof = at.y + kHigh - 0.08f * off * off;
+                // (and no block whose underside the train's roof would meet, on
+                // a slope a little higher)
+                const float dx = (std::max)(0.0f, fabsf(centerOf(bx) - at.x) - 0.5f * kBlock);
+                const float dz = (std::max)(0.0f, fabsf(centerOf(bz) - at.z) - 0.5f * kBlock);
+                const bool over = std::hypot(dx, dz) < kTrainReach;
+                const float roof =
+                    (std::max)(at.y + kHigh - 0.08f * off * off,
+                               over ? at.y + kTrainAbove + 0.6f + 0.5f * kBlock : at.y);
                 for (int j = blockOf(at.y + 1.0f); centerOf(j) < roof; ++j)
                     if (centerOf(j) > at.y + 1.0f && g.inside(bx, j, bz))
                     {
@@ -1120,7 +1128,13 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
                 const float out = std::hypot(centerOf(bx) - x, centerOf(bz) - z);
                 if (out > kCarveRadius)
                     continue;
-                const float roof = kCarveAbove - 0.09f * out * out; // rounded
+                // rounded; and the grand train's own room, as for the old rails
+                const float dx = (std::max)(0.0f, fabsf(centerOf(bx) - x) - 0.5f * kBlock),
+                            dz = (std::max)(0.0f, fabsf(centerOf(bz) - z) - 0.5f * kBlock);
+                const float roof =
+                    (std::max)(kCarveAbove - 0.09f * out * out,
+                               std::hypot(dx, dz) < kTrainReach ? kTrainAbove + 0.6f + 0.5f * kBlock
+                                                                : 0.0f);
                 for (int j = blockOf(y - kCarveBelow + kBlock * 0.5f); centerOf(j) < y + roof; ++j)
                     if (g.inside(bx, j, bz) && centerOf(j) > y - kCarveBelow &&
                         g.block[g.index(bx, j, bz)] != WATER)

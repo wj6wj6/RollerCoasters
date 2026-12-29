@@ -153,7 +153,7 @@ int farBlock(const Chunk &chunk, int x, int j, int z)
 
 std::string saveKey()
 {
-    return std::string("realm-ages-4 " __DATE__ " " __TIME__ " | ") + landStamp() + " | " +
+    return std::string("realm-ages-5 " __DATE__ " " __TIME__ " | ") + landStamp() + " | " +
            sitesStamp() + " | " + buildStamp() + " | " + RealmRails::buildStamp() + " | " +
            buildStamps() + " | " + PixelArt::buildStamp();
 }

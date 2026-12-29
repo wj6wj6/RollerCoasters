@@ -901,6 +901,48 @@ float share(Network network)
     return 1.0f - gone / whole;
 }
 
+bool keepsSeaOut(float x, float y, float z, Network network)
+{
+    // (by the blocks' middles, as the land has them: Land::kBlock, kCarveBelow)
+    static constexpr float kBlock = 2.5f;
+    constexpr float kUnder = 1.9f;
+    constexpr float kHallLong = 47.0f, kHallWide = 22.0f;
+    const auto middle = [](float v) { return (floorf(v / kBlock) + 0.5f) * kBlock; };
+    x = middle(x);
+    y = middle(y);
+    z = middle(z);
+    thread_local std::vector<int> close;
+    samplesNear(x, z, 0.1f, close);
+    const Sample *by = nullptr;
+    float best = kHallWide * kHallWide;
+    for (int i : close)
+    {
+        const Sample &s = samples()[static_cast<size_t>(i)];
+        const float dx = x - s.x, dz = z - s.z, d = dx * dx + dz * dz;
+        if (d < best)
+        {
+            best = d;
+            by = &s;
+        }
+    }
+    if (!by || by->carrier != GLASS)
+        return false;
+    const float side = sqrtf(best);
+    const float deck = (floorf((by->y - kUnder) / kBlock - 0.5f) + 0.5f) * kBlock;
+    if (y < deck + 0.5f * kBlock)
+        return false;
+    for (const Station &station : stations())
+        if (station.region == Realm::SUNKEN)
+        {
+            const Point p = at(lines()[static_cast<size_t>(station.line)], station.point);
+            if (fabsf(station.alongX ? x - p.x : z - p.z) <= kHallLong &&
+                hypotf(side, y - deck) < kHallWide)
+                return true;
+        }
+    return (network == INTACT || gapAt(*by) < 0) &&
+           hypotf(side, y - by->y - kTubeOver) <= kTubeInner;
+}
+
 const char *buildStamp()
 {
     return __DATE__ " " __TIME__;
