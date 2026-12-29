@@ -927,7 +927,8 @@ std::string JourneyHud::help(const View &v)
     {
     case Step::Start:
         if (v.game.expedition())
-            return v.guide ? "[W]  Drive on      [E]  Step off" : "[W]  Start the train";
+            return v.guide ? "[P] Auto Ride   [W] Drive   [E] Step off"
+                           : "[P] Auto Ride   [W] Drive";
         return "The great lamps have gone dark.  [W]  Start the train";
     case Step::Turn:
         return "The end of the line.  [R]  Turn the train round";
@@ -939,6 +940,8 @@ std::string JourneyHud::help(const View &v)
     case Step::Meet:
         return std::string();
     case Step::Lay:
+        if (v.autoRide)
+            return "End of track ahead.  Slowing to a stop";
         return v.follows ? std::string()
                          : "The rails end.  Point at where they should go, and [Left click]";
     case Step::Faster:
@@ -986,8 +989,10 @@ std::string JourneyHud::keysLine(const View &v)
         break;
     }
     // (each no wider than the smallest window)
+    if (v.autoRide)
+        return "[P] Manual   [V] View   [A/D] Route   [X] Brake";
     if (v.driven < 25.0f)
-        return "W S: speed   X: brake   C: roll   Shift: steam";
+        return "P: Auto Ride   W S: speed   X: brake   C: roll";
     if (v.driven < 45.0f)
         return "E: step off   Space: jump off, again: glide   Tab: drone";
     if (v.driven < 65.0f)
@@ -1493,7 +1498,12 @@ void JourneyHud::layOutLever(ui::Gui &gui, const View &v) const
                      here ? ui::kWhite : ui::Color{200, 206, 214, 170}, ui::Align::Center);
     }
     const int wide = 5 * kWide + 8;
-    if (rolls)
+    if (v.autoRide)
+    {
+        gui.fill({x0, y, wide, 12}, {24, 84, 83, 235});
+        gui.text(x0 + wide / 2, y + 2, "AUTO [P]", ui::kYellow, ui::Align::Center);
+    }
+    else if (rolls)
     {
         gui.fill({x0, y, wide, 12}, {60, 150, 110, 235});
         gui.text(x0 + wide / 2, y + 2, "rolling", ui::kWhite, ui::Align::Center);

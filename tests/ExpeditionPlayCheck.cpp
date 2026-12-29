@@ -601,6 +601,44 @@ void checkKept()
 }
 
 // Whatever is laid ahead of it, and whoever pulls its lever from afar.
+void checkAutoRide()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, land(), RealmRails::WEATHERED);
+    ExpeditionCutscene scene;
+    scene.intro(game, land());
+    scene.skip(game);
+    for (float t = 0; t < 2; t += kFrame)
+    {
+        game.autoRide();
+        game.advance(kFrame);
+    }
+    expect(game.speed() > 0, "auto ride starts after the introduction");
+    game.brake();
+    for (float t = 0; t < 4; t += kFrame)
+        game.advance(kFrame);
+    expect(game.standing(), "manual braking stops the train");
+    bool active = true;
+    for (float t = 0; t < 45 && active; t += kFrame)
+    {
+        active = game.autoRide();
+        game.advance(kFrame);
+    }
+    expect(!active && game.standing() && game.step() == JourneyGame::Step::Lay && !game.autoRide(),
+           "auto ride yields at the broken bridge and waits for construction");
+    RailNetwork::Spot from, to;
+    from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, false);
+    to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, true);
+    expect(game.lay(game.net().plan(from, to)) >= 0 && game.autoRide(),
+           "the driver can re-engage after repairing the bridge");
+    for (float t = 0; t < 5; t += kFrame)
+    {
+        game.autoRide();
+        game.advance(kFrame);
+    }
+    expect(game.speed() > 0, "the train continues beyond the original break");
+}
+
 void checkUnmanned()
 {
     JourneyGame game;
@@ -615,6 +653,7 @@ void checkUnmanned()
            "it waits where the rails end");
     const Pnt3f at = game.front().at;
     walk(game, Pnt3f(at.x + 6.0f, at.y, at.z + 6.0f));
+    expect(!game.autoRide(), "auto ride cannot drive an empty train");
     RailNetwork::Spot from, to;
     from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, false);
     to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, true);
@@ -805,6 +844,7 @@ int main()
     checkLights();
     checkOnFoot();
     checkKept();
+    checkAutoRide();
     checkUnmanned();
     checkSandbox();
     checkSeaLamps();

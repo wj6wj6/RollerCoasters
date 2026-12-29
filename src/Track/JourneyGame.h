@@ -309,6 +309,8 @@ class JourneyGame
         return m_drive > 0 ? m_notch : m_drive;
     }
     // (All of them do nothing while nobody is on the train.)
+    // Player's Auto Ride never lays track, reverses or picks a new fork.
+    bool autoRide();
     void faster(); // from a stop straight to the cruise
     void slower(); // stopping: harder; standing: back
     void go();     // on, at the cruise if it stood

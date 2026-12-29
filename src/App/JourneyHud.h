@@ -63,6 +63,7 @@ class JourneyHud
         bool map = false;
 
         // building
+        bool autoRide = false;
         bool follows = false, planting = false, byRails = false;
         bool builds = false, chooses = false; // JourneyPlay's
         bool nowhere = false, tooFar = false, quiet = false;

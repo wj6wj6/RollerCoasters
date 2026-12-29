@@ -106,7 +106,7 @@ class JourneyPlay
     // Everything as it was before.
     void leave();
     // --journey: played by itself, so far on already at the first picture.
-    void preview(float seconds);
+    void preview(float seconds, bool ride = false);
 
     // Every turn of the window's loop: who has the mouse, what sounds.
     void sync(bool muted);
@@ -367,6 +367,10 @@ class JourneyPlay
     // --journey
     float m_preview = -1.0f;
     bool m_playsItself = false;
+    bool m_previewRide = false;
+    bool m_autoRide = false;
+    bool m_autoView = false;
+    float m_openFor = 0.0f;
     JourneyMap::Rider m_rider;
     int m_station = -1; // the one it is at
 };

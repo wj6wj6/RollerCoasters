@@ -138,6 +138,7 @@ struct Options
     // --journey: Light the Archipelago (ADR 0045), played by itself this many
     // seconds first; negative: not
     float journeyAt = -1.0f;
+    bool journeyRide = false;
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put
     // there, turned by yaw and pitch in degrees (FlyCam::setPose()), to see

@@ -1297,7 +1297,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         return false;
     }
     if (options.journeyAt >= 0)
-        journey.preview(options.journeyAt);
+        journey.preview(options.journeyAt, options.journeyRide);
     if (options.flyPose)
         trainView->cameras.flyCam.setPose(options.fly[0], options.fly[1], options.fly[2],
                                           options.fly[3], options.fly[4]);
