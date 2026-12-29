@@ -99,7 +99,7 @@ int groundBlock(const Column &c, int bx, int j, int bz, int under, float steep)
         break;
     case Ground::Bank:
         return under > 2 ? STONE
-                         : (c.water > Column::kNoWater ? CLAY : (each % 3u ? SAND : GRAVEL));
+                         : (c.water > Column::kNoWater ? CLAY : (each % 3u == 0u ? GRAVEL : SAND));
     default:
         break;
     }
