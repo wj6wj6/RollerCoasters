@@ -1,9 +1,11 @@
 // The islands' rails without a window (RailNetwork, RailRoute): they end where
 // they were pointed, join any others in a way a train can take, fork, close
 // into loops, and go away again without a trace; and a train finds its way
-// over them however it is told to turn.
+// over them however it is told to turn. And they are solid just where they are
+// drawn (TrackMesh), found at once among however many there are.
 #include "RailNetwork.h"
 #include "RailRoute.h"
+#include "TrackRenderer.H"
 
 #include <algorithm>
 #include <chrono>
@@ -498,6 +500,169 @@ void checkClicker()
     expect(tightest > 20.0f && steepest < 0.95f, "all of it to be ridden");
     expect(laid > refused / 2, "and much of what they wanted");
 }
+// How far (x, z) is from the middle of the nearest rails, and how high they
+// are there: every edge, a tenth of a unit at a time where it is close.
+float aside(const RailNetwork &net, float x, float z, float &height)
+{
+    float nearest = 1.0e9f;
+    const Pnt3f at(x, 0, z);
+    for (const RailNetwork::Edge &edge : net.edges())
+        for (float d = 0.0f; d <= edge.length();)
+        {
+            const Pnt3f on = edge.along(d).at;
+            const float off = flat(on, at);
+            if (off < nearest)
+            {
+                nearest = off;
+                height = on.y;
+            }
+            d += (std::max)(0.1f, 0.5f * (off - 5.0f));
+        }
+    return nearest;
+}
+
+void checkSolid()
+{
+    using Bed = RailNetwork::Bed;
+    RailNetwork net;
+    const int last = begin(net, sea());
+    expect(RailNetwork().railSurfaceAt(0, 0, 0) == RailNetwork::kNoRails, "none in none");
+    // across the first line, which is at 7
+    expect(std::fabs(net.railSurfaceAt(50, 8, 0) - 7.0f - Bed::kSleeperTop) < 0.01f, "a sleeper");
+    for (const float side : {-1.0f, 1.0f})
+    {
+        expect(std::fabs(net.railSurfaceAt(50, 8, side * Bed::kGauge) - 7.0f - Bed::kRailTop) <
+                   0.01f,
+               "a rail on each side");
+        const float shoulder = net.railSurfaceAt(50, 8, side * 2.8f);
+        expect(shoulder < 7.0f + Bed::kBallastTop && shoulder > 7.0f + Bed::kBallastFoot,
+               "the ballast slopes down");
+        expect(net.railSurfaceAt(50, 8, side * (Bed::kDeckHalf + 0.1f)) == RailNetwork::kNoRails,
+               "and past the deck there is nothing");
+    }
+    expect(net.railSurfaceAt(-2, 8, 0) == RailNetwork::kNoRails &&
+               net.railSurfaceAt(112, 8, 0) == RailNetwork::kNoRails,
+           "nor past the ends");
+    expect(net.railSurfaceAt(50, 7.0f + Bed::kSleeperTop - 2.5f, 0) > 7.0f &&
+               net.railSurfaceAt(50, 4.0f, 0) == RailNetwork::kNoRails,
+           "up to a step over the feet, and what is higher is over the head");
+    expect(net.railSolidAt(50, 6.5f, 0) && !net.railSolidAt(50, 7.5f, 0) &&
+               net.railSolidAt(50, 7.5f, Bed::kGauge) &&
+               !net.railSolidAt(50, 7.0f + Bed::kDeckBottom - 0.1f, 0),
+           "solid from the deck to the top");
+    expect(net.railBlocks(50, 0, 6, 0) && !net.railBlocks(50, 0, 5, 0) &&
+               !net.railBlocks(50, 7.2f, 12, 0) && net.railBlocks(50, 7.05f, 12, 0),
+           "between any two heights");
+    // laid, it is there; taken away, it is not; a copy has its own
+    const Plan plan = net.plan(on(last), Pnt3f(300, 40, 60));
+    const Pnt3f middle = plan.middle[plan.middle.size() / 2];
+    expect(plan.ok() && net.railSurfaceAt(middle.x, middle.y, middle.z) == RailNetwork::kNoRails,
+           "not before it is laid");
+    const RailNetwork before = net;
+    net.add(plan);
+    expect(std::fabs(net.railSurfaceAt(middle.x, middle.y, middle.z) - middle.y) < 0.3f, "laid");
+    expect(before.railSurfaceAt(middle.x, middle.y, middle.z) == RailNetwork::kNoRails,
+           "a copy from before knows nothing of it");
+    net.removeEdge(net.edges().back().id);
+    expect(net.railSurfaceAt(middle.x, middle.y, middle.z) == RailNetwork::kNoRails, "gone");
+    // one track over another: the one within reach
+    std::vector<Pnt3f> over;
+    for (int i = -6; i <= 6; ++i)
+        over.emplace_back(50.0f, 27.0f, 10.0f * static_cast<float>(i));
+    const int a = net.addOld(over[1], Pnt3f(0, 0, 1)),
+              b = net.addOld(over[over.size() - 2], Pnt3f(0, 0, 1));
+    net.addOld(a, b, over);
+    expect(std::fabs(net.railSurfaceAt(50, 8, 0) - 7.1f) < 0.01f &&
+               std::fabs(net.railSurfaceAt(50, 28, 0) - 27.1f) < 0.01f,
+           "over and under a bridge");
+
+    // a heap of rails, against each looked at by itself
+    unsigned int dice = 11u;
+    const auto roll = [&dice] {
+        dice = dice * 1103515245u + 12345u;
+        return static_cast<float>(dice >> 16 & 0x7fffu) / 32767.0f;
+    };
+    RailNetwork heap;
+    begin(heap, sea());
+    for (int i = 0; i < 120; ++i)
+    {
+        const std::vector<RailNetwork::Anchor> &anchors = heap.anchors();
+        const RailNetwork::Anchor &from =
+            anchors[static_cast<size_t>(roll() * 0.999f * static_cast<float>(anchors.size()))];
+        const Plan next = heap.plan(on(from.id), Pnt3f(from.at.x + 400.0f * (roll() - 0.5f),
+                                                       10.0f + 50.0f * roll(),
+                                                       from.at.z + 400.0f * (roll() - 0.5f)));
+        if (next.ok())
+            heap.add(next);
+    }
+    int wrong = 0, hits = 0, misses = 0;
+    float off = 0.0f;
+    for (int i = 0; i < 400; ++i)
+    {
+        const RailNetwork::Edge &edge = heap.edges()[static_cast<size_t>(
+            roll() * 0.999f * static_cast<float>(heap.edges().size()))];
+        const Pnt3f at = edge.along(roll() * edge.length()).at;
+        const float x = at.x + 12.0f * (roll() - 0.5f), z = at.z + 12.0f * (roll() - 0.5f);
+        float height = 0.0f;
+        const float away = aside(heap, x, z, height);
+        if (std::fabs(away - Bed::kDeckHalf) < 0.15f)
+            continue; // (at its very edge)
+        const bool is = heap.railBlocks(x, -1.0e5f, 1.0e5f, z);
+        wrong += is != (away < Bed::kDeckHalf) ? 1 : 0;
+        (is ? hits : misses) += 1;
+        if (is)
+            off = std::fmax(off, std::fabs(heap.railSurfaceAt(x, 1.0e5f, z) - height));
+    }
+    const auto start = std::chrono::steady_clock::now();
+    constexpr int kAsked = 200000;
+    int found = 0;
+    for (int i = 0; i < kAsked; ++i)
+        found += heap.railBlocks(600.0f * (roll() - 0.5f), 0, 60, 600.0f * (roll() - 0.5f)) ? 1 : 0;
+    const float took =
+        1.0e9f * std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() /
+        kAsked;
+    std::printf(
+        "solid: %d edges, %d on them and %d beside, %d wrong; %.0f ns each (%d of %d hit)\n",
+        static_cast<int>(heap.edges().size()), hits, misses, wrong, took, found, kAsked);
+    expect(hits > 50 && misses > 50 && wrong == 0, "just where the rails are");
+    expect(took < 20000.0f, "and found at once");
+}
+
+// What is drawn of the open track is what is solid.
+void checkSection()
+{
+    using Bed = RailNetwork::Bed;
+    RailNetwork net;
+    begin(net, sea());
+    RailRoute route;
+    route.start(net, net.edges()[0].id, true, 60.0f, 20.0f);
+    TrackMesh mesh;
+    mesh.update(route.track(), TRACK_SPLINE_BSPLINE);
+    expect(mesh.heavy() && mesh.gravelVertexCount() > 0 && mesh.deckVertexCount() > 0 &&
+               mesh.plateVertexCount() > 0,
+           "sleepers, plates, rails, a deck and ballast");
+    float widest = 0.0f, highest = -1.0e9f, lowest = 1.0e9f, over = -1.0e9f;
+    for (const TrackVertex &vertex : mesh.vertices())
+    {
+        const float x = vertex.position[0], y = vertex.position[1] - 7.0f, z = vertex.position[2];
+        widest = std::fmax(widest, std::fabs(z));
+        highest = std::fmax(highest, y);
+        lowest = std::fmin(lowest, y);
+        if (x > 5.0f && x < 105.0f && std::fabs(z) < Bed::kDeckHalf - 0.01f)
+            over = std::fmax(over, y - (net.railSurfaceAt(x, 8.0f, z) - 7.0f));
+    }
+    std::printf("its section: %.2f wide, from %.2f to %.2f; %.2f over what is solid at most\n",
+                widest, lowest, highest, over);
+    expect(std::fabs(widest - Bed::kDeckHalf) < 0.05f &&
+               std::fabs(highest - Bed::kRailTop) < 0.05f &&
+               std::fabs(lowest - Bed::kDeckBottom) < 0.05f,
+           "as wide and high as it is solid");
+    expect(over < 0.35f, "nothing one would see the feet in");
+    CTrack ring;
+    TrackMesh light;
+    light.update(ring, TRACK_SPLINE_BSPLINE);
+    expect(!light.heavy() && light.gravelIndexCount() == 0, "a closed track is as it was");
+}
 } // namespace
 
 int main()
@@ -507,6 +672,8 @@ int main()
     checkJoining();
     checkRoute();
     checkClicker();
+    checkSolid();
+    checkSection();
     if (failures)
         std::printf("%d failures\n", failures);
     else

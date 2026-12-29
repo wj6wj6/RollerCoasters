@@ -19,6 +19,10 @@
                   in the middle of an edge therefore moves no rail, and whoever
                   draws them only has to look at which are new and which gone.
 
+                  What is laid is solid (Bed, railSurfaceAt(), railBlocks()):
+                  its section is the one TrackMesh draws, and a grid of the
+                  rails finds it at once wherever it is asked for.
+
                   No window and no graphics here: tests/RailNetworkCheck.cpp.
 
 *************************************************************************/
@@ -52,6 +56,23 @@ class RailNetwork
     static constexpr int kMostWays = 4;
     // The edge of the map: nothing is laid past it.
     static constexpr float kWest = -3150.0f, kEast = 3150.0f, kNorth = -3150.0f, kSouth = 3150.0f;
+
+    // A track across: how far from its middle, and how high over the line the
+    // rails are laid along. The rails lie on sleepers, these in ballast, and it
+    // on a deck of timber that carries it over a valley.
+    struct Bed
+    {
+        static constexpr float kGauge = 1.6f; // from the middle to a rail's
+        static constexpr float kRailTop = 0.70f;
+        static constexpr float kRailHalf = 0.36f; // to the foot: what one steps on
+        static constexpr float kSleeperTop = 0.10f, kSleeperHalf = 2.45f;
+        static constexpr float kBallastTop = -0.22f, kBallastTopHalf = 2.35f;
+        static constexpr float kBallastFoot = -1.30f, kBallastFootHalf = 3.0f;
+        static constexpr float kDeckBottom = -1.62f, kDeckHalf = 3.1f;
+        // How high it is `aside` from the middle; kNoRails past the deck.
+        static float top(float aside);
+    };
+    static constexpr float kNoRails = -1.0e6f;
 
     struct Place
     {
@@ -173,6 +194,16 @@ class RailNetwork
     {
         return m_version;
     }
+    // The top of the track at (x, z): ballast, sleeper or rail. The highest
+    // there no more than a step over `y`, as rails may cross over others;
+    // kNoRails where there is none. These three look only at the rails close
+    // by, however many there are.
+    float railSurfaceAt(float x, float y, float z) const;
+    // Is that point in a track?
+    bool railSolidAt(float x, float y, float z) const;
+    // Is any of a track between those two heights there?
+    // (PlayerController::World::rails)
+    bool railBlocks(float x, float low, float high, float z) const;
     // Is there a way over rails from the first anchor, for each of anchors()?
     std::vector<bool> connected() const;
 
@@ -272,10 +303,19 @@ class RailNetwork
     Anchor *find(int id);
     void tidy(); // after something went
 
+    // Where the rails are, as short straight pieces in squares of the map.
+    struct Grid;
+    const Grid &grid() const;
+    // Calls hit(bottom, top) for each track at (x, z), until it returns true.
+    template <class Hit> void tracksAt(float x, float z, Hit hit) const;
+
     Land m_land;
     std::vector<Anchor> m_anchors;
     std::vector<Edge> m_edges;
     int m_main = -1;
     int m_next = 1; // for all ids
     int m_version = 0;
+    // (made when it is first asked for after a change; a copy shares it)
+    mutable std::shared_ptr<const Grid> m_grid;
+    mutable int m_gridVersion = -1;
 };

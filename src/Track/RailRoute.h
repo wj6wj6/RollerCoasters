@@ -43,6 +43,11 @@ class RailRoute
     {
         m_front = distance;
     }
+    // The train is longer or shorter than it was: what counts as under it.
+    void setTrain(float train)
+    {
+        m_train = train;
+    }
     float length() const
     {
         return m_samples.empty() ? 0.0f : m_samples.back().distance;
