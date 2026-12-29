@@ -466,22 +466,19 @@ void addTrestlePlant(Batches &batches, int texture, const TrestleFrame &f, float
 {
     const float half = 0.5f * size;
     const float sway[4] = {0.0f, 0.0f, 0.03f, 0.03f}; // bottom corners first
+    // Both renderers draw cutouts from either side. A reversed copy at the
+    // same depth flickers in the wind. Light both planes like Land::addPlant.
+    const float normal[3] = {0.0f, 1.0f, 0.0f};
+    const float uv[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
     for (int plane = 0; plane < 2; ++plane)
     {
         const float a = turn + 1.5708f * static_cast<float>(plane);
-        const float cx = cosf(a), cz = sinf(a);
-        for (int side = 0; side < 2; ++side)
-        {
-            const float e = side == 0 ? half : -half;
-            const float corner[4][3] = {{x - cx * e, y, z - cz * e},
-                                        {x + cx * e, y, z + cz * e},
-                                        {x + cx * e, y + size, z + cz * e},
-                                        {x - cx * e, y + size, z - cz * e}};
-            const float uv[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
-            const float facing = side == 0 ? 1.0f : -1.0f;
-            const float normal[3] = {-cz * facing, 0.0f, cx * facing};
-            addTrestleQuad(batches, texture, f, corner, uv, normal, 0.0f, sway);
-        }
+        const float dx = cosf(a) * half, dz = sinf(a) * half;
+        const float corner[4][3] = {{x - dx, y, z - dz},
+                                    {x + dx, y, z + dz},
+                                    {x + dx, y + size, z + dz},
+                                    {x - dx, y + size, z - dz}};
+        addTrestleQuad(batches, texture, f, corner, uv, normal, 0.0f, sway);
     }
 }
 
