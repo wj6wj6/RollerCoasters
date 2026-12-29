@@ -38,6 +38,7 @@
 #include "VulkanTerrain.h"
 
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -281,6 +282,7 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         VulkanRenderer &renderer = *held;
         VulkanSun sun;
         VulkanTerrain terrain, supports, movers;
+        supports.setRide(true);
         terrain.setCullSolidBacks(true); // as LandWorld::draw() (step 10l)
         VulkanRide ride;
         TrackMesh mesh;
@@ -373,11 +375,24 @@ int main(int argc, char **argv)
     LandWorld::PackedChunk trestles{}, moving{};
     std::vector<VulkanTerrain::Picture> movingPictures;
     {
-        LandWorld world;
+        const auto land = std::make_unique<LandWorld>(); // (large for the stack)
+        LandWorld &world = *land;
         while (!world.takePacked(false, 1.0f, chunks))
         {
         }
         expect(world.supportsPacked(path, trestles), "the demo ride stands on trestles");
+        // A low stretch in the mangroves has room for a vine but no posts.
+        const std::vector<float> low = {265, 3.75f, -320, 266, 3.75f, -320,
+                                        267, 3.75f, -320, 268, 3.75f, -320};
+        LandWorld::PackedChunk vines{};
+        expect(world.supportsPacked(low, vines) && vines.solid.memory.empty() &&
+                   !vines.plant.memory.empty() && vines.lo[0] > 260 && vines.hi[2] < -310 &&
+                   vines.lo[1] < vines.hi[1],
+               "sleeper vines survive without trestle posts and have their own bounds");
+        const auto bends = [](const BlockMesh::PackedVertex &v) { return v.extra[1] > 0.0f; };
+        expect(std::any_of(trestles.plant.memory.begin(), trestles.plant.memory.end(), bends) &&
+                   std::none_of(trestles.solid.memory.begin(), trestles.solid.memory.end(), bends),
+               "wind moves the trestles' flowers and vines separately from the posts");
         // step 10b: what moves, kept after the island is let go of
         std::shared_ptr<const LandWorld::Moving> movers = world.moving();
         expect(movers != nullptr, "the island's moving things are there once it is built");

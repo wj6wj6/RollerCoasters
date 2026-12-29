@@ -30,6 +30,12 @@ struct PatchConstants
     float seconds, amount;
 };
 
+void dispatchSway(VkCommandBuffer commands, VkPipelineLayout layout, const PatchConstants &patch)
+{
+    vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(patch), &patch);
+    vkCmdDispatch(commands, (patch.count * 4 + kGroup - 1) / kGroup, 1, 1);
+}
+
 void barrier(VkCommandBuffer commands, VkPipelineStageFlags2 from, VkAccessFlags2 wrote,
              VkPipelineStageFlags2 to, VkAccessFlags2 reads)
 {
@@ -130,6 +136,25 @@ bool VulkanPlantRays::makePipeline(std::string &error)
     if (result != VK_SUCCESS)
         error = failed("the swaying plants' compute pipeline", result);
     return result == VK_SUCCESS;
+}
+
+bool VulkanPlantRays::makeMoving(VulkanRenderer &renderer, std::string &error)
+{
+    drop();
+    m_device = renderer.device();
+    if (makePipeline(error))
+        return true;
+    drop();
+    return false;
+}
+
+void VulkanPlantRays::bendMoving(VkCommandBuffer commands, VkDeviceAddress vertices,
+                                 VkDeviceAddress quads, VkDeviceAddress corners, uint32_t count,
+                                 float seconds) const
+{
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
+    dispatchSway(commands, m_layout, {vertices, quads, corners, 0, count, seconds, 1.0f});
+    barrier(commands, kCompute, VK_ACCESS_2_SHADER_WRITE_BIT, kBuild, VK_ACCESS_2_SHADER_READ_BIT);
 }
 
 bool VulkanPlantRays::make(VulkanRenderer &renderer, VkDeviceAddress vertices,
@@ -456,11 +481,9 @@ void VulkanPlantRays::follow(const std::vector<Piece> &pieces, const float eye[3
 void VulkanPlantRays::bend(VkCommandBuffer commands, const Chunk &chunk, float seconds,
                            float amount) const
 {
-    const PatchConstants constants = {m_vertices,        m_quads, chunk.corners, chunk.patch.first,
-                                      chunk.patch.count, seconds, amount};
-    vkCmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
-                       &constants);
-    vkCmdDispatch(commands, (chunk.patch.count * 4 + kGroup - 1) / kGroup, 1, 1);
+    dispatchSway(commands, m_layout,
+                 {m_vertices, m_quads, chunk.corners, chunk.patch.first, chunk.patch.count, seconds,
+                  amount});
 }
 
 void VulkanPlantRays::add(VulkanRays &rays, VkCommandBuffer commands, const float eye[3],

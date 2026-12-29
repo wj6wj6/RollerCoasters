@@ -975,13 +975,18 @@ void VulkanRays::add(const Shape &shape, const float model[16], uint32_t mask, c
     for (int row = 0; row < 3; ++row)
         for (int column = 0; column < 4; ++column)
             instance.transform.matrix[row][column] = model[column * 4 + row];
-    instance.instanceCustomIndex = static_cast<uint32_t>(m_objects.size()) & 0xffffffu;
+    // The sea creatures' thousands of opaque boxes are shadow-only. No shader
+    // reads a surface for them, so don't upload an empty Object for every box.
+    if (mask != kSeaLife)
+    {
+        instance.instanceCustomIndex = static_cast<uint32_t>(m_objects.size()) & 0xffffffu;
+        m_objects.push_back(object);
+    }
     instance.mask = mask & 0xffu;
     // both sides of a face stop a ray, as both are drawn into a shadow map
     instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     instance.accelerationStructureReference = shape.address;
     m_instances.push_back(instance);
-    m_objects.push_back(object);
 }
 
 bool VulkanRays::build(VkCommandBuffer commands, int index, bool &moved)
@@ -1004,10 +1009,9 @@ bool VulkanRays::build(VkCommandBuffer commands, int index, bool &moved)
             return false;
     }
     if (count > 0)
-    {
         std::memcpy(frame.mappedInstances, m_instances.data(), count * sizeof(m_instances[0]));
-        std::memcpy(frame.mappedObjects, m_objects.data(), count * sizeof(m_objects[0]));
-    }
+    if (!m_objects.empty())
+        std::memcpy(frame.mappedObjects, m_objects.data(), m_objects.size() * sizeof(m_objects[0]));
     writePictures(frame);
     const VkAccelerationStructureGeometryKHR geometry =
         instanceGeometry(addressOf(frame.instances));

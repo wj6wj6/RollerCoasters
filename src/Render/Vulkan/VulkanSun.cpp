@@ -447,11 +447,6 @@ void VulkanSun::set(const LightingFrame &frame, const float camera[3])
     // the frame's, very low unless the sea is drawn)
     setPass(kMainPass, camera, -1e9f);
     SunLight::plan(frame, m_fineSize, m_farSize, m_farState, m_plan, stamping());
-    // step 10m: whether the train's stamp is due, and where
-    if (stamping())
-        m_stamp.update(m_plan, frame, m_farSize);
-    else
-        m_stamp.needed = false;
 }
 
 void VulkanSun::setStampFarTrain(bool on)
@@ -534,11 +529,18 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
             bakeClouds(commands);
         if (shadows)
         {
+            // Only readyRays(), after set(), tells us if the trestle plants
+            // belong in the map. Refresh the train's copy and tiles with it.
+            if (m_plan.farUsed && m_farTraced != raysOn())
+                m_plan.farNeedsUpdate = true;
+            if (stamping())
+                m_stamp.update(m_plan, m_input, m_farSize);
             drawMap(commands, frame, 0);
             if (m_plan.farUsed && m_plan.farNeedsUpdate && m_farSize > 0)
             {
                 drawMap(commands, frame, 1);
                 m_farState.valid = true; // drawn before any later frame reads it
+                m_farTraced = raysOn();
                 m_plan.farNeedsUpdate = false;
                 m_farTiled = false;
                 ++m_farDrawn;

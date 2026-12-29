@@ -20,6 +20,8 @@ PFN_vkCreateSemaphore createSemaphore{};
 PFN_vkDestroySemaphore destroySemaphore{};
 PFN_vkQueueSubmit submit{};
 PFN_vkQueuePresentKHR present{};
+PFN_vkAcquireNextImageKHR acquire{};
+PFN_vkLatencySleepNV latencySleep{};
 PFN_vkSetLatencyMarkerNV marker{};
 PFN_vkDestroySwapchainKHR destroySwapchain{};
 PFN_vkDestroyDevice destroyDevice{};
@@ -187,6 +189,22 @@ struct Chain
 std::mutex swapchainLock;
 std::unordered_map<VkSwapchainKHR, Chain> chains;
 
+// The pacer can still be acquiring an image for the previous frame when
+// Reflex starts the next one. Both calls need exclusive swapchain access.
+VKAPI_ATTR VkResult VKAPI_CALL acquireImage(VkDevice d, VkSwapchainKHR swapchain, uint64_t timeout,
+                                            VkSemaphore semaphore, VkFence fence, uint32_t *index)
+{
+    std::lock_guard guard(swapchainLock);
+    return acquire(d, swapchain, timeout, semaphore, fence, index);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL sleepForFrame(VkDevice d, VkSwapchainKHR swapchain,
+                                             const VkLatencySleepInfoNV *info)
+{
+    std::lock_guard guard(swapchainLock);
+    return latencySleep(d, swapchain, info);
+}
+
 VKAPI_ATTR void VKAPI_CALL setMarker(VkDevice d, VkSwapchainKHR swapchain,
                                      const VkSetLatencyMarkerInfoNV *info)
 {
@@ -351,6 +369,8 @@ VKAPI_ATTR VkResult VKAPI_CALL makeDevice(VkPhysicalDevice gpu, const VkDeviceCr
     load(destroySemaphore, "vkDestroySemaphore");
     load(submit, "vkQueueSubmit");
     load(present, "vkQueuePresentKHR");
+    load(acquire, "vkAcquireNextImageKHR");
+    load(latencySleep, "vkLatencySleepNV");
     load(marker, "vkSetLatencyMarkerNV");
     load(destroySwapchain, "vkDestroySwapchainKHR");
     load(destroyDevice, "vkDestroyDevice");
@@ -373,6 +393,10 @@ PFN_vkVoidFunction entry(const char *name, PFN_vkVoidFunction next)
         return reinterpret_cast<PFN_vkVoidFunction>(nameObject);
     if (std::strcmp(name, "vkQueuePresentKHR") == 0)
         return reinterpret_cast<PFN_vkVoidFunction>(queuePresent);
+    if (std::strcmp(name, "vkAcquireNextImageKHR") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(acquireImage);
+    if (std::strcmp(name, "vkLatencySleepNV") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(sleepForFrame);
     if (std::strcmp(name, "vkSetLatencyMarkerNV") == 0)
         return reinterpret_cast<PFN_vkVoidFunction>(setMarker);
     if (std::strcmp(name, "vkDestroySwapchainKHR") == 0)

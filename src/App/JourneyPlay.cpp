@@ -247,7 +247,7 @@ void JourneyPlay::leave()
     if (m_keeping.valid()) // (who comes back at once reads it)
         m_keeping.wait();
     m_active = m_begun = false;
-    m_sound.update(-1.0);
+    m_sound.update(-1.0, false);
     m_cutscene.stop();
     TrainModel::setVehicles(TrainModel::PlacementCache::kVehicleCount);
     TrainModel::setSeated(TrainModel::kAllSeated);
@@ -652,7 +652,7 @@ void JourneyPlay::sync(bool muted)
                   : lever == JourneyGame::Leisure                 ? 0.34f
                                                                   : 0.28f;
     JourneySound::set(state);
-    m_sound.update(playing && !muted ? static_cast<double>(m_time) : -1.0);
+    m_sound.update(playing && !muted ? static_cast<double>(m_time) : -1.0, false);
 }
 
 // What the blueprints and the tickets are good for off the rails.
