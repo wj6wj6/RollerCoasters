@@ -171,10 +171,10 @@ void JourneyPlay::enter(bool again)
     m_plan = RailNetwork::Plan();
     const Pnt3f way = m_game.front().forward;
     m_heading = atan2f(way.z, way.x);
-    m_turn = 0.0f;
-    m_pitch = kLookDown;
+    sitBack(); // (in the view of last time)
+    m_seat = m_inside ? 1.0f : 0.0f;
+    m_puffed = 0.0f;
     m_back = kBehind;
-    m_lift = 0.0f;
     m_fov = kFov;
     m_change = 1.0f;
     m_said.clear();
