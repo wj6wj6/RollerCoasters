@@ -359,11 +359,26 @@ void checkEchoes()
     JourneyMap::begin(game, land(), RealmRails::WEATHERED);
     const std::vector<Expedition::Echo> &all = Expedition::echoes();
     expect(all.size() >= 8 && all.size() <= 10, "eight to ten of them");
+    walk(game, Pnt3f(all[0].x + 5.0f, 8.0f, all[0].z));
+    for (float t = 0.0f; t < 4.0f; t += kFrame)
+        game.explore(game.moment(), kFrame);
+    expect(game.progress().echoes.strength(0) == 0.0f && JourneyHud::figures(game, 1.0f).empty(),
+           "nobody is there before the great bell is rung");
+    game.progress().echoes.ring();
+    for (float t = 0.0f; t < 4.0f; t += kFrame)
+        game.explore(game.moment(), kFrame);
+    const std::vector<JourneyHud::Figure> market = JourneyHud::figures(game, 1.0f);
+    std::printf("the market: %d people\n", static_cast<int>(market.size()));
+    expect(market.size() >= 15 && market.size() <= 40, "then the whole market is");
+    walk(game, Pnt3f(all[0].x + 400.0f, 8.0f, all[0].z));
+    for (float t = 0.0f; t < 4.0f; t += kFrame)
+        game.explore(game.moment(), kFrame);
     bool comes = true, once = true, goes = true;
     std::set<int> regions;
     for (size_t i = 0; i < all.size(); ++i)
     {
         const int echo = static_cast<int>(i);
+        game.progress().echoes.ring();
         regions.insert(all[i].region);
         int heard = 0;
         const auto stay = [&](float x, float seconds) {

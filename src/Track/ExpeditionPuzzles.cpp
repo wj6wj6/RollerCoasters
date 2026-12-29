@@ -123,6 +123,19 @@ Abilities abilities(const Blueprints &blueprints, const Album &album)
         can.anchors = Abilities::kUnlimited;
         can.droneRadius = 280.0f;
     }
+    // the relics: each of them over whatever there is
+    if (album.took(HELMET))
+        can.swims = 1.6f;
+    if (album.took(GAUGE))
+        can.steam = 1.6f;
+    if (album.took(LENS))
+        can.droneRadius *= 1.25f;
+    if (album.took(SAIL))
+        can.glideFall *= 0.68f;
+    if (album.took(GOGGLES))
+        can.glideSpeed *= 1.25f;
+    if (album.took(FEATHER))
+        can.leaps = 1.35f; // (nearly twice as high)
     return can;
 }
 
@@ -158,6 +171,57 @@ const std::vector<Ticket> &tickets()
         return made;
     }();
     return all;
+}
+
+// (where nothing is built on the bed the ground there; HandReachCheck compares
+// them with the blocks, and gets to each)
+const RelicPlace &relicPlace(int relic)
+{
+    static const RelicPlace kPlaces[RELICS] = {
+        {"The Diver's Helmet", "You swim much faster, for good", Realm::HARBOUR,
+         Pnt3f(-1468.75f, -35.0f, 463.75f), true},
+        {"The Brass Gauge", "The boiler's steam lasts much longer, for good", Realm::SUNKEN,
+         Pnt3f(-1788.75f, -97.5f, 1401.25f), true},
+        {"The Signal Lens", "The drone flies further from everywhere, for good", Realm::SUNKEN,
+         Pnt3f(-1636.25f, -97.5f, 1491.25f), true},
+        {"The Silk Sail", "The paraglider sinks a third slower, for good", Realm::RIDGE,
+         Pnt3f(-1928.75f, 260.0f, -1848.75f), false},
+        {"The Keeper's Goggles", "The paraglider flies faster, for good", Realm::HARBOUR,
+         Pnt3f(-2423.75f, 112.5f, -508.75f), false},
+        {"The Heron's Feather", "You jump nearly twice as high, for good", Realm::TEA,
+         Pnt3f(2553.75f, 142.5f, 51.25f), false}};
+    return kPlaces[(std::min)(static_cast<int>(RELICS) - 1, (std::max)(0, relic))];
+}
+
+int Album::touched(const Pnt3f &feet) const
+{
+    for (int i = 0; i < RELICS; ++i)
+    {
+        const Pnt3f &at = relicPlace(i).at;
+        if (!took(i) && hypotf(at.x - feet.x, at.z - feet.z) < kTouches &&
+            fabsf(at.y - feet.y) < kTouches)
+            return i;
+    }
+    return -1;
+}
+
+bool Album::take(int relic)
+{
+    if (relic < 0 || relic >= RELICS || took(relic))
+        return false;
+    m_took[static_cast<size_t>(relic)] = true;
+    return true;
+}
+
+void Album::put(int relic)
+{
+    if (relic >= 0 && relic < RELICS)
+        m_took[static_cast<size_t>(relic)] = false;
+}
+
+int Album::relics() const
+{
+    return static_cast<int>(std::count(m_took.begin(), m_took.end(), true));
 }
 
 bool Album::collect(int ticket)
@@ -512,16 +576,52 @@ const std::vector<Echo> &echoes()
     return all;
 }
 
+// The six stalls of the clock tower's square (RealmSites.cpp: clockTower()): at
+// each one who sells, over the counter from who buys, and between them those
+// who only walk about.
+const std::vector<Echo> &market()
+{
+    static const std::vector<Echo> all = [] {
+        constexpr float kStalls[6][2] = {{-9.0f, -6.0f}, {-10.0f, 4.0f},  {10.0f, -7.0f},
+                                         {11.0f, 4.0f},  {-2.0f, -11.0f}, {5.0f, 11.0f}};
+        const Realm::Site &tower = Realm::site(Realm::CLOCK_TOWER);
+        std::vector<Echo> made;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float x = 2.5f * kStalls[i][0] + 1.25f, z = 2.5f * kStalls[i][1] + 1.25f;
+            // (away from the tower along whichever axis it stands on)
+            const bool along = fabsf(x) > fabsf(z);
+            const float ox = along ? copysignf(1.0f, x) : 0.0f,
+                        oz = along ? 0.0f : copysignf(1.0f, z);
+            const float out = atan2f(oz, ox), in = atan2f(-oz, -ox);
+            made.push_back({"", tower.region, tower.x + x + 5.6f * ox, tower.z + z + 5.6f * oz,
+                            false, Echo::Working, 1, in});
+            made.push_back({"", tower.region, tower.x + x - 6.6f * ox, tower.z + z - 6.6f * oz,
+                            false, i % 2 == 0 ? Echo::Standing : Echo::Waving, 1 + i % 2, out});
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            const float a = 0.7853982f + 1.5707963f * static_cast<float>(i);
+            made.push_back({"", tower.region, tower.x + 19.0f * cosf(a), tower.z + 19.0f * sinf(a),
+                            false, Echo::Strolling, 1 + (i + 1) % 2, a + 1.5707963f});
+        }
+        return made;
+    }();
+    return all;
+}
+
 int Echoes::advance(float x, float z, float seconds)
 {
     const std::vector<Echo> &all = Expedition::echoes();
     m_strength.resize(all.size(), 0.0f);
+    m_rung = (std::max)(0.0f, m_rung - seconds);
+    const float remembers = smooth(0.0f, kFades, m_rung);
     int nearest = -1;
     float least = kFar;
     for (size_t i = 0; i < all.size(); ++i)
     {
         const float away = hypotf(all[i].x - x, all[i].z - z);
-        const float wants = 1.0f - smooth(kNear, kFar, away);
+        const float wants = remembers * (1.0f - smooth(kNear, kFar, away));
         float &now = m_strength[i];
         const float step = seconds / kComes;
         now = now < wants ? (std::min)(wants, now + step) : (std::max)(wants, now - step);
@@ -530,10 +630,10 @@ int Echoes::advance(float x, float z, float seconds)
             least = away;
             nearest = static_cast<int>(i);
         }
-        if (static_cast<int>(i) == m_at && away >= kFar)
+        if (static_cast<int>(i) == m_at && (away >= kFar || m_rung <= 0.0f))
             m_at = -1;
     }
-    if (nearest >= 0 && nearest != m_at && least < kNear)
+    if (m_rung > 0.0f && nearest >= 0 && nearest != m_at && least < kNear)
     {
         m_at = nearest;
         set(nearest);
@@ -596,6 +696,9 @@ Progress::Found Progress::explore(const Moment &moment, const Weather &weather, 
     if (!moment.riding && !moment.gliding)
         if (const int ticket = album.nearest(moment.at.x, moment.at.z); album.collect(ticket))
             found.ticket = ticket;
+    if (!moment.riding)
+        if (const int relic = album.touched(moment.at); album.take(relic))
+            found.relic = relic;
     found.secret = viewlines.look(moment.at.x, moment.at.z, watch.hour(), weather, seconds);
     found.scrap = scrapbook.see(moment, watch.hour(), weather);
     found.echo = echoes.advance(moment.at.x, moment.at.z, seconds);
@@ -615,6 +718,11 @@ std::string Progress::save() const
     text << "views " << viewlines.mask() << '\n';
     text << "scraps " << scrapbook.mask() << '\n';
     text << "echoes " << echoes.mask() << '\n';
+    if (echoes.rung() > 0.0f)
+        text << "bell " << echoes.rung() << '\n';
+    for (int i = 0; i < RELICS; ++i)
+        if (album.took(i))
+            text << "relic " << relicPlace(i).name << '\n';
     for (size_t i = 0; i < tickets().size(); ++i)
         if (album.has(static_cast<int>(i)))
             text << kTicketWords[tickets()[i].kind] << ' ' << tickets()[i].place << '\n';
@@ -639,6 +747,24 @@ bool Progress::read(const std::string &line)
                     album.collect(static_cast<int>(i));
             return true;
         }
+    if (what == "relic")
+    {
+        std::string name;
+        std::getline(words >> std::ws, name);
+        while (!name.empty() && name.back() == '\r')
+            name.pop_back();
+        for (int i = 0; i < RELICS; ++i)
+            if (name == relicPlace(i).name)
+                album.take(i);
+        return true;
+    }
+    if (what == "bell")
+    {
+        float seconds = 0.0f;
+        if (words >> seconds)
+            echoes.remember(seconds);
+        return true;
+    }
     if (what == "gate")
     {
         size_t which = 0;

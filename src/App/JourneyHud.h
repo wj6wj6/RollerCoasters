@@ -140,6 +140,7 @@ class JourneyHud
         std::string hands;                            // what is before them, and its key
         float grips = -1.0f;                          // E held on it, 0 to 1; negative: not
         const std::vector<Puff> *puffs = nullptr;     // of steam
+        bool domed = false; // from the seat under the glass, that shows what is hidden
 
         float sizeAt(const Pnt3f &p, float units) const; // in pixels
         // How strong a light looks: by day much less than in the dark.
@@ -177,6 +178,17 @@ class JourneyHud
     static void glow(EditOverlay::Painter &painter, const Pnt3f &at, float size, float strength,
                      float r, float g, float b);
 
+    // Someone of the old days (Expedition::Echo), as they are at that moment.
+    struct Figure
+    {
+        Pnt3f feet;
+        float faces = 0.0f, strength = 0.0f; // 0 to 1: how much they are there
+        float pace = 0.0f, stride = 0.0f;    // of who walks, 0 to 1 and radians
+        Expedition::Echo::Doing doing = Expedition::Echo::Standing;
+        int who = 0;
+    };
+    static std::vector<Figure> figures(const JourneyGame &game, float time);
+
     static std::string help(const View &view);
     static std::string keysLine(const View &view);
     // No line wider than that: broken between words, rather where there are
@@ -210,6 +222,7 @@ class JourneyHud
     void paintTravelers(EditOverlay::Painter &painter, const View &v) const;
     void paintGates(EditOverlay::Painter &painter, const View &v) const;
     void paintEchoes(EditOverlay::Painter &painter, const View &v) const;
+    void paintRelics(EditOverlay::Painter &painter, const View &v) const;
     void paintPuffs(EditOverlay::Painter &painter, const View &v) const;
     void look(); // m_shape: the map's land
 

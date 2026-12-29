@@ -492,91 +492,117 @@ void JourneyHud::paintGates(EditOverlay::Painter &painter, const View &v) const
     }
 }
 
-// People of the old days, drawn with light: a head, shoulders, arms that move
-// a little, and motes that rise from them.
-void JourneyHud::paintEchoes(EditOverlay::Painter &painter, const View &v) const
+// Who is there while the great bell is remembered, where they stand this moment:
+// who strolls goes to and fro, and turns at each end.
+std::vector<JourneyHud::Figure> JourneyHud::figures(const JourneyGame &game, float time)
 {
-    if (!v.game.expedition() || v.cutscene.playing())
-        return;
     using Expedition::Echo;
-    const std::vector<Echo> &all = Expedition::echoes();
-    painter.inWorld(0.6f);
-    for (size_t i = 0; i < all.size(); ++i)
+    std::vector<Figure> out;
+    const std::vector<Echo> &all = Expedition::echoes(), &market = Expedition::market();
+    for (size_t i = 0; i < all.size() + market.size(); ++i)
     {
-        const float strength = v.game.progress().echoes.strength(static_cast<int>(i));
+        const bool chief = i < all.size();
+        const float strength =
+            game.progress().echoes.strength(chief ? static_cast<int>(i) : Expedition::MARKET);
         if (strength <= 0.01f)
             continue;
-        const Echo &echo = all[i];
-        const float cx = cosf(echo.faces), cz = sinf(echo.faces);
+        const Echo &echo = chief ? all[i] : market[i - all.size()];
+        const bool strolls = echo.doing == Echo::Strolling;
+        const float pace = 0.3f * time + 1.9f * static_cast<float>(i);
+        const float gone = strolls ? 11.0f * sinf(pace) : 0.0f;
+        const float on = strolls && cosf(pace) < 0.0f ? -1.0f : 1.0f;
+        const float ax = cosf(echo.faces), az = sinf(echo.faces);
         for (int who = 0; who < echo.people; ++who)
         {
             const float aside =
-                3.6f * (static_cast<float>(who) - 0.5f * static_cast<float>(echo.people - 1));
-            const float x = echo.x - cz * aside, z = echo.z + cx * aside;
-            float foot = v.game.land().ground ? v.game.land().ground(x, z) : 0.0f;
+                3.4f * (static_cast<float>(who) - 0.5f * static_cast<float>(echo.people - 1));
+            Figure figure;
+            figure.feet =
+                Pnt3f(echo.x + ax * gone - az * aside, 0.0f, echo.z + az * gone + ax * aside);
+            figure.feet.y =
+                game.land().ground ? game.land().ground(figure.feet.x, figure.feet.z) : 0.0f;
             if (echo.platform)
                 for (const RealmRails::Station &station : RealmRails::stations())
                 {
                     const RealmRails::Point p = RealmRails::at(
                         RealmRails::lines()[static_cast<size_t>(station.line)], station.point);
-                    if (hypotf(p.x - x, p.z - z) < 40.0f)
-                        foot = Realm::platformOver(p.y);
+                    if (hypotf(p.x - figure.feet.x, p.z - figure.feet.z) < 40.0f)
+                        figure.feet.y = Realm::platformOver(p.y);
                 }
-            const float phase = m_time * 0.9f + 1.7f * static_cast<float>(who);
-            const bool sits = echo.doing == Echo::Sitting;
-            const float hips = sits ? 1.7f : 2.1f, breathes = 0.05f * sinf(1.3f * phase);
-            const auto dab = [&](float ahead, float right, float up, float size, float much) {
-                const Pnt3f at(x + cx * ahead - cz * right, foot + up + breathes,
-                               z + cz * ahead + cx * right);
-                const float p[3] = {at.x, at.y, at.z};
-                painter.dot(p, v.sizeAt(at, size * 2.1f),
-                            EditOverlay::colour(1.0f, 0.72f, 0.38f, 0.10f * much * strength), true);
-                painter.dot(p, v.sizeAt(at, size),
-                            EditOverlay::colour(1.0f, 0.88f, 0.64f, 0.34f * much * strength), true);
-            };
-            const auto limb = [&](const Pnt3f &a, const Pnt3f &b,
-                                  float size) { // (ahead, right, up)
-                for (int k = 0; k <= 4; ++k)
-                {
-                    const Pnt3f at = mixed(a, b, 0.25f * static_cast<float>(k));
-                    dab(at.x, at.y, at.z, size, 0.8f);
-                }
-            };
-            dab(0.0f, 0.0f, hips + 2.5f, 1.15f, 1.3f); // the head
-            limb(Pnt3f(0.0f, 0.0f, hips), Pnt3f(0.0f, 0.0f, hips + 1.6f), 1.25f);
-            for (const float side : {-0.38f, 0.38f})
-            {
-                if (sits)
-                {
-                    limb(Pnt3f(0.0f, side, hips), Pnt3f(1.3f, side, hips), 0.62f);
-                    limb(Pnt3f(1.3f, side, hips), Pnt3f(1.35f, side, 0.2f), 0.55f);
-                }
-                else
-                    limb(Pnt3f(0.0f, side, hips), Pnt3f(0.0f, side, 0.2f), 0.62f);
-                // the arms: in the lap, waving, or at work
-                const bool right = side > 0.0f;
-                Pnt3f hand(sits ? 0.9f : 0.15f, 1.9f * side, hips + 0.2f);
-                if (echo.doing == Echo::Waving && right)
-                    hand = Pnt3f(0.2f, 1.1f + 0.5f * sinf(3.2f * phase), hips + 3.2f);
-                else if (echo.doing == Echo::Working)
-                    hand = Pnt3f(1.2f, 0.9f * side, hips + 0.9f + 0.5f * sinf(2.4f * phase + side));
-                else if (sits && right)
-                    hand = Pnt3f(0.9f, 0.4f,
-                                 hips + 0.6f + 1.0f * smooth(0.6f, 1.0f, sinf(0.6f * phase)));
-                limb(Pnt3f(0.0f, 1.9f * side, hips + 1.4f), hand, 0.5f);
-            }
-            for (int k = 0; k < 9; ++k)
-            {
-                const float turn = 0.22f * m_time + 0.618034f * static_cast<float>(k + 3 * who);
-                const float up = turn - floorf(turn), round = 2.4f * static_cast<float>(k);
-                const Pnt3f at(x + 1.5f * cosf(round + up), foot + 0.5f + 6.0f * up,
-                               z + 1.5f * sinf(round + up));
-                const float p[3] = {at.x, at.y, at.z};
-                painter.dot(p, (std::max)(2.0f, v.sizeAt(at, 0.22f)),
-                            EditOverlay::colour(1.0f, 0.86f, 0.56f,
-                                                0.7f * strength * sinf(3.1415927f * up)),
-                            true);
-            }
+            figure.faces = echo.faces + (on < 0.0f ? 3.1415927f : 0.0f);
+            figure.doing = echo.doing;
+            // (they walk slower where they turn)
+            figure.pace = strolls ? fabsf(cosf(pace)) : 0.0f;
+            figure.stride = strolls ? 1.15f * fabsf(gone) : 0.0f;
+            figure.strength = strength;
+            figure.who = static_cast<int>(3 * i) + who;
+            out.push_back(figure);
+        }
+    }
+    return out;
+}
+
+// The people themselves are drawn as those of the train are (JourneyPlay::
+// echoes()); round them hangs the light they came with.
+void JourneyHud::paintEchoes(EditOverlay::Painter &painter, const View &v) const
+{
+    if (!v.game.expedition() || v.cutscene.playing())
+        return;
+    painter.inWorld(0.6f);
+    for (const Figure &figure : figures(v.game, m_time))
+    {
+        // (the most while they come and go)
+        const float comes = 4.0f * figure.strength * (1.0f - figure.strength);
+        const Pnt3f middle = figure.feet + Pnt3f(0.0f, 2.4f, 0.0f);
+        glow(painter, middle, v.sizeAt(middle, 7.0f), 0.16f * figure.strength + 0.5f * comes, 1.0f,
+             0.80f, 0.46f);
+        for (int k = 0; k < 10; ++k)
+        {
+            const float turn = 0.22f * m_time + 0.618034f * static_cast<float>(k + 3 * figure.who);
+            const float up = turn - floorf(turn), round = 2.4f * static_cast<float>(k);
+            const Pnt3f at(figure.feet.x + 1.6f * cosf(round + up),
+                           figure.feet.y + 0.3f + 6.5f * up,
+                           figure.feet.z + 1.6f * sinf(round + up));
+            const float p[3] = {at.x, at.y, at.z};
+            painter.dot(p, (std::max)(2.0f, v.sizeAt(at, 0.2f)),
+                        EditOverlay::colour(1.0f, 0.86f, 0.56f,
+                                            0.8f * figure.strength * sinf(3.1415927f * up)),
+                        true);
+        }
+    }
+}
+
+// A gleam over what nobody has taken yet: a star that comes and goes, and motes
+// that rise from it. From the seat under the glass it is seen from further away.
+void JourneyHud::paintRelics(EditOverlay::Painter &painter, const View &v) const
+{
+    if (!v.game.expedition() || !v.game.works().any() || v.cutscene.playing())
+        return;
+    painter.inWorld(0.8f);
+    const float far = v.domed ? 1600.0f : 750.0f;
+    for (int i = 0; i < Expedition::RELICS; ++i)
+    {
+        const Expedition::RelicPlace &relic = Expedition::relicPlace(i);
+        const float away = hypotf(relic.at.x - v.eye.x, relic.at.z - v.eye.z);
+        if (away > far || v.game.progress().album.took(i))
+            continue;
+        const float strength =
+            (1.0f - smooth(0.8f * far, far, away)) * (0.55f + 0.45f * smooth(8.0f, 40.0f, away));
+        const float beat = 0.5f + 0.5f * sinf(2.1f * m_time + 1.3f * static_cast<float>(i));
+        const Pnt3f over = relic.at + Pnt3f(0.0f, 5.6f, 0.0f);
+        glow(painter, over, (std::max)(v.height * 0.020f, v.sizeAt(over, 1.4f + 0.9f * beat)),
+             strength * (0.7f + 0.5f * beat), 1.0f, 0.84f, 0.42f);
+        for (int k = 0; k < 14; ++k)
+        {
+            const float turn = 0.17f * m_time + 0.618034f * static_cast<float>(k);
+            const float up = turn - floorf(turn), round = 2.4f * static_cast<float>(k) + 2.0f * up;
+            const Pnt3f at(relic.at.x + 2.3f * cosf(round), relic.at.y + 0.4f + 8.0f * up,
+                           relic.at.z + 2.3f * sinf(round));
+            const float p[3] = {at.x, at.y, at.z};
+            painter.dot(
+                p, (std::max)(2.0f, v.sizeAt(at, 0.2f)),
+                EditOverlay::colour(1.0f, 0.90f, 0.60f, 0.8f * strength * sinf(3.1415927f * up)),
+                true);
         }
     }
 }
@@ -592,6 +618,7 @@ void JourneyHud::paint(EditOverlay::Painter &painter, const View &v) const
     paintTravelers(painter, v);
     paintGates(painter, v);
     paintEchoes(painter, v);
+    paintRelics(painter, v);
     painter.onTop();
     paintThermals(painter, v);
     paintGlider(painter, v);
@@ -1339,14 +1366,30 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v, const ui::Rect &card) 
                 gui.text(gui.width() - 6, gui.height() / 2, what + " >", blue, ui::Align::Right);
         }
     }
+    // (under the glass one sees twice as far, and what lies hidden as well)
+    const float sees = v.domed ? 2.0f * kSeesPlaces : kSeesPlaces;
+    if (v.domed && v.game.works().any())
+        for (int i = 0; i < Expedition::RELICS; ++i)
+        {
+            const Pnt3f at = Expedition::relicPlace(i).at;
+            const float away = hypotf(at.x - v.eye.x, at.z - v.eye.z);
+            if (away > sees || v.game.progress().album.took(i) ||
+                !place(at + Pnt3f(0.0f, 6.0f, 0.0f), x, y))
+                continue;
+            const ui::Color gold{255, 206, 96, alpha(1.0f - smooth(0.75f * sees, sees, away))};
+            snprintf(text, sizeof(text), "%d m", static_cast<int>(away));
+            x = (std::min)(gui.width() - 46, (std::max)(46, x));
+            gui.text(x, y - 26, "Something hidden", gold, ui::Align::Center);
+            gui.text(x, y - 16, text, gold, ui::Align::Center);
+        }
     for (const JourneyGame::Find &find : v.game.finds())
     {
         if (!place(find.mark, x, y))
             continue;
         const float away = hypotf(find.at.x - v.eye.x, find.at.z - v.eye.z);
-        if (find.since < 0.0f && away < kSeesPlaces)
+        if (find.since < 0.0f && away < sees)
             gui.text(x, y - 16, "?",
-                     {255, 228, 160, alpha(1.0f - smooth(0.75f * kSeesPlaces, kSeesPlaces, away))},
+                     {255, 228, 160, alpha(1.0f - smooth(0.75f * sees, sees, away))},
                      ui::Align::Center);
         else if (find.since > kBannerSeconds - 0.6f && find.since < 9.0f)
             gui.text(x, y - 16, find.name,

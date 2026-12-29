@@ -15,6 +15,7 @@
 
 #include "JourneyPlay.h"
 #include "MachineShapes.h"
+#include "RelicShapes.h"
 #include "TrainWindow.H"
 #include "WorkPlaces.h"
 
@@ -29,6 +30,8 @@ constexpr float kLetsGo = 1.1f;    // ... and for a coupling
 constexpr float kNoticed = 150.0f; // from so far one has seen what is shut
 constexpr float kComesUp = 55.0f;  // ... and what opens it
 constexpr float kPuffLasts = 1.9f;
+constexpr float kPullFor = 0.75f, kPullEvery = 2.4f; // seconds, the bell's rope
+constexpr float kBellTurns = 2.62f;                  // radians a second, as it swings
 
 const char *const kDo[WORKS] = {
     "Hold [E]  Pull the signal lever", "Hold [E]  Push the capstan round",
@@ -91,6 +94,8 @@ void JourneyPlay::reachOut()
             offer(Grip::Work, work, control(work).at, kArm);
     for (int yard = 0; yard < YARDS; ++yard)
         offer(Grip::Points, yard, pointsLever(yard).at, kArm);
+    const Pnt3f rope = RelicShapes::rope();
+    offer(Grip::Bell, 0, {rope.x, rope.y, rope.z}, kArm);
     if (const int yard = m_game.leavesIn(); yard >= 0)
     {
         // the coupling, in front of the last car
@@ -128,6 +133,8 @@ std::string JourneyPlay::handsLine() const
     case Grip::Points:
         return m_game.works().thrown(m_reach.which) ? "Hold [E]  Points back to the line"
                                                     : "Hold [E]  Points to the siding";
+    case Grip::Bell:
+        return "Hold [E]  Ring the great bell";
     case Grip::Coupling:
         return "Hold [E]  Leave the last car here";
     default:
@@ -145,6 +152,8 @@ float JourneyPlay::gripped() const
         return m_game.works().wound(m_reach.which);
     case Grip::Points:
         return (std::min)(1.0f, m_gripFor / kThrows);
+    case Grip::Bell:
+        return m_pull;
     case Grip::Coupling:
         return (std::min)(1.0f, m_gripFor / kLetsGo);
     default:
@@ -164,6 +173,15 @@ bool JourneyPlay::grip()
     return true;
 }
 
+Pnt3f JourneyPlay::gripAt() const
+{
+    if (m_reach.what == Grip::Bell)
+        return RelicShapes::rope();
+    const Point at =
+        m_reach.what == Grip::Work ? control(m_reach.which).at : pointsLever(m_reach.which).at;
+    return Pnt3f(at.x, at.y, at.z);
+}
+
 void JourneyPlay::hands(float seconds)
 {
     const Reach before = m_reach;
@@ -176,8 +194,8 @@ void JourneyPlay::hands(float seconds)
     // (one looks at what one's hands are on; a moment later the eyes are free)
     if (m_gripFor < 0.7f && m_reach.what != Grip::Coupling)
     {
-        const Point at =
-            m_reach.what == Grip::Work ? control(m_reach.which).at : pointsLever(m_reach.which).at;
+        const Pnt3f to = gripAt();
+        const Point at = {to.x, to.y, to.z};
         const Pnt3f feet = m_player.feet();
         const float off = (std::max)(0.8f, flat(feet, at));
         const float follows = 1.0f - expf(-6.0f * seconds);
@@ -185,7 +203,9 @@ void JourneyPlay::hands(float seconds)
             m_gaze +=
                 remainderf(atan2f(at.z - feet.z, at.x - feet.x) - m_gaze, 6.2831853f) * follows;
         const float eyes = m_player.eye().y;
-        m_gazeUp += (atan2f(at.y + 2.4f - eyes, off + 0.6f) - m_gazeUp) * follows;
+        // (up the rope, to what it swings)
+        const float high = m_reach.what == Grip::Bell ? 8.6f : 2.4f;
+        m_gazeUp += (atan2f(at.y + high - eyes, off + 0.6f) - m_gazeUp) * follows;
     }
     switch (m_reach.what)
     {
@@ -228,6 +248,16 @@ void JourneyPlay::hands(float seconds)
             m_hud.say("The train stands on them");
         }
         return;
+    case Grip::Bell: {
+        // down with both hands, and up again with it, as long as one holds on
+        const float at = fmodf(m_gripFor, kPullEvery);
+        if (at >= kPullFor && at - seconds < kPullFor)
+            strike();
+        m_pull = at < kPullFor
+                     ? at / kPullFor
+                     : (std::max)(0.0f, 1.0f - (at - kPullFor) / (kPullEvery - 1.4f * kPullFor));
+        return;
+    }
     case Grip::Coupling:
         if (m_gripFor < kLetsGo)
             return;
@@ -245,6 +275,45 @@ void JourneyPlay::hands(float seconds)
     default:
         return;
     }
+}
+
+// The islands remember what it used to call to: Expedition::Echoes.
+void JourneyPlay::strike()
+{
+    Expedition::Echoes &echoes = m_game.progress().echoes;
+    if (echoes.rung() <= 0.0f)
+        m_hud.announce("The great bell sounds again",
+                       "While it is remembered, the old days walk about");
+    echoes.ring();
+    m_swings = (std::min)(1.75f, m_swings + 1.35f);
+    JourneySound::ring(Bell::Toll);
+}
+
+// It swings on, and strikes, until it has come to rest.
+void JourneyPlay::bellSwings(float seconds)
+{
+    if (!m_grips || m_reach.what != Grip::Bell)
+        m_pull = (std::max)(0.0f, m_pull - 1.6f * seconds);
+    const float was = m_swing;
+    m_swings += (-kBellTurns * kBellTurns * m_swing - 0.22f * m_swings) * seconds;
+    m_swing += m_swings * seconds;
+    // (over the town one hears it, not over the sea)
+    if (const Pnt3f tower = RelicShapes::rope();
+        was < 0.0f && m_swing >= 0.0f && m_swings > 0.6f && m_pull <= 0.0f &&
+        hypotf(m_eye.x - tower.x, m_eye.z - tower.z) < 450.0f)
+        JourneySound::ring(Bell::Toll);
+    if (m_game.works().any() && !m_sawRope && m_afoot && m_mode == Mode::Foot &&
+        !m_cutscene.playing())
+    {
+        const Pnt3f rope = RelicShapes::rope(), feet = m_player.feet();
+        if (hypotf(rope.x - feet.x, rope.z - feet.z) < 34.0f && fabsf(rope.y - feet.y) < 12.0f)
+        {
+            m_sawRope = true;
+            m_hud.say("The great bell still hangs in the clock tower, and its rope", 6.0f);
+        }
+    }
+    if (m_fireWarms != (m_game.works().any() && m_game.works().done(BEACON_GATE)))
+        warmAir();
 }
 
 void JourneyPlay::puff(const Pnt3f &at, int many)
@@ -351,6 +420,15 @@ void JourneyPlay::worksGoOn(float seconds)
 void JourneyPlay::machines(std::vector<TrainModel::Part> &parts) const
 {
     const HandWorks &works = m_game.works();
+    if (!m_game.expedition())
+        return;
+    RelicShapes::State relics;
+    relics.album = works.any() ? &m_game.progress().album : nullptr;
+    relics.time = m_time;
+    relics.swing = m_swing;
+    relics.pull = m_pull;
+    relics.eye = m_eye;
+    RelicShapes::parts(relics, parts);
     if (!works.any())
         return;
     MachineShapes::State state;

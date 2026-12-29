@@ -4,13 +4,16 @@
 // up the steps of the signal cabin; swimming to the pier of the swing bridge;
 // diving into the valve house; up the harbour's tower and over the hole in its
 // gallery; up in the warm air and down on the crag. And not by walking where it
-// is for the paraglider.
+// is for the paraglider. The same for what was left behind (Expedition::Relic),
+// and to the rope of the great bell.
 #include "Archipelago.h"
 #include "Expect.h"
+#include "ExpeditionPuzzles.h"
 #include "HandWorks.h"
 #include "MachineShapes.h"
 #include "PlayerController.h"
 #include "Realm.h"
+#include "RelicShapes.h"
 #include "WorkPlaces.h"
 
 #include <atomic>
@@ -324,6 +327,147 @@ void checkYards(const HandWorks &works)
                "and from there one walks to what holds the car");
     }
 }
+// ---------------------------------------------------------------------
+// What was left behind
+// ---------------------------------------------------------------------
+using Expedition::relicPlace;
+
+bool touches(const Walker &me, int relic)
+{
+    return Expedition::Album().touched(me.player.feet()) == relic;
+}
+
+// From the top of the water over it down, and up again.
+void checkDive(const HandWorks &works, int relic)
+{
+    Walker me(relicPlace(relic).name, works);
+    const Pnt3f at = relicPlace(relic).at;
+    madeAt(at.x, 0.0f, at.z);
+    expect(!solid(at.x, at.y + 0.5f, at.z) && !solid(at.x, at.y + 3.5f, at.z) &&
+               solid(at.x, at.y - 0.5f, at.z),
+           "it stands on the bed of the sea");
+    bool there = false;
+    Pnt3f back;
+    // (round something that is in the way)
+    for (int i = 0; i < 8 && !there; ++i)
+    {
+        const float a = 0.7853982f * static_cast<float>(i);
+        const Pnt3f out(30.0f * std::cos(a), 0.0f, 30.0f * std::sin(a));
+        madeAt(at.x + out.x, 0.0f, at.z + out.z);
+        me.player.place(Pnt3f(at.x + out.x, PlayerController::kSea - 2.0f, at.z + out.z));
+        for (int k = 0; k < 10; ++k) // (it swims)
+            me.player.advance(kStep, PlayerController::Input());
+        back = Pnt3f(at.x + out.x, at.y + 3.0f, at.z + out.z);
+        there = me.go(back, 3.0f, 14.0f, false) &&
+                me.go(at + Pnt3f(0.0f, 1.0f, 0.0f), 3.0f, 8.0f, false) && touches(me, relic);
+    }
+    expect(there, "one dives to it");
+    expect(there && me.go(back, 4.0f, 8.0f, false) &&
+               me.go(Pnt3f(back.x, PlayerController::kSea - 3.0f, back.z), 4.0f, 16.0f, false),
+           "and comes up again");
+}
+
+// On the wing from over warm air of that height, straight to it.
+void checkGlide(const HandWorks &works, int relic, const Pnt3f &from, const char *where)
+{
+    const Pnt3f at = relicPlace(relic).at;
+    {
+        bool climbed = false;
+        for (int i = 0; i < 8; ++i)
+        {
+            Walker me("climb", works);
+            const float a = 0.7853982f * static_cast<float>(i);
+            const float fx = at.x + 46.0f * std::cos(a), fz = at.z + 46.0f * std::sin(a);
+            madeAt(fx, 0.0f, fz);
+            me.player.place(Pnt3f(fx, world().ground(fx, fz) + 0.3f, fz));
+            // (dropped on what is highest there: a tree's, or the ground)
+            for (float t = 0.0f; t < 14.0f; t += kStep)
+            {
+                PlayerController::Input input;
+                const Pnt3f feet = me.player.feet();
+                input.heading = std::atan2(at.z - feet.z, at.x - feet.x) +
+                                0.7f * std::sin(2.0f * t + static_cast<float>(i));
+                input.ahead = 1.0f;
+                if (me.player.mode() == PlayerController::Mode::Ground)
+                    me.player.jump();
+                me.player.advance(kStep, input);
+                climbed = climbed || touches(me, relic);
+            }
+        }
+        expect(!climbed, "nobody gets up to it on foot");
+    }
+    Walker me(relicPlace(relic).name, works);
+    // (what the paraglider is in the game as it is always played)
+    Expedition::Blueprints sandbox;
+    sandbox.setSandbox(true);
+    const Expedition::Abilities can = Expedition::abilities(sandbox, Expedition::Album());
+    me.player.setGlider(can.glideSpeed, can.glideFall, can.thermals);
+    me.player.glideFrom(from, std::atan2(at.z - from.z, at.x - from.x));
+    float over = -1.0f;
+    bool there = false, rounds = false;
+    for (float t = 0.0f; t < 120.0f && !there; t += kStep)
+    {
+        const Pnt3f feet = me.player.feet();
+        const float off = me.off(at);
+        PlayerController::Input input;
+        input.heading = std::atan2(at.z - feet.z, at.x - feet.x);
+        // hands off until it is near; round it while that is too high; then to it
+        const float high = feet.y - at.y;
+        if (off < 60.0f && over < 0.0f)
+            over = high;
+        rounds = over >= 0.0f && high > (rounds ? 11.0f : 14.0f);
+        if (rounds)
+        {
+            input.heading += 1.5708f - 0.03f * (off - 50.0f);
+            input.ahead = 0.4f;
+        }
+        me.player.advance(kStep, input);
+        there = touches(me, relic);
+        if (me.player.mode() == PlayerController::Mode::Swim ||
+            (me.player.mode() == PlayerController::Mode::Ground && off > 30.0f))
+            break;
+    }
+    std::printf("  %s, from over %s: %.0f above it as one comes near\n", relicPlace(relic).name,
+                where, static_cast<double>(over));
+    expect(there, "one glides to it");
+    expect(over > 4.0f, "with height to spare");
+}
+
+void checkRelics(const HandWorks &works)
+{
+    using namespace Expedition;
+    for (int i = 0; i < RELICS; ++i)
+        if (relicPlace(i).dive)
+            checkDive(works, i);
+    const auto over = [](Realm::SiteName where, float high, float towards, const Pnt3f &to) {
+        const Realm::Site &site = Realm::site(where);
+        const float a = std::atan2(to.z - site.z, to.x - site.x);
+        return Pnt3f(site.x + towards * std::cos(a), site.level + high,
+                     site.z + towards * std::sin(a));
+    };
+    checkGlide(works, SAIL, over(Realm::SPRINGS_TOWN, 200.0f, 60.0f, relicPlace(SAIL).at),
+               "the springs");
+    checkGlide(works, FEATHER, over(Realm::BALLOON_VALLEY, 220.0f, 60.0f, relicPlace(FEATHER).at),
+               "the balloons");
+    // (for the Harbour Light the fire on the crag has to burn, whose warm air
+    // goes higher: JourneyPlay::warmAir())
+    const Point fire = control(BEACON_GATE).at;
+    checkGlide(works, GOGGLES, Pnt3f(fire.x, 410.0f, fire.z), "the beacon's fire");
+}
+
+void checkRope(const HandWorks &works)
+{
+    Walker me("bell", works);
+    const Pnt3f rope = RelicShapes::rope();
+    const Realm::Site &tower = Realm::site(Realm::CLOCK_TOWER);
+    madeAt(tower.x, 0.0f, tower.z);
+    expect(solid(rope.x, rope.y - 0.5f, rope.z) && !solid(rope.x, rope.y + 0.5f, rope.z) &&
+               !solid(rope.x, rope.y + 12.0f, rope.z) && solid(rope.x, rope.y + 13.0f, rope.z),
+           "the hall under the bell is as high as the bell needs");
+    const float x = tower.x + 32.0f, z = tower.z + 1.25f;
+    me.player.place(Pnt3f(x, world().ground(x, z) + 0.3f, z));
+    expect(me.go(rope, 2.0f, 10.0f), "from the square up the steps to its rope");
+}
 } // namespace
 
 int main()
@@ -339,5 +483,7 @@ int main()
     checkBox(works);
     checkBeacon(works);
     checkYards(works);
+    checkRelics(works);
+    checkRope(works);
     return failures ? 1 : 0;
 }

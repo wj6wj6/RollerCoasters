@@ -60,6 +60,10 @@ void checkNames()
                     room / static_cast<int>(row.items.size()) - 4)
                     expect(false, item.label);
         }
+    int across = 0; // (the pages' own, beside each other)
+    for (const JourneyTestMode::Page &page : JourneyTestMode::pages())
+        across += ui::PixelFont::textWidth(page.name) + 4;
+    expect(across <= JourneyTestMode::kWide - 8, "the names of the pages");
     // the grand stations are stations
     for (int i = 0; const char *const name = JourneyTestMode::stationName(i); ++i)
     {

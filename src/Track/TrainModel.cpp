@@ -11,6 +11,7 @@
 #include "TrainModel.h"
 
 #include "MachineShapes.h"
+#include "RelicShapes.h"
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
@@ -943,6 +944,7 @@ void ensureMesh()
         gMesh.shapes[level] = buildShapes(gMesh.vertices, {level, false});
     makeGrandTrain(gMesh.vertices);
     MachineShapes::make(gMesh.vertices);
+    RelicShapes::make(gMesh.vertices);
     gMesh.bufferStale = true;
 }
 

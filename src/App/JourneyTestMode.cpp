@@ -11,6 +11,7 @@
 #include <iterator>
 
 #include "RealmRails.h"
+#include "Ui/PixelFont.h"
 #include "WorkPlaces.h"
 #include "Utilities/Input.H"
 
@@ -78,7 +79,7 @@ const std::vector<JourneyTestMode::Page> &JourneyTestMode::pages()
             {"dusk", "Dusk", Do::Hour, 181},
             {"midnight", "Night", Do::Hour, 0}}},
           {nullptr, {{"rays", "Ray Tracing...", Do::Rays}}}}},
-        {"Scenes",
+        {"Acts",
          {{"Opening ride: the journey anew", {{"opening", "Act 1: the old days", Do::Opening}}},
           {nullptr, {{"flip", "Act 2: the tunnel", Do::Flip}}},
           {nullptr, {{"arrival", "Act 3: the ruins", Do::Arrival}}},
@@ -131,6 +132,27 @@ const std::vector<JourneyTestMode::Page> &JourneyTestMode::pages()
             {"at-beacon", "On foot", Do::ToHands, WorkPlaces::BEACON_GATE},
             {"beacon", "Done", Do::Worked, WorkPlaces::BEACON_GATE}}},
           {nullptr, {{"open-all", "Nothing is shut", Do::OpenAll}}}}},
+        {"Finds",
+         {{"By diving: go there, or have it",
+           {{"to-helmet", "The Helmet", Do::ToRelic, Expedition::HELMET},
+            {"helmet", "Found", Do::Relic, Expedition::HELMET}}},
+          {nullptr,
+           {{"to-gauge", "The Gauge", Do::ToRelic, Expedition::GAUGE},
+            {"gauge", "Found", Do::Relic, Expedition::GAUGE}}},
+          {nullptr,
+           {{"to-lens", "The Lens", Do::ToRelic, Expedition::LENS},
+            {"lens", "Found", Do::Relic, Expedition::LENS}}},
+          {"By gliding",
+           {{"to-sail", "The Sail", Do::ToRelic, Expedition::SAIL},
+            {"sail", "Found", Do::Relic, Expedition::SAIL}}},
+          {nullptr,
+           {{"to-goggles", "The Goggles", Do::ToRelic, Expedition::GOGGLES},
+            {"goggles", "Found", Do::Relic, Expedition::GOGGLES}}},
+          {nullptr,
+           {{"to-feather", "The Feather", Do::ToRelic, Expedition::FEATHER},
+            {"feather", "Found", Do::Relic, Expedition::FEATHER}}},
+          {"The great bell in the clock tower",
+           {{"to-bell", "Its rope", Do::ToBell}, {"bell", "Remembered", Do::BellRung}}}}},
         {"Train",
          {{"Cars",
            {{"cars-1", "1", Do::Cars, 1},
@@ -267,9 +289,18 @@ const JourneyTestMode::Item *JourneyTestMode::layOut(ui::Gui &gui, const Shown &
         gui.fill({r.x + r.w - 1, r.y, 1, r.h}, kMark);
     };
     const Item *used = nullptr;
+    // (each as wide as its name asks for)
+    int names = 0, before = 0;
+    for (const Page &page : pages())
+        names += ui::PixelFont::textWidth(page.name);
+    const int many = static_cast<int>(pages().size()), spare = wide + 1 - names;
     for (size_t i = 0; i < pages().size(); ++i)
     {
-        const ui::Rect r = part(pages().size(), i);
+        const int n = static_cast<int>(i), own = ui::PixelFont::textWidth(pages()[i].name);
+        const int from = left + before + spare * n / many;
+        const ui::Rect r = {from, y, left + before + own + spare * (n + 1) / many - from - 1,
+                            kButton};
+        before += own;
         if (gui.button(r, pages()[i].name, true, i == m_page ? ui::kYellow : ui::kWhite))
         {
             m_page = i;

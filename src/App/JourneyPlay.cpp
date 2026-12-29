@@ -539,6 +539,7 @@ JourneyHud::View JourneyPlay::view() const
     v.hands = m_game.works().any() ? handsLine() : std::string();
     v.grips = gripped();
     v.puffs = &m_puffs;
+    v.domed = m_mode == Mode::Ride && !m_afoot && m_dome && m_seat > 0.5f;
     if (const Archipelago *const isles = scene() ? scene()->archipelago() : nullptr)
         v.bridgeBreaks = isles->bridgeBreaks();
     return v;
@@ -660,10 +661,12 @@ void JourneyPlay::equip()
     if (!m_game.expedition())
     {
         m_player.setGlider(1.0f, 1.0f, true);
+        m_player.setLimbs(1.0f, 1.0f);
         return;
     }
     const Expedition::Abilities can = m_game.abilities();
     m_player.setGlider(can.glideSpeed, can.glideFall, can.thermals);
+    m_player.setLimbs(can.swims, can.leaps);
 }
 
 // Where the player is, as the game has to know it.
@@ -811,6 +814,7 @@ void JourneyPlay::advance(float seconds)
     m_tw.m_Track.trainU = m_game.front().u;
     hands(m_afoot ? seconds : 0.0f);
     worksGoOn(seconds);
+    bellSwings(seconds);
     equip();
     showTrain(); // (its cars, before anybody walks into them)
     meetTrain();
@@ -987,6 +991,14 @@ void JourneyPlay::comeUpon(float seconds)
             "Beside a whale", "Over the arch at dusk", "From the clouds into the bath"};
         m_hud.card(kScraps[found.scrap], "A page for the scrapbook");
         JourneySound::ring(Bell::Found);
+    }
+    if (found.relic >= 0)
+    {
+        const Expedition::RelicPlace &relic = Expedition::relicPlace(found.relic);
+        m_hud.announce(relic.name, relic.gives);
+        JourneySound::ring(Bell::Found);
+        JourneySound::ring(Bell::Joined);
+        m_keptAt = -1.0e3f;
     }
     if (found.echo >= 0) // (they are seen and heard: no card)
         JourneySound::ring(Bell::Echo);
@@ -1419,21 +1431,34 @@ void JourneyPlay::meetWorld()
     m_cutscene.setWorld(std::move(seen));
     m_player.setWorld(std::move(world));
 
-    // Warm air: over the springs, the balloons' burners, the volcano.
+    warmAir();
+}
+
+// Warm air: over the springs, the balloons' burners, the volcano.
+void JourneyPlay::warmAir()
+{
     struct Warm
     {
         Realm::SiteName where;
         float radius, high, strength;
     };
-    static constexpr Warm kWarm[] = {{Realm::SPRINGS_TOWN, 85.0f, 210.0f, 15.0f},
-                                     {Realm::BALLOON_VALLEY, 100.0f, 230.0f, 16.0f},
-                                     {Realm::PAINTED_SPRINGS, 70.0f, 190.0f, 14.0f},
-                                     {Realm::FIRE_MOUNTAIN, 80.0f, 280.0f, 20.0f}};
+    static constexpr Warm kPlaces[] = {{Realm::SPRINGS_TOWN, 85.0f, 210.0f, 15.0f},
+                                       {Realm::BALLOON_VALLEY, 100.0f, 230.0f, 16.0f},
+                                       {Realm::PAINTED_SPRINGS, 70.0f, 190.0f, 14.0f},
+                                       {Realm::FIRE_MOUNTAIN, 80.0f, 280.0f, 20.0f}};
     m_thermals.clear();
-    for (const Warm &warm : kWarm)
+    for (const Warm &warm : kPlaces)
     {
         const Realm::Site &site = Realm::site(warm.where);
         m_thermals.push_back({site.x, site.z, warm.radius, site.level + warm.high, warm.strength});
+    }
+    // The fire on the crag, for good: from over it one gets to the tips of the
+    // pagoda and of the Harbour Light.
+    m_fireWarms = m_game.works().any() && m_game.works().done(WorkPlaces::BEACON_GATE);
+    if (m_fireWarms)
+    {
+        const WorkPlaces::Point fire = WorkPlaces::control(WorkPlaces::BEACON_GATE).at;
+        m_thermals.push_back({fire.x, fire.z, 46.0f, 420.0f, 17.0f});
     }
     m_player.setThermals(m_thermals);
 }
@@ -2342,6 +2367,45 @@ void JourneyPlay::companion(std::vector<TrainModel::Part> &parts) const
     TrainModel::setSeated(m_cutscene.seated());
 }
 
+// People of the old days, while the great bell is remembered: whole and solid as
+// any other, but in the light of a day that is long gone. They grow out of the
+// ground as they come.
+void JourneyPlay::echoes(std::vector<TrainModel::Part> &parts) const
+{
+    using Expedition::Echo;
+    for (const JourneyHud::Figure &one : JourneyHud::figures(m_game, m_hud.time()))
+    {
+        const size_t from = parts.size();
+        const float time = m_time + 1.3f * static_cast<float>(one.who);
+        const bool sits = one.doing == Echo::Sitting;
+        const float high = TrainModel::hipHeight() * (sits ? 0.62f : 1.0f);
+        float hips[16];
+        standing(one.feet + Pnt3f(0.0f, high, 0.0f), one.faces, hips);
+        if (one.doing == Echo::Strolling)
+            TrainModel::personPose(one.who % 5, hips, TrainModel::Pose::Walk, one.stride,
+                                   0.45f * one.pace, time, parts);
+        else
+            TrainModel::person(one.who % 5, hips, sits ? 1.0f : 0.0f,
+                               one.doing == Echo::Waving    ? 1.0f
+                               : one.doing == Echo::Working ? 0.35f + 0.35f * sinf(2.3f * time)
+                                                            : 0.0f,
+                               time, parts);
+        for (size_t i = from; i < parts.size(); ++i)
+        {
+            TrainModel::Part &part = parts[i];
+            part.glow = (std::max)(part.glow, 0.30f);
+            part.colour[1] = static_cast<unsigned char>(part.colour[1] * 0.95f);
+            part.colour[2] = static_cast<unsigned char>(part.colour[2] * 0.82f);
+            // (every height over the ground, so much of it)
+            for (int column = 0; column < 4; ++column)
+            {
+                float &y = part.model[4 * column + 1];
+                y = column < 3 ? y * one.strength : one.feet.y + (y - one.feet.y) * one.strength;
+            }
+        }
+    }
+}
+
 // The player, when one is not looking out of their eyes; the travelers, if they
 // are there (kTravelers), who wait, wave when someone comes, and get into their
 // car; and in a scene those on the platforms of the towns that are awake.
@@ -2350,6 +2414,8 @@ void JourneyPlay::people(std::vector<TrainModel::Part> &parts) const
     if (!m_begun)
         return;
     machines(parts);
+    if (m_game.expedition() && !m_cutscene.playing())
+        echoes(parts);
     float hips[16];
     if (m_afoot && (m_mode != Mode::Foot || m_behindBy > 2.5f))
     {

@@ -337,7 +337,7 @@ class JourneyGame
     }
     // ... with what its cars add.
     Expedition::Abilities abilities() const;
-    static constexpr float kFurthestSignal = 490.0f; // of the drone, with the works car
+    static constexpr float kFurthestSignal = 615.0f; // of the drone: the works car, the lens
     const EraLayer &era() const
     {
         return m_era;

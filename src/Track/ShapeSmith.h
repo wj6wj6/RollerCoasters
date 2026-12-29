@@ -3,7 +3,8 @@
 
      Comment:     Boxes, bars, tubes, plates and roofs, put together into the
                   shapes of the grand train (TrainModel.cpp) and of what one
-                  works by hand (MachineShapes.cpp). All of them lie in the one
+                  works by hand or finds (MachineShapes.cpp, RelicShapes.cpp).
+                  All of them lie in the one
                   list of vertices TrainModel hands out, painted from the one
                   picture grandPicture() makes: a square of sixteen texels for
                   each Paint.
@@ -19,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "MatrixMath.h"
 #include "TrackRenderer.H"
 #include "TrainModel.h"
 
@@ -281,5 +283,45 @@ class Smith
 
     std::vector<TrainModel::Vertex> &m_out;
     size_t m_start;
+};
+
+// Where a shape stands: a Part's model matrix, moved on from place to place.
+struct Frame
+{
+    float m[16];
+    // z along `way`, a heading; the ground level
+    Frame(const Pnt3f &p, float way)
+    {
+        const float c = cosf(way), s = sinf(way);
+        const float values[16] = {s, 0.0f, -c, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+                                  c, 0.0f, s,  0.0f, p.x,  p.y,  p.z,  1.0f};
+        std::copy(values, values + 16, m);
+    }
+    Frame moved(float x, float y, float z) const
+    {
+        Frame out = *this;
+        translate(out.m, x, y, z);
+        return out;
+    }
+    Frame turned(float angle, float x, float y, float z) const
+    {
+        Frame out = *this;
+        rotate(out.m, angle * 57.29578f, x, y, z);
+        return out;
+    }
+    Frame sized(float x, float y, float z) const
+    {
+        Frame out = *this;
+        scale(out.m, x, y, z);
+        return out;
+    }
+    Pnt3f axis(int i) const
+    {
+        return Pnt3f(m[4 * i], m[4 * i + 1], m[4 * i + 2]);
+    }
+    Pnt3f point(float x, float y, float z) const
+    {
+        return Pnt3f(m[12], m[13], m[14]) + axis(0) * x + axis(1) * y + axis(2) * z;
+    }
 };
 } // namespace Shape

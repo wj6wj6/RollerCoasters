@@ -191,6 +191,7 @@ class JourneyPlay
     // The player when they are seen, and in a scene the people on the platforms
     // (after the train's parts).
     void people(std::vector<TrainModel::Part> &parts) const;
+    void echoes(std::vector<TrainModel::Part> &parts) const; // of the old days
     // The rails to draw: of a long line those round the train.
     const CTrack &shown() const
     {
@@ -286,6 +287,7 @@ class JourneyPlay
     {
         None,
         Work,    // WorkPlaces::Work
+        Bell,    // the rope in the clock tower
         Points,  // of a yard
         Coupling // of the last car, in that yard
     };
@@ -298,6 +300,10 @@ class JourneyPlay
     bool grip();               // E
     void hands(float seconds); // ... as long as it is held
     std::string handsLine() const;
+    Pnt3f gripAt() const; // what they are on
+    void strike();        // the great bell, once
+    void bellSwings(float seconds);
+    void warmAir(); // m_thermals: more of it once the beacon burns
     void sayNext(int yard);
     float gripped() const; // 0 to 1; negative: not held
     void worksGoOn(float seconds);
@@ -311,6 +317,7 @@ class JourneyPlay
     void playSteps();
     void test(const JourneyTestMode::Item &item);
     void tryWork(const JourneyTestMode::Item &item);
+    void tryFind(const JourneyTestMode::Item &item);
     void tryOut();
     void elsewhere();
     void stopScene();
@@ -387,6 +394,7 @@ class JourneyPlay
     RailLedger m_ledger;
     TrainCall m_call;
     std::vector<PlayerController::Thermal> m_thermals;
+    bool m_fireWarms = false; // the beacon's is among them
     bool m_held[kHeld] = {};
     float m_gaze = 0.0f, m_gazeUp = 0.0f;               // where one looks (as m_heading)
     float m_faces = 0.0f;                               // where the body does, seen from outside
@@ -408,7 +416,10 @@ class JourneyPlay
     int m_stoppedBy = -1;                                   // the one it said so of last
     std::vector<JourneyHud::Puff> m_puffs;
     float m_jolt = 0.0f; // of a coupling, 1 to 0
-    int m_glance = -1;   // where the eyes go when the train is stopped by that
+    // the great bell: how far its rope is down, how it swings, and by how much
+    float m_pull = 0.0f, m_swing = 0.0f, m_swings = 0.0f;
+    bool m_sawRope = false;
+    int m_glance = -1; // where the eyes go when the train is stopped by that
     float m_glanceFor = 0.0f, m_glances = 0.0f; // so long still; and how much, 0 to 1
     float m_backs = 0.0f;             // how much the eyes look down behind a train that backs
     bool m_stepHolds = false;         // --test-steps: E is down

@@ -493,6 +493,18 @@ void temple(Grid &g)
 void shipwreck(Grid &g)
 {
     const int x = siteBX(SHIPWRECK), z = siteBZ(SHIPWRECK);
+    // a glade in the weed under her, where what she lost lies (Expedition::HELMET)
+    for (int dx = -8; dx <= 5; ++dx)
+        for (int dz = -8; dz <= 2; ++dz)
+            if (within(dx + (dx < 0 ? 2 : 0), dz + 3, 5.4f))
+                for (int j = g.y0; j < -3; ++j)
+                    if (const int b = g.get(x + dx, j, z + dz); g.inside(x + dx, j, z + dz))
+                    {
+                        g.plant[g.index(x + dx, j, z + dz)] = NO_PLANT;
+                        if (b == CLAY_RED || b == CLAY_ORANGE || b == MUSHROOM_CAP ||
+                            b == CLAY_YELLOW || b == CLAY_WHITE)
+                            g.put(x + dx, j, z + dz, AIR);
+                    }
     for (int dx = -14; dx <= 14; ++dx)
     {
         // her back broken in the middle, her bow still up

@@ -247,6 +247,7 @@ add_library(RollerCoastersCore STATIC
     src/Track/TrainModel.h src/Track/TrainModel.cpp
     src/Track/ShapeSmith.h src/Track/MachineShapes.h src/Track/MachineShapes.cpp
     src/Track/HandWorks.h src/Track/HandWorks.cpp
+    src/Track/RelicShapes.h src/Track/RelicShapes.cpp
     src/App/TrainViewControl.cpp
     src/App/TrainViewEffects.cpp
     src/App/TrainViewVulkan.cpp

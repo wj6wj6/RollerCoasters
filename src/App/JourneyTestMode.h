@@ -59,6 +59,11 @@ class JourneyTestMode
         ToPoints, // the train just past the points there
         Coupled,  // with the train and at home in turn
         OpenAll,  // nothing is shut
+        // what is found (argument: Expedition::Relic)
+        ToRelic,  // a little before it: in the water, or in the air
+        Relic,    // taken, and there again, in turn
+        ToBell,   // at the rope of the great bell
+        BellRung, // the islands remember it, or not
         // the train, and how one is about
         Cars, // argument: 1 to 6
         Summon,
@@ -109,6 +114,10 @@ class JourneyTestMode
         return m_open;
     }
     void open(bool opened);
+    void turnTo(size_t page) // from 0
+    {
+        m_page = page < pages().size() ? page : m_page;
+    }
     // A key goes down: F9 at any time, the rest while it is open. True when used.
     bool key(int key);
 
@@ -122,7 +131,7 @@ class JourneyTestMode
     // The button used this frame, or null.
     const Item *layOut(ui::Gui &gui, const Shown &shown);
 
-    static constexpr int kWide = 186; // units
+    static constexpr int kWide = 200; // units
     ui::Rect panel(const ui::Gui &gui) const;
 
   private:

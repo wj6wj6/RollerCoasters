@@ -293,6 +293,13 @@ int main()
                       options, error) &&
                !options.testMode && options.tests(),
            "the test mode, and its buttons by name");
+    expect(parses({"--screenshot", "a.png", "--test-steps",
+                   "to-bell,at=1/-2.5/3,turn=-90,tilt=4,e,2,e,m,-,page=3"},
+                  options, error) &&
+               refused({"--test-steps", "at=1/2"}) && refused({"--test-steps", "turn=1/2"}) &&
+               refused({"--test-steps", "turn=x"}) && refused({"--test-steps", "yaw=3"}) &&
+               refused({"--test-steps", "x"}),
+           "where one stands and looks, the hands, the map, and a page of it");
     expect(refused({"--test-steps", "tunnel-outsid"}) && refused({"--test-steps", ""}) &&
                refused({"--test-steps"}) && refused({"--test-mode", "--track", "t.txt"}) &&
                refused({"--renderer", "opengl", "--test-mode"}) &&

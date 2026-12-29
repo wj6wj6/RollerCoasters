@@ -26,7 +26,9 @@ bool same(const Abilities &a, const Abilities &b)
     return a.span == b.span && a.anchors == b.anchors && a.droneRadius == b.droneRadius &&
            a.cruise == b.cruise && a.thrust == b.thrust && a.climbs == b.climbs &&
            a.glideSpeed == b.glideSpeed && a.glideFall == b.glideFall && a.underSea == b.underSea &&
-           a.throughRock == b.throughRock && a.cloudRail == b.cloudRail && a.thermals == b.thermals;
+           a.throughRock == b.throughRock && a.cloudRail == b.cloudRail &&
+           a.thermals == b.thermals && a.steam == b.steam && a.swims == b.swims &&
+           a.leaps == b.leaps;
 }
 
 void checkTravelers()
@@ -388,6 +390,78 @@ void checkScrapbook()
            "over the arch, but at dusk");
 }
 
+// What was left where nobody walks: by touch, for good, and each to be felt.
+void checkRelics()
+{
+    Blueprints sandbox;
+    sandbox.setSandbox(true); // (as the game is always played)
+    Album album;
+    const Abilities first = abilities(sandbox, album);
+    std::set<std::string> names;
+    int dives = 0;
+    for (int i = 0; i < RELICS; ++i)
+    {
+        const RelicPlace &place = relicPlace(i);
+        names.insert(place.name);
+        dives += place.dive ? 1 : 0;
+        expect(place.dive == (place.at.y < -30.0f), "those of the sea lie in it");
+        const Abilities before = abilities(sandbox, album);
+        Progress progress;
+        progress.album = album;
+        Moment moment;
+        moment.at = place.at + Pnt3f(3.0f, 2.0f, -2.0f);
+        moment.riding = true;
+        const bool fromTrain = progress.explore(moment, Weather(), 0.1f).relic >= 0;
+        moment.riding = false;
+        moment.gliding = !place.dive;
+        Moment above = moment;
+        above.at.y += 20.0f;
+        const bool high = progress.explore(above, Weather(), 0.1f).relic >= 0;
+        const bool here = progress.explore(moment, Weather(), 0.1f).relic == i;
+        const bool twice = progress.explore(moment, Weather(), 0.1f).relic >= 0;
+        expect(!fromTrain && !high && here && !twice, "taken by touch, on the wing too, once");
+        expect(album.take(i) && !album.take(i), "one of each");
+        expect(!same(abilities(sandbox, album), before), "and it is good for something");
+    }
+    const Abilities all = abilities(sandbox, album);
+    std::printf("the relics: drone %.0f to %.0f, glide %.2f / %.2f to %.2f / %.2f\n",
+                first.droneRadius, all.droneRadius, first.glideSpeed, first.glideFall,
+                all.glideSpeed, all.glideFall);
+    expect(names.size() == RELICS && dives == 3 && album.relics() == RELICS, "three and three");
+    expect(all.swims > 1.4f && all.steam > 1.4f && all.leaps > 1.2f &&
+               all.droneRadius > 1.2f * first.droneRadius && all.glideFall < 0.8f * first.glideFall,
+           "each much more than before");
+    album.put(SAIL);
+    expect(!album.took(SAIL) && album.relics() == RELICS - 1, "put back, to be tried again");
+}
+
+// The great bell: nobody is there without it, and they go as it is forgotten.
+void checkBell()
+{
+    Echoes who;
+    const Echo &market = echoes()[MARKET];
+    const auto stay = [&](float seconds) {
+        int heard = 0;
+        for (float t = 0.0f; t < seconds; t += 0.1f)
+            heard += who.advance(market.x + 6.0f, market.z, 0.1f) >= 0 ? 1 : 0;
+        return heard;
+    };
+    expect(stay(20.0f) == 0 && who.strength(MARKET) == 0.0f && who.count() == 0,
+           "without the bell nobody comes");
+    who.ring();
+    expect(stay(3.0f) == 1 && who.strength(MARKET) > 0.95f, "it is rung, and they are there");
+    expect(stay(Echoes::kRemembers - 20.0f) == 0 && who.strength(MARKET) > 0.95f, "and stay");
+    stay(20.0f);
+    expect(who.rung() <= 0.0f && who.strength(MARKET) == 0.0f && who.met(MARKET),
+           "until it is forgotten");
+    who.ring();
+    expect(stay(3.0f) == 1, "and come again when it is rung again");
+    bool round = !Expedition::market().empty();
+    for (const Echo &one : Expedition::market())
+        round = round && std::hypot(one.x - market.x, one.z - market.z) < Echoes::kFar;
+    expect(round, "the whole market in sight of who hears it");
+}
+
 void checkExplore()
 {
     Progress progress;
@@ -413,6 +487,9 @@ void checkKept()
     progress.watch.set(18.25f);
     progress.viewlines.set(MOONLIT_STATION);
     progress.scrapbook.set(WHALE_BESIDE);
+    progress.album.take(LENS);
+    progress.album.take(FEATHER);
+    progress.echoes.ring();
     for (int i = 0; i < static_cast<int>(tickets().size()); i += 4)
         progress.album.collect(i);
     const auto readAll = [](const std::string &text) {
@@ -428,6 +505,9 @@ void checkKept()
     bool tickets2 = again.album.count() == progress.album.count();
     for (int i = 0; i < static_cast<int>(tickets().size()); ++i)
         tickets2 = tickets2 && again.album.has(i) == progress.album.has(i);
+    expect(again.album.relics() == 2 && again.album.took(LENS) && again.album.took(FEATHER) &&
+               again.echoes.rung() == Echoes::kRemembers,
+           "the relics, and that the bell was rung");
     expect(tickets2 && same(again.abilities(), progress.abilities()), "the tickets, all it can do");
     expect(again.blueprints.cars() == 3 && again.blueprints.sandbox() &&
                again.gates[HARBOUR_GATE].open() && !again.gates[GALLERY_GATE].opening() &&
@@ -438,8 +518,10 @@ void checkKept()
     Progress odd;
     expect(!odd.read("") && !odd.read("rails 1 2") && !odd.read("whatever 7"), "others are not");
     for (const char *line : {"travelers", "travelers x", "travelers 4294967295", "gate 9 1 1",
-                             "gate 0 x", "watch 99", "views 4294967295", "ticket Nowhere"})
+                             "gate 0 x", "watch 99", "views 4294967295", "ticket Nowhere", "relic",
+                             "relic Nothing", "bell", "bell -3", "bell 1e9", "bell x"})
         odd.read(line);
+    expect(odd.album.relics() == 0 && odd.echoes.rung() == 0.0f, "nor there");
     expect(odd.blueprints.cars() == 6 && odd.album.count() == 0 && odd.watch.hour() == 6.0f &&
                !odd.gates[0].opening() && odd.viewlines.mask() == (1u << SECRETS) - 1u,
            "and nonsense does no harm");
@@ -677,6 +759,8 @@ int main()
     checkGates();
     checkWatch();
     checkScrapbook();
+    checkRelics();
+    checkBell();
     checkExplore();
     checkKept();
     std::printf(failures == 0 ? "ExpeditionPuzzlesCheck passed\n" : "%d failures\n", failures);

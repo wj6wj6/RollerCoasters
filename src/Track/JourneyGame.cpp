@@ -817,7 +817,8 @@ void JourneyGame::move(float dt)
     }
     m_grinds = towards(m_grinds, grinds, 4.0f * dt);
     // Steam gathers while less of it is used, the soonest while it rolls.
-    const float lasts = m_works.with(HandWorks::TENDER) ? kLasts : 1.0f;
+    const float lasts = (m_works.with(HandWorks::TENDER) ? kLasts : 1.0f) *
+                        (m_progress.album.took(Expedition::GAUGE) ? abilities().steam : 1.0f);
     m_steam += (m_rushes                         ? -kRushTakes / lasts
                 : m_coasts                       ? kSaves * lasts
                 : m_drive > 0 && m_notch == Full ? -kFullTakes / lasts

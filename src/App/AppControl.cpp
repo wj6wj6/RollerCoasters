@@ -191,12 +191,13 @@ bool readReflect(const char *text, int &value)
 
 // (each a button of the test mode, seconds, a key: w, a, s, d, e or m, or _ for
 // the space bar and - for Shift; or where one stands and looks: at=x/y/z,
-// turn=degrees, tilt=degrees)
+// turn=degrees, tilt=degrees; or the test mode open at a page of its: page=0)
 bool readPlace(const std::string &word)
 {
     const size_t is = word.find('=');
     const std::string what = word.substr(0, is);
-    if (is == std::string::npos || (what != "at" && what != "turn" && what != "tilt"))
+    if (is == std::string::npos ||
+        (what != "at" && what != "turn" && what != "tilt" && what != "page"))
         return false;
     int numbers = 0;
     std::istringstream all(word.substr(is + 1));
