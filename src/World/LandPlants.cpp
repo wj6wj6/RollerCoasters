@@ -631,11 +631,11 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
                             for (int step = 1; step <= 2; ++step)
                             {
                                 const int x1 = i + step * dx[d], z1 = j + step * dz[d];
-                                if (!Grid::inside(x1, top + 2, z1) || g.top(x1, z1) != top ||
+                                if (!g.inside(x1, top + 2, z1) || g.top(x1, z1) != top ||
                                     g.get(x1, top, z1) != MUD || g.get(x1, top + 1, z1) != AIR ||
                                     g.get(x1, top + 2, z1) != AIR ||
-                                    g.plant[Grid::index(x1, top + 1, z1)] != NO_PLANT ||
-                                    g.plant[Grid::index(x1, top + 2, z1)] != NO_PLANT ||
+                                    g.plant[g.index(x1, top + 1, z1)] != NO_PLANT ||
+                                    g.plant[g.index(x1, top + 2, z1)] != NO_PLANT ||
                                     nearRail(kind, centerOf(x1), centerOf(z1)))
                                     break;
                                 animal.reach[d] = static_cast<float>(step) * kBlock;
