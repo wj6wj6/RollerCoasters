@@ -4,9 +4,8 @@
      Comment:     What of the map (Realm.h, RealmRails.h) the game of Light the
                   Archipelago plays with: the old era's whole railway as rails
                   a train can take, the great lamps, the places to find, the
-                  sea lamps, and who waits at the Sea Station; or, for the
-                  expedition, what the years left of the railway and the five
-                  who wait along it.
+                  sea lamps; or, for the expedition, what the years left of the
+                  railway and the five who wait along it.
 
 *************************************************************************/
 #pragma once

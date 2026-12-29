@@ -119,7 +119,10 @@ Abilities abilities(const Blueprints &blueprints, const Album &album)
     can.glideFall -= 0.015f * gifts(Gift::Glide);
     can.cruise += 0.8f * gifts(Gift::Furnace);
     if (blueprints.sandbox())
+    {
         can.anchors = Abilities::kUnlimited;
+        can.droneRadius = 280.0f;
+    }
     return can;
 }
 
@@ -457,6 +460,109 @@ void Scrapbook::set(int scrap)
 
 //************************************************************************
 //
+// * Echoes of the old days
+//========================================================================
+const std::vector<Echo> &echoes()
+{
+    static const std::vector<Echo> all = [] {
+        // beside a place with a name, or on a station's platform
+        const auto by = [](const char *name, int site, float dx, float dz, Echo::Doing doing,
+                           int people, float faces) {
+            const Realm::Site &at = Realm::site(site);
+            return Echo{name, at.region, at.x + dx, at.z + dz, false, doing, people, faces};
+        };
+        const auto at = [](const char *name, const char *station, float along, Echo::Doing doing,
+                           int people) {
+            for (const RealmRails::Station &each : RealmRails::stations())
+                if (std::string(each.name) == station)
+                {
+                    const RealmRails::Point p = RealmRails::at(
+                        RealmRails::lines()[static_cast<size_t>(each.line)], each.point);
+                    // (looking at the rails)
+                    return Echo{name,
+                                each.region,
+                                p.x + (each.alongX ? along : 9.0f),
+                                p.z + (each.alongX ? 9.0f : along),
+                                true,
+                                doing,
+                                people,
+                                each.alongX ? -1.5707963f : 3.1415927f};
+                }
+            return Echo{name, 0, 0.0f, 0.0f, false, doing, 0, 0.0f};
+        };
+        constexpr float kSouth = 1.5707963f;
+        return std::vector<Echo>{
+            by("Market day under the clock", Realm::CLOCK_TOWER, 16.0f, 12.0f, Echo::Standing, 3,
+               kSouth),
+            by("Blossoms on the water", Realm::CHERRY_CANAL, 12.0f, 8.0f, Echo::Sitting, 2, kSouth),
+            at("The bench at the Sea Station", "The Sea Station", -14.0f, Echo::Sitting, 2),
+            by("Nets to be mended", Realm::FISH_PIERS, 10.0f, 10.0f, Echo::Working, 2, 0.0f),
+            by("Steam over the evening bath", Realm::SPRINGS_TOWN, 14.0f, 12.0f, Echo::Sitting, 3,
+               kSouth),
+            by("The wheelwright", Realm::WATER_WHEEL, 14.0f, 10.0f, Echo::Working, 1, 0.0f),
+            by("Under the depot crane", Realm::RAIL_WORKS, 16.0f, 14.0f, Echo::Working, 2, kSouth),
+            by("Tea for two", Realm::TEA_TOWN, 14.0f, 12.0f, Echo::Sitting, 2, 0.0f),
+            at("The timetable under the sea", "The Sunken Beach", 12.0f, Echo::Standing, 2),
+            at("The last train to the stars", "The Observatory", 10.0f, Echo::Waving, 2)};
+    }();
+    return all;
+}
+
+int Echoes::advance(float x, float z, float seconds)
+{
+    const std::vector<Echo> &all = Expedition::echoes();
+    m_strength.resize(all.size(), 0.0f);
+    int nearest = -1;
+    float least = kFar;
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        const float away = hypotf(all[i].x - x, all[i].z - z);
+        const float wants = 1.0f - smooth(kNear, kFar, away);
+        float &now = m_strength[i];
+        const float step = seconds / kComes;
+        now = now < wants ? (std::min)(wants, now + step) : (std::max)(wants, now - step);
+        if (away < least)
+        {
+            least = away;
+            nearest = static_cast<int>(i);
+        }
+        if (static_cast<int>(i) == m_at && away >= kFar)
+            m_at = -1;
+    }
+    if (nearest >= 0 && nearest != m_at && least < kNear)
+    {
+        m_at = nearest;
+        set(nearest);
+        return nearest;
+    }
+    return -1;
+}
+
+float Echoes::strength(int echo) const
+{
+    return echo >= 0 && echo < static_cast<int>(m_strength.size())
+               ? m_strength[static_cast<size_t>(echo)]
+               : 0.0f;
+}
+
+bool Echoes::met(int echo) const
+{
+    return hasBit(m_met, echo, static_cast<int>(Expedition::echoes().size()));
+}
+
+void Echoes::set(int echo)
+{
+    if (echo >= 0 && echo < static_cast<int>(Expedition::echoes().size()))
+        m_met |= 1u << echo;
+}
+
+int Echoes::count() const
+{
+    return bits(m_met);
+}
+
+//************************************************************************
+//
 // * All of it
 //========================================================================
 Progress::Progress()
@@ -487,6 +593,7 @@ Progress::Found Progress::explore(const Moment &moment, const Weather &weather, 
             found.ticket = ticket;
     found.secret = viewlines.look(moment.at.x, moment.at.z, watch.hour(), weather, seconds);
     found.scrap = scrapbook.see(moment, watch.hour(), weather);
+    found.echo = echoes.advance(moment.at.x, moment.at.z, seconds);
     return found;
 }
 
@@ -502,6 +609,7 @@ std::string Progress::save() const
     text << "watch " << watch.hour() << '\n';
     text << "views " << viewlines.mask() << '\n';
     text << "scraps " << scrapbook.mask() << '\n';
+    text << "echoes " << echoes.mask() << '\n';
     for (size_t i = 0; i < tickets().size(); ++i)
         if (album.has(static_cast<int>(i)))
             text << kTicketWords[tickets()[i].kind] << ' ' << tickets()[i].place << '\n';
@@ -542,7 +650,8 @@ bool Progress::read(const std::string &line)
             watch.set(hour);
         return true;
     }
-    if (what != "sandbox" && what != "travelers" && what != "views" && what != "scraps")
+    if (what != "sandbox" && what != "travelers" && what != "views" && what != "scraps" &&
+        what != "echoes")
         return false;
     unsigned int mask = 0;
     if (!(words >> mask))
@@ -558,6 +667,8 @@ bool Progress::read(const std::string &line)
                 viewlines.set(i);
             else if (what == "scraps")
                 scrapbook.set(i);
+            else if (what == "echoes")
+                echoes.set(i);
         }
     return true;
 }

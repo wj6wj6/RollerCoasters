@@ -1,11 +1,14 @@
 /************************************************************************
      File:        JourneyPlay.h
 
-     Comment:     Light the Archipelago as it is played (docs/adr/0045): the
-                  keys and the mouse, the two cameras, the help and the
-                  captions (JourneyPlay.cpp); and building: the rails as they
-                  would go, laying and taking them away, and what they do to
-                  the islands (JourneyBuild.cpp). The rules are JourneyGame's.
+     Comment:     Light the Archipelago as it is played (docs/adr/0045,
+                  docs/expedition-design.md): the keys and the mouse, the
+                  cameras, coming and going and what is kept (JourneyPlay.cpp);
+                  and building: the rails as they would go, laying and taking
+                  them away, and what they do to the islands
+                  (JourneyBuild.cpp). The rules are JourneyGame's, what is
+                  only watched ExpeditionCutscene's, and what is written over
+                  the picture JourneyHud's: this puts them together.
 
                   One is in one Mode at a time: on the train (Ride), on foot
                   (Foot), flying the engineering drone (Drone), or only looking
@@ -41,8 +44,13 @@
                     Wheel     how high the new rails end
                     Ctrl+Z, Y undo and do again
                     V, G, M   the view, looking round, the map; Esc: back
+                    T         held: the pocket watch, and the wheel turns its
+                              hand (an expedition's)
+                    Space     held during a scene, or Esc: skips it
 
-                  Where it has come to is kept (data/expedition.txt).
+                  Where it has come to is kept: data/saves/expedition_slot1.txt,
+                  or data/expedition.txt for a journey from before there were
+                  ages.
 
                   Drawn with Vulkan only: the islands come and go in pieces
                   while the camera moves. TrainWindow keeps one of these and
@@ -54,13 +62,14 @@
 #include <future>
 #include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "Archipelago.h"
 #include "DroneBuilder.h"
 #include "EditOverlay.h"
+#include "ExpeditionCutscene.h"
 #include "JourneyGame.h"
+#include "JourneyHud.h"
 #include "JourneyMap.h"
 #include "JourneySound.h"
 #include "PlayerController.h"
@@ -110,6 +119,35 @@ class JourneyPlay
     // Esc: out of the map, back from the drone or from looking round, or no
     // anchor after all. False: none of them, so it is the menu's.
     bool back();
+    // Esc goes down (again and again while it is held) or up, before anything
+    // else hears of it. While a scene plays: held it skips it, and a tap is the
+    // menu's. Down: true when it is dealt with. Up: true when it was a tap.
+    bool escape(bool down);
+    // The watch is in hand, or T would take it: it does not stop the time.
+    bool hasWatch() const
+    {
+        return m_active && m_game.expedition();
+    }
+    // The blueprints' rules can be put aside: once the ages have turned.
+    bool canSandbox() const
+    {
+        return m_begun && m_game.expedition() && !m_cutscene.playing();
+    }
+    bool sandbox() const
+    {
+        return m_game.progress().blueprints.sandbox();
+    }
+    void setSandbox(bool on);
+    // The end of it once more.
+    bool canReplay() const
+    {
+        return canSandbox() && m_game.finaleSeen() && !m_game.meeting();
+    }
+    void replayFinale();
+    bool watches() const // a scene is playing
+    {
+        return m_active && m_cutscene.playing();
+    }
     bool deeper() const // is one of them?
     {
         return m_begun &&
@@ -124,13 +162,10 @@ class JourneyPlay
     {
         return m_eye;
     }
-    SeaPlan::Wake wake() const
-    {
-        return m_game.wake();
-    }
+    SeaPlan::Wake wake() const;
     void light(LightingFrame &frame) const; // the small one on the train, or in hand
-    // The one who gets on, while not in the train, and the player when they are
-    // seen (after its parts).
+    // Those who wait, wave and get on, and the player when they are seen (after
+    // the train's parts).
     void people(std::vector<TrainModel::Part> &parts) const;
     // The rails to draw: of a long line those round the train.
     const CTrack &shown() const
@@ -144,15 +179,21 @@ class JourneyPlay
     }
 
   private:
-    enum class Mode
-    {
-        Ride,
-        Foot,
-        Drone,
-        Look
-    };
+    using Mode = JourneyMode;
     VulkanScene *scene() const;
     void begin();
+    void goOnWith(); // what was kept
+    void behindTrain();
+    // One frame: the game or the scene; what there is news of; and the picture
+    void play(float seconds);
+    void tellBody();
+    void equip();
+    void comeUpon(float seconds);
+    void showTrain();
+    void showWorld();
+    float hour() const;
+    bool guides() const;
+    JourneyHud::View view() const;
     void turn(int side);  // the fork
     void change(Mode to); // with the camera on its way there
     Mode home() const     // where one's body is
@@ -163,24 +204,12 @@ class JourneyPlay
     void lookRound();  // and back
     void sitBack();    // the driving camera as it begins
     void switchView(); // from behind the train, from its front; so on foot
-    void say(const char *text, float seconds = 3.0f);
-    void caption(int which);
     void demo(float seconds);
-    void notice(); // what the game has news of
-    void announce(const std::string &title, const std::string &under);
-    void look(); // m_shape: the map's land
-    void keep(); // onto the disk, on a thread of its own
-    // Out there, with the camera's own way of looking.
-    void paintBeacon(EditOverlay::Painter &painter, const JourneyGame::Beacon &beacon) const;
-    void layOutMarks(ui::Gui &gui) const;
-    void layOutMap(ui::Gui &gui) const;
-    void layOutParts(ui::Gui &gui) const;
-    void layOutLever(ui::Gui &gui) const;
+    void notice();       // what the game has news of
+    void keep();         // onto the disk, on a thread of its own
     bool drive(int key); // the train's own keys
-    void paintSteam(EditOverlay::Painter &painter) const;
-    float shines() const;
-    bool measures() const; // are distances shown: for tests
     void moveCamera(float seconds);
+    void ownCamera(float seconds);
     void rideCamera(float seconds, const RailRoute::Place &middle);
     void walkCamera(float seconds);
     void lookBy(float dx, float dy); // the mouse, on foot and with the drone
@@ -211,16 +240,6 @@ class JourneyPlay
     void call(); // the train; or back out of the water
     void throwStone();
     void ripple(float x, float z, float strength);
-    void paintGlider(EditOverlay::Painter &painter) const;
-    void paintThermals(EditOverlay::Painter &painter) const;
-    void paintSignal(EditOverlay::Painter &painter) const;
-    void layOutFoot(ui::Gui &gui) const;
-    void layOutDrone(ui::Gui &gui) const;
-    std::string keysLine() const;
-    Pnt3f lampOnTrain() const;
-    std::string help() const;
-    void layOutBanner(ui::Gui &gui) const;
-    void paintHalt(EditOverlay::Painter &painter) const;
 
     // Building (JourneyBuild.cpp)
     void build();       // left click
@@ -235,6 +254,7 @@ class JourneyPlay
     }
     void plant();                        // F let go
     void takeAway();                     // right click
+    void judge();                        // m_plan, by the blueprints and the drone's signal
     void pick();                         // middle click
     void again(bool back);               // undo, or do again
     void raise(int steps);               // the wheel
@@ -253,7 +273,6 @@ class JourneyPlay
     void paintFork(EditOverlay::Painter &painter) const;
     void paintEdge(EditOverlay::Painter &painter, const RailNetwork::Edge &edge, float wide,
                    ui::Color colour) const;
-    float sizeAt(const Pnt3f &p, float units) const; // in pixels
     float dotAt(const Pnt3f &p, float units) const;
     bool nowhereYet() const;
     bool tooFar() const;
@@ -262,6 +281,10 @@ class JourneyPlay
     TrainWindow &m_tw;
     bool m_active = false, m_begun = false, m_away = false;
     JourneyGame m_game;
+    ExpeditionCutscene m_cutscene;
+    JourneyHud m_hud;
+    bool m_onExpedition = false; // as the rails were shown last
+    std::string m_file, m_saved; // where it is kept; and what was read from there
     SceneSettings m_before;
     CTrack m_trackBefore;
     // The rails as they stand on the land.
@@ -328,33 +351,16 @@ class JourneyPlay
     Pnt3f m_fromEye, m_fromForward;
     float m_change = 1.0f; // from one camera to the other, 1: there
 
-    // what is said
-    std::string m_said;
-    float m_saidLeft = 0.0f;
-    int m_caption = -1;
-    float m_captionAt = 0.0f;
-    bool m_told[5] = {};
     float m_time = 0.0f;
-    std::string m_title, m_under; // the banner
-    float m_titleAt = -100.0f;
-    std::vector<std::pair<std::string, std::string>> m_waiting; // those after it
     bool m_showsMap = false;
-    static constexpr int kMapCells = 200;
-    struct Cell
-    {
-        unsigned char isle = 0, shade = 0; // 0: the sea; how high
-    };
-    std::vector<Cell> m_shape;
-    bool m_kept = false; // there is a journey to go on with
+    bool m_watch = false;    // the pocket watch is in hand
+    bool m_escaping = false; // Esc is down, and not the menu's
     float m_keptAt = 0.0f;
     std::future<void> m_keeping;
     int m_down = 0;        // the key held
     float m_driven = 0.0f; // seconds under way, since it was entered
-    float m_puffed = 0.0f; // the engine's strokes, in puffs of steam
     bool m_wasPouring = false;
     int m_wasLit = 0;
-    bool m_wasAwake = false, m_wasAboard = false, m_wasSeated = false;
-    float m_since = 0.0f; // they got on
 
     TourAudio::Player m_sound{JourneySound::render};
 

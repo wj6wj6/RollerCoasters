@@ -319,6 +319,27 @@ double bell(JourneySound::Bell which, double age)
         const auto twice = [&blow](double t) { return blow(t, 0.16) + blow(t - 0.30, 0.75); };
         return 0.085 * (twice(age) + 0.28 * twice(age - 0.55) + 0.12 * twice(age - 1.15));
     }
+    case JourneySound::Bell::Echo: {
+        // the tune's first two bars, and themselves again off the hills
+        constexpr int kStep[] = {78, 81, 86, 85, 81, 76};
+        constexpr double kWhen[] = {0.0, 0.45, 0.90, 1.70, 2.10, 2.50};
+        for (int i = 0; i < 6; ++i)
+            for (int again = 0; again < 3; ++again)
+                out += std::pow(0.45, again) *
+                       chime(kStep[i] - 12, age - kWhen[i] - 0.38 * again, 0.9);
+        return 0.075 * out;
+    }
+    case JourneySound::Bell::Ticket: // a punch through card, and a small bell
+        return 0.16 * (struck(age, 0.010) * wave(520.0 * age) +
+                       struck(age - 0.06, 0.014) * wave(340.0 * age)) +
+               0.10 * (chime(83, age - 0.12, 0.3) + chime(90, age - 0.20, 0.5));
+    case JourneySound::Bell::Clock: { // (a bell's own notes do not fit a scale)
+        constexpr double kParts[] = {0.5, 1.0, 1.19, 1.5, 2.0, 2.74};
+        constexpr double kLoud[] = {0.5, 1.0, 0.5, 0.3, 0.35, 0.15};
+        for (int i = 0; i < 6; ++i)
+            out += kLoud[i] * struck(age, 2.4 / (1.0 + 0.6 * i)) * wave(196.0 * kParts[i] * age);
+        return 0.14 * out;
+    }
     default:
         return 0.0;
     }

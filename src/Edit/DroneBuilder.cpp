@@ -52,6 +52,11 @@ float DroneBuilder::radiusAfter(int upgrades)
     return kRadius + (kWidest - kRadius) * static_cast<float>(done) / kUpgrades;
 }
 
+void DroneBuilder::setRadius(float radius)
+{
+    m_radius = (std::min)(kWidest, (std::max)(kRadius, radius));
+}
+
 void DroneBuilder::survey(const RailNetwork &net)
 {
     if (m_surveyed == net.version())
@@ -375,6 +380,8 @@ bool TrainCall::put(JourneyGame &game, const Stop &stop, const Pnt3f &faces)
 bool TrainCall::start(JourneyGame &game, int anchor)
 {
     m_anchor = -1;
+    if (game.manned()) // (it goes as they drive it)
+        return false;
     // on the longest of its rails, towards it
     const RailNetwork::Edge *best = nullptr;
     bool toB = false;
@@ -394,7 +401,7 @@ bool TrainCall::start(JourneyGame &game, int anchor)
     const Pnt3f way = best->along(from.distance).forward;
     if (!put(game, from, toB ? way : way * -1.0f))
         return false;
-    game.go();
+    game.rollIn();
     m_anchor = anchor;
     m_seconds = 0.0f;
     return true;

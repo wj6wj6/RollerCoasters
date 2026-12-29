@@ -371,6 +371,7 @@ std::atomic<int> gSubdivision{0};
 std::atomic<int> gVehicles{kVehicles};
 std::atomic<float> gLastSize{1.0f};
 std::atomic<bool> gLastSeated{true};
+std::atomic<unsigned int> gSeated{TrainModel::kAllSeated}; // setSeated()
 
 TrainModel::PlacementCache gPlacement;
 
@@ -1185,7 +1186,7 @@ void addVehicle(std::vector<TrainModel::Part> &out, const Shapes &shapes, int ca
         out.back().warm = 0.0f; // (its own fire, not the lantern's light)
         return;
     }
-    if (last && !gLastSeated)
+    if ((last && !gLastSeated) || (gSeated >> car & 1u) == 0)
         return;
     float hips[16];
     seatOf(place, hips);
@@ -1442,6 +1443,7 @@ bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, f
     key ^= static_cast<uint64_t>(gSubdivision) << 32;
     // (nor do fewer carts cast the same one: none of it with all of them)
     key ^= static_cast<uint64_t>(kVehicles - gVehicles) << 40;
+    key ^= static_cast<uint64_t>(~gSeated & ((1u << kVehicles) - 1u)) << 48;
     return true;
 }
 
@@ -1505,6 +1507,11 @@ void TrainModel::setVehicles(int count, float last, bool seated)
     gVehicles = (std::min)((std::max)(count, 1), kVehicles);
     gLastSize = last;
     gLastSeated = seated;
+}
+
+void TrainModel::setSeated(unsigned int cars)
+{
+    gSeated = cars;
 }
 
 void TrainModel::person(int who, const float hips[16], float sitting, float waving, float time,

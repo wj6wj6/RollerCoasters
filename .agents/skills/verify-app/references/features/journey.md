@@ -1,28 +1,33 @@
 # Light the Archipelago（點亮群島）
 
-標題畫面的黃色按鈕，只有 Vulkan。程式：`JourneyPlay.*`（按鍵、鏡頭、畫面文字）、`PlayerController.*`（走路、滑翔、游泳）、`DroneBuilder.*`（無人機的訊號、叫車）、`JourneyGame.*`（規則）、`JourneyBuild.cpp`（鋪軌的操作與預覽）、`RailNetwork.*`（軌道網）、`RailRoute.*`（列車走的路）、`JourneySound.*`、`JourneyMap.*`（地圖交給規則的部分與自動玩家）、`JourneyWake.*`（醒了的地方）、`EraLayer.*`、`ExpeditionPuzzles.*`（遠征，還沒有接到畫面）、`Archipelago.*`、`Realm.*`、`RealmShape.cpp`、`RealmRails.*`、`RealmLand.*`、`RealmSites.cpp`、`RealmFar.*`（地圖）。設計見 [ADR 0045](../../../../../docs/adr/0045-archipelago-in-pieces.md)。
+標題畫面的黃色按鈕，只有 Vulkan。程式：`JourneyPlay.*`（按鍵、鏡頭、存檔）、`JourneyHud.*`（畫面文字與世界裡的光）、`ExpeditionCutscene.*`（開場、重逢、終章）、`PlayerController.*`（走路、滑翔、游泳）、`DroneBuilder.*`（無人機的訊號、叫車）、`JourneyGame.*`（規則）、`JourneyBuild.cpp`（鋪軌的操作與預覽）、`RailNetwork.*`（軌道網）、`RailRoute.*`（列車走的路）、`JourneySound.*`、`JourneyMap.*`（地圖交給規則的部分與自動玩家）、`JourneyWake.*`（醒了的地方）、`EraLayer.*`、`ExpeditionPuzzles.*`（時代與謎題）、`Archipelago.*`、`Realm.*`、`RealmShape.cpp`、`RealmRails.*`、`RealmLand.*`、`RealmSites.cpp`、`RealmFar.*`（地圖）。設計見 [ADR 0045](../../../../../docs/adr/0045-archipelago-in-pieces.md) 與 [遠征的設計](../../../../../docs/expedition-design.md)。
 
 ## 自動
 
 - `RailNetworkCheck`：鋪、接、岔路、環、拆、復原、存檔，和列車在網上開很遠，不需視窗。
-- `JourneyCheck`：規則與地圖，不需視窗。印出舊鐵路多長、有沒有懸空或被擋，自動玩家騎完要幾秒、點亮幾盞，與亂走的人有沒有走死；也測遠征的斷橋、旅人、換軌道與存檔（遠征還沒有接到畫面，`JourneyPlay` 仍用完整的舊鐵路）。
+- `JourneyCheck`：規則與地圖，不需視窗。印出舊鐵路多長、有沒有懸空或被擋，自動玩家騎完要幾秒、點亮幾盞，與亂走的人有沒有走死；也測遠征的斷橋、旅人、換軌道與存檔。
+- `ExpeditionPlayCheck`：開場、跳過、重逢、回聲、終章、步行與滑翔找到的東西、人在哪裡的存讀、沒有人的列車、沙盒與 640×480 的文字，不需視窗，約 10 秒。
 - `PlayerControllerCheck`、`DroneBuilderCheck`：走路、滑翔與游泳，無人機的訊號、退回與叫車，不需視窗。
-- `EraLayerCheck`、`ExpeditionPuzzlesCheck`：遠征的時代與謎題，不需視窗，也還沒有接到畫面。
-- `smoke -Only journey`：自動玩家玩到指定的秒數再拍。`--journey <秒>` 不能和 `--camera`、`--track`、`--time`、`--tour-at` 或 `--renderer opengl` 一起用。
+- `EraLayerCheck`、`ExpeditionPuzzlesCheck`：遠征的時代與謎題，不需視窗。
+- `smoke -Only journey`：從新的遠征開始算秒數，0–185 是開場，之後由自動玩家開。138 秒前後是隧道裡的全黑，截圖會被判為失敗，不要拍那一段。`--journey <秒>` 不能和 `--camera`、`--track`、`--time`、`--tour-at` 或 `--renderer opengl` 一起用。
 - `--benchmark <檔> --journey 0`：自動玩時量幀數，用來找鋪軌、載入小塊時的停頓。
 
 ## 手動
 
-玩之前先看 `data/expedition.txt` 是不是別人留下的進度，要重來就先搬開。
+玩之前先看 `data/saves/expedition_slot1.txt` 與 `data/expedition.txt`（沒有時代的舊旅程，仍在完整的鐵路上繼續）是不是別人留下的進度，要重來就先搬開。
 
-1. 標題畫面按 `Light the Archipelago`，或 `Play` 裡選同名的世界。停在 Glimmer Central 的月台，遠處有幾點閃爍的藍光（自動測試與 `F3` 時才有距離），上方提示按 `W`。
-2. `W` 出發，不鋪任何軌道就能一路開：過海、過 The Sea Station（有人等著上車，列車自己停）、到 Tide Harbour 的岔路。全程沒有斷口，列車不會穿過方塊。
+1. 標題畫面按 `Light the Archipelago`，或 `Play` 裡選同名的世界。沒有存檔時先是開場：
+   - 0–130 秒：六節滿載，月台上有人揮手，天色從清晨走到夜裡，鏡頭不穿過樹或牆；滑鼠可以稍微轉頭。
+   - 130–160 秒：座位空了，隧道全黑，出來只剩火車頭與雨，樂器只剩鋼琴。
+   - 160–185 秒：停在 Glimmer 的斷橋前，一點光飄過橋，片名淡入淡出，鏡頭直接接到開車的視角，沒有切黑。
+   - 按住 `Space` 或 `Esc` 約一秒跳過，停在同一個地方；輕按 `Esc` 是選單；其他按鍵沒有作用。
+2. 上方提示往光的方向鋪軌。鋪過 The Long Bridge 之後響鐘、寫 `Whole again`，`W` 就能往前開。列車不會穿過方塊。
 3. 移動滑鼠：綠色預覽從軌道盡頭朝看的方向轉。左鍵接上，右鍵復原上一步，滾輪改終點高度。看著大燈或 `?` 時預覽會對準它。
 4. 岔路：前方出現箭頭，`A` 左、`D` 右，列車不停。開過去再倒車退回岔口前，箭頭要重新出現而且選得動。看人有沒有面向列車、手腳有沒有穿過車身。
 5. `F`：軌道自己一路往看的方向鋪，轉頭就轉彎。看著旁邊時，列車轉過去後鏡頭回到車後，不會一直轉圈。
-6. 靠近有名字的地方：響一聲、出現橫幅與 `Place n of 38`，`?` 消失，周圍恢復顏色。Misty Springs、Red Mine Town、Tea Village、Foot of the Clouds 會多一節車與一個人。
+6. 靠近有名字的地方：響一聲、出現橫幅與 `Place n of 38`，`?` 消失，周圍恢復顏色。步行與滑翔經過時一樣算找到。
 7. 第一次到一個區域：橫幅是區域名。進站時畫面下方寫站名。
-8. 大燈：光流過去，藍色條填滿後鏡頭拉遠，光圈擴散出去，巡航速度變快。最後一盞（多半是要自己鋪過去的 The Harbour Light）亮了之後整個世界醒過來。燈、光束、海燈和蒸汽都要被前面的屋頂、柱子和山擋住：站在 Glimmer Central 的屋簷下往鐘樓看，看不到光透過來。
+8. 大燈：光流過去，藍色條填滿後鏡頭拉遠，光圈擴散出去（只有舊旅程拉遠鏡頭，並讓巡航變快）。燈、光束、海燈和蒸汽都要被前面的屋頂、柱子和山擋住：站在 Glimmer Central 的屋簷下往鐘樓看，看不到光透過來。
 9. `M`：走過的地方有顏色，其他是灰的；去過的區域才有名字、高低與 `?`；紅點是列車，黃線是軌道，橘線是接下來要走的路，橘點是岔路，白點是舊時代的車站。
 10. 開過的地方回頭看仍有顏色。
 11. `Tab`（列車上 `B` 也行）無人機：從列車上方或肩膀後上方起飛，不能在自己的頭裡。飛到藍色邊線前慢慢停下，寫 `The signal ends here`。左鍵選起點、鋪到準星；滾輪往外轉是抬高。預覽綠、黃、紅都看一次，紅的要有圈和原因，鋪到訊號外或中途穿過沒有訊號的地方也要是紅的。從軌道中段開一個岔路，接回自己後面成一個環，再指著舊軌道接上。右鍵拆掉選取的，`Ctrl+Z`、`Ctrl+Y` 來回。`Tab` 或 `Esc` 回到人所在的地方，開過每一個岔路。
@@ -35,9 +40,16 @@
 14. 走進海裡：浮在水面、有水波；按住 `R` 回到最近的軌道。`B` 丟石頭。
 15. 走到別處的軌道旁按 `E`：列車到那裡、人在車上。離軌道遠時按住 `R`：列車開到最近的錨點。兩種之後，地圖上亮過的燈、找到的地方與後面的車廂都還在，`Ctrl+Z` 仍能復原。
 16. 按住 `F`：錨點或軌道的預覽，不能放時是紅色並寫原因；放開才設，右鍵取消。
-17. Esc → `Quit to Title` 後再進來：軌道、列車位置、亮的地方都在，橫幅寫 `Welcome back`；人在列車上、車後視角，沒有按鍵還按著。`Start Again` 全部重來。
+17. Esc → `Quit to Title` 後再進來：軌道、列車位置、亮的地方都在，橫幅寫 `Welcome back`，沒有按鍵還按著。分別在列車上、步行、水裡與滑翔時離開，回來要在同一個地方、同一種狀態，列車停在原處。`Start Again` 全部重來，從開場開始。
 18. 回標題後開 `Play` 的 Grand Tour，軌道、鏡頭、時間、按鍵與列車的六節車都和平常一樣。
-19. Renderer 選 OpenGL 重開：按鈕是灰的，寫 `(Vulkan only)`。
+19. 重逢：開到旅人的車站，列車自己停，人揮手、跳上新的一節車，鏡頭在對面不被屋簷擋住，光沿軌道往回跑，鎮上亮燈，多一種樂器，橫幅寫藍圖的等級，約 12 秒。按住 `Space` 跳過。五人順序任意。
+20. 沒有藍圖時的預覽是紅的並寫原因：`Under the sea: Lv.2 …`、`Solid rock: … Lv.4 …`、`Over the clouds: Lv.5 …`、`No anchors left …`。Esc → `Sandbox Unlock` 開了之後都能鋪，無人機飛到 280，關掉回到原樣。
+21. 按住 `T` 轉滾輪：懷錶的時刻與天色一起平滑地變，放開後時間不是凍結的。
+22. 潮汐閘門：Tide Harbour 外海的浮標，連丟幾顆石頭（`B`），燈越來越亮，最後轉綠，有一圈光擴散。
+23. 走近回聲（例如 Glimmer Central 的廣場）：金色的人影浮現，三秒的旋律，走開就淡掉。票券要步行撿，右下出現小卡片。
+24. 下車後從空中把軌道鋪到列車前方：列車不會自己開走，也不會因為按 `W` 而動；`R` 叫得動。
+25. 五人到齊、開到天文台：25 秒的燈塔光束與沿軌道往外跑的光、45 秒經過五個鎮、20 秒回到 Glimmer Central，夜空有極光。之後 `Sandbox` 是開的，選單多一個 `Aurora Again`。
+26. Renderer 選 OpenGL 重開：按鈕是灰的，寫 `(Vulkan only)`。
 
 畫面大小 640×480（介面最小的情況）與 1920×1080 都看一次，說明文字不能超出畫面或蓋住準星。
 
