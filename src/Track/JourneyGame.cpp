@@ -31,6 +31,9 @@ constexpr float kRolls = 1.2f, kAir = 4.0e-4f; // what slows it rolling freely
 // Steam, of all there is, a second; and the least a rush starts with.
 constexpr float kRushTakes = 0.24f, kFullTakes = 0.035f, kGathers = 0.05f, kSaves = 0.13f;
 constexpr float kLeast = 0.15f;
+// With the tender steam lasts so many times as long, and pulls so much harder;
+// the mast of the works car carries the drone's signal further.
+constexpr float kLasts = 2.4f, kStokes = 1.5f, kMast = 1.75f;
 constexpr float kAtRest = 0.1f;  // units a second: no faster it stands
 constexpr float kHeard = 280.0f; // how far its whistle wakes what sleeps
 // On foot: how far the lantern reaches, and from how far a place is found.
@@ -76,10 +79,33 @@ void JourneyGame::start(const RailNetwork::Land &land,
     *this = JourneyGame();
     m_land = land;
     m_net.start(land);
-    const Begin begin = lay(m_net);
+    Begin begin = lay(m_net);
     m_later = std::move(later);
     if (m_later)
+    {
+        // (what is laid later may divide the edge it begins on: found again by
+        // where on the rails that is)
+        int source = 0;
+        float u = 0.0f;
+        const RailNetwork::Edge *const first = m_net.edge(begin.edge);
+        if (first)
+        {
+            const RailNetwork::Rails &rails = *first->rails;
+            source = rails.source;
+            u = rails.parameterAt(rails.distanceAt(first->from) +
+                                  (begin.on ? begin.front : first->length() - begin.front)) +
+                rails.shift;
+        }
         m_later(m_net);
+        if (const RailNetwork::Edge *const now = first ? m_net.edgeAt(source, u) : nullptr;
+            now && !m_net.edge(begin.edge))
+        {
+            const float gone =
+                now->rails->distanceAt(u - now->rails->shift) - now->rails->distanceAt(now->from);
+            begin.edge = now->id;
+            begin.front = begin.on ? gone : now->length() - gone;
+        }
+    }
     const RailNetwork::Edge *const edge = m_net.edge(begin.edge);
     if (!edge)
         return;
@@ -503,7 +529,7 @@ void JourneyGame::setCars(int cars)
 {
     if (!m_expedition)
         return;
-    m_cars = (std::min)(1 + Expedition::TRAVELERS, (std::max)(1, cars));
+    m_cars = (std::min)(kMostCars, (std::max)(1, cars));
     if (!m_travelers)
         return;
     m_progress.blueprints.setAboard((1u << (m_cars - 1)) - 1u);
@@ -762,10 +788,11 @@ void JourneyGame::move(float dt)
             const bool tooSteep = m_drive > 0 && slope() > holds();
             if (on < level)
             {
-                const float carries = m_rushes        ? 1.0f
-                                      : tooSteep      ? 0.0f
-                                      : notch == Full ? 0.7f
-                                                      : 0.35f;
+                const float carries = m_rushes                          ? 1.0f
+                                      : tooSteep                        ? 0.0f
+                                      : m_works.with(HandWorks::TENDER) ? 0.95f
+                                      : notch == Full                   ? 0.7f
+                                                                        : 0.35f;
                 m_speed += way * (pulls + carries * weight) * dt;
             }
             else // (slow holds it back downhill as well)
@@ -790,10 +817,11 @@ void JourneyGame::move(float dt)
     }
     m_grinds = towards(m_grinds, grinds, 4.0f * dt);
     // Steam gathers while less of it is used, the soonest while it rolls.
-    m_steam += (m_rushes                         ? -kRushTakes
-                : m_coasts                       ? kSaves
-                : m_drive > 0 && m_notch == Full ? -kFullTakes
-                                                 : kGathers) *
+    const float lasts = m_works.with(HandWorks::TENDER) ? kLasts : 1.0f;
+    m_steam += (m_rushes                         ? -kRushTakes / lasts
+                : m_coasts                       ? kSaves * lasts
+                : m_drive > 0 && m_notch == Full ? -kFullTakes / lasts
+                                                 : kGathers * lasts) *
                dt;
     if (m_steam <= 0.0f)
     {
@@ -812,13 +840,19 @@ void JourneyGame::move(float dt)
         brakes = kGentle;
         stops = true;
     }
-    const float left = m_speed >= 0.0f ? last - at : at - train();
-    const float most = sqrtf(2.0f * brakes * (std::max)(0.0f, left));
+    float rear = 0.0f; // (as far back as its last car may go)
+    minds(last, rear, brakes);
+    const float left = m_speed >= 0.0f ? last - at : at - train() - rear;
+    // (backwards on to a car: at a walk, but it is felt)
+    const float touch = m_speed < 0.0f && rear > 0.0f && left > 0.05f ? 2.5f : 0.0f;
+    const float most = (std::max)(touch, sqrtf(2.0f * brakes * (std::max)(0.0f, left)));
     m_speed = (std::min)(most, (std::max)(-most, m_speed));
     // (no further back than its last car has rails; a car more does not push
     // it on)
     m_route.setTrain(train());
-    m_route.setFront((std::min)(last, (std::max)((std::min)(at, train()), at + m_speed * dt)));
+    m_route.setFront(
+        (std::min)(last, (std::max)((std::min)(at, rear + train()), at + m_speed * dt)));
+    const bool backs = m_drive < 0 || m_speed < 0.0f;
     if (left < 0.05f && m_drive != 0 && way * m_speed >= 0.0f)
     {
         // (where the rails end the lever falls back to none, and stays there)
@@ -827,6 +861,10 @@ void JourneyGame::move(float dt)
         m_speed = 0.0f;
         m_coasts = m_rushes = false;
     }
+    if (rear > 0.0f && distance() - train() - rear < 0.05f)
+        meetCar(backs);
+    else
+        m_touches = false;
     if (m_turning && standing() && !meeting())
     {
         m_route.turnRound(m_net);
@@ -888,7 +926,8 @@ int JourneyGame::cars() const
         return 1 + Expedition::TRAVELERS;
     // (a car for each who gets on; with nobody to get on none ever comes by
     // itself, whatever the train passes)
-    return m_travelers ? 1 + m_progress.blueprints.reunited() : m_cars;
+    return m_travelers ? 1 + m_progress.blueprints.reunited()
+                       : (std::min)(kMostCars, m_cars + static_cast<int>(m_works.coupled().size()));
 }
 
 float JourneyGame::train() const
@@ -956,6 +995,489 @@ bool JourneyGame::waits(const Station &stop) const
 }
 
 // Where along its way the next one waits for the train; negative: nobody.
+// What is worked by hand: no train goes through before it is done, from
+// whichever side it comes, whoever drives it; nor through a car that stands
+// there.
+void JourneyGame::minds(float &last, float &rear, float &brakes) const
+{
+    using namespace WorkPlaces;
+    if (!m_works.any())
+        return;
+    const float at = distance(), back = at - train();
+    constexpr float kLooks = 260.0f; // (longer than it brakes from its fastest)
+    const auto stops = [&](float where) {
+        if (where < last)
+        {
+            last = where;
+            brakes = kGentle;
+        }
+    };
+    const auto near = [&](const Point &p, float reach) {
+        const Pnt3f front = m_route.place(at).at;
+        return hypotf(p.x - front.x, p.z - front.z) < reach;
+    };
+    for (int work = 0; work < OBSTACLES; ++work)
+    {
+        const Obstacle &it = obstacle(work);
+        if (m_works.open(work) || !near(it.at, kLooks + 60.0f))
+            continue;
+        // (the span's own rails are not on the way: it ends at the bank)
+        const Pnt3f middle(it.at.x, it.at.y, it.at.z);
+        float here = m_route.nearest(middle, back - 60.0f, at + kLooks), half = 0.0f;
+        bool on = false;
+        if (work == SWING_BRIDGE)
+        {
+            const Span &s = span();
+            for (const float end : {-1.0f, 1.0f})
+            {
+                const Pnt3f bank(s.middle.x + cosf(s.way) * s.half * end, s.middle.y,
+                                 s.middle.z + sinf(s.way) * s.half * end);
+                const float there = m_route.nearest(bank, back - 60.0f, at + kLooks, 3.0f);
+                if (there < 0.0f)
+                    continue;
+                here = there;
+                half = s.half;
+                on = end < 0.0f;
+            }
+        }
+        else if (here >= 0.0f)
+        {
+            const Pnt3f way = m_route.place(here).forward;
+            on = way.x * it.wayX + way.z * it.wayZ > 0.0f;
+        }
+        if (here < 0.0f)
+            continue;
+        const float before = (on ? it.before : it.after) - half,
+                    after = (on ? it.after : it.before) - half;
+        if (here > at)
+            stops((std::max)(at, here - before));
+        else if (here < back)
+            rear = (std::max)(rear, (std::min)(back, here + after));
+    }
+    for (int yard = 0; yard < YARDS; ++yard)
+    {
+        const int kind = m_works.standing(yard);
+        if (kind < 0)
+            continue;
+        const Point p = onSpur(yard, m_works.car(kind).along);
+        if (!near(p, 200.0f))
+            continue;
+        const float here = m_route.nearest(Pnt3f(p.x, p.y, p.z), back - 120.0f, at + 120.0f);
+        if (here < 0.0f)
+            continue;
+        const float half = 0.5f * TrainModel::kGrandCoach;
+        if (here > at - 0.5f * train())
+            stops((std::max)(at, here - half - 0.6f));
+        else
+            rear = (std::max)(rear, (std::min)(back, here + half));
+    }
+}
+
+// Back against a car that waits: what is free comes along.
+void JourneyGame::meetCar(bool backs)
+{
+    using namespace WorkPlaces;
+    const float back = distance() - train();
+    bool touches = false;
+    for (int yard = 0; m_works.any() && yard < YARDS; ++yard)
+    {
+        const int kind = m_works.standing(yard);
+        if (kind < 0)
+            continue;
+        const Point p = onSpur(yard, m_works.car(kind).along);
+        const Pnt3f there = m_route.place(back - 0.5f * TrainModel::kGrandCoach).at;
+        if (hypotf(there.x - p.x, there.z - p.z) > 1.2f)
+            continue;
+        touches = true;
+        // (one that was just left stands against it as well: it takes a push)
+        if (backs && !m_works.held(kind) && cars() < kMostCars && m_works.couple(kind))
+        {
+            m_sinceCoupled = 0.0f;
+            m_newlyCoupled = kind;
+            m_steam = 1.0f;
+            // (it is felt: the weight takes its speed, and the lever is at rest)
+            m_speed *= 0.3f;
+            m_drive = 0;
+        }
+        else if (!m_touches)
+            m_newBump = true;
+    }
+    m_touches = touches;
+}
+
+void JourneyGame::tellRoute()
+{
+    RailRoute::Points points = m_points;
+    if (spanLies())
+        points.shut[0] = points.shut[1] = -1;
+    for (size_t yard = 0; yard < points.sidings.size(); ++yard)
+        points.sidings[yard].thrown = m_works.thrown(static_cast<int>(yard));
+    m_route.setPoints(points);
+}
+
+void JourneyGame::setWorks(std::function<RailRoute::Points(const RailNetwork &)> find)
+{
+    m_findWorks = std::move(find);
+    m_points = RailRoute::Points();
+    m_works.end();
+    if (m_findWorks)
+    {
+        m_works.begin();
+        m_points = m_findWorks(m_net);
+    }
+    tellRoute();
+    m_route.follow(m_net);
+}
+
+HandWorks::Turn JourneyGame::work(int which, float seconds)
+{
+    const HandWorks::Turn turned = m_works.turn(which, seconds);
+    // (the wheel winds the spring of the gate the waves used to; whoever still
+    // holds it then does not stop the gate rising)
+    if (which == WorkPlaces::SEA_GATE && m_works.any() && turned != HandWorks::Turn::Nothing)
+        m_progress.gates[Expedition::HARBOUR_GATE].set(m_works.wound(which), false);
+    return turned;
+}
+
+int JourneyGame::stoppedBy() const
+{
+    if (!m_works.any() || fabsf(m_speed) > 0.1f)
+        return -1;
+    const Pnt3f front = this->front().at, forward = this->front().forward;
+    for (int work = 0; work < WorkPlaces::OBSTACLES; ++work)
+    {
+        const WorkPlaces::Obstacle &it = WorkPlaces::obstacle(work);
+        const float x = it.at.x - front.x, z = it.at.z - front.z;
+        const float reach = (std::max)(it.before, it.after) + 6.0f;
+        if (!m_works.open(work) && hypotf(x, z) < reach && x * forward.x + z * forward.z > 0.0f &&
+            fabsf(it.at.y - front.y) < 8.0f)
+            return work;
+    }
+    return -1;
+}
+
+bool JourneyGame::setWork(int which, bool done)
+{
+    if (!m_works.any() || which < 0 || which >= WorkPlaces::WORKS)
+        return false;
+    if (which < WorkPlaces::OBSTACLES && !done)
+    {
+        // (nothing shuts on a train)
+        const WorkPlaces::Point at = WorkPlaces::obstacle(which).at;
+        const float clear = which == WorkPlaces::SWING_BRIDGE ? WorkPlaces::span().half : 4.0f;
+        for (float d = distance() - train(); d <= distance() + 2.0f; d += 4.0f)
+            if (const Pnt3f p = m_route.place((std::max)(0.0f, d)).at;
+                hypotf(p.x - at.x, p.z - at.z) < clear + 2.0f)
+                return false;
+    }
+    m_works.set(which, done);
+    if (which == WorkPlaces::SEA_GATE)
+        m_progress.gates[Expedition::HARBOUR_GATE].set(done ? 1.0f : 0.0f, done);
+    tellRoute();
+    m_route.setTrain(train());
+    m_route.follow(m_net);
+    return true;
+}
+
+// A journey from before there was anything to work by hand: whatever lies on
+// the way it has come is done, so that it is cut off from nothing.
+void JourneyGame::pastWorks(const std::string &saved)
+{
+    using namespace RealmRails;
+    const Line &ring = lines()[RING];
+    const int last = static_cast<int>(ring.points.size()) - 2;
+    int furthest = 0;
+    const auto been = [&](const Pnt3f &p, float reach) {
+        int best = 0;
+        for (int i = 1; i <= last; i += 2)
+            if (const Point &q = ring.points[static_cast<size_t>(i)];
+                hypotf(q.x - p.x, q.z - p.z) < reach)
+            {
+                reach = hypotf(q.x - p.x, q.z - p.z);
+                best = i;
+            }
+        // (a little before the first station is where it began, not all round)
+        if (best < last - 60)
+            furthest = (std::max)(furthest, best);
+    };
+    std::istringstream all(saved);
+    EraLayer era;
+    for (std::string each; std::getline(all, each);)
+    {
+        std::istringstream words(each);
+        std::string what;
+        words >> what;
+        int source = 0;
+        float u = 0.0f;
+        if (what == "train" && words >> source >> u)
+        {
+            if (const RailNetwork::Edge *const edge = m_net.edgeAt(source, u))
+                been(edge->rails->position(u - edge->rails->shift), 60.0f);
+        }
+        else if (what == "era" && era.load(each))
+            for (const Station &stop : m_stations)
+                if (era.era(stop.region) == RegionEra::Revived)
+                    // (the harbour's towns wake together: at the first of them)
+                    been(stop.region == Realm::HARBOUR ? Pnt3f(-1056.0f, 14.0f, -20.0f)
+                                                       : stop.rails,
+                         1.0e6f);
+    }
+    for (const RailNetwork::Anchor &anchor : m_net.anchors())
+        if (!anchor.old)
+            been(anchor.at, 120.0f);
+    for (int work = 0; work < WorkPlaces::OBSTACLES; ++work)
+        if (WorkPlaces::obstacle(work).point <= furthest)
+        {
+            m_works.set(work, true);
+            if (work == WorkPlaces::SEA_GATE)
+                m_progress.gates[Expedition::HARBOUR_GATE].set(1.0f, true);
+        }
+}
+
+void JourneyGame::openAll(bool on)
+{
+    m_works.setOpenAll(on);
+    tellRoute();
+    m_route.follow(m_net);
+}
+
+int JourneyGame::spanEdge() const
+{
+    if (spanLies() || m_points.shut[0] < 0)
+        return -1;
+    for (const RailNetwork::Edge &edge : m_net.edges())
+        if (edge.rails->old &&
+            (std::min)(edge.a, edge.b) == (std::min)(m_points.shut[0], m_points.shut[1]) &&
+            (std::max)(edge.a, edge.b) == (std::max)(m_points.shut[0], m_points.shut[1]))
+            return edge.id;
+    return -1;
+}
+
+std::function<bool(int, float)> JourneyGame::trainReach() const
+{
+    if (!m_works.any())
+        return {};
+    // each edge in the pieces that what is shut leaves of it
+    struct Piece
+    {
+        float from, to;
+        bool reached = false;
+    };
+    const auto pieces = std::make_shared<std::map<int, std::vector<Piece>>>();
+    std::set<int> shut; // (the anchors that something shut stands on)
+    const int turned = spanEdge();
+    const auto siding = [this](const RailNetwork::Edge &edge) {
+        for (const RailRoute::Points::Siding &each : m_points.sidings)
+            if (std::find(each.sources.begin(), each.sources.end(), edge.rails->source) !=
+                each.sources.end())
+                return true;
+        return false;
+    };
+    for (const RailNetwork::Edge &edge : m_net.edges())
+    {
+        if (edge.id == turned || siding(edge))
+            continue;
+        const RailNetwork::Rails &rails = *edge.rails;
+        std::vector<float> cuts = {0.0f, edge.length()};
+        for (int work = 0; work < WorkPlaces::OBSTACLES; ++work)
+        {
+            const WorkPlaces::Point at = WorkPlaces::obstacle(work).at;
+            if (work == WorkPlaces::SWING_BRIDGE || m_works.open(work) || at.x < rails.low[0] ||
+                at.x > rails.high[0] || at.z < rails.low[1] || at.z > rails.high[1])
+                continue;
+            float nearest = 1.5f, where = -1.0f;
+            for (const RailNetwork::Rails::Sample &sample : rails.samples)
+                if (const float off = hypotf(sample.at.x - at.x, sample.at.z - at.z);
+                    off < nearest && fabsf(sample.at.y - at.y) < 3.0f && sample.u >= edge.from &&
+                    sample.u <= edge.to)
+                {
+                    nearest = off;
+                    where = sample.distance - rails.distanceAt(edge.from);
+                }
+            constexpr float kAtEnd = 3.0f;
+            if (where < 0.0f)
+                continue;
+            if (where < kAtEnd)
+                shut.insert(edge.a);
+            else if (where > edge.length() - kAtEnd)
+                shut.insert(edge.b);
+            else
+                cuts.push_back(where);
+        }
+        std::sort(cuts.begin(), cuts.end());
+        for (size_t i = 0; i + 1 < cuts.size(); ++i)
+            (*pieces)[edge.id].push_back({cuts[i], cuts[i + 1]});
+    }
+    // from where the train stands on, over every anchor
+    std::vector<std::pair<int, size_t>> next;
+    const auto reached = [&](int edge, size_t which) {
+        const auto it = pieces->find(edge);
+        if (it == pieces->end() || it->second[which].reached)
+            return;
+        it->second[which].reached = true;
+        next.push_back({edge, which});
+    };
+    const auto round = [&](int anchor) {
+        if (shut.count(anchor) != 0)
+            return;
+        for (const RailNetwork::Port &port : m_net.ports(anchor))
+            if (const auto it = pieces->find(port.edge); it != pieces->end())
+                reached(port.edge, port.atB ? it->second.size() - 1 : 0);
+    };
+    int source = 0;
+    float u = 0.0f;
+    bool on = true;
+    m_route.where(source, u, on);
+    if (const RailNetwork::Edge *const edge = m_net.edgeAt(source, u))
+    {
+        const float distance =
+            edge->rails->distanceAt(u - edge->rails->shift) - edge->rails->distanceAt(edge->from);
+        if (const auto it = pieces->find(edge->id); it != pieces->end())
+        {
+            for (size_t i = 0; i < it->second.size(); ++i)
+                if (distance <= it->second[i].to || i + 1 == it->second.size())
+                {
+                    reached(edge->id, i);
+                    break;
+                }
+        }
+        else // (in a yard)
+        {
+            round(edge->a);
+            round(edge->b);
+            if (next.empty()) // (halfway along its siding)
+                for (const int anchor : {edge->a, edge->b})
+                    for (const RailNetwork::Port &port : m_net.ports(anchor))
+                        if (const RailNetwork::Edge *const other = m_net.edge(port.edge))
+                        {
+                            round(other->a);
+                            round(other->b);
+                        }
+        }
+    }
+    while (!next.empty())
+    {
+        const auto [id, which] = next.back();
+        next.pop_back();
+        const RailNetwork::Edge *const edge = m_net.edge(id);
+        if (which == 0)
+            round(edge->a);
+        if (which + 1 == pieces->at(id).size())
+            round(edge->b);
+    }
+    return [pieces](int edge, float distance) {
+        const auto it = pieces->find(edge);
+        return it != pieces->end() &&
+               std::any_of(it->second.begin(), it->second.end(), [distance](const Piece &piece) {
+                   return piece.reached && distance > piece.from - 0.5f &&
+                          distance < piece.to + 0.5f;
+               });
+    };
+}
+
+bool JourneyGame::throwPoints(int yard)
+{
+    if (!m_works.any() || yard < 0 || yard >= WorkPlaces::YARDS ||
+        static_cast<size_t>(yard) >= m_points.sidings.size())
+        return false;
+    // (not under a train)
+    for (const int end : m_points.sidings[static_cast<size_t>(yard)].ends)
+        if (const RailNetwork::Anchor *const anchor = m_net.anchor(end))
+            for (float d = distance() - train(); d <= distance(); d += 4.0f)
+                if (const Pnt3f p = m_route.place((std::max)(0.0f, d)).at;
+                    hypotf(p.x - anchor->at.x, p.z - anchor->at.z) < 5.0f)
+                    return false;
+    m_works.throwPoints(yard, !m_works.thrown(yard));
+    tellRoute();
+    m_route.follow(m_net);
+    return true;
+}
+
+int JourneyGame::leavesIn() const
+{
+    using namespace WorkPlaces;
+    if (!m_works.any() || m_works.coupled().empty() || !standing())
+        return -1;
+    // (behind those of the yards there is no other)
+    if (static_cast<int>(m_works.coupled().size()) + 1 != cars())
+        return -1;
+    const Pnt3f last = m_route.place(distance() - train() + 0.5f * TrainModel::kGrandCoach).at;
+    for (int yard = 0; yard < YARDS; ++yard)
+        for (float along = -72.0f; along <= 72.0f; along += 1.0f)
+        {
+            const Point p = onSpur(yard, along);
+            if (fabsf(p.x - last.x) + fabsf(p.z - last.z) < 1.5f && fabsf(p.y - last.y) < 3.0f)
+                return m_works.standing(yard) < 0 ? yard : -1;
+        }
+    return -1;
+}
+
+bool JourneyGame::uncouple()
+{
+    const int yard = leavesIn();
+    if (yard < 0)
+        return false;
+    const Pnt3f last = m_route.place(distance() - train() + 0.5f * TrainModel::kGrandCoach).at;
+    float best = 0.0f, least = 1.0e9f;
+    for (float along = -74.0f; along <= 74.0f; along += 0.1f)
+    {
+        const WorkPlaces::Point p = WorkPlaces::onSpur(yard, along);
+        if (const float off = hypotf(p.x - last.x, p.z - last.z); off < least)
+        {
+            least = off;
+            best = along;
+        }
+    }
+    if (m_works.uncouple(yard, best) < 0)
+        return false;
+    m_touches = true; // (it is not taken again before the train has left it)
+    m_route.setTrain(train());
+    m_sinceCoupled = 1.0e3f;
+    return true;
+}
+
+void JourneyGame::setSpecial(int kind, bool with)
+{
+    if (with && cars() >= kMostCars && !m_works.with(kind))
+        setCars(m_cars - 1);
+    m_works.setCar(kind, with);
+    m_route.setTrain(train());
+    tellRoute();
+    m_route.follow(m_net);
+}
+
+std::vector<int> JourneyGame::kinds() const
+{
+    std::vector<int> all(static_cast<size_t>(cars()), 0);
+    for (size_t i = 0; i < m_works.coupled().size() && i + 1 < all.size(); ++i)
+        all[i + 1] = m_works.coupled()[i] + 1;
+    return all;
+}
+
+int JourneyGame::newlyCoupled()
+{
+    const int kind = m_newlyCoupled;
+    m_newlyCoupled = -1;
+    return kind;
+}
+
+bool JourneyGame::newBump()
+{
+    const bool did = m_newBump;
+    m_newBump = false;
+    return did;
+}
+
+Expedition::Abilities JourneyGame::abilities() const
+{
+    Expedition::Abilities can = m_progress.abilities();
+    if (m_works.with(HandWorks::WORKS_CAR))
+        can.droneRadius *= kMast;
+    if (m_works.with(HandWorks::TENDER))
+        can.thrust *= kStokes;
+    return can;
+}
+
 float JourneyGame::waitsAt(float from) const
 {
     float first = -1.0f;
@@ -1190,6 +1712,17 @@ void JourneyGame::stir(float seconds)
         m_progress.splash({at.x, at.z, 4.0f, -0.3f * (std::min)(1.6f, fabsf(m_speed) / 8.0f)});
     m_dry = dry;
     m_progress.advance(seconds);
+    if (m_works.any())
+    {
+        m_works.answer(WorkPlaces::SEA_GATE, m_progress.gates[Expedition::HARBOUR_GATE].lift());
+        const bool lay = spanLies();
+        m_works.advance(seconds);
+        if (lay != spanLies())
+        {
+            tellRoute();
+            m_route.follow(m_net);
+        }
+    }
     m_era.advance(seconds);
     m_awake = towards(m_awake, stationsAwake(), kDawns * seconds);
 }
@@ -1261,6 +1794,9 @@ bool JourneyGame::exchange(const std::function<Begin(RailNetwork &)> &lay,
     m_stations.clear();
     m_crossings.clear();
     m_mended = 0;
+    m_works.end();
+    m_findWorks = nullptr;
+    m_points = RailRoute::Points();
     return true;
 }
 
@@ -1299,6 +1835,7 @@ void JourneyGame::advance(float seconds)
         if (m_begun && !allLit())
             m_seconds += tick;
         m_whistled += tick;
+        m_sinceCoupled += tick;
     }
     if (m_expedition)
         stir(seconds);
@@ -1395,6 +1932,8 @@ std::string JourneyGame::save() const
              << '\n';
     if (m_expedition && m_cars > 1)
         text << kCars << ' ' << m_cars << '\n';
+    if (m_expedition)
+        text << m_works.save();
     if (m_expedition && m_taught >= 0)
         text << kTaught << ' ' << m_taught << '\n';
     // the map: how many alike, and how bright (0 to 15), again and again
@@ -1471,6 +2010,21 @@ bool JourneyGame::load(const std::string &text)
         {
             m_era.begin(RegionEra::Reclaimed);
             setExpedition(std::move(m_stations), std::move(m_crossings));
+            if (m_findWorks)
+            {
+                m_works.begin();
+                m_points = m_findWorks(m_net);
+                // (its train may stand on any of them, and is as long as it says)
+                bool told = false;
+                std::istringstream all(text);
+                for (std::string each; std::getline(all, each);)
+                    if (each.rfind("works", 0) == 0 || each.rfind("coupled", 0) == 0 ||
+                        each.rfind("waits", 0) == 0 || each.rfind("points", 0) == 0 ||
+                        each.rfind("openall", 0) == 0)
+                        told = m_works.read(each) || told;
+                if (!told)
+                    pastWorks(text);
+            }
         }
         m_cars = 1;
         m_taught = -1;
@@ -1478,6 +2032,7 @@ bool JourneyGame::load(const std::string &text)
         if (edge)
         {
             m_route = RailRoute();
+            tellRoute();
             const RailNetwork::Rails &curve = *edge->rails;
             std::istringstream each(told);
             while (std::getline(each, line))
@@ -1584,7 +2139,7 @@ bool JourneyGame::load(const std::string &text)
             if (words >> steps)
                 m_taught = (std::max)(0, steps);
         }
-        else if (m_expedition)
+        else if (m_expedition && !m_works.read(line))
             m_progress.read(line);
     }
     if (m_expedition)

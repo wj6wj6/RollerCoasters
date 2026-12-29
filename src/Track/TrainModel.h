@@ -164,6 +164,12 @@ void setVehicles(int count, float last = 1.0f, bool seated = true);
 // until set. For a train that empties seat by seat.
 constexpr unsigned int kAllSeated = ~0u;
 void setSeated(unsigned int cars);
+// What each vehicle of the grand train is, the locomotive first: 0 a coach, else
+// one more than the HandWorks::CarKind it is. All coaches, until set.
+void setKinds(const std::vector<int> &kinds);
+// Such a car (a CarKind) that stands by itself, its middle halfway between those
+// two places on its rails; and as something solid.
+void waitingCar(int kind, const Pnt3f &front, const Pnt3f &rear, std::vector<Part> &out);
 
 // One of the riders not in a cart: their hips at the origin of `hips`
 // (column major, looking along its third axis), legs down (`sitting` 0) to
@@ -257,6 +263,8 @@ struct CarBox
 // Those of the vehicles there are (setVehicles()), always in the same order;
 // none on a loop.
 void carBoxes(const CTrack &track, TrackSplineType splineType, std::vector<CarBox> &out);
+
+CarBox waitingBox(const Pnt3f &front, const Pnt3f &rear);
 
 // How high above the rails the riders' heads reach (world units).
 float riderTop();

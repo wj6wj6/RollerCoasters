@@ -185,7 +185,9 @@ class TideGate
     static constexpr float kShuts = 90.0f;   // units round it no rails go under water
 
     TideGate() = default;
-    TideGate(float x, float z) : m_x(x), m_z(z)
+    // `byHand`: a wheel winds its spring (HandWorks), and no wave does; it does
+    // not unwind either.
+    TideGate(float x, float z, bool byHand = false) : m_x(x), m_z(z), m_byHand(byHand)
     {
     }
     float x() const // of the float, and of the gate deep under it
@@ -237,6 +239,7 @@ class TideGate
         float width;  // seconds
     };
     float m_x = 0.0f, m_z = 0.0f;
+    bool m_byHand = false;
     std::vector<Ring> m_rings;
     float m_height = 0.0f;
     float m_turned = 0.0f; // where it last turned back
@@ -255,6 +258,7 @@ struct GatePlace
 {
     const char *name;
     float x, z;
+    bool byHand;
 };
 const GatePlace &gatePlace(int gate);
 

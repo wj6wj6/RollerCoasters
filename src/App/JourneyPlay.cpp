@@ -34,6 +34,7 @@ constexpr float kBehind = 27.0f;
 constexpr float kMiddle = 6.0f; // of the train, behind its front
 constexpr float kLookSpeed = 220.0f, kFastest = 1200.0f;
 constexpr float kHighest = 3000.0f;         // (the summit is at 620, its dome higher)
+constexpr float kGlassEyes = 5.4f;          // ... from the seat in the observation car
 constexpr float kSeat = 4.6f, kEyes = 6.4f; // seen from the train: behind its front, over the rails
 
 constexpr float kDeck = 0.7f;         // under the middle of rails: the ground beside them
@@ -464,7 +465,15 @@ void JourneyPlay::switchView()
         m_behind = !m_behind;
     else if (m_mode == Mode::Ride)
     {
-        m_inside = !m_inside;
+        // from behind, from its front, and from the seat under the glass
+        const bool glass = m_game.works().with(HandWorks::VIEW_CAR);
+        if (m_inside && glass && !m_dome)
+            m_dome = true;
+        else
+        {
+            m_inside = !m_inside;
+            m_dome = false;
+        }
         sitBack();
     }
 }
@@ -527,6 +536,9 @@ JourneyHud::View JourneyPlay::view() const
     v.lesson = lessons() && !m_showsMap && !m_tests.opened() ? &m_lesson : nullptr;
     v.bars = smooth(0.0f, 1.0f, m_bars);
     v.chimneys = &m_chimneys;
+    v.hands = m_game.works().any() ? handsLine() : std::string();
+    v.grips = gripped();
+    v.puffs = &m_puffs;
     if (const Archipelago *const isles = scene() ? scene()->archipelago() : nullptr)
         v.bridgeBreaks = isles->bridgeBreaks();
     return v;
@@ -797,6 +809,8 @@ void JourneyPlay::advance(float seconds)
         m_tw.m_Track.open = true;
     }
     m_tw.m_Track.trainU = m_game.front().u;
+    hands(m_afoot ? seconds : 0.0f);
+    worksGoOn(seconds);
     equip();
     showTrain(); // (its cars, before anybody walks into them)
     meetTrain();
@@ -985,6 +999,7 @@ void JourneyPlay::showTrain()
             !m_game.travelersEnabled() && m_cutscene.kind() == ExpeditionCutscene::Kind::Finale;
         TrainModel::setVehicles(own ? m_game.cars() : m_cutscene.cars());
         TrainModel::setSeated(own ? 0u : m_cutscene.seated());
+        TrainModel::setKinds(own ? m_game.kinds() : std::vector<int>());
         return;
     }
     // (the car of the one who gets on lands with a little too much)
@@ -997,6 +1012,7 @@ void JourneyPlay::showTrain()
     TrainModel::setVehicles(m_game.cars() + (comes >= 0.0f && !seated ? 1 : 0), size,
                             seated || comes < 0.0f);
     TrainModel::setSeated(m_game.travelersEnabled() ? TrainModel::kAllSeated : 0u);
+    TrainModel::setKinds(m_game.kinds());
 }
 
 // The train's cars, for who is on foot: solid, and they move.
@@ -1006,6 +1022,9 @@ void JourneyPlay::meetTrain()
     if (m_afoot)
     {
         std::vector<TrainModel::CarBox> cars;
+        machineBoxes(cars);
+        for (const TrainModel::CarBox &box : cars) // (first: they are always as many)
+            boxes.push_back({box.at, box.side, box.up, box.forward, box.half});
         TrainModel::carBoxes(m_tw.m_Track, static_cast<TrackSplineType>(m_tw.settings.spline),
                              cars);
         for (const TrainModel::CarBox &car : cars)
@@ -1078,9 +1097,27 @@ void JourneyPlay::rideCamera(float seconds, const RailRoute::Place &middle)
 {
     VulkanScene *const world = scene();
     const Archipelago *const isles = m_begun && world ? world->archipelago() : nullptr;
+    // Stopped by something shut, the eyes go for a moment to where it is
+    // worked; a turn of the mouse, or the lever, and they are back.
+    if (fabsf(m_game.speed()) > 1.0f)
+        m_glanceFor = 0.0f;
+    m_glanceFor = (std::max)(0.0f, m_glanceFor - seconds);
+    m_glances += ((m_glanceFor > 0.0f ? 1.0f : 0.0f) - m_glances) * eased(seconds, 2.6f);
+    float turn = m_turn, pitch = m_pitch;
+    if (m_glance >= 0 && m_glances > 0.002f)
+    {
+        const WorkPlaces::Point &at = WorkPlaces::control(m_glance).at;
+        const float x = at.x - middle.at.x, z = at.z - middle.at.z;
+        const float rises = atan2f(at.y + 2.0f - middle.at.y - 6.0f, hypotf(x, z));
+        turn += remainderf(atan2f(z, x) - m_heading - m_turn, 6.2831853f) * m_glances;
+        pitch += ((std::min)(0.45f, (std::max)(-0.6f, rises)) - pitch) * m_glances;
+    }
     // (looking up, it stays level behind the train and only tilts)
-    const float level = (std::min)(m_pitch, 0.0f), tilt = m_pitch - level;
-    const Pnt3f to = along(m_heading + m_turn, level);
+    // (and backing on to something one looks down at what is behind it)
+    const float backs = m_game.speed() < -0.5f ? 1.0f : 0.0f;
+    m_backs += (backs - m_backs) * eased(seconds, 1.6f);
+    const float level = (std::min)(pitch, 0.0f) - 0.34f * m_backs, tilt = (std::max)(pitch, 0.0f);
+    const Pnt3f to = along(m_heading + turn, level);
     const Pnt3f over(middle.at.x, middle.at.y + 6.0f, middle.at.z);
     // as far back as nothing is in between
     float back = kBehind;
@@ -1119,7 +1156,7 @@ void JourneyPlay::rideCamera(float seconds, const RailRoute::Place &middle)
     m_forward = Pnt3f(over.x - m_eye.x, over.y - m_eye.y, over.z - m_eye.z);
     m_forward.normalize();
     if (tilt > 0.0f)
-        m_forward = along(m_heading + m_turn, asinf(m_forward.y) + tilt);
+        m_forward = along(m_heading + turn, asinf(m_forward.y) + tilt);
     // From the train's front: over the engine, tipping with the rails.
     m_seat += ((m_inside ? 1.0f : 0.0f) - m_seat) * eased(seconds, 7.0f);
     if (m_inside ? m_seat < 0.999f : m_seat > 0.001f)
@@ -1127,17 +1164,33 @@ void JourneyPlay::rideCamera(float seconds, const RailRoute::Place &middle)
                   (std::min)(seconds, fabsf((m_inside ? 1.0f : 0.0f) - m_seat));
     if (m_seat > 0.001f)
     {
-        const RailRoute::Place seat = m_game.route().place(m_game.distance() - kSeat);
+        float behind = kSeat, eyes = kEyes;
+        if (const std::vector<int> &cars = m_game.works().coupled(); m_dome)
+            if (const auto car = std::find(cars.begin(), cars.end(), HandWorks::VIEW_CAR);
+                car != cars.end())
+            {
+                behind = TrainModel::kGrandEngine +
+                         TrainModel::kGrandCoach * (static_cast<float>(car - cars.begin()) + 0.5f);
+                eyes = kGlassEyes;
+            }
+        const RailRoute::Place seat = m_game.route().place(m_game.distance() - behind);
         const float rises = asinf((std::min)(1.0f, (std::max)(-1.0f, seat.forward.y)));
         const float looks = atan2f(seat.forward.z, seat.forward.x);
-        const Pnt3f eye(seat.at.x - seat.forward.y * cosf(looks) * kEyes,
-                        seat.at.y + kEyes * cosf(rises),
-                        seat.at.z - seat.forward.y * sinf(looks) * kEyes);
+        const Pnt3f eye(seat.at.x - seat.forward.y * cosf(looks) * eyes,
+                        seat.at.y + eyes * cosf(rises),
+                        seat.at.z - seat.forward.y * sinf(looks) * eyes);
         m_eye = mixed(m_eye, eye, m_seat);
-        m_forward = mixed(
-            m_forward, along(looks + m_turn, (std::min)(1.4f, (std::max)(-1.4f, rises + m_pitch))),
-            m_seat);
+        m_forward =
+            mixed(m_forward,
+                  along(looks + turn, (std::min)(1.4f, (std::max)(-1.4f, rises + pitch))), m_seat);
         m_forward.normalize();
+    }
+    if (m_jolt > 0.0f) // (a car has come up against it: through the whole train)
+    {
+        const Pnt3f on = middle.forward;
+        const float shakes = 0.9f * m_jolt * m_jolt * sinf(34.0f * m_jolt);
+        m_eye = m_eye + on * shakes;
+        m_eye.y += 0.25f * m_jolt * sinf(57.0f * m_jolt);
     }
     const float fast = smooth(80.0f, 145.0f, fabsf(m_game.speed()));
     m_fov += (kFov + 14.0f * fast - m_fov) * eased(seconds, 2.5f);
@@ -1352,7 +1405,7 @@ void JourneyPlay::meetWorld()
     };
     world.ripple = [this](float x, float z, float strength) { ripple(x, z, strength); };
     world.rails = [this](float x, float low, float high, float z) {
-        return m_game.net().railBlocks(x, low, high, z);
+        return !offSpan(x, z) && m_game.net().railBlocks(x, low, high, z);
     };
     ExpeditionCutscene::World seen;
     seen.solid = [isles](float x, float y, float z) {
@@ -1500,26 +1553,33 @@ void JourneyPlay::jumpOff()
     JourneySound::ring(JourneySound::Bell::Rush);
 }
 
-// E at rails: the train is there, whatever else it did.
+bool JourneyPlay::besideTrain() const
+{
+    const Pnt3f feet = m_player.feet();
+    for (float back = 0.0f; back <= m_game.train() + 6.0f; back += 5.0f)
+    {
+        const Pnt3f at = m_game.route().place(m_game.distance() - back).at;
+        if (hypotf(at.x - feet.x, at.z - feet.z) < kBoards && fabsf(at.y - feet.y) < kBoards)
+            return true;
+    }
+    return false;
+}
+
+// E at rails: the train is there, whatever else it did (but not where something
+// shut is in its way: JourneyGame::trainReach()).
 void JourneyPlay::board()
 {
     const Pnt3f feet = m_player.feet();
-    bool beside = false;
-    for (float back = 0.0f; back <= JourneyGame::kTrain + 6.0f; back += 5.0f)
+    if (!besideTrain())
     {
-        const Pnt3f at = m_game.route().place(m_game.distance() - back).at;
-        beside = beside ||
-                 (hypotf(at.x - feet.x, at.z - feet.z) < kBoards && fabsf(at.y - feet.y) < kBoards);
-    }
-    if (!beside)
-    {
-        const TrainCall::Stop stop = TrainCall::nearestRails(m_game.net(), feet, kBoards);
+        const TrainCall::Stop stop =
+            TrainCall::nearestRails(m_game.net(), feet, kBoards, true, m_game.trainReach());
         if (stop.none() || m_game.meeting() || !TrainCall::put(m_game, stop, along(m_gaze, 0.0f)))
         {
             JourneySound::ring(JourneySound::Bell::Refused);
             m_hud.say(!stop.none()     ? "Someone gets on: a moment"
                       : m_deck.empty() ? "No rails here.  Hold [R]: the train comes to the nearest"
-                                       : "These rails do not lead to the train's yet");
+                                       : "The train cannot get to these rails yet");
             return;
         }
     }
@@ -1535,7 +1595,7 @@ void JourneyPlay::board()
 // R held: out of the water to the rails; or the train comes.
 void JourneyPlay::call()
 {
-    const int anchor = TrainCall::nearestAnchor(m_game.net(), m_player.feet());
+    const int anchor = TrainCall::nearestAnchor(m_game.net(), m_player.feet(), m_game.trainReach());
     const RailNetwork::Anchor *const at = m_game.net().anchor(anchor);
     if (!at || m_game.meeting())
         return;
@@ -1650,7 +1710,9 @@ void JourneyPlay::walk(float seconds)
     // (a diver lies along the way they go)
     const float tips = m_player.diving() ? atan2f(velocity.y, m_player.speed() + 3.0f) : 0.0f;
     m_tips += (tips - m_tips) * eased(seconds, 4.0f);
-    m_byRails = !TrainCall::nearestRails(m_game.net(), m_player.feet(), kBoards).none();
+    m_byRails = besideTrain() || !TrainCall::nearestRails(m_game.net(), m_player.feet(), kBoards,
+                                                          true, m_game.trainReach())
+                                      .none();
     if (m_calling >= 0.0f)
     {
         const bool shortOf = m_calling < kCallSeconds;
@@ -1667,7 +1729,7 @@ void JourneyPlay::fly(float seconds)
     };
     const int lamps = static_cast<int>(m_game.beacons().size());
     if (m_game.expedition())
-        m_drone.setRadius(m_game.abilities().droneRadius);
+        m_drone.setRadius(m_game.abilities().droneRadius, JourneyGame::kFurthestSignal);
     else // (each great lamp takes the signal further, the last ones no more)
         m_drone.setUpgrades((m_game.beaconsLit() * DroneBuilder::kUpgrades + lamps - 1) /
                             (std::max)(1, lamps));
@@ -1745,6 +1807,8 @@ bool JourneyPlay::key(const InputEvent &e)
             plant();
         else if (key == 'r')
             m_calling = -1.0f;
+        else if (key == 'e')
+            m_grips = false;
         else if (key == 't')
             m_watch = false;
         fly.handle(e);
@@ -1851,7 +1915,8 @@ bool JourneyPlay::step(int key)
             JourneySound::ring(JourneySound::Bell::Lever);
         return true;
     case 'e':
-        board();
+        if (!grip())
+            board();
         return true;
     case 'r':
         m_calling = 0.0f;
@@ -1975,8 +2040,11 @@ bool JourneyPlay::mouse(const InputEvent &e)
             else if (m_mode != Mode::Ride)
                 lookBy(x, y);
             else
+            {
+                m_glanceFor = 0.0f;
                 m_turn =
                     remainderf(m_turn + x * FlyCam::mouseDegreesPerPixel / kDegrees, 6.2831853f);
+            }
             view.damage(1);
             return true;
         }
@@ -1997,6 +2065,7 @@ bool JourneyPlay::mouse(const InputEvent &e)
         else
         {
             const float fine = FlyCam::mouseDegreesPerPixel / kDegrees;
+            m_glanceFor = 0.0f;
             m_turn = remainderf(m_turn + dx * fine, 6.2831853f);
             m_pitch = (std::min)(0.5f, (std::max)(-1.2f, m_pitch - dy * fine));
         }
@@ -2277,6 +2346,7 @@ void JourneyPlay::people(std::vector<TrainModel::Part> &parts) const
 {
     if (!m_begun)
         return;
+    machines(parts);
     float hips[16];
     if (m_afoot && (m_mode != Mode::Foot || m_behindBy > 2.5f))
     {

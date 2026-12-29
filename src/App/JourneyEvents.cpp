@@ -89,6 +89,12 @@ void JourneyPlay::layOutTests(ui::Gui &gui)
             return m_mode == Mode::Foot;
         case Do::Drone:
             return m_mode == Mode::Drone;
+        case Do::Worked:
+            return m_game.works().done(item.argument);
+        case Do::Coupled:
+            return m_game.works().with(item.argument);
+        case Do::OpenAll:
+            return m_game.works().openAll();
         default:
             return false;
         }
@@ -104,6 +110,14 @@ void JourneyPlay::layOutTests(ui::Gui &gui)
             return scene;
         case Do::Summon:
             return m_afoot && !scene;
+        case Do::ToShut: // (in the old days nothing was)
+        case Do::ToHands:
+        case Do::Worked:
+        case Do::ToYard:
+        case Do::ToPoints:
+        case Do::Coupled:
+        case Do::OpenAll:
+            return m_game.works().any();
         case Do::Past: // (a first journey has always been there)
         case Do::Ruined:
         case Do::Towns:
@@ -149,8 +163,50 @@ void JourneyPlay::playSteps()
         }
         if (word.size() == 1 && (word[0] < '0' || word[0] > '9'))
         {
-            if (const int held = heldBy(word[0] == '_' ? ' ' : word[0]); held >= 0)
+            if (word[0] == 'm')
+                m_showsMap = !m_showsMap;
+            else if (word[0] == 'e')
+            {
+                if (m_grips || m_stepHolds) // (it may have been done by itself)
+                    m_grips = m_stepHolds = false;
+                else if (m_mode == Mode::Ride)
+                    stepOff();
+                else if (m_mode == Mode::Foot)
+                {
+                    step('e');
+                    m_stepHolds = m_grips;
+                }
+            }
+            else if (m_mode == Mode::Ride && word[0] != '-') // (the lever, a notch; the fork)
+                drive(word[0] == '_' ? ' ' : word[0]);
+            else if (word[0] == '_' && m_mode == Mode::Foot && !m_held[Rise])
+            {
+                m_held[Rise] = true;
+                step(' ');
+            }
+            else if (const int held = word[0] == '-'   ? static_cast<int>(Sink)
+                                      : word[0] == '_' ? static_cast<int>(Rise)
+                                                       : heldBy(word[0]);
+                     held >= 0)
                 m_held[held] = !m_held[held];
+            continue;
+        }
+        if (const size_t is = word.find('='); is != std::string::npos)
+        {
+            float to[3] = {};
+            std::istringstream all(word.substr(is + 1));
+            std::string each;
+            for (size_t i = 0; i < 3 && std::getline(all, each, '/'); ++i)
+                to[i] = strtof(each.c_str(), nullptr);
+            constexpr float kRadians = 0.01745329f;
+            tryOut();
+            if (word[0] == 'a')
+                standAt(Pnt3f(to[0], to[1], to[2]), m_gaze);
+            else if (word[1] == 'u')
+                m_gaze = m_faces = to[0] * kRadians;
+            else
+                m_gazeUp = to[0] * kRadians;
+            advance(0.0f);
             continue;
         }
         for (float left = strtof(word.c_str(), nullptr); left > 0.0f; left -= kPiece)
@@ -339,6 +395,83 @@ void JourneyPlay::toEcho()
     m_hud.say(echo.name, 4.0f);
 }
 
+// What is worked by hand: the train before it, oneself at it, done or not.
+void JourneyPlay::tryWork(const JourneyTestMode::Item &item)
+{
+    using namespace WorkPlaces;
+    const int which = item.argument;
+    // behind it as one works it, looking at it
+    const auto standBefore = [this](const Control &control, float back) {
+        const Pnt3f on = flat(control.way);
+        standAt(Pnt3f(control.at.x - on.x * back, control.at.y + 0.1f, control.at.z - on.z * back),
+                control.way);
+        m_gazeUp = -0.3f;
+    };
+    switch (item.what)
+    {
+    case Do::ToShut: {
+        if (m_afoot)
+        {
+            m_afoot = false;
+            tellBody();
+            change(Mode::Ride);
+        }
+        const Obstacle &shut = obstacle(which);
+        const RealmRails::Line &ring = RealmRails::lines()[RealmRails::RING];
+        int point = shut.point;
+        for (float back = 0.0f; back < shut.before + 34.0f && point > 2; --point)
+        {
+            const Point a = RealmRails::at(ring, point), b = RealmRails::at(ring, point - 1);
+            back += hypotf(a.x - b.x, a.z - b.z);
+        }
+        const Point p = RealmRails::at(ring, point), q = RealmRails::at(ring, point + 1);
+        goTo(Pnt3f(p.x, p.y, p.z), Pnt3f(q.x - p.x, 0.0f, q.z - p.z));
+        break;
+    }
+    case Do::ToHands:
+        standBefore(control(which), 2.3f);
+        break;
+    case Do::ToYard:
+        standBefore(control(OBSTACLES + which), 3.2f);
+        break;
+    case Do::ToPoints: {
+        // the train just past them, to be backed on to what stands there; the
+        // gate there has been opened then
+        if (const int gate = gateBeyond(which); gate >= 0)
+            m_game.setWork(gate, true);
+        if (m_afoot)
+        {
+            m_afoot = false;
+            tellBody();
+            change(Mode::Ride);
+        }
+        const RealmRails::Line &ring = RealmRails::lines()[RealmRails::RING];
+        int point = spur(which).to;
+        for (float past = 0.0f; past < m_game.train() + 14.0f; ++point)
+        {
+            const Point a = RealmRails::at(ring, point), b = RealmRails::at(ring, point + 1);
+            past += hypotf(a.x - b.x, a.z - b.z);
+        }
+        const Point p = RealmRails::at(ring, point), q = RealmRails::at(ring, point + 1);
+        goTo(Pnt3f(p.x, p.y, p.z), Pnt3f(q.x - p.x, 0.0f, q.z - p.z));
+        break;
+    }
+    case Do::Worked:
+        if (!m_game.setWork(which, !m_game.works().done(which)))
+            m_hud.say("The train is on it");
+        elsewhere();
+        break;
+    case Do::Coupled:
+        m_game.setSpecial(which, !m_game.works().with(which));
+        elsewhere();
+        break;
+    default:
+        m_game.openAll(!m_game.works().openAll());
+        elsewhere();
+        break;
+    }
+}
+
 void JourneyPlay::test(const JourneyTestMode::Item &item)
 {
     const int which = item.argument;
@@ -451,6 +584,16 @@ void JourneyPlay::test(const JourneyTestMode::Item &item)
             }
         break;
     }
+    case Do::ToShut:
+    case Do::ToHands:
+    case Do::Worked:
+    case Do::ToYard:
+    case Do::ToPoints:
+    case Do::Coupled:
+    case Do::OpenAll:
+        if (m_game.works().any())
+            tryWork(item);
+        break;
     case Do::Cars:
         m_game.setCars(which);
         break;

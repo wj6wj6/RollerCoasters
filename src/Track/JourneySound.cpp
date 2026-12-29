@@ -387,6 +387,41 @@ double bell(JourneySound::Bell which, double age)
             out += kLoud[i] * struck(age, 2.4 / (1.0 + 0.6 * i)) * wave(196.0 * kParts[i] * age);
         return 0.14 * out;
     }
+    case JourneySound::Bell::Clank:
+        return 0.26 * (struck(age, 0.018) * wave(190.0 * age) +
+                       struck(age - 0.012, 0.05) * wave(610.0 * age) * 0.5) +
+               0.05 * struck(age, 0.16) * wave(1370.0 * age);
+    case JourneySound::Bell::Gate: {
+        // it grinds, uneven, and drops into its place
+        const double grinds = struck(age, 0.5) * (age < 0.7 ? 1.0 : 0.0);
+        out = grinds * (0.6 + 0.4 * wave(13.0 * age)) *
+              (wave(58.0 * age + 0.4 * wave(31.0 * age)) + 0.4 * wave(171.0 * age));
+        return 0.16 * out + 0.42 * struck(age - 0.7, 0.10) * wave(48.0 * age) +
+               0.10 * struck(age - 0.7, 0.25) * wave(420.0 * age);
+    }
+    case JourneySound::Bell::Couple: {
+        // buffers, the hook that falls in, and the slack running out
+        out = 0.5 * struck(age, 0.07) * wave(62.0 * age) +
+              0.22 * struck(age, 0.09) * wave(480.0 * age) +
+              0.3 * struck(age - 0.16, 0.05) * wave(240.0 * age) +
+              0.12 * struck(age - 0.16, 0.2) * wave(890.0 * age);
+        for (int i = 0; i < 4; ++i)
+            out += 0.10 * struck(age - 0.34 - 0.07 * i, 0.03) * wave((330.0 + 60.0 * i) * age);
+        return out;
+    }
+    case JourneySound::Bell::Blaze: {
+        const double swells = age < 0.0 ? 0.0 : std::min(1.0, age / 0.12) * std::exp(-age / 0.45);
+        return 0.20 * swells *
+               (wave(71.0 * age + 0.9 * wave(23.0 * age)) +
+                0.5 * wave(143.0 * age + wave(37.0 * age)));
+    }
+    case JourneySound::Bell::Toll: { // (deep, and long in the air)
+        constexpr double kParts[] = {0.5, 1.0, 1.2, 1.5, 2.0, 2.5, 3.01};
+        constexpr double kLoud[] = {0.7, 1.0, 0.55, 0.35, 0.45, 0.2, 0.15};
+        for (int i = 0; i < 7; ++i)
+            out += kLoud[i] * struck(age, 4.5 / (1.0 + 0.55 * i)) * wave(131.0 * kParts[i] * age);
+        return 0.20 * out + 0.12 * struck(age, 0.03) * wave(700.0 * age);
+    }
     default:
         return 0.0;
     }

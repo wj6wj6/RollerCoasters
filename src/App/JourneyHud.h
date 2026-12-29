@@ -85,6 +85,13 @@ class JourneyTutorial
 class JourneyHud
 {
   public:
+    // Steam that is let go once: where, whither, and how far gone (0 to 1; not
+    // yet there below that).
+    struct Puff
+    {
+        Pnt3f at, drift;
+        float age = 0.0f, wide = 1.0f;
+    };
     // The game as it is this frame, and what the player is about.
     struct View
     {
@@ -129,6 +136,9 @@ class JourneyHud
         const JourneyTutorial *lesson = nullptr; // null: not now
         float bars = 0.0f;                       // a scene's dark edges above and below, 0 to 1
         const std::vector<Pnt3f> *chimneys = nullptr; // that smoke, in the old days
+        std::string hands;                            // what is before them, and its key
+        float grips = -1.0f;                          // E held on it, 0 to 1; negative: not
+        const std::vector<Puff> *puffs = nullptr;     // of steam
 
         float sizeAt(const Pnt3f &p, float units) const; // in pixels
         // How strong a light looks: by day much less than in the dark.
@@ -199,6 +209,7 @@ class JourneyHud
     void paintTravelers(EditOverlay::Painter &painter, const View &v) const;
     void paintGates(EditOverlay::Painter &painter, const View &v) const;
     void paintEchoes(EditOverlay::Painter &painter, const View &v) const;
+    void paintPuffs(EditOverlay::Painter &painter, const View &v) const;
     void look(); // m_shape: the map's land
 
     float m_time = 0.0f;

@@ -585,6 +585,7 @@ void JourneyHud::paint(EditOverlay::Painter &painter, const View &v) const
     paintLamps(painter, v);
     painter.inWorld(0.0f);
     paintSteam(painter, v);
+    paintPuffs(painter, v);
     paintScene(painter, v);
     paintTravelers(painter, v);
     paintGates(painter, v);
@@ -821,6 +822,16 @@ void billows(EditOverlay::Painter &painter, const JourneyHud::View &v, const Beh
     }
 }
 } // namespace
+
+void JourneyHud::paintPuffs(EditOverlay::Painter &painter, const View &v) const
+{
+    painter.inWorld(1.0f);
+    if (v.puffs)
+        for (const Puff &puff : *v.puffs)
+            if (puff.age > 0.0f)
+                cloudlet(painter, v, puff.at, puff.wide * (0.8f + 2.6f * puff.age),
+                         0.9f * smooth(0.0f, 0.06f, puff.age) * (1.0f - puff.age));
+}
 
 // What makes the pictures of a scene live: the steam of every train there is,
 // the smoke over the roofs of the old days, and the dust in the light of the
@@ -1093,6 +1104,8 @@ std::string JourneyHud::help(const View &v)
                        ? (v.from.none() ? "Rails go on from here" : "Joins the rails there")
                    : v.from.none() ? (v.unfit ? v.unfit : "An anchor there")
                                    : "Rails to there";
+        if (!v.hands.empty())
+            return v.hands;
         if (v.player.mode() == PlayerController::Mode::Swim)
             return v.player.diving()
                        ? "[Space]  Up      [Shift]  Down      Hold [R]  Back to the rails"
@@ -1670,12 +1683,12 @@ void JourneyHud::layOutFoot(ui::Gui &gui, const View &v) const
                  lifted ? ui::Color{255, 220, 150, 255} : ui::Color{190, 228, 255, 255},
                  ui::Align::Center);
     }
-    if (v.calling >= 0.0f && v.calling < 1.0f)
+    if (const float held = v.grips >= 0.0f ? v.grips : v.calling; held >= 0.0f && held < 1.0f)
     {
         constexpr int kWide = 60;
         const int x = cx - kWide / 2, y = bottom / 2 + 14;
         gui.fill({x - 1, y - 1, kWide + 2, 5}, {0, 0, 0, 150});
-        gui.fill({x, y, static_cast<int>(kWide * v.calling), 3}, {255, 214, 120, 255});
+        gui.fill({x, y, static_cast<int>(kWide * held), 3}, {255, 214, 120, 255});
     }
 }
 

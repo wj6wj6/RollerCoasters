@@ -64,6 +64,11 @@ enum class Bell
     Echo,   // three seconds of the opening ride's tune, from far away
     Ticket, // an old ticket, a stamp: into the album
     Clock,  // a town's great clock: something is whole again
+    Clank,  // iron under one's hands
+    Gate,   // something heavy that moves, and comes to rest
+    Couple, // two cars meet
+    Blaze,  // a fire takes hold
+    Toll,   // the great bell, by hand: heard all over a town
     Kinds
 };
 // Any thread may call these; the one that plays takes what is there at the

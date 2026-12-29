@@ -26,6 +26,7 @@
 #include "PixelArt.h"
 #include "RealmLand.h"
 #include "RealmRails.h"
+#include "WorkPlaces.h"
 
 namespace Realm
 {
@@ -2884,7 +2885,11 @@ void parkedAll(Yard &yard, bool wrecked)
         if (s.station != yard.number)
             continue;
         const bool goods = yard.station.region == CANYON ? k != 1 : k == 2;
-        if (k == 0)
+        if (k == 0 && wrecked && WorkPlaces::spurOf(yard.number) >= 0)
+        {
+            // (a car waits there: ExpeditionTrain)
+        }
+        else if (k == 0)
             parked(yard, s, -62.0f, 5, goods ? Load::Goods : Load::People, wrecked);
         else if (k == 1)
             parked(yard, s, 6.0f, 3, Load::People, wrecked);
@@ -3006,6 +3011,11 @@ void yardWild(Yard &yard, const Grid &bare)
         ++number;
         if (!g.insideColumn(bx, bz) || fabsf(side) > yard.wall(side) - 4.0f)
             continue;
+        // (none on rails that still carry, nor through the signal box)
+        if (float off = 0.0f;
+            (WorkPlaces::besideSpur(yard.number, tree[0], side, off) && fabsf(off) < 9.0f) ||
+            (yard.station.region == HARBOUR && tree[0] > 40.0f))
+            continue;
         const int ground = (std::max)((std::min)(g.top(bx, bz), top), bare.top(bx, bz));
         if (abs(ground - top) > 4 || ground < 1)
             continue;
@@ -3050,6 +3060,31 @@ void yardGoods(Yard &yard)
     }
 }
 
+// The siding a car still waits on: its rails are the net's (JourneyMap), so the
+// blocks are only their bed, and nothing lies or grows where the train goes.
+void spurRoom(Yard &yard)
+{
+    if (WorkPlaces::spurOf(yard.number) < 0)
+        return;
+    Grid &g = yard.g;
+    yard.columns([&](int bx, int bz, const RealmRails::Beside &b) {
+        float off = 0.0f;
+        if (!WorkPlaces::besideSpur(yard.number, b.along, b.side, off) || fabsf(off) > 5.1f)
+            return;
+        const int deck = deckAt(b.y);
+        const float d = fabsf(off);
+        if (fabsf(b.side) > 6.1f)
+            g.put(bx, deck, bz,
+                  d < 3.75f ? (hash(bx, bz, 1471u) % 4u == 0u ? COARSE_DIRT : GRAVEL)
+                            : (hash(bx, bz, 1473u) % 3u == 0u ? MOSSY : GRASS));
+        for (int j = deck + 1; j <= deck + 7; ++j)
+            if (d < 4.4f || j < deck + 4)
+                empty(g, bx, j, bz);
+        if (d > 3.9f && fabsf(b.side) > 8.0f && hash(bx, bz, 1475u) % 3u != 0u)
+            g.plant[g.index(bx, deck + 1, bz)] = TALL_GRASS;
+    });
+}
+
 void grandStation(Grid &g, const Grid &bare, int number, WorldEra era)
 {
     Yard yard(g, number);
@@ -3067,6 +3102,8 @@ void grandStation(Grid &g, const Grid &bare, int number, WorldEra era)
         yardShed(yard);
         yardLife(yard);
         parkedAll(yard, false);
+        if (yard.station.region == HARBOUR)
+            WorkPlaces::build(g, WorkPlaces::HARBOUR_BOX, false);
         return;
     }
     yardLife(yard);
@@ -3104,6 +3141,11 @@ void grandStation(Grid &g, const Grid &bare, int number, WorldEra era)
     parkedAll(yard, true);
     settle(g, bare);
     yardWild(yard, bare);
+    spurRoom(yard);
+    if (const int spur = WorkPlaces::spurOf(yard.number); spur >= 0)
+        WorkPlaces::build(g, WorkPlaces::GLIMMER_CAR + spur, true);
+    if (yard.station.region == HARBOUR)
+        WorkPlaces::build(g, WorkPlaces::HARBOUR_BOX, true);
 }
 
 //************************************************************************
@@ -3640,7 +3682,11 @@ Built buildSites(const std::atomic<bool> &cancel)
 {
     const std::vector<RealmRails::Station> &stations = RealmRails::stations();
     const int first = SITES + static_cast<int>(stations.size());
-    const int count = first + static_cast<int>(streets().size());
+    const int works = first + static_cast<int>(streets().size());
+    // (the harbour's box is its station's)
+    constexpr WorkPlaces::Work kWorks[] = {WorkPlaces::BROOK_SIGNAL, WorkPlaces::SWING_BRIDGE,
+                                           WorkPlaces::SEA_GATE, WorkPlaces::BEACON_GATE};
+    const int count = works + static_cast<int>(std::size(kWorks));
     std::vector<Both> stamps(static_cast<size_t>(count));
     std::atomic<int> next{0};
     // (flags are for who asks after a stamp's blocks)
@@ -3663,6 +3709,22 @@ Built buildSites(const std::atomic<bool> &cancel)
             return stampsOf(
                 site(i).x, site(i).z, room.half, room.half, room.up, [&](Grid &g) { build(i, g); },
                 [&](Grid &g, const Grid &bare) { return ruinSite(i, g, bare); });
+        }
+        if (i >= works)
+        {
+            const int work = kWorks[i - works];
+            const WorkPlaces::Extent room = WorkPlaces::extentOf(work);
+            Both both = stampsOf(
+                room.x, room.z, room.half, room.half, room.up,
+                [&](Grid &g) { WorkPlaces::build(g, work, false); },
+                [&](Grid &g, const Grid &bare) {
+                    g = bare;
+                    WorkPlaces::build(g, work, true);
+                    return true;
+                });
+            both.past = flagged(both.past, 1 << 20, false);
+            both.ruined = flagged(both.ruined, 1 << 20, false);
+            return both;
         }
         if (i >= first)
         {
@@ -3765,6 +3827,9 @@ const std::vector<Quarter> &quarters()
         }
         for (const Street &street : streets())
             add(street.middle.x, street.middle.z, kStreetHalf, kStreetHalf);
+        for (int work = 0; work < WorkPlaces::OBSTACLES; ++work)
+            if (const WorkPlaces::Extent room = WorkPlaces::extentOf(work); room.half > 0)
+                add(room.x, room.z, room.half, room.half);
         return out;
     }();
     return all;

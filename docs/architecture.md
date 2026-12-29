@@ -95,6 +95,13 @@ flowchart LR
     Drone --> JNet
     Drone -->|叫車與上車時移動列車| JGame
     JGame -->|遠征：旅人、藍圖、閘門、懷錶、票券| JPuzzles[ExpeditionPuzzles / 能鋪什麼、收集了什麼]
+    JGame -->|遠征：手做到幾分、哪節車在哪裡| JHands[HandWorks / 機關、卡住的車、道岔]
+    Journey -->|按住 E：JourneyWorks.cpp| JGame
+    JHands --> JPlaces[WorkPlaces / 機關、側線與閘門在哪裡]
+    JRoute -->|關著的地方與扳過去的側線 Points| JNet
+    Journey -->|每幀的部件與盒子| JShapes[MachineShapes / 扳桿、閘門、橋與三節車的形狀]
+    JShapes --> JPlaces
+    JShapes -->|Part 與 CarBox，走列車的路| VkRide
     JGame -->|遠征：列車到站、橋修好| JEra[EraLayer / 七個區域的時代與五座舊橋]
     JGame --> JRoute[RailRoute / 列車在軌道網上走的路]
     JGame --> JNet[RailNetwork / 錨點與軌道段組成的網]
@@ -348,6 +355,10 @@ flowchart LR
 | `src/Track/RailRoute.h/.cpp` | 列車在軌道網上走的路：身後 110、前方 520 單位的軌道段排成一條，交給 `CTrack`。前方的岔路（`fork()`）用 `choose()` 選，沒選過就走最直的，記得上次選的；倒車退回岔口前可以重選；`turnRound()` 原地調頭；軌道改了以後找回列車原本的位置。 |
 | `src/Track/JourneyGame.h/.cpp` | 點亮群島的規則，不需視窗：鋪、拆、復原與重做（列車壓著的軌道不能動）；坡度決定車速，車速決定小光亮度，光照到海燈、流進附近的大燈（`Beacon`），經過有名字的地方就算找到（`Find`）；`save()`／`load()` 把整趟與軌道網寫成文字；油門分段（`faster()`／`slower()`）、滑行（`coast()`）、用蒸汽衝刺（`rush()`）與汽笛（`whistle()`）；遠征裡列車停在旅人的車站，讓他上車（`reunitingFor()` 的秒數決定礦車與人的動作），一人一節車；`Body` 是人在列車、步行、游泳或滑翔，下車時地方、燈與醒來的地跟著人走，沒有人的列車煞車停住，只有 `rollIn()` 叫得動；開到軌道盡頭油門回到停，軌道網改變時（`changed()`）從不替玩家開車；`setTowns()`、`setCars()`、`fillSteam()`、`mend()`、`breakUp()` 給測試面板；`step()` 說下一件該做的事，`wake()` 給畫面哪裡亮著，`hour()` 給天亮；`place()` 只移動列車，其他都不變。`JourneyCheck` 測試。 |
 | `src/Track/ExpeditionPuzzles.h/.cpp` | 遠征的收集與謎題，不需視窗：五位旅人的藍圖（`Blueprints`）與加總後的能力（`abilities()`）、沙盒、兩座潮汐閘門（`TideGate`，吃 `WaterWaves::Drop`）、懷錶與限時景色、天氣、票券與剪貼簿；`Progress` 全部存讀。`JourneyGame::setExpedition()` 才會用到，`allowed()` 依它決定能鋪什麼。 |
+| `src/World/WorkPlaces.h/.cpp`、`RealmWorks.cpp` | 用手做的東西在哪裡：五處機關的扳手與擋住的地方、三個調車場的側線與道岔、它們的方塊佔多大。`RealmWorks.cpp` 放不會動的方塊（小屋、橋墩、閥室、號誌樓、岩柱、道岔旁的木板）。見 [ADR 0048](adr/0048-hand-works-coupled-train.md)。 |
+| `src/Track/HandWorks.h/.cpp` | 那些東西的規則，不需視窗也不需地圖：做到幾分、有沒有回應、看過沒有、道岔扳向哪邊、三節車停在哪裡或掛上的順序，以及存讀。列車怎麼停、怎麼掛上在 `JourneyGame`（`minds()`、`meetCar()`、`trainReach()`）。`HandWorksCheck` 測試。 |
+| `src/Track/MachineShapes.h/.cpp`、`ShapeSmith.h` | 會動的機關與三節車的形狀：`parts()` 給出這一幀的部件，`boxes()` 給出擋人的盒子，數量與順序固定。頂點放在列車的同一個 buffer，所以陰影、倒影與光線追蹤不用另外處理。`ShapeSmith` 是蓋盒子、圓管與面的小工具。`HandReachCheck` 走到每一處。 |
+| `src/App/JourneyWorks.cpp` | `JourneyPlay` 的一部分：手邊有什麼、按住 `E` 做多少、提示、聲音、蒸汽，與第一次被擋下時鏡頭看向機關。 |
 | `src/World/EraLayer.h/.cpp` | 遠征的三個時代，只有數字：每個區域的窗光、煙、機械速度與植被（`look()`），過去到荒廢在隧道最暗時換（`beginTunnelTransition()`、`takeFlip()`），列車到站後 7 秒甦醒，五座舊橋斷或修好；`worldEra()` 說現在是哪一張地圖（[ADR 0046](adr/0046-two-ages-two-maps.md)）。`JourneyPlay::showWorld()` 每幀把 `look()` 交給 `VulkanScene::setEraLook()`。 |
 | `src/Track/JourneyWake.h/.cpp` | 整張地圖醒了多少：1,024×1,024 的一張圖，列車的光一路塗上去，不會退掉。合成時由 `tonemap.frag` 讀，`M` 的地圖與「亮了多少」也用它。 |
 | `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。遠征改播六層配樂，每個醒來的小鎮多一種樂器，各自淡入淡出。`JourneyPlay::sync()` 每幀給鏡頭到列車的距離與方向：火車的聲音隨距離變小變悶，約 300 單位外聽不到；配樂、環境與介面的聲音不受影響。 |

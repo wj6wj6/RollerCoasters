@@ -257,10 +257,26 @@ void checkGates()
     expect(rides >= 2 && rides <= 4, "the train needs fewer");
     Progress progress;
     progress.splash(
-        WaterWaves::stone(gatePlace(HARBOUR_GATE).x + 10.0f, gatePlace(HARBOUR_GATE).z));
+        WaterWaves::stone(gatePlace(GALLERY_GATE).x + 10.0f, gatePlace(GALLERY_GATE).z));
     progress.advance(4.0f);
-    expect(progress.gates[HARBOUR_GATE].waves() == 1 && progress.gates[GALLERY_GATE].waves() == 0,
+    expect(progress.gates[GALLERY_GATE].waves() == 1 && progress.gates[HARBOUR_GATE].waves() == 0,
            "each gate has its own water");
+    // the harbour's has a wheel under the water: no wave winds it, and what is
+    // wound stays so
+    TideGate &wheel = progress.gates[HARBOUR_GATE];
+    for (int i = 0; i < 10; ++i)
+    {
+        progress.splash(WaterWaves::stone(wheel.x() + 10.0f, wheel.z()));
+        progress.advance(1.6f);
+    }
+    expect(gatePlace(HARBOUR_GATE).byHand && !wheel.opening() && wheel.wound() == 0.0f,
+           "stones do nothing to one with a wheel");
+    wheel.set(0.5f, false);
+    progress.advance(60.0f);
+    expect(wheel.wound() == 0.5f && !wheel.opening(), "half a turn stays half a turn");
+    wheel.set(1.0f, false);
+    progress.advance(20.0f);
+    expect(wheel.open(), "all of it, and it opens");
     progress.blueprints.setSandbox(true);
     expect(progress.gateOpen(GALLERY_GATE), "and all are open in the sandbox");
 }

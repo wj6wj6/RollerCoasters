@@ -210,8 +210,10 @@ int Album::nearest(float x, float z, float reach) const
 //========================================================================
 const GatePlace &gatePlace(int gate)
 {
-    static constexpr GatePlace kPlaces[GATES] = {{"The Harbour Tide Gate", -2004.0f, 612.0f},
-                                                 {"The Gallery Tide Gate", -1489.0f, 1340.0f}};
+    // (the harbour's: over its valve house, WorkPlaces::SEA_GATE)
+    static constexpr GatePlace kPlaces[GATES] = {
+        {"The Harbour Tide Gate", -1701.0f, 34.0f, true},
+        {"The Gallery Tide Gate", -1489.0f, 1340.0f, false}};
     return kPlaces[(std::min)(static_cast<int>(GATES) - 1, (std::max)(0, gate))];
 }
 
@@ -262,6 +264,8 @@ void TideGate::feel(float height, float seconds)
         m_lift = (std::min)(1.0f, m_lift + seconds / kLifts);
         return;
     }
+    if (m_byHand)
+        return;
     // A wave is a swing away from the still water that has turned back (the
     // water going back to rest is not another).
     const float back = 0.25f * kSwing;
@@ -568,7 +572,8 @@ int Echoes::count() const
 Progress::Progress()
 {
     for (int i = 0; i < GATES; ++i)
-        gates[static_cast<size_t>(i)] = TideGate(gatePlace(i).x, gatePlace(i).z);
+        gates[static_cast<size_t>(i)] =
+            TideGate(gatePlace(i).x, gatePlace(i).z, gatePlace(i).byHand);
 }
 
 void Progress::splash(const WaterWaves::Drop &drop)

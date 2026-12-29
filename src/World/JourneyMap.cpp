@@ -7,6 +7,8 @@
 
 #include "JourneyMap.h"
 
+#include "WorkPlaces.h"
+
 #include <math.h>
 
 #include <algorithm>
@@ -129,6 +131,74 @@ void layLegs(RailNetwork &net)
     }
 }
 
+// What is worked by hand there, on the ruined rails: the span that turns gets an
+// edge of its own, and three sidings have rails to stand on.
+void laySidings(RailNetwork &net)
+{
+    using namespace RealmRails;
+    layLegs(net);
+    const Line &ring = lines()[RING];
+    const WorkPlaces::Span &span = WorkPlaces::span();
+    net.anchorOnOld(point(at(ring, span.from)));
+    net.anchorOnOld(point(at(ring, span.to)));
+    for (int yard = 0; yard < WorkPlaces::YARDS; ++yard)
+    {
+        const WorkPlaces::Spur &spur = WorkPlaces::spur(yard);
+        Line line;
+        line.points = spur.points;
+        const std::vector<std::shared_ptr<const RailNetwork::Rails>> there = net.rails();
+        const auto close = [](const Pnt3f &p, const Point &q) {
+            return fabsf(p.x - q.x) + fabsf(p.y - q.y) + fabsf(p.z - q.z) < 0.05f;
+        };
+        if (std::any_of(there.begin(), there.end(), [&](const auto &rails) {
+                return rails->old && close(rails->points[0], line.points[0]) &&
+                       close(rails->points[5], line.points[5]);
+            }))
+            continue;
+        const int last = static_cast<int>(line.points.size()) - 2, middle = last / 2;
+        const int a = net.anchorOnOld(point(at(line, 1)));
+        const int b = net.anchorOnOld(point(at(line, last)));
+        if (a < 0 || b < 0)
+            continue;
+        const int between = net.addOld(point(at(line, middle)), wayAt(line, middle));
+        net.addOld(a, between, pointsOf(line, 1, middle));
+        net.addOld(between, b, pointsOf(line, middle, last));
+    }
+}
+
+// Which of the net's anchors and rails those are.
+RailRoute::Points pointsOn(const RailNetwork &net)
+{
+    using namespace RealmRails;
+    RailRoute::Points out;
+    const WorkPlaces::Span &span = WorkPlaces::span();
+    out.shut[0] = anchorAt(net, RING, span.from);
+    out.shut[1] = anchorAt(net, RING, span.to);
+    if (out.shut[0] < 0 || out.shut[1] < 0)
+        out.shut[0] = out.shut[1] = -1;
+    for (int yard = 0; yard < WorkPlaces::YARDS; ++yard)
+    {
+        const WorkPlaces::Spur &spur = WorkPlaces::spur(yard);
+        RailRoute::Points::Siding siding;
+        siding.ends[0] = anchorAt(net, RING, spur.from);
+        siding.ends[1] = anchorAt(net, RING, spur.to);
+        Line line;
+        line.points = spur.points;
+        const Point half = at(line, (static_cast<int>(line.points.size()) - 2) / 2);
+        for (const RailNetwork::Anchor &anchor : net.anchors())
+            if (fabsf(anchor.at.x - half.x) + fabsf(anchor.at.z - half.z) < 0.5f)
+                for (const RailNetwork::Port &port : net.ports(anchor.id))
+                    siding.sources.push_back(net.edge(port.edge)->rails->source);
+        out.sidings.push_back(std::move(siding));
+    }
+    return out;
+}
+
+std::function<void(RailNetwork &)> laterOf(RealmRails::Network network)
+{
+    return network == RealmRails::WEATHERED ? laySidings : layLegs;
+}
+
 // The landmark stops: past the brook, the harbour's bridge (two of them), the
 // canyon and the strait, so three of them can be the first; each gives one of
 // the five blueprints (`traveler` says which). And the two towns that only wake.
@@ -210,7 +280,10 @@ void furnish(JourneyGame &game, const RailNetwork::Land &land, RealmRails::Netwo
     game.setBeacons(std::move(beacons));
     game.setFinds(std::move(finds));
     if (network == RealmRails::WEATHERED)
+    {
         seatTravelers(game, land);
+        game.setWorks(pointsOn);
+    }
 }
 
 std::function<JourneyGame::Begin(RailNetwork &)> laying(RealmRails::Network network)
@@ -257,7 +330,7 @@ int JourneyMap::stationAt(const Pnt3f &at)
 void JourneyMap::begin(JourneyGame &game, const RailNetwork::Land &land,
                        RealmRails::Network network)
 {
-    game.start(land, laying(network), layLegs);
+    game.start(land, laying(network), laterOf(network));
     furnish(game, land, network);
     // (asked for every texel of the map: worked out once, or an opening ride
     // that is skipped would stop the picture for half a second)
@@ -275,7 +348,7 @@ void JourneyMap::begin(JourneyGame &game, const RailNetwork::Land &land,
 
 bool JourneyMap::change(JourneyGame &game, RealmRails::Network network)
 {
-    if (!game.exchange(laying(network), layLegs))
+    if (!game.exchange(laying(network), laterOf(network)))
         return false;
     furnish(game, game.land(), network);
     return true;
@@ -365,6 +438,17 @@ void JourneyMap::Rider::play(JourneyGame &game)
     }
     if (game.meeting())
         return;
+    // (no train goes into those sidings by itself; and where the line is shut
+    // its driver gets off and does what there is to do)
+    for (const RailRoute::Points::Siding &siding : game.points().sidings)
+        for (const RailNetwork::Edge &edge : net.edges())
+            if (std::find(siding.sources.begin(), siding.sources.end(), edge.rails->source) !=
+                siding.sources.end())
+                m_been.emplace(edge.id, 1);
+    if (const int shut = game.stoppedBy(); shut >= 0)
+        while (game.work(shut, 0.25f) == HandWorks::Turn::Moves)
+        {
+        }
     if (const RailRoute::Fork &fork = route.fork(); fork.there() && game.fork() >= 0.0f)
     {
         // where there is something new the soonest, else the way it has been

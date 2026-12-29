@@ -38,6 +38,7 @@
 
 #include "EraLayer.h"
 #include "ExpeditionPuzzles.h"
+#include "HandWorks.h"
 #include "JourneyWake.h"
 #include "RailNetwork.h"
 #include "RailRoute.h"
@@ -62,6 +63,7 @@ class JourneyGame
     static constexpr float kCreep = 10.0f; // the slowest up a slope, under steam
     static constexpr float kGravity = 40.0f;
     static constexpr float kTrain = 80.0f; // the longest train (train()), and a little
+    static constexpr int kMostCars = 1 + Expedition::TRAVELERS;
     static constexpr float kPour = 210.0f; // how near the tower light goes over
 
     // On the rails that `lay` puts into the net, which are there from the first
@@ -240,10 +242,66 @@ class JourneyGame
     {
         return m_reunitingFor;
     }
+    // What is worked by hand (HandWorks), on these rails: the anchors at both
+    // ends of the span that turns, and of each yard its siding. `find` works
+    // them out, now and whenever the net is another; without it there are none.
+    void setWorks(std::function<RailRoute::Points(const RailNetwork &)> find);
+    const HandWorks &works() const
+    {
+        return m_works;
+    }
+    // The hands on it for so long. False: nothing moves any more.
+    HandWorks::Turn work(int which, float seconds);
+    // For who tries things out. False: the train is in the way.
+    bool setWork(int which, bool done);
+    const RailRoute::Points &points() const
+    {
+        return m_points;
+    }
+    void seeWork(int which)
+    {
+        m_works.see(which);
+    }
+    int newlyOpen()
+    {
+        return m_works.newlyOpen();
+    }
+    void openAll(bool on);
+    // The span that turns lies on both banks: its rails are part of the line.
+    bool spanLies() const
+    {
+        return m_works.open(WorkPlaces::SWING_BRIDGE);
+    }
+    int spanEdge() const; // of the net, while it does not; -1: it does
+    // The one that keeps the train here, standing before it; -1: none.
+    int stoppedBy() const;
+    // Which places on the rails (an edge, so far from its a) the train can get to
+    // without going through what is shut, nor into a yard's siding. Empty: where
+    // nothing is shut, any.
+    std::function<bool(int edge, float distance)> trainReach() const;
+    // The points of a yard. False: the train stands on them.
+    bool throwPoints(int yard);
+    // Where the last car of the train could stay behind: the yard whose siding
+    // the whole of it stands on; -1: nowhere.
+    int leavesIn() const;
+    bool uncouple();
+    // A special car at once with the train, or at home again.
+    void setSpecial(int kind, bool with);
+    // What each vehicle is (TrainModel::Kind), the engine first.
+    std::vector<int> kinds() const;
+    // Seconds since a car was taken on, and which (HandWorks::CarKind); and
+    // since the train ran against one that is held.
+    float sinceCoupled() const
+    {
+        return m_sinceCoupled;
+    }
+    int newlyCoupled();
+    bool newBump();
     // How many vehicles: with travelers (setTravelersEnabled()) the engine and a
     // car for each of them aboard; without, as many as setCars() has said, the
-    // engine alone until then: the train never grows while it drives. On the
-    // whole old railway of the first journeys it is all six.
+    // engine alone until then, and those of the yards the player has backed on to
+    // (HandWorks): the train never grows by itself. On the whole old railway of
+    // the first journeys it is all six.
     int cars() const;
     // How long that is, from its front to the end of its last car.
     float train() const;
@@ -277,10 +335,9 @@ class JourneyGame
     {
         return m_progress;
     }
-    Expedition::Abilities abilities() const
-    {
-        return m_progress.abilities();
-    }
+    // ... with what its cars add.
+    Expedition::Abilities abilities() const;
+    static constexpr float kFurthestSignal = 490.0f; // of the drone, with the works car
     const EraLayer &era() const
     {
         return m_era;
@@ -571,6 +628,10 @@ class JourneyGame
     void slip(float dt);
     float holds() const; // the steepest it does not roll back on
     float waitsAt(float from) const;
+    void minds(float &last, float &rear, float &brakes) const; // what is shut, or stands there
+    void meetCar(bool backs);
+    void tellRoute();
+    void pastWorks(const std::string &saved);
     bool waits(const Station &stop) const;
     void takeAboard(const Station &stop);
     void sitDown();
@@ -625,6 +686,12 @@ class JourneyGame
     Expedition::Progress m_progress;
     EraLayer m_era;
     int m_cars = 1; // without travelers
+    HandWorks m_works;
+    std::function<RailRoute::Points(const RailNetwork &)> m_findWorks;
+    RailRoute::Points m_points; // as m_findWorks had them
+    float m_sinceCoupled = 1.0e3f;
+    int m_newlyCoupled = -1;
+    bool m_newBump = false, m_touches = false;
     int m_taught = -1;
     float m_awake = 0.0f;
     bool m_finaleSeen = false;

@@ -51,6 +51,14 @@ class JourneyTestMode
         Station,  // argument: stationName()'s
         Tunnel,   // argument: Tunnel
         ToBroken, // argument: RealmRails::Crossing
+        // what is worked by hand (argument: WorkPlaces::Work, or Yard for a car)
+        ToShut,   // the train before it
+        ToHands,  // on foot at what opens it
+        Worked,   // done and undone in turn
+        ToYard,   // on foot at the car that waits there
+        ToPoints, // the train just past the points there
+        Coupled,  // with the train and at home in turn
+        OpenAll,  // nothing is shut
         // the train, and how one is about
         Cars, // argument: 1 to 6
         Summon,
