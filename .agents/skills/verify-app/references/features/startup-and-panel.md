@@ -3,6 +3,7 @@
 ## 有什麼
 
 - 啟動時先出現標題畫面：方塊字的 `RollerCoasters`、`Play`、`Load Track...`、`Options...`（Ride、Camera、Lighting、World 設定）、`Quit`，左下角版本。`Play` 打開 `Select World`：`Grand Tour Island` 與 `Flat Island` 兩列（小圖、名稱、說明、是否已有存檔），點選有白框，雙擊、Enter 或 `Play Selected World` 進入，`Cancel`／Esc 回標題。像方塊遊戲，標題與 `Play` 之前的畫面不載入世界，背景是深色泥土；進入世界時才從存檔讀入（沒有存檔就生成）並顯示載入畫面，`Quit to Title` 後放掉整個世界，`Scenery` 切換時放掉另一個島，記憶體只留正在玩的世界（F3 的 `Mem` 看得到下降）。自動化模式（`--screenshot`、`--doctor` 等）不顯示標題畫面。
+- Windows 上從檔案總管點兩下只出現遊戲視窗，沒有終端；從終端執行時（例如 `--version`、`--doctor`）文字印在那個終端。
 - 世界沒建好就進入會出現載入畫面（深色泥土背景、階段文字、綠色進度條）；生成好的世界存在 exe 旁的 `data\saves\*.world`，下次啟動直接讀檔。
 - 選 `Grand Tour Island` 進入 `Grand Tour` 展示：`Train` 相機、`Run` 沒有開、列車停在上岸處。
 - 全畫面場景，GLFW 視窗；左上角按鍵提示（Esc、`P`、`T`、`[ ]`、`1-9`、F1），下方九格快捷欄（`1`–`5` 相機、`6` Edit、`7` 新增點、`8` 刪除點、`9` Run），快捷欄上方是狀態列與剛選的格子名稱。
@@ -127,7 +128,7 @@
 - 驗證跨幀同步時啟用 Khronos 驗證層、`ROLLERCOASTERS_VULKAN_VALIDATION=1` 和 `VK_LAYER_VALIDATE_SYNC=1`，跑 `smoke -Only light-rt-garden-dlss`。確認 `DLSS active`、沒有 `vkCmdFillBuffer` 的 `WRITE_AFTER_WRITE`，並檢查支架周圍的花與藤蔓隨風搖動時沒有局部黑斑。
 
 - Windows x64、RTX、NGX、Vulkan 與 Shader 的組合下，進入世界，Esc → Video Settings → DLSS & Scaling 第一排左側選 DLSS。右邊確認輸入、輸出尺寸。依序選 Quality、DLAA、Off，切相機、縮放視窗、換世界。關閉時應回復先前的 Render Scale。
-- `smoke -Only dlss` 的 `dlss-settings` 看選單，`dlss-quality` 與 `dlss-dlaa` 看同一段軌道，`dlss-invalid` 要結束碼 2 且沒有截圖。檢查成功日誌有 `DLSS active`。沒有 SDK 或相容硬體時應顯示退回狀態，畫面正常仍不代表有啟用。
+- `smoke -Only dlss` 的 `dlss-settings` 看選單，`dlss-quality` 與 `dlss-dlaa` 看同一段軌道，`dlss-invalid` 要結束碼 2 且沒有截圖。檢查成功日誌有 `DLSS active`。選單右欄應分別說明原因：沒有 SDK 的建置是 `Built without NGX SDK`，拿掉執行檔旁的 DLL 是 `nvngx_dlss.dll missing`，顯卡或驅動不支援是 `Needs RTX + driver`。改到 SDK 的尋找方式時，在沒有 `out/ngx` 的 git worktree 重新設定 CMake，確認仍找到主要 checkout 的 SDK。退回時畫面正常仍不代表有啟用。
 
 ## Frame Generation
 

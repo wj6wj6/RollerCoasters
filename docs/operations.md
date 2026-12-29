@@ -33,7 +33,7 @@ Windows build 的每個 matrix job 保存自己的 `out/check-summary.md` 與 JU
 
 ```powershell
 pwsh -File scripts/check.ps1 -Stage all -Config Release
-./out/package/Release/RollerCoasters.exe --version
+./out/package/Release/RollerCoasters.exe --version | Out-Host
 ```
 
 交付 `out/package/Release/`。目標機器需 Windows x64、支援 OpenGL 的顯示驅動，以及 Microsoft Visual C++ x64 Runtime（2015 之後的 v14 系列，需不舊於建置所用的 Visual Studio 版本）。
@@ -42,6 +42,7 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 交付目錄不含任何材質包，只有空的 `texturepacks/` 資料夾，使用者把自己的材質包放進去（見 README「材質包」）。
 `assets/` 隨建置（post-build 複製到 exe 旁）與安裝一起交付，目前只有海面 `Height Map` 模式的 `assets/heightmaps/waves.png`；少了它程式仍可執行，只是 `Height Map` 改用程式產生的替代圖並在 stderr 說明。
 `--version` 驗證程式與執行期可啟動，無法驗證 GPU 呈現；在目標機器上用 `RollerCoasters.exe --doctor` 檢查 OpenGL、shader 路徑與資料夾。
+Windows 版是視窗程式，點兩下只開遊戲視窗，不會另外出現終端。從終端執行時，文字仍印在那個終端，但 PowerShell 與 cmd 不會等它結束；要等它跑完並取得 `$LASTEXITCODE` 時，在 PowerShell 裡要接管線，例如後面加上 `| Out-Host`；只用 `>` 或 `*>` 導向檔案一樣不會等（`control-app.ps1` 與 `check.ps1` 都接管線）。
 
 Linux 版的可攜目錄：
 
@@ -113,7 +114,16 @@ Windows 直接連結系統 winmm。Linux 若安裝 libpulse-dev，CMake 會連�
 
 ## NVIDIA DLSS 與 DLAA
 
-Windows x64 的可選套件使用 [NVIDIA 官方 DLSS SDK](https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689)。本次測試的版本為 310.9.16。一般建置不需網路或 SDK。要建置有 DLSS 的程式，先閱讀 SDK 的 LICENSE.txt，將該版 SDK 放到 `out/ngx`，再重新設定 CMake。也可用 `-DROLLERCOASTERS_NGX_DIR=<SDK 根目錄>` 指向已有的 SDK。用空值可明確停用。
+Windows x64 的可選套件使用 [NVIDIA 官方 DLSS SDK](https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689)。本次測試的版本為 310.9.16。一般建置不需網路或 SDK。要建置有 DLSS 的程式，先閱讀 SDK 的 LICENSE.txt，將該版 SDK 放到主要 checkout 的 `out/ngx`，再重新設定 CMake。
+
+CMake 依序尋找 SDK，使用第一個檔案齊全的位置。Streamline 的 `ROLLERCOASTERS_SL_DIR` 與 `out/sl` 規則相同。
+
+1. CMake 變數 `ROLLERCOASTERS_NGX_DIR` 指定的其他資料夾。設成空字串會停用。
+2. 同名的環境變數。另外 clone 的資料夾可用它共用同一份 SDK。
+3. 目前資料夾的 `out/ngx`。
+4. 目前資料夾是 git worktree 時，主要 checkout 的 `out/ngx`。因此新 worktree 不必再放一份。
+
+設定時會印出 `ROLLERCOASTERS_NGX_DIR: using ...`。全都找不到時會警告並列出找過的位置，建置照常完成，但沒有 DLSS。執行檔是否支援 DLSS 在建置時就決定，事後把 DLL 放到旁邊沒有用，需重新設定並建置。GitHub Actions 上沒有 SDK，下載的產物不含 DLSS。
 
 ```powershell
 git clone --filter=blob:none --no-checkout https://github.com/NVIDIA/DLSS.git out/ngx
@@ -125,7 +135,7 @@ pwsh -File scripts/control-app.ps1 smoke -Only dlss
 
 CMake 在 Windows 使用 `nvsdk_ngx_d.lib` 或 Debug 的 `nvsdk_ngx_d_dbg.lib`，自動把 `rel/nvngx_dlss.dll` 複製到主程式旁，安裝包另附 SDK 授權文件。SDK 與執行檔都留在 out，沒有更新版本庫的 include 或 lib。正式對外散布前請核對 NVIDIA 的授權與發行要求。
 
-`--dlss off|dlaa|quality|balanced|performance|ultra-performance` 與 `--renderer vulkan --light on` 合用。設定檔的欄位是 `dlss`，預設 off。在世界裡成功重建後，日誌會有 `DLSS active` 及實際解析度。只看到 `PASS screenshot` 無法確認 NGX 生效。沒有 SDK 時可看到 `DLSS Fallback: SDK not built`。
+`--dlss off|dlaa|quality|balanced|performance|ultra-performance` 與 `--renderer vulkan --light on` 合用。設定檔的欄位是 `dlss`，預設 off。在世界裡成功重建後，日誌會有 `DLSS active` 及實際解析度。只看到 `PASS screenshot` 無法確認 NGX 生效。沒有 SDK 時可看到 `DLSS Fallback: Built without NGX SDK`，選單右欄也會顯示原因：`Built without NGX SDK` 是建置時沒找到 SDK，`nvngx_dlss.dll missing` 是執行檔旁少了 DLL，`Needs RTX + driver` 是顯卡或驅動不支援。
 
 ## Frame Generation
 
@@ -155,7 +165,7 @@ Windows 上有 Khronos 驗證層與可用的 4× 硬體時，執行 `pwsh -File 
 ```powershell
 $env:ROLLERCOASTERS_VISIBLE_BENCHMARK = '1'
 try {
-    & ./out/package/Release/RollerCoasters.exe --renderer vulkan --graphics high --camera chase --u 44 --dlss quality --frame-generation 4x --size 1920x1080 --frames 480 --benchmark out/fg.txt
+    & ./out/package/Release/RollerCoasters.exe --renderer vulkan --graphics high --camera chase --u 44 --dlss quality --frame-generation 4x --size 1920x1080 --frames 480 --benchmark out/fg.txt | Out-Host
 } finally {
     Remove-Item Env:ROLLERCOASTERS_VISIBLE_BENCHMARK
 }

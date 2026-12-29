@@ -436,7 +436,9 @@ function Invoke-Program([string] $program, [string[]] $arguments, [string] $logN
     }
     $log = Join-Path $VerifyDir "$logName.log"
     Write-Host "+ $program $($arguments -join ' ')"
-    & $program @arguments *> $log
+    # Through the pipe: PowerShell does not wait for a windowed program whose
+    # output only goes to a file, and then has no exit code either.
+    & $program @arguments 2>&1 | Out-File -LiteralPath $log
     $code = $LASTEXITCODE
     Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" }
     if ($env:ROLLERCOASTERS_VULKAN_VALIDATION -eq '1' -and

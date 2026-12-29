@@ -111,3 +111,8 @@ check(SceneryParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 # Step 10h: Lighting off on the flat island (the planar shadows, the Fly camera's horizon),
 # drawn by OpenGL and by Vulkan (VulkanScene, the window's stencil), compared.
 check(ClassicParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
+
+# Where the build finds NVIDIA's SDKs (src/NvidiaSdk.cmake): a CMake script, no program.
+add_test(NAME NvidiaSdkCheck COMMAND "${CMAKE_COMMAND}"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}" -P "${_checks_root}/tests/NvidiaSdkCheck.cmake")
+set_tests_properties(NvidiaSdkCheck PROPERTIES TIMEOUT 30 LABELS integration)
